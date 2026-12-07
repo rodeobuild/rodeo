@@ -56,6 +56,12 @@ const TWO_PI = 2 * Math.PI;
 const CAP_HEIGHT = 0.72;
 /** The initial font size, in user units (the CSS `medium`). */
 const DEFAULT_FONT = 16;
+
+/**
+ * The font size in pixels that em, ex and the other font-relative lengths are taken in: the element being read's, set
+ * by `render` as it reads each element (the initial 16 px for the root and before any element).
+ */
+let emPx = DEFAULT_FONT;
 /** Millimetres per CSS pixel (one user unit when the viewBox is not scaled). */
 const MM_PER_PX = 25.4 / 96;
 /** Most nested elements read (svg, g, use and switch together); deeper ones are skipped. */
@@ -80,7 +86,7 @@ const RENDERED = new Set(["g", "a", "svg", "switch", "use", "image", "path", "re
 const PRESENTATION = [
   "fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-dashoffset",
   "opacity", "visibility", "display", "color", "font-size", "text-anchor", "font-family", "clip-path", "mask", "filter",
-  "marker-start", "marker-mid", "marker-end", "stop-color", "stop-opacity",
+  "marker-start", "marker-mid", "marker-end", "stop-color", "stop-opacity", "paint-order",
 ];
 
 /** The CSS named colours, 0xRRGGBB, as "name:hex" pairs. */
@@ -142,6 +148,8 @@ interface CStyle {
   readonly fontSize: string;
   readonly anchor: string;
   readonly opacity: number;
+  /** paint-order as written (inherited): "normal", or the order of fill, stroke and markers */
+  readonly paintOrder: string;
 }
 
 const INITIAL: CStyle = {
@@ -157,13 +165,31 @@ const INITIAL: CStyle = {
   fontSize: String(DEFAULT_FONT),
   anchor: "start",
   opacity: 1,
+  paintOrder: "normal",
 };
+
+/** A paint-order value: "normal", or fill, stroke and markers each once, in any order; null when it is not one. */
+function paintOrderOk(v: string): string | null {
+  if (v === "normal") return v;
+  const words = v.split(/\s+/);
+  const valid = words.every((w) => w === "fill" || w === "stroke" || w === "markers") && new Set(words).size === words.length;
+  return valid ? v : null;
+}
+
+/** Whether paint-order paints the stroke before the fill (a listed stroke ahead of a listed fill, or a stroke alone). */
+function strokeFirst(order: string): boolean {
+  const words = order.split(/\s+/);
+  const at = (w: string): number => words.indexOf(w);
+  return at("stroke") >= 0 && (at("fill") < 0 || at("stroke") < at("fill"));
+}
 
 /** A simple selector: an element name, an id, and classes; each part optional. */
 interface Simple {
   readonly tag: string | null;
   readonly id: string | null;
   readonly classes: readonly string[];
+  /** attribute selectors: `[name]` (value null) or `[name=value]`, each as much as a class */
+  readonly attrs: readonly { readonly name: string; readonly value: string | null }[];
   readonly spec: number;
 }
 
@@ -330,13 +356,13 @@ function lengthPx(raw: string | undefined, ref: number): number | null {
     case "in": return v * 96;
     case "pt": return v * (4 / 3);
     case "pc": return v * 16;
-    case "em": return v * DEFAULT_FONT;
-    case "ex": return v * (DEFAULT_FONT / 2);
+    case "em": return v * emPx;
+    case "ex": return v * (emPx / 2);
     // the cap height, the width of "0" and the ideographic advance are the font's; without a font they are
     // taken as 0.72, 0.5 and 1 em (the same as the cap height of the DXF text path)
-    case "cap": return v * CAP_HEIGHT * DEFAULT_FONT;
-    case "ch": return v * (DEFAULT_FONT / 2);
-    case "ic": return v * DEFAULT_FONT;
+    case "cap": return v * CAP_HEIGHT * emPx;
+    case "ch": return v * (emPx / 2);
+    case "ic": return v * emPx;
     case "%": return (v * ref) / 100;
     default: return v;
   }
@@ -435,8 +461,14 @@ function parseDecls(body: string): [string, string][] {
 
 /** The simple selector a single selector is, or null when it has a combinator, an attribute or a pseudo. */
 function parseSimple(sel: string): Simple | null {
-  const m = /^(\*|[A-Za-z][\w-]*)?((?:[.#][A-Za-z_][\w-]*)*)$/.exec(sel);
-  if (!m || (!m[1] && !m[2])) return null;
+  // attribute selectors come out first, so the tag, classes and id are what is left
+  const attrs: { name: string; value: string | null }[] = [];
+  const rest = sel.replace(/\[\s*([A-Za-z_][\w:-]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]+)))?\s*\]/g, (_, name: string, dq?: string, sq?: string, bare?: string) => {
+    attrs.push({ name, value: dq ?? sq ?? bare ?? null });
+    return "";
+  });
+  const m = /^(\*|[A-Za-z][\w-]*)?((?:[.#][A-Za-z_][\w-]*)*)$/.exec(rest);
+  if (!m || (!m[1] && !m[2] && attrs.length === 0)) return null;
   const ids: string[] = [];
   const classes: string[] = [];
   for (const tok of m[2].match(/[.#][A-Za-z_][\w-]*/g) ?? []) {
@@ -445,7 +477,8 @@ function parseSimple(sel: string): Simple | null {
   }
   if (ids.length > 1) return null;
   const tag = m[1] && m[1] !== "*" ? m[1] : null;
-  return { tag, id: ids[0] ?? null, classes, spec: (ids.length ? 100 : 0) + classes.length * 10 + (tag ? 1 : 0) };
+  const spec = (ids.length ? 100 : 0) + (classes.length + attrs.length) * 10 + (tag ? 1 : 0);
+  return { tag, id: ids[0] ?? null, classes, attrs, spec };
 }
 
 function matchesSimple(s: Simple, el: XmlNode): boolean {
@@ -454,6 +487,10 @@ function matchesSimple(s: Simple, el: XmlNode): boolean {
   if (s.classes.length) {
     const have = (el.attrs.class ?? "").split(/\s+/);
     for (const c of s.classes) if (!have.includes(c)) return false;
+  }
+  for (const a of s.attrs) {
+    const v = el.attrs[a.name];
+    if (v === undefined || (a.value !== null && v !== a.value)) return false;
   }
   return true;
 }
@@ -711,6 +748,92 @@ function circleArc(sub: Sub, m: M): { center: Pt; radius: number; start: number;
 // ---- the reader --------------------------------------------------------------------------------
 
 /** Counts of what was drawn, approximated or left out; these become the report's notes and the drawing's skipped. */
+/** An axis-aligned box in drawing units: left, bottom, right, top. */
+type Box = { x0: number; y0: number; x1: number; y1: number };
+
+/** The clipped part of the segment a to b inside the box (Liang-Barsky), or null when none of it is inside. */
+function clipSegment(a: Pt, b: Pt, box: Box): [Pt, Pt] | null {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const edges: [number, number][] = [
+    [-dx, a.x - box.x0],
+    [dx, box.x1 - a.x],
+    [-dy, a.y - box.y0],
+    [dy, box.y1 - a.y],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return null;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return null;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return null;
+      if (r < t1) t1 = r;
+    }
+  }
+  return [
+    { x: a.x + t0 * dx, y: a.y + t0 * dy },
+    { x: a.x + t1 * dx, y: a.y + t1 * dy },
+  ];
+}
+
+/** An open polyline (or a closed one, as its outline) cut to the box: each run inside it, in order. */
+function clipPolyline(pts: readonly Pt[], closed: boolean, box: Box): Pt[][] {
+  const runs: Pt[][] = [];
+  let run: Pt[] = [];
+  const n = closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < n; i++) {
+    const seg = clipSegment(pts[i], pts[(i + 1) % pts.length], box);
+    if (!seg) {
+      if (run.length >= 2) runs.push(run);
+      run = [];
+      continue;
+    }
+    const [p, q] = seg;
+    if (run.length === 0 || Math.hypot(run[run.length - 1].x - p.x, run[run.length - 1].y - p.y) > 1e-9) {
+      if (run.length >= 2) runs.push(run);
+      run = [p];
+    }
+    run.push(q);
+  }
+  if (run.length >= 2) runs.push(run);
+  return runs;
+}
+
+/** A closed ring cut to the box (Sutherland-Hodgman against each side); fewer than 3 points when nothing is inside. */
+function clipRing(ring: readonly Pt[], box: Box): Pt[] {
+  const side = (p: Pt, k: number): number =>
+    k === 0 ? p.x - box.x0 : k === 1 ? box.x1 - p.x : k === 2 ? p.y - box.y0 : box.y1 - p.y;
+  let out: Pt[] = [...ring];
+  for (let k = 0; k < 4 && out.length > 0; k++) {
+    const input = out;
+    out = [];
+    for (let i = 0; i < input.length; i++) {
+      const cur = input[i];
+      const prev = input[(i + input.length - 1) % input.length];
+      const sc = side(cur, k);
+      const sp = side(prev, k);
+      if (sc >= 0) {
+        if (sp < 0) out.push(crossing(prev, cur, sp, sc));
+        out.push(cur);
+      } else if (sp >= 0) out.push(crossing(prev, cur, sp, sc));
+    }
+  }
+  return out;
+}
+
+/** Where the segment from p to q crosses a side, given each end's signed distance from it. */
+function crossing(p: Pt, q: Pt, sp: number, sq: number): Pt {
+  const t = sp / (sp - sq);
+  return { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
+}
+
 class Out {
   readonly entities: DxfEntity[] = [];
   readonly skipped: Record<string, number> = {};
@@ -790,6 +913,7 @@ class Reader {
       visible: visibility === undefined ? parent.visible : visibility === "visible" ? true : visibility === "hidden" || visibility === "collapse" ? false : parent.visible,
       fontSize: pick("font-size", (v) => (lengthPx(v, this.diag) !== null ? v : null), parent.fontSize),
       anchor: pick("text-anchor", (v) => (v === "start" || v === "middle" || v === "end" ? v : null), parent.anchor),
+      paintOrder: pick("paint-order", paintOrderOk, parent.paintOrder),
       // a group's opacity is carried down onto what it holds (where its shapes overlap they show through each
       // other, which a browser's group compositing would not)
       opacity: pick("opacity", opacityOk, 1) * parent.opacity,
@@ -984,7 +1108,12 @@ class Reader {
       return;
     }
     const style = this.styleOf(parent, decl);
-    const m = mul(parentM, parseTransform(el.attrs.transform));
+    // em, ex and the other font lengths of this element's own attributes are in its font size
+    emPx = lengthPx(style.fontSize, DEFAULT_FONT) ?? DEFAULT_FONT;
+    // transform-origin turns the transform about a point of the viewBox (default 0 0, which is no change)
+    const origin = decl.get("transform-origin") !== undefined ? this.originOf(decl.get("transform-origin") ?? "") : null;
+    const own = parseTransform(el.attrs.transform);
+    const m = origin ? mul(mul(parentM, translate(origin.x, origin.y)), mul(own, translate(-origin.x, -origin.y))) : mul(parentM, own);
     const noted = new Set<string>();
     for (const p of Object.keys(EFFECT_NOTES)) {
       const v = decl.get(p);
@@ -1006,7 +1135,9 @@ class Reader {
       const h = len(el.attrs.height, this.vb.h, this.vb.h);
       const vb = parseViewBox(el.attrs.viewBox);
       const inner = mul(mul(m, translate(x, y)), vb ? viewBoxMatrix(vb, w, h, el.attrs.preserveAspectRatio ?? "xMidYMid meet") : ID);
+      const start = this.out.entities.length;
       this.children(el, inner, style, layer, nest + 1, chain);
+      this.clipToViewport(start, el, mul(m, translate(x, y)), w, h);
     } else if (name === "switch") {
       const pick = el.children.find((c) => applies(c));
       if (pick) this.render(pick, m, style, layer, nest + 1, chain);
@@ -1022,6 +1153,100 @@ class Reader {
   }
 
   /** Renders the child elements of a container. */
+  /**
+   * A transform-origin as a point in user units: one or two of left, center, right, top, bottom, a length or a
+   * percentage of the viewBox. Null when it is not one (the origin is then left at 0 0).
+   */
+  originOf(raw: string): Pt | null {
+    const words = raw.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0 || words.length > 2) return null;
+    const x = words[0];
+    const y = words[1] ?? "center";
+    const horizontal = (v: string): number | null =>
+      v === "left" ? 0 : v === "center" ? this.vb.w / 2 : v === "right" ? this.vb.w : lengthPx(v, this.vb.w);
+    const vertical = (v: string): number | null =>
+      v === "top" ? 0 : v === "center" ? this.vb.h / 2 : v === "bottom" ? this.vb.h : lengthPx(v, this.vb.h);
+    const ox = horizontal(x);
+    const oy = vertical(y);
+    return ox === null || oy === null ? null : { x: ox, y: oy };
+  }
+
+  /**
+   * Cuts what a viewport element drew since entity `start` to its box: (0, 0) to (w, h) in the user space `m` it
+   * is in. Not cut when the element's overflow is visible, or when the space is rotated or skewed (the box is then
+   * not a box in the drawing; noted).
+   */
+  clipToViewport(start: number, el: XmlNode, m: M, w: number, h: number): void {
+    const overflow = this.declOf(el).get("overflow") ?? el.attrs.overflow ?? "hidden";
+    if (overflow === "visible" || overflow === "auto") return;
+    if (Math.abs(m[1]) > 1e-9 || Math.abs(m[2]) > 1e-9) {
+      this.out.note("viewport not cut (rotated or skewed)");
+      return;
+    }
+    const a = applyM(m, 0, 0);
+    const b = applyM(m, w, h);
+    this.clipSince(start, { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
+  }
+
+  /**
+   * Cuts what was drawn since entity `start` to a viewport's box (a nested svg or symbol clips its content, as
+   * overflow hidden does by default). A text is not cut (noted); a picture gets the box as its clip.
+   */
+  clipSince(start: number, box: Box): void {
+    const drawn = this.out.entities.splice(start);
+    const inBox = (p: Pt): boolean => p.x >= box.x0 - 1e-9 && p.x <= box.x1 + 1e-9 && p.y >= box.y0 - 1e-9 && p.y <= box.y1 + 1e-9;
+    for (const e of drawn) {
+      const shape = e.shape;
+      // what lies wholly inside the box is kept as it is (an arc stays an arc, a closed outline closed)
+      const whole =
+        shape.kind === "polyline" ? shape.points.every(inBox)
+        : shape.kind === "fill" ? shape.rings.every((r) => r.every(inBox))
+        : shape.kind === "strokes" ? shape.segments.every(([a, b]) => inBox(a) && inBox(b))
+        : shape.kind === "arc"
+          ? inBox({ x: shape.center.x - shape.radius, y: shape.center.y - (shape.radiusY ?? shape.radius) }) &&
+            inBox({ x: shape.center.x + shape.radius, y: shape.center.y + (shape.radiusY ?? shape.radius) })
+          : shape.kind === "picture" ? shape.corners.every(inBox)
+          : false;
+      if (whole) {
+        this.out.entities.push(e);
+        continue;
+      }
+      if (shape.kind === "polyline") {
+        for (const run of clipPolyline(shape.points, shape.closed, box))
+          this.out.entities.push({ ...e, shape: { kind: "polyline", points: run, closed: false } });
+      } else if (shape.kind === "fill") {
+        const rings = shape.rings.map((r) => clipRing(r, box)).filter((r) => r.length >= 3);
+        if (rings.length) this.out.entities.push({ ...e, shape: { kind: "fill", rings } });
+      } else if (shape.kind === "strokes") {
+        const segs = shape.segments.flatMap(([a, b]) => {
+          const c = clipSegment(a, b, box);
+          return c ? [c] : [];
+        });
+        if (segs.length) this.out.entities.push({ ...e, shape: { kind: "strokes", segments: segs } });
+      } else if (shape.kind === "picture") {
+        this.out.entities.push({ ...e, shape: { ...shape, clip: [
+          { x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 },
+        ] } });
+      } else if (shape.kind === "arc") {
+        // an arc is cut as the polyline it is drawn with
+        const steps = Math.max(8, Math.ceil(Math.abs(shape.sweepAngle) / 5));
+        const ry = shape.radiusY ?? shape.radius;
+        const pts: Pt[] = [];
+        for (let i = 0; i <= steps; i++) {
+          const a = ((shape.startAngle + (shape.sweepAngle * i) / steps) * Math.PI) / 180;
+          pts.push({ x: shape.center.x + shape.radius * Math.cos(a), y: shape.center.y + ry * Math.sin(a) });
+        }
+        for (const run of clipPolyline(pts, false, box))
+          this.out.entities.push({ ...e, shape: { kind: "polyline", points: run, closed: false } });
+      } else if (shape.kind === "text") {
+        this.out.note("text in a viewport is not cut to it");
+        this.out.entities.push(e);
+      } else {
+        this.out.entities.push(e);
+      }
+    }
+  }
+
   children(el: XmlNode, m: M, style: CStyle, layer: string, nest: number, chain: readonly string[]): void {
     for (const c of el.children) this.render(c, m, style, layer, nest, chain);
   }
@@ -1052,7 +1277,9 @@ class Reader {
       const h = len(el.attrs.height, this.vb.h, this.vb.h);
       const vb = parseViewBox(target.attrs.viewBox);
       const inner = vb ? mul(mu, viewBoxMatrix(vb, w, h, target.attrs.preserveAspectRatio ?? "xMidYMid meet")) : mu;
+      const start = this.out.entities.length;
       this.children(target, inner, this.styleOf(style, decl), layer, nest + 1, next);
+      this.clipToViewport(start, target, mu, w, h);
       return;
     }
     this.render(target, mu, style, layer, nest + 1, next);
@@ -1212,6 +1439,7 @@ class Reader {
     const type = name.toUpperCase();
     const lin = linScale(m);
 
+    const fillStart = this.out.entities.length;
     if (name !== "line") {
       const userRings = subs.map((s) => flatten(s));
       const fill = this.paintOf(style.fill, style.color, { m, box: boxOf(userRings) });
@@ -1246,6 +1474,15 @@ class Reader {
         const pts = flatten(sub).map((p) => applyM(m, p.x, p.y));
         if (pts.length >= 2) this.out.entities.push({ type, layer, shape: { kind: "polyline", points: pts, closed: sub.closed }, style: sty });
       }
+    }
+    // paint-order with the stroke first: the fill's entities (drawn before the stroke's) move to after them. Rodeo
+    // draws the entities of a file in order, so the stroke is then under the fill's position as the SVG paints it.
+    if (strokeFirst(style.paintOrder) && this.out.entities.length > fillStart) {
+      const drawn = this.out.entities.splice(fillStart);
+      const fills = drawn.filter((e) => e.shape.kind === "fill");
+      const rest = drawn.filter((e) => e.shape.kind !== "fill");
+      if (fills.length > 0 && rest.length > 0) this.out.note("paint-order: stroke first");
+      this.out.entities.push(...rest, ...fills);
     }
   }
 

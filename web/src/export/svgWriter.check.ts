@@ -19,7 +19,7 @@ function check(ok: boolean, what: string): void {
 
 /** The elements the writer may write: the ledger's root, groups, shapes, text, pictures, clips, shadows and gradients. */
 const ELEMENTS = new Set([
-  "svg", "g", "path", "ellipse", "text", "tspan", "image", "clipPath", "rect", "polygon", "defs", "filter",
+  "svg", "g", "path", "ellipse", "text", "tspan", "image", "use", "clipPath", "rect", "polygon", "defs", "filter",
   "feGaussianBlur", "feOffset", "feFlood", "feComposite", "feMerge", "feMergeNode", "linearGradient", "radialGradient", "stop",
 ]);
 /** The attributes it may write, on those elements (and the XML declaration's). */
@@ -85,17 +85,30 @@ check(size !== null && Number(size[1]) > 100 && Number(size[1]) < 110, `the widt
 check(svg.includes('<linearGradient') && svg.includes('<radialGradient'), "a linear and a radial gradient are written for the two gradient fills");
 check(/<linearGradient [^>]*gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0"/.test(svg), "the linear gradient runs from its origin to its u end, in document millimetres (y down)");
 check(/<radialGradient [^>]*cx="250" cy="-25" r="50"/.test(svg), "the radial gradient is centred on its origin and reaches u (y down)");
-check(/<stop offset="0" stop-color="#ff0000"\/><stop offset="1" stop-color="#0000ff" stop-opacity="0\.5"\/>/.test(svg), "the stops keep their positions, colours and opacity");
+check(/<stop offset="0" stop-color="#ff0000"\/>.*<stop offset="1" stop-color="#0000ff" stop-opacity="0\.5"\/>/.test(svg), "the stops keep their positions, colours and opacity");
 check(/fill="url\(#[^)]+\)"/.test(svg), "a gradient fill is drawn as url(#…) of its gradient");
 
 const read = parseSvgReport(svg);
-check((read.notes["gradient fill (middle stop)"] ?? 0) === 1, "the reader finds the gradient on the way back (its approximation is noted)");
+check((read.notes["gradient fill (laid as a gradient)"] ?? 0) === 1 && read.drawing.entities.some((e) => e.style.gradient !== undefined), "the reader lays the gradient on the way back as a Rodeo gradient");
+
+// an uneven midpoint is kept as an extra stop where the half-way blend sits, in the mix of the two colours
+const UNEVEN: GradientStop[] = [
+  { at: 0, color: "#000000", opacity: 1, midpoint: 0.25 },
+  { at: 1, color: "#ffffff", opacity: 1, midpoint: 0.5 },
+];
+const unevenStops = new Map([[grad, UNEVEN]]);
+const unevenPaints: Paints = { ids: new Map(), defs: [], used: new Set(), stops: unevenStops };
+gradientPaint(unevenPaints, grad, { origin: { x: 0, y: 0 }, u: { x: 100, y: 0 }, v: { x: 0, y: 1 }, shape: 1 });
+const unevenDef = unevenPaints.defs.join("");
+check(/<stop offset="0" stop-color="#000000"\/><stop offset="0\.25" stop-color="#808080"\/><stop offset="1" stop-color="#ffffff"\/>/.test(unevenDef), `an uneven midpoint is an extra stop at 25 % in the mix of the colours (${unevenDef.match(/<stop[^>]*>/g)?.join(" ")})`);
 
 // ---- pictures, text ---------------------------------------------------------------------------
 
-const img = /<image\b[^>]*>/.exec(svg)?.[0] ?? "";
-const hrefs = [...img.matchAll(/\s(href|xlink:href)="([^"]*)"/g)];
-check(hrefs.length === 2 && hrefs[0][2] === hrefs[1][2] && hrefs[0][2].startsWith("data:image/png;base64,"), "a picture is written with href and xlink:href holding the same data URL");
+// a picture's data is written once, in defs, and each place of it is a use with href and xlink:href
+const useTag = /<use\b[^>]*>/.exec(svg)?.[0] ?? "";
+const picId = /\shref="#([^"]+)"/.exec(useTag)?.[1] ?? "";
+const picDef = new RegExp(`<image id="${picId}"[^>]*>`).exec(svg)?.[0] ?? "";
+check(picId !== "" && /\sxlink:href="#/.test(useTag) && picDef.includes('xlink:href="data:image/png;base64,') && svg.split("data:image/png;base64,").length === 2, "a picture's data is written once, in defs, and placed by a use with href and xlink:href");
 const pic = read.drawing.entities.filter((e) => e.shape.kind === "picture");
 // the document keeps one byte past the PNG's end (a trailing pad, which a decoder ignores), so the PNG is the prefix
 check(pic.length === 1 && pic[0].shape.kind === "picture" && PNG.every((b, i) => pic[0].shape.kind === "picture" && pic[0].shape.bytes[i] === b), "the reader places the written picture back with its bytes");

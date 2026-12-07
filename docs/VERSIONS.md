@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 264 versions of 58 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 264 versions of 59 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -72,7 +72,8 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [PDF](#pdf-pdf) | 9 | 5 ✅ 4 🟡❔ | 4 ✅ |
 | [SVG](#svg-svg-svgz) | 2 | 2 🟡❔ | 1 🟡❔ |
 | [Encapsulated PostScript](#encapsulated-postscript-eps) | 1 | ⬜ | 1 🟡❔ |
-| [Windows metafile](#windows-metafile-emf) | 3 | 1 ✅ 2 🟡❔ | 1 🟡❔ |
+| [Windows metafile (16-bit)](#windows-metafile-16-bit-wmf) | 1 | 1 🟡❔ | ⬜ |
+| [Windows metafile](#windows-metafile-emf) | 2 | 1 ✅ 1 🟡❔ | 1 🟡❔ |
 | [HPGL plot file](#hpgl-plot-file-plt-hpgl-hpg-hgl) | 2 | 2 🟡❔ | ⬜ |
 | [KML](#kml-kml-kmz) | 2 | 2 🟡❔ | 1 🟡❔ |
 
@@ -677,11 +678,16 @@ Checked without the program by: Ghostscript.
 |---|---|---|:-:|:-:|---|---|
 | EPSF 3.0 | %!PS-Adobe-3.0 EPSF-3.0 | 1992 | ⬜ | 🟡 | `3.0` (default) |  |
 
-### Windows metafile (.emf)
+### Windows metafile (16-bit) (.wmf)
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | WMF |  | 1990 | 🟡 | ⬜ |  | 26 of 27 public files read through the EMF player (placeable and bare headers); the 27th is not a WMF |
+
+### Windows metafile (.emf)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
 | EMF |  | 1993 | ✅ | 🟡 | `emf` (default) |  |
 | EMF+ |  | 2001 | 🟡 | ⬜ |  | an EMF+ only file plays its EMF+ fills, lines and paths; a dual file draws its GDI records; text, images, closed curves and gradient brushes are counted and left out |
 

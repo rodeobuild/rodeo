@@ -186,7 +186,7 @@ function renderLayer(
     const look = lookOf(doc, obj, style, layer.scale, grounds, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, ownKids.get(obj.id)), (s) => s, paints);
     if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
     const dash = dashPattern(lineStyle, lineTypes, layer.scale);
-    const outline = shapeSvg(shape, look, dash, doc.fonts());
+    const outline = shapeSvg(shape, look, dash, doc.fonts(), paints);
     if (outline === null) continue;
     const frag = outline + (look.pen ? markersSvg(obj, shape, look.pen, layer.scale) : "");
     let group = byClass.get(obj.classIndex);
@@ -227,7 +227,7 @@ function renderLayer(
         // a gradient's layout is in the drawing's own coordinates, so a viewport's objects keep the flat colour
         const look = lookOf(doc, obj, style, paper, grounds, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, kids.get(obj.id)), (s) => mapShape(s, m), null);
         if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
-        const outline = shapeSvg(shape, look, dashPattern(lineStyle, lineTypes, paper), doc.fonts());
+        const outline = shapeSvg(shape, look, dashPattern(lineStyle, lineTypes, paper), doc.fonts(), paints);
         if (outline === null) continue;
         const frag = outline + (look.pen ? markersSvg(obj, shape, look.pen, paper) : "");
         let group = byClass.get(obj.classIndex);
@@ -407,6 +407,15 @@ function lookOf(
  * for. A linear gradient runs from the map's origin to its u end; a radial one is centred on the origin and
  * reaches u (its v axis is not drawn). Null when the gradient has no stops or no length: the flat colour is used.
  */
+/** The colour half way between two #rrggbb colours; a colour that is not one is taken as the first. */
+function halfway(a: string, b: string): string {
+  if (!/^#[0-9a-f]{6}$/i.test(a) || !/^#[0-9a-f]{6}$/i.test(b)) return a;
+  const x = parseInt(a.slice(1), 16);
+  const y = parseInt(b.slice(1), 16);
+  const ch = (k: number): number => Math.round((((x >> k) & 255) + ((y >> k) & 255)) / 2);
+  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
+}
+
 export function gradientPaint(paints: Paints, index: number, map: FillMapping): string | null {
   const stops = paints.stops.get(index);
   const linear = map.shape !== 2;
@@ -422,10 +431,18 @@ export function gradientPaint(paints: Paints, index: number, map: FillMapping): 
     const geometry = linear
       ? `x1="${num(o.x)}" y1="${num(-o.y)}" x2="${num(u.x)}" y2="${num(-u.y)}"`
       : `cx="${num(o.x)}" cy="${num(-o.y)}" r="${num(length)}"`;
-    // the stops in order of position, each clamped to 0..1; the midpoint of a blend is not written (SVG has none)
-    const list = [...stops]
-      .sort((a, b) => a.at - b.at)
-      .map((st) => `<stop offset="${num(Math.min(1, Math.max(0, st.at)))}" stop-color="${xmlEscape(st.color)}"${st.opacity < 1 ? ` stop-opacity="${num(Math.max(0, st.opacity))}"` : ""}/>`)
+    // the stops in order of position, each clamped to 0..1. SVG has no midpoint, so an uneven one is kept as a stop of
+    // its own where the half-way blend sits, in the mix of the two colours, as the canvas draws it (app/renderer.ts)
+    const sorted = [...stops].sort((a, b) => a.at - b.at);
+    const list = sorted
+      .flatMap((st, i) => {
+        const here = `<stop offset="${num(Math.min(1, Math.max(0, st.at)))}" stop-color="${xmlEscape(st.color)}"${st.opacity < 1 ? ` stop-opacity="${num(Math.max(0, st.opacity))}"` : ""}/>`;
+        const next = sorted[i + 1];
+        if (!next || Math.abs(st.midpoint - 0.5) <= 0.01 || !(next.at > st.at)) return [here];
+        const at = st.at + (next.at - st.at) * Math.min(0.999, Math.max(0.001, st.midpoint));
+        const mid = `<stop offset="${num(Math.min(1, Math.max(0, at)))}" stop-color="${xmlEscape(halfway(st.color, next.color))}"${(st.opacity + next.opacity) / 2 < 1 ? ` stop-opacity="${num(Math.max(0, (st.opacity + next.opacity) / 2))}"` : ""}/>`;
+        return [here, mid];
+      })
       .join("");
     const tag = linear ? "linearGradient" : "radialGradient";
     paints.defs.push(`<${tag} id="${id}" gradientUnits="userSpaceOnUse" ${geometry}>${list}</${tag}>`);
@@ -443,7 +460,7 @@ function fillOf(fill: Fill): string {
   return `fill="${fill.paint ?? fill.color}"${fill.opacity < 1 ? ` fill-opacity="${num(fill.opacity)}"` : ""}${fill.holes.length ? ' fill-rule="evenodd"' : ""} stroke="none"`;
 }
 
-function shapeSvg(s: Shape, look: Look, dash: number[] | null, fonts: readonly string[] = []): string | null {
+function shapeSvg(s: Shape, look: Look, dash: number[] | null, fonts: readonly string[] = [], paints?: Paints): string | null {
   switch (s.kind) {
     case "line":
     case "rect":
@@ -470,7 +487,7 @@ function shapeSvg(s: Shape, look: Look, dash: number[] | null, fonts: readonly s
     case "text":
       return textSvg(s, look.ink, fonts);
     case "image":
-      return imageSvg(s);
+      return imageSvg(s, paints);
     default:
       return null;
   }
@@ -663,16 +680,33 @@ function familyOf(s: Shape, fonts: readonly string[]): string {
   return name ? `'${xmlEscape(name.replace(/'/g, ""))}', ${FONT_FAMILY}` : FONT_FAMILY;
 }
 
-function imageSvg(s: Shape): string | null {
+/**
+ * A picture: its data is written once, in the document's defs, as an `image` the size of its box at the origin, and
+ * each place of it is a `use` of that image, with both `href` (SVG 2) and `xlink:href` (SVG 1.1). The same picture
+ * at the same size is one element, so a picture placed more than once keeps one copy of its data. Without `paints`
+ * (no defs to put it in) the picture is written in place.
+ */
+function imageSvg(s: Shape, paints?: Paints): string | null {
   const b = s.bbox;
   if (!b || !s.image || s.image.length === 0) return null;
   const mime = xmlEscape(s.imageMime ?? sniffMime(s.image));
-  // href is the SVG 2 spelling and xlink:href the SVG 1.1 one, so both kinds of viewer show the picture
   const data = `data:${mime};base64,${toBase64(s.image)}`;
-  return (
-    `<image x="${num(b.x0)}" y="${num(-b.y1)}" width="${num(b.x1 - b.x0)}" height="${num(b.y1 - b.y0)}" ` +
-    `preserveAspectRatio="none" href="${data}" xlink:href="${data}"/>`
-  );
+  const w = num(b.x1 - b.x0);
+  const h = num(b.y1 - b.y0);
+  if (!paints) {
+    return (
+      `<image x="${num(b.x0)}" y="${num(-b.y1)}" width="${w}" height="${h}" ` +
+      `preserveAspectRatio="none" href="${data}" xlink:href="${data}"/>`
+    );
+  }
+  const key = `picture|${w}|${h}|${data}`;
+  let id = paints.ids.get(key);
+  if (id === undefined) {
+    id = uniqueId("picture", paints.used);
+    paints.ids.set(key, id);
+    paints.defs.push(`<image id="${id}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" xlink:href="${data}"/>`);
+  }
+  return `<use x="${num(b.x0)}" y="${num(-b.y1)}" href="#${id}" xlink:href="#${id}"/>`;
 }
 
 function sniffMime(b: Uint8Array): string {

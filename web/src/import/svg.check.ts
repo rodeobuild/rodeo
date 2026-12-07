@@ -443,6 +443,66 @@ const grad = (defs: string, body = '<rect width="1" height="1" fill="url(#g)" st
   }
 }
 
+// ---- this session's reading: font-relative lengths, attribute selectors, viewport clips, paint-order, transform-origin
+
+{
+  // ex and em are the element's own font size (here 40 on the group, so 8ex is 160 user units), not the initial 16
+  const d = parseSvg(SVG(TEN, '<g font-size="40"><rect x="0" y="0" width="8ex" height="1em" fill="#008000"/></g>'));
+  // the viewBox is 10 units at 10 mm, so a user unit is a drawing unit here
+  const ring = ringOf(ofKind(d, "fill")[0]);
+  const b = bbox(ring);
+  check(near(b.x1 - b.x0, 160) && near(b.y1 - b.y0, 40), `ex and em use the element's font size (8ex is 160 units wide, 1em is 40 high; got ${b.x1 - b.x0} by ${b.y1 - b.y0})`);
+}
+
+{
+  // attribute selectors: [name] and [name=value] (quoted or not) match, and count as a class in specificity
+  const d = parseSvg(SVG(TEN, '<style>rect[data-x="1"] { fill: #ff0000 } [data-y] { fill: #0000ff } rect[data-z=two] { fill: #00ff00 }</style>' +
+    '<rect x="0" y="0" width="2" height="2" data-x="1"/><rect x="4" y="0" width="2" height="2" data-y=""/><rect x="0" y="4" width="2" height="2" data-z="two" data-x="1"/>'));
+  const colours = ofKind(d, "fill").map((e) => e.style.color.toString(16).padStart(6, "0"));
+  check(colours.join(",") === "ff0000,0000ff,00ff00", `attribute selectors match by presence and by value (${colours.join(", ")})`);
+}
+
+{
+  // a nested svg clips what it draws to its viewport (overflow hidden): a 4 by 4 rect at 8 is cut to 2 units
+  const d = parseSvg(SVG(TEN, '<svg x="0" y="0" width="5" height="5" viewBox="0 0 5 5"><rect x="4" y="4" width="4" height="4" fill="#000000"/></svg>'));
+  // the nested viewBox is 5 units, so the drawing's 5 units of it are the inner box 4 to 5 on both axes
+  const [f] = ofKind(d, "fill");
+  const b = f ? bbox(ringOf(f)) : null;
+  // the outer drawing flips y about its 10 units, so the inner 4 to 5 on y is 5 to 6 there
+  check(b !== null && near(b.x0, 4) && near(b.x1, 5) && near(b.y0, 5) && near(b.y1, 6), `a nested svg cuts its content to its viewport (${b ? `x ${b.x0} to ${b.x1}, y ${b.y0} to ${b.y1}` : "no fill"})`);
+  const e = parseSvg(SVG(TEN, '<svg x="0" y="0" width="5" height="5" overflow="visible" viewBox="0 0 5 5"><rect x="4" y="4" width="4" height="4" fill="#000000"/></svg>'));
+  const [g] = ofKind(e, "fill");
+  check(g !== undefined && near(bbox(ringOf(g)).x1, 8), "overflow visible keeps a nested svg's content whole");
+}
+
+{
+  // paint-order: stroke first puts the stroke entity before the fill; the default keeps the fill first
+  const first = parseSvg(SVG(TEN, '<rect x="1" y="1" width="2" height="2" fill="#ff0000" stroke="#0000ff" paint-order="stroke"/>'));
+  const normal = parseSvg(SVG(TEN, '<rect x="1" y="1" width="2" height="2" fill="#ff0000" stroke="#0000ff"/>'));
+  check(first.entities.map((e) => e.shape.kind).join(",") === "polyline,fill" && normal.entities.map((e) => e.shape.kind).join(",") === "fill,polyline", `paint-order "stroke" paints the stroke first; the default paints the fill first (${first.entities.map((e) => e.shape.kind).join(",")} / ${normal.entities.map((e) => e.shape.kind).join(",")})`);
+}
+
+{
+  // transform-origin: a 2 by 2 square at 0 0 scaled by 2 about the viewBox's centre (5 5) lands at 5 - 2 * 5 = -5 .. -1
+  const d = parseSvg(SVG(TEN, '<rect x="0" y="0" width="2" height="2" fill="#000000" transform="scale(2)" style="transform-origin: 5px 5px"/>'));
+  const [f] = ofKind(d, "fill");
+  const b = f ? bbox(ringOf(f)) : null;
+  check(b !== null && near(b.x0, -5) && near(b.x1, -1), `transform-origin turns the transform about its point (x ${b?.x0} to ${b?.x1}, want -5 to -1)`);
+  const k = parseSvg(SVG(TEN, '<rect x="0" y="0" width="2" height="2" fill="#000000" transform="scale(2)"/>'));
+  const [h] = ofKind(k, "fill");
+  const c = h ? bbox(ringOf(h)) : null;
+  check(c !== null && near(c.x0, 0) && near(c.x1, 4), `without transform-origin the transform is about 0 0 (x ${c?.x0} to ${c?.x1})`);
+}
+
+{
+  // what lies wholly inside a viewport is kept as drawn: a circle in a symbol stays an arc, a polygon stays closed
+  const d = parseSvg(SVG(TEN, '<defs><symbol id="s" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3" fill="none" stroke="#000000"/><polygon points="1,1 3,1 3,3" fill="none" stroke="#000000"/></symbol></defs><use href="#s" x="0" y="0" width="10" height="10"/>'));
+  const kinds = d.entities.map((e) => e.shape.kind);
+  check(kinds.includes("arc"), `a circle inside a symbol's viewport stays an arc (${kinds.join(",")})`);
+  const poly = d.entities.find((e) => e.shape.kind === "polyline");
+  check(poly !== undefined && poly.shape.kind === "polyline" && poly.shape.closed === true, "a polygon inside a symbol's viewport stays closed");
+}
+
 // ---- the public walk (prints, does not fail) ------------------------------------------------------
 
 const folder = process.env.SVG_SAMPLES;

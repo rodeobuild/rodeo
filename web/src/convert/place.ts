@@ -6,6 +6,8 @@
 import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt } from "../core/index.ts";
 import { dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement } from "../import/dxf.ts";
 import { lineStyleMaker } from "../import/dashes.ts";
+import { pictureFit } from "../import/pictureFit.ts";
+import { pictureSize, sniffMime } from "../import/svgImage.ts";
 import { MAX_NESTED_SUBPATHS, type PdfColor, type PdfPage } from "../import/pdf.ts";
 import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode, treeFaces, treeLines } from "../import/mesh.ts";
 
@@ -256,6 +258,33 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
       } catch {
         leftOut(p);
         continue;
+      }
+      // a picture that is a PNG or JPEG lying square to the axes, shown whole and unmirrored, is the picture,
+      // as the app places it; one the app would cut or mirror (it does that on a canvas, which the converter
+      // has none of) or turn, or another kind of picture, stays its outline and is counted
+      if (p.picture) {
+        const bytes = p.picture.bytes;
+        const sniffed = sniffMime(bytes);
+        const mime = sniffed === "image/png" || sniffed === "image/jpeg" ? sniffed : null;
+        const size = mime ? pictureSize(bytes) : null;
+        const fit = pictureFit(p.picture.corners, p.picture.clip);
+        const { left, top, right, bottom } = typeof fit === "object" ? fit.part : { left: 0, top: 0, right: 1, bottom: 1 };
+        const whole = left <= 1e-9 && top <= 1e-9 && right >= 1 - 1e-9 && bottom >= 1 - 1e-9;
+        if (mime && size && typeof fit === "object" && whole && !fit.flipX && !fit.flipY && s.canAdd("image")) {
+          items.push({ p, shape: { kind: "image", ...fit.show, bytes, mime, width: size.width, height: size.height }, cls, attrs: {} });
+          if (fit.wholeForClip) skipped["IMAGE clip that isn't a rectangle (picture placed whole)"] = (skipped["IMAGE clip that isn't a rectangle (picture placed whole)"] ?? 0) + 1;
+          continue;
+        }
+        if (fit === "clipped away") {
+          skipped["IMAGE clipped away"] = (skipped["IMAGE clipped away"] ?? 0) + 1;
+          continue;
+        }
+        const why =
+          fit === "turned" ? "turned IMAGE (drawn as its outline)"
+          : !size ? "IMAGE picture not PNG or JPEG (drawn as its outline)"
+          : !s.canAdd("image") ? "IMAGE (drawing has no picture to copy)"
+          : "IMAGE cut or mirrored (drawn as its outline)";
+        skipped[why] = (skipped[why] ?? 0) + 1;
       }
       // a text is made turned and justified about its anchor
       if (p.shape.kind === "text" && p.text) {

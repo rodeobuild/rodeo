@@ -75,6 +75,7 @@ export const RELEASES: readonly Release[] = [
 - Blender files bring their cameras as saved views, their hidden objects on a class of their own, objects' custom properties in Object Info, loose edges as lines and colour attributes as face colours.
 - DWG files bring their groups, the extended data programs attach to objects (shown in Object Info as DXF's is), their lights and sun, and their pictures when you drop the DWG together with the picture file.
 - STEP AP242 files of triangulated parts open, where before they were refused; their dimensions and tolerances come in as lines on a PMI class, a group for each view, and a part's validation properties and tolerances show in Object Info.
+- SVG files show only what lies inside a symbol's or a nested drawing's frame, read sizes in em and ex from their text size, style rules by attribute, paint-order and transform-origin; Export SVG writes a picture used several times once; and Convert Files keeps the PNG and JPEG pictures of SVG, DXF and DWG files.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.
