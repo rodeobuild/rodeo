@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4394 parts: 664 ✅, 2660 🟡, 394 🟠, 676 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4396 parts: 664 ✅, 2660 🟡, 395 🟠, 677 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -58,8 +58,8 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Rhino (.3dm)](3dm.md) | 99 | 7 | 72 | 9 | 11 | 7% | 80% | 2026-12-07 | Read a printed hatch pattern at paper size (cut now only when it is model distances). Printed dashes are draw… |
 | [Blender (.blend)](blend.md) | 85 | 7 | 55 | 5 | 18 | 8% | 73% | 2026-12-07 | Compare the public 5.x files with Blender 5. Blender 4.4 cannot open them and no Blender 5 is installed. Need… |
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Elevated and tilted arcs as true 3D arcs: needs an arc kind in the 3D tree (moves the CArcCurve line; the tre… |
+| [MicroStation (.dgn)](dgn.md) | 54 | 0 | 32 | 12 | 10 | 0% | 59% | 2026-12-07 | Find a MicroStation-written V7 file (not DGNLib's, not the Imperial seeds) with a justified text, a rotated o… |
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-07 | Arcs: no arc's end point meets a line or text in its file (0 of 44), so the sweep and its direction are still… |
-| [MicroStation (.dgn)](dgn.md) | 52 | 0 | 32 | 11 | 9 | 0% | 62% | 2026-12-07 | Find a MicroStation-written V7 file (not DGNLib's, not the Imperial seeds) with a justified text, a rotated o… |
 | [Sweet Home 3D (.sh3d, .sh3f, .sh3p, .sh3t)](sh3d.md) | 46 | 2 | 24 | 14 | 6 | 4% | 57% | 2026-12-07 | Cut curved walls (the cut is a band of the arc: the same cell grid in the arc's own frame), then Example7's 2… |
 | [Tekla Structures (.db1)](db1.md) | 39 | 4 | 15 | 2 | 18 | 10% | 49% | 2026-12-07 | Check the Renato model's members against its IFC export (Tekla writes one) for offsets, positions and the con… |
 | [3ds Max (.max)](max.md) | 33 | 2 | 15 | 3 | 13 | 6% | 52% | 2026-12-07 | Find a public `.max` with an Editable Mesh, from 2008 to 2021, with a licence that allows a test file (CC0, C… |

@@ -350,6 +350,42 @@ if (samples) {
       console.log(
         `row ${name} | ${info.application ?? "no application"} | revision ${info.revision ?? "none"} | ${info.metersPerUnit ?? "no"} m/unit | ${info.is3d ? "3D" : "2D"} | models ${info.models} levels ${info.levels} top ${info.elements} | cadkit leaves ${leafTotal} [${fmtKinds(leaves)}] | DXF ${dxfTotal} [${fmtKinds(dxfKinds)}] meshes ${d.meshes.length} | texts ${texts.length} (blank ${texts.length - drawn.length}) / DXF ${dxfTexts.length} ${sameTexts ? "same" : "DIFFER"} | extent cadkit ${cadExtent} | DXF ${dxfExtent(d)} | colours cadkit ${listed(cadColours)} DXF ${listed(dxfColours)} | layers cadkit ${listed(cadLayers)} DXF ${listed(dxfLayers)} | skipped ${skipped} | cadkit warnings ${info.warnings.length} | mesh surfaces ${meshes.surfaces} faces ${meshes.faces} box ${meshes.box} | ${ms} ms, wasm ${mem} MB`,
       );
+      // the file's models, one row each: cadkit's own list (every model is kind "model" there, so the sheets are told
+      // by their names and their contents). Each model past model 0 that holds anything must come out as a DXF layout
+      // (cadkit writes them so), with the same number of leaves on its paper; an empty one is left out
+      if (info.models > 1) {
+        const doc2 = cad.read(bytes);
+        try {
+          const modelRows: string[] = [];
+          const modelLeaves: number[] = [];
+          for (const m of doc2.models()) {
+            let leavesOf = 0;
+            const count = (list: readonly Leaf[]): void => {
+              for (const ent of list) {
+                if (ent.kind.type === "group") count((ent.kind.children as unknown as Leaf[]) ?? []);
+                else if (ent.kind.type !== "unknown") leavesOf++;
+              }
+            };
+            let offset: number | null = 0;
+            while (offset !== null) {
+              const page = doc2.entities(m.index, { offset, limit: 20000, maxOutputBytes: 64 << 20 });
+              count(page.entities.map((p) => p.entity as unknown as Leaf));
+              offset = page.next;
+            }
+            modelRows.push(`${m.index} ${m.name} ${m.entities} top ${leavesOf} leaves`);
+            if (m.index > 0 && leavesOf > 0) modelLeaves.push(leavesOf);
+          }
+          const paper = (d.layouts ?? []).map((l) => l.paper.entities.length).sort((a, b) => a - b);
+          console.log(`models ${name} | ${modelRows.join(" ; ")} | DXF layouts ${paper.length} paper leaves [${paper.join(", ")}] | skipped LAYOUT (empty) ${d.skipped["LAYOUT (empty)"] ?? 0}`);
+          if (name.endsWith("txdot-matt23.dgn") || name.endsWith("txdot-bb-b20-12.dgn") || name.endsWith("txdot-bb-afl-24.dgn") || name.endsWith("txdot-cd-pb-20.dgn")) {
+            // the four TxDOT files: every non-empty sheet model is a layout whose paper holds the model's leaves
+            const want = [...modelLeaves].sort((a, b) => a - b);
+            check(JSON.stringify(want) === JSON.stringify(paper), `${name}: each non-empty sheet model is a DXF layout with its leaves on the paper (${want.join(",")} and ${paper.join(",")})`);
+          }
+        } finally {
+          doc2.free();
+        }
+      }
     } catch (e) {
       console.log(`row ${name} | ${e instanceof Error ? e.message : String(e)}`);
     }
