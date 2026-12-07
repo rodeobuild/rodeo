@@ -18,7 +18,9 @@ import {
   type AcisObject,
   type Block,
   type DxfDrawing,
+  type DxfGroupDef,
   type DxfLayer,
+  type DxfLight,
   type DxfLineType,
   type DxfTables,
   type DxfTextStyle,
@@ -92,6 +94,10 @@ const STYLE = 53;
 const VIEW = 61;
 const UCS = 63;
 const VPORT = 65;
+/** APPID table records: the application names extended data is kept under */
+const APPID = 67;
+/** GROUP objects: a named set of entities (the ACAD_GROUP dictionary names them) */
+const GROUP = 72;
 /** Line weights in hundredths of a millimetre by the index a DWG keeps; 28 and 29 are by layer, 30 by block and 31 the default. */
 const LINE_WEIGHTS: readonly number[] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 /** Class-defined entities that are dimensions, drawn through their block like the fixed ones. */
@@ -159,11 +165,11 @@ export function isDwg(bytes: Uint8Array): boolean {
  * Throws when the bytes are not a DWG file, or one of a release it cannot read. `xrefs` gives the
  * files of its external references by upper-case name (see dwgSource); one not given is left out.
  */
-export function parseDwg(bytes: Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map()): DwgDrawing {
+export function parseDwg(bytes: Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map(), images: ReadonlyMap<string, Uint8Array> = new Map()): DwgDrawing {
   const old = oldCodeOf(bytes);
   if (old) return parseDwgOld(bytes, old);
   const { db, header, release, info } = readDwg(bytes);
-  return { ...assemble(db, header, release, xrefs), ...info };
+  return { ...assemble(db, header, release, xrefs, images), ...info };
 }
 
 /** The summary, preview and app info a drawing carries, each when the file has it. */
@@ -1327,6 +1333,22 @@ interface Rec {
   readonly xdic: number;
   /** a text's style, by the STYLE's handle; 0 for none */
   readonly style?: number;
+  /** the extended data the entity carries, in the order the file gives it (see Eed) */
+  readonly eed?: readonly Eed[];
+}
+
+/** One application's extended data on an entity: its APPID handle and the values as DXF XDATA groups (1000 to 1071). */
+interface Eed {
+  readonly app: number;
+  readonly pairs: Pair[];
+}
+
+/** A GROUP object as the file keeps it: its description, whether it is unnamed and selectable, and its member handles. */
+interface DwgGroup {
+  readonly description: string;
+  readonly unnamed: boolean;
+  readonly selectable: boolean;
+  readonly members: readonly number[];
 }
 
 const BY_LAYER = -1;
@@ -1401,6 +1423,14 @@ interface Db {
   readonly vports: Map<number, DwgVport>;
   /** each LAYOUT object by handle: a sheet's name, paper, paper-space block and viewports (see layoutOf) */
   readonly layouts: Map<number, DwgLayout>;
+  /** each APPID's name by handle (the application that owns extended data) */
+  readonly appids: Map<number, string>;
+  /** each GROUP object by handle */
+  readonly groups: Map<number, DwgGroup>;
+  /** each IMAGEDEF's picture file name by handle */
+  readonly imageDefs: Map<number, string>;
+  /** the SUN object(s) as lights (see sunOf) */
+  readonly suns: DxfLight[];
 }
 
 /** A LAYOUT object as the file keeps it: its name, tab order, paper in millimetres, plot units and turn, its paper-space block record and its viewport handles. */
@@ -1440,7 +1470,7 @@ function text(c: Ctx): string {
 }
 
 function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
-  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map() };
+  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), suns: [] };
   for (const [, at] of map) {
     let name = "";
     try {
@@ -1497,7 +1527,7 @@ function readObject(
   const entity = cls ? cls.entity : ENTITY_NAMES[type] !== undefined;
   const filter = cls?.name === "SPATIAL_FILTER";
   const sort = cls?.name === "SORTENTSTABLE";
-  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && type !== LAYOUT && !filter && !sort) return;
+  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && type !== LAYOUT && type !== APPID && type !== GROUP && cls?.name !== "IMAGEDEF" && cls?.name !== "SUN" && !filter && !sort) return;
   const name = cls ? cls.name : (ENTITY_NAMES[type] ?? "");
   if (entity) named(name);
 
@@ -1505,11 +1535,7 @@ function readObject(
   let hpos = end - handleBits;
   if (v >= 1015 && v < 1024) hpos = start + r.rl();
   const handle = r.handle();
-  for (let eed = r.bs(); eed !== 0; eed = r.bs()) {
-    r.handle();
-    r.room(eed * 8);
-    r.pos += eed * 8;
-  }
+  const eed = eedOf(r);
   let graphic: Uint8Array | null = null;
   if (entity && r.bit()) {
     // a proxy graphic image: the drawing the proxy's own program made, read for the shapes it holds
@@ -1543,6 +1569,18 @@ function readObject(
       db.layouts.set(handle, layoutOf(c));
       return;
     }
+    if (type === GROUP) {
+      db.groups.set(handle, groupOf(c));
+      return;
+    }
+    if (cls?.name === "IMAGEDEF") {
+      db.imageDefs.set(handle, imageDefOf(c));
+      return;
+    }
+    if (cls?.name === "SUN") {
+      db.suns.push(sunOf(c));
+      return;
+    }
     const title = text(c);
     if (v >= 1021) r.bs();
     else {
@@ -1556,6 +1594,7 @@ function readObject(
     else if (type === VIEW) db.views.set(handle, viewRecord(c, title));
     else if (type === UCS) db.ucs.set(handle, ucsRecord(c, title));
     else if (type === VPORT) db.vports.set(handle, vportRecord(c, title));
+    else if (type === APPID) db.appids.set(handle, title);
     else db.blocks.set(handle, blockHeader(c, title));
     return;
   }
@@ -1575,13 +1614,13 @@ function readObject(
   }
   if (proxy && proxy.shapes.length > 0) {
     for (const shape of proxy.shapes) {
-      db.recs.push({ handle, type: shape.type, pairs: [...shape.pairs, ...proxyStyle(head.style, shape.style)], mode: head.mode, owner: head.owner, layer: head.layer, ref: 0, lineType: head.lineType, data: undefined, xdic: head.xdic, style: 0 });
+      db.recs.push({ handle, type: shape.type, pairs: [...shape.pairs, ...proxyStyle(head.style, shape.style)], mode: head.mode, owner: head.owner, layer: head.layer, ref: 0, lineType: head.lineType, data: undefined, xdic: head.xdic, eed, style: 0 });
     }
     return;
   }
   if (body) {
     const pairs = [...body.pairs, ...head.style];
-    db.recs.push({ handle, type: body.type, pairs, mode: head.mode, owner: head.owner, layer: head.layer, ref: body.ref ?? 0, lineType: head.lineType, data: body.data, xdic: head.xdic, style: body.style ?? 0 });
+    db.recs.push({ handle, type: body.type, pairs, mode: head.mode, owner: head.owner, layer: head.layer, ref: body.ref ?? 0, lineType: head.lineType, data: body.data, xdic: head.xdic, style: body.style ?? 0, eed });
   }
 }
 
@@ -1692,6 +1731,121 @@ function objectHead(c: Ctx): number {
   const xdic = noXdic ? 0 : h.handle(c.handle);
   if (v >= 1027) m.bit();
   return xdic;
+}
+
+/**
+ * The extended entity data (EED) after an entity's handle: each record is its size (BS, the bytes of values after its
+ * application's handle), that handle (H) and the values. A size of 0 ends the list. The values are kept as DXF XDATA groups
+ * (see eedValue), so an entity's extended data reads as a DXF's does.
+ */
+function eedOf(r: Bits): Eed[] {
+  const out: Eed[] = [];
+  for (let size = r.bs(); size !== 0; size = r.bs()) {
+    const app = r.handle();
+    r.room(size * 8);
+    const end = r.pos + size * 8;
+    const pairs: Pair[] = [];
+    while (r.pos < end) pairs.push(...eedValue(r, end));
+    r.pos = end;
+    out.push({ app, pairs });
+  }
+  return out;
+}
+
+/**
+ * One XDATA value: a kind byte, then the value for that kind, as the DXF group codes give it. A string is 1000 (its
+ * length, then its bytes, or from R2007 its UTF-16 characters), a brace 1002 ("{" or "}"), a layer 1003, binary data 1004 and a handle 1005 (both as hex),
+ * a point 1010 to 1013 (x, y and z in 1020 and 1030 after the first code), a real 1040 to 1042, a short 1070 and a long 1071.
+ * An unknown kind ends the record: the rest of it is skipped, as the size says.
+ */
+function eedValue(r: Bits, end: number): Pair[] {
+  const kind = r.byte();
+  // n raw bytes as upper-case hex, in the order the file gives them
+  const bytesHex = (n: number): string => {
+    let s = "";
+    for (let k = 0; k < n; k++) s += r.byte().toString(16).padStart(2, "0").toUpperCase();
+    return s;
+  };
+  switch (kind) {
+    case 0: {
+      // from R2007 a string is its length in characters (RS) and then that many UTF-16 characters (RS each)
+      if (r.f.v >= 1021) {
+        const n = r.rs();
+        let s = "";
+        for (let k = 0; k < n && r.pos < end; k++) s += String.fromCharCode(r.rs());
+        return [pair(1000, s)];
+      }
+      // before, its length (RC), its code page (RS, high byte first: 0x00 0x1E, 30, in every file checked; LibreDWG reads it so), then the bytes
+      const n = r.byte();
+      r.byte();
+      r.byte();
+      const bytes = new Uint8Array(n);
+      for (let k = 0; k < n; k++) bytes[k] = r.byte();
+      return [pair(1000, r.f.decoder.decode(bytes))];
+    }
+    case 2:
+      return [pair(1002, r.byte() === 0 ? "{" : "}")];
+    case 3:
+      return [pair(1003, handleHex(r))];
+    case 4:
+      return [pair(1004, bytesHex(r.byte()))];
+    case 5:
+      return [pair(1005, handleHex(r))];
+    case 10:
+    case 11:
+    case 12:
+    case 13: {
+      const base = 1010 + (kind - 10);
+      return [pair(base, real(r.rd())), pair(base + 10, real(r.rd())), pair(base + 20, real(r.rd()))];
+    }
+    case 40:
+    case 41:
+    case 42:
+      return [pair(1000 + kind, real(r.rd()))];
+    case 70:
+      return [pair(1070, r.rs())];
+    case 71:
+      return [pair(1071, r.rl())];
+    default:
+      r.pos = end;
+      return [];
+  }
+}
+
+/** An 8-byte handle as DXF writes it: upper-case hex without leading zeros. */
+function handleHex(r: Bits): string {
+  const s = Array.from({ length: 8 }, () => r.byte().toString(16).padStart(2, "0").toUpperCase()).join("");
+  return s.replace(/^0+(?=.)/, "");
+}
+
+/** A real as DXF writes it: a whole number keeps its ".0" (1.0), other values with the digits JavaScript gives. */
+function real(v: number): string {
+  return Number.isInteger(v) ? v.toFixed(1) : String(v);
+}
+
+/**
+ * A GROUP object's data after its common head: its description (TV), whether it is unnamed and whether it is selectable
+ * (each a BS, 1 for yes), then the number of its members (BL) and their handles, which are in the handle stream.
+ */
+function groupOf(c: Ctx): DwgGroup {
+  const description = text(c);
+  const unnamed = c.m.bs() !== 0;
+  const selectable = c.m.bs() !== 0;
+  const count = c.m.bl();
+  if (count < 0 || count > c.h.buf.length * 8) throw new Error("a group's member count is past its data");
+  const members: number[] = [];
+  for (let k = 0; k < count; k++) members.push(c.h.handle(c.handle));
+  return { description, unnamed, selectable, members };
+}
+
+/**
+ * An IMAGEDEF's data after its common head: the class version (BL), the picture's size in pixels (2RD), its file name (TV
+ * or TU) and then whether it is loaded and its pixel size, which are not kept. Returns the file name, trimmed.
+ */
+function imageDefOf(c: Ctx): string {
+  c.m.bl();
+  c.m.rd2();
+  return text(c).trim();
 }
 
 /** A DICTIONARY's entries, name to handle: the names in the data, the handles after the object's own. */
@@ -2292,6 +2446,8 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
       if (className === "ACAD_TABLE") return { ...insertEntity(c, false), type: "ACAD_TABLE" };
       if (className === "MULTILEADER") return multileaderEntity(c);
       if (className === "WIPEOUT") return wipeoutEntity(c);
+      if (className === "IMAGE") return imageEntity(c);
+      if (className === "LIGHT") return lightEntity(c);
       return { type: name || "UNKNOWN", pairs: [] };
   }
 }
@@ -2720,6 +2876,58 @@ function rayEntity(c: Ctx, type: "RAY" | "XLINE"): Body {
 }
 
 /**
+ * A LIGHT, a class of its own (from R2007): its class version, name, type (1 distant, 2 point, 3 spot), status, colour,
+ * plot glyph, intensity, position (10) and target (11). Given as DXF's LIGHT group codes (1, 70, 290, 63 or 421, 40, 10
+ * and 11), which dxf.ts places. The fields after the target (attenuation, hotspot and falloff angles, shadows) are not read.
+ * Checked on the example files: the falloff and hotspot angles, and the shadow flag, match their DXF twins' 50, 51 and 293.
+ */
+function lightEntity(c: Ctx): Body {
+  const m = c.m;
+  m.bl(); // class version
+  const name = text(c);
+  const type = m.bs();
+  const on = m.bit();
+  const colour = cmcColor(c);
+  m.bit(); // plot glyph
+  const intensity = m.bd();
+  const at = m.bd3();
+  const target = m.bd3();
+  return { type: "LIGHT", pairs: [pair(1, name), pair(70, type), pair(290, on), ...colourPairs(colour), pair(40, intensity), ...at3(10, at), ...at3(11, target)] };
+}
+
+/** A colour (from cmcColor) as DXF's 421 (true colour) or 63 (index colour) group. */
+function colourPairs(colour: { rgb: number | null; index: number }): Pair[] {
+  return colour.rgb !== null ? [pair(421, colour.rgb)] : [pair(63, colour.index)];
+}
+
+/**
+ * A SUN object (a non-graphic object, from R2007; the objectHead has been read): its version, whether it is on, its colour,
+ * intensity, whether it casts shadows, its Julian day (91) and time of day in milliseconds (92). Read into a light of the
+ * kind "sun" (see dxf.ts). The shadow settings after these are not kept.
+ */
+function sunOf(c: Ctx): DxfLight {
+  const m = c.m;
+  m.bl(); // version
+  const on = m.bit() === 1;
+  const colour = cmcColor(c);
+  const intensity = m.bd();
+  m.bit(); // casts shadows (not kept)
+  const julianDay = m.bl();
+  const millisOfDay = m.bl();
+  const color = colour.rgb ?? (colour.index >= 1 && colour.index <= 255 ? aciColor(colour.index) : undefined);
+  return {
+    kind: "sun",
+    name: "",
+    on,
+    intensity,
+    ...(color !== undefined ? { color } : {}),
+    ...(colour.index >= 1 && colour.index <= 255 ? { index: colour.index } : {}),
+    julianDay,
+    millisOfDay,
+  };
+}
+
+/**
  * A WIPEOUT, a class of its own (from R2000). Its data is an IMAGE's picture frame, with no picture: a class
  * version, the insertion point and the pixel vectors (3BD each), the image size (2RD), the display flags (BS,
  * bit 1 shows it), the clipping state (B), brightness, contrast and fade (RC), from R2010 the clip mode (B), then
@@ -2727,6 +2935,26 @@ function rayEntity(c: Ctx, type: "RAY" | "XLINE"): Body {
  * as the DXF group codes of a WIPEOUT (10 to 13, 70, 280, 71, 91 and 14/24), which the DXF walker draws.
  */
 function wipeoutEntity(c: Ctx): Body {
+  return pictureOf(c, "WIPEOUT");
+}
+
+/**
+ * An IMAGE, a class of its own (from R2010): its picture's frame, laid out as a WIPEOUT's, then the handles of its
+ * IMAGEDEF (the file name and pixel size, read by imageDefOf) and its reactor. The IMAGEDEF's handle is kept as 340, so
+ * the walk and partsOf can name the picture file, as a DXF IMAGE does.
+ */
+function imageEntity(c: Ctx): Body {
+  const body = pictureOf(c, "IMAGE");
+  const def = c.h.handle(c.handle);
+  c.h.handle(c.handle); // the IMAGEDEF_REACTOR
+  return { type: "IMAGE", pairs: [...body.pairs, pair(340, def.toString(16).toUpperCase())] };
+}
+
+/**
+ * The frame of a picture (a WIPEOUT, or an IMAGE before its handles): its class version (90), insertion point (10), the
+ * pixel vectors (11, 12), its size in pixels (13), flags (70), clip state (280), the clip boundary type (71) and its points (14).
+ */
+function pictureOf(c: Ctx, type: string): Body {
   const m = c.m;
   const version = m.bl();
   const at0 = m.bd3();
@@ -2743,7 +2971,7 @@ function wipeoutEntity(c: Ctx): Body {
   const count = m.bl();
   const pairs: Pair[] = [pair(90, version), ...at3(10, at0), ...at3(11, u), ...at3(12, v), ...at(13, size), pair(70, flags), pair(280, clipping), pair(71, boundary), pair(91, count)];
   for (let k = 0; k < count; k++) pairs.push(...at(14, m.rd2()));
-  return { type: "WIPEOUT", pairs };
+  return { type, pairs };
 }
 
 /**
@@ -3224,7 +3452,16 @@ function partsOf(db: Db, header: Header): DwgParts {
   const entryOf = (r: Rec): Entry => {
     // a multileader's arrowheads name their blocks, as its DXF does once read (leaderArrows)
     const own = r.type === "MULTILEADER" ? leaderArrows(r.pairs, arrowOf) : r.pairs;
-    const pairs = [...own, pair(8, db.layers.get(r.layer)?.name ?? "0")];
+    const pairs = [...own, pair(8, db.layers.get(r.layer)?.name ?? "0"), pair(5, r.handle.toString(16).toUpperCase())];
+    // an IMAGE is named by its IMAGEDEF's file, as a DXF IMAGE's 1 is after withImages (dxf.ts)
+    if (r.type === "IMAGE") {
+      const def = db.imageDefs.get(parseInt(own.find((p) => p.code === 340)?.value ?? "0", 16));
+      if (def) pairs.push(pair(1, def));
+    }
+    // the extended data: each application's records, named by the APPID's name, as a DXF's 1001 then its groups
+    // a layer (1003) is kept by its handle and named here, as a DXF names it
+    const layerOf = (p: Pair): Pair => (p.code === 1003 ? pair(1003, db.layers.get(parseInt(p.value, 16))?.name ?? p.value) : p);
+    for (const x of r.eed ?? []) pairs.push(pair(1001, db.appids.get(x.app) ?? `APPID ${x.app.toString(16).toUpperCase()}`), ...x.pairs.map(layerOf));
     // a text's style is named by group 7, which the walk looks up in the tables (as the DXF's own is)
     const style = r.style ? db.styles.get(r.style) : undefined;
     if (style && (r.type === "TEXT" || r.type === "ATTRIB" || r.type === "MTEXT")) pairs.push(pair(7, style.name));
@@ -3279,6 +3516,23 @@ function partsOf(db: Db, header: Header): DwgParts {
   const paperOrder = inDrawOrder(blockOrder(paper, db.blocks.get(paperSpace), db.links), db.sorts.get(paperSpace));
   const layouts = layoutSourcesOf(db, emit);
   return { model: emit(modelOrder), paper: paperOrder, emit, blocks, tables, xrefs, layouts };
+}
+
+/**
+ * The GROUP objects by name, as dxf.ts's are: the ACAD_GROUP dictionary's names, each with its members' handles (upper-case
+ * hex). A name whose handle is not a GROUP is left out. Each GROUP's description and selectable flag are read (see DwgGroup)
+ * but not kept, as a DXF's are not: a DXF's group is its name and its members.
+ */
+function groupDefsOf(db: Db): DxfGroupDef[] {
+  const dict = [...db.dicts.values()].find((d) => d.has("ACAD_GROUP"))?.get("ACAD_GROUP");
+  const names = dict === undefined ? undefined : db.dicts.get(dict);
+  if (!names) return [];
+  const out: DxfGroupDef[] = [];
+  for (const [name, handle] of names) {
+    const g = db.groups.get(handle);
+    if (g) out.push({ name, handles: g.members.map((m) => m.toString(16).toUpperCase()) });
+  }
+  return out;
 }
 
 /**
@@ -3342,15 +3596,15 @@ function clipOfInsert(db: Db, xdic: number): Pt[] | null {
   return clipOf(filter.pairs);
 }
 
-function assemble(db: Db, header: Header, release: string, sources: ReadonlyMap<string, XrefSource>): DwgDrawing {
+function assemble(db: Db, header: Header, release: string, sources: ReadonlyMap<string, XrefSource>, images: ReadonlyMap<string, Uint8Array>): DwgDrawing {
   const parts = partsOf(db, header);
-  let drawing = drawingOf(parts.model, parts.blocks, header.insunits, parts.tables, parts.xrefs, sources, new Map(), { paper: parts.layouts });
+  let drawing = drawingOf(parts.model, parts.blocks, header.insunits, parts.tables, parts.xrefs, sources, images, { paper: parts.layouts, groups: groupDefsOf(db), sun: db.suns });
   let space: "model" | "paper" = "model";
   const sheet = parts.paper.filter((r) => r.type !== "VIEWPORT" && r.type !== "VERTEX" && r.type !== "ATTRIB").length;
   // a file whose layouts could not be read still shows its paper space as the drawing when model space is empty
   const sheets = parts.layouts.sheets.length > 0;
   if (!sheets && drawing.entities.length === 0 && sheet > 0) {
-    drawing = drawingOf(parts.emit(parts.paper), parts.blocks, header.insunits, parts.tables, parts.xrefs, sources);
+    drawing = drawingOf(parts.emit(parts.paper), parts.blocks, header.insunits, parts.tables, parts.xrefs, sources, images);
     space = "paper";
   } else if (!sheets && sheet > 0) {
     drawing = { ...drawing, skipped: { ...drawing.skipped, "PAPER SPACE": sheet } };

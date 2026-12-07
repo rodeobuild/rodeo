@@ -167,7 +167,7 @@ async function readDgnAhead(bytes: Uint8Array, name: string): Promise<void> {
  * A binary drawing file's bytes read into the walk's drawing: a DWG by the DWG reader, with the external
  * references given; a MicroStation V7 DGN by the DGN reader (import/dgn.ts), which has no references and
  * only a model space. A V8 DGN is refused there, with what to do instead. `images` are the pictures given with
- * the file (an SVG's `image` elements look theirs up there, by upper-case file name).
+ * the file (an SVG's `image` elements and a DWG's IMAGEs look theirs up there, by upper-case file name).
  */
 function readBinary(bytes: Uint8Array, name: string, xrefs?: ReadonlyMap<string, XrefSource>, images?: ReadonlyMap<string, Uint8Array>): DwgDrawing {
   // an SVG's lines, shapes, text and pictures, by the SVG reader (import/svg.ts); a .svgz is gzipped
@@ -177,7 +177,7 @@ function readBinary(bytes: Uint8Array, name: string, xrefs?: ReadonlyMap<string,
   }
   // a plotter's pen strokes, in plotter units, each pen a layer (import/hpgl.ts)
   if (isHpglName(name)) return { ...parseHpgl(bytes), release: "HP-GL", space: "model", unreadable: {} };
-  if (!isDgnName(name)) return parseDwg(bytes, xrefs);
+  if (!isDgnName(name)) return parseDwg(bytes, xrefs, images);
   // a V8 file was read ahead by readDwg (readDgnAhead)
   const v8 = dgnV8Reads.get(bytes);
   if (v8) return v8;

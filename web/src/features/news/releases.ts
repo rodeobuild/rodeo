@@ -70,6 +70,7 @@ export const RELEASES: readonly Release[] = [
 - DXF and DWG layouts come in as sheets, with their title blocks and their viewports onto the model at their scale.
 - IFC grids come in on their own class with their labels at both ends, and IFC annotations bring their texts and filled areas, each on a class named for its type; space boundaries and wall connections show in Object Info.
 - Export Worksheet keeps codes such as 007 as text in Excel, DIF and SYLK files, where before the leading zero was dropped, and a damaged .rodeo file is refused with the name of the part that is damaged.
+- DWG files bring their groups, the extended data programs attach to objects (shown in Object Info as DXF's is), their lights and sun, and their pictures when you drop the DWG together with the picture file.
 - STEP AP242 files of triangulated parts open, where before they were refused; their dimensions and tolerances come in as lines on a PMI class, a group for each view, and a part's validation properties and tolerances show in Object Info.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.

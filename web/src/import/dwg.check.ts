@@ -21,7 +21,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Pt } from "../core/types.ts";
-import { aciColor, dxfAcisObjects, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfShape } from "./dxf.ts";
+import { aciColor, dxfAcisObjects, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfLight, type DxfShape } from "./dxf.ts";
 import { dwgAcisObjects, dwgSource, fileInfoOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
 import type { MeshView } from "./mesh.ts";
 
@@ -179,6 +179,8 @@ interface Obj {
   readonly type: number;
   readonly data: BitWriter;
   readonly handles: BitWriter;
+  /** the extended data records after the handle, with their end (see eedOf); none when absent */
+  readonly eed?: BitWriter;
 }
 
 /** An object's bytes: its size, its data (the handle stream's place first), its handles, and a CRC left at zero. */
@@ -187,7 +189,8 @@ function objectBytes(o: Obj): Uint8Array {
   type.bs(o.type);
   const own = new BitWriter();
   own.handle(o.handle, 0);
-  own.bs(0); // no extended data
+  if (o.eed) own.append(o.eed);
+  else own.bs(0); // no extended data
   const all = new BitWriter();
   all.append(type);
   all.rl(type.bits.length + 32 + own.bits.length + o.data.bits.length);
@@ -1493,6 +1496,166 @@ function sortTableObj(v: number, handle: number, block: number, pairs: readonly 
 }
 
 const SORT_CLASS = [{ number: 500, dxf: "SORTENTSTABLE", entity: false }];
+const APPID = 67;
+
+/** A value in an entity's extended data: a string, a short, a point or a handle (see eedOf). */
+type EedValue = { str: string } | { short: number } | { point: [number, number, number] } | { handle: number };
+
+/**
+ * The extended data after an entity's handle: each record is its size (BS, the bytes of its values), its application's
+ * handle and the values, each kind as a byte then its bytes: a string (length, two bytes 0x00 0x1E, the text), a short,
+ * a point (three doubles) or an 8-byte handle; the list ends with a size of 0.
+ */
+function eedOf(records: readonly { app: number; values: readonly EedValue[] }[]): BitWriter {
+  const out = new BitWriter();
+  for (const rec of records) {
+    const body = new BitWriter();
+    for (const v of rec.values) {
+      if ("str" in v) {
+        body.num(0, 8);
+        body.num(v.str.length, 8);
+        body.num(0, 8);
+        body.num(0x1e, 8);
+        for (const ch of v.str) body.num(ch.charCodeAt(0), 8);
+      } else if ("short" in v) {
+        body.num(70, 8);
+        body.rs(v.short);
+      } else if ("point" in v) {
+        body.num(10, 8);
+        for (const c of v.point) body.rd(c);
+      } else {
+        body.num(5, 8);
+        for (let k = 7; k >= 0; k--) body.num(Math.floor(v.handle / 2 ** (8 * k)) % 256, 8);
+      }
+    }
+    out.bs(body.bits.length / 8);
+    out.handle(rec.app, 0);
+    out.append(body);
+  }
+  out.bs(0);
+  return out;
+}
+
+/** An object with its extended data records (see eedOf). */
+function withEed(o: Obj, records: readonly { app: number; values: readonly EedValue[] }[]): Obj {
+  return { ...o, eed: eedOf(records) };
+}
+
+/** A class object of the classes EXTRA_CLASSES give: a non-graphic one with its owner and no dictionary, as sortTableObj writes it. */
+const EXTRA_CLASSES = [
+  { number: 500, dxf: "LIGHT", entity: true },
+  { number: 501, dxf: "IMAGE", entity: true },
+  { number: 502, dxf: "IMAGEDEF", entity: false },
+  { number: 503, dxf: "SUN", entity: false },
+];
+
+/** A GROUP object: its description, unnamed and selectable flags, and its members (handles), named by a dictionary elsewhere. */
+function groupObj(v: number, handle: number, members: readonly number[]): Obj {
+  const data = new BitWriter();
+  const handles = new BitWriter();
+  handles.handle(1); // its owner
+  data.bl(0); // reactors
+  if (v >= 1018) data.bit(1);
+  else handles.handle(0, 3);
+  data.tv("a pair");
+  data.bs(0); // named
+  data.bs(1); // selectable
+  data.bl(members.length);
+  for (const m of members) handles.handle(m, 4);
+  return { handle, type: 72, data, handles };
+}
+
+/** A DICTIONARY: its entries' names in the data and their handles after its own (see dictionaryOf). */
+function dictObj(v: number, handle: number, entries: readonly (readonly [string, number])[]): Obj {
+  const data = new BitWriter();
+  const handles = new BitWriter();
+  handles.handle(1);
+  data.bl(0);
+  if (v >= 1018) data.bit(1);
+  else handles.handle(0, 3);
+  data.bl(entries.length);
+  data.bs(0); // cloning
+  data.num(0, 8); // hard owner
+  for (const [name] of entries) data.tv(name);
+  for (const [, h] of entries) handles.handle(h, 4);
+  return { handle, type: 42, data, handles };
+}
+
+/** An IMAGEDEF (a class object): its class version, its size in pixels, its file name, then whether it is loaded and its pixel size. */
+function imageDefObj(v: number, handle: number, file: string): Obj {
+  const data = new BitWriter();
+  const handles = new BitWriter();
+  handles.handle(1);
+  data.bl(0);
+  if (v >= 1018) data.bit(1);
+  else handles.handle(0, 3);
+  data.bl(0); // class version
+  data.rd(640);
+  data.rd(480);
+  data.tv(file);
+  data.bit(1);
+  data.rd(0.01);
+  data.rd(0.01);
+  return { handle, type: 502, data, handles };
+}
+
+/** An IMAGE (a class entity): its picture's frame and clip, then the handles of its IMAGEDEF and its reactor. */
+function imageObj(v: number, handle: number, p: Place, def: number): Obj {
+  return entity(v, handle, 501, p, (d, h) => {
+    d.bl(0); // class version
+    d.bd3(0, 0, 0); // insertion point
+    d.bd3(0.1, 0, 0); // pixel across
+    d.bd3(0, 0.1, 0); // pixel up
+    d.rd(640); // size in pixels
+    d.rd(480);
+    d.bs(1); // shown
+    d.bit(0); // no clip
+    d.num(50, 8);
+    d.num(50, 8);
+    d.num(0, 8);
+    d.bs(1); // clip boundary type: a rectangle
+    d.bl(2);
+    d.rd(0);
+    d.rd(0);
+    d.rd(640);
+    d.rd(480);
+    h.handle(def, 4); // its IMAGEDEF
+    h.handle(0x72, 4); // its reactor
+  });
+}
+
+/** A LIGHT (a class entity): its version, name, type (2 is a point light), status, colour index, plot glyph, intensity, position and target. */
+function lightObj(v: number, handle: number, p: Place, name: string, index: number, at: [number, number, number], target: [number, number, number]): Obj {
+  return entity(v, handle, 500, p, (d) => {
+    d.bl(1);
+    d.tv(name);
+    d.bs(2);
+    d.bit(1); // on
+    d.bs(index); // colour (R2000: an index)
+    d.bit(0); // plot glyph
+    d.bd(0.5); // intensity
+    d.bd3(...at);
+    d.bd3(...target);
+  });
+}
+
+/** A SUN object (a non-graphic class object): its version, on status, colour index, intensity, shadows, Julian day and milliseconds. */
+function sunObj(v: number, handle: number): Obj {
+  const data = new BitWriter();
+  const handles = new BitWriter();
+  handles.handle(1);
+  data.bl(0);
+  if (v >= 1018) data.bit(1);
+  else handles.handle(0, 3);
+  data.bl(1); // version
+  data.bit(1); // on
+  data.bs(7); // colour index
+  data.bd(1); // intensity
+  data.bit(0); // shadows
+  data.bl(2458383); // Julian day
+  data.bl(1000); // milliseconds from midnight
+  return { handle, type: 503, data, handles };
+}
 {
   // named views: a parallel one and a perspective one, from R2000 and from R2004 (the VIEW table layout is the same)
   for (const v of [1015, 1018]) {
@@ -1599,6 +1762,61 @@ const SORT_CLASS = [{ number: 500, dxf: "SORTENTSTABLE", entity: false }];
   check(JSON.stringify(ys(chained)) === "[0,10,5]", `R2000: a block's chain of entity links gives the draw order (${ys(chained)})`);
 }
 
+// extended data, groups, pictures and lights: one R2000 drawing with a line carrying XDATA, a plain line, a GROUP of the two
+// (named by its dictionary, which the ACAD_GROUP entry of the root dictionary names), an IMAGE with its IMAGEDEF, a LIGHT and a SUN
+{
+  const v = 1015;
+  const model = { mode: 2, layer: 0x10 };
+  const extraObjects = (): Obj[] => [
+        layer(v, 0x10, "Walls"),
+        block(v, 0x1f, "*Model_Space", { x: 0, y: 0 }),
+        tableObject(v, 0x30, APPID, "RODEO_APP", () => {}),
+        withEed(line(v, 0x40, model, { x: 0, y: 0 }, { x: 10, y: 0 }), [{ app: 0x30, values: [{ str: "hi" }, { short: 5 }, { point: [1, 2, 3] }] }]),
+        line(v, 0x41, model, { x: 0, y: 5 }, { x: 10, y: 5 }),
+        groupObj(v, 0x61, [0x40, 0x41]),
+        dictObj(v, 0x60, [["Pair", 0x61]]),
+        dictObj(v, 0x62, [["ACAD_GROUP", 0x60]]),
+        imageDefObj(v, 0x70, "pic.png"),
+        imageObj(v, 0x71, model, 0x70),
+        lightObj(v, 0x73, model, "Key", 3, [1, 2, 3], [0, 0, 0]),
+        sunObj(v, 0x74),
+  ];
+  const extras = parseDwg(r2000(extraObjects(), classesSection(EXTRA_CLASSES)));
+  const group = extras.groups?.[0];
+  check(
+    extras.groups?.length === 1 && group?.name === "Pair" && JSON.stringify(group.entities.map((i) => extras.entities[i]?.handle)) === '["40","41"]',
+    `a GROUP comes in with its dictionary name and its two members by handle (${JSON.stringify(extras.groups?.map((g) => g.name))})`,
+  );
+  const xd = extras.entities.find((e) => e.handle === "40")?.xdata;
+  check(
+    JSON.stringify(xd) ===
+      JSON.stringify({
+        RODEO_APP: [
+          { code: 1000, value: "hi" },
+          { code: 1070, value: "5" },
+          { code: 1010, value: "1.0" },
+          { code: 1020, value: "2.0" },
+          { code: 1030, value: "3.0" },
+        ],
+      }),
+    `extended data on a line: its application's name (from the APPID) and its string, short and point values as DXF gives them (${JSON.stringify(xd)})`,
+  );
+  check(extras.entities.find((e) => e.handle === "41")?.xdata === undefined, "a line with no extended data has none");
+  check(extras.missingImages?.includes("pic.png") === true && extras.skipped.IMAGE === 1, "an IMAGE names its IMAGEDEF's file, and is listed as missing when the file is not given");
+  const point = extras.lights?.find((l) => l.kind === "point");
+  check(
+    !!point && point.name === "Key" && point.on && near(point.intensity, 0.5) && point.index === 3 && nearPt({ x: point.at?.x ?? 0, y: point.at?.y ?? 0 }, { x: 1, y: 2 }) && near(point.at?.z ?? 0, 3),
+    `a LIGHT comes in as a point light with its name, intensity, colour index and position (${JSON.stringify(point)})`,
+  );
+  const sun = extras.lights?.find((l) => l.kind === "sun");
+  check(!!sun && sun.on && sun.julianDay === 2458383 && sun.millisOfDay === 1000 && sun.index === 7, `a SUN object comes in with its date, time and colour (${JSON.stringify(sun)})`);
+  // the picture is drawn when its file is given with the drawing (by its base name, as DXF's are), and is not drawn otherwise
+  const picture = [...(parseDwg(r2000(extraObjects(), classesSection(EXTRA_CLASSES)), new Map(), new Map([["PIC.PNG", new Uint8Array([137, 80, 78, 71])]])).entities)].find((e) => e.type === "IMAGE");
+  check(picture?.shape.kind === "picture" && picture.shape.file === "pic.png", `an IMAGE whose file is given with the drawing is drawn as that picture (${picture?.shape.kind})`);
+  const plain = parseDwg(r2000([layer(v, 0x10, "Walls"), block(v, 0x1f, "*Model_Space", { x: 0, y: 0 }), line(v, 0x40, model, { x: 0, y: 0 }, { x: 10, y: 0 })], classesSection(EXTRA_CLASSES)));
+  check(plain.groups?.length === 0 && plain.lights?.length === 0, "a drawing with no GROUP, LIGHT or SUN has none");
+}
+
 const samples = process.env.DWG_SAMPLES;
 if (samples) {
   /** Pairs whose DWG and DXF are not one save of one drawing, so they differ for reasons of their own. */
@@ -1651,6 +1869,36 @@ if (samples) {
       }
     }
     return box;
+  };
+  /**
+   * How a DWG's groups, extended data and lights differ from its DXF twin's. The groups must have the same names and members
+   * (by handle). An entity the DWG draws must give each application the twin gives, with the same values (the DWG may give
+   * more: AutoCAD's own records, such as RTLwPs, that the DXF writer leaves out). Each light and sun the twin has must be
+   * in the DWG with the same name, position, intensity and date.
+   */
+  const extrasDifferences = (d: DwgDrawing, x: DxfDrawing): string[] => {
+    const out: string[] = [];
+    const membersOf = (dr: DxfDrawing): string =>
+      JSON.stringify((dr.groups ?? []).map((g) => [g.name, g.entities.map((i) => dr.entities[i]?.handle ?? "").sort()]).sort());
+    if (membersOf(d) !== membersOf(x)) out.push(`groups differ (${membersOf(d)} vs ${membersOf(x)})`);
+    const dwgBy = new Map(d.entities.flatMap((e) => (e.handle ? [[e.handle, e] as const] : [])));
+    const value = (v: string): string => (v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v).toPrecision(9) : v);
+    for (const e of x.entities) {
+      const m = e.handle ? dwgBy.get(e.handle) : undefined;
+      if (!e.xdata || !m) continue;
+      for (const [app, pairs] of Object.entries(e.xdata)) {
+        const got = m.xdata?.[app];
+        const want = pairs.map((p) => `${p.code}=${value(p.value)}`).join(" ");
+        if (!got || got.map((p) => `${p.code}=${value(p.value)}`).join(" ") !== want) out.push(`XDATA ${app} on ${e.type} ${e.handle} differs`);
+      }
+    }
+    const lightKey = (l: DxfLight): string =>
+      l.kind === "sun"
+        ? `sun ${l.on} ${l.julianDay} ${l.millisOfDay}`
+        : `${l.kind} ${l.name} ${l.on} ${l.intensity.toPrecision(9)} ${l.at ? [l.at.x, l.at.y, l.at.z].map((v) => v.toFixed(3)).join(",") : ""}`;
+    const have = new Set((d.lights ?? []).map(lightKey));
+    for (const l of x.lights ?? []) if (!have.has(lightKey(l))) out.push(`light ${l.kind} ${l.name} is not the same in the DWG`);
+    return out;
   };
   const textsOf = (d: DxfDrawing): string => d.entities.flatMap((e) => (e.shape.kind === "text" ? [e.shape.text] : [])).sort().join("|");
   /** How many objects draw in each colour, weight and line type (with its dashes), by type. */
@@ -1886,6 +2134,11 @@ if (samples) {
           differences.push(message);
         }
       }
+      // XDATA the DXF twin gives and the DWG does not read (TEXT A02 of gh109_1, whose EED is empty in the DWG): a known gap, see dwg.md
+      const xdataGaps = name === "AC1027/gh109_1.dwg" ? ["XDATA AcadStringInfo on TEXT A02 differs"] : [];
+      const extras = extrasDifferences(d, x);
+      for (const gap of extras.filter((m) => xdataGaps.includes(m))) console.log(`note  ${name}: ${gap} (known gap, see dwg.md)`);
+      differences.push(...extras.filter((m) => !xdataGaps.includes(m)));
       const label = `${name} matches ${twin.split("/").pop()}`;
       if (meshDifferences.length > 0) check(false, `${label}: ${meshDifferences.join("; ")}`);
       // the 2D differences in the _ascii.dxf twins are the readers' known gaps, the same on the baseline commit
@@ -1935,6 +2188,19 @@ if (samples) {
     check(!!vp && near(vp.at.x, 12141.18, 0.05) && near(vp.at.y, 3806.66, 0.05) && near(vp.centre.x, 0, 0.01) && near(vp.centre.y, 0, 0.01),
       `gh109_1.dwg: its viewport looks at target + view centre (${vp?.at.x.toFixed(2)}, ${vp?.at.y.toFixed(2)}) and sits at the sheet's centre (${vp?.centre.x.toFixed(2)}, ${vp?.centre.y.toFixed(2)})`);
   } else console.log("skip  gh109_1.dwg (not in DWG_SAMPLES)");
+  // extended data strings: one byte per character before R2007, UTF-16 from it; a layer (1003) is named, as a DXF names it
+  for (const rel of ["AC1018/sample_AC1018.dwg", "AC1021/sample_AC1021.dwg", "AC1032/sample_AC1032.dwg"]) {
+    const path = join(samples, rel);
+    if (!existsSync(path)) {
+      console.log(`skip  ${rel} (not in DWG_SAMPLES)`);
+      continue;
+    }
+    const d = parseDwg(new Uint8Array(readFileSync(path)));
+    const xdata = d.entities.flatMap((e) => Object.entries(e.xdata ?? {}));
+    const annotative = xdata.filter(([app, ps]) => app === "AcadAnnotative" && ps.some((p) => p.code === 1000 && p.value === "AnnotativeData")).length;
+    const layer = xdata.find(([app]) => app === "LAYER_APP")?.[1].find((p) => p.code === 1003)?.value;
+    check(annotative > 0 && layer === "app_layer", `${rel}: XDATA strings read as text (${annotative} AnnotativeData) and the 1003 layer named (${layer})`);
+  }
   const testData = join(samples, "libredwg/test/test-data");
   for (const [rel, want, skipped] of OLD_DXF) {
     const path = join(testData, rel);
