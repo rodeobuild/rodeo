@@ -1,7 +1,9 @@
 // A baseline JPEG decoder for the EMF writer, which has to put a JPEG picture in its records as pixels (a screen
 // draws a JPEG-compressed DIB only through a printer). It reads the sequential Huffman JPEGs (SOF0 and SOF1, 8 bits a
-// sample) with one or three components, or CMYK refused, restart intervals and Adobe's colour-transform flag.
-// Progressive (SOF2) and arithmetic-coded files are refused with a message, so a caller can count them and move on.
+// sample) with one, three or four components, restart intervals and Adobe's colour-transform flag. The EMF writer
+// gets RGB from decodeJpeg, which still refuses CMYK; the PDF reader gets the samples as they are from
+// decodeJpegSamples (CMYK included, with YCCK turned to CMYK). Progressive (SOF2) and arithmetic-coded files are
+// refused with a message, so a caller can count them and move on.
 // Chroma is upsampled by replication, not libjpeg's fancy upsampling, so a chroma edge can differ by a pixel from
 // another decoder. Nothing is written to disk.
 
@@ -10,6 +12,18 @@ export interface JpegPixels {
   readonly width: number;
   readonly height: number;
   readonly rgb: Uint8Array;
+}
+
+/**
+ * Decoded samples: top-down, `comps` bytes a pixel, as the file stores them. One component is gray, three are RGB
+ * (YCbCr turned to RGB), four are CMYK (YCCK turned to CMYK, else as stored). Adobe's APP14 marker is not used:
+ * a PDF's Decode array says what the samples mean.
+ */
+export interface JpegSamples {
+  readonly width: number;
+  readonly height: number;
+  readonly comps: 1 | 3 | 4;
+  readonly samples: Uint8Array;
 }
 
 /** The natural (row by row) index of each of a block's 64 coefficients, in the zigzag order the file codes them. */
@@ -63,8 +77,26 @@ function buildHuffman(counts: Uint8Array, symbols: Uint8Array): Huffman {
   return { minCode, maxCode, valPtr, symbols };
 }
 
-/** Decodes a baseline JPEG into top-down RGB pixels. Throws an Error with a message for a file it cannot read. */
+/** Decodes a baseline JPEG into top-down RGB pixels. Throws an Error with a message for a file it cannot read, and for CMYK. */
 export function decodeJpeg(bytes: Uint8Array): JpegPixels {
+  const { frame, quant, adobeTransform } = readJpeg(bytes);
+  if (frame.comps.length === 4) throw new Error("only one- and three-component JPEGs are read (this one has a different component count)");
+  const samples = toSamples(frame, quant, adobeTransform);
+  if (frame.comps.length === 3) return { width: frame.width, height: frame.height, rgb: samples };
+  const rgb = new Uint8Array(frame.width * frame.height * 3);
+  for (let i = 0; i < samples.length; i++) rgb.fill(samples[i], 3 * i, 3 * i + 3);
+  return { width: frame.width, height: frame.height, rgb };
+}
+
+/** Decodes a baseline JPEG to its samples: gray, RGB or CMYK (see JpegSamples). Throws an Error with a message for a file it cannot read. */
+export function decodeJpegSamples(bytes: Uint8Array): JpegSamples {
+  const { frame, quant, adobeTransform } = readJpeg(bytes);
+  const comps = frame.comps.length as 1 | 3 | 4;
+  return { width: frame.width, height: frame.height, comps, samples: toSamples(frame, quant, adobeTransform) };
+}
+
+/** Reads a baseline JPEG's markers and entropy-coded data into its frame and tables. Throws an Error with a message for a file it cannot read. */
+function readJpeg(bytes: Uint8Array): { frame: Frame; quant: Int32Array[]; adobeTransform: number } {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new Error("it isn't a JPEG");
   const quant: Int32Array[] = [];
   const dcTables: (Huffman | null)[] = [null, null, null, null];
@@ -126,7 +158,7 @@ export function decodeJpeg(bytes: Uint8Array): JpegPixels {
         const height = u16(seg + 1);
         const width = u16(seg + 3);
         const n = bytes[seg + 5];
-        if (!(width > 0 && height > 0) || !(n === 1 || n === 3)) throw new Error("only one- and three-component JPEGs are read (this one has a different component count)");
+        if (!(width > 0 && height > 0) || !(n === 1 || n === 3 || n === 4)) throw new Error("only one-, three- and four-component JPEGs are read (this one has a different component count)");
         const parts: { id: number; h: number; v: number; tq: number }[] = [];
         for (let c = 0; c < n; c++) {
           const o = seg + 6 + 3 * c;
@@ -185,7 +217,7 @@ export function decodeJpeg(bytes: Uint8Array): JpegPixels {
     p = end;
   }
   if (!frame) throw new Error("the JPEG has no frame");
-  return toRgb(frame, quant, adobeTransform);
+  return { frame, quant, adobeTransform };
 }
 
 /** Reads the entropy-coded data of one scan into its components' coefficients; returns the offset of the next marker. */
@@ -311,10 +343,10 @@ function idct(coef: Int16Array, base: number, q: Int32Array, out: Uint8Array, ou
   }
 }
 
-/** The samples of every component, upsampled to the image's size, colour-converted to RGB. */
-function toRgb(frame: Frame, quant: Int32Array[], adobeTransform: number): JpegPixels {
+/** The samples of every component, upsampled to the image's size, colour-converted: gray, RGB or CMYK, interleaved. */
+function toSamples(frame: Frame, quant: Int32Array[], adobeTransform: number): Uint8Array {
   const { width, height, comps, hmax, vmax } = frame;
-  if (comps.length !== 1 && comps.length !== 3) throw new Error("only one- and three-component JPEGs are read");
+  if (comps.length !== 1 && comps.length !== 3 && comps.length !== 4) throw new Error("only one-, three- and four-component JPEGs are read");
   const planes = comps.map((c) => {
     const q = quant[c.tq];
     if (!q) throw new Error("a JPEG component uses a quantisation table it does not have");
@@ -326,36 +358,42 @@ function toRgb(frame: Frame, quant: Int32Array[], adobeTransform: number): JpegP
     }
     return { plane, pw, sx: c.h / hmax, sy: c.v / vmax };
   });
-  const rgb = new Uint8Array(width * height * 3);
-  // three components are YCbCr unless Adobe's flag says RGB (0); a single one is grey
-  const ycc = comps.length === 3 && adobeTransform !== 0;
+  const n = planes.length;
+  const out = new Uint8Array(width * height * n);
+  // three components are YCbCr unless Adobe's flag says RGB (0); four are YCCK when Adobe's flag says 2, else CMYK as stored
+  const ycc = n === 3 && adobeTransform !== 0;
+  const ycck = n === 4 && adobeTransform === 2;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const at = (k: number): number => {
         const pl = planes[k];
         return pl.plane[Math.floor(y * pl.sy) * pl.pw + Math.floor(x * pl.sx)];
       };
-      const o = (y * width + x) * 3;
-      if (planes.length === 1) {
-        const g = at(0);
-        rgb[o] = g;
-        rgb[o + 1] = g;
-        rgb[o + 2] = g;
+      const o = (y * width + x) * n;
+      if (n === 1) {
+        out[o] = at(0);
       } else if (ycc) {
         const Y = at(0);
         const cb = at(1) - 128;
         const cr = at(2) - 128;
-        rgb[o] = clamp(Y + 1.402 * cr);
-        rgb[o + 1] = clamp(Y - 0.344136 * cb - 0.714136 * cr);
-        rgb[o + 2] = clamp(Y + 1.772 * cb);
+        out[o] = clamp(Y + 1.402 * cr);
+        out[o + 1] = clamp(Y - 0.344136 * cb - 0.714136 * cr);
+        out[o + 2] = clamp(Y + 1.772 * cb);
+      } else if (ycck) {
+        // the YCC part turns to RGB, and its inverse is the cyan, magenta and yellow (the black stays as it is)
+        const Y = at(0);
+        const cb = at(1) - 128;
+        const cr = at(2) - 128;
+        out[o] = 255 - clamp(Y + 1.402 * cr);
+        out[o + 1] = 255 - clamp(Y - 0.344136 * cb - 0.714136 * cr);
+        out[o + 2] = 255 - clamp(Y + 1.772 * cb);
+        out[o + 3] = at(3);
       } else {
-        rgb[o] = at(0);
-        rgb[o + 1] = at(1);
-        rgb[o + 2] = at(2);
+        for (let k = 0; k < n; k++) out[o + k] = at(k);
       }
     }
   }
-  return { width, height, rgb };
+  return out;
 }
 
 function clamp(v: number): number {

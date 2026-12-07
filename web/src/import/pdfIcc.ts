@@ -167,6 +167,40 @@ function labToSrgb(l: number, a: number, b: number): [number, number, number] {
   return [0, 1, 2].map((i) => srgbEncode(clamp01(m[i][0] * xyz[0] + m[i][1] * xyz[1] + m[i][2] * xyz[2]))) as [number, number, number];
 }
 
+/** Bradford's cone response matrix, and its inverse: XYZ to cone responses and back. */
+const BRADFORD = [
+  [0.8951, 0.2664, -0.1614],
+  [-0.7502, 1.7135, 0.0367],
+  [0.0389, -0.0685, 1.0296],
+];
+const BRADFORD_INVERSE = [
+  [0.9869929, -0.1470543, 0.1599627],
+  [0.4323053, 0.5183603, 0.0492912],
+  [-0.0085287, 0.0400428, 0.9684867],
+];
+/** D65, the white sRGB is referenced to, as XYZ with Y 1. */
+const D65_WHITE = [0.95047, 1, 1.08883];
+
+/**
+ * Lab to sRGB through a Lab space's own white point (its WhitePoint, as XYZ with Y 1): the colour's XYZ is taken
+ * against that white, adapted to D65 by Bradford, then sRGB's matrix and curve. A white point of D65 leaves the
+ * colour as it is; l is 0 to 100, a and b as the space's Range gives them.
+ */
+export function labToSrgbFrom(white: readonly number[], l: number, a: number, b: number): [number, number, number] {
+  const fy = (l + 16) / 116;
+  const fx = fy + a / 500;
+  const fz = fy - b / 200;
+  const inv = (t: number): number => (t > 6 / 29 ? t * t * t : (3 * 36) / 841 * (t - 4 / 29));
+  const xyz = [white[0] * inv(fx), white[1] * inv(fy), white[2] * inv(fz)];
+  // the Bradford matrix that takes this white to D65: cone responses scaled by the ratio of the two whites' responses
+  const src = BRADFORD.map((row) => row[0] * white[0] + row[1] * white[1] + row[2] * white[2]);
+  const dst = BRADFORD.map((row) => row[0] * D65_WHITE[0] + row[1] * D65_WHITE[1] + row[2] * D65_WHITE[2]);
+  const scaled = BRADFORD.map((row, i) => row.map((v) => v * (dst[i] / src[i])));
+  const adapt = mul3(BRADFORD_INVERSE, scaled);
+  const m = mul3(SRGB_FROM_XYZ, adapt);
+  return [0, 1, 2].map((i) => srgbEncode(clamp01(m[i][0] * xyz[0] + m[i][1] * xyz[1] + m[i][2] * xyz[2]))) as [number, number, number];
+}
+
 /**
  * A CMYK profile's colour through its A2B1 table (relative colorimetric, the intent a PDF's default
  * rendering intent names; A2B0 when the profile has no A2B1), a lut8 (`mft1`) or lut16 (`mft2`) with four

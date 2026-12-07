@@ -129,6 +129,8 @@ const MASK = Uint8Array.of(255, 128, 0, 64);
 /** a JPEG's first bytes and some more; not a whole picture, which the reader doesn't decode */
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8, 0xff, 0xd9]);
 const FLATE = "/Filter /FlateDecode";
+/** an 8 by 8 CMYK JPEG written by Pillow (an Adobe APP14 marker): solid cyan 200, magenta 40, yellow and black 0 */
+const CMYK_JPEG = Buffer.from("/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB/8AAFAgACAAIBEMRAE0RAFkRAEsRAP/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/aAA4EQwBNAFkASwAAPwD+bev6uK/v4r+/iv/Z", "base64");
 
 /** A one-page form: a text field "form.w" (its value and default appearance on the parent, the widget with a box and maybe an appearance). */
 function formPdf(needAppearances: boolean, withAppearance: boolean): Uint8Array {
@@ -268,9 +270,71 @@ function formPdf(needAppearances: boolean, withAppearance: boolean): Uint8Array 
 }
 
 {
-  const page = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceCMYK", new Uint8Array(8))]));
-  check(page.pictures.length === 0 && page.skipped["pictures in other formats"] === 1, "a CMYK picture is left out and counted");
+  // a raw DeviceCMYK picture is read: no ink is white, all black is black, and cyan alone is cyan (the device formula, as the fills use)
+  const page = await firstPage(onePage("q 30 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 3 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceCMYK", Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 255, 255, 0, 0, 0))]));
+  const png = await pngOf(page.pictures[0]);
+  check(page.pictures.length === 1 && page.skipped["pictures in other formats"] === undefined && !!png && png.ok && same(png.px, [255, 255, 255, 0, 0, 0, 0, 255, 255]), `a raw CMYK picture is read: white, black, cyan (${png ? png.px.join(" ") : "no png"})`);
 }
+
+{
+  // 16-bit samples: each sample's high byte is its value, the low byte is ignored (255 18 128 52 0 255 and 0 0 64 255 255 0)
+  const page = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 2 /Height 1 /BitsPerComponent 16 /ColorSpace /DeviceRGB", Uint8Array.of(0xff, 0x12, 0x80, 0x34, 0x00, 0xff, 0x00, 0x00, 0x40, 0xff, 0xff, 0x00))]));
+  const png = await pngOf(page.pictures[0]);
+  check(!!png && png.ok && png.depth === 8 && same(png.px, [255, 128, 0, 0, 64, 255]), `a 16-bit RGB picture reads each sample's high byte (${png ? png.px.join(" ") : "no png"})`);
+}
+
+{
+  // a CMYK Decode [1 0] per component turns the inks over: 255 255 255 255 is no ink (white), 0 0 0 0 is all inks (black)
+  const page = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceCMYK /Decode [1 0 1 0 1 0 1 0]", Uint8Array.of(255, 255, 255, 255, 0, 0, 0, 0))]));
+  const png = await pngOf(page.pictures[0]);
+  check(!!png && png.ok && same(png.px, [255, 255, 255, 0, 0, 0]), `a CMYK Decode of [1 0] reads 255 as no ink (${png ? png.px.join(" ") : "no png"})`);
+}
+
+{
+  // an Indexed picture's Decode maps its index: [1 0] reads sample 0 as the last entry (green) and 255 as the first (red)
+  const page = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >> /ColorSpace << /Cs1 [/Indexed /DeviceRGB 1 <ff000000ff00>] >>", [image("/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace [/Indexed /DeviceRGB 1 <ff000000ff00>] /Decode [1 0]", Uint8Array.of(0, 255))]));
+  const png = await pngOf(page.pictures[0]);
+  check(!!png && png.ok && same(png.px, [0, 255, 0, 255, 0, 0]), `an Indexed Decode of [1 0] maps the index (${png ? png.px.join(" ") : "no png"})`);
+}
+
+{
+  // a soft mask with Decode [1 0] turns over: sample 0 is opaque and 255 clear
+  const page = await firstPage(
+    onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [
+      image("/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /SMask 6 0 R", Uint8Array.of(255, 0, 0, 0, 255, 0)),
+      image("/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Decode [1 0]", Uint8Array.of(0, 255)),
+    ]),
+  );
+  const png = await pngOf(page.pictures[0]);
+  check(!!png && png.ok && png.px[3] === 255 && png.px[7] === 0, `a soft mask's Decode [1 0] turns its alpha over (${png ? png.px.join(" ") : "no png"})`);
+}
+
+{
+  // Lab over a D50 white point: L 100 is white, and L 50 with a* and b* at zero is a mid gray (about 118)
+  const page = await firstPage(
+    onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >> /ColorSpace << /Lab1 [/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-100 100 -100 100] >>] >>", [
+      image("/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace [/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-100 100 -100 100] >>]", Uint8Array.of(255, 128, 128, 128, 128, 128)),
+    ]),
+  );
+  const png = await pngOf(page.pictures[0]);
+  check(!!png && png.ok && png.px[0] >= 250 && png.px[1] >= 250 && png.px[2] >= 250 && png.px[4] >= 116 && png.px[4] <= 120 && Math.abs(png.px[4] - png.px[5]) <= 1, `a Lab picture under a D50 white: L 100 is white, L 50 is about 118 gray (${png ? png.px.join(" ") : "no png"})`);
+}
+
+{
+  // a CMYK JPEG is decoded here (the app can't show CMYK): an 8 by 8 picture, stored as Pillow writes an Adobe CMYK JPEG
+  // (cyan 200, magenta 40), with Decode [1 0 1 0 1 0 1 0] comes out red 55, green 215, blue 255 (the inks, within a JPEG's loss)
+  const page = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 8 /Height 8 /BitsPerComponent 8 /ColorSpace /DeviceCMYK /Filter /DCTDecode /Decode [1 0 1 0 1 0 1 0]", CMYK_JPEG)]));
+  const png = await pngOf(page.pictures[0]);
+  const near3 = !!png && png.ok && [55, 215, 255].every((v, i) => Math.abs(png.px[i] - v) <= 4);
+  check(page.pictures.length === 1 && page.pictures[0]?.mime === "image/png" && near3, `a CMYK JPEG comes out as a PNG of its inks (${png ? [png.px[0], png.px[1], png.px[2]].join(" ") : "no png"})`);
+}
+
+{
+  // a CMYK JPEG that fails to read is counted, not drawn: a JPEG of 2 components is refused as an unreadable stream
+  const page = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 8 /Height 8 /BitsPerComponent 8 /ColorSpace /DeviceCMYK /Filter /DCTDecode", Uint8Array.of(0xff, 0xd8, 0xff, 0xd9))]));
+  check(page.pictures.length === 0 && page.skipped["unreadable streams"] === 1, "a JPEG that cannot be decoded is counted as unreadable, not drawn");
+}
+
 
 {
   const page = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /JPXDecode", Uint8Array.of(0, 1, 2, 3))]));

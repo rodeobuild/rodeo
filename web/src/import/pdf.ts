@@ -23,7 +23,8 @@ import type { BBox, Pt } from "../core/types.ts";
 import { STANDARD_ENCODINGS, STANDARD_WIDTHS } from "./pdfStandard.ts";
 import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, type TrueTypeProgram } from "./pdfFont.ts";
 import { collectionCharacters, embeddedCMap, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";
-import { iccColor, iccCmykColor, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
+import { iccColor, iccCmykColor, labToSrgbFrom, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
+import { decodeJpegSamples, type JpegSamples } from "./emfJpeg.ts";
 import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } from "./pdfCrypt.ts";
 import { axialStrip, bandCount, boxOfPoints, boxesMeet, clipToConvex, discPolygon, FIT_SAMPLES, fitStops, mapPoints, STRIP_REACH, totalVariation } from "./pdfShading.ts";
 import { meshPatches, meshTriangles, readMeshPatches, readMeshTriangles, type MeshLayout, type MeshPiece, type RgbOf } from "./pdfMesh.ts";
@@ -2000,6 +2001,8 @@ interface ImageSpace {
   icc?: IccColor;
   /** a Separation or DeviceN space's colour for the tints of a sample, 0 to 1 each; null where the colour is none */
   tint?: (tints: readonly number[]) => [number, number, number] | null;
+  /** a space whose colour its own conversion gives (CMYK, a CMYK profile, Lab): a sample's components go through it */
+  colour?: ColorSpace;
 }
 
 /** An ICC profile's colours, read once per profile stream; null when it isn't one read here. */
@@ -2030,6 +2033,7 @@ async function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): Prom
   const name = nameOf(v);
   if (name === "DeviceGray" || name === "G" || name === "CalGray") return { channels: 1, lookup: null };
   if (name === "DeviceRGB" || name === "RGB" || name === "CalRGB") return { channels: 3, lookup: null };
+  if (name === "DeviceCMYK" || name === "CMYK") return { channels: 4, lookup: null, colour: DEVICE_CMYK };
   if (name !== null) {
     // a name the resources give the colour space
     const named = res ? r.get(res.get("ColorSpace")) : null;
@@ -2041,6 +2045,11 @@ async function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): Prom
     case "ICCBased": {
       const s = r.get(v[1]);
       const n = s instanceof Stream ? num(r.get(s.dict.get("N"))) : 0;
+      // a CMYK profile converts through its table where Rodeo reads one, else as the device space does
+      if (n === 4) {
+        const cmyk = s instanceof Stream ? await profileCmyk(r, s) : null;
+        return { channels: 4, lookup: null, colour: cmyk ? cmykIccSpace(cmyk) : DEVICE_CMYK };
+      }
       const icc = s instanceof Stream ? await profileColor(r, s) : null;
       // a profile Rodeo reads is converted to sRGB; one it doesn't is taken as its /Alternate space, else as its components say
       if (!icc && s instanceof Stream && s.dict.has("Alternate")) return imageSpace(r, s.dict.get("Alternate"), res);
@@ -2051,11 +2060,13 @@ async function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): Prom
       return { channels: 3, lookup: null };
     case "CalGray":
       return { channels: 1, lookup: null };
+    case "Lab":
+      return { channels: 3, lookup: null, colour: labSpace(r, v[1]) };
     case "Indexed":
     case "I": {
       const base = await imageSpace(r, v[1], null);
       const table = r.get(v[3]);
-      if (!base || base.lookup || !(table instanceof Uint8Array)) return null;
+      if (!base || base.lookup || base.colour || !(table instanceof Uint8Array)) return null;
       return { channels: base.channels, lookup: { hival: num(r.get(v[2])), table }, icc: base.icc };
     }
     default:
@@ -2423,26 +2434,24 @@ function lineDashes(pattern: readonly number[], k: number): number[] {
 }
 
 /**
- * CIE L*a*b* to sRGB, 0 to 1. The values are relative to the file's white point and scaled onto
- * D65, the sRGB white, so a file's white comes out white (a von Kries scaling, not a Bradford
- * adaptation of the chromaticities).
+ * A Lab colour space's colours: L* 0 to 100, and a* and b* within its Range, converted to sRGB through its
+ * WhitePoint (D65 when it has none). Its `range` is the Decode array a picture's samples take by default.
  */
-function labColor(l: number, a: number, b: number): PdfColor {
-  const fy = (l + 16) / 116;
-  const fx = fy + a / 500;
-  const fz = fy - b / 200;
-  const inv = (t: number): number => (t > 6 / 29 ? t * t * t : (108 / 841) * (t - 4 / 29));
-  const X = inv(fx) * 0.95047;
-  const Y = inv(fy);
-  const Z = inv(fz) * 1.08883;
-  const gamma = (c: number): number => {
-    const v = Math.max(0, Math.min(1, c));
-    return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
-  };
+function labSpace(r: Reader, o: Obj | undefined): ColorSpace {
+  const dict = r.get(o);
+  const range = isDict(dict) ? r.get(dict.get("Range")) : null;
+  const rg = Array.isArray(range) && range.length === 4 ? range.map((x) => num(r.get(x))) : [-100, 100, -100, 100];
+  const white = isDict(dict) ? r.get(dict.get("WhitePoint")) : null;
+  const wp = Array.isArray(white) && white.length === 3 ? white.map((x) => num(r.get(x))) : [0.95047, 1, 1.08883];
+  const clampTo = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
   return {
-    r: gamma(3.2406 * X - 1.5372 * Y - 0.4986 * Z),
-    g: gamma(-0.9689 * X + 1.8758 * Y + 0.0415 * Z),
-    b: gamma(0.0557 * X - 0.204 * Y + 1.057 * Z),
+    n: 3,
+    initial: [0, 0, 0],
+    range: [0, 100, rg[0], rg[1], rg[2], rg[3]],
+    rgb: (c) => {
+      const [R, G, B] = labToSrgbFrom(wp, clampTo(c[0] ?? 0, 0, 100), clampTo(c[1] ?? 0, rg[0], rg[1]), clampTo(c[2] ?? 0, rg[2], rg[3]));
+      return { r: R, g: G, b: B };
+    },
   };
 }
 
@@ -3186,33 +3195,33 @@ class Painter {
     const jpeg = isJpeg(r.filtersOf(s).at(-1));
     const flipX = a < 0;
     const flipY = d < 0;
-    if (jpeg && (flipX || flipY)) {
-      this.skip("flipped pictures");
-      return;
-    }
     // a stencil mask (/ImageMask true) is one bit a sample with no colour space: its painted samples take the fill colour
     const stencil = r.get(s.dict.get("ImageMask")) === true;
-    const bpc = num(r.get(s.dict.get("BitsPerComponent")), stencil ? 1 : 8);
+    // a 16-bit sample is read as its high byte, so the samples are 8 bits from here on (`top` is their largest value)
+    const rawBpc = num(r.get(s.dict.get("BitsPerComponent")), stencil ? 1 : 8);
+    const sixteen = rawBpc === 16;
+    const bpc = sixteen ? 8 : rawBpc;
     let space = stencil ? null : await imageSpace(r, s.dict.get("ColorSpace"), res);
     if (!stencil && !jpeg && space === null) space = await this.tintSpace(s.dict.get("ColorSpace"), res);
-    // the samples are taken as they are, so the Decode array must be the default one (a stencil's may be [1 0])
-    const dec = r.get(s.dict.get("Decode"));
-    const top = space?.lookup ? (1 << bpc) - 1 : 1;
-    const plain = !Array.isArray(dec) || dec.every((v, i) => num(r.get(v)) === (i % 2 ? top : 0));
-    // a direct colour space (not an indexed one, not a JPEG the reader can't invert) takes any Decode range per component
-    // a tint space's samples are read through its tint transform as they are, so its Decode must be the default too
-    const decodeFree = !jpeg && space !== null && !space.lookup && !space.tint && Array.isArray(dec) && dec.length === 2 * space.channels;
-    const decodeTo = decodeFree && Array.isArray(dec) ? dec.map((v) => num(r.get(v))) : null;
     const comps = space ? (space.lookup ? 1 : space.channels) : 0;
+    const top = (1 << bpc) - 1;
+    // the Decode array as numbers (null when there is none): a direct space takes its range per component, an
+    // Indexed one maps its index, and a tint space's samples are read as they are, so its Decode must be the default
+    const dec = r.get(s.dict.get("Decode"));
+    const decArr = Array.isArray(dec) ? dec.map((v) => num(r.get(v))) : null;
+    const plainDecode = decArr === null || decArr.every((v, i) => v === (i % 2 ? 1 : 0));
     // a stencil mask stream (/Mask as an image mask) paints the picture where it paints; a colour key (/Mask as an
     // array of a min and max per component) makes the samples in its ranges clear. Anything else is left out
     const maskObj = r.get(s.dict.get("Mask"));
     const maskStream = !stencil && maskObj instanceof Stream ? maskObj : null;
     const colourKey = !stencil && maskStream === null && Array.isArray(maskObj) && maskObj.length === 2 * comps ? maskObj.map((v) => num(r.get(v))) : null;
     const mask = !stencil && maskObj !== null && maskStream === null && colourKey === null;
-    const keyedJpeg = jpeg && colourKey !== null;
-    const bitsOk = jpeg ? bpc === 8 && !space?.lookup : comps === 1 ? [1, 2, 4, 8].includes(bpc) : bpc === 8;
-    if (stencil ? jpeg || bpc !== 1 : !space || mask || keyedJpeg || !(plain || decodeFree) || !bitsOk) {
+    // a JPEG the app shows as it is: a gray or RGB one with the default Decode, and no colour key
+    const passthrough = jpeg && !stencil && rawBpc === 8 && space !== null && !space.lookup && !space.tint && !space.colour && (comps === 1 || comps === 3) && plainDecode && colourKey === null && !mask;
+    // any other JPEG (CMYK, an inverted or keyed one) is decoded here, and its samples go through the raw path
+    const decoded = jpeg && !passthrough && !stencil && space !== null && !space.lookup && !space.tint && (space.colour === undefined || space.colour.n === 4) && rawBpc === 8;
+    const bitsOk = stencil ? rawBpc === 1 : space === null ? false : space.lookup ? [1, 2, 4, 8].includes(rawBpc) : comps === 1 ? [1, 2, 4, 8, 16].includes(rawBpc) : rawBpc === 8 || rawBpc === 16;
+    if (stencil ? jpeg || rawBpc !== 1 : !space || mask || !bitsOk || (space.tint && !plainDecode) || (jpeg && !passthrough && !decoded)) {
       this.skip("pictures in other formats");
       return;
     }
@@ -3251,7 +3260,12 @@ class Painter {
         return;
       }
     }
-    if (jpeg) {
+    if (passthrough) {
+      if (flipX || flipY) {
+        // a JPEG can't be turned to match a mirrored picture here
+        this.skip("flipped pictures");
+        return;
+      }
       if (data[0] !== 0xff || data[1] !== 0xd8) {
         this.skip("unreadable streams");
         return;
@@ -3295,43 +3309,73 @@ class Painter {
     }
     // only a stencil has no colour space, and it is drawn above
     if (space === null) return;
-    const rowBytes = Math.ceil((width * comps * bpc) / 8);
+    // a decoded JPEG's samples are 8 bits, read as they are: poppler gives an Adobe CMYK JPEG's samples the Decode array alone
+    if (decoded) {
+      let j: JpegSamples;
+      try {
+        j = decodeJpegSamples(data);
+      } catch (err) {
+        // a progressive or arithmetic-coded JPEG is another format; a damaged one can't be read
+        this.skip(err instanceof Error && err.message.startsWith("only ") ? "pictures in other formats" : "unreadable streams");
+        return;
+      }
+      if (j.width !== width || j.height !== height || j.comps !== comps) {
+        this.skip("unreadable streams");
+        return;
+      }
+      data = j.samples;
+    }
+    const sp: ImageSpace = space;
+    const rowBytes = Math.ceil((width * comps * rawBpc) / 8);
     if (data.length < rowBytes * height) {
       this.skip("unreadable streams");
       return;
     }
     const sample = (row: number, i: number): number => {
+      if (sixteen) return data[row * rowBytes + 2 * i];
       if (bpc === 8) return data[row * rowBytes + i];
       const bit = i * bpc;
       return (data[row * rowBytes + (bit >> 3)] >> (8 - bpc - (bit & 7))) & ((1 << bpc) - 1);
     };
-    // the colour of each gray level or palette index, as three bytes
-    const levels = 1 << bpc;
-    // a direct sample's 0 to 255 level: through its Decode range (default 0 to 1) per component
-    const level = (k: number, v: number): number => {
+    // a direct space's Decode range per component: the Decode array when it has the right length, else the
+    // colour space's own range (Lab's) or 0 to 1
+    const decodeTo: readonly number[] | null = sp.lookup || sp.tint ? null : decArr !== null && decArr.length === 2 * comps ? decArr : sp.colour?.range ?? Array.from({ length: 2 * comps }, (_, i) => (i % 2 ? 1 : 0));
+    // an Indexed picture's index: the Decode array's pair when there is one, else 0 to the largest sample
+    const indexLo = decArr !== null && decArr.length === 2 ? decArr[0] : 0;
+    const indexHi = decArr !== null && decArr.length === 2 ? decArr[1] : top;
+    // a direct sample's component value, through its Decode range
+    const comp = (k: number, v: number): number => {
       const lo = decodeTo ? decodeTo[2 * k] : 0;
       const hi = decodeTo ? decodeTo[2 * k + 1] : 1;
-      return Math.round(255 * clamp01(lo + (v * (hi - lo)) / ((1 << bpc) - 1)));
+      return lo + (v * (hi - lo)) / top;
     };
+    // a direct sample's 0 to 255 level
+    const level = (k: number, v: number): number => Math.round(255 * clamp01(comp(k, v)));
+    // the colour of each gray level or palette index, as three bytes
+    const levels = 1 << bpc;
     const lut = new Uint8Array(levels * 3);
     for (let v = 0; v < levels; v++) {
-      const at = space.lookup ? Math.min(v, space.lookup.hival) * space.channels : 0;
+      const lk = sp.lookup;
+      const idx = lk ? Math.min(lk.hival, Math.max(0, Math.round(indexLo + (v * (indexHi - indexLo)) / top))) : 0;
+      const at = idx * sp.channels;
       for (let k = 0; k < 3; k++) {
-        lut[v * 3 + k] = space.lookup ? (space.lookup.table[at + (space.channels === 3 ? k : 0)] ?? 0) : level(0, v);
+        lut[v * 3 + k] = lk ? (lk.table[at + (sp.channels === 3 ? k : 0)] ?? 0) : level(0, v);
       }
     }
-    // a colour-keyed sample is one whose every component's raw value lies in its range
+    // a colour-keyed sample is one whose every component's raw value lies in its range (a 16-bit key is read as its high byte)
+    const keyRange = colourKey === null ? null : colourKey.map((v) => (sixteen ? Math.floor(v / 256) : v));
     const keyed = (row: number, col: number): boolean => {
-      if (colourKey === null) return false;
+      if (keyRange === null) return false;
       for (let k = 0; k < comps; k++) {
-        const v = comps === 3 ? sample(row, col * 3 + k) : sample(row, col);
-        if (v < colourKey[2 * k] || v > colourKey[2 * k + 1]) return false;
+        const v = sample(row, col * comps + k);
+        if (v < keyRange[2 * k] || v > keyRange[2 * k + 1]) return false;
       }
       return true;
     };
     // RGBA pixels, top row first: a mirrored picture reads its rows and columns backwards
     const px = new Uint8Array(width * height * 4);
     const tintCache = new Map<number | string, [number, number, number] | null>();
+    const colourCache = new Map<number, PdfColor | null>();
     // a sample's tints make one number while they fit a double exactly (48 bits), else a text
     const exactKey = comps * bpc <= 48;
     for (let y = 0; y < height; y++) {
@@ -3341,7 +3385,7 @@ class Painter {
         const o = (y * width + x) * 4;
         // a Separation or DeviceN sample: its tints through the tint transform, cached by the tints' values
         let none = false;
-        if (space.tint) {
+        if (sp.tint) {
           let key: number | string = exactKey ? 0 : "";
           const tints: number[] = [];
           for (let k = 0; k < comps; k++) {
@@ -3351,13 +3395,32 @@ class Painter {
           }
           let rgb = tintCache.get(key);
           if (rgb === undefined) {
-            rgb = space.tint(tints);
+            rgb = sp.tint(tints);
             tintCache.set(key, rgb);
           }
           none = rgb === null;
           px[o] = rgb ? Math.round(rgb[0] * 255) : 0;
           px[o + 1] = rgb ? Math.round(rgb[1] * 255) : 0;
           px[o + 2] = rgb ? Math.round(rgb[2] * 255) : 0;
+        } else if (sp.colour) {
+          // a CMYK or Lab sample: its components through the colour space's own conversion, cached by the samples
+          let key = 0;
+          const values: number[] = [];
+          for (let k = 0; k < comps; k++) {
+            const v = sample(row, col * comps + k);
+            key = key * 2 ** bpc + v;
+            values.push(comp(k, v));
+          }
+          let colour = colourCache.get(key);
+          if (colour === undefined) {
+            colour = sp.colour.rgb(values);
+            if (colourCache.size > 65536) colourCache.clear();
+            colourCache.set(key, colour);
+          }
+          none = colour === null;
+          px[o] = colour ? Math.round(clamp01(colour.r) * 255) : 0;
+          px[o + 1] = colour ? Math.round(clamp01(colour.g) * 255) : 0;
+          px[o + 2] = colour ? Math.round(clamp01(colour.b) * 255) : 0;
         } else if (comps === 3) {
           px[o] = level(0, sample(row, col * 3));
           px[o + 1] = level(1, sample(row, col * 3 + 1));
@@ -3376,8 +3439,8 @@ class Painter {
       }
     }
     // an ICC profile's colours become sRGB, pixel by pixel (the alpha byte is left as it is)
-    if (space.icc) {
-      const icc = space.icc;
+    if (sp.icc) {
+      const icc = sp.icc;
       for (let o = 0; o < px.length; o += 4) {
         const [pr, pg, pb] = icc.rgb(px[o] / 255, px[o + 1] / 255, px[o + 2] / 255);
         px[o] = Math.round(pr * 255);
@@ -3442,16 +3505,23 @@ class Painter {
     };
   }
 
-  /** An 8-bit gray image's pixels, such as a soft mask; null when they can't be read. */
+  /** An 8-bit gray image's pixels, such as a soft mask, through its Decode range (0 to 1 by default); null when they can't be read. */
   private async gray(s: Stream): Promise<Plane | null> {
     const r = this.r;
     const width = num(r.get(s.dict.get("Width")));
     const height = num(r.get(s.dict.get("Height")));
     if (!(width >= 1 && height >= 1) || width * height > MAX_PICTURE_PIXELS) return null;
     if (num(r.get(s.dict.get("BitsPerComponent")), 8) !== 8 || isJpeg(r.filtersOf(s).at(-1))) return null;
+    // a soft mask's Decode [1 0] turns its samples over, as the picture's Decode does
+    const dec = r.get(s.dict.get("Decode"));
+    const lo = Array.isArray(dec) && dec.length === 2 ? num(r.get(dec[0])) : 0;
+    const hi = Array.isArray(dec) && dec.length === 2 ? num(r.get(dec[1])) : 1;
     try {
       const bytes = await r.decode(s);
-      return bytes.length >= width * height ? { width, height, bytes: bytes.subarray(0, width * height) } : null;
+      if (bytes.length < width * height) return null;
+      const out = bytes.slice(0, width * height);
+      if (lo !== 0 || hi !== 1) for (let i = 0; i < out.length; i++) out[i] = Math.round(255 * clamp01(lo + (out[i] / 255) * (hi - lo)));
+      return { width, height, bytes: out };
     } catch {
       return null;
     }
@@ -3490,19 +3560,8 @@ class Painter {
       }
       case "CalRGB":
         return DEVICE_RGB;
-      case "Lab": {
-        // the components are L* (0 to 100), a* and b* (within /Range, which is [-100 100 -100 100] by default)
-        const dict = r.get(v[1]);
-        const range = isDict(dict) ? r.get(dict.get("Range")) : null;
-        const rg = Array.isArray(range) && range.length === 4 ? range.map((x) => num(r.get(x))) : [-100, 100, -100, 100];
-        const clampTo = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
-        return {
-          n: 3,
-          initial: [0, 0, 0],
-          range: [0, 100, rg[0], rg[1], rg[2], rg[3]],
-          rgb: (c) => labColor(clampTo(c[0] ?? 0, 0, 100), clampTo(c[1] ?? 0, rg[0], rg[1]), clampTo(c[2] ?? 0, rg[2], rg[3])),
-        };
-      }
+      case "Lab":
+        return labSpace(r, v[1]);
       case "CalGray":
         return DEVICE_GRAY;
       case "Indexed":
