@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 290 versions of 63 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 292 versions of 64 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -37,6 +37,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Allplan](#allplan-ndw) | 2 | 2 🟡❔ | ⬜ |
 | [Chief Architect](#chief-architect-plan) | 1 | ⬜ | ⬜ |
 | [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | 1 🟡❔ | ⬜ |
+| [3D Tiles](#3d-tiles-b3dm-i3dm-pnts-cmpt) | 2 | 2 🟡❔ | ⬜ |
 | [Alembic](#alembic-abc) | 2 | 1 🟡❔ | ⬜ |
 | [LightWave 3D](#lightwave-3d-lwo) | 3 | 3 🟡❔ | ⬜ |
 | [Sweet Home 3D](#sweet-home-3d-sh3d) | 3 | 2 🟡❔ | ⬜ |
@@ -556,6 +557,13 @@ Checked without the program by: pyshp (MIT) reads a written set back, its record
 ## 3D model formats
 
 Meshes and scenes.
+
+### 3D Tiles (.b3dm, .i3dm, .pnts, .cmpt)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| 3D Tiles 1.0 | b3dm, i3dm, pnts and cmpt tiles (version 1) under a tileset.json with asset.version 1.0 | 2019 | 🟡 | ⬜ |  | Cesium's public sample tilesets: batched models, instanced models (one copy per instance), point clouds and composites, placed by each tile's transform and turned from earth-centred to east-north-up; Draco-compressed glTF, batch tables and point colours are not read |
+| 3D Tiles 1.1 | glTF (.glb) content under a tileset.json with asset.version 1.1 | 2022 | 🟡 | ⬜ |  | Cesium's public 1.1 samples: glTF content and multiple contents read; implicit tiling and metadata are not |
 
 ### Alembic (.abc)
 

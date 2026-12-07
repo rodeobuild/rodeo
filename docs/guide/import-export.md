@@ -342,6 +342,12 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** homes saved by Sweet Home 3D 5.3 (2016) or later read; an older home is refused, so open it in a current Sweet Home 3D, save it and import it again. Doors and windows don't cut their walls yet. Dimensions, labels, polylines, baseboards and hidden levels or pieces are left out and counted. Furniture libraries, texture libraries and plug-ins (`.sh3f`, `.sh3t`, `.sh3p`) are refused.
 
+### 3D Tiles
+
+**Import 3D Tiles…** reads OGC 3D Tiles, the city and site models Cesium and other globes stream: a single tile (`.b3dm`, `.i3dm`, `.pnts`, `.cmpt`, or a `.glb` in a 3D Tiles 1.1 tileset), a `tileset.json` with its tiles picked or dropped beside it, or a zip of the tileset's folder (best for a tileset whose tiles sit in folders). Each tile is placed by its tileset's transforms at its finest detail, an earth-centred model is turned to stand up where it is (east, north and up), instanced models come in once per instance, and point clouds come in as 3D loci. A tile also opens with **File › Open** or a drop.
+
+**Limits:** Draco-compressed tiles, batch tables (the buildings' attributes), point colours, implicit tiling and metadata aren't read. A big point cloud is thinned, and the import's notes say by how much. Esri scene layer packages (`.slpk`) aren't read yet.
+
 ### Alembic
 
 **Import Alembic…** reads Alembic archives (`.abc`, from Maya, Houdini, Blender, Cinema 4D and most animation tools): each polygon mesh comes in placed by the transforms above it, named by its object and grouped under its top-level object. Subdivision surfaces come in as their cage. Alembic doesn't store units, so the import asks which unit the file is in. A `.abc` also opens with **File › Open** or a drop.
@@ -714,7 +720,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 **File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them.
 
-It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, Sweet Home 3D, Cinema 4D, Alembic, LightWave, U3D and 3D PDF, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
+It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, Sweet Home 3D, Cinema 4D, Alembic, 3D Tiles, LightWave, U3D and 3D PDF, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
 
 The conversion runs in your browser, so the file is never uploaded. A preview shows what came in, in 3D or in plan, with its units, layers, objects, size and what was left out.
 

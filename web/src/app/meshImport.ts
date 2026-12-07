@@ -53,7 +53,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "c4d" | "abc" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "c4d" | "abc" | "3dtiles" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -88,7 +88,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "maya", "jt", "max", "tekla", "u3d", "sh3d", "c4d", "abc", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "maya", "jt", "max", "tekla", "u3d", "sh3d", "c4d", "abc", "3dtiles", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -113,6 +113,7 @@ const FORMAT_NAME: Record<Format, string> = {
   lwo: "LightWave",
   c4d: "Cinema 4D",
   abc: "Alembic",
+  "3dtiles": "3D Tiles",
   skp: "SketchUp",
   ndw: "Allplan",
   step: "STEP",
@@ -153,6 +154,7 @@ const A_FORMAT: Record<Format, string> = {
   lwo: "a LightWave",
   c4d: "a Cinema 4D",
   abc: "an Alembic",
+  "3dtiles": "a 3D Tiles",
   skp: "a SketchUp",
   ndw: "an Allplan",
   step: "a STEP",
@@ -192,6 +194,7 @@ const ACCEPT: Record<Format, string> = {
   lwo: ".lwo,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga",
   c4d: ".c4d",
   abc: ".abc",
+  "3dtiles": ".b3dm,.i3dm,.pnts,.cmpt,.json,.zip,.glb,.bin,.png,.jpg,.jpeg,.webp,.ktx2",
   skp: ".skp",
   ndw: ".ndw,.cfg",
   step: ".stp,.step,model/step",
@@ -235,6 +238,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["lwo", /\.lwo$/i],
   ["c4d", /\.c4d$/i],
   ["abc", /\.abc$/i],
+  ["3dtiles", /\.(b3dm|i3dm|pnts|cmpt)$/i],
   // a lighting fixture's description: its 3D look is read, in the place each part hangs
   ["gdtf", /\.gdtf$/i],
   ["skp", /\.skp$/i],
@@ -584,6 +588,14 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await import("../import/c4d.ts")).readC4d(bytes, name);
     case "abc":
       return (await import("../import/abc.ts")).readAbc(bytes, name);
+    case "3dtiles": {
+      // a zip of a tileset's folder, or a tileset.json or a tile with the files it names picked or dropped beside it
+      const tiles = await import("../import/tiles3d.ts");
+      if (/\.zip$/i.test(name)) return tiles.readTiles3dZip(bytes, name);
+      const files = new Map<string, Uint8Array>();
+      for (const f of siblings) if (/\.(b3dm|i3dm|pnts|cmpt|glb|gltf|bin|json|png|jpe?g|webp|ktx2)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
+      return tiles.readTiles3d(bytes, name, files);
+    }
     case "lwo": {
       // the object's pictures, picked or dropped beside it, found by base name
       const files = new Map<string, Uint8Array>();

@@ -643,6 +643,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import LightWave…", enabled: hasLayer, run: () => actions.importMesh("lwo") },
             { label: "Import Cinema 4D…", enabled: hasLayer, run: () => actions.importMesh("c4d") },
             { label: "Import Alembic…", enabled: hasLayer, run: () => actions.importMesh("abc") },
+            { label: "Import 3D Tiles…", enabled: hasLayer, run: () => actions.importMesh("3dtiles") },
             { label: "Import GDTF…", enabled: hasLayer, run: () => actions.importMesh("gdtf") },
             { label: "Import SketchUp…", enabled: hasLayer, run: () => actions.importMesh("skp") },
             { label: "Import Allplan…", enabled: hasLayer, run: () => actions.importMesh("ndw") },

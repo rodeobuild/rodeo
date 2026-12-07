@@ -2,7 +2,7 @@
 
 Programs and formats with no ledger page yet, from the open-source survey of CAD, BIM and 3D programs (2026-12-05). When you start on one, make its page from [_template.md](_template.md) and take its row out of this list. A program whose formats all have pages isn't listed.
 
-134 programs and standards.
+133 programs and standards.
 
 ## Architecture and BIM
 
@@ -138,7 +138,6 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 | Program or standard | Formats with no page | Built as | Spec | Versions known |
 |---|---|---|---|--:|
 | 12d Solution | .12da | closed | closed |  |
-| 3D Tiles and I3S | .b3dm .cmpt .i3dm .pnts .slpk | tileset JSON plus binary tile fi | published | 2 |
 | Agisoft Metashape | .psx .psz | .psx is XML | partial | 1 |
 | Autodesk Fabrication (ESTmep, CADmep) | .cxm .itm .maj | closed binary | closed |  |
 | Autodesk InfraWorks | .sqlite | SQLite | closed |  |
