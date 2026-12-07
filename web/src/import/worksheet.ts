@@ -4,7 +4,7 @@
 // its bold, alignment and column widths, dates as text). Text files are UTF-8, or Windows-1252 when
 // they aren't. Kept apart from the page so it runs in Node.
 
-import { CP1252_HIGH } from "../export/delimited.ts";
+import { CP1252_HIGH, isPlainNumber } from "../export/delimited.ts";
 import { unzip } from "./zip.ts";
 
 export interface ImportedCell {
@@ -24,14 +24,10 @@ export interface ImportedSheet {
   uncalculated?: number;
 }
 
-/** A plain number as a spreadsheet writes one; a leading zero ("007") keeps it text, as a code. */
-const NUMBER = /^[-+]?(0|[1-9]\d*)?(\.\d+)?(e[-+]?\d+)?$/i;
-
-/** The text's cell: a number when it is a plain one, null when empty. */
+/** The text's cell: a number when it is a plain one (the export's rule, so "007" stays text), null when empty. */
 export function cellOf(text: string): ImportedCell | null {
   if (text === "") return null;
-  const t = text.trim();
-  if (t !== "" && /\d/.test(t) && NUMBER.test(t) && Number.isFinite(Number(t))) return { value: Number(t) };
+  if (isPlainNumber(text)) return { value: Number(text.trim()) };
   return { value: text };
 }
 

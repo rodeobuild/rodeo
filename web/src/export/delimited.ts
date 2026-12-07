@@ -23,10 +23,17 @@ export function delimitedText(rows: readonly (readonly string[])[], format: Deli
     .join("");
 }
 
-/** A value written as a number: what a spreadsheet reads as one, digits and all. */
+/**
+ * A plain number as a spreadsheet writes one: an optional sign, digits with no leading zero before another
+ * digit, an optional fraction and exponent. A leading zero ("007") keeps it text, as a code. The worksheet
+ * import reads numbers by this rule too (`cellOf`), so a value written as a number reads back as one.
+ */
+const PLAIN_NUMBER = /^[-+]?(0|[1-9]\d*)?(\.\d+)?(e[-+]?\d+)?$/i;
+
+/** A value written as a number (in a workbook, DIF and SYLK), and read as one: see PLAIN_NUMBER. */
 export function isPlainNumber(v: string): boolean {
   const t = v.trim();
-  return /^[-+]?(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?$/i.test(t) && Number.isFinite(Number(t));
+  return /\d/.test(t) && PLAIN_NUMBER.test(t) && Number.isFinite(Number(t));
 }
 
 /** The rows up to the last that holds a value, and how many columns the widest of them has. */

@@ -9,10 +9,10 @@ The files a drawing's worksheet goes to and comes from: File › Import › Impo
 | Versions | no rows in [docs/VERSIONS.md](../VERSIONS.md) (its summary lists no worksheet format). The table below names the variants Rodeo meets |
 | Byte notes | none in the repo. The formats are: ECMA-376 Part 1 (SpreadsheetML) and Part 2 (the Open Packaging Conventions) for `.xlsx`; RFC 4180 (informal) for CSV; the DIF description and Microsoft's SYLK description for those two |
 | Rodeo code | read: `web/src/import/worksheet.ts` (`readWorksheetFile`, `readXlsx`, `parseDelimited`, `parseDif`, `parseSylk`, `decodeText`), `web/src/import/zip.ts` (`unzip`); write: `web/src/export/xlsx.ts` (`xlsxWorkbook`), `web/src/export/delimited.ts` (`delimitedText`, `difText`, `sylkText`, `windows1252`), `web/src/export/zip.ts` (`zipFiles`); the dialogs: `web/src/app/worksheetImport.ts`, `web/src/app/worksheetExport.ts` |
-| Checks | none. The worksheet editor's checks (`web/src/app/worksheetEditor.check.ts` and others) don't read or write these files |
+| Checks | `web/src/export/delimited.check.ts` (the plain-number rule, and each value read back from a workbook, DIF and SYLK as the CSV import reads it). The worksheet editor's checks (`web/src/app/worksheetEditor.check.ts` and others) don't read or write these files |
 | References | ECMA-376 (ISO/IEC 29500) Parts 1 and 2; RFC 4180 (CSV); the DIF description; Microsoft's SYLK description; [SheetJS](https://sheetjs.com) (Apache-2.0 community edition), a reader and writer for all of these, not used here |
 | Test files | none in the repo yet. Any Excel or LibreOffice save of a sheet is a test file of the workbook family, and Excel's own DIF and SYLK saves of the same sheet are the reference |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Last swept | 2026-12-07 against `b8e096c3` |
 
 ## Versions
 
@@ -80,7 +80,7 @@ Code: `web/src/import/worksheet.ts` (`parseDelimited`, `csvSeparator`, `cellOf`)
 - [ ] 🟡 **CSV with commas** — read: a value ends at a comma; a quoted value (its quotes doubled) may hold commas and line breaks; text after a closing quote is kept. Written: a value holding the separator, a quote or a line break is wrapped in quotes with its quotes doubled; others as they are
 - [ ] 🟡 **CSV with semicolons (`csvSeparator`)** — read: semicolons are the separator when the first line, outside quotes, has more of them than commas; else commas. Written: the same quoting with `;`
 - [ ] 🟡 **Trailing empty rows** — written: left out. Read: a last line with nothing in it is no row
-- [ ] 🟡 **Plain numbers (values that read as numbers)** — read: `cellOf` makes a number from a text that matches a plain number (an optional sign, digits with at most one leading zero, an optional fraction and exponent) and has a digit; `007` and any text with letters or separators stay text. Written as text in tab and CSV (the file is text). Written as numbers in Excel, DIF and SYLK by `isPlainNumber`, which accepts any digits and leading zeros (see the open questions)
+- [ ] 🟡 **Plain numbers (values that read as numbers)** — one rule for both sides, `isPlainNumber` (`web/src/export/delimited.ts`), which `cellOf` uses: an optional sign, digits with no leading zero before another digit, an optional fraction and exponent, at least one digit, finite. `007`, `00`, `1.`, `1,000` and any text with letters stay text; `0`, `-0`, `.5`, `+3`, `1e5` and `1.50` are numbers. Written as text in tab and CSV (the file is text); as numbers in Excel, DIF and SYLK, so each reads back as the CSV import reads the same text (`web/src/export/delimited.check.ts`). Missing: a number keeps no trailing zeros or sign on the way out (`1.50` is written as 1.5, `+3` as 3), since no number format goes with it
 - [ ] 🟡 **Dates in text** — read: stay text (`2026-11-01` is not converted); written as text
 
 ### DIF
@@ -122,7 +122,7 @@ Code: `web/src/import/worksheet.ts` (`readWorksheetFile`)
 
 ## Open questions
 
-- Leading zeros are lost on the export side for workbook, DIF and SYLK: `isPlainNumber` (`web/src/export/delimited.ts`) accepts `007` as a number, so it goes out as 7, while the importer (`cellOf`) keeps `007` as text. A round trip through `.xlsx` loses the zero of a code. Tab and CSV keep it. This is the most likely user-visible fault in the file.
+- A number's written form is lost on the way out to a workbook, DIF or SYLK: `1.50` goes out as 1.5 and `+3` as 3, as the CSV import reads them. Writing a number format (`0.00`) with such a cell would keep how it reads; Excel itself keeps the number and its format apart. (Leading zeros were lost too until 2026-12-07; `007` now stays text everywhere.)
 - Long digit strings: `Number(v)` in the writers keeps 15 to 17 significant digits, so a 20-digit code written as a number comes back with its tail changed. The same applies to DIF and SYLK.
 - A tab-delimited value that starts with a quote is read as quoted by `parseDelimited`, whatever the separator, so a tab-delimited export of a text such as `"A" and "B"` is read back altered.
 - CSV separator: the only test is "more semicolons than commas on the first line, outside quotes". A semicolon file whose first line has decimal commas (`1,5;2,5;3,5` has three commas and two semicolons) is read as comma-separated and comes in wrong.
@@ -135,13 +135,12 @@ Code: `web/src/import/worksheet.ts` (`readWorksheetFile`)
 
 ## Next
 
-1. Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another digit), in `web/src/export/delimited.ts`, and add a check for `007`, `1e5`, `-0`, `1.50` (the Excel and DIF and SYLK lines and the plain-numbers line).
-2. Write a check file for the worksheet readers and writers: each format written from the same rows and read back, with the quoting, separator, encoding and date cases above (moves the writer and reader lines to ✅ where they hold).
-3. Write the bold and horizontal alignment of a cell into the workbook's styles on export, so a header row keeps its bold (the font and cell-format lines).
-4. Read `mergeCells` on import and write them on export, to match the export's own note about the merged cell's text (the merged cells line).
-5. Read the row `hidden` flag and the sheet `state` on import, and skip the hidden sheets as the importer's dialog would (the hidden-rows and sheet-state lines).
-6. Fix the 1900 serial base for serials below 61 (the serial base line).
-7. Handle ZIP64 in `web/src/import/zip.ts` (the zip container line).
-8. Read UTF-16 text with its byte order mark (the UTF-16 line).
-9. Read SYLK's F records for bold, alignment and widths, to match what the workbook import reads (the F record line).
-10. Decide on `.xls`: write a BIFF reader, or name the refusal in the import guide with the reason (the `.xls` variant row).
+1. Write a check file for the worksheet readers and writers: each format written from the same rows and read back, with the quoting, separator, encoding and date cases above (moves the writer and reader lines to ✅ where they hold).
+2. Write the bold and horizontal alignment of a cell into the workbook's styles on export, so a header row keeps its bold (the font and cell-format lines).
+3. Read `mergeCells` on import and write them on export, to match the export's own note about the merged cell's text (the merged cells line).
+4. Read the row `hidden` flag and the sheet `state` on import, and skip the hidden sheets as the importer's dialog would (the hidden-rows and sheet-state lines).
+5. Fix the 1900 serial base for serials below 61 (the serial base line).
+6. Handle ZIP64 in `web/src/import/zip.ts` (the zip container line).
+7. Read UTF-16 text with its byte order mark (the UTF-16 line).
+8. Read SYLK's F records for bold, alignment and widths, to match what the workbook import reads (the F record line).
+9. Decide on `.xls`: write a BIFF reader, or name the refusal in the import guide with the reason (the `.xls` variant row).

@@ -591,6 +591,8 @@ The same import reads GeoJSON (`.geojson`, `.json`) and Google Earth's KML and K
 - DIF or SYLK (in Windows-1252, as Excel reads them)
 - an Excel workbook (.xlsx, plain numbers as numbers).
 
+In a workbook, DIF or SYLK file a plain number goes out as a number, read the same way Import Worksheet reads one: a code with a leading zero, such as 007, stays text, and a number loses trailing zeros (1.50 goes out as 1.5).
+
 The worksheet is worked out again from the drawing first. It writes database rows as their objects' rows (as on a sheet), and a merged cell's text in its first cell.
 
 ### Export Database…
