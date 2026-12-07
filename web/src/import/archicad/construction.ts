@@ -474,7 +474,7 @@ interface Frame {
   readonly version: Version;
 }
 
-/** The class data's start and the Archicad version, from the base-class chain. */
+/** The class data's start and the Archicad version, from the base-class chain (or, with no GUID repeated, Archicad 21's framing). */
 function frameOf(d: Uint8Array): Frame | null {
   if (d.length < 43) return null;
   const end = 39 + u32(d, 35);
@@ -487,7 +487,21 @@ function frameOf(d: Uint8Array): Frame | null {
     if (at > end) return null;
     return { at, end, version: chainLayout(d, p, end) };
   }
-  return null;
+  return frame21(d, end);
+}
+
+/**
+ * The framing of an Archicad 21 element, which repeats no class GUID. Its class data starts with the version
+ * word (0x01xx or 0x02xx, so a u32 length follows it, as the attribute blocks do), then the length, which runs
+ * from byte 45 to the end of the first section, then the chain 01 00 01 00 06 00 and 04 00 03 00 00 (the attribute
+ * blocks' own tag and 03 00 00) and the element's data from byte 56. Checked on the walls and slabs of a public
+ * Archicad 21 archive (2026-12-07): each length word meets the end of its first section.
+ */
+function frame21(d: Uint8Array, end: number): Frame | null {
+  if (d.length < 60 || d[40] === 0) return null;
+  if (45 + u32(d, 41) !== end) return null;
+  if (u16(d, 51) !== 4 || d[53] !== 3 || d[54] !== 0 || d[55] !== 0) return null;
+  return { at: 56, end, version: 21 };
 }
 
 interface Link {
@@ -606,9 +620,10 @@ function headerAt(d: Uint8Array, p: number, f: Frame, isWall: boolean): Omit<Hea
  * m bytes and a u32 (roofs and shells keep 8 bytes more there), in 28 the u32 m and m bytes; it is
  * looked for over a few bytes.
  */
-function headerOf(d: Uint8Array, isWall: boolean): Header {
+function headerOf(d: Uint8Array, isWall: boolean, isSlab = false): Header {
   const f = frameOf(d);
   if (!f) throw new Error("no frame");
+  if (f.version === 21) return header21(d, f, isWall, isSlab);
   let p = f.at;
   if (f.version === 29) {
     need(p + 20 <= f.end, "short");
@@ -619,6 +634,34 @@ function headerOf(d: Uint8Array, isWall: boolean): Header {
     if (h) return { ...h, links: linksOf(d), frame: f };
   }
   throw new Error("no element header");
+}
+
+/**
+ * The element header of an Archicad 21 wall or slab (2026-12-07, the walls and slabs of a public Archicad 21
+ * archive): a flags byte (07), the layer (u16 at +1, a VBAttr::Layer index: 2 Interior - Partition, 33 Structural
+ * - Bearing, 4 Shell - Roof), the story index (i16 at +3: 0 Ground Floor, 1 Roof; the home story link says the
+ * same), 8 zero bytes, 01 00 and an i32 (0), the serial (u32 at +19), then for a wall 01 00 and a u32 counter
+ * (+23) and 01 00 and a u32 count of 22-byte gable records (+29), then the element ID (01 00, u32 count, UTF-16)
+ * at +35 after the gables, or at +23 for a slab, which has neither list. Other classes are not read yet.
+ */
+function header21(d: Uint8Array, f: Frame, isWall: boolean, isSlab: boolean): Header {
+  need(isWall || isSlab, "Archicad 21 element header read for walls and slabs only");
+  const p = f.at;
+  const gables: string[] = [];
+  let q = p + 23;
+  if (isWall) {
+    need(u16(d, p + 13) === 1 && u16(d, p + 23) === 1 && u16(d, p + 29) === 1, "no Archicad 21 wall lists");
+    const n = u32(d, p + 31);
+    q = p + 35;
+    need(q + 22 * n <= f.end, "Archicad 21 gable list");
+    for (let k = 0; k < n; k++, q += 22) {
+      need(u16(d, q) === 6, "no gable record");
+      gables.push(hex(d, q + 2, 16));
+    }
+  } else need(u16(d, p + 13) === 1 && u16(d, q) === 1, "no Archicad 21 slab ID");
+  const s = utf16At(d, q);
+  if (!s || s.end > f.end || s.text.length > 1000) throw new Error("no Archicad 21 wall ID");
+  return { version: 21, layer: u16(d, p + 1), story: (u16(d, p + 3) << 16) >> 16, id: s.text, end: s.end, gables, links: linksOf(d), frame: f };
 }
 
 function baseOf(o: ArchicadObject, h: Header): ConstructionBase {
@@ -758,6 +801,7 @@ function edgesAt(d: Uint8Array, p: number, end: number): { edges: SlabEdge[]; si
 function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Wall {
   const d = o.data;
   const h = headerOf(d, true);
+  if (h.version === 21) return readWall21(o, h, byGuid);
   const E = h.end;
   const end = h.frame.end;
   need(E + 0xe9 + 30 < end, "short wall");
@@ -854,13 +898,77 @@ function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
   };
 }
 
+/**
+ * An Archicad 21 wall, from the fields located on the walls of a public Archicad 21 archive (2026-12-07). The
+ * reference line is at E and E+16, as in 25. The surfaces are three u16 indices at E+0x38 with their three
+ * overridden flags at E+0x3e (25 keeps a 01 00 and an i32 for each surface, 12 bytes more). The thickness and
+ * the end thickness are at E+0x41 and E+0x49. The height is at E+0x85 and the bottom offset at E+0x8d: each
+ * Ground Floor wall (story 0) then tops out at 3.0 m, the Roof story's level, and the 0.4 m perimeter walls of
+ * the Roof story stand 0.3 m above it. The profile type (u16) is at E+0xa0 and the slant angles at E+0xa2 and
+ * E+0xaa (25's +0xb8, +0xba, +0xc2, 24 bytes less). Not located yet: the arc angle, the top offset, the reference
+ * line's location and offset, the building material, the structure and the composite. So the wall is taken as
+ * straight, its reference line as its centre, with no footprint or 3D box stored.
+ */
+function readWall21(o: ArchicadObject, h: Header, byGuid: ReadonlyMap<string, ArchicadObject>): Wall {
+  const d = o.data;
+  const E = h.end;
+  need(E + 0xaa + 8 <= h.frame.end, "short Archicad 21 wall");
+  const begin = pt2(d, E);
+  const endPt = pt2(d, E + 16);
+  const thickness = f64(d, E + 0x41);
+  const endThickness = f64(d, E + 0x49);
+  const height = f64(d, E + 0x85);
+  const bottomOffset = f64(d, E + 0x8d);
+  const slantAlpha = f64(d, E + 0xa2);
+  const slantBeta = f64(d, E + 0xaa);
+  need(finite(begin.x, begin.y, endPt.x, endPt.y, thickness, endThickness, height, bottomOffset, slantAlpha, slantBeta), "Archicad 21 wall numbers");
+  const surface = (k: number): Overridable => ({ index: u16(d, E + 0x38 + 2 * k), overridden: d[E + 0x3e + k] !== 0 });
+  const outside = thickness / 2;
+  const indirection = linked(h.links, LINK.topIndirection)[0];
+  const ind = indirection ? byGuid.get(indirection) : undefined;
+  const topFloor = ind ? (linked(linksOf(ind.data), LINK.indirectionFloor)[0] ?? null) : null;
+  const profileObject = linked(h.links, LINK.wallProfile)[0] ?? null;
+  return {
+    ...baseOf(o, h),
+    begin,
+    end: endPt,
+    arcAngle: 0,
+    centre: null,
+    thickness,
+    endThickness,
+    bottomOffset,
+    height,
+    topOffset: 0,
+    topFloor,
+    referenceLocation: 1,
+    referenceOffset: outside,
+    flipped: false,
+    faces: { outside, insideBegin: outside - thickness, insideEnd: outside - endThickness },
+    profileType: u16(d, E + 0xa0),
+    slantAlpha,
+    slantBeta,
+    structure: null,
+    buildingMaterial: -1,
+    composite: -1,
+    profileObject,
+    profileParts: profileObject && byGuid.has(profileObject) ? segmentProfileParts(byGuid.get(profileObject)!.data) : [],
+    surfaces: [surface(0), surface(1), surface(2)],
+    footprint: null,
+    box: null,
+    openings: [...linked(h.links, LINK.door), ...linked(h.links, LINK.window)],
+    gables: [...h.gables],
+    polygon: null,
+  };
+}
+
 const WALL_FIELDS = [3, 0, 2, 0, 2, 0, 2, 0, 1, 0];
 
 // ---- slabs -------------------------------------------------------------------------------------
 
 function readSlab(o: ArchicadObject): Slab {
   const d = o.data;
-  const h = headerOf(d, false);
+  const h = headerOf(d, false, true);
+  if (h.version === 21) return readSlab21(o, h);
   const E = h.end;
   const end = h.frame.end;
   const level = f64(d, E);
@@ -891,6 +999,41 @@ function readSlab(o: ArchicadObject): Slab {
     surfaces: { top: top.value, bottom: bottom.value, side },
     edges,
     box: boxAt(d, end - 49),
+  };
+}
+
+/**
+ * An Archicad 21 slab (class Ceil), from the slabs of a public Archicad 21 archive (2026-12-07): the level above
+ * the home story (f64 at E), the reference plane (E+8), the offset from the top (E+9) and the thickness (E+0x11).
+ * Its outline is the first Polygon2D after E+0x19. Its two overridden surfaces and its edge records are not
+ * located: the surfaces are read as -1 (no attribute) and there are no edge records. The Roof story's slab has a
+ * level of 0.3 m and thickness 0.3 m, so its top is 3.3 m, where the parapets of the same building stand.
+ */
+function readSlab21(o: ArchicadObject, h: Header): Slab {
+  const d = o.data;
+  const E = h.end;
+  const level = f64(d, E);
+  const referencePlane = d[E + 8];
+  const offsetFromTop = f64(d, E + 9);
+  const thickness = f64(d, E + 0x11);
+  need(finite(level, offsetFromTop, thickness) && thickness > 0, "Archicad 21 slab numbers");
+  const outline = findPolygon(d, E + 0x19, h.frame.end, 256);
+  need(outline !== null, "no Archicad 21 slab outline");
+  const none: Overridable = { index: -1, overridden: false };
+  return {
+    ...baseOf(o, h),
+    level,
+    referencePlane,
+    offsetFromTop,
+    thickness,
+    top: level + offsetFromTop,
+    outline: outline!.polygon,
+    structure: null,
+    buildingMaterial: -1,
+    composite: -1,
+    surfaces: { top: none, bottom: none, side: null },
+    edges: [],
+    box: null,
   };
 }
 
@@ -1533,4 +1676,4 @@ export function readConstruction(objects: ObjectsByClass): Construction {
 }
 
 /** For checks: the pieces below readConstruction. */
-export const internals = { frameOf, headerOf, polygonAt, readBody, readWall, readSlab, readRoof, readMesh, readMorph, readShell, readOpening, CLASS, LINK };
+export const internals = { frameOf, frame21, headerOf, polygonAt, readBody, readWall, readSlab, readRoof, readMesh, readMorph, readShell, readOpening, CLASS, LINK };

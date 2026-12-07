@@ -165,7 +165,7 @@ const REVIT: readonly VersionRow[] = [
 const ARCHICAD: readonly VersionRow[] = [
   ...[8, 9, 10, 11, 12, 13, 14, 15, 16].map((v) => row(String(v), `Archicad ${v}`, 1994 + v, undefined, "no", "no")),
   ...[17, 18, 19, 20].map((v) => row(String(v), `Archicad ${v}`, 1996 + v, undefined, "untested", "no")),
-  row("21", "Archicad 21", 2017, undefined, "no", "no", "one public file tried: its stories and layers read, but none of its elements yet, so it opens with no objects"),
+  row("21", "Archicad 21", 2017, undefined, "part", "no", "one public file tried: its stories, layers, walls, slabs and columns come in; its curtain walls, roofs, objects, doors and windows are not read yet"),
   ...[22, 23, 24].map((v) => row(String(v), `Archicad ${v}`, 1996 + v, undefined, "untested", "no")),
   row("25", "Archicad 25", 2021, undefined, "yes", "no"),
   row("26", "Archicad 26", 2022, undefined, "yes", "no", "two public projects saved by 26 open whole (the walls, slabs, doors and windows, texts, dimensions, lines and polylines of the DEMO project of Packt's Archicad book); they hold no arcs, splines or fills, which are read as 26's lines are"),

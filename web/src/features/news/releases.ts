@@ -194,6 +194,7 @@ export const RELEASES: readonly Release[] = [
 - A Rhino file whose objects name their own line types no longer stops partway with an internal error, and SketchUp models that nest one component in itself many levels deep open in seconds, where they failed after a minute.
 - Rhino curves that rise off the ground plane come in with their own dashes, colour and weight, where they were solid lines in their layer's pen.
 - JBIG2 scans in PDFs come in, where they were left out, pixel for pixel as other PDF readers draw them; a scan with a part Rodeo can't decode yet comes in without it, and the summary says so.
+- Archicad 21 projects open with their stories, layers, walls, slabs and columns, where they opened empty.
 - Vectorworks 2018 and 2019 files bring the data attached to objects: record fields and plug-in objects' settings.
 - MicroStation V7 B-spline surfaces trimmed by boundaries come in cut to their trim loops, where they were left out.
 - DXF and DWG PDF underlays are drawn in place when the PDF comes with the drawing: the page at its place, scale and angle, cut to its clip and faded by its fade.

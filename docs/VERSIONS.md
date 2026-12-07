@@ -21,7 +21,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 6 🟡❔ | 4 🟡❔ |
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 7 🟡❔ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 4 🟡❔ | ⬜ |
-| [Archicad](#archicad-pln-pla-tpl) | 23 | 5 ✅ 8 🟡❔ | ⬜ |
+| [Archicad](#archicad-pln-pla-tpl) | 23 | 5 ✅ 9 🟡❔ | ⬜ |
 | [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
 | [Rhino](#rhino-3dm) | 8 | 5 ✅ 3 🟡❔ | 7 ✅ |
 | [Blender](#blender-blend) | 10 | 9 ✅ 1 🟡❔ | ⬜ |
@@ -206,7 +206,7 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 | Archicad 18 |  | 2014 | ❔ | ⬜ |  |  |
 | Archicad 19 |  | 2015 | ❔ | ⬜ |  |  |
 | Archicad 20 |  | 2016 | ❔ | ⬜ |  |  |
-| Archicad 21 |  | 2017 | ⬜ | ⬜ |  | one public file tried: its stories and layers read, but none of its elements yet, so it opens with no objects |
+| Archicad 21 |  | 2017 | 🟡 | ⬜ |  | one public file tried: its stories, layers, walls, slabs and columns come in; its curtain walls, roofs, objects, doors and windows are not read yet |
 | Archicad 22 |  | 2018 | ❔ | ⬜ |  |  |
 | Archicad 23 |  | 2019 | ❔ | ⬜ |  |  |
 | Archicad 24 |  | 2020 | ❔ | ⬜ |  |  |

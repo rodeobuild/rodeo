@@ -84,7 +84,7 @@ export function utf16At(d: Uint8Array, o: number): { text: string; end: number }
 }
 
 /** Which Archicad's layout an object's class data follows. */
-export type ArchicadLayout = 25 | 27 | 28 | 29;
+export type ArchicadLayout = 21 | 25 | 27 | 28 | 29;
 
 /**
  * The layout of an object whose class GUID is repeated at `p` (after a chain ending 8x 00 03 00 00 01),

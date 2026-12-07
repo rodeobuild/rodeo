@@ -628,5 +628,80 @@ if (folder) {
   check(openingOutline(op({ width: 0 })) === null, "an opening of no size has no outline");
 }
 
+// ---- Archicad 21 walls and slabs (no class GUID repeated; the framing is 21's) -----------------
+
+/** An Archicad 21 element payload: class GUID, object header, the version word and length, the chain, then the header and body. */
+function element21(cls: string, o: { version: number; layer: number; story: number; id: string; wall: boolean }, body: (w: Bytes, E: number) => void): Uint8Array {
+  const w = new Bytes().hex(cls);
+  w.u8(2).u16(0).u32(7).u32(0).u32(1234).u32(0).u32(0);
+  w.u16(o.version).u32(0);
+  w.hex("0100010006000400030000");
+  // the element header: flags, layer (u16), story (i16), 8 zeros, 01 00 and an i32, the serial
+  w.u8(7).u16(o.layer).u16(o.story & 0xffff).zeros(8).attr(0).u32(99);
+  if (o.wall) w.u16(1).u32(0).u16(1).u32(0);
+  w.str(o.id);
+  const E = w.length;
+  body(w, E);
+  w.patchU32(35, w.length - 39);
+  w.patchU32(41, w.length - 45);
+  const links = new Bytes().u16(1);
+  for (const [tag, type, targets] of [[0x12, LINK.floor, [FLOOR]] as const]) {
+    links.u8(tag).hex(type);
+    for (const t of targets) links.hex(t);
+  }
+  links.u8(0);
+  return w.u32(links.length).put(links).data();
+}
+
+{
+  // a wall as Archicad 21 writes it (the walls of the public archive): its reference line (begin, end), six
+  // i32, three u16 surfaces with three flags, thickness and end thickness, height and bottom offset, the
+  // straight profile and its slant angles
+  const wall = element21(CLASS.wall, { version: 0x020d, layer: 33, story: 1, id: "W21-1", wall: true }, (w, E) => {
+    w.f64(3).f64(4).f64(3).f64(9);
+    w.to(E, 0x20).i32(-1).i32(-1).i32(1).i32(1).i32(3).i32(3);
+    w.to(E, 0x38).u16(92).u16(2).u16(133).u8(1).u8(0).u8(1);
+    w.to(E, 0x41).f64(0.4).f64(0.4);
+    w.to(E, 0x85).f64(0.225).f64(0.3);
+    w.to(E, 0xa0).u16(0).f64(0.873).f64(1.571).zeros(16);
+  });
+  const got = internals.readWall(obj(GUID(0x31), wall), new Map());
+  check(internals.frameOf(wall)?.version === 21, "Archicad 21 walls: framed by the version word and length, with no class GUID repeated");
+  check(got.id === "W21-1" && got.layer === 33 && got.story === 1 && got.floor === FLOOR, "Archicad 21 wall: ID, layer, the header's story index and the EDB::Floor link");
+  check(near(got.begin.x, 3) && near(got.begin.y, 4) && near(got.end.x, 3) && near(got.end.y, 9), "Archicad 21 wall: reference line ends at E and E+16");
+  check(near(got.thickness, 0.4) && near(got.endThickness, 0.4) && near(got.height, 0.225) && near(got.bottomOffset, 0.3), "Archicad 21 wall: thickness at E+0x41, height at E+0x85, bottom offset at E+0x8d");
+  check(got.surfaces.map((x) => x.index).join("/") === "92/2/133" && got.surfaces.map((x) => x.overridden).join("/") === "true/false/true", "Archicad 21 wall: u16 surfaces at E+0x38 with their flags at E+0x3e");
+  check(got.profileType === 0 && near(got.slantAlpha, 0.873) && near(got.slantBeta, 1.571) && got.arcAngle === 0 && got.footprint === null, "Archicad 21 wall: straight profile, slant angles at E+0xa0..0xaa, no footprint");
+  check(near(got.faces.outside, 0.2) && near(got.faces.insideBegin, -0.2), "Archicad 21 wall: reference line taken as the centre (faces at ±half the thickness)");
+  // a wall with no counter and gable lists (a slab's framing) is refused, not read with the wrong fields
+  const bare = element21(CLASS.wall, { version: 0x020d, layer: 2, story: 0, id: "W21-3", wall: false }, (w, E) => {
+    w.f64(0).f64(0).f64(5).f64(0);
+    w.to(E, 0x41).f64(0.1).f64(0.1);
+  });
+  let refused = false;
+  try {
+    internals.readWall(obj(GUID(0x31), bare), new Map());
+  } catch {
+    refused = true;
+  }
+  check(refused, "Archicad 21 wall without its two lists is refused");
+}
+
+{
+  // a slab as Archicad 21 writes it: the level above its story, the reference plane, the offset, the thickness
+  // (E+0x11), and the outline; no counter or gable list, so its ID sits where the wall's counter does
+  const slab = element21(CLASS.slab, { version: 0x010c, layer: 4, story: 1, id: "S21-1", wall: false }, (w) => {
+    w.f64(0.3).u8(0).f64(0).f64(0.3);
+    w.zeros(8);
+    w.put(polygon([rect(0, 0, 21, 9)]));
+    w.zeros(8);
+  });
+  const c = readConstruction(new Map([[CLASS.slab, [obj(GUID(0x32), slab)]]]));
+  const s = c.slabs[0];
+  check(c.problems["Ceil"] === undefined && s !== undefined && s.id === "S21-1" && s.layer === 4 && s.story === 1, "Archicad 21 slab: ID, layer and story from the header");
+  check(!!s && near(s.level, 0.3) && near(s.thickness, 0.3) && near(s.top, 0.3) && near(s.offsetFromTop, 0), "Archicad 21 slab: level at E, offset at E+9, thickness at E+0x11");
+  check(!!s && s.outline.contours.length === 1 && near(polygonArea(s.outline), 189), "Archicad 21 slab: the outline is the first Polygon2D after E+0x19 (21 by 9)");
+}
+
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

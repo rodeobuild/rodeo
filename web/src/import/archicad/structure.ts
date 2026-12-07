@@ -99,6 +99,7 @@
 
 import { segmentProfileParts, type ArchicadProfilePart } from "./attributes.ts";
 import { chainLayout, f64, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
+import { internals as construction } from "./construction.ts";
 
 /** Class GUIDs (hex as stored) of the classes this module reads. */
 const CLASS = {
@@ -489,7 +490,7 @@ function frameOf(d: Uint8Array): Frame | null {
     if (at > end) return null;
     return { at, end, version: chainLayout(d, p, end) };
   }
-  return null;
+  return construction.frame21(d, end);
 }
 
 interface Link {
@@ -743,6 +744,7 @@ function readBeam(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
 function readColumn(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>): Column | null {
   const d = o.data;
   const f = frameOf(d);
+  if (f?.version === 21) return readColumn21(o, byGuid);
   const start = f && elementStart(d, f, true);
   if (!f || !start || start.anchor === null) return null;
   const h = headerAt(d, start.header, f.end, f.version, 3);
@@ -780,6 +782,57 @@ function readColumn(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObjec
     slantDirection,
     axis: pts ? { begin: pts[0], end: pts[1] } : null,
     anchor: i32(d, start.anchor),
+    segments,
+  };
+}
+
+/**
+ * An Archicad 21 column (the eight columns of a public Archicad 21 archive, 2026-12-07). Its element header is a
+ * wall's (construction.ts, header21: the two lists, then the one ID). After the ID, Archicad 25's column fields
+ * sit 84 bytes further on for the top offset (E+0x58), the stored height (E+0x60), the bottom offset (E+0x68) and
+ * the slant direction (E+0x70); the origin is at E+0x80 and E+0x88, and the slant (π/2 upright in all eight) at
+ * E+0xb3. The cached 3D box (x0, y0, x1, y1, z0, z1 at E+0xcc) gives the section: a 0.24 m square in all eight,
+ * with z from the bottom offset to the top (-1.5 to 3.3 m). Its section is that box, since the file has no
+ * column segment. Not located: the axis rotation (read as 0; the columns stand unturned in the file) and a
+ * column's lean, which needs its axis.
+ */
+function readColumn21(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Column | null {
+  const d = o.data;
+  const h = construction.headerOf(d, true);
+  const E = h.end;
+  if (E + 0xf4 + 8 > h.frame.end) return null;
+  const topOffset = f64(d, E + 0x58);
+  const storedHeight = f64(d, E + 0x60);
+  const bottomOffset = f64(d, E + 0x68);
+  const slantDirection = f64(d, E + 0x70);
+  const origin = { x: f64(d, E + 0x80), y: f64(d, E + 0x88) };
+  const slant = f64(d, E + 0xb3);
+  const box = [0xcc, 0xd4, 0xdc, 0xe4, 0xec, 0xf4].map((k) => f64(d, E + k));
+  if (!finite(topOffset, storedHeight, bottomOffset, slantDirection, origin.x, origin.y, slant, ...box)) return null;
+  const width = box[2] - box[0];
+  const depth = box[3] - box[1];
+  const links = linksOf(d);
+  const segments: AssemblySegment[] =
+    width > 0 && depth > 0
+      ? [{ guid: "", section: { kind: "rectangular", width, height: depth }, bounds: null, material: null, surface: null }]
+      : [];
+  return {
+    guid: o.guid,
+    story: h.story,
+    layer: h.layer,
+    id: h.id,
+    floor: floorOf(links),
+    origin,
+    bottomOffset,
+    topOffset,
+    topFloor: indirectFloor(links, LINK.columnTop, byGuid),
+    storedHeight,
+    height: null,
+    rotation: 0,
+    slant,
+    slantDirection,
+    axis: null,
+    anchor: 0,
     segments,
   };
 }

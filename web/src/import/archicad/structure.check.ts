@@ -391,6 +391,38 @@ const RAILING_2 = { nodes: [g(), g(), g(), g()], segments: [g(), g(), g()], rail
 
 add(CLASS.beam, g(), payload(CLASS.beam, 27, (o) => o.u32(500).zeros(3)).subarray(0, 60));
 
+// ---- a column as Archicad 21 writes it (no class GUID repeated; the wall's two lists; the cached box) ----
+
+/** An Archicad 21 column at (x, y): its header, the fields after its ID (see readColumn21), the links (the floor). */
+function column21(id: string, x: number, y: number): Uint8Array {
+  const o = new Out().guid(CLASS.column).u8(2, 0, 0).u32(1).zeros(4).u32(7).zeros(4).u32(0);
+  o.u16(0x010c).u32(0).u8(1, 0, 1, 0, 6, 0, 4, 0, 3, 0, 0);
+  o.u8(7).u16(33).u16(0).zeros(8).u8(1, 0).u32(0).u32(99).u8(1, 0).u32(0).u8(1, 0).u32(0);
+  o.str(id);
+  const body = new Uint8Array(0x100);
+  const dv = new DataView(body.buffer);
+  const put = (k: number, v: number): void => dv.setFloat64(k, v, true);
+  put(0x11, 0.24);
+  put(0x19, 0.24);
+  put(0x58, -0.2);
+  put(0x60, 4.8);
+  put(0x68, -1.5);
+  put(0x70, 1);
+  put(0x80, x);
+  put(0x88, y);
+  put(0xb3, Math.PI / 2);
+  [x - 0.12, y - 0.12, x + 0.12, y + 0.12, -1.5, 3.3].forEach((v, i) => put(0xcc + 8 * i, v));
+  o.u8(...body);
+  const first = o.length;
+  o.at(35, (w) => w.u32(first - 39));
+  o.at(41, (w) => w.u32(first - 45));
+  const l = new Out().u16(1).u8(0x12).guid(LINK.floor).guid(FLOOR).u8(0);
+  o.u32(l.length).u8(...l.bytes);
+  return new Uint8Array(o.bytes);
+}
+const COLUMN21 = g();
+add(CLASS.column, COLUMN21, column21("CRE - 009", 13.5, 9.12));
+
 // ---- reading them back -------------------------------------------------------------------------------
 
 {
@@ -720,6 +752,15 @@ if (folder) {
     const a = readAttributes(all);
     sweep(i + 1, readStructure(all), all, [a, ...a.modules]);
   }
+}
+
+{
+  const c = readStructure(objects).columns.find((x) => x.guid === COLUMN21);
+  check(!!c && c.id === "CRE - 009" && c.story === 0 && c.layer === 33 && c.floor === FLOOR, "Archicad 21 column: ID, layer, story and EDB::Floor link");
+  check(!!c && near(c.origin.x, 13.5) && near(c.origin.y, 9.12) && near(c.bottomOffset, -1.5) && near(c.storedHeight, 4.8) && c.height === null, "Archicad 21 column: origin at E+0x80, bottom at E+0x68, stored height at E+0x60 (not top-linked)");
+  check(!!c && near(c.slant, Math.PI / 2) && c.topFloor === null && c.segments.length === 1, "Archicad 21 column: upright, not top-linked, one section from its cached box");
+  const sec = c?.segments[0]?.section;
+  check(sec?.kind === "rectangular" && near(sec.width, 0.24) && near(sec.height, 0.24), "Archicad 21 column: section is the cached box's 0.24 m square (x0, y0, x1, y1 at E+0xcc)");
 }
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");
