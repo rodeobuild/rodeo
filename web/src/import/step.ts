@@ -21,7 +21,7 @@ import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } fro
 import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
 import { textShapesOf, wireOfBytes, type IgesWire } from "./igesWire.ts";
 import { srgbEncode, styledColours } from "./stepColours.ts";
-import { splitStepBytes } from "./stepSplit.ts";
+import { splitStepBytes, withoutFaceUsages } from "./stepSplit.ts";
 import { boxOfPositions, layerOfMesh, layersOfStep, type Box as Box2, type StepLayers } from "./stepLayers.ts";
 import { layerOfPlacedBox, placedHitOf, placedOnOf, placedSolidsOf, type PlacedFile, type PlacedSolid } from "./stepAssembly.ts";
 import { graphicalPmiOf, graphicalPmiSurfacesOf, pmiKeyOf, pmiSetsOf, type PmiSets, type PmiSurface } from "./stepPmi.ts";
@@ -56,7 +56,8 @@ export interface ReadOptions {
  */
 export async function readStep(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
   const text = stepTextBytes(bytes);
-  const file = await readShapes("STEP", pieces(text, options.batch ?? BATCH_BYTES), (occt, b, p) => occt.ReadStepFile(b, p), load, options.progress);
+  // the usages OpenCascade refuses are left out of the text it reads (stepSplit.ts); the header and the schema note are the file's own
+  const file = await readShapes("STEP", pieces(withoutFaceUsages(text), options.batch ?? BATCH_BYTES), (occt, b, p) => occt.ReadStepFile(b, p), load, options.progress);
   // the import says which application protocol the file's header names, so a model that reads oddly can be traced to it
   const said = schemaNote(text);
   return said ? { ...file, warnings: [...(file.warnings ?? []), said] } : file;
@@ -271,6 +272,11 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
   const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
   // every product's PMI sets of the file, by batch: a set no part of the tree holds is counted as left out below
   const allPmiSets: PmiSets[] = [];
+  // the file's PMI lines and surfaces, taken batch by batch (see below), and the keys of those taken so far
+  const pmiLines: MeshLine[] = [];
+  const pmiSurfaces: PmiSurface[] = [];
+  const seenPmi = new Set<string>();
+  const here = new Set<string>();
   let meshCount = 0;
   for (let i = 0; i < all.length; i++) {
     const bytes = all[i] as Uint8Array;
@@ -301,23 +307,52 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
     if (got) collect(got.root, piece, walk);
     const tess = placed ? tessellatedTreeOf(placed, text, walk.skipped, walk.products) : { node: null, count: 0 };
     if (tess.node) mergeInto(piece, tess.node);
-    // a batch keeps the file's skeleton, where its annotations are: only the first batch takes their lines, so none is counted twice
-    const pmiLines = layers && i === 0 ? graphicalPmiOf(layers, walk.skipped) : [];
-    const pmiSurfaces = layers && i === 0 ? graphicalPmiSurfacesOf(layers, walk.skipped) : [];
-    if (pmiLines.length > 0 || pmiSurfaces.length > 0) top.groups.push(pmiGroupOf(pmiLines, pmiSurfaces));
+    // an annotation's lines and surfaces are read from every batch: the skeleton keeps a surface in each batch, but its
+    // annotation's holder is in one, so each batch gives what it links, and one taken from an earlier batch is not taken again.
+    // The skips are counted from the first batch only, as they were before batches
+    if (layers) {
+      const skips: Record<string, number> = {};
+      const lines = graphicalPmiOf(layers, skips).filter((l) => takeNew(seenPmi, lineKey(l), here));
+      const surfaces = graphicalPmiSurfacesOf(layers, skips).filter((x) => takeNew(seenPmi, surfaceKey(x), here));
+      if (i === 0) for (const [why, n] of Object.entries(skips)) walk.skipped[why] = (walk.skipped[why] ?? 0) + n;
+      pmiLines.push(...lines);
+      pmiSurfaces.push(...surfaces);
+    }
+    for (const key of here) seenPmi.add(key);
+    here.clear();
     if (!ok && all.length === 1 && tess.count === 0) throw refusal;
     meshCount += (got ? got.meshes.length : 0) + tess.count;
     mergeInto(top, piece);
   }
   if (meshCount === 0) throw refusal;
+  if (pmiLines.length > 0 || pmiSurfaces.length > 0) top.groups.push(pmiGroupOf(pmiLines, pmiSurfaces));
   countPmiHeldByNoPart(top, allPmiSets, walk.skipped);
   return { parts: [], skipped: walk.skipped, frame: { mm: 1, yUp: false }, tree: { symbols: [], top } };
 }
 
+/** A PMI line's identity across batches: its annotation's tag and its points. */
+function lineKey(l: MeshLine): string {
+  return `${l.tag ?? ""}|${JSON.stringify(l.points)}`;
+}
+
+/** A PMI surface's identity across batches: its annotation's name and tag, and its triangles. */
+function surfaceKey(x: PmiSurface): string {
+  return `${x.tag}|${x.name}|${JSON.stringify(x.triangles)}`;
+}
+
 /**
- * The one placed solid whose centre a mesh's centre is near, or undefined when none or several are. occt meshes a solid in pieces
+ * Whether an item is new to the batches so far: not in `seen` (the keys of earlier batches). The key is noted in `here`,
+ * so an item twice in one batch is kept twice, as it was in the file.
+ */
+function takeNew(seen: ReadonlySet<string>, key: string, here: Set<string>): boolean {
+  here.add(key);
+  return !seen.has(key);
+}
+
+/**
+ * The one placed solid whose centre a mesh's centre is near, or undefined when none is or several are that are not one product's. occt meshes a solid in pieces
  * (a face group each) and the placed box is the vertex box, so a mesh's centre is off a solid's by a little: near is within 5% of
- * the solid's own diagonal.
+ * the solid's own diagonal. Solids of one product on one spot are that product, so they name it.
  */
 function placedNearOf(placed: readonly PlacedSolid[], box: Box2): PlacedSolid | undefined {
   const centre = (b: Box2): number[] => [0, 1, 2].map((k) => ((b.lo[k] as number) + (b.hi[k] as number)) / 2);
@@ -329,7 +364,10 @@ function placedNearOf(placed: readonly PlacedSolid[], box: Box2): PlacedSolid | 
     const tol = Math.max(0.5, 0.05 * diag);
     return [0, 1, 2].every((k) => Math.abs((pc[k] as number) - (c[k] as number)) <= tol);
   });
-  return near.length === 1 ? near[0] : undefined;
+  if (near.length === 1) return near[0];
+  // twins: solids of one product that sit on one spot (a part modelled twice in place) name that product, so take its first
+  const first = near[0];
+  return first && near.length > 1 && near.every((p) => p.product === first.product && p.definition === first.definition) ? first : undefined;
 }
 
 /**

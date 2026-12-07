@@ -162,6 +162,7 @@ export const RELEASES: readonly Release[] = [
 - DWG layers set to be see-through draw their objects see-through, as DXF layers already did, and the extra data programs keep on DXF and DWG layers, text styles, line types and other table entries is read.
 - Archicad terrain meshes come in with the heights of their edge points and Archicad's own triangles, so a sloping site comes in as Archicad shapes it, with no cliffs to its base level along its edges.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
+- STEP files with tolerances tied to a solid's faces, which would not open before, now open, and big STEP files read in parts keep all their PMI lines and surfaces.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.
 - STEP tolerances, dimensions and layers land on the right part in more assemblies, rounded parts included: each mesh is matched to its solid by the solid's own corners, not only by its middle.
 - Export IFC gives walls and slabs a material layer as thick as they are, walls their lengths, areas and volumes, and IFC 4 files whole flat faces instead of triangles.

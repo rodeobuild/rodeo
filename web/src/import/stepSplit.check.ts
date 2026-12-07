@@ -12,7 +12,7 @@ import type { Model3D } from "../export/scene3d.ts";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
 import { loadOcct } from "./occt.ts";
 import { readStep } from "./step.ts";
-import { splitStep } from "./stepSplit.ts";
+import { splitStep, withoutFaceUsages } from "./stepSplit.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -128,6 +128,71 @@ const progressed: string[] = [];
   check(withSecond.includes("#21=STYLED_ITEM('',(#40),#12);"), "rules: the STYLED_ITEM stays with its solid");
   check(withSecond.includes("#20=SHAPE_REPRESENTATION('rep',(#12,#10),#30);"), "rules: the second batch's list loses #11 and keeps #12 and #10");
   check(withFirst.includes("#10=CARTESIAN_POINT") && withSecond.includes("#10=CARTESIAN_POINT"), "rules: a shared point goes with both solids");
+}
+
+// an empty list left by a batch: an INVISIBILITY whose only item is in the other batch goes from this batch, and stays in its own
+{
+  const text = [
+    "ISO-10303-21;",
+    "HEADER;",
+    "FILE_DESCRIPTION(('check'),'2;1');",
+    "FILE_NAME('empty.stp','2026-12-07T00:00:00',(''),(''),'','','');",
+    "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
+    "ENDSEC;",
+    "DATA;",
+    "#10=CARTESIAN_POINT('origin',(0.,0.,0.));",
+    "#11=MANIFOLD_SOLID_BREP('first',#10);",
+    "#12=MANIFOLD_SOLID_BREP('second',#10);",
+    "#20=SHAPE_REPRESENTATION('rep',(#11,#12),#30);",
+    "#30=GEOMETRIC_REPRESENTATION_CONTEXT(3);",
+    "#23=INVISIBILITY((#12));",
+    "#24=INVISIBILITY((#11,#12));",
+    "ENDSEC;",
+    "END-ISO-10303-21;",
+    "",
+  ].join("\n");
+  const batches = splitStep(text, 1) ?? [];
+  const first = batches.find((b) => b.includes("#11=MANIFOLD_SOLID_BREP")) ?? "";
+  const second = batches.find((b) => b.includes("#12=MANIFOLD_SOLID_BREP")) ?? "";
+  check(!first.includes("#23=INVISIBILITY") && !first.includes("INVISIBILITY(())"), "empty list: an INVISIBILITY whose only item is in the other batch is left out of this one, with no INVISIBILITY(()) left");
+  check(second.includes("#23=INVISIBILITY((#12));"), "empty list: the INVISIBILITY stays with its item");
+  check(first.includes("#24=INVISIBILITY((#11));") && second.includes("#24=INVISIBILITY((#12));"), "empty list: a list of two loses the other batch's item and keeps its own");
+}
+
+// a usage that names an ADVANCED_FACE as its definition is left out of the text OpenCascade reads, and only that one
+{
+  const text = [
+    "ISO-10303-21;",
+    "HEADER;",
+    "FILE_DESCRIPTION(('check'),'2;1');",
+    "FILE_NAME('usage.stp','2026-12-07T00:00:00',(''),(''),'','','');",
+    "FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }'));",
+    "ENDSEC;",
+    "DATA;",
+    "#10=CARTESIAN_POINT('origin',(0.,0.,0.));",
+    "#11=SHAPE_ASPECT('face',' ',#12,.T.);",
+    "#12=PRODUCT_DEFINITION_SHAPE(' ',' ',#13);",
+    "#13=SHAPE_REPRESENTATION('rep',(#14),#15);",
+    "#14=ADVANCED_FACE('face',(),#16,.T.);",
+    "#15=GEOMETRIC_REPRESENTATION_CONTEXT(3);",
+    "#16=PLANE('plane',#17);",
+    "#17=AXIS2_PLACEMENT_3D('',#10,$,$);",
+    "#30=GEOMETRIC_ITEM_SPECIFIC_USAGE('Geometric Component.1','GDT',#11,#13,#14);",
+    "#31=GEOMETRIC_ITEM_SPECIFIC_USAGE('Kept.1','GDT',#11,#13,#11);",
+    "#32=GEOMETRIC_ITEM_SPECIFIC_USAGE('Referred.1','GDT',#11,#13,#14);",
+    "#33=DATUM_SYSTEM('frame',$,#12,.F.,(#32));",
+    "ENDSEC;",
+    "END-ISO-10303-21;",
+    "",
+  ].join("\n");
+  const cut = new TextDecoder().decode(withoutFaceUsages(bytesOf(text)));
+  check(!cut.includes("#30=GEOMETRIC_ITEM_SPECIFIC_USAGE"), "face usage: a usage whose definition is an ADVANCED_FACE is left out of the text OpenCascade reads");
+  check(cut.includes("#31=GEOMETRIC_ITEM_SPECIFIC_USAGE('Kept.1'") && cut.includes("#32=GEOMETRIC_ITEM_SPECIFIC_USAGE('Referred.1'"), "face usage: a usage with another definition, and one something refers to, stay");
+  check(cut.includes("#14=ADVANCED_FACE") && cut.includes("#33=DATUM_SYSTEM"), "face usage: the face and what the usage was on stay");
+  const plain = bytesOf(text.replace(/^#3[012]=.*\n/gm, ""));
+  check(withoutFaceUsages(plain) === plain, "face usage: text with no such usage is handed back as it is");
+  const noFrame = bytesOf(text.replace(/^#33=.*\n/m, ""));
+  check(withoutFaceUsages(noFrame) === noFrame, "face usage: a file with no DATUM_SYSTEM is handed back as it is, not parsed");
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

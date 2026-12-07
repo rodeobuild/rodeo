@@ -333,6 +333,14 @@ function withoutRefs(data: Data, k: number, refs: readonly Ref[], gone: (id: num
   return out.subarray(0, o);
 }
 
+/** Whether removing the entity's references to `gone` (withoutRefs) leaves one of its lists empty: a `()` that was not there. */
+function emptiesList(data: Data, k: number, gone: (id: number) => boolean): boolean {
+  const refs = refsOf(data, k);
+  if (!refs.some((r) => r.inList && gone(r.id))) return false;
+  const empties = (b: Uint8Array): number => (new TextDecoder("latin1").decode(b).match(/\(\s*\)/g) ?? []).length;
+  return empties(withoutRefs(data, k, refs, gone)) > empties(data.bytes.subarray(data.start[k], data.end[k]));
+}
+
 /** Pieces of bytes joined into one array. */
 function concat(pieces: readonly Uint8Array[]): Uint8Array {
   let total = 0;
@@ -431,13 +439,14 @@ export function splitStepBytes(bytes: Uint8Array, target: number): Uint8Array[] 
       const k = data.indexOf(id);
       return k >= 0 && !keep[k];
     };
-    // what refers to a missing entity outside a list goes too, and what refers to that, until none does
+    // what refers to a missing entity outside a list goes too, and what refers to that, until none does; so does
+    // an entity whose list the batch empties (INVISIBILITY(()) reads as an error in OpenCascade, and says nothing)
     let candidates = skeleton;
     for (let changed = true; changed; ) {
       changed = false;
       for (const k of candidates) {
         if (!keep[k] || !missesSome(k)) continue;
-        if (refsOf(data, k).some((r) => !r.inList && gone(r.id))) {
+        if (refsOf(data, k).some((r) => !r.inList && gone(r.id)) || emptiesList(data, k, gone)) {
           keep[k] = 0;
           changed = true;
         }
@@ -456,6 +465,58 @@ export function splitStepBytes(bytes: Uint8Array, target: number): Uint8Array[] 
     pieces.push(TAIL);
     return concat(pieces);
   });
+}
+
+/** The type word of entity k (its name after its `#n =`), "" for a complex entity whose statement opens with a bracket. */
+function typeOfEntity(data: Data, k: number): string {
+  const { bytes } = data;
+  let i = data.start[k] as number;
+  const end = data.end[k] as number;
+  while (i < end && bytes[i] !== 61) i++;
+  i = skipSpace(bytes, i + 1, end);
+  let word = "";
+  while (i < end && isWord(bytes[i])) word += String.fromCharCode(bytes[i++]);
+  return word;
+}
+
+/**
+ * The file with each GEOMETRIC_ITEM_SPECIFIC_USAGE that names an ADVANCED_FACE as its definition left out. OpenCascade
+ * refuses a file holding such a usage beside a GD&T item and a datum reference frame, and gives no mesh for it (NIST's
+ * nist_stc_07_asme1_ap242-e3.stp: the usage's face is the solid's, in the solid's own representation). Rodeo reads no
+ * usage at all (its PMI comes from the other entities), so only the text handed to OpenCascade loses them. A usage that
+ * something else refers to is kept, as it is then part of a chain. Only a file that also holds a DATUM_SYSTEM is parsed for them (the refusal needs a datum
+ * reference frame), so a big file without one is not parsed twice. Returns the bytes as they are when there is none to leave out.
+ */
+export function withoutFaceUsages(bytes: Uint8Array): Uint8Array {
+  if (findWord(bytes, "GEOMETRIC_ITEM_SPECIFIC_USAGE", 0) < 0 || findWord(bytes, "DATUM_SYSTEM", 0) < 0) return bytes;
+  const data = parse(bytes);
+  if (!data) return bytes;
+  const { n, adj } = data;
+  const referred = new Uint8Array(n);
+  for (let r = 0; r < adj.length; r++) referred[adj[r] as number] = 1;
+  const cuts: number[] = [];
+  for (let k = 0; k < n; k++) {
+    if (referred[k] || typeOfEntity(data, k) !== "GEOMETRIC_ITEM_SPECIFIC_USAGE") continue;
+    // item, representation and definition: the definition is the fifth argument, the last reference
+    const refs = refsOf(data, k);
+    const def = refs[refs.length - 1];
+    if (refs.length !== 3 || !def || def.inList) continue;
+    const j = data.indexOf(def.id);
+    if (j < 0 || typeOfEntity(data, j) !== "ADVANCED_FACE") continue;
+    cuts.push(k);
+  }
+  if (cuts.length === 0) return bytes;
+  const pieces: Uint8Array[] = [];
+  let at = 0;
+  for (const k of cuts) {
+    const s = data.start[k] as number;
+    let e = data.end[k] as number;
+    if (bytes[e] === 10) e++;
+    pieces.push(bytes.subarray(at, s));
+    at = e;
+  }
+  pieces.push(bytes.subarray(at));
+  return concat(pieces);
 }
 
 /** splitStepBytes for a file held as text (ASCII, as STEP is), giving each batch as text. */

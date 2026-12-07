@@ -525,5 +525,34 @@ if (samples) {
   check(sameExtent(e.lo, [0, 0, 0]) && sameExtent(e.hi, [63.5, 88.9, 34.93]), `ACEB10: extents 63.5 x 88.9 x 34.93 mm (${e.hi.map((v) => v.toFixed(2)).join(" x ")})`);
 }
 
+// the NIST PMI files (STEP_PMI_SAMPLES, a folder of public files, never committed). nist_stc_07 is refused by OpenCascade
+// unless the face usages are left out of the text it reads (stepSplit.ts withoutFaceUsages), and reads whole then. A file
+// cut into batches (a quarter of its size, the app's batch path with a lower threshold) gives the same parts, PMI lines and
+// PMI sets as the whole read, and the same triangles within 1% (OpenCascade meshes a solid a little differently in a batch)
+const nist = process.env.STEP_PMI_SAMPLES;
+if (nist) {
+  const readNist = async (name: string, divisor?: number): Promise<MeshFile> => {
+    const bytes = new Uint8Array(readFileSync(join(nist, name)));
+    return readStep(bytes, load, divisor === undefined ? {} : { batch: Math.floor(bytes.length / divisor) });
+  };
+  const pmiLines = (f: MeshFile): number => {
+    const n = (t: MeshTreeNode): number => (t.lines?.length ?? 0) + t.groups.reduce((s, g) => s + n(g), 0);
+    return n(topOf(f));
+  };
+  const pmiSets = (f: MeshFile): number => partsOf(topOf(f)).filter((p) => (p.extras as { step?: { sets?: object } } | undefined)?.step?.sets).length;
+  const stc07 = partsOf(topOf(await readNist("nist_stc_07_asme1_ap242-e3.stp")));
+  check(stc07.length === 196 && triangles(stc07) === 43973, `nist_stc_07: read past the face usage that OpenCascade refuses (${stc07.length} parts, ${triangles(stc07)} triangles)`);
+  const stc07Batched = await readNist("nist_stc_07_asme1_ap242-e3.stp", 4);
+  check(partsOf(topOf(stc07Batched)).length === 196 && Math.abs(triangles(partsOf(topOf(stc07Batched))) - 43973) <= 43973 * 0.01, `nist_stc_07 in quarter-size batches: 196 parts, triangles within 1% (${triangles(partsOf(topOf(stc07Batched)))})`);
+  const whole = await readNist("nist_ftc_10_asme1_ap242-e2.stp");
+  const batched = await readNist("nist_ftc_10_asme1_ap242-e2.stp", 4);
+  const wholeParts = partsOf(topOf(whole));
+  const batchedParts = partsOf(topOf(batched));
+  check(wholeParts.length === 13 && triangles(wholeParts) === 37334 && pmiSets(whole) === 13, `nist_ftc_10 whole: 13 parts, 37334 triangles, 13 parts with PMI sets (${wholeParts.length}, ${triangles(wholeParts)}, ${pmiSets(whole)})`);
+  check(batchedParts.length === wholeParts.length && triangles(batchedParts) === triangles(wholeParts), `nist_ftc_10 in quarter-size batches: the same parts and triangles (${batchedParts.length}, ${triangles(batchedParts)})`);
+  check(pmiSets(batched) === pmiSets(whole), `nist_ftc_10 in batches: the same parts carry PMI sets (${pmiSets(batched)} against ${pmiSets(whole)})`);
+  check(pmiLines(batched) === pmiLines(whole) && pmiLines(whole) === 4081, `nist_ftc_10 in batches: each PMI line once (${pmiLines(batched)} against ${pmiLines(whole)})`);
+}
+
 console.log(failures ? `${failures} failed` : "all passed");
 process.exitCode = failures ? 1 : 0;
