@@ -13,11 +13,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
+import { writeBuilding } from "../app/buildingWrite.ts";
 import { revitDrawing } from "../app/revitImport.ts";
+import { blankDrawing } from "../core/blank.ts";
 import { allSpaces, F } from "../app/space/model.ts";
 import { openVwx } from "../core/index.ts";
 import type { BuildingModel } from "./building.ts";
 import { entourage, revitBuilding, standInCar, standInPerson } from "./rvtBuilding.ts";
+import { readCompoundFile } from "./cfb.ts";
+import { gridsOfFile, type GridFile, type GridLine } from "./rvtRecordGrids.ts";
 import { readWith, type RvtEntity, type RvtModel } from "./rvtModel.ts";
 
 let failures = 0;
@@ -440,6 +444,45 @@ for (const [what, bodies, [w, d, h]] of [
   check(panels?.startsWith("4 doors and windows are drawn as a plain panel in their wall") === true, `four panels are counted in the notes (${panels})`);
 }
 
+// ---- grids drawn -------------------------------------------------------------------------------------
+
+// A grid is drawn as its plan line in mm, with its name just past the end the record gives last, on
+// the lowest level, in a "Grids" class; only when the read has every grid of the file.
+{
+  const grid = (id: number, name: string, start: [number, number], end: [number, number]): GridLine => ({
+    id,
+    name,
+    offset: 0,
+    start,
+    end,
+    z_feet: [0, 30],
+    direction: [end[0] - start[0] || 0, end[1] - start[1] || 0] as [number, number],
+  });
+  const lines = [grid(1, "2", [-4938.1 / FT, 7776.6 / FT], [-4938.1 / FT, -7339.1 / FT]), grid(2, "A", [-13352.9 / FT, 2798.7 / FT], [15661.7 / FT, 2798.7 / FT])];
+  const complete: GridFile = { ids: [1, 2], lines, complete: true, failed: 0 };
+  const withGrids = revitBuilding({ model, diagnostics: {}, glb }, "Test House.rvt", complete);
+  const gridClass = withGrids.categories.findIndex((c) => c.name === "Grids");
+  const shapes = withGrids.drawing.map((d) => d.shape);
+  check(gridClass >= 0 && withGrids.drawing.every((d) => d.category === gridClass && d.storey === 0), "the grids are drawn in a Grids class, on the lowest level");
+  check(withGrids.drawing.length === 4 && shapes[0].kind === "line" && shapes[1].kind === "text" && shapes[1].text === "2", "each grid is a line and its name as text, two grids in four entries");
+  const first = shapes[0];
+  check(first.kind === "line" && near(first.a.x, -4938.1, 0.1) && near(first.b.y, -7339.1, 0.1) && near(first.a.y, 7776.6, 0.1), "the line runs from the record's start to its end, in mm");
+  const tag = shapes[1];
+  check(tag.kind === "text" && near(tag.at.x, -4938.1, 0.1) && near(tag.at.y, -7339.1 - 400, 0.1), "the name sits 400 mm past the grid's end");
+  check(withGrids.notes.every((n) => !n.includes("grids read")), "a file with every grid read says nothing about grids in its notes");
+
+  // part of a file's grids read: none drawn, and the note says so
+  const part: GridFile = { ids: [1, 2, 3], lines, complete: false, failed: 0 };
+  const partial = revitBuilding({ model, diagnostics: {}, glb }, "Test House.rvt", part);
+  check(partial.drawing.length === 0 && partial.categories.every((c) => c.name !== "Grids"), "a file with some of its grids read draws none");
+  check(partial.notes.some((n) => n === "2 of the file's 3 grids read, so none are drawn: a set with some missing would mislead"), "and says so in its notes, with how many of how many");
+
+  // a file with no grid records: nothing drawn, nothing said
+  const none: GridFile = { ids: [], lines: [], complete: false, failed: 0 };
+  const bare2 = revitBuilding({ model, diagnostics: {}, glb }, "Test House.rvt", none);
+  check(bare2.drawing.length === 0 && !bare2.notes.some((n) => n.includes("grids read")), "a file with no grid records draws nothing and says nothing of grids");
+}
+
 // ---- Revit's own projects ----------------------------------------------------------------------------
 
 const samples = process.env.RVT_SAMPLES;
@@ -451,11 +494,33 @@ if (samples) {
   for (const name of names) {
     const t0 = performance.now();
     try {
-      const read = readWith(rvt, new Uint8Array(readFileSync(join(samples, name))));
+      const bytes = new Uint8Array(readFileSync(join(samples, name)));
+      const read = readWith(rvt, bytes);
       const t1 = performance.now();
       // every Element ID the import gives is the ElementId of a record in the file (type_guid)
       const recordIds = new Set(read.model.entities.filter((e) => e.kind === "BuildingElement" && e.type_guid).map((e) => String(e.type_guid)));
       const built = revitBuilding(read, name);
+      // the grids: all of them drawn as the read lines when the read has every one, none (and a note) when it has some
+      const grids = gridsOfFile(rvt, bytes, readCompoundFile);
+      const withGrids = revitBuilding(read, name, grids);
+      const gridShapes = withGrids.drawing.filter((d) => withGrids.categories[d.category]?.name === "Grids");
+      if (grids.ids.length === 0) check(gridShapes.length === 0, `${name}: no grid records, no grids drawn`);
+      else if (grids.complete) {
+        const lines = gridShapes.filter((d) => d.shape.kind === "line").map((d) => d.shape);
+        const tags = gridShapes.filter((d) => d.shape.kind === "text").map((d) => d.shape);
+        const right = grids.lines.every((g, i) => {
+          const l = lines[i];
+          const t = tags[i];
+          return l?.kind === "line" && t?.kind === "text" && near(l.a.x, g.start[0] * FT, 0.5) && near(l.a.y, g.start[1] * FT, 0.5) && near(l.b.x, g.end[0] * FT, 0.5) && near(l.b.y, g.end[1] * FT, 0.5) && t.text === g.name;
+        });
+        check(lines.length === grids.lines.length && tags.length === grids.lines.length && right, `${name}: its ${grids.lines.length} grids drawn as the read lines, each with its name`);
+        // written into a drawing, the grids add two 2D objects each (line and name) and nothing else changes
+        const plainWritten = writeBuilding(openVwx(blankDrawing(built.units)), built);
+        const gridWritten = writeBuilding(openVwx(blankDrawing(withGrids.units)), withGrids);
+        check(gridWritten.drawing - plainWritten.drawing === 2 * grids.lines.length && gridWritten.walls === plainWritten.walls && gridWritten.layers.length === plainWritten.layers.length, `${name}: written, the grids add ${2 * grids.lines.length} 2D objects and nothing else changes`);
+      } else {
+        check(gridShapes.length === 0 && withGrids.notes.some((n) => n.includes("none are drawn")), `${name}: ${grids.lines.length} of ${grids.ids.length} grids read, none drawn, said so`);
+      }
       const ids = [...built.walls, ...built.slabs, ...built.openings, ...built.objects, ...(built.rooms ?? [])].map((o) => o.properties.Revit?.find((p) => p.name === "Element ID")?.value);
       check(ids.every((v) => recordIds.has(String(v))) && ids.filter((v) => v !== undefined).length > 0 === (recordIds.size > 0), `${name}: ${ids.filter((v) => v !== undefined).length} Element IDs, each a record's ElementId`);
       const d = revitDrawing(read, name);

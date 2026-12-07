@@ -1,3 +1,5 @@
+import { inflateRaw } from "../export/flate.ts";
+
 // Reads a Revit grid's name and its line from the grid's record body in a model partition (Partitions/n,
 // inflated). rvt-rs gives no grids, and the census (rvtRecords.ts) says only that a grid is there, so this
 // finds the record from the census's ids. The layout, measured on Autodesk's rst_basic 2024 sample and
@@ -159,12 +161,9 @@ function nearestFrame(dv: DataView, p: number, search: GridSearch): number | nul
 export function findGridLines(part: Uint8Array, ids: ReadonlySet<number>, search: GridSearch = DEFAULT_SEARCH): GridLine[] {
   const dv = new DataView(part.buffer, part.byteOffset, part.byteLength);
   const candidates: GridCandidate[] = [];
-  const needle = new Uint8Array(4);
-  const needleView = new DataView(needle.buffer);
+  const places = placesOf(part, dv, ids);
   for (const id of ids) {
-    needleView.setUint32(0, id, true);
-    let at = indexOf(part, needle, 0);
-    while (at >= 0) {
+    for (const at of places.get(id) ?? []) {
       for (let d = -search.name; d <= search.name; d++) {
         const p = at + d;
         const name = nameAt(dv, p);
@@ -173,7 +172,6 @@ export function findGridLines(part: Uint8Array, ids: ReadonlySet<number>, search
         const frame = nearestFrame(dv, p, search);
         if (frame !== null) candidates.push({ id, delta: d, p, name, frame });
       }
-      at = indexOf(part, needle, at + 1);
     }
   }
   // the deltas, most grids first; a delta is used when it gives the most grids, or three or more besides
@@ -195,15 +193,118 @@ export function findGridLines(part: Uint8Array, ids: ReadonlySet<number>, search
   return [...found.values()].sort((a, b) => a.id - b.id || a.offset - b.offset);
 }
 
-/** The first index of `needle` in `hay` at or after `from`, or -1. */
-function indexOf(hay: Uint8Array, needle: Uint8Array, from: number): number {
-  const first = needle[0];
-  const last = hay.length - needle.length;
-  for (let i = from; i <= last; i++) {
-    if (hay[i] !== first) continue;
-    let k = 1;
-    while (k < needle.length && hay[i + k] === needle[k]) k++;
-    if (k === needle.length) return i;
+/**
+ * Every place each id sits in `hay` as a little-endian 32-bit number, in order, found in one pass: a byte is only
+ * read as an id when it is the low byte of one of them.
+ */
+function placesOf(hay: Uint8Array, dv: DataView, ids: ReadonlySet<number>): Map<number, number[]> {
+  const places = new Map<number, number[]>();
+  const low = new Uint8Array(256);
+  for (const id of ids) low[id & 0xff] = 1;
+  const last = hay.length - 4;
+  for (let i = 0; i <= last; i++) {
+    if (!low[hay[i]]) continue;
+    const v = dv.getUint32(i, true);
+    if (!ids.has(v)) continue;
+    const at = places.get(v);
+    if (at) at.push(i);
+    else places.set(v, [i]);
   }
-  return -1;
+  return places;
+}
+
+/** The pieces laid end to end, in one new buffer. */
+function concat(pieces: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(pieces.reduce((n, piece) => n + piece.length, 0));
+  let at = 0;
+  for (const piece of pieces) {
+    out.set(piece, at);
+    at += piece.length;
+  }
+  return out;
+}
+
+/**
+ * The inflated members of a Partitions stream. Each member is a gzip member (1F 8B 08) whose deflate data
+ * may refer back to the output before it, so each is inflated with the previous 32 KiB as its dictionary.
+ * A member that does not inflate is counted and left out, so one bad member does not lose the rest.
+ */
+export function inflatePartition(stream: Uint8Array): { bytes: Uint8Array; members: number; failed: number } {
+  const starts: number[] = [];
+  for (let i = 0; i + 2 < stream.length; i++) if (stream[i] === 0x1f && stream[i + 1] === 0x8b && stream[i + 2] === 0x08) starts.push(i);
+  const pieces: Uint8Array[] = [];
+  let window: Uint8Array = new Uint8Array(0);
+  let failed = 0;
+  starts.forEach((s, k) => {
+    const end = k + 1 < starts.length ? starts[k + 1] : stream.length;
+    const flags = stream[s + 3];
+    let p = s + 10;
+    if (flags & 4) p += 2 + (stream[p] | (stream[p + 1] << 8));
+    if (flags & 8) p = stream.indexOf(0, p) + 1;
+    if (flags & 16) p = stream.indexOf(0, p) + 1;
+    if (flags & 2) p += 2;
+    try {
+      const body = inflateRaw(stream.subarray(p, end), window);
+      pieces.push(body);
+      window = concat([window, body]).subarray(-32768);
+    } catch {
+      failed++;
+    }
+  });
+  return { bytes: concat(pieces), members: starts.length, failed };
+}
+
+/** The part of the rvt-rs module that reads saved parameters (its savedParameters). */
+export interface GridParameterReader {
+  savedParameters(bytes: Uint8Array, ids: Float64Array, limits: unknown): string;
+}
+
+/** The grids of one Revit file: every Grid record the census finds, and the lines read from them. */
+export interface GridFile {
+  /** the ElementIds of the file's Grid records (the census's Grid class) */
+  ids: number[];
+  /** the lines read, one per grid, sorted by id */
+  lines: GridLine[];
+  /** true when every Grid record gave a line with a name no other grid has: the drawing shows the file's grids, not some */
+  complete: boolean;
+  /** Partitions members that did not inflate, so a grid in one of them is not read */
+  failed: number;
+}
+
+/**
+ * The grids of the Revit file `bytes`: the census's Grid ids (savedParameters over ids 0 to maxId, the
+ * class each record's parameters name), then findGridLines over each model partition, inflated. A file
+ * whose Grid records are not all read, or whose names repeat, is not complete. Throws nothing about a
+ * file it can't read: the census is empty and the file gives no grids. `readStreams` gives the file's
+ * streams by name (cfb.ts's readCompoundFile), so a caller that already has them needn't read again.
+ */
+export function gridsOfFile(
+  rvt: GridParameterReader,
+  bytes: Uint8Array,
+  readStreams: (bytes: Uint8Array) => Map<string, () => Uint8Array>,
+  maxId = 3_000_000,
+): GridFile {
+  const ids = new Float64Array(maxId + 1);
+  for (let i = 0; i <= maxId; i++) ids[i] = i;
+  const sp = JSON.parse(rvt.savedParameters(bytes, ids, null)) as { elements?: Record<string, { source_class?: string | null }[]> };
+  const gridIds = new Set<number>();
+  for (const [id, params] of Object.entries(sp.elements ?? {})) if (params[0]?.source_class === "Grid") gridIds.add(Number(id));
+  const lines: GridLine[] = [];
+  let failed = 0;
+  if (gridIds.size) {
+    const streams = readStreams(bytes);
+    for (const [name, read] of streams) {
+      if (!/^Partitions\//.test(name)) continue;
+      const part = inflatePartition(read());
+      failed += part.failed;
+      lines.push(...findGridLines(part.bytes, gridIds));
+    }
+  }
+  const names = new Set(lines.map((g) => g.name));
+  return {
+    ids: [...gridIds].sort((a, b) => a - b),
+    lines: lines.sort((a, b) => a.id - b.id),
+    complete: gridIds.size > 0 && lines.length === gridIds.size && names.size === lines.length,
+    failed,
+  };
 }

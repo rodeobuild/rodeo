@@ -566,6 +566,7 @@ A Revit project (`.rvt`, dropped, or chosen with **File › Open**) opens as a n
 - walls as Rodeo walls: their line, thickness and heights, with the openings of their doors and windows, and the holes and sloped tops of an edited profile, cut through their 3D and broken out of their plan where it is cut 1.2 m up
 - floors as extrudes of their outlines
 - rooms as their outline and name
+- grids as their lines and names, in a Grids class on the lowest level
 - doors, windows, curtain panels, furniture, fixtures, ducts and the rest as meshes in their materials' exact colours.
 
 A family type placed more than once whose instances are alike (compared by their corners, whichever way each is turned or flipped) is a symbol, placed for each.
@@ -577,6 +578,7 @@ The model is read by rvt-rs (`web/vendor/rvt-rs`, Apache-2.0, WebAssembly loaded
 **Limits:**
 
 - Walls come in without their layers yet.
+- Grids are read from Revit's own records, which rvt-rs doesn't read, and come in only when every grid of the file is read, so a set is never shown with some missing; the note says how many were read. Of Autodesk's structural samples, 2019, 2022 and 2024 bring theirs, and the other years don't yet.
 - The doors and windows aren't Rodeo door and window objects in their walls: a wall's openings are cut into its own geometry, so editing its heights or ends stretches them with it.
 - Elements whose geometry isn't decoded yet come in as their bounding box, drawn see-through, and a note says how many and what was left out. A door or window among them that sits in a wall is drawn as a plain panel inside the wall instead, as wide and tall as its opening, so it never sticks out of the wall.
 - The reader has 4 GB of memory. A model whose saved meshes don't fit in it is read again, in the editor and on the converter page, with only the doors' and windows' meshes: the other elements drawn from meshes come in as boxes, and the note says the model was too big. The command line has no second reader, so there such a model stops with that reason.

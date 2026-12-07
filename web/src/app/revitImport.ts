@@ -5,8 +5,10 @@
 
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
+import { readCompoundFile } from "../import/cfb.ts";
 import { revitBuilding } from "../import/rvtBuilding.ts";
 import type { RvtRead } from "../import/rvtModel.ts";
+import { type GridFile, type GridParameterReader, gridsOfFile } from "../import/rvtRecordGrids.ts";
 import { type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 
 export interface RevitDrawing {
@@ -36,11 +38,25 @@ export type RevitReply =
   | { type: "error"; message: string; trapped?: boolean };
 
 /** The drawing of the Revit model `read` from the file `fileName`; `progress` hears each step. */
-export function revitDrawing(read: RvtRead, fileName: string, progress?: (step: string) => void): RevitDrawing {
+export function revitDrawing(read: RvtRead, fileName: string, progress?: (step: string) => void, grids?: GridFile): RevitDrawing {
   progress?.("Sorting the elements");
-  const model = revitBuilding(read, fileName);
+  const model = revitBuilding(read, fileName, grids);
   const s = openVwx(blankDrawing(model.units));
   const written = writeBuilding(s, model, progress);
   progress?.("Saving the drawing");
   return { bytes: s.doc.toBytes(), name: model.name, units: model.units, written, skipped: model.skipped, notes: model.notes };
+}
+
+/**
+ * The grids of the Revit file `bytes` (rvtRecordGrids.ts), read from its records since rvt-rs gives none, or
+ * undefined when they can't be read: the drawing is made without them then. About a second and a half on a
+ * 7 MB project, most of it the census of its records.
+ */
+export function revitGrids(rvt: GridParameterReader, bytes: Uint8Array, progress?: (step: string) => void): GridFile | undefined {
+  progress?.("Reading the grids");
+  try {
+    return gridsOfFile(rvt, bytes, readCompoundFile);
+  } catch {
+    return undefined;
+  }
 }

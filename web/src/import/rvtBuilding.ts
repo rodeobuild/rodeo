@@ -15,6 +15,7 @@
 
 import type { Pt } from "../core/types.ts";
 import type { Body, BuildingModel, BuildingObject, Category, Component, Material, Opening, Property, PropertySets, Rgb, Room, Slab, Wall } from "./building.ts";
+import type { GridFile } from "./rvtRecordGrids.ts";
 import { parseGltf } from "./mesh.ts";
 import type { RvtEntity, RvtPropertySet, RvtRead, RvtValue } from "./rvtModel.ts";
 
@@ -65,7 +66,36 @@ const READING_NOTE = /(Source|Resolved|Stream)$|^Join|ElementId$|^BoundingBox|^R
 /** How far a wall's box may be thicker than its own thickness before it is taken to run on a slant inside it, ft. */
 const SLANT_SLACK = 0.1;
 
-export function revitBuilding(read: RvtRead, fileName: string): BuildingModel {
+/**
+ * The grids of a file as the drawing shows them (rvtRecordGrids.ts): a "Grids" class with one line per
+ * grid along its plan line and its name as text just past its end, on the lowest level (storey 0). Drawn
+ * only when the read gave every grid the file holds (`complete`), so a half set never shows; a file
+ * with some grids read and not all says so in the notes and draws none.
+ */
+export function gridDrawing(grids: GridFile, categories: Category[]): { drawing: BuildingModel["drawing"]; notes: string[] } {
+  if (!grids.ids.length) return { drawing: [], notes: [] };
+  if (!grids.complete) {
+    return { drawing: [], notes: [`${grids.lines.length} of the file's ${grids.ids.length} grids read, so none are drawn: a set with some missing would mislead`] };
+  }
+  const category = categories.length;
+  categories.push({ name: "Grids" });
+  const drawing: BuildingModel["drawing"] = [];
+  for (const g of grids.lines) {
+    const a: Pt = { x: g.start[0] * FT, y: g.start[1] * FT };
+    const b: Pt = { x: g.end[0] * FT, y: g.end[1] * FT };
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const dir = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+    drawing.push({ storey: 0, category, shape: { kind: "line", a, b } });
+    drawing.push({ storey: 0, category, shape: { kind: "text", at: { x: b.x + dir.x * GRID_TAG_GAP, y: b.y + dir.y * GRID_TAG_GAP }, text: g.name, height: GRID_TAG_HEIGHT } });
+  }
+  return { drawing, notes: [] };
+}
+
+/** Where a grid's name sits past its end, mm, and how tall it is, mm. */
+const GRID_TAG_GAP = 400;
+const GRID_TAG_HEIGHT = 400;
+
+export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile): BuildingModel {
   const { model } = read;
   const ents = model.entities;
   const notes: string[] = [];
@@ -367,6 +397,9 @@ export function revitBuilding(read: RvtRead, fileName: string): BuildingModel {
   const phases = (read.phases ?? []).map((p) => p.name || `phase ${p.id}`);
   if (phases.length > 1) notes.push(`the project has ${phases.length} phases (${phases.join(", ")}); the drawing shows the last, ${phases[phases.length - 1]}, and leaves out what exists only in the others`);
 
+  const gridsShown = grids ? gridDrawing(grids, categories) : { drawing: [], notes: [] };
+  notes.push(...gridsShown.notes);
+
   return {
     name: model.project_name?.trim() || fileName.replace(/\.[^.]+$/, ""),
     units: imperial(ents) ? "ftin" : "mm",
@@ -377,7 +410,7 @@ export function revitBuilding(read: RvtRead, fileName: string): BuildingModel {
     slabs,
     openings,
     objects,
-    drawing: [],
+    drawing: gridsShown.drawing,
     rooms,
     skipped,
     notes,

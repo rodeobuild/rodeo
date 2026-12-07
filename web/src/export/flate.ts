@@ -50,6 +50,27 @@ function table(lengths: ArrayLike<number>): Table {
   return { bits: size, entries };
 }
 
+/**
+ * Throws, as zlib does, when a stream's own code lengths make no prefix code: more codes than the lengths have room
+ * for, or fewer, except a lone one-bit code (one distance) or none at all. A false gzip start inside a Revit partition
+ * gives such lengths; without the check its garbage would inflate.
+ */
+function checkCode(lengths: ArrayLike<number>, codeLengths: boolean): void {
+  const count = new Array<number>(MAX_BITS + 1).fill(0);
+  let max = 0;
+  for (let i = 0; i < lengths.length; i++) {
+    count[lengths[i]]++;
+    max = Math.max(max, lengths[i]);
+  }
+  if (max === 0) return;
+  let left = 1;
+  for (let len = 1; len <= MAX_BITS; len++) {
+    left = (left << 1) - count[len];
+    if (left < 0) throw new Error("the zlib stream has a bad code");
+  }
+  if (left > 0 && (codeLengths || max !== 1)) throw new Error("the zlib stream has a bad code");
+}
+
 let fixedLit: Table | null = null;
 let fixedDist: Table | null = null;
 
@@ -57,7 +78,23 @@ let fixedDist: Table | null = null;
 export function inflate(z: Uint8Array): Uint8Array {
   if (z.length < 2 || (z[0] & 0x0f) !== 8 || ((z[0] << 8) | z[1]) % 31 !== 0) throw new Error("not a zlib stream");
   if (z[1] & 0x20) throw new Error("the zlib stream needs a preset dictionary");
-  let pos = 2;
+  return inflateBlocks(z, 2, NO_BYTES);
+}
+
+const NO_BYTES = new Uint8Array(0);
+
+/**
+ * The bytes a raw deflate stream (RFC 1951: blocks, no zlib or gzip header) inflates to. `dictionary` is what came
+ * before it, which its back-references may reach into (a gzip member of a Revit partition refers back to the 32 KiB
+ * before it); it is not part of what is returned. Throws on a damaged stream.
+ */
+export function inflateRaw(raw: Uint8Array, dictionary: Uint8Array = NO_BYTES): Uint8Array {
+  return inflateBlocks(raw, 0, dictionary);
+}
+
+/** The deflate blocks of `z` from byte `start`, inflated after `dictionary`; the bytes after the dictionary. */
+function inflateBlocks(z: Uint8Array, start: number, dictionary: Uint8Array): Uint8Array {
+  let pos = start;
   let buf = 0;
   let have = 0;
   const need = (n: number): void => {
@@ -88,8 +125,9 @@ export function inflate(z: Uint8Array): Uint8Array {
     return e >> 4;
   };
 
-  let out = new Uint8Array(Math.max(1024, z.length * 4));
-  let n = 0;
+  let out = new Uint8Array(Math.max(1024, dictionary.length + z.length * 4));
+  out.set(dictionary);
+  let n = dictionary.length;
   const room = (k: number): void => {
     if (n + k <= out.length) return;
     let size = out.length * 2;
@@ -109,6 +147,8 @@ export function inflate(z: Uint8Array): Uint8Array {
       have = 0;
       if (pos + 4 > z.length) throw new Error("the zlib stream ends early");
       const len = z[pos] | (z[pos + 1] << 8);
+      // the length's ones' complement follows it, as zlib checks (a false gzip start in a Revit partition is told so)
+      if ((z[pos + 2] | (z[pos + 3] << 8)) !== (~len & 0xffff)) throw new Error("the zlib stream has a bad stored block");
       pos += 4;
       if (pos + len > z.length) throw new Error("the zlib stream ends early");
       room(len);
@@ -134,6 +174,7 @@ export function inflate(z: Uint8Array): Uint8Array {
       const ncl = bits(4) + 4;
       const cl = new Array<number>(19).fill(0);
       for (let i = 0; i < ncl; i++) cl[CL_ORDER[i]] = bits(3);
+      checkCode(cl, true);
       const clTable = table(cl);
       const lengths: number[] = [];
       while (lengths.length < nlit + ndist) {
@@ -146,6 +187,9 @@ export function inflate(z: Uint8Array): Uint8Array {
         } else for (let r = sym === 17 ? 3 + bits(3) : 11 + bits(7); r > 0; r--) lengths.push(0);
       }
       if (lengths.length > nlit + ndist) throw new Error("the zlib stream has a bad code");
+      if (lengths[256] === 0) throw new Error("the zlib stream has no end-of-block code");
+      checkCode(lengths.slice(0, nlit), false);
+      checkCode(lengths.slice(nlit), false);
       lit = table(lengths.slice(0, nlit));
       dist = table(lengths.slice(nlit));
     } else throw new Error("the zlib stream has a bad block");
@@ -169,7 +213,7 @@ export function inflate(z: Uint8Array): Uint8Array {
       }
     }
   }
-  return out.subarray(0, n);
+  return out.subarray(dictionary.length, n);
 }
 
 // ---- deflate ------------------------------------------------------------------------------

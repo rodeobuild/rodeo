@@ -14,10 +14,11 @@
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { inflateRawSync } from "node:zlib";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { readCompoundFile } from "./cfb.ts";
-import { findGridLines, type GridLine } from "./rvtRecordGrids.ts";
+import { inflateRaw } from "../export/flate.ts";
+import { findGridLines, gridsOfFile, inflatePartition, type GridLine } from "./rvtRecordGrids.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -85,11 +86,31 @@ check(findGridLines(new Uint8Array(64), new Set([ID])).length === 0, "a partitio
 
 // ---- inflating a Partitions stream ------------------------------------------------------------------
 
-/**
- * The inflated members of a Partitions stream. Each member is a gzip member (1F 8B 08) whose deflate data
- * may refer back to the output before it, so each is inflated with the previous 32 KiB as its dictionary.
- */
-function inflatePartition(stream: Uint8Array): { bytes: Uint8Array; members: number; failed: number } {
+// The pure-TypeScript inflate (inflateRaw in export/flate.ts) against Node's zlib: the reference the module is checked
+// with. Random bytes with repeats and a preset dictionary, both ways.
+{
+  let seed = 12345;
+  const rand = (): number => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 16) & 0xff;
+  const dictionary = Uint8Array.from({ length: 5000 }, rand);
+  const body = Uint8Array.from({ length: 40000 }, (_, i) => (i % 97 < 40 ? rand() : dictionary[(i * 7) % dictionary.length]));
+  for (const [label, dict] of [["no dictionary", new Uint8Array(0)], ["a dictionary", dictionary]] as const) {
+    const packed = deflateRawSync(body, dict.length ? { dictionary: dict } : {});
+    const got = inflateRaw(new Uint8Array(packed), dict);
+    check(got.length === body.length && Buffer.compare(Buffer.from(got), Buffer.from(body)) === 0, `the pure inflate gives zlib's bytes back, ${label} (${body.length} bytes)`);
+  }
+  const stored = deflateRawSync(Buffer.from("grid"), { level: 0 });
+  check(Buffer.from(inflateRaw(new Uint8Array(stored))).toString() === "grid", "a stored block is read");
+  let refused = false;
+  try {
+    inflateRaw(new Uint8Array([0x07, 0x00]));
+  } catch {
+    refused = true;
+  }
+  check(refused, "a stream with the reserved block type is refused with an error, not guessed");
+}
+
+/** The inflated members of a Partitions stream, by Node's zlib: the reference inflatePartition is checked against. */
+function inflatePartitionZlib(stream: Uint8Array): { bytes: Uint8Array; members: number; failed: number } {
   const starts: number[] = [];
   for (let i = 0; i + 2 < stream.length; i++) if (stream[i] === 0x1f && stream[i + 1] === 0x8b && stream[i + 2] === 0x08) starts.push(i);
   const pieces: Buffer[] = [];
@@ -167,29 +188,37 @@ if (samples) {
   for (const { name, path } of files) {
     try {
       const bytes = new Uint8Array(readFileSync(path));
-      const sp = JSON.parse(rvt.savedParameters(bytes, Float64Array.from({ length: 3_000_001 }, (_, i) => i), null)) as {
-        elements?: Record<string, { source_class?: string | null }[]>;
-      };
-      const gridIds = new Set<number>();
-      for (const [id, params] of Object.entries(sp.elements ?? {})) if (params[0]?.source_class === "Grid") gridIds.add(Number(id));
+      // the module's inflate gives zlib's bytes for every partition member; the file-level read is gridsOfFile
       const cfb = readCompoundFile(bytes);
-      const read: GridLine[] = [];
+      let parts = 0;
       let members = 0;
-      let failed = 0;
+      let differ = 0;
       for (const p of [...cfb.keys()].filter((k) => /^Partitions\//.test(k))) {
-        const r = inflatePartition(cfb.get(p)!());
-        members += r.members;
-        failed += r.failed;
-        read.push(...findGridLines(r.bytes, gridIds));
+        const stream = cfb.get(p)!();
+        const got = inflatePartition(stream);
+        const ref = inflatePartitionZlib(stream);
+        parts++;
+        members += got.members;
+        if (got.members !== ref.members || got.failed !== ref.failed || Buffer.compare(Buffer.from(got.bytes), Buffer.from(ref.bytes)) !== 0) differ++;
       }
+      check(differ === 0, `${name}: the pure inflate gives zlib's bytes for all ${members} members of ${parts} partitions`);
+      const file = gridsOfFile(rvt, bytes, readCompoundFile);
+      const read: GridLine[] = file.lines;
       const row = read
-        .map((g) => `${g.name} ${mm(g)[0][0].toFixed(1)},${mm(g)[0][1].toFixed(1)}..${mm(g)[1][0].toFixed(1)},${mm(g)[1][1].toFixed(1)}`)
+        .map((g) => `${g.name} ${(g.start[0] * FEET).toFixed(1)},${(g.start[1] * FEET).toFixed(1)}..${(g.end[0] * FEET).toFixed(1)},${(g.end[1] * FEET).toFixed(1)}`)
         .join("; ");
-      console.log(`     ${name}: ${gridIds.size} Grid ids; ${members} members, ${failed} not inflated; read ${read.length}: ${row}`);
+      console.log(`     ${name}: ${file.ids.length} Grid ids; ${file.failed} members not inflated; read ${read.length}, ${file.complete ? "complete" : "incomplete"}: ${row}`);
       // rst 2016 to 2027 share one project, so their grids must all be on the table's lines
       const rst = /rst_basic_(\d{4})\.rvt$/i.exec(name);
       if (rst && Number(rst[1]) >= 2016) check(read.every(sameAs2024), `${name}: every grid read gives the rst 2024 line for its name`);
       if (rst && rst[1] === "2024") check(read.length === 16 && read.every(sameAs2024), `${name}: all 16 grids read, each on its rst 2024 line`);
+      // a drawing shows the grids only when the read gives all of them
+      if (rst && Number(rst[1]) >= 2016) {
+        const all = file.ids.length === 16 && read.length === 16 && file.complete;
+        const expectComplete = ["2019", "2022", "2024"].includes(rst[1]);
+        check(file.complete === expectComplete, `${name}: its grids are ${expectComplete ? "all read, so drawn" : "not all read, so none drawn"} (${read.length} of ${file.ids.length})`);
+        if (expectComplete) check(all, `${name}: 16 of 16 grids, complete`);
+      }
     } catch (err) {
       check(false, `${name}: grids (${err instanceof Error ? err.message : String(err)})`);
     }
