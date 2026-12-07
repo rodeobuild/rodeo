@@ -42,11 +42,44 @@ const SAME = new Set([2, 9, 17, 26, 27, 28, 33, 39, 44, 47, 49, 59, 61, 62, 70, 
 /** Types whose bodies are 2018+'s without the material slot; 40, 71, 111 and 122 (not in the pairs) by their sizes and where Rodeo's fields land. */
 const SLOTTED = new Set([3, 5, 6, 11, 14, 18, 21, 24, 31, 40, 51, 54, 56, 57, 60, 65, 71, 78, 84, 92, 111, 122]);
 /**
- * Types left out with what they hold, as in 2017: slab and wall components and styles (69, 102,
- * 107, 127), profile caches (42), the dash table (30, read into the line types) and a line type (96)
- * it doesn't name. Record data (48) is kept: see recordDataBody.
+ * Types left out with what they hold, as in 2017: the style lists of slabs, slab plug-ins and walls
+ * (102, 107, 127; their components (69) go with them, see componentsBody), profile caches (42), the
+ * dash table (30, read into the line types) and a line type (96) it doesn't name, and a type 128
+ * (empty records in the 2018 install drawings, with no 2022 twin). Record data (48) is kept: see
+ * recordDataBody.
  */
-const LEFT_OUT = new Set([30, 42, 69, 96, 102, 107, 127, 128]);
+const LEFT_OUT = new Set([30, 42, 96, 102, 107, 127, 128]);
+
+/**
+ * A component block of a wall, slab or roof style (69): a u16 count, then 280-byte blocks in 2018
+ * and 2019 files, and 284-byte blocks from 2022 (the layout styleRecords.ts reads, its edges at
+ * +0x8e and +0x96). Between them the block's fields move: the u16 at +0x86 goes to +0x80 (where
+ * later years keep the component number), the six bytes before it move on by two, and four zero
+ * bytes come in at +0x88, so the edges the 2018 block keeps at +0x8a and +0x92 land on 2022's places.
+ * Measured on the Ladybug install drawings: the Mac 2018 and 2022 saves pair exactly after this (two
+ * components, 2026-12-07), and the Windows pairs match outside the block's name, where the 2018
+ * save holds zeros and the 2022 save a path. Null when the body is not a count and whole blocks.
+ */
+const COMP_HEAD = 2;
+const COMP_OLD = 280;
+const COMP_NEW = 284;
+
+function componentsBody(body: Uint8Array): Uint8Array | null {
+  if (body.length < COMP_HEAD) return null;
+  const n = (body.length - COMP_HEAD) / COMP_OLD;
+  if (!Number.isInteger(n) || u16(body, 0) !== n) return null;
+  const out = new Uint8Array(COMP_HEAD + COMP_NEW * n);
+  out.set(body.subarray(0, COMP_HEAD), 0);
+  for (let k = 0; k < n; k++) {
+    const s = COMP_HEAD + COMP_OLD * k;
+    const d = COMP_HEAD + COMP_NEW * k;
+    out.set(body.subarray(s, s + 0x80), d);
+    out.set(body.subarray(s + 0x86, s + 0x88), d + 0x80);
+    out.set(body.subarray(s + 0x80, s + 0x86), d + 0x82);
+    out.set(body.subarray(s + 0x88, s + COMP_OLD), d + 0x8c);
+  }
+  return out;
+}
 
 /**
  * Record data (48): the values of a plug-in object or a data record, under the format (47) they
@@ -207,6 +240,7 @@ export function earlyBody(type: number, body: Uint8Array): BodyConversion {
   // mesh faces and the 2017 rule's sized types (rounded rectangles, symbols, sweeps, lights)
   if (type === 41 || type === 13 || type === 15 || type === 34 || type === 81) return lateBody(type, body);
   if (type === 48) return recordDataBody(body);
+  if (type === 69) return componentsBody(body);
   if (type === 63) return dimensionBody(body);
   if (type === 10) return textBody(body);
   if (type === 66) return hatchBody(body);

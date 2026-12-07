@@ -3,7 +3,7 @@
 // where 2018+ has them, read through Rodeo's own 2018+ readers where there is one. Covers the name
 // table, texts with several lines and style runs, 3D polygons, hatches, the types kept as they are,
 // the ones that gain the material slot, the ones left out, the dash table and line types, record
-// data (48), and how legacy.ts tells these records from the 2017 format's. With VWX_SAMPLES set to
+// data (48), components (69) and their layers, and how legacy.ts tells these records from the 2017 format's. With VWX_SAMPLES set to
 // the public Vectorworks folder (version-samples/vwx), every 2018 save's record data is compared with
 // its 2022 save's, record by record. Run from web/:
 //   npx tsx src/core/legacyEarly.check.ts
@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { encodeUtf16, f64, setF64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
 import { encodeFormat, readFormat, readValues, recordFormat, type FormatDef } from "./params.ts";
 import { earlyBody, earlyDashes, earlyNames } from "./legacyEarly.ts";
+import { readStyleLayers } from "./styleRecords.ts";
 import { legacyRecords } from "./legacy.ts";
 import { readContainer } from "./container.ts";
 import { lineTypeBodies, type OlderRecord } from "./legacyLate.ts";
@@ -241,6 +242,38 @@ check(
 );
 check(earlyBody(48, body2018.map((b, i) => (i === 4 ? 1 : b))) === null && earlyBody(48, new Uint8Array(5)) === null, "   a field count other than 0, or a body too short for one, is left out");
 
+// ---- components (69) -----------------------------------------------------------------------------
+
+/** A 2018/2019 component body: its count, then 280-byte blocks; each block's edges at +0x8a and +0x92 (2018's places). */
+function earlyComponents(count: number, edges: [number, number][]): Uint8Array {
+  const b = patterned(2 + 280 * count);
+  setU16(b, 0, count);
+  edges.forEach(([start, end], k) => {
+    setF64(b, 2 + 280 * k + 0x8a, start);
+    setF64(b, 2 + 280 * k + 0x92, end);
+  });
+  return b;
+}
+
+const comps = earlyComponents(2, [[75, -75], [20, 5]]);
+const compsOut = made(69, comps);
+check(compsOut.length === 2 + 284 * 2 && u16(compsOut, 0) === 2, "9. a component body of 2 blocks of 280 bytes becomes 2 blocks of 284 (the count kept)");
+check(
+  u16(compsOut, 2 + 0x80) === u16(comps, 2 + 0x86) &&
+    same(compsOut.subarray(2 + 0x82, 2 + 0x88), comps.subarray(2 + 0x80, 2 + 0x86)) &&
+    u32(compsOut, 2 + 0x88) === 0 &&
+    same(compsOut.subarray(2 + 0x8c, 2 + 284), comps.subarray(2 + 0x88, 2 + 280)),
+  "   the u16 at +0x86 moves to +0x80, the six bytes before it to +0x82, four zero bytes come in at +0x88",
+);
+const compsRead = readStyleLayers(record(compsOut));
+check(
+  compsRead !== null && compsRead.length === 2 && compsRead[0].start === 75 && compsRead[0].end === -75 && compsRead[1].start === 20 && compsRead[1].end === 5,
+  "   and styleRecords.ts reads both layers' edges (2018's +0x8a and +0x92 are 2022's +0x8e and +0x96)",
+);
+const badCount = earlyComponents(2, []);
+setU16(badCount, 0, 3);
+check(earlyBody(69, badCount) === null && earlyBody(69, new Uint8Array(1)) === null && earlyBody(69, comps.subarray(0, comps.length - 1)) === null, "   a count that isn't the block count, or a body that isn't whole blocks, is left out");
+
 // The public Vectorworks files: each 2018 save's record data against its 2022 save of the same
 // drawing (the name with _2022 in place of _2018), records paired by GUID. Read through readContainer
 // as the opener does, so the 2018 side is the converted one.
@@ -319,6 +352,66 @@ if (!samples) {
     console.log(`   ${name.padEnd(36)} ${String(records).padStart(7)} ${String(data48.length).padStart(10)} ${String(equal).padStart(6)} ${String(records - data48.length).padStart(9)} ${String(lost).padStart(20)}`);
     // a record under a type left out (a 107, say) goes with it: counted in "left out", not compared
     check(paired === data48.length && equal === data48.length, `   ${name}: every converted record data equals its 2022 twin's values (${equal} of ${data48.length}; ${records - data48.length} left out)`);
+  }
+}
+
+// Per type, for every record of the types this file converts or leaves out: each 2018 save's records
+// read from the raw stream, the body each one converts to (or left out, or not converted here), and
+// how many converted bodies equal their 2022 twin's (by GUID, from +0x50). Components (69) are also
+// compared with each block's name (+0x00 to +0x80) left out, the one place the Windows pair differs.
+if (samples) {
+  const TYPES_HERE = [69, 102, 107, 127, 42, 30, 96, 128];
+  const rawOf = (data: Uint8Array): { type: number; guid: string; body: Uint8Array }[] => {
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const out: { type: number; guid: string; body: Uint8Array }[] = [];
+    let p = dv.getUint32(8) + dv.getUint32(0);
+    while (p + 0x48 <= data.length) {
+      const size = Number(dv.getBigUint64(p, true));
+      if (size < 0x48 || p + size > data.length) break;
+      out.push({ type: data[p + 0x19], guid: guidKey(data.subarray(p, p + size)), body: data.subarray(p + 0x48, p + size) });
+      p += size;
+    }
+    return out;
+  };
+  const dir18 = join(samples, "vw-2018");
+  const dir22 = join(samples, "vw-2022");
+  const found = join(samples, "found-2026-12-07");
+  const files18: { path: string; name: string; twin: string | null }[] = [];
+  for (const f of existsSync(dir18) ? readdirSync(dir18).filter((n) => n.endsWith(".vwx")).sort() : []) {
+    const twin = join(dir22, f.replace("_2018.", "_2022."));
+    files18.push({ path: join(dir18, f), name: `vw-2018/${f}`, twin: existsSync(twin) ? twin : null });
+  }
+  for (const f of existsSync(found) ? readdirSync(found).filter((n) => /2018/.test(n) && n.endsWith(".vwx")).sort() : []) {
+    files18.push({ path: join(found, f), name: `found-2026-12-07/${f}`, twin: null });
+  }
+  console.log("   per type                                   type  records  converted  equal to 2022  equal but names  left out  not converted");
+  for (const { path, name: f, twin: twinPath } of files18) {
+    const twinBodies = twinPath
+      ? new Map(splitRecords(readContainer(new Uint8Array(readFileSync(twinPath))).raw).map((r) => [guidKey(r.data), r.data.subarray(0x50)] as const))
+      : null;
+    const recs = rawOf(new Uint8Array(readFileSync(path)));
+    for (const t of TYPES_HERE) {
+      const mine = recs.filter((r) => r.type === t);
+      if (mine.length === 0) continue;
+      let conv = 0, eq = 0, eqNames = 0, left = 0, notHere = 0;
+      for (const r of mine) {
+        const out = earlyBody(t, r.body);
+        if (out === undefined) { notHere++; continue; }
+        if (out === null) { left++; continue; }
+        conv++;
+        const twin = twinBodies?.get(r.guid);
+        if (!twin) continue;
+        if (same(out, twin)) eq++;
+        // a component block's name (its first 0x80 bytes, after the count) masked on both sides
+        const masked = (a: Uint8Array): Uint8Array => a.map((v, i) => (i >= 2 && (i - 2) % 284 < 0x80 ? 0 : v));
+        if (t === 69 && same(masked(out), masked(twin))) eqNames++;
+      }
+      const label = `${f} (${twinBodies ? "2022 twin" : "no twin"})`;
+      console.log(`   ${label.padEnd(42)} ${String(t).padStart(4)} ${String(mine.length).padStart(8)} ${String(conv).padStart(10)} ${twinBodies ? String(eq).padStart(14) : "-".padStart(14)} ${t === 69 && twinBodies ? String(eqNames).padStart(16) : "-".padStart(16)} ${String(left).padStart(9)} ${String(notHere).padStart(14)}`);
+      check(left + conv + notHere === mine.length, `   ${f} type ${t}: every record decided (${conv} converted, ${left} left out, ${notHere} not converted here)`);
+      if (t === 69 && twinBodies) check(eqNames === conv && conv === mine.length, `   ${f} type 69: every component equals its 2022 twin outside the block names (${eqNames} of ${conv})`);
+      if (t !== 69) check(conv === 0, `   ${f} type ${t}: left out as before (no conversion proven)`);
+    }
   }
 }
 
