@@ -36,6 +36,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "nwd", name: "Navisworks", long: "Navisworks cache or document", readExtensions: ["nwd", "nwc"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "maya", name: "Maya", long: "Autodesk Maya scene", readExtensions: ["ma", "mb"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "jt", name: "JT", long: "Siemens JT", readExtensions: ["jt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  { id: "max", name: "3ds Max", long: "Autodesk 3ds Max scene", readExtensions: ["max"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "3mf", name: "3MF", long: "3D Manufacturing Format", readExtensions: ["3mf"], writeExtensions: ["3mf"], kind: "3d", mime: "model/3mf" },
   { id: "gdtf", name: "GDTF", long: "General Device Type Format (lighting fixtures)", readExtensions: ["gdtf"], writeExtensions: [], kind: "3d", mime: "application/zip" },
   { id: "3ds", name: "3DS", long: "3D Studio", readExtensions: ["3ds"], writeExtensions: ["3ds"], kind: "3d", mime: "application/x-3ds" },

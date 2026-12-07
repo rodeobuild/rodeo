@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3783 parts: 401 ✅, 2415 🟡, 291 🟠, 676 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3783 parts: 401 ✅, 2415 🟡, 292 🟠, 675 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -61,7 +61,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-07 | Arcs: no arc's end point meets a line or text in its file (0 of 44), so the sweep and its direction are still… |
 | [MicroStation (.dgn)](dgn.md) | 48 | 0 | 28 | 11 | 9 | 0% | 58% | 2026-12-07 | Find a MicroStation-written V7 file (not DGNLib's, not the Imperial seeds) with a justified text, a rotated o… |
 | [Rodeo file (.rodeo)](rodeo.md) | 33 | 26 | 5 | 0 | 2 | 79% | 94% | 2026-12-07 | Add a 4 GB file to the check, written and read by range, so the ZIP64 lines are tested at the size they exist… |
-| [3ds Max (.max)](max.md) | 32 | 2 | 13 | 2 | 15 | 6% | 47% | 2026-12-07 | Find a public `.max` with an Editable Mesh, from 2008 to 2021, with a licence that allows a test file (CC0, C… |
+| [3ds Max (.max)](max.md) | 32 | 2 | 13 | 3 | 14 | 6% | 47% | 2026-12-07 | Find a public `.max` with an Editable Mesh, from 2008 to 2021, with a licence that allows a test file (CC0, C… |
 | [Tekla Structures (.db1)](db1.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read tekla-db1-sdk's `src/container.cpp` (AGPL-3.0, so Rodeo can read it but porting needs the licence decisi… |
 | [Maya (.ma, .mb)](mb.md) | 28 | 0 | 21 | 0 | 7 | 0% | 75% | 2026-12-07 | Verify rotation about a pivot, a non-default `.ro`, `.ra` and a joint chain's `.jo` against world positions M… |
 | [CATIA (.CATPart, .CATProduct, .model)](catpart.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Read cadmpeg's `catia.md` (Apache-2.0) for the nested V5_CFV2 container and the five variant families; that i… |

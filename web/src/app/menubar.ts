@@ -636,6 +636,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import Navisworks…", enabled: hasLayer, run: () => actions.importMesh("nwd") },
             { label: "Import Maya…", enabled: hasLayer, run: () => actions.importMesh("maya") },
             { label: "Import JT…", enabled: hasLayer, run: () => actions.importMesh("jt") },
+            { label: "Import 3ds Max…", enabled: hasLayer, run: () => actions.importMesh("max") },
             { label: "Import GDTF…", enabled: hasLayer, run: () => actions.importMesh("gdtf") },
             { label: "Import SketchUp…", enabled: hasLayer, run: () => actions.importMesh("skp") },
             { label: "Import Allplan…", enabled: hasLayer, run: () => actions.importMesh("ndw") },

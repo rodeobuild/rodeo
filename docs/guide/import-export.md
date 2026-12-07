@@ -324,6 +324,12 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** JT 8 files draw. JT 9.5 and 10 files keep their meshes in a compressed form Rodeo doesn't decode yet, so they come in empty and the message says so; export JT 8 or STEP from the program that made them for now. Exact B-rep, PMI annotations and line sets are left out.
 
+### 3ds Max
+
+**Import 3ds Max…** reads 3ds Max scenes (`.max`): each Editable Poly and Editable Mesh object comes in as a mesh, placed where its node sits in the scene, in its Standard material's colour, in inches and z up. Lines and other splines come in as 2D polylines through their points. A `.max` file also opens with **File › Open** or a drop.
+
+**Limits:** modifiers (Extrude, Bevel, TurboSmooth and the rest) aren't applied, so an object built from a spline and a modifier comes in as its spline. Primitives (boxes, spheres, planes) that Max keeps as settings, lights and cameras are left out and counted. Physical and other materials aren't read yet, so those parts come in uncoloured. To bring everything in, collapse the stack in Max (Convert to Editable Poly) or export FBX.
+
 ### DWF and DWFx
 
 **Import DWF…** reads Autodesk DWF 6 and DWFx files, the sheet sets AutoCAD and Revit publish: each sheet comes in as a sheet layer with its lines, polylines, circles, fills and text in their colours, on its paper size, and the first sheet is shown. A DWF also opens with **File › Open** or a drop.
@@ -454,7 +460,7 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) with sph
 
 ### Formats that aren't read
 
-3ds Max, Cinema 4D and Maya files are closed. Dropping one says to export the model as FBX from that app, then import that.
+Cinema 4D files are closed. Dropping one says to export the model as FBX from Cinema 4D, then import that.
 
 ## Revit files
 
@@ -676,7 +682,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 **File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them.
 
-It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
+It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
 
 The conversion runs in your browser, so the file is never uploaded. A preview shows what came in, in 3D or in plan, with its units, layers, objects, size and what was left out.
 

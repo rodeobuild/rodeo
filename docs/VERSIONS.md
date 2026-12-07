@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 273 versions of 60 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 277 versions of 60 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -31,7 +31,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [NX and Creo parts](#nx-and-creo-parts-prt) | 1 | 1 🟡❔ | ⬜ |
 | [FreeCAD](#freecad-fcstd) | 1 | 1 🟡❔ | ⬜ |
 | [MicroStation](#microstation-dgn) | 5 | 5 🟡❔ | ⬜ |
-| [3ds Max](#3ds-max-max) | 1 | ⬜ | ⬜ |
+| [3ds Max](#3ds-max-max) | 5 | 5 🟡❔ | ⬜ |
 | [CATIA](#catia-catpart-catproduct-model) | 3 | ⬜ | ⬜ |
 | [Solid Edge](#solid-edge-par-asm-psm) | 1 | ⬜ | ⬜ |
 | [Allplan](#allplan-ndw) | 2 | 2 🟡❔ | ⬜ |
@@ -302,7 +302,11 @@ Checked without the program by: Blender itself, from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| 3ds Max |  |  | ⬜ | ⬜ |  |  |
+| 3ds Max 9 | 3ds max Version: 9.0 in the document summary | 2006 | 🟡 | ⬜ |  | one public file read: its Line splines as polylines through their knots, placed by their nodes; Plane primitives, Bevel and Extrude left out and counted |
+| 3ds Max 2012 | 3ds Max Version: 14.00 | 2011 | 🟡 | ⬜ |  | one public file read: a Text spline's outline; its Bevel left out and counted |
+| 3ds Max 2013 to 2021 | Version 15.00 to 23.00 | 2012 | ❔ | ⬜ |  | no public file of these years tried |
+| 3ds Max 2022 | 3ds Max Version: 24.00 | 2021 | 🟡 | ⬜ |  | one public file read: 43 Editable Poly objects placed by their Position/Rotation/Scale controllers, matching the author's render; Physical materials, modifiers, lights and cameras left out |
+| 3ds Max 2023 and newer | Version 25.00 and up | 2022 | ❔ | ⬜ |  | no public file tried |
 
 ### CATIA (.catpart, .catproduct, .model)
 
