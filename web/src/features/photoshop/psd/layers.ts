@@ -6,8 +6,10 @@ import { Reader, LONG_KEYS, unicodeChars } from "./bytes.ts";
 import { channelRaw } from "./packbits.ts";
 import { colourCountOf, rawToPlane, toRgba, type ColourMode } from "./color.ts";
 import { readTySh } from "./descriptor.ts";
-import { effectsOf } from "./effects.ts";
-import { vectorMaskOf } from "./vector.ts";
+import { effectsOf, legacyEffectsOf } from "./effects.ts";
+import { paintOf, strokeOf, fillEnabledOf } from "./paint.ts";
+import { vectorMaskOf, type PsdVectorMask } from "./vector.ts";
+import { coverageOf, regionOf } from "../shapes.ts";
 import type { PsdAdjustment, PsdLayer, PsdLayerKind, PsdMask } from "./types.ts";
 
 /** What the layers need from the file as a whole. */
@@ -131,8 +133,15 @@ function readRec(r: Reader, big: boolean): Rec {
     if (n > x.left()) break;
     const data = x.take(n, "additional information");
     if (!info.has(key)) info.set(key, data);
-    const pad = (4 - (n % 4)) % 4;
-    if (pad <= x.left()) x.skip(pad, "padding");
+    // Photoshop doesn't pad a layer record's blocks beyond their even lengths (bebek's 'luni' is 14 bytes, then 'lsct'),
+    // but the spec rounds an odd length up to even and Rodeo wrote them padded to 4 before 2026-12-07: up to 3 zero
+    // bytes are passed over when the next block's signature follows them
+    for (let pad = 1; pad <= 3 && x.left() >= pad + 4 && !blockSignatureAt(x.bytes, x.pos) && x.bytes[x.pos] === 0; pad++) {
+      if (blockSignatureAt(x.bytes, x.pos + pad)) {
+        x.skip(pad, "padding");
+        break;
+      }
+    }
   }
   return { top, left, bottom, right, channels, blendKey, opacity, clipping, flags, user: masks.user, real: masks.real, name, info };
 }
@@ -187,6 +196,38 @@ function layerRgba(rec: Rec, planes: Planes, ctx: LayerCtx): Uint8ClampedArray {
     }
   }
   return out;
+}
+
+/** A fill layer's pixel mask over the whole canvas (0 to 255), when its mask is on; undefined otherwise. */
+function canvasMaskOf(rec: Rec, planes: Planes, ctx: LayerCtx): Uint8ClampedArray | undefined {
+  const useUser = rec.user !== null && planes.has(-2);
+  const mask = useUser ? rec.user : rec.real !== null && planes.has(-3) ? rec.real : null;
+  const plane = useUser ? planes.get(-2) : planes.get(-3);
+  if (!mask || !plane || mask.disabled) return undefined;
+  const mw = widthOf(mask);
+  const mh = heightOf(mask);
+  const out = new Uint8ClampedArray(ctx.width * ctx.height).fill(mask.def);
+  for (let y = 0; y < ctx.height; y++) {
+    const my = y - mask.top;
+    if (my < 0 || my >= mh) continue;
+    for (let x = 0; x < ctx.width; x++) {
+      const mx = x - mask.left;
+      if (mx >= 0 && mx < mw) out[y * ctx.width + x] = plane[my * mw + mx];
+    }
+  }
+  return out;
+}
+
+/** Cuts a layer's alpha to its vector mask (disabled masks are not applied), each pixel by its centre. */
+function clipToVector(rgba: Uint8ClampedArray, rec: Rec, w: number, h: number, vector: PsdVectorMask, ctx: LayerCtx): void {
+  if (vector.disabled || rgba.length === 0) return;
+  const cover = coverageOf(regionOf(vector, ctx.width, ctx.height), rec.left, rec.top, w, h);
+  for (let i = 0; i < w * h; i++) rgba[i * 4 + 3] = rgba[i * 4 + 3] * cover[i];
+}
+
+/** Whether an additional-information block's signature ('8BIM' or '8B64') starts at byte `at`. */
+function blockSignatureAt(b: Uint8Array, at: number): boolean {
+  return at + 4 <= b.length && b[at] === 0x38 && b[at + 1] === 0x42 && ((b[at + 2] === 0x49 && b[at + 3] === 0x4d) || (b[at + 2] === 0x36 && b[at + 3] === 0x34));
 }
 
 function keyOf(info: ReadonlyMap<string, Uint8Array>, key: string): boolean {
@@ -268,16 +309,27 @@ function adjustmentOf(info: ReadonlyMap<string, Uint8Array>): PsdAdjustment | un
 
 /** A pixel-based layer (picture, text, shape, smart object, adjustment or fill). */
 function leafLayer(rec: Rec, planes: Planes, ctx: LayerCtx): PsdLayer {
-  const kind = kindOf(rec.info, (rec.flags & 16) !== 0);
+  const vmsk = rec.info.get("vmsk") ?? rec.info.get("vsms");
+  const vector = vmsk ? vectorMaskOf(vmsk, ctx.width, ctx.height) : undefined;
+  // a shape with no outline at all is a fill (psd-tools calls it so): its empty mask is not a shape's geometry
+  const kind0 = kindOf(rec.info, (rec.flags & 16) !== 0);
+  const kind: PsdLayerKind = kind0 === "shape" && (!vector || vector.subpaths.length === 0) ? "fill" : kind0;
   const tySh = rec.info.get("TySh");
   const t = kind === "text" && tySh ? readTySh(tySh) : undefined;
   const w = widthOf(rec);
   const h = heightOf(rec);
   const lfx2 = rec.info.get("lfx2");
-  const vmsk = rec.info.get("vmsk") ?? rec.info.get("vsms");
   const mask = maskOf(rec);
-  const vector = vmsk ? vectorMaskOf(vmsk, ctx.width, ctx.height) : undefined;
   const adjustment = kind === "adjustment" ? adjustmentOf(rec.info) : undefined;
+  // a shape's stroke, and its fill (none when the stroke turns the fill off)
+  const vstk = rec.info.get("vstk");
+  const stroke = kind === "shape" ? strokeOf(vstk) : undefined;
+  const paint = kind === "shape" || kind === "fill" ? (fillEnabledOf(vstk) ? paintOf(rec.info) : undefined) : undefined;
+  const lrfx = rec.info.get("lrFX");
+  const fillMask = kind === "fill" ? canvasMaskOf(rec, planes, ctx) : undefined;
+  // a picture, text or smart layer is cut to its vector mask (a shape or fill is its outline already)
+  const pixels = layerRgba(rec, planes, ctx);
+  if (vector && kind !== "shape" && kind !== "fill") clipToVector(pixels, rec, w, h, vector, ctx);
   return {
     name: nameOf(rec),
     kind,
@@ -285,7 +337,7 @@ function leafLayer(rec: Rec, planes: Planes, ctx: LayerCtx): PsdLayer {
     top: rec.top,
     width: w,
     height: h,
-    rgba: layerRgba(rec, planes, ctx),
+    rgba: pixels,
     opacity: rec.opacity,
     fill: fillOf(rec.info),
     blend: blendOfKey(rec.blendKey),
@@ -299,8 +351,12 @@ function leafLayer(rec: Rec, planes: Planes, ctx: LayerCtx): PsdLayer {
     ...(t?.bounds !== undefined ? { textBounds: t.bounds } : {}),
     channels: rec.channels.map((c) => c.id),
     ...(mask ? { mask } : {}),
-    effects: lfx2 ? effectsOf(lfx2) : [],
+    // the layer's effects: the current block, else the legacy one (lrFX) that files without it have
+    effects: lfx2 ? effectsOf(lfx2) : lrfx ? legacyEffectsOf(lrfx) : [],
+    ...(paint ? { paint } : {}),
+    ...(stroke ? { stroke } : {}),
     ...(vector ? { vectorMask: vector } : {}),
+    ...(fillMask ? { fillMask } : {}),
     ...(adjustment ? { adjustment } : {}),
   };
 }

@@ -189,6 +189,8 @@ interface LayerSpec {
   readonly info?: readonly { readonly key: string; readonly data: Uint8Array }[];
   /** the Pascal name, when it differs from the Unicode one */
   readonly pascal?: string;
+  /** each additional-information block's data padded with zeros to a multiple of this (none by default, as Photoshop) */
+  readonly pad?: number;
 }
 
 interface DocSpec {
@@ -239,15 +241,16 @@ function writeRecord(b: Bytes, s: LayerSpec, enc: Uint8Array[], big: boolean): v
   x.pascal(s.pascal ?? s.name, 4);
   const info = new Bytes();
   const block = (key: string, data: Uint8Array): void => {
+    // a layer record's block is not padded (as Photoshop writes them, and psd-tools reads them), unless the spec asks
     info.ascii("8BIM").ascii(key).u32(data.length).push(data);
-    const pad = (4 - (data.length % 4)) % 4;
+    const pad = s.pad ? (s.pad - (data.length % s.pad)) % s.pad : 0;
     for (let p = 0; p < pad; p++) info.u8(0);
   };
   const uni = new Bytes().u32(s.name.length);
   for (let i = 0; i < s.name.length; i++) uni.u16(s.name.charCodeAt(i));
   block("luni", uni.bytes());
-  if (s.folder !== undefined) block("lsct", lsct(s.folder, s.blend ?? "norm"));
   for (const i of s.info ?? []) block(i.key, i.data);
+  if (s.folder !== undefined) block("lsct", lsct(s.folder, s.blend ?? "norm"));
   x.push(info.bytes());
   const xb = x.bytes();
   b.u32(xb.length).push(xb);
@@ -427,6 +430,14 @@ async function checkRgbRleWithGroupAndMask(): Promise<void> {
     negativeCount: true,
   });
   const d = await readPsd(bytes);
+  // the same layers with each block padded to 4 (Rodeo's writer before 2026-12-07), and with a 3-byte block padded to
+  // even (the spec's rule for an odd length) before the group's 'lsct': the names and the group tree read the same
+  for (const pad of [4, 2]) {
+    const padded = named.map((l) => ({ ...l, pad, info: [{ key: "zzzz", data: Uint8Array.of(1, 2, 3) }, ...(l.info ?? [])] }));
+    const back = await readPsd(buildPsd({ width: W, height: H, depth: 8, mode: 3, channels: 3, comp: 1, composite: [base.r, base.g, base.b], layers: padded, negativeCount: true }));
+    assert.deepEqual(back.layers.map((l) => l.name), ["Top ✓", "Group", "Base", "Empty"], `blocks padded to ${pad}`);
+    assert.equal(back.layers[1].kind, d.layers[1].kind, `the group survives blocks padded to ${pad}`);
+  }
   assert.equal(d.width, W);
   assert.equal(d.height, H);
   assert.equal(d.depth, 8);

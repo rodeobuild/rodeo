@@ -63,3 +63,50 @@ export function effectsOf(data: Uint8Array): PsdEffect[] {
     return [];
   }
 }
+
+/**
+ * The legacy 'lrFX' effects (Photoshop before the 'lfx2' block): each effect's block has its own
+ * switch at a fixed byte, and the 'cmnS' block's visible byte is the layer's master switch. An effect
+ * is listed when its switch is on (the legacy block has no 'present' flag), and drawn when the master
+ * switch is on too. The six types below are the ones checked against the public files (psd-tools reads
+ * the same blocks); any other type is skipped by its length.
+ */
+const LEGACY_EFFECTS: ReadonlyMap<string, { readonly name: string; readonly enabledAt: number }> = new Map([
+  ["dsdw", { name: "Drop Shadow", enabledAt: 38 }],
+  ["isdw", { name: "Inner Shadow", enabledAt: 38 }],
+  ["oglw", { name: "Outer Glow", enabledAt: 30 }],
+  ["iglw", { name: "Inner Glow", enabledAt: 30 }],
+  ["bevl", { name: "Bevel and Emboss", enabledAt: 55 }],
+  ["sofi", { name: "Color Overlay", enabledAt: 23 }],
+]);
+
+/**
+ * The effects of a layer's legacy 'lrFX' block: a version and a count, then each block as '8BIM', its
+ * type, a length and its data. An unreadable block gives the effects read before it.
+ */
+export function legacyEffectsOf(data: Uint8Array): PsdEffect[] {
+  const names: string[] = [];
+  let master = true;
+  try {
+    const r = new Reader(data);
+    r.u16("legacy effects version");
+    const count = r.u16("legacy effects count");
+    for (let i = 0; i < count; i++) {
+      r.sig("a legacy effect signature");
+      const type = r.sig("a legacy effect type");
+      const n = r.u32("a legacy effect length");
+      const body = r.take(n, "a legacy effect");
+      if (type === "cmnS") {
+        // a version, then the visible byte: the layer's master switch
+        master = body.length > 4 && body[4] !== 0;
+        continue;
+      }
+      const effect = LEGACY_EFFECTS.get(type);
+      if (!effect || body.length <= effect.enabledAt || body[effect.enabledAt] === 0) continue;
+      names.push(effect.name);
+    }
+  } catch {
+    // the effects read before the bad block still count
+  }
+  return names.map((name) => ({ name, enabled: true, shown: master }));
+}

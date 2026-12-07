@@ -4,6 +4,7 @@
 import type { BlendMode } from "../../../app/raster/blend.ts";
 import type { PsdEffect } from "./effects.ts";
 import type { PsdVectorMask } from "./vector.ts";
+import type { PsdPaint, PsdStroke } from "./paint.ts";
 import type { PsdGuide, PsdSlice } from "./resources.ts";
 
 /** What a layer is. Text, shape, smart object and adjustment layers keep their pixels as Photoshop last drew them. */
@@ -51,6 +52,12 @@ export interface PsdLayer {
   readonly effects?: readonly PsdEffect[];
   /** the layer's vector mask: its subpaths in canvas pixels */
   readonly vectorMask?: PsdVectorMask;
+  /** a fill layer's pixel mask (its user or real mask, switched on), as 0 to 255 alpha over the whole canvas */
+  readonly fillMask?: Uint8ClampedArray;
+  /** a shape's or fill layer's fill: a solid colour, a gradient or a pattern (not read); none when the layer has none */
+  readonly paint?: PsdPaint;
+  /** a shape's stroke (vstk), when it has one */
+  readonly stroke?: PsdStroke;
   /** an adjustment layer's settings, for the kinds that are read */
   readonly adjustment?: PsdAdjustment;
 }

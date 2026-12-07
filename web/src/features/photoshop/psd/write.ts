@@ -163,14 +163,15 @@ function pascal(out: Out, name: string, pad: number): void {
   }
 }
 
-/** A layer's additional-information block: '8BIM', its key, a length, the data, padded to 4 bytes. */
+/**
+ * A layer's additional-information block: '8BIM', its key, a length, then the data. The data is not padded
+ * in a layer record (psd-tools writes them with padding 1, and a 'luni' of 14 bytes is followed by the next block).
+ */
 function block(out: Out, key: string, data: Uint8Array): void {
   out.tag("8BIM");
   out.tag(key);
   out.u32(data.length);
   out.bytes(data);
-  const pad = (4 - (data.length % 4)) % 4;
-  out.zeros(pad);
 }
 
 /** UTF-16 big-endian name data for 'luni': a character count, then the code units. */

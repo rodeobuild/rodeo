@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3727 parts: 369 ✅, 2324 🟡, 282 🟠, 752 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3740 parts: 374 ✅, 2334 🟡, 282 🟠, 750 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -126,8 +126,8 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [ESRI Shapefile (.shp, .shx, .dbf, .prj)](shp.md) | 52 | 13 | 34 | 0 | 5 | 25% | 90% | 2026-12-07 | Find public samples for the lines still unchecked against a real file: a PolyLineZ, a MultiPointM, a `.dbt` m… |
+| [CityGML (.gml)](citygml.md) | 51 | 6 | 34 | 6 | 5 | 12% | 78% | 2026-12-07 | Cut each opening out of its wall polygon (a hole in the wall) so a window and its wall share no area (lines `… |
 | [LAS and LAZ (.las, .laz)](las.md) | 46 | 27 | 13 | 5 | 1 | 59% | 87% | 2026-12-07 | Decode the waveform LAZ items and the LASzip 1.x pointwise files, with a codec that does (laz-rs built to Web… |
-| [CityGML (.gml)](citygml.md) | 38 | 1 | 24 | 6 | 7 | 3% | 66% | 2026-12-06 | Cut each opening out of its wall polygon (a hole in the wall) so a window and its wall share no area (lines `… |
 | [E57 (.e57)](e57.md) | 30 | 21 | 4 | 5 | 0 | 70% | 83% | 2026-12-06 | Read `cartesianBounds` and skip scans or packets outside a requested window before decoding (line `cartesianB… |
 | [KML (.kml, .kmz)](kml.md) | 30 | 7 | 16 | 6 | 1 | 23% | 77% | 2026-12-06 | Write `innerBoundaryIs` for faces with holes, instead of splitting them into triangles. Moves the holes line'… |
 | [LandXML (.xml)](landxml.md) | 29 | 3 | 17 | 5 | 4 | 10% | 69% | 2026-12-06 | Read the tangent-form curves and lines (`PI`, `radius`, `dirStart`, `length`) by chaining from the previous e… |

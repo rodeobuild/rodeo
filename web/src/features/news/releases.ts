@@ -85,7 +85,7 @@ export const RELEASES: readonly Release[] = [
 - DXF and DWG custom objects bring the filled areas, 3D faces and Unicode texts of their proxy graphics; DXF PDF underlays come in as their outlines, live sections as a line on a Section class, and MicroStation V8 sheets open at their own size, where some failed before.
 - Allplan drawings take their colours from the project's animation.cfg when you pick or drop it with the drawing.
 - Export EPSF writes pictures and a preview layout programs show, and keeps see-through colours on printers that can draw them.
-- Opening a Photoshop document says which layers have effects, and reads text layers' font and size, vector masks, guides and slices.
+- Opening a Photoshop document brings its shape layers as filled and stroked polygons and its fill layers as solid or gradient rectangles, cuts layers to their vector masks, says which layers have effects, and reads text layers' font and size, guides and slices.
 - 3D solids in DWG and DXF files bring their lofted, swept and blended faces, and edges along intersection curves, where those faces were left out before.
 - PDF export writes text in every European language, Greek, Cyrillic, Japanese, Korean and Chinese, the euro sign, dashes and curly quotes, arrows, maths signs, ※, circled numbers and ㎡, where before they came out as question marks.
 - PDF import brings stencil pictures in their colour, form fields' values, and simplified Chinese text.

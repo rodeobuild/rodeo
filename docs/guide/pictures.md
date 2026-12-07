@@ -119,11 +119,11 @@ The other palettes, also in **Window › Palettes**:
 
 ## Photoshop documents
 
-**File › Open** and **File › Import** take Photoshop documents (.psd) and large documents (.psb). Each layer comes in as an image object in its place, with its name, opacity, fill, blend mode and visibility; layer groups come in as groups; masks are applied to their layers. A document with no layers comes in as one picture. Adjustment, fill and vector-only shape layers are left out, and layer effects (shadows, strokes, glows) aren't drawn; the import says how many layers had either.
+**File › Open** and **File › Import** take Photoshop documents (.psd) and large documents (.psb). Each layer comes in as an image object in its place, with its name, opacity, fill, blend mode and visibility; layer groups come in as groups; masks and vector masks are applied to their layers. Shape layers come in as polygons with their fill colour and stroke, and solid and gradient fill layers as filled rectangles (cut to their vector mask). A document with no layers comes in as one picture. Adjustment and pattern layers are left out, and layer effects (shadows, strokes, glows) aren't drawn; the import says how many layers had either.
 
 **File › Export › Export Photoshop (PSD)…** saves the active design layer's images as a Photoshop document: each image a layer, with its name, opacity, fill, blend mode and visibility, and groups as layer groups. **Large Document Format (PSB)** writes a .psb.
 
-**Limits:** adjustment and fill layers, smart objects' contents beyond their picture, layer effects, clipping and text that can still be edited come in as pixels or are left out; two layers with one name get " 2" after the second. Exported files have not been checked in Photoshop itself.
+**Limits:** adjustment and pattern layers, group masks, smart objects' contents beyond their picture, layer effects, clipping masks and text that can still be edited come in as pixels or are left out; dashed shape strokes come in solid; two layers with one name get " 2" after the second. Exported files have not been checked in Photoshop itself.
 
 ## Work Like Photoshop
 

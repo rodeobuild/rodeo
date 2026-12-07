@@ -1,22 +1,63 @@
 // Opening a Photoshop document (PSD or PSB) into the open drawing: its layers become image objects
 // on the active layer (groups become Rodeo groups), each with its pixels, opacity, fill, blend mode
-// and hidden state, as one undo step. Text, shape and smart layers keep their pixels; adjustment and
-// fill layers have none to keep and are left out. The canvas is the bottom picture's box, so the
-// bottom picture is padded to the whole canvas. Built by the PSD team.
+// and hidden state, as one undo step. Shape layers become polygons from their vector masks, filled
+// with their solid colour or gradient and stroked when the file strokes them; solid and gradient
+// fill layers become a rectangle over the canvas, clipped by their vector mask when they have one.
+// Text and smart layers keep their pixels; adjustment layers and pattern fills have nothing to keep
+// and are left out. The canvas is the bottom picture's box, so the bottom picture is padded to the
+// whole canvas. Built by the PSD team.
 
 import { attempt, setSelection } from "../../app/commands.ts";
+import { addGradientFilled } from "../../app/buildingWrite.ts";
 import { changeHidden } from "../../app/hiddenObjects.ts";
 import { setLayerProps, PLAIN, type LayerProps } from "../../app/raster/layerProps.ts";
 import { mmPerPixel, pngOf } from "../../app/raster/pixels.ts";
 import { newRaster, type Raster } from "../../app/raster/types.ts";
-import type { EditSession } from "../../core/index.ts";
+import { colorMatcher } from "../../app/pdfImport.ts";
+import type { PdfColor } from "../../import/pdf.ts";
+import { joinHoles } from "../../app/surfaces.ts";
+import type { DrawnGradient } from "../../import/building.ts";
+import type { Attributes, EditSession, GradientStop, NewShape, Pt } from "../../core/index.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
 import type { View } from "../../app/view.ts";
 import { readPsd } from "./psd/read.ts";
 import type { PsdDoc, PsdLayer } from "./psd/types.ts";
+import type { PsdGradient, PsdPaint, Rgb } from "./psd/paint.ts";
 
-/** One layer ready to place: a picture (with its PNG) or a group of them. */
+/** What placing needs beside the picture: the gradients made so far and the drawing's palette index of a colour. */
+interface Ctx {
+  readonly made: Map<string, number>;
+  readonly colorOf: (c: PdfColor) => number;
+}
+
+/** The canvas's scale: a pixel's drawing millimetres (mm), the canvas height in drawing millimetres, and a pixel's paper millimetres (paperMm, at the file's resolution). */
+interface Canvas {
+  readonly mm: number;
+  readonly hMm: number;
+  readonly paperMm: number;
+}
+
+/** A PSD colour (0 to 255 a channel) as the palette index the drawing has for it. */
+function indexOf(ctx: Ctx, rgb: Rgb): number {
+  return ctx.colorOf({ r: rgb[0] / 255, g: rgb[1] / 255, b: rgb[2] / 255 });
+}
+import { canvasRing, gradientMapPx, outlinesBox, paintRgba, regionOf, strokeOutlines, type Box, type Outline, type Px } from "./shapes.ts";
+
+/** A vector layer ready to place: its regions in canvas pixels, its fill and its stroke. */
+interface Vector {
+  /** each region is an outer ring and the holes in it, in canvas pixels */
+  readonly regions: readonly (readonly (readonly Px[])[])[];
+  /** the solid colour or gradient filling the regions; none when they are not filled */
+  readonly paint?: PsdPaint;
+  /** the box a gradient is laid over: the canvas for a fill, the shape's own bounds for a shape */
+  readonly box: Box;
+  /** the layer's opacity × fill, 0 to 100 */
+  readonly fillOpacity: number;
+  readonly stroke?: { readonly rgb: Rgb; readonly width: number; readonly opacity: number; readonly outlines: readonly Outline[] };
+}
+
+/** One layer ready to place: a picture (with its PNG), a vector shape, or a group of them. */
 interface Item {
   readonly name: string;
   /** the picture's box on the canvas, in pixels */
@@ -24,8 +65,9 @@ interface Item {
   readonly top: number;
   readonly width: number;
   readonly height: number;
-  /** the picture's pixels, straight RGBA over the box; null for a group */
+  /** the picture's pixels, straight RGBA over the box; null for a group or a vector */
   readonly src: PsdLayer | null;
+  readonly vector?: Vector;
   readonly props: LayerProps;
   readonly hidden: boolean;
   readonly children: readonly Item[];
@@ -46,24 +88,73 @@ function isPlain(p: LayerProps): boolean {
   return p.opacity === PLAIN.opacity && p.fill === PLAIN.fill && p.blend === PLAIN.blend;
 }
 
-/** The items of `layers` (top first), bottom first. Adjustment and fill layers are counted in `skipped` and left out. */
-function itemsOf(layers: readonly PsdLayer[], skipped: { count: number; effects?: number }): Item[] {
+/** A colour as Rodeo's #rrggbb. */
+function hexOf(rgb: Rgb): string {
+  return "#" + rgb.map((c) => Math.round(c).toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The vector of a shape or fill layer, or undefined when it has nothing to draw: a shape with no
+ * outline or no fill and no stroke, a fill with a pattern (not drawn) or no paint. A shape's fill is
+ * its solid colour or gradient (none when the file's fill is off); a fill layer covers the canvas,
+ * clipped by its vector mask.
+ */
+function vectorOf(l: PsdLayer, w: number, h: number): Vector | undefined {
+  const vm = l.vectorMask;
+  const paint = l.paint && l.paint.kind !== "pattern" ? l.paint : undefined;
+  const fillOpacity = (l.opacity / 255) * (l.fill / 255) * 100;
+  if (l.kind === "fill") {
+    if (!paint) return undefined;
+    const regions = vm ? regionOf(vm, w, h) : [[canvasRing(w, h)]];
+    return { regions, paint, box: { x0: 0, y0: 0, x1: w, y1: h }, fillOpacity };
+  }
+  if (!vm || vm.subpaths.length === 0) return undefined;
+  const outlines = strokeOutlines(vm);
+  const box = outlinesBox(outlines) ?? { x0: 0, y0: 0, x1: w, y1: h };
+  const regions = regionOf(vm, w, h);
+  const st = l.stroke;
+  const stroke = st && st.enabled && st.rgb && outlines.length > 0 ? { rgb: st.rgb, width: st.width, opacity: st.opacity, outlines } : undefined;
+  if (!paint && !stroke) return undefined;
+  return { regions: paint ? regions : [], paint, box, fillOpacity, stroke };
+}
+
+/** The items of `layers` (top first), bottom first. Layers left out are counted in `skipped`. */
+function itemsOf(layers: readonly PsdLayer[], skipped: { count: number; effects?: number }, w: number, h: number): Item[] {
   const out: Item[] = [];
   for (let i = layers.length - 1; i >= 0; i--) {
     const l = layers[i];
     if (l.kind === "group") {
-      const children = itemsOf(l.children, skipped);
+      const children = itemsOf(l.children, skipped, w, h);
       if (children.length === 0) continue;
       out.push({ name: l.name, left: 0, top: 0, width: 0, height: 0, src: null, props: propsOf(l), hidden: l.hidden, children });
       continue;
     }
-    // a shape whose pixels the file leaves out has only its vector data, which isn't drawn: counted with the fills
-    if (l.kind === "adjustment" || l.kind === "fill" || (l.kind === "shape" && (l.width <= 0 || l.height <= 0))) {
+    if (l.kind === "adjustment") {
       skipped.count++;
       continue;
     }
-    if (l.width <= 0 || l.height <= 0) continue;
     if (l.effects?.some((e) => e.enabled && e.shown)) skipped.effects = (skipped.effects ?? 0) + 1;
+    // a fill under a pixel mask is its colour or gradient as pixels, cut by the mask
+    if (l.kind === "fill" && l.fillMask && l.paint && l.paint.kind !== "pattern") {
+      const src: PsdLayer = { ...l, kind: "pixel", left: 0, top: 0, width: w, height: h, rgba: paintRgba(l.paint, w, h, l.fillMask), children: [] };
+      out.push({ name: l.name, left: 0, top: 0, width: w, height: h, src, props: propsOf(l), hidden: l.hidden, children: [] });
+      continue;
+    }
+    if (l.kind === "shape" || l.kind === "fill") {
+      // a pattern fill is not drawn: it is counted, and a shape's stroke still goes in
+      if (l.paint?.kind === "pattern") skipped.count++;
+      const v = vectorOf(l, w, h);
+      if (v) {
+        out.push({ name: l.name, left: 0, top: 0, width: 0, height: 0, src: null, vector: v, props: { opacity: PLAIN.opacity, fill: PLAIN.fill, blend: l.blend }, hidden: l.hidden, children: [] });
+        continue;
+      }
+      // a shape whose pixels the file leaves out has only its vector data; a fill with a pattern, or none, is counted as left out
+      if (l.kind === "fill" || l.width <= 0 || l.height <= 0) {
+        skipped.count++;
+        continue;
+      }
+    }
+    if (l.width <= 0 || l.height <= 0) continue;
     out.push({ name: l.name, left: l.left, top: l.top, width: l.width, height: l.height, src: l, props: propsOf(l), hidden: l.hidden, children: [] });
   }
   return out;
@@ -94,7 +185,7 @@ function onCanvas(it: Item, w: number, h: number): Item {
 /** Makes the canvas: the bottom item becomes the whole canvas; with none that is a picture, a clear Background goes under all. */
 function withCanvas(items: Item[], w: number, h: number): Item[] {
   const bottom = items[0];
-  if (bottom && bottom.children.length === 0) return [onCanvas(bottom, w, h), ...items.slice(1)];
+  if (bottom && bottom.children.length === 0 && bottom.src) return [onCanvas(bottom, w, h), ...items.slice(1)];
   const clear: PsdLayer = {
     name: "Background",
     kind: "pixel",
@@ -122,22 +213,89 @@ async function pngsOf(items: readonly Item[]): Promise<Map<Item, Uint8Array>> {
       for (const [k, v] of await pngsOf(it.children)) out.set(k, v);
       continue;
     }
-    const s = it.src!;
+    if (!it.src) continue;
+    const s = it.src;
     const raster: Raster = { width: s.width, height: s.height, data: new Uint8ClampedArray(s.rgba) };
     out.set(it, await pngOf(raster));
   }
   return out;
 }
 
+/** The canvas's pixels to the drawing's millimetres: x across, y up from the bottom. */
+function mmOf(p: Px, canvas: Canvas): Pt {
+  return { x: p.x * canvas.mm, y: canvas.hMm - p.y * canvas.mm };
+}
+
+/** A gradient's stops as Rodeo's, colours as #rrggbb. */
+function stopsOf(g: PsdGradient): GradientStop[] {
+  return g.stops.map((s) => ({ at: s.at, color: hexOf(s.rgb), opacity: s.opacity, midpoint: s.midpoint }));
+}
+
+/** The gradient's map in drawing units: the pixel map of gradientMapPx, its second axis turned a quarter round from the first. */
+function mapOf(g: PsdGradient, box: Box, canvas: Canvas): DrawnGradient["map"] {
+  const m = gradientMapPx(g, box);
+  const o = m.origin;
+  const u = m.u;
+  // the other axis: square to the first for a linear ramp, the radius's length for a radial one
+  const v: Px = m.shape === 1 ? { x: o.x - (u.y - o.y), y: o.y + (u.x - o.x) } : { x: o.x, y: o.y + Math.hypot(u.x - o.x, u.y - o.y) };
+  return { origin: mmOf(o, canvas), u: mmOf(u, canvas), v: mmOf(v, canvas), shape: m.shape };
+}
+
+/**
+ * Places one vector layer: each region as a polygon (its holes joined to its outline) filled with the
+ * layer's colour or gradient, and its stroke as one polygon or polyline per outline. Returns the ids
+ * made, grouped when there are several. The layer's opacity × fill is the fill's opacity.
+ */
+function placeVector(s: EditSession, layerId: string, v: Vector, canvas: Canvas, ctx: Ctx): string[] {
+  const ids: string[] = [];
+  const cls = store.activeClassIndex;
+  const noPen: Partial<Attributes> = { lineStyle: 0 };
+  if (v.paint && v.paint.kind !== "pattern") {
+    const fillFore = v.paint.kind === "solid" ? indexOf(ctx, v.paint.rgb) : undefined;
+    for (const region of v.regions) {
+      const [outer, ...holes] = region;
+      if (!outer || outer.length < 3) continue;
+      const ring = outer.map((p) => mmOf(p, canvas));
+      const points = holes.length ? joinHoles(ring, holes.map((h) => h.map((p) => mmOf(p, canvas)))) : ring;
+      const shape: NewShape = { kind: "polygon", points, closed: true };
+      if (v.paint.kind === "solid") {
+        ids.push(s.addObject(layerId, shape, cls, { ...noPen, fillPattern: 1, fillFore, fillBack: fillFore, fillOpacity: v.fillOpacity }));
+      } else {
+        const g = v.paint.gradient;
+        // the gradient is named as the file names it, not as its layer: its name would then clash with the layer's object
+        const drawn: DrawnGradient = { name: g.name || "Gradient", stops: stopsOf(g), map: mapOf(g, v.box, canvas) };
+        const id = addGradientFilled(s, ctx.made, layerId, shape, cls, { ...noPen, fillOpacity: v.fillOpacity }, drawn);
+        if (id !== null) ids.push(id);
+      }
+    }
+  }
+  if (v.stroke) {
+    // a stroke's weight is in pixels of the file, drawn on paper at the file's resolution (not at the
+    // drawing's scale); a pen's weight is in mils (1000 to the inch)
+    const mils = Math.max(2, Math.round((v.stroke.width * canvas.paperMm * 1000) / 25.4));
+    const pen: Partial<Attributes> = { lineStyle: 2, lineWeight: mils, penFore: indexOf(ctx, v.stroke.rgb), penOpacity: v.stroke.opacity * v.fillOpacity, fillPattern: 0 };
+    for (const o of v.stroke.outlines) {
+      const points = o.points.map((p) => mmOf(p, canvas));
+      const shape: NewShape = { kind: "polygon", points, closed: o.closed && points.length >= 3 };
+      ids.push(s.addObject(layerId, shape, cls, pen));
+    }
+  }
+  return ids;
+}
+
 /** Places `items` (bottom first) on `layerId`, groups included. Returns their top-level ids, bottom first. */
-function place(s: EditSession, layerId: string, items: readonly Item[], pngs: ReadonlyMap<Item, Uint8Array>, canvas: { mm: number; hMm: number }, hidden: string[]): string[] {
+function place(s: EditSession, layerId: string, items: readonly Item[], pngs: ReadonlyMap<Item, Uint8Array>, canvas: Canvas, hidden: string[], ctx: Ctx): string[] {
   const ids: string[] = [];
   for (const it of items) {
     let id: string;
     if (it.children.length > 0) {
-      const kids = place(s, layerId, it.children, pngs, canvas, hidden);
+      const kids = place(s, layerId, it.children, pngs, canvas, hidden, ctx);
       if (kids.length === 0) continue;
       id = s.groupObjects(kids);
+    } else if (it.vector) {
+      const made1 = placeVector(s, layerId, it.vector, canvas, ctx);
+      if (made1.length === 0) continue;
+      id = made1.length === 1 ? made1[0] : s.groupObjects(made1);
     } else {
       const x0 = it.left * canvas.mm;
       const y1 = canvas.hMm - it.top * canvas.mm;
@@ -195,7 +353,7 @@ export async function importPsd(file: File, view: View): Promise<void> {
 
   let items: Item[];
   if (doc.layers.length > 0) {
-    items = withCanvas(itemsOf(doc.layers, skipped), w, h);
+    items = withCanvas(itemsOf(doc.layers, skipped, w, h), w, h);
   } else {
     if (!doc.composite) throw new Error("the file has no layers or picture");
     const flat: PsdLayer = {
@@ -222,10 +380,11 @@ export async function importPsd(file: File, view: View): Promise<void> {
   items = uniqueNames(items, namesInUse());
   const pngs = await pngsOf(items);
   const hidden: string[] = [];
-  const r = attempt("Open Photoshop Document", (s) => s.batch(() => place(s, layerId, items, pngs, { mm, hMm: h * mm }, hidden)));
+  const ctx: Ctx = { made: new Map<string, number>(), colorOf: colorMatcher() };
+  const r = attempt("Open Photoshop Document", (s) => s.batch(() => place(s, layerId, items, pngs, { mm, hMm: h * mm, paperMm: 25.4 / doc.ppi }, hidden, ctx)));
   if (!r) throw new Error("the layers could not be placed");
   if (hidden.length) changeHidden(hidden, []);
   if (r.value.length) setSelection([r.value[r.value.length - 1]]);
-  if (skipped.count > 0) toast(`${skipped.count} adjustment, fill or shape ${skipped.count === 1 ? "layer was" : "layers were"} left out.`, "info");
+  if (skipped.count > 0) toast(`${skipped.count} adjustment, pattern or empty layer ${skipped.count === 1 ? "was" : "were"} left out.`, "info");
   if (skipped.effects) toast(`${skipped.effects} ${skipped.effects === 1 ? "layer has" : "layers have"} layer effects, drawn without them.`, "info");
 }
