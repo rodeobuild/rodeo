@@ -4,13 +4,18 @@
 // first character), its own ElementId (a u32, the census's Level id, see rvtRecords.ts) and its elevation
 // (a little-endian double, in feet). Two layouts hold, measured on Autodesk's sample projects, with the
 // offsets counted from the first character of the name:
-//   - layout B, the 2024 to 2027 samples: the id 68 bytes on, the elevation 132 bytes on. Measured on
-//     rst 2024: Level 1 (id 311) at 0 ft and Level 2 (id 245423) at 10.170604 ft (3100 mm; the UB columns
-//     start 200 mm below it, at 9.514436 ft). Level 1 reads the same on rst 2025, 2026 and 2027.
-//   - layout A, the 2014 (rac), 2016 to 2023 and 2022 rst samples: the elevation 60 bytes on, the id 152
+//   - layout B, the 2024 to 2027 samples: the id 68 bytes on, the double 132 bytes on. Measured on
+//     rst 2024: Level 1 (id 311) at 0 ft and Level 2 (id 245423) at 10.170604 ft (3100 mm). Level 1 reads
+//     the same on rst 2025, 2026 and 2027.
+//   - layout A, the 2014 (rac), 2016 to 2023 and 2022 rst samples: the double 60 bytes on, the id 152
 //     bytes on. Level 1 (311) at 0 ft and Level 2 (245423) at 10.170604 ft on rst 2016 to 2023 and rst 2022.
 //     It is not confirmed on the 2022 LittleHouse and ModelCreation projects: there its Level 2 reads 0 ft
 //     where rvt-rs has 4000 mm, so their storeys stay rvt-rs's (see docs/formats/rvt.md).
+// The double is not the elevation after all, or not always: Level 2's datum frame (rvtLevelFrames.ts) puts
+// it at 3000 mm, and so does the layout-B record itself, whose doubles at +288 and +304 read 300 and 600 mm
+// on Level 1 and 3300 and 3600 mm on Level 2; the beams bound to Level 2 top out at 2900 mm and its columns
+// start there. So levelsOfPartitions takes a level's datum frame first and these layouts only for a level
+// whose frame does not read.
 // A view named after a level (a plan "Level 2") has its name near the level's id too, but 97 and 39 bytes
 // before it, not 68 or 152 after it, so it is not read as a level.
 //
@@ -21,6 +26,7 @@
 // elevations at no one offset), and the levels on 2024 to 2027 whose name follows their id (see
 // docs/formats/rvt.md). rvt-rs's own storeys are used wherever it gives them (2014 and 2015).
 
+import { findLevelFrames } from "./rvtLevelFrames.ts";
 import { inflatePartition } from "./rvtRecordGrids.ts";
 
 /** Where a level's own ElementId sits, in bytes, from the first character of its name (layout B). */
@@ -56,8 +62,8 @@ export interface LevelRecord {
   elevation_feet: number;
   /** where the name's first character is, in the partition's bytes */
   offset: number;
-  /** which of LEVEL_LAYOUTS the record reads in */
-  layout: "B" | "A";
+  /** which of LEVEL_LAYOUTS the record reads in, or "frame" for a level read from its datum frame */
+  layout: "B" | "A" | "frame";
 }
 
 /**
@@ -118,14 +124,21 @@ export function findLevelRecords(part: Uint8Array, ids: ReadonlySet<number>): Le
 }
 
 /**
- * The levels of a whole file: every Level id of the census that a record reads, from each of the file's
- * partitions (inflated member by member, as the grids are). Each id is kept once, the first record that reads
- * for it (LittleHouse holds two copies of its Level 1, which agree). `levelIds` are the census's Level ids.
- * Sorted by elevation, then id.
+ * The levels of a whole file: every Level id of the census that reads, from each of the file's partitions
+ * (inflated member by member, as the grids are). A level's datum frame is taken first (rvtLevelFrames.ts),
+ * then the record layouts above for an id no frame reads. Each id is kept once, the first that reads for it
+ * (LittleHouse holds two copies of its Level 1, which agree). `levelIds` are the census's Level ids. Sorted
+ * by elevation, then id.
  */
 export function levelsOfPartitions(parts: Iterable<Uint8Array>, levelIds: ReadonlySet<number>): LevelRecord[] {
+  const list = [...parts];
   const byId = new Map<number, LevelRecord>();
-  for (const part of parts) {
+  for (const part of list) {
+    for (const f of findLevelFrames(part, levelIds)) {
+      if (!byId.has(f.id)) byId.set(f.id, { id: f.id, name: f.name, elevation_feet: f.elevation_feet, offset: f.offset, layout: "frame" });
+    }
+  }
+  for (const part of list) {
     for (const rec of findLevelRecords(part, levelIds)) if (!byId.has(rec.id)) byId.set(rec.id, rec);
   }
   return [...byId.values()].sort((a, b) => a.elevation_feet - b.elevation_feet || a.id - b.id);

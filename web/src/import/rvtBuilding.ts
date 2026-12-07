@@ -98,7 +98,7 @@ const GRID_TAG_HEIGHT = 400;
 
 /**
  * The storeys of a model: rvt-rs's building storeys when it gives any (2014 and 2015, and two 2022 projects);
- * otherwise the levels read from the records (rvtRecordLevels.ts), lowest first, with a "Level 1" at zero
+ * otherwise the levels read from the records (their datum frames, else rvtRecordLevels.ts's layouts), lowest first, with a "Level 1" at zero
  * added when the read has no level at zero; otherwise one "Level 1" at zero, as before the records were read.
  * A read with two levels at one elevation is not trusted (layout A gives both 2022 projects' Level 2 at zero, where
  * rvt-rs has it at 4000 mm), so it gives the one "Level 1" too.

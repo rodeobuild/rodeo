@@ -10,7 +10,8 @@
 // as their dictionary, as Partitions/n is written; a few members do not inflate and are counted) and the
 // census's Level ids are searched for. Level 1 (id 311) reads as "Level 1" at 0 ft on every rst 2016 to 2027
 // file that reads it; Level 2 (id 245423) as "Level 2" at 3100 mm (10.170604 ft) on rst 2016 to 2024 (and
-// 2022). Level 1 is not read on rst 2019 and Level 2 not on rst 2025 to 2027 (their records are not in the
+// 2022): that is the layouts' double, while Level 2's datum frame gives 3000 mm and the import takes the frame
+// (rvtLevelFrames.ts). Level 1 is not read on rst 2019 and Level 2 not on rst 2025 to 2027 (their records are not in the
 // layouts yet; docs/formats/rvt.md), so those rows check only what is read.
 
 import { readFileSync, readdirSync } from "node:fs";

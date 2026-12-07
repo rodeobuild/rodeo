@@ -512,6 +512,11 @@ for (const [what, bodies, [w, d, h]] of [
 
 // ---- Revit's own projects ----------------------------------------------------------------------------
 
+/** The rst samples' levels, mm, as their datum frames give them (rvtLevelFrames.ts) in every year that reads them. */
+const RST_LEVELS: Record<string, number> = {
+  "FOUNDATION-2700": -2700, Foundation: -1200, "Level Lower": -550, "Level 1": 0, "Ref Beam system": 2439, "Level 2": 3000, "Top of Parapet": 6000, "Roof Level": 9000,
+};
+
 const samples = process.env.RVT_SAMPLES;
 if (samples) {
   const names = readdirSync(samples)
@@ -538,9 +543,17 @@ if (samples) {
       if (!read.model.building_storeys.length) {
         const zeroRead = levelFile.levels.some((l) => l.elevation_feet === 0);
         const expected = levelFile.levels.length ? levelFile.levels.length + (zeroRead ? 0 : 1) : 1;
-        const first = built2.storeys[0];
-        check(built2.storeys.length === expected && near(first?.elevation, 0), `${name}: ${built2.storeys.length} storeys from the ${levelFile.levels.length} levels read of ${levelFile.records} Level records (${built2.storeys.map((s) => s.name).join(", ")})`);
-        if (name.startsWith("2024-")) check(built2.storeys.length === 2 && built2.storeys[1].name === "Level 2" && near(built2.storeys[1].elevation, 3100), `${name}: Level 2 at 3100 mm is its storey`);
+        const atZero = built2.storeys.find((s) => near(s.elevation, 0));
+        check(built2.storeys.length === expected && atZero?.name === "Level 1", `${name}: ${built2.storeys.length} storeys from the ${levelFile.levels.length} levels read of ${levelFile.records} Level records, Level 1 at zero (${built2.storeys.map((s) => `${s.name} ${Math.round(s.elevation)}`).join(", ")})`);
+        // the rst samples are one project saved in each year: a level read in any year is at the same height
+        if (name.includes("rst_basic")) {
+          const off = built2.storeys.filter((s) => RST_LEVELS[s.name] === undefined || !near(s.elevation, RST_LEVELS[s.name]));
+          check(off.length === 0, `${name}: every level read is at its height in the other years (${off.map((s) => `${s.name} ${Math.round(s.elevation)}`).join(", ") || "all"})`);
+        }
+        if (name.startsWith("2024-")) {
+          const l2 = built2.storeys.find((s) => s.name === "Level 2");
+          check(built2.storeys.length === 8 && near(l2?.elevation, 3000), `${name}: its 8 levels are storeys, Level 2 at 3000 mm (its datum frame)`);
+        }
       } else {
         check(built2.storeys.length === built.storeys.length, `${name}: rvt-rs's storeys stand, the records unused`);
       }
