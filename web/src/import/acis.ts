@@ -666,6 +666,13 @@ function readCurveApproximation(f: Fields): CurveApproximation | null {
   return { degree, knots: k.knots, points, weights };
 }
 
+/** The tolerant record names that stand in for a plain topology record (see Reader.record). */
+const TOLERANT_OF: ReadonlyMap<string, string> = new Map([
+  ["coedge", "tcoedge-coedge"],
+  ["edge", "tedge-edge"],
+  ["vertex", "tvertex-vertex"],
+]);
+
 /**
  * Builds the model of one body. A body's records are read through pointers, each one checked to be the
  * record name its field needs, so a field read in the wrong order fails the body instead of giving wrong
@@ -741,11 +748,15 @@ class Reader {
     return undefined;
   }
 
-  /** The record a pointer names, which must have the name asked for. */
+  /**
+   * The record a pointer names, which must have the name asked for. A tolerant record (Revit and ShapeManager's
+   * tcoedge-coedge, tedge-edge and tvertex-vertex) is its plain counterpart with a tolerance added at its end,
+   * and its first values are the same, so it is read as the plain record.
+   */
   private record(index: number, name: string): AcisRecord {
     const rec = this.file.records[index];
     if (rec === undefined) throw new AcisError(`pointer ${index} is past the last record`);
-    if (rec.name !== name) throw new AcisError(`pointer ${index} is a ${rec.name}, not a ${name}`);
+    if (rec.name !== name && TOLERANT_OF.get(name) !== rec.name) throw new AcisError(`pointer ${index} is a ${rec.name}, not a ${name}`);
     return rec;
   }
 
@@ -883,6 +894,13 @@ class Reader {
       // the file gives them along the edge, so an edge against its curve has them negated
       t0 = reversed ? -startParam : startParam;
       t1 = reversed ? -endParam : endParam;
+      // a line's file parameters can miss its vertices (Revit's tolerant edges in tbc_SolidFile.sat, whose
+      // vertices lie on their lines between the parameters the file gives): the vertices are the edge's ends,
+      // so their places on the line are the parameters
+      if (model?.kind === "line" && (lineMisses(model, t0, start) || lineMisses(model, t1, end))) {
+        t0 = paramOf(model, start);
+        t1 = paramOf(model, end);
+      }
     } else if (model === null) {
       t0 = 0;
       t1 = 0;
@@ -1132,6 +1150,14 @@ function invert3(m: readonly number[]): number[] {
     (m[1] * m[6] - m[0] * m[7]) / d,
     (m[0] * m[4] - m[1] * m[3]) / d,
   ];
+}
+
+/** True when the line at parameter t is not at p (to a tolerance that scales with the line's place in the model). */
+function lineMisses(curve: BrepCurve, t: number, p: V3): boolean {
+  if (curve.kind !== "line") return false;
+  const at: V3 = [curve.origin[0] + t * curve.dir[0], curve.origin[1] + t * curve.dir[1], curve.origin[2] + t * curve.dir[2]];
+  const tol = 1e-6 * (1 + Math.hypot(p[0], p[1], p[2]));
+  return Math.hypot(at[0] - p[0], at[1] - p[1], at[2] - p[2]) > tol;
 }
 
 /** The curve parameter of the point on the curve nearest to p, taken from its position in the curve's frame. */

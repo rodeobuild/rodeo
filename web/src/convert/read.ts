@@ -317,6 +317,11 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       const load = () => libraries().occtFresh();
       return id === "step" ? readStep(bytes, load) : readIges(bytes, load);
     }
+    case "sat": {
+      progress("Loading the OpenCascade reader");
+      const { parseSat } = await import("../import/satFile.ts");
+      return parseSat(bytes, () => libraries().occtFresh());
+    }
     case "wrl":
       return (await import("../import/vrml.ts")).parseVrml(bytes);
     case "amf":

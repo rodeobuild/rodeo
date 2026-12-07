@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3726 parts: 369 ✅, 2321 🟡, 282 🟠, 754 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3726 parts: 369 ✅, 2322 🟡, 282 🟠, 753 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -82,7 +82,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [AutoCAD DXF (.dxf)](dxf.md) | 109 | 4 | 86 | 1 | 18 | 4% | 83% | 2026-12-07 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 89 | 0 | 74 | 3 | 12 | 0% | 83% | 2026-12-07 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 84 | 0 | 73 | 2 | 9 | 0% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
-| [ACIS (.sat, .sab)](sat.md) | 57 | 0 | 38 | 5 | 14 | 0% | 67% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |
+| [ACIS (.sat, .sab)](sat.md) | 57 | 0 | 39 | 5 | 13 | 0% | 68% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 55 | 12 | 32 | 0 | 11 | 22% | 80% | 2026-12-07 | A public SYLK file with bold cells (Excel or LibreOffice) to confirm the `S` `D` reading and the alignment le… |
 | [IGES (.igs, .iges)](iges.md) | 53 | 0 | 33 | 10 | 10 | 0% | 62% | 2026-12-07 | Check a file with both surfaces and free curves (a curve that is neither a boundary nor physically dependent)… |
 | [GDTF (.gdtf)](gdtf.md) | 44 | 6 | 17 | 6 | 15 | 14% | 52% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |

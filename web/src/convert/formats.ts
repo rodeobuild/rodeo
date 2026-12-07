@@ -39,6 +39,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "blend", name: "Blender", long: "Blender file", readExtensions: ["blend"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "step", name: "STEP", long: "STEP", readExtensions: ["stp", "step", "stpz"], writeExtensions: ["stp", "step"], kind: "3d", mime: "model/step" },
   { id: "iges", name: "IGES", long: "IGES", readExtensions: ["igs", "iges"], writeExtensions: ["igs", "iges"], kind: "3d", mime: "model/iges" },
+  { id: "sat", name: "ACIS", long: "ACIS solid (SAT and SAB)", readExtensions: ["sat", "sab"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "wrl", name: "VRML", long: "VRML and X3D", readExtensions: ["wrl", "wrz", "x3d", "x3dv", "x3dz"], writeExtensions: [], kind: "3d", mime: "model/vrml" },
   { id: "amf", name: "AMF", long: "Additive Manufacturing File", readExtensions: ["amf"], writeExtensions: [], kind: "3d", mime: "application/x-amf" },
   // LandXML, CityGML and gbXML files named .xml are known by their root element (read.ts sniff)

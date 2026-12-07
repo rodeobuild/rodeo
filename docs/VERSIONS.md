@@ -433,9 +433,9 @@ Checked without the program by: OpenCascade reads it back.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| ACIS 1.6 to 7.0 | 106 to 700 |  | 🟡 | ⬜ |  | 106 (Release 13 and 14) and 400 (AutoCAD 2000) read from public DWG and DXF files, 105 to 700 from public .sat files (Inventor, ConceptFORGE); spline faces with an approximation read; a .sat file on its own isn't opened yet |
+| ACIS 1.6 to 7.0 | 106 to 700 |  | 🟡 | ⬜ |  | 106 (Release 13 and 14) and 400 (AutoCAD 2000) read from public DWG and DXF files, 105 to 700 from public .sat files (Inventor, ConceptFORGE); spline faces with an approximation read; a .sat or .sab file opens on its own, each body meshed by OpenCascade |
 | ACIS R8 and newer (Spatial) | 800 and up |  | 🟡 | ⬜ |  | numbered SAT 2000 to 3100 read from public files (adapy, ANSYS, NIST); 800 to 1999 untried; tolerant edges and vertices not read |
-| Autodesk ShapeManager (AutoCAD 2004 and newer) | 20800 to 22300 |  | 🟡 | ⬜ |  | every number AutoCAD writes, from 2004's 20800 to 2018's 22300, read from public DWG and DXF files; a .sat file on its own isn't opened yet |
+| Autodesk ShapeManager (AutoCAD 2004 and newer) | 20800 to 22300 |  | 🟡 | ⬜ |  | every number AutoCAD writes, from 2004's 20800 to 2018's 22300, read from public DWG and DXF files; a .sat or .sab file opens on its own, each body meshed by OpenCascade |
 
 ### JT (.jt)
 

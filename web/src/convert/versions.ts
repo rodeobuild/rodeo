@@ -309,9 +309,9 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "iges", name: "IGES", extensions: ["igs", "iges"], group: "exchange", writes: "5.3", check: "OpenCascade reads it back", versions: IGES },
   { format: "x_t", name: "Parasolid", extensions: ["x_t", "x_b"], group: "exchange", versions: single("any", "Parasolid text and binary", undefined, undefined, "part", "no", "the bodies inside Vectorworks, SolidWorks and NX files are read; a .x_t file on its own isn't opened yet") },
   { format: "sat", name: "ACIS", extensions: ["sat", "sab"], group: "exchange", versions: [
-      row("7", "ACIS 1.6 to 7.0", undefined, "106 to 700", "part", "no", "106 (Release 13 and 14) and 400 (AutoCAD 2000) read from public DWG and DXF files, 105 to 700 from public .sat files (Inventor, ConceptFORGE); spline faces with an approximation read; a .sat file on its own isn't opened yet"),
+      row("7", "ACIS 1.6 to 7.0", undefined, "106 to 700", "part", "no", "106 (Release 13 and 14) and 400 (AutoCAD 2000) read from public DWG and DXF files, 105 to 700 from public .sat files (Inventor, ConceptFORGE); spline faces with an approximation read; a .sat or .sab file opens on its own, each body meshed by OpenCascade"),
       row("r8", "ACIS R8 and newer (Spatial)", undefined, "800 and up", "part", "no", "numbered SAT 2000 to 3100 read from public files (adapy, ANSYS, NIST); 800 to 1999 untried; tolerant edges and vertices not read"),
-      row("asm", "Autodesk ShapeManager (AutoCAD 2004 and newer)", undefined, "20800 to 22300", "part", "no", "every number AutoCAD writes, from 2004's 20800 to 2018's 22300, read from public DWG and DXF files; a .sat file on its own isn't opened yet"),
+      row("asm", "Autodesk ShapeManager (AutoCAD 2004 and newer)", undefined, "20800 to 22300", "part", "no", "every number AutoCAD writes, from 2004's 20800 to 2018's 22300, read from public DWG and DXF files; a .sat or .sab file opens on its own, each body meshed by OpenCascade"),
     ],
   },
   { format: "jt", name: "JT", extensions: ["jt"], group: "exchange", versions: [row("8", "JT 8", undefined, undefined, "no", "no"), row("9", "JT 9", undefined, undefined, "no", "no"), row("10", "JT 10", undefined, undefined, "no", "no")] },

@@ -53,7 +53,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "gbxml" | "las" | "e57" | "gdtf";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "gbxml" | "las" | "e57" | "gdtf";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -88,7 +88,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "native", "landxml", "citygml", "gbxml", "las", "e57", "gdtf"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "gbxml", "las", "e57", "gdtf"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -107,6 +107,7 @@ const FORMAT_NAME: Record<Format, string> = {
   ndw: "Allplan",
   step: "STEP",
   iges: "IGES",
+  sat: "ACIS",
   native: "CAD",
   wrl: "VRML or X3D",
   amf: "AMF",
@@ -135,6 +136,7 @@ const A_FORMAT: Record<Format, string> = {
   ndw: "an Allplan",
   step: "a STEP",
   iges: "an IGES",
+  sat: "an ACIS",
   native: "a CAD",
   wrl: "a VRML or X3D",
   amf: "an AMF",
@@ -162,6 +164,7 @@ const ACCEPT: Record<Format, string> = {
   ndw: ".ndw,.cfg",
   step: ".stp,.step,model/step",
   iges: ".igs,.iges,model/iges",
+  sat: ".sat,.sab",
   native: ".sldprt,.ipt,.fcstd,.f3d,.prt",
   wrl: ".wrl,.wrz,.x3d,.x3dv,.x3dz,.x3db,.png,.jpg,.jpeg,.gif,model/vrml,model/x3d+xml",
   amf: ".amf",
@@ -195,6 +198,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["ndw", /\.ndw$/i],
   ["step", /\.(stp|step|stpz)$/i],
   ["iges", /\.(igs|iges)$/i],
+  ["sat", /\.(sat|sab)$/i],
   // a .prt is NX or Creo; cadmpeg tells them apart when it reads the file
   ["native", /\.(sldprt|ipt|fcstd|f3d|prt)$/i],
   // an X3D binary file is refused by the reader, saying so
@@ -539,6 +543,15 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       const progress = (text: string): void => c?.card?.detail(text);
       try {
         return format === "step" ? await readStep(bytes, load, { progress }) : await readIges(bytes, load);
+      } finally {
+        releaseOcct();
+      }
+    }
+    // an ACIS file on its own: each body meshed by OpenCascade, as the ACIS solids inside DWG files are
+    case "sat": {
+      const { parseSat } = await import("../import/satFile.ts");
+      try {
+        return await parseSat(bytes, () => occtLib());
       } finally {
         releaseOcct();
       }

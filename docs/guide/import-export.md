@@ -270,6 +270,12 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** a STEP file with no shapes in it (wires only) is refused with that said. An IGES file is read whole, so one far past 25 MB can come in with shapes missing. OpenCascade reads some IGES files at the wrong unit; Rodeo puts them back to their own size by measuring the file's lines, points, arcs, ellipses and curves, so a file of untrimmed surfaces of revolution alone can still come in at the wrong size.
 
+### ACIS (SAT and SAB)
+
+**File › Import › Import ACIS…** (or **File › Open**, or dropping a `.sat` or `.sab`) reads an ACIS solid file, the kind many CAD programs export (Inventor, SpaceClaim, ANSYS and others write it). Each body comes in as a mesh, coloured as the file colours its faces and bodies, meshed by the same OpenCascade reader as STEP. The file's own units are kept, scaled by the size its header gives.
+
+**Limits:** faces on some procedural surfaces (blends, sweeps and the like with no stored approximation) are left out, and the import's note counts them by kind. ACIS solids inside DWG and DXF files come in with the drawing, as before.
+
 ### SolidWorks, Inventor, FreeCAD, Fusion 360, NX and Creo parts
 
 **File › Import › Import CAD Parts…** (or dropping a `.sldprt`, `.ipt`, `.FCStd`, `.f3d` or `.prt`) reads a part from these apps' own files, without exporting it first. [cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0), as WebAssembly, turns the part into STEP, which then comes in as a STEP import does: in millimetres, z up, triangulated the same way. Each app's reader (3 to 6 MB to download) loads only when its first file is imported, and the conversion runs beside the page, so the drawing stays usable meanwhile.
