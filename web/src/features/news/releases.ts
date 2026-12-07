@@ -132,6 +132,7 @@ export const RELEASES: readonly Release[] = [
 - See-through lines, fills, gradients, text and pictures in a PDF come in see-through, where before they came in solid.
 - A SketchUp model placed with Add Location opens placed on the Earth, with its north, as Georeferencing keeps it.
 - MicroStation V7 files bring their saved views, with their names.
+- Attribute definitions drawn outside a block in DWG and DXF files show their tag, as AutoCAD shows them, in every DWG from AutoCAD 2.10 to 2018.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.
 - STEP tolerances, dimensions and layers land on the right part in more assemblies, rounded parts included: each mesh is matched to its solid by the solid's own corners, not only by its middle.

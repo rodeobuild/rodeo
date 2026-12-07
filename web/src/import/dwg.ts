@@ -2322,15 +2322,16 @@ function thicknessPairs(t: number): Pair[] {
 
 /**
  * The entity-specific part of an entity, as the DXF group codes import/dxf.ts reads. Types it has
- * no drawing for come back with no codes, so the walk counts them as skipped; definitions and
- * markers (BLOCK, ENDBLK, SEQEND, ATTDEF, mesh vertices) come back null.
+ * no drawing for come back with no codes, so the walk counts them as skipped; markers (BLOCK, ENDBLK,
+ * SEQEND, mesh vertices) come back null. An ATTDEF comes back as its text and attribute fields, like an ATTRIB.
  */
 function decodeEntity(c: Ctx, type: number, className: string, name: string): Body | null {
   const m = c.m;
   switch (type) {
     case 1: // TEXT
     case 2: // ATTRIB
-      return textEntity(c, type === 2);
+    case 3: // ATTDEF
+      return textEntity(c, type);
     case 7: // INSERT
     case 8: // MINSERT
       return insertEntity(c, type === 8);
@@ -2477,7 +2478,8 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
       return toleranceEntity(c);
     case 47: // MLINE
       return mlineEntity(c);
-    case 3: // ATTDEF
+    case 33: // SHAPE
+      return shapeEntity(c);
     case 4: // BLOCK
     case 5: // ENDBLK
     case 6: // SEQEND
@@ -2693,8 +2695,12 @@ function lineEntity(c: Ctx): Body {
   return { type: "LINE", pairs: [...at3(10, a), ...at3(11, b), ...thicknessPairs(thick), ...extrusion(n)] };
 }
 
-/** TEXT and ATTRIB: the anchor, alignment point, height, turn and justification, in the OCS. */
-function textEntity(c: Ctx, attrib: boolean): Body {
+/**
+ * TEXT (1), ATTRIB (2) and ATTDEF (3): the anchor, alignment point, height, turn and justification, in the OCS.
+ * An attribute then has its tag, field length and flags (group 2, 73, 70); an attribute definition has the same,
+ * then its prompt (group 3), and its default value is its text (group 1).
+ */
+function textEntity(c: Ctx, type: number): Body {
   const m = c.m;
   const v = c.f.v;
   // the text style's handle is the first handle a text has after its common ones
@@ -2739,18 +2745,43 @@ function textEntity(c: Ctx, attrib: boolean): Body {
     if ((fl & 0x80) === 0) vAlign = m.bs();
   }
   const pairs = [...at(10, ins), ...(align ? at(11, align) : []), pair(40, height), pair(50, rotation / DEG), pair(1, value)];
-  pairs.push(pair(72, hAlign), pair(attrib ? 74 : 73, vAlign), ...extrusion(n));
-  if (attrib) {
-    if (v >= 1024) m.byte(); // version
-    // a multi-line attribute (2018 on) holds an MTEXT; it is shown as its one-line value
-    const kind = v >= 1032 ? m.byte() : 1;
-    if (kind !== 2 && kind !== 4) {
-      text(c); // tag
-      m.bs(); // field length
-      pairs.push(pair(70, m.byte()));
-    }
+  pairs.push(pair(72, hAlign), pair(type === 1 ? 73 : 74, vAlign), ...extrusion(n));
+  if (type === 1) return { type: "TEXT", pairs, style };
+  // after the text: a version byte (2010 on) and a multi-line flag (2018 on; 2 or 4 is an MTEXT inside)
+  if (v >= 1024) m.byte(); // version
+  const kind = v >= 1032 ? m.byte() : 1;
+  if (kind === 2 || kind === 4) {
+    // a multi-line attribute's own text is shown as its one-line value, as before; its tag and fields are in the embedded
+    // MTEXT, which is not read, so a multi-line definition comes back with no tag (dxf.ts counts it as left out)
+    return { type: type === 3 ? "ATTDEF" : "ATTRIB", pairs, style };
   }
-  return { type: attrib ? "ATTRIB" : "TEXT", pairs, style };
+  const tag = text(c);
+  const fieldLength = m.bs();
+  const flags = m.byte();
+  pairs.push(pair(2, tag), pair(73, fieldLength), pair(70, flags));
+  if (type === 2) return { type: "ATTRIB", pairs, style };
+  // a definition's lock position flag (2007 on) and duplicate-records byte (2010 on) come before its prompt
+  if (v >= 1021) m.bit(); // lock position
+  if (v >= 1024) m.byte(); // keep duplicate records
+  pairs.push(pair(3, text(c)));
+  return { type: "ATTDEF", pairs, style };
+}
+
+/**
+ * A SHAPE (type 33): a shape drawn from a SHX shape file, which this reader does not read, so it is counted as
+ * skipped. Its insertion point, size, rotation, width factor and oblique angle are read and kept as the DXF
+ * groups give them (10, 40, 50, 41, 51). The shape number (an index into the STYLE table) comes after the thickness,
+ * whose coding is not settled here: ODA's spec and LibreDWG's dwg.spec differ, and no public R13-or-later SHAPE has
+ * a DXF twin to decide it, so the reader stops before it.
+ */
+function shapeEntity(c: Ctx): Body {
+  const m = c.m;
+  const ins = m.bd3();
+  const scale = m.bd();
+  const rotation = m.bd();
+  const widthFactor = m.bd();
+  const oblique = m.bd();
+  return { type: "SHAPE", pairs: [...at3(10, ins), pair(40, scale), pair(50, rotation / DEG), pair(41, widthFactor), pair(51, oblique / DEG)] };
 }
 
 /** MTEXT: its anchor, direction, height, attachment and text, in world coordinates. */
@@ -3556,7 +3587,7 @@ function partsOf(db: Db, header: Header): DwgParts {
     for (const x of r.eed ?? []) pairs.push(pair(1001, db.appids.get(x.app) ?? `APPID ${x.app.toString(16).toUpperCase()}`), ...x.pairs.map(layerOf));
     // a text's style is named by group 7, which the walk looks up in the tables (as the DXF's own is)
     const style = r.style ? db.styles.get(r.style) : undefined;
-    if (style && (r.type === "TEXT" || r.type === "ATTRIB" || r.type === "MTEXT")) pairs.push(pair(7, style.name));
+    if (style && (r.type === "TEXT" || r.type === "ATTRIB" || r.type === "ATTDEF" || r.type === "MTEXT")) pairs.push(pair(7, style.name));
     const lt = lineTypeName(r.lineType);
     if (lt !== null) pairs.push(pair(6, lt));
     // an external reference is named by its own block name, which the walk finds among the xrefs
@@ -4029,6 +4060,17 @@ export function dwgAcisObjects(bytes: Uint8Array): AcisObject[] {
   const classes = sections.classes ? classesOf(f, sections.classes) : new Map<number, DwgClass>();
   const db = readObjects(f, sections.objects, objectMap(sections.handles), classes, sections.acis);
   return db.recs.filter((r) => ACIS_TYPES.has(r.type)).map((r) => ({ type: r.type, handle: r.handle.toString(16).toUpperCase(), data: r.data }));
+}
+
+/**
+ * The attribute definitions (ATTDEF) of a DWG file from R13 on, each with the block it is in (upper case; "" in model
+ * or paper space) and the DXF groups the reader gives it (1 default, 2 tag, 3 prompt, 70 flags). For the checks: the
+ * drawing takes them from parseDwg.
+ */
+export function dwgAttdefs(bytes: Uint8Array): { block: string; pairs: readonly Pair[] }[] {
+  if (oldCodeOf(bytes)) return [];
+  const { db } = readDwg(bytes);
+  return db.recs.filter((r) => r.type === "ATTDEF").map((r) => ({ block: r.mode === 0 ? (db.blocks.get(r.owner)?.name ?? "").toUpperCase() : "", pairs: r.pairs }));
 }
 
 // ---- bytes -------------------------------------------------------------------------

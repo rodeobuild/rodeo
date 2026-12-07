@@ -22,7 +22,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Pt } from "../core/types.ts";
 import { aciColor, dxfAcisObjects, dxfHeaderVariables, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfLight, type DxfShape } from "./dxf.ts";
-import { dwgAcisObjects, dwgHeaderOf, dwgSource, fileInfoOf, headerVariablesOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
+import { dwgAcisObjects, dwgAttdefs, dwgHeaderOf, dwgSource, fileInfoOf, headerVariablesOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
 import { headerItemsFor, type HeaderKind } from "./dwgHeader.ts";
 import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
 import { dwgCrc16, r2007HeaderMeeting } from "./dwgR2007Layout.ts";
@@ -176,6 +176,7 @@ const STYLE = 53;
 const BLOCK_HEADER = 49;
 const TEXT = 1;
 const INSERT = 7;
+const ATTDEF = 3;
 const CIRCLE = 18;
 const LINE = 19;
 const VIEW = 61;
@@ -383,6 +384,37 @@ const insert = (v: number, handle: number, p: Place, blockHandle: number, at: Pt
     d.bit(0); // no attributes
     h.handle(blockHandle, 5);
   });
+
+/**
+ * An attribute definition (ATTDEF) from R2000 on: the text part as TEXT's, then its tag, field length (0), flags, and
+ * its prompt (from R2007 a lock bit and from R2010 a byte come before the prompt, which these releases do not have).
+ */
+const attdef = (v: number, handle: number, p: Place, at: Pt, height: number, turn: number, a: { tag: string; prompt: string; value: string; flags?: number }): Obj =>
+  entity(v, handle, ATTDEF, p, (d, h) => {
+    d.rc(0xf7);
+    d.rd(at.x);
+    d.rd(at.y);
+    d.bit(1);
+    d.bit(1);
+    d.rd(turn);
+    d.rd(height);
+    d.tv(a.value);
+    d.tv(a.tag);
+    d.bs(0);
+    d.rc(a.flags ?? 0);
+    d.tv(a.prompt);
+    h.handle(0, 5); // no style
+  });
+
+/** The objects above with three ATTDEFs: one in model space, one invisible (flag 1), and one in the block BOX, where it is a template. */
+function attdefObjects(v: number): Obj[] {
+  return [
+    ...objects(v),
+    attdef(v, 0x70, { mode: 2, layer: 0x11, colour: 5, weight: 31 }, { x: 30, y: 40 }, 2, 0, { tag: "TAG1", prompt: "Enter tag", value: "dflt" }),
+    attdef(v, 0x71, { mode: 2, layer: 0x10 }, { x: 30, y: 60 }, 2, 0, { tag: "HIDDEN", prompt: "Hidden", value: "x", flags: 1 }),
+    attdef(v, 0x72, { mode: 0, owner: 0x20, layer: 0x10 }, { x: 0, y: 0 }, 2, 0, { tag: "BLOCKTAG", prompt: "Block", value: "y" }),
+  ];
+}
 
 /** The object map: handles and places as steps from the last, a page of them, then an empty page. */
 function objectMap(places: readonly [number, number][]): Uint8Array {
@@ -603,6 +635,39 @@ for (const [label, bytes, release] of [
   const insertColour = release === "2000" ? 0x000000 : 0x123456;
   check(ci?.style.color === insertColour && ci.style.weight === 0.25, `${label}: the circle by block takes the insert's colour and weight`);
   check([...d.hiddenLayers].join() === "NOTES", `${label}: the layer that is off is hidden`);
+}
+
+// ---- ATTDEF: built R2000 and R2004 files; with DWG_SAMPLES, each DWG's ATTDEFs against its DXF twin ----
+// A model space ATTDEF is drawn as its tag (TAG1) at its place; an invisible one (flag 1) is not; the block's
+// ATTDEF is a template and is not drawn by its INSERT. dwgAttdefs gives each definition's block, tag, prompt,
+// default and flags as the DXF groups do (1, 2, 3, 70).
+const attdefKey = (block: string, pairs: readonly { code: number; value: string }[]): string => {
+  const get = (code: number): string => (pairs.find((p) => p.code === code)?.value ?? "").trim();
+  return JSON.stringify([block, get(2), get(3), get(1), Number(get(70) || 0)]);
+};
+for (const [label, release, bytes] of [
+  ["R2000", "2000", r2000(attdefObjects(1015))],
+  ["R2004", "2004", r2004(attdefObjects(1018))],
+] as const) {
+  let d: DwgDrawing;
+  try {
+    d = parseDwg(bytes);
+  } catch (e) {
+    check(false, `${label}: an ATTDEF file reads (${(e as Error).message})`);
+    continue;
+  }
+  const drawn = d.entities.filter((e) => e.type === "ATTDEF");
+  const tag = drawn[0];
+  check(d.release === release, `${label}: release ${release} read back`);
+  check(drawn.length === 1 && tag?.layer === "Notes" && tag.shape.kind === "text" && tag.shape.text === "TAG1" && nearPt(tag.shape.at, { x: 30, y: 40 }) && near(tag.shape.height, 2), `${label}: a model space ATTDEF is drawn once, as its tag TAG1 at 30,40 on Notes (${drawn.length} ATTDEF drawn)`);
+  check(JSON.stringify(d.unreadable) === "{}", `${label}: the ATTDEF file has nothing unreadable (${JSON.stringify(d.unreadable)})`);
+  const defs = dwgAttdefs(bytes).map((r) => attdefKey(r.block, r.pairs)).sort();
+  const want = [
+    attdefKey("", [{ code: 1, value: "dflt" }, { code: 2, value: "TAG1" }, { code: 3, value: "Enter tag" }, { code: 70, value: "0" }]),
+    attdefKey("", [{ code: 1, value: "x" }, { code: 2, value: "HIDDEN" }, { code: 3, value: "Hidden" }, { code: 70, value: "1" }]),
+    attdefKey("BOX", [{ code: 1, value: "y" }, { code: 2, value: "BLOCKTAG" }, { code: 3, value: "Block" }, { code: 70, value: "0" }]),
+  ].sort();
+  check(JSON.stringify(defs) === JSON.stringify(want), `${label}: the three definitions give their block, tag, prompt, default and flags (${defs.join(" ")})`);
 }
 
 // ---- text styles: a STYLE's width factor, oblique angle, font and fixed height reach its TEXT ---------
@@ -2151,6 +2216,58 @@ for (const v of [1012, 1014, 1015, 1018, 1021]) {
       }
     }
     check(twins > 0 && mismatches.length === 0, `DWG_SAMPLES: ${twins} header twins, ${compared} variables compared by name, all equal${mismatches.length ? ` (${mismatches.slice(0, 5).join("; ")})` : ""}`);
+  }
+}
+
+// ---- DWG_SAMPLES: the ATTDEFs of each R13-or-later DWG against its DXF twin's ----
+// Every DWG with an ATTDEF (block, tag, prompt, default and flags, as the DXF groups give them) must give the same
+// list as its twin, and the same drawn texts (ATTDEF and ATTRIB). Pre-R13 files are read by dwgOld.ts, not here.
+{
+  const root = process.env.DWG_SAMPLES;
+  if (root) {
+    const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      return statSync(p).isDirectory() ? walk(p) : /\.dwg$/i.test(n) ? [p] : [];
+    });
+    let files = 0;
+    let defsTotal = 0;
+    let drawnTotal = 0;
+    const bad: string[] = [];
+    for (const path of walk(root).sort()) {
+      const release = basename(dirname(path));
+      if (!/^AC10(1[2-9]|[23]\d)$/.test(release)) continue;
+      const twin = join(dirname(root), "dxf", release, basename(path).replace(/\.dwg$/i, ".dxf"));
+      if (!existsSync(twin)) continue;
+      const bytes = new Uint8Array(readFileSync(path));
+      const label = `${release}/${basename(path)}`;
+      let dwgDefs: ReturnType<typeof dwgAttdefs>;
+      let dwgDrawn: string[];
+      try {
+        dwgDefs = dwgAttdefs(bytes);
+        dwgDrawn = parseDwg(bytes).entities.filter((e) => (e.type === "ATTDEF" || e.type === "ATTRIB") && e.shape.kind === "text").map((e) => `${e.type}:${e.shape.kind === "text" ? e.shape.text.trim() : ""}`).sort();
+      } catch (e) {
+        bad.push(`${label} does not read (${(e as Error).message})`);
+        continue;
+      }
+      const src = dxfSource(readFileSync(twin, "utf8"));
+      const twinDefs = [
+        ...src.entities.filter((e) => e.type === "ATTDEF").map((e) => ({ block: "", pairs: e.pairs })),
+        ...[...src.blocks].flatMap(([n, b]) => b.entries.filter((e) => e.type === "ATTDEF").map((e) => ({ block: n.toUpperCase(), pairs: e.pairs }))),
+      ];
+      const twinDrawn = parseDxf(readFileSync(twin, "utf8")).entities.filter((e) => (e.type === "ATTDEF" || e.type === "ATTRIB") && e.shape.kind === "text").map((e) => `${e.type}:${e.shape.kind === "text" ? e.shape.text.trim() : ""}`).sort();
+      if (dwgDefs.length === 0 && twinDefs.length === 0) continue;
+      files++;
+      defsTotal += dwgDefs.length;
+      drawnTotal += dwgDrawn.length;
+      const a = dwgDefs.map((r) => attdefKey(r.block, r.pairs)).sort();
+      const b = twinDefs.map((r) => attdefKey(r.block, r.pairs)).sort();
+      const same = JSON.stringify(a) === JSON.stringify(b);
+      const sameDrawn = JSON.stringify(dwgDrawn) === JSON.stringify(twinDrawn);
+      console.log(`info  ${label}: ${a.length} ATTDEF records (twin ${b.length}), ${dwgDrawn.length} drawn attribute texts (twin ${twinDrawn.length})${same && sameDrawn ? "" : "  DIFFERENT"}`);
+      if (!same) bad.push(`${label} records: dwg ${a.join(" ")} dxf ${b.join(" ")}`);
+      if (!sameDrawn) bad.push(`${label} drawn: dwg ${dwgDrawn.join(" | ")} dxf ${twinDrawn.join(" | ")}`);
+    }
+    check(files > 0 && bad.length === 0, `DWG_SAMPLES: the ATTDEFs of ${files} R13-to-2018 DWG files with a DXF twin (${defsTotal} definitions, ${drawnTotal} drawn attribute texts) give the twin's block, tag, prompt, default and flags, and the same drawn texts${bad.length ? ` (${bad.slice(0, 3).join("; ")})` : ""}`);
   }
 }
 

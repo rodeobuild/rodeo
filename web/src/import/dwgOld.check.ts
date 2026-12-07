@@ -636,6 +636,10 @@ if (!samples) {
     const attribsOurs = parseDwgOld(bytes, folder).entities.filter((e) => e.type === "ATTRIB").map(attribKey);
     const attribsTwin = parseDxf(readFileSync(twin, "latin1")).entities.filter((e) => e.type === "ATTRIB").map(attribKey);
     check(JSON.stringify(attribsOurs) === JSON.stringify(attribsTwin), `${rel} attributes match the twin's (${attribsOurs.join(" ; ") || "none"} against ${attribsTwin.join(" ; ") || "none"})`);
+    // an attribute definition (ATTDEF) in model space draws as its tag, as the twin's does: its tag, height and position
+    const attdefsOurs = parseDwgOld(bytes, folder).entities.filter((e) => e.type === "ATTDEF").map(attribKey);
+    const attdefsTwin = parseDxf(readFileSync(twin, "latin1")).entities.filter((e) => e.type === "ATTDEF").map(attribKey);
+    check(JSON.stringify(attdefsOurs) === JSON.stringify(attdefsTwin), `${rel} attribute definitions match the twin's (${attdefsOurs.join(" ; ") || "none"} against ${attdefsTwin.join(" ; ") || "none"})`);
   }
   // a TEXT's turn is kept in radians, as an arc's angles are: ACEB10 (libredwg's R11 test file, no twin) turns its side-view labels a quarter turn each way
   const aceb = join(samples, "AC1009", "ACEB10.dwg");

@@ -354,6 +354,31 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   return Math.abs(a - b) <= tol;
 }
 
+// ---- ATTDEF: a model space definition is drawn as its tag; a block's is a template; SHAPE is left out ----
+// An ATTDEF in model space shows its tag (AutoCAD, BricsCAD and ezdxf do so), at its place. An invisible one (70 bit 1)
+// is not drawn. One inside a block is not drawn by its INSERT. One with no tag (a multi-line definition, whose tag is in
+// its MTEXT) is counted as left out. A SHAPE draws from a SHX file, which is not read, so it is counted as left out.
+{
+  const d = parseDxf(drawingOf([
+    [0, "ATTDEF"], [8, "0"], [10, "5"], [20, "6"], [30, "0"], [40, "2"], [1, "dflt"], [3, "Enter"], [2, "TAGX"], [70, "0"], [73, "0"], [74, "0"],
+    [0, "ATTDEF"], [8, "0"], [10, "9"], [20, "9"], [40, "2"], [1, "x"], [2, "HID"], [3, "p"], [70, "1"],
+    [0, "ATTDEF"], [8, "0"], [10, "1"], [20, "1"], [40, "2"], [1, "multi"], [3, "p"], [70, "0"],
+    [0, "INSERT"], [8, "0"], [2, "BK"], [10, "50"], [20, "0"],
+    [0, "SHAPE"], [8, "0"], [10, "1"], [20, "1"], [40, "1"], [2, "SHP"],
+  ], [
+    [0, "BLOCK"], [8, "0"], [2, "BK"], [10, "0"], [20, "0"], [70, "0"],
+    [0, "ATTDEF"], [8, "0"], [10, "0"], [20, "0"], [40, "1"], [1, "b"], [3, "p"], [2, "BLK"], [70, "0"],
+    [0, "LINE"], [8, "0"], [10, "0"], [20, "0"], [11, "1"], [21, "0"],
+    [0, "ENDBLK"],
+  ]));
+  const defs = d.entities.filter((e) => e.type === "ATTDEF");
+  const tag = defs[0];
+  check(defs.length === 1 && tag?.shape.kind === "text" && tag.shape.text === "TAGX" && near(tag.shape.at.x, 5) && near(tag.shape.at.y, 6) && near(tag.shape.height, 2), `a model space ATTDEF is drawn once, as its tag TAGX at 5,6 (${defs.length} drawn)`);
+  check(d.skipped.ATTDEF === 1, `the ATTDEF with no tag is counted as left out, and the invisible one is not drawn or counted (${JSON.stringify(d.skipped)})`);
+  check(d.entities.filter((e) => e.type === "LINE").length === 1, "the insert draws its block's line, not the block's ATTDEF");
+  check(d.skipped.SHAPE === 1 && d.entities.every((e) => e.type !== "SHAPE"), "a SHAPE is counted as left out and drawn as nothing");
+}
+
 // ---- text styles: a STYLE table's width factor, oblique angle, font and fixed height reach its TEXT ----
 
 {

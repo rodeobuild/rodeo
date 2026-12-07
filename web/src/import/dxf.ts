@@ -1779,7 +1779,7 @@ function takeKids(list: readonly Entry[], from: number, kind: string): { kids: E
 }
 
 /** Entities whose coordinates are in their object coordinate system (OCS), set by the extrusion 210/220/230. */
-const IN_OCS = new Set(["ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "TEXT", "ATTRIB", "INSERT", "SOLID", "TRACE", "DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION", "ACAD_TABLE", "HATCH"]);
+const IN_OCS = new Set(["ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "TEXT", "ATTRIB", "ATTDEF", "INSERT", "SOLID", "TRACE", "DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION", "ACAD_TABLE", "HATCH"]);
 
 /**
  * A LIGHT entity: its type (70: 1 distant, 2 point, 3 spot), layer, status (290), intensity (40), position (10) and target (11),
@@ -2011,6 +2011,17 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     case "ATTRIB":
       addText(w, m, e, layer, style);
       return;
+    case "ATTDEF":
+      // a definition in model or paper space is drawn as its tag (BricsCAD and TrueView do so, per ezdxf's notes), unless
+      // it is invisible (70 bit 1); one inside a block (depth above 0) is a template for its inserts, and draws nothing
+      if (place.depth !== 0 || (numOf(e, 70) & 1) !== 0) return;
+      // a multi-line definition has no tag here (its tag is in the MTEXT inside, which the DWG reader does not read): left out
+      if (!hasCode(e, 2)) {
+        skip(w, e.type);
+        return;
+      }
+      addText(w, m, { ...e, pairs: [...e.pairs.filter((p) => p.code !== 1), { code: 1, value: rawOf(e, 2) ?? "" }] }, layer, style);
+      return;
     case "HATCH":
       hatch(w, m, e, layer, style);
       return;
@@ -2036,8 +2047,7 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     case "LIGHT":
       light(w, place, e, layer);
       return;
-    // definitions and sequence markers, not objects of their own
-    case "ATTDEF":
+    // sequence markers and polyline vertices, not objects of their own
     case "VERTEX":
     case "SEQEND":
     case "BLOCK":
@@ -2663,7 +2673,7 @@ function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): 
   const text = textCodes(rawOf(e, 1) ?? "");
   const h = numOf(e, 72);
   // an attribute's vertical justification is group 74, as its 73 is the field length
-  const v = numOf(e, e.type === "ATTRIB" ? 74 : 73);
+  const v = numOf(e, e.type === "ATTRIB" || e.type === "ATTDEF" ? 74 : 73);
   // justified text is placed by its alignment point (11/21), otherwise by the insertion point (10/20)
   const at = h !== 0 || v !== 0 ? (pointOf(e, 11) ?? pointOf(e, 10)) : pointOf(e, 10);
   const rotation = numOf(e, 50);
@@ -3077,7 +3087,7 @@ function lwVertices(e: Entry, widths = false): Vertex[] {
 // ---- geometry in file units ----------------------------------------------------------
 
 /** Entities whose OCS points all lie at one elevation (z), which moves them in plan when the OCS is tilted. */
-const OCS_ELEVATION = new Set(["ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "TEXT", "ATTRIB", "INSERT", "SOLID", "TRACE", "HATCH"]);
+const OCS_ELEVATION = new Set(["ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "TEXT", "ATTRIB", "ATTDEF", "INSERT", "SOLID", "TRACE", "HATCH"]);
 
 /**
  * An entity's elevation in its OCS: 38 when it gives one (LWPOLYLINE, and old files' entity elevation),

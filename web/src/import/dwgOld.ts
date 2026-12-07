@@ -39,6 +39,7 @@ const T_SOLID = 11;
 const T_BLOCK = 12;
 const T_ENDBLK = 13;
 const T_INSERT = 14;
+const T_ATTDEF = 15;
 const T_ATTRIB = 16;
 const T_JUMP = 18;
 const T_DIMENSION = 23;
@@ -456,6 +457,24 @@ function decode(ctx: Ctx, at: number, type: number): { entries: Entry[]; mesh?: 
   ];
   const num = (code: number, v: number): Pair => ({ code, value: String(v) });
   const deg = 180 / Math.PI;
+  // the optional fields an ATTRIB or ATTDEF carries after its flags, each when its bit of the options is set (one bit
+  // higher than TEXT's): the turn, width, slant, style, generation, horizontal alignment, alignment point, extrusion
+  // and vertical alignment (DXF 74, as an attribute's is)
+  const attributeTail = (pairs: Pair[]): void => {
+    if (c.opts & 2) pairs.push(num(50, r.f64() * deg));
+    if (c.opts & 4) pairs.push(num(41, r.f64()));
+    if (c.opts & 8) pairs.push(num(51, r.f64() * deg));
+    if (c.opts & 16) {
+      const index = r.u8();
+      if (index < ctx.styleNames.length) pairs.push({ code: 7, value: ctx.styleNames[index] });
+    }
+    if (c.opts & 32) r.u8(); // the generation flags
+    if (c.opts & 64) pairs.push(num(72, r.u8()));
+    const align = c.opts & 128 ? r.pt2() : null;
+    if (c.opts & 256) r.skip(24); // the extrusion, not kept
+    if (c.opts & 512) pairs.push(num(74, r.u8()));
+    if (align) pairs.push({ code: 11, value: String(align.x) }, { code: 21, value: String(align.y) }, num(31, c.elev));
+  };
 
   switch (type) {
     case T_LINE: {
@@ -565,20 +584,22 @@ function decode(ctx: Ctx, at: number, type: number): { entries: Entry[]; mesh?: 
       const value = r.tv();
       r.tv(); // the tag
       const pairs: Pair[] = [...xyz(ins, c.elev, 10), num(40, height), { code: 1, value }, num(70, r.u8())];
-      if (c.opts & 2) pairs.push(num(50, r.f64() * deg));
-      if (c.opts & 4) pairs.push(num(41, r.f64()));
-      if (c.opts & 8) pairs.push(num(51, r.f64() * deg));
-      if (c.opts & 16) {
-        const index = r.u8();
-        if (index < ctx.styleNames.length) pairs.push({ code: 7, value: ctx.styleNames[index] });
-      }
-      if (c.opts & 32) r.u8(); // the generation flags
-      if (c.opts & 64) pairs.push(num(72, r.u8()));
-      const align = c.opts & 128 ? r.pt2() : null;
-      if (c.opts & 256) r.skip(24); // the extrusion, not kept
-      if (c.opts & 512) pairs.push(num(74, r.u8()));
-      if (align) pairs.push({ code: 11, value: String(align.x) }, { code: 21, value: String(align.y) }, num(31, c.elev));
+      attributeTail(pairs);
       return one("ATTRIB", pairs);
+    }
+    case T_ATTDEF: {
+      // an attribute definition: as ATTRIB with the prompt between the default value and the tag (libredwg's R11
+      // ATTDEF): the position, the height, the default value (1), the prompt (3), the tag (2), the flags (70: 1
+      // invisible), then the same optional fields. As the DXF reader does, one in model or paper space draws as its
+      // tag and one in a block is the block's template, not drawn
+      const ins = r.pt2();
+      const height = r.f64();
+      const value = r.tv();
+      const prompt = r.tv();
+      const tag = r.tv();
+      const pairs: Pair[] = [...xyz(ins, c.elev, 10), num(40, height), { code: 1, value }, { code: 3, value: prompt }, { code: 2, value: tag }, num(70, r.u8())];
+      attributeTail(pairs);
+      return one("ATTDEF", pairs);
     }
     case T_POLYLINE: {
       const flags = c.opts & 1 ? r.u8() : 0;
