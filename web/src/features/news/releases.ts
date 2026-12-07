@@ -180,6 +180,7 @@ export const RELEASES: readonly Release[] = [
 - IFC-XML (.ifcxml) and IFC-JSON (.ifcjson) files open and import, where IFC-XML was refused before: buildingSMART's, GeometryGym's and the ifcJSON converters' layouts are read.
 - STEP AP242 fits read as a drawing writes them (G6), and a validation property given on a drawn callout goes on the part its tolerance or dimension is on.
 - Each STEP AP242 saved view shows only its own PMI: every annotation comes in on a class for the views that show it, and opening a view hides the others.
+- DXF and DWG PDF underlays are drawn in place when the PDF comes with the drawing: the page at its place, scale and angle, cut to its clip and faded by its fade.
 - DXF and DWG pictures that are turned, or clipped to a shape that isn't a rectangle, come in at their angle and cut to their clip, where they were an outline or the whole picture.
 - Blender curves with a custom bevel profile, or bevelled by another curve object, come in as their solids, as Blender shapes them; before, the profile ones were left out and the others came in as their line.
 - Rhino objects with a box, cylinder or planar texture mapping, such as a SubD or a mesh with no texture coordinates of its own, come in textured as Rhino lays the picture, where only a sphere mapping was applied before.

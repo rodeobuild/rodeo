@@ -45,7 +45,8 @@ import { addGradientFilled } from "./buildingWrite.ts";
 import { lineStyles } from "./lineStyles.ts";
 import { showLoading } from "./loading.ts";
 import { showDialog } from "./menubar.ts";
-import { colorMatcher, fillShapes } from "./pdfImport.ts";
+import { colorMatcher, commitPage, fillShapes } from "./pdfImport.ts";
+import { pdfFilesIn, underlayPages, type PlacedUnderlay } from "./underlayPages.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -214,7 +215,7 @@ export async function importDwgBytes(bytes: Uint8Array, name: string, scene: Sce
   const drawing = await readDwg(bytes, name, images);
   if (!drawing) return;
   const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs, images), options);
-  if (read) await placeDwg(await withSolids(read.drawing, name), bytes, name, scene, view, read.missing);
+  if (read) await placeDwg(await withSolids(read.drawing, name), bytes, name, scene, view, read.missing, options.siblings);
 }
 
 /**
@@ -232,7 +233,7 @@ export async function openDwgBytes(bytes: Uint8Array, name: string, fresh: () =>
   const before = store.session;
   await fresh();
   if (!store.session || store.session === before) return;
-  if (readyToImport(binaryKind(name))) await placeDwg(meshed, bytes, name, scene, view, read.missing);
+  if (readyToImport(binaryKind(name))) await placeDwg(meshed, bytes, name, scene, view, read.missing, options.siblings);
 }
 
 /** A DWG file's bytes read, or null when they cannot be (and a toast says why). */
@@ -247,18 +248,19 @@ async function readDwg(bytes: Uint8Array, name: string, images?: ReadonlyMap<str
   }
 }
 
-async function placeDwg(drawing: DwgDrawing, bytes: Uint8Array, name: string, scene: Scene, view: View, missing: readonly string[]): Promise<void> {
+async function placeDwg(drawing: DwgDrawing, bytes: Uint8Array, name: string, scene: Scene, view: View, missing: readonly string[], siblings?: readonly File[]): Promise<void> {
   // a sheet with nothing in model space is read from its paper space, and the toast says so
   const from = drawing.space === "paper" ? " from its paper space" : "";
   // the pictures it shows (an SVG's images, given beside it or inside it)
   const pictures = await fitPictures(drawing, await decodePictures(drawing));
   const views = await namedViewsOf(drawing);
-  if (await whileShown(name, bytes.length, () => placeDrawing(drawing, name, `Import ${binaryKind(name)}`, scene, view, from, missing, pictures, views))) fileIn(bytes, name);
+  const placed = await placedUnderlays(drawing, siblings);
+  if (await whileShown(name, bytes.length, () => placeDrawing(withoutOutlines(drawing, placed), name, `Import ${binaryKind(name)}`, scene, view, from, missing, pictures, views, null, placed))) fileIn(bytes, name);
   if (drawing.missingImages?.length) {
     const n = drawing.missingImages.length;
     toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the ${binaryKind(name)} together with ${drawing.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
   }
-  underlayNote(drawing);
+  underlayNote(drawing, placed);
 }
 
 /** What saves a drawing's named views (a DXF's VIEW table) as saved views, loaded only when it has some. */
@@ -317,12 +319,13 @@ async function importDxfText(file: Blob, text: string[], name: string, scene: Sc
   const meshed = await withSolids(read.drawing, name);
   const pictures = await fitPictures(meshed, await decodePictures(meshed));
   const views = await namedViewsOf(meshed);
-  if (await whileShown(name, file.size, () => placeDrawing(meshed, name, "Import DXF", scene, view, "", read.missing, pictures, views))) fileIn(file, name);
+  const placed = await placedUnderlays(meshed, options.siblings);
+  if (await whileShown(name, file.size, () => placeDrawing(withoutOutlines(meshed, placed), name, "Import DXF", scene, view, "", read.missing, pictures, views, null, placed))) fileIn(file, name);
   if (meshed.missingImages?.length) {
     const n = meshed.missingImages.length;
     toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the DXF together with ${meshed.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
   }
-  underlayNote(meshed);
+  underlayNote(meshed, placed);
 }
 
 /** The pictures among `files`, by upper-case base name, as the DXF reader looks an IMAGE's file up. */
@@ -464,6 +467,7 @@ function placeDrawing(
   pictures: ReadonlyMap<DxfShape, Picture> = new Map(),
   namedViews: (() => number) | null = null,
   onSheet: string | null = null,
+  underlays: readonly PlacedUnderlay[] = [],
 ): boolean {
   const session = store.session;
   // the picker is open while the user chooses, so the layer is read again here; a layout's paper goes on its sheet instead
@@ -670,7 +674,22 @@ function placeDrawing(
       // a group that holds plan drawing shows only that in Top/Plan, as a hybrid does, so the 3D surfaces
       // go in a group of their own beside the 2D objects' and are seen from above in plan too
       const groups = [ids, meshIds].filter((list) => list.length > 0).map((list) => (list.length < 2 ? list[0] : s.groupObjects(list)));
-      return { count: ids.length + meshIds.length, hidden: hiddenCount, groups };
+      // each PDF underlay's page goes on the class of its underlay's layer, grouped on its own
+      const pageIds: string[] = [];
+      for (const u of underlays) {
+        let cls: number;
+        try {
+          cls = classOf(u.frame.layer);
+        } catch {
+          cls = store.activeClassIndex;
+        }
+        const made = commitPage(s, layerId, u.shapes, () => cls, u.k / 25.4 / layerScale);
+        if (made.length === 0) continue;
+        if (drawing.hiddenLayers.has(u.frame.layer.toUpperCase())) hiddenCount += made.length;
+        pageIds.push(...made);
+        groups.push(made.length < 2 ? made[0] : s.groupObjects(made));
+      }
+      return { count: ids.length + meshIds.length + pageIds.length, hidden: hiddenCount, groups };
     }),
   );
   if (!r) return false;
@@ -829,10 +848,30 @@ function missingXrefs(drawing: DxfDrawing, sources: ReadonlyMap<string, XrefSour
   return [...names.values()];
 }
 
-/** PDF underlays are drawn as their clip outlines only: says so, naming the PDFs to import for their pages. */
-function underlayNote(drawing: DxfDrawing): void {
-  const files = (drawing.underlays ?? []).map((f) => f.split(/[\\/]/).pop() ?? f);
+/** The PDF underlays of a drawing whose page can be drawn: the PDFs dropped with it, read and made into shapes. */
+async function placedUnderlays(drawing: DxfDrawing, siblings: readonly File[] | undefined): Promise<PlacedUnderlay[]> {
+  if (!drawing.underlayFrames?.length) return [];
+  const session = store.session;
+  return underlayPages(drawing, pdfFilesIn(siblings), drawing.mmPerUnit, { text: session?.canAdd("text") ?? false, pictures: session?.canAdd("image") ?? false });
+}
+
+/** The drawing without the clip outlines of the underlays whose pages are drawn (the pages take their place). */
+function withoutOutlines<T extends DxfDrawing>(drawing: T, placed: readonly PlacedUnderlay[]): T {
+  if (placed.length === 0) return drawing;
+  const outlines = new Set(placed.map((p) => p.frame.outline).filter((o) => o !== null));
+  const skipped = { ...drawing.skipped, PDFUNDERLAY: Math.max(0, (drawing.skipped.PDFUNDERLAY ?? 0) - placed.length) };
+  return { ...drawing, entities: drawing.entities.filter((e) => !outlines.has(e.shape)), skipped };
+}
+
+/**
+ * PDF underlays are drawn in place when their PDF came with the drawing (placed); the rest stay as their clip
+ * outlines, and the note names the PDFs to open with the drawing for their pages.
+ */
+function underlayNote(drawing: DxfDrawing, placed: readonly PlacedUnderlay[]): void {
+  if (placed.length > 0) toast(`${placed.length === 1 ? "A PDF underlay's page is" : `${placed.length} PDF underlay pages are`} drawn in place.`, "info");
+  const done = new Set(placed.map((p) => (p.frame.file.split(/[\\/]/).pop() ?? p.frame.file).toUpperCase()));
+  const files = [...new Set((drawing.underlays ?? []).map((f) => f.split(/[\\/]/).pop() ?? f))].filter((f) => /\.pdf$/i.test(f) && !done.has(f.toUpperCase()));
   if (files.length === 0) return;
   const one = files.length === 1;
-  toast(`${one ? "A PDF underlay is drawn as its outline" : `${files.length} PDF underlays are drawn as outlines`}: import ${files.join(", ")} to see ${one ? "its page" : "their pages"}.`, "info");
+  toast(`${one ? "A PDF underlay is drawn as its outline" : `${files.length} PDF underlays are drawn as outlines`}: open ${files.join(", ")} with the drawing to see ${one ? "its page" : "their pages"}.`, "info");
 }

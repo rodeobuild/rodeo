@@ -281,6 +281,30 @@ export interface DxfSolid {
   readonly data: Uint8Array;
 }
 
+/**
+ * A PDF underlay's placement: one page of its PDF file, whose points (y up, 72 to the underlay's unit) go to file units
+ * by `origin` (the page's lower left corner, which the insertion point is), `ex` (one underlay unit along the page's
+ * x, with the scales and the turn in it) and `ey` (along its y). `clip` is the clip boundary in underlay units from
+ * the origin, unscaled and unturned, when clipping is on (null for none). `upright` is false when the underlay's
+ * normal is not +Z, which a plan can't show in place. `outline` is the clip outline the reader already draws, the
+ * entity the importer takes out when the page itself is drawn.
+ */
+export interface DxfUnderlayFrame {
+  /** the PDF file name the underlay names (its definition's file, as the drawing gives it) */
+  readonly file: string;
+  /** the page the underlay names (its definition's name, "1" for the first page), or "" */
+  readonly page: string;
+  readonly layer: string;
+  readonly origin: Pt;
+  readonly ex: Pt;
+  readonly ey: Pt;
+  readonly clip: readonly Pt[] | null;
+  /** the fade, 0 to 80 (group 282): the page is drawn this much paler */
+  readonly fade: number;
+  readonly upright: boolean;
+  readonly outline: DxfShape | null;
+}
+
 export interface DxfDrawing {
   readonly entities: readonly DxfEntity[];
   /** the 3D surfaces, in file units (empty when there are none) */
@@ -301,6 +325,8 @@ export interface DxfDrawing {
   readonly missingImages?: readonly string[];
   /** the PDF files of PDF underlays: each underlay's page is not drawn, only its clip outline, which is on the file's name here */
   readonly underlays?: readonly string[];
+  /** each PDF underlay's page frame (see DxfUnderlayFrame), in file order; absent when there are none */
+  readonly underlayFrames?: readonly DxfUnderlayFrame[];
   /** every TABLES record with extended data (XDATA), in file order; absent when there are none (see DxfTableRecord) */
   readonly tableRecords?: readonly DxfTableRecord[];
   /** the GROUP objects of the drawing, each with the indices of its members in `entities` (empty when there are none) */
@@ -568,6 +594,8 @@ export interface Walk {
   readonly missing: Set<string>;
   /** the PDF file names of PDF underlays, whose pages Rodeo does not draw (their clip outlines are drawn) */
   readonly underlays: Set<string>;
+  /** the page frames of the PDF underlays, in file order */
+  readonly underlayFrames: DxfUnderlayFrame[];
   /** the xrefs being drawn, outermost first: an xref is not drawn inside itself */
   readonly open: string[];
   /** the layers of xrefs that are off or frozen, by upper-case name */
@@ -715,7 +743,7 @@ function walkOf(
   sources: ReadonlyMap<string, XrefSource>,
   images: ReadonlyMap<string, Uint8Array>,
 ): Walk {
-  return { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, images, missing: new Set(), underlays: new Set(), open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null, current: null, lights: [] };
+  return { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, images, missing: new Set(), underlays: new Set(), underlayFrames: [], open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null, current: null, lights: [] };
 }
 
 /** The drawing a walk made: its entities, meshes, solids and counts, in millimetres at `mmPerUnit`. */
@@ -742,6 +770,7 @@ function finishOf(
     xrefs: xrefs.map((x) => ({ name: x.name, path: x.path, overlay: x.overlay, found: sources.has(x.name.toUpperCase()) })),
     missingImages: [...w.missing],
     underlays: [...w.underlays],
+    ...(w.underlayFrames.length > 0 ? { underlayFrames: w.underlayFrames } : {}),
     groups,
     lights: [...w.lights, ...(objects.sun ?? [])],
     ...(tables.records && tables.records.length > 0 ? { tableRecords: tables.records } : {}),
@@ -2935,26 +2964,47 @@ function pairPoints(e: Entry): Pt[] {
 }
 
 /**
- * A PDF underlay (PDFUNDERLAY): one page of a PDF file, which Rodeo does not draw, so only its outline is drawn: its
- * clip boundary (11 and 21, scaled by 41 and 42 and turned by 50 about its insertion point 10) when clipping is on
- * (280 bit 1). With clipping off the page's size is not in the file, so nothing is drawn. The file name (group 1, from
- * its PDFDEFINITION) goes to `underlays`, and the underlay counts as skipped, as an IMAGE without its picture does.
+ * A PDF underlay (PDFUNDERLAY): one page of a PDF file. Its frame (insertion point 10, scales 41 and 42, turn 50,
+ * normal 210 to 230, fade 282, clip boundary 11 and 21 when clipping is on, 280 bit 1) goes to `underlayFrames`,
+ * for the importer to draw the page when its PDF comes with the drawing; here only its clip outline is drawn (with
+ * clipping off the page's size is not in the file, so nothing is). The file name (group 1, from its PDFDEFINITION)
+ * goes to `underlays`, and the underlay counts as skipped until its page is drawn, as an IMAGE without its picture does.
  */
 function underlay(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   const file = (rawOf(e, 1) ?? "").trim();
   if (file !== "") w.underlays.add(file);
   skip(w, e.type);
   const at = pointOf(e, 10);
-  const clip = at && (numOf(e, 280, 0) & 1) !== 0 ? pairPoints(e) : [];
-  if (!at || clip.length < 3) return;
+  if (!at) return;
+  const clip = (numOf(e, 280, 0) & 1) !== 0 ? pairPoints(e) : [];
   const sx = numOf(e, 41, 1);
   const sy = numOf(e, 42, 1);
   const turn = (numOf(e, 50, 0) * Math.PI) / 180;
   const c = Math.cos(turn);
   const sn = Math.sin(turn);
-  const world = clip.map((p) => ({ x: at.x + c * p.x * sx - sn * p.y * sy, y: at.y + sn * p.x * sx + c * p.y * sy }));
-  const shape = polylineShape(m, world, true);
-  if (shape) w.entities.push({ type: e.type, layer, shape, style, ...idsOf(w.current) });
+  // the page's axes in file units: x along the turned, scaled x axis and y along the turned, scaled y axis, then the block's transform
+  const origin = applyPt(m, at);
+  const ex = applyVec(m, { x: c * sx, y: sn * sx });
+  const ey = applyVec(m, { x: -sn * sy, y: c * sy });
+  const upright = Math.abs(numOf(e, 210, 0)) < 1e-9 && Math.abs(numOf(e, 220, 0)) < 1e-9 && numOf(e, 230, 1) > 0;
+  let outline: DxfShape | null = null;
+  if (clip.length >= 3) {
+    const world = clip.map((p) => ({ x: at.x + c * p.x * sx - sn * p.y * sy, y: at.y + sn * p.x * sx + c * p.y * sy }));
+    outline = polylineShape(m, world, true);
+    if (outline) w.entities.push({ type: e.type, layer, shape: outline, style, ...idsOf(w.current) });
+  }
+  w.underlayFrames.push({
+    file,
+    page: (rawOf(e, 2) ?? "").trim(),
+    layer,
+    origin,
+    ex,
+    ey,
+    clip: clip.length >= 3 ? clip : null,
+    fade: numOf(e, 282, 0),
+    upright,
+    outline,
+  });
 }
 
 /**

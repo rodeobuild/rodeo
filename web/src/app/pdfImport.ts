@@ -8,14 +8,14 @@
 // its layers (optional content) become classes and its dashes line types. File > Import > Import Metafile…
 // (emfImport.ts) places what it reads the same way.
 
-import type { Attributes, EditSession, NewShape, Pt, TextStyle } from "../core/index.ts";
+import type { Attributes, EditSession, Pt, TextStyle } from "../core/index.ts";
 import { paperDashes } from "../import/dxf.ts";
-import { MAX_NESTED_SUBPATHS, openPdf, opacityPercent, type PdfColor, type PdfFile, type PdfPage, type PdfPicture } from "../import/pdf.ts";
-import { gradientFills, pendingGradient, type PendingGradient } from "../import/pdfGradient.ts";
+import { MAX_NESTED_SUBPATHS, openPdf, type PdfColor, type PdfFile, type PdfPage } from "../import/pdf.ts";
+import { pageShapes, pdfHex, type PageShapes } from "../import/pdfPage.ts";
+import { gradientFills } from "../import/pdfGradient.ts";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { fileIn } from "./ext.ts";
 import { h, nextPaint } from "./dom.ts";
-import type { Picture } from "./images.ts";
 import { lineTypePreviews } from "./lineTypeEditor.ts";
 import { showDialog } from "./menubar.ts";
 import type { Scene } from "./scene.ts";
@@ -25,10 +25,10 @@ import { joinHoles } from "./surfaces.ts";
 import { errorMessage, toast } from "./toast.ts";
 import type { View } from "./view.ts";
 
+/** "#rrggbb" for a PDF colour, as the page import and the underlays use it. */
+export { pdfHex };
+
 const MM_PER_POINT = 25.4 / 72;
-const MILS_PER_POINT = 1000 / 72;
-/** the thinnest pen a PDF line gets, mils (a width of 0 is the device's thinnest line) */
-const MIN_WEIGHT = 2;
 
 /** True when there is a drawing and an active layer to import a `noun` ("PDF") into; otherwise says why. */
 export function ready(noun = "PDF"): boolean {
@@ -176,11 +176,6 @@ export function askPage(pages: number, scale: number, title: string, note: strin
 /** Most colours one placed page adds to the drawing's colour table; past it, its colours are rounded to fewer levels. */
 export const MAX_PDF_COLORS = 4096;
 
-/** "#rrggbb" for a PDF colour (channels 0..1). */
-export function pdfHex(c: PdfColor): string {
-  return "#" + [c.r, c.g, c.b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0")).join("");
-}
-
 /**
  * Colours ("#rrggbb") as they are, or, when there are more than `max` different ones (a page of gradient
  * bands), each channel rounded to steps of 2, 4, 8… levels until no more than `max` are left. Same order and length.
@@ -242,21 +237,6 @@ function inside(p: Pt, ring: readonly Pt[]): boolean {
   return on;
 }
 
-/** The points without repeats, and without the closing point a closed ring repeats. */
-function tidy(pts: readonly Pt[], closed: boolean): Pt[] {
-  const out: Pt[] = [];
-  for (const p of pts) {
-    const q = out[out.length - 1];
-    if (!q || Math.abs(q.x - p.x) > 1e-9 || Math.abs(q.y - p.y) > 1e-9) out.push(p);
-  }
-  if (closed && out.length > 2) {
-    const a = out[0];
-    const z = out[out.length - 1];
-    if (Math.abs(a.x - z.x) < 1e-9 && Math.abs(a.y - z.y) < 1e-9) out.pop();
-  }
-  return out;
-}
-
 /**
  * A point inside a ring, off its outline: the middle of the first span a line across its middle height has inside it.
  * A ring's first corner can lie on an outline it shares (a band cut to the same clip as the shape holding it), so
@@ -315,113 +295,17 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
   const k = MM_PER_POINT * choice.scale;
   const ox = view.cx - (page.width * k) / 2;
   const oy = view.cy - (page.height * k) / 2;
-  const world = (p: Pt): Pt => ({ x: ox + p.x * k, y: oy + p.y * k });
-  // each colour is a slot in `colors` until the drawing's colour table takes them all in the undo step
-  const colors: string[] = [];
-  const slots = new Map<string, number>();
-  const colorOf = (c: PdfColor): number => {
-    const css = pdfHex(c);
-    let i = slots.get(css);
-    if (i === undefined) {
-      i = colors.length;
-      colors.push(css);
-      slots.set(css, i);
-    }
-    return i;
-  };
-  const placed = choice.lines && session.canAdd("image") ? await pictureShapes(page.pictures, world) : [];
-  const shapes: NewShape[] = [];
-  const attrs: (Partial<Attributes> | undefined)[] = [];
-  // the PDF layer each shape is drawn in, and the dashes its pen draws with
-  const layers: (string | undefined)[] = [];
-  const dashes: (readonly number[] | undefined)[] = [];
-  // the gradient fill each shape has, when it has one
-  const grads: (PendingGradient | undefined)[] = [];
-  // the face, bold and italic each text takes, by its place in `shapes` (texts whose reader knows them)
-  const faces = new Map<number, TextStyle>();
-  const add = (shape: NewShape, a: Partial<Attributes> | undefined, layer?: string, dash?: readonly number[], grad?: PendingGradient): void => {
-    shapes.push(shape);
-    attrs.push(a);
-    layers.push(layer);
-    dashes.push(dash);
-    grads.push(grad);
-  };
-  // each picture goes in where the page paints it among the line work, so a white band painted
-  // before a logo stays beneath it; text goes on top of both
-  let nextPicture = 0;
-  // a see-through picture's opacity, by its place among the shapes: an image takes it on its layer record
-  const seeThrough = new Map<number, number>();
-  const picturesTo = (over: number): void => {
-    for (; nextPicture < placed.length && placed[nextPicture].over <= over; nextPicture++) {
-      const p = placed[nextPicture];
-      if (p.opacity !== undefined) seeThrough.set(shapes.length, opacityPercent(p.opacity));
-      add(p.shape, undefined, p.layer);
-    }
-  };
-  const noPen: Partial<Attributes> = { lineStyle: 0 };
-  const noFill: Partial<Attributes> = { fillPattern: 0 };
-
-  if (choice.lines) {
-    for (const [i, path] of page.paths.entries()) {
-      picturesTo(i);
-      const pen: Partial<Attributes> = path.stroke
-        ? { lineStyle: 2, lineWeight: Math.max(MIN_WEIGHT, Math.round(path.width * MILS_PER_POINT)), penFore: colorOf(path.stroke), penOpacity: opacityPercent(path.strokeOpacity) }
-        : noPen;
-      const fill: Partial<Attributes> = path.fill ? { fillPattern: 1, fillFore: colorOf(path.fill), fillBack: colorOf(path.fill), fillOpacity: opacityPercent(path.fillOpacity) } : noFill;
-      const dash = path.stroke && path.dashes.length > 0 ? path.dashes : undefined;
-      // a gradient fill keeps the shape's middle colour in `fill` and takes its gradient in the batch below
-      const grad = path.gradient ? pendingGradient(path.gradient, world) : undefined;
-      const strokes = (): void => {
-        for (const s of path.subpaths) {
-          const pts = tidy(s.points.map(world), s.closed);
-          if (pts.length === 2 && !s.closed) add({ kind: "line", a: pts[0], b: pts[1] }, { ...pen, ...noFill }, path.layer, dash);
-          else if (pts.length >= 2) add({ kind: "polygon", points: pts, closed: s.closed && pts.length >= 3 }, { ...pen, ...noFill }, path.layer, dash);
-        }
-      };
-      if (!path.fill) {
-        strokes();
-        continue;
-      }
-      const rings = path.subpaths.map((s) => tidy(s.points.map(world), true)).filter((r) => r.length >= 3);
-      const polys = fillShapes(rings);
-      // a pen would draw the cuts that join a hole to its outline, so holed fills take their outlines apart
-      const holed = path.stroke !== null && polys.some((p) => p.holes);
-      for (const p of polys) add({ kind: "polygon", points: p.points, closed: true }, holed ? { ...noPen, ...fill } : { ...pen, ...fill }, path.layer, holed ? undefined : dash, grad);
-      if (holed) strokes();
-    }
-    picturesTo(Infinity);
-  }
-  if (choice.text && session.canAdd("text")) {
-    for (const t of page.texts) {
-      const text = t.text.trim();
-      if (!text) continue;
-      const lead = t.text.length - t.text.trimStart().length;
-      // leading spaces move the start along the baseline
-      const shift = lead * 0.25 * t.size;
-      const u = { x: Math.cos((t.angle * Math.PI) / 180), y: Math.sin((t.angle * Math.PI) / 180) };
-      if (t.face || t.bold || t.italic) faces.set(shapes.length, { ...(t.face ? { font: t.face } : {}), ...(t.bold ? { bold: true } : {}), ...(t.italic ? { italic: true } : {}) });
-      add(
-        {
-          kind: "text",
-          at: world({ x: t.at.x + u.x * shift, y: t.at.y + u.y * shift }),
-          text,
-          height: t.size * k,
-          hAlign: 1,
-          vAlign: 2,
-          angle: Math.round(t.angle * 100) / 100,
-        },
-        { penFore: colorOf(t.color), penOpacity: opacityPercent(t.opacity), ...noFill },
-        t.layer,
-      );
-    }
-  }
-
-  // pictures not placed: none of them when only text comes in, or the drawing has no image to copy settings from
-  const skipped: Record<string, number> = { ...page.skipped };
-  if (page.pictures.length > placed.length) skipped.pictures = page.pictures.length - placed.length;
-  const left = Object.entries(skipped).filter(([, n]) => n > 0);
+  const placed = await pageShapes(page, {
+    world: (p: Pt): Pt => ({ x: ox + p.x * k, y: oy + p.y * k }),
+    k,
+    lines: choice.lines,
+    text: choice.text && session.canAdd("text"),
+    pictures: choice.lines && session.canAdd("image"),
+    fillRings: fillShapes,
+  });
+  const left = Object.entries(placed.skipped).filter(([, n]) => n > 0);
   const leftOut = left.length ? `; left out ${left.map(([kind, n]) => `${n} ${kind}`).join(", ")}` : "";
-  if (shapes.length === 0) {
+  if (placed.shapes.length === 0) {
     toast(`Nothing to import in ${source}${leftOut}.`, "info");
     return;
   }
@@ -430,40 +314,50 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
   const r = attempt(command, (s) =>
     s.batch(() => {
       const classOf = pdfClasses(s);
-      const styleOf = pdfLineStyles(s, paperInchesPerPoint);
-      const classes = layers.map((l) => (l === undefined ? store.activeClassIndex : classOf(l)));
-      // the page's colours exactly, added to the drawing's colour table as Vectorworks adds an imported colour
-      const coarse = colorBudget(colors, MAX_PDF_COLORS);
-      const unique = [...new Set(coarse)];
-      const added = s.addColors(unique);
-      const index = coarse.map((c) => added[unique.indexOf(c)]);
-      const looks = attrs.map((a, i) => {
-        if (!a) return a;
-        const d = dashes[i];
-        const c: Partial<Attributes> = { ...a };
-        if (c.penFore !== undefined) c.penFore = index[c.penFore];
-        if (c.fillFore !== undefined) c.fillFore = index[c.fillFore];
-        if (c.fillBack !== undefined) c.fillBack = index[c.fillBack];
-        return d ? { ...c, lineStyle: styleOf(d) } : c;
-      });
-      const ids = s.addObjects(layerId, shapes, classes, looks);
-      gradientFills(s, ids, grads);
-      textFaces(s, ids, faces);
-      for (const pct of new Set(seeThrough.values())) setLayerProps(s, [...seeThrough].filter(([, v]) => v === pct).map(([k]) => ids[k]), { opacity: pct });
+      const ids = commitPage(s, layerId, placed, (layer) => (layer === undefined ? store.activeClassIndex : classOf(layer)), paperInchesPerPoint);
       return ids.length < 2 ? ids[0] : s.groupObjects(ids);
     }),
   );
   if (!r) return;
   setEditGroup(null, [r.value]);
   zoomToSelection(scene, view);
-  const objects = shapes.length - placed.length;
+  const objects = placed.shapes.length - placed.pictures;
   const made = [
     objects > 0 ? `${objects} ${objects === 1 ? "object" : "objects"}` : "",
-    placed.length > 0 ? `${placed.length} ${placed.length === 1 ? "picture" : "pictures"}` : "",
+    placed.pictures > 0 ? `${placed.pictures} ${placed.pictures === 1 ? "picture" : "pictures"}` : "",
   ].filter((s) => s !== "");
   const inLayers = page.layers.length > 0 ? ` in ${page.layers.length} ${page.layers.length === 1 ? "layer" : "layers"}` : "";
   const notes = page.notes.length > 0 ? ` ${page.notes.join(" ")}` : "";
   toast(`Imported ${source}: ${made.join(" and ")}${inLayers}${leftOut}.${notes}`, "info");
+}
+
+/**
+ * Puts a placed page's shapes into the drawing as one add: each on the class `classFor` gives its PDF layer
+ * (undefined when it has none), with its colours added to the drawing's colour table, its gradients, texts'
+ * faces and see-through opacities set. Returns the objects' ids in the shapes' order.
+ */
+export function commitPage(s: EditSession, layerId: string, page: PageShapes, classFor: (layer: string | undefined) => number, paperInchesPerPoint: number): string[] {
+  const classes = page.layers.map((l) => classFor(l));
+  const styleOf = pdfLineStyles(s, paperInchesPerPoint);
+  // the page's colours exactly, added to the drawing's colour table as Vectorworks adds an imported colour
+  const coarse = colorBudget(page.colors, MAX_PDF_COLORS);
+  const unique = [...new Set(coarse)];
+  const added = s.addColors(unique);
+  const index = coarse.map((c) => added[unique.indexOf(c)]);
+  const looks = page.attrs.map((a, i) => {
+    if (!a) return a;
+    const d = page.dashes[i];
+    const c: Partial<Attributes> = { ...a };
+    if (c.penFore !== undefined) c.penFore = index[c.penFore];
+    if (c.fillFore !== undefined) c.fillFore = index[c.fillFore];
+    if (c.fillBack !== undefined) c.fillBack = index[c.fillBack];
+    return d ? { ...c, lineStyle: styleOf(d) } : c;
+  });
+  const ids = s.addObjects(layerId, page.shapes, classes, looks);
+  gradientFills(s, ids, page.grads);
+  textFaces(s, ids, page.faces);
+  for (const pct of new Set(page.seeThrough.values())) setLayerProps(s, [...page.seeThrough].filter(([, v]) => v === pct).map(([k]) => ids[k]), { opacity: pct });
+  return ids;
 }
 
 /**
@@ -544,79 +438,4 @@ function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: r
     made.set(key, style);
     return style;
   };
-}
-
-/**
- * The page's pictures as image shapes at their places (`world` maps page points to the drawing), in
- * paint order, each with the number of paths painted before it. A picture the browser can't make
- * is left out, so there may be fewer shapes than pictures.
- */
-async function pictureShapes(pictures: readonly PdfPicture[], world: (p: Pt) => Pt): Promise<{ shape: NewShape; over: number; layer?: string; opacity?: number }[]> {
-  const out: { shape: NewShape; over: number; layer?: string; opacity?: number }[] = [];
-  for (const p of pictures) {
-    try {
-      const picture = await pictureOf(p);
-      // a JPEG a clip crosses fills only the box of the part that shows
-      const box = p.cut?.box ?? p;
-      const a = world({ x: box.x0, y: box.y0 });
-      const b = world({ x: box.x1, y: box.y1 });
-      const shape: NewShape = {
-        kind: "image",
-        x0: Math.min(a.x, b.x),
-        y0: Math.min(a.y, b.y),
-        x1: Math.max(a.x, b.x),
-        y1: Math.max(a.y, b.y),
-        bytes: picture.bytes,
-        mime: picture.mime,
-        width: picture.width,
-        height: picture.height,
-      };
-      out.push({ shape, over: p.over, layer: p.layer, ...(p.opacity !== undefined ? { opacity: p.opacity } : {}) });
-    } catch {
-      // left out, and counted by place
-    }
-  }
-  return out;
-}
-
-/**
- * A page picture as the drawing keeps it: a PNG or a JPEG as it is; a JPEG with transparency composited here as a
- * PNG; a JPEG a clip crosses cut here to the pixels that show (`cut`, which the reader can't do without decoding it),
- * as a JPEG again, or as a PNG when it has transparency too.
- */
-async function pictureOf(p: PdfPicture): Promise<Picture> {
-  if (!p.alpha && !p.cut) return { bytes: p.bytes, mime: p.mime, width: p.width, height: p.height };
-  const bitmap = await createImageBitmap(new Blob([new Uint8Array(p.bytes)], { type: p.mime }), { imageOrientation: "none" });
-  try {
-    const { width, height } = bitmap;
-    // the cut is in the picture's own pixels; the decoded bitmap is the same size, scaled here should it not be
-    const sx = width / (p.width || width);
-    const sy = height / (p.height || height);
-    const cut = p.cut ? { x: p.cut.x * sx, y: p.cut.y * sy, width: Math.max(1, Math.round(p.cut.width * sx)), height: Math.max(1, Math.round(p.cut.height * sy)) } : { x: 0, y: 0, width, height };
-    const canvas = new OffscreenCanvas(cut.width, cut.height);
-    const ctx = context(canvas);
-    ctx.drawImage(bitmap, -cut.x, -cut.y);
-    if (p.alpha) {
-      const { width: aw, height: ah, bytes: alpha } = p.alpha;
-      // the transparency as the alpha channel of a mask the size of the mask
-      const mask = new OffscreenCanvas(aw, ah);
-      const maskPixels = new Uint8ClampedArray(aw * ah * 4);
-      for (let i = 0; i < alpha.length; i++) maskPixels[i * 4 + 3] = alpha[i];
-      context(mask).putImageData(new ImageData(maskPixels, aw, ah), 0, 0);
-      // destination-in keeps the picture where the mask is opaque, scaling the mask to the whole picture
-      ctx.globalCompositeOperation = "destination-in";
-      ctx.drawImage(mask, -cut.x, -cut.y, width, height);
-    }
-    const mime = p.alpha ? "image/png" : "image/jpeg";
-    const out = await canvas.convertToBlob(p.alpha ? { type: mime } : { type: mime, quality: 0.92 });
-    return { bytes: new Uint8Array(await out.arrayBuffer()), mime, width: cut.width, height: cut.height };
-  } finally {
-    bitmap.close();
-  }
-}
-
-function context(c: OffscreenCanvas): OffscreenCanvasRenderingContext2D {
-  const ctx = c.getContext("2d");
-  if (!ctx) throw new Error("the browser has no 2D canvas");
-  return ctx;
 }
