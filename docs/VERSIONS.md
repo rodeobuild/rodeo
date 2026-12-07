@@ -55,7 +55,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [CityGML](#citygml-gml) | 3 | 3 🟡❔ | ⬜ |
 | [CityJSON](#cityjson-json-cityjson-cityjsonl) | 3 | 3 🟡❔ | ⬜ |
 | [gbXML](#gbxml-gbxml) | 6 | 6 🟡❔ | ⬜ |
-| [DWF](#dwf-dwf-dwfx) | 2 | ⬜ | ⬜ |
+| [DWF](#dwf-dwf-dwfx) | 2 | 2 🟡❔ | ⬜ |
 | [Autodesk FBX](#autodesk-fbx-fbx) | 8 | 8 ✅ | 5 ✅ |
 | [Collada](#collada-dae-zae-kmz) | 3 | 1 ✅ 2 🟡❔ | 1 ✅ 1 🟡❔ |
 | [glTF](#gltf-glb-gltf) | 2 | 1 ✅ | 1 🟡❔ |
@@ -521,8 +521,8 @@ Checked without the program by: pyshp (MIT) reads a written set back, its record
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| DWF 6 |  |  | ⬜ | ⬜ |  |  |
-| DWFx |  | 2007 | ⬜ | ⬜ |  |  |
+| DWF 6 | (DWF V06.00) then a ZIP package | 2004 | 🟡 | ⬜ |  | each 2D sheet (ePlot section, W2D stream) as a sheet layer: lines, polylines, circles, ellipses, fills, text, colours and layers; 6.00 and 6.20 files read; 3D sections (W3D, HSF), compressed W2D blocks and indexed colour maps not read; DWF 5.5 and older (text DWF) refused by version |
+| DWFx | OPC ZIP with XPS FixedPages | 2007 | 🟡 | ⬜ |  | each sheet's XPS paths, glyphs and canvases as a sheet layer; embedded fonts drawn in the default font, image brushes and gradients left out; a 3D-only DWFx refused |
 
 ### KML (.kml, .kmz)
 

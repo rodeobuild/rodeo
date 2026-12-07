@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3744 parts: 374 ✅, 2340 🟡, 281 🟠, 749 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3762 parts: 392 ✅, 2363 🟡, 287 🟠, 720 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -65,7 +65,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Tekla Structures (.db1)](db1.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read tekla-db1-sdk's `src/container.cpp` (AGPL-3.0, so Rodeo can read it but porting needs the licence decisi… |
 | [CATIA (.CATPart, .CATProduct, .model)](catpart.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Read cadmpeg's `catia.md` (Apache-2.0) for the nested V5_CFV2 container and the five variant families; that i… |
 | [SolidWorks part (.sldprt)](sldprt.md) | 27 | 0 | 8 | 0 | 19 | 0% | 30% | 2026-12-06 | Test the implode streams (1997 to 2010) through the reader with a public sample, and record the result on the… |
-| [Navisworks (.nwd, .nwc, .nwf)](nwd.md) | 23 | 0 | 0 | 0 | 23 | 0% | 0% | 2026-12-06 | Read NwcIO's triangle-strip, polyline and stored-normal readers (MIT) and port the logic into a Rodeo reader… |
+| [Navisworks (.nwd, .nwc, .nwf)](nwd.md) | 24 | 1 | 11 | 0 | 12 | 4% | 50% | 2026-12-07 | Find a real NWD with a review body (viewpoints, markups or clash results) and read its framing; this tests th… |
 | [Inventor part (.ipt)](ipt.md) | 22 | 0 | 8 | 0 | 14 | 0% | 36% | 2026-12-06 | Record the Inventor years and their RSe schemas and majors from the public corpus, and fill the years note. M… |
 | [Maya (.ma, .mb)](mb.md) | 22 | 0 | 0 | 0 | 22 | 0% | 0% | 2026-12-06 | Read chadrik's `maya_scenefile_parser` (MIT) for the ASCII block splitter and the callback model (`on_create_… |
 | [NX and Creo parts (.prt)](prt.md) | 22 | 0 | 9 | 0 | 13 | 0% | 41% | 2026-12-06 | Record, for each public NX and Creo part in the corpus, its release (from the NX product header or the Creo b… |
@@ -79,7 +79,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 109 | 4 | 86 | 1 | 18 | 4% | 83% | 2026-12-07 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 116 | 4 | 91 | 1 | 20 | 3% | 82% | 2026-12-07 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 89 | 0 | 75 | 3 | 11 | 0% | 84% | 2026-12-07 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 84 | 0 | 73 | 2 | 9 | 0% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
 | [ACIS (.sat, .sab)](sat.md) | 57 | 0 | 39 | 5 | 13 | 0% | 68% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |
@@ -103,7 +103,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Wavefront OBJ (.obj, .mtl)](obj.md) | 45 | 14 | 23 | 0 | 8 | 31% | 82% | 2026-12-07 | Homogeneous vertices (`v x y z w`): the planner's decision was to divide by `w`, but Blender 4.4 ignores `w`,… |
 | [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 44 | 2 | 28 | 11 | 3 | 5% | 68% | 2026-12-07 | Read a conforming X3D 4.0 file with geometry, not a lower-case one (the coxeter solids need their tags capita… |
 | [3D Studio (.3ds)](3ds.md) | 41 | 1 | 24 | 2 | 14 | 2% | 61% | 2026-12-06 | Master scale: settle multiply or divide from a file that is scaled. No public scaled file was found: 15 of th… |
-| [3MF (.3mf)](3mf.md) | 34 | 1 | 24 | 0 | 9 | 3% | 74% | 2026-12-06 | Draw sphere and hemisphere beam ends (`cap`), apply the `clippingmesh` and prefer the `representationmesh` wh… |
+| [3MF (.3mf)](3mf.md) | 34 | 1 | 26 | 0 | 7 | 3% | 79% | 2026-12-07 | Read the slices (`/2D/…` parts, `slicestack` and `slice` polygons) and draw a sliced object from them, not fr… |
 | [PLY (.ply)](ply.md) | 32 | 7 | 18 | 4 | 3 | 22% | 78% | 2026-12-06 | Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the b… |
 | [AMF (.amf)](amf.md) | 23 | 0 | 16 | 3 | 4 | 0% | 70% | 2026-12-06 | Get the ISO/ASTM 52915 text (paid, or a copy the user has) and check the element names, the unit list and the… |
 | [STL (.stl)](stl.md) | 23 | 5 | 16 | 0 | 2 | 22% | 91% | 2026-12-06 | Find a public STL written by VisCAM, SolidView or Materialise (with colours), and check the bit-15 five-bit s… |
@@ -119,14 +119,14 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Encapsulated PostScript (.eps)](eps.md) | 43 | 16 | 15 | 5 | 7 | 37% | 72% | 2026-12-07 | Confirm the DSC order (`%%Trailer` after the last page, `showpage` before it) against the DSC text, or with a… |
 | [HPGL and HP-GL/2 (.plt, .hpgl)](hpgl.md) | 36 | 0 | 30 | 0 | 6 | 0% | 83% | 2026-12-06 | Trace the missing segments in `ezdxf__PLOTFILE.plt` (180) and `ezdxf__GB01_Stahlbau.plt` (435): the `PE` runs… |
 | [U3D and PRC (3D in PDF)](u3d.md) | 32 | 0 | 0 | 0 | 32 | 0% | 0% | 2026-12-06 | Read a PDF's 3D annotation and its stream's subtype and length (ties to the 3D annotation line in pdf.md), wi… |
-| [DWF (.dwf, .dwfx)](dwf.md) | 21 | 0 | 0 | 0 | 21 | 0% | 0% | 2026-12-06 | Read flyfish-dev/dwf-viewer (AGPL-3.0, so Rodeo can read and port with its licence terms) for the `manifest.x… |
+| [DWF (.dwf, .dwfx)](dwf.md) | 31 | 15 | 5 | 7 | 4 | 48% | 65% | 2026-12-07 | Read the W2D colour map (indexed colours) so the colours match the viewer. Moves the indexed-colour line to ✅. |
 
 ### Survey, GIS and point clouds
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [ESRI Shapefile (.shp, .shx, .dbf, .prj)](shp.md) | 52 | 13 | 34 | 0 | 5 | 25% | 90% | 2026-12-07 | Find public samples for the lines still unchecked against a real file: a PolyLineZ, a MultiPointM, a `.dbt` m… |
-| [CityGML (.gml)](citygml.md) | 51 | 6 | 34 | 6 | 5 | 12% | 78% | 2026-12-07 | Cut openings that span several wall polygons: merge the coplanar polygons of one wall before cutting its hole… |
+| [CityGML (.gml)](citygml.md) | 51 | 8 | 34 | 5 | 4 | 16% | 82% | 2026-12-07 | Cut openings that span several wall polygons: merge the coplanar polygons of one wall before cutting its hole… |
 | [LAS and LAZ (.las, .laz)](las.md) | 46 | 27 | 13 | 5 | 1 | 59% | 87% | 2026-12-07 | Decode the waveform LAZ items and the LASzip 1.x pointwise files, with a codec that does (laz-rs built to Web… |
 | [E57 (.e57)](e57.md) | 30 | 21 | 4 | 5 | 0 | 70% | 83% | 2026-12-06 | Read `cartesianBounds` and skip scans or packets outside a requested window before decoding (line `cartesianB… |
 | [KML (.kml, .kmz)](kml.md) | 30 | 7 | 16 | 6 | 1 | 23% | 77% | 2026-12-06 | Write `innerBoundaryIs` for faces with holes, instead of splitting them into triangles. Moves the holes line'… |

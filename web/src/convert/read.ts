@@ -17,6 +17,7 @@ import { isDgnV8, readDgnV8 } from "../import/dgnV8.ts";
 import { gunzip } from "../import/gzip.ts";
 import { parseSvg } from "../import/svg.ts";
 import { parseHpgl } from "../import/hpgl.ts";
+import { dwfDrawing, readDwf } from "../import/dwf.ts";
 import { readEmf } from "../import/emf.ts";
 import { readWmf } from "../import/wmf.ts";
 import { parseIfc } from "../import/ifc.ts";
@@ -65,6 +66,7 @@ async function readFormat(id: string, bytes: Uint8Array, name: string, options: 
     case "dxf":
     case "svg":
     case "hpgl":
+    case "dwf":
       return cad(id, bytes, name, progress);
     case "pdf":
       return pdf(bytes, name, options, progress);
@@ -177,7 +179,7 @@ async function archicad(bytes: Uint8Array, name: string, progress: Progress): Pr
 }
 
 /** A DWG or DXF drawing: its objects placed on a blank drawing, in millimetres or feet and inches. */
-async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl", bytes: Uint8Array, name: string, progress: Progress): Promise<HeadlessDrawing> {
+async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Uint8Array, name: string, progress: Progress): Promise<HeadlessDrawing> {
   progress("Reading the drawing");
   const notes: string[] = [];
   const unreadable: Record<string, number> = {};
@@ -199,6 +201,14 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl", bytes: Uint8Array
   } else if (id === "hpgl") {
     drawing = parseHpgl(bytes);
     notes.push("an HP-GL plot file");
+  } else if (id === "dwf") {
+    // the converter has no sheet layers to place, so the first sheet comes in as the model
+    const dwf = readDwf(bytes);
+    drawing = dwfDrawing(dwf, "model");
+    notes.push(`a ${dwf.format === "dwfx" ? "DWFx" : "DWF"}${dwf.version ? ` ${dwf.version}` : ""} file`);
+    if (dwf.pages.length > 1) notes.push(`its first sheet of ${dwf.pages.length}, "${dwf.pages[0].title}"`);
+    if (dwf.threeD) notes.push(`${dwf.threeD} 3D ${dwf.threeD === 1 ? "section" : "sections"} not read`);
+    notes.push(...dwf.notes);
   } else if (id === "svg") {
     // a .svgz is gzipped
     drawing = parseSvg(new TextDecoder().decode(bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes));
@@ -210,7 +220,7 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl", bytes: Uint8Array
     progress("Meshing the 3D solids");
     drawing = await meshSolids(drawing, () => libraries().occt());
   }
-  notes.push(id === "dgn" ? "each MicroStation level is a class" : id === "svg" ? "each SVG layer is a class" : id === "hpgl" ? "each pen is a class" : "each AutoCAD layer is a class");
+  notes.push(id === "dgn" ? "each MicroStation level is a class" : id === "svg" ? "each SVG layer is a class" : id === "hpgl" ? "each pen is a class" : id === "dwf" ? "each DWF layer is a class" : "each AutoCAD layer is a class");
   // the converter is given no external reference files, so those a drawing needs are left out and named
   const missing = drawing.xrefs.filter((x) => !x.found).map((x) => x.name);
   if (missing.length > 0) notes.push(`external references not found: ${missing.join(", ")}`);

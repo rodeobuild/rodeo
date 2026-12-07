@@ -22,9 +22,11 @@ export interface SheetsPlaced {
   readonly clipped: number;
   /** viewports a scale or box the drawing could not take, left out */
   readonly skipped: number;
+  /** the first sheet made, or null */
+  readonly first: string | null;
 }
 
-const NOTHING: SheetsPlaced = { sheets: 0, viewports: 0, turned: 0, clipped: 0, skipped: 0 };
+const NOTHING: SheetsPlaced = { sheets: 0, viewports: 0, turned: 0, clipped: 0, skipped: 0, first: null };
 
 /**
  * Makes the drawing's layouts sheets, each with its viewports on the model that came in on `modelLayerId`, then places
@@ -80,7 +82,7 @@ export function placeLayoutSheets(drawing: DxfDrawing, modelLayerId: string, pla
   const { sheets, viewports, turned, clipped, skipped } = made.value;
   // each sheet's paper goes on it, as the model went on its layer
   for (const { sheet, layout } of sheets) placePaper(layout, sheet);
-  return { sheets: sheets.length, viewports, turned, clipped, skipped };
+  return { sheets: sheets.length, viewports, turned, clipped, skipped, first: sheets[0]?.sheet ?? null };
 }
 
 /** A viewport's box on its sheet, centred on the sheet's centre as the sheets are, or null when it has no size. */

@@ -1,91 +1,105 @@
 # DWF (.dwf, .dwfx)
 
-Autodesk's Design Web Format, a publish format for sheets and models that a viewer can open without the authoring program. DWF 6 (`.dwf`) is a ZIP package with a `manifest.xml` and named sections: `W2D` (2D drawing opcodes), `ZGL`, JPG and PNG images, and XML property sections; 3D content is W3D or HSF streams in the same package. DWFx (`.dwfx`, from 2007) is an Open Packaging Conventions package (ZIP, ISO/IEC 29500-2) whose pages are XPS (XML Paper Specification) pages. The DWF 6 format was published by Autodesk with the DWF Toolkit's C++ source in the 2000s; the DWFx and 3D details are not in open sources read here. Rodeo has no DWF reader or writer; a `.dwf` or `.dwfx` is refused by the converter, which has no reader registered for it.
+Autodesk's Design Web Format, a publish format for sheets and models that a viewer can open without the authoring program. A DWF 6 file is a short text header, `(DWF V06.00)`, followed by a ZIP package with a `manifest.xml`, named sections (`W2D` 2D drawing opcodes, ePlot descriptors, images, XML properties) and, for 3D, W3D or HSF streams. A DWFx is an Open Packaging Conventions package (ZIP, ISO/IEC 29500-2) whose sheets are XPS (XML Paper Specification) fixed pages. The DWF 6 layout was published by Autodesk with the DWF Toolkit's C++ source in the 2000s; the 3D streams and Autodesk's DWFx extensions are not in the open sources read here. Rodeo reads DWF 6 2D sheets, DWFx XPS sheets, and counts 3D sections without reading them.
 
 | | |
 |---|---|
 | Kind | page |
-| Extensions | `.dwf`, `.dwfx`, `.w2d` (the `W2D` drawing payload inside a DWF, not a container of its own) |
-| Versions | [docs/VERSIONS.md](../VERSIONS.md#dwf-dwf-dwfx) has the import/export tick for every version |
-| Byte notes | none yet; the DWF 6 section and opcode layout is in Autodesk's DWF Toolkit (see References) |
-| Rodeo code | none yet. `.dwf` and `.dwfx` are in no extension table; refused by `web/src/convert/read.ts` `refuse` |
-| Checks | none |
-| References | [flyfish-dev/dwf-viewer](https://github.com/flyfish-dev/dwf-viewer) (AGPL-3.0; TypeScript with WebGL and WASM; reads DWF and DWFx 2D and 3D packages in the browser; version 0.6.5; active, 2026-11-26; one maintainer). Autodesk DWF Toolkit (C++ source published in the 2000s; not on GitHub; not checked online for this sweep). ODA Drawings SDK and RealDWG (closed, context only). PRONOM `fmt/977` (DWF 6 is ZIP-backed). Autodesk help "About DWF and DWFx Files" (for DWFx being XPS-based). |
-| Test files | none yet |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Extensions | `.dwf`, `.dwfx`; `.w2d` (the bare W2D drawing stream, read by `readW2d`) |
+| Versions | [docs/VERSIONS.md](../VERSIONS.md) has the import tick for every version: DWF 6 and DWFx read in part, export none |
+| Byte notes | the W2D opcodes and the XPS mapping are written in the code headers of `web/src/import/dwfW2d.ts` and `web/src/import/dwfXps.ts`; the opcode numbers were checked against the DWF Toolkit's `opcode_defs.h` |
+| Rodeo code | read: `web/src/import/dwf.ts` (package, manifest, descriptors, refusals, `parseDwf`), `web/src/import/dwfW2d.ts` (W2D), `web/src/import/dwfXps.ts` (XPS); dispatched from `web/src/app/dxfImport.ts` (File › Import › Import DWF…, File › Open and a drop: each page a sheet layer through `placeLayoutSheets`, the first sheet shown and its page fitted) and `web/src/convert/read.ts` (the converter: the first sheet as the model, the others named in its notes). No writer |
+| Checks | `web/src/import/dwf.check.ts` (44 checks, all pass; packages are built in code; optional `DWF_SAMPLES=<folder>` walk prints a row per file). Opened in the app: `blocks-and-tables.dwf` (2 sheets, 4,718 and 4,756 objects), `1-IRD-Addition.dwf` (11 sheets, 2,154 to 43,971 objects), `content.dwf` (6.20, 1 sheet), `autodesk-floor-plans.dwfx` (18 sheets), `minimal-xps.dwfx`; `robot-arm.dwfx`, `Arbor-Press-3D.dwf` refused as 3D only and `legacy-ascii-v0034.dwf` by its version, each with its reason |
+| References | [flyfish-dev/dwf-viewer](https://github.com/flyfish-dev/dwf-viewer) (AGPL-3.0, same as Rodeo; TypeScript, reads DWF 6 and DWFx; used for W2D and XPS reference, credited in the code headers). Autodesk DWF Toolkit C++ source, via the [kveretennicov/dwf-toolkit](https://github.com/kveretennicov/dwf-toolkit) mirror (`opcode_defs.h` and the Whip2D spec pages; the mirror has no licence file, so only read, not copied). ECMA-388 / ISO/IEC 29500-2 for OPC; XPS specification for `FixedPage` parts. PRONOM `fmt/977` (DWF 6 is ZIP-backed) |
+| Test files | 12 public files under `version-samples/dwf/` in the scratch area (see SOURCES.tsv there): Autodesk ePlot and kveretennicov DWF Toolkit samples, flyfish-dev examples, one Autodesk floor-plan DWFx, one damaged file, one 5.50-era text file |
+| Last swept | 2026-12-07 against `3254f84d` |
 
 ## Versions
 
-How each version is told apart and what changed in its layout. Import/export ticks stay in docs/VERSIONS.md.
+How each version is told apart and what Rodeo does with it. Import ticks stay in docs/VERSIONS.md.
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| DWF 6 (`.dwf`) | ZIP package with a `manifest.xml` (PRONOM `fmt/977` lists DWF 6 as ZIP-backed). Release year not verified | First version of the package; sections named in the manifest | ⬜ nothing read |
-| DWFx (`.dwfx`, 2007 on) | OPC package (ZIP, ISO/IEC 29500-2) with XPS page parts, per Autodesk help | Pages are XPS, so a DWFx is also a readable XPS document; the Autodesk-specific parts are not described in open sources read | ⬜ nothing read |
-| 3D content in DWF 6 | W3D or HSF streams as sections of the package. Version markers not checked | 3D sections sit beside the 2D ones; not decoded | ⬜ nothing read |
+| DWF 5.50 and older | Text header `(DWF V05.50)` with no ZIP after it (`(DWF V00.34)` seen too) | Text-era DWF; no package. Refused with a message that names the version | ✅ refused |
+| DWF 6.00 | `(DWF V06.00)` then ZIP; ePlot sections with `W2D` 2D streams | First ZIP package. 2D sheets read (`blocks-and-tables.dwf`, 2 sheets; `1-IRD-Addition.dwf`, 11 sheets) | 🟡 2D read |
+| DWF 6.01 | `(DWF V06.01)` then ZIP | Only a 3D section was found (`Arbor-Press-3D.dwf`); refused with the 3D message. No 2D 6.01 file found | 🟠 3D counted |
+| DWF 6.20 | `(DWF V06.20)` then ZIP | 2D sheet read (`content.dwf`, 1 sheet). A 3D-only file (`3DPublishOut.dwf`) refused with the 3D message | 🟡 2D read |
+| DWFx (2007 on) | OPC ZIP with `FixedDocumentSequence` and XPS `.fpage` parts | Sheets are XPS pages. `minimal-xps.dwfx` (1 page) and `autodesk-floor-plans.dwfx` (18 ePlot XPS sheets, 2 eModel; 17 MB) read. `robot-arm.dwfx` has only an eModel and is refused | 🟡 2D read |
+| Damaged DWF | `(DWF V06.20)` followed by text, not a ZIP (`mantle-damaged.dwf`, 55 bytes) | Refused: "the ZIP is missing" | ✅ refused |
 
 ## Ledger
 
-Every part of the file, from the outside in. Nothing is read by Rodeo, so every line is ⬜.
+Every part of the file, from the outside in. ✅ read and checked by `dwf.check.ts` or a sample; 🟡 read in part; 🟠 seen and counted or skipped, not read; ⬜ not yet seen by Rodeo.
 
-### DWF 6 package
+### Header and package
 
-Code: none yet.
+Code: `web/src/import/dwf.ts`
 
-- [ ] ⬜ **ZIP package** — DWF 6 — Rodeo: — — a ZIP archive; the file's first entry and compression per member not checked here
-- [ ] ⬜ **`manifest.xml`** — DWF 6 — Rodeo: — — lists the sections of the package and their types; the only index of the file
-- [ ] ⬜ **Section list and section types** — DWF 6 — Rodeo: — — each manifest entry names a section by type (W2D, ZGL, image, XML, 3D); the section type list is in the DWF Toolkit
-- [ ] ⬜ **Package property sections (XML)** — DWF 6 — Rodeo: — — XML property sections (title, author, object properties); not decoded
+- [x] ✅ **Text header `(DWF Vmm.mm)`** — 5.50 and older, 6.00, 6.01, 6.20 — Rodeo: reads — version string taken verbatim; anything older than 6 refused by name, not as an error
+- [x] ✅ **ZIP package after the header** — 6.00 and 6.20 — Rodeo: reads — offsets are file-absolute in these files and sometimes start at the ZIP start; `zipBase()` finds the base from the end-of-directory record, so both work. Backslash member paths accepted
+- [x] ✅ **`manifest.xml` sections** — 6.00, 6.20 — Rodeo: reads — `dwf:Section` and `dwf:Resource` (role, href, mime), prefixed or not; `?query` and `#fragment` stripped from hrefs (DWFx ePlot hrefs carry `?dwfresource_N`)
+- [x] ✅ **Refusal messages** — all — Rodeo: reads — older DWF, missing ZIP, not a DWF, no manifest, only 3D sections, no 2D sheet; each says what was found
+- [ ] 🟡 **ePlot `descriptor.xml`** — 6.00, 6.20 — Rodeo: reads — `ePlot:Paper` width and height with units (inches or mm); `ePlot:GraphicResource` transform (16 numbers, scale at [0] and [5], translation at [12] and [13]). With no descriptor, 1/1200 inch per unit is assumed and noted
+- [ ] ⬜ **Other XML property sections** — 6.00, 6.20 — Rodeo: — — object and document properties; not read
+- [ ] ⬜ **ZGL and JPG/PNG image sections** — 6.00, 6.20 — Rodeo: — — image and ZGL resources named in the manifest; not read, and not needed by the W2D reader yet
 
-### W2D drawing sections
+### W2D drawing stream (2D sheets)
 
-Code: none yet.
+Code: `web/src/import/dwfW2d.ts`
 
-- [ ] ⬜ **W2D header and version** — DWF 6 — Rodeo: — — start of the W2D stream; its header fields and version are not read here
-- [ ] ⬜ **W2D opcodes (drawing primitives)** — DWF 6 — Rodeo: — — the W2D opcode stream: lines, polylines, polygons, circles and arcs, text and fills, each an opcode with its data; the opcode numbers are in the DWF Toolkit, not copied here
-- [ ] ⬜ **W2D colour, line style and layer state** — DWF 6 — Rodeo: — — colour, weight and layer opcodes that set the state of the drawing ops after them; not decoded
-- [ ] ⬜ **W2D text and fonts** — DWF 6 — Rodeo: — — text opcodes with font and placement; not decoded
-- [ ] ⬜ **W2D images and raster data** — DWF 6 — Rodeo: — — raster image opcodes that refer to the JPG or PNG sections; not decoded
-- [ ] ⬜ **W2D page and sheet extents** — DWF 6 — Rodeo: — — page size and the drawing's extents; not decoded
+- [x] ✅ **W2D header** — 6.00, 6.20 — Rodeo: reads — `(W2D V06.00)` extended-ASCII header; revision reported
+- [x] ✅ **Lines, polylines, polygons, circles and arcs** — 6.00, 6.20 — Rodeo: reads — 16-bit and 32-bit coordinate forms, relative coordinates accumulate, angles in 1/65536 turn. A circle becomes an arc shape; an ellipse is sampled to a polyline with its tilt
+- [x] ✅ **Bezier curves** — 6.00, 6.20 — Rodeo: reads — 12-step sampling. Checked: 13 points, midpoint 750
+- [x] ✅ **Colour (RGBA) and line weight** — 6.00, 6.20 — Rodeo: reads — weight scaled to mm by the sheet's map; zero weight gives no weight
+- [x] ✅ **Layer names and layer state** — 6.00, 6.20 — Rodeo: reads — `(Layer n name)` records; one layer per sheet for DWFx
+- [x] ✅ **Contours and polytriangles** — 6.00, 6.20 — Rodeo: reads — contour sets as even-odd fills; polytriangles as HATCH rings
+- [x] ✅ **Complex text and fonts** — 6.00, 6.20 — Rodeo: reads — text as a TEXT shape at the drawn origin; font names and the options block are skipped by length
+- [x] ✅ **Count byte and 16-bit count** — 6.00 — Rodeo: reads — a zero count byte means a 16-bit count follows
+- [x] ✅ **Stream stop** — 6.00 — Rodeo: reads — a stream that hits an unknown opcode stops there and reports `stoppedAt` and the reason (`blocks-and-tables.dwf` and `content.dwf` read to the end)
+- [ ] 🟡 **Gouraud-shaded polygons** — 6.00 — Rodeo: reads — each triangle (`0x07`, `g`) in the mean of its corners' colours, each polyline segment (`0x11`, `q`) in the mean of its ends'; not interpolated. A Gouraud shape's corner colours are its own: the current colour is the same after it as before (until 2026-12-07 the last corner's colour was kept, which turned the 2,024 lines after the title sheet's logo in `1-IRD-Addition.dwf` white on the white sheet)
+- [ ] 🟠 **Indexed colour (colour map)** — 6.00 — Rodeo: counted — the W2D colour map is not read; the AutoCAD index is used instead
+- [ ] 🟠 **Macros and block references** — 6.00 — Rodeo: counted — not drawn
+- [ ] 🟠 **zlib-compressed W2D blocks** — 6.00 — Rodeo: counted — the compressed blocks (`0x11`, `0x10`, `0x123`) are skipped, not inflated; the samples read had none that mattered
+- [ ] 🟠 **Line patterns, raster image opcodes, markup** — 6.00 — Rodeo: counted — markup resources (redlines) are listed as "markup resource (redline, not drawn)"
+- [ ] 🟠 **ASCII (textual) W2D in a DWF section** — 6.00 — Rodeo: counted — `parseDwf` counts a section whose stream is not a binary `(W2D` as "textual W2D (not Autodesk's binary form, not read)". `readW2d` reads a bare ASCII `.w2d` (`ocean_90.w2d`: 8825 opcodes, 6977 polylines, no stop), but the in-package case is not wired
 
-### Other sections
+### DWFx (XPS sheets)
 
-Code: none yet.
+Code: `web/src/import/dwfXps.ts`
 
-- [ ] ⬜ **ZGL section** — DWF 6 — Rodeo: — — a DWF section type named in the survey; its contents and compression are not described in sources read
-- [ ] ⬜ **JPG and PNG image sections** — DWF 6 — Rodeo: — — embedded raster images referenced by the W2D stream; not decoded
-- [ ] ⬜ **Object property sections** — DWF 6 — Rodeo: — — properties per object, linked to the drawing objects; not decoded
+- [x] ✅ **OPC package and page order** — DWFx — Rodeo: reads — `FixedDocumentSequence.fdseq` to each `FixedDocument.fdoc` to each `FixedPage` in order; relative part names resolved
+- [x] ✅ **Page size and units** — DWFx — Rodeo: reads — XPS units are 1/96 inch, Y down; a 1-inch test page is checked
+- [ ] 🟡 **Path** — DWFx — Rodeo: reads — `Data` mini-language (M L H V C Q S A Z, F0/F1, relative lowercase); arcs by SVG endpoint parameterisation, capped at 1024 steps; `Fill` and `Stroke` as `#AARRGGBB` with `StrokeThickness`. Brushes other than a solid colour are skipped and counted. Fill rule F1 (nonzero) is drawn as even-odd
+- [ ] 🟡 **Glyphs** — DWFx — Rodeo: reads — `OriginX`, `OriginY`, `FontRenderingEmSize`, `UnicodeString`; drawn in the default font, with cap height 0.72 em. `Indices` and `FontUri` are ignored; embedded obfuscated `.odttf` fonts are not decoded
+- [ ] 🟡 **Canvas** — DWFx — Rodeo: reads — `Canvas.RenderTransform` and `Left`/`Top` offsets applied (checked: Left 10, Top 20). The canvas `Name` (`dwfresource_N`) is not used as a layer
+- [ ] ⬜ **Image, gradient and clip elements** — DWFx — Rodeo: — — not read; counted as skipped where they are met in a `Path`
 
-### 3D content (W3D, HSF)
+### 3D content (eModel, W3D, HSF)
 
-Code: none yet.
+Code: `web/src/import/dwf.ts` (detected and counted only)
 
-- [ ] ⬜ **W3D 3D sections** — DWF 6 — Rodeo: — — Autodesk's 3D stream in a DWF; the section layout is not in any open source read
-- [ ] ⬜ **HSF 3D sections** — DWF 6 — Rodeo: — — HOOPS Stream Format, the stream used by Tech Soft 3D's HOOPS products for 3D in DWF; not decoded here
-- [ ] ⬜ **3D model tree and properties** — DWF 6 — Rodeo: — — the 3D model's structure and properties; not decoded
-- [ ] ⬜ **3D geometry (tessellation)** — DWF 6 — Rodeo: — — triangle and line data for the 3D model; not decoded
-
-### DWFx package
-
-Code: none yet.
-
-- [ ] ⬜ **OPC package** — DWFx 2007 on — Rodeo: — — ZIP with Open Packaging Conventions parts, `[Content_Types].xml` and relationships (ISO/IEC 29500-2); not checked here
-- [ ] ⬜ **XPS fixed document and pages** — DWFx — Rodeo: — — the document's page list and each `FixedPage` XML part; XPS is a published format, so the page parts can be read with the XPS spec
-- [ ] ⬜ **XPS resources (fonts, images, paths)** — DWFx — Rodeo: — — fonts, images and resource parts that the XPS pages reference; not decoded
-- [ ] ⬜ **Autodesk DWFx extension parts** — DWFx — Rodeo: — — Autodesk-specific parts beyond XPS (drawing data, 3D, properties); not described in open sources read
+- [ ] 🟠 **DWF 6 3D sections (W3D, HSF)** — 6.01, 6.20 — Rodeo: counted — detected by the manifest, not read. `Arbor-Press-3D.dwf` and `3DPublishOut.dwf` are 3D-only and refused with the 3D message
+- [ ] 🟠 **DWFx eModel parts** — DWFx — Rodeo: counted — `autodesk-floor-plans.dwfx` has 2 eModel parts beside its 18 sheets (read); `robot-arm.dwfx` is eModel only and refused
+- [ ] ⬜ **3D geometry, model tree and properties** — DWF 6, DWFx — Rodeo: — — not read; the stream layout is not in any open source read
 
 ## Open questions
 
-- The DWF 6 section types and their W2D opcode numbers are not in any open source read. The DWF Toolkit's C++ source (published in the 2000s) is the place to check, and its licence was not verified.
-- The release year and marker of DWF 6 were not verified; PRONOM gives only the ZIP backing.
-- W3D versus HSF: which DWF 6 files use which 3D stream, and from which release, is not stated.
-- DWFx's Autodesk-specific parts (beyond XPS pages) are not described in open sources read.
-- The ZGL section's contents and compression are not described.
+- No DWF 5.5 file with 2D sheets was found in the public sources tried, so the 5.50 text form is known only by its header.
+- No DWF 6.01 file with 2D sheets was found; the one 6.01 sample is 3D only.
+- No DWFx written by AutoCAD 2009 was found. The sabrehagen `Demo.dwfx` download returned an HTML page, not a package.
+- The fill rule of XPS `F1` (nonzero) is drawn as even-odd. A nonzero fill with overlapping rings may draw holes that a viewer would not show. Not seen in the samples read.
+- Gouraud polygons are drawn in the mean of their corners' colours. The logo on `1-IRD-Addition.dwf`'s title sheet is the one sample with them; a true gradient needs a per-corner colour Rodeo's shapes do not have.
+- The W2D colour map in indexed-colour files was not located in the samples.
+- The DWF Toolkit's C++ source, which would settle the remaining opcode details, is not checked for licence (the mirror has none).
 
 ## Next
 
-1. Read flyfish-dev/dwf-viewer (AGPL-3.0, so Rodeo can read and port with its licence terms) for the `manifest.xml` and section handling of DWF and DWFx, which fills the package and manifest lines.
-2. Use the XPS specification (a published format) to read a DWFx's fixed pages, since its page parts are standard XPS; that gives the first working DWFx lines with no Autodesk code.
-3. Decode the W2D opcode stream for the basic primitives (lines, polylines, polygons, circles, text) using the DWF Toolkit reference, then move the W2D primitive lines toward 🟡.
-4. Decode the W2D colour and layer state so a DWF page keeps its colours and layers.
-5. Check a DWF 6 file's W3D or HSF section against dwf-viewer's 3D path, to decide which 3D stream a real file carries.
+The most useful work left on this format, best first. Each names the ledger lines it would move.
+
+1. Read the W2D colour map (indexed colours) so the colours match the viewer. Moves the indexed-colour line to ✅.
+2. Inflate the zlib-compressed W2D blocks (`0x11`, `0x10`, `0x123`). Moves the zlib line to ✅ once a sample with them is found.
+3. Wire the in-package ASCII W2D case (`fixtures/text-w2d.dwf`) through `readW2d`. Moves the ASCII line to ✅.
+4. Decode embedded `.odttf` fonts for XPS Glyphs so text uses the sheet's own font. Moves the Glyphs line to ✅.
+5. Read XPS image brushes, gradients and clip, starting with the floor-plan sheets. Moves the image line to 🟡.
+6. Find a DWF 5.5 2D file, a 6.01 2D file, and an AutoCAD 2009 DWFx, to test the older versions.
+7. Read the 3D streams (W3D, HSF) for the eModel lines. Large, separate work; it moves the 3D lines from 🟠 to 🟡.

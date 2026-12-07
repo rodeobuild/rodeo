@@ -17,6 +17,7 @@ import { isDgnV8, readDgnV8 } from "../import/dgnV8.ts";
 import { gunzip } from "../import/gzip.ts";
 import { parseSvg } from "../import/svg.ts";
 import { parseHpgl } from "../import/hpgl.ts";
+import { parseDwf } from "../import/dwf.ts";
 import { dwgSource, parseDwg, type DwgDrawing } from "../import/dwg.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { meshSolids } from "../import/solids.ts";
@@ -31,12 +32,12 @@ import {
   type DxfPlacement,
   type XrefSource,
 } from "../import/dxf.ts";
-import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
+import { attempt, fitToPage, setActiveLayer, setEditGroup, zoomToSelection } from "./commands.ts";
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
 import { pictureOf, type Picture } from "./images.ts";
 import { pictureFit, type PictureFit } from "../import/pictureFit.ts";
-import { pickDgn, pickHpgl, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
+import { pickDgn, pickDwf, pickHpgl, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
 import { keepXdata, placeGroups, placeLights } from "./dxfExtras.ts";
 import { placeLayoutSheets } from "./dxfLayouts.ts";
 import { addGradientFilled } from "./buildingWrite.ts";
@@ -109,12 +110,12 @@ export async function importDwgFile(scene: Scene, view: View, imported?: (file: 
 }
 
 /** File > Import DGN… and Import SVG…: asks for a MicroStation .dgn or an SVG file and imports it into the active layer, as Import DWG… does a .dwg. */
-export async function importDgnFile(scene: Scene, view: View, imported?: (file: File) => void, kind: "DGN" | "SVG" | "HPGL" = "DGN"): Promise<void> {
+export async function importDgnFile(scene: Scene, view: View, imported?: (file: File) => void, kind: "DGN" | "SVG" | "HPGL" | "DWF" = "DGN"): Promise<void> {
   if (!readyToImport(kind)) return;
   let picked: PickedFile | null;
   let bytes: Uint8Array;
   try {
-    picked = await (kind === "SVG" ? pickSvg() : kind === "HPGL" ? pickHpgl() : pickDgn());
+    picked = await (kind === "SVG" ? pickSvg() : kind === "HPGL" ? pickHpgl() : kind === "DWF" ? pickDwf() : pickDgn());
     if (!picked) return;
     bytes = new Uint8Array(await picked.file.arrayBuffer());
   } catch (err) {
@@ -135,14 +136,19 @@ export function isHpglName(name: string): boolean {
   return /\.(plt|hpgl|hpg|hgl)$/i.test(name);
 }
 
+/** Whether a drawing file is an Autodesk DWF or DWFx sheet set, each sheet of which comes in as a DWG's layout does. */
+export function isDwfName(name: string): boolean {
+  return /\.dwfx?$/i.test(name);
+}
+
 /** Whether a drawing file is an SVG picture (or a gzipped one), which comes in as a DWG does. */
 export function isSvgName(name: string): boolean {
   return /\.svgz?$/i.test(name);
 }
 
 /** What a drawing file read through readBinary is called, in messages and the undo step. */
-function binaryKind(name: string): "DWG" | "DGN" | "SVG" | "HPGL" {
-  return isDgnName(name) ? "DGN" : isSvgName(name) ? "SVG" : isHpglName(name) ? "HPGL" : "DWG";
+function binaryKind(name: string): "DWG" | "DGN" | "SVG" | "HPGL" | "DWF" {
+  return isDgnName(name) ? "DGN" : isSvgName(name) ? "SVG" : isHpglName(name) ? "HPGL" : isDwfName(name) ? "DWF" : "DWG";
 }
 
 /**
@@ -178,6 +184,8 @@ function readBinary(bytes: Uint8Array, name: string, xrefs?: ReadonlyMap<string,
   }
   // a plotter's pen strokes, in plotter units, each pen a layer (import/hpgl.ts)
   if (isHpglName(name)) return { ...parseHpgl(bytes), release: "HP-GL", space: "model", unreadable: {} };
+  // a DWF's or DWFx's sheets, each a layout placed as a sheet layer (import/dwf.ts)
+  if (isDwfName(name)) return { ...parseDwf(bytes), release: "DWF", space: "model", unreadable: {} };
   if (!isDgnName(name)) return parseDwg(bytes, xrefs, images);
   // a V8 file was read ahead by readDwg (readDgnAhead)
   const v8 = dgnV8Reads.get(bytes);
@@ -279,7 +287,7 @@ async function whileShown<T>(name: string, bytes: number, work: () => T): Promis
 }
 
 /** True when there is a drawing and an active layer to import into; otherwise says why. */
-function readyToImport(kind: "DXF" | "DWG" | "DGN" | "SVG" | "HPGL"): boolean {
+function readyToImport(kind: "DXF" | "DWG" | "DGN" | "SVG" | "HPGL" | "DWF"): boolean {
   if (!store.session) {
     toast(`Open a drawing before importing a ${kind} file.`, "info");
     return false;
@@ -637,13 +645,20 @@ function placeDrawing(
   const left = kinds.reduce((n, k) => n + skipped[k], 0);
   const shown = hidden > 0 ? ` (${hidden} on layers that are off or frozen, in hidden classes)` : "";
   const viewsSaid = views > 0 ? ` and ${views} named ${views === 1 ? "view" : "views"}` : "";
-  const head = count === 0 ? `Nothing imported from ${name}${from}` : `Imported ${count} ${count === 1 ? "object" : "objects"}${viewsSaid}${from}${shown}`;
+  // a file of sheets alone (a DWF, a DXF with an empty model) has nothing for the model: its sheets say what came in
+  const sheetsOnly = count === 0 && (drawing.layouts?.length ?? 0) > 0;
+  const head = sheetsOnly ? `Imported ${name}${from} as sheets` : count === 0 ? `Nothing imported from ${name}${from}` : `Imported ${count} ${count === 1 ? "object" : "objects"}${viewsSaid}${from}${shown}`;
   toast(left > 0 ? `${head}; skipped ${left} (${kinds.join(", ")})` : head, "info");
   if (missing.length > 0) toast(`${missing.length === 1 ? "External reference" : "External references"} not found: ${missing.join(", ")}`, "info");
   // the drawing's layouts (paper spaces) become sheets, each with its paper and viewports on the model placed here
   if (drawing.layouts?.length) {
     const made = placeLayoutSheets(drawing, layerId, (layout, sheet) => placeDrawing(layout.paper, name, undo, scene, view, ` on the sheet "${layout.name}"`, [], new Map(), null, sheet));
-    if (made.sheets > 0) toast(`Made ${made.sheets} ${made.sheets === 1 ? "sheet" : "sheets"} with ${made.viewports} ${made.viewports === 1 ? "viewport" : "viewports"}${made.turned + made.clipped > 0 ? `; ${made.turned} turned and ${made.clipped} clipped ${made.turned + made.clipped === 1 ? "viewport is" : "viewports are"} drawn square-on, as a rectangle` : ""}`, "info");
+    // a file of sheets alone is looked at on its first sheet, its page filling the window
+    if (sheetsOnly && made.first) {
+      setActiveLayer(made.first);
+      fitToPage(scene, view);
+    }
+    if (made.sheets > 0) toast(`Made ${made.sheets} ${made.sheets === 1 ? "sheet" : "sheets"}${made.viewports > 0 ? ` with ${made.viewports} ${made.viewports === 1 ? "viewport" : "viewports"}` : ""}${made.turned + made.clipped > 0 ? `; ${made.turned} turned and ${made.clipped} clipped ${made.turned + made.clipped === 1 ? "viewport is" : "viewports are"} drawn square-on, as a rectangle` : ""}`, "info");
   }
   return true;
 }

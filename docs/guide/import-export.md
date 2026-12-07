@@ -304,6 +304,12 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** text, routes and animation are left out and counted, and X3D binary files are refused. An AMF's textures and curved triangles are left out.
 
+### DWF and DWFx
+
+**Import DWF…** reads Autodesk DWF 6 and DWFx files, the sheet sets AutoCAD and Revit publish: each sheet comes in as a sheet layer with its lines, polylines, circles, fills and text in their colours, on its paper size, and the first sheet is shown. A DWF also opens with **File › Open** or a drop.
+
+**Limits:** a DWF's 3D models (W3D and HSF) are not read, and a file with only 3D is refused with that reason; DWF 5.5 and older text DWFs are refused too. Line styles, viewport clips, pictures and the sheet's own fonts are left out (text is drawn in the default font), and shaded areas are drawn in one colour each.
+
 ### LandXML, CityGML and CityJSON
 
 **Import LandXML…** reads a survey's or civil design's LandXML (1.0 to 2.0): terrain surfaces as meshes, breaklines, alignments, parcels and plan features as 3D polygons, and survey points as loci, in the file's units. **Import CityGML…** reads CityGML 1.0, 2.0 and 3.0 city models: each building's walls, roofs, ground and other surfaces as meshes in a class for its kind, terrain as a mesh, coloured by the model's appearance, with windows and doors cut from their walls and each building's attributes (class, function, height, address, generic attributes) in Object Info. **Import CityJSON…** reads CityJSON 1.0, 1.1 and 2.0 (`.json`, `.city.json`) and CityJSONSeq (`.city.jsonl`) the same way, each object at its highest level of detail, with its attributes in Object Info. LandXML and CityGML open from a `.xml` too (or a `.gml`), dropped or with **File › Open**, told apart by what the file holds, and CityJSON from a plain `.json`.
@@ -650,7 +656,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 **File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them.
 
-It reads Vectorworks, Revit projects, Archicad, Allplan, DWG, DGN, DXF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
+It reads Vectorworks, Revit projects, Archicad, Allplan, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
 
 The conversion runs in your browser, so the file is never uploaded. A preview shows what came in, in 3D or in plan, with its units, layers, objects, size and what was left out.
 
