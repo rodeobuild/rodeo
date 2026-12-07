@@ -177,9 +177,18 @@ export function isDwg(bytes: Uint8Array): boolean {
  * Throws when the bytes are not a DWG file, or one of a release it cannot read. `xrefs` gives the
  * files of its external references by upper-case name (see dwgSource); one not given is left out.
  */
-export function parseDwg(bytes: Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map(), images: ReadonlyMap<string, Uint8Array> = new Map()): DwgDrawing {
+export function parseDwg(
+  bytes: Uint8Array,
+  xrefs: ReadonlyMap<string, XrefSource> = new Map(),
+  images: ReadonlyMap<string, Uint8Array> = new Map(),
+  options: { readonly strictCrc?: boolean } = {},
+): DwgDrawing {
   const old = oldCodeOf(bytes);
   if (old) return parseDwgOld(bytes, old);
+  if (options.strictCrc) {
+    const bad = crcFailuresOf(bytes);
+    if (bad.length > 0) throw new Error(`the DWG's checksums do not match (${bad.length}; first: ${bad[0]})`);
+  }
   const { db, header, release, info } = readDwg(bytes);
   return { ...assemble(db, header, release, xrefs, images), ...info };
 }
@@ -921,7 +930,7 @@ function decompress21(src: Uint8Array, at: number, size: number, out: Uint8Array
 const scratch = new DataView(new ArrayBuffer(8));
 
 /** A reader over a DWG bit stream, from bit `pos` of `buf`. Past the end it reads zeros. */
-class Bits {
+export class Bits {
   constructor(
     readonly buf: Uint8Array,
     public pos: number,
@@ -4460,4 +4469,85 @@ function utf16(b: Uint8Array): string {
   let s = "";
   for (let k = 0; k + 1 < b.length; k += 2) s += String.fromCharCode(b[k] | (b[k + 1] << 8));
   return s;
+}
+
+/**
+ * The CRC-16 an R2000 file keeps for its header, sections, object map runs and objects: the reflected polynomial 0xA001
+ * from the seed 0xC0C1 (the same as the writer in export/dwgBits.ts).
+ */
+function crc16Of(bytes: Uint8Array): number {
+  let c = 0xc0c1;
+  for (const x of bytes) {
+    let t = (c ^ x) & 0xff;
+    for (let k = 0; k < 8; k++) t = t & 1 ? (t >>> 1) ^ 0xa001 : t >>> 1;
+    c = ((c >>> 8) ^ t) & 0xffff;
+  }
+  return c;
+}
+
+/**
+ * The checksums of an AutoCAD 2000 (AC1015) file that do not match, each named: the file header's (over its bytes up to
+ * the header's CRC), the header and classes sections' (over each section's size and data, between its sentinels), each
+ * object map run's (big-endian, over the run's size and steps) and each object's (over its size and data). Other releases
+ * have a page layout these checks do not cover, so they give none. Read-only: a file this returns problems for still reads.
+ */
+export function crcFailuresOf(bytes: Uint8Array): string[] {
+  const out: string[] = [];
+  if (String.fromCharCode(...bytes.subarray(0, 6)) !== "AC1015") return out;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const count = dv.getInt32(0x15, true);
+  if (count < 0 || count > 16) return ["the file header has a bad locator count"];
+  const crcAt = 0x19 + count * 9;
+  if (bytes.length < crcAt + 18) return ["the file header is cut short"];
+  if (crc16Of(bytes.subarray(0, crcAt)) !== (bytes[crcAt] | (bytes[crcAt + 1] << 8))) out.push("file header");
+  const locators = new Map<number, { at: number; size: number }>();
+  for (let k = 0; k < count; k++) {
+    const p = 0x19 + k * 9;
+    locators.set(bytes[p], { at: dv.getUint32(p + 1, true), size: dv.getUint32(p + 5, true) });
+  }
+  for (const [n, name] of [
+    [0, "header section"],
+    [1, "classes section"],
+  ] as const) {
+    const s = locators.get(n);
+    if (!s) continue;
+    if (s.size < 38 || s.at + s.size > bytes.length) {
+      out.push(`${name} (outside the file)`);
+      continue;
+    }
+    const stored = bytes[s.at + s.size - 18] | (bytes[s.at + s.size - 17] << 8);
+    if (crc16Of(bytes.subarray(s.at + 16, s.at + s.size - 18)) !== stored) out.push(name);
+  }
+  const map = locators.get(2);
+  if (map && map.at + map.size <= bytes.length) {
+    let p = map.at;
+    const end = map.at + map.size;
+    while (p + 2 <= end) {
+      const size = (bytes[p] << 8) | bytes[p + 1];
+      if (size <= 2) break;
+      if (p + size > end) {
+        out.push("object map run (outside its section)");
+        break;
+      }
+      // the run's size counts its own two size bytes and its steps; its big-endian CRC follows them
+      const stored = (bytes[p + size] << 8) | bytes[p + size + 1];
+      if (p + size + 2 > end || crc16Of(bytes.subarray(p, p + size)) !== stored) out.push("object map run");
+      p += size + 2;
+    }
+  }
+  // each object: its size (MS: two bytes, or four when the second has its top bit set), then its data, then its CRC
+  if (map && map.at + map.size <= bytes.length) {
+    for (const [, at] of objectMap(bytes.subarray(map.at, map.at + map.size))) {
+      if (at + 2 > bytes.length) {
+        out.push("object (outside the file)");
+        continue;
+      }
+      const wide = (bytes[at + 1] & 0x80) !== 0;
+      const sizeBytes = wide ? 4 : 2;
+      const size = wide ? bytes[at] | ((bytes[at + 1] & 0x7f) << 8) | (bytes[at + 2] << 15) | (bytes[at + 3] << 23) : bytes[at] | (bytes[at + 1] << 8);
+      const stored = bytes[at + sizeBytes + size] | (bytes[at + sizeBytes + size + 1] << 8);
+      if (at + sizeBytes + size + 2 > bytes.length || crc16Of(bytes.subarray(at, at + sizeBytes + size)) !== stored) out.push(`object at ${at}`);
+    }
+  }
+  return out;
 }

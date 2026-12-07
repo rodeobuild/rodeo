@@ -37,6 +37,10 @@ const TYPE = {
   SOLID: 31,
   ELLIPSE: 35,
   LWPOLYLINE: 77,
+  SEQEND: 6,
+  SPLINE: 36,
+  HATCH: 78,
+  MTEXT: 44,
   DICTIONARY: 42,
   BLOCK_CONTROL: 48,
   BLOCK_HEADER: 49,
@@ -54,7 +58,7 @@ const TYPE = {
   DIMSTYLE_CONTROL: 68,
 } as const;
 /** The entity types stage 1 encodes, by DXF name. */
-const ENCODED = new Set(["LINE", "CIRCLE", "ARC", "POINT", "ELLIPSE", "SOLID", "TEXT", "LWPOLYLINE", "INSERT"]);
+const ENCODED = new Set(["LINE", "CIRCLE", "ARC", "POINT", "ELLIPSE", "SOLID", "TEXT", "LWPOLYLINE", "INSERT", "HATCH", "MTEXT", "SPLINE"]);
 
 /** What a write made and what it left out, by object type name. */
 export interface DwgWriteReport {
@@ -521,11 +525,384 @@ function insertData(r: Rec): BitWriter {
 
 // ---- the drawing's parts ---------------------------------------------------------------------------
 
+/**
+ * The groups of a DXF record after its subclass marker (100 with this name), where the entity's own groups begin;
+ * the record's handle, layer and other common groups come before it. The whole record when the marker is absent.
+ */
+function afterSubclass(r: Rec, name: string): Pair[] {
+  const at = r.pairs.findIndex((p) => p.code === 100 && p.value === name);
+  return at < 0 ? [...r.pairs] : r.pairs.slice(at + 1);
+}
+
+/**
+ * A cursor over a DXF record's groups, read in the order a DWG layout takes them. A group the layout needs and the
+ * text does not give is an error, so a DXF the writer cannot lay out in the file is refused, not written wrong.
+ */
+class Cur {
+  private i = 0;
+  constructor(
+    private readonly pairs: readonly Pair[],
+    private readonly what: string,
+  ) {}
+
+  /** The code of the next group, or undefined at the end. */
+  get code(): number | undefined {
+    return this.pairs[this.i]?.code;
+  }
+
+  /** The next group's value when it has this code, else undefined (the group is then not taken). */
+  opt(code: number): string | undefined {
+    if (this.pairs[this.i]?.code !== code) return undefined;
+    return this.pairs[this.i++].value;
+  }
+
+  /** The next group's value, which must have this code. */
+  val(code: number): string {
+    const v = this.opt(code);
+    if (v === undefined) throw new Error(`the ${this.what} has no group ${code} where its layout needs one (the next is ${this.pairs[this.i]?.code ?? "the end"})`);
+    return v;
+  }
+
+  /** A number from an optional group, or the default when the group is absent. */
+  num(code: number, dflt = 0): number {
+    const v = this.opt(code);
+    if (v === undefined) return dflt;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : dflt;
+  }
+
+  /** A required 2D point from the groups code and code + 10. */
+  point(code: number): { x: number; y: number } {
+    return { x: Number(this.val(code)), y: Number(this.val(code + 10)) };
+  }
+}
+
+/**
+ * A HATCH (type 78): its elevation, extrusion, pattern name, solid flag and associativity; its boundary paths, each a
+ * polyline (flag bit 2) or a list of edges (lines, arcs, ellipses and splines, each by its type); the pattern lines
+ * of a pattern fill; and the seed points. This is the R2000 layout (no gradient, no fit data for a spline edge),
+ * as the AutoCAD 2000 sample's HATCH reads back to the bit. Angles are degrees in the DXF and radians in the file.
+ * Each path's boundary-object count (97) is written as 0: the DXF writer names no boundary objects.
+ */
+function hatchData(r: Rec): BitWriter {
+  const d = new BitWriter();
+  const c = new Cur(afterSubclass(r, "AcDbHatch"), "HATCH");
+  // the origin and the extrusion come first in the DXF, then the name and the flags
+  c.opt(10);
+  c.opt(20);
+  c.opt(30);
+  c.opt(210);
+  c.opt(220);
+  c.opt(230);
+  d.bd(num(r, 30));
+  d.bd3(vec(r, 210, UP));
+  d.tv(c.opt(2) ?? "SOLID");
+  const solid = c.num(70, 1) !== 0;
+  d.bit(solid);
+  d.bit(c.num(71, 0) !== 0);
+  const loops = c.num(91, 0);
+  d.bl(loops);
+  let derived = false;
+  for (let k = 0; k < loops; k++) {
+    const flag = c.num(92, 0);
+    if ((flag & 4) !== 0) derived = true;
+    d.bl(flag);
+    if ((flag & 2) !== 0) {
+      // a polyline path: whether it has bulges, whether it is closed, its vertices (each with its bulge when there are bulges)
+      const bulged = c.num(72, 0) !== 0;
+      const closed = c.num(73, 0) !== 0;
+      const n = c.num(93, 0);
+      d.bit(bulged);
+      d.bit(closed);
+      d.bl(n);
+      for (let j = 0; j < n; j++) {
+        const p = c.point(10);
+        d.rd2(p.x, p.y);
+        if (bulged) d.bd(c.num(42, 0));
+      }
+    } else {
+      const edges = c.num(93, 0);
+      d.bl(edges);
+      for (let j = 0; j < edges; j++) {
+        const kind = c.num(72, 0);
+        d.rc(kind);
+        if (kind === 1) {
+          const a = c.point(10);
+          const b = c.point(11);
+          d.rd2(a.x, a.y);
+          d.rd2(b.x, b.y);
+        } else if (kind === 2 || kind === 3) {
+          const centre = c.point(10);
+          const other = kind === 2 ? null : c.point(11);
+          const size = c.num(40, 0);
+          const start = c.num(50, 0) * DEG;
+          const end = c.num(51, 0) * DEG;
+          const ccw = c.num(73, 1) !== 0;
+          d.rd2(centre.x, centre.y);
+          if (other) d.rd2(other.x, other.y);
+          d.bd(size);
+          d.bd(start);
+          d.bd(end);
+          d.bit(ccw);
+        } else if (kind === 4) {
+          const degree = c.num(94, 3);
+          const rational = c.num(73, 0) !== 0;
+          const periodic = c.num(74, 0) !== 0;
+          const nk = c.num(95, 0);
+          const nc = c.num(96, 0);
+          d.bl(degree);
+          d.bit(rational);
+          d.bit(periodic);
+          d.bl(nk);
+          d.bl(nc);
+          for (let q = 0; q < nk; q++) d.bd(c.num(40, 0));
+          for (let q = 0; q < nc; q++) {
+            const p = c.point(10);
+            d.rd2(p.x, p.y);
+            if (rational) d.bd(c.num(42, 1));
+          }
+        } else throw new Error(`a HATCH edge of kind ${kind} is not a line, arc, ellipse or spline`);
+      }
+    }
+    // the path's boundary objects (97) are not written: a DXF from this writer names none, so the count is 0
+    c.opt(97);
+    d.bl(0);
+  }
+  d.bs(c.num(75, 0));
+  d.bs(c.num(76, 1));
+  if (!solid) {
+    d.bd(c.num(52, 0) * DEG);
+    d.bd(c.num(41, 1));
+    d.bit(c.num(77, 0) !== 0);
+    const lines = c.num(78, 0);
+    d.bs(lines);
+    for (let k = 0; k < lines; k++) {
+      d.bd(c.num(53, 0) * DEG);
+      const bx = Number(c.val(43));
+      const by = Number(c.val(44));
+      const ox = Number(c.val(45));
+      const oy = Number(c.val(46));
+      d.bd(bx);
+      d.bd(by);
+      d.bd(ox);
+      d.bd(oy);
+      const dashes = c.num(79, 0);
+      d.bs(dashes);
+      for (let q = 0; q < dashes; q++) d.bd(c.num(49, 0));
+    }
+  }
+  if (derived) d.bd(c.num(47, 0));
+  const seeds = c.num(98, 0);
+  d.bl(seeds);
+  for (let k = 0; k < seeds; k++) {
+    const p = c.point(10);
+    d.rd2(p.x, p.y);
+  }
+  return d;
+}
+
+/**
+ * An MTEXT (type 44) in R2000: its anchor (10), extrusion, x axis direction (from 11), rectangle width (41), text
+ * height (40), attachment (71), drawing direction (72), the extents (AutoCAD's own layout result: written as 0, which
+ * the reader does not use), the text (the groups 3, then 1, joined), then the line spacing style (1, at least), the
+ * spacing factor (1) and an unknown bit (0), as the AutoCAD 2000 sample's MTEXTs have them. The style's handle is
+ * in the handle stream.
+ */
+function mtextData(r: Rec): BitWriter {
+  const d = new BitWriter();
+  const ins = vec(r, 10);
+  d.bd3(ins);
+  d.bd3(vec(r, 210, UP));
+  const dir = first(r, 11) !== undefined ? vec(r, 11) : { x: 1, y: 0, z: 0 };
+  d.bd3(dir);
+  d.bd(num(r, 41, 0));
+  d.bd(num(r, 40, 1));
+  d.bs(num(r, 71, 1));
+  d.bs(num(r, 72, 1));
+  d.bd(0);
+  d.bd(0);
+  d.tv(all(r, 3).join("") + (first(r, 1) ?? ""));
+  d.bs(1);
+  d.bd(1);
+  d.bit(0);
+  return d;
+}
+
 /** A block as the DXF gives it: its BLOCK record, its ENDBLK and the entities between them. */
 interface BlockParts {
   readonly block: Rec;
   readonly end: Rec;
   readonly entities: Rec[];
+}
+
+/**
+ * A top-level entity as the writer takes it. A POLYLINE is a unit with its VERTEX records and its SEQEND, which the
+ * DXF lists after it; any other entity is a unit of its own. A VERTEX or SEQEND with no polyline before it is a unit
+ * with no end, which is left out and counted.
+ */
+interface Unit {
+  readonly head: Rec;
+  readonly kids: readonly Rec[];
+  readonly end: Rec | null;
+}
+
+/** The units of an entity list, in order: each POLYLINE takes the VERTEX records and the SEQEND that follow it. */
+function unitsOf(list: readonly Rec[]): Unit[] {
+  const out: Unit[] = [];
+  for (let k = 0; k < list.length; k++) {
+    const e = list[k];
+    if (e.type !== "POLYLINE") {
+      out.push({ head: e, kids: [], end: null });
+      continue;
+    }
+    let j = k + 1;
+    const kids: Rec[] = [];
+    while (j < list.length && list[j].type === "VERTEX") kids.push(list[j++]);
+    const end = j < list.length && list[j].type === "SEQEND" ? list[j++] : null;
+    out.push({ head: e, kids, end });
+    k = j - 1;
+  }
+  return out;
+}
+
+/** Whether a unit is written: a POLYLINE only with its SEQEND, and every other entity by encodable. */
+function unitEncodable(u: Unit, blocks: ReadonlyMap<string, number>): boolean {
+  if (u.head.type === "POLYLINE") return u.end !== null;
+  return encodable(u.head, blocks);
+}
+
+/** The kind of a POLYLINE from its DXF type: 2D (flag 0), 3D (8), polygon mesh (16) or polyface mesh (64). */
+type PolyKind = "2d" | "3d" | "mesh" | "pface";
+
+/** The object type of a polyline and of its vertices, by kind. */
+const POLY_TYPE: Readonly<Record<PolyKind, { poly: number; vertex: number }>> = {
+  "2d": { poly: 15, vertex: 10 },
+  "3d": { poly: 16, vertex: 11 },
+  mesh: { poly: 30, vertex: 12 },
+  pface: { poly: 29, vertex: 13 },
+};
+
+/** The kind of a DXF POLYLINE: a polyface mesh (70 bit 64), a polygon mesh (16), a 3D polyline (8) or a 2D one. */
+function polyKindOf(r: Rec): PolyKind {
+  const flags = num(r, 70);
+  if ((flags & 64) !== 0) return "pface";
+  if ((flags & 16) !== 0) return "mesh";
+  if ((flags & 8) !== 0) return "3d";
+  return "2d";
+}
+
+/** The data of a POLYLINE's own fields, by kind (the layouts of ODA's R2000 section for each). */
+function polylineData(r: Rec, kind: PolyKind, kids: readonly Rec[]): BitWriter {
+  const d = new BitWriter();
+  if (kind === "2d") {
+    d.bs(num(r, 70) & ~(8 | 16 | 64));
+    d.bs(num(r, 75));
+    d.bd(num(r, 40));
+    d.bd(num(r, 41));
+    d.bt(num(r, 39));
+    d.bd(num(r, 30));
+    d.be(vec(r, 210, UP));
+  } else if (kind === "3d") {
+    d.rc(num(r, 75));
+    d.rc((num(r, 70) & 1) | 8);
+  } else if (kind === "mesh") {
+    d.bs(num(r, 70) | 16);
+    d.bs(num(r, 75));
+    d.bs(num(r, 71));
+    d.bs(num(r, 72));
+    d.bs(num(r, 73));
+    d.bs(num(r, 74));
+  } else {
+    // a polyface mesh: its vertex and face-record counts (the 71 and 72 groups of the DXF)
+    const faces = kids.filter((k) => isFaceRecord(k)).length;
+    d.bs(kids.length - faces);
+    d.bs(faces);
+  }
+  return d;
+}
+
+/** Whether a DXF VERTEX of a polyface mesh is a face record (flags 128 without 64) rather than a position vertex. */
+function isFaceRecord(r: Rec): boolean {
+  const flags = num(r, 70);
+  return (flags & 128) !== 0 && (flags & 64) === 0;
+}
+
+/**
+ * The data of a VERTEX of a polyline kind. A 2D vertex has its flags, its point, its start and end widths (one value
+ * when they are equal and not zero, as the file gives it: the start, negated), its bulge and its tangent direction;
+ * a 3D, polygon mesh or polyface vertex has its flags and its point; a face record has its four vertex indices (the
+ * fourth 0 for a triangle), with no flags or point. Groups 70 (flags), 40, 41, 42 and 50 are the DXF's.
+ */
+function vertexData(r: Rec, kind: PolyKind, faceRecord: boolean): BitWriter {
+  const d = new BitWriter();
+  if (faceRecord && kind === "pface") {
+    for (const code of [71, 72, 73, 74]) d.bs(num(r, code));
+    return d;
+  }
+  const flags = kind === "2d" ? num(r, 70) : num(r, 70, kind === "3d" ? 32 : kind === "mesh" ? 64 : 192);
+  d.rc(flags);
+  const p = vec(r, 10);
+  d.bd3(p);
+  if (kind === "2d") {
+    const start = num(r, 40);
+    const end = num(r, 41, start);
+    if (start !== 0 && start === end) d.bd(-start);
+    else {
+      d.bd(start);
+      d.bd(end);
+    }
+    d.bd(num(r, 42));
+    d.bd(num(r, 50));
+  }
+  return d;
+}
+
+/**
+ * The data of a SPLINE in R2000, from its DXF groups: the control-point form (scenario 1: the degree, whether it is
+ * rational, closed and periodic, the knot and control tolerances, the knots, the control points and their weights)
+ * when the DXF has no fit points, else the fit-point form (scenario 2: the degree, the fit tolerance, the start and end
+ * tangents, then the fit points). Tolerances are AutoCAD's defaults (1e-7) when the DXF does not give them.
+ */
+function splineData(r: Rec): BitWriter {
+  const d = new BitWriter();
+  const flags = num(r, 70);
+  const degree = num(r, 71, 3);
+  const fit = all(r, 11);
+  if (fit.length > 0) {
+    d.bl(2);
+    d.bl(degree);
+    d.bd(num(r, 44, 1e-7));
+    d.bd3(vec(r, 12));
+    d.bd3(vec(r, 13));
+    d.bl(fit.length);
+    const fx = all(r, 11).map(Number);
+    const fy = all(r, 21).map(Number);
+    const fz = all(r, 31).map(Number);
+    for (let k = 0; k < fx.length; k++) d.bd3({ x: fx[k], y: fy[k] ?? 0, z: fz[k] ?? 0 });
+    return d;
+  }
+  const knots = all(r, 40).map(Number);
+  const ctrlX = all(r, 10).map(Number);
+  const ctrlY = all(r, 20).map(Number);
+  const ctrlZ = all(r, 30).map(Number);
+  const weights = all(r, 41).map(Number);
+  const rational = (flags & 4) !== 0;
+  d.bl(1);
+  d.bl(degree);
+  d.bit(rational);
+  d.bit((flags & 1) !== 0);
+  d.bit((flags & 2) !== 0);
+  d.bd(1e-7);
+  d.bd(1e-7);
+  d.bl(knots.length);
+  d.bl(ctrlX.length);
+  d.bit(rational);
+  for (const k of knots) d.bd(k);
+  for (let k = 0; k < ctrlX.length; k++) {
+    d.bd3({ x: ctrlX[k], y: ctrlY[k] ?? 0, z: ctrlZ[k] ?? 0 });
+    if (rational) d.bd(weights[k] ?? 1);
+  }
+  return d;
 }
 
 /** An entity the writer encodes, with the mode and owner it has, and whether it is encoded at all. */
@@ -577,8 +954,8 @@ export function dwgFromDxf(text: string): { bytes: Uint8Array; report: DwgWriteR
     const recordHandle = handle(r, 5);
     const parts = blocks.get(name);
     const space = name === "*MODEL_SPACE" ? { mode: 2, list: modelEntities } : name === "*PAPER_SPACE" ? { mode: 1, list: paperEntities } : null;
-    const members = (space ? space.list : (parts?.entities ?? [])).filter((e) => encodable(e, blockHandles));
-    const listHandles = members.map((e) => handle(e, 5));
+    const units = unitsOf(space ? space.list : (parts?.entities ?? [])).filter((u) => unitEncodable(u, blockHandles));
+    const listHandles = units.map((u) => handle(u.head, 5));
     const d = objectData();
     tableEntryHead(d, first(r, 2) ?? "");
     d.bit(0); // anonymous
@@ -595,14 +972,12 @@ export function dwgFromDxf(text: string): { bytes: Uint8Array; report: DwgWriteR
     hs.h(HANDLE.softPointer, parts ? handle(parts.end, 5) : 0);
     enc.put(recordHandle, "BLOCK_HEADER", objectBytes(TYPE.BLOCK_HEADER, recordHandle, false, d, hs));
     if (parts) writeBlockEnds(enc, parts, recordHandle, space ? space.mode : 0, layer0, name);
-    if (space) encodeList(enc, members, space.mode, recordHandle, tables, blockHandles, layer0);
-    else encodeList(enc, members, 0, recordHandle, tables, blockHandles, layer0);
+    encodeUnits(enc, units, space ? space.mode : 0, recordHandle, tables, blockHandles, layer0);
   }
 
   writeDictionaries(dxf, enc);
   // what stage 1 leaves out is counted by type, in the model space, the paper space and the blocks
-  for (const e of [...modelEntities, ...paperEntities]) if (!encodable(e, blockHandles)) enc.skip(e.type);
-  for (const parts of blocks.values()) for (const e of parts.entities) if (!encodable(e, blockHandles)) enc.skip(e.type);
+  for (const list of [modelEntities, paperEntities, ...[...blocks.values()].map((b) => b.entities)]) countSkips(list, blockHandles, enc);
   return assemble(dxf, enc, tables);
 }
 
@@ -790,30 +1165,84 @@ function writeBlockEnds(enc: Encoder, parts: BlockParts, recordHandle: number, m
   enc.put(eh, "ENDBLK", objectBytes(TYPE.ENDBLK, eh, true, entityData(c2, false), entityHandles(c2, false)));
 }
 
-/** Writes a list of entities in order, each linked to the one before and after it. */
-function encodeList(enc: Encoder, list: readonly Rec[], mode: number, owner: number, tables: Tables, blocks: ReadonlyMap<string, number>, layer0: number): void {
-  const handles = list.map((e) => handle(e, 5));
-  list.forEach((e, k) => {
-    const h = handles[k];
-    const lt = lineTypeOf(first(e, 6), tables.ltypes);
-    const c: Common = {
-      handle: h,
-      mode,
-      owner,
-      layer: tables.layers.get((first(e, 8) ?? "0").toUpperCase()) ?? layer0,
-      colour: colourOf(e),
-      lineType: lt.handle,
-      lineTypeFlag: lt.flag,
-      lineWeight: lineWeightIndex(e),
-      invisible: num(e, 60) ? 1 : 0,
-      prev: k > 0 ? handles[k - 1] : 0,
-      next: k + 1 < handles.length ? handles[k + 1] : 0,
-    };
+/** Counts the units of an entity list that are left out, with the VERTEX and SEQEND records of a polyline left out with it. */
+function countSkips(list: readonly Rec[], blocks: ReadonlyMap<string, number>, enc: Encoder): void {
+  for (const u of unitsOf(list)) {
+    if (unitEncodable(u, blocks)) continue;
+    enc.skip(u.head.type);
+    for (const k of u.kids) enc.skip(k.type);
+    if (u.end) enc.skip(u.end.type);
+  }
+}
+
+/**
+ * Writes the units of a block or space in order, each linked to the one before and after it by its head. A POLYLINE is
+ * written with its VERTEX records and its SEQEND, each owned by it; the polyline's first and last vertex and its SEQEND
+ * are the handles it holds after its common ones.
+ */
+function encodeUnits(enc: Encoder, units: readonly Unit[], mode: number, owner: number, tables: Tables, blocks: ReadonlyMap<string, number>, layer0: number): void {
+  const heads = units.map((u) => handle(u.head, 5));
+  units.forEach((u, k) => {
+    const e = u.head;
+    const h = heads[k];
+    const c = commonOf(e, h, mode, owner, tables, layer0, k > 0 ? heads[k - 1] : 0, k + 1 < heads.length ? heads[k + 1] : 0);
     const nolinks = linksAreAdjacent(c);
     const data = entityData(c, nolinks);
     const hs = entityHandles(c, nolinks);
-    const type = encodeEntity(e, data, hs, tables, blocks);
-    enc.put(h, e.type, objectBytes(type, h, true, data, hs));
+    if (e.type === "POLYLINE" && u.end) {
+      const kind = polyKindOf(e);
+      data.append(polylineData(e, kind, u.kids));
+      const last = u.kids[u.kids.length - 1];
+      hs.h(HANDLE.hardPointer, u.kids[0] ? handle(u.kids[0], 5) : 0);
+      hs.h(HANDLE.hardPointer, last ? handle(last, 5) : 0);
+      hs.h(HANDLE.softPointer, handle(u.end, 5));
+      enc.put(h, "POLYLINE", objectBytes(POLY_TYPE[kind].poly, h, true, data, hs));
+      encodeKids(enc, u, h, kind, tables, layer0);
+    } else {
+      const type = encodeEntity(e, data, hs, tables, blocks);
+      enc.put(h, e.type, objectBytes(type, h, true, data, hs));
+    }
+  });
+}
+
+/** The common entity fields of an object from its DXF record: its layer, colour, line type, weight and visibility. */
+function commonOf(e: Rec, h: number, mode: number, owner: number, tables: Tables, layer0: number, prev: number, next: number): Common {
+  const lt = lineTypeOf(first(e, 6), tables.ltypes);
+  return {
+    handle: h,
+    mode,
+    owner,
+    layer: tables.layers.get((first(e, 8) ?? "0").toUpperCase()) ?? layer0,
+    colour: colourOf(e),
+    lineType: lt.handle,
+    lineTypeFlag: lt.flag,
+    lineWeight: lineWeightIndex(e),
+    invisible: num(e, 60) ? 1 : 0,
+    prev,
+    next,
+  };
+}
+
+/**
+ * Writes a polyline's VERTEX records and its SEQEND, each owned by the polyline and linked to the one before and after it,
+ * the SEQEND last. A VERTEX has its kind's object type; a face record of a polyface mesh is a type 14.
+ */
+function encodeKids(enc: Encoder, u: Unit, polyHandle: number, kind: PolyKind, tables: Tables, layer0: number): void {
+  const items: Rec[] = [...u.kids, ...(u.end ? [u.end] : [])];
+  const hs = items.map((e) => handle(e, 5));
+  items.forEach((e, k) => {
+    const h = hs[k];
+    const c = commonOf(e, h, 0, polyHandle, tables, layer0, k > 0 ? hs[k - 1] : 0, k + 1 < hs.length ? hs[k + 1] : 0);
+    const nolinks = linksAreAdjacent(c);
+    const data = entityData(c, nolinks);
+    const hsOut = entityHandles(c, nolinks);
+    if (e.type === "SEQEND") {
+      enc.put(h, "SEQEND", objectBytes(TYPE.SEQEND, h, true, data, hsOut));
+      return;
+    }
+    const face = kind === "pface" && isFaceRecord(e);
+    data.append(vertexData(e, kind, face));
+    enc.put(h, "VERTEX", objectBytes(face ? 14 : POLY_TYPE[kind].vertex, h, true, data, hsOut));
   });
 }
 
@@ -851,6 +1280,16 @@ function encodeEntity(e: Rec, data: BitWriter, hs: BitWriter, tables: Tables, bl
       data.append(textData(e));
       hs.h(HANDLE.softPointer, tables.styles.get((first(e, 7) ?? "STANDARD").toUpperCase()) ?? 0);
       return TYPE.TEXT;
+    case "SPLINE":
+      data.append(splineData(e));
+      return TYPE.SPLINE;
+    case "HATCH":
+      data.append(hatchData(e));
+      return TYPE.HATCH;
+    case "MTEXT":
+      data.append(mtextData(e));
+      hs.h(HANDLE.softOwner, tables.styles.get((first(e, 7) ?? "STANDARD").toUpperCase()) ?? 0);
+      return TYPE.MTEXT;
     case "INSERT":
       data.append(insertData(e));
       hs.h(HANDLE.hardPointer, blocks.get((first(e, 2) ?? "").toUpperCase()) ?? 0);

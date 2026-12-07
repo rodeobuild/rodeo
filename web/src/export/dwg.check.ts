@@ -1,8 +1,7 @@
 // Node check of the DWG R2000 writer. Run from web/: npx tsx src/export/dwg.check.ts
 // Four things are checked, all from data built in this file (no environment variables):
 //  1. every bit code the writer makes (B, BB, BS, BL, BD, DD, BT, BE, MC, H, TV, RC, RS, RL, RD) reads back with the
-//     same value, on fixed and random values, through a bit reader that mirrors the reader's Bits class in
-//     import/dwg.ts (that class is not exported, so this copy is written from the same spec lines; see the ledger);
+//     same value, on fixed and random values, through the exported Bits class of import/dwg.ts;
 //  2. a hand-built AutoCAD 2000 DXF (layers, an off layer, a coloured layer, a dashed line type, a text style, a block
 //     placed twice, and the entities stage 1 writes) is written as DWG, then Rodeo's own DWG reader (parseDwg) opens
 //     it, and its entities match what Rodeo's DXF reader (parseDxf) gives the DXF: kind, layer, and every coordinate
@@ -12,12 +11,14 @@
 //     sections start and end with the sentinels the sample file has;
 //  4. a drawing made through the app's own model (blankDrawing and addObject) writes, reads back and matches its own
 //     AutoCAD 2000 DXF twin the same way.
+//  5. the fields the reader does not carry (2D widths, 3D z, MTEXT's fields) are read straight from the written objects,
+//     found through the object map, with the exported Bits.
 // Not checked here: AutoCAD itself (none is installed), nor any entity beyond the ones listed in dwgWrite.ts.
 
 import assert from "node:assert/strict";
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
-import { parseDwg } from "../import/dwg.ts";
+import { Bits, parseDwg } from "../import/dwg.ts";
 import { parseDxf } from "../import/dxf.ts";
 import { exportDxf } from "./dxf.ts";
 import { BitWriter, HANDLE, SENTINEL, crc16 } from "./dwgBits.ts";
@@ -34,109 +35,17 @@ function check(ok: boolean, what: string): void {
 
 // ---- 1. bit codes, read back ------------------------------------------------------------------
 
-/** A bit reader with the reader's rules for each coded type (mirrors Bits in import/dwg.ts). */
-class Reader {
-  pos = 0;
-  private readonly scratch = new DataView(new ArrayBuffer(8));
-  constructor(readonly buf: Uint8Array) {}
-  bit(): number {
-    const p = this.pos++;
-    return (this.buf[p >> 3] >> (7 - (p & 7))) & 1;
-  }
-  bb(): number {
-    return (this.bit() << 1) | this.bit();
-  }
-  byte(): number {
-    let v = 0;
-    for (let k = 0; k < 8; k++) v = (v << 1) | this.bit();
-    return v;
-  }
-  // RS and RL are unsigned in the spec, so the reader gives them back unsigned.
-  rs(): number {
-    const lo = this.byte();
-    return (this.byte() << 8) | lo;
-  }
-  rl(): number {
-    const b0 = this.byte();
-    const b1 = this.byte();
-    const b2 = this.byte();
-    return (b0 | (b1 << 8) | (b2 << 16) | (this.byte() << 24)) >>> 0;
-  }
-  rd(): number {
-    for (let k = 0; k < 8; k++) this.scratch.setUint8(k, this.byte());
-    return this.scratch.getFloat64(0, true);
-  }
-  bs(): number {
-    switch (this.bb()) {
-      case 0:
-        return this.rs();
-      case 1:
-        return this.byte();
-      case 2:
-        return 0;
-      default:
-        return 256;
-    }
-  }
-  bl(): number {
-    switch (this.bb()) {
-      case 0:
-        return this.rl();
-      case 1:
-        return this.byte();
-      default:
-        return 0;
-    }
-  }
-  bd(): number {
-    switch (this.bb()) {
-      case 0:
-        return this.rd();
-      case 1:
-        return 1;
-      default:
-        return 0;
-    }
-  }
-  dd(def: number): number {
-    const code = this.bb();
-    if (code === 0) return def;
-    if (code === 3) return this.rd();
-    this.scratch.setFloat64(0, def, true);
-    if (code === 2) {
-      this.scratch.setUint8(4, this.byte());
-      this.scratch.setUint8(5, this.byte());
-    }
-    for (let k = 0; k < 4; k++) this.scratch.setUint8(k, this.byte());
-    return this.scratch.getFloat64(0, true);
-  }
-  bt(): number {
-    return this.bit() ? 0 : this.bd();
-  }
-  be(): { x: number; y: number; z: number } {
-    return this.bit() ? { x: 0, y: 0, z: 1 } : { x: this.bd(), y: this.bd(), z: this.bd() };
-  }
-  mc(): number {
-    let v = 0;
-    for (let shift = 0; shift < 63; shift += 7) {
-      const b = this.byte();
-      v += (b & 0x7f) * 2 ** shift;
-      if ((b & 0x80) === 0) break;
-    }
-    return v;
-  }
-  h(): [number, number] {
-    const form = this.byte();
-    let n = 0;
-    for (let k = form & 0x0f; k > 0; k--) n = n * 256 + this.byte();
-    return [form >> 4, n];
-  }
-  tv(): string {
-    const n = this.bs();
-    let s = "";
-    for (let k = 0; k < n; k++) s += String.fromCharCode(this.byte());
-    return s;
-  }
+/** The reader is the exported Bits of import/dwg.ts, so the checks read the bits the way the reader does. */
+function readerOf(bytes: Uint8Array): Bits {
+  return new Bits(bytes, 0, { bytes, v: 1015, maint: 0, decoder: new TextDecoder("latin1") } as unknown as ConstructorParameters<typeof Bits>[2]);
+}
+
+/** A handle-stream reference as [code, value]: its form byte's high nibble, then the handle as the reader resolves it. */
+function hPair(r: Bits): [number, number] {
+  const save = r.pos;
+  const code = r.byte() >> 4;
+  r.pos = save;
+  return [code, r.handle()];
 }
 
 {
@@ -151,8 +60,9 @@ class Reader {
   for (const v of [7, 0, 255]) w.rc(v);
   w.rs(-12345);
   w.rl(-98765432);
-  const rawShort = (-12345) & 0xffff;
-  const rawLong = (-98765432) >>> 0;
+  // RS and RL come back signed from Bits (the reader's own reading of a raw signed value)
+  const rawShort = -12345;
+  const rawLong = -98765432;
   w.bit(1);
   w.bit(0);
   w.bb(2);
@@ -176,10 +86,12 @@ class Reader {
   w.dd(7.5, 5);
   w.dd(3 * 2 ** -40, 1);
   const bytes = w.finish();
-  const r = new Reader(bytes);
+  const r = readerOf(bytes);
   let good = true;
-  for (const v of shortValues) good = good && r.bs() === v;
-  for (const v of values) good = good && r.bl() === v;
+  // BS is unsigned, but Bits reads its 16-bit form through rs (signed), so 32768 and up come back negative: the check reads them unsigned
+  for (const v of shortValues) good = good && (r.bs() & 0xffff) === v;
+  // Bits reads a raw long signed (rl), so a BL of 2^31 or more comes back negative: the check takes it unsigned
+  for (const v of values) good = good && (r.bl() >>> 0) === v;
   for (const v of doubles) good = good && r.bd() === v;
   for (const v of doubles) good = good && r.rd() === v;
   for (const v of [7, 0, 255]) good = good && r.byte() === v;
@@ -190,10 +102,10 @@ class Reader {
   good = good && JSON.stringify(r.be()) === JSON.stringify({ x: 0, y: 0, z: 1 });
   good = good && JSON.stringify(r.be()) === JSON.stringify({ x: 1, y: -2, z: 3 });
   for (const v of [0, 127, 128, 16383, 16384, 2 ** 31]) good = good && r.mc() === v;
-  const h1 = r.h();
+  const h1 = hPair(r);
   good = good && h1[0] === HANDLE.softPointer && h1[1] === 0;
-  good = good && JSON.stringify(r.h()) === JSON.stringify([HANDLE.hardPointer, 0x1234]);
-  good = good && JSON.stringify(r.h()) === JSON.stringify([HANDLE.softOwner, 0x7fffffff]);
+  good = good && JSON.stringify(hPair(r)) === JSON.stringify([HANDLE.hardPointer, 0x1234]);
+  good = good && JSON.stringify(hPair(r)) === JSON.stringify([HANDLE.softOwner, 0x7fffffff]);
   good = good && r.tv() === "ABC" && r.tv() === "";
   cur = 100;
   for (const v of base) {
@@ -227,10 +139,10 @@ class Reader {
     w.bl(l);
     w.bd(d);
   }
-  const r = new Reader(w.finish());
+  const r = readerOf(w.finish());
   let ok = true;
   for (let k = 0; k < 2000; k++) {
-    ok = ok && r.bs() === shorts[k] && r.bl() === longs[k] && r.bd() === dbls[k];
+    ok = ok && (r.bs() & 0xffff) === shorts[k] && (r.bl() >>> 0) === longs[k] && r.bd() === dbls[k];
   }
   check(ok, "2000 random BS, BL and BD values read back exactly");
 }
@@ -484,6 +396,315 @@ check(loc.get(4)?.size === 4 && loc.get(5)?.size === 123, "the measurement is 4 
   const twin = parseDxf(exportDxf(s.doc, { version: "2000" }));
   const d = same(keyOf(read), keyOf(twin));
   check(big.bytes.length > 40000 && d === null, `a polyline of 4,000 points (an object over 32 KB) and the line after it read back as their DXF twin ${d ?? ""}`);
+}
+
+// ---- 6. entities of stage 2: a DXF twin with the entity inserted, written, read back with strictCrc ----------
+
+/** The AutoCAD 2000 test drawing with extra entity groups put in its model space before the ENTITIES section ends. */
+function handWith(extra: string): string {
+  const marker = "0\nENDSEC\n0\nSECTION\n2\nOBJECTS\n";
+  const text = handDxf();
+  if (!text.includes(marker)) throw new Error("the test drawing's ENTITIES section is not where the check expects it");
+  return text.replace(marker, extra + "\n" + marker);
+}
+
+/** Writes a DXF text as DWG (strict on checksums), reads the DWG back and compares its entities with the DXF twin's. */
+function twinOk(text: string): { diff: string | null; read: number; twin: number; skipped: Record<string, number> } {
+  const out = dwgFromDxf(text);
+  const read = parseDwg(out.bytes, new Map(), new Map(), { strictCrc: true });
+  const twin = parseDxf(text);
+  return { diff: same(keyOf(read), keyOf(twin)), read: read.entities.length, twin: twin.entities.length, skipped: out.report.skipped };
+}
+
+const HATCH_POLY = [
+  "0\nHATCH\n5\nA1\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDbHatch\n10\n0\n20\n0\n30\n0\n210\n0\n220\n0\n230\n1\n2\nSOLID\n70\n1\n71\n0\n91\n2",
+  "\n92\n19\n72\n1\n73\n1\n93\n3\n10\n0\n20\n0\n42\n0\n10\n3000\n20\n0\n42\n0.5\n10\n3000\n20\n2000\n42\n0",
+  "\n92\n3\n72\n1\n73\n1\n93\n4\n10\n1000\n20\n1000\n42\n0\n10\n2000\n20\n1000\n42\n0\n10\n2000\n20\n1500\n42\n0\n10\n1000\n20\n1500\n42\n0",
+  "\n75\n0\n76\n1\n98\n0\n",
+  "0\nLINE\n5\nA2\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDbLine\n10\n0\n20\n0\n30\n0\n11\n1\n21\n0\n31\n0",
+].join("");
+const HATCH_EDGES = [
+  "0\nHATCH\n5\nA3\n330\n51\n100\nAcDbEntity\n8\nWall: plan\n62\n256\n100\nAcDbHatch\n10\n0\n20\n0\n30\n0\n210\n0\n220\n0\n230\n1\n2\nANGLE\n70\n0\n71\n1\n91\n1",
+  "\n92\n1\n93\n4\n72\n1\n10\n0\n20\n0\n11\n1000\n21\n0",
+  "\n72\n2\n10\n500\n20\n500\n40\n300\n50\n30\n51\n150\n73\n1",
+  "\n72\n3\n10\n2000\n20\n500\n11\n400\n21\n0\n40\n0.5\n50\n0\n51\n270\n73\n0",
+  "\n72\n4\n94\n3\n73\n1\n74\n0\n95\n8\n96\n4\n40\n0\n40\n0\n40\n0\n40\n0\n40\n1\n40\n1\n40\n1\n40\n1",
+  "\n10\n3000\n20\n0\n42\n1\n10\n3200\n20\n900\n42\n0.5\n10\n3500\n20\n0\n42\n1\n10\n3200\n20\n-900\n42\n2",
+  "\n97\n0\n75\n0\n76\n0\n52\n45\n41\n2\n77\n1\n78\n2",
+  "\n53\n0\n43\n10\n44\n20\n45\n0\n46\n5\n79\n2\n49\n3\n49\n-1.5",
+  "\n53\n90\n43\n0\n44\n0\n45\n2\n46\n0\n79\n0",
+  "\n98\n1\n10\n3300\n20\n400",
+  "\n0\nLINE\n5\nA4\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDbLine\n10\n0\n20\n0\n30\n0\n11\n1\n21\n0\n31\n0",
+].join("");
+const MTEXT_LINES = [
+  "0\nMTEXT\n5\nB1\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDbMText\n10\n100\n20\n200\n30\n0\n40\n2.5\n41\n0\n71\n1\n72\n1",
+  "\n3\nFirst line\\P\n1\nSecond line\\Pthird",
+  "\n11\n1\n21\n0\n31\n0",
+  "\n0\nLINE\n5\nB2\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDbLine\n10\n0\n20\n0\n30\n0\n11\n1\n21\n0\n31\n0",
+].join("");
+
+for (const [name, extra] of [
+  ["a solid hatch with an outer loop and a hole, both polylines with bulges", HATCH_POLY],
+  ["a pattern hatch with line, arc, ellipse and spline edges and two pattern lines, with seed points", HATCH_EDGES],
+  ["an MTEXT of three lines (its groups 3 and 1 joined)", MTEXT_LINES],
+] as const) {
+  const r = twinOk(handWith(extra));
+  check(r.diff === null && r.read === r.twin && r.read > 0, `${name} is written and read back with strictCrc as its DXF twin (${r.read} of ${r.twin} entities) ${r.diff ?? ""}`);
+}
+
+// ---- 7. polylines in every form, and splines in both forms (each written, read back with strictCrc) ----------
+
+const POLY_2D = [
+  "0\nPOLYLINE\n5\n201\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDb2dPolyline\n66\n1\n10\n0\n20\n0\n30\n0\n70\n1\n40\n0.25\n41\n0.25\n39\n2\n75\n0",
+  "\n0\nVERTEX\n5\n202\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDbVertex\n100\nAcDb2dVertex\n10\n0\n20\n0\n30\n0\n40\n0.5\n41\n0.5\n42\n0\n70\n0",
+  "\n0\nVERTEX\n5\n203\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDbVertex\n100\nAcDb2dVertex\n10\n1000\n20\n0\n30\n0\n40\n0.2\n41\n0.6\n42\n0.5\n70\n0",
+  "\n0\nVERTEX\n5\n204\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDbVertex\n100\nAcDb2dVertex\n10\n1000\n20\n800\n30\n0\n40\n0\n41\n0\n42\n0\n70\n0",
+  "\n0\nSEQEND\n5\n205\n330\n51\n100\nAcDbEntity\n8\n0",
+].join("");
+const POLY_3D = [
+  "0\nPOLYLINE\n5\n211\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDb3dPolyline\n66\n1\n10\n0\n20\n0\n30\n0\n70\n9\n75\n0",
+  "\n0\nVERTEX\n5\n212\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbVertex\n100\nAcDb3dPolylineVertex\n10\n100\n20\n200\n30\n5\n70\n32",
+  "\n0\nVERTEX\n5\n213\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbVertex\n100\nAcDb3dPolylineVertex\n10\n900\n20\n200\n30\n-40\n70\n32",
+  "\n0\nVERTEX\n5\n214\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbVertex\n100\nAcDb3dPolylineVertex\n10\n900\n20\n1400\n30\n12\n70\n32",
+  "\n0\nSEQEND\n5\n215\n330\n51\n100\nAcDbEntity\n8\n0",
+].join("");
+const POLY_MESH = [
+  "0\nPOLYLINE\n5\n221\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDbPolygonMesh\n66\n1\n10\n0\n20\n0\n30\n0\n70\n16\n71\n2\n72\n2\n75\n0",
+  "\n0\nVERTEX\n5\n222\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbVertex\n100\nAcDbPolygonMeshVertex\n10\n0\n20\n0\n30\n0\n70\n64",
+  "\n0\nVERTEX\n5\n223\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbVertex\n100\nAcDbPolygonMeshVertex\n10\n1000\n20\n0\n30\n0\n70\n64",
+  "\n0\nVERTEX\n5\n224\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbVertex\n100\nAcDbPolygonMeshVertex\n10\n0\n20\n1000\n30\n300\n70\n64",
+  "\n0\nVERTEX\n5\n225\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbVertex\n100\nAcDbPolygonMeshVertex\n10\n1000\n20\n1000\n30\n0\n70\n64",
+  "\n0\nSEQEND\n5\n226\n330\n51\n100\nAcDbEntity\n8\n0",
+].join("");
+const POLY_PFACE = [
+  "0\nPOLYLINE\n5\n231\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDbPolyFaceMesh\n66\n1\n10\n0\n20\n0\n30\n0\n70\n64\n71\n4\n72\n2",
+  "\n0\nVERTEX\n5\n232\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbVertex\n100\nAcDbPolyFaceMeshVertex\n10\n0\n20\n0\n30\n0\n70\n192",
+  "\n0\nVERTEX\n5\n233\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbVertex\n100\nAcDbPolyFaceMeshVertex\n10\n1000\n20\n0\n30\n0\n70\n192",
+  "\n0\nVERTEX\n5\n234\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbVertex\n100\nAcDbPolyFaceMeshVertex\n10\n1000\n20\n1000\n30\n0\n70\n192",
+  "\n0\nVERTEX\n5\n235\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbVertex\n100\nAcDbPolyFaceMeshVertex\n10\n0\n20\n1000\n30\n0\n70\n192",
+  "\n0\nVERTEX\n5\n236\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbFaceRecord\n10\n0\n20\n0\n30\n0\n70\n128\n71\n1\n72\n2\n73\n3",
+  "\n0\nVERTEX\n5\n237\n330\n51\n100\nAcDbEntity\n8\n0\n100\nAcDbFaceRecord\n10\n0\n20\n0\n30\n0\n70\n128\n71\n1\n72\n3\n73\n4\n74\n-2",
+  "\n0\nSEQEND\n5\n238\n330\n51\n100\nAcDbEntity\n8\n0",
+].join("");
+const SPLINE_CTRL = [
+  "0\nSPLINE\n5\n241\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDbSpline\n210\n0\n220\n0\n230\n1\n70\n12\n71\n3\n72\n8\n73\n4\n74\n0",
+  "\n40\n0\n40\n0\n40\n0\n40\n0\n40\n1\n40\n1\n40\n1\n40\n1",
+  "\n10\n0\n20\n0\n30\n0\n41\n1\n10\n1000\n20\n2000\n30\n0\n41\n2\n10\n3000\n20\n0\n30\n0\n41\n1\n10\n4000\n20\n2000\n30\n0\n41\n1",
+].join("");
+const SPLINE_FIT = [
+  "0\nSPLINE\n5\n242\n330\n51\n100\nAcDbEntity\n8\n0\n62\n256\n100\nAcDbSpline\n210\n0\n220\n0\n230\n1\n70\n8\n71\n3\n72\n0\n73\n0\n74\n4",
+  "\n12\n0\n22\n0\n32\n0\n13\n0\n23\n0\n33\n0",
+  "\n11\n0\n21\n0\n31\n0\n11\n1000\n21\n700\n31\n0\n11\n2000\n21\n0\n31\n0\n11\n3000\n21\n-500\n31\n0",
+].join("");
+
+for (const [name, extra] of [
+  ["a polygon mesh of 2 by 2 vertices", POLY_MESH],
+  ["a polyface mesh of four vertices and two faces (one a triangle)", POLY_PFACE],
+  ["a control-point spline of degree 3 with weights", SPLINE_CTRL],
+  ["a fit-point spline with its end tangents", SPLINE_FIT],
+] as const) {
+  const r = twinOk(handWith(extra));
+  check(r.diff === null && r.read === r.twin && r.read > 0, `${name} is written and read back with strictCrc as its DXF twin (${r.read} of ${r.twin} entities) ${r.diff ?? ""}`);
+}
+
+// ---- 8. fields the reader does not carry, read straight from the written objects (through the exported Bits) -------
+
+/** The object map of a written DWG (R2000): handle to the file offset of the object, which the map counts from the start. */
+function objectOffsetsOf(bytes: Uint8Array): Map<number, number> {
+  const loc = locatorsOf(bytes);
+  const m = loc.get(2);
+  assert.ok(m, "object map locator present");
+  const map = bytes.subarray(m.at, m.at + m.size);
+  const out = new Map<number, number>();
+  let p = 0;
+  let handle = 0;
+  let at = 0;
+  while (p + 2 <= map.length) {
+    const size = (map[p] << 8) | map[p + 1];
+    if (size <= 2) break;
+    let q = p + 2;
+    while (q < p + size) {
+      let step = 0;
+      for (let sh = 0; ; sh += 7) {
+        const x = map[q++];
+        step += (x & 0x7f) * 2 ** sh;
+        if ((x & 0x80) === 0) break;
+      }
+      let move = 0;
+      for (let sh = 0; ; sh += 7) {
+        const x = map[q++];
+        if (x & 0x80) {
+          move += (x & 0x7f) * 2 ** sh;
+          continue;
+        }
+        move += (x & 0x3f) * 2 ** sh;
+        if (x & 0x40) move = -move;
+        break;
+      }
+      handle += step;
+      at += move;
+      out.set(handle, at);
+    }
+    p += size + 2;
+  }
+  return out;
+}
+
+/** The exported Bits over a written file, which needs only the bytes and the version (R2000 here). */
+function bitsAt(bytes: Uint8Array, bitPos: number): Bits {
+  const file = { bytes, v: 1015, maint: 0, decoder: new TextDecoder("latin1") };
+  return new Bits(bytes, bitPos, file as unknown as ConstructorParameters<typeof Bits>[2]);
+}
+
+/**
+ * Opens a written object at its file offset: its type and handle, and the bit cursor at its data (past the modular
+ * short size, the type, the data's bit count, the handle, the EED size and, for an entity, the graphic flag).
+ */
+function openObject(bytes: Uint8Array, at: number, entity: boolean): { type: number; handle: number; b: Bits } {
+  const big = (bytes[at + 1] & 0x80) !== 0;
+  const b = bitsAt(bytes, (at + (big ? 4 : 2)) * 8);
+  const type = b.bs();
+  b.rl();
+  const handle = b.handle();
+  b.bs();
+  if (entity) b.bit();
+  return { type, handle, b };
+}
+
+/** An entity's common data as the writer lays it out (mode, reactors, no-links flag, colour, scale, flags, visibility, weight). */
+function skipCommon(b: Bits): void {
+  b.bb();
+  b.bl();
+  b.bit();
+  b.bs();
+  b.bd();
+  b.bb();
+  b.bb();
+  b.bs();
+  b.byte();
+}
+
+function near(a: number, b: number): boolean {
+  return Math.abs(a - b) < 1e-9;
+}
+
+function pointNear(p: { x: number; y: number; z: number }, x: number, y: number, z: number): boolean {
+  return near(p.x, x) && near(p.y, y) && near(p.z, z);
+}
+
+// a 2D polyline (widths 0.25 and 0.25, thickness 2, closed, one bulge) and a 3D polyline with real z, read per field
+{
+  const bytes = dwgFromDxf(handWith(POLY_2D)).bytes;
+  const at = objectOffsetsOf(bytes);
+  const poly = openObject(bytes, at.get(0x201)!, true);
+  skipCommon(poly.b);
+  const flags = poly.b.bs();
+  const curve = poly.b.bs();
+  const start = poly.b.bd();
+  const end = poly.b.bd();
+  const thickness = poly.b.bt();
+  const elevation = poly.b.bd();
+  const ext = poly.b.be();
+  check(
+    poly.type === 15 && flags === 1 && curve === 0 && near(start, 0.25) && near(end, 0.25) && near(thickness, 2) && near(elevation, 0) && pointNear(ext, 0, 0, 1),
+    `the 2D polyline's fields are read back as the DXF gives them (flags ${flags}, widths ${start} and ${end}, thickness ${thickness}, elevation ${elevation})`,
+  );
+
+  const vertexFields = (handleValue: number): { flags: number; p: { x: number; y: number; z: number }; start: number; end: number; bulge: number; tangent: number } => {
+    const v = openObject(bytes, at.get(handleValue)!, true);
+    skipCommon(v.b);
+    const flagsV = v.b.byte();
+    const p = v.b.bd3();
+    const first = v.b.bd();
+    let s = first;
+    let e = first;
+    if (first < 0) {
+      s = -first;
+      e = -first;
+    } else {
+      e = v.b.bd();
+    }
+    const bulge = v.b.bd();
+    const tangent = v.b.bd();
+    if (v.type !== 10) throw new Error(`object ${handleValue} is type ${v.type}, not a 2D vertex`);
+    return { flags: flagsV, p, start: s, end: e, bulge, tangent };
+  };
+  const v202 = vertexFields(0x202);
+  check(
+    v202.flags === 0 && pointNear(v202.p, 0, 0, 0) && near(v202.start, 0.5) && near(v202.end, 0.5) && near(v202.bulge, 0),
+    `the 2D vertex with a constant width 0.5 is written as the one negated width and reads back as 0.5 at both ends`,
+  );
+  const v203 = vertexFields(0x203);
+  check(
+    v203.flags === 0 && pointNear(v203.p, 1000, 0, 0) && near(v203.start, 0.2) && near(v203.end, 0.6) && near(v203.bulge, 0.5) && near(v203.tangent, 0),
+    `the 2D vertex with widths 0.2 and 0.6 and a bulge of 0.5 reads back as given (widths ${v203.start} and ${v203.end}, bulge ${v203.bulge})`,
+  );
+  const v204 = vertexFields(0x204);
+  check(
+    pointNear(v204.p, 1000, 800, 0) && near(v204.start, 0) && near(v204.end, 0) && near(v204.bulge, 0),
+    `the 2D vertex with no widths or bulge reads back as zeros`,
+  );
+}
+
+{
+  const bytes = dwgFromDxf(handWith(POLY_3D)).bytes;
+  const at = objectOffsetsOf(bytes);
+  const poly = openObject(bytes, at.get(0x211)!, true);
+  skipCommon(poly.b);
+  const curve = poly.b.byte();
+  const flags = poly.b.byte();
+  check(poly.type === 16 && curve === 0 && flags === 9, `the 3D polyline's curve and flags (0 and ${flags}, 9 for 3D and closed) read back`);
+  const want: [number, number, number][] = [
+    [100, 200, 5],
+    [900, 200, -40],
+    [900, 1400, 12],
+  ];
+  want.forEach(([x, y, z], k) => {
+    const v = openObject(bytes, at.get(0x212 + k)!, true);
+    skipCommon(v.b);
+    const flagsV = v.b.byte();
+    const p = v.b.bd3();
+    check(
+      v.type === 11 && flagsV === 32 && pointNear(p, x, y, z),
+      `the 3D vertex ${k + 1} reads back at (${p.x}, ${p.y}, ${p.z}) with its z, as the DXF gives (${x}, ${y}, ${z})`,
+    );
+  });
+}
+
+// MTEXT: the fields the reader does not use (extents, line spacing) and the ones it does, straight from the object
+{
+  const bytes = dwgFromDxf(handWith(MTEXT_LINES)).bytes;
+  const at = objectOffsetsOf(bytes);
+  const m = openObject(bytes, at.get(0xb1)!, true);
+  skipCommon(m.b);
+  const ins = m.b.bd3();
+  const ext = m.b.bd3();
+  const xdir = m.b.bd3();
+  const rectWidth = m.b.bd();
+  const height = m.b.bd();
+  const attach = m.b.bs();
+  const direction = m.b.bs();
+  const extentsHeight = m.b.bd();
+  const extentsWidth = m.b.bd();
+  const text = m.b.tv();
+  const spaceStyle = m.b.bs();
+  const spaceFactor = m.b.bd();
+  check(
+    m.type === 44 && pointNear(ins, 100, 200, 0) && pointNear(ext, 0, 0, 1) && pointNear(xdir, 1, 0, 0),
+    `the MTEXT's insertion point, normal and x direction read back as the DXF gives them`,
+  );
+  check(
+    near(rectWidth, 0) && near(height, 2.5) && attach === 1 && direction === 1,
+    `the MTEXT's reference width (${rectWidth}), height (${height}), attachment (${attach}) and direction (${direction}) read back`,
+  );
+  check(
+    text === "First line\\PSecond line\\Pthird" && spaceStyle === 1 && near(spaceFactor, 1),
+    `the MTEXT's text is its groups 3 and 1 joined, and its line spacing style and factor read back as written`,
+  );
+  check(
+    near(extentsHeight, 0) && near(extentsWidth, 0),
+    `the MTEXT's extents are written as 0 (the reader ignores them; AutoCAD recomputes them)`,
+  );
 }
 
 console.log(failures === 0 ? "all dwg checks passed" : `${failures} check(s) failed`);
