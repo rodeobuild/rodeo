@@ -12,11 +12,13 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { crc32 } from "../core/bytes.ts";
 import { openPdf, type PdfPage, type PdfPicture } from "./pdf.ts";
 import { parseFontProgram } from "./pdfFont.ts";
-import { iccColor as parseIcc } from "./pdfIcc.ts";
+import { bytesOf, japan1Unicode, parseCMap, rawOf, setCMapSource } from "./pdfCMap.ts";
+import { iccCmykColor, iccColor as parseIcc } from "./pdfIcc.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -760,6 +762,73 @@ function cmykLutOf(l8: number): Uint8Array {
   return out;
 }
 
+/**
+ * A CMYK profile with a 2-grid A2B0 table that varies with the inks: `wide` makes it a lut16 (`mft2`),
+ * else a lut8 (`mft1`), with the same 8-bit Lab codes at every grid point (L, a and b, 0 to 255). A lut16
+ * stores each sample at 16 bits (the code times 256), so the two must read the same colours.
+ */
+function cmykTableOf(wide: boolean): Uint8Array {
+  const grid = 2;
+  const points = grid ** 4;
+  const width = wide ? 2 : 1;
+  const top = wide ? 65535 : 255;
+  const nIn = wide ? 2 : 256;
+  const nOut = wide ? 2 : 256;
+  const tableAt = 128 + 4 + 12;
+  const headLen = wide ? 52 : 48;
+  const inAt = tableAt + headLen;
+  const clutAt = inAt + 4 * nIn * width;
+  const outAt = clutAt + points * 3 * width;
+  const out = new Uint8Array(outAt + 3 * nOut * width);
+  const v = new DataView(out.buffer);
+  v.setUint32(0, out.length);
+  out.set(enc("CMYK"), 16);
+  out.set(enc("Lab "), 20);
+  v.setUint32(128, 1);
+  out.set(enc("A2B0"), 132);
+  v.setUint32(136, tableAt);
+  v.setUint32(140, out.length - tableAt);
+  out.set(enc(wide ? "mft2" : "mft1"), tableAt);
+  out[tableAt + 8] = 4;
+  out[tableAt + 9] = 3;
+  out[tableAt + 10] = grid;
+  if (wide) {
+    v.setUint16(tableAt + 48, nIn);
+    v.setUint16(tableAt + 50, nOut);
+  }
+  const put = (at: number, x: number): void => {
+    if (wide) v.setUint16(at, x);
+    else out[at] = x;
+  };
+  for (let ch = 0; ch < 4; ch++) for (let i = 0; i < nIn; i++) put(inAt + (ch * nIn + i) * width, Math.round((i * top) / (nIn - 1)));
+  for (let p = 0; p < points; p++) {
+    // the 8-bit Lab code at grid point p, varied so that the interpolation shows
+    const codes = [(p * 37 + 11) % 256, 100 + ((p * 29) % 56), 110 + ((p * 41) % 40)];
+    for (let ch = 0; ch < 3; ch++) put(clutAt + (p * 3 + ch) * width, wide ? codes[ch] * 256 : codes[ch]);
+  }
+  for (let ch = 0; ch < 3; ch++) for (let i = 0; i < nOut; i++) put(outAt + (ch * nOut + i) * width, Math.round((i * top) / (nOut - 1)));
+  return out;
+}
+
+{
+  // a lut16 (mft2) table reads the same colours as the lut8 (mft1) table of the same samples
+  const a = iccCmykColor(cmykTableOf(false));
+  const b = iccCmykColor(cmykTableOf(true));
+  const mixes: [number, number, number, number][] = [
+    [0, 0, 0, 0],
+    [0.5, 0.2, 0.3, 0.1],
+    [1, 0, 0, 0],
+    [0.25, 0.75, 0.6, 0.9],
+    [1, 1, 1, 1],
+  ];
+  const worst = mixes.reduce((w, [c, m, y, k]) => {
+    const x = a?.rgb(c, m, y, k) ?? [9, 9, 9];
+    const z = b?.rgb(c, m, y, k) ?? [9, 9, 9];
+    return Math.max(w, ...x.map((v, i) => Math.abs(v - z[i])));
+  }, 0);
+  check(a !== null && b !== null && worst < 0.005, `a lut16 (mft2) A2B0 table reads as the lut8 table does, to a level (worst difference ${worst.toFixed(5)})`);
+}
+
 {
   // the lut says every mix is L 50, a and b 0: no ink mix is white, so the table was read, not the device rule
   const page = await firstPage(
@@ -1088,9 +1157,84 @@ function updatedPdf(deleted: boolean): Uint8Array {
   check(only.texts.length === 0 && (only.skipped["unreadable text"] ?? 0) === 1, `a run of only noncharacters is counted unreadable (skipped ${JSON.stringify(only.skipped)})`);
 }
 
+// ---- predefined CMaps ---------------------------------------------------------------------
+
+{
+  // a CMap's text: a one-byte and a two-byte code space, a CID range and a CID character, read as keys
+  const cm = parseCMap(`1 begincodespacerange <00> <80> <8140> <9FFC> endcodespacerange
+2 begincidrange <20> <7d> 231 endcidrange
+1 begincidchar <8140> 633 endcidchar`);
+  const keys = cm.codes(Uint8Array.of(0x41, 0x81, 0x40, 0x20));
+  check(keys.length === 3 && rawOf(keys[0]) === 0x41 && rawOf(keys[1]) === 0x8140 && bytesOf(keys[1]) === 2, `a CMap splits its codes by the code space: a one-byte 0x41, then a two-byte 0x8140 (got ${keys.map((k) => rawOf(k).toString(16)).join(" ")})`);
+  check(cm.cid(keys[0]) === 231 + (0x41 - 0x20) && cm.cid(keys[1]) === 633 && cm.cid(keys[2]) === 231, `a CMap's CIDs: a range counts up from its first CID, a character is its own (got ${cm.cid(keys[0])}, ${cm.cid(keys[1])}, ${cm.cid(keys[2])})`);
+  check(cm.cid(0x7f) === 0, "a code the CMap doesn't map has CID 0 (notdef)");
+}
+
+{
+  // a predefined CMap served by the source (here from a string, as the browser fetches it): a Unicode CMap maps 0x0041 to CID 5, and its text is the character
+  setCMapSource(async (name) => (name === "UniJIS-UTF16-H" ? "1 begincodespacerange <0000> <FFFF> endcodespacerange\n1 begincidrange <0041> <0042> 5 endcidrange" : null));
+  const page = await firstPage(
+    doc({
+      resources: "/Font << /F1 5 0 R >>",
+      content: "BT /F1 20 Tf 10 50 Td <00410042> Tj ET",
+      extra: [
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding /UniJIS-UTF16-H /DescendantFonts [6 0 R] >>",
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Test /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 4 >> /DW 1000 >>",
+      ],
+    }),
+  );
+  check(page.texts.map((t) => t.text).join("") === "AB", `a predefined CMap's codes read as CIDs, and the Unicode CMap text is the character (got ${JSON.stringify(page.texts.map((t) => t.text))})`);
+  // a name no source gives: the font reads as before, its two-byte codes as Unicode (the UTF-16 rule)
+  setCMapSource(async () => null);
+  const none = await firstPage(
+    doc({
+      resources: "/Font << /F1 5 0 R >>",
+      content: "BT /F1 20 Tf 10 50 Td <00410042> Tj ET",
+      extra: [
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding /UniJIS-UTF16-H /DescendantFonts [6 0 R] >>",
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Test /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 4 >> /DW 1000 >>",
+      ],
+    }),
+  );
+  check(none.texts.map((t) => t.text).join("") === "AB", "with no CMap file, a UTF-16 font still reads its codes as characters");
+}
+
+{
+  // the Japan1 table: a Unicode CMap that names a CID twice, once as the radical U+2F47 and once as 日 (U+65E5), gives 日
+  const ucs2 = parseCMap("1 begincodespacerange <0000> <FFFF> endcodespacerange\n1 begincidrange <2F47> <2F47> 4000 endcidrange\n1 begincidrange <65E5> <65E5> 4000 endcidrange");
+  const table = japan1Unicode([ucs2]);
+  check(table.get(4000) === 0x65e5, `a CID with a radical and a plain ideograph takes the ideograph (got U+${table.get(4000)?.toString(16)})`);
+}
+
+{
+  // a Japanese CID font with no ToUnicode reads its CIDs through the Japan1 table: CID 2 is an exclamation mark (Japan1's proportional ASCII)
+  setCMapSource(async (name) => (name === "UniJIS-UCS2-H" ? "1 begincodespacerange <0000> <FFFF> endcodespacerange\n1 begincidrange <0021> <0021> 2 endcidrange" : null));
+  const page = await firstPage(
+    doc({
+      resources: "/Font << /F1 5 0 R >>",
+      content: "BT /F1 20 Tf 10 50 Td <00020002> Tj ET",
+      extra: [
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding /Identity-H /DescendantFonts [6 0 R] >>",
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Test /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 4 >> /DW 1000 >>",
+      ],
+    }),
+  );
+  check(page.texts.map((t) => t.text).join("") === "!!", `an Identity-H Japan1 font reads each CID through the Japan1 table (got ${JSON.stringify(page.texts.map((t) => t.text))})`);
+  setCMapSource(async () => null);
+}
+
 // Real public files: PDF_SAMPLES=<folder> walks the folder and prints one row per PDF, what it reads, and anything refused.
 const samples = process.env.PDF_SAMPLES;
 if (samples) {
+  // predefined CMaps come from web/public/cmaps, as the browser fetches them
+  const cmapDir = fileURLToPath(new URL("../../public/cmaps/", import.meta.url));
+  setCMapSource(async (name) => {
+    try {
+      return readFileSync(join(cmapDir, name), "latin1");
+    } catch {
+      return null;
+    }
+  });
   const walk = (d: string): string[] =>
     readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : e.name.toLowerCase().endsWith(".pdf") ? [join(d, e.name)] : []));
   for (const path of walk(samples).sort()) {

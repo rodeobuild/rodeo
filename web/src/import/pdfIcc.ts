@@ -168,16 +168,19 @@ function labToSrgb(l: number, a: number, b: number): [number, number, number] {
 }
 
 /**
- * A CMYK profile's colour through its A2B0 table, a lut8 (`mft1`) or lut16 (`mft2`) with four inputs,
- * three outputs and a Lab connection space: input curves, the multilinear grid (its first input varies
- * slowest), output curves, then Lab to sRGB. Null for a profile with another table or connection space,
- * or one that doesn't parse. Nothing here throws.
+ * A CMYK profile's colour through its A2B1 table (relative colorimetric, the intent a PDF's default
+ * rendering intent names; A2B0 when the profile has no A2B1), a lut8 (`mft1`) or lut16 (`mft2`) with four
+ * inputs, three outputs and a Lab connection space: input curves, the multilinear grid (its first input
+ * varies slowest), output curves, then Lab to sRGB. Null for a profile with another table or connection
+ * space, or one that doesn't parse. Nothing here throws. With the perceptual table (A2B0) a black is 16
+ * levels off poppler's (lcms gives poppler's black through A2B1).
  */
 export function iccCmykColor(b: Uint8Array): IccCmykColor | null {
   try {
     if (String.fromCharCode(...b.subarray(16, 20)) !== "CMYK" || String.fromCharCode(...b.subarray(20, 24)) !== "Lab ") return null;
     const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
-    const tag = tagsOf(b).get("A2B0");
+    const tags = tagsOf(b);
+    const tag = tags.get("A2B1") ?? tags.get("A2B0");
     if (!tag) return null;
     const o = tag.off;
     const type = String.fromCharCode(...b.subarray(o, o + 4));

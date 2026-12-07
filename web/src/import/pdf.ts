@@ -21,6 +21,7 @@ import { crc32, setU32be } from "../core/bytes.ts";
 import type { BBox, Pt } from "../core/types.ts";
 import { STANDARD_ENCODINGS, STANDARD_WIDTHS } from "./pdfStandard.ts";
 import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, type TrueTypeProgram } from "./pdfFont.ts";
+import { japan1Characters, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";
 import { iccColor, iccCmykColor, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
 
 /** 0 to 1 each */
@@ -927,6 +928,8 @@ function winAnsi(code: number): string {
 interface Font {
   /** codes are 2 bytes (a composite font) */
   readonly twoByte: boolean;
+  /** a composite font with a predefined CMap: the keys of a string's codes (see pdfCMap.ts), in place of 1 or 2 bytes each */
+  readonly codes?: (s: Uint8Array) => number[];
   /** a code's advance in text space units (1/1000 em scaled by the font matrix) */
   width(code: number): number;
   text(code: number): string;
@@ -999,7 +1002,16 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
     // a CFF program that names its glyphs (not CID-keyed) gives each glyph's name, from the glyph a CID draws
     const glyphNames = program?.kind === "cff" ? program.glyphs : null;
     // a predefined Unicode CMap (UniJIS-UTF16-H, UniGB-UCS2-H and the like) makes each code the character itself
-    const uniCode = /^Uni[A-Za-z0-9]*-(UTF16|UCS2)(-|$)/.test(nameOf(r.get(font.get("Encoding"))) ?? "");
+    const encName = nameOf(r.get(font.get("Encoding"))) ?? "";
+    const uniCode = /^Uni[A-Za-z0-9]*-(UTF16|UCS2)(-|$)/.test(encName);
+    // a predefined CMap (90ms-RKSJ-H, UniJIS-UTF16-H) maps each code to a CID; Identity makes the code the CID
+    const predef: CMap | null = encName === "" || encName.startsWith("Identity-") ? null : await predefinedCMap(encName);
+    const cidOf = (key: number): number => (predef ? predef.cid(key) : key);
+    // a Japan1 font's CIDs have characters through the Japan1 table, whatever CMap names them
+    const info = isDict(cid) ? r.get(cid.get("CIDSystemInfo")) : null;
+    const orderingBytes = isDict(info) ? r.get(info.get("Ordering")) : null;
+    const ordering = orderingBytes instanceof Uint8Array ? String.fromCharCode(...orderingBytes) : "";
+    const japan = ordering === "Japan1" ? await japan1Characters() : null;
     // the glyph a CID draws: the CIDToGIDMap (two bytes a CID), or the CID itself under Identity
     const map = isDict(cid) ? r.get(cid.get("CIDToGIDMap")) : null;
     const gidMap = map instanceof Stream ? await r.decode(map).catch(() => null) : null;
@@ -1020,18 +1032,26 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
       }
     }
     return {
-      twoByte: true,
-      width: (code) => {
-        if (widths.has(code) || !tt || Array.isArray(w)) return widths.get(code) ?? dw;
-        const adv = tt.advance(gidOf(code));
+      twoByte: predef === null,
+      codes: predef ? (s) => predef.codes(s) : undefined,
+      // a CID font's /W is keyed by CID, so a code takes its width through the CID its CMap gives
+      width: (key) => {
+        const cid = cidOf(key);
+        if (widths.has(cid) || !tt || Array.isArray(w)) return widths.get(cid) ?? dw;
+        const adv = tt.advance(gidOf(cid));
         return adv === null ? dw : (adv * 1000) / tt.unitsPerEm;
       },
       // with no ToUnicode, a CID's text is its glyph's character in the font's own Unicode cmap, else the glyph's name (a named CFF)
-      text: (code) => {
+      text: (key) => {
+        const code = rawOf(key);
         if (toUnicode?.has(code)) return toUnicode.get(code) ?? "";
         // a surrogate pair comes as two codes, each half of the character, which join as they are put together
         if (uniCode) return String.fromCharCode(code);
-        const glyph = gidOf(code);
+        const cid = cidOf(key);
+        // a Japan1 CID's character from the Japan1 table
+        const char = japan?.get(cid);
+        if (char !== undefined) return String.fromCodePoint(char);
+        const glyph = gidOf(cid);
         const cp = tt?.hasUnicode ? tt.unicode(glyph) : null;
         if (cp !== null && cp !== undefined) return String.fromCodePoint(cp);
         const name = glyphNames?.[glyph];
@@ -1088,6 +1108,14 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
     },
     text: (code) => toUnicode?.get(code) ?? (byCmap ? cmapText(tt, code) : chars[code]) ?? "",
   };
+}
+
+/** The codes of a string of one-byte or two-byte codes. */
+function byteCodes(s: Uint8Array, twoByte: boolean): number[] {
+  const out: number[] = [];
+  const step = twoByte ? 2 : 1;
+  for (let i = 0; i + step <= s.length; i += step) out.push(twoByte ? (s[i] << 8) | s[i + 1] : s[i]);
+  return out;
 }
 
 /** A character code's text through a TrueType font's Unicode cmap: the character its glyph stands for, "" when none. */
@@ -2609,9 +2637,9 @@ class Painter {
     const show = (s: Uint8Array, out: string[]): void => {
       const f = st.font;
       if (!f) return;
-      const step = f.twoByte ? 2 : 1;
-      for (let i = 0; i + step <= s.length; i += step) {
-        const code = f.twoByte ? (s[i] << 8) | s[i + 1] : s[i];
+      // a predefined CMap's codes are read by its code space; otherwise one byte, or two, a code
+      const codes = f.codes ? f.codes(s) : byteCodes(s, f.twoByte);
+      for (const code of codes) {
         // a noncharacter (U+FFFE, U+FFFF, U+FDD0 to U+FDEF) is no character: a ToUnicode entry naming one is a placeholder, so the glyph has no text
         const ch = f.text(code).replace(NONCHARACTERS, "");
         out.push(ch);
