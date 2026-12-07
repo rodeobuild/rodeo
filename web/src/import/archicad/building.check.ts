@@ -141,6 +141,8 @@ const construction: Construction = {
     // above, 3 m up, less 1 m), so its top runs 2/tan 80° toward the outside face (-y); and one kept at 90°, upright
     wall("leaning", { begin: { x: 0, y: 30 }, end: { x: 3, y: 30 }, faces: { outside: 0, insideBegin: 0.2, insideEnd: 0.2 }, footprint: null, profileType: 1, slantAlpha: (80 * Math.PI) / 180, bottomOffset: 0, height: 2 }),
     wall("sips", { begin: { x: 0, y: 40 }, end: { x: 3, y: 40 }, footprint: null, profileType: 1, slantAlpha: Math.PI / 2 }),
+    // a wall of no thickness with no outline stored (as ten in Graphisoft Japan's structural sample): left out, counted
+    wall("plane", { begin: { x: 0, y: 50 }, end: { x: 4, y: 50 }, thickness: 0, endThickness: 0, footprint: null, polygon: null, faces: { outside: 0, insideBegin: 0, insideEnd: 0 } }),
     // a flipped profile wall whose outside face is 0.115 off its line: its profile (a gable, 4 m across, from 1 m
     // below its foot to 2 m above) runs from that face against its left normal (+y), so from y 20.115 to 16.115
     wall("gable", {
@@ -560,6 +562,7 @@ check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1
   const out = railingPartsOnTheirLine({ objects: [at("railing post", 0, 3.2), at("railing post", 5, 3.2), at("tread", 0, 3.2)] } as unknown as LibParts).objects;
   check(out[0].position.z === 0 && out[1].position.z === 0 && out[2].position.z === 3.2, "a railing part loses its stored height, at the plan's origin or placed; a stair's part keeps its");
 }
+check(model.skipped["walls of no thickness"] === 1 && !model.walls.some((x) => near(x.start.y, 50000)) && !model.objects.some((o) => o.bodies.some((b) => b.faces.some((f) => f.some((v, i) => i % 3 === 1 && near(v, 50000))))), `a wall of no thickness and no outline is left out and counted, not made (${JSON.stringify(model.skipped)})`);
 check(model.skipped["story markers"] === 2 && !model.skipped["objects of no size"], `a story marker of no size that draws nothing is counted as one (with a section's, which is drawn in its view) (${JSON.stringify(model.skipped)})`);
 {
   const beam = model.objects.find((o) => o.name === "OWNPROFILE")?.bodies.flatMap((x) => x.faces.flat()) ?? [];

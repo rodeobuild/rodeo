@@ -318,6 +318,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       hosts.set(w.guid, { ...host, body: bodyOf(w) });
       continue;
     }
+    // a wall of no thickness that keeps no outline either (ten concrete walls of Graphisoft Japan's structural sample,
+    // which its own IFC export leaves out too) has nothing to stand: it is counted, not made as a flat body
+    if (w.thickness === 0 && w.endThickness === 0 && !w.polygon && !w.footprint) {
+      skip("walls of no thickness");
+      continue;
+    }
     // any other wall: its outline standing from its foot to its top; a cached outline that has drifted off
     // the wall (a copy Archicad moved without redrawing it) is rebuilt from the reference line instead
     const outline = w.polygon ? rings(w.polygon) : w.footprint && footprintOnWall(w, w.footprint) ? rings(w.footprint) : wallOutline(w);

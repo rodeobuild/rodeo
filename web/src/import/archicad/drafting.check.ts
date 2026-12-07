@@ -382,10 +382,13 @@ if (folder) {
     const radii = r.arcs.filter((x) => x.radius > 0 && x.radius < 1e5 && x.ratio > 0 && x.ratio < 100).length;
     check(radii === r.arcs.length, `file ${i + 1}: arc radii and ratios are sane (${radii}/${r.arcs.length})`);
 
-    // the runs cover the paragraphs; the \r between paragraphs (and sometimes one at the end) aren't in a run
+    // the runs cover the paragraphs; the break between paragraphs (and sometimes one at the end) isn't in a run.
+    // A break is \r, or \r\n (Graphisoft Japan's structural sample has CRLF breaks, two characters, and the app
+    // splits on either), so each \r\n counts as one break
     const runsCover = r.texts.filter((x) => {
       const n = x.runs.reduce((s, run) => s + run.count, 0) + x.paragraphs.length - 1;
-      return x.content.length === n || x.content.length === n + 1;
+      const length = x.content.replace(/\r\n/g, "\r").length;
+      return length === n || length === n + 1;
     }).length;
     const sizes = r.texts.filter((x) => x.runs.every((run) => run.size > 0 && run.size < 1000 && run.font.length > 0)).length;
     console.log(`  texts: ${runsCover}/${r.texts.length} with runs covering the text, ${sizes}/${r.texts.length} with sane sizes and fonts`);

@@ -50,7 +50,7 @@
 //    49 skin lines (02 00, the line type reference, u16 pen; line i is the face before skin i).
 //    Flags: 4 walls, 8 slabs, 0x10 roofs, 0x20 shells.
 //  - Profile: u16, u16 2, then a vector image block (09 01, u32 size). Its hatch records (03 01, u32
-//    size) hold u16 0, u16 2, u16 fill pen, i16 background pen, i32 fill, i32 building material,
+//    size) hold u16 0, u16 2 (14 in some, see profileParts()), u16 fill pen, i16 background pen, i32 fill, i32 building material,
 //    then at +49 a polygon: u32 count of points with a dummy first one, the points (f64 x, y,
 //    metres), 01 00, u32 arc count, arcs (u32 from point, u32 to point, f64 angle, radians), 01 00,
 //    u32 count of contour ends with a dummy, the ends (each contour closed, first point repeated).
@@ -717,7 +717,9 @@ function profileParts(d: Uint8Array, start: number, end: number): ArchicadProfil
     if (d[p] !== 3 || d[p + 1] !== 1) continue;
     const length = u32(d, p + 2);
     const at = p + 6;
-    if (length < 53 || at + length > end || u16(d, at) !== 0 || u16(d, at + 2) !== 2) continue;
+    // the record's second u16 is 2 in every profile met so far, and 14 in seven profiles of Graphisoft Japan's
+    // Archicad 29 structural sample (a 300 mm section's polygon reads the same there, its meaning unknown)
+    if (length < 53 || at + length > end || u16(d, at) !== 0 || (u16(d, at + 2) !== 2 && u16(d, at + 2) !== 14)) continue;
     const contours = polygon(d, at + 49, at + length);
     if (!contours) continue;
     const bg = u16(d, at + 6);

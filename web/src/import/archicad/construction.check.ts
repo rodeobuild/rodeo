@@ -510,14 +510,20 @@ if (folder) {
     const levelOf = (g: string): number | undefined => story.get(g)?.level;
     const heightOf = (w: Wall): number => wallTop(w, levelOf) - w.bottomOffset;
     // complex-profile walls take their thickness from the profile's width, which can be large
+    // a wall of no thickness that stores no outline either (its footprint and polygon empty) is a plane the project
+    // keeps: Graphisoft Japan's structural sample has ten concrete walls like that, and its IFC export has no
+    // element where they stand, so they pass with their length and height only
+    const planeWall = (w: Wall): boolean => w.thickness === 0 && w.endThickness === 0 && w.footprint === null && w.polygon === null;
     const wallOk = c.walls.filter((w) => {
       const len = Math.hypot(w.end.x - w.begin.x, w.end.y - w.begin.y);
       const tMax = w.structure === "profile" ? 50 : 5;
       const h = heightOf(w);
-      return len > 0 && len < 2000 && w.thickness > 0 && w.thickness <= tMax && w.endThickness > 0 && w.endThickness <= tMax && h > 0 && h < 500;
+      const thick = planeWall(w) || (w.thickness > 0 && w.thickness <= tMax && w.endThickness > 0 && w.endThickness <= tMax);
+      return len > 0 && len < 2000 && thick && h > 0 && h < 500;
     }).length;
     const tiny = c.walls.filter((w) => Math.hypot(w.end.x - w.begin.x, w.end.y - w.begin.y) < 1e-3).length;
-    check(wallOk === c.walls.length, `file ${i + 1}: walls: lengths, thicknesses and heights (linked tops from story levels) in range ${wallOk}/${c.walls.length} (shorter than 1 mm: ${tiny})`);
+    const planes = c.walls.filter(planeWall).length;
+    check(wallOk === c.walls.length, `file ${i + 1}: walls: lengths, thicknesses and heights (linked tops from story levels) in range ${wallOk}/${c.walls.length} (shorter than 1 mm: ${tiny}; planes of no thickness and no outline: ${planes})`);
     // the one Archicad 28 sample keeps many walls' cached footprints and boxes from before they were moved,
     // copied or trimmed (two copies of a wall share one box, 5.8 m from one of them): a 28 wall's caches are
     // reported, and its foot and top checked against Archicad's own drawings of it instead (below)
