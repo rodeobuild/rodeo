@@ -289,11 +289,21 @@ export function readOldDwg(bytes: Uint8Array, code: string): OldParts {
 
 /** Reads the objects of the entities section into model space or paper space, by their paper bit. */
 function readEntities(ctx: Ctx, start: number, end: number, model: Entry[], paper: Entry[]): void {
+  const next = entityRun(ctx);
+  forEachObject(ctx, start, end, (at, type) => next(at, type, ctx.bytes[at + 1] & 0x40 ? paper : model));
+}
+
+/**
+ * A reader of a run of entity records (the entities section, or one block's), each into the list it is given: a
+ * polyline's VERTEX records and its SEQEND as a DXF file gives them (a mesh's vertices counted), and an INSERT with
+ * its attributes flag (0x80) followed by its ATTRIB records and their SEQEND, put after the insert in its list.
+ */
+function entityRun(ctx: Ctx): (at: number, type: number, list: Entry[]) => void {
   let polyOpen = false;
   let polyMesh = false;
   // an INSERT whose attributes follow it: the list its entry went in, and the ATTRIB entries read so far
   let insert: { list: Entry[]; attribs: Entry[] } | null = null;
-  forEachObject(ctx, start, end, (at, type) => {
+  return (at, type, list) => {
     if (type === T_SEQEND) {
       // an insert's attribute list ends here: its attributes and its end, as a DXF file gives them
       if (insert) {
@@ -302,7 +312,7 @@ function readEntities(ctx: Ctx, start: number, end: number, model: Entry[], pape
         return;
       }
       // a polyline's end
-      if (polyOpen && !polyMesh) (ctx.bytes[at + 1] & 0x40 ? paper : model).push({ type: "SEQEND", pairs: [] });
+      if (polyOpen && !polyMesh) list.push({ type: "SEQEND", pairs: [] });
       polyOpen = false;
       return;
     }
@@ -319,11 +329,10 @@ function readEntities(ctx: Ctx, start: number, end: number, model: Entry[], pape
       polyOpen = true;
       polyMesh = out.mesh === true;
     }
-    const list = ctx.bytes[at + 1] & 0x40 ? paper : model;
     for (const e of out.entries) list.push(e);
     // the flag 0x80 says the attributes follow, each an ATTRIB record until the SEQEND
     if (type === T_INSERT && (ctx.bytes[at + 1] & 0x80) !== 0) insert = { list, attribs: [] };
-  });
+  };
 }
 
 /** Reads the blocks section: each BLOCK entity picks its block by offset, and its entities go into it until ENDBLK. */
@@ -336,6 +345,7 @@ function readBlocks(
   bases: Map<number, Pt>,
 ): void {
   let target: Entry[] | null = null;
+  let next = entityRun(ctx);
   forEachObject(ctx, start, end, (at, type) => {
     if (type === T_BLOCK) {
       const index = indexOf(at);
@@ -344,6 +354,7 @@ function readBlocks(
       const list: Entry[] = [];
       lists.set(index, list);
       target = list;
+      next = entityRun(ctx);
       try {
         bases.set(index, readBase(ctx, at));
       } catch {
@@ -355,10 +366,7 @@ function readBlocks(
       target = null;
       return;
     }
-    if (!target) return;
-    const out = decode(ctx, at, type);
-    if (out === null) return count(ctx, type);
-    for (const e of out.entries) target.push(e);
+    if (target) next(at, type, target);
   });
 }
 
