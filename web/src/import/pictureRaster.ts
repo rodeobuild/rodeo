@@ -6,7 +6,8 @@
 // canvas mixes premultiplied colour, so a transparent edge does not darken. A browser may filter a strong downscale
 // with more care than this one does, so a picture drawn far smaller than its pixels can differ from the app's. The
 // output is transparent outside the picture and outside the clip polygon (non-zero winding, as the canvas's clip()
-// fills), with hard edges where a browser would antialias them. The output is a PNG, which keeps the alpha.
+// fills). A pixel the picture's edge or the clip's crosses takes the share of it inside both, measured on 256 points
+// (`coverage`), as the canvas antialiases its edges. The output is a PNG, which keeps the alpha.
 
 import type { Pt } from "../core/types.ts";
 import { decodeJpeg } from "./emfJpeg.ts";
@@ -120,17 +121,42 @@ export function rasterPicture(
   const H = pic.height;
   const out = new Uint8Array(width * height * 4);
   const tap = new Float64Array(4);
+  const clip = canvas.clip;
+  /** Whether a canvas point lies on the picture and inside the clip. */
+  const inside = (px: number, py: number): boolean => {
+    const dx = px - e;
+    const dy = py - f;
+    const u = (d * dx - c * dy) / det;
+    const v = (-b * dx + a * dy) / det;
+    return u >= 0 && u <= W && v >= 0 && v <= H && (!clip || insideNonZero(px, py, clip));
+  };
+  // the pixels the picture's edges and the clip's pass through, each measured; every other pixel lies wholly inside or
+  // wholly outside, which its centre tells (a thin wedge of the clip between a pixel's corners is still measured)
+  const corners: Pt[] = [[0, 0], [W, 0], [W, H], [0, H]].map(([px, py]) => ({ x: a * px + c * py + e, y: b * px + d * py + f }));
+  const onEdge = new Uint8Array(width * height);
+  const markEdge = (p: Pt, q: Pt): void => {
+    const steps = Math.ceil(4 * Math.hypot(q.x - p.x, q.y - p.y)) + 1;
+    for (let k = 0; k <= steps; k++) {
+      const sx = p.x + ((q.x - p.x) * k) / steps;
+      const sy = p.y + ((q.y - p.y) * k) / steps;
+      // the pixels within half a pixel of each point a quarter pixel apart: every pixel the edge touches, and a few beside it
+      for (let ty = Math.floor(sy - 0.5); ty <= Math.floor(sy + 0.5); ty++) {
+        if (ty < 0 || ty >= height) continue;
+        for (let tx = Math.floor(sx - 0.5); tx <= Math.floor(sx + 0.5); tx++) if (tx >= 0 && tx < width) onEdge[ty * width + tx] = 1;
+      }
+    }
+  };
+  for (const ring of clip ? [corners, clip] : [corners]) for (let i = 0; i < ring.length; i++) markEdge(ring[i], ring[(i + 1) % ring.length]);
   for (let y = 0; y < height; y++) {
-    const cy = y + 0.5;
     for (let x = 0; x < width; x++) {
-      const cx = x + 0.5;
-      if (canvas.clip && !insideNonZero(cx, cy, canvas.clip)) continue;
-      // the inverse affine: this pixel's centre, as a point of the picture (its top-left is 0, 0)
-      const dx = cx - e;
-      const dy = cy - f;
-      const u = (d * dx - c * dy) / det;
-      const v = (-b * dx + a * dy) / det;
-      if (!(u >= 0 && u <= W && v >= 0 && v <= H)) continue;
+      const cover = onEdge[y * width + x] ? coverage(inside, x, y) : inside(x + 0.5, y + 0.5) ? 1 : 0;
+      if (cover <= 0) continue;
+      // the inverse affine: this pixel's centre, as a point of the picture (its top-left is 0, 0); a pixel on the
+      // edge whose centre is off the picture takes the colour of the picture's edge, as the canvas clamps it
+      const dx = x + 0.5 - e;
+      const dy = y + 0.5 - f;
+      const u = Math.min(Math.max((d * dx - c * dy) / det, 0), W);
+      const v = Math.min(Math.max((-b * dx + a * dy) / det, 0), H);
       // bilinear: the four pixel centres around (u, v), which sit at half-pixel offsets
       const fx = u - 0.5;
       const fy = v - 0.5;
@@ -150,10 +176,23 @@ export function rasterPicture(
       out[o] = Math.round(tap[0] / alpha);
       out[o + 1] = Math.round(tap[1] / alpha);
       out[o + 2] = Math.round(tap[2] / alpha);
-      out[o + 3] = Math.round(alpha);
+      out[o + 3] = Math.round(alpha * cover);
     }
   }
   return { bytes: encodePng(width, height, 4, out), width, height };
+}
+
+/**
+ * The share of pixel (x, y) whose points are inside, on 256 points: a 16 by 16 grid, each row and column skewed a
+ * little, so no two points share an x or a y and none falls on a level, upright or 45 degree line through the pixel's
+ * corners (a square grid would put 16 points on such an edge, all counted on one side).
+ */
+function coverage(inside: (x: number, y: number) => boolean, x: number, y: number): number {
+  let n = 0;
+  for (let j = 0; j < 16; j++) {
+    for (let i = 0; i < 16; i++) if (inside(x + (i + 0.5 + (j - 7.5) / 32) / 16, y + (j + 0.5 + (i - 7.5) / 64) / 16)) n++;
+  }
+  return n / 256;
 }
 
 /** One of the four pixels a sample mixes: its weight, alpha-weighted, into the running sums (clamped to the picture's edge). */

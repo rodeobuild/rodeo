@@ -87,36 +87,40 @@ function cornersOf(at: Pt, uPix: Pt, vPix: Pt, w = W, h = H): [Pt, Pt, Pt, Pt] {
   if (typeof halfPic === "string" || !g || g === "clipped away") throw new Error("the 30 degree set-up failed");
   const r = drawPicture(halfPic, c, null);
   if (!r) throw new Error("the 30 degree picture did not draw");
-  // an independent inverse: a canvas pixel centre to a point of the picture, from the drawing's corners and the canvas's scale
-  let inside = 0;
-  let wrongColour = 0;
-  let wrongAlpha = 0;
-  for (let cy = 0; cy < g.height; cy++) for (let cx = 0; cx < g.width; cx++) {
-    const X = g.show.x0 + (cx + 0.5) / g.perUnit.x;
-    const Y = g.show.y1 - (cy + 0.5) / g.perUnit.y;
+  // an independent inverse: a canvas point to a point of the picture, from the drawing's corners and the canvas's scale
+  const U = { x: (c[1].x - c[0].x) / W, y: (c[1].y - c[0].y) / W };
+  const V = { x: (c[3].x - c[0].x) / H, y: (c[3].y - c[0].y) / H };
+  const toPicture = (qx: number, qy: number): Pt => {
+    const X = g.show.x0 + qx / g.perUnit.x;
+    const Y = g.show.y1 - qy / g.perUnit.y;
     // P(px, py) = c0 + U·px + V·(H - py), with U and V the per-pixel vectors: solve for px and H - py
-    const U = { x: (c[1].x - c[0].x) / W, y: (c[1].y - c[0].y) / W };
-    const V = { x: (c[3].x - c[0].x) / H, y: (c[3].y - c[0].y) / H };
     const rx = X - c[0].x;
     const ry = Y - c[0].y;
     const det = U.x * V.y - V.x * U.y;
-    const px = (rx * V.y - ry * V.x) / det;
-    const qy = (U.x * ry - U.y * rx) / det;
-    const py = H - qy;
+    return { x: (rx * V.y - ry * V.x) / det, y: H - (U.x * ry - U.y * rx) / det };
+  };
+  const onPicture = (q: Pt): boolean => q.x >= 0 && q.x <= W && q.y >= 0 && q.y <= H;
+  let inside = 0;
+  let edge = 0;
+  let wrongColour = 0;
+  let wrongAlpha = 0;
+  for (let cy = 0; cy < g.height; cy++) for (let cx = 0; cx < g.width; cx++) {
     const p = pixelOf(r.bytes, cx, cy);
-    const onPicture = px >= 0 && px <= W && py >= 0 && py <= H;
-    if (!onPicture) {
-      if (p[3] !== 0) wrongAlpha++;
-      continue;
-    }
-    if (p[3] !== 255) wrongAlpha++;
-    inside++;
+    // the share of the pixel on the picture, measured here on a finer grid (64 by 64) than the code's 256 points
+    let n = 0;
+    for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) if (onPicture(toPicture(cx + (i + 0.5) / 64, cy + (j + 0.5) / 64))) n++;
+    const want = Math.round((255 * n) / 4096);
+    if (Math.abs(p[3] - want) > 4) wrongAlpha++;
+    if (want === 255) inside++;
+    else if (want > 0) edge++;
     // a sample reads only the red texels up to 1.5 pixels across, and only the blue ones from 2.5 (the bilinear mix between
-    // them lies in between), so a centre in those windows takes that half's colour exactly
-    if (px > 0.2 && px < 1.4 && !same(p, RED)) wrongColour++;
-    if (px > 2.6 && px < W - 0.2 && !same(p, BLUE)) wrongColour++;
+    // them lies in between), so a pixel whose centre is in those windows takes that half's colour exactly, whatever its share
+    const q = toPicture(cx + 0.5, cy + 0.5);
+    const rgb = (k: [number, number, number]): boolean => p[0] === k[0] && p[1] === k[1] && p[2] === k[2];
+    if (onPicture(q) && q.x > 0.2 && q.x < 1.4 && !rgb(RED)) wrongColour++;
+    if (onPicture(q) && q.x > 2.6 && q.x < W - 0.2 && !rgb(BLUE)) wrongColour++;
   }
-  check(wrongAlpha === 0 && inside > 0, `a 30 degree picture is opaque inside its turned edges and see-through outside (${inside} pixels inside, ${wrongAlpha} wrong)`);
+  check(wrongAlpha === 0 && inside > 0 && edge > 0, `a 30 degree picture is opaque inside its turned edges, see-through outside, and each pixel its edges cross is as opaque as its share on the picture, within 4 of 255 (${inside} inside, ${edge} on an edge, ${wrongAlpha} wrong)`);
   check(wrongColour === 0, `a 30 degree picture takes each half's colour where its pixel centres map (${wrongColour} wrong)`);
   check(r.width === g.width && r.height === g.height, `the 30 degree PNG is the canvas's size (${r.width} by ${r.height})`);
 }
@@ -173,6 +177,8 @@ function cutOf(corners: readonly Pt[], clip: readonly Pt[] | null): { fit: Pictu
     if (p[0] !== want[0] || p[1] !== want[1] || p[2] !== want[2] || p[3] !== want[3]) bad++;
   }
   check(bad === 0, `a triangle clip is the picture's pixels inside and see-through outside (${bad} wrong of 12 off the diagonal)`);
+  const diagonal = r ? [0, 1, 2, 3].map((k) => pixelOf(r.bytes, k, k)[3]) : [];
+  check(diagonal.length === 4 && diagonal.every((a) => Math.abs(a - 128) <= 9), `the pixels the triangle's edge halves are half see-through, as the canvas antialiases a clip (${diagonal.join(" ")})`);
 }
 
 // ---- the caps: a picture drawn over 4096 pixels a side is scaled down to it

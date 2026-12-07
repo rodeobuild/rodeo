@@ -187,7 +187,12 @@ await rejects("an empty DXF", () => readAny(new TextEncoder().encode("0\nSECTION
   const thirty = at(9);
   const thirtyPng = decodePng(thirty?.shape?.image ?? new Uint8Array());
   check(!!thirty && thirtyPng.width === 4 && thirtyPng.height === 4, "the 30 degree turn is a 4 by 4 canvas");
-  check(!!thirty && pixel(thirty, 0, 0)[3] === 0 && pixel(thirty, 2, 2)[3] === 255, `the 30 degree turn is see-through at its corner and opaque in its middle (${thirty ? `${pixel(thirty, 0, 0)[3]}, ${pixel(thirty, 2, 2)[3]}` : "none"})`);
+  // its pixels' opacity adds up to the picture's area on the canvas, its edges antialiased: 8 square units (4 by 2, a unit
+  // a pixel) times the canvas's pixels per unit across and down (its placed box squeezed onto 4 by 4)
+  const covered = thirtyPng.rgba.reduce((sum, v, i) => (i % 4 === 3 ? sum + v / 255 : sum), 0);
+  const tb = thirty?.shape?.bbox;
+  const area = tb ? (8 * thirtyPng.width * thirtyPng.height) / ((tb.x1 - tb.x0) * (tb.y1 - tb.y0)) : 0;
+  check(!!thirty && pixel(thirty, 0, 0)[3] === 0 && Math.abs(covered - area) < 0.05, `the 30 degree turn is see-through at its corner and covers its own area on the canvas (${thirty ? `${pixel(thirty, 0, 0)[3]}, ${covered.toFixed(3)} of ${area.toFixed(3)}` : "none"})`);
   const tri = at(20);
   check(!!tri && pixel(tri, 0, 0)[3] === 255 && pixel(tri, 3, 3)[3] === 0, `a triangle clip is opaque inside (top-left) and see-through outside (bottom-right) (${tri ? `${pixel(tri, 0, 0)[3]}, ${pixel(tri, 3, 3)[3]}` : "none"})`);
 }

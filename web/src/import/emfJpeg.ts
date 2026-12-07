@@ -7,8 +7,9 @@
 // from decodeJpeg, which still refuses CMYK; the PDF reader gets the samples as they are from decodeJpegSamples
 // (CMYK included, with YCCK turned to CMYK). Arithmetic-coded, lossless and hierarchical files are refused with a
 // message, so a caller can count them and move on.
-// Chroma is upsampled by replication, not libjpeg's fancy upsampling, so a chroma edge can differ by a pixel from
-// another decoder. Nothing is written to disk.
+// Chroma halved across, or across and down (4:2:2 and 4:2:0, the usual camera JPEGs), is upsampled as libjpeg's
+// fancy upsampling does it, which browsers' decoders use; other subsamplings are upsampled by replication, so a chroma
+// edge there can differ by a pixel from another decoder. Nothing is written to disk.
 
 /** Decoded pixels: top-down RGB, three bytes a pixel. */
 export interface JpegPixels {
@@ -470,7 +471,13 @@ function toSamples(frame: Frame, quant: Int32Array[], adobeTransform: number): U
     for (let by = 0; by < c.blocksPerColumn; by++) {
       for (let bx = 0; bx < c.blocksPerLine; bx++) idct(c.coef, (by * c.blocksPerLine + bx) * 64, q, plane, by * 8 * pw + bx * 8, pw);
     }
-    return { plane, pw, sx: c.h / hmax, sy: c.v / vmax };
+    const sx = c.h / hmax;
+    const sy = c.v / vmax;
+    // the component's own size, before the blocks' padding: its last real column and row are its edges
+    const dw = Math.ceil((width * c.h) / hmax);
+    const dh = Math.ceil((height * c.v) / vmax);
+    if (sx === 0.5 && (sy === 0.5 || sy === 1) && dw >= 2) return { ...fancyUpsample(plane, pw, dw, dh, sy === 0.5), sx: 1, sy: 1 };
+    return { plane, pw, sx, sy };
   });
   const n = planes.length;
   const out = new Uint8Array(width * height * n);
@@ -508,6 +515,50 @@ function toSamples(frame: Frame, quant: Int32Array[], adobeTransform: number): U
     }
   }
   return out;
+}
+
+/**
+ * A component halved across (`down` false: h2v1) or across and down (h2v2) upsampled to twice its size as libjpeg's
+ * fancy upsampling makes it (jdsample.c, h2v1_fancy_upsample and h2v2_fancy_upsample): each output sample mixes the
+ * nearest input sample 3 to 1 with the next nearest across, and for h2v2 3 to 1 with the next nearest row first (the
+ * row above for an output row's upper half, below for its lower), with libjpeg's rounding. The first and last columns
+ * take the edge sample whole, and the rows past the top and bottom repeat the edge rows, as libjpeg's context rows do.
+ * `dw` by `dh` is the component's real size (at least two columns); `pw` is its plane's row length.
+ */
+function fancyUpsample(plane: Uint8Array, pw: number, dw: number, dh: number, down: boolean): { plane: Uint8Array; pw: number } {
+  const ow = 2 * dw;
+  const out = new Uint8Array(ow * (down ? 2 * dh : dh));
+  const sum = new Int32Array(dw);
+  for (let iy = 0; iy < dh; iy++) {
+    for (let half = 0; half < (down ? 2 : 1); half++) {
+      const o = (down ? 2 * iy + half : iy) * ow;
+      if (!down) {
+        const r = iy * pw;
+        out[o] = plane[r];
+        out[o + 1] = (3 * plane[r] + plane[r + 1] + 2) >> 2;
+        for (let i = 1; i < dw - 1; i++) {
+          const v = 3 * plane[r + i];
+          out[o + 2 * i] = (v + plane[r + i - 1] + 1) >> 2;
+          out[o + 2 * i + 1] = (v + plane[r + i + 1] + 2) >> 2;
+        }
+        out[o + ow - 2] = (3 * plane[r + dw - 1] + plane[r + dw - 2] + 1) >> 2;
+        out[o + ow - 1] = plane[r + dw - 1];
+        continue;
+      }
+      const r0 = iy * pw;
+      const r1 = (half === 0 ? Math.max(iy - 1, 0) : Math.min(iy + 1, dh - 1)) * pw;
+      for (let i = 0; i < dw; i++) sum[i] = 3 * plane[r0 + i] + plane[r1 + i];
+      out[o] = (4 * sum[0] + 8) >> 4;
+      out[o + 1] = (3 * sum[0] + sum[1] + 7) >> 4;
+      for (let i = 1; i < dw - 1; i++) {
+        out[o + 2 * i] = (3 * sum[i] + sum[i - 1] + 8) >> 4;
+        out[o + 2 * i + 1] = (3 * sum[i] + sum[i + 1] + 7) >> 4;
+      }
+      out[o + ow - 2] = (3 * sum[dw - 1] + sum[dw - 2] + 8) >> 4;
+      out[o + ow - 1] = (4 * sum[dw - 1] + 7) >> 4;
+    }
+  }
+  return { plane: out, pw: ow };
 }
 
 function clamp(v: number): number {
