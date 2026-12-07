@@ -221,6 +221,46 @@ for (const gen of [9, 10] as const) {
   check(p.blockNames[0] === "BLOCK1" && p.blocks.get(oldBlockKey(0))?.entries.length === 1, `R${gen}: the block table names BLOCK1 and its block reads`);
 }
 
+// DIMENSION kinds and SHAPE, built byte by byte with the layouts of LibreDWG's dwg.spec (the PRE (R_13b1) branches):
+// the block index at byte 8, the defining point and the text midpoint, then the option bits' fields in order
+{
+  const dim = (gen: number, opts: number, body: W): number[] => record(gen, 23, 0, 0, opts, body);
+  const dims = [
+    dim(9, 0x18, new W().u16(0).f64(1).f64(2).f64(3).f64(4).f64(5).f64(6).f64(7).f64(8)), // rotated: 13 and 14, no kind byte
+    dim(9, 0x1e, new W().u16(1).f64(1).f64(2).f64(3).f64(4).u8(1).tv(" ").f64(9).f64(10).f64(11).f64(12)), // aligned, user text
+    dim(9, 0x7a, new W().u16(2).f64(1).f64(1).f64(2).f64(2).u8(130).f64(3).f64(3).f64(4).f64(4).f64(5).f64(5).f64(6).f64(6)), // angular, text placed by hand
+    dim(9, 0x22, new W().u16(3).f64(1).f64(1).f64(2).f64(2).u8(3).f64(7).f64(8)), // diameter: 15 after the kind byte
+    dim(9, 0x22, new W().u16(4).f64(1).f64(1).f64(2).f64(2).u8(4).f64(7).f64(9)), // radius
+    dim(9, 0x3a, new W().u16(5).f64(1).f64(1).f64(2).f64(2).u8(5).f64(3).f64(3).f64(4).f64(4).f64(5).f64(5)), // three-point angular
+    dim(9, 0x02, new W().u16(6).f64(1).f64(1).f64(2).f64(2).u8(6)), // ordinate: not read
+  ];
+  const shape = record(9, 4, 0, 0, 0x0f, new W().f64(6).f64(7).f64(2).u8(131).f64(0.5).u8(1).f64(0.8).f64(0.25));
+  const shapeBare = record(9, 4, 0, 0, 0, new W().f64(1).f64(1).f64(1).u8(7));
+  // R10: the defining point and 13 are three doubles each (their z after x and y); this one is in its own R10 drawing
+  const r10 = buildOld(10, [record(10, 23, 0, 0, 0x08, new W().u16(0).f64(1).f64(2).f64(2.5).f64(3).f64(4).f64(5).f64(6).f64(7))]);
+  const pr10 = readOldDwg(r10.bytes, r10.code).model.filter((e) => e.type === "DIMENSION");
+  const r10num = (c: number): number => Number(pr10[0]?.pairs.find((q) => q.code === c)?.value ?? NaN);
+  check(pr10.length === 1 && near(r10num(10), 1) && near(r10num(20), 2) && near(r10num(30), 2.5) && near(r10num(11), 3) && near(r10num(21), 4) && near(r10num(13), 5) && near(r10num(23), 6) && near(r10num(33), 7),
+    "R10 rotated: the defining point and 13 are 3D (z read), the text midpoint 2D");
+  const built = buildOld(9, [...dims, shape, shapeBare]);
+  const p = readOldDwg(built.bytes, built.code);
+  const ds = p.model.filter((e) => e.type === "DIMENSION");
+  const dnum = (i: number, c: number): number => Number(ds[i]?.pairs.find((q) => q.code === c)?.value ?? NaN);
+  check(ds.length === 6 && p.skipped.DIMENSION === 1, `R9: six kinds are read and the ordinate is counted, not drawn (${ds.length} read, ${p.skipped.DIMENSION ?? 0} skipped)`);
+  check(near(dnum(0, 10), 1) && near(dnum(0, 20), 2) && near(dnum(0, 11), 3) && near(dnum(0, 21), 4) && near(dnum(0, 13), 5) && near(dnum(0, 24), 8) && dnum(0, 70) === 0, "R9 rotated: defining, text midpoint, 13 and 14 read; no kind byte means kind 0");
+  check(ds[1] !== undefined && near(dnum(1, 13), 9) && near(dnum(1, 23), 10) && near(dnum(1, 14), 11) && near(dnum(1, 24), 12) && dnum(1, 70) === 1, "R9 aligned: the user text is skipped and 13 and 14 come after it");
+  check(near(dnum(2, 15), 5) && near(dnum(2, 25), 5) && near(dnum(2, 16), 6) && near(dnum(2, 26), 6) && dnum(2, 70) === 130, "R9 angular: 15 and 16 read after 13 and 14; the kind byte 130 keeps its text bit");
+  check(near(dnum(3, 15), 7) && near(dnum(3, 25), 8) && dnum(3, 70) === 3, "R9 diameter: point 15 read after the kind byte");
+  check(near(dnum(4, 25), 9) && dnum(4, 70) === 4, "R9 radius: point 15 read (kind 4)");
+  check(near(dnum(5, 13), 3) && near(dnum(5, 15), 5) && dnum(5, 70) === 5, "R9 three-point angular: 13, 14 and 15 read");
+  const sh = p.model.find((e) => e.type === "SHAPE");
+  const snum = (c: number): number => Number(sh?.pairs.find((q) => q.code === c)?.value ?? NaN);
+  check(sh !== undefined && near(snum(10), 6) && near(snum(20), 7) && near(snum(40), 2) && near(snum(50), 0.5 * 180 / Math.PI) && near(snum(41), 0.8) && near(snum(51), 0.25 * 180 / Math.PI),
+    "R9 SHAPE: insertion point, size, rotation (degrees), width factor and oblique angle read; the style index is not kept");
+  const bare = p.model.filter((e) => e.type === "SHAPE")[1];
+  check(bare !== undefined && near(Number(bare.pairs.find((q) => q.code === 40)?.value), 1) && near(Number(bare.pairs.find((q) => q.code === 10)?.value), 1) && near(Number(bare.pairs.find((q) => q.code === 50)?.value), 0) && bare.pairs.every((q) => q.code !== 41 && q.code !== 51), "R9 SHAPE without options: its point and size are read, with no rotation and no width or oblique");
+}
+
 // R2.6 (AC1003) and R2.10 (AC2.10): the R9 entity records, with the table record sizes these releases use
 // (BLOCK and LAYER 38 and 37 bytes, STYLE 194 and 130, LTYPE 188 and 187; the table locators give the stride, so the
 // bytes past each field are ignored). Each is read through parseDwg, which routes these codes to this reader.
@@ -358,23 +398,39 @@ function compareToTwin(parts: OldParts, dxfText: string): string[] {
     });
   };
   sameList(parts.model, dxf.entities, "ENTITIES");
-  // aligned DIMENSIONs: the defining points (10, 11, 13, 14 with their z) and the kind (70)
+  // DIMENSIONs of every kind the reader takes (rotated, aligned, angular, diameter, radius and three-point angular):
+  // the defining points (10, 11, 13 to 16, 15 and 16 with their z), the kind byte (70) and the block name, in order
   const dimsOurs = parts.model.filter((e) => e.type === "DIMENSION");
-  // only the aligned kind is read (kind 1 in group 70), so the twin's other kinds are left out of the comparison
-  const dimsTheirs = dxf.entities.filter((e) => e.type === "DIMENSION" && (Number(val(e.pairs, 70) ?? 0) & 15) === 1);
+  const dimsTheirs = dxf.entities.filter((e) => e.type === "DIMENSION");
   if (dimsOurs.length !== dimsTheirs.length) {
     diffs.push(`ENTITIES: ${dimsOurs.length} DIMENSIONs, the twin has ${dimsTheirs.length}`);
   }
   dimsOurs.forEach((x, i) => {
     const y = dimsTheirs[i];
     if (!y) return;
-    for (const c of [10, 11, 13, 14, 20, 21, 23, 24, 30, 31, 33, 34, 70]) {
+    for (const c of [10, 11, 13, 14, 15, 16, 20, 21, 23, 24, 25, 26, 30, 31, 33, 34, 35, 36, 70]) {
       const xv = val(x.pairs, c);
       const yv = val(y.pairs, c);
       if (xv === undefined && yv === undefined) continue;
       const xn = xv === undefined ? 0 : Number(xv);
       const yn = yv === undefined ? 0 : Number(yv);
       if (!near(xn, yn)) diffs.push(`DIMENSION ${i} code ${c}: ${xv} against ${yv}`);
+    }
+  });
+  // SHAPEs: the insertion point (10 with its z), size (40), rotation (50, degrees) and the optional 41 and 51 of the twin
+  const shapesOurs = parts.model.filter((e) => e.type === "SHAPE");
+  const shapesTheirs = dxf.entities.filter((e) => e.type === "SHAPE");
+  if (shapesOurs.length !== shapesTheirs.length) diffs.push(`ENTITIES: ${shapesOurs.length} SHAPEs, the twin has ${shapesTheirs.length}`);
+  shapesOurs.forEach((x, i) => {
+    const y = shapesTheirs[i];
+    if (!y) return;
+    for (const c of [10, 20, 30, 40, 41, 50, 51]) {
+      const xv = val(x.pairs, c);
+      const yv = val(y.pairs, c);
+      if (xv === undefined && yv === undefined) continue;
+      const xn = xv === undefined ? 0 : Number(xv);
+      const yn = yv === undefined ? 0 : Number(yv);
+      if (!near(xn, yn)) diffs.push(`SHAPE ${i} code ${c}: ${xv} against ${yv}`);
     }
   });
   // each DIMENSION names its anonymous block, which must be the block the twin names (the same place in the table)

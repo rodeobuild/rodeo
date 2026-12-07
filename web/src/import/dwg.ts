@@ -2713,6 +2713,86 @@ function lineEntity(c: Ctx): Body {
 }
 
 /**
+ * The embedded MTEXT of a multi-line attribute (R2018 on, kind byte 2 or 4), read from the data stream in the order of
+ * LibreDWG's AcDbMTextObjectEmbedded (dwg_spec_shared.h): the object's flags (entity mode, reactor count, extension
+ * dictionary and data set bits, colour, line type scale, the line type, material, shadow and plot style flags, the
+ * visual style bits, invisibility and line weight), then the MTEXT's box and text, its background fill (when its fill
+ * flag has 1 or 16 set: a scale, a colour and a transparency), an annotation scale record (when its bit is set) and
+ * the annotative data bytes. The handles among them (owner, reactors, extension dictionary, layer, line type, material,
+ * shadow, plot style and visual styles) are in the handle stream, so they are not read here. Returns the text and the
+ * MTEXT's groups: 10, 40 (text height), 41 (width), 46 (rectangle height), 71, 72, 73 and 44, as the DXF file gives them.
+ */
+function embeddedMtext(c: Ctx): { text: string; pairs: Pair[] } {
+  const m = c.m;
+  m.bb(); // the entity mode
+  m.bl(); // the reactor count
+  m.bit(); // the extension dictionary is missing (its handle is in the handle stream)
+  m.bit(); // the data set bit
+  m.bs(); // the colour index
+  m.bd(); // the line type scale
+  m.bb(); // the line type flags
+  m.bb(); // the material flags
+  m.byte(); // the shadow flags
+  m.bb(); // the plot style flags
+  m.bit(); // the full visual style
+  m.bit(); // the face visual style
+  m.bit(); // the edge visual style
+  m.bs(); // the invisibility
+  m.byte(); // the line weight
+  const ins = m.bd3();
+  m.bd3(); // the extrusion
+  const dir = m.bd3();
+  const width = m.bd();
+  const rectHeight = m.bd();
+  const height = m.bd();
+  const attach = m.bs();
+  const flow = m.bs();
+  m.bd(); // the extents height
+  m.bd(); // the extents width
+  const value = text(c);
+  const spacingStyle = m.bs();
+  const spacing = m.bd();
+  m.bit(); // a flag not read by Rodeo
+  const fill = m.bl();
+  if ((fill & 17) !== 0) {
+    m.bd(); // the fill scale
+    cmcColor(c); // the fill colour
+    m.bl(); // the fill transparency
+  }
+  if (m.bit() === 1) {
+    // the annotation scale record: its class version, the flag, the attachment, the axis, the point, the box and the columns
+    m.bs();
+    m.bit();
+    m.bl();
+    m.bd3();
+    m.bd3();
+    m.bd();
+    m.bd();
+    m.bd();
+    m.bd();
+    const column = m.bs();
+    if (column !== 0) {
+      const heights = m.bl();
+      m.bd(); // the column width
+      m.bd(); // the gutter
+      const auto = m.bit();
+      m.bit(); // the flow reversal
+      if (auto === 0 && column === 2) {
+        if (heights > 100000) throw new RangeError("the column heights of a multi-line attribute are past any sane count");
+        for (let i = 0; i < heights; i++) m.bd();
+      }
+    }
+  }
+  const size = m.bs(); // the annotative data bytes, not kept
+  if (size > 1000000) throw new RangeError("the annotative data of a multi-line attribute is past any sane size");
+  for (let i = 0; i < size; i++) m.byte();
+  return {
+    text: value,
+    pairs: [...at3(10, ins), pair(40, height), pair(41, width), pair(46, rectHeight), pair(71, attach), pair(72, flow), ...at3(11, dir), pair(1, value), pair(73, spacingStyle), pair(44, spacing)],
+  };
+}
+
+/**
  * TEXT (1), ATTRIB (2) and ATTDEF (3): the anchor, alignment point, height, turn and justification, in the OCS.
  * An attribute then has its tag, field length and flags (group 2, 73, 70); an attribute definition has the same,
  * then its prompt (group 3), and its default value is its text (group 1).
@@ -2767,29 +2847,38 @@ function textEntity(c: Ctx, type: number): Body {
   // after the text: a version byte (2010 on) and a multi-line flag (2018 on; 2 or 4 is an MTEXT inside)
   if (v >= 1024) m.byte(); // version
   const kind = v >= 1032 ? m.byte() : 1;
+  const embedded: Pair[] = [];
   if (kind === 2 || kind === 4) {
-    // a multi-line attribute's own text is shown as its one-line value, as before; its tag and fields are in the embedded
-    // MTEXT, which is not read, so a multi-line definition comes back with no tag (dxf.ts counts it as left out)
-    return { type: type === 3 ? "ATTDEF" : "ATTRIB", pairs, style };
+    // a multi-line attribute (2 for an ATTRIB, 4 for an ATTDEF): its text is in an embedded MTEXT that comes before the tag,
+    // and it is the attribute's value. The MTEXT's own groups go last, after a 101 marker, as the DXF file writes them, so
+    // its 10, 40, 71 to 73 and 1 never stand before the attribute's own
+    const box = embeddedMtext(c);
+    if (box.text !== "") {
+      const k = pairs.findIndex((q) => q.code === 1);
+      if (k >= 0) pairs[k] = pair(1, box.text);
+    }
+    embedded.push(pair(101, "Embedded Object"), ...box.pairs);
   }
   const tag = text(c);
   const fieldLength = m.bs();
   const flags = m.byte();
   pairs.push(pair(2, tag), pair(73, fieldLength), pair(70, flags));
-  if (type === 2) return { type: "ATTRIB", pairs, style };
+  if (type === 2) return { type: "ATTRIB", pairs: [...pairs, ...embedded], style };
   // a definition's lock position flag (2007 on) and duplicate-records byte (2010 on) come before its prompt
   if (v >= 1021) m.bit(); // lock position
   if (v >= 1024) m.byte(); // keep duplicate records
-  pairs.push(pair(3, text(c)));
+  pairs.push(pair(3, text(c)), ...embedded);
   return { type: "ATTDEF", pairs, style };
 }
 
 /**
  * A SHAPE (type 33): a shape drawn from a SHX shape file, which this reader does not read, so it is counted as
- * skipped. Its insertion point, size, rotation, width factor and oblique angle are read and kept as the DXF
- * groups give them (10, 40, 50, 41, 51). The shape number (an index into the STYLE table) comes after the thickness,
- * whose coding is not settled here: ODA's spec and LibreDWG's dwg.spec differ, and no public R13-or-later SHAPE has
- * a DXF twin to decide it, so the reader stops before it.
+ * skipped. Its insertion point, size, rotation, width factor and oblique angle are read and kept as the DXF groups give
+ * them (10, 40, 50, 41, 51). LibreDWG's dwg.spec gives the rest of the R13 layout: a bit double thickness (kept as
+ * group 39 when it is not zero), a BS style index (read and dropped) and the extrusion (read and dropped). The style
+ * handle comes after the common handles and is read and dropped too: it names the STYLE that holds the shape file
+ * (es.shx in the R2000 sample), and the shape's name (group 2 in the DXF file) is the shape's entry in that file, which
+ * Rodeo does not read, so no name is kept. Checked against the R2000 sample entities-2d.dwg and its DXF twin.
  */
 function shapeEntity(c: Ctx): Body {
   const m = c.m;
@@ -2798,7 +2887,13 @@ function shapeEntity(c: Ctx): Body {
   const rotation = m.bd();
   const widthFactor = m.bd();
   const oblique = m.bd();
-  return { type: "SHAPE", pairs: [...at3(10, ins), pair(40, scale), pair(50, rotation / DEG), pair(41, widthFactor), pair(51, oblique / DEG)] };
+  const thickness = m.bd();
+  m.bs(); // the style index in the STYLE table
+  m.bd3(); // the extrusion
+  c.h.handle(c.handle); // the style's handle
+  const pairs = [...at3(10, ins), pair(40, scale), pair(50, rotation / DEG), pair(41, widthFactor), pair(51, oblique / DEG)];
+  if (thickness !== 0) pairs.push(pair(39, thickness));
+  return { type: "SHAPE", pairs };
 }
 
 /** MTEXT: its anchor, direction, height, attachment and text, in world coordinates. */

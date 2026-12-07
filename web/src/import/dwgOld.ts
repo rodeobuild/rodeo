@@ -30,6 +30,7 @@ const TYPE_NAMES: Readonly<Record<number, string>> = {
 };
 
 const T_LINE = 1;
+const T_SHAPE = 4;
 const T_POINT = 2;
 const T_CIRCLE = 3;
 const T_TEXT = 7;
@@ -624,34 +625,69 @@ function decode(ctx: Ctx, at: number, type: number): { entries: Entry[]; mesh?: 
       return { entries: [{ type: "POLYLINE", pairs: pairsOf({ code: 66, value: "1" }, { code: 70, value: String(flags) }) }], mesh: false };
     }
     case T_DIMENSION: {
-      // A pre-R13 dimension of the aligned kind (the kind byte is 1). The defining points sit at fixed
-      // offsets: R9 points are 2D, and the kind byte follows the text point; R10 and R11 give the defining
-      // point, the extension origins and the text point z as well, and the kind byte follows the text point.
-      // The block index sits at byte 8 of the record, in the same place in R9, R10 and R11 (the anonymous "*D" block
-      // of each drawing is index 2 in its BLOCK table, the name the DXF twin gives as "*D2"). That block holds the
-      // dimension line, the extension lines and the arrowheads, and the DXF walker draws it at the origin, as it does
-      // the DXF's own. Other kinds are counted as skipped.
+      // A pre-R13 dimension, laid out as LibreDWG's dwg.spec gives it (the PRE (R_13b1) branches of the common
+      // dimension data and of each kind). The block index is the u16 at byte 8 of the record. The defining point (10)
+      // is two doubles in R9 and three from R10 (its z follows); the text midpoint (11) is two doubles. Then, by option
+      // bits: the clone insertion point (option 1, two doubles, not kept), the kind byte (option 2, group 70: the
+      // dimension type in its low bits, 128 for a text placed by hand), and the user text (option 4, a TV, not kept).
+      // Then the points of the kind: 13 and 14 (options 8 and 16) for the rotated, horizontal and vertical (0) and the
+      // aligned (1) kinds; 13, 14, 15 and 16 (options 8, 16, 32 and 64) for the two-line angular kind (2); 15 (option
+      // 32) for diameter (3) and radius (4); 13, 14 and 15 for the three-point angular kind (5). The later values (the
+      // rotation, the oblique angle, the leader length, the text rotation, the extrusion and the style handle) come
+      // after these points and are not kept, so they are not read. Ordinate (6) and the rest are counted as skipped.
       const threeD = ctx.gen > 9;
-      const gap = at + (threeD ? 50 : 42);
-      if (ctx.bytes[gap] !== 1) return null;
       const block = new Rd(ctx.bytes, at + 8).u16();
-      const point = (o: number, withZ: boolean): { p: Pt; z: number } => {
-        const d = new Rd(ctx.bytes, o);
-        const p = { x: d.f64(), y: d.f64() };
-        return { p, z: withZ ? d.f64() : 0 };
+      const d = new Rd(ctx.bytes, at + 10);
+      const point = (z3: boolean): { p: Pt; z: number } => {
+        const p = d.pt2();
+        return { p, z: z3 ? d.f64() : 0 };
       };
-      const d10 = point(at + 10, threeD);
-      const d11 = point(threeD ? at + 34 : at + 26, false);
-      const d13 = point(gap + 4, threeD);
-      const d14 = point(gap + 4 + (threeD ? 24 : 16), threeD);
-      return one("DIMENSION", [
-        { code: 2, value: oldBlockKey(block) },
-        ...xyz(d10.p, d10.z, 10),
-        ...xyz(d11.p, 0, 11),
-        ...xyz(d13.p, d13.z, 13),
-        ...xyz(d14.p, d14.z, 14),
-        num(70, 1),
-      ]);
+      const def = point(threeD);
+      const mid = point(false);
+      if (c.opts & 1) d.skip(16);
+      const flag = c.opts & 2 ? d.u8() : 0;
+      if (c.opts & 4) d.tv(); // the user text, not kept
+      const kind = flag & 0x0f;
+      const pairs: Pair[] = [{ code: 2, value: oldBlockKey(block) }, ...xyz(def.p, def.z, 10), ...xyz(mid.p, mid.z, 11)];
+      const at13 = (code: number, z3 = threeD): void => {
+        const q = point(z3);
+        pairs.push(...xyz(q.p, q.z, code));
+      };
+      if (kind === 0 || kind === 1) {
+        if (c.opts & 8) at13(13);
+        if (c.opts & 16) at13(14);
+      } else if (kind === 2) {
+        if (c.opts & 8) at13(13);
+        if (c.opts & 16) at13(14);
+        if (c.opts & 32) at13(15);
+        if (c.opts & 64) at13(16, false); // the second angular line's arc point is two doubles in every release
+      } else if (kind === 3 || kind === 4) {
+        if (c.opts & 32) at13(15);
+      } else if (kind === 5) {
+        if (c.opts & 8) at13(13);
+        if (c.opts & 16) at13(14);
+        if (c.opts & 32) at13(15);
+      } else {
+        return null;
+      }
+      pairs.push(num(70, flag));
+      return one("DIMENSION", pairs);
+    }
+    case T_SHAPE: {
+      // A shape of a SHX shape file: the insertion point (two doubles, its z from the elevation), the size (a double),
+      // the shape number (one byte, its index in the file, kept as no DXF group), then by option bits the rotation
+      // (1, radians), the style index (2, one byte: its STYLE record names the shape file, not the shape, so no name
+      // is kept), the width factor (4) and the oblique angle (8, radians). As the R13 reader does, the DXF groups are
+      // 10, 40, 50 (degrees), 41 and 51 (degrees). The SHX file is not read, so the shape is counted as skipped.
+      const ins = r.pt2();
+      const size = r.f64();
+      r.u8(); // the shape number in its file
+      const rotation = c.opts & 1 ? r.f64() : 0;
+      if (c.opts & 2) r.u8(); // the style index, not kept
+      const pairs: Pair[] = [...xyz(ins, c.elev, 10), num(40, size), num(50, rotation * deg)];
+      if (c.opts & 4) pairs.push(num(41, r.f64()));
+      if (c.opts & 8) pairs.push(num(51, r.f64() * deg));
+      return one("SHAPE", pairs);
     }
     case T_BLOCK: {
       return { entries: [] };

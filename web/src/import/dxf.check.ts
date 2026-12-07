@@ -187,6 +187,18 @@ function zOf(s: DxfShape): unknown {
   check(one.entities.length === 1 && near((whole.shape as { height: number }).height, 4) && whole.style.color === 0xffff00, "an MTEXT whose runs all match is one text object of that height and colour");
 }
 
+// ---- %%nnn: a character by its number, 127 to 129 the SHX fonts' degree, plus-minus and diameter signs ----------
+
+{
+  // AutoCAD writes these in pre-R13 dimension texts (dim.dwg's angular "90%%127" and diameter "%%1292.0000"); exactly three
+  // digits are read, so the 2 after %%129 stays a digit; %%065 is A, %%233 Latin-1 e-acute, %%007 (a control) is dropped
+  const d = parseDxf(drawingOf([
+    [0, "TEXT"], [8, "0"], [10, "0"], [20, "0"], [40, "2.5"], [1, "90%%127|%%1292.0000|%%128x|%%065|%%233|a%%007b|%%c%%d%%p"],
+  ]));
+  const [t] = d.entities.map((e) => (e.shape.kind === "text" ? e.shape.text : ""));
+  check(t === "90°|Ø2.0000|±x|A|é|ab|Ø°±", `%%nnn is character nnn, 127 to 129 the degree, plus-minus and diameter signs (${JSON.stringify(t)})`);
+}
+
 // ---- MTEXT and \U+ escapes: five-digit code points, a Johab Hangul syllable (\M+4) ----------------------
 
 {

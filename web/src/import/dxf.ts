@@ -2932,9 +2932,21 @@ function wipeout(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): 
   push(w, e.type, layer, ring.length >= 3 ? { kind: "fill", rings: [ring] } : null, { ...style, color: 0xffffff, index: undefined });
 }
 
-/** TEXT codes: %%c, %%d and %%p are the diameter, degree and plus-minus signs; %%% is a percent sign; %%u and %%o are dropped. */
+/** The %%nnn numbers AutoCAD's own SHX fonts (txt.shx and the rest) give the three signs: 127 degree, 128 plus-minus, 129 diameter. */
+const SHX_SIGNS: Readonly<Record<number, string>> = { 127: "°", 128: "±", 129: "Ø" };
+
+/**
+ * TEXT codes: %%c, %%d and %%p are the diameter, degree and plus-minus signs; %%% is a percent sign; %%u and %%o are
+ * dropped. %%nnn (exactly three digits) is character nnn: 127, 128 and 129 are the degree, plus-minus and diameter
+ * signs of AutoCAD's SHX fonts (pre-R13 dimension texts write "90%%127" and "%%1292.0000"), the others the character
+ * of that code (Latin-1 above 159; a control character is dropped).
+ */
 function textCodes(raw: string): string {
-  return unicodeEscapes(raw).replace(/%%([cdpuo%])/gi, (_, code: string) => {
+  return unicodeEscapes(raw).replace(/%%(\d{3}|[cdpuo%])/gi, (_, code: string) => {
+    if (/^\d/.test(code)) {
+      const n = Number(code);
+      return SHX_SIGNS[n] ?? (n >= 32 && n < 127 ? String.fromCharCode(n) : n >= 160 && n <= 255 ? String.fromCharCode(n) : "");
+    }
     switch (code.toLowerCase()) {
       case "c":
         return "Ø";

@@ -3226,6 +3226,53 @@ if (samples) {
     const layer = xdata.find(([app]) => app === "LAYER_APP")?.[1].find((p) => p.code === 1003)?.value;
     check(annotative > 0 && layer === "app_layer", `${rel}: XDATA strings read as text (${annotative} AnnotativeData) and the 1003 layer named (${layer})`);
   }
+  // a multi-line attribute (R2018, kind byte 4): the MULTI_LINE_ATT of sample_AC1032's MY_BLOCK_V2, read with its embedded
+  // MTEXT, against the binary DXF twin of the same sample (ACadSharp's files): the four definitions' points, tags, prompts and
+  // flags, and the MTEXT box (its point, heights, rectangle, attachment, direction, text and spacing) after the 101 marker
+  {
+    const dwgPath = join(samples, "AC1032", "sample_AC1032.dwg");
+    const twinPath = join(dirname(samples), "dxf", "AC1032_binary", "sample_AC1032_binary.dxf");
+    if (existsSync(dwgPath) && existsSync(twinPath)) {
+      const first = (pairs: readonly { code: number; value: string }[], code: number): string | undefined => pairs.find((p) => p.code === code)?.value;
+      const boxOf = (pairs: readonly { code: number; value: string }[]): { code: number; value: string }[] => pairs.slice(pairs.findIndex((p) => p.code === 101) + 1);
+      const ours = dwgAttdefs(new Uint8Array(readFileSync(dwgPath))).filter((r) => r.block === "MY_BLOCK_V2");
+      const theirs = (dxfSource(new Uint8Array(readFileSync(twinPath))).blocks.get("MY_BLOCK_V2")?.entries ?? []).filter((e) => e.type === "ATTDEF");
+      const same = (x: string | undefined, y: string | undefined): boolean => (x === undefined || y === undefined ? x === y : near(Number(x), Number(y)) || x === y);
+      const diffs: string[] = [];
+      if (ours.length !== theirs.length) diffs.push(`${ours.length} definitions against ${theirs.length}`);
+      ours.forEach((r, i) => {
+        const t = theirs[i];
+        if (!t) return;
+        // a group the twin leaves out is 0 (the vertical alignment of the CONSTANT and VERIFY definitions)
+        for (const c of [2, 3, 70, 74, 10, 20, 40, 11, 21]) if (!same(first(r.pairs, c) ?? (c === 74 ? "0" : undefined), first(t.pairs, c) ?? (c === 74 ? "0" : undefined))) diffs.push(`definition ${i} code ${c}: ${first(r.pairs, c)} against ${first(t.pairs, c)}`);
+        const multi = first(r.pairs, 101) !== undefined;
+        if (multi !== (first(t.pairs, 101) !== undefined)) diffs.push(`definition ${i}: multi-line ${multi} against the twin's`);
+        if (multi) {
+          const ob = boxOf(r.pairs);
+          const tb = boxOf(t.pairs);
+          for (const c of [10, 20, 30, 40, 41, 46, 71, 72, 1, 73, 44]) if (!same(first(ob, c), first(tb, c))) diffs.push(`definition ${i} MTEXT code ${c}: ${first(ob, c)} against ${first(tb, c)}`);
+        }
+      });
+      const multiDef = ours.find((r) => first(r.pairs, 2) === "MULTI_LINE_ATT");
+      check(multiDef !== undefined && diffs.length === 0,
+        `sample_AC1032's MY_BLOCK_V2 reads its MULTI_LINE_ATT with its prompt, its embedded MTEXT box and the other definitions, as the binary DXF twin does (${diffs.slice(0, 3).join("; ") || "same"})`);
+    } else console.log("skip  AC1032/sample_AC1032.dwg (its binary DXF twin is not in DWG_SAMPLES' sibling folder)");
+  }
+  // a SHAPE (R2000, LibreDWG's entities-2d.dwg, in AC1015-twinless): its insertion point, size and rotation against its DXF twin's (the twin's
+  // name comes from the shape file, which is not read, so it is not compared)
+  {
+    // kept out of the AC1015 folder: its DIMENSION differs from the twin's (group 70 and explicit zero clone points), which
+    // the twin comparison of the walk would report as a failure (dwg.md, Open questions)
+    const dwgPath = join(samples, "AC1015-twinless", "entities-2d.dwg");
+    const twinPath = join(dirname(samples), "dxf", "AC1015", "entities-2d.dxf");
+    if (existsSync(dwgPath) && existsSync(twinPath)) {
+      const ours = dwgSource(new Uint8Array(readFileSync(dwgPath))).entities.filter((e) => e.type === "SHAPE");
+      const theirs = dxfSource(new Uint8Array(readFileSync(twinPath))).entities.filter((e) => e.type === "SHAPE");
+      const num = (pairs: readonly { code: number; value: string }[], c: number): number => Number(pairs.find((p) => p.code === c)?.value ?? 0);
+      check(ours.length === theirs.length && theirs.length > 0 && ours.every((x, i) => [10, 20, 30, 40, 50, 39].every((c) => near(num(x.pairs, c), num(theirs[i].pairs, c), 1e-6))),
+        `AC1015-twinless/entities-2d.dwg: its SHAPE reads its point, size, rotation and thickness as the DXF twin's (${ours.length} against ${theirs.length})`);
+    } else console.log("skip  AC1015-twinless/entities-2d.dwg (not in DWG_SAMPLES)");
+  }
   const testData = join(samples, "libredwg/test/test-data");
   for (const [rel, want, skipped] of OLD_DXF) {
     const path = join(testData, rel);

@@ -146,6 +146,8 @@ export const RELEASES: readonly Release[] = [
 - Export DXF writes Vectorworks linear dimensions as AutoCAD dimensions, which AutoCAD can edit and re-measure, in every version from Release 12 to 2018.
 - IFC exports with doors and windows pass IFC's own rules in 2x3, 4 and 4.3, as ifcopenshell's validator checks them, and faces in several pieces with holes go out as polygons with voids instead of triangles.
 - Blender NURBS surfaces come in as meshes, as Blender draws them, where before they were left out.
+- Every kind of dimension in AutoCAD 2.6 to Release 11 DWG files is drawn (rotated, aligned, angular, diameter and radius), where before only aligned ones were, and their degree and diameter signs show as ° and Ø.
+- AutoCAD 2018 multi-line attributes come in with their tag, prompt and full text.
 - Revit projects bring their grids, each a line with its name in a Grids class, when every grid of the file can be read: all 16 of the 2024 structural sample's.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.
