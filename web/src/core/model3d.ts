@@ -1554,6 +1554,11 @@ export function isSelectionGroup(r: Rec): boolean {
   return r.type === GROUP && r.children.some((c) => c.type === AUX && auxTag(c.data) === SELECTION_GROUP);
 }
 
+/** Whether `r` carries an aux record tagged `tag` (four characters, as stored: "gtap" for a path group). */
+export function hasAuxTag(r: Rec, tag: string): boolean {
+  return r.children.some((c) => c.type === AUX && auxTag(c.data) === tag);
+}
+
 /** A path plug-in's path group: the outline or line it is drawn along (a hardscape's, a massing model's), shown in neither view. */
 export function isPathGroup(r: Rec): boolean {
   return r.type === GROUP && r.children.some((c) => c.type === AUX && auxTag(c.data) === PATH_GROUP);

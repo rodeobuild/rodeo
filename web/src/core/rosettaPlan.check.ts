@@ -124,16 +124,17 @@ const near = (a: number, b: number, tol = 1e-6): boolean => Math.abs(a - b) <= t
 // ---- the public corpus, when given --------------------------------------------------------------
 
 /**
- * Files whose plan drawing agrees with the DWG's counts and bounds, as of 2026-12-07 (76 of 104). planar.arc.asym
+ * Files whose plan drawing agrees with the DWG's counts and bounds, as of 2026-12-07 (77 of 104). planar.arc.asym
  * left the list when SPLINEs came to be drawn to the curve (dxf.ts, nurbsPoints): its source holds the arc as
  * Vectorworks' own 65-point polygon (a 21 polyline), its DWG as a SPLINE, and the curve reaches 0.010 mm past the
  * polygon; it agreed while the spline was sampled at the polygon's own points. building.slab.profile and
  * resource.slab_style.named joined when a plug-in's path group was left out of the drawing (Model's unlistedPath);
- * building.site_model.points when an unfilled text's frame was no longer measured (rodeoCensus).
+ * building.site_model.points when an unfilled text's frame was no longer measured (rodeoCensus); building.space.rect
+ * when a Space's kept boundaries and its ghps group were left out of the drawing too.
  */
 const AGREEING_FILES: string[] = [
   "annotation.bitmap.asym", "annotation.text.asym", "annotation.viewport.elevation",
-  "annotation.viewport.sheet", "building.column.free", "building.roof.two_edges", "building.site_model.points", "building.slab.profile",
+  "annotation.viewport.sheet", "building.column.free", "building.roof.two_edges", "building.site_model.points", "building.slab.profile", "building.space.rect",
   "building.stair.simple",
   "container.group.asym",
   "container.layer.design_elevated", "container.layer_link.design", "container.symbol.def_instance",

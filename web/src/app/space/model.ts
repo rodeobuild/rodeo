@@ -238,10 +238,14 @@ const POLYLINE = 21;
 
 /**
  * The two boundary polylines a Space made by Vectorworks keeps beside its path, as objects: its
- * gross boundary first and its net one second (their areas are Gross Area and Area on 27 of the
- * 2023 demo's 28 Spaces, in that order). None for a Space Rodeo made.
+ * gross boundary and its net one, tagged Gbps and Nbps (their areas are Gross Area and Area on 27 of
+ * the 2023 demo's 28 Spaces). They are not drawn, so they are found by their tags; a Space whose
+ * polylines carry no tags takes its first two, gross first. None for a Space Rodeo made.
  */
 export function keptBoundaries(doc: VwxDocument, id: string): { gross: string; net: string } | null {
+  const [gross] = doc.pluginParts(id, "Gbps");
+  const [net] = doc.pluginParts(id, "Nbps");
+  if (gross && net) return { gross, net };
   const layerId = doc.object(id)?.layerId;
   if (!layerId) return null;
   const own = doc.objects(layerId).filter((o) => o.parentId === id && o.type === POLYLINE);

@@ -66,7 +66,7 @@ import { FONT_LIST, readFontList } from "./fonts.ts";
 import { mirrorMarkers, readMarkers } from "./markers.ts";
 import { readLayerView } from "./layerView.ts";
 import { readDropShadow } from "./shadow.ts";
-import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
+import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
 import { type AddObject, type Index, type IndexSource, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
@@ -306,6 +306,14 @@ const SHEET_KIND = 2;
 export const CAMERA_PLUGIN = "RenderWorks Camera";
 /** Landmark's plant, whose path shows as its Poly Display says */
 const LANDMARK_PLANT = "Plant";
+/** the plug-in a Space object is */
+const SPACE_PLUGIN = "Space";
+/**
+ * The tags (as stored) of a Space's own data that Vectorworks keeps beside its drawing and doesn't draw: its gross
+ * and net boundary polylines (Gbps, Nbps) and the group tagged ghps (building.space.rect's DWG draws only the
+ * outline in its 2D graphics group, D2ps, and its label, where Rodeo drew the same outline four times).
+ */
+const SPACE_DATA = ["Gbps", "Nbps", "ghps"];
 
 /** The class every document has; geometry in it inside a symbol or plug-in takes the container's class. */
 const NONE_CLASS = "None";
@@ -1703,13 +1711,16 @@ export class Model implements VwxDocument {
   }
 
   /**
-   * Whether `c`, a child of `parent`, is a plug-in's path group that is indexed unlisted: found by its
-   * id, so the plug-in can be reshaped through it (pluginPath), and not drawn, picked or exported, as
-   * Vectorworks doesn't draw it (vwx-objects.md 86: its DWG export of a slab, a slab style and a site
-   * model leaves it out). A Landmark plant's path is notInPlan's.
+   * Whether `c`, a child of `parent`, is a plug-in's data that is indexed unlisted: found by its id, so
+   * the plug-in can be reshaped through it (pluginPath, pluginParts), and not drawn, picked or exported,
+   * as Vectorworks doesn't draw it. A plug-in's path group (vwx-objects.md 86: Vectorworks' DWG export
+   * of a slab, a slab style and a site model leaves it out; a Landmark plant's path is notInPlan's), and a
+   * Space's kept boundaries and its ghps group (SPACE_DATA).
    */
   private unlistedPath(parent: Rec, c: Rec): boolean {
-    return parent.type === PLUGIN && isPathGroup(c) && this.pluginName(parent) !== LANDMARK_PLANT;
+    if (parent.type !== PLUGIN) return false;
+    if (isPathGroup(c)) return this.pluginName(parent) !== LANDMARK_PLANT;
+    return SPACE_DATA.some((t) => hasAuxTag(c, t)) && this.pluginName(parent) === SPACE_PLUGIN;
   }
 
   /**
@@ -2388,6 +2399,11 @@ export class Model implements VwxDocument {
     const group = r?.type === PLUGIN ? objectChildren(r).find(isPathGroup) : undefined;
     const path = group && objectChildren(group).find((c) => c.type === 5 || c.type === 21);
     return path ? guidOf(path) : null;
+  }
+
+  pluginParts(id: string, tag: string): string[] {
+    const r = this.rec(id);
+    return r?.type === PLUGIN ? objectChildren(r).filter((c) => hasAuxTag(c, tag)).map(guidOf) : [];
   }
 
   heightsOf(id: string): { min: number; max: number } | null {

@@ -1573,6 +1573,8 @@ export interface VwxDocument {
   dataVizs(): readonly DataViz[];
   /** A path plug-in's path (a hardscape's outline, a plant line's run): the polyline or polygon in its path group, by id; null when it has none. */
   pluginPath(id: string): string | null;
+  /** The ids of a plug-in object's own objects that carry an aux record tagged `tag` (four characters, as stored: "Gbps" for a Space's gross boundary), in file order; empty for any other object. */
+  pluginParts(id: string, tag: string): string[];
   /** A definition's 3D parts seen from above, as closed triangles (their outline when very many), in symbol coordinates; for a definition with no 2D drawing. Empty when it has no 3D parts. */
   symbolPlan(index: number): Shape[];
   /** An extrude's profile, the closed shape it stands on (in its own frame); null for any other object, or one with no profile to read. */

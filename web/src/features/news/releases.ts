@@ -156,6 +156,7 @@ export const RELEASES: readonly Release[] = [
 - AutoCAD splines are drawn to within a ten-thousandth of their size, more points where they bend and fewer where they run straight, where before a long spline could stray up to a few thousandths of its size between its points.
 - Lines and polylines in Archicad 26 projects show where they are drawn, where before they came in as points at the origin or were left out.
 - A Vectorworks slab, slab style or site model no longer shows its outline twice: the path it is drawn along is kept for reshaping and left out of the drawing, as Vectorworks leaves it out.
+- A Vectorworks space shows its outline once, as Vectorworks draws it, where before its kept boundaries were drawn over it.
 - Archicad terrains with curved edges come in whole: their arcs follow Archicad's own outline, where before a round terrain drew nothing and others were cut short along their chords.
 - PDF pictures that were left out before come in: inline JPEGs after a line break, pictures whose colour table is in CMYK or Lab or stored as a stream, and pictures with a gray JPEG mask.
 - DWG layers set to be see-through draw their objects see-through, as DXF layers already did, and the extra data programs keep on DXF and DWG layers, text styles, line types and other table entries is read.
