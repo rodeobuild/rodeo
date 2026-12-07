@@ -1186,6 +1186,15 @@ drawing's own Site layer is hidden in 2026; five of a private sample's sheets), 
 3D builds them in place. It ignores the entries' matrices, crops, fProject2D
 and fPlanarObjs, and the detail and phase fields.
 
+**NURBS curves (111).** After the bounds (+0x68 to +0x88), a u32 curve count
+at +0x8c, then each curve: u32 point count n, u32 knot count k (= n + degree +
+1), u32 degree, u32 (0 in every file), n points as (x·w, y·w, z·w, w) f64s,
+weighted, and k f64 knots. A free NURBS curve holds one; a generic solid's
+(113) holds its profile's one to four. The lengths add up on all 19 in the
+public 2023 saves, and the free curve, unweighted, runs through its body's
+cached edges and its DWG export's SPLINE (`vwxNurbs.ts`). Plan draws a free
+curve as its projection.
+
 **3D.** Bodies (114) hold points and edges; openvwx rebuilds planar faces by
 grouping edges into planes, tracing half-edge loops, resolving holes by
 nesting, and triangulating, and builds ruled faces between twin curves. A

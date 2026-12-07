@@ -1,0 +1,158 @@
+// Checks the NURBS curve records (type 111, vwxNurbs.ts) and their plan shape. Run from web/:
+//   npx tsx src/core/vwxNurbs.check.ts
+// Built in, with no file: a record laid out at the offsets vwxNurbs.ts gives (the nurbs.curve.cubic curve's
+// own control points, weights and knots) reads back, its weighted points are unweighted, a quarter circle
+// as a rational quadratic lies on its circle, a count that doesn't fit the length is refused, and the plan
+// shape is an open polyline whose ends are the curve's.
+// ROSETTA_DIR=<vwx-rosetta folder> also reads every type-111 record of the 2023 saves (their lengths must
+// add up), and holds nurbs.curve.cubic's free curve against Vectorworks' own cached edges (its 114 child)
+// and against the SPLINE of its visible-only DWG export.
+
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { decodeShape } from "./geometry.ts";
+import { Model } from "./model.ts";
+import { bodyGeometry } from "./model3d.ts";
+import type { Rec } from "./records.ts";
+import { NURBS_CURVE, type NurbsCurve, nurbsCurvePoints, nurbsPlanPoints, readNurbsCurves } from "./vwxNurbs.ts";
+import { parseDwg } from "../import/dwg.ts";
+
+let failures = 0;
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+
+/** A type-111 record of the curves given: the header and bounds left zero, then the count and each curve. */
+function nurbsRecord(curves: { degree: number; points: number[][]; knots: number[] }[]): Uint8Array {
+  const size = 0x90 + curves.reduce((s, c) => s + 16 + 32 * c.points.length + 8 * c.knots.length, 0);
+  const d = new Uint8Array(size);
+  const v = new DataView(d.buffer);
+  v.setUint32(0x8c, curves.length, true);
+  let at = 0x90;
+  for (const c of curves) {
+    v.setUint32(at, c.points.length, true);
+    v.setUint32(at + 4, c.knots.length, true);
+    v.setUint32(at + 8, c.degree, true);
+    at += 16;
+    // stored weighted: (x·w, y·w, z·w, w)
+    for (const [x, y, z, w] of c.points) [x * w, y * w, z * w, w].forEach((n, i) => v.setFloat64(at + 8 * i, n, true)), (at += 32);
+    for (const k of c.knots) v.setFloat64(at, k, true), (at += 8);
+  }
+  return d;
+}
+
+// nurbs.curve.cubic's curve, unweighted (its third point is stored as 74.25, -11.6875, 20.625, 2.75)
+const CUBIC = {
+  degree: 3,
+  points: [
+    [2.5, 1.25, 0.5, 1],
+    [14.75, 9.5, 3.25, 1],
+    [27, -4.25, 7.5, 2.75],
+    [41.5, 12, 1.75, 1],
+    [53.25, 3.5, 11, 1],
+  ],
+  knots: [0, 0, 0, 0, 0.5, 1, 1, 1, 1],
+};
+
+{
+  const d = nurbsRecord([CUBIC]);
+  const curves = readNurbsCurves(d);
+  check(curves?.length === 1, "a one-curve record reads one curve");
+  const c = curves?.[0] as NurbsCurve;
+  check(c?.degree === 3 && c.points.length === 5 && c.knots.length === 9, "its degree, 5 points and 9 knots");
+  check(c?.points[2].x === 27 && c.points[2].y === -4.25 && c.points[2].z === 7.5 && c.weights[2] === 2.75, "a weighted point is read unweighted (27, -4.25, 7.5) with its weight 2.75");
+  const pts = c ? nurbsCurvePoints(c) : [];
+  check(pts.length === 65, `two knot spans give 64 steps (${pts.length} points)`);
+  check(pts.length > 0 && pts[0].x === 2.5 && pts[0].y === 1.25 && pts[pts.length - 1].x === 53.25 && pts[pts.length - 1].y === 3.5, "a clamped curve starts and ends at its end points");
+  const plan = nurbsPlanPoints(d);
+  check(plan !== null && plan.length === 65 && plan.every((q) => !("z" in q)), "its plan is the points seen from above");
+  const shape = decodeShape({ type: NURBS_CURVE, data: d, children: [], parent: undefined } as unknown as Rec);
+  check(shape?.kind === "polyline" && !shape.closed && shape.points.length === 65, "a free curve's plan shape is an open polyline");
+  const inSolid = decodeShape({ type: NURBS_CURVE, data: d, children: [], parent: { type: 113 } } as unknown as Rec);
+  check(inSolid === null, "a generic solid's curve has no plan shape of its own");
+  // a quarter circle of radius 10 as a rational quadratic: the middle weight is cos 45°
+  const w = Math.SQRT1_2;
+  const quarter = readNurbsCurves(nurbsRecord([{ degree: 2, points: [[10, 0, 0, 1], [10, 10, 0, w], [0, 10, 0, 1]], knots: [0, 0, 0, 1, 1, 1] }]));
+  const arc = quarter ? nurbsCurvePoints(quarter[0]) : [];
+  check(arc.length > 0 && arc.every((q) => Math.abs(Math.hypot(q.x, q.y) - 10) < 1e-12), "a rational quarter circle's points lie on its circle");
+  const two = readNurbsCurves(nurbsRecord([CUBIC, { degree: 1, points: [[0, 0, 0, 1], [1, 0, 0, 1]], knots: [0, 0, 1, 1] }]));
+  check(two?.length === 2 && two[1].degree === 1, "a two-curve record reads both curves in turn");
+  check(nurbsPlanPoints(nurbsRecord([CUBIC, CUBIC])) === null, "a record of two curves has no plan of its own (no free curve holds two)");
+  const short = nurbsRecord([CUBIC]).subarray(0, 0x90 + 16 + 32 * 5 + 8 * 8);
+  check(readNurbsCurves(short) === null, "a record a knot short is refused");
+  const long = new Uint8Array(nurbsRecord([CUBIC]).length + 8);
+  long.set(nurbsRecord([CUBIC]));
+  check(readNurbsCurves(long) === null, "a record with bytes past its curves is refused");
+  const bad = nurbsRecord([{ ...CUBIC, knots: CUBIC.knots.slice(0, 8) }]);
+  check(readNurbsCurves(bad) === null, "a knot count that isn't points + degree + 1 is refused");
+}
+
+const rosetta = process.env.ROSETTA_DIR;
+if (rosetta) {
+  const files = `${rosetta}/files`;
+  let records = 0;
+  let read = 0;
+  const kinds = new Map<string, number>();
+  for (const c of readdirSync(files)) {
+    const f = `${files}/${c}/${c}.v2023.vwx`;
+    if (!existsSync(f)) continue;
+    let model: Model;
+    try {
+      model = new Model(new Uint8Array(readFileSync(f)), c);
+    } catch {
+      continue;
+    }
+    for (const r of model.recs) {
+      if (r.type !== NURBS_CURVE) continue;
+      records++;
+      const curves = readNurbsCurves(r.data);
+      if (curves) read++;
+      const key = `${r.parent?.type === 31 ? "layer (31)" : r.parent?.type}: ${curves?.map((k) => `${k.points.length}/${k.degree}`).join(" ") ?? "unread"}`;
+      kinds.set(key, (kinds.get(key) ?? 0) + 1);
+    }
+  }
+  for (const [k, n] of kinds) console.log(`     parent ${k}  x${n}`);
+  check(records > 0 && read === records, `every type-111 record of the corpus reads, lengths adding up (${read} of ${records})`);
+
+  const c = "nurbs.curve.cubic";
+  const model = new Model(new Uint8Array(readFileSync(`${files}/${c}/${c}.v2023.vwx`)), c);
+  const rec = model.recs.find((r) => r.type === NURBS_CURVE && r.parent?.type !== 113);
+  const curve = rec && readNurbsCurves(rec.data)?.[0];
+  check(!!curve, `${c}: its free curve reads`);
+  if (rec && curve) {
+    const dense = nurbsCurvePoints(curve, 4000);
+    // the distance from q to the densely sampled curve, segment by segment (in plan when q has no z)
+    const nearest = (q: { x: number; y: number; z?: number }): number => {
+      let best = Infinity;
+      for (let i = 1; i < dense.length; i++) {
+        const a = dense[i - 1];
+        const b = dense[i];
+        const az = q.z === undefined ? 0 : a.z;
+        const bz = q.z === undefined ? 0 : b.z;
+        const [ux, uy, uz] = [b.x - a.x, b.y - a.y, bz - az];
+        const len2 = ux * ux + uy * uy + uz * uz;
+        const t = len2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * ux + (q.y - a.y) * uy + ((q.z ?? 0) - az) * uz) / len2)) : 0;
+        best = Math.min(best, Math.hypot(a.x + t * ux - q.x, a.y + t * uy - q.y, az + t * uz - (q.z ?? 0)));
+      }
+      return best;
+    };
+    const body = rec.children.find((k) => k.type === 114);
+    const edges = body ? bodyGeometry(body, model)?.edges : undefined;
+    let worst = 0;
+    if (edges) for (let i = 0; i < edges.length; i += 3) worst = Math.max(worst, nearest({ x: edges[i], y: edges[i + 1], z: edges[i + 2] }));
+    check(!!edges && edges.length > 0 && worst < 1e-4, `${c}: Vectorworks' cached edges lie on the curve (${edges ? edges.length / 3 : 0} points, worst ${worst.toExponential(2)} mm)`);
+    const dwg = parseDwg(new Uint8Array(readFileSync(`${files}/${c}/${c}.visible-only.dwg`)));
+    const spline = (dwg.entities as unknown as { type: string; shape: { points?: { x: number; y: number }[] } }[]).find((e) => e.type === "SPLINE");
+    const sp = spline?.shape.points ?? [];
+    const worstDwg = Math.max(...sp.map((q) => nearest(q)));
+    check(sp.length > 0 && worstDwg < 1e-6, `${c}: the DWG export's SPLINE lies on it in plan (${sp.length} points, worst ${worstDwg.toExponential(2)} mm)`);
+    const shape = model.layers().flatMap((l) => model.objects(l.id)).find((o) => o.type === NURBS_CURVE)?.shape;
+    check(shape?.kind === "polyline" && shape.points.length === 65, `${c}: the curve is drawn in plan (${shape?.points.length ?? 0} points)`);
+  }
+}
+
+if (failures) {
+  console.log(`\n${failures} failed`);
+  process.exit(1);
+}
+console.log("\nall vwxNurbs checks passed");

@@ -80,6 +80,7 @@ import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
 import { Rec, TYPE_NAMES, buildTree, joinRecords, rehang, splitRecords } from "./records.ts";
 import { type AnyDimensionFacts, dimensionFactsOf, dimensionTicks } from "./vwxDimension.ts";
+import { NURBS_CURVE } from "./vwxNurbs.ts";
 import { OVERALL, OVERRIDE_PARTS, OVERRIDE_TYPES, TAKES_TEXTURE, facePartOf, isTextureDict, partName, readTextureParts, rebuildsExactly, textureDict } from "./texmap.ts";
 import { TEXTURE, textureShaderList } from "./textureEdit.ts";
 import {
@@ -781,6 +782,8 @@ const MAX_DLVP_DEPTH = 4;
 const AUX = 76;
 const GROUP = 11;
 const LINE = 2;
+/** a roof object (its faces are slabs, 71, beneath it) */
+const ROOF = 83;
 const DIMENSION = 63;
 
 /** Whether `r` is a design-layer viewport: a plug-in object holding layer entries. */
@@ -893,8 +896,8 @@ function insertionOf(r: Rec, m: Affine): Pt {
 }
 
 function kindOf(type: number, shape: Shape | null): ObjectInfo["kind"] {
-  // a 3D polygon's plan outline isn't a 2D polygon to edit as one
-  if (shape && !SOLIDS.has(type)) return shape.kind;
+  // a 3D polygon's plan outline isn't a 2D polygon to edit as one, nor a NURBS curve's (111) a polyline
+  if (shape && !SOLIDS.has(type) && type !== NURBS_CURVE) return shape.kind;
   if (type === 11) return "group";
   if (type === 15) return "symbol";
   return "other";
@@ -1671,11 +1674,16 @@ export class Model implements VwxDocument {
   }
 
   /**
-   * Whether `c`, a child of `parent`, is a plug-in's group plan leaves out: its profile group, its
-   * selection group when it draws something else in plan (a wall feature draws only that), or a
-   * Landmark plant's path (the line its plants are spread along) unless its Poly Display shows it.
+   * Whether `c`, a child of `parent`, is something plan leaves out: a roof's own lines (the edges it was
+   * made from), or a plug-in's group: its profile group, its selection group when it draws something
+   * else in plan (a wall feature draws only that), or a Landmark plant's path (the line its plants are
+   * spread along) unless its Poly Display shows it. Other plug-ins' path groups stay listed, so their
+   * path can be reshaped (pluginPath), though Vectorworks doesn't draw them (vwx-objects.md 86).
    */
   private notInPlan(parent: Rec, c: Rec): boolean {
+    // Vectorworks' DWG export of both public roofs (two_edges, hip) leaves out the four lines under the
+    // roof object, and draws each face's outline
+    if (parent.type === ROOF && c.type === LINE) return true;
     if (parent.type !== PLUGIN) return false;
     if (isProfileGroup(c)) return true;
     if (isPathGroup(c) && this.pluginName(parent) === LANDMARK_PLANT) {

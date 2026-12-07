@@ -123,13 +123,14 @@ const near = (a: number, b: number, tol = 1e-6): boolean => Math.abs(a - b) <= t
 
 // ---- the public corpus, when given --------------------------------------------------------------
 
-/** Files whose plan drawing agrees with the DWG's counts and bounds, as of 2026-12-07 (67 of 104). */
+/** Files whose plan drawing agrees with the DWG's counts and bounds, as of 2026-12-07 (73 of 104). */
 const AGREEING_FILES: string[] = [
   "annotation.bitmap.asym", "annotation.text.asym", "annotation.viewport.elevation",
-  "annotation.viewport.sheet", "building.stair.simple", "container.group.asym",
+  "annotation.viewport.sheet", "building.column.free", "building.roof.two_edges", "building.stair.simple", "container.group.asym",
   "container.layer.design_elevated", "container.layer_link.design", "container.symbol.def_instance",
-  "container.symbol.mirror_3d", "container.symbol.nested_3d", "control.blank.imperial", "control.blank.mm",
+  "container.symbol.mirror_3d", "container.symbol.nested", "container.symbol.nested_3d", "control.blank.imperial", "control.blank.mm",
   "document.georeference.epsg", "document.origin.offset", "document.working_plane.tilted",
+  "entertainment.lighting_device.single",
   "ix.mech.hybrid-2d-3d-class-override", "ix.mech.nested-reflected-elevated-hidden",
   "ix.mech.repeated-shared-distinct-metadata", "ix.mech.viewport-crop-annotation-visibility",
   "ix.planar.18e402f11398", "ix.planar.4c9fe9c05a47", "ix.planar.939badf6bd41", "ix.planar.acdd57e27bec",
@@ -138,8 +139,8 @@ const AGREEING_FILES: string[] = [
   "ix.spatial.6a273393b8fa", "ix.spatial.6f0844765639", "ix.spatial.7f9b5bd253be", "ix.spatial.9f0fd0f5c94a",
   "ix.spatial.ac39b9ac7ebb", "ix.spatial.d26473bbb730", "landscape.plant.single",
   "nurbs.from_conversion.extrude", "nurbs.loft.closed", "nurbs.surface.rational", "planar.arc.asym",
-  "planar.locus.asym", "planar.oval.asym", "planar.polygon.asym", "planar.rect.asym", "planar.rrect.asym",
-  "resource.class.attributes", "resource.class.visibility", "resource.text_style.applied", "solid.cone.asym",
+  "planar.line.asym", "planar.locus.asym", "planar.oval.asym", "planar.polygon.asym", "planar.rect.asym", "planar.rrect.asym",
+  "resource.class.attributes", "resource.class.visibility", "resource.linetype.dashed", "resource.text_style.applied", "solid.cone.asym",
   "solid.csg.add", "solid.csg.intersect", "solid.csg.subtract", "solid.generic.from_csg",
   "solid.hemisphere.tilted", "solid.shell.surface", "solid.sphere.offset", "spatial.extrude.asym",
   "spatial.light.point", "spatial.locus3d.asym", "spatial.mesh.from_group", "spatial.mesh.tetra",
@@ -186,7 +187,9 @@ function rodeoCensus(model: Model): { counts: Tally; box: Box | null } {
       if (!obj.shape || obj.kind === "symbol" || obj.kind === "group") continue;
       // a 3D object's plan outline: the DWG holds it as a solid or a mesh, not as entities
       if (obj.bounds || obj.wireframe) continue;
-      const cls = classOfShape(obj.shape);
+      // an oval (type 4) is an ellipse however it is drawn: a turned one is a 96-point polygon (geometry.ts),
+      // where the DWG holds an ELLIPSE
+      const cls = obj.type === 4 && obj.shape.closed ? "circles" : classOfShape(obj.shape);
       if (cls) counts[cls]++;
       // Vectorworks fills an open arc or polyline as if closed, so only a line (and text) has no fill
       const fillable = obj.shape.kind === "arc" || obj.shape.kind === "polyline" || obj.shape.kind === "polygon" || obj.shape.kind === "rect";
@@ -213,7 +216,8 @@ function dwgCensus(dwg: ReturnType<typeof parseDwg>): { counts: Tally; box: Box 
     let eb: Box | null = null;
     if (e.type === "LINE" || e.type === "LWPOLYLINE" || e.type === "POLYLINE" || e.type === "SPLINE") {
       cls = "lines";
-      eb = pointsBox((s.points ?? []) as { x: number; y: number }[]);
+      // a LINE is read as its two ends, a and b; the others as points
+      eb = pointsBox((s.points ?? (s.a && s.b ? [s.a, s.b] : [])) as { x: number; y: number }[]);
     } else if (e.type === "ARC" || e.type === "CIRCLE" || e.type === "ELLIPSE") {
       const c = s.center as { x: number; y: number } | undefined;
       const rx = Number(s.radius ?? s.rx ?? 0);

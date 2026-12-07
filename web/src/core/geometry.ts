@@ -11,6 +11,7 @@ import { crc32, f64, i32, setU32be, u16, u32, u32be, readUtf16 } from "./bytes.t
 import { heldEntry, heldPart, loadedImage, mimeName } from "./held.ts";
 import type { Rec } from "./records.ts";
 import type { Affine, BBox, Pt, Shape, VertexKind } from "./types.ts";
+import { NURBS_CURVE, nurbsPlanPoints } from "./vwxNurbs.ts";
 
 /** Vectorworks writes +/-DBL_MAX for "no bounds". */
 const NO_BOUNDS = 1e300;
@@ -939,6 +940,7 @@ function startsWith(b: Uint8Array, sig: number[]): boolean {
 
 /** The type of an oval: a rectangle's frame with the ellipse inside it (vwx-objects.md, type 4). */
 const OVAL = 4;
+const GENERIC_SOLID = 113;
 /** Points an oval whose axes are turned is drawn with (its arc shape has no turn). */
 const OVAL_STEPS = 96;
 
@@ -1013,6 +1015,16 @@ export function decodeShape(rec: Rec): Shape | null {
       for (let i = 0; i < n; i++) points.push({ x: f64(d, 0xd2 + 24 * i), y: f64(d, 0xd2 + 24 * i + 8) });
       if (!points.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y))) return null;
       return { kind: "polygon", points, closed: d[0x8d] !== 0 && n >= 3, bbox: bboxOfPoints(points) ?? bboxAt(d) };
+    }
+    case NURBS_CURVE: {
+      // NURBS curve (vwxNurbs.ts), as plan sees it: sampled along the curve. A generic solid's (113) are its
+      // profile, drawn by its 3D, so only a curve standing on its own has a plan shape
+      if (rec.parent?.type === GENERIC_SOLID) return null;
+      const points = nurbsPlanPoints(d);
+      if (!points) return null;
+      const last = points[points.length - 1];
+      const closed = Math.hypot(last.x - points[0].x, last.y - points[0].y) < 1e-9;
+      return { kind: "polyline", points: closed ? points.slice(0, -1) : points, closed, bbox: bboxOfPoints(points) };
     }
     case 21: {
       // polyline: 36-byte vertices (y, x, u32 kind word, f64 radius, f64)
