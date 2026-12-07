@@ -941,8 +941,8 @@ class Reader {
 
   /**
    * A paint server as a paint: a gradient laid as a Rodeo gradient when `geo` is given and it can be (its colour
-   * is then the middle stop, the fallback); otherwise the middle stop's colour, noted. A pattern is not drawn, and
-   * a missing server is not drawn either.
+   * is then the middle stop, the fallback); otherwise the middle stop's colour, noted. A gradient of one stop is that
+   * stop's colour and opacity, as SVG paints it. A pattern is not drawn, and a missing server is not drawn either.
    */
   paintServer(id: string, geo?: PaintGeo): Paint | null {
     const g = this.ids.get(id);
@@ -961,6 +961,8 @@ class Reader {
     }
     const stops = this.stopsOf(g, 0);
     if (stops.length === 0) return null;
+    // one stop paints as a flat fill of its colour and opacity, on a fill, a stroke or text alike (SVG 1.1, 13.2.4)
+    if (stops.length === 1) return { rgb: stops[0].rgb, alpha: stops[0].alpha, approx: false };
     let best = stops[0];
     for (const s of stops) if (Math.abs(s.offset - 0.5) < Math.abs(best.offset - 0.5)) best = s;
     const middle: Paint = { rgb: best.rgb, alpha: best.alpha, approx: true };
