@@ -409,6 +409,8 @@ interface Fixtures {
   surfaces: Truth;
   /** the bevel file: round bevels, extrusions and the solids counted (fills, a bevel with an extrusion, objects) */
   bevel: Truth;
+  /** the profile file: curves whose bevel is a profile (Curve.bevel_mode PROFILE), drawn as Blender's solids */
+  profile: Truth;
   /** the hair file: a hair object's three curves, as polylines in world space */
   hair: Truth;
   files: Record<string, Truth | { error: string }>;
@@ -457,12 +459,34 @@ def fill_2d(cu):
 
 
 def solid_drawn(cu):
-    # a solid the reader makes: a round bevel, an extrusion, or both, with any fill (the whole loop, its HALF, FRONT or
-    # BACK part, and on a flat curve the fill's faces at the bevel's top and bottom), on a curve with no bevel object or
-    # taper object
-    if curve_shaped(cu) or cu.bevel_mode != 'ROUND' or not (cu.bevel_depth > 0 or cu.extrude > 0):
+    # a solid the reader makes: a round or profile bevel, an extrusion, or both, with any fill (the whole loop, its HALF,
+    # FRONT or BACK part, and on a flat curve the fill's faces at the bevel's top and bottom), on a curve with no bevel
+    # object or taper object
+    if curve_shaped(cu) or cu.bevel_mode not in ('ROUND', 'PROFILE') or not (cu.bevel_depth > 0 or cu.extrude > 0):
+        return False
+    # a point's radius or tilt (not its default 1 and 0) scales or turns the profile along the spline, which the reader does not make
+    if any(p.radius != 1.0 or p.tilt != 0.0 for s in cu.splines for p in (s.bezier_points if s.type == 'BEZIER' else s.points)):
         return False
     return len(cu.splines) > 0 and all(s.type in ('BEZIER', 'POLY', 'NURBS') for s in cu.splines)
+
+
+def object_bevel_drawn(cu):
+    # a bevel object's solid (bevel_mode OBJECT, no taper object): the bevel object's own points are the profile, so the bevel
+    # object is a curve with no bevel or extrusion of its own and no point with a radius or tilt, and the curve is the same
+    bo = cu.bevel_object
+    if bo is None or cu.taper_object is not None or cu.bevel_mode != 'OBJECT' or bo.type != 'CURVE':
+        return False
+    bd = bo.data
+    if bd.extrude != 0 or bd.bevel_depth != 0 or len(bd.splines) == 0 or len(cu.splines) == 0:
+        return False
+    for c in (bd, cu):
+        if not all(s.type in ('BEZIER', 'POLY', 'NURBS') for s in c.splines):
+            return False
+        if any(s.type == 'NURBS' and s.point_count_v > 1 for s in c.splines):
+            return False
+        if any(p.radius != 1.0 or p.tilt != 0.0 for s in c.splines for p in (s.bezier_points if s.type == 'BEZIER' else s.points)):
+            return False
+    return True
 
 
 def surface_drawn(cu):
@@ -733,6 +757,11 @@ def truth(scene):
                 bump("curve or surface")
             elif solid_drawn(cd):
                 solids_drawn.append(ob)
+            elif object_bevel_drawn(cd):
+                # a bevel object's solid (Blender's to_mesh) with the curve's own line, as a curve shaped by another object keeps it
+                solids_drawn.append(ob)
+                lines.append(curve_points(ob))
+                spline_count[0] += len(cd.splines)
             elif curve_shaped(cd):
                 if cd.bevel_object is not None:
                     bump("bevel object")
@@ -1457,7 +1486,7 @@ TRUTH["surfaces"] = truth(scene)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "surfaces.blend"), compress=False)
 
 # bevel: the solids a curve makes from its own bevel or extrusion, each drawn as Blender's to_mesh. A fill, a bevel and
-# extrusion together, a bevel object and a taper object are counted; a filled 2D curve with no bevel is a line here.
+# extrusion together, a bevel object is drawn (BevelObj), a taper object is counted; a filled 2D curve with no bevel is a line here.
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 
@@ -1564,6 +1593,66 @@ tshape = curve_ob("TaperShape", '3D', pts=[(0, 0, 0), (1, 0, 0)], loc=(24, 6, 0)
 curve_ob("TaperObj", '3D', pts=ZIG, taper_object=tshape, loc=(18, 18, 0))
 TRUTH["bevel"] = truth(scene)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "bevel.blend"), compress=False)
+
+# profile bevels (Curve.bevel_mode PROFILE): each curve gets a profile built from points (Python adds them to the default
+# line, where Blender inserts them by place), with straight and curved Beziers, poly and flat curves, caps, extrusions,
+# fills, straight-edge and even-length sampling, and one resolution 0 (fewer samples than edges); each drawn solid is
+# matched with Blender's to_mesh within 1e-5
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+
+def profile_ob(name, pts=None, bez=None, cyclic=False, dims='3D', extra=(), vector_all=False, straight=False, even=False, res=2, loc=(0, 0, 0), **kw):
+    cu = bpy.data.curves.new(name, 'CURVE')
+    cu.dimensions = dims
+    cu.resolution_u = 6
+    if bez is not None:
+        sp = cu.splines.new('BEZIER')
+        sp.bezier_points.add(len(bez) - 1)
+        for bp, co in zip(sp.bezier_points, bez):
+            bp.co = co
+            bp.handle_left_type = 'VECTOR' if vector_all else 'AUTO'
+            bp.handle_right_type = 'VECTOR' if vector_all else 'AUTO'
+    else:
+        sp = cu.splines.new('POLY')
+        sp.points.add(len(pts) - 1)
+        for p, co in zip(sp.points, pts):
+            p.co = (co[0], co[1], co[2], 1.0)
+    sp.use_cyclic_u = cyclic
+    cu.bevel_mode = 'PROFILE'
+    cu.bevel_depth = kw.pop('bevel_depth', 0.1)
+    cu.bevel_resolution = res
+    for k, v in kw.items():
+        setattr(cu, k, v)
+    prof = cu.bevel_profile
+    for x, y in extra:
+        prof.points.add(x, y)
+    if vector_all:
+        for q in prof.points:
+            q.handle_type_1 = 'VECTOR'
+            q.handle_type_2 = 'VECTOR'
+    prof.use_sample_straight_edges = straight
+    prof.use_sample_even_lengths = even
+    ob = bpy.data.objects.new(name, cu)
+    scene.collection.objects.link(ob)
+    ob.location = loc
+    return ob
+
+CORNICE_EXTRA = [(1, 0.125), (0.92, 0.16), (0.875, 0.25), (0.8, 0.25), (0.733, 0.433), (0.582, 0.522), (0.4, 0.6), (0.289, 0.727), (0.25, 0.925), (0.175, 0.925), (0.175, 1)]
+profile_ob("PLineStraight", bez=[(0, 0, 0), (3, 0, 0)], vector_all=True, res=2)
+profile_ob("PCurved", bez=ZIG, extra=[(0.6, 0.7), (0.3, 0.9)], res=1, loc=(0, 6, 0))
+profile_ob("PCaps", bez=ZIG, extra=[(0.6, 0.8)], res=2, use_fill_caps=True, loc=(6, 6, 0))
+profile_ob("PCornice", pts=ZIG, extra=CORNICE_EXTRA, res=9, straight=True, loc=(12, 6, 0))
+profile_ob("PEven", pts=ZIG, extra=[(0.5, 0.9), (0.2, 0.6)], even=True, res=2, loc=(18, 6, 0))
+profile_ob("PStraightEdges", bez=SQ, cyclic=False, extra=[(0.6, 0.6)], straight=True, vector_all=True, res=3, loc=(24, 6, 0))
+profile_ob("PExtrude", pts=ZIG, extra=[(0.6, 0.6)], extrude=0.3, res=2, loc=(30, 6, 0))
+profile_ob("PHalf", pts=ZIG, extra=[(0.6, 0.6)], fill_mode='HALF', res=1, loc=(36, 6, 0))
+profile_ob("PFront", pts=ZIG, extra=[(0.6, 0.6)], fill_mode='FRONT', res=2, use_fill_caps=True, loc=(42, 6, 0))
+profile_ob("PClosed", bez=SQ, cyclic=True, extra=[(0.6, 0.6)], vector_all=True, res=1, loc=(48, 6, 0))
+profile_ob("PRes0", pts=ZIG, extra=[(0.5, 0.5)], res=0, loc=(54, 6, 0))
+profile_ob("PFlatFill", pts=FLAT, cyclic=True, dims='2D', extra=[(0.6, 0.6)], fill_mode='BOTH', res=1, loc=(60, 6, 0))
+profile_ob("PFlatOpen", pts=FLAT, dims='2D', extra=[(0.6, 0.6)], res=2, use_fill_caps=True, loc=(66, 6, 0))
+TRUTH["profile"] = truth(scene)
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "profile.blend"), compress=False)
 
 # hair: a hair object (Blender's Curves, type 27): three curves of 4, 3 and 5 points, moved and turned, saved uncompressed
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -1806,7 +1895,8 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
     const faces = mine.reduce((n, p) => n + p.faces.length, 0);
     const distinct = new Map<string, number[]>();
     for (const p of mine) for (const f of p.faces) for (let i = 0; i < f.length; i += 3) distinct.set(`${f[i]},${f[i + 1]},${f[i + 2]}`, [f[i], f[i + 1], f[i + 2]]);
-    const got = [...distinct.values()];
+    // the reader's corners merge within 1e-5 as Blender's do (a sweep's seam can give one vertex two float-noise copies)
+    const got = distinctPoints([...distinct.values()], 1e-5);
     // Blender's vertices can repeat a position (a round bevel's cap rings are its own copies), so both sides are compared
     // as distinct positions, one to one within 1e-5
     const want = distinctPoints(s.points, 1e-5);
@@ -1820,8 +1910,9 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
     }
     const areaOk = s.area === undefined || Math.abs(area - s.area) <= 1e-5 * (1 + s.area);
     // the worst difference: the furthest point of either side from its nearest point on the other (a case that differs is logged with it)
-    const worst = same ? 0 : Math.max(...got.map((g) => Math.min(...want.map((w) => Math.max(Math.abs(g[0] - w[0]), Math.abs(g[1] - w[1]), Math.abs(g[2] - w[2]))))), ...want.map((w) => Math.min(...got.map((g) => Math.max(Math.abs(g[0] - w[0]), Math.abs(g[1] - w[1]), Math.abs(g[2] - w[2]))))));
-    check(faces === s.faces && same && areaOk, `${label}: surface ${name} is ${faces} faces of ${got.length} points, Blender's to_mesh ${s.faces} and ${want.length}${same ? ", every point within 1e-5" : `, points differ (worst ${worst.toFixed(6)})`}${areaOk ? "" : `, area ${area} against ${s.area}`}${s.area === undefined ? "" : `, area ${area.toFixed(6)}`}`);
+    // the largest difference is worked out for the profile bevels too, where the rows say it (a small case)
+    const worst = same && !/profile/.test(label) ? 0 : Math.max(...got.map((g) => Math.min(...want.map((w) => Math.max(Math.abs(g[0] - w[0]), Math.abs(g[1] - w[1]), Math.abs(g[2] - w[2]))))), ...want.map((w) => Math.min(...got.map((g) => Math.max(Math.abs(g[0] - w[0]), Math.abs(g[1] - w[1]), Math.abs(g[2] - w[2]))))));
+    check(faces === s.faces && same && areaOk, `${label}: surface ${name} is ${faces} faces of ${got.length} points, Blender's to_mesh ${s.faces} and ${want.length}${same ? `, every point within 1e-5${/profile/.test(label) ? ` (largest difference ${worst.toExponential(1)})` : ""}` : `, points differ (worst ${worst.toFixed(6)})`}${areaOk ? "" : `, area ${area} against ${s.area}`}${s.area === undefined ? "" : `, area ${area.toFixed(6)}`}`);
   }
   for (const [name, o] of Object.entries(t.objects)) {
     const mine = parts.filter((p) => p.name === name);
@@ -2023,6 +2114,7 @@ if (!blender) {
     checkFile(out, "b14_objects.blend", truth.b14 as Truth, "batch 14 objects");
     checkFile(out, "surfaces.blend", truth.surfaces as Truth, "NURBS surfaces");
     checkFile(out, "bevel.blend", truth.bevel as Truth, "curve solids");
+    checkFile(out, "profile.blend", truth.profile as Truth, "profile bevels");
     checkFile(out, "hair.blend", truth.hair as Truth, "hair curves");
     // the hair curves one by one, in order: the same count of points in each, every point within 1e-6 of Blender's
     {

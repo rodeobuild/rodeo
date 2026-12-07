@@ -42,6 +42,14 @@ function turnTo(v: V, a: V, b: V): V {
  */
 export type BevelFill = "full" | "back" | "front" | "half";
 
+/** A round bevel's quarter at unit size: resolution + 1 points, each a quarter-turn step of the circle (curve_bevel.cc's bevel_quarter_fill). */
+function roundQuarter(resolution: number): [number, number][] {
+  const dangle = (Math.PI / 2) / (resolution + 1);
+  const quarter: [number, number][] = [];
+  for (let i = 0; i <= resolution; i++) quarter.push([Math.cos(i * dangle), Math.sin(i * dangle)]);
+  return quarter;
+}
+
 export interface SolidSpec {
   /** the spline closes on its first point */
   closed: boolean;
@@ -59,6 +67,10 @@ export interface SolidSpec {
   fill?: BevelFill;
   /** the tangent at each point (flat x, y, z), where the curve gives one (a Bezier's derivative); else the chords' average */
   tangents?: number[];
+  /** a profile bevel's quarter (Curve.bevel_mode PROFILE): resolution + 1 points at unit size, index 0 is (1, 0); absent for a round bevel */
+  profile?: [number, number][];
+  /** a bevel object's section (Curve.bevel_mode OBJECT): its points (horizontal, vertical) and whether it is a loop; replaces the bevel's profile */
+  section?: { pts: [number, number][]; closed: boolean };
 }
 
 /** The faces of one spline's solid, and the bevel's first and last ring of points (for a flat curve's fill). */
@@ -80,9 +92,16 @@ export interface SolidSweep {
  * closed is whether the profile is a full loop (Blender's DL_POLY); an open one (DL_SEGM) has no quad between its last
  * point and its first, and its ends are the caps.
  */
-export function bevelProfile(radius: number, extrude: number, resolution: number, fill: BevelFill): { pts: [number, number][]; closed: boolean } {
+export function bevelProfile(
+  radius: number,
+  extrude: number,
+  resolution: number,
+  fill: BevelFill,
+  profile?: [number, number][],
+): { pts: [number, number][]; closed: boolean } {
   if (radius <= 0) return { pts: [[0, -extrude], [0, extrude]], closed: false };
-  if (extrude <= 0 && fill === "full") {
+  // a profile bevel (Curve.bevel_mode PROFILE) never takes the round's full circle: its quarter comes from its curve
+  if (!profile && extrude <= 0 && fill === "full") {
     const nr = 4 + 2 * resolution;
     const d = (2 * Math.PI) / nr;
     let angle = -(nr - 1) * d;
@@ -93,9 +112,9 @@ export function bevelProfile(radius: number, extrude: number, resolution: number
     }
     return { pts, closed: true };
   }
-  const dangle = (Math.PI / 2) / (resolution + 1);
-  const quarter: [number, number][] = [];
-  for (let i = 0; i <= resolution; i++) quarter.push([Math.cos(i * dangle) * radius, Math.sin(i * dangle) * radius]);
+  // the quarter: the round's arc at resolution + 1 steps, or a profile's sampled points (unit size, scaled here)
+  const unitQuarter = profile ?? roundQuarter(resolution);
+  const quarter: [number, number][] = unitQuarter.map(([x, y]) => [x * radius, y * radius]);
   const pts: [number, number][] = [];
   const back = fill === "back" || fill === "half" || fill === "full";
   const front = fill === "front" || fill === "half" || fill === "full";
@@ -141,7 +160,7 @@ export function solidSweep(pts: number[], spec: SolidSpec): SolidSweep | null {
   const m = pts.length / 3;
   if (m < 2) return null;
   const fill = spec.fill ?? "full";
-  const prof = bevelProfile(spec.radius, spec.extrude, spec.resolution, fill);
+  const prof = spec.section ?? bevelProfile(spec.radius, spec.extrude, spec.resolution, fill, spec.profile);
   const n = prof.pts.length;
   const P: V[] = [];
   for (let i = 0; i < m; i++) P.push([pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]]);
@@ -182,19 +201,26 @@ export function solidSweep(pts: number[], spec: SolidSpec): SolidSweep | null {
   const Z: V = [0, 0, 1];
   const U0 = spec.is3D ? unit(sub(Z, mul(T[0], dot(Z, T[0])))) : Z;
   if (!U0) return null;
+  // each point's up vector, propagated with the least twist from the first point (curve.cc's minimum twist). A closed
+  // spline's frames do not come back to where they start exactly as Blender's do (see the Open questions on the page),
+  // so a closed curved spline's solid is not exact.
+  const Us: V[] = [U0];
   let U: V = U0;
+  for (let i = 1; i < m; i++) {
+    const prev = T[i - 1];
+    const next = unit(sub(turnTo(U, prev, T[i]), mul(T[i], dot(turnTo(U, prev, T[i]), T[i]))));
+    if (!next) return null;
+    U = next;
+    Us.push(U);
+  }
   // a profile point (h, v) sits at the spline point + v up + h across (across is minus the tangent's cross with up, the
   // horizontal normal Blender's sina and cosa give a 2D curve)
+
   const rings: V[][] = [];
   for (let i = 0; i < m; i++) {
-    if (i > 0) {
-      const prev = T[i - 1];
-      const next = unit(sub(turnTo(U, prev, T[i]), mul(T[i], dot(turnTo(U, prev, T[i]), T[i]))));
-      if (!next) return null;
-      U = next;
-    }
-    const across = cross(T[i], U);
-    const ring: V[] = prof.pts.map(([h, v]) => add(add(P[i], mul(U, v)), mul(across, -h * stretch[i])));
+    const Ui = Us[i];
+    const across = cross(T[i], Ui);
+    const ring: V[] = prof.pts.map(([h, v]) => add(add(P[i], mul(Ui, v)), mul(across, -h * stretch[i])));
     rings.push(ring);
   }
   const faces: number[][] = [];
@@ -344,4 +370,297 @@ export function fillFaces(rings: number[][]): number[][] | null {
     }
   }
   return faces;
+}
+
+// ----------------------------------------------------------------------------------------------------------------------
+// The profile bevel (Curve.bevel_mode PROFILE): the sampled points of a curve profile, as Blender's curveprofile.cc
+// samples them (create_samples, create_samples_even_spacing, curveprofile_make_table and curveprofile_make_segments_table).
+// The file keeps only the profile's control points and their handles; the table and the segments are worked out here.
+
+/** The handle types a profile point takes (DNA_curve_types.h's eBezTriple_Handle): free, auto, vector, align */
+const HD_FREE = 0;
+const HD_AUTO = 1;
+const HD_VECT = 2;
+
+/** Curve profile flags (DNA_curveprofile_types.h): sample extra points on straight edges, and even lengths along the path */
+export const PROF_SAMPLE_STRAIGHT_EDGES = 1 << 2;
+export const PROF_SAMPLE_EVEN_LENGTHS = 1 << 3;
+
+/** Blender caps a profile's table at this many points (curveprofile.cc's PROF_TABLE_MAX) */
+const PROF_TABLE_MAX = 512;
+
+/** One control point of a profile as the file keeps it (CurveProfilePoint): its place, its two handle types and handle places. */
+export interface ProfilePoint {
+  x: number;
+  y: number;
+  h1: number;
+  h2: number;
+  h1Loc: [number, number];
+  h2Loc: [number, number];
+}
+
+/** A profile as the bevel reads it: its control points, its sampling flags, and how many segments it is sampled into (Curve.bevresol + 1). */
+export interface ProfileSpec {
+  points: ProfilePoint[];
+  straightEdges: boolean;
+  evenLengths: boolean;
+  segments: number;
+}
+
+interface P2 {
+  x: number;
+  y: number;
+}
+
+/**
+ * Blender's qsort (the BSD quicksort in the C library, which macOS uses) on a range of items. It is run with Blender's
+ * comparator, which is not a strict ordering, so the order of equal curvatures depends on this algorithm: insertion sort
+ * below seven items, else median-of-three quicksort with the equal items gathered at the ends.
+ */
+function bsdQsort<T>(a: T[], base: number, n: number, cmp: (x: T, y: T) => number): void {
+  const swap = (i: number, j: number): void => {
+    const t = a[i];
+    a[i] = a[j];
+    a[j] = t;
+  };
+  const vecswap = (i: number, j: number, count: number): void => {
+    for (let k = 0; k < count; k++) swap(i + k, j + k);
+  };
+  const med3 = (x: number, y: number, z: number): number => {
+    if (cmp(a[x], a[y]) < 0) return cmp(a[y], a[z]) < 0 ? y : cmp(a[x], a[z]) < 0 ? z : x;
+    return cmp(a[y], a[z]) > 0 ? y : cmp(a[x], a[z]) < 0 ? x : z;
+  };
+  if (n < 7) {
+    for (let pm = base + 1; pm < base + n; pm++) for (let pl = pm; pl > base && cmp(a[pl - 1], a[pl]) > 0; pl--) swap(pl, pl - 1);
+    return;
+  }
+  let pm = base + (n >> 1);
+  if (n > 7) {
+    let pl = base;
+    let pn = base + n - 1;
+    if (n > 40) {
+      const d = n >> 3;
+      pl = med3(pl, pl + d, pl + 2 * d);
+      pm = med3(pm - d, pm, pm + d);
+      pn = med3(pn - 2 * d, pn - d, pn);
+    }
+    pm = med3(pl, pm, pn);
+  }
+  swap(base, pm);
+  let pa = base + 1;
+  let pb = base + 1;
+  let pc = base + n - 1;
+  let pd = base + n - 1;
+  for (;;) {
+    let r = 0;
+    while (pb <= pc && (r = cmp(a[pb], a[base])) <= 0) {
+      if (r === 0) {
+        swap(pa, pb);
+        pa++;
+      }
+      pb++;
+    }
+    while (pb <= pc && (r = cmp(a[pc], a[base])) >= 0) {
+      if (r === 0) {
+        swap(pc, pd);
+        pd--;
+      }
+      pc--;
+    }
+    if (pb > pc) break;
+    swap(pb, pc);
+    pb++;
+    pc--;
+  }
+  const pn = base + n;
+  let d1 = Math.min(pa - base, pb - pa);
+  vecswap(base, pb - d1, d1);
+  d1 = Math.min(pd - pc, pn - pd - 1);
+  vecswap(pb, pn - d1, d1);
+  if ((d1 = pb - pa) > 1) bsdQsort(a, base, d1, cmp);
+  if ((d1 = pd - pc) > 1) bsdQsort(a, pn - d1, d1, cmp);
+}
+
+/**
+ * A Blender handle-type calculation for one profile point (curveprofile.cc's point_calculate_handle): auto and vector
+ * handles are placed, free ones keep their place. Single precision throughout, as Blender's float code runs.
+ */
+function calcPointHandle(p: ProfilePoint, prev: ProfilePoint | null, next: ProfilePoint | null): void {
+  if (p.h1 === HD_FREE && p.h2 === HD_FREE) return;
+  const f = Math.fround;
+  let prevLoc: P2;
+  let nextLoc: P2;
+  if (prev === null) {
+    const next2 = next as ProfilePoint;
+    nextLoc = { x: next2.x, y: next2.y };
+    prevLoc = { x: f(f(2 * p.x) - next2.x), y: f(f(2 * p.y) - next2.y) };
+  } else prevLoc = { x: prev.x, y: prev.y };
+  if (next === null) {
+    const prev2 = prev as ProfilePoint;
+    prevLoc = { x: prev2.x, y: prev2.y };
+    nextLoc = { x: f(f(2 * p.x) - prev2.x), y: f(f(2 * p.y) - prev2.y) };
+  } else nextLoc = { x: next.x, y: next.y };
+  const da = { x: f(p.x - prevLoc.x), y: f(p.y - prevLoc.y) };
+  const db = { x: f(nextLoc.x - p.x), y: f(nextLoc.y - p.y) };
+  let lenA = f(Math.sqrt(f(f(da.x * da.x) + f(da.y * da.y))));
+  let lenB = f(Math.sqrt(f(f(db.x * db.x) + f(db.y * db.y))));
+  if (lenA === 0) lenA = 1;
+  if (lenB === 0) lenB = 1;
+  if (p.h1 === HD_AUTO || p.h2 === HD_AUTO) {
+    const tx = f(f(db.x / lenB) + f(da.x / lenA));
+    const ty = f(f(db.y / lenB) + f(da.y / lenA));
+    const len = f(f(Math.sqrt(f(f(tx * tx) + f(ty * ty)))) * f(2.5614));
+    if (len !== 0) {
+      if (p.h1 === HD_AUTO) {
+        const la = f(lenA / len);
+        p.h1Loc = [f(p.x + f(tx * f(-la))), f(p.y + f(ty * f(-la)))];
+      }
+      if (p.h2 === HD_AUTO) {
+        const lb = f(lenB / len);
+        p.h2Loc = [f(p.x + f(tx * lb)), f(p.y + f(ty * lb))];
+      }
+    }
+  }
+  const third = f(-1 / 3);
+  if (p.h1 === HD_VECT) p.h1Loc = [f(p.x + f(da.x * third)), f(p.y + f(da.y * third))];
+  if (p.h2 === HD_VECT) p.h2Loc = [f(p.x + f(db.x * f(-third))), f(p.y + f(db.y * f(-third)))];
+}
+
+/** Every point's handles, from its neighbours (curveprofile.cc's calculate_path_handles). */
+function calcPathHandles(path: ProfilePoint[]): void {
+  const n = path.length;
+  calcPointHandle(path[0], null, path[1]);
+  for (let i = 1; i < n - 1; i++) calcPointHandle(path[i], path[i - 1], path[i + 1]);
+  calcPointHandle(path[n - 1], path[n - 2], null);
+}
+
+/** Whether an edge is curved: either of its two handles is not a vector (curveprofile.cc's is_curved_edge). */
+function isCurvedEdge(path: ProfilePoint[], i: number): boolean {
+  return path[i].h2 !== HD_VECT || path[i + 1].h1 !== HD_VECT;
+}
+
+/**
+ * The angle between an edge's two inner handle directions, a larger one for a more curved edge (curveprofile.cc's
+ * bezt_edge_handle_angle: angle_v2v2 of the two directions, which normalises them and takes Blender's
+ * angle_normalized_v2v2, 2 asin(|a - b| / 2) where the dot is not negative). Single precision, as Blender computes it,
+ * since an edge's curvature is compared with another's and a tie breaks on the last bits.
+ */
+function edgeCurvature(path: ProfilePoint[], i: number): number {
+  const f = Math.fround;
+  const a = [f(path[i].h2Loc[0] - path[i].x), f(path[i].h2Loc[1] - path[i].y)];
+  const b = [f(path[i + 1].x - path[i + 1].h1Loc[0]), f(path[i + 1].y - path[i + 1].h1Loc[1])];
+  const la = f(Math.sqrt(f(a[0] * a[0] + a[1] * a[1])));
+  const lb = f(Math.sqrt(f(b[0] * b[0] + b[1] * b[1])));
+  const na = la > 0 ? [f(a[0] / la), f(a[1] / la)] : [0, 0];
+  const nb = lb > 0 ? [f(b[0] / lb), f(b[1] / lb)] : [0, 0];
+  const dot = f(na[0] * nb[0] + na[1] * nb[1]);
+  const len = (x: number, y: number): number => f(Math.sqrt(f(x * x + y * y)));
+  const asin = (v: number): number => Math.asin(Math.max(-1, Math.min(1, v)));
+  if (dot >= 0) return f(2 * asin(f(len(f(na[0] - nb[0]), f(na[1] - nb[1])) / 2)));
+  return f(Math.PI - 2 * asin(f(len(f(na[0] + nb[0]), f(na[1] + nb[1])) / 2)));
+}
+
+/**
+ * The samples of a profile's path (curveprofile.cc's create_samples): n points spread over its edges. Each edge gets a
+ * share of them, by its curvature (straight edges one each, unless the straight edges are sampled too); the rest go to
+ * the most curved edges. An edge's samples are its Bezier at equal steps of t, from its first point.
+ */
+function createSamples(path: ProfilePoint[], n: number, straight: boolean): P2[] {
+  calcPathHandles(path);
+  const totedges = path.length - 1;
+  const sorted = [];
+  for (let i = 0; i < totedges; i++) sorted.push({ index: i, curvature: edgeCurvature(path, i) });
+  bsdQsort(sorted, 0, totedges, (x, y) => (x.curvature > y.curvature ? 0 : 1));
+  const share: number[] = new Array(totedges).fill(0);
+  let left = 0;
+  if (n >= totedges) {
+    if (straight) {
+      const common = Math.floor(n / totedges);
+      left = n % totedges;
+      if (common > 0) for (let i = 0; i < totedges; i++) share[i] = common;
+    } else {
+      let curved = 0;
+      for (let i = 0; i < totedges; i++) if (isCurvedEdge(path, i)) curved++;
+      // with no curved edge at all, every edge counts as curved
+      if (curved === 0) curved = totedges;
+      left = n - (totedges - curved);
+      const common = Math.floor(left / curved);
+      if (common > 0) {
+        for (let i = 0; i < totedges; i++) {
+          if (isCurvedEdge(path, i) || curved === totedges) share[i] += common;
+          else share[i] = 1;
+        }
+      }
+      left -= common * curved;
+    }
+  } else left = n;
+  for (let i = 0; i < left; i++) share[sorted[i].index]++;
+  const out: P2[] = [];
+  for (let i = 0; i < n; i++) out.push({ x: 0, y: 0 });
+  let at = 0;
+  for (let i = 0; i < totedges; i++) {
+    const k = share[i];
+    if (k > 0) {
+      const a = path[i];
+      const b = path[i + 1];
+      for (let j = 0; j < k; j++) {
+        const t = j / k;
+        const u = 1 - t;
+        const bez = (p0: number, c1: number, c2: number, p3: number): number => u * u * u * p0 + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * p3;
+        // an entry past n is the next edge's first sample, which that edge overwrites, so it is dropped
+        if (at + j < n) out[at + j] = { x: bez(a.x, a.h2Loc[0], b.h1Loc[0], b.x), y: bez(a.y, a.h2Loc[1], b.h1Loc[1], b.y) };
+      }
+    }
+    at += k;
+  }
+  return out;
+}
+
+/**
+ * The samples spaced evenly along the table's length (curveprofile.cc's create_samples_even_spacing): the table is walked
+ * from its first point, and a sample is put every total / n along it, interpolated inside the table segment it falls in.
+ */
+function createSamplesEven(table: P2[], n: number): P2[] {
+  const size = table.length;
+  const dist = (i: number): number => Math.hypot(table[i + 1].x - table[i].x, table[i + 1].y - table[i].y);
+  let total = 0;
+  for (let i = 0; i < size - 1; i++) total += dist(i);
+  const segLen = total / n;
+  const out: P2[] = [{ x: table[0].x, y: table[0].y }];
+  let toNext = dist(0);
+  let toPrev = 0;
+  let iT = 0;
+  let left = segLen;
+  for (let i = 1; i < n; i++) {
+    while (toNext < left && iT < size - 2) {
+      left -= toNext;
+      iT++;
+      toNext = dist(iT);
+      toPrev = 0;
+    }
+    const f = toPrev + toNext > 0 ? (toPrev + left) / (toPrev + toNext) : 0;
+    const a = table[iT];
+    const b = table[iT + 1];
+    out.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
+    toNext -= left;
+    toPrev += left;
+    left = segLen;
+  }
+  return out;
+}
+
+/**
+ * The sampled points of a curve profile as Blender's bevel reads them: spec.segments points (Curve.bevresol + 1), where
+ * point i is the profile's i-th sample. The table is the path sampled at 16 points per control edge, with its last point
+ * at (0, 1) (curveprofile.cc's curveprofile_make_table); the segments are sampled from the path, or from the table when
+ * the profile is sampled evenly. Null where the profile has fewer than two points.
+ */
+export function curveProfileSegments(spec: ProfileSpec): P2[] | null {
+  if (spec.points.length < 2 || spec.segments < 1) return null;
+  const path = spec.points.map((p) => ({ ...p, h1Loc: [...p.h1Loc] as [number, number], h2Loc: [...p.h2Loc] as [number, number] }));
+  const size = Math.min(Math.max((path.length - 1) * 16 + 1, 1), PROF_TABLE_MAX);
+  const table = createSamples(path, size - 1, false);
+  table.push({ x: 0, y: 1 });
+  if (spec.evenLengths) return createSamplesEven(table, spec.segments);
+  return createSamples(path, spec.segments, spec.straightEdges);
 }

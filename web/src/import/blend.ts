@@ -27,7 +27,7 @@ import { decompress } from "fzstd";
 import { inflate } from "../export/flate.ts";
 import { treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshView } from "./mesh.ts";
 import type { Property, PropertySets } from "./building.ts";
-import { bevelReversed, fillFaces, solidSweep, type BevelFill } from "./blendBevel.ts";
+import { bevelReversed, curveProfileSegments, fillFaces, PROF_SAMPLE_EVEN_LENGTHS, PROF_SAMPLE_STRAIGHT_EDGES, solidSweep, type BevelFill, type ProfilePoint } from "./blendBevel.ts";
 
 const UTF8 = new TextDecoder();
 const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd];
@@ -88,8 +88,10 @@ const CU_3D = 1;
 const CU_FRONT = 2;
 const CU_BACK = 4;
 const CU_FILL_CAPS = 1 << 14;
-/** Curve.bevel_mode: a round bevel (the others are an object and a profile) */
+/** Curve.bevel_mode: a round bevel, a bevel by object (not made here) and a profile bevel (CU_BEV_MODE_CURVE_PROFILE) */
 const BEVEL_ROUND = 0;
+const BEVEL_PROFILE = 2;
+const BEVEL_OBJECT = 1;
 /** a Nurb's flagu bits: it is closed (cyclic), its knots run through its end points, or it has Bezier knots */
 const CU_NURB_CYCLIC = 1;
 const CU_NURB_ENDPOINT = 2;
@@ -1217,7 +1219,10 @@ class Reader {
       else this.leave("curve or surface");
       return;
     }
-    if (this.optPtr(cu, ["bevobj"]) !== 0n) this.leave("bevel object");
+    // a bevel object (bevel_mode OBJECT, no taper object) makes the curve's solid, its profile being the bevel object's own points
+    const objectSolid = this.optPtr(cu, ["bevobj"]) !== 0n && this.optPtr(cu, ["taperobj"]) === 0n ? this.objectSolid(ob, cu, holder, hidden) : null;
+    if (objectSolid) out.push(objectSolid);
+    else if (this.optPtr(cu, ["bevobj"]) !== 0n) this.leave("bevel object");
     if (this.optPtr(cu, ["taperobj"]) !== 0n) this.leave("taper object");
     const world = this.world(ob, 0);
     // a curve that is not 3D (Blender's CU_3D flag clear) has no height: its points' z is taken as zero
@@ -1311,12 +1316,19 @@ class Reader {
     const flag = this.num(cu, ["flag"]);
     // a file from before the profile bevel (2.90) has no bevel_mode: its bevel is round
     const bevelMode = this.has(cu, ["bevel_mode"]) ? this.num(cu, ["bevel_mode"]) : BEVEL_ROUND;
-    // a profile or object bevel is not made here
-    if (bevelMode !== BEVEL_ROUND) return null;
+    // a bevel by object is not made here (its shape is another object's curve)
+    if (bevelMode !== BEVEL_ROUND && bevelMode !== BEVEL_PROFILE) return null;
     const is3D = (flag & CU_3D) !== 0;
     const caps = (flag & CU_FILL_CAPS) !== 0;
     const fill: BevelFill = (flag & CU_FRONT) !== 0 && (flag & CU_BACK) !== 0 ? "half" : (flag & CU_FRONT) !== 0 ? "front" : (flag & CU_BACK) !== 0 ? "back" : "full";
     const resolution = this.num(cu, ["bevresol"]);
+    // a profile bevel's quarter: its sampled points, which take the round's place (null where the profile is not read)
+    let profile: [number, number][] | undefined;
+    if (bevelMode === BEVEL_PROFILE) {
+      const quarter = this.profileQuarter(cu, resolution);
+      if (!quarter) return null;
+      profile = quarter;
+    }
     const world = this.world(ob, 0);
     const faces: number[][] = [];
     // a flat curve's closed splines, as the rings their bevel's back and front fills are made of
@@ -1329,6 +1341,8 @@ class Reader {
       const closed = (this.num(nu, ["flagu"]) & CU_NURB_CYCLIC) !== 0;
       const raw = type === CU_BEZIER ? this.bezierPoints(nu, closed) : type === CU_POLY ? this.polyPoints(nu) : type === CU_NURBS ? this.nurbPoints(nu) : null;
       if (!raw || raw.length < 6) return null;
+      // a point's radius or tilt changes its profile or its frame (Blender interpolates them along the spline); not made here
+      if (this.pointsScaledOrTilted(nu, type)) return null;
       // a curve that is not 3D has no height: its points' z is taken as zero, as the line of curve() takes it
       const pts = is3D ? raw : raw.map((v, i) => (i % 3 === 2 ? 0 : v));
       const tangents = type === CU_BEZIER ? this.bezierEndTangents(nu, closed, pts.length / 3) : null;
@@ -1340,7 +1354,7 @@ class Reader {
     for (const sp of splines) {
       let pts = sp.pts;
       if (!is3D && sp.closed && reversed[k++]) pts = reverseRing(pts);
-      const sweep = solidSweep(pts, { closed: sp.closed, is3D, radius: ext2, resolution, caps, extrude: ext1, fill, tangents: sp.tangents ?? undefined });
+      const sweep = solidSweep(pts, { closed: sp.closed, is3D, radius: ext2, resolution, caps, extrude: ext1, fill, tangents: sp.tangents ?? undefined, profile });
       if (!sweep) return null;
       for (const f of sweep.faces) faces.push(f);
       if (sp.closed) {
@@ -1375,6 +1389,121 @@ class Reader {
       this.hiddenCount++;
     }
     return { holder, parts: [part] };
+  }
+
+  /**
+   * A bevel object's solid (Curve.bevel_mode OBJECT, Curve.bevobj): each spline of the bevel object (a curve with no bevel
+   * or extrusion of its own) is the profile, as curve_bevel.cc's curve_bevel_make_from_object gives it: its evaluated points
+   * in the object's own space, the horizontal is -x times the object's scale x and the vertical is y times its scale y (the
+   * object's place and turn are not used), an open or cyclic profile as its spline is. Each curve spline is swept along each
+   * profile (blendBevel.ts). Null where the bevel object is not one of these or the solid is not made here.
+   */
+  private objectSolid(ob: Ref, cu: Ref, holder: string, hidden: boolean): Item | null {
+    // a file from before the bevel mode (2.90) has none: a curve with a bevel object is bevelled by it then
+    const mode = this.has(cu, ["bevel_mode"]) ? this.num(cu, ["bevel_mode"]) : BEVEL_OBJECT;
+    if (mode !== BEVEL_OBJECT) return null;
+    const bo = this.refOf(this.ptr(cu, ["bevobj"]), "Object");
+    const bcu = bo ? this.refOf(this.ptr(bo, ["data"]), "Curve") : null;
+    if (!bo || !bcu) return null;
+    // a bevel object with its own bevel or extrusion is not used by Blender, so the curve has no solid here
+    if (this.num(bcu, ["ext1"]) !== 0 || this.num(bcu, ["ext2"]) !== 0) return null;
+    const [facx, facy] = this.floats(bo, ["size"], 3);
+    const flag = this.num(cu, ["flag"]);
+    const is3D = (flag & CU_3D) !== 0;
+    const caps = (flag & CU_FILL_CAPS) !== 0;
+    // the profiles: one for each of the bevel object's splines, in its own space (the horizontal is -x * facx, the vertical y * facy)
+    const profiles: { pts: [number, number][]; closed: boolean }[] = [];
+    for (const nu of this.list(bcu, ["nurb"], "Nurb")) {
+      const type = this.num(nu, ["type"]);
+      const closed = (this.num(nu, ["flagu"]) & CU_NURB_CYCLIC) !== 0;
+      const raw = type === CU_BEZIER ? this.bezierPoints(nu, closed) : type === CU_POLY ? this.polyPoints(nu) : type === CU_NURBS ? this.nurbPoints(nu) : null;
+      if (!raw || raw.length < 6 || this.pointsScaledOrTilted(nu, type)) return null;
+      const pts: [number, number][] = [];
+      for (let i = 0; i < raw.length; i += 3) pts.push([-raw[i] * facx, raw[i + 1] * facy]);
+      profiles.push({ pts, closed });
+    }
+    if (profiles.length === 0) return null;
+    const world = this.world(ob, 0);
+    const faces: number[][] = [];
+    for (const nu of this.list(cu, ["nurb"], "Nurb")) {
+      const type = this.num(nu, ["type"]);
+      const closed = (this.num(nu, ["flagu"]) & CU_NURB_CYCLIC) !== 0;
+      const raw = type === CU_BEZIER ? this.bezierPoints(nu, closed) : type === CU_POLY ? this.polyPoints(nu) : type === CU_NURBS ? this.nurbPoints(nu) : null;
+      if (!raw || raw.length < 6 || this.pointsScaledOrTilted(nu, type)) return null;
+      const pts = is3D ? raw : raw.map((v, i) => (i % 3 === 2 ? 0 : v));
+      const tangents = type === CU_BEZIER ? this.bezierEndTangents(nu, closed, pts.length / 3) : null;
+      for (const section of profiles) {
+        const sweep = solidSweep(pts, { closed, is3D, radius: 0, resolution: 0, caps, extrude: 0, fill: "full", tangents: tangents ?? undefined, section });
+        if (!sweep) return null;
+        for (const f of sweep.faces) faces.push(f);
+      }
+    }
+    if (faces.length === 0) return null;
+    const part = this.partOf(this.nameOf(ob), this.surfaceKey(ob, cu), () => null, null);
+    for (const f of faces) {
+      const placed: number[] = [];
+      for (let i = 0; i < f.length; i += 3) {
+        const [x, y, z] = [f[i], f[i + 1], f[i + 2]];
+        for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
+      }
+      part.faces.push(placed);
+    }
+    if (hidden) {
+      part.tag = HIDDEN_TAG;
+      this.hiddenCount++;
+    }
+    return { holder, parts: [part] };
+  }
+
+  /**
+   * A profile bevel's quarter (Curve.bevel_profile, curve_bevel.cc's bevel_quarter_fill): the profile's sampled points, one
+   * for each step of the bevel resolution, at unit size, with the first one (1, 0) as Blender sets it. The sampling is
+   * blendBevel.ts's curveProfileSegments, from the control points and flags of the file's CurveProfile. Null where the
+   * profile is not there or its segment count is not the resolution's (Blender's bevel asserts that they agree).
+   */
+  private profileQuarter(cu: Ref, resolution: number): [number, number][] | null {
+    if (!this.has(cu, ["bevel_profile"])) return null;
+    const cp = this.refOf(this.ptr(cu, ["bevel_profile"]), "CurveProfile");
+    if (!cp) return null;
+    const n = this.num(cp, ["path_len"]);
+    if (n < 2 || this.num(cp, ["segments_len"]) !== resolution + 1) return null;
+    const path = this.ptr(cp, ["path"]);
+    const points: ProfilePoint[] = [];
+    for (let i = 0; i < n; i++) {
+      const r = this.arrayAt(path, "CurveProfilePoint", i);
+      if (!r) return null;
+      const h1 = this.floats(r, ["h1_loc"], 2);
+      const h2 = this.floats(r, ["h2_loc"], 2);
+      points.push({ x: this.num(r, ["x"]), y: this.num(r, ["y"]), h1: this.num(r, ["h1"]), h2: this.num(r, ["h2"]), h1Loc: [h1[0], h1[1]], h2Loc: [h2[0], h2[1]] });
+    }
+    const flag = this.num(cp, ["flag"]);
+    const segs = curveProfileSegments({
+      points,
+      straightEdges: (flag & PROF_SAMPLE_STRAIGHT_EDGES) !== 0,
+      evenLengths: (flag & PROF_SAMPLE_EVEN_LENGTHS) !== 0,
+      segments: resolution + 1,
+    });
+    if (!segs) return null;
+    return segs.map((s, i): [number, number] => (i === 0 ? [1, 0] : [s.x, s.y]));
+  }
+
+  /**
+   * Whether any of a spline's points has a radius other than 1 or a tilt other than 0 (Blender's BezTriple and BPoint
+   * radius and tilt, the defaults). The bevel's profile is scaled and turned by them along the spline, which is not made
+   * here, so such a spline's solid is not drawn. A point the reader cannot find counts as one that has them.
+   */
+  private pointsScaledOrTilted(nu: Ref, type: number): boolean {
+    const n = this.num(nu, ["pntsu"]);
+    const bezier = type === CU_BEZIER;
+    const arr = this.ptr(nu, [bezier ? "bezt" : "bp"]);
+    for (let i = 0; i < n; i++) {
+      const r = this.arrayAt(arr, bezier ? "BezTriple" : "BPoint", i);
+      if (!r) return true;
+      const radius = this.num(r, ["radius"]);
+      const tilt = this.has(r, ["tilt"]) ? this.num(r, ["tilt"]) : this.has(r, ["alfa"]) ? this.num(r, ["alfa"]) : 0;
+      if (radius !== 1 || tilt !== 0) return true;
+    }
+    return false;
   }
 
   /**
