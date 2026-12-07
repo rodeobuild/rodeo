@@ -69,7 +69,8 @@ async function readFormat(id: string, bytes: Uint8Array, name: string, options: 
     case "pdf":
       return pdf(bytes, name, options, progress);
     case "emf":
-      return metafile(bytes, name, options, progress);
+    case "wmf":
+      return metafile(id, bytes, name, options, progress);
     default:
       return mesh(id, bytes, name, options, progress);
   }
@@ -233,9 +234,9 @@ async function pdf(bytes: Uint8Array, name: string, options: ReadOptions, progre
 }
 
 /** A metafile's page (an enhanced metafile, or an older .wmf), placed at its scale on a blank millimetre drawing. */
-function metafile(bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): HeadlessDrawing {
+function metafile(id: "emf" | "wmf", bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): HeadlessDrawing {
   progress("Reading the drawing");
-  return fromPage(/\.wmf$/i.test(name) ? readWmf(bytes) : readEmf(bytes), name, "emf", options.scale ?? 1, [], progress);
+  return fromPage(id === "wmf" ? readWmf(bytes) : readEmf(bytes), name, id, options.scale ?? 1, [], progress);
 }
 
 /** A page of lines, fills and text placed on a blank millimetre drawing, or refused when nothing in it can be drawn. */

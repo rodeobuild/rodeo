@@ -3974,8 +3974,8 @@ export class App {
   }
 
   /** Says how many images an EPSF or metafile export left out, when it left any. */
-  private imagesLeftOut(file: string, count: number): void {
-    if (count > 0) toast(`Exported ${file} without its ${count} ${count === 1 ? "image" : "images"}: this format is written with vector objects only.`, "info");
+  private imagesLeftOut(file: string, count: number, why = "this format is written with vector objects only"): void {
+    if (count > 0) toast(`Exported ${file} without its ${count} ${count === 1 ? "image" : "images"}: ${why}.`, "info");
   }
 
   /**
@@ -4007,7 +4007,7 @@ export class App {
       const name = baseOf(store.fileName);
       const emf = pageEmf(page, name);
       await out(`${name}.emf`, new Blob([emf.bytes], { type: "image/emf" }));
-      this.imagesLeftOut(`${name}.emf`, emf.imagesLeftOut);
+      this.imagesLeftOut(`${name}.emf`, emf.imagesLeftOut, "a metafile keeps PNG pictures that aren't turned, not JPEGs or turned ones");
       return true;
     } catch (err) {
       toast(`Metafile export failed: ${errorMessage(err)}`);

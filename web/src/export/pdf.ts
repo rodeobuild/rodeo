@@ -264,6 +264,8 @@ export interface DrawnPage {
   states: ReadonlyMap<string, string>;
   /** images the content draws (with Do) */
   images: number;
+  /** each image the content draws, by its XObject name (Im1, Im2, …): the picture's own bytes (PNG or JPEG) */
+  pictures?: ReadonlyMap<string, Uint8Array>;
 }
 
 /**
@@ -287,7 +289,14 @@ export function layersPage(doc: VwxDocument, layerIds: readonly string[], scale:
   if (!box) return null;
   const ctx = newCtx(doc, false);
   const page = viewPage(doc, { layers: drawn, classes: new Map(), box, scale }, classes, false, ctx);
-  return { width: page.width, height: page.height, content: page.content, states: page.states, images: page.images.size };
+  return { width: page.width, height: page.height, content: page.content, states: page.states, images: page.images.size, pictures: picturesOf(ctx, page.images) };
+}
+
+/** The pictures behind the image names a page draws: the first bytes written under each name. */
+function picturesOf(ctx: Ctx, names: ReadonlySet<string>): Map<string, Uint8Array> {
+  const out = new Map<string, Uint8Array>();
+  for (const [bytes, name] of ctx.imageNames) if (name !== null && names.has(name) && !out.has(name)) out.set(name, bytes);
+  return out;
 }
 
 /** The requested layers in the requested order (duplicates dropped), or every visible-ish layer. */

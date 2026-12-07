@@ -17,7 +17,9 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "svg", name: "SVG", long: "SVG image", readExtensions: ["svg", "svgz"], writeExtensions: ["svg"], kind: "2d", mime: "image/svg+xml" },
   { id: "hpgl", name: "HPGL", long: "HP-GL plot file", readExtensions: ["plt", "hpgl", "hpg", "hgl"], writeExtensions: [], kind: "2d", mime: "application/vnd.hp-hpgl" },
   { id: "eps", name: "EPS", long: "Encapsulated PostScript", readExtensions: [], writeExtensions: ["eps"], kind: "2d", mime: "application/postscript" },
-  { id: "emf", name: "EMF", long: "Windows metafile", readExtensions: ["emf", "wmf"], writeExtensions: ["emf"], kind: "2d", mime: "image/emf" },
+  { id: "emf", name: "EMF", long: "Windows metafile", readExtensions: ["emf"], writeExtensions: ["emf"], kind: "2d", mime: "image/emf" },
+  // an old (16-bit) metafile is read through the EMF player but is a format of its own, so a drawing opened from one is never kept as an EMF
+  { id: "wmf", name: "WMF", long: "Windows metafile (16-bit)", readExtensions: ["wmf"], writeExtensions: [], kind: "2d", mime: "image/wmf" },
   { id: "rvt", name: "Revit", long: "Revit project", readExtensions: ["rvt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "pln", name: "Archicad", long: "Archicad project", readExtensions: ["pln", "pla", "tpl"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "ndw", name: "Allplan", long: "Allplan drawing file", readExtensions: ["ndw"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },

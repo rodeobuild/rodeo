@@ -60,7 +60,7 @@ Every export, and **Save As…** or **Save a Copy As…** to another format, ask
 
 ### Export Metafile
 
-**Export Metafile** writes the same page as a Windows enhanced metafile (.emf), its text in Arial.
+**Export Metafile** writes the same page as a Windows enhanced metafile (.emf), its text in Arial and its PNG pictures as bitmaps (JPEG pictures and turned pictures are left out, and it says how many).
 
 ### Export Image File…
 
@@ -160,7 +160,7 @@ A rectangular clip cuts the lines, fills and pictures it crosses; a line of text
 
 **File › Import › Import Metafile…** (or dropping a `.emf` or an older `.wmf`) does the same with a Windows metafile, playing its drawing records as Windows would: its pictures (with their masks and see-through colours), dashed and wide pens, hatch brushes as their lines, gradients, and clipping, and its text in the file's font, bold and italic as the file has it. A metafile written only in EMF+ (as some newer programs save) plays its EMF+ lines, fills and paths.
 
-**Limits:** text that a clip crosses is drawn whole and gradient triangles are filled flat. In an EMF+ file, text, pictures, closed curves, gradient brushes and clipping are left out and counted; a file that has both kinds of records draws its plain EMF ones. Export Metafile writes no pictures.
+**Limits:** text that a clip crosses is drawn whole and gradient triangles are filled flat. In an EMF+ file, text, pictures, closed curves, gradient brushes and clipping are left out and counted; a file that has both kinds of records draws its plain EMF ones.
 
 ## Importing 3D models
 

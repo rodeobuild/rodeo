@@ -10,6 +10,7 @@
 // is told how many were left out.
 
 import { helveticaWidth } from "../core/helvetica.ts";
+import { decodePng } from "../import/glbPng.ts";
 import type { DrawnPage } from "./pdf.ts";
 import { arrayNumbers, onWhite, stateAlpha, stringText, tokens, type Token } from "./pageOps.ts";
 
@@ -43,7 +44,12 @@ const EMR = {
   EXTCREATEFONTINDIRECTW: 82,
   EXTTEXTOUTW: 84,
   EXTCREATEPEN: 95,
+  STRETCHDIBITS: 81,
 } as const;
+
+/** The most pixels a picture is written with: a larger one is left out (an uncompressed DIB of it would be huge). */
+const MAX_PICTURE_PIXELS = 16_000_000;
+const SRCCOPY = 0x00cc0020;
 
 const NULL_BRUSH = 0x80000005;
 const NULL_PEN = 0x80000008;
@@ -103,6 +109,12 @@ class Fields {
   utf16(s: string, chars: number): this {
     for (let i = 0; i < chars; i++) this.view.setUint16(this.at + 2 * i, i < s.length ? s.charCodeAt(i) : 0, true);
     this.at += 2 * chars;
+    return this;
+  }
+  /** `xs` as they are, byte for byte. */
+  bytes(xs: Uint8Array): this {
+    new Uint8Array(this.view.buffer, this.view.byteOffset + this.at, xs.length).set(xs);
+    this.at += xs.length;
     return this;
   }
   skip(bytes: number): this {
@@ -203,6 +215,57 @@ export function pageEmf(page: DrawnPage, title: string): Emf {
     hscale: 100,
   };
   const stack: State[] = [];
+  /** the image names drawn as bitmaps */
+  const written = new Set<string>();
+  /**
+   * Draws the picture named `name` as a STRETCHDIBITS into the unit square the current matrix maps (the
+   * picture's bottom row at y 0, as PDF draws an image), its see-through pixels on white. True when it is
+   * written; false for a JPEG, an unreadable or huge picture, or one the matrix turns.
+   */
+  const picture = (name: string): boolean => {
+    const bytes = page.pictures?.get(name);
+    if (!bytes || bytes[0] !== 0x89 || bytes[1] !== 0x50) return false;
+    const m = st.ctm;
+    if (Math.abs(m[1]) > 1e-9 || Math.abs(m[2]) > 1e-9) return false;
+    let png: ReturnType<typeof decodePng>;
+    try {
+      png = decodePng(bytes);
+    } catch {
+      return false;
+    }
+    const { width, height, rgba } = png;
+    if (width < 1 || height < 1 || width * height > MAX_PICTURE_PIXELS) return false;
+    const [x0, yBottom] = at(0, 0);
+    const [x1, yTop] = at(1, 1);
+    // a 24-bit bottom-up DIB: rows of blue, green and red, each padded to 4 bytes, the picture's last row first
+    const stride = Math.ceil((3 * width) / 4) * 4;
+    const bits = new Uint8Array(stride * height);
+    for (let y = 0; y < height; y++) {
+      const row = (height - 1 - y) * stride;
+      for (let x = 0; x < width; x++) {
+        const k = 4 * (y * width + x);
+        const a = rgba[k + 3] / 255;
+        const [r, g, b] = onWhite([rgba[k] / 255, rgba[k + 1] / 255, rgba[k + 2] / 255], a);
+        bits[row + 3 * x] = Math.round(b * 255);
+        bits[row + 3 * x + 1] = Math.round(g * 255);
+        bits[row + 3 * x + 2] = Math.round(r * 255);
+      }
+    }
+    const offBmi = 80;
+    const offBits = offBmi + 40;
+    out.add(EMR.STRETCHDIBITS, offBits - 8 + bits.length, (f) => {
+      f.i32(Math.min(x0, x1), Math.min(yTop, yBottom), Math.max(x0, x1), Math.max(yTop, yBottom)) // bounds
+        .i32(x0, yTop, 0, 0, width, height) // the destination's corner (the picture's top left), then the source rectangle
+        .u32(offBmi, 40, offBits, bits.length, 0, SRCCOPY) // the DIB's header and bits, RGB colours, a plain copy
+        .i32(x1 - x0, yBottom - yTop) // the destination's size: negative flips the picture
+        .u32(40)
+        .i32(width, height)
+        .u8(1, 0, 24, 0) // one plane, 24 bits a pixel
+        .u32(0, bits.length, 0, 0, 0, 0); // no compression, the bits' size, no resolution, a full palette (none)
+      f.bytes(bits);
+    });
+    return true;
+  };
   /** the path being built: each segment's record type and points */
   let path: { type: number; pts: number[] }[] = [];
   let clipNext: 1 | 2 | 0 = 0; // 1 nonzero, 2 even-odd
@@ -422,7 +485,13 @@ export function pageEmf(page: DrawnPage, title: string): Emf {
         if (s && s.kind === "str") text(s.raw);
         break;
       }
-      // images (Do) and anything else pdf.ts doesn't write are left out
+      // an image: a PNG is written as a bitmap filling the unit square the matrix maps; a JPEG, a turned
+      // picture, and anything else pdf.ts doesn't write are left out
+      case "Do": {
+        const name = args.find((x) => x.kind === "name");
+        if (name && name.kind === "name" && picture(name.v)) written.add(name.v);
+        break;
+      }
       default:
         break;
     }
@@ -461,5 +530,5 @@ export function pageEmf(page: DrawnPage, title: string): Emf {
   const view = new DataView(bytes.buffer);
   view.setUint32(48, total, true);
   view.setUint32(52, parts.length, true);
-  return { bytes, imagesLeftOut: page.images };
+  return { bytes, imagesLeftOut: Math.max(0, page.images - written.size) };
 }

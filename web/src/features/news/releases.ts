@@ -55,7 +55,7 @@ export const RELEASES: readonly Release[] = [
 - Extrudes and solids from Vectorworks files have every face turned outward, so they export to STL, glTF and other mesh formats as whole solids (a stair's or column's faces came out partly inside out).
 - DWG named views become saved views, DWG drawings keep AutoCAD's draw order, and Release 9 to 12 dimensions come in drawn.
 - DXF and DWG lines, circles and polylines with a thickness stand up in 3D, and a DXF's groups, lights and extended data come in as groups, lights and data records.
-- Metafiles bring their pictures, dashed lines, hatch brushes, gradients and clipping, and their text in its own font, bold and italic. Older .wmf metafiles import too, and so do files written only in EMF+.
+- Metafiles bring their pictures, dashed lines, hatch brushes, gradients and clipping, and their text in its own font, bold and italic. Older .wmf metafiles import too, and so do files written only in EMF+; Export Metafile keeps PNG pictures.
 - Rhino patterned hatches come in with their pattern's lines, and Rhino curves keep their plot weights.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers.
