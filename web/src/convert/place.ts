@@ -5,6 +5,7 @@
 
 import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt } from "../core/index.ts";
 import { dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement } from "../import/dxf.ts";
+import { lineStyleMaker } from "../import/dashes.ts";
 import { MAX_NESTED_SUBPATHS, type PdfColor, type PdfPage } from "../import/pdf.ts";
 import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode, treeFaces, treeLines } from "../import/mesh.ts";
 
@@ -211,13 +212,16 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
       classes.set(layer, index);
       return index;
     };
+    // dashed line types made as the editor makes them (no resource-browser previews here)
+    const lineStyleOf = lineStyleMaker(s, drawing.mmPerUnit, s.doc.layers().find((l) => l.id === layerId)?.scale ?? 1);
     const attrsOf = (p: DxfPlacement): Partial<Attributes> => {
       const color = paletteOf(p.style.color);
-      if (p.filled) return { lineStyle: 0, fillPattern: 1, fillFore: color, fillBack: color, fillOpacity: 100 };
+      // a see-through entity keeps its transparency as its opacity, in per cent
+      const opacity = Math.round((p.style.opacity ?? 1) * 100);
+      if (p.filled) return { lineStyle: 0, fillPattern: 1, fillFore: color, fillBack: color, fillOpacity: opacity };
       const weight = p.style.weight !== null ? { lineWeight: Math.max(1, Math.round(p.style.weight * MILS_PER_MM)) } : {};
-      // a drawing made here has no line types to copy, so its lines are solid, as in the editor's new drawing
-      const pen = p.text ? {} : { lineStyle: 2, ...weight };
-      return { ...pen, penFore: color, penOpacity: 100, fillPattern: 0 };
+      const pen = p.text ? {} : { lineStyle: lineStyleOf(p.style.lineType), ...weight };
+      return { ...pen, penFore: color, penOpacity: opacity, fillPattern: 0 };
     };
     // an object the document cannot hold is left out, like one the reader skipped
     const leftOut = (p: DxfPlacement): void => {

@@ -100,6 +100,27 @@ for (const id of ROUND_TRIP) {
 }
 
 {
+  // a dashed line and a see-through one in a blank drawing: the dashes come in on a line type made from core's template
+  // (the drawing had none), and the transparency (440, alpha 0x7f) as the pen's opacity
+  const dxf = [
+    "0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LTYPE", "0", "LTYPE", "2", "DASHED", "70", "0", "3", "Dashed __ __", "72", "65", "73", "2", "40", "15",
+    "49", "10", "74", "0", "49", "-5", "74", "0", "0", "ENDTAB", "0", "ENDSEC",
+    "0", "SECTION", "2", "ENTITIES",
+    "0", "LINE", "8", "0", "6", "DASHED", "10", "0", "20", "0", "30", "0", "11", "100", "21", "0", "31", "0",
+    "0", "LINE", "8", "0", "440", String(0x0200007f), "10", "0", "20", "10", "30", "0", "11", "100", "21", "10", "31", "0",
+    "0", "ENDSEC", "0", "EOF", "",
+  ].join("\n");
+  const s = openVwx(blankDrawing("mm"));
+  const layer = designLayer(s);
+  placeDxf(s, layer, parseDxf(dxf));
+  const lines = s.doc.objects(layer).filter((o) => o.kind === "line");
+  const dashed = lines.find((o) => (o.attrs?.lineStyle ?? 2) < 0);
+  const type = s.doc.lineTypes().find((t) => t.style === dashed?.attrs?.lineStyle);
+  check(lines.length === 2 && !!type && type.dashes.length === 2, `placeDxf: a dashed line in a blank drawing comes in on a line type (${type?.name} ${JSON.stringify(type?.dashes)})`);
+  check(lines.some((o) => o.attrs?.penOpacity === 50), `placeDxf: a see-through line keeps its opacity (${lines.map((o) => o.attrs?.penOpacity).join(", ")})`);
+}
+
+{
   const pdfBytes = exportPdf(fixtureDrawing().session.doc);
   const file = await openPdf(pdfBytes);
   const page = await file.page(0);
