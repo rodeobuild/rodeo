@@ -159,7 +159,7 @@ const ACCEPT: Record<Format, string> = {
   ply: ".ply,.png,.jpg,.jpeg,.gif,.webp,.bmp",
   "3mf": ".3mf,model/3mf",
   skp: ".skp",
-  ndw: ".ndw",
+  ndw: ".ndw,.cfg",
   step: ".stp,.step,model/step",
   iges: ".igs,.iges,model/iges",
   native: ".sldprt,.ipt,.fcstd,.f3d,.prt",
@@ -278,7 +278,7 @@ function ready(format: Format): boolean {
 export function importMeshFile(format: Format, scene: Scene, view: View, imported?: (file: File) => void): void {
   if (!ready(format)) return;
   // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them; a 3DS or PLY with its pictures; a .gltf with its .bin and pictures; a VRML or X3D file with its Inlines and pictures
-  const withOthers = format === "obj" || format === "3ds" || format === "ply" || format === "gltf" || format === "wrl";
+  const withOthers = format === "obj" || format === "3ds" || format === "ply" || format === "gltf" || format === "wrl" || format === "ndw";
   const input = h("input", { attrs: { type: "file", accept: ACCEPT[format], ...(withOthers ? { multiple: "" } : {}) }, hidden: true });
   document.body.append(input);
   input.addEventListener("change", () => {
@@ -289,6 +289,7 @@ export function importMeshFile(format: Format, scene: Scene, view: View, importe
       (format === "ply" && all.find((f) => /\.ply$/i.test(f.name))) ||
       (format === "gltf" && all.find((f) => /\.(gltf|glb)$/i.test(f.name))) ||
       (format === "wrl" && all.find((f) => /\.(wrl|wrz|x3d|x3dv|x3dz|x3db)$/i.test(f.name))) ||
+      (format === "ndw" && all.find((f) => /\.ndw$/i.test(f.name))) ||
       all[0];
     input.remove();
     if (file) void importMesh(file, scene, view, undefined, { siblings: all.filter((f) => f !== file), format }).then(() => imported?.(file));
@@ -519,8 +520,12 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await import("../import/threemf.ts")).parse3mf(bytes);
     case "gdtf":
       return (await import("../import/gdtf.ts")).parseGdtf(bytes).mesh;
-    case "ndw":
-      return (await import("../import/allplan.ts")).parseAllplan(bytes);
+    case "ndw": {
+      // the project folder's animation.cfg, picked or dropped with the drawing, names the body colours
+      const cfg = siblings.find((f) => /^animation\.cfg$/i.test(f.name));
+      const colours = cfg ? (await import("../import/allplanColours.ts")).readColourTable(new Uint8Array(await cfg.arrayBuffer())) : undefined;
+      return (await import("../import/allplan.ts")).parseAllplan(bytes, colours);
+    }
     case "skp":
       return (await import("../import/skp.ts")).parseSkp(bytes);
     case "step":

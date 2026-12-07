@@ -30,6 +30,7 @@
 // of animation.cfg is read by allplanColours.ts, which the import doesn't call yet), element quantities
 // (kept only as the reader's data), hatchings, layouts (.npl) and project folders.
 
+import type { ColourTable } from "./allplanColours.ts";
 import earcut from "earcut";
 import type { NewShape } from "../core/types.ts";
 import type { MeshFile, MeshPart, MeshTreeInstance, MeshTreeNode } from "./mesh.ts";
@@ -1066,12 +1067,25 @@ function bodyName(drawing: AllplanDrawing, body: AllplanBody): string {
  * placed by each placement, its 2D lines, and its auxiliary bodies in a class that comes in hidden; in
  * millimetres, z up. Throws for a file that isn't a drawing file, or one with nothing Rodeo reads in it.
  */
-export function parseAllplan(bytes: Uint8Array): MeshFile {
-  return allplanModel(readAllplan(bytes));
+export function parseAllplan(bytes: Uint8Array, colours?: ColourTable): MeshFile {
+  return allplanModel(readAllplan(bytes), colours);
 }
 
-/** The model of a drawing file read by readAllplan. */
-export function allplanModel(drawing: AllplanDrawing): MeshFile {
+/**
+ * The colour a body takes: its colour number's colour in the project folder's animation.cfg when the
+ * table has it, else the fallback. Colour number 0 is always the fallback: no file read so far shows
+ * what 0 means (its table entry is white), so a body with 0 keeps its category colour.
+ */
+function colourOf(body: AllplanBody, colours: ColourTable | undefined, fallback: Rgb): Rgb {
+  const rgb = body.colorNumber !== 0 ? colours?.get(body.colorNumber) : undefined;
+  return rgb ? { r: rgb[0] / 255, g: rgb[1] / 255, b: rgb[2] / 255 } : fallback;
+}
+
+/**
+ * The model of a drawing file read by readAllplan. A body whose colour number the project folder's colour
+ * table (animation.cfg, `colours`) names takes that colour; the others keep the fixed ones.
+ */
+export function allplanModel(drawing: AllplanDrawing, colours?: ColourTable): MeshFile {
   const placed = drawing.placements.filter((p) => typeof p.placed === "object");
   if (drawing.bodies.length === 0 && placed.length === 0 && drawing.lines.length === 0 && drawing.arcs.length === 0 && drawing.texts.length === 0) {
     const name = drawing.name ? ` "${drawing.name}"` : "";
@@ -1085,7 +1099,7 @@ export function allplanModel(drawing: AllplanDrawing): MeshFile {
   const top: MeshTreeNode = { parts: [], groups: [], instances: [], shapes: [] };
   for (const body of drawing.bodies) {
     const category = categoryOf(drawing, body);
-    top.parts.push(body.auxiliary ? part(bodyName(drawing, body), body, AUXILIARY_CLASS, AUXILIARY_COLOR) : part(bodyName(drawing, body), body, category, CATEGORY_COLOR[category]));
+    top.parts.push(body.auxiliary ? part(bodyName(drawing, body), body, AUXILIARY_CLASS, AUXILIARY_COLOR) : part(bodyName(drawing, body), body, category, colourOf(body, colours, CATEGORY_COLOR[category])));
   }
   // a symbol per macro placed, in the order first placed; a placement is one element (§9.4)
   const symbols: { name: string; content: MeshTreeNode }[] = [];
@@ -1096,7 +1110,7 @@ export function allplanModel(drawing: AllplanDrawing): MeshFile {
     const macro = drawing.macros[index];
     let symbol = symbolOf.get(index);
     if (symbol === undefined) {
-      const parts = macro.bodies.map((b) => (b.auxiliary ? part("", b, AUXILIARY_CLASS, AUXILIARY_COLOR) : part("", b, MACRO_CLASS, MACRO_COLOR)));
+      const parts = macro.bodies.map((b) => (b.auxiliary ? part("", b, AUXILIARY_CLASS, AUXILIARY_COLOR) : part("", b, MACRO_CLASS, colourOf(b, colours, MACRO_COLOR))));
       symbol = symbols.push({ name: macro.name || `Macro ${macro.number}`, content: { parts, groups: [], instances: [] } }) - 1;
       symbolOf.set(index, symbol);
     }

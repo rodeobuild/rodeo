@@ -15,6 +15,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { allplanModel, ARC_CLASS, AUXILIARY_CLASS, LINE_CLASS, MACRO_CLASS, parseAllplan, readAllplan, TEXT_CLASS, type AllplanBody, type AllplanDrawing } from "./allplan.ts";
 import { treeFaces, unfoldTree, type MeshFile } from "./mesh.ts";
+import type { ColourTable } from "./allplanColours.ts";
 import { ALLPLAN_2027, builders, IDENTITY, MOVE, put, SPEC, TURN, u16, u32, type V3 } from "./allplan.fixture.ts";
 
 let failures = 0;
@@ -758,6 +759,31 @@ for (const L of [SPEC, ALLPLAN_2027]) {
   check(
     summary.symbols >= 1 && b !== null && Math.abs(b.x0 - -200) < 1 && Math.abs(b.x1 - 20000) < 1 && Math.abs(b.y0 - -3000) < 1 && Math.abs(b.z1 - 3000) < 1,
     `the bodies and placed macros stand where the file puts them (${b ? `${b.x0}, ${b.y0}, ${b.z0} to ${b.x1}, ${b.y1}, ${b.z1}` : "none"} ${summary.units})`,
+  );
+}
+
+// ---- the colour table: a body's colour number takes its colour from animation.cfg -----------------------
+
+{
+  const B = builders(ALLPLAN_2027);
+  const d = readAllplan(B.file(3, "Ground floor plan", B.sampleStream()));
+  // the first body takes colour number 7, the others 0 (no colour): the table says 7 is red and 0 is white
+  const numbered: AllplanDrawing = { ...d, bodies: d.bodies.map((b, i) => ({ ...b, colorNumber: i === 0 ? 7 : 0 })) };
+  const table: ColourTable = new Map([
+    [0, [255, 255, 255]],
+    [7, [255, 0, 0]],
+  ]);
+  const parts = allplanModel(numbered, table).tree!.top.parts;
+  const near = (c: { r: number; g: number; b: number } | undefined, v: [number, number, number]): boolean =>
+    c !== undefined && Math.abs(c.r - v[0]) < 1e-6 && Math.abs(c.g - v[1]) < 1e-6 && Math.abs(c.b - v[2]) < 1e-6;
+  check(
+    parts.length >= 2 && near(parts[0].color, [1, 0, 0]) && parts.slice(1).every((p) => !near(p.color, [1, 1, 1]) && !near(p.color, [1, 0, 0])),
+    `a body with colour number 7 takes the table's red, and colour 0 keeps its category colour, not the table's white (${parts.map((p) => JSON.stringify(p.color)).join(" ")})`,
+  );
+  const plain = allplanModel(numbered).tree!.top.parts;
+  check(
+    plain.length === parts.length && !near(plain[0].color, [1, 0, 0]),
+    "without a colour table every body keeps its category colour",
   );
 }
 
