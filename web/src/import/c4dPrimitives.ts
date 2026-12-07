@@ -53,6 +53,8 @@ export interface C4dPrimitive extends C4dFrame {
   name: string;
   /** the object's start offset in the file */
   at: number;
+  /** the start offset of the object's wrapper (5154) chunk, where its tags sit */
+  wrapper: number;
   params: C4dParams;
   /** the frames of the objects this one sits under, nearest parent first (empty at the top level) */
   parents: C4dFrame[];
@@ -98,7 +100,7 @@ export function c4dPrimitives(root: C4dNode): { objects: C4dPrimitive[]; other: 
         const kind = PRIMITIVE_TYPES[type.value];
         if (kind && frame) {
           const name = (record.items.find((x) => x.kind === "str") as Extract<C4dItem, { kind: "str" }> | undefined)?.text ?? kind;
-          objects.push({ kind, name, at: record.at, ...frame, params: primitiveParams(n), parents: [...ancestors].reverse() });
+          objects.push({ kind, name, at: record.at, wrapper: n.at, ...frame, params: primitiveParams(n), parents: [...ancestors].reverse() });
         } else if (!kind && type.value !== 5100 && !SILENT_TYPES.has(type.value)) {
           const label = OTHER_TYPES[type.value] ?? `object of type ${type.value}`;
           other.set(label, (other.get(label) ?? 0) + 1);

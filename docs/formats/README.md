@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-79 pages, 4332 parts: 655 ✅, 2588 🟡, 389 🟠, 700 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+79 pages, 4336 parts: 655 ✅, 2590 🟡, 393 🟠, 698 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -63,8 +63,8 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Sweet Home 3D (.sh3d, .sh3f, .sh3p, .sh3t)](sh3d.md) | 42 | 1 | 21 | 15 | 5 | 2% | 52% | 2026-12-07 | Find out why `collada.ts` gives no faces for the 22 Collada models in the `bedroom` home and fix it in that r… |
 | [Tekla Structures (.db1)](db1.md) | 39 | 4 | 15 | 2 | 18 | 10% | 49% | 2026-12-07 | Check the Renato model's members against its IFC export (Tekla writes one) for offsets, positions and the con… |
 | [3ds Max (.max)](max.md) | 33 | 2 | 15 | 3 | 13 | 6% | 52% | 2026-12-07 | Find a public `.max` with an Editable Mesh, from 2008 to 2021, with a licence that allows a test file (CC0, C… |
+| [Cinema 4D (.c4d)](c4d.md) | 33 | 0 | 18 | 10 | 5 | 0% | 55% | 2026-12-07 | Decode the array types that still stop the walk (Open questions): `0x72` in the macaw, `0x01` in `2_fields_4`… |
 | [Rodeo file (.rodeo)](rodeo.md) | 33 | 26 | 5 | 0 | 2 | 79% | 94% | 2026-12-07 | Add a 4 GB file to the check, written and read by range, so the ZIP64 lines are tested at the size they exist… |
-| [Cinema 4D (.c4d)](c4d.md) | 29 | 0 | 16 | 6 | 7 | 0% | 55% | 2026-12-07 | Decode the array element types that stop 9 files (Open questions), starting with `0x26` in the two coburg sce… |
 | [Maya (.ma, .mb)](mb.md) | 28 | 0 | 21 | 0 | 7 | 0% | 75% | 2026-12-07 | Verify rotation about a pivot, a non-default `.ro`, `.ra` and a joint chain's `.jo` against world positions M… |
 | [CATIA (.CATPart, .CATProduct, .model)](catpart.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Read cadmpeg's `catia.md` (Apache-2.0) for the nested V5_CFV2 container and the five variant families; that i… |
 | [SolidWorks part (.sldprt)](sldprt.md) | 27 | 0 | 8 | 0 | 19 | 0% | 30% | 2026-12-06 | Test the implode streams (1997 to 2010) through the reader with a public sample, and record the result on the… |

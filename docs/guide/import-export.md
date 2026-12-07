@@ -546,7 +546,7 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) with sph
 
 ### Cinema 4D
 
-**Import Cinema 4D…** reads Cinema 4D scenes (`.c4d`, R12 to 2026): editable polygon objects, and cubes, spheres, cylinders, cones, tori and planes built from their settings, each placed and named as in the scene. A `.c4d` also opens with **File › Open** or a drop.
+**Import Cinema 4D…** reads Cinema 4D scenes (`.c4d`, R12 to 2026): editable polygon objects, and cubes, spheres, cylinders, cones, tori and planes built from their settings, each placed and named as in the scene, in the colour of the standard material its texture tag gives it. A `.c4d` also opens with **File › Open** or a drop.
 
 **Limits:** most other generators (extrudes, lofts, sweeps, cloners, booles, subdivision surfaces), deformers, splines, lights and cameras are left out and counted, and a cube's fillet isn't drawn. A scene with none of the objects above, or one using data Rodeo can't read yet, is refused naming its Cinema 4D version: for those, make the objects editable in Cinema 4D (Current State to Object) or export FBX, then import that. Materials and textures aren't read, so everything comes in uncoloured.
 

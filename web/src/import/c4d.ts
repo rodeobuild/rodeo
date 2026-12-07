@@ -19,6 +19,7 @@
 import type { MeshFile, MeshPart } from "./mesh.ts";
 import { C4dWalkError, findChunk, walkC4d, type C4dItem, type C4dNode } from "./c4dWalk.ts";
 import { c4dPrimitives, placePoint, primitiveTris, type C4dParams } from "./c4dPrimitives.ts";
+import { c4dMaterials, c4dWrapperColours } from "./c4dMaterials.ts";
 
 const flagValue = (p: C4dParams, id: number) => {
   const v = p.get(id);
@@ -60,6 +61,8 @@ export interface C4dPolygonObject {
   name: string;
   /** the object's position in the object list (its start offset in the file) */
   at: number;
+  /** the start offset of the wrapper (5154) chunk the object sits in, or -1 when none */
+  wrapper: number;
   points: [number, number, number][];
   /** each polygon's four point indices (a, b, c, d); c == d for a triangle */
   polygons: [number, number, number, number][];
@@ -69,7 +72,7 @@ export interface C4dPolygonObject {
 export function c4dPolygonObjects(root: C4dNode, bytes: Uint8Array): { objects: C4dPolygonObject[]; unread: number } {
   const objects: C4dPolygonObject[] = [];
   let unread = 0;
-  const visit = (parent: C4dNode) => {
+  const visit = (parent: C4dNode, wrapper: number) => {
     parent.children.forEach((node, k) => {
       const first = node.items[0];
       if (first && first.kind === "i32" && first.value === OPOLYGON) {
@@ -78,16 +81,16 @@ export function c4dPolygonObjects(root: C4dNode, bytes: Uint8Array): { objects: 
         const pointChunk = next ? findChunk(next, TPOINT, 3) : null;
         const polygonChunk = next ? findChunk(next, TPOLYGON, 4) : null;
         if (!pointChunk || !polygonChunk) unread++;
-        else objects.push(readObject(bytes, name, node.at, pointChunk, polygonChunk));
+        else objects.push(readObject(bytes, name, node.at, pointChunk, polygonChunk, wrapper));
       }
-      visit(node);
+      visit(node, node.id === 5154 ? node.at : wrapper);
     });
   };
-  visit(root);
+  visit(root, -1);
   return { objects, unread };
 }
 
-function readObject(bytes: Uint8Array, name: string, at: number, pointChunk: C4dNode, polygonChunk: C4dNode): C4dPolygonObject {
+function readObject(bytes: Uint8Array, name: string, at: number, pointChunk: C4dNode, polygonChunk: C4dNode, wrapper: number): C4dPolygonObject {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const arrays = (chunk: C4dNode) => chunk.items.filter((x): x is Extract<C4dItem, { kind: "array" }> => x.kind === "array");
   const pa = arrays(pointChunk).slice(0, 3);
@@ -112,7 +115,7 @@ function readObject(bytes: Uint8Array, name: string, at: number, pointChunk: C4d
       dv.getInt32(ga[3].dataAt + 4 * k, false),
     ]);
   }
-  return { name, at, points, polygons };
+  return { name, at, wrapper, points, polygons };
 }
 
 /**
@@ -132,6 +135,8 @@ export function readC4d(bytes: Uint8Array, name: string): MeshFile {
   }
   const { objects, unread } = c4dPolygonObjects(walk.root, bytes);
   const prims = c4dPrimitives(walk.root);
+  // each object wrapper's colour, from the material its texture tag links to (c4dMaterials.ts)
+  const wrapperColour = c4dWrapperColours(walk.root, bytes, c4dMaterials(walk.root));
   if (objects.length === 0 && prims.objects.length === 0) {
     throw new Error(
       `${name} is a Cinema 4D ${header.version} scene with no polygon objects or primitives Rodeo can read (its objects are generators, deformers or empty). ${fbx}`,
@@ -148,7 +153,8 @@ export function readC4d(bytes: Uint8Array, name: string): MeshFile {
     }
     if (flagValue(prim.params, 1107)) filleted++;
     const faces = tris.map((t) => t.flatMap((p) => placePoint(p, prim)));
-    parts.push({ name: prim.name || prim.kind, faces });
+    const color = wrapperColour.get(prim.wrapper);
+    parts.push({ name: prim.name || prim.kind, faces, ...(color ? { color } : {}) });
   }
   for (const [label, n] of prims.other) skipped[label] = (skipped[label] ?? 0) + n;
   for (const o of objects) {
@@ -164,7 +170,8 @@ export function readC4d(bytes: Uint8Array, name: string): MeshFile {
         faces.push(face);
       }
     }
-    parts.push({ name: o.name || `Object ${o.at}`, faces });
+    const color = wrapperColour.get(o.wrapper);
+    parts.push({ name: o.name || `Object ${o.at}`, faces, ...(color ? { color } : {}) });
   }
   if (unread > 0) skipped["polygon object"] = unread;
   // Cinema 4D's axes are left-handed (x right, y up, z away from the viewer in its front view): z is negated, and each

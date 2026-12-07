@@ -12,7 +12,8 @@
 //   ARRAY  0x8C: a 6-byte header (00 00, the element type, then 2 bytes). The element count is the INT32 just
 //          before it (a tag 0x0F). An ARRAY with no count before it repeats the count of the array before it:
 //          a group of arrays shares one count (the X, Y and Z of a point list; the a, b, c and d of a polygon list).
-//          Element size: type 0x0C is a double (8 bytes), 0x06 an INT32 (4), 0x30 eight float32 (32).
+//          Element size: from the type byte (C4D_ELEMENT_SIZES below). Types 0x0C, 0x06 and 0x30 are known from the first
+//          samples; the others were sized from the bytes after each array (see C4D_ELEMENT_SIZES and the ledger page).
 //
 // The walk is checked: a file is walked to its end with the START/STOP balance at zero (see c4d.check.ts).
 
@@ -58,7 +59,23 @@ const FIXED: Record<number, number> = {
   0x1c: 48,
 };
 const BLOBS = new Set([0x80, 0x81, 0x83, 0x86]);
-const ELEMENT: Record<number, number> = { 0x0c: 8, 0x06: 4, 0x30: 32 };
+// Element size by the array's type byte. Each size was taken from the samples: the float32 or double run that the
+// array's count covers exactly, or the walk that then runs on to the next tag (and, for the coburg, vertexmap and
+// 1_volumes_4 scenes, to the end of the file with the chunks balanced). Types 0x0C, 0x06 and 0x30 were known first.
+// 4 bytes: 0x26, 0x66 float32 (0x26 in the coburg scenes; 0x66 is 6561 floats, the vertexmap field);
+//          0x00, 0x04, 0x0A, 0x12, 0x64 INT32 (0x64 is the identity index list 0, 1, 2 ... of the vertexmap scene;
+//          0x00 is INT32 in 2_fields_4: 46 values, then the next array starts exactly 184 bytes on);
+//          0x28 (coburg, walks on to the end of the file).
+// 8 bytes: 0x08, 0x14, 0x25, 0x4D, 0xCD and 0xE6 (doubles; 0x4D, 0xCD and 0x08 walk to the end of their files;
+//          0xE6 is the weakest: the walk runs about 176 KB past it, then meets a 4-byte array).
+// 32 bytes: eight float32 or four doubles (as 0x30): 0x03, 0x05, 0x20, 0x24, 0x2E, 0x32, 0x45, 0x51, 0x96.
+/** The element size of each array type the walker reads (the check builds one array of each). */
+export const C4D_ELEMENT_SIZES: Readonly<Record<number, number>> = {
+  0x0c: 8, 0x06: 4, 0x30: 32,
+  0x04: 4, 0x0a: 4, 0x12: 4, 0x26: 4, 0x28: 4, 0x64: 4, 0x66: 4,
+  0x00: 4, 0x08: 8, 0x14: 8, 0x25: 8, 0x4d: 8, 0xcd: 8, 0xe6: 8,
+  0x03: 32, 0x05: 32, 0x20: 32, 0x24: 32, 0x2e: 32, 0x32: 32, 0x45: 32, 0x51: 32, 0x96: 32,
+};
 
 export class C4dWalkError extends Error {
   constructor(message: string, readonly at: number) {
@@ -154,7 +171,7 @@ export function walkC4d(b: Uint8Array): C4dWalk {
     if (t === 0x8c) {
       need(i, 6, "ARRAY header");
       const type = b[i + 3];
-      const size = ELEMENT[type];
+      const size = C4D_ELEMENT_SIZES[type];
       if (size === undefined) throw new C4dWalkError(`ARRAY element type 0x${type.toString(16)} is not known`, i);
       let count: number;
       if (lastInt && lastInt.at === i - 5) {

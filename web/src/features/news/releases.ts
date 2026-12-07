@@ -39,6 +39,7 @@ export const RELEASES: readonly Release[] = [
 - Tekla Structures 2020 models (.db1) open and import (File › Import › Import Tekla…) as their steel members, with exact standard sections, their end offsets and their contour plates.
 - The 3D model inside a PDF, and U3D files, import (File › Import › Import 3D PDF or U3D…) as coloured meshes.
 - Cinema 4D scenes (.c4d) open and import (File › Import › Import Cinema 4D…): polygon objects and the standard primitives, R12 to 2026.
+- More Cinema 4D scenes open whole (the reader now steps over many more kinds of data), and an object whose texture tag names a standard material takes its colour.
 - 3D Tiles (.b3dm, .i3dm, .pnts, .cmpt, and tilesets) import (File › Import › Import 3D Tiles…), placed by their tileset and stood up where they are on the globe.
 - OpenCascade BREP shapes (.brep, and FreeCAD's .brp) open and import (File › Import › Import OpenCascade BREP…), meshed as STEP files are.
 - Esri scene layer packages (.slpk) open and import (File › Import › Import Scene Layer Package…): 3D object layers and integrated meshes from ArcGIS, moved to the origin or stood up where they are.
