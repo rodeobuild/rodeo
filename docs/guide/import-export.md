@@ -449,7 +449,7 @@ Spirals come in as true clothoids, curves given only by their tangents are place
 
 ### Blender
 
-**Import Blender…** reads `.blend` files as Blender saves them, compressed or not, from Blender 2.48 to 5.0: each mesh object at its place in the scene, split by material slot (the Principled base colour, else the viewport colour), grouped by collection. A material's alpha comes in as its opacity, and a picture packed in the file as a texture mapped by the mesh's UV map. An Opaque material comes in solid whatever its alpha. Shape keys are applied at their current values (a key's vertex group weighting it), Bézier, poly and NURBS curves come in as 3D polygons as Blender draws them, and point, sun and spot lamps as lights.
+**Import Blender…** reads `.blend` files as Blender saves them, compressed or not, from Blender 2.48 to 5.0: each mesh object at its place in the scene, split by material slot (the Principled base colour, else the viewport colour), grouped by collection. A material's alpha comes in as its opacity, and a picture packed in the file as a texture mapped by the mesh's UV map. An Opaque material comes in solid whatever its alpha. Shape keys are applied at their current values (a key's vertex group weighting it), Bézier, poly and NURBS curves come in as 3D polygons as Blender draws them, NURBS surfaces as meshes at Blender's own resolution, and point, sun and spot lamps as lights.
 
 - Objects hidden in Blender (hidden in the viewport, or in a hidden or excluded collection) come in on the class **Hidden in Blender**, so they are there and can be turned off together.
 - Cameras come in as saved views, the scene's active camera first, framed as Blender frames them.

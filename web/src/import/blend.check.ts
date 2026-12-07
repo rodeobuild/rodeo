@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { decompress } from "fzstd";
-import { blendMaterials, blendUvSums, nurbCurvePoints, nurbKnots, parseBlend } from "./blend.ts";
+import { blendMaterials, blendUvSums, nurbCurvePoints, nurbKnots, nurbSurfacePoints, parseBlend } from "./blend.ts";
 import type { Property } from "./building.ts";
 import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeNode, type MeshView } from "./mesh.ts";
 
@@ -99,6 +99,16 @@ check(weighted.length === 12 && near1(weighted.slice(3, 6), [0.7692, 1.2308, 0])
   `a middle weight of 2 pulls the point at u = 1/3 as the rational Bezier says: ${weighted.slice(3, 6).map((v) => v.toFixed(4)).join(" ")}`);
 const tooShort = nurbCurvePoints([0, 0, 0, 1], 4, 2, 4);
 check(tooShort === null, "a NURBS spline with fewer points than its order is not evaluated");
+// a surface with endpoints in both directions passes through its corner points (here a flat 4 by 4 net, weights 1, so
+// the grid is the net's own plane), and every grid point stays on that plane
+const net = Array.from({ length: 16 }, (_, k) => [Math.floor(k / 4), k % 4, 0, 1]).flat();
+const plane = nurbSurfacePoints(net, 4, 4, 4, 4, 2, 2, 2, 2) ?? [];
+const last = plane.length - 3;
+check(plane.length === 8 * 8 * 3 && near1(plane.slice(0, 3), [0, 0, 0]) && near1(plane.slice(last), [3, 3, 0])
+  && plane.every((_, i) => i % 3 !== 2 || Math.abs(plane[i]) < 1e-9),
+  "a surface with endpoints runs from its first corner to its last, flat on its net, as a grid of resolu times pntsu points");
+check(nurbSurfacePoints(net.slice(0, 8), 2, 1, 2, 2, 0, 0, 2, 2) === null && nurbSurfacePoints(net, 4, 4, 5, 4, 0, 0, 2, 2) === null,
+  "a surface with a row of one point, or an order above its point count, is not evaluated");
 
 // ---- a Blender 5.0 file built here ----------------------------------------------------------------
 
@@ -354,6 +364,8 @@ interface TruthPart {
 
 /** Blender's ground truth for one file: its mesh objects by name, what it leaves out, and its curves' evaluated points. */
 interface Truth {
+  /** the drawn NURBS surfaces by object name: their quads, their distinct points (world space, Blender's to_mesh) and bounds */
+  surfaces?: Record<string, { faces: number; points: number[][]; bbox: number[][] }>;
   objects: Record<
     string,
     {
@@ -391,6 +403,8 @@ interface Fixtures {
   big: Truth;
   big_faces: number;
   features: Truth;
+  /** the surfaces file: NURBS surfaces of several sizes, flags, weights and placings, and a one-row circle */
+  surfaces: Truth;
   files: Record<string, Truth | { error: string }>;
   /** the batch 14 object scene: loose edges, colour attributes, more than 64 colours, custom properties and object kinds */
   b14: Truth;
@@ -428,6 +442,12 @@ def bbox(ob):
 def curve_solid(cu):
     # a curve with a bevel, an extrusion or a bevel object is a solid, which is counted and not drawn
     return cu.bevel_depth > 0 or cu.extrude > 0 or cu.bevel_object is not None
+
+
+def surface_drawn(cu):
+    # a surface object is drawn as the quads of its grid when every spline is a NURBS spline with more than one row of
+    # points; a spline with one row is a line in Blender, which the reader counts as "curve or surface" with the object
+    return len(cu.splines) > 0 and all(s.type == 'NURBS' and s.point_count_v > 1 for s in cu.splines)
 
 
 def curve_points(ob):
@@ -661,6 +681,7 @@ def truth(scene):
     def bump(k, n=1):
         skipped[k] = skipped.get(k, 0) + n
     mesh_obs = []
+    surfs_drawn = []
     lights = []
     seen_images = {"unpacked": set(), "notpng": set()}
     for ob in scene.objects:
@@ -687,7 +708,10 @@ def truth(scene):
         elif ob.type == 'EMPTY' and ob.field is not None and ob.field.type != 'NONE':
             bump("force field")
         elif ob.type == 'SURFACE':
-            bump("curve or surface")
+            if surface_drawn(ob.data):
+                surfs_drawn.append(ob)
+            else:
+                bump("curve or surface")
         elif ob.type == 'FONT':
             bump("text")
         elif ob.type == 'META':
@@ -782,6 +806,20 @@ def truth(scene):
             "group": group if len(distinct) >= 2 and group and bpy.data.version >= (2, 80, 0) else None,
             "unapplied": modifiers_of(ob) > 0,
         }
+    # each drawn surface's evaluated mesh (Blender's to_mesh): its quads, and its vertices in world space
+    surfaces = {}
+    dg = bpy.context.evaluated_depsgraph_get()
+    for ob in surfs_drawn:
+        ev = ob.evaluated_get(dg)
+        me = ev.to_mesh()
+        pts = [[float(c) for c in (ev.matrix_world @ v.co)] for v in me.vertices]
+        if pts:
+            surfaces[ob.name] = {"faces": len(me.polygons), "points": pts,
+                                 "bbox": [[min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]]}
+        else:
+            # Blender evaluates a surface with Bezier knots and no endpoint in some direction to no points at all
+            bump("empty surface")
+        ev.to_mesh_clear()
     for name in seen_images["unpacked"]:
         bump("texture image not saved in the file")
     for name in seen_images["notpng"]:
@@ -797,7 +835,7 @@ def truth(scene):
         if uvl is None:
             continue
         uvsums[ob.name] = [float(len(ob.data.loops)), float(sum(d.uv[0] for d in uvl.data)), float(sum(d.uv[1] for d in uvl.data))]
-    return {"lights": lights, "materials": materials_truth(), "objects": objs, "uvsums": uvsums, "skipped": skipped, "mm": round(scene.unit_settings.scale_length * 1000, 9),
+    return {"lights": lights, "materials": materials_truth(), "objects": objs, "surfaces": surfaces, "uvsums": uvsums, "skipped": skipped, "mm": round(scene.unit_settings.scale_length * 1000, 9),
             "loose_edges": sum(loose_count(o.data) for o in scene.objects if o.type == 'MESH'), "cameras": camera_truth(scene),
             "lines": {"splines": spline_count[0], "points": len(pts), "bbox": bb, "coords": coords}}
 
@@ -1285,6 +1323,59 @@ bpy.context.view_layer.update()
 TRUTH["b14"] = truth(scene)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "b14_objects.blend"), compress=False)
 
+# surfaces: NURBS surfaces of several sizes and flags, from Blender's own primitives (which set the sizes), each with
+# edits to its orders, endpoints, Bezier flags, weights and resolution, placed and turned; a circle is a one-row spline
+# (a line), so its object is counted and not drawn
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+
+def surf_prim(op, name, loc, rot=(0, 0, 0), scale=(1, 1, 1), res=None, edit=None):
+    op()
+    ob = bpy.context.active_object
+    ob.name = name
+    ob.location = loc
+    ob.rotation_euler = rot
+    ob.scale = scale
+    for s in ob.data.splines:
+        if res is not None:
+            s.resolution_u, s.resolution_v = res
+        if edit is not None:
+            edit(s)
+    return ob
+
+def weights_edit(s):
+    # every point gets its own weight and height, so the rational weighting and the z values are both checked
+    for i, p in enumerate(s.points):
+        x, y = p.co[0], p.co[1]
+        p.co = (x, y, 0.25 * ((i * 7) % 5), 0.5 + 0.25 * i)
+
+def endpoint_edit(s):
+    s.use_endpoint_u = True
+    s.use_endpoint_v = True
+    s.order_u = 3
+    s.order_v = 4
+
+def bezier_edit(s):
+    s.use_bezier_u = True
+    s.use_bezier_v = True
+
+def sphere_edit(s):
+    s.use_endpoint_u = False
+    s.order_v = 4
+
+surf_prim(bpy.ops.surface.primitive_nurbs_surface_surface_add, "SurfPlane", (0, 0, 0))
+surf_prim(bpy.ops.surface.primitive_nurbs_surface_surface_add, "SurfRes", (8, 0, 0), res=(2, 3))
+surf_prim(bpy.ops.surface.primitive_nurbs_surface_surface_add, "SurfWeights", (16, 0, 0), edit=weights_edit)
+surf_prim(bpy.ops.surface.primitive_nurbs_surface_surface_add, "SurfEnd", (0, 10, 0), edit=endpoint_edit)
+surf_prim(bpy.ops.surface.primitive_nurbs_surface_surface_add, "SurfBez", (8, 10, 0), edit=bezier_edit)
+surf_prim(bpy.ops.surface.primitive_nurbs_surface_torus_add, "TorusCyc", (0, 20, 0), res=(2, 2))
+surf_prim(bpy.ops.surface.primitive_nurbs_surface_cylinder_add, "CylCyc", (12, 20, 0), rot=(0, 0, 0.5))
+surf_prim(bpy.ops.surface.primitive_nurbs_surface_sphere_add, "SphereMix", (0, 32, 0), edit=sphere_edit)
+surf_prim(bpy.ops.surface.primitive_nurbs_surface_torus_add, "TurnedScaled", (-12, -8, 0), rot=(0.2, 0, 0.3), scale=(2, 1, 0.5))
+surf_prim(bpy.ops.surface.primitive_nurbs_surface_circle_add, "CircleLine", (-12, 20, 0))
+TRUTH["surfaces"] = truth(scene)
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "surfaces.blend"), compress=False)
+
 # 5. files to compare: Blender's shipped files and any sample files named after the "--" (what this Blender reads in each);
 # a file this Blender can't open is recorded as an error, not as a truth
 TRUTH["files"] = {}
@@ -1494,9 +1585,21 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
   if (VERSIONED_NODES.has(file)) console.log(`skip  ${label}: left out is not compared, Blender adds a node on load (see VERSIONED_NODES)`);
   else check(JSON.stringify(sorted(mesh.skipped)) === JSON.stringify(sorted(t.skipped)), `${label}: left out ${JSON.stringify(t.skipped)}`);
   check(Math.abs((mesh.frame?.mm ?? NaN) - t.mm) < 1e-6 && mesh.frame?.yUp === false, `${label}: ${mesh.frame?.mm} mm to a unit, z up`);
-  const names = new Set(parts.map((p) => p.name));
+  // a drawn surface is a part too, checked below against its own evaluated points, so it is not a mesh object here
+  const surfaceNames = new Set(Object.keys(t.surfaces ?? {}));
+  const names = new Set(parts.filter((p) => !surfaceNames.has(p.name)).map((p) => p.name));
   const want = Object.keys(t.objects);
   check(names.size === want.length && want.every((n) => names.has(n)), `${label}: parts are the ${want.length} mesh objects`);
+  // each drawn surface: its quads and its distinct corner points, matched one to one with Blender's to_mesh vertices within 1e-5
+  for (const [name, s] of Object.entries(t.surfaces ?? {})) {
+    const mine = parts.filter((p) => p.name === name);
+    const faces = mine.reduce((n, p) => n + p.faces.length, 0);
+    const distinct = new Map<string, number[]>();
+    for (const p of mine) for (const f of p.faces) for (let i = 0; i < f.length; i += 3) distinct.set(`${f[i]},${f[i + 1]},${f[i + 2]}`, [f[i], f[i + 1], f[i + 2]]);
+    const got = [...distinct.values()];
+    const same = got.length === s.points.length && samePoints(got, s.points, 1e-5);
+    check(faces === s.faces && same, `${label}: surface ${name} is ${faces} quads of ${got.length} points, Blender's to_mesh ${s.faces} and ${s.points.length}${same ? ", every point within 1e-5" : ", points differ"}`);
+  }
   for (const [name, o] of Object.entries(t.objects)) {
     const mine = parts.filter((p) => p.name === name);
     const problems: string[] = [];
@@ -1607,17 +1710,17 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
  * Whether two point lists are the same set, each point of one matched by a point of the other within 2e-3 on every
  * axis. Both are sorted by x and matched in a sliding window, so points that differ only in z still pair up.
  */
-function samePoints(a: number[][], b: number[][]): boolean {
+function samePoints(a: number[][], b: number[][], tol = 2e-3): boolean {
   if (a.length !== b.length) return false;
   const sa = [...a].sort((p, q) => p[0] - q[0]);
   const sb = [...b].sort((p, q) => p[0] - q[0]);
   const used = new Uint8Array(sb.length);
   let lo = 0;
   for (const p of sa) {
-    while (lo < sb.length && sb[lo][0] < p[0] - 2e-3) lo++;
+    while (lo < sb.length && sb[lo][0] < p[0] - tol) lo++;
     let found = false;
-    for (let k = lo; k < sb.length && sb[k][0] <= p[0] + 2e-3; k++) {
-      if (!used[k] && nearPoint(p, sb[k])) {
+    for (let k = lo; k < sb.length && sb[k][0] <= p[0] + tol; k++) {
+      if (!used[k] && nearPoint(p, sb[k], tol)) {
         used[k] = 1;
         found = true;
         break;
@@ -1628,8 +1731,8 @@ function samePoints(a: number[][], b: number[][]): boolean {
   return true;
 }
 
-function nearPoint(a: number[], b: number[]): boolean {
-  return a.every((v, i) => Math.abs(v - b[i]) < 2e-3);
+function nearPoint(a: number[], b: number[], tol = 2e-3): boolean {
+  return a.every((v, i) => Math.abs(v - b[i]) < tol);
 }
 
 function sorted(o: Record<string, number>): Record<string, number> {
@@ -1688,6 +1791,7 @@ if (!blender) {
     checkFile(out, "scene_gzip.blend", truth.scene as Truth);
     checkFile(out, "features.blend", truth.features as Truth);
     checkFile(out, "b14_objects.blend", truth.b14 as Truth, "batch 14 objects");
+    checkFile(out, "surfaces.blend", truth.surfaces as Truth, "NURBS surfaces");
     // the reader's object type constants: a camera (11), a speaker (12), a light probe (13), a lattice (22) and an armature (25)
     const types: Record<string, number> = { EMPTY: 0, MESH: 1, CURVE: 2, SURFACE: 3, FONT: 4, META: 5, LIGHT: 10, CAMERA: 11, SPEAKER: 12, LIGHT_PROBE: 13, LATTICE: 22, ARMATURE: 25 };
     check(Object.entries(types).every(([k, v]) => truth.enum[k] === v), `Blender's object type numbers are the ones the reader reads (${Object.keys(types).join(", ")})`);

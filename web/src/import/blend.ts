@@ -14,9 +14,10 @@
 // Shape keys come in at their current values (a relative key set). Bezier, poly and NURBS curves come in as lines
 // through their evaluated points, in the tree's top level (a NURBS spline is evaluated as Blender's makeCurve does,
 // knots from its endpoint and Bezier flags, weights from its points). Modifiers and constraints are not applied: an object with
-// either comes in as its base mesh and is counted as an unapplied modifier or constraint. Left out and counted:
-// solid curves, NURBS surfaces, text and metaballs, grease pencil, point clouds, volumes, collection instances,
-// linked objects, pictures not packed in the file and absolute shape key sets.
+// either comes in as its base mesh and is counted as an unapplied modifier or constraint. A surface object's NURBS
+// surfaces come in as quads over the grid Blender's makeFaces evaluates (see nurbSurfacePoints). Left out and counted:
+// solid curves, surfaces with a row of one point, text and metaballs, grease pencil, point clouds, volumes, collection
+// instances, linked objects, pictures not packed in the file and absolute shape key sets.
 // Lights, cameras, empties and armatures hold no geometry and are not counted. Geometry nodes, roughness and
 // metallic, and bone or vertex parents (ignored, so the object is placed by its own transform) are not read.
 // Colours are converted from Blender's linear values to sRGB, the palette a drawing's colours are picked from.
@@ -39,7 +40,6 @@ const OB_MESH = 1;
 /** object types left out, with the kind they are counted as */
 const LEFT_OUT: ReadonlyMap<number, string> = new Map([
   [2, "curve or surface"],
-  [3, "curve or surface"],
   [27, "curve or surface"],
   [26, "grease pencil"],
   [30, "grease pencil"],
@@ -66,6 +66,8 @@ const PRINCIPLED = "ShaderNodeBsdfPrincipled";
 const TEX_IMAGE = "ShaderNodeTexImage";
 /** object type of a legacy curve (a Bezier, poly or NURBS spline set) */
 const OB_CURVE = 2;
+/** object type of a surface: a set of NURBS surfaces, each a grid of points with more than one row */
+const OB_SURFACE = 3;
 /** object types of a text (FONT, 4) and a metaball (MBALL, 5); a text is counted, a metaball counted by its elements */
 const OB_FONT = 4;
 const OB_MBALL = 5;
@@ -883,6 +885,7 @@ class Reader {
     }
     // a text's evaluated outline is not stored in the file, so it is counted, not drawn
     if (type === OB_FONT) return this.leave("text");
+    if (type === OB_SURFACE) return this.surfaceObject(ob, holder, out, hidden);
     if (type === OB_MBALL) {
       // a metaball's surface is made from its elements, which are not drawn: each element is counted
       const mb = this.refOf(this.ptr(ob, ["data"]), "MetaBall");
@@ -1275,6 +1278,91 @@ class Reader {
       out.push(...this.floats(r, ["vec"], 3));
     }
     return out;
+  }
+
+  /**
+   * A surface object's NURBS surfaces, each evaluated to its grid of points (nurbSurfacePoints) and drawn as quads in the
+   * object's world space, as one part in the object's material. A surface with a row of one point is Blender's line, not
+   * a surface: an object with any such spline, or with a spline that is not NURBS, is counted "curve or surface" and nothing
+   * of it is drawn.
+   */
+  private surfaceObject(ob: Ref, holder: string, out: Item[], hidden: boolean): void {
+    const cu = this.refOf(this.ptr(ob, ["data"]), "Curve");
+    if (!cu) return;
+    const grids: { cols: number; rows: number; xyz: number[]; wrapU: boolean; wrapV: boolean }[] = [];
+    for (const nu of this.list(cu, ["nurb"], "Nurb")) {
+      // a direction with Bezier knots and no endpoint evaluates to no points in Blender (checked: every such surface is empty)
+      const flagu = this.num(nu, ["flagu"]);
+      const flagv = this.num(nu, ["flagv"]);
+      const bezierOpen = ((flagu & CU_NURB_BEZIER) !== 0 && (flagu & CU_NURB_ENDPOINT) === 0) || ((flagv & CU_NURB_BEZIER) !== 0 && (flagv & CU_NURB_ENDPOINT) === 0);
+      if (bezierOpen) return this.leave("empty surface");
+      const grid = this.num(nu, ["type"]) === CU_NURBS ? this.surfaceGrid(nu) : null;
+      if (!grid) return this.leave("curve or surface");
+      grids.push(grid);
+    }
+    if (grids.length === 0) return;
+    const world = this.world(ob, 0);
+    const part = this.partOf(this.nameOf(ob), this.surfaceKey(ob, cu), () => null, null);
+    for (const g of grids) {
+      // a grid point's index: U is the outer run, V the inner one (nurbSurfacePoints' order); a wrapped direction closes
+      // its last row or column of quads on the first
+      const at = (a: number, b: number): number => (a * g.rows + b) * 3;
+      const na = g.wrapU ? g.cols : g.cols - 1;
+      const nb = g.wrapV ? g.rows : g.rows - 1;
+      for (let a = 0; a < na; a++) {
+        const a1 = (a + 1) % g.cols;
+        for (let b = 0; b < nb; b++) {
+          const b1 = (b + 1) % g.rows;
+          const corners: number[] = [];
+          for (const [i, j] of [[a, b], [a1, b], [a1, b1], [a, b1]]) {
+            const p = at(i, j);
+            const [x, y, z] = [g.xyz[p], g.xyz[p + 1], g.xyz[p + 2]];
+            for (let r = 0; r < 3; r++) corners.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
+          }
+          part.faces.push(corners);
+        }
+      }
+    }
+    if (part.faces.length === 0) return;
+    if (hidden) {
+      part.tag = HIDDEN_TAG;
+      this.hiddenCount++;
+    }
+    out.push({ holder, parts: [part] });
+  }
+
+  /** One NURBS surface's grid (nurbSurfacePoints) from its control net, or null when the net can't be read. */
+  private surfaceGrid(nu: Ref): { cols: number; rows: number; xyz: number[]; wrapU: boolean; wrapV: boolean } | null {
+    const pu = this.num(nu, ["pntsu"]);
+    const pv = this.num(nu, ["pntsv"]);
+    const bp = this.ptr(nu, ["bp"]);
+    if (pv < 2 || pu < 2 || !bp) return null;
+    const flat: number[] = [];
+    for (let i = 0; i < pu * pv; i++) {
+      const r = this.arrayAt(bp, "BPoint", i);
+      if (!r) return null;
+      flat.push(...this.floats(r, ["vec"], 4));
+    }
+    const resolu = Math.max(1, this.num(nu, ["resolu"]));
+    const resolv = Math.max(1, this.num(nu, ["resolv"]));
+    const flagu = this.num(nu, ["flagu"]);
+    const flagv = this.num(nu, ["flagv"]);
+    // Blender's grid runs its first direction over the V fields (pntsv, orderv, flagv, resolv), and the net's points
+    // vary U fastest. This is what Blender 4.4's to_mesh gives on the check's surfaces (square and rectangular nets,
+    // endpoint, cyclic and weighted), so the evaluation is called with the V fields first.
+    const xyz = nurbSurfacePoints(flat, pv, pu, this.num(nu, ["orderv"]), this.num(nu, ["orderu"]), flagv, flagu, resolv, resolu);
+    if (!xyz) return null;
+    return { cols: resolv * pv, rows: resolu * pu, xyz, wrapU: (flagv & CU_NURB_CYCLIC) !== 0, wrapV: (flagu & CU_NURB_CYCLIC) !== 0 };
+  }
+
+  /** A surface object's material: its first slot, from the object when its matbits link the slot there, else from the curve. */
+  private surfaceKey(ob: Ref, cu: Ref): bigint {
+    const bits = this.raw(this.optPtr(ob, ["matbits"]));
+    const linked = bits !== null && bits.len > 0 && this.bytes[bits.at] !== 0;
+    const owner = linked ? ob : cu;
+    if (this.num(owner, ["totcol"]) < 1) return 0n;
+    const list = this.raw(this.optPtr(owner, ["mat"]));
+    return list && list.len >= this.ptrSize ? this.readPtr(list.at) : 0n;
   }
 
   // ---- transforms ------------------------------------------------------------------------------
@@ -2090,6 +2178,73 @@ export function nurbCurvePoints(bp: number[], order: number, flag: number, resol
     out.push(...xyz);
   }
   return out;
+}
+
+/**
+ * A NURBS surface evaluated as Blender's BKE_nurb_makeFaces does it (checked against Blender 4.4's to_mesh on the check's
+ * surfaces): resolu times pntsu points along U and resolv times pntsv along V, over the parameter run a curve of that
+ * spline would have (its inner span when its knots run through the end points; wrapping once round when cyclic). Each
+ * grid point is the rational average of the control points its two knot vectors reach, weighted by each point's fourth
+ * value. bp is the control net, pntsu by pntsv points with V running fastest, four floats each (x, y, z, weight).
+ * Returns the grid's x, y, z, U run outside and V inside, or null when a direction is too short or its order is out of range.
+ */
+export function nurbSurfacePoints(
+  bp: number[],
+  pntsu: number,
+  pntsv: number,
+  orderu: number,
+  orderv: number,
+  flagu: number,
+  flagv: number,
+  resolu: number,
+  resolv: number,
+): number[] | null {
+  if (pntsu < 2 || pntsv < 2 || bp.length < 4 * pntsu * pntsv) return null;
+  if (orderu < 2 || orderu > pntsu || orderv < 2 || orderv > pntsv) return null;
+  const cycU = (flagu & CU_NURB_CYCLIC) !== 0;
+  const cycV = (flagv & CU_NURB_CYCLIC) !== 0;
+  const extraU = cycU ? orderu - 1 : 0;
+  const extraV = cycV ? orderv - 1 : 0;
+  const knotsU = nurbKnots(pntsu, orderu, flagu);
+  const knotsV = nurbKnots(pntsv, orderv, flagv);
+  const countU = resolu * pntsu;
+  const countV = resolv * pntsv;
+  const runU = paramRun(knotsU, orderu, pntsu, cycU, countU);
+  const runV = paramRun(knotsV, orderv, pntsv, cycV, countV);
+  const basisU = new Float64Array(knotsU.length + 1);
+  const basisV = new Float64Array(knotsV.length + 1);
+  // a control point's index in the net; points past the end wrap to the start when the direction is cyclic
+  const wrap = (i: number, n: number): number => (i >= n ? i - n : i);
+  const out: number[] = [];
+  for (let a = 0; a < countU; a++) {
+    const su = basisNurb(runU.start + a * runU.step, orderu, pntsu + extraU, knotsU, basisU);
+    for (let b = 0; b < countV; b++) {
+      const sv = basisNurb(runV.start + b * runV.step, orderv, pntsv + extraV, knotsV, basisV);
+      let sumdiv = 0;
+      for (let i = su.start; i <= su.end; i++) {
+        for (let j = sv.start; j <= sv.end; j++) sumdiv += basisU[i] * basisV[j] * bp[(wrap(i, pntsu) * pntsv + wrap(j, pntsv)) * 4 + 3];
+      }
+      if (sumdiv === 0) return null;
+      const xyz = [0, 0, 0];
+      for (let i = su.start; i <= su.end; i++) {
+        for (let j = sv.start; j <= sv.end; j++) {
+          const p = (wrap(i, pntsu) * pntsv + wrap(j, pntsv)) * 4;
+          const w = (basisU[i] * basisV[j] * bp[p + 3]) / sumdiv;
+          for (let c = 0; c < 3; c++) xyz[c] += w * bp[p + c];
+        }
+      }
+      out.push(...xyz);
+    }
+  }
+  return out;
+}
+
+/** The parameter run of one direction of a surface or curve: its first value and the step between its grid points. */
+function paramRun(knots: number[], order: number, pnts: number, cyclic: boolean, count: number): { start: number; step: number } {
+  const start = knots[order - 1];
+  const end = cyclic ? knots[pnts + order - 1] : knots[pnts];
+  const span = count - (cyclic ? 0 : 1);
+  return { start, step: span > 0 ? (end - start) / span : 0 };
 }
 
 /** The image type a picture's first bytes name: PNG or JPEG, the two a texture can be drawn from; null for others. */
