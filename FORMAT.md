@@ -80,7 +80,8 @@ Bodies, 2013 against 2018+ (record offsets):
   rounded rectangles, symbols, lights; the attribute block and plan box sit
   0x28 earlier, the fields after the slot 0x2c earlier (rectangle origin
   +0x60, polygon count +0x62 and vertices +0x64, symbol matrix +0x6a).
-* Type 4 is an oval: a rectangle's layout, the ellipse inside its frame.
+* Type 4 is an oval: a rectangle's layout, the ellipse inside its frame (centre at the frame's centre, radii half its sides along its own axes). In plan it is an arc over the whole ellipse when the axes lie on x and y, else a closed polygon; planar.oval.asym's DWG ellipse matches (2026-12-07).
+  Its stored bounds are the frame's corners', turned or not, as a rectangle's.
 * Text (10): 16 bytes of point sizes fewer before the font; chars UTF-16LE.
 * Name table (55): count at +0x30, entries from +0x78, each 68 bytes: a u32
   index and a 64-byte slot holding a u8 length, that many Mac OS Roman bytes

@@ -937,6 +937,11 @@ function startsWith(b: Uint8Array, sig: number[]): boolean {
   return true;
 }
 
+/** The type of an oval: a rectangle's frame with the ellipse inside it (vwx-objects.md, type 4). */
+const OVAL = 4;
+/** Points an oval whose axes are turned is drawn with (its arc shape has no turn). */
+const OVAL_STEPS = 96;
+
 /** Decode a drawable record into a Shape, or null for anything else. */
 export function decodeShape(rec: Rec): Shape | null {
   const d = rec.data;
@@ -1034,6 +1039,36 @@ export function decodeShape(rec: Rec): Shape | null {
         ...(hidden.length ? { hidden } : {}),
         vertices: verts.map((v) => ({ p: v.p, kind: KIND_OF_CODE[v.kind] ?? "corner", radius: v.radius })),
       };
+    }
+    case OVAL: {
+      // oval: the frame of its rectangle layout (readRectFrame), with the ellipse inscribed in it. Its
+      // centre is the frame's centre and its radii are half the frame's sides, along the frame's own
+      // axes (u along the frame, v = u turned a quarter). With the axes on x and y it is an arc record
+      // over the whole ellipse, as type 6 gives circles and ellipses; turned, it is a closed polygon.
+      const r = rectFrameIn(rec);
+      if (!r || !(r.w > 0 && r.h > 0)) return null;
+      const a = r.w / 2;
+      const b = r.h / 2;
+      const v = { x: -r.u.y, y: r.u.x };
+      const center = { x: r.o.x + r.u.x * a + v.x * b, y: r.o.y + r.u.y * a + v.y * b };
+      // the ellipse's own bounds, which a turned frame's corners do not give
+      const ex = Math.hypot(a * r.u.x, b * v.x);
+      const ey = Math.hypot(a * r.u.y, b * v.y);
+      const bbox = { x0: center.x - ex, y0: center.y - ey, x1: center.x + ex, y1: center.y + ey };
+      if (![center.x, center.y, ex, ey].every(Number.isFinite)) return null;
+      if (Math.abs(r.u.y) <= 1e-9 || Math.abs(r.u.x) <= 1e-9) {
+        // u on x: radii a across x and b across y; u on y: the other way round
+        const along = Math.abs(r.u.y) <= 1e-9;
+        return { kind: "arc", points: [], closed: false, bbox, center, rx: along ? a : b, ry: along ? b : a, startAngle: 0, sweepAngle: 360 };
+      }
+      const points: Pt[] = [];
+      for (let i = 0; i < OVAL_STEPS; i++) {
+        const t = (2 * Math.PI * i) / OVAL_STEPS;
+        const ca = a * Math.cos(t);
+        const sb = b * Math.sin(t);
+        points.push({ x: center.x + ca * r.u.x + sb * v.x, y: center.y + ca * r.u.y + sb * v.y });
+      }
+      return { kind: "polygon", points, closed: true, bbox };
     }
     case 6: {
       // arc / circle: centre (y, x) at +0xb0, QuickDraw start and sweep at +0xc0 / +0xc8

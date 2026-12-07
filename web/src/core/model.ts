@@ -1483,7 +1483,8 @@ export class Model implements VwxDocument {
             for (const s of parts) {
               if (clip && !s.clip) s.clip = clip;
               if (k !== 1) s.patternScale = k;
-              s.inClasses = inner;
+              // a part of a nested symbol is also in the classes of the instances it is placed through
+              s.inClasses = s.inClasses?.length ? [...inner, ...s.inClasses] : inner;
               hold(s, gives);
               add(s, null);
             }
@@ -1553,9 +1554,11 @@ export class Model implements VwxDocument {
   private expandSymbol(inst: Rec, instId: string, layerId: string, outer: Affine = IDENTITY): ObjectInfo[] {
     const sym = this.symbols.get(u16(inst.data, 0x8e));
     if (!sym) return [];
-    return this.symbolDrawables(sym, composeAffine(outer, readInstancePlacement(inst.data)), 0).map(({ rec, shape, m }, n) =>
-      this.info_(rec, `${instId}/${n}`, layerId, instId, shape, m),
-    );
+    return this.symbolDrawables(sym, composeAffine(outer, readInstancePlacement(inst.data)), 0).map(({ rec, shape, m, within }, n) => {
+      const info = this.info_(rec, `${instId}/${n}`, layerId, instId, shape, m);
+      if (within.length) info.inClasses = within;
+      return info;
+    });
   }
 
   /**
@@ -1594,9 +1597,13 @@ export class Model implements VwxDocument {
     return out;
   }
 
-  /** Drawables of definition `sym` under `m`, nested instances expanded. */
-  private symbolDrawables(sym: Rec, m: Affine, depth: number): Array<{ rec: Rec; shape: Shape; m: Affine }> {
-    const found: Array<{ rec: Rec; shape: Shape; m: Affine }> = [];
+  /**
+   * Drawables of definition `sym` under `m`, nested instances expanded: each with its own record, so its own
+   * attributes, and `within`, the classes of the nested instances it is placed through (outermost first; one in
+   * the None class follows its container, as on a layer).
+   */
+  private symbolDrawables(sym: Rec, m: Affine, depth: number): Array<{ rec: Rec; shape: Shape; m: Affine; within: number[] }> {
+    const found: Array<{ rec: Rec; shape: Shape; m: Affine; within: number[] }> = [];
     if (depth > 8) return found;
     const collect = (parent: Rec, m: Affine, plan: boolean) => {
       for (const c of objectChildren(parent)) {
@@ -1607,14 +1614,15 @@ export class Model implements VwxDocument {
         if (c.type === 15) {
           const inner = this.symbols.get(u16(c.data, 0x8e));
           if (inner) {
+            const own = this.names.get(c.classIndex) === NONE_CLASS ? [] : [c.classIndex];
             for (const s of this.symbolDrawables(inner, composeAffine(m, readInstancePlacement(c.data)), depth + 1)) {
-              found.push({ rec: c, shape: s.shape, m: s.m });
+              found.push({ rec: s.rec, shape: s.shape, m: s.m, within: [...own, ...s.within] });
             }
           }
           continue;
         }
         const s = placedShape(c, m);
-        if (s) found.push({ rec: c, shape: s, m });
+        if (s) found.push({ rec: c, shape: s, m, within: [] });
         if (c.type === PLUGIN) collect(c, composeAffine(m, readPluginMatrix(c.data)), plan || this.hasPlanGeometry(c));
         else if (OWN_FRAME.has(c.type)) collect(c, composeAffine(m, planFrame(c.data, c.type) ?? IDENTITY), plan);
         else collect(c, m, plan);

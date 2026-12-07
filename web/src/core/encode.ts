@@ -145,8 +145,10 @@ export const MOVABLE_3D: ReadonlySet<number> = new Set([...OWN_FRAME, POLY3D, ME
 export const ROUNDED_RECT = 13;
 const ROUNDED_ACROSS = 0xbc;
 const ROUNDED_ALONG = 0xc4;
+/** an oval: a rectangle's layout, the ellipse inside its frame (geometry.ts); its bbox is the frame's, as a rectangle's */
+const OVAL = 4;
 /** Types whose coordinates translateRecord and transformRecord know. */
-export const MOVABLE = new Set([2, 3, ROUNDED_RECT, 5, 6, 10, 11, 14, 15, LOCUS, 21, ...MOVABLE_3D]);
+export const MOVABLE = new Set([2, 3, OVAL, ROUNDED_RECT, 5, 6, 10, 11, 14, 15, LOCUS, 21, ...MOVABLE_3D]);
 const DIMENSION = 63;
 /** a 3D body: a group holding one (a wall's 3D) caches its points in the group's coordinates */
 const BODY = 114;
@@ -308,6 +310,7 @@ export function translateRecord(d: Uint8Array, type: number, dx: number, dy: num
       ty(LOCUS3D_AT + 8);
       return true;
     case 3: // rectangle: bbox + bottom-left origin
+    case OVAL: // laid out as a rectangle
     case ROUNDED_RECT: // laid out as a rectangle, corner sizes after
       box();
       ty(0x8c);
@@ -1020,6 +1023,7 @@ export function transformRecord(src: Uint8Array, type: number, m: Affine): Uint8
       return d;
     }
     case 3:
+    case OVAL:
     case ROUNDED_RECT: {
       const r = rectFrameOf(d);
       if (!r || (type === ROUNDED_RECT && d.length < ROUNDED_ALONG + 8)) return null;
