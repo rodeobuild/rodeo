@@ -519,13 +519,19 @@ interface Head {
   readonly name: string;
   readonly index: number;
   readonly flags: number;
+  /** where the class's own data starts (Archicad 25 and later); -1 when this reader has no place for it in Archicad 21 */
   readonly own: number;
+  /** the object is an Archicad 21 one (its block has no length; see head21) */
+  readonly archicad21: boolean;
+  /** Archicad 21 only: where the object's first section ends (its own data is the last bytes before it) */
+  readonly sectionEnd: number;
 }
 
 function head(d: Uint8Array): Head {
   const r = new Reader(d, OBJECT_DATA);
   const version = r.u16();
   if (version >> 8 === 1) r.skip(4);
+  if (u16(d, r.p) !== 0x0205) return head21(d, r);
   r.expect16(0x0205);
   const length = r.u32();
   const own = r.p + length;
@@ -534,7 +540,27 @@ function head(d: Uint8Array): Head {
   const index = r.ref();
   const flags = r.u16();
   if (own > d.length) throw new Error("attribute block runs past the object");
-  return { name, index, flags, own };
+  return { name, index, flags, own, archicad21: false, sectionEnd: 0 };
+}
+
+/**
+ * The common attribute block of an Archicad 21 object (a public Archicad 21 archive from a Graphisoft course, 2026-12-07): no 05 02 and no u32 length
+ * and no 82 00 before the name. A u16 04 00 (the block's own tag, 4 where 25 has 05 02) stands where the length is,
+ * after a u32 size word when the version has a high byte (Material, Profile, RoomCat, Container: 03 01, 0x0204 …);
+ * then 03 00 00, the name (01 00, u32 count, UTF-16) and, with no reference marker, the attribute index as a u16 and
+ * the flags as a u16 (1 hidden, 2 locked, 0x10 wireframe: "- Hidden" is index 56, flags 1). The own data is not
+ * placed for the other kinds: only the section's end is returned, and layer() reads its own four bytes there.
+ */
+function head21(d: Uint8Array, r: Reader): Head {
+  if (u16(d, r.p) !== 4) r.skip(4);
+  r.expect16(4);
+  r.skip(3);
+  const name = r.text();
+  const index = r.u16();
+  const flags = r.u16();
+  const sectionEnd = OBJECT_DATA + u32(d, 35);
+  if (sectionEnd > d.length) throw new Error("attribute block runs past the object");
+  return { name, index, flags, own: -1, archicad21: true, sectionEnd };
 }
 
 /** The GUID before an object's final byte: the last thing it refers to. */
@@ -544,7 +570,8 @@ const lastGuid = (d: Uint8Array): string => hex(d, d.length - 17, 16);
 
 function layer(o: ArchicadObject): ArchicadLayer {
   const h = head(o.data);
-  const r = new Reader(o.data, h.own);
+  // Archicad 21 keeps the intersection group as the last four bytes of the first section
+  const r = new Reader(o.data, h.archicad21 ? h.sectionEnd - 4 : h.own);
   return { guid: o.guid, index: h.index, name: h.name, hidden: (h.flags & 1) !== 0, locked: (h.flags & 2) !== 0, wireframe: (h.flags & 0x10) !== 0, intersectionGroup: r.i32() };
 }
 
@@ -942,6 +969,9 @@ interface Container {
 }
 
 function container(d: Uint8Array): Container {
+  // Archicad 25 to 29 write an 82 00 or 83 00 marker after the block's tag; Archicad 21 writes a u32 size there
+  const marker = u16(d, OBJECT_DATA + 2);
+  if ((marker !== 0x82 && marker !== 0x83) || !utf16At(d, OBJECT_DATA + 2 + 6 + 8)) return container21(d);
   const r = new Reader(d, OBJECT_DATA + 2 + 6 + 8);
   r.text();
   let tag = "";
@@ -965,6 +995,31 @@ function container(d: Uint8Array): Container {
   return { tag, set: lastGuid(d), current: /^0+$/.test(current) ? null : current, members };
 }
 
+/**
+ * An Archicad 21 attribute container. Its name, the 4-letter tag (reversed, as in the 25 layout), the 12 bytes and
+ * the 06 00 that follow it, and the current attribute's GUID sit where they do in 25, found by the name's place. Its
+ * member GUIDs are not in a list it can be read from in 21, so every GUID the record holds after the current one
+ * is a candidate; a candidate counts only when it is the GUID of an object of the tag's kind (pick() keeps those).
+ */
+function container21(d: Uint8Array): Container {
+  let name: { end: number } | null = null;
+  for (let p = OBJECT_DATA; p < Math.min(d.length - 40, 200) && !name; p++) {
+    const s = utf16At(d, p);
+    if (s && s.text.length > 0 && /^[\x20-\x7e]+$/.test(s.text)) name = { end: s.end };
+  }
+  if (!name) throw new Error("no container name");
+  let tag = "";
+  for (let i = 3; i >= 0; i--) tag += String.fromCharCode(d[name.end + i]);
+  if (!/^[A-Z0-9]{4}$/.test(tag)) throw new Error(`no container tag at ${name.end}`);
+  // after the tag come eight zero bytes (25 has twelve), then 06 00 and the current GUID
+  const at = name.end + 4 + 8;
+  if (u16(d, at) !== 6 || at + 2 + 16 > d.length) throw new Error("no container current");
+  const current = hex(d, at + 2, 16);
+  const members = new Set<string>();
+  for (let p = at + 2 + 16; p + 16 <= d.length - 17; p++) members.add(hex(d, p, 16));
+  return { tag, set: lastGuid(d), current: /^0+$/.test(current) ? null : current, members: [...members] };
+}
+
 interface AttributeSet {
   readonly guid: string;
   readonly database: string;
@@ -983,8 +1038,19 @@ interface Floor {
   readonly showOnSections: boolean;
 }
 
+/**
+ * Where a story's own data starts: after the version and the attribute block's first word. Archicad 25 and later
+ * write 82 00 and a u32 3 there (the data at OBJECT_DATA+8); Archicad 21 writes only 03 00 00 (OBJECT_DATA+5), so
+ * the same fields sit three bytes earlier (the floors of a public Archicad 21 archive from a Graphisoft course, and the level of their geometry).
+ */
+function floorDataAt(d: Uint8Array): number {
+  return u16(d, OBJECT_DATA + 2) === 3 ? OBJECT_DATA + 5 : OBJECT_DATA + 8;
+}
+
 function floor(d: Uint8Array): Floor {
-  const r = new Reader(d, OBJECT_DATA + 8);
+  // Archicad 25 and later put an 82 00 and a u32 3 before the name (the name at OBJECT_DATA+8); Archicad 21
+  // has only a 03 00 00 there, so its name starts at OBJECT_DATA+5 (the four floors of that archive).
+  const r = new Reader(d, floorDataAt(d));
   const name = r.text();
   const index = r.i16();
   return { name, index, showOnSections: r.u8() !== 0 };
@@ -1073,7 +1139,7 @@ export function readAttributes(objects: ObjectsByClass): ArchicadAttributes {
   const floors = each(FLOOR, (o) => floor(o.data));
   const levels = new Map<string, number>();
   for (const o of objects.get(FLOOR_GEOMETRY) ?? []) {
-    const level = o.data.length >= OBJECT_DATA + 16 + 17 ? f64(o.data, OBJECT_DATA + 8) : NaN;
+    const level = o.data.length >= OBJECT_DATA + 16 + 17 ? f64(o.data, floorDataAt(o.data)) : NaN;
     if (Number.isFinite(level) && Math.abs(level) < 1e5) levels.set(lastGuid(o.data), level);
     else problem(FLOOR_GEOMETRY);
   }

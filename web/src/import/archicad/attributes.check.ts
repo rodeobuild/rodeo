@@ -396,6 +396,71 @@ function stories(database: string, list: readonly (readonly [string, number, num
   check(nothing.stories.length === 0 && nothing.pens.model === null && nothing.geoLocation === null && Object.keys(nothing.problems).length === 0, "no objects at all");
 }
 
+// ---- Archicad 21 layout (synthetic) -------------------------------------------------------------------
+// Archicad 21 writes no 05 02 length and no 82 00 before its attribute names: a u16 04 00 tag (after a u32 size
+// when the version has a high byte), then 03 00 00 and the name (see head21 in attributes.ts). A story keeps its
+// name three bytes earlier than in 25, its geometry's level too, and a layer keeps its index and flags as u16s.
+{
+  const floor21 = (name: string, index: number): ArchicadObject => ({
+    guid: newGuid(),
+    data: payload("EDB::Floor", (o) => o.u16(5).u8(3, 0, 0).text(name).u16(index & 0xffff).u8(1).u16(4).u32(0).zeros(20)),
+  });
+  const geometry21 = (floorGuid: string, level: number): ArchicadObject => ({
+    guid: newGuid(),
+    data: payload("EDB::FloorGeometry", (o) => o.u16(1).u8(3, 0, 0).f64(level).zeros(24).u8(0x12).hex(floorGuid).u8(0)),
+  });
+  // a layer: the name, its index and flags as u16s, 01 00 with a zero reference, a constant, then the intersection
+  // group as the section's last four bytes (the section length in the header's byte 35 ends there)
+  const layer21 = (name: string, index: number, flags: number): ArchicadObject => {
+    const guid = newGuid();
+    const o = new Out().hex(classOf("VBAttr::Layer")).u8(2, 0, 0).u32(serial).zeros(4).u32(0).zeros(4).u32(0);
+    o.u16(2).u16(4).u8(3, 0, 0).text(name).u16(index).u16(flags).u8(1, 0, 0, 0, 0, 0).hex("cc4e6745").u32(1);
+    const sectionEnd = o.length;
+    o.bytes[35] = (sectionEnd - 39) & 255;
+    o.bytes[36] = ((sectionEnd - 39) >> 8) & 255;
+    o.bytes[37] = ((sectionEnd - 39) >> 16) & 255;
+    o.bytes[38] = ((sectionEnd - 39) >>> 24) & 255;
+    o.u32(0x24).u16(1).u8(0x12).hex(MEMBER).u8(0x12).hex(guid).u8(0);
+    return { guid, data: new Uint8Array(o.bytes) };
+  };
+  // a container: the name (here at 47), its tag stored reversed, eight zero bytes, 06 00 and the current GUID, then
+  // every member GUID (the reader keeps those that are layers), then the set's reference
+  const container21 = (tag: string, set: string, members: readonly string[]): ArchicadObject => {
+    const guid = newGuid();
+    const o = new Out().hex(classOf("ADB::AttributeContainer")).u8(2, 1).u32(0x38e).u8(2, 1).u32(0x38).u16(1).u8(0, 0, 3, 0, 0).text("Made Up");
+    for (let i = 3; i >= 0; i--) o.u8(tag.charCodeAt(i));
+    o.zeros(8).u16(6).hex("00".repeat(16)).u8(0, 0, 0, 0, 1, 0, 0, 0);
+    for (const m of members) o.hex(m);
+    o.u8(0x12).hex(set).u8(0);
+    return { guid, data: new Uint8Array(o.bytes) };
+  };
+  const setObj = attributeSet(true, "db21");
+  const floors = [
+    ["Basement", -1, -1.5],
+    ["Ground Floor", 0, 0],
+    ["Roof", 1, 3],
+  ] as const;
+  const floorObjs = floors.map(([n, i]) => floor21(n, i));
+  const top = floor21("", 2);
+  const all = [...floorObjs, top];
+  const levels = [...floors.map((f) => f[2]), 6];
+  const objs: [string, ArchicadObject][] = [["ADB::AttributeSet", setObj]];
+  all.forEach((f, i) => objs.push(["EDB::Floor", f], ["EDB::FloorGeometry", geometry21(f.guid, levels[i])]));
+  objs.push(["EDB::FloorStructure", floorStructure([top.guid, ...floorObjs.map((f) => f.guid)], "db21")]);
+  const layers = [layer21("Interior", 1, 0), layer21("- Hidden", 56, 1), layer21("Roof Plan", 2, 0x10)];
+  for (const l of layers) objs.push(["VBAttr::Layer", l]);
+  objs.push(["ADB::AttributeContainer", container21("LAY2", setObj.guid, layers.map((l) => l.guid))]);
+  const a = readAttributes(objectsOf(objs));
+  check(a.problems.hasOwnProperty("VBAttr::Layer") === false && a.problems.hasOwnProperty("EDB::Floor") === false, "archicad 21: floors and layers read with no problems");
+  check(a.stories.map((s) => s.name).join("|") === "Basement|Ground Floor|Roof", `archicad 21: stories in order (${a.stories.map((s) => s.name).join("|")})`);
+  check(near(a.stories[0].level, -1.5) && near(a.stories[0].height, 1.5) && near(a.stories[1].level, 0) && near(a.stories[2].height, 3), "archicad 21: story levels and heights from the geometry at its own offset");
+  check(a.layers.map((l) => `${l.index}:${l.name}`).join("|") === "1:Interior|2:Roof Plan|56:- Hidden", "archicad 21: layers by index");
+  const hidden = a.layers.find((l) => l.name === "- Hidden");
+  const wire = a.layers.find((l) => l.name === "Roof Plan");
+  check(!!hidden?.hidden && !hidden?.locked && !!wire?.wireframe && !wire?.hidden, "archicad 21: layer flags (1 hidden, 0x10 wireframe)");
+  check(a.layers.every((l) => l.intersectionGroup === 1), "archicad 21: intersection group read from the section's end");
+}
+
 // ---- the real files ---------------------------------------------------------------------------------
 
 /** Plausibility of one database's attributes: counts of what fails, by check, and of references resolved, by kind. */
