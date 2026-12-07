@@ -155,9 +155,23 @@ const withPics = parse3ds(file(SCALE, EDITOR_OF(RED, BRICK, BOX, LAMP, CAM)), pi
   check((withPics.warnings ?? []).some((w) => w.includes("master scale is 2.5") && w.includes("not applied")), "master scale: 2.5 is reported as not applied");
 }
 
-// ---- lights are counted; a camera is a named view in metres, z up ----------------------------------
+// ---- lights: a point, a spot aimed at its target, a light switched off, and one with no position (counted); a camera is a named view in metres, z up ----------------------------------
 
-check(withPics.skipped.light === 1 && withPics.skipped.camera === undefined, `light: counted; the camera is not skipped (skipped ${JSON.stringify(withPics.skipped)})`);
+// a spot at (1, 2, 3) aimed at (1, 2, 0) (so -z), colour 1 0.5 0 as floats, multiplier 2.5, hotspot 20 and falloff 45
+// degrees (full cones); an off light with a 24-bit colour (255, 0, 128); a light with no full position (counted)
+const SPOT_LIGHT = chunk(0x4000, str("Spot"), chunk(0x4600, floats(1, 2, 3), chunk(0x0010, floats(1, 0.5, 0)), chunk(0x465b, floats(2.5)), chunk(0x4610, floats(1, 2, 0, 20, 45))));
+const OFF_LIGHT = chunk(0x4000, str("Off"), chunk(0x4600, floats(0, 0, 0), chunk(0x0011, new Uint8Array([255, 0, 128])), chunk(0x4620)));
+const SHORT_LIGHT = chunk(0x4000, str("Short"), chunk(0x4600, floats(1)));
+const lit = parse3ds(file(EDITOR_OF(SPOT_LIGHT, OFF_LIGHT, LAMP, SHORT_LIGHT)));
+const spotLit = lit.lights?.find((l) => l.name === "Spot");
+check(lit.lights?.length === 3 && lit.skipped.light === 1, `lights: three read, a light with no position counted (${lit.lights?.length} read, skipped ${JSON.stringify(lit.skipped)})`);
+check(!!spotLit && spotLit.kind === "spot" && spotLit.at.every((v, i) => near(v, [1, 2, 3][i], 1e-6)) && !!spotLit.direction && near(spotLit.direction[2], -1, 1e-6) && near(spotLit.direction[0], 0, 1e-6), `lights: a spot is aimed from its place to its target (direction ${spotLit?.direction})`);
+check(!!spotLit && near(spotLit.brightness, 2.5, 1e-6) && spotLit.color?.g !== undefined && near(spotLit.color.g, 0.5, 1e-6) && spotLit.on, "lights: the multiplier 2.5 is the brightness, the float colour is read, the light is on");
+check(!!spotLit && near(spotLit.spread ?? 0, Math.PI / 4, 1e-6) && near(spotLit.beam ?? 0, (20 * Math.PI) / 180, 1e-6), "lights: falloff 45 and hotspot 20 degrees are the spread and the beam, in radians");
+const offLit = lit.lights?.find((l) => l.name === "Off");
+check(!!offLit && offLit.on === false && offLit.kind === "point" && offLit.direction === undefined && near(offLit.color?.b ?? 0, 128 / 255, 1e-6), "lights: LIGHT_OFF switches a light off; a 24-bit colour is read as 0 to 1");
+const lamp = withPics.lights?.[0];
+check(withPics.lights?.length === 1 && lamp?.kind === "point" && lamp.on && lamp.brightness === 1 && lamp.color === undefined && withPics.skipped.light === undefined, "lights: a light with only a position is a point of brightness 1, and is not counted as skipped");
 {
   const v = withPics.views?.named[0];
   check(withPics.views?.named.length === 1 && v?.name === "Cam" && v.projection === "perspective", "camera: one named perspective view, called for its object");
@@ -338,7 +352,7 @@ if (folder) {
       const f = parse3ds(new Uint8Array(readFileSync(file3)), siblings);
       const faces = f.parts.reduce((n, p) => n + p.faces.length, 0);
       const textured = f.parts.filter((p) => p.texture !== undefined).length;
-      console.log(`row  ${name}: ${f.parts.length} parts, ${faces} faces, ${textured} textured parts, ${f.textures?.length ?? 0} textures, ${f.views?.named.length ?? 0} views, skipped ${JSON.stringify(f.skipped)}${f.warnings ? `, warnings ${JSON.stringify(f.warnings)}` : ""}`);
+      console.log(`row  ${name}: ${f.parts.length} parts, ${faces} faces, ${textured} textured parts, ${f.textures?.length ?? 0} textures, ${f.views?.named.length ?? 0} views, ${f.lights?.length ?? 0} lights, skipped ${JSON.stringify(f.skipped)}${f.warnings ? `, warnings ${JSON.stringify(f.warnings)}` : ""}`);
     } catch (e) {
       console.log(`row  ${name}: refused: ${e instanceof Error ? e.message : String(e)}`);
     }

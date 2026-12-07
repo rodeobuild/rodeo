@@ -1,9 +1,9 @@
-// The 3D Studio (.3ds) reader: a file's chunks, read into parts, pictures and cameras. It lives here,
+// The 3D Studio (.3ds) reader: a file's chunks, read into parts, pictures, cameras and lights. It lives here,
 // apart from mesh.ts, so the 3DS reading can grow without touching the other readers; mesh.ts takes
 // parse3ds and parse3dsZip from this file. Only types are imported from mesh.ts, so nothing here
 // runs before mesh.ts does.
 
-import type { MeshFile, MeshPart, MeshTexture, MeshView } from "./mesh.ts";
+import type { MeshFile, MeshLight, MeshPart, MeshTexture, MeshView } from "./mesh.ts";
 import { tgaPng } from "./tga.ts";
 import { unzip } from "./zip.ts";
 
@@ -34,6 +34,9 @@ const FACES = 0x4120;
 const FACE_MATERIAL = 0x4130;
 const TEX_VERTS = 0x4140;
 const LIGHT = 0x4600;
+const LIGHT_SPOT = 0x4610;
+const LIGHT_OFF = 0x4620;
+const LIGHT_MULTIPLIER = 0x465b;
 const CAMERA = 0x4700;
 
 /** the tiling flags of a map (assimp reads the same two): mirrored, or a decal (not repeated) */
@@ -160,6 +163,7 @@ export function parse3ds(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Arr
   const parts: MeshPart[] = [];
   const skipped: Record<string, number> = {};
   const views: MeshView[] = [];
+  const lights: MeshLight[] = [];
   const count = (kind: string, n = 1): void => {
     if (n > 0) skipped[kind] = (skipped[kind] ?? 0) + n;
   };
@@ -249,12 +253,57 @@ export function parse3ds(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Arr
     return index;
   };
   let plainFaces = 0;
+  /**
+   * A LIGHT chunk as a light, named after its object: its position (three floats, in the file's units, z up), its
+   * colour (a COLOR_F or COLOR_24 child, else white), its multiplier (a factor, 1 when absent), whether it is off
+   * (LIGHT_OFF), and a SPOTLIGHT child (target, hotspot and falloff: the target's three floats, then the inner and the
+   * outer cone in degrees, full angles), which makes it a spot aimed from its position to its target. Null when the
+   * position is cut short.
+   */
+  const lightOf = (name: string, c: { body: number; end: number }): MeshLight | null => {
+    if (c.end - c.body < 12) return null;
+    const f = (at: number): number => dv.getFloat32(at, true);
+    const at: [number, number, number] = [f(c.body), f(c.body + 4), f(c.body + 8)];
+    let color: { r: number; g: number; b: number } | undefined;
+    let multiplier = 1;
+    let off = false;
+    let spot: { target: [number, number, number]; hot: number; fall: number } | undefined;
+    for (const v of chunks(c.body + 12, c.end)) {
+      if ((v.id === COLOR_F || v.id === COLOR_F_GAMMA) && v.end - v.body >= 12 && !color) {
+        color = { r: clamp01(f(v.body)), g: clamp01(f(v.body + 4)), b: clamp01(f(v.body + 8)) };
+      } else if ((v.id === COLOR_24 || v.id === COLOR_24_GAMMA) && v.end - v.body >= 3 && !color) {
+        color = { r: bytes[v.body] / 255, g: bytes[v.body + 1] / 255, b: bytes[v.body + 2] / 255 };
+      } else if (v.id === LIGHT_SPOT && v.end - v.body >= 20) {
+        spot = { target: [f(v.body), f(v.body + 4), f(v.body + 8)], hot: f(v.body + 12), fall: f(v.body + 16) };
+      } else if (v.id === LIGHT_MULTIPLIER && v.end - v.body >= 4) {
+        const m = f(v.body);
+        multiplier = Number.isFinite(m) && m > 0 ? m : 1;
+      } else if (v.id === LIGHT_OFF) off = true;
+    }
+    const toward = spot ? [spot.target[0] - at[0], spot.target[1] - at[1], spot.target[2] - at[2]] : undefined;
+    const aim = toward ? unitOf(toward) : null;
+    const degrees = (v: number): number => (Number.isFinite(v) && v > 0 ? (v * Math.PI) / 180 : 0);
+    const fall = spot ? degrees(spot.fall) : 0;
+    return {
+      kind: spot && aim ? "spot" : "point",
+      name,
+      on: !off,
+      brightness: multiplier,
+      at,
+      ...(spot && aim ? { direction: [aim[0], aim[1], aim[2]] as [number, number, number] } : {}),
+      ...(color ? { color } : {}),
+      ...(spot && aim && fall > 0 ? { spread: fall, beam: Math.min(degrees(spot.hot), fall) } : {}),
+    };
+  };
 
   for (const o of inEditor.filter((c) => c.id === OBJECT)) {
     const { text: name, next } = cstring(o.body, o.end);
     for (const c of chunks(next, o.end)) {
-      if (c.id === LIGHT) count("light");
-      else if (c.id === CAMERA) {
+      if (c.id === LIGHT) {
+        const made = lightOf(name, c);
+        if (made) lights.push(made);
+        else count("light");
+      } else if (c.id === CAMERA) {
         // a camera: its position, target, bank angle and lens, as a view named for its object
         const f = (at: number): number => dv.getFloat32(c.body + 4 * at, true);
         // the position (3 floats), the target (3), the bank angle (1) and the lens (1, optional: 45 degrees without it)
@@ -337,6 +386,7 @@ export function parse3ds(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Arr
     skipped,
     ...(textures.length ? { textures } : {}),
     ...(views.length ? { views: { named: views, model: [] } } : {}),
+    ...(lights.length ? { lights } : {}),
     ...(warnings.length ? { warnings } : {}),
   };
 }

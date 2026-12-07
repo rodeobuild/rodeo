@@ -944,6 +944,16 @@ interface Gltf {
   textures?: { name?: string; source?: number; extensions?: { EXT_texture_webp?: { source?: number } } }[];
   images?: { name?: string; uri?: string; mimeType?: string; bufferView?: number }[];
   extensionsRequired?: string[];
+  extensions?: { KHR_lights_punctual?: { lights?: GltfLight[] } };
+}
+
+/** a KHR_lights_punctual light: declared once at the root, and placed by the nodes that name it */
+interface GltfLight {
+  name?: string;
+  type?: string;
+  color?: number[];
+  intensity?: number;
+  spot?: { innerConeAngle?: number; outerConeAngle?: number };
 }
 
 interface GltfNode {
@@ -958,7 +968,7 @@ interface GltfNode {
   rotation?: number[];
   scale?: number[];
   extras?: unknown;
-  extensions?: { EXT_mesh_gpu_instancing?: { attributes: Record<string, number> } };
+  extensions?: { EXT_mesh_gpu_instancing?: { attributes: Record<string, number> }; KHR_lights_punctual?: { light: number } };
 }
 
 interface GltfPrimitive {
@@ -1173,6 +1183,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
   };
   const warnings: string[] = [];
   const views: MeshView[] = [];
+  const lights: MeshLight[] = [];
 
   // the textures the parts show, made the first time a part uses one (glTF texture index to MeshTexture index)
   const textures: MeshTexture[] = [];
@@ -1286,6 +1297,14 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
       for (let n = 2; views.some((v) => v.name === name); n++) name = `${base} ${n}`;
       const view = viewOf(camera, name, m);
       if (view) views.push(view);
+    }
+    // a KHR_lights_punctual light on the node, in the node's frame, as the parts are (metres, y up)
+    const lightIndex = node.extensions?.KHR_lights_punctual?.light;
+    const lightDef = lightIndex !== undefined ? json.extensions?.KHR_lights_punctual?.lights?.[lightIndex] : undefined;
+    if (lightIndex !== undefined) {
+      const made = lightDef ? punctualLight(lightDef, m, node.name ?? lightDef.name) : null;
+      if (made) lights.push(made);
+      else skip(lightDef ? "light of unknown type" : "missing light");
     }
     if (mesh) {
       const byKey = new Map<string, MeshPart>();
@@ -1416,7 +1435,38 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     skipped,
     ...(textures.length ? { textures } : {}),
     ...(views.length ? { views: { named: views, model: [] } } : {}),
+    ...(lights.length ? { lights } : {}),
     ...(warnings.length ? { warnings: [...new Set(warnings)] } : {}),
+  };
+}
+
+/**
+ * A KHR_lights_punctual light as a MeshLight, placed by `m`, its node's frame (metres, y up, column-major). A point
+ * light's rotation does not matter; a spot and a directional light shine along the node's -z, turned by its rotation
+ * and not its scale. The colour is linear, as the extension says, and is shown in sRGB as base colours are. Brightness
+ * is the intensity when it is 0 to 10 (a factor), else 1: candela and lux are not converted (a rule shared with the
+ * DXF and Rhino readers). A spot's cone is twice each half angle (innerConeAngle, outerConeAngle: radians): `spread` is
+ * the outer cone and `beam` the inner one. Null when the light's type is none of the three.
+ */
+function punctualLight(def: GltfLight, m: number[], name: string | undefined): MeshLight | null {
+  if (def.type !== "point" && def.type !== "spot" && def.type !== "directional") return null;
+  const kind = def.type;
+  const c = def.color && def.color.length >= 3 && def.color.slice(0, 3).every(Number.isFinite) ? def.color : [1, 1, 1];
+  const intensity = def.intensity ?? 1;
+  // the node's -z axis in the frame: minus its third column (column-major: elements 8, 9, 10), not scaled
+  const col = [m[8], m[9], m[10]];
+  const len = Math.hypot(col[0], col[1], col[2]);
+  const outer = def.spot?.outerConeAngle ?? Math.PI / 4;
+  const inner = Math.min(def.spot?.innerConeAngle ?? 0, outer);
+  return {
+    kind,
+    on: true,
+    brightness: intensity > 0 && intensity <= 10 ? intensity : 1,
+    at: [m[12], m[13], m[14]],
+    ...(kind !== "point" && len > 0 ? { direction: [-col[0] / len, -col[1] / len, -col[2] / len] as [number, number, number] } : {}),
+    color: { r: srgb(c[0]), g: srgb(c[1]), b: srgb(c[2]) },
+    ...(kind === "spot" && outer > 0 ? { spread: 2 * outer, beam: 2 * inner } : {}),
+    ...(name ? { name } : {}),
   };
 }
 

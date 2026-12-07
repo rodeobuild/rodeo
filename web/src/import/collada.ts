@@ -10,10 +10,10 @@
 // tristrips and trifans as triangles; lines and linestrips come back as the tree's lines. Each part is one
 // node instance's geometry for one material, coloured by the material's diffuse colour, or textured when
 // the diffuse is a picture (its image read from the package, or embedded as a data: URI). Faces with vertex
-// colours (a COLOR input) are split by colour into parts of their own. Transparency gives a part's opacity. Cameras (instance_camera) come back as views; lights and skeletons are not read.
+// colours (a COLOR input) are split by colour into parts of their own. Transparency gives a part's opacity. Cameras (instance_camera) come back as views. Each instance_light comes back as a light in its node's frame, except an ambient one and one under a component, which are counted (see lightOf); skeletons are not read.
 // The file's unit and up axis come back as `frame`; an X-up file is turned to y up here.
 
-import { placementOf, treeTop, type MeshFile, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import { placementOf, treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
 import { attr, child, childrenNamed, findAll, parseXml, type XmlNode } from "./xml.ts";
 import { unzip } from "./zip.ts";
 
@@ -816,6 +816,40 @@ function transposed(m: number[]): number[] {
   return [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, 0, 0, 0, 1];
 }
 
+
+/**
+ * A library light (a `light` element's technique_common) as a MeshLight, placed by `m`, the frame its node's parts
+ * go in (the file's units, the file's up axis turned), or the reason it is not placed. A point is a point. A spot
+ * and a directional light shine along its node's -z, COLLADA's default. Collada has no brightness, so it is 1.
+ * A spot's falloff_angle is its full cone in degrees: `spread`, with no `beam` (the edge is hard). Ambient lights
+ * have no place in the drawing and are counted as skipped.
+ */
+function lightOf(def: XmlNode, m: number[], name: string | undefined): MeshLight | string {
+  const common = child(def, "technique_common");
+  const kind = (["point", "spot", "directional", "ambient"] as const).find((k) => child(common, k) !== undefined);
+  if (kind === undefined) return "light with no technique";
+  if (kind === "ambient") return "ambient light";
+  const shape = child(common, kind);
+  const c = numbers(child(shape, "color")?.text ?? "");
+  const color = c.length >= 3 && c.slice(0, 3).every(Number.isFinite) ? { r: clamp01(c[0]), g: clamp01(c[1]), b: clamp01(c[2]) } : undefined;
+  // the node's -z axis in the frame: minus the third column of its rotation, which is not scaled
+  const col = [m[2], m[6], m[10]];
+  const len = Math.hypot(col[0], col[1], col[2]);
+  const shine: [number, number, number] | undefined = len > 0 ? [-col[0] / len, -col[1] / len, -col[2] / len] : undefined;
+  const fall = numbers(child(shape, "falloff_angle")?.text ?? "");
+  const light: MeshLight = {
+    kind,
+    on: true,
+    brightness: 1,
+    at: [m[3], m[7], m[11]],
+    ...(kind !== "point" && shine ? { direction: shine } : {}),
+    ...(color ? { color } : {}),
+    ...(kind === "spot" && fall.length > 0 && Number.isFinite(fall[0]) && fall[0] > 0 ? { spread: Math.min(Math.PI, (fall[0] * Math.PI) / 180) } : {}),
+    ...(name ? { name } : {}),
+  };
+  return light;
+}
+
 /**
  * Collada text (.dae): the parts of the visual scene the file names (else its first). Each part is one
  * node instance's geometry for one material, in the file's units (`frame.mm` millimetres each) and
@@ -854,8 +888,9 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
 
   const scene = scenes.get(ref(child(child(root, "scene"), "instance_visual_scene")?.attrs.url) ?? "") ?? [...scenes.values()][0];
   if (!scene) throw new Error("it has no visual scene");
-  const lights = findAll(root, "instance_light").length;
-  if (lights) warnings.push(`${lights} light${lights === 1 ? "" : "s"} not read`);
+  // the library's lights by id, and the lights the visual scene places (each in its node's frame)
+  const lightDefs = byId(findAll(root, "light"));
+  const lights: MeshLight[] = [];
   // lines make the file a tree, as SketchUp's are: the lines sit in the tree's frame beside its parts
   const hasLines = findAll(root, "lines").length + findAll(root, "linestrips").length > 0;
 
@@ -1099,6 +1134,15 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
         if (!controller) note(skipped, "missing controller");
         else if (!skin) note(skipped, child(controller, "morph") ? "morph controller" : "controller with no geometry");
         else instanced(geometries.get(ref(skin.attrs.source) ?? ""), c, mul(m, matrixOf(child(skin, "bind_shape_matrix"))), own, group);
+      } else if (c.name === "instance_light") {
+        const def = lightDefs.get(url);
+        if (building > 0) note(skipped, "light in a component");
+        else if (!def) note(skipped, "missing light");
+        else {
+          const made = lightOf(def, mul(turn, m), nameOf(node) ?? nameOf(def));
+          if (typeof made === "string") note(skipped, made);
+          else lights.push(made);
+        }
       } else if (c.name === "instance_camera") {
         const cam = cameras.get(url);
         const view = cam && building === 0 ? viewOf(cam, own ?? cam.attrs.name ?? "Camera", m) : undefined;
@@ -1162,6 +1206,7 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
     ...(textures.length ? { textures } : {}),
     ...(warnings.length ? { warnings } : {}),
     ...(views.length ? { views: { named: views, model: [] as MeshView[] } } : {}),
+    ...(lights.length ? { lights } : {}),
   };
   if (!tree) return { parts: kept, skipped, frame, ...extra };
   const top: MeshTreeNode = { ...treeTop(kept, instances), ...(lines.length ? { lines } : {}) };

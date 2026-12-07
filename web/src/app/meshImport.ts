@@ -675,7 +675,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   const skipped = { ...model.skipped };
   let lightCount = 0;
   const faces = parts.reduce((n, p) => n + p.length, 0);
-  if (faces === 0 && shapes.length === 0) {
+  if (faces === 0 && shapes.length === 0 && !model.lights?.length) {
     toast(`Nothing to import in ${file.name}${leftOutOf(skipped)}.`, "info");
     fileIn(file, file.name, `nothing to import${leftOutOf(skipped)}`);
     return;
@@ -719,6 +719,13 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
         nameGroup(s, id, base);
         return id;
       };
+      if (faces === 0 && shapes.length === 0) {
+        // a file of lights alone: the lights are what comes in
+        const ids = symbol ? [] : placeMeshLights(s, layerId, model.lights ?? [], placeAt, turnUp, classOf, skipped);
+        if (!ids.length) throw new Error("none of its lights could be placed");
+        lightCount = ids.length;
+        return { count: 0, top: ids.length < 2 ? (ids[0] as string) : outer(ids) };
+      }
       if (shapes.length === 0 && groups.size >= 2) {
         const sets = [...groups].map(([name, g]) => ({
           name,
@@ -825,7 +832,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   const mm = model.frame?.mm ?? 1;
   const faces = treeFaces(tree);
   const loose = treeLines(tree);
-  if (faces === 0 && loose.lines === 0 && loose.points === 0 && loose.shapes === 0) {
+  if (faces === 0 && loose.lines === 0 && loose.points === 0 && loose.shapes === 0 && !model.lights?.length) {
     toast(`Nothing to import in ${file.name}${leftOutOf(model.skipped)}.`, "info");
     fileIn(file, file.name, `nothing to import${leftOutOf(model.skipped)}`);
     return;
@@ -881,6 +888,13 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
           ...(i.tag ? { classIndex: classOf(i.tag) } : {}),
         })),
       });
+      // a file of lights alone (a Collada scene of lamps): the lights are what comes in
+      if (objects === 0) {
+        const ids = placeMeshLights(s, layerId, model.lights ?? [], (p) => [p[0] * mm, p[1] * mm, p[2] * mm], (d) => [d[0], d[1], d[2]], classOf, lightSkips);
+        if (!ids.length) throw new Error("none of its lights could be placed");
+        lights = ids.length;
+        return { id: ids[0] as string, ids, meshes: 0, instances: 0, lines: 0, loci: 0, flat: 0, symbols: [] as number[] };
+      }
       const made = s.addMeshModel(
         layerId,
         { symbols: tree.symbols.map((x) => ({ name: x.name, content: node(x.content) })), top: node(tree.top) },

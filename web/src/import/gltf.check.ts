@@ -453,6 +453,47 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
   check(!!v && near(v.frustum.top, 100) && near(v.frustum.right, 200) && near(v.frustum.near, 100), `its frustum is 100 mm half-height at the near plane, 200 across: ${v?.frustum.top}, ${v?.frustum.right}`);
 }
 
+// KHR_lights_punctual: a spot under a node turned 90 degrees about x and moved (its light is at the child's place in the
+// composed frame, metres y up, and its -z points along +y), a point light (its intensity 5 is the factor), a directional
+// light under no turn (-z), and a light of no known type (counted, not placed). Intensities above 10 are 1; colours are linear
+// and shown in sRGB. A spot's cone is 2 x outerConeAngle (spread) and 2 x innerConeAngle (beam)
+{
+  const doc = {
+    asset: { version: "2.0" },
+    extensionsUsed: ["KHR_lights_punctual"],
+    extensions: {
+      KHR_lights_punctual: {
+        lights: [
+          { type: "point", intensity: 5, name: "P" },
+          { type: "spot", intensity: 30, color: [1, 0, 0], spot: { innerConeAngle: 0.2, outerConeAngle: 0.5 } },
+          { type: "directional", intensity: 2.5, color: [0.5, 0.5, 0.5] },
+          { type: "area" },
+        ],
+      },
+    },
+    nodes: [
+      { name: "Frame", rotation: [Math.SQRT1_2, 0, 0, Math.SQRT1_2], translation: [0, 0, 1], children: [1] },
+      { name: "Spot", translation: [2, 0, 0], extensions: { KHR_lights_punctual: { light: 1 } } },
+      { name: "Bulb", translation: [5, 0, 0], extensions: { KHR_lights_punctual: { light: 0 } } },
+      { name: "Sun", extensions: { KHR_lights_punctual: { light: 2 } } },
+      { name: "Odd", extensions: { KHR_lights_punctual: { light: 3 } } },
+    ],
+    scenes: [{ nodes: [0, 2, 3, 4] }],
+    scene: 0,
+  };
+  const f = parseGltf(enc.encode(JSON.stringify(doc)));
+  const ls = f.lights ?? [];
+  check(ls.length === 3 && f.skipped["light of unknown type"] === 1, `KHR_lights_punctual: three lights placed, one of an unknown type counted (${ls.length} placed)`);
+  const spot = ls.find((l) => l.kind === "spot");
+  check(!!spot && spot.at.every((v, i) => near(v, [2, 0, 1][i])) && spot.direction !== undefined && near(spot.direction[0], 0) && near(spot.direction[1], 1) && near(spot.direction[2], 0), `a spot under a node turned 90 degrees about x is at (2, 0, 1) m, shining along +y: at ${spot?.at}, direction ${spot?.direction}`);
+  check(!!spot && spot.brightness === 1 && near(spot.spread ?? 0, 1) && near(spot.beam ?? 0, 0.4) && near(spot.color?.r ?? 0, 1) && near(spot.color?.g ?? 1, 0), "a spot: intensity 30 is 1 (above 10), spread 2 x 0.5, beam 2 x 0.2, red");
+  const bulb = ls.find((l) => l.kind === "point");
+  check(!!bulb && bulb.brightness === 5 && bulb.direction === undefined && bulb.color !== undefined && near(bulb.at[0], 5) && near(bulb.color?.g ?? 0, 1) && near(bulb.color?.b ?? 0, 1), "a point light: intensity 5 is the factor, at (5, 0, 0), no direction");
+  check(!!bulb && bulb.name === "Bulb" && bulb.color !== undefined && near(bulb.color.r, 1), "a light takes its node's name");
+  const sun = ls.find((l) => l.kind === "directional");
+  check(!!sun && sun.brightness === 2.5 && sun.direction !== undefined && near(sun.direction[2], -1) && near(sun.color?.r ?? 0, 0.7354, 1e-3), `a directional light: intensity 2.5, -z, linear 0.5 shown as sRGB ${sun?.color?.r?.toFixed(4)}`);
+}
+
 // a camera under a turned parent: the view takes the composed world matrix (parent, then child), so a camera
 // tilted by its parent's +90 degrees about x looks up (+z in z up), with its up pointing toward -y
 {
@@ -553,7 +594,7 @@ if (folder) {
       const textured = f.parts.filter((p) => p.texture !== undefined).length;
       const opacity = f.parts.filter((p) => p.opacity !== undefined).length;
       const skipped = Object.entries(f.skipped).map(([k, n]) => `${k} ${n}`).join(", ") || "-";
-      const note = f.views?.named.length ? `${f.views.named.length} camera view(s)` : "-";
+      const note = [f.views?.named.length ? `${f.views.named.length} camera view(s)` : "", f.lights?.length ? `${f.lights.length} light(s)` : ""].filter(Boolean).join(", ") || "-";
       console.log(`${name} | ${f.parts.length} | ${faces} | ${textured} | ${opacity} | ${skipped} | ${f.warnings?.length ?? 0} | ${note}`);
     } catch (e) {
       console.log(`${name} | refused: ${e instanceof Error ? e.message : String(e)}`);

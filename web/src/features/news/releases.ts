@@ -61,6 +61,7 @@ export const RELEASES: readonly Release[] = [
 - PDF text in Japanese fonts keeps its characters, and CMYK colours match the PDF's own colour profile more closely.
 - Metafiles bring their pictures, dashed lines, hatch brushes, gradients and clipping, and their text in its own font, bold and italic. Older .wmf metafiles import too, and so do files written only in EMF+; Export Metafile keeps PNG pictures.
 - Rhino patterned hatches come in with their pattern's lines, and Rhino curves keep their plot weights.
+- glTF, Collada, FBX, 3DS and USD models bring their lights: point lights, spots and directional lights where the model has them, in their colour.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.

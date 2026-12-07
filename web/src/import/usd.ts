@@ -12,9 +12,11 @@
 // by the prim under the default prim that holds them (a layer, as export/usd.ts writes them). The
 // file's metersPerUnit (0.01 when it says nothing, as USD has it) and upAxis (y when it says
 // nothing) come back for the importer to apply. Other files' layers, curves, points and instancers
-// are left out, and counted.
+// are left out, and counted. Lights (UsdLux) come in as lights: a DistantLight as a directional light,
+// a SphereLight as a point light, and any sphere, disk, rect or cylinder light that has a ShapingAPI
+// cone as a spot at its centre. A DomeLight, and an area light with no cone, are counted as left out.
 
-import type { MeshFile, MeshPart, MeshTexture } from "./mesh.ts";
+import type { MeshFile, MeshLight, MeshPart, MeshTexture } from "./mesh.ts";
 import { readCrate } from "./usdc.ts";
 import { unzip } from "./zip.ts";
 
@@ -545,6 +547,8 @@ function primitiveFaces(p: Prim): number[][] | null {
 // ---- the scene ----------------------------------------------------------------------------------
 
 const PRIMITIVES = new Set(["Cube", "Sphere", "Cylinder", "Cone"]);
+/** The UsdLux light types, each read as its MeshLight kind or counted (see lightOf). */
+const LIGHT_TYPES = new Set(["DistantLight", "SphereLight", "DiskLight", "RectLight", "CylinderLight", "DomeLight"]);
 const SKIPPED_TYPES: Readonly<Record<string, string>> = {
   BasisCurves: "curve",
   NurbsCurves: "curve",
@@ -554,6 +558,51 @@ const SKIPPED_TYPES: Readonly<Record<string, string>> = {
   Capsule: "capsule",
   Plane: "plane",
 };
+
+/**
+ * A UsdLux light as a MeshLight at the place its prim's transform `m` gives, or the reason it is
+ * left out. Brightness: inputs:intensity times 2 to the inputs:exposure, taken as the factor when it
+ * is 10 or less (1 otherwise, as the other readers do); a light at 0 is off. A directional light and
+ * a spot shine down the prim's -z, turned by `m` and not scaled. A ShapingAPI cone gives the spot's
+ * spread as twice its half angle (degrees in the file, radians here) and its beam as the spread
+ * less its softness. A colour temperature the light enables is counted, and its inputs:color read instead.
+ */
+function lightOf(p: Prim, m: Mat, skip: (kind: string) => void): MeshLight | string {
+  const num = (name: string, fallback: number): number => {
+    const n = nums(p.attrs.get(name));
+    return n.length >= 1 && Number.isFinite(n[0]) ? n[0] : fallback;
+  };
+  if (p.type === "DomeLight") return "ambient light";
+  const shaped = p.attrs.has("inputs:shaping:cone:angle");
+  if (p.type !== "DistantLight" && !shaped && p.type !== "SphereLight") return "area light";
+  const kind: MeshLight["kind"] = p.type === "DistantLight" ? "directional" : shaped ? "spot" : "point";
+  const v = num("inputs:intensity", 1) * Math.pow(2, num("inputs:exposure", 0));
+  const at = apply(m, 0, 0, 0);
+  const light: MeshLight = {
+    kind,
+    name: p.name,
+    on: v !== 0,
+    brightness: v > 0 && v <= 10 ? v : 1,
+    at,
+  };
+  if (kind !== "point") {
+    const tip = apply(m, 0, 0, -1);
+    const d = [tip[0] - at[0], tip[1] - at[1], tip[2] - at[2]];
+    const len = Math.hypot(d[0], d[1], d[2]);
+    if (!(len > 1e-12)) return "light pointing nowhere";
+    light.direction = [d[0] / len, d[1] / len, d[2] / len];
+  }
+  if (kind === "spot") {
+    const spread = 2 * num("inputs:shaping:cone:angle", 90) * RAD;
+    const soft = Math.min(1, Math.max(0, num("inputs:shaping:cone:softness", 0)));
+    light.spread = spread;
+    light.beam = spread * (1 - soft);
+  }
+  const c = nums(p.attrs.get("inputs:color"));
+  if (c.length >= 3) light.color = { r: c[0], g: c[1], b: c[2] };
+  if (p.attrs.get("inputs:enableColorTemperature") === true) skip("light colour temperature");
+  return light;
+}
 
 function pathOf(v: Value | undefined): string | null {
   if (v && typeof v === "object" && !Array.isArray(v) && "path" in v) return v.path;
@@ -732,6 +781,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
   };
 
   const parts: MeshPart[] = [];
+  const lights: MeshLight[] = [];
   const textures: MeshTexture[] = [];
   const textureOf = new Map<string, number>();
   const skipped: Record<string, number> = {};
@@ -925,7 +975,11 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
       const g = depth === 1 && body.children.length > 0 ? body.name : group;
       const kind = SKIPPED_TYPES[body.type];
       if (kind) skip(kind);
-      else if (PRIMITIVES.has(body.type)) {
+      else if (LIGHT_TYPES.has(body.type)) {
+        const made = lightOf(body, m, skip);
+        if (typeof made === "string") skip(made);
+        else lights.push(g ? { ...made, tag: g } : made);
+      } else if (PRIMITIVES.has(body.type)) {
         const polys = primitiveFaces(body);
         if (polys) addPart(body.name, polys, m, surfaceOf(bound), displayColour(body), g, false);
       } else if (body.type === "Mesh") {
@@ -973,6 +1027,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
     metersPerUnit,
     upAxis: meta.get("upAxis") === "Z" ? "Z" : "Y",
     ...(textures.length > 0 ? { textures } : {}),
+    ...(lights.length > 0 ? { lights } : {}),
   };
 }
 

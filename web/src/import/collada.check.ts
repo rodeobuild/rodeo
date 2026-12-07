@@ -489,6 +489,55 @@ check(!!perspCam && near(perspCam.frustum.top, 500 * Math.tan((20 * Math.PI) / 1
 const plan = cams.find((v) => v.name === "Plan");
 check(!!plan && plan.projection === "parallel" && near(plan.frustum.right, 5000) && near(plan.frustum.top, 3000), "cameras: an orthographic camera's frustum is its magnification in mm");
 
+// lights: a point under a translated node, a spot under a rotated and scaled node, a directional light, and an
+// ambient one (counted, not placed); each light is in its node's frame, its direction turned by the rotation only
+const lightFile = parseCollada(
+  daeDoc({
+    body: `<library_lights>
+<light id="lp" name="LampLight"><technique_common><point><color>1 0.5 0</color></point></technique_common></light>
+<light id="ls"><technique_common><spot><color>0 0 1</color><falloff_angle>60</falloff_angle></spot></technique_common></light>
+<light id="ld"><technique_common><directional><color>1 1 1</color></directional></technique_common></light>
+<light id="la"><technique_common><ambient><color>0.2 0.2 0.2</color></ambient></technique_common></light></library_lights>`,
+    scene: `<node name="Lamp"><translate>10 20 30</translate><instance_light url="#lp"/></node>
+<node name="Spot"><translate>0 0 5</translate><rotate>1 0 0 90</rotate><scale>2 2 2</scale><instance_light url="#ls"/></node>
+<node name="Sun"><instance_light url="#ld"/></node>
+<node name="Fill"><instance_light url="#la"/></node>`,
+  }),
+);
+const lamp = lightFile.lights?.find((l) => l.kind === "point");
+check(lamp?.kind === "point" && sameNumbers(lamp.at, [10, 20, 30], 1e-9) && lamp.direction === undefined, "lights: a point light is at its node's origin, with no direction");
+check(!!lamp && sameNumbers([lamp.color!.r, lamp.color!.g, lamp.color!.b], [1, 0.5, 0], 1e-9) && lamp.brightness === 1 && lamp.on && lamp.name === "Lamp", "lights: colour 1 0.5 0 read, brightness 1 (Collada has none), on, named after its node");
+const spot = lightFile.lights?.find((l) => l.kind === "spot");
+check(!!spot && sameNumbers(spot.at, [0, 0, 5], 1e-9) && sameNumbers(spot.direction ?? [], [0, 1, 0], 1e-9), "lights: a spot under a rotated node shines along the node's -z (rotated 90 about x: +y), at the node's origin");
+check(!!spot && spot.spread !== undefined && near(spot.spread, Math.PI / 3, 1e-9) && spot.beam === undefined, "lights: falloff_angle 60 degrees is the full cone, spread pi/3, no beam");
+const sun = lightFile.lights?.find((l) => l.kind === "directional");
+check(!!sun && sameNumbers(sun.direction ?? [], [0, 0, -1], 1e-9) && sun.spread === undefined, "lights: a directional light with no rotation shines down -z");
+check(lightFile.lights?.length === 3 && lightFile.skipped["ambient light"] === 1, "lights: the ambient light is counted, not placed; three others placed");
+check(!lightFile.warnings?.some((w) => /light/.test(w)), "lights: no 'not read' warning remains for the lights that are read");
+
+// a light under an X-up file's node is turned to y up with the parts (x becomes y), its direction turned the same way
+const xLight = parseCollada(
+  daeDoc({
+    up: "X_UP",
+    body: `<library_lights><light id="l"><technique_common><directional><color>1 1 1</color></directional></technique_common></light></library_lights>`,
+    scene: `<node name="XSun"><translate>10 0 0</translate><instance_light url="#l"/></node>`,
+  }),
+);
+const xs = xLight.lights?.[0];
+check(!!xs && sameNumbers(xs.at, [0, 10, 0], 1e-9) && sameNumbers(xs.direction ?? [], [-1, 0, 0], 1e-9), "lights: in an X-up file the light is turned to y up with its parts (at and direction)");
+
+// lights in a component (an instance_node symbol) are counted: a symbol holds no lights
+const compLight = parseCollada(
+  daeDoc({
+    body: `<library_lights><light id="l"><technique_common><point><color>1 1 1</color></point></technique_common></light></library_lights>
+<library_geometries>${quadGeometry("G", "")}</library_geometries>
+<library_nodes><node id="C" name="Comp"><instance_geometry url="#G"/><instance_light url="#l"/></node></library_nodes>`,
+    scene: `<node name="Top"><translate>1 0 0</translate><instance_light url="#l"/></node>
+<node name="Holder"><instance_node url="#C"/></node>`,
+  }),
+);
+check((compLight.lights?.length ?? 0) === 1 && compLight.skipped["light in a component"] === 1, "lights: a light in a component is counted (skipped), the scene's own is placed");
+
 // morphs and missing geometry are counted, not silently dropped
 const morphFile = parseCollada(
   daeDoc({
@@ -646,7 +695,7 @@ if (samples) {
       const cameras = read.views?.named.length ?? 0;
       const warn = read.warnings?.length ? ` | warnings ${read.warnings.length}` : "";
       console.log(
-        `  ${name} | Collada ${version} | up ${up} | unit ${unit} | parts ${flat.length} | faces ${faces} | textured ${textured} | lines ${lines} | cameras ${cameras} | skipped ${JSON.stringify(read.skipped)}${warn}`,
+        `  ${name} | Collada ${version} | up ${up} | unit ${unit} | parts ${flat.length} | faces ${faces} | textured ${textured} | lines ${lines} | cameras ${cameras} | lights ${read.lights?.length ?? 0} | skipped ${JSON.stringify(read.skipped)}${warn}`,
       );
     } catch (e) {
       // a file with no visual scene (a physics or kinematics sample) has nothing to draw: its refusal is right

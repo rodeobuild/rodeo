@@ -325,6 +325,79 @@ const mirrored = parseFbx(new TextEncoder().encode(asciiFbx(1)));
 const turned = mirrored.parts.find((p) => p.name === "Quad" && p.color?.r === 1);
 check(!!turned && fits(turned.faces[0], reverseCorners(wantRed)), "ASCII: left-handed frame keeps the places and turns the faces round");
 
+// lights: a spot under a model turned 90 degrees about x (its -Y aim becomes -z), a directional light under no turn
+// (aim -Y), a light switched off by CastLight, and an area light (counted). Intensity is a percentage; the cone is in
+// degrees (InnerAngle inside, OuterAngle outside), and the model's translation places the light
+const lightText = `; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7400
+}
+GlobalSettings:  {
+	Version: 1000
+	Properties70:  {
+		P: "UpAxis", "int", "Integer", "",1
+		P: "UpAxisSign", "int", "Integer", "",1
+		P: "FrontAxis", "int", "Integer", "",2
+		P: "FrontAxisSign", "int", "Integer", "",1
+		P: "CoordAxis", "int", "Integer", "",0
+		P: "CoordAxisSign", "int", "Integer", "",1
+	}
+}
+Objects:  {
+	Model: 10, "Model::Spot", "Light" {
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A",5,6,7
+			P: "Lcl Rotation", "Lcl Rotation", "", "A",90,0,0
+		}
+	}
+	NodeAttribute: 11, "NodeAttribute::Spot", "Light" {
+		Properties70:  {
+			P: "LightType", "enum", "", "",2
+			P: "Color", "Color", "", "A",1,0.5,0
+			P: "Intensity", "Number", "", "A",250
+			P: "InnerAngle", "double", "Number", "",20
+			P: "OuterAngle", "double", "Number", "",40
+		}
+	}
+	Model: 12, "Model::Sun", "Light" {
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A",-1,0,0
+		}
+	}
+	NodeAttribute: 13, "NodeAttribute::Sun", "Light" {
+		Properties70:  {
+			P: "LightType", "enum", "", "",1
+			P: "CastLight", "bool", "", "",0
+		}
+	}
+	Model: 14, "Model::Area", "Light" {
+	}
+	NodeAttribute: 15, "NodeAttribute::Area", "Light" {
+		Properties70:  {
+			P: "LightType", "enum", "", "",3
+		}
+	}
+}
+Connections:  {
+	C: "OO",10,0
+	C: "OO",11,10
+	C: "OO",12,0
+	C: "OO",13,12
+	C: "OO",14,0
+	C: "OO",15,14
+}
+`;
+const lightFile = parseFbx(new TextEncoder().encode(lightText));
+const ls = lightFile.lights ?? [];
+const spotL = ls.find((l) => l.kind === "spot");
+check(ls.length === 2 && lightFile.skipped["area light"] === 1, `lights: a spot and a directional read, the area light counted (${ls.length} read)`);
+check(!!spotL && fits(spotL.at, [5, 6, 7]) && !!spotL.direction && fits(spotL.direction, [0, 0, -1]), `lights: a spot at its model's place, aimed along -Y turned by the model's 90 degrees about x (${spotL?.direction})`);
+check(!!spotL && near(spotL.brightness, 2.5, 1e-9) && spotL.color?.r === 1 && near(spotL.color?.g ?? 0, 0.5, 1e-9) && spotL.name === "Spot", "lights: Intensity 250 is 2.5 (a percentage), colour and name read");
+check(!!spotL && near(spotL.spread ?? 0, (40 * Math.PI) / 180, 1e-9) && near(spotL.beam ?? 0, (20 * Math.PI) / 180, 1e-9), "lights: OuterAngle 40 and InnerAngle 20 degrees become spread and beam in radians");
+const sunL = ls.find((l) => l.kind === "directional");
+check(!!sunL && fits(sunL.direction, [0, -1, 0]) && sunL.on === false && fits(sunL.at, [-1, 0, 0]), "lights: a directional light aims along its model's -Y, and CastLight 0 switches it off");
+
 // the RotationOrder counts only with RotationActive set, as Blender reads it: without the flag the turn is XYZ
 const turnedBy = (extra: string): number[] => {
   const text = asciiFbx(-1).replace('P: "Lcl Rotation", "Lcl Rotation", "", "A",0,0,90', `P: "Lcl Rotation", "Lcl Rotation", "", "A",30,40,50${extra}`);
@@ -870,6 +943,17 @@ if (samples) {
     }
     check(direct.length > 0 && agree === total && total > 0, `${rel}: ByVertice Direct UVs read per vertex (${agree} of ${total} vertices, ${direct.length} layers)`);
   }
+  // MotionBuilder's lights: four points (intensity 50, 150 and 200 give 0.5, 1.5 and 2; no intensity is 1) and five spots,
+  // the last aimed 45 degrees down (its model turned -45 about y as well as 90 about x and 180 about z)
+  {
+    const mb = parseFbx(new Uint8Array(readFileSync(join(samples, "7700_ascii/motionbuilder_lights_7700_ascii.fbx"))));
+    const lights = mb.lights ?? [];
+    const kinds = lights.map((l) => l.kind).join(",");
+    const last = lights[8];
+    check(kinds === "point,point,point,point,spot,spot,spot,spot,spot", `7700_ascii/motionbuilder_lights_7700_ascii.fbx: four points and five spots read (${kinds})`);
+    check(near(lights[1]?.brightness ?? 0, 0.5) && near(lights[2]?.brightness ?? 0, 1.5) && near(lights[3]?.brightness ?? 0, 2) && near(lights[0]?.brightness ?? 0, 1), "motionbuilder lights: intensities 50, 150, 200 and none are 0.5, 1.5, 2 and 1");
+    check(!!last && fits3([last.at[0], last.at[1], last.at[2]], [100, 0, 100]) && !!last.direction && near(last.direction[0], -Math.SQRT1_2, 1e-4) && near(last.direction[2], -Math.SQRT1_2, 1e-4), `motionbuilder SpotLook: at (100, 0, 100), aimed (-1, 0, -1)/root 2 (${last?.direction})`);
+  }
   const files: string[] = [];
   const walk = (dir: string): void => {
     for (const e of readdirSync(dir).sort()) {
@@ -896,6 +980,7 @@ if (samples) {
         mesh.parts.filter((p) => p.opacity !== undefined).length && `transparent ${mesh.parts.filter((p) => p.opacity !== undefined).length}`,
         mesh.textures?.length && `textures ${mesh.textures.length}`,
         mesh.parts.filter((p) => p.tag === HIDDEN_TAG).length && `hidden ${mesh.parts.filter((p) => p.tag === HIDDEN_TAG).length}`,
+        mesh.lights?.length && `lights ${mesh.lights.length} (${mesh.lights.map((l) => l.kind).join(", ")})`,
       ].filter(Boolean).join(", ");
       console.log(`row ${name} | ${version} ${binary ? "binary" : "ASCII"} | parts ${mesh.parts.length} faces ${faces} | skipped ${skipped} | objects ${records.length}${seeing ? ` | ${seeing}` : ""}`);
       if (mesh.tree) console.log(`row ${name} | symbols ${mesh.tree.symbols.length}`);

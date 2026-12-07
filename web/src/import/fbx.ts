@@ -9,7 +9,7 @@
 // turned round. NURBS curves and Line geometry come in as the tree's lines, placed as the parts of their
 // model are, and a curve or surface that does not fit is counted and left out. A polygon's material comes in with its diffuse colour and opacity, and its diffuse texture
 // comes in too when the file embeds the picture (PNG or JPEG), with the polygon's texture coordinates.
-// Cameras, lights, normals, edges, deformers and animation are ignored, a model's own Visibility (or
+// A Light node attribute on a model comes in as a light (see lightOf); cameras, normals, edges, deformers and animation are ignored, a model's own Visibility (or
 // FBX 6's Hidden) hides its parts, and each model inherits its parent's transform by its InheritType (Normal
 // as a whole, or the componentwise and ignore-parent-scale modes, as ufbx places them). FBX 6 keeps a mesh in
 // its Model and its properties in Properties60; both read here. Models that
@@ -19,7 +19,7 @@
 // hold, models in it that repeat more often than it does placing symbols of their own. It reads what
 // export/fbx.ts writes.
 
-import { placementOf, treeTop, type MeshFile, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
+import { placementOf, treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
 import { inflate } from "../export/flate.ts";
 import { tessellateNurbsCurve, tessellateNurbsSurface, type Polyline } from "./fbxNurbs.ts";
 
@@ -697,6 +697,8 @@ function meshesOf(top: Node[]): MeshFile {
   const parents = new Map<string, string>();
   const geometry = new Map<string, string[]>();
   const materials = new Map<string, string[]>();
+  // each model's node attributes (its lights, cameras and the like)
+  const attributes = new Map<string, string[]>();
   const add = (m: Map<string, string[]>, k: string, v: string): void => {
     const list = m.get(k);
     if (list) list.push(v);
@@ -720,6 +722,7 @@ function meshesOf(top: Node[]): MeshFile {
     else if (kind === "Material") add(materials, parent, child);
     else if (kind === "Video" && byId.get(parent)?.name === "Texture" && !videoOf.has(parent)) videoOf.set(parent, child);
     else if (kind === "Model" && byId.get(parent)?.name === "Model" && !parents.has(child)) parents.set(child, parent);
+    else if (kind === "NodeAttribute" && byId.get(parent)?.name === "Model") add(attributes, parent, child);
   }
   // FBX 6 keeps a mesh in its Model: the model is its own geometry
   for (const m of objects) if (m.name === "Model" && holdsMesh(m)) add(geometry, idOf(m), idOf(m));
@@ -745,12 +748,15 @@ function meshesOf(top: Node[]): MeshFile {
   // whether any part is hidden in the file, which makes the hidden tag's class
   let anyHidden = false;
   // the textures and the hidden class the file's parts need, when it has any
-  const extras = (): Pick<MeshFile, "textures" | "hiddenTags"> => ({
+  const extras = (): Pick<MeshFile, "textures" | "hiddenTags" | "lights"> => ({
     ...(textures.length ? { textures } : {}),
     ...(anyHidden ? { hiddenTags: [HIDDEN_TAG] } : {}),
+    ...(lights.length ? { lights } : {}),
   });
   // a material's texture, when its diffuse texture carries its picture (Video Content): an index into `textures`
   const textures: MeshTexture[] = [];
+  // the lights the models hold, in the frame the parts are (readModel), and the count of those that are not read
+  const lights: MeshLight[] = [];
   const textureIndex = new Map<string, number | null>();
   const textureOf = (materialId: string): number | undefined => {
     const known = textureIndex.get(materialId);
@@ -836,9 +842,25 @@ function meshesOf(top: Node[]): MeshFile {
   }
 
   // one model's geometry as parts in `out`, placed by `place` (the file's numbers in), its rows `turn`ing it out
-  const readModel = (m: Node, place: M4, turn: readonly V3[], name: string, out: MeshPart[], lineOut: MeshLine[]): void => {
+  const readModel = (m: Node, frame: M4, turn: readonly V3[], name: string, out: MeshPart[], lineOut: MeshLine[], lightOut: MeshLight[] | null): void => {
     const id = idOf(m);
     const hidden = hiddenModel(m);
+    // the model's lights, placed by its own frame (no geometric offset: that belongs to the mesh)
+    for (const aid of attributes.get(id) ?? []) {
+      const attr = byId.get(aid);
+      if (!attr || classOf(attr) !== "Light") continue;
+      if (!lightOut) {
+        skip("light in a component");
+        continue;
+      }
+      const made = lightOf(attr, frame, turn, name, !hidden);
+      if (typeof made === "string") skip(made);
+      else {
+        if (hidden) anyHidden = true;
+        lightOut.push(made);
+      }
+    }
+    const place = mul4(frame, geometricOf(m));
     // a mirrored placement (negative scale) and a left-handed frame each turn the faces round; both together cancel
     const flip = det3(place) * handed < 0;
     const A = applyRows(turn, place);
@@ -1005,7 +1027,7 @@ function meshesOf(top: Node[]): MeshFile {
   const tree = anyCurve || [...repeats.values()].some((n) => n >= 2);
 
   if (!tree) {
-    for (const m of models) readModel(m, mul4(worldOf(idOf(m), 0), geometricOf(m)), rows, nameOf(m), parts, []);
+    for (const m of models) readModel(m, worldOf(idOf(m), 0), rows, nameOf(m), parts, [], lights);
     return { parts, skipped, frame, ...extras() };
   }
 
@@ -1047,7 +1069,7 @@ function meshesOf(top: Node[]): MeshFile {
     const base = worldOf(idOf(m), 0);
     const baseInverse = invAffine(base);
     const fill = (n: Node, frame: M4, ownName: string, depth: number): void => {
-      readModel(n, mul4(frame, geometricOf(n)), zRows, ownName, content.parts, lines);
+      readModel(n, frame, zRows, ownName, content.parts, lines, null);
       if (depth >= MAX_DEPTH) return;
       for (const c of under.get(idOf(n)) ?? []) {
         const at = baseInverse ? mul4(baseInverse, worldOf(idOf(c), 0)) : mul4(frame, localOf(c));
@@ -1069,12 +1091,51 @@ function meshesOf(top: Node[]): MeshFile {
       instances.push(instanceOf(m, symbolFor(m, sig), worldOf(idOf(m), 0)));
       return;
     }
-    readModel(m, mul4(worldOf(idOf(m), 0), geometricOf(m)), zRows, nameOf(m), parts, topLines);
+    readModel(m, worldOf(idOf(m), 0), zRows, nameOf(m), parts, topLines, lights);
     if (depth < MAX_DEPTH) for (const k of under.get(idOf(m)) ?? []) visit(k, depth + 1);
   };
   for (const m of under.get("") ?? []) visit(m, 0);
   const topNode: MeshTreeNode = { ...treeTop(parts.filter((p) => p.faces.length > 0), instances), ...(topLines.length ? { lines: topLines } : {}) };
   return { parts: [], skipped, frame: { mm: frame.mm, yUp: false }, tree: { symbols, top: topNode }, ...extras() };
+}
+
+/**
+ * A Light node attribute as a light in the frame its model is placed in (`frame`, the file's numbers) and turned by
+ * `turn` into the output frame. LightType 0 is a point, 1 a directional and 2 a spot; 3 (area) and other types are
+ * not read, and their reason is returned. The light's position is its model's origin. It shines along its model's
+ * local -Y, which is where ufbx (and the FBX lights of Maya and MotionBuilder) aim a light, turned by the model's
+ * rotation and not its scale. Intensity is a percentage (100 is 1). A spot's cone comes from HotSpot or InnerAngle
+ * (the inner cone) and from Cone angle, ConeAngle or OuterAngle (the outer one), in degrees, each full: `beam` and
+ * `spread`. CastLight 0 switches the light off. A light in a hidden model is hidden with its model.
+ */
+function lightOf(attr: Node, frame: M4, turn: readonly V3[], name: string, visible: boolean): MeshLight | string {
+  const p = props70(attr);
+  const type = integer(p, "LightType", 0);
+  const kind = type === 0 ? "point" : type === 1 ? "directional" : type === 2 ? "spot" : null;
+  if (!kind) return type === 3 ? "area light" : "light of unknown type";
+  const c = vec(p, "Color", [1, 1, 1]);
+  const col = [frame[1], frame[5], frame[9]];
+  const len = Math.hypot(col[0], col[1], col[2]);
+  // local -Y in the file's numbers, unscaled, then turned by the rows
+  const down: V3 = len > 0 ? [-col[0] / len, -col[1] / len, -col[2] / len] : [0, -1, 0];
+  const dir = (turn as V3[]).map((r) => dot(r, down)) as V3;
+  const at = applyRows(turn, frame);
+  const intensity = Math.max(0, scalar(p, "Intensity", 100) / 100);
+  const degrees = (v: number): number => (Number.isFinite(v) && v > 0 ? (v * Math.PI) / 180 : 0);
+  const inner = degrees(scalar(p, "InnerAngle", scalar(p, "HotSpot", 0)));
+  const outer = degrees(scalar(p, "OuterAngle", scalar(p, "ConeAngle", scalar(p, "Cone angle", 0))));
+  const cast = integer(p, "CastLight", 1) !== 0;
+  return {
+    kind,
+    name,
+    on: cast && visible,
+    brightness: intensity,
+    at: [at[3], at[7], at[11]],
+    ...(kind !== "point" && len > 0 ? { direction: dir } : {}),
+    color: { r: clamp01(c[0]), g: clamp01(c[1]), b: clamp01(c[2]) },
+    ...(kind === "spot" && outer > 0 ? { spread: outer, beam: Math.min(inner, outer) } : {}),
+    ...(!visible ? { tag: HIDDEN_TAG } : {}),
+  };
 }
 
 /** A matrix as text that tells the same placements apart, to a part in a billion. */

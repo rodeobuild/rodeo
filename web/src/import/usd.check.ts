@@ -765,6 +765,135 @@ if (pxrPython) {
   }
 }
 
+// ---- lights (UsdLux) ---------------------------------------------------------------------------
+// A DistantLight is directional, a SphereLight a point light, and a light with a ShapingAPI cone a
+// spot (a sphere, disk, rect or cylinder). Positions and directions go through the transforms of
+// the prims they sit under, turned and not scaled; the brightness is the intensity times 2 to the
+// exposure, taken as the factor when 10 or less. A DomeLight and a cone-less disk are counted.
+const LIGHT_LAYER = `#usda 1.0
+(
+    defaultPrim = "World"
+    upAxis = "Y"
+    metersPerUnit = 1
+)
+
+def Xform "World"
+{
+    def Xform "Turned"
+    {
+        double3 xformOp:translate = (100, 0, 0)
+        float xformOp:rotateX = 90
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateX"]
+
+        def DistantLight "Sun"
+        {
+            float inputs:intensity = 5
+        }
+
+        def SphereLight "Bulb"
+        {
+            double3 xformOp:translate = (0, 0, 10)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            color3f inputs:color = (1, 0.5, 0)
+        }
+    }
+
+    def Xform "Scaled"
+    {
+        double3 xformOp:scale = (3, 3, 3)
+        uniform token[] xformOpOrder = ["xformOp:scale"]
+
+        def DistantLight "Scaled_sun"
+        {
+        }
+
+        def SphereLight "Pin"
+        {
+            double3 xformOp:translate = (1, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def SphereLight "Spot" (
+        prepend apiSchemas = ["ShapingAPI"]
+    )
+    {
+        float inputs:intensity = 4
+        float inputs:exposure = 1
+        float inputs:shaping:cone:angle = 30
+        float inputs:shaping:cone:softness = 0.25
+        color3f inputs:color = (1, 0.5, 0)
+    }
+
+    def SphereLight "Bright"
+    {
+        float inputs:intensity = 20
+    }
+
+    def SphereLight "Off"
+    {
+        float inputs:intensity = 0
+    }
+
+    def DiskLight "Cone"
+    {
+        float inputs:shaping:cone:angle = 45
+    }
+
+    def DomeLight "Sky"
+    {
+    }
+
+    def DiskLight "Plain"
+    {
+    }
+
+    def DistantLight "Hidden"
+    {
+        token visibility = "invisible"
+    }
+}
+`;
+const lightLayer = parseUsda(LIGHT_LAYER);
+const lightNamed = (name: string) => lightLayer.lights?.find((l) => l.name === name);
+const lightsOf = lightLayer.lights ?? [];
+check(lightsOf.length === 8, `eight lights read, the dome, the cone-less disk and the hidden light left out: ${lightsOf.map((l) => l.name).join()}`);
+check(lightLayer.skipped["ambient light"] === 1 && lightLayer.skipped["area light"] === 1, `the dome counted as ambient, the plain disk as an area light: ${JSON.stringify(lightLayer.skipped)}`);
+const sun = lightNamed("Sun");
+// Turned moves 100 along x after turning 90 about x: the distant light's -z turns to +y
+check(sun?.kind === "directional" && !!sun.direction && near(sun.at[0], 100) && near(sun.direction[1], 1) && near(sun.direction[2], 0), `a distant light turned by its parent: at (${sun?.at.join()}), direction (${sun?.direction?.join()})`);
+check(sun?.brightness === 5 && sun.on, "intensity 5 is the factor (10 or less)");
+const bulb = lightNamed("Bulb");
+// the sphere light 10 along the turned z: y goes to -10
+check(bulb?.kind === "point" && near(bulb.at[0], 100) && near(bulb.at[1], -10) && near(bulb.at[2], 0), `a point light under the turned and moved prim: (${bulb?.at.join()})`);
+check(!!bulb?.color && near(bulb.color.r, 1) && near(bulb.color.g, 0.5) && near(bulb.color.b, 0), "its colour as the file gives it");
+const scaledSun = lightNamed("Scaled_sun");
+check(!!scaledSun?.direction && near(scaledSun.direction[2], -1) && near(Math.hypot(...scaledSun.direction), 1), "a distant light under a scale 3 keeps its direction unit length");
+check(near(lightNamed("Pin")?.at[0] ?? 0, 3), "a point 1 along x under a scale 3 lands at 3");
+const spot = lightNamed("Spot");
+// a 30 degree half angle is a 60 degree spread (pi/3); its softness 0.25 leaves a beam of three quarters of it
+check(spot?.kind === "spot" && near(spot.spread ?? 0, Math.PI / 3, 1e-9) && near(spot.beam ?? 0, (Math.PI / 3) * 0.75, 1e-9), `a ShapingAPI cone: spread ${spot?.spread}, beam ${spot?.beam}`);
+check(!!spot?.direction && near(spot.direction[2], -1) && spot.brightness === 8, `intensity 4 times 2 to the exposure 1 gives 8 (brightness ${spot?.brightness})`);
+check(lightNamed("Bright")?.brightness === 1, "intensity 20 is not a factor: 1");
+check(lightNamed("Off")?.on === false, "intensity 0 is a light switched off");
+const cone = lightNamed("Cone");
+check(cone?.kind === "spot" && near(cone.spread ?? 0, Math.PI / 2, 1e-9) && near(cone.beam ?? 0, Math.PI / 2, 1e-9), "a disk light with a cone is a spot at its centre, softness 0 keeping the full beam");
+// the same layer as binary, written by USD itself when USD_PXR_PYTHON is set
+if (pxrPython) {
+  const dir = mkdtempSync(join(tmpdir(), "usd-lights-"));
+  try {
+    const script = join(dir, "export.py");
+    writeFileSync(script, "import sys\nfrom pxr import Usd\nUsd.Stage.Open(sys.argv[1]).Export(sys.argv[2])\n");
+    writeFileSync(join(dir, "lights.usda"), LIGHT_LAYER);
+    execFileSync(pxrPython, ["-I", script, join(dir, "lights.usda"), join(dir, "lights.usdc")], { stdio: "ignore" });
+    const crate = parseUsd(new Uint8Array(readFileSync(join(dir, "lights.usdc"))));
+    const same = JSON.stringify(crate.lights) === JSON.stringify(lightsOf);
+    check(same && crate.skipped["ambient light"] === 1, "the same lights from binary USD that pxr writes");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // ---- a folder of real files: USD_SAMPLES=/path npx tsx src/import/usd.check.ts --------------------
 // Walks the folder for .usd, .usda, .usdc and .usdz files and prints a row for each: what it reads
 // and what it leaves out. A file that is refused counts as a failure.
@@ -788,7 +917,7 @@ if (samples) {
       const textured = file.parts.filter((p) => p.texture !== undefined).length;
       const opaque = file.parts.filter((p) => p.opacity !== undefined).length;
       const head = bytes.subarray(0, 8).toString("latin1").replace(/\0/g, "");
-      console.log(`row ${name}: ${head.startsWith("PK") ? "usdz" : head.startsWith("PXR-USDC") ? `crate ${bytes[8]}.${bytes[9]}.${bytes[10]}` : "text"}; ${file.parts.length} parts, ${faces} faces, ${textured} textured, ${opaque} with opacity, ${file.textures?.length ?? 0} images; left out ${JSON.stringify(file.skipped)}`);
+      console.log(`row ${name}: ${head.startsWith("PK") ? "usdz" : head.startsWith("PXR-USDC") ? `crate ${bytes[8]}.${bytes[9]}.${bytes[10]}` : "text"}; ${file.parts.length} parts, ${faces} faces, ${textured} textured, ${opaque} with opacity, ${file.textures?.length ?? 0} images, ${file.lights?.length ?? 0} lights; left out ${JSON.stringify(file.skipped)}`);
       check(file.parts.length > 0 || Object.keys(file.skipped).length > 0, `${name} reads`);
     } catch (err) {
       check(false, `${name}: ${String(err).slice(0, 200)}`);
