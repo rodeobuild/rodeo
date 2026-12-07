@@ -378,8 +378,9 @@ const TCB_2D = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", o
   check(pEnts.length === 3 && pEnts[2].shape.kind === "point", "a point string gives one point per point");
   check(pEnts.length === 3 && pEnts[0].shape.kind === "point" && near2(pEnts[0].shape.at, 0, -1), "a point after the cell is drawn without the cell's frame");
 
-  // skipped: the dimension, the tag is ignored, the shared cell defn counted
-  check(d.skipped["type 33"] === 1 && d.skipped["type 34"] === 1, `dimension and shared cell counted by type (got ${JSON.stringify(d.skipped)})`);
+  // skipped: the dimension is counted; the tag is ignored; a shared cell definition is not skipped, its
+  // elements are drawn through its instances (and it draws nothing where it sits)
+  check(d.skipped["type 33"] === 1 && d.skipped["type 34"] === undefined, `dimension counted, shared cell definition not (got ${JSON.stringify(d.skipped)})`);
   check(!("type 37" in d.skipped), "a tag is not counted as skipped (it draws nothing)");
 }
 
@@ -730,6 +731,26 @@ const CUBIC_POLES = [[0, 0], [1000, 3000], [2000, -1000], [3000, 2000], [4000, 0
   check(entitiesOf(short, "B-SPLINE CURVE").length === 0 && short.skipped["B-spline curve (pole count disagrees with the header)"] === 1, "a curve whose pole count disagrees with its header is counted as skipped");
   const closedKnots = parseDgn(file(TCB_2D, bsplineHeader(0x02 | 0x80, CUBIC_POLES, 1, { level: 6 }), knotElement([0.5], { level: 6 }), poleElement(CUBIC_POLES, { level: 6 })));
   check(entitiesOf(closedKnots, "B-SPLINE CURVE").length === 0 && closedKnots.skipped["B-spline curve (closed non-uniform curve (not read))"] === 1, "a closed curve with stored knots is counted as not read");
+}
+
+// ---- surface and solid headers (18, 19): the header draws nothing, its boundary elements draw as usual ----
+
+{
+  const TCB3 = tcb({ dim: 3, subs: 10, uorPerSub: 100, master: "m", sub: "mm", origin: [0, 0, 0] });
+  // a solid header: 90 bytes, totlength at 36 (words after byte 38), numelems at 38, surface type at 40, boundary count at 41
+  const kids = [line([0, 0, 0], [1000, 0, 0], 3, { level: 10, complex: true }), line([0, 0, 0], [0, 1000, 0], 3, { level: 10, complex: true })];
+  const kidBytes = kids.reduce((n, k) => n + k.length, 0);
+  const solid = element(19, 90, { level: 10 }, (b) => {
+    w16(b, 36, (90 - 38 + kidBytes) / 2);
+    w16(b, 38, kids.length);
+    b[40] = 0;
+    b[41] = 0;
+  });
+  const d = parseDgn(file(TCB3, solid, ...kids));
+  check(d.skipped["type 19"] === undefined, "a solid header (19) is not counted as skipped");
+  check(entitiesOf(d, "LINE").length === 2, `a solid's boundary elements are drawn as ordinary elements (got ${entitiesOf(d, "LINE").length})`);
+  const deleted = parseDgn(file(TCB3, element(19, 90, { level: 10, deleted: true }, (b) => { w16(b, 36, (90 - 38 + kidBytes) / 2); w16(b, 38, 2); }), ...kids.map((k) => { const c = k.slice(); c[1] |= 0x80; return c; })));
+  check(entitiesOf(deleted, "LINE").length === 0, "a deleted solid header and its boundary elements draw nothing");
 }
 
 // ---- real files, when a folder is given ----------------------------------------------------------

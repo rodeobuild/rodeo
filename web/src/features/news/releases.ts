@@ -137,6 +137,7 @@ export const RELEASES: readonly Release[] = [
 - IFC export gives a wall with a style of several layers one material layer for each, in order and in place across the wall, as Vectorworks' own IFC does; flat slabs keep their layers too.
 - Multilines in DWG and DXF files are drawn from their multiline style: each line in its own colour and line type, with the style's fill, joints and end caps.
 - MicroStation V7 B-spline curves are drawn as their curves, open and closed, plain and rational, where before only their control points were.
+- MicroStation V7 shared cells are drawn wherever the file places them, B-spline surfaces come in as 3D surfaces, and 3D solids show their outlines, where before all three were left out.
 - PDF, DWF and DGN underlays in DWG files come in as their clip outline and name their file, as DXF files' do, and DXF files' DWF and DGN underlays do too.
 - PDF pictures in CMYK, including CMYK JPEGs, in Lab colours and at 16 bits come in, where before they were left out, and pictures and soft masks whose Decode array inverts them come in the right way round.
 - Ovals drawn with Vectorworks' Oval tool show in plan, on their own and inside symbols and plug-in objects such as plants, and move, turn and mirror as rectangles do; the shapes of a symbol placed inside another symbol keep their own fill.

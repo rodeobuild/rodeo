@@ -16,6 +16,8 @@ import type { DxfDrawing, DxfEntity, DxfLineType, DxfMesh, DxfShape, DxfStyle } 
 import { isCompoundFile, readCompoundFile } from "./cfb.ts";
 import { attachmentsOf, meshViewsOf, scan, tcbViewsOf, u16, vax32, vaxDouble, viewNamesOf, type Element } from "./dgnViews.ts";
 import { readBsplineCurve, sampleBspline, type BsplineKids } from "./dgnCurves.ts";
+import { SHARED_DEFINITION, SHARED_INSTANCE, sharedDefinitionEnd, sharedName, sharedPlacement } from "./dgnCells.ts";
+import { readBsplineSurface, sampleSurface, surfaceChainEnd } from "./dgnSurfaces.ts";
 
 /** The 256 colours of MicroStation's default colour table, 0xRRGGBB (GDAL's abyDefaultPCT, MIT/X). */
 const DEFAULT_COLORS: readonly number[] = [
@@ -609,54 +611,144 @@ export function parseDgn(bytes: Uint8Array): DxfDrawing {
     curveKids.set(header.at, { pole, knot, weight });
     for (const m of members) chained.add(m.at);
   }
-  let cells: Frame[] = [];
-  for (const el of elements) {
-    if (el.deleted) continue;
-    cells = cells.filter((c) => c.end > el.at);
-    if (chained.has(el.at)) continue;
-    if (el.type === 27) {
-      // a B-spline curve: sampled through its poles and weights, and drawn as a polyline in plan
-      const kids = curveKids.get(el.at);
-      if (!kids) {
-        d.skip("B-spline curve (no pole element)");
-        continue;
-      }
-      try {
-        const curve = readBsplineCurve(bytes, el, kids, tcb.dimension);
-        if (typeof curve === "string") {
-          d.skip(`B-spline curve (${curve})`);
+  // a B-spline surface header (24) is followed by its chain (boundaries, knots, pole rows and weights),
+  // all covered by the header's descriptor. The header is drawn as a mesh; its chain is passed over.
+  const surfaceKids = new Map<number, Element[]>();
+  for (let i = 0; i < elements.length; i++) {
+    const header = elements[i];
+    if (header.type !== 24) continue;
+    const end = surfaceChainEnd(bytes, header);
+    const kids: Element[] = [];
+    for (let j = i + 1; j < elements.length && elements[j].at < end; j++) {
+      kids.push(elements[j]);
+      chained.add(elements[j].at);
+    }
+    surfaceKids.set(header.at, kids);
+  }
+  // a shared cell definition (34) holds its elements once: they are drawn where each instance (35) places
+  // them, so they are owned by the definition and passed over where they sit (dgnCells.ts)
+  const sharedDefs = new Map<string, Element[]>();
+  const owned = new Set<number>();
+  for (let i = 0; i < elements.length; i++) {
+    const el = elements[i];
+    if (el.type !== SHARED_DEFINITION || el.deleted) continue;
+    const end = sharedDefinitionEnd(bytes, el);
+    const kids: Element[] = [];
+    for (let j = i + 1; j < elements.length && elements[j].at < end; j++) {
+      kids.push(elements[j]);
+      owned.add(elements[j].at);
+    }
+    const name = sharedName(bytes, el);
+    if (!sharedDefs.has(name)) sharedDefs.set(name, kids);
+  }
+  /**
+   * Draws a run of elements in order, with the cell frames they sit in. The top level passes the file's
+   * elements (skipping what a definition owns); an instance draws its definition's elements in a frame
+   * of its own, so its definition's cells, curves and instances nest the same way.
+   */
+  const drawSequence = (list: readonly Element[], start: readonly Frame[], depth: number, top: boolean): void => {
+    let cells: Frame[] = [...start];
+    for (const el of list) {
+      if (el.deleted) continue;
+      cells = cells.filter((c) => c.end > el.at);
+      if (chained.has(el.at)) continue;
+      if (top && owned.has(el.at)) continue;
+      if (el.type === SHARED_DEFINITION) continue;
+      if (el.type === 24) {
+        // a B-spline surface: sampled through its control net and weights, and drawn as a mesh of quads
+        const kids = surfaceKids.get(el.at) ?? [];
+        const surface = readBsplineSurface(bytes, el, kids, tcb.dimension);
+        if (typeof surface === "string") {
+          d.skip(`B-spline surface (${surface})`);
           continue;
         }
-        const world = sampleBspline(curve).map((r) => d.master(cells, r[0], r[1], r[2] ?? 0));
-        d.push(el, { kind: "polyline", points: world.map((p) => ({ x: p[0], y: p[1] })), closed: curve.closed }, "B-SPLINE CURVE");
+        try {
+          const spans = (surface.poles[0].length - surface.degreeU) * (surface.poles.length - surface.degreeV);
+          const grid = sampleSurface(surface, spans > 100 ? 2 : 4);
+          const world = grid.map((row) => row.map((p) => d.master(cells, p[0], p[1], p[2])));
+          const faces: number[][] = [];
+          for (let r = 0; r + 1 < world.length; r++) {
+            for (let c = 0; c + 1 < world[r].length; c++) {
+              const quad = [world[r][c], world[r][c + 1], world[r + 1][c + 1], world[r + 1][c]];
+              faces.push(quad.flatMap((q) => [q[0], q[1], q[2]]));
+            }
+          }
+          if (faces.length) d.meshes.push({ type: "B-SPLINE SURFACE", layer: layerOf(el.level), style: d.styleOf(el), faces });
+        } catch {
+          d.skip("type 24 (damaged)");
+        }
+        continue;
+      }
+      if (el.type === SHARED_INSTANCE) {
+        const placed = sharedPlacement(bytes, el, tcb.dimension);
+        const kids = sharedDefs.get(placed.name);
+        if (!kids) {
+          d.skip("shared cell (no definition)");
+          continue;
+        }
+        if (depth >= 8) {
+          d.skip("shared cell (nested too deep)");
+          continue;
+        }
+        // a singular matrix would flatten the cell to a point, so it is taken as the identity (as a cell's is)
+        const det = placed.m[0] * placed.m[4] - placed.m[1] * placed.m[3];
+        const m = Math.abs(det) < 1e-9 ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : [...placed.m];
+        const frame: Frame = {
+          m,
+          o: [...placed.o],
+          scale: Math.sqrt(Math.abs(m[0] * m[4] - m[1] * m[3])),
+          angle: Math.atan2(m[3], m[0]),
+          end: Infinity,
+        };
+        drawSequence(kids, [...cells, frame], depth + 1, false);
+        continue;
+      }
+      if (el.type === 27) {
+        // a B-spline curve: sampled through its poles and weights, and drawn as a polyline in plan
+        const kids = curveKids.get(el.at);
+        if (!kids) {
+          d.skip("B-spline curve (no pole element)");
+          continue;
+        }
+        try {
+          const curve = readBsplineCurve(bytes, el, kids, tcb.dimension);
+          if (typeof curve === "string") {
+            d.skip(`B-spline curve (${curve})`);
+            continue;
+          }
+          const world = sampleBspline(curve).map((r) => d.master(cells, r[0], r[1], r[2] ?? 0));
+          d.push(el, { kind: "polyline", points: world.map((p) => ({ x: p[0], y: p[1] })), closed: curve.closed }, "B-SPLINE CURVE");
+        } catch {
+          d.skip("type 27 (damaged)");
+        }
+        continue;
+      }
+      if (el.type === 2) {
+        // a cell header: its elements follow, in its frame; the header itself draws nothing
+        if (tcb.dimension === 3 && el.end - el.at < 124) {
+          d.skip("type 2 (short)");
+          continue;
+        }
+        if (tcb.dimension === 2 && el.end - el.at < 92) {
+          d.skip("type 2 (short)");
+          continue;
+        }
+        cells.push(cellFrame(bytes, el, tcb.dimension));
+        continue;
+      }
+      // the types that draw nothing: the TCB, the digitizer setup, level symbology, group data,
+      // cell libraries, complex headers (their parts are drawn), text nodes (their texts are drawn),
+      // surface and solid headers (their boundary elements follow as ordinary elements, see dgnSurfaces.ts's
+      // notes and the ledger), tags and application elements
+      if ([0, 1, 5, 7, 8, 9, 10, 12, 14, 18, 19, 37, 66].includes(el.type)) continue;
+      try {
+        drawElement(d, bytes, el, cells, tcb.dimension);
       } catch {
-        d.skip("type 27 (damaged)");
+        d.skip(`type ${el.type} (damaged)`);
       }
-      continue;
     }
-    if (el.type === 2) {
-      // a cell header: its elements follow, in its frame; the header itself draws nothing
-      if (tcb.dimension === 3 && el.end - el.at < 124) {
-        d.skip("type 2 (short)");
-        continue;
-      }
-      if (tcb.dimension === 2 && el.end - el.at < 92) {
-        d.skip("type 2 (short)");
-        continue;
-      }
-      cells.push(cellFrame(bytes, el, tcb.dimension));
-      continue;
-    }
-    // the types that draw nothing: the TCB, the digitizer setup, level symbology, group data,
-    // cell libraries, complex headers (their parts are drawn), text nodes (their texts are drawn),
-    // tags and application elements
-    if ([0, 1, 5, 7, 8, 9, 10, 12, 14, 37, 66].includes(el.type)) continue;
-    try {
-      drawElement(d, bytes, el, cells, tcb.dimension);
-    } catch {
-      d.skip(`type ${el.type} (damaged)`);
-    }
-  }
+  };
+  drawSequence(elements, [], 0, true);
   // reference file attachments name other files, which this reader cannot open: each is counted, not
   // made an xref (an xref would ask for its file on import). attachmentsOf lists them by name.
   const attached = attachmentsOf(bytes, elements);
