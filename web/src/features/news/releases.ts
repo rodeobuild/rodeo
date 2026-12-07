@@ -180,6 +180,7 @@ export const RELEASES: readonly Release[] = [
 - IFC-XML (.ifcxml) and IFC-JSON (.ifcjson) files open and import, where IFC-XML was refused before: buildingSMART's, GeometryGym's and the ifcJSON converters' layouts are read.
 - STEP AP242 fits read as a drawing writes them (G6), and a validation property given on a drawn callout goes on the part its tolerance or dimension is on.
 - Each STEP AP242 saved view shows only its own PMI: every annotation comes in on a class for the views that show it, and opening a view hides the others.
+- SketchUp texts inside components come in, at each place the component is placed, where they were left out.
 - MicroStation V7 B-spline surfaces trimmed by boundaries come in cut to their trim loops, where they were left out.
 - DXF and DWG PDF underlays are drawn in place when the PDF comes with the drawing: the page at its place, scale and angle, cut to its clip and faded by its fade.
 - DXF and DWG pictures that are turned, or clipped to a shape that isn't a rectangle, come in at their angle and cut to their clip, where they were an outline or the whole picture.

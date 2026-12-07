@@ -158,7 +158,8 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
 
   // the colour an unpainted face shows on its front, as SketchUp draws it (none when the file doesn't say)
   const plain = model.faceFrontColor ? { r: model.faceFrontColor[0] / 255, g: model.faceFrontColor[1] / 255, b: model.faceFrontColor[2] / 255 } : null;
-  // SketchUp's text and leader are left out of symbols: a symbol's parts are placed, its 2D objects are not
+  // inside a symbol's content: a flat arc stays lines there, and texts are left to its instances (textsOf), since a
+  // symbol holding a 2D object shows only its 2D objects in Top/Plan, which would hide the component's faces there
   let inSymbol = 0;
 
   // each node's parts, by tag and material
@@ -320,11 +321,7 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
       if (c.hidden) skip("hidden guide");
       else addPoint(n, placed(c.position, m, false), guideTag(c));
     }
-    for (const t of d.texts) {
-      if (t.hidden) skip("hidden text");
-      else if (inSymbol || !t.point) skip("text");
-      else addText(n, t, m, tag);
-    }
+    if (!inSymbol) textsOf(n, d, m, tag, depth, skip, false);
     skip("dimension", d.dimensions.length);
     skip("section plane", d.sectionPlanes.length);
     for (const inst of d.instances) {
@@ -356,6 +353,28 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
       // a name that only repeats its component's (as openskp's writer gives one) adds nothing
       const name = inst.name && inst.name !== child.name ? inst.name : "";
       if (k >= 0) n.instances.push({ symbol: k, matrix: rows(at), ...(name ? { name } : {}), ...(onTag ? { tag: onTag } : {}) });
+      // the component's texts, at this instance's place, beside it rather than in its symbol
+      if (!inSymbol) textsOf(n, child, at, onTag, depth + 1, skip, true);
+    }
+  };
+
+  /**
+   * The texts of `d` placed by m into n, in plan; with `nested`, those of the groups and components it holds too,
+   * each through its own placement (a component's texts, which its symbol doesn't hold). A hidden text, or one
+   * with no point, is counted.
+   */
+  const textsOf = (n: MeshTreeNode, d: Definition, m: Affine, tag: string, depth: number, skip: (kind: string, k?: number) => void, nested: boolean): void => {
+    for (const t of d.texts) {
+      if (t.hidden) skip("hidden text");
+      else if (!t.point) skip("text");
+      else addText(n, t, m, tag);
+    }
+    if (!nested || depth >= MAX_DEPTH) return;
+    for (const inst of d.instances) {
+      const child = model.definitions.get(inst.refIdx);
+      if (!child || inst.hidden || child.isImage) continue;
+      const own = inst.layer && inst.layer !== UNTAGGED ? inst.layer : "";
+      textsOf(n, child, compose(m, affine(inst.matrix)), own || tag, depth + 1, skip, true);
     }
   };
 

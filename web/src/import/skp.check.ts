@@ -309,12 +309,20 @@ check(
 
 
 // a second model for what the first doesn't hold: a standing arc (lines), a face on a tag of its own, a
-// text in a group (placed with it) and one in a component (left out, a symbol holds no 2D objects), and
-// the scene's camera as a named view
+// text in a group (placed with it) and texts in components (placed by each instance beside it, as a symbol
+// holding a 2D object would show only that in Top/Plan), and the scene's camera as a named view
 const more = create();
 const wall = more.addLayer("Walls");
 const labelled = more.addComponentDefinition("Labelled", (d) => {
   d.addText("in component", [0, 0, 0]);
+});
+// a component with a face and a text, inside another component, placed twice (once turned a quarter about z)
+const tile = more.addComponentDefinition("Tile", (d) => {
+  d.addFace([[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]]);
+  d.addText("tile", [5, 5, 0]);
+});
+const holder = more.addComponentDefinition("Holder", (d) => {
+  d.addInstance(tile, { translation: [100, 0, 0] });
 });
 more.addGroup(
   (d) => {
@@ -323,6 +331,8 @@ more.addGroup(
   { name: "Labels", translation: [0, 400, 0] },
 );
 more.addInstance(labelled, { translation: [0, 300, 0] });
+more.addInstance(holder, { translation: [0, 600, 0] });
+more.addInstance(holder, { translation: [0, 800, 0], rotation: { axis: [0, 0, 1], angleRadians: Math.PI / 2 } });
 more.addFace(
   [
     [0, 0, 0],
@@ -340,7 +350,14 @@ check(wallParts.length === 1 && wallParts[0].faces.length === 1, `a face on a ta
 const grp = extraTop.groups.find((g) => g.name === "Labels");
 const leader = grp?.shapes?.find((x) => x.shape.kind === "line");
 check(!!grp?.shapes?.some((x) => x.shape.kind === "text" && x.shape.text === "in group") && leader?.shape.kind === "line" && near(leader.shape.a.y, 400 * 25.4), "a text in a group comes in with its group, its leader's anchor placed through the group");
-check(extra.skipped.text === 1 && !extraTop.shapes?.some((x) => x.shape.kind === "text" && x.shape.text === "in component"), `a text in a component is left out and counted (${JSON.stringify(extra.skipped)})`);
+const textAt = (text: string): { x: number; y: number }[] => (extraTop.shapes ?? []).flatMap((x) => (x.shape.kind === "text" && x.shape.text === text ? [x.shape.at] : []));
+check(!extra.skipped.text && textAt("in component").length === 1 && near(textAt("in component")[0].x, 15 * 25.4) && near(textAt("in component")[0].y, 315 * 25.4), `a text in a component (one with no faces, so no symbol) comes in at its instance's place, its label at the end of its (15, 15) pushpin leader (${JSON.stringify(textAt("in component"))}, ${JSON.stringify(extra.skipped)})`);
+const tiles = textAt("tile");
+check(
+  tiles.length === 2 && tiles.some((p) => near(p.x, 120 * 25.4) && near(p.y, 620 * 25.4)) && tiles.some((p) => near(p.x, -20 * 25.4) && near(p.y, 920 * 25.4)),
+  `a text in a component nested in another comes in once for each placement, through both, its leader turned with it (${JSON.stringify(tiles.map((p) => [p.x / 25.4, p.y / 25.4]))})`,
+);
+check(extra.tree!.symbols.every((x) => !x.content.shapes?.length), "no symbol holds a 2D object, so each shows its faces in Top/Plan");
 check(!!read.views?.named.some((v) => v.name === "Model view" && near(v.location[0], 90 * 25.4) && near(v.location[1], -120 * 25.4) && near(v.location[2], 80 * 25.4)), `the model's camera comes in as a named view at its eye (${read.views?.named.map((v) => v.name).join()})`);
 // a 2025 file's scene, as a named view too
 const vff = createVff();

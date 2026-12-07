@@ -503,11 +503,11 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) with sph
 - Textures become Rodeo textures, laid on each face as SketchUp lays them, and colorized ones keep their colour. Colours and see-through materials come in too.
 - Edges that aren't part of a face come in as 3D polygons, and an arc lying flat on the ground as a true arc. Images come in as faces showing their picture. Guides come in on their own tag's class, else a Guides class; guides hidden in SketchUp are left out and counted.
 - A face on a tag of its own goes on that tag's class, and faces with no material take the model's own face colour.
-- Texts come in as 2D text where they point, with their leader, in 12 point (SketchUp's own size isn't read).
+- Texts come in as 2D text where they point, with their leader, in 12 point (SketchUp's own size isn't read). A text inside a component comes in at each place the component is placed, beside it.
 - Scenes and the view the model was saved in become saved views.
 - A model placed with **Add Location** opens with its place and north as the drawing's georeferencing (**File › Document Settings › Georeferencing…**), unless the drawing already has one. Its shadow date and time aren't used.
 
-**Limits:** hidden geometry, dimensions, section planes and texts inside components are left out, and Rodeo says what it left out. Arcs that are raised or tilted come in as lines.
+**Limits:** hidden geometry, dimensions and section planes are left out, and Rodeo says what it left out. Arcs that are raised or tilted come in as lines. A component's faces show in 3D but not in Top/Plan.
 
 ### Archicad projects
 
