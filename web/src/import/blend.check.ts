@@ -457,15 +457,10 @@ def fill_2d(cu):
 
 
 def solid_drawn(cu):
-    # a solid the reader makes: a round bevel (or an extrusion alone, with no caps), on a curve with no bevel object or
-    # taper object, and fill mode FULL (2D: NONE) so no front or back fill is in the solid
+    # a solid the reader makes: a round bevel, an extrusion, or both, with any fill (the whole loop, its HALF, FRONT or
+    # BACK part, and on a flat curve the fill's faces at the bevel's top and bottom), on a curve with no bevel object or
+    # taper object
     if curve_shaped(cu) or cu.bevel_mode != 'ROUND' or not (cu.bevel_depth > 0 or cu.extrude > 0):
-        return False
-    if cu.bevel_depth > 0 and cu.extrude > 0:
-        return False
-    if cu.extrude > 0 and cu.use_fill_caps:
-        return False
-    if cu.fill_mode not in ('FULL', 'NONE'):
         return False
     return len(cu.splines) > 0 and all(s.type in ('BEZIER', 'POLY', 'NURBS') for s in cu.splines)
 
@@ -1528,6 +1523,42 @@ hob = bpy.data.objects.new("FillHole", hole)
 scene.collection.objects.link(hob)
 hob.location = (24, 6, 0)
 bshape = curve_ob("BevelShape", '3D', pts=[(0, 0, 0), (0.05, 0, 0), (0.05, 0.05, 0)], cyclic=True, loc=(24, 0, 0))
+# bevels with an extrusion (the profile split and moved apart by it), two resolutions, open and cyclic, caps on and off,
+# 3D and 2D; fills of a 3D bevel (HALF, FRONT, BACK) with caps and on a closed curve; a flat fill with a bevel (BACK, FRONT,
+# BOTH, on closed and open curves, with an extrusion and with a hole)
+curve_ob("ExtrudeBevelRes2", '3D', pts=ZIG, extrude=0.3, bevel_depth=0.1, bevel_resolution=2, loc=(36, 0, 0))
+curve_ob("ExtrudeBevelRes0Caps", '3D', pts=ZIG, extrude=0.3, bevel_depth=0.1, bevel_resolution=0, use_fill_caps=True, loc=(36, 6, 0))
+curve_ob("ExtrudeBevelClosed", '3D', bez=SQ, cyclic=True, extrude=0.3, bevel_depth=0.1, bevel_resolution=1, loc=(42, 0, 0))
+curve_ob("ExtrudeBevelCaps1", '3D', pts=ZIG, extrude=0.3, bevel_depth=0.1, bevel_resolution=1, use_fill_caps=True, loc=(42, 6, 0))
+curve_ob("ExtrudeBevelFlat", '2D', pts=FLAT, extrude=0.3, bevel_depth=0.1, bevel_resolution=1, use_fill_caps=True, loc=(36, 12, 0))
+curve_ob("ExtrudeBevelFlatClosed", '2D', pts=FLAT, cyclic=True, extrude=0.3, bevel_depth=0.1, bevel_resolution=2, loc=(42, 12, 0))
+curve_ob("FillHalfRes0Caps", '3D', pts=ZIG, fill_mode='HALF', bevel_depth=0.1, bevel_resolution=0, use_fill_caps=True, loc=(48, 0, 0))
+curve_ob("FillHalfRes2", '3D', pts=ZIG, fill_mode='HALF', bevel_depth=0.1, bevel_resolution=2, loc=(48, 6, 0))
+curve_ob("FillFrontRes2", '3D', pts=ZIG, fill_mode='FRONT', bevel_depth=0.1, bevel_resolution=2, use_fill_caps=True, loc=(54, 0, 0))
+curve_ob("FillBackRes0", '3D', pts=ZIG, fill_mode='BACK', bevel_depth=0.1, bevel_resolution=0, loc=(54, 6, 0))
+curve_ob("FillBackClosed", '3D', bez=SQ, cyclic=True, fill_mode='BACK', bevel_depth=0.1, bevel_resolution=1, loc=(60, 0, 0))
+curve_ob("FillHalfExtrude", '3D', pts=ZIG, fill_mode='HALF', extrude=0.3, bevel_depth=0.1, bevel_resolution=1, loc=(60, 6, 0))
+curve_ob("Fill2DFrontBevel", '2D', pts=FLAT, cyclic=True, fill_mode='FRONT', bevel_depth=0.1, bevel_resolution=1, loc=(66, 0, 0))
+curve_ob("Fill2DBackBevel", '2D', pts=FLAT, cyclic=True, fill_mode='BACK', bevel_depth=0.1, bevel_resolution=2, loc=(66, 6, 0))
+curve_ob("Fill2DBothBevel", '2D', pts=FLAT, cyclic=True, fill_mode='BOTH', bevel_depth=0.1, bevel_resolution=1, loc=(72, 0, 0))
+curve_ob("Fill2DBothOpen", '2D', pts=FLAT, fill_mode='BOTH', bevel_depth=0.1, bevel_resolution=1, use_fill_caps=True, loc=(72, 6, 0))
+curve_ob("Fill2DExtrudeFront", '2D', pts=FLAT, cyclic=True, fill_mode='FRONT', extrude=0.3, loc=(78, 0, 0))
+curve_ob("ExtrudeCapsOn", '3D', pts=ZIG, extrude=0.3, use_fill_caps=True, loc=(84, 0, 0))
+hole2 = bpy.data.curves.new("FillHoleBevel", 'CURVE')
+hole2.dimensions = '2D'
+hole2.resolution_u = 6
+hole2.fill_mode = 'BOTH'
+hole2.bevel_depth = 0.1
+hole2.bevel_resolution = 1
+for hpts in ([(0, 0), (4, 0), (4, 3), (0, 3)], [(1, 1), (3, 1), (3, 2), (1, 2)]):
+    hsp = hole2.splines.new('POLY')
+    hsp.points.add(len(hpts) - 1)
+    for hp, hco in zip(hsp.points, hpts):
+        hp.co = (hco[0], hco[1], 0, 1)
+    hsp.use_cyclic_u = True
+hob2 = bpy.data.objects.new("FillHoleBevel", hole2)
+scene.collection.objects.link(hob2)
+hob2.location = (78, 6, 0)
 curve_ob("BevelObj", '3D', pts=ZIG, bevel_object=bshape, loc=(18, 12, 0))
 tshape = curve_ob("TaperShape", '3D', pts=[(0, 0, 0), (1, 0, 0)], loc=(24, 6, 0))
 curve_ob("TaperObj", '3D', pts=ZIG, taper_object=tshape, loc=(18, 18, 0))
@@ -1788,7 +1819,9 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
       area += 0.5 * Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]);
     }
     const areaOk = s.area === undefined || Math.abs(area - s.area) <= 1e-5 * (1 + s.area);
-    check(faces === s.faces && same && areaOk, `${label}: surface ${name} is ${faces} faces of ${got.length} points, Blender's to_mesh ${s.faces} and ${want.length}${same ? ", every point within 1e-5" : ", points differ"}${areaOk ? "" : `, area ${area} against ${s.area}`}${s.area === undefined ? "" : `, area ${area.toFixed(6)}`}`);
+    // the worst difference: the furthest point of either side from its nearest point on the other (a case that differs is logged with it)
+    const worst = same ? 0 : Math.max(...got.map((g) => Math.min(...want.map((w) => Math.max(Math.abs(g[0] - w[0]), Math.abs(g[1] - w[1]), Math.abs(g[2] - w[2]))))), ...want.map((w) => Math.min(...got.map((g) => Math.max(Math.abs(g[0] - w[0]), Math.abs(g[1] - w[1]), Math.abs(g[2] - w[2]))))));
+    check(faces === s.faces && same && areaOk, `${label}: surface ${name} is ${faces} faces of ${got.length} points, Blender's to_mesh ${s.faces} and ${want.length}${same ? ", every point within 1e-5" : `, points differ (worst ${worst.toFixed(6)})`}${areaOk ? "" : `, area ${area} against ${s.area}`}${s.area === undefined ? "" : `, area ${area.toFixed(6)}`}`);
   }
   for (const [name, o] of Object.entries(t.objects)) {
     const mine = parts.filter((p) => p.name === name);

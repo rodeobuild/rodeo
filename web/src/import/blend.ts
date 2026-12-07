@@ -27,7 +27,7 @@ import { decompress } from "fzstd";
 import { inflate } from "../export/flate.ts";
 import { treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshView } from "./mesh.ts";
 import type { Property, PropertySets } from "./building.ts";
-import { fillFaces, solidFaces } from "./blendBevel.ts";
+import { bevelReversed, fillFaces, solidSweep, type BevelFill } from "./blendBevel.ts";
 
 const UTF8 = new TextDecoder();
 const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd];
@@ -305,6 +305,13 @@ function unpack(b: Uint8Array): Uint8Array {
     }
   }
   return b;
+}
+
+/** A spline's points in reverse order: the same points, each point with its x, y, z. */
+function reverseRing(pts: number[]): number[] {
+  const out: number[] = [];
+  for (let i = pts.length - 3; i >= 0; i -= 3) out.push(pts[i], pts[i + 1], pts[i + 2]);
+  return out;
 }
 
 /** A gzip file's deflate data, inflated: its header is skipped and the zlib wrapper inflate needs put back. */
@@ -1293,43 +1300,76 @@ class Reader {
 
   /**
    * A curve's solid as Blender makes it: a round bevel (Curve.ext2 is its depth, bevresol its resolution, and the caps
-   * bit fills an open spline's ends) or an extrusion (Curve.ext1) with no bevel, on a round bevel_mode, with the fill
-   * mode FULL (neither the front nor the back bit). Each spline is swept from its own points (blendBevel.ts), in the
-   * object's world space, as one part in the curve's first material. Null where the solid is not one of these, so the
+   * bit fills an open spline's ends) with or without an extrusion (Curve.ext1, which splits the profile apart), on a
+   * round bevel_mode, with the fill bits (Curve.flag's front and back) choosing the whole loop, a half or a quarter of
+   * it. Each spline is swept from its own points (blendBevel.ts), in the object's world space, as one part in the
+   * curve's first material. A flat (2D) curve's fill bits also fill its closed splines at the bevel's top and bottom,
+   * with the fill as its own faces (Blender's bevels_to_filledpoly). Null where the solid is not one of these, so the
    * caller counts it and draws nothing.
    */
   private solidOf(ob: Ref, cu: Ref, holder: string, ext1: number, ext2: number, hidden: boolean): Item | null {
     const flag = this.num(cu, ["flag"]);
     // a file from before the profile bevel (2.90) has no bevel_mode: its bevel is round
     const bevelMode = this.has(cu, ["bevel_mode"]) ? this.num(cu, ["bevel_mode"]) : BEVEL_ROUND;
-    // a round bevel with an extrusion, a bevel fill (front or back bit), or a profile or object bevel is not made here
-    if (bevelMode !== BEVEL_ROUND || (flag & (CU_FRONT | CU_BACK)) !== 0) return null;
-    if (ext1 > 0 && ext2 > 0) return null;
+    // a profile or object bevel is not made here
+    if (bevelMode !== BEVEL_ROUND) return null;
+    const is3D = (flag & CU_3D) !== 0;
     const caps = (flag & CU_FILL_CAPS) !== 0;
-    if (ext1 > 0 && caps) return null;
+    const fill: BevelFill = (flag & CU_FRONT) !== 0 && (flag & CU_BACK) !== 0 ? "half" : (flag & CU_FRONT) !== 0 ? "front" : (flag & CU_BACK) !== 0 ? "back" : "full";
     const resolution = this.num(cu, ["bevresol"]);
     const world = this.world(ob, 0);
     const faces: number[][] = [];
+    // a flat curve's closed splines, as the rings their bevel's back and front fills are made of
+    const backRings: number[][] = [];
+    const frontRings: number[][] = [];
+    // each spline's points and whether it is closed, read first: a flat curve's closed splines decide which are reversed
+    const splines: { pts: number[]; tangents: number[] | null; closed: boolean }[] = [];
     for (const nu of this.list(cu, ["nurb"], "Nurb")) {
       const type = this.num(nu, ["type"]);
       const closed = (this.num(nu, ["flagu"]) & CU_NURB_CYCLIC) !== 0;
-      const pts = type === CU_BEZIER ? this.bezierPoints(nu, closed) : type === CU_POLY ? this.polyPoints(nu) : type === CU_NURBS ? this.nurbPoints(nu) : null;
-      if (!pts || pts.length < 6) return null;
+      const raw = type === CU_BEZIER ? this.bezierPoints(nu, closed) : type === CU_POLY ? this.polyPoints(nu) : type === CU_NURBS ? this.nurbPoints(nu) : null;
+      if (!raw || raw.length < 6) return null;
+      // a curve that is not 3D has no height: its points' z is taken as zero, as the line of curve() takes it
+      const pts = is3D ? raw : raw.map((v, i) => (i % 3 === 2 ? 0 : v));
       const tangents = type === CU_BEZIER ? this.bezierEndTangents(nu, closed, pts.length / 3) : null;
-      const made = solidFaces(pts, { closed, is3D: (flag & CU_3D) !== 0, radius: ext2, resolution, caps, extrude: ext1, tangents: tangents ?? undefined });
-      if (!made) return null;
-      for (const f of made) {
-        const placed: number[] = [];
-        for (let i = 0; i < f.length; i += 3) {
-          const [x, y, z] = [f[i], f[i + 1], f[i + 2]];
-          for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
-        }
-        faces.push(placed);
+      splines.push({ pts, tangents, closed });
+    }
+    // Blender's bevel list of a closed flat spline is reversed in some cases (blendBevel.ts's bevelReversed)
+    const reversed = is3D ? [] : bevelReversed(splines.filter((s) => s.closed).map((s) => s.pts));
+    let k = 0;
+    for (const sp of splines) {
+      let pts = sp.pts;
+      if (!is3D && sp.closed && reversed[k++]) pts = reverseRing(pts);
+      const sweep = solidSweep(pts, { closed: sp.closed, is3D, radius: ext2, resolution, caps, extrude: ext1, fill, tangents: sp.tangents ?? undefined });
+      if (!sweep) return null;
+      for (const f of sweep.faces) faces.push(f);
+      if (sp.closed) {
+        backRings.push(sweep.first);
+        frontRings.push(sweep.last);
+      }
+    }
+    // a flat curve's fill: the closed splines' region at the bottom (BACK) and top (FRONT) of the bevel
+    if (!is3D) {
+      const planes: number[][][] = [];
+      if ((flag & CU_BACK) !== 0 && backRings.length) planes.push(backRings);
+      if ((flag & CU_FRONT) !== 0 && frontRings.length) planes.push(frontRings);
+      for (const rings of planes) {
+        const tris = fillFaces(rings);
+        if (!tris) return null;
+        for (const f of tris) faces.push(f);
       }
     }
     if (faces.length === 0) return null;
+    const placedFaces = faces.map((f) => {
+      const placed: number[] = [];
+      for (let i = 0; i < f.length; i += 3) {
+        const [x, y, z] = [f[i], f[i + 1], f[i + 2]];
+        for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
+      }
+      return placed;
+    });
     const part = this.partOf(this.nameOf(ob), this.surfaceKey(ob, cu), () => null, null);
-    part.faces.push(...faces);
+    part.faces.push(...placedFaces);
     if (hidden) {
       part.tag = HIDDEN_TAG;
       this.hiddenCount++;
