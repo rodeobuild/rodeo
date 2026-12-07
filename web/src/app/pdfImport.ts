@@ -20,6 +20,7 @@ import { lineTypePreviews } from "./lineTypeEditor.ts";
 import { showDialog } from "./menubar.ts";
 import type { Scene } from "./scene.ts";
 import { layerInfo, store } from "./state.ts";
+import { setLayerProps } from "./raster/layerProps.ts";
 import { joinHoles } from "./surfaces.ts";
 import { errorMessage, toast } from "./toast.ts";
 import type { View } from "./view.ts";
@@ -348,8 +349,14 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
   // each picture goes in where the page paints it among the line work, so a white band painted
   // before a logo stays beneath it; text goes on top of both
   let nextPicture = 0;
+  // a see-through picture's opacity, by its place among the shapes: an image takes it on its layer record
+  const seeThrough = new Map<number, number>();
   const picturesTo = (over: number): void => {
-    for (; nextPicture < placed.length && placed[nextPicture].over <= over; nextPicture++) add(placed[nextPicture].shape, undefined, placed[nextPicture].layer);
+    for (; nextPicture < placed.length && placed[nextPicture].over <= over; nextPicture++) {
+      const p = placed[nextPicture];
+      if (p.opacity !== undefined) seeThrough.set(shapes.length, opacityPercent(p.opacity));
+      add(p.shape, undefined, p.layer);
+    }
   };
   const noPen: Partial<Attributes> = { lineStyle: 0 };
   const noFill: Partial<Attributes> = { fillPattern: 0 };
@@ -442,6 +449,7 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
       const ids = s.addObjects(layerId, shapes, classes, looks);
       gradientFills(s, ids, grads);
       textFaces(s, ids, faces);
+      for (const pct of new Set(seeThrough.values())) setLayerProps(s, [...seeThrough].filter(([, v]) => v === pct).map(([k]) => ids[k]), { opacity: pct });
       return ids.length < 2 ? ids[0] : s.groupObjects(ids);
     }),
   );
@@ -543,8 +551,8 @@ function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: r
  * paint order, each with the number of paths painted before it. A picture the browser can't make
  * is left out, so there may be fewer shapes than pictures.
  */
-async function pictureShapes(pictures: readonly PdfPicture[], world: (p: Pt) => Pt): Promise<{ shape: NewShape; over: number; layer?: string }[]> {
-  const out: { shape: NewShape; over: number; layer?: string }[] = [];
+async function pictureShapes(pictures: readonly PdfPicture[], world: (p: Pt) => Pt): Promise<{ shape: NewShape; over: number; layer?: string; opacity?: number }[]> {
+  const out: { shape: NewShape; over: number; layer?: string; opacity?: number }[] = [];
   for (const p of pictures) {
     try {
       const picture = await pictureOf(p);
@@ -563,7 +571,7 @@ async function pictureShapes(pictures: readonly PdfPicture[], world: (p: Pt) => 
         width: picture.width,
         height: picture.height,
       };
-      out.push({ shape, over: p.over, layer: p.layer });
+      out.push({ shape, over: p.over, layer: p.layer, ...(p.opacity !== undefined ? { opacity: p.opacity } : {}) });
     } catch {
       // left out, and counted by place
     }

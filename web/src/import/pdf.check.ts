@@ -1789,6 +1789,13 @@ const isColourOf = (c: PdfColor | undefined, r: number, g: number, b: number): b
 }
 
 {
+  // a picture drawn with Do under /ca 0.3 is 30% opaque; one drawn after Q is opaque
+  const img = image("/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray", new Uint8Array([128]));
+  const page = await firstPage(onePage("q /A gs q 10 0 0 10 0 0 cm /Im1 Do Q Q q 10 0 0 10 20 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >> /ExtGState << /A 6 0 R >>", [img, enc("<< /ca 0.3 >>")]));
+  check(page.pictures.length === 2 && page.pictures[0].opacity === 0.3 && page.pictures[1].opacity === undefined, `a picture under /ca 0.3 is 30% opaque and one after Q is opaque (got ${page.pictures.map((p) => p.opacity).join(", ")})`);
+}
+
+{
   // a shading painted with sh under /ca 0.4 is a see-through gradient fill
   const ext = `<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [50 0 150 0] /Extend [true true] /Function ${RED_BLUE} >>`;
   const page = await firstPage(doc({ resources: "/Shading << /Sh1 5 0 R >> /ExtGState << /A 6 0 R >>", content: "/A gs 0 0 200 100 re W n /Sh1 sh", extra: [ext, "<< /ca 0.4 >>"] }));

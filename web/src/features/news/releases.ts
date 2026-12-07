@@ -129,7 +129,7 @@ export const RELEASES: readonly Release[] = [
 - CityJSON city models (1.0, 1.1 and 2.0, and CityJSONSeq) open, with each object's attributes in Object Info. CityGML windows and doors are cut from their walls, and each CityGML building's attributes show in Object Info too.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - PDF gradients that run in a straight line, or spread round from a centre, come in as one shape with a gradient fill you can edit, where before they came in as many bands of solid colour.
-- See-through lines, fills, gradients and text in a PDF come in see-through, where before they came in solid.
+- See-through lines, fills, gradients, text and pictures in a PDF come in see-through, where before they came in solid.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.
 - STEP tolerances, dimensions and layers land on the right part in more assemblies, rounded parts included: each mesh is matched to its solid by the solid's own corners, not only by its middle.

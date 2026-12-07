@@ -135,6 +135,8 @@ export interface PdfPicture {
   over: number;
   /** the optional content group (PDF layer) the picture is drawn in, when the file names one */
   layer?: string;
+  /** how opaque the picture is, 0 to 1, when the graphics state's /ca makes it see-through; absent when opaque */
+  opacity?: number;
   /**
    * A JPEG that a rectangular clip crosses: the part of it that shows. The reader can't decode a JPEG,
    * so `box` is then the whole picture's box and the app cuts the picture to these pixels (its
@@ -2685,6 +2687,11 @@ class Painter {
     }
   }
 
+  /** Gives the pictures drawn from `from` on the graphics state's /ca, which a picture is painted with. */
+  private seeThroughPictures(from: number, st: GState): void {
+    if (st.fillAlpha < 1) for (let i = from; i < this.pictures.length; i++) this.pictures[i].opacity = st.fillAlpha;
+  }
+
   private layerNow(): string | undefined {
     for (let i = this.marks.length - 1; i >= 0; i--) {
       const n = this.marks[i].name;
@@ -4085,7 +4092,9 @@ class Painter {
             if (own?.name !== undefined) this.marks.push({ hidden: false, name: own.name });
             const sub = nameOf(r.get(x.dict.get("Subtype")));
             if (sub === "Image") {
+              const from = this.pictures.length;
               await this.picture(x, st.ctm, res, st.clip, st.fill ?? gray(0)).catch(() => this.skip("unreadable streams"));
+              this.seeThroughPictures(from, st);
               this.marks.length = mark;
               break;
             }
@@ -4174,7 +4183,9 @@ class Painter {
               break;
             }
             lex.pos = img.end;
+            const from = this.pictures.length;
             await this.picture(new Stream(img.dict, img.data), st.ctm, res, st.clip, st.fill ?? gray(0)).catch(() => this.skip("unreadable streams"));
+            this.seeThroughPictures(from, st);
             break;
           }
           default:
