@@ -462,13 +462,17 @@ The stream is a flat sequence of records, laid end to end with no gaps
 | +0x00 | u64 | record size including header | confirmed |
 | +0x08 | u64 | next-sibling marker: 0 = last in list, else constant `0x05792ca4`. In a list closed by a terminator the terminator carries the 0 and the item before it keeps the marker (every terminator in the sample is 0; every symbol definition, the last of each folder too, has the marker) | confirmed |
 | +0x10 | u64 | aux-list pointer: non-zero exactly when the record has attached aux records; values are unique | likely |
+| +0x18 | u8 | non-zero only on type 0 terminators (and on some type-76 records in 2024 and 2025 files), in every year; it differs between the terminators of one file | not understood |
 | +0x19 | u8 | **object type** (table below) | confirmed |
 | +0x1a | u16 | **name index** into the name table (0 = unnamed) | confirmed |
-| +0x1f | u8 | flags (0x40 / 0x41 / 0x48 / 0xc0 seen); copied unchanged on clone. 0x40 is on almost every record. In the sample 0x80 is on every rectangle and text of one container and nowhere else, 0x01 on about a quarter of lines and polygons in some 30 containers, 0x08 on lines and polygons inside groups; none of them tracks object locking yet | |
+| +0x1c | 3 bytes | zero, except on solids (84) and plug-in objects (86), which hold 0x080000 (byte +0x1e = 0x08) in 2021 to 2027 files (`vwxHeaderProbe.ts`) | not understood |
+| +0x1f | u8 | flags. Several values occur within one type (0x40, 0x41, 0x48, 0xc0 on the palette, 0x00 on type 0), so it is not one value per type; copied unchanged on clone. Exports keep it except the palette (type 80: 0xc0 in a 2027 source, 0x40 in its 2023 save). Its bits are not tied to lock, hide or class state in any public pair yet (2026-12-07) | not understood |
 | +0x20 | u32 | **class index** into the name table | confirmed |
 | +0x24 | u16 | **by-class flags** of drawables: which attributes come from the class (§6) | confirmed (2023 and 2026) |
 | +0x26 | u64 | **owner pointer**: heap address of the parent at save time | confirmed |
+| +0x2e | u8 | first of the ten bytes between the owner pointer and the GUID. 0x20 on 3D bodies (solids 84, extrudes 24, meshes 40, and 5 and 71 in a few files), zero on every other type; the same in a source and its saves | 0x20 measured, meaning not known |
 | +0x38 | 16 B | object GUID (UUID, little-endian fields) | confirmed |
+| +0x48 | 8 bytes | a saved memory address where the saver wrote one: in the same heap range as the owner and aux pointers of the same file, and different in each record. Set in some files of 2021, 2022, 2024 and 2026 and in every 2027 file, zero in every 2023 and 2025 file. Not object state: on a 2026 Vectorworks save the hidden-layer records have it as often as the visible ones | likely a pointer |
 | +0x50 | … | type-specific body | |
 
 ### Rebuilding the tree
