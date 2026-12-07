@@ -162,7 +162,9 @@ A rectangular clip cuts the lines, fills and pictures it crosses; a line of text
 
 An encrypted PDF that opens without a password (one that only stops printing or copying, say) comes in like any other; one that asks for a password to open is refused. Annotations come in as they look on the page; those with no drawn look of their own (a link, a pop-up note) are left out and counted.
 
-**Limits:** turned pictures, pictures in other formats (JPEG 2000, arithmetic-coded or lossless JPEG, and ICC colours of other than 1, 3 or 4 components) and an indexed picture over CMYK or Lab colours are left out and counted. Blend modes and soft masks aren't applied. A clip that isn't a rectangle isn't applied to lines, fills and pictures (the summary says so), a shading whose colour can't be worked out is left out and counted, text in a font with neither a text table nor a character map comes in blank, and a file that needs a password is refused.
+Pictures come in from JPEG, JPEG 2000 and fax-coded (CCITT) scans as well as plain ones, with their soft masks as transparency.
+
+**Limits:** turned pictures, pictures in other formats (JBIG2, arithmetic-coded or lossless JPEG, and ICC colours of other than 1, 3 or 4 components) and an indexed picture over CMYK or Lab colours are left out and counted. Blend modes and soft masks aren't applied. A clip that isn't a rectangle isn't applied to lines, fills and pictures (the summary says so), a shading whose colour can't be worked out is left out and counted, text in a font with neither a text table nor a character map comes in blank, and a file that needs a password is refused.
 
 ### Import Metafile…
 

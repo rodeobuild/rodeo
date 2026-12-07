@@ -337,8 +337,26 @@ function formPdf(needAppearances: boolean, withAppearance: boolean): Uint8Array 
 
 
 {
+  // JPEG 2000 (JPXDecode, pdfJpx.ts): a 33 by 21 RGB codestream made by OpenJPEG (lossless, RCT) from the formula below,
+  // and a 9 by 1 gray one as its own picture; a damaged stream is counted, not drawn
+  const formula = (x: number, y: number, c: number): number => (x * 7 + y * 13 + c * 50 + ((x * y) % 17) * 5) % 256;
+  const rct = Uint8Array.from(atob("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"), (ch) => ch.charCodeAt(0));
+  const row9 = Uint8Array.from(atob("/0//UQApAAAAAAAJAAAAAQAAAAAAAAAAAAAACQAAAAEAAAAAAAAAAAABBwEB/1IADAAAAAEAAAQEAAH/XAAEQED/ZAAlAAFDcmVhdGVkIGJ5IE9wZW5KUEVHIHZlcnNpb24gMi41LjT/kAAKAAAAAAAbAAH/k9+AUAa8iY580pPs8O//2Q=="), (ch) => ch.charCodeAt(0));
+  for (const space of ["/ColorSpace /DeviceRGB ", ""]) {
+    const page = await firstPage(onePage("q 33 0 0 21 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image(`/Width 33 /Height 21 /BitsPerComponent 8 ${space}/Filter /JPXDecode`, rct)]));
+    const pic = page.pictures[0];
+    const png = pic?.mime === "image/png" ? await readPng(pic.bytes) : null;
+    let same = !!png && png.width === 33 && png.height === 21 && png.colorType === 2;
+    for (const [x, y] of [[0, 0], [5, 3], [32, 20], [17, 11]]) for (let c = 0; c < 3 && same; c++) same = png!.px[(y * 33 + x) * 3 + c] === formula(x, y, c);
+    check(page.pictures.length === 1 && same, `a JPEG 2000 RGB picture ${space ? "in DeviceRGB" : "with no ColorSpace (the codestream's own)"} comes in with the codestream's samples`);
+  }
+  const gray = await firstPage(onePage("q 9 0 0 1 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 9 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /JPXDecode", row9)]));
+  const gp = gray.pictures[0]?.mime === "image/png" ? await readPng(gray.pictures[0].bytes) : null;
+  check(!!gp && gp.width === 9 && [0, 4, 8].every((x) => gp.px[x * (gp.colorType === 0 ? 1 : 3)] === (x * 7) % 256), "a 9 by 1 gray JPEG 2000 picture comes in with its samples");
+  const wrong = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 33 /Height 20 /BitsPerComponent 8 /Filter /JPXDecode", rct)]));
+  check(wrong.pictures.length === 0 && wrong.skipped["unreadable streams"] === 1, "a JPEG 2000 picture whose size is not the dictionary's is counted as unreadable");
   const page = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /JPXDecode", Uint8Array.of(0, 1, 2, 3))]));
-  check(page.pictures.length === 0 && page.skipped["pictures in other formats"] === 1, "a JPEG 2000 picture is left out and counted");
+  check(page.pictures.length === 0 && page.skipped["unreadable streams"] === 1, "a JPEG 2000 stream that is not one is counted as unreadable, not drawn");
 }
 
 {

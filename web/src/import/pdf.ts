@@ -25,6 +25,7 @@ import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, typ
 import { collectionCharacters, embeddedCMap, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";
 import { iccColor, iccCmykColor, labToSrgbFrom, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
 import { decodeJpegSamples, type JpegSamples } from "./emfJpeg.ts";
+import { splitJpx, splitJpxIndex, type JpxSplit } from "./pdfJpx.ts";
 import { ccittFax, faxParms } from "./pdfFax.ts";
 import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } from "./pdfCrypt.ts";
 import { axialStrip, bandCount, boxOfPoints, boxesMeet, clipToConvex, discPolygon, FIT_SAMPLES, fitStops, mapPoints, STRIP_REACH, totalVariation } from "./pdfShading.ts";
@@ -1135,6 +1136,10 @@ class Reader {
           data = ccittFax(data, fp);
           break;
         }
+        case "JPXDecode":
+          // a JPEG 2000 picture is left as it is for the picture reader, which splits it with splitJpx (pdfJpx.ts)
+          if (i < filters.length - 1) throw new UnsupportedFilter(name);
+          break;
         case "Crypt":
           // the stream was decrypted when it was read (decryptObject), so this filter is only a name
           break;
@@ -3245,17 +3250,36 @@ class Painter {
     const flipY = d < 0;
     // a stencil mask (/ImageMask true) is one bit a sample with no colour space: its painted samples take the fill colour
     const stencil = r.get(s.dict.get("ImageMask")) === true;
+    // a JPEG 2000 picture is decoded here (pdfJpx.ts) into 8-bit samples, whatever its own depth; its codestream
+    // gives the colour space when the dictionary has none, and its BitsPerComponent and Decode are not used
+    const jpxLast = r.filtersOf(s).at(-1) === "JPXDecode";
+    if (jpxLast && stencil) {
+      this.skip("pictures in other formats");
+      return;
+    }
     // a 16-bit sample is read as its high byte, so the samples are 8 bits from here on (`top` is their largest value)
-    const rawBpc = num(r.get(s.dict.get("BitsPerComponent")), stencil ? 1 : 8);
+    const rawBpc = jpxLast ? 8 : num(r.get(s.dict.get("BitsPerComponent")), stencil ? 1 : 8);
     const sixteen = rawBpc === 16;
     const bpc = sixteen ? 8 : rawBpc;
     let space = stencil ? null : await imageSpace(r, s.dict.get("ColorSpace"), res);
-    if (!stencil && !jpeg && space === null) space = await this.tintSpace(s.dict.get("ColorSpace"), res);
+    if (!stencil && !jpeg && !jpxLast && space === null) space = await this.tintSpace(s.dict.get("ColorSpace"), res);
+    // an Indexed space takes the codestream's raw values as its indices, in place of the file's own palette
+    const jpx = jpxLast ? await this.jpxSplit(s, width, height, !!space?.lookup) : null;
+    if (jpxLast && jpx === null) return;
+    if (jpx) {
+      // the codestream's own colours when the dictionary names no space
+      const own: ImageSpace = jpx.colour === "gray" ? { channels: 1, lookup: null } : jpx.colour === "rgb" ? { channels: 3, lookup: null } : { channels: 4, lookup: null, colour: DEVICE_CMYK };
+      if (space === null) space = own;
+      if ((space.lookup ? 1 : space.channels) !== jpx.channels) {
+        this.skip("pictures in other formats");
+        return;
+      }
+    }
     const comps = space ? (space.lookup ? 1 : space.channels) : 0;
     const top = (1 << bpc) - 1;
     // the Decode array as numbers (null when there is none): a direct space takes its range per component, an
     // Indexed one maps its index, and a tint space's samples are read as they are, so its Decode must be the default
-    const dec = r.get(s.dict.get("Decode"));
+    const dec = jpx ? null : r.get(s.dict.get("Decode"));
     const decArr = Array.isArray(dec) ? dec.map((v) => num(r.get(v))) : null;
     const plainDecode = decArr === null || decArr.every((v, i) => v === (i % 2 ? 1 : 0));
     // a stencil mask stream (/Mask as an image mask) paints the picture where it paints; a colour key (/Mask as an
@@ -3293,6 +3317,7 @@ class Painter {
       this.skip(err instanceof UnsupportedFilter ? "pictures in other formats" : "unreadable streams");
       return;
     }
+    if (jpx) data = jpx.samples;
     let alpha: Plane | null = null;
     const sm = stencil ? null : r.get(s.dict.get("SMask"));
     if (sm instanceof Stream) {
@@ -3307,6 +3332,16 @@ class Painter {
         this.skip("pictures in other formats");
         return;
       }
+    }
+    // a JPEG 2000 opacity channel is the soft mask when SMaskInData says so and the picture has no SMask of its own
+    const smaskInData = jpx ? num(r.get(s.dict.get("SMaskInData"))) : 0;
+    if (jpx?.alpha && alpha === null && (smaskInData === 1 || smaskInData === 2)) {
+      if (smaskInData === 2 || jpx.premultiplied) {
+        // colours premultiplied by their opacity are not divided back yet
+        this.skip("pictures in other formats");
+        return;
+      }
+      alpha = { width: jpx.width, height: jpx.height, bytes: jpx.alpha };
     }
     if (passthrough) {
       if (flipX || flipY) {
@@ -3559,7 +3594,9 @@ class Painter {
     const width = num(r.get(s.dict.get("Width")));
     const height = num(r.get(s.dict.get("Height")));
     if (!(width >= 1 && height >= 1) || width * height > MAX_PICTURE_PIXELS) return null;
-    if (num(r.get(s.dict.get("BitsPerComponent")), 8) !== 8) return null;
+    // a JPEG 2000 mask is decoded here too (pdfJpx.ts), to 8 bits whatever its own depth
+    const jpxMask = r.filtersOf(s).at(-1) === "JPXDecode";
+    if (num(r.get(s.dict.get("BitsPerComponent")), 8) !== 8 && !jpxMask) return null;
     // a gray JPEG mask is decoded here (baseline or progressive, 8 bits); any other JPEG is left out
     const jpegMask = isJpeg(r.filtersOf(s).at(-1));
     // a soft mask's Decode [1 0] turns its samples over, as the picture's Decode does
@@ -3573,6 +3610,11 @@ class Painter {
         if (j.comps !== 1 || j.width !== width || j.height !== height) return null;
         bytes = j.samples;
       }
+      if (jpxMask) {
+        const j = splitJpx(bytes);
+        if (j.channels !== 1 || j.width !== width || j.height !== height) return null;
+        bytes = j.samples;
+      }
       if (bytes.length < width * height) return null;
       const out = bytes.slice(0, width * height);
       if (lo !== 0 || hi !== 1) for (let i = 0; i < out.length; i++) out[i] = Math.round(255 * clamp01(lo + (out[i] / 255) * (hi - lo)));
@@ -3580,6 +3622,32 @@ class Painter {
     } catch {
       return null;
     }
+  }
+
+  /** A JPEG 2000 picture split into colour samples and opacity (pdfJpx.ts), or null when it is left out (counted here). */
+  private async jpxSplit(s: Stream, width: number, height: number, index: boolean): Promise<JpxSplit | null> {
+    let raw: Uint8Array;
+    try {
+      raw = await this.r.decode(s);
+    } catch (err) {
+      this.skip(err instanceof UnsupportedFilter ? "pictures in other formats" : "unreadable streams");
+      return null;
+    }
+    let split: JpxSplit;
+    try {
+      split = index ? { ...splitJpxIndex(raw), colour: "gray", channels: 1, alpha: null, premultiplied: false } : splitJpx(raw);
+    } catch (err) {
+      // a part the decoder names as not read, a colour space it does not know, or a wavelet the standard lacks is
+      // another format; anything else is a damaged stream
+      const other = err instanceof Error && /not read|colour space|not one the standard has/.test(err.message);
+      this.skip(other ? "pictures in other formats" : "unreadable streams");
+      return null;
+    }
+    if (split.width !== width || split.height !== height) {
+      this.skip("unreadable streams");
+      return null;
+    }
+    return split;
   }
 
   private async colorSpace(o: Obj, res: Dict | null): Promise<ColorSpace> {
