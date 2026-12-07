@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3711 parts: 368 ✅, 2308 🟡, 284 🟠, 751 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3722 parts: 368 ✅, 2319 🟡, 282 🟠, 753 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -82,9 +82,9 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [AutoCAD DXF (.dxf)](dxf.md) | 109 | 4 | 86 | 1 | 18 | 4% | 83% | 2026-12-07 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 89 | 0 | 74 | 3 | 12 | 0% | 83% | 2026-12-07 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 84 | 0 | 73 | 2 | 9 | 0% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
+| [ACIS (.sat, .sab)](sat.md) | 57 | 0 | 38 | 5 | 14 | 0% | 67% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 55 | 12 | 32 | 0 | 11 | 22% | 80% | 2026-12-07 | A public SYLK file with bold cells (Excel or LibreOffice) to confirm the `S` `D` reading and the alignment le… |
 | [IGES (.igs, .iges)](iges.md) | 53 | 0 | 33 | 10 | 10 | 0% | 62% | 2026-12-07 | Check a file with both surfaces and free curves (a curve that is neither a boundary nor physically dependent)… |
-| [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |
 | [GDTF (.gdtf)](gdtf.md) | 44 | 6 | 17 | 6 | 15 | 14% | 52% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
 | [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |
 | [My Virtual Rig (.mvr)](mvr.md) | 38 | 8 | 9 | 3 | 18 | 21% | 45% | 2026-12-06 | Open an export in a lighting program (Vectorworks Spotlight, Capture, grandMA3 or the GDTF share's MVR viewer… |
@@ -112,7 +112,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [PDF (.pdf)](pdf.md) | 121 | 6 | 92 | 10 | 13 | 5% | 81% | 2026-12-06 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
+| [PDF (.pdf)](pdf.md) | 121 | 6 | 95 | 9 | 11 | 5% | 83% | 2026-12-07 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 44 | 13 | 2 | 13% | 78% | 2026-12-07 | Apply the adjustment settings that are read (`brit`, `blnc`) on import instead of skipping them; read `levl`,… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 58 | 0 | 51 | 3 | 4 | 0% | 88% | 2026-12-06 | EMF+ records still counted as "EMF+ drawing": DrawString, DrawImage, the closed curves (DrawCurve, FillClosed… |
 | [SVG (.svg)](svg.md) | 48 | 2 | 38 | 0 | 8 | 4% | 83% | 2026-12-07 | Even-odd fill of a self-intersecting ring (`painting_fill-rule/evenodd`, 7 % pixel difference): the star is f… |

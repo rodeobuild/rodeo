@@ -33,7 +33,7 @@ const TAU = 2 * Math.PI;
 class AcisError extends Error {}
 
 /** One value of a record, in the order the file gives it. Both forms tokenize into these. */
-type AcisValue =
+export type AcisValue =
   /** a pointer to another record by its index, -1 for none */
   | { readonly kind: "ptr"; readonly index: number }
   | { readonly kind: "int"; readonly value: number }
@@ -47,17 +47,25 @@ type AcisValue =
   | { readonly kind: "open" }
   | { readonly kind: "close" };
 
-interface AcisRecord {
+export interface AcisRecord {
   readonly name: string;
   readonly values: readonly AcisValue[];
 }
 
-interface AcisFile {
+export interface AcisFile {
   readonly form: "sat" | "sab";
   readonly version: number;
   readonly flags: number;
-  /** every record in file order; a pointer is an index into this list, attribute records included */
-  readonly records: readonly AcisRecord[];
+  /**
+   * every record, attribute records included; a pointer is an index into this list. A SAT file whose
+   * records carry their own numbers (ACIS 20 and up write -n before each name) is indexed by those
+   * numbers instead, so the list is sparse there and a pointer names the record with that number.
+   */
+  readonly records: readonly (AcisRecord | undefined)[];
+  /** true when the records carry their own numbers */
+  readonly indexed: boolean;
+  /** the length of one ACIS unit in millimetres, from the header's scale; 1 when the header gives none */
+  readonly mmPerUnit: number;
   /** why tokenizing stopped before the end, when it did; the records before it are kept */
   readonly stopped?: string;
 }
@@ -70,34 +78,54 @@ export interface AcisReport {
   /** the form the bytes were in, and the ACIS version from the header (0 when the header would not read) */
   readonly form: "sat" | "sab";
   readonly version: number;
+  /** the header's scale: the length of one unit in millimetres (1 when the header gives none) */
+  readonly mmPerUnit: number;
+}
+
+/** The records of one ACIS model before any are read: the survey and the checks walk them by name. */
+export function tokenizeAcis(data: Uint8Array): AcisFile {
+  return isBinary(data) ? tokenizeSab(data) : tokenizeSat(data);
+}
+
+/** How the lengths of a model are placed. */
+export interface AcisOptions {
+  /**
+   * The millimetres in one unit of the output. The file's own scale (its header's mm per unit) converts
+   * the model's lengths to it. Omitted, the model keeps its own units: a DWG or DXF drawing's solids are
+   * in the drawing's units, and AutoCAD writes the scale of its drawing units (25.4 for an inch drawing),
+   * so converting them would make every solid 25 times too large.
+   */
+  readonly mmPerUnit?: number;
 }
 
 /** The bodies of an ACIS model in SAT text or SAB binary form. A body that cannot be read is left out. */
-export function parseAcis(data: Uint8Array): BrepBody[] {
-  return parseAcisReport(data).bodies.slice();
+export function parseAcis(data: Uint8Array, options: AcisOptions = {}): BrepBody[] {
+  return parseAcisReport(data, options).bodies.slice();
 }
 
 /** As parseAcis, and also says which bodies failed and why. */
-export function parseAcisReport(data: Uint8Array): AcisReport {
+export function parseAcisReport(data: Uint8Array, options: AcisOptions = {}): AcisReport {
   const form = isBinary(data) ? "sab" : "sat";
   let file: AcisFile;
   try {
     file = form === "sab" ? tokenizeSab(data) : tokenizeSat(data);
   } catch (error) {
-    return { bodies: [], failed: [{ record: -1, reason: messageOf(error) }], form, version: 0 };
+    return { bodies: [], failed: [{ record: -1, reason: messageOf(error) }], form, version: 0, mmPerUnit: 1 };
   }
+  // the factor from the file's units to the output's: 1 when the output keeps the file's units
+  const scale = options.mmPerUnit && options.mmPerUnit > 0 ? file.mmPerUnit / options.mmPerUnit : 1;
   const bodies: BrepBody[] = [];
   const failed: { record: number; reason: string }[] = [];
   if (file.stopped !== undefined) failed.push({ record: -1, reason: file.stopped });
   file.records.forEach((rec, index) => {
-    if (rec.name !== "body") return;
+    if (rec?.name !== "body") return;
     try {
-      bodies.push(new Reader(file).body(index));
+      bodies.push(new Reader(file, scale).body(index));
     } catch (error) {
       failed.push({ record: index, reason: messageOf(error) });
     }
   });
-  return { bodies, failed, form, version: file.version };
+  return { bodies, failed, form, version: file.version, mmPerUnit: file.mmPerUnit };
 }
 
 function messageOf(error: unknown): string {
@@ -134,11 +162,26 @@ function tokenizeSat(data: Uint8Array): AcisFile {
   const lines = text.split("\n");
   const head = lines[0].trim().split(/\s+/).map(Number);
   if (head.length < 4 || head.slice(0, 4).some((n) => !Number.isFinite(n))) throw new AcisError("SAT header line is not four numbers");
+  // A numbered file (ACIS 20 and up) starts its records at the first line that opens with -n, and anything
+  // before it (such as a one-line lock string) is not a record; other files start at the first letter line.
+  const numbered = lines.findIndex((line, i) => i >= 3 && /^\s*-\d+\s+[A-Za-z]/.test(line));
   let first = 1;
-  while (first < lines.length && !/^\s*[A-Za-z]/.test(lines[first])) first++;
+  if (numbered >= 0) first = numbered;
+  else while (first < lines.length && !isRecordLine(lines[first])) first++;
   const source = lines.slice(first).join("\n");
+  // the header's scale: the first number of the line after the product and date lines, the length of one unit in millimetres
+  const scale = Number(lines[2]?.trim().split(/\s+/)[0]);
+  const mmPerUnit = Number.isFinite(scale) && scale > 0 ? scale : 1;
 
   const records: AcisRecord[] = [];
+  // each record's own number when the file numbers them, read from the -n before its name
+  const recordIds: (number | undefined)[] = [];
+  let pendingId: number | undefined;
+  const finish = (name: string, values: AcisValue[]): void => {
+    records.push({ name, values });
+    recordIds.push(pendingId);
+    pendingId = undefined;
+  };
   const space = /\s*/y;
   const word = /[^\s#{}]+/y;
   const pointer = /\$(-?\d+)/y;
@@ -155,7 +198,8 @@ function tokenizeSat(data: Uint8Array): AcisFile {
       if (at >= source.length) break;
       const c = source[at];
       if (c === "#") {
-        if (name !== undefined) records.push({ name, values });
+        if (name !== undefined) finish(name, values);
+        else pendingId = undefined;
         name = undefined;
         values = [];
         at++;
@@ -183,18 +227,34 @@ function tokenizeSat(data: Uint8Array): AcisFile {
         const w = m[0];
         at = word.lastIndex;
         if (name === undefined) {
-          if (END_RECORDS.has(w)) break;
-          name = w;
+          if (pendingId === undefined && /^-\d+$/.test(w)) pendingId = -Number(w);
+          else if (END_RECORDS.has(w)) break;
+          else name = w;
         } else {
           values.push(classifySat(w));
         }
       }
     }
-    if (name !== undefined && !END_RECORDS.has(name)) records.push({ name, values });
+    if (name !== undefined && !END_RECORDS.has(name)) finish(name, values);
   } catch (error) {
     stopped = messageOf(error);
   }
-  return { form: "sat", version: head[0], flags: head[3], records, stopped };
+  const indexed = recordIds.some((id) => id !== undefined);
+  // a numbered file is looked up by its numbers; the records without one (a line before the first) are not in it
+  const byNumber: (AcisRecord | undefined)[] = [];
+  if (indexed) records.forEach((rec, i) => {
+    const id = recordIds[i];
+    if (id !== undefined) byNumber[id] = rec;
+  });
+  return { form: "sat", version: head[0], flags: head[3], records: indexed ? byNumber : records, indexed, mmPerUnit, stopped };
+}
+
+/**
+ * True for a line that can open a record: a letter, not the lock line ACIS 20 and up write before the
+ * records (`T @52 ...`, its T or F and a string of letters and digits).
+ */
+function isRecordLine(line: string): boolean {
+  return /^\s*[A-Za-z]/.test(line) && !/^\s*[TF] @\d+ /.test(line);
 }
 
 /** One SAT word that is not a name: a number, I (infinite), a keyword, or a word kept as it is. */
@@ -226,7 +286,10 @@ function tokenizeSab(data: Uint8Array): AcisFile {
   int32(); // entity count
   const flags = int32();
   for (let i = 0; i < 3; i++) headerString();
-  for (let i = 0; i < 3; i++) headerDouble();
+  // the first header double is the scale, the length of one unit in millimetres
+  const scale = headerDouble();
+  const mmPerUnit = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  for (let i = 0; i < 2; i++) headerDouble();
   const records: AcisRecord[] = [];
   let stopped: string | undefined;
   try {
@@ -244,7 +307,7 @@ function tokenizeSab(data: Uint8Array): AcisFile {
   } catch (error) {
     stopped = messageOf(error);
   }
-  return { form: "sab", version, flags, records, stopped };
+  return { form: "sab", version, flags, records, indexed: false, mmPerUnit, stopped };
 
   function byte(): number {
     if (at >= data.length) throw new AcisError("SAB data ends inside a record");
@@ -358,9 +421,37 @@ class Fields {
     private readonly form: "sat" | "sab",
   ) {}
 
+  /** The attribute pointer the record opens with: the first of its attributes, or -1. Set by Reader's open. */
+  attribute = -1;
+
   /** How many values of the record are still to read. */
   left(): number {
     return this.rec.values.length - this.at;
+  }
+
+  /** True, and the brace consumed, when the next value is an opening brace; nothing is consumed otherwise. */
+  openBrace(): boolean {
+    if (this.rec.values[this.at]?.kind !== "open") return false;
+    this.at++;
+    return true;
+  }
+
+  /** The next value as a word, consumed; undefined and nothing consumed when it is not a word. */
+  word(): string | undefined {
+    const v = this.rec.values[this.at];
+    if (v?.kind !== "word") return undefined;
+    this.at++;
+    return v.value;
+  }
+
+  /** Skips a logical when one is next; version 106 surfaces have no reverse_v, so their record ends without one. */
+  optionalFlag(): void {
+    if (this.rec.values[this.at]?.kind === "flag") this.at++;
+  }
+
+  /** Skips the whole numbers before the next value: a count some ACIS versions write before a block's form. */
+  skipInts(): void {
+    while (this.rec.values[this.at]?.kind === "int") this.at++;
   }
 
   ptr(): number {
@@ -426,6 +517,8 @@ class Fields {
 /** A surface as its record gives it, in the body's world frame. */
 interface SurfaceRead {
   readonly surface: BrepSurface;
+  /** true when the surface's own sense is reversed, which turns its normal (only spline surfaces carry one) */
+  readonly senseReversed?: boolean;
 }
 
 /** The transform a body is placed by: the 3x3 part (row-major, rows are the images of the axes), its inverse, and the translation. */
@@ -439,6 +532,140 @@ interface Placement {
 
 const IDENTITY: Placement = { m: [1, 0, 0, 0, 1, 0, 0, 0, 1], inv: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0], scale: 1 };
 
+/** A placement with every length multiplied by k (its linear part and translation; the inverse divides, the normals are unit anyway). */
+function scaled(pl: Placement, k: number): Placement {
+  if (k === 1) return pl;
+  return { m: pl.m.map((x) => x * k), inv: pl.inv.map((x) => x / k), t: [pl.t[0] * k, pl.t[1] * k, pl.t[2] * k], scale: pl.scale * k };
+}
+
+/** The last `count` values of a record as numbers in 0 to 1 (a colour), or null when they are not. */
+function trailingNumbers(rec: AcisRecord, count: number): number[] | null {
+  const tail = rec.values.slice(-count);
+  if (tail.length < count) return null;
+  const out: number[] = [];
+  for (const v of tail) {
+    if (v.kind !== "int" && v.kind !== "dbl") return null;
+    if (!(v.value >= 0 && v.value <= 1)) return null;
+    out.push(v.value);
+  }
+  return out;
+}
+
+/** A surface's approximating B-spline: its degrees, full knot vectors (count + degree + 1 values), the count of control points in each direction, the points u-fastest reversed to v-fastest, and the weights when rational. */
+interface SurfaceApproximation {
+  readonly degreeU: number;
+  readonly degreeV: number;
+  readonly knotsU: number[];
+  readonly knotsV: number[];
+  readonly countU: number;
+  readonly countV: number;
+  readonly points: V3[];
+  readonly weights: number[] | null;
+}
+
+/** A curve's approximating B-spline, with its full knot vector and the weights when rational. */
+interface CurveApproximation {
+  readonly degree: number;
+  readonly knots: number[];
+  readonly points: V3[];
+  readonly weights: number[] | null;
+}
+
+/**
+ * The head of a subtype block, `{ name full nurbs|nubs`, where a number may sit before `full`: true for a
+ * rational approximation, false for a non-rational one, null when the block has none in full.
+ */
+function approximationHead(f: Fields): boolean | null {
+  if (!f.openBrace()) return null;
+  if (f.word() === undefined) return null;
+  f.skipInts();
+  if (f.word() !== "full") return null;
+  const form = f.word();
+  if (form !== "nurbs" && form !== "nubs") return null;
+  return form === "nurbs";
+}
+
+/**
+ * The knot vector of one direction. The file gives each distinct knot once with its multiplicity, and
+ * the vector's count + degree - 1 knots are its interior; the first and last knot are then written once
+ * more to make count + degree + 1, the full form brep.ts keeps. Returns that and the control point count.
+ */
+function readKnotVector(f: Fields, distinct: number, degree: number): { knots: number[]; count: number } {
+  const values: number[] = [];
+  const mults: number[] = [];
+  for (let i = 0; i < distinct; i++) {
+    values.push(f.num());
+    const m = f.int();
+    if (m < 1) throw new AcisError("knot multiplicity below 1");
+    mults.push(m);
+  }
+  const inner: number[] = [];
+  values.forEach((v, i) => {
+    for (let k = 0; k < mults[i]; k++) inner.push(v);
+  });
+  const count = inner.length - degree + 1;
+  if (degree < 1 || count < degree + 1) throw new AcisError("B-spline knots do not fit their degree");
+  return { knots: [values[0], ...inner, values[values.length - 1]], count };
+}
+
+/**
+ * A surface's exact B-spline in full, written `{ exactsur full nurbs 2 3 both open open none none 2 2`
+ * then the knot pairs of each direction and the control points. Only an open surface with no singularity
+ * is read; a closed or singular one, and any block that is not a full B-spline, returns null.
+ */
+function readSurfaceApproximation(f: Fields): SurfaceApproximation | null {
+  const rational = approximationHead(f);
+  if (rational === null) return null;
+  const degreeU = f.int();
+  const degreeV = f.int();
+  f.word(); // the closure (both, or none): the forms decide what is read
+  const formU = f.word();
+  const formV = f.word();
+  const singU = f.word();
+  const singV = f.word();
+  if (formU !== "open" || formV !== "open" || singU !== "none" || singV !== "none") return null;
+  const distinctU = f.int();
+  const distinctV = f.int();
+  const u = readKnotVector(f, distinctU, degreeU);
+  const v = readKnotVector(f, distinctV, degreeV);
+  const total = u.count * v.count;
+  const raw: V3[] = [];
+  const rawWeights: number[] = [];
+  for (let i = 0; i < total; i++) {
+    raw.push([f.num(), f.num(), f.num()]);
+    if (rational) rawWeights.push(f.num());
+  }
+  // the file lists the points with u running fastest; brep.ts takes a surface's points with v fastest
+  const points: V3[] = new Array(total);
+  const weights: number[] | null = rational ? new Array(total) : null;
+  for (let iv = 0; iv < v.count; iv++) {
+    for (let iu = 0; iu < u.count; iu++) {
+      const src = iv * u.count + iu;
+      const dst = iu * v.count + iv;
+      points[dst] = raw[src];
+      if (weights) weights[dst] = rawWeights[src];
+    }
+  }
+  return { degreeU, degreeV, knotsU: u.knots, knotsV: v.knots, countU: u.count, countV: v.count, points, weights };
+}
+
+/** A curve's exact B-spline in full, written `{ exactcur full nubs 3 open 13` then the knot pairs and the points; an open one only. */
+function readCurveApproximation(f: Fields): CurveApproximation | null {
+  const rational = approximationHead(f);
+  if (rational === null) return null;
+  const degree = f.int();
+  if (f.word() !== "open") return null;
+  const distinct = f.int();
+  const k = readKnotVector(f, distinct, degree);
+  const points: V3[] = [];
+  const weights: number[] | null = rational ? [] : null;
+  for (let i = 0; i < k.count; i++) {
+    points.push([f.num(), f.num(), f.num()]);
+    if (weights) weights.push(f.num());
+  }
+  return { degree, knots: k.knots, points, weights };
+}
+
 /**
  * Builds the model of one body. A body's records are read through pointers, each one checked to be the
  * record name its field needs, so a field read in the wrong order fails the body instead of giving wrong
@@ -451,14 +678,20 @@ class Reader {
   private readonly surfaces = new Map<number, SurfaceRead>();
   private readonly edges = new Map<number, BrepEdge>();
 
-  constructor(private readonly file: AcisFile) {}
+  /** `scale` multiplies every length: 1 keeps the file's own units. */
+  constructor(
+    private readonly file: AcisFile,
+    private readonly scale: number,
+  ) {}
 
   body(index: number): BrepBody {
     const f = this.open(index, "body", true);
+    f.optionalInt(); // a count that ACIS 31 writes before the lump
     const lump = f.ptr();
     f.ptr(); // wire
     const transform = f.ptr();
-    this.place = transform < 0 ? IDENTITY : this.transform(transform);
+    this.place = scaled(transform < 0 ? IDENTITY : this.transform(transform), this.scale);
+    const colour = this.colourOf(f.attribute);
     const shells: BrepShell[] = [];
     for (let l = lump; l >= 0; ) {
       const lf = this.open(l, "lump", true);
@@ -470,19 +703,42 @@ class Reader {
       }
       l = next;
     }
-    return { shells };
+    return colour ? { shells, colour } : { shells };
   }
 
   /** The fields of a record after its attribute pointer, and after the id and pattern from version 700. */
   private open(index: number, name: string, pattern: boolean): Fields {
     const rec = this.record(index, name);
     const f = new Fields(rec, this.file.form);
-    f.ptr(); // attribute, not used
+    f.attribute = f.ptr();
     if (this.file.version >= ID_FROM) {
       f.int();
+      // The Spatial-numbered files (header numbers 2000 to 3100, whatever release their product names) write
+      // one more integer before the pattern; Autodesk's ASM numbers (20800 and up) do not
+      if (pattern && this.file.version >= 2000 && this.file.version < 10000) f.int();
       if (pattern) f.ptr();
     }
     return f;
+  }
+
+  /**
+   * The colour an attribute chain gives an entity: the first rgb_color attribute along the chain from
+   * `first`, its last three values being red, green and blue in 0 to 1. Undefined when there is none.
+   */
+  private colourOf(first: number): V3 | undefined {
+    let at = first;
+    for (let guard = 0; at >= 0 && guard < 64; guard++) {
+      const rec = this.file.records[at];
+      if (rec === undefined) return undefined;
+      if (rec.name === "rgb_color-st-attrib") {
+        const c = trailingNumbers(rec, 3);
+        return c ? [c[0], c[1], c[2]] : undefined;
+      }
+      // an attribute's next attribute is the pointer after its id (or after its own attribute before version 700)
+      const next = rec.values[this.file.version >= ID_FROM ? 2 : 1];
+      at = next?.kind === "ptr" ? next.index : -1;
+    }
+    return undefined;
   }
 
   /** The record a pointer names, which must have the name asked for. */
@@ -556,7 +812,7 @@ class Reader {
     f.ptr(); // shell
     f.ptr(); // subshell
     const surface = f.ptr();
-    const reversed = f.flag();
+    const reversedSense = f.flag();
     const doubleSided = f.flag();
     if (doubleSided) f.flag(); // containment, in or out, for a face seen from both sides
     if (surface < 0) throw new AcisError(`face ${index} has no surface`);
@@ -570,7 +826,10 @@ class Reader {
     // The face's outward normal runs against the surface's when its sense is reversed. reverse_v does not
     // turn a face over: TS1's planes carry it with loops that run about the stored normal, turned by the
     // sense alone. No other corpus file has reverse_v.
-    return { face: { surface: read.surface, reversed, loops, doubleSided }, next };
+    // a spline surface whose sense is reversed has its normal turned, as a reversed face has its own
+    const reversed = reversedSense !== (read.senseReversed === true);
+    const colour = this.colourOf(f.attribute);
+    return { face: { surface: read.surface, reversed, loops, doubleSided, ...(colour ? { colour } : {}) }, next };
   }
 
   private loop(index: number): { loop: BrepLoop; next: number } {
@@ -679,6 +938,14 @@ class Reader {
         major: placeVector(this.place, major),
         ratio,
       };
+    } else if (rec.name === "intcurve-curve") {
+      // an intersection curve carries an approximating B-spline; a reversed one is not read (see Open questions)
+      const f = this.open(index, rec.name, true);
+      const reversedSense = f.flag();
+      const approx = reversedSense ? null : this.tryRead(() => readCurveApproximation(f));
+      curve = approx
+        ? { kind: "nurbs", degree: approx.degree, knots: approx.knots, points: approx.points.map((p) => placePoint(this.place, p)), weights: approx.weights }
+        : { kind: "unknown", name: subtypeName(rec) };
     } else {
       curve = { kind: "unknown", name: subtypeName(rec) };
     }
@@ -704,7 +971,7 @@ class Reader {
         const origin = f.vec();
         const normal = f.vec();
         const uDir = f.vec();
-        f.flag(); // reverse_v, read to keep the record in step; see face()
+        f.optionalFlag(); // reverse_v, read to keep the record in step; the version 106 files have none; see face()
         return {
           surface: { kind: "plane", origin: placePoint(p, origin), normal: placeNormal(p, normal), uDir: placeVector(p, uDir) },
         };
@@ -720,7 +987,7 @@ class Reader {
         const sinHalf = f.num();
         const cosHalf = f.num();
         f.num(); // the u parameter's scale
-        f.flag(); // reverse_v, read to keep the record in step; see face()
+        f.optionalFlag(); // reverse_v, read to keep the record in step; the version 106 files have none; see face()
         return {
           surface: {
             kind: "cone",
@@ -739,7 +1006,7 @@ class Reader {
         const radius = f.num();
         const pole = f.vec();
         const uDir = f.vec();
-        f.flag(); // reverse_v, read to keep the record in step; see face()
+        f.optionalFlag(); // reverse_v, read to keep the record in step; the version 106 files have none; see face()
         return {
           surface: {
             kind: "sphere",
@@ -757,7 +1024,7 @@ class Reader {
         const major = f.num();
         const minor = f.num();
         const uDir = f.vec();
-        f.flag(); // reverse_v, read to keep the record in step; see face()
+        f.optionalFlag(); // reverse_v, read to keep the record in step; the version 106 files have none; see face()
         return {
           surface: {
             kind: "torus",
@@ -769,8 +1036,38 @@ class Reader {
           },
         };
       }
+      case "spline-surface": {
+        // a spline's own B-spline (exactsur, or another subtype's approximation); a procedural one with none is unknown
+        const f = this.open(index, rec.name, true);
+        const senseReversed = f.flag();
+        const approx = this.tryRead(() => readSurfaceApproximation(f));
+        if (!approx) return { surface: { kind: "unknown", name: subtypeName(rec) } };
+        return {
+          surface: {
+            kind: "nurbs",
+            degreeU: approx.degreeU,
+            degreeV: approx.degreeV,
+            knotsU: approx.knotsU,
+            knotsV: approx.knotsV,
+            countU: approx.countU,
+            countV: approx.countV,
+            points: approx.points.map((q) => placePoint(p, q)),
+            weights: approx.weights,
+          },
+          senseReversed,
+        };
+      }
       default:
         return { surface: { kind: "unknown", name: subtypeName(rec) } };
+    }
+  }
+
+  /** The result of a read of a block's data, or null when it breaks off: such a block is left unknown, and the rest of the body still reads. */
+  private tryRead<T>(read: () => T | null): T | null {
+    try {
+      return read();
+    } catch {
+      return null;
     }
   }
 }

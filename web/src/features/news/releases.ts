@@ -86,6 +86,7 @@ export const RELEASES: readonly Release[] = [
 - Allplan drawings take their colours from the project's animation.cfg when you pick or drop it with the drawing.
 - Export EPSF writes pictures and a preview layout programs show, and keeps see-through colours on printers that can draw them.
 - Opening a Photoshop document says which layers have effects, and reads text layers' font and size, vector masks, guides and slices.
+- 3D solids in DWG and DXF files bring their lofted, swept and blended faces, and edges along intersection curves, where those faces were left out before.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.

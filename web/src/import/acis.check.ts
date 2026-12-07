@@ -35,13 +35,123 @@ const len = (a: V3): number => Math.hypot(a[0], a[1], a[2]);
 const unit = (a: V3): V3 => scale(a, 1 / len(a));
 const dist = (a: V3, b: V3): number => len(sub(a, b));
 
-/** A point on a curve at parameter t. Lines run origin + t·dir; ellipses center + major·cos t + (normal × major)·ratio·sin t. */
+/** The B-spline basis functions of degree p over knots (full vector) at t, by Cox–de Boor; n is the count of control points. */
+function basis(knots: readonly number[], p: number, n: number, t: number): number[] {
+  const last = knots[n];
+  // the last span takes the end point, so the curve reaches its last control point
+  const N: number[] = [];
+  for (let i = 0; i < knots.length - 1; i++) N.push(knots[i] <= t && (t < knots[i + 1] || (t === last && knots[i + 1] === last && knots[i] < last)) ? 1 : 0);
+  for (let k = 1; k <= p; k++) {
+    const next: number[] = [];
+    for (let i = 0; i < knots.length - 1 - k; i++) {
+      const a = knots[i + k] - knots[i];
+      const b = knots[i + k + 1] - knots[i + 1];
+      next.push((a === 0 ? 0 : ((t - knots[i]) / a) * N[i]) + (b === 0 ? 0 : ((knots[i + k + 1] - t) / b) * N[i + 1]));
+    }
+    N.splice(0, N.length, ...next);
+  }
+  return N.slice(0, n);
+}
+
+/** The parameter range of a B-spline in its full knot vector: from the degree-th knot to the count-th. */
+function nurbsDomain(knots: readonly number[], p: number, n: number): [number, number] {
+  return [knots[p], knots[n]];
+}
+
+/** A rational B-spline at t (weights null when not rational). */
+function evalNurbsCurve(c: { degree: number; knots: readonly number[]; points: readonly V3[]; weights: readonly number[] | null }, t: number): V3 {
+  const n = c.points.length;
+  const N = basis(c.knots, c.degree, n, t);
+  let x: V3 = [0, 0, 0];
+  let w = 0;
+  for (let i = 0; i < n; i++) {
+    const k = N[i] * (c.weights ? c.weights[i] : 1);
+    x = add(x, scale(c.points[i], k));
+    w += k;
+  }
+  return scale(x, 1 / w);
+}
+
+/** A rational B-spline surface at (u, v); points are indexed iu * countV + iv. */
+function evalNurbsSurface(s: Extract<BrepSurface, { kind: "nurbs" }>, u: number, v: number): V3 {
+  const Nu = basis(s.knotsU, s.degreeU, s.countU, u);
+  const Nv = basis(s.knotsV, s.degreeV, s.countV, v);
+  let x: V3 = [0, 0, 0];
+  let w = 0;
+  for (let iu = 0; iu < s.countU; iu++) {
+    for (let iv = 0; iv < s.countV; iv++) {
+      const k = Nu[iu] * Nv[iv] * (s.weights ? s.weights[iu * s.countV + iv] : 1);
+      x = add(x, scale(s.points[iu * s.countV + iv], k));
+      w += k;
+    }
+  }
+  return scale(x, 1 / w);
+}
+
+/** The parameter of the nearest point on a B-spline curve to p: a coarse search, then a shrinking pattern search. */
+function nearestNurbsParam(c: { degree: number; knots: readonly number[]; points: readonly V3[]; weights: readonly number[] | null }, p: V3): { t: number; d: number } {
+  const [a, b] = nurbsDomain(c.knots, c.degree, c.points.length);
+  let best = { t: a, d: Infinity };
+  for (let i = 0; i <= 400; i++) {
+    const t = a + ((b - a) * i) / 400;
+    const d = dist(evalNurbsCurve(c, t), p);
+    if (d < best.d) best = { t, d };
+  }
+  let step = (b - a) / 400;
+  while (step > 1e-12) {
+    let moved = false;
+    for (const t of [best.t - step, best.t + step]) {
+      if (t < a || t > b) continue;
+      const d = dist(evalNurbsCurve(c, t), p);
+      if (d < best.d) {
+        best = { t, d };
+        moved = true;
+      }
+    }
+    if (!moved) step /= 2;
+  }
+  return best;
+}
+
+/** The distance from p to a B-spline surface: a coarse grid, then a pattern search over (u, v). */
+function nearestNurbsDistance(s: Extract<BrepSurface, { kind: "nurbs" }>, p: V3): number {
+  const [u0, u1] = nurbsDomain(s.knotsU, s.degreeU, s.countU);
+  const [v0, v1] = nurbsDomain(s.knotsV, s.degreeV, s.countV);
+  let best = { u: u0, v: v0, d: Infinity };
+  const G = 40;
+  for (let i = 0; i <= G; i++) {
+    for (let j = 0; j <= G; j++) {
+      const u = u0 + ((u1 - u0) * i) / G;
+      const v = v0 + ((v1 - v0) * j) / G;
+      const d = dist(evalNurbsSurface(s, u, v), p);
+      if (d < best.d) best = { u, v, d };
+    }
+  }
+  let step = Math.max(u1 - u0, v1 - v0) / G;
+  while (step > 1e-12) {
+    let moved = false;
+    for (const [du, dv] of [[step, 0], [-step, 0], [0, step], [0, -step]] as const) {
+      const u = Math.min(u1, Math.max(u0, best.u + du));
+      const v = Math.min(v1, Math.max(v0, best.v + dv));
+      const d = dist(evalNurbsSurface(s, u, v), p);
+      if (d < best.d) {
+        best = { u, v, d };
+        moved = true;
+      }
+    }
+    if (!moved) step /= 2;
+  }
+  return best.d;
+}
+
+/** A point on a curve at parameter t. Lines run origin + t·dir; ellipses center + major·cos t + (normal × major)·ratio·sin t; B-splines by their control points. */
 function curvePoint(c: BrepCurve, t: number): V3 | null {
   if (c.kind === "line") return add(c.origin, scale(c.dir, t));
   if (c.kind === "ellipse") {
     const minor = scale(cross(c.normal, c.major), c.ratio);
     return add(add(c.center, scale(c.major, Math.cos(t))), scale(minor, Math.sin(t)));
   }
+  if (c.kind === "nurbs") return evalNurbsCurve(c, t);
   return null;
 }
 
@@ -58,6 +168,7 @@ function curveDistance(c: BrepCurve, p: V3): number | null {
     const q = curvePoint(c, t);
     return q === null ? null : dist(p, q);
   }
+  if (c.kind === "nurbs") return nearestNurbsParam(c, p).d;
   return null;
 }
 
@@ -77,6 +188,8 @@ function surfaceDistance(s: BrepSurface, p: V3): number | null {
     }
     case "sphere":
       return Math.abs(dist(p, s.center) - s.radius);
+    case "nurbs":
+      return nearestNurbsDistance(s, p);
     default:
       return null;
   }
@@ -105,7 +218,7 @@ const coEnd = (c: { readonly reversed: boolean; readonly edge: BrepEdge }): V3 =
 /** Points along one coedge in its own direction: a line's two ends, an ellipse sampled between its parameters. */
 function coedgeSamples(c: { readonly reversed: boolean; readonly edge: BrepEdge }, steps: number): V3[] {
   const e = c.edge;
-  if (!e.curve || (e.curve.kind !== "line" && e.curve.kind !== "ellipse")) return [coStart(c)];
+  if (!e.curve || (e.curve.kind !== "line" && e.curve.kind !== "ellipse" && e.curve.kind !== "nurbs")) return [coStart(c)];
   const pts: V3[] = [];
   for (let i = 0; i < steps; i++) {
     const t = e.t0 + ((e.t1 - e.t0) * i) / steps;
@@ -203,20 +316,24 @@ function checkBody(body: BrepBody, label: string): Tally {
   // Edges: the parameters take each end to its vertex, and each end lies on its curve and on the surfaces of the faces using it.
   for (const e of edges) {
     if (!e.curve) continue;
+    // a B-spline is an approximation of the exact curve or surface its file gives, so it is held to 1e-4 of the size
+    const exact = e.curve.kind !== "nurbs";
+    const ctol = exact ? tol : 1e-4 * size;
     const p0 = curvePoint(e.curve, e.t0);
     const p1 = curvePoint(e.curve, e.t1);
     if (p0 === null || p1 === null) {
       t.unchecked++;
       continue;
     }
-    if (dist(p0, e.start) > tol || dist(p1, e.end) > tol) t.problems.push(`${label}: edge parameters ${e.t0}..${e.t1} miss their ends`);
+    if (dist(p0, e.start) > ctol || dist(p1, e.end) > ctol) t.problems.push(`${label}: edge parameters ${e.t0}..${e.t1} miss their ends`);
     for (const p of [e.start, e.end]) {
       const d = curveDistance(e.curve, p);
-      if (d !== null && d > tol) t.problems.push(`${label}: edge end ${p.map((x) => +x.toFixed(6))} is ${d} off its curve`);
+      if (d !== null && d > ctol) t.problems.push(`${label}: edge end ${p.map((x) => +x.toFixed(6))} is ${d} off its curve`);
       for (const f of usesOf.get(e) ?? []) {
         const sd = surfaceDistance(f.surface, p);
+        const stol = f.surface.kind === "nurbs" ? 1e-4 * size : tol;
         if (sd === null) t.unchecked++;
-        else if (sd > tol) t.problems.push(`${label}: edge end ${p.map((x) => +x.toFixed(6))} is ${sd} off a surface`);
+        else if (sd > stol) t.problems.push(`${label}: edge end ${p.map((x) => +x.toFixed(6))} is ${sd} off a surface`);
       }
     }
   }
@@ -411,6 +528,83 @@ if (dwgSamples) {
       if (!(a.bodies.length === b.bodies.length && a.bodies.every((x, i) => sameModel(x, b.bodies[i], 1e-9)))) same = false;
     }
     check(paired > 0 && same, `${sabFile} reads to the same models as ${satFile} (${paired} solids paired)`);
+  }
+}
+
+// ---- a hand-written numbered ACIS 24.0 file: one spline face, a colour, and the header's scale --------
+
+/** A body with one face on a rational bilinear spline (control points P00, P10, P01, P11 in that order), with a colour attribute on the body. */
+function splineText(mm: number): string {
+  return [
+    "2400 0 1 0           ",
+    "22 Rodeo ACIS 24.0 NT 24 Mon Jan 01 00:00:00 2024",
+    `${mm} 9.9999999999999995e-07 1e-10`,
+    "T @4 RODEO-TEST-LOCK-LINE",
+    "-0 body $5 -1 -1 $-1 $1 $-1 $-1 F #",
+    "-1 lump $-1 -1 -1 $-1 $-1 $2 $0 F #",
+    "-2 shell $-1 -1 -1 $-1 $-1 $-1 $3 $-1 $1 F #",
+    "-3 face $-1 -1 -1 $-1 $-1 $-1 $2 $-1 $4 forward single T #",
+    "-4 spline-surface $-1 -1 -1 $-1 forward { exactsur full nurbs 1 1 both open open none none 2 2 0 1 1 1 0 1 1 1 0 0 0 1 10 0 0 1 0 20 0 1 10 20 5 1 0 0 0 0 0 0 0 F 1 F 0 F 1 F 0 } I I I I #",
+    "-5 rgb_color-st-attrib $-1 -1 $-1 $0 $-1 0.2 0.4 0.6 #",
+    "End-of-ACIS-data",
+    "",
+  ].join("\n");
+}
+
+{
+  const bytes = new TextEncoder().encode(splineText(1));
+  const r = parseAcisReport(bytes);
+  check(r.failed.length === 0 && r.bodies.length === 1, `spline: a numbered file reads its body (${r.failed.map((f) => f.reason).join("; ")})`);
+  const body = r.bodies[0];
+  const face = body?.shells[0]?.faces[0];
+  check(face?.surface.kind === "nurbs", `spline: the face's surface is a B-spline (${face?.surface.kind})`);
+  if (face && face.surface.kind === "nurbs") {
+    const s = face.surface;
+    const expect: V3[] = [[0, 0, 0], [0, 20, 0], [10, 0, 0], [10, 20, 5]];
+    // brep.ts takes the points with v fastest: index iu * countV + iv
+    check(s.countU === 2 && s.countV === 2 && s.points.every((p, i) => dist(p, expect[i]) < 1e-12), `spline: control points land u-by-v, v fastest (${s.points.map((p) => p.join(",")).join(" | ")})`);
+    check(s.knotsU.join(",") === "0,0,1,1" && s.knotsV.join(",") === "0,0,1,1" && s.degreeU === 1 && s.degreeV === 1, `spline: knots written once each come out as the full vector 0,0,1,1`);
+    const got = evalNurbsSurface(s, 0.25, 0.75);
+    const want = add(add(scale([0, 0, 0], 0.1875), scale([10, 0, 0], 0.0625)), add(scale([0, 20, 0], 0.5625), scale([10, 20, 5], 0.1875)));
+    check(dist(got, want) < 1e-9, `spline: the surface at (0.25, 0.75) is ${got.map((x) => +x.toFixed(4))}, as the bilinear form gives (${want.map((x) => +x.toFixed(4))})`);
+  }
+  check(body?.colour !== undefined && dist(body.colour, [0.2, 0.4, 0.6]) < 1e-12, `colour: the body's rgb_color attribute gives ${body?.colour?.join(",")}`);
+  // the header's scale: a file in millimetres per unit of 1000 keeps its units by default, and comes out in millimetres when asked
+  const metres = splineText(1000);
+  const keep = parseAcisReport(new TextEncoder().encode(metres)).bodies[0]?.shells[0]?.faces[0]?.surface;
+  const mm = parseAcisReport(new TextEncoder().encode(metres), { mmPerUnit: 1 }).bodies[0]?.shells[0]?.faces[0]?.surface;
+  check(keep?.kind === "nurbs" && keep.points[2][0] === 10, `scale: by default a 1000 mm unit file keeps its own units (${keep?.kind === "nurbs" ? keep.points[2][0] : "?"})`);
+  check(mm?.kind === "nurbs" && Math.abs(mm.points[2][0] - 10000) < 1e-9 && Math.abs(mm.points[3][2] - 5000) < 1e-9, `scale: with mmPerUnit 1 the same points come out in millimetres (${mm?.kind === "nurbs" ? mm.points[2][0] : "?"})`);
+  check(parseAcisReport(new TextEncoder().encode(splineText(1))).mmPerUnit === 1 && parseAcisReport(new TextEncoder().encode(metres)).mmPerUnit === 1000, `scale: the header's mm per unit is reported`);
+}
+
+// ---- the SAT files of version-samples/sat (SAT_SAMPLES): each body's topology and geometry ------------------
+
+/** A body read from a public SAT or SAB file, summarized; the bodies a file has that cannot be read are listed, not failed. */
+function satSummary(name: string, report: AcisReport): void {
+  console.log(`     ${name} ACIS ${report.version} ${report.form.toUpperCase()}: bodies ${report.bodies.length}, not read ${report.failed.length}${report.failed.length ? ` (${report.failed.map((f) => f.reason.slice(0, 90)).join("; ")})` : ""}`);
+  for (const body of report.bodies) {
+    const t = checkBody(body, name);
+    console.log(`     ${name}: ${show(t)}${t.unknown.length ? `; unknown ${[...new Set(t.unknown)].join(", ")}` : ""}`);
+    check(t.problems.length === 0, `${name}: topology and geometry hold ${t.problems.slice(0, 3).join("; ")}`);
+  }
+}
+
+const satSamples = process.env.SAT_SAMPLES;
+if (satSamples) {
+  const sats: string[] = [];
+  const walkSats = (dir: string): void => {
+    for (const n of readdirSync(dir)) {
+      const p = join(dir, n);
+      if (statSync(p).isDirectory()) walkSats(p);
+      else if (/\.(sat|sab)$/i.test(n)) sats.push(p);
+    }
+  };
+  walkSats(satSamples);
+  check(sats.length > 0, `${sats.length} SAT and SAB files in SAT_SAMPLES`);
+  for (const path of sats.sort()) {
+    const name = path.slice(satSamples.length + 1);
+    satSummary(name, parseAcisReport(new Uint8Array(readFileSync(path))));
   }
 }
 

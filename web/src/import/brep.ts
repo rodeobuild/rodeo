@@ -68,6 +68,8 @@ export interface BrepFace {
   readonly loops: readonly BrepLoop[];
   /** true when the face may be seen from both sides (a sheet rather than a solid's skin) */
   readonly doubleSided: boolean;
+  /** the face's colour, red green and blue in 0 to 1, when its file gives one (an ACIS rgb_color attribute) */
+  readonly colour?: V3;
 }
 
 /** A connected skin of faces. A closed shell bounds a solid. */
@@ -78,4 +80,6 @@ export interface BrepShell {
 /** One solid, sheet or wire of a file's geometry. */
 export interface BrepBody {
   readonly shells: readonly BrepShell[];
+  /** the body's colour, red green and blue in 0 to 1, when its file gives one (an ACIS rgb_color attribute) */
+  readonly colour?: V3;
 }
