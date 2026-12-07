@@ -333,6 +333,8 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return (await import("../import/lwo.ts")).readLwo(bytes, name);
     case "c4d":
       return (await import("../import/c4d.ts")).readC4d(bytes, name);
+    case "abc":
+      return (await import("../import/abc.ts")).readAbc(bytes, name);
     case "gdtf":
       return (await import("../import/gdtf.ts")).parseGdtf(bytes).mesh;
     case "ndw":

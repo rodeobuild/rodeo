@@ -2,7 +2,7 @@
 
 Programs and formats with no ledger page yet, from the open-source survey of CAD, BIM and 3D programs (2026-12-05). When you start on one, make its page from [_template.md](_template.md) and take its row out of this list. A program whose formats all have pages isn't listed.
 
-135 programs and standards.
+134 programs and standards.
 
 ## Architecture and BIM
 
@@ -70,7 +70,6 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 | Program or standard | Formats with no page | Built as | Spec | Versions known |
 |---|---|---|---|--:|
 | Adobe Substance | .sbs .sbsar .spp | HDF5, archive, archive with XML inside | closed | 4 |
-| Alembic | .abc | Ogawa | published | 2 |
 | Bryce | .br7 | proprietary binary | closed | 1 |
 | Cheetah3D | .jas | Apple binary property list | partial | 1 |
 | Daz Studio | .dbz .dsf .duf | DSON, binary | closed, partial | 3 |

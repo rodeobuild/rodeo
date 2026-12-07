@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 288 versions of 62 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 290 versions of 63 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -37,6 +37,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Allplan](#allplan-ndw) | 2 | 2 🟡❔ | ⬜ |
 | [Chief Architect](#chief-architect-plan) | 1 | ⬜ | ⬜ |
 | [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | 1 🟡❔ | ⬜ |
+| [Alembic](#alembic-abc) | 2 | 1 🟡❔ | ⬜ |
 | [LightWave 3D](#lightwave-3d-lwo) | 3 | 3 🟡❔ | ⬜ |
 | [Sweet Home 3D](#sweet-home-3d-sh3d) | 3 | 2 🟡❔ | ⬜ |
 | [Tekla Structures](#tekla-structures-db1) | 3 | 2 🟡❔ | ⬜ |
@@ -555,6 +556,13 @@ Checked without the program by: pyshp (MIT) reads a written set back, its record
 ## 3D model formats
 
 Meshes and scenes.
+
+### Alembic (.abc)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Alembic 1.0 to 1.1 (HDF5) | \x89HDF magic | 2011 | ⬜ | ⬜ |  | refused: re-export with any Alembic 1.5 or later exporter (Ogawa), then import that |
+| Alembic 1.5 on (Ogawa) | Ogawa magic | 2013 | 🟡 | ⬜ |  | public test archives: polygon meshes and subdivision cages placed by their transforms, at the first frame; points, curves, cameras, face sets and materials are counted; UVs, normals and colours are not read |
 
 ### LightWave 3D (.lwo)
 

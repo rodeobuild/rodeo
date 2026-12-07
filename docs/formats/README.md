@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-67 pages, 3915 parts: 423 ✅, 2510 🟡, 326 🟠, 656 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+68 pages, 3977 parts: 456 ✅, 2520 🟡, 332 🟠, 669 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -100,6 +100,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 92 | 13 | 67 | 1 | 11 | 14% | 87% | 2026-12-07 | Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves t… |
 | [Autodesk FBX (.fbx)](fbx.md) | 91 | 32 | 40 | 3 | 16 | 35% | 79% | 2026-12-07 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
 | [glTF (.glb, .gltf)](glb.md) | 83 | 6 | 65 | 4 | 8 | 7% | 86% | 2026-12-07 | Blend a BLEND texture's partial alpha: find whether Vectorworks blends a grey Image Mask (or needs an Image t… |
+| [Alembic (.abc)](abc.md) | 62 | 33 | 10 | 6 | 13 | 53% | 69% | 2026-12-07 | Read the first `uv` and `N` samples of a PolyMesh (`unity/cubes_normals.abc`, `unity/deformingSubdTest.abc`)… |
 | [Collada (.dae)](dae.md) | 57 | 0 | 46 | 2 | 9 | 0% | 81% | 2026-12-07 | Settle the Illusoft transparency case: it needs a rendered reference (Blender's alpha is the other reading; t… |
 | [LightWave 3D object (.lwo)](lwo.md) | 54 | 12 | 15 | 10 | 17 | 22% | 50% | 2026-12-07 | **Planar, cylindrical and spherical projections (BLOK `TMAP`, `PROJ` 0 to 4).** Read `CNTR`, `SIZE`, `ROTA` a… |
 | [Wavefront OBJ (.obj, .mtl)](obj.md) | 45 | 14 | 23 | 0 | 8 | 31% | 82% | 2026-12-07 | Homogeneous vertices (`v x y z w`): the planner's decision was to divide by `w`, but Blender 4.4 ignores `w`,… |

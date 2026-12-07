@@ -38,6 +38,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "jt", name: "JT", long: "Siemens JT", readExtensions: ["jt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "tekla", name: "Tekla", long: "Tekla Structures model", readExtensions: ["db1"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "sh3d", name: "Sweet Home 3D", long: "Sweet Home 3D home", readExtensions: ["sh3d"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  { id: "abc", name: "Alembic", long: "Alembic archive", readExtensions: ["abc"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "c4d", name: "Cinema 4D", long: "Cinema 4D scene", readExtensions: ["c4d"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "lwo", name: "LightWave", long: "LightWave 3D object", readExtensions: ["lwo"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "u3d", name: "U3D", long: "Universal 3D (U3D) model", readExtensions: ["u3d"], writeExtensions: [], kind: "3d", mime: "model/u3d" },

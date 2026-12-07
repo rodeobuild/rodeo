@@ -342,6 +342,12 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** homes saved by Sweet Home 3D 5.3 (2016) or later read; an older home is refused, so open it in a current Sweet Home 3D, save it and import it again. Doors and windows don't cut their walls yet. Dimensions, labels, polylines, baseboards and hidden levels or pieces are left out and counted. Furniture libraries, texture libraries and plug-ins (`.sh3f`, `.sh3t`, `.sh3p`) are refused.
 
+### Alembic
+
+**Import Alembic…** reads Alembic archives (`.abc`, from Maya, Houdini, Blender, Cinema 4D and most animation tools): each polygon mesh comes in placed by the transforms above it, named by its object and grouped under its top-level object. Subdivision surfaces come in as their cage. Alembic doesn't store units, so the import asks which unit the file is in. A `.abc` also opens with **File › Open** or a drop.
+
+**Limits:** only the first frame is read; the import's notes name the meshes and transforms that move. Hidden meshes, points, curves, cameras, face sets and materials are left out and counted, and UVs, normals and colours aren't read. Archives in the old HDF5 layout (Alembic 1.0 and 1.1) are refused, so re-export them from any current Alembic exporter.
+
 ### LightWave
 
 **Import LightWave…** reads LightWave objects (`.lwo`, LightWave 5 to 2015): each layer's faces, one mesh per surface, coloured and see-through as the surface says. Pick or drop the object's pictures with it and UV-mapped surfaces show their images. A `.lwo` also opens with **File › Open** or a drop.
@@ -708,7 +714,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 **File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them.
 
-It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, Sweet Home 3D, Cinema 4D, LightWave, U3D and 3D PDF, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
+It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, Sweet Home 3D, Cinema 4D, Alembic, LightWave, U3D and 3D PDF, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
 
 The conversion runs in your browser, so the file is never uploaded. A preview shows what came in, in 3D or in plan, with its units, layers, objects, size and what was left out.
 
