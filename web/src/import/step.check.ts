@@ -11,7 +11,7 @@
 // parts filling the same 200 x 150 x 84 mm, and Inventor 2019's 10 mm cube reads from its IGES 5.3 file.
 
 import "../convert/node.ts";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -19,11 +19,13 @@ import { describe, formatOfName, formats, readAny } from "../convert/index.ts";
 import { exportIges } from "../export/iges.ts";
 import type { Model3D } from "../export/scene3d.ts";
 import { exportStep } from "../export/step.ts";
+import { zipFiles } from "../export/zip.ts";
+import { gzipSync } from "node:zlib";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
 import { occtLib } from "./occt.ts";
-import { readIges, readStep } from "./step.ts";
+import { readIges, readStep, schemaNote, stepTextBytes } from "./step.ts";
 import { placedSolidBoxes } from "./stepAssembly.ts";
-import { boxOfPositions, layersOfStep } from "./stepLayers.ts";
+import { boxOfPositions, layersOfStep, type Box } from "./stepLayers.ts";
 
 let failures = 0;
 
@@ -103,7 +105,7 @@ function extentOf(parts: readonly MeshPart[]): { lo: V3; hi: V3 } {
 }
 
 /** Whether two extents agree to a tenth of a millimetre. */
-const sameExtent = (a: V3, b: V3): boolean => a.every((v, k) => Math.abs(v - b[k]) < 0.1);
+const sameExtent = (a: readonly number[], b: readonly number[]): boolean => a.every((v, k) => Math.abs(v - (b[k] as number)) < 0.1);
 
 /** The faces of a part set, in all: each face is one triangle. */
 const triangles = (parts: readonly MeshPart[]): number => parts.reduce((n, p) => n + p.faces.length, 0);
@@ -276,6 +278,52 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
   }
 }
 
+// a body placed by a mapping (MAPPED_ITEM with REPRESENTATION_MAP). The corpus's mapped items are all in draughting
+// models (the drawing's copies of a solid, which Rodeo does not read as bodies), so this file is made here: Rodeo's
+// writer's 1000 x 2000 x 3000 mm box, moved out of the product's own representation into a representation map, which
+// the product's representation places by a MAPPED_ITEM. A point of the mapped representation goes to target(origin^-1(p)),
+// so the box comes out moved by target minus origin. occt-import-js places it too, and the two must agree.
+{
+  const r = exportStep(model([{ name: "Mapped box", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 2000, 3000) }] }]), false, "Mapped.vwx", new Date("2026-12-07T12:00:00Z"));
+  const m = /ADVANCED_BREP_SHAPE_REPRESENTATION\('[^']*',\(#(\d+),#(\d+)\),#(\d+)\);/.exec(r.text);
+  const solid = /#(\d+)=MANIFOLD_SOLID_BREP/.exec(r.text)?.[1];
+  check(m !== null && solid !== undefined, "mapped: Rodeo's writer's box has its root frame and solid in one representation");
+  if (m && solid) {
+    const [whole, axis, , ctx] = m;
+    const axisOf = /#(\d+)=AXIS2_PLACEMENT_3D/.exec(r.text);
+    const direction = (id: number, v: string): string => `#${id}=DIRECTION('',(${v}));`;
+    const variant = (origin: string, target: string): string => {
+      const body = r.text.replace(whole, `ADVANCED_BREP_SHAPE_REPRESENTATION('',(#${axis},#900009),#${ctx});`);
+      const extra = [
+        `#900001=CARTESIAN_POINT('',(${origin}));`,
+        direction(900003, "0.,0.,1."),
+        direction(900004, "1.,0.,0."),
+        "#900002=AXIS2_PLACEMENT_3D('',#900001,#900003,#900004);",
+        `#900005=CARTESIAN_POINT('',(${target}));`,
+        "#900006=AXIS2_PLACEMENT_3D('',#900005,#900003,#900004);",
+        `#900007=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#${solid}),#${ctx});`,
+        "#900008=REPRESENTATION_MAP(#900002,#900007);",
+        "#900009=MAPPED_ITEM('',#900008,#900006);",
+      ].join("\n");
+      const end = body.lastIndexOf("ENDSEC;");
+      return body.slice(0, end) + extra + "\n" + body.slice(end);
+    };
+    check(axisOf !== null, "mapped: the box's root frame is in the file");
+    // origin at the box's corner, target 5000 mm along x: the box moves 5000 mm
+    const a = variant("0.,0.,0.", "5000.,0.,0.");
+    const placedA = placedSolidBoxes(a);
+    const eA = extentOf(partsOf(topOf(await readStep(bytesOf(a), load))));
+    check(placedA?.length === 1 && sameExtent(placedA[0]?.lo ?? [0, 0, 0], [5000, 0, 0]) && sameExtent(placedA[0]?.hi ?? [0, 0, 0], [6000, 2000, 3000]), `mapped: a body placed at the target moves to 5000..6000 mm (${JSON.stringify(placedA?.[0] ?? null)})`);
+    check(sameExtent(eA.lo, [5000, 0, 0]) && sameExtent(eA.hi, [6000, 2000, 3000]), `mapped: occt places it the same (${eA.lo.map((v) => v.toFixed(0)).join(", ")} to ${eA.hi.map((v) => v.toFixed(0)).join(", ")})`);
+    // origin 1000 mm along x, target at the origin: the map's origin is taken to the target, so the box moves 1000 mm back
+    const b = variant("1000.,0.,0.", "0.,0.,0.");
+    const placedB = placedSolidBoxes(b);
+    const eB = extentOf(partsOf(topOf(await readStep(bytesOf(b), load))));
+    check(placedB?.length === 1 && sameExtent(placedB[0]?.lo ?? [0, 0, 0], [-1000, 0, 0]) && sameExtent(placedB[0]?.hi ?? [0, 0, 0], [0, 2000, 3000]), `mapped: the map's origin is taken to the target (${JSON.stringify(placedB?.[0] ?? null)})`);
+    check(sameExtent(eB.lo, [-1000, 0, 0]) && sameExtent(eB.hi, [0, 2000, 3000]), `mapped: occt agrees on the origin case (${eB.lo.map((v) => v.toFixed(0)).join(", ")} to ${eB.hi.map((v) => v.toFixed(0)).join(", ")})`);
+  }
+}
+
 // layers. occt-import-js gives no layers, so Rodeo reads each STEP part's presentation layer from the file's text
 // (stepLayers.ts): a part takes its layer's name as its tag, the class it comes in. Rodeo's own writer puts both
 // bodies under one product, so its two bodies are matched to their layers by their boxes; a file with no layers, or
@@ -310,7 +358,8 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
 }
 {
   // occt-import-js's own test files: a headback of an AP203 edition 2 assembly on layer 030 (one part, tagged), and
-  // the AS1 assembly's plate on layer 256 (tagged; the other parts are occurrences occt names by their usage, untagged)
+  // the AS1 assembly on layer 256 (its five solids, each used by one or more occurrences: all 18 parts are tagged,
+  // the occurrences matched to their solids by where they sit, since occt names them after the assembly above them)
   const dir = join(dirname(createRequire(import.meta.url).resolve("occt-import-js/package.json")), "test/testfiles");
   const headback = join(dir, "cax-if/s1-tu-203/headback.stp");
   if (existsSync(headback)) {
@@ -320,21 +369,36 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
   const as1 = join(dir, "cax-if/as1-oc-214/as1-oc-214.stp");
   if (existsSync(as1)) {
     const parts = partsOf(topOf(await readStep(new Uint8Array(readFileSync(as1)), load)));
-    const tagged = parts.filter((p) => p.tag !== undefined);
-    const e = extentOf(tagged);
-    check(tagged.length === 1 && tagged[0]?.tag === "256" && sameExtent(e.hi, [180, 150, 20]), `layers: as1-oc-214's plate is on layer 256 (${tagged.length} tagged, ${e.hi.map((v) => v.toFixed(0)).join(" x ")})`);
+    const tagged = parts.filter((p) => p.tag === "256");
+    check(parts.length === 18 && tagged.length === 18, `layers: as1-oc-214's 18 parts are all on layer 256 (${tagged.length} of ${parts.length} tagged)`);
+  }
+  const as1Tu = join(dir, "cax-if/as1-tu-203.stp");
+  if (existsSync(as1Tu)) {
+    // AP203 has no layers in the file's own terms, but edition 2 does: the same five solids on 256
+    const parts = partsOf(topOf(await readStep(new Uint8Array(readFileSync(as1Tu)), load)));
+    check(parts.length === 18 && parts.every((p) => p.tag === "256"), `layers: as1-tu-203 (AP203 edition 2) has its 18 parts on layer 256 (${parts.filter((p) => p.tag === "256").length} tagged)`);
   }
 }
 
 // assembly placements. stepAssembly.ts reads each usage's ITEM_DEFINED_TRANSFORMATION from the text and walks the
-// assembly down to every solid's box; occt-import-js applies the same placements itself. The check compares the
-// centres of the two (the boxes themselves differ for a curved solid, whose vertices don't reach its surface) and
-// needs every part matched on the three CAx-IF assemblies below. Other files do not agree yet (the screw, the s1
-// parts, AS1 written in inches and dm1-id/dm1-pe), and the ledger lists them.
+// assembly down to every solid's box; occt-import-js applies the same placements itself. A solid's box from its
+// vertices is its true box only when its faces are planar: a cylinder's or a sphere's vertices sit on its edges,
+// so its box comes out smaller than its mesh (the screw, the bolts of dm1). So the check compares the centres of
+// the solids whose vertex box has the size of the mesh's (the planar ones), and counts the rest as curved, not
+// compared. Every file must have the same number of solids as occt gives parts, and at least one compared solid.
 {
   const dir = join(dirname(createRequire(import.meta.url).resolve("occt-import-js/package.json")), "test/testfiles");
   const centre = (b: { lo: readonly number[]; hi: readonly number[] }): number[] => [0, 1, 2].map((k) => ((b.lo[k] as number) + (b.hi[k] as number)) / 2);
-  for (const rel of ["cax-if/as1-oc-214/as1-oc-214.stp", "cax-if/as1-tu-203.stp", "cax-if/dm1-oc-214.stp"]) {
+  const size = (b: { lo: readonly number[]; hi: readonly number[] }): number[] => [0, 1, 2].map((k) => (b.hi[k] as number) - (b.lo[k] as number));
+  const files: [string, string][] = [
+    ["cax-if/as1-oc-214/as1-oc-214.stp", "AS1 as AP214"],
+    ["cax-if/as1-tu-203.stp", "AS1 as AP203 edition 2"],
+    ["cax-if/as1_pe_203.stp", "AS1 in inches (Pro/ENGINEER's AP203)"],
+    ["cax-if/dm1-oc-214.stp", "dm1 from OpenCascade"],
+    ["cax-if/dm1-id-214.stp", "dm1 from I-DEAS (centimetres, inch conversion)"],
+    ["cax-if/dm1-pe-214.stp", "dm1 from Pro/ENGINEER (inch conversion)"],
+  ];
+  for (const [rel, what] of files) {
     const bytes = fileOf(dir, rel);
     if (!bytes) {
       console.log(`  skipped ${rel}: occt-import-js has no test files here`);
@@ -342,17 +406,90 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
     }
     const expected = placedSolidBoxes(new TextDecoder("latin1").decode(bytes)) ?? [];
     const parts = partsOf(topOf(await readStep(bytes, load)));
-    const left = parts.map((p) => centre(boxOfPositions(p.faces.flat())));
-    let matched = 0;
+    const meshes = parts.map((p) => boxOfPositions(p.faces.flat()));
+    const used = new Set<number>();
+    let compared = 0;
+    let agree = 0;
     for (const e of expected) {
+      const sz = size(e);
+      const j = meshes.findIndex((m, k) => !used.has(k) && size(m).every((v, i) => Math.abs(v - (sz[i] as number)) < 0.5));
+      if (j < 0) continue;
+      used.add(j);
+      compared++;
       const c = centre(e);
-      const j = left.findIndex((o) => o.every((v, k) => Math.abs(v - (c[k] as number)) < 0.5));
-      if (j >= 0) {
-        matched++;
-        left.splice(j, 1);
+      if (centre(meshes[j] as Box).every((v, k) => Math.abs(v - (c[k] as number)) < 0.5)) agree++;
+    }
+    console.log(`  ${what}: ${expected.length} solids placed, ${compared} planar ones compared, ${agree} agree`);
+    check(expected.length === parts.length && compared > 0 && agree === compared, `placements: ${rel} (${what}): ${parts.length} parts, the ${compared} planar solids' centres agree with the file's usages (${agree}/${compared})`);
+  }
+  // a single part's own box is flat in z on its vertices, so its x and y centres are what compare
+  for (const rel of ["cax-if/s1_pe_214/head_back_prt.stp", "cax-if/s1-tu-203/headback.stp"]) {
+    const bytes = fileOf(dir, rel);
+    if (!bytes) {
+      console.log(`  skipped ${rel}: occt-import-js has no test files here`);
+      continue;
+    }
+    const expected = placedSolidBoxes(new TextDecoder("latin1").decode(bytes)) ?? [];
+    const parts = partsOf(topOf(await readStep(bytes, load)));
+    const e = expected[0];
+    const m = parts[0] ? boxOfPositions(parts[0].faces.flat()) : null;
+    const ce = e ? centre(e) : [NaN, NaN];
+    const cm = m ? centre(m) : [NaN, NaN];
+    check(expected.length === 1 && parts.length === 1 && Math.abs((ce[0] as number) - (cm[0] as number)) < 0.5 && Math.abs((ce[1] as number) - (cm[1] as number)) < 0.5, `placements: ${rel}: one single part, its x and y centres agree with the file (${ce.slice(0, 2).map((v) => v.toFixed(1)).join(", ")} against ${cm.slice(0, 2).map((v) => v.toFixed(1)).join(", ")})`);
+  }
+}
+
+
+// containers and schemas. A .stpz is a zip holding one .stp or .step member (other members are ignored; a zip
+// with none, or with two, is refused), and a .stpZ is gzip (the form STEMFIE's and KiCad's libraries ship). Both are
+// built here, with Rodeo's zip writer and Node's gzip. The header's FILE_SCHEMA is said in the read's warnings.
+{
+  const text = exportStep(model([{ name: "Zipped box", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Zipped.vwx", new Date("2026-12-07T12:00:00Z")).text;
+  const body = bytesOf(text);
+  const refusedWith = async (f: () => Promise<unknown>, what: string): Promise<void> => {
+    try {
+      await f();
+      check(false, `${what}: refused`);
+    } catch (e) {
+      check(e instanceof Error && e.message === what, `${what} (${e instanceof Error ? e.message : String(e)})`);
+    }
+  };
+  const gz = await readStep(gzipSync(body), load);
+  check(partsOf(topOf(gz)).length === 1 && triangles(partsOf(topOf(gz))) === 12, `stpZ: a gzipped STEP file is inflated and read (${triangles(partsOf(topOf(gz)))} triangles)`);
+  const one = await readStep(zipFiles([["Zipped.stp", body]]), load);
+  check(partsOf(topOf(one)).length === 1 && triangles(partsOf(topOf(one))) === 12, "stpz: a zip holding one .stp is unzipped and read (1 part, 12 triangles)");
+  const withReadme = await readStep(zipFiles([["readme.txt", bytesOf("not a model")], ["Zipped.step", body]]), load);
+  check(partsOf(topOf(withReadme)).length === 1, "stpz: other members of the zip are ignored (a readme beside the .step)");
+  await refusedWith(() => readStep(zipFiles([["readme.txt", bytesOf("not a model")]]), load), "the zip holds no .stp or .step file");
+  await refusedWith(() => readStep(zipFiles([["a.stp", body], ["b.stp", body]]), load), "the zip holds 2 .stp or .step files, not one");
+  check(stepTextBytes(body) === body, "stpz: bytes that are not a zip or gzip are read as they are");
+  const schemas: [string, string][] = [
+    ["ap203", "AP203 (configuration controlled design)"],
+    ["ap214", "AP214 (automotive design)"],
+    ["ap242", "AP242 (managed model-based 3D engineering)"],
+  ];
+  for (const [version, phrase] of schemas) {
+    const file = exportStep(model([{ name: "Schema box", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Schema.vwx", new Date("2026-12-07T12:00:00Z"), version as "ap203" | "ap214" | "ap242").text;
+    const f = await readStep(bytesOf(file), load);
+    check(f.warnings?.some((w) => w.includes(phrase)) === true, `schema: a ${version} file's header is said in the read (${f.warnings?.join("; ") ?? "no warning"})`);
+  }
+  check(schemaNote(bytesOf("ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('AP999_UNKNOWN { 1 0 10303 999 1 1 1 1 }'));\n")) === "the file's schema is AP999_UNKNOWN { 1 0 10303 999 1 1 1 1 }", "schema: a schema Rodeo does not name is said as it is written");
+  check(schemaNote(bytesOf("ISO-10303-21;\nHEADER;\nENDSEC;\n")) === null, "schema: a file with no FILE_SCHEMA names none");
+  // the real public files of STEPZ_SAMPLES (a folder of .stpz and .stpZ files), one row each
+  const folder = process.env.STEPZ_SAMPLES;
+  if (folder) {
+    for (const name of readdirSync(folder).sort()) {
+      if (!/\.(stpz|stpZ|stp|step)$/i.test(name)) continue;
+      const bytes = new Uint8Array(readFileSync(join(folder, name)));
+      try {
+        const f = await readStep(bytes, load);
+        const parts = partsOf(topOf(f));
+        console.log(`  ${name}: ${parts.length} parts, ${triangles(parts)} triangles; ${f.warnings?.join("; ") ?? "no schema note"}`);
+        check(parts.length > 0, `${name}: read with parts`);
+      } catch (e) {
+        check(false, `${name}: read (${e instanceof Error ? e.message : String(e)})`);
       }
     }
-    check(expected.length > 0 && expected.length === parts.length && matched === parts.length, `placements: ${rel}'s ${parts.length} parts sit where the file's usages put their ${expected.length} solids (${matched} centres agree)`);
   }
 }
 

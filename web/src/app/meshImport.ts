@@ -194,7 +194,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["gdtf", /\.gdtf$/i],
   ["skp", /\.skp$/i],
   ["ndw", /\.ndw$/i],
-  ["step", /\.(stp|step)$/i],
+  ["step", /\.(stp|step|stpz)$/i],
   ["iges", /\.(igs|iges)$/i],
   // a .prt is NX or Creo; cadmpeg tells them apart when it reads the file
   ["native", /\.(sldprt|ipt|fcstd|f3d|prt)$/i],

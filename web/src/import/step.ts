@@ -22,6 +22,9 @@ import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitC
 import { srgbEncode } from "./stepColours.ts";
 import { splitStepBytes } from "./stepSplit.ts";
 import { boxOfPositions, layerOfMesh, layersOfStep, type StepLayers } from "./stepLayers.ts";
+import { layerOfPlacedBox, placedSolidsOf, type PlacedSolid } from "./stepAssembly.ts";
+import { gunzip } from "./gzip.ts";
+import { unzip } from "./zip.ts";
 
 /** How far a triangle may stray from its surface, as a fraction of the shape's average bounding box. */
 const DEFLECTION = 0.001;
@@ -50,7 +53,49 @@ export interface ReadOptions {
  * fresh one for each batch of a big file. Throws with a plain reason when none can be read.
  */
 export async function readStep(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
-  return readShapes("STEP", pieces(bytes, options.batch ?? BATCH_BYTES), (occt, b, p) => occt.ReadStepFile(b, p), load, options.progress);
+  const text = stepTextBytes(bytes);
+  const file = await readShapes("STEP", pieces(text, options.batch ?? BATCH_BYTES), (occt, b, p) => occt.ReadStepFile(b, p), load, options.progress);
+  // the import says which application protocol the file's header names, so a model that reads oddly can be traced to it
+  const said = schemaNote(text);
+  return said ? { ...file, warnings: [...(file.warnings ?? []), said] } : file;
+}
+
+/**
+ * A STEP file's bytes as Part 21 text. A zipped one (.stpz: a zip holding one .stp or .step file) is unzipped to
+ * that member, and a gzipped one (the .stpZ of STEMFIE's and KiCad's libraries, which is gzip, not zip) is inflated.
+ * Other bytes are given back as they are. A zip with no STEP member, or with several, is refused with the reason.
+ */
+export function stepTextBytes(bytes: Uint8Array): Uint8Array {
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) return gunzip(bytes);
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) return bytes;
+  let files: Map<string, () => Uint8Array>;
+  try {
+    files = unzip(bytes);
+  } catch {
+    throw new Error("the zipped STEP file is damaged");
+  }
+  const members = [...files.keys()].filter((name) => /\.(stp|step)$/i.test(name));
+  if (members.length === 0) throw new Error("the zip holds no .stp or .step file");
+  if (members.length > 1) throw new Error(`the zip holds ${members.length} .stp or .step files, not one`);
+  return (files.get(members[0] as string) as () => Uint8Array)();
+}
+
+/** The application protocols a FILE_SCHEMA name stands for, by the name's start (the schema's own name is kept in the note). */
+const PROTOCOL_OF_SCHEMA: [RegExp, string][] = [
+  [/^CONFIG_CONTROL_DESIGN$/, "AP203 (configuration controlled design)"],
+  [/^CONFIGURATION_CONTROL_3D_DESIGN_ED2|^AP203_CONFIGURATION_CONTROLLED_3D_DESIGN/, "AP203 edition 2 (configuration controlled 3D design)"],
+  [/^AUTOMOTIVE_DESIGN_CC1/, "AP214 with its CC1 edition (automotive design)"],
+  [/^AUTOMOTIVE_DESIGN\b/, "AP214 (automotive design)"],
+  [/^AP242_/, "AP242 (managed model-based 3D engineering)"],
+];
+
+/** A note naming the file's schema from its header (FILE_SCHEMA) and the protocol it stands for; null when the header names none. */
+export function schemaNote(text: Uint8Array): string | null {
+  const head = new TextDecoder("latin1").decode(text.subarray(0, 65536));
+  const schema = /FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/.exec(head)?.[1];
+  if (schema === undefined) return null;
+  const protocol = PROTOCOL_OF_SCHEMA.find(([re]) => re.test(schema))?.[1];
+  return protocol ? `the file's schema is ${protocol}: ${schema}` : `the file's schema is ${schema}`;
 }
 
 /**
@@ -136,6 +181,8 @@ interface Walk {
   meshes: readonly OcctMesh[];
   readonly skipped: Record<string, number>;
   layers: StepLayers | null;
+  /** the file's solids placed in the top frame, with their layers (null when the piece has no layers or no metric unit) */
+  placed: readonly PlacedSolid[] | null;
   /** an IGES file's level of a part, by its name and box in millimetres (null for other formats) */
   levelOf: ((name: string, box: { lo: readonly number[]; hi: readonly number[] }) => number | undefined) | null;
   /** an IGES file's level names (its 406 form 3 definitions), by level number */
@@ -150,7 +197,7 @@ type Rgb = NonNullable<MeshPart["color"]>;
  */
 async function readShapes(format: string, all: readonly Uint8Array[], read: (occt: Occt, bytes: Uint8Array, p: OcctParams) => OcctResult, load: OcctLoader, progress?: (text: string) => void, levels: IgesLevels | null = null): Promise<MeshFile> {
   const refusal = new Error(`no shapes could be read from this ${format} file`);
-  const walk: Walk = { meshes: [], skipped: {}, layers: null, levelOf: levels ? (name, box) => levelOfPart(levels.list, levels.unitMm, name, box) : null, levelNames: levels?.names ?? new Map() };
+  const walk: Walk = { meshes: [], skipped: {}, layers: null, placed: null, levelOf: levels ? (name, box) => levelOfPart(levels.list, levels.unitMm, name, box) : null, levelNames: levels?.names ?? new Map() };
   const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
   let meshCount = 0;
   for (let i = 0; i < all.length; i++) {
@@ -173,6 +220,8 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
     // (only when the piece has a layer at all: most files have none, and reading every entity costs a parse)
     const text = format === "STEP" ? new TextDecoder("latin1").decode(bytes) : "";
     walk.layers = text.includes("PRESENTATION_LAYER_ASSIGNMENT") ? layersOfStep(text) : null;
+    // the solids as the file places them: a mesh takes the layer of the solid it is, by where it sits
+    walk.placed = walk.layers ? placedSolidsOf(walk.layers) : null;
     meshCount += r.meshes.length;
     const piece: MeshTreeNode = { parts: [], groups: [], instances: [] };
     collect(r.root, piece, walk);
@@ -207,7 +256,9 @@ function collect(node: OcctNode, into: MeshTreeNode, walk: Walk): void {
     const name = node.name || mesh.name;
     // the layer the file puts the mesh's solid on becomes its tag, the class it comes in
     const box = walk.layers || walk.levelOf ? boxOfPositions(mesh.attributes.position.array) : null;
-    const layer = walk.layers && box ? layerOfMesh(walk.layers, name, box) : walk.levelOf && box ? walkLevel(walk.levelOf(name, box), walk.levelNames) : undefined;
+    // a mesh takes its solid's layer where its place settles it, else the layer of its product's name
+    const placedLayer = walk.placed && box ? layerOfPlacedBox(walk.placed, box) : undefined;
+    const layer = placedLayer !== undefined ? placedLayer : walk.layers && box ? layerOfMesh(walk.layers, name, box) : walk.levelOf && box ? walkLevel(walk.levelOf(name, box), walk.levelNames) : undefined;
     for (const part of partsOf(mesh, name, walk)) into.parts.push(typeof layer === "string" ? { ...part, tag: layer } : part);
   }
   for (const child of node.children) {

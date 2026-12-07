@@ -27,7 +27,7 @@ interface LayeredShape {
 export interface StepLayers {
   readonly shapes: readonly LayeredShape[];
   readonly ents: ReadonlyMap<number, Statement>;
-  /** millimetres per unit of the file's length (null when the file names no metre unit with an SI prefix) */
+  /** millimetres per unit of the file's length (null when the file's length unit is not metric) */
   readonly mmPerUnit: number | null;
   /** each shape's box, computed once when a product's meshes need it */
   readonly boxes: Map<number, Box | null>;
@@ -135,9 +135,38 @@ export function layersOfStep(text: string): StepLayers {
       if (it && SHAPE_TYPES.has(it.type)) shapes.push({ product, shape: item, layer: layerOf.get(item) ?? null });
     }
   }
+  return { shapes, ents, mmPerUnit: mmPerLengthUnitOf(ents, text), boxes: new Map() };
+}
+
+/** Millimetres per metre-unit of an SI_UNIT(prefix, .METRE.) entity's text, or null when it is none. */
+function mmPerSiMetre(args: string | undefined): number | null {
+  const unit = args === undefined ? null : /SI_UNIT\((\$|\.[A-Z]+\.),\s*\.METRE\.\)/.exec(args);
+  return unit ? (MM_PER_PREFIX[unit[1] ?? ""] ?? null) : null;
+}
+
+/**
+ * Millimetres per unit of the file's length: the length unit its GLOBAL_UNIT_ASSIGNED_CONTEXT names. An SI unit gives
+ * its prefix's millimetres; a CONVERSION_BASED_UNIT (an inch, a foot: the files of CAD programs that work in inches
+ * write their centimetre or millimetre as the base) gives its LENGTH_MEASURE times the millimetres of the unit it
+ * converts. Falls back to the first SI metre in the text when the file has no such context. Null when none is metric.
+ */
+function mmPerLengthUnitOf(ents: ReadonlyMap<number, Statement>, text: string): number | null {
+  for (const e of ents.values()) {
+    const at = e.args.indexOf("GLOBAL_UNIT_ASSIGNED_CONTEXT");
+    if (at < 0) continue;
+    for (const u of refsOf(e.args.slice(at))) {
+      const unit = ents.get(u);
+      if (!unit || !/LENGTH_UNIT\(\)/.test(unit.args)) continue;
+      if (!/CONVERSION_BASED_UNIT\(/.test(unit.args)) return mmPerSiMetre(unit.args);
+      const measure = ents.get(refsOf(unit.args)[0] ?? -1);
+      const value = measure?.type === "LENGTH_MEASURE_WITH_UNIT" ? /LENGTH_MEASURE\(\s*([-+0-9.Ee]+)\s*\)/.exec(measure.args)?.[1] : undefined;
+      const base = measure ? mmPerSiMetre(ents.get(refsOf(measure.args)[0] ?? -1)?.args) : null;
+      const factor = value === undefined ? NaN : Number(value);
+      return base !== null && Number.isFinite(factor) ? factor * base : null;
+    }
+  }
   const unit = /SI_UNIT\((\$|\.[A-Z]+\.),\s*\.METRE\.\)/.exec(text);
-  const mmPerUnit = unit ? (MM_PER_PREFIX[unit[1] ?? ""] ?? null) : null;
-  return { shapes, ents, mmPerUnit, boxes: new Map() };
+  return unit ? (MM_PER_PREFIX[unit[1] ?? ""] ?? null) : null;
 }
 
 /** The product a shape definition belongs to: PRODUCT_DEFINITION_SHAPE, PRODUCT_DEFINITION, PRODUCT_DEFINITION_FORMATION, PRODUCT. */
