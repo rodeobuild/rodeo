@@ -19,7 +19,7 @@ import { ifcUnit, parseIfc, type IfcExtras, type IfcMeshFile, type IfcReader } f
 import type { SpaceBoundaryRead } from "./ifcBoundaries.ts";
 import type { MeshPart } from "./mesh.ts";
 import { zipFiles } from "../export/zip.ts";
-import { encodePng } from "./ifcTextures.ts";
+import { encodePng, isUnitTransform, textureTransformOf } from "./ifcTextures.ts";
 import { inflate } from "../export/flate.ts";
 
 let failures = 0;
@@ -913,6 +913,33 @@ ${styleWith(texture)}`;
     const pixelBad = readScene(sceneText(withTexture(`IFCPIXELTEXTURE(.T.,.T.,'DIFFUSE',$,$,2,2,4,('0FF0000FF'))`)));
     check(pixelBad.parts.every((p) => p.texture === undefined) && (pixelBad.skipped["pixel texture with no readable pixels"] ?? 0) === 1, "a pixel texture with the wrong number of pixels is drawn plain and said so");
 
+    // a TextureTransform (a turn of 90°, a centre at (0.5, 0.25), scales 2 and 3 in a non-uniform operator) is read and said,
+    // not applied: the picture keeps the face set's own (u, v) and the warning names the transform
+    const turned = `#120=IFCCARTESIANTRANSFORMATIONOPERATOR2DNONUNIFORM(#121,$,#122,2.,3.);
+#121=IFCDIRECTION((0.,1.));
+#122=IFCCARTESIANPOINT((0.5,0.25));`;
+    const transformed = readScene(sceneText(`${square}
+${styleWith(`IFCBLOBTEXTURE(.T.,.T.,'DIFFUSE',#120,$,'PNG',"0${hex(png22)}")`)}
+${turned}`));
+    const tp = transformed.parts.find((p) => p.texture !== undefined);
+    const tuv = tp?.uvs ?? [];
+    check(tuv.length === 2 && tuv[0].join(",") === "0,0,1,0,0,1" && tuv[1].join(",") === "1,0,1,1,0,1", `a picture with a TextureTransform keeps its (u, v): the transform is not applied (${JSON.stringify(tuv)})`);
+    check((transformed.warnings ?? []).some((w) => w.includes("texture transform (scales 2 and 3, turned 90°, centre 0.5, 0.25) is not applied")), `the transform is said in the warnings (${JSON.stringify(transformed.warnings)})`);
+    const decoded = textureTransformOf({ origin: [0.5, 0.25], axis1: [0, 1], scale: 2, scale2: 3 });
+    check(decoded !== null && Math.abs(decoded.rotation - Math.PI / 2) < 1e-12 && decoded.scaleS === 2 && decoded.scaleT === 3 && decoded.centre.join(",") === "0.5,0.25", `the operator reads as X3D's fields: a turn of a quarter, scales 2 and 3, centre (0.5, 0.25)`);
+    const plainOp = textureTransformOf({ origin: [0, 0], axis1: null, scale: null, scale2: null });
+    check(plainOp !== null && isUnitTransform(plainOp) && textureTransformOf({ origin: [0, 0], axis1: null, scale: 0, scale2: null }) === null, "an operator with no turn and scale 1 changes nothing, and a zero scale is refused");
+    const unitText = readScene(sceneText(`${square}
+${styleWith(`IFCBLOBTEXTURE(.T.,.T.,'DIFFUSE',#120,$,'PNG',"0${hex(png22)}")`)}
+#120=IFCCARTESIANTRANSFORMATIONOPERATOR2D($,$,#122,1.);
+#122=IFCCARTESIANPOINT((0.,0.));`));
+    check(!(unitText.warnings ?? []).some((w) => w.includes("texture transform")), "a unit transform is not said in the warnings");
+
+    // a MODULATE image texture (a name, not a file, in the bimcraft and bit-atelier files) is not a diffuse picture: it is
+    // skipped before any file is looked up, so it is said as not a picture and never fetched
+    const modulate = readScene(sceneText(withTexture(`IFCIMAGETEXTURE(.T.,.T.,'MODULATE',$,$,'cadcraft-material:brick-painted')`)));
+    check(modulate.parts.every((p) => p.texture === undefined) && modulate.skipped["texture that isn't a diffuse picture"] === 1 && modulate.skipped["texture image not in the file"] === undefined, `a MODULATE texture named by a URL that is not a file is said as not a picture, not looked up (${JSON.stringify(modulate.skipped)})`);
+
     // a file that places nothing but declares types with shapes: each type is drawn once, side by side, and the file says so
     const typeOnly = (a: number, b: number): string => `#200=IFCRECTANGLEPROFILEDEF(.AREA.,$,#51,${a},${a});
 #201=IFCEXTRUDEDAREASOLID(#200,#17,#16,500.);
@@ -963,6 +990,7 @@ ${styleWith(texture)}`;
       const sp = spec.parts.find((p) => p.texture !== undefined);
       const spUv = sp?.uvs?.[0] ?? [];
       check(spec.textures?.length === 1 && spec.textures[0].name === "texture.png" && sp?.faces.length === 64 && near(spUv[0], 0.5) && near(spUv[1], 0.5) && near(spUv[2], 0.961939766255643) && near(spUv[4], 1), `tessellation-with-image-texture (IFC4X3_ADD2, with a placed occurrence): its texture.png beside it is read, and its 64 faces take the map's (u, v) (${spec.textures?.length} picture, ${sp?.faces.length} faces)`);
+      check((spec.warnings ?? []).some((w) => w.includes("texture transform (scale 48, centre 0, 0) is not applied")), `tessellation-with-image-texture's TextureTransform (scale 48) is read and said, not applied (${JSON.stringify(spec.warnings)})`);
       const std = parseIfc(enc(withOccurrence(readFileSync(folder("std-ifc4-add2tc1/tessellation-with-image-texture.ifc"), "utf8"))), reader);
       check(std.skipped["texture image not in the file"] === 1 && std.parts.every((p) => p.texture === undefined), "the IFC4 ADD2 TC1 image-texture sample, whose texture.png is not in its folder, is drawn plain and said so");
       const blobFile = parseIfc(enc(withOccurrence(readFileSync(folder("std-ifc4-add2tc1-blob/tessellation-with-blob-texture.ifc"), "utf8"))), reader);

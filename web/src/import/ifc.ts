@@ -19,7 +19,7 @@ import type { PropertySets, Property } from "./building.ts";
 import type { MeshFile, MeshPart, MeshTexture } from "./mesh.ts";
 import { applyFrame, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";
 import { surfaceArea, type SpaceBoundaryRead } from "./ifcBoundaries.ts";
-import { pictureOf, pixelTexturePng, triangleUvs, urlNames, binaryBytes, type PictureRead } from "./ifcTextures.ts";
+import { describeTransform, isUnitTransform, pictureOf, pixelTexturePng, textureTransformOf, triangleUvs, urlNames, binaryBytes, type PictureRead } from "./ifcTextures.ts";
 import { unzip } from "./zip.ts";
 
 type WebIfc = typeof import("web-ifc");
@@ -800,6 +800,22 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     };
     const textures: MeshTexture[] = [];
     const pictureMade = new Map<number, number | null>();
+    // a picture's TextureTransform is read (ifcTextures.ts) and said in the warnings, not applied to its (u, v): the
+    // public samples' scale 48 would tile their picture 48 times over a disc that their own figure shows once
+    const transformNotes = new Set<string>();
+    const noteTransform = (tid: number): void => {
+      const opId = ref(line(tid).TextureTransform);
+      if (opId === null) return;
+      const op = line(opId);
+      const point = ref(op.LocalOrigin);
+      const dir = ref(op.Axis1);
+      const origin = point === null ? [] : ((line(point).Coordinates as unknown[]) ?? []).map(numberOf).filter((n): n is number => n !== null);
+      const axis1 = dir === null ? null : ((line(dir).DirectionRatios as unknown[]) ?? []).map(numberOf).filter((n): n is number => n !== null);
+      const uniform = className(opId) !== "IFCCARTESIANTRANSFORMATIONOPERATOR2DNONUNIFORM";
+      const t = textureTransformOf({ origin, axis1, scale: numberOf(op.Scale), scale2: uniform ? null : numberOf(op.Scale2) });
+      if (t === null) transformNotes.add("texture transform this reader can't read");
+      else if (!isUnitTransform(t)) transformNotes.add(describeTransform(t));
+    };
     const textureOf = (tid: number): number | null => {
       if (pictureMade.has(tid)) return pictureMade.get(tid) ?? null;
       const r = pictureRead(tid);
@@ -809,6 +825,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         const name = text(line(tid).URLReference) || `Texture ${textures.length + 1}`;
         textures.push({ name, image: r.image, mime: r.mime, size: 1 });
         index = textures.length - 1;
+        noteTransform(tid);
       }
       pictureMade.set(tid, index);
       return index;
@@ -1504,6 +1521,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     const warnings: string[] = [];
     if (typesDrawn) warnings.push(`the file places none of its types, so ${typesDrawn === 1 ? "its type's shape is" : `each of its ${typesDrawn} types' shapes is`} drawn once, in a row`);
     if (holedFills) warnings.push(`${holedFills} annotation fill ${holedFills === 1 ? "area has" : "areas have"} inner boundaries drawn as outlines, not cut out`);
+    for (const note of transformNotes) warnings.push(`a picture's ${note} is not applied: its picture is drawn at its own scale`);
     for (const [why, n] of Object.entries(curves.skipped)) {
       if (why === CHORDS) warnings.push(`${n} indexed ${n === 1 ? "polyline's" : "polylines'"} arc segments drawn as straight chords`);
       else skipped[why] = (skipped[why] ?? 0) + n;

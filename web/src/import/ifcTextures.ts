@@ -130,3 +130,51 @@ export function pictureOf(bytes: Uint8Array | null): PictureRead {
   if (mime !== "image/png" && mime !== "image/jpeg") return { skip: "texture image not in PNG or JPEG" };
   return { image: bytes, mime };
 }
+
+/**
+ * An IfcCartesianTransformationOperator2D (or its non-uniform subtype) of a texture's TextureTransform, as the reader
+ * reads it: its LocalOrigin's coordinates, its Axis1's components (null when left out), its Scale (null when left out,
+ * which is 1) and, for the non-uniform one, its Scale2 (null when left out or uniform).
+ */
+export interface TextureOperator {
+  origin: readonly number[];
+  axis1: readonly number[] | null;
+  scale: number | null;
+  scale2: number | null;
+}
+
+/**
+ * The same operator in X3D's TextureTransform fields, which IFC4 names for it (IfcSurfaceTexture: centre = LocalOrigin,
+ * rotation = Axis1's angle, scale S = Scale, scale T = Scale2): the centre in texture space, the rotation in radians
+ * (counter-clockwise from Axis1), and the two scales. The reader does not apply these to the texture coordinates
+ * (see docs/formats/ifc.md, Open questions): it reads them so it can say what a file asks for.
+ */
+export interface TextureTransform {
+  centre: [number, number];
+  rotation: number;
+  scaleS: number;
+  scaleT: number;
+}
+
+/** The transform of an operator, or null when its origin is not two numbers or a scale is not above zero (IFC requires it). */
+export function textureTransformOf(op: TextureOperator): TextureTransform | null {
+  if (op.origin.length !== 2 || !op.origin.every(Number.isFinite)) return null;
+  const scaleS = op.scale ?? 1;
+  const scaleT = op.scale2 ?? scaleS;
+  if (!(scaleS > 0) || !(scaleT > 0)) return null;
+  const a = op.axis1;
+  const rotation = a !== null && a.length === 2 && a.every(Number.isFinite) && (a[0] !== 0 || a[1] !== 0) ? Math.atan2(a[1], a[0]) : 0;
+  return { centre: [op.origin[0], op.origin[1]], rotation, scaleS, scaleT };
+}
+
+/** True when a transform changes nothing: no turn and both scales 1 (the centre then moves nothing). */
+export function isUnitTransform(t: TextureTransform): boolean {
+  return t.rotation === 0 && t.scaleS === 1 && t.scaleT === 1;
+}
+
+/** A transform as words for the import's notes: its scales, its turn in degrees and its centre. */
+export function describeTransform(t: TextureTransform): string {
+  const scale = t.scaleS === t.scaleT ? `scale ${t.scaleS}` : `scales ${t.scaleS} and ${t.scaleT}`;
+  const turn = t.rotation === 0 ? "" : `, turned ${Math.round((t.rotation * 180) / Math.PI * 1000) / 1000}°`;
+  return `texture transform (${scale}${turn}, centre ${t.centre[0]}, ${t.centre[1]})`;
+}
