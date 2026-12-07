@@ -373,6 +373,61 @@ const PRODUCT_ONLY = [
   check(JSON.stringify(f.skipped ?? {}) === JSON.stringify({ "tolerance modifier not read": 1 }), `only the unknown modifier is left out (${JSON.stringify(f.skipped ?? {})})`);
 }
 
+// 11. callout links (CAx-IF section 7.3 and 10.1.5): a validation property on a CHARACTERIZED_ITEM_WITHIN_REPRESENTATION reaches its
+// callout, the callout's DRAUGHTING_MODEL_ITEM_ASSOCIATION gives the tolerance it presents, and the affected area is kept on the product as
+// "affected area (Position.1)". A callout whose association gives only a text note's property has nothing behind it: it is counted as an
+// annotation only, and no value is placed. A LIMITS_AND_FITS('G','','6','') on a 10 mm diameter reads "diameter: 10 mm fit G6"
+{
+  const text = stepText([
+    ...COMMON,
+    ...productChain(7, "Part", 2),
+    SQUARE_COORDS,
+    "#30=COMPLEX_TRIANGULATED_FACE('',#20,4,(),$,(),((1,2,3,4)),());",
+    "#31=TESSELLATED_SOLID('Part',(#30),$);",
+    "#32=TESSELLATED_SHAPE_REPRESENTATION('',(#31),#6);",
+    "#33=SHAPE_DEFINITION_REPRESENTATION(#10,#32);",
+    "#60=SHAPE_ASPECT('','GDT',#10,.T.);",
+    // a tolerance on the shape aspect, its callout, and the association that says the callout presents it
+    "#71=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(0.2),#5)REPRESENTATION_ITEM(''));",
+    "#70=GEOMETRIC_TOLERANCE('Position.1','',#71,#60);",
+    "#80=DRAUGHTING_CALLOUT('Position.1',());",
+    "#91=DRAUGHTING_MODEL('MBD',(#80),#6);",
+    "#90=DRAUGHTING_MODEL_ITEM_ASSOCIATION('PMI representation to presentation link','',#70,#91,#80);",
+    // the validation property on the callout link: its affected area, 12.5 mm2
+    "#100=CHARACTERIZED_ITEM_WITHIN_REPRESENTATION('Position.1','',#80,#91);",
+    "#101=PROPERTY_DEFINITION('pmi validation property','',#100);",
+    "#102=PROPERTY_DEFINITION_REPRESENTATION(#101,#103);",
+    "#103=REPRESENTATION('',(#104),#6);",
+    "#104=MEASURE_REPRESENTATION_ITEM('affected area',AREA_MEASURE(12.5),#5);",
+    // a callout whose association gives a text note's property (not a tolerance or dimension): an annotation only
+    "#200=DRAUGHTING_CALLOUT('Text.1',());",
+    "#203=PROPERTY_DEFINITION('semantic text',$,#60);",
+    "#202=DRAUGHTING_MODEL_ITEM_ASSOCIATION('','',#203,#91,#200);",
+    "#210=CHARACTERIZED_ITEM_WITHIN_REPRESENTATION('Text.1','',#200,#91);",
+    "#211=PROPERTY_DEFINITION('pmi validation property','',#210);",
+    "#212=PROPERTY_DEFINITION_REPRESENTATION(#211,#213);",
+    "#213=REPRESENTATION('',(#214),#6);",
+    "#214=MEASURE_REPRESENTATION_ITEM('affected area',AREA_MEASURE(3),#5);",
+    // a 10 mm diameter with a LIMITS_AND_FITS of form G, grade 6 (the form and grade run together as G6)
+    "#300=DIMENSIONAL_SIZE(#60,'diameter');",
+    "#301=SHAPE_DIMENSION_REPRESENTATION('',(#302),#6);",
+    "#302=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(10.),#5)REPRESENTATION_ITEM('nominal value'));",
+    "#303=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#300,#301);",
+    "#330=LIMITS_AND_FITS('G','','6','');",
+    "#331=PLUS_MINUS_TOLERANCE(#330,#300);",
+  ]);
+  const f = await readStep(new TextEncoder().encode(text), load);
+  const part = partsOf(topOf(f))[0];
+  const props = ((part?.extras as { step?: { sets?: Record<string, { name: string; kind: string; value: unknown }[]> } } | undefined)?.step?.sets ?? {});
+  const valid = props["Validation properties"] ?? [];
+  const tols = props["Tolerances and dimensions"] ?? [];
+  const linked = valid.find((p) => p.name === "affected area (Position.1)");
+  check(linked !== undefined && linked.kind === "area" && linked.value === 12.5, `a validation property on a callout link reaches its tolerance's product: "affected area (Position.1)" 12.5 mm2 (${JSON.stringify(valid)})`);
+  check(!valid.some((p) => p.name.includes("Text.1")), `a callout whose association gives only a text note's property places no value (${JSON.stringify(valid)})`);
+  check((f.skipped ?? {})["callout with no tolerance or dimension behind it"] === 1, `that callout is counted as an annotation only (${JSON.stringify(f.skipped ?? {})})`);
+  check(tols.some((p) => String(p.value) === "diameter: 10 mm fit G6"), `a LIMITS_AND_FITS(G, '', 6) dimension reads as its fit "diameter: 10 mm fit G6" (${JSON.stringify(tols.map((p) => p.value))})`);
+}
+
 // 9. public files (optional): every STEP file in STEP_PMI_SAMPLES, read and printed as one row, and its PMI counted against the
 // file's own entities (each GEOMETRIC_TOLERANCE, DIMENSIONAL_SIZE / LOCATION and triangulated surface set, by a text count)
 const folder = process.env.STEP_PMI_SAMPLES;

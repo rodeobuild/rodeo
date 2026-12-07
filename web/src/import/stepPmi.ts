@@ -304,7 +304,11 @@ function plusMinusTextOf(layers: StepLayers, range: number, scale: number): stri
   const parts = e.type === "" ? subsOf(e.args) : [e];
   const fit = parts.find((p) => p.type === "LIMITS_AND_FITS");
   if (fit) {
-    const text = stringsOf(fit.args).filter((x) => x !== "").join(" ");
+    // a fit is written as a drawing writes it: the form variance and the grade run together when the grade is a number ("G" and "6" are "G6"),
+    // then the zone variance, then the source; the strings are taken in the entity's order
+    const [form = "", zone = "", grade = "", source = ""] = stringsOf(fit.args);
+    const formGrade = /^\d+$/.test(grade) ? `${form}${grade}` : [form, grade].filter((x) => x !== "").join(" ");
+    const text = [formGrade, zone, source].filter((x) => x !== "").join(" ");
     return text === "" ? null : `fit ${text}`;
   }
   const tv = parts.find((p) => p.type === "TOLERANCE_VALUE");
@@ -449,6 +453,52 @@ export function pmiSetsOf(layers: StepLayers, skipped: Record<string, number>): 
   }
   // limits on something other than a dimension read here
   for (const limits of limitsOf.values()) for (const _ of limits) count("plus-minus tolerance on no product");
+  // each callout's PMI elements: the definitions of the DRAUGHTING_MODEL_ITEM_ASSOCIATIONs whose identified_item is the callout
+  const linkedTo = new Map<number, number[]>();
+  for (const x of simpleEntities(layers)) {
+    if (!x.type.startsWith("DRAUGHTING_MODEL_ITEM_ASSOCIATION")) continue;
+    const [definition, , identified] = refsOf(x.args);
+    if (definition === undefined || identified === undefined) continue;
+    linkedTo.set(identified, [...(linkedTo.get(identified) ?? []), definition]);
+  }
+  // the callouts each annotation occurrence is in (a DRAUGHTING_CALLOUT lists its occurrences as its contents)
+  const calloutOf = new Map<number, number[]>();
+  for (const [id, e] of ents) {
+    if (e.type !== "DRAUGHTING_CALLOUT") continue;
+    for (const r of refsOf(e.args)) calloutOf.set(r, [...(calloutOf.get(r) ?? []), id]);
+  }
+  // a callout link's values are read after the element's own, so a value the element already holds is not taken twice
+  const links: { found: { definition: number; name: string }; pdName: string; rep: number; callout: string }[] = [];
+  const putValues = (found: { definition: number; name: string }, pdName: string, rep: number, callout: string): void => {
+    const product = pmiKeyOf(found.name, found.definition);
+    const set = /validation property/i.test(pdName) ? "Validation properties" : PMI_SET;
+    const repE = ents.get(rep);
+    if (!repE) return;
+    // a representation's items, its last reference being its context
+    for (const item of refsOf(repE.args).slice(0, -1)) {
+      const m = ents.get(item);
+      if (m?.type !== "MEASURE_REPRESENTATION_ITEM") continue;
+      const name = stringsOf(m.args)[0] || pdName || "Value";
+      const prop = measureProperty(name, m.args, scale);
+      if (!prop) {
+        count("measure not read");
+        continue;
+      }
+      if (callout === "") {
+        put(product, set, prop);
+        continue;
+      }
+      // a callout carries its own presentation measures too (a polyline's length, a tessellated area): they describe the drawing,
+      // not the element. Only the affected geometry (the element's area or curve length, CAx-IF section 10.1.3.1) is the element's.
+      if (!AFFECTED_GEOMETRY.has(prop.name)) {
+        count("callout measure of its presentation");
+        continue;
+      }
+      const held = out.get(product)?.[set] ?? [];
+      if (held.some((p) => p.kind === prop.kind && p.value === prop.value && (p.name === prop.name || p.name.startsWith(`${prop.name} (`)))) continue;
+      put(product, set, { ...prop, name: `${prop.name} (${callout})` });
+    }
+  };
   for (const e of simpleEntities(layers)) {
     if (e.type !== "PROPERTY_DEFINITION_REPRESENTATION") continue;
     const [pd, rep] = refsOf(e.args);
@@ -458,27 +508,60 @@ export function pmiSetsOf(layers: StepLayers, skipped: Record<string, number>): 
       continue;
     }
     const pdName = stringsOf(def.args)[0] ?? "";
-    const found = refsOf(def.args)[0] === undefined ? null : productOf(layers, refsOf(def.args)[0] as number);
+    const target = refsOf(def.args)[0];
+    // a validation property on a callout link (CHARACTERIZED_ITEM_WITHIN_REPRESENTATION) is read through the callout to its element
+    if (target !== undefined && ents.get(target)?.type === "CHARACTERIZED_ITEM_WITHIN_REPRESENTATION") {
+      const link = calloutLinkOf(layers, target, linkedTo, calloutOf);
+      if (link.elements === 0) count("callout with no tolerance or dimension behind it");
+      else if (!link.product) count("callout element on no product");
+      else links.push({ found: link.product, pdName, rep, callout: link.name });
+      continue;
+    }
+    const found = target === undefined ? null : productOf(layers, target);
     if (!found) {
-      // a callout's link to its representation, and a view, are not on a product: they are counted apart
-      const target = refsOf(def.args)[0];
+      // a saved view (MODEL_GEOMETRIC_VIEW) is not on a product: it is counted apart
       const type = target === undefined ? "" : layers.ents.get(target)?.type ?? "";
       count(/CHARACTERIZED|VIEW|DRAUGHTING/.test(type) ? "annotation or view link" : "property on no product");
       continue;
     }
-    const product = pmiKeyOf(found.name, found.definition);
-    const set = /validation property/i.test(pdName) ? "Validation properties" : PMI_SET;
-    const repE = ents.get(rep);
-    if (!repE) continue;
-    // a representation's items, its last reference being its context
-    for (const item of refsOf(repE.args).slice(0, -1)) {
-      const m = ents.get(item);
-      if (m?.type !== "MEASURE_REPRESENTATION_ITEM") continue;
-      const name = stringsOf(m.args)[0] || pdName || "Value";
-      const prop = measureProperty(name, m.args, scale);
-      if (prop) put(product, set, prop);
-      else count("measure not read");
-    }
+    putValues(found, pdName, rep, "");
   }
+  for (const l of links) putValues(l.found, l.pdName, l.rep, l.callout);
   return out;
+}
+
+/** The affected-geometry measures a callout's validation property may carry: the area or curve length of the geometry the element applies to. */
+const AFFECTED_GEOMETRY = new Set(["affected area", "affected curve length"]);
+
+/** The kinds of PMI element a callout presents: a dimension, a tolerance (any *_TOLERANCE), a datum feature or a datum target. */
+const PMI_ELEMENT = /^(DIMENSIONAL_SIZE|DIMENSIONAL_LOCATION|DATUM_FEATURE|PLACED_DATUM_TARGET_FEATURE|GEOMETRIC_TOLERANCE|[A-Z_]+_TOLERANCE)$/;
+
+/**
+ * The PMI element a draughting callout presents, with the product it is on. Following the CAx-IF Recommended Practices (AP242 PMI,
+ * version 4.1, 2024-06-20): the link from a semantic element to its presentation is a DRAUGHTING_MODEL_ITEM_ASSOCIATION (or its
+ * _WITH_PLACEHOLDER subtype) whose definition is the element and whose identified_item is the presentation, a DRAUGHTING_CALLOUT or an
+ * annotation occurrence (section 7.3, Table 16). The characterized item may be either: an occurrence is found through the callout that holds
+ * it. A definition that is a tolerance, a dimension or a datum is an element; a shape aspect that only gives the geometry, or a text note's
+ * property, is not. A callout with no element behind it is an annotation only. `linkedTo` maps a presentation to the definitions of the
+ * associations that name it, and `calloutOf` maps an annotation occurrence to the callouts that hold it.
+ */
+function calloutLinkOf(layers: StepLayers, link: number, linkedTo: ReadonlyMap<number, readonly number[]>, calloutOf: ReadonlyMap<number, readonly number[]>): { name: string; elements: number; product: { definition: number; name: string } | null } {
+  const { ents } = layers;
+  const item = refsOf(ents.get(link)?.args ?? "")[0];
+  const itemE = item === undefined ? undefined : ents.get(item);
+  const holders = itemE?.type === "DRAUGHTING_CALLOUT" || item === undefined ? [] : (calloutOf.get(item) ?? []);
+  const presentations = item === undefined ? [] : [item, ...holders];
+  const name = stringsOf(itemE?.args ?? "")[0] ?? "";
+  const elements = [...new Set(presentations.flatMap((p) => linkedTo.get(p) ?? []))].filter((id) => {
+    const d = ents.get(id);
+    if (!d) return false;
+    const kinds = d.type === "" ? subsOf(d.args).map((s) => s.type) : [d.type];
+    return kinds.some((k) => PMI_ELEMENT.test(k));
+  });
+  let product: { definition: number; name: string } | null = null;
+  for (const id of elements) {
+    product = productOf(layers, id);
+    if (product) break;
+  }
+  return { name, elements: elements.length, product };
 }
