@@ -291,8 +291,29 @@ check(fillOf('<rect width="1" height="1" fill="#f00" style="fill:#00f"/>') === 0
   check(fills[0] === 0xff0000 && fills[1] === 0x008000, "a sheet: .class then #id (the id is more specific)");
 }
 {
-  const { notes } = parseSvgReport(SVG(TEN, '<style>g rect{fill:red} @media print{rect{fill:blue}}</style><rect width="1" height="1" fill="none"/>'));
-  check((notes["CSS selector not handled"] ?? 0) === 1 && (notes["CSS at-rule not handled"] ?? 0) === 1, "descendant selectors and at-rules are noted, not applied");
+  // descendant (a space) and child (>) combinators match the element's ancestors; the rule that is left out is noted
+  const fillsOf = (css: string, body: string): number[] =>
+    ofKind(parseSvg(SVG(TEN, `<style>${css}</style>${body}`)), "fill").map((e) => e.style.color);
+  const RED = 0xff0000;
+  const GREEN = 0x00ff00;
+  const BLACK = 0x000000;
+  let f = fillsOf("g .a{fill:#ff0000}", '<g><rect class="a" width="1" height="1"/></g><rect class="a" x="2" width="1" height="1"/>');
+  check(f[0] === RED && f[1] === BLACK, "a descendant rule (g .a) colours the rect inside a g and not the one outside");
+  f = fillsOf("g .a{fill:#ff0000}", '<g><g><g><rect class="a" width="1" height="1"/></g></g></g>');
+  check(f[0] === RED, "a descendant rule matches an ancestor several levels up");
+  f = fillsOf("g > rect{fill:#00ff00}", '<g><rect width="1" height="1"/></g><rect x="2" width="1" height="1"/>');
+  check(f[0] === GREEN && f[1] === BLACK, "a child rule (g > rect) colours a direct child and not the rect outside a g");
+  f = fillsOf("svg > rect{fill:#00ff00}", '<g><rect width="1" height="1"/></g><rect x="2" width="1" height="1"/>');
+  check(f[0] === BLACK && f[1] === GREEN, "a child rule does not match a rect that is a grandchild of svg");
+  f = fillsOf("g > .a{fill:#ff0000}", '<g><g><rect class="a" width="1" height="1"/></g></g>');
+  check(f[0] === RED, "a child rule whose parent is itself a g matches the rect in it");
+  f = fillsOf("g > rect{fill:#00ff00} rect{fill:#ff0000}", '<g><rect width="1" height="1"/></g>');
+  check(f[0] === GREEN, "specificity beats source order: g > rect (1 tag and 1 tag) over a later rect rule");
+  f = fillsOf(".a{fill:#00ff00} g .a{fill:#ff0000}", '<g><rect class="a" width="1" height="1"/></g>');
+  check(f[0] === RED, "a descendant rule (11) beats a class rule (10) earlier in the sheet");
+  const { notes, drawing } = parseSvgReport(SVG(TEN, '<style>g + rect{fill:#0000ff} @media print{rect{fill:#ff0000}}</style><g/><rect width="1" height="1"/>'));
+  check((notes["CSS selector not handled"] ?? 0) === 1 && (notes["CSS at-rule not handled"] ?? 0) === 1, "a sibling rule (g + rect) and an at-rule are noted, not applied");
+  check(ofKind(drawing, "fill").length === 1 && ofKind(drawing, "fill")[0].style.color === BLACK, "the sibling rule is left out: the rect keeps its default fill");
 }
 check(ofKind(parseSvg(SVG(TEN, '<rect width="1" height="1" fill="black" display="none"/>')), "fill").length === 0, "display none is left out");
 {
@@ -376,8 +397,24 @@ const grad = (defs: string, body = '<rect width="1" height="1" fill="url(#g)" st
   check(drawing.entities.length === 0 && (notes["pattern fill (not drawn)"] ?? 0) === 1, "a pattern fill is not drawn and is noted");
 }
 {
-  const { drawing, notes } = parseSvgReport(SVG(TEN, '<defs><clipPath id="c"><rect width="1" height="1"/></clipPath></defs><rect width="5" height="5" fill="black" stroke="none" clip-path="url(#c)"/>'));
-  check(ofKind(drawing, "fill").length === 1 && (notes["clip-path (drawn unclipped)"] ?? 0) === 1, "a clip-path is ignored and the content drawn unclipped (noted)");
+  // a clipPath of one rect (userSpaceOnUse, no transform) cuts what it clips to the rect: a rect 2 to 6 user units square,
+  // drawn with y flipped about 10 (so y 2 to 6 is 4 to 8 in the drawing)
+  const CLIP = '<defs><clipPath id="c"><rect x="2" y="2" width="4" height="4"/></clipPath></defs>';
+  const box = (d: DxfDrawing): { x0: number; y0: number; x1: number; y1: number } => bbox(ofKind(d, "fill").flatMap((e) => ringOf(e)));
+  const rect = parseSvg(SVG(TEN, `${CLIP}<rect width="10" height="10" fill="black" clip-path="url(#c)"/>`));
+  const b = box(rect);
+  check(ofKind(rect, "fill").length === 1 && near(b.x0, 2) && near(b.x1, 6) && near(b.y0, 4) && near(b.y1, 8), `a rect clipPath cuts a rect to its box (x ${b.x0} to ${b.x1}, y ${b.y0} to ${b.y1}, want 2 to 6 and 4 to 8)`);
+  const { drawing: tri, notes: triNotes } = parseSvgReport(SVG(TEN, `${CLIP}<path d="M 0 0 L 10 10 L 0 10 Z" fill="black" clip-path="url(#c)"/>`));
+  const pb = box(tri);
+  check(ofKind(tri, "fill").length === 1 && near(pb.x0, 2) && near(pb.x1, 6) && near(pb.y0, 4) && near(pb.y1, 8) && (triNotes["clip-path (drawn unclipped)"] ?? 0) === 0, `a rect clipPath cuts a path to the rect (x ${pb.x0} to ${pb.x1}, y ${pb.y0} to ${pb.y1}, want 2 to 6 and 4 to 8)`);
+  const grp = parseSvg(SVG(TEN, `${CLIP}<g clip-path="url(#c)"><rect width="10" height="10" fill="black"/></g>`));
+  const gb = box(grp);
+  check(near(gb.x0, 2) && near(gb.x1, 6) && near(gb.y0, 4) && near(gb.y1, 8), "a rect clipPath cuts a group's content to the rect");
+  const circle = parseSvgReport(SVG(TEN, '<defs><clipPath id="c"><circle cx="5" cy="5" r="2"/></clipPath></defs><rect width="10" height="10" fill="black" stroke="none" clip-path="url(#c)"/>'));
+  const cb = box(circle.drawing);
+  check(near(cb.x0, 0) && near(cb.x1, 10) && near(cb.y0, 0) && near(cb.y1, 10) && (circle.notes["clip-path (drawn unclipped)"] ?? 0) === 1, "a circle clipPath is not cut (drawn unclipped, noted)");
+  const withTf = parseSvgReport(SVG(TEN, '<defs><clipPath id="c" transform="translate(1 0)"><rect x="2" y="2" width="4" height="4"/></clipPath></defs><rect width="10" height="10" fill="black" clip-path="url(#c)"/>'));
+  check((withTf.notes["clip-path (drawn unclipped)"] ?? 0) === 1 && box(withTf.drawing).x0 === 0, "a clipPath with a transform is not cut (noted)");
 }
 {
   // an image whose bytes do not read as a picture is drawn stretched (its size is not in the header); foreignObject is skipped

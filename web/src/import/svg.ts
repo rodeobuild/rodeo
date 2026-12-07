@@ -11,20 +11,23 @@
 // command, arcs converted from endpoint to centre form); rect (rx and ry), circle, ellipse, line,
 // polyline, polygon; text with tspan (x, y, dx, dy, rotate, text-anchor, font-size); transform lists
 // (matrix, translate, scale, rotate about a centre, skewX, skewY); presentation attributes, the style
-// attribute, and <style> sheets. Sheets handle element, .class, #id and compound selectors (tag.class,
-// tag#id) in comma lists. Not handled, counted in the notes: descendant, child and sibling combinators,
-// attribute selectors, pseudo-classes and pseudo-elements, at-rules (@media, @import), and `!important`
-// precedence (the declaration is taken as written). Inkscape layers name their entities' layer, and the
-// top-level groups of an Illustrator file do too; elsewhere the layer is "0".
+// attribute, and <style> sheets. Sheets handle element, .class, #id, attribute and compound selectors
+// (tag.class, tag#id) in comma lists, joined by the descendant (a space) or child (>) combinator, matched
+// against the element's ancestors in the document with specificity the sum of the parts. Not handled,
+// counted in the notes: sibling combinators (+ and ~), pseudo-classes and pseudo-elements, at-rules
+// (@media, @import), and `!important` precedence (the declaration is taken as written). Inkscape layers
+// name their entities' layer, and the top-level groups of an Illustrator file do too; elsewhere the layer
+// is "0".
 //
 // Gradients: a gradient fill is laid as a Rodeo gradient (`gradient` on its fill entity), a linear one from
 // its start to its end and a radial one from its centre to its radius, with the stops' colours and opacities;
 // its colour is the middle stop's, the fallback. A gradient on a stroke or text takes the middle stop's colour.
 // Approximated: a focal point is not drawn (the centre is used), a spread of reflect or repeat is padded, a
 // radial ellipse is drawn as a circle of its x radius; a pattern fill is not drawn; a nonzero fill with holes
-// is drawn even-odd; a clip-path or mask is ignored (its content is
-// drawn unclipped); a group's opacity is carried onto each shape in it (overlapping shapes in a see-through
-// group show through each other); text runs with no x are not measured (their position is the last one).
+// is drawn even-odd; a clip-path is cut only to a clipPath of one rect with no transform, in user space
+// (anything else is drawn unclipped); a mask is ignored (its content is drawn unmasked); a group's opacity
+// is carried onto each shape in it (overlapping shapes in a see-through group show through each other);
+// text runs with no x are not measured (their position is the last one).
 // Pictures: an `image` with a data URL, or with a file name whose picture was given beside the SVG
 // (the `images` map, by upper-case base name, as DXF's IMAGE reads them), is a `picture` entity on the
 // corners of its placed rectangle after every transform, the way DXF's IMAGE is. preserveAspectRatio
@@ -193,9 +196,19 @@ interface Simple {
   readonly spec: number;
 }
 
+/**
+ * A complex selector: its compound selectors left to right. Each link after the first says how it joins the one
+ * before it: " " for a descendant (any ancestor), ">" for a child (the parent). Its specificity is the sum of
+ * its compounds'.
+ */
+interface Complex {
+  readonly links: readonly { readonly simple: Simple; readonly combinator: " " | ">" | "" }[];
+  readonly spec: number;
+}
+
 /** One stylesheet rule for one selector of a list, in source order. */
 interface Rule {
-  readonly simple: Simple;
+  readonly selector: Complex;
   readonly order: number;
   readonly decls: readonly (readonly [string, string])[];
 }
@@ -493,6 +506,88 @@ function matchesSimple(s: Simple, el: XmlNode): boolean {
     if (v === undefined || (a.value !== null && v !== a.value)) return false;
   }
   return true;
+}
+
+/**
+ * A selector with descendant and child combinators, as a list of compound selectors (CSS Selectors 3, 6.5 and
+ * 6.6). Spaces and > separate compounds outside brackets and quotes, so an attribute value may hold them. A
+ * sibling combinator (+ or ~), a leading or doubled or trailing > , and anything parseSimple refuses give null.
+ */
+function parseComplex(sel: string): Complex | null {
+  const links: { simple: Simple; combinator: " " | ">" | "" }[] = [];
+  let cur = "";
+  let pending: " " | ">" | null = null;
+  let quote = "";
+  let bracket = false;
+  let ok = true;
+  const close = (): void => {
+    if (!cur) return;
+    const simple = parseSimple(cur);
+    if (!simple) ok = false;
+    else {
+      links.push({ simple, combinator: links.length ? (pending ?? " ") : "" });
+      pending = null;
+    }
+    cur = "";
+  };
+  for (const c of sel) {
+    if (quote) {
+      cur += c;
+      if (c === quote) quote = "";
+      continue;
+    }
+    if (bracket) {
+      cur += c;
+      if (c === '"' || c === "'") quote = c;
+      else if (c === "]") bracket = false;
+      continue;
+    }
+    if (c === "[") {
+      bracket = true;
+      cur += c;
+    } else if (c === ">") {
+      close();
+      if (links.length === 0 || pending !== null) return null;
+      pending = ">";
+    } else if (c === "+" || c === "~") {
+      return null;
+    } else if (/\s/.test(c)) {
+      close();
+    } else {
+      cur += c;
+    }
+    if (!ok) return null;
+  }
+  close();
+  if (!ok || links.length === 0 || pending !== null) return null;
+  const spec = links.reduce((sum, l) => sum + l.simple.spec, 0);
+  return { links, spec };
+}
+
+/** Whether a complex selector matches an element, its ancestors found through `parentOf`. */
+function matchesComplex(c: Complex, el: XmlNode, parentOf: (n: XmlNode) => XmlNode | undefined): boolean {
+  const last = c.links.length - 1;
+  return matchesSimple(c.links[last].simple, el) && matchesLinks(c.links, last, el, parentOf);
+}
+
+/** Whether the links before index i match the ancestors of `el`, which matches link i. */
+function matchesLinks(
+  links: Complex["links"],
+  i: number,
+  el: XmlNode,
+  parentOf: (n: XmlNode) => XmlNode | undefined,
+): boolean {
+  if (i === 0) return true;
+  const before = links[i - 1].simple;
+  if (links[i].combinator === ">") {
+    const p = parentOf(el);
+    return p !== undefined && matchesSimple(before, p) && matchesLinks(links, i - 1, p, parentOf);
+  }
+  // a descendant: any ancestor will do, so each is tried in turn (the rest of the selector may fail on one)
+  for (let a = parentOf(el); a !== undefined; a = parentOf(a)) {
+    if (matchesSimple(before, a) && matchesLinks(links, i - 1, a, parentOf)) return true;
+  }
+  return false;
 }
 
 // ---- path data ---------------------------------------------------------------------------------
@@ -848,8 +943,10 @@ class Out {
   }
 }
 
+/** What a clip-path the reader does not cut is noted as. */
+const CLIP_NOTE = "clip-path (drawn unclipped)";
+
 const EFFECT_NOTES: Readonly<Record<string, string>> = {
-  "clip-path": "clip-path (drawn unclipped)",
   mask: "mask (drawn unmasked)",
   filter: "filter (not applied)",
   "marker-start": "marker (not drawn)",
@@ -865,6 +962,8 @@ class Reader {
   /** the file names of pictures that were not given, in the order their images met them */
   readonly missing = new Set<string>();
   rules: Rule[] = [];
+  /** each element's parent in the document, so a selector's ancestors can be matched */
+  parents = new Map<XmlNode, XmlNode>();
   vb: ViewBox = { x: 0, y: 0, w: 300, h: 150 };
   diag = 0;
   mm = MM_PER_PX;
@@ -881,7 +980,7 @@ class Reader {
       if (v !== undefined) m.set(p, v.trim());
     }
     for (const r of this.rules) {
-      if (!matchesSimple(r.simple, el)) continue;
+      if (!matchesComplex(r.selector, el, (n) => this.parents.get(n))) continue;
       for (const [k, v] of r.decls) m.set(k, v);
     }
     if (el.attrs.style) for (const [k, v] of parseDecls(el.attrs.style)) m.set(k, v);
@@ -1124,7 +1223,53 @@ class Reader {
         this.out.note(EFFECT_NOTES[p]);
       }
     }
+    // a clip-path that is a clipPath of one rect is cut to the rect (clipRectOf); any other is noted and not cut
+    const clip = this.clipRectOf(el, decl, m);
+    if (clip === "unsupported") this.out.note(CLIP_NOTE);
+    const start = this.out.entities.length;
+    this.body(name, el, m, style, layer, nest, chain);
+    if (clip !== null && clip !== "unsupported") this.clipSince(start, clip, "text in a clip-path is not cut to it");
+  }
 
+  /**
+   * The box a clip-path cuts an element to (SVG 1.1, 14.3): the clipPath it names must hold exactly one rect, with
+   * no transform on the clipPath, the rect or the element, no clip-path or clip-rule on either, and no rounded corners,
+   * and clipPathUnits must be userSpaceOnUse (or left out). The box is the rect in the element's user space `m`,
+   * which must be axis-aligned for a box to be one. Null when the element has no clip-path, "unsupported" for every
+   * other clip-path.
+   */
+  clipRectOf(el: XmlNode, decl: Map<string, string>, m: M): Box | "unsupported" | null {
+    const raw = decl.get("clip-path");
+    if (raw === undefined || raw.trim() === "none") return null;
+    const u = /^url\(\s*['"]?#([^'")\s]+)['"]?\s*\)$/.exec(raw.trim());
+    const cp = u ? this.ids.get(u[1]) : undefined;
+    if (!cp || localOf(cp.name) !== "clipPath") return "unsupported";
+    if (cp.attrs.clipPathUnits !== undefined && cp.attrs.clipPathUnits !== "userSpaceOnUse") return "unsupported";
+    const cpDecl = this.declOf(cp);
+    if (cp.attrs.transform !== undefined || cpDecl.has("transform")) return "unsupported";
+    if ((cpDecl.get("clip-path") ?? "none") !== "none" || cpDecl.has("clip-rule")) return "unsupported";
+    if (cp.children.length !== 1 || localOf(cp.children[0].name) !== "rect") return "unsupported";
+    const rect = cp.children[0];
+    const rectDecl = this.declOf(rect);
+    if (rect.attrs.transform !== undefined || rectDecl.has("transform")) return "unsupported";
+    if ((rectDecl.get("clip-path") ?? "none") !== "none" || rectDecl.has("clip-rule")) return "unsupported";
+    if (rectDecl.has("display") || rectDecl.has("visibility")) return "unsupported";
+    if ([rect.attrs.rx, rect.attrs.ry].some((v) => v !== undefined && (lengthPx(v, this.vb.w) ?? 0) > 0)) return "unsupported";
+    // the element's own transform is not allowed either: its user space is then its parent's, which is `m`
+    if (el.attrs.transform !== undefined || decl.has("transform")) return "unsupported";
+    if (Math.abs(m[1]) > 1e-9 || Math.abs(m[2]) > 1e-9) return "unsupported";
+    const x = len(rect.attrs.x, this.vb.w);
+    const y = len(rect.attrs.y, this.vb.h);
+    const w = len(rect.attrs.width, this.vb.w);
+    const h = len(rect.attrs.height, this.vb.h);
+    if (!(w > 0 && h > 0)) return "unsupported";
+    const a = applyM(m, x, y);
+    const b = applyM(m, x + w, y + h);
+    return { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) };
+  }
+
+  /** Draws one element of the kinds render dispatches, in the matrix, style and layer it was given. */
+  body(name: string, el: XmlNode, m: M, style: CStyle, layer: string, nest: number, chain: readonly string[]): void {
     if (name === "g" || name === "a") {
       let childLayer = layer;
       if (name === "g" && el.attrs["inkscape:groupmode"] === "layer") childLayer = el.attrs["inkscape:label"] ?? el.attrs.id ?? layer;
@@ -1154,7 +1299,6 @@ class Reader {
     }
   }
 
-  /** Renders the child elements of a container. */
   /**
    * A transform-origin as a point in user units: one or two of left, center, right, top, bottom, a length or a
    * percentage of the viewBox. Null when it is not one (the origin is then left at 0 0).
@@ -1194,7 +1338,7 @@ class Reader {
    * Cuts what was drawn since entity `start` to a viewport's box (a nested svg or symbol clips its content, as
    * overflow hidden does by default). A text is not cut (noted); a picture gets the box as its clip.
    */
-  clipSince(start: number, box: Box): void {
+  clipSince(start: number, box: Box, textNote = "text in a viewport is not cut to it"): void {
     const drawn = this.out.entities.splice(start);
     const inBox = (p: Pt): boolean => p.x >= box.x0 - 1e-9 && p.x <= box.x1 + 1e-9 && p.y >= box.y0 - 1e-9 && p.y <= box.y1 + 1e-9;
     for (const e of drawn) {
@@ -1241,7 +1385,7 @@ class Reader {
         for (const run of clipPolyline(pts, false, box))
           this.out.entities.push({ ...e, shape: { kind: "polyline", points: run, closed: false } });
       } else if (shape.kind === "text") {
-        this.out.note("text in a viewport is not cut to it");
+        this.out.note(textNote);
         this.out.entities.push(e);
       } else {
         this.out.entities.push(e);
@@ -1249,6 +1393,7 @@ class Reader {
     }
   }
 
+  /** Renders the child elements of a container. */
   children(el: XmlNode, m: M, style: CStyle, layer: string, nest: number, chain: readonly string[]): void {
     for (const c of el.children) this.render(c, m, style, layer, nest, chain);
   }
@@ -1562,7 +1707,7 @@ function parseViewBox(raw: string | undefined): ViewBox | null {
   return { x: n[0], y: n[1], w: n[2], h: n[3] };
 }
 
-/** Parses a stylesheet's rules: element, class, id and compound selectors in comma lists; anything else is noted and skipped. */
+/** Parses a stylesheet's rules: element, class, id, attribute and compound selectors, joined by descendant and child combinators, in comma lists; anything else is noted and skipped. */
 function parseSheet(css: string, out: Out): Rule[] {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const rules: Rule[] = [];
@@ -1588,15 +1733,15 @@ function parseSheet(css: string, out: Out): Rule[] {
     }
     const decls = parseDecls(body);
     for (const part of prelude.split(",")) {
-      const simple = parseSimple(part.trim());
-      if (!simple) {
+      const selector = parseComplex(part.trim());
+      if (!selector) {
         out.note("CSS selector not handled");
         continue;
       }
-      rules.push({ simple, order: order++, decls });
+      rules.push({ selector, order: order++, decls });
     }
   }
-  return rules.sort((a, b) => a.simple.spec - b.simple.spec || a.order - b.order);
+  return rules.sort((a, b) => a.selector.spec - b.selector.spec || a.order - b.order);
 }
 
 /**
@@ -1655,6 +1800,7 @@ export function parseSvgReport(text: string, images: ReadonlyMap<string, Uint8Ar
   for (let n = stack.pop(); n; n = stack.pop()) {
     const id = n.attrs.id;
     if (id !== undefined && !reader.ids.has(id)) reader.ids.set(id, n);
+    for (const c of n.children) reader.parents.set(c, n);
     for (let k = n.children.length - 1; k >= 0; k--) stack.push(n.children[k]);
   }
   const sheets = findAll(root, "style");
