@@ -78,7 +78,8 @@ import { RESOURCE_TYPES, readResources } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
-import { Rec, buildTree, joinRecords, rehang, splitRecords } from "./records.ts";
+import { Rec, TYPE_NAMES, buildTree, joinRecords, rehang, splitRecords } from "./records.ts";
+import { dimensionTicks } from "./vwxDimension.ts";
 import { OVERALL, OVERRIDE_PARTS, OVERRIDE_TYPES, TAKES_TEXTURE, facePartOf, isTextureDict, partName, readTextureParts, rebuildsExactly, textureDict } from "./texmap.ts";
 import { TEXTURE, textureShaderList } from "./textureEdit.ts";
 import {
@@ -779,6 +780,8 @@ const DLVP_LIST_ENTRIES = 0x72;
 const MAX_DLVP_DEPTH = 4;
 const AUX = 76;
 const GROUP = 11;
+const LINE = 2;
+const DIMENSION = 63;
 
 /** Whether `r` is a design-layer viewport: a plug-in object holding layer entries. */
 export function isDesignLayerViewport(r: Rec): boolean {
@@ -1478,6 +1481,18 @@ export class Model implements VwxDocument {
           const inner = follows ? outer : [...outer, c.classIndex];
           // its faces count in their classes with it (AddObject)
           add(info, c, c.type === MESH ? objectChildren(c).filter((f) => f.type === MESH_FACE) : undefined);
+          // a linear dimension's two ticks are not stored: they are made from its record (vwxDimension.ts) and
+          // listed after it as lines of its own, read-only, in its pen
+          if (c.type === DIMENSION) {
+            const ticks = dimensionTicks(c.data, objectChildren(c).map((x) => x.type)) ?? [];
+            ticks.forEach((t, n) => {
+              const points = t.points.map((p) => applyAffine(m, p));
+              const tick = { ...t, points, bbox: bboxOfPoints(points) };
+              const part: ObjectInfo = { ...info, id: `${id}/tick${n}`, type: LINE, typeName: TYPE_NAMES[LINE], kind: kindOf(LINE, tick), parentId: id, shape: tick };
+              delete part.name;
+              add(part, null);
+            });
+          }
           if (c.type === 15 || c.type === WORKSHEET_IMAGE) {
             const parts = c.type === 15 ? this.expandSymbol(c, id, layerId, m) : this.expandWorksheet(c, id, layerId, m);
             for (const s of parts) {

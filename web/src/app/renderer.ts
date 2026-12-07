@@ -38,6 +38,7 @@ import { gridStep } from "./snap.ts";
 import { bboxOfPoints, unionBBox } from "./geom.ts";
 import { buildGeom, fillsShape, outlineOf, type Geom } from "./shapes.ts";
 import { FONT, paintText } from "./textPaint.ts";
+import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
 import { t } from "./i18n.ts";
 import { lookCanvas, onLookCanvas } from "./looks/canvasLook.ts";
 import { liveSource, liveVersion, onLiveChange } from "./raster/live.ts";
@@ -856,6 +857,18 @@ export class Renderer {
     // a locked object draws its pen grey in plan (its lines, text and marks; its fills keep their colours)
     const pen = this.scene.isLocked(obj) ? LOCKED_PEN : (style?.pen ?? (attrs ? this.scene.color(attrs.penFore) : PEN_DEFAULT));
     if (shape.kind === "text") {
+      // a text on a layer with a fill is painted over its frame in the fill's back colour first (the DWG's WIPEOUT)
+      const box = attrs && attrs.fillOpacity > 0 && textIsFilled(attrs.fillPattern, !!obj.parentId) ? textFillCorners(shape) : null;
+      if (attrs && box) {
+        const alpha = ctx.globalAlpha;
+        ctx.globalAlpha = alpha * Math.min(1, attrs.fillOpacity / 100);
+        ctx.fillStyle = style?.fillBack ?? this.scene.color(attrs.fillBack);
+        ctx.beginPath();
+        box.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = alpha;
+      }
       this.drawText(shape, geom, pen);
     } else if (shape.kind === "image") {
       this.drawImage(obj, shape, geom);

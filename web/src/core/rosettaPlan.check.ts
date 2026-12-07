@@ -17,6 +17,7 @@ import { Model } from "./model.ts";
 import type { Rec } from "./records.ts";
 import type { Shape } from "./types.ts";
 import { parseDwg } from "../import/dwg.ts";
+import { textIsFilled } from "./vwxTextFill.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -122,26 +123,27 @@ const near = (a: number, b: number, tol = 1e-6): boolean => Math.abs(a - b) <= t
 
 // ---- the public corpus, when given --------------------------------------------------------------
 
-/** Files whose plan drawing agrees with the DWG's counts and bounds, as of 2026-12-07 (64 of 104). */
+/** Files whose plan drawing agrees with the DWG's counts and bounds, as of 2026-12-07 (67 of 104). */
 const AGREEING_FILES: string[] = [
-  "annotation.bitmap.asym", "annotation.viewport.elevation", "annotation.viewport.sheet",
-  "building.stair.simple", "container.group.asym", "container.layer.design_elevated",
-  "container.layer_link.design", "container.symbol.def_instance", "container.symbol.mirror_3d",
-  "control.blank.imperial", "control.blank.mm", "document.georeference.epsg", "document.origin.offset",
-  "document.working_plane.tilted", "ix.mech.hybrid-2d-3d-class-override",
-  "ix.mech.nested-reflected-elevated-hidden", "ix.mech.repeated-shared-distinct-metadata",
-  "ix.mech.viewport-crop-annotation-visibility", "ix.planar.18e402f11398", "ix.planar.4c9fe9c05a47",
-  "ix.planar.939badf6bd41", "ix.planar.acdd57e27bec", "ix.planar.b592862becd2", "ix.planar.b88144920570",
-  "ix.planar.c16429abac1c", "ix.planar.d064e8d18eb2", "ix.spatial.156868e1946a", "ix.spatial.162f3d3ad09e",
-  "ix.spatial.1a3ba3f36c82", "ix.spatial.479efd6c5e84", "ix.spatial.6a273393b8fa", "ix.spatial.6f0844765639",
-  "ix.spatial.7f9b5bd253be", "ix.spatial.9f0fd0f5c94a", "ix.spatial.ac39b9ac7ebb", "ix.spatial.d26473bbb730",
-  "landscape.plant.single", "nurbs.from_conversion.extrude", "nurbs.loft.closed", "nurbs.surface.rational",
-  "planar.arc.asym", "planar.locus.asym", "planar.oval.asym", "planar.polygon.asym", "planar.rect.asym",
-  "planar.rrect.asym", "resource.class.attributes", "resource.class.visibility", "solid.cone.asym",
+  "annotation.bitmap.asym", "annotation.text.asym", "annotation.viewport.elevation",
+  "annotation.viewport.sheet", "building.stair.simple", "container.group.asym",
+  "container.layer.design_elevated", "container.layer_link.design", "container.symbol.def_instance",
+  "container.symbol.mirror_3d", "container.symbol.nested_3d", "control.blank.imperial", "control.blank.mm",
+  "document.georeference.epsg", "document.origin.offset", "document.working_plane.tilted",
+  "ix.mech.hybrid-2d-3d-class-override", "ix.mech.nested-reflected-elevated-hidden",
+  "ix.mech.repeated-shared-distinct-metadata", "ix.mech.viewport-crop-annotation-visibility",
+  "ix.planar.18e402f11398", "ix.planar.4c9fe9c05a47", "ix.planar.939badf6bd41", "ix.planar.acdd57e27bec",
+  "ix.planar.b592862becd2", "ix.planar.b88144920570", "ix.planar.c16429abac1c", "ix.planar.d064e8d18eb2",
+  "ix.spatial.156868e1946a", "ix.spatial.162f3d3ad09e", "ix.spatial.1a3ba3f36c82", "ix.spatial.479efd6c5e84",
+  "ix.spatial.6a273393b8fa", "ix.spatial.6f0844765639", "ix.spatial.7f9b5bd253be", "ix.spatial.9f0fd0f5c94a",
+  "ix.spatial.ac39b9ac7ebb", "ix.spatial.d26473bbb730", "landscape.plant.single",
+  "nurbs.from_conversion.extrude", "nurbs.loft.closed", "nurbs.surface.rational", "planar.arc.asym",
+  "planar.locus.asym", "planar.oval.asym", "planar.polygon.asym", "planar.rect.asym", "planar.rrect.asym",
+  "resource.class.attributes", "resource.class.visibility", "resource.text_style.applied", "solid.cone.asym",
   "solid.csg.add", "solid.csg.intersect", "solid.csg.subtract", "solid.generic.from_csg",
   "solid.hemisphere.tilted", "solid.shell.surface", "solid.sphere.offset", "spatial.extrude.asym",
   "spatial.light.point", "spatial.locus3d.asym", "spatial.mesh.from_group", "spatial.mesh.tetra",
-  "spatial.mxtrd.asym", "spatial.poly3d.asym", "spatial.sweep.asym",
+  "spatial.mxtrd.asym", "spatial.poly3d.asym", "spatial.sweep.asym"
 ];
 /** The oval cases: each must agree, because the oval is what this round drew. */
 const OVAL_FILES = ["planar.oval.asym"];
@@ -180,15 +182,17 @@ function rodeoCensus(model: Model): { counts: Tally; box: Box | null } {
     if (layer.kind !== "design" || layer.visibility !== "visible") continue;
     for (const obj of model.objects(layer.id)) {
       // symbol and group contents are listed with their placed shapes, as the DWG explodes them
-      if (!obj.shape || obj.kind === "symbol" || obj.kind === "group") continue;
       if (hiddenClass.has(obj.classIndex)) continue;
+      if (!obj.shape || obj.kind === "symbol" || obj.kind === "group") continue;
       // a 3D object's plan outline: the DWG holds it as a solid or a mesh, not as entities
       if (obj.bounds || obj.wireframe) continue;
       const cls = classOfShape(obj.shape);
       if (cls) counts[cls]++;
       // Vectorworks fills an open arc or polyline as if closed, so only a line (and text) has no fill
       const fillable = obj.shape.kind === "arc" || obj.shape.kind === "polyline" || obj.shape.kind === "polygon" || obj.shape.kind === "rect";
-      const filled = fillable && (obj.attrs?.fillPattern ?? 0) !== 0;
+      // a text on a layer is filled with its fill (a WIPEOUT over its frame in the DWG; vwxTextFill.ts)
+      const textFilled = obj.shape.kind === "text" && textIsFilled(obj.attrs?.fillPattern ?? 0, !!obj.parentId);
+      const filled = (fillable || textFilled) && (obj.attrs?.fillPattern ?? 0) !== 0;
       if (filled) counts.fills++;
       if (obj.shape.bbox && (cls || filled)) box = growBox(box, obj.shape.bbox);
     }

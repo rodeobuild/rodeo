@@ -140,6 +140,7 @@ export const RELEASES: readonly Release[] = [
 - PDF, DWF and DGN underlays in DWG files come in as their clip outline and name their file, as DXF files' do, and DXF files' DWF and DGN underlays do too.
 - PDF pictures in CMYK, including CMYK JPEGs, in Lab colours and at 16 bits come in, where before they were left out, and pictures and soft masks whose Decode array inverts them come in the right way round.
 - Ovals drawn with Vectorworks' Oval tool show in plan, on their own and inside symbols and plug-in objects such as plants, and move, turn and mirror as rectangles do; the shapes of a symbol placed inside another symbol keep their own fill.
+- Vectorworks text with a fill shows its fill behind it, and Vectorworks dimensions show the slash ticks at their ends, where before both were missing.
 - Revit projects bring their grids, each a line with its name in a Grids class, when every grid of the file can be read: all 16 of the 2024 structural sample's.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.
