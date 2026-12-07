@@ -510,11 +510,62 @@ for (const [what, bodies, [w, d, h]] of [
   check(bare2.drawing.length === 0 && !bare2.notes.some((n) => n.includes("grids read")), "a file with no grid records draws nothing and says nothing of grids");
 }
 
+// ---- openings cut in walls ----------------------------------------------------------------------------
+
+// A wall 20 ft long along x from (0, 0), 6 in thick, 10 ft high, and four openings Revit cuts in it: an
+// outline 2 ft wide and 7 ft high, 1 ft either side of its middle (the hole at 9 to 11 ft), a cut across
+// the wall (its plane 3 ft off the wall's middle), one whose axis runs across the wall, and a floor
+// opening (VoidOpening) that Rodeo does not cut. A second wall drawn as a solid shape takes a door.
+const cutWall = (): Record<string, unknown> => ({
+  kind: "BuildingElement",
+  ifc_type: "IFCWALL",
+  name: "Basic Wall:Generic - 6\":2001",
+  storey_index: 0,
+  location_feet: [10, 0, 0],
+  rotation_radians: 0,
+  extrusion: { width_feet: 20, depth_feet: 0.5, height_feet: 10 },
+  property_set: { name: "Revit", properties: [{ name: "BodySource", value: { kind: "Text", value: "partition_wall_centreline" } }, { name: "Thickness", value: { kind: "LengthFeet", value: 0.5 } }] },
+});
+const cutEnts = [
+  cutWall(),
+  { kind: "WallCutOpening", host: 0, number: 1, reference_from: 0, recess: false, quantities: true, tag: "3001", name: "Basic Wall:Generic - 6\":2001", outline_feet: [[-1, 0], [1, 0], [1, 7], [-1, 7]], axis_turn_radians: 0, plane_offset_feet: 0, thickness_feet: 0.5 },
+  { kind: "WallCutOpening", host: 0, number: 1, reference_from: 0, recess: false, quantities: true, tag: "3002", name: "Basic Wall:Generic - 6\":2001", outline_feet: [[-1, 0], [1, 0], [1, 7], [-1, 7]], axis_turn_radians: 0, plane_offset_feet: 3, thickness_feet: 0.5 },
+  { kind: "WallCutOpening", host: 0, number: 1, reference_from: 0, recess: false, quantities: true, tag: "3003", name: "Basic Wall:Generic - 6\":2001", outline_feet: [[-1, 0], [1, 0], [1, 7], [-1, 7]], axis_turn_radians: Math.PI / 2, plane_offset_feet: 0, thickness_feet: 0.5 },
+  { kind: "VoidOpening", host: 0, number: 1, tag: "3004", name: "Floor:Generic 300mm:3004", cutter_global_id: "0", reference_from: 0, depth_feet: 0.5, thickness_feet: 0.5, plane_offset_feet: 0, axis_turn_radians: 0, outline_feet: [[0, 0], [2, 0], [2, 2]] },
+];
+const cutModel = (entities: unknown[]): RvtModel =>
+  ({ entities, classifications: [], units: [], building_storeys: [{ name: "Level 1", elevation_feet: 0 }], materials: [], material_layer_sets: [], material_profile_sets: [], representation_maps: [] }) as unknown as RvtModel;
+const cutRead = cutModel(cutEnts as unknown as RvtEntity[]);
+const cutB = revitBuilding({ model: cutRead, diagnostics: {}, glb: rvt.modelToGlb(cutRead) }, "Cut.rvt");
+const holeOf = cutB.walls[0]?.cutOuts?.[0] ?? [];
+check(cutB.walls.length === 1 && cutB.walls[0].cutOuts?.length === 1, "the wall takes the one cut that lies in it: the across, the turned and the floor opening are not holes");
+check(holeOf.length === 4 && near(Math.min(...holeOf.map((p) => p.x)), 2743.2) && near(Math.max(...holeOf.map((p) => p.x)), 3352.8) && near(Math.max(...holeOf.map((p) => p.y)), 2133.6), `its hole runs 9 to 11 ft along the wall, 7 ft high from its foot (${JSON.stringify(holeOf)})`);
+check(cutB.notes.includes("2 wall openings are not cut: they lie across the wall, or in a wall not drawn as a Rodeo wall"), "the two cuts that don't lie in the wall are counted in the notes");
+check(cutB.notes.includes("1 opening in floors, roofs or other objects is not cut: Rodeo cuts holes in walls only"), "the floor opening is counted in the notes");
+
+// a wall drawn as a body is not a Rodeo wall, so a door in it has no hole cut, and the notes say so
+// a curved wall (its body source says so) is drawn as a body, not as a Rodeo wall
+const bodyWall = { ...cutWall(), property_set: { name: "Revit", properties: [{ name: "BodySource", value: { kind: "Text", value: "arc_wall_centreline" } }] } };
+const bodyDoor = { kind: "BuildingElement", ifc_type: "IFCDOOR", name: "Single-Flush:800 x 2100:4001", storey_index: 0, location_feet: [5, 0, 0], rotation_radians: 0, extrusion: { width_feet: 3, depth_feet: 0.5, height_feet: 7 }, host_element_index: 0 };
+const bodyRead = cutModel([bodyWall, bodyDoor] as unknown as RvtEntity[]);
+const bodyB = revitBuilding({ model: bodyRead, diagnostics: {}, glb: rvt.modelToGlb(bodyRead) }, "Body.rvt");
+check(bodyB.walls.length === 0 && bodyB.openings.length === 1 && bodyB.openings[0].wall === undefined, "a door in a wall drawn as a solid shape is set with no wall to cut");
+check(bodyB.notes.includes("1 door or window stands in a wall drawn as a body, so no hole is cut for it"), "and the notes count it");
+
 // ---- Revit's own projects ----------------------------------------------------------------------------
 
 /** The rst samples' levels, mm, as their datum frames give them (rvtLevelFrames.ts) in every year that reads them. */
 const RST_LEVELS: Record<string, number> = {
   "FOUNDATION-2700": -2700, Foundation: -1200, "Level Lower": -550, "Level 1": 0, "Ref Beam system": 2439, "Level 2": 3000, "Top of Parapet": 6000, "Roof Level": 9000,
+};
+
+/** The public projects with doors and windows in their walls (2026-12-07): walls, doors and windows read, holes they and the wall cuts make. */
+const OPENING_HOLES: Record<string, { walls: number; openings: number; doorHoles: number; cutHoles: number; inBody: number }> = {
+  "2018-dosymep_rac_basic_sample_project.rvt": { walls: 47, openings: 33, doorHoles: 26, cutHoles: 2, inBody: 0 },
+  "2020-dosymep_rac_advanced_sample_project.rvt": { walls: 144, openings: 124, doorHoles: 101, cutHoles: 1, inBody: 6 },
+  "2023-dosymep_rac_basic_sample_project.rvt": { walls: 47, openings: 33, doorHoles: 26, cutHoles: 2, inBody: 0 },
+  "2025-dosymep_rac_basic_sample_project.rvt": { walls: 34, openings: 33, doorHoles: 18, cutHoles: 1, inBody: 8 },
+  "magnetar_2024_Core_Interior.rvt": { walls: 360, openings: 138, doorHoles: 138, cutHoles: 1, inBody: 0 },
 };
 
 const samples = process.env.RVT_SAMPLES;
@@ -577,6 +628,15 @@ if (samples) {
       }
       const ids = [...built.walls, ...built.slabs, ...built.openings, ...built.objects, ...(built.rooms ?? [])].map((o) => o.properties.Revit?.find((p) => p.name === "Element ID")?.value);
       check(ids.every((v) => recordIds.has(String(v))) && ids.filter((v) => v !== undefined).length > 0 === (recordIds.size > 0), `${name}: ${ids.filter((v) => v !== undefined).length} Element IDs, each a record's ElementId`);
+      // the openings in walls: a door or window in a Rodeo wall takes its hole, and each wall cut that lies in its wall
+      // is a hole too (rvt-rs's WallCutOpening and WallProfileOpening); the counts are the ones the public files give
+      const doorHoles = built.openings.filter((o) => o.wall !== undefined).length;
+      const cutHoles = built.walls.reduce((n, w) => n + (w.cutOuts?.length ?? 0), 0);
+      const hostedInWall = read.model.entities.filter((e) => e.kind === "BuildingElement" && (e.ifc_type === "IFCDOOR" || e.ifc_type === "IFCWINDOW") && e.host_element_index != null && read.model.entities[e.host_element_index]?.ifc_type === "IFCWALL").length;
+      const expected = OPENING_HOLES[name];
+      if (expected) {
+        check(built.walls.length === expected.walls && built.openings.length === expected.openings && doorHoles === expected.doorHoles && cutHoles === expected.cutHoles && hostedInWall - doorHoles === expected.inBody, `${name}: ${built.walls.length} walls, ${built.openings.length} doors and windows, ${doorHoles} holes for them (of ${hostedInWall} hosted by a wall), ${cutHoles} wall cuts holed (${built.notes.filter((n) => /not cut|stand in/.test(n)).join("; ") || "none left out"})`);
+      }
       const d = revitDrawing(read, name, undefined, undefined, levelFile);
       const t2 = performance.now();
       const back = openVwx(d.bytes).doc;

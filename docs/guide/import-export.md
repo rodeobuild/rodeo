@@ -564,7 +564,7 @@ A Revit project (`.rvt`, dropped, or chosen with **File › Open**) opens as a n
 - a story and a design layer at its elevation for each level
 - a class for each Revit category
 - a record format for each parameter group
-- walls as Rodeo walls: their line, thickness and heights, with the openings of their doors and windows, and the holes and sloped tops of an edited profile, cut through their 3D and broken out of their plan where it is cut 1.2 m up
+- walls as Rodeo walls: their line, thickness and heights, with the openings of their doors and windows, the openings cut in them in Revit, and the holes and sloped tops of an edited profile, cut through their 3D and broken out of their plan where it is cut 1.2 m up
 - floors as extrudes of their outlines
 - rooms as their outline and name
 - grids as their lines and names, in a Grids class on the lowest level
@@ -582,6 +582,7 @@ The model is read by rvt-rs (`web/vendor/rvt-rs`, Apache-2.0, WebAssembly loaded
 - Grids are read from Revit's own records, which rvt-rs doesn't read, and come in only when every grid of the file is read, so a set is never shown with some missing; the note says how many were read. Of Autodesk's structural samples, 2019, 2022 and 2024 bring theirs, and the other years don't yet.
 - Levels are read from Revit's own records when rvt-rs gives none (Revit 2016 on), so a project comes in with its storeys at their heights, foundation levels below zero included; the note says how many were read. Autodesk's structural samples bring three to eight of their nine levels, depending on the year (2026 only Level 1).
 - The doors and windows aren't Rodeo door and window objects in their walls: a wall's openings are cut into its own geometry, so editing its heights or ends stretches them with it.
+- A door or window in a wall that comes in as a mesh (a curved or tapered wall, or one with a shape of its own) has no hole cut for it, and openings in floors and roofs aren't cut; the note counts both.
 - Elements whose geometry isn't decoded yet come in as their bounding box, drawn see-through, and a note says how many and what was left out. A door or window among them that sits in a wall is drawn as a plain panel inside the wall instead, as wide and tall as its opening, so it never sticks out of the wall.
 - The reader has 4 GB of memory. A model whose saved meshes don't fit in it is read again, in the editor and on the converter page, with only the doors' and windows' meshes: the other elements drawn from meshes come in as boxes, and the note says the model was too big. The command line has no second reader, so there such a model stops with that reason.
 - Revit keeps a railing's top rail and handrails as a profile and a path, with no faces, so they're swept from those and added to the railing, mitred or rounded at their corners as the rail's type says. A rail isn't swept where its profile is placed with an offset, a turn or a flip, where its corners are set one by one rather than by its type, where its profile isn't symmetric, or where it runs straight up or down (a return, or an extension to the floor) and its profile isn't centred on it. Such a railing comes in without its rails if the rest of it fills its box, and stays a box if it doesn't.

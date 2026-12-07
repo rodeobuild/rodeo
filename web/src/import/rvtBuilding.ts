@@ -347,10 +347,15 @@ export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile,
 
   // a door or window in a wall: the opening it cuts, which is what of its body lies within the
   // wall's thickness (its frame; not the trim on the wall's faces, nor a sill jutting out below)
+  // doors and windows whose host wall is drawn as a body (a solid shape, an arc or a taper) and not as a wall: no hole is cut for them
+  let inBodyWalls = 0;
   openings.forEach((o, k) => {
     const host = hostOf[k];
     const w = host !== undefined ? wallOf.get(host) : undefined;
-    if (w === undefined) return;
+    if (w === undefined) {
+      if (host !== undefined && ents[host]?.ifc_type === "IFCWALL") inBodyWalls++;
+      return;
+    }
     const wall = walls[w];
     const len = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
     const u = { x: (wall.end.x - wall.start.x) / len, y: (wall.end.y - wall.start.y) / len };
@@ -394,22 +399,44 @@ export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile,
     boxes--;
   });
 
-  // a wall's edited elevation profile: the holes it cuts, outlines in the wall's plane along its
-  // axis from where the wall is placed (its middle) and up from its foot
+  // a wall's edited elevation profile (WallProfileOpening), and each opening Revit cuts in a wall
+  // (WallCutOpening, which names its host wall): the holes they cut, outlines in the wall's plane
+  // along its axis from where the wall is placed (its middle) and up from its foot. A cut whose
+  // plane lies off the wall (its depth across the wall, centred on the plane's offset from the
+  // wall's middle, doesn't reach into it), or whose axis doesn't run along its wall, or whose wall
+  // isn't drawn as a Rodeo wall, is not cut and is counted in the notes.
+  let cutsLeft = 0;
   for (const e of ents) {
-    const w = e.kind === "WallProfileOpening" && e.host !== undefined ? wallOf.get(e.host) : undefined;
-    const placed = e.host !== undefined ? ents[e.host].location_feet : undefined;
-    if (w === undefined || !placed || !e.outline_feet || e.outline_feet.length < 3) continue;
+    if (e.kind !== "WallProfileOpening" && e.kind !== "WallCutOpening") continue;
+    if (!e.outline_feet || e.outline_feet.length < 3) continue;
+    const w = e.host !== undefined ? wallOf.get(e.host) : undefined;
+    const host = e.host !== undefined ? ents[e.host] : undefined;
+    if (w === undefined || !host?.location_feet) {
+      cutsLeft++;
+      continue;
+    }
     const wall = walls[w];
+    const placed = host.location_feet;
     const len = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
     const u = { x: (wall.end.x - wall.start.x) / len, y: (wall.end.y - wall.start.y) / len };
-    const turn = (ents[e.host!].rotation_radians ?? 0) + (e.axis_turn_radians ?? 0);
+    const turn = (host.rotation_radians ?? 0) + (e.axis_turn_radians ?? 0);
     // its axis along the wall's line, either way; across it the outline isn't the wall's
     const way = Math.cos(turn) * u.x + Math.sin(turn) * u.y;
-    if (Math.abs(Math.abs(way) - 1) > 1e-3) continue;
+    // the wall's half thickness and the cut's, in ft: the cut's plane may sit off the wall's middle by up to both
+    const half = wall.thickness / FT / 2;
+    const off = Math.abs(e.plane_offset_feet ?? 0);
+    if (Math.abs(Math.abs(way) - 1) > 1e-3 || off > half + (e.thickness_feet ?? 0) / 2 + 1e-3) {
+      cutsLeft++;
+      continue;
+    }
     const from = (placed[0] * FT - wall.start.x) * u.x + (placed[1] * FT - wall.start.y) * u.y;
     (wall.cutOuts ??= []).push(e.outline_feet.map(([a, z]) => ({ x: from + Math.sign(way) * a * FT, y: z * FT })));
   }
+  if (inBodyWalls) notes.push(`${inBodyWalls === 1 ? "1 door or window stands" : `${inBodyWalls.toLocaleString()} doors and windows stand`} in ${inBodyWalls === 1 ? "a wall" : "walls"} drawn as a body, so no hole is cut for ${inBodyWalls === 1 ? "it" : "them"}`);
+  if (cutsLeft) notes.push(`${cutsLeft} wall ${cutsLeft === 1 ? "opening is" : "openings are"} not cut: ${cutsLeft === 1 ? "it lies" : "they lie"} across the wall, or in a wall not drawn as a Rodeo wall`);
+  // Revit's VoidOpening outlines in slabs, roofs and shading devices: Rodeo cuts holes in walls only
+  const voids = ents.filter((e) => e.kind === "VoidOpening" && e.outline_feet && e.outline_feet.length >= 3).length;
+  if (voids) notes.push(`${voids.toLocaleString()} ${voids === 1 ? "opening" : "openings"} in floors, roofs or other objects ${voids === 1 ? "is" : "are"} not cut: Rodeo cuts holes in walls only`);
 
   if (boxes) {
     const why = read.plain
