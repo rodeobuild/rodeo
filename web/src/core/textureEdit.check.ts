@@ -210,6 +210,26 @@ function textureRecords(s: EditSession, index: number): string[] {
   check(throwsWith(() => s.setTextureColor(img, "#12345"), /#rrggbb/), "setTextureColor refuses a short colour");
 }
 
+// ---- an image texture cut out by a mask: an Image Mask transparency, kept through a save -------
+{
+  const s = openVwx(blankDrawing("mm"), "texture-edit-mask.vwx");
+  const MASK = pngOf(2, 2, [255, 255, 255, 0, 0, 0, 0, 0, 0, 255, 255, 255]);
+  // a picture reads back padded to an even length, as the file keeps it
+  const same = (got: Uint8Array | undefined, want: Uint8Array): boolean =>
+    !!got && got.length - want.length <= want.length % 2 && Buffer.from(got.subarray(0, want.length)).equals(Buffer.from(want));
+  const img = s.addImageTexture("Leaf", { image: PNG, mime: "image/png", width: 2, height: 2, size: 400, color: [255, 255, 255], previews, mask: { image: MASK, mime: "image/png", width: 2, height: 2 } });
+  const leaf = resourceNamed(s, "Leaf");
+  check(leaf?.shaders?.transparency?.kind === "Image Mask", "a masked image texture's transparency is an Image Mask");
+  check(same(leaf?.mask, MASK) && leaf?.maskMime === "image/png", "its mask reads back");
+  check(same(leaf?.image, PNG), "its colour picture is still the image, not the mask");
+  const back = openVwx(s.doc.toBytes(), "texture-edit-mask-saved.vwx");
+  const again = resourceNamed(back, "Leaf");
+  check(same(again?.mask, MASK) && again?.shaders?.transparency?.kind === "Image Mask", "the mask and its shader reopen after a save");
+  check(same(again?.image, PNG), "the colour picture reopens too");
+  check(throwsWith(() => s.addImageTexture("Bad", { image: PNG, mime: "image/png", width: 2, height: 2, size: 400, color: [255, 255, 255], previews, mask: { image: new Uint8Array(4), mime: "image/gif" as "image/png", width: 2, height: 2 } }), /mask/), "a mask that is not a PNG or JPEG is refused");
+  check(img > 0, "the masked texture has an index");
+}
+
 // ---- a removal of reflectivity, bump, and the shader order ------------------------------------
 {
   const s = openVwx(blankDrawing("mm"), "texture-edit-order.vwx");

@@ -700,6 +700,17 @@ if (folder && existsSync(join(folder, "SimpleSkin-glTF-Embedded.gltf"))) {
   check(same && drawn.length > 0, `SimpleSkin: all ${drawn.length} triangles are drawn at the bind pose (the POSITION values, unmoved by the joints)`);
 }
 
+// AlphaBlendModeTest: its OPAQUE, MASK and BLEND materials show one picture with an alpha ramp; the MASK and BLEND parts get a
+// cut-out copy of that texture, the OPAQUE part the plain one (its alpha ignored)
+if (folder && existsSync(join(folder, "AlphaBlendModeTest-glTF-Binary.glb"))) {
+  const f = parseGltf(new Uint8Array(readFileSync(join(folder, "AlphaBlendModeTest-glTF-Binary.glb"))));
+  const tex = f.textures ?? [];
+  const cut = tex.flatMap((t, i) => (t.cutout ? [i] : []));
+  const plainTwin = tex.findIndex((t) => !t.cutout && cut.some((c) => tex[c].image === t.image));
+  const shown = new Set(f.parts.map((p) => p.texture));
+  check(cut.length === 1 && plainTwin >= 0 && shown.has(cut[0]) && shown.has(plainTwin), `AlphaBlendModeTest: one cut-out texture (${cut.length}) and the same picture plain too, both shown by parts`);
+}
+
 // the quantised Duck: its one .gltf names an external Duck.bin, which the reader refuses, so the walk inlines that file here and
 // reads the quantised positions and uvs. Its geometry must match the Duck's own .glb (same faces, same bounds in metres)
 if (folder && existsSync(join(folder, "Duck-glTF-Quantized.gltf")) && existsSync(join(folder, "Duck-glTF-Binary.glb"))) {

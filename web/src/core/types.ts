@@ -134,6 +134,11 @@ export interface ImageTextureSpec {
   readonly color: readonly [number, number, number];
   /** square PNGs of it, 256 and 64 pixels across, for the resource browser */
   readonly previews: { readonly large: Uint8Array; readonly small: Uint8Array };
+  /**
+   * a mask that cuts the image out (an Image Mask transparency shader): a PNG or JPEG the image's size,
+   * white where the image is solid and black where it is clear, as a cut-out leaf's or fence's
+   */
+  readonly mask?: { readonly image: Uint8Array; readonly mime: "image/png" | "image/jpeg"; readonly width: number; readonly height: number };
 }
 
 /** One field of a texture's shader record, as its record format lays it out. */

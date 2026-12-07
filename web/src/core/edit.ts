@@ -5996,12 +5996,13 @@ export class Session implements EditSession {
   }
 
   addImageTexture(name: string, spec: ImageTextureSpec): number {
-    const { image, mime, width, height, size, color, previews } = spec;
+    const { image, mime, width, height, size, color, previews, mask } = spec;
     if (!(image instanceof Uint8Array) || !image.length || (mime !== "image/png" && mime !== "image/jpeg")) throw new Error("a texture's image is a PNG or JPEG");
+    if (mask && (!(mask.image instanceof Uint8Array) || !mask.image.length || (mask.mime !== "image/png" && mask.mime !== "image/jpeg"))) throw new Error("a texture's mask is a PNG or JPEG");
     if (!(size > 0) || !Number.isFinite(size)) throw new Error("a texture's image needs a size");
     if (color.length !== 3 || !color.every(Number.isFinite)) throw new Error("a texture's colour is three numbers");
     if (!(previews.large instanceof Uint8Array) || !(previews.small instanceof Uint8Array)) throw new Error("a texture takes two PNG previews");
-    return this.importTexture(name, imageTexture({ image, mime, width, height, size, color, previews }));
+    return this.importTexture(name, imageTexture({ image, mime, width, height, size, color, previews, ...(mask ? { mask } : {}) }));
   }
 
   // ---- texture shaders, size and colour ------------------------------------------------

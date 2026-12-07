@@ -1045,6 +1045,8 @@ async function textureSpecs(textures: readonly MeshTexture[], mm: number): Promi
       try {
         let bitmap = await createImageBitmap(new Blob([t.image as BlobPart], { type: t.mime }));
         let image = t.image;
+        // a texture its alpha cuts out takes a mask of that alpha (none when the image is opaque throughout)
+        const mask = t.cutout ? await alphaMask(bitmap) : undefined;
         // a drawing keeps PNG and JPEG: a WebP, GIF or BMP comes in as a PNG
         const mime = t.mime === "image/jpeg" ? "image/jpeg" : "image/png";
         if (t.mime !== mime) image = await encoded(bitmap, mime);
@@ -1063,12 +1065,37 @@ async function textureSpecs(textures: readonly MeshTexture[], mm: number): Promi
         });
         const color = averageColor(bitmap);
         bitmap.close();
-        return { image, mime, width, height, size: t.size * mm, color, previews: { large: pngs.get(256)!, small: pngs.get(64)! } };
+        return { image, mime, width, height, size: t.size * mm, color, previews: { large: pngs.get(256)!, small: pngs.get(64)! }, ...(mask ? { mask } : {}) };
       } catch {
         return null;
       }
     }),
   );
+}
+
+/**
+ * An image's alpha as a texture's mask: a PNG its size, white where the image is solid, black where it is clear and
+ * grey between. Undefined when every pixel is opaque, or the browser can't encode it.
+ */
+async function alphaMask(bitmap: ImageBitmap): Promise<ImageTextureSpec["mask"] | undefined> {
+  const { width, height } = bitmap;
+  const c = h("canvas", { attrs: { width: String(width), height: String(height) } });
+  const g = c.getContext("2d", { willReadFrequently: true });
+  if (!g) return undefined;
+  g.drawImage(bitmap, 0, 0);
+  const px = g.getImageData(0, 0, width, height);
+  const d = px.data;
+  let clear = false;
+  for (let i = 3; i < d.length && !clear; i += 4) clear = d[i] < 255;
+  if (!clear) return undefined;
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3];
+    d[i] = d[i + 1] = d[i + 2] = a;
+    d[i + 3] = 255;
+  }
+  g.putImageData(px, 0, 0);
+  const blob = await new Promise<Blob | null>((done) => c.toBlob(done, "image/png"));
+  return blob ? { image: new Uint8Array(await blob.arrayBuffer()), mime: "image/png", width, height } : undefined;
 }
 
 /** An image encoded as a PNG or JPEG. */

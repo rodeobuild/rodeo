@@ -48,6 +48,11 @@ export interface MeshTexture {
   /** how wide it is in the model, in the file's units */
   size: number;
   /**
+   * its image's alpha cuts it out (a glTF MASK or BLEND material's base colour): the importer gives the texture an
+   * image mask made from that alpha, which the 3D view cuts at half
+   */
+  cutout?: boolean;
+  /**
    * recoloured to this colour (0..255 channels), as SketchUp colorizes a material's texture: by
    * the difference between it and the image's average colour in hue, lightness and saturation
    * ("shift"), or with every pixel taking its hue and saturation ("tint")
@@ -1188,7 +1193,21 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
   // the textures the parts show, made the first time a part uses one (glTF texture index to MeshTexture index)
   const textures: MeshTexture[] = [];
   const textureMade = new Map<number, number | undefined>();
-  const textureOf = (index: number, material: string): number | undefined => {
+  // a texture a MASK or BLEND material cuts out by its alpha is a texture of its own, as an OPAQUE material showing
+  // the same picture ignores that alpha (glTF texture index to the cut-out copy's index)
+  const cutoutMade = new Map<number, number | undefined>();
+  const textureOf = (index: number, material: string, cutout = false): number | undefined => {
+    if (cutout) {
+      if (cutoutMade.has(index)) return cutoutMade.get(index);
+      const plain = textureOf(index, material);
+      let made: number | undefined;
+      if (plain !== undefined) {
+        textures.push({ ...textures[plain], name: material || textures[plain].name, cutout: true });
+        made = textures.length - 1;
+      }
+      cutoutMade.set(index, made);
+      return made;
+    }
     if (textureMade.has(index)) return textureMade.get(index);
     const t = json.textures?.[index];
     const source = t?.extensions?.EXT_texture_webp?.source ?? t?.source;
@@ -1362,7 +1381,9 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
         const { p, tris, uv } = got;
         // a texture needs its coordinates; without them the primitive is drawn plain, and that is said
         if (info && !uv) warnings.push("a textured primitive has no texture coordinates, so it is drawn plain");
-        const texture = info && uv ? textureOf(info.index, material?.name ?? "") : undefined;
+        // a MASK or BLEND material's texture is cut out by its alpha (an OPAQUE one's alpha is ignored, as glTF says)
+        const cutout = material?.alphaMode === "MASK" || material?.alphaMode === "BLEND";
+        const texture = info && uv ? textureOf(info.index, material?.name ?? "", cutout) : undefined;
         const transform = info?.extensions?.KHR_texture_transform;
         // a material's base colour is linear light (glTF); the drawing's colours are sRGB, as the other formats' are
         const factor = pbr?.baseColorFactor;

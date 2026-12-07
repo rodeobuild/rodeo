@@ -445,7 +445,11 @@ const SHADERS: readonly { name: string; fields: readonly (readonly [number, stri
   { name: "NNAShadow Options", fields: [[1, "Family"], [1, "Prototype"], [1, "Version"], [2], [2]] },
   // a plain colour (census 1.40: the colour's three channels as integers, the brightness a number)
   { name: "NNAMaxon Plain Color", fields: [[1, "Family"], [1, "Prototype"], [1, "Version"], [1], [1], [1], [3]] },
+  // an image mask (transparency family 3, prototype 19), as the JohnMosbyHwy demos' 20 masked textures have it
+  { name: "NNAMaxon Image Mask Transparency", fields: [[1, "Family"], [1, "Prototype"], [1, "Version"], [1], [1], [1], [2], [1, "Opacity"]] },
 ];
+/** the image mask's place in SHADERS */
+const MASK_SHADER = 4;
 /** the image texture's shaders (SHADERS' first three), and the colour texture's (its Plain Color, then the two options) */
 const IMAGE_SHADERS = [0, 1, 2];
 const COLOR_SHADERS = [3, 1, 2];
@@ -457,6 +461,8 @@ const SHADER_DEFAULTS: readonly (readonly number[])[] = [
   [8, 2, 1, 1, 25.4],
   [8, 1, 1, 1, 1],
   [1, 40, 1, 255, 255, 255, 1],
+  // every one of the demos' masks: family, prototype, version, 4, 0, 0, the flag set, opacity 100
+  [3, 19, 1, 4, 0, 0, 1, 100],
 ];
 
 /** A record with the header bits the demos' texture records have: 0x40 (0x41 for a record format or record) at +0x1f, 0x12 at +0x2f. */
@@ -504,43 +510,57 @@ function shaderFormat(i: number): TextureData["formats"][number] {
 /**
  * The texture `spec` describes, as importTexture takes one. Its Image Color shader shows the
  * image tinted by nothing (the colour is what Vectorworks shows for it in a plain view), its
- * preview options size the preview's object at twice the image, and it casts shadows.
+ * preview options size the preview's object at twice the image, and it casts shadows. With a
+ * mask, an Image Mask transparency shader comes first and cuts the image out, its own image under
+ * a holder laid out as the colour image's, as the demos' masked textures have it.
  */
 export function imageTexture(spec: ImageTextureSpec): TextureData {
-  const { image, mime, width, height, size, color, previews } = spec;
+  const { image, mime, width, height, size, color, previews, mask } = spec;
   // as Vectorworks works them out from millimetres
   const inches = size * (1 / 25.4);
   const tex = textureRecord(TEXTURE, 0x62);
   tex[0x2f] = 0x11;
   setU64(tex, 0x10, 1n);
   setF64(tex, 0x5a, inches);
-  // what the image's holder keeps besides its size in inches (as in each of the 16)
-  const holder = textureRecord(IMAGE_HOLDER, 0x8a);
-  setU64(holder, 0x10, 1n);
-  setF64(holder, 0x60, height / 2);
-  setF64(holder, 0x70, height / 2);
-  setF64(holder, 0x78, width - 1);
-  setF64(holder, 0x80, inches);
-  holder[0x88] = holder[0x89] = 1;
+  // what an image's holder keeps besides its size in inches (as in each of the 16)
+  const holderOf = (w: number, h: number): Uint8Array => {
+    const holder = textureRecord(IMAGE_HOLDER, 0x8a);
+    setU64(holder, 0x10, 1n);
+    setF64(holder, 0x60, h / 2);
+    setF64(holder, 0x70, h / 2);
+    setF64(holder, 0x78, w - 1);
+    setF64(holder, 0x80, inches);
+    holder[0x88] = holder[0x89] = 1;
+    return holder;
+  };
   const preview = (png: Uint8Array, side: number, role: number): Uint8Array => newPreview(png, side, side, "image/png", role);
-  // the holder sits under the image's shader (index 3), and a record with children has a non-zero pointer at +0x10, as the demos' do
+  // a shader with a holder under it has a non-zero pointer at +0x10, as the demos' do
   const shader = shaderRecord(0, [1, 41, 1, 4, 1, ...color.map((c) => Math.max(0, Math.min(255, Math.round(c)))), 1]);
   setU64(shader, 0x10, 1n);
   const records: { data: Uint8Array; parent: number; format?: string }[] = [
     { data: tex, parent: -1 },
     { data: preview(previews.large, 256, 2), parent: 0 },
     { data: preview(previews.small, 64, 1), parent: 0 },
+  ];
+  if (mask) {
+    const cut = shaderRecord(MASK_SHADER, SHADER_DEFAULTS[MASK_SHADER]);
+    setU64(cut, 0x10, 1n);
+    const at = records.length;
+    records.push({ data: cut, parent: 0, format: SHADERS[MASK_SHADER].name }, { data: holderOf(mask.width, mask.height), parent: at }, { data: newPreview(mask.image, mask.width, mask.height, mask.mime), parent: at + 1 });
+  }
+  const at = records.length;
+  records.push(
     { data: shader, parent: 0, format: SHADERS[0].name },
-    { data: holder, parent: 3 },
-    { data: newPreview(image, width, height, mime), parent: 4 },
+    { data: holderOf(width, height), parent: at },
+    { data: newPreview(image, width, height, mime), parent: at + 1 },
     { data: shaderRecord(1, [8, 2, 1, 1, 2 * inches * 25.4]), parent: 0, format: SHADERS[1].name },
     { data: shaderRecord(2, SHADER_DEFAULTS[2]), parent: 0, format: SHADERS[2].name },
-  ];
+  );
   // each record but the last of its list has a sibling after it
   records.forEach((r, i) => {
     if (i > 0 && records.slice(i + 1).some((x) => x.parent === r.parent)) setU64(r.data, 0x08, NEXT_MARKER);
   });
-  return { records, formats: IMAGE_SHADERS.map((i) => shaderFormat(i)) };
+  return { records, formats: (mask ? [MASK_SHADER, ...IMAGE_SHADERS] : IMAGE_SHADERS).map((i) => shaderFormat(i)) };
 }
 
 /**
