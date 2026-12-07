@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 271 versions of 60 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 273 versions of 60 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -39,7 +39,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | 1 🟡❔ | ⬜ |
 | [Tekla Structures](#tekla-structures-db1) | 1 | ⬜ | ⬜ |
 | [Cinema 4D](#cinema-4d-c4d) | 1 | ⬜ | ⬜ |
-| [Maya](#maya-ma-mb) | 1 | ⬜ | ⬜ |
+| [Maya](#maya-ma-mb) | 3 | 3 🟡❔ | ⬜ |
 | [AutoCAD DXF](#autocad-dxf-dxf) | 19 | 13 ✅ 3 🟡❔ | 6 ✅ 1 🟡❔ |
 | [IFC](#ifc-ifc) | 9 | 3 ✅ 3 🟡❔ | 3 ✅ |
 | [STEP](#step-stp-step) | 3 | 2 ✅ 1 🟡❔ | 3 ✅ |
@@ -355,7 +355,9 @@ Checked without the program by: the Open BIM Suite's Allplan reader (OpenAEC Fou
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Maya |  |  | ⬜ | ⬜ |  |  |
+| Maya ASCII (.ma) | //Maya ASCII <year> scene |  | 🟡 | ⬜ |  | public files from Maya 2009, 2012, 2015 to 2019 and 2022 to 2024 read: meshes kept as data, polyCube, polySphere, polyCylinder, polyCone, polyPlane and polyTorus with their tweaks, transforms with pivots, rotate order and instances, shading-group colours; meshes made by other modelling history, NURBS, deformers and textures left out and counted |
+| Maya binary, 32-bit (FOR4, to 2013) | FOR4 group of form Maya |  | 🟡 | ⬜ |  | one public Maya 8.0 file read (a polyCube): the same scene model as .ma |
+| Maya binary, 64-bit (FOR8, 2014 on) | FOR8 group of form Maya | 2014 | ❔ | ⬜ |  | read on a file the check builds; no public 2014 or later binary file found |
 
 ## Exchange formats
 

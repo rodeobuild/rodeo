@@ -312,6 +312,12 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** a `.nwf` holds no geometry of its own, so Rodeo names the models it lists for you to open instead. Lines, points, text and review data (viewpoints, markups, clashes) are left out, and a file made by something other than Revit, which doesn't say its unit, is taken as metres.
 
+### Maya
+
+**Import Maya…** reads Maya scenes, ASCII (`.ma`) and binary (`.mb`): each polygon mesh comes in placed by its transforms, with its pivots, rotate order and instances, in its shading group's colour, in the scene's own unit (centimetres unless it says otherwise) and turned from Maya's y up. Cubes, spheres, cylinders, cones, planes and tori that Maya keeps as their settings are made from them. A Maya file also opens with **File › Open** or a drop.
+
+**Limits:** a mesh that Maya keeps as a chain of modelling steps (extrude, split, delete and so on) comes in only when those steps are a primitive with tweaks: otherwise the message counts it, so delete its history in Maya before saving. NURBS, deformers, skinning and animation are left out and counted, and textures are named, not read.
+
 ### DWF and DWFx
 
 **Import DWF…** reads Autodesk DWF 6 and DWFx files, the sheet sets AutoCAD and Revit publish: each sheet comes in as a sheet layer with its lines, polylines, circles, fills and text in their colours, on its paper size, and the first sheet is shown. A DWF also opens with **File › Open** or a drop.
@@ -664,7 +670,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 **File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them.
 
-It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
+It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
 
 The conversion runs in your browser, so the file is never uploaded. A preview shows what came in, in 3D or in plan, with its units, layers, objects, size and what was left out.
 

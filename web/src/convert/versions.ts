@@ -300,7 +300,11 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "nwd", name: "Navisworks", extensions: ["nwd", "nwc", "nwf"], group: "app", versions: single("any", "Navisworks", undefined, "#LcUStream header, navisworks 448 (lichunk-008)", "part", "no", "NWC and NWD geometry (triangle strips), the model tree as groups and names, colours and property tabs as records; Revit-made files in feet, others taken as metres; polylines, points, text and parametric records left out and counted; a .nwf is refused with the models it names. Two public Revit NWC files (842,079 and 2,437,670 triangles) read") },
   { format: "db1", name: "Tekla Structures", extensions: ["db1"], group: "app", versions: single("any", "Tekla Structures", undefined, undefined, "no", "no", "Tekla also saves IFC, which is read") },
   { format: "c4d", name: "Cinema 4D", extensions: ["c4d"], group: "app", versions: single("any", "Cinema 4D", undefined, undefined, "no", "no") },
-  { format: "mb", name: "Maya", extensions: ["ma", "mb"], group: "app", versions: single("any", "Maya", undefined, undefined, "no", "no") },
+  { format: "maya", name: "Maya", extensions: ["ma", "mb"], group: "app", versions: [
+    row("ma", "Maya ASCII (.ma)", undefined, "//Maya ASCII <year> scene", "part", "no", "public files from Maya 2009, 2012, 2015 to 2019 and 2022 to 2024 read: meshes kept as data, polyCube, polySphere, polyCylinder, polyCone, polyPlane and polyTorus with their tweaks, transforms with pivots, rotate order and instances, shading-group colours; meshes made by other modelling history, NURBS, deformers and textures left out and counted"),
+    row("mb4", "Maya binary, 32-bit (FOR4, to 2013)", undefined, "FOR4 group of form Maya", "part", "no", "one public Maya 8.0 file read (a polyCube): the same scene model as .ma"),
+    row("mb8", "Maya binary, 64-bit (FOR8, 2014 on)", 2014, "FOR8 group of form Maya", "untested", "no", "read on a file the check builds; no public 2014 or later binary file found"),
+  ] },
   // exchange formats
   { format: "dxf", name: "AutoCAD DXF", extensions: ["dxf"], group: "exchange", writes: "r12", check: "ezdxf's audit, LibreDWG, GDAL's ogrinfo", versions: [
       ...acad((code) => DXF_READ[code] ?? "no", (id) => (DXF_WRITE.has(id) ? "yes" : id === "r12" ? "part" : "no"), (id) => DXF_NOTE[id]),

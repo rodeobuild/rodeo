@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3762 parts: 392 ✅, 2363 🟡, 287 🟠, 720 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3782 parts: 399 ✅, 2412 🟡, 291 🟠, 680 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -61,13 +61,13 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-07 | Arcs: no arc's end point meets a line or text in its file (0 of 44), so the sweep and its direction are still… |
 | [MicroStation (.dgn)](dgn.md) | 48 | 0 | 28 | 11 | 9 | 0% | 58% | 2026-12-07 | Find a MicroStation-written V7 file (not DGNLib's, not the Imperial seeds) with a justified text, a rotated o… |
 | [Rodeo file (.rodeo)](rodeo.md) | 33 | 26 | 5 | 0 | 2 | 79% | 94% | 2026-12-07 | Add a 4 GB file to the check, written and read by range, so the ZIP64 lines are tested at the size they exist… |
-| [3ds Max (.max)](max.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read BlenderMax's `file-structure.md` (in BlenderMax's docs) (GPL-3.0, so facts and a port of any logic, not… |
+| [3ds Max (.max)](max.md) | 31 | 2 | 12 | 2 | 15 | 6% | 45% | 2026-12-07 | Find a public `.max` with an Editable Mesh, from 2008 to 2021, with a licence that allows a test file (CC0, C… |
 | [Tekla Structures (.db1)](db1.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read tekla-db1-sdk's `src/container.cpp` (AGPL-3.0, so Rodeo can read it but porting needs the licence decisi… |
+| [Maya (.ma, .mb)](mb.md) | 28 | 0 | 21 | 0 | 7 | 0% | 75% | 2026-12-07 | Verify rotation about a pivot, a non-default `.ro`, `.ra` and a joint chain's `.jo` against world positions M… |
 | [CATIA (.CATPart, .CATProduct, .model)](catpart.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Read cadmpeg's `catia.md` (Apache-2.0) for the nested V5_CFV2 container and the five variant families; that i… |
 | [SolidWorks part (.sldprt)](sldprt.md) | 27 | 0 | 8 | 0 | 19 | 0% | 30% | 2026-12-06 | Test the implode streams (1997 to 2010) through the reader with a public sample, and record the result on the… |
 | [Navisworks (.nwd, .nwc, .nwf)](nwd.md) | 24 | 1 | 11 | 0 | 12 | 4% | 50% | 2026-12-07 | Find a real NWD with a review body (viewpoints, markups or clash results) and read its framing; this tests th… |
 | [Inventor part (.ipt)](ipt.md) | 22 | 0 | 8 | 0 | 14 | 0% | 36% | 2026-12-06 | Record the Inventor years and their RSe schemas and majors from the public corpus, and fill the years note. M… |
-| [Maya (.ma, .mb)](mb.md) | 22 | 0 | 0 | 0 | 22 | 0% | 0% | 2026-12-06 | Read chadrik's `maya_scenefile_parser` (MIT) for the ASCII block splitter and the callback model (`on_create_… |
 | [NX and Creo parts (.prt)](prt.md) | 22 | 0 | 9 | 0 | 13 | 0% | 41% | 2026-12-06 | Record, for each public NX and Creo part in the corpus, its release (from the NX product header or the Creo b… |
 | [Solid Edge (.par, .asm, .psm)](par.md) | 22 | 0 | 0 | 0 | 22 | 0% | 0% | 2026-12-06 | Read cadmpeg's `solidedge.md` (Apache-2.0) for the stream map and the schema-token rule; move the CFB, `PARAS… |
 | [Cinema 4D (.c4d)](c4d.md) | 21 | 0 | 0 | 0 | 21 | 0% | 0% | 2026-12-06 | Read Paul Bourke's 4.x page (1997, with its C++ source) for the 12-byte header and the chunk framing; that fi… |
@@ -88,8 +88,8 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [GDTF (.gdtf)](gdtf.md) | 44 | 6 | 17 | 6 | 15 | 14% | 52% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
 | [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |
 | [My Virtual Rig (.mvr)](mvr.md) | 38 | 8 | 9 | 3 | 18 | 21% | 45% | 2026-12-06 | Open an export in a lighting program (Vectorworks Spotlight, Capture, grandMA3 or the GDTF share's MVR viewer… |
+| [JT (.jt)](jt.md) | 35 | 5 | 16 | 2 | 12 | 14% | 60% | 2026-12-07 | Huffman CDP (codec 2) with JT 8 probability contexts (svr2kos2 `Int32ProbabilityContexts.ReadMk1` and `Huffma… |
 | [Parasolid (.x_t, .x_b)](x_t.md) | 33 | 0 | 20 | 4 | 9 | 0% | 61% | 2026-12-06 | Open a bare `.x_b` file through the bare path and show its triangles (the path exists in cadmpeg; Rodeo has n… |
-| [JT (.jt)](jt.md) | 23 | 0 | 0 | 0 | 23 | 0% | 0% | 2026-12-06 | Read Siemens' JT v10 file format reference rev B (published) for the header, the TOC and the segment headers,… |
 | [USITT ASCII lighting (.asc)](usitt.md) | 19 | 0 | 14 | 0 | 5 | 0% | 74% | 2026-12-06 | Find the convention's text (a copy of the USITT ASCII 3.0 document, or a public console or visualiser export… |
 
 ### 3D models and scenes

@@ -53,7 +53,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -88,7 +88,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "maya", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -104,6 +104,7 @@ const FORMAT_NAME: Record<Format, string> = {
   ply: "PLY",
   "3mf": "3MF",
   nwd: "Navisworks",
+  maya: "Maya",
   skp: "SketchUp",
   ndw: "Allplan",
   step: "STEP",
@@ -135,6 +136,7 @@ const A_FORMAT: Record<Format, string> = {
   ply: "a PLY",
   "3mf": "a 3MF",
   nwd: "a Navisworks",
+  maya: "a Maya",
   skp: "a SketchUp",
   ndw: "an Allplan",
   step: "a STEP",
@@ -165,6 +167,7 @@ const ACCEPT: Record<Format, string> = {
   ply: ".ply,.png,.jpg,.jpeg,.gif,.webp,.bmp",
   "3mf": ".3mf,model/3mf",
   nwd: ".nwd,.nwc,.nwf",
+  maya: ".ma,.mb",
   skp: ".skp",
   ndw: ".ndw,.cfg",
   step: ".stp,.step,model/step",
@@ -199,6 +202,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["ply", /\.ply$/i],
   ["3mf", /\.3mf$/i],
   ["nwd", /\.(nwd|nwc|nwf)$/i],
+  ["maya", /\.(ma|mb)$/i],
   // a lighting fixture's description: its 3D look is read, in the place each part hangs
   ["gdtf", /\.gdtf$/i],
   ["skp", /\.skp$/i],
@@ -256,7 +260,7 @@ export function meshFormat(name: string): Format | null {
 
 /** Apps whose own files are closed or not read here, and what to export from each instead. (Revit's and Archicad's are read: revitFile.ts, plnImport.ts.) */
 const ELSEWHERE: readonly [RegExp, string][] = [
-  [/\.(max|c4d|ma|mb)$/i, "3ds Max, Cinema 4D and Maya files are closed. Export the model as FBX from that app, then import that"],
+  [/\.(max|c4d)$/i, "3ds Max and Cinema 4D files are closed. Export the model as FBX from that app, then import that"],
   [/\.cat(part|product)$/i, "CATIA files don't come in reliably here. Export the model as STEP from CATIA, then import that"],
   [/\.(sldasm|iam|asm)$/i, "Assemblies point at their part files, which don't come in with them. Open the parts, or export the assembly as STEP from its app, then import that"],
 ];
@@ -535,6 +539,8 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await import("../import/threemf.ts")).parse3mf(bytes);
     case "nwd":
       return (await import("../import/navisworks.ts")).navisworksModel(bytes, name);
+    case "maya":
+      return (await import("../import/maya.ts")).parseMaya(bytes, name);
     case "gdtf":
       return (await import("../import/gdtf.ts")).parseGdtf(bytes).mesh;
     case "ndw": {

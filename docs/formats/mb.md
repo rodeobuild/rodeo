@@ -1,18 +1,18 @@
 # Maya (.ma, .mb)
 
-Autodesk Maya's scene files, in two forms of the same data. `.ma` (Maya ASCII) is text: MEL-style commands (`createNode`, `setAttr`, `connectAttr`) that build the scene node by node, with a header of `requires` and `fileInfo` lines. `.mb` (Maya Binary) is an IFF-style chunk file, a `FOR4` group (32-bit, before 2014) or `FOR8` group (64-bit, 2014 on) with the form type `Maya`. Autodesk documents the ASCII form; the binary form is known from open parsers that reverse-engineered it. Rodeo has no reader for either; a `.ma` or `.mb` is refused by name, with advice to export FBX.
+Autodesk Maya's scene files, in two forms of the same data. `.ma` (Maya ASCII) is text: MEL-style commands (`createNode`, `setAttr`, `connectAttr`) that build the scene node by node, with a header of `requires` and `fileInfo` lines. `.mb` (Maya Binary) is an IFF-style chunk file, a `FOR4` group (32-bit, before 2014) or `FOR8` group (64-bit, 2014 on) with the form type `Maya`. Autodesk documents the ASCII form; the binary form is known from open parsers that reverse-engineered it.
 
 | | |
 |---|---|
 | Kind | program |
 | Extensions | `.ma`, `.mb` (binary caches `.mc` and `.mcx` are not covered) |
-| Versions | [docs/VERSIONS.md](../VERSIONS.md#maya-ma-mb) has the import/export tick for every version |
-| Byte notes | none yet; Autodesk's Maya ASCII overview (2009 to 2011 help) is the published spec of the ASCII form |
-| Rodeo code | none yet (refused by name: `web/src/app/meshImport.ts` `ELSEWHERE`, which says export FBX) |
-| Checks | none |
-| References | [chadrik/maya-scenefile-parser](https://github.com/chadrik/maya-scenefile-parser) (MIT; Python; ASCII and binary; states Maya 8.5 to 2017; `MAYA_BINARY_32` for FOR4 and `MAYA_BINARY_64` for FOR8; last push 2023-06). [westernx/mayatools](https://github.com/westernx/mayatools) (BSD-3-Clause; Python; IFF binary read and write, `VERS` app-version header, FOR4 and FOR8 constants; last push 2016). [yamins81/cgkit](https://github.com/yamins81/cgkit) (licence shown as NOASSERTION; check the licence file before porting; era about 2008 to 2011). [leixingyu/mayaAsciiViewer](https://github.com/leixingyu/mayaAsciiViewer) (MIT; splits a `.ma` into top-level blocks). [Shinobubu/MayaAsciiParser](https://github.com/Shinobubu/MayaAsciiParser) (MIT; runs inside Maya; tested for 2025, should work to 2022; context only). Maya SDK (closed). |
-| Test files | none yet |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Versions | [docs/VERSIONS.md](../VERSIONS.md#maya-ma-mb) has the import/export tick for every version: Maya ASCII and 32-bit binary read in part, 64-bit binary untested (no public file) |
+| Byte notes | Autodesk's Maya ASCII overview (2009 to 2011 help) is the published spec of the ASCII form; binary chunk ids come from chadrik's `typeids.dat` (MIT) |
+| Rodeo code | `web/src/import/maya.ts` (`parseMaya`, `mayaSceneOf`, `buildMayaModel`), with `mayaAscii.ts`, `mayaBinary.ts`, `mayaScene.ts`, `mayaPrimitives.ts` and `mayaTypeIds.ts` beside it. Wired as the `maya` format in `web/src/app/meshImport.ts` (File › Import › Import Maya…, File › Open, drop) and `web/src/convert/read.ts` (the converter) |
+| Checks | `cd web && npx tsx src/import/maya.check.ts` (36 checks, all built in the check from hand-written text and bytes). `MAYA_SAMPLES=<folder>` walks the public files and prints name, version, unit, nodes, meshes, parts, triangles, skipped and unread |
+| References | [chadrik/maya-scenefile-parser](https://github.com/chadrik/maya-scenefile-parser) (MIT; Python; ASCII and binary; states Maya 8.5 to 2017; `MAYA_BINARY_32` for FOR4 and `MAYA_BINARY_64` for FOR8; last push 2023-06). [westernx/mayatools](https://github.com/westernx/mayatools) (BSD-3-Clause; Python; IFF binary read and write, `VERS` app-version header, FOR4 and FOR8 constants; last push 2016). [yamins81/cgkit](https://github.com/yamins81/cgkit) (licence shown as NOASSERTION; its `polycubescene.mb` is the one 8.0 binary sample; not ported). [leixingyu/mayaAsciiViewer](https://github.com/leixingyu/mayaAsciiViewer) (MIT; splits a `.ma` into top-level blocks). [Shinobubu/MayaAsciiParser](https://github.com/Shinobubu/MayaAsciiParser) (MIT; runs inside Maya; context only). Maya SDK (closed). |
+| Test files | 77 files in `openvwx-scratch/version-samples/maya/` (rows in its `SOURCES.tsv`). ASCII headers for 2009, 2012, 2015, 2016, 2017, 2018 (incl. update builds such as 2018ff07), 2019, 2022, 2023, 2024; one 8.0 binary (cgkit); 11 margipose files with no version header |
+| Last swept | 2026-12-07 against `9b5abef2` |
 
 ## Versions
 
@@ -20,65 +20,79 @@ How each version is told apart and what changed in its layout. Import/export tic
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| Maya ASCII (2009 to 2026) | First line `//Maya ASCII <version> scene` (the first six characters are `//Maya`). Then `requires maya "<version>";` and, from the 2010 help on, `fileInfo "product" "Maya <year>";` | The ASCII header keys are the same across releases; the exact 2026 header string is not confirmed in any source read | ⬜ nothing read |
-| Maya binary 32-bit (before 2014) | File starts with `FOR4` then the form type `Maya` (PRONOM 32-bit signature). A `VERS` header chunk holds the application version string | 32-bit indices; the survey's 64-bit note (2014 on) is the change that lets files pass 2 GB | ⬜ nothing read |
-| Maya binary 64-bit (2014 onward) | File starts with `FOR8` then `Maya` (PRONOM 64-bit signature) | 64-bit indices; files can exceed 2 GB (chadrik's `MAYA_BINARY_64` comment: "Maya 2014+ files begin with a FOR8 block") | ⬜ nothing read |
-| Maya 2016 to 2026 binary | Same `FOR8` and `Maya` start, as far as the sources read; any IFF tag changes after 2016 are not documented | Unknown; mayatools (last push 2016) may miss tags added later | ⬜ nothing read |
+| Maya ASCII 2009, 2012, 2015 to 2019, 2022 to 2024 | First line `//Maya ASCII <version> scene` (update builds show as `2018ff07` and the like). Then `requires maya "<version>";` and `fileInfo` lines | The statements read so far are the same across these years; the walk reads every sample listed in Test files | 🟡 read on those samples |
+| Maya ASCII 2010, 2011, 2013, 2014, 2020, 2021, 2025, 2026 | As above | Not checked: no sample | ⬜ no file |
+| Maya binary 32-bit, 8.0 | File starts with `FOR4` then the form type `Maya`. A `VERS` header chunk holds the version | 32-bit indices | 🟡 one real file (cgkit `polycubescene.mb`, version 8.0): header, nodes and polycube geometry read |
+| Maya binary 32-bit, 2009 to 2013 | Same `FOR4` start | Not checked: no binary sample | ⬜ no file |
+| Maya binary 64-bit (2014 onward) | File starts with `FOR8` then `Maya`. Child group sizes are 8 bytes; the header is 16 bytes and the pad 8 | 64-bit indices; files can exceed 2 GB | 🟡 reader built and checked on a synthetic FOR8 written by the check; no real 2014+ file read yet |
 
 ## Ledger
 
-Every part of the file, from the outside in. Nothing is read by Rodeo, so every line is ⬜. The two forms are listed separately because they share the scene data but not the bytes.
+Every part of the file, from the outside in. 🟡 means the reader does this and its checks or the walk pass; the rest is not read. Nothing here is ✅: each part is read for the samples above and not for every version.
 
 ### ASCII header (`.ma`)
 
-Code: none yet.
+Code: `mayaAscii.ts`, `maya.ts` (`unitMm`).
 
-- [ ] ⬜ **Header line** — ASCII all — Rodeo: — — `//Maya ASCII <version> scene`; first six characters `//Maya`
-- [ ] ⬜ **`requires` lines** — ASCII all — Rodeo: — — `requires maya "<version>";` and any plug-in requirements; mayaAsciiViewer treats them as top-level blocks
-- [ ] ⬜ **`fileInfo` lines** — ASCII 2010 help onward — Rodeo: — — `fileInfo "product" "Maya <year>";` and other key/value pairs; the 2026 keys are not confirmed
-- [ ] ⬜ **`currentUnit`, `fileInfo` units and time settings** — ASCII all — Rodeo: — — linear, angular and time units and the frame rate
-- [ ] ⬜ **`file -rfr` references** — ASCII all — Rodeo: — — reference file records
+- [ ] 🟡 **Header line** — ASCII all — Rodeo: `mayaAscii.ts` (`/^Maya ASCII (\d[\w.]*) scene/`) — — `//Maya ASCII <version> scene`; the version string is kept as written (for example `2018ff07`)
+- [ ] 🟡 **`requires` lines** — ASCII all — Rodeo: `mayaAscii.ts` — — `requires maya "<version>";` is read; other plug-in requirements are kept as unread statements
+- [ ] 🟡 **`fileInfo` lines** — ASCII all — Rodeo: `mayaAscii.ts` — — `fileInfo "product" "Maya <year>";` and other key/value pairs; the 2026 keys are not confirmed
+- [ ] 🟡 **`currentUnit`** — ASCII all — Rodeo: `maya.ts` (`unitMm`) — — linear unit to millimetres: mm 1, cm 10 (Maya's default), m 1000, km, in 25.4, ft 304.8, yd 914.4, mi. An unknown or missing unit is taken as centimetres with a warning. Up axis is taken as y-up (Maya's default); no sample records an up axis, so this is unchecked
+- [ ] ⬜ **`file -rfr` references** — ASCII all — Rodeo: — — reference file records; not read (refs are not followed)
 
 ### ASCII scene commands (`.ma`)
 
-Code: none yet.
+Code: `mayaAscii.ts` (statement splitter and command switch), `maya.ts` (geometry and materials).
 
-- [ ] ⬜ **`createNode`** — ASCII all — Rodeo: — — creates a node (transform, mesh, camera, shader, and others) with a name and optional parent; chadrik's parser calls `on_create_node`
-- [ ] ⬜ **`setAttr`** — ASCII all — Rodeo: — — sets a node attribute to a value, typed by `-type` (for example `double3`); chadrik's `on_set_attr`
-- [ ] ⬜ **`connectAttr`** — ASCII all — Rodeo: — — connects one attribute to another (the scene graph's links, including shading)
-- [ ] ⬜ **`addAttr` and dynamic attributes** — ASCII all — Rodeo: — — attributes added to a node after creation; not decoded
-- [ ] ⬜ **Mesh data (`vtx`, `face`, `uvSet`, `edge`)** — ASCII all — Rodeo: — — mesh vertex, face and UV values inside a `setAttr` block; not decoded
-- [ ] ⬜ **Shading networks** — ASCII all — Rodeo: — — materials, shading groups and texture nodes connected by `connectAttr`; not decoded
-- [ ] ⬜ **`select` and `sets`** — ASCII all — Rodeo: — — selection and set membership; not decoded
+- [ ] 🟡 **`createNode`** — ASCII all — Rodeo: `mayaAscii.ts`, `mayaScene.ts` — — node type, `-n` name and `-p` parent; nodes are keyed by path, so the same short name under two parents stays two nodes. Transform, mesh, shading and other types are kept; geometry is read from mesh and primitive types only
+- [ ] 🟡 **`setAttr`** — ASCII all — Rodeo: `mayaAscii.ts` — — typed values (`-type`), array size `-s`, and the per-command flag table (`-s` takes an argument for `setAttr` but not for `createNode`). A plug starting with `.` belongs to the current node
+- [ ] 🟡 **`connectAttr`** — ASCII all — Rodeo: `maya.ts` (`links`) — — input/output links: shading groups (`dsm`, `ss`, `iog`), input meshes (`i`, `inMesh`, `ip`, `inputPolymesh`, `ig`), and transform matrices. Other links are kept as connections only
+- [ ] 🟡 **`parent -add -s` (instances)** — ASCII all — Rodeo: `maya.ts` (`shape.parents`) — — a shape under several transforms is drawn under each one
+- [ ] 🟡 **`select -ne` (current node)** — ASCII all — Rodeo: `mayaAscii.ts` — — sets the default node for later `.attr` plugs
+- [ ] 🟡 **Mesh data (`vt`, `pt`, `ed`, `fc` `polyFaces`, `mu`)** — ASCII all — Rodeo: `maya.ts` (`storedVertices`, `storedPolygons`) — — positions with tweaks added, edges, and polygons as `f n e…` with a negative edge meaning the reversed edge `-(index+1)`; holes `h` are read. The `mu` UV lines are skipped, not read
+- [ ] 🟡 **Primitive and modifier history** — ASCII all — Rodeo: `mayaPrimitives.ts`, `maya.ts` (`geometryOf`) — — `polyCube`, `polyPlane`, `polySphere`, `polyCylinder`, `polyCone`, `polyTorus` evaluated from their attributes with Maya's defaults where unset; `polyTweak` (`tk`) and `transformGeometry` (`txf`) applied; other generators and modifiers are counted in `skipped` by type. Torus defaults (`sa` 8, `sh` 12) and the sphere and cylinder defaults are not verified against Maya
+- [ ] 🟡 **Shading networks** — ASCII all — Rodeo: `maya.ts` (`materialOf`) — — lambert, blinn, phong, standardSurface and aiStandardSurface: colour (`c`, `color`, `bc`) and transparency (`tc`) or opacity; a file texture on a colour is named in the warnings and not read. The standard surface's `opacity` is how much passes (1 is solid) and a lambert's `tc` is how much is blocked
+- [ ] ⬜ **`addAttr` and dynamic attributes** — ASCII all — Rodeo: — — attributes added to a node after creation are kept unread. Seen in the walk: `addAttr` in the 2024 sample RavEngine_Samples and in the margipose files (rename only)
+- [ ] ⬜ **NURBS surfaces and curves** — ASCII all — Rodeo: `maya.ts` (counted) — — counted in `skipped` by type; not tessellated; their attributes are not logged yet (see Next)
+- [ ] ⬜ **`sets` and set membership beyond shading** — ASCII all — Rodeo: — — not read; only shading-group membership (`dsm`) is used
 
 ### Binary IFF container (`.mb`)
 
-Code: none yet.
+Code: `mayaBinary.ts` (`parseMayaBinary`, reader class), `mayaTypeIds.ts` (node ids from chadrik's `typeids.dat`, MIT).
 
-- [ ] ⬜ **`FOR4` group** — binary before 2014 — Rodeo: — — IFF group with 32-bit sizes, form type `Maya` (chadrik `MAYA_BINARY_32`)
-- [ ] ⬜ **`FOR8` group** — binary 2014 onward — Rodeo: — — IFF group with 64-bit sizes; the same chunk tree as FOR4 with wider indices (chadrik `MAYA_BINARY_64`)
-- [ ] ⬜ **Form type `Maya`** — binary all — Rodeo: — — the form type that marks a Maya scene inside the group
-- [ ] ⬜ **`VERS` header chunk** — binary all — Rodeo: — — holds the application version string (mayatools)
-- [ ] ⬜ **Chunk ids and framing** — binary all — Rodeo: — — chunks carry a four-character id and a size; the full id list is not copied here and is to be read from mayatools' binary code
-- [ ] ⬜ **Node creation chunks** — binary all — Rodeo: — — the binary form of `createNode` (node type and name); not decoded
-- [ ] ⬜ **Attribute chunks (typed values)** — binary all — Rodeo: — — the binary form of `setAttr`, with typed values (integers, doubles, strings, arrays); not decoded
-- [ ] ⬜ **Connection chunks** — binary all — Rodeo: — — the binary form of `connectAttr`; not decoded
-- [ ] ⬜ **Dictionary and string tables** — binary all — Rodeo: — — shared strings and names; not decoded
-- [ ] ⬜ **Cache headers** — binary all — Rodeo: — — mayatools' cache headers, which mark geometry caches; caches (`.mc`, `.mcx`) are not covered by this group
+- [ ] 🟡 **`FOR4` group** — binary before 2014 — Rodeo: `mayaBinary.ts` — — 32-bit sizes, 4-byte pad, form type `Maya`. Read on the 8.0 sample
+- [ ] 🟡 **`FOR8` group** — binary 2014 onward — Rodeo: `mayaBinary.ts` — — 64-bit sizes; the header is 16 bytes (size at +8, data at +16) and the pad is 8. Checked on a synthetic FOR8 built by the check; no real 2014+ file yet
+- [ ] 🟡 **Form type `Maya`** — binary all — Rodeo: `mayaBinary.ts` (`isMayaBinary`) — — a file that does not open as `Maya` is refused with a message saying so; a truncated group is refused, not read
+- [ ] 🟡 **`VERS` header chunk** — binary all — Rodeo: `mayaBinary.ts` (`headerChunk`) — — the application version string, shown as the file's version
+- [ ] 🟡 **Header group (`HEAD`: `LUNI`, `TUNI`, `AUNI`, `FINF`, `PLUG`)** — binary all — Rodeo: `mayaBinary.ts` — — linear, time and angle units read to set the unit as the ASCII `currentUnit` does; `FINF` and `PLUG` are read as strings and kept unread
+- [ ] 🟡 **Node creation chunks (`CREA`)** — binary all — Rodeo: `mayaBinary.ts` (`nodeGroup`) — — a flag byte, then the node name and parent as null-terminated strings. Node groups are keyed by the four-character MTypeId, mapped to a type name by the 608-line table in `mayaTypeIds.ts`
+- [ ] 🟡 **Attribute chunks (typed values)** — binary all — Rodeo: `mayaBinary.ts` (`attribute`) — — `DBLE`, `DBL2`, `DBL3`, `FLT2`, `FLT3`, `STR`, `CMPD` and `FLGS` are read into the same attribute model as the ASCII `setAttr`. Only the primitive attribute values are checked, on the 8.0 sample's polycube
+- [ ] 🟡 **Connection chunks (`CONN`, `CWFL`)** — binary all — Rodeo: `mayaBinary.ts` (`connection`) — — each `CWFL` is a flag byte then the source and destination plugs. The flag byte's meaning is unknown. Our reader reads every `CWFL` in a `CONN` group; chadrik's reads only the first (see Open questions)
+- [ ] 🟡 **Selection groups (`SLCT`)** — binary all — Rodeo: `mayaBinary.ts` (`selectGroup`) — — sets the default node, as in the ASCII `select -ne`
+- [ ] ⬜ **Dictionary and string tables** — binary all — Rodeo: — — shared strings and names; not decoded beyond the null-terminated strings in `CREA` and `CWFL`
+- [ ] ⬜ **Binary mesh geometry (`MESH` chunks)** — binary all — Rodeo: — — the reader sees mesh groups; decoding their vertices and faces is not verified: no binary sample with a real `MESH` chunk has been read
+- [ ] ⬜ **Cache headers** — binary all — Rodeo: — — geometry caches; caches (`.mc`, `.mcx`) are not covered by this group
 
 ## Open questions
 
-- The 2026 ASCII header string and the 2016-plus binary chunk tags are not documented in any source read. The first sample from a recent release is needed to check them.
-- mayatools was last pushed in 2016, and chadrik's parser states Maya 8.5 to 2017; the release-by-release tag changes after 2017 are unknown.
-- Whether the binary chunk ids of mayatools and chadrik agree on every tag is not checked here.
-- The licence of cgkit (shown as NOASSERTION) must be checked before any code is taken from it.
+- Transform composition: the reader builds Maya's documented matrix (for row vectors SP⁻¹·S·SH·SP·ST·RP⁻¹·RA·R·JO·RP·RT·T: rotate axis `.ra`, then the rotation in `.ro` order, then a joint's `.jo`). The team's first draft had the joint orientation turning before the rotation, no rotate axis and the scale-pivot translation after the rotation (fixed by the planner, 2026-12-07). Checked against a Maya-written scene with non-zero pivots: Maya2glTF's `CubeScalePivotTest2.ma` (pivots at the cube's corner, scale 1, 2, 3) places the cube at 0 to 1, 0 to 2, 0 to 3, as the formula gives by hand. Not yet checked on a scene with both a pivot and a rotation, a non-default `.ro`, a `.ra` or a joint chain against Maya's own world positions.
+- The up axis is taken as y-up (Maya's default). No sample records one; a file with `upAxis` set to z is not read differently yet.
+- The `CWFL` flag byte is unexplained. chadrik's binary parser reads only the first `CWFL` of each `CONN` group; this reader reads all of them. Which is right is not checked.
+- The 2026 ASCII header string and the 2016-plus binary chunk tags are not confirmed by any sample read.
+- No binary sample for 2009 to 2013 or 2016 to 2017, and no real FOR8 (2014 on) file has been read; the FOR8 path is checked only on a synthetic file.
+- Years 2010, 2011, 2013, 2014, 2020, 2021 and 2025 have no ASCII sample in the folder.
+- The `mu` (UV) lines are skipped; UVs are not carried into the mesh.
+- The licence of maya-usd (Apache-2.0) and the cgkit licence (NOASSERTION) are not confirmed on the source repositories' LICENSE files; no code from either is ported.
 - Binary caches (`.mc`, `.mcx`) are outside this group.
 
 ## Next
 
-1. Read chadrik's `maya_scenefile_parser` (MIT) for the ASCII block splitter and the callback model (`on_create_node`, `on_set_attr`), and port the ASCII reader first: it needs no binary work and covers `createNode`, `setAttr` and `connectAttr`, moving those lines toward 🟡.
-2. Use mayaAsciiViewer (MIT) to cross-check block boundaries and the `requires` and `fileInfo` header on a 2022 to 2025 sample.
-3. Read mayatools' `binary.py` (BSD-3-Clause) for the IFF chunk ids and the `VERS` header, then check the same ids in chadrik's binary parser to settle the chunk-id lines.
-4. Decode the mesh data inside `setAttr` (`vtx`, `face`, `uvSet`), since most scenes' geometry is there.
-5. Check a 2026 `.ma` and `.mb` against the open parsers to find the first header string and chunk changes after 2017.
-6. Use Shinobubu's MayaAsciiParser output (run inside Maya, which only needs a local install) as ground truth for the attribute values of one scene.
+1. Verify rotation about a pivot, a non-default `.ro`, `.ra` and a joint chain's `.jo` against world positions Maya reports (an exported FBX or glTF of the same scene would do), on a 2015 to 2024 sample.
+2. Evaluate the commonest modelling-history nodes that leave shapes empty on the public files (`deleteComponent`, `polySplitRing`, `polyExtrudeFace`, `polySubdFace`, `polyCloseBorder`, `polyDelEdge`), or read the shape's cached output where Maya keeps one.
+3. Find a real FOR8 (2014 to 2026) `.mb` and a binary file with a real `MESH` chunk; check the FOR8 reader and the `MESH` decoding on them.
+4. Find samples for 2010, 2011, 2013, 2014, 2020, 2021, 2025 (ASCII) and the 2009 to 2013 and 2016 to 2017 binary versions.
+5. Confirm the torus, sphere and cylinder defaults against Autodesk's polyTorus, polySphere and polyCylinder help pages.
+6. Settle the `CWFL` flag byte and the first-`CWFL`-only question against a file with several connections in one `CONN` group.
+7. Log NURBS surface and curve attributes on the walk's samples before tessellating them.
+8. Carry UVs from `mu` into the mesh, if a viewer use needs them.
+9. Wire `.ma`/`.mb` into the importer (planner step: diffs in the batch 21 report).
