@@ -1459,6 +1459,17 @@ export interface VwxDocument {
   symbolDefs(): SymbolInfo[];
   /** geometry of a symbol definition in symbol coordinates, for previews */
   symbolShapes(index: number): Shape[];
+  /**
+   * A symbol definition's objects as objects() lists them while it is open (openSymbol), in symbol coordinates,
+   * without opening it: the drawing's own objects are left as they are. Empty when there is no such definition.
+   */
+  symbolObjects(index: number): ObjectInfo[];
+  /**
+   * A symbol instance's full 2D placement in the frame of what holds it: its scale, mirror, turn and insertion as
+   * one matrix. With `symbol`, the instance is one of that definition's objects (symbolObjects). Null when `id` is
+   * not a symbol instance there.
+   */
+  instancePlacement(id: string, symbol?: number): Affine | null;
   /** Every resource in the library (symbols, textures, hatches, styles, ...). */
   resources(): ResourceInfo[];
   /**

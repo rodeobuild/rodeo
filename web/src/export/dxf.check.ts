@@ -15,8 +15,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
-import type { VwxDocument } from "../core/types.ts";
-import { parseDxf, type DxfDrawing } from "../import/dxf.ts";
+import type { Pt, VwxDocument } from "../core/types.ts";
+import { type DxfDrawing, type DxfShape, parseDxf } from "../import/dxf.ts";
 import { DXF_DEFAULT, DXF_VERSIONS, type DxfVersion, exportDxf } from "./dxf.ts";
 import { modelOf } from "./scene3d.ts";
 import { placeMesh } from "../convert/place.ts";
@@ -442,7 +442,7 @@ function featureDrawing(): VwxDocument {
 }
 
 // A symbol: two lines made into a definition, the instance left where they were, and two more placed at other
-// points. Written flat (its drawables are placed by the document), so each instance's lines read back where it sits.
+// points. Each is an INSERT of the block (the default), so the lines read back where each instance sits.
 {
   const s = openVwx(blankDrawing("mm"), "dxf-symbol.vwx");
   const level = s.doc.layers()[0].id;
@@ -477,6 +477,169 @@ function featureDrawing(): VwxDocument {
     const layers = [...new Set(d.meshes.map((m) => m.layer))];
     check(d.entities.length === 0 && d.meshes.length === 1 && layers.length === 1 && /-3D$/i.test(layers[0]) && !d.hiddenLayers.has(layers[0].toUpperCase()),
       `${version}: a drawing of 3D alone writes its mesh on a 3D layer left on (${layers.join(", ")}, ${d.entities.length} 2D)`);
+  }
+}
+
+/** A read-back INSERT: its block's name, where its base point lands, its turn in degrees and its x and y scale. */
+interface Placed {
+  name: string;
+  x: number;
+  y: number;
+  rot: number;
+  sx: number;
+  sy: number;
+}
+
+/** What ezdxf reads of a block file: its version, its audit errors, the INSERTs of the model space and of each block. */
+interface EzdxfBlocks {
+  version: string;
+  errors: number;
+  inserts: Placed[];
+  blocks: Record<string, Placed[]>;
+}
+
+/** The Python that reads a block file with ezdxf and prints EzdxfBlocks as JSON (run with -I). */
+const EZDXF_BLOCKS = `
+import sys, json
+from ezdxf import recover
+doc, auditor = recover.readfile(sys.argv[1])
+def inserts(layout):
+    return [{"name": e.dxf.name, "x": e.dxf.insert.x, "y": e.dxf.insert.y, "rot": e.dxf.get("rotation", 0.0),
+             "sx": e.dxf.get("xscale", 1.0), "sy": e.dxf.get("yscale", 1.0)} for e in layout.query("INSERT")]
+blocks = {b.name: inserts(b) for b in doc.blocks if not b.name.startswith("*")}
+print(json.dumps({"version": doc.dxfversion, "errors": len(auditor.errors), "inserts": inserts(doc.modelspace()), "blocks": blocks}))
+`;
+
+/** The line segments of a read-back shape: a line, and the edges of a polyline (closed or not). */
+function segmentsOf(s: DxfShape): [Pt, Pt][] {
+  if (s.kind === "line") return [[s.a, s.b]];
+  if (s.kind === "polyline") {
+    const out: [Pt, Pt][] = [];
+    for (let i = 0; i + 1 < s.points.length; i++) out.push([s.points[i], s.points[i + 1]]);
+    if (s.closed && s.points.length > 2) out.push([s.points[s.points.length - 1], s.points[0]]);
+    return out;
+  }
+  return [];
+}
+
+/** Whether two lists of segments are the same, each segment matched by one of the other list within 1e-6 mm. */
+function sameSegments(a: [Pt, Pt][], b: [Pt, Pt][]): boolean {
+  const near = (p: Pt, q: Pt): boolean => Math.hypot(p.x - q.x, p.y - q.y) <= 1e-6;
+  const left = [...b];
+  for (const [p, q] of a) {
+    const at = left.findIndex(([r, t]) => (near(p, r) && near(q, t)) || (near(p, t) && near(q, r)));
+    if (at < 0) return false;
+    left.splice(at, 1);
+  }
+  return left.length === 0;
+}
+
+/** Whether two lists of INSERTs are the same: each wanted one read with its name, point, turn and scales within 1e-6. */
+function sameInserts(read: Placed[], want: Placed[]): boolean {
+  if (read.length !== want.length) return false;
+  const near = (x: number, y: number): boolean => Math.abs(x - y) <= 1e-6;
+  const left = [...read];
+  for (const w of want) {
+    const at = left.findIndex((r) => r.name === w.name && near(r.x, w.x) && near(r.y, w.y) && near(r.rot, w.rot) && near(r.sx, w.sx) && near(r.sy, w.sy));
+    if (at < 0) return false;
+    left.splice(at, 1);
+  }
+  return true;
+}
+
+// Symbols as BLOCKs and INSERTs. A symbol is one BLOCK per definition, each placement an INSERT: a plain one, one
+// turned by 30 degrees, one mirrored and scaled in x (a negative x scale), and a nested symbol (an INSERT inside its
+// outer block) scaled in x and y. A skewed placement is written flat. Each version is read back by Rodeo's own reader
+// and must give the same world geometry as the flat export (symbols: "flat"), segment for segment within 1e-6 mm.
+// With EZDXF_PY, ezdxf must read the file with no audit errors and find the INSERTs with the names, points, turns and
+// scales written, and the nested INSERT inside the outer block.
+{
+  const s = openVwx(blankDrawing("mm"), "dxf-blocks.vwx");
+  const level = s.createLayer("Blocks", "design", 1);
+  const a = s.addObject(level, { kind: "line", a: { x: 0, y: 0 }, b: { x: 1000, y: 0 } });
+  const b = s.addObject(level, { kind: "line", a: { x: 0, y: 500 }, b: { x: 1000, y: 500 } });
+  s.createSymbol([a, b], "Pair", { x: 0, y: 0 });
+  const indexOf = (name: string): number => {
+    const found = s.doc.symbolDefs().find((d) => d.name === name);
+    if (!found) throw new Error(`the symbol ${name} was not made`);
+    return found.index;
+  };
+  const pair = indexOf("Pair");
+  // the nested instance goes into the outer symbol with a line of its own
+  const nestedPair = s.insertSymbol(level, pair, { x: 0, y: 2000 });
+  const c = s.addObject(level, { kind: "line", a: { x: 0, y: 3000 }, b: { x: 500, y: 3000 } });
+  s.createSymbol([nestedPair, c], "Outer", { x: 0, y: 0 });
+  const outer = indexOf("Outer");
+  s.insertSymbol(level, pair, { x: 20000, y: 0 });
+  const turned = s.insertSymbol(level, pair, { x: 30000, y: 0 });
+  const turn = Math.PI / 6;
+  s.transformObjects([turned], { a: Math.cos(turn), b: Math.sin(turn), c: -Math.sin(turn), d: Math.cos(turn), e: 0, f: 0 });
+  const mirrored = s.insertSymbol(level, pair, { x: 40000, y: 0 });
+  s.transformObjects([mirrored], { a: -2, b: 0, c: 0, d: 1, e: 0, f: 0 });
+  const scaled = s.insertSymbol(level, outer, { x: 60000, y: 0 });
+  s.transformObjects([scaled], { a: 2, b: 0, c: 0, d: 3, e: 0, f: 0 });
+  const skewed = s.insertSymbol(level, pair, { x: 50000, y: 0 });
+  s.transformObjects([skewed], { a: 1, b: 0, c: 0.5, d: 1, e: 0, f: 0 });
+
+  // the placements a file should give: the top-level INSERTs (createSymbol leaves one of each symbol at the origin)
+  const expectTop: Placed[] = [
+    { name: "Pair", x: 0, y: 0, rot: 0, sx: 1, sy: 1 },
+    { name: "Outer", x: 0, y: 0, rot: 0, sx: 1, sy: 1 },
+    { name: "Pair", x: 20000, y: 0, rot: 0, sx: 1, sy: 1 },
+    { name: "Pair", x: 30000 * Math.cos(turn), y: 30000 * Math.sin(turn), rot: 30, sx: 1, sy: 1 },
+    { name: "Pair", x: -80000, y: 0, rot: 0, sx: -2, sy: 1 },
+    { name: "Outer", x: 120000, y: 0, rot: 0, sx: 2, sy: 3 },
+  ];
+  const expectBlocks: Record<string, Placed[]> = { Outer: [{ name: "Pair", x: 0, y: 2000, rot: 0, sx: 1, sy: 1 }], Pair: [] };
+
+  // Rodeo's own reader: the block file and the flat file, read back, give the same segments
+  for (const version of DXF_VERSIONS) {
+    const blocksText = exportDxf(s.doc, { version });
+    const flatText = exportDxf(s.doc, { version, symbols: "flat" });
+    const blocked = parseDxf(blocksText).entities.flatMap((e) => segmentsOf(e.shape));
+    const flat = parseDxf(flatText).entities.flatMap((e) => segmentsOf(e.shape));
+    // the name each BLOCK entity gives (its group 2, found within the entity's first pairs)
+    const pairs = pairsOf(blocksText);
+    const names = pairs.flatMap(([code, v], i) => (code === 0 && v === "BLOCK" ? pairs.slice(i + 1, i + 9).filter(([c]) => c === 2).map(([, n]) => n) : []));
+    check(names.filter((n) => !n.startsWith("*")).sort().join(",") === "Outer,Pair", `${version}: the BLOCKs Pair and Outer are in the file (${names.join(", ")})`);
+    check(flat.length === blocked.length && sameSegments(flat, blocked),
+      `${version}: the block file reads back the same ${flat.length} segments as the flat export, within 1e-6 mm (${blocked.length} read)`);
+    check(!flatText.includes("\nINSERT\n"), `${version}: the flat export has no INSERT (symbols: "flat" writes the drawables where they sit)`);
+  }
+
+  // a file by class: the same segments as its flat export, the symbol's entities on their classes' layers
+  for (const version of ["r12", "2018"] as const) {
+    const blocked = parseDxf(exportDxf(s.doc, { version, layersFrom: "classes" })).entities.flatMap((e) => segmentsOf(e.shape));
+    const flat = parseDxf(exportDxf(s.doc, { version, layersFrom: "classes", symbols: "flat" })).entities.flatMap((e) => segmentsOf(e.shape));
+    check(flat.length === blocked.length && sameSegments(flat, blocked), `${version}: by class, the block file reads back the flat export's ${flat.length} segments`);
+  }
+
+  // ezdxf: the same file, read with no audit errors, its INSERTs and their names, points, turns and scales as written
+  const ezdxfPython = process.env.EZDXF_PY;
+  if (!ezdxfPython) {
+    check(true, "ezdxf INSERT audit skipped: set EZDXF_PY to a Python with ezdxf to run it");
+  } else {
+    const dir = mkdtempSync(join(tmpdir(), "rodeo-blocks-"));
+    try {
+      for (const version of DXF_VERSIONS) {
+        const file = join(dir, `blocks-${version}.dxf`);
+        writeFileSync(file, exportDxf(s.doc, { version }));
+        const run = spawnSync(ezdxfPython, ["-I", "-c", EZDXF_BLOCKS, file], { encoding: "utf8" });
+        if (run.status !== 0) {
+          check(false, `${version}: ezdxf could not run (${run.stderr.trim().split("\n").pop()})`);
+          continue;
+        }
+        const read = JSON.parse(run.stdout) as EzdxfBlocks;
+        check(read.errors === 0, `${version}: ezdxf audits the block file with no errors (${read.errors} found)`);
+        check(sameInserts(read.inserts, expectTop), `${version}: ezdxf reads the top-level INSERTs as written (${read.inserts.length} of ${expectTop.length})`);
+        const names = Object.keys(read.blocks).sort();
+        check(names.join(",") === "Outer,Pair", `${version}: ezdxf finds the blocks Outer and Pair (${names.join(", ")})`);
+        check(sameInserts(read.blocks.Outer ?? [], expectBlocks.Outer) && (read.blocks.Pair ?? []).length === 0,
+          `${version}: the nested Pair INSERT sits inside block Outer, and Pair holds no INSERT`);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 }
 

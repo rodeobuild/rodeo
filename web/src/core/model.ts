@@ -68,7 +68,7 @@ import { readLayerView } from "./layerView.ts";
 import { readDropShadow } from "./shadow.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
-import { type AddObject, type Index, ObjectIndex } from "./objectIndex.ts";
+import { type AddObject, type Index, type IndexSource, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
 import { pluginLightGeneration } from "./lightingDevice.ts";
 import { parasolidGeneration } from "./parasolid.ts";
@@ -1373,6 +1373,40 @@ export class Model implements VwxDocument {
     // so are a viewport's open annotations, in their own coordinates (sheet × scale), and left out of their sheet
     const notes = this.openAnno === null ? null : this.annotationsOf(this.openAnno);
     if (notes) layers.push({ rec: notes, id: guidOf(notes), counted: true });
+    this.idx = this.objectIndex.update(this.indexSource(layers, notes));
+    return this.idx;
+  }
+
+  /** A symbol definition indexed as a layer on its own (symbolObjects), for the records and generation it was built from. */
+  private defIdx: { def: Rec; recs: readonly Rec[]; context: number; id: string; idx: Index } | null = null;
+
+  /** Symbol definition `index` indexed as a layer by itself, as openSymbol indexes it, leaving the drawing's index as it is. */
+  private definitionIndex(index: number): { id: string; idx: Index } | null {
+    const def = this.symbols.get(index);
+    if (!def) return null;
+    const context = turnStepsGeneration();
+    const known = this.defIdx;
+    if (known && known.def === def && known.recs === this.recs && known.context === context) return known;
+    const id = guidOf(def);
+    const idx = new ObjectIndex().update(this.indexSource([{ rec: def, id, counted: false }], null));
+    this.defIdx = { def, recs: this.recs, context, id, idx };
+    return this.defIdx;
+  }
+
+  symbolObjects(index: number): ObjectInfo[] {
+    const d = this.definitionIndex(index);
+    return d ? [...(d.idx.byLayer.get(d.id) ?? [])] : [];
+  }
+
+  instancePlacement(id: string, symbol?: number): Affine | null {
+    const r = symbol === undefined ? this.rec(id) : (this.definitionIndex(symbol)?.idx.recs.get(id) ?? null);
+    if (!r || r.type !== 15) return null;
+    const m = readInstancePlacement(r.data);
+    return Object.values(m).every(Number.isFinite) ? m : null;
+  }
+
+  /** What the object index is built from: the drawing's records, with `layers` walked as its layers; `notes` (open viewport annotations) are left off their sheet. */
+  private indexSource(layers: IndexSource["layers"], notes: Rec | null): IndexSource {
     const visitor = (layer: Rec, layerId: string, add: AddObject) => {
       // m places the objects (viewport contents are drawn at the viewport's scale), clip crops them;
       // a viewport's annotations and crop take `sheet` instead, as they sit on the sheet without its
@@ -1453,9 +1487,7 @@ export class Model implements VwxDocument {
       };
       return (top: Rec) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, top);
     };
-    const context = turnStepsGeneration();
-    this.idx = this.objectIndex.update({ recs: this.recs, header: this.header, context, layers, kids: objectChildren, visitor });
-    return this.idx;
+    return { recs: this.recs, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, visitor };
   }
 
   /** Attributes as drawn: the groups its BY_CLASS flags name come from its class. */

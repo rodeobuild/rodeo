@@ -11,10 +11,17 @@
 // nearest AutoCAD index colour in every version, 420 the exact colour from 2000 on) and so is its line weight
 // (370, hundredths of a millimetre, from 2000 on; R12 has no weight). A layer takes its class's colour and
 // weight when the file is written by class; a layer of the drawing has none of its own, so it is colour 7.
+//
+// A symbol placed on a design layer is written as a BLOCK, once per definition, and each placement as an INSERT
+// (dxfBlocks.ts places it). The block holds the definition's drawables in its own coordinates: on the layer the
+// INSERT is on in a file by layer (their layer is 0, which takes the INSERT's), and on their class's layer in a file
+// by class. A nested symbol is an INSERT inside its outer block. A placement that is skewed, a symbol whose drawables
+// the block can't hold one for one, and a symbol on a sheet are written flat as before; 3D stays as meshes.
 
 import { aciColor } from "../import/dxf.ts";
 import { textBaselines } from "../core/geometry.ts";
-import type { Attributes, BBox, LayerInfo, LineType, Pt, Shape, VwxDocument } from "../core/types.ts";
+import type { Attributes, BBox, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxDocument } from "../core/types.ts";
+import { type InsertAt, insertOf, preciseNum } from "./dxfBlocks.ts";
 import { arcPoint, findLayer, shapeBounds, unionBounds } from "./svg.ts";
 import { Handles, MARKERS, encodeChar, ellipseFrame, escapesText, fitText, modernName } from "./dxfModern.ts";
 import { type Loop, fillLoops, roundRectLoop, smoothSpline, solidFill } from "./dxfHatch.ts";
@@ -74,6 +81,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   const picked = opts.layerIds ? opts.layerIds.map((id) => findLayer(allLayers, id)) : allLayers;
   const layers = [...new Map(picked.map((l): [string, LayerInfo] => [l.id, l])).values()];
   const byClass = opts.layersFrom === "classes";
+  const blockMode = opts.symbols !== "flat";
   // a pen's colour as 0xRRGGBB, looked up once per palette index
   const rgbs = new Map<number, number>();
   const inkOf = (a: Attributes): Ink => {
@@ -122,33 +130,128 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     }
     return found.name;
   };
+  // one object's entities into a writer: its fill (a HATCH under its outline) and its outline. False when nothing was written.
+  const drawObject = (w: Writer, obj: ObjectInfo, shape: Shape, layerName: string, scale: number): boolean => {
+    const ltype = ltypes.nameFor(obj.attrs?.lineStyle ?? 0, scale);
+    const pen = obj.attrs ? inkOf(obj.attrs) : null;
+    // a solid fill is a HATCH under its outline, so the outline draws on top; R12 has no HATCH
+    if (obj.attrs && !obj.wireframe && obj.attrs.fillPattern !== 0 && obj.attrs.fillOpacity > 0) {
+      const fill = solidFill(doc, obj.attrs);
+      const loops = fill ? fillLoops(shape) : null;
+      if (!fill) note("named hatch or gradient fill (outline only)");
+      else if (loops && !ctx) note("solid fill in R12 (outline only: R12 has no HATCH)");
+      else if (loops && ctx) {
+        if (fill.pattern) note("hatch pattern fill (written solid in its mix colour)");
+        w.pen = { rgb: rgbOf(fill.css), mils: null };
+        hatch(w, loops, layerName);
+      }
+    }
+    w.pen = pen;
+    return emit(w, shape, layerName, ltype);
+  };
+
+  // Symbols as BLOCKs. A definition is opened as a layer to read its own objects (in symbol coordinates, a nested
+  // instance as a row of its own), and written once per scale of its layer; a symbol whose block would not hold
+  // every drawable the definition has (the count symbolShapes gives) is not a block, and its instances stay flat.
+  const defNames = new Map(doc.symbolDefs().map((d): [number, string] => [d.index, d.name]));
+  const blocks: BlockDef[] = [];
+  const blockCache = new Map<string, BlockDef | null>();
+  const blockNames = new Set<string>();
+  // the layer scale each symbol was first written at: its block takes the symbol's own name, another scale's adds " 1-<scale>"
+  const firstScale = new Map<number, number>();
+  const blockOf = (symbol: number, scale: number, depth: number): BlockDef | null => {
+    const key = `${symbol}@${scale}`;
+    const known = blockCache.get(key);
+    if (known !== undefined) return known;
+    const raw = defNames.get(symbol);
+    if (raw === undefined || depth > MAX_NESTED) return null;
+    blockCache.set(key, null); // until it is written, a definition that places itself is not a block
+    // read without opening the definition, which would index the whole drawing again
+    const objs: ObjectInfo[] = doc.symbolObjects(symbol);
+    const rows = new Map<string, { symbol: number; at: InsertAt | null }>();
+    for (const o of objs) {
+      if (o.kind !== "symbol" || o.shape || o.symbol === undefined) continue;
+      const own = doc.instancePlacement(o.id, symbol);
+      rows.set(o.id, { symbol: o.symbol, at: own ? insertOf(own, o.insertion) : null });
+    }
+    // a nested instance that is a block of its own is an INSERT inside this block; any other is written flat
+    const nested = new Map<string, { at: InsertAt; block: BlockDef }>();
+    for (const [rowId, row] of rows) {
+      if (!row.at) continue;
+      const block = blockOf(row.symbol, scale, depth + 1);
+      if (block) nested.set(rowId, { at: row.at, block });
+    }
+    const plain = raw || `Symbol ${symbol}`;
+    if (!firstScale.has(symbol)) firstScale.set(symbol, scale);
+    const name = symbolName(firstScale.get(symbol) === scale ? plain : `${plain} 1-${scale}`, blockNames, ctx);
+    const record = ctx ? ctx.handles.next() : "";
+    const body = new Writer(ctx ? { ...ctx, owner: record } : null);
+    // the layers its entities are on, by class (a file by layer draws them on the INSERT's layer, through layer 0)
+    const layers = new Set<string>();
+    let pieces = 0;
+    for (const o of objs) {
+      if (o.parentId !== null && nested.has(o.parentId)) continue; // drawn by its nested block
+      const n = nested.get(o.id);
+      if (n) {
+        body.pen = null;
+        insert(body, n.block.name, "0", n.at);
+        pieces += n.block.pieces;
+        for (const l of n.block.layers) layers.add(l);
+        continue;
+      }
+      const shape = o.shape;
+      if (!shape) continue;
+      pieces++;
+      if (shape.kind === "image") continue; // a picture is left out, as it is on a layer
+      const layerName = byClass ? classLayer(o.className) : "0";
+      if (drawObject(body, o, shape, layerName, scale) && byClass) layers.add(layerName);
+    }
+    if (pieces !== doc.symbolShapes(symbol).length) return null;
+    const block: BlockDef = { name, record, body, pieces, layers };
+    blocks.push(block);
+    blockCache.set(key, block);
+    return block;
+  };
+
   for (const layer of layers) {
     const dxfLayer = dxfNames.get(layer.id) ?? "0";
     const scale = layer.kind === "design" ? layer.scale : 1;
-    for (const obj of doc.objects(layer.id)) {
+    const objs = doc.objects(layer.id);
+    // the symbol instances on this layer that go out as INSERTs: on a design layer only, as a sheet's drawing is seen through its viewport
+    const inserts = new Map<string, { block: BlockDef; at: InsertAt }>();
+    if (blockMode && layer.kind === "design") {
+      for (const obj of objs) {
+        if (obj.kind !== "symbol" || obj.shape || obj.symbol === undefined) continue;
+        const own = doc.instancePlacement(obj.id);
+        const at = own ? insertOf(own, obj.insertion) : null;
+        const block = at ? blockOf(obj.symbol, scale, 0) : null;
+        if (at && block) inserts.set(obj.id, { block, at });
+      }
+    }
+    for (const obj of objs) {
+      const placed = inserts.get(obj.id);
+      if (placed) {
+        // a file by class puts its entities on their own class layers, so the INSERT goes on layer 0 (a 0 entity takes the INSERT's layer)
+        entities.pen = null;
+        insert(entities, placed.block.name, byClass ? "0" : dxfLayer, placed.at);
+        if (byClass) for (const l of placed.block.layers) drawnOn.add(l);
+        else drawnOn.add(dxfLayer);
+        continue;
+      }
       const shape = obj.shape;
+      if (obj.parentId !== null && inserts.has(obj.parentId)) {
+        // drawn by its INSERT: only its bounds count towards the drawing's extent
+        const b = shape && shapeBounds(shape);
+        if (b) boxes.push(b);
+        continue;
+      }
       if (!shape) continue;
       if (shape.kind === "image") {
         note("picture left out (IMAGE needs its picture file beside the DXF)");
         continue;
       }
-      const ltype = ltypes.nameFor(obj.attrs?.lineStyle ?? 0, scale);
       const layerName = byClass ? classLayer(obj.className) : dxfLayer;
-      const pen = obj.attrs ? inkOf(obj.attrs) : null;
-      // a solid fill is a HATCH under its outline, so the outline draws on top; R12 has no HATCH
-      if (obj.attrs && !obj.wireframe && obj.attrs.fillPattern !== 0 && obj.attrs.fillOpacity > 0) {
-        const fill = solidFill(doc, obj.attrs);
-        const loops = fill ? fillLoops(shape) : null;
-        if (!fill) note("named hatch or gradient fill (outline only)");
-        else if (loops && !ctx) note("solid fill in R12 (outline only: R12 has no HATCH)");
-        else if (loops && ctx) {
-          if (fill.pattern) note("hatch pattern fill (written solid in its mix colour)");
-          entities.pen = { rgb: rgbOf(fill.css), mils: null };
-          hatch(entities, loops, layerName);
-        }
-      }
-      entities.pen = pen;
-      if (!emit(entities, shape, layerName, ltype)) continue;
+      if (!drawObject(entities, obj, shape, layerName, scale)) continue;
       drawnOn.add(layerName);
       const b = shapeBounds(shape);
       if (b) boxes.push(b);
@@ -179,7 +282,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     ...(byClass ? [...classLayers.values()] : layers.map((layer) => ({ name: dxfNames.get(layer.id) ?? "0", hidden: layer.visibility === "hidden" }))),
     ...layers3d.values(),
   ];
-  if (ctx) return modernFile(ctx, entities, ltypes, tableLayers, ext);
+  if (ctx) return modernFile(ctx, entities, ltypes, tableLayers, ext, blocks);
 
   const header = new Writer()
     .pair(0, "SECTION").pair(2, "HEADER")
@@ -211,12 +314,14 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     .pair(0, "ENDTAB")
     .pair(0, "ENDSEC");
 
-  const blocks = new Writer().pair(0, "SECTION").pair(2, "BLOCKS").pair(0, "ENDSEC");
+  const blockSection = new Writer().pair(0, "SECTION").pair(2, "BLOCKS");
+  for (const b of blocks) writeBlock(blockSection, b, null);
+  blockSection.pair(0, "ENDSEC");
 
   return [
     ...header.parts(),
     ...tables.parts(),
-    ...blocks.parts(),
+    ...blockSection.parts(),
     ...new Writer().pair(0, "SECTION").pair(2, "ENTITIES").parts(),
     ...entities.parts(),
     ...new Writer().pair(0, "ENDSEC").pair(0, "EOF").parts(),
@@ -232,6 +337,47 @@ interface DxfOptions {
   layersFrom?: "layers" | "classes";
   version?: DxfVersion;
   report?: Record<string, number>;
+  /** symbols go out as BLOCKs and INSERTs ("blocks", the default), or flat, each drawable where it sits ("flat") */
+  symbols?: "blocks" | "flat";
+}
+
+/** A symbol definition written as a BLOCK: its name, its record (from R2000 on), its entities and what they are on. */
+interface BlockDef {
+  name: string;
+  record: string;
+  body: Writer;
+  /** the drawables the definition has, counted as symbolShapes counts them (a nested block's included) */
+  pieces: number;
+  /** by class: the DXF layers its entities are on (0 included); by layer: none, its entities are on the INSERT's layer */
+  layers: Set<string>;
+}
+
+/** How deep symbols may nest as blocks, as symbolShapes goes. */
+const MAX_NESTED = 8;
+
+/** An INSERT of a block on a layer: the layer's name, the block's name and where it sits. */
+function insert(w: Writer, name: string, layer: string, at: InsertAt): void {
+  start(w, "INSERT", layer, null, "AcDbBlockReference")
+    .pair(2, name).pair(10, preciseNum(at.x)).pair(20, preciseNum(at.y)).pair(30, "0")
+    .pair(41, preciseNum(at.sx)).pair(42, preciseNum(at.sy)).pair(43, "1").pair(50, preciseNum(at.rot));
+}
+
+/**
+ * A BLOCK and its ENDBLK around its entities. R12 has no handles; from 2000 on the BLOCK and ENDBLK have handles and
+ * the block record as their owner (330), as the file's own entities do.
+ */
+function writeBlock(w: Writer, b: BlockDef, ctx: Ctx | null): void {
+  if (ctx) {
+    w.pair(0, "BLOCK").pair(5, ctx.handles.next()).pair(330, b.record).pair(100, "AcDbEntity").pair(8, "0")
+      .pair(100, "AcDbBlockBegin").pair(2, b.name).pair(70, "0").pair(10, "0").pair(20, "0").pair(30, "0").pair(3, b.name);
+    w.append(b.body);
+    w.pair(0, "ENDBLK").pair(5, ctx.handles.next()).pair(330, b.record).pair(100, "AcDbEntity").pair(8, "0")
+      .pair(100, "AcDbBlockEnd");
+    return;
+  }
+  w.pair(0, "BLOCK").pair(8, "0").pair(2, b.name).pair(70, "0").pair(10, "0").pair(20, "0").pair(30, "0").pair(3, b.name);
+  w.append(b.body);
+  w.pair(0, "ENDBLK").pair(8, "0");
 }
 
 /** The state a file of a version after R12 needs, or null for R12. */
@@ -252,7 +398,7 @@ function symbolName(raw: string, taken: Set<string>, ctx: Ctx | null): string {
  * the two paper and model blocks, the entities and the root OBJECTS dictionary. Its handles are numbered
  * as they are used, so $HANDSEED is taken last.
  */
-function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: { name: string; hidden: boolean; ink?: Ink }[], ext: BBox): string[] {
+function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: { name: string; hidden: boolean; ink?: Ink }[], ext: BBox, blockDefs: BlockDef[]): string[] {
   const { handles, owner: modelRecord } = ctx;
   const paperRecord = handles.next();
   const tables = new Writer(ctx).pair(0, "SECTION").pair(2, "TABLES");
@@ -317,9 +463,10 @@ function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: 
   endTable(tables);
 
   const blockTable = handles.next();
-  openTable(tables, "BLOCK_RECORD", blockTable, 2);
+  openTable(tables, "BLOCK_RECORD", blockTable, 2 + blockDefs.length);
   tableEntry(tables, "BLOCK_RECORD", modelRecord, blockTable, "AcDbBlockTableRecord", "*Model_Space").pair(70, "0");
   tableEntry(tables, "BLOCK_RECORD", paperRecord, blockTable, "AcDbBlockTableRecord", "*Paper_Space").pair(70, "0");
+  for (const b of blockDefs) tableEntry(tables, "BLOCK_RECORD", b.record, blockTable, "AcDbBlockTableRecord", b.name).pair(70, "0");
   endTable(tables);
   tables.pair(0, "ENDSEC");
 
@@ -330,6 +477,7 @@ function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: 
     blocks.pair(0, "ENDBLK").pair(5, handles.next()).pair(330, record).pair(100, "AcDbEntity").pair(8, "0")
       .pair(100, "AcDbBlockEnd");
   }
+  for (const b of blockDefs) writeBlock(blocks, b, ctx);
   blocks.pair(0, "ENDSEC");
 
   const rootDict = handles.next();
@@ -457,6 +605,12 @@ class Writer {
 
   pair(code: number, value: string): this {
     this.lines.push(String(code), value);
+    return this;
+  }
+
+  /** Adds another writer's pairs after these, as they are (its handles and owners are already its own). */
+  append(other: Writer): this {
+    this.lines.push(...other.lines);
     return this;
   }
 
