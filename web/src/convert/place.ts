@@ -8,7 +8,7 @@ import { dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement } from 
 import { lineStyleMaker } from "../import/dashes.ts";
 import { pictureFit } from "../import/pictureFit.ts";
 import { pictureSize, sniffMime } from "../import/svgImage.ts";
-import { MAX_NESTED_SUBPATHS, type PdfColor, type PdfPage } from "../import/pdf.ts";
+import { MAX_NESTED_SUBPATHS, opacityPercent, type PdfColor, type PdfPage } from "../import/pdf.ts";
 import { gradientFills, pendingGradient, type PendingGradient } from "../import/pdfGradient.ts";
 import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode, treeFaces, treeLines } from "../import/mesh.ts";
 
@@ -360,9 +360,9 @@ export function placePage(s: EditSession, layerId: string, page: PdfPage, scale:
 
   for (const path of page.paths) {
     const pen: Partial<Attributes> = path.stroke
-      ? { lineStyle: 2, lineWeight: Math.max(MIN_WEIGHT, Math.round(path.width * MILS_PER_PT)), penFore: colour(path.stroke), penOpacity: 100 }
+      ? { lineStyle: 2, lineWeight: Math.max(MIN_WEIGHT, Math.round(path.width * MILS_PER_PT)), penFore: colour(path.stroke), penOpacity: opacityPercent(path.strokeOpacity) }
       : noPen;
-    const fill: Partial<Attributes> = path.fill ? { fillPattern: 1, fillFore: colour(path.fill), fillBack: colour(path.fill), fillOpacity: 100 } : noFill;
+    const fill: Partial<Attributes> = path.fill ? { fillPattern: 1, fillFore: colour(path.fill), fillBack: colour(path.fill), fillOpacity: opacityPercent(path.fillOpacity) } : noFill;
     const strokes = (): void => {
       for (const sub of path.subpaths) {
         const pts = tidy(sub.points.map(world), sub.closed);
@@ -393,7 +393,7 @@ export function placePage(s: EditSession, layerId: string, page: PdfPage, scale:
       const u = { x: Math.cos((t.angle * Math.PI) / 180), y: Math.sin((t.angle * Math.PI) / 180) };
       add(
         { kind: "text", at: world({ x: t.at.x + u.x * shift, y: t.at.y + u.y * shift }), text, height: t.size * k, hAlign: 1, vAlign: 2, angle: Math.round(t.angle * 100) / 100 },
-        { penFore: colour(t.color), penOpacity: 100, ...noFill },
+        { penFore: colour(t.color), penOpacity: opacityPercent(t.opacity), ...noFill },
         t.layer,
       );
     }

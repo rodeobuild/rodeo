@@ -10,7 +10,7 @@
 
 import type { Attributes, EditSession, NewShape, Pt, TextStyle } from "../core/index.ts";
 import { paperDashes } from "../import/dxf.ts";
-import { MAX_NESTED_SUBPATHS, openPdf, type PdfColor, type PdfFile, type PdfPage, type PdfPicture } from "../import/pdf.ts";
+import { MAX_NESTED_SUBPATHS, openPdf, opacityPercent, type PdfColor, type PdfFile, type PdfPage, type PdfPicture } from "../import/pdf.ts";
 import { gradientFills, pendingGradient, type PendingGradient } from "../import/pdfGradient.ts";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { fileIn } from "./ext.ts";
@@ -358,9 +358,9 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
     for (const [i, path] of page.paths.entries()) {
       picturesTo(i);
       const pen: Partial<Attributes> = path.stroke
-        ? { lineStyle: 2, lineWeight: Math.max(MIN_WEIGHT, Math.round(path.width * MILS_PER_POINT)), penFore: colorOf(path.stroke), penOpacity: 100 }
+        ? { lineStyle: 2, lineWeight: Math.max(MIN_WEIGHT, Math.round(path.width * MILS_PER_POINT)), penFore: colorOf(path.stroke), penOpacity: opacityPercent(path.strokeOpacity) }
         : noPen;
-      const fill: Partial<Attributes> = path.fill ? { fillPattern: 1, fillFore: colorOf(path.fill), fillBack: colorOf(path.fill), fillOpacity: 100 } : noFill;
+      const fill: Partial<Attributes> = path.fill ? { fillPattern: 1, fillFore: colorOf(path.fill), fillBack: colorOf(path.fill), fillOpacity: opacityPercent(path.fillOpacity) } : noFill;
       const dash = path.stroke && path.dashes.length > 0 ? path.dashes : undefined;
       // a gradient fill keeps the shape's middle colour in `fill` and takes its gradient in the batch below
       const grad = path.gradient ? pendingGradient(path.gradient, world) : undefined;
@@ -403,7 +403,7 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
           vAlign: 2,
           angle: Math.round(t.angle * 100) / 100,
         },
-        { penFore: colorOf(t.color), penOpacity: 100, ...noFill },
+        { penFore: colorOf(t.color), penOpacity: opacityPercent(t.opacity), ...noFill },
         t.layer,
       );
     }

@@ -15,7 +15,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { crc32 } from "../core/bytes.ts";
-import { openPdf, type PdfColor, type PdfPage, type PdfPicture } from "./pdf.ts";
+import { opacityPercent, openPdf, type PdfColor, type PdfPage, type PdfPicture } from "./pdf.ts";
 import { parseFontProgram } from "./pdfFont.ts";
 import { bytesOf, embeddedCMap, japan1Unicode, parseCMap, rawOf, setCMapSource } from "./pdfCMap.ts";
 import { iccCmykColor, iccColor as parseIcc } from "./pdfIcc.ts";
@@ -1764,6 +1764,35 @@ const isColourOf = (c: PdfColor | undefined, r: number, g: number, b: number): b
   const shade = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 50 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
   const page = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "q 2 0 0 2 0 0 cm 0 0 100 50 re W n /Sh1 sh Q", extra: [shade] }));
   check(isColour(fillAt(page, 50, 25), 0.5, 0, 0.5) && fillAt(page, 120, 25) === null, `the shading follows the current transform (got ${JSON.stringify(fillAt(page, 50, 25))})`);
+}
+
+// ---- constant opacity: ExtGState /ca and /CA ----------------------------------------------------
+
+{
+  // /ca is the fill's opacity and /CA the stroke's; a later gs with only /CA keeps /ca, Q puts both back, and a form
+  // drawn with Do inherits them
+  const page = await firstPage(
+    doc({
+      resources: "/ExtGState << /A 5 0 R /B 6 0 R >> /Font << /F1 7 0 R >> /XObject << /X 8 0 R >>",
+      content: "q /A gs 1 0 0 rg 0 0 1 RG 10 10 20 20 re B /B gs 40 10 20 20 re S BT /F1 10 Tf 0 0 Td (A) Tj ET /X Do Q 70 10 20 20 re f 100 10 20 20 re S",
+      extra: ["<< /Type /ExtGState /ca 0.5 /CA 0.25 >>", "<< /Type /ExtGState /CA 0.75 >>", font("Helvetica"), stream("/Type /XObject /Subtype /Form /BBox [0 0 200 100]", enc("130 10 20 20 re f"))],
+    }),
+  );
+  const [both, stroked, afterQ, strokedAfterQ] = page.paths.filter((p) => p.subpaths[0].points[0].x !== 130);
+  const inForm = page.paths.find((p) => p.subpaths[0].points[0].x === 130);
+  check(both?.fillOpacity === 0.5 && both?.strokeOpacity === 0.25, `a filled and stroked path takes /ca on its fill and /CA on its stroke (got ${both?.fillOpacity}, ${both?.strokeOpacity})`);
+  check(stroked?.strokeOpacity === 0.75 && stroked?.fillOpacity === undefined, `a later gs with only /CA sets the stroke and keeps /ca for fills (got ${stroked?.strokeOpacity}, ${stroked?.fillOpacity})`);
+  check(page.texts[0]?.opacity === 0.5, `filled text takes /ca (got ${page.texts[0]?.opacity})`);
+  check(inForm?.fillOpacity === 0.5, `a form drawn under the gs inherits its /ca (got ${inForm?.fillOpacity})`);
+  check(afterQ?.fillOpacity === undefined && strokedAfterQ?.strokeOpacity === undefined, "Q puts the page back to opaque");
+  check(opacityPercent(undefined) === 100 && opacityPercent(0.5) === 50 && opacityPercent(0.333) === 33 && opacityPercent(2) === 100, "opacities become the drawing's percentages");
+}
+
+{
+  // a shading painted with sh under /ca 0.4 is a see-through gradient fill
+  const ext = `<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [50 0 150 0] /Extend [true true] /Function ${RED_BLUE} >>`;
+  const page = await firstPage(doc({ resources: "/Shading << /Sh1 5 0 R >> /ExtGState << /A 6 0 R >>", content: "/A gs 0 0 200 100 re W n /Sh1 sh", extra: [ext, "<< /ca 0.4 >>"] }));
+  check(page.paths.length === 1 && !!page.paths[0].gradient && page.paths[0].fillOpacity === 0.4, `a shading under /ca 0.4 is a gradient fill 40% opaque (got ${page.paths[0]?.fillOpacity})`);
 }
 
 // Real public files: PDF_SAMPLES=<folder> walks the folder and prints one row per PDF, what it reads, and anything refused.

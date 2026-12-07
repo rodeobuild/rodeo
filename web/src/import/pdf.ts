@@ -61,6 +61,10 @@ export interface PdfPath {
   miter: number;
   /** the optional content group (PDF layer) the path is drawn in, when the file names one */
   layer?: string;
+  /** how opaque the fill is, 0 to 1, when the page's graphics state (ExtGState /ca) makes it see-through; absent when opaque */
+  fillOpacity?: number;
+  /** how opaque the stroke is, 0 to 1 (ExtGState /CA), absent when opaque */
+  strokeOpacity?: number;
   /**
    * A gradient fill for the path, when its shading fits Rodeo's gradient exactly (see PdfGradient). `fill` is then the
    * shading's middle colour, for a reader that paints one colour.
@@ -85,6 +89,11 @@ export interface PdfGradient {
   stops: { at: number; color: PdfColor }[];
 }
 
+/** A path's or text's opacity (0 to 1, absent when opaque) as a drawing attribute's percentage. */
+export function opacityPercent(opacity: number | undefined): number {
+  return opacity === undefined ? 100 : Math.round(Math.max(0, Math.min(1, opacity)) * 100);
+}
+
 /** How a page is read. `gradients` (on by default) brings an axial or concentric radial shading in as one gradient fill; off, it comes in as bands. */
 export interface PageOptions {
   gradients?: boolean;
@@ -99,6 +108,8 @@ export interface PdfText {
   size: number;
   text: string;
   color: PdfColor;
+  /** how opaque the text is, 0 to 1 (the fill's /ca, or the stroke's /CA for outlined text), absent when opaque */
+  opacity?: number;
   /** the optional content group (PDF layer) the text is drawn in, when the file names one */
   layer?: string;
   /** the font's face name, and whether it is bold or italic, when the reader knows them (EMF's do); placed texts take them */
@@ -2507,6 +2518,9 @@ interface GState {
   fillSpace: ColorSpace;
   stroke: PdfColor | null;
   fill: PdfColor | null;
+  /** the constant alphas the ExtGState sets: /CA for stroking, /ca for everything else (fills, shadings, filled text) */
+  strokeAlpha: number;
+  fillAlpha: number;
   lineWidth: number;
   /** the dash array in user units (the PDF's `d`), empty when solid */
   dash: readonly number[];
@@ -2539,6 +2553,8 @@ function startState(ctm: M6): GState {
     fillSpace: DEVICE_GRAY,
     stroke: gray(0),
     fill: gray(0),
+    strokeAlpha: 1,
+    fillAlpha: 1,
     lineWidth: 1,
     dash: [],
     cap: 0,
@@ -2659,6 +2675,16 @@ class Painter {
   }
 
   /** The name of the innermost open group that has one, the PDF layer what is drawn now belongs to. */
+  /** Gives the paths painted from `from` on the graphics state's constant alphas: /ca on their fills, /CA on their strokes. */
+  private seeThrough(from: number, st: GState): void {
+    if (st.fillAlpha >= 1 && st.strokeAlpha >= 1) return;
+    for (let i = from; i < this.paths.length; i++) {
+      const p = this.paths[i];
+      if (p.fill && st.fillAlpha < 1) p.fillOpacity = st.fillAlpha;
+      if (p.stroke && st.strokeAlpha < 1) p.strokeOpacity = st.strokeAlpha;
+    }
+  }
+
   private layerNow(): string | undefined {
     for (let i = this.marks.length - 1; i >= 0; i--) {
       const n = this.marks[i].name;
@@ -3684,6 +3710,7 @@ class Painter {
     const paint = async (stroke: boolean, fill: boolean, closeFirst: boolean): Promise<void> => {
       if (closeFirst) close();
       const kept = subpaths.filter((s) => s.points.length >= 2);
+      const from = this.paths.length;
       if (kept.length > 0 && (stroke || fill) && this.shown()) {
         const k = Math.sqrt(Math.abs(st.ctm[0] * st.ctm[3] - st.ctm[1] * st.ctm[2]));
         if (st.clip.shaped) this.shapedClip = true;
@@ -3710,6 +3737,7 @@ class Painter {
             layer: this.layerNow(),
           });
         }
+        this.seeThrough(from, st);
       }
       // a W or W* before this painting operator sets the clip from the path just painted
       if (pendingClip) {
@@ -3766,8 +3794,10 @@ class Painter {
       }
       if (st.clip.shaped) this.shapedClip = true;
       const color = (st.render === 1 || st.render === 5 ? st.stroke : st.fill) ?? gray(0);
+      const alpha = st.render === 1 || st.render === 5 ? st.strokeAlpha : st.fillAlpha;
+      const opacity = alpha < 1 ? alpha : undefined;
       const last = this.run;
-      if (last && Math.abs(last.text.angle - angle) < 0.5 && Math.abs(last.text.size - size) <= size * 0.02 && sameColor(last.text.color, color)) {
+      if (last && Math.abs(last.text.angle - angle) < 0.5 && Math.abs(last.text.size - size) <= size * 0.02 && sameColor(last.text.color, color) && last.text.opacity === opacity) {
         const u = { x: Math.cos((angle * Math.PI) / 180), y: Math.sin((angle * Math.PI) / 180) };
         const dx = start.x - last.end.x;
         const dy = start.y - last.end.y;
@@ -3780,7 +3810,7 @@ class Painter {
           return;
         }
       }
-      const t: PdfText = { at: start, angle, size, text: str, color, layer: this.layerNow() };
+      const t: PdfText = { at: start, angle, size, text: str, color, ...(opacity !== undefined ? { opacity } : {}), layer: this.layerNow() };
       this.texts.push(t);
       this.run = { text: t, end };
     };
@@ -3820,6 +3850,10 @@ class Painter {
               if (typeof ml === "number") st.miter = ml;
               const dash = r.get(g.get("D"));
               if (Array.isArray(dash) && Array.isArray(r.get(dash[0]))) st.dash = (r.get(dash[0]) as Obj[]).map((v) => num(r.get(v)));
+              const ca = r.get(g.get("ca"));
+              const CA = r.get(g.get("CA"));
+              if (typeof ca === "number") st.fillAlpha = Math.max(0, Math.min(1, ca));
+              if (typeof CA === "number") st.strokeAlpha = Math.max(0, Math.min(1, CA));
             }
             break;
           }
@@ -4076,49 +4110,53 @@ class Painter {
             break;
           }
           case "sh": {
-            const shs = res ? r.get(res.get("Shading")) : null;
-            const sh = isDict(shs) ? r.get(shs.get(nameOf(ops[0]) ?? "")) : null;
-            if (!this.shown()) break;
-            // a shading of types 1 to 3 is painted in bands of solid colour over the clip
-            const region = clipRings(st.clip);
-            const banded = sh !== null && region !== null ? await this.shadingPaths(sh, res, st.ctm, region) : null;
-            if (banded !== null) {
-              this.paths.push(...banded);
-              break;
-            }
-            // any other shading (a mesh) is painted as its middle colour over the clip rectangle
-            const mid = sh !== null ? await this.shadingColour(sh, res) : null;
-            if (!mid || (!st.clip.rect && !st.clip.shape)) {
-              this.skip("shadings");
-              break;
-            }
-            // a clip that isn't a rectangle is painted through: the colour fills its outline, cut to the rectangle clip if there is one
-            if (st.clip.shaped && st.clip.shape) {
-              const outline = st.clip.shape.map((q) => ({ points: q.points, closed: true }));
-              const inside = st.clip.rect ? clipSubpaths(outline, st.clip.rect, true) : outline;
-              if (inside.length > 0) {
-                this.paths.push({ subpaths: inside, stroke: null, fill: mid, width: 0, dashes: [], cap: 0, join: 0, miter: 10, layer: this.layerNow() });
-                this.flatGradients++;
+            const from = this.paths.length;
+            shade: {
+              const shs = res ? r.get(res.get("Shading")) : null;
+              const sh = isDict(shs) ? r.get(shs.get(nameOf(ops[0]) ?? "")) : null;
+              if (!this.shown()) break;
+              // a shading of types 1 to 3 is painted in bands of solid colour over the clip
+              const region = clipRings(st.clip);
+              const banded = sh !== null && region !== null ? await this.shadingPaths(sh, res, st.ctm, region) : null;
+              if (banded !== null) {
+                this.paths.push(...banded);
+                break shade;
               }
-              break;
+              // any other shading (a mesh) is painted as its middle colour over the clip rectangle
+              const mid = sh !== null ? await this.shadingColour(sh, res) : null;
+              if (!mid || (!st.clip.rect && !st.clip.shape)) {
+                this.skip("shadings");
+                break shade;
+              }
+              // a clip that isn't a rectangle is painted through: the colour fills its outline, cut to the rectangle clip if there is one
+              if (st.clip.shaped && st.clip.shape) {
+                const outline = st.clip.shape.map((q) => ({ points: q.points, closed: true }));
+                const inside = st.clip.rect ? clipSubpaths(outline, st.clip.rect, true) : outline;
+                if (inside.length > 0) {
+                  this.paths.push({ subpaths: inside, stroke: null, fill: mid, width: 0, dashes: [], cap: 0, join: 0, miter: 10, layer: this.layerNow() });
+                  this.flatGradients++;
+                }
+                break shade;
+              }
+              if (st.clip.shaped || !st.clip.rect) {
+                this.skip("shadings");
+                break shade;
+              }
+              const c = st.clip.rect;
+              this.paths.push({
+                subpaths: [{ points: [{ x: c.x0, y: c.y0 }, { x: c.x1, y: c.y0 }, { x: c.x1, y: c.y1 }, { x: c.x0, y: c.y1 }], closed: true }],
+                stroke: null,
+                fill: mid,
+                width: 0,
+                dashes: [],
+                cap: 0,
+                join: 0,
+                miter: 10,
+                layer: this.layerNow(),
+              });
+              this.flatGradients++;
             }
-            if (st.clip.shaped || !st.clip.rect) {
-              this.skip("shadings");
-              break;
-            }
-            const c = st.clip.rect;
-            this.paths.push({
-              subpaths: [{ points: [{ x: c.x0, y: c.y0 }, { x: c.x1, y: c.y0 }, { x: c.x1, y: c.y1 }, { x: c.x0, y: c.y1 }], closed: true }],
-              stroke: null,
-              fill: mid,
-              width: 0,
-              dashes: [],
-              cap: 0,
-              join: 0,
-              miter: 10,
-              layer: this.layerNow(),
-            });
-            this.flatGradients++;
+            this.seeThrough(from, st);
             break;
           }
           case "BI": {
