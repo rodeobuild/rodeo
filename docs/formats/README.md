@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4405 parts: 671 ✅, 2661 🟡, 397 🟠, 676 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4405 parts: 671 ✅, 2662 🟡, 397 🟠, 675 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -57,7 +57,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 104 | 0 | 87 | 8 | 9 | 0% | 84% | 2026-12-07 | Open a 2010 to 2013 file end to end. Blocked: no public 2010 to 2013 sample found (see Open questions). The 2… |
 | [Rhino (.3dm)](3dm.md) | 101 | 11 | 72 | 8 | 10 | 11% | 82% | 2026-12-07 | Read a printed hatch pattern at paper size (cut now only when it is model distances). Printed dashes are draw… |
 | [Blender (.blend)](blend.md) | 85 | 7 | 55 | 5 | 18 | 8% | 73% | 2026-12-07 | Compare the public 5.x files with Blender 5. Blender 4.4 cannot open them and no Blender 5 is installed. Need… |
-| [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Elevated and tilted arcs as true 3D arcs: needs an arc kind in the 3D tree (moves the CArcCurve line; the tre… |
+| [SketchUp (.skp)](skp.md) | 70 | 0 | 64 | 0 | 6 | 0% | 91% | 2026-12-07 | Confirm the north sign and find a real 2021+ file with a place: save a SketchUp model (2021 or later) with Ad… |
 | [MicroStation (.dgn)](dgn.md) | 54 | 0 | 32 | 12 | 10 | 0% | 59% | 2026-12-07 | Find a MicroStation-written V7 file (not DGNLib's, not the Imperial seeds) with a justified text, a rotated o… |
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-07 | Arcs: no arc's end point meets a line or text in its file (0 of 44), so the sweep and its direction are still… |
 | [Sweet Home 3D (.sh3d, .sh3f, .sh3p, .sh3t)](sh3d.md) | 46 | 2 | 24 | 14 | 6 | 4% | 57% | 2026-12-07 | Cut curved walls (the cut is a band of the arc: the same cell grid in the arc's own frame), then Example7's 2… |

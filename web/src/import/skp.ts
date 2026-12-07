@@ -27,10 +27,14 @@
 // on it as SketchUp places them (the side's own positioning, else the face's plane at the
 // material's tile size), recoloured as SketchUp colorizes it; a face showing an instance's paint
 // takes the plain placement.
+// The file's location and shadow settings (Add Location's place, the north direction, the shadow time)
+// come back as `location`, read from the bytes by skpGeo.ts: openskp doesn't return them. A file
+// that was placed also gives `place`, which the app makes the drawing's georeferencing.
 
 import earcut from "earcut";
 import { computeFaceUv, faceUvBasis, isDrawableEdge, parseSkp as readModel, sniffImageMime, type ArcCurve, type Definition, type Edge, type Face, type Material, type SkpModel, type TextEntity, type Vertex } from "openskp";
 import { type MeshFile, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import { readSkpLocation, skpGeoreference, type SkpLocation } from "./skpGeo.ts";
 import { skpView } from "./skpViews.ts";
 
 /** SketchUp's own name for Untagged */
@@ -66,7 +70,7 @@ interface Geometry {
 }
 
 /** A SketchUp file: its components as symbols, placed, and the rest as groups and meshes. */
-export function parseSkp(bytes: Uint8Array): MeshFile {
+export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation } {
   let model: SkpModel;
   try {
     model = readModel(bytes.slice().buffer);
@@ -387,6 +391,15 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
     const view = skpView("Model view", model.camera);
     if (view) named.push(view);
   }
+  // the location and shadow settings openskp doesn't return (see skpGeo.ts); a file that can't be read
+  // for them has none, and its geometry still comes in
+  let location: SkpLocation | null = null;
+  try {
+    location = readSkpLocation(bytes);
+  } catch {
+    location = null;
+  }
+  const place = location ? skpGeoreference(location) : null;
   return {
     parts: [],
     skipped,
@@ -395,6 +408,8 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
     ...(named.length ? { views: { named, model: [] } } : {}),
     ...(textures.length ? { textures } : {}),
     ...(hiddenTags.size ? { hiddenTags: [...hiddenTags] } : {}),
+    ...(location ? { location } : {}),
+    ...(place ? { place } : {}),
   };
 }
 

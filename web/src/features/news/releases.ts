@@ -130,6 +130,7 @@ export const RELEASES: readonly Release[] = [
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - PDF gradients that run in a straight line, or spread round from a centre, come in as one shape with a gradient fill you can edit, where before they came in as many bands of solid colour.
 - See-through lines, fills, gradients, text and pictures in a PDF come in see-through, where before they came in solid.
+- A SketchUp model placed with Add Location opens placed on the Earth, with its north, as Georeferencing keeps it.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.
 - STEP tolerances, dimensions and layers land on the right part in more assemblies, rounded parts included: each mesh is matched to its solid by the solid's own corners, not only by its middle.

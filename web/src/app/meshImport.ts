@@ -1121,6 +1121,12 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
     const [{ keepRhinoSource }, { rhinoPrints }] = await Promise.all([import("./rhinoSource.ts"), import("../export/rhinoTrip.ts")]);
     keepRhinoSource(store.session, file, rhinoPrints(model, { shapesStay: loose.shapes > r.value.flat }));
   }
+  // a file placed on the Earth (a SketchUp file's Add Location) gives the drawing opened from it its place and
+  // north, as Document Settings > Georeferencing keeps them, unless the drawing has a place of its own
+  if (model.place && alone) {
+    const { documentGeoref, setDocumentGeoref } = await import("./georef.ts");
+    if (!documentGeoref()) setDocumentGeoref({ system: "local", lat: model.place.latitude, lon: model.place.longitude, north: model.place.north });
+  }
   // a Rhino file's layouts as sheet layers with their details, its named views as saved views (rhinoLayouts.ts);
   // the page objects aren't in the model, so the round trip leaves them as Rhino saved them
   let layouts: { sheets: number; details: number; views: number; skipped: number } | null = null;

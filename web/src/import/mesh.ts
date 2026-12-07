@@ -128,6 +128,12 @@ export interface MeshFile {
    * survey's model (LandXML, CityGML) whose numbers are kilometres from the origin (nearOrigin)
    */
   moved?: readonly [number, number];
+  /**
+   * where the file puts its origin on the Earth, in degrees, and true north's azimuth from its +y axis,
+   * clockwise, in degrees, for a file that was placed (a SketchUp file's Add Location): the importer gives
+   * a drawing opened from it that georeferencing (Document Settings > Georeferencing)
+   */
+  place?: { readonly latitude: number; readonly longitude: number; readonly north: number };
 }
 
 /** A camera read from a file, in millimetres, z up. */
