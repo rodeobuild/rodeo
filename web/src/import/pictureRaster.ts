@@ -1,0 +1,184 @@
+// Draws a picture the way the app's 2D canvas draws it, with no canvas, so the converter (convert/place.ts) can place a
+// turned, mirrored, cut or polygon-clipped IMAGE picture under Node. The app (app/dxfImport.ts) sets the canvas's
+// transform and clip and calls drawImage (drawPicture) or crops with drawImage's source rectangle (cutPicture); this
+// file does the same by hand. Each output pixel's centre goes back through the inverse of the canvas's affine into the
+// picture, and is sampled bilinearly: the four nearest pixel centres are mixed, with the colour weighted by alpha, as a
+// canvas mixes premultiplied colour, so a transparent edge does not darken. A browser may filter a strong downscale
+// with more care than this one does, so a picture drawn far smaller than its pixels can differ from the app's. The
+// output is transparent outside the picture and outside the clip polygon (non-zero winding, as the canvas's clip()
+// fills), with hard edges where a browser would antialias them. The output is a PNG, which keeps the alpha.
+
+import type { Pt } from "../core/types.ts";
+import { decodeJpeg } from "./emfJpeg.ts";
+import { decodePng } from "./glbPng.ts";
+import { encodePng } from "./ifcTextures.ts";
+import { CANVAS_MAX_PIXELS, CANVAS_MAX_SIDE, pictureCanvas, type PictureCanvas, type PictureFit } from "./pictureFit.ts";
+
+/** A PNG or JPEG decoded to 8-bit RGBA, rows top down (straight alpha; a JPEG is opaque). */
+export interface DecodedPicture {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+}
+
+/** A picture drawn into a PNG: the file's bytes and its size in pixels. */
+export interface RasterPicture {
+  readonly bytes: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The picture's pixels as a PNG or JPEG, decoded to RGBA; "not PNG or JPEG" for another kind (GIF, BMP, WebP, a file
+ * that is neither), and "not decoded" when the decoder refuses it (an interlaced PNG, a bit depth it does not read, a
+ * CMYK or arithmetic-coded JPEG, a cut-short file). The reason is what a caller counts.
+ */
+export function decodePicture(bytes: Uint8Array): DecodedPicture | "not PNG or JPEG" | "not decoded" {
+  const isPng = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+  if (!isPng && !isJpeg) return "not PNG or JPEG";
+  try {
+    if (isPng) {
+      const png = decodePng(bytes);
+      return { width: png.width, height: png.height, rgba: png.rgba };
+    }
+    const jpeg = decodeJpeg(bytes);
+    const rgba = new Uint8Array(jpeg.width * jpeg.height * 4);
+    for (let i = 0, n = jpeg.width * jpeg.height; i < n; i++) {
+      rgba[4 * i] = jpeg.rgb[3 * i];
+      rgba[4 * i + 1] = jpeg.rgb[3 * i + 1];
+      rgba[4 * i + 2] = jpeg.rgb[3 * i + 2];
+      rgba[4 * i + 3] = 255;
+    }
+    return { width: jpeg.width, height: jpeg.height, rgba };
+  } catch {
+    return "not decoded";
+  }
+}
+
+/**
+ * A picture drawn on the canvas pictureCanvas gives for its corners and clip (the picture is turned, or its clip isn't
+ * a rectangle along the axes). Null when the canvas has no area; the caller has already ruled out a clip that leaves
+ * nothing (pictureCanvas returns "clipped away" for that, which the caller counts first).
+ */
+export function drawPicture(pic: DecodedPicture, corners: readonly Pt[], clip: readonly Pt[] | null): RasterPicture | null {
+  const g: PictureCanvas | "clipped away" | null = pictureCanvas(corners, clip, pic.width, pic.height);
+  if (!g || g === "clipped away") return null;
+  return rasterPicture(pic, g);
+}
+
+/**
+ * The picture cut to the part of it that shows, as the app's cutPicture makes it: a picture square to the axes and cut
+ * to a rectangle, or mirrored either way. Its pixels are the part's pixels, mirrored where the fit says, at the part's
+ * own size; a cut over the size caps is scaled down to them (the app's cut has no caps). Null when the part has no
+ * area.
+ */
+export function cutPicture(pic: DecodedPicture, fit: PictureFit): RasterPicture | null {
+  const { left, top, right, bottom } = fit.part;
+  const sx = left * pic.width;
+  const sy = top * pic.height;
+  const sw = (right - left) * pic.width;
+  const sh = (bottom - top) * pic.height;
+  if (!(sw > 0 && sh > 0)) return null;
+  let width = Math.max(1, Math.round(sw));
+  let height = Math.max(1, Math.round(sh));
+  const f = Math.min(1, CANVAS_MAX_SIDE / Math.max(width, height), Math.sqrt(CANVAS_MAX_PIXELS / (width * height)));
+  if (f < 1) {
+    width = Math.max(1, Math.round(width * f));
+    height = Math.max(1, Math.round(height * f));
+  }
+  // the app draws the source part into (0, 0, width, height), mirrored by a flip: a picture column lands at width minus its
+  // offset across the part, and a row at height minus its offset down it
+  const kx = width / sw;
+  const ky = height / sh;
+  const affine: [number, number, number, number, number, number] = [
+    fit.flipX ? -kx : kx,
+    0,
+    0,
+    fit.flipY ? -ky : ky,
+    fit.flipX ? width + sx * kx : -sx * kx,
+    fit.flipY ? height + sy * ky : -sy * ky,
+  ];
+  return rasterPicture(pic, { width, height, affine, clip: null });
+}
+
+/**
+ * Draws a picture into a PNG of `canvas`'s size: `affine` maps the picture's pixel corners to the canvas as
+ * CanvasRenderingContext2D.setTransform takes them (a picture pixel (px, py) counted from its top-left lands at
+ * (a·px + c·py + e, b·px + d·py + f)), and `clip` is the clip polygon in canvas pixels. Null when the affine has no
+ * inverse.
+ */
+export function rasterPicture(
+  pic: DecodedPicture,
+  canvas: { readonly width: number; readonly height: number; readonly affine: readonly number[]; readonly clip: readonly Pt[] | null },
+): RasterPicture | null {
+  const [a, b, c, d, e, f] = canvas.affine;
+  const det = a * d - b * c;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
+  const { width, height } = canvas;
+  const W = pic.width;
+  const H = pic.height;
+  const out = new Uint8Array(width * height * 4);
+  const tap = new Float64Array(4);
+  for (let y = 0; y < height; y++) {
+    const cy = y + 0.5;
+    for (let x = 0; x < width; x++) {
+      const cx = x + 0.5;
+      if (canvas.clip && !insideNonZero(cx, cy, canvas.clip)) continue;
+      // the inverse affine: this pixel's centre, as a point of the picture (its top-left is 0, 0)
+      const dx = cx - e;
+      const dy = cy - f;
+      const u = (d * dx - c * dy) / det;
+      const v = (-b * dx + a * dy) / det;
+      if (!(u >= 0 && u <= W && v >= 0 && v <= H)) continue;
+      // bilinear: the four pixel centres around (u, v), which sit at half-pixel offsets
+      const fx = u - 0.5;
+      const fy = v - 0.5;
+      const x0 = Math.floor(fx);
+      const y0 = Math.floor(fy);
+      const tx = fx - x0;
+      const ty = fy - y0;
+      tap.fill(0);
+      addTap(pic, x0, y0, (1 - tx) * (1 - ty), tap);
+      addTap(pic, x0 + 1, y0, tx * (1 - ty), tap);
+      addTap(pic, x0, y0 + 1, (1 - tx) * ty, tap);
+      addTap(pic, x0 + 1, y0 + 1, tx * ty, tap);
+      // tap holds the weight times alpha times each colour, and the weight times alpha: colour is the first over the second
+      const alpha = tap[3];
+      if (alpha <= 0) continue;
+      const o = 4 * (y * width + x);
+      out[o] = Math.round(tap[0] / alpha);
+      out[o + 1] = Math.round(tap[1] / alpha);
+      out[o + 2] = Math.round(tap[2] / alpha);
+      out[o + 3] = Math.round(alpha);
+    }
+  }
+  return { bytes: encodePng(width, height, 4, out), width, height };
+}
+
+/** One of the four pixels a sample mixes: its weight, alpha-weighted, into the running sums (clamped to the picture's edge). */
+function addTap(pic: DecodedPicture, x: number, y: number, weight: number, sums: Float64Array): void {
+  if (weight <= 0) return;
+  const xc = Math.min(Math.max(x, 0), pic.width - 1);
+  const yc = Math.min(Math.max(y, 0), pic.height - 1);
+  const k = 4 * (yc * pic.width + xc);
+  const w = weight * pic.rgba[k + 3];
+  sums[0] += w * pic.rgba[k];
+  sums[1] += w * pic.rgba[k + 1];
+  sums[2] += w * pic.rgba[k + 2];
+  sums[3] += w;
+}
+
+/** True when (x, y) lies inside the polygon by the non-zero winding rule. */
+function insideNonZero(x: number, y: number, poly: readonly Pt[]): boolean {
+  let winding = 0;
+  for (let i = 0, n = poly.length; i < n; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % n];
+    const side = (q.x - p.x) * (y - p.y) - (x - p.x) * (q.y - p.y);
+    if (p.y <= y) {
+      if (q.y > y && side > 0) winding++;
+    } else if (q.y <= y && side < 0) winding--;
+  }
+  return winding !== 0;
+}

@@ -16,6 +16,8 @@ import { exportDxf } from "../export/dxf.ts";
 import { exportPdf } from "../export/pdf.ts";
 import { parseDxf } from "../import/dxf.ts";
 import { openPdf } from "../import/pdf.ts";
+import { decodePng } from "../import/glbPng.ts";
+import { encodePng } from "../import/ifcTextures.ts";
 import { describe, formatById, formats, formatOfName, readAny, summaryLine, writeAs, type ReadOptions } from "./index.ts";
 import { fixtureDrawing } from "./fixture.ts";
 import { placeDxf, placePage } from "./place.ts";
@@ -139,6 +141,56 @@ await rejects("a DWG that isn't one", () => readAny(new Uint8Array([1, 2, 3]), "
 await rejects("a PDF page out of range", () => readAny(exportPdf(fixtureDrawing().session.doc), "fixture.pdf", { page: 9 }), "the PDF has pages 1 to 1");
 // a DXF with an empty ENTITIES section, which is a drawing with nothing in it (no SECTION at all is not a DXF)
 await rejects("an empty DXF", () => readAny(new TextEncoder().encode("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n"), "empty.dxf"), "there's nothing in it Rodeo can draw");
+
+// ---- an IMAGE drawn as a picture: a quarter turn (exact), a 30 degree turn and a triangle clip (see-through outside)
+
+{
+  // the two pictures given beside the drawing by base name: a 4 by 2 PNG whose pixels all differ, and a 4 by 4 one
+  const colour = (x: number, y: number): number[] => [40 + 50 * x, 30 + 90 * y, 200 - 30 * x - 40 * y];
+  const pixels = new Uint8Array(4 * 2 * 3);
+  for (let y = 0; y < 2; y++) for (let x = 0; x < 4; x++) pixels.set(colour(x, y), 3 * (y * 4 + x));
+  const wide = encodePng(4, 2, 3, pixels);
+  const square = encodePng(4, 4, 3, Uint8Array.from({ length: 4 * 4 * 3 }, (_, i) => (i * 5) & 255));
+  const cos = Math.cos(Math.PI / 6);
+  const sin = Math.sin(Math.PI / 6);
+  // three IMAGEs: a quarter turn at the origin (rows up, columns to the left); a 30 degree turn at x 10; a square
+  // picture clipped to the triangle of its top-left half (pixel corners -0.5 to 3.5) at x 20
+  const dxf = [
+    "0", "SECTION", "2", "ENTITIES",
+    "0", "IMAGE", "8", "0", "340", "A1", "10", "0", "20", "0", "11", "0", "21", "1", "12", "-1", "22", "0", "13", "4", "23", "2", "70", "1",
+    "0", "IMAGE", "8", "0", "340", "A1", "10", "10", "20", "0", "11", String(cos), "21", String(sin), "12", String(-sin), "22", String(cos), "13", "4", "23", "2", "70", "1",
+    "0", "IMAGE", "8", "0", "340", "A2", "10", "20", "20", "0", "11", "1", "21", "0", "12", "0", "22", "1", "13", "4", "23", "4", "70", "1",
+    "14", "-0.5", "24", "-0.5", "14", "3.5", "24", "-0.5", "14", "-0.5", "24", "3.5",
+    "0", "ENDSEC",
+    "0", "SECTION", "2", "OBJECTS",
+    "0", "IMAGEDEF", "5", "A1", "1", "pic.png",
+    "0", "IMAGEDEF", "5", "A2", "1", "sq.png",
+    "0", "ENDSEC", "0", "EOF",
+  ].join("\n");
+  const s = openVwx(blankDrawing("mm"));
+  const layer = designLayer(s);
+  const placed = placeDxf(s, layer, parseDxf(dxf, new Map(), new Map([["PIC.PNG", wide], ["SQ.PNG", square]])));
+  const pics = s.doc.objects(layer).filter((o) => o.kind === "image");
+  const at = (x0: number) => pics.find((o) => o.shape !== null && o.shape.bbox !== null && near(o.shape.bbox.x0, x0, 0.01));
+  check(pics.length === 3, `placeDxf draws the turned and clipped IMAGEs as pictures (${pics.length} of 3)`);
+  const outlines = Object.keys(placed.skipped).filter((k) => /IMAGE/.test(k));
+  check(outlines.length === 0, `no IMAGE is left as its outline (${JSON.stringify(placed.skipped)})`);
+  const pixel = (o: ReturnType<typeof at>, x: number, y: number): number[] => {
+    const png = decodePng(o?.shape?.image ?? new Uint8Array());
+    return [...png.rgba.subarray(4 * (y * png.width + x), 4 * (y * png.width + x) + 4)];
+  };
+  const quarter = at(-2);
+  check(!!quarter && quarter.shape?.imageMime === "image/png" && pixel(quarter, 0, 0).length === 4, "the quarter turn is a PNG on a canvas of its turned size");
+  // by the canvas map of a quarter turn, picture pixel (x, y) lands at canvas (y, 3 - x) exactly
+  check(!!quarter && pixel(quarter, 0, 3).join() === colour(0, 0).concat(255).join(), `a quarter turn's top-left pixel is exact at canvas (0, 3) (${quarter ? pixel(quarter, 0, 3) : "none"})`);
+  check(!!quarter && pixel(quarter, 1, 0).join() === colour(3, 1).concat(255).join(), `a quarter turn's far pixel (3, 1) is exact at canvas (1, 0)`);
+  const thirty = at(9);
+  const thirtyPng = decodePng(thirty?.shape?.image ?? new Uint8Array());
+  check(!!thirty && thirtyPng.width === 4 && thirtyPng.height === 4, "the 30 degree turn is a 4 by 4 canvas");
+  check(!!thirty && pixel(thirty, 0, 0)[3] === 0 && pixel(thirty, 2, 2)[3] === 255, `the 30 degree turn is see-through at its corner and opaque in its middle (${thirty ? `${pixel(thirty, 0, 0)[3]}, ${pixel(thirty, 2, 2)[3]}` : "none"})`);
+  const tri = at(20);
+  check(!!tri && pixel(tri, 0, 0)[3] === 255 && pixel(tri, 3, 3)[3] === 0, `a triangle clip is opaque inside (top-left) and see-through outside (bottom-right) (${tri ? `${pixel(tri, 0, 0)[3]}, ${pixel(tri, 3, 3)[3]}` : "none"})`);
+}
 
 // ---- the converter pages agree with the format table ----------------------------------------------------
 

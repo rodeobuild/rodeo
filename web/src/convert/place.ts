@@ -6,8 +6,9 @@
 import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt } from "../core/index.ts";
 import { dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement } from "../import/dxf.ts";
 import { lineStyleMaker } from "../import/dashes.ts";
-import { pictureFit } from "../import/pictureFit.ts";
-import { pictureSize, sniffMime } from "../import/svgImage.ts";
+import { pictureFit, pictureShow, type PictureBox } from "../import/pictureFit.ts";
+import { cutPicture, decodePicture, drawPicture, type RasterPicture } from "../import/pictureRaster.ts";
+import { pictureSize } from "../import/svgImage.ts";
 import { MAX_NESTED_SUBPATHS, opacityPercent, type PdfColor, type PdfPage } from "../import/pdf.ts";
 import { gradientFills, pendingGradient, type PendingGradient } from "../import/pdfGradient.ts";
 import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode, treeFaces, treeLines } from "../import/mesh.ts";
@@ -188,6 +189,47 @@ function within(a: Pt, b: Pt, p: Pt): boolean {
   return p.x >= Math.min(a.x, b.x) - EPS && p.x <= Math.max(a.x, b.x) + EPS && p.y >= Math.min(a.y, b.y) - EPS && p.y <= Math.max(a.y, b.y) + EPS;
 }
 
+/** An IMAGE's picture as the converter draws it: placed in `box`, or "clipped away", or left as its outline for `why`. */
+type PictureOutcome =
+  | { kind: "placed"; box: PictureBox; bytes: Uint8Array; mime: "image/png" | "image/jpeg"; width: number; height: number }
+  | { kind: "clipped away" }
+  | { kind: "outline"; why: string };
+
+/**
+ * An IMAGE's picture as app/dxfImport.ts places it. A picture square to the axes and shown whole, unmirrored, is its own
+ * PNG or JPEG bytes (no decode). One square to the axes but cut or mirrored is cut to the part that shows (cutPicture); a
+ * turned one, or one whose clip isn't a rectangle, is drawn on a canvas at its angle (drawPicture). Both drawn kinds are
+ * PNG, and go in at the box the app uses: the cut rectangle, or the axis box of the corners cut to the clip's box.
+ */
+function pictureOf(picture: { readonly corners: readonly Pt[]; readonly clip: readonly Pt[] | null; readonly bytes: Uint8Array }): PictureOutcome {
+  const { corners, clip, bytes } = picture;
+  const fit = pictureFit(corners, clip);
+  if (fit === "clipped away") return { kind: "clipped away" };
+  const square = typeof fit === "object" && !fit.wholeForClip;
+  if (typeof fit === "object" && square) {
+    const { left, top, right, bottom } = fit.part;
+    const whole = left <= 1e-9 && top <= 1e-9 && right >= 1 - 1e-9 && bottom >= 1 - 1e-9;
+    const kind = bytes[0] === 0x89 && bytes[1] === 0x50 ? "image/png" : bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : null;
+    const size = kind && whole && !fit.flipX && !fit.flipY ? pictureSize(bytes) : null;
+    if (kind && size) return { kind: "placed", box: fit.show, bytes, mime: kind, width: size.width, height: size.height };
+  }
+  const decoded = decodePicture(bytes);
+  if (typeof decoded === "string") return { kind: "outline", why: `IMAGE picture ${decoded} (drawn as its outline)` };
+  let box: PictureBox;
+  let raster: RasterPicture | null;
+  if (square) {
+    box = fit.show;
+    raster = cutPicture(decoded, fit);
+  } else {
+    const show = pictureShow(corners, clip);
+    if (show === "clipped away") return { kind: "clipped away" };
+    box = show;
+    raster = drawPicture(decoded, corners, clip);
+  }
+  if (!raster) return { kind: "outline", why: "IMAGE picture has no area (drawn as its outline)" };
+  return { kind: "placed", box, bytes: raster.bytes, mime: "image/png", width: raster.width, height: raster.height };
+}
+
 /** Places a DXF or DWG drawing's objects on `layerId` as dxfImport.ts does; returns how many were made and what was left out. */
 export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): { count: number; skipped: Record<string, number> } {
   const placements = dxfPlacements(drawing, drawing.mmPerUnit);
@@ -260,32 +302,23 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
         leftOut(p);
         continue;
       }
-      // a picture that is a PNG or JPEG lying square to the axes, shown whole and unmirrored, is the picture,
-      // as the app places it; one the app would cut or mirror (it does that on a canvas, which the converter
-      // has none of) or turn, or another kind of picture, stays its outline and is counted
+      // a picture is placed as the app places it (app/dxfImport.ts): drawn as a PNG at the box the app uses, and an
+      // IMAGE that can't be drawn (no picture to copy, a kind or a file the decoder refuses) stays its outline and is counted
       if (p.picture) {
-        const bytes = p.picture.bytes;
-        const sniffed = sniffMime(bytes);
-        const mime = sniffed === "image/png" || sniffed === "image/jpeg" ? sniffed : null;
-        const size = mime ? pictureSize(bytes) : null;
-        const fit = pictureFit(p.picture.corners, p.picture.clip);
-        const { left, top, right, bottom } = typeof fit === "object" ? fit.part : { left: 0, top: 0, right: 1, bottom: 1 };
-        const whole = left <= 1e-9 && top <= 1e-9 && right >= 1 - 1e-9 && bottom >= 1 - 1e-9;
-        if (mime && size && typeof fit === "object" && whole && !fit.flipX && !fit.flipY && s.canAdd("image")) {
-          items.push({ p, shape: { kind: "image", ...fit.show, bytes, mime, width: size.width, height: size.height }, cls, attrs: {} });
-          if (fit.wholeForClip) skipped["IMAGE clip that isn't a rectangle (picture placed whole)"] = (skipped["IMAGE clip that isn't a rectangle (picture placed whole)"] ?? 0) + 1;
-          continue;
-        }
-        if (fit === "clipped away") {
+        const drawn = pictureOf(p.picture);
+        if (drawn.kind === "clipped away") {
           skipped["IMAGE clipped away"] = (skipped["IMAGE clipped away"] ?? 0) + 1;
           continue;
         }
-        const why =
-          fit === "turned" ? "turned IMAGE (drawn as its outline)"
-          : !size ? "IMAGE picture not PNG or JPEG (drawn as its outline)"
-          : !s.canAdd("image") ? "IMAGE (drawing has no picture to copy)"
-          : "IMAGE cut or mirrored (drawn as its outline)";
-        skipped[why] = (skipped[why] ?? 0) + 1;
+        if (drawn.kind === "outline") {
+          skipped[drawn.why] = (skipped[drawn.why] ?? 0) + 1;
+        } else if (!s.canAdd("image")) {
+          skipped["IMAGE (drawing has no picture to copy)"] = (skipped["IMAGE (drawing has no picture to copy)"] ?? 0) + 1;
+        } else {
+          const { box, bytes, mime, width, height } = drawn;
+          items.push({ p, shape: { kind: "image", ...box, bytes, mime, width, height }, cls, attrs: {} });
+          continue;
+        }
       }
       // a text is made turned and justified about its anchor
       if (p.shape.kind === "text" && p.text) {
