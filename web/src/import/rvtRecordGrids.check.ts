@@ -84,6 +84,34 @@ check(findGridLines(new Uint8Array(64), new Set([ID])).length === 0, "a partitio
   check(found.length === 2 && found[0].name === "2" && found[1].name === "3", `two grids in one partition are both read (${found.map((g) => g.name).join(", ")})`);
 }
 
+// A grid in the 2026 layout, built here: the same record as the 2024 one but with the datum frame 400 bytes after the
+// name (not 408) and the block's copy 157 bytes after the block (not 153), the numbers of rst 2026's grid 6 (its
+// name 71 bytes after its ElementId, its second copy of the id 131 bytes before the name). It is read back with
+// its name and its line, so the layout's distances are proved by a case, not only by the probe on the sample.
+{
+  const out = new Uint8Array(1200);
+  const dv = new DataView(out.buffer);
+  const n = 200;
+  const id = 195257;
+  const name = "6";
+  dv.setUint32(n - 4, name.length, true);
+  for (let i = 0; i < name.length; i++) dv.setUint16(n + 2 * i, name.charCodeAt(i), true);
+  dv.setUint32(n - 71, id, true);
+  dv.setUint32(n - 131, id, true);
+  const f = n + 400;
+  const block = [-36.01768705, -23.21332903, 52.86145808, 41.98271857];
+  block.forEach((v, i) => dv.setFloat64(f - 57 + 8 * i, v, true));
+  [23.16906666, -10.50391725, 3.937007874].forEach((v, i) => dv.setFloat64(f - 24 + 8 * i, v, true));
+  [0, -1, 0].forEach((v, i) => dv.setFloat64(f + 8 * i, v, true));
+  [0, 0, 1].forEach((v, i) => dv.setFloat64(f + 24 + 8 * i, v, true));
+  block.forEach((v, i) => dv.setFloat64(f - 57 + 157 + 8 * i, v, true));
+  const g = findGridLines(out, new Set([id]));
+  check(g.length === 1 && g[0].name === "6" && g[0].id === id, "a grid in the 2026 layout (frame 400 bytes after its name, copy 157 on) reads back its name and ElementId");
+  if (g.length === 1) {
+    check(Math.abs(g[0].start[0] * FEET - 7061.9) < 0.5 && Math.abs(g[0].end[1] * FEET + 19313.8) < 0.5, `its line is at x = 7061.9 mm and ends at y = -19313.8 mm (${(g[0].start[0] * FEET).toFixed(1)}, ${(g[0].end[1] * FEET).toFixed(1)})`);
+  }
+}
+
 // ---- inflating a Partitions stream ------------------------------------------------------------------
 
 // The pure-TypeScript inflate (inflateRaw in export/flate.ts) against Node's zlib: the reference the module is checked
