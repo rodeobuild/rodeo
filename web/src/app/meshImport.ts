@@ -27,6 +27,7 @@
 // does, or from the built-in one in a drawing that has none.
 
 import { lineStyles, type NamedDashes } from "./lineStyles.ts";
+import { placeMeshLights } from "./meshLights.ts";
 import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/index.ts";
 import { ifcReader, parseIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
 import { propertyRecords } from "./buildingWrite.ts";
@@ -632,6 +633,11 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   const { mm, yUp } = settings;
   const [dx, dy, dz] = settings.offset ?? [0, 0, 0];
   // y up turns into z up: (x, y, z) to (x, −z, y)
+  const turnUp = (d: readonly [number, number, number]): [number, number, number] => (yUp ? [d[0], -d[2], d[1]] : [d[0], d[1], d[2]]);
+  const placeAt = (p: readonly [number, number, number]): [number, number, number] => {
+    const t = turnUp(p);
+    return [t[0] * mm + dx, t[1] * mm + dy, t[2] * mm + dz];
+  };
   const parts = model.parts.map((p) =>
     p.faces.map((f) => {
       const out = new Array<number>(f.length);
@@ -661,11 +667,13 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
       g.parts.push(part);
     });
     top.groups.push(...held.values());
-    const inMm: MeshFile = { ...model, parts: [], shapes: undefined, frame: { mm: 1, yUp: false }, textures: model.textures.map((t) => ({ ...t, size: t.size * mm })) };
+    const lights = model.lights?.map((l) => ({ ...l, at: placeAt(l.at), ...(l.direction ? { direction: turnUp(l.direction) } : {}) }));
+    const inMm: MeshFile = { ...model, parts: [], shapes: undefined, frame: { mm: 1, yUp: false }, textures: model.textures.map((t) => ({ ...t, size: t.size * mm })), ...(lights ? { lights } : {}) };
     await importTree(file, format, inMm, { symbols: [], top }, layerId, scene, view, c);
     return;
   }
   const skipped = { ...model.skipped };
+  let lightCount = 0;
   const faces = parts.reduce((n, p) => n + p.length, 0);
   if (faces === 0 && shapes.length === 0) {
     toast(`Nothing to import in ${file.name}${leftOutOf(skipped)}.`, "info");
@@ -702,6 +710,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
       const colorOf = exactColors(s, [...model.parts.map((p) => p.color), ...shapes.flatMap((sh) => [sh.color, sh.fill ?? undefined])]);
       // a 2D object's line type as one of the drawing's, its dashes in millimetres scaled to paper by the layer's scale
       const styleOf = lineStyles(s, 1, s.doc.layers().find((l) => l.id === layerId)?.scale ?? 1);
+      const printedStyleOf = lineStyles(s, 1, 1);
       const attrs = model.parts.map(attrsMaker(colorOf));
       let made: { count: number; top: string };
       // the group holding the whole import is named after the file, which exports then carry
@@ -741,7 +750,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
             const { shape, points } = shapes[i];
             return points !== undefined && shape.kind === "text" ? { ...shape, height: points * mmPerPt(layerId) } : shape;
           }),
-          shapeAt.map((i) => shapeAttrs(drawAttrs, colorOf, shapes[i], styleOf)),
+          shapeAt.map((i) => shapeAttrs(drawAttrs, colorOf, shapes[i], styleOf, printedStyleOf)),
         );
         // each group's objects, in the file's order
         const byGroup: { name: string; ids: string[] }[] = [];
@@ -772,6 +781,8 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
       }
       // each part's property sets (an IFC element's) as records on the mesh it made, in the same change
       if (!symbol && shapes.length === 0) carryProperties(s, layerId, made.top, [...groups.values()].flatMap((g) => g.parts.map((i) => model.parts[i])));
+      // the file's lights (a model brought in as a symbol leaves them out: a symbol holds no lights)
+      if (!symbol && model.lights?.length) lightCount = placeMeshLights(s, layerId, model.lights, placeAt, turnUp, classOf, skipped).length;
       // as a symbol: its insertion point at the origin, so the instance stands where the model was
       return symbol ? { count: made.count, top: s.createSymbol([made.top], symbol, { x: 0, y: 0 }) } : made;
     }),
@@ -797,6 +808,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   const said: string[] = [];
   if (meshCount > 0) said.push(`${meshCount} ${meshCount === 1 ? "mesh" : "meshes"}, ${faces.toLocaleString("en")} ${faces === 1 ? "face" : "faces"}`);
   if (flat > 0) said.push(`${flat} 2D ${flat === 1 ? "object" : "objects"}`);
+  if (lightCount) said.push(countOf("light", lightCount));
   if (views) said.push(countOf("named view", views));
   const as = symbol ? ` as the symbol ${symbol}` : "";
   toast(`Imported ${file.name}${as}: ${said.join(", ")}${leftOutOf(skipped)}${movedFrom(model)}.`, "info");
@@ -830,6 +842,8 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   const base = file.name.replace(/\.[^.]+$/, "") || FORMAT_NAME[format];
   const specs = await textureSpecs(model.textures ?? [], mm);
   let textures = 0;
+  let lights = 0;
+  const lightSkips: Record<string, number> = {};
   // a big model takes a while to place, with the page still: the card says so rather than a frozen page
   const objects = meshParts + loose.lines + loose.points + loose.shapes;
   const placing = await placingCard(c, file, faces, objects);
@@ -838,6 +852,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
       const classOf = tagClasses(s);
       const colorOf = exactColors(s, [...treeColors(tree), ...(model.tags ?? []).map((t) => t.color)]);
       const styleOf = lineStyles(s, 1, s.doc.layers().find((l) => l.id === layerId)?.scale ?? 1);
+      const printedStyleOf = lineStyles(s, 1, 1);
       fileTags(s, model, classOf, colorOf);
       const attrsOf = attrsMaker(colorOf);
       const textureOf = textureMaker(s, model.textures ?? [], specs);
@@ -855,7 +870,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         // 2D objects are in millimetres already; a text sized in points takes the layer's scale
         shapes: (n.shapes ?? []).map((sh) => ({
           shape: sh.points !== undefined && sh.shape.kind === "text" ? { ...sh.shape, height: sh.points * mmPerPt(layerId) } : sh.shape,
-          attrs: shapeAttrs(drawAttrs, colorOf, sh, styleOf),
+          attrs: shapeAttrs(drawAttrs, colorOf, sh, styleOf, printedStyleOf),
           ...(sh.tag ? { classIndex: classOf(sh.tag) } : {}),
         })),
         groups: n.groups.map((g) => ({ ...node(g), name: g.name, ...(g.tag ? { classIndex: classOf(g.tag) } : {}) })),
@@ -880,6 +895,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         if (c !== undefined) s.setClassVisibility(c, "hidden");
       }
       textures = textureOf.made();
+      if (model.lights?.length) lights = placeMeshLights(s, layerId, model.lights, (p) => [p[0] * mm, p[1] * mm, p[2] * mm], (d) => [d[0], d[1], d[2]], classOf, lightSkips).length;
       return made;
     }),
   );
@@ -915,10 +931,11 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   if (flat) said.push(countOf("2D object", flat));
   if (symbols.length) said.push(`${countOf("symbol", symbols.length)} placed ${instances.toLocaleString("en")} ${instances === 1 ? "time" : "times"}`);
   if (textures) said.push(countOf("texture", textures));
+  if (lights) said.push(countOf("light", lights));
   if (layouts?.sheets) said.push(`${countOf("layout", layouts.sheets)} with ${countOf("detail", layouts.details)}`);
   if (layouts?.views) said.push(countOf("named view", layouts.views));
   const unread = specs.filter((x) => !x).length;
-  const skipped = { ...model.skipped };
+  const skipped: Record<string, number> = { ...model.skipped, ...lightSkips };
   if (unread) skipped["texture image the browser couldn't open"] = unread;
   if (layouts?.skipped) skipped["layout detail"] = layouts.skipped;
   // one the drawing has no template for
@@ -1242,15 +1259,18 @@ function treeColors(tree: MeshTree): MeshPart["color"][] {
 function shapeAttrs(
   drawAttrs: Partial<Attributes> | undefined,
   colorOf: (c: NonNullable<MeshPart["color"]>) => number,
-  sh: Pick<NonNullable<MeshFile["shapes"]>[number], "color" | "fill" | "weight" | "lineType">,
+  sh: Pick<NonNullable<MeshFile["shapes"]>[number], "color" | "fill" | "weight" | "lineType" | "printedLineType">,
   styleOf?: (lt: NamedDashes | null) => number,
+  printedStyleOf?: (lt: NamedDashes | null) => number,
 ): Partial<Attributes> | undefined {
-  if (!sh.color && sh.fill === undefined && sh.weight === undefined && !sh.lineType) return drawAttrs;
+  if (!sh.color && sh.fill === undefined && sh.weight === undefined && !sh.lineType && !sh.printedLineType) return drawAttrs;
   const a: Partial<Attributes> = { ...drawAttrs };
   if (sh.color) a.penFore = colorOf(sh.color);
   // a plot weight on paper, in mils as the drawing keeps it; a dashed line type as the drawing's own
   if (sh.weight !== undefined && sh.weight > 0) a.lineWeight = Math.max(1, Math.round((sh.weight * 1000) / 25.4));
   if (sh.lineType && styleOf) a.lineStyle = styleOf(sh.lineType);
+  // printed dashes are paper millimetres whatever the layer's scale
+  else if (sh.printedLineType && printedStyleOf) a.lineStyle = printedStyleOf(sh.printedLineType);
   if (sh.fill === null) a.fillPattern = 0;
   else if (sh.fill) {
     const c = colorOf(sh.fill);

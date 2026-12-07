@@ -9,6 +9,7 @@
 // in both). The caller matches a record to its hatch object and decides what to draw.
 
 import { patternStrokes, type PatternLine } from "./dxf.ts";
+import { componentAttributes } from "./rhinoLinetype.ts";
 import type { Pt } from "../core/types.ts";
 
 /** A loop of a hatch: its boundary sampled in plan (file units), and whether it is an outer boundary or a hole. */
@@ -55,6 +56,13 @@ export interface HatchPattern {
   readonly name: string;
   readonly fillType: number;
   readonly lines: readonly HatchPatternLine[] | null;
+  /**
+   * ON_HatchPattern's always-model-distances flag: true when the pattern's lines and dashes are model distances, false
+   * when they are printed (paper) distances, and null when the file does not say. Only archive 90 writes the flag (after
+   * the lines, with the pattern's unit system); from archive 60 to 89 the record has no such field, and before 60 there is
+   * no pattern record like it.
+   */
+  readonly alwaysModelDistances: boolean | null;
 }
 
 interface Chunk {
@@ -97,6 +105,8 @@ const MAX_LOOPS = 100000;
 const MAX_DASHES = 1000;
 /** the anonymous chunk typecode (a 1.0 chunk with its CRC), which the archive-60 pattern records are written in */
 const ANONYMOUS_CHUNK = 0x40008000;
+/** the model attributes chunk that a pattern or linetype record may hold (TCODE_MODEL_ATTRIBUTES_CHUNK) */
+const MODEL_ATTRIBUTES = 0x40008002;
 
 /**
  * The hatches of a .3dm file in the order its object table has them, each with its loops in plan. Empty when the
@@ -158,7 +168,7 @@ function patternEntry(w: Walker, entry: Chunk, position: number): HatchPattern {
   } catch {
     // a pattern that doesn't read keeps its name below
   }
-  return { index: position, name: firstName(w.dv, entry.start, entry.body), fillType: -1, lines: null };
+  return { index: position, name: firstName(w.dv, entry.start, entry.body), fillType: -1, lines: null, alwaysModelDistances: null };
 }
 
 /**
@@ -178,11 +188,19 @@ function patternRecord(w: Walker, entry: Chunk): HatchPattern | null {
     // archive 60 on: a 1.0 chunk (its version is 8 bytes of two ints), holding the attributes chunk first
     const anon = w.chunk(data.start);
     const attr = w.chunk(anon.start + 8);
-    let at = attr.start + 8 + 4 + 16; // version, the attribute bits, the id
-    const index = dv.getInt32(at, true);
-    at += 4;
-    const name = wString(dv, at);
-    at = attr.end;
+    // the attributes come in two layouts: the status bytes of a model attributes chunk (archive 90, and linetypes), or
+    // the older chunk of a version, the attribute bits, the id, the index and the name (what archive 80 files hold)
+    let index: number;
+    let name: string;
+    if (same(attr.code, MODEL_ATTRIBUTES)) {
+      const named = componentAttributes(w.b, attr.start + 8);
+      index = named.index;
+      name = named.name;
+    } else {
+      index = dv.getInt32(attr.start + 8 + 4 + 16, true);
+      name = wString(dv, attr.start + 8 + 4 + 16 + 4).s;
+    }
+    let at = attr.end;
     const fillType = dv.getInt32(at, true);
     at += 4;
     at = wString(dv, at).end;
@@ -192,7 +210,10 @@ function patternRecord(w: Walker, entry: Chunk): HatchPattern | null {
     if (fillType === 1) {
       for (const l of w.kids(big.start + 4, big.body)) lines.push(lineAt(dv, l.start + 8).line);
     }
-    return { index, name: name.s, fillType, lines: fillType === 1 ? lines : null };
+    // archive 90 adds the pattern's unit system (one byte) and the flag (a bool, one byte) after the lines chunk; the
+    // anonymous chunk's body ends 4 bytes before its end (the CRC), so two bytes between the two are those fields
+    const flag = anon.body - big.end === 2 ? dv.getUint8(big.end + 1) === 1 : null;
+    return { index, name, fillType, lines: fillType === 1 ? lines : null, alwaysModelDistances: flag };
   }
   // before archive 60: a 1.2 record, with the lines inline, each a version byte then its fields
   let at = data.start + 1;
@@ -202,7 +223,7 @@ function patternRecord(w: Walker, entry: Chunk): HatchPattern | null {
   at += 4;
   const name = wString(dv, at);
   at = wString(dv, name.end).end;
-  if (fillType !== 1) return { index, name: name.s, fillType, lines: null };
+  if (fillType !== 1) return { index, name: name.s, fillType, lines: null, alwaysModelDistances: null };
   const count = dv.getInt32(at, true);
   at += 4;
   const lines: HatchPatternLine[] = [];
@@ -212,7 +233,7 @@ function patternRecord(w: Walker, entry: Chunk): HatchPattern | null {
     at = got.end;
     lines.push(got.line);
   }
-  return { index, name: name.s, fillType, lines };
+  return { index, name: name.s, fillType, lines, alwaysModelDistances: null };
 }
 
 /** The ON_HatchLine fields from `at` (its angle): angle, base point, offset, then the dash count and the dashes; `end` after them. */

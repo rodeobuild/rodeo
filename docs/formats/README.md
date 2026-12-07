@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3664 parts: 306 ✅, 2219 🟡, 301 🟠, 838 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3664 parts: 306 ✅, 2227 🟡, 300 🟠, 831 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -55,7 +55,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 154 | 31 | 94 | 18 | 11 | 20% | 81% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 148 | 8 | 106 | 17 | 17 | 5% | 77% | 2026-12-06 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Confirms the view-mode bit (BS… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 104 | 0 | 86 | 9 | 9 | 0% | 83% | 2026-12-06 | Open a 2010 to 2013 file end to end. Blocked: no public 2010 to 2013 sample found (see Open questions). The 2… |
-| [Rhino (.3dm)](3dm.md) | 98 | 5 | 59 | 9 | 25 | 5% | 65% | 2026-12-06 | Linetypes on curves (Linetype table, Object linetype). Blocked on the unit question in Open questions: the sh… |
+| [Rhino (.3dm)](3dm.md) | 98 | 5 | 67 | 8 | 18 | 5% | 73% | 2026-12-07 | Apply the model's linetype display scale (`m_linetype_display_scale`) to model-distance dashes, and read a pr… |
 | [Blender (.blend)](blend.md) | 80 | 3 | 47 | 5 | 25 | 4% | 63% | 2026-12-06 | Compare the public 5.x files with Blender 5. Blender 4.4 cannot open them and no Blender 5 is installed. Need… |
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Elevated and tilted arcs as true 3D arcs: needs an arc kind in the 3D tree (moves the CArcCurve line; the tre… |
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-06 | Prove an arc's sweep and direction on a drawing: find a leaf line that starts at an arc's centre in a file wh… |

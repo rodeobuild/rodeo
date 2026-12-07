@@ -85,7 +85,7 @@ Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) com
 - A polyline that tapers (its width changing from one end of a segment to the other) comes in as filled shapes. One the same width all along comes in as a filled band of that width when it is wider than 0.25 mm, and keeps a thinner width as its line weight.
 - A multileader comes in as its leader lines, landing and arrowheads (AutoCAD's closed arrow unless it names another), with its text or block.
 - Objects keep their colour (the nearest in your palette) and line weight. Solid and gradient hatches come in filled, patterned ones as their lines, and layers that are off or frozen become hidden classes.
-- Dashed line types come across when your drawing already has a line type to copy.
+- Dashed line types come across: each line type the drawing has with the same dashes, or a new one named after the file's (a new drawing too).
 - A drawing with nothing in model space comes in from its paper space.
 - Wipeouts come in as white fills that hide what is under them, and a drawing's objects are drawn in AutoCAD's draw order (Draworder): a DXF's, and a DWG's from AutoCAD 2004 on.
 - A DXF's or DWG's named views become saved views, each opening in 3D through its camera.
@@ -224,6 +224,8 @@ Models from other design and 3D apps come in the same way, each file saying its 
 
 - Meshes come in, and polysurfaces, extrusions and surfaces through the render meshes Rhino saves with them. Rhino saves those only for what has been shown shaded, a file saved with **Save Small** has none, and a Rhino 9 file often has none Rodeo can read, so whatever has none is meshed when the file opens, with [OpenCascade](https://dev.opencascade.org) (the STEP reader's, loaded only for such a file), about as finely as Rhino meshes it.
 - SubDs come in smooth, as Rhino shows them: Rodeo subdivides each one's control net, with its creased edges and corners kept sharp.
+- Lights come in as lights: point lights, spots with their cone, directional lights, and a linear or rectangular light as a point light at its middle, in their colour and intensity.
+- Dashed curves keep their linetype, a printed one as the same dashes on paper whatever the layer's scale.
 - Blocks come in as symbols, placed where Rhino places them. A linked block whose objects are in another file comes in empty, and the import names the file it needs.
 - Curves, text and points come in as 2D objects in plan: lines, polylines, arcs and circles, other curves as polylines, and a text dot's size taken as points, scaled by the layer. A curve or point off the ground keeps its height, as a 3D polygon or 3D locus, and point clouds come in as 3D loci (a cloud of more than 100,000 points keeps every few, and says so).
 - Dimensions (linear, aligned, angular, radial and ordinate) and leaders come in as their lines, arrowheads and text, at their style's sizes. Solid hatches come in filled in their colour, with their holes left open; patterned hatches come in as their outlines with the pattern's lines drawn inside, at the hatch's scale and angle, and lines and open curves never take a fill. Curves keep their plot weight (their own, their layer's or their block's).

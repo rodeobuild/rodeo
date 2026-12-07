@@ -435,8 +435,8 @@ function pdfClasses(s: EditSession): (layer: string) => number {
 
 /**
  * The line style a PDF dash pattern (points, dash positive and gap negative) draws with: one of the
- * drawing's line types with the same dashes on paper, or a new one named after the pattern. Rodeo
- * makes a line type by copying one, so in a drawing that has none the lines are solid.
+ * drawing's line types with the same dashes on paper, or a new one named after the pattern (from Rodeo's
+ * own template in a drawing that has none).
  */
 function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: readonly number[]) => number {
   const made = new Map<string, number>();
@@ -449,7 +449,7 @@ function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: r
     const types = s.doc.lineTypes();
     const same = types.find((t) => t.dashes.length === dashes.length && t.dashes.every((v, i) => Math.abs(v - dashes[i]) <= 1e-6 * Math.max(1, v)));
     let style = same?.style ?? 2;
-    if (!same && types.length > 0) {
+    if (!same) {
       const base = `PDF dash ${pattern.map((d) => Math.round(Math.abs(d) * 100) / 100).join(" ")}`;
       const taken = (n: string): boolean =>
         s.doc.classes().some((c) => c.name === n) || s.doc.layers().some((l) => l.name === n) || s.doc.resources().some((r) => r.name === n);

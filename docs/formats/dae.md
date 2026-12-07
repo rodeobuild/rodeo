@@ -148,7 +148,7 @@ Code: `web/src/export/collada.ts` (`exportColladaParts`, `COLLADA_VERSIONS`)
 ## Next
 
 1. Settle the Illusoft transparency case: it needs a rendered reference (Blender's alpha is the other reading; the spec formula gives 0 for `regr01.dae`'s wall). The Khronos RGB_ZERO files (`effect_blinn_transparent_rgb_zero`: grey 0.7 at factor 1 reads 0.3; the white one reads 0) follow the formula the reader uses.
-2. Read `library_lights` with `instance_light` into the scene (a light placed, not drawn): needs a light in MeshFile (planner decision: waits).
+2. Read `library_lights` with `instance_light` into the scene: MeshFile has `lights` since 2026-12-07 (mesh.ts `MeshLight`, placed by meshImport.ts as light objects, as Rhino's are), so read each into it (point, spot with its falloff angle, directional; ambient counted) through its node's transform.
 3. Read NORMAL (shading) sources: needs a normals field on a mesh part (PLY, Rhino, FBX and USD want it too). Waits (planner decision).
 4. Object, group and layer names as XML names (or carried another way) so the 1.4.1 schema passes a named drawing.
 5. `library_animations` at frame 0: the Khronos 1.5.0 `library_animations/animation/anim/1anim` and the rest of that folder; check the rest transforms against the first key and against Blender's frame 1.

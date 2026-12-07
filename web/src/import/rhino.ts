@@ -22,12 +22,12 @@
 // It reads what export/rhino.ts writes.
 
 import type {
-  Arc, Brep, Curve, Extrusion, File3dm, File3dmObject, GeometryBase, InstanceDefinition, InstanceReference,
+  Arc, Brep, Curve, Extrusion, File3dm, File3dmObject, GeometryBase, Light, InstanceDefinition, InstanceReference,
   DimensionStyle, Hatch, Material, Mesh, ObjectAttributes, Point, PointCloud, Polyline, RenderContent, SubD, Surface, Text, TextDot, Texture, Transform, UnitSystem,
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "../core/types.ts";
-import { placementOf, type MeshFile, type MeshLine, type MeshPage, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import { placementOf, type MeshFile, type MeshLight, type MeshLine, type MeshPage, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
 import type { BrepBody } from "./brep.ts";
 import { rhinoBody } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
@@ -35,6 +35,8 @@ import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.
 import { fillFields, type FieldContext } from "./rhinoFields.ts";
 import { hatchStrokes, readHatchPatterns, readHatchRecords, type HatchPattern, type HatchRecord } from "./rhinoHatch.ts";
 import { hatchRings } from "./rhinoHatchFill.ts";
+import { readLinetypes, type RhinoLinetype } from "./rhinoLinetype.ts";
+import { readProperties, type RhinoNotes, type RhinoPreview } from "./rhinoProperties.ts";
 import { angularShapes, displayMmOf, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoint, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
 
 /** The rhino3dm module as its factory resolves; the app loads it, so this file only names its type. */
@@ -42,6 +44,51 @@ export type Rhino = Awaited<ReturnType<typeof rhino3dm>>;
 
 /** Triangles for a brep (flat x, y, z per corner, counter-clockwise seen from outside, in its units), or null when it can't be meshed. */
 export type BrepMesher = (body: BrepBody) => Float32Array | null;
+
+/**
+ * A 2D shape as the Rhino reader gives it: a MeshFile shape, and for a dashed curve either `lineType` (its linetype in
+ * model millimetres, when the linetype's distances are model distances) or `printedLineType` (paper millimetres).
+ */
+export type RhinoShape = NonNullable<MeshFile["shapes"]>[number];
+
+/** A render colour in the file's own channels, 0 to 255. */
+export interface RhinoRgb {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+}
+
+/** The tolerances of one space (model or page): the absolute tolerance in the file's units, and the angle tolerance in radians. */
+export interface RhinoTolerance {
+  readonly absolute: number;
+  readonly angleRadians: number;
+}
+
+/** What the file says about itself: notes, the application that wrote it, its revisions, its preview, tolerances and render settings. */
+export interface RhinoInfo {
+  readonly notes?: RhinoNotes;
+  readonly application: { readonly name: string; readonly url: string; readonly details: string };
+  /** the dates as ISO strings, null when the file gives none; `saves` is the save count */
+  readonly revisions: { readonly createdBy: string; readonly created: string | null; readonly lastEditedBy: string; readonly lastEdited: string | null; readonly saves: number };
+  readonly preview?: RhinoPreview;
+  readonly tolerances: { readonly model: RhinoTolerance; readonly page: RhinoTolerance };
+  /**
+   * the render settings rhino3dm gives: the ambient light, the background's top and bottom colours, and the ground plane.
+   * The sun and the skylight are not given by rhino3dm 8.35 and are not read here.
+   */
+  readonly render?: {
+    readonly ambient?: RhinoRgb;
+    readonly background?: { readonly top?: RhinoRgb; readonly bottom?: RhinoRgb };
+    readonly groundPlane?: { readonly enabled: boolean; readonly altitude: number; readonly autoAltitude: boolean; readonly showUnderside: boolean; readonly shadowOnly: boolean };
+  };
+}
+
+/** A Rhino file as read: the MeshFile, with the file's linetypes, its lights and what it says about itself. */
+export type RhinoMeshFile = MeshFile & {
+  /** every linetype of the file's table, in its order (a dashed curve names one by `lineType` or `printedLineType`) */
+  readonly linetypes?: readonly RhinoLinetype[];
+  readonly info?: RhinoInfo;
+};
 
 /** Block instances nested deeper than this are left out. */
 const MAX_NEST = 8;
@@ -89,6 +136,8 @@ interface LayerRow {
   material: number;
   /** the layer's plot weight in millimetres on paper (0 for the default pen, -1 for not printed) */
   plotWeight: number;
+  /** the index of the layer's linetype in the file's table (-1 for none) */
+  linetype: number;
 }
 
 /** What the file, or the block instance an object is in, passes to the object. */
@@ -138,6 +187,8 @@ interface Item {
   groups: number[];
   /** the file's object it is, for a top-level object (one a block places has none) */
   source?: string;
+  /** the dashed linetype the object comes in with, when it is one (by its layer, its object or its parent) */
+  linetype?: RhinoLinetype;
 }
 
 /** What the objects being read go into: the file's top level, or a block definition's symbol. */
@@ -203,6 +254,9 @@ interface Scan {
   readonly hatchUsed: Set<HatchRecord>;
   /** the hatch pattern table's entries (null until a hatch is met): each with its index, fill type and lines */
   patterns: HatchPattern[] | null;
+  /** the file's linetypes (rhinoLinetype.ts), and the lights read so far */
+  readonly linetypes: RhinoLinetype[];
+  readonly lights: MeshLight[];
 }
 
 /** A part made of a brep's faces the file keeps no render mesh for, as `body`, which go in once meshed; `parts` holds it. */
@@ -221,7 +275,7 @@ interface PageSink {
 
 const TOP: Ctx = { depth: 0, material: -1, xf: null, mirror: false };
 const NO_GROUPS: number[] = [];
-const NO_LAYER: LayerRow = { path: "", hidden: false, material: -1, plotWeight: 0 };
+const NO_LAYER: LayerRow = { path: "", hidden: false, material: -1, plotWeight: 0, linetype: -1 };
 
 /**
  * A Rhino .3dm file: its objects as parts and 2D shapes, in the file's own units and axes (frame.mm says
@@ -229,7 +283,7 @@ const NO_LAYER: LayerRow = { path: "", hidden: false, material: -1, plotWeight: 
  * mesh are meshed by `mesher`, or left out without one. Throws when the bytes aren't a 3DM file or it has too
  * many faces.
  */
-export function parse3dm(bytes: Uint8Array, rhino: Rhino, mesher?: BrepMesher): MeshFile {
+export function parse3dm(bytes: Uint8Array, rhino: Rhino, mesher?: BrepMesher): RhinoMeshFile {
   const steps = read3dm(bytes, rhino);
   for (;;) {
     const step = steps.next(mesher);
@@ -241,7 +295,7 @@ export function parse3dm(bytes: Uint8Array, rhino: Rhino, mesher?: BrepMesher): 
  * read3dm driven to its end, `mesher` called (to load OpenCascade, say) only when the file has breps that
  * need it. For a caller that shows no progress (the converter).
  */
-export async function read3dmAll(bytes: Uint8Array, rhino: Rhino, name: string | null, mesher: () => Promise<BrepMesher>): Promise<MeshFile> {
+export async function read3dmAll(bytes: Uint8Array, rhino: Rhino, name: string | null, mesher: () => Promise<BrepMesher>): Promise<RhinoMeshFile> {
   const steps = read3dm(bytes, rhino, name);
   try {
     let reply: BrepMesher | undefined;
@@ -275,7 +329,7 @@ const STEP_OBJECTS = 256;
  * steps: it yields once the file is open (none of its objects read yet), then every STEP_OBJECTS
  * objects, and returns what parse3dm does. A caller that stops early calls return(), which frees the file.
  */
-export function* read3dm(bytes: Uint8Array, rhino: Rhino, name: string | null = null): Generator<Read3dmStep, MeshFile, BrepMesher | undefined> {
+export function* read3dm(bytes: Uint8Array, rhino: Rhino, name: string | null = null): Generator<Read3dmStep, RhinoMeshFile, BrepMesher | undefined> {
   const file = rhino.File3dm.fromByteArray(bytes);
   if (!file) throw new Error("it isn't a Rhino 3DM file");
   try {
@@ -286,7 +340,7 @@ export function* read3dm(bytes: Uint8Array, rhino: Rhino, name: string | null = 
 }
 
 /** Reads every top-level object of an open file, saying how far it has got. */
-function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | null): Generator<Read3dmStep, MeshFile, BrepMesher | undefined> {
+function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | null): Generator<Read3dmStep, RhinoMeshFile, BrepMesher | undefined> {
   const settings = file.settings();
   const mm = mmPerUnit(rhino, settings.modelUnitSystem);
   const pageMm = mmPerUnit(rhino, settings.pageUnitSystem);
@@ -326,6 +380,8 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     hatches: null,
     hatchUsed: new Set(),
     patterns: null,
+    linetypes: readLinetypes(bytes),
+    lights: [],
   };
   const of = objects.count;
   try {
@@ -365,6 +421,9 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     ...(pages.length ? { pages } : {}),
     ...(named.length || model.length ? { views: { named, model } } : {}),
     ...(s.linked.size || s.notes.length ? { warnings: [...linkedWarnings(s.linked), ...s.notes] } : {}),
+    ...(s.linetypes.length ? { linetypes: s.linetypes } : {}),
+    ...(s.lights.length ? { lights: s.lights } : {}),
+    info: infoOf(file, bytes),
   };
 }
 
@@ -701,12 +760,12 @@ export function mmPerUnit(rhino: Rhino, units: UnitSystem): number {
 /** Every layer of the file, by index, with its full path, whether it is off (or a parent is), and its colour and material. */
 function layerRows(file: File3dm): LayerRow[] {
   const table = file.layers();
-  const raw: { id: string; parent: string; path: string; visible: boolean; colour?: Rgb; material: number; plotWeight: number }[] = [];
+  const raw: { id: string; parent: string; path: string; visible: boolean; colour?: Rgb; material: number; plotWeight: number; linetype: number }[] = [];
   try {
     for (let i = 0; i < table.count; i++) {
       const l = table.get(i);
       try {
-        raw.push({ id: l.id, parent: l.parentLayerId, path: l.fullPath, visible: l.visible, colour: rgbOf(l.color), material: l.renderMaterialIndex, plotWeight: l.plotWeight });
+        raw.push({ id: l.id, parent: l.parentLayerId, path: l.fullPath, visible: l.visible, colour: rgbOf(l.color), material: l.renderMaterialIndex, plotWeight: l.plotWeight, linetype: l.linetypeIndex });
       } finally {
         free(l);
       }
@@ -727,7 +786,7 @@ function layerRows(file: File3dm): LayerRow[] {
     }
     // Rhino's own Default layer is the class Rodeo's Rhino look shows as Default, None, unless it is off
     const path = r.path === DEFAULT_LAYER && !hidden ? "" : r.path;
-    return { path, hidden, ...(r.colour ? { colour: r.colour } : {}), material: r.material, plotWeight: r.plotWeight };
+    return { path, hidden, ...(r.colour ? { colour: r.colour } : {}), material: r.material, plotWeight: r.plotWeight, linetype: r.linetype };
   });
 }
 
@@ -758,6 +817,7 @@ function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
       else readBlock(s, geo, ctx, colour, material, weight);
       return;
     }
+    const linetype = linetypeOf(s, attrs);
     const item: Item = {
       name: attrs.name,
       tag,
@@ -767,6 +827,7 @@ function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
       groups,
       ...(source ? { source } : {}),
       ...(weight !== undefined ? { weight } : {}),
+      ...(linetype ? { linetype } : {}),
     };
     // a block's geometry is copied and moved, so the file's own copy stays as it is
     const g = ctx.xf ? placed(s, geo, ctx.xf) : geo;
@@ -958,7 +1019,7 @@ function readGeometry(s: Scan, g: GeometryBase, item: Item): void {
   if (g instanceof r.Text) return readText(s, g, item);
   if (g instanceof r.Surface) return readSurface(s, g, item);
   if (g instanceof r.Hatch) return readHatch(s, g, item);
-  if (g instanceof r.Light) return count(s, "light");
+  if (g instanceof r.Light) return readLight(s, g, item);
   if (g instanceof r.PointCloud) return readPointCloud(s, g, item);
   if (readAnnotated(s, g, item)) return;
   if (g instanceof r.AnnotationBase) return count(s, "annotation");
@@ -987,7 +1048,8 @@ function readCurve(s: Scan, c: Curve, item: Item): void {
     }
   }
   const shape = curveShape(s, c);
-  pushShape(s, shape, item, undefined, outlineFill(shape), item.weight);
+  const entry = pushShape(s, shape, item, undefined, outlineFill(shape), item.weight);
+  if (entry && item.linetype) lineTypeOn(s, entry, item.linetype);
 }
 
 /** A curve's points as x, y, z in the file's units: its ends or vertices, or its samples when it is no polyline. */
@@ -1458,7 +1520,10 @@ function readHatch(s: Scan, h: Hatch, item: Item): void {
   const def = s.patterns.find((p) => p.index === rec.pattern);
   const solid = def ? def.fillType === 0 || (def.fillType < 0 && def.name === "Solid") : false;
   // a line pattern's lines are cut to the loops as strokes (rhinoHatch.ts); any other pattern is only its outline
-  const cut = !solid && def?.lines ? hatchStrokes(rec, def.lines) : null;
+  // a pattern whose distances are printed (paper, archive 90's flag) is not cut to the loops: its lines would be paper units
+  const printed = def?.alwaysModelDistances === false;
+  if (printed && !solid) count(s, "hatch pattern printed distances");
+  const cut = !solid && !printed && def?.lines ? hatchStrokes(rec, def.lines) : null;
   if (!solid && !cut) count(s, "hatch pattern fill");
   for (let i = 0; cut && i < cut.tooFine; i++) count(s, "hatch pattern too fine");
   // a solid hatch takes its object's colour (as the other shapes do), else black, which Rhino's default layer is
@@ -1879,9 +1944,9 @@ function outlineFill(shape: NewShape | null): null | undefined {
  * Adds a 2D shape for an object, when it has one; `points` sizes a text in points (see MeshFile.shapes). `fill` is
  * the shape's fill when it is not the drawing's own: a colour fills it solid, null leaves it an outline.
  */
-function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number, fill?: Rgb | null, weight?: number): void {
-  if (!shape) return;
-  const entry: NonNullable<MeshFile["shapes"]>[number] = {
+function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number, fill?: Rgb | null, weight?: number): RhinoShape | null {
+  if (!shape) return null;
+  const entry: RhinoShape = {
     shape,
     ...(item.tag ? { tag: item.tag } : {}),
     ...(item.colour ? { color: item.colour } : {}),
@@ -1892,6 +1957,125 @@ function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number,
   };
   s.out.shapes.push(entry);
   if (item.groups.length) s.grouped.set(entry, item.groups);
+  return entry;
+}
+
+/**
+ * The dashed linetype an object comes in with, or undefined for a continuous line. rhino3dm works out the object's source
+ * (its layer's, its own or its parent's) from its attributes; the table entry is then found by its index.
+ */
+function linetypeOf(s: Scan, attrs: ObjectAttributes): RhinoLinetype | undefined {
+  if (!s.linetypes.length) return undefined;
+  // a by-layer object takes its layer's linetype, read with the layer rows (asking rhino3dm per object crashed the wasm on a
+  // file with a light in it); an object's own or its parent's linetype is asked of the table, which the file's tables are
+  // left to free (its delete takes an id)
+  let index = -1;
+  if (attrs.linetypeSource === s.rhino.ObjectLinetypeSource.LinetypeFromLayer) {
+    index = s.layers[attrs.layerIndex]?.linetype ?? -1;
+  } else {
+    const lt = s.file.linetypes().fromAttributes(attrs);
+    index = lt ? lt.index : -1;
+    free(lt);
+  }
+  const found = s.linetypes.find((x) => x.index === index);
+  return found && found.segments.some((seg) => !seg.line) ? found : undefined;
+}
+
+/**
+ * A dashed curve's linetype on its shape: with model distances it is the shape's `lineType` in millimetres (the contract
+ * DXF's line types use); with printed distances it is `printedLineType` in paper millimetres, which the app draws as paper
+ * dashes. A dash is positive, a gap negative and a dot 0, in the linetype's own lengths times the unit they are in.
+ */
+function lineTypeOn(s: Scan, entry: RhinoShape, lt: RhinoLinetype): void {
+  const dashes = (mm: number): number[] => lt.segments.map((seg) => (seg.line ? seg.length : -seg.length) * mm + 0);
+  if (lt.alwaysModelDistances) entry.lineType = { name: lt.name, dashes: dashes(s.mm) };
+  else entry.printedLineType = { name: lt.name, dashes: dashes(s.pageMm) };
+}
+
+/**
+ * A light object as a light, in the file's units and frame as the parts are: a point light, a spot with its cone (twice
+ * Rhino's spot angle, the bright part its hot spot's share of it), a directional light, and a linear or rectangular one
+ * as a point light at its middle (Rodeo has no lights of a length or an area). Its brightness is its intensity, where
+ * that is a factor (10 or less), else 100 %; a light hidden in Rhino comes in switched off.
+ */
+function readLight(s: Scan, g: Light, item: Item): void {
+  const kind = g.isPointLight ? "point" : g.isSpotLight ? "spot" : g.isDirectionalLight ? "directional" : g.isLinearLight ? "linear" : g.isRectangularLight ? "rectangular" : null;
+  if (!kind || g.location.length < 3) return count(s, "light");
+  const at: [number, number, number] = [g.location[0], g.location[1], g.location[2]];
+  if (kind === "linear" || kind === "rectangular") {
+    const half = (v: readonly number[]): readonly number[] => (v.length >= 3 ? v.map((x) => x / 2) : [0, 0, 0]);
+    const l = half(g.length);
+    const w = kind === "rectangular" ? half(g.width) : [0, 0, 0];
+    for (let k = 0; k < 3; k++) at[k] += l[k] + w[k];
+  }
+  const c = rgbOf(g.diffuse);
+  const spot = kind === "spot" && g.spotAngleRadians > 0 ? { spread: 2 * g.spotAngleRadians, beam: 2 * g.spotAngleRadians * Math.min(1, Math.max(0, g.hotSpot)) } : {};
+  const light: MeshLight = {
+    kind: kind === "linear" || kind === "rectangular" ? "point" : kind,
+    on: g.isEnabled && item.tag !== HIDDEN_TAG,
+    brightness: g.intensity > 0 && g.intensity <= 10 ? g.intensity : 1,
+    at,
+    ...(kind === "spot" || kind === "directional" ? (g.direction.length >= 3 ? { direction: [g.direction[0], g.direction[1], g.direction[2]] as [number, number, number] } : {}) : {}),
+    ...(c ? { color: c } : {}),
+    ...spot,
+    ...(item.name ? { name: item.name } : {}),
+    ...(item.tag ? { tag: item.tag } : {}),
+  };
+  s.lights.push(light);
+}
+
+/** A render colour's channels as the file gives them (0 to 255), or undefined when it is not a colour. */
+function channelsOf(c: unknown): RhinoRgb | undefined {
+  const v = c as { r?: unknown; g?: unknown; b?: unknown } | null | undefined;
+  if (!v || typeof v.r !== "number" || typeof v.g !== "number" || typeof v.b !== "number") return undefined;
+  return { r: v.r, g: v.g, b: v.b };
+}
+
+/**
+ * What the file says about itself: its notes and preview (read by hand, rhinoProperties.ts), and what rhino3dm gives
+ * (the application that wrote it, its revisions, the tolerances and the render settings).
+ */
+function infoOf(file: File3dm, bytes: Uint8Array): RhinoInfo {
+  const props = readProperties(bytes);
+  const date = (d: unknown): string | null => (d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString() : null);
+  const settings = file.settings();
+  let render: RhinoInfo["render"];
+  try {
+    const rs = settings.renderSettings();
+    try {
+      const plane = rs.groundPlane;
+      try {
+        render = {
+          ...(channelsOf(rs.ambientLight) ? { ambient: channelsOf(rs.ambientLight) } : {}),
+          background: { top: channelsOf(rs.backgroundColorTop), bottom: channelsOf(rs.backgroundColorBottom) },
+          groundPlane: { enabled: plane.enabled, altitude: plane.altitude, autoAltitude: plane.autoAltitude, showUnderside: plane.showUnderside, shadowOnly: plane.shadowOnly },
+        };
+      } finally {
+        free(plane);
+      }
+    } finally {
+      free(rs);
+    }
+  } catch {
+    render = undefined;
+  }
+  const model: RhinoTolerance = { absolute: settings.modelAbsoluteTolerance, angleRadians: settings.modelAngleToleranceRadians };
+  const page: RhinoTolerance = { absolute: settings.pageAbsoluteTolerance, angleRadians: settings.pageAngleToleranceRadians };
+  free(settings);
+  return {
+    ...(props.notes ? { notes: props.notes } : {}),
+    application: { name: file.applicationName, url: file.applicationUrl, details: file.applicationDetails },
+    revisions: {
+      createdBy: file.createdBy,
+      created: date(file.created),
+      lastEditedBy: file.lastEditedBy,
+      lastEdited: date(file.lastEdited),
+      saves: file.revision,
+    },
+    ...(props.preview ? { preview: props.preview } : {}),
+    tolerances: { model, page },
+    ...(render ? { render } : {}),
+  };
 }
 
 /** Counts something left out, by its kind. */

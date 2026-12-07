@@ -13,9 +13,8 @@ export interface NamedDashes {
 
 /**
  * The line style each line type of a file (a DXF's, a Rhino file's) draws with: one of the drawing's line types with the same
- * dashes, or a new one named after it. Rodeo makes a line type by copying one, so in a drawing
- * that has none (a new one) the lines are solid. `mmPerUnit` and `layerScale` turn the file's
- * dashes into paper inches.
+ * dashes, or a new one named after it (from the drawing's first line type, or Rodeo's own template in a
+ * drawing that has none). `mmPerUnit` and `layerScale` turn the file's dashes into paper inches.
  */
 export function lineStyles(s: EditSession, mmPerUnit: number, layerScale: number): (lt: NamedDashes | null) => number {
   const made = new Map<string, number>();
@@ -28,7 +27,7 @@ export function lineStyles(s: EditSession, mmPerUnit: number, layerScale: number
     const types = s.doc.lineTypes();
     const same = types.find((t) => t.dashes.length === dashes.length && t.dashes.every((v, i) => Math.abs(v - dashes[i]) <= 1e-6 * Math.max(1, v)));
     let style = same?.style ?? 2;
-    if (!same && types.length > 0) {
+    if (!same) {
       const taken = (n: string): boolean =>
         s.doc.classes().some((c) => c.name === n) || s.doc.layers().some((l) => l.name === n) || s.doc.resources().some((r) => r.name === n);
       const name = [lt.name, ...[2, 3, 4, 5, 6, 7, 8, 9].map((k) => `${lt.name} ${k}`)].find((n) => !taken(n));

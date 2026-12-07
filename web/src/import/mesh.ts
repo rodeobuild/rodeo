@@ -72,7 +72,8 @@ export interface MeshFile {
    * the drawing's own attributes. `weight` is the pen's weight on paper in millimetres (a Rhino plot weight), and
    * `lineType` a dashed line's type: its name and its pattern in millimetres in the model, dashes positive, gaps
    * negative and dots 0, as a DXF line type's (the import finds or makes the drawing's line type for it, scaled by
-   * the layer it comes in on). Left out, each takes the drawing's own attributes.
+   * the layer it comes in on). `printedLineType` is one whose dashes are millimetres on paper (a Rhino linetype with
+   * printed distances): the same on every layer whatever its scale. Left out, each takes the drawing's own attributes.
    */
   shapes?: {
     shape: NewShape;
@@ -82,6 +83,7 @@ export interface MeshFile {
     fill?: { r: number; g: number; b: number } | null;
     weight?: number;
     lineType?: { name: string; dashes: number[] };
+    printedLineType?: { name: string; dashes: readonly number[] };
     points?: number;
     source?: string;
   }[];
@@ -107,6 +109,8 @@ export interface MeshFile {
   pages?: MeshPage[];
   /** a Rhino file's named views and its model viewports, which the importer saves as views */
   views?: { readonly named: readonly MeshView[]; readonly model: readonly MeshView[] };
+  /** the lights the file places, which the importer makes light objects of (meshLights.ts) */
+  lights?: MeshLight[];
   /**
    * where the point the model was moved to the origin lies in the file, in metres, x and y: a map's or
    * survey's model (LandXML, CityGML) whose numbers are kilometres from the origin (nearOrigin)
@@ -425,6 +429,29 @@ const PLURALS: Record<string, string> = {
   "alignment segment of a kind Rodeo doesn't draw": "alignment segments of a kind Rodeo doesn't draw",
   "alignment vertical segment of a kind Rodeo doesn't draw": "alignment vertical segments of a kind Rodeo doesn't draw",
 };
+
+/**
+ * A light the file places, in the file's units and up axis as its parts are (so it moves, turns and scales with them):
+ * a point light, a spot shining along its direction, or a directional (distant, sun-like) light shining along it.
+ */
+export interface MeshLight {
+  kind: "point" | "spot" | "directional";
+  name?: string;
+  /** false for a light switched off in the file */
+  on: boolean;
+  /** its brightness as a factor, 1 being 100 % */
+  brightness: number;
+  at: [number, number, number];
+  /** where a spot or directional light shines (any length but 0) */
+  direction?: [number, number, number];
+  /** its colour, 0 to 1 a channel (white when left out) */
+  color?: { r: number; g: number; b: number };
+  /** a spot's cone, full angles in radians: full brightness within `beam`, nothing beyond `spread` */
+  spread?: number;
+  beam?: number;
+  /** the class it goes in, as a part's */
+  tag?: string;
+}
 
 /**
  * "3 lines", "1 curve or surface": a count of a kind `skipped` names. A kind the table doesn't hold that is one word
