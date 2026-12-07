@@ -311,9 +311,9 @@ A model in a map's coordinates, kilometres from 0, is moved so its middle is at 
 
 ### Point clouds (LAS and E57)
 
-**File › Import › Import LAS…** and **Import E57…**, or dropping a `.las` or `.e57`, bring a laser scan in as 3D loci: up to 100,000 points taken evenly through the file, each LAS classification (ground, vegetation, buildings…) a class of its own. LAS 1.0 to 1.4 (every point format) and E57 1.0 (every scan, placed by its pose) are read, in the unit the file's coordinate system gives (US state plane files in feet come in at the right size). A scan far from 0 is moved to the origin, and the message says from where.
+**File › Import › Import LAS…** and **Import E57…**, or dropping a `.las`, `.laz` or `.e57`, bring a laser scan in as 3D loci: up to 100,000 points taken evenly through the file, each LAS classification (ground, vegetation, buildings…) a class of its own. LAS 1.0 to 1.4 (every point format), compressed LAZ and COPC files, and E57 1.0 (every scan, placed by its pose) are read, in the unit the file's coordinate system gives (US state plane files in feet come in at the right size). A scan far from 0 is moved to the origin, and the message says from where.
 
-**Limits:** a compressed `.laz` or COPC file is refused with how to unpack it (LAStools `las2las` or `pdal translate`). Point colours and intensities are read but not shown, E57 pictures are counted, and a scan of more than 100,000 points keeps every second, third… point.
+**Limits:** a `.laz` of waveform points (point formats 4, 5, 9 and 10) or from the first LASzip (1.x) is refused; unpack it with LAStools `las2las` or `pdal translate`. Point colours and intensities are read but not shown, E57 pictures are counted, and a scan of more than 100,000 points keeps every second, third… point.
 
 ### Blender
 

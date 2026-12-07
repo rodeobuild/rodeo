@@ -331,8 +331,9 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return nearOrigin(parseGbXml(decodeGbXml(bytes)));
     }
     case "las": {
-      const [{ parseLas }, { cloudToMeshFile }] = await Promise.all([import("../import/las.ts"), import("../import/pointcloud.ts")]);
-      return nearOrigin(cloudToMeshFile(parseLas(bytes)));
+      // a .laz (and a COPC file) is decoded first, with laz-perf (import/laz.ts)
+      const [{ readLasFile }, { cloudToMeshFile }] = await Promise.all([import("../import/las.ts"), import("../import/pointcloud.ts")]);
+      return nearOrigin(cloudToMeshFile(await readLasFile(bytes)));
     }
     case "e57": {
       const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([import("../import/e57.ts"), import("../import/pointcloud.ts")]);

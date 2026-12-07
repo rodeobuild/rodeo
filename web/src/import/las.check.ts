@@ -13,6 +13,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseLas } from "./las.ts";
+import { copcInfo } from "./copc.ts";
 import { cloudToMeshFile, type PointCloud } from "./pointcloud.ts";
 
 let failures = 0;
@@ -320,6 +321,113 @@ for (const minor of [0, 1, 2, 3, 4]) {
   check(plain.tree?.top.points?.every((p) => p.tag === "Points") === true && (plain.tree?.top.points?.length ?? 0) === 2, "a cloud with no classification puts every point under Points");
 }
 
+// 7b. The header fields, the records that describe the points, the vertical unit, the bounds and COPC. Each
+//     file is built here with the record it tests, and its header read back.
+{
+  const pts: Pt[] = [
+    { x: 1000, y: 2000, z: 10, intensity: 1, cls: 2 },
+    { x: 1003, y: 2005, z: 14, intensity: 2, cls: 5 },
+  ];
+  const text = (s: string, n: number) => bytesOf(s.padEnd(n, "\0")).subarray(0, n);
+  const stamp = (b: Uint8Array, at: number, s: string, n: number) => b.set(text(s, n), at);
+  // A GUID as its file bytes: the first three fields little-endian, the last eight as they are.
+  const guidBytes = new Uint8Array([0x78, 0x56, 0x34, 0x12, 0xbc, 0x9a, 0xf0, 0xde, 1, 2, 3, 4, 5, 6, 7, 8]);
+  const head = buildLas({ minor: 2, format: 1, points: pts });
+  stamp(head, 26, "Scanner 9", 32);
+  stamp(head, 58, "Rodeo check", 32);
+  head.set(guidBytes, 8);
+  new DataView(head.buffer).setUint16(4, 77, true);
+  new DataView(head.buffer).setUint16(6, 1, true);
+  new DataView(head.buffer).setUint16(90, 300, true);
+  new DataView(head.buffer).setUint16(92, 2024, true);
+  new DataView(head.buffer).setUint32(111, 2, true);
+  new DataView(head.buffer).setUint32(115, 7, true);
+  const h = parseLas(head);
+  check(h.header.projectId === "12345678-9abc-def0-0102-030405060708", `the project GUID reads as a GUID: ${h.header.projectId}`);
+  check(h.header.systemId === "Scanner 9" && h.header.software === "Rodeo check", "system identifier and generating software read");
+  check(h.header.created?.day === 300 && h.header.created?.year === 2024 && h.header.sourceId === 77, "creation day and year, and the source ID, read");
+  check(h.header.pointsByReturn[0] === 2 && h.header.pointsByReturn[1] === 7, `points by return read (${h.header.pointsByReturn.slice(0, 2).join(",")})`);
+  check(h.header.standardGpsTime === true && h.header.wktCrs === false, "global encoding bits 0 (standard GPS time) and 4 (WKT) read");
+  const zeroGuid = parseLas(buildLas({ minor: 2, format: 1, points: pts }));
+  check(zeroGuid.header.projectId === undefined && zeroGuid.header.systemId === undefined, "an unset GUID and system name are left out");
+
+  // The declared bounds: the points' own (no warning); one a centimetre out (a warning); one within a millimetre (none).
+  const off = buildLas({ minor: 2, format: 1, points: pts });
+  new DataView(off.buffer).setFloat64(179, 1003.01, true);
+  check(parseLas(off).warnings.some((w) => w.includes("bounds differ") && w.includes("max X")), "declared bounds 1 cm out from the points are reported (max X)");
+  const near = buildLas({ minor: 2, format: 1, points: pts });
+  new DataView(near.buffer).setFloat64(179, 1003.0004, true);
+  check(!parseLas(near).warnings.some((w) => w.includes("bounds differ")), "declared bounds within a millimetre of the points are not reported");
+
+  // Classification names, text area, extra bytes and the math transform, each as its record writes them.
+  const names = new Uint8Array(32);
+  names[0] = 2;
+  names.set(text("Ground", 15), 1);
+  names[16] = 5;
+  names.set(text("High veg", 15), 17);
+  const extra = new Uint8Array(192);
+  const ev = new DataView(extra.buffer);
+  extra[2] = 9;
+  extra.set(text("Deviation", 32), 4);
+  ev.setFloat64(112, 0.1, true);
+  ev.setFloat64(136, -5, true);
+  extra.set(text("scan angle deviation", 32), 160);
+  const withRecords = buildLas({
+    minor: 2,
+    format: 1,
+    points: pts,
+    vlrs: [
+      { user: "LASF_Spec", id: 0, data: names },
+      { user: "LASF_Spec", id: 3, data: bytesOf("Survey text") },
+      { user: "LASF_Spec", id: 4, data: extra },
+      { user: "LASF_Projection", id: 2111, data: bytesOf("MATH_TRANSFORM[\"identity\"]") },
+    ],
+  });
+  const r = parseLas(withRecords);
+  check(r.header.classNames?.get(2) === "Ground" && r.header.classNames?.get(5) === "High veg" && r.header.classNames?.size === 2, "classification lookup read: codes 2 and 5 named");
+  check(r.header.textArea === "Survey text", "text area description read");
+  check(r.header.extraBytes.length === 1 && r.header.extraBytes[0].name === "Deviation" && r.header.extraBytes[0].type === 9 && r.header.extraBytes[0].description === "scan angle deviation" && r.header.extraBytes[0].scale === 0.1 && r.header.extraBytes[0].offset === -5, "extra bytes description read: name, type, description, scale, offset");
+  check(r.header.mathWkt === 'MATH_TRANSFORM["identity"]', "OGC math transform WKT (2111) kept as text");
+  check(!r.warnings.some((w) => w.includes("not read")), "records the header reads are not counted as unread");
+
+  // Heights in metres in a file whose x and y are in feet (GeoTIFF keys): z is scaled to feet.
+  const keys = new Uint8Array(new Uint16Array([1, 1, 0, 3, 3076, 0, 1, 9002, 4099, 0, 1, 9001]).buffer);
+  const feetM = parseLas(buildLas({ minor: 2, format: 1, points: pts, vlrs: [{ user: "LASF_Projection", id: 34735, data: keys }] }));
+  check(feetM.mm === 304.8 && Math.abs(feetM.xyz[2] - 10 / 0.3048) < 1e-9, `vertical unit metres, horizontal feet: z of 10 m is ${feetM.xyz[2].toFixed(3)} ft`);
+  check(feetM.warnings.some((w) => w.includes("heights in metres scaled to feet")), "the heights' scaling is reported");
+  // The same in WKT: horizontal in metres, vertical in US survey feet (the vertical system's UNIT).
+  const wkt = 'COMPD_CS["mixed",PROJCS["UTM",GEOGCS["WGS 84"],UNIT["metre",1]],VERT_CS["NAVD88 height",VERT_DATUM["NAVD88",2005],UNIT["US survey foot",0.3048006096012192]]]';
+  const wktCloud = parseLas(buildLas({ minor: 4, format: 1, points: pts, vlrs: [{ user: "LASF_Projection", id: 2112, data: bytesOf(wkt) }] }));
+  check(Math.abs(wktCloud.xyz[2] - 10 * (0.3048006096012192 / 1)) < 1e-9 && wktCloud.mm === 1000, `WKT: horizontal metres, vertical US survey feet, z scaled to metres (${wktCloud.xyz[2].toFixed(4)})`);
+  const sameUnits = parseLas(buildLas({ minor: 2, format: 1, points: pts, vlrs: [{ user: "LASF_Projection", id: 34735, data: new Uint8Array(new Uint16Array([1, 1, 0, 2, 3076, 0, 1, 9002, 4099, 0, 1, 9002]).buffer) }] }));
+  check(sameUnits.xyz[2] === 10 && !sameUnits.warnings.some((w) => w.includes("heights")), "a vertical unit equal to the horizontal one leaves z as it is");
+
+  // COPC: its info and hierarchy records are read (not counted as unread), and the hierarchy's entries are counted.
+  const info = new Uint8Array(160);
+  const iv = new DataView(info.buffer);
+  iv.setFloat64(0, 1000, true);
+  iv.setFloat64(8, 2000, true);
+  iv.setFloat64(16, 0, true);
+  iv.setFloat64(24, 500, true);
+  iv.setFloat64(32, 1, true);
+  const entry = (level: number, count: number) => {
+    const e = new Uint8Array(32);
+    const d = new DataView(e.buffer);
+    d.setInt32(0, level, true);
+    d.setInt32(28, count, true);
+    return e;
+  };
+  const hier = new Uint8Array(96);
+  hier.set(entry(0, 2), 0);
+  hier.set(entry(1, 1), 32);
+  hier.set(entry(1, -1), 64);
+  const copc = parseLas(buildLas({ minor: 4, format: 1, points: pts, vlrs: [{ user: "copc", id: 1, data: info }], evlrs: [{ user: "copc", id: 1000, data: hier }] }));
+  check(copc.header.copc?.nodes === 2 && copc.header.copc?.pages === 1 && copc.header.copc?.nodePoints === 3 && copc.header.copc?.maxLevel === 1, `COPC index read: ${copc.header.copc?.nodes} nodes, ${copc.header.copc?.pages} page, ${copc.header.copc?.nodePoints} points, depth ${copc.header.copc?.maxLevel}`);
+  check(copc.header.copc?.center[0] === 1000 && copc.header.copc?.halfSize === 500 && copc.header.copc?.spacing === 1, "COPC centre, half size and spacing read");
+  check(!copc.warnings.some((w) => w.includes("not read")), "the COPC records are not counted as unread");
+  check(copcInfo([]) === undefined, "a file with no COPC info record is not COPC");
+}
+
 // 8. The real files, when LAS_SAMPLES names a folder (its subfolders too): counts, bounds, the first point and the
 //    classification and intensity sums checked against laspy 2.7.0 (lazrs for the LAZ), keyed by path in the folder.
 const EXPECTED: Record<string, { version: string; count: number; bounds: number[] | null; first: number[] | null; classSum: number; intensitySum: number; rgbMax?: number }> = {
@@ -367,6 +475,7 @@ const EXPECTED: Record<string, { version: string; count: number; bounds: number[
   "laspy-extra/autzen_geo_proj.las": { version: "LAS 1.2", count: 106, bounds: [635616.31, 638864.6, 848977.79, 853362.37, 407.35, 536.84], first: [636083.3, 849398.65, 407.35], classSum: 130, intensitySum: 7510,  },
   "laspy-extra/extrabytes.las": { version: "LAS 1.4", count: 1065, bounds: [635619.85, 638982.55, 848899.7000000001, 853535.43, 406.59000000000003, 586.38], first: [637012.24, 849028.31, 431.66], classSum: 1341, intensitySum: 81361, rgbMax: 249 },
   "laspy-extra/file_with_both_wkt_and_geotiff_vlrs.las": { version: "LAS 1.4", count: 25408, bounds: [2445180.0, 2445239.99, 604300.0, 604339.98, 1352.7, 1403.96], first: [2445180.75, 604324.04, 1354.22], classSum: 100363, intensitySum: 556207820,  },
+  "laz/pdal/basefile.las": { version: "LAS 1.2", count: 1065, bounds: [635619.85, 638982.55, 848899.7000000001, 853535.43, 406.59000000000003, 586.38], first: [637012.24, 849028.31, 431.66], classSum: 1341, intensitySum: 81361, rgbMax: 249 },
   "laspy-extra/simple.las": { version: "LAS 1.2", count: 1065, bounds: [635619.85, 638982.55, 848899.7000000001, 853535.43, 406.59000000000003, 586.38], first: [637012.24, 849028.31, 431.66], classSum: 1341, intensitySum: 81361, rgbMax: 249 },
   "laspy-extra/unregistered_extra_bytes.las": { version: "LAS 1.4", count: 4, bounds: [1.0, 4.0, 1.0, 4.0, 1.0, 4.0], first: [1.0, 1.0, 1.0], classSum: 0, intensitySum: 0,  },
   "1.4/laspy-1_4_w_evlr.las": { version: "LAS 1.4", count: 1000, bounds: [1694038.4456374517, 1694539.677014474, 1816492.7062700584, 1816497.9762624602, 5592.7499174683535, 5599.069686751426], first: [1694510.3869346841, 1816497.966263977, 5598.3596128149675], classSum: 2000, intensitySum: 38007,  },

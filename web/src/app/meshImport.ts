@@ -169,7 +169,6 @@ const ACCEPT: Record<Format, string> = {
   landxml: ".xml,.landxml",
   citygml: ".gml,.xml,.citygml",
   gbxml: ".xml,.gbxml",
-  // a .laz is refused by the reader with how to unpack it
   las: ".las,.laz",
   e57: ".e57",
   gdtf: ".gdtf",
@@ -444,8 +443,9 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     // a scan's points, as 3D loci (at most 100,000, evenly through the file), a class per LAS classification
     case "las": {
-      const [{ parseLas }, { cloudToMeshFile }] = await Promise.all([import("../import/las.ts"), import("../import/pointcloud.ts")]);
-      return nearOrigin(cloudToMeshFile(parseLas(bytes)));
+      // a .laz (and a COPC file) is decoded first, with laz-perf (import/laz.ts)
+      const [{ readLasFile }, { cloudToMeshFile }] = await Promise.all([import("../import/las.ts"), import("../import/pointcloud.ts")]);
+      return nearOrigin(cloudToMeshFile(await readLasFile(bytes)));
     }
     case "e57": {
       const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([import("../import/e57.ts"), import("../import/pointcloud.ts")]);

@@ -1,13 +1,28 @@
 // LAS point clouds (ASPRS, LAS 1.0 to 1.4), the reading side. parseLas reads the public header, the
-// variable-length records (VLRs, and the extended ones at the end of a 1.4 file), and the point records
-// in their point data format (0 to 10), each point's position scaled from its integers by the file's
-// scale and offset. Colour is kept as 8-bit values; intensity and classification too. Waveform packets
-// and near-infrared values are read past and counted, not kept. A compressed file (LAZ) is refused,
-// since reading LAZ needs a LASzip decoder Rodeo does not have; the message says how to convert it.
-// The coordinate system is kept as text: the WKT record when the file has one, else a summary of its
-// GeoTIFF keys. Every byte offset here is from the ASPRS LAS specification (see docs/formats/las.md).
+// variable-length records (VLRs, and the extended ones at the end of a 1.4 file), and the point records in
+// their point data format (0 to 10), each point's position scaled from its integers by the file's scale and
+// offset. Colour is kept as 8-bit values; intensity and classification too. Waveform packets and
+// near-infrared values are read past and counted, not kept. A compressed file (LAZ) is decoded first by
+// readLasFile (laz.ts), which hands the uncompressed file to parseLas; parseLas itself refuses LAZ, since
+// decoding is asynchronous. The header's other fields (project, system, software, dates, return counts), the
+// coordinate system, the classification names, text, extra bytes descriptions and a COPC index are kept in
+// `header`. Every byte offset here is from the ASPRS LAS specification (see docs/formats/las.md).
 
 import type { PointCloud } from "./pointcloud.ts";
+import { copcInfo, type CopcInfo } from "./copc.ts";
+import { decompressLaz, findLaszip, isLaz, laszipOf, lazWasm, type LaszipInfo } from "./laz.ts";
+import {
+  CLASS_LOOKUP,
+  EXTRA_BYTES,
+  MATH_WKT,
+  TEXT_AREA,
+  classLookup,
+  extraBytesDescriptions,
+  vlrText,
+  wktLinearUnit,
+  type LasExtraByte,
+  type VlrRecord,
+} from "./lasVlr.ts";
 
 /** The smallest point record each point data format takes (formats 0 to 10). */
 const MIN_RECORD = [20, 28, 26, 34, 57, 63, 30, 36, 38, 59, 67];
@@ -24,19 +39,61 @@ const GEO_KEYS = 34735;
 const GEO_DOUBLES = 34736;
 const GEO_ASCII = 34737;
 const WKT_RECORD = 2112;
+/** The GeoTIFF keys read here: the model type, the projected and geographic systems, the datum, and the units. */
+const KEY_MODEL = 1024;
+const KEY_GEOGRAPHIC = 2048;
+const KEY_DATUM = 2050;
+const KEY_CITATION = 1026;
+const KEY_PROJECTED = 3072;
+const KEY_LINEAR_UNITS = 3076;
+const KEY_VERTICAL_UNITS = 4099;
 
-/** One record of variable-length metadata: its user ID, record ID and data. */
-interface VlrRecord {
-  user: string;
-  id: number;
-  data: Uint8Array;
+/** A point cloud as the LAS reader gives it: the cloud, and the rest of the header it kept. */
+export interface LasCloud extends PointCloud {
+  header: LasHeader;
+}
+
+/** The header fields and records a read keeps, in the file's own terms (see the header's byte offsets in the ledger). */
+export interface LasHeader {
+  /** the file source ID (bytes 4 and 5), 0 when the file names none */
+  sourceId: number;
+  /** bit 0 of the global encoding: the GPS time is standard time (else GPS week time) */
+  standardGpsTime: boolean;
+  /** bit 4 of the global encoding: the coordinate system is WKT (else GeoTIFF keys) */
+  wktCrs: boolean;
+  /** the project ID (bytes 8 to 23) as a GUID, when it is not all zero */
+  projectId?: string;
+  /** the system identifier (bytes 26 to 57) and the generating software (58 to 89), when they are set */
+  systemId?: string;
+  software?: string;
+  /** the creation day of the year and year (bytes 90 to 93), when the file names them */
+  created?: { day: number; year: number };
+  /** the point count by return, 1 to 5 (1.0 to 1.3) or 1 to 15 (1.4) */
+  pointsByReturn: number[];
+  /** the bounds the header declares, in the file's units: max X, min X, max Y, min Y, max Z, min Z */
+  declaredBounds: number[];
+  /** the coordinate system's length unit and the vertical unit, where they differ (heights are scaled to x and y's unit) */
+  linearUnit?: string;
+  verticalUnit?: string;
+  /** the GeoTIFF keys the file has, by their names, when it has any */
+  geoKeys?: { model?: number; projected?: number; geographic?: number; datum?: number; citation?: string };
+  /** the classification names the file gives, by code (LASF_Spec record 0) */
+  classNames?: Map<number, string>;
+  /** the text area description (LASF_Spec record 3) */
+  textArea?: string;
+  /** the extra bytes the points carry, as described (LASF_Spec record 4); their values are skipped */
+  extraBytes: LasExtraByte[];
+  /** the OGC math transform WKT (LASF_Projection record 2111) */
+  mathWkt?: string;
+  /** the LASzip record of a compressed file, as readLasFile decoded it */
+  laz?: LaszipInfo;
+  /** the COPC index of a COPC file */
+  copc?: CopcInfo;
 }
 
 /** The text in `bytes` at `at`, up to `len` bytes, with its NUL and space padding taken off. */
 function text(bytes: Uint8Array, at: number, len: number): string {
-  let end = at + len;
-  while (end > at && (bytes[end - 1] === 0 || bytes[end - 1] === 32)) end--;
-  return new TextDecoder().decode(bytes.subarray(at, end));
+  return vlrText(bytes, at, len);
 }
 
 /** A 64-bit unsigned field as a number (exact below 2^53, which any real point count is). */
@@ -44,37 +101,100 @@ function u64(dv: DataView, at: number): number {
   return Number(dv.getBigUint64(at, true));
 }
 
-/** The GeoTIFF key directory as a short summary: the EPSG code of its projected or geographic system. */
-function geoTiffSummary(keys: Uint8Array, ascii: Uint8Array | undefined): string | undefined {
-  if (keys.length < 8) return undefined;
+/** A GUID as its text: the first three fields little-endian, the last eight bytes as they are. */
+function guid(bytes: Uint8Array, at: number): string | undefined {
+  if (bytes.subarray(at, at + 16).every((b) => b === 0)) return undefined;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const hex = (n: number, digits: number) => n.toString(16).padStart(digits, "0");
+  const tail = Array.from(bytes.subarray(at + 8, at + 16), (b) => hex(b, 2)).join("");
+  return `${hex(dv.getUint32(at, true), 8)}-${hex(dv.getUint16(at + 4, true), 4)}-${hex(dv.getUint16(at + 6, true), 4)}-${tail.slice(0, 4)}-${tail.slice(4)}`;
+}
+
+/** The GeoTIFF keys of a key directory: the ones Rodeo names, with the citation text when the file has it. */
+function geoKeysOf(keys: Uint8Array, ascii: Uint8Array | undefined): { values: Map<number, number>; citation?: string } {
+  const values = new Map<number, number>();
+  let citation: string | undefined;
+  if (keys.length < 8) return { values };
   const dv = new DataView(keys.buffer, keys.byteOffset, keys.byteLength);
   const numKeys = dv.getUint16(6, true);
-  let projected: number | undefined;
-  let geographic: number | undefined;
-  let citation: string | undefined;
   for (let k = 0; k < numKeys && 8 + k * 8 + 8 <= keys.length; k++) {
     const at = 8 + k * 8;
     const id = dv.getUint16(at, true);
     const location = dv.getUint16(at + 2, true);
     const value = dv.getUint16(at + 6, true);
     if (location !== 0) {
-      if (id === 1026 && location === GEO_ASCII && ascii) citation = text(ascii, value, 256);
+      if (id === KEY_CITATION && location === GEO_ASCII && ascii) citation = text(ascii, value, 256);
       continue;
     }
-    if (id === 3072 && value !== 32767) projected = value;
-    if (id === 2048 && value !== 32767) geographic = value;
+    if (value !== 32767) values.set(id, value);
   }
+  return { values, citation };
+}
+
+/** The EPSG unit codes Rodeo knows, in metres per unit. */
+const GEO_LINEAR_UNITS: Record<number, { m: number; name: string }> = {
+  9001: { m: 1, name: "metres" },
+  9002: { m: 0.3048, name: "feet" },
+  9003: { m: 1200 / 3937, name: "US survey feet" },
+  9036: { m: 1000, name: "kilometres" },
+};
+
+/** The GeoTIFF keys of a file's records, or undefined when it has none. */
+function geoKeyRecords(records: VlrRecord[]): { values: Map<number, number>; citation?: string } | undefined {
+  const keys = records.find((r) => r.user === "LASF_Projection" && r.id === GEO_KEYS);
+  if (!keys) return undefined;
+  const ascii = records.find((r) => r.user === "LASF_Projection" && r.id === GEO_ASCII)?.data;
+  return geoKeysOf(keys.data, ascii);
+}
+
+/** The part of a WKT text before its vertical system (VERT_CS), which holds the horizontal one. */
+function horizontalPart(wkt: string): string {
+  const v = wkt.search(/VERT(_CS|CRS)\s*\[/);
+  return v < 0 ? wkt : wkt.slice(0, v);
+}
+
+/** The length unit of x and y, from the coordinate system: the WKT's first length UNIT, else the GeoTIFF ProjLinearUnitsGeoKey. */
+function linearUnit(records: VlrRecord[]): { m: number; name: string } | undefined {
+  const wkt = records.find((r) => r.user === "LASF_Projection" && r.id === WKT_RECORD);
+  if (wkt) return wktLinearUnit(horizontalPart(text(wkt.data, 0, wkt.data.length)));
+  const code = geoKeyRecords(records)?.values.get(KEY_LINEAR_UNITS);
+  return code === undefined ? undefined : GEO_LINEAR_UNITS[code];
+}
+
+/** The unit of heights: the WKT's vertical system's UNIT, else the GeoTIFF VerticalUnitsGeoKey (4099). */
+function verticalUnit(records: VlrRecord[]): { m: number; name: string } | undefined {
+  const wkt = records.find((r) => r.user === "LASF_Projection" && r.id === WKT_RECORD);
+  if (wkt) {
+    const all = text(wkt.data, 0, wkt.data.length);
+    const v = all.search(/VERT(_CS|CRS)\s*\[/);
+    return v < 0 ? undefined : wktLinearUnit(all.slice(v));
+  }
+  const code = geoKeyRecords(records)?.values.get(KEY_VERTICAL_UNITS);
+  return code === undefined ? undefined : GEO_LINEAR_UNITS[code];
+}
+
+/** The coordinate system the file names: its WKT record, else a summary of its GeoTIFF keys. */
+function findCrs(records: VlrRecord[], warnings: string[]): string | undefined {
+  const wkt = records.find((r) => r.user === "LASF_Projection" && r.id === WKT_RECORD);
+  if (wkt) return text(wkt.data, 0, wkt.data.length) || undefined;
+  const geo = geoKeyRecords(records);
+  if (!geo) return undefined;
+  const { values, citation } = geo;
+  const projected = values.get(KEY_PROJECTED);
+  const geographic = values.get(KEY_GEOGRAPHIC);
   if (projected !== undefined) return `EPSG:${projected}`;
   if (geographic !== undefined) return `EPSG:${geographic}`;
-  return citation ? `GeoTIFF: ${citation}` : undefined;
+  if (citation) return `GeoTIFF: ${citation}`;
+  warnings.push("the GeoTIFF coordinate keys name no EPSG code");
+  return undefined;
 }
 
 /**
  * Parses a LAS file (1.0 to 1.4, point formats 0 to 10) into a point cloud, in the file's own units with
- * its scale and offset applied. Throws an Error that says what is wrong with a file it cannot read,
- * including a compressed (LAZ) one.
+ * its scale and offset applied. Throws an Error that says what is wrong with a file it cannot read. A
+ * compressed (LAZ) file is refused here: readLasFile decodes it first.
  */
-export function parseLas(bytes: Uint8Array): PointCloud {
+export function parseLas(bytes: Uint8Array): LasCloud {
   if (bytes.length < 227) throw new Error(`not a LAS file: ${bytes.length} bytes is shorter than the 227-byte public header`);
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (text(bytes, 0, 4) !== "LASF") throw new Error("not a LAS file: there is no LASF signature at its start");
@@ -88,7 +208,7 @@ export function parseLas(bytes: Uint8Array): PointCloud {
   }
   const formatByte = bytes[104];
   if (formatByte & 0x80) {
-    throw new Error("this LAS file is compressed (LAZ): Rodeo reads LAS only; convert it to .las with LAStools (las2las) or PDAL (pdal translate in.laz out.las)");
+    throw new Error("this LAS file is compressed (LAZ): read it with readLasFile, which decodes LAZ");
   }
   const format = formatByte & 0x3f;
   if (format > 10) throw new Error(`LAS point data format ${format} is not one of the formats 0 to 10`);
@@ -134,7 +254,7 @@ export function parseLas(bytes: Uint8Array): PointCloud {
     }
   }
   if (records.some((r) => r.user === LASZIP_USER)) {
-    throw new Error("this LAS file is compressed (LAZ, a LASzip record is in it): Rodeo reads LAS only; convert it to .las with LAStools (las2las) or PDAL (pdal translate in.laz out.las)");
+    throw new Error("this LAS file is compressed (LAZ, a LASzip record is in it): read it with readLasFile, which decodes LAZ");
   }
 
   const declared = minor >= 4 && u64(dv, 247) > 0 ? u64(dv, 247) : legacyCount;
@@ -152,13 +272,21 @@ export function parseLas(bytes: Uint8Array): PointCloud {
   if (count < declared) warnings.push(`the header says ${declared} points but the file holds ${count}; the rest are missing`);
   const version = `LAS ${major}.${minor}`;
   const crs = findCrs(records, warnings);
-  // x, y and z in the coordinate system's length unit (z is taken in the same unit; a separate vertical unit is not read)
+  // x, y and z in the coordinate system's length unit; a vertical unit that differs scales z to it below.
   const unit = linearUnit(records);
+  const vUnit = verticalUnit(records);
+  const horizontalM = unit?.m ?? 1;
+  const zFactor = vUnit ? vUnit.m / horizontalM : 1;
   if (unit && unit.m !== 1) warnings.push(`lengths in ${unit.name}, from the coordinate system`);
-  // The records not used for the coordinate system, counted by user ID and record ID.
+  if (vUnit && zFactor !== 1) warnings.push(`heights in ${vUnit.name} scaled to ${unit?.name ?? "metres"} to match x and y`);
+  // The records not used, counted by user ID and record ID. Those read into the header are left out.
+  const readRecord = (r: VlrRecord): boolean =>
+    (r.user === "LASF_Projection" && (r.id === GEO_KEYS || r.id === GEO_DOUBLES || r.id === GEO_ASCII || r.id === WKT_RECORD || r.id === MATH_WKT)) ||
+    (r.user === "LASF_Spec" && (r.id === CLASS_LOOKUP || r.id === TEXT_AREA || r.id === EXTRA_BYTES)) ||
+    (r.user === "copc" && (r.id === 1 || r.id === 1000));
   const unread = new Map<string, number>();
   for (const r of records) {
-    if (r.user === "LASF_Projection" && (r.id === GEO_KEYS || r.id === GEO_DOUBLES || r.id === GEO_ASCII || r.id === WKT_RECORD)) continue;
+    if (readRecord(r)) continue;
     const key = `"${r.user || "(no user)"}" ${r.id}`;
     unread.set(key, (unread.get(key) ?? 0) + 1);
   }
@@ -179,11 +307,23 @@ export function parseLas(bytes: Uint8Array): PointCloud {
   const rgb16 = rgbAt !== undefined ? new Uint16Array(count * 3) : undefined;
   let maxChannel = 0;
   const legacy = format <= 5;
+  // The extremes of the points in the file's own units (before the unit change), for the declared bounds check.
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < count; i++) {
     const p = offsetToPoints + i * recordLength;
-    xyz[i * 3] = dv.getInt32(p, true) * scale[0] + offset[0];
-    xyz[i * 3 + 1] = dv.getInt32(p + 4, true) * scale[1] + offset[1];
-    xyz[i * 3 + 2] = dv.getInt32(p + 8, true) * scale[2] + offset[2];
+    const raw = [
+      dv.getInt32(p, true) * scale[0] + offset[0],
+      dv.getInt32(p + 4, true) * scale[1] + offset[1],
+      dv.getInt32(p + 8, true) * scale[2] + offset[2],
+    ];
+    for (let a = 0; a < 3; a++) {
+      if (raw[a] < lo[a]) lo[a] = raw[a];
+      if (raw[a] > hi[a]) hi[a] = raw[a];
+    }
+    xyz[i * 3] = raw[0];
+    xyz[i * 3 + 1] = raw[1];
+    xyz[i * 3 + 2] = raw[2] * zFactor;
     intensity[i] = dv.getUint16(p + 12, true);
     classification[i] = legacy ? bytes[p + 15] & 0x1f : bytes[p + 16];
     if (rgb16 && rgbAt !== undefined) {
@@ -195,7 +335,34 @@ export function parseLas(bytes: Uint8Array): PointCloud {
     }
   }
 
-  const cloud: PointCloud = { version, count, xyz, intensity, classification, mm: 1000 * (unit?.m ?? 1), warnings };
+  // The declared bounds against the points: they should agree to a millimetre, else the file's header is wrong.
+  const declaredBounds = [dv.getFloat64(179, true), dv.getFloat64(187, true), dv.getFloat64(195, true), dv.getFloat64(203, true), dv.getFloat64(211, true), dv.getFloat64(219, true)];
+  if (count > 0 && count === declared) {
+    const names = ["max X", "min X", "max Y", "min Y", "max Z", "min Z"];
+    const axisOf = [0, 0, 1, 1, 2, 2];
+    let worst = 0;
+    let worstName = "";
+    for (let k = 0; k < 6; k++) {
+      const seen = k % 2 === 0 ? hi[axisOf[k]] : lo[axisOf[k]];
+      const d = Math.abs(declaredBounds[k] - seen) * horizontalM * 1000;
+      if (d > worst) {
+        worst = d;
+        worstName = names[k];
+      }
+    }
+    if (worst > 1) warnings.push(`the header's bounds differ from the points by up to ${worst.toFixed(1)} mm (${worstName})`);
+  }
+
+  const cloud: LasCloud = {
+    version,
+    count,
+    xyz,
+    intensity,
+    classification,
+    mm: 1000 * horizontalM,
+    warnings,
+    header: headerFields(bytes, dv, records, minor, declaredBounds, unit, vUnit),
+  };
   if (crs !== undefined) cloud.crs = crs;
   if (rgb16) {
     // Most writers scale colour to 0..65535, some to 0..255; a file whose largest value is 255 or less
@@ -208,49 +375,78 @@ export function parseLas(bytes: Uint8Array): PointCloud {
   return cloud;
 }
 
-/** The GeoTIFF linear unit codes (EPSG unit of measure) Rodeo knows, in metres per unit. */
-const GEO_LINEAR_UNITS: Record<number, { m: number; name: string }> = {
-  9001: { m: 1, name: "metres" },
-  9002: { m: 0.3048, name: "feet" },
-  9003: { m: 1200 / 3937, name: "US survey feet" },
-  9036: { m: 1000, name: "kilometres" },
-};
-
-/**
- * The length unit of x and y, from the coordinate system: the WKT record's first length UNIT (the
- * horizontal one; angular units are passed over), else the GeoTIFF ProjLinearUnitsGeoKey (3076).
- * Undefined when the file names none, and LAS then means metres. A US state plane file in feet is the
- * common case this is for (PDAL's autzen sample, EPSG:2992, is in international feet).
- */
-function linearUnit(records: VlrRecord[]): { m: number; name: string } | undefined {
-  const wkt = records.find((r) => r.user === "LASF_Projection" && r.id === WKT_RECORD);
-  if (wkt) {
-    for (const u of text(wkt.data, 0, wkt.data.length).matchAll(/(?:LENGTH)?UNIT\s*\[\s*"([^"]+)"\s*,\s*([0-9.eE+-]+)/g)) {
-      if (/degree|radian|grad|arc|second|minute/i.test(u[1])) continue;
-      const m = Number(u[2]);
-      if (!(m > 0)) return undefined;
-      return { m, name: /us survey/i.test(u[1]) ? "US survey feet" : /foot|feet/i.test(u[1]) ? "feet" : m === 1 ? "metres" : u[1] };
-    }
-    return undefined;
+/** The header fields and the records that describe the points, read from the file's own header and records. */
+function headerFields(
+  bytes: Uint8Array,
+  dv: DataView,
+  records: VlrRecord[],
+  minor: number,
+  declaredBounds: number[],
+  unit: { m: number; name: string } | undefined,
+  vUnit: { m: number; name: string } | undefined,
+): LasHeader {
+  const globalEncoding = dv.getUint16(6, true);
+  const returns: number[] = [];
+  if (minor >= 4) for (let i = 0; i < 15; i++) returns.push(u64(dv, 255 + i * 8));
+  else for (let i = 0; i < 5; i++) returns.push(dv.getUint32(111 + i * 4, true));
+  const day = dv.getUint16(90, true);
+  const year = dv.getUint16(92, true);
+  const geo = geoKeyRecords(records);
+  const header: LasHeader = {
+    sourceId: dv.getUint16(4, true),
+    standardGpsTime: (globalEncoding & 1) !== 0,
+    wktCrs: (globalEncoding & 16) !== 0,
+    pointsByReturn: returns,
+    declaredBounds,
+    extraBytes: [],
+  };
+  const project = guid(bytes, 8);
+  if (project !== undefined) header.projectId = project;
+  const system = text(bytes, 26, 32);
+  if (system !== "") header.systemId = system;
+  const software = text(bytes, 58, 32);
+  if (software !== "") header.software = software;
+  if (day !== 0 || year !== 0) header.created = { day, year };
+  if (unit) header.linearUnit = unit.name;
+  if (vUnit) header.verticalUnit = vUnit.name;
+  if (geo) {
+    const g: NonNullable<LasHeader["geoKeys"]> = {};
+    const model = geo.values.get(KEY_MODEL);
+    const projected = geo.values.get(KEY_PROJECTED);
+    const geographic = geo.values.get(KEY_GEOGRAPHIC);
+    const datum = geo.values.get(KEY_DATUM);
+    if (model !== undefined) g.model = model;
+    if (projected !== undefined) g.projected = projected;
+    if (geographic !== undefined) g.geographic = geographic;
+    if (datum !== undefined) g.datum = datum;
+    if (geo.citation !== undefined) g.citation = geo.citation;
+    header.geoKeys = g;
   }
-  const keys = records.find((r) => r.user === "LASF_Projection" && r.id === GEO_KEYS)?.data;
-  if (!keys || keys.length < 8) return undefined;
-  const dv = new DataView(keys.buffer, keys.byteOffset, keys.byteLength);
-  for (let k = 0; k < dv.getUint16(6, true) && 16 + k * 8 <= keys.length; k++) {
-    const at = 8 + k * 8;
-    if (dv.getUint16(at, true) === 3076 && dv.getUint16(at + 2, true) === 0) return GEO_LINEAR_UNITS[dv.getUint16(at + 6, true)];
-  }
-  return undefined;
+  const lookup = records.find((r) => r.user === "LASF_Spec" && r.id === CLASS_LOOKUP);
+  if (lookup) header.classNames = classLookup(lookup.data);
+  const area = records.find((r) => r.user === "LASF_Spec" && r.id === TEXT_AREA);
+  if (area) header.textArea = text(area.data, 0, area.data.length);
+  const extra = records.find((r) => r.user === "LASF_Spec" && r.id === EXTRA_BYTES);
+  if (extra) header.extraBytes = extraBytesDescriptions(extra.data);
+  const math = records.find((r) => r.user === "LASF_Projection" && r.id === MATH_WKT);
+  if (math) header.mathWkt = text(math.data, 0, math.data.length);
+  const laz = findLaszip(records);
+  if (laz) header.laz = laz;
+  const index = copcInfo(records);
+  if (index) header.copc = index;
+  return header;
 }
 
-/** The coordinate system the file names: its WKT record, else a summary of its GeoTIFF keys. */
-function findCrs(records: VlrRecord[], warnings: string[]): string | undefined {
-  const wkt = records.find((r) => r.user === "LASF_Projection" && r.id === WKT_RECORD);
-  if (wkt) return text(wkt.data, 0, wkt.data.length) || undefined;
-  const keys = records.find((r) => r.user === "LASF_Projection" && r.id === GEO_KEYS);
-  if (!keys) return undefined;
-  const ascii = records.find((r) => r.user === "LASF_Projection" && r.id === GEO_ASCII)?.data;
-  const summary = geoTiffSummary(keys.data, ascii);
-  if (summary === undefined) warnings.push("the GeoTIFF coordinate keys name no EPSG code");
-  return summary;
+/**
+ * Reads a LAS or LAZ file into a point cloud: a LAZ file is decoded with laz-perf first (loaded only now),
+ * then read as LAS. Throws an Error that says what is wrong with a file it cannot read.
+ */
+export async function readLasFile(bytes: Uint8Array): Promise<LasCloud> {
+  if (!isLaz(bytes)) return parseLas(bytes);
+  const las = await decompressLaz(bytes, lazWasm());
+  const cloud = parseLas(las);
+  cloud.version = `${cloud.version} (LAZ)`;
+  const laszip = laszipOf(bytes);
+  if (laszip) cloud.header.laz = laszip;
+  return cloud;
 }

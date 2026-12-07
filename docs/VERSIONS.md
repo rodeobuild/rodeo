@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 264 versions of 59 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 265 versions of 59 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -68,7 +68,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [AMF](#amf-amf) | 1 | 1 🟡❔ | ⬜ |
 | [3D PDF](#3d-pdf-u3d-prc) | 2 | ⬜ | ⬜ |
 | [E57 point cloud](#e57-point-cloud-e57) | 1 | 1 ✅ | ⬜ |
-| [LAS point cloud](#las-point-cloud-las-laz) | 5 | 5 ✅ | ⬜ |
+| [LAS point cloud](#las-point-cloud-las-laz) | 6 | 5 ✅ 1 🟡❔ | ⬜ |
 | [PDF](#pdf-pdf) | 9 | 5 ✅ 4 🟡❔ | 4 ✅ |
 | [SVG](#svg-svg-svgz) | 2 | 2 🟡❔ | 1 🟡❔ |
 | [Encapsulated PostScript](#encapsulated-postscript-eps) | 1 | ⬜ | 1 🟡❔ |
@@ -641,7 +641,8 @@ Checked without the program by: Blender imports it from the command line.
 | LAS 1.1 | LASF 1.1 | 2005 | ✅ | ⬜ |  | every public file matches laspy |
 | LAS 1.2 | LASF 1.2 | 2008 | ✅ | ⬜ |  | colour formats 2 and 3 too; every public file matches laspy |
 | LAS 1.3 | LASF 1.3 | 2010 | ✅ | ⬜ |  | waveform packets are not read; checked on laspy-made files |
-| LAS 1.4 | LASF 1.4 | 2011 | ✅ | ⬜ |  | formats 6 to 10 and extra bytes; a compressed .laz or COPC file is refused with how to unpack it |
+| LAS 1.4 | LASF 1.4 | 2011 | ✅ | ⬜ |  | formats 6 to 10 and extra bytes |
+| LAZ (LASzip) and COPC | point format with bit 7 set, a LASzip record | 2011 | 🟡 | ⬜ |  | point formats 0 to 3 and 6 to 8, chunked and COPC, decoded with laz-perf and checked point for point against laspy on 16 of 18 public files; waveform formats and LASzip 1.x refused |
 
 ## Page formats
 
