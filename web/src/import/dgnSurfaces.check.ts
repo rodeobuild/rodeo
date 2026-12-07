@@ -1,17 +1,20 @@
 // Checks the MicroStation V7 B-spline surface reader under Node. Run from web/:
 //   npx tsx src/import/dgnSurfaces.check.ts
 // The built checks need no files: small surfaces written here in bytes (a bilinear patch, a rational
-// one, and refused ones). With DGN_SAMPLES set to a folder, it also finds samp4.dgn (DGNLib's MicroStation
-// samples, Apache-2.0) and checks its 196 surfaces: each chain ends where its descriptor says, every row
-// has the header's pole count, and each surface's range block is its control net's bounds within 3 UOR.
-// The surfaces are then sampled: each one starts and ends on its corner poles (clamped, open in both
-// directions) and every sampled point lies inside the control net's bounds.
+// one, trimmed ones and refused ones). The trimmed patch is flat (z = y / 10 over a unit square of UV), so
+// its area is known: each unit of UV is 1e6 * sqrt(1.01) UOR². A hole square in the middle and a kept
+// triangle must draw that area to 1e-6, and no triangle's centre may lie outside the kept region. With
+// DGN_SAMPLES set to a folder, it also finds samp4.dgn (DGNLib's MicroStation samples, Apache-2.0) and
+// checks its 196 surfaces: each chain ends where its descriptor says, every row has the header's pole
+// count, each surface's range block is its control net's bounds within 3 UOR, and every surface is read.
+// The untrimmed ones are sampled: each starts and ends on its corner poles. The trimmed ones are cut:
+// every triangle's centre lies in the kept region the loops and holeOrigin give.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseDgn } from "./dgn.ts";
-import { scan, u16, vax32 } from "./dgnViews.ts";
-import { readBsplineSurface, sampleSurface, surfaceChainEnd, type BsplineSurface } from "./dgnSurfaces.ts";
+import { scan, u16, vax32, type Pt3 } from "./dgnViews.ts";
+import { meshSurface, pointInRing, readBsplineSurface, sampleSurface, surfaceChainEnd, type BsplineSurface, type SurfaceMesh, type UV } from "./dgnSurfaces.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -66,7 +69,7 @@ function tcb3d(): Uint8Array {
 }
 
 /** A surface's header (24): 58 bytes; the descriptor counts the chain's bytes from byte 40. */
-function header(chainBytes: number, o: { order: number; rational: boolean; closed?: boolean; cols: number; knotsU: number; vOrder: number; rows: number; knotsV: number; bounds?: number }): Uint8Array {
+function header(chainBytes: number, o: { order: number; rational: boolean; closed?: boolean; hole?: boolean; cols: number; knotsU: number; vOrder: number; rows: number; knotsV: number; bounds?: number }): Uint8Array {
   return element(24, 58, 1, (b) => {
     w32vax(b, 36, (chainBytes + 58 - 40) / 2);
     let flags = (o.order - 2) & 0xf;
@@ -74,6 +77,7 @@ function header(chainBytes: number, o: { order: number; rational: boolean; close
     if (o.rational) flags |= 0x40;
     if (o.closed) flags |= 0x80;
     w16(b, 40, flags);
+    if (o.hole) w16(b, 32, 0x8000);
     w16(b, 42, o.cols);
     w16(b, 44, o.knotsU);
     w16(b, 48, (o.vOrder - 2) & 0xf);
@@ -103,6 +107,18 @@ function poleRow(poles: number[][]): Uint8Array {
 /** A weight row (28): one weight per pole from byte 36, as an integer over 2^31 - 1. */
 function weightRow(weights: number[]): Uint8Array {
   return element(28, 36 + 4 * weights.length, 1, (b) => weights.forEach((w, i) => w32vax(b, 36 + 4 * i, Math.round(w * 2147483647))));
+}
+
+/** A boundary element (25): its number at 36, its point count at 38, then the UV points (U, V) from 40 as integers over 2^31 - 1. */
+function boundary(number: number, pts: UV[]): Uint8Array {
+  return element(25, 40 + 8 * pts.length, 1, (b) => {
+    w16(b, 36, number);
+    w16(b, 38, pts.length);
+    pts.forEach((p, i) => {
+      w32vax(b, 40 + 8 * i, Math.round(p[0] * 2147483647));
+      w32vax(b, 44 + 8 * i, Math.round(p[1] * 2147483647));
+    });
+  });
 }
 
 // ---- built surfaces -------------------------------------------------------------------------------
@@ -159,9 +175,127 @@ else {
   check(m[0] > 600 && m[1] > 500, `a light corner pulls the centre away from it (x 615 expected, got ${m.map((x) => x.toFixed(1))})`);
 }
 
-// refused, each with its reason: trimmed, closed, a knot outside 0 to 1, a missing pole row
-const trimmed = readOne(surface({ order: 2, rational: false, cols: 2, knotsU: 0, vOrder: 2, rows: 2, knotsV: 0, bounds: 1 }, [poleRow(CORNER[0]), poleRow(CORNER[1])]));
-check(typeof trimmed === "string" && trimmed.startsWith("trimmed"), `a trimmed surface is refused with its reason (${typeof trimmed === "string" ? trimmed : "read"})`);
+// ---- trims --------------------------------------------------------------------------------------
+
+/** The 3D area of a mesh's polygons: each polygon fanned into triangles. */
+function area3(polys: readonly (readonly Pt3[])[]): number {
+  let total = 0;
+  for (const poly of polys) {
+    for (let i = 1; i + 1 < poly.length; i++) {
+      const a = poly[0], b = poly[i], c = poly[i + 1];
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const cx = u[1] * v[2] - u[2] * v[1];
+      const cy = u[2] * v[0] - u[0] * v[2];
+      const cz = u[0] * v[1] - u[1] * v[0];
+      total += Math.hypot(cx, cy, cz) / 2;
+    }
+  }
+  return total;
+}
+
+/** The UV area of a mesh's polygons (fanned). */
+function areaUV(polys: readonly (readonly UV[])[]): number {
+  let total = 0;
+  for (const poly of polys) {
+    for (let i = 1; i + 1 < poly.length; i++) {
+      const a = poly[0], b = poly[i], c = poly[i + 1];
+      total += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2;
+    }
+  }
+  return total;
+}
+
+/** The signed area of a ring in UV (shoelace). */
+function shoelace(ring: readonly UV[]): number {
+  let a = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i], q = ring[(i + 1) % ring.length];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return a / 2;
+}
+
+/** A polygon's centre in UV (the mean of its corners). */
+const centreUV = (poly: readonly UV[]): UV => [poly.reduce((s, p) => s + p[0], 0) / poly.length, poly.reduce((s, p) => s + p[1], 0) / poly.length];
+
+/** The 3D area of the flat test patch per unit of UV: |Su x Sv| = 1e6 * sqrt(1.01). */
+const PATCH_AREA_PER_UV = 1e6 * Math.sqrt(1.01);
+
+/** A trimmed patch: the flat patch with the given boundaries, each {number, points}, and the holeOrigin bit. */
+function trimmedPatch(bounds: { number: number; pts: UV[] }[], hole: boolean): Uint8Array {
+  const parts: Uint8Array[] = [...bounds.map((x) => boundary(x.number, x.pts)), poleRow(CORNER[0]), poleRow(CORNER[1])];
+  return surface({ order: 2, rational: false, hole, cols: 2, knotsU: 0, vOrder: 2, rows: 2, knotsV: 0, bounds: bounds.length }, parts);
+}
+
+const SQUARE_HOLE = [[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75], [0.25, 0.25]] as UV[];
+const TRIANGLE = [[0.1, 0.1], [0.9, 0.1], [0.5, 0.9], [0.1, 0.1]] as UV[];
+
+/** Each triangle of a trimmed mesh: its centre lies in the kept region (inside the square, outside the holes; or inside the loops). */
+function centresKept(mesh: SurfaceMesh, loops: readonly (readonly UV[])[], holes: boolean): number {
+  let outside = 0;
+  for (const poly of mesh.uv) {
+    const c = centreUV(poly);
+    const inSquare = c[0] >= 0 && c[0] <= 1 && c[1] >= 0 && c[1] <= 1;
+    const inLoop = loops.some((l) => pointInRing(c, l));
+    const kept = holes ? inSquare && !inLoop : inLoop;
+    if (!kept) outside++;
+  }
+  return outside;
+}
+
+// a square hole in the middle: the drawn area is the square less the hole, to 1e-6
+{
+  const sq = readOne(trimmedPatch([{ number: 1, pts: SQUARE_HOLE }], true));
+  if (typeof sq === "string") check(false, `a surface with a hole loop is read (${sq})`);
+  else {
+    const mesh = meshSurface(sq, 4);
+    if (typeof mesh === "string") check(false, `a surface with a hole loop is cut (${mesh})`);
+    else {
+      const expected = 0.75 * PATCH_AREA_PER_UV;
+      const got = area3(mesh.polygons);
+      check(Math.abs(got - expected) / expected < 1e-6, `a square hole leaves the square less the hole (expected ${expected.toFixed(3)}, drew ${got.toFixed(3)})`);
+      check(centresKept(mesh, [SQUARE_HOLE], true) === 0, `no triangle lies in the hole (${mesh.polygons.length} triangles)`);
+    }
+  }
+}
+
+// a kept triangle: only its inside is drawn, to 1e-6
+{
+  const tri = readOne(trimmedPatch([{ number: 1, pts: TRIANGLE }], false));
+  if (typeof tri === "string") check(false, `a surface with a kept loop is read (${tri})`);
+  else {
+    const mesh = meshSurface(tri, 4);
+    if (typeof mesh === "string") check(false, `a surface with a kept loop is cut (${mesh})`);
+    else {
+      const expected = 0.32 * PATCH_AREA_PER_UV;
+      const got = area3(mesh.polygons);
+      check(Math.abs(got - expected) / expected < 1e-6, `a kept triangle draws its own area (expected ${expected.toFixed(3)}, drew ${got.toFixed(3)})`);
+      check(centresKept(mesh, [TRIANGLE], false) === 0, `no triangle lies outside the kept triangle (${mesh.polygons.length} triangles)`);
+    }
+  }
+}
+
+// the same hole through the file reader: the drawn area is 0.75 of the plain patch's, to 1e-6
+{
+  const plain = area3(polygonsOf(parseDgn(concat([tcb3d(), patch(false)]))));
+  const holed = area3(polygonsOf(parseDgn(concat([tcb3d(), trimmedPatch([{ number: 1, pts: SQUARE_HOLE }], true)]))));
+  check(plain > 0 && Math.abs(holed / plain - 0.75) < 1e-6, `the file's hole mesh is 0.75 of the plain patch in the parsed drawing (got ${(holed / plain).toFixed(9)})`);
+}
+
+// refused, each with its reason: a loop that does not close, nested loops, a trim with no area, a count that disagrees
+{
+  const open = readOne(trimmedPatch([{ number: 1, pts: [[0.2, 0.2], [0.8, 0.2], [0.5, 0.8]] }], false));
+  check(typeof open === "string" && open.startsWith("boundary 1 does not close"), `an open boundary is refused with its reason (${typeof open === "string" ? open : "read"})`);
+  const nested = readOne(trimmedPatch([{ number: 1, pts: [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9], [0.1, 0.1]] }, { number: 2, pts: SQUARE_HOLE }], true));
+  check(typeof nested !== "string" && (() => { const m = meshSurface(nested, 4); return typeof m === "string" && m.startsWith("nested"); })(), "a loop inside a hole loop is refused with its reason");
+  const full = readOne(trimmedPatch([{ number: 1, pts: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]] }], true));
+  check(typeof full !== "string" && (() => { const m = meshSurface(full, 4); return typeof m === "string" && m.startsWith("the trim leaves no area"); })(), "a hole that covers the whole surface leaves no area and is refused");
+  const badCount = readOne(surface({ order: 2, rational: false, hole: true, cols: 2, knotsU: 0, vOrder: 2, rows: 2, knotsV: 0, bounds: 2 }, [boundary(1, SQUARE_HOLE), poleRow(CORNER[0]), poleRow(CORNER[1])]));
+  check(typeof badCount === "string" && badCount.startsWith("boundary count disagrees"), `a boundary count that disagrees with the header is refused (${typeof badCount === "string" ? badCount : "read"})`);
+}
+
+// refused, each with its reason: closed, a knot outside 0 to 1, a missing pole row
 const closed = readOne(surface({ order: 2, rational: false, closed: true, cols: 2, knotsU: 0, vOrder: 2, rows: 2, knotsV: 0 }, [poleRow(CORNER[0]), poleRow(CORNER[1])]));
 check(typeof closed === "string" && closed.startsWith("closed"), `a closed surface is refused with its reason (${typeof closed === "string" ? closed : "read"})`);
 const outside = readOne(surface({ order: 3, rational: false, cols: 4, knotsU: 1, vOrder: 2, rows: 2, knotsV: 0 },
@@ -175,6 +309,15 @@ check(typeof missing === "string" && missing.startsWith("pole row missing"), `a 
   const d = parseDgn(concat([tcb3d(), patch(false)]));
   check(d.meshes.length === 1 && d.meshes[0].faces.length === 16, `a one-span patch is one mesh of 4 by 4 quads (got ${d.meshes.length} meshes, ${d.meshes[0]?.faces.length} faces)`);
   check(!d.entities.some((e) => e.type === "BSPLINE POLE" || e.type === "LINE"), "the pole rows are not drawn as lines");
+}
+
+/** The faces of a parsed drawing's surface meshes, as corner lists (flat x, y, z per face). */
+function polygonsOf(d: ReturnType<typeof parseDgn>): Pt3[][] {
+  return d.meshes.flatMap((m) => m.faces.map((f) => {
+    const out: Pt3[] = [];
+    for (let i = 0; i + 2 < f.length; i += 3) out.push([f[i], f[i + 1], f[i + 2]]);
+    return out;
+  }));
 }
 
 // ---- samp4.dgn, when a folder is given -----------------------------------------------------------
@@ -197,7 +340,8 @@ if (samples) {
   } else {
     const bytes = new Uint8Array(readFileSync(file));
     const els = scan(bytes);
-    let surfaces = 0, chainOk = 0, rowsOk = 0, rangeOk = 0, read = 0, trimmedN = 0, cornerOk = 0, inside = 0, worstRange = 0;
+    let surfaces = 0, chainOk = 0, rowsOk = 0, rangeOk = 0, read = 0, trimmedN = 0, trimmedRead = 0, cornerOk = 0, inside = 0, worstRange = 0, trimOutside = 0;
+    const notCut: string[] = [];
     for (let i = 0; i < els.length; i++) {
       const h = els[i];
       if (h.type !== 24 || h.deleted) continue;
@@ -223,27 +367,48 @@ if (samples) {
       worstRange = Math.max(worstRange, gap);
       if (gap <= 3) rangeOk++;
       const surf = readBsplineSurface(bytes, h, kids, 3);
-      if (typeof surf === "string") {
-        if (surf.startsWith("trimmed")) trimmedN++;
+      if (typeof surf === "string") continue;
+      read++;
+      const trimmed = surf.trim !== null;
+      if (trimmed) trimmedN++;
+      const mesh = meshSurface(surf, 2);
+      if (typeof mesh === "string") {
+        console.log(`  surface at ${h.at}: counted, not cut (${mesh})`);
+        notCut.push(mesh);
         continue;
       }
-      read++;
-      const g = sampleSurface(surf, 2);
-      const first = g[0][0], last = g[g.length - 1][g[0].length - 1];
-      const p00 = surf.poles[0][0], pEnd = surf.poles[surf.poles.length - 1][surf.poles[0].length - 1];
-      const close = (a: number[], b: number[]) => Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2 && Math.abs(a[2] - b[2]) < 2;
-      if (close(first, p00) && close(last, pEnd)) cornerOk++;
-      // every sampled point lies within the control net's bounds (the convex hull property)
+      if (trimmed) trimmedRead++;
+      // every drawn point lies within the control net's bounds (the convex hull property)
       let ok = true;
-      for (const row of g) for (const p of row) for (let c = 0; c < 3; c++) if (p[c] < lo[c] - 2 || p[c] > hi[c] + 2) ok = false;
+      for (const poly of mesh.polygons) for (const p of poly) for (let c = 0; c < 3; c++) if (p[c] < lo[c] - 2 || p[c] > hi[c] + 2) ok = false;
       if (ok) inside++;
+      if (!trimmed) {
+        const g = sampleSurface(surf, 2);
+        const first = g[0][0], last = g[g.length - 1][g[0].length - 1];
+        const p00 = surf.poles[0][0], pEnd = surf.poles[surf.poles.length - 1][surf.poles[0].length - 1];
+        const close = (a: number[], b: number[]) => Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2 && Math.abs(a[2] - b[2]) < 2;
+        if (close(first, p00) && close(last, pEnd)) cornerOk++;
+        continue;
+      }
+      // the trimmed surface: each triangle's centre lies in the kept region
+      const loops = surf.trim!.loops;
+      const outsideN = centresKept(mesh, loops, surf.trim!.holes);
+      trimOutside += outsideN;
+      const area = area3(mesh.polygons);
+      const uvKept = areaUV(mesh.uv);
+      const box = [0, 1, 2].map((c) => [Math.min(...mesh.polygons.flat().map((p) => p[c])), Math.max(...mesh.polygons.flat().map((p) => p[c]))]);
+      const loopArea = loops.map((l) => Math.abs(shoelace(l)));
+      console.log(`  trimmed surface at ${h.at}: holes=${surf.trim!.holes} loops=${loops.length} (UV areas ${loopArea.map((a) => a.toFixed(4)).join(", ")}) kept UV area ${uvKept.toFixed(4)} triangles ${mesh.polygons.length} 3D area ${area.toFixed(1)} UOR² box x ${box[0].map((x) => x.toFixed(1)).join(" to ")} y ${box[1].map((x) => x.toFixed(1)).join(" to ")} z ${box[2].map((x) => x.toFixed(1)).join(" to ")} centres outside ${outsideN}`);
     }
-    console.log(`samp4.dgn: ${surfaces} surfaces, ${read} read, ${trimmedN} trimmed (boundaries not applied), chains ending on their descriptor ${chainOk}, pole rows per header ${rowsOk}, ranges within 3 UOR ${rangeOk} (worst ${worstRange.toFixed(2)})`);
+    console.log(`samp4.dgn: ${surfaces} surfaces, ${read} read (${trimmedN} trimmed, ${trimmedRead} cut to their loops), chains ending on their descriptor ${chainOk}, pole rows per header ${rowsOk}, ranges within 3 UOR ${rangeOk} (worst ${worstRange.toFixed(2)})`);
     check(surfaces === 196 && chainOk === 196 && rowsOk === 196, "all 196 surfaces have their chain and rows as their headers say");
     check(rangeOk === 196, "every surface's range block is its control net's bounds within 3 UOR");
-    check(read + trimmedN === 196, `every surface is read or counted as trimmed (${read} read, ${trimmedN} trimmed)`);
-    check(cornerOk === read, `every read surface starts and ends on its corner poles (${cornerOk} of ${read})`);
-    check(inside === read, `every sampled point lies within its control net's bounds (${inside} of ${read})`);
+    check(read === 196, `every surface is read (${read} of 196)`);
+    check(trimmedN === 5, `samp4 has five trimmed surfaces (${trimmedN})`);
+    check(trimmedRead === 3 && notCut.length === 2 && notCut.every((r) => r.startsWith("boundaries cross")), `three trimmed surfaces are cut and the two whose loop touches itself are counted with their reason (${trimmedRead} cut, ${notCut.length} not cut)`);
+    check(trimOutside === 0, `no triangle of a trimmed surface lies outside its kept region (${trimOutside} outside)`);
+    check(cornerOk === read - trimmedN, `every untrimmed surface starts and ends on its corner poles (${cornerOk} of ${read - trimmedN})`);
+    check(inside === trimmedRead + (read - trimmedN), `every drawn point lies within its control net's bounds (${inside} of the ${trimmedRead + (read - trimmedN)} cut)`);
   }
 }
 

@@ -17,7 +17,7 @@ import { isCompoundFile, readCompoundFile } from "./cfb.ts";
 import { attachmentsOf, meshViewsOf, scan, tcbViewsOf, u16, vax32, vaxDouble, viewNamesOf, type Element } from "./dgnViews.ts";
 import { readBsplineCurve, sampleBspline, type BsplineKids } from "./dgnCurves.ts";
 import { SHARED_DEFINITION, SHARED_INSTANCE, sharedDefinitionEnd, sharedName, sharedPlacement } from "./dgnCells.ts";
-import { readBsplineSurface, sampleSurface, surfaceChainEnd } from "./dgnSurfaces.ts";
+import { meshSurface, readBsplineSurface, surfaceChainEnd } from "./dgnSurfaces.ts";
 
 /** The 256 colours of MicroStation's default colour table, 0xRRGGBB (GDAL's abyDefaultPCT, MIT/X). */
 const DEFAULT_COLORS: readonly number[] = [
@@ -655,7 +655,8 @@ export function parseDgn(bytes: Uint8Array): DxfDrawing {
       if (top && owned.has(el.at)) continue;
       if (el.type === SHARED_DEFINITION) continue;
       if (el.type === 24) {
-        // a B-spline surface: sampled through its control net and weights, and drawn as a mesh of quads
+        // a B-spline surface: sampled through its control net and weights, and drawn as a mesh (quads, or
+        // triangles cut to its trim loops, as dgnSurfaces.ts's meshSurface makes them)
         const kids = surfaceKids.get(el.at) ?? [];
         const surface = readBsplineSurface(bytes, el, kids, tcb.dimension);
         if (typeof surface === "string") {
@@ -664,15 +665,17 @@ export function parseDgn(bytes: Uint8Array): DxfDrawing {
         }
         try {
           const spans = (surface.poles[0].length - surface.degreeU) * (surface.poles.length - surface.degreeV);
-          const grid = sampleSurface(surface, spans > 100 ? 2 : 4);
-          const world = grid.map((row) => row.map((p) => d.master(cells, p[0], p[1], p[2])));
-          const faces: number[][] = [];
-          for (let r = 0; r + 1 < world.length; r++) {
-            for (let c = 0; c + 1 < world[r].length; c++) {
-              const quad = [world[r][c], world[r][c + 1], world[r + 1][c + 1], world[r + 1][c]];
-              faces.push(quad.flatMap((q) => [q[0], q[1], q[2]]));
-            }
+          const mesh = meshSurface(surface, spans > 100 ? 2 : 4);
+          if (typeof mesh === "string") {
+            d.skip(`B-spline surface (${mesh})`);
+            continue;
           }
+          const faces = mesh.polygons.map((poly) =>
+            poly.flatMap((p) => {
+              const w = d.master(cells, p[0], p[1], p[2]);
+              return [w[0], w[1], w[2]];
+            }),
+          );
           if (faces.length) d.meshes.push({ type: "B-SPLINE SURFACE", layer: layerOf(el.level), style: d.styleOf(el), faces });
         } catch {
           d.skip("type 24 (damaged)");
