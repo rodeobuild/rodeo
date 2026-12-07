@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Pt } from "../core/types.ts";
-import { dxfCodePage, dxfFontFamily, dxfPlacements, isBinaryDxf, parseDxf, type DxfDrawing, type DxfEntity, type DxfShape } from "./dxf.ts";
+import { dxfCodePage, dxfFontFamily, dxfHeaderVariables, dxfPlacements, isBinaryDxf, parseDxf, type DxfDrawing, type DxfEntity, type DxfShape } from "./dxf.ts";
 import { earClip } from "./dxfThick.ts";
 
 let failures = 0;
@@ -906,6 +906,36 @@ twinCheck("AC1032", false, "utf8", "binary R2018 (two-byte codes, UTF-8 text) re
 }
 
 // ---- DXF_SAMPLES: every file read and printed, one row each ------------------------------------------
+
+// ---- HEADER variables: every $NAME read with its values (dxfHeaderVariables) ----------------------------
+
+{
+  // a built HEADER: a point (10, 20, 30), a real, an integer, text, a missing z, a name with no value, and a name
+  // given twice (the first one stands)
+  const text = dxf([
+    [0, "SECTION"], [2, "HEADER"],
+    [9, "$ACADVER"], [1, "AC1027"],
+    [9, "$EXTMIN"], [10, "1.5"], [20, "-2"], [30, "3"],
+    [9, "$LTSCALE"], [40, "2.5"],
+    [9, "$INSUNITS"], [70, "4"],
+    [9, "$TEXTSTYLE"], [7, "Standard"],
+    [9, "$PLINEGEN"], [70, "0"],
+    [9, "$LIMMAX"], [10, "420"], [20, "297"],
+    [9, "$CLAYER"], [8, "0"],
+    [9, "$DIMPOST"], [1, ""],
+    [9, "$MEASUREMENT"], [70, "1"],
+    [9, "$INSUNITS"], [70, "6"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]);
+  const vars = dxfHeaderVariables(text);
+  check(vars.get("ACADVER") === "AC1027", "the DXF HEADER gives $ACADVER as text, without the $");
+  check(JSON.stringify(vars.get("EXTMIN")) === JSON.stringify({ x: 1.5, y: -2, z: 3 }), "a point variable is read from groups 10, 20 and 30");
+  check(JSON.stringify(vars.get("LIMMAX")) === JSON.stringify({ x: 420, y: 297, z: 0 }), "a 2D point is read with z = 0");
+  check(vars.get("LTSCALE") === 2.5 && vars.get("INSUNITS") === 4, "reals and integers come out as numbers, and a name given twice keeps its first value");
+  check(vars.get("TEXTSTYLE") === "Standard" && vars.get("CLAYER") === "0", "a name of text (group 7 or 8) comes out as its text");
+  check(vars.get("DIMPOST") === "" && vars.get("PLINEGEN") === 0 && vars.get("MEASUREMENT") === 1, "an empty text and a zero are kept");
+  check(dxfHeaderVariables("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n").size === 0, "a file with no HEADER has no variables");
+}
 
 const samples = process.env.DXF_SAMPLES;
 if (samples) {

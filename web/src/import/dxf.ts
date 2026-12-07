@@ -4376,3 +4376,44 @@ export function dxfPlacements(drawing: DxfDrawing, scale: number): DxfPlacement[
   });
 }
 
+
+/**
+ * One HEADER variable's value: a point for a variable that has group 10 (its 20 and 30 follow), a
+ * number for a group that holds one (reals 10 to 59, integers 60 to 99, 140 to 149, 170 to 179,
+ * 280 to 299, 370 to 389 and the rest of the numeric codes), else its text.
+ */
+export type DxfHeaderValue = number | string | { readonly x: number; readonly y: number; readonly z: number };
+
+/** Whether a group code holds a number in a HEADER variable: the reals and integers of the DXF reference's code ranges. */
+function numericCode(code: number): boolean {
+  return (code >= 10 && code <= 59) || (code >= 60 && code <= 99) || (code >= 140 && code <= 149) || (code >= 170 && code <= 179) || (code >= 210 && code <= 239) || (code >= 270 && code <= 299) || (code >= 160 && code <= 169) || (code >= 370 && code <= 389) || (code >= 400 && code <= 409);
+}
+
+/**
+ * Every variable of a DXF file's HEADER section, by its name without the $, read whole: each name
+ * (group 9) with its values up to the next name. A point is read from groups 10, 20 and 30, a
+ * number or text from the first value after the name. Empty when the file has no HEADER section.
+ */
+export function dxfHeaderVariables(input: string | Iterable<string> | Uint8Array): Map<string, DxfHeaderValue> {
+  const out = new Map<string, DxfHeaderValue>();
+  const header = sectionsOf(readPairs(input)).get("HEADER");
+  if (!header) return out;
+  for (let i = 0; i < header.length; i++) {
+    if (header[i].code !== 9) continue;
+    const name = header[i].value.trim().replace(/^\$/, "").toUpperCase();
+    let j = i + 1;
+    while (j < header.length && header[j].code !== 9) j++;
+    const body = header.slice(i + 1, j);
+    i = j - 1;
+    if (body.length === 0 || out.has(name)) continue;
+    if (body[0].code === 10) {
+      const coord = (code: number): number => (body.find((p) => p.code === code) ? parseNum(body.find((p) => p.code === code)!.value) : 0);
+      out.set(name, { x: coord(10), y: coord(20), z: coord(30) });
+    } else if (numericCode(body[0].code)) {
+      out.set(name, parseNum(body[0].value));
+    } else {
+      out.set(name, body[0].value);
+    }
+  }
+  return out;
+}

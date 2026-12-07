@@ -10,6 +10,7 @@ import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
 import type { Pt } from "../core/types.ts";
 import { clipOf } from "./xclip.ts";
 import { OLD_RELEASES, parseDwgOld, readOldDwg } from "./dwgOld.ts";
+import { headerItemsFor } from "./dwgHeader.ts";
 import { auxTimesOf, fileDepsOf, templateMeasurement, type DwgFileDep } from "./dwgFileSections.ts";
 import {
   ACIS_TYPES,
@@ -174,6 +175,9 @@ interface DwgInfo {
   readonly info?: DwgFileInfo;
 }
 
+/** A header variable's value: a number, a text or a point (see dwgHeader.ts for the variables and their types). */
+export type DwgHeaderValue = number | string | { readonly x: number; readonly y: number } | { readonly x: number; readonly y: number; readonly z: number };
+
 /** A program that saved the file, as AcDb:AppInfoHistory lists it: its product, its build and when it saved the file. */
 export interface DwgSavedBy {
   /** the product as the save gives it, e.g. "AutoCAD 2018" */
@@ -213,6 +217,8 @@ export interface DwgFileInfo {
   readonly measurement?: number;
   /** the files the drawing depends on (fonts, images, xrefs, plot settings), from AcDb:FileDepList */
   readonly dependencies?: readonly DwgFileDep[];
+  /** every header variable the reader decoded, by ODA name, with its value (see DwgHeaderValue; from R2007 the handles are left out) */
+  readonly variables?: ReadonlyMap<string, DwgHeaderValue>;
 }
 
 /** The summary fields of a drawing (AcDb:SummaryInfo): its title, subject, author, keywords, comments, who saved it last, revision and hyperlink base. */
@@ -273,10 +279,12 @@ function readDwg(bytes: Uint8Array): { db: Db; header: Header; release: string; 
   const f = fileOf(bytes, code);
   const sections = sectionsOf(f);
   const classes = sections.classes ? classesOf(f, sections.classes) : new Map<number, DwgClass>();
-  const header = sections.header ? headerOf(f, sections.header) : { insunits: 0, ltscale: 1 };
+  const header = sections.header ? headerOf(f, sections.header) : { insunits: 0, ltscale: 1, variables: new Map<string, DwgHeaderValue>(), endBit: 0, section: new Uint8Array(0) };
   const map = objectMap(sections.handles);
   const db = readObjects(f, sections.objects, map, classes, sections.acis);
-  const info = infoOf(sections.info, f.v);
+  const read = infoOf(sections.info, f.v);
+  // the header variables are the file's settings too, so they travel with its info
+  const info: DwgInfo = { ...read, info: { savedBy: [], revision: [], ...read.info, variables: header.variables } };
   return { db, header, release: RELEASES[code] ?? `newer than 2018 (${code})`, info };
 }
 
@@ -1116,23 +1124,44 @@ function stringStream(buf: Uint8Array, flagPos: number, f: DwgFile): Bits | null
   return new Bits(buf, p - size, f);
 }
 
+/**
+ * The header variables of a header section (the bytes from its beginning sentinel) for release `v`, read
+ * as the reader reads them. For the checks, which build sections bit by bit; the file path is `headerOf`.
+ */
+export function headerVariablesOf(v: number, sec: Uint8Array, maint = 0): { variables: ReadonlyMap<string, DwgHeaderValue>; endBit: number } {
+  const h = headerOf({ bytes: sec, v, maint, decoder: new TextDecoder("windows-1252") }, sec);
+  return { variables: h.variables, endBit: h.endBit };
+}
+
+/** For the checks: the header of a DWG file as the reader reads it (its variables and where the reader stopped). */
+export function dwgHeaderOf(bytes: Uint8Array): { variables: ReadonlyMap<string, DwgHeaderValue>; endBit: number; section: Uint8Array; version: number } {
+  const code = String.fromCharCode(...bytes.subarray(0, 6));
+  const f = fileOf(bytes, code);
+  const sec = sectionsOf(f).header;
+  if (!sec) throw new Error("no header section");
+  const h = headerOf(f, sec);
+  return { variables: h.variables, endBit: h.endBit, section: h.section, version: f.v };
+}
+
 // ---- the header, the classes and the object map -----------------------------------------
 
 /**
- * $INSUNITS from the header section, which comes after some 400 other variables in a fixed order
- * that grows with each release; 0 (unitless) for R13 and R14, which have none, or when the header
- * cannot be read. Only the values in the data stream are read: from R2007 the strings and handles
- * are in streams of their own.
+ * The header variables the drawing is read with: $INSUNITS (0 before R2000), $LTSCALE, and every
+ * variable the header holds, by ODA's name (see dwgHeader.ts). From R2007 the text and the handles are
+ * not in the data stream the reader reads, so those variables are absent from `variables`, except
+ * the text, which is read from the string stream.
  */
-/** The header variables the drawing is read with: $INSUNITS (0 before R2000) and $LTSCALE. */
 interface Header {
   insunits: number;
   ltscale: number;
+  readonly variables: Map<string, DwgHeaderValue>;
+  /** the bit where the last item ends, and the section (for the checks: the CRC and the end sentinel follow it) */
+  endBit: number;
+  section: Uint8Array;
 }
 
 function headerOf(f: DwgFile, sec: Uint8Array): Header {
-  const out: Header = { insunits: 0, ltscale: 1 };
-  if (f.v < 1015) return out;
+  const out: Header = { insunits: 0, ltscale: 1, variables: new Map(), endBit: 0, section: sec };
   try {
     readHeader(f, sec, out);
   } catch {
@@ -1144,117 +1173,84 @@ function headerOf(f: DwgFile, sec: Uint8Array): Header {
 function readHeader(f: DwgFile, sec: Uint8Array, out: Header): void {
   const v = f.v;
   const m = new Bits(sec, 16 * 8, f);
-  m.rl();
-  if ((v >= 1024 && f.maint > 3) || v >= 1032) m.rl();
-  if (v >= 1021) m.rl();
+  m.rl(); // the section's size
+  if ((v >= 1024 && f.maint > 3) || v >= 1032) m.rl(); // an extra long before R2018's layout and from R2018
   const late = v >= 1021;
-  const n = (count: number, read: () => unknown): void => {
-    for (let k = 0; k < count; k++) read();
-  };
-  const bit = (): number => m.bit();
-  const bs = (): number => m.bs();
-  const bl = (): number => m.bl();
-  const bd = (): number => m.bd();
-  const bd3 = (): unknown => m.bd3();
-  const rd2 = (): unknown => m.rd2();
-  const tv = (): void => void (late ? 0 : m.tv());
-  const h = (): void => void (late ? 0 : m.handle());
-  // CMC: an index, and from R2004 a colour, a flag byte and its names
-  const cmc = (): void => {
-    m.bs();
-    if (v < 1018) return;
-    m.bl();
+  // from R2007 the first data item is the size of the data stream in bits, which places the string stream's flag bit
+  let strings: Bits | null = null;
+  if (late) {
+    const at = m.pos;
+    const bits = m.rl();
+    strings = stringStream(sec, at + bits - 1, f);
+  }
+  const set = (name: string, value: DwgHeaderValue): void => void out.variables.set(name, value);
+  // text: the data stream before R2007, the string stream from it (in the order the items are read)
+  const text = (): string => (late ? (strings ? strings.tu() : "") : m.tv());
+  // CMC: an index, and from R2004 a flagged colour, a flag byte and a book name and a name. From R2004
+  // the BS index is 0 and the colour's top byte says what it is, as for an entity (cmcColor): 0xC0 by
+  // layer (256), 0xC1 by block (0), 0xC3 an index in the low byte; a true colour (0xC2) keeps the BS.
+  const cmc = (): number => {
+    const index = m.bs();
+    if (v < 1018) return index;
+    const value = m.bl() >>> 0;
     const named = m.byte();
-    if ((named & 1) !== 0) tv();
-    if ((named & 2) !== 0) tv();
+    if ((named & 1) !== 0) text();
+    if ((named & 2) !== 0) text();
+    const kind = value >>> 24;
+    return kind === 0xc0 ? 256 : kind === 0xc1 ? 0 : kind === 0xc3 ? value & 0xff : index;
   };
-
-  if (v >= 1027) m.bll(); // REQUIREDVERSIONS
-  n(4, bd);
-  n(4, tv);
-  n(2, bl);
-  if (v < 1018) h(); // current viewport
-  n(2, bit); // DIMASO, DIMSHO
-  n(7, bit); // PLINEGEN, ORTHOMODE, REGENMODE, FILLMODE, QTEXTMODE, PSLTSCALE, LIMCHECK
-  if (v >= 1018) bit();
-  n(4, bit); // USRTIMER, SKPOLY, ANGDIR, SPLFRAME
-  n(2, bit); // MIRRTEXT, WORLDVIEW
-  n(3, bit); // TILEMODE, PLIMCHECK, VISRETAIN
-  n(2, bit); // DISPSILH, PELLIPSE
-  bs(); // PROXYGRAPHICS
-  n(5, bs); // TREEDEPTH, LUNITS, LUPREC, AUNITS, AUPREC
-  n(2, bs); // ATTMODE, PDMODE
-  if (v >= 1018) n(3, bl);
-  n(19, bs); // USERI1-5, SPLINESEGS, SURFU, SURFV, SURFTYPE, SURFTAB1-2, SPLINETYPE, SHADEDGE, SHADEDIF, UNITMODE, MAXACTVP, ISOLINES, CMLJUST, TEXTQLTY
-  const ltscale = bd();
-  if (ltscale > 0 && Number.isFinite(ltscale)) out.ltscale = ltscale;
-  n(20, bd); // TEXTSIZE to CELTSCALE
-  tv(); // MENU
-  n(4, bl); // TDCREATE, TDUPDATE
-  if (v >= 1018) n(3, bl);
-  n(4, bl); // TDINDWG, TDUSRTIMER
-  cmc(); // CECOLOR
-  m.handle(); // HANDSEED, which stays in the data stream
-  n(v >= 1021 ? 6 : 5, h); // CLAYER, TEXTSTYLE, CELTYPE, (CMATERIAL), DIMSTYLE, CMLSTYLE
-  bd(); // PSVPSCALE
-  for (let space = 0; space < 2; space++) {
-    // paper space, then model space: base, extents, limits, elevation, UCS and its orthographic origins
-    n(3, bd3);
-    n(2, rd2);
-    bd();
-    n(3, bd3);
-    h();
-    h();
-    bs();
-    h();
-    n(6, bd3);
+  if (v >= 1027) set("REQUIREDVERSIONS", m.bll()); // R2013 on: a length and bytes, read only
+  let cpsnType = 0;
+  for (const item of headerItemsFor(v)) {
+    // from R2007 the text and handles are in streams of their own; HANDSEED is the one handle in the data stream
+    const inData = !late || item.name === "HANDSEED";
+    switch (item.kind) {
+      case "B":
+        set(item.name, m.bit());
+        break;
+      case "BS": {
+        const n = m.bs();
+        if (item.name === "CEPSNTYPE") cpsnType = n;
+        set(item.name, n);
+        break;
+      }
+      case "BL":
+        set(item.name, m.bl());
+        break;
+      case "BD":
+        set(item.name, m.bd());
+        break;
+      case "RC":
+        set(item.name, m.byte());
+        break;
+      case "3BD":
+        set(item.name, m.bd3());
+        break;
+      case "2RD":
+        set(item.name, m.rd2());
+        break;
+      case "TV":
+      case "T":
+        set(item.name, text());
+        break;
+      case "H":
+        // CPSNID is there only when CEPSNTYPE is 3
+        if (item.name === "CPSNID_IF_CEPSNTYPE_3") {
+          if (cpsnType === 3 && inData) set("CPSNID", m.handle());
+        } else if (inData) {
+          set(item.name, m.handle());
+        }
+        break;
+      case "CMC":
+        set(item.name, cmc());
+        break;
+    }
   }
-  tv(); // DIMPOST
-  tv(); // DIMAPOST
-  n(9, bd); // DIMSCALE to DIMTM
-  if (v >= 1021) {
-    n(2, bd); // DIMFXL, DIMJOGANG
-    bs(); // DIMTFILL
-    cmc(); // DIMTFILLCLR
-  }
-  n(6, bit); // DIMTOL, DIMLIM, DIMTIH, DIMTOH, DIMSE1, DIMSE2
-  n(3, bs); // DIMTAD, DIMZIN, DIMAZIN
-  if (v >= 1021) bs(); // DIMARCSYM
-  n(8, bd); // DIMTXT to DIMGAP
-  bd(); // DIMALTRND
-  bit(); // DIMALT
-  bs(); // DIMALTD
-  n(4, bit); // DIMTOFL, DIMSAH, DIMTIX, DIMSOXD
-  n(3, cmc); // DIMCLRD, DIMCLRE, DIMCLRT
-  n(11, bs); // DIMADEC to DIMJUST
-  n(2, bit); // DIMSD1, DIMSD2
-  n(4, bs); // DIMTOLJ, DIMTZIN, DIMALTZ, DIMALTTZ
-  bit(); // DIMUPT
-  bs(); // DIMATFIT
-  if (v >= 1021) bit(); // DIMFXLON
-  if (v >= 1024) {
-    bit(); // DIMTXTDIRECTION
-    bd(); // DIMALTMZF
-    tv(); // DIMALTMZS
-    bd(); // DIMMZF
-    tv(); // DIMMZS
-  }
-  n(5, h); // DIMTXSTY, DIMLDRBLK, DIMBLK, DIMBLK1, DIMBLK2
-  if (v >= 1021) n(3, h); // DIMLTYPE, DIMLTEX1, DIMLTEX2
-  n(2, bs); // DIMLWD, DIMLWE
-  n(9, h); // the table control objects
-  if (v === 1015) h(); // the viewport entity header control
-  n(3, h); // the group, multiline style and named object dictionaries
-  n(2, bs); // TSTACKALIGN, TSTACKSIZE
-  tv(); // HYPERLINKBASE
-  tv(); // STYLESHEET
-  n(3, h); // the layout, plot setting and plot style dictionaries
-  if (v >= 1018) n(2, h); // materials, colours
-  if (v >= 1021) h(); // visual styles
-  if (v >= 1027) h();
-  bl(); // CELWEIGHT, ENDCAPS, JOINSTYLE and other flags
-  const insunits = bs();
-  if (insunits >= 0 && insunits <= 24) out.insunits = insunits;
+  const insunits = out.variables.get("INSUNITS");
+  if (typeof insunits === "number" && insunits >= 0 && insunits <= 24) out.insunits = insunits;
+  out.endBit = m.pos;
+  const ltscale = out.variables.get("LTSCALE");
+  if (typeof ltscale === "number" && ltscale > 0 && Number.isFinite(ltscale)) out.ltscale = ltscale;
 }
 
 interface DwgClass {
