@@ -179,7 +179,7 @@ A big model (100,000 faces and objects or more) shows a card while it comes in: 
 **File › Import › Import OBJ…**, **Import glTF…** and **Import 3DS…** (or dropping a `.obj`, `.glb`, `.gltf` or `.3ds`) bring a 3D model in as meshes on the active layer, grouped and at the model's own coordinates, so a model exported from here comes back where it was. Each part is a mesh:
 
 - an OBJ object or group
-- a glTF mesh, as its node places it (each instance of a mesh placed with `EXT_mesh_gpu_instancing` too), in the shape its morph targets' weights give it and a skinned mesh in its bind pose; a glTF's cameras become saved views when it opens as a drawing of its own
+- a glTF mesh, as its node places it (each instance of a mesh placed with `EXT_mesh_gpu_instancing` too; a mesh placed more than once comes in as one symbol, each placement an instance of it), in the shape its morph targets' weights give it and a skinned mesh in its bind pose; a glTF's cameras become saved views when it opens as a drawing of its own
 - a 3DS object's faces of one material.
 
 OBJ and 3DS files' units and up axis are asked for (metres, y up for OBJ and z up for 3DS at first); glTF is metres, y up.

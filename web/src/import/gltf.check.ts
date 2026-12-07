@@ -13,7 +13,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseGltf, type MeshFile, type MeshPart } from "./mesh.ts";
+import { det3, parseGltf, unfoldTree, type MeshFile, type MeshPart } from "./mesh.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -337,7 +337,8 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
     nodes: [{ mesh: 0, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 2, ROTATION: 3 } } } }],
     scenes: [{ nodes: [0] }],
   };
-  const f = parseGltf(glb(withBuffer(doc), bin.bytes()));
+  // the copies, as a reader that takes only parts sees them (the tree's symbol and instances are checked under symbols below)
+  const f = parseGltf(glb(withBuffer(doc), bin.bytes()), undefined, true);
   check(f.parts.length === 1 && f.parts[0].faces.length === 3, `three instances make three faces in one part (${f.parts[0]?.faces.length})`);
   const fs = f.parts[0]?.faces ?? [];
   check(fs.length === 3 && near(fs[0][0], 0) && near(fs[0][3], 1), "instance 0 sits at the origin");
@@ -581,21 +582,216 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
   check(json.parts.length === 1, "a .gltf with its buffer as a data: URI is read");
 }
 
+// ---- symbols: a mesh placed more than once is a symbol, each placement an instance ----
+// The tree the reader makes is z up in metres (its frame says 1000 millimetres a unit), so the flat parts are turned to it here
+// with the same turn (x, y, z) to (x, -z, y), and the tree's instances are unfolded back to faces to compare with them.
+
+/** A point's rounded key, for sorting and for choosing a face's first corner the same way on both sides. */
+const keyOf = (q: readonly number[]): string => q.map((v) => v.toFixed(6)).join(",");
+
+/** The faces with each one's corners turned to start at its least corner, sorted: the same faces, whatever order they came in. */
+function canonicalFaces(faces: readonly number[][]): number[][] {
+  return faces
+    .map((f) => {
+      const n = f.length / 3;
+      const at = (i: number): number[] => f.slice(3 * i, 3 * i + 3);
+      let best = 0;
+      for (let i = 1; i < n; i++) if (keyOf(at(i)) < keyOf(at(best))) best = i;
+      const out: number[] = [];
+      for (let k = 0; k < n; k++) out.push(...at((best + k) % n));
+      return out;
+    })
+    .sort((a, b) => {
+      const [ka, kb] = [keyOf(a), keyOf(b)];
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+}
+
+/** The first difference between two face lists (same count, same corners to 1e-9 in the same order), or null when they match. */
+function faceDiff(a: readonly number[][], b: readonly number[][]): string | null {
+  if (a.length !== b.length) return `${a.length} faces against ${b.length}`;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].length !== b[i].length) return `face ${i} has ${a[i].length / 3} corners against ${b[i].length / 3}`;
+    for (let k = 0; k < a[i].length; k++) if (!(Math.abs(a[i][k] - b[i][k]) <= 1e-9)) return `face ${i} differs at ${k}: ${a[i][k]} against ${b[i][k]}`;
+  }
+  return null;
+}
+
+/** A flat face turned to the tree's frame (z up): each corner (x, y, z) becomes (x, -z, y). */
+const turnFace = (f: readonly number[]): number[] => {
+  const out: number[] = [];
+  for (let i = 0; i + 2 < f.length; i += 3) out.push(f[i], -f[i + 2], f[i + 1]);
+  return out;
+};
+
+/** The parts' faces, turned to the tree's frame, as a flat list of faces. */
+const treeFramesOf = (parts: readonly MeshPart[]): number[][] => parts.flatMap((p) => p.faces.map(turnFace));
+
+/** Every face the tree places, unfolded to faces in its frame. */
+const unfoldedFaces = (tree: NonNullable<MeshFile["tree"]>): number[][] => unfoldTree(tree).flatMap((p) => p.faces);
+
+/** The tree's unfolded faces match the flat parts (turned to the tree's frame) face for face; null when they match. */
+function unfoldMismatch(f: MeshFile, flat: MeshFile): string | null {
+  if (!f.tree) return null;
+  return faceDiff(canonicalFaces(unfoldedFaces(f.tree)), canonicalFaces(treeFramesOf(flat.parts)));
+}
+
+// a triangle (asymmetric, so a mirror shows): corners (0, 0, 0), (1, 0, 0), (0, 2, 0) in its own frame
+const TRI = [0, 0, 0, 1, 0, 0, 0, 2, 0];
+const TRI_INDICES = [0, 1, 2];
+
+/** A GLB of one triangle mesh (named `meshName`, or none) and the given nodes, with the scene's root nodes. */
+function triangleScene(nodes: object[], scene: number[], meshName?: string, extra: Record<string, unknown> = {}, extraBin?: (bin: Bin) => void): Uint8Array {
+  const bin = new Bin();
+  const pos = bin.add(f32(TRI));
+  const idx = bin.add(u16(TRI_INDICES));
+  extraBin?.(bin);
+  const doc = {
+    asset: { version: "2.0" },
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: pos, byteLength: 36 },
+      { buffer: 0, byteOffset: idx, byteLength: 6 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+    ],
+    meshes: [{ ...(meshName ? { name: meshName } : {}), primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    nodes,
+    scenes: [{ nodes: scene }],
+    ...extra,
+  };
+  return glb(withBuffer(doc), bin.bytes());
+}
+
+// one mesh placed four times: one turned, one scaled, one mirrored, and one placed under a turned parent
+const SAMPLE_NODES = [
+  { mesh: 0, name: "Turned", translation: [1, 2, 3], rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2] },
+  { mesh: 0, name: "Scaled", translation: [-1, 0, 0], scale: [2, 2, 2] },
+  { mesh: 0, name: "Mirrored", translation: [0, 4, 0], scale: [-1, 1, 1] },
+  { translation: [0, 0, 1], rotation: [Math.SQRT1_2, 0, 0, Math.SQRT1_2], children: [4] },
+  { mesh: 0, name: "Under a turned parent" },
+];
+{
+  const bytes = triangleScene(SAMPLE_NODES, [0, 1, 2, 3], "Bracket");
+  const f = parseGltf(bytes);
+  const t = f.tree;
+  check(!!t && t.symbols.length === 1 && t.symbols[0].name === "Bracket", `one mesh used by four nodes is one symbol named after the mesh (${t?.symbols.map((s) => s.name).join(", ")})`);
+  check(!!t && t.top.instances.length === 4 && t.top.parts.length === 0, `four placements are four instances, with no copies on the top (${t?.top.instances.length} instances, ${t?.top.parts.length} parts)`);
+  check(f.parts.length === 0, `the tree holds the copies, and parts are empty, as for every tree (${f.parts.length} parts)`);
+  const mismatch = unfoldMismatch(f, parseGltf(bytes, undefined, true));
+  check(mismatch === null, `unfoldTree of the tree gives the faces of the parts, turned to z up, face for face${mismatch ? `: ${mismatch}` : ""}`);
+  const inst = t?.top.instances ?? [];
+  // the mirrored placement: its matrix mirrors (negative determinant), so its faces go the other way round in the tree
+  check(inst.length === 4 && det3(inst[2].matrix) < 0 && det3(inst[0].matrix) > 0, `the mirrored placement's matrix mirrors (det ${inst[2] ? det3(inst[2].matrix).toFixed(3) : "-"}); the others don't`);
+  // origins: a glTF translation (x, y, z) sits at (x, -z, y) in the tree
+  const origin = (i: number): string => (inst[i] ? inst[i].matrix.slice(9, 12).map((v) => v.toFixed(3)).join(" ") : "-");
+  check(origin(0) === "1.000 -3.000 2.000" && origin(1) === "-1.000 0.000 0.000" && origin(2) === "0.000 0.000 4.000", `each instance's origin is its node's translation, turned (${origin(0)} | ${origin(1)} | ${origin(2)})`);
+  // the scaled placement: its x axis is 2 long, its y axis (the tree's) is 2 long too
+  const axes = inst[1] ? [inst[1].matrix.slice(0, 3), inst[1].matrix.slice(3, 6)].map((v) => Math.hypot(v[0], v[1], v[2])) : [];
+  check(axes.length === 2 && near(axes[0], 2) && near(axes[1], 2), `the scaled placement keeps its scale (${axes.map((v) => v.toFixed(3)).join(", ")})`);
+  // the one under a turned parent: its origin is the parent's place, the parent at (0, 0, 1) of glTF, which is (0, -1, 0) in the tree's z up
+  const under = inst[3];
+  check(!!under && near(under.matrix[9], 0) && near(under.matrix[10], -1) && near(under.matrix[11], 0), `a placement under a turned parent takes the parent's transform (origin ${under ? under.matrix.slice(9, 12).map((v) => v.toFixed(3)).join(" ") : "-"})`);
+}
+
+{
+  // a mesh used once is no symbol: the tree is not made, and the part comes in as before
+  const f = parseGltf(triangleScene([{ mesh: 0, name: "Once", translation: [0, 0, 1] }], [0]));
+  check(f.tree === undefined && f.parts.length === 1 && f.parts[0].name === "Once", "a mesh used once stays a flat part, with no tree");
+}
+
+{
+  // EXT_mesh_gpu_instancing: one node with four instances is one symbol and four instances; a mesh with no name is "Mesh 1"
+  const bin = new Bin();
+  const pos = bin.add(f32(TRI));
+  const idx = bin.add(u16(TRI_INDICES));
+  const tr = bin.add(f32([0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 5, 0]));
+  const doc = {
+    asset: { version: "2.0" },
+    extensionsUsed: ["EXT_mesh_gpu_instancing"],
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: pos, byteLength: 36 },
+      { buffer: 0, byteOffset: idx, byteLength: 6 },
+      { buffer: 0, byteOffset: tr, byteLength: 48 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+      { bufferView: 2, componentType: 5126, count: 4, type: "VEC3" },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    nodes: [{ mesh: 0, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 2 } } } }],
+    scenes: [{ nodes: [0] }],
+  };
+  const bytes = glb(withBuffer(doc), bin.bytes());
+  const f = parseGltf(bytes);
+  const t = f.tree;
+  check(!!t && t.symbols.length === 1 && t.symbols[0].name === "Mesh 1" && t.top.instances.length === 4, `EXT_mesh_gpu_instancing with four instances: one symbol (${t?.symbols.map((s) => s.name).join(", ")}), ${t?.top.instances.length} instances`);
+  check(f.parts.length === 0, `the tree holds the four instances, and parts are empty (${f.parts.length} parts)`);
+  const mismatch = unfoldMismatch(f, parseGltf(bytes, undefined, true));
+  check(mismatch === null, `the instances unfold to the same faces as the copies${mismatch ? `: ${mismatch}` : ""}`);
+}
+
+{
+  // a mesh with morph targets stays copies (each node's weights would change its symbol), and so does one a node gives extras
+  const morph = new Bin();
+  const mpos = morph.add(f32(TRI));
+  const midx = morph.add(u16(TRI_INDICES));
+  const mdelta = morph.add(f32([0, 0, 1, 0, 0, 1, 0, 0, 1]));
+  const morphDoc = {
+    asset: { version: "2.0" },
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: mpos, byteLength: 36 },
+      { buffer: 0, byteOffset: midx, byteLength: 6 },
+      { buffer: 0, byteOffset: mdelta, byteLength: 36 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+      { bufferView: 2, componentType: 5126, count: 3, type: "VEC3" },
+    ],
+    meshes: [{ weights: [0.5], primitives: [{ attributes: { POSITION: 0 }, indices: 1, targets: [{ POSITION: 2 }] }] }],
+    nodes: [
+      { mesh: 0, translation: [0, 0, 0] },
+      { mesh: 0, translation: [3, 0, 0] },
+    ],
+    scenes: [{ nodes: [0, 1] }],
+  };
+  const fm = parseGltf(glb(withBuffer(morphDoc), morph.bytes()));
+  check(fm.tree === undefined && fm.parts.length === 2, `a morphed mesh used twice stays two copies, no symbol (${fm.parts.length} parts)`);
+  const extras = parseGltf(triangleScene([{ mesh: 0, extras: { element: 7 } }, { mesh: 0, translation: [2, 0, 0] }], [0, 1]));
+  check(extras.tree === undefined && extras.parts.length === 2, "a mesh whose node carries extras stays two copies, so each keeps its own extras");
+}
+
 // ---- the public sample files (GLTF_SAMPLES) ----------------------------------------
 
 const folder = process.env.GLTF_SAMPLES;
 if (folder) {
   console.log("");
-  console.log("file | parts | faces | textured | opacity | skipped | warnings | note");
+  console.log("file | parts | faces | textured | opacity | skipped | warnings | symbols | instances | unfolded = copies | note");
   for (const name of readdirSync(folder).filter((n) => /\.(glb|gltf)$/i.test(n)).sort()) {
     try {
-      const f = parseGltf(new Uint8Array(readFileSync(join(folder, name))));
-      const faces = f.parts.reduce((n, p) => n + p.faces.length, 0);
-      const textured = f.parts.filter((p) => p.texture !== undefined).length;
-      const opacity = f.parts.filter((p) => p.opacity !== undefined).length;
+      const bytes = new Uint8Array(readFileSync(join(folder, name)));
+      const f = parseGltf(bytes);
+      // a file with a tree has no flat parts: its copies come from the faces-only read, which the counts take
+      const copies = parseGltf(bytes, undefined, true).parts;
+      const flat = f.tree ? copies : f.parts;
+      const faces = flat.reduce((n, p) => n + p.faces.length, 0);
+      const textured = flat.filter((p) => p.texture !== undefined).length;
+      const opacity = flat.filter((p) => p.opacity !== undefined).length;
       const skipped = Object.entries(f.skipped).map(([k, n]) => `${k} ${n}`).join(", ") || "-";
       const note = [f.views?.named.length ? `${f.views.named.length} camera view(s)` : "", f.lights?.length ? `${f.lights.length} light(s)` : ""].filter(Boolean).join(", ") || "-";
-      console.log(`${name} | ${f.parts.length} | ${faces} | ${textured} | ${opacity} | ${skipped} | ${f.warnings?.length ?? 0} | ${note}`);
+      // the copies (every placement's faces) against what the tree unfolds to
+      const diff = f.tree ? unfoldMismatch(f, { ...f, parts: copies }) : null;
+      if (diff) failures++;
+      const symbols = f.tree ? f.tree.symbols.length : 0;
+      const instances = f.tree ? f.tree.top.instances.length + f.tree.symbols.reduce((n, s) => n + s.content.instances.length, 0) : 0;
+      const unfolded = !f.tree ? "no tree" : diff ? `DIFFERS: ${diff}` : "yes";
+      console.log(`${name} | ${flat.length} | ${faces} | ${textured} | ${opacity} | ${skipped} | ${f.warnings?.length ?? 0} | ${symbols} | ${instances} | ${unfolded} | ${note}`);
     } catch (e) {
       console.log(`${name} | refused: ${e instanceof Error ? e.message : String(e)}`);
     }
