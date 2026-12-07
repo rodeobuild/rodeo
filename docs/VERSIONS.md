@@ -46,7 +46,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [IGES](#iges-igs-iges) | 4 | 1 ✅ 3 🟡❔ | 1 🟡❔ |
 | [Parasolid](#parasolid-x_t-x_b) | 1 | 1 🟡❔ | ⬜ |
 | [ACIS](#acis-sat-sab) | 3 | 3 🟡❔ | ⬜ |
-| [JT](#jt-jt) | 3 | 1 🟡❔ | ⬜ |
+| [JT](#jt-jt) | 3 | 3 🟡❔ | ⬜ |
 | [My Virtual Rig](#my-virtual-rig-mvr) | 3 | 3 🟡❔ | 1 🟡❔ |
 | [GDTF](#gdtf-gdtf) | 3 | 3 🟡❔ | ⬜ |
 | [ESRI Shapefile](#esri-shapefile-shp) | 1 | 1 ✅ | 1 🟡❔ |
@@ -450,7 +450,7 @@ Checked without the program by: OpenCascade reads it back.
 |---|---|---|:-:|:-:|---|---|
 | JT 8 | Version 8.0 / 8.1 in the 80-byte header |  | 🟡 | ⬜ |  | three public 8.0 and 8.1 files read: the scene graph with its transforms, names, colours and units, and tri-strip shapes plain or packed (bitlength, Huffman, arithmetic); B-rep, PMI and line sets left out |
 | JT 9 | Version 9.5 in the 80-byte header |  | 🟡 | ⬜ |  | the scene graph reads and the tri-strip shapes of the topologically compressed rep decode to positions and faces: example_block matches the 8.1 block (12 triangles, same box); the plate's parts are closed with the 8.0 boxes; normals, colours and texture coordinates are not read. JT 9 files are not exported |
-| JT 10 | Version 10.x in the 80-byte header |  | ⬜ | ⬜ |  | segments in XZ (LZMA2) read and the scene graph reads, but the topologically compressed shapes are not decoded yet: no geometry |
+| JT 10 | Version 10.x in the 80-byte header |  | 🟡 | ⬜ |  | segments in XZ (LZMA2) read, the scene graph reads, and the tri-strip shapes of the topologically compressed rep decode to positions and faces: the public example block gives the 8.1 block's 12 triangles and box; normals, colours and texture coordinates are not read; a segment of an unknown type is skipped. JT 10 files are not exported |
 
 ### My Virtual Rig (.mvr)
 

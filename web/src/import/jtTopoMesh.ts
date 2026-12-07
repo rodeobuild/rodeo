@@ -6,7 +6,8 @@
 // web/public/licences/jtreader-svr2kos2.txt) for the decoder's control flow, which the spec's pseudo-code leaves
 // ambiguous. The JT 9 compressed data packets are the CDP2 framing (I32 value count first, codec byte 0, 1, 3 or 4),
 // read with the JT 9 probability tables (one table, ReadMk2) and the BITLENGTH variants of Decode2.
-// JT 10 (CDP3, move-to-front, the second arithmetic codec) is not read here.
+// JT 10 uses the CDP3 framing (Int32CDP3 in svr2kos2): no chopper shortcut, a move-to-front codec, the BITLENGTH
+// nibble form (Decode3) and the probability table of ReadMk3 with a one-bit escape per entry.
 
 import { CodeTextBits, type CdpSource, type JtPredictor, type ProbEntry, arithmeticSymbols, unpackResiduals } from "./jtCodecs.ts";
 
@@ -14,6 +15,7 @@ const CDP_NULL = 0;
 const CDP_BITLENGTH = 1;
 const CDP_ARITHMETIC = 3;
 const CDP_CHOPPER = 4;
+const CDP_MOVE_TO_FRONT = 5;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Bits and bytes
@@ -110,6 +112,94 @@ export function decodeBitlength2(codeText: Uint8Array, bitLength: number, expect
   return out;
 }
 
+/** The BITLENGTH codec's Decode3 (JT 10): the widths and mean are nibble-coded, the values as Decode2. */
+export function decodeBitlength3(codeText: Uint8Array, bitLength: number, expected: number): number[] {
+  const b = new MsbBits(codeText, bitLength);
+  const nibbler = (): number => {
+    let res = 0;
+    let n = 0;
+    let more: number;
+    do {
+      res |= b.u(4) << (n * 4);
+      more = b.u(1);
+      n++;
+    } while (more !== 0);
+    const sw = n * 4;
+    if (sw < 32) res = (res << (32 - sw)) >> (32 - sw);
+    return res;
+  };
+  const out: number[] = [];
+  if (b.u(1) === 0) {
+    const minSymbol = nibbler();
+    const maxSymbol = nibbler();
+    const width = bitFieldWidth(maxSymbol - minSymbol);
+    while (out.length < expected) out.push(b.u(width) + minSymbol);
+  } else {
+    const mean = nibbler();
+    const decr = -8;
+    const incr = 7;
+    let curWidth = 0;
+    for (let i = 0; i < expected; ) {
+      let delta: number;
+      do {
+        delta = b.i(4);
+        curWidth += delta;
+      } while (delta === decr || delta === incr);
+      const run = b.u(4);
+      for (let j = 0; j < run; j++) out.push(b.i(curWidth) + mean);
+      i += run;
+    }
+  }
+  if (b.pos !== bitLength || out.length !== expected) {
+    throw new Error("a JT 10 bitlength codetext did not use all its bits");
+  }
+  return out;
+}
+
+/** The JT 10 probability table (ReadMk3): one table; each entry an escape bit (0, or -2 for out-of-band) and a count. */
+function readMk3(s: CdpSource): { tables: ProbEntry[][]; hasOutOfBand: boolean } {
+  const b = new MsbBits(s.bytes, s.bytes.length * 8);
+  b.pos = s.pos * 8;
+  const count = b.u(16);
+  const occurrenceBits = b.u(6);
+  const valueBits = b.u(7);
+  const minValue = b.i(32);
+  const table: ProbEntry[] = [];
+  let hasOutOfBand = false;
+  for (let j = 0; j < count; j++) {
+    const symbol = b.u(1) === 0 ? 0 : -2;
+    if (symbol === -2) hasOutOfBand = true;
+    const occurrence = b.u(occurrenceBits);
+    const value = b.u(valueBits) + minValue;
+    table.push({ symbol, occurrence, value, nextContext: 0 });
+  }
+  s.pos = Math.ceil(b.pos / 8);
+  return { tables: [table], hasOutOfBand };
+}
+
+/** Move-to-front (svr2kos2's MoveToFront): -1 takes the next value and puts it first, else an entry of the window. */
+export function moveToFront(values: number[], offsets: number[]): number[] {
+  const window: number[] = [];
+  const out: number[] = [];
+  let vi = 0;
+  for (const o of offsets) {
+    if (o === -1) {
+      if (vi >= values.length) throw new Error("a JT move-to-front codec ran out of values");
+      const v = values[vi++];
+      window.unshift(v);
+      if (window.length > 16) window.pop();
+      out.push(v);
+    } else {
+      if (o < 0 || o >= window.length) throw new Error("a JT move-to-front offset outside its window");
+      const v = window[o];
+      window.splice(o, 1);
+      window.unshift(v);
+      out.push(v);
+    }
+  }
+  return out;
+}
+
 /** The JT 9 probability table (ReadMk2): one table, entries with no next context. */
 function readMk2(s: CdpSource): ProbEntry[][] {
   const b = new MsbBits(s.bytes, s.bytes.length * 8);
@@ -130,22 +220,30 @@ function readMk2(s: CdpSource): ProbEntry[][] {
   return [table];
 }
 
-/** One JT 9 compressed data packet of 32-bit integers, as svr2kos2's Int32CDP2.DecodeBytes. */
-export function readCdp9(s: CdpSource): number[] {
+/**
+ * One compressed data packet of 32-bit integers, for JT 9 (svr2kos2's Int32CDP2.DecodeBytes) or JT 10 (Int32CDP3).
+ * The two differ in the codecs allowed, the chopper's shortcut, the probability table, and whether a table's
+ * out-of-band values are always or only when it has them.
+ */
+export function readCdp(s: CdpSource, major: 9 | 10): number[] {
   const valueCount = takeI32(s);
   if (valueCount <= 0) return [];
   const codec = takeU8(s);
-  if (codec !== CDP_NULL && codec !== CDP_BITLENGTH && codec !== CDP_ARITHMETIC && codec !== CDP_CHOPPER) {
-    throw new Error(`the JT 9 codec type ${codec} is not read`);
-  }
+  const allowed = major === 9 ? [CDP_NULL, CDP_BITLENGTH, CDP_ARITHMETIC, CDP_CHOPPER] : [CDP_NULL, CDP_BITLENGTH, CDP_ARITHMETIC, CDP_CHOPPER, CDP_MOVE_TO_FRONT];
+  if (!allowed.includes(codec)) throw new Error(`the JT ${major} codec type ${codec} is not read`);
   if (codec === CDP_CHOPPER) {
     const chopBits = takeU8(s);
-    if (chopBits === 0) return readCdp9(s);
+    if (major === 9 && chopBits === 0) return readCdp(s, major);
     const valueBias = takeI32(s);
     const valueSpanBits = takeU8(s);
-    const msb = readCdp9(s);
-    const lsb = readCdp9(s);
+    const msb = readCdp(s, major);
+    const lsb = readCdp(s, major);
     return msb.map((m, i) => (lsb[i] | (m << (valueSpanBits - chopBits))) + valueBias);
+  }
+  if (codec === CDP_MOVE_TO_FRONT) {
+    const values = readCdp(s, major);
+    const offsets = readCdp(s, major);
+    return moveToFront(values, offsets);
   }
   if (codec === CDP_NULL) {
     const count = Math.trunc(takeI32(s) / 4);
@@ -165,13 +263,21 @@ export function readCdp9(s: CdpSource): number[] {
   let tables: ProbEntry[][] | undefined;
   let oob: number[] = [];
   if (codec === CDP_ARITHMETIC) {
-    tables = readMk2(s);
-    oob = readCdp9(s);
+    if (major === 9) {
+      tables = readMk2(s);
+      oob = readCdp(s, major);
+    } else {
+      const mk3 = readMk3(s);
+      tables = mk3.tables;
+      if (mk3.hasOutOfBand) oob = readCdp(s, major);
+    }
     if (codeTextLength === 0 && oob.length === valueCount) return oob;
   }
   let symbols: number[];
   if (codec === CDP_BITLENGTH) {
-    symbols = decodeBitlength2(codeText, codeTextLength, valueCount);
+    symbols = major === 9
+      ? decodeBitlength2(codeText, codeTextLength, valueCount)
+      : decodeBitlength3(codeText, codeTextLength, valueCount);
   } else {
     symbols = arithmeticSymbols(tables as ProbEntry[][], new CodeTextBits(codeText, codeTextLength), oob, valueCount, valueCount);
   }
@@ -179,9 +285,18 @@ export function readCdp9(s: CdpSource): number[] {
   return symbols;
 }
 
-/** A list of values as the reference reads them with a predictor (Int32CDP.ReadVecI32 for JT 9). */
+/** A list of values as the reference reads them with a predictor (Int32CDP.ReadVecI32). */
+export function readVec(s: CdpSource, predictor: JtPredictor, major: 9 | 10): number[] {
+  return unpackResiduals(readCdp(s, major), predictor);
+}
+
+/** JT 9 packets (the names the checks use). */
+export function readCdp9(s: CdpSource): number[] {
+  return readCdp(s, 9);
+}
+
 export function readVec9(s: CdpSource, predictor: JtPredictor): number[] {
-  return unpackResiduals(readCdp9(s), predictor);
+  return readVec(s, predictor, 9);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -653,31 +768,46 @@ function readUniform(s: CdpSource): { min: number; max: number; bits: number } {
   return { min, max, bits };
 }
 
-/** The coordinate array of the vertex records (ReadV9): x, y, z per vertex, flattened. */
-function readCoordinates9(s: CdpSource): number[] {
+/** The coordinate array of the vertex records: x, y, z per vertex, flattened (ReadV9 for JT 9, ReadV10 for JT 10). */
+function readCoordinates(s: CdpSource, major: 9 | 10): number[] {
   const unique = takeI32(s);
-  const components = takeU8(s);
+  takeU8(s); // the number of components
   const q = [readUniform(s), readUniform(s), readUniform(s)];
-  void components;
   const bits = q[0].bits;
   if (q[1].bits !== bits || q[2].bits !== bits) throw new Error("a JT topology with a quantiser of different bits per axis");
   let axes: number[][];
   if (bits === 0) {
-    // Unquantised: each component is its exponents and mantissae, an IEEE float rebuilt from them.
     axes = [];
-    for (let c = 0; c < 3; c++) {
-      const exps = readVec9(s, "lag1");
-      const mants = readVec9(s, "lag1");
-      const dv = new DataView(new ArrayBuffer(4));
-      axes.push(
-        exps.map((e, j) => {
-          dv.setInt32(0, ((e << 23) | mants[j]) | 0, true);
-          return dv.getFloat32(0, true);
-        }),
-      );
+    if (major === 9) {
+      // Unquantised, JT 9: each component is its exponents and mantissae, an IEEE float rebuilt from them.
+      for (let c = 0; c < 3; c++) {
+        const exps = readVec(s, "lag1", 9);
+        const mants = readVec(s, "lag1", 9);
+        const dv = new DataView(new ArrayBuffer(4));
+        axes.push(
+          exps.map((e, j) => {
+            dv.setInt32(0, ((e << 23) | mants[j]) | 0, true);
+            return dv.getFloat32(0, true);
+          }),
+        );
+      }
+    } else {
+      // Unquantised, JT 10: each component is a list of 32-bit patterns, read as floats.
+      for (let c = 0; c < 3; c++) {
+        const words = readVec(s, "lag1", 10);
+        const dv = new DataView(new ArrayBuffer(4));
+        axes.push(
+          words.map((w) => {
+            dv.setInt32(0, w | 0, true);
+            return dv.getFloat32(0, true);
+          }),
+        );
+      }
     }
   } else {
-    axes = [0, 1, 2].map((c) => readVec9(s, "lag1").map((code) => dequantizeCode(code >>> 0, q[c].min, q[c].max, bits)));
+    axes = [0, 1, 2].map((c) =>
+      readVec(s, "lag1", major).map((code) => dequantizeCode(code >>> 0, q[c].min, q[c].max, bits)),
+    );
   }
   if (axes[0].length !== unique || axes[1].length !== unique || axes[2].length !== unique) {
     throw new Error("a JT topology whose coordinate count is not its stated one");
@@ -694,22 +824,22 @@ function takeU32(s: CdpSource): number {
   return v;
 }
 
-/** The rep of a JT 9 topologically compressed Tri-Strip LOD, from the position after its version (Figure 89). */
-export function readTopoRep9(s: CdpSource): { polygons: number[][]; positions: number[] } {
+/** The rep of a topologically compressed Tri-Strip LOD, from the position after its version (Figure 89). */
+export function readTopoRep(s: CdpSource, major: 9 | 10): { polygons: number[][]; positions: number[] } {
   const degrees: number[][] = [];
-  for (let c = 0; c < 8; c++) degrees.push(readVec9(s, "null"));
-  const valences = readVec9(s, "null");
-  const groups = readVec9(s, "null");
-  const flags = readVec9(s, "lag1");
+  for (let c = 0; c < 8; c++) degrees.push(readVec(s, "null", major));
+  const valences = readVec(s, "null", major);
+  const groups = readVec(s, "null", major);
+  const flags = readVec(s, "lag1", major);
   const masks30: number[][] = [];
-  for (let c = 0; c < 8; c++) masks30.push(readVec9(s, "null"));
-  const masks30Next = readVec9(s, "null");
-  const masks4 = readVec9(s, "null");
+  for (let c = 0; c < 8; c++) masks30.push(readVec(s, "null", major));
+  const masks30Next = readVec(s, "null", major);
+  const masks4 = major === 9 ? readVec(s, "null", major) : [];
   const nHigh = takeI32(s);
   const highMasks: number[] = [];
   for (let i = 0; i < nHigh; i++) highMasks.push(takeU32(s));
-  const splitFaces = readVec9(s, "lag1");
-  const splitPositions = readVec9(s, "null");
+  const splitFaces = readVec(s, "lag1", major);
+  const splitPositions = readVec(s, "null", major);
   takeU32(s); // the composite hash of the topology (Annex C), not checked here
   // The vertex records: bindings, the quantisation parameters of the other attributes, then the coordinates.
   const bindings = readU64(s);
@@ -718,7 +848,7 @@ export function readTopoRep9(s: CdpSource): { polygons: number[][]; positions: n
   if (numTopologicalVertices <= 0) throw new Error("a JT topology with no topological vertices");
   takeI32(s); // the number of vertex attributes
   if (((bindings >> 1n) & 7n) === 0n) throw new Error("a JT topology with no vertex coordinates");
-  const positions = readCoordinates9(s);
+  const positions = readCoordinates(s, major);
   const { rings, vertexCount } = decodeTopology({
     degrees,
     valences,
@@ -743,19 +873,35 @@ function readU64(s: CdpSource): bigint {
   return (hi << 32n) | lo;
 }
 
+/** The rep of JT 9 (kept for the checks): from the position after its version. */
+export function readTopoRep9(s: CdpSource): { polygons: number[][]; positions: number[] } {
+  return readTopoRep(s, 9);
+}
+
 /**
- * The triangles of a JT 9.x Tri-Strip Set Shape LOD whose mesh is topologically compressed, as flat x, y, z per
- * triangle, in the shape's own coordinates. Polygons are fanned into triangles.
+ * The triangles of a JT 9 or JT 10 Tri-Strip Set Shape LOD whose mesh is topologically compressed, as flat x, y, z
+ * per triangle, in the shape's own coordinates. Polygons are fanned into triangles. The headers differ by version:
+ * JT 10 has one-byte versions, a header block (length, type GUID, base type, object id) after the vertex bindings.
  */
-export function readTopoMesh9(data: Uint8Array): number[][] {
+export function readTopoMesh(data: Uint8Array, major: 9 | 10): number[][] {
   const s: CdpSource = { bytes: data, pos: 0 };
-  s.pos += 2; // the base shape LOD's version (I16 in JT 9)
-  s.pos += 2; // the vertex shape LOD's version
-  readU64(s); // its vertex bindings
-  s.pos += 2; // the topo LOD's version
+  if (major === 9) {
+    s.pos += 2; // the base shape LOD's version (I16 in JT 9)
+    s.pos += 2; // the vertex shape LOD's version
+    readU64(s); // its vertex bindings
+  } else {
+    s.pos += 1; // the base shape LOD's version (U8 in JT 10)
+    s.pos += 1; // the vertex shape LOD's version
+    readU64(s);
+    takeI32(s); // the header's length
+    s.pos += 16; // the header's type GUID
+    s.pos += 1; // its base type
+    takeI32(s); // its object id
+  }
+  s.pos += major === 9 ? 2 : 1; // the topo LOD's version
   takeU32(s); // the vertex records' object id
-  s.pos += 2; // the topologically compressed LOD's version number
-  const { polygons, positions } = readTopoRep9(s);
+  s.pos += major === 9 ? 2 : 1; // the topologically compressed LOD's version number
+  const { polygons, positions } = readTopoRep(s, major);
   const triangles: number[][] = [];
   for (const ring of polygons) {
     for (const v of ring) {
@@ -768,4 +914,9 @@ export function readTopoMesh9(data: Uint8Array): number[][] {
     }
   }
   return triangles;
+}
+
+/** JT 9 (kept for the checks and the 9.5 path). */
+export function readTopoMesh9(data: Uint8Array): number[][] {
+  return readTopoMesh(data, 9);
 }

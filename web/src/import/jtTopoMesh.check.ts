@@ -4,7 +4,7 @@
 // The public files are proved separately (see docs/formats/jt.md): the 9.5 example block gives the 8.1 block's 12
 // triangles and box, and the plate's three parts give the 8.0 twin's boxes.
 
-import { bitFieldWidth, decodeBitlength2, decodeTopology, dequantizeCode, readCdp9, type TopoStreams } from "./jtTopoMesh.ts";
+import { bitFieldWidth, decodeBitlength2, decodeBitlength3, decodeTopology, dequantizeCode, moveToFront, readCdp, readCdp9, type TopoStreams } from "./jtTopoMesh.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -136,6 +136,37 @@ check(throwsWith(() => decodeTopology({ ...triangle, valences: [3, 3] }), "ran o
   "mesh: a second valence with no degrees is refused");
 check(throwsWith(() => decodeTopology({ ...triangle, masks30: [[0, 0], [], [], [], [], [], [], []] }), "attribute-mask"),
   "mesh: a mask stream one short is refused (every symbol must be used)");
+
+// --- JT 10: the BITLENGTH nibble form (Decode3), move-to-front and the CDP3 framing ----------------------------------
+
+// Fixed: flag 0; min as nibbles: 1 ("0001" then no more bit "0"); max as nibbles: 4 ("0100" "0"); width of 3 is two
+// bits; values "00", "01", "10" plus 1 give 1, 2, 3. Bits: 1 + 5 + 5 + 6 = 17.
+const nibFixed = "0" + "0001" + "0" + "0100" + "0" + "00" + "01" + "10";
+check(nibFixed.length === 17, "BITLENGTH nibbles fixed: the hand-built codetext is 17 bits");
+const nibFixedOut = decodeBitlength3(bitsToBytes(nibFixed), 17, 3);
+check(JSON.stringify(nibFixedOut) === "[1,2,3]", `BITLENGTH nibbles fixed: values 1, 2, 3 (got ${JSON.stringify(nibFixedOut)})`);
+
+// Variable: flag 1; mean 2 as one nibble ("0010" "0"); delta 2 in 4 bits ("0010"); run 3 in 4 bits ("0011"); values
+// "01", "10", "00" at width 2 plus 2: 3, 0, 2. Bits: 1 + 5 + 4 + 4 + 6 = 20.
+const nibVar = "1" + "0010" + "0" + "0010" + "0011" + "01" + "10" + "00";
+check(nibVar.length === 20, "BITLENGTH nibbles variable: the hand-built codetext is 20 bits");
+const nibVarOut = decodeBitlength3(bitsToBytes(nibVar), 20, 3);
+check(JSON.stringify(nibVarOut) === "[3,0,2]", `BITLENGTH nibbles variable: values 3, 0, 2 (got ${JSON.stringify(nibVarOut)})`);
+
+// Move-to-front: values 7, 9; offsets -1, -1 (take 7, then 9, window 9 7), 1 (7 comes forward), 0 (7 again).
+check(JSON.stringify(moveToFront([7, 9], [-1, -1, 1, 0])) === "[7,9,7,7]", "move-to-front: window 9,7 then 7 forward gives 7, 9, 7, 7");
+check(throwsWith(() => moveToFront([7], [-1, 3]), "outside its window"), "move-to-front: an offset past the window is refused");
+
+// A CDP3 packet, JT 10 framing: 3 values, codec 5 (move-to-front) of a NULL-coded value list and offsets.
+const mtfValues = new Bytes().i32(2).u8(0).i32(8).i32(7).i32(9).bytes();
+const mtfOffsets = new Bytes().i32(4).u8(0).i32(16).i32(-1).i32(-1).i32(1).i32(0).bytes();
+const mtfPacket = new Bytes().i32(4).u8(5).raw(mtfValues).raw(mtfOffsets).bytes();
+const mtfOut = readCdp({ bytes: mtfPacket, pos: 0 }, 10);
+check(JSON.stringify(mtfOut) === "[7,9,7,7]", `CDP3 move-to-front packet: 7, 9, 7, 7 (got ${JSON.stringify(mtfOut)})`);
+
+// JT 9 keeps refusing move-to-front; JT 10 refuses the illegal codec 2.
+check(throwsWith(() => readCdp({ bytes: new Bytes().i32(1).u8(5).bytes(), pos: 0 }, 9), "is not read"), "CDP2: move-to-front is not a JT 9 codec");
+check(throwsWith(() => readCdp({ bytes: new Bytes().i32(1).u8(2).bytes(), pos: 0 }, 10), "is not read"), "CDP3: codec 2 is refused");
 
 console.log(failures === 0 ? "all JT topology checks passed" : `${failures} JT topology check(s) failed`);
 if (failures > 0) process.exitCode = 1;
