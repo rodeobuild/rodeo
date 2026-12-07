@@ -1701,7 +1701,8 @@ function readObject(
   // an entity this reader does not draw comes back with no codes; a proxy with a graphic draws it instead
   // a proxy's graphic draws it, each shape an entity of its own on the proxy's layer and in its space, for
   // classes this reader does not draw (a WIPEOUT's or an IMAGE's graphic is its fill or picture, not an outline)
-  const proxy = graphic && body !== null && body.pairs.length === 0 && proxyClassDrawn(name) ? proxyGraphic(graphic) : null;
+  // a solid or surface with ACIS data is drawn from that data (its proxy graphic is only an outline of it), so the graphic is used only without data
+  const proxy = graphic && body !== null && body.pairs.length === 0 && body.data === undefined && proxyClassDrawn(name) ? proxyGraphic(graphic) : null;
   if (proxy?.refused) {
     db.unreadable[name || `type ${type}`] = (db.unreadable[name || `type ${type}`] ?? 0) + 1;
     return;
@@ -2390,6 +2391,9 @@ function thicknessPairs(t: number): Pair[] {
   return t !== 0 ? [pair(39, t)] : [];
 }
 
+/** The surface classes (ACadSharp's PlaneSurface, ExtrudedSurface and the rest), which hold ACIS data as solids do. */
+const SURFACE_CLASSES = new Set(["SURFACE", "PLANESURFACE", "EXTRUDEDSURFACE", "LOFTEDSURFACE", "REVOLVEDSURFACE", "SWEPTSURFACE", "NURBSURFACE"]);
+
 /**
  * The entity-specific part of an entity, as the DXF group codes import/dxf.ts reads. Types it has
  * no drawing for come back with no codes, so the walk counts them as skipped; markers (BLOCK, ENDBLK,
@@ -2565,6 +2569,8 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
       if (className === "WIPEOUT") return wipeoutEntity(c);
       if (className === "IMAGE") return imageEntity(c);
       if (className === "LIGHT") return lightEntity(c);
+      // a surface's modeler geometry starts as a solid's does; its isolines and sweep fields come after it and are not read
+      if (SURFACE_CLASSES.has(className)) return modelerEntity(c, className);
       if (className === "SECTIONOBJECT") return sectionObjectEntity(c);
       if (UNDERLAY_CLASSES.has(className)) return underlayEntity(c, className);
       return { type: name || "UNKNOWN", pairs: [] };

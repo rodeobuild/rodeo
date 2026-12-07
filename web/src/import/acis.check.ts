@@ -585,6 +585,19 @@ function splineText(mm: number): string {
   check(parseAcisReport(new TextEncoder().encode(splineText(1))).mmPerUnit === 1 && parseAcisReport(new TextEncoder().encode(metres)).mmPerUnit === 1000, `scale: the header's mm per unit is reported`);
 }
 
+// a non-rational spline (`nubs`, as LibreDWG's Surface.dxf writes its loft): no "both" after the degrees and no weights
+{
+  const text = splineText(1)
+    .replace("exactsur full nurbs 1 1 both open open none none 2 2 0 1 1 1 0 1 1 1 0 0 0 1 10 0 0 1 0 20 0 1 10 20 5 1", "exactsur full nubs 1 1 open open none none 2 2 0 1 1 1 0 1 1 1 0 0 0 10 0 0 0 20 0 10 20 5");
+  check(text.includes("full nubs 1 1 open"), "nubs: the built text has the non-rational form");
+  const s = parseAcisReport(new TextEncoder().encode(text)).bodies[0]?.shells[0]?.faces[0]?.surface;
+  const expect: V3[] = [[0, 0, 0], [0, 20, 0], [10, 0, 0], [10, 20, 5]];
+  check(s?.kind === "nurbs" && s.weights === null && s.points.every((p, i) => dist(p, expect[i]) < 1e-12), `nubs: a non-rational spline reads with no weights and its four points (${s?.kind})`);
+  // a closed form is still refused, as for a rational one
+  const closed = parseAcisReport(new TextEncoder().encode(text.replace("nubs 1 1 open open", "nubs 1 1 closed open"))).bodies[0]?.shells[0]?.faces[0]?.surface;
+  check(closed?.kind === "unknown", `nubs: a closed one is not read (${closed?.kind})`);
+}
+
 // ---- the SAT files of version-samples/sat (SAT_SAMPLES): each body's topology and geometry ------------------
 
 /** A body read from a public SAT or SAB file, summarized; the bodies a file has that cannot be read are listed, not failed. */

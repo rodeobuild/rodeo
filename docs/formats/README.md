@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4433 parts: 671 ✅, 2707 🟡, 393 🟠, 662 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4433 parts: 671 ✅, 2708 🟡, 393 🟠, 661 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -82,7 +82,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 117 | 4 | 96 | 1 | 16 | 3% | 85% | 2026-12-07 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 117 | 4 | 97 | 1 | 15 | 3% | 86% | 2026-12-07 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 90 | 0 | 76 | 3 | 11 | 0% | 84% | 2026-12-07 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 86 | 1 | 74 | 2 | 9 | 1% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
 | [ACIS (.sat, .sab)](sat.md) | 57 | 0 | 39 | 5 | 13 | 0% | 68% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |

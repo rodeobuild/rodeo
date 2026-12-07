@@ -1277,8 +1277,11 @@ function blocksOf(list: readonly Entry[]): { blocks: Map<string, Block>; xrefs: 
   return { blocks, xrefs };
 }
 
-/** The entities whose shape is ACIS data: solids, regions and bodies. */
-export const ACIS_TYPES = new Set(["3DSOLID", "REGION", "BODY"]);
+/**
+ * The entities whose shape is ACIS data: solids, regions and bodies, and the surfaces, which hold the same
+ * modeler geometry (their isolines and sweep or extrude parameters sit beside it, and are not read).
+ */
+export const ACIS_TYPES = new Set(["3DSOLID", "REGION", "BODY", "SURFACE", "PLANESURFACE", "EXTRUDEDSURFACE", "LOFTEDSURFACE", "REVOLVEDSURFACE", "SWEPTSURFACE", "NURBSURFACE"]);
 
 /** A VIEW table entry: its height, width, centre, direction and target (groups 40, 41, 10, 20, 11 to 31, 12 to 32), lens, twist and mode. */
 function viewOf(e: Entry, name: string): DxfView {
@@ -1999,6 +2002,13 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     case "3DSOLID":
     case "REGION":
     case "BODY":
+    case "SURFACE":
+    case "PLANESURFACE":
+    case "EXTRUDEDSURFACE":
+    case "LOFTEDSURFACE":
+    case "REVOLVEDSURFACE":
+    case "SWEPTSURFACE":
+    case "NURBSURFACE":
       // its ACIS data is in world coordinates, so only the inserts place it; one with none cannot be drawn
       if (e.data) w.solids.push({ type: e.type, layer, style, m3: place.m3, data: e.data });
       else skip(w, e.type);

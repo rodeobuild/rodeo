@@ -171,6 +171,7 @@ export const RELEASES: readonly Release[] = [
 - Archicad projects bring each element's classification into Object Info.
 - Big Revit projects whose levels are read from the file open faster: the levels of a 34 MB project took 27 seconds and now take 4.
 - Revit walls come in with the openings cut in them in Revit, such as an opening with no door, and the note counts the doors in walls that come in as meshes, which have no hole cut.
+- DWG and DXF surfaces (planar, extruded, lofted, revolved and swept) come in as meshes, as 3D solids do, smooth lofted faces included.
 - SVG files bring in their style sheets' descendant and child rules (such as "g .wall" or "g > rect"), and shapes cut by a rectangular clip path come in cut to it.
 - SVG gradients of a single colour keep their see-through colour on import.
 - Export IFC gives windows their frame depth and width, and single swing doors and casement windows their panel and how they open, as Vectorworks' own IFC export writes them.

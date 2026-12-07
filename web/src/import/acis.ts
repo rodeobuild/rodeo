@@ -454,6 +454,43 @@ class Fields {
     while (this.rec.values[this.at]?.kind === "int") this.at++;
   }
 
+  /** Skips the whole numbers before the next value, as skipInts, and gives the last of them (undefined when there were none). */
+  skipIntsLast(): number | undefined {
+    let last: number | undefined;
+    for (let v = this.rec.values[this.at]; v?.kind === "int"; v = this.rec.values[++this.at]) last = v.value;
+    return last;
+  }
+
+  /**
+   * The next value as a word, consumed. SAB writes some of SAT's words as whole numbers: 0 is taken as
+   * `zero` (the word SAT writes for it, settled on one twin, see approximationHead), and any other number
+   * as "#n", which matches no word, so the caller refuses what it can't read. Undefined, and nothing
+   * consumed, when the next value is neither.
+   */
+  wordOrEnum(zero: string): string | undefined {
+    const v = this.rec.values[this.at];
+    if (v?.kind === "word") {
+      this.at++;
+      return v.value;
+    }
+    if (this.form === "sab" && v?.kind === "int") {
+      this.at++;
+      return v.value === 0 ? zero : `#${v.value}`;
+    }
+    return undefined;
+  }
+
+  /** The next value when it is a word, not consumed. */
+  peekWord(): string | undefined {
+    const v = this.rec.values[this.at];
+    return v?.kind === "word" ? v.value : undefined;
+  }
+
+  /** True when the record was read from SAB binary. */
+  get binary(): boolean {
+    return this.form === "sab";
+  }
+
   ptr(): number {
     const v = this.take();
     if (v.kind !== "ptr") throw this.wrong("a pointer", v);
@@ -573,13 +610,18 @@ interface CurveApproximation {
 
 /**
  * The head of a subtype block, `{ name full nurbs|nubs`, where a number may sit before `full`: true for a
- * rational approximation, false for a non-rational one, null when the block has none in full.
+ * rational approximation, false for a non-rational one, null when the block has none in full. SAB writes
+ * the level as a number, not a word: on LibreDWG's `Surface.dwg`, whose DXF twin `Surface.dxf` writes the
+ * loft's faces `exactsur full nubs 3 3 open open none none`, the DWG's SAB has `exactsur 0 nubs 3 3 0 0 0 0`.
+ * So 0 is `full` (and `open` and `none` below); the other numbers are not settled and are not read.
  */
 function approximationHead(f: Fields): boolean | null {
   if (!f.openBrace()) return null;
   if (f.word() === undefined) return null;
-  f.skipInts();
-  if (f.word() !== "full") return null;
+  const last = f.skipIntsLast();
+  // SAT's word, or SAB's number before the form (the count some versions write may come before it)
+  const level = f.peekWord() === "full" ? f.word() : f.binary && last === 0 ? "full" : undefined;
+  if (level !== "full") return null;
   const form = f.word();
   if (form !== "nurbs" && form !== "nubs") return null;
   return form === "nurbs";
@@ -610,7 +652,8 @@ function readKnotVector(f: Fields, distinct: number, degree: number): { knots: n
 
 /**
  * A surface's exact B-spline in full, written `{ exactsur full nurbs 2 3 both open open none none 2 2`
- * then the knot pairs of each direction and the control points. Only an open surface with no singularity
+ * (a non-rational one `nubs 3 3 open open none none 4 4`, with no "both" and no weights) then the knot
+ * pairs of each direction and the control points. Only an open surface with no singularity
  * is read; a closed or singular one, and any block that is not a full B-spline, returns null.
  */
 function readSurfaceApproximation(f: Fields): SurfaceApproximation | null {
@@ -618,11 +661,12 @@ function readSurfaceApproximation(f: Fields): SurfaceApproximation | null {
   if (rational === null) return null;
   const degreeU = f.int();
   const degreeV = f.int();
-  f.word(); // the closure (both, or none): the forms decide what is read
-  const formU = f.word();
-  const formV = f.word();
-  const singU = f.word();
-  const singV = f.word();
+  // which directions are rational ("both"), written for a rational surface only: `nubs 3 3 open open none none`
+  if (rational) f.word();
+  const formU = f.wordOrEnum("open");
+  const formV = f.wordOrEnum("open");
+  const singU = f.wordOrEnum("none");
+  const singV = f.wordOrEnum("none");
   if (formU !== "open" || formV !== "open" || singU !== "none" || singV !== "none") return null;
   const distinctU = f.int();
   const distinctV = f.int();
@@ -654,7 +698,7 @@ function readCurveApproximation(f: Fields): CurveApproximation | null {
   const rational = approximationHead(f);
   if (rational === null) return null;
   const degree = f.int();
-  if (f.word() !== "open") return null;
+  if (f.wordOrEnum("open") !== "open") return null;
   const distinct = f.int();
   const k = readKnotVector(f, distinct, degree);
   const points: V3[] = [];

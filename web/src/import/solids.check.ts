@@ -10,7 +10,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { boxText, placed } from "./acis.fixture.ts";
 import { parseDwg } from "./dwg.ts";
-import { parseDxf, type DxfMesh } from "./dxf.ts";
+import { ACIS_TYPES, parseDxf, type DxfMesh } from "./dxf.ts";
 import { loadOcct, type Occt } from "./occt.ts";
 import { meshSolids } from "./solids.ts";
 
@@ -125,10 +125,10 @@ if (samples) {
     const t0 = performance.now();
     const m = await meshSolids(d, () => Promise.resolve(occt));
     const ms = performance.now() - t0;
-    const lost = ["3DSOLID", "REGION", "BODY"].reduce((n, type) => n + (m.skipped[type] ?? 0) - (d.skipped[type] ?? 0), 0);
+    const lost = [...ACIS_TYPES].reduce((n, type) => n + (m.skipped[type] ?? 0) - (d.skipped[type] ?? 0), 0);
     const triangles = m.meshes.slice(d.meshes.length).reduce((n, mesh) => n + mesh.faces.length, 0);
     total += d.solids.length;
-    check(lost === 0 && m.meshes.length - d.meshes.length === d.solids.length, `${name}: all ${d.solids.length} solids, regions and bodies mesh (${triangles} triangles, ${lost} skipped, ${Math.round(ms)} ms)`);
+    check(lost === 0 && m.meshes.length - d.meshes.length === d.solids.length, `${name}: all ${d.solids.length} solids, regions, bodies and surfaces mesh (${triangles} triangles, ${lost} skipped, ${Math.round(ms)} ms)`);
   }
   check(total > 0, `${total} solids, regions and bodies of the sample files meshed`);
 }
