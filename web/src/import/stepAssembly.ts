@@ -103,6 +103,8 @@ export interface PlacedSolid {
   readonly faces?: readonly TessFace[];
   /** a B-rep solid's extreme vertices (stepLayers.ts `extremesOfShape`), placed in the top frame, in millimetres */
   readonly extremes?: readonly (readonly [number, number, number])[];
+  /** a B-rep solid's STEP entity type (MANIFOLD_SOLID_BREP, SHELL_BASED_SURFACE_MODEL, ...), as occt names the part it meshes */
+  readonly type?: string;
 }
 
 /** An assembly's solids as they sit in the top frame, and how many tessellated bodies were left out as copies of a B-rep solid. */
@@ -246,7 +248,7 @@ export function placedSolidsOf(layers: StepLayers): PlacedFile | null {
       const b = boxOfShape(layers, item);
       if (b) {
         const extremes = extremesOfShape(layers, item).map((q) => [0, 1, 2].map((i) => [0, 1, 2].reduce((sum, k) => sum + (at.r[3 * i + k] as number) * (q[k] as number), 0) + (at.t[i] as number)) as [number, number, number]);
-        out.push({ box: placedBox(b, at), shape: item, layer: layerOfShape.get(item) ?? null, kind: "brep", definition: here.definition, product: here.product, path: here.path, extremes });
+        out.push({ box: placedBox(b, at), shape: item, layer: layerOfShape.get(item) ?? null, kind: "brep", definition: here.definition, product: here.product, path: here.path, extremes, type: it.type });
       }
     }
   };

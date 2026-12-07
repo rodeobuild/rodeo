@@ -21,7 +21,7 @@ import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } fro
 import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
 import { textShapesOf, wireOfBytes, type IgesWire } from "./igesWire.ts";
 import { srgbEncode, styledColours } from "./stepColours.ts";
-import { splitStepBytes, withoutFaceUsages } from "./stepSplit.ts";
+import { splitStepWithShapes, withoutFaceUsages, type ProductShapes } from "./stepSplit.ts";
 import { boxOfPositions, layerOfMesh, layersOfStep, type Box as Box2, type StepLayers } from "./stepLayers.ts";
 import { layerOfPlacedBox, placedHitOf, placedOnOf, placedSolidsOf, type PlacedFile, type PlacedSolid } from "./stepAssembly.ts";
 import { graphicalPmiOf, graphicalPmiSurfacesOf, pmiKeyOf, pmiSetsOf, type PmiLine, type PmiSets, type PmiSurface } from "./stepPmi.ts";
@@ -58,7 +58,14 @@ export interface ReadOptions {
 export async function readStep(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
   const text = stepTextBytes(bytes);
   // the usages OpenCascade refuses are left out of the text it reads (stepSplit.ts); the header and the schema note are the file's own
-  const file = await readShapes("STEP", pieces(withoutFaceUsages(text), options.batch ?? BATCH_BYTES), (occt, b, p) => occt.ReadStepFile(b, p), load, options.progress);
+  const body = withoutFaceUsages(text);
+  const batch = options.batch ?? BATCH_BYTES;
+  // a batched read names and groups its solids as the whole read does, from the whole file's product shapes, which the
+  // split reads from the same parse (splitStepWithShapes)
+  const split = body.length > batch ? splitStepWithShapes(body, batch) : null;
+  const all = split?.batches ?? [body];
+  const shapes = split && all.length > 1 ? split.shapes : null;
+  const file = await readShapes("STEP", all, (occt, b, p) => occt.ReadStepFile(b, p), load, options.progress, null, shapes);
   // the import says which application protocol the file's header names, so a model that reads oddly can be traced to it
   const said = schemaNote(text);
   return said ? { ...file, warnings: [...(file.warnings ?? []), said] } : file;
@@ -237,11 +244,6 @@ function unitScaled(r: OcctResult, bytes: Uint8Array, said: (c: UnitCorrection) 
   return r;
 }
 
-/** The file as the pieces to read: the file itself, or a big STEP file's batches (each as bytes). */
-function pieces(bytes: Uint8Array, batch: number): Uint8Array[] {
-  if (bytes.length <= batch) return [bytes];
-  return splitStepBytes(bytes, batch) ?? [bytes];
-}
 
 /** A STEP piece's text that may hold more than B-rep solids and layers: tessellated geometry, PMI or its values. */
 const STEP_MORE = /TESSELLATED|TRIANGULATED|COORDINATES_LIST|PRESENTATION_LAYER_ASSIGNMENT|ANNOTATION_|PROPERTY_DEFINITION|GEOMETRIC_TOLERANCE|DIMENSIONAL_SIZE|POLYLINE|CAMERA_MODEL_D3/;
@@ -259,17 +261,30 @@ interface Walk {
   levelOf: ((name: string, box: { lo: readonly number[]; hi: readonly number[] }) => number | undefined) | null;
   /** an IGES file's level names (its 406 form 3 definitions), by level number */
   levelNames: ReadonlyMap<number, string>;
+  /** a batched STEP file's product groupings, from the whole file (splitStepWithShapes); null for a whole read or another format */
+  shapes: ProductShapes | null;
 }
 
 type Rgb = NonNullable<MeshPart["color"]>;
+
+/** The names occt gives a shape by its type, as a whole read names a part (SOLID, SHELL, COMPOUND). */
+const SHAPE_TYPE_NAMES = new Set(["SOLID", "SHELL", "COMPOUND"]);
+
+/** The name a whole read gives a solid of a product with several shape representations, by its STEP entity type (occt's shape type). */
+const SHAPE_NAME = new Map<string, string>([
+  ["MANIFOLD_SOLID_BREP", "SOLID"],
+  ["BREP_WITH_VOIDS", "SOLID"],
+  ["FACETED_BREP", "SOLID"],
+  ["SHELL_BASED_SURFACE_MODEL", "SHELL"],
+]);
 
 /**
  * The file's pieces read and made into one tree of parts. occt throws, rather than saying so, on bytes it can't
  * read: that is the same refusal for a file, and for a batch it is counted as left out.
  */
-async function readShapes(format: string, all: readonly Uint8Array[], read: (occt: Occt, bytes: Uint8Array, p: OcctParams) => OcctResult, load: OcctLoader, progress?: (text: string) => void, levels: IgesLevels | null = null): Promise<MeshFile> {
+async function readShapes(format: string, all: readonly Uint8Array[], read: (occt: Occt, bytes: Uint8Array, p: OcctParams) => OcctResult, load: OcctLoader, progress?: (text: string) => void, levels: IgesLevels | null = null, shapes: ProductShapes | null = null): Promise<MeshFile> {
   const refusal = new Error(`no shapes could be read from this ${format} file`);
-  const walk: Walk = { meshes: [], skipped: {}, layers: null, placed: null, products: null, levelOf: levels ? (name, box) => levelOfPart(levels.list, levels.unitMm, name, box) : null, levelNames: levels?.names ?? new Map() };
+  const walk: Walk = { meshes: [], skipped: {}, layers: null, placed: null, products: null, levelOf: levels ? (name, box) => levelOfPart(levels.list, levels.unitMm, name, box) : null, levelNames: levels?.names ?? new Map(), shapes };
   const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
   // every product's PMI sets of the file, by batch: a set no part of the tree holds is counted as left out below
   const allPmiSets: PmiSets[] = [];
@@ -301,7 +316,8 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
     // text (stepLayers.ts, stepTessellated.ts, stepPmi.ts). Only a piece that holds them reads its entities (a parse)
     const text = format === "STEP" ? new TextDecoder("latin1").decode(bytes) : "";
     const more = format === "STEP" && STEP_MORE.test(text);
-    const layers = more ? layersOfStep(text) : null;
+    // a batched read also places its solids (for the names and groups a whole read gives them), so it reads the layers of every batch
+    const layers = more || shapes !== null ? layersOfStep(text) : null;
     walk.layers = layers && text.includes("PRESENTATION_LAYER_ASSIGNMENT") ? layers : null;
     // the solids as the file places them: a mesh takes the layer of the solid it is, by where it sits, and its product's PMI
     const placed: PlacedFile | null = layers ? placedSolidsOf(layers) : null;
@@ -451,10 +467,12 @@ function collect(node: OcctNode, into: MeshTreeNode, walk: Walk): void {
     const hit = on ?? (walk.placed && box ? placedHitOf(walk.placed, box) ?? placedNearOf(walk.placed, box) : undefined);
     const sets = walk.products?.get(hit ? pmiKeyOf(hit.product, hit.definition) : name);
     const extras = sets ? { extras: { step: { sets } } } : {};
-    for (const part of partsOf(mesh, name, walk)) into.parts.push({ ...part, ...extras, ...(typeof layer === "string" ? { tag: layer } : {}) });
+    const partName = typedNameOf(walk, hit) ?? name;
+    for (const part of partsOf(mesh, partName, walk)) into.parts.push({ ...part, ...extras, ...(typeof layer === "string" ? { tag: layer } : {}) });
   }
   for (const child of node.children) {
-    if (child.children.length === 0) {
+    // a leaf of a product with several items is a group of them in a whole read, so a batch's leaf is one too (typedNameOf)
+    if (child.children.length === 0 && !typedLeaf(child, walk)) {
       collect(child, into, walk);
       continue;
     }
@@ -473,6 +491,32 @@ function walkLevel(level: number | undefined, names: ReadonlyMap<number, string>
 /** Whether a container holds a part, its own or in a group under it. */
 function holdsParts(node: MeshTreeNode): boolean {
   return node.parts.length > 0 || node.groups.some(holdsParts);
+}
+
+/**
+ * The name a batched read gives a solid whose product holds two or more items in the whole file (shapeItemCountsOf): the
+ * solid's shape type (SOLID, SHELL), as a whole read names it under its product group. Undefined for any other solid, and
+ * for a whole read, which names its parts itself.
+ */
+function typedNameOf(walk: Walk, hit: PlacedSolid | undefined): string | undefined {
+  if (!walk.shapes || !hit || hit.type === undefined || !walk.shapes.groups.has(hit.definition)) return undefined;
+  return walk.shapes.compound.has(hit.shape) ? "COMPOUND" : SHAPE_NAME.get(hit.type);
+}
+
+/** Whether a leaf node holds a mesh of a solid that typedNameOf names: such a leaf is a group of its parts, as in a whole read. */
+function typedLeaf(node: OcctNode, walk: Walk): boolean {
+  const placed = walk.placed;
+  if (!walk.shapes || !placed) return false;
+  // a leaf that occt named as a shape type is a shape of its own (the batch holds one of a product's shapes), not the product
+  if (SHAPE_TYPE_NAMES.has(node.name)) return false;
+  return node.meshes.some((i) => {
+    const mesh = walk.meshes[i];
+    if (!mesh) return false;
+    const pos = mesh.attributes.position.array;
+    const box = boxOfPositions(pos);
+    const hit = placedOnOf(placed, pos) ?? placedHitOf(placed, box) ?? placedNearOf(placed, box);
+    return typedNameOf(walk, hit) !== undefined;
+  });
 }
 
 /** A mesh's triangles, one part per colour its faces have, each named as the shape is. */

@@ -24,6 +24,7 @@ import { gzipSync } from "node:zlib";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
 import { occtLib } from "./occt.ts";
 import { readIges, readStep, schemaNote, stepTextBytes } from "./step.ts";
+import { splitStepBytes } from "./stepSplit.ts";
 import { placedOnOf, placedSolidBoxes, placedSolidsOf } from "./stepAssembly.ts";
 import { boxOfPositions, layersOfStep, type Box } from "./stepLayers.ts";
 
@@ -119,6 +120,47 @@ function topOf(f: MeshFile): MeshTreeNode {
   return f.tree.top;
 }
 
+/** A tree's group and part names, in order, each indented by its depth: the names and nesting, not the triangles. */
+function treeNames(n: MeshTreeNode, depth = 0): string[] {
+  const pad = "  ".repeat(depth);
+  return [...n.parts.map((p) => `${pad}P ${p.name}`), ...n.groups.flatMap((g) => [`${pad}G ${g.name}`, ...treeNames(g, depth + 1)])];
+}
+
+/**
+ * STEP text with a second copy of its first solid (with the geometry it refers to) in a second shape representation of the
+ * same product, related to the axis representation as the first is. A product whose two representations each hold a shape
+ * is read by OpenCascade as a group of two parts, which a batched read must give too.
+ */
+function withSecondShape(text: string): string {
+  const lines = text.split("\n");
+  const byId = new Map<number, string>();
+  for (const l of lines) {
+    const m = /^#(\d+)=/.exec(l);
+    if (m) byId.set(Number(m[1]), l);
+  }
+  const solid = [...byId].find(([, l]) => /=MANIFOLD_SOLID_BREP\(/.test(l))?.[0];
+  if (solid === undefined) throw new Error("no solid to copy");
+  // the solid's closure: every entity it refers to, itself included
+  const closure = new Set<number>();
+  for (const stack = [solid]; stack.length > 0; ) {
+    const id = stack.pop() as number;
+    if (closure.has(id) || !byId.has(id)) continue;
+    closure.add(id);
+    for (const r of (byId.get(id) as string).matchAll(/#(\d+)/g)) stack.push(Number(r[1]));
+  }
+  const top = Math.max(...byId.keys());
+  const offset = top + 1000;
+  const copies = [...closure].map((id) => (byId.get(id) as string).replace(/#(\d+)/g, (_, n: string) => `#${Number(n) + offset}`));
+  // the axis representation (the writer's own frame) gives the second one its axis item and context
+  const axisLine = [...byId].find(([, l]) => /=SHAPE_REPRESENTATION\('',\(#\d+\),#\d+\);/.test(l));
+  const axis = /=SHAPE_REPRESENTATION\('',\(#(\d+)\),#(\d+)\);/.exec(axisLine?.[1] ?? "");
+  if (!axisLine || !axis) throw new Error("no axis representation to relate to");
+  const rep = top + 1;
+  const extra = [`#${rep}=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#${axis[1]},#${solid + offset}),#${axis[2]});`, `#${top + 2}=SHAPE_REPRESENTATION_RELATIONSHIP('','',#${axisLine[0]},#${rep});`];
+  const end = lines.lastIndexOf("ENDSEC;");
+  return [...lines.slice(0, end), ...copies, ...extra, ...lines.slice(end)].join("\n");
+}
+
 const occt = await occtLib();
 // the readers load the same instance for a file; a big file's batches each get a fresh one (stepSplit.check.ts)
 const load = async () => occt;
@@ -151,6 +193,22 @@ const load = async () => occt;
   check(parts.every((p) => p.name === "Test"), `STEP two objects: named after the file's product (${[...new Set(parts.map((p) => p.name))].join(", ")})`);
   const e = extentOf(parts);
   check(sameExtent(e.lo, [0, 0, 0]) && sameExtent(e.hi, [4000, 1000, 1000]), `STEP two objects: extents 4000 x 1000 x 1000 mm (${e.hi.map((v) => v.toFixed(1)).join(" x ")})`);
+}
+
+// a product with two shapes, each a box in its own shape representation (the writer's box, with a second copy of its solid
+// in a second representation), read whole and in two batches: the batches name and nest the parts as the whole read does
+{
+  const one = exportStep(model([{ name: "Box", pieces: [{ color: "#ff0000", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Test.vwx", new Date("2026-11-08T12:00:00Z")).text;
+  const two = withSecondShape(one);
+  const whole = await readStep(bytesOf(two), load);
+  const half = Math.floor(two.length / 2);
+  check(splitStepBytes(bytesOf(two), half)?.length === 2, `two shapes: cut into two batches at half its size (${splitStepBytes(bytesOf(two), half)?.length ?? 1})`);
+  const cut = await readStep(bytesOf(two), load, { batch: half });
+  const names = (f: MeshFile): string => treeNames(topOf(f)).join("|");
+  const wholeParts = partsOf(topOf(whole));
+  check(wholeParts.length === 2 && triangles(wholeParts) === 24, `two shapes, whole: two boxes of 12 triangles (${wholeParts.length} parts, ${triangles(wholeParts)} triangles)`);
+  check(names(cut) === names(whole), `two shapes in two batches: the tree's groups and part names equal the whole read's (${names(cut)} against ${names(whole)})`);
+  check(triangles(partsOf(topOf(cut))) === 24, `two shapes in two batches: 24 triangles (${triangles(partsOf(topOf(cut)))})`);
 }
 
 // the same model as IGES, which keeps each object's name
@@ -552,6 +610,40 @@ if (nist) {
   check(batchedParts.length === wholeParts.length && triangles(batchedParts) === triangles(wholeParts), `nist_ftc_10 in quarter-size batches: the same parts and triangles (${batchedParts.length}, ${triangles(batchedParts)})`);
   check(pmiSets(batched) === pmiSets(whole), `nist_ftc_10 in batches: the same parts carry PMI sets (${pmiSets(batched)} against ${pmiSets(whole)})`);
   check(pmiLines(batched) === pmiLines(whole) && pmiLines(whole) === 4081, `nist_ftc_10 in batches: each PMI line once (${pmiLines(batched)} against ${pmiLines(whole)})`);
+}
+
+// every NIST file that reads whole, at a quarter of its size (the batch path with a lower threshold), one row each: the batched
+// tree's group and part names and nesting against the whole read's, and the triangles of each. Some files still name their parts
+// differently (the STEP page says why): those are listed here and are not checked for names, but their rows still print
+const namesDiffer = new Set<string>([
+  "nist_ctc_02_asme1_ap242-e2.stp", // whole read names the one product as a group; the batch names the part
+  "nist_ctc_04_asme1_ap203.stp", // part order: SHELL before SOLID in the batches
+  "nist_ftc_06_asme1_ap242-e2.stp", // PMI group names (pmiGroupOf, not batched)
+  "nist_stc_07_asme1_ap242-e3.stp", // a one-triangle part COMPOUND whole, SOLID batched: order and name
+  "nist_stc_08_asme1_ap242-e3.stp", // blank-named product: SOLID whole, SHELL batched
+]);
+if (nist) {
+  for (const name of readdirSync(nist).filter((f) => /\.stp$/.test(f)).sort()) {
+    const bytes = new Uint8Array(readFileSync(join(nist, name)));
+    let whole: MeshFile;
+    try {
+      whole = await readStep(bytes, load);
+    } catch {
+      console.log(`  ${name}: refused whole, so not compared`);
+      continue;
+    }
+    const batch = Math.floor(bytes.length / 4);
+    const cut = await readStep(bytes, load, { batch });
+    const wp = partsOf(topOf(whole));
+    const cp = partsOf(topOf(cut));
+    const wt = triangles(wp);
+    const ct = triangles(cp);
+    const same = treeNames(topOf(whole)).join("\n") === treeNames(topOf(cut)).join("\n");
+    const batches = splitStepBytes(bytes, batch)?.length ?? 1;
+    console.log(`  ${name}: ${batches} batches; parts ${wp.length} whole, ${cp.length} batched; names and groups ${same ? "equal" : "differ"}; triangles ${wt} whole, ${ct} batched (${ct - wt >= 0 ? "+" : ""}${ct - wt})`);
+    check(Math.abs(ct - wt) <= Math.max(1, wt * 0.01), `${name}: batched triangles within 1% of the whole read (${ct} against ${wt})`);
+    if (!namesDiffer.has(name)) check(same, `${name}: the batched tree's groups and part names equal the whole read's`);
+  }
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

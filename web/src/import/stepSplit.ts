@@ -363,9 +363,22 @@ const TAIL = new TextEncoder().encode("\nENDSEC;\nEND-ISO-10303-21;\n");
  * reads as the whole does, holding the solids and shells of its batch.
  */
 export function splitStepBytes(bytes: Uint8Array, target: number): Uint8Array[] | null {
+  return splitStepWithShapes(bytes, target)?.batches ?? null;
+}
+
+/**
+ * splitStepBytes, with the whole file's product groupings (productShapesOf) from the same parse, so a big file that is
+ * batched is parsed once for both.
+ */
+export function splitStepWithShapes(bytes: Uint8Array, target: number): { readonly batches: Uint8Array[]; readonly shapes: ProductShapes } | null {
   if (bytes.length <= target) return null;
   const data = parse(bytes);
   if (!data || !data.isItem.some((x) => x === 1)) return null;
+  return { batches: splitData(bytes, data, target), shapes: shapesOfData(data) };
+}
+
+/** The batches of a parsed file (splitStepBytes). */
+function splitData(bytes: Uint8Array, data: Data, target: number): Uint8Array[] {
   const { n, adj, adjStart } = data;
   const size = (k: number): number => data.end[k] - data.start[k] + 1;
 
@@ -517,6 +530,93 @@ export function withoutFaceUsages(bytes: Uint8Array): Uint8Array {
   }
   pieces.push(bytes.subarray(at));
   return concat(pieces);
+}
+
+/** The B-rep solids and shells a representation holds as items (the ones OpenCascade gives a part of their own). */
+const BREP_ITEMS = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP", "SHELL_BASED_SURFACE_MODEL"]);
+/** The items of a representation that are placements and points, not shapes. */
+const NOT_SHAPES = /^(AXIS2_PLACEMENT|CARTESIAN_POINT$|DIRECTION$)/;
+
+/**
+ * How OpenCascade groups a STEP file's solids and shells, as a whole read gives them (step.ts names a batch's parts so).
+ * `groups` holds each product definition whose shape is two or more representations that each hold a B-rep solid or shell:
+ * OpenCascade gives such a product a group, with a part for each representation's shape. `compound` holds each B-rep item
+ * whose representation holds two or more of them: that shape is a compound, so its part is named COMPOUND. A product with one
+ * such representation is a single shape, a part named after the product, and needs no grouping.
+ */
+export interface ProductShapes {
+  readonly groups: ReadonlySet<number>;
+  readonly compound: ReadonlySet<number>;
+}
+
+/**
+ * The product groupings of a whole STEP file (ProductShapes), from the file's bytes rather than its batches: a batch holds only
+ * some of a product's representations, so the batches cannot tell a whole read's grouping from their own.
+ */
+export function productShapesOf(bytes: Uint8Array): ProductShapes {
+  const data = parse(bytes);
+  return data ? shapesOfData(data) : { groups: new Set(), compound: new Set() };
+}
+
+/** productShapesOf on a parsed file: one pass over its entities for their types, then the few that matter. */
+function shapesOfData(data: Data): ProductShapes {
+  const groups = new Set<number>();
+  const compound = new Set<number>();
+  // each PRODUCT_DEFINITION_SHAPE's definition, by its own entity number; the shape definition representations (the shape,
+  // then the representation); representations related by a SHAPE_REPRESENTATION_RELATIONSHIP, which hold the solids of one
+  // another (stepAssembly.ts walks the same way); and the shape representations
+  const definitionOfShape = new Map<number, number>();
+  const shapeReps: [number, number][] = [];
+  const linked = new Map<number, number[]>();
+  const reps: number[] = [];
+  for (let k = 0; k < data.n; k++) {
+    const type = typeOfEntity(data, k);
+    if (type === "PRODUCT_DEFINITION_SHAPE") {
+      const first = refsOf(data, k)[0];
+      if (first) definitionOfShape.set(data.ids[k] as number, first.id);
+    } else if (type === "SHAPE_DEFINITION_REPRESENTATION") {
+      const [shape, rep] = refsOf(data, k);
+      if (shape && rep) shapeReps.push([shape.id, rep.id]);
+    } else if (type === "SHAPE_REPRESENTATION_RELATIONSHIP") {
+      const [a, b] = refsOf(data, k);
+      if (!a || !b) continue;
+      linked.set(a.id, [...(linked.get(a.id) ?? []), b.id]);
+      linked.set(b.id, [...(linked.get(b.id) ?? []), a.id]);
+    } else if (type.endsWith("SHAPE_REPRESENTATION")) reps.push(k);
+  }
+  // the representations of each definition
+  const repsOf = new Map<number, Set<number>>();
+  for (const [shape, rep] of shapeReps) {
+    const definition = definitionOfShape.get(shape);
+    if (definition === undefined) continue;
+    const set = repsOf.get(definition) ?? new Set<number>();
+    set.add(rep);
+    repsOf.set(definition, set);
+  }
+  // each representation's B-rep items, and whether it holds any shape at all
+  const shapeIn = new Set<number>();
+  for (const k of reps) {
+    const items: number[] = [];
+    let shape = false;
+    for (const r of refsOf(data, k)) {
+      if (!r.inList) continue;
+      const at = data.indexOf(r.id);
+      if (at < 0) continue;
+      const type = typeOfEntity(data, at);
+      if (BREP_ITEMS.has(type)) items.push(r.id);
+      if (!NOT_SHAPES.test(type)) shape = true;
+    }
+    if (shape) shapeIn.add(data.ids[k] as number);
+    if (items.length >= 2) for (const id of items) compound.add(id);
+  }
+  for (const [definition, own] of repsOf) {
+    const all = new Set<number>(own);
+    for (const rep of own) for (const other of linked.get(rep) ?? []) all.add(other);
+    let withShape = 0;
+    for (const rep of all) if (shapeIn.has(rep)) withShape++;
+    if (withShape >= 2) groups.add(definition);
+  }
+  return { groups, compound };
 }
 
 /** splitStepBytes for a file held as text (ASCII, as STEP is), giving each batch as text. */
