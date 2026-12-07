@@ -468,8 +468,9 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
         }
         return [{ kind: "poly", points: out, closed: false }];
       }
-      case "IFCCOMPOSITECURVE": {
-        // its segments one after another: an IFC4X3 curve segment (its own placement and parent curve), or an
+      case "IFCCOMPOSITECURVE":
+      case "IFC2DCOMPOSITECURVE": {
+        // its segments one after another (IFC 2x's 2D composite curve is the same entity, in the plane): an IFC4X3 curve segment (its own placement and parent curve), or an
         // IFC4 composite segment on a parent curve, reversed where it runs against the curve
         const pts: number[][] = [];
         for (const s of (a.Segments as unknown[]) ?? []) {
@@ -612,7 +613,8 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
         for (let i = 0; i + 1 < pts.length; i++) out.push({ kind: "line", from: pts[i] as number[], to: pts[i + 1] as number[] });
         return out;
       }
-      case "IFCCOMPOSITECURVE": {
+      case "IFCCOMPOSITECURVE":
+      case "IFC2DCOMPOSITECURVE": {
         // each segment's parent curve, reversed where the segment runs against it; an IFC4X3 curve segment is not covered
         const out: CurvePiece[] = [];
         for (const s of (a.Segments as unknown[]) ?? []) {

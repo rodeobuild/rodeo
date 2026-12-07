@@ -8,7 +8,8 @@
 // folder prints one row: schema, length unit, storeys, parts, triangles, parts with property sets,
 // openings seen, what was skipped, and whether it read or was refused.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1117,14 +1118,34 @@ ${styleWith(texture)}`;
         console.log(`${bf.name} | ${rodeo.length} | ${levels[1] + levels[0]} | ${levels[2]} | ${rodeoMeasured} / - | ${rodeoSum.toFixed(6)} | - | - | -`);
         continue;
       }
+      const runOracle = (path: string): OracleBoundary[] =>
+        (JSON.parse(execFileSync(python, ["-I", ORACLE, path], { encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "pipe"] })) as { boundaries: OracleBoundary[] }).boundaries;
       let oracle: OracleBoundary[];
       try {
-        oracle = (JSON.parse(execFileSync(python, ["-I", ORACLE, bf.path], { encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "pipe"] })) as { boundaries: OracleBoundary[] }).boundaries;
+        oracle = runOracle(bf.path);
       } catch (err) {
-        // ifcopenshell 0.9 doesn't open every schema (IFC2X_FINAL, for one): said per file, not counted as a failure
-        const why = String((err as { stderr?: unknown }).stderr ?? err).split("\n").filter((l) => /Error/.test(l)).pop() ?? "refused";
-        console.log(`${bf.name} | ${rodeo.length} | ${levels[0] + levels[1]} | ${levels[2]} | ${rodeoMeasured} / - | ${rodeoSum.toFixed(6)} | - | oracle refused: ${why.slice(0, 120)} | -`);
-        continue;
+        // ifcopenshell 0.9 doesn't open IFC2X_FINAL. The entities a boundary is measured through are IFC2X3's but for
+        // IFC 2x's 2D composite curve, which is IFC2X3's composite curve with the same attributes, so a copy of the file
+        // relabelled IFC2X3 (the header's schema, and that one entity name) is what the oracle reads instead. Any other
+        // refusal is said per file, not counted as a failure.
+        const text = readFileSync(bf.path, "latin1");
+        let relabelled: OracleBoundary[] | null = null;
+        if (/FILE_SCHEMA\s*\(\s*\(\s*'IFC2X_FINAL'/i.test(text)) {
+          const copy = join(mkdtempSync(join(tmpdir(), "ifc2x-")), "relabelled.ifc");
+          writeFileSync(copy, text.replace(/'IFC2X_FINAL'/i, "'IFC2X3'").replace(/\bIFC2DCOMPOSITECURVE(\s*\()/g, "IFCCOMPOSITECURVE$1"), "latin1");
+          try {
+            relabelled = runOracle(copy);
+            console.log(`note  ${bf.name}: ifcopenshell doesn't read IFC2X_FINAL; the oracle reads a copy relabelled IFC2X3 (its 2D composite curves as composite curves)`);
+          } catch {
+            relabelled = null;
+          }
+        }
+        if (!relabelled) {
+          const why = String((err as { stderr?: unknown }).stderr ?? err).split("\n").filter((l) => /Error/.test(l)).pop() ?? "refused";
+          console.log(`${bf.name} | ${rodeo.length} | ${levels[0] + levels[1]} | ${levels[2]} | ${rodeoMeasured} / - | ${rodeoSum.toFixed(6)} | - | oracle refused: ${why.slice(0, 120)} | -`);
+          continue;
+        }
+        oracle = relabelled;
       }
       const byRel = new Map(oracle.map((o) => [o.rel, o]));
       const oLevels = [0, 1, 2].map((l) => oracle.filter((o) => o.level === l).length);
