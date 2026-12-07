@@ -6,10 +6,11 @@
 //   DXF_SAMPLES=/Users/cal/Desktop/openvwx-scratch/version-samples/dxf npx tsx src/import/dxf.check.ts
 // The built-in checks need no files: they build their DXF text here, and what they prove is in each name.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
 import type { Pt } from "../core/types.ts";
-import { dxfCodePage, dxfFontFamily, dxfHeaderVariables, dxfPlacements, dxfTextDecoder, isBinaryDxf, parseDxf, type DxfDrawing, type DxfEntity, type DxfShape } from "./dxf.ts";
+import { dxfCodePage, dxfFontFamily, dxfHeaderVariables, dxfPlacements, dxfTextDecoder, isBinaryDxf, parseDxf, type DxfDrawing, type DxfEntity, type DxfShape, type XDataPair } from "./dxf.ts";
+import { parseDwg } from "./dwg.ts";
 import { earClip } from "./dxfThick.ts";
 
 let failures = 0;
@@ -1256,6 +1257,22 @@ check(dxfFontFamily("Arial Unicode MS") === "Arial Unicode MS" && dxfFontFamily(
     "an entity with no XDATA has no xdata field");
 }
 
+{
+  // nested XDATA as a DWG keeps it: a list in braces (1002, with a nested list inside), a layer (1003), a handle (1005),
+  // binary data (1004), a long (1071) and a point, in the order the file gives them. A string keeps its spaces, a number
+  // is trimmed, and the application's name (1001) is given again after its first record, which joins it.
+  const x = parseDxf(drawingOf([
+    [0, "LINE"], [8, "0"], [10, "0"], [20, "0"], [11, "1"], [21, "0"],
+    [1001, "NEST"], [1000, "  spaced  "], [1002, "{"], [1002, "{"], [1070, " 7 "], [1040, "2.5"], [1002, "}"], [1003, "Walls"],
+    [1005, "2F"], [1002, "}"], [1004, "0A1B"], [1010, "1"], [1020, "2"], [1030, "3"], [1071, "-7"],
+    [1001, "NEST"], [1000, "second"],
+  ])).entities[0]?.xdata;
+  const codes = x?.NEST?.map((p) => p.code).join(" ");
+  check(codes === "1000 1002 1002 1070 1040 1002 1003 1005 1002 1004 1010 1020 1030 1071 1000", `nested XDATA keeps its codes in order (${codes})`);
+  const values = x?.NEST?.map((p) => p.value).join("|");
+  check(values === "  spaced  |{|{|7|2.5|}|Walls|2F|}|0A1B|1|2|3|-7|second", `a string keeps its spaces, a number is trimmed, and the repeated name joins (${JSON.stringify(values)})`);
+}
+
 // ---- Johab (ANSI_1361): a whole file in Johab, and \M+4 escapes ------------------------------------------
 
 {
@@ -1304,6 +1321,92 @@ check(dxfFontFamily("Arial Unicode MS") === "Arial Unicode MS" && dxfFontFamily(
   // runs' baselines is the pitch (5/3 of the taller line's cap, 5) less the ascent gained by the shorter second line
   const expected = (5 / 3) * 5 + (0.92 * (2.5 - 5)) / 0.72;
   check(taller.length === 2 && near(taller[0] - taller[1], expected), `at least (73 = 1): a taller run on a line opens its pitch (${(taller[0] - taller[1]).toFixed(4)}, ${expected.toFixed(4)})`);
+}
+
+// ---- DWG_SAMPLES and DXF_SAMPLES: each DWG's XDATA against its DXF twin's, entity by entity ----------------
+// Both folders are needed. A DWG is compared with the .dxf of the same release folder and name (the layout of
+// version-samples: dwg/AC1015/Line.dwg and dxf/AC1015/Line.dxf). Entities are paired by handle. The DWG may give more
+// than the DXF (AutoCAD's own records, such as RTLwPs, that the DXF writer leaves out): each application's DXF groups must
+// be the first groups of the DWG's, or the same. A DXF application the DWG lacks fails, unless it is a known gap below.
+{
+  const dwgRoot = process.env.DWG_SAMPLES;
+  const dxfRoot = process.env.DXF_SAMPLES;
+  // the DWG reader does not keep these: AcadStringInfo on TEXT A02 of gh109_1 (the DWG's EED is empty there, see dwg.md),
+  // and SECTIONOBJECT 228 of LiveSection1 is an entity the DWG reader does not draw (noted, not failed)
+  const knownGaps = new Set(["AC1027/gh109_1.dwg|A02|AcadStringInfo"]);
+  if (dwgRoot && dxfRoot) {
+    const walk = (dir: string): string[] => readdirSync(dir).sort().flatMap((n) => {
+      const p = join(dir, n);
+      return statSync(p).isDirectory() ? walk(p) : /\.dwg$/i.test(n) ? [p] : [];
+    });
+    const same = (a: readonly XDataPair[], b: readonly XDataPair[]): boolean => JSON.stringify(a) === JSON.stringify(b);
+    let twins = 0;
+    let entities = 0;
+    let identical = 0;
+    let dwgMore = 0;
+    let knownGap = 0;
+    let dxfOnlyEntity = 0;
+    const bad: string[] = [];
+    for (const path of walk(dwgRoot)) {
+      const rel = relative(dwgRoot, path);
+      const twin = join(dxfRoot, dirname(rel), basename(path).replace(/\.dwg$/i, ".dxf"));
+      if (!existsSync(twin)) continue;
+      twins++;
+      const fileStart = { entities, identical, dwgMore, bad: bad.length };
+      let dwg: DxfDrawing;
+      let dxf: DxfDrawing;
+      try {
+        dwg = parseDwg(new Uint8Array(readFileSync(path)));
+        dxf = parseDxf(readFileSync(twin));
+      } catch (err) {
+        bad.push(`${rel} does not read: ${String(err).slice(0, 120)}`);
+        continue;
+      }
+      const byHandle = new Map<string, DxfEntity>();
+      for (const e of dxf.entities) if (e.handle) byHandle.set(e.handle, e);
+      const dwgHandles = new Set(dwg.entities.map((e) => e.handle).filter((h): h is string => h !== undefined));
+      for (const t of dxf.entities) {
+        if (t.xdata && t.handle && !dwgHandles.has(t.handle)) {
+          dxfOnlyEntity++;
+          console.log(`note  ${rel}: ${t.type} ${t.handle} has XDATA in the DXF and is not drawn by the DWG reader`);
+        }
+      }
+      for (const e of dwg.entities) {
+        const t = e.handle ? byHandle.get(e.handle) : undefined;
+        if (!e.xdata && !t?.xdata) continue;
+        // a DWG entity the DXF twin leaves out has no DXF side to compare with, so it is not counted
+        if (!t) continue;
+        entities++;
+        const dw = e.xdata ?? {};
+        const dx = t.xdata ?? {};
+        let ok = true;
+        let extra = false;
+        for (const app of Object.keys(dx)) {
+          const key = `${rel}|${e.handle}|${app}`;
+          if (!(app in dw)) {
+            if (knownGaps.has(key)) {
+              knownGap++;
+              console.log(`note  ${rel}: XDATA ${app} on ${e.type} ${e.handle} is in the DXF, not the DWG (known gap, see dwg.md)`);
+              continue;
+            }
+            ok = false;
+            bad.push(`${key}: DXF has application ${app}, the DWG does not`);
+          } else if (!(same(dw[app], dx[app]) || (dx[app].length < dw[app].length && same(dw[app].slice(0, dx[app].length), dx[app])))) {
+            ok = false;
+            bad.push(`${key}: values differ`);
+          }
+        }
+        for (const app of Object.keys(dw)) if (!(app in dx) || dw[app].length > dx[app].length) extra = true;
+        if (ok && JSON.stringify(dw) === JSON.stringify(dx)) identical++;
+        else if (ok && extra) dwgMore++;
+      }
+      // one row per file: the entities with XDATA on both sides, and how they agree
+      const row = { entities: entities - fileStart.entities, identical: identical - fileStart.identical, dwgMore: dwgMore - fileStart.dwgMore, bad: bad.length - fileStart.bad };
+      if (row.entities > 0 || row.bad > 0) console.log(`info  ${rel}: ${row.entities} entities with XDATA on both, ${row.identical} identical, ${row.dwgMore} with more DWG records, ${row.bad} differ`);
+    }
+    console.log(`info  DWG_SAMPLES x DXF_SAMPLES: ${twins} DWG files with a DXF twin; ${entities} entities with XDATA in both: ${identical} identical, ${dwgMore} where the DWG has more records (RTLwPs and the like), ${knownGap} known gaps, ${dxfOnlyEntity} DXF entities with XDATA the DWG does not draw`);
+    check(twins > 0 && bad.length === 0, `DWG_SAMPLES x DXF_SAMPLES: the XDATA of ${entities} entities agrees with ${twins} DXF twins${bad.length ? ` (${bad.slice(0, 4).join("; ")})` : ""}`);
+  }
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

@@ -1384,7 +1384,11 @@ function sunOf(e: Entry): DxfLight {
   };
 }
 
-/** The extended data of an entry: each application (1001) with its groups of 1000 to 1071, or undefined when it has none. */
+/**
+ * The extended data of an entry: each application (1001) with its groups of 1000 to 1071, or undefined when it has none.
+ * The groups keep their order, and a nested list's braces (1002) are groups like any other. A string (1000 to 1009) keeps
+ * its spaces, which are part of its value; a number is trimmed.
+ */
 function xdataOf(e: Entry): Record<string, XDataPair[]> | undefined {
   let out: Record<string, XDataPair[]> | undefined;
   let app: string | null = null;
@@ -1394,7 +1398,7 @@ function xdataOf(e: Entry): Record<string, XDataPair[]> | undefined {
       out = out ?? {};
       out[app] = out[app] ?? [];
     } else if (app !== null && out && p.code >= 1000 && p.code <= 1071) {
-      out[app].push({ code: p.code, value: p.value.trim() });
+      out[app].push({ code: p.code, value: p.code <= 1009 ? p.value : p.value.trim() });
     }
   }
   return out;
