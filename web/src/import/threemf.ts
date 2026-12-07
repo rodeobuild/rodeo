@@ -319,6 +319,9 @@ interface Solid {
   /** a mark per triangle, so a query lists each triangle once */
   stamp: Uint32Array;
   now: number;
+  /** each triangle's two edge lengths from its first corner (the ray test's tolerance is taken from them) */
+  e1len: Float64Array;
+  e2len: Float64Array;
 }
 
 /** A clipping mesh and its mode, as a lattice names them. */
@@ -343,6 +346,8 @@ const RAY_DIRS: V3[] = [
   unit3([0.043, 1, 0.027]),
   unit3([0.029, 0.051, 1]),
 ];
+/** the length of each ray direction, taken once (the same value every time, so the ray test's tolerance is unchanged) */
+const RAY_LENS: number[] = RAY_DIRS.map((d) => hypot3(d));
 
 /**
  * A clipping mesh as a solid, or the reason it is not one. A closed mesh has every edge shared by exactly
@@ -396,7 +401,14 @@ function solidOf(obj: ObjectDef, part: ModelPart): Solid | string {
     cells: Array.from({ length: n * n * n }, (): number[] => []),
     stamp: new Uint32Array(count),
     now: 0,
+    e1len: new Float64Array(count),
+    e2len: new Float64Array(count),
   };
+  for (let i = 0; i < count; i++) {
+    const k = 9 * i;
+    solid.e1len[i] = Math.hypot(corners[k + 3] - corners[k], corners[k + 4] - corners[k + 1], corners[k + 5] - corners[k + 2]);
+    solid.e2len[i] = Math.hypot(corners[k + 6] - corners[k], corners[k + 7] - corners[k + 1], corners[k + 8] - corners[k + 2]);
+  }
   for (let i = 0; i < count; i++) {
     const box = boxOf(solid, i);
     const [x0, x1] = cellRange(solid, 0, box);
@@ -451,7 +463,7 @@ function candidates(s: Solid, lo: V3, hi: V3): number[] {
  * and whether the meeting is on an edge or a corner. Null when the line misses, or lies in the triangle's
  * plane. Both sides of the triangle count.
  */
-function meetTri(s: Solid, i: number, o: V3, d: V3): { t: number; edge: boolean } | null {
+function meetTri(s: Solid, i: number, o: V3, d: V3, dl: number): { t: number; edge: boolean } | null {
   // the same arithmetic as the vector form (e1, e2, p = d × e2, q = sv × e1), in scalars: this runs many times per point
   const k = 9 * i;
   const c = s.corners;
@@ -468,7 +480,7 @@ function meetTri(s: Solid, i: number, o: V3, d: V3): { t: number; edge: boolean 
   const py = d[2] * e2x - d[0] * e2z;
   const pz = d[0] * e2y - d[1] * e2x;
   const det = e1x * px + e1y * py + e1z * pz;
-  if (Math.abs(det) <= 1e-12 * Math.hypot(e1x, e1y, e1z) * Math.hypot(e2x, e2y, e2z) * Math.hypot(d[0], d[1], d[2])) return null;
+  if (Math.abs(det) <= 1e-12 * s.e1len[i] * s.e2len[i] * dl) return null;
   const inv = 1 / det;
   const svx = o[0] - ax;
   const svy = o[1] - ay;
@@ -485,6 +497,19 @@ function meetTri(s: Solid, i: number, o: V3, d: V3): { t: number; edge: boolean 
 }
 
 /**
+ * The distance along the unit direction d from p, inside the solid's box, to the box's face the ray leaves by (a
+ * little past it, so a meeting on that face is in the segment).
+ */
+function boxExit(s: Solid, p: V3, d: V3): number {
+  let t = Infinity;
+  for (let k = 0; k < 3; k++) {
+    if (d[k] > 0) t = Math.min(t, (s.max[k] - p[k]) / d[k]);
+    else if (d[k] < 0) t = Math.min(t, (s.min[k] - p[k]) / d[k]);
+  }
+  return Math.max(0, t) + 1e-9 * s.scale;
+}
+
+/**
  * Whether point p is inside the solid, outside it, or on its surface. The positive fill rule: the ray from p
  * gives a signed count of crossings, one or more inside. A ray that meets an edge or corner is not counted,
  * and the next direction is tried.
@@ -492,16 +517,18 @@ function meetTri(s: Solid, i: number, o: V3, d: V3): { t: number; edge: boolean 
 function sideOf(s: Solid, p: V3): "in" | "out" | "on" {
   const tol = 1e-9 * s.scale;
   if (p.some((v, k) => v < s.min[k] - tol || v > s.max[k] + tol)) return "out";
-  for (const d of RAY_DIRS) {
+  for (let r = 0; r < RAY_DIRS.length; r++) {
+    const d = RAY_DIRS[r];
     let winding = 0;
     let clean = true;
-    // the ray leaves the mesh's box before 2 × its diagonal, so only the triangles in the cells that segment passes
-    // through can meet it; the rays are near an axis, so those cells form a thin row
-    const far: V3 = [p[0] + 2 * s.scale * d[0], p[1] + 2 * s.scale * d[1], p[2] + 2 * s.scale * d[2]];
+    // the ray leaves the mesh's box at `exit`, and no triangle lies beyond the box, so only the triangles in the cells
+    // that segment passes through can meet it; the rays are near an axis, so those cells form a thin row
+    const exit = boxExit(s, p, d);
+    const far: V3 = [p[0] + exit * d[0], p[1] + exit * d[1], p[2] + exit * d[2]];
     const near = candidates(s, [Math.min(p[0], far[0]), Math.min(p[1], far[1]), Math.min(p[2], far[2])], [Math.max(p[0], far[0]), Math.max(p[1], far[1]), Math.max(p[2], far[2])]);
     for (let k = 0; k < near.length && clean; k++) {
       const i = near[k];
-      const hit = meetTri(s, i, p, d);
+      const hit = meetTri(s, i, p, d, RAY_LENS[r]);
       if (!hit) continue;
       if (Math.abs(hit.t) <= tol) return "on";
       if (hit.t < 0) continue;
@@ -582,6 +609,127 @@ function cellsOf(poly: V3[], planes: [V3, V3][], eps: number): V3[][] {
     });
   }
   return cells;
+}
+
+/**
+ * The points where clipping triangle i's edges pierce the plane of q inside q (its edges included). The cut the clip
+ * makes in q ends at such a point, and the cap that closes the cut has a corner there, so q's pieces need a corner
+ * there too (withCorners). A clip edge that lies in q's plane is not a piercing point.
+ */
+function endPoints(s: Solid, i: number, q: V3[], eps: number): V3[] {
+  const nq = unit3(cross3(sub(q[1], q[0]), sub(q[2], q[0])));
+  const c = s.corners;
+  const k0 = 9 * i;
+  const out: V3[] = [];
+  for (let k = 0; k < 3; k++) {
+    const u = [c[k0 + 3 * k], c[k0 + 3 * k + 1], c[k0 + 3 * k + 2]] as V3;
+    const w = (k + 1) % 3;
+    const v = [c[k0 + 3 * w], c[k0 + 3 * w + 1], c[k0 + 3 * w + 2]] as V3;
+    const du = dot3(nq, sub(u, q[0]));
+    const dv = dot3(nq, sub(v, q[0]));
+    if (!((du > eps && dv < -eps) || (du < -eps && dv > eps))) continue;
+    const p = lerp3(u, v, du / (du - dv));
+    // inside q: on the inner side of each of q's edges
+    let inside = true;
+    for (let j = 0; j < 3 && inside; j++) inside = dot3(cross3(nq, unit3(sub(q[(j + 1) % 3], q[j]))), sub(p, q[j])) >= -eps;
+    if (inside) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * A convex polygon with each point of `pts` that lies in the interior of one of its edges added as a corner there,
+ * so the polygon's edge and the neighbouring piece's corner along the same line match: a cap corner on a cut line
+ * is a corner of the piece the cut bounds.
+ */
+function withCorners(poly: V3[], pts: V3[], eps: number): V3[] {
+  let out = poly;
+  for (const p of pts) {
+    const next: V3[] = [];
+    for (let j = 0; j < out.length; j++) {
+      const a = out[j];
+      const b = out[(j + 1) % out.length];
+      next.push(a);
+      const ab = sub(b, a);
+      const len = hypot3(ab);
+      // a point already at a corner (the same piercing point found on two triangles, or inserted once) is not added again
+      if (len === 0 || hypot3(sub(p, a)) <= eps || hypot3(sub(p, b)) <= eps) continue;
+      const t = dot3(sub(p, a), ab) / (len * len);
+      if (t <= 0 || t >= 1) continue;
+      const off = hypot3(cross3(ab, sub(p, a))) / len;
+      if (off <= eps) next.push(p);
+    }
+    out = next;
+  }
+  return out;
+}
+
+/**
+ * The points where the edges of the element's triangles pierce clipping triangle i, inside it. An element edge lies
+ * on the element's surface, so such a point is on the boundary of the cap that closes the cut through clipping
+ * triangle i there. The cap takes it as a corner, as the element's pieces take the clip's points (endPoints): the
+ * two sides of a cut then share their corners along it.
+ */
+function pierceEdges(s: Solid, i: number, tris: V3[][], eps: number): V3[] {
+  const k0 = 9 * i;
+  const nn: V3 = [s.normals[3 * i], s.normals[3 * i + 1], s.normals[3 * i + 2]];
+  if (hypot3(nn) === 0) return [];
+  const nc = unit3(nn);
+  const c: V3[] = [0, 1, 2].map((k): V3 => [s.corners[k0 + 3 * k], s.corners[k0 + 3 * k + 1], s.corners[k0 + 3 * k + 2]]);
+  // the clipping triangle's inner side of each of its edges, taken once
+  const inward: V3[] = [0, 1, 2].map((j): V3 => cross3(nc, unit3(sub(c[(j + 1) % 3], c[j]))));
+  const out: V3[] = [];
+  for (const q of tris)
+    for (let k = 0; k < 3; k++) {
+      const u = q[k];
+      const v = q[(k + 1) % 3];
+      const du = dot3(nc, sub(u, c[0]));
+      const dv = dot3(nc, sub(v, c[0]));
+      if (!((du > eps && dv < -eps) || (du < -eps && dv > eps))) continue;
+      const p = lerp3(u, v, du / (du - dv));
+      // inside the clipping triangle: on its inner side of each of its edges
+      if (dot3(inward[0], sub(p, c[0])) >= -eps && dot3(inward[1], sub(p, c[1])) >= -eps && dot3(inward[2], sub(p, c[2])) >= -eps) out.push(p);
+    }
+  return out;
+}
+
+/**
+ * A convex polygon as triangles none of which is flat. A corner added on an edge (withCorners) lies in line with its
+ * two neighbours, so a fan from the first corner would make a triangle of no area wherever such a corner is next to
+ * it, and a writer that leaves out flat triangles would open the join again. Each step cuts off a real corner (one
+ * not in line with its neighbours), the one with the largest triangle among those that leave at least three real
+ * corners, so a corner in line is never left stranded on a flat remainder. While more than three corners are left such
+ * a cut exists (a corner next to one in line, when only three are real). The triangles keep the polygon's winding.
+ */
+function trianglesOf(poly: V3[]): [V3, V3, V3][] {
+  // in line: the sine of the angle at b is below 1e-9
+  const ear = (a: V3, b: V3, c: V3): number => {
+    const twice = hypot3(cross3(sub(a, b), sub(c, b)));
+    return twice > 1e-9 * hypot3(sub(a, b)) * hypot3(sub(c, b)) ? twice : 0;
+  };
+  const ring = poly.slice();
+  const out: [V3, V3, V3][] = [];
+  while (ring.length > 3) {
+    const n = ring.length;
+    const at = (k: number): V3 => ring[(k + n) % n];
+    const ears = ring.map((p, k) => ear(at(k - 1), p, at(k + 1)));
+    const real = ears.filter((x) => x > 0).length;
+    let best = -1;
+    let most = 0;
+    for (let k = 0; k < n; k++) {
+      if (!(ears[k] > most)) continue;
+      // cutting corner k changes only its two neighbours' corners
+      const left = ear(at(k - 2), at(k - 1), at(k + 1)) > 0 ? 1 : 0;
+      const right = ear(at(k - 1), at(k + 1), at(k + 2)) > 0 ? 1 : 0;
+      const after = real - 1 - (ears[(k + n - 1) % n] > 0 ? 1 : 0) - (ears[(k + 1) % n] > 0 ? 1 : 0) + left + right;
+      if (after >= 3) [best, most] = [k, ears[k]];
+    }
+    if (best < 0) return out;
+    out.push([ring[(best + n - 1) % n], ring[best], ring[(best + 1) % n]]);
+    ring.splice(best, 1);
+  }
+  if (ear(ring[0], ring[1], ring[2]) > 0) out.push([ring[0], ring[1], ring[2]]);
+  return out;
 }
 
 /** Whether triangle i's box meets the box from lo to hi, to the mesh's tolerance. */
@@ -701,13 +849,14 @@ function latticeTriangles(lattice: XmlNode, obj: ObjectDef, clip: Clip | null): 
     // plane the triangle touches, and which touch the triangle's plane. Only these can meet it, so the others leave no
     // line through its pieces. A touching triangle may cross, so the filter keeps it: it is a superset.
     const touches = (d: number[]): boolean => d.some((x) => x >= -eps) && d.some((x) => x <= eps);
-    const crossing = corners.map((q): [V3, V3][] => {
+    const crossing = corners.map((q): { planes: [V3, V3][]; ids: number[] } => {
       const tn0 = cross3(sub(q[1], q[0]), sub(q[2], q[0]));
-      if (hypot3(tn0) === 0) return [];
+      if (hypot3(tn0) === 0) return { planes: [], ids: [] };
       const tn = unit3(tn0);
       const tlo: V3 = [Math.min(q[0][0], q[1][0], q[2][0]), Math.min(q[0][1], q[1][1], q[2][1]), Math.min(q[0][2], q[1][2], q[2][2])];
       const thi: V3 = [Math.max(q[0][0], q[1][0], q[2][0]), Math.max(q[0][1], q[1][1], q[2][1]), Math.max(q[0][2], q[1][2], q[2][2])];
       const out: [V3, V3][] = [];
+      const ids: number[] = [];
       for (const i of candidates(s, tlo, thi)) {
         if (!boxMeets(s, i, tlo, thi)) continue;
         const nn: V3 = [s.normals[3 * i], s.normals[3 * i + 1], s.normals[3 * i + 2]];
@@ -715,11 +864,14 @@ function latticeTriangles(lattice: XmlNode, obj: ObjectDef, clip: Clip | null): 
         const c0: V3 = [s.corners[9 * i], s.corners[9 * i + 1], s.corners[9 * i + 2]];
         if (!touches(q.map((x) => dot3(nc, sub(x, c0))))) continue;
         const ci: V3[] = [0, 1, 2].map((k): V3 => [s.corners[9 * i + 3 * k], s.corners[9 * i + 3 * k + 1], s.corners[9 * i + 3 * k + 2]]);
-        if (touches(ci.map((x) => dot3(tn, sub(x, q[0]))))) out.push([nc, c0]);
+        if (touches(ci.map((x) => dot3(tn, sub(x, q[0]))))) {
+          out.push([nc, c0]);
+          ids.push(i);
+        }
       }
-      return out;
+      return { planes: out, ids };
     });
-    if (crossing.every((m) => m.length === 0)) {
+    if (crossing.every((m) => m.planes.length === 0)) {
       // no clipping triangle crosses the element, so it is wholly on one side: the probe point tells which
       if (keepSide(clip.mode, sideOf(s, probe))) return "kept";
       obj.tris.length = from;
@@ -741,7 +893,7 @@ function latticeTriangles(lattice: XmlNode, obj: ObjectDef, clip: Clip | null): 
     };
     original.forEach((t, k) => {
       const q = corners[k];
-      const mine = crossing[k];
+      const mine = crossing[k].planes;
       if (mine.length === 0) {
         // a triangle no clipping triangle crosses is on one side: its corners' side, or its centre's when they disagree
         const sides = t.v.map(sideOfCorner);
@@ -752,7 +904,8 @@ function latticeTriangles(lattice: XmlNode, obj: ObjectDef, clip: Clip | null): 
         } else droppedCells++;
         return;
       }
-      const cells = cellsOf(q, mine, eps);
+      const ends = crossing[k].ids.flatMap((i) => endPoints(s, i, q, eps));
+      const cells = cellsOf(q, mine, eps).map((cell) => withCorners(cell, ends, eps));
       for (const cell of cells) {
         if (areaOf(cell) <= tiny) continue;
         if (!keepSide(clip.mode, sideOf(s, centreOf(cell)))) {
@@ -760,8 +913,8 @@ function latticeTriangles(lattice: XmlNode, obj: ObjectDef, clip: Clip | null): 
           continue;
         }
         keptCells++;
-        if (cells.length === 1) out.push(t);
-        else for (let j = 1; j + 1 < cell.length; j++) out.push({ v: [addAt(cell[0]), addAt(cell[j]), addAt(cell[j + 1])], pid: t.pid, p: t.p });
+        if (cells.length === 1 && cells[0].length === 3) out.push(t);
+        else for (const [a, b, c] of trianglesOf(cell)) out.push({ v: [addAt(a), addAt(b), addAt(c)], pid: t.pid, p: t.p });
       }
     });
     if (keptCells === 0) return "dropped";
@@ -779,13 +932,13 @@ function latticeTriangles(lattice: XmlNode, obj: ObjectDef, clip: Clip | null): 
         }
         if (!poly || areaOf(poly) <= tiny) continue;
         const nc: V3 = [s.normals[3 * i], s.normals[3 * i + 1], s.normals[3 * i + 2]];
+        poly = withCorners(poly, pierceEdges(s, i, corners, eps), eps);
         // the kept side's outward normal: the clipping triangle's own outward normal inside, its reverse outside
         const want = clip.mode === "inside" ? 1 : -1;
         const colour = s.colours[i];
-        for (let k = 1; k + 1 < poly.length; k++) {
-          const a = poly[0];
-          let b = poly[k];
-          let c = poly[k + 1];
+        for (const [a, b0, c0] of trianglesOf(poly)) {
+          let b = b0;
+          let c = c0;
           if (dot3(cross3(sub(b, a), sub(c, a)), nc) * want < 0) [b, c] = [c, b];
           out.push({ v: [addAt(a), addAt(b), addAt(c)], pid: colour.pid, p: [colour.p, colour.p, colour.p] });
         }

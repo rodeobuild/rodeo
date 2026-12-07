@@ -559,6 +559,69 @@ const warned = (f: { warnings?: string[] }, text: string): boolean => (f.warning
   check(same.parts[0]?.color?.r === 1 && !(same.warnings ?? []).some((w) => w.includes("changes colour")), "gradient: a triangle whose corners share a colour is not called a gradient");
 }
 
+// ---- watertight cut joins: a cut element's edges are each used by two triangles, with the corners on the cut shared ----
+
+/**
+ * The edges used by one triangle and by more than two, vertices matched by position: two corners are one vertex when
+ * they lie within `tol` of each other (a grid of cells `tol` wide, each corner matched against the cells around it).
+ */
+function openEdges(f: { parts: { faces: number[][] }[] }, tol = 1e-7): { single: number; over: number } {
+  const cells = new Map<string, number[]>();
+  const pts: [number, number, number][] = [];
+  const vertexOf = (x: number, y: number, z: number): number => {
+    const cx = Math.floor(x / tol);
+    const cy = Math.floor(y / tol);
+    const cz = Math.floor(z / tol);
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++)
+          for (const j of cells.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? []) {
+            const q = pts[j];
+            if (Math.hypot(q[0] - x, q[1] - y, q[2] - z) <= tol) return j;
+          }
+    pts.push([x, y, z]);
+    const k = `${cx},${cy},${cz}`;
+    cells.set(k, [...(cells.get(k) ?? []), pts.length - 1]);
+    return pts.length - 1;
+  };
+  const uses = new Map<string, number>();
+  for (const p of f.parts)
+    for (const t of p.faces) {
+      const k = [0, 1, 2].map((i) => vertexOf(t[3 * i], t[3 * i + 1], t[3 * i + 2]));
+      for (let i = 0; i < 3; i++) {
+        const a = k[i];
+        const b = k[(i + 1) % 3];
+        if (a === b) continue;
+        const e = a < b ? `${a}|${b}` : `${b}|${a}`;
+        uses.set(e, (uses.get(e) ?? 0) + 1);
+      }
+    }
+  let single = 0;
+  let over = 0;
+  for (const n of uses.values()) {
+    if (n === 1) single++;
+    else if (n > 2) over++;
+  }
+  return { single, over };
+}
+
+{
+  // a strut through the face x=-1 of the cube: its cut sides meet the closing caps along the whole cut
+  const lat = `<beamlattice radius="1" cap="butt" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1" r1="0.1" r2="0.3"/></beams></beamlattice>`;
+  const e = openEdges(parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat)));
+  check(e.single === 0 && e.over === 0, `watertight: a strut cut by a cube face has every edge used by two triangles (${e.single} used once, ${e.over} more than twice)`);
+  const capped = `<beamlattice radius="0.3" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
+  const ec = openEdges(parse3mf(scene([[-3, 0, 0], [0, 0, 0]], capped)));
+  check(ec.single === 0 && ec.over === 0, `watertight: a strut with sphere caps cut by a face is closed too (${ec.single} used once, ${ec.over} more than twice)`);
+  const through = `<beamlattice radius="0.1" cap="butt" clippingmode="outside" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
+  const et = openEdges(parse3mf(scene([[-3, 0, 0], [3, 0, 0]], through)));
+  check(et.single === 0 && et.over === 0, `watertight: a strut through two faces, outside kept, is closed at both cuts (${et.single} used once, ${et.over} more than twice)`);
+  // a ball straddling the face x=1 (centre 0.8, radius 0.5), kept inside
+  const ball = `<beamlattice radius="0.1" clippingmode="inside" clippingmesh="2"><balls><ball vindex="0" r="0.5"/></balls></beamlattice>`;
+  const eb = openEdges(parse3mf(scene([[0.8, 0, 0]], ball)));
+  check(eb.single === 0 && eb.over === 0, `watertight: a ball cut by a face is closed on the face (${eb.single} used once, ${eb.over} more than twice)`);
+}
+
 // ---- public files: THREEMF_SAMPLES=<folder> walks the .3mf files under it, one row each -----------
 
 const folder = process.env.THREEMF_SAMPLES;
@@ -575,6 +638,14 @@ if (folder) {
       const faces = f.parts.reduce((n, p) => n + p.faces.length, 0);
       const textured = f.parts.filter((p) => p.texture !== undefined).length;
       console.log(`row  ${name}: ${f.parts.length} parts, ${faces} faces, ${textured} textured parts, ${f.textures?.length ?? 0} textures, frame ${f.frame?.mm} mm, skipped ${JSON.stringify(f.skipped)}${f.warnings ? `, warnings ${JSON.stringify(f.warnings)}` : ""}`);
+      // a file with a cut lattice: its edges used by one triangle (a join left open) and by more than two. Reported, not
+      // checked: the public files' cut joins are not all closed yet (see the format page)
+      if ((f.warnings ?? []).some((w) => w.includes("clipped by its clipping mesh"))) {
+        for (const tol of [1e-7, 1e-4]) {
+          const e = openEdges(f, tol);
+          console.log(`open ${name}: at ${tol} of a unit, ${e.single} edges used by one triangle, ${e.over} used by more than two (the whole file, so overlapping beams can share an edge)`);
+        }
+      }
     } catch (e) {
       console.log(`row  ${name}: refused: ${e instanceof Error ? e.message : String(e)}`);
     }
