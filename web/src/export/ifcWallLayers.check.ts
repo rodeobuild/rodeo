@@ -17,6 +17,7 @@ import { guidOf, type Model } from "../core/model.ts";
 import type { BuildLayer, Mesh3D, VwxDocument } from "../core/types.ts";
 import { parseIfc } from "../import/ifc.ts";
 import { exportIfc } from "./ifc.ts";
+import { validationResult } from "./ifcValidate.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -130,6 +131,8 @@ for (const version of ["2x3", "4"] as const) {
   console.log(`IFC ${version}`);
   const text = exportIfc(doc, new Set([layer]), "ifc-wall-layers-check.vwx", when, version);
   writeFileSync(join(dir, `ifc-wall-layers-${version}.ifc`), text);
+  const validated = validationResult(text, `ifc-wall-layers-${version}.ifc`);
+  if (validated) check(validated.ok, validated.what);
 
   const usages = usagesOf(text);
   const want = [
@@ -179,9 +182,30 @@ if (rosetta) {
     const layers = new Set(sess.doc.layers().map((l) => l.id));
     for (const version of ["2x3", "4"] as const) {
       const text = exportIfc(sess.doc, layers, basename(file), when, version);
+      const validated = validationResult(text, `${basename(file)}-${version}.ifc`);
+      if (validated) check(validated.ok, validated.what);
       const rodeo = usagesOf(text).find((u) => u.axis === "AXIS2" && u.offset === 100);
       check(!!rodeo && rodeo.sense === vw?.sense && rodeo.offset === vw?.offset && rodeo.layers.map((l) => l.thickness).join(",") === vw?.layers.map((l) => l.thickness).join(","), `${label}, IFC ${version}: AXIS2 ${rodeo?.sense} ${rodeo?.offset}, ${rodeo?.layers.map((l) => l.thickness).join(" then ")} mm: the same as Vectorworks (${vw?.sense} ${vw?.offset}, ${vw?.layers.map((l) => l.thickness).join(" then ")} mm)`);
       check(!!rodeo && rodeo.layers.map((l) => l.material).join(",") === vw?.layers.map((l) => l.material).join(","), `${label}, IFC ${version}: components named ${rodeo?.layers.map((l) => l.material).join(" and ")}, as Vectorworks names them (${vw?.layers.map((l) => l.material).join(" and ")})`);
+    }
+  }
+  // the Vectorworks door and window drawings (2026-12-07): each one's writer output in all three schemas, through the
+  // validator (IFC_PYTHON) and read back for its door, window and wall parts
+  // the drawing's door and window objects (with_door_window is a wall cut for them, with no door objects of its own)
+  const doorsOf: [string, number][] = [
+    ["building.wall.with_door_window", 0],
+    ["building.wall.with_door_window_plugins", 2],
+    ["building.door.free", 1],
+  ];
+  for (const [name, want] of doorsOf) {
+    const sess = openVwx(new Uint8Array(readFileSync(`${rosetta}/sources/${name}.vwx`)), `${name}.vwx`);
+    const layers = new Set(sess.doc.layers().map((l) => l.id));
+    for (const version of ["2x3", "4", "4x3"] as const) {
+      const text = exportIfc(sess.doc, layers, `${name}.ifc`, when, version);
+      const validated = validationResult(text, `${name}-${version}.ifc`);
+      if (validated) check(validated.ok, validated.what);
+      const doors = text.split("\n").filter((l) => /=IFC(DOOR|WINDOW)\(/.test(l)).length;
+      check(doors === want, `${name}, IFC ${version}: ${want} door and window object(s) written (${doors})`);
     }
   }
 } else {

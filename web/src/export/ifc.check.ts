@@ -32,6 +32,7 @@ import { F } from "../app/space/model.ts";
 import { parseIfc } from "../import/ifc.ts";
 import { encodePng } from "../import/ifcTextures.ts";
 import { exportIfc, IFC_DEFAULT, IFC_VERSIONS, type IfcVersion, ifcGuid } from "./ifc.ts";
+import { validationResult } from "./ifcValidate.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -358,6 +359,8 @@ for (const version of IFC_VERSIONS) {
   console.log(`IFC ${version}${version === IFC_DEFAULT ? " (the default)" : ""}`);
   const text = exportIfc(doc, new Set([ground, upper]), "ifc-check.vwx", when, version);
   writeFileSync(join(dir, `ifc-check-${version}.ifc`), text);
+  const validated = validationResult(text, `ifc-check-${version}.ifc`);
+  if (validated) check(validated.ok, validated.what);
   const lines = text.split("\n");
 
   check(lines.includes(`FILE_SCHEMA(('${MARKER[version]}'));`), `the file header names ${MARKER[version]}`);
@@ -725,6 +728,8 @@ for (const version of IFC_VERSIONS) {
     },
   }) as VwxDocument;
   const text = exportIfc(keptDoc, new Set([ground, upper]), "ifc-check.vwx", when, "4");
+  const keptValidated = validationResult(text, "ifc-check-kept-4.ifc");
+  if (keptValidated) check(keptValidated.ok, keptValidated.what);
   const guidOn = (entity: string): string | undefined => text.match(new RegExp(`=${entity}\\('([^']{22})'`))?.[1];
   check(guidOn("IFCWALL") === kept, `a wall imported from an IFC is written with its own GlobalId (${guidOn("IFCWALL")})`);
   check(text.split(`'${kept}'`).length === 2, "a copy holding the same GlobalId is written with an id of its own");

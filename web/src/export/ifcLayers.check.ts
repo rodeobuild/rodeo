@@ -7,7 +7,8 @@
 // makes the walls IfcWallStandardCase, which its schema needs one for). The text is checked for the
 // entities' attribute counts, and the file is read back through Rodeo's reader: each element's layers
 // come back as written, in millimetres. The files are written to the system temp folder for
-// ifcopenshell's validator (ifcopenshell.validate), which is run outside this check.
+// ifcopenshell's validator (ifcopenshell.validate) with IFC_PYTHON set to a Python that has ifcopenshell (see ifcValidate.ts).
+// The last block builds two planes with several outlines and holes, and checks the faces written for them.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +20,7 @@ import { openVwx } from "../core/index.ts";
 import type { Mesh3D, VwxDocument } from "../core/types.ts";
 import { parseIfc } from "../import/ifc.ts";
 import { exportIfc, IFC_VERSIONS, type IfcVersion } from "./ifc.ts";
+import { validationResult } from "./ifcValidate.ts";
 import { polygonFaces, type Point } from "./ifcPolygons.ts";
 
 let failures = 0;
@@ -93,7 +95,7 @@ function squareTris(points: Point[], x0: number, y0: number, s: number, z0 = 0):
 }
 
 {
-  // a square with a square hole in it, cut by earcut: no polygon can hold the hole, so the triangles stay
+  // a square with a square hole in it, cut by earcut: one outline and one hole make one face with its void
   const flat = [0, 0, 4, 0, 4, 4, 0, 4, 1, 1, 3, 1, 3, 3, 1, 3];
   const idx = earcut(flat, [4]);
   const points: Point[] = [];
@@ -213,6 +215,8 @@ for (const version of IFC_VERSIONS) {
   console.log(`IFC ${version}`);
   const text = exportIfc(doc, new Set([layer]), "ifc-layers-check.vwx", when, version);
   writeFileSync(join(dir, `ifc-layers-${version}.ifc`), text);
+  const validated = validationResult(text, `ifc-layers-${version}.ifc`);
+  if (validated) check(validated.ok, validated.what);
   const want = WANT[version];
 
   const layers = countsOf(text, "IFCMATERIALLAYER");
@@ -292,6 +296,8 @@ for (const version of IFC_VERSIONS) {
   for (const version of ["4", "4x3"] as const) {
     const text = exportIfc(holeDoc, new Set([layer]), "ifc-layers-check.vwx", when, version);
     writeFileSync(join(dir, `ifc-hole-${version}.ifc`), text);
+    const validated = validationResult(text, `ifc-hole-${version}.ifc`);
+    if (validated) check(validated.ok, validated.what);
     const voids = countsOf(text, "IFCINDEXEDPOLYGONALFACEWITHVOIDS");
     const plain = countsOf(text, "IFCINDEXEDPOLYGONALFACE");
     check(voids.length === 1 && plain.length === 0, `IFC ${version}: the plane with a hole is one IfcIndexedPolygonalFaceWithVoids, no plain faces (${voids.length} with voids, ${plain.length} plain; the triangles were ${idx.length / 3})`);
@@ -306,6 +312,101 @@ for (const version of IFC_VERSIONS) {
       return a + Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
     }, 0), 0);
     check(mf.parts.length === 1 && Math.abs(area - 12e-6) < 1e-9, `IFC ${version}: web-ifc reads it back as one part of 12 mm² (${(area * 1e6).toFixed(3)} mm²)`);
+  }
+}
+
+// ---- planes with several outlines and holes: each hole under the outline that holds it (2026-12-07) ------------------
+// Two planes, each triangulated by earcut from its outlines. A: two 4 mm squares, each with a 2 mm hole, 10 mm apart
+// (two outlines, one hole each). B: a 20 mm square with a 16 mm hole, and inside the hole a 10 mm island with a 4 mm
+// hole of its own (an island in a hole is an outline of its own, so each hole goes under its own outline). The writer
+// makes one IfcIndexedPolygonalFaceWithVoids per outline; read back, the triangles cover the plane's area and none of
+// them falls in a hole.
+{
+  const square = (x: number, y: number, side: number): number[] => [x, y, x + side, y, x + side, y + side, x, y + side];
+  type Outline = { outer: number[]; holes: number[][] };
+  /** the triangles (counter-clockwise seen from +z) of a plane's outlines, earcut on each outline with its holes */
+  const triangulate = (outlines: Outline[]): Float32Array => {
+    const out: number[] = [];
+    for (const o of outlines) {
+      const flat = [...o.outer, ...o.holes.flat()];
+      const holeIndices: number[] = [];
+      let at = o.outer.length / 2;
+      for (const h of o.holes) {
+        holeIndices.push(at);
+        at += h.length / 2;
+      }
+      const idx = earcut(flat, holeIndices);
+      for (let t = 0; t < idx.length; t += 3) {
+        const c = [idx[t], idx[t + 1], idx[t + 2]].map((k) => [flat[2 * k], flat[2 * k + 1]]);
+        const turn = (c[1][0] - c[0][0]) * (c[2][1] - c[0][1]) - (c[2][0] - c[0][0]) * (c[1][1] - c[0][1]);
+        for (const j of turn > 0 ? [0, 1, 2] : [0, 2, 1]) out.push(c[j][0], c[j][1], 0);
+      }
+    }
+    return Float32Array.from(out);
+  };
+  const planes: { name: string; outlines: Outline[]; holes: [number, number, number, number][]; outers: number; area: number }[] = [
+    {
+      name: "A",
+      outlines: [
+        { outer: square(0, 0, 4), holes: [square(1, 1, 2)] },
+        { outer: square(10, 0, 4), holes: [square(11, 1, 2)] },
+      ],
+      holes: [
+        [1, 1, 3, 3],
+        [11, 1, 13, 3],
+      ],
+      outers: 2,
+      area: (16 - 4) + (16 - 4),
+    },
+    {
+      name: "B",
+      outlines: [
+        { outer: square(0, 0, 20), holes: [square(2, 2, 16)] },
+        { outer: square(5, 5, 10), holes: [square(8, 8, 4)] },
+      ],
+      holes: [
+        [2, 2, 18, 18],
+        [8, 8, 12, 12],
+      ],
+      outers: 2,
+      area: (400 - 256) + (100 - 16),
+    },
+  ];
+  for (const plane of planes) {
+    const mesh = triangulate(plane.outlines);
+    const obj = s.addObject(layer, { kind: "rect", x0: 0, y0: 30000, x1: 20, y1: 50 });
+    const planeMesh: Mesh3D = { objectId: obj, layerId: layer, classIndex: 0, triangles: mesh, edges: new Float32Array(0), color: "#999999", opacity: 1, texture: -1 };
+    const planeDoc = new Proxy(s.doc, {
+      get(target, key) {
+        if (key === "model3d") return () => [planeMesh];
+        const v = Reflect.get(target, key, target);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    }) as VwxDocument;
+    for (const version of ["4", "4x3"] as const) {
+      const text = exportIfc(planeDoc, new Set([layer]), "ifc-planes-check.vwx", when, version);
+      writeFileSync(join(dir, `ifc-planes-${plane.name}-${version}.ifc`), text);
+      const validated = validationResult(text, `ifc-planes-${plane.name}-${version}.ifc`);
+      if (validated) check(validated.ok, validated.what);
+      const voids = countsOf(text, "IFCINDEXEDPOLYGONALFACEWITHVOIDS");
+      const plain = countsOf(text, "IFCINDEXEDPOLYGONALFACE");
+      check(voids.length === plane.outers && plain.length === 0, `plane ${plane.name}, IFC ${version}: one IfcIndexedPolygonalFaceWithVoids per outline, none plain (${voids.length} with voids, ${plain.length} plain; the triangles were ${mesh.length / 9})`);
+      // read back: the triangles cover the plane's area (the outlines less their holes, mm² as m²) and none falls in a hole
+      const mf = parseIfc(new TextEncoder().encode(text), { lib, api });
+      const tris = mf.parts.flatMap((p) => p.faces);
+      const area = tris.reduce((n, f) => {
+        const u = [f[3] - f[0], f[4] - f[1], f[5] - f[2]];
+        const v = [f[6] - f[0], f[7] - f[1], f[8] - f[2]];
+        return n + Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+      }, 0);
+      check(Math.abs(area - plane.area * 1e-6) < 1e-12, `plane ${plane.name}, IFC ${version}: web-ifc reads its triangles back to ${plane.area} mm² (${(area * 1e6).toFixed(6)} mm²)`);
+      const inHole = tris.filter((f) => {
+        const cx = (f[0] + f[3] + f[6]) / 3;
+        const cy = (f[1] + f[4] + f[7]) / 3;
+        return plane.holes.some(([x0, y0, x1, y1]) => cx > x0 / 1000 && cx < x1 / 1000 && cy > y0 / 1000 && cy < y1 / 1000);
+      });
+      check(inHole.length === 0, `plane ${plane.name}, IFC ${version}: no triangle falls in a hole (${inHole.length} of ${tris.length})`);
+    }
   }
 }
 

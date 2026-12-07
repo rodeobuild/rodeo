@@ -1,9 +1,9 @@
 // Polygon faces for an IFC polygonal face set. A mesh keeps only its triangles, so the writer makes
 // its polygons back: the triangles lying in one plane whose outlines make one closed loop each (the
 // loops all turning the way the triangles face, so none is a hole) become one face per loop. A plane
-// with one outline and holes (a square with a hole) becomes one face with its voids, which IFC writes
-// as an IfcIndexedPolygonalFaceWithVoids. A pinched corner or an open edge keeps its triangles. The
-// faces cover the same area as the triangles they replace.
+// with holes (a square with a hole) becomes one face per outline, each hole under the outline that holds
+// it, which IFC writes as an IfcIndexedPolygonalFaceWithVoids. A pinched corner, an open edge or a hole no
+// outline holds keeps the triangles. The faces cover the same area as the triangles they replace.
 
 /** A corner's position, in mm. */
 export type Point = readonly [number, number, number];
@@ -20,8 +20,9 @@ export interface PolygonFace {
 
 /**
  * The faces of a set of triangles. `triangles` are the corners' indices into `points` (0-based), counter-clockwise seen
- * from outside. A plane whose triangles make plain outlines (no holes) gives one face per outline; one with one outline
- * and holes gives one face with its voids. A plane that can't be made into loops keeps its triangles, one face each.
+ * from outside. A plane whose triangles make plain outlines (no holes) gives one face per outline; a plane with holes
+ * gives one face per outline, the holes under the outline that holds them. A plane that can't be made into loops
+ * keeps its triangles, one face each.
  */
 export function polygonFaces(points: readonly Point[], triangles: readonly (readonly [number, number, number])[]): PolygonFace[] {
   // the triangles of each plane, keyed by its normal and its distance from the origin (rounded, so
@@ -51,11 +52,32 @@ export function polygonFaces(points: readonly Point[], triangles: readonly (read
     // an outline that turns the way the triangles face is an outer edge; one that turns the other way bounds a hole
     const outer = outlines?.filter((loop) => areaAlong(points, loop, normal) > 0) ?? [];
     const holes = outlines?.filter((loop) => areaAlong(points, loop, normal) <= 0) ?? [];
-    if (outlines && outer.length === 1 && holes.length) {
-      // one outline with its holes: one face with its voids
-      faces.push({ outer: outer[0].map((i) => i + 1), holes: holes.map((loop) => loop.map((i) => i + 1)) });
-    } else if (outlines && holes.length === 0) {
+    if (outlines && holes.length === 0) {
       for (const loop of outer) faces.push({ outer: loop.map((i) => i + 1), holes: [] });
+      continue;
+    }
+    // each hole goes under the smallest outer loop that holds it (an island inside a hole is an outer loop of its own,
+    // so the hole inside the island goes under the island); a hole no outer loop holds keeps the plane's triangles
+    const grouped = outer.map((loop) => ({ outer: loop, holes: [] as number[][] }));
+    let held = outlines !== null && outer.length > 0;
+    for (const hole of holes) {
+      if (!held) break;
+      let best = -1;
+      let bestArea = Infinity;
+      outer.forEach((loop, i) => {
+        if (!insideLoop(points, loop, points[hole[0]], normal)) return;
+        const area = Math.abs(areaAlong(points, loop, normal));
+        if (area < bestArea) {
+          best = i;
+          bestArea = area;
+        }
+      });
+      if (best < 0) held = false;
+      else grouped[best].holes.push(hole);
+    }
+    if (held) {
+      // one face per outer loop, with the holes under it: one with its voids, or a plain outline
+      for (const g of grouped) faces.push({ outer: g.outer.map((i) => i + 1), holes: g.holes.map((loop) => loop.map((i) => i + 1)) });
     } else {
       for (const t of tris) faces.push({ outer: [t[0] + 1, t[1] + 1, t[2] + 1], holes: [] });
     }
@@ -99,6 +121,22 @@ function outlinesOf(tris: readonly (readonly [number, number, number])[]): numbe
     loops.push(loop);
   }
   return loops;
+}
+
+/**
+ * Whether a point of a plane lies inside a loop of the plane: the even-odd rule on the loop's corners, seen along the
+ * plane's normal (the two axes the normal leans on least are the plane's own, so the projection keeps its shape).
+ */
+function insideLoop(points: readonly Point[], loop: readonly number[], p: Point, normal: Point): boolean {
+  const drop = Math.abs(normal[0]) >= Math.abs(normal[1]) && Math.abs(normal[0]) >= Math.abs(normal[2]) ? 0 : Math.abs(normal[1]) >= Math.abs(normal[2]) ? 1 : 2;
+  const [a, b] = [0, 1, 2].filter((i) => i !== drop);
+  let inside = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const pi = points[loop[i]];
+    const pj = points[loop[j]];
+    if (pi[b] > p[b] !== pj[b] > p[b] && p[a] < ((pj[a] - pi[a]) * (p[b] - pi[b])) / (pj[b] - pi[b]) + pi[a]) inside = !inside;
+  }
+  return inside;
 }
 
 /** Twice the signed area of a loop in its plane, measured against `normal` (Newell's method): positive when it turns counter-clockwise about the normal. */

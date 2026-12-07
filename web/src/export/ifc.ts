@@ -400,9 +400,14 @@ export function exportIfcParts(
   const propertySets = (objectId: string, element: string): void => {
     for (const record of doc.records(objectId)) {
       if (record.name === "IFC" && record.fields.some((f) => f.name === "GlobalId")) continue;
+      // a property name is unique in its set (IFC's IfcUniquePropertyName rule): a door's or window's record repeats some
+      // of its 2D attribute names (2DTrimClass and 15 more, 2026-12-07), so the first of each name is the one written
       const props: string[] = [];
+      const named = new Set<string>();
       for (const f of record.fields) {
-        if (f.name) props.push(add(`IFCPROPERTYSINGLEVALUE(${stepString(f.name)},$,${ifcValue(f)},$)`));
+        if (!f.name || named.has(f.name)) continue;
+        named.add(f.name);
+        props.push(add(`IFCPROPERTYSINGLEVALUE(${stepString(f.name)},$,${ifcValue(f)},$)`));
       }
       if (!props.length) continue;
       const set = add(`IFCPROPERTYSET(${root(ifcGuid())},${stepString(record.name || "Record")},$,(${props.join(",")}))`);
@@ -726,12 +731,12 @@ export function exportIfcParts(
       if (items.length === 0) continue;
       const rep = add(`IFCSHAPEREPRESENTATION(${body},'Body','${repType}',(${items.join(",")}))`);
       const shape = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${rep}))`);
-      // a layered wall gives its Z axis too, and its direction to 12 places (4 would move a 4 m wall's far end by 0.2 mm);
-      // IFC wants an axis and a reference direction both or neither (a door's placement leaves the axis out, which
-      // ifcopenshell's rule refuses; not changed here)
+      // a placed wall, door or window gives its Z axis too, and a layered wall its direction to 12 places (4 would move a
+      // 4 m wall's far end by 0.2 mm); IFC wants an axis and a reference direction both or neither, and a door's or
+      // window's placement had only the direction, which ifcopenshell's rule refuses (2026-12-07)
       const origin = at
         ? add(
-            `IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((${real(at.x)},${real(at.y)},0.))`)},${layered ? add("IFCDIRECTION((0.,0.,1.))") : "$"},${add(
+            `IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((${real(at.x)},${real(at.y)},0.))`)},${add("IFCDIRECTION((0.,0.,1.))")},${add(
               layered ? `IFCDIRECTION((${unitReal(Math.cos(turn))},${unitReal(Math.sin(turn))},0.))` : `IFCDIRECTION((${real(Math.cos(turn))},${real(Math.sin(turn))},0.))`,
             )})`,
           )
@@ -872,7 +877,9 @@ export function exportIfcParts(
         // set in its wall: an opening of the wall (its faces already have the hole, so the opening has no shape of its own) that the door or window fills
         const wall = walls.get(wallOf.get(objectId)!);
         if (wall) {
-          const opening = add(`IFCOPENINGELEMENT(${root(ifcGuid())},${name},$,$,${place},$,$${is2x3 ? "" : ",.OPENING."})`);
+          // the opening has a placement of its own: IFC2X3 lets a local placement place one product only (PlacesObject is 1:1)
+          const openingPlace = add(`IFCLOCALPLACEMENT(${storeyPlace},${origin})`);
+          const opening = add(`IFCOPENINGELEMENT(${root(ifcGuid())},${name},$,$,${openingPlace},$,$${is2x3 ? "" : ",.OPENING."})`);
           add(`IFCRELVOIDSELEMENT(${root(ifcGuid())},$,$,${wall},${opening})`);
           add(`IFCRELFILLSELEMENT(${root(ifcGuid())},$,$,${opening},${element})`);
           inserts.push(opening);
@@ -880,8 +887,9 @@ export function exportIfcParts(
       } else walls.set(objectId, element);
       elements.push(element);
     }
-    // the openings are in the storey too, with what they hold
-    elements.push(...inserts);
+    // the openings are in the storey too, with what they hold; IFC4X3's rule forbids an opening a spatial structure
+    // contains (ifcopenshell's EXPRESS rules, 2026-12-07), so there they are only voided and filled
+    if (!is4x3) elements.push(...inserts);
     if (elements.length) add(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${root(ifcGuid())},$,$,(${elements.join(",")}),${storey})`);
     if (rooms.length) add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${storey},(${rooms.join(",")}))`);
   }

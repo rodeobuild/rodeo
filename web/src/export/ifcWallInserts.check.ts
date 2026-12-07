@@ -9,6 +9,7 @@ import { buildFrom, defaultsOf, fieldsOf, getterOf, solidParts, type Kind } from
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
 import { exportIfc } from "./ifc.ts";
+import { validationResult } from "./ifcValidate.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -31,6 +32,8 @@ const door = put("Door", 2000);
 const win = put("Window", 4500);
 
 const text = exportIfc(s.doc, new Set([layer]), "inserts.ifc");
+const validated = validationResult(text, "inserts.ifc");
+if (validated) check(validated.ok, validated.what);
 const lines = text.split("\n");
 const of = (entity: string): string[] => lines.filter((l) => new RegExp(`^#\\d+=${entity}\\(`).test(l));
 check(of("IFCWALL").length === 1, `one IFCWALL (${of("IFCWALL").length})`);
@@ -64,6 +67,8 @@ check(text.includes("IFCCARTESIANPOINT((2000.,0.,0.))") && text.includes("IFCCAR
   const parts = solidParts(built.drawn, 0);
   t.setPluginDrawing(id, t.addMeshes(l2, parts.map((p) => p.faces), undefined, parts.map(() => ({}))));
   const turnedText = exportIfc(t.doc, new Set([l2]), "turned.ifc");
+  const turnedValidated = validationResult(turnedText, "turned.ifc");
+  if (turnedValidated) check(turnedValidated.ok, turnedValidated.what);
   const dir = /IFCDIRECTION\(\((-?[\d.E-]+),(-?[\d.E-]+),0\.\)\)/.exec(turnedText.split("\n").filter((l) => l.includes("IFCAXIS2PLACEMENT3D") || l.includes("IFCDIRECTION")).join("\n"));
   check(!!dir && Math.abs(Number(dir[1])) < 1e-9 && Math.abs(Math.abs(Number(dir[2])) - 1) < 1e-9, `the door in a wall along Y has its x axis along Y (${dir?.[0]})`);
   // its faces lie along its own x (the wall's length) however it is turned: about the door's width, and about the wall's thickness across
