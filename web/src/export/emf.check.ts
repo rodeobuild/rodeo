@@ -51,9 +51,48 @@ function page(content: string): DrawnPage {
   const at = (x: number, y: number): string => (px ? Array.from(px.rgba.subarray(4 * (y * px.width + x), 4 * (y * px.width + x) + 3)).join(",") : "");
   check(!!px && at(0, 0) === "255,0,0" && at(1, 0) === "0,255,0" && at(0, 1) === "0,0,255", `its top row is red, green and its bottom row starts blue (got ${at(0, 0)} ${at(1, 0)} ${at(0, 1)})`);
   check(!!px && at(1, 1) === "255,255,255", `its see-through pixel is on white (got ${at(1, 1)})`);
-  // a JPEG, or a picture the matrix turns, is left out and counted
+  // a picture the matrix turns a quarter is written as a PLGBLT (not left out); the reader does not turn pictures, so
+  // it counts the turned one and draws nothing
   const turned = pageEmf({ ...drawn, content: "q 0 50 -100 0 110 20 cm /Im1 Do Q" }, "turned");
-  check(turned.imagesLeftOut === 1, `a turned picture is left out and counted (${turned.imagesLeftOut})`);
+  check(turned.imagesLeftOut === 0, `a turned picture is written, not left out (left out ${turned.imagesLeftOut})`);
+  const back = readEmf(turned.bytes);
+  check(back.pictures.length === 0 && back.skipped["rotated pictures"] === 1, `the reader counts the turned picture and draws none (${back.pictures.length} pictures, skipped ${JSON.stringify(back.skipped)})`);
+  // the record is laid out as Windows' EMRPLGBLT: 140 bytes of fields (with the source's transform at 64, an identity),
+  // the usage at 92, the DIB's header at 140 and its bits after the 40-byte header
+  const b = turned.bytes;
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let r = 0;
+  while (r + 8 <= b.length && v.getUint32(r, true) !== 79) r += Math.max(8, v.getUint32(r + 4, true));
+  const size = r + 8 <= b.length ? v.getUint32(r + 4, true) : 0;
+  check(
+    size > 0 && v.getFloat32(r + 64, true) === 1 && v.getFloat32(r + 76, true) === 1 && v.getUint32(r + 92, true) === 0 && v.getUint32(r + 96, true) === 140 && v.getUint32(r + 100, true) === 40 && v.getUint32(r + 104, true) === 180 && size === 180 + v.getUint32(r + 108, true),
+    `the PLGBLT has EMRPLGBLT's layout (size ${size}, DIB at ${v.getUint32(r + 96, true)}, bits at ${v.getUint32(r + 104, true)})`,
+  );
+}
+
+{
+  // a picture the matrix turns by a shear is also written; an axis-aligned one through a PLGBLT would be drawn
+  const drawn: DrawnPage = { ...page("q 100 0 0 50 10 20 cm /Im1 Do Q"), images: 1, pictures: new Map([["Im1", Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP4z8DwHwwZGP6DCAYAP9IF+9wCo9QAAAAASUVORK5CYII=", "base64"))]]) };
+  const sheared = pageEmf({ ...drawn, content: "q 100 0 20 50 10 20 cm /Im1 Do Q" }, "sheared");
+  check(sheared.imagesLeftOut === 0 && readEmf(sheared.bytes).skipped["rotated pictures"] === 1, "a sheared picture is written as a PLGBLT and counted as turned on read");
+}
+
+{
+  // a 16 by 8 JPEG (4:4:4, quality 100): red, green on top; blue, white below. The writer decodes it to pixels (the
+  // reference values are a PIL decode of the same bytes, within a few levels), and a progressive JPEG is left out
+  const jpeg = Uint8Array.from(Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/2wBDAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAARCAAIABADAREAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD+aP8A4aq/6kP/AMuj/wDB2v8AVD/i2X/6zY/89u//AC9n+1H/ABcM/wDWIf8A537/APIof6WH/DoL/q4b/wAxN/8AjMr/AJX/APimd/1ev/zm/wD+Pp/xV/8AFHv/AKyI/wDOSf8A5TT/2Q==", "base64"));
+  const drawnJpeg: DrawnPage = { ...page("q 16 0 0 8 10 20 cm /Im1 Do Q"), images: 1, pictures: new Map([["Im1", jpeg]]) };
+  const written = pageEmf(drawnJpeg, "jpeg");
+  check(written.imagesLeftOut === 0, `a JPEG picture is written as pixels, not left out (left out ${written.imagesLeftOut})`);
+  const got = readEmf(written.bytes).pictures[0];
+  const gpx = got ? decodePng(got.bytes) : null;
+  const pixel = (x: number, y: number): number[] => (gpx ? Array.from(gpx.rgba.subarray(4 * (y * gpx.width + x), 4 * (y * gpx.width + x) + 3)) : []);
+  const close = (a: number[], b: number[]): boolean => a.length === 3 && a.every((v, k) => Math.abs(v - b[k]) <= 6);
+  check(!!gpx && gpx.width === 16 && gpx.height === 8, `the picture reads back at its 16 by 8 pixels (${gpx?.width} by ${gpx?.height})`);
+  check(close(pixel(0, 0), [254, 0, 0]) && close(pixel(15, 0), [0, 255, 1]) && close(pixel(0, 7), [0, 0, 254]) && close(pixel(15, 7), [255, 255, 255]), `its four quadrants are red, green, blue and white (got ${pixel(0, 0)} ${pixel(15, 0)} ${pixel(0, 7)} ${pixel(15, 7)})`);
+  const progressive = Uint8Array.from(Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/2wBDAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wgARCAAIABADASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAAAAkK/8QAFQEBAQAAAAAAAAAAAAAAAAAABQf/2gAMAwEAAhADEAAAAZo6WC/k/wD/xAAWEAEBAQAAAAAAAAAAAAAAAAAAFhf/2gAIAQEAAQUCqmQP/8QAIhEAAAUBCQAAAAAAAAAAAAAABAUUFRYTAwYHCBcjJDQ2/9oACAEDAQE/AcTTozzKMmtYmaQtyjWyHu42yNA8+TsiJYsYirvqk6Xi0K4mt//EACMRAAADBgcAAAAAAAAAAAAAAAYSFAIECBMVFgMHFyImMzT/2gAIAQIBAT8Bi/hcyKBunltganVG7VnJhg9zklsp/eIHqXLVY/UQ595isF//xAAaEAABBQEAAAAAAAAAAAAAAAAANDakpeTl/9oACAEBAAY/AkErOOGp6Z//xAAUEAEAAAAAAAAAAAAAAAAAAAAQ/9oACAEBAAE/ISU//9oADAMBAAIAAwAAABAH/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPxBhMVz2H//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQIBAT8QENaoN5//xAAUEAEAAAAAAAAAAAAAAAAAAAAQ/9oACAEBAAE/EAK//9k=", "base64"));
+  const refused = pageEmf({ ...drawnJpeg, pictures: new Map([["Im1", progressive]]) }, "progressive");
+  check(refused.imagesLeftOut === 1, `a progressive JPEG is left out and counted (${refused.imagesLeftOut})`);
 }
 
 if (failures > 0) {

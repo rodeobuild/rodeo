@@ -24,8 +24,8 @@ const BEZIER_STEPS = 12;
 const ELLIPSE_STEPS = 64;
 /** an em as a share of a font's cell height (a positive LOGFONT height), and its ascent and descent */
 const EM_PER_CELL = 1 / 1.15;
-const ASCENT = 0.905;
-const DESCENT = 0.212;
+export const ASCENT = 0.905;
+export const DESCENT = 0.212;
 
 // record types
 const HEADER = 1;
@@ -196,8 +196,8 @@ export const WHITENESS = 0xff0062;
 /** a raster operation that copies nothing: a bitmap-less BITBLT with it draws nothing */
 export const DSTNOP = 0x00aa0029;
 export const RGN_AND = 1;
-const RGN_OR = 2;
-const RGN_XOR = 3;
+export const RGN_OR = 2;
+export const RGN_XOR = 3;
 export const RGN_DIFF = 4;
 const RGN_COPY = 5;
 
@@ -659,6 +659,16 @@ export class Player {
     this.clipWith(rectsRegion(rects), mode);
   }
 
+  /** The clip in force, in page points, for an EMF+ state that saves and restores it (null when nothing clips). */
+  getClip(): Region | null {
+    return this.dc.clip;
+  }
+
+  /** Sets the clip in force (page points, or null for none), as an EMF+ state's restore does. */
+  setClip(r: Region | null): void {
+    this.dc.clip = r;
+  }
+
   /** OffsetClipRgn: the clip moved by a logical offset. */
   offsetClip(dx: number, dy: number): void {
     if (!this.dc.clip) return;
@@ -851,14 +861,19 @@ export class Player {
     this.dc.brush = before.brush;
   }
 
-  /** Text in the given colour and font (an EMF+ string), at the logical point `ref` as the text alignment places it. */
-  textWith(ref: Pt, text: string, colour: PdfColor, font: Font): void {
-    const before = { font: this.dc.font, colour: this.dc.textColor };
+  /**
+   * Text in the given colour and font (an EMF+ string), at the point `ref` (in device pixels) as `align` places it:
+   * a TA_ horizontal and vertical alignment, as the GDI text records have them.
+   */
+  textWith(ref: Pt, text: string, colour: PdfColor, font: Font, align = 0): void {
+    const before = { font: this.dc.font, colour: this.dc.textColor, align: this.dc.textAlign };
     this.dc.font = font;
     this.dc.textColor = colour;
+    this.dc.textAlign = align;
     this.text(ref, text, null, null);
     this.dc.font = before.font;
     this.dc.textColor = before.colour;
+    this.dc.textAlign = before.align;
   }
 
   moveTo(p: Pt): void {
@@ -1104,6 +1119,34 @@ export class Player {
     this.texts.push({ at: start, angle: (Math.atan2(u.y, u.x) * 180) / Math.PI, size: em, text, color: dc.textColor, face: dc.font.face, bold: dc.font.bold, italic: dc.font.italic });
   }
 
+  /**
+   * A picture the file holds already encoded (a PNG or a JPEG, `width` by `height` pixels), drawn into the logical
+   * rectangle from (l, t) to (r, b) and placed as placePicture places one. It is cut to the clip only when the clip's box
+   * holds it whole; a mirrored one, or one that a clip cuts, is left out and counted.
+   */
+  placeEncoded(l: number, t: number, r: number, b: number, mime: "image/png" | "image/jpeg", bytes: Uint8Array, width: number, height: number): void {
+    if (!this.axisAligned()) {
+      this.skip("rotated pictures");
+      return;
+    }
+    if (r < l || b < t) {
+      this.skip("mirrored pictures");
+      return;
+    }
+    const a = this.pt(l, t);
+    const z = this.pt(r, b);
+    const box = { x0: Math.min(a.x, z.x), y0: Math.min(a.y, z.y), x1: Math.max(a.x, z.x), y1: Math.max(a.y, z.y) };
+    if (!(box.x1 > box.x0 && box.y1 > box.y0)) return;
+    if (this.dc.clip) {
+      const cb = regionBox(this.dc.clip);
+      if (!cb || cb.x0 > box.x0 || cb.y0 > box.y0 || cb.x1 < box.x1 || cb.y1 < box.y1) {
+        this.skip("pictures cut by a clip");
+        return;
+      }
+    }
+    this.pictures.push({ x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1, mime, bytes, width, height, over: this.paths.length });
+  }
+
   /** Whether two logical rectangles are the same box. */
   private static sameBox(a: SrcRect, b: SrcRect): boolean {
     return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
@@ -1291,6 +1334,18 @@ function overlaps(a: { x0: number; y0: number; x1: number; y1: number }, b: { x0
  * paths, texts and pictures, and what was left out by kind. Throws on a file that isn't an EMF.
  */
 export function readEmf(bytes: Uint8Array): EmfPage {
+  const page = readRecords(bytes, plusOnlyFile(bytes));
+  // a dual file whose GDI records draw nothing (LibreOffice's DrawString tests carry no fallback text) is drawn from its
+  // EMF+ records instead, and the reading says so; a file with GDI drawing is not read twice
+  if (page.skipped["EMF+ drawing"] && !plusOnlyFile(bytes)) {
+    const plus = readRecords(bytes, true);
+    return { ...plus, notes: [...plus.notes, "The GDI records draw nothing; the EMF+ records are drawn instead."] };
+  }
+  return page;
+}
+
+/** Reads a metafile's records: with `plusOnly`, its GDI records are skipped and its EMF+ records are drawn. */
+function readRecords(bytes: Uint8Array, plusOnly: boolean): EmfPage {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 88 || v.getUint32(0, true) !== HEADER || v.getUint32(40, true) !== EMF_SIGNATURE) throw new Error("it isn't an enhanced metafile (EMF)");
   const i32 = (o: number): number => v.getInt32(o, true);
@@ -1345,7 +1400,6 @@ export function readEmf(bytes: Uint8Array): EmfPage {
   };
 
   // an EMF+ only file is drawn from its EMF+ records alone; a dual file is drawn from its GDI records
-  const plusOnly = plusOnlyFile(bytes);
   const plus = plusOnly ? new PlusPlayer(p, (mmPerPx.x + mmPerPx.y) / 2) : null;
   let at = 0;
   while (at + 8 <= bytes.length) {
@@ -1646,6 +1700,17 @@ export function readEmf(bytes: Uint8Array): EmfPage {
         break;
       }
       case PLGBLT:
+        // a DIB mapped onto a parallelogram: its first three points are the top left, top right and bottom left of a box.
+        // A box is drawn as a bitmap; a turned parallelogram is counted, since a picture is not turned here. The layout
+        // follows MS-EMF's PLGBLT (Windows' EMRPLGBLT): the destination at 24, the source rectangle at 48, its transform at
+        // 64, the usage at 92, the DIB's offsets and sizes at 96 to 112, the mask's after (not read).
+        if (size < 140) break;
+        if (i32(r + 28) === i32(r + 36) && i32(r + 24) === i32(r + 40)) {
+          const left = i32(r + 24);
+          const top = i32(r + 28);
+          bitmap({ x: left, y: top, w: i32(r + 32) - left, h: i32(r + 44) - top }, { x: i32(r + 48), y: i32(r + 52), w: i32(r + 56), h: i32(r + 60) }, dibAt(r, u32(r + 96), u32(r + 100), u32(r + 104), u32(r + 108)), SRCCOPY, u32(r + 92));
+        } else p.skip("rotated pictures");
+        break;
       case ALPHABLEND:
         p.skip("pictures");
         break;

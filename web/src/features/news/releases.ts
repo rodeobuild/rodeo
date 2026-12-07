@@ -90,6 +90,7 @@ export const RELEASES: readonly Release[] = [
 - PDF export writes text in every European language, Greek, Cyrillic, Japanese, Korean and Chinese, the euro sign, dashes and curly quotes, arrows, maths signs, ※, circled numbers and ㎡, where before they came out as question marks.
 - PDF import brings stencil pictures in their colour, form fields' values, and simplified Chinese text.
 - ACIS files (.sat and .sab) open on their own, each body meshed and coloured as the file colours it: File > Import > Import ACIS…, File > Open or a drop.
+- EMF+ metafiles (from Office and GDI+ programs) bring their text, curves, PNG and JPEG pictures and clips, and a metafile whose plain records draw nothing is drawn from its EMF+ records. Export EMF writes JPEG pictures and turned pictures.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.

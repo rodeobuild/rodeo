@@ -693,7 +693,7 @@ Checked without the program by: Ghostscript.
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | EMF |  | 1993 | ✅ | 🟡 | `emf` (default) |  |
-| EMF+ |  | 2001 | 🟡 | ⬜ |  | an EMF+ only file plays its EMF+ fills, lines and paths; a dual file draws its GDI records; text, images, closed curves and gradient brushes are counted and left out |
+| EMF+ |  | 2001 | 🟡 | ⬜ |  | an EMF+ only file plays its EMF+ records: fills, lines, paths, curves, text, PNG and JPEG pictures, clips and saved states; a dual file draws its GDI records, or its EMF+ ones when the GDI records draw nothing; gradient brushes are drawn in their mean colour, and an embedded metafile and custom line caps are left out; 86 public files read |
 
 ### HPGL plot file (.plt, .hpgl, .hpg, .hgl)
 

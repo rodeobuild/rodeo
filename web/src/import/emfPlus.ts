@@ -10,7 +10,9 @@
 // in pen widths, as EMF+ gives it.
 
 import type { Pt } from "../core/types.ts";
-import { type Brush, type Font, type Pen, Player } from "./emf.ts";
+import { ASCENT, DESCENT, type Brush, type Pen, Player, RGN_DIFF, RGN_OR, RGN_XOR } from "./emf.ts";
+import { type EncodedImage, encodedImage, rawRgb } from "./emfImage.ts";
+import { type Region, pathRegion } from "./emfClip.ts";
 import type { PdfColor, PdfSubpath } from "./pdf.ts";
 
 /** an affine matrix as EMF gives it: eM11, eM12, eM21, eM22, eDx, eDy (x' = x·eM11 + y·eM21 + eDx) */
@@ -19,6 +21,11 @@ const IDENTITY: Xform = [1, 0, 0, 1, 0, 0];
 
 // record types ([MS-EMFPLUS] 2.3), by number
 const REC = {
+  RESETCLIP: 0x4031,
+  SETCLIPRECT: 0x4032,
+  SETCLIPPATH: 0x4033,
+  SETCLIPREGION: 0x4034,
+  OFFSETCLIP: 0x4035,
   EOF: 0x4002,
   COMMENT: 0x4003,
   OBJECT: 0x4008,
@@ -56,6 +63,9 @@ const OBJ_BRUSH = 1;
 const OBJ_PEN = 2;
 const OBJ_PATH = 3;
 const OBJ_FONT = 6;
+const OBJ_STRINGFORMAT = 7;
+const OBJ_IMAGE = 5;
+const RGN_AND = 1;
 
 // units of a page transform or a pen width (the flags' low byte, or the pen's unit field)
 const UNIT_WORLD = 0;
@@ -65,6 +75,13 @@ const UNIT_MILLIMETRE = 6;
 interface Figure {
   readonly points: Pt[];
   readonly closed: boolean;
+}
+
+/** The state a Save or a BeginContainer keeps: the world and page transforms and the clip in force. */
+interface Saved {
+  readonly world: Xform;
+  readonly page: number;
+  readonly clip: Region | null;
 }
 
 /** A pen object: its colour (null for no line), width and unit, and its dash list in widths (empty for a solid line). */
@@ -77,7 +94,43 @@ interface PenSpec {
   readonly join: number;
 }
 
-type GdiObject = { readonly brush: Brush } | { readonly pen: PenSpec } | { readonly path: Figure[] } | { readonly font: Font } | { readonly other: true };
+/** A font object as EMF+ gives it: its em in its own unit (scaled by the world transform when the unit is world), its face and style. */
+interface FontSpec {
+  readonly emSize: number;
+  readonly unit: number;
+  readonly face: string;
+  readonly bold: boolean;
+  readonly italic: boolean;
+}
+
+/** A string format object's alignment: 0 near (left or top), 1 centre, 2 far (right or bottom). */
+interface FormatSpec {
+  readonly h: number;
+  readonly v: number;
+}
+
+/**
+ * An image object: a PNG or JPEG as the file holds it ("encoded"), raw pixels ("raw", with the GDI+ pixel format and
+ * the row stride), or a metafile (its bytes are not read here).
+ */
+interface ImageSpec {
+  readonly kind: "encoded" | "raw" | "metafile";
+  readonly width: number;
+  readonly height: number;
+  readonly stride: number;
+  readonly format: number;
+  readonly mime: EncodedImage["mime"] | null;
+  readonly bytes: Uint8Array;
+}
+
+type GdiObject = { readonly brush: Brush } | { readonly pen: PenSpec } | { readonly path: Figure[] } | { readonly font: FontSpec } | { readonly format: FormatSpec } | { readonly image: ImageSpec } | { readonly other: true };
+
+/** The mean colour of a list of colours (their channels averaged). */
+const mixOf = (cs: readonly PdfColor[]): PdfColor => ({
+  r: cs.reduce((s, c) => s + c.r, 0) / cs.length,
+  g: cs.reduce((s, c) => s + c.g, 0) / cs.length,
+  b: cs.reduce((s, c) => s + c.b, 0) / cs.length,
+});
 
 const argb = (v: number): PdfColor | null => {
   if (v >>> 24 === 0) return null;
@@ -117,8 +170,10 @@ export class PlusPlayer {
   /** device pixels per unit of the page transform (1 for pixels, the world's own units) */
   private page = 1;
   private readonly objects = new Map<number, GdiObject>();
-  private readonly saved = new Map<number, { world: Xform; page: number }>();
-  private readonly containers = new Map<number, { world: Xform; page: number }>();
+  private readonly saved = new Map<number, Saved>();
+  private readonly containers = new Map<number, Saved>();
+  /** a multipart object being gathered: its first record's flags and the chunks so far (a big image comes in several) */
+  private pending: { flags: number; parts: Uint8Array[]; size: number } | null = null;
 
   constructor(
     private readonly p: Player,
@@ -146,6 +201,11 @@ export class PlusPlayer {
   private unitPx(unit: number): number {
     const mm = unitMm(unit);
     return mm === null ? 1 : mm / this.mmPerPx;
+  }
+
+  /** The device pixels a world unit is: the world transform's scale times the page transform's. */
+  private worldScale(): number {
+    return Math.sqrt(Math.abs(this.world[0] * this.world[3] - this.world[1] * this.world[2])) * this.page;
   }
 
   /** A device point for an EMF+ point, through the world transform and the page transform. */
@@ -228,21 +288,15 @@ export class PlusPlayer {
     const compressed = (flags & 0x4000) !== 0;
     switch (type) {
       case REC.OBJECT:
-        // a multipart object (a continuation flag) is left out, as are objects of a type not read here
-        if (flags & 0x8000) {
-          this.p.skip("EMF+ multipart objects");
-          return;
-        }
-        this.object(bytes, flags, d, dataSize);
+        this.objectRecord(bytes, flags, d, dataSize);
         return;
       case REC.SAVE:
-        this.saved.set(u32(d), { world: this.world, page: this.page });
+        this.saved.set(u32(d), this.snapshot());
         return;
       case REC.RESTORE: {
         const s = this.saved.get(u32(d));
         if (s) {
-          this.world = s.world;
-          this.page = s.page;
+          this.restore(s);
           this.saved.delete(u32(d));
         }
         return;
@@ -251,20 +305,41 @@ export class PlusPlayer {
         // destination rectangle, source rectangle and a stack index: the container maps the source onto the destination
         const dst = this.rect(v, d, false);
         const src = this.rect(v, d + 16, false);
-        this.containers.set(u32(d + 32), { world: this.world, page: this.page });
+        this.containers.set(u32(d + 32), this.snapshot());
         if (src.w && src.h) this.world = then(this.world, [dst.w / src.w, 0, 0, dst.h / src.h, dst.x - src.x * (dst.w / src.w), dst.y - src.y * (dst.h / src.h)]);
         return;
       }
       case REC.BEGINCONTAINERNOPARAMS:
-        this.containers.set(u32(d), { world: this.world, page: this.page });
+        this.containers.set(u32(d), this.snapshot());
         return;
       case REC.ENDCONTAINER: {
         const c = this.containers.get(u32(d));
         if (c) {
-          this.world = c.world;
-          this.page = c.page;
+          this.restore(c);
           this.containers.delete(u32(d));
         }
+        return;
+      }
+      case REC.RESETCLIP:
+        this.p.setClip(null);
+        return;
+      case REC.SETCLIPRECT: {
+        // a combine mode in the flags (0 replace, 1 intersect, 2 union, 3 xor, 4 exclude), then the rectangle
+        const corners = [{ x: f32(d), y: f32(d + 4) }, { x: f32(d) + f32(d + 8), y: f32(d + 4) }, { x: f32(d) + f32(d + 8), y: f32(d + 4) + f32(d + 12) }, { x: f32(d), y: f32(d + 4) + f32(d + 12) }];
+        this.clipTo([corners.map((q) => this.dev(q.x, q.y))], (flags >> 8) & 0xf);
+        return;
+      }
+      case REC.SETCLIPPATH: {
+        const path = this.objects.get(flags & 0xff);
+        if (path && "path" in path) this.clipTo(path.path.map((f) => f.points.map((q) => this.dev(q.x, q.y))), (flags >> 8) & 0xf);
+        else this.p.skip("clips");
+        return;
+      }
+      case REC.OFFSETCLIP: {
+        // the offset is in world units: its device move is the world and page transforms' linear part on it
+        const dx = f32(d);
+        const dy = f32(d + 4);
+        this.p.offsetClip(this.page * (this.world[0] * dx + this.world[2] * dy), this.page * (this.world[1] * dx + this.world[3] * dy));
         return;
       }
       case REC.SETWORLDTRANSFORM:
@@ -357,44 +432,240 @@ export class PlusPlayer {
         return;
       }
       case REC.DRAWSTRING: {
-        // a brush, a string format (not read), the string's length, the layout rectangle, then the UTF-16 characters
-        const brush = this.objects.get(u32(d));
+        // a brush (an ARGB colour when flag 0x8000 is set, else a brush object), a string format object, the
+        // string's length, the layout rectangle (four floats), then the UTF-16 characters; the font is the flags' low byte
         const font = this.objects.get(flags & 0xff);
-        const n = u32(d + 8);
-        const layout = this.rect(v, d + 12, false);
-        if (!font || !("font" in font) || !brush || !("brush" in brush)) {
+        if (!font || !("font" in font) || dataSize < 28) {
           this.p.skip("EMF+ text");
           return;
         }
+        let colour: PdfColor | null;
+        if (flags & 0x8000) colour = argb(u32(d));
+        else {
+          const brush = this.objects.get(u32(d));
+          if (!brush || !("brush" in brush)) {
+            this.p.skip("EMF+ text");
+            return;
+          }
+          colour = brush.brush.color;
+        }
+        // a string format sets the alignment; without one the text is near (left and top)
+        const format = this.objects.get(u32(d + 4));
+        const fmt = format && "format" in format ? format.format : { h: 0, v: 0 };
+        const n = Math.min(u32(d + 8), Math.floor((dataSize - 28) / 2));
+        const layout = this.rect(v, d + 12, false);
         let text = "";
-        for (let k = 0; k < n && d + 28 + k * 2 + 2 <= v.byteLength; k++) text += String.fromCharCode(v.getUint16(d + 28 + k * 2, true));
-        const ref = this.dev(layout.x, layout.y);
-        this.p.textWith(ref, text, brush.brush.color ?? { r: 0, g: 0, b: 0 }, font.font);
+        for (let k = 0; k < n; k++) text += String.fromCharCode(v.getUint16(d + 28 + k * 2, true));
+        if (colour === null || !text) return;
+        // the em in device pixels. A font's size in world or pixel units follows the world and page transforms: the GDI
+        // fallback of lo-TestDrawString has a 120 pixel font under a 0.1333 page scale drawn at 16 pixels
+        const spec = font.font;
+        const s = this.worldScale();
+        const em = unitMm(spec.unit) === null ? spec.emSize * s : spec.emSize * this.unitPx(spec.unit);
+        // the line's height in world units, to centre or end the block in the layout rectangle
+        const lineWorld = ((ASCENT + DESCENT) * em) / (s || 1);
+        // the anchor is a point on the layout's top edge (or its bottom, for a far vertical alignment), placed by the
+        // text's own alignment: TA_LEFT, CENTER or RIGHT along the text, and TA_TOP, BASELINE or BOTTOM across it
+        const x = fmt.h === 1 ? layout.x + layout.w / 2 : fmt.h === 2 ? layout.x + layout.w : layout.x;
+        let y = layout.y;
+        let vAlign = 0;
+        if (fmt.v === 1) y = layout.y + (layout.h - lineWorld) / 2;
+        else if (fmt.v === 2) {
+          y = layout.y + layout.h;
+          vAlign = 8;
+        }
+        const hAlign = fmt.h === 1 ? 6 : fmt.h === 2 ? 2 : 0;
+        // the baseline's angle from the world transform, as the text's escapement (tenths of a degree, anticlockwise)
+        const escapement = -Math.round((Math.atan2(this.world[1], this.world[0]) * 1800) / Math.PI);
+        const ref = this.dev(x, y);
+        this.p.textWith(ref, text, colour, { height: -em, escapement, face: spec.face, bold: spec.bold, italic: spec.italic }, hAlign | vAlign);
         return;
       }
       case REC.COMMENT:
       case REC.EOF:
       case 0x4004:
         return;
+      case REC.DRAWIMAGEPOINTS: {
+        // an image attributes id, the source unit, the source rectangle (floats), a count and the destination's points:
+        // top left, top right and bottom left of a box, or a parallelogram that is turned
+        const image = this.objects.get(flags & 0xff);
+        if (!image || !("image" in image) || dataSize < 28) {
+          this.p.skip("EMF+ images");
+          return;
+        }
+        const src = this.rect(v, d + 8, false);
+        const pts = this.points(v, d + 28, Math.min(u32(d + 24), 3), compressed);
+        if (pts.length < 3) {
+          this.p.skip("EMF+ images");
+          return;
+        }
+        // a box has its top right point level with the top left, and its bottom left point under the top left
+        if (Math.abs(pts[0].y - pts[1].y) > 1e-6 || Math.abs(pts[0].x - pts[2].x) > 1e-6) {
+          this.p.skip("rotated pictures");
+          return;
+        }
+        this.drawImage(image.image, src, this.dev(pts[0].x, pts[0].y), this.dev(pts[1].x, pts[2].y));
+        return;
+      }
+      case REC.SETCLIPREGION:
+        // region objects are not read, so a clip made of one is counted and not applied
+        this.p.skip("clips");
+        return;
       case REC.DRAWIMAGE:
-      case REC.DRAWIMAGEPOINTS:
-        this.p.skip("pictures");
+        // a DrawImage record is not read here (no sample in the public set has one), so it is counted
+        this.p.skip("EMF+ images");
         return;
-      case REC.FILLCLOSEDCURVE:
-      case REC.DRAWCLOSEDCURVE:
-      case REC.DRAWCURVE:
-        this.p.skip("EMF+ curves");
+      case REC.DRAWCURVE: {
+        // a tension (float), the offset of the first point, the number of segments drawn and the count, then the points
+        const tension = v.getFloat32(d, true);
+        const from = v.getInt32(d + 4, true);
+        const segments = v.getInt32(d + 8, true);
+        const pts = this.points(v, d + 16, u32(d + 12), compressed);
+        if (pts.length < 2) return;
+        const from0 = Math.min(Math.max(from, 0), pts.length - 1);
+        this.draw([{ points: cardinal(pts, tension, false, from0, Math.max(0, Math.min(segments, pts.length - 1 - from0))), closed: false }], this.penOf(flags & 0xff));
         return;
+      }
+      case REC.DRAWCLOSEDCURVE: {
+        // a tension (float), the count, then the points; the curve closes through them all
+        const tension = v.getFloat32(d, true);
+        const pts = this.points(v, d + 8, u32(d + 4), compressed);
+        if (pts.length < 2) return;
+        this.draw([{ points: cardinal(pts, tension, true, 0, pts.length), closed: true }], this.penOf(flags & 0xff));
+        return;
+      }
+      case REC.FILLCLOSEDCURVE: {
+        // a brush (a colour when flag 0x8000 is set), a tension (float), the count, then the points
+        const brush = this.brushOf(flags, v, d);
+        const tension = v.getFloat32(d + 4, true);
+        const pts = this.points(v, d + 12, u32(d + 8), compressed);
+        if (pts.length < 2) return;
+        this.fill([{ points: cardinal(pts, tension, true, 0, pts.length), closed: true }], brush);
+        return;
+      }
       default:
-        // clips, rendering modes, and the rest of the state records are not applied here
-        if (type >= 0x4031 && type <= 0x4035) this.p.skip("clips");
+        // rendering modes and the rest of the state records are not applied here
         return;
     }
+  }
+
+  /**
+   * An image drawn into the device box from `tl` (the source rectangle's top left) to `br`. The source rectangle is in the
+   * image's pixels and must hold the whole image: a picture the source cuts is counted and left out. A metafile image is
+   * counted, since its records are not played inside another picture here.
+   */
+  private drawImage(image: ImageSpec, src: { x: number; y: number; w: number; h: number }, tl: Pt, br: Pt): void {
+    if (image.kind === "metafile" || !(src.w > 0 && src.h > 0)) {
+      this.p.skip(image.kind === "metafile" ? "embedded metafiles" : "EMF+ images");
+      return;
+    }
+    if (src.x > 0 || src.y > 0 || src.x + src.w < image.width || src.y + src.h < image.height) {
+      this.p.skip("pictures cut by a source rectangle");
+      return;
+    }
+    // the source rectangle maps onto the box; the image sits in the part of it that its own pixels cover
+    const sx = (br.x - tl.x) / src.w;
+    const sy = (br.y - tl.y) / src.h;
+    const l = tl.x - src.x * sx;
+    const t = tl.y - src.y * sy;
+    const r = l + image.width * sx;
+    const b = t + image.height * sy;
+    if (image.kind === "encoded" && image.mime) {
+      this.p.placeEncoded(l, t, r, b, image.mime, image.bytes, image.width, image.height);
+      return;
+    }
+    const px = rawRgb(image.bytes, image.width, image.height, image.stride, image.format);
+    if (typeof px === "string") {
+      this.p.skip(px);
+      return;
+    }
+    this.p.placePicture({ x: l, y: t, w: r - l, h: b - t }, px);
+  }
+
+  /** The state a Save or a container keeps. */
+  private snapshot(): Saved {
+    return { world: this.world, page: this.page, clip: this.p.getClip() };
+  }
+
+  /** Puts back a state kept by a Save or a container: the transforms and the clip. */
+  private restore(s: Saved): void {
+    this.world = s.world;
+    this.page = s.page;
+    this.p.setClip(s.clip);
+  }
+
+  /**
+   * Combines the clip with figures in device pixels, by an EMF+ combine mode (replace 0, intersect 1, union 2, xor 3,
+   * exclude 4, complement 5: the shape with the clip taken away from it, which is nothing where there was no clip).
+   */
+  private clipTo(figures: Pt[][], mode: number): void {
+    const shape = pathRegion(figures.map((f) => f.map((q) => this.p.pt(q.x, q.y))));
+    if (mode === 0) {
+      this.p.setClip(null);
+      this.p.clipWith(shape, RGN_AND);
+      return;
+    }
+    if (mode === 5) {
+      const old = this.p.getClip();
+      this.p.setClip(shape);
+      if (old) this.p.clipWith(old, RGN_DIFF);
+      else this.p.setClip([]);
+      return;
+    }
+    const op = [0, RGN_AND, RGN_OR, RGN_XOR, RGN_DIFF][mode];
+    if (op === undefined) {
+      this.p.skip("clips");
+      return;
+    }
+    this.p.clipWith(shape, op);
   }
 
   /** A transform record: prepend (the default) puts the matrix after the world, append (flag 0x2000) before it. */
   private multiply(m: Xform, flags: number): void {
     this.world = flags & 0x2000 ? then(m, this.world) : then(this.world, m);
+  }
+
+  /**
+   * An object record, or one chunk of a multipart object: the first chunk's data begins with the object's total size and
+   * the chunks that follow carry the rest, until one without the continuation flag (0x8000). The whole object is then read.
+   */
+  private objectRecord(bytes: Uint8Array, flags: number, d: number, dataSize: number): void {
+    const MAX_OBJECT = 64 * 1024 * 1024;
+    if (flags & 0x8000) {
+      if (!this.pending) {
+        this.pending = { flags, parts: [], size: 0 };
+        if (dataSize < 4) {
+          this.pending = null;
+          return;
+        }
+        const chunk = bytes.subarray(d + 4, d + dataSize);
+        this.pending.parts.push(chunk);
+        this.pending.size += chunk.length;
+      } else {
+        const chunk = bytes.subarray(d, d + dataSize);
+        this.pending.parts.push(chunk);
+        this.pending.size += chunk.length;
+      }
+      if (this.pending.size > MAX_OBJECT) {
+        this.p.skip("EMF+ multipart objects");
+        this.pending = null;
+      }
+      return;
+    }
+    if (this.pending) {
+      const last = bytes.subarray(d, d + dataSize);
+      const whole = new Uint8Array(this.pending.size + last.length);
+      let at = 0;
+      for (const part of [...this.pending.parts, last]) {
+        whole.set(part, at);
+        at += part.length;
+      }
+      const first = this.pending.flags;
+      this.pending = null;
+      this.object(whole, first, 0, whole.length);
+      return;
+    }
+    this.object(bytes, flags, d, dataSize);
   }
 
   /** An object record: a brush, a pen, a path or a font is kept under its id (the low byte of the flags). */
@@ -406,13 +677,35 @@ export class PlusPlayer {
     const u32 = (o: number): number => v.getUint32(o, true);
     switch (kind) {
       case OBJ_BRUSH: {
-        // version, type: solid (0) takes a colour; other brush types are not drawn
-        if (u32(d + 4) !== 0) {
-          this.p.skip("hatched or patterned fills");
-          this.objects.set(id, { brush: { color: null } });
+        // version, type: solid (0) takes a colour; a linear gradient (4) is drawn as the mean of its two colours, which sit
+        // after its flags, wrap mode and rectangle; other brush types are not drawn
+        const type = u32(d + 4);
+        if (type === 0) {
+          this.objects.set(id, { brush: { color: argb(u32(d + 8)) } });
           return;
         }
-        this.objects.set(id, { brush: { color: argb(u32(d + 8)) } });
+        if (type === 4 && dataSize >= 40) {
+          const a = argb(u32(d + 32));
+          const b = argb(u32(d + 36));
+          const mean = a && b ? mixOf([a, b]) : (a ?? b);
+          this.p.note("A linear gradient brush is drawn as the mean of its two colours.");
+          this.objects.set(id, { brush: { color: mean } });
+          return;
+        }
+        if (type === 3 && dataSize >= 32) {
+          // a path gradient: the centre colour at 16, then the count of surround colours at 28 and the colours from 32;
+          // it is drawn as the mean of the centre and the mean of the surround
+          const centre = argb(u32(d + 16));
+          const count = Math.min(u32(d + 28), Math.floor((dataSize - 32) / 4));
+          const surround = Array.from({ length: count }, (_, k) => argb(u32(d + 32 + k * 4))).filter((c): c is PdfColor => c !== null);
+          const outer = surround.length ? mixOf(surround) : null;
+          const mean = centre && outer ? mixOf([centre, outer]) : (centre ?? outer);
+          this.p.note("A path gradient brush is drawn as the mean of its centre and surround colours.");
+          this.objects.set(id, { brush: { color: mean } });
+          return;
+        }
+        this.p.skip("hatched or patterned fills");
+        this.objects.set(id, { other: true });
         return;
       }
       case OBJ_PEN: {
@@ -483,9 +776,35 @@ export class PlusPlayer {
           if (c === 0) break;
           face += String.fromCharCode(c);
         }
-        // the em in device pixels, from the font's own unit
-        const em = emSize * this.unitPx(u32(d + 8));
-        this.objects.set(id, { font: { height: em ? -em : -12, escapement: 0, face, bold: (style & 1) !== 0, italic: (style & 2) !== 0 } });
+        this.objects.set(id, { font: { emSize: emSize || 12, unit: u32(d + 8), face, bold: (style & 1) !== 0, italic: (style & 2) !== 0 } });
+        return;
+      }
+      case OBJ_STRINGFORMAT: {
+        // version, format flags, language, then the horizontal and the vertical alignment (0 near, 1 centre, 2 far)
+        if (dataSize < 20) return;
+        this.objects.set(id, { format: { h: u32(d + 12), v: u32(d + 16) } });
+        return;
+      }
+      case OBJ_IMAGE: {
+        // version, type: a bitmap (1) with its size, stride, pixel format and data type (0 raw pixels, 1 encoded), or a metafile (2)
+        const type = u32(d + 4);
+        if (type === 1 && dataSize >= 28) {
+          const width = u32(d + 8);
+          const height = u32(d + 12);
+          const stride = u32(d + 16);
+          const format = u32(d + 20);
+          const data = bytes.slice(d + 28, end);
+          if (u32(d + 24) === 1) {
+            const enc = encodedImage(data);
+            this.objects.set(id, enc ? { image: { kind: "encoded", width: enc.width, height: enc.height, stride: 0, format: 0, mime: enc.mime, bytes: data } } : { other: true });
+          } else this.objects.set(id, { image: { kind: "raw", width, height, stride, format, mime: null, bytes: data } });
+          return;
+        }
+        if (type === 2) {
+          this.objects.set(id, { image: { kind: "metafile", width: 0, height: 0, stride: 0, format: 0, mime: null, bytes: new Uint8Array(0) } });
+          return;
+        }
+        this.objects.set(id, { other: true });
         return;
       }
       default:
@@ -534,6 +853,37 @@ function figuresOf(pts: readonly Pt[], types: Uint8Array): Figure[] {
     }
   }
   flush();
+  return out;
+}
+
+/**
+ * The cardinal spline through `pts` as GDI+ draws it, flattened: for each segment from point i to i + 1 the Bézier controls
+ * sit a third of the tangent along, and a tangent is `tension` times the step from the point before to the one after
+ * (0.5 is the Catmull-Rom spline). An open curve meets its ends with the end point repeated; a closed one wraps round.
+ * Draws `segments` segments from point `from`.
+ */
+function cardinal(pts: readonly Pt[], tension: number, closed: boolean, from: number, segments: number): Pt[] {
+  const n = pts.length;
+  const at = (i: number): Pt => (closed ? pts[((i % n) + n) % n] : pts[Math.min(Math.max(i, 0), n - 1)]);
+  const tangent = (i: number): Pt => ({ x: (tension * (at(i + 1).x - at(i - 1).x)) / 3, y: (tension * (at(i + 1).y - at(i - 1).y)) / 3 });
+  const out: Pt[] = [at(from)];
+  for (let s = 0; s < segments; s++) {
+    const i = from + s;
+    const p0 = at(i);
+    const p1 = at(i + 1);
+    const a = tangent(i);
+    const b = tangent(i + 1);
+    const c1 = { x: p0.x + a.x, y: p0.y + a.y };
+    const c2 = { x: p1.x - b.x, y: p1.y - b.y };
+    for (let k = 1; k <= 12; k++) {
+      const t = k / 12;
+      const u = 1 - t;
+      out.push({
+        x: u * u * u * p0.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * p1.x,
+        y: u * u * u * p0.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * p1.y,
+      });
+    }
+  }
   return out;
 }
 

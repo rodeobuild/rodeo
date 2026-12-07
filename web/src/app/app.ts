@@ -4008,7 +4008,7 @@ export class App {
       const name = baseOf(store.fileName);
       const emf = pageEmf(page, name);
       await out(`${name}.emf`, new Blob([emf.bytes], { type: "image/emf" }));
-      this.imagesLeftOut(`${name}.emf`, emf.imagesLeftOut, "a metafile keeps PNG pictures that aren't turned, not JPEGs or turned ones");
+      this.imagesLeftOut(`${name}.emf`, emf.imagesLeftOut, "progressive JPEGs and very large pictures aren't written");
       return true;
     } catch (err) {
       toast(`Metafile export failed: ${errorMessage(err)}`);

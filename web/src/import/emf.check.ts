@@ -581,9 +581,10 @@ if (samples) {
       const bold = page.texts.filter((t) => t.bold).length;
       const italic = page.texts.filter((t) => t.italic).length;
       const pics = page.pictures.map((pic, k) => {
-        const img = decodePng(pic.bytes);
-        if (pngOut) writeFileSync(join(pngOut, `${name.replace(/[\\/]/g, "_")}-${k}.png`), pic.bytes);
-        return `${img.width}x${img.height}`;
+        // a PNG is decoded to check it; a JPEG is passed on as its bytes, with the size its header gives
+        const size = pic.mime === "image/png" ? decodePng(pic.bytes) : { width: pic.width, height: pic.height };
+        if (pngOut) writeFileSync(join(pngOut, `${name.replace(/[\\/]/g, "_")}-${k}.${pic.mime === "image/png" ? "png" : "jpg"}`), pic.bytes);
+        return `${pic.mime === "image/png" ? "" : "jpeg "}${size.width}x${size.height}`;
       });
       const skipped = Object.entries(page.skipped).map(([k, v]) => `${k}:${v}`).join(" ");
       console.log(
@@ -594,6 +595,66 @@ if (samples) {
       failures++;
     }
   }
+}
+
+// ---- EMF+ records built here (the public files prove the same records on real pictures; these prove the rules) --
+
+/** An EMF+ record: its type, flags and data (padded to four bytes), with the size and data size the header gives. */
+const prec = (type: number, flags: number, data: number[]): number[] => {
+  const d = pad4(data);
+  return [...le16(type), ...le16(flags), ...le32(12 + d.length), ...le32(d.length), ...d];
+};
+/** An EMF+ object record: its id and kind in the flags (kind 1 brush, 5 image, 6 font, 7 string format). */
+const pobject = (kind: number, id: number, data: number[]): number[] => prec(0x4008, (kind << 8) | id, data);
+const plusFontObject = (id: number, em: number, unit: number, face: string): number[] =>
+  pobject(6, id, [...le32(0xdbc00001), ...f32(em), ...le32(unit), ...le32(0), ...le32(0), ...le32(face.length), ...utf16(face)]);
+const plusFormatObject = (id: number, h: number, v: number): number[] => pobject(7, id, [...le32(0xdbc00001), ...le32(0), ...le32(0), ...le32(h), ...le32(v), ...zeros(40)]);
+const plusLinearBrush = (id: number, a: number, b: number): number[] =>
+  pobject(1, id, [...le32(0xdbc00001), ...le32(4), ...le32(0), ...le32(0), ...f32(0), ...f32(0), ...f32(10), ...f32(10), ...le32(a), ...le32(b)]);
+/** a 2 by 2 PNG: red, green over blue, see-through (the public EMF writer test's picture) */
+const mm = 254 / 1000;
+const PNG_2X2 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP4z8DwHwwZGP6DCAYAP9IF+9wCo9QAAAAASUVORK5CYII=";
+
+{
+  // DrawString: "AB" in a 20 pixel Arial, centred in a 100 by 20 layout at the origin, in red (an ARGB colour with flag 0x8000)
+  const str = [...le32(0xffff0000), ...le32(2), ...le32(2), ...f32(0), ...f32(0), ...f32(100), ...f32(20), ...utf16("AB")];
+  const page = readEmf(emf([plusComment([...plusHeader(0), ...plusFontObject(1, 20, 2, "Arial"), ...plusFormatObject(2, 1, 0), ...prec(0x401c, 0x8000 | 1, str)])]));
+  const t = page.texts[0];
+  check(page.texts.length === 1 && t?.text === "AB" && t.face === "Arial", `an EMF+ DrawString reads as a text "AB" in Arial (got ${page.texts.length} texts)`);
+  check(!!t && near(t.size, 20 * mm * 72 / 25.4, 0.05), `its size is the 20 pixel em (got ${t?.size.toFixed(2)} pt)`);
+  check(!!t && t.color.r === 1 && t.color.g === 0, "its colour is the ARGB red of its flag 0x8000");
+  // centred on x 50 pixels (36 points), so the text starts half its width to the left of that
+  check(!!t && Math.abs(t.at.x - (50 * mm * 72 / 25.4 - (t.size * 1.334) / 2)) < 0.6, `a centre-aligned string starts half its width left of the centre (got ${t?.at.x.toFixed(2)})`);
+}
+
+{
+  // DrawImagePoints: a 2 by 2 PNG in the box from (0, 0) to (100, 50) pixels, its three corner points given
+  const png = Uint8Array.from(Buffer.from(PNG_2X2, "base64"));
+  const object = pobject(5, 0, [...le32(0xdbc00001), ...le32(1), ...le32(0), ...le32(0), ...le32(0), ...le32(0), ...le32(1), ...Array.from(png)]);
+  const draw = prec(0x401b, 0, [...le32(0xffffffff), ...le32(2), ...f32(0), ...f32(0), ...f32(2), ...f32(2), ...le32(3), ...f32(0), ...f32(0), ...f32(100), ...f32(0), ...f32(0), ...f32(50)]);
+  const page = readEmf(emf([plusComment([...plusHeader(0), ...object, ...draw])]));
+  const pic = page.pictures[0];
+  check(page.pictures.length === 1 && pic?.mime === "image/png", `an EMF+ DrawImagePoints of a PNG draws it as a picture (got ${page.pictures.length})`);
+  check(!!pic && near(pic.x1 - pic.x0, 100 * mm * 72 / 25.4, 0.05) && near(pic.y1 - pic.y0, 50 * mm * 72 / 25.4, 0.05), "its box is the 100 by 50 pixel destination");
+}
+
+{
+  // a linear gradient brush (red to blue) fills a rectangle as its mean colour, purple
+  const fill = prec(0x400a, 1, [...le32(1), ...le32(1), ...f32(0), ...f32(0), ...f32(20), ...f32(20)]);
+  const page = readEmf(emf([plusComment([...plusHeader(0), ...plusLinearBrush(1, 0xffff0000, 0xff0000ff), ...fill])]));
+  const c = page.paths[0]?.fill;
+  check(page.paths.length === 1 && !!c && near(c.r, 0.5, 0.01) && near(c.g, 0, 0.01) && near(c.b, 0.5, 0.01), `a gradient brush fills as the mean of its colours (got ${c?.r}, ${c?.g}, ${c?.b})`);
+}
+
+{
+  // a clip rectangle (replace) cuts the fill that follows it to the 50 pixel square; restored by the save, it does not
+  const clip = prec(0x4032, 0x0000, [...f32(0), ...f32(0), ...f32(50), ...f32(50)]);
+  const big = prec(0x400a, 0x8000, [...le32(0xffff0000), ...le32(1), ...f32(0), ...f32(0), ...f32(100), ...f32(100)]);
+  const maxX = (p: ReturnType<typeof readEmf>): number => Math.max(...(p.paths[0]?.subpaths.flatMap((sp) => sp.points.map((q) => q.x)) ?? [0]));
+  const inside = readEmf(emf([plusComment([...plusHeader(0), ...clip, ...big])]));
+  check(inside.paths.length === 1 && maxX(inside) < 50 * mm * 72 / 25.4 + 0.1, `a clip rectangle cuts the fill to its 50 pixel square (max x ${maxX(inside).toFixed(2)} pt)`);
+  const saved = readEmf(emf([plusComment([...plusHeader(0), ...prec(0x4025, 0, [...le32(7)]), ...clip, ...prec(0x4026, 0, [...le32(7)]), ...big])]));
+  check(saved.paths.length === 1 && maxX(saved) > 50 * mm * 72 / 25.4 + 1, `a Restore puts the clip back out: the fill is whole (max x ${maxX(saved).toFixed(2)} pt)`);
 }
 
 if (failures > 0) {

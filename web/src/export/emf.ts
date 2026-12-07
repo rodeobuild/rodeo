@@ -11,6 +11,7 @@
 
 import { helveticaWidth } from "../core/helvetica.ts";
 import { decodePng } from "../import/glbPng.ts";
+import { decodeJpeg } from "../import/emfJpeg.ts";
 import type { DrawnPage } from "./pdf.ts";
 import { arrayNumbers, onWhite, stateAlpha, stringText, tokens, type Token } from "./pageOps.ts";
 
@@ -45,6 +46,7 @@ const EMR = {
   EXTTEXTOUTW: 84,
   EXTCREATEPEN: 95,
   STRETCHDIBITS: 81,
+  PLGBLT: 79,
 } as const;
 
 /** The most pixels a picture is written with: a larger one is left out (an uncompressed DIB of it would be huge). */
@@ -218,25 +220,32 @@ export function pageEmf(page: DrawnPage, title: string): Emf {
   /** the image names drawn as bitmaps */
   const written = new Set<string>();
   /**
-   * Draws the picture named `name` as a STRETCHDIBITS into the unit square the current matrix maps (the
-   * picture's bottom row at y 0, as PDF draws an image), its see-through pixels on white. True when it is
-   * written; false for a JPEG, an unreadable or huge picture, or one the matrix turns.
+   * Draws the picture named `name` into the unit square the current matrix maps (the picture's bottom row at
+   * y 0, as PDF draws an image), its see-through pixels on white: a STRETCHDIBITS when the matrix keeps the axes
+   * square, a PLGBLT onto the parallelogram its corners make when it turns the picture. A PNG is decoded, a JPEG is
+   * decoded by emfJpeg.ts (a progressive one is refused). True when it is written; false for an unreadable or huge picture.
    */
   const picture = (name: string): boolean => {
     const bytes = page.pictures?.get(name);
-    if (!bytes || bytes[0] !== 0x89 || bytes[1] !== 0x50) return false;
+    if (!bytes) return false;
     const m = st.ctm;
-    if (Math.abs(m[1]) > 1e-9 || Math.abs(m[2]) > 1e-9) return false;
-    let png: ReturnType<typeof decodePng>;
+    let width: number;
+    let height: number;
+    let rgba: Uint8Array;
     try {
-      png = decodePng(bytes);
+      if (bytes[0] === 0x89 && bytes[1] === 0x50) {
+        ({ width, height, rgba } = decodePng(bytes));
+      } else if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+        // a JPEG is decoded to its pixels, opaque, since a screen has no JPEG-compressed DIB to draw
+        const jpeg = decodeJpeg(bytes);
+        ({ width, height } = jpeg);
+        rgba = new Uint8Array(width * height * 4);
+        for (let k = 0; k < width * height; k++) rgba.set([jpeg.rgb[3 * k], jpeg.rgb[3 * k + 1], jpeg.rgb[3 * k + 2], 255], 4 * k);
+      } else return false;
     } catch {
       return false;
     }
-    const { width, height, rgba } = png;
     if (width < 1 || height < 1 || width * height > MAX_PICTURE_PIXELS) return false;
-    const [x0, yBottom] = at(0, 0);
-    const [x1, yTop] = at(1, 1);
     // a 24-bit bottom-up DIB: rows of blue, green and red, each padded to 4 bytes, the picture's last row first
     const stride = Math.ceil((3 * width) / 4) * 4;
     const bits = new Uint8Array(stride * height);
@@ -251,6 +260,32 @@ export function pageEmf(page: DrawnPage, title: string): Emf {
         bits[row + 3 * x + 2] = Math.round(r * 255);
       }
     }
+    if (Math.abs(m[1]) > 1e-9 || Math.abs(m[2]) > 1e-9) {
+      // a turned picture: its box is the parallelogram of the top left, top right and bottom left corners, and its
+      // record's bounds are the box round all four corners. MS-EMF's PLGBLT (Windows' EMRPLGBLT): 140 bytes of fields,
+      // then the DIB's header and bits; no mask
+      const corners = [at(0, 1), at(1, 1), at(0, 0)];
+      const all = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+      const offBmiT = 140;
+      const offBitsT = offBmiT + 40;
+      out.add(EMR.PLGBLT, offBitsT - 8 + bits.length, (f) => {
+        f.i32(Math.min(...all.map((q) => q[0])), Math.min(...all.map((q) => q[1])), Math.max(...all.map((q) => q[0])), Math.max(...all.map((q) => q[1]))) // bounds
+          .i32(...corners.flat()) // the destination's top left, top right and bottom left
+          .i32(0, 0, width, height) // the source rectangle: the whole picture
+          .f32(1, 0, 0, 1, 0, 0) // the source's transform: none
+          .u32(0, 0, offBmiT, 40, offBitsT, bits.length) // background, usage (RGB), the DIB's header and bits
+          .i32(0, 0) // the mask's corner
+          .u32(0, 0, 0, 0, 0) // the mask's usage, header and bits: none
+          .u32(40) // the DIB header: its size, the picture's size, one plane, 24 bits a pixel, no compression
+          .i32(width, height)
+          .u8(1, 0, 24, 0)
+          .u32(0, bits.length, 0, 0, 0, 0);
+        f.bytes(bits);
+      });
+      return true;
+    }
+    const [x0, yBottom] = at(0, 0);
+    const [x1, yTop] = at(1, 1);
     const offBmi = 80;
     const offBits = offBmi + 40;
     out.add(EMR.STRETCHDIBITS, offBits - 8 + bits.length, (f) => {
@@ -485,8 +520,8 @@ export function pageEmf(page: DrawnPage, title: string): Emf {
         if (s && s.kind === "str") text(s.raw);
         break;
       }
-      // an image: a PNG is written as a bitmap filling the unit square the matrix maps; a JPEG, a turned
-      // picture, and anything else pdf.ts doesn't write are left out
+      // an image: a PNG is written as a bitmap filling the unit square the matrix maps; a JPEG, and anything
+      // else pdf.ts doesn't write, are left out
       case "Do": {
         const name = args.find((x) => x.kind === "name");
         if (name && name.kind === "name" && picture(name.v)) written.add(name.v);
