@@ -75,7 +75,7 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 | Cheetah3D | .jas | Apple binary property list | partial | 1 |
 | Daz Studio | .dbz .dsf .duf | DSON, binary | closed, partial | 3 |
 | Houdini | .bgeo .bgeo.sc .geo .hda .hdalc .hip .hiplc .hipnc .otl | binary JSON with 'Bgeo' magic, binary archive of sections, old portable CPIO archive of tex | closed, partial, published | 5 |
-| LightWave 3D | .lwo .lws | IFF, text | published | 4 |
+| LightWave 3D | .lws | text | published | 4 |
 | MagicaVoxel | .vox | RIFF-style chunks | published | 2 |
 | Marvelous Designer / CLO | .avt .zfab .zpac .zprj | bundle holding AVT, closed binary | closed | 4 |
 | Modo | .lxe .lxl .lxo .lxp | IFF-style chunked | partial | 2 |

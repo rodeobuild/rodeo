@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 282 versions of 61 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 285 versions of 62 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -37,6 +37,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Allplan](#allplan-ndw) | 2 | 2 🟡❔ | ⬜ |
 | [Chief Architect](#chief-architect-plan) | 1 | ⬜ | ⬜ |
 | [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | 1 🟡❔ | ⬜ |
+| [LightWave 3D](#lightwave-3d-lwo) | 3 | 3 🟡❔ | ⬜ |
 | [Sweet Home 3D](#sweet-home-3d-sh3d) | 3 | 2 🟡❔ | ⬜ |
 | [Tekla Structures](#tekla-structures-db1) | 3 | 2 🟡❔ | ⬜ |
 | [Cinema 4D](#cinema-4d-c4d) | 1 | ⬜ | ⬜ |
@@ -551,6 +552,14 @@ Checked without the program by: pyshp (MIT) reads a written set back, its record
 ## 3D model formats
 
 Meshes and scenes.
+
+### LightWave 3D (.lwo)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| LightWave 5.6 and earlier | FORM … LWOB |  | 🟡 | ⬜ |  | public test objects: points, faces and surfaces' colours; detail polygons and textures are not read |
+| LightWave 6 to 2015 | FORM … LWO2 | 2000 | 🟡 | ⬜ |  | public test objects: layers, faces (concave ones too), surfaces' colours and transparency, and UV-mapped pictures beside the file; subdivision patches come in as their cage; projected pictures, vertex colours and normals are not read |
+| LightWave 2015 on | FORM … LWO3 | 2015 | ❔ | ⬜ |  | read by the LWO2 rules with a warning; no public file to test on |
 
 ### Autodesk FBX (.fbx)
 

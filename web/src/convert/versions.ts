@@ -304,6 +304,11 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "ndw", name: "Allplan", extensions: ["ndw"], group: "app", check: "the Open BIM Suite's Allplan reader (OpenAEC Foundation), which Rodeo's is ported from", versions: ALLPLAN },
   { format: "plan", name: "Chief Architect", extensions: ["plan"], group: "app", versions: single("any", "Chief Architect", undefined, undefined, "no", "no") },
   { format: "nwd", name: "Navisworks", extensions: ["nwd", "nwc", "nwf"], group: "app", versions: single("any", "Navisworks", undefined, "#LcUStream header, navisworks 448 (lichunk-008)", "part", "no", "NWC and NWD geometry (triangle strips), the model tree as groups and names, colours and property tabs as records; Revit-made files in feet, others taken as metres; polylines, points, text and parametric records left out and counted; a .nwf is refused with the models it names. Two public Revit NWC files (842,079 and 2,437,670 triangles) read") },
+  { format: "lwo", name: "LightWave 3D", extensions: ["lwo"], group: "model", versions: [
+    row("LWOB", "LightWave 5.6 and earlier", undefined, "FORM … LWOB", "part", "no", "public test objects: points, faces and surfaces' colours; detail polygons and textures are not read"),
+    row("LWO2", "LightWave 6 to 2015", 2000, "FORM … LWO2", "part", "no", "public test objects: layers, faces (concave ones too), surfaces' colours and transparency, and UV-mapped pictures beside the file; subdivision patches come in as their cage; projected pictures, vertex colours and normals are not read"),
+    row("LWO3", "LightWave 2015 on", 2015, "FORM … LWO3", "untested", "no", "read by the LWO2 rules with a warning; no public file to test on"),
+  ] },
   { format: "sh3d", name: "Sweet Home 3D", extensions: ["sh3d"], group: "app", versions: [
     row("pre-5.3", "Sweet Home 3D before 5.3", undefined, "no Home.xml entry (only the serialized Home)", "no", "no", "refused: open it in a current Sweet Home 3D, save it, then import that"),
     row("5300", "Sweet Home 3D 5.3 to 6.x", 2016, "<home version='5300'> in Home.xml", "part", "no", "six public example homes: walls, rooms with their floors and ceilings, levels, and furniture, doors, windows and lights with their models; dimensions, labels and polylines are counted"),
