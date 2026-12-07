@@ -20,7 +20,7 @@ import { parseHpgl } from "../import/hpgl.ts";
 import { readEmf } from "../import/emf.ts";
 import { readWmf } from "../import/wmf.ts";
 import { parseIfc } from "../import/ifc.ts";
-import { type MeshFile, nearOrigin, objText, xmlModelFormat, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
+import { type MeshFile, jsonModelFormat, nearOrigin, objText, xmlModelFormat, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
 import { openPdf, type PdfPage } from "../import/pdf.ts";
 import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex } from "../core/rodeoFile.ts";
 import { readerTrapped, readPlainWith, readWith, type RvtRead } from "../import/rvtModel.ts";
@@ -136,8 +136,9 @@ function sniff(bytes: Uint8Array): string | null {
   if (head.startsWith("%PDF")) return "pdf";
   if (head.startsWith("AC10")) return "dwg";
   if (head.startsWith("glTF")) return "glb";
-  // a LandXML or CityGML model named .xml, by its root element
-  return xmlModelFormat(new TextDecoder().decode(bytes.subarray(0, 4096)));
+  // a LandXML or CityGML model named .xml, by its root element, and a CityJSON one named .json, by its "type"
+  const text = new TextDecoder().decode(bytes.subarray(0, 4096));
+  return jsonModelFormat(text) ?? xmlModelFormat(text);
 }
 
 /** Throws the refusal for a file whose format the converter doesn't read, naming the extensions it does. */
@@ -331,6 +332,8 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return nearOrigin((await import("../import/landxml.ts")).parseLandXml(new TextDecoder().decode(bytes)));
     case "citygml":
       return nearOrigin((await import("../import/citygml.ts")).parseCityGml(new TextDecoder().decode(bytes)));
+    case "cityjson":
+      return nearOrigin((await import("../import/cityjson.ts")).parseCityJson(new TextDecoder().decode(bytes)));
     case "gbxml": {
       const { decodeGbXml, parseGbXml } = await import("../import/gbxml.ts");
       return nearOrigin(parseGbXml(decodeGbXml(bytes)));

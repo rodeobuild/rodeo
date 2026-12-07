@@ -213,6 +213,47 @@ check(throwsWith(() => parseCityGml(`{"type":"CityJSON","version":"2.0"}`), "thi
 check(throwsWith(() => parseCityGml(`<?xml version="1.0"?><gml:FeatureCollection xmlns:gml="x"/>`), "isn't a CityGML file"), "a non-CityModel root is refused");
 
 // Real files, when a folder is given.
+// Openings: a window or door in a wall is cut out of the wall as a hole, so the two share no area. A 10 m by 3 m wall
+// (CityGML 2.0, the window as the wall's opening) with a 2 m by 1 m window inside it: the wall is 28 m2 and the window
+// 2 m2. A window out of the wall's plane, or one that sticks out of it, cuts nothing.
+function wallWithOpening(window: string | null): string {
+  const wall = "0 0 0 10 0 0 10 0 3 0 0 3 0 0 0";
+  // the window's polygons, "|" between them
+  const members = (window ?? "").split("|").map((pos) => `<gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing><gml:posList srsDimension="3">${pos}</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember>`).join("");
+  const win = window ? `<bldg:opening><bldg:Window gml:id="WIN"><bldg:lod3MultiSurface><gml:MultiSurface>${members}</gml:MultiSurface></bldg:lod3MultiSurface></bldg:Window></bldg:opening>` : "";
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<core:CityModel xmlns:core="http://www.opengis.net/citygml/2.0" xmlns:bldg="http://www.opengis.net/citygml/building/2.0" xmlns:gml="http://www.opengis.net/gml">
+<core:cityObjectMember><bldg:Building gml:id="B">
+<bldg:boundedBy><bldg:WallSurface gml:id="W"><bldg:lod2MultiSurface><gml:MultiSurface><gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing><gml:posList srsDimension="3">${wall}</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember></gml:MultiSurface></bldg:lod2MultiSurface>${win}</bldg:WallSurface></bldg:boundedBy>
+</bldg:Building></core:cityObjectMember>
+</core:CityModel>`;
+}
+const inside = parseCityGml(wallWithOpening("2 0 1 4 0 1 4 0 2 2 0 2 2 0 1"));
+const wallCut = allParts(inside).find((p) => p.tag === "WallSurface");
+const winPart = allParts(inside).find((p) => p.tag === "Window");
+check(near(areaOf(wallCut), 28, 1e-6), "openings: the wall is 28 m2 with the 2 m2 window cut out of it");
+check(near(areaOf(winPart), 2, 1e-6), "openings: the window is still its own part, 2 m2");
+check(inside.warnings?.some((w) => w.startsWith("1 opening(s) cut")) === true, "openings: the warnings name the one opening cut");
+const inset = parseCityGml(wallWithOpening("2 0.1 1 4 0.1 1 4 0.1 2 2 0.1 2 2 0.1 1"));
+check(near(areaOf(allParts(inset).find((p) => p.tag === "WallSurface")), 28, 1e-6), "openings: a window set 0.1 m into the wall is cut out of it too (wall 28 m2, its hole projected onto the wall)");
+const outOfPlane = parseCityGml(wallWithOpening("2 1 1 4 1 1 4 1 2 2 1 2 2 1 1"));
+check(near(areaOf(allParts(outOfPlane).find((p) => p.tag === "WallSurface")), 30, 1e-6), "openings: a window out of the wall's plane cuts nothing (wall 30 m2)");
+const sticksOut = parseCityGml(wallWithOpening("9 0 1 11 0 1 11 0 2 9 0 2 9 0 1"));
+check(near(areaOf(allParts(sticksOut).find((p) => p.tag === "WallSurface")), 30, 1e-6), "openings: a window that sticks out of the wall cuts nothing (wall 30 m2)");
+check(near(areaOf(allParts(parseCityGml(wallWithOpening(null))).find((p) => p.tag === "WallSurface")), 30, 1e-6), "openings: a wall with no opening is 30 m2");
+// a window modelled as a box 0.1 m deep: its front and back lie on the wall (one hole, not two) and its four sides have
+// no area there (no hole)
+const box = [
+  "2 0 1 4 0 1 4 0 2 2 0 2 2 0 1",
+  "2 0.1 1 2 0.1 2 4 0.1 2 4 0.1 1 2 0.1 1",
+  "2 0 1 2 0.1 1 4 0.1 1 4 0 1 2 0 1",
+  "2 0 2 4 0 2 4 0.1 2 2 0.1 2 2 0 2",
+  "2 0 1 2 0 2 2 0.1 2 2 0.1 1 2 0 1",
+  "4 0 1 4 0.1 1 4 0.1 2 4 0 2 4 0 1",
+].join("|");
+const boxed = parseCityGml(wallWithOpening(box));
+check(near(areaOf(allParts(boxed).find((p) => p.tag === "WallSurface")), 28, 1e-6) && boxed.warnings?.some((w) => w.startsWith("1 opening(s) cut")) === true, `openings: a box window cuts one 2 m2 hole: its back face is the same hole and its sides have no area on the wall (wall ${areaOf(allParts(boxed).find((p) => p.tag === "WallSurface")).toFixed(3)} m2)`);
+
 const folder = process.env.CITYGML_SAMPLES;
 if (folder) {
   const walk = (dir: string): string[] =>

@@ -304,13 +304,13 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** text, routes and animation are left out and counted, and X3D binary files are refused. An AMF's textures and curved triangles are left out.
 
-### LandXML and CityGML
+### LandXML, CityGML and CityJSON
 
-**Import LandXML…** reads a survey's or civil design's LandXML (1.0 to 2.0): terrain surfaces as meshes, breaklines, alignments, parcels and plan features as 3D polygons, and survey points as loci, in the file's units. **Import CityGML…** reads CityGML 1.0, 2.0 and 3.0 city models: each building's walls, roofs, ground and other surfaces as meshes in a class for its kind, terrain as a mesh, coloured by the model's appearance. Both open from a `.xml` too (or a `.gml`), dropped or with **File › Open**, told apart by what the file holds.
+**Import LandXML…** reads a survey's or civil design's LandXML (1.0 to 2.0): terrain surfaces as meshes, breaklines, alignments, parcels and plan features as 3D polygons, and survey points as loci, in the file's units. **Import CityGML…** reads CityGML 1.0, 2.0 and 3.0 city models: each building's walls, roofs, ground and other surfaces as meshes in a class for its kind, terrain as a mesh, coloured by the model's appearance, with windows and doors cut from their walls. **Import CityJSON…** reads CityJSON 1.0, 1.1 and 2.0 (`.json`, `.city.json`) and CityJSONSeq (`.city.jsonl`) the same way, each object at its highest level of detail, with its attributes in Object Info. LandXML and CityGML open from a `.xml` too (or a `.gml`), dropped or with **File › Open**, told apart by what the file holds, and CityJSON from a plain `.json`.
 
 A model in a map's coordinates, kilometres from 0, is moved so its middle is at the origin (the import says from where), as 3D drawings lose precision far from it.
 
-**Limits:** LandXML spirals are drawn as straight lines, profiles, cross-sections and surveys are counted and left out. CityGML textures and attributes are left out, windows and doors don't cut their walls, and CityJSON is refused.
+**Limits:** LandXML spirals are drawn as straight lines, profiles, cross-sections and surveys are counted and left out. CityGML textures and attributes are left out, and a window or door is cut only from a wall polygon it lies within (not one across two wall triangles). CityJSON textures are left out, and only each object's highest level of detail comes in.
 
 ### gbXML energy models
 

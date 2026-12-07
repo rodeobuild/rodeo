@@ -32,7 +32,7 @@ import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/i
 import { ifcReader, parseIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
 import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "../import/building.ts";
-import { countOf, nearOrigin, objText, xmlModelFormat, parse3ds, parse3dsZip, parseGltf, parseObj, parseObjZip, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "../import/mesh.ts";
+import { countOf, jsonModelFormat, nearOrigin, objText, xmlModelFormat, parse3ds, parse3dsZip, parseGltf, parseObj, parseObjZip, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "../import/mesh.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import type { Read3dmStep } from "../import/rhino.ts";
@@ -53,7 +53,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "gbxml" | "las" | "e57" | "gdtf";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -88,7 +88,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "gbxml", "las", "e57", "gdtf"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -113,6 +113,7 @@ const FORMAT_NAME: Record<Format, string> = {
   amf: "AMF",
   landxml: "LandXML",
   citygml: "CityGML",
+  cityjson: "CityJSON",
   gbxml: "gbXML",
   las: "LAS",
   e57: "E57",
@@ -142,6 +143,7 @@ const A_FORMAT: Record<Format, string> = {
   amf: "an AMF",
   landxml: "a LandXML",
   citygml: "a CityGML",
+  cityjson: "a CityJSON",
   gbxml: "a gbXML",
   las: "a LAS",
   e57: "an E57",
@@ -171,6 +173,7 @@ const ACCEPT: Record<Format, string> = {
   // LandXML and CityGML files are most often plain .xml, told apart by their root element
   landxml: ".xml,.landxml",
   citygml: ".gml,.xml,.citygml",
+  cityjson: ".city.json,.cityjson,.city.jsonl,.json,.jsonl",
   gbxml: ".xml,.gbxml",
   las: ".las,.laz",
   e57: ".e57",
@@ -206,6 +209,8 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["amf", /\.amf$/i],
   ["landxml", /\.landxml$/i],
   ["citygml", /\.(gml|citygml)$/i],
+  // a CityJSON file named plain .json is known by its "type" (app.ts drop, read.ts sniff)
+  ["cityjson", /\.(city\.json|city\.jsonl|cityjson)$/i],
   ["gbxml", /\.gbxml$/i],
   ["las", /\.(las|laz)$/i],
   ["e57", /\.e57$/i],
@@ -238,7 +243,7 @@ const last: Record<Asks, { unit: number; yUp: boolean; symbol: boolean }> = {
   ply: { unit: METRES, yUp: false, symbol: false },
 };
 
-export { xmlModelFormat };
+export { jsonModelFormat, xmlModelFormat };
 
 /** The format a file's name says it is in, or null. */
 export function meshFormat(name: string): Format | null {
@@ -441,6 +446,8 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return nearOrigin((await import("../import/landxml.ts")).parseLandXml(new TextDecoder().decode(bytes)));
     case "citygml":
       return nearOrigin((await import("../import/citygml.ts")).parseCityGml(new TextDecoder().decode(bytes)));
+    case "cityjson":
+      return nearOrigin((await import("../import/cityjson.ts")).parseCityJson(new TextDecoder().decode(bytes)));
     // an energy model's surfaces and openings; Revit writes it in UTF-16
     case "gbxml": {
       const { decodeGbXml, parseGbXml } = await import("../import/gbxml.ts");

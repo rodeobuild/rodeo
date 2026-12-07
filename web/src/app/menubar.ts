@@ -637,6 +637,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import AMF…", enabled: hasLayer, run: () => actions.importMesh("amf") },
             { label: "Import LandXML…", enabled: hasLayer, run: () => actions.importMesh("landxml") },
             { label: "Import CityGML…", enabled: hasLayer, run: () => actions.importMesh("citygml") },
+            { label: "Import CityJSON…", enabled: hasLayer, run: () => actions.importMesh("cityjson") },
             { label: "Import gbXML…", enabled: hasLayer, run: () => actions.importMesh("gbxml") },
             { label: "Import LAS…", enabled: hasLayer, run: () => actions.importMesh("las") },
             { label: "Import E57…", enabled: hasLayer, run: () => actions.importMesh("e57") },

@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 268 versions of 59 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 271 versions of 60 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -53,6 +53,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [GeoJSON](#geojson-geojson) | 2 | 2 🟡❔ | ⬜ |
 | [LandXML](#landxml-xml-landxml) | 4 | 4 🟡❔ | ⬜ |
 | [CityGML](#citygml-gml) | 3 | 3 🟡❔ | ⬜ |
+| [CityJSON](#cityjson-json-cityjson-cityjsonl) | 3 | 3 🟡❔ | ⬜ |
 | [gbXML](#gbxml-gbxml) | 6 | 6 🟡❔ | ⬜ |
 | [DWF](#dwf-dwf-dwfx) | 2 | ⬜ | ⬜ |
 | [Autodesk FBX](#autodesk-fbx-fbx) | 8 | 8 ✅ | 5 ✅ |
@@ -496,6 +497,14 @@ Checked without the program by: pyshp (MIT) reads a written set back, its record
 | CityGML 1.0 | citygml/1.0 | 2008 | 🟡 | ⬜ |  | four public files: buildings LoD1 and LoD2, relief; textures counted |
 | CityGML 2.0 | citygml/2.0 | 2012 | 🟡 | ⬜ |  | six public files, LoD2 to LoD4 and an ADE; library implicit geometry counted |
 | CityGML 3.0 | citygml/3.0 | 2021 | 🟡 | ⬜ |  | five public files; classes past buildings unchecked |
+
+### CityJSON (.json, .city.json, .city.jsonl)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| CityJSON 1.0 | "version": "1.0" | 2019 | 🟡 | ⬜ |  | 13 public files; each object's highest LoD, textures counted |
+| CityJSON 1.1 | "version": "1.1" | 2021 | 🟡 | ⬜ |  | 14 public files, counts equal cjio's; textures counted |
+| CityJSON 2.0 | "version": "2.0" | 2023 | 🟡 | ⬜ |  | 4 public files and a CityJSONSeq; textures counted |
 
 ### gbXML (.gbxml)
 

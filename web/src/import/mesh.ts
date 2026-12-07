@@ -207,6 +207,16 @@ export function xmlModelFormat(head: string): "landxml" | "citygml" | "gbxml" | 
   return root === "LandXML" ? "landxml" : root === "CityModel" ? "citygml" : root === "gbXML" ? "gbxml" : null;
 }
 
+/**
+ * "cityjson" for the head of a CityJSON file or CityJSONSeq, else null: a model named .json. Its "type" is "CityJSON"
+ * in the first 4 KB, or it opens with "CityObjects", as a file written with sorted keys does (cjio's: its capital C
+ * sorts first, and its "type" can be a megabyte in).
+ */
+export function jsonModelFormat(head: string): "cityjson" | null {
+  const text = head.slice(0, 4096).replace(/^\uFEFF/, "");
+  return /"type"\s*:\s*"CityJSON"\s*[,}]/.test(text) || /^\s*\{\s*"CityObjects"\s*:/.test(text) ? "cityjson" : null;
+}
+
 /** How far from the origin a model's x or y may lie before nearOrigin moves it (mm): 10 km, past which float precision in 3D shows. */
 const FAR_MM = 10_000_000;
 

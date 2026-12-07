@@ -61,7 +61,7 @@ import { importImageFiles, importImages, isImageName } from "./imageImport.ts";
 import { headOf, looksLikeVectorworks, notOpenable, pictureKindOf, isPsdHead, tooSmallRefusal, undecodablePicture } from "./fileKinds.ts";
 import { pasteAsBitmap } from "./images.ts";
 import { PALETTE_ICON } from "./icons.ts";
-import { exportAdvice, importMesh, importMeshFile, meshFormat, xmlModelFormat } from "./meshImport.ts";
+import { exportAdvice, importMesh, importMeshFile, jsonModelFormat, meshFormat, xmlModelFormat } from "./meshImport.ts";
 import { revitModelDrawing, revitSummary, showRevitFile } from "./revitFile.ts";
 import type { RevitDrawing } from "./revitImport.ts";
 import { isRevitModelName, isRevitName } from "../import/rvt.ts";
@@ -375,7 +375,7 @@ function holdsObjects(doc: VwxDocument): boolean {
 }
 
 function importsIntoDrawing(name: string): boolean {
-  return /\.(dxf|pdf|shp|xml)$/i.test(name) || isMetafile(name) || meshFormat(name) !== null || isWorksheetFile(name) || isGeoName(name);
+  return /\.(dxf|pdf|shp|xml|json|jsonl)$/i.test(name) || isMetafile(name) || meshFormat(name) !== null || isWorksheetFile(name) || isGeoName(name);
 }
 
 /** A file's first 4 KB as text, to tell an XML file's kind by its root element. */
@@ -1976,8 +1976,8 @@ export class App {
       await importShapefiles(/\.shp$/i.test(file.name) ? all.length ? all : [file] : [file], this.scene, this.view);
       return;
     }
-    // a LandXML or CityGML model is most often a plain .xml, known by its root element
-    const xml = /\.xml$/i.test(file.name) ? xmlModelFormat(await textHead(file)) : null;
+    // a LandXML or CityGML model is most often a plain .xml, known by its root element, and a CityJSON one a plain .json, by its "type"
+    const xml = /\.xml$/i.test(file.name) ? xmlModelFormat(await textHead(file)) : /\.jsonl?$/i.test(file.name) ? jsonModelFormat(await textHead(file)) : null;
     if (meshFormat(file.name) || zipped === "obj" || zipped === "3ds" || xml) {
       // a model dropped with no drawing open comes into a new, untitled one; an OBJ brings the .mtl and pictures dropped with it
       if (!store.session) await this.newDrawing(false, namedAs(file.name));

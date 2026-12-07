@@ -9,7 +9,8 @@
 // X3DMaterial's diffuseColor colours the polygons, or surfaces, its targets name. Positions in a geographic
 // CRS (degrees, latitude then longitude) are converted to metres about the file's first position, an
 // equirectangular approximation that the warnings say. ImplicitGeometry is placed by its matrix and reference
-// point, its template's polygons flattened into parts. CityJSON is a different encoding and is refused.
+// point, its template's polygons flattened into parts. A polygon with a window or door in it has that opening cut
+// out as a hole, so the window and its wall share no area. CityJSON is a different encoding, read by cityjson.ts.
 
 import earcut from "earcut";
 import type { MeshFile, MeshLine, MeshPart } from "./mesh.ts";
@@ -20,13 +21,13 @@ type Rgb = { r: number; g: number; b: number };
 type Vertex = number[];
 
 /** A polygon's rings in model coordinates (metres, or feet), its closing points dropped. */
-interface Ring {
+export interface Ring {
   outer: Vertex[];
   holes: Vertex[][];
 }
 
 /** The classes of objects whose geometry with no surface kind is classed by its normal: a building's, bridge's or tunnel's parts. */
-const BUILDING_LIKE = new Set(["Building", "BuildingPart", "BuildingInstallation", "IntBuildingInstallation", "Room", "BuildingFurniture", "Bridge", "BridgePart", "BridgeInstallation", "BridgeConstructionElement", "Tunnel", "TunnelPart", "TunnelInstallation", "HollowSpace"]);
+export const BUILDING_LIKE = new Set(["Building", "BuildingPart", "BuildingInstallation", "IntBuildingInstallation", "Room", "BuildingFurniture", "Bridge", "BridgePart", "BridgeInstallation", "BridgeConstructionElement", "Tunnel", "TunnelPart", "TunnelInstallation", "HollowSpace"]);
 
 /** Every city class: an object is one of these, and a nested one is its own object within its parent's group. */
 const CITY_CLASSES = new Set([
@@ -55,7 +56,7 @@ const OPENINGS = new Set(["Window", "Door"]);
 const POLYGONS = new Set(["Polygon", "Triangle"]);
 
 /** Default colours by tag (0..1), used when the file's appearance gives none. */
-const COLOUR: Readonly<Record<string, Rgb>> = {
+export const COLOUR: Readonly<Record<string, Rgb>> = {
   RoofSurface: { r: 0.6, g: 0.3, b: 0.22 },
   WallSurface: { r: 0.85, g: 0.85, b: 0.85 },
   GroundSurface: { r: 0.35, g: 0.35, b: 0.35 },
@@ -123,14 +124,14 @@ function versionOf(root: XmlNode): string {
 }
 
 /** The class of a surface by its normal (z up): a roof faces up, a ground down, anything else is a wall. */
-function classByNormal(nz: number): string {
+export function classByNormal(nz: number): string {
   if (nz > 0.5) return "RoofSurface";
   if (nz < -0.5) return "GroundSurface";
   return "WallSurface";
 }
 
 /** Newell's normal of a ring, not normalised. */
-function newell(ring: Vertex[]): [number, number, number] {
+export function newell(ring: Vertex[]): [number, number, number] {
   let x = 0;
   let y = 0;
   let z = 0;
@@ -146,7 +147,7 @@ function newell(ring: Vertex[]): [number, number, number] {
 
 const dot = (a: number[], b: number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: number[], b: number[]): number[] => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = (a: number[]): number[] => {
+export const unit = (a: number[]): number[] => {
   const l = Math.hypot(a[0], a[1], a[2]);
   return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0];
 };
@@ -155,7 +156,7 @@ const unit = (a: number[]): number[] => {
  * A polygon's outer ring and holes as triangles, each face flat x, y, z corners. The triangles are wound as
  * the outer ring's normal says (flipped when `flip`), and triangulated in the ring's own plane by earcut.
  */
-function triangulate(ring: Ring, flip: boolean): number[][] {
+export function triangulate(ring: Ring, flip: boolean): number[][] {
   const n = unit(newell(ring.outer));
   if (n[0] === 0 && n[1] === 0 && n[2] === 0) return [];
   const helper = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
@@ -211,7 +212,7 @@ function positionsOf(el: XmlNode, conv: (raw: number[]) => Vertex): Vertex[] {
 }
 
 /** A ring's points with repeats (the closing point, and two in a row) taken out; null when fewer than three are left. */
-function cleanRing(pts: Vertex[]): Vertex[] | null {
+export function cleanRing(pts: Vertex[]): Vertex[] | null {
   const out: Vertex[] = [];
   for (const p of pts) {
     const last = out[out.length - 1];
@@ -272,20 +273,106 @@ interface Ctx {
   geographic: boolean;
   textures: number;
   implicit: number;
+  /** openings cut out of their walls (each a hole in the wall polygon it lies in) */
+  cut: number;
 }
 
 const skip = (ctx: Ctx, kind: string, n = 1): void => {
   ctx.skipped[kind] = (ctx.skipped[kind] ?? 0) + n;
 };
 
-/** Adds a polygon's faces to the bucket for its group, name, tag and colour. */
-function emitPolygon(ctx: Ctx, poly: XmlNode, flip: boolean, tag: string | null, surface: string | undefined, top: string, own: string, cls: string, conv: (raw: number[]) => Vertex): void {
+/**
+ * The hole an opening makes in a polygon's plane: the opening's outer ring projected onto the polygon's plane, when
+ * the opening lies in the polygon's face (within a quarter of the face's shorter side off its plane: a window set
+ * into a wall, not one off it) and inside its outer ring. Null when it does not lie in the face.
+ */
+function holeOn(outer: Vertex[], cut: Vertex[]): Vertex[] | null {
+  const n = unit(newell(outer));
+  if (n[0] === 0 && n[1] === 0 && n[2] === 0) return null;
+  const helper = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const u = unit(cross(n, helper));
+  const v = cross(n, u);
+  const o = outer[0];
+  const poly2 = outer.map((p) => [dot(p, u), dot(p, v)]);
+  let size = 0;
+  for (const p of outer) for (const c of p) size = Math.max(size, Math.abs(c));
+  const tol = size * 1e-9 + 1e-9;
+  const ext = (k: number): number => Math.max(...poly2.map((q) => q[k])) - Math.min(...poly2.map((q) => q[k]));
+  const depthTol = 0.25 * Math.min(ext(0), ext(1));
+  for (const p of cut) if (Math.abs(dot(n, [p[0] - o[0], p[1] - o[1], p[2] - o[2]])) > depthTol) return null;
+  const projected = cut.map((p) => {
+    const d = dot(n, [p[0] - o[0], p[1] - o[1], p[2] - o[2]]);
+    return [p[0] - d * n[0], p[1] - d * n[1], p[2] - d * n[2]];
+  });
+  const inside = (x: number, y: number): boolean => {
+    let inn = false;
+    for (let i = 0, j = poly2.length - 1; i < poly2.length; j = i++) {
+      const [xi, yi] = poly2[i];
+      const [xj, yj] = poly2[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inn = !inn;
+    }
+    if (inn) return true;
+    for (let i = 0, j = poly2.length - 1; i < poly2.length; j = i++) {
+      const [xi, yi] = poly2[i];
+      const [xj, yj] = poly2[j];
+      const dx = xj - xi;
+      const dy = yj - yi;
+      const len2 = dx * dx + dy * dy;
+      const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - xi) * dx + (y - yi) * dy) / len2)) : 0;
+      if (Math.hypot(x - (xi + t * dx), y - (yi + t * dy)) <= tol) return true;
+    }
+    return false;
+  };
+  return projected.every((p) => inside(dot(p, u), dot(p, v))) ? projected : null;
+}
+
+/** The outer rings of the windows and doors under a boundary surface (their polygons, through any opening wrapper). */
+function openingRings(ctx: Ctx, node: XmlNode): Vertex[][] {
+  const out: Vertex[][] = [];
+  const visit = (n: XmlNode): void => {
+    for (const c of n.children) {
+      const k = local(c.name);
+      if (CITY_CLASSES.has(k) || SURFACE_KINDS.has(k)) continue;
+      if (OPENINGS.has(k)) {
+        polygonsUnder(ctx, c, false, false, (poly) => {
+          const r = ringOf(poly, ctx.conv);
+          if (r) out.push(r.outer);
+        });
+        continue;
+      }
+      visit(c);
+    }
+  };
+  visit(node);
+  return out;
+}
+
+/** Adds a polygon's faces to the bucket for its group, name, tag and colour. Openings lying in it are cut out as holes. */
+function emitPolygon(ctx: Ctx, poly: XmlNode, flip: boolean, tag: string | null, surface: string | undefined, top: string, own: string, cls: string, conv: (raw: number[]) => Vertex, cutters: Vertex[][] = []): void {
   if (ctx.used.has(poly)) return;
   ctx.used.add(poly);
   const ring = ringOf(poly, conv);
   if (!ring) {
     skip(ctx, "polygon with no exterior");
     return;
+  }
+  // an opening modelled as a box gives its back face too (the same hole again) and its sides (no area once laid on
+  // the wall): each hole is taken once, and only with an area, as earcut takes neither overlapping nor empty holes
+  const area = (r: Vertex[]): number => Math.hypot(...newell(r)) / 2;
+  const middle = (r: Vertex[]): number[] => [0, 1, 2].map((k) => r.reduce((s, p) => s + p[k], 0) / r.length);
+  const wall = area(ring.outer);
+  const taken: { a: number; m: number[] }[] = [];
+  for (const cut of cutters) {
+    const hole = holeOn(ring.outer, cut);
+    if (!hole) continue;
+    const a = area(hole);
+    if (a <= wall * 1e-6) continue;
+    const m = middle(hole);
+    const near = Math.sqrt(a) * 0.01;
+    if (taken.some((t) => Math.abs(t.a - a) <= a * 0.01 && Math.hypot(t.m[0] - m[0], t.m[1] - m[1], t.m[2] - m[2]) <= near)) continue;
+    taken.push({ a, m });
+    ring.holes.push(hole);
+    ctx.cut++;
   }
   const faces = triangulate(ring, flip);
   if (faces.length === 0) {
@@ -361,7 +448,8 @@ function processObject(ctx: Ctx, node: XmlNode, group: string | undefined): void
       if (CITY_CLASSES.has(k)) continue;
       if (SURFACE_KINDS.has(k)) {
         const surface = idOf(c);
-        polygonsUnder(ctx, c, false, true, (poly, f) => emitPolygon(ctx, poly, f, k, surface, top, own, cls, ctx.conv));
+        const cutters = openingRings(ctx, c);
+        polygonsUnder(ctx, c, false, true, (poly, f) => emitPolygon(ctx, poly, f, k, surface, top, own, cls, ctx.conv, cutters));
         windows(c);
         continue;
       }
@@ -458,7 +546,7 @@ function implicit(ctx: Ctx, el: XmlNode, top: string, own: string, cls: string):
  * whose root is not CityModel.
  */
 export function parseCityGml(text: string): MeshFile {
-  if (/^\s*\{/.test(text)) throw new Error("this is a CityJSON file (JSON), not CityGML: Rodeo does not read CityJSON yet");
+  if (/^\s*\{/.test(text)) throw new Error("this is a CityJSON file (JSON), not CityGML: it is read by the CityJSON reader (parseCityJson)");
   const root = parseXml(text);
   if (local(root.name) !== "CityModel") throw new Error("it isn't a CityGML file: its root element is not CityModel");
   const version = versionOf(root);
@@ -538,6 +626,7 @@ export function parseCityGml(text: string): MeshFile {
     geographic,
     textures: 0,
     implicit: 0,
+    cut: 0,
   };
   ctx.textures = every(root, "ParameterizedTexture").length + every(root, "GeoreferencedTexture").length;
   if (ctx.textures) skip(ctx, "texture", ctx.textures);
@@ -555,6 +644,7 @@ export function parseCityGml(text: string): MeshFile {
   else warnings.push("the file holds no city objects Rodeo reads");
   if (ctx.implicit) warnings.push(`${ctx.implicit} implicit geometr${ctx.implicit === 1 ? "y" : "ies"} read`);
   if (ctx.textures) warnings.push(`${ctx.textures} texture(s) not read: the surfaces take their colour from the appearance's diffuse colour`);
+  if (ctx.cut) warnings.push(`${ctx.cut} opening(s) cut out of their walls: a window or door and its wall share no area`);
 
   // The parts, grouped by the object that holds them (the top-level one for a nested part).
   const parts: MeshPart[] = [...ctx.buckets.values()].map((b) => ({ name: b.name, faces: b.faces, tag: b.tag, group: b.group, ...(b.color ? { color: b.color } : {}) }));

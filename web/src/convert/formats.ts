@@ -45,6 +45,8 @@ export const FORMATS: readonly FormatInfo[] = [
   // LandXML, CityGML and gbXML files named .xml are known by their root element (read.ts sniff)
   { id: "landxml", name: "LandXML", long: "LandXML (surfaces, alignments, parcels)", readExtensions: ["landxml"], writeExtensions: [], kind: "3d", mime: "application/xml" },
   { id: "citygml", name: "CityGML", long: "CityGML city model", readExtensions: ["gml", "citygml"], writeExtensions: [], kind: "3d", mime: "application/gml+xml" },
+  // a .city.json or .json CityJSON file is known by its "type" (read.ts sniff)
+  { id: "cityjson", name: "CityJSON", long: "CityJSON city model (and CityJSONSeq)", readExtensions: ["cityjson"], writeExtensions: [], kind: "3d", mime: "application/city+json" },
   { id: "las", name: "LAS", long: "LAS point cloud", readExtensions: ["las", "laz"], writeExtensions: [], kind: "3d", mime: "application/vnd.las" },
   { id: "e57", name: "E57", long: "E57 point cloud", readExtensions: ["e57"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "gbxml", name: "gbXML", long: "gbXML energy model", readExtensions: ["gbxml"], writeExtensions: [], kind: "3d", mime: "application/xml" },
