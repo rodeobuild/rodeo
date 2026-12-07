@@ -782,14 +782,19 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
   if (fillColour) ops.push(fillColour);
   if (dash) ops.push(`[${dash.map((d) => num(d)).join(" ")}] 0 d`);
   const outline = pathOps(g, f);
+  // a hatch's lines go between its ground and its outline, as the canvas draws them: the outline is then stroked after them
+  const strokeLater = pen && over.length > 0;
   if (fillColour && item.holes) {
     // the fill is the outline less its holes (even-odd), so they stay open; the outline is stroked on its own
     ops.push(...outline, ...item.holes.flatMap((h) => pathOps(h, f)), "f*");
-    if (pen) ops.push(...outline, "S");
-  } else ops.push(...outline, paint);
+    if (pen && !strokeLater) ops.push(...outline, "S");
+  } else ops.push(...outline, strokeLater ? "f" : paint);
   ops.push("Q");
+  const stroke = strokeLater
+    ? ["q", ...clipOps(item.clip, f), ...(penAlpha < 1 || fillAlpha < 1 ? [`/${stateName(ctx, penAlpha, fillAlpha)} gs`] : []), `${num(width)} w`, `${penColour} RG`, ...(dash ? [`[${dash.map((d) => num(d)).join(" ")}] 0 d`] : []), ...outline, "S", "Q"].join("\n")
+    : null;
   const marks = pen && item.markers ? markerOps(item.markers, item.clip, f, ctx, penColour, width, penAlpha) : [];
-  return [...under, ops.join("\n"), ...over, ...marks].join("\n");
+  return [...under, ops.join("\n"), ...over, ...(stroke ? [stroke] : []), ...marks].join("\n");
 }
 
 /**

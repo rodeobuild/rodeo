@@ -137,6 +137,14 @@ function matchesCanvas(d: ReturnType<typeof hatchDrawing>, label: string, map: F
 // (1) a rectangle on a 1:1 layer, two families
 const oneToOne = hatchDrawing({ scale: 1 });
 matchesCanvas(oneToOne, "1:1 rectangle", undefined);
+// the outline is stroked after the hatch's lines, as the canvas draws it: the last stroke colour set is the pen's, after
+// both families' colours, and a stroke follows it
+{
+  const lines = oneToOne.text.split("\n");
+  const lastFamily = Math.max(lines.lastIndexOf(`${operandsOf("#ff0000")} RG`), lines.lastIndexOf(`${operandsOf("#0000ff")} RG`));
+  const lastColour = lines.reduce((at, l, i) => (l.endsWith(" RG") ? i : at), -1);
+  check(lastFamily >= 0 && lastColour > lastFamily && lines.indexOf("S", lastColour) > lastColour, `the outline is stroked after the hatch's lines (its pen set at line ${lastColour}, the last family's at ${lastFamily})`);
+}
 // the families are drawn at their weights in paper points (never scaled): 1 mil is 0.1 pt, the minimum, and 2 mils 0.144 pt
 const weights = [...oneToOne.text.matchAll(/RG\n([\d.]+) w\n/g)].map((m) => Number(m[1]));
 check(weights.length === 2 && Math.abs(weights[0] - 0.1) < 1e-9 && Math.abs(weights[1] - 0.144) < 1e-9,
