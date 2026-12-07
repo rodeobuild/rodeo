@@ -16,6 +16,7 @@
 import { isCompoundFile, readCompoundFile } from "./cfb.ts";
 import { chunksOf, firstChunk, readChunks, u32, unwrapStream, utf16, type MaxChunk } from "./maxChunks.ts";
 import { ControllerReader, identityMat, keyZeroRef, objectOffset } from "./maxControllers.ts";
+import { PRIMITIVES, primitiveMesh, primitiveParameters } from "./maxPrimitives.ts";
 import type { MeshFile } from "./mesh.ts";
 
 /** One entry of the class table: the class's id (a 64-bit value), its superclass and its name as the file says it. */
@@ -40,6 +41,8 @@ export interface MaxRelease {
 // The combined class ids this reader acts on (values from BlenderMax's docs/scene-data.md).
 const NODE_CLASS = 1n;
 const NODE_SUPER = 1;
+/** GEOMOBJECT_CLASS_ID: the superclass of geometric objects, primitives among them. */
+const GEOM_SUPER = 0x10;
 const EDITABLE_MESH = 0xe44f10b3n;
 const EDITABLE_POLY = 0x192f60981bf8338dn;
 const POLY_MESH_OBJECT = 0x5d21369an;
@@ -474,6 +477,7 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
   };
 
 /** The mesh of a scene object, in object space; a derived wrapper's base object is the last reference. */
+  const primitivesBuilt = new Map<string, number>();
   const meshOf = (index: number, depth = 0): number[][] | null => {
     if (depth > MAX_DEPTH) throw new Error(`${name}'s objects are nested too deeply`);
     const obj = kids[index];
@@ -492,6 +496,15 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
       const key = `unmapped class 0x${obj.type.toString(16)}`;
       skipped[key] = (skipped[key] ?? 0) + 1;
       return null;
+    }
+    if (cls.superId === GEOM_SUPER && PRIMITIVES.has(cls.id)) {
+      // a standard primitive keeps only its parameters: its mesh is built from them (maxPrimitives.ts)
+      const refs = positionalRefs(obj);
+      const tris = primitiveMesh(cls.id, primitiveParameters(refs.length ? kids[refs[0]] : null));
+      if (tris) {
+        primitivesBuilt.set(PRIMITIVES.get(cls.id)!, (primitivesBuilt.get(PRIMITIVES.get(cls.id)!) ?? 0) + 1);
+        return tris;
+      }
     }
     if (cls.id !== EDITABLE_MESH && cls.id !== EDITABLE_POLY && cls.id !== POLY_MESH_OBJECT) {
       skipped[className(index)] = (skipped[className(index)] ?? 0) + 1;
@@ -645,6 +658,7 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
   if (colours > 0) warnings.push(`${colours} part(s) take their node's Standard diffuse or Physical base colour (a Multi/Sub-Object material's sub-materials are not read)`);
   if (legacyColours > 0) warnings.push(`${legacyColours} part(s) with a Standard material in the pre-ParamBlock2 layout: their colour is not read`);
   if (splines > 0) warnings.push(`${splines} spline(s) read as 2D polylines, their curves flattened to ${CURVE_STEPS} steps a span`);
+  if (primitivesBuilt.size > 0) warnings.push(`${[...primitivesBuilt].map(([k, n]) => `${n} ${k}`).join(", ")} built from their parameters (sliced, hemisphere and smoothing settings are not applied)`);
   if (knotDisagree > 0) warnings.push(`${knotDisagree} spline(s) whose declared knot count disagrees with their knot records`);
   return { parts, ...(shapes.length ? { shapes } : {}), skipped, frame: { mm: frameMm, yUp: false }, warnings };
 }

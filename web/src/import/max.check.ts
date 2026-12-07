@@ -390,6 +390,46 @@ const good = buildCfb([["Scene", sceneBytes], ["ClassDirectory3", cdir3], ["DllD
   check(JSON.stringify(firstXs) === "[0,100,180]", `the text's glyphs sit at their advances (0, 100, 180 in), got ${JSON.stringify(firstXs)}`);
 }
 
+// 5d. standard primitives built from their ParamBlock2 records (0x000E, 19 bytes: the parameter id first, the value
+// last): a Box of length 20 (y), width 10 (x), height 5 stands on its pivot; a Cylinder of radius 2 and height -3
+// hangs below it; a Plane with no parameter block is counted, not built
+{
+  const cdirL = concat([classEntry(-1, NODE, 1, "Node"), classEntry(-1, 0x10n, 0x10, "Box"), classEntry(-1, 0x12n, 0x10, "Cylinder"),
+    classEntry(-1, 0x77566f65081f1dfcn, 0x10, "Plane"), classEntry(-1, 0x82n, 0x82, "ParamBlock2")]);
+  const rec = (id: number, bytes: Uint8Array) => {
+    const r = new Uint8Array(19);
+    r[0] = id & 0xff; r[1] = id >> 8;
+    r.set(bytes, 15);
+    return prim(0x000e, r);
+  };
+  const f = (x: number) => f32b(x);
+  const i = (x: number) => u32b(x);
+  const block = (...recs: Uint8Array[]) => container(4, [prim(0x0009, new Uint8Array(16)), ...recs]);
+  const kids = [
+    prim(0x0003, u32b(0)),
+    node(0, "Crate", [0, 0, 0], 2), // 1
+    container(1, [prim(0x2034, u32b(3))]), // 2: the Box, its parameters at 3
+    block(rec(0, f(20)), rec(1, f(10)), rec(2, f(5))), // 3
+    node(0, "Post", [0, 0, 0], 5), // 4
+    container(2, [prim(0x2034, u32b(6))]), // 5: the Cylinder, its parameters at 6
+    block(rec(0, f(2)), rec(1, f(-3)), rec(4, i(8))), // 6: 8 sides
+    node(0, "Ground", [0, 0, 0], 8), // 7
+    container(3, []), // 8: a Plane with no references
+  ];
+  const m = readMax(buildCfb([["Scene", container(0x200e, kids)], ["ClassDirectory3", cdirL]]), "prims.max");
+  const bounds = (name: string) => {
+    const part = m.parts.find((p) => p.name === name);
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const t of part?.faces ?? []) for (let k = 0; k < 9; k++) { lo[k % 3] = Math.min(lo[k % 3], t[k]); hi[k % 3] = Math.max(hi[k % 3], t[k]); }
+    return { n: part?.faces.length ?? 0, box: [...lo, ...hi].map((v) => Math.round(v * 1000) / 1000).join(",") };
+  };
+  const crate = bounds("Crate"), post = bounds("Post");
+  check(crate.n === 12 && crate.box === "-5,-10,0,5,10,5", `the Box stands on its pivot, 10 wide (x) by 20 long (y) by 5 high, got ${JSON.stringify(crate)}`);
+  check(post.n === 32 && post.box === "-2,-2,-3,2,2,0", `the Cylinder of 8 sides hangs 3 below its pivot, got ${JSON.stringify(post)}`);
+  check(m.skipped["Plane"] === 1, `the Plane without parameters is counted, got ${m.skipped["Plane"]}`);
+  check(m.warnings?.some((w) => w.includes("1 Box, 1 Cylinder built from their parameters")) === true, `warns which primitives were built, got ${JSON.stringify(m.warnings)}`);
+}
+
 // 6. a Position/Rotation/Scale controller: Position XYZ (a keyed Y: its earliest key wins over the static value),
 // Euler XYZ 90 degrees about Z, Bezier Scale 2. A vertex (1, 0, 0) goes to (5, 5, 0): scale, rotate, then move.
 {
