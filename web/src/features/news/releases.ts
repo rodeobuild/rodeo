@@ -52,7 +52,7 @@ export const RELEASES: readonly Release[] = [
 - AutoCAD 1.4 drawings (1983) open: lines, points, circles, arcs, traces, solids, text and block inserts.
 - IFC spaces list their second-level space boundaries apart from the first level, IFC4's first-level boundaries are no longer missed, and boundaries drawn as face sets are measured too.
 - An imported IFC model keeps each element's GlobalId and class (in Object Info), and exporting it as IFC writes each element back with its own id and class, not the whole model as one object.
-- STEP AP242 tolerances and dimensions show their values in millimetres, kinds and datums in Object Info, and the filled text of drawn PMI comes in with its lines.
+- STEP AP242 tolerances and dimensions show in Object Info a line each: a tolerance read like a feature control frame (kind, value in millimetres, modifiers such as Ⓜ, datums), a dimension with its value and ± limits; the filled text of drawn PMI comes in with its lines.
 - Targa (.tga) pictures picked with an OBJ, Collada, DirectX, AC3D, MilkShape, LightWave, PLY or VRML model now show as its textures, and a .dae picked with its pictures takes them.
 - Sweet Home 3D homes (.sh3d) open and import (File › Import › Import Sweet Home 3D…) with their walls, floors, ceilings, furniture, doors, windows and lights, each level at its height.
 - LAS and E57 laser scans import as points, a class per LAS classification, in the unit their coordinate system gives.

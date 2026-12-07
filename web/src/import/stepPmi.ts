@@ -263,11 +263,72 @@ function toleranceKindOf(subs: readonly Statement[]): string | null {
   return sub ? sub.type.replace(/_TOLERANCE$/, "").replace(/_/g, " ").toLowerCase() : null;
 }
 
+/** The symbols of a tolerance's modifiers (Ⓜ, Ⓛ, F, T, SEP), in the order the file gives them; unknown modifier names are counted, not guessed. */
+const MODIFIER_SYMBOL: Record<string, string> = {
+  MAXIMUM_MATERIAL_REQUIREMENT: "Ⓜ",
+  LEAST_MATERIAL_REQUIREMENT: "Ⓛ",
+  FREE_STATE: "F",
+  TANGENT_PLANE: "T",
+  SEPARATE_REQUIREMENT: "SEP",
+};
+
+function modifiersOf(sub: Statement | undefined): { symbols: string[]; unread: number } {
+  if (!sub) return { symbols: [], unread: 0 };
+  // the modifiers are the enumerations after the name and description strings (those are quoted, so they are taken out first)
+  const enums = [...sub.args.replace(/'[^']*'/g, "").matchAll(/\.([A-Z_]+)\./g)].map((m) => m[1] ?? "");
+  const symbols: string[] = [];
+  let unread = 0;
+  for (const name of enums) {
+    const symbol = MODIFIER_SYMBOL[name];
+    if (symbol === undefined) unread += 1;
+    else symbols.push(symbol);
+  }
+  return { symbols, unread };
+}
+
+/** A number as a signed string for a plus-minus limit: "+0.1", "−0.05" (a true minus sign), "+0" for zero. */
+function signedOf(n: number): string {
+  const digits = String(Math.round(Math.abs(n) * 1e6) / 1e6);
+  return n < 0 ? `−${digits}` : `+${digits}`;
+}
+
+/**
+ * The limits of a PLUS_MINUS_TOLERANCE, as text: a TOLERANCE_VALUE(lower, upper) of two lengths becomes "+upper/−lower" in
+ * millimetres ("+0.1/−0.05"); a LIMITS_AND_FITS(form, zone, grade, source) becomes "fit" and its non-empty strings ("fit G6 hole").
+ * Null when the range is neither, or a length is not read.
+ */
+function plusMinusTextOf(layers: StepLayers, range: number, scale: number): string | null {
+  const { ents } = layers;
+  const e = ents.get(range);
+  if (!e) return null;
+  const parts = e.type === "" ? subsOf(e.args) : [e];
+  const fit = parts.find((p) => p.type === "LIMITS_AND_FITS");
+  if (fit) {
+    const text = stringsOf(fit.args).filter((x) => x !== "").join(" ");
+    return text === "" ? null : `fit ${text}`;
+  }
+  const tv = parts.find((p) => p.type === "TOLERANCE_VALUE");
+  if (!tv) return null;
+  const [lo, hi] = refsOf(tv.args);
+  const lower = lo === undefined ? null : measureOf(ents, lo);
+  const upper = hi === undefined ? null : measureOf(ents, hi);
+  const lp = lower ? lengthOf(ents, lower, scale, "") : null;
+  const up = upper ? lengthOf(ents, upper, scale, "") : null;
+  if (!lp || !up) return null;
+  return `${signedOf(up.value as number)}/${signedOf(lp.value as number)}`;
+}
+
+/** A length property's value as text in millimetres ("0.2032 mm"), or null when there is none. */
+function mmText(p: Property | null): string | null {
+  return p && typeof p.value === "number" ? `${Math.round(p.value * 1e6) / 1e6} mm` : null;
+}
+
 /**
  * The PMI values of a file as Object Info sets, by the product each belongs to. A PROPERTY_DEFINITION's measures (through its
  * PROPERTY_DEFINITION_REPRESENTATION) go to "Validation properties" when the definition is the validation one, else to "Tolerances and dimensions".
- * A GEOMETRIC_TOLERANCE is named, with its kind, its value (its magnitude's length) and its datums (A|B|C); a DIMENSIONAL_SIZE or
- * DIMENSIONAL_LOCATION is named, with each length of its SHAPE_DIMENSION_REPRESENTATION. The sets are keyed by product (pmiKeyOf).
+ * Each GEOMETRIC_TOLERANCE is one numbered line, "Tolerance N": its name, kind, value in mm, modifiers and datums ("Position.9:
+ * position 0.2032 mm Ⓜ | A|B"); each DIMENSIONAL_SIZE or DIMENSIONAL_LOCATION is "Dimension N": its name, the lengths of its
+ * SHAPE_DIMENSION_REPRESENTATION in mm and its plus-minus limits ("diameter: 25.4 mm +0.1/−0.05"). The sets are keyed by product (pmiKeyOf).
  * What could not be placed or read is counted in `skipped`.
  */
 export function pmiSetsOf(layers: StepLayers, skipped: Record<string, number>): Map<string, PmiSets> {
@@ -289,34 +350,63 @@ export function pmiSetsOf(layers: StepLayers, skipped: Record<string, number>): 
     const [dim, rep] = refsOf(e.args);
     if (dim !== undefined && rep !== undefined) repOf.set(dim, rep);
   }
+  // each tolerance and dimension is one line of its product's set, numbered there ("Tolerance 3", "Dimension 12"): Object Info keeps
+  // one value per field name, so a product's many tolerances would otherwise leave only the last one's
+  const numbered = new Map<string, number>();
+  const putItem = (product: string, label: "Tolerance" | "Dimension", value: string): void => {
+    const key = `${product}\n${label}`;
+    const n = (numbered.get(key) ?? 0) + 1;
+    numbered.set(key, n);
+    put(product, PMI_SET, { name: `${label} ${n}`, kind: "text", value });
+  };
+  // a PLUS_MINUS_TOLERANCE(range, dimension) gives its dimension's limits, written on the dimension's line
+  const limitsOf = new Map<number, string[]>();
+  for (const e of ents.values()) {
+    if (e.type !== "PLUS_MINUS_TOLERANCE") continue;
+    const [range, dim] = refsOf(e.args);
+    if (range === undefined || dim === undefined) {
+      count("plus-minus tolerance on no product");
+      continue;
+    }
+    const text = plusMinusTextOf(layers, range, scale);
+    if (text === null) count("plus-minus tolerance not read");
+    else limitsOf.set(dim, [...(limitsOf.get(dim) ?? []), text]);
+  }
   // the tolerances and dimensions, each on its entity (a complex instance's entities are read with their siblings)
   for (const [id, e] of ents) {
     const subs = e.type === "" ? subsOf(e.args) : [e];
     for (const s of subs) {
-      if (s.type === "GEOMETRIC_TOLERANCE") {
-        // GEOMETRIC_TOLERANCE(name, description, magnitude, the shape aspect it is on)
-        const v = valuesOf(s.args);
+      // a tolerance with modifiers is GEOMETRIC_TOLERANCE_WITH_MODIFIERS (a subtype: alone, or as a complex instance's part with
+      // GEOMETRIC_TOLERANCE beside it, which is then not read twice)
+      const withMods = subs.find((x) => x.type === "GEOMETRIC_TOLERANCE_WITH_MODIFIERS");
+      const isTolerance = s.type === "GEOMETRIC_TOLERANCE_WITH_MODIFIERS" || (s.type === "GEOMETRIC_TOLERANCE" && withMods === undefined);
+      if (isTolerance) {
+        // GEOMETRIC_TOLERANCE(name, description, magnitude, the shape aspect it is on), with a modifiers list after those four: a
+        // complex instance's name and values are on its plain GEOMETRIC_TOLERANCE part, its modifiers on the modifiers part
+        const base = subs.find((x) => x.type === "GEOMETRIC_TOLERANCE") ?? s;
+        const v = valuesOf(base.args);
         const target = (v[3] as Ref | null | undefined)?.ref;
         const found = target === undefined ? null : productOf(layers, target);
         if (!found) {
           count("geometric tolerance on no product");
           continue;
         }
-        const product = pmiKeyOf(found.name, found.definition);
-        const name = stringsOf(s.args)[0] ?? "";
-        put(product, PMI_SET, { name: "Geometric tolerance", kind: "text", value: name || "Geometric tolerance" });
+        // read as a feature control frame: "Position.9: position 0.2032 mm Ⓜ | A|B"
+        const name = stringsOf(base.args)[0] || "Geometric tolerance";
+        const words: string[] = [];
         const kind = toleranceKindOf(subs);
-        if (kind) put(product, PMI_SET, { name: "Tolerance kind", kind: "text", value: kind });
+        if (kind) words.push(kind);
         const magnitude = (v[2] as Ref | null | undefined)?.ref;
-        if (magnitude !== undefined) {
-          const m = measureOf(ents, magnitude);
-          const prop = m ? lengthOf(ents, m, scale, "Tolerance value") : null;
-          if (prop) put(product, PMI_SET, prop);
-          else count("tolerance value not read");
-        }
+        const m = magnitude === undefined ? null : measureOf(ents, magnitude);
+        const value = m ? mmText(lengthOf(ents, m, scale, "")) : null;
+        if (value) words.push(value);
+        else count("tolerance value not read");
+        const modifiers = modifiersOf(withMods ?? (s.type === "GEOMETRIC_TOLERANCE_WITH_MODIFIERS" ? s : undefined));
+        if (modifiers.unread > 0) count("tolerance modifier not read");
+        words.push(...modifiers.symbols);
         const withDatums = subs.find((x) => x.type === "GEOMETRIC_TOLERANCE_WITH_DATUM_REFERENCE");
         const letters = [...new Set(refsOf(withDatums?.args ?? "").flatMap((r) => datumsOf(ents, r)))];
-        if (letters.length > 0) put(product, PMI_SET, { name: "Datums", kind: "text", value: letters.join("|") });
+        putItem(pmiKeyOf(found.name, found.definition), "Tolerance", `${name}: ${words.join(" ")}${letters.length > 0 ? ` | ${letters.join("|")}` : ""}`);
       }
       if (s.type === "DIMENSIONAL_SIZE" || s.type === "DIMENSIONAL_LOCATION") {
         // DIMENSIONAL_SIZE(applies_to, name); DIMENSIONAL_LOCATION(name, description, relating, related)
@@ -324,35 +414,41 @@ export function pmiSetsOf(layers: StepLayers, skipped: Record<string, number>): 
         const v = valuesOf(s.args);
         const target = ((isLocation ? v[2] : v[0]) as Ref | null | undefined)?.ref;
         const label = isLocation ? "Dimensional location" : "Dimensional size";
+        const limits = limitsOf.get(id) ?? [];
+        limitsOf.delete(id);
         const found = target === undefined ? null : productOf(layers, target);
         if (!found) {
           count(`${label.toLowerCase()} on no product`);
+          for (const _ of limits) count("plus-minus tolerance on no product");
           continue;
         }
-        const product = pmiKeyOf(found.name, found.definition);
-        put(product, PMI_SET, { name: label, kind: "text", value: stringsOf(s.args)[0] || label });
+        // read as the drawing writes it: "diameter: 25.4 mm +0.1/−0.05"; an item named other than the nominal value keeps its name
+        const words: string[] = [];
         const sdr = ents.get(repOf.get(id) ?? -1);
-        if (!sdr || sdr.type !== "SHAPE_DIMENSION_REPRESENTATION") {
-          count(`${label.toLowerCase()} with no value`);
-          continue;
-        }
+        if (!sdr || sdr.type !== "SHAPE_DIMENSION_REPRESENTATION") count(`${label.toLowerCase()} with no value`);
         // a representation's items, its last reference being its context
-        for (const item of refsOf(sdr.args).slice(0, -1)) {
-          const m = measureOf(ents, item);
-          const prop = m ? lengthOf(ents, m, scale, m.name || "Value") : null;
-          if (prop) {
-            put(product, PMI_SET, prop);
-            continue;
+        else
+          for (const item of refsOf(sdr.args).slice(0, -1)) {
+            const m = measureOf(ents, item);
+            const length = m ? mmText(lengthOf(ents, m, scale, "")) : null;
+            if (m && length) {
+              words.push(m.name && m.name !== "nominal value" ? `${m.name} ${length}` : length);
+              continue;
+            }
+            // a dimensional note is text (DESCRIPTIVE_REPRESENTATION_ITEM('name', 'the note')), kept as its words
+            const note = (ents.get(item)?.type === "" ? subsOf(ents.get(item)?.args ?? "") : [ents.get(item)]).find((x) => x?.type === "DESCRIPTIVE_REPRESENTATION_ITEM");
+            const said = note ? stringsOf(note.args) : [];
+            if (said.length >= 2) words.push(said[1] ?? "");
+            else count("dimension value not read");
           }
-          // a dimensional note is text (DESCRIPTIVE_REPRESENTATION_ITEM('name', 'the note')), kept as text
-          const note = (ents.get(item)?.type === "" ? subsOf(ents.get(item)?.args ?? "") : [ents.get(item)]).find((x) => x?.type === "DESCRIPTIVE_REPRESENTATION_ITEM");
-          const words = note ? stringsOf(note.args) : [];
-          if (words.length >= 2) put(product, PMI_SET, { name: words[0] || "Note", kind: "text", value: words[1] ?? "" });
-          else count("dimension value not read");
-        }
+        const name = stringsOf(s.args)[0] || label;
+        const body = [words.join(", "), ...limits].filter((w) => w !== "").join(" ");
+        putItem(pmiKeyOf(found.name, found.definition), "Dimension", body === "" ? name : `${name}: ${body}`);
       }
     }
   }
+  // limits on something other than a dimension read here
+  for (const limits of limitsOf.values()) for (const _ of limits) count("plus-minus tolerance on no product");
   for (const e of simpleEntities(layers)) {
     if (e.type !== "PROPERTY_DEFINITION_REPRESENTATION") continue;
     const [pd, rep] = refsOf(e.args);

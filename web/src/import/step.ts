@@ -22,7 +22,7 @@ import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitC
 import { textShapesOf, wireOfBytes, type IgesWire } from "./igesWire.ts";
 import { srgbEncode, styledColours } from "./stepColours.ts";
 import { splitStepBytes } from "./stepSplit.ts";
-import { boxOfPositions, layerOfMesh, layersOfStep, type StepLayers } from "./stepLayers.ts";
+import { boxOfPositions, layerOfMesh, layersOfStep, type Box as Box2, type StepLayers } from "./stepLayers.ts";
 import { layerOfPlacedBox, placedHitOf, placedSolidsOf, type PlacedFile, type PlacedSolid } from "./stepAssembly.ts";
 import { graphicalPmiOf, graphicalPmiSurfacesOf, pmiKeyOf, pmiSetsOf, type PmiSets, type PmiSurface } from "./stepPmi.ts";
 import { gunzip } from "./gzip.ts";
@@ -315,6 +315,24 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
 }
 
 /**
+ * The one placed solid whose centre a mesh's centre is near, or undefined when none or several are. occt meshes a solid in pieces
+ * (a face group each) and the placed box is the vertex box, so a mesh's centre is off a solid's by a little: near is within 5% of
+ * the solid's own diagonal.
+ */
+function placedNearOf(placed: readonly PlacedSolid[], box: Box2): PlacedSolid | undefined {
+  const centre = (b: Box2): number[] => [0, 1, 2].map((k) => ((b.lo[k] as number) + (b.hi[k] as number)) / 2);
+  const c = centre(box);
+  const near = placed.filter((p) => {
+    if (p.kind !== "brep") return false;
+    const pc = centre(p.box);
+    const diag = Math.hypot(...[0, 1, 2].map((k) => (p.box.hi[k] as number) - (p.box.lo[k] as number)));
+    const tol = Math.max(0.5, 0.05 * diag);
+    return [0, 1, 2].every((k) => Math.abs((pc[k] as number) - (c[k] as number)) <= tol);
+  });
+  return near.length === 1 ? near[0] : undefined;
+}
+
+/**
  * Counts the tolerances and dimensions of PMI sets that no part of the tree holds (their product has no shape in the file): they
  * are left out, and counted so, rather than drawn nowhere.
  */
@@ -330,9 +348,12 @@ function countPmiHeldByNoPart(top: MeshTreeNode, sets: readonly PmiSets[], skipp
   visit(top);
   for (const s of sets) {
     if (held.has(s)) continue;
+    // each tolerance and dimension is a numbered line (stepPmi.ts); a dimension's plus-minus limits are on its line
     for (const prop of s["Tolerances and dimensions"] ?? []) {
-      const reason = /^Geometric tolerance$/.test(prop.name) ? "geometric tolerance on a product with no part" : /^Dimensional (size|location)$/.test(prop.name) ? "dimension on a product with no part" : null;
+      const reason = /^Tolerance \d+$/.test(prop.name) ? "geometric tolerance on a product with no part" : /^Dimension \d+$/.test(prop.name) ? "dimension on a product with no part" : null;
       if (reason) skipped[reason] = (skipped[reason] ?? 0) + 1;
+      const limits = reason === "dimension on a product with no part" ? (String(prop.value).match(/[+−][\d.e-]+\/[+−][\d.e-]+|\bfit /g) ?? []).length : 0;
+      if (limits > 0) skipped["plus-minus tolerance on a product with no part"] = (skipped["plus-minus tolerance on a product with no part"] ?? 0) + limits;
     }
   }
 }
@@ -366,7 +387,7 @@ function collect(node: OcctNode, into: MeshTreeNode, walk: Walk): void {
     const placedLayer = walk.placed && box ? layerOfPlacedBox(walk.placed, box) : undefined;
     const layer = placedLayer !== undefined ? placedLayer : walk.layers && box ? layerOfMesh(walk.layers, name, box) : walk.levelOf && box ? walkLevel(walk.levelOf(name, box), walk.levelNames) : undefined;
     // the product the mesh's solid is (by its place), else the mesh's own name: its PMI values go on its parts
-    const hit = walk.placed && box ? placedHitOf(walk.placed, box) : undefined;
+    const hit = walk.placed && box ? placedHitOf(walk.placed, box) ?? placedNearOf(walk.placed, box) : undefined;
     const sets = walk.products?.get(hit ? pmiKeyOf(hit.product, hit.definition) : name);
     const extras = sets ? { extras: { step: { sets } } } : {};
     for (const part of partsOf(mesh, name, walk)) into.parts.push({ ...part, ...extras, ...(typeof layer === "string" ? { tag: layer } : {}) });

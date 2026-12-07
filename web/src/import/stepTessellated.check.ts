@@ -263,19 +263,13 @@ const PRODUCT_ONLY = [
   const f = await readStep(new TextEncoder().encode(text), load);
   const part = partsOf(topOf(f))[0];
   const props = ((part?.extras as { step?: { sets?: Record<string, { name: string; kind: string; value: unknown }[]> } } | undefined)?.step?.sets ?? {})["Tolerances and dimensions"] ?? [];
-  const named = (n: string) => props.filter((p) => p.name === n);
-  check(named("Geometric tolerance").length === 1 && named("Geometric tolerance")[0]?.value === "Position.9", "a geometric tolerance is named, on its product's part");
-  check(named("Tolerance kind")[0]?.value === "position", `its kind is its subtype's name (${named("Tolerance kind")[0]?.value})`);
-  const tv = named("Tolerance value")[0];
-  check(tv?.kind === "length" && typeof tv.value === "number" && Math.abs(tv.value - 0.2032) < 1e-9, `its value is 0.008 inch, 0.2032 mm (${tv?.value} ${tv?.kind})`);
-  check(named("Datums")[0]?.value === "A|B", `its datums are A|B through the DATUM_SYSTEM (${named("Datums")[0]?.value})`);
-  const dsize = named("Dimensional size")[0];
-  const nominal = named("nominal value")[0];
-  check(dsize?.value === "diameter" && nominal?.kind === "length" && typeof nominal.value === "number" && Math.abs(nominal.value - 101.6) < 1e-9, `a dimension's nominal value is 4 inch, 101.6 mm (${nominal?.value})`);
-  const loc = named("Dimensional location")[0];
-  const locValue = named("Value")[0];
-  check(loc?.value === "linear distance" && locValue?.kind === "length" && typeof locValue.value === "number" && Math.abs(locValue.value - 12.5) < 1e-9, `a dimensional location's value is 12.5 mm, named Value when its item has no name (${locValue?.value})`);
-  check(named("dimensional note")[0]?.kind === "text" && named("dimensional note")[0]?.value === "theoretical", "a dimensional note is kept as text on its dimension's product");
+  const lines = props.map((p) => `${p.name} = ${String(p.value)}`);
+  check(lines.includes("Tolerance 1 = Position.9: position 0.2032 mm | A|B"), `a geometric tolerance is one line on its product's part: name, kind, 0.008 inch as 0.2032 mm, datums A|B through the DATUM_SYSTEM (${JSON.stringify(lines)})`);
+  const dims = props.filter((p) => /^Dimension \d+$/.test(p.name)).map((p) => p.value);
+  check(dims.includes("diameter: 101.6 mm"), `a dimension's line has its nominal value, 4 inch as 101.6 mm (${JSON.stringify(dims)})`);
+  check(dims.includes("linear distance: 12.5 mm"), "a dimensional location's line has its value, 12.5 mm");
+  check(dims.includes("note location: theoretical"), "a dimensional note is kept as text on its dimension's line");
+  check(dims.length === 3 && props.every((p) => p.kind === "text"), `three dimensions, each its own numbered line (${dims.length})`);
   check(Object.keys(f.skipped ?? {}).length === 0, `nothing left out (${JSON.stringify(f.skipped ?? {})})`);
 }
 
@@ -296,8 +290,7 @@ const PRODUCT_ONLY = [
   const f = await readStep(new TextEncoder().encode(text), load);
   const parts = partsOf(topOf(f));
   const sets = parts.map((p) => (p.extras as { step?: { sets?: Record<string, { name: string; value: unknown }[]> } } | undefined)?.step?.sets?.["Tolerances and dimensions"] ?? []);
-  check(parts.length === 1 && sets[0]?.some((p) => p.name === "Geometric tolerance" && p.value === "Flat.1"), "a tolerance on a product with no name is on that product's part, by its definition");
-  check((sets[0]?.find((p) => p.name === "Tolerance kind")?.value ?? "") === "flatness", "a flatness tolerance's kind is flatness");
+  check(parts.length === 1 && sets[0]?.some((p) => p.name === "Tolerance 1" && p.value === "Flat.1: flatness 0.5 mm"), `a tolerance on a product with no name is on that product's part, by its definition, its kind flatness (${JSON.stringify(sets[0])})`);
 }
 
 // 8. triangulated surfaces of an annotation: a COMPLEX_TRIANGULATED_SURFACE_SET (a fan of three) and a TRIANGULATED_SURFACE_SET
@@ -340,6 +333,46 @@ const PRODUCT_ONLY = [
   check(strip.length === 2 && near(area(strip[0] as number[]) + area(strip[1] as number[]), 100), `a strip of four corners in a surface set makes two triangles covering the 10 mm square (${strip.length})`);
 }
 
+// 10. plus-minus limits and modifiers: a TOLERANCE_VALUE of -0.05 and 0.1 mm on a 25.4 mm diameter reads "25.4 +0.1/−0.05"; a
+// LIMITS_AND_FITS('G6','hole','','') on a 10 mm diameter reads "10 G6 hole"; a simple GEOMETRIC_TOLERANCE_WITH_MODIFIERS with
+// maximum material and free state reads "Ⓜ F", and an unknown modifier is counted as not read
+{
+  const text = stepText([
+    ...COMMON,
+    ...productChain(7, "Part", 2),
+    SQUARE_COORDS,
+    "#30=COMPLEX_TRIANGULATED_FACE('',#20,4,(),$,(),((1,2,3,4)),());",
+    "#31=TESSELLATED_SOLID('Part',(#30),$);",
+    "#32=TESSELLATED_SHAPE_REPRESENTATION('',(#31),#6);",
+    "#33=SHAPE_DEFINITION_REPRESENTATION(#10,#32);",
+    "#60=SHAPE_ASPECT('','GDT',#10,.T.);",
+    "#300=DIMENSIONAL_SIZE(#60,'diameter');",
+    "#301=SHAPE_DIMENSION_REPRESENTATION('',(#302),#6);",
+    "#302=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#5)REPRESENTATION_ITEM('nominal value'));",
+    "#303=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#300,#301);",
+    "#304=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(-0.05),#5)REPRESENTATION_ITEM(''));",
+    "#305=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(0.1),#5)REPRESENTATION_ITEM(''));",
+    "#306=TOLERANCE_VALUE(#304,#305);",
+    "#307=PLUS_MINUS_TOLERANCE(#306,#300);",
+    "#310=DIMENSIONAL_SIZE(#60,'diameter');",
+    "#311=SHAPE_DIMENSION_REPRESENTATION('',(#312),#6);",
+    "#312=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(10.),#5)REPRESENTATION_ITEM('nominal value'));",
+    "#313=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#310,#311);",
+    "#314=LIMITS_AND_FITS('G6','hole','','');",
+    "#315=PLUS_MINUS_TOLERANCE(#314,#310);",
+    "#320=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(0.2),#5)REPRESENTATION_ITEM(''));",
+    "#321=GEOMETRIC_TOLERANCE_WITH_MODIFIERS('Pos.2','',#320,#60,(.MAXIMUM_MATERIAL_REQUIREMENT.,.FREE_STATE.,.SOMETHING_NEW.));",
+  ]);
+  const f = await readStep(new TextEncoder().encode(text), load);
+  const part = partsOf(topOf(f))[0];
+  const props = ((part?.extras as { step?: { sets?: Record<string, { name: string; kind: string; value: unknown }[]> } } | undefined)?.step?.sets ?? {})["Tolerances and dimensions"] ?? [];
+  const values = props.map((p) => String(p.value));
+  check(values.includes("diameter: 25.4 mm +0.1/−0.05") && values.includes("diameter: 10 mm fit G6 hole"), `plus-minus limits are on their dimensions' lines (${JSON.stringify(values)})`);
+  const tols = props.filter((p) => /^Tolerance \d+$/.test(p.name)).map((p) => p.value);
+  check(tols.length === 1 && tols[0] === "Pos.2: 0.2 mm Ⓜ F", `a simple tolerance with modifiers is one line, its modifiers as symbols, not read twice (${JSON.stringify(tols)})`);
+  check(JSON.stringify(f.skipped ?? {}) === JSON.stringify({ "tolerance modifier not read": 1 }), `only the unknown modifier is left out (${JSON.stringify(f.skipped ?? {})})`);
+}
+
 // 9. public files (optional): every STEP file in STEP_PMI_SAMPLES, read and printed as one row, and its PMI counted against the
 // file's own entities (each GEOMETRIC_TOLERANCE, DIMENSIONAL_SIZE / LOCATION and triangulated surface set, by a text count)
 const folder = process.env.STEP_PMI_SAMPLES;
@@ -357,8 +390,11 @@ if (folder && existsSync(folder)) {
       // the file's own count of each PMI entity (a text count: each tolerance and dimension is one entity with its name)
       const text = new TextDecoder("latin1").decode(bytes);
       const want = {
-        tol: (text.match(/\bGEOMETRIC_TOLERANCE\(/g) ?? []).length,
+        tol: (text.match(/\bGEOMETRIC_TOLERANCE\(/g) ?? []).length + (text.match(/^#\d+\s*=\s*GEOMETRIC_TOLERANCE_WITH_MODIFIERS\(/gm) ?? []).length,
         dim: (text.match(/\bDIMENSIONAL_(?:SIZE|LOCATION)\(/g) ?? []).length,
+        // a tolerance is its plain GEOMETRIC_TOLERANCE( sub (complex or not) or a simple GEOMETRIC_TOLERANCE_WITH_MODIFIERS(
+        mods: (text.match(/\bGEOMETRIC_TOLERANCE_WITH_MODIFIERS\(/g) ?? []).length,
+        pm: (text.match(/\bPLUS_MINUS_TOLERANCE\(/g) ?? []).length,
         surf: (text.match(/\b(?:COMPLEX_)?TRIANGULATED_SURFACE_SET\(/g) ?? []).length,
       };
       // placed: each product's set counted once (its parts share it)
@@ -369,10 +405,13 @@ if (folder && existsSync(folder)) {
         if (s) distinct.add(s);
       }
       const props = [...distinct].flatMap((s) => s["Tolerances and dimensions"] ?? []);
+      // each tolerance and dimension is one numbered line: its value, modifiers and limits are read back from the line's text
+      const tolLines = props.filter((p) => /^Tolerance \d+$/.test(p.name)).map((p) => String(p.value).replace(/^[^:]*: /, ""));
+      const dimLines = props.filter((p) => /^Dimension \d+$/.test(p.name)).map((p) => String(p.value).replace(/^[^:]*: /, ""));
       const got = {
-        tol: props.filter((p) => p.name === "Geometric tolerance").length,
-        tolValues: props.filter((p) => p.name === "Tolerance value").length,
-        dim: props.filter((p) => p.name === "Dimensional size" || p.name === "Dimensional location").length,
+        tol: tolLines.length,
+        tolValues: tolLines.filter((t) => /^(?:[a-z ]+ )?-?[\d.e-]+ mm\b/.test(t)).length,
+        dim: dimLines.length,
         surf: (function count(n: { parts: unknown[]; groups: { name: string; parts: unknown[]; groups: unknown[] }[] }, inPmi: boolean): number {
           return n.parts.length * 0 + (inPmi ? n.parts.length : 0) + n.groups.reduce((k, g) => k + count(g as typeof n, inPmi || g.name === "PMI"), 0);
         })(topOf(f) as never, false),
@@ -382,6 +421,11 @@ if (folder && existsSync(folder)) {
       check(got.tol + tolLeft === want.tol, `${name}: every tolerance of the file is named or counted as left out (${got.tol} + ${tolLeft} of ${want.tol})`);
       check(got.tolValues + (sk["tolerance value not read"] ?? 0) === got.tol, `${name}: every tolerance has a value or is counted as unread (${got.tolValues} + ${sk["tolerance value not read"] ?? 0} of ${got.tol})`);
       const dimLeft = (sk["dimensional size on no product"] ?? 0) + (sk["dimensional location on no product"] ?? 0) + (sk["dimension on a product with no part"] ?? 0);
+      const pmLeft = (sk["plus-minus tolerance not read"] ?? 0) + (sk["plus-minus tolerance on no product"] ?? 0) + (sk["plus-minus tolerance on a product with no part"] ?? 0);
+      const got2 = dimLines.reduce((n, t) => n + (t.match(/[+−][\d.e-]+\/[+−][\d.e-]+|\bfit /g) ?? []).length, 0);
+      check(got2 + pmLeft === want.pm, `${name}: every plus-minus limit is read or counted as left out (${got2} + ${pmLeft} of ${want.pm})`);
+      const withMods = tolLines.filter((t) => /[ⓂⓁ]|(?:^| )(?:F|T|SEP)(?= |$)/.test(t.replace(/ \|.*$/, ""))).length;
+      check(withMods <= want.mods, `${name}: modifiers read (${withMods} of ${want.mods} modifier-bearing tolerances, unknown names counted ${sk["tolerance modifier not read"] ?? 0})`);
       check(got.dim + dimLeft === want.dim, `${name}: every dimension of the file is named or counted as left out (${got.dim} + ${dimLeft} of ${want.dim})`);
       check(got.surf + (sk["triangulated surface not on an annotation"] ?? 0) === want.surf, `${name}: every triangulated surface is a part or counted as left out (${got.surf} + ${sk["triangulated surface not on an annotation"] ?? 0} of ${want.surf})`);
     } catch (e) {
