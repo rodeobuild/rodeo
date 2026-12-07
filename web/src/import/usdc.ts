@@ -9,8 +9,8 @@
 // delta and 2-bit codes for 8-, 16- and 32-bit deltas) over LZ4; float arrays as integers or a
 // lookup table. Versions 0.4.0 and on are read (every file written since USD 19.x). A time-sampled
 // attribute keeps its default, else its value at the earliest sample; variant selections and the
-// contents of each variant (the specs under its `{set=variant}` path) are read; dictionaries are
-// passed over.
+// contents of each variant (the specs under its `{set=variant}` path) are read; a dictionary comes
+// in as a record of its keys and values (customLayerData is one).
 
 import type { Prim, Value } from "./usd.ts";
 
@@ -300,23 +300,28 @@ export function readCrate(bytes: Uint8Array): { meta: Map<string, Value>; prims:
   };
   /** A reference or payload: the file it names (empty for this layer) and the prim in it (empty for the default one). */
   const refOf = (asset: string, prim: string): Value => (asset && prim ? { asset, path: prim } : asset ? { asset } : { path: prim });
-  /** A value at a relative offset (in dictionaries): its rep, then back. */
+  /**
+   * A dictionary's value: an offset from where it is written to the value's rep, which the writer puts right
+   * after the offset, so the next entry follows the rep.
+   */
   const nested = (): Value => {
     const start = r.pos;
-    const off = r.i64();
-    r.pos = start + off;
+    const at = start + r.i64();
+    r.pos = at;
     const rep = { lo: r.u32(), hi: r.u32() };
     const v = unpack(rep);
-    r.pos = start + 8;
+    r.pos = at + 8;
     return v;
   };
+  /** A dictionary: a count, then each entry's key (a token index) and its value, read at a relative offset. */
   const dictionary = (): Value => {
     const n = r.u64();
+    const out: Record<string, Value> = {};
     for (let i = 0; i < n; i++) {
-      r.u32();
-      nested();
+      const key = string(r.u32());
+      out[key] = nested();
     }
-    return null;
+    return { dict: out };
   };
   const scalar = (t: number): Value => {
     const vec = VECTORS[t];
@@ -538,7 +543,7 @@ export function readCrate(bytes: Uint8Array): { meta: Map<string, Value>; prims:
         return rep ? unpack(rep) : undefined;
       };
       if (kinds[s] === PSEUDO_ROOT) {
-        for (const k of ["defaultPrim", "metersPerUnit", "upAxis"]) {
+        for (const k of ["defaultPrim", "metersPerUnit", "upAxis", "startTimeCode", "endTimeCode", "timeCodesPerSecond", "customLayerData", "comment", "documentation", "subLayers"]) {
           const v = value(k);
           if (v !== undefined) meta.set(k, v);
         }

@@ -236,7 +236,7 @@ const copies = byName("Quad");
 check(copies.length === 2 && near(copies[1].faces[0][1], 500), "a reference inside the layer brings the prim's meshes, moved by its own transform");
 check(byName("Here").length === 1 && near(byName("Here")[0].faces[0][0], 0), "resetXformStack ignores the parents' transforms");
 check(!hand.parts.some((p) => p.name === "Off" || p.name === "Hidden" || p.name === "InVariant"), "inactive, invisible and variant prims left out");
-check(hand.skipped.curve === 1, "the curve counted as left out");
+check(hand.skipped.curve === undefined && !hand.tree, "an empty BasisCurves prim (no curveVertexCounts) comes in as nothing, not counted");
 
 // ---- the six rotate orders ------------------------------------------------------------------------
 // A unit x and a unit y, under each rotate op with (30, 40, 50) degrees. The expected corners are

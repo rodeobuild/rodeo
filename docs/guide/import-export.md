@@ -206,10 +206,12 @@ Import as symbol makes a symbol named after the file holding the meshes, its ins
 - The variant each prim selects comes in, and references and payloads to other files inside the `.usdz`.
 - Every rotation order (XYZ to ZYX) is applied as USD applies it.
 - Parts are grouped by the prims under the default prim (layers, as Export USD writes them).
+- Curves (BasisCurves and NurbsCurves) come in as lines and Points as points, coloured by their display colour; a PointInstancer's prototypes come in as symbols placed at each instance; Capsules and Planes as meshes.
+- A material's other preview inputs (roughness, metallic, emissive colour and the rest) show in Object Info under USD material; a skinned mesh comes in at its bind pose.
 
 The file's units per metre and up axis are used unless the dialog re-scales or redefines them. The dialog can also offset the model or bring it in as a symbol, as Vectorworks' Import USD Options do.
 
-**Limits:** references and payloads to files outside the `.usdz`, curves, points and instancers are left out, and textures outside a package; an animated value comes in at its default, or at its first time when it has none, and a texture's colour scale and bias are not applied (and counted).
+**Limits:** references and payloads to files outside the `.usdz` are left out, and textures outside a package, and child prims under an instancer; skeletons are not posed, curve and point widths are not read, and past 64 curve and point colours the rest are left out (and counted); an animated value comes in at its default, or at its first time when it has none, and a texture's colour scale and bias are not applied (and counted).
 
 ### IFC
 
