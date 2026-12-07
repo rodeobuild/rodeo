@@ -44,15 +44,15 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-79 pages, 4344 parts: 657 ✅, 2600 🟡, 390 🟠, 697 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+79 pages, 4354 parts: 657 ✅, 2604 🟡, 393 🟠, 700 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [Vectorworks objects (.vwx)](vwx-objects.md) | 254 | 2 | 215 | 21 | 16 | 1% | 85% | 2026-12-06 | Line markers and drop shadow bytes (125 bytes +1, +5, +6; 101 blur against offset): a private drawing with ea… |
+| [AutoCAD DWG (.dwg)](dwg.md) | 171 | 8 | 122 | 20 | 21 | 5% | 76% | 2026-12-07 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Confirms the view-mode bit (BS… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 163 | 1 | 125 | 17 | 20 | 1% | 77% | 2026-12-07 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
-| [AutoCAD DWG (.dwg)](dwg.md) | 161 | 8 | 118 | 17 | 18 | 5% | 78% | 2026-12-07 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Confirms the view-mode bit (BS… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 154 | 31 | 94 | 18 | 11 | 20% | 81% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 104 | 0 | 86 | 9 | 9 | 0% | 83% | 2026-12-07 | Open a 2010 to 2013 file end to end. Blocked: no public 2010 to 2013 sample found (see Open questions). The 2… |
 | [Rhino (.3dm)](3dm.md) | 98 | 7 | 71 | 9 | 11 | 7% | 80% | 2026-12-07 | Apply the model's linetype display scale (`m_linetype_display_scale`) to model-distance dashes, and read a pr… |

@@ -23,7 +23,9 @@ import { basename, dirname, join } from "node:path";
 import type { Pt } from "../core/types.ts";
 import { aciColor, dxfAcisObjects, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfLight, type DxfShape } from "./dxf.ts";
 import { dwgAcisObjects, dwgSource, fileInfoOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
+import { auxTimesOf, fileDepsOf, templateMeasurement, timestampDate } from "./dwgFileSections.ts";
 import { proxyGraphic } from "./dwgProxy.ts";
+import { tokenizeAcis } from "./acis.ts";
 import type { MeshView } from "./mesh.ts";
 
 let failures = 0;
@@ -1749,6 +1751,50 @@ function sunObj(v: number, handle: number): Obj {
   check(JSON.stringify(info.savedBy) === JSON.stringify([{ product: "AutoCAD 2018", build: "O.48.M.294", saved: "2019-07-26T16:05:44" }]), `AppInfoHistory: the save with a product is read, one without is skipped (${JSON.stringify(info.savedBy)})`);
   check(JSON.stringify(info.revision) === "[0,0,1,0]", `RevHistory: its four words are kept (${JSON.stringify(info.revision)})`);
 
+  // AcDb:AuxHeader (ODA 5.4.1 section 27), built: the save count at 7, TDCREATE at 63 and TDUPDATE at 71 (a Julian day
+  // number then milliseconds after midnight, UTC) and HANDSEED at 79. The update is 2019-07-26 16:05:44, the time the
+  // AppInfoHistory above gives for that save.
+  const auxBytes = new Uint8Array(123);
+  const auxView = new DataView(auxBytes.buffer);
+  auxBytes.set([0xff, 0x77, 0x01, 0x21, 0x00, 0x04, 0x00]);
+  auxView.setInt32(7, 51, true);
+  auxView.setInt32(11, -1, true);
+  auxView.setInt32(63, 2454762, true);
+  auxView.setInt32(67, 70510234, true);
+  auxView.setInt32(71, 2458691, true);
+  auxView.setInt32(75, 57944000, true);
+  auxView.setInt32(79, 3238, true);
+  const times = auxTimesOf(auxBytes);
+  check(times?.saves === 51 && times.created === "2008-10-22T19:35:10.234Z" && times.updated === "2019-07-26T16:05:44.000Z" && times.handleSeed === 3238, `AuxHeader: the save count, the creation and update times (UTC) and the handle seed are read (${JSON.stringify(times)})`);
+  const badTime = new Uint8Array(auxBytes);
+  new DataView(badTime.buffer).setInt32(75, 90000000, true);
+  check(auxTimesOf(badTime) === undefined, "AuxHeader: a time with milliseconds past a day is not read, so no time is given");
+  check(auxTimesOf(auxBytes.subarray(0, 80)) === undefined, "AuxHeader: a section too short for its times reads nothing");
+
+  // AcDb:Template (section 22): $MEASUREMENT is the last 16-bit value, 4 bytes before 2007 and 6 from 2007 on
+  check(templateMeasurement(new Uint8Array([0, 0, 1, 0])) === 1 && templateMeasurement(new Uint8Array([1, 0, 0, 0, 0, 0])) === 0, "Template: $MEASUREMENT is the last 16-bit value of a 4-byte or a 6-byte section (metric 1, English 0)");
+  check(templateMeasurement(new Uint8Array([0, 0, 2, 0])) === undefined && templateMeasurement(new Uint8Array([0, 0, 0])) === undefined, "Template: another value or size is not read");
+
+  // AcDb:FileDepList (section 17): the feature names, then the files, each with its names, feature, timestamp, size,
+  // graphics flag and references. Built in 8-bit text (before 2007) and in UTF-16 (2007 on, the lengths in bytes).
+  const depFile = (wide: boolean): Uint8Array => {
+    const s32 = (text: string): Uint8Array => {
+      const raw = Buffer.from(text, wide ? "utf16le" : "latin1");
+      return concat(le(raw.length, 4), new Uint8Array(raw));
+    };
+    return concat(
+      le(1, 4), s32("Acad:Text"),
+      le(1, 4), s32("arial.ttf"), s32("C:\\Windows\\FONTS\\"), s32(""), s32(""),
+      le(0, 4), le(995532864, 4), le(772192, 4), le(1, 2), le(2, 4),
+    );
+  };
+  const deps8 = fileDepsOf(depFile(false), 1018);
+  check(deps8?.length === 1 && deps8[0]?.name === "arial.ttf" && deps8[0].found === "C:\\Windows\\FONTS\\" && deps8[0].feature === "Acad:Text" && deps8[0].size === 772192 && deps8[0].affectsGraphics && deps8[0].references === 2, `FileDepList: an 8-bit file list reads its name, path, feature, size, graphics flag and references (${JSON.stringify(deps8)})`);
+  check(timestampDate(deps8?.[0]?.timestamp ?? -1) === "2011-07-19T08:54:24.000Z", `FileDepList: the timestamp is seconds from 1 January 1980 (${timestampDate(deps8?.[0]?.timestamp ?? -1)})`);
+  const deps16 = fileDepsOf(depFile(true), 1027);
+  check(deps16?.length === 1 && deps16[0]?.name === "arial.ttf" && deps16[0].found === "C:\\Windows\\FONTS\\", `FileDepList: a UTF-16 list (2007 on) reads its names with byte lengths (${JSON.stringify(deps16)})`);
+  check(fileDepsOf(concat(depFile(false), new Uint8Array([0])), 1018) === undefined, "FileDepList: a list with bytes after its last file is not read");
+
   // R2004: a block lists its owned objects; they draw in that order, whatever order the file puts them in
   const owned = parseDwg(r2004([layer(1018, 0x10, "Walls"), block(1018, 0x1f, "*Model_Space", { x: 0, y: 0 }, [0x41, 0x40]), ...lines(1018)]));
   check(JSON.stringify(ys(owned)) === "[5,0]", `from R2004 a block's owned list gives the draw order (${ys(owned)})`);
@@ -1981,10 +2027,30 @@ if (samples) {
       const q = acisShape(x.data);
       check(q.kind !== "other", `${name} ${o.handle}: the DXF payload has a SAT or SAB header (${q.kind})`);
       if (p.kind.startsWith("SAB") && q.kind.startsWith("SAB")) {
-        check(o.data.length === x.data.length, `${name} ${o.handle}: the SAB is as long as the DXF's (${o.data.length} vs ${x.data.length})`);
+        const dwgBytes: Uint8Array = o.data;
+        const dxfBytes: Uint8Array = x.data;
+        check(dwgBytes.length === dxfBytes.length, `${name} ${o.handle}: the SAB is as long as the DXF's (${dwgBytes.length} vs ${dxfBytes.length})`);
         let differ = 0;
-        for (let i = 128; i < Math.min(o.data.length, x.data.length); i++) if (o.data[i] !== x.data[i]) differ++;
-        console.log(`info ${name} ${o.handle}: ${p.kind} against DXF ${q.kind}, ${differ} bytes differ after the first 128`);
+        for (let i = 128; i < Math.min(dwgBytes.length, dxfBytes.length); i++) if (dwgBytes[i] !== dxfBytes[i]) differ++;
+        // the header's save date is the only header text that differs: 24 bytes at 73 (after the 31-byte magic and counts, the product and the version strings)
+        let headerDiffers = 0;
+        for (let i = 0; i < Math.min(128, dwgBytes.length); i++) if (dwgBytes[i] !== dxfBytes[i] && (i < 73 || i >= 97)) headerDiffers++;
+        check(headerDiffers === 0, `${name} ${o.handle}: the SAB headers differ only in their save dates (${headerDiffers} other bytes differ)`);
+        // every record is the same apart from a vertex's reference count (field 4), which one save writes as 2 and the other as 0 or 1
+        const sabA = tokenizeAcis(dwgBytes);
+        const sabB = tokenizeAcis(dxfBytes);
+        let same = sabA.records.length === sabB.records.length;
+        const counts = new Set<string>();
+        for (let i = 0; same && i < sabA.records.length; i++) {
+          const r = sabA.records[i];
+          const s = sabB.records[i];
+          if (!r || !s) break;
+          same = r.name === s.name && r.values.length === s.values.length;
+          if (r.name === "vertex") counts.add(String(r.values[4]?.kind === "int" ? r.values[4].value : "?"));
+          for (let j = 0; same && j < r.values.length; j++) if (!(r.name === "vertex" && j === 4) && JSON.stringify(r.values[j]) !== JSON.stringify(s.values[j])) same = false;
+        }
+        check(same, `${name} ${o.handle}: every record of the SAB is the DXF's, but for vertex reference counts (DWG counts ${[...counts].join("/") || "none"}, ${differ} bytes after the first 128 differ)`);
+        console.log(`info ${name} ${o.handle}: ${p.kind} against DXF ${q.kind}, saved ${String.fromCharCode(...dwgBytes.subarray(73, 97))} against ${String.fromCharCode(...dxfBytes.subarray(73, 97))}, ${differ} bytes differ after the first 128`);
       } else console.log(`info ${name} ${o.handle}: ${p.kind} against DXF ${q.kind}, not comparable byte for byte`);
     }
   };
@@ -2037,6 +2103,13 @@ if (samples) {
       continue;
     }
     // a DXF beside the DWG, under either name the samples use, or in the dxf folder beside the dwg folder (same version code)
+    // the settings sections (AuxHeader's save count and times and HANDSEED, Template's $MEASUREMENT, FileDepList's files),
+    // one row per file that has them; a file list that does not read to its end is left out, so "none" can also mean damaged
+    const settings = d.info;
+    console.log(`info  ${name}: saves ${settings?.saves ?? "none"}, created ${settings?.created ?? "none"}, updated ${settings?.updated ?? "none"}, handle seed ${settings?.handleSeed ?? "none"}, $MEASUREMENT ${settings?.measurement ?? "none"}, file dependencies ${settings?.dependencies?.map((f) => `${f.feature} ${f.name}`).join("; ") || "none"}`);
+    // the last save AppInfoHistory lists is the save AuxHeader's TDUPDATE gives, to the second and in the same UTC time
+    const lastSaved = settings?.savedBy.at(-1)?.saved;
+    if (settings?.updated !== undefined && lastSaved !== undefined) check(settings.updated.slice(0, 19) === lastSaved.slice(0, 19), `${name}: AuxHeader's update time is the last save in AppInfoHistory (${settings.updated.slice(0, 19)} vs ${lastSaved})`);
     const dxfFolder = join(samples, "..", "dxf", dirname(name));
     const twinPaths = [path.replace(/\.dwg$/i, ".dxf"), path.replace(/\.dwg$/i, "_ascii.dxf"), join(dxfFolder, `${basename(path, ".dwg")}.dxf`)].filter((t) => existsSync(t));
     if (twinPaths.length === 0 || DIFFERENT_SAVES.has(path.split("/").pop() ?? "") || PROXY_MULTILEADER_TWINS.has(name)) continue;
@@ -2044,6 +2117,9 @@ if (samples) {
       const source = dxfText(twin);
       const x = parseDxf(source);
       twins++;
+      // the DXF header's $MEASUREMENT (group 70) against AcDb:Template's, where the twin has a Template to match
+      const measure = /\$MEASUREMENT\s*\n\s*70\s*\n\s*(-?\d+)/.exec(source)?.[1];
+      if (d.info?.measurement !== undefined && measure !== undefined) check(Number(measure) === d.info.measurement, `${name}: AcDb:Template's $MEASUREMENT (${d.info.measurement}) is the DXF twin's (${measure})`);
       // the solids are matched with the first twin: NAME.dxf, else NAME_ascii.dxf
       if (twin === twinPaths[0]) acisTwin(name, solids, dxfAcisObjects(source));
       const a = countsOf(d);

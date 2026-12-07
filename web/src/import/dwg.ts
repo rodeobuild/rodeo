@@ -10,6 +10,7 @@ import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
 import type { Pt } from "../core/types.ts";
 import { clipOf } from "./xclip.ts";
 import { OLD_RELEASES, parseDwgOld, readOldDwg } from "./dwgOld.ts";
+import { auxTimesOf, fileDepsOf, templateMeasurement, type DwgFileDep } from "./dwgFileSections.ts";
 import {
   ACIS_TYPES,
   aciColor,
@@ -187,8 +188,9 @@ export interface DwgSavedBy {
  * What the file's own history says (R2004 on). The header's release and maintenance version come from AcDb:AuxHeader
  * (the release that wrote the header, which can be later than the file's format); each program that saved the file
  * comes from AcDb:AppInfoHistory, in the order it lists them; the four 32-bit words of AcDb:RevHistory are kept as
- * they are. The save count and the creation and update times in AcDb:AuxHeader are not read (their place is not
- * settled, see dwg.md).
+ * they are. The save count, the creation and update times and the handle seed come from AcDb:AuxHeader, $MEASUREMENT
+ * from AcDb:Template and the file list from AcDb:FileDepList (see dwgFileSections.ts). A section that does not read
+ * leaves its fields out.
  */
 export interface DwgFileInfo {
   /** the release family the header's version code names, e.g. "2018 or later" (absent when the file has no AcDb:AuxHeader) */
@@ -199,6 +201,18 @@ export interface DwgFileInfo {
   readonly savedBy: readonly DwgSavedBy[];
   /** the words of AcDb:RevHistory, as the file holds them (ODA writes zeros and a one in the R2021 layout) */
   readonly revision: readonly number[];
+  /** how many times the file has been saved, from AcDb:AuxHeader (starts at 1) */
+  readonly saves?: number;
+  /** when the drawing was created (AcDb:AuxHeader TDCREATE), as an ISO time; whether the file's clock is local or UTC is not settled (the header's TDCREATE is local), so the Z is nominal */
+  readonly created?: string;
+  /** when the drawing was last saved (AcDb:AuxHeader TDUPDATE), as an ISO time, its clock as TDCREATE's */
+  readonly updated?: string;
+  /** the handle the next new object would get (AcDb:AuxHeader HANDSEED) */
+  readonly handleSeed?: number;
+  /** $MEASUREMENT from AcDb:Template: 0 English, 1 metric */
+  readonly measurement?: number;
+  /** the files the drawing depends on (fonts, images, xrefs, plot settings), from AcDb:FileDepList */
+  readonly dependencies?: readonly DwgFileDep[];
 }
 
 /** The summary fields of a drawing (AcDb:SummaryInfo): its title, subject, author, keywords, comments, who saved it last, revision and hyperlink base. */
@@ -404,7 +418,30 @@ function sections18(f: DwgFile): Map<string, Uint8Array> {
   return out;
 }
 
-const WANTED = new Set(["AcDb:Header", "AcDb:Classes", "AcDb:Handles", "AcDb:AcDbObjects", "AcDb:AcDsPrototype_1b", "AcDb:SummaryInfo", "AcDb:Preview", "AcDb:AppInfo", "AcDb:AuxHeader", "AcDb:AppInfoHistory", "AcDb:RevHistory"]);
+const WANTED = new Set(["AcDb:Header", "AcDb:Classes", "AcDb:Handles", "AcDb:AcDbObjects", "AcDb:AcDsPrototype_1b", "AcDb:SummaryInfo", "AcDb:Preview", "AcDb:AppInfo", "AcDb:AuxHeader", "AcDb:AppInfoHistory", "AcDb:RevHistory", "AcDb:Template", "AcDb:FileDepList"]);
+
+/**
+ * The save count, times, handle seed, $MEASUREMENT and file list of a drawing, from AcDb:AuxHeader, AcDb:Template and
+ * AcDb:FileDepList (see dwgFileSections.ts). Each field is left out when its section is missing or does not read.
+ */
+function settingsOf(sections: ReadonlyMap<string, Uint8Array>, v: number): Partial<DwgFileInfo> {
+  const out: { saves?: number; created?: string; updated?: string; handleSeed?: number; measurement?: number; dependencies?: readonly DwgFileDep[] } = {};
+  const aux = sections.get("AcDb:AuxHeader");
+  const times = aux ? auxTimesOf(aux) : undefined;
+  if (times) {
+    out.saves = times.saves;
+    out.created = times.created;
+    out.updated = times.updated;
+    out.handleSeed = times.handleSeed;
+  }
+  const template = sections.get("AcDb:Template");
+  const measurement = template ? templateMeasurement(template) : undefined;
+  if (measurement !== undefined) out.measurement = measurement;
+  const list = sections.get("AcDb:FileDepList");
+  const dependencies = list ? fileDepsOf(list, v) : undefined;
+  if (dependencies) out.dependencies = dependencies;
+  return out;
+}
 
 /**
  * The summary, preview and app info sections, read as ACadSharp reads them. Each is only read when its
@@ -417,6 +454,12 @@ function infoOf(sections: ReadonlyMap<string, Uint8Array>, v: number): DwgInfo {
     out.info = fileInfoOf(sections.get("AcDb:AuxHeader"), sections.get("AcDb:AppInfoHistory"), sections.get("AcDb:RevHistory"));
   } catch {
     // a history that does not read is left out
+  }
+  try {
+    const settings = settingsOf(sections, v);
+    if (Object.keys(settings).length > 0) out.info = { savedBy: [], revision: [], ...out.info, ...settings };
+  } catch {
+    // settings that do not read are left out
   }
   const summary = sections.get("AcDb:SummaryInfo");
   const preview = sections.get("AcDb:Preview");
