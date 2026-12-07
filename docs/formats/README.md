@@ -51,7 +51,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [Vectorworks objects (.vwx)](vwx-objects.md) | 257 | 2 | 223 | 20 | 12 | 1% | 88% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
-| [AutoCAD DWG (.dwg)](dwg.md) | 183 | 11 | 137 | 18 | 17 | 6% | 81% | 2026-12-07 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Confirms the view-mode bit (BS… |
+| [AutoCAD DWG (.dwg)](dwg.md) | 183 | 11 | 137 | 18 | 17 | 6% | 81% | 2026-12-07 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Searched 2026-12-07: every VIE… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 172 | 1 | 131 | 22 | 18 | 1% | 77% | 2026-12-07 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 154 | 31 | 94 | 18 | 11 | 20% | 81% | 2026-12-07 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 104 | 0 | 88 | 8 | 8 | 0% | 85% | 2026-12-07 | Open a 2010 to 2013 file end to end. Blocked: no public 2010 to 2013 sample found (see Open questions). The 2… |
