@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4415 parts: 671 ✅, 2685 🟡, 390 🟠, 669 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4416 parts: 671 ✅, 2686 🟡, 390 🟠, 669 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -52,7 +52,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [Vectorworks objects (.vwx)](vwx-objects.md) | 256 | 2 | 222 | 19 | 13 | 1% | 88% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 182 | 11 | 134 | 20 | 17 | 6% | 80% | 2026-12-07 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Confirms the view-mode bit (BS… |
-| [Archicad (.pln, .pla, .tpl)](pln.md) | 171 | 1 | 129 | 23 | 18 | 1% | 76% | 2026-12-07 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
+| [Archicad (.pln, .pla, .tpl)](pln.md) | 172 | 1 | 130 | 23 | 18 | 1% | 76% | 2026-12-07 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 154 | 31 | 94 | 18 | 11 | 20% | 81% | 2026-12-07 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 104 | 0 | 87 | 8 | 9 | 0% | 84% | 2026-12-07 | Open a 2010 to 2013 file end to end. Blocked: no public 2010 to 2013 sample found (see Open questions). The 2… |
 | [Rhino (.3dm)](3dm.md) | 101 | 11 | 72 | 8 | 10 | 11% | 82% | 2026-12-07 | Read a printed hatch pattern at paper size (cut now only when it is model distances). Printed dashes are draw… |
