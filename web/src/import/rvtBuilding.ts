@@ -19,6 +19,7 @@ import type { GridFile } from "./rvtRecordGrids.ts";
 import type { LevelFile } from "./rvtRecordLevels.ts";
 import { parseGltf } from "./mesh.ts";
 import type { RvtEntity, RvtPropertySet, RvtRead, RvtValue } from "./rvtModel.ts";
+import { type IfcOpening, type OpeningInWall, cutBodyWall, holeRays, ifcOpenings, openingBoxIn, outlineIn, triangulate, wallFrameOf } from "./rvtOpenings.ts";
 
 const FT = 304.8;
 
@@ -118,7 +119,12 @@ function levelsClash(levels: readonly { elevation_feet: number }[]): boolean {
   return e.some((x, i) => i > 0 && Math.abs(x - e[i - 1]) < 1e-6);
 }
 
-export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile): BuildingModel {
+/**
+ * The building model of a Revit read. `ifc` gives the IFC STEP text of the model (rvt-rs's modelToIfcStep),
+ * read only when a wall drawn as a body needs an opening's outline to cut its hole; without it such a hole
+ * is cut to the door's or window's own box.
+ */
+export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): BuildingModel {
   const { model } = read;
   const ents = model.entities;
   const notes: string[] = [];
@@ -223,6 +229,61 @@ export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile,
   let boxes = 0;
   const standIns = { tree: 0, person: 0, vehicle: 0, panel: 0 };
   const flights = ents.some((e) => e.ifc_type === "IFCSTAIRFLIGHT");
+
+  // the doors and windows hosted by a wall (rvt-rs's host), and the holes they make in a wall drawn as a
+  // body (not a Rodeo wall): the wall's body is cut by each where it has no hole already (rvtOpenings.ts)
+  const hostedBy = new Map<number, number[]>();
+  ents.forEach((e, i) => {
+    if (e.kind !== "BuildingElement" || (e.ifc_type !== "IFCDOOR" && e.ifc_type !== "IFCWINDOW") || e.host_element_index == null) return;
+    if (ents[e.host_element_index]?.ifc_type !== "IFCWALL") return;
+    (hostedBy.get(e.host_element_index) ?? hostedBy.set(e.host_element_index, []).get(e.host_element_index)!).push(i);
+  });
+  const holes = { holed: 0, cut: 0, fromIfc: 0, failed: 0, partly: 0, noBody: 0 };
+  let outlines: Map<string, IfcOpening> | undefined;
+  /** the IFC opening of a door or window, by its Element ID; the IFC text is read the first time one is wanted */
+  const outlineOf = (id: string): IfcOpening | undefined => {
+    if (!outlines) {
+      // an IFC text that can't be made or read leaves each hole to the door's or window's own box
+      try {
+        outlines = ifc ? new Map(ifcOpenings(ifc()).openings.map((o) => [o.element, o])) : new Map();
+      } catch {
+        outlines = new Map();
+      }
+    }
+    return outlines.get(id);
+  };
+  /** a wall drawn as a body, with each door or window in it cut as a hole where its body has none */
+  const holesIn = (wall: number, e: RvtEntity, drawn: Body[], boxed: boolean): Body[] => {
+    const doors = hostedBy.get(wall);
+    if (!doors) return drawn;
+    const frame = boxed ? null : wallFrameOf(e);
+    // no frame, or no body drawn for the wall: nothing to cut its doors and windows from
+    if (!frame || !drawn.length) {
+      holes.noBody += doors.length;
+      return drawn;
+    }
+    const openings: OpeningInWall[] = [];
+    const wallTris = drawn.flatMap((b) => triangulate(b.faces));
+    for (const d of doors) {
+      // a door or window with no body of its own has no box to cut
+      const box = openingBoxIn(frame, (bodies.get(d) ?? []).flatMap((b) => b.faces));
+      if (!box) {
+        holes.noBody++;
+        continue;
+      }
+      // the IFC text is read only for an opening the wall's body stops (cutBodyWall would leave the others alone)
+      const stopped = holeRays(wallTris, frame, box).every((r) => r !== 0);
+      const outline = stopped ? outlineOf(splitName(ents[d].name ?? "")[2]) : undefined;
+      openings.push(outline ? { box, cutter: outlineIn(frame, outline), fromIfc: true } : { box, cutter: box, fromIfc: false });
+    }
+    const r = cutBodyWall(drawn, frame, openings);
+    holes.holed += r.holed;
+    holes.cut += r.cut;
+    holes.fromIfc += r.fromIfc;
+    holes.failed += r.failed;
+    holes.partly += r.partly;
+    return r.bodies;
+  };
 
   ents.forEach((e, i) => {
     if (e.kind !== "BuildingElement") return;
@@ -342,20 +403,17 @@ export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile,
       openings.push({ ...base, ...typed, kind: e.ifc_type === "IFCDOOR" ? "door" : "window", at: placed(0, 0), width: ex.width_feet * FT, height: ex.height_feet * FT, sill: z, bodies: own });
       return;
     }
-    objects.push({ ...base, ...typed, bodies: own });
+    objects.push({ ...base, ...typed, bodies: e.ifc_type === "IFCWALL" ? holesIn(i, e, own, boxed) : own });
   });
 
   // a door or window in a wall: the opening it cuts, which is what of its body lies within the
   // wall's thickness (its frame; not the trim on the wall's faces, nor a sill jutting out below)
-  // doors and windows whose host wall is drawn as a body (a solid shape, an arc or a taper) and not as a wall: no hole is cut for them
-  let inBodyWalls = 0;
+  // doors and windows whose host wall is drawn as a body (a solid shape, an arc or a taper) and not as a
+  // wall take their holes from that body (holesIn, above), so they are left out here
   openings.forEach((o, k) => {
     const host = hostOf[k];
     const w = host !== undefined ? wallOf.get(host) : undefined;
-    if (w === undefined) {
-      if (host !== undefined && ents[host]?.ifc_type === "IFCWALL") inBodyWalls++;
-      return;
-    }
+    if (w === undefined) return;
     const wall = walls[w];
     const len = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
     const u = { x: (wall.end.x - wall.start.x) / len, y: (wall.end.y - wall.start.y) / len };
@@ -432,7 +490,12 @@ export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile,
     const from = (placed[0] * FT - wall.start.x) * u.x + (placed[1] * FT - wall.start.y) * u.y;
     (wall.cutOuts ??= []).push(e.outline_feet.map(([a, z]) => ({ x: from + Math.sign(way) * a * FT, y: z * FT })));
   }
-  if (inBodyWalls) notes.push(`${inBodyWalls === 1 ? "1 door or window stands" : `${inBodyWalls.toLocaleString()} doors and windows stand`} in ${inBodyWalls === 1 ? "a wall" : "walls"} drawn as a body, so no hole is cut for ${inBodyWalls === 1 ? "it" : "them"}`);
+  // the doors and windows in walls drawn as bodies: a hole already in the body, a hole cut in it, or none (and why)
+  const n = (k: number, one: string, many: string): string => `${k.toLocaleString()} ${k === 1 ? one : many}`;
+  if (holes.holed) notes.push(`${n(holes.holed, "door or window stands", "doors and windows stand")} in a wall drawn as a body whose body already has ${holes.holed === 1 ? "its hole" : "their holes"}`);
+  if (holes.cut) notes.push(`${n(holes.cut, "hole", "holes")} cut in walls drawn as bodies, ${holes.fromIfc.toLocaleString()} from the opening's outline in IFC and ${(holes.cut - holes.fromIfc).toLocaleString()} from the door's or window's own box`);
+  const unholed = holes.failed + holes.partly + holes.noBody;
+  if (unholed) notes.push(`${n(unholed, "door or window", "doors and windows")} in walls drawn as bodies ${unholed === 1 ? "has" : "have"} no hole cut: ${[holes.noBody && `${holes.noBody.toLocaleString()} with no body drawn for it or its wall`, holes.partly && `${holes.partly.toLocaleString()} where the wall's body is part open`, holes.failed && `${holes.failed.toLocaleString()} where the cut failed, so the wall is drawn as it was`].filter(Boolean).join("; ")}`);
   if (cutsLeft) notes.push(`${cutsLeft} wall ${cutsLeft === 1 ? "opening is" : "openings are"} not cut: ${cutsLeft === 1 ? "it lies" : "they lie"} across the wall, or in a wall not drawn as a Rodeo wall`);
   // Revit's VoidOpening outlines in slabs, roofs and shading devices: Rodeo cuts holes in walls only
   const voids = ents.filter((e) => e.kind === "VoidOpening" && e.outline_feet && e.outline_feet.length >= 3).length;

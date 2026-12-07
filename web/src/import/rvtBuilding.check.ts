@@ -543,14 +543,14 @@ check(holeOf.length === 4 && near(Math.min(...holeOf.map((p) => p.x)), 2743.2) &
 check(cutB.notes.includes("2 wall openings are not cut: they lie across the wall, or in a wall not drawn as a Rodeo wall"), "the two cuts that don't lie in the wall are counted in the notes");
 check(cutB.notes.includes("1 opening in floors, roofs or other objects is not cut: Rodeo cuts holes in walls only"), "the floor opening is counted in the notes");
 
-// a wall drawn as a body is not a Rodeo wall, so a door in it has no hole cut, and the notes say so
+// a wall drawn as a body is not a Rodeo wall, so a door in it is not a Rodeo wall's hole: its hole is cut in the body, and the notes say so
 // a curved wall (its body source says so) is drawn as a body, not as a Rodeo wall
 const bodyWall = { ...cutWall(), property_set: { name: "Revit", properties: [{ name: "BodySource", value: { kind: "Text", value: "arc_wall_centreline" } }] } };
 const bodyDoor = { kind: "BuildingElement", ifc_type: "IFCDOOR", name: "Single-Flush:800 x 2100:4001", storey_index: 0, location_feet: [5, 0, 0], rotation_radians: 0, extrusion: { width_feet: 3, depth_feet: 0.5, height_feet: 7 }, host_element_index: 0 };
 const bodyRead = cutModel([bodyWall, bodyDoor] as unknown as RvtEntity[]);
 const bodyB = revitBuilding({ model: bodyRead, diagnostics: {}, glb: rvt.modelToGlb(bodyRead) }, "Body.rvt");
 check(bodyB.walls.length === 0 && bodyB.openings.length === 1 && bodyB.openings[0].wall === undefined, "a door in a wall drawn as a solid shape is set with no wall to cut");
-check(bodyB.notes.includes("1 door or window stands in a wall drawn as a body, so no hole is cut for it"), "and the notes count it");
+check(bodyB.notes.includes("1 hole cut in walls drawn as bodies, 0 from the opening's outline in IFC and 1 from the door's or window's own box"), `and the notes count the hole cut in it, from the door's own box (${bodyB.notes.join(" | ")})`);
 
 // ---- Revit's own projects ----------------------------------------------------------------------------
 

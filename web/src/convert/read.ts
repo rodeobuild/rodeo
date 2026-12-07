@@ -162,17 +162,23 @@ async function revit(bytes: Uint8Array, name: string, progress: Progress): Promi
   let read: RvtRead;
   let grids;
   let levels;
+  // the model's IFC text, for holes in walls drawn as bodies (revitDrawing); a model read plain goes without
+  let ifc: (() => string) | undefined;
   try {
     read = readWith(rvt, bytes, progress);
+    const model = read.model;
+    ifc = () => rvt.modelToIfcStep(model);
     grids = revitGrids(rvt, bytes, progress);
     levels = read.model.building_storeys.length ? undefined : revitLevels(rvt, bytes, progress);
   } catch (err) {
     if (!readerTrapped(err)) throw err;
+    // the trapped reader is spent, and the plain read's model goes without the IFC outlines
+    ifc = undefined;
     const again = libraries().revitAgain;
     if (!again) throw new Error("the Revit reader ran out of memory drawing this model's elements from the meshes Revit saved");
     read = readPlainWith(await again(), bytes, progress);
   }
-  const d = revitDrawing(read, name, progress, grids, levels);
+  const d = revitDrawing(read, name, progress, grids, levels, ifc);
   return { session: openVwx(d.bytes, name), name, from: "rvt", skipped: withFailed(d.skipped, d.written.failed), notes: [...d.notes] };
 }
 

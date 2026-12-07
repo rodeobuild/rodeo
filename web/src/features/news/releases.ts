@@ -200,6 +200,7 @@ export const RELEASES: readonly Release[] = [
 - Hatched walls, slabs and sections keep their hatch lines in DXF, SVG and PDF exports, each line family in its own colour, where they came out as an outline or a flat colour; gradients export to DXF (2004 on) and PDF as gradients.
 - IFC export writes a roof as its faces, each a roof slab under the roof, rectangular and polar grid objects as IFC grids that BIM tools show, and parking spaces as spaces; a layer on its own on a story becomes a storey named after the story, and a wall or slab names its style.
 - Archicad projects bring the property values set on each element (fire ratings, load-bearing, descriptions and the like), shown in Object Info as Archicad Properties.
+- Revit walls drawn as solid shapes have holes for their doors and windows, at the size of the opening Revit cuts, where the doors stood inside a solid wall.
 - DXF export (2000 and newer) writes each sheet layer as an AutoCAD layout with its viewports and title block, where a sheet's drawing landed on top of the plan in model space; AutoCAD 2000 DWG files bring their layouts as sheets, where they were left out.
 - Vectorworks 2018 and 2019 files bring the data attached to objects: record fields and plug-in objects' settings.
 - MicroStation V7 B-spline surfaces trimmed by boundaries come in cut to their trim loops, where they were left out.

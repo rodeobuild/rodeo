@@ -568,7 +568,7 @@ A Revit project (`.rvt`, dropped, or chosen with **File › Open**) opens as a n
 - a story and a design layer at its elevation for each level
 - a class for each Revit category
 - a record format for each parameter group
-- walls as Rodeo walls: their line, thickness and heights, with the openings of their doors and windows, the openings cut in them in Revit, and the holes and sloped tops of an edited profile, cut through their 3D and broken out of their plan where it is cut 1.2 m up
+- walls as Rodeo walls: their line, thickness and heights, with the openings of their doors and windows, the openings cut in them in Revit, and the holes and sloped tops of an edited profile, cut through their 3D and broken out of their plan where it is cut 1.2 m up; a wall Rodeo draws as a solid shape (curved, tapered or joined in layers) has a hole cut in it for each door and window in it, at the size of the opening Revit cuts
 - floors as extrudes of their outlines
 - rooms as their outline and name
 - grids as their lines and names, in a Grids class on the lowest level

@@ -40,11 +40,13 @@ export type RevitReply =
 
 /**
  * The drawing of the Revit model `read` from the file `fileName`; `progress` hears each step. `grids` and `levels`
- * are the file's records read by revitGrids and revitLevels (rvt-rs gives neither on the 2016 to 2027 samples).
+ * are the file's records read by revitGrids and revitLevels (rvt-rs gives neither on the 2016 to 2027 samples). `ifc`
+ * gives the model's IFC text (rvt-rs's modelToIfcStep), asked for only when a wall drawn as a body has a door or window
+ * with no hole in it: its hole is cut to the IFC opening's outline (rvtOpenings.ts), else to the door's own box.
  */
-export function revitDrawing(read: RvtRead, fileName: string, progress?: (step: string) => void, grids?: GridFile, levels?: LevelFile): RevitDrawing {
+export function revitDrawing(read: RvtRead, fileName: string, progress?: (step: string) => void, grids?: GridFile, levels?: LevelFile, ifc?: () => string): RevitDrawing {
   progress?.("Sorting the elements");
-  const model = revitBuilding(read, fileName, grids, levels);
+  const model = revitBuilding(read, fileName, grids, levels, ifc);
   const s = openVwx(blankDrawing(model.units));
   const written = writeBuilding(s, model, progress);
   progress?.("Saving the drawing");
