@@ -8,6 +8,11 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { readPsd } from "./read.ts";
+import { readTySh, fontOfEngineData, descriptor } from "./descriptor.ts";
+import { effectsOf } from "./effects.ts";
+import { vectorMaskOf } from "./vector.ts";
+import { guidesOf, slicesOf } from "./resources.ts";
+import { Reader } from "./bytes.ts";
 import type { PsdLayer } from "./types.ts";
 
 // ---- a minimal writer -------------------------------------------------------------------------
@@ -188,6 +193,8 @@ interface LayerSpec {
 
 interface DocSpec {
   readonly big?: boolean;
+  /** more image resources after the resolution (id and data) */
+  readonly resources?: readonly { readonly id: number; readonly data: Uint8Array }[];
   readonly width: number;
   readonly height: number;
   readonly depth: number;
@@ -261,14 +268,19 @@ function buildPsd(d: DocSpec): Uint8Array {
   const big = d.big === true;
   // one resolution block (300 pixels per inch), in an image resources section
   const res = new Bytes().u32(300 << 16).u16(1).u16(1).u32(300 << 16).u16(1).u16(1);
-  const resource = new Bytes().ascii("8BIM").u16(0x03ed).pascal("", 2).u32(res.length).push(res.bytes()).bytes();
+  const resource = new Bytes().ascii("8BIM").u16(0x03ed).pascal("", 2).u32(res.length).push(res.bytes());
+  for (const extra of d.resources ?? []) {
+    resource.ascii("8BIM").u16(extra.id).pascal("", 2).u32(extra.data.length).push(extra.data);
+    if (extra.data.length % 2 === 1) resource.u8(0);
+  }
+  const resourceBytes = resource.bytes();
   const b = new Bytes();
   b.ascii("8BPS").u16(big ? 2 : 1).push(new Uint8Array(6));
   b.u16(d.channels).u32(d.height).u32(d.width).u16(d.depth).u16(d.mode);
   const pal = d.palette ?? null;
   b.u32(pal ? pal.length : 0);
   if (pal) b.push(pal);
-  b.u32(resource.length).push(resource);
+  b.u32(resourceBytes.length).push(resourceBytes);
   // layer and mask information
   const layers = d.layers ?? [];
   const lm = new Bytes();
@@ -666,6 +678,217 @@ async function checkTextAndAdjustment(): Promise<void> {
   assert.equal(d.layers[1].text, "Hi\nthere");
 }
 
+/** A big-endian 8-byte float. */
+function f64(v: number): Uint8Array {
+  const out = new Uint8Array(8);
+  new DataView(out.buffer).setFloat64(0, v);
+  return out;
+}
+
+/** A descriptor item: its key (four letters with a zero length, or a length and the letters), its type, then the value. */
+function item(b: Bytes, key: string, type: string, value: (v: Bytes) => void): void {
+  if (key.length === 4) b.u32(0).ascii(key);
+  else b.u32(key.length).ascii(key);
+  b.ascii(type);
+  value(b);
+}
+
+/** A descriptor's name, class and item count (the items follow in the caller's bytes). */
+function descriptorHead(b: Bytes, count: number): void {
+  b.u32(0).u32(0).ascii("null").u32(count);
+}
+
+/** Photoshop's engine data for one run: a font index, a size and a font name (a PostScript-like text). */
+function engineData(size: number, font: string): Uint8Array {
+  const text = `<< /EngineDict << /StyleRun << /RunArray [ << /StyleSheet << /StyleSheetData << /Font 0 /FontSize ${size} >> >> >> ] >> >> /ResourceDict << /FontSet [ << /Name (${font}) >> ] >> >> >>`;
+  return Uint8Array.from(text, (c) => c.charCodeAt(0));
+}
+
+/** A 'TySh' block with text, engine data (size and font), a 'UnFl' item and a warp and bounds. */
+function tySh(text: string, size: number, font: string, bounds: readonly [number, number, number, number]): Uint8Array {
+  const b = new Bytes();
+  b.u16(1);
+  for (const v of [1, 0, 0, 1, 10, 20]) b.push(f64(v));
+  b.u16(50).u32(16);
+  descriptorHead(b, 3);
+  item(b, "Txt ", "TEXT", (v) => {
+    v.u32(text.length);
+    for (let i = 0; i < text.length; i++) v.u16(text.charCodeAt(i));
+  });
+  const eng = engineData(size, font);
+  item(b, "EngineData", "tdta", (v) => v.u32(eng.length).push(eng));
+  item(b, "Scl ", "UnFl", (v) => {
+    v.ascii("#Pxl").u32(2).push(f64(1)).push(f64(2));
+  });
+  // the warp: its version, a version-16 descriptor with no items, then the bounds
+  b.u16(1).u32(16);
+  descriptorHead(b, 0);
+  for (const n of bounds) b.i32(n);
+  return b.bytes();
+}
+
+/** An 8.24 fixed-point value as the path records store it. */
+function fixed(v: number): number {
+  return Math.round(v * 0x01000000);
+}
+
+/** A 'vmsk' block: a closed subpath of three knots, then an open one of two, then a fill rule. */
+function vmsk(inverted: boolean): Uint8Array {
+  const b = new Bytes().u32(3).u32(inverted ? 1 : 0);
+  // closed length record: selector 0, three knots, then 22 bytes
+  b.u16(0).u16(3).push(new Uint8Array(22));
+  // knot: selector 1, then (vertical, horizontal) for each of the three points, as canvas fractions
+  const knot = (v: number[]): void => {
+    b.u16(1);
+    for (const n of v) b.i32(fixed(n));
+  };
+  knot([0.5, 0.25, 0.5, 0.5, 0.25, 0.5]);
+  knot([0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+  knot([1.0, 0.0, 1.0, 1.0, 1.0, 0.0]);
+  // open length record: selector 3, two knots, then 22 bytes
+  b.u16(3).u16(2).push(new Uint8Array(22));
+  b.u16(4);
+  [0.1, 0.2, 0.1, 0.2, 0.1, 0.2].forEach((n) => b.i32(fixed(n)));
+  b.u16(4);
+  [0.3, 0.4, 0.3, 0.4, 0.3, 0.4].forEach((n) => b.i32(fixed(n)));
+  // path fill rule record: selector 6, 24 bytes
+  b.u16(6).push(new Uint8Array(24));
+  return b.bytes();
+}
+
+/** A 'lfx2' block: a drop shadow on and off, a colour overlay that is not present, and a stroke that is off. */
+function lfx2(masterOn: boolean): Uint8Array {
+  const b = new Bytes().u32(0).u32(16);
+  descriptorHead(b, 5);
+  item(b, "masterFXSwitch", "bool", (v) => v.u8(masterOn ? 1 : 0));
+  // a drop shadow: present and on
+  item(b, "DrSh", "Objc", (v) => {
+    descriptorHead(v, 2);
+    item(v, "present", "bool", (w) => w.u8(1));
+    item(v, "enab", "bool", (w) => w.u8(1));
+  });
+  // a colour overlay: its settings are kept but it is not present
+  item(b, "SoFi", "Objc", (v) => {
+    descriptorHead(v, 2);
+    item(v, "present", "bool", (w) => w.u8(0));
+    item(v, "enab", "bool", (w) => w.u8(0));
+  });
+  // a stroke in a list of effects, present and off
+  item(b, "frameFXMulti", "VlLs", (v) => {
+    // a list item has its type and value, with no key
+    v.u32(1).ascii("Objc");
+    descriptorHead(v, 2);
+    item(v, "present", "bool", (x) => x.u8(1));
+    item(v, "enab", "bool", (x) => x.u8(0));
+  });
+  item(b, "Scl ", "UntF", (v) => v.ascii("#Prc").push(f64(100)));
+  return b.bytes();
+}
+
+/** The image resource 1032: version 1, grid spacing, a count, then each guide (location in 1/32 pixel, direction). */
+function guidesBlock(): Uint8Array {
+  return new Bytes().u32(1).u32(576).u32(576).u32(2).u32(64 * 32).u8(0).u32(16 * 32).u8(1).bytes();
+}
+
+async function checkDescriptorsAndResources(): Promise<void> {
+  // UnFl is a unit, a count and that many numbers; the text's bounds come after the warp
+  const t = readTySh(tySh("Hi", 13.5, "ArialMT", [3, 4, 5, 6]));
+  assert.ok(t);
+  assert.equal(t.text, "Hi");
+  assert.equal(t.fontSize, 13.5);
+  assert.equal(t.fontName, "ArialMT");
+  assert.deepEqual(t.transform, [1, 0, 0, 1, 10, 20]);
+  assert.deepEqual(t.bounds, { left: 3, top: 4, right: 5, bottom: 6 });
+  // the font name is read from the font set, not the first string in the data
+  assert.equal(fontOfEngineData(engineData(9, "Georgia")).name, "Georgia");
+  // a block with no engine data still gives the words
+  assert.equal(readTySh(tySh("x", 1, "F", [0, 0, 0, 0]))?.text, "x");
+  // a descriptor value of a type the reader doesn't know stops the read with no words
+  assert.equal(readTySh(Uint8Array.of(0, 1, 2)), undefined);
+  // a descriptor on its own parses to its items
+  const d = descriptor(new Reader(lfx2(true), 8));
+  assert.ok(d.has("DrSh"));
+
+  // effects: the present ones, with their own switches; the master switch turns them off
+  const on = effectsOf(lfx2(true));
+  assert.deepEqual(on, [
+    { name: "Drop Shadow", enabled: true, shown: true },
+    { name: "Stroke", enabled: false, shown: false },
+  ]);
+  assert.deepEqual(
+    effectsOf(lfx2(false)).map((e) => e.shown),
+    [false, false],
+  );
+  assert.deepEqual(effectsOf(Uint8Array.of(0, 0)), []);
+
+  // vector masks: knots in canvas pixels (fractions times the width and the height), closed and open
+  const vm = vectorMaskOf(vmsk(true), 200, 100);
+  assert.ok(vm);
+  assert.equal(vm.inverted, true);
+  assert.equal(vm.disabled, false);
+  assert.equal(vm.subpaths.length, 2);
+  assert.equal(vm.subpaths[0].closed, true);
+  assert.equal(vm.subpaths[0].knots.length, 3);
+  // the 8.24 values are rounded to about 1e-7 of a fraction, so compare to a hundredth of a pixel
+  const near = (v: readonly number[]): number[] => v.map((n) => Math.round(n * 100) / 100);
+  assert.deepEqual(near(vm.subpaths[0].knots[0].anchor), [100, 50]);
+  assert.deepEqual(near(vm.subpaths[0].knots[0].preceding), [50, 50]);
+  assert.equal(vm.subpaths[1].closed, false);
+  assert.deepEqual(near(vm.subpaths[1].knots[1].anchor), [80, 30]);
+  assert.equal(vectorMaskOf(Uint8Array.of(0, 0, 0, 2, 0, 0, 0, 0), 10, 10), undefined);
+
+  // guides: location in 1/32 pixel, direction 0 vertical and 1 horizontal
+  assert.deepEqual(guidesOf(guidesBlock()), [
+    { vertical: true, position: 64 },
+    { vertical: false, position: 16 },
+  ]);
+  assert.deepEqual(guidesOf(Uint8Array.of(0, 0, 0, 1)), []);
+
+  // slices: version 6 gives the set's name and each slice's box, top, left, bottom, right
+  const sb = new Bytes().u32(6).u32(0).u32(0).u32(0).u32(0).u32(0).u32(1);
+  sb.u32(7).u32(0).u32(0); // id, group, origin
+  sb.u32(0); // name: empty
+  sb.u32(0); // type
+  sb.u32(10).u32(20).u32(30).u32(40); // top, left, bottom, right
+  sb.u32(0).u32(0).u32(0).u32(0); // url, target, message, alt tag (all empty)
+  sb.u8(0).u32(0); // cell html flag and empty cell text
+  sb.u32(0).u32(0).u8(255).u8(0).u8(0).u8(0);
+  const slices = slicesOf(sb.bytes());
+  assert.equal(slices.version, 6);
+  assert.deepEqual(slices.slices, [{ name: "", top: 10, left: 20, bottom: 30, right: 40 }]);
+  assert.deepEqual(slicesOf(Uint8Array.of(0, 0, 0, 7)).slices, []);
+
+  // a whole file: guides and a slice set come through readPsd, and a brit adjustment reads its values
+  const brit = new Bytes().u16(-20 & 0xffff).u16(30).u16(128).u8(0).u8(0).bytes();
+  const doc = await readPsd(
+    buildPsd({
+      width: 2,
+      height: 2,
+      depth: 8,
+      mode: 3,
+      channels: 3,
+      comp: 0,
+      composite: [solid(2, 2, 1), solid(2, 2, 1), solid(2, 2, 1)],
+      resources: [
+        { id: 0x0408, data: guidesBlock() },
+        { id: 0x041a, data: sb.bytes() },
+      ],
+      layers: [
+        {
+          name: "Brightness",
+          rect: [0, 0, 0, 0],
+          chans: [],
+          info: [{ key: "brit", data: brit }],
+        },
+      ],
+    }),
+  );
+  assert.equal(doc.guides?.length, 2);
+  assert.equal(doc.slices?.length, 1);
+  assert.equal(doc.layers[0].kind, "adjustment");
+  assert.deepEqual(doc.layers[0].adjustment, { key: "brit", kind: "brightness-contrast", brightness: -20, contrast: 30, mean: 128, labOnly: false });
+}
+
 async function checkErrors(): Promise<void> {
   await assert.rejects(readPsd(Uint8Array.of(1, 2, 3)), /not a Photoshop file/);
   const good = buildPsd({
@@ -742,6 +965,7 @@ async function main(): Promise<void> {
   await checkLayerZip();
   await checkCmykIndexedBitmap();
   await checkTextAndAdjustment();
+  await checkDescriptorsAndResources();
   await checkErrors();
   const ms = await checkSpeed();
   console.log(`read.check: ok (4000 × 3000 RLE read in ${Math.round(ms)} ms)`);

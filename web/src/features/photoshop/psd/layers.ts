@@ -5,8 +5,10 @@ import { blendOfKey } from "../../../app/raster/blend.ts";
 import { Reader, LONG_KEYS, unicodeChars } from "./bytes.ts";
 import { channelRaw } from "./packbits.ts";
 import { colourCountOf, rawToPlane, toRgba, type ColourMode } from "./color.ts";
-import { textOfTySh } from "./descriptor.ts";
-import type { PsdLayer, PsdLayerKind } from "./types.ts";
+import { readTySh } from "./descriptor.ts";
+import { effectsOf } from "./effects.ts";
+import { vectorMaskOf } from "./vector.ts";
+import type { PsdAdjustment, PsdLayer, PsdLayerKind, PsdMask } from "./types.ts";
 
 /** What the layers need from the file as a whole. */
 export interface LayerCtx {
@@ -16,6 +18,9 @@ export interface LayerCtx {
   readonly channels: number;
   readonly palette: Uint8Array | null;
   readonly big: boolean;
+  /** the canvas size, which the vector masks' coordinates are fractions of */
+  readonly width: number;
+  readonly height: number;
 }
 
 /** A layer mask: its rectangle, default colour and whether it is switched off. */
@@ -203,12 +208,18 @@ function nameOf(rec: Rec): string {
   return rec.name;
 }
 
-/** The layer's kind, from which additional information it has. */
-function kindOf(info: ReadonlyMap<string, Uint8Array>): PsdLayerKind {
+/**
+ * The layer's kind, from which additional information it has. Shapes follow Photoshop's own rule:
+ * a fill or no-fill layer whose record says its pixel data is irrelevant (flag value 16) and which
+ * has vector data is a shape; its geometry is in the vector data, not the pixels.
+ */
+function kindOf(info: ReadonlyMap<string, Uint8Array>, pixelDataIrrelevant: boolean): PsdLayerKind {
   if (keyOf(info, "TySh")) return "text";
   if (keyOf(info, "SoLd") || keyOf(info, "PlLd") || keyOf(info, "SoLE")) return "smart";
-  if (keyOf(info, "vogk") || keyOf(info, "vscg")) return "shape";
-  if (FILL_KEYS.some((k) => keyOf(info, k))) return "fill";
+  const isFill = FILL_KEYS.some((k) => keyOf(info, k));
+  const vector = ["vogk", "vscg", "vmsk", "vsms", "vstk"].some((k) => keyOf(info, k));
+  if (pixelDataIrrelevant && vector && (isFill || !ADJUSTMENT_KEYS.some((k) => keyOf(info, k)))) return "shape";
+  if (isFill) return "fill";
   if (ADJUSTMENT_KEYS.some((k) => keyOf(info, k))) return "adjustment";
   return "pixel";
 }
@@ -227,13 +238,46 @@ function lockedOf(info: ReadonlyMap<string, Uint8Array>): boolean {
   return (v & 0x0f) !== 0 || (v & 0x80000000) !== 0;
 }
 
+/** The layer's mask as the read data keeps it: the user mask, else the real one. */
+function maskOf(rec: Rec): PsdMask | undefined {
+  const m = rec.user ?? rec.real;
+  if (!m) return undefined;
+  return { top: m.top, left: m.left, bottom: m.bottom, right: m.right, def: m.def, disabled: m.disabled, real: rec.user === null };
+}
+
+/** An adjustment layer's settings, for the kinds Rodeo reads (brightness and contrast, colour balance). */
+function adjustmentOf(info: ReadonlyMap<string, Uint8Array>): PsdAdjustment | undefined {
+  const key = ADJUSTMENT_KEYS.find((k) => keyOf(info, k));
+  if (!key) return undefined;
+  const d = info.get(key);
+  try {
+    if (key === "brit" && d && d.length >= 7) {
+      const r = new Reader(d);
+      return { key, kind: "brightness-contrast", brightness: r.i16("brightness"), contrast: r.i16("contrast"), mean: r.u16("mean"), labOnly: r.u8("lab") !== 0 };
+    }
+    if (key === "blnc" && d && d.length >= 19) {
+      const r = new Reader(d);
+      const triple = (): number[] => [r.i16("colour balance"), r.i16("colour balance"), r.i16("colour balance")];
+      return { key, kind: "color-balance", shadows: triple(), midtones: triple(), highlights: triple(), luminosity: r.u8("luminosity") !== 0 };
+    }
+  } catch {
+    // fall through to the key alone
+  }
+  return { key, kind: "other" };
+}
+
 /** A pixel-based layer (picture, text, shape, smart object, adjustment or fill). */
 function leafLayer(rec: Rec, planes: Planes, ctx: LayerCtx): PsdLayer {
-  const kind = kindOf(rec.info);
+  const kind = kindOf(rec.info, (rec.flags & 16) !== 0);
   const tySh = rec.info.get("TySh");
-  const text = kind === "text" && tySh ? textOfTySh(tySh) : undefined;
+  const t = kind === "text" && tySh ? readTySh(tySh) : undefined;
   const w = widthOf(rec);
   const h = heightOf(rec);
+  const lfx2 = rec.info.get("lfx2");
+  const vmsk = rec.info.get("vmsk") ?? rec.info.get("vsms");
+  const mask = maskOf(rec);
+  const vector = vmsk ? vectorMaskOf(vmsk, ctx.width, ctx.height) : undefined;
+  const adjustment = kind === "adjustment" ? adjustmentOf(rec.info) : undefined;
   return {
     name: nameOf(rec),
     kind,
@@ -249,7 +293,15 @@ function leafLayer(rec: Rec, planes: Planes, ctx: LayerCtx): PsdLayer {
     clipped: rec.clipping,
     locked: lockedOf(rec.info),
     children: [],
-    ...(text !== undefined ? { text } : {}),
+    ...(t?.text !== undefined ? { text: t.text } : {}),
+    ...(t?.fontSize !== undefined || t?.fontName !== undefined ? { font: { name: t.fontName, size: t.fontSize } } : {}),
+    ...(t?.transform !== undefined ? { transform: t.transform } : {}),
+    ...(t?.bounds !== undefined ? { textBounds: t.bounds } : {}),
+    channels: rec.channels.map((c) => c.id),
+    ...(mask ? { mask } : {}),
+    effects: lfx2 ? effectsOf(lfx2) : [],
+    ...(vector ? { vectorMask: vector } : {}),
+    ...(adjustment ? { adjustment } : {}),
   };
 }
 

@@ -2,6 +2,9 @@
 // as a tree, each layer's pixels as straight RGBA over its own bounds. No DOM here.
 
 import type { BlendMode } from "../../../app/raster/blend.ts";
+import type { PsdEffect } from "./effects.ts";
+import type { PsdVectorMask } from "./vector.ts";
+import type { PsdGuide, PsdSlice } from "./resources.ts";
 
 /** What a layer is. Text, shape, smart object and adjustment layers keep their pixels as Photoshop last drew them. */
 export type PsdLayerKind = "pixel" | "group" | "text" | "shape" | "smart" | "adjustment" | "fill";
@@ -34,7 +37,47 @@ export interface PsdLayer {
   readonly closed?: boolean;
   /** a text layer's words, when its text could be read */
   readonly text?: string;
+  /** a text layer's font: its PostScript name and size in points, when the engine data has them */
+  readonly font?: PsdFont;
+  /** a text layer's transform (xx, xy, yx, yy, tx, ty), as the file gives it */
+  readonly transform?: readonly number[];
+  /** a text layer's bounds as the file gives them (left, top, right, bottom); all zero for point text */
+  readonly textBounds?: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
+  /** the channel ids the layer's record lists, in order: -1 alpha, -2 user mask, -3 real mask, 0 to 3 colour */
+  readonly channels?: readonly number[];
+  /** the layer's mask (the user mask, or the real one when there is no user mask), with its box in pixels */
+  readonly mask?: PsdMask;
+  /** the layer's effects (drop shadow, stroke and so on) and whether each is on */
+  readonly effects?: readonly PsdEffect[];
+  /** the layer's vector mask: its subpaths in canvas pixels */
+  readonly vectorMask?: PsdVectorMask;
+  /** an adjustment layer's settings, for the kinds that are read */
+  readonly adjustment?: PsdAdjustment;
 }
+
+/** A text layer's font. */
+export interface PsdFont {
+  readonly name?: string;
+  readonly size?: number;
+}
+
+/** A layer mask: its box in canvas pixels, its default value (0 to 255) and whether it is off. */
+export interface PsdMask {
+  readonly top: number;
+  readonly left: number;
+  readonly bottom: number;
+  readonly right: number;
+  readonly def: number;
+  readonly disabled: boolean;
+  /** the real (vector-or-raster) mask, not the user mask */
+  readonly real: boolean;
+}
+
+/** An adjustment layer's settings: its kind (the key Photoshop writes) and, for the read kinds, its values. */
+export type PsdAdjustment =
+  | { readonly key: string; readonly kind: "brightness-contrast"; readonly brightness: number; readonly contrast: number; readonly mean: number; readonly labOnly: boolean }
+  | { readonly key: string; readonly kind: "color-balance"; readonly shadows: readonly number[]; readonly midtones: readonly number[]; readonly highlights: readonly number[]; readonly luminosity: boolean }
+  | { readonly key: string; readonly kind: "other" };
 
 export interface PsdDoc {
   readonly width: number;
@@ -51,4 +94,8 @@ export interface PsdDoc {
   readonly composite: Uint8ClampedArray | null;
   /** PSB, the large-document format */
   readonly big: boolean;
+  /** the guides (image resource 1032), in canvas pixels; empty when the file has none */
+  readonly guides?: readonly PsdGuide[];
+  /** the slices (image resource 1050, version 6), with their boxes; empty when the file has none */
+  readonly slices?: readonly PsdSlice[];
 }

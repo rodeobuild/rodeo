@@ -119,7 +119,7 @@ The other palettes, also in **Window › Palettes**:
 
 ## Photoshop documents
 
-**File › Open** and **File › Import** take Photoshop documents (.psd) and large documents (.psb). Each layer comes in as an image object in its place, with its name, opacity, fill, blend mode and visibility; layer groups come in as groups; masks are applied to their layers. A document with no layers comes in as one picture.
+**File › Open** and **File › Import** take Photoshop documents (.psd) and large documents (.psb). Each layer comes in as an image object in its place, with its name, opacity, fill, blend mode and visibility; layer groups come in as groups; masks are applied to their layers. A document with no layers comes in as one picture. Adjustment, fill and vector-only shape layers are left out, and layer effects (shadows, strokes, glows) aren't drawn; the import says how many layers had either.
 
 **File › Export › Export Photoshop (PSD)…** saves the active design layer's images as a Photoshop document: each image a layer, with its name, opacity, fill, blend mode and visibility, and groups as layer groups. **Large Document Format (PSB)** writes a .psb.
 

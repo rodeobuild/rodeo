@@ -47,7 +47,7 @@ function isPlain(p: LayerProps): boolean {
 }
 
 /** The items of `layers` (top first), bottom first. Adjustment and fill layers are counted in `skipped` and left out. */
-function itemsOf(layers: readonly PsdLayer[], skipped: { count: number }): Item[] {
+function itemsOf(layers: readonly PsdLayer[], skipped: { count: number; effects?: number }): Item[] {
   const out: Item[] = [];
   for (let i = layers.length - 1; i >= 0; i--) {
     const l = layers[i];
@@ -57,11 +57,13 @@ function itemsOf(layers: readonly PsdLayer[], skipped: { count: number }): Item[
       out.push({ name: l.name, left: 0, top: 0, width: 0, height: 0, src: null, props: propsOf(l), hidden: l.hidden, children });
       continue;
     }
-    if (l.kind === "adjustment" || l.kind === "fill") {
+    // a shape whose pixels the file leaves out has only its vector data, which isn't drawn: counted with the fills
+    if (l.kind === "adjustment" || l.kind === "fill" || (l.kind === "shape" && (l.width <= 0 || l.height <= 0))) {
       skipped.count++;
       continue;
     }
     if (l.width <= 0 || l.height <= 0) continue;
+    if (l.effects?.some((e) => e.enabled && e.shown)) skipped.effects = (skipped.effects ?? 0) + 1;
     out.push({ name: l.name, left: l.left, top: l.top, width: l.width, height: l.height, src: l, props: propsOf(l), hidden: l.hidden, children: [] });
   }
   return out;
@@ -185,7 +187,7 @@ function namesInUse(): Set<string> {
 export async function importPsd(file: File, view: View): Promise<void> {
   void view;
   const doc: PsdDoc = await readPsd(new Uint8Array(await file.arrayBuffer()));
-  const skipped = { count: 0 };
+  const skipped: { count: number; effects?: number } = { count: 0 };
   const w = doc.width;
   const h = doc.height;
   // one drawing unit is a millimetre; a pixel spans what the file's resolution says
@@ -224,5 +226,6 @@ export async function importPsd(file: File, view: View): Promise<void> {
   if (!r) throw new Error("the layers could not be placed");
   if (hidden.length) changeHidden(hidden, []);
   if (r.value.length) setSelection([r.value[r.value.length - 1]]);
-  if (skipped.count > 0) toast(`${skipped.count} adjustment ${skipped.count === 1 ? "layer was" : "layers were"} left out.`, "info");
+  if (skipped.count > 0) toast(`${skipped.count} adjustment, fill or shape ${skipped.count === 1 ? "layer was" : "layers were"} left out.`, "info");
+  if (skipped.effects) toast(`${skipped.effects} ${skipped.effects === 1 ? "layer has" : "layers have"} layer effects, drawn without them.`, "info");
 }

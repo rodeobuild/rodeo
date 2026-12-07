@@ -7,6 +7,7 @@ import { Reader, LONG_KEYS } from "./bytes.ts";
 import { inflate, rowBytesOf, unpackBits, unpredict } from "./packbits.ts";
 import { colourCountOf, rawToPlane, toRgba, type ColourMode } from "./color.ts";
 import { readLayerInfo, type LayerCtx } from "./layers.ts";
+import { guidesOf, slicesOf, type PsdGuide, type PsdSlice } from "./resources.ts";
 
 const MODES: Readonly<Record<number, ColourMode>> = {
   0: "bitmap",
@@ -113,8 +114,10 @@ export async function readPsd(bytes: Uint8Array): Promise<PsdDoc> {
   const cm = r.sub(cmLen, "colour mode data");
   const palette = mode === "indexed" && cmLen >= 768 ? cm.take(768, "palette") : null;
 
-  // image resources: only the resolution is kept
+  // image resources: the resolution, the guides and the slices are kept
   let ppi = 72;
+  let guides: PsdGuide[] = [];
+  let slices: PsdSlice[] = [];
   const irLen = r.u32("image resources length");
   const ir = r.sub(irLen, "image resources");
   while (ir.left() >= 12) {
@@ -124,6 +127,8 @@ export async function readPsd(bytes: Uint8Array): Promise<PsdDoc> {
     const size = ir.u32("image resource size");
     const data = ir.take(size, "image resource");
     if (size % 2 === 1 && ir.left() >= 1) ir.skip(1, "padding");
+    if (id === 0x0408) guides = guidesOf(data);
+    if (id === 0x041a) slices = slicesOf(data).slices;
     if (id === 0x03ed && data.length >= 4) {
       const hRes = ((data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3]) >>> 0;
       const v = Math.round(hRes / 65536);
@@ -132,7 +137,7 @@ export async function readPsd(bytes: Uint8Array): Promise<PsdDoc> {
   }
 
   // layer and mask information
-  const ctx: LayerCtx = { mode, depth, channels, palette, big };
+  const ctx: LayerCtx = { mode, depth, channels, palette, big, width, height };
   let layers: PsdLayer[] = [];
   const lmLen = r.len(big, "layer and mask length");
   const lm = r.sub(lmLen, "layer and mask information");
@@ -158,5 +163,5 @@ export async function readPsd(bytes: Uint8Array): Promise<PsdDoc> {
   }
 
   const composite = await readComposite(r, { mode, depth, channels, palette, big, width, height });
-  return { width, height, ppi, mode, depth, layers, composite, big };
+  return { width, height, ppi, mode, depth, layers, composite, big, guides, slices };
 }
