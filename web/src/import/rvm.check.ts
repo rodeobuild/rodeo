@@ -378,6 +378,9 @@ function single(kind: number, params: number[], m: number[] = RIGID): MeshFile {
   const r = readRvm(file((w) => group(w, "/PLANT", 13, () => prim(w, 2, IDENT, [1000, 1000, 1000]))), "tree.rvm", att);
   const plant = r.tree!.top.groups[0] as { attributes?: Record<string, string> };
   check(plant.attributes?.Name === "/PLANT", "att: /PLANT's model group takes its attributes");
+  const pieces = (r.tree!.top.groups[0] as { parts: { extras?: unknown }[] }).parts;
+  const shown = (pieces[0]?.extras as { sets?: Record<string, { name: string; value: unknown }[]> } | undefined)?.sets?.["AVEVA attributes"];
+  check(pieces.length > 0 && shown?.find((p) => p.name === "Type")?.value === "SCTN" && shown.find((p) => p.name === "Weight(kg)")?.value === "0.349", "att: the group's parts carry its attributes as the AVEVA attributes set, for Object Info");
   check(Array.isArray(r.warnings) && r.warnings.some((w) => w.includes("1 attribute group")), "att: an attribute group that matches no group is warned");
 }
 

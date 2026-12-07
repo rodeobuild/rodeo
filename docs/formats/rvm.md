@@ -8,7 +8,7 @@ AVEVA's plant model: PDMS, E3D and AVEVA Review write a `.rvm` as a binary tree 
 | Extensions | `.rvm` (read); `.att` (read beside an `.rvm` of the same name, picked or dropped with it, not on its own); `.rev` (not read, see the Open questions) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#aveva-rvm) has the import tick for every version (the rows are read from the file's HEAD version and MODL) |
 | Byte notes | this page: the chunk tables in the ledger, checked against the public Huldra files below |
-| Rodeo code | read: `web/src/import/rvm.ts` (`readRvm(bytes, name, att?)`), with `parseRvmAtt` for the `.att` text; opened by File › Open, File › Import › Import AVEVA RVM…, a drop and the converter (`app/meshImport.ts`, `convert/read.ts`), the `.att` taken when it is picked or dropped with its `.rvm`; write: none |
+| Rodeo code | read: `web/src/import/rvm.ts` (`readRvm(bytes, name, att?)`), with `parseRvmAtt` for the `.att` text; opened by File › Open, File › Import › Import AVEVA RVM…, a drop and the converter (`app/meshImport.ts`, `convert/read.ts`), the `.att` taken when it is picked or dropped with its `.rvm`, each group's attributes put on its own parts as the `AVEVA attributes` set in Object Info (checked in the browser with WD1-PSUP.RVM and a two-line .att naming one of its groups); write: none |
 | Checks | `web/src/import/rvm.check.ts`: builds RVM bytes in code, one primitive of each kind under a rigid matrix (bounds, area, volume and outward faces, against exact formulas), a facet group with a hole and a concave polygon, groups, names, material colours, transparency, the `.att`, and the refusals; with `RVM_SAMPLES` set to a folder, every `.rvm` there (with its `.att`) prints a row |
 | References | cdyk/rvmparser, MIT (`src/ParserRVM.cpp` for the chunks, `src/TriangulationFactory.cpp` for each primitive's shape and parameters, `src/ParserAtt.cpp` for the attribute text, `src/Colorizer.cpp` for the colour table): read for the layouts and formulas, no code copied; Equinor's Huldra licence (`huldra/equinor-open-data-licence-huldra.pdf` in the samples) |
 | Test files | public, under `version-samples/rvm/` (see its `SOURCES.tsv`): Equinor's Huldra `WD1-PSUP.RVM` (equinor/rvmsharp, MIT repo) and `HE-STRU.RVM` (vegarringdal/rvm_parser_glb; the Huldra licence); Aspose.3D's `att-test.rvm` (a text RVM, refused) and `att-test.att` (MIT) |
@@ -95,6 +95,5 @@ Code: `web/src/import/rvm.ts`
 
 1. Find a licensed public RVM with a version 3 group, an OBST or INSU, a snout, a sphere or an elliptical dish, and with its `.att`. The `happyrust/gen-model` test folder (`test_data/rvm/`: a dozen RVMs, and `C-IY-1R330-B.att` beside `C-IY-1R330-B.rvm`) has them, but it has no licence; ask the authors before taking it.
 2. Compare the colour table with an AVEVA-made picture of a Huldra model (the material colours of an AVEVA export) before calling 🟡 colours ✅.
-3. Show a group's `.att` attributes in Object Info (`RvmGroup.attributes` are read onto the tree and not yet used by the import).
-4. Read the Aspose text form (the `att-test.rvm` layout) or leave it refused and say so in the error.
-5. Decide what `.rev` is and whether it is worth a page.
+3. Read the Aspose text form (the `att-test.rvm` layout) or leave it refused and say so in the error.
+4. Decide what `.rev` is and whether it is worth a page.

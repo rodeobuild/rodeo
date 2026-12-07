@@ -1160,6 +1160,9 @@ function propertiesOf(p: MeshPart): PropertySets | undefined {
   // a STEP part's sets (its product's properties, validation properties and PMI) are shown as they are
   const stepSets = (p.extras as { step?: { sets?: PropertySets } } | undefined)?.step?.sets;
   if (stepSets) return { ...stepSets };
+  // a reader's own property sets, shown as they are (an AVEVA group's .att attributes)
+  const ownSets = (p.extras as { sets?: PropertySets } | undefined)?.sets;
+  if (ownSets) return { ...ownSets };
   const ifc = (p.extras as { ifc?: Partial<IfcExtras> } | undefined)?.ifc;
   if (!ifc) return undefined;
   // first its identity, the GlobalId and class, which the IFC writer takes back (export/ifc.ts), so a model written out

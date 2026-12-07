@@ -388,7 +388,9 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Import AVEVA RVM…** (or File › Open, or dropping a `.rvm`) reads a plant model written by AVEVA PDMS, E3D or Review: each group comes in as a group of its name, and its boxes, pyramids, tori, dishes, cones, cylinders, spheres and facet groups as meshes in their material's colour, its lines as 3D polylines. A model in metres comes in at its true size.
 
-**Limits:** a `.att` attribute file is read when picked with its `.rvm`, but its attributes aren't shown in Object Info yet. The text form of RVM that some converters write is refused, and `.rev` review files aren't read. The material colours follow the open-source table, not checked against AVEVA's own.
+Pick or drop the `.att` attribute file with the `.rvm`, and each element's attributes show in its Object Info as **AVEVA attributes**.
+
+**Limits:** the text form of RVM that some converters write is refused, and `.rev` review files aren't read. The material colours follow the open-source table, not checked against AVEVA's own.
 
 ### AC3D, DirectX and MilkShape 3D
 

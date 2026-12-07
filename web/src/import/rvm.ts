@@ -29,6 +29,7 @@
 // tori, spherical dishes and facet groups in quantity). See docs/formats/rvm.md.
 
 import earcut from "earcut";
+import type { PropertySets } from "./building.ts";
 import type { MeshFile, MeshLine, MeshPart, MeshTreeGroup, MeshTreeNode } from "./mesh.ts";
 import { triangulate } from "./off.ts";
 
@@ -805,6 +806,9 @@ function finish(b: Build, attrs: Map<string, Record<string, string>>, matched: S
   if (own) {
     node.attributes = own;
     matched.add(b.name);
+    // the group's own parts carry them, so Object Info shows the element's attributes on its pieces
+    const sets: PropertySets = { "AVEVA attributes": Object.entries(own).map(([name, value]) => ({ name, kind: "text", value })) };
+    for (const p of parts) p.extras = { sets };
   }
   return node;
 }
