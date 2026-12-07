@@ -10,6 +10,7 @@
 // width along x and its height up from the pivot; a Cylinder, Cone and Tube stand on the pivot; a Sphere and a Torus
 // are centred on it; a Plane lies flat, centred. A negative height builds downward. Segments and sides are taken from
 // the file where they are sensible (3 to 64 sides), so the facets look as they do in 3ds Max.
+import earcut from "earcut";
 import { firstChunk, u32, type MaxChunk } from "./maxChunks.ts";
 
 export const BOX = 0x10n;
@@ -176,4 +177,109 @@ function build(id: bigint, p: Map<number, DataView>): Tri[] | null {
 function orient(tris: Tri[], h: number): Tri[] {
   if (h >= 0) return tris;
   return tris.map((t) => [t[0], t[1], -t[2], t[6], t[7], -t[8], t[3], t[4], -t[5]]);
+}
+
+// ---- Extrude and Bevel over a shape --------------------------------------------------------------------------------
+
+export const EXTRUDE = 0xa0n;
+export const BEVEL = 0x7f9e00001017n;
+/** OSM_CLASS_ID: the superclass of object-space modifiers. */
+export const MODIFIER_SUPER = 0x810;
+
+/**
+ * How far an Extrude or Bevel modifier lifts its shape, and whether it caps the ends, from its parameter block.
+ * Extrude: 0 amount, 2 cap start, 3 cap end. Bevel: 0 cap start, 1 cap end, then three levels, each a height and an
+ * outline: level 1 at 10 and 11, level 2 enabled by 12 with 13 and 14, level 3 enabled by 15 with 16 and 17 (read
+ * off a 9.0 logo's two-level bevel and a 2012 text's single one; 9 is the start outline). The outlines are not
+ * applied: the shape is lifted straight by the levels' total height.
+ */
+export function liftOf(id: bigint, p: Map<number, DataView>): { height: number; capStart: boolean; capEnd: boolean; outlined: boolean } | null {
+  const flag = (k: number, d: boolean) => (p.has(k) ? p.get(k)!.getInt32(0, true) !== 0 : d);
+  if (id === EXTRUDE) {
+    if (!p.has(0)) return null;
+    return { height: num(p, 0, 0), capStart: flag(2, true), capEnd: flag(3, true), outlined: false };
+  }
+  if (id === BEVEL) {
+    if (!p.has(10)) return null;
+    let height = num(p, 10, 0);
+    let outlined = num(p, 9, 0) !== 0 || num(p, 11, 0) !== 0;
+    if (flag(12, false)) { height += num(p, 13, 0); outlined ||= num(p, 14, 0) !== 0; }
+    if (flag(15, false)) { height += num(p, 16, 0); outlined ||= num(p, 17, 0) !== 0; }
+    return { height, capStart: flag(0, true), capEnd: flag(1, true), outlined };
+  }
+  return null;
+}
+
+const signedArea = (pts: number[]): number => {
+  let a = 0;
+  for (let i = 0, n = pts.length / 3; i < n; i++) {
+    const j = (i + 1) % n;
+    a += pts[i * 3] * pts[j * 3 + 1] - pts[j * 3] * pts[i * 3 + 1];
+  }
+  return a / 2;
+};
+const inside = (x: number, y: number, pts: number[]): boolean => {
+  let c = false;
+  for (let i = 0, n = pts.length / 3, j = n - 1; i < n; j = i++) {
+    const xi = pts[i * 3], yi = pts[i * 3 + 1], xj = pts[j * 3], yj = pts[j * 3 + 1];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+};
+const reversed = (pts: number[]): number[] => {
+  const out: number[] = [];
+  for (let i = pts.length / 3 - 1; i >= 0; i--) out.push(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]);
+  return out;
+};
+
+/**
+ * A shape's splines (object-space x, y, z points) lifted along z by `height`: walls along every spline, and, where
+ * capped, its closed splines filled at both ends, each spline inside an odd number of others a hole in the one
+ * around it (a letter's counter). Outer outlines run anticlockwise and holes clockwise, so the walls face out.
+ */
+export function extrudeCurves(curves: { points: number[]; closed: boolean }[], height: number, capStart: boolean, capEnd: boolean): number[][] {
+  const out: number[][] = [];
+  if (height === 0) return out;
+  const closed = curves.filter((c) => c.closed && c.points.length >= 9);
+  const depth = closed.map((c, i) => closed.filter((o, k) => k !== i && inside(c.points[0], c.points[1], o.points)).length);
+  const oriented = curves.map((c) => {
+    const k = closed.indexOf(c);
+    if (k < 0) return c.points;
+    const ccw = signedArea(c.points) > 0;
+    return ccw === (depth[k] % 2 === 0) ? c.points : reversed(c.points);
+  });
+  const up = (x: number, y: number, z: number) => [x, y, z + height];
+  curves.forEach((c, ci) => {
+    const pts = oriented[ci], n = pts.length / 3;
+    const spans = c.closed ? n : n - 1;
+    for (let i = 0; i < spans; i++) {
+      const j = (i + 1) % n;
+      const a = [pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]], b = [pts[j * 3], pts[j * 3 + 1], pts[j * 3 + 2]];
+      const a2 = up(a[0], a[1], a[2]), b2 = up(b[0], b[1], b[2]);
+      out.push([...a, ...b, ...b2], [...a, ...b2, ...a2]);
+    }
+  });
+  if (!capStart && !capEnd) return out;
+  closed.forEach((c, i) => {
+    if (depth[i] % 2 !== 0) return;
+    // this outline's holes: the splines one level deeper that sit inside it
+    const holes = closed.filter((h, k) => depth[k] === depth[i] + 1 && inside(h.points[0], h.points[1], c.points));
+    const rings = [oriented[curves.indexOf(c)], ...holes.map((h) => oriented[curves.indexOf(h)])];
+    const flat: number[] = [], all: number[] = [], holeAt: number[] = [];
+    for (const [r, ring] of rings.entries()) {
+      if (r > 0) holeAt.push(flat.length / 2);
+      for (let k = 0; k < ring.length; k += 3) { flat.push(ring[k], ring[k + 1]); all.push(ring[k], ring[k + 1], ring[k + 2]); }
+    }
+    const tri = earcut(flat, holeAt.length ? holeAt : null, 2);
+    const v = (k: number) => [all[k * 3], all[k * 3 + 1], all[k * 3 + 2]];
+    for (let t = 0; t < tri.length; t += 3) {
+      const [a, b, d] = [v(tri[t]), v(tri[t + 1]), v(tri[t + 2])];
+      const ccw = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) > 0;
+      const [p, q, r] = ccw ? [a, b, d] : [a, d, b];
+      // the bottom faces down, the top faces up (a negative height swaps them, which the walls follow too)
+      if (capStart) out.push([...p, ...r, ...q]);
+      if (capEnd) out.push([...up(p[0], p[1], p[2]), ...up(q[0], q[1], q[2]), ...up(r[0], r[1], r[2])]);
+    }
+  });
+  return out;
 }

@@ -326,11 +326,9 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 ### 3ds Max
 
-**Import 3ds Max…** reads 3ds Max scenes (`.max`): each Editable Poly and Editable Mesh object comes in as a mesh, placed where its node sits in the scene, in its Standard material's colour, in inches and z up. Lines and other splines come in as 2D polylines through their points. A `.max` file also opens with **File › Open** or a drop.
+**Import 3ds Max…** reads 3ds Max scenes (`.max`): each Editable Poly and Editable Mesh object comes in as a mesh, placed where its node sits in the scene, in its Standard or Physical material's colour, in inches and z up. Boxes, spheres, cylinders, cones, tubes, tori and planes that Max keeps as settings are built from them, and a shape under an Extrude or Bevel comes in as a solid of its height. Other lines, shapes and text come in as 2D curves. A `.max` file also opens with **File › Open** or a drop.
 
-Boxes, spheres, cylinders, cones, tubes, tori and planes that Max keeps as settings are built from them.
-
-**Limits:** modifiers (Extrude, Bevel, TurboSmooth and the rest) aren't applied, so an object built from a spline and a modifier comes in as its spline. Teapots, the extended primitives, lights and cameras are left out and counted. Physical and other materials aren't read yet, so those parts come in uncoloured. To bring everything in, collapse the stack in Max (Convert to Editable Poly) or export FBX.
+**Limits:** other modifiers (TurboSmooth, Shell, Wave and the rest) aren't applied, so a mesh comes in as it is under them, and a bevel's chamfers are left straight. Teapots, the extended primitives, lights and cameras are left out and counted. Multi/Sub-Object materials and textures aren't read, so those parts come in uncoloured. To bring everything in exactly, collapse the stack in Max (Convert to Editable Poly) or export FBX.
 
 ### Tekla
 

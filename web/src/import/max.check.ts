@@ -430,6 +430,38 @@ const good = buildCfb([["Scene", sceneBytes], ["ClassDirectory3", cdir3], ["DllD
   check(m.warnings?.some((w) => w.includes("1 Box, 1 Cylinder built from their parameters")) === true, `warns which primitives were built, got ${JSON.stringify(m.warnings)}`);
 }
 
+// 5e. an Extrude modifier (class 0xA0, its amount parameter 0 in a 0x0002 record) over a square with a square hole:
+// a solid 10 high, walls round both outlines, the hole left open in both caps
+{
+  const cdirL = concat([classEntry(-1, NODE, 1, "Node"), classEntry(-1, 0x1234n, 0x40, "Line"), classEntry(-1, 0xa0n, 0x810, "Extrude"), classEntry(-1, 0x5n, 0x8, "ParamBlock")]);
+  const knot = (x: number, y: number): Uint8Array => concat([u32b(1), u32b(1), f32b(0), f32b(x, y, 0), f32b(x, y, 0), f32b(x, y, 0), u32b(0)]);
+  const ring = (pts: number[][]) => container(0x1010, [prim(0x2900, u32b(pts.length)), prim(0x290a, concat(pts.map(([x, y]) => knot(x, y)))), prim(0x290d, u32b(1))]);
+  const shape = container(1, [container(0x2000, [ring([[0, 0], [10, 0], [10, 10], [0, 10]]), ring([[3, 3], [3, 7], [7, 7], [7, 3]])])]);
+  const param = (id: number, v: Uint8Array, tag: number) => container(0x0002, [prim(0x0003, u32b(id)), prim(tag, v)]);
+  const kids = [
+    prim(0x0003, u32b(0)),
+    node(0, "Frame", [0, 0, 0], 2), // 1
+    container(0x2032, [prim(0x2034, concat([u32b(3), u32b(5)]))]), // 2: the Extrude at 3 over the shape at 5
+    container(2, [prim(0x2034, u32b(4))]), // 3: the Extrude, its parameters at 4
+    container(3, [prim(0x0001, u32b(10)), param(0, f32b(10), 0x0100), param(2, u32b(1), 0x0101), param(3, u32b(1), 0x0101)]), // 4
+    shape, // 5
+  ];
+  const m = readMax(buildCfb([["Scene", container(0x200e, kids)], ["ClassDirectory3", cdirL]]), "extrude.max");
+  const part = m.parts.find((p) => p.name === "Frame");
+  const zs = (part?.faces ?? []).flatMap((t) => [t[2], t[5], t[8]]);
+  check(part?.faces.length === 32, `16 wall and 16 cap triangles, got ${part?.faces.length}`);
+  check(zs.length > 0 && Math.min(...zs) === 0 && Math.max(...zs) === 10, `the solid runs from z 0 to 10, got ${Math.min(...zs)}..${Math.max(...zs)}`);
+  check((m.shapes ?? []).length === 0 && m.skipped["modifier Extrude"] === undefined, `the shape is used, not drawn in 2D, and its Extrude not counted as left out`);
+  // no cap triangle covers the hole's centre (5, 5)
+  const covers = (part?.faces ?? []).some((t) => {
+    if (t[2] !== 0 || t[5] !== 0 || t[8] !== 0) return false;
+    const s = (ax: number, ay: number, bx: number, by: number) => (bx - ax) * (5 - ay) - (by - ay) * (5 - ax);
+    const d1 = s(t[0], t[1], t[3], t[4]), d2 = s(t[3], t[4], t[6], t[7]), d3 = s(t[6], t[7], t[0], t[1]);
+    return (d1 > 0 && d2 > 0 && d3 > 0) || (d1 < 0 && d2 < 0 && d3 < 0);
+  });
+  check(!covers, "the hole stays open in the cap");
+}
+
 // 6. a Position/Rotation/Scale controller: Position XYZ (a keyed Y: its earliest key wins over the static value),
 // Euler XYZ 90 degrees about Z, Bezier Scale 2. A vertex (1, 0, 0) goes to (5, 5, 0): scale, rotate, then move.
 {

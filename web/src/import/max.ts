@@ -16,7 +16,7 @@
 import { isCompoundFile, readCompoundFile } from "./cfb.ts";
 import { chunksOf, firstChunk, readChunks, u32, unwrapStream, utf16, type MaxChunk } from "./maxChunks.ts";
 import { ControllerReader, identityMat, keyZeroRef, objectOffset } from "./maxControllers.ts";
-import { PRIMITIVES, primitiveMesh, primitiveParameters } from "./maxPrimitives.ts";
+import { MODIFIER_SUPER, PRIMITIVES, extrudeCurves, liftOf, primitiveMesh, primitiveParameters } from "./maxPrimitives.ts";
 import type { MeshFile } from "./mesh.ts";
 
 /** One entry of the class table: the class's id (a 64-bit value), its superclass and its name as the file says it. */
@@ -612,16 +612,44 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
 
   const parts: MeshFile["parts"] = [];
   const shapes: NonNullable<MeshFile["shapes"]> = [];
-  let splines = 0, knotDisagree = 0, colours = 0, legacyColours = 0;
+  let splines = 0, knotDisagree = 0, colours = 0, legacyColours = 0, outlinedBevels = 0;
+  const lifted = new Map<string, number>();
   for (const n of nodes.values()) {
     if (n.object === null) continue;
     // a spline (a Line) is read as a 2D polyline through its knots, in plan, placed by its node's world matrix
     const spline = splineAt(n.object);
     if (spline) {
-      for (const m of spline.modifiers) skipped[`modifier ${className(m)}`] = (skipped[`modifier ${className(m)}`] ?? 0) + 1;
       const sp = readSplines(spline.owner);
       knotDisagree += sp.knotCountDisagrees;
       const w = worldOf(n.index);
+      // the Extrude or Bevel nearest the shape in its stack (the stack lists the top first) makes it a solid
+      let lift: ReturnType<typeof liftOf> = null, lifter = -1;
+      for (let k = spline.modifiers.length - 1; k >= 0 && !lift; k--) {
+        const m = spline.modifiers[k], cls = classOf(m);
+        if (!cls || cls.superId !== MODIFIER_SUPER) continue;
+        const refs = kids[m] ? positionalRefs(kids[m]) : [];
+        lift = liftOf(cls.id, primitiveParameters(refs.length ? kids[refs[0]] : null));
+        if (lift) lifter = m;
+      }
+      for (const m of spline.modifiers) if (m !== lifter) skipped[`modifier ${className(m)}`] = (skipped[`modifier ${className(m)}`] ?? 0) + 1;
+      if (lift) {
+        const tris = extrudeCurves(sp.curves.filter((c) => c.points.length >= 6), lift.height, lift.capStart, lift.capEnd);
+        if (tris.length > 0) {
+          const faces = tris.map((t) => {
+            const o: number[] = [];
+            for (let c = 0; c < 3; c++) {
+              const x = t[c * 3], y = t[c * 3 + 1], z = t[c * 3 + 2];
+              o.push(w[0] * x + w[1] * y + w[2] * z + w[3], w[4] * x + w[5] * y + w[6] * z + w[7], w[8] * x + w[9] * y + w[10] * z + w[11]);
+            }
+            return o;
+          });
+          const diffuse = n.material !== null ? standardDiffuse(n.material) : null;
+          parts.push({ name: n.name || `Node ${n.index}`, faces, ...(diffuse && diffuse !== "legacy" ? { color: diffuse } : {}) });
+          lifted.set(className(lifter), (lifted.get(className(lifter)) ?? 0) + 1);
+          if (lift.outlined) outlinedBevels++;
+          continue;
+        }
+      }
       for (const curve of sp.curves) {
         if (curve.points.length < 6) continue;
         const pts: { x: number; y: number }[] = [];
@@ -657,6 +685,7 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
 
   if (colours > 0) warnings.push(`${colours} part(s) take their node's Standard diffuse or Physical base colour (a Multi/Sub-Object material's sub-materials are not read)`);
   if (legacyColours > 0) warnings.push(`${legacyColours} part(s) with a Standard material in the pre-ParamBlock2 layout: their colour is not read`);
+  if (lifted.size > 0) warnings.push(`${[...lifted].map(([k, n]) => `${n} shape(s) under ${k}`).join(", ")} built as solids from their height${outlinedBevels ? `; ${outlinedBevels} bevel outline(s) not applied, so those sides are straight` : ""}`);
   if (splines > 0) warnings.push(`${splines} spline(s) read as 2D polylines, their curves flattened to ${CURVE_STEPS} steps a span`);
   if (primitivesBuilt.size > 0) warnings.push(`${[...primitivesBuilt].map(([k, n]) => `${n} ${k}`).join(", ")} built from their parameters (sliced, hemisphere and smoothing settings are not applied)`);
   if (knotDisagree > 0) warnings.push(`${knotDisagree} spline(s) whose declared knot count disagrees with their knot records`);
