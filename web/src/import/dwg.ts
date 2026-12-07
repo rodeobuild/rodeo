@@ -19,6 +19,7 @@ import {
   drawingOf,
   leaderArrows,
   mlineStyleOf,
+  opacityOfXdata,
   type MlineStyle,
   type AcisObject,
   type Block,
@@ -27,6 +28,7 @@ import {
   type DxfLayer,
   type DxfLight,
   type DxfLineType,
+  type DxfTableRecord,
   type DxfTables,
   type DxfTextStyle,
   type DxfView,
@@ -35,6 +37,8 @@ import {
   type PaperSource,
   type Pair,
   type XrefDef,
+  type XData,
+  type XDataPair,
   type XrefSource,
 } from "./dxf.ts";
 
@@ -94,6 +98,8 @@ const UCS = 63;
 const VPORT = 65;
 /** APPID table records: the application names extended data is kept under */
 const APPID = 67;
+/** DIMSTYLE objects (the dimension styles; only their names and extended data are read, see readObject) */
+const DIMSTYLE = 69;
 /** GROUP objects: a named set of entities (the ACAD_GROUP dictionary names them) */
 const GROUP = 72;
 /** MLINESTYLE objects (type 73, the same in every release) */
@@ -137,6 +143,8 @@ export interface DwgUcs {
   readonly xAxis: readonly [number, number, number];
   readonly yAxis: readonly [number, number, number];
   readonly elevation: number;
+  /** the UCS record's extended data (XDATA), by application, as the file gives it; absent when none */
+  readonly xdata?: XData;
 }
 
 /** A VPORT table entry: a viewport's view as the file keeps it (the view's height, aspect, centre, target and direction). */
@@ -155,6 +163,8 @@ export interface DwgVport {
   readonly lens: number;
   /** a perspective view (the view mode's bit 0, as 71 bit 0 in the DXF) */
   readonly perspective: boolean;
+  /** the VPORT record's extended data (XDATA), by application, as the file gives it; absent when none */
+  readonly xdata?: XData;
 }
 
 /** True when the bytes start like a DWG file ("AC10xx"). */
@@ -1459,6 +1469,8 @@ interface Db {
   readonly recs: Rec[];
   readonly blocks: Map<number, BlockHeader>;
   readonly layers: Map<number, DwgLayer>;
+  /** the extended data of each table record that has any (LAYER, STYLE, LTYPE, VIEW, UCS, VPORT, APPID, BLOCK_HEADER), by handle, with its table and name */
+  readonly tableEed: Map<number, { readonly table: string; readonly name: string; readonly eed: readonly Eed[] }>;
   readonly lineTypes: Map<number, DxfLineType>;
   /** entities that could not be decoded, by DXF type */
   readonly unreadable: Record<string, number>;
@@ -1533,7 +1545,7 @@ function text(c: Ctx): string {
 }
 
 function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
-  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), underlayDefs: new Map(), suns: [], mlineStyles: new Map() };
+  const db: Db = { recs: [], tableEed: new Map(), blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), underlayDefs: new Map(), suns: [], mlineStyles: new Map() };
   for (const [, at] of map) {
     let name = "";
     try {
@@ -1590,7 +1602,7 @@ function readObject(
   const entity = cls ? cls.entity : ENTITY_NAMES[type] !== undefined;
   const filter = cls?.name === "SPATIAL_FILTER";
   const sort = cls?.name === "SORTENTSTABLE";
-  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && type !== LAYOUT && type !== APPID && type !== GROUP && type !== MLINESTYLE && cls?.name !== "IMAGEDEF" && !UNDERLAY_DEFINITIONS.has(cls?.name ?? "") && cls?.name !== "SUN" && !filter && !sort) return;
+  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && type !== LAYOUT && type !== APPID && type !== DIMSTYLE && type !== GROUP && type !== MLINESTYLE && cls?.name !== "IMAGEDEF" && !UNDERLAY_DEFINITIONS.has(cls?.name ?? "") && cls?.name !== "SUN" && !filter && !sort) return;
   const name = cls ? cls.name : (ENTITY_NAMES[type] ?? "");
   if (entity) named(name);
 
@@ -1652,12 +1664,23 @@ function readObject(
       db.suns.push(sunOf(c));
       return;
     }
+    if (type === DIMSTYLE) {
+      // a dimension style: its name is the first field, and its extended data is kept as a table record's (the variables are not read)
+      const name = text(c);
+      if (eed.length > 0) db.tableEed.set(handle, { table: "DIMSTYLE", name, eed });
+      return;
+    }
     const title = text(c);
     if (v >= 1021) r.bs();
     else {
       r.bit();
       r.bs();
       r.bit();
+    }
+    // a table record's extended data is kept by its handle, with its table and name, for the drawing's records and fields below
+    if (eed.length > 0) {
+      const table = type === LAYER ? "LAYER" : type === LTYPE ? "LTYPE" : type === STYLE ? "STYLE" : type === VIEW ? "VIEW" : type === UCS ? "UCS" : type === VPORT ? "VPORT" : type === APPID ? "APPID" : "BLOCK_RECORD";
+      db.tableEed.set(handle, { table, name: title, eed });
     }
     if (type === LAYER) db.layers.set(handle, layerRecord(c, title));
     else if (type === LTYPE) db.lineTypes.set(handle, { name: title, dashes: lineTypeDashes(c) });
@@ -1802,6 +1825,27 @@ function objectHead(c: Ctx): number {
   const xdic = noXdic ? 0 : h.handle(c.handle);
   if (v >= 1027) m.bit();
   return xdic;
+}
+
+/**
+ * A table record's extended data as DxfEntity.xdata gives it: each application's name (from the APPID table) to its
+ * groups, and a layer reference (1003) named as the layer is. Taken once every object is read, as the APPID names may
+ * come after the record in the file.
+ */
+function xdataOfEed(db: Db, eed: readonly Eed[]): XData {
+  const out: Record<string, XDataPair[]> = {};
+  for (const x of eed) {
+    const app = db.appids.get(x.app) ?? `APPID ${x.app.toString(16).toUpperCase()}`;
+    const pairs = x.pairs.map((p): XDataPair => ({ code: p.code, value: p.code === 1003 ? (db.layers.get(parseInt(p.value, 16))?.name ?? p.value) : p.value }));
+    out[app] = [...(out[app] ?? []), ...pairs];
+  }
+  return out;
+}
+
+/** The XDATA of the table record at a handle (see Db.tableEed), or undefined when it has none. */
+function xdataOfHandle(db: Db, handle: number): XData | undefined {
+  const t = db.tableEed.get(handle);
+  return t ? xdataOfEed(db, t.eed) : undefined;
 }
 
 /**
@@ -3884,15 +3928,36 @@ function partsOf(db: Db, header: Header): DwgParts {
     blocks.set(key(handle), { base: b.base, baseZ: b.baseZ, entries: emit(blockOrder(kids.get(handle) ?? [], b, db.links)) });
   }
 
+  // a layer's transparency is its AcCmTransparency XDATA, as the DXF reader takes it (opacityOfXdata)
   const layers = new Map<string, DxfLayer>();
-  for (const l of db.layers.values()) {
-    layers.set(l.name.toUpperCase(), { color: l.color, lineType: lineTypeName(l.lineType) ?? "", weight: l.weight, shown: l.shown, ...(l.index !== undefined ? { index: l.index } : {}) });
+  for (const [handle, l] of db.layers) {
+    const xdata = xdataOfHandle(db, handle);
+    const opacity = opacityOfXdata(xdata);
+    layers.set(l.name.toUpperCase(), {
+      color: l.color,
+      lineType: lineTypeName(l.lineType) ?? "",
+      weight: l.weight,
+      shown: l.shown,
+      ...(l.index !== undefined ? { index: l.index } : {}),
+      ...(opacity !== undefined && opacity < 1 ? { opacity } : {}),
+      ...(xdata ? { xdata } : {}),
+    });
   }
-  const lineTypes = new Map([...db.lineTypes.values()].map((lt): [string, DxfLineType] => [lt.name.toUpperCase(), lt]));
+  const lineTypes = new Map([...db.lineTypes].map(([handle, lt]): [string, DxfLineType] => {
+    const xdata = xdataOfHandle(db, handle);
+    return [lt.name.toUpperCase(), xdata ? { ...lt, xdata } : lt];
+  }));
   const styles = new Map<string, DxfTextStyle>();
-  for (const st of db.styles.values()) styles.set(st.name.toUpperCase(), { font: st.font, widthFactor: st.widthFactor, oblique: st.oblique, height: st.height });
-  const views = [...db.views.values()];
-  const tables: DxfTables = { layers, lineTypes, styles, ltscale: header.ltscale, views };
+  for (const [handle, st] of db.styles) {
+    const xdata = xdataOfHandle(db, handle);
+    styles.set(st.name.toUpperCase(), { font: st.font, widthFactor: st.widthFactor, oblique: st.oblique, height: st.height, ...(xdata ? { xdata } : {}) });
+  }
+  const views = [...db.views].map(([handle, v]): DxfView => {
+    const xdata = xdataOfHandle(db, handle);
+    return xdata ? { ...v, xdata } : v;
+  });
+  const records: DxfTableRecord[] = [...db.tableEed.values()].map((t) => ({ table: t.table, name: t.name, xdata: xdataOfEed(db, t.eed) }));
+  const tables: DxfTables = { layers, lineTypes, styles, ltscale: header.ltscale, views, records };
   // each space is walked in its SORTENTSTABLE's draw order; a DXF file gets the same from dxf.ts
   const modelOrder = inDrawOrder(blockOrder(model, db.blocks.get(modelSpace), db.links), db.sorts.get(modelSpace));
   const paperOrder = inDrawOrder(blockOrder(paper, db.blocks.get(paperSpace), db.links), db.sorts.get(paperSpace));
@@ -3997,8 +4062,14 @@ function assemble(db: Db, header: Header, release: string, sources: ReadonlyMap<
   const viewports = parts.paper.filter((r) => r.type === "VIEWPORT").map((r) => r.pairs);
   // the class dimensions (ARC_DIMENSION, LARGE_RADIAL_DIMENSION) are drawn as DIMENSIONs but their points are not read, so only those with a definition point (10) are listed
   const dimensions = db.recs.filter((r) => r.type === "DIMENSION" && r.pairs.some((p) => p.code === 10)).map((r) => r.pairs);
-  const ucs = [...db.ucs.values()];
-  const vports = [...db.vports.values()];
+  const ucs = [...db.ucs].map(([handle, u]): DwgUcs => {
+    const xdata = xdataOfHandle(db, handle);
+    return xdata ? { ...u, xdata } : u;
+  });
+  const vports = [...db.vports].map(([handle, v]): DwgVport => {
+    const xdata = xdataOfHandle(db, handle);
+    return xdata ? { ...v, xdata } : v;
+  });
   const sectionObjects = db.recs.filter((r) => r.type === "SECTIONOBJECT").map((r) => r.pairs);
   return { ...drawing, skipped, release, space, unreadable: db.unreadable, viewports, dimensions, ucs, vports, sectionObjects };
 }

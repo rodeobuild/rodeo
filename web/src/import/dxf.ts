@@ -164,6 +164,8 @@ export type DxfShape =
 export interface DxfLineType {
   readonly name: string;
   readonly dashes: readonly number[];
+  /** the line type's extended data (XDATA), by application, as the file gives it; absent when none */
+  readonly xdata?: XData;
 }
 
 /** A text style from a drawing's STYLE table, by its name (upper case). */
@@ -176,6 +178,8 @@ export interface DxfTextStyle {
   readonly oblique: number;
   /** the fixed text height (group 40); 0 when each text gives its own height */
   readonly height: number;
+  /** the style's extended data (XDATA), by application, as the file gives it; absent when none */
+  readonly xdata?: XData;
 }
 
 /** How an entity draws, from its own settings, its layer's and the insert's it is in. */
@@ -297,6 +301,8 @@ export interface DxfDrawing {
   readonly missingImages?: readonly string[];
   /** the PDF files of PDF underlays: each underlay's page is not drawn, only its clip outline, which is on the file's name here */
   readonly underlays?: readonly string[];
+  /** every TABLES record with extended data (XDATA), in file order; absent when there are none (see DxfTableRecord) */
+  readonly tableRecords?: readonly DxfTableRecord[];
   /** the GROUP objects of the drawing, each with the indices of its members in `entities` (empty when there are none) */
   readonly groups?: readonly DxfGroup[];
   /** the LIGHT entities and the SUN object of the drawing (empty when there are none) */
@@ -428,7 +434,12 @@ export interface DxfLayer {
   readonly shown: boolean;
   /** how opaque its objects are, 0 to 1 (its AcCmTransparency extended data); absent when opaque */
   readonly opacity?: number;
+  /** the layer's extended data (XDATA), by application, as the file gives it (see DxfEntity.xdata); absent when none */
+  readonly xdata?: XData;
 }
+
+/** Extended data by application name (1001) to its groups (1000 to 1071), as DxfEntity.xdata keeps it. */
+export type XData = Readonly<Record<string, readonly XDataPair[]>>;
 
 /** What the tables give the entities: layers and line types by upper-case name, and $LTSCALE. */
 export interface DxfTables {
@@ -440,6 +451,21 @@ export interface DxfTables {
   readonly ltscale: number;
   /** the VIEW table's named views, as the file gives them (see DxfView); absent when the reader has none */
   readonly views?: readonly DxfView[];
+  /** every table record that carries extended data, in file order (see DxfTableRecord); absent when none */
+  readonly records?: readonly DxfTableRecord[];
+}
+
+/**
+ * A record of one of the TABLES (LAYER, STYLE, LTYPE, VIEW, VPORT, UCS, DIMSTYLE, BLOCK_RECORD or APPID) that carries
+ * extended data: its table, its name (group 2) and its XDATA, as DxfEntity.xdata gives it. A record with no XDATA is
+ * not listed. The names repeat in a VPORT table (several *ACTIVE records), so a record is found by its place in the list.
+ */
+export interface DxfTableRecord {
+  /** the table's record type, e.g. "LAYER" or "BLOCK_RECORD" */
+  readonly table: string;
+  /** the record's name (group 2) */
+  readonly name: string;
+  readonly xdata: XData;
 }
 
 /** A named view of the VIEW table as the file gives it, in file units. */
@@ -459,6 +485,8 @@ export interface DxfView {
   readonly twist: number;
   /** a perspective view (71, its value 1); a parallel one otherwise */
   readonly perspective: boolean;
+  /** the view's extended data (XDATA), by application, as the file gives it; absent when none */
+  readonly xdata?: XData;
 }
 
 const NO_TABLES: DxfTables = { layers: new Map(), lineTypes: new Map(), styles: new Map(), ltscale: 1, views: [] };
@@ -716,6 +744,7 @@ function finishOf(
     underlays: [...w.underlays],
     groups,
     lights: [...w.lights, ...(objects.sun ?? [])],
+    ...(tables.records && tables.records.length > 0 ? { tableRecords: tables.records } : {}),
   };
 }
 
@@ -1677,11 +1706,15 @@ function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
   const lineTypes = new Map<string, DxfLineType>();
   const styles = new Map<string, DxfTextStyle>();
   const views: DxfView[] = [];
+  const records: DxfTableRecord[] = [];
   for (const e of list) {
     const name = (rawOf(e, 2) ?? "").trim();
     if (!name) continue;
+    // a record of a table keeps its extended data (every table's, not only the ones read below)
+    const xdata = TABLE_RECORDS.has(e.type) ? xdataOf(e) : undefined;
+    if (xdata) records.push({ table: e.type, name, xdata });
     if (e.type === "VIEW") {
-      views.push(viewOf(e, name));
+      views.push({ ...viewOf(e, name), ...xdataField(xdata) });
       continue;
     }
     if (e.type === "LAYER") {
@@ -1693,10 +1726,11 @@ function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
         lineType: (rawOf(e, 6) ?? "").trim(),
         weight: Math.round(numOf(e, 370, -3)),
         shown: aci >= 0 && (numOf(e, 70) & 1) === 0,
-        ...opacityField(layerOpacity(e)),
+        ...opacityField(opacityOfXdata(xdata)),
+        ...xdataField(xdata),
       });
     } else if (e.type === "LTYPE") {
-      lineTypes.set(name.toUpperCase(), { name, dashes: e.pairs.filter((p) => p.code === 49).map((p) => parseNum(p.value)).filter(Number.isFinite) });
+      lineTypes.set(name.toUpperCase(), { name, dashes: e.pairs.filter((p) => p.code === 49).map((p) => parseNum(p.value)).filter(Number.isFinite), ...xdataField(xdata) });
     } else if (e.type === "STYLE") {
       // a text style's fixed height, width factor, oblique angle and primary font file
       const width = numOf(e, 41, 1);
@@ -1705,10 +1739,19 @@ function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
         widthFactor: width > 0 ? width : 1,
         oblique: numOf(e, 50),
         height: Math.max(0, numOf(e, 40)),
+        ...xdataField(xdata),
       });
     }
   }
-  return { layers, lineTypes, styles, ltscale: ltscale > 0 ? ltscale : 1, views };
+  return { layers, lineTypes, styles, ltscale: ltscale > 0 ? ltscale : 1, views, records };
+}
+
+/** The table records whose XDATA is kept (see DxfTableRecord): the TABLES' record types. */
+const TABLE_RECORDS: ReadonlySet<string> = new Set(["LAYER", "STYLE", "LTYPE", "VIEW", "VPORT", "UCS", "DIMSTYLE", "BLOCK_RECORD", "APPID"]);
+
+/** An XDATA field for a record: its extended data, or nothing when there is none. */
+function xdataField(xdata: XData | undefined): { xdata?: XData } {
+  return xdata ? { xdata } : {};
 }
 
 // ---- entry access -----------------------------------------------------------------
@@ -2174,9 +2217,12 @@ function opacityField(opacity: number | undefined): { opacity?: number } {
   return opacity !== undefined && opacity < 1 ? { opacity: Math.max(0, opacity) } : {};
 }
 
-/** A LAYER record's transparency, from its AcCmTransparency extended data (1071: 0x02000000 with the alpha in the low byte). */
-function layerOpacity(e: Entry): number | undefined {
-  const t = xdataOf(e)?.["AcCmTransparency"]?.find((p) => p.code === 1071);
+/**
+ * A LAYER record's transparency, from its AcCmTransparency extended data (1071: 0x02000000 with the alpha in the low
+ * byte, 255 opaque, 0 clear); none when the flag byte 0x02 is not set. Shared by the DXF and DWG readers.
+ */
+export function opacityOfXdata(xdata: XData | undefined): number | undefined {
+  const t = xdata?.["AcCmTransparency"]?.find((p) => p.code === 1071);
   const v = t ? Number(t.value) >>> 0 : 0;
   return v & 0x02000000 ? (v & 0xff) / 255 : undefined;
 }

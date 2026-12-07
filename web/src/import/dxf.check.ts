@@ -443,6 +443,53 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   check(near(byBlock?.style.opacity ?? 1, 51 / 255), `a block's entity by block takes its insert's opacity (${byBlock?.style.opacity})`);
 }
 
+// ---- table records' extended data: LAYER, STYLE, VPORT, BLOCK_RECORD and DIMSTYLE records keep their XDATA (tableRecords) ----
+
+{
+  const d = parseDxf(dxf([
+    [0, "SECTION"], [2, "TABLES"],
+    [0, "TABLE"], [2, "STYLE"],
+    [0, "STYLE"], [2, "Plain"], [70, "0"], [40, "0"], [41, "1"], [50, "0"], [71, "0"], [42, "0"], [3, "txt"], [4, ""],
+    [1001, "RODEO_APP"], [1000, "hi  "], [1070, "5"], [1040, "2.5"],
+    [0, "ENDTAB"],
+    [0, "TABLE"], [2, "VPORT"],
+    [0, "VPORT"], [2, "*ACTIVE"], [70, "0"], [1001, "ACAD_NAV_VCDISPLAY"], [1070, "3"],
+    [0, "VPORT"], [2, "*ACTIVE"], [70, "0"],
+    [0, "ENDTAB"],
+    [0, "TABLE"], [2, "BLOCK_RECORD"],
+    [0, "BLOCK_RECORD"], [2, "*Model_Space"], [1001, "AcadAnnotative"], [1002, "{"], [1070, "1"], [1002, "}"],
+    [0, "BLOCK_RECORD"], [2, "Plain2"],
+    [0, "ENDTAB"],
+    [0, "TABLE"], [2, "DIMSTYLE"],
+    [0, "DIMSTYLE"], [2, "Annotative"], [1001, "ACAD_DSTYLE_DIMJAG"], [1070, "388"], [1040, "1.5"],
+    [0, "ENDTAB"],
+    [0, "TABLE"], [2, "LAYER"],
+    [0, "LAYER"], [2, "Glass"], [70, "0"], [62, "7"], [6, "CONTINUOUS"], [1001, "AcCmTransparency"], [1071, String(0x02000000 | 128)],
+    [0, "LAYER"], [2, "Plain"], [70, "0"], [62, "7"], [6, "CONTINUOUS"],
+    [0, "ENDTAB"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LINE"], [8, "Glass"], [10, "0"], [20, "0"], [11, "1"], [21, "0"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  const records = d.tableRecords ?? [];
+  const find = (table: string, name: string) => records.find((r) => r.table === table && r.name === name);
+  check(JSON.stringify(find("STYLE", "Plain")?.xdata) === JSON.stringify({ RODEO_APP: [{ code: 1000, value: "hi  " }, { code: 1070, value: "5" }, { code: 1040, value: "2.5" }] }),
+    `a STYLE's XDATA is kept with its strings' spaces and its numbers (${JSON.stringify(find("STYLE", "Plain")?.xdata)})`);
+  check(JSON.stringify(find("LAYER", "Glass")?.xdata) === JSON.stringify({ AcCmTransparency: [{ code: 1071, value: String(0x02000000 | 128) }] }),
+    "a LAYER's XDATA (its AcCmTransparency) is kept as a table record");
+  check(JSON.stringify(find("BLOCK_RECORD", "*Model_Space")?.xdata) === JSON.stringify({ AcadAnnotative: [{ code: 1002, value: "{" }, { code: 1070, value: "1" }, { code: 1002, value: "}" }] }),
+    "a BLOCK_RECORD's braces (1002) are kept as groups in their order");
+  check(JSON.stringify(find("DIMSTYLE", "Annotative")?.xdata) === JSON.stringify({ ACAD_DSTYLE_DIMJAG: [{ code: 1070, value: "388" }, { code: 1040, value: "1.5" }] }),
+    "a DIMSTYLE's XDATA is kept (the dimension style has no place of its own in the reader's result)");
+  const vports = records.filter((r) => r.table === "VPORT");
+  check(vports.length === 1 && vports[0].name === "*ACTIVE" && vports[0].xdata.ACAD_NAV_VCDISPLAY?.[0]?.value === "3",
+    "a repeated VPORT name keeps only the record that has XDATA");
+  check(find("LAYER", "Plain") === undefined && find("BLOCK_RECORD", "Plain2") === undefined, "a table record with no XDATA is not listed");
+  check(near(d.entities[0]?.style.opacity ?? 1, 128 / 255), `a line on a layer with the table record's transparency takes its opacity (${d.entities[0]?.style.opacity})`);
+  check(parseDxf(dxf([[0, "SECTION"], [2, "TABLES"], [0, "TABLE"], [2, "LAYER"], [0, "LAYER"], [2, "Plain"], [70, "0"], [62, "7"], [0, "ENDTAB"], [0, "ENDSEC"], [0, "EOF"]])).tableRecords === undefined,
+    "a drawing whose tables carry no XDATA has no tableRecords");
+}
+
 // ---- rays, construction lines, multilines and feature control frames -------------------------------
 
 {

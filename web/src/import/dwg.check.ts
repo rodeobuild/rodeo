@@ -21,7 +21,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Pt } from "../core/types.ts";
-import { aciColor, dxfAcisObjects, dxfHeaderVariables, dxfMlineStyles, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfLight, type DxfShape } from "./dxf.ts";
+import { aciColor, dxfAcisObjects, dxfHeaderVariables, dxfMlineStyles, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfLight, type DxfShape, type XData, type XDataPair } from "./dxf.ts";
 import { dwgAcisObjects, dwgAttdefs, dwgHeaderOf, dwgMlineStyles, dwgSource, fileInfoOf, headerVariablesOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
 import { headerItemsFor, type HeaderKind } from "./dwgHeader.ts";
 import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
@@ -1594,7 +1594,7 @@ const SORT_CLASS = [{ number: 500, dxf: "SORTENTSTABLE", entity: false }];
 const APPID = 67;
 
 /** A value in an entity's extended data: a string, a short, a point or a handle (see eedOf). */
-type EedValue = { str: string } | { short: number } | { point: [number, number, number] } | { handle: number };
+type EedValue = { str: string } | { short: number } | { long: number } | { point: [number, number, number] } | { handle: number };
 
 /**
  * The extended data after an entity's handle: each record is its size (BS, the bytes of its values), its application's
@@ -1615,6 +1615,9 @@ function eedOf(records: readonly { app: number; values: readonly EedValue[] }[])
       } else if ("short" in v) {
         body.num(70, 8);
         body.rs(v.short);
+      } else if ("long" in v) {
+        body.num(71, 8);
+        for (let k = 0; k < 4; k++) body.num(Math.floor(v.long / 2 ** (8 * k)) % 256, 8);
       } else if ("point" in v) {
         body.num(10, 8);
         for (const c of v.point) body.rd(c);
@@ -1983,6 +1986,10 @@ function sunObj(v: number, handle: number): Obj {
         tableObject(v, 0x30, APPID, "RODEO_APP", () => {}),
         withEed(line(v, 0x40, model, { x: 0, y: 0 }, { x: 10, y: 0 }), [{ app: 0x30, values: [{ str: "hi" }, { short: 5 }, { point: [1, 2, 3] }] }]),
         line(v, 0x41, model, { x: 0, y: 5 }, { x: 10, y: 5 }),
+        tableObject(v, 0x31, APPID, "AcCmTransparency", () => {}),
+        withEed(layer(v, 0x12, "Glass"), [{ app: 0x31, values: [{ long: 0x02000080 }] }]),
+        withEed(styleObj(v, 0x32, "Plain", "txt", 1), [{ app: 0x30, values: [{ str: "st" }] }]),
+        line(v, 0x42, { mode: 2, layer: 0x12 }, { x: 0, y: 15 }, { x: 10, y: 15 }),
         groupObj(v, 0x61, [0x40, 0x41]),
         dictObj(v, 0x60, [["Pair", 0x61]]),
         dictObj(v, 0x62, [["ACAD_GROUP", 0x60]]),
@@ -2013,6 +2020,14 @@ function sunObj(v: number, handle: number): Obj {
     `extended data on a line: its application's name (from the APPID) and its string, short and point values as DXF gives them (${JSON.stringify(xd)})`,
   );
   check(extras.entities.find((e) => e.handle === "41")?.xdata === undefined, "a line with no extended data has none");
+  // table records keep their extended data as the DXF reader does (dxf.ts tablesOf): a STYLE with a string, and a LAYER with
+  // AcCmTransparency (1071 0x02000080: alpha 128), which a ByLayer line on it takes as its opacity; a layer with none has no record
+  const tableRecord = (table: string, name: string) => extras.tableRecords?.find((r) => r.table === table && r.name === name);
+  check(JSON.stringify(tableRecord("STYLE", "Plain")?.xdata) === JSON.stringify({ RODEO_APP: [{ code: 1000, value: "st" }] }), `a STYLE's extended data is kept as its record's (${JSON.stringify(tableRecord("STYLE", "Plain")?.xdata)})`);
+  check(JSON.stringify(tableRecord("LAYER", "Glass")?.xdata) === JSON.stringify({ AcCmTransparency: [{ code: 1071, value: "33554560" }] }), "a LAYER's AcCmTransparency is kept as its record's extended data");
+  check(tableRecord("LAYER", "Walls") === undefined, "a layer with no extended data is not listed as a table record");
+  const glassLine = extras.entities.find((e) => e.handle === "42")?.style.opacity;
+  check(glassLine !== undefined && Math.abs(glassLine - 128 / 255) < 1e-9, `a line on a layer with AcCmTransparency alpha 128 is drawn at that opacity (${glassLine})`);
   check(extras.missingImages?.includes("pic.png") === true && extras.skipped.IMAGE === 1, "an IMAGE names its IMAGEDEF's file, and is listed as missing when the file is not given");
   const point = extras.lights?.find((l) => l.kind === "point");
   check(
@@ -2885,6 +2900,8 @@ if (samples) {
   let read = 0;
   let older = 0;
   let twins = 0;
+  let tableCompared = 0;
+  let tableAgree = 0;
   const boxOf = (d: DxfDrawing, type: string): number[] => {
     const box = [Infinity, Infinity, -Infinity, -Infinity];
     const add = (p: Pt): void => {
@@ -2915,6 +2932,63 @@ if (samples) {
    * more: AutoCAD's own records, such as RTLwPs, that the DXF writer leaves out). Each light and sun the twin has must be
    * in the DWG with the same name, position, intensity and date.
    */
+  /**
+   * The table records that differ between a DWG and its DXF twin, by the message each gives (see tableRecordDifferences).
+   * A DWG-only or twin-only record with its XDATA is named here with the reason: the DWG's AcadStringInfo records are not
+   * read (as its TEXT A02 is not: dwg.md), and the other two are the twin writer's or AutoCAD's own choice.
+   */
+  const TABLE_GAPS: Readonly<Record<string, readonly string[]>> = {
+    "AC1027/gh109_1.dwg": [
+      "LAYER 洁具: no record with extended data in the DWG", // AcadStringInfo, which the DWG's APPID table lacks (see dwg.md)
+      "BLOCK_RECORD $LinePat$保温层: no record with extended data in the DWG",
+      "BLOCK_RECORD $plan$00002763: no record with extended data in the DWG",
+    ],
+    "AC1032/example_2018.dwg": [
+      "LAYER *ADSK_SYSTEM_LIGHTS: XDATA on a DWG record the twin has none on", // the twin writes this layer without its AcAecLayerStandard
+    ],
+  };
+  /**
+   * How a DWG's table-record XDATA (DxfDrawing.tableRecords: the LAYER, STYLE, LTYPE, VIEW, VPORT, UCS, DIMSTYLE,
+   * BLOCK_RECORD and APPID records that carry any) differs from its DXF twin's, record by record. Records pair by table
+   * and name, both upper-cased (AutoCAD's symbol names are case-insensitive), and a name the file repeats (a VPORT's
+   * *Active) pairs in file order. An application pairs by its name in upper case too, and each application the twin
+   * gives must have the same groups in the DWG; the DWG may give more applications. Returns how many twin records
+   * there are, how many agree, the messages for the rest and the named gaps among them.
+   */
+  const tableRecordDifferences = (name: string, d: DxfDrawing, x: DxfDrawing): { compared: number; agree: number; differ: string[]; gaps: string[] } => {
+    const key = (r: { readonly table: string; readonly name: string }): string => `${r.table} ${r.name.toUpperCase()}`;
+    const value = (v: string): string => (v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v).toPrecision(9) : v);
+    const groups = (xd: XData, app: string): readonly XDataPair[] | undefined =>
+      Object.entries(xd).find(([a]) => a.toUpperCase() === app.toUpperCase())?.[1];
+    const dwg = d.tableRecords ?? [];
+    const used = dwg.map(() => false);
+    const out = { compared: 0, agree: 0, differ: [] as string[], gaps: [] as string[] };
+    const gaps = TABLE_GAPS[name] ?? [];
+    const note = (message: string): void => {
+      if (gaps.includes(message)) out.gaps.push(message);
+      else out.differ.push(message);
+    };
+    for (const t of x.tableRecords ?? []) {
+      out.compared++;
+      const i = dwg.findIndex((r, k) => !used[k] && key(r) === key(t));
+      if (i < 0) {
+        note(`${t.table} ${t.name}: no record with extended data in the DWG`);
+        continue;
+      }
+      used[i] = true;
+      const bad = Object.entries(t.xdata).filter(([app, pairs]) => {
+        const got = groups(dwg[i].xdata, app);
+        const fmt = (ps: readonly XDataPair[]): string => ps.map((p) => `${p.code}=${value(p.value)}`).join(" ");
+        return !got || fmt(got) !== fmt(pairs);
+      });
+      if (bad.length === 0) out.agree++;
+      else note(`${t.table} ${t.name}: XDATA ${bad.map(([app]) => app).join(", ")} differs`);
+    }
+    dwg.forEach((r, k) => {
+      if (!used[k]) note(`${r.table} ${r.name}: XDATA on a DWG record the twin has none on`);
+    });
+    return out;
+  };
   const extrasDifferences = (d: DwgDrawing, x: DxfDrawing): string[] => {
     const out: string[] = [];
     const membersOf = (dr: DxfDrawing): string =>
@@ -3231,6 +3305,11 @@ if (samples) {
       const extras = extrasDifferences(d, x);
       for (const gap of extras.filter((m) => xdataGaps.includes(m))) console.log(`note  ${name}: ${gap} (known gap, see dwg.md)`);
       differences.push(...extras.filter((m) => !xdataGaps.includes(m)));
+      const tables = tableRecordDifferences(name, d, x);
+      tableCompared += tables.compared;
+      tableAgree += tables.agree;
+      for (const gap of tables.gaps) console.log(`note  ${name}: ${gap} (known gap, see dwg.md)`);
+      differences.push(...tables.differ);
       const label = `${name} matches ${twin.split("/").pop()}`;
       if (meshDifferences.length > 0) check(false, `${label}: ${meshDifferences.join("; ")}`);
       // the 2D differences in the _ascii.dxf twins are the readers' known gaps, the same on the baseline commit
@@ -3241,6 +3320,8 @@ if (samples) {
   }
   check(read > 0, `${read} sample files read (${[...releases].sort().join(", ")}); ${older} refused with a message`);
   check(twins > 0, `${twins} DXF files beside them compared`);
+  check(tableCompared > 0 && tableAgree > 0, `table records' extended data: ${tableAgree} of ${tableCompared} records of the DXF twins agree with their DWG's`);
+  console.log(`info  table records: ${tableAgree} of ${tableCompared} twin records with extended data agree with the DWG's (named gaps are printed as notes)`);
   // its xrefs' files are not on disk, so both are listed with their paths and stay not found
   const gh44 = files.find((p) => p.endsWith("gh44-error.dwg"));
   if (gh44) {
