@@ -264,6 +264,46 @@ check(throwsWith(() => readSh3d(zipOf({ "Home.xml": home("") }), "plug.sh3p"), "
   check(f.skipped["missing model"] === 1 && f.skipped["invisible piece"] === 1 && f.skipped["dimension line"] === 1, `skips counted: ${JSON.stringify(f.skipped)}`);
 }
 
+// ---- a SketchUp Collada model: inches, z up, with an edge <lines> (so the reader makes it a tree whose faces sit
+// on the tree, not in its parts), and its picture in a subfolder of the model's folder. The faces must come in,
+// turned to y up and fitted to the piece's 100 x 40 x 80 cm box, and the picture must be found ----
+{
+  const sketchup = `<?xml version="1.0" encoding="UTF-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><unit meter="0.0254" name="inch"/><up_axis>Z_UP</up_axis></asset>
+<library_images><image id="im1"><init_from>model/tex.png</init_from></image></library_images>
+<library_effects><effect id="e1"><profile_COMMON>
+<newparam sid="surf"><surface type="2D"><init_from>im1</init_from></surface></newparam>
+<newparam sid="samp"><sampler2D><source>surf</source></sampler2D></newparam>
+<technique sid="COMMON"><lambert><diffuse><texture texture="samp" texcoord="UVSET0"/></diffuse></lambert></technique>
+</profile_COMMON></effect></library_effects>
+<library_materials><material id="m1" name="wood"><instance_effect url="#e1"/></material></library_materials>
+<library_geometries><geometry id="g"><mesh>
+<source id="pos"><float_array id="pa" count="24">0 0 0 2 0 0 2 4 0 0 4 0 0 0 1 2 0 1 2 4 1 0 4 1</float_array>
+<technique_common><accessor count="8" source="#pa" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="vs"><input semantic="POSITION" source="#pos"/></vertices>
+<triangles count="12" material="m1"><input semantic="VERTEX" source="#vs" offset="0"/><p>0 2 1 0 3 2 4 5 6 4 6 7 0 1 5 0 5 4 3 6 2 3 7 6 0 4 7 0 7 3 1 2 6 1 6 5</p></triangles>
+<lines count="1" material="m1"><input semantic="VERTEX" source="#vs" offset="0"/><p>0 4</p></lines>
+</mesh></geometry></library_geometries>
+<library_visual_scenes><visual_scene id="vs1"><node name="Box"><instance_geometry url="#g"><bind_material><technique_common><instance_material symbol="m1" target="#m1"/></technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#vs1"/></scene>
+</COLLADA>
+`;
+  const body = `<pieceOfFurniture name='Box' model='m/model.dae' x='0' y='0' width='100' depth='40' height='80'/>`;
+  const f = readSh3d(zipOf({ "Home.xml": home(body), "m/model.dae": sketchup, "m/model/tex.png": new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) }), "sketchup.sh3d");
+  const box = f.parts.filter((p) => p.name === "Box");
+  const faces = box.reduce((n, p) => n + p.faces.length, 0);
+  const b = boundsOf(box);
+  check(faces === 12, `a SketchUp Collada model with edge lines gives its 12 faces (got ${faces})`);
+  check(!f.skipped["model with no faces read"], `the model is not skipped as having no faces (skipped ${JSON.stringify(f.skipped)})`);
+  check(near(b[3] - b[0], 1000) && near(b[4] - b[1], 400) && near(b[5] - b[2], 800), `the box fills 100 x 40 x 80 cm (got ${b[3] - b[0]} x ${b[4] - b[1]} x ${b[5] - b[2]} mm)`);
+  check(near(b[2], 0), `the box sits on the floor (bottom ${b[2]} mm)`);
+  check((f.textures ?? []).length === 1 && !(f.warnings ?? []).some((w) => /not saved in the file/.test(w)), `the picture in the model's subfolder is read (textures ${(f.textures ?? []).length})`);
+  // the same model without its edges, so the picture is the only thing this one tests
+  const plain = readSh3d(zipOf({ "Home.xml": home(body), "m/model.dae": sketchup.replace(/<lines[\s\S]*?<\/lines>/, ""), "m/model/tex.png": new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) }), "plain.sh3d");
+  check((plain.textures ?? []).length === 1 && plain.parts.some((p) => p.name === "Box" && p.faces.length === 12), `a model with no edges gives its faces and its subfolder picture (textures ${(plain.textures ?? []).length})`);
+}
+
 // ---- the sample homes, when the folder is there ----
 const samples = process.env.SH3D_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/sh3d");
 if (existsSync(samples)) {

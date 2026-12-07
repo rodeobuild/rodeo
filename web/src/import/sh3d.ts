@@ -16,7 +16,7 @@
 
 import earcut from "earcut";
 import { parseCollada, parseKmz } from "./collada.ts";
-import { baseKey, objText, parse3ds, parseObj, parseObjZip, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
+import { baseKey, objText, parse3ds, parseObj, parseObjZip, unfoldTree, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
 import { childrenNamed, parseXml, type XmlNode } from "./xml.ts";
 import { unzip } from "./zip.ts";
 
@@ -118,6 +118,33 @@ function modelKind(bytes: Uint8Array): "3ds" | "zip" | "collada" | "obj" | null 
   if (/<COLLADA[\s>]/.test(head) || (/^\s*<\?xml/.test(head) && /COLLADA/.test(head))) return "collada";
   if (/^\s*(#|v\s|vn\s|vt\s|o\s|g\s|mtllib|usemtl|f\s|s\s)/m.test(head)) return "obj";
   return null;
+}
+
+/**
+ * A Collada model's faces as parts in y up, the frame a furniture model is placed in. A file with lines (a SketchUp
+ * model's edges) comes back as a tree whose faces sit on the tree, not in its parts, so the tree is unfolded
+ * through its instances first; the result is z up (a z-up file, or any tree), and it is turned to y up by
+ * (x, y, z) to (x, z, -y), a rotation, so each face keeps its winding. The lines are not drawn.
+ */
+export function yUpModel(file: MeshFile): MeshFile {
+  const z = file.frame?.yUp === false || file.tree !== undefined;
+  if (!z) return file;
+  const flat = file.tree ? unfoldTree(file.tree) : file.parts;
+  const turn = (f: number[]): number[] => {
+    const out = new Array<number>(f.length);
+    for (let i = 0; i + 2 < f.length; i += 3) {
+      out[i] = f[i];
+      out[i + 1] = f[i + 2];
+      out[i + 2] = -f[i + 1];
+    }
+    return out;
+  };
+  const { tree: _tree, ...rest } = file;
+  return {
+    ...rest,
+    parts: flat.map((p) => ({ ...p, faces: p.faces.map(turn) })),
+    frame: { mm: file.frame?.mm ?? 1, yUp: true },
+  };
 }
 
 /**
@@ -331,12 +358,20 @@ export function readSh3d(bytes: Uint8Array, name: string): MeshFile {
         if (kind === "3ds") file = parse3ds(bytes, siblings);
         else if (kind === "obj") file = parseObj(objText(bytes), siblings, path.split("/").pop()?.replace(/\.obj$/i, ""));
         else if (kind === "collada") {
+          // a picture is named relative to the model's folder, in its own subfolder too (a model/ folder beside
+          // the .dae in the bedroom home); a picture the name does not reach is taken by its base name in the folder
           const byBase = new Map([...siblings].map(([p, b]) => [baseKey(p), b] as const));
-          file = parseCollada(objText(bytes), (p) => byBase.get(baseKey(p)));
+          const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "";
+          const picture = (p: string): Uint8Array | undefined => {
+            const rel = p.replace(/^\.?\//, "").split("/").filter((s) => s && s !== ".").reduce<string[]>((out, s) => (s === ".." ? out.slice(0, -1) : [...out, s]), []);
+            const read = entries.get(dir + rel.join("/"));
+            return read ? read() : byBase.get(baseKey(p));
+          };
+          file = yUpModel(parseCollada(objText(bytes), picture));
         } else if (kind === "zip") {
           const inner = unzip(bytes);
           const innerNames = [...inner.keys()];
-          if (innerNames.some((p) => /\.dae$/i.test(p))) file = parseKmz(bytes);
+          if (innerNames.some((p) => /\.dae$/i.test(p))) file = yUpModel(parseKmz(bytes));
           else if (innerNames.some((p) => /\.obj$/i.test(p))) file = parseObjZip(bytes);
         }
         if (file) {
