@@ -15,8 +15,10 @@
 import type { IfcAPI, PlacedGeometry, Vector } from "web-ifc";
 import type { NewShape } from "../core/types.ts";
 import type { PropertySets, Property } from "./building.ts";
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import type { MeshFile, MeshPart, MeshTexture } from "./mesh.ts";
 import { applyFrame, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";
+import { surfaceArea } from "./ifcBoundaries.ts";
+import { pictureOf, pixelTexturePng, triangleUvs, urlNames, binaryBytes, type PictureRead } from "./ifcTextures.ts";
 import { unzip } from "./zip.ts";
 
 type WebIfc = typeof import("web-ifc");
@@ -53,6 +55,11 @@ export interface IfcExtras {
 /** Options for reading a file. `tagBy` is what a part's tag holds: its IFC class (the default), or its presentation layer when it has one. */
 export interface IfcReadOptions {
   tagBy?: "class" | "layer";
+  /**
+   * the other files of the IFC's zip (its pictures), by lower-case path and by file name: an IfcImageTexture's picture
+   * is looked up here by its URL. Left out, an image texture's picture is said to be not in the file.
+   */
+  files?: ReadonlyMap<string, Uint8Array>;
 }
 
 /**
@@ -350,7 +357,15 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     const zip = unzip(bytes);
     const members = [...zip.keys()].filter((name) => /\.ifc$/i.test(name));
     if (members.length !== 1) throw new Error("the zip holds no single .ifc file");
-    return parseIfc(zip.get(members[0])!(), reader, options);
+    // the zip's other files are its pictures: an image texture finds its file by the URL the IFC gives
+    const files = new Map<string, Uint8Array>();
+    for (const [name, get] of zip) {
+      if (/\.ifc$/i.test(name)) continue;
+      const bytes = get();
+      files.set(name.toLowerCase(), bytes);
+      files.set(name.slice(name.lastIndexOf("/") + 1).toLowerCase(), bytes);
+    }
+    return parseIfc(zip.get(members[0])!(), reader, { ...options, files });
   }
   // IFC-XML (.ifcxml) is the same schema in XML; web-ifc doesn't read it, so it is refused here
   if (/^(﻿)?\s*(<\?xml|<ifcXML)/i.test(new TextDecoder().decode(bytes.subarray(0, 256)))) {
@@ -570,8 +585,13 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       for (const k of refs(rel.RelatedObjects)) addSet(k, set.name, Object.values(set.props));
     }
     // the space boundaries and the path connections are data on the spaces and the elements they join, shown in Object
-    // Info (as the sets "Space boundaries" and "Path connections"), not drawn: each boundary says the element it bounds
-    // and whether it is physical or virtual, and each connection names the element on the other end
+    // Info (as the sets "Space boundaries" and "Path connections"), not drawn. A space lists its boundaries by the element
+    // each bounds (its name, else its class; "no element" when none is given), physical or virtual and internal or
+    // external, with how many of each and the area of those whose surface is read (ConnectionGeometry, see
+    // ifcBoundaries.ts). An element lists the spaces its boundaries bound, and a path connection names the element on the
+    // other end.
+    const kindOf = (v: unknown): string => text(v).replace(/\./g, "").toLowerCase() || "unstated";
+    const className = (id: number): string => api.GetNameFromTypeCode(api.GetLineType(model, id)).toUpperCase();
     const nameOfLine = (id: number): string => `${text(line(id).Name) || api.GetNameFromTypeCode(api.GetLineType(model, id))}`;
     const counts = new Map<string, number>();
     const numbered = (k: number, set: string, label: string, value: string): void => {
@@ -580,14 +600,49 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       counts.set(key, n);
       addSet(k, set, [{ name: `${label} ${n}`, kind: "text", value }]);
     };
+    // per space: each element label and kind with its count, and each physical/internal kind's measured area
+    const boundariesOf = new Map<number, Map<string, { label: string; phys: string; inner: string; count: number }>>();
+    const areasOf = new Map<number, Map<string, { mm2: number; measured: number; unmeasured: number }>>();
+    const boundarySkips = new Map<string, number>();
     for (const id of ids(lib.IFCRELSPACEBOUNDARY)) {
       const rel = line(id);
       const space = ref(rel.RelatingSpace);
       const el = ref(rel.RelatedBuildingElement);
-      const kind = text(rel.PhysicalOrVirtualBoundary).replace(/\./g, "").toLowerCase();
+      const phys = kindOf(rel.PhysicalOrVirtualBoundary);
+      const inner = kindOf(rel.InternalOrExternalBoundary);
       if (space === null) continue;
-      if (el !== null) numbered(space, "Space boundaries", "Boundary", `${nameOfLine(el)} (${kind || "unstated"})`);
-      if (el !== null) numbered(el, "Space boundaries", "Space", `${nameOfLine(space)} (${kind || "unstated"})`);
+      const label = el === null ? "no element" : nameOfLine(el);
+      const bkey = `${label}|${phys}|${inner}`;
+      const bs = boundariesOf.get(space) ?? new Map();
+      const b = bs.get(bkey) ?? { label, phys, inner, count: 0 };
+      b.count++;
+      bs.set(bkey, b);
+      boundariesOf.set(space, bs);
+      const cg = ref(rel.ConnectionGeometry);
+      const surface = cg === null ? null : ref(line(cg).SurfaceOnRelatingElement);
+      const area = surface === null ? { unmeasured: "no surface" } : surfaceArea(surface, line, className, curves, scales.length);
+      const akey = `${phys}, ${inner}`;
+      const as = areasOf.get(space) ?? new Map();
+      const a = as.get(akey) ?? { mm2: 0, measured: 0, unmeasured: 0 };
+      if ("mm2" in area) {
+        a.mm2 += area.mm2;
+        a.measured++;
+      } else {
+        a.unmeasured++;
+        const why = `space boundary whose surface Rodeo doesn't measure (${area.unmeasured})`;
+        boundarySkips.set(why, (boundarySkips.get(why) ?? 0) + 1);
+      }
+      as.set(akey, a);
+      areasOf.set(space, as);
+      if (el !== null) numbered(el, "Space boundaries", "Space", `${nameOfLine(space)} (${phys})`);
+    }
+    for (const [space, bs] of boundariesOf) {
+      const props: Property[] = [...bs.values()].map((b) => ({ name: `${b.label} (${b.phys}, ${b.inner})`, kind: "integer" as const, value: b.count }));
+      for (const [akey, a] of areasOf.get(space) ?? []) {
+        if (a.measured) props.push({ name: `Area (${akey})`, kind: "area", value: a.mm2 });
+        if (a.unmeasured) props.push({ name: `Boundaries with no area read (${akey})`, kind: "integer", value: a.unmeasured });
+      }
+      addSet(space, "Space boundaries", props);
     }
     for (const id of ids(lib.IFCRELCONNECTSPATHELEMENTS)) {
       const rel = line(id);
@@ -626,6 +681,95 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       for (const k of refs(rel.RelatedObjects)) groupsOf.set(k, [...(groupsOf.get(k) ?? []), gname]);
     }
     const colourMaps = colourMapsOf(api, lib, model);
+
+    // the textures a face set shows (ifcTextures.ts): an IfcIndexedTriangleTextureMap's (u, v) for each triangle, and the
+    // picture its face set's surface style with textures gives (or its own Maps). A picture is made the first time a part
+    // shows it, as a texture of the file; what can't be read is left out and counted.
+    const styledOf = new Map<number, number[]>();
+    for (const id of ids(lib.IFCSTYLEDITEM)) {
+      const si = line(id);
+      const item = ref(si.Item);
+      if (item !== null) styledOf.set(item, [...(styledOf.get(item) ?? []), ...refs(si.Styles)]);
+    }
+    /** the surface textures (IfcSurfaceStyleWithTextures' Textures) a face set's styles hold, through the style assignments */
+    const surfaceTexturesOf = (faceSet: number): number[] => {
+      const out: number[] = [];
+      const visit = (x: number, depth: number): void => {
+        if (depth > 3) return;
+        const cls = className(x);
+        if (cls === "IFCSURFACESTYLEWITHTEXTURES") out.push(...refs(line(x).Textures));
+        else if (cls === "IFCSURFACESTYLE" || cls === "IFCPRESENTATIONSTYLEASSIGNMENT") for (const s of refs(line(x).Styles)) visit(s, depth + 1);
+      };
+      for (const s of styledOf.get(faceSet) ?? []) visit(s, 0);
+      return out;
+    };
+    const textureMaps = new Map<number, { picture: number; uvs: (number[] | null)[] }>();
+    const textureSkips = new Map<string, number>();
+    const skipTexture = (why: string): void => {
+      textureSkips.set(why, (textureSkips.get(why) ?? 0) + 1);
+    };
+    for (const mid of ids(lib.IFCINDEXEDTRIANGLETEXTUREMAP)) {
+      const m = line(mid);
+      const faceSet = ref(m.MappedTo);
+      if (faceSet === null) continue;
+      const coords = ref(m.TexCoords);
+      const pairs: number[][] = (Array.isArray(coords === null ? null : line(coords).TexCoordsList) ? (line(coords as number).TexCoordsList as unknown[]) : []).map((row) =>
+        (Array.isArray(row) ? row : []).map(numberOf).filter((n): n is number => n !== null),
+      );
+      const rows: number[][] = (Array.isArray(m.TexCoordIndex) ? (m.TexCoordIndex as unknown[]) : []).map((row) =>
+        (Array.isArray(row) ? row : []).map((k) => numberOf(k) ?? NaN),
+      );
+      const own = refs(m.Maps);
+      const candidates = own.length ? own : surfaceTexturesOf(faceSet);
+      const picture = candidates.find((t) => /^(DIFFUSE|TEXTURE)$/i.test(text(line(t).Mode)));
+      if (picture === undefined) {
+        skipTexture(candidates.length ? "texture that isn't a diffuse picture" : "texture with no picture");
+        continue;
+      }
+      const uvs = triangleUvs(pairs, rows);
+      if (uvs.every((u) => u === null)) skipTexture("texture with no UV map");
+      textureMaps.set(faceSet, { picture, uvs });
+    }
+    // a picture's file, read once: an IfcImageTexture's file beside the IFC, an IfcBlobTexture's bytes, an IfcPixelTexture's pixels as PNG
+    const pictureRead = (tid: number): PictureRead => {
+      const t = line(tid);
+      const cls = className(tid);
+      if (cls === "IFCIMAGETEXTURE") {
+        const url = text(t.URLReference);
+        const hit = urlNames(url)
+          .map((n) => options.files?.get(n))
+          .find((b) => b !== undefined);
+        return hit === undefined ? { skip: "texture image not in the file" } : pictureOf(hit);
+      }
+      if (cls === "IFCBLOBTEXTURE") {
+        const code = text(t.RasterCode);
+        return pictureOf(code ? binaryBytes(code) : null);
+      }
+      if (cls === "IFCPIXELTEXTURE") {
+        const w = numberOf(t.Width);
+        const h = numberOf(t.Height);
+        const c = numberOf(t.ColourComponents);
+        const pixels = (Array.isArray(t.Pixel) ? t.Pixel : []).map((p) => (p && typeof p === "object" ? (p as { value?: unknown }).value : p));
+        const png = w !== null && h !== null && c !== null ? pixelTexturePng(w, h, c, pixels) : null;
+        return png ? { image: png, mime: "image/png" } : { skip: "pixel texture with no readable pixels" };
+      }
+      return { skip: "texture of a kind Rodeo doesn't read" };
+    };
+    const textures: MeshTexture[] = [];
+    const pictureMade = new Map<number, number | null>();
+    const textureOf = (tid: number): number | null => {
+      if (pictureMade.has(tid)) return pictureMade.get(tid) ?? null;
+      const r = pictureRead(tid);
+      let index: number | null = null;
+      if ("skip" in r) skipTexture(r.skip);
+      else {
+        const name = text(line(tid).URLReference) || `Texture ${textures.length + 1}`;
+        textures.push({ name, image: r.image, mime: r.mime, size: 1 });
+        index = textures.length - 1;
+      }
+      pictureMade.set(tid, index);
+      return index;
+    };
 
     // what each element is made of (IfcRelAssociatesMaterial), read once per material definition: a material, a
     // layer set (through its usage), a constituent or profile set, or an IFC2X3 material list. A layer set keeps its
@@ -762,6 +906,11 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
           const v = api.GetVertexArray(geo.GetVertexData(), geo.GetVertexDataSize());
           const index = api.GetIndexArray(geo.GetIndexData(), geo.GetIndexDataSize());
           if (index.length < 3) continue;
+          // the face set's texture: its picture, and each triangle's (u, v) when the map has the triangle's row
+          const tmap = textureMaps.get(pg.geometryExpressID);
+          const tmapFits = tmap !== undefined && tmap.uvs.length === index.length / 3;
+          if (tmap !== undefined && !tmapFits) skipTexture("texture with no UV map");
+          const picture = tmapFits ? textureOf(tmap.picture) : null;
           const c = pg.color;
           // column-major 4×4, vertices x, y, z then the normal
           const m = pg.flatTransformation;
@@ -779,7 +928,9 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
               const rgb = idx !== undefined && Number.isInteger(idx) && idx >= 1 ? map.colours[idx - 1] : undefined;
               if (rgb) rgba = [rgb[0], rgb[1], rgb[2], map.opacity ?? c.w];
             }
-            const key = rgba.map((n) => Math.round(n * 255)).join(",");
+            const uv = picture !== null && tmapFits ? tmap.uvs[t / 3] : null;
+            const tex = uv ? picture : null;
+            const key = `${rgba.map((n) => Math.round(n * 255)).join(",")}|${tex ?? -1}`;
             let part = byColour.get(key);
             if (!part) {
               part = {
@@ -790,6 +941,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
                 extras: { ifc: extras },
                 ...(rgba[3] < 1 ? { opacity: rgba[3] } : {}),
                 ...(group !== undefined ? { group } : {}),
+                ...(tex !== null ? { texture: tex, uvs: [] } : {}),
               };
               byColour.set(key, part);
               parts.push(part);
@@ -800,6 +952,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
             at(index[t + 2], f);
             if (!flat(f)) {
               part.faces.push(f);
+              if (tex !== null && uv) part.uvs?.push(uv);
               added++;
               produced.add(id);
             }
@@ -943,6 +1096,34 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       });
       // a product read from the file's text has been read after all
       if (unread) unreadLines.delete(product);
+    }
+    // a file that places nothing but declares types with shapes (a type library, or buildingSMART's texture samples, whose
+    // IfcBoilerType has no occurrence): each type's representation maps are drawn once, the types side by side along x,
+    // each followed by a gap a quarter of its width, so the file doesn't open empty. A file that places anything draws only that:
+    // a project's unused types stay out.
+    let typesDrawn = 0;
+    if (!parts.some((p) => p.faces.length)) {
+      let cursor = 0;
+      for (const t of ids(lib.IFCTYPEPRODUCT, true)) {
+        const maps = refs(line(t).RepresentationMaps);
+        if (!maps.length) continue;
+        const from = parts.length;
+        const cls = api.GetNameFromTypeCode(api.GetLineType(model, t));
+        let added = 0;
+        for (const m of maps) added += addParts(t, cls, api.GetFlatMesh(model, m).geometries, line(t));
+        if (!added) continue;
+        typesDrawn++;
+        // web-ifc's x is the file's x: shift the type's parts so its left edge is at the cursor
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (const p of parts.slice(from)) for (const f of p.faces) for (let k = 0; k < f.length; k += 3) {
+          lo = Math.min(lo, f[k]);
+          hi = Math.max(hi, f[k]);
+        }
+        const dx = cursor - lo;
+        for (const p of parts.slice(from)) for (const f of p.faces) for (let k = 0; k < f.length; k += 3) f[k] += dx;
+        cursor += (hi - lo) * 1.25;
+      }
     }
     // products with a representation that web-ifc gives no mesh for (a wall with only a bounding box or a 2D annotation, a
     // clipping result it can't mesh): their geometry is left out, so each class is counted in `skipped`. A product with no
@@ -1265,6 +1446,8 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     // what was left out: the spaces with no geometry, the openings, the grid lines that span nothing, and the curves the reader gave up on
     const skipped: Record<string, number> = {};
     if (unreadLines.size) skipped["line whose attributes web-ifc can't read"] = unreadLines.size;
+    for (const [why, n] of boundarySkips) skipped[why] = n;
+    for (const [why, n] of textureSkips) skipped[why] = (skipped[why] ?? 0) + n;
     if (tinsWithout) skipped["triangulated terrain with no placed product"] = tinsWithout;
     if (alignmentsSkipped) skipped["alignment segment of a kind Rodeo doesn't draw"] = alignmentsSkipped;
     if (verticalSkipped) skipped["alignment vertical segment of a kind Rodeo doesn't draw"] = verticalSkipped;
@@ -1276,6 +1459,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     for (const [why, n] of noBody) skipped[why] = n;
     // arcs of an indexed polyline are drawn as chords: drawn, so said, not left out
     const warnings: string[] = [];
+    if (typesDrawn) warnings.push(`the file places none of its types, so ${typesDrawn === 1 ? "its type's shape is" : `each of its ${typesDrawn} types' shapes is`} drawn once, in a row`);
     if (holedFills) warnings.push(`${holedFills} annotation fill ${holedFills === 1 ? "area has" : "areas have"} inner boundaries drawn as outlines, not cut out`);
     for (const [why, n] of Object.entries(curves.skipped)) {
       if (why === CHORDS) warnings.push(`${n} indexed ${n === 1 ? "polyline's" : "polylines'"} arc segments drawn as straight chords`);
@@ -1355,6 +1539,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       ...(warnings.length ? { warnings } : {}),
       ...(Object.keys(georef).length ? { georeference: georef } : {}),
       ...(alignments.length ? { alignments } : {}),
+      ...(textures.length ? { textures } : {}),
     };
   } finally {
     api.CloseModel(model);

@@ -15,6 +15,8 @@ import type { MeshFile } from "./mesh.ts";
 import { ifcUnit, parseIfc, type IfcExtras, type IfcReader } from "./ifc.ts";
 import type { MeshPart } from "./mesh.ts";
 import { zipFiles } from "../export/zip.ts";
+import { encodePng } from "./ifcTextures.ts";
+import { inflate } from "../export/flate.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -89,6 +91,40 @@ END-ISO-10303-21;
 }
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
+
+/** The pixels of a PNG written with no filters (as encodePng writes them), per row from the top: [r, g, b, a] per pixel. */
+function pngRows(png: Uint8Array): number[][][] | null {
+  const v = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  const width = v.getUint32(16);
+  const height = v.getUint32(20);
+  const idat: Uint8Array[] = [];
+  for (let at = 8; at + 8 <= png.length; ) {
+    const len = v.getUint32(at);
+    const type = String.fromCharCode(...png.subarray(at + 4, at + 8));
+    if (type === "IDAT") idat.push(png.subarray(at + 8, at + 8 + len));
+    at += 12 + len;
+  }
+  const total = idat.reduce((n, b) => n + b.length, 0);
+  const z = new Uint8Array(total);
+  let p = 0;
+  for (const b of idat) {
+    z.set(b, p);
+    p += b.length;
+  }
+  const raw = inflate(z);
+  const channels = raw.length / height === width * 4 + 1 ? 4 : 3;
+  const rows: number[][][] = [];
+  for (let y = 0; y < height; y++) {
+    if (raw[y * (width * channels + 1)] !== 0) return null;
+    const row: number[][] = [];
+    for (let x = 0; x < width; x++) {
+      const at = y * (width * channels + 1) + 1 + x * channels;
+      row.push(channels === 4 ? [raw[at], raw[at + 1], raw[at + 2], raw[at + 3]] : [raw[at], raw[at + 1], raw[at + 2], 255]);
+    }
+    rows.push(row);
+  }
+  return rows;
+}
 
 async function main(): Promise<void> {
   // web-ifc under Node: its own API, initialised as its module does by default (ifcReader() fetches its WebAssembly in a page)
@@ -540,8 +576,11 @@ ${room.lines}#106=IFCSPACE('GSP',$,'Room B',$,$,#103,#${room.shape},$,.ELEMENT.,
     // space boundaries and path connections: Object Info data on the space and the elements, nothing drawn for them
     const part = (name: string) => m.parts.find((p) => p.name === name);
     const info = (name: string): IfcExtras | undefined => (part(name)?.extras as { ifc?: IfcExtras } | undefined)?.ifc;
+    // a space lists its boundaries by the element each bounds, physical or virtual and internal or external, with how many of each
+    // (the scene's boundaries have no ConnectionGeometry, so no area is read: each kind says so)
     const sb = info("Room B")?.psets["Space boundaries"] ?? [];
-    check(sb.length === 1 && sb[0].value === "Wall B (physical)", `a space lists its physical boundary by the element it bounds, and its virtual boundary with no element is left out (${JSON.stringify(sb)})`);
+    check(sb.some((x) => x.name === "Wall B (physical, internal)" && x.kind === "integer" && x.value === 1) && sb.some((x) => x.name === "no element (virtual, internal)" && x.value === 1), `a space counts its boundaries by element and kind, a virtual boundary with no element as "no element" (${JSON.stringify(sb.map((x) => `${x.name}=${x.value}`))})`);
+    check(sb.some((x) => x.name === "Boundaries with no area read (physical, internal)" && x.value === 1), "a boundary whose surface is not given says so, and no area is made up");
     const wb = info("Wall B")?.psets["Space boundaries"] ?? [];
     check(wb.length === 1 && wb[0].value === "Room B (physical)", `a wall lists the space its boundary bounds (${JSON.stringify(wb)})`);
     const pcB = info("Wall B")?.psets["Path connections"] ?? [];
@@ -758,6 +797,119 @@ END-ISO-10303-21;
       refused = String(err);
     }
     check(/IFC2X2_FINAL/.test(refused) && /web-ifc doesn't read/.test(refused), `an IFC 2x2 file is refused by its schema name (${refused.replace("Error: ", "")})`);
+  }
+
+  // ---- textures: a picture on a face set's triangles, built here, and the public texture samples ----------
+  {
+    // a 2 × 2 PNG, and the pixel texture's 2 × 2 ARGB pixels (rows from the bottom: the top row is the last two)
+    const png22 = encodePng(2, 2, 3, new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]));
+    const hex = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+    // a triangulated face set of two triangles over a unit square, styled with a texture (IFC4 writes these as the spec's samples do)
+    const square = `#100=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(1000.,0.,0.),(0.,1000.,0.),(1000.,1000.,0.)));
+#101=IFCTRIANGULATEDFACESET(#100,$,.F.,((1,2,3),(2,4,3)),$);
+#103=IFCSURFACESTYLE($,.BOTH.,(#105,#106));
+#105=IFCSURFACESTYLERENDERING(#107,$,$,$,$,$,$,$,.NOTDEFINED.);
+#107=IFCCOLOURRGB($,1.,1.,1.);
+#109=IFCTEXTUREVERTEXLIST(((0.,0.),(1.,0.),(0.,1.),(1.,1.)));
+#110=IFCINDEXEDTRIANGLETEXTUREMAP($,#101,#109,((1,2,3),(2,4,3)));
+#111=IFCSHAPEREPRESENTATION(#7,'Body','Tessellation',(#101));
+#112=IFCPRODUCTDEFINITIONSHAPE($,$,(#111));
+#113=IFCBUILDINGELEMENTPROXY('0000000000000000000001',$,'Textured panel',$,$,#9,#112,$,$);
+#114=IFCRELCONTAINEDINSPATIALSTRUCTURE('0000000000000000000002',$,$,$,(#113),#12);
+#115=IFCSTYLEDITEM(#101,(#103),$);`;
+    const styleWith = (texture: string): string => `#106=IFCSURFACESTYLEWITHTEXTURES((#108));
+#108=${texture};`;
+    const withTexture = (texture: string): string => `${square}
+${styleWith(texture)}`;
+    const blobText = `IFCBLOBTEXTURE(.T.,.T.,'DIFFUSE',$,$,'PNG',"0${hex(png22)}")`;
+    const blob = readScene(sceneText(withTexture(blobText)));
+    const bp = blob.parts.find((p) => p.texture !== undefined);
+    check(blob.parts.length === 1 && bp?.faces.length === 2 && blob.textures?.length === 1 && blob.textures[0].mime === "image/png", `an IfcBlobTexture PNG on two triangles comes in as one textured part of 2 faces (${blob.parts.length} parts, ${bp?.faces.length} faces, ${blob.textures?.[0]?.mime})`);
+    const img = blob.textures?.[0]?.image;
+    check(!!img && img.length === png22.length && img.every((b, i) => b === png22[i]), "the blob's PNG bytes come in unchanged as the picture");
+    const uvs = bp?.uvs ?? [];
+    check(uvs.length === 2 && uvs[0].join(",") === "0,0,1,0,0,1" && uvs[1].join(",") === "1,0,1,1,0,1", `each triangle's (u, v) at its corners come from its TexCoordIndex row (${JSON.stringify(uvs)})`);
+
+    // an IfcImageTexture: a file beside the IFC, found in the zip that holds the IFC; without it, the picture is said to be missing
+    const imageText = `IFCIMAGETEXTURE(.T.,.T.,'DIFFUSE',$,$,'./tex/wood.png')`;
+    const ifcOnly = readScene(sceneText(withTexture(imageText)));
+    check(ifcOnly.parts.every((p) => p.texture === undefined) && ifcOnly.skipped["texture image not in the file"] === 1, `an image texture with no file beside the IFC is drawn plain and said so (${JSON.stringify(ifcOnly.skipped)})`);
+    const zipped = parseIfc(zipFiles([["m.ifc", enc(sceneText(withTexture(imageText)))], ["tex/wood.png", png22]]), reader);
+    check(zipped.parts.some((p) => p.texture === 0 && p.uvs?.length === 2) && zipped.textures?.[0]?.name === "./tex/wood.png", `an image texture finds its file in the zip by its relative URL, and its part is textured (${zipped.textures?.[0]?.name})`);
+
+    // an IfcPixelTexture: its pixels (ARGB, rows from the bottom) come out as PNG; the decoded corners are what the samples' own PNG shows
+    const pixelText = `IFCPIXELTEXTURE(.T.,.T.,'DIFFUSE',$,$,2,2,4,('0FF0000FF','0FF00FF00','0FFFF0000','0FF000000'))`;
+    const pixels = readScene(sceneText(withTexture(pixelText)));
+    const pp = pixels.textures?.[0];
+    check(pp?.mime === "image/png" && pixels.parts.some((p) => p.texture === 0), `a pixel texture comes in as a PNG and textures its part (${pp?.mime})`);
+    const rows = pp ? pngRows(pp.image) : null;
+    // IFC's first row is the bottom: the pixels 0xFF0000FF (blue) and 0xFF00FF00 (green) are the picture's bottom row
+    check(rows !== null && rows[1][0].join(",") === "0,0,255,255" && rows[1][1].join(",") === "0,255,0,255" && rows[0][0].join(",") === "255,0,0,255" && rows[0][1].join(",") === "0,0,0,255", `a pixel texture's rows run from the bottom and its ARGB pixels read as RGBA (${JSON.stringify(rows)})`);
+    const pixelBad = readScene(sceneText(withTexture(`IFCPIXELTEXTURE(.T.,.T.,'DIFFUSE',$,$,2,2,4,('0FF0000FF'))`)));
+    check(pixelBad.parts.every((p) => p.texture === undefined) && (pixelBad.skipped["pixel texture with no readable pixels"] ?? 0) === 1, "a pixel texture with the wrong number of pixels is drawn plain and said so");
+
+    // a file that places nothing but declares types with shapes: each type is drawn once, side by side, and the file says so
+    const typeOnly = (a: number, b: number): string => `#200=IFCRECTANGLEPROFILEDEF(.AREA.,$,#51,${a},${a});
+#201=IFCEXTRUDEDAREASOLID(#200,#17,#16,500.);
+#202=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#201));
+#203=IFCREPRESENTATIONMAP(#17,#202);
+#204=IFCFURNITURETYPE('0000000000000000000010',$,'Crate',$,$,$,(#203),$,$,$,.NOTDEFINED.);
+#210=IFCRECTANGLEPROFILEDEF(.AREA.,$,#51,${b},${b});
+#211=IFCEXTRUDEDAREASOLID(#210,#17,#16,500.);
+#212=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#211));
+#213=IFCREPRESENTATIONMAP(#17,#212);
+#214=IFCFURNITURETYPE('0000000000000000000011',$,'Box',$,$,$,(#213),$,$,$,.NOTDEFINED.);
+#215=IFCRELDECLARES('0000000000000000000012',$,$,$,#1,(#204,#214));`;
+    const types = readScene(sceneText(typeOnly(1000, 400)));
+    const xs = (name: string): number[] => (types.parts.filter((p) => p.name === name).flatMap((p) => p.faces.flatMap((f) => [f[0], f[3], f[6]])));
+    const crate = xs("Crate");
+    const box = xs("Box");
+    const span = (v: number[]): [number, number] => [Math.min(...v), Math.max(...v)];
+    check(
+      crate.length > 0 && box.length > 0 && near(span(crate)[1] - span(crate)[0], 1) && near(span(box)[0] - span(crate)[1], 0.25) && near(span(box)[1] - span(box)[0], 0.4),
+      `a file of two types and no occurrence draws each type once, side by side with a gap a quarter of the first's width (crate ${span(crate)}, box ${span(box)}, metres)`,
+    );
+    check(types.parts.every((p) => (p.extras as { ifc?: IfcExtras }).ifc?.type === "IfcFurnitureType") && (types.warnings ?? []).some((w) => /places none of its types/.test(w)), `the types' parts carry their class and the file says its types are drawn unplaced (${JSON.stringify(types.warnings)})`);
+    const placedToo = readScene(sceneText(`${typeOnly(1000, 400)}\n${square}`));
+    check(!placedToo.parts.some((p) => p.name === "Crate" || p.name === "Box") && !(placedToo.warnings ?? []).some((w) => /places none/.test(w)), "a file that places anything leaves its unplaced types out");
+
+    // the public samples: the buildingSMART tessellation examples show their texture on a type, which a building has no
+    // occurrence of, so the check places one occurrence of the type's shape in the file's text (only that line is added)
+    const withOccurrence = (src: string): string => {
+      const map = /#(\d+)\s*=\s*IFCREPRESENTATIONMAP\(/.exec(src);
+      const ctx = /#(\d+)\s*=\s*IFCGEOMETRICREPRESENTATIONCONTEXT\(\s*'3D'/.exec(src) ?? /#(\d+)\s*=\s*IFCGEOMETRICREPRESENTATIONCONTEXT\(\$,'Model'/.exec(src);
+      if (!map || !ctx) throw new Error("no representation map or context to place");
+      const extra = `#9001=IFCCARTESIANPOINT((0.,0.,0.));
+#9002=IFCAXIS2PLACEMENT3D(#9001,$,$);
+#9003=IFCLOCALPLACEMENT($,#9002);
+#9004=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#9001,$,$);
+#9005=IFCMAPPEDITEM(#${map[1]},#9004);
+#9006=IFCSHAPEREPRESENTATION(#${ctx[1]},'Body','MappedRepresentation',(#9005));
+#9007=IFCPRODUCTDEFINITIONSHAPE($,$,(#9006));
+#9008=IFCBUILDINGELEMENTPROXY('0000000000000000000003',$,'Occurrence of the sample type',$,$,#9003,#9007,$,$);
+`;
+      const at = src.lastIndexOf("ENDSEC;");
+      return src.slice(0, at) + extra + src.slice(at);
+    };
+    const samples = process.env.IFC_SAMPLES;
+    if (samples) {
+      const folder = (rel: string): string => join(samples, "IFC4", "textures", rel);
+      const spec = parseIfc(enc(withOccurrence(readFileSync(folder("spec-ifc4x3-add2/tessellation-with-image-texture.ifc"), "utf8"))), reader, { files: new Map([["texture.png", new Uint8Array(readFileSync(folder("spec-ifc4x3-add2/texture.png")))]]) });
+      const sp = spec.parts.find((p) => p.texture !== undefined);
+      const spUv = sp?.uvs?.[0] ?? [];
+      check(spec.textures?.length === 1 && spec.textures[0].name === "texture.png" && sp?.faces.length === 64 && near(spUv[0], 0.5) && near(spUv[1], 0.5) && near(spUv[2], 0.961939766255643) && near(spUv[4], 1), `tessellation-with-image-texture (IFC4X3_ADD2, with a placed occurrence): its texture.png beside it is read, and its 64 faces take the map's (u, v) (${spec.textures?.length} picture, ${sp?.faces.length} faces)`);
+      const std = parseIfc(enc(withOccurrence(readFileSync(folder("std-ifc4-add2tc1/tessellation-with-image-texture.ifc"), "utf8"))), reader);
+      check(std.skipped["texture image not in the file"] === 1 && std.parts.every((p) => p.texture === undefined), "the IFC4 ADD2 TC1 image-texture sample, whose texture.png is not in its folder, is drawn plain and said so");
+      const blobFile = parseIfc(enc(withOccurrence(readFileSync(folder("std-ifc4-add2tc1-blob/tessellation-with-blob-texture.ifc"), "utf8"))), reader);
+      const bfp = blobFile.textures?.[0]?.image;
+      check(blobFile.textures?.length === 1 && blobFile.textures[0].mime === "image/png" && !!bfp && bfp[0] === 0x89 && bfp[1] === 0x50 && blobFile.parts.some((p) => p.texture === 0 && p.faces.length === 64), `tessellation-with-blob-texture: its IfcBlobTexture's PNG comes in and textures 64 faces (${blobFile.textures?.[0]?.mime})`);
+      const bareBlob = parseIfc(new Uint8Array(readFileSync(folder("std-ifc4-add2tc1-blob/tessellation-with-blob-texture.ifc"))), reader);
+      check(bareBlob.parts.some((p) => p.texture === 0 && p.faces.length === 64) && (bareBlob.warnings ?? []).some((w) => /places none/.test(w)), `tessellation-with-blob-texture as it is (its IfcBoilerType placed nowhere): the type is drawn once, textured (${bareBlob.parts.length} parts)`);
+      const pixelFile = parseIfc(enc(withOccurrence(readFileSync(folder("std-ifc4-add2tc1-pixel/tessellation-with-pixel-texture.ifc"), "utf8"))), reader);
+      const pr = pixelFile.textures?.[0] ? pngRows(pixelFile.textures[0].image) : null;
+      // the pixel sample's first value is 0xFF000000 (black), its bottom-left pixel, and its last 0xFFC0C0C0 (light grey) is the top-right one
+      check(pixelFile.parts.some((p) => p.texture === 0) && pr !== null && pr[255][0].join(",") === "0,0,0,255" && pr[0][255].join(",") === "192,192,192,255", `tessellation-with-pixel-texture: its 256 × 256 pixels come out as PNG, black at the bottom left and light grey at the top right (${pr?.[255][0]}, ${pr?.[0][255]})`);
+    }
   }
 
   // ---- public files, when a folder is named -------------------------------

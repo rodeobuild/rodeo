@@ -30,6 +30,7 @@ import type { Mesh3D, ObjectRecord, VwxDocument } from "../core/types.ts";
 import { addSpace } from "../app/space/make.ts";
 import { F } from "../app/space/model.ts";
 import { parseIfc } from "../import/ifc.ts";
+import { encodePng } from "../import/ifcTextures.ts";
 import { exportIfc, IFC_DEFAULT, IFC_VERSIONS, type IfcVersion, ifcGuid } from "./ifc.ts";
 
 let failures = 0;
@@ -66,6 +67,10 @@ const ATTRIBUTES: Record<string, readonly [number, number, number]> = {
   IFCCOLOURRGB: [4, 4, 4],
   IFCSURFACESTYLE: [3, 3, 3],
   IFCSURFACESTYLESHADING: [0, 2, 2],
+  IFCBLOBTEXTURE: [0, 7, 7],
+  IFCSURFACESTYLEWITHTEXTURES: [0, 1, 1],
+  IFCTEXTUREVERTEXLIST: [0, 1, 1],
+  IFCINDEXEDTRIANGLETEXTUREMAP: [0, 4, 4],
   IFCSURFACESTYLERENDERING: [9, 0, 0],
   IFCPRESENTATIONSTYLEASSIGNMENT: [1, 0, 0],
   IFCSTYLEDITEM: [3, 3, 3],
@@ -263,11 +268,19 @@ const recordsOf = new Map<string, ObjectRecord[]>([
 ]);
 
 // the session's own answers, except for the meshes and records it can't make on a blank drawing
+// a picture texture on a box: a 2 × 2 PNG the drawing keeps as a texture resource (its index 9001, a number no resource has)
+const picture = encodePng(2, 2, 3, new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]));
+const pictureIndex = 9001;
+const texturedBox = box(0, 2000, 0, 1000, 2100, 1000);
+const texturedUvs = Float32Array.from({ length: (texturedBox.length / 9) * 6 }, (_, i) => [0, 0, 1, 0, 0, 1][i % 6]);
+meshes.push({ ...mesh(ground, "textured-panel", texturedBox), color: "#8a6a4a", texture: pictureIndex, uvs: texturedUvs });
+
 const doc = new Proxy(s.doc, {
   get(target, key) {
     // the 3D view's meshes of the rooms (made by the session) with the objects' own
     if (key === "model3d") return () => [...meshes, ...target.model3d()];
     if (key === "records") return (id: string) => recordsOf.get(id) ?? target.records(id);
+    if (key === "resources") return () => [...target.resources(), { index: pictureIndex, kind: "texture", name: "Picture", folder: "", preview: null, previewMime: "", image: picture, imageMime: "image/png" }];
     // the slab is a slab of 200 mm in a style of its own, so it has a build-up for its type and a layer set
     if (key === "slab") return (id: string) => (id === slab ? { thickness: 200, style: "Floor 200" } : target.slab(id));
     const v = Reflect.get(target, key, target);
@@ -661,11 +674,22 @@ for (const version of IFC_VERSIONS) {
   check(spaces.length > 0 && (mf.hiddenTags ?? []).includes("IfcSpace"), `the spaces read back on a hidden IfcSpace class (${spaces.length} parts; hidden ${(mf.hiddenTags ?? []).join(", ") || "none"})`);
   const parts = mf.parts.filter((p) => p.tag !== "IfcSpace");
   const faces = parts.reduce((n, p) => n + p.faces.length, 0);
+  // the textured box (12 triangles) is a part of its own, with the picture as a texture: IFC4 and IFC4X3 only
+  const textured = parts.filter((p) => p.texture !== undefined);
+  const tp = textured[0];
+  if (version === "2x3") {
+    check(textured.length === 0, "IFC2X3 writes the textured box in its colour (it has no texture map)");
+  } else {
+    const uv = tp?.uvs?.[0] ?? [];
+    check(textured.length === 1 && tp?.faces.length === 12 && tp.uvs?.length === 12 && mf.textures?.length === 1 && mf.textures[0].mime === "image/png", `${version}: the textured box reads back as one part of 12 faces with its picture (${textured.length} textured, ${tp?.faces.length} faces, ${mf.textures?.[0]?.mime})`);
+    check(!!mf.textures?.[0] && mf.textures[0].image.length === picture.length && mf.textures[0].image.every((b, i) => b === picture[i]), `${version}: the picture's PNG bytes are written as the blob's, unchanged`);
+    check(uv.length === 6 && [0, 0, 1, 0, 0, 1].every((x, i) => Math.abs(uv[i] - x) < 1e-3), `${version}: each face's (u, v) at its corners read back as written (${uv.join(",")})`);
+  }
   const tinted = parts.every((p) => !!p.color && Math.abs(p.color.r - 0x8a / 255) < 1e-3 && Math.abs(p.color.g - 0x6a / 255) < 1e-3 && Math.abs(p.color.b - 0x4a / 255) < 1e-3);
   const onUpper = parts.filter((p) => p.group === "Upper").length;
-  check(parts.length === 11 && faces === 11 * 12, `Rodeo reads ${parts.length} parts with ${faces} triangles (11 boxes of 12)`);
+  check(parts.length === 12 && faces === 12 * 12, `Rodeo reads ${parts.length} parts with ${faces} triangles (11 boxes and the textured one, 12 each)`);
   check(tinted, "every part keeps the 3D view's colour (#8a6a4a)");
-  check(onUpper === 4 && parts.length - onUpper === 7, `parts by storey: 4 on Upper (door, panel, window, beam), 7 on Design Layer-1 (${onUpper} on Upper)`);
+  check(onUpper === 4 && parts.length - onUpper === 8, `parts by storey: 4 on Upper (door, panel, window, beam), 8 on Design Layer-1 (${onUpper} on Upper)`);
 }
 
 if (failures > 0) {

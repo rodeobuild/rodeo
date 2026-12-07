@@ -397,10 +397,10 @@ Checked without the program by: IfcOpenShell's validate; the buildingSMART valid
 | IFC 2x | IFC2X_FINAL | 2000 | 🟡 | ⬜ |  | four public files (ArchiCAD 7, ADT 2005 and 2006, Allplan) open; web-ifc warns on two, and no second reader opens 2x to compare |
 | IFC 2x2 | IFC2X2_FINAL | 2003 | ⬜ | ⬜ |  | refused by name: web-ifc has no 2x2 schema (two public Revit files tried) |
 | IFC 2x3 TC1 | IFC2X3 | 2007 | ✅ | ✅ | `2x3` | meshes go as face-based surface models, which this schema has |
-| IFC 4 ADD2 TC1 | IFC4 | 2017 | ✅ | ✅ | `4` (default) |  |
+| IFC 4 ADD2 TC1 | IFC4 | 2017 | ✅ | ✅ | `4` (default) | textures read (in the file, or beside it in an IFC-ZIP) and written as pictures in the file |
 | IFC 4.1 | IFC4X1 | 2018 | 🟡 | ⬜ |  | withdrawn; 6 public files read through web-ifc; alignments aren't meshed |
 | IFC 4.2 | IFC4X2 | 2019 | 🟡 | ⬜ |  | withdrawn; 5 of 6 public files read through web-ifc; one web-ifc refuses |
-| IFC 4.3 ADD2 | IFC4X3_ADD2 | 2024 | ✅ | ✅ | `4x3` | bridges and roads read; alignments and TIN terrain aren't meshed |
+| IFC 4.3 ADD2 | IFC4X3_ADD2 | 2024 | ✅ | ✅ | `4x3` | bridges and roads read; alignments and TIN terrain aren't meshed; textures read and written as in IFC 4 |
 
 ### STEP (.stp, .step)
 

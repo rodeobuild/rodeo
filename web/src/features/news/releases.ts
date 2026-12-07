@@ -91,6 +91,7 @@ export const RELEASES: readonly Release[] = [
 - PDF import brings stencil pictures in their colour, form fields' values, and simplified Chinese text.
 - ACIS files (.sat and .sab) open on their own, each body meshed and coloured as the file colours it: File > Import > Import ACIS…, File > Open or a drop.
 - EMF+ metafiles (from Office and GDI+ programs) bring their text, curves, PNG and JPEG pictures and clips, and a metafile whose plain records draw nothing is drawn from its EMF+ records. Export EMF writes JPEG pictures and turned pictures.
+- IFC files bring their textures, and Export IFC 4 and 4.3 writes them; a space's boundaries in Object Info are counted by kind with their areas, and a file of types placed nowhere shows each type.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.

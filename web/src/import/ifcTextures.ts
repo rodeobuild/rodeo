@@ -1,0 +1,132 @@
+// IFC textures, read for the parts of a face set that shows one. An IfcIndexedTriangleTextureMap gives each triangle of
+// a triangulated face set its (u, v) at each corner: its TexCoordIndex (1-based, one row a triangle) picks the pairs of
+// an IfcTextureVertexList. The picture is the texture in the map's Maps, else the one in the face set's surface style
+// with textures (IfcSurfaceStyleWithTextures): an IfcImageTexture (a file beside the IFC, by its URL), an IfcBlobTexture
+// (a PNG or JPEG file as hex text inside the IFC) or an IfcPixelTexture (its pixels, ARGB or RGB, rows from the bottom).
+// Pixel textures are written as PNG here, so every picture the reader gives is PNG or JPEG. Pure functions over the
+// values web-ifc gives, so the check runs them under Node. See the ledger page docs/formats/ifc.md.
+
+import { deflate } from "../export/flate.ts";
+import { crc32 } from "../core/bytes.ts";
+import { imageMime } from "./mesh.ts";
+import type { MeshTexture } from "./mesh.ts";
+
+/**
+ * The bytes of an IFC binary value (IfcBinary) written as text: one hex digit for the number of unused bits in the
+ * last byte, then the hex digits, two a byte. A value that is not hex text gives null.
+ */
+export function binaryBytes(text: string): Uint8Array | null {
+  if (!/^[0-7][0-9A-Fa-f]*$/.test(text)) return null;
+  const hex = text.slice(1);
+  const out = new Uint8Array(Math.floor(hex.length / 2));
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+  return out;
+}
+
+/** A PNG file of `width` × `height` pixels, `channels` (3 RGB or 4 RGBA) bytes each, rows top down, 8 bits a channel. */
+export function encodePng(width: number, height: number, channels: 3 | 4, pixels: Uint8Array): Uint8Array {
+  const row = width * channels;
+  const raw = new Uint8Array((row + 1) * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * (row + 1)] = 0; // filter: none
+    raw.set(pixels.subarray(y * row, (y + 1) * row), y * (row + 1) + 1);
+  }
+  const chunk = (type: string, data: Uint8Array): Uint8Array => {
+    const out = new Uint8Array(12 + data.length);
+    const v = new DataView(out.buffer);
+    v.setUint32(0, data.length);
+    for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+    out.set(data, 8);
+    v.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+    return out;
+  };
+  const header = new Uint8Array(13);
+  const hv = new DataView(header.buffer);
+  hv.setUint32(0, width);
+  hv.setUint32(4, height);
+  header[8] = 8; // bit depth
+  header[9] = channels === 4 ? 6 : 2; // colour type: RGBA or RGB
+  const parts = [
+    new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflate(raw)),
+    chunk("IEND", new Uint8Array(0)),
+  ];
+  const size = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/**
+ * An IfcPixelTexture's pixels as a PNG: `pixels` are the pixel values as IFC binary text (one per pixel, `components`
+ * bytes each, ARGB when there are four, RGB when three), in rows from the bottom of the picture up. Null when a pixel
+ * is not binary text or the count is not width × height.
+ */
+export function pixelTexturePng(width: number, height: number, components: number, pixels: readonly unknown[]): Uint8Array | null {
+  if (components !== 3 && components !== 4) return null;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) return null;
+  if (pixels.length !== width * height) return null;
+  const out = new Uint8Array(width * height * components);
+  for (let y = 0; y < height; y++) {
+    // IFC's first row is the bottom one
+    const srcRow = height - 1 - y;
+    for (let x = 0; x < width; x++) {
+      const text = pixels[srcRow * width + x];
+      const bytes = typeof text === "string" ? binaryBytes(text) : null;
+      if (!bytes || bytes.length < components) return null;
+      const at = (y * width + x) * components;
+      if (components === 4) {
+        // ARGB in the file, RGBA in the picture
+        out[at] = bytes[1];
+        out[at + 1] = bytes[2];
+        out[at + 2] = bytes[3];
+        out[at + 3] = bytes[0];
+      } else {
+        out[at] = bytes[0];
+        out[at + 1] = bytes[1];
+        out[at + 2] = bytes[2];
+      }
+    }
+  }
+  return encodePng(width, height, components, out);
+}
+
+/**
+ * Each row of a map's TexCoordIndex as the (u, v) of its three corners, six numbers (IFC's 1-based indexes into the
+ * texture vertex list's pairs). A row whose index names no pair gives null, and that triangle is drawn plain.
+ */
+export function triangleUvs(pairs: readonly (readonly number[])[], rows: readonly (readonly number[])[]): (number[] | null)[] {
+  return rows.map((row) => {
+    if (row.length !== 3) return null;
+    const out: number[] = [];
+    for (const k of row) {
+      const pair = Number.isInteger(k) && k >= 1 ? pairs[k - 1] : undefined;
+      if (!pair || pair.length < 2 || !Number.isFinite(pair[0]) || !Number.isFinite(pair[1])) return null;
+      out.push(pair[0], pair[1]);
+    }
+    return out;
+  });
+}
+
+/** The picture of one texture entity as the reader takes it, or the reason it is left out. */
+export type PictureRead = { image: Uint8Array; mime: MeshTexture["mime"] } | { skip: string };
+
+/** The file names an image texture's URL may name (the path as written, its last part), lower case, for a lookup. */
+export function urlNames(url: string): string[] {
+  const clean = url.replace(/\\/g, "/").replace(/^\.\//, "");
+  const last = clean.slice(clean.lastIndexOf("/") + 1);
+  return [...new Set([clean.toLowerCase(), last.toLowerCase()])];
+}
+
+/** A picture from the bytes a texture carries (a blob's raster or an image file), when it is PNG or JPEG. */
+export function pictureOf(bytes: Uint8Array | null): PictureRead {
+  if (!bytes || !bytes.length) return { skip: "texture image not in the file" };
+  const mime = imageMime(bytes);
+  if (mime !== "image/png" && mime !== "image/jpeg") return { skip: "texture image not in PNG or JPEG" };
+  return { image: bytes, mime };
+}

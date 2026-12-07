@@ -7,6 +7,9 @@
 // its storey's placement. Its records go with it as property sets, named as the record (a plug-in's
 // parameters as the plug-in): one single value per named field, text as IfcLabel, yes or no as
 // IfcBoolean, any number as IfcReal, units left out. Materials and openings are not carried over.
+// A piece that shows a picture (a PNG or JPEG texture of the drawing, with its (u, v) on each face) is
+// written as a triangulated face set with an IfcIndexedTriangleTextureMap over it and its picture as an
+// IfcBlobTexture in its surface style with textures; IFC4 and IFC4X3 only, as IFC2X3 has no texture map.
 // A Space object is an IfcSpace, aggregated under its storey (a spatial element, not contained in it):
 // its body is its 3D volume when that is shown, else a prism of its boundary from its floor up by its
 // height; its Pset_SpaceCommon, Qto_SpaceBaseQuantities (m², m³, mm) and Pset_SpaceCoveringRequirements
@@ -35,6 +38,13 @@ export const IFC_VERSIONS = ["2x3", "4", "4x3"] as const;
 export type IfcVersion = (typeof IFC_VERSIONS)[number];
 /** The version written when none is asked for. */
 export const IFC_DEFAULT: IfcVersion = "4";
+
+/** The format of a picture's bytes as IFC names it (an IfcBlobTexture's RasterFormat), or null for any other image. */
+function pictureFormat(bytes: Uint8Array): "PNG" | "JPEG" | null {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "PNG";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "JPEG";
+  return null;
+}
 
 /** The FILE_SCHEMA name of each version. */
 const SCHEMA_NAME: Record<IfcVersion, string> = { "2x3": "IFC2X3", "4": "IFC4", "4x3": "IFC4X3_ADD2" };
@@ -234,6 +244,88 @@ export function exportIfcParts(
     }
     return s;
   };
+  // the pictures the textured pieces show: each texture of the drawing with a PNG or JPEG image. IFC2X3 has no texture
+  // map, so its pieces are written in their colour only.
+  const pictures = new Map<number, { bytes: Uint8Array; format: "PNG" | "JPEG" }>();
+  if (!is2x3) {
+    for (const r of doc.resources()) {
+      const format = r.kind === "texture" && r.image ? pictureFormat(r.image) : null;
+      if (r.image && format) pictures.set(r.index, { bytes: r.image, format });
+    }
+  }
+  // a picture's blob, written once per picture and repeat setting, and each surface style with textures (one per
+  // colour, opacity, picture and repeat setting)
+  const blobs = new Map<string, string>();
+  const texturedStyles = new Map<string, string>();
+  const texturedStyleOf = (m: Mesh3D, picture: { bytes: Uint8Array; format: "PNG" | "JPEG" }): { style: string; blob: string } => {
+    // a picture that does not repeat across (u) or up (v) is clamped at its edges, as the 3D view shows it
+    const repeatS = m.textureClamp?.u ? ".F." : ".T.";
+    const repeatT = m.textureClamp?.v ? ".F." : ".T.";
+    const key = `${m.color}/${m.opacity}/${m.texture}/${repeatS}${repeatT}`;
+    const blobKey = `${m.texture}/${repeatS}${repeatT}`;
+    let blob = blobs.get(blobKey);
+    if (!blob) {
+      // IfcBinary text: a hex digit for the unused bits of the last byte (none), then the bytes as hex
+      const hex = Array.from(picture.bytes, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+      blob = add(`IFCBLOBTEXTURE(${repeatS},${repeatT},'DIFFUSE',$,$,'${picture.format}',"0${hex}")`);
+      blobs.set(blobKey, blob);
+    }
+    let style = texturedStyles.get(key);
+    if (!style) {
+      const n = parseInt(m.color.replace("#", "").slice(0, 6), 16) || 0;
+      const rgb = add(`IFCCOLOURRGB($,${real(((n >> 16) & 255) / 255)},${real(((n >> 8) & 255) / 255)},${real((n & 255) / 255)})`);
+      const shading = add(`IFCSURFACESTYLESHADING(${rgb},${real(1 - m.opacity)})`);
+      const withTextures = add(`IFCSURFACESTYLEWITHTEXTURES((${blob}))`);
+      style = add(`IFCSURFACESTYLE($,.BOTH.,(${shading},${withTextures}))`);
+      texturedStyles.set(key, style);
+    }
+    return { style, blob };
+  };
+  /**
+   * A textured piece's triangles as a triangulated face set, with an IfcIndexedTriangleTextureMap over it: each
+   * kept triangle's three corners take their (u, v) from the piece's uvs (six numbers a triangle), in the order
+   * of its corners. Null when the piece's uvs don't match its triangles, or none is left.
+   */
+  const texturedSet = (m: Mesh3D, elevation: number, dx: number, dy: number, turn: number, blob: string): string | null => {
+    const uvs = m.uvs;
+    if (!uvs || uvs.length !== (m.triangles.length / 9) * 6) return null;
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
+    const at = new Map<string, number>();
+    const coords: string[] = [];
+    const rows: string[] = [];
+    const pairs: string[] = [];
+    const texRows: string[] = [];
+    for (let i = 0; i < m.triangles.length; i += 9) {
+      const corner: number[] = [];
+      for (let k = 0; k < 9; k += 3) {
+        const x = m.triangles[i + k] - dx;
+        const y = m.triangles[i + k + 1] - dy;
+        const p = `(${real(real(x * cos + y * sin, true))},${real(real(y * cos - x * sin, true))},${real(real(m.triangles[i + k + 2] - elevation, true))})`;
+        let n = at.get(p);
+        if (n === undefined) {
+          coords.push(p);
+          n = coords.length;
+          at.set(p, n);
+        }
+        corner.push(n);
+      }
+      if (corner[0] === corner[1] || corner[1] === corner[2] || corner[0] === corner[2]) continue;
+      rows.push(`(${corner.join(",")})`);
+      const base = (i / 9) * 6;
+      for (let c = 0; c < 3; c++) pairs.push(`(${real(uvs[base + 2 * c])},${real(uvs[base + 2 * c + 1])})`);
+      const k = rows.length;
+      texRows.push(`(${3 * k - 2},${3 * k - 1},${3 * k})`);
+    }
+    if (rows.length === 0) return null;
+    const points = add(`IFCCARTESIANPOINTLIST3D((${coords.join(",")})${is4x3 ? ",$" : ""})`);
+    const set = add(`IFCTRIANGULATEDFACESET(${points},$,.F.,(${rows.join(",")}),$)`);
+    const texList = add(`IFCTEXTUREVERTEXLIST((${pairs.join(",")}))`);
+    // the map's Maps is the picture (a required attribute of IFC's texture map)
+    add(`IFCINDEXEDTRIANGLETEXTUREMAP((${blob}),${set},${texList},(${texRows.join(",")}))`);
+    return set;
+  };
+
   // an object's records as property sets, each linked to its element: one per record with a named field
   const propertySets = (objectId: string, element: string): void => {
     for (const record of doc.records(objectId)) {
@@ -520,6 +612,16 @@ export function exportIfcParts(
       const turn = at ? ((o?.turned ?? 0) * Math.PI) / 180 : 0;
       const items: string[] = [];
       for (const m of pieces) {
+        const picture = m.texture > 0 ? pictures.get(m.texture) : undefined;
+        if (picture && m.uvs) {
+          const { style, blob } = texturedStyleOf(m, picture);
+          const textured = texturedSet(m, elevation, at?.x ?? 0, at?.y ?? 0, turn, blob);
+          if (textured) {
+            add(`IFCSTYLEDITEM(${textured},(${style}),$)`);
+            items.push(textured);
+            continue;
+          }
+        }
         const set = tessellate(m.triangles, elevation, at?.x ?? 0, at?.y ?? 0, turn);
         if (!set) continue;
         add(`IFCSTYLEDITEM(${set},(${styleOf(m)}),$)`);
