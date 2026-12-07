@@ -49,7 +49,6 @@ const RELEASES: Readonly<Record<string, string>> = {
 const OLDER: Readonly<Record<string, string>> = {
   "MC0.0": "1.1",
   "AC1.2": "1.2",
-  "AC1.40": "1.4",
   "AC1.50": "2.0",
   AC1001: "2.2",
 };

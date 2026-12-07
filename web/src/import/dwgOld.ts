@@ -1,7 +1,7 @@
-// DWG import for the releases before R13: AutoCAD 2.10 (AC2.10), 2.5 (AC1002) and 2.6 (AC1003), Release 9
-// (AC1004), Release 10 (AC1006) and Release 11 and 12 (AC1009). AutoCAD 1.4 (AC1.40) is not read yet: its
-// records have no size and the walk cannot pass a type it does not know (see docs/formats/dwg.md). parseDwgOld reads the drawing into the same DXF-style entries that
-// parseDwg builds for the later releases, so drawingOf walks them the same way. The layout follows
+// DWG import for the releases before R13: AutoCAD 1.4 (AC1.40), 2.10 (AC2.10), 2.5 (AC1002) and 2.6 (AC1003),
+// Release 9 (AC1004), Release 10 (AC1006) and Release 11 and 12 (AC1009). AutoCAD 1.4 has its own record walk
+// (readR14: no size and no table locators, see below). parseDwgOld reads the drawing into the same DXF-style
+// entries that parseDwg builds for the later releases, so drawingOf walks them the same way. The layout follows
 // LibreDWG's decode_r11.c and dwg.spec for these releases, and was checked against the public
 // samples of each one and their DXF twins (dwgOld.check.ts). The header holds the entity addresses
 // and five table locators at 0x2C; the tables, entities and blocks are runs of fixed-size records.
@@ -13,7 +13,7 @@ import { aciColor, drawingOf, type Block, type DxfLayer, type DxfLineType, type 
 import type { DwgDrawing } from "./dwg.ts";
 
 /** The releases this reader takes, by version code, with their names. */
-export const OLD_RELEASES: Readonly<Record<string, string>> = { "AC2.10": "R2.10", AC1002: "R2.5", AC1003: "R2.6", AC1004: "R9", AC1006: "R10", AC1009: "R11/R12" };
+export const OLD_RELEASES: Readonly<Record<string, string>> = { "AC1.40": "R1.4", "AC2.10": "R2.10", AC1002: "R2.5", AC1003: "R2.6", AC1004: "R9", AC1006: "R10", AC1009: "R11/R12" };
 
 /**
  * The layout generation of each version code: 9, 10 or 11 (R11 and R12). Later generations differ in the table records and LINE, POINT and 3DFACE.
@@ -180,8 +180,9 @@ interface Ctx {
   readonly unreadable: Record<string, number>;
 }
 
-/** Reads a pre-R13 drawing (AC2.10, AC1002, AC1003, AC1004, AC1006 or AC1009) into its parts. Throws when the header or the tables cannot be read. */
+/** Reads a pre-R13 drawing (AC1.40, AC2.10, AC1002, AC1003, AC1004, AC1006 or AC1009) into its parts. Throws when the header or the tables cannot be read. */
 export function readOldDwg(bytes: Uint8Array, code: string): OldParts {
+  if (code === "AC1.40") return readR14(bytes);
   const gen = GENERATION[code];
   if (!gen) throw new Error(`it is an AutoCAD ${code} drawing, which Rodeo does not read`);
   const head = new Rd(bytes, 0x14);
@@ -637,6 +638,170 @@ function decode(ctx: Ctx, at: number, type: number): { entries: Entry[]; mesh?: 
     default:
       return null;
   }
+}
+
+/** Where the AC1.40 records start: the first type word, after the header variables (EXTENTS, LIMITS and the rest are not read). */
+const R14_START = 0x202;
+
+/**
+ * Reads an AutoCAD 1.4 drawing (AC1.40). There is no header table and no size on a record: from 0x202 each object is
+ * its type (RS), its layer (RS) and a body whose length its type fixes. A BLOCK record carries its name (TV) and base
+ * point, and the entities after it, up to its ENDBLK, belong to that block; the INSERT names its block by TV.
+ * LibreDWG's r1.4/entities.dwg and its text dump (dwgOld.check.ts) fix every layout here: POINT 16 bytes, LINE 32,
+ * CIRCLE 24, ARC 40 (angles in radians), TRACE and SOLID 64 (four 2D corners), TEXT a point (16), a height (8), a
+ * rotation (8, read as radians like the other angles) and a TV, INSERT a TV, a point (16), x and y scales (8 each)
+ * and a rotation in radians (8), SHAPE a point (16), a size (8), a rotation (8) and an RS shape index (2), LOAD a TV,
+ * REPEAT no body, ENDREP two RS and two doubles (20). A word of FFFF is followed by a layer and a 32-byte LINE body
+ * that the dump does not list in model space: it is counted, not drawn. The walk stops at a zero word (the padding
+ * after the last object) or at a type not listed here, which is counted as unreadable.
+ * Layer names, colours and line types are not in the records, so every object is on layer "0".
+ */
+function readR14(bytes: Uint8Array): OldParts {
+  const model: Entry[] = [];
+  const blockNames: string[] = [];
+  const blockEntries: Entry[][] = [];
+  const bases: Pt[] = [];
+  const skipped: Record<string, number> = {};
+  const unreadable: Record<string, number> = {};
+  const drop = (name: string): void => {
+    skipped[name] = (skipped[name] ?? 0) + 1;
+  };
+  const LAYER: Pair = { code: 8, value: "0" };
+  const pt = (p: Pt, code: number): Pair[] => [
+    { code, value: String(p.x) },
+    { code: code + 10, value: String(p.y) },
+  ];
+  const num = (code: number, v: number): Pair => ({ code, value: String(v) });
+  const deg = 180 / Math.PI;
+  // the entities go into model space, or into the block whose BLOCK record came last and that ENDBLK has not closed
+  let target: Entry[] = model;
+
+  let at = R14_START;
+  while (at + 4 <= bytes.length) {
+    const r = new Rd(bytes, at);
+    const type = r.u16();
+    if (type === 0) break; // padding after the last object
+    try {
+      if (type === 0xffff) {
+        r.u16();
+        r.skip(32);
+        drop("FFFF RECORD");
+        at = r.p;
+        continue;
+      }
+      r.u16(); // the layer: every object is drawn on layer "0", as the layer names are not in the records
+      switch (type) {
+        case 1: {
+          const a = r.pt2();
+          const b = r.pt2();
+          target.push({ type: "LINE", pairs: [LAYER, ...pt(a, 10), ...pt(b, 11)] });
+          break;
+        }
+        case 2: {
+          target.push({ type: "POINT", pairs: [LAYER, ...pt(r.pt2(), 10)] });
+          break;
+        }
+        case 3: {
+          const p = r.pt2();
+          target.push({ type: "CIRCLE", pairs: [LAYER, ...pt(p, 10), num(40, r.f64())] });
+          break;
+        }
+        case 4: {
+          // SHAPE: a point, a size, a rotation in radians and the index of a shape file, which Rodeo does not read
+          r.pt2();
+          r.f64();
+          r.f64();
+          r.u16();
+          drop("SHAPE");
+          break;
+        }
+        case 5:
+          drop("REPEAT");
+          break;
+        case 6: {
+          // ENDREP: two counts, then two doubles (the dump gives 3, 2, 1 and 1)
+          r.u16();
+          r.u16();
+          r.f64();
+          r.f64();
+          drop("ENDREP");
+          break;
+        }
+        case 7: {
+          const ins = r.pt2();
+          const height = r.f64();
+          const rotation = r.f64();
+          const text = r.tv();
+          target.push({ type: "TEXT", pairs: [LAYER, ...pt(ins, 10), num(40, height), num(50, rotation * deg), { code: 1, value: text }] });
+          break;
+        }
+        case 8: {
+          const p = r.pt2();
+          const radius = r.f64();
+          const start = r.f64();
+          const end = r.f64();
+          target.push({ type: "ARC", pairs: [LAYER, ...pt(p, 10), num(40, radius), num(50, start * deg), num(51, end * deg)] });
+          break;
+        }
+        case 9:
+        case 11: {
+          const corners = [r.pt2(), r.pt2(), r.pt2(), r.pt2()];
+          target.push({ type: type === 9 ? "TRACE" : "SOLID", pairs: [LAYER, ...corners.flatMap((p, k) => pt(p, 10 + k))] });
+          break;
+        }
+        case 10:
+          r.tv();
+          drop("LOAD");
+          break;
+        case 12: {
+          // BLOCK: the block's name and base point; its entities follow until ENDBLK
+          const name = r.tv();
+          const base = r.pt2();
+          blockNames.push(name);
+          bases.push(base);
+          blockEntries.push([]);
+          target = blockEntries[blockEntries.length - 1];
+          break;
+        }
+        case 13:
+          target = model;
+          break;
+        case 14: {
+          const name = r.tv();
+          const ins = r.pt2();
+          const sx = r.f64();
+          const sy = r.f64();
+          const rotation = r.f64();
+          const index = blockNames.indexOf(name);
+          if (index < 0) {
+            drop("INSERT");
+            break;
+          }
+          target.push({ type: "INSERT", pairs: [LAYER, { code: 2, value: oldBlockKey(index) }, ...pt(ins, 10), num(41, sx), num(42, sy), num(43, 1), num(50, rotation * deg)] });
+          break;
+        }
+        default:
+          // a type this walk does not know: the rest cannot be located, so the walk stops here and the rest is counted
+          unreadable[`TYPE${type}`] = (unreadable[`TYPE${type}`] ?? 0) + 1;
+          return finishR14(model, blockNames, blockEntries, bases, skipped, unreadable);
+      }
+      at = r.p;
+    } catch {
+      unreadable[TYPE_NAMES[type] ?? `TYPE${type}`] = (unreadable[TYPE_NAMES[type] ?? `TYPE${type}`] ?? 0) + 1;
+      break;
+    }
+  }
+  return finishR14(model, blockNames, blockEntries, bases, skipped, unreadable);
+}
+
+/** The parts of an AC1.40 drawing: its one model space, its blocks by their BLOCK order, and no tables (none are read). */
+function finishR14(model: Entry[], blockNames: string[], blockEntries: Entry[][], bases: Pt[], skipped: Record<string, number>, unreadable: Record<string, number>): OldParts {
+  const blocks = new Map<string, Block>();
+  blockNames.forEach((_name, i) => {
+    blocks.set(oldBlockKey(i), { base: bases[i] ?? { x: 0, y: 0 }, baseZ: 0, entries: blockEntries[i] ?? [] });
+  });
+  const tables: DxfTables = { layers: new Map(), lineTypes: new Map(), styles: new Map(), ltscale: 1 };
+  return { blockNames, model, paper: [], blocks, tables, skipped, unreadable };
 }
 
 /**

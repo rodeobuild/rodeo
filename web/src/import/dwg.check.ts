@@ -621,7 +621,10 @@ for (const [label, bytes, release] of [
 
 const old = new Uint8Array(64);
 old.set(ascii("AC1.40"));
-check(throwsWith(() => parseDwg(old), "save it as DXF"), "an AutoCAD 1.4 file (AC1.40) is refused and asks for a DXF or a newer DWG");
+check(parseDwg(old).release === "R1.4", "an AutoCAD 1.4 file (AC1.40) is read by dwgOld.ts as release R1.4");
+const older = new Uint8Array(64);
+older.set(ascii("AC1.50"));
+check(throwsWith(() => parseDwg(older), "save it as DXF"), "an AutoCAD 2.0 file (AC1.50) is refused and asks for a DXF or a newer DWG");
 check(throwsWith(() => parseDwg(ascii("0\nSECTION\n2\nHEADER\n")), "not an AutoCAD DWG"), "a DXF file is not taken for a DWG");
 check(!isDwg(ascii("0\nSECTION")), "isDwg says no to text");
 const cut = r2000(objects(1015)).subarray(0, 0x30);

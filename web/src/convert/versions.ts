@@ -126,8 +126,9 @@ const acad = (read: (code: string) => Support, write: (id: string) => Support, n
 /** The DWG versions the reader takes: Release 13 on. Each read its sample files (LibreDWG's test data). */
 const DWG_READ = new Set(["AC1012", "AC1014", "AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032"]);
 /** The releases before R13 the reader takes (dwgOld.ts), each checked against LibreDWG's sample files and their DXF twins. */
-const DWG_OLD = new Set(["AC2.10", "AC1002", "AC1003", "AC1004", "AC1006", "AC1009"]);
+const DWG_OLD = new Set(["AC1.40", "AC2.10", "AC1002", "AC1003", "AC1004", "AC1006", "AC1009"]);
 const DWG_OLD_NOTE: Record<string, string> = {
+  "r1.4": "matches its LibreDWG text dump by type, order and coordinates; layers, header variables and one FFFF record not read",
   "r2.10": "matches its DXF twins; REPEAT arrays not expanded, and the 130-byte text style's font not checked",
   "r2.5": "read as 2.6 is; no public file seen, so only a file built in the check",
   "r2.6": "matches its DXF twin; dimensions other than aligned are not read",

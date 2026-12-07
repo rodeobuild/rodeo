@@ -254,7 +254,6 @@ const refusal = (bytes: Uint8Array): string => {
   }
 };
 const headed = (code: string): Uint8Array => new TextEncoder().encode(`${code}${"\0".repeat(200)}`);
-check(refusal(headed("AC1.40")).includes("save it as DXF"), "AC1.40 (1.4) is still refused, with a message to save as DXF");
 check(refusal(headed("AC1019")).includes("not one AutoCAD released"), "AC1019 is refused as not released");
 check(refusal(headed("AC1033")).includes("after AutoCAD 2018"), "AC1033 (after 2018) is refused, not read with the 2018 layout");
 
@@ -400,6 +399,172 @@ function compareToTwin(parts: OldParts, dxfText: string): string[] {
   return diffs;
 }
 
+// AutoCAD 1.4 (AC1.40): records with no size and no table locators, each a type word, a layer word and a body
+// whose length its type fixes (readR14 in dwgOld.ts). Built here in code and read back, type by type.
+/** One AC1.40 record: its type, its layer, then the body the callback writes. */
+function rec14(w: W, type: number, body: (b: W) => void, layer = 1): void {
+  w.u16(type).u16(layer);
+  body(w);
+}
+/** A drawing of AC1.40: the header word run (zeros, with the code at 0), the records from 0x202 and a zero padding. */
+function buildR14(records: (w: W) => void): Uint8Array {
+  const w = new W().name("AC1.40", 6).pad(0x202 - 6);
+  records(w);
+  w.pad(16);
+  return Uint8Array.from(w.out);
+}
+const r14Bytes = buildR14((w) => {
+  rec14(w, 2, (b) => b.f64(1).f64(2)); // POINT at (1, 2)
+  rec14(w, 1, (b) => b.f64(2).f64(3).f64(3).f64(4)); // LINE (2, 3) to (3, 4)
+  rec14(w, 8, (b) => b.f64(5).f64(5).f64(1).f64(1.5).f64(0.25)); // ARC: centre (5, 5), radius 1, 1.5 to 0.25 radians
+  rec14(w, 3, (b) => b.f64(3).f64(1).f64(1)); // CIRCLE at (3, 1), radius 1
+  rec14(w, 7, (b) => b.f64(1).f64(4).f64(0.75).f64(0.5).tv("FOO")); // TEXT at (1, 4), height 0.75, turned 0.5 radians
+  rec14(w, 9, (b) => [0.9, 5.1, 1.1, 4.9, 1.9, 6.1, 2.1, 5.9].forEach((v) => b.f64(v))); // TRACE, four corners
+  rec14(w, 11, (b) => [7, 1, 8, 2, 7, 3, 8, 4].forEach((v) => b.f64(v))); // SOLID, four corners
+  rec14(w, 5, () => {}); // REPEAT: no body of its own
+  rec14(w, 2, (b) => b.f64(1).f64(7)); // POINT (1, 7), inside the repeat
+  rec14(w, 6, (b) => b.u16(3).u16(2).f64(1).f64(1)); // ENDREP
+  rec14(w, 12, (b) => b.tv("BLK").f64(6).f64(1)); // BLOCK "BLK" with its base point (6, 1)
+  rec14(w, 1, (b) => b.f64(6).f64(1).f64(7).f64(2)); // the block's LINE, (6, 1) to (7, 2)
+  rec14(w, 13, () => {}); // ENDBLK
+  rec14(w, 14, (b) => b.tv("BLK").f64(6).f64(1).f64(0.5).f64(0.25).f64(Math.PI / 6)); // INSERT of BLK at (6, 1), scales 0.5 and 0.25, 30 degrees
+  rec14(w, 10, (b) => b.tv("ES")); // LOAD of a shape file
+  rec14(w, 4, (b) => b.f64(6).f64(6).f64(1).f64(0.5236).u16(131)); // SHAPE 131 (needs its shape file)
+  rec14(w, 14, (b) => b.tv("NOPE").f64(0).f64(0).f64(0).f64(1).f64(1)); // INSERT of a block that is not defined: counted, not drawn
+  w.u16(0xffff).u16(1); // FFFF, a layer, then a 32-byte LINE body the twin does not draw in model space
+  for (let i = 0; i < 4; i++) w.f64(0);
+  rec14(w, 99, (b) => b.f64(0).f64(0)); // a type this walk does not know: the walk stops here
+  rec14(w, 2, (b) => b.f64(50).f64(50)); // a POINT after it, which is not read
+});
+const r14 = parseDwg(r14Bytes);
+const p14 = readOldDwg(r14Bytes, "AC1.40");
+const r14Model = p14.model;
+const of14 = (t: string): Ent[] => r14Model.filter((e) => e.type === t) as unknown as Ent[];
+check(r14.release === "R1.4", `AC1.40 is read by parseDwg, release ${r14.release}`);
+check(of14("POINT").length === 2 && near(num(of14("POINT")[0].pairs, 10), 1) && near(num(of14("POINT")[0].pairs, 20), 2), "AC1.40: a POINT's position is read");
+const line14 = of14("LINE");
+check(line14.length === 1 && near(num(line14[0].pairs, 10), 2) && near(num(line14[0].pairs, 21), 4), "AC1.40: a LINE's two points are read");
+const arc14 = of14("ARC")[0];
+check(arc14 !== undefined && near(num(arc14.pairs, 40), 1) && near(num(arc14.pairs, 50), (1.5 * 180) / Math.PI) && near(num(arc14.pairs, 51), (0.25 * 180) / Math.PI), "AC1.40: an ARC's radius and its angles in radians turn to degrees");
+check(of14("CIRCLE").length === 1 && near(num(of14("CIRCLE")[0].pairs, 40), 1), "AC1.40: a CIRCLE's radius is read");
+const text14 = of14("TEXT")[0];
+check(text14 !== undefined && val(text14.pairs, 1) === "FOO" && near(num(text14.pairs, 40), 0.75) && near(num(text14.pairs, 50), (0.5 * 180) / Math.PI), "AC1.40: a TEXT's value, height and turn read with no field between the point and the height");
+check(of14("TRACE").length === 1 && near(num(of14("TRACE")[0].pairs, 13), 2.1) && near(num(of14("TRACE")[0].pairs, 23), 5.9), "AC1.40: a TRACE's four corners are read");
+check(of14("SOLID").length === 1 && near(num(of14("SOLID")[0].pairs, 11), 8) && near(num(of14("SOLID")[0].pairs, 22), 3), "AC1.40: a SOLID's four corners are read");
+const ins14 = of14("INSERT")[0];
+check(ins14 !== undefined && val(ins14.pairs, 2) === oldBlockKey(0) && near(num(ins14.pairs, 10), 6) && near(num(ins14.pairs, 41), 0.5) && near(num(ins14.pairs, 42), 0.25) && near(num(ins14.pairs, 50), 30), "AC1.40: an INSERT names its block, read by name, with its scales and turn in degrees");
+check(p14.blockNames[0] === "BLK" && p14.blocks.get(oldBlockKey(0))?.entries.length === 1 && near(num(p14.blocks.get(oldBlockKey(0))!.entries[0].pairs, 11), 7), "AC1.40: the block BLK holds the LINE that follows its BLOCK record, up to ENDBLK");
+check(!r14Model.some((e) => e.type === "LINE" && near(num(e.pairs, 10), 6)), "AC1.40: the block's LINE is not in model space");
+check(p14.skipped.REPEAT === 1 && p14.skipped.ENDREP === 1 && p14.skipped.SHAPE === 1 && p14.skipped.LOAD === 1 && p14.skipped["FFFF RECORD"] === 1 && p14.skipped.INSERT === 1, "AC1.40: REPEAT, ENDREP, SHAPE, LOAD, the FFFF record and an INSERT of no block are counted, not drawn");
+check(p14.unreadable.TYPE99 === 1 && of14("POINT").length === 2, "AC1.40: a type the walk does not know stops it and is counted; a POINT past it is not read");
+const r14Tables = p14.tables;
+check(r14Tables.layers.size === 0 && r14Tables.styles.size === 0, "AC1.40: no layer or style tables are read (none are in the records)");
+check(refusal(buildR14(() => {})) === "" && parseDwg(buildR14(() => {})).entities.length === 0, "AC1.40: a file with no records reads as an empty drawing");
+
+/**
+ * LibreDWG's text dump of an AC1.40 drawing (r1.4/entities.dxf, not a group-code DXF): each object is a line
+ * "NAME,1" and then its values on the next line (TEXT's string and BLOCK's and INSERT's names on the line after, a
+ * TRACE or SOLID's corners on two lines). Its numbers are printed to six decimals. Returns the model space and each
+ * BLOCK's objects, in the file's order, with the DXF group codes the reader's objects use.
+ */
+function twinR14(text: string): { model: Ent[]; blocks: Ent[][] } {
+  const objs: { name: string; lines: string[] }[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (/^[A-Z0-9]+,1$/.test(line)) objs.push({ name: line.slice(0, -2), lines: [] });
+    else if (objs.length > 0 && line !== "") objs[objs.length - 1].lines.push(line);
+  }
+  const nums = (s: string | undefined): number[] => (s ?? "").split(",").map((x) => Number(x.trim()));
+  const model: Ent[] = [];
+  const blocks: Ent[][] = [];
+  let target = model;
+  for (const o of objs) {
+    const n = nums(o.lines[0]);
+    const ptPairs = (x: number, y: number, code: number): Pairs => [
+      { code, value: String(x) },
+      { code: code + 10, value: String(y) },
+    ];
+    switch (o.name) {
+      case "POINT":
+        target.push({ type: "POINT", pairs: ptPairs(n[0], n[1], 10) });
+        break;
+      case "LINE":
+        target.push({ type: "LINE", pairs: [...ptPairs(n[0], n[1], 10), ...ptPairs(n[2], n[3], 11)] });
+        break;
+      case "ARC":
+        target.push({ type: "ARC", pairs: [...ptPairs(n[0], n[1], 10), { code: 40, value: String(n[2]) }, { code: 50, value: String(n[3]) }, { code: 51, value: String(n[4]) }] });
+        break;
+      case "CIRCLE":
+        target.push({ type: "CIRCLE", pairs: [...ptPairs(n[0], n[1], 10), { code: 40, value: String(n[2]) }] });
+        break;
+      case "TEXT":
+        target.push({ type: "TEXT", pairs: [...ptPairs(n[0], n[1], 10), { code: 40, value: String(n[2]) }, { code: 50, value: String(n[3]) }, { code: 1, value: o.lines[1] ?? "" }] });
+        break;
+      case "TRACE":
+      case "SOLID": {
+        // four corners, two per line of the dump: x1, y1, x2, y2 then x3, y3, x4, y4
+        const c = [...nums(o.lines[0]), ...nums(o.lines[1])];
+        const pairs: Pairs = [];
+        for (let k = 0; k < 4; k++) pairs.push(...ptPairs(c[2 * k], c[2 * k + 1], 10 + k));
+        target.push({ type: o.name, pairs });
+        break;
+      }
+      case "INSERT":
+        target.push({ type: "INSERT", pairs: [{ code: 2, value: o.lines[1] ?? "" }, ...ptPairs(n[0], n[1], 10), { code: 41, value: String(n[2]) }, { code: 42, value: String(n[3]) }, { code: 43, value: "1" }, { code: 50, value: String(n[4]) }] }); // the dump has no z scale: 1
+        break;
+      case "BLOCK":
+        target = [];
+        blocks.push(target);
+        break;
+      case "ENDBLK":
+        target = model;
+        break;
+      default:
+        break; // the header variables, REPEAT, ENDREP, SHAPE and LOAD: not drawn, not compared
+    }
+  }
+  return { model, blocks };
+}
+
+/**
+ * The differences between an AC1.40 drawing's drawn objects and the twin's, by type, in order, with each
+ * numeric group code within 1e-6 (the twin prints six decimals, so 5e-7 is the most it can differ by).
+ */
+function compareR14Twin(parts: OldParts, text: string): { diffs: string[]; worst: number } {
+  const twin = twinR14(text);
+  const diffs: string[] = [];
+  let worst = 0;
+  const drawnOf = (list: readonly Ent[]): Ent[] => list.filter((e) => DRAWN.has(e.type));
+  const same = (ours0: readonly Ent[], theirs0: readonly Ent[], where: string): void => {
+    const ours = drawnOf(ours0);
+    const theirs = drawnOf(theirs0);
+    if (ours.length !== theirs.length) {
+      diffs.push(`${where}: ${ours.length} drawn objects, the twin has ${theirs.length}`);
+      return;
+    }
+    ours.forEach((x, i) => {
+      const y = theirs[i];
+      if (x.type !== y.type) {
+        diffs.push(`${where} ${i}: ${x.type} against ${y.type}`);
+        return;
+      }
+      for (const c of NUMERIC) {
+        const xv = val(x.pairs, c);
+        const yv = val(y.pairs, c);
+        if (xv === undefined && yv === undefined) continue;
+        const d = Math.abs((xv === undefined ? 0 : Number(xv)) - (yv === undefined ? 0 : Number(yv)));
+        worst = Math.max(worst, d);
+        if (!(d <= 1e-6)) diffs.push(`${where} ${i} ${x.type} code ${c}: ${xv} against ${yv}`);
+      }
+      if (x.type === "TEXT" && val(x.pairs, 1) !== val(y.pairs, 1)) diffs.push(`${where} ${i} TEXT ${val(x.pairs, 1)} against ${val(y.pairs, 1)}`);
+    });
+  };
+  same(parts.model, twin.model, "ENTITIES");
+  parts.blockNames.forEach((name, i) => same(parts.blocks.get(oldBlockKey(i))?.entries ?? [], twin.blocks[i] ?? [], `block ${name}`));
+  if (parts.blockNames.length !== twin.blocks.length) diffs.push(`${parts.blockNames.length} blocks, the twin has ${twin.blocks.length}`);
+  return { diffs, worst };
+}
+
 console.log("-- samples");
 const samples = process.env.DWG_SAMPLES;
 if (!samples) {
@@ -417,8 +582,8 @@ if (!samples) {
   walk(samples, files);
   let read = 0;
   let compared = 0;
-  for (const path of files.filter((f) => /\/(AC2\.10|AC1003|AC1004|AC1006|AC1009)\//.test(f)).sort()) {
-    const folder = basename(dirname(path));
+  for (const path of files.filter((f) => /\/(AC1\.40|AC2\.10|AC1003|AC1004|AC1006|AC1009|r1\.4)\//.test(f)).sort()) {
+    const folder = basename(dirname(path)) === "r1.4" ? "AC1.40" : basename(dirname(path));
     const rel = path.slice(samples.length + 1);
     const bytes = new Uint8Array(readFileSync(path));
     let d;
@@ -431,12 +596,19 @@ if (!samples) {
     read++;
     const unread = Object.keys(d.unreadable);
     check(unread.length === 0, `${rel}: every object reads (${unread.length ? JSON.stringify(d.unreadable) : "none unread"})`);
-    const twin = [path.replace(/\.dwg$/i, ".dxf"), join(dxfRoot, folder, `${basename(path, ".dwg")}.dxf`)].find((t) => existsSync(t));
+    // AC1.40 has LibreDWG's text dump beside it (entities.dump.txt), not a group-code DXF, so it is named apart from the DXF twins
+    const twin = [path.replace(/\.dwg$/i, ".dxf"), join(dxfRoot, folder, `${basename(path, ".dwg")}.dxf`), path.replace(/\.dwg$/i, ".dump.txt")].find((t) => existsSync(t) && (folder === "AC1.40" || t.endsWith(".dxf")));
     if (!twin) {
       console.log(`info  ${rel}: release ${d.release}, no DXF twin (read only)`);
       continue;
     }
     compared++;
+    if (folder === "AC1.40") {
+      // LibreDWG's text dump of the same drawing (not a group-code DXF): the drawn objects, in order, and the block
+      const { diffs, worst } = compareR14Twin(readOldDwg(bytes, folder), readFileSync(twin, "latin1"));
+      check(diffs.length === 0, `${rel} matches ${basename(twin)} (${diffs.length === 0 ? `same drawn objects by type, coordinates within ${worst.toExponential(1)}` : diffs.slice(0, 3).join("; ")})`);
+      continue;
+    }
     // AC1004 and AC1006 entities.dwg hold the second polyline as a JUMP record, read as its header
     const diffs = compareToTwin(readOldDwg(bytes, folder), readFileSync(twin, "latin1"));
     check(diffs.length === 0, `${rel} matches ${basename(twin)} (${diffs.length === 0 ? "same objects, coordinates, layers" : diffs.slice(0, 3).join("; ")})`);
