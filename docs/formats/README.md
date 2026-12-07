@@ -82,7 +82,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 117 | 4 | 97 | 1 | 15 | 3% | 86% | 2026-12-07 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 117 | 4 | 97 | 1 | 15 | 3% | 86% | 2026-12-07 | Draw turned and clipped pictures in the converter (`convert/place.ts`): it has no canvas under Node, so it ne… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 90 | 0 | 77 | 3 | 10 | 0% | 86% | 2026-12-07 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 87 | 1 | 75 | 2 | 9 | 1% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
 | [ACIS (.sat, .sab)](sat.md) | 57 | 0 | 39 | 5 | 13 | 0% | 68% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |

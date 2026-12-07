@@ -12,6 +12,7 @@
 // files first (withXrefs).
 
 import type { Attributes, NewShape } from "../core/index.ts";
+import type { Pt } from "../core/types.ts";
 import { parseDgn } from "../import/dgn.ts";
 import { isDgnV8, readDgnV8 } from "../import/dgnV8.ts";
 import { gunzip } from "../import/gzip.ts";
@@ -36,7 +37,7 @@ import { attempt, fitToPage, setActiveLayer, setEditGroup, zoomToSelection } fro
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
 import { pictureOf, type Picture } from "./images.ts";
-import { pictureFit, type PictureFit } from "../import/pictureFit.ts";
+import { needsCanvas, pictureCanvas, pictureFit, pictureShow, type PictureFit } from "../import/pictureFit.ts";
 import { pickDgn, pickDwf, pickHpgl, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
 import { keepXdata, placeGroups, placeLights } from "./dxfExtras.ts";
 import { placeLayoutSheets } from "./dxfLayouts.ts";
@@ -372,7 +373,41 @@ async function cutPicture(pic: Picture, fit: PictureFit): Promise<Picture> {
   }
 }
 
-/** Each IMAGE's picture as it is placed (cut to its clip, mirrored), by the IMAGE; one that can't be placed or cut is left out. */
+/**
+ * A picture redrawn on a canvas at its angle, or cut to a clip that isn't a rectangle: the canvas covers the box the
+ * picture is placed as, the picture is drawn into it with its pixels mapped to its corners (pictureCanvas), and the
+ * clip is the canvas's clip path, so what lies outside it stays see-through. Null when nothing shows.
+ */
+async function drawPicture(pic: Picture, corners: readonly Pt[], clip: readonly Pt[] | null): Promise<Picture | null> {
+  const g = pictureCanvas(corners, clip, pic.width, pic.height);
+  if (!g || g === "clipped away") return null;
+  const bitmap = await createImageBitmap(new Blob([new Uint8Array(pic.bytes)], { type: pic.mime }));
+  try {
+    const canvas = h("canvas", { attrs: { width: String(g.width), height: String(g.height) } });
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("no 2D canvas");
+    if (g.clip) {
+      ctx.beginPath();
+      g.clip.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.clip();
+    }
+    const [a, b, c, d, e, f] = g.affine;
+    ctx.setTransform(a, b, c, d, e, f);
+    ctx.drawImage(bitmap, 0, 0, pic.width, pic.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("the picture could not be drawn");
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: "image/png", width: g.width, height: g.height };
+  } finally {
+    bitmap.close();
+  }
+}
+
+/**
+ * Each IMAGE's picture as it is placed, by the IMAGE: a picture square to the axes is cut to its rectangle (cutPicture);
+ * a turned one, or one whose clip isn't a rectangle, is redrawn on a canvas at its angle (drawPicture). One that can't be
+ * placed or drawn is left out.
+ */
 async function fitPictures(drawing: DxfDrawing, pictures: ReadonlyMap<Uint8Array, Picture>): Promise<Map<DxfShape, Picture>> {
   const out = new Map<DxfShape, Picture>();
   for (const e of drawing.entities) {
@@ -380,9 +415,12 @@ async function fitPictures(drawing: DxfDrawing, pictures: ReadonlyMap<Uint8Array
     const pic = s.kind === "picture" ? pictures.get(s.bytes) : undefined;
     if (s.kind !== "picture" || !pic || out.has(s)) continue;
     const fit = pictureFit(s.corners, s.clip);
-    if (typeof fit !== "object") continue;
     try {
-      out.set(s, await cutPicture(pic, fit));
+      if (typeof fit === "object" && !fit.wholeForClip) out.set(s, await cutPicture(pic, fit));
+      else if (needsCanvas(s.corners, s.clip)) {
+        const drawn = await drawPicture(pic, s.corners, s.clip);
+        if (drawn) out.set(s, drawn);
+      }
     } catch {
       // drawn as its outline
     }
@@ -520,13 +558,20 @@ function placeDrawing(
         if (p.picture) {
           const pic = pictures.get(p.picture.source);
           const fit = pictureFit(p.picture.corners, p.picture.clip);
-          if (pic && typeof fit === "object" && s.canAdd("image")) {
+          // a picture square to the axes is the picture, cut to its rectangle; a turned one, or one whose clip isn't a
+          // rectangle, is the picture drawn on a canvas (fitPictures) and placed as the box of its clip
+          const canvas = needsCanvas(p.picture.corners, p.picture.clip);
+          if (pic && typeof fit === "object" && !canvas && s.canAdd("image")) {
             items.push({ p, entity, shape: { kind: "image", ...fit.show, bytes: pic.bytes, mime: pic.mime, width: pic.width, height: pic.height }, cls, attrs: {} });
-            if (fit.wholeForClip) skipped["IMAGE clip that isn't a rectangle (picture placed whole)"] = (skipped["IMAGE clip that isn't a rectangle (picture placed whole)"] ?? 0) + 1;
             continue;
           }
-          if (fit === "clipped away") {
+          const show = canvas ? pictureShow(p.picture.corners, p.picture.clip) : null;
+          if (fit === "clipped away" || show === "clipped away") {
             skipped["IMAGE clipped away"] = (skipped["IMAGE clipped away"] ?? 0) + 1;
+            continue;
+          }
+          if (pic && show && s.canAdd("image")) {
+            items.push({ p, entity, shape: { kind: "image", ...show, bytes: pic.bytes, mime: pic.mime, width: pic.width, height: pic.height }, cls, attrs: {} });
             continue;
           }
           const why = fit === "turned" ? "turned IMAGE (drawn as its outline)" : pic ? "IMAGE (drawing has no picture to copy)" : "IMAGE picture unreadable (drawn as its outline)";

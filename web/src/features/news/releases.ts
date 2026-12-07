@@ -180,6 +180,7 @@ export const RELEASES: readonly Release[] = [
 - IFC-XML (.ifcxml) and IFC-JSON (.ifcjson) files open and import, where IFC-XML was refused before: buildingSMART's, GeometryGym's and the ifcJSON converters' layouts are read.
 - STEP AP242 fits read as a drawing writes them (G6), and a validation property given on a drawn callout goes on the part its tolerance or dimension is on.
 - Each STEP AP242 saved view shows only its own PMI: every annotation comes in on a class for the views that show it, and opening a view hides the others.
+- DXF and DWG pictures that are turned, or clipped to a shape that isn't a rectangle, come in at their angle and cut to their clip, where they were an outline or the whole picture.
 - glTF models that place one mesh many times, such as a forest of instanced trees, bring that mesh in once as a symbol with each placement an instance of it, where every copy was its own mesh.
 - STEP AP242 saved views come in as saved views when the file is opened on its own, and a STEP file in inches whose unit is written the older way has its PMI at the right size (it came in 25.4 times too small).
 - SVG files bring in their style sheets' descendant and child rules (such as "g .wall" or "g > rect"), and shapes cut by a rectangular clip path come in cut to it.
