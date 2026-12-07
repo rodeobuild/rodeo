@@ -266,6 +266,19 @@ function codeLengths(freq: readonly number[], limit: number): number[] {
     kraft -= 1 << (limit - lengths[pick] - 1);
     lengths[pick]++;
   }
+  // Lengthening can overshoot and leave the code incomplete, which zlib refuses ("invalid literal/lengths set"):
+  // shorten the longest codes whose step fits the gap until it is exactly full. The gap is a multiple of the
+  // longest code's step, so one always fits.
+  while (kraft < full) {
+    let pick = -1;
+    for (const sym of used) {
+      const step = 1 << (limit - lengths[sym]);
+      if (lengths[sym] > 1 && step <= full - kraft && (pick < 0 || lengths[sym] > lengths[pick])) pick = sym;
+    }
+    if (pick < 0) break;
+    kraft += 1 << (limit - lengths[pick]);
+    lengths[pick]--;
+  }
   return lengths;
 }
 
