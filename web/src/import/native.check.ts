@@ -22,7 +22,9 @@ import { setWasmDir } from "../convert/node.ts";
 import type { Model3D } from "../export/scene3d.ts";
 import { exportStep } from "../export/step.ts";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
-import { answerNative, type CadConvert, type Cadmpeg, type CadmpegConverted, type CadFormat, CadReaderMissing, candidatesOf, type Converted, readConverted, readNative, sniffOf } from "./native.ts";
+import { answerNative, type CadConvert, type Cadmpeg, type CadmpegConverted, type CadFormat, CadReaderMissing, candidatesOf, type Converted, readConverted, readNative, sniffOf, solidEdgeTransmitStreams, type XtMeshStreams } from "./native.ts";
+import { meshJobs } from "../core/parasolid.ts";
+import { loadXtMesherNode } from "../convert/xtNode.ts";
 import { occtLib } from "./occt.ts";
 
 let failures = 0;
@@ -360,6 +362,42 @@ const sniffable: Partial<Record<CadFormat, Uint8Array>> = {
   check(p.title === "Bracket (Solid Edge part)" && JSON.stringify(par.asked) === '["solidedge"]', `CAD: a .par that passes its sniff is read by its module alone (${p.title})`);
 }
 
+// a Solid Edge part whose solid is a Parasolid transmit file (PARASOLID/STREAM0.X_B): when its module can't read it, or
+// isn't here, the stream is meshed from its PS signature (the text header before it left off); its sketch partition
+// (.P_B) is not taken, and a part the module reads never reaches the mesher
+{
+  const header = (file: string): string => `**ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz**************************\n**PART1;\nAPPL=SolidEdge;\nFORMAT=binary;\nFILE=${file};\n**PART3;\n**END_OF_HEADER*****************************************************************\n`;
+  const body = bytesOf("PS\0\0\0\x033: TRANSMIT FILE");
+  const transmitPart = compoundFile([
+    ["JSitesList", box3],
+    ["PSMroots", box3],
+    ["PARASOLID/SKETCH.P_B", concat([bytesOf(header("SKETCH.P_B")), bytesOf("PS sketch")])],
+    ["PARASOLID/STREAM0.X_B", concat([bytesOf(header("STREAM0.X_B")), body])],
+  ]);
+  const streams = solidEdgeTransmitStreams(transmitPart);
+  check(streams.length === 1 && new TextDecoder().decode(streams[0]) === new TextDecoder().decode(body), `Solid Edge transmit: one stream, from its PS signature, the sketch partition left out (${streams.length})`);
+  check(solidEdgeTransmitStreams(solidEdgeFile).length === 0 && solidEdgeTransmitStreams(box3).length === 0, "Solid Edge transmit: a part without a transmit stream, and a file that is no compound file, give none");
+  const given: Uint8Array[][] = [];
+  const oneTriangle: XtMeshStreams = async (list) => {
+    given.push([...list]);
+    return list.map(() => Float64Array.from([0, 0, 0, 10, 0, 0, 0, 20, 5]));
+  };
+  const f = await readNative(transmitPart, "Bracket.par", standIn(() => refuse("no partition")).convert, load, oneTriangle);
+  const parts = partsOf(topOf(f));
+  check(given.length === 1 && parts.length === 1 && parts[0].faces.length === 1 && JSON.stringify(parts[0].faces[0]) === "[0,0,0,10,0,0,0,20,5]", `Solid Edge transmit: a part the module refuses is meshed from its stream (${parts.length} parts)`);
+  check(f.title === "Bracket (Solid Edge part)" && f.frame?.mm === 1 && f.frame.yUp === false && f.level === 0, `Solid Edge transmit: titled as a module's read, z up in millimetres, level 0 (${f.title})`);
+  const noModule = await readNative(transmitPart, "Bracket.par", standIn(missing).convert, load, oneTriangle);
+  check(partsOf(topOf(noModule)).length === 1, "Solid Edge transmit: a build without the Solid Edge module reads it from its stream");
+  const empty = await readNative(transmitPart, "Bracket.par", standIn(() => converted(bare, "solidedge")).convert, load, oneTriangle);
+  check(partsOf(topOf(empty)).length === 1, "Solid Edge transmit: a module read with no solid bodies falls back to the stream");
+  given.length = 0;
+  await readNative(transmitPart, "Bracket.par", standIn(() => converted(box3, "solidedge")).convert, load, oneTriangle);
+  check(given.length === 0, "Solid Edge transmit: a part the module reads is not meshed again");
+  await refused(() => readNative(transmitPart, "Bracket.par", standIn(() => refuse("no partition")).convert, load), "the reader can't open this Solid Edge part (no partition)", "Solid Edge transmit: with no mesher the module's refusal stands");
+  await refused(() => readNative(transmitPart, "Bracket.par", standIn(() => refuse("no partition")).convert, load, async (list) => list.map(() => null)), "the reader can't open this Solid Edge part (no partition)", "Solid Edge transmit: a stream that meshes to nothing leaves the refusal");
+  await refused(() => readNative(solidEdgeFile, "Bracket.par", standIn(() => refuse("no partition")).convert, load, oneTriangle), "the reader can't open this Solid Edge part (no partition)", "Solid Edge transmit: a part with no transmit stream is refused as before");
+}
+
 // a .prt tries NX first and loads Creo only when NX throws; NX converting keeps Creo unloaded
 {
   const creoOnly = standIn((fmt) => (fmt === "nx" ? refuse("not an NX file") : converted(box3, "creo")));
@@ -439,6 +477,9 @@ if (!corpus) {
 } else {
   const dir = corpus.replace(/^~(?=\/)/, homedir());
   const convert = libraries().convertCad;
+  // Solid Edge parts kept as Parasolid transmit files are meshed by Rodeo's own Parasolid mesher, as the app does
+  const xtMesher = loadXtMesherNode();
+  const meshXt: XtMeshStreams = async (streams) => meshJobs(streams.map((xt, id) => ({ id, xt })), await xtMesher).map((r) => r.triangles);
   const files = readdirSync(dir, { recursive: true })
     .map(String)
     .filter((rel) => /\.(fcstd|f3d|sldprt|ipt|prt|par|psm|asm|catpart|catproduct|ics|ad_prt|ad_asm|ad_smp|eprt|easm|pvz)$/i.test(rel) && statSync(join(dir, rel)).isFile())
@@ -449,7 +490,7 @@ if (!corpus) {
     const bytes = new Uint8Array(readFileSync(join(dir, rel)));
     const t0 = performance.now();
     try {
-      const f = await readNative(bytes, basename(rel), convert, load);
+      const f = await readNative(bytes, basename(rel), convert, load, meshXt);
       const ms = Math.round(performance.now() - t0);
       const parts = partsOf(topOf(f));
       const e = extentOf(parts);

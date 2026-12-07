@@ -12,7 +12,7 @@ IronCAD's design file (`.ics`). A file is a Microsoft Compound File (OLE/CFB) wi
 | Checks | `web/src/import/native.check.ts` (the sniff, the title "<name> (IronCAD part)" and "(IronCAD assembly)" by kind, and the corpus of every public IronCAD file it finds) |
 | References | [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `ironcad` codec at 98f2ce90; corpus files CC0-1.0, per the sample SOURCES.tsv) |
 | Test files | public: cadmpeg's `corpus/ironcad/` at 98f2ce90 (CC0-1.0), copied to the public version-samples folder `ironcad/ironcad-2025-pu1-sp2/` (11 files, 8 parts and 3 assemblies) and `ironcad/reference-step/` |
-| Last swept | 2026-12-07 against `f87cc8d5` |
+| Last swept | 2026-12-07 against `239e787d` (no second IronCAD release found) |
 
 ## Versions
 

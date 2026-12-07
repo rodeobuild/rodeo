@@ -12,7 +12,7 @@
 | Checks | `web/src/import/native.check.ts` (NX first, Creo only when NX refuses, the title "Part (Creo part)", and the corpus of every public NX and Creo part it finds) |
 | References | open-source survey (`mcad-native`, NX and Creo entries; `kernels-neutral` for the Parasolid streams): [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `siemens_nx.md`, `creo_prt.md`; NX 8 and 9 storage variants, Creo 7 to 13 banners; levels L1 for both in its readme), [41Opty41/xtopen](https://github.com/41Opty41/xtopen) (MIT; NX `.prt` through SPLMSSTR and OLE2/CFB), [Hat000/nx2parasolid](https://github.com/Hat000/nx2parasolid) (Python, MIT; copies NX's Parasolid streams to `.x_b` and `.x_t`), [41Opty41/solidcraft-parasolid](https://github.com/41Opty41/solidcraft-parasolid) (Rust WASM; NX containers; licence not stated) |
 | Test files | public: the NX and Creo parts `native.check.ts` runs through the reader (the public corpus) |
-| Last swept | 2026-12-07 against `f87cc8d5` |
+| Last swept | 2026-12-07 against `239e787d` |
 
 ## Versions
 
@@ -66,7 +66,7 @@ Code: `web/src/import/native.ts`, `web/vendor/cadmpeg/creo/cadmpeg.d.ts`
 
 - [ ] ⬜ **Colours and appearances (NX and Creo appearance records)** — all — Rodeo: — not read; parts come in as the STEP cadmpeg writes, coloured where it keeps colour
 - [ ] ⬜ **Material and mass properties** — all — Rodeo: — not read
-- [ ] 🟡 **Creo View packages (`.pvz`: a ZIP with a `.pvs` member)** — Creo View — Rodeo: reads (through cadmpeg) — read by the `pvz` module (`native.ts` sniff for a `.pvs` member; upstream level L3); no public `.pvz` sample is in the version-samples folder, so unverified here
+- [ ] 🟡 **Creo View packages (`.pvz`: a ZIP with a `.pvs` member)** — Creo View — Rodeo: reads (through cadmpeg) — read by the `pvz` module (`native.ts` sniff for a `.pvs` member; upstream level L3). No public `.pvz` written by Creo View was found on 2026-12-07. Innerscene's `heart-ring.pvz`, `nist-ftc-06-part.pvz` and `circadian-sky-2x4.pvz` are written by Innerscene (synthetic, not Creo View output). PTC's StudioExamples `QuadcopterDA1.pvz` has no licence and was not downloaded. Unverified against a Creo View-written file
 - [ ] ⬜ **NX PMI and annotation** — NX — Rodeo: — not read
 
 ## Open questions

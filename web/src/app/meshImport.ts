@@ -716,13 +716,13 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       }
     }
     case "native": {
-      const [{ readNative }, { convertInWorker }] = await Promise.all([import("../import/native.ts"), import("./nativeImport.ts")]);
+      const [{ readNative }, { convertInWorker, meshXtInWorker }] = await Promise.all([import("../import/native.ts"), import("./nativeImport.ts")]);
       const load = () => {
         releaseOcct();
         return occtLib();
       };
       try {
-        return await readNative(bytes, name, convertInWorker, load);
+        return await readNative(bytes, name, convertInWorker, load, meshXtInWorker);
       } finally {
         releaseOcct();
       }

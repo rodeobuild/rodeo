@@ -2,7 +2,8 @@
 // conversion takes don't hold the page. One worker serves the conversions, one at a time. A worker whose
 // module trapped can't convert again, so it is ended, and the next conversion starts another.
 
-import type { CadConvert, Converted, NativeReply, NativeRequest } from "../import/native.ts";
+import type { XtReply, XtRequest } from "../core/parasolid.ts";
+import type { CadConvert, Converted, NativeReply, NativeRequest, XtMeshStreams } from "../import/native.ts";
 import { readerMessage, readerStoppedMessage } from "./readerFailure.ts";
 
 let worker: Worker | null = null;
@@ -36,3 +37,24 @@ function convertOnce(req: NativeRequest): Promise<Converted> {
     w.postMessage({ format: req.format, bytes: req.bytes, name: req.name } satisfies NativeRequest);
   });
 }
+
+/**
+ * A Solid Edge part's Parasolid streams meshed in a worker of their own (parasolid.worker.ts, the one that meshes a
+ * drawing's solids), ended once it answers; a stream it couldn't mesh is null.
+ */
+export const meshXtInWorker: XtMeshStreams = (streams) =>
+  new Promise((resolve, reject) => {
+    const w = new Worker(new URL("./parasolid.worker.ts", import.meta.url), { type: "module" });
+    w.onmessage = (e: MessageEvent<XtReply>) => {
+      w.terminate();
+      const m = e.data;
+      if (m.type === "error") return reject(new Error(readerMessage("Parasolid", m.message)));
+      const byId = new Map(m.results.map((r) => [r.id, r.triangles]));
+      resolve(streams.map((_, id) => byId.get(id) ?? null));
+    };
+    w.onerror = (e) => {
+      w.terminate();
+      reject(new Error(readerMessage("Parasolid", e.message)));
+    };
+    w.postMessage({ jobs: streams.map((xt, id) => ({ id, xt: xt.slice() })) } satisfies XtRequest);
+  });

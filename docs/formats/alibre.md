@@ -12,7 +12,7 @@ Alibre Design's part (`.AD_PRT`), assembly (`.AD_ASM`) and sheet metal part (`.A
 | Checks | `web/src/import/native.check.ts` (the title "<name> (Alibre part)", the refusal messages, and the corpus of every public Alibre file it finds) |
 | References | [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `alibre` codec at 98f2ce90; corpus files CC0-1.0, see the sample SOURCES.tsv). Read-only, facts only: none beyond cadmpeg |
 | Test files | public: cadmpeg's `corpus/alibre/` at 98f2ce90 (CC0-1.0), copied to the public version-samples folder `alibre/alibre-28.1.1/` (18 part and sheet metal files, 4 assemblies), with a reference STEP export in `alibre/reference-step/` |
-| Last swept | 2026-12-07 against `f87cc8d5` |
+| Last swept | 2026-12-07 against `239e787d` (2026-12-07 sweep: no second Alibre release found) |
 
 ## Versions
 

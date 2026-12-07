@@ -297,12 +297,13 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 - The group holding the part is named after the file and its app: "Bracket (SolidWorks part)".
 - A `.prt` is an NX or a Creo part; Rodeo tries NX's reader, then Creo's.
 - An IronCAD `.ics` scene comes in with each of its parts in place.
+- A Solid Edge part whose solid cadmpeg can't read (Solid Edge 2026 keeps it in a form cadmpeg doesn't yet) is meshed by Rodeo's own Parasolid reader, the one that draws Vectorworks solids: its shape comes in, without colours.
 - **File › Open** takes them too, as a drop does: into a new drawing when none is open.
 
 **Limits:**
 - Colours mostly don't come through, so most parts come in grey.
 - Assemblies (`.sldasm`, `.iam`, `.asm`, `.CATProduct`, `.AD_ASM`) point at their part files, which don't come with them. For these Rodeo says to export STEP from the app instead.
-- Solid Edge, eDrawings and Creo View files are read the same way, but no public file of theirs has been tried yet, and CATIA has been tried on one V5 part only.
+- Solid Edge has been tried on public ST5 and 2026 parts. eDrawings and Creo View files are read the same way, but no file saved by those programs has been tried yet, and CATIA has been tried on one V5 part only.
 - A file holding only sketches or drawings has nothing to import, and is refused with that said.
 - cadmpeg is young: it reads most parts whole, but some come in missing faces. Check a part against its app before relying on it.
 

@@ -399,8 +399,11 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     }
     case "cad": {
       progress("Loading the CAD reader");
-      const { readNative } = await import("../import/native.ts");
-      return readNative(bytes, name, libraries().convertCad, () => libraries().occtFresh());
+      const [{ readNative }, { meshJobs }] = await Promise.all([import("../import/native.ts"), import("../core/parasolid.ts")]);
+      // a Solid Edge part's Parasolid transmit streams, meshed where the Parasolid mesher runs
+      const xt = libraries().xt;
+      const meshXt = xt ? async (streams: readonly Uint8Array[]) => meshJobs(streams.map((s, id) => ({ id, xt: s })), await xt()).map((r) => r.triangles) : undefined;
+      return readNative(bytes, name, libraries().convertCad, () => libraries().occtFresh(), meshXt);
     }
     default:
       throw new Error(`Rodeo doesn't read ${id}`);

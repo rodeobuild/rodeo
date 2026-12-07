@@ -12,7 +12,7 @@ Dassault Systèmes' CATIA files. A V5 `.CATPart` is one solid part (B-rep, featu
 | Checks | `web/src/import/native.check.ts` (the V5 sniff and the CATIA assembly title; the public R2019 part in the corpus run) |
 | References | [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg), cadmpeg's `catia.md` (Apache-2.0; Rust reader, L3 for `.CATPart`, variant families and LastSaveVersion; docs CC-BY-4.0). [MadManJohnSmith/catpart-parser](https://github.com/MadManJohnSmith/catpart-parser) (Apache-2.0; Python; V5R15 to V5R32 scope, CNEXTINFOS marker, L1 metadata, L2 mesh, L3 exact B-rep 0 of 1,442 parts). [gcourchinoux/catia-sketch-cpp](https://github.com/gcourchinoux/catia-sketch-cpp) (Apache-2.0; sketch records only). [sghr/iGeo](https://github.com/sghr/iGeo) (LGPL-3.0; reads the main XML out of a 3DXML ZIP). HOOPS Exchange and the Ansys and Altair readers (commercial, V4 readers described in docs only). |
 | Test files | public: `catia-v5-6r2019/nist_ftc_07_asme1_rd_ct5290_ra.CATPart` (NIST PMI, cadmpeg's corpus at 98f2ce90, `LicenseRef-NIST-PD` per its SOURCES.tsv row): 4 parts, 3,278 triangles, L3 |
-| Last swept | 2026-12-07 against `f87cc8d5` |
+| Last swept | 2026-12-07 against `239e787d` (2026-12-07 sweep: no new CATIA file; GitHub's Guilherme115/Motor-V6 `Assembly_Caixa_de_Marcha.CATProduct` has no licence and was not downloaded) |
 
 ## Versions
 

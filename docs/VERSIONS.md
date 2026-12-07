@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 336 versions of 78 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 337 versions of 78 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -33,7 +33,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [MicroStation](#microstation-dgn) | 5 | 5 🟡❔ | ⬜ |
 | [3ds Max](#3ds-max-max) | 5 | 5 🟡❔ | ⬜ |
 | [CATIA](#catia-catpart-catproduct-model) | 3 | 1 🟡❔ | ⬜ |
-| [Solid Edge](#solid-edge-par-asm-psm) | 1 | 1 🟡❔ | ⬜ |
+| [Solid Edge](#solid-edge-par-asm-psm) | 2 | 2 🟡❔ | ⬜ |
 | [Alibre Design](#alibre-design-ad_prt-ad_smp-ad_asm) | 1 | 1 🟡❔ | ⬜ |
 | [IronCAD](#ironcad-ics) | 1 | 1 🟡❔ | ⬜ |
 | [eDrawings](#edrawings-eprt-easm-edrw) | 1 | 1 🟡❔ | ⬜ |
@@ -339,7 +339,8 @@ Checked without the program by: Blender itself, from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Solid Edge |  |  | ❔ | ⬜ |  | parts and sheet-metal parts (.par, .psm) are read through cadmpeg, but no public file has been tried; assemblies (.asm) are not read |
+| Solid Edge ST5 | DocVersion2 release 105, Parasolid 25 partition (PARASOLID/STREAM0.P_B) | 2013 | 🟡 | ⬜ |  | one public part (Heart Ring, CC0) read through cadmpeg at its level 2, to its 25.5 mm size; other ST releases not tried; assemblies (.asm) are refused |
+| Solid Edge 2026 | DocVersion2 release 226, Parasolid 38 transmit file (PARASOLID/STREAM0.X_B) | 2026 | 🟡 | ⬜ |  | four public parts: cadmpeg reads no solid from their transmit stream, so Rodeo's own Parasolid mesher meshes it (shape only, no colours or names); assemblies (.asm) are refused |
 
 ### Alibre Design (.ad_prt, .ad_smp, .ad_asm)
 

@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4383 parts: 664 ✅, 2638 🟡, 387 🟠, 694 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4381 parts: 664 ✅, 2644 🟡, 389 🟠, 684 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -71,7 +71,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Navisworks (.nwd, .nwc, .nwf)](nwd.md) | 24 | 1 | 11 | 0 | 12 | 4% | 50% | 2026-12-07 | Find a real NWD with a review body (viewpoints, markups or clash results) and read its framing; this tests th… |
 | [Inventor part (.ipt)](ipt.md) | 22 | 0 | 8 | 0 | 14 | 0% | 36% | 2026-12-06 | Record the Inventor years and their RSe schemas and majors from the public corpus, and fill the years note. M… |
 | [NX and Creo parts (.prt)](prt.md) | 22 | 0 | 10 | 0 | 12 | 0% | 45% | 2026-12-07 | Record, for each public NX and Creo part in the corpus, its release (from the NX product header or the Creo b… |
-| [Solid Edge (.par, .asm, .psm)](par.md) | 22 | 0 | 0 | 0 | 22 | 0% | 0% | 2026-12-07 | Read cadmpeg's `solidedge.md` (Apache-2.0) for the stream map and the schema-token rule; move the CFB, `PARAS… |
+| [Solid Edge (.par, .asm, .psm)](par.md) | 20 | 0 | 6 | 2 | 12 | 0% | 30% | 2026-12-07 | Read cadmpeg's `solidedge.md` (Apache-2.0) for the stream map and the schema-token rule; move the CFB, `PARAS… |
 | [Chief Architect (.plan)](plan.md) | 18 | 0 | 0 | 0 | 18 | 0% | 0% | 2026-12-06 | Find one public Chief Architect sample plan (from the program's own sample set or its help pages) and record… |
 | [Fusion (.f3d)](f3d.md) | 18 | 0 | 7 | 0 | 11 | 0% | 39% | 2026-12-06 | Read the timeline's recipes for extrude and revolve (fission's replay is a reference) into parametric feature… |
 | [FreeCAD (.FCStd)](fcstd.md) | 17 | 0 | 6 | 0 | 11 | 0% | 35% | 2026-12-06 | Check FCStd placements: a document with two copies of one shape at different placements, read through `readNa… |
