@@ -208,11 +208,11 @@ The file's units per metre and up axis are used unless the dialog re-scales or r
 
 ### IFC
 
-**File › Import › Import IFC…** (or dropping a `.ifc`, or an IFC-ZIP `.ifczip`) brings a building model in the same way, read with [web-ifc](https://github.com/ThatOpen/engine_web-ifc) (MPL-2.0, loaded only when a file is imported). It reads IFC2x, IFC2X3, IFC4, IFC4X1, IFC4X2 and IFC4X3, in the file's own units (millimetres, metres, inches or feet, as its unit assignment says). Each element is a mesh, split by colour (colours given face by face too), grouped by the building storey that holds it, each storey's group named after it, or by its site or building when no storey holds it, and in a class named for its IFC class (IfcWall, IfcSlab…). Its property sets and quantities come with it as records, one record format per set, with those of its type too, so Object Info and worksheets show them, and so do its materials (a Material record: the material set, its materials, its layers with their thicknesses, and the total) and its classification codes (a Classification record, one field per system). Openings are cut out of their walls and slabs.
+**File › Import › Import IFC…** (or dropping a `.ifc`, or an IFC-ZIP `.ifczip`) brings a building model in the same way, read with [web-ifc](https://github.com/ThatOpen/engine_web-ifc) (MPL-2.0, loaded only when a file is imported). It reads IFC2x, IFC2X3, IFC4, IFC4X1, IFC4X2 and IFC4X3, in the file's own units (millimetres, metres, inches or feet, as its unit assignment says). Each element is a mesh, split by colour (colours given face by face too), grouped by the building storey that holds it, each storey's group named after it, or by its site or building when no storey holds it, and in a class named for its IFC class (IfcWall, IfcSlab…). Its property sets and quantities come with it as records, one record format per set, with those of its type too (merged into the set of the same name, the element's own value winning), enumerations, lists, ranges and tables as text, so Object Info and worksheets show them, and so do its materials (a Material record: the material set, its materials, its layers with their thicknesses, and the total) and its classification codes (a Classification record, one field per system). Openings are cut out of their walls and slabs.
 
 Spaces come in as their room volumes on an IfcSpace class that starts hidden: show the class to see them. Grids come in as 2D lines with their axis labels, and annotation curves as 2D lines.
 
-**Limits:** opening elements are left out and counted; the elements come in as meshes, not as walls, slabs or doors; a terrain (TIN) comes in as a mesh coloured as the file says, and a road or rail alignment as 2D lines in plan (straights, arcs and clothoids; vertical alignments and other curve kinds are left out and counted); enumerated, list and bounded property values are left out. An IFC-XML file is refused with a message: save it as IFC (STEP) instead.
+**Limits:** opening elements are left out and counted; the elements come in as meshes, not as walls, slabs or doors; a terrain (TIN) comes in as a mesh coloured as the file says, and a road or rail alignment as 2D lines in plan (straights, arcs and clothoids; other curve kinds are left out and counted); an element web-ifc gives no 3D body for (a wall drawn only as a box or a plan line) is left out and counted by its class. An IFC-XML file is refused with a message: save it as IFC (STEP) instead.
 
 ## Models from other design and 3D apps
 
@@ -444,11 +444,11 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 - a storey per design layer, each storey placed at its layer's elevation
 - each object a wall, slab, roof, door, window, stair, column, beam or railing when its plug-in name says so (else a building element proxy); a door or window set in a wall is its own element, with its width and height and an opening in its wall that it fills
-- its faces as coloured face sets in millimetres: in IFC 4 and 4.3 each flat face is one polygon, in IFC 2x3 the faces are triangles
-- each wall and slab with a material layer set as thick as it is, named after its style, and each wall with its gross length, height, areas and volume (Qto_WallBaseQuantities); IFC 2x3 writes such a wall as an IfcWallStandardCase
+- its faces as coloured face sets in millimetres: in IFC 4 and 4.3 each flat face is one polygon (a face with holes one polygon with its voids), in IFC 2x3 the faces are triangles
+- each wall and slab with a material layer set as thick as it is, named after its style, and each wall with its length, height, areas and volume, gross and net of its doors and windows (Qto_WallBaseQuantities); IFC 2x3 writes such a wall as an IfcWallStandardCase
 - each object's records (a plug-in's parameters too) as property sets, which ArchiCAD and Revit show as properties.
 
-**Limits:** a wall of several layers is written as one layer of its whole thickness, other objects carry no material, the wall quantities don't take the openings out, a flat face with a hole stays as triangles, and an opening has no shape of its own (the wall's faces already have the hole).
+**Limits:** a wall of several layers is written as one layer of its whole thickness, other objects carry no material, a plane with several outlines and holes stays as triangles, and an opening has no shape of its own (the wall's faces already have the hole).
 
 ### Rhino 3DM
 

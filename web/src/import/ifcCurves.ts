@@ -198,6 +198,121 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
     return n === null ? null : n * m.mmPerLength;
   }
 
+  /**
+   * A parent curve's points from parameter u0 to u1, in the curve's own length units, with its heading at u0 (radians).
+   * A line, a clothoid (curvature l over A², signed by A), a third-order polynomial spiral (IFC's Bloss form: its
+   * curvature is a cubic in l over its length `len`, the constant, linear, quadratic and cubic terms scaled as the
+   * design's radii give them) and a polynomial curve (x and y as polynomials of the parameter). Null for another curve.
+   */
+  function parentPath(parent: number, u0: number, u1: number, len: number): { pts: number[][]; heading: number } | null {
+    const t = typeOf(parent);
+    const a = line(parent);
+    // the steps for a span (file units): about 2.5 cm each, at least 64 and at most 20000
+    const steps = (span: number): number => Math.min(20000, Math.max(64, Math.ceil((Math.abs(span) * m.mmPerLength) / 25)));
+    // a walk along a heading θ(l) from (x, y) at l0 to l1 in n steps: the points at each step, and the end
+    const march = (theta: (l: number) => number, x: number, y: number, l0: number, l1: number, n: number): { pts: number[][]; x: number; y: number } => {
+      const ds = (l1 - l0) / n;
+      const pts: number[][] = [[x, y, 0]];
+      for (let i = 0; i < n; i++) {
+        const th = theta(l0 + (i + 0.5) * ds);
+        x += Math.cos(th) * ds;
+        y += Math.sin(th) * ds;
+        pts.push([x, y, 0]);
+      }
+      return { pts, x, y };
+    };
+    // a spiral from its origin: walked to u0 unrecorded, then from u0 to u1 recorded, starting at its point on u0
+    const spiral = (theta: (l: number) => number): { pts: number[][]; heading: number } => {
+      const pre = march(theta, 0, 0, 0, u0, steps(u0));
+      return { pts: march(theta, pre.x, pre.y, u0, u1, steps(u1 - u0)).pts, heading: theta(u0) };
+    };
+    if (t === "IFCLINE") {
+      const p = point(refId(a.Pnt));
+      const d = unitDirOf(refId(a.Dir));
+      if (!p || !d) return null;
+      const origin = [p[0] / m.mmPerLength, p[1] / m.mmPerLength];
+      const at = (u: number): number[] => [origin[0] + u * d[0], origin[1] + u * d[1], 0];
+      return { pts: [at(u0), at(u1)], heading: Math.atan2(d[1], d[0]) };
+    }
+    if (t === "IFCCLOTHOID") {
+      const A = numberOf(a.ClothoidConstant);
+      if (A === null || A === 0) return null;
+      // the curvature is l / A², turning to the side A's sign gives: the heading is sign(A) l² / (2A²)
+      return spiral((l) => (Math.sign(A) * l * l) / (2 * A * A));
+    }
+    if (t === "IFCTHIRDORDERPOLYNOMIALSPIRAL") {
+      // IFC's Bloss form: with t = l / L the curvature is (1 / L) Σ a_n t^n, so the heading is Σ a_n t^(n+1) / (n+1). The terms
+      // are a_n = sign(A_n) (L / |A_n|)^(n+1) for the constant (A0), linear, quadratic and cubic terms (a0 = L / R at the start)
+      if (!(len > 0)) return null;
+      const terms = [numberOf(a.ConstantTerm), numberOf(a.LinearTerm), numberOf(a.QuadraticTerm), numberOf(a.CubicTerm)];
+      const an = terms.map((A, n) => (A === null || A === 0 ? 0 : Math.sign(A) * (len / Math.abs(A)) ** (n + 1)));
+      return spiral((l) => {
+        const tt = l / len;
+        let sum = 0;
+        for (let n = 0; n < 4; n++) sum += (an[n] * tt ** (n + 1)) / (n + 1);
+        return sum;
+      });
+    }
+    if (t === "IFCCIRCLE") {
+      // a circle's parameter is an angle (radians): the points run from u0 to u1, which is backwards when the segment's length is negative
+      const r = numberOf(a.Radius);
+      if (r === null || !(r > 0)) return null;
+      const n = Math.min(20000, Math.max(16, Math.ceil((Math.abs(u1 - u0) * r * m.mmPerLength) / 25)));
+      const pts: number[][] = [];
+      for (let i = 0; i <= n; i++) {
+        const u = u0 + ((u1 - u0) * i) / n;
+        pts.push([r * Math.cos(u), r * Math.sin(u), 0]);
+      }
+      return { pts, heading: u0 + Math.PI / 2 };
+    }
+    if (t === "IFCPOLYNOMIALCURVE") {
+      // x and y are polynomials of the parameter (its coefficients in ascending powers), sampled in steps along it
+      const cx = numbersOf(a.CoefficientsX);
+      const cy = numbersOf(a.CoefficientsY);
+      if (!cx || !cy || !cx.length || !cy.length) return null;
+      const poly = (c: number[], u: number, deriv: boolean): number =>
+        c.reduce((n, k, i) => n + (deriv ? (i ? i * k * u ** (i - 1) : 0) : k * u ** i), 0);
+      const pts: number[][] = [];
+      const n = steps(u1 - u0);
+      for (let i = 0; i <= n; i++) {
+        const u = u0 + ((u1 - u0) * i) / n;
+        pts.push([poly(cx, u, false), poly(cy, u, false), 0]);
+      }
+      return { pts, heading: Math.atan2(poly(cy, u0, true), poly(cx, u0, true)) };
+    }
+    return null;
+  }
+
+  /**
+   * An IFC4X3 curve segment's points, in millimetres: its parent curve from SegmentStart for SegmentLength, started at its
+   * placement's location and turned so the parent's heading there runs along the placement's direction (the segment's own
+   * start is its placement, as ifcopenshell's alignment mapping writes it). A zero length gives none; a parent Rodeo doesn't read is counted.
+   */
+  function segmentCurves(sid: number): Curve[] {
+    const a = line(sid);
+    const place = refId(a.Placement);
+    const pf = place === null ? null : frameOf(place);
+    const u0 = numberOf(a.SegmentStart);
+    const len = numberOf(a.SegmentLength);
+    if (!pf || u0 === null || len === null) return none("curve segment with no placement or range");
+    if (len === 0) return [];
+    const parent = refId(a.ParentCurve);
+    const path = parent === null ? null : parentPath(parent, u0, u0 + len, len);
+    if (!path) return none("curve segment on a parent curve Rodeo doesn't read");
+    // a negative length runs the parent backwards: its heading there is the opposite way round
+    const heading = path.heading + (len < 0 ? Math.PI : 0);
+    const turn = Math.atan2(pf.r[3], pf.r[0]) - heading;
+    const c = Math.cos(turn);
+    const sn = Math.sin(turn);
+    const o = path.pts[0];
+    const pts = path.pts.map((q) => {
+      const x = (q[0] - o[0]) * m.mmPerLength;
+      const y = (q[1] - o[1]) * m.mmPerLength;
+      return [pf.t[0] + c * x - sn * y, pf.t[1] + sn * x + c * y, pf.t[2]];
+    });
+    return [{ kind: "poly", points: pts, closed: false }];
+  }
+
   function curvesOf(id: number, depth: number): Curve[] {
     if (depth > 6) return none("curve nested too deep");
     const t = typeOf(id);
@@ -223,16 +338,22 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
         return [{ kind: "poly", points: pts, closed: false }];
       }
       case "IFCCOMPOSITECURVE": {
-        // its segments one after another, each reversed where it runs against the curve
+        // its segments one after another: an IFC4X3 curve segment (its own placement and parent curve), or an
+        // IFC4 composite segment on a parent curve, reversed where it runs against the curve
         const pts: number[][] = [];
         for (const s of (a.Segments as unknown[]) ?? []) {
           const sid = refId(s);
-          const parent = sid === null ? null : refId(line(sid).ParentCurve);
-          if (sid === null || parent === null) continue;
-          const same = (line(sid).SameSense as { value?: unknown } | null)?.value !== false;
-          for (const c of curvesOf(parent, depth + 1)) {
+          if (sid === null) continue;
+          let sources: Curve[];
+          if (typeOf(sid) === "IFCCURVESEGMENT") sources = segmentCurves(sid);
+          else {
+            const parent = refId(line(sid).ParentCurve);
+            const same = (line(sid).SameSense as { value?: unknown } | null)?.value !== false;
+            sources = parent === null ? [] : curvesOf(parent, depth + 1).map((c) => (c.kind === "poly" && !same ? { ...c, points: [...c.points].reverse() } : c));
+          }
+          for (const c of sources) {
             if (c.kind !== "poly") continue;
-            for (const p of same ? c.points : [...c.points].reverse()) {
+            for (const p of c.points) {
               const last = pts[pts.length - 1];
               if (!last || last.some((v, k) => Math.abs(v - p[k]) > 1e-6)) pts.push(p);
             }

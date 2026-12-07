@@ -71,8 +71,18 @@ export interface IfcGeoreference {
   crs?: { name: string; geodeticDatum?: string; verticalDatum?: string; mapProjection?: string; mapZone?: string };
 }
 
-/** What a file reads to: the mesh file, and the georeference when the file has one. */
-export type IfcMeshFile = MeshFile & { georeference?: IfcGeoreference };
+/** An IfcAlignment's profile and curves, as the file gives them (in millimetres, the alignment's own placement applied to its curves). */
+export interface IfcAlignmentRead {
+  /** the alignment's name */
+  name: string;
+  /** its vertical layout: each vertical segment's kind and its profile as [station, height] points, in mm, from its start */
+  vertical: { kind: string; points: number[][] }[];
+  /** its representation curves (a plan composite curve, a gradient curve's base): each as one polyline of [x, y, z], in mm */
+  curves: { kind: string; points: number[][] }[];
+}
+
+/** What a file reads to: the mesh file, the georeference when the file has one, and its alignments when it has any. */
+export type IfcMeshFile = MeshFile & { georeference?: IfcGeoreference; alignments?: IfcAlignmentRead[] };
 
 let loading: Promise<IfcReader> | null = null;
 
@@ -261,6 +271,10 @@ interface ColourMap {
   opacity: number | null;
 }
 
+/** The product classes that are not counted as having no body: spaces, openings and the spatial containers (counted or grouped
+ * elsewhere), grids, annotations and alignments (drawn as 2D lines). */
+const NOT_BODIES = /^Ifc(Space|OpeningElement|Site|Building|BuildingStorey|Facility|FacilityPart|SpatialZone|SpatialElement|SpatialStructureElement|Grid|Annotation|Alignment\w*)$/;
+
 /** The curve items an IfcAnnotation's representation can hold as lines (the curves curveReader reads). */
 const CURVE_ITEMS = new Set(["IFCPOLYLINE", "IFCINDEXEDPOLYCURVE", "IFCCOMPOSITECURVE", "IFCTRIMMEDCURVE", "IFCCIRCLE", "IFCLINE", "IFCGEOMETRICCURVESET", "IFCGEOMETRICSET"]);
 
@@ -368,8 +382,8 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         return {};
       }
     };
-    const ids = (type: number): number[] => {
-      const v = api.GetLineIDsWithType(model, type);
+    const ids = (type: number, inherited = false): number[] => {
+      const v = api.GetLineIDsWithType(model, type, inherited);
       const out: number[] = [];
       for (let i = 0; i < v.size(); i++) out.push(v.get(i));
       return out;
@@ -436,6 +450,65 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     // each element's property sets, read once: a definition (IfcPropertySet, IfcElementQuantity) relates to
     // the elements it is defined for, by IfcRelDefinesByProperties
     const sets = new Map<number, { name: string; props: Record<string, Property> }>();
+    // a property definition as Rodeo's properties: a single value as it is, the chosen items of an enumeration and the
+    // items of a list joined, a bounded value as "lower to upper unit", a table's rows as "defining = defined" joined,
+    // and each member of a complex property under the complex property's name ("Name.Member")
+    const propertiesOf = (pid: number, depth: number): Property[] => {
+      const single = line(pid);
+      const pname = text(single.Name);
+      if (!pname || depth > 2) return [];
+      const kind = api.GetNameFromTypeCode(api.GetLineType(model, pid)).toUpperCase();
+      if (kind === "IFCCOMPLEXPROPERTY") {
+        const out: Property[] = [];
+        for (const mid of refs(single.HasProperties)) {
+          for (const m of propertiesOf(mid, depth + 1)) out.push({ ...m, name: `${pname}.${m.name}` });
+        }
+        return out;
+      }
+      const v = propertyValue(kind, single);
+      return v ? [{ name: pname, ...v }] : [];
+    };
+    const propertyValue = (kind: string, single: Line): { kind: Property["kind"]; value: string | number | boolean } | null => {
+      const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+      const shown = (v: { value: string | number | boolean } | null): string | null => {
+        if (!v) return null;
+        if (typeof v.value === "number") return String(Math.round(v.value * 1e6) / 1e6);
+        return String(v.value);
+      };
+      if (kind === "IFCPROPERTYSINGLEVALUE") return typedValue(single.NominalValue, scales);
+      if (kind === "IFCPROPERTYENUMERATEDVALUE" || kind === "IFCPROPERTYLISTVALUE") {
+        const items = list(kind === "IFCPROPERTYLISTVALUE" ? single.ListValues : single.EnumerationValues);
+        const chosen = items.map((x) => shown(typedValue(x, scales))).filter((x): x is string => x !== null && x !== "");
+        return chosen.length ? { kind: "text", value: chosen.join(", ") } : null;
+      }
+      if (kind === "IFCPROPERTYBOUNDEDVALUE") {
+        const lo = typedValue(single.LowerBoundValue, scales);
+        const hi = typedValue(single.UpperBoundValue, scales);
+        const unit = ref(single.Unit);
+        const number = (lo ?? hi)?.kind === "number" && unit !== null ? baseUnit(api, model, unit, 1, 0)?.name : undefined;
+        const suffix = (k: Property["kind"] | undefined): string =>
+          k === "length" ? " mm" : k === "area" ? " mm²" : k === "volume" ? " mm³" : k === "angle" ? "°" : number ? ` ${number}` : "";
+        const top = hi ?? lo;
+        const sfx = suffix(top?.kind);
+        const l = shown(lo);
+        const h = shown(hi);
+        if (l !== null && h !== null) return { kind: "text", value: `${l} to ${h}${sfx}` };
+        const one = l ?? h;
+        return one !== null ? { kind: "text", value: `${one}${sfx}` } : null;
+      }
+      if (kind === "IFCPROPERTYTABLEVALUE") {
+        const defining = list(single.DefiningValues);
+        const defined = list(single.DefinedValues);
+        const rows: string[] = [];
+        defining.forEach((d, i) => {
+          const a = shown(typedValue(d, scales));
+          const b = i < defined.length ? shown(typedValue(defined[i], scales)) : null;
+          if (a !== null && b !== null) rows.push(`${a} = ${b}`);
+        });
+        return rows.length ? { kind: "text", value: rows.join("; ") } : null;
+      }
+      return null;
+    };
     const setOf = (defId: number): { name: string; props: Record<string, Property> } | null => {
       const cached = sets.get(defId);
       if (cached) return cached;
@@ -444,12 +517,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       const name = text(d.Name);
       const props: Record<string, Property> = {};
       if (type === "ifcpropertyset") {
-        for (const pid of refs(d.HasProperties)) {
-          const single = line(pid);
-          const pname = text(single.Name);
-          const nominal = typedValue(single.NominalValue, scales);
-          if (pname && nominal) props[pname] = { name: pname, ...nominal };
-        }
+        for (const pid of refs(d.HasProperties)) for (const p of propertiesOf(pid, 0)) props[p.name] = p;
       } else if (type === "ifcelementquantity") {
         for (const qid of refs(d.Quantities)) {
           const quantity = line(qid);
@@ -476,7 +544,8 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       if (!set || !Object.keys(set.props).length) continue;
       for (const k of refs(rel.RelatedObjects)) addSet(k, set.name, Object.values(set.props));
     }
-    // a type's property sets come with each element of that type, under the type's name, beside the element's own
+    // a type's property sets come with each element of that type, into the set of the same name: a property the element
+    // has of its own in that set keeps its own value, the type's are added beside it
     const typeOf = new Map<number, number>();
     for (const id of ids(lib.IFCRELDEFINESBYTYPE)) {
       const rel = line(id);
@@ -484,11 +553,14 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       if (tid === null) continue;
       for (const k of refs(rel.RelatedObjects)) typeOf.set(k, tid);
       const tl = line(tid);
-      const key = text(tl.Name) || api.GetNameFromTypeCode(api.GetLineType(model, tid));
       for (const def of refs(tl.HasPropertySets)) {
         const set = setOf(def);
         if (!set || !Object.keys(set.props).length) continue;
-        for (const k of refs(rel.RelatedObjects)) addSet(k, key, Object.values(set.props));
+        for (const k of refs(rel.RelatedObjects)) {
+          const own = new Set((setsOf.get(k)?.[set.name] ?? []).map((p) => p.name));
+          const missing = Object.values(set.props).filter((p) => !own.has(p.name));
+          if (missing.length) addSet(k, set.name, missing);
+        }
       }
     }
     // the groups and zones an element is assigned to, by name
@@ -618,6 +690,8 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     const parts: MeshPart[] = [];
     // an element's parts: its pieces split by colour (an IfcIndexedColourMap's colour for each triangle,
     // else the colour web-ifc gives the piece), one part a colour
+    // the products that got a part of their own (their triangles), so the rest can be counted as having no body
+    const produced = new Set<number>();
     const addParts = (id: number, type: string, placed: Vector<PlacedGeometry>, element: Line): number => {
       const name = text(element.Name) || type;
       const group = groupOf(id);
@@ -674,6 +748,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
             if (!flat(f)) {
               part.faces.push(f);
               added++;
+              produced.add(id);
             }
           }
         } finally {
@@ -811,9 +886,20 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
           parts.push(part);
         }
         part.faces.push(f);
+        produced.add(product);
       });
       // a product read from the file's text has been read after all
       if (unread) unreadLines.delete(product);
+    }
+    // products with a representation that web-ifc gives no mesh for (a wall with only a bounding box or a 2D annotation, a
+    // clipping result it can't mesh): their geometry is left out, so each class is counted in `skipped`. A product with no
+    // representation at all (an aggregate such as a road or a bridge, a virtual element) has no geometry to leave out.
+    const noBody = new Map<string, number>();
+    for (const id of ids(lib.IFCPRODUCT, true)) {
+      if (produced.has(id) || unreadLines.has(id)) continue;
+      const cls = api.GetNameFromTypeCode(api.GetLineType(model, id));
+      if (NOT_BODIES.test(cls) || ref(line(id).Representation) === null) continue;
+      noBody.set(cls, (noBody.get(cls) ?? 0) + 1);
     }
     // 2D lines: grid axes and annotation curves, in plan (x and y of the file, in millimetres)
     const shapes: NonNullable<MeshFile["shapes"]> = [];
@@ -958,15 +1044,86 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         "IfcAlignment",
       );
     }
+    // the alignments' vertical layout and their representation curves (IFC4X3), for the read's result (not drawn)
+    const alignmentsRead = new Map<number, IfcAlignmentRead>();
+    const alignmentFor = (id: number): IfcAlignmentRead => {
+      let out = alignmentsRead.get(id);
+      if (!out) alignmentsRead.set(id, (out = { name: text(line(id).Name) || "Alignment", vertical: [], curves: [] }));
+      return out;
+    };
+    // the alignment a segment belongs to, up the nesting (a segment is nested in a horizontal or vertical alignment)
+    const alignmentOfSegment = (seg: number): number | undefined => {
+      let owner = parentOf.get(seg);
+      for (let hops = 0; owner !== undefined && hops < 3 && api.GetNameFromTypeCode(api.GetLineType(model, owner)).toUpperCase() !== "IFCALIGNMENT"; hops++) owner = parentOf.get(owner);
+      return owner;
+    };
+    let verticalSkipped = 0;
+    for (const seg of ids(lib.IFCALIGNMENTSEGMENT)) {
+      const design = ref(line(seg).DesignParameters);
+      const owner = alignmentOfSegment(seg);
+      if (design === null || owner === undefined || api.GetNameFromTypeCode(api.GetLineType(model, design)).toUpperCase() !== "IFCALIGNMENTVERTICALSEGMENT") continue;
+      const dl = line(design);
+      const kind = text(dl.PredefinedType).replace(/\./g, "").toUpperCase();
+      // a constant gradient is a line; a circular arc or a parabola has its gradient change linearly along its length, so
+      // its height is a quadratic of the distance (exact for a parabola; a circular arc's vertical is one too, to the radius's accuracy)
+      const s0 = numberOf(dl.StartDistAlong);
+      const L = numberOf(dl.HorizontalLength);
+      const h0 = numberOf(dl.StartHeight);
+      const g0 = numberOf(dl.StartGradient);
+      const g1 = numberOf(dl.EndGradient) ?? g0;
+      if (!["CONSTANTGRADIENT", "CIRCULARARC", "PARABOLICARC"].includes(kind)) {
+        verticalSkipped++;
+        continue;
+      }
+      if (s0 === null || L === null || h0 === null || g0 === null || g1 === null || !(L > 0)) {
+        verticalSkipped++;
+        continue;
+      }
+      const mm = scales.length;
+      const n = kind === "CONSTANTGRADIENT" ? 1 : Math.min(20000, Math.max(8, Math.ceil((L * mm) / 500)));
+      const points: number[][] = [];
+      for (let i = 0; i <= n; i++) {
+        const d = (L * i) / n;
+        const h = h0 + g0 * d + ((g1 - g0) * d * d) / (2 * L);
+        points.push([(s0 + d) * mm, h * mm]);
+      }
+      alignmentFor(owner).vertical.push({ kind, points });
+    }
+    // representation curves: an alignment's own, and each of its segments' (a plan composite curve, or the base of a gradient
+    // curve), each read as one polyline in its product's placement
+    const doneCurves = new Set<number>();
+    for (const product of [...ids(lib.IFCALIGNMENT), ...ids(lib.IFCALIGNMENTSEGMENT)]) {
+      const owner = api.GetNameFromTypeCode(api.GetLineType(model, product)).toUpperCase() === "IFCALIGNMENT" ? product : alignmentOfSegment(product);
+      const pds = ref(line(product).Representation);
+      if (owner === undefined || pds === null) continue;
+      const pid = ref(line(product).ObjectPlacement);
+      const frame: Frame | null = pid === null ? IDENTITY : curves.frame(pid);
+      if (!frame) continue;
+      for (const sr of refs(line(pds).Representations)) {
+        for (const item of refs(line(sr).Items)) {
+          const type = api.GetNameFromTypeCode(api.GetLineType(model, item)).toUpperCase();
+          const curve = type === "IFCGRADIENTCURVE" ? ref(line(item).BaseCurve) : type === "IFCCOMPOSITECURVE" ? item : null;
+          if (curve === null || doneCurves.has(curve)) continue;
+          doneCurves.add(curve);
+          for (const c of curves.curves(curve)) {
+            if (c.kind !== "poly") continue;
+            alignmentFor(owner).curves.push({ kind: "IfcCompositeCurve", points: c.points.map((p) => applyFrame(frame, p)) });
+          }
+        }
+      }
+    }
+
     // what was left out: the spaces with no geometry, the openings, the grid lines that span nothing, and the curves the reader gave up on
     const skipped: Record<string, number> = {};
     if (unreadLines.size) skipped["line whose attributes web-ifc can't read"] = unreadLines.size;
     if (tinsWithout) skipped["triangulated terrain with no placed product"] = tinsWithout;
     if (alignmentsSkipped) skipped["alignment segment of a kind Rodeo doesn't draw"] = alignmentsSkipped;
+    if (verticalSkipped) skipped["alignment vertical segment of a kind Rodeo doesn't draw"] = verticalSkipped;
     if (spacesWithout) skipped.space = spacesWithout;
     const openings = ids(lib.IFCOPENINGELEMENT).length;
     if (openings) skipped.opening = openings;
     if (gridLines) skipped["grid axis with no finite axis to span"] = gridLines;
+    for (const [cls, n] of noBody) skipped[`${cls} with no body`] = n;
     // arcs of an indexed polyline are drawn as chords: drawn, so said, not left out
     const warnings: string[] = [];
     for (const [why, n] of Object.entries(curves.skipped)) {
@@ -1037,6 +1194,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         };
       }
     }
+    const alignments = [...alignmentsRead.values()];
     return {
       parts: kept,
       skipped,
@@ -1045,6 +1203,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       ...(hasSpaces ? { hiddenTags: ["IfcSpace"] } : {}),
       ...(warnings.length ? { warnings } : {}),
       ...(Object.keys(georef).length ? { georeference: georef } : {}),
+      ...(alignments.length ? { alignments } : {}),
     };
   } finally {
     api.CloseModel(model);

@@ -120,6 +120,76 @@ async function main(): Promise<void> {
   check(mf.skipped.opening === 1, `the IfcOpeningElement is left out and counted (skipped.opening ${mf.skipped.opening})`);
   check(!mf.parts.some((p) => p.tag === "IfcOpeningElement"), "no part is an opening");
 
+  // ---- a wall with no body web-ifc can mesh ----------------------------------
+  // a wall whose only representation is a bounding box is not drawn, and is counted in skipped by its class; a wall with no
+  // representation at all has no geometry to leave out, so it is not counted
+  const boxed = enc(wallFile({ units: "milli", box: [3000, 300, 2000], thickness: 300, length: 3000, area: 6 }).replace(
+    "#31=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#19));",
+    "#31=IFCSHAPEREPRESENTATION(#7,'Box','BoundingBox',(#40));\n#40=IFCBOUNDINGBOX(#5,3000.,300.,2000.);",
+  ));
+  const bm = parseIfc(boxed, reader);
+  check(bm.parts.length === 0 && bm.skipped["IfcWall with no body"] === 1, `a wall whose only representation is a bounding box is not drawn and counted (${bm.parts.length} parts, skipped ${JSON.stringify(bm.skipped)})`);
+  const bare = enc(wallFile({ units: "milli", box: [3000, 300, 2000], thickness: 300, length: 3000, area: 6 }).replace(
+    "#34=IFCWALL('GW',$,'Wall A',$,$,#33,#32,$,$);",
+    "#34=IFCWALL('GW',$,'Wall A',$,$,#33,$,$,$);",
+  ));
+  const bw = parseIfc(bare, reader);
+  check(!("IfcWall with no body" in bw.skipped), `a wall with no representation at all is not counted as left out (skipped ${JSON.stringify(bw.skipped)})`);
+
+  // ---- an IFC4X3 alignment: its vertical layout and its representation curve ----
+  // a vertical profile of a constant gradient (0 to 100 m at 0.002, from 150 m) and a circular arc with the gradient changing
+  // from 0 to 0.002 over 100 m (its end 0.1 m above its line), and a plan curve of a clothoid of 150 m, A² = 150 × 500
+  // (its heading at the end is L²/2A² = 0.15 rad, its end 150 m long)
+  {
+    const align = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');
+FILE_NAME('align.ifc','',(''),(''),'','','');
+FILE_SCHEMA(('IFC4X3_ADD2'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0YvctVUKr0kugbFTf53O9L',$,'Check',$,$,$,$,$,$);
+#5=IFCCARTESIANPOINT((0.,0.,0.));
+#6=IFCAXIS2PLACEMENT2D(#5,$);
+#7=IFCAXIS2PLACEMENT2D(#5,$);
+#20=IFCALIGNMENT('GAL',$,'Built alignment',$,$,$,#37,$);
+#21=IFCALIGNMENTVERTICAL('GAV',$,$,$,$,$,$);
+#22=IFCRELNESTS('GN1',$,$,$,#20,(#21));
+#23=IFCALIGNMENTSEGMENT('GS1',$,$,$,$,$,$,#24);
+#24=IFCALIGNMENTVERTICALSEGMENT($,$,0.,100.,150.,0.,0.002,$,.CIRCULARARC.);
+#25=IFCALIGNMENTSEGMENT('GS2',$,$,$,$,$,$,#26);
+#26=IFCALIGNMENTVERTICALSEGMENT($,$,100.,50.,150.1,0.002,0.002,$,.CONSTANTGRADIENT.);
+#27=IFCRELNESTS('GN2',$,$,$,#21,(#23,#25));
+#30=IFCCARTESIANPOINT((0.,0.));
+#31=IFCAXIS2PLACEMENT2D(#30,#32);
+#32=IFCDIRECTION((1.,0.));
+#33=IFCCLOTHOID(#31,273.861278752584);
+#34=IFCCURVESEGMENT(.CONTSAMEGRADIENTSAMECURVATURE.,#31,IFCNONNEGATIVELENGTHMEASURE(0.),IFCPARAMETERVALUE(150.),#33);
+#35=IFCCOMPOSITECURVE((#34),.F.);
+#36=IFCSHAPEREPRESENTATION($,'Axis','Curve2D',(#35));
+#37=IFCPRODUCTDEFINITIONSHAPE($,$,(#36));
+ENDSEC;
+END-ISO-10303-21;
+`;
+    const m = parseIfc(enc(align), reader);
+    const al = m.alignments ?? [];
+    check(al.length === 1 && al[0].name === "Built alignment", `the alignment is read with its name (${al.map((a) => a.name).join(", ")})`);
+    const v = al[0]?.vertical ?? [];
+    check(v.length === 2 && v[0].kind === "CIRCULARARC" && v[1].kind === "CONSTANTGRADIENT", `its two vertical segments come in order (${v.map((x) => x.kind).join(", ")})`);
+    const last = (p: number[][]): number[] => p[p.length - 1];
+    const near3 = (a: number[], b: number[], eps: number): boolean => Math.abs(a[0] - b[0]) < eps && Math.abs(a[1] - b[1]) < eps;
+    check(v.length === 2 && near3(v[0].points[0], [0, 150000], 1e-6) && near3(last(v[0].points), [100000, 150100], 1e-6), `the arc runs from (0, 150000) mm to (100000, 150100) mm: a height of 0.1 m over its gradient change (${v[0]?.points[0]} → ${last(v[0]?.points ?? [])})`);
+    check(v.length === 2 && near3(v[1].points[0], [100000, 150100], 1e-6) && near3(last(v[1].points), [150000, 150200], 1e-6), `the line from the arc's end, at its gradient, meets the arc to 1e-6 mm (${v[1]?.points[0]} → ${last(v[1]?.points ?? [])})`);
+    const c = al[0]?.curves[0];
+    check(c !== undefined && c.points.length > 10, `its plan composite curve (a clothoid) comes as a polyline (${c?.points.length ?? 0} points)`);
+    if (c) {
+      // a clothoid of length L = 150 m with A² = 150 × 500: its end is at (∫cos θ, ∫sin θ) with θ = s²/2A², which is
+      // (149 662.851, 7 487.955) mm (numerical integral, and the same as the design's point in LinearPlacement-1)
+      const e = last(c.points);
+      check(Math.abs(e[0] - 149662.851) < 0.01 && Math.abs(e[1] - 7487.955) < 0.01, `the clothoid ends at (149662.851, 7487.955) mm, its integral (${e[0].toFixed(3)}, ${e[1].toFixed(3)})`);
+    }
+  }
+
   // ---- the inch wall: a conversion-based unit -------------------------------
   const inch = enc(wallFile({ units: "inch", box: [120, 8, 96], thickness: 2, length: 120, area: 6 }));
   const lu = ifcUnit(reader, api.OpenModel(inch, { COORDINATE_TO_ORIGIN: false }), "LENGTHUNIT");
@@ -211,11 +281,12 @@ END-ISO-10303-21;
       shape: id + 3,
     });
   const readScene = (text: string): MeshFile => parseIfc(enc(text), reader);
-  const ifcProp = (m: MeshFile, i: number): Record<string, Array<{ name: string; kind: string; value: unknown }>> => (m.parts[i]?.extras as { ifc: IfcExtras } | undefined)?.ifc.psets ?? {};
 
-  // type property sets: the type's sets come with its elements, under the type's name, beside the element's own
+  // type property sets: the type's set comes with each element of the type, into the set of the same name; the element's own
+  // value of a property wins over the type's, and the type's other properties are added beside it
   {
     const box = boxShape(200, 3000, 300, 2000);
+    const box2 = boxShape(300, 3000, 300, 2000);
     const m = readScene(sceneText(`#100=IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL('1HR'),$);
 #101=IFCPROPERTYSET('GPT',$,'Pset_WallCommon',$,(#100));
 #102=IFCWALLTYPE('GWT',$,'Wall type A',$,$,(#101),$,$,$,.STANDARD.);
@@ -225,11 +296,44 @@ ${box.lines}#104=IFCWALL('GW2',$,'Typed wall',$,$,#103,#${box.shape},$,$);
 #106=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC2',$,$,$,(#104),#12);
 #107=IFCPROPERTYSINGLEVALUE('IsExternal',$,IFCBOOLEAN(.T.),$);
 #108=IFCPROPERTYSET('GPS2',$,'Pset_WallOwn',$,(#107));
-#109=IFCRELDEFINESBYPROPERTIES('GRP2',$,$,$,(#104),#108);`));
-    const ps = ifcProp(m, 0);
-    check(m.parts.length === 1 && m.parts[0].name === "Typed wall", `the typed wall reads as one part (${m.parts.length})`);
-    check(ps["Wall type A"]?.some((p) => p.name === "FireRating" && p.value === "1HR") === true, `the type's Pset_WallCommon comes with the element under the type's name ("Wall type A": ${Object.keys(ps).join(", ")})`);
-    check(ps["Pset_WallOwn"]?.some((p) => p.name === "IsExternal" && p.value === true) === true, "the element's own property set is kept beside the type's");
+#109=IFCRELDEFINESBYPROPERTIES('GRP2',$,$,$,(#104),#108);
+${box2.lines}#112=IFCWALL('GW6',$,'Typed wall 2',$,$,#103,#${box2.shape},$,$);
+#113=IFCRELDEFINESBYTYPE('GRT2',$,$,$,(#112),#102);
+#114=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC7',$,$,$,(#112),#12);
+#115=IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL('2HR'),$);
+#116=IFCPROPERTYSET('GPS3',$,'Pset_WallCommon',$,(#115));
+#117=IFCRELDEFINESBYPROPERTIES('GRP3',$,$,$,(#112),#116);`));
+    const byName = (n: string) => m.parts.find((p) => p.name === n);
+    const typed = (byName("Typed wall")?.extras as { ifc: IfcExtras } | undefined)?.ifc.psets ?? {};
+    const own = (byName("Typed wall 2")?.extras as { ifc: IfcExtras } | undefined)?.ifc.psets ?? {};
+    check(m.parts.length === 2, `the two typed walls read as two parts (${m.parts.length})`);
+    check(typed["Pset_WallCommon"]?.some((p) => p.name === "FireRating" && p.value === "1HR") === true, `the type's FireRating comes with its element, in the set of the same name (Pset_WallCommon: ${Object.keys(typed).join(", ")})`);
+    check(typed["Pset_WallOwn"]?.some((p) => p.name === "IsExternal" && p.value === true) === true, "the element's own property set is kept beside the type's");
+    check(own["Pset_WallCommon"]?.filter((p) => p.name === "FireRating").length === 1 && own["Pset_WallCommon"]?.some((p) => p.name === "FireRating" && p.value === "2HR") === true, "an element's own value wins over its type's (2HR, not 1HR)");
+  }
+
+  // property values Rodeo reads as text: an enumeration's chosen items, a list, a bounded value, a table's rows, and a complex
+  // property's members under its name
+  {
+    const box = boxShape(400, 3000, 300, 2000);
+    const m = readScene(sceneText(`#120=IFCPROPERTYENUMERATEDVALUE('Finish',$,(IFCLABEL('Matt'),IFCLABEL('Gloss')),$);
+#121=IFCPROPERTYLISTVALUE('Materials',$,(IFCLABEL('Brick'),IFCLABEL('Mortar')),$);
+#122=IFCPROPERTYBOUNDEDVALUE('Range',$,IFCLENGTHMEASURE(200.),IFCLENGTHMEASURE(100.),$,$);
+#123=IFCPROPERTYTABLEVALUE('Curve',$,(IFCREAL(1.),IFCREAL(2.)),(IFCREAL(10.),IFCREAL(20.)),$,$,$,$);
+#124=IFCPROPERTYSINGLEVALUE('Inner',$,IFCLABEL('x'),$);
+#125=IFCCOMPLEXPROPERTY('Frame',$,'Frame',(#124,#120));
+#126=IFCPROPERTYSET('GPV',$,'Pset_Values',$,(#120,#121,#122,#123,#125));
+#127=IFCRELDEFINESBYPROPERTIES('GRV',$,$,$,(#404),#126);
+#103=IFCLOCALPLACEMENT(#9,#6);
+${box.lines}#404=IFCWALL('GW7',$,'Valued wall',$,$,#103,#${box.shape},$,$);
+#405=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC8',$,$,$,(#404),#12);`));
+    const ps = ((m.parts[0]?.extras as { ifc: IfcExtras } | undefined)?.ifc.psets ?? {})["Pset_Values"] ?? [];
+    const v = (n: string) => ps.find((p) => p.name === n);
+    check(v("Finish")?.value === "Matt, Gloss" && v("Finish")?.kind === "text", `an enumerated value reads its chosen items (${v("Finish")?.value})`);
+    check(v("Materials")?.value === "Brick, Mortar", `a list value joins its items (${v("Materials")?.value})`);
+    check(v("Range")?.value === "100 to 200 mm", `a bounded value reads "lower to upper unit" (${v("Range")?.value})`);
+    check(v("Curve")?.value === "1 = 10; 2 = 20", `a table value reads its rows as "defining = defined" (${v("Curve")?.value})`);
+    check(v("Frame.Inner")?.value === "x" && v("Frame.Finish")?.value === "Matt, Gloss", `a complex property's members are under its name (Frame.Inner ${v("Frame.Inner")?.value}, Frame.Finish ${v("Frame.Finish")?.value})`);
   }
 
   // an IfcIndexedColourMap: two triangles of a quad, one red and one blue, each its own part (web-ifc gives both white)
@@ -646,6 +750,44 @@ END-ISO-10303-21;
         if (name === "IFC4/AC22-Simple-Test-with-Weather.ifc") {
           check(sm.parts.some((p) => ifcOf(p)?.classifications?.some((c) => c.system === "ARCHICAD Klassifizierung" && c.code === "Raum")) === true, `${name}: an element carries its ArchiCAD classification "Raum"`);
           check(layered.parts.some((p) => p.tag === "Wand Aussen") && !sm.parts.some((p) => p.tag === "Wand Aussen"), `${name}: with tagBy "layer" a wall takes its layer "Wand Aussen", and by class it does not`);
+        }
+        // the walls web-ifc gives no mesh for (ifcopenshell reads them as walls with a bounding box, a 2D annotation or a clipping result)
+        if (name === "IFC2X3/WallStandardCase-01A.ifc") check(sm.skipped["IfcWall with no body"] === 4, `${name}: its 4 walls with only a bounding box are counted in skipped (${sm.skipped["IfcWall with no body"]})`);
+        if (name === "IFC4/ifcopenshell-bonsai-annotation.ifc") check(sm.skipped["IfcWall with no body"] === 1 && sm.parts.length === 0, `${name}: its wall with only a 2D annotation is counted, not drawn (${JSON.stringify(sm.skipped)})`);
+        if (name === "IFC2X3/windows_in_curved_wall_vw.ifc") check(sm.skipped["IfcWallStandardCase with no body"] === 1, `${name}: its curved wall, a clipping result web-ifc can't mesh, is counted in skipped (${JSON.stringify(sm.skipped)})`);
+        // the alignments (IFC4X3): a vertical profile continuous from segment to segment, to the file's own heights, and a
+        // clothoid and a circular arc on the composite curve that meet the design's next points (the file's values)
+        if (name === "IFC4X3_ADD2/infra-unit/LinearPlacement-1.ifc") {
+          const v = sm.alignments?.[0]?.vertical ?? [];
+          const joins = v.slice(1).map((seg, i) => Math.hypot(seg.points[0][0] - v[i].points[v[i].points.length - 1][0], seg.points[0][1] - v[i].points[v[i].points.length - 1][1]));
+          check(v.length === 3 && joins.every((d) => d < 1e-3), `${name}: its 3 vertical segments join to 1e-3 mm (${joins.map((d) => d.toExponential(1)).join(", ")})`);
+          check(v.length === 3 && Math.abs(v[1].points[v[1].points.length - 1][1] - 149522.222225) < 1e-3, `${name}: its arc ends at the file's next start height, 149.522222225 m (${v[1]?.points[v[1].points.length - 1][1]} mm)`);
+          const c = sm.alignments?.[0]?.curves[0]?.points ?? [];
+          const near = (x: number, y: number): boolean => c.some((p) => Math.hypot(p[0] - x, p[1] - y) < 0.01);
+          check(near(549662.851380011, -7487.95505445), `${name}: the clothoid ends on the design's next start point (549.662851380011, -7.48795505445) m to 0.01 mm`);
+        }
+        if (name === "IFC4X3_ADD2/infra-unit/Alignment-ACCA-1.ifc") {
+          // the design's arc: radius 500 (turning right), sweep 0.8 rad (400 m), from its start heading, so its chord is 2 R sin(0.4)
+          const h0 = 6.13318530717958 - 2 * Math.PI;
+          const chord = 2 * 500 * Math.sin(0.4);
+          const avg = h0 - 0.4;
+          const ex = 549662.851380011 + chord * Math.cos(avg) * 1000;
+          const ey = -7487.95505445 + chord * Math.sin(avg) * 1000;
+          const c = sm.alignments?.[0]?.curves[0]?.points ?? [];
+          const e = c[c.length - 1];
+          check(e !== undefined && Math.hypot(e[0] - ex, e[1] - ey) < 1, `${name}: the arc ends where its radius and sweep put it, to 1 mm (${e?.[0].toFixed(3)}, ${e?.[1].toFixed(3)} vs ${ex.toFixed(3)}, ${ey.toFixed(3)})`);
+        }
+        if (name === "IFC4X3_ADD2/infra-unit/rail-alignment-01-1.ifc") {
+          // the Bloss (third-order polynomial spiral) curve starts at curvature 1/300 and ends at 1/1000: its design's radii
+          const c = sm.alignments?.[0]?.curves[0]?.points ?? [];
+          const th = (i: number): number => Math.atan2(c[i + 1][1] - c[i][1], c[i + 1][0] - c[i][0]);
+          const k = 40;
+          const ds = Math.hypot(c[k][0] - c[0][0], c[k][1] - c[0][1]) / k;
+          const n = c.length - 1;
+          const k0 = (th(k) - th(0)) / (k * ds);
+          const k1 = (th(n - 1) - th(n - 1 - k)) / (k * ds);
+          // the points are in mm, so the radii are 300 000 mm and 1 000 000 mm
+          check(Math.abs(k0 * 300000 - 1) < 0.01 && Math.abs(k1 * 1000000 - 1) < 0.01, `${name}: its curvature is 1/300 at the start and 1/1000 at the end (${(1 / k0).toFixed(1)} and ${(1 / k1).toFixed(1)} mm radius)`);
         }
         if (name === "IFC2X3/AP14-Two-Building.ifc") {
           check(sm.parts.some((p) => ifcOf(p)?.layers?.some((l) => l.material === "Default Floor" && l.thickness === 250)), `${name}: its floor's layer set is 250 mm of Default Floor (ifcopenshell: IfcMaterialLayerSet of 250)`);

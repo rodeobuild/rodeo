@@ -1,18 +1,29 @@
 // Polygon faces for an IFC polygonal face set. A mesh keeps only its triangles, so the writer makes
 // its polygons back: the triangles lying in one plane whose outlines make one closed loop each (the
-// loops all turning the way the triangles face, so none is a hole) become one face per loop; any
-// plane with a hole, a pinched corner or an open edge keeps its triangles, as IFC has no face with
-// a hole in a polygonal face set. The faces cover the same area as the triangles they replace.
+// loops all turning the way the triangles face, so none is a hole) become one face per loop. A plane
+// with one outline and holes (a square with a hole) becomes one face with its voids, which IFC writes
+// as an IfcIndexedPolygonalFaceWithVoids. A pinched corner or an open edge keeps its triangles. The
+// faces cover the same area as the triangles they replace.
 
 /** A corner's position, in mm. */
 export type Point = readonly [number, number, number];
 
 /**
- * The faces of a set of triangles: each face is the 1-based indices of its corners in `points`
- * (IFC counts from 1), in the order they go round the face seen from the side the triangles face.
- * `triangles` are the corners' indices into `points` (0-based), counter-clockwise seen from outside.
+ * A face of a polygonal face set: its outer loop, and the loops of its holes (empty when it has none). Each loop is the
+ * 1-based indices of its corners in `points` (IFC counts from 1), in the order they go round the face seen from the side
+ * the triangles face; a hole runs the other way round, as the triangles' edges do.
  */
-export function polygonFaces(points: readonly Point[], triangles: readonly (readonly [number, number, number])[]): number[][] {
+export interface PolygonFace {
+  outer: number[];
+  holes: number[][];
+}
+
+/**
+ * The faces of a set of triangles. `triangles` are the corners' indices into `points` (0-based), counter-clockwise seen
+ * from outside. A plane whose triangles make plain outlines (no holes) gives one face per outline; one with one outline
+ * and holes gives one face with its voids. A plane that can't be made into loops keeps its triangles, one face each.
+ */
+export function polygonFaces(points: readonly Point[], triangles: readonly (readonly [number, number, number])[]): PolygonFace[] {
   // the triangles of each plane, keyed by its normal and its distance from the origin (rounded, so
   // triangles in one plane give one key)
   const planes = new Map<string, { normal: Point; tris: (readonly [number, number, number])[] }>();
@@ -34,17 +45,22 @@ export function polygonFaces(points: readonly Point[], triangles: readonly (read
     if (plane) plane.tris.push(t);
     else planes.set(key, { normal, tris: [t] });
   }
-  const faces: number[][] = [];
+  const faces: PolygonFace[] = [];
   for (const { normal, tris } of planes.values()) {
     const outlines = outlinesOf(tris);
-    // every outline is an outer edge (turning the way the triangles face) or the plane has a hole
-    if (outlines && outlines.every((loop) => areaAlong(points, loop, normal) > 0)) {
-      for (const loop of outlines) faces.push(loop.map((i) => i + 1));
+    // an outline that turns the way the triangles face is an outer edge; one that turns the other way bounds a hole
+    const outer = outlines?.filter((loop) => areaAlong(points, loop, normal) > 0) ?? [];
+    const holes = outlines?.filter((loop) => areaAlong(points, loop, normal) <= 0) ?? [];
+    if (outlines && outer.length === 1 && holes.length) {
+      // one outline with its holes: one face with its voids
+      faces.push({ outer: outer[0].map((i) => i + 1), holes: holes.map((loop) => loop.map((i) => i + 1)) });
+    } else if (outlines && holes.length === 0) {
+      for (const loop of outer) faces.push({ outer: loop.map((i) => i + 1), holes: [] });
     } else {
-      for (const t of tris) faces.push([t[0] + 1, t[1] + 1, t[2] + 1]);
+      for (const t of tris) faces.push({ outer: [t[0] + 1, t[1] + 1, t[2] + 1], holes: [] });
     }
   }
-  for (const f of loose) faces.push(f);
+  for (const f of loose) faces.push({ outer: f, holes: [] });
   return faces;
 }
 

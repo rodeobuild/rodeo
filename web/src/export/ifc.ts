@@ -280,7 +280,14 @@ export function exportIfcParts(
       return add(`IFCFACEBASEDSURFACEMODEL((${shell}))`);
     }
     const points = add(`IFCCARTESIANPOINTLIST3D((${coords.join(",")})${is4x3 ? ",$" : ""})`);
-    const faces = polygonFaces(pts, corners.map((c) => [c[0] - 1, c[1] - 1, c[2] - 1] as const)).map((f) => add(`IFCINDEXEDPOLYGONALFACE((${f.join(",")}))`));
+    // a face with holes is one IfcIndexedPolygonalFaceWithVoids (its outer loop, then each hole's loop); others are plain
+    const faces = polygonFaces(pts, corners.map((c) => [c[0] - 1, c[1] - 1, c[2] - 1] as const)).map((f) =>
+      add(
+        f.holes.length
+          ? `IFCINDEXEDPOLYGONALFACEWITHVOIDS((${f.outer.join(",")}),(${f.holes.map((h) => `(${h.join(",")})`).join(",")}))`
+          : `IFCINDEXEDPOLYGONALFACE((${f.outer.join(",")}))`,
+      ),
+    );
     return add(`IFCPOLYGONALFACESET(${points},$,(${faces.join(",")}),$)`);
   };
   /** An object's pieces as one face set of `t`'s triangles (9 floats each, absolute z, the storey at `elevation`); null when none is a face. */
@@ -387,8 +394,8 @@ export function exportIfcParts(
     return space;
   };
 
-  /** a door's or window's size, mm, from the first of `heights` and of `widths` its parameters have; null with none */
-  const sizeOf = (objectId: string, heights: readonly string[], widths: readonly string[]): { height: string; width: string } | null => {
+  /** a door's or window's height and width, mm, from the first of `heights` and of `widths` its parameters have; null with none */
+  const dimsOf = (objectId: string, heights: readonly string[], widths: readonly string[]): { height: number; width: number } | null => {
     const fields = doc.records(objectId).find((r) => r.parametric)?.fields ?? [];
     const pick = (names: readonly string[]): number | null => {
       for (const n of names) {
@@ -399,8 +406,27 @@ export function exportIfcParts(
     };
     const height = pick(heights);
     const width = pick(widths);
-    return height !== null && width !== null ? { height: real(height), width: real(width) } : null;
+    return height !== null && width !== null ? { height, width } : null;
   };
+  /** a door's or window's size as IFC's OverallHeight and OverallWidth (mm), or null with none */
+  const sizeOf = (objectId: string, heights: readonly string[], widths: readonly string[]): { height: string; width: string } | null => {
+    const d = dimsOf(objectId, heights, widths);
+    return d ? { height: real(d.height), width: real(d.width) } : null;
+  };
+  /** the area a door or window set in a wall cuts out of it, mm² (its height times its width); null when it has no size */
+  const cutOf = (objectId: string): number | null => {
+    const plugin = doc.records(objectId).find((r) => r.parametric)?.name ?? "";
+    const kind = plugin ? CLASSES.find((c) => c.test.test(plugin)) : undefined;
+    if (kind?.entity !== "IFCDOOR" && kind?.entity !== "IFCWINDOW") return null;
+    const d = dimsOf(objectId, kind.entity === "IFCDOOR" ? ["DoorHeight", "Height"] : ["Height"], kind.entity === "IFCDOOR" ? ["DoorWidth", "Width"] : ["Width"]);
+    return d ? d.height * d.width : null;
+  };
+  // each wall's openings' cut-outs (mm²), for its net side area and volume: the doors and windows set in it that have a size
+  const cutsIn = new Map<string, number[]>();
+  for (const [insert, wall] of wallOf) {
+    const a = cutOf(insert);
+    if (a !== null) cutsIn.set(wall, [...(cutsIn.get(wall) ?? []), a]);
+  }
 
   const layers = doc.layers();
   const storeys: string[] = [];
@@ -462,11 +488,14 @@ export function exportIfcParts(
       propertySets(objectId, element);
       if (usage) add(`IFCRELASSOCIATESMATERIAL(${root(ifcGuid())},$,$,(${element}),${usage})`);
       if (wallInfo) {
-        // a wall's gross quantities (Qto_WallBaseQuantities): its length, thickness and height in mm, its footprint and side
-        // areas and its volume in m² and m³ (the openings are not taken out, so these are gross)
+        // a wall's quantities (Qto_WallBaseQuantities): its length, thickness and height in mm, its footprint and side
+        // areas and its volume in m² and m³. The gross ones are the whole wall; the net side area and volume take out the
+        // cut-outs of the doors and windows set in it (their height times width, and through its thickness)
         const len = Math.hypot(wallInfo.end.x - wallInfo.start.x, wallInfo.end.y - wallInfo.start.y);
         const high = wallInfo.top - wallInfo.bottom;
         const thick = wallInfo.thickness;
+        const cut = (cutsIn.get(objectId) ?? []).reduce((n, a) => n + a, 0);
+        const netSide = Math.max(0, len * high - cut);
         const qs = [
           quantity("IFCQUANTITYLENGTH", "Length", real(len)),
           quantity("IFCQUANTITYLENGTH", "Width", real(thick)),
@@ -474,6 +503,8 @@ export function exportIfcParts(
           quantity("IFCQUANTITYAREA", "GrossFootprintArea", real((len * thick) / 1e6)),
           quantity("IFCQUANTITYAREA", "GrossSideArea", real((len * high) / 1e6)),
           quantity("IFCQUANTITYVOLUME", "GrossVolume", real((len * high * thick) / 1e9)),
+          quantity("IFCQUANTITYAREA", "NetSideArea", real(netSide / 1e6)),
+          quantity("IFCQUANTITYVOLUME", "NetVolume", real((netSide * thick) / 1e9)),
         ];
         const set = add(`IFCELEMENTQUANTITY(${root(ifcGuid())},'Qto_WallBaseQuantities',$,$,(${qs.join(",")}))`);
         add(`IFCRELDEFINESBYPROPERTIES(${root(ifcGuid())},$,$,(${element}),${set})`);

@@ -40,6 +40,18 @@ check(of("IFCBUILDINGELEMENTPROXY").length === 0, "no proxy");
 check(/,2100\.,900\.,\$,\$,\$\);$/.test(of("IFCDOOR")[0] ?? ""), `the door is 2100 high and 900 wide: ${of("IFCDOOR")[0]}`);
 check(/,1200\.,1200\.,\$,\$,\$\);$/.test(of("IFCWINDOW")[0] ?? ""), `the window is 1200 high and 1200 wide: ${of("IFCWINDOW")[0]}`);
 check(of("IFCOPENINGELEMENT").length === 2 && of("IFCRELVOIDSELEMENT").length === 2 && of("IFCRELFILLSELEMENT").length === 2, "two openings, each voiding the wall and filled by its door or window");
+// the wall's quantities: its gross side area and volume (16.2 m², 3.24 m³), and the net ones with the door's and window's
+// cut-outs taken out (16.2 - 2.1 x 0.9 - 1.2 x 1.2 = 12.87 m², and through the 200 mm thickness 2.574 m³)
+{
+  const value = (name: string): number | null => {
+    const m = new RegExp(`'${name}',\\$,\\$,([-\\d.E+]+)`).exec(text);
+    return m ? Number(m[1]) : null;
+  };
+  const close = (a: number | null, b: number): boolean => a !== null && Math.abs(a - b) < 1e-6;
+  check(close(value("GrossSideArea"), 16.2) && close(value("GrossVolume"), 3.24), `the wall's gross side area and volume are 16.2 m² and 3.24 m³ (${value("GrossSideArea")}, ${value("GrossVolume")})`);
+  check(close(value("NetSideArea"), 12.87), `its net side area is the gross less the door and window: 12.87 m² (${value("NetSideArea")})`);
+  check(close(value("NetVolume"), 2.574), `its net volume is the net side area through the 200 mm thickness: 2.574 m³ (${value("NetVolume")})`);
+}
 // the door's placement is its insertion point
 check(text.includes("IFCCARTESIANPOINT((2000.,0.,0.))") && text.includes("IFCCARTESIANPOINT((4500.,0.,0.))"), "each is placed at its insertion point");
 // a door in a wall that runs along Y is turned with it: its placement's x axis runs along the wall, and its faces are given in that frame

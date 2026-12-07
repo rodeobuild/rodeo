@@ -55,6 +55,7 @@ export const RELEASES: readonly Release[] = [
 - Extrudes and solids from Vectorworks files have every face turned outward, so they export to STL, glTF and other mesh formats as whole solids (a stair's or column's faces came out partly inside out).
 - DWG named views become saved views, DWG drawings keep AutoCAD's draw order, and Release 9 to 12 dimensions come in drawn.
 - DXF and DWG lines, circles and polylines with a thickness stand up in 3D, and a DXF's groups, lights and extended data come in as groups, lights and data records. DXF transparency and SVG opacity come in as the objects' opacity.
+- IFC property ranges, lists, enumerations and tables come in as text, a type's property sets merge with the element's own, and an element with no 3D body is counted in what was left out; IFC export writes faces with holes as one polygon and net wall areas and volumes.
 - DWG objects keep their transparency, Release 9 to 12 inserts bring their attribute values and turned text in those drawings comes in turned, and R13 to 2000 drawings draw in AutoCAD's order.
 - PDF text in Japanese fonts keeps its characters, and CMYK colours match the PDF's own colour profile more closely.
 - Metafiles bring their pictures, dashed lines, hatch brushes, gradients and clipping, and their text in its own font, bold and italic. Older .wmf metafiles import too, and so do files written only in EMF+; Export Metafile keeps PNG pictures.

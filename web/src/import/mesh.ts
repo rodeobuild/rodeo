@@ -420,11 +420,20 @@ const PLURALS: Record<string, string> = {
   "trimmed line with a trim it can't read": "trimmed lines with a trim it can't read",
   "trimmed curve of a kind Rodeo doesn't read": "trimmed curves of a kind Rodeo doesn't read",
   "curve of a kind Rodeo doesn't read": "curves of a kind Rodeo doesn't read",
+  "line whose attributes web-ifc can't read": "lines whose attributes web-ifc can't read",
+  "triangulated terrain with no placed product": "triangulated terrains with no placed product",
+  "alignment segment of a kind Rodeo doesn't draw": "alignment segments of a kind Rodeo doesn't draw",
+  "alignment vertical segment of a kind Rodeo doesn't draw": "alignment vertical segments of a kind Rodeo doesn't draw",
 };
 
-/** "3 lines", "1 curve or surface": a count of a kind `skipped` names. */
+/**
+ * "3 lines", "1 curve or surface": a count of a kind `skipped` names. A kind the table doesn't hold that is one word
+ * and what is said of it ("IfcWall with no body", a class named by the file) has its first word made plural.
+ */
 export function countOf(kind: string, n: number): string {
-  return `${n.toLocaleString("en")} ${n === 1 ? kind : (PLURALS[kind] ?? `${kind}s`)}`;
+  if (n === 1) return `${n.toLocaleString("en")} ${kind}`;
+  const plural = PLURALS[kind] ?? (/^\S+ (with|without|whose|of|not|that) /.test(kind) ? kind.replace(/^(\S+)/, "$1s") : `${kind}s`);
+  return `${n.toLocaleString("en")} ${plural}`;
 }
 
 

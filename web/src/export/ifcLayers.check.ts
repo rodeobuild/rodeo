@@ -87,8 +87,8 @@ function squareTris(points: Point[], x0: number, y0: number, s: number, z0 = 0):
     tris.push([ia, ib, ic], [ia, ic, id]);
   }
   const faces = polygonFaces(points, tris.map((t) => t as [number, number, number]));
-  check(faces.length === 6 && faces.every((f) => f.length === 4), `a box's 12 triangles make 6 quads (${faces.length} faces, ${faces.map((f) => f.length).join("/")} corners)`);
-  const boxArea = faces.reduce((n, f) => n + areaOf(points, f), 0);
+  check(faces.length === 6 && faces.every((f) => f.outer.length === 4 && f.holes.length === 0), `a box's 12 triangles make 6 quads (${faces.length} faces, ${faces.map((f) => f.outer.length).join("/")} corners)`);
+  const boxArea = faces.reduce((n, f) => n + areaOf(points, f.outer), 0);
   check(Math.abs(boxArea - 2 * (1000 * 2000 + 1000 * 3000 + 2000 * 3000)) < 1e-6, `the quads cover the box's whole surface (${boxArea} mm²)`);
 }
 
@@ -105,9 +105,10 @@ function squareTris(points: Point[], x0: number, y0: number, s: number, z0 = 0):
     tris.push(area > 0 ? [a, b, c] : [a, c, b]);
   }
   const faces = polygonFaces(points, tris);
-  check(faces.length === tris.length && faces.every((f) => f.length === 3), `a plane with a hole keeps its ${tris.length} triangles (${faces.length} faces)`);
-  const area = faces.reduce((n, f) => n + areaOf(points, f), 0);
-  check(Math.abs(area - 12) < 1e-9, `the triangles cover the square less its hole (${area} mm² of 12)`);
+  const hole = faces.length === 1 && faces[0].holes.length === 1 ? faces[0] : null;
+  check(hole !== null && hole.outer.length === 4 && hole.holes[0].length === 4, `a square with a square hole is one face with its void (${faces.length} face, ${faces.map((f) => `${f.outer.length} corners, ${f.holes.length} hole(s)`).join("; ")})`);
+  const area = hole ? areaOf(points, hole.outer) - hole.holes.reduce((n, h) => n + areaOf(points, h), 0) : 0;
+  check(Math.abs(area - 12) < 1e-9, `the face less its hole covers the square less its hole (${area} mm² of 12)`);
 }
 
 {
@@ -118,7 +119,7 @@ function squareTris(points: Point[], x0: number, y0: number, s: number, z0 = 0):
   ];
   const tris: [number, number, number][] = [[0, 1, 2], [0, 2, 3], [2, 4, 5], [2, 5, 6]];
   const faces = polygonFaces(points, tris);
-  check(faces.length === 4 && faces.every((f) => f.length === 3), `two squares touching at a corner keep their triangles (${faces.length} faces)`);
+  check(faces.length === 4 && faces.every((f) => f.outer.length === 3 && f.holes.length === 0), `two squares touching at a corner keep their triangles (${faces.length} faces)`);
 }
 
 {
@@ -126,7 +127,7 @@ function squareTris(points: Point[], x0: number, y0: number, s: number, z0 = 0):
   const points: Point[] = [];
   const tris = [...squareTris(points, 0, 0, 1), ...squareTris(points, 5, 5, 2)];
   const faces = polygonFaces(points, tris);
-  check(faces.length === 2 && faces.every((f) => f.length === 4), `two separate squares are two quads (${faces.map((f) => f.length).join("/")} corners)`);
+  check(faces.length === 2 && faces.every((f) => f.outer.length === 4 && f.holes.length === 0), `two separate squares are two quads (${faces.map((f) => f.outer.length).join("/")} corners)`);
 }
 
 // ---- the writer: material layer sets on walls and a slab ---------------------
@@ -264,6 +265,48 @@ for (const version of IFC_VERSIONS) {
   const val = (list: { name: string; value: string | number | boolean }[] | undefined, n: string) => list?.find((q) => q.name === n)?.value;
   check(countsOf(text, "IFCELEMENTQUANTITY").length === 2 && !!q300 && Math.abs((val(q300, "Length") as number) - 4000) < 1e-6 && Math.abs((val(q300, "GrossSideArea") as number) - 12e6) < 1, `the 300 mm wall's Qto_WallBaseQuantities read back: 4000 mm long, 12 m² side (${JSON.stringify(q300 ?? {})})`);
   check(!!q300 && Math.abs((val(q300, "GrossVolume") as number) - 3.6e9) < 1e3, `its gross volume 3.6 m³ (${val(q300, "GrossVolume")} mm³)`);
+}
+
+// ---- a plane with a hole: one face with its void, in IFC4 and IFC4X3 ---------
+// a square of 4 mm with a 2 mm square hole, its triangles from earcut, as one object's mesh; the writer makes one
+// IfcIndexedPolygonalFaceWithVoids for the plane (its outer loop and the hole's), where it used to write its 8 triangles
+{
+  const flat = [0, 0, 4, 0, 4, 4, 0, 4, 1, 1, 3, 1, 3, 3, 1, 3];
+  const idx = earcut(flat, [4]);
+  const tri: number[] = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]];
+    const cross2 = (flat[2 * b] - flat[2 * a]) * (flat[2 * c + 1] - flat[2 * a + 1]) - (flat[2 * c] - flat[2 * a]) * (flat[2 * b + 1] - flat[2 * a + 1]);
+    const [p, q, r] = cross2 > 0 ? [a, b, c] : [a, c, b];
+    for (const k of [p, q, r]) tri.push(flat[2 * k], flat[2 * k + 1], 0);
+  }
+  const holeObject = s.addObject(layer, { kind: "rect", x0: 0, y0: 6000, x1: 4, y1: 10 });
+  const holeMesh: Mesh3D = { objectId: holeObject, layerId: layer, classIndex: 0, triangles: Float32Array.from(tri), edges: new Float32Array(0), color: "#999999", opacity: 1, texture: -1 };
+  const holeDoc = new Proxy(s.doc, {
+    get(target, key) {
+      if (key === "model3d") return () => [holeMesh];
+      const v = Reflect.get(target, key, target);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  }) as VwxDocument;
+  for (const version of ["4", "4x3"] as const) {
+    const text = exportIfc(holeDoc, new Set([layer]), "ifc-layers-check.vwx", when, version);
+    writeFileSync(join(dir, `ifc-hole-${version}.ifc`), text);
+    const voids = countsOf(text, "IFCINDEXEDPOLYGONALFACEWITHVOIDS");
+    const plain = countsOf(text, "IFCINDEXEDPOLYGONALFACE");
+    check(voids.length === 1 && plain.length === 0, `IFC ${version}: the plane with a hole is one IfcIndexedPolygonalFaceWithVoids, no plain faces (${voids.length} with voids, ${plain.length} plain; the triangles were ${idx.length / 3})`);
+    const line = text.split("\n").find((l) => l.includes("=IFCINDEXEDPOLYGONALFACEWITHVOIDS(")) ?? "";
+    const corners = /WITHVOIDS\(\((\d+(?:,\d+)*)\),\(\((\d+(?:,\d+)*)\)\)\)/.exec(line);
+    check(corners !== null && corners[1].split(",").length === 4 && corners[2].split(",").length === 4, `IFC ${version}: its outer loop has 4 corners and its void 4 (${corners ? `${corners[1]} / ${corners[2]}` : line.slice(0, 120)})`);
+    // read back through web-ifc: the face with its void triangulates to the square less the hole, 12 mm² (0.000012 m²)
+    const mf = parseIfc(new TextEncoder().encode(text), { lib, api });
+    const area = mf.parts.reduce((n, p) => n + p.faces.reduce((a, f) => {
+      const u = [f[3] - f[0], f[4] - f[1], f[5] - f[2]];
+      const v = [f[6] - f[0], f[7] - f[1], f[8] - f[2]];
+      return a + Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+    }, 0), 0);
+    check(mf.parts.length === 1 && Math.abs(area - 12e-6) < 1e-9, `IFC ${version}: web-ifc reads it back as one part of 12 mm² (${(area * 1e6).toFixed(3)} mm²)`);
+  }
 }
 
 if (failures > 0) {
