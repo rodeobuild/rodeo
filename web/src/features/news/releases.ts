@@ -168,6 +168,7 @@ export const RELEASES: readonly Release[] = [
 - STEP tolerances, dimensions and layers land on the right part in more assemblies, rounded parts included: each mesh is matched to its solid by the solid's own corners, not only by its middle.
 - Export IFC gives walls and slabs a material layer as thick as they are, walls their lengths, areas and volumes, and IFC 4 files whole flat faces instead of triangles.
 - Export IFC gives slabs drawn with Vectorworks' Slab tool their layers and their style's name, as Vectorworks' own IFC export does, where before they had no material layers.
+- Archicad projects bring each element's classification into Object Info.
 - SVG gradients of a single colour keep their see-through colour on import.
 - Export IFC gives windows their frame depth and width, and single swing doors and casement windows their panel and how they open, as Vectorworks' own IFC export writes them.
 - MicroStation cells come in whole, scaled and turned as placed, and a 3D DGN's arcs, ellipses and turned texts come in too.

@@ -3,12 +3,14 @@
 // (attributes.ts), walls, slabs, roofs, meshes, morphs and shells (construction.ts), beams,
 // columns, curtain walls, stairs and railings (structure.ts), floor plan and view drafting and
 // zones (drafting.ts), and doors, windows, skylights, objects and lamps with their GDL parameters
-// (libparts.ts). building.ts makes a building model of the result. The library parts' packed GDL
-// files are gathered too, so doors, windows, objects and the parts of stairs and railings are drawn
-// by their own scripts (../gdl/host.ts); the views' generated drawings (geometry.ts) aren't.
+// (libparts.ts), and the classification item each element is filed under (classifications.ts).
+// building.ts makes a building model of the result. The library parts' packed GDL files are gathered
+// too, so doors, windows, objects and the parts of stairs and railings are drawn by their own scripts
+// (../gdl/host.ts); the views' generated drawings (geometry.ts) aren't.
 
 import type { ReadRange } from "../pln.ts";
 import { ATTRIBUTE_CLASSES, readAttributes, type ArchicadAttributes } from "./attributes.ts";
+import { CLASSIFICATION_CLASSES, readClassifications, type Classifications } from "./classifications.ts";
 import { CONSTRUCTION_CLASSES, readConstruction, type Construction } from "./construction.ts";
 import { DRAFTING_CLASSES, readDrafting, type Drafting } from "./drafting.ts";
 import { LIBPART_CLASSES, LIBPART_CONTENT_CLASS, readLibParts, readLibraryFiles, type LibParts, type LibraryFile } from "./libparts.ts";
@@ -17,7 +19,7 @@ import { readObjects, type ObjectsByClass } from "./objects.ts";
 import { STRUCTURE_CLASSES, placeAttachedNodes, readStructure, withFlightSteps, withRailingNodePoints, withWalkSteps, type Structure } from "./structure.ts";
 
 /** Every class a decoder reads. */
-export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES]);
+export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES)]);
 
 /** What the decoders read of a file. */
 export interface ArchicadRead {
@@ -30,6 +32,8 @@ export interface ArchicadRead {
   readonly library?: readonly LibraryFile[];
   /** the Model View Options the project uses: what LIBRARYGLOBAL answers the library parts (modelViewOptions.ts) */
   readonly modelViewOptions?: ModelViewOptions;
+  /** the project's classification systems and the item each element is classified as (classifications.ts) */
+  readonly classifications?: Classifications;
 }
 
 /** Each decoder's reading of the gathered objects; `step` hears each one start. */
@@ -47,7 +51,8 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   const drafting = readDrafting(objects);
   const library = objects.has(LIBPART_CONTENT_CLASS) ? readLibraryFiles(objects).files : undefined;
   const modelViewOptions = readModelViewOptions(objects);
-  return { attributes, construction, structure, drafting, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}) };
+  const classifications = readClassifications(objects);
+  return { attributes, construction, structure, drafting, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}), ...(classifications.elements.size ? { classifications } : {}) };
 }
 
 /** Reads a file of `size` bytes by ranges; `progress` hears how far the walk is (0..1), `step` each decoder. */

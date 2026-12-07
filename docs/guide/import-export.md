@@ -522,6 +522,7 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) with sph
 - Stairs come in with their treads, risers and stringers in 3D, and railings with their rails, posts, balusters, panels and connections, whatever language the project's library is in.
 - Profiled rails, posts, beams and stringers take their section from the project's own complex profiles, in their building materials' surfaces. A beam or column takes its profile as the element keeps it (stretched where the profile stretches), so one whose profile the project has since deleted still comes in.
 - Hotlinked modules come in wherever they're placed.
+- Each element keeps its classification ("Wall", "Ceiling", "Railing Post"…) and the classification system it comes from, shown in Object Info.
 - Openings (Archicad's own holes, such as a shaft through a floor or a pipe's hole through a wall) are cut through their walls and slabs, rectangles, circles and outlines of their own alike. One across a slab's edge notches it, and one that cuts a slab in two leaves two slabs.
 - The project's cameras become the drawing's saved views, each opening in 3D through its camera, as wide as its view cone; cameras of the same name are numbered.
 - Lines, text, fills, dimensions and objects drawn in sections, elevations, details and worksheets come in on hidden design layers of their own, and layouts' on sheet layers. An object placed in one of those views is its plan symbol there, not part of the model.

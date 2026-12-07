@@ -70,6 +70,9 @@ if (folder) {
       layers.length >= w.layers.length && objects > 0,
       `sample ${i + 1}: ${t1 - t0} ms, ${(d.bytes.length / 1e6).toFixed(1)} MB; ${w.layers.length} stories, ${w.walls} walls, ${w.slabs} slabs, ${w.openings} openings, ${w.objects} other, ${w.drawing} 2D; reopened with ${objects} objects on ${layers.length} layers`,
     );
+    // the classification each element is filed under comes back as its own record (classifications.ts)
+    const classed = layers.reduce((n, l) => n + again.doc.objects(l.id).filter((o) => again.doc.records(o.id).some((r) => r.name === "Archicad Classification")).length, 0);
+    console.log(`     ${classed} objects carry an Archicad Classification record`);
     const failed = Object.entries(w.failed);
     if (failed.length) console.log(`     couldn't make: ${failed.map(([k, n]) => `${k} ${n}`).join(", ")}`);
     const skipped = Object.entries(d.skipped);

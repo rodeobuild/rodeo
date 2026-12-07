@@ -132,6 +132,15 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   };
   const approximated = new Map<string, number>();
   const approx = (note: string): void => void approximated.set(note, (approximated.get(note) ?? 0) + 1);
+  // an element's classification item (classifications.ts) as a property set of its own: the item's name and its
+  // system's name and version, as Archicad's Classification panel shows them; none when the element has no item
+  const classes = r.classifications;
+  const classified = (guid: string): PropertySets => {
+    const item = classes?.items.get(classes.elements.get(guid) ?? "");
+    if (!item) return {};
+    const system = classes?.systems.find((x) => x.guid === item.system);
+    return { "Archicad Classification": [text("Item", item.name), ...(system ? [text("System", `${system.name} ${system.version}`.trim())] : [])] };
+  };
 
   // storeys: the project's own stories; an element on a hotlinked module's story is the module's own
   // copy, not drawn (each placement of the module has its own copy on the project's stories)
@@ -280,7 +289,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       category,
       name: w.id,
       type: typeOf(w.structure, w.buildingMaterial, w.composite),
-      properties: { "Archicad Wall": [text("Element ID", w.id), length("Thickness", w.thickness), length("Height", height / M), length("Bottom Offset", w.bottomOffset), text("Structure", w.structure ?? "")] },
+      properties: { "Archicad Wall": [text("Element ID", w.id), length("Thickness", w.thickness), length("Height", height / M), length("Bottom Offset", w.bottomOffset), text("Structure", w.structure ?? "")], ...classified(w.guid) },
       // the outside face's own surface where it overrides, else its building material's
       material: w.surfaces[0].overridden ? materialOfSurface(w.surfaces[0].index) : w.structure === "basic" ? materialOfBuilding(w.buildingMaterial) : undefined,
     };
@@ -412,7 +421,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       category: categoryOf(s.layer),
       name: s.id,
       type: typeOf(s.structure, s.buildingMaterial, s.composite),
-      properties: { "Archicad Slab": [text("Element ID", s.id), length("Thickness", s.thickness), length("Top", s.top), area("Area", outline)] },
+      properties: { "Archicad Slab": [text("Element ID", s.id), length("Thickness", s.thickness), length("Top", s.top), area("Area", outline)], ...classified(s.guid) },
       material: s.surfaces.top.overridden ? materialOfSurface(s.surfaces.top.index) : s.structure === "basic" ? materialOfBuilding(s.buildingMaterial) : undefined,
       outline: outline[0],
       holes: outline.length > 1 ? outline.slice(1) : undefined,
@@ -531,7 +540,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       category,
       name: roof.id,
       type: typeOf(roof.structure, roof.buildingMaterial, roof.composite),
-      properties: { "Archicad Roof": [text("Element ID", roof.id), length("Thickness", roof.thickness), angle("Slope", roof.slope), length("Pivot Height", roof.level)] },
+      properties: { "Archicad Roof": [text("Element ID", roof.id), length("Thickness", roof.thickness), angle("Slope", roof.slope), length("Pivot Height", roof.level)], ...classified(roof.guid) },
       material: roof.structure === "basic" ? materialOfBuilding(roof.buildingMaterial) : undefined,
       bodies: [{ faces: prismFaces(outline[0], outline.slice(1), under, (p) => under(p) + depth), ...paintOf(roof.surfaces[0].index) }],
     });
@@ -559,7 +568,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       category: categoryOf(m.layer),
       name: m.id,
       type: "Mesh",
-      properties: { "Archicad Mesh": [text("Element ID", m.id), length("Level", m.level), length("Skirt", m.skirt)] },
+      properties: { "Archicad Mesh": [text("Element ID", m.id), length("Level", m.level), length("Skirt", m.skirt)], ...classified(m.guid) },
       bodies: [{ faces, ...paintOf(m.surfaces[0]) }],
     });
   }
@@ -587,7 +596,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         skip("morphs with no body");
         continue;
       }
-      objects.push({ storey, category: categoryOf(m.layer), name: m.id, type: "Morph", properties: { "Archicad Morph": [text("Element ID", m.id)] }, bodies: [], lines });
+      objects.push({ storey, category: categoryOf(m.layer), name: m.id, type: "Morph", properties: { "Archicad Morph": [text("Element ID", m.id)], ...classified(m.guid) }, bodies: [], lines });
       continue;
     }
     if (m.failedPolygons) approx("some morph faces couldn't be read");
@@ -596,7 +605,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       category: categoryOf(m.layer),
       name: m.id,
       type: "Morph",
-      properties: { "Archicad Morph": [text("Element ID", m.id)] },
+      properties: { "Archicad Morph": [text("Element ID", m.id)], ...classified(m.guid) },
       bodies: [...bySurfaceFaces].map(([s, faces]) => ({ faces, ...paintOf(s >= 0 ? s : undefined) })),
     });
   }
@@ -613,7 +622,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       category: categoryOf(sh.layer),
       name: sh.id,
       type: typeOf(sh.structure, sh.buildingMaterial, sh.composite),
-      properties: { "Archicad Shell": [text("Element ID", sh.id), length("Thickness", sh.thickness)] },
+      properties: { "Archicad Shell": [text("Element ID", sh.id), length("Thickness", sh.thickness)], ...classified(sh.guid) },
       material: sh.structure === "basic" ? materialOfBuilding(sh.buildingMaterial) : undefined,
       bodies: [{ faces, ...paintOf(sh.surfaces[0].index) }],
     });
@@ -682,7 +691,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       category: categoryOf(b.layer),
       name: b.id,
       type: sectionName(section ?? null),
-      properties: { "Archicad Beam": [text("Element ID", b.id), length("Level", b.level), angle("Slant", b.slant)] },
+      properties: { "Archicad Beam": [text("Element ID", b.id), length("Level", b.level), angle("Slant", b.slant)], ...classified(b.guid) },
       material: section?.kind === "profile" ? undefined : materialOfBuilding(seg?.material),
       bodies,
     });
@@ -718,7 +727,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       category,
       name: col.id,
       type: sectionName(section),
-      properties: { "Archicad Column": [text("Element ID", col.id), length("Height", height / M), length("Bottom Offset", col.bottomOffset)] },
+      properties: { "Archicad Column": [text("Element ID", col.id), length("Height", height / M), length("Bottom Offset", col.bottomOffset)], ...classified(col.guid) },
       material: section?.kind === "profile" ? undefined : materialOfBuilding(seg?.material),
       bodies,
     });
@@ -857,7 +866,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       const seg = segments.get(p.segments[0]) ?? cw.segments[0];
       const ownBodies = own && ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, look) : [];
       if (own && ownBodies.length) {
-        objects.push({ storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: gdlSet(own.libPart?.name, own.params), bodies: ownBodies });
+        objects.push({ storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: { ...gdlSet(own.libPart?.name, own.params), ...classified(own.guid) }, bodies: ownBodies });
         panelPartsDrawn.add(own.guid);
         continue;
       }
@@ -881,7 +890,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       skip("curtain walls with no frames or panels");
       continue;
     }
-    objects.push({ storey, category: categoryOf(cw.layer), name: cw.id, type: "Curtain Wall", properties: { "Archicad Curtain Wall": [text("Element ID", cw.id)] }, bodies });
+    objects.push({ storey, category: categoryOf(cw.layer), name: cw.id, type: "Curtain Wall", properties: { "Archicad Curtain Wall": [text("Element ID", cw.id)], ...classified(cw.guid) }, bodies });
   }
 
   // the doors and windows in walls that are bodies, cut out of them once all are known
@@ -931,7 +940,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         category,
         name: o.id,
         type: o.libPart?.name ?? "",
-        properties: { [`Archicad ${kind === "door" ? "Door" : "Window"}`]: [text("Element ID", o.id), text("Library Part", o.libPart?.name ?? ""), length("Width", o.width), length("Height", o.height), length("Sill", o.sill)], ...gdlSet(o.libPart?.name, o.params) },
+        properties: { [`Archicad ${kind === "door" ? "Door" : "Window"}`]: [text("Element ID", o.id), text("Library Part", o.libPart?.name ?? ""), length("Width", o.width), length("Height", o.height), length("Sill", o.sill)], ...gdlSet(o.libPart?.name, o.params), ...classified(o.guid) },
         wall: host.wall,
         at,
         width: round(width),
@@ -973,7 +982,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       category: categoryOf(s.layer),
       name: s.id,
       type: s.libPart?.name ?? "",
-      properties: { "Archicad Skylight": [text("Element ID", s.id), text("Library Part", s.libPart?.name ?? ""), length("Width", s.width), length("Height", s.height)], ...gdlSet(s.libPart?.name, s.params) },
+      properties: { "Archicad Skylight": [text("Element ID", s.id), text("Library Part", s.libPart?.name ?? ""), length("Width", s.width), length("Height", s.height)], ...gdlSet(s.libPart?.name, s.params), ...classified(s.guid) },
       at: { x: s.position.x * M, y: s.position.y * M },
       width: round(width),
       height: round(height),
@@ -1057,7 +1066,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
             // a railing's part stands on its railing's reference line, which climbs a stair with its nodes
             const line = /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) ? railingLine(r, o) : null;
             if (line) bodies = bodies.map((b) => ({ ...b, faces: b.faces.map((f) => f.map((v, i) => (i % 3 === 2 ? v + line(f[i - 2] / M, f[i - 1] / M) * M : v))) }));
-            objects.push({ storey, category: categoryOf(o.layer), name: o.id, type: o.libPart?.name ?? "", properties: gdlSet(o.libPart?.name, o.params), bodies });
+            objects.push({ storey, category: categoryOf(o.layer), name: o.id, type: o.libPart?.name ?? "", properties: { ...gdlSet(o.libPart?.name, o.params), ...classified(o.guid) }, bodies });
             continue;
           }
         }
@@ -1128,7 +1137,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       category,
       name: o.id,
       type: o.libPart?.name ?? "",
-      properties: { [`Archicad ${"on" in o ? "Lamp" : "Object"}`]: [text("Element ID", o.id), text("Library Part", o.libPart?.name ?? ""), length("A", o.a), length("B", o.b), length("Height", o.height ?? 0)], ...gdlSet(o.libPart?.name, o.params) },
+      properties: { [`Archicad ${"on" in o ? "Lamp" : "Object"}`]: [text("Element ID", o.id), text("Library Part", o.libPart?.name ?? ""), length("A", o.a), length("B", o.b), length("Height", o.height ?? 0)], ...gdlSet(o.libPart?.name, o.params), ...classified(o.guid) },
       bodies: bodies.length ? bodies : [{ faces: boxFaces(corner, u, v, [0, 0, Math.max(h, 10)]), box: true }],
       ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
     });
