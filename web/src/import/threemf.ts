@@ -69,6 +69,10 @@ interface ObjectDef {
   /** the beam lattice's beams and balls, drawn as six-sided struts and small octahedra (their triangles are in tris) */
   beams: number;
   balls: number;
+  /** the beam ends capped with a sphere or a half sphere */
+  caps: number;
+  /** the object's beam lattice, when it has one: where its triangles start in tris, the object it is represented by, and the clipping mode it is clipped by */
+  lattice: { from: number; representation: string | null; clipped: string | null } | null;
   /** whether the object is built from slices (a slice stack it names) */
   sliced: boolean;
 }
@@ -181,6 +185,13 @@ function colourOf(part: ModelPart, pid: string | null, index: number): Rgba | nu
   return part.colours.get(pid)?.[index] ?? null;
 }
 
+/** The mean of some colours, channel by channel, rounded. */
+function meanOf(colours: readonly Rgba[]): Rgba {
+  const n = colours.length;
+  const mean = (k: keyof Rgba): number => Math.round(colours.reduce((sum, c) => sum + c[k], 0) / n);
+  return { r: mean("r"), g: mean("g"), b: mean("b"), a: mean("a") };
+}
+
 /**
  * The colour a triangle's (pid, p1) names: a base material or colour group directly, the first
  * property with a colour of a multi-property group, or the largest share of a composite material.
@@ -225,6 +236,8 @@ function readObject(el: XmlNode): ObjectDef {
     components: [],
     beams: 0,
     balls: 0,
+    caps: 0,
+    lattice: null,
     sliced: attr(el, "slicestackid") !== null,
   };
   for (const mesh of kids(el, "mesh")) {
@@ -248,7 +261,16 @@ function readObject(el: XmlNode): ObjectDef {
       }
     // a beam lattice's beams and balls, drawn as six-sided struts and small octahedra in the object's own
     // colour, added to its triangles
-    for (const lattice of kids(mesh, "beamlattice")) latticeTriangles(lattice, obj);
+    for (const lattice of kids(mesh, "beamlattice")) {
+      // the lattice names the object that shows it, and a clipping mode with a mesh, which is not applied (said in the import)
+      const mode = attr(lattice, "clippingmode") ?? attr(lattice, "clipping");
+      obj.lattice = {
+        from: obj.tris.length,
+        representation: attr(lattice, "representationmesh"),
+        clipped: mode && mode !== "none" && attr(lattice, "clippingmesh") !== null ? mode : null,
+      };
+      latticeTriangles(lattice, obj);
+    }
   }
   for (const comps of kids(el, "components"))
     for (const c of kids(comps, "component")) {
@@ -261,27 +283,87 @@ function readObject(el: XmlNode): ObjectDef {
 /** The sides a beam is drawn with: a hexagonal strut is the fewest that still reads as round. */
 const STRUT_SIDES = 6;
 
+type V3 = [number, number, number];
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot3 = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
 /**
- * A beam lattice (the 3MF beam lattice extension) as triangles of `obj`: each beam a six-sided strut from
- * its v1 to its v2, r1 to r2 across (the lattice's radius when not given), closed flat at both ends (its
- * sphere and hemisphere caps are drawn flat; where struts meet, the joint is filled by its neighbours);
- * each ball an octahedron of its radius at its vertex. The new vertices are added after the mesh's own.
+ * A beam lattice (the 3MF beam lattice extension) as triangles of `obj`: each beam a six-sided strut from its v1
+ * to its v2, r1 to r2 across (the lattice's radius when not given). Each beam end is capped as its cap1 or cap2
+ * says, else the lattice's cap (sphere when neither is given, the spec's default): a sphere is an octahedron of
+ * the end's radius (one per node and radius), a hemisphere the half of one on the beam's outside, and a butt end
+ * is left flat. Each ball an octahedron of its radius at its vertex. The new vertices are added after the mesh's own.
  */
 function latticeTriangles(lattice: XmlNode, obj: ObjectDef): void {
   const radius = Number(attr(lattice, "radius") ?? 0);
   const ballRadius = Number(attr(lattice, "ballradius") ?? radius);
+  const latticeCap = attr(lattice, "cap") ?? "sphere";
   const beams = kids(lattice, "beams").flatMap((b) => kids(b, "beam"));
   const balls = kids(lattice, "balls").flatMap((b) => kids(b, "ball"));
   const base = obj.xyz;
   const nBase = base.length / 3;
   const extra: number[] = [];
-  const at = (i: number): [number, number, number] => [base[3 * i], base[3 * i + 1], base[3 * i + 2]];
+  const at = (i: number): V3 => [base[3 * i], base[3 * i + 1], base[3 * i + 2]];
+  const point = (i: number): V3 => (i < nBase ? at(i) : [extra[3 * (i - nBase)], extra[3 * (i - nBase) + 1], extra[3 * (i - nBase) + 2]]);
   const add = (x: number, y: number, z: number): number => {
     extra.push(x, y, z);
     return nBase + extra.length / 3 - 1;
   };
   const tri = (a: number, b: number, c: number, pid: string | null, p: number): void => {
     obj.tris.push({ v: [a, b, c], pid, p: [p, p, p] });
+  };
+  // a triangle wound so its normal points away from `centre`, or along `out` when it is given
+  const face = (a: number, b: number, c: number, centre: V3, pid: string | null, p: number, out?: V3): void => {
+    const pa = point(a);
+    const pb = point(b);
+    const pc = point(c);
+    const n = cross3(sub(pb, pa), sub(pc, pa));
+    const away: V3 = out ?? [(pa[0] + pb[0] + pc[0]) / 3 - centre[0], (pa[1] + pb[1] + pc[1]) / 3 - centre[1], (pa[2] + pb[2] + pc[2]) / 3 - centre[2]];
+    if (dot3(n, away) >= 0) tri(a, b, c, pid, p);
+    else tri(a, c, b, pid, p);
+  };
+  // an octahedron of radius r about c, its eight faces wound outward
+  const octahedron = (c: V3, r: number, pid: string | null, p: number): void => {
+    const px = add(c[0] + r, c[1], c[2]);
+    const nx = add(c[0] - r, c[1], c[2]);
+    const py = add(c[0], c[1] + r, c[2]);
+    const ny = add(c[0], c[1] - r, c[2]);
+    const pz = add(c[0], c[1], c[2] + r);
+    const nz = add(c[0], c[1], c[2] - r);
+    for (const [x, y] of [[px, py], [py, nx], [nx, ny], [ny, px]] as const) {
+      face(x, y, pz, c, pid, p);
+      face(y, x, nz, c, pid, p);
+    }
+  };
+  // the half of an octahedron on the side `dir` points to from c (a unit vector), with its flat base on c's plane
+  const hemisphere = (c: V3, dir: V3, u: V3, w: V3, r: number, pid: string | null, p: number): void => {
+    const apex = add(c[0] + r * dir[0], c[1] + r * dir[1], c[2] + r * dir[2]);
+    const e = [
+      add(c[0] + r * u[0], c[1] + r * u[1], c[2] + r * u[2]),
+      add(c[0] + r * w[0], c[1] + r * w[1], c[2] + r * w[2]),
+      add(c[0] - r * u[0], c[1] - r * u[1], c[2] - r * u[2]),
+      add(c[0] - r * w[0], c[1] - r * w[1], c[2] - r * w[2]),
+    ];
+    for (let k = 0; k < 4; k++) face(apex, e[k], e[(k + 1) % 4], c, pid, p);
+    const down: V3 = [-dir[0], -dir[1], -dir[2]];
+    face(e[0], e[1], e[2], c, pid, p, down);
+    face(e[0], e[2], e[3], c, pid, p, down);
+  };
+  // a sphere cap is one per node and radius, so beams meeting at a node share it
+  const spheres = new Set<string>();
+  const capEnd = (node: number, r: number, mode: string, dir: V3, u: V3, w: V3, pid: string | null, p: number): void => {
+    if (!(r > 0)) return;
+    if (mode === "sphere") {
+      const key = `${node}|${r}`;
+      if (spheres.has(key)) return;
+      spheres.add(key);
+      octahedron(at(node), r, pid, p);
+      obj.caps++;
+    } else if (mode === "hemisphere") {
+      hemisphere(at(node), dir, u, w, r, pid, p);
+      obj.caps++;
+    }
   };
   for (const beam of beams) {
     const v1 = Number(attr(beam, "v1"));
@@ -294,15 +376,15 @@ function latticeTriangles(lattice: XmlNode, obj: ObjectDef): void {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const len = Math.hypot(d[0], d[1], d[2]);
     if (!(len > 0) || !(r1 > 0 || r2 > 0)) continue;
-    const z = d.map((c) => c / len);
+    const z = d.map((c) => c / len) as V3;
     // two directions across the beam: u away from the axis's smallest component, w = z × u
     const seed = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
     const dot = seed[0] * z[0] + seed[1] * z[1] + seed[2] * z[2];
     const u0 = [seed[0] - dot * z[0], seed[1] - dot * z[1], seed[2] - dot * z[2]];
     const ul = Math.hypot(u0[0], u0[1], u0[2]);
-    const u = u0.map((c) => c / ul);
-    const w = [z[1] * u[2] - z[2] * u[1], z[2] * u[0] - z[0] * u[2], z[0] * u[1] - z[1] * u[0]];
-    const ring = (p: [number, number, number], r: number): number[] => {
+    const u = u0.map((c) => c / ul) as V3;
+    const w: V3 = [z[1] * u[2] - z[2] * u[1], z[2] * u[0] - z[0] * u[2], z[0] * u[1] - z[1] * u[0]];
+    const ring = (p: V3, r: number): number[] => {
       const out: number[] = [];
       for (let k = 0; k < STRUT_SIDES; k++) {
         const t = (2 * Math.PI * k) / STRUT_SIDES;
@@ -327,25 +409,20 @@ function latticeTriangles(lattice: XmlNode, obj: ObjectDef): void {
         tri(lo[0], lo[k1], lo[k], pid, p);
       }
     }
+    // each end's cap: the beam's own cap1 or cap2, else the lattice's
+    const cap1 = attr(beam, "cap1") ?? latticeCap;
+    const cap2 = attr(beam, "cap2") ?? latticeCap;
+    capEnd(v1, r1, cap1, [-z[0], -z[1], -z[2]], u, w, pid, p);
+    capEnd(v2, r2, cap2, z, u, w, pid, p);
     obj.beams++;
   }
   for (const ball of balls) {
     const v = Number(attr(ball, "vindex"));
     const r = Number(attr(ball, "r") ?? ballRadius);
     if (!(v >= 0 && v < nBase) || !(r > 0)) continue;
-    const c = at(v);
-    const px = add(c[0] + r, c[1], c[2]);
-    const nx = add(c[0] - r, c[1], c[2]);
-    const py = add(c[0], c[1] + r, c[2]);
-    const ny = add(c[0], c[1] - r, c[2]);
-    const pz = add(c[0], c[1], c[2] + r);
-    const nz = add(c[0], c[1], c[2] - r);
     const pid = attr(ball, "pid") ?? obj.pid;
     const p = Number(attr(ball, "p") ?? obj.pindex);
-    for (const [x, y] of [[px, py], [py, nx], [nx, ny], [ny, px]] as const) {
-      tri(x, y, pz, pid, p);
-      tri(y, x, nz, pid, p);
-    }
+    octahedron(at(v), r, pid, p);
     obj.balls++;
   }
   if (extra.length) {
@@ -501,6 +578,10 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
   let slicedDrawn = 0;
   let latticeBeams = 0;
   let latticeBalls = 0;
+  let latticeCaps = 0;
+  let represented = 0;
+  let clipped = 0;
+  let gradients = 0;
   let tiled = 0;
   let mixed = 0;
   const acc = new Map<string, { group: string | undefined; name: string; color: Rgba | null; texture: number | undefined; faces: number[][]; uvs: number[][] }>();
@@ -528,8 +609,16 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
       count(obj.type);
       return;
     }
-    latticeBeams += obj.beams;
-    latticeBalls += obj.balls;
+    // a lattice its file says a representation mesh shows is drawn as that mesh, not as its beams
+    const rep = obj.lattice?.representation ?? null;
+    const shown = rep !== null && rep !== id && part.objects.has(rep);
+    if (shown) represented++;
+    else {
+      latticeBeams += obj.beams;
+      latticeBalls += obj.balls;
+      latticeCaps += obj.caps;
+    }
+    if (obj.lattice?.clipped) clipped++;
     if (obj.sliced) {
       // a slice stack's own mesh is its low-resolution shape; the slices themselves are not read
       if (obj.tris.length === 0) count("slice stack");
@@ -537,7 +626,9 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
     }
     const flip = det3(m) < 0;
     const own = colourOf(part, obj.pid, obj.pindex) ?? inherited;
-    for (const t of obj.tris) {
+    // the object's own triangles, less its lattice's when the representation mesh stands for it
+    const own3 = shown ? obj.tris.slice(0, obj.lattice?.from ?? obj.tris.length) : obj.tris;
+    for (const t of own3) {
       const [a, b, c] = t.v;
       if (!([a, b, c].every((v) => usable(obj, v)) && a !== b && b !== c && a !== c)) {
         count("bad face");
@@ -563,7 +654,14 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
           } else plainCorners++;
         }
       }
-      const picked = resolveColour(part, t.pid, t.p[0]);
+      // each corner's colour (p1, p2, p3); a triangle whose corners differ takes their mean, as a part has one colour
+      const cornerColours = t.p.map((i) => resolveColour(part, t.pid, i));
+      let picked = cornerColours[0];
+      const seen = cornerColours.map((c) => c.colour).filter((c): c is Rgba => c !== null);
+      if (texture === undefined && seen.length > 1 && seen.some((c) => c.r !== seen[0].r || c.g !== seen[0].g || c.b !== seen[0].b || c.a !== seen[0].a)) {
+        picked = { colour: meanOf(seen), mixed: cornerColours[0].mixed };
+        gradients++;
+      }
       if (picked.mixed) mixed++;
       const colour = texture !== undefined ? null : (picked.colour ?? own);
       // a mirrored placement turns the triangle inside out: its winding is put back, and its corners' coordinates with it
@@ -577,6 +675,7 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
       entry.faces.push(placed.flat());
       if (texture !== undefined && uv) entry.uvs.push(order.flatMap((i) => uv[i]));
     }
+    if (shown && rep !== null) emit(partKey, part, rep, m, own, group, depth + 1, [...stack, key]);
     for (const comp of obj.components) {
       const next = comp.path === null ? partKey : normal(comp.path);
       emit(next, comp.path === null ? part : load(next).part, comp.objectId, mul(comp.matrix, m), own, group, depth + 1, [...stack, key]);
@@ -590,12 +689,15 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
     const group = item.label ?? obj?.name ?? `Object ${item.objectId}`;
     emit(next, part, item.objectId, item.matrix, null, group, 0, []);
   }
-  if (latticeBeams || latticeBalls) warnings.push(`${latticeBeams.toLocaleString("en")} lattice ${latticeBeams === 1 ? "beam is" : "beams are"} drawn as six-sided struts with flat ends${latticeBalls ? `, and ${latticeBalls.toLocaleString("en")} ${latticeBalls === 1 ? "ball" : "balls"} as octahedra` : ""}`);
+  if (latticeBeams || latticeBalls) warnings.push(`${latticeBeams.toLocaleString("en")} lattice ${latticeBeams === 1 ? "beam is" : "beams are"} drawn as six-sided struts${latticeCaps ? `, ${latticeCaps.toLocaleString("en")} ${latticeCaps === 1 ? "end" : "ends"} capped with ${latticeCaps === 1 ? "a sphere or half sphere" : "spheres or half spheres"}` : ""}${latticeBalls ? `, and ${latticeBalls.toLocaleString("en")} ${latticeBalls === 1 ? "ball" : "balls"} as octahedra` : ""}`);
+  if (represented) warnings.push(`${represented.toLocaleString("en")} ${represented === 1 ? "lattice is" : "lattices are"} drawn from ${represented === 1 ? "its" : "their"} representation ${represented === 1 ? "mesh" : "meshes"}, not from the beams`);
+  if (clipped) warnings.push(`${clipped.toLocaleString("en")} ${clipped === 1 ? "lattice is" : "lattices are"} clipped by a clipping mesh in the file, which is not applied: the whole lattice is drawn`);
+  if (gradients) warnings.push(`${gradients.toLocaleString("en")} ${gradients === 1 ? "triangle changes" : "triangles change"} colour across ${gradients === 1 ? "its" : "their"} corners, drawn in the mean of the corners' colours`);
   if (acc.size === 0) throw new Error("no meshes in this 3MF file");
   if (mixed) warnings.push(`${mixed.toLocaleString("en")} ${mixed === 1 ? "triangle mixes" : "triangles mix"} colours, which a part can't show, so ${mixed === 1 ? "it is" : "they are"} drawn in the first`);
   if (tiled) warnings.push(`${tiled.toLocaleString("en")} ${tiled === 1 ? "triangle has" : "triangles have"} texture coordinates past the image's edge; the file's tile style is not read, so their tiling is not drawn`);
   if (slicedDrawn) warnings.push(`${slicedDrawn.toLocaleString("en")} ${slicedDrawn === 1 ? "object is" : "objects are"} built from slices: drawn from ${slicedDrawn === 1 ? "its" : "their"} own mesh, the slices are not read`);
-  const partial: Record<string, string> = { b: "the beam lattice extension (its beams are drawn as struts; clipping and representation meshes are not read)", s: "the slice extension (a slice stack is drawn from its own mesh)", d: "the displacement extension (its maps are not applied)" };
+  const partial: Record<string, string> = { b: "the beam lattice extension (its beams are drawn as struts with their caps; clipping is not applied)", s: "the slice extension (a slice stack is drawn from its own mesh)", d: "the displacement extension (its maps are not applied)" };
   for (const prefix of required) if (partial[prefix]) warnings.push(`the file needs ${partial[prefix]}`);
   if (plainCorners) warnings.push(`${plainCorners.toLocaleString("en")} ${plainCorners === 1 ? "triangle's texture is" : "triangles' textures are"} not read, so drawn plain`);
 

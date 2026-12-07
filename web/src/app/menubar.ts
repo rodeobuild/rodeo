@@ -321,7 +321,7 @@ export interface MenuActions extends View3dActions {
   exportPdf(): void;
   /** File > Export > Export Image File… */
   exportImage(): void;
-  /** File > Export OBJ, glTF, IFC, 3DS, Rhino 3DM, FBX, Collada (SketchUp) and PLY: the 3D model the 3D view shows */
+  /** File > Export OBJ, glTF, IFC, 3DS, Rhino 3DM, FBX, Collada (SketchUp), PLY and 3MF: the 3D model the 3D view shows */
   exportModel(format: ModelFormat): void;
   /** File > Export STL…: the 3D model, or the active layer's or selection's part of it */
   exportStl(): void;
@@ -673,6 +673,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Export SketchUp…", enabled: hasDoc, run: () => actions.exportModel("skp") },
             { label: "Export Collada (SketchUp)…", enabled: hasDoc, run: () => actions.exportModel("dae") },
             { label: "Export PLY…", enabled: hasDoc, run: () => actions.exportModel("ply") },
+            { label: "Export 3MF…", enabled: hasDoc, run: () => actions.exportModel("3mf") },
             { label: "Export STL…", enabled: hasDoc, run: () => actions.exportStl() },
             { label: "Export STEP (3D only)…", enabled: hasDoc, run: () => void import("./brepExport.ts").then((m) => m.exportBrepDialog("step")) },
             { label: "Export IGES (3D only)…", enabled: hasDoc, run: () => void import("./brepExport.ts").then((m) => m.exportBrepDialog("iges")) },

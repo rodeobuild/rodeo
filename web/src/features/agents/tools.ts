@@ -393,8 +393,8 @@ const norm = (s: string): string => s.toLowerCase().replace(/[…]|\.\.\./g, "")
 
 // ---- export and import -----------------------------------------------------------
 
-type Format = "vwx" | "pdf" | "svg" | "png" | "dxf" | "ifc" | "obj" | "glb" | "3ds" | "stl" | "3dm" | "fbx" | "dae" | "ply" | "skp" | "eps" | "emf";
-const FORMATS: readonly Format[] = ["vwx", "pdf", "svg", "png", "dxf", "ifc", "obj", "glb", "3ds", "stl", "3dm", "fbx", "dae", "ply", "skp", "eps", "emf"];
+type Format = "vwx" | "pdf" | "svg" | "png" | "dxf" | "ifc" | "obj" | "glb" | "3ds" | "stl" | "3dm" | "fbx" | "dae" | "ply" | "3mf" | "skp" | "eps" | "emf";
+const FORMATS: readonly Format[] = ["vwx", "pdf", "svg", "png", "dxf", "ifc", "obj", "glb", "3ds", "stl", "3dm", "fbx", "dae", "ply", "3mf", "skp", "eps", "emf"];
 
 function baseName(ctx: ToolContext): string {
   return baseOf(session(ctx).doc.info.fileName || "drawing") || "drawing";
@@ -513,6 +513,12 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       const [{ exportPly }, { modelOf }] = await Promise.all([import("../../export/ply.ts"), import("../../export/scene3d.ts")]);
       const bytes = exportPly(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"]))));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" }) };
+    }
+    case "3mf": {
+      const [{ export3mf }, { modelOf }] = await Promise.all([import("../../export/threemf.ts"), import("../../export/scene3d.ts")]);
+      const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
+      const bytes = export3mf(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true), (i) => textures.get(i));
+      return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "model/3mf" }) };
     }
     case "skp": {
       const [{ exportSkp }, { flatOf }] = await Promise.all([import("../../export/skp.ts"), import("../../export/scene3d.ts")]);
@@ -1209,7 +1215,7 @@ const TOOLS: Tool[] = [
   {
     spec: spec(
       "export_file",
-      "Exports the drawing as a file the user can download from the chat: vwx (the drawing itself), pdf, svg, png, eps and emf (the page File > Export shows: layerIds don't apply), dxf, ifc, obj (a zip with its .mtl and pictures when the model is textured), glb, 3ds, stl (binary, millimetres), 3dm (Rhino: the 3D model plus 2D linework and site model contours, in millimetres, or metres when the drawing reaches past 100 m from its origin), fbx, dae (Collada), ply or skp (SketchUp: symbols as components, groups as groups, classes as tags). layerIds chooses layers (the default is those drawn now; 3D formats take design layers).",
+      "Exports the drawing as a file the user can download from the chat: vwx (the drawing itself), pdf, svg, png, eps and emf (the page File > Export shows: layerIds don't apply), dxf, ifc, obj (a zip with its .mtl and pictures when the model is textured), glb, 3ds, stl (binary, millimetres), 3dm (Rhino: the 3D model plus 2D linework and site model contours, in millimetres, or metres when the drawing reaches past 100 m from its origin), fbx, dae (Collada), ply, 3mf (3D printing, millimetres, with colours and textures) or skp (SketchUp: symbols as components, groups as groups, classes as tags). layerIds chooses layers (the default is those drawn now; 3D formats take design layers).",
       { format: { type: "string", enum: FORMATS }, layerIds: { type: "array", items: { type: "string" } }, name: { type: "string", description: "file name without extension" }, widthPx: { type: "integer", description: "png only, default 3000" }, download: { type: "boolean", description: "also start the download now" } },
       ["format"],
     ),

@@ -64,7 +64,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [STL](#stl-stl) | 2 | 2 ✅ | 2 ✅ |
 | [PLY](#ply-ply) | 2 | 2 ✅ | 2 ✅ |
 | [3D Studio](#3d-studio-3ds) | 1 | 1 ✅ | 1 🟡❔ |
-| [3MF](#3mf-3mf) | 1 | 1 ✅ | ⬜ |
+| [3MF](#3mf-3mf) | 1 | 1 ✅ | 1 ✅ |
 | [VRML and X3D](#vrml-and-x3d-wrl-wrz-x3d-x3dv-x3dz) | 4 | 4 🟡❔ | ⬜ |
 | [AMF](#amf-amf) | 1 | 1 🟡❔ | ⬜ |
 | [3D PDF](#3d-pdf-u3d-prc) | 2 | ⬜ | ⬜ |
@@ -613,9 +613,11 @@ Checked without the program by: Blender imports it from the command line.
 
 ### 3MF (.3mf)
 
+Checked without the program by: lib3mf (the 3MF Consortium's reader) reads it in strict mode.
+
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| 3MF core 1.x |  | 2015 | ✅ | ⬜ |  | colours, base materials, textures and beam lattices (as struts); sliced objects are drawn from their meshes; all 23 3MF Consortium samples read |
+| 3MF core 1.x |  | 2015 | ✅ | ✅ | `1` (default) | colours, base materials, textures and beam lattices (as struts with sphere or half-sphere caps); sliced objects are drawn from their meshes; all 23 3MF Consortium samples read. Written as core 1.x in millimetres with base-material colours and materials-extension textures; all 23 samples written back read in lib3mf (the consortium's reader) with the same triangles |
 
 ### VRML and X3D (.wrl, .wrz, .x3d, .x3dv, .x3dz)
 

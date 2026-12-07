@@ -215,6 +215,11 @@ async function model3dBytes(
       const { exportPly } = await import("../export/ply.ts");
       return exportPly(scene3d.modelOf(doc, set), version as import("../export/ply.ts").PlyVersion | undefined);
     }
+    case "3mf": {
+      const { export3mf } = await import("../export/threemf.ts");
+      const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
+      return export3mf(scene3d.modelOf(doc, set, true), (i) => textures.get(i));
+    }
     case "3ds": {
       const { export3ds } = await import("../export/threeds.ts");
       return export3ds(doc, set);

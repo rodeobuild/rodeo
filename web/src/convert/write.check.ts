@@ -52,7 +52,7 @@ const SIGNATURE: Readonly<Record<string, (b: Uint8Array) => boolean>> = {
 const f = formats();
 const READ = ["vwx", "dwg", "rvt", "pln", "ifc", "skp", "3dm", "usdz"];
 check(READ.every((id) => f.read.includes(id)), `formats().read includes ${READ.join(", ")}`);
-check(f.write.length === 20, `formats().write has the 20 writable ids (${f.write.length})`);
+check(f.write.length === 21, `formats().write has the 21 writable ids (${f.write.length})`);
 check(!f.write.includes("dwg") && !f.write.includes("png") && !f.read.includes("png"), "formats(): no dwg or png written, no png read");
 check(outputFormat("x.STP") === "step", `outputFormat("x.STP") is step (${outputFormat("x.STP")})`);
 check(outputFormat("gltf") === null, `outputFormat("gltf") is null (${outputFormat("gltf")})`);

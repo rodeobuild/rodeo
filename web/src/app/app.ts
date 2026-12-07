@@ -3805,6 +3805,7 @@ export class App {
       case "fbx":
       case "dae":
       case "ply":
+      case "3mf":
       case "3ds":
         return this.exportModel(id as ModelFormat, ask, out, version);
       case "stl":
@@ -4068,6 +4069,10 @@ export class App {
       } else if (format === "ply") {
         const { exportPly } = await import("../export/ply.ts");
         await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
+      } else if (format === "3mf") {
+        const { export3mf } = await import("../export/threemf.ts");
+        const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
+        await out(`${name}.3mf`, new Blob([export3mf(modelOf(doc, layers, true), (i) => textures.get(i)) as BlobPart], { type: "model/3mf" }));
       } else if (format === "skp") {
         const { exportSkp } = await import("../export/skp.ts");
         const skp = exportSkp(doc, layers, flat, version as SkpVersion | undefined);

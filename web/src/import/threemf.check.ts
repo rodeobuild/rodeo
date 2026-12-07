@@ -223,18 +223,19 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
   const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles>${lattice}</mesh></object>` +
     `<object id="2" type="model" slicestackid="7"/></resources><build><item objectid="1"/><item objectid="2"/></build>`;
   const f = parse3mf(pack(MODEL("millimeter", body)));
-  // a strut is 6 sides of 2 triangles and two ends of 4; a ball is 8
-  check(f.parts.flatMap((p) => p.faces).length === 1 + 2 * 20 + 8, `beams: the shell triangle, two struts and a ball are drawn (${f.parts.flatMap((p) => p.faces).length} triangles)`);
+  // a strut is 6 sides of 2 triangles and two ends of 4; a ball is 8; the lattice's default cap is a sphere, one
+  // octahedron (8) per node and radius: (v0, 0.1), (v1, 0.1), (v1, 0.2) and (v2, 0.2) make four, 32 triangles
+  check(f.parts.flatMap((p) => p.faces).length === 1 + 2 * 20 + 4 * 8 + 8, `beams: the shell triangle, two struts, four sphere caps and a ball are drawn (${f.parts.flatMap((p) => p.faces).length} triangles)`);
   check(f.skipped.beam === undefined && (f.warnings ?? []).some((w) => w.includes("2 lattice beams are drawn as six-sided struts") && w.includes("1 ball")), "beams: the struts and ball are said, not counted as left out");
   check(f.skipped["slice stack"] === 1, `slices: an object built from a slice stack with no mesh is counted (skipped ${JSON.stringify(f.skipped)})`);
 }
 
 {
   // a file that is only a beam lattice comes in as its struts, the sides facing out from the beam's axis
-  const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/></vertices><beamlattice radius="1"><beams><beam v1="0" v2="1"/></beams></beamlattice></mesh></object></resources><build><item objectid="1"/></build>`;
+  const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/></vertices><beamlattice radius="1" cap="butt"><beams><beam v1="0" v2="1"/></beams></beamlattice></mesh></object></resources><build><item objectid="1"/></build>`;
   const f = parse3mf(pack(MODEL("millimeter", body)));
   const faces = f.parts.flatMap((p) => p.faces);
-  check(faces.length === 20, `beams only: one strut of 20 triangles (${faces.length})`);
+  check(faces.length === 20, `beams only: one strut of 20 triangles, its ends flat with cap "butt" (${faces.length})`);
   let outward = 0;
   for (const t of faces) {
     const [a, b, c] = [t.slice(0, 3), t.slice(3, 6), t.slice(6, 9)];
@@ -243,6 +244,34 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
     if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] > 0) outward++;
   }
   check(outward === 20, `beams only: every triangle faces away from the strut's middle (${outward} of 20)`);
+}
+
+{
+  // a ball is an octahedron wound outward: all eight faces point away from its centre
+  const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/></vertices><beamlattice radius="1"><balls><ball vindex="0"/></balls></beamlattice></mesh></object></resources><build><item objectid="1"/></build>`;
+  const faces = parse3mf(pack(MODEL("millimeter", body))).parts.flatMap((p) => p.faces);
+  let out = 0;
+  for (const t of faces) {
+    const [a, b, c] = [t.slice(0, 3), t.slice(3, 6), t.slice(6, 9)];
+    const n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
+    if (n[0] * (a[0] + b[0] + c[0]) + n[1] * (a[1] + b[1] + c[1]) + n[2] * (a[2] + b[2] + c[2]) > 0) out++;
+  }
+  check(faces.length === 8 && out === 8, `ball: eight triangles, all facing out from the centre (${out} of ${faces.length})`);
+}
+
+{
+  // a hemisphere cap on the start of a beam: four sides and a base on the far side of the end, its apex a unit out
+  const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/></vertices><beamlattice radius="1" cap="butt"><beams><beam v1="0" v2="1" cap1="hemisphere"/></beams></beamlattice></mesh></object></resources><build><item objectid="1"/></build>`;
+  const faces = parse3mf(pack(MODEL("millimeter", body))).parts.flatMap((p) => p.faces);
+  const apex = faces.some((t) => [0, 1, 2].some((k) => near(t[3 * k], -1) && near(t[3 * k + 1], 0) && near(t[3 * k + 2], 0)));
+  check(faces.length === 26 && apex, `hemisphere: a half sphere of six triangles on the start, its apex at (-1, 0, 0) (${faces.length} triangles)`);
+}
+
+{
+  // two beams meeting at a node share its sphere: three nodes, three octahedra, two struts of 20 and 2 ends
+  const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/></vertices><beamlattice radius="1"><beams><beam v1="0" v2="1"/><beam v1="0" v2="2"/></beams></beamlattice></mesh></object></resources><build><item objectid="1"/></build>`;
+  const faces = parse3mf(pack(MODEL("millimeter", body))).parts.flatMap((p) => p.faces);
+  check(faces.length === 40 + 3 * 8, `caps: a node shared by two beams gets one sphere (${faces.length} triangles, 40 struts and 3 spheres)`);
 }
 
 // ---- colour groups mixed in a multi-property group and a composite; the extensions a file needs --------
@@ -298,6 +327,34 @@ check(throwsWith(() => parse3mf(pack(MODEL("millimeter", `<resources></resources
   // the fallback model part name when _rels/.rels is missing
   const f = parse3mf(zip({ "3D/3dmodel.model": MODEL("millimeter", `<resources>${TRI(1)}</resources><build><item objectid="1"/></build>`) }));
   check(f.parts.length === 1, "no _rels/.rels: the model part at 3D/3dmodel.model is read");
+}
+
+// ---- representation and clipping meshes; per-corner colours: the mean when they differ ----------------
+
+{
+  // object 1 is a lattice that its representation mesh (object 2, one triangle) stands for: only the triangle is drawn
+  const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/></vertices><beamlattice radius="1" representationmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice></mesh></object>${TRI(2)}</resources><build><item objectid="1"/></build>`;
+  const f = parse3mf(pack(MODEL("millimeter", body)));
+  check(f.parts.flatMap((p) => p.faces).length === 1, `representation: a lattice drawn from its representation mesh gives that mesh's triangle, not its beams (${f.parts.flatMap((p) => p.faces).length})`);
+  check((f.warnings ?? []).some((w) => w.includes("representation mesh")), "representation: the lattice drawn from its representation mesh is said");
+}
+
+{
+  // a clipping mesh is not applied, and the import says so
+  const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/></vertices><beamlattice radius="1" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice></mesh></object>${TRI(2)}</resources><build><item objectid="1"/></build>`;
+  const f = parse3mf(pack(MODEL("millimeter", body)));
+  check((f.warnings ?? []).some((w) => w.includes("clipping mesh") && w.includes("not applied")), "clipping: a lattice clipped by a mesh is drawn whole, and the import says the clipping is not applied");
+}
+
+{
+  // a colour group with red and blue: a triangle whose corners take red, blue and blue is drawn in their mean
+  const body = `<resources><m:colorgroup id="5"><m:color color="#FF0000"/><m:color color="#0000FF"/></m:colorgroup><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2" pid="5" p1="0" p2="1" p3="1"/></triangles></mesh></object></resources><build><item objectid="1"/></build>`;
+  const f = parse3mf(pack(MODEL("millimeter", body)));
+  const c = f.parts[0]?.color;
+  check(!!c && near(c.r, 85 / 255, 1e-3) && near(c.b, 170 / 255, 1e-3) && c.g === 0, `gradient: corners red, blue, blue are drawn in their mean (${JSON.stringify(c)})`);
+  check((f.warnings ?? []).some((w) => w.includes("changes colour")), "gradient: the triangle whose colour changes across it is said");
+  const same = parse3mf(pack(MODEL("millimeter", body.replace('p2="1" p3="1"', 'p2="0" p3="0"'))));
+  check(same.parts[0]?.color?.r === 1 && !(same.warnings ?? []).some((w) => w.includes("changes colour")), "gradient: a triangle whose corners share a colour is not called a gradient");
 }
 
 // ---- public files: THREEMF_SAMPLES=<folder> walks the .3mf files under it, one row each -----------

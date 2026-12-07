@@ -355,11 +355,13 @@ Blender gets a Rodeo collection with a collection per design layer and an object
 
 **Import 3MF…** reads 3MF files from slicers (Bambu Studio, PrusaSlicer, OrcaSlicer) and other 3D printing tools, at the units and up axis the file says: each object placed where the build puts it, split by its colours, and grouped by build item when there are several.
 
-Colours, base materials and textures come in (a texture mapped by the file's texture coordinates); a triangle of several colours takes its first one.
+Colours, base materials and textures come in (a texture mapped by the file's texture coordinates); a triangle whose corners have different colours takes their mean.
 
-A beam lattice comes in as six-sided struts (each as thick as its beam) and its balls as small octahedra.
+A beam lattice comes in as six-sided struts (each as thick as its beam) with sphere or half-sphere ends, and its balls as small octahedra. A lattice that names a representation mesh comes in as that mesh.
 
-**Limits:** supports and other non-printing objects are left out and counted. Beam ends are drawn flat, and an object built from slices comes in as its own mesh.
+**Limits:** supports and other non-printing objects are left out and counted. A lattice's clipping mesh is not applied, colour gradients are drawn in one colour per triangle, and an object built from slices comes in as its own mesh.
+
+**Export 3MF…** writes the 3D model as a 3MF file for slicers, in millimetres, z up: each object a mesh with its colours (see-through ones keep their opacity), textures written with their coordinates, symbols as components placed by each instance, and each layer's name as its objects' part number.
 
 ### GDTF lighting fixtures
 
@@ -648,7 +650,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 **File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them.
 
-It reads Vectorworks, Revit projects, Archicad, Allplan, DWG, DGN, DXF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3DS, USDZ, STEP and IGES.
+It reads Vectorworks, Revit projects, Archicad, Allplan, DWG, DGN, DXF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
 
 The conversion runs in your browser, so the file is never uploaded. A preview shows what came in, in 3D or in plan, with its units, layers, objects, size and what was left out.
 

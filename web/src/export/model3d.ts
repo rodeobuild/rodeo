@@ -12,9 +12,9 @@ const M_PER_MM = 0.001;
 /**
  * The formats File > Export writes the 3D model in: OBJ and glTF here, IFC in export/ifc.ts, 3DS in
  * export/threeds.ts, Rhino 3DM in export/rhino.ts, FBX in export/fbx.ts, Collada in
- * export/collada.ts, PLY in export/ply.ts and SketchUp in export/skp.ts (STEP and IGES, which ask first, in export/step.ts and export/iges.ts).
+ * export/collada.ts, PLY in export/ply.ts, 3MF in export/threemf.ts and SketchUp in export/skp.ts (STEP and IGES, which ask first, in export/step.ts and export/iges.ts).
  */
-export type ModelFormat = "obj" | "glb" | "ifc" | "3ds" | "3dm" | "fbx" | "dae" | "ply" | "skp";
+export type ModelFormat = "obj" | "glb" | "ifc" | "3ds" | "3dm" | "fbx" | "dae" | "ply" | "3mf" | "skp";
 export const MODEL_FORMAT_NAMES: Record<ModelFormat, string> = {
   obj: "OBJ",
   glb: "glTF",
@@ -24,6 +24,7 @@ export const MODEL_FORMAT_NAMES: Record<ModelFormat, string> = {
   fbx: "FBX",
   dae: "Collada",
   ply: "PLY",
+  "3mf": "3MF",
   skp: "SketchUp",
 };
 

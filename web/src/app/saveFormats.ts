@@ -102,4 +102,4 @@ export type FileOut = (name: string, blob: Blob) => Promise<void>;
  * The ids App.writeDrawingAs writes: one for each format in SAVE_FORMATS (saveFormats.check.ts keeps
  * the two in step). "vwx" covers the template too.
  */
-export const WRITERS: readonly string[] = ["rodeo", "vwx", "dxf", "pdf", "svg", "eps", "emf", "ifc", "skp", "3dm", "glb", "obj", "fbx", "dae", "stl", "ply", "3ds", "usdz", "step", "iges"];
+export const WRITERS: readonly string[] = ["rodeo", "vwx", "dxf", "pdf", "svg", "eps", "emf", "ifc", "skp", "3dm", "glb", "obj", "fbx", "dae", "stl", "ply", "3mf", "3ds", "usdz", "step", "iges"];
