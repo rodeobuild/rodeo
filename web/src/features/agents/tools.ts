@@ -461,9 +461,11 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: partsBlob(exportIfcParts(doc, new Set(exportLayers(d, layerIds, ["design"])), file), "application/x-step") };
     }
     case "obj": {
-      const { exportObjParts } = await import("../../export/model3d.ts");
+      // as File > Export: a textured drawing is a zip of the .obj, its .mtl and the images; else the plain .obj
+      const { exportObjFile } = await import("../../export/model3d.ts");
       const { partsBlob } = await import("../../export/parts.ts");
-      return { name: file, blob: partsBlob(exportObjParts(doc, new Set(exportLayers(d, layerIds, ["design"]))), "text/plain") };
+      const o = exportObjFile(doc, new Set(exportLayers(d, layerIds, ["design"])), name);
+      return "zip" in o ? { name: o.name, blob: new Blob([o.zip as BlobPart], { type: "application/zip" }) } : { name: o.name, blob: partsBlob(o.parts, "text/plain") };
     }
     case "glb": {
       const { exportGlb } = await import("../../export/model3d.ts");
@@ -1207,7 +1209,7 @@ const TOOLS: Tool[] = [
   {
     spec: spec(
       "export_file",
-      "Exports the drawing as a file the user can download from the chat: vwx (the drawing itself), pdf, svg, png, eps and emf (the page File > Export shows: layerIds don't apply), dxf, ifc, obj, glb, 3ds, stl (binary, millimetres), 3dm (Rhino: the 3D model plus 2D linework and site model contours, in millimetres, or metres when the drawing reaches past 100 m from its origin), fbx, dae (Collada), ply or skp (SketchUp: symbols as components, groups as groups, classes as tags). layerIds chooses layers (the default is those drawn now; 3D formats take design layers).",
+      "Exports the drawing as a file the user can download from the chat: vwx (the drawing itself), pdf, svg, png, eps and emf (the page File > Export shows: layerIds don't apply), dxf, ifc, obj (a zip with its .mtl and pictures when the model is textured), glb, 3ds, stl (binary, millimetres), 3dm (Rhino: the 3D model plus 2D linework and site model contours, in millimetres, or metres when the drawing reaches past 100 m from its origin), fbx, dae (Collada), ply or skp (SketchUp: symbols as components, groups as groups, classes as tags). layerIds chooses layers (the default is those drawn now; 3D formats take design layers).",
       { format: { type: "string", enum: FORMATS }, layerIds: { type: "array", items: { type: "string" } }, name: { type: "string", description: "file name without extension" }, widthPx: { type: "integer", description: "png only, default 3000" }, download: { type: "boolean", description: "also start the download now" } },
       ["format"],
     ),
