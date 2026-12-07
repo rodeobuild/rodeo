@@ -1130,7 +1130,16 @@ function readCurve(s: Scan, c: Curve, item: Item): void {
     const pts = spatialPoints(s, c);
     if (pts.some((p) => Math.abs(p[2] ?? 0) > FLAT_UNITS)) {
       const closed = c.isClosed && pts.length > 1 && pts[0].every((v, i) => Math.abs(v - pts[pts.length - 1][i]) < FLAT_UNITS);
-      const line: MeshLine = { points: (closed ? pts.slice(0, -1) : pts).flat(), closed: c.isClosed, ...(item.tag ? { tag: item.tag } : {}) };
+      // its pen colour, weight and dashes as a 2D curve takes them
+      const colour = item.pen ?? item.colour;
+      const line: MeshLine = {
+        points: (closed ? pts.slice(0, -1) : pts).flat(),
+        closed: c.isClosed,
+        ...(item.tag ? { tag: item.tag } : {}),
+        ...(colour ? { color: colour } : {}),
+        ...(item.weight !== undefined ? { weight: item.weight } : {}),
+      };
+      if (item.linetype) lineTypeOn(s, line, item.linetype);
       (s.out.lines ??= []).push(line);
       if (item.groups.length) s.grouped.set(line, item.groups);
       return;
@@ -2147,7 +2156,7 @@ function linetypeOf(s: Scan, attrs: ObjectAttributes): RhinoLinetype | undefined
  * DXF's line types use); with printed distances it is `printedLineType` in paper millimetres, which the app draws as paper
  * dashes. A dash is positive, a gap negative and a dot 0, in the linetype's own lengths times the unit they are in.
  */
-function lineTypeOn(s: Scan, entry: RhinoShape, lt: RhinoLinetype): void {
+function lineTypeOn(s: Scan, entry: Pick<RhinoShape, "lineType" | "printedLineType">, lt: RhinoLinetype): void {
   const dashes = (mm: number): number[] => lt.segments.map((seg) => (seg.line ? seg.length : -seg.length) * mm + 0);
   if (lt.alwaysModelDistances) entry.lineType = { name: lt.name, dashes: dashes(s.mm) };
   else entry.printedLineType = { name: lt.name, dashes: dashes(s.pageMm) };

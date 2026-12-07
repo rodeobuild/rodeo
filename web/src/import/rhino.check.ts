@@ -1578,6 +1578,18 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
     // linetypes, and every object's lookup is answered (the "linetype not read" log line counts the ones that trapped).
     const jpl = parse3dm(new Uint8Array(fs.readFileSync(`${dir}/github-osi/60_gramaziokohler__joint_polyline_lap.3dm`)), rhino);
     check((jpl.linetypes ?? []).length === 6 && (jpl.shapes ?? []).length + (jpl.tree?.top.shapes ?? []).length > 0 && !(jpl.logged ?? {})["linetype not read (rhino3dm stopped on its lookup)"], "joint_polyline_lap: reads with its six linetypes and no object linetype lookup trapping");
+    // its 28 polylines off the plane z = 0 come in as the tree's 3D lines, and each keeps its DashDot linetype and colour
+    const lines3d: import("./mesh.ts").MeshLine[] = [];
+    const walkLines = (n: import("./mesh.ts").MeshTreeNode): void => {
+      lines3d.push(...(n.lines ?? []));
+      n.groups.forEach(walkLines);
+    };
+    if (jpl.tree) {
+      walkLines(jpl.tree.top);
+      jpl.tree.symbols.forEach((x) => walkLines(x.content));
+    } else lines3d.push(...((jpl as { lines?: import("./mesh.ts").MeshLine[] }).lines ?? []));
+    const dashed = lines3d.filter((l) => (l.lineType ?? l.printedLineType)?.name === "DashDot");
+    check(lines3d.length === 28 && dashed.length === 28 && lines3d.every((l) => l.color), `joint_polyline_lap: its 28 3D polylines keep DashDot and their colour (${dashed.length} of ${lines3d.length} dashed)`);
   }
 }
 

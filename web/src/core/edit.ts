@@ -8172,6 +8172,7 @@ export class Session implements EditSession {
         if (q.points.length < 6 || q.points.length % 3 !== 0 || !q.points.every(Number.isFinite)) continue;
         const c = q.classIndex ?? cls;
         const d = this.instantiate({ recs: [poly3dRecord(polyHead, q.points.map((v, i) => (i % 3 === 2 ? v + elevation : v)), { classIndex: c, data: polyHead }, q.closed)], parent: [-1] }, owner)[0];
+        if (q.attrs) writeAttrs(d, q.attrs);
         recs.push(d);
         roots.push(d);
         lines++;

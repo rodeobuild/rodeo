@@ -1066,7 +1066,13 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         ...(named ? { names: n.parts.map((p) => p.name) } : {}),
         textures: n.parts.map((p) => (p.texture === undefined ? undefined : textureOf(p.texture))),
         uvs: n.parts.map((p) => p.uvs),
-        lines: (n.lines ?? []).map((q) => ({ points: q.points.map((v) => v * mm), closed: q.closed, classIndex: classOf(q.tag) })),
+        // a line with a colour, weight or dashes of its own (a Rhino curve in 3D) takes them as a 2D object does
+        lines: (n.lines ?? []).map((q) => ({
+          points: q.points.map((v) => v * mm),
+          closed: q.closed,
+          classIndex: classOf(q.tag),
+          ...(q.color || q.weight !== undefined || q.lineType || q.printedLineType ? { attrs: shapeAttrs(undefined, colorOf, q, styleOf, printedStyleOf) } : {}),
+        })),
         loci: (n.points ?? []).map((q) => ({ at: q.at.map((v) => v * mm), classIndex: classOf(q.tag) })),
         // 2D objects are in millimetres already; a text sized in points takes the layer's scale
         shapes: (n.shapes ?? []).map((sh) => ({
@@ -1510,9 +1516,9 @@ function exactColors(s: NonNullable<typeof store.session>, colors: readonly (Mes
   return (c) => indices[css.indexOf(hex(c))];
 }
 
-/** Every part's and 2D object's colour (pen and fill) in a tree, each symbol's once. */
+/** Every part's, 2D object's and line's colour (pen and fill) in a tree, each symbol's once. */
 function treeColors(tree: MeshTree): MeshPart["color"][] {
-  return treeNodes(tree).flatMap((n) => [...n.parts.map((p) => p.color), ...(n.shapes ?? []).flatMap((sh) => [sh.color, sh.fill ?? undefined])]);
+  return treeNodes(tree).flatMap((n) => [...n.parts.map((p) => p.color), ...(n.shapes ?? []).flatMap((sh) => [sh.color, sh.fill ?? undefined]), ...(n.lines ?? []).map((q) => q.color)]);
 }
 
 /**

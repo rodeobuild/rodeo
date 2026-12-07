@@ -630,7 +630,7 @@ function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boole
     attrs: n.parts.map((p) => attrsOf(p)),
     classes: n.parts.map((p) => classOf(p.tag)),
     ...(nameParts ? { names: n.parts.map((p) => p.name) } : {}),
-    lines: (n.lines ?? []).map((q) => ({ points: q.points.map((v) => v * mm), closed: q.closed, classIndex: classOf(q.tag) })),
+    lines: (n.lines ?? []).map((q) => ({ points: q.points.map((v) => v * mm), closed: q.closed, classIndex: classOf(q.tag), ...(q.color ? { attrs: { penFore: colorOf(q.color) } } : {}) })),
     loci: (n.points ?? []).map((q) => ({ at: q.at.map((v) => v * mm), classIndex: classOf(q.tag) })),
     shapes: (n.shapes ?? []).map((sh) => ({ ...drawnObject(sh, scale, colorOf), ...(sh.tag ? { classIndex: classOf(sh.tag) } : {}) })),
     groups: n.groups.map((g) => ({ ...node(g), name: g.name, ...(g.tag ? { classIndex: classOf(g.tag) } : {}) })),
@@ -665,7 +665,7 @@ function treeNodes(tree: MeshTree): MeshTreeNode[] {
 
 /** Every part's and 2D object's colour in a tree, each symbol's once. */
 function treeColors(tree: MeshTree): (MeshPart["color"] | undefined)[] {
-  return treeNodes(tree).flatMap((n) => [...n.parts.map((p) => p.color), ...(n.shapes ?? []).map((sh) => sh.color)]);
+  return treeNodes(tree).flatMap((n) => [...n.parts.map((p) => p.color), ...(n.shapes ?? []).map((sh) => sh.color), ...(n.lines ?? []).map((q) => q.color)]);
 }
 
 /**

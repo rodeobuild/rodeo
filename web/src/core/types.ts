@@ -1197,8 +1197,8 @@ export interface MeshNode {
   readonly groups?: readonly MeshGroupNode[];
   /** symbols it places */
   readonly instances?: readonly MeshInstance[];
-  /** 3D polygons, each through its points (x, y, z triples in mm), closed or open, in a class of its own when given */
-  readonly lines?: readonly { readonly points: readonly number[]; readonly closed: boolean; readonly classIndex?: number }[];
+  /** 3D polygons, each through its points (x, y, z triples in mm), closed or open, in a class of its own when given, with its own attributes when given */
+  readonly lines?: readonly { readonly points: readonly number[]; readonly closed: boolean; readonly classIndex?: number; readonly attrs?: Partial<Attributes> }[];
   /** 3D loci, each at x, y, z in mm, in a class of its own when given */
   readonly loci?: readonly { readonly at: readonly number[]; readonly classIndex?: number }[];
   /** 2D objects, as addObject makes them, in plan (mm), each with its attributes and in a class of its own when given */

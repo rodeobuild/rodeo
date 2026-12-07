@@ -183,6 +183,11 @@ export interface MeshLine {
   closed: boolean;
   /** the tag it is on, the class it comes in */
   tag?: string;
+  /** its pen colour, weight on paper (mm) and dashes, as a 2D object's (MeshFile.shapes); left out, the drawing's own */
+  color?: { r: number; g: number; b: number };
+  weight?: number;
+  lineType?: { name: string; dashes: number[] };
+  printedLineType?: { name: string; dashes: readonly number[] };
 }
 
 export interface MeshTreeGroup extends MeshTreeNode {
