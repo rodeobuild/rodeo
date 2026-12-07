@@ -173,6 +173,7 @@ export const RELEASES: readonly Release[] = [
 - Revit walls come in with the openings cut in them in Revit, such as an opening with no door, and the note counts the doors in walls that come in as meshes, which have no hole cut.
 - DWG and DXF surfaces (planar, extruded, lofted, revolved and swept) come in as meshes, as 3D solids do, smooth lofted faces included.
 - SVG clip paths of any shape cut what they clip (circles, paths, several shapes, even-odd holes, and clip paths sized to the object), where only rectangles did before.
+- 3MF beam lattices are clipped by their clipping mesh, as the format asks.
 - SVG files bring in their style sheets' descendant and child rules (such as "g .wall" or "g > rect"), and shapes cut by a rectangular clip path come in cut to it.
 - SVG gradients of a single colour keep their see-through colour on import.
 - Export IFC gives windows their frame depth and width, and single swing doors and casement windows their panel and how they open, as Vectorworks' own IFC export writes them.

@@ -478,9 +478,9 @@ Blender gets a Rodeo collection with a collection per design layer and an object
 
 Colours, base materials and textures come in (a texture mapped by the file's texture coordinates); a triangle whose corners have different colours takes their mean.
 
-A beam lattice comes in as six-sided struts (each as thick as its beam) with sphere or half-sphere ends, and its balls as small octahedra. A lattice that names a representation mesh comes in as that mesh.
+A beam lattice comes in as six-sided struts (each as thick as its beam) with sphere or half-sphere ends, and its balls as small octahedra. A lattice that names a representation mesh comes in as that mesh. A lattice with a clipping mesh is cut where each beam's centre line crosses it.
 
-**Limits:** supports and other non-printing objects are left out and counted. A lattice's clipping mesh is not applied, colour gradients are drawn in one colour per triangle, and an object built from slices comes in as its own mesh.
+**Limits:** supports and other non-printing objects are left out and counted. A lattice is clipped along each beam's centre line, so a thick beam's side can show a little past its clipping mesh; colour gradients are drawn in one colour per triangle, and an object built from slices comes in as its own mesh.
 
 **Export 3MF…** writes the 3D model as a 3MF file for slicers, in millimetres, z up: each object a mesh with its colours (see-through ones keep their opacity), textures written with their coordinates, symbols as components placed by each instance, and each layer's name as its objects' part number.
 

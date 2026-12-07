@@ -7,9 +7,9 @@
 // placed by each corner's tex2coord). Each build item's parts are grouped under the item's name when
 // a file has more than one. Parts keep the file's units: the frame gives millimetres per unit and z
 // up, which the import scales by. Objects other than model and surface (support and the rest) are
-// left out and counted, and so are the beams, balls and slice stacks of the beam lattice and slice
-// extensions, which are not drawn. Element and attribute names match by local name, since namespace
-// prefixes vary.
+// left out and counted. A beam lattice is drawn as six-sided struts and octahedra, cut along each beam's
+// axis by its clipping mesh when that mesh is closed; a slice stack is drawn from its own mesh. Element and
+// attribute names match by local name, since namespace prefixes vary.
 
 import { unzip } from "./zip.ts";
 import { parseXml, type XmlNode } from "./xml.ts";
@@ -71,8 +71,14 @@ interface ObjectDef {
   balls: number;
   /** the beam ends capped with a sphere or a half sphere */
   caps: number;
-  /** the object's beam lattice, when it has one: where its triangles start in tris, the object it is represented by, and the clipping mode it is clipped by */
-  lattice: { from: number; representation: string | null; clipped: string | null } | null;
+  /** whether the object holds a beam lattice (a clipping mesh may not hold one) */
+  hasLattice: boolean;
+  /** the beams cut by the clipping mesh (drawn in part), the beams it drops whole and the balls it drops */
+  beamsCut: number;
+  beamsDropped: number;
+  ballsDropped: number;
+  /** the object's beam lattice, when it has one: where its triangles start in tris, the object it is represented by, the clipping mode it is clipped by, or why it is drawn whole */
+  lattice: { from: number; representation: string | null; clipMode: ClipMode | null; unclipped: string | null } | null;
   /** whether the object is built from slices (a slice stack it names) */
   sliced: boolean;
 }
@@ -237,6 +243,10 @@ function readObject(el: XmlNode): ObjectDef {
     beams: 0,
     balls: 0,
     caps: 0,
+    hasLattice: false,
+    beamsCut: 0,
+    beamsDropped: 0,
+    ballsDropped: 0,
     lattice: null,
     sliced: attr(el, "slicestackid") !== null,
   };
@@ -248,6 +258,7 @@ function readObject(el: XmlNode): ObjectDef {
       obj.xyz[3 * i + 1] = Number(attr(v, "y"));
       obj.xyz[3 * i + 2] = Number(attr(v, "z"));
     });
+    if (kids(mesh, "beamlattice").length > 0) obj.hasLattice = true;
     for (const list of kids(mesh, "triangles"))
       for (const t of kids(list, "triangle")) {
         const p1 = Number(attr(t, "p1") ?? obj.pindex);
@@ -259,18 +270,7 @@ function readObject(el: XmlNode): ObjectDef {
           p: [p1, p2, p3],
         });
       }
-    // a beam lattice's beams and balls, drawn as six-sided struts and small octahedra in the object's own
-    // colour, added to its triangles
-    for (const lattice of kids(mesh, "beamlattice")) {
-      // the lattice names the object that shows it, and a clipping mode with a mesh, which is not applied (said in the import)
-      const mode = attr(lattice, "clippingmode") ?? attr(lattice, "clipping");
-      obj.lattice = {
-        from: obj.tris.length,
-        representation: attr(lattice, "representationmesh"),
-        clipped: mode && mode !== "none" && attr(lattice, "clippingmesh") !== null ? mode : null,
-      };
-      latticeTriangles(lattice, obj);
-    }
+    // the beam lattices are drawn after the part's objects are read (see addLattices)
   }
   for (const comps of kids(el, "components"))
     for (const c of kids(comps, "component")) {
@@ -280,22 +280,290 @@ function readObject(el: XmlNode): ObjectDef {
   return obj;
 }
 
-/** The sides a beam is drawn with: a hexagonal strut is the fewest that still reads as round. */
-const STRUT_SIDES = 6;
 
 type V3 = [number, number, number];
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot3 = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross3 = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const hypot3 = (a: V3): number => Math.hypot(a[0], a[1], a[2]);
+const lerp3 = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const unit3 = (a: V3): V3 => {
+  const l = hypot3(a);
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+
+/** The clipping modes: inside keeps the lattice within the clipping mesh, outside keeps the lattice beyond it. */
+type ClipMode = "inside" | "outside";
 
 /**
- * A beam lattice (the 3MF beam lattice extension) as triangles of `obj`: each beam a six-sided strut from its v1
- * to its v2, r1 to r2 across (the lattice's radius when not given). Each beam end is capped as its cap1 or cap2
- * says, else the lattice's cap (sphere when neither is given, the spec's default): a sphere is an octahedron of
- * the end's radius (one per node and radius), a hemisphere the half of one on the beam's outside, and a butt end
- * is left flat. Each ball an octahedron of its radius at its vertex. The new vertices are added after the mesh's own.
+ * A closed triangle mesh a lattice is clipped by: its corners (nine numbers a triangle), each triangle's
+ * normal (the cross product of two edges, not unit length: its sign is what the crossing count reads), the
+ * colour each triangle names (its pid and p1, the cut ends take it), and a grid of the triangles' boxes so a
+ * beam is only tested against the triangles in the cells it passes through.
  */
-function latticeTriangles(lattice: XmlNode, obj: ObjectDef): void {
+interface Solid {
+  count: number;
+  corners: Float64Array;
+  normals: Float64Array;
+  colours: { pid: string | null; p: number }[];
+  min: V3;
+  max: V3;
+  /** the diagonal of the mesh's box: the tolerances are taken from it */
+  scale: number;
+  /** cells per axis, and for each cell (x + n·(y + n·z)) the triangles whose boxes meet it */
+  n: number;
+  cells: number[][];
+  /** a mark per triangle, so a query lists each triangle once */
+  stamp: Uint32Array;
+  now: number;
+}
+
+/** A clipping mesh and its mode, as a lattice names them. */
+interface Clip {
+  mode: ClipMode;
+  solid: Solid;
+}
+
+/** An end of a strut: its cap mode, the lattice node it sits on (null for a cut end), and the colour it takes. */
+interface Cap {
+  mode: string;
+  node: number | null;
+  pid: string | null;
+  p: number;
+}
+
+/** Barycentric slack: a line this close to an edge or corner of a triangle counts as meeting that edge. */
+const EDGE_EPS = 1e-9;
+/** Parameters this close to a segment's ends are its ends, not a crossing. */
+const SEG_EPS = 1e-9;
+/** Directions a point's inside is tested along: the first that does not graze an edge decides. */
+const RAY_DIRS: V3[] = [
+  unit3([0.7, 0.4, 0.59]),
+  unit3([-0.3, 0.8, 0.52]),
+  unit3([0.21, -0.6, 0.77]),
+];
+
+/**
+ * A clipping mesh as a solid, or the reason it is not one. A closed mesh has every edge shared by exactly
+ * two triangles (the core spec's manifold edges, counted by vertex index), with no malformed triangle. Its
+ * colours are the mesh's own; a colour that names a texture group is left out, as a cut end is not textured.
+ */
+function solidOf(obj: ObjectDef, part: ModelPart): Solid | string {
+  const faces = obj.tris;
+  if (faces.length === 0) return "it has no triangles";
+  const nv = obj.xyz.length / 3;
+  const edges = new Map<number, number>();
+  for (const t of faces) {
+    const [a, b, c] = t.v;
+    if (!(a !== b && b !== c && a !== c && usable(obj, a) && usable(obj, b) && usable(obj, c))) return "a triangle is malformed";
+    for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
+      const key = Math.min(p, q) * nv + Math.max(p, q);
+      edges.set(key, (edges.get(key) ?? 0) + 1);
+    }
+  }
+  for (const uses of edges.values()) if (uses !== 2) return `an edge is used by ${uses} ${uses === 1 ? "triangle" : "triangles"}, not two`;
+
+  const count = faces.length;
+  const corners = new Float64Array(9 * count);
+  const normals = new Float64Array(3 * count);
+  const colours: Solid["colours"] = [];
+  const min: V3 = [Infinity, Infinity, Infinity];
+  const max: V3 = [-Infinity, -Infinity, -Infinity];
+  faces.forEach((t, i) => {
+    const q = t.v.map((v): V3 => [obj.xyz[3 * v], obj.xyz[3 * v + 1], obj.xyz[3 * v + 2]]) as V3[];
+    q.forEach((c, k) => {
+      for (let j = 0; j < 3; j++) {
+        corners[9 * i + 3 * k + j] = c[j];
+        min[j] = Math.min(min[j], c[j]);
+        max[j] = Math.max(max[j], c[j]);
+      }
+    });
+    normals.set(cross3(sub(q[1], q[0]), sub(q[2], q[0])), 3 * i);
+    const pid = t.pid !== null && part.texGroups.has(t.pid) ? null : t.pid;
+    colours.push({ pid, p: t.p[0] });
+  });
+  const n = Math.max(1, Math.min(32, Math.round(Math.cbrt(count))));
+  const solid: Solid = {
+    count,
+    corners,
+    normals,
+    colours,
+    min,
+    max,
+    scale: hypot3(sub(max, min)),
+    n,
+    cells: Array.from({ length: n * n * n }, (): number[] => []),
+    stamp: new Uint32Array(count),
+    now: 0,
+  };
+  for (let i = 0; i < count; i++) {
+    const box = boxOf(solid, i);
+    const [x0, x1] = cellRange(solid, 0, box);
+    const [y0, y1] = cellRange(solid, 1, box);
+    const [z0, z1] = cellRange(solid, 2, box);
+    for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) solid.cells[x + n * (y + n * z)]?.push(i);
+  }
+  return solid;
+}
+
+/** A triangle's box: its lowest and highest corner. */
+function boxOf(s: Solid, i: number): [V3, V3] {
+  const k = 9 * i;
+  const xs = [s.corners[k], s.corners[k + 3], s.corners[k + 6]];
+  const ys = [s.corners[k + 1], s.corners[k + 4], s.corners[k + 7]];
+  const zs = [s.corners[k + 2], s.corners[k + 5], s.corners[k + 8]];
+  return [
+    [Math.min(...xs), Math.min(...ys), Math.min(...zs)],
+    [Math.max(...xs), Math.max(...ys), Math.max(...zs)],
+  ];
+}
+
+/** The first and last grid cell along axis `axis` that a box from lo[axis] to hi[axis] reaches. */
+function cellRange(s: Solid, axis: number, box: [V3, V3]): [number, number] {
+  const [lo, hi] = box;
+  const size = s.max[axis] - s.min[axis];
+  const at = (v: number): number => (size > 0 ? Math.min(s.n - 1, Math.max(0, Math.floor(((v - s.min[axis]) / size) * s.n))) : 0);
+  return [at(lo[axis]), at(hi[axis])];
+}
+
+/** The triangles whose boxes meet the box from lo to hi, each listed once. */
+function candidates(s: Solid, lo: V3, hi: V3): number[] {
+  const out: number[] = [];
+  s.now++;
+  const box: [V3, V3] = [lo, hi];
+  const [x0, x1] = cellRange(s, 0, box);
+  const [y0, y1] = cellRange(s, 1, box);
+  const [z0, z1] = cellRange(s, 2, box);
+  for (let z = z0; z <= z1; z++)
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++)
+        for (const i of s.cells[x + s.n * (y + s.n * z)] ?? []) {
+          if (s.stamp[i] === s.now) continue;
+          s.stamp[i] = s.now;
+          out.push(i);
+        }
+  return out;
+}
+
+/**
+ * Where the line from `o` along `d` meets triangle `i` (Möller–Trumbore): the parameter `t` in units of `d`,
+ * and whether the meeting is on an edge or a corner. Null when the line misses, or lies in the triangle's
+ * plane. Both sides of the triangle count.
+ */
+function meetTri(s: Solid, i: number, o: V3, d: V3): { t: number; edge: boolean } | null {
+  const k = 9 * i;
+  const c = s.corners;
+  const a: V3 = [c[k], c[k + 1], c[k + 2]];
+  const e1 = sub([c[k + 3], c[k + 4], c[k + 5]], a);
+  const e2 = sub([c[k + 6], c[k + 7], c[k + 8]], a);
+  const p = cross3(d, e2);
+  const det = dot3(e1, p);
+  if (Math.abs(det) <= 1e-12 * hypot3(e1) * hypot3(e2) * hypot3(d)) return null;
+  const inv = 1 / det;
+  const sv = sub(o, a);
+  const u = dot3(sv, p) * inv;
+  if (u < -EDGE_EPS || u > 1 + EDGE_EPS) return null;
+  const q = cross3(sv, e1);
+  const v = dot3(d, q) * inv;
+  if (v < -EDGE_EPS || u + v > 1 + EDGE_EPS) return null;
+  const t = dot3(e2, q) * inv;
+  return { t, edge: u < EDGE_EPS || v < EDGE_EPS || u + v > 1 - EDGE_EPS };
+}
+
+/** Where the segment from a to b crosses the solid's surface: each crossing's parameter in (0, 1) and the triangle it meets, in order. */
+function crossingsOf(s: Solid, a: V3, b: V3): { t: number; tri: number }[] {
+  const d = sub(b, a);
+  const tris = candidates(s, [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])], [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])]);
+  const found: { t: number; tri: number }[] = [];
+  for (const i of tris) {
+    const hit = meetTri(s, i, a, d);
+    if (hit && hit.t > SEG_EPS && hit.t < 1 - SEG_EPS) found.push({ t: hit.t, tri: i });
+  }
+  found.sort((x, y) => x.t - y.t);
+  // a crossing on an edge is met by both triangles that share it: it is one crossing
+  const out: { t: number; tri: number }[] = [];
+  for (const f of found) if (out.length === 0 || f.t - out[out.length - 1].t > 1e-9) out.push(f);
+  return out;
+}
+
+/**
+ * Whether point p is inside the solid, outside it, or on its surface. The positive fill rule: the ray from p
+ * gives a signed count of crossings, one or more inside. A ray that meets an edge or corner is not counted,
+ * and the next direction is tried.
+ */
+function sideOf(s: Solid, p: V3): "in" | "out" | "on" {
+  const tol = 1e-9 * s.scale;
+  if (p.some((v, k) => v < s.min[k] - tol || v > s.max[k] + tol)) return "out";
+  for (const d of RAY_DIRS) {
+    let winding = 0;
+    let clean = true;
+    for (let i = 0; i < s.count && clean; i++) {
+      const hit = meetTri(s, i, p, d);
+      if (!hit) continue;
+      if (Math.abs(hit.t) <= tol) return "on";
+      if (hit.t < 0) continue;
+      if (hit.edge) clean = false;
+      else winding += s.normals[3 * i] * d[0] + s.normals[3 * i + 1] * d[1] + s.normals[3 * i + 2] * d[2] > 0 ? 1 : -1;
+    }
+    if (clean) return winding >= 1 ? "in" : "out";
+  }
+  return "on";
+}
+
+/** Whether a point on the given side is kept: inside keeps the inside, outside the outside, and a point on the surface is kept by both. */
+function keepSide(mode: ClipMode, side: "in" | "out" | "on"): boolean {
+  return side === "on" || (mode === "inside" ? side === "in" : side === "out");
+}
+
+/** A piece of a beam kept by the clipping: its span of the beam's parameter, and the clipping triangles its ends meet (-1 at an original end). */
+interface Span {
+  t0: number;
+  t1: number;
+  from: number;
+  to: number;
+}
+
+/** The spans of the beam from a to b that the clipping keeps: runs of pieces between crossings, joined where a crossing keeps both sides. */
+function keptSpans(s: Solid, mode: ClipMode, a: V3, b: V3): Span[] {
+  const bounds: { t: number; tri: number }[] = [{ t: 0, tri: -1 }, ...crossingsOf(s, a, b), { t: 1, tri: -1 }];
+  const spans: Span[] = [];
+  let open: Span | null = null;
+  for (let k = 0; k + 1 < bounds.length; k++) {
+    const t0 = bounds[k].t;
+    const t1 = bounds[k + 1].t;
+    if (t1 - t0 <= 1e-12) continue;
+    const keep = keepSide(mode, sideOf(s, lerp3(a, b, (t0 + t1) / 2)));
+    if (keep) {
+      if (open) {
+        open.t1 = t1;
+        open.to = bounds[k + 1].tri;
+      } else open = { t0, t1, from: bounds[k].tri, to: bounds[k + 1].tri };
+    } else if (open) {
+      spans.push(open);
+      open = null;
+    }
+  }
+  if (open) spans.push(open);
+  return spans;
+}
+
+
+/** The sides a beam is drawn with: a hexagonal strut is the fewest that still reads as round. */
+const STRUT_SIDES = 6;
+
+/**
+ * A beam lattice (the 3MF beam lattice extension) as triangles of `obj`: each beam a six-sided strut from its
+ * v1 to its v2, r1 to r2 across (the lattice's radius when not given). Each beam end is capped as its cap1 or
+ * cap2 says, else the lattice's cap (sphere when neither is given, the spec's default): a sphere is an
+ * octahedron of the end's radius (one per node and radius), a hemisphere the half of one on the beam's
+ * outside, and a butt end is left flat. Each ball an octahedron of its radius at its vertex.
+ *
+ * With a clipping mesh, each beam is cut where it crosses the mesh's surface, and each piece is kept or
+ * dropped by the mode: a piece's middle decides. A piece keeps its original ends' caps; the ends a crossing
+ * makes are flat and take the colour of the clipping triangle they meet. A ball is kept or dropped by its
+ * centre. The new vertices are added after the mesh's own.
+ */
+function latticeTriangles(lattice: XmlNode, obj: ObjectDef, clip: Clip | null): void {
   const radius = Number(attr(lattice, "radius") ?? 0);
   const ballRadius = Number(attr(lattice, "ballradius") ?? radius);
   const latticeCap = attr(lattice, "cap") ?? "sphere";
@@ -350,20 +618,61 @@ function latticeTriangles(lattice: XmlNode, obj: ObjectDef): void {
     face(e[0], e[1], e[2], c, pid, p, down);
     face(e[0], e[2], e[3], c, pid, p, down);
   };
-  // a sphere cap is one per node and radius, so beams meeting at a node share it
+  // a sphere cap is one per node and radius, so beams meeting at a node share it (a cut end has no node)
   const spheres = new Set<string>();
-  const capEnd = (node: number, r: number, mode: string, dir: V3, u: V3, w: V3, pid: string | null, p: number): void => {
+  const capEnd = (c: V3, cap: Cap, r: number, dir: V3, u: V3, w: V3): void => {
     if (!(r > 0)) return;
-    if (mode === "sphere") {
-      const key = `${node}|${r}`;
-      if (spheres.has(key)) return;
-      spheres.add(key);
-      octahedron(at(node), r, pid, p);
+    if (cap.mode === "sphere") {
+      if (cap.node !== null) {
+        const key = `${cap.node}|${r}`;
+        if (spheres.has(key)) return;
+        spheres.add(key);
+      }
+      octahedron(c, r, cap.pid, cap.p);
       obj.caps++;
-    } else if (mode === "hemisphere") {
-      hemisphere(at(node), dir, u, w, r, pid, p);
+    } else if (cap.mode === "hemisphere") {
+      hemisphere(c, dir, u, w, r, cap.pid, cap.p);
       obj.caps++;
     }
+  };
+  // a strut of one piece of a beam, from a to b, its radii r1 and r2 at those ends
+  const strut = (a: V3, b: V3, r1: number, r2: number, start: Cap, end: Cap, pid: string | null, p: number): void => {
+    const z = unit3(sub(b, a));
+    // two directions across the beam: u away from the axis's smallest component, w = z × u
+    const seed: V3 = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const u = unit3(sub(seed, lerp3([0, 0, 0], z, dot3(seed, z))));
+    const w: V3 = cross3(z, u);
+    const ring = (p0: V3, r: number): number[] => {
+      const out: number[] = [];
+      for (let k = 0; k < STRUT_SIDES; k++) {
+        const t = (2 * Math.PI * k) / STRUT_SIDES;
+        const c = Math.cos(t) * r;
+        const s = Math.sin(t) * r;
+        out.push(add(p0[0] + c * u[0] + s * w[0], p0[1] + c * u[1] + s * w[1], p0[2] + c * u[2] + s * w[2]));
+      }
+      return out;
+    };
+    const lo = ring(a, r1);
+    const hi = ring(b, r2);
+    for (let k = 0; k < STRUT_SIDES; k++) {
+      const k1 = (k + 1) % STRUT_SIDES;
+      // the sides, wound so their faces look outward (the ring turns anticlockwise about the axis)
+      tri(lo[k], lo[k1], hi[k1], pid, p);
+      tri(lo[k], hi[k1], hi[k], pid, p);
+      // the flat ends: v2's facing along the axis, v1's against it; a cut end takes its own colour
+      if (k > 0 && k1 > 0) {
+        tri(hi[0], hi[k], hi[k1], end.pid, end.p);
+        tri(lo[0], lo[k1], lo[k], start.pid, start.p);
+      }
+    }
+    capEnd(a, start, r1, [-z[0], -z[1], -z[2]], u, w);
+    capEnd(b, end, r2, z, u, w);
+    obj.beams++;
+  };
+  // a cut end: flat, in the colour of the clipping triangle it meets (the beam's own when none)
+  const cutEnd = (clipTri: number, pid: string | null, p: number): Cap => {
+    const c = clip && clipTri >= 0 ? clip.solid.colours[clipTri] : undefined;
+    return { mode: "butt", node: null, pid: c ? c.pid : pid, p: c ? c.p : p };
   };
   for (const beam of beams) {
     const v1 = Number(attr(beam, "v1"));
@@ -373,48 +682,26 @@ function latticeTriangles(lattice: XmlNode, obj: ObjectDef): void {
     const r2 = Number(attr(beam, "r2") ?? r1);
     const a = at(v1);
     const b = at(v2);
-    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const len = Math.hypot(d[0], d[1], d[2]);
-    if (!(len > 0) || !(r1 > 0 || r2 > 0)) continue;
-    const z = d.map((c) => c / len) as V3;
-    // two directions across the beam: u away from the axis's smallest component, w = z × u
-    const seed = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
-    const dot = seed[0] * z[0] + seed[1] * z[1] + seed[2] * z[2];
-    const u0 = [seed[0] - dot * z[0], seed[1] - dot * z[1], seed[2] - dot * z[2]];
-    const ul = Math.hypot(u0[0], u0[1], u0[2]);
-    const u = u0.map((c) => c / ul) as V3;
-    const w: V3 = [z[1] * u[2] - z[2] * u[1], z[2] * u[0] - z[0] * u[2], z[0] * u[1] - z[1] * u[0]];
-    const ring = (p: V3, r: number): number[] => {
-      const out: number[] = [];
-      for (let k = 0; k < STRUT_SIDES; k++) {
-        const t = (2 * Math.PI * k) / STRUT_SIDES;
-        const c = Math.cos(t) * r;
-        const s = Math.sin(t) * r;
-        out.push(add(p[0] + c * u[0] + s * w[0], p[1] + c * u[1] + s * w[1], p[2] + c * u[2] + s * w[2]));
-      }
-      return out;
-    };
-    const lo = ring(a, r1);
-    const hi = ring(b, r2);
+    if (!(hypot3(sub(b, a)) > 0) || !(r1 > 0 || r2 > 0)) continue;
     const pid = attr(beam, "pid") ?? obj.pid;
     const p = Number(attr(beam, "p1") ?? obj.pindex);
-    for (let k = 0; k < STRUT_SIDES; k++) {
-      const k1 = (k + 1) % STRUT_SIDES;
-      // the sides, wound so their faces look outward (the ring turns anticlockwise about the axis)
-      tri(lo[k], lo[k1], hi[k1], pid, p);
-      tri(lo[k], hi[k1], hi[k], pid, p);
-      // the flat ends: v2's facing along the axis, v1's against it
-      if (k > 0 && k1 > 0) {
-        tri(hi[0], hi[k], hi[k1], pid, p);
-        tri(lo[0], lo[k1], lo[k], pid, p);
-      }
-    }
-    // each end's cap: the beam's own cap1 or cap2, else the lattice's
     const cap1 = attr(beam, "cap1") ?? latticeCap;
     const cap2 = attr(beam, "cap2") ?? latticeCap;
-    capEnd(v1, r1, cap1, [-z[0], -z[1], -z[2]], u, w, pid, p);
-    capEnd(v2, r2, cap2, z, u, w, pid, p);
-    obj.beams++;
+    const spans = clip ? keptSpans(clip.solid, clip.mode, a, b) : [{ t0: 0, t1: 1, from: -1, to: -1 }];
+    if (spans.length === 0) {
+      obj.beamsDropped++;
+      continue;
+    }
+    if (!(spans.length === 1 && spans[0].t0 === 0 && spans[0].t1 === 1)) obj.beamsCut++;
+    for (const s of spans) {
+      const whole0 = s.t0 === 0;
+      const whole1 = s.t1 === 1;
+      const p0 = whole0 ? a : lerp3(a, b, s.t0);
+      const p1 = whole1 ? b : lerp3(a, b, s.t1);
+      const start: Cap = whole0 ? { mode: cap1, node: v1, pid, p } : cutEnd(s.from, pid, p);
+      const end: Cap = whole1 ? { mode: cap2, node: v2, pid, p } : cutEnd(s.to, pid, p);
+      strut(p0, p1, r1 + (r2 - r1) * s.t0, r1 + (r2 - r1) * s.t1, start, end, pid, p);
+    }
   }
   for (const ball of balls) {
     const v = Number(attr(ball, "vindex"));
@@ -422,6 +709,11 @@ function latticeTriangles(lattice: XmlNode, obj: ObjectDef): void {
     if (!(v >= 0 && v < nBase) || !(r > 0)) continue;
     const pid = attr(ball, "pid") ?? obj.pid;
     const p = Number(attr(ball, "p") ?? obj.pindex);
+    // a ball is kept or dropped by its centre
+    if (clip && !keepSide(clip.mode, sideOf(clip.solid, at(v)))) {
+      obj.ballsDropped++;
+      continue;
+    }
     octahedron(at(v), r, pid, p);
     obj.balls++;
   }
@@ -433,9 +725,51 @@ function latticeTriangles(lattice: XmlNode, obj: ObjectDef): void {
   }
 }
 
+/**
+ * The clipping a lattice names, or why it is not applied: the mode and the clipping mesh (an object of this
+ * model that is a closed mesh of type model, holding no beam lattice of its own), or a reason the lattice is
+ * drawn whole. The spec says a clipping mesh must name an earlier mesh object and a consumer must clip; a
+ * file that breaks that is said, not clipped.
+ */
+function clipOf(part: ModelPart, id: string, lattice: XmlNode, mode: string, solids: Map<string, Solid | string>): { clip: Clip | null; unclipped: string | null } {
+  if (mode === "none") return { clip: null, unclipped: null };
+  if (mode !== "inside" && mode !== "outside") return { clip: null, unclipped: `its clipping mode "${mode}" is not one the spec names` };
+  const ref = attr(lattice, "clippingmesh");
+  if (ref === null) return { clip: null, unclipped: "it names no clipping mesh" };
+  if (ref === id) return { clip: null, unclipped: "its clipping mesh is its own object" };
+  const target = part.objects.get(ref);
+  if (!target) return { clip: null, unclipped: `its clipping mesh ${ref} is not an object of this model` };
+  if (target.type !== "model") return { clip: null, unclipped: `its clipping mesh is of type ${target.type}, not a mesh of type model` };
+  if (target.hasLattice) return { clip: null, unclipped: "its clipping mesh holds a beam lattice" };
+  let solid = solids.get(ref);
+  if (solid === undefined) {
+    solid = solidOf(target, part);
+    solids.set(ref, solid);
+  }
+  if (typeof solid === "string") return { clip: null, unclipped: `its clipping mesh is not closed: ${solid}` };
+  return { clip: { mode, solid }, unclipped: null };
+}
+
+/**
+ * The beam lattices of one object, drawn once every object of its part is read (a clipping mesh is another
+ * object of the same part). The lattice records where its triangles start, the object it is represented by,
+ * and whether it is clipped (and by what mode), or why it is not.
+ */
+function addLattices(part: ModelPart, id: string, obj: ObjectDef, el: XmlNode, solids: Map<string, Solid | string>): void {
+  for (const mesh of kids(el, "mesh"))
+    for (const lattice of kids(mesh, "beamlattice")) {
+      // the older name of the clipping mode is `clipping`; the spec names it `clippingmode`
+      const mode = attr(lattice, "clippingmode") ?? attr(lattice, "clipping") ?? "none";
+      const { clip, unclipped } = clipOf(part, id, lattice, mode, solids);
+      obj.lattice = { from: obj.tris.length, representation: attr(lattice, "representationmesh"), clipMode: clip?.mode ?? null, unclipped };
+      latticeTriangles(lattice, obj, clip);
+    }
+}
+
 /** One model part: its objects and colour and texture resources, and (for the root model) its build items. */
 function readModel(root: XmlNode): { part: ModelPart; build: BuildItem[] } {
   const part: ModelPart = { objects: new Map(), colours: new Map(), images: new Map(), texGroups: new Map(), multi: new Map(), composite: new Map() };
+  const latticed: [string, ObjectDef, XmlNode][] = [];
   for (const res of kids(root, "resources"))
     for (const el of res.children) {
       const id = attr(el, "id");
@@ -468,8 +802,15 @@ function readModel(root: XmlNode): { part: ModelPart; build: BuildItem[] } {
       } else if (name === "texture2dgroup") {
         const texid = attr(el, "texid");
         if (texid !== null) part.texGroups.set(id, { texid, uvs: kids(el, "tex2coord").map((c) => [Number(attr(c, "u")), Number(attr(c, "v"))]) });
-      } else if (name === "object") part.objects.set(id, readObject(el));
+      } else if (name === "object") {
+        const obj = readObject(el);
+        part.objects.set(id, obj);
+        latticed.push([id, obj, el]);
+      }
     }
+  // a beam lattice is drawn once every object of the part is read: its clipping mesh is another object of the part
+  const solids = new Map<string, Solid | string>();
+  for (const [id, obj, el] of latticed) addLattices(part, id, obj, el, solids);
   const build: BuildItem[] = [];
   for (const b of kids(root, "build"))
     for (const item of kids(b, "item")) {
@@ -580,7 +921,11 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
   let latticeBalls = 0;
   let latticeCaps = 0;
   let represented = 0;
-  let clipped = 0;
+  let clippedLattices = 0;
+  let beamsCut = 0;
+  let beamsDropped = 0;
+  let ballsDropped = 0;
+  const unclipped = new Map<string, number>();
   let gradients = 0;
   let tiled = 0;
   let mixed = 0;
@@ -617,8 +962,14 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
       latticeBeams += obj.beams;
       latticeBalls += obj.balls;
       latticeCaps += obj.caps;
+      if (obj.lattice?.clipMode) {
+        clippedLattices++;
+        beamsCut += obj.beamsCut;
+        beamsDropped += obj.beamsDropped;
+        ballsDropped += obj.ballsDropped;
+      }
+      if (obj.lattice?.unclipped) unclipped.set(obj.lattice.unclipped, (unclipped.get(obj.lattice.unclipped) ?? 0) + 1);
     }
-    if (obj.lattice?.clipped) clipped++;
     if (obj.sliced) {
       // a slice stack's own mesh is its low-resolution shape; the slices themselves are not read
       if (obj.tris.length === 0) count("slice stack");
@@ -691,13 +1042,14 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
   }
   if (latticeBeams || latticeBalls) warnings.push(`${latticeBeams.toLocaleString("en")} lattice ${latticeBeams === 1 ? "beam is" : "beams are"} drawn as six-sided struts${latticeCaps ? `, ${latticeCaps.toLocaleString("en")} ${latticeCaps === 1 ? "end" : "ends"} capped with ${latticeCaps === 1 ? "a sphere or half sphere" : "spheres or half spheres"}` : ""}${latticeBalls ? `, and ${latticeBalls.toLocaleString("en")} ${latticeBalls === 1 ? "ball" : "balls"} as octahedra` : ""}`);
   if (represented) warnings.push(`${represented.toLocaleString("en")} ${represented === 1 ? "lattice is" : "lattices are"} drawn from ${represented === 1 ? "its" : "their"} representation ${represented === 1 ? "mesh" : "meshes"}, not from the beams`);
-  if (clipped) warnings.push(`${clipped.toLocaleString("en")} ${clipped === 1 ? "lattice is" : "lattices are"} clipped by a clipping mesh in the file, which is not applied: the whole lattice is drawn`);
+  if (clippedLattices) warnings.push(`${clippedLattices.toLocaleString("en")} ${clippedLattices === 1 ? "lattice is" : "lattices are"} clipped by ${clippedLattices === 1 ? "its" : "their"} clipping mesh: ${beamsCut.toLocaleString("en")} ${beamsCut === 1 ? "beam" : "beams"} cut, ${beamsDropped.toLocaleString("en")} ${beamsDropped === 1 ? "beam" : "beams"} and ${ballsDropped.toLocaleString("en")} ${ballsDropped === 1 ? "ball" : "balls"} dropped`);
+  for (const [reason, n] of unclipped) warnings.push(`${n.toLocaleString("en")} ${n === 1 ? "lattice is" : "lattices are"} drawn whole, not clipped: ${reason}`);
   if (gradients) warnings.push(`${gradients.toLocaleString("en")} ${gradients === 1 ? "triangle changes" : "triangles change"} colour across ${gradients === 1 ? "its" : "their"} corners, drawn in the mean of the corners' colours`);
-  if (acc.size === 0) throw new Error("no meshes in this 3MF file");
+  if (acc.size === 0) throw new Error(beamsDropped || ballsDropped ? "the clipping mesh drops every beam and ball of the lattices in this 3MF file, so nothing is left to draw" : "no meshes in this 3MF file");
   if (mixed) warnings.push(`${mixed.toLocaleString("en")} ${mixed === 1 ? "triangle mixes" : "triangles mix"} colours, which a part can't show, so ${mixed === 1 ? "it is" : "they are"} drawn in the first`);
   if (tiled) warnings.push(`${tiled.toLocaleString("en")} ${tiled === 1 ? "triangle has" : "triangles have"} texture coordinates past the image's edge; the file's tile style is not read, so their tiling is not drawn`);
   if (slicedDrawn) warnings.push(`${slicedDrawn.toLocaleString("en")} ${slicedDrawn === 1 ? "object is" : "objects are"} built from slices: drawn from ${slicedDrawn === 1 ? "its" : "their"} own mesh, the slices are not read`);
-  const partial: Record<string, string> = { b: "the beam lattice extension (its beams are drawn as struts with their caps; clipping is not applied)", s: "the slice extension (a slice stack is drawn from its own mesh)", d: "the displacement extension (its maps are not applied)" };
+  const partial: Record<string, string> = { b: "the beam lattice extension (its beams are drawn as struts with their caps, and clipped by a closed clipping mesh)", s: "the slice extension (a slice stack is drawn from its own mesh)", d: "the displacement extension (its maps are not applied)" };
   for (const prefix of required) if (partial[prefix]) warnings.push(`the file needs ${partial[prefix]}`);
   if (plainCorners) warnings.push(`${plainCorners.toLocaleString("en")} ${plainCorners === 1 ? "triangle's texture is" : "triangles' textures are"} not read, so drawn plain`);
 

@@ -339,11 +339,163 @@ check(throwsWith(() => parse3mf(pack(MODEL("millimeter", `<resources></resources
   check((f.warnings ?? []).some((w) => w.includes("representation mesh")), "representation: the lattice drawn from its representation mesh is said");
 }
 
+// ---- beam lattice clipping: a clipping mesh cuts the beams along their axes, and keeps the inside or the outside ----
+
+/** A closed cube of half-width h about c (outward faces, whatever their order), with the triangle `omit` left out (-1 for none). */
+function CUBE(h: number, c: [number, number, number], omit = -1, pid: string | null = null): string {
+  const corner = (i: number): [number, number, number] => [c[0] + (i & 1 ? h : -h), c[1] + (i & 2 ? h : -h), c[2] + (i & 4 ? h : -h)];
+  const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+  const faces: [number, number, number][] = [];
+  for (const [a, b, cc, d] of quads) {
+    for (const f of [[a, b, cc], [a, cc, d]] as [number, number, number][]) {
+      const [p, q, r] = f.map(corner) as [number, number, number][];
+      const n = [(q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1]), (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]), (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])];
+      const mid = [(p[0] + q[0] + r[0]) / 3 - c[0], (p[1] + q[1] + r[1]) / 3 - c[1], (p[2] + q[2] + r[2]) / 3 - c[2]];
+      faces.push(n[0] * mid[0] + n[1] * mid[1] + n[2] * mid[2] >= 0 ? f : [f[0], f[2], f[1]]);
+    }
+  }
+  const verts = Array.from({ length: 8 }, (_, i) => `<vertex x="${corner(i)[0]}" y="${corner(i)[1]}" z="${corner(i)[2]}"/>`).join("");
+  const tris = faces.filter((_, k) => k !== omit).map(([a, b, cc]) => `<triangle v1="${a}" v2="${b}" v3="${cc}"/>`).join("");
+  return `<object id="2" type="model"${pid ? ` pid="${pid}"` : ""}><mesh><vertices>${verts}</vertices><triangles>${tris}</triangles></mesh></object>`;
+}
+
+/** A lattice object 1 with the given vertices and lattice XML, the cube (object 2) and the build item (with a transform, if given). */
+function scene(verts: [number, number, number][], lattice: string, cube = CUBE(1, [0, 0, 0]), transform = "", latticePid = "", resources = ""): Uint8Array {
+  const v = verts.map((p) => `<vertex x="${p[0]}" y="${p[1]}" z="${p[2]}"/>`).join("");
+  const body = `<resources>${resources}${cube}<object id="1" type="model"${latticePid}><mesh><vertices>${v}</vertices>${lattice}</mesh></object></resources><build><item objectid="1"${transform ? ` transform="${transform}"` : ""}/></build>`;
+  return pack(MODEL("millimeter", body));
+}
+
+/** The triangles' corners of a parsed file, as points. */
+function cornersOf(f: { parts: { faces: number[][] }[] }): [number, number, number][] {
+  return f.parts.flatMap((p) => p.faces.flatMap((t) => [0, 1, 2].map((k): [number, number, number] => [t[3 * k], t[3 * k + 1], t[3 * k + 2]])));
+}
+
+/** The distance from p to the line through a and b. */
+function distToLine(p: [number, number, number], a: [number, number, number], b: [number, number, number]): number {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const l = Math.hypot(d[0], d[1], d[2]);
+  const q = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+  const along = (q[0] * d[0] + q[1] * d[1] + q[2] * d[2]) / l;
+  return Math.sqrt(Math.max(0, q[0] * q[0] + q[1] * q[1] + q[2] * q[2] - along * along));
+}
+
+const faceCount = (f: { parts: { faces: number[][] }[] }): number => f.parts.reduce((n, p) => n + p.faces.length, 0);
+const warned = (f: { warnings?: string[] }, text: string): boolean => (f.warnings ?? []).some((w) => w.includes(text));
+
 {
-  // a clipping mesh is not applied, and the import says so
-  const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/></vertices><beamlattice radius="1" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice></mesh></object>${TRI(2)}</resources><build><item objectid="1"/></build>`;
-  const f = parse3mf(pack(MODEL("millimeter", body)));
-  check((f.warnings ?? []).some((w) => w.includes("clipping mesh") && w.includes("not applied")), "clipping: a lattice clipped by a mesh is drawn whole, and the import says the clipping is not applied");
+  // a beam from x=-3 to x=0 (radius 0.1 at the outer end, 0.3 at the inner) crosses the cube of half-width 1 once, at x=-1
+  const lat = `<beamlattice radius="1" cap="butt" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1" r1="0.1" r2="0.3"/></beams></beamlattice>`;
+  const f = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat));
+  // the crossing at x=-1 is two thirds of the way from x=-3 to x=0, so the radius there is 0.1 + 0.2 × 2/3
+  const cut = 0.1 + 0.2 * (2 / 3);
+  check(faceCount(f) === 20, `clip inside, crossed once: the part inside the cube is one strut of 20 triangles (${faceCount(f)})`);
+  const pts = cornersOf(f);
+  check(pts.filter((p) => near(p[0], -1, 1e-6)).length > 0 && pts.filter((p) => near(p[0], -1, 1e-6)).every((p) => near(distToLine(p, [0, 0, 0], [1, 0, 0]), cut, 1e-6)), `clip inside, crossed once: the flat end at x=-1 has the radius interpolated there (${cut.toFixed(4)})`);
+  check(pts.filter((p) => near(p[0], 0, 1e-6)).every((p) => near(distToLine(p, [0, 0, 0], [1, 0, 0]), 0.3, 1e-6)) && pts.some((p) => near(p[0], 0, 1e-6)), "clip inside, crossed once: the original end at x=0 keeps its radius 0.3 and its cap");
+  check(!pts.some((p) => p[0] < -1 - 1e-6), "clip inside, crossed once: nothing left of the cut at x=-1");
+  check(warned(f, "1 lattice is clipped by its clipping mesh: 1 beam cut, 0 beams and 0 balls dropped"), "clip inside, crossed once: the import says the beam cut");
+
+  const out = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat.replace('clippingmode="inside"', 'clippingmode="outside"')));
+  const pts2 = cornersOf(out);
+  check(faceCount(out) === 20 && pts2.every((p) => p[0] <= -1 + 1e-6), `clip outside, crossed once: the part outside the cube is one strut of 20 triangles, all at x <= -1 (${faceCount(out)})`);
+  check(pts2.filter((p) => near(p[0], -1, 1e-6)).every((p) => near(distToLine(p, [0, 0, 0], [1, 0, 0]), cut, 1e-6)) && pts2.some((p) => near(p[0], -3, 1e-6) && near(distToLine(p, [0, 0, 0], [1, 0, 0]), 0.1, 1e-6)), "clip outside, crossed once: the cut end has the interpolated radius and the original end at x=-3 keeps its own");
+}
+
+{
+  // a beam through the cube, from x=-3 to x=3: it crosses twice, so the inside is one strut and the outside two
+  const lat = `<beamlattice radius="0.2" cap="butt" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
+  const inside = parse3mf(scene([[-3, 0, 0], [3, 0, 0]], lat));
+  check(faceCount(inside) === 20 && cornersOf(inside).every((p) => p[0] >= -1 - 1e-6 && p[0] <= 1 + 1e-6), `clip inside, crossed twice: one strut between x=-1 and x=1 (${faceCount(inside)} triangles)`);
+  const outside = parse3mf(scene([[-3, 0, 0], [3, 0, 0]], lat.replace('"inside"', '"outside"')));
+  check(faceCount(outside) === 40, `clip outside, crossed twice: two struts, beyond each face (${faceCount(outside)} triangles)`);
+  check(warned(outside, "1 beam cut, 0 beams and 0 balls dropped"), "clip outside, crossed twice: one beam cut, none dropped");
+}
+
+{
+  // a beam wholly inside, and one wholly outside: each kept by its own mode, whole, with its own caps
+  const lat = (a: string) => `<beamlattice radius="0.1" cap="butt" clippingmode="${a}" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
+  check(faceCount(parse3mf(scene([[-0.5, 0, 0], [0.5, 0, 0]], lat("inside")))) === 20, "clip inside, a beam wholly inside: kept whole (20 triangles)");
+  check(throwsWith(() => parse3mf(scene([[-0.5, 0, 0], [0.5, 0, 0]], lat("outside"))), "nothing is left"), "clip outside, a beam wholly inside: dropped, and with nothing else left the import says so");
+  check(faceCount(parse3mf(scene([[3, 0, 0], [5, 0, 0]], lat("outside")))) === 20, "clip outside, a beam wholly outside: kept whole (20 triangles)");
+  check(throwsWith(() => parse3mf(scene([[3, 0, 0], [5, 0, 0]], lat("inside"))), "nothing is left"), "clip inside, a beam wholly outside: dropped, and said");
+  const two = parse3mf(scene([[-0.5, 0, 0], [0.5, 0, 0], [3, 0, 0], [5, 0, 0]], `<beamlattice radius="0.1" cap="butt" clippingmode="outside" clippingmesh="2"><beams><beam v1="0" v2="1"/><beam v1="2" v2="3"/></beams></beamlattice>`));
+  check(faceCount(two) === 20 && warned(two, "1 beam and 0 balls dropped"), `clip outside, one beam inside and one outside: the inside one is dropped and said (${faceCount(two)} triangles)`);
+}
+
+{
+  // balls: kept or dropped by their centre, eight triangles each
+  const balls = `<beamlattice radius="0.1" clippingmode="inside" clippingmesh="2"><balls><ball vindex="0" r="0.5"/><ball vindex="1" r="0.5"/></balls></beamlattice>`;
+  const f = parse3mf(scene([[0, 0, 0], [3, 0, 0]], balls));
+  check(faceCount(f) === 8, `clip inside, balls: the ball whose centre is inside is kept and the other dropped (${faceCount(f)} triangles)`);
+  check(warned(f, "0 beams and 1 ball dropped"), "clip inside, balls: the dropped ball is said");
+  check(faceCount(parse3mf(scene([[0, 0, 0], [3, 0, 0]], balls.replace('"inside"', '"outside"')))) === 8, "clip outside, balls: the ball whose centre is outside is kept");
+}
+
+{
+  // clippingmode none: the beam is drawn whole, through the cube, and nothing is said about clipping
+  const lat = `<beamlattice radius="1" cap="butt" clippingmode="none" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
+  const f = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat));
+  check(faceCount(f) === 20 && !(f.warnings ?? []).some((w) => w.includes("clipped")), "clip none: the beam crossing the cube is drawn whole, with no clipping said");
+}
+
+{
+  // the older attribute name, clipping="inside", clips the same way
+  const lat = `<beamlattice radius="1" cap="butt" clipping="inside" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
+  const f = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat));
+  check(faceCount(f) === 20 && warned(f, "clipped by its clipping mesh"), `clip older name: clipping="inside" cuts the beam as clippingmode does (${faceCount(f)} triangles)`);
+}
+
+{
+  // a clipping mesh that is not closed (one face left out) is noted and the lattice drawn whole
+  const lat = `<beamlattice radius="1" cap="butt" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
+  const f = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat, CUBE(1, [0, 0, 0], 3)));
+  check(faceCount(f) === 20 && warned(f, "drawn whole, not clipped: its clipping mesh is not closed"), "clip open mesh: a cube with a face missing is noted and the lattice drawn whole");
+  const single = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat.replace("clippingmesh=\"2\"", "clippingmesh=\"2\""), TRI(2)));
+  check(faceCount(single) === 20 && warned(single, "not closed"), "clip open mesh: a single triangle as the clipping mesh is noted and the lattice drawn whole");
+  check(faceCount(parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat.replace('clippingmesh="2"', ""), CUBE(1, [0, 0, 0])))) === 20, "clip with no clipping mesh named: drawn whole (20 triangles)");
+}
+
+{
+  // a beam lying on the cube's face is on its surface: kept in both modes
+  const lat = (a: string) => `<beamlattice radius="0.1" cap="butt" clippingmode="${a}" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
+  check(faceCount(parse3mf(scene([[-1, -0.5, -0.5], [-1, 0.5, -0.5]], lat("inside")))) === 20, "clip on the surface: a beam lying on the face is kept by inside");
+  check(faceCount(parse3mf(scene([[-1, -0.5, -0.5], [-1, 0.5, -0.5]], lat("outside")))) === 20, "clip on the surface: and by outside");
+}
+
+{
+  // a beam through an edge of the cube (from (-2,-2,0) to the centre): it meets the edge once, so one strut
+  const lat = `<beamlattice radius="0.1" cap="butt" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1" r1="0.1" r2="0.3"/></beams></beamlattice>`;
+  const f = parse3mf(scene([[-2, -2, 0], [0, 0, 0]], lat));
+  const axis: [number, number, number] = [1, 1, 0];
+  // the cut end is the ring at the edge point (-1, -1, 0): its corners lie at that place along the axis
+  const onEdge = cornersOf(f).filter((p) => near((p[0] + p[1]) / Math.SQRT2, -Math.SQRT2, 1e-6));
+  check(faceCount(f) === 20 && onEdge.length > 0 && onEdge.every((p) => near(distToLine(p, [0, 0, 0], axis), 0.2, 1e-6)), `clip through an edge: the crossing on the edge is counted once, the cut end at the interpolated radius (${faceCount(f)} triangles)`);
+}
+
+{
+  // the cut end takes the colour of the clipping triangle it meets: red cube, blue lattice
+  const colours = `<basematerials id="5"><base name="red" displaycolor="#FF0000"/><base name="blue" displaycolor="#0000FF"/></basematerials>`;
+  const lat = `<beamlattice radius="1" cap="butt" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
+  const f = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat, CUBE(1, [0, 0, 0], -1, "5"), "", ' pid="5" pindex="1"', colours));
+  const red = f.parts.find((p) => p.color && p.color.r === 1 && p.color.b === 0);
+  const blue = f.parts.find((p) => p.color && p.color.b === 1 && p.color.r === 0);
+  check(red?.faces.length === 4 && blue?.faces.length === 16, `clip colours: the cut end (4 triangles) is the clipping cube's red, the rest of the strut (16) is the lattice's blue (${red?.faces.length}, ${blue?.faces.length})`);
+}
+
+{
+  // the lattice is clipped in its own frame: placed by a build item moved 10 along x, the cut lands at x=9
+  const lat = `<beamlattice radius="1" cap="butt" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
+  const f = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat, CUBE(1, [0, 0, 0]), "1 0 0 0 1 0 0 0 1 10 0 0"));
+  const pts = cornersOf(f);
+  check(faceCount(f) === 20 && pts.some((p) => near(p[0], 9, 1e-6)) && !pts.some((p) => p[0] < 7 - 1e-6), "clip placed: the cube and the lattice move together, the cut lands at x=9 (the lattice's own frame)");
+}
+
+{
+  // a lattice of a whole cube's edge length: beams between points that are all inside stay whole (the cube is convex)
+  const lat = `<beamlattice radius="0.1" cap="butt" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1"/><beam v1="1" v2="2"/></beams></beamlattice>`;
+  const f = parse3mf(scene([[-0.5, -0.5, 0], [0.5, 0.5, 0], [0.9, 0.2, -0.9]], lat));
+  check(faceCount(f) === 40, `clip inside, every end inside: no beam cut (${faceCount(f)} triangles)`);
 }
 
 {
