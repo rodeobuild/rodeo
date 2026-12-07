@@ -496,6 +496,61 @@ const grad = (defs: string, body = '<rect width="1" height="1" fill="url(#g)" st
   check(ofKind(d, "fill").length === 1 && ofKind(d, "fill")[0].style.color === 0x00ff00, "switch draws the first child that applies");
 }
 
+{
+  // the even-odd rule on one self-intersecting ring (resvg's painting/fill-rule/evenodd: the pentagram of 200 units): the
+  // centre pentagon is a hole, so the fill is its five tips, five triangles, and the centre point lies in none of them
+  const STAR = "M 100 20 l 50 160 l -130 -100 l 160 0 l -130 100 z";
+  const inside = (ring: readonly Pt[], x: number, y: number): boolean => {
+    let hit = false;
+    for (let k = 0, j = ring.length - 1; k < ring.length; j = k++) {
+      const a = ring[k];
+      const b = ring[j];
+      if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
+    }
+    return hit;
+  };
+  const star200 = (rule: string): DxfDrawing => parseSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><path d="${STAR}"${rule} fill="black" stroke="none"/></svg>`);
+  const eo = star200(' fill-rule="evenodd"');
+  const eoRings = ofKind(eo, "fill").flatMap((e) => (e.shape.kind === "fill" ? e.shape.rings : []));
+  const centre = eoRings.some((r) => inside(r, 100, 100));
+  // the rings are in the drawing's space, y up (the viewBox's y is 200 minus it): the centre is (100, 100) and the top tip's
+  // triangle holds (100, 170), which is SVG (100, 30)
+  const tip = eoRings.some((r) => inside(r, 100, 170));
+  check(eoRings.length === 5 && eoRings.every((r) => r.length === 3) && !centre && tip, `an even-odd star has its centre as a hole: five triangles, the centre out, a tip in (${eoRings.length} rings, centre ${centre}, tip ${tip})`);
+  // the nonzero star is one ring, filled whole by the renderer (its centre is inside the fill)
+  const nz = star200(' fill-rule="nonzero"');
+  const nzRings = ofKind(nz, "fill").flatMap((e) => (e.shape.kind === "fill" ? e.shape.rings : []));
+  check(nzRings.length === 1 && nzRings[0].length === 5, `a nonzero star stays one ring of its five corners (${nzRings.length} rings, ${nzRings[0]?.length ?? 0} corners)`);
+  // a simple ring under the even-odd rule is unchanged: four corners, one ring
+  const sq = parseSvg(SVG(TEN, '<path d="M 1 1 L 9 1 L 9 9 L 1 9 Z" fill="black" fill-rule="evenodd" stroke="none"/>'));
+  const sqRings = ofKind(sq, "fill").flatMap((e) => (e.shape.kind === "fill" ? e.shape.rings : []));
+  check(sqRings.length === 1 && sqRings[0].length === 4 && near(areaOfRing(sqRings[0]), 64), `an even-odd simple ring is unchanged (${sqRings.length} ring, area ${sqRings[0] ? areaOfRing(sqRings[0]).toFixed(3) : "none"}, want 64)`);
+  // clip: rect(...) on a nested svg: its viewport still cuts (4 by 4), the clip property is not applied and is noted
+  const nestedClip = parseSvgReport(SVG(TEN, '<svg x="2" y="2" width="4" height="4" clip="rect(1,3,3,1)"><rect width="10" height="10" fill="black" stroke="none"/></svg>'));
+  check(near(areaOf(nestedClip.drawing), 16) && (nestedClip.notes["clip property (not applied)"] ?? 0) === 1, `a clip rect on a nested svg is not applied, as resvg draws it: the viewport cut stays (area ${areaOf(nestedClip.drawing).toFixed(3)}, want 16, noted once)`);
+  // clip: auto is the default and is left alone
+  const nestedAuto = parseSvgReport(SVG(TEN, '<svg x="2" y="2" width="4" height="4" clip="auto"><rect width="10" height="10" fill="black" stroke="none"/></svg>'));
+  check(near(areaOf(nestedAuto.drawing), 16) && (nestedAuto.notes["clip property (not applied)"] ?? 0) === 0, "clip: auto is left alone (no note)");
+  // the root's clip-path cuts everything drawn in it: a rect clipPath cuts a black rect to its 4 by 4 box, a circle one to its disc
+  const rootRect = parseSvgReport(SVG(`${TEN} clip-path="url(#c)"`, '<defs><clipPath id="c"><rect x="2" y="2" width="4" height="4"/></clipPath></defs><rect width="10" height="10" fill="black" stroke="none"/>'));
+  const rb = bbox(ringOf(ofKind(rootRect.drawing, "fill")[0]));
+  check(near(areaOf(rootRect.drawing), 16) && near(rb.x0, 2) && near(rb.x1, 6) && near(rb.y0, 4) && near(rb.y1, 8), `a root clip-path cuts the shapes drawn in it (area ${areaOf(rootRect.drawing).toFixed(3)}, want 16, x 2 to 6, y 4 to 8)`);
+  const rootCircle = parseSvgReport(SVG(`${TEN} clip-path="url(#c)"`, '<defs><clipPath id="c"><circle cx="5" cy="5" r="2"/></clipPath></defs><rect width="10" height="10" fill="black" stroke="none"/>'));
+  check(Math.abs(areaOf(rootCircle.drawing) - Math.PI * 4) < 0.05 && (rootCircle.notes["clip-path (drawn unclipped)"] ?? 0) === 0, `a root clip-path of a circle cuts to the disc (area ${areaOf(rootCircle.drawing).toFixed(3)}, want pi x 4 = 12.566)`);
+  // a recursive clip-path chain, as resvg draws it (masking/clipPath recursive-indirect-on-child and -on-self, 200 units): the
+  // three clips are read in turn and the link that closes the cycle is left out, so the green square is the three rects'
+  // common part, x 60 to 160 and y 60 to 160 (area 10000); resvg's reference PNG shows that square
+  const chain = (body: string): DxfDrawing => parseSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200">${body}</svg>`);
+  const onChild = chain('<clipPath id="clip1"><rect x="40" y="20" width="120" height="160" clip-path="url(#clip2)"/></clipPath><clipPath id="clip2"><rect x="20" y="40" width="160" height="120" clip-path="url(#clip3)"/></clipPath><clipPath id="clip3"><rect x="60" y="60" width="120" height="120" clip-path="url(#clip1)"/></clipPath><rect x="62" y="62" width="96" height="96" fill="red"/><rect x="0" y="0" width="200" height="200" fill="green" clip-path="url(#clip1)"/>');
+  const onSelf = chain('<clipPath id="clip1" clip-path="url(#clip2)"><rect x="40" y="20" width="120" height="160"/></clipPath><clipPath id="clip2" clip-path="url(#clip3)"><rect x="20" y="40" width="160" height="120"/></clipPath><clipPath id="clip3" clip-path="url(#clip1)"><rect x="60" y="60" width="120" height="120"/></clipPath><rect x="62" y="62" width="96" height="96" fill="red"/><rect x="0" y="0" width="200" height="200" fill="green" clip-path="url(#clip1)"/>');
+  for (const [name, d] of [["on the child", onChild], ["on the clipPath", onSelf]] as const) {
+    const green = ofKind(d, "fill").filter((e) => e.style.color === 0x008000);
+    const gb = green.length === 1 ? bbox(ringOf(green[0])) : null;
+    // drawing space is y up, so the SVG's y 60 to 160 is y 40 to 140
+    check(green.length === 1 && near(areaOfRing(ringOf(green[0])), 10000) && gb !== null && near(gb.x0, 60) && near(gb.x1, 160) && near(gb.y0, 40) && near(gb.y1, 140), `a recursive clip-path chain ${name} is read without the link that closes it: the green square is x 60 to 160 (${green.length} green fill, area ${green[0] ? areaOfRing(ringOf(green[0])).toFixed(1) : "none"}, want 10000)`);
+  }
+}
+
 // ---- layers --------------------------------------------------------------------------------------
 
 {

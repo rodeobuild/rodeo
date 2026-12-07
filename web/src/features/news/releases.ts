@@ -173,6 +173,7 @@ export const RELEASES: readonly Release[] = [
 - Revit walls come in with the openings cut in them in Revit, such as an opening with no door, and the note counts the doors in walls that come in as meshes, which have no hole cut.
 - DWG and DXF surfaces (planar, extruded, lofted, revolved and swept) come in as meshes, as 3D solids do, smooth lofted faces included.
 - SVG clip paths of any shape cut what they clip (circles, paths, several shapes, even-odd holes, and clip paths sized to the object), where only rectangles did before.
+- SVG stars and other shapes that cross themselves with an even-odd fill come in with their middle open, and a clip path on the SVG itself cuts the whole drawing.
 - 3MF beam lattices are clipped by their clipping mesh, as the format asks.
 - STEP AP242 fits read as a drawing writes them (G6), and a validation property given on a drawn callout goes on the part its tolerance or dimension is on.
 - STEP AP242 saved views come in as saved views when the file is opened on its own, and a STEP file in inches whose unit is written the older way has its PMI at the right size (it came in 25.4 times too small).
