@@ -432,7 +432,9 @@ for (const version of IFC_VERSIONS) {
       });
       sets.set(id, { name: String(val(set.Name)), props });
     }
-    check(sets.size === 8, `${sets.size} property sets: one per record with a named field (2), the door's Pset_DoorCommon (1), each room's Space record and Pset_SpaceCommon (4), its covering set (1)`);
+    check(sets.size === 9, `${sets.size} property sets: one per record with a named field (2), the door's Pset_DoorCommon (1), each room's Space record and Pset_SpaceCommon (4), its covering set (1), the slab's Pset_SlabCommon with its style as Reference (1)`);
+    const slabSet = [...sets.values()].find((x) => x.name === "Pset_SlabCommon");
+    check(!!slabSet && slabSet.props.length === 1 && slabSet.props[0].name === "Reference" && slabSet.props[0].value === "Floor 200", "the slab's Pset_SlabCommon names its style, Floor 200, as its Reference");
 
     // links: each set to its element
     const rels = idsOf(lib.IFCRELDEFINESBYPROPERTIES);
@@ -522,8 +524,16 @@ for (const version of IFC_VERSIONS) {
       const shape = (objectId: string): string => String(val(api.GetLine(model, byGuid.get(ifcGuid(objectId)) ?? -1).ShapeType));
       check(shape(roof) === "NOTDEFINED" && shape(stair) === "NOTDEFINED", `IFC2X3's roof and stair give their shape type as NOTDEFINED (${shape(roof)}, ${shape(stair)})`);
     }
-    const roofH = heights.get(byGuid.get(ifcGuid(roof)) ?? -1);
-    check(!!roofH && near(roofH[0], 2.4) && near(roofH[1], 2.6), `the roof from 2.4 m to 2.6 m (${roofH?.map((h) => h.toFixed(3)).join(" to ")})`);
+    // a roof is an IfcRoof with no shape of its own (2026-12-07): its geometry is its faces, the IfcSlabs of PredefinedType
+    // ROOF aggregated under it, so the roof's height is the faces' span
+    const roofFaces = idsOf(lib.IFCSLAB).filter((id) => String(val(api.GetLine(model, id).PredefinedType)) === "ROOF");
+    const roofH = roofFaces.reduce<[number, number] | undefined>((span, id) => {
+      const h = heights.get(id);
+      if (!h) return span;
+      return span ? [Math.min(span[0], h[0]), Math.max(span[1], h[1])] : h;
+    }, undefined);
+    check(!!roofH && near(roofH[0], 2.4) && near(roofH[1], 2.6), `the roof's faces from 2.4 m to 2.6 m (${roofH?.map((h) => h.toFixed(3)).join(" to ")})`);
+    check(!val(api.GetLine(model, byGuid.get(ifcGuid(roof)) ?? -1).Representation), "the roof itself has no shape: its faces are its slabs");
 
     // rooms: each an IfcSpace, aggregated under its storey and not contained in it
     const spaceIds = idsOf(lib.IFCSPACE);
@@ -613,8 +623,8 @@ for (const version of IFC_VERSIONS) {
       check(tid !== undefined && entityOf(tid) === want, `the ${label}'s type is ${want} (${tid === undefined ? "none" : entityOf(tid)})`);
     }
     const slabType = typeIdOf(slab);
-    const slabSet = idsOf(lib.IFCRELASSOCIATESMATERIAL).map((id) => api.GetLine(model, id)).find((r) => slabType !== undefined && (r.RelatedObjects as unknown[]).some((e) => val(e) === slabType));
-    const layerSet = slabSet ? api.GetLine(model, val(slabSet.RelatingMaterial) as number) : null;
+    const slabAssoc = idsOf(lib.IFCRELASSOCIATESMATERIAL).map((id) => api.GetLine(model, id)).find((r) => slabType !== undefined && (r.RelatedObjects as unknown[]).some((e) => val(e) === slabType));
+    const layerSet = slabAssoc ? api.GetLine(model, val((slabAssoc as Record<string, unknown>).RelatingMaterial) as number) : null;
     const layerThickness = layerSet ? val(api.GetLine(model, val((layerSet.MaterialLayers as unknown[])[0]) as number).LayerThickness) : null;
     check(!!layerSet && String(val(layerSet.LayerSetName)) === "Floor 200" && near(layerThickness as number, 200, 1e-6), `the slab's type takes the layer set Floor 200 (${String(layerSet ? val(layerSet.LayerSetName) : "none")}, ${String(layerThickness)} mm)`);
     const slabUsage = idsOf(lib.IFCRELASSOCIATESMATERIAL).map((id) => api.GetLine(model, id)).find((r) => (r.RelatedObjects as unknown[]).some((e) => val(e) === byGuid.get(ifcGuid(slab))));
@@ -737,7 +747,8 @@ for (const version of IFC_VERSIONS) {
   check(!/IFCPROPERTYSET\([^)]*'IFC',/.test(text), "the IFC identity record is not written as a property set");
   check(new RegExp(`=IFCSLAB\\('${slabGuid.replace(/\$/g, "\\$")}'`).test(text) && new RegExp(`=IFCBEAM\\('${beamGuid.replace(/\$/g, "\\$")}'`).test(text), "a group's parts brought in from an IFC are an element each, of the class they kept (a standard case as its plain class), with their GlobalIds");
   check(!text.includes(`'${ifcGuid("imported-group")}'`), "the group holding them is not written as an element of its own");
-  check(!text.includes(`'${ifcGuid("imported-slab-2")}'`) && (text.match(/=IFCSLAB\(/g) ?? []).length === 2, "the parts of one group keeping one GlobalId (an element the import split by colour) are one element again (the drawing's own slab and this one)");
+  // the roof's faces are IfcSlabs of PredefinedType ROOF (2026-12-07), so the slabs counted are the ones that are not roof faces
+  check(!text.includes(`'${ifcGuid("imported-slab-2")}'`) && (text.match(/^#\d+=IFCSLAB\(.*(?<!\.ROOF\.)\);$/gm) ?? []).length === 2,"the parts of one group keeping one GlobalId (an element the import split by colour) are one element again (the drawing's own slab and this one)");
 }
 
 if (failures > 0) {

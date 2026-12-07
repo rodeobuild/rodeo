@@ -198,6 +198,7 @@ export const RELEASES: readonly Release[] = [
 - JBIG2 scans in PDFs come in, where they were left out, pixel for pixel as other PDF readers draw them; a scan with a part Rodeo can't decode yet comes in without it, and the summary says so.
 - Archicad 21 projects open with their stories, layers, walls, slabs, columns, doors and furniture, where they opened empty.
 - Hatched walls, slabs and sections keep their hatch lines in DXF, SVG and PDF exports, each line family in its own colour, where they came out as an outline or a flat colour; gradients export to DXF (2004 on) and PDF as gradients.
+- IFC export writes a roof as its faces, each a roof slab under the roof, rectangular grid objects as IFC grids that BIM tools show, and parking spaces as spaces; a layer on its own on a story becomes a storey named after the story, and a wall or slab names its style.
 - Vectorworks 2018 and 2019 files bring the data attached to objects: record fields and plug-in objects' settings.
 - MicroStation V7 B-spline surfaces trimmed by boundaries come in cut to their trim loops, where they were left out.
 - DXF and DWG PDF underlays are drawn in place when the PDF comes with the drawing: the page at its place, scale and angle, cut to its clip and faded by its fade.

@@ -26,7 +26,7 @@
 // schema's EXPRESS definitions with ifcopenshell's schema API.
 
 import earcut from "earcut";
-import type { BuildLayer, Mesh3D, ObjectRecord, RecordField, VwxDocument } from "../core/types.ts";
+import type { BuildLayer, Mesh3D, ObjectInfo, ObjectRecord, Pt, RecordField, VwxDocument } from "../core/types.ts";
 import { joinParts } from "./parts.ts";
 import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from "../app/space/model.ts";
 import { prismFaces, volumeSpan } from "../app/space/volume.ts";
@@ -254,6 +254,23 @@ export function exportIfcParts(
 
   /** The record Vectorworks keeps under an object's IFC identity (named NNA_TIfc and then the class it wrote, as NNA_TIfcBeam), or undefined. */
   const vwRecord = (objectId: string): ObjectRecord | undefined => doc.records(objectId).find((r) => /^NNA_TIfc[A-Za-z]+$/.test(r.name ?? ""));
+  /** The IFC class an object's identity record names (IFCSPACE for NNA_TIfcSpace), or undefined without a record. */
+  const vwEntityOf = (objectId: string): string | undefined => {
+    const record = vwRecord(objectId);
+    return record ? `IFC${(record.name ?? "").slice("NNA_TIfc".length).toUpperCase()}` : undefined;
+  };
+  // Plug-in objects whose identity record names them an IfcSpace or an IfcGrid (the Parking Spaces and grid plug-ins). They
+  // have no 3D mesh of their own, so they are found on their layers, not through the model's meshes: a space is written
+  // with no body, and a grid from its straight plan lines (its axes), which are its children on the same layer.
+  const identifiedOn = new Map<string, ObjectInfo[]>();
+  const layerObjects = new Map<string, ObjectInfo[]>();
+  for (const layerId of layerIds) {
+    const list = doc.objects(layerId);
+    const named = list.filter((o) => o.parentId === null && ["IFCSPACE", "IFCGRID"].includes(vwEntityOf(o.id) ?? ""));
+    if (!named.length) continue;
+    identifiedOn.set(layerId, named);
+    layerObjects.set(layerId, list);
+  }
   /**
    * The class Vectorworks' own IFC export wrote for a plug-in object (its identity record's class), as one the writer
    * writes; undefined when there is no such record or the class is one the writer doesn't write (IfcGrid, IfcSpace, ...).
@@ -714,6 +731,99 @@ export function exportIfcParts(
     return space;
   };
 
+  /**
+   * A plug-in object Vectorworks names an IfcSpace (its NNA_TIfcSpace record), as an IfcSpace with no body: Rodeo has no 3D
+   * for it, and its own records go with it as property sets. Its place is its insertion point, turned as it is. Its
+   * interior-or-exterior and predefined type are left out, which the object doesn't say.
+   */
+  const identifiedSpace = (o: ObjectInfo, storeyPlace: string): string => {
+    const plugin = doc.records(o.id).find((r) => r.parametric)?.name ?? "";
+    const at = o.insertion;
+    const turn = ((o.turned ?? 0) * Math.PI) / 180;
+    const origin = at
+      ? add(
+          `IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((${real(at.x)},${real(at.y)},0.))`)},${add("IFCDIRECTION((0.,0.,1.))")},${add(
+            `IFCDIRECTION((${real(Math.cos(turn))},${real(Math.sin(turn))},0.))`,
+          )})`,
+        )
+      : placement;
+    const place = add(`IFCLOCALPLACEMENT(${storeyPlace},${origin})`);
+    // IFC2X3 makes an IfcSpace's interior-or-exterior value required, so it is .NOTDEFINED. there; IFC4's predefined type is optional
+    const space = add(
+      `IFCSPACE(${root(guidOf(o.id))},${stepString(o.name || plugin || "Space")},$,${plugin ? stepString(plugin) : "$"},${place},$,$,.ELEMENT.,${is2x3 ? ".NOTDEFINED." : "$"},$)`,
+    );
+    propertySets(o.id, space);
+    return space;
+  };
+  /**
+   * A grid plug-in object (its NNA_TIfcGrid record) as an IfcGrid of its straight plan lines: each line is an axis (IfcGridAxis
+   * over a two-point polyline), the ones across (not vertical) its UAxes and the vertical ones its VAxes, as Vectorworks writes a
+   * rectangular grid's (its 2879 and 2015 axes on plugin.combined.13), across and vertical in the grid's own frame (its
+   * insertion point and turn). The axes' tags are left out: the drawing gives no labels, and a label's text is not an axis.
+   * Null when the grid has a part that is neither a line nor text (a polar grid's circles), or fewer than two axes of either
+   * set (IFC2X3 needs two of each): the grid is then not written.
+   */
+  const gridElementOf = (o: ObjectInfo, list: readonly ObjectInfo[], storeyPlace: string): string | null => {
+    // its descendants on the layer (lines in a group are in the grid's group, which is its child)
+    const children = new Map<string, ObjectInfo[]>();
+    for (const c of list) if (c.parentId) children.set(c.parentId, [...(children.get(c.parentId) ?? []), c]);
+    const lines: [Pt, Pt][] = [];
+    const pending = [o.id];
+    while (pending.length) {
+      for (const c of children.get(pending.pop()!) ?? []) {
+        if (c.kind === "group") pending.push(c.id);
+        else if (c.shape?.kind === "line" && c.shape.points.length === 2) lines.push([c.shape.points[0], c.shape.points[1]]);
+        // a label's text is not an axis; anything else (a polar grid's arcs) is a grid the writer can't give axes yet
+        else if (c.shape?.kind !== "text") return null;
+      }
+    }
+    // the grid's axes are its lines on its spacing (xSpace and ySpace, from the origin); a grid that draws its bounding box
+    // (showBBox) has four lines off that spacing, which are the box, and Vectorworks' axes leave them out (2026-12-07:
+    // plugin.combined.13's rectangular grid gives 2879 and 2015 axes, the pitch lines alone). Without a spacing, all are kept.
+    const fields = doc.records(o.id).find((r) => r.parametric)?.fields ?? [];
+    const spacing = (name: string): number | null => {
+      const v = fields.find((f) => f.name === name)?.value;
+      return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+    };
+    const onPitch = (offset: number, pitch: number | null): boolean => pitch === null || Math.abs(offset / pitch - Math.round(offset / pitch)) <= 1e-6;
+    const xPitch = spacing("xSpace");
+    const yPitch = spacing("ySpace");
+    // the spacing runs from the grid's own insertion point, along its own turn: each line is measured in that frame (the
+    // rosetta grid sits at the origin unturned, where the two frames are one)
+    const at = o.insertion ?? { x: 0, y: 0 };
+    const turn = ((o.turned ?? 0) * Math.PI) / 180;
+    const local = (pt: Pt): Pt => {
+      const dx = pt.x - at.x;
+      const dy = pt.y - at.y;
+      return { x: dx * Math.cos(turn) + dy * Math.sin(turn), y: -dx * Math.sin(turn) + dy * Math.cos(turn) };
+    };
+    // straight to within a nanometre per metre of the line, so a turned grid's rounding doesn't tip a line off its axis
+    const tolerance = (p: Pt, q: Pt): number => Math.max(1, Math.hypot(q.x - p.x, q.y - p.y)) * 1e-9;
+    const across = lines.filter((l) => {
+      const [p, q] = l.map(local);
+      return Math.abs(p.y - q.y) <= tolerance(p, q) && Math.abs(p.x - q.x) > tolerance(p, q) && onPitch(p.y, yPitch);
+    });
+    const vertical = lines.filter((l) => {
+      const [p, q] = l.map(local);
+      return Math.abs(p.x - q.x) <= tolerance(p, q) && Math.abs(p.y - q.y) > tolerance(p, q) && onPitch(p.x, xPitch);
+    });
+    if (across.length < 2 || vertical.length < 2) return null;
+    const axis = ([p, q]: [Pt, Pt]): string => {
+      const points = [p, q].map((pt) => add(`IFCCARTESIANPOINT((${real(pt.x)},${real(pt.y)}))`));
+      const curve = add(`IFCPOLYLINE((${points.join(",")}))`);
+      return add(`IFCGRIDAXIS($,${curve},.T.)`);
+    };
+    const u = across.map(axis);
+    const v = vertical.map(axis);
+    const plugin = doc.records(o.id).find((r) => r.parametric)?.name ?? "";
+    // IFC2X3's grid ends at its WAxes; IFC4 and IFC4X3 add a predefined type, which is left out
+    const tail = is2x3 ? "$" : "$,$";
+    // the axes are in the storey's own frame (as the drawing gives them), so the grid's placement is the storey's
+    const gridPlace = add(`IFCLOCALPLACEMENT(${storeyPlace},${placement})`);
+    const grid = add(`IFCGRID(${root(guidOf(o.id))},${stepString(o.name || plugin || "Grid")},$,${plugin ? stepString(plugin) : "$"},${gridPlace},$,(${u.join(",")}),(${v.join(",")}),${tail})`);
+    propertySets(o.id, grid);
+    return grid;
+  };
   /** a door's or window's height and width, mm, from the first of `heights` and of `widths` its parameters have; null with none */
   const dimsOf = (objectId: string, heights: readonly string[], widths: readonly string[]): { height: number; width: number } | null => {
     const fields = doc.records(objectId).find((r) => r.parametric)?.fields ?? [];
@@ -763,9 +873,20 @@ export function exportIfcParts(
   }
 
   const layers = doc.layers();
+  // a layer on a story is the storey of that story's name (Vectorworks names a storey by its story, 2026-12-07) when it is
+  // the only layer of that story written; a layer on no story, or one of several layers of a story (each is a storey of
+  // its own here, so the story's name would be on several storeys), is a storey named for the layer, as before
+  const storyNames = new Map(doc.stories().map((st) => [st.index, st.name] as const));
+  const storeyLayers = [...new Set([...byLayer.keys(), ...spacesOn.keys(), ...identifiedOn.keys()])];
+  const storyOf = (layerId: string): number | undefined => layers.find((l) => l.id === layerId)?.story || undefined;
+  const layersOnStory = new Map<number, number>();
+  for (const layerId of storeyLayers) {
+    const story = storyOf(layerId);
+    if (story) layersOnStory.set(story, (layersOnStory.get(story) ?? 0) + 1);
+  }
   const storeys: string[] = [];
   // a storey for each layer with a body or a Space, in model order
-  for (const layerId of new Set([...byLayer.keys(), ...spacesOn.keys()])) {
+  for (const layerId of storeyLayers) {
     const objects = byLayer.get(layerId) ?? new Map<string, Mesh3D[]>();
     const layer = layers.find((l) => l.id === layerId);
     const elevation = layer?.elevation ?? 0;
@@ -773,11 +894,21 @@ export function exportIfcParts(
     // take a storey's height from its placement (rather than its Elevation) place it right too
     const storeyAxes = elevation ? add(`IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((0.,0.,${real(elevation)}))`)},$,$)`) : placement;
     const storeyPlace = add(`IFCLOCALPLACEMENT(${buildingPlace},${storeyAxes})`);
-    const storey = add(`IFCBUILDINGSTOREY(${root(ifcGuid(layerId))},${stepString(layer?.name ?? "Layer")},$,$,${storeyPlace},$,$,.ELEMENT.,${real(elevation)})`);
+    const story = storyOf(layerId);
+    const storeyName = (story && layersOnStory.get(story) === 1 && storyNames.get(story)) || layer?.name || "Layer";
+    const storey = add(`IFCBUILDINGSTOREY(${root(ifcGuid(layerId))},${stepString(storeyName)},$,$,${storeyPlace},$,$,.ELEMENT.,${real(elevation)})`);
     storeys.push(storey);
     // a Space is a spatial element: aggregated under its storey, not contained in it
     const rooms = (spacesOn.get(layerId) ?? []).map((sp) => spaceElement(sp, objects.get(sp.id) ?? [], storeyPlace, elevation));
     const elements: string[] = [];
+    // the plug-in objects Vectorworks names as spaces (aggregated, like the Space objects) and grids (contained, like elements)
+    const named = identifiedOn.get(layerId) ?? [];
+    for (const o of named) if (vwEntityOf(o.id) === "IFCSPACE") rooms.push(identifiedSpace(o, storeyPlace));
+    for (const o of named) {
+      if (vwEntityOf(o.id) !== "IFCGRID") continue;
+      const grid = gridElementOf(o, layerObjects.get(layerId) ?? [], storeyPlace);
+      if (grid) elements.push(grid);
+    }
     const walls = new Map<string, string>();
     const inserts: string[] = [];
     // the walls and everything else first, then the doors and windows set in walls
@@ -813,8 +944,15 @@ export function exportIfcParts(
         items.push(set);
       }
       if (items.length === 0) continue;
-      const rep = add(`IFCSHAPEREPRESENTATION(${body},'Body','${repType}',(${items.join(",")}))`);
-      const shape = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${rep}))`);
+      // a roof is an IfcRoof with no shape of its own, and each of its faces (one mesh piece of Rodeo's roof) an IfcSlab of
+      // PredefinedType ROOF aggregated under it, as Vectorworks' own IFC writes a roof (building.roof.two_edges, 2026-12-07)
+      const plugin = doc.records(objectId).find((r) => r.parametric)?.name ?? "";
+      // a slab of Rodeo's with no plug-in name is an IfcSlab too (CLASSES[2]), so its slab type fits it; an element brought in
+      // from an IFC is the class it kept, when the writer writes that class
+      const fromVw = vwClassOf(objectId);
+      const kind = o?.type === WALL_TYPE ? CLASSES[1] : fromVw ?? (plugin ? CLASSES.find((c) => c.test.test(plugin)) : doc.slab(objectId) ? CLASSES[2] : keptClass(objectId));
+      const roofFaces = !insert && kind?.entity === "IFCROOF";
+      const shape = roofFaces ? "$" : add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${add(`IFCSHAPEREPRESENTATION(${body},'Body','${repType}',(${items.join(",")}))`)}))`);
       // a placed wall, door or window gives its Z axis too, and a layered wall its direction to 12 places (4 would move a
       // 4 m wall's far end by 0.2 mm); IFC wants an axis and a reference direction both or neither, and a door's or
       // window's placement had only the direction, which ifcopenshell's rule refuses (2026-12-07)
@@ -826,11 +964,6 @@ export function exportIfcParts(
           )
         : placement;
       const place = add(`IFCLOCALPLACEMENT(${storeyPlace},${origin})`);
-      const plugin = doc.records(objectId).find((r) => r.parametric)?.name ?? "";
-      // a slab of Rodeo's with no plug-in name is an IfcSlab too (CLASSES[2]), so its slab type fits it; an element brought in
-      // from an IFC is the class it kept, when the writer writes that class
-      const fromVw = vwClassOf(objectId);
-      const kind = o?.type === WALL_TYPE ? CLASSES[1] : fromVw ?? (plugin ? CLASSES.find((c) => c.test.test(plugin)) : doc.slab(objectId) ? CLASSES[2] : keptClass(objectId));
       // a wall or slab of Rodeo's own carries a material layer set of its thickness (see layerUsageOf)
       const slabInfo = doc.slab(objectId);
       // a slab's component layers run down from its top, which its meshes give when they are flat; a slab with layers but
@@ -859,6 +992,23 @@ export function exportIfcParts(
       // IFC2X3 writes a wall with its layers as an IfcWallStandardCase, which needs a layer set usage (a rule of its schema)
       const entity = is2x3 && usage && kind?.entity === "IFCWALL" && wallInfo ? "IFCWALLSTANDARDCASE" : kind?.entity;
       const element = add(entity ? `${entity}(${head}${tail})` : `IFCBUILDINGELEMENTPROXY(${head},$)`);
+      // a wall's or slab's style name as the Reference of its Pset_WallCommon or Pset_SlabCommon, where Rodeo keeps a style (the
+      // named style files, 2026-12-07); its other values (IsExternal, LoadBearing, ...) are not kept, so they are left out
+      const styleName = wallInfo ? wallInfo.style : slabInfo ? slabInfo.style : null;
+      if (styleName) {
+        const reference = add(`IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER(${stepString(styleName)}),$)`);
+        const set = add(`IFCPROPERTYSET(${root(ifcGuid())},'${wallInfo ? "Pset_WallCommon" : "Pset_SlabCommon"}',$,(${reference}))`);
+        add(`IFCRELDEFINESBYPROPERTIES(${root(ifcGuid())},$,$,(${element}),${set})`);
+      }
+      if (roofFaces) {
+        // each face is an IfcSlab of the roof's placement (not contained in the storey: the roof is), aggregated under the roof
+        const slabs = items.map((set) => {
+          const faceShape = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${add(`IFCSHAPEREPRESENTATION(${body},'Body','${repType}',(${set}))`)}))`);
+          const facePlace = add(`IFCLOCALPLACEMENT(${place},${placement})`);
+          return add(`IFCSLAB(${root(ifcGuid())},$,$,$,${facePlace},${faceShape},$,.ROOF.)`);
+        });
+        add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${element},(${slabs.join(",")}))`);
+      }
       propertySets(objectId, element);
       if (kind?.entity === "IFCDOOR" || kind?.entity === "IFCWINDOW") commonSetOf(objectId, element, kind.entity);
       if (usage) add(`IFCRELASSOCIATESMATERIAL(${root(ifcGuid())},$,$,(${element}),${usage})`);
