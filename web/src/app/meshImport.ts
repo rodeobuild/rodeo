@@ -53,7 +53,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -88,7 +88,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -103,6 +103,7 @@ const FORMAT_NAME: Record<Format, string> = {
   blend: "Blender",
   ply: "PLY",
   "3mf": "3MF",
+  nwd: "Navisworks",
   skp: "SketchUp",
   ndw: "Allplan",
   step: "STEP",
@@ -133,6 +134,7 @@ const A_FORMAT: Record<Format, string> = {
   blend: "a Blender",
   ply: "a PLY",
   "3mf": "a 3MF",
+  nwd: "a Navisworks",
   skp: "a SketchUp",
   ndw: "an Allplan",
   step: "a STEP",
@@ -162,6 +164,7 @@ const ACCEPT: Record<Format, string> = {
   blend: ".blend",
   ply: ".ply,.png,.jpg,.jpeg,.gif,.webp,.bmp",
   "3mf": ".3mf,model/3mf",
+  nwd: ".nwd,.nwc,.nwf",
   skp: ".skp",
   ndw: ".ndw,.cfg",
   step: ".stp,.step,model/step",
@@ -195,6 +198,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["blend", /\.blend\d*$/i],
   ["ply", /\.ply$/i],
   ["3mf", /\.3mf$/i],
+  ["nwd", /\.(nwd|nwc|nwf)$/i],
   // a lighting fixture's description: its 3D look is read, in the place each part hangs
   ["gdtf", /\.gdtf$/i],
   ["skp", /\.skp$/i],
@@ -529,6 +533,8 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     case "3mf":
       return (await import("../import/threemf.ts")).parse3mf(bytes);
+    case "nwd":
+      return (await import("../import/navisworks.ts")).navisworksModel(bytes, name);
     case "gdtf":
       return (await import("../import/gdtf.ts")).parseGdtf(bytes).mesh;
     case "ndw": {

@@ -297,7 +297,7 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "par", name: "Solid Edge", extensions: ["par", "asm", "psm"], group: "app", versions: single("any", "Solid Edge", undefined, undefined, "no", "no") },
   { format: "ndw", name: "Allplan", extensions: ["ndw"], group: "app", check: "the Open BIM Suite's Allplan reader (OpenAEC Foundation), which Rodeo's is ported from", versions: ALLPLAN },
   { format: "plan", name: "Chief Architect", extensions: ["plan"], group: "app", versions: single("any", "Chief Architect", undefined, undefined, "no", "no") },
-  { format: "nwd", name: "Navisworks", extensions: ["nwd", "nwc", "nwf"], group: "app", versions: single("any", "Navisworks", undefined, undefined, "no", "no") },
+  { format: "nwd", name: "Navisworks", extensions: ["nwd", "nwc", "nwf"], group: "app", versions: single("any", "Navisworks", undefined, "#LcUStream header, navisworks 448 (lichunk-008)", "part", "no", "NWC and NWD geometry (triangle strips), the model tree as groups and names, colours and property tabs as records; Revit-made files in feet, others taken as metres; polylines, points, text and parametric records left out and counted; a .nwf is refused with the models it names. Two public Revit NWC files (842,079 and 2,437,670 triangles) read") },
   { format: "db1", name: "Tekla Structures", extensions: ["db1"], group: "app", versions: single("any", "Tekla Structures", undefined, undefined, "no", "no", "Tekla also saves IFC, which is read") },
   { format: "c4d", name: "Cinema 4D", extensions: ["c4d"], group: "app", versions: single("any", "Cinema 4D", undefined, undefined, "no", "no") },
   { format: "mb", name: "Maya", extensions: ["ma", "mb"], group: "app", versions: single("any", "Maya", undefined, undefined, "no", "no") },

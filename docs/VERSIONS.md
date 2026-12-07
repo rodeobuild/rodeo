@@ -36,7 +36,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Solid Edge](#solid-edge-par-asm-psm) | 1 | ⬜ | ⬜ |
 | [Allplan](#allplan-ndw) | 2 | 2 🟡❔ | ⬜ |
 | [Chief Architect](#chief-architect-plan) | 1 | ⬜ | ⬜ |
-| [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | ⬜ | ⬜ |
+| [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | 1 🟡❔ | ⬜ |
 | [Tekla Structures](#tekla-structures-db1) | 1 | ⬜ | ⬜ |
 | [Cinema 4D](#cinema-4d-c4d) | 1 | ⬜ | ⬜ |
 | [Maya](#maya-ma-mb) | 1 | ⬜ | ⬜ |
@@ -337,7 +337,7 @@ Checked without the program by: the Open BIM Suite's Allplan reader (OpenAEC Fou
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Navisworks |  |  | ⬜ | ⬜ |  |  |
+| Navisworks | #LcUStream header, navisworks 448 (lichunk-008) |  | 🟡 | ⬜ |  | NWC and NWD geometry (triangle strips), the model tree as groups and names, colours and property tabs as records; Revit-made files in feet, others taken as metres; polylines, points, text and parametric records left out and counted; a .nwf is refused with the models it names. Two public Revit NWC files (842,079 and 2,437,670 triangles) read |
 
 ### Tekla Structures (.db1)
 

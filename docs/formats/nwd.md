@@ -1,18 +1,18 @@
 # Navisworks (.nwd, .nwc, .nwf)
 
-Autodesk Navisworks' three file kinds. A `.nwc` is a geometry cache of one source model (made from a DWG, Revit or other model at export). A `.nwd` is a document holding all of a review's geometry and its review data (viewpoints, markups, clash results). A `.nwf` is a federated list: it names the models, and their placements, that are shown together. All three are one custom binary family, an `LcUStream` chunk stream; the first line of every file is a text header that names the stream and its release. The format is closed. Open readers (NwcIO, MIT) decode triangle strips, polylines and stored normals; the rest is not decoded. Rodeo has no reader; a Navisworks file is refused by name.
+Autodesk Navisworks' three file kinds. A `.nwc` is a geometry cache of one source model (made from a DWG, Revit or other model at export). A `.nwd` is a document holding all of a review's geometry and its review data (viewpoints, markups, clash results). A `.nwf` is a federated list: it names the models, and their placements, that are shown together. All three are one custom binary family, an `LcUStream` chunk stream; the first line of every file is a text header that names the stream and its release. The format is closed. Open readers (NwcIO, MIT) decode triangle strips, polylines and stored normals. Rodeo reads NWC geometry and the model tree from `web/src/import/navisworks.ts`, and the NWF model list through `readNwf`. File › Import › Import Navisworks…, File › Open, a drop and the converter take `.nwc` and `.nwd`; a `.nwf` is refused with the models it names.
 
 | | |
 |---|---|
 | Kind | program |
 | Extensions | `.nwd`, `.nwc`, `.nwf` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#navisworks-nwd-nwc-nwf) has the import/export tick for every version |
-| Byte notes | none yet; the header markers are in PRONOM's records (see References) |
-| Rodeo code | none yet (refused by name, as for any unknown extension: `web/src/convert/read.ts` `refuse`) |
-| Checks | none |
+| Byte notes | none in a separate file; each record and header below carries its layout, and the decoded layouts are in `web/src/import/navisworks.ts` |
+| Rodeo code | `web/src/import/navisworks.ts` (`navisworksModel`, the import's entry: `parseNavisworks` for NWC and NWD, a `.nwf` refused with `readNwf`'s model list), dispatched from `web/src/app/meshImport.ts` (format `nwd`; `ndw` is Allplan) and `web/src/convert/read.ts`. A file that names no length unit is taken as metres, z up. Opened in the app (Playwright, 2026-12-07): `rme_basic_sample_project.nwc` 7,273 meshes, 842,079 faces, 3,686 with Navisworks property records, upright; `rst_advanced_sample_project.nwc` 1,136 meshes, 2,437,670 faces in 37 s, every mesh with records; `ENGyn-Sample.nwf` refused, naming `rme_basic_sample_project.nwc` |
+| Checks | `web/src/import/navisworks.check.ts`: about 40 checks on bytes it builds, and with `NWD_SAMPLES` set to a folder it walks every real file there |
 | References | [IOExtend/NwcIO](https://github.com/IOExtend/NwcIO) (MIT; C#; reads NWC, NWD and NWF without Navisworks, tested on 2016 to 2026 files per its NuGet pages; writes NWC only; active, pushed 2026-12-05). [nwcreate2swig](https://github.com/Vinny-Environment/nwcreate2swig) (GPL-3.0; wraps Autodesk's closed NWcreate SDK for NWC writing, facts only). [PRONOM fmt/857](https://pronom.nationalarchives.gov.uk/fmt/857.xml) (generic NWD signature) and [fmt/860](https://pronom.nationalarchives.gov.uk/fmt/860) (V84 signature). Navisworks API (.NET, needs Navisworks installed). ODA BimNv SDK (commercial; reads NWD, NWC, NWF). |
-| Test files | none yet |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Test files | `version-samples/nwd/lichunk-008/rme_basic_sample_project.nwc`, `rst_advanced_sample_project.nwc` (both NWC, lichunk-008, `navisworks:448`); `version-samples/nwd/lichunk-008/ENGyn-Sample.nwf` (NWF); `version-samples/nwd/skeleton-238/skel_droid_fmt860.nwd` (NWD, header only). Sources and licences in `version-samples/SOURCES.tsv`. No NWD with a review body has been read yet |
+| Last swept | 2026-12-07 against `f9ef23b7` |
 
 ## Versions
 
@@ -20,44 +20,45 @@ How each version is told apart and what changed in its layout. Import/export tic
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| Navisworks generic document (2010 to 2012 era) | Offset 0: `#LcUStream-V1.1 binary double release C lichunk-` then a three-digit number (007 and 008 seen). PRONOM `fmt/857` | First layout in the survey; no per-release change log is public | ⬜ nothing read |
-| Navisworks 2012 (V84) | As above, and within the first 1024 bytes: `#LcUStream-V1.1 binary double release utf8 navisworks:238`. PRONOM changelog gives V84 (21 January 2016) | Release string gains `utf8` and the `navisworks:` number; the lichunk number is the only other marker | ⬜ nothing read |
-| Navisworks 2016 to 2026 | The lichunk number and the `navisworks:NNN` trailer are the only public markers. The exact mapping from release to number is not published. NwcIO says it is tested against 2016 to 2026 files | Not mapped; NwcIO reads these files without a per-release switch | ⬜ nothing read |
+| Navisworks generic document (2010 to 2012 era) | Offset 0: `#LcUStream-V1.1 binary double release C lichunk-` then a three-digit number (008 read on two real NWC files; 007 known from PRONOM only). PRONOM `fmt/857` | First layout in the survey; no per-release change log is public | 🟡 008 read; 007 not read |
+| Navisworks 2012 (V84) | As above, and within the first 1024 bytes: `#LcUStream-V1.1 binary double release utf8 navisworks:238`. PRONOM changelog gives V84 (21 January 2016). Read on a header-only skeleton NWD | Release string gains `utf8` and the `navisworks:` number; the lichunk number is the only other marker | 🟡 header read; body not read |
+| Navisworks 2016 to 2026 | The lichunk number and the `navisworks:NNN` trailer are the only public markers. Two real NWC files carry `utf8 navisworks:448` in section 1 (`lizlib`) with lichunk-008; the file does not state its year, and the release-to-number mapping is not published. NwcIO says it is tested against 2016 to 2026 files | Not mapped; the reader takes the number from the file without a per-release switch | 🟡 448 read on two NWC files; no year mapping |
 | Navisworks 2027 | Not checked. No open project states 2027 coverage | Unknown | ⬜ nothing read |
 
 ## Ledger
 
-Every part of the file, from the outside in. Nothing is read by Rodeo, so every line is ⬜. NwcIO's decoded records are the only ones with a known layout in open code.
+Every part of the file, from the outside in. The reader decodes the container, the header, the NWC geometry and the model tree; the review data and NWF placements are not read.
 
 ### Container and header
 
-Code: none yet.
+Code: `web/src/import/navisworks.ts` (`navisworksSections`, `navisworksDirectory`, `zlibAt`, `parseDirectory`).
 
-- [ ] ⬜ **Text header line** — all — Rodeo: — — `#LcUStream-V1.1 binary double release` at offset 0, then the release string; PRONOM fmt/857 and fmt/860 give the signature bytes
-- [ ] ⬜ **Lichunk number** — generic 007 and 008; 2012 onward — Rodeo: — — three-digit number after `lichunk-`; the only per-release marker known
-- [ ] ⬜ **`utf8` release flag and `navisworks:NNN` trailer** — 2012 (V84) onward — Rodeo: — — found within the first 1024 bytes; NNN is 238 for V84
-- [ ] ⬜ **LcUStream chunk framing** — all — Rodeo: — — the stream is a chunk stream; the chunk header layout (type, size, nesting) is not documented in any source read
-- [ ] ⬜ **File-level summary (model name, units, bounds)** — all — Rodeo: — — not decoded by open readers
+- [x] ✅ **Text header line** — all — Rodeo: reads — `#LcUStream-V1.1 binary double release` at offset 0, then the release string. Checked on the two NWC files, the NWF and the skeleton NWD; a non-Navisworks input is refused with "is not a Navisworks file"
+- [ ] 🟡 **Lichunk number** — generic 007 and 008; 2012 onward — Rodeo: reads — three-digit number after `lichunk-`; 008 read on the two NWC, the NWF and the skeleton NWD samples, 007 not in any file read
+- [ ] 🟡 **`utf8` release flag and `navisworks:NNN` trailer** — 2012 (V84) onward — Rodeo: reads — found within the first 1024 bytes; 448 read on two NWC files, 238 on the skeleton NWD header. No year is mapped to 448
+- [ ] 🟡 **LcUStream chunk framing** — all — Rodeo: reads — the file is a run of sections, each a header then back-to-back zlib streams; section 1 (`utf8 navisworks:448 lizlib`) holds a DbCache directory with seven zero bytes before it and a footer. Cache entries are either one stream (flags 1, zlib, `(0,0)`) or a 4-byte prefix plus chunk streams and a TOC last (`(4,b)`). Every chunk kind seen is logged in the stats; only the kinds in the tree and geometry below are decoded. Stream ends are found from the Adler-32 trailer because the shipped inflate does not return the consumed length
+- [ ] ⬜ **File-level summary (model name, units, bounds)** — all — Rodeo: — — not decoded. The unit is taken from the loader name in the first section-0 stream: a Revit loader (`lcldrevit` or `nwexportrevit`) means feet (304.8 mm). Other loaders give no unit, so the frame is omitted with a warning. Bounds and the model name are not read
 
 ### Geometry (NWC and NWD)
 
-Code: none yet.
+Code: `web/src/import/navisworks.ts` (`geometryRecords`, `parseRecord`, `RecordReader`, `mapVertices`, `placer`, `fragmentsOf`).
 
-- [ ] ⬜ **Triangle strips** — all — Rodeo: — — the main geometry record; NwcIO decodes these (MIT, readable)
-- [ ] ⬜ **Polylines** — all — Rodeo: — — line geometry; NwcIO decodes these
-- [ ] ⬜ **Stored normals** — all — Rodeo: — — per-vertex normals NwcIO decodes with the strips
-- [ ] ⬜ **Point records** — all — Rodeo: — — point geometry; NwcIO does not decode them
-- [ ] ⬜ **Quantised positions** — all — Rodeo: — — vertices stored quantised; NwcIO does not decode them, so such files lose positions there
-- [ ] ⬜ **Transforms (per node)** — all — Rodeo: — — placement of each geometry node in its parent; layout not documented in sources read
-- [ ] ⬜ **Colours and materials on geometry** — all — Rodeo: — — colour and transparency per node; not decoded by NwcIO
+- [ ] 🟡 **Triangle strips (class 94)** — all — Rodeo: reads — into one part per node per colour, placed by the fragment pose. Alternating winding; a negative determinant reverses it. Tokens and MSB-first packed indices read. The count of triangles matches each record's own primitive count on both real NWC files (0 mismatches). The 8-bit normal palette (NWD) is covered only by a synthetic check; no real NWD body has been read
+- [ ] 🟡 **Polylines (class 95)** — all — Rodeo: — — parsed and counted as skipped, not emitted: `MeshFile` has no slot for lines outside `tree.top.lines`
+- [ ] 🟡 **Stored normals** — all — Rodeo: — — decoded with the strips (palette of 16 in NWC, 8 in NWD) but not emitted: `MeshPart` has no normals field
+- [ ] ⬜ **Point records (class 96)** — all — Rodeo: — — not decoded; counted as skipped. NwcIO does not decode them either
+- [ ] ⬜ **Parametric records (classes 104, 105) and text (class 103)** — all — Rodeo: — — not decoded; counted as skipped
+- [ ] ⬜ **Quantised positions** — all — Rodeo: — — vertices stored quantised; refused and counted as a bad record, so such a file loses those positions. NwcIO does not decode them. No sample in the set uses them
+- [ ] 🟡 **Transforms (per node)** — all — Rodeo: reads — fragment poses (classes 14 to 17, including the class-17 basis matrix) place each triangle record. The node transforms (classes 40, 41, 39) are read but not composed into the placement, matching NwcIO's scene, which uses only fragment poses. Whether a moved node is ever wrong is not yet checked
+- [ ] 🟡 **Colours and materials on geometry** — all — Rodeo: reads — diffuse colour (floats 3 to 5) and transparency (float 13) from appearance (class 55) through material (class 54), one part per colour. Textures are not decoded. The shared-nodes material index (`LcOpSharedNodes`) is read as one word, its meaning not confirmed
 
 ### Model tree and properties
 
-Code: none yet.
+Code: `web/src/import/navisworks.ts` (`HierarchyReader`, `ObjectReader`, `expandTree`, `psetsOf`).
 
-- [ ] ⬜ **Node hierarchy (model tree)** — all — Rodeo: — — the tree of models, layers and objects, with names; not decoded by open readers
-- [ ] ⬜ **Object properties and categories** — all — Rodeo: — — property sets per object (for example category and quantity values); not decoded
-- [ ] ⬜ **Source model name and source file link** — NWC — Rodeo: — — a `.nwc` is a cache of one source model (survey); whether the name and path of that source sit inside the file is not stated in sources read
+- [ ] 🟡 **Node hierarchy (model tree)** — all — Rodeo: reads — group (53), leaf (22), partition (32) and username (52) classes give the names and categories of the tree, used as part names, groups (by top level) and tags. Leaf objects are matched to fragments by preorder index
+- [ ] 🟡 **Object properties and categories** — all — Rodeo: reads — property tabs (class 86) are read into `extras.ifc.psets` (the same shape as IFC property sets). The partition roots (`LcOaPartitionProps`) are not fully read: null attribute slots are passed over, so tab values stored there are missing; element IDs and GUIDs are not read
+- [ ] ⬜ **Source model name and source file link** — NWC — Rodeo: — — a `.nwc` is a cache of one source model (survey); the name and path of that source are not located in the partition roots yet
 
 ### Review data (NWD)
 
@@ -67,30 +68,33 @@ Code: none yet.
 - [ ] ⬜ **Markups and comments** — NWD — Rodeo: — — review marks on the model; not decoded
 - [ ] ⬜ **Clash results and clash tests** — NWD — Rodeo: — — review results; the survey names review data but not clash records; not decoded
 - [ ] ⬜ **Selection sets and saved searches** — NWD — Rodeo: — — named selections; not decoded
-- [ ] ⬜ **Animation (timeliner) data** — NWD — Rodeo: — — construction and timeliner tasks; not decoded
+- [ ] ⬜ **Animation (timeliner) data** — NWD — Rodeo: — — construction and timeliner tasks; not decoded. Hyperlinks (class 79) and asset selectors (class 200) are seen in the tree and skipped
 
 ### Federated list (NWF)
 
-Code: none yet.
+Code: `web/src/import/navisworks.ts` (`readNwf`).
 
-- [ ] ⬜ **Model list with paths** — NWF — Rodeo: — — the list of `.nwc` and `.nwd` files the federation shows; paths relative to the `.nwf`; not decoded
+- [ ] 🟡 **Model list with paths** — NWF — Rodeo: reads — `readNwf` returns the model names and paths the federation names, from the one NWF read (`ENGyn-Sample.nwf`). Paths are relative to the `.nwf`; the list is reported, not imported
 - [ ] ⬜ **Per-model placement and visibility** — NWF — Rodeo: — — transform, hidden flag and display options per model; not decoded
 - [ ] ⬜ **Federation selection and search sets** — NWF — Rodeo: — — sets saved in the `.nwf`; not decoded
 
 ## Open questions
 
-- No public spec describes the LcUStream chunk framing or the chunk type numbers. Every decoded record in NwcIO is what the open code shows; the rest is not documented.
-- The release number behind each lichunk value (007, 008) and the `navisworks:238` string is only known for V84; the mapping for 2016 to 2026 is not published.
-- NwcIO does not decode point records or quantised positions. Which files use them, and why, is not stated in the survey.
-- NWF has no open format spec at all; the layout is not known beyond the fact that it lists models.
+- The LcUStream chunk framing is worked out from two NWC files and the directory layout. Chunk kind numbers beyond those in the tree and geometry are logged, not decoded, and no public spec lists them.
+- The release number behind each lichunk value (007, 008) and the `navisworks:` string is only known for V84 (238) and from two files for 448. The mapping for 2016 to 2026 is not published, and the year of the 448 files is not stated in them.
+- NWD bodies are untested: the only NWD in the set is a header-only skeleton, so the NWD geometry path (8-bit normal palette) and any review data are not checked on a real file.
+- Partition roots hold the element IDs, GUIDs and tab values for objects, but null attribute slots are passed over, so some values are missing. Which slots hold them is not yet confirmed.
+- The loader name is the only unit source. Files with other loaders name no unit, so the frame is omitted.
+- NWC files with quantised positions or point records are not in the set, so the layout of those records is unchecked.
+- NWF per-model placements have no open spec; only the model names and paths are read.
 - Clash results: whether they are stored in the NWD or elsewhere is not confirmed by any source read.
 - 2027 is not covered by any open project.
 
 ## Next
 
-1. Read NwcIO's triangle-strip, polyline and stored-normal readers (MIT) and port the logic into a Rodeo reader for NWC geometry; that moves the three geometry lines toward 🟡 and gives the first picture of an NWC file.
-2. Write a read-only header check: report the lichunk number and the `navisworks:NNN` string of a file, so the Versions column can be filled from real files.
-3. Work out the LcUStream chunk framing from NwcIO's chunk reader on a 2016 and a 2026 file, which unlocks the other container and node-tree lines.
-4. Decode the model tree and object properties from the same chunks, so a Navisworks import can name its objects and their categories.
-5. Decode quantised positions and point records: NwcIO skips them, so these need a sample file that uses them and a reading from another reader (ODA BimNv is commercial, so only its output can be compared).
-6. Read the NWF model list and placements (paths and transforms), so a federated set can be opened as a set of imports.
+1. Find a real NWD with a review body (viewpoints, markups or clash results) and read its framing; this tests the 8-bit normal path and the NWD section layout, which are only covered by a synthetic check.
+2. Decode the null attribute slots in the partition roots (`LcOaPartitionProps`) to recover the missing tab values, element IDs and the source model name and path.
+3. Compose the node transforms (classes 40, 41, 39) into the placement on a file where nodes are moved, and check the result against the source model.
+4. Emit the polylines (2,472 in `rme_basic_sample_project.nwc`) as tree lines (`tree.top.lines`, as the CityGML reader does), and the stored normals once `MeshPart` has a normals field (a decision that waits on Cal).
+5. Decode the parametric (104, 105) and text (103) records and the point records (96) from a sample that contains them; the quantised-position records also need such a sample.
+6. Read the NWF per-model placements and visibility, so a federated set can be opened as a set of imports.
