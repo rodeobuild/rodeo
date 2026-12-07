@@ -9,10 +9,11 @@ import type { Affine, GradientStop, NewShape, Pt } from "../core/types.ts";
 import type { DrawnGradient } from "./building.ts";
 import { clipEntities, clipOf } from "./xclip.ts";
 import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
-import { TEXT_ASCENT, TEXT_LINE_HEIGHT } from "../core/geometry.ts";
+import { TEXT_ASCENT } from "../core/geometry.ts";
 import { helveticaWidth } from "../core/helvetica.ts";
 import { paperDashes } from "./dashes.ts";
 import { thickenedFaces } from "./dxfThick.ts";
+import { JohabDecoder, johabChar } from "./dxfJohab.ts";
 
 export { paperDashes };
 import type { MeshView } from "./mesh.ts";
@@ -40,6 +41,8 @@ const DEG = Math.PI / 180;
 const TWO_PI = 2 * Math.PI;
 /** A DXF text height is the cap height, about 0.72 of the em that openvwx stores as text size (see export/dxf.ts). */
 const CAP_HEIGHT = 0.72;
+/** AutoCAD's 3-on-5 line spacing: a baseline-to-baseline pitch of 5/3 of the cap height at line spacing factor 1 (group 44). */
+const LEADING = 5 / 3;
 /** Most dashes one hatch's pattern may be cut into; a denser one is skipped. */
 /** Most faces the meshes of one drawing may hold; a mesh that would pass it is skipped. */
 const BLACK = 0x000000;
@@ -598,11 +601,14 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
 /** How much of a file's start is searched for its header's $DWGCODEPAGE. */
 const HEADER_SCAN = 64 * 1024;
 
+/** The label dxfCodePage gives Johab (ANSI_1361), which TextDecoder does not know: dxfTextDecoder reads it. */
+export const JOHAB = "johab";
+
 /**
- * The TextDecoder encoding a DXF file's text is in when its bytes are not UTF-8: the code page its
- * $DWGCODEPAGE names in the header at the start of `head` (ANSI_932 is Shift-JIS, ANSI_936 GBK, ANSI_949
- * EUC-KR, ANSI_950 Big5, ANSI_1251 windows-1251 and so on). Null when the file names none, or one
- * TextDecoder does not know (ANSI_1361 Johab, the DOS pages), and the caller then takes windows-1252.
+ * The encoding a DXF file's text is in when its bytes are not UTF-8: the code page its $DWGCODEPAGE names in the
+ * header at the start of `head` (ANSI_932 is Shift-JIS, ANSI_936 GBK, ANSI_949 EUC-KR, ANSI_950 Big5, ANSI_1251
+ * windows-1251 and so on, and ANSI_1361 is JOHAB). Null when the file names none, or one neither TextDecoder nor
+ * dxfJohab knows (the DOS pages), and the caller then takes windows-1252.
  */
 export function dxfCodePage(head: Uint8Array): string | null {
   const text = new TextDecoder("windows-1252").decode(head.subarray(0, HEADER_SCAN));
@@ -610,13 +616,22 @@ export function dxfCodePage(head: Uint8Array): string | null {
   return m ? (CODE_PAGES[m[1].toUpperCase()] ?? null) : null;
 }
 
-/** AutoCAD's $DWGCODEPAGE names as the TextDecoder labels that read them. */
+/**
+ * A decoder for text in an encoding dxfCodePage named: a TextDecoder, or Johab's own stream (JOHAB). Both take
+ * decode(bytes, { stream }) the same way, so a file read a piece at a time reads the same.
+ */
+export function dxfTextDecoder(encoding: string, fatal = false): { decode(input?: Uint8Array, options?: { stream?: boolean }): string } {
+  return encoding === JOHAB ? new JohabDecoder() : new TextDecoder(encoding, fatal ? { fatal: true } : undefined);
+}
+
+/** AutoCAD's $DWGCODEPAGE names as the TextDecoder labels that read them (ANSI_1361 as JOHAB). */
 const CODE_PAGES: Readonly<Record<string, string>> = {
   ANSI_874: "windows-874",
   ANSI_932: "shift_jis",
   ANSI_936: "gbk",
   ANSI_949: "euc-kr",
   ANSI_950: "big5",
+  ANSI_1361: JOHAB,
   ANSI_1250: "windows-1250",
   ANSI_1251: "windows-1251",
   ANSI_1252: "windows-1252",
@@ -979,7 +994,7 @@ function textOf(bytes: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    return new TextDecoder(dxfCodePage(bytes) ?? "windows-1252").decode(bytes);
+    return dxfTextDecoder(dxfCodePage(bytes) ?? "windows-1252").decode(bytes);
   }
 }
 
@@ -1012,7 +1027,7 @@ function binaryPairs(bytes: Uint8Array): Pair[] {
   // the same rules as ezdxf's binary tagger: AC1021 on is UTF-8, else the header's code page
   // a file before AC1021 with no code page named is Windows-1252, as the ASCII reader takes it
   const page = version >= "AC1021" ? null : binaryVar(bytes, "$DWGCODEPAGE");
-  const decoder = new TextDecoder(version >= "AC1021" ? "utf-8" : (page ? CODE_PAGES[page.toUpperCase()] : undefined) ?? "windows-1252");
+  const decoder = dxfTextDecoder(version >= "AC1021" ? "utf-8" : (page ? CODE_PAGES[page.toUpperCase()] : undefined) ?? "windows-1252");
   const r12 = version <= "AC1009";
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const pairs: Pair[] = [];
@@ -2701,8 +2716,13 @@ function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
   // the attachment's row: the block's top lies at the anchor (top row), half a block above it (middle) or a block above it (bottom)
   const ownSize = face && face.height > 0 ? face.height : numOf(e, 40);
   const lineSizes = lines.map((line) => (line.length > 0 ? Math.max(...line.map(sizeOf)) : ownSize));
-  // sizes here are cap heights (DXF's), and a line's pitch and a run's width go by the em, which is CAP_HEIGHT larger
-  const block = lineSizes.reduce((sum, s) => sum + (TEXT_LINE_HEIGHT * s) / CAP_HEIGHT, 0);
+  // line pitch: group 44's factor of AutoCAD's 3-on-5 spacing, 5/3 of the cap height (ezdxf's leading()). Group 73 is 2 for
+  // exact spacing (the pitch is the MTEXT's own height's, taller runs do not open it) and 1 for at least (a taller run on a
+  // line opens it, the pitch never drops below the MTEXT's own height). Sizes are cap heights, the DXF's, as the pitch is.
+  const factor = Math.min(4, Math.max(0.25, numOf(e, 44, 1) || 1));
+  const exact = numOf(e, 73, 1) === 2;
+  const pitch = (k: number): number => LEADING * factor * (exact ? ownSize : Math.max(ownSize, lineSizes[k]));
+  const block = lineSizes.reduce((sum, _s, k) => sum + pitch(k), 0);
   let up = attach <= 3 ? 0 : attach <= 6 ? block / 2 : block;
   // the text's own x axis and the axis above it, in the entity's frame
   const u = { x: Math.cos(rotation * DEG), y: Math.sin(rotation * DEG) };
@@ -2722,7 +2742,7 @@ function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
       }
       along += widths[j];
     });
-    up -= (TEXT_LINE_HEIGHT * lineSizes[k]) / CAP_HEIGHT;
+    up -= pitch(k);
   });
 }
 
@@ -2879,16 +2899,16 @@ function textCodes(raw: string): string {
 
 /**
  * The escapes of text before 2007: \U+XXXX is a character by its code point, and \M+nXXXX a double-byte
- * character of the code page n names (1 Shift-JIS, 2 Big5, 3 Korean Wansung, 5 GB 2312; 4 Johab has no
- * decoder here, so it stays as typed). Groups: 1 the code page digit, 2 the double-byte code, 3 the code point.
+ * character of the code page n names (1 Shift-JIS, 2 Big5, 3 Korean Wansung, 4 Johab, 5 GB 2312). Groups: 1 the
+ * code page digit, 2 the double-byte code, 3 the code point.
  */
 const ESCAPE = /\\(?:M\+([1-5])([0-9A-Fa-f]{4})|U\+([0-9A-Fa-f]{4,8}))/g;
 /** The same escapes at the position lastIndex is set to (MTEXT reads them among its codes). */
 const ESCAPE_AT = /(?:M\+([1-5])([0-9A-Fa-f]{4})|U\+([0-9A-Fa-f]{4,8}))/y;
 
-/** The character a multibyte escape names, or null when the code page has no decoder here (Johab: only its Hangul syllables). */
+/** The character a multibyte escape names, or null when the code page has no decoder here or the code names none. */
 function multibyteChar(page: string, code: string): string | null {
-  if (page === "4") return johabHangul(parseInt(code, 16));
+  if (page === "4") return johabChar(parseInt(code.slice(0, 2), 16), parseInt(code.slice(2), 16));
   const label = MULTIBYTE_PAGES[page];
   if (!label) return null;
   let decoder = decoders.get(label);
@@ -2913,27 +2933,6 @@ function codePointEscape(hex: string): string {
   const value = parseInt(hex, 16);
   if (hex.length > 4 && value > 0xffff && value <= 0x10ffff) return String.fromCodePoint(value);
   return String.fromCharCode(parseInt(hex.slice(0, 4), 16)) + hex.slice(4);
-}
-
-/**
- * Johab's 5-bit codes for the initial consonants (19), the medial vowels (21) and the final consonants (28, where 1 is
- * none), in the order of the Hangul syllables. A syllable's 2-byte code is 0x8000 with these three fields. Checked
- * against the Python johab codec on all 11,172 syllables.
- */
-const JOHAB_CHO = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
-const JOHAB_JUNG = [3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 18, 19, 20, 21, 22, 23, 26, 27, 28, 29];
-const JOHAB_JONG = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
-
-/**
- * The Hangul syllable a 2-byte Johab code names, or null when it is a jamo, a symbol or a hanja: those need Johab's
- * tables, which are not here, so such an escape stays as typed.
- */
-function johabHangul(code: number): string | null {
-  if ((code & 0x8000) === 0) return null;
-  const c = JOHAB_CHO.indexOf((code >> 10) & 31);
-  const v = JOHAB_JUNG.indexOf((code >> 5) & 31);
-  const f = JOHAB_JONG.indexOf(code & 31);
-  return c < 0 || v < 0 || f < 0 ? null : String.fromCharCode(0xac00 + (c * 21 + v) * 28 + f);
 }
 
 /** \U+XXXX and \M+nXXXX escapes as the characters they name; one that names none is left as typed. */

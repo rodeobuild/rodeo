@@ -1,7 +1,7 @@
 // File access: File System Access API when available, otherwise <input> and
 // download fallbacks. Also installs window-wide drag and drop.
 
-import { dxfCodePage, isBinaryDxf } from "../import/dxf.ts";
+import { dxfCodePage, dxfTextDecoder, isBinaryDxf } from "../import/dxf.ts";
 import { h } from "./dom.ts";
 import { shell, type Shell, type ShellFile, type ShellFilter } from "../platform/shell.ts";
 import { asHandle, fileFor, picked, ShellHandle, shellFilters } from "./shellFiles.ts";
@@ -250,7 +250,7 @@ export async function readDxfText(file: Blob): Promise<string[]> {
 }
 
 async function decodeDxfPieces(file: Blob, encoding: string): Promise<string[]> {
-  const decoder = new TextDecoder(encoding, encoding === "utf-8" ? { fatal: true } : undefined);
+  const decoder = dxfTextDecoder(encoding, encoding === "utf-8");
   const pieces: string[] = [];
   for (let at = 0; at < file.size; at += DXF_PIECE) {
     const bytes = new Uint8Array(await file.slice(at, at + DXF_PIECE).arrayBuffer());

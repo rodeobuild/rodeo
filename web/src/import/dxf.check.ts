@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Pt } from "../core/types.ts";
-import { dxfCodePage, dxfFontFamily, dxfHeaderVariables, dxfPlacements, isBinaryDxf, parseDxf, type DxfDrawing, type DxfEntity, type DxfShape } from "./dxf.ts";
+import { dxfCodePage, dxfFontFamily, dxfHeaderVariables, dxfPlacements, dxfTextDecoder, isBinaryDxf, parseDxf, type DxfDrawing, type DxfEntity, type DxfShape } from "./dxf.ts";
 import { earClip } from "./dxfThick.ts";
 
 let failures = 0;
@@ -134,7 +134,7 @@ function zOf(s: DxfShape): unknown {
   check(texts[0] === "日本", `the TEXT reads as 日本 in its code page (${JSON.stringify(texts[0])})`);
   check(texts[1] === "été", `\\U+ escapes still read in the same file (${JSON.stringify(texts[1])})`);
   check(dxfCodePage(Buffer.from(dxf(header("AC1009")), "latin1")) === null, "a file with no $DWGCODEPAGE names no code page");
-  check(dxfCodePage(Buffer.from(dxf(header("AC1015", "ANSI_1361")), "latin1")) === null, "a code page TextDecoder does not know (ANSI_1361) names none");
+  check(dxfCodePage(Buffer.from(dxf(header("AC1015", "ANSI_1361")), "latin1")) === "johab", "ANSI_1361 is Johab, which dxfJohab reads (not a TextDecoder label)");
   check(dxfCodePage(Buffer.from(dxf(header("AC1015", "ANSI_1251")), "latin1")) === "windows-1251", "ANSI_1251 is windows-1251");
   check(dxfCodePage(Buffer.from(dxf(header("AC1015", "ANSI_936")), "latin1")) === "gbk", "ANSI_936 is GBK");
 }
@@ -964,7 +964,7 @@ if (samples) {
         text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       } catch {
         codepage = dxfCodePage(bytes.subarray(0, 64 * 1024)) ?? "windows-1252";
-        text = new TextDecoder(codepage).decode(bytes);
+        text = dxfTextDecoder(codepage).decode(bytes);
       }
     }
     const marker = /\$ACADVER\r?\n\s*1\r?\n\s*(\S+)/.exec(text.slice(0, 200000));
@@ -1254,6 +1254,56 @@ check(dxfFontFamily("Arial Unicode MS") === "Arial Unicode MS" && dxfFontFamily(
   check(x?.APP_B.length === 5 && x.APP_B[1].code === 1010 && x.APP_B[1].value === "1.5", "a point (1010) and a real (1040) are kept as their code and value");
   check(parseDxf(drawingOf([[0, "LINE"], [8, "0"], [10, "0"], [20, "0"], [11, "1"], [21, "0"]])).entities[0].xdata === undefined,
     "an entity with no XDATA has no xdata field");
+}
+
+// ---- Johab (ANSI_1361): a whole file in Johab, and \M+4 escapes ------------------------------------------
+
+{
+  // the bytes of Johab text are typed as hex, and the file is built as latin1 text, one character a byte, as the
+  // reader gets a file's bytes: TEXT 한국어 and MTEXT 漢字 (raw Johab), a TEXT with \M+4 escapes, and a jamo, euro and hanja
+  const johab = (hex: string): string => Buffer.from(hex, "hex").toString("latin1");
+  const body = dxf([
+    ...header("AC1015", "ANSI_1361"),
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "TEXT"], [8, "0"], [10, "0"], [20, "0"], [40, "2.5"], [1, johab("d0658a82b4e1")],
+    [0, "MTEXT"], [8, "0"], [10, "0"], [20, "10"], [40, "2.5"], [1, johab("f7d3f1ae") + "\\P" + johab("88418461d041")],
+    [0, "TEXT"], [8, "0"], [10, "0"], [20, "20"], [40, "2.5"], [1, "\\M+4D065\\M+4E0F0 \\M+4D9E6\\M+4DAA1"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]);
+  const bytes = Buffer.from(body, "latin1");
+  const label = dxfCodePage(bytes);
+  check(label === "johab", `an ANSI_1361 file names Johab (${label})`);
+  const text = dxfTextDecoder(label ?? "windows-1252").decode(bytes);
+  const texts = parseDxf(text).entities.map((e) => (e.shape.kind === "text" ? e.shape.text : ""));
+  check(texts[0] === "한국어", `a Johab TEXT reads through the code page (${JSON.stringify(texts[0])})`);
+  check(texts[1] === "漢字\nㄱㅏㅎ", `a Johab MTEXT reads with its \\P line, hanja and jamo (${JSON.stringify(texts[1])})`);
+  check(texts[2] === "한\u6106 €\\M+4DAA1", `\\M+4 reads Johab syllables, hanja and symbols, and a jamo row stays as typed (${JSON.stringify(texts[2])})`);
+}
+
+// ---- MTEXT line pitch: group 44 (line spacing factor) and 73 (1 at least, 2 exact) -----------------------------
+
+{
+  // a split MTEXT (its first line in colour 1, so it is split into runs) of two lines, cap height 2.5. The pitch between the
+  // two lines' baselines is 5/3 of the cap height times the factor (ezdxf's leading()): 4.1667 at factor 1, 2.0833 at 0.5.
+  // The old 1.14-em pitch would have been 3.9583 here.
+  const pitchOf = (factor: string, style: string): number => {
+    const d = parseDxf(drawingOf([
+      [0, "MTEXT"], [8, "0"], [10, "0"], [20, "10"], [40, "2.5"], [44, factor], [73, style], [1, "{\\C1;A}\\PB"],
+    ]));
+    const at = d.entities.filter((e) => e.shape.kind === "text").map((e) => (e.shape.kind === "text" ? e.shape.at.y : 0));
+    return at.length === 2 ? at[0] - at[1] : NaN;
+  };
+  check(near(pitchOf("1", "1"), (5 / 3) * 2.5), `an MTEXT's line pitch is 5/3 of its cap height at factor 1 (${pitchOf("1", "1").toFixed(4)})`);
+  check(near(pitchOf("0.5", "1"), (5 / 3) * 2.5 * 0.5), `group 44 scales the pitch: factor 0.5 gives half (${pitchOf("0.5", "1").toFixed(4)})`);
+  check(near(pitchOf("2", "2"), (5 / 3) * 2.5 * 2), `exact spacing (73 = 2) at factor 2 gives twice the pitch (${pitchOf("2", "2").toFixed(4)})`);
+  // at least (73 = 1): a line with a taller run (\H5, cap height 5) opens its pitch to 5/3 of 5
+  const taller = parseDxf(drawingOf([
+    [0, "MTEXT"], [8, "0"], [10, "0"], [20, "10"], [40, "2.5"], [73, "1"], [1, "{\\C1;\\H5;A}\\PB"],
+  ])).entities.filter((e) => e.shape.kind === "text").map((e) => (e.shape.kind === "text" ? e.shape.at.y : 0));
+  // each run's baseline sits a font ascent (0.92 em, em = cap / 0.72) below its line's top, so the difference between the two
+  // runs' baselines is the pitch (5/3 of the taller line's cap, 5) less the ascent gained by the shorter second line
+  const expected = (5 / 3) * 5 + (0.92 * (2.5 - 5)) / 0.72;
+  check(taller.length === 2 && near(taller[0] - taller[1], expected), `at least (73 = 1): a taller run on a line opens its pitch (${(taller[0] - taller[1]).toFixed(4)}, ${expected.toFixed(4)})`);
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

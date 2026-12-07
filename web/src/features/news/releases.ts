@@ -62,6 +62,7 @@ export const RELEASES: readonly Release[] = [
 - FBX 6.1 files open, and FBX models bring their embedded textures, see-through materials, hidden objects and NURBS surfaces; USDZ packages bring their textures and see-through materials, and USD files their selected variants, first animation frame and references inside the package.
 - glTF models come in with their morph targets' shapes, and meshopt-compressed normals and rotations; a glTF's cameras become saved views.
 - DXF and DWG polylines that taper come in as filled shapes, and multiline text that changes colour or size part way comes in run by run.
+- Korean DXF text in the Johab code page comes in as written, symbols and hanja included, and DXF text with colour or size changes keeps AutoCAD's line spacing.
 - STEP and IGES colours come in as the file gives them; they came in darker before.
 - Export Collada keeps textures, and Collada 1.5.0 files from Khronos' test suite open.
 - IFC elements show their materials, wall and slab layers and classification codes in Object Info, and IFC 2x files open.

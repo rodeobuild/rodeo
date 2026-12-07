@@ -10,7 +10,7 @@ import { blankDrawing } from "../core/blank.ts";
 import { bytesSource } from "../core/container.ts";
 import { type EditSession, openVwx } from "../core/index.ts";
 import { isCompoundFile } from "../import/cfb.ts";
-import { dxfCodePage, type DxfDrawing, isBinaryDxf, parseDxf } from "../import/dxf.ts";
+import { dxfCodePage, dxfTextDecoder, type DxfDrawing, isBinaryDxf, parseDxf } from "../import/dxf.ts";
 import { parseDwg } from "../import/dwg.ts";
 import { parseDgn } from "../import/dgn.ts";
 import { isDgnV8, readDgnV8 } from "../import/dgnV8.ts";
@@ -470,7 +470,7 @@ function isUtf8(bytes: Uint8Array): boolean {
 
 /** The bytes decoded a slice at a time, in one encoding. */
 function* decodePieces(bytes: Uint8Array, encoding: string): Generator<string> {
-  const decoder = new TextDecoder(encoding, encoding === "utf-8" ? { fatal: true } : undefined);
+  const decoder = dxfTextDecoder(encoding, encoding === "utf-8");
   const SLICE = 8 * 1024 * 1024;
   for (let at = 0; at < bytes.length; at += SLICE) yield decoder.decode(bytes.subarray(at, at + SLICE), { stream: true });
   yield decoder.decode();
