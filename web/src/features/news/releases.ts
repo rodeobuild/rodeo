@@ -68,6 +68,7 @@ export const RELEASES: readonly Release[] = [
 - IFC export writes types for walls, slabs, doors, windows, columns and beams, and quantities for slabs, columns, beams, doors and windows, so BIM tools list and measure them.
 - Rhino files keep their draw order and print colours, and their objects' user text shows in Object Info.
 - DXF and DWG layouts come in as sheets, with their title blocks and their viewports onto the model at their scale.
+- IFC grids come in on their own class with their labels at both ends, and IFC annotations bring their texts and filled areas, each on a class named for its type; space boundaries and wall connections show in Object Info.
 - Export Worksheet keeps codes such as 007 as text in Excel, DIF and SYLK files, where before the leading zero was dropped, and a damaged .rodeo file is refused with the name of the part that is damaged.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.

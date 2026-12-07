@@ -436,7 +436,7 @@ ${box.lines}#101=IFCSPACE('GSP',$,'Room A',$,$,#100,#${box.shape},$,.ELEMENT.,$,
 #138=IFCGRIDAXIS('B',#137,.T.);
 #139=IFCGRID('GG',$,'Test grid',$,$,#123,$,(#133,#138),$,$,$);`;
     const m = readScene(sceneText(body));
-    const lines = (m.shapes ?? []).filter((s) => s.shape.kind === "polyline" && s.tag === "IfcGridAxis");
+    const lines = (m.shapes ?? []).filter((s) => s.shape.kind === "polyline" && s.tag === "IfcGrid");
     const first = lines[0]?.shape;
     const pts = first?.kind === "polyline" ? first.points : [];
     check(lines.length === 2, `a grid draws its two axes (${lines.length})`);
@@ -445,7 +445,7 @@ ${box.lines}#101=IFCSPACE('GSP',$,'Room A',$,$,#100,#${box.shape},$,.ELEMENT.,$,
     const bp = b?.kind === "polyline" ? b.points : [];
     check(bp.length === 2 && bp[0].x === 1100 && bp[0].y === 1000 && bp[1].y === 3000, `the untrimmed axis B is clipped to the grid's finite extent (${JSON.stringify(bp)})`);
     const tags = (m.shapes ?? []).filter((s) => s.shape.kind === "text").map((s) => (s.shape.kind === "text" ? s.shape.text : ""));
-    check(tags.sort().join(",") === "A,B", `each axis carries its tag (${tags.join(",")})`);
+    check(tags.sort().join(",") === "A,A,B,B", `each axis carries its tag at both ends, on the IfcGrid class (${tags.join(",")})`);
   }
 
   // annotation curves: a trimmed circle (a quarter), a trimmed line and a polyline, in the annotation's placement
@@ -478,6 +478,81 @@ ${box.lines}#101=IFCSPACE('GSP',$,'Room A',$,$,#100,#${box.shape},$,.ELEMENT.,$,
     const lp = line2?.kind === "polyline" ? line2.points : [];
     check(lp.length === 2 && lp[0].x === 5000 && lp[0].y === 3000 && lp[1].x === 7000, `a line trimmed to 0..2000 mm runs from (5000, 3000) to (7000, 3000) (${JSON.stringify(lp)})`);
     check(ann.every((s) => s.group === "Ground"), "each annotation line is grouped under the storey that holds its annotation");
+  }
+
+  // annotations with text, fills and an ObjectType; space boundaries and path connections as data; products with no shape
+  {
+    const wallB = boxShape(200, 3000, 300, 2000);
+    const wallC = boxShape(300, 3000, 300, 2000);
+    const room = boxShape(400, 3000, 300, 2000);
+    const m = readScene(sceneText(`#103=IFCLOCALPLACEMENT(#9,#6);
+${wallB.lines}#104=IFCWALL('GWB',$,'Wall B',$,$,#103,#${wallB.shape},$,$);
+${wallC.lines}#111=IFCWALL('GWC',$,'Wall C',$,$,#103,#${wallC.shape},$,$);
+${room.lines}#106=IFCSPACE('GSP',$,'Room B',$,$,#103,#${room.shape},$,.ELEMENT.,.SPACE.,$);
+#107=IFCRELSPACEBOUNDARY('GSB',$,$,$,#106,#104,$,.PHYSICAL.,.INTERNAL.);
+#108=IFCRELSPACEBOUNDARY('GSV',$,$,$,#106,$,$,.VIRTUAL.,.INTERNAL.);
+#110=IFCRELCONNECTSPATHELEMENTS('GPC',$,$,$,$,#104,#111,$,$,$,$);
+#120=IFCROOF('GRF',$,'Roof A',$,$,#103,$,$,.FLAT_ROOF.);
+#121=IFCVIRTUALELEMENT('GVE',$,'Virtual A',$,$,#103,$,$);
+#122=IFCROOF('GRG',$,'Roof B',$,$,#103,$,$,.FLAT_ROOF.);
+#123=IFCRELAGGREGATES('GRA',$,$,$,#122,(#111));
+#130=IFCTEXTLITERAL('Note text',#133,.LEFT.);
+#133=IFCAXIS2PLACEMENT2D(#134,#135);
+#134=IFCCARTESIANPOINT((2000.,1000.));
+#135=IFCDIRECTION((0.,1.));
+#136=IFCPLANAREXTENT(200.,300.);
+#137=IFCTEXTLITERALWITHEXTENT('Note text',#133,.LEFT.,#136,'bottom-left');
+#138=IFCPOLYLINE((#139,#140,#141));
+#139=IFCCARTESIANPOINT((3000.,0.));
+#140=IFCCARTESIANPOINT((4000.,0.));
+#141=IFCCARTESIANPOINT((4000.,1000.));
+#142=IFCANNOTATIONFILLAREA(#138,$);
+#143=IFCCOLOURRGB($,1.,0.,0.);
+#144=IFCFILLAREASTYLE('Red fill',(#143),.T.);
+#145=IFCPRESENTATIONSTYLEASSIGNMENT((#144));
+#146=IFCSTYLEDITEM(#142,(#145),$);
+#147=IFCPOLYLINE((#148,#149,#150,#151));
+#148=IFCCARTESIANPOINT((0.,3000.));
+#149=IFCCARTESIANPOINT((1000.,3000.));
+#150=IFCCARTESIANPOINT((1000.,4000.));
+#151=IFCCARTESIANPOINT((0.,4000.));
+#152=IFCPOLYLINE((#153,#154,#155));
+#153=IFCCARTESIANPOINT((100.,3100.));
+#154=IFCCARTESIANPOINT((900.,3100.));
+#155=IFCCARTESIANPOINT((500.,3900.));
+#156=IFCANNOTATIONFILLAREA(#147,(#152));
+#157=IFCSHAPEREPRESENTATION(#7,'Annotation','Annotation2D',(#137,#142,#156));
+#158=IFCPRODUCTDEFINITIONSHAPE($,$,(#157));
+#159=IFCANNOTATION('GAN2',$,'Note two',$,'Callout',#9,#158);
+#160=IFCRELCONTAINEDINSPATIALSTRUCTURE('GCAN',$,$,$,(#159),#12);`));
+    // annotations: the class is the ObjectType, the text is placed at its origin with the placement's angle and the extent's height
+    const texts = (m.shapes ?? []).filter((s) => s.shape.kind === "text" && s.tag === "Callout");
+    const t0 = texts[0]?.shape;
+    check(texts.length === 1 && t0?.kind === "text" && t0.text === "Note text" && near(t0.at.x, 2000) && near(t0.at.y, 1000) && t0.kind === "text" && near(t0.height, 300) && t0.angle !== undefined && near(t0.angle, 90), `an annotation's text comes in on its ObjectType's class, at (2000, 1000), turned 90 degrees, 300 mm high (${texts.length} text)`);
+    const fills = (m.shapes ?? []).filter((s) => s.tag === "Callout" && s.shape.kind === "polyline" && s.shape.closed);
+    const f0 = fills[0];
+    check(fills.length === 2 && f0?.fill?.r === 1 && f0?.fill?.g === 0 && f0?.fill?.b === 0 && f0?.shape.kind === "polyline" && f0.shape.points.length === 3, `an annotation fill area is a filled closed shape in its style's red (${fills.length} shapes, fill ${JSON.stringify(f0?.fill)})`);
+    check(fills[1]?.fill !== undefined && fills[1]?.fill !== null, "a fill with no style of its own takes the default grey");
+    check((m.warnings ?? []).some((w) => /inner boundaries drawn as outlines/.test(w)), `a fill with inner boundaries is said so in the warnings (${JSON.stringify(m.warnings ?? [])})`);
+    const outlines = (m.shapes ?? []).filter((s) => s.tag === "Callout" && s.shape.kind === "polyline" && !s.shape.closed);
+    check(outlines.length === 1, "a hole of a fill is drawn as an outline (1 open line)");
+
+    // space boundaries and path connections: Object Info data on the space and the elements, nothing drawn for them
+    const part = (name: string) => m.parts.find((p) => p.name === name);
+    const info = (name: string): IfcExtras | undefined => (part(name)?.extras as { ifc?: IfcExtras } | undefined)?.ifc;
+    const sb = info("Room B")?.psets["Space boundaries"] ?? [];
+    check(sb.length === 1 && sb[0].value === "Wall B (physical)", `a space lists its physical boundary by the element it bounds, and its virtual boundary with no element is left out (${JSON.stringify(sb)})`);
+    const wb = info("Wall B")?.psets["Space boundaries"] ?? [];
+    check(wb.length === 1 && wb[0].value === "Room B (physical)", `a wall lists the space its boundary bounds (${JSON.stringify(wb)})`);
+    const pcB = info("Wall B")?.psets["Path connections"] ?? [];
+    const pcC = info("Wall C")?.psets["Path connections"] ?? [];
+    check(pcB.length === 1 && pcB[0].value === "Wall C" && pcC.length === 1 && pcC[0].value === "Wall B", "a path connection is listed on both elements by the element on the other end");
+    check((m.shapes ?? []).every((s) => s.tag !== "IfcRelSpaceBoundary" && s.tag !== "IfcRelConnectsPathElements"), "space boundaries and path connections are not drawn");
+
+    // products with no shape of their own are counted by class, so the import says why they are not there
+    check(m.skipped["IfcRoof with no shape"] === 1 && m.skipped["IfcVirtualElement with no shape"] === 1, `a roof and a virtual element with no representation and no parts are counted by class (${JSON.stringify(m.skipped)})`);
+    check(m.parts.some((p) => p.name === "Wall C"), "a roof whose part (Wall C) carries its shape is drawn by it, not counted (Roof B; Roof A, with no parts, is the one roof counted)");
+    check(m.skipped["IfcTextLiteral with no text or placement"] === undefined, "a text with its placement is not counted as left out");
   }
 
   // ---- surface features, a terrain, alignments, and a line web-ifc can't construct -----------

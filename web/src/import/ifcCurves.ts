@@ -80,6 +80,75 @@ export function composeFrames(a: Frame, b: Frame): Frame {
 export interface Measures {
   mmPerLength: number;
   radPerAngle: number;
+  /**
+   * an IfcIndexedPolyCurve's segments, read from the file's text (web-ifc can't construct an IfcLineIndex or an
+   * IfcArcIndex, so it gives them as nulls): asked only for a curve whose Segments are there. Null when they can't be read,
+   * and the points are then drawn in their list's order
+   */
+  segmentsOf?: (id: number) => IndexedSegment[] | null;
+}
+
+/** A segment of an IfcIndexedPolyCurve: a run of lines through its points, or an arc through three; 1-based point indices. */
+export interface IndexedSegment {
+  kind: "line" | "arc";
+  index: number[];
+}
+
+/** The segments an IfcIndexedPolyCurve's Segments attribute holds, from its STEP text (`(IFCLINEINDEX((1,2)),IFCARCINDEX((2,3,4)))`). */
+export function parseIndexedSegments(text: string): IndexedSegment[] | null {
+  const out: IndexedSegment[] = [];
+  const re = /IFC(LINE|ARC)INDEX\s*\(\s*\(([^()]*)\)\s*\)/gi;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const index = m[2].split(",").map((v) => Number(v.trim()));
+    if (index.some((v) => !Number.isInteger(v) || v < 1)) return null;
+    const kind = m[1].toUpperCase() === "ARC" ? "arc" : "line";
+    if ((kind === "arc" && index.length !== 3) || (kind === "line" && index.length < 2)) return null;
+    out.push({ kind, index });
+  }
+  return out.length ? out : null;
+}
+
+/**
+ * The points of the circular arc from `a` through `b` to `c` (in their plane), from `a` to `c`; three points in a line
+ * give the straight run from `a` to `c`.
+ */
+export function arcThrough(a: number[], b: number[], c: number[]): number[][] {
+  const sub = (p: number[], q: number[]): number[] => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+  const cross = (p: number[], q: number[]): number[] => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+  const len = (p: number[]): number => Math.hypot(p[0], p[1], p[2]);
+  const u = sub(b, a);
+  const v = sub(c, a);
+  const w = cross(u, v);
+  const lu = len(u);
+  if (lu < 1e-9 || len(w) < 1e-9 * lu * Math.max(len(v), 1e-9)) return [a, c];
+  // the plane's axes: e1 along a to b, e2 square to it in the plane, towards c
+  const e1 = u.map((x) => x / lu);
+  const n = cross(w, u);
+  const e2 = n.map((x) => x / len(n));
+  const cx = dot(v, e1);
+  const cy = dot(v, e2);
+  // the centre in the plane's coordinates (a at the origin, b at (lu, 0), c at (cx, cy))
+  const ox = lu / 2;
+  const oy = (cx * cx + cy * cy - cx * lu) / (2 * cy);
+  const r = Math.hypot(ox, oy);
+  const angle = (x: number, y: number): number => Math.atan2(y - oy, x - ox);
+  const ta = angle(0, 0);
+  const tb = angle(lu, 0);
+  const tc = angle(cx, cy);
+  const turn = (t: number): number => ((t % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  // anticlockwise from a to c when b lies on that way round, else clockwise
+  const ccw = turn(tc - ta);
+  const sweep = turn(tb - ta) <= ccw ? ccw : ccw - 2 * Math.PI;
+  const steps = Math.max(4, Math.ceil((Math.abs(sweep) / (2 * Math.PI)) * 96));
+  const out: number[][] = [];
+  for (let k = 0; k <= steps; k++) {
+    const t = ta + (sweep * k) / steps;
+    const x = ox + r * Math.cos(t);
+    const y = oy + r * Math.sin(t);
+    out.push([a[0] + x * e1[0] + y * e2[0], a[1] + x * e1[1] + y * e2[1], a[2] + x * e1[2] + y * e2[2]]);
+  }
+  out[out.length - 1] = c;
+  return out;
 }
 
 /** A model's placements and curves, read with the file's units. */
@@ -94,7 +163,14 @@ export interface CurveReader {
 
 /** The curve reader of a model. Each placement is read once, however many curves share it. */
 export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReader {
-  const line = (id: number): Line => api.GetLine(model, id) as Line;
+  // a line web-ifc can't construct (a form it has no class for) reads as no attributes, so its curve gives nothing and is counted
+  const line = (id: number): Line => {
+    try {
+      return api.GetLine(model, id) as Line;
+    } catch {
+      return {};
+    }
+  };
   const typeOf = (id: number): string => api.GetNameFromTypeCode(api.GetLineType(model, id)).toUpperCase();
   const skipped: Record<string, number> = {};
   const none = (why: string): Curve[] => {
@@ -159,19 +235,40 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
     return out;
   }
 
-  /** the points of a circle of `radius` in its frame, from `start` round through `sweep` radians */
-  function circlePoints(f: Frame, radius: number, start: number, sweep: number): number[][] {
+  /**
+   * the points of a circle (or an ellipse, when `ry` differs) of radii `rx` and `ry` in its frame, from `start` round through
+   * `sweep` radians; the angle is the parametric one, as IFC's trims and an ellipse's parameter give it
+   */
+  function circlePoints(f: Frame, rx: number, start: number, sweep: number, ry: number = rx): number[][] {
     const steps = Math.max(8, Math.ceil((Math.abs(sweep) / (2 * Math.PI)) * 96));
     const pts: number[][] = [];
     for (let k = 0; k <= steps; k++) {
       const a = start + (sweep * k) / steps;
-      pts.push(applyFrame(f, [radius * Math.cos(a), radius * Math.sin(a), 0]));
+      pts.push(applyFrame(f, [rx * Math.cos(a), ry * Math.sin(a), 0]));
     }
     return pts;
   }
 
-  /** a trim of a circle as an angle: a point's angle about the centre, or a parameter in the file's plane-angle unit */
-  function trimAngle(list: unknown, f: Frame): number | null {
+  /**
+   * the arc of a trimmed circle or ellipse from `t1` to `t2`: anticlockwise when its sense agrees with the basis curve's,
+   * else clockwise from `t1` round to `t2` (the other arc, as IfcOpenShell draws it: a quarter's trims with the sense
+   * reversed give three quarters). A trim that wraps past the start runs on round to it; a sweep of more than a turn is
+   * read as the turn it covers
+   */
+  function trimmedArc(f: Frame, rx: number, ry: number, t1: number, t2: number, sense: boolean): number[][] {
+    const [from, to] = sense ? [t1, t2] : [t2, t1];
+    let sweep = to - from;
+    while (sweep <= 0) sweep += 2 * Math.PI;
+    sweep = sweep % (2 * Math.PI) || 2 * Math.PI;
+    const pts = circlePoints(f, rx, from, sweep, ry);
+    return sense ? pts : pts.reverse();
+  }
+
+  /**
+   * a trim of a circle or an ellipse (radii rx, ry) as a parametric angle: a point's angle about the centre, scaled by the
+   * radii, or a parameter in the file's plane-angle unit
+   */
+  function trimAngle(list: unknown, f: Frame, rx = 1, ry = 1): number | null {
     const first = Array.isArray(list) ? list[0] : undefined;
     if (first === undefined) return null;
     const pid = refId(first);
@@ -179,7 +276,7 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
       const p = point(pid);
       if (!p) return null;
       const d = [p[0] - f.t[0], p[1] - f.t[1], p[2] - f.t[2]];
-      return Math.atan2(dot(d, [f.r[1], f.r[4], f.r[7]]), dot(d, [f.r[0], f.r[3], f.r[6]]));
+      return Math.atan2(dot(d, [f.r[1], f.r[4], f.r[7]]) / ry, dot(d, [f.r[0], f.r[3], f.r[6]]) / rx);
     }
     const n = numberOf(first);
     return n === null ? null : n * m.radPerAngle;
@@ -324,7 +421,7 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
         return [{ kind: "poly", points: pts as number[][], closed: false }];
       }
       case "IFCINDEXEDPOLYCURVE": {
-        // its points in order; an arc segment (IfcArcIndex) is drawn as the chord between its points
+        // its segments in order, lines and arcs through the point list; with none, its points in the list's order
         const pid = refId(a.Points);
         const rows = pid === null ? undefined : (line(pid).CoordList as unknown[] | undefined);
         if (!Array.isArray(rows) || rows.length < 2) return none("indexed polyline with no points");
@@ -334,8 +431,25 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
           if (!c || c.length < 2) return none("indexed polyline with no points");
           pts.push([c[0] * m.mmPerLength, c[1] * m.mmPerLength, (c[2] ?? 0) * m.mmPerLength]);
         }
-        if (Array.isArray(a.Segments) && a.Segments.length) skipped[CHORDS] = (skipped[CHORDS] ?? 0) + 1;
-        return [{ kind: "poly", points: pts, closed: false }];
+        if (!Array.isArray(a.Segments) || !a.Segments.length) return [{ kind: "poly", points: pts, closed: false }];
+        // web-ifc gives the segments as nulls, so they are read from the file's text; failing that, the points are drawn
+        // in their list's order (an arc's points as chords), and said so
+        const segments = m.segmentsOf?.(id) ?? null;
+        if (!segments || segments.some((g) => g.index.some((i) => i > pts.length))) {
+          skipped[CHORDS] = (skipped[CHORDS] ?? 0) + 1;
+          return [{ kind: "poly", points: pts, closed: false }];
+        }
+        const out: number[][] = [];
+        const add = (run: number[][]): void => {
+          const last = out[out.length - 1];
+          const first = run[0];
+          out.push(...(last && first && last[0] === first[0] && last[1] === first[1] && last[2] === first[2] ? run.slice(1) : run));
+        };
+        for (const g of segments) {
+          const p = g.index.map((i) => pts[i - 1]);
+          add(g.kind === "arc" ? arcThrough(p[0], p[1], p[2]) : p);
+        }
+        return [{ kind: "poly", points: out, closed: false }];
       }
       case "IFCCOMPOSITECURVE": {
         // its segments one after another: an IFC4X3 curve segment (its own placement and parent curve), or an
@@ -369,6 +483,15 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
         if (!f || r === null) return none("circle with no placement");
         return [{ kind: "poly", points: circlePoints(f, r * m.mmPerLength, 0, 2 * Math.PI), closed: true }];
       }
+      case "IFCELLIPSE": {
+        // an ellipse's parameter is the parametric angle of its two semi-axes (SemiAxis1 along the placement's x, SemiAxis2 along y)
+        const pos = refId(a.Position);
+        const f = pos === null ? null : frameOf(pos);
+        const r1 = numberOf(a.SemiAxis1);
+        const r2 = numberOf(a.SemiAxis2);
+        if (!f || r1 === null || r2 === null) return none("ellipse with no placement");
+        return [{ kind: "poly", points: circlePoints(f, r1 * m.mmPerLength, 0, 2 * Math.PI, r2 * m.mmPerLength), closed: true }];
+      }
       case "IFCLINE": {
         // an untrimmed line runs on for ever: the caller clips it to what its grid spans
         const p = point(refId(a.Pnt));
@@ -390,12 +513,20 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
           const t1 = trimAngle(a.Trim1, f);
           const t2 = trimAngle(a.Trim2, f);
           if (t1 === null || t2 === null) return none("trimmed circle with a trim it can't read");
-          // a trim that wraps past the start runs on round to it; a sweep of more than a turn is read as the turn it covers
-          let sweep = t2 - t1;
-          while (sweep <= 0) sweep += 2 * Math.PI;
-          sweep = sweep % (2 * Math.PI) || 2 * Math.PI;
-          const pts = circlePoints(f, r * m.mmPerLength, t1, sweep);
-          return [{ kind: "poly", points: sense ? pts : pts.reverse(), closed: false }];
+          return [{ kind: "poly", points: trimmedArc(f, r * m.mmPerLength, r * m.mmPerLength, t1, t2, sense), closed: false }];
+        }
+        if (bt === "IFCELLIPSE") {
+          const pos = refId(b.Position);
+          const f = pos === null ? null : frameOf(pos);
+          const r1 = numberOf(b.SemiAxis1);
+          const r2 = numberOf(b.SemiAxis2);
+          if (!f || r1 === null || r2 === null) return none("trimmed ellipse with no placement");
+          const rx = r1 * m.mmPerLength;
+          const ry = r2 * m.mmPerLength;
+          const t1 = trimAngle(a.Trim1, f, rx, ry);
+          const t2 = trimAngle(a.Trim2, f, rx, ry);
+          if (t1 === null || t2 === null) return none("trimmed ellipse with a trim it can't read");
+          return [{ kind: "poly", points: trimmedArc(f, rx, ry, t1, t2, sense), closed: false }];
         }
         if (bt === "IFCLINE") {
           const p = point(refId(b.Pnt));

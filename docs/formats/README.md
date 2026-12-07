@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3670 parts: 315 ✅, 2253 🟡, 299 🟠, 803 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3672 parts: 315 ✅, 2257 🟡, 299 🟠, 801 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -80,7 +80,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [AutoCAD DXF (.dxf)](dxf.md) | 107 | 4 | 84 | 1 | 18 | 4% | 82% | 2026-12-07 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
-| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 87 | 0 | 70 | 3 | 14 | 0% | 80% | 2026-12-06 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
+| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 89 | 0 | 74 | 3 | 12 | 0% | 83% | 2026-12-07 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 83 | 0 | 66 | 4 | 13 | 0% | 80% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-07 | Write a check file for the worksheet readers and writers: each format written from the same rows and read bac… |
 | [IGES (.igs, .iges)](iges.md) | 53 | 0 | 29 | 12 | 12 | 0% | 55% | 2026-12-06 | Find an IGES file with a 402 group (forms 1, 7, 14, 15) and a 406 name on it. None of the 55 forIGES files, t… |

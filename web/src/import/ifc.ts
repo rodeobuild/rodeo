@@ -16,7 +16,7 @@ import type { IfcAPI, PlacedGeometry, Vector } from "web-ifc";
 import type { NewShape } from "../core/types.ts";
 import type { PropertySets, Property } from "./building.ts";
 import type { MeshFile, MeshPart } from "./mesh.ts";
-import { applyFrame, CHORDS, curveReader, IDENTITY, numberOf, refId, type Curve, type CurveReader, type Frame } from "./ifcCurves.ts";
+import { applyFrame, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";
 import { unzip } from "./zip.ts";
 
 type WebIfc = typeof import("web-ifc");
@@ -276,7 +276,10 @@ interface ColourMap {
 const NOT_BODIES = /^Ifc(Space|OpeningElement|Site|Building|BuildingStorey|Facility|FacilityPart|SpatialZone|SpatialElement|SpatialStructureElement|Grid|Annotation|Alignment\w*)$/;
 
 /** The curve items an IfcAnnotation's representation can hold as lines (the curves curveReader reads). */
-const CURVE_ITEMS = new Set(["IFCPOLYLINE", "IFCINDEXEDPOLYCURVE", "IFCCOMPOSITECURVE", "IFCTRIMMEDCURVE", "IFCCIRCLE", "IFCLINE", "IFCGEOMETRICCURVESET", "IFCGEOMETRICSET"]);
+const CURVE_ITEMS = new Set(["IFCPOLYLINE", "IFCINDEXEDPOLYCURVE", "IFCCOMPOSITECURVE", "IFCTRIMMEDCURVE", "IFCCIRCLE", "IFCELLIPSE", "IFCLINE", "IFCGEOMETRICCURVESET", "IFCGEOMETRICSET"]);
+
+/** The 2D text items an IfcAnnotation can hold (IfcTextLiteral, and the form with an extent that gives its height). */
+const TEXT_ITEMS = new Set(["IFCTEXTLITERAL", "IFCTEXTLITERALWITHEXTENT"]);
 
 /** The colour map of each face set it maps, by the face set's id. */
 function colourMapsOf(api: IfcAPI, lib: WebIfc, model: number): Map<number, ColourMap> {
@@ -403,7 +406,27 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       angle: units.angle.scale,
       mass: units.mass.scale,
     };
-    const curves: CurveReader = curveReader(api, model, { mmPerLength: scales.length, radPerAngle: (scales.angle * Math.PI) / 180 });
+    // each IfcIndexedPolyCurve's Segments text, by its id: found in one pass over the file's text, the first time a curve
+    // with segments is drawn (the text is decoded only then)
+    let segmentTexts: Map<number, string> | undefined;
+    const segmentsOf = (id: number): IndexedSegment[] | null => {
+      if (!segmentTexts) {
+        segmentTexts = new Map();
+        const src = source();
+        const re = /(?:^|\n)#(\d+)\s*=\s*IFCINDEXEDPOLYCURVE\s*\(/gi;
+        for (let m = re.exec(src); m; m = re.exec(src)) {
+          const tokens = stepTokens(src.slice(m.index, src.indexOf(";", m.index + m[0].length) + 1), Number(m[1]));
+          if (tokens && tokens[1]) segmentTexts.set(Number(m[1]), tokens[1]);
+        }
+      }
+      const text = segmentTexts.get(id);
+      return text ? parseIndexedSegments(text) : null;
+    };
+    const curves: CurveReader = curveReader(api, model, {
+      mmPerLength: scales.length,
+      radPerAngle: (scales.angle * Math.PI) / 180,
+      segmentsOf,
+    });
 
     // what holds what: an element's spatial container, and a part's whole
     const container = new Map<number, number>();
@@ -420,6 +443,8 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       if (at === null) continue;
       for (const k of refs(rel.RelatedObjects)) whole.set(k, at);
     }
+    /** the products that have parts (a roof's slabs, a stair's flights) */
+    const wholes = new Set(whole.values());
     // a surface feature (a road's line marking) adheres to the element it is painted on, and takes its group from it
     const adheres = new Map<number, number>();
     for (const id of ids(lib.IFCRELADHERESTOELEMENT)) {
@@ -543,6 +568,34 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       const set = setOf(def);
       if (!set || !Object.keys(set.props).length) continue;
       for (const k of refs(rel.RelatedObjects)) addSet(k, set.name, Object.values(set.props));
+    }
+    // the space boundaries and the path connections are data on the spaces and the elements they join, shown in Object
+    // Info (as the sets "Space boundaries" and "Path connections"), not drawn: each boundary says the element it bounds
+    // and whether it is physical or virtual, and each connection names the element on the other end
+    const nameOfLine = (id: number): string => `${text(line(id).Name) || api.GetNameFromTypeCode(api.GetLineType(model, id))}`;
+    const counts = new Map<string, number>();
+    const numbered = (k: number, set: string, label: string, value: string): void => {
+      const key = `${k}|${set}`;
+      const n = (counts.get(key) ?? 0) + 1;
+      counts.set(key, n);
+      addSet(k, set, [{ name: `${label} ${n}`, kind: "text", value }]);
+    };
+    for (const id of ids(lib.IFCRELSPACEBOUNDARY)) {
+      const rel = line(id);
+      const space = ref(rel.RelatingSpace);
+      const el = ref(rel.RelatedBuildingElement);
+      const kind = text(rel.PhysicalOrVirtualBoundary).replace(/\./g, "").toLowerCase();
+      if (space === null) continue;
+      if (el !== null) numbered(space, "Space boundaries", "Boundary", `${nameOfLine(el)} (${kind || "unstated"})`);
+      if (el !== null) numbered(el, "Space boundaries", "Space", `${nameOfLine(space)} (${kind || "unstated"})`);
+    }
+    for (const id of ids(lib.IFCRELCONNECTSPATHELEMENTS)) {
+      const rel = line(id);
+      const a = ref(rel.RelatingElement);
+      const b = ref(rel.RelatedElement);
+      if (a === null || b === null) continue;
+      numbered(a, "Path connections", "Connection", nameOfLine(b));
+      numbered(b, "Path connections", "Connection", nameOfLine(a));
     }
     // a type's property sets come with each element of that type, into the set of the same name: a property the element
     // has of its own in that set keeps its own value, the type's are added beside it
@@ -898,8 +951,14 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     for (const id of ids(lib.IFCPRODUCT, true)) {
       if (produced.has(id) || unreadLines.has(id)) continue;
       const cls = api.GetNameFromTypeCode(api.GetLineType(model, id));
-      if (NOT_BODIES.test(cls) || ref(line(id).Representation) === null) continue;
-      noBody.set(cls, (noBody.get(cls) ?? 0) + 1);
+      if (NOT_BODIES.test(cls)) continue;
+      // a product with no representation of its own whose parts carry its shape (a roof of slabs, a stair of flights) is
+      // drawn by them, so not counted; one with neither (a virtual element, an empty assembly) is
+      if (ref(line(id).Representation) === null) {
+        if (wholes.has(id)) continue;
+        const why = `${cls} with no shape`;
+        noBody.set(why, (noBody.get(why) ?? 0) + 1);
+      } else noBody.set(`${cls} with no body`, (noBody.get(`${cls} with no body`) ?? 0) + 1);
     }
     // 2D lines: grid axes and annotation curves, in plan (x and y of the file, in millimetres)
     const shapes: NonNullable<MeshFile["shapes"]> = [];
@@ -912,6 +971,10 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     };
     const gridAxes = new Set<number>();
     let gridLines = 0;
+    // a grid axis's tag (AxisTag) is written at both ends of its line, on the grid's class
+    const gridTag = (at: number[], tag: string, group: string): void => {
+      shapes.push({ shape: { kind: "text", at: pt(at), text: tag, height: 300 }, tag: "IfcGrid", group });
+    };
     let grid = 0;
     for (const g of ids(lib.IFCGRID)) {
       const gl = line(g);
@@ -934,8 +997,11 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
           if (c.kind === "poly") {
             const w = c.points.map((p) => world(frame, p));
             finite.push(...w);
-            polyShape(w, gname, "IfcGridAxis");
-            if (tag && w.length) shapes.push({ shape: { kind: "text", at: pt(w[0]), text: tag, height: 300 }, tag: "IfcGridAxis", group: gname });
+            polyShape(w, gname, "IfcGrid");
+            if (tag && w.length) {
+              gridTag(w[0], tag, gname);
+              gridTag(w[w.length - 1], tag, gname);
+            }
           } else {
             infinite.push({ p: world(frame, c.p), d: applyFrame({ r: frame.r, t: [0, 0, 0] }, c.d), tag });
           }
@@ -952,11 +1018,60 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         const hi = Math.max(...along) + 1000;
         const a = [0, 1, 2].map((i) => l.p[i] + lo * l.d[i]);
         const b = [0, 1, 2].map((i) => l.p[i] + hi * l.d[i]);
-        polyShape([a, b], gname, "IfcGridAxis");
-        if (l.tag) shapes.push({ shape: { kind: "text", at: pt(a), text: l.tag, height: 300 }, tag: "IfcGridAxis", group: gname });
+        polyShape([a, b], gname, "IfcGrid");
+        if (l.tag) {
+          gridTag(a, l.tag, gname);
+          gridTag(b, l.tag, gname);
+        }
       }
     }
-    // an IfcAnnotation's curves: its representation's curve items, in its placement
+    // an IfcAnnotation's 2D items: its curves as lines, its IfcTextLiteral texts, and its IfcAnnotationFillArea
+    // areas as filled shapes. Each is on the class named for the annotation's ObjectType (else IfcAnnotation).
+    // an item's IfcStyledItem, by the item's id: read once, and only when a file has a fill to colour
+    let styledBy: Map<number, number> | null = null;
+    const styleOf = (item: number): number | undefined => {
+      if (!styledBy) {
+        styledBy = new Map<number, number>();
+        for (const id of ids(lib.IFCSTYLEDITEM)) {
+          const it = ref(line(id).Item);
+          if (it !== null) styledBy.set(it, id);
+        }
+      }
+      return styledBy.get(item);
+    };
+    // a fill's colour: the first IfcColourRgb reached from its styled item's styles (a few levels down: presentation style
+    // assignments, fill area styles and surface styles hold it), or null. A curve's, a text's or a hatching's colour is
+    // the colour of its lines, not of the fill, so those are passed by; so is the styled item's Item (the area itself)
+    const NOT_FILL = new Set(["IFCCURVESTYLE", "IFCTEXTSTYLE", "IFCFILLAREASTYLEHATCHING", "IFCFILLAREASTYLETILES"]);
+    const colourIn = (id: number, depth: number): { r: number; g: number; b: number } | null => {
+      if (depth > 5) return null;
+      const l = line(id);
+      const type = api.GetNameFromTypeCode(api.GetLineType(model, id)).toUpperCase();
+      if (NOT_FILL.has(type)) return null;
+      if (type === "IFCSTYLEDITEM") {
+        for (const k of refs(l.Styles)) {
+          const c = colourIn(k, depth + 1);
+          if (c) return c;
+        }
+        return null;
+      }
+      if (type === "IFCCOLOURRGB") {
+        const r = numberOf(l.Red);
+        const g = numberOf(l.Green);
+        const b = numberOf(l.Blue);
+        return r !== null && g !== null && b !== null ? { r, g, b } : null;
+      }
+      for (const v of Object.values(l)) {
+        const next = Array.isArray(v) ? refs(v) : [ref(v)].filter((k): k is number => k !== null);
+        for (const k of next) {
+          const c = colourIn(k, depth + 1);
+          if (c) return c;
+        }
+      }
+      return null;
+    };
+    let holedFills = 0;
+    const textSkips = new Map<string, number>();
     for (const a of ids(lib.IFCANNOTATION)) {
       const al = line(a);
       const pid = ref(al.ObjectPlacement);
@@ -964,13 +1079,47 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       const rep = ref(al.Representation);
       if (!frame || rep === null) continue;
       const group = groupOf(a);
+      const tag = text(al.ObjectType) || "IfcAnnotation";
       for (const sr of refs(line(rep).Representations)) {
         for (const item of refs(line(sr).Items)) {
-          // only curve items: a surface or a text is web-ifc's (or nobody's), not a line
-          if (!CURVE_ITEMS.has(api.GetNameFromTypeCode(api.GetLineType(model, item)).toUpperCase())) continue;
-          for (const c of curves.curves(item)) {
-            if (c.kind === "poly") {
-              polyShape(c.points.map((p) => world(frame, p)), group, "IfcAnnotation");
+          const type = api.GetNameFromTypeCode(api.GetLineType(model, item)).toUpperCase();
+          if (CURVE_ITEMS.has(type)) {
+            for (const c of curves.curves(item)) {
+              if (c.kind === "poly") polyShape(c.points.map((p) => world(frame, p)), group, tag);
+            }
+          } else if (TEXT_ITEMS.has(type)) {
+            // a text at its placement's origin, its angle from the placement's x axis; its height from the extent when it has one
+            const tl = line(item);
+            const literal = text(tl.Literal);
+            const tf = curves.frame(ref(tl.Placement) ?? -1);
+            if (!literal || !tf) {
+              const why = `${type === "IFCTEXTLITERAL" ? "IfcTextLiteral" : "IfcTextLiteralWithExtent"} with no text or placement`;
+              textSkips.set(why, (textSkips.get(why) ?? 0) + 1);
+              continue;
+            }
+            const at = world(frame, tf.t);
+            const f = composeFrames(frame, tf);
+            const angle = (Math.atan2(f.r[3], f.r[0]) * 180) / Math.PI;
+            const ext = ref(tl.Extent);
+            const sizeY = ext === null ? null : numberOf(line(ext).SizeInY);
+            const height = sizeY !== null && sizeY > 0 ? sizeY * scales.length : 250;
+            shapes.push({ shape: { kind: "text", at: pt(at), text: literal, height, ...(Math.abs(angle) > 1e-9 ? { angle } : {}) }, tag, ...(group !== undefined ? { group } : {}) });
+          } else if (type === "IFCANNOTATIONFILLAREA") {
+            // the outer boundary, filled; inner boundaries (holes) are not cut out, so they are drawn as outlines and said so
+            const outer = ref(line(item).OuterBoundary);
+            if (outer === null) continue;
+            const style = styleOf(item);
+            const fill = (style !== undefined ? colourIn(style, 0) : null) ?? { r: 0.8, g: 0.8, b: 0.8 };
+            for (const c of curves.curves(outer)) {
+              if (c.kind !== "poly") continue;
+              const pts = c.points.map((p) => world(frame, p));
+              if (pts.length < 3) continue;
+              shapes.push({ shape: { kind: "polyline", points: pts.map(pt), closed: true }, tag, fill, ...(group !== undefined ? { group } : {}) });
+            }
+            const inner = refs(line(item).InnerBoundaries);
+            if (inner.length) {
+              holedFills++;
+              for (const h of inner) for (const c of curves.curves(h)) if (c.kind === "poly") polyShape(c.points.map((p) => world(frame, p)), group, tag);
             }
           }
         }
@@ -1123,9 +1272,11 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     const openings = ids(lib.IFCOPENINGELEMENT).length;
     if (openings) skipped.opening = openings;
     if (gridLines) skipped["grid axis with no finite axis to span"] = gridLines;
-    for (const [cls, n] of noBody) skipped[`${cls} with no body`] = n;
+    for (const [why, n] of textSkips) skipped[why] = n;
+    for (const [why, n] of noBody) skipped[why] = n;
     // arcs of an indexed polyline are drawn as chords: drawn, so said, not left out
     const warnings: string[] = [];
+    if (holedFills) warnings.push(`${holedFills} annotation fill ${holedFills === 1 ? "area has" : "areas have"} inner boundaries drawn as outlines, not cut out`);
     for (const [why, n] of Object.entries(curves.skipped)) {
       if (why === CHORDS) warnings.push(`${n} indexed ${n === 1 ? "polyline's" : "polylines'"} arc segments drawn as straight chords`);
       else skipped[why] = (skipped[why] ?? 0) + n;

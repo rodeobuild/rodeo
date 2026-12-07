@@ -553,14 +553,23 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
  * length) is left out, its id null. A refused add is split in halves, so a few such objects cost
  * a few more adds, not one per object.
  */
-function addAll(s: NonNullable<typeof store.session>, layerId: string, shapes: readonly NewShape[], attrs: readonly (Partial<Attributes> | undefined)[]): (string | null)[] {
+function addAll(
+  s: NonNullable<typeof store.session>,
+  layerId: string,
+  shapes: readonly NewShape[],
+  attrs: readonly (Partial<Attributes> | undefined)[],
+  classes: readonly number[],
+): (string | null)[] {
   if (shapes.length === 0) return [];
   try {
-    return s.addObjects(layerId, shapes, store.activeClassIndex, attrs);
+    return s.addObjects(layerId, shapes, classes, attrs);
   } catch {
     if (shapes.length === 1) return [null];
     const half = shapes.length >> 1;
-    return [...addAll(s, layerId, shapes.slice(0, half), attrs.slice(0, half)), ...addAll(s, layerId, shapes.slice(half), attrs.slice(half))];
+    return [
+      ...addAll(s, layerId, shapes.slice(0, half), attrs.slice(0, half), classes.slice(0, half)),
+      ...addAll(s, layerId, shapes.slice(half), attrs.slice(half), classes.slice(half)),
+    ];
   }
 }
 
@@ -758,6 +767,8 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
             return points !== undefined && shape.kind === "text" ? { ...shape, height: points * mmPerPt(layerId) } : shape;
           }),
           shapeAt.map((i) => shapeAttrs(drawAttrs, colorOf, shapes[i], styleOf, printedStyleOf)),
+          // each 2D object on the class its tag names (an IFC grid's, an annotation's type), as the parts are
+          shapeAt.map((i) => classOf(shapes[i].tag)),
         );
         // each group's objects, in the file's order
         const byGroup: { name: string; ids: string[] }[] = [];
@@ -786,8 +797,9 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
         if (tops.length === 0) throw new Error("none of its objects could be added");
         made = { count, top: tops.length < 2 ? tops[0] : outer(tops) };
       }
-      // each part's property sets (an IFC element's) as records on the mesh it made, in the same change
-      if (!symbol && shapes.length === 0) carryProperties(s, layerId, made.top, [...groups.values()].flatMap((g) => g.parts.map((i) => model.parts[i])));
+      // each part's property sets (an IFC element's) as records on the mesh it made, in the same change; the meshes are
+      // added in the groups' order whether or not 2D objects come with them, so they pair with the parts in that order
+      if (!symbol) carryProperties(s, layerId, made.top, [...groups.values()].flatMap((g) => g.parts.map((i) => model.parts[i])));
       // the file's lights (a model brought in as a symbol leaves them out: a symbol holds no lights)
       if (!symbol && model.lights?.length) lightCount = placeMeshLights(s, layerId, model.lights, placeAt, turnUp, classOf, skipped).length;
       // as a symbol: its insertion point at the origin, so the instance stands where the model was
@@ -960,6 +972,9 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
 
 /** A part's property sets, where its reader gave them (an IFC element's, as `extras.ifc.psets`). */
 function propertiesOf(p: MeshPart): PropertySets | undefined {
+  // a STEP part's sets (its product's properties, validation properties and PMI) are shown as they are
+  const stepSets = (p.extras as { step?: { sets?: PropertySets } } | undefined)?.step?.sets;
+  if (stepSets) return { ...stepSets };
   const ifc = (p.extras as { ifc?: Partial<IfcExtras> } | undefined)?.ifc;
   if (!ifc) return undefined;
   const sets: PropertySets = { ...(ifc.psets ?? {}) };
