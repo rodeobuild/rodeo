@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 315 versions of 72 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 327 versions of 73 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -46,6 +46,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [MilkShape 3D](#milkshape-3d-ms3d) | 2 | 1 ✅ 1 🟡❔ | ⬜ |
 | [MagicaVoxel](#magicavoxel-vox) | 2 | 2 ✅ | ⬜ |
 | [LightWave 3D](#lightwave-3d-lwo) | 3 | 3 🟡❔ | ⬜ |
+| [Houdini](#houdini-geo-bgeo) | 12 | 10 🟡❔ | ⬜ |
 | [Sweet Home 3D](#sweet-home-3d-sh3d) | 3 | 2 🟡❔ | ⬜ |
 | [Tekla Structures](#tekla-structures-db1) | 3 | 2 🟡❔ | ⬜ |
 | [Cinema 4D](#cinema-4d-c4d) | 4 | 4 🟡❔ | ⬜ |
@@ -652,6 +653,23 @@ Meshes and scenes.
 | LightWave 5.6 and earlier | FORM … LWOB |  | 🟡 | ⬜ |  | public test objects: points, faces and surfaces' colours; detail polygons and textures are not read |
 | LightWave 6 to 2015 | FORM … LWO2 | 2000 | 🟡 | ⬜ |  | public test objects: layers, faces (concave ones too), surfaces' colours and transparency, and UV-mapped pictures beside the file; subdivision patches come in as their cage; projected pictures, vertex colours and normals are not read |
 | LightWave 2015 on | FORM … LWO3 | 2015 | ❔ | ⬜ |  | read by the LWO2 rules with a warning; no public file to test on |
+
+### Houdini (.geo, .bgeo)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Houdini 12 and older | PGEOMETRY or Bgeo |  | ⬜ | ⬜ |  | the classic form: refused, save from Houdini 13 or later |
+| Houdini 13.0 | fileversion 13.0.x |  | 🟡 | ⬜ |  | public text and binary pairs: points, run and Poly polygons, primitive groups, material names and Cd colours; open polygons as 3D polylines; volumes and packed primitives counted |
+| Houdini 14.0 | fileversion 14.0.x |  | 🟡 | ⬜ |  | as 13.0 |
+| Houdini 15.0 | fileversion 15.0.x |  | 🟡 | ⬜ |  | as 13.0 |
+| Houdini 15.5 | fileversion 15.5.x |  | 🟡 | ⬜ |  | as 13.0 |
+| Houdini 16.0 | fileversion 16.0.x |  | 🟡 | ⬜ |  | Polygon_run, short token names and paged points in binary |
+| Houdini 16.5 | fileversion 16.5.x |  | 🟡 | ⬜ |  | as 16.0 |
+| Houdini 17.5 and 18.0 | fileversion 17.5.x, 18.0.x |  | 🟡 | ⬜ |  | public text files; no binary file to test |
+| Houdini 19.0 and 19.5 | fileversion 19.x |  | 🟡 | ⬜ |  | public text files; no binary file to test |
+| Houdini 20 to 21 | fileversion 20.x, 21.x |  | ❔ | ⬜ |  | no public file with a licence found |
+| Houdini 22.0 | fileversion 22.0.x |  | 🟡 | ⬜ |  | public text files; dictionary and string-array attributes are not read |
+| Blosc-compressed (.bgeo.sc) | .sc |  | ⬜ | ⬜ |  | refused: save as .bgeo or .bgeo.gz |
 
 ### Autodesk FBX (.fbx)
 

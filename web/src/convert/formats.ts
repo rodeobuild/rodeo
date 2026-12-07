@@ -48,6 +48,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "ms3d", name: "MilkShape 3D", long: "MilkShape 3D model", readExtensions: ["ms3d"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "vox", name: "MagicaVoxel", long: "MagicaVoxel voxel model", readExtensions: ["vox"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "lwo", name: "LightWave", long: "LightWave 3D object", readExtensions: ["lwo"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  { id: "houdini", name: "Houdini", long: "Houdini geometry", readExtensions: ["geo", "bgeo"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "u3d", name: "U3D", long: "Universal 3D (U3D) model", readExtensions: ["u3d"], writeExtensions: [], kind: "3d", mime: "model/u3d" },
   { id: "max", name: "3ds Max", long: "Autodesk 3ds Max scene", readExtensions: ["max"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "3mf", name: "3MF", long: "3D Manufacturing Format", readExtensions: ["3mf"], writeExtensions: ["3mf"], kind: "3d", mime: "model/3mf" },

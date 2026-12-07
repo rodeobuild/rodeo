@@ -53,7 +53,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "brep" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "houdini" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "brep" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -111,6 +111,7 @@ const FORMAT_NAME: Record<Format, string> = {
   u3d: "3D PDF or U3D",
   sh3d: "Sweet Home 3D",
   lwo: "LightWave",
+  houdini: "Houdini",
   c4d: "Cinema 4D",
   abc: "Alembic",
   off: "OFF",
@@ -159,6 +160,7 @@ const A_FORMAT: Record<Format, string> = {
   u3d: "a 3D PDF or U3D",
   sh3d: "a Sweet Home 3D",
   lwo: "a LightWave",
+  houdini: "a Houdini",
   c4d: "a Cinema 4D",
   abc: "an Alembic",
   off: "an OFF",
@@ -206,6 +208,7 @@ const ACCEPT: Record<Format, string> = {
   u3d: ".u3d,.pdf,model/u3d,application/pdf",
   sh3d: ".sh3d,.sh3f,.sh3t,.sh3p",
   lwo: ".lwo,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga",
+  houdini: ".geo,.bgeo,.gz",
   c4d: ".c4d",
   abc: ".abc",
   off: ".off",
@@ -257,6 +260,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["u3d", /\.u3d$/i],
   ["sh3d", /\.sh3[dftp]$/i],
   ["lwo", /\.lwo$/i],
+  ["houdini", /\.(geo|bgeo)(\.gz)?$/i],
   ["c4d", /\.c4d$/i],
   ["abc", /\.abc$/i],
   ["off", /\.off$/i],
@@ -658,6 +662,8 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
       return (await import("../import/lwo.ts")).readLwo(bytes, name, files);
     }
+    case "houdini":
+      return (await import("../import/houdini.ts")).readHoudiniGeo(bytes, name);
     case "u3d": {
       // a U3D file, or a PDF's 3D model (its U3D streams); PDFs opened or dropped stay 2D drawings
       const u3d = await import("../import/u3d.ts");

@@ -67,6 +67,7 @@ const MODEL_TYPES: FilePickerType[] = [
   { description: "U3D model", accept: { "application/octet-stream": [".u3d"] } },
   { description: "Sweet Home 3D home", accept: { "application/octet-stream": [".sh3d"] } },
   { description: "LightWave object", accept: { "application/octet-stream": [".lwo"] } },
+  { description: "Houdini geometry", accept: { "application/octet-stream": [".geo", ".bgeo", ".gz"] } },
   { description: "Cinema 4D scene", accept: { "application/octet-stream": [".c4d"] } },
   { description: "Alembic archive", accept: { "application/octet-stream": [".abc"] } },
   { description: "OFF mesh", accept: { "application/octet-stream": [".off"] } },

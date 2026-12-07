@@ -378,6 +378,12 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** subdivision surfaces come in as their cage, not smoothed. Pictures projected without UVs (planar, cylindrical, spherical, cubic), vertex colours, curves, bones and metaballs are left out. Scenes (`.lws`) aren't read; import their objects one by one. LightWave 2015 and later objects (LWO3) are read the same way but haven't been tested.
 
+### Houdini
+
+**Import Houdini…** reads Houdini geometry (`.geo` and `.bgeo`, and gzipped `.geo.gz` and `.bgeo.gz`) from Houdini 13 on: each polygon comes in, one mesh per material or group, coloured by its Cd colours. Open polygons come in as 3D polylines, and a file of points alone (particles) as 3D loci. Houdini works in metres with y up, so nothing is asked. A `.geo` or `.bgeo` also opens with **File › Open** or a drop.
+
+**Limits:** volumes, packed primitives, polygon soups, spheres, NURBS and other primitives are left out and counted, and normals and UVs aren't read. Compressed `.bgeo.sc` files and Houdini 12 and older files are refused: save as `.bgeo` or `.geo` from a current Houdini.
+
 ### AC3D, DirectX and MilkShape 3D
 
 **Import AC3D…**, **Import DirectX…** and **Import MilkShape 3D…** read the older game and modelling formats: AC3D models (`.ac`, `.acc`), DirectX meshes (`.x`, text or binary) and MilkShape 3D models (`.ms3d`). Each object or group comes in as meshes on the active layer, one per material, coloured and see-through as the material says; pick or drop the model's pictures with it (PNG, JPEG, GIF, BMP, WebP or Targa) and textured faces show them. None of these files say their units, so the import asks the unit and which way is up. Each also opens with **File › Open** or a drop.

@@ -70,7 +70,7 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 | Bryce | .br7 | proprietary binary | closed | 1 |
 | Cheetah3D | .jas | Apple binary property list | partial | 1 |
 | Daz Studio | .dbz .dsf .duf | DSON, binary | closed, partial | 3 |
-| Houdini | .bgeo .bgeo.sc .geo .hda .hdalc .hip .hiplc .hipnc .otl | binary JSON with 'Bgeo' magic, binary archive of sections, old portable CPIO archive of tex | closed, partial, published | 5 |
+| Houdini | .bgeo.sc .hda .hdalc .hip .hiplc .hipnc .otl | binary JSON with 0x7f magic (.bgeo) and JSON text (.geo) (the .geo and .bgeo are now in docs/formats/houdini.md), binary archive of sections, old portable CPIO archive of tex | closed, partial, published | 5 |
 | LightWave 3D | .lws | text | published | 4 |
 | Marvelous Designer / CLO | .avt .zfab .zpac .zprj | bundle holding AVT, closed binary | closed | 4 |
 | Modo | .lxe .lxl .lxo .lxp | IFF-style chunked | partial | 2 |

@@ -331,6 +331,8 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return (await import("../import/sh3d.ts")).readSh3d(bytes, name);
     case "lwo":
       return (await import("../import/lwo.ts")).readLwo(bytes, name);
+    case "houdini":
+      return (await import("../import/houdini.ts")).readHoudiniGeo(bytes, name);
     case "c4d":
       return (await import("../import/c4d.ts")).readC4d(bytes, name);
     case "abc":
