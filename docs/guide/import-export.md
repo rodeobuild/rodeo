@@ -317,7 +317,12 @@ A model in a map's coordinates, kilometres from 0, is moved so its middle is at 
 
 **Import Blender…** reads `.blend` files as Blender saves them, compressed or not, from Blender 2.48 to 5.0: each mesh object at its place in the scene, split by material slot (the Principled base colour, else the viewport colour), grouped by collection. A material's alpha comes in as its opacity, and a picture packed in the file as a texture mapped by the mesh's UV map. An Opaque material comes in solid whatever its alpha. Shape keys are applied at their current values (a key's vertex group weighting it), Bézier, poly and NURBS curves come in as 3D polygons as Blender draws them, and point, sun and spot lamps as lights.
 
-**Limits:** modifiers are not applied (a Subdivision or Array shows its base mesh, counted). Curves with a bevel or extrusion, text, metaballs, area lamps, collection instances and pictures kept outside the `.blend` are left out and counted.
+- Objects hidden in Blender (hidden in the viewport, or in a hidden or excluded collection) come in on the class **Hidden in Blender**, so they are there and can be turned off together.
+- Cameras come in as saved views, the scene's active camera first, framed as Blender frames them.
+- An object's custom properties show in Object Info as the set **Custom properties** (a mesh's own with "Mesh: " before their names).
+- Edges no face uses come in as 3D lines, and a colour attribute (Color Attributes) colours each face.
+
+**Limits:** modifiers are not applied (a Subdivision or Array shows its base mesh, counted). Curves with a bevel or extrusion, text, metaballs, area lamps, collection instances and pictures kept outside the `.blend` are left out and counted, and so are speakers, light probes, lattices, armatures and force fields. A colour attribute of more than 64 colours is left out (the material colour is kept), and one given per face isn't read. Before Blender 2.90, an object hidden only by its collection comes in shown.
 
 ### Live link to Blender
 

@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3674 parts: 315 ✅, 2268 🟡, 294 🟠, 797 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3675 parts: 318 ✅, 2271 🟡, 294 🟠, 792 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -56,7 +56,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [AutoCAD DWG (.dwg)](dwg.md) | 149 | 8 | 111 | 14 | 16 | 5% | 80% | 2026-12-07 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Confirms the view-mode bit (BS… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 104 | 0 | 86 | 9 | 9 | 0% | 83% | 2026-12-06 | Open a 2010 to 2013 file end to end. Blocked: no public 2010 to 2013 sample found (see Open questions). The 2… |
 | [Rhino (.3dm)](3dm.md) | 98 | 7 | 71 | 9 | 11 | 7% | 80% | 2026-12-07 | Apply the model's linetype display scale (`m_linetype_display_scale`) to model-distance dashes, and read a pr… |
-| [Blender (.blend)](blend.md) | 84 | 4 | 52 | 5 | 23 | 5% | 67% | 2026-12-06 | Compare the public 5.x files with Blender 5. Blender 4.4 cannot open them and no Blender 5 is installed. Need… |
+| [Blender (.blend)](blend.md) | 85 | 7 | 55 | 5 | 18 | 8% | 73% | 2026-12-07 | Compare the public 5.x files with Blender 5. Blender 4.4 cannot open them and no Blender 5 is installed. Need… |
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Elevated and tilted arcs as true 3D arcs: needs an arc kind in the 3D tree (moves the CArcCurve line; the tre… |
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-06 | Prove an arc's sweep and direction on a drawing: find a leaf line that starts at an arc's centre in a file wh… |
 | [MicroStation (.dgn)](dgn.md) | 44 | 0 | 26 | 8 | 10 | 0% | 59% | 2026-12-06 | Find a MicroStation-written V7 file (not DGNLib's) with a justified text, a rotated or scaled cell, a 3D arc… |

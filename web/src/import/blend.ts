@@ -24,7 +24,8 @@
 
 import { decompress } from "fzstd";
 import { inflate } from "../export/flate.ts";
-import { treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture } from "./mesh.ts";
+import { treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshView } from "./mesh.ts";
+import type { Property, PropertySets } from "./building.ts";
 
 const UTF8 = new TextDecoder();
 const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd];
@@ -89,6 +90,48 @@ const HD_VECT = 2;
 const KEY_RELATIVE = 1;
 /** CustomData's layer type for a vertex's group weights (MDeformVert), Blender's CD_MDEFORMVERT */
 const CD_MDEFORMVERT = 2;
+/** CustomData's layer types for a pre-3.x edge (MEdge) and loop (MLoop), as Blender 2.9x numbers them */
+const CD_MEDGE = 3;
+const CD_MLOOP = 26;
+/** object types of a camera (read as a saved view), a speaker, a light probe, a lattice and an armature (counted by kind) */
+const OB_CAMERA = 11;
+const OB_SPEAKER = 12;
+const OB_LIGHTPROBE = 13;
+const OB_LATTICE = 22;
+const OB_ARMATURE = 25;
+/** Object.restrictflag's bit for a hidden viewport (the monitor icon, hide_viewport) */
+const OB_RESTRICT_VIEWPORT = 1;
+/** a base's flag bit that is set while its object shows in the view layer: not hidden, not in an excluded or hidden collection */
+const BASE_VISIBLE = 0x10;
+/** the class that objects hidden in Blender come in on, black, as a Rhino file's hidden objects come in on theirs */
+const HIDDEN_TAG = "Hidden in Blender";
+/** Camera.type: a perspective or an orthographic camera (a panoramic one is counted) */
+const CAM_PERSP = 0;
+const CAM_ORTHO = 1;
+/** Camera.sensor_fit: the sensor's size on the render's longer side, its width, or its height */
+const SENSOR_FIT_AUTO = 0;
+const SENSOR_FIT_HORIZONTAL = 1;
+const SENSOR_FIT_VERTICAL = 2;
+/** CustomData layer types of a byte colour (sRGB, 4 bytes a value) and a float colour (linear, 4 floats), as Blender 4.4 numbers them */
+const CD_PROP_BYTE_COLOR = 17;
+const CD_PROP_COLOR = 47;
+/** the most distinct colours one mesh may have before its colour attribute is left out */
+const MAX_COLOURS = 64;
+/** ID property types (IDP_*): a string, an int, a float, an array, a group, a double and a boolean */
+const IDP_STRING = 0;
+const IDP_INT = 1;
+const IDP_FLOAT = 2;
+const IDP_ARRAY = 5;
+const IDP_GROUP = 6;
+const IDP_DOUBLE = 8;
+const IDP_BOOLEAN = 10;
+/** object types counted and not drawn, beyond LEFT_OUT */
+const KINDS_LEFT_OUT: ReadonlyMap<number, string> = new Map([
+  [OB_SPEAKER, "speaker"],
+  [OB_LIGHTPROBE, "light probe"],
+  [OB_LATTICE, "lattice"],
+  [OB_ARMATURE, "armature"],
+]);
 /** the texture of a material's picture: the image its Base Color is linked to, with the parts it textures */
 interface Surface {
   color?: RGB;
@@ -132,6 +175,8 @@ interface Header {
   headerLen: number;
   /** Blender 5.0's 64-bit block headers */
   long: boolean;
+  /** the version the header names, as 280 for 2.80 (0 where it has no digits) */
+  version: number;
 }
 
 interface Field {
@@ -187,6 +232,14 @@ interface MeshData {
   corners: Int32Array;
   /** each face's material slot, when the mesh has more than one */
   mats: Int32Array | null;
+}
+
+/** A colour layer a mesh keeps: per point, corner or face, byte (sRGB) or float (linear) (see Reader.colourLayers). */
+interface ColourLayer {
+  name: string;
+  domain: "point" | "corner" | "face";
+  byte: boolean;
+  raw: Raw | null;
 }
 
 interface Item {
@@ -278,10 +331,10 @@ function readHeader(b: Uint8Array): Header {
   // Blender 5.0 writes "BLENDER17-01v0500": header length, pointer size, format version, endianness, version
   if (/^\d\d$/.test(ascii(b, 7, 2))) {
     if (ascii(b, 10, 2) !== "01") throw new Error("it is a Blender file format this reader doesn't know");
-    return { ptrSize: pointerSize(b[9]), le: endian(b[12]), headerLen: Number(ascii(b, 7, 2)), long: true };
+    return { ptrSize: pointerSize(b[9]), le: endian(b[12]), headerLen: Number(ascii(b, 7, 2)), long: true, version: Number(ascii(b, 13, 4)) || 0 };
   }
   // "BLENDER-v404": a '-' for 8-byte pointers, '_' for 4, then 'v' (little endian) or 'V'
-  return { ptrSize: pointerSize(b[7]), le: endian(b[8]), headerLen: 12, long: false };
+  return { ptrSize: pointerSize(b[7]), le: endian(b[8]), headerLen: 12, long: false, version: Number(ascii(b, 9, 3)) || 0 };
 }
 
 /** The pointer size a header byte names: '-' for 8 bytes, '_' for 4. */
@@ -322,12 +375,21 @@ class Reader {
   private readonly lines: MeshLine[] = [];
   /** the lamps read: point, sun and spot lights, placed by their object's world matrix */
   private readonly lights: MeshLight[] = [];
+  /** the cameras, each as a saved view with its object's address (the scene's active camera is put first when saved) */
+  private readonly cameras: { view: MeshView; at: number }[] = [];
+  /** the objects with a visible base in the first view layer, or null where the file has no view layer (see hiddenIn) */
+  private viewBases?: Set<number> | null;
+  /** the version the file names (280 for 2.80): before 2.90 a base's flag bits are not the ones Blender reads, so they are not used */
+  private readonly version: number;
+  /** how many objects come in hidden, on the class Hidden in Blender */
+  private hiddenCount = 0;
 
   constructor(private readonly bytes: Uint8Array) {
     this.dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const h = readHeader(bytes);
     this.le = h.le;
     this.ptrSize = h.ptrSize;
+    this.version = h.version;
     this.readBlocks(h);
     const dna = this.blocks.find((b) => b.code === "DNA1");
     if (!dna) throw new Error("it has no struct table");
@@ -358,8 +420,17 @@ class Reader {
     const textures = this.textures.length ? { textures: this.textures } : {};
     // curves come in as lines, which a file's parts can't hold: they go in the tree's top level, as an OBJ's do
     const lights = this.lights.length ? { lights: this.lights } : {};
-    if (this.lines.length) return { parts: [], skipped: this.skipped, frame, tree: { symbols: [], top: { ...treeTop(parts, []), lines: this.lines } }, ...textures, ...lights };
-    return { parts, skipped: this.skipped, frame, ...textures, ...lights };
+    const views = this.savedViews();
+    // the objects hidden in Blender come in on their own class, as a Rhino file's hidden objects do
+    const hidden = this.hiddenCount
+      ? {
+          tags: [{ name: HIDDEN_TAG, color: { r: 0, g: 0, b: 0 } }],
+          warnings: [`${this.hiddenCount.toLocaleString("en")} hidden ${this.hiddenCount === 1 ? "object comes" : "objects come"} in on the class "${HIDDEN_TAG}"`],
+        }
+      : {};
+    const extra = { ...textures, ...lights, ...(views.length ? { views: { named: views, model: [] } } : {}), ...hidden };
+    if (this.lines.length) return { parts: [], skipped: this.skipped, frame, tree: { symbols: [], top: { ...treeTop(parts, []), lines: this.lines } }, ...extra };
+    return { parts, skipped: this.skipped, frame, ...extra };
   }
 
   // ---- blocks and structs ----------------------------------------------------------------------
@@ -786,10 +857,30 @@ class Reader {
     const type = this.num(ob, ["type"]);
     if (type === OB_EMPTY) {
       if (this.num(ob, ["transflag"]) & OB_DUPLICOLLECTION && this.optPtr(ob, ["dup_group", "instance_collection"])) this.leave("collection instance");
+      else if (this.forceField(ob)) this.leave("force field");
       return;
     }
-    if (type === OB_CURVE) return this.curve(ob);
-    if (type === OB_LAMP) return this.lamp(ob);
+    const hidden = this.hiddenIn(ob);
+    if (type === OB_CURVE) {
+      const n = this.lines.length;
+      this.curve(ob);
+      if (hidden && this.lines.length > n) {
+        this.hiddenCount++;
+        for (let i = n; i < this.lines.length; i++) this.lines[i] = { ...this.lines[i], tag: HIDDEN_TAG };
+      }
+      return;
+    }
+    if (type === OB_CAMERA) return this.camera(ob);
+    if (type === OB_LAMP) {
+      const n = this.lights.length;
+      this.lamp(ob);
+      // a lamp hidden in Blender comes in switched off, and is counted
+      if (hidden && this.lights.length > n) {
+        this.hiddenCount++;
+        for (let i = n; i < this.lights.length; i++) this.lights[i] = { ...this.lights[i], on: false };
+      }
+      return;
+    }
     // a text's evaluated outline is not stored in the file, so it is counted, not drawn
     if (type === OB_FONT) return this.leave("text");
     if (type === OB_MBALL) {
@@ -800,9 +891,9 @@ class Reader {
       else this.leave("metaball");
       return;
     }
-    const kind = LEFT_OUT.get(type);
+    const kind = LEFT_OUT.get(type) ?? KINDS_LEFT_OUT.get(type);
     if (kind) return this.leave(kind);
-    if (type !== OB_MESH) return;
+    if (type !== OB_MESH) return this.leave("other object");
     const me = this.refOf(this.ptr(ob, ["data"]), "Mesh");
     if (!me) return;
     if (this.ptr(this.sub(ob, ["modifiers"]), ["first"])) this.leave("unapplied modifier");
@@ -815,15 +906,36 @@ class Reader {
       const [x, y, z] = [m.verts[3 * v], m.verts[3 * v + 1], m.verts[3 * v + 2]];
       for (let r = 0; r < 3; r++) wv[3 * v + r] = world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3];
     }
+    // edges no face uses come in as lines, chained where they share vertices
+    const chains = this.looseChains(me, m);
+    if (chains === null) this.leave("loose edges not read");
+    else
+      for (const chain of chains) {
+        const points: number[] = [];
+        for (const v of chain) points.push(wv[3 * v], wv[3 * v + 1], wv[3 * v + 2]);
+        this.lines.push({ points, closed: false, ...(hidden ? { tag: HIDDEN_TAG } : {}) });
+      }
+
     const slots = this.slots(ob, me);
     const name = this.nameOf(ob);
-    const byKey = new Map<bigint, MeshPart>();
+    const byKey = new Map<string, MeshPart>();
     // the mesh's UV map is read once, and only when a slot's picture needs it
     let uv: Float64Array | null | undefined;
     const uvMap = (): Float64Array | null => {
       if (uv === undefined) uv = this.uvs(me, m.corners.length);
       return uv;
     };
+    const picture = new Map<bigint, boolean>();
+    const textured = (key: bigint): boolean => {
+      let known = picture.get(key);
+      if (known === undefined) {
+        known = this.textured(key, uvMap);
+        picture.set(key, known);
+      }
+      return known;
+    };
+    // a colour attribute colours each face, except a face whose material shows a picture
+    const colours = this.faceColours(me, m);
     for (let f = 0; f < m.faces; f++) {
       const a = m.offsets[f];
       const z = m.offsets[f + 1];
@@ -842,10 +954,12 @@ class Reader {
         corners.push(wv[3 * v], wv[3 * v + 1], wv[3 * v + 2]);
       }
       if (!ok) continue;
-      let part = byKey.get(key);
+      const own = colours && !textured(key) ? faceColour(colours, f) : null;
+      const pk = `${key}|${own ? `${own.r},${own.g},${own.b}` : ""}`;
+      let part = byKey.get(pk);
       if (!part) {
-        part = this.partOf(name, key, uvMap);
-        byKey.set(key, part);
+        part = this.partOf(name, key, uvMap, own);
+        byKey.set(pk, part);
       }
       part.faces.push(corners);
       // a textured part's (u, v) at each corner, in the face's corner order
@@ -856,7 +970,15 @@ class Reader {
         part.uvs.push(pairs);
       }
     }
-    if (byKey.size) out.push({ holder, parts: [...byKey.values()] });
+    // an object hidden in Blender is counted once, whether it comes in as parts, lines or both
+    if (hidden && (byKey.size || chains?.length)) this.hiddenCount++;
+    if (!byKey.size) return;
+    const sets = this.setsOf(ob, me);
+    for (const part of byKey.values()) {
+      if (hidden) part.tag = HIDDEN_TAG;
+      if (sets) part.extras = sets;
+    }
+    out.push({ holder, parts: [...byKey.values()] });
   }
 
   /** An object's material slots, each the address of its material (zero for none), in slot order. */
@@ -980,9 +1102,10 @@ class Reader {
 
   /**
    * The part a material's faces make: textured when its picture is read and the mesh has a UV map, else
-   * coloured by the material's base colour, with its see-through share when the file gives one.
+   * coloured by the material's base colour (or by the face colour `colour` a colour attribute gives), with its
+   * see-through share when the file gives one.
    */
-  private partOf(name: string, key: bigint, uvMap: () => Float64Array | null): MeshPart {
+  private partOf(name: string, key: bigint, uvMap: () => Float64Array | null, colour?: RGB | null): MeshPart {
     const surf = this.surfaceOf(key);
     const texture = surf.image !== undefined ? this.textureOf(surf.image) : -1;
     const textured = texture >= 0 && uvMap() !== null;
@@ -991,7 +1114,14 @@ class Reader {
     const seeThrough = surf.opacity !== undefined && surf.opacity < 1 && surf.blend !== "opaque";
     const opacity = seeThrough ? { opacity: surf.opacity } : {};
     if (textured) return { name, faces: [], texture, uvs: [], ...opacity };
-    return { name, faces: [], ...(surf.color ? { color: surf.color } : {}), ...opacity };
+    const own = colour ?? surf.color;
+    return { name, faces: [], ...(own ? { color: own } : {}), ...opacity };
+  }
+
+  /** Whether a material's faces take its picture: it has one that is read, and the mesh has a UV map to place it. */
+  private textured(key: bigint, uvMap: () => Float64Array | null): boolean {
+    const surf = this.surfaceOf(key);
+    return surf.image !== undefined && this.textureOf(surf.image) >= 0 && uvMap() !== null;
   }
 
   /** The index of an image's texture, read once: its packed bytes, as PNG or JPEG, else -1 (counted as left out). */
@@ -1392,6 +1522,20 @@ class Reader {
     return UTF8.decode(this.bytes.subarray(r.at, end));
   }
 
+  /** The data pointer of the first CustomData layer of a type (before 3.x layers have no name for their edges and loops). */
+  private layerPtrOfType(me: Ref, cd: string[], type: number): bigint | null {
+    if (!this.has(me, cd)) return null;
+    const data = this.sub(me, cd);
+    const list = this.ptr(data, ["layers"]);
+    const n = this.num(data, ["totlayer"]);
+    for (let i = 0; i < n; i++) {
+      const lr = this.arrayAt(list, "CustomDataLayer", i);
+      if (!lr) break;
+      if (this.num(lr, ["type"]) === type) return this.ptr(lr, ["data"]) || null;
+    }
+    return null;
+  }
+
   /** The data of a named layer in a CustomData field (vdata, ldata, pdata and their later names). */
   private layer(me: Ref, cd: string[], name: string): Raw | null {
     if (!this.has(me, cd)) return null;
@@ -1404,6 +1548,406 @@ class Reader {
       if (this.str(lr, ["name"]) === name) return this.raw(this.ptr(lr, ["data"]));
     }
     return null;
+  }
+
+  // ---- visibility and cameras ------------------------------------------------------------------
+
+  /**
+   * Whether an object is hidden in Blender: its own viewport hide flag, or no base in the first view layer, which is
+   * what an excluded or hidden collection leaves it with (a base's flag has the visible bit only when it shows).
+   * A file with no view layer (before 2.80) has no bases to check, so only the flag counts.
+   */
+  private hiddenIn(ob: Ref): boolean {
+    if (this.has(ob, ["restrictflag"]) && this.num(ob, ["restrictflag"]) & OB_RESTRICT_VIEWPORT) return true;
+    // before 2.90 the base flags are stored with other bits (a 2.80 file's visible objects have none of 0x10), so only the object's own flag counts
+    if (this.version < 290) return false;
+    const bases = this.visibleBases();
+    return bases !== null && !bases.has(ob.at);
+  }
+
+  /** The objects with a visible base in the first view layer (by their address), or null where the file has no view layer. */
+  private visibleBases(): Set<number> | null {
+    if (this.viewBases !== undefined) return this.viewBases;
+    const scene = this.sceneRef();
+    const layers = scene && this.has(scene, ["view_layers"]) ? this.list(scene, ["view_layers"], "ViewLayer") : [];
+    if (layers.length === 0) {
+      this.viewBases = null;
+      return null;
+    }
+    const out = new Set<number>();
+    for (const base of this.list(layers[0], ["object_bases"], "Base")) {
+      if (!(this.num(base, ["flag"]) & BASE_VISIBLE)) continue;
+      const ob = this.refOf(this.ptr(base, ["object"]), "Object");
+      if (ob) out.add(ob.at);
+    }
+    this.viewBases = out;
+    return out;
+  }
+
+  /** The address of the scene's camera object, or -1 when it has none. */
+  private activeCamera(): number {
+    const scene = this.sceneRef();
+    const ob = scene && this.has(scene, ["camera"]) ? this.refOf(this.optPtr(scene, ["camera"]), "Object") : null;
+    return ob ? ob.at : -1;
+  }
+
+  /** An empty with a physics field (its forcefield kind is not "none") is a force field: counted, not drawn. */
+  private forceField(ob: Ref): boolean {
+    const pd = this.has(ob, ["pd"]) ? this.refOf(this.ptr(ob, ["pd"]), "PartDeflect") : null;
+    return pd !== null && this.num(pd, ["forcefield"]) !== 0;
+  }
+
+  /** A camera object: a saved view, unless it is panoramic (counted). */
+  private camera(ob: Ref): void {
+    const cam = this.refOf(this.ptr(ob, ["data"]), "Camera");
+    if (!cam) return;
+    const view = this.viewOf(ob, cam, this.nameOf(ob));
+    if (view) this.cameras.push({ view, at: ob.at });
+    else this.leave("panoramic camera");
+  }
+
+  /**
+   * A camera as a saved view, in millimetres and z up: its place and direction from its world matrix (it looks down
+   * its own -Z), and its frame from its lens and sensor (or its ortho scale), as Blender's camera frames the view.
+   * The sensor size is the fit axis's (its horizontal, its vertical, or for auto the one the render's longer side
+   * takes); the lens shift moves the frame by its share of that axis's size. Null for a panoramic camera.
+   */
+  private viewOf(ob: Ref, cam: Ref, name: string): MeshView | null {
+    const type = this.num(cam, ["type"]);
+    if (type !== CAM_PERSP && type !== CAM_ORTHO) return null;
+    const m = this.world(ob, 0);
+    const mm = this.mmPerUnit();
+    const column = (c: number): [number, number, number] => [m[c], m[4 + c], m[8 + c]];
+    const unit = (v: [number, number, number]): [number, number, number] => {
+      const len = Math.hypot(v[0], v[1], v[2]) || 1;
+      return [v[0] / len, v[1] / len, v[2] / len];
+    };
+    const right = unit(column(0));
+    const up = unit(column(1));
+    const back = unit(column(2));
+    const location: [number, number, number] = [m[3] * mm, m[7] * mm, m[11] * mm];
+    const aspect = this.frameAspect();
+    const fit = this.has(cam, ["sensor_fit"]) ? this.num(cam, ["sensor_fit"]) : SENSOR_FIT_AUTO;
+    const horizontal = fit === SENSOR_FIT_HORIZONTAL || (fit !== SENSOR_FIT_VERTICAL && aspect >= 1);
+    const shift = [this.has(cam, ["shiftx"]) ? this.num(cam, ["shiftx"]) : 0, this.has(cam, ["shifty"]) ? this.num(cam, ["shifty"]) : 0];
+    const near = (this.has(cam, ["clipsta"]) ? this.num(cam, ["clipsta"]) : 0.1) * mm;
+    // half the frame across and up on its fit axis, and the frame's centre, in the camera's units at distance one
+    let half: number;
+    let axis: number;
+    if (type === CAM_PERSP) {
+      const lens = this.num(cam, ["lens"]);
+      // a file before 2.5x has no sensor fields: its camera takes Blender's default sensor, 36 mm wide and 24 mm high
+      const sensor = fit === SENSOR_FIT_VERTICAL ? (this.has(cam, ["sensor_y"]) ? this.num(cam, ["sensor_y"]) : 24) : this.has(cam, ["sensor_x"]) ? this.num(cam, ["sensor_x"]) : 36;
+      axis = lens > 0 ? sensor / lens : 1;
+    } else {
+      axis = this.num(cam, ["ortho_scale"]);
+    }
+    half = axis / 2;
+    const halfW = horizontal ? half : half * aspect;
+    const halfH = horizontal ? half / aspect : half;
+    const cx = shift[0] * axis;
+    const cy = shift[1] * axis;
+    // a perspective frame grows with its distance, so its edges are taken at the near plane; an ortho frame is its extent
+    const scale = type === CAM_PERSP ? near : mm;
+    const frustum = { left: (cx - halfW) * scale, right: (cx + halfW) * scale, bottom: (cy - halfH) * scale, top: (cy + halfH) * scale, near };
+    return {
+      name,
+      projection: type === CAM_PERSP ? "perspective" : "parallel",
+      location,
+      direction: [-back[0], -back[1], -back[2]],
+      up,
+      right,
+      frustum,
+      target: null,
+    };
+  }
+
+  /** The render's pixel aspect (its width over its height, pixel aspect taken in); 1 where the file has no render settings. */
+  private frameAspect(): number {
+    const scene = this.sceneRef();
+    const rd = scene && this.has(scene, ["r"]) ? this.sub(scene, ["r"]) : null;
+    if (!rd || !this.has(rd, ["xsch"]) || !this.has(rd, ["xasp"])) return 1;
+    const w = this.num(rd, ["xsch"]) * this.num(rd, ["xasp"]);
+    const h = this.num(rd, ["ysch"]) * this.num(rd, ["yasp"]);
+    return w > 0 && h > 0 ? w / h : 1;
+  }
+
+  /** The cameras as saved views: the scene's active one first, then the rest in the file's order, each name made unique. */
+  private savedViews(): MeshView[] {
+    const active = this.activeCamera();
+    const sorted = [...this.cameras].sort((a, b) => Number(b.at === active) - Number(a.at === active));
+    const out: MeshView[] = [];
+    for (const c of sorted) {
+      let name = c.view.name;
+      for (let n = 2; out.some((v) => v.name === name); n++) name = `${c.view.name} ${n}`;
+      out.push({ ...c.view, name });
+    }
+    return out;
+  }
+
+  // ---- custom properties -----------------------------------------------------------------------
+
+  /**
+   * An object's custom properties, and its mesh data's (named "Mesh: ..."), as the Object Info set "Custom
+   * properties". The file's internal properties (names starting "_" or "cycles") are left out.
+   */
+  private setsOf(ob: Ref, me: Ref): { ifc: { psets: PropertySets } } | undefined {
+    const props = [...this.propsOf(ob, ""), ...this.propsOf(me, "Mesh: ")];
+    return props.length ? { ifc: { psets: { "Custom properties": props } } } : undefined;
+  }
+
+  /** The custom properties of an ID: the children of its root group, each as a property. */
+  private propsOf(owner: Ref, prefix: string): Property[] {
+    // a file's struct table may leave an ID out (a hand-built one does), and then it has no properties
+    if (!this.has(owner, ["id"])) return [];
+    const root = this.optPtr(this.sub(owner, ["id"]), ["properties"]);
+    const group = root ? this.refOf(root, "IDProperty") : null;
+    if (!group) return [];
+    const out: Property[] = [];
+    for (const p of this.list(this.sub(group, ["data"]), ["group"], "IDProperty")) {
+      const name = this.str(p, ["name"]);
+      if (name === "" || name.startsWith("_") || name.startsWith("cycles")) continue;
+      const v = this.propValue(p, 0);
+      if (v) out.push({ name: prefix + name, ...v });
+      else this.leave("custom property of another kind");
+    }
+    return out;
+  }
+
+  /** A custom property's value as Object Info shows it: strings, numbers and booleans as they are, arrays and groups as text. */
+  private propValue(p: Ref, depth: number): Pick<Property, "kind" | "value"> | null {
+    const type = this.num(p, ["type"]);
+    const data = this.sub(p, ["data"]);
+    // the scalar's place inside the data (its DNA field `val`), which a number, a boolean or a float is read from
+    const at = data.at + this.field(data, ["val"]).offset;
+    switch (type) {
+      case IDP_STRING:
+        return { kind: "text", value: this.text(this.ptr(data, ["pointer"])) };
+      case IDP_INT:
+        return { kind: "integer", value: this.num(data, ["val"]) };
+      case IDP_FLOAT:
+        return { kind: "number", value: this.dv.getFloat32(at, this.le) };
+      case IDP_DOUBLE:
+        return { kind: "number", value: this.dv.getFloat64(at, this.le) };
+      case IDP_BOOLEAN:
+        return { kind: "boolean", value: this.num(data, ["val"]) !== 0 };
+      case IDP_ARRAY: {
+        const text = this.arrayText(p, data);
+        return text === null ? null : { kind: "text", value: text };
+      }
+      case IDP_GROUP: {
+        if (depth > MAX_DEPTH) return { kind: "text", value: "..." };
+        const items = this.list(this.sub(p, ["data"]), ["group"], "IDProperty").map((c) => {
+          const v = this.propValue(c, depth + 1);
+          return `${this.str(c, ["name"])}: ${v ? String(v.value) : "?"}`;
+        });
+        return { kind: "text", value: `{${items.join(", ")}}` };
+      }
+      default:
+        return null;
+    }
+  }
+
+  /** An array property's values, comma-separated (ints, floats or doubles), or null when its data is not read. */
+  private arrayText(p: Ref, data: Ref): string | null {
+    const subtype = this.num(p, ["subtype"]);
+    const n = this.num(p, ["len"]);
+    const size = subtype === IDP_INT || subtype === IDP_FLOAT ? 4 : subtype === IDP_DOUBLE ? 8 : 0;
+    const arr = this.raw(this.ptr(data, ["pointer"]));
+    if (!size || !arr || arr.len < n * size) return null;
+    const vals: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const at = arr.at + size * i;
+      const v = subtype === IDP_INT ? this.dv.getInt32(at, this.le) : size === 4 ? this.dv.getFloat32(at, this.le) : this.dv.getFloat64(at, this.le);
+      vals.push(String(Number(v.toPrecision(7))));
+    }
+    return vals.join(", ");
+  }
+
+  // ---- colour attributes -----------------------------------------------------------------------
+
+  /** The colour layers a mesh keeps (byte or float colours on its points, corners or faces), from its CustomData. */
+  private colourLayers(me: Ref): ColourLayer[] {
+    const out: ColourLayer[] = [];
+    const groups: [string[], ColourLayer["domain"]][] = [
+      [["vert_data", "vdata"], "point"],
+      [["corner_data", "ldata"], "corner"],
+      [["face_data", "pdata"], "face"],
+    ];
+    for (const [cd, domain] of groups) {
+      if (!this.has(me, cd)) continue;
+      const data = this.sub(me, cd);
+      const n = this.num(data, ["totlayer"]);
+      const list = this.ptr(data, ["layers"]);
+      for (let i = 0; i < n; i++) {
+        const lr = this.arrayAt(list, "CustomDataLayer", i);
+        if (!lr) break;
+        const type = this.num(lr, ["type"]);
+        if (type !== CD_PROP_BYTE_COLOR && type !== CD_PROP_COLOR) continue;
+        out.push({ name: this.str(lr, ["name"]), domain, byte: type === CD_PROP_BYTE_COLOR, raw: this.raw(this.ptr(lr, ["data"])) });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Each face's colour from the mesh's active colour layer (else its first), a face taking the average of its corners'
+   * colours in sRGB, each channel quantised to 32 levels. Three values a face (NaN where it has none); null when the
+   * mesh has no colour layer this reads, or more than 64 colours (counted, the material colours kept).
+   */
+  private faceColours(me: Ref, m: MeshData): Float64Array | null {
+    const layers = this.colourLayers(me);
+    if (layers.length === 0) return null;
+    const active = this.text(this.optPtr(me, ["active_color_attribute"]));
+    const layer = layers.find((l) => l.name === active) ?? layers[0];
+    const size = layer.byte ? 4 : 16;
+    const count = layer.domain === "point" ? m.nv : layer.domain === "corner" ? m.corners.length : m.faces;
+    if (!layer.raw || layer.raw.len < size * count) {
+      this.leave("colour attribute of an unknown size");
+      return null;
+    }
+    const out = new Float64Array(3 * m.faces).fill(Number.NaN);
+    const dv = this.dv;
+    const le = this.le;
+    for (let f = 0; f < m.faces; f++) {
+      const a = m.offsets[f];
+      const z = m.offsets[f + 1];
+      if (z - a < 3) continue;
+      const sum = [0, 0, 0];
+      let n = 0;
+      for (let c = a; c < z; c++) {
+        const i = layer.domain === "point" ? (c < m.corners.length ? m.corners[c] : -1) : layer.domain === "corner" ? c : f;
+        if (i < 0 || i >= count) {
+          n = 0;
+          break;
+        }
+        const at = layer.raw.at + size * i;
+        for (let k = 0; k < 3; k++) {
+          sum[k] += layer.byte ? dv.getUint8(at + k) / 255 : toSrgb(dv.getFloat32(at + 4 * k, le));
+        }
+        n++;
+      }
+      if (n === 0) continue;
+      for (let k = 0; k < 3; k++) out[3 * f + k] = Math.round((clamp01(sum[k] / n) * 31)) / 31;
+    }
+    const seen = new Set<number>();
+    for (let f = 0; f < m.faces; f++) {
+      if (Number.isNaN(out[3 * f])) continue;
+      seen.add(Math.round(out[3 * f] * 31) * 1024 + Math.round(out[3 * f + 1] * 31) * 32 + Math.round(out[3 * f + 2] * 31));
+    }
+    if (seen.size > MAX_COLOURS) {
+      this.leave("colour attribute with too many colours");
+      return null;
+    }
+    return out;
+  }
+
+  // ---- loose edges -----------------------------------------------------------------------------
+
+  /**
+   * The loose edges (those no face uses) of a mesh, each chain of them through the vertices they share, as vertex
+   * indices. Null where the file keeps neither the edge vertices nor the faces' edge table this reads, or where the
+   * faces are legacy MFace records (their edges are not in the mesh's edge list).
+   */
+  private looseChains(me: Ref, m: MeshData): number[][] | null {
+    const ne = this.has(me, ["totedge", "edges_num"]) ? this.num(me, ["totedge", "edges_num"]) : 0;
+    if (ne === 0) return [];
+    const legacyFaces = this.has(me, ["totface"]) && this.num(me, ["totface"]) > 0 && !(this.has(me, ["totpoly", "faces_num"]) && this.num(me, ["totpoly", "faces_num"]) > 0);
+    const ea = new Int32Array(ne);
+    const eb = new Int32Array(ne);
+    const ev = this.attribute(me, ".edge_verts", ne) ?? this.layer(me, ["edge_data", "edata"], ".edge_verts");
+    // a run too short for two int32s an edge is not the edge vertices as this reads them: the loose edges are not read
+    if (ev && ev.len < 8 * ne) return null;
+    if (ev) {
+      const ints = this.ints(ev, 2 * ne);
+      for (let e = 0; e < ne; e++) {
+        ea[e] = ints[2 * e];
+        eb[e] = ints[2 * e + 1];
+      }
+    } else {
+      // a 2.9x mesh keeps its edges in the edge layer of type 3 (CD_MEDGE) when it has no medge array
+      const medge = this.optPtr(me, ["medge"]) ?? this.layerPtrOfType(me, ["edge_data", "edata"], CD_MEDGE);
+      // a mesh whose edge data is empty (a placeholder with no faces either) has no loose edges to read
+      if (!medge) return m.corners.length === 0 ? [] : null;
+      for (let e = 0; e < ne; e++) {
+        const rec = this.elem(medge, "MEdge", e);
+        ea[e] = this.num(rec, ["v1"]);
+        eb[e] = this.num(rec, ["v2"]);
+      }
+    }
+    // an edge a face uses is the edge of one of its corners, from the ".corner_edge" layer (or MLoop.e before 3.5)
+    const used = new Uint8Array(ne);
+    const nl = m.corners.length;
+    if (legacyFaces) {
+      // a pre-2.8 face is its MFace record: the edges it uses are the pairs of its vertices, found in the edge list
+      const mface = this.optPtr(me, ["mface"]);
+      if (!mface) return null;
+      const pair = (a: number, b: number): number => Math.min(a, b) * 0x100000 + Math.max(a, b);
+      const at = new Map<number, number>();
+      for (let e = 0; e < ne; e++) at.set(pair(ea[e], eb[e]), e);
+      const count = this.num(me, ["totface"]);
+      for (let f = 0; f < count; f++) {
+        const r = this.elem(mface, "MFace", f);
+        const vs = this.num(r, ["v4"]) !== 0 ? [this.num(r, ["v1"]), this.num(r, ["v2"]), this.num(r, ["v3"]), this.num(r, ["v4"])] : [this.num(r, ["v1"]), this.num(r, ["v2"]), this.num(r, ["v3"])];
+        for (let i = 0; i < vs.length; i++) {
+          const e = at.get(pair(vs[i], vs[(i + 1) % vs.length]));
+          if (e !== undefined) used[e] = 1;
+        }
+      }
+    }
+    const ce = legacyFaces ? null : this.attribute(me, ".corner_edge", nl) ?? this.layer(me, ["corner_data", "ldata"], ".corner_edge");
+    if (legacyFaces) {
+      // used above
+    } else if (ce) {
+      for (const e of this.ints(ce, nl)) if (e >= 0 && e < ne) used[e] = 1;
+    } else {
+      // a 2.9x mesh keeps its loops in the loop layer of type 26 (CD_MLOOP) when it has no mloop array
+      const mloop = this.optPtr(me, ["mloop"]) ?? this.layerPtrOfType(me, ["corner_data", "ldata"], CD_MLOOP);
+      // no loops (a mesh of edges alone) uses no edge; a loop array the file has no data for is not read
+      if (!mloop && nl !== 0) return null;
+      for (let c = 0; c < nl; c++) {
+        const e = this.num(this.elem(mloop, "MLoop", c), ["e"]);
+        if (e >= 0 && e < ne) used[e] = 1;
+      }
+    }
+    // chain the loose edges that share a vertex: each edge once, walked out from its first edge both ways
+    const adj = new Map<number, number[]>();
+    const loose: number[] = [];
+    for (let e = 0; e < ne; e++) {
+      const a = ea[e];
+      const b = eb[e];
+      if (used[e] || a === b || a < 0 || b < 0 || a >= m.nv || b >= m.nv) continue;
+      loose.push(e);
+      for (const v of [a, b]) {
+        const list = adj.get(v);
+        if (list) list.push(e);
+        else adj.set(v, [e]);
+      }
+    }
+    const done = new Uint8Array(ne);
+    const next = (v: number): number => (adj.get(v) ?? []).find((f) => !done[f]) ?? -1;
+    const far = (e: number, v: number): number => (ea[e] === v ? eb[e] : ea[e]);
+    const chains: number[][] = [];
+    for (const e of loose) {
+      if (done[e]) continue;
+      done[e] = 1;
+      const fwd: number[] = [];
+      let v = eb[e];
+      for (let f = next(v); f >= 0; f = next(v)) {
+        done[f] = 1;
+        v = far(f, v);
+        fwd.push(v);
+      }
+      const back: number[] = [];
+      v = ea[e];
+      for (let f = next(v); f >= 0; f = next(v)) {
+        done[f] = 1;
+        v = far(f, v);
+        back.push(v);
+      }
+      chains.push([...back.reverse(), ea[e], eb[e], ...fwd]);
+    }
+    return chains;
   }
 
   /** `count` int32s from a run of data. */
@@ -1553,6 +2097,12 @@ function mimeOf(b: Uint8Array): MeshTexture["mime"] | null {
   if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
   return null;
+}
+
+/** A face's colour from faceColours' three channels, or null where it has none (NaN). */
+function faceColour(colours: Float64Array, f: number): RGB | null {
+  const r = colours[3 * f];
+  return Number.isNaN(r) ? null : { r, g: colours[3 * f + 1], b: colours[3 * f + 2] };
 }
 
 function clamp01(v: number): number {

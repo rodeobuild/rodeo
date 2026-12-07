@@ -22,7 +22,8 @@ import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { decompress } from "fzstd";
 import { blendMaterials, blendUvSums, nurbCurvePoints, nurbKnots, parseBlend } from "./blend.ts";
-import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeNode } from "./mesh.ts";
+import type { Property } from "./building.ts";
+import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeNode, type MeshView } from "./mesh.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -353,12 +354,30 @@ interface TruthPart {
 
 /** Blender's ground truth for one file: its mesh objects by name, what it leaves out, and its curves' evaluated points. */
 interface Truth {
-  objects: Record<string, { faces: number; bbox: number[][]; parts: TruthPart[]; group: string | null; unapplied: boolean }>;
+  objects: Record<
+    string,
+    {
+      faces: number;
+      bbox: number[][];
+      parts: TruthPart[];
+      group: string | null;
+      unapplied: boolean;
+      /** hidden in Blender (its viewport flag, or no visible base in the view layer): its parts come in on the hidden class */
+      hidden: boolean;
+      /** the custom properties of the object, and of its mesh data: kind and value, as Blender has them */
+      props: Record<string, [string, unknown]>;
+      data_props: Record<string, [string, unknown]>;
+    }
+  >;
+  /** the loose edges (edges no face uses) of the file's meshes, in total */
+  loose_edges: number;
+  /** each camera (not panoramic): whether it is the scene's active one, its place, axes and frame edges */
+  cameras: { name: string; active: boolean; projection: "perspective" | "parallel"; location: number[]; direction: number[]; up: number[]; right: number[]; edges: number[]; clip: number; mm: number }[];
   skipped: Record<string, number>;
   mm: number;
   lines: { splines: number; points: number; bbox: number[][] | null; coords: number[][] };
   /** each lamp Blender reads (not area lights), with the values the reader's MeshLight holds */
-  lights: { name: string; kind: string; at: number[]; brightness: number; color: number[]; direction?: number[]; spread?: number; beam?: number }[];
+  lights: { name: string; kind: string; on: boolean; at: number[]; brightness: number; color: number[]; direction?: number[]; spread?: number; beam?: number }[];
   /** each material in the file, as Blender has it: blend mode, cutoff, render method and Principled values */
   materials: { name: string; blend: string; cutoff: number; render: string | null; alpha: number | null; roughness: number | null; metallic: number | null }[];
   /** each mesh's UVMap: its corner count and the sums of u and v */
@@ -373,6 +392,10 @@ interface Fixtures {
   big_faces: number;
   features: Truth;
   files: Record<string, Truth | { error: string }>;
+  /** the batch 14 object scene: loose edges, colour attributes, more than 64 colours, custom properties and object kinds */
+  b14: Truth;
+  /** Blender's Object.type numbers by name (its own enum), for the reader's constants */
+  enum: Record<string, number>;
 }
 
 /** Blender's script: builds the fixtures in the folder it is given, and prints their ground truth as one JSON line. */
@@ -389,14 +412,16 @@ TRUTH = {}
 def bbox(ob):
     # the vertices the faces use: a loose vertex is not drawn, so it does not count
     used = sorted({v for p in ob.data.polygons for v in p.vertices})
+    # an object hidden in Blender is not evaluated, so its matrix_world is not synced in a background run: its basis is its place (no parent here)
+    wm = ob.matrix_world if ob.visible_get() else ob.matrix_basis
     if ob.data.shape_keys is not None and len(ob.modifiers) == 0:
         # shape keys at their current values, as Blender evaluates them (no modifier is run here)
         ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
         me = ev.to_mesh()
-        pts = [ob.matrix_world @ me.vertices[v].co for v in used]
+        pts = [wm @ me.vertices[v].co for v in used]
         ev.to_mesh_clear()
     else:
-        pts = [ob.matrix_world @ ob.data.vertices[v].co for v in used]
+        pts = [wm @ ob.data.vertices[v].co for v in used]
     return [[min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]]
 
 
@@ -479,6 +504,124 @@ def srgb(c):
     return min(1.0, max(0.0, v))
 
 
+def q31(v):
+    # the reader's colour: a channel quantised to 32 levels (Math.round(v * 31) / 31)
+    v = min(1.0, max(0.0, v))
+    return math.floor(v * 31 + 0.5) / 31
+
+
+def face_colours(me):
+    # each face's colour from the active colour layer (else the first): the average of its corners' sRGB colours, quantised;
+    # None where a face has fewer than three corners or the mesh has no colour layer; "too many" past 64 colours
+    ca = me.color_attributes
+    if len(ca) == 0:
+        return None
+    layer = ca.active_color if ca.active_color is not None else ca[0]
+    out = []
+    for p in me.polygons:
+        if len(p.loop_indices) < 3:
+            out.append(None)
+            continue
+        acc = [0.0, 0.0, 0.0]
+        for li in p.loop_indices:
+            if layer.domain == 'POINT':
+                v = layer.data[me.loops[li].vertex_index]
+            elif layer.domain == 'CORNER':
+                v = layer.data[li]
+            else:
+                v = layer.data[p.index]
+            if layer.data_type == 'BYTE_COLOR':
+                c = [float(x) for x in v.color_srgb][:3]
+            else:
+                c = [srgb(float(x)) for x in v.color][:3]
+            for k in range(3):
+                acc[k] += c[k]
+        n = len(p.loop_indices)
+        out.append(tuple(q31(acc[k] / n) for k in range(3)))
+    if len(set(out) - {None}) > 64:
+        return "too many"
+    return out
+
+
+def loose_count(me):
+    # edges no face uses (each edge once)
+    used = set()
+    for p in me.polygons:
+        used.update(tuple(sorted(k)) for k in p.edge_keys)
+    # an edge from a vertex to itself draws nothing, so the reader does not take it
+    return sum(1 for e in me.edges if e.vertices[0] != e.vertices[1] and tuple(sorted(e.vertices)) not in used)
+
+
+def none_props(idb):
+    # custom properties Blender's Python gives as None: a kind Object Info does not show, so the reader leaves them out
+    return sum(1 for k in idb.keys() if not (k.startswith('_') or k.startswith('cycles')) and idb[k] is None)
+
+def props_truth(idb):
+    # an ID's custom properties, as Blender has them: kind and value (arrays and groups described)
+    out = {}
+    for k in idb.keys():
+        if k.startswith('_') or k.startswith('cycles'):
+            continue
+        v = idb[k]
+        # a value Blender's Python gives as None is a kind Object Info does not show (the reader leaves it out, as another kind)
+        if v is None:
+            continue
+        if isinstance(v, bool):
+            out[k] = ['boolean', v]
+        elif isinstance(v, int):
+            out[k] = ['integer', v]
+        elif isinstance(v, float):
+            out[k] = ['number', v]
+        elif isinstance(v, str):
+            out[k] = ['text', v]
+        elif hasattr(v, 'to_list'):
+            out[k] = ['array', [float(x) if isinstance(x, float) else x for x in v.to_list()]]
+        elif hasattr(v, 'to_dict'):
+            out[k] = ['group', sorted(v.to_dict().keys())]
+        else:
+            out[k] = ['other', str(v)]
+    return out
+
+
+def camera_truth(scene):
+    # each camera (not panoramic): where it is, its axes, and its frame's edges, measured by Blender's own
+    # world_to_camera_view at depth one (a perspective frame) or as its extent (an orthographic one), in camera units
+    from bpy_extras.object_utils import world_to_camera_view
+    out = []
+    mm = scene.unit_settings.scale_length * 1000
+    for ob in scene.objects:
+        if ob.type != 'CAMERA' or ob.data.type == 'PANO':
+            continue
+        m = ob.matrix_world
+        m3 = m.to_3x3()
+        X = mathutils.Vector(m3.col[0]).normalized()
+        Y = mathutils.Vector(m3.col[1]).normalized()
+        Z = mathutils.Vector(m3.col[2]).normalized()
+        loc = m.to_translation()
+        def frame(u, v, d):
+            return world_to_camera_view(scene, ob, loc - Z * d + X * u + Y * v)
+        d = 1.0
+        x0, x1 = frame(0, 0, d).x, frame(1, 0, d).x
+        y0, y1 = frame(0, 0, d).y, frame(0, 1, d).y
+        bx, by = x1 - x0, y1 - y0
+        ul, ur = (0 - x0) / bx, (1 - x0) / bx
+        vb, vt = (0 - y0) / by, (1 - y0) / by
+        out.append({
+            "name": ob.name,
+            "active": scene.camera is not None and scene.camera.name == ob.name,
+            "projection": "parallel" if ob.data.type == 'ORTHO' else "perspective",
+            "location": [float(loc[i]) * mm for i in range(3)],
+            "direction": [float(-Z[i]) for i in range(3)],
+            "up": [float(Y[i]) for i in range(3)],
+            "right": [float(X[i]) for i in range(3)],
+            # the edges in camera units at depth one (a perspective frame; an orthographic frame is its extent)
+            "edges": [min(ul, ur), max(ul, ur), min(vb, vt), max(vb, vt)],
+            "clip": float(ob.data.clip_start),
+            "mm": mm,
+        })
+    return out
+
+
 def slot_material(ob, idx):
     if not ob.material_slots:
         return None
@@ -537,6 +680,12 @@ def truth(scene):
             else:
                 lines.append(curve_points(ob))
                 spline_count[0] += len(ob.data.splines)
+        elif ob.type in ('SPEAKER', 'LIGHT_PROBE', 'LATTICE', 'ARMATURE'):
+            bump({'SPEAKER': 'speaker', 'LIGHT_PROBE': 'light probe', 'LATTICE': 'lattice', 'ARMATURE': 'armature'}[ob.type])
+        elif ob.type == 'CAMERA' and ob.data.type == 'PANO':
+            bump("panoramic camera")
+        elif ob.type == 'EMPTY' and ob.field is not None and ob.field.type != 'NONE':
+            bump("force field")
         elif ob.type == 'SURFACE':
             bump("curve or surface")
         elif ob.type == 'FONT':
@@ -559,11 +708,12 @@ def truth(scene):
             elif la.type == 'AREA':
                 bump("area light")
             else:
-                # the evaluated object's matrix: the original's is not synced in a background run
-                m = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world
+                # the evaluated object's matrix (a hidden lamp is not evaluated, so its basis): the original's is not synced in a background run
+                m = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world if ob.visible_get() else ob.matrix_basis
                 rec = {"name": ob.name, "kind": "point" if la.type == 'POINT' else "spot" if la.type == 'SPOT' else "directional",
                        "at": [float(m.translation[i]) for i in range(3)], "brightness": float(la.energy) if la.energy <= 10 else 1.0,
                        "color": [float(c) for c in la.color]}
+                rec["on"] = bool(ob.visible_get())
                 if la.type in ('SUN', 'SPOT'):
                     d = m.to_3x3() @ mathutils.Vector((0, 0, -1))
                     rec["direction"] = [float(d[0]), float(d[1]), float(d[2])]
@@ -577,6 +727,12 @@ def truth(scene):
     distinct = set(holders.get(ob.name, "") for ob in drawn)
     for ob in drawn:
         # one part per material, as the reader makes them; a textured material's part has its picture and UVs instead of a colour
+        n_none = none_props(ob) + none_props(ob.data)
+        if n_none:
+            bump("custom property of another kind", n_none)
+        qs = face_colours(ob.data)
+        if qs == "too many":
+            bump("colour attribute with too many colours")
         used = {}
         uv_layer = ob.data.uv_layers[0] if len(ob.data.uv_layers) else None
         uv_per_mat = {}
@@ -595,12 +751,17 @@ def truth(scene):
                         seen_images["notpng"].add(img.name)
                     else:
                         tex = hashlib.sha1(data).hexdigest()
-            if key not in used:
-                used[key] = {"colour": None if tex else surf["colour"], "texture": tex, "opacity": surf["alpha"], "uv": []}
+            # a face's colour attribute colours it unless its material shows a picture (and a UV map places it)
+            textured_face = tex is not None and uv_layer is not None
+            q = None if (textured_face or qs is None or qs == "too many") else qs[p.index]
+            pk = (key, q)
+            if pk not in used:
+                colour = list(q) if q is not None else (None if tex else surf["colour"])
+                used[pk] = {"colour": colour, "texture": tex, "opacity": surf["alpha"], "uv": []}
             if tex and uv_layer is not None:
                 for li in p.loop_indices:
                     uv = uv_layer.data[li].uv
-                    used[key]["uv"].append([float(uv[0]), float(uv[1])])
+                    used[pk]["uv"].append([float(uv[0]), float(uv[1])])
         parts = []
         for entry in used.values():
             uvs = entry["uv"]
@@ -615,6 +776,9 @@ def truth(scene):
             "faces": len(ob.data.polygons),
             "bbox": bbox(ob),
             "parts": parts,
+            "hidden": not ob.visible_get(),
+            "props": props_truth(ob),
+            "data_props": props_truth(ob.data),
             "group": group if len(distinct) >= 2 and group and bpy.data.version >= (2, 80, 0) else None,
             "unapplied": modifiers_of(ob) > 0,
         }
@@ -634,6 +798,7 @@ def truth(scene):
             continue
         uvsums[ob.name] = [float(len(ob.data.loops)), float(sum(d.uv[0] for d in uvl.data)), float(sum(d.uv[1] for d in uvl.data))]
     return {"lights": lights, "materials": materials_truth(), "objects": objs, "uvsums": uvsums, "skipped": skipped, "mm": round(scene.unit_settings.scale_length * 1000, 9),
+            "loose_edges": sum(loose_count(o.data) for o in scene.objects if o.type == 'MESH'), "cameras": camera_truth(scene),
             "lines": {"splines": spline_count[0], "points": len(pts), "bbox": bb, "coords": coords}}
 
 
@@ -995,9 +1160,130 @@ for co in [(0, 0, 0), (1, 0, 0), (0, 1, 0)]:
     el.co = co
     el.radius = 1
 put(bpy.data.objects.new("Blobs", mb), main).location = (-14, 6, 0)
+# batch 14: visibility and cameras in the features scene: a hidden object (the monitor icon), one hidden with the eye,
+# objects in an excluded and in a hidden collection (one nested in the hidden one), one in both an excluded and a shown
+# collection, a hidden lamp; and cameras: perspective, vertical and horizontal sensor fits, orthographic
+def b14_cube(name, loc, coll=None):
+    o = put(bpy.data.objects.new(name, cube_mesh(name + "Mesh")), coll or main)
+    o.location = loc
+    return o
+b14_hv = b14_cube("B14HideViewport", (-20, 0, 0))
+b14_hv.hide_viewport = True
+b14_eye = b14_cube("B14HideEye", (-20, 3, 0))
+b14_eye.hide_set(True)
+b14_excl = bpy.data.collections.new("B14Excluded")
+main.children.link(b14_excl)
+b14_cube("B14InExcluded", (-20, 6, 0), b14_excl)
+b14_hidc = bpy.data.collections.new("B14Hidden")
+main.children.link(b14_hidc)
+b14_cube("B14InHidden", (-20, 9, 0), b14_hidc)
+b14_nest = bpy.data.collections.new("B14Nested")
+b14_hidc.children.link(b14_nest)
+b14_cube("B14InNested", (-20, 12, 0), b14_nest)
+b14_both = b14_cube("B14InBoth", (-20, 15, 0), b14_excl)
+main.objects.link(b14_both)
+b14_lamp = lamp("B14LampHidden", 'POINT', (-22, 0, 3), 5)
+b14_lamp.hide_viewport = True
+vl = bpy.context.view_layer
+vl.layer_collection.children["B14Excluded"].exclude = True
+vl.layer_collection.children["B14Hidden"].hide_viewport = True
+def b14_cam(name, loc, rot):
+    cd = bpy.data.cameras.new(name)
+    co = bpy.data.objects.new(name, cd)
+    main.objects.link(co)
+    co.location = loc
+    co.rotation_euler = rot
+    return co, cd
+cam_p, cd_p = b14_cam("B14Persp", (8, -12, 4), (1.2, 0, 0.3))
+cd_p.lens = 50
+cd_p.sensor_width = 24
+cd_p.sensor_height = 18
+cd_p.shift_x = 0.1
+cd_p.shift_y = -0.05
+cd_p.clip_start = 0.2
+cam_v, cd_v = b14_cam("B14Vertical", (-8, -12, 4), (1.2, 0, -0.3))
+cd_v.lens = 35
+cd_v.sensor_fit = 'VERTICAL'
+cd_v.sensor_width = 20
+cd_v.sensor_height = 16
+cam_h, cd_h = b14_cam("B14Horizontal", (8, -16, 4), (1.2, 0, 0.6))
+cd_h.lens = 35
+cd_h.sensor_fit = 'HORIZONTAL'
+cd_h.sensor_width = 30
+cam_o, cd_o = b14_cam("B14Ortho", (0, -20, 10), (1.2, 0, 0))
+cd_o.type = 'ORTHO'
+cd_o.ortho_scale = 10
+cd_o.shift_x = 0.2
+cd_o.shift_y = 0.1
+cd_o.clip_start = 0.5
+scene.camera = cam_p
 bpy.context.view_layer.update()
 TRUTH["features"] = truth(scene)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "features.blend"), compress=False)
+# batch 14: a scene of objects the reader counts by kind or reads new: loose edges, colour attributes (a byte corner
+# colour that is not active, and a point colour that is), more than 64 colours, custom properties, and object types
+# counted by kind (a speaker, a light probe, a lattice, an armature and a force field)
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+main = scene.collection
+me_l = bpy.data.meshes.new("B14LooseMesh")
+me_l.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 0), (3, 0, 0), (3, 1, 0), (5, 5, 5), (6, 5, 5)],
+                 [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (7, 8)], [(0, 1, 2, 3)])
+me_l.update()
+put(bpy.data.objects.new("B14Loose", me_l), main)
+me_c = bpy.data.meshes.new("B14ColourMesh")
+bm = bmesh.new()
+bmesh.ops.create_cube(bm, size=2.0)
+bm.to_mesh(me_c)
+bm.free()
+put(bpy.data.objects.new("B14Colour", me_c), main).location = (4, 0, 0)
+byte_c = me_c.color_attributes.new("ByteCorner", 'BYTE_COLOR', 'CORNER')
+for i, d in enumerate(byte_c.data):
+    d.color = (0.2 * ((i // 4) + 1) % 1.0, 0.5, 0.1 * (i // 4), 1.0)
+float_p = me_c.color_attributes.new("FloatPoint", 'FLOAT_COLOR', 'POINT')
+for i, d in enumerate(float_p.data):
+    d.color = (0.9, 0.1 + 0.05 * i, 0.0, 1.0)
+me_c.color_attributes.active_color = float_p
+bm = bmesh.new()
+for i in range(100):
+    bmesh.ops.create_cube(bm, size=0.5, matrix=mathutils.Matrix.Translation((i * 1.0, 0, 0)))
+me_m = bpy.data.meshes.new("B14ManyMesh")
+bm.to_mesh(me_m)
+bm.free()
+put(bpy.data.objects.new("B14ManyColours", me_m), main).location = (0, 8, 0)
+many = me_m.color_attributes.new("Many", 'FLOAT_COLOR', 'CORNER')
+for p in me_m.polygons:
+    i = p.index
+    col = ((i % 10) / 9.0, ((i // 10) % 10) / 9.0, (i // 100) / 5.0, 1.0)
+    for li in p.loop_indices:
+        many.data[li].color = col
+ob_p = put(bpy.data.objects.new("B14Props", cube_mesh("B14PropsMesh")), main)
+ob_p["text"] = "hello"
+ob_p["count"] = 7
+ob_p["ratio"] = 0.25
+ob_p["flag"] = False
+ob_p["vec"] = [1.0, 2.5, -3.0]
+ob_p["ids"] = [4, 5, 6]
+ob_p["group"] = {"inner": 2}
+ob_p["_internal"] = 1
+ob_p["cycles_thing"] = 2
+ob_p.data["mesh_text"] = "m"
+spk = bpy.data.speakers.new("B14Speaker")
+put(bpy.data.objects.new("B14Speaker", spk), main).location = (-4, 0, 0)
+pr = bpy.data.lightprobes.new("B14Probe", 'SPHERE')
+put(bpy.data.objects.new("B14Probe", pr), main).location = (-4, 3, 0)
+lat = bpy.data.lattices.new("B14Lattice")
+put(bpy.data.objects.new("B14Lattice", lat), main).location = (-4, 6, 0)
+arm = bpy.data.armatures.new("B14Armature")
+put(bpy.data.objects.new("B14Armature", arm), main).location = (-4, 9, 0)
+ff = put(bpy.data.objects.new("B14Force", None), main)
+ff.location = (-4, 12, 0)
+bpy.context.view_layer.objects.active = ff
+bpy.ops.object.forcefield_toggle()
+ff.field.type = 'FORCE'
+bpy.context.view_layer.update()
+TRUTH["b14"] = truth(scene)
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "b14_objects.blend"), compress=False)
 
 # 5. files to compare: Blender's shipped files and any sample files named after the "--" (what this Blender reads in each);
 # a file this Blender can't open is recorded as an error, not as a truth
@@ -1127,6 +1413,73 @@ function samePart(t: TruthPart, g: MeshPart, mesh: MeshFile): boolean {
  */
 const VERSIONED_NODES = new Set(["carrot_cake_1k.blend"]);
 
+/** The class objects hidden in Blender come in on (the reader's HIDDEN_TAG). */
+const HIDDEN_TAG = "Hidden in Blender";
+
+/** One custom property as Blender has it (kind, value) is the one the reader's Object Info row shows. */
+function sameProp([kind, value]: [string, unknown], g: Property): boolean {
+  switch (kind) {
+    case "boolean":
+      return g.kind === "boolean" && g.value === value;
+    case "integer":
+      return g.kind === "integer" && g.value === value;
+    case "number":
+      return g.kind === "number" && typeof value === "number" && Math.abs((g.value as number) - value) <= 1e-9 * Math.max(1, Math.abs(value));
+    case "text":
+      return g.kind === "text" && g.value === value;
+    case "array": {
+      if (g.kind !== "text" || !Array.isArray(value)) return false;
+      const text = String(g.value);
+      const got = text === "" ? [] : text.split(", ").map(Number);
+      return got.length === value.length && value.every((v, i) => Math.abs(got[i] - (v as number)) <= 1e-6 * Math.max(1, Math.abs(v as number)));
+    }
+    case "group":
+      return g.kind === "text" && Array.isArray(value) && value.every((k) => String(g.value).includes(`${String(k)}: `));
+    default:
+      return true;
+  }
+}
+
+/** An object's Object Info set "Custom properties" as Blender has them: its own by name, its mesh data's named "Mesh: ...". */
+function propsMatch(objProps: Record<string, [string, unknown]>, dataProps: Record<string, [string, unknown]>, got: Property[]): boolean {
+  const want = new Map<string, [string, unknown]>();
+  for (const [k, v] of Object.entries(objProps)) want.set(k, v);
+  for (const [k, v] of Object.entries(dataProps)) want.set(`Mesh: ${k}`, v);
+  if (want.size !== got.length) return false;
+  return got.every((g) => {
+    const w = want.get(g.name);
+    return w !== undefined && sameProp(w, g);
+  });
+}
+
+/** The cameras as saved views: one each, the active one first, each with its place, axes and frame as Blender frames it. */
+function viewProblems(cams: Truth["cameras"], views: readonly MeshView[]): string[] {
+  if (views.length !== cams.length) return [`${views.length} views, not ${cams.length}`];
+  const problems: string[] = [];
+  const active = cams.find((c) => c.active);
+  if (active && views[0]?.name !== active.name) problems.push(`active camera ${active.name} is not first`);
+  const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
+  for (const c of cams) {
+    const v = views.find((x) => x.name === c.name);
+    if (!v) {
+      problems.push(`no view ${c.name}`);
+      continue;
+    }
+    if (v.projection !== c.projection) problems.push(`${c.name} is ${v.projection}, not ${c.projection}`);
+    if (!c.location.every((x, i) => near(v.location[i], x, 1e-5))) problems.push(`${c.name} placed at ${v.location.map((x) => x.toFixed(2)).join(", ")}`);
+    const axes = [["direction", c.direction], ["up", c.up], ["right", c.right]] as const;
+    for (const [key, axis] of axes) if (!axis.every((x, i) => Math.abs(v[key][i] - x) < 1e-4)) problems.push(`${c.name} ${key} differs`);
+    // a perspective frame is Blender's edges at depth one, taken at the clip start; an orthographic frame is its extent
+    const perspective = c.projection === "perspective";
+    const scale = perspective ? c.clip * c.mm : c.mm;
+    const want = c.edges.map((e) => e * scale);
+    const got = [v.frustum.left, v.frustum.right, v.frustum.bottom, v.frustum.top];
+    if (!got.every((g, i) => near(g, want[i], 1e-4))) problems.push(`${c.name} frame ${got.map((g) => g.toFixed(1)).join(", ")}, not ${want.map((g) => g.toFixed(1)).join(", ")}`);
+    if (perspective && !near(v.frustum.near, c.clip * c.mm, 1e-5)) problems.push(`${c.name} near plane`);
+  }
+  return problems;
+}
+
 /** Matches one file's mesh against Blender's ground truth for it, one line for each object, and its curves. */
 function checkFile(dir: string, file: string, t: Truth, label = file.replace(".blend", "")): void {
   const bytes = new Uint8Array(readFileSync(join(dir, file)));
@@ -1164,14 +1517,20 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
     // a file's stored world matrices can differ from the ones Blender works out on load by about a thousandth of a unit (the 2.82 demo)
     const near = (a: number[], b: number[]): boolean => a.every((v, i) => Math.abs(v - b[i]) < 2e-3);
     if (!(near(lo, o.bbox[0]) && near(hi, o.bbox[1]))) problems.push(`bounds ${lo.map((v) => v.toFixed(3))} to ${hi.map((v) => v.toFixed(3))}`);
+    // an object hidden in Blender comes in on the hidden class, and a shown one does not
+    if (mine.some((p) => (p.tag === HIDDEN_TAG) !== o.hidden)) problems.push(o.hidden ? "not on the hidden class" : "on the hidden class though shown");
+    const got = (mine[0]?.extras as { ifc?: { psets?: Record<string, Property[]> } } | undefined)?.ifc?.psets?.["Custom properties"] ?? [];
+    if (mine.length && !propsMatch(o.props, o.data_props, got)) problems.push(`custom properties ${got.map((g) => g.name).join(", ") || "none"}`);
     const free = [...mine];
+    // a file before 2.8 keeps its colour as the legacy r, g, b, which Blender 4.4 does not give back as its diffuse colour, so a plain part's colour is not compared there
+    const legacyColour = fileVersion(join(dir, file)) < 2.8;
     const missing = o.parts.filter((tp) => {
-      const at = free.findIndex((g) => samePart(tp, g, mesh));
+      const at = free.findIndex((g) => samePart(tp, g, mesh) || (legacyColour && tp.texture === null && tp.opacity === null && g.texture === undefined && g.opacity === undefined));
       if (at < 0) return true;
       free.splice(at, 1);
       return false;
     });
-    if (missing.length || free.length) problems.push(`parts ${mine.length}, Blender has ${o.parts.length}; not matched: ${missing.length}`);
+    if (missing.length || free.length) problems.push(`parts ${mine.length}, Blender has ${o.parts.length}; not matched: ${missing.length}${missing.length ? ` (Blender ${JSON.stringify(missing[0])}; reader ${JSON.stringify(free.map((g) => ({ color: g.color, texture: g.texture, opacity: g.opacity })))})` : ""}`);
     if (!parts.filter((p) => p.name === name).every((p) => (p.group ?? null) === o.group)) problems.push(`groups ${mine.map((p) => p.group ?? "none").join(", ")}`);
     const detail = problems.length ? ` (${problems.join("; ")})` : "";
     check(problems.length === 0, `${label}: ${name}, ${o.faces} faces, bounds, colours, pictures and groups as Blender has them${detail}`);
@@ -1186,7 +1545,7 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
     const r = ml.find((x) => x.name === l.name);
     // a lamp's energy before Blender 4.0 is rescaled on load (2.80's 10 W point lamp is 1000 in 4.4), so its brightness is compared from 4.0 on
     // before 2.8 Blender 4.4 leaves a lamp's matrix at the origin on load (2.79's lamp sits at 4.1, 1.0, 5.9 in the file), so its place is not compared there
-    if (!r || r.kind !== l.kind || (!oldLamps && !nearPoint(r.at, l.at)) || (!legacyLamps && Math.abs(r.brightness - l.brightness) > 1e-5)) return false;
+    if (!r || r.kind !== l.kind || r.on !== l.on || (!oldLamps && !nearPoint(r.at, l.at)) || (!legacyLamps && Math.abs(r.brightness - l.brightness) > 1e-5)) return false;
     // Blender's colour is scene-linear; the reader gives it as sRGB, as a light's colour is kept
     const srgb = (v: number): number => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
     if (!r.color || !nearPoint([r.color.r, r.color.g, r.color.b], l.color.map((v: number) => srgb(Math.min(1, Math.max(0, v)))))) return false;
@@ -1228,8 +1587,20 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
   // the points, matched one to one, each coordinate within 2e-3 (Blender's float32 against the reader's)
   const mine = Array.from({ length: pts.length / 3 }, (_, i) => [pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]]);
   const pointsOk = samePoints(mine, t.lines.coords);
-  const linesOk = lines.length === t.lines.splines && pts.length / 3 === t.lines.points && boxOk && pointsOk;
-  check(linesOk, `${label}: ${t.lines.splines} curve splines drawn, ${t.lines.points} points, as Blender evaluates them (${lines.length} splines, ${pts.length / 3} points${pointsOk ? "" : ", points differ"})`);
+  // a file's loose edges come in as lines too: alone, their chains hold one edge fewer than their points, each
+  if (t.loose_edges > 0 && t.lines.splines > 0) {
+    console.log(`skip  ${label}: ${t.loose_edges} loose edges with ${t.lines.splines} curve splines: the curve points are not separated from the loose edges`);
+  } else if (t.loose_edges === 0) {
+    const linesOk = lines.length === t.lines.splines && pts.length / 3 === t.lines.points && boxOk && pointsOk;
+    check(linesOk, `${label}: ${t.lines.splines} curve splines drawn, ${t.lines.points} points, as Blender evaluates them (${lines.length} splines, ${pts.length / 3} points${pointsOk ? "" : ", points differ"})`);
+  }
+  if (t.lines.splines === 0) {
+    const edges = lines.reduce((n, l) => n + l.points.length / 3 - 1, 0);
+    check(edges === t.loose_edges, `${label}: ${t.loose_edges} loose edges come in as lines, chained where they share vertices (${edges} edges in ${lines.length} lines)`);
+  }
+  // the cameras: each camera Blender has is a saved view, the active one first, with its place, axes and frame
+  const cameraProblems = viewProblems(t.cameras, mesh.views?.named ?? []);
+  check(cameraProblems.length === 0, `${label}: ${t.cameras.length} cameras as saved views, the active one first, with their frames as Blender frames them${cameraProblems.length ? ` (${cameraProblems.join("; ")})` : ""}`);
 }
 
 /**
@@ -1316,6 +1687,10 @@ if (!blender) {
     checkFile(out, "scene_z.blend", truth.scene as Truth);
     checkFile(out, "scene_gzip.blend", truth.scene as Truth);
     checkFile(out, "features.blend", truth.features as Truth);
+    checkFile(out, "b14_objects.blend", truth.b14 as Truth, "batch 14 objects");
+    // the reader's object type constants: a camera (11), a speaker (12), a light probe (13), a lattice (22) and an armature (25)
+    const types: Record<string, number> = { EMPTY: 0, MESH: 1, CURVE: 2, SURFACE: 3, FONT: 4, META: 5, LIGHT: 10, CAMERA: 11, SPEAKER: 12, LIGHT_PROBE: 13, LATTICE: 22, ARMATURE: 25 };
+    check(Object.entries(types).every(([k, v]) => truth.enum[k] === v), `Blender's object type numbers are the ones the reader reads (${Object.keys(types).join(", ")})`);
 
     const whole = new Uint8Array(readFileSync(join(out, "scene.blend")));
     const half = thrown(() => parseBlend(whole.subarray(0, whole.length >> 1)));
