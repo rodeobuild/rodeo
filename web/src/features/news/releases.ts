@@ -153,7 +153,7 @@ export const RELEASES: readonly Release[] = [
 - Revit projects bring their grids, each a line with its name in a Grids class, when every grid of the file can be read: all 16 of the 2024 structural sample's.
 - Revit 2016 to 2027 projects bring their levels as storeys at their heights, read from Revit's own records where the reader gave none.
 - Vectorworks NURBS curves show in plan, where before they showed only in 3D, and roofs no longer show the four edge lines under them that Vectorworks doesn't draw.
-- Archicad terrain meshes come in with the heights of their edge points, so a sloping site no longer drops in cliffs to its base level along its edges.
+- Archicad terrain meshes come in with the heights of their edge points and Archicad's own triangles, so a sloping site comes in as Archicad shapes it, with no cliffs to its base level along its edges.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.
 - STEP tolerances, dimensions and layers land on the right part in more assemblies, rounded parts included: each mesh is matched to its solid by the solid's own corners, not only by its middle.

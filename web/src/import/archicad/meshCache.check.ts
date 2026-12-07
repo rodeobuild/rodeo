@@ -9,15 +9,17 @@
 // outline points, level points, cache vertices, how many outline vertices the cache finds by xy, how
 // many heights the cache fills (where the outline heights list had none), the top surface's triangles
 // and area before and after (the triangulation itself is unchanged), and whether the cached box agrees
-// with the heights before and after. The triangle list of the cache is not read, so the triangles
-// stay Rodeo's own.
+// with the heights before and after. Where the cache's triangles tile the outline, the top surface
+// is Archicad's own triangles, and the row says so; the rest keep Rodeo's triangulation.
+// Built here too: a cache's edge records grouped into two triangles of a square (the layout of the
+// Villa Patio 27 caches), refused when an edge is missing or a triangle's index is past the table.
 //   PLN_SAMPLES=~/samples npx tsx src/import/archicad/meshCache.check.ts
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONSTRUCTION_CLASSES, internals, readConstruction, type Mesh } from "./construction.ts";
-import { terrainFaces } from "./bodies.ts";
-import { MESH_CACHE_CLASS, MESH_CACHE_LINK, cacheHeightAt, readMeshCacheVertices, type CacheVertex } from "./meshCache.ts";
+import { terrainFaces, type Vec } from "./bodies.ts";
+import { MESH_CACHE_CLASS, MESH_CACHE_LINK, cacheHeightAt, readMeshCacheEdges, readMeshCacheTriangles, readMeshCacheVertices, trianglesCoverOutline, type CacheVertex } from "./meshCache.ts";
 import { hex, objectsInFile, type ArchicadObject } from "./objects.ts";
 
 let failures = 0;
@@ -228,12 +230,76 @@ const obj = (guid: string, data: Uint8Array): ArchicadObject => ({ guid, data })
 
 // ---- the sample folder -------------------------------------------------------------------------
 
-/** The top surface of a mesh: its triangles (not the underside or the sides) and their area in metres. */
-function topOf(m: Mesh): { triangles: number; area: number } {
+// ---- the triangles of a cache: a built square and its edge records ------------------------------
+
+/** One 32-byte edge record as the cache lays it out: kind, the two sides' triangle ids, the two vertex indices, -1, -1, 1. */
+function edge(kind: number, a: number, b: number, from: number, to: number): number[] {
+  return new Bytes().u32(kind).i32(a).i32(b).i32(from).i32(to).i32(-1).i32(-1).i32(1).b;
+}
+
+{
+  // the Villa Patio 27 layout: the outline's four edges (kind 12, one side each) and the diagonal
+  // (kind 2, both sides); triangle 1 is 0-2-3 and triangle 4 is 0-1-2
+  const verts: CacheVertex[] = [
+    { x: 0, y: 0, z: 0 },
+    { x: 10, y: 0, z: 0 },
+    { x: 10, y: 10, z: 0 },
+    { x: 0, y: 10, z: 0 },
+  ];
+  const records = [edge(12, -1, 1, 0, 3), edge(12, 4, -1, 0, 1), edge(2, 1, 4, 0, 2), edge(12, 4, -1, 1, 2), edge(12, 1, -1, 2, 3)];
+  const withEdges = (rs: number[][]): Uint8Array => Uint8Array.from([...cachePayload(MESH_CACHE_CLASS, verts), ...rs.flat(), ...new Array<number>(40).fill(0)]);
+  const square = withEdges(records);
+  const tris = readMeshCacheTriangles(square);
+  const sorted = (t: readonly number[][] | null): string => (t ?? []).map((x) => x.join("")).sort().join(" ");
+  check(readMeshCacheEdges(square, 4).length === 5, "cache edges: five edge records read (the square's four edges and its diagonal)");
+  check(tris !== null && sorted(tris) === "012 023", "cache triangles: 0-2-3 and 0-1-2, the two triangles the edge sides name");
+  check(tris !== null && trianglesCoverOutline(tris, verts, [[{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]]), "cache triangles: their 100 m2 is the outline's, within 1e-6");
+  check(trianglesCoverOutline([[0, 1, 2]], verts, [[{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]]) === false, "cache triangles: one triangle of two does not tile the outline, and is refused");
+  check(trianglesCoverOutline([[0, 1, 9]], verts, [[{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }]]) === false, "cache triangles: an index past the table is refused");
+  const missing = withEdges(records.slice(1));
+  check(readMeshCacheTriangles(missing) === null, "cache triangles: an edge missing leaves a triangle with fewer than three edges, and the cache is refused (null)");
+}
+
+// ---- Archicad's triangles on a mesh, and their heights ----------------------------------------
+
+{
+  // the mesh from the earlier block with its cache holding the square's edges: the cache triangles
+  // come through, and the vertex the list gives 0 (102, at (10, 0)) takes the cache's 0.5
+  const heights: [number, number][] = [
+    [101, 0.25],
+    [102, 0],
+    [103, 0.75],
+    [104, 1],
+  ];
+  const cacheVerts: CacheVertex[] = [
+    { x: 0, y: 0, z: 0.25 },
+    { x: 10, y: 0, z: 0.5 },
+    { x: 10, y: 10, z: 0.75 },
+    { x: 0, y: 10, z: 1 },
+  ];
+  const cacheRecords = [[12, -1, 1, 0, 3], [12, 4, -1, 0, 1], [2, 1, 4, 0, 2], [12, 4, -1, 1, 2], [12, 1, -1, 2, 3]].map((r) => edge(r[0], r[1], r[2], r[3], r[4]));
+  const cacheBytes = Uint8Array.from([...cachePayload(MESH_CACHE_CLASS, cacheVerts), ...cacheRecords.flat(), ...new Array<number>(40).fill(0)]);
+  const built = readConstruction(
+    new Map<string, ArchicadObject[]>([
+      [CLASS.mesh, [obj(GUID(0x04), mesh(heights, CACHE))]],
+      [CLASS.meshCache, [obj(CACHE, cacheBytes)]],
+    ]),
+  );
+  const bm = built.meshes[0];
+  check(bm?.cacheTriangles?.length === 2, "mesh with a cache of triangles: the two triangles come through as the mesh's cacheTriangles");
+  const zAt = (x: number, y: number): number | undefined => bm?.cacheTriangles?.flat().find((p) => near(p.x, x) && near(p.y, y))?.z;
+  check(zAt(10, 0) === 0.5 && zAt(0, 0) === 0.25 && zAt(10, 10) === 0.75 && zAt(0, 10) === 1, "mesh with a cache of triangles: each vertex keeps the height the mesh's outline gives it (the cache's 0.5 where the list gives 0)");
+  const plain = readConstruction(new Map<string, ArchicadObject[]>([[CLASS.mesh, [obj(GUID(0x04), mesh(heights, CACHE))]]]));
+  check(plain.meshes[0]?.cacheTriangles === undefined, "mesh without a cache object: no cacheTriangles, Rodeo triangulates the top");
+}
+
+/** The top surface of a mesh: its triangles (not the underside or the sides) and their area in metres. With `own`, Archicad's triangles where the mesh has them. */
+function topOf(m: Mesh, own: boolean): { triangles: number; area: number; own: boolean } {
   const floor = m.level - m.skirt;
   const outline = m.outline.map((ring) => ring.map((p): readonly [number, number, number] => [p.x, p.y, m.level + p.z]));
   const inner = m.points.map((p): readonly [number, number, number] => [p.x, p.y, m.level + p.z]);
-  const faces = terrainFaces(outline, inner, floor);
+  const cache = own && m.cacheTriangles ? m.cacheTriangles.map((t) => t.map((p): Vec => [p.x, p.y, m.level + p.z]) as [Vec, Vec, Vec]) : undefined;
+  const faces = terrainFaces(outline, inner, floor, cache);
   let triangles = 0;
   let area = 0;
   for (const f of faces) {
@@ -247,7 +313,7 @@ function topOf(m: Mesh): { triangles: number; area: number } {
     const cr = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     area += Math.hypot(cr[0], cr[1], cr[2]) / 2;
   }
-  return { triangles, area };
+  return { triangles, area, own: cache !== undefined };
 }
 
 /** Whether the cached box agrees with the mesh's heights: its height is the highest point plus the skirt. */
@@ -264,6 +330,8 @@ if (folder) {
     .sort();
   let meshesTotal = 0;
   let hadCache = 0;
+  let ownMeshes = 0;
+  let ownUsed = 0;
   let boxBefore = 0;
   let boxAfter = 0;
   let boxN = 0;
@@ -286,19 +354,21 @@ if (folder) {
       const outlineXY = m.outline.flat();
       const found = cacheVerts ? outlineXY.filter((p) => cacheHeightAt(cacheVerts, p.x, p.y) !== undefined).length : 0;
       const filled = b ? outlineXY.filter((p, i) => Math.abs(p.z - b.outline.flat()[i].z) > 1e-9).length : 0;
-      const tb = b ? topOf(b) : { triangles: 0, area: 0 };
-      const ta = topOf(m);
+      const tb = b ? topOf(b, false) : { triangles: 0, area: 0, own: false };
+      const ta = topOf(m, true);
+      if (ta.own) ownUsed++;
+      if (m.cacheTriangles) ownMeshes++;
       if (m.box) {
         boxN++;
         if (b && boxAgrees(b)) boxBefore++;
         if (boxAgrees(m)) boxAfter++;
       }
       console.log(
-        `${file} mesh ${m.id} outline ${outlineXY.length} level points ${m.points.length} cache ${cacheVerts ? cacheVerts.length : "none"} outline found in cache ${found} heights from cache ${filled} top triangles ${tb.triangles} -> ${ta.triangles} top area ${tb.area.toFixed(3)} -> ${ta.area.toFixed(3)} m2`,
+        `${file} mesh ${m.id} outline ${outlineXY.length} level points ${m.points.length} cache ${cacheVerts ? cacheVerts.length : "none"} outline found in cache ${found} heights from cache ${filled} top triangles ${tb.triangles} -> ${ta.triangles} top area ${tb.area.toFixed(3)} -> ${ta.area.toFixed(3)} m2 ${ta.own ? "archicad triangles" : "rodeo triangles"}`,
       );
     }
   }
-  console.log(`meshes ${meshesTotal}, with a cache ${hadCache}, cached boxes agreeing with heights ${boxBefore} before, ${boxAfter} after, of ${boxN}`);
+  console.log(`meshes ${meshesTotal}, with a cache ${hadCache}, cache triangles that tile the outline ${ownMeshes} (used ${ownUsed}), cached boxes agreeing with heights ${boxBefore} before, ${boxAfter} after, of ${boxN}`);
   check(meshesTotal === 0 || hadCache === meshesTotal, `sample meshes: every one has a readable cache ${hadCache}/${meshesTotal}`);
 }
 

@@ -132,41 +132,47 @@ export function flatPrism(outline: readonly Pt[], holes: readonly (readonly Pt[]
 
 /**
  * A terrain mesh: its top through the outline's and the inner points' heights, triangulated with
- * the inner points as vertices, a flat underside at `floor`, and sides down to it.
+ * the inner points as vertices, a flat underside at `floor`, and sides down to it. When Archicad's
+ * own triangles of the top are given (the mesh's triangulation cache, meshCache.ts), they are the
+ * top and `inner` is not used; the sides and underside are the same.
  */
-export function terrainFaces(outline: readonly (readonly Vec[])[], inner: readonly Vec[], floor: number): number[][] {
+export function terrainFaces(outline: readonly (readonly Vec[])[], inner: readonly Vec[], floor: number, triangles?: readonly (readonly [Vec, Vec, Vec])[]): number[][] {
   const rings = outline.map((r) => {
     const ring = r.filter((p, k) => k === 0 || Math.abs(p[0] - r[k - 1][0]) > 1e-6 || Math.abs(p[1] - r[k - 1][1]) > 1e-6);
     while (ring.length > 1 && Math.abs(ring[0][0] - ring.at(-1)![0]) < 1e-6 && Math.abs(ring[0][1] - ring.at(-1)![1]) < 1e-6) ring.pop();
     return ring;
   });
   if (!rings[0] || rings[0].length < 3) return [];
-  const flat: number[] = [];
-  const starts: number[] = [];
-  const zs: number[] = [];
-  const add = (p: Vec): void => {
-    flat.push(p[0], p[1]);
-    zs.push(p[2]);
-  };
-  for (const [k, r] of rings.entries()) {
-    if (r.length < 3) continue;
-    if (k) starts.push(zs.length);
-    r.forEach(add);
-  }
-  // a hole of one point is a vertex inside the triangulation
-  for (const p of inner) {
-    starts.push(zs.length);
-    add(p);
-  }
   const faces: number[][] = [];
-  const tri = earcut(flat, starts.length ? starts : null, 2);
-  const at = (i: number): number[] => [flat[2 * i], flat[2 * i + 1], zs[i]];
-  for (let i = 0; i < tri.length; i += 3) {
-    const [a, b, c] = [at(tri[i]), at(tri[i + 1]), at(tri[i + 2])];
-    // counter-clockwise from above
+  // one top triangle, counter-clockwise from above, with its underside at the floor
+  const top = (a: Vec, b: Vec, c: Vec): void => {
     const ccw = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0;
     faces.push(ccw ? [...a, ...b, ...c] : [...a, ...c, ...b]);
     faces.push(ccw ? [a[0], a[1], floor, c[0], c[1], floor, b[0], b[1], floor] : [a[0], a[1], floor, b[0], b[1], floor, c[0], c[1], floor]);
+  };
+  if (triangles) {
+    for (const [a, b, c] of triangles) top(a, b, c);
+  } else {
+    const flat: number[] = [];
+    const starts: number[] = [];
+    const zs: number[] = [];
+    const add = (p: Vec): void => {
+      flat.push(p[0], p[1]);
+      zs.push(p[2]);
+    };
+    for (const [k, r] of rings.entries()) {
+      if (r.length < 3) continue;
+      if (k) starts.push(zs.length);
+      r.forEach(add);
+    }
+    // a hole of one point is a vertex inside the triangulation
+    for (const p of inner) {
+      starts.push(zs.length);
+      add(p);
+    }
+    const tri = earcut(flat, starts.length ? starts : null, 2);
+    const at = (i: number): Vec => [flat[2 * i], flat[2 * i + 1], zs[i]];
+    for (let i = 0; i < tri.length; i += 3) top(at(tri[i]), at(tri[i + 1]), at(tri[i + 2]));
   }
   for (const r of rings)
     for (let k = 0; k < r.length; k++) {

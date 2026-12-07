@@ -547,6 +547,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       outline,
       m.points.map((p): Vec => [p.x * M, p.y * M, level + p.z * M]),
       level - m.skirt * M,
+      // Archicad's own triangles of the top, where its cache gives triangles that tile the outline
+      m.cacheTriangles?.map((t) => t.map((p): Vec => [p.x * M, p.y * M, level + p.z * M]) as [Vec, Vec, Vec]),
     );
     if (!faces.length) {
       skip("meshes with no outline");

@@ -133,7 +133,7 @@
 import earcut from "earcut";
 import { segmentProfileParts, type ArchicadProfilePart } from "./attributes.ts";
 import { chainLayout, f64, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
-import { cacheHeightAt, MESH_CACHE_CLASS, MESH_CACHE_LINK, readMeshCacheVertices } from "./meshCache.ts";
+import { cacheHeightAt, MESH_CACHE_CLASS, MESH_CACHE_LINK, readMeshCacheTriangles, readMeshCacheVertices, trianglesCoverOutline } from "./meshCache.ts";
 
 /** Class GUIDs (hex as stored) of the classes this module reads. */
 const CLASS = {
@@ -378,6 +378,12 @@ export interface Mesh extends ConstructionBase {
   readonly surfaces: readonly [number, number];
   /** the 3D box Archicad cached (absolute z) */
   readonly box: Box3 | null;
+  /**
+   * Archicad's own triangles for the top surface, from the mesh's triangulation cache, with each
+   * vertex's height as the outline or level points give it. Absent when the cache's triangles do
+   * not add up to the outline (meshCache.ts), and then Rodeo triangulates the mesh itself.
+   */
+  readonly cacheTriangles?: readonly (readonly [Point3, Point3, Point3])[];
 }
 
 export interface Morph extends ConstructionBase {
@@ -1104,7 +1110,30 @@ function readMesh(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
     }),
   );
   need(lifted.every((c) => c.every((v) => finite(v.z))) && points.every((v) => finite(v.x, v.y, v.z)), "mesh heights");
-  return { ...baseOf(o, h), level, skirt, outline: lifted, outlinePolygon: poly, points, ridges, surfaces, box: boxAt(d, end - 49) };
+  // Archicad's triangles, used only when they tile the outline; a vertex takes the height the mesh
+  // gives its xy (outline, then level points) and the cache's own height otherwise
+  const indexed = cacheObject && cacheVertices ? readMeshCacheTriangles(cacheObject.data) : null;
+  const known = [...lifted.flat(), ...points];
+  const cacheTriangles =
+    indexed && cacheVertices && trianglesCoverOutline(indexed, cacheVertices, poly.contours)
+      ? indexed.map((t) => t.map((i): Point3 => {
+          const v = cacheVertices[i];
+          const hit = known.find((p) => Math.abs(p.x - v.x) < 1e-9 && Math.abs(p.y - v.y) < 1e-9);
+          return { x: v.x, y: v.y, z: hit ? hit.z : v.z };
+        }) as [Point3, Point3, Point3])
+      : undefined;
+  return {
+    ...baseOf(o, h),
+    level,
+    skirt,
+    outline: lifted,
+    outlinePolygon: poly,
+    points,
+    ridges,
+    surfaces,
+    box: boxAt(d, end - 49),
+    ...(cacheTriangles ? { cacheTriangles } : {}),
+  };
 }
 
 // ---- morphs ------------------------------------------------------------------------------------
