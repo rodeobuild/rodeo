@@ -136,3 +136,69 @@ export function discPolygon(cx: number, cy: number, r: number): Pt[] {
 export function mapPoints(pts: readonly Pt[], f: (x: number, y: number) => Pt): Pt[] {
   return pts.map((p) => f(p.x, p.y));
 }
+
+// ---- gradient stops ---------------------------------------------------------------------------
+
+/** Most colour stops a gradient fill takes (Rodeo's gradient record holds 2 to 255). */
+export const MAX_STOPS = 255;
+
+/** The error, in 8-bit levels per channel, that a straight blend between two stops may have from the run it stands for. */
+export const STOP_TOLERANCE = 1;
+
+/** Evenly spaced samples of a colour run the stops are fitted to (the run's ends included). */
+export const FIT_SAMPLES = 1024;
+
+/** A colour stop: where it lies along the gradient (0 to 1) and its colour (0 to 1 each channel). */
+export interface FittedStop {
+  at: number;
+  rgb: number[];
+}
+
+/**
+ * Colour stops for a colour run, from `samples`: the run's colour at evenly spaced places from its first end to
+ * its last (0 to 1 each channel, FIT_SAMPLES + 1 of them, or any count of two or more). A straight blend between
+ * two stops is Rodeo's gradient between them. Stops are added where that blend strays furthest from the run, until
+ * every stretch between stops is within STOP_TOLERANCE levels in each channel. The stops' colours are taken in 8 bits,
+ * as Rodeo keeps them. Null when that takes more than MAX_STOPS stops.
+ */
+export function fitStops(samples: readonly (readonly number[])[]): FittedStop[] | null {
+  const n = samples.length - 1;
+  if (n < 1) return null;
+  const channels = samples[0].length;
+  // the stop colours in levels, 0 to 255, as the gradient will hold them
+  const levels = samples.map((s) => s.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)));
+  /** the largest error in levels, and where it is, of the blend between samples i and j */
+  const worstBetween = (i: number, j: number): { at: number; err: number } => {
+    let at = -1;
+    let err = 0;
+    for (let k = i + 1; k < j; k++) {
+      const t = (k - i) / (j - i);
+      for (let c = 0; c < channels; c++) {
+        const blend = levels[i][c] + t * (levels[j][c] - levels[i][c]);
+        const e = Math.abs(blend - samples[k][c] * 255);
+        if (e > err) {
+          err = e;
+          at = k;
+        }
+      }
+    }
+    return { at, err };
+  };
+  let stops = [0, n];
+  for (let pass = 0; pass < 64; pass++) {
+    const next: number[] = [stops[0]];
+    let added = false;
+    for (let p = 0; p + 1 < stops.length; p++) {
+      const w = worstBetween(stops[p], stops[p + 1]);
+      if (w.at >= 0 && w.err >= STOP_TOLERANCE) {
+        next.push(w.at);
+        added = true;
+      }
+      next.push(stops[p + 1]);
+    }
+    if (!added) break;
+    if (next.length > MAX_STOPS) return null;
+    stops = next;
+  }
+  return stops.map((k) => ({ at: k / n, rgb: [...samples[k]] }));
+}

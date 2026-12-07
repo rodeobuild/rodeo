@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4396 parts: 664 ✅, 2661 🟡, 394 🟠, 677 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4397 parts: 664 ✅, 2662 🟡, 394 🟠, 677 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -127,7 +127,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [PDF (.pdf)](pdf.md) | 128 | 7 | 100 | 9 | 12 | 5% | 84% | 2026-12-07 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
+| [PDF (.pdf)](pdf.md) | 129 | 7 | 101 | 9 | 12 | 5% | 84% | 2026-12-07 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 44 | 13 | 2 | 13% | 78% | 2026-12-07 | Apply the adjustment settings that are read (`brit`, `blnc`) on import instead of skipping them; read `levl`,… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 58 | 0 | 51 | 3 | 4 | 0% | 88% | 2026-12-07 | The embedded EMF in lo-TestEmfPlusDrawImagePointsWithMetafile: find why its record walk stops at byte 65,820… |
 | [SVG (.svg)](svg.md) | 48 | 2 | 38 | 0 | 8 | 4% | 83% | 2026-12-07 | Even-odd fill of a self-intersecting ring (`painting_fill-rule/evenodd`, 7 % pixel difference): the star is f… |

@@ -19,6 +19,7 @@ import { openPdf, type PdfColor, type PdfPage, type PdfPicture } from "./pdf.ts"
 import { parseFontProgram } from "./pdfFont.ts";
 import { bytesOf, embeddedCMap, japan1Unicode, parseCMap, rawOf, setCMapSource } from "./pdfCMap.ts";
 import { iccCmykColor, iccColor as parseIcc } from "./pdfIcc.ts";
+import { pendingGradient } from "./pdfGradient.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -65,6 +66,11 @@ function onePage(content: string | Uint8Array, resources: string, extra: Uint8Ar
 
 async function firstPage(bytes: Uint8Array): Promise<PdfPage> {
   return (await openPdf(bytes)).page(0);
+}
+
+/** The first page with shadings read as bands (the `gradients` option off), for the checks of band geometry. */
+async function bandPage(bytes: Uint8Array): Promise<PdfPage> {
+  return (await openPdf(bytes)).page(0, { gradients: false });
 }
 
 // ---- reading PNGs back --------------------------------------------------------------------
@@ -1269,12 +1275,111 @@ function updatedPdf(deleted: boolean): Uint8Array {
   check(outside.texts.length === 0, `a run wholly outside a clip is dropped (got ${JSON.stringify(outside.texts.map((t) => t.text))})`);
 }
 
+// ---- shadings as gradient fills ---------------------------------------------------------------
+
+const RED_BLUE = "<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>";
+const isColourOf = (c: PdfColor | undefined, r: number, g: number, b: number): boolean => isColour(c ?? null, r, g, b, 1e-6);
+
+{
+  // an axial run with Extend both ways is one shape with a gradient fill: its mapping runs from (50, 0) to (150, 0),
+  // v is u turned a quarter turn about the origin, and the two stops are red at 0 and blue at 1
+  const ext = `<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [50 0 150 0] /Extend [true true] /Function ${RED_BLUE} >>`;
+  const page = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 200 100 re W n /Sh1 sh", extra: [ext] }));
+  const q = page.paths[0];
+  const g = q?.gradient;
+  check(page.paths.length === 1 && !!g && g.shape === 1 && near(g.origin.x, 50) && near(g.origin.y, 0) && near(g.u.x, 150) && near(g.u.y, 0) && near(g.v.x, 50) && near(g.v.y, 100), `an extended axial run is one gradient fill with its mapping (got ${JSON.stringify({ n: page.paths.length, g })})`);
+  check(!!g && g.stops.length === 2 && near(g.stops[0].at, 0) && near(g.stops[1].at, 1) && isColourOf(g.stops[0].color, 1, 0, 0) && isColourOf(g.stops[1].color, 0, 0, 1), `its stops are red at 0 and blue at 1 (got ${JSON.stringify(g?.stops)})`);
+  check(!!q && isColour(q.fill, 0.5, 0, 0.5), `the path's flat colour is the run's middle, purple (got ${JSON.stringify(q?.fill)})`);
+  const xs = q?.subpaths.flatMap((s) => s.points.map((p) => p.x)) ?? [];
+  check(xs.length === 4 && Math.min(...xs) === 0 && Math.max(...xs) === 200, `the shape is the clip rectangle (x from ${Math.min(...xs)} to ${Math.max(...xs)})`);
+  const bands = await bandPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 200 100 re W n /Sh1 sh", extra: [ext] }));
+  check(bands.paths.length === 130 && bands.paths.every((p) => !p.gradient), `gradients off, the same run is its 130 bands (got ${bands.paths.length})`);
+}
+
+{
+  // a concentric radial run from radius 0, outer Extend on, is a gradient round its centre out to its outer circle
+  const rad = `<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [100 50 0 100 50 50] /Extend [false true] /Function ${RED_BLUE} >>`;
+  const page = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 200 100 re W n /Sh1 sh", extra: [rad] }));
+  const g = page.paths[0]?.gradient;
+  check(page.paths.length === 1 && !!g && g.shape === 2 && near(g.origin.x, 100) && near(g.origin.y, 50) && near(g.u.x, 150) && near(g.u.y, 50) && near(g.v.x, 100) && near(g.v.y, 100), `a concentric radial run is one radial gradient: centre (100, 50), reaching (150, 50) (got ${JSON.stringify({ n: page.paths.length, g })})`);
+  check(!!g && g.stops.length === 2 && isColourOf(g.stops[0].color, 1, 0, 0) && isColourOf(g.stops[1].color, 0, 0, 1), "a radial gradient's stops are red at the centre and blue at the outer circle");
+}
+
+{
+  // the cases that stay bands: no Extend on an axial run, a radial one with its start circle not a point or with no outer
+  // Extend, and a transform that stretches the axes, since Rodeo's gradient keeps its colour lines square to the axis
+  const noExt = `<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [50 0 150 0] /Function ${RED_BLUE} >>`;
+  const ring = `<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [100 50 20 100 50 50] /Extend [false true] /Function ${RED_BLUE} >>`;
+  const radNoOuter = `<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [100 50 0 100 50 50] /Extend [true false] /Function ${RED_BLUE} >>`;
+  const ext = `<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [50 0 150 0] /Extend [true true] /Function ${RED_BLUE} >>`;
+  const cases: [string, string, string][] = [
+    ["no Extend", noExt, "0 0 200 100 re W n /Sh1 sh"],
+    ["a start circle of radius 20", ring, "0 0 200 100 re W n /Sh1 sh"],
+    ["no outer Extend", radNoOuter, "0 0 200 100 re W n /Sh1 sh"],
+    ["a transform that stretches x by 2", ext, "q 2 0 0 1 0 0 cm 0 0 100 100 re W n /Sh1 sh Q"],
+  ];
+  for (const [what, shade, content] of cases) {
+    const page = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content, extra: [shade] }));
+    check(page.paths.length > 1 && page.paths.every((p) => !p.gradient), `${what} stays bands (got ${page.paths.length} paths)`);
+  }
+  // a rotation keeps the axes square: the run's origin and end move with it
+  const rot = `<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [50 0 150 0] /Extend [true true] /Function ${RED_BLUE} >>`;
+  const turned = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "q 0 1 -1 0 0 0 cm 0 0 200 100 re W n /Sh1 sh Q", extra: [rot] }));
+  const tg = turned.paths[0]?.gradient;
+  check(turned.paths.length === 1 && !!tg && near(tg.origin.x, 0) && near(tg.origin.y, 50) && near(tg.u.x, 0) && near(tg.u.y, 150), `a rotated axial run keeps its mapping turned with the page (got ${JSON.stringify(tg)})`);
+}
+
+{
+  // a shading pattern fills its rectangle: the gradient runs from the pattern's moved origin, (100, 0) to (200, 0)
+  const pat = `<< /PatternType 2 /Shading 6 0 R /Matrix [1 0 0 1 100 0] >>`;
+  const shade = `<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Extend [true true] /Function ${RED_BLUE} >>`;
+  const page = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Pattern << /P1 5 0 R >>", content: "/Pattern cs /P1 scn 0 0 200 100 re f", extra: [pat, shade] }));
+  const g = page.paths[0]?.gradient;
+  check(page.paths.length === 1 && !!g && near(g.origin.x, 100) && near(g.u.x, 200) && page.paths[0].stroke === null, `a shading pattern fill is one gradient over its path, moved by the pattern's matrix (got ${JSON.stringify({ n: page.paths.length, g })})`);
+}
+
+{
+  // a stitched function with a knee at 0.5 (red to green, green to blue): the stops follow the knee within one level
+  const stitch = "<< /FunctionType 3 /Domain [0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 1 0] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 1 0] /C1 [0 0 1] /N 1 >>] /Bounds [0.5] /Encode [0 1 0 1] >>";
+  const shade = `<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Extend [true true] /Function ${stitch} >>`;
+  const page = await firstPage(doc({ resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 200 100 re W n /Sh1 sh", extra: [shade] }));
+  const g = page.paths[0]?.gradient;
+  const truth = (s: number): number[] => (s <= 0.5 ? [1 - 2 * s, 2 * s, 0] : [0, 1 - 2 * (s - 0.5), 2 * (s - 0.5)]);
+  let worst = 0;
+  if (g) {
+    const st = g.stops;
+    for (let i = 0; i <= 4000; i++) {
+      const s = i / 4000;
+      let k = 0;
+      while (k + 2 < st.length && s > st[k + 1].at) k++;
+      const a = st[k];
+      const b = st[k + 1];
+      const t = b.at === a.at ? 0 : (s - a.at) / (b.at - a.at);
+      const ca = [a.color.r, a.color.g, a.color.b].map((v) => Math.round(v * 255));
+      const cb = [b.color.r, b.color.g, b.color.b].map((v) => Math.round(v * 255));
+      const want = truth(s);
+      for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(ca[c] + t * (cb[c] - ca[c]) - want[c] * 255));
+    }
+  }
+  check(!!g && g.stops.length >= 3 && g.stops.length < 255 && worst < 1, `a stitched run is stops within one level of it (got ${g?.stops.length ?? 0} stops, worst ${worst.toFixed(2)} levels)`);
+}
+
+{
+  // a gradient as the drawing takes it: its stops as #rrggbb with a midpoint of one half, its mapping through `world`
+  const g = pendingGradient(
+    { shape: 2, origin: { x: 1, y: 2 }, u: { x: 3, y: 2 }, v: { x: 1, y: 4 }, stops: [{ at: 0, color: { r: 1, g: 0, b: 0 } }, { at: 1, color: { r: 0, g: 0, b: 1 } }] },
+    (p) => ({ x: p.x * 10, y: p.y * 10 }),
+  );
+  check(g.stops.length === 2 && g.stops[0].color === "#ff0000" && g.stops[1].color === "#0000ff" && g.stops[1].midpoint === 0.5 && g.stops[1].opacity === 1, `a pending gradient's stops are CSS colours (got ${JSON.stringify(g.stops)})`);
+  check(g.map.shape === 2 && g.map.origin.x === 10 && g.map.u.x === 30 && g.map.v.y === 40, `a pending gradient's mapping goes through the drawing's coordinates (got ${JSON.stringify(g.map)})`);
+}
+
 // ---- shaded clips, many-input sampled functions and a CID font with no cmap -----------------
 
 {
   // Extend on both sides: the first and last bands run on past Coords in one strip each, so red is at the far left and blue at the far right
   const ext = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [50 0 150 0] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
-  const page = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 200 100 re W n /Sh1 sh", extra: [ext] }));
+  const page = await bandPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 200 100 re W n /Sh1 sh", extra: [ext] }));
   check(page.paths.length === 130 && isColour(fillAt(page, 10, 50), 1, 0, 0, 0.001) && isColour(fillAt(page, 190, 50), 0, 0, 1, 0.001), `an extended axial run is its 128 bands and one strip each side (got ${page.paths.length} paths, ${JSON.stringify([fillAt(page, 10, 50), fillAt(page, 190, 50)])})`);
   check(isColour(fillAt(page, 100, 50), 0.5, 0, 0.5), `an extended run is purple at the middle of Coords (got ${JSON.stringify(fillAt(page, 100, 50))})`);
 }
@@ -1684,7 +1789,11 @@ if (samples) {
       const page = await file.page(0);
       const enc = file.encryption ? `encrypted ${file.encryption.handler} restricted ${JSON.stringify(file.encryption.restricted)}` : "plain";
       const info = `title ${JSON.stringify(file.info.title)} xmp ${JSON.stringify(file.info.xmpTitle)} boxes ${JSON.stringify(page.printBoxes ?? null)} group ${JSON.stringify(page.group ?? null)}`;
-      console.log(`row ${name} v${version} ${enc} ${info} pages ${file.pages} paths ${page.paths.length} texts ${page.texts.length} pictures ${page.pictures.length} layers ${JSON.stringify(page.layers)} notes ${page.notes.length} skipped ${JSON.stringify(page.skipped)}`);
+      // the same page with shadings as bands: the paths before the gradients, and each gradient's stops
+      const bands = await file.page(0, { gradients: false });
+      const stops = page.paths.flatMap((q) => (q.gradient ? [q.gradient.stops.length] : []));
+      const gradients = `gradients ${stops.length} stops ${JSON.stringify(stops)} paths as bands ${bands.paths.length} as gradients ${page.paths.length}`;
+      console.log(`row ${name} v${version} ${enc} ${info} pages ${file.pages} paths ${page.paths.length} texts ${page.texts.length} pictures ${page.pictures.length} layers ${JSON.stringify(page.layers)} notes ${page.notes.length} skipped ${JSON.stringify(page.skipped)} ${gradients}`);
     } catch (err) {
       console.log(`row ${name} v${version} refused: ${err instanceof Error ? err.message : String(err)}`);
     }

@@ -9,6 +9,7 @@ import { lineStyleMaker } from "../import/dashes.ts";
 import { pictureFit } from "../import/pictureFit.ts";
 import { pictureSize, sniffMime } from "../import/svgImage.ts";
 import { MAX_NESTED_SUBPATHS, type PdfColor, type PdfPage } from "../import/pdf.ts";
+import { gradientFills, pendingGradient, type PendingGradient } from "../import/pdfGradient.ts";
 import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode, treeFaces, treeLines } from "../import/mesh.ts";
 
 const MM_PER_PT = 25.4 / 72;
@@ -346,10 +347,13 @@ export function placePage(s: EditSession, layerId: string, page: PdfPage, scale:
   const attrs: Partial<Attributes>[] = [];
   // the PDF layer (optional content group) each shape is drawn in
   const layers: (string | undefined)[] = [];
-  const add = (shape: NewShape, a: Partial<Attributes>, layer?: string): void => {
+  // the gradient fill each shape has, when it has one
+  const grads: (PendingGradient | undefined)[] = [];
+  const add = (shape: NewShape, a: Partial<Attributes>, layer?: string, grad?: PendingGradient): void => {
     shapes.push(shape);
     attrs.push(a);
     layers.push(layer);
+    grads.push(grad);
   };
   const noPen: Partial<Attributes> = { lineStyle: 0 };
   const noFill: Partial<Attributes> = { fillPattern: 0 };
@@ -374,7 +378,8 @@ export function placePage(s: EditSession, layerId: string, page: PdfPage, scale:
     const polys = fillShapes(rings);
     // a pen would draw the cuts that join a hole to its outline, so holed fills take their outlines apart
     const holed = path.stroke !== null && polys.some((p) => p.holes);
-    for (const p of polys) add({ kind: "polygon", points: p.points, closed: true }, holed ? { ...noPen, ...fill } : { ...pen, ...fill }, path.layer);
+    const grad = path.gradient ? pendingGradient(path.gradient, world) : undefined;
+    for (const p of polys) add({ kind: "polygon", points: p.points, closed: true }, holed ? { ...noPen, ...fill } : { ...pen, ...fill }, path.layer, grad);
     if (holed) strokes();
   }
 
@@ -414,7 +419,7 @@ export function placePage(s: EditSession, layerId: string, page: PdfPage, scale:
       classes.set(layer, index);
       return index;
     };
-    s.addObjects(layerId, shapes, layers.map(classOf), attrs);
+    gradientFills(s, s.addObjects(layerId, shapes, layers.map(classOf), attrs), grads);
   });
   return { count: shapes.length, skipped };
 }

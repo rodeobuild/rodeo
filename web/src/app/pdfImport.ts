@@ -11,6 +11,7 @@
 import type { Attributes, EditSession, NewShape, Pt, TextStyle } from "../core/index.ts";
 import { paperDashes } from "../import/dxf.ts";
 import { MAX_NESTED_SUBPATHS, openPdf, type PdfColor, type PdfFile, type PdfPage, type PdfPicture } from "../import/pdf.ts";
+import { gradientFills, pendingGradient, type PendingGradient } from "../import/pdfGradient.ts";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { fileIn } from "./ext.ts";
 import { h, nextPaint } from "./dom.ts";
@@ -333,13 +334,16 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
   // the PDF layer each shape is drawn in, and the dashes its pen draws with
   const layers: (string | undefined)[] = [];
   const dashes: (readonly number[] | undefined)[] = [];
+  // the gradient fill each shape has, when it has one
+  const grads: (PendingGradient | undefined)[] = [];
   // the face, bold and italic each text takes, by its place in `shapes` (texts whose reader knows them)
   const faces = new Map<number, TextStyle>();
-  const add = (shape: NewShape, a: Partial<Attributes> | undefined, layer?: string, dash?: readonly number[]): void => {
+  const add = (shape: NewShape, a: Partial<Attributes> | undefined, layer?: string, dash?: readonly number[], grad?: PendingGradient): void => {
     shapes.push(shape);
     attrs.push(a);
     layers.push(layer);
     dashes.push(dash);
+    grads.push(grad);
   };
   // each picture goes in where the page paints it among the line work, so a white band painted
   // before a logo stays beneath it; text goes on top of both
@@ -358,6 +362,8 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
         : noPen;
       const fill: Partial<Attributes> = path.fill ? { fillPattern: 1, fillFore: colorOf(path.fill), fillBack: colorOf(path.fill), fillOpacity: 100 } : noFill;
       const dash = path.stroke && path.dashes.length > 0 ? path.dashes : undefined;
+      // a gradient fill keeps the shape's middle colour in `fill` and takes its gradient in the batch below
+      const grad = path.gradient ? pendingGradient(path.gradient, world) : undefined;
       const strokes = (): void => {
         for (const s of path.subpaths) {
           const pts = tidy(s.points.map(world), s.closed);
@@ -373,7 +379,7 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
       const polys = fillShapes(rings);
       // a pen would draw the cuts that join a hole to its outline, so holed fills take their outlines apart
       const holed = path.stroke !== null && polys.some((p) => p.holes);
-      for (const p of polys) add({ kind: "polygon", points: p.points, closed: true }, holed ? { ...noPen, ...fill } : { ...pen, ...fill }, path.layer, holed ? undefined : dash);
+      for (const p of polys) add({ kind: "polygon", points: p.points, closed: true }, holed ? { ...noPen, ...fill } : { ...pen, ...fill }, path.layer, holed ? undefined : dash, grad);
       if (holed) strokes();
     }
     picturesTo(Infinity);
@@ -434,6 +440,7 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
         return d ? { ...c, lineStyle: styleOf(d) } : c;
       });
       const ids = s.addObjects(layerId, shapes, classes, looks);
+      gradientFills(s, ids, grads);
       textFaces(s, ids, faces);
       return ids.length < 2 ? ids[0] : s.groupObjects(ids);
     }),

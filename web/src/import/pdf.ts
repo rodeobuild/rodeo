@@ -25,7 +25,7 @@ import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, typ
 import { collectionCharacters, embeddedCMap, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";
 import { iccColor, iccCmykColor, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
 import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } from "./pdfCrypt.ts";
-import { axialStrip, bandCount, boxOfPoints, boxesMeet, clipToConvex, discPolygon, mapPoints, STRIP_REACH, totalVariation } from "./pdfShading.ts";
+import { axialStrip, bandCount, boxOfPoints, boxesMeet, clipToConvex, discPolygon, FIT_SAMPLES, fitStops, mapPoints, STRIP_REACH, totalVariation } from "./pdfShading.ts";
 import { meshPatches, meshTriangles, readMeshPatches, readMeshTriangles, type MeshLayout, type MeshPiece, type RgbOf } from "./pdfMesh.ts";
 
 /** 0 to 1 each */
@@ -61,6 +61,33 @@ export interface PdfPath {
   miter: number;
   /** the optional content group (PDF layer) the path is drawn in, when the file names one */
   layer?: string;
+  /**
+   * A gradient fill for the path, when its shading fits Rodeo's gradient exactly (see PdfGradient). `fill` is then the
+   * shading's middle colour, for a reader that paints one colour.
+   */
+  gradient?: PdfGradient;
+}
+
+/**
+ * A gradient fill: an axial shading, or a radial one whose circles share a centre and start from radius 0, as Rodeo's
+ * gradient maps it. `origin` and `u` are in page points (y up), as are `v` and the points everywhere else: a linear
+ * gradient runs from `origin` to `u`, a radial one is centred on `origin` and reaches `u`, and `v` is `u` turned a
+ * quarter turn about `origin` (the mapping keeps its three points, as the renderer's gradient does). `shape` is 1 for a
+ * linear gradient and 2 for a radial one, as Rodeo's fill mapping numbers them. Each stop is a colour at a place along
+ * the gradient, 0 to 1, in sRGB, and a straight blend runs between neighbouring stops (it is within one level of the
+ * shading everywhere: see fitStops in pdfShading.ts).
+ */
+export interface PdfGradient {
+  shape: 1 | 2;
+  origin: Pt;
+  u: Pt;
+  v: Pt;
+  stops: { at: number; color: PdfColor }[];
+}
+
+/** How a page is read. `gradients` (on by default) brings an axial or concentric radial shading in as one gradient fill; off, it comes in as bands. */
+export interface PageOptions {
+  gradients?: boolean;
 }
 
 export interface PdfText {
@@ -195,7 +222,7 @@ export interface PdfFile {
   /** the security handler, when the file is encrypted (it was opened with the empty user password); null otherwise */
   encryption: EncryptionInfo | null;
   /** page `n`, 0-based */
-  page(n: number): Promise<PdfPage>;
+  page(n: number, options?: PageOptions): Promise<PdfPage>;
 }
 
 /**
@@ -2613,10 +2640,17 @@ class Painter {
   flatGradients = 0;
   /** how many gradients were painted as bands of solid colour, each band its own colour */
   bandedGradients = 0;
+  /** how many gradients came in as one shape with a gradient fill (PdfPath.gradient) */
+  gradientsFilled = 0;
+
+  /** the fitted stops and middle colour of each shading (null when it has none that fit), by its dictionary */
+  private readonly stopCache = new Map<Dict, { stops: { at: number; color: PdfColor }[]; mid: PdfColor } | null>();
 
   constructor(
     private readonly r: Reader,
     private readonly oc: OptionalContent = NO_CONTENT,
+    /** whether an axial or concentric radial shading that fits comes in as one gradient fill (else as bands) */
+    private readonly asGradients = true,
   ) {}
 
   /** Whether what is drawn now is shown: no open entry hides it. */
@@ -2710,6 +2744,70 @@ class Painter {
   }
 
   /**
+   * The gradient an axial (type 2) or radial (type 3) shading comes in as, when Rodeo's gradient is exactly that shading.
+   * Rodeo lays a linear gradient from its origin to a point and a radial one round its origin out to a point, both with
+   * the colour past either end held: so an axial shading must have both Extends on, and a radial one must be concentric
+   * (its two centres equal) and start from radius 0 with its outer Extend on (the start Extend would paint a point).
+   * The transform must be a similarity, so the colour lines stay square to the axis and a circle stays a circle. Each
+   * region ring must lie near enough its origin for the renderer to lay the gradient from it (its origin within twice the
+   * ring's size of the ring, the renderer's own test). The stops are sampled from the function (fitStops), once per
+   * shading. Null when any of that fails, which leaves the shading as bands.
+   */
+  private async shadingGradient(dict: Dict, type: number, cs: ColorSpace, fo: Obj, ctm: M6, region: readonly (readonly Pt[])[]): Promise<{ gradient: PdfGradient; mid: PdfColor } | null> {
+    const r = this.r;
+    const [a, b, c, d] = ctm;
+    const len2 = a * a + b * b;
+    // the two axes of the transform are square and the same length: a similarity
+    if (!(len2 > 1e-12) || Math.abs(a * c + b * d) > 1e-9 * len2 || Math.abs(c * c + d * d - len2) > 1e-9 * len2) return null;
+    const [ext0, ext1] = extendsOf(r, dict);
+    const coords = numbersOf(r, dict.get("Coords"));
+    let origin: Pt;
+    let u: Pt;
+    if (type === 2) {
+      if (!coords || coords.length < 4 || !ext0 || !ext1) return null;
+      const [x0, y0, x1, y1] = coords;
+      if (x0 === x1 && y0 === y1) return null;
+      origin = apply(ctm, x0, y0);
+      u = apply(ctm, x1, y1);
+    } else {
+      if (!coords || coords.length < 6 || !ext1) return null;
+      const [x0, y0, r0, x1, y1, r1] = coords;
+      if (r0 !== 0 || x0 !== x1 || y0 !== y1 || !(r1 > 0)) return null;
+      origin = apply(ctm, x0, y0);
+      u = apply(ctm, x0 + r1, y0);
+    }
+    // the renderer lays a gradient from its origin only when the origin is near the shape (renderer.ts, mappingFits)
+    for (const ring of region) {
+      const box = boxOfPoints(ring);
+      if (!box) continue;
+      const size = Math.max(box.x1 - box.x0, box.y1 - box.y0);
+      const gap = Math.max(box.x0 - origin.x, origin.x - box.x1, box.y0 - origin.y, origin.y - box.y1, 0);
+      if (!(gap <= 2 * size)) return null;
+    }
+    let fitted = this.stopCache.get(dict);
+    if (fitted === undefined) {
+      const domain = numbersOf(r, dict.get("Domain")) ?? [0, 1];
+      const t0 = domain[0];
+      const t1 = domain[1];
+      const samples: number[][] = [];
+      let ok = domain.length >= 2;
+      for (let i = 0; ok && i <= FIT_SAMPLES; i++) {
+        const out = await functionOutputs(r, fo, [t0 + ((t1 - t0) * i) / FIT_SAMPLES]);
+        const col = out && out.length >= cs.n ? cs.rgb(out.slice(0, cs.n)) : null;
+        if (!col) ok = false;
+        else samples.push([col.r, col.g, col.b]);
+      }
+      const stops = ok ? fitStops(samples) : null;
+      fitted = stops ? { stops: stops.map((st) => ({ at: st.at, color: { r: st.rgb[0], g: st.rgb[1], b: st.rgb[2] } })), mid: { r: samples[FIT_SAMPLES / 2][0], g: samples[FIT_SAMPLES / 2][1], b: samples[FIT_SAMPLES / 2][2] } } : null;
+      this.stopCache.set(dict, fitted);
+    }
+    if (!fitted) return null;
+    // the mapping's third point: u turned a quarter turn about the origin
+    const v: Pt = { x: origin.x - (u.y - origin.y), y: origin.y + (u.x - origin.x) };
+    return { gradient: { shape: type === 2 ? 1 : 2, origin, u, v, stops: fitted.stops }, mid: fitted.mid };
+  }
+
+  /**
    * A function-based (type 1), axial (type 2) or radial (type 3) shading painted as bands of solid colour over
    * `rings`, the page-space outlines of the region it fills. Its space is the one `ctm` maps to the page. Each band
    * takes its colour at its middle, as many bands as the colour run needs for neighbours to differ by about 2 of 255
@@ -2758,6 +2856,14 @@ class Painter {
     const add = (p: PdfPath | null): void => {
       if (p) out.push(p);
     };
+    // an axial or concentric radial shading that Rodeo's gradient fits is one shape with a gradient fill, its rings the region
+    if ((type === 2 || type === 3) && this.asGradients) {
+      const g = await this.shadingGradient(dict, type, cs, fo, ctm, region);
+      if (g) {
+        this.gradientsFilled++;
+        return [{ subpaths: region.map((q) => ({ points: [...q], closed: true })), stroke: null, fill: g.mid, width: 0, dashes: [], cap: 0, join: 0, miter: 10, layer: this.layerNow(), gradient: g.gradient }];
+      }
+    }
     if (type >= 4) {
       // a mesh is its pieces of solid colour, each cut to the region as a band is; null when it has no mesh Rodeo reads
       const pieces = await this.meshPieces(shObj, type, cs, dict);
@@ -4234,7 +4340,7 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
     info,
     catalogue: catalogueOf(r, root),
     encryption: r.encryption,
-    page: async (n) => {
+    page: async (n, options) => {
       const p = pages[n];
       if (!p) throw new Error(`no page ${n + 1}`);
       const box = pageBox(r, p.media, p.crop);
@@ -4255,7 +4361,7 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
       const w = (box.x1 - box.x0) * scale;
       const h = (box.y1 - box.y0) * scale;
       const [width, height] = rot === 90 || rot === 270 ? [h, w] : [w, h];
-      const painter = new Painter(r, oc);
+      const painter = new Painter(r, oc, options?.gradients ?? true);
       const contents = r.get(p.dict.get("Contents"));
       const streams = (Array.isArray(contents) ? contents.map((c) => r.get(c)) : [contents]).filter((s): s is Stream => s instanceof Stream);
       const parts: Uint8Array[] = [];
@@ -4298,6 +4404,7 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
       // Rodeo's lines have no field for a cap, a join or a mitre limit, so the file's are read and noted, not drawn
       const ends = paths.filter((q) => q.stroke && (q.cap !== 0 || q.join !== 0 || q.miter !== 10)).length;
       if (ends > 0) notes.push(`${ends} line${ends === 1 ? " has" : "s have"} a cap, join or mitre limit other than the default, which Rodeo's lines do not keep, so ${ends === 1 ? "it comes" : "they come"} in with the default ends.`);
+      if (painter.gradientsFilled > 0) notes.push(`${painter.gradientsFilled} gradient${painter.gradientsFilled === 1 ? " comes" : "s come"} in as a gradient fill, its colour stops sampled from the shading.`);
       if (painter.bandedGradients > 0) notes.push(`${painter.bandedGradients} gradient${painter.bandedGradients === 1 ? " is" : "s are"} drawn in bands of solid colour, each band its colour where it lies.`);
       if (painter.flatGradients > 0) notes.push(`${painter.flatGradients} gradient${painter.flatGradients === 1 ? " is" : "s are"} drawn as the middle colour of the gradient.`);
       // the print boxes and the transparency group are data: they are read, and not drawn
