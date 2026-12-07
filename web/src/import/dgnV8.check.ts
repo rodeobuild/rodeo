@@ -15,10 +15,11 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseDgn } from "./dgn.ts";
 import { deflateSync } from "node:zlib";
-import { isDgnV8, loadCadkit, readDgnV8 } from "./dgnV8.ts";
+import { cellNameOf, isDgnV8, loadCadkit, readDgnV8 } from "./dgnV8.ts";
+import { headerOf, sheetHeadersOf } from "./dgnV8Sheet.ts";
 import { inflateZlibHead, readDgnV8Revision, revisionOfInflated } from "./dgnV8Header.ts";
 import { matrixTagOf, meshStyleOf, readV8MeshSurfaces, STYLE_FACE_LOOPS, TAG_FACE_LOOPS, TAG_VERTICES, type V8MatrixList, type V8MeshElement } from "./dgnV8Mesh.ts";
-import type { DxfDrawing, DxfEntity } from "./dxf.ts";
+import { parseDxf, type DxfDrawing, type DxfEntity } from "./dxf.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -151,6 +152,48 @@ const near = (a: readonly number[], b: readonly number[]): boolean => a.length =
   // without a UOR scale nothing is read
   const noScale = readV8MeshSurfaces([mesh(vertices(...square), loops(1, 2, 3, 4, 0))], 0);
   check(noScale.surfaces.length === 0 && noScale.skipped === 1, "a model with no UOR scale reads no mesh");
+}
+
+// ---- sheet definitions (the model header's paper name and candidate doubles), built in code --------
+
+{
+  // a sheet's header: its paper name as MicroStation writes it, a plot-area pair and four scale doubles, placed as the TxDOT ones are
+  const b = new Uint8Array(512);
+  const dv = new DataView(b.buffer);
+  const name = new TextEncoder().encode("ANSI B (Cut Sheet)");
+  b.set(name, 300);
+  dv.setFloat64(40, 1374.99725, true);
+  dv.setFloat64(48, 874.99825, true);
+  for (const off of [200, 208, 216, 224]) dv.setFloat64(off, 1000 / 48, true);
+  const h = headerOf("#000002", b);
+  check(h.paper === "ANSI B (Cut Sheet)", "a sheet header's paper name is read from its text");
+  check(h.plotArea.length === 2 && h.plotArea[0].offset === 40 && h.plotArea[1].offset === 48, "the plot-area pair is found at its offsets");
+  check(h.scale.length === 4 && h.scale[0].offset === 200, "the four scale doubles are found at their offsets");
+  check(headerOf("#000001", new Uint8Array(64)).paper === null, "a header with no paper name has none (an empty model)");
+  let refused = false;
+  try {
+    await sheetHeadersOf(emptyCompound());
+  } catch {
+    refused = true;
+  }
+  check(refused, "a damaged compound file is refused by the sheet reader, not read as having no sheets");
+}
+
+// ---- placed cell names (XDATA CADKIT_GROUP on the exploded copy's entities), built in code ----------
+
+{
+  // a DXF entity carrying cadkit's CADKIT_GROUP record: its label is the name the entity is read under
+  const dxf = [
+    "0", "SECTION", "2", "ENTITIES",
+    "0", "LINE", "8", "0", "10", "0", "20", "0", "11", "1", "21", "0",
+    "1001", "CADKIT_GROUP", "1000", "ADTI_TEST",
+    "0", "LINE", "8", "0", "10", "0", "20", "1", "11", "1", "21", "1",
+    "0", "ENDSEC", "0", "EOF",
+  ].join("\n");
+  const d = parseDxf(dxf);
+  check(d.entities.length === 2, "a DXF of two lines reads both");
+  check(cellNameOf(d.entities[0]) === "ADTI_TEST", "an entity with the CADKIT_GROUP record is read under its cell's name");
+  check(cellNameOf(d.entities[1]) === null, "an entity with no record is in no named cell");
 }
 
 // ---- real files, when a folder is given ------------------------------------------------------------
@@ -325,6 +368,78 @@ if (samples) {
         doc.free();
       }
 
+      // the named cells as cadkit places them (each placement's name, and its leaves, nested cells counted in their own),
+      // and how many entities of the DXF route carry each name (cellNameOf: the innermost named group's label)
+      const cellRows = new Map<string, { placements: number; leaves: number }>();
+      {
+        const doc3 = cad.read(bytes);
+        try {
+          const flat3 = doc3.clone();
+          flat3.explodeInserts();
+          const leavesIn = (list: readonly Leaf[]): number => list.reduce((n, ent) => n + (ent.kind.type === "group" ? leavesIn((ent.kind.children as unknown as Leaf[]) ?? []) : ent.kind.type === "unknown" ? 0 : 1), 0);
+          const visitCells = (list: readonly Leaf[]): void => {
+            for (const ent of list) {
+              if (ent.kind.type !== "group") continue;
+              if (ent.kind.group_kind === "cell" && typeof ent.kind.name === "string" && ent.kind.name !== "") {
+                const row = cellRows.get(ent.kind.name) ?? { placements: 0, leaves: 0 };
+                row.placements++;
+                row.leaves += leavesIn((ent.kind.children as unknown as Leaf[]) ?? []);
+                cellRows.set(ent.kind.name, row);
+              }
+              visitCells((ent.kind.children as unknown as Leaf[]) ?? []);
+            }
+          };
+          let off3: number | null = 0;
+          while (off3 !== null) {
+            const page = flat3.entities(0, { offset: off3, limit: 20000, maxOutputBytes: 64 << 20 });
+            visitCells(page.entities.map((p) => p.entity as unknown as Leaf));
+            off3 = page.next;
+          }
+          flat3.free();
+        } finally {
+          doc3.free();
+        }
+      }
+      // the sheet headers: each model with entities past model 0 is a sheet whose header names its paper, and each
+      // empty model has none (on the TxDOT files; the probe reads the candidates and does not size a layout)
+      if (info.models > 1) {
+        const headers = new Map((await sheetHeadersOf(bytes)).map((h) => [h.storage, h]));
+        const doc4 = cad.read(bytes);
+        try {
+          for (const m of doc4.models()) {
+            if (m.index === 0) continue;
+            const storage = String(m.props["dgn.storage"] ?? "");
+            const h = headers.get(storage);
+            if (!h) continue;
+            const isSheet = m.entities > 0;
+            console.log(`sheet ${name} | model ${m.index} ${m.name} | ${storage} | ${m.entities} top | paper ${h.paper ?? "none"} | plot ${h.plotArea.map((x) => `${x.offset}=${x.value.toFixed(5)}`).join(" ") || "none"} | scale ${h.scale.map((x) => `${x.offset}=${x.value.toFixed(5)}`).join(" ") || "none"} | header ${h.length} bytes`);
+            if (name.endsWith("txdot-matt23.dgn") || name.endsWith("txdot-bb-b20-12.dgn") || name.endsWith("txdot-bb-afl-24.dgn") || name.endsWith("txdot-cd-pb-20.dgn")) {
+              check(isSheet ? h.paper === "ANSI B (Cut Sheet)" && h.plotArea.length === 2 && h.scale.length === 4 : h.paper === null, `${name}: model ${m.index} (${m.entities} top) ${isSheet ? "is a sheet: its header names ANSI B with the plot pair and four scale doubles" : "is empty: its header names no paper"}`);
+            }
+          }
+        } finally {
+          doc4.free();
+        }
+      }
+      const carried = new Map<string, number>();
+      for (const e of d.entities) {
+        const n = cellNameOf(e);
+        if (n !== null) carried.set(n, (carried.get(n) ?? 0) + 1);
+      }
+      if (cellRows.size > 0) {
+        const parts = [...cellRows.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([n, r]) => `${n} ${r.placements}x/${r.leaves} leaves/${carried.get(n) ?? 0} entities`);
+        console.log(`cells ${name} | ${parts.slice(0, 12).join(" ; ")}${parts.length > 12 ? ` ; (+${parts.length - 12} more)` : ""}`);
+      }
+      if (name.endsWith("dgnv8-writer/T06_cell_named.dgn")) {
+        // the one placed cell of T06: its two polylines carry its name (the other labels are cadkit's point strings)
+        check(cellRows.size === 1 && cellRows.get("ADTI_TEST")?.placements === 1 && carried.get("ADTI_TEST") === 2, `T06_cell_named.dgn: the one placed cell ADTI_TEST names its 2 entities (${[...carried.entries()].map(([n, c]) => `${n} ${c}`).join(", ")})`);
+      }
+      if (name.endsWith("txdot-matt23.dgn")) {
+        // matt23's placed cells with a plain count of leaves: each one's entities carry its name, as many as cadkit places in it
+        for (const [cell, want] of [["ARW", 440], ["GFB1", 17], ["GFB2", 30], ["GFN1", 34], ["GN Option 2", 3]] as const) {
+          check(carried.get(cell) === want && cellRows.get(cell)?.leaves === want, `txdot-matt23.dgn: the placed cells ${cell} name ${want} entities, as cadkit places ${want} leaves in them (${carried.get(cell) ?? 0} and ${cellRows.get(cell)?.leaves ?? 0})`);
+        }
+      }
       // the DXF route: its entities by kind, and its texts
       const dxfKinds: Kinds = {};
       const dxfTexts: string[] = [];

@@ -134,6 +134,7 @@ export const RELEASES: readonly Release[] = [
 - STEP tolerances, dimensions and layers land on the right part in more assemblies, rounded parts included: each mesh is matched to its solid by the solid's own corners, not only by its middle.
 - Export IFC gives walls and slabs a material layer as thick as they are, walls their lengths, areas and volumes, and IFC 4 files whole flat faces instead of triangles.
 - MicroStation cells come in whole, scaled and turned as placed, and a 3D DGN's arcs, ellipses and turned texts come in too.
+- MicroStation V8 cells keep their names (in each part's data), and drawings with named cells bring in hatch lines and ellipses they left out before.
 - Rhino dimensions and leaders come in as their lines, arrows and text, and hatches as their outlines; Rhino curves and points off the ground keep their height, and point clouds come in.
 - SketchUp models bring their texts with their leaders, flat arcs as arcs, scenes as saved views, faces on their own tags and the model's face colour; SketchUp export writes circles and arcs as true arcs and guide points on their tags.
 - IFC models bring the property sets of their types, colours given face by face, spaces on a hidden class, and grids and annotations as 2D lines; IFC 4.1 and 4.2 files open too, and IFC 4.3 terrain and road alignments come in.

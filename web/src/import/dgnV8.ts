@@ -11,7 +11,7 @@
 
 import type { CadDocument, Color, Entity, WarningInfo } from "cadkit-wasm";
 import { isCompoundFile } from "./cfb.ts";
-import { parseDxf, type DxfDrawing, type DxfMesh } from "./dxf.ts";
+import { parseDxf, type DxfDrawing, type DxfEntity, type DxfMesh } from "./dxf.ts";
 import { readDgnV8Revision } from "./dgnV8Header.ts";
 import { matrixTagOf, meshStyleOf, readV8MeshSurfaces, TAG_VERTICES, type V8MatrixList, type V8MeshElement } from "./dgnV8Mesh.ts";
 
@@ -88,51 +88,76 @@ export async function readDgnV8(bytes: Uint8Array): Promise<DgnV8Read> {
   const doc = cad.read(bytes);
   try {
     const info = doc.info();
-    const written = doc.toDxfBytesWithReport();
-    // the drawing's units are cadkit's own (its metres per unit), which win over the DXF header's $INSUNITS
-    const drawing = parseDxf(written.bytes);
-    const metersPerUnit = summary.units?.meters_per_unit ?? null;
-    const skipped: Record<string, number> = { ...drawing.skipped };
-    for (const w of written.warnings) {
-      // the mesh elements are read here from their bytes (below), so the writer's warning for them is not a skip
-      if (MESH_WARNING.test(w.message.split(":")[0] ?? "")) continue;
-      const key = skippedKey(w);
-      skipped[key] = (skipped[key] ?? 0) + 1;
+    // a drawing with a named cell is written from a copy with its inserts opened, not from the document: cadkit's
+    // DXF writes a placed cell's entities flat there, each with the cell's name as an XDATA record (CADKIT_GROUP),
+    // which the insert's shared definition does not carry (see cellNameOf). On matt23 the copy also draws the hatch
+    // lines and ellipses cadkit holds and the insert route left out (the ledger's Cells line). A drawing with no named
+    // cell keeps the insert route: the copy loses a tag that comes in as an attribute there (constructed_tags.dgn).
+    const flat = doc.clone();
+    try {
+      flat.explodeInserts();
+      const source = hasNamedCell(entitiesOf(flat, 0)) ? flat : doc;
+      const written = source.toDxfBytesWithReport();
+      // the drawing's units are cadkit's own (its metres per unit), which win over the DXF header's $INSUNITS
+      const drawing = parseDxf(written.bytes);
+      const metersPerUnit = summary.units?.meters_per_unit ?? null;
+      const skipped: Record<string, number> = { ...drawing.skipped };
+      for (const w of written.warnings) {
+        // the mesh elements are read here from their bytes (below), so the writer's warning for them is not a skip
+        if (MESH_WARNING.test(w.message.split(":")[0] ?? "")) continue;
+        const key = skippedKey(w);
+        skipped[key] = (skipped[key] ?? 0) + 1;
+      }
+      // a text whose string is blank draws nothing, and the DXF reader counts it as a skipped TEXT: those are not
+      // skips, so they come out of the count (the copy's texts are the ones the DXF route sees, cells opened)
+      if ((skipped.TEXT ?? 0) > 0) {
+        const blank = Math.min(blankTextsOf(source), skipped.TEXT);
+        if (blank === skipped.TEXT) delete skipped.TEXT;
+        else skipped.TEXT -= blank;
+      }
+      const unknown = doc.stats().unknownTypes;
+      const hasMeshes = (unknown["dgn.type_102"] ?? 0) + (unknown["dgn.type_103"] ?? 0) > 0;
+      const meshes = hasMeshes ? await meshesOf(cad, bytes) : null;
+      if (meshes && meshes.skipped > 0) skipped["DGN mesh element"] = meshes.skipped;
+      const warnings = doc.warnings();
+      return {
+        drawing: {
+          ...drawing,
+          meshes: meshes ? [...drawing.meshes, ...meshes.drawn] : drawing.meshes,
+          skipped,
+          mmPerUnit: metersPerUnit !== null ? metersPerUnit * 1000 : drawing.mmPerUnit,
+        },
+        info: {
+          application: summary.application,
+          codepage: summary.codepage,
+          metersPerUnit,
+          is3d: summary.is_3d,
+          revision,
+          models: info.models.length,
+          levels: info.layerCount,
+          elements: info.models[0]?.entities ?? 0,
+          warnings,
+        },
+      };
+    } finally {
+      flat.free();
     }
-    // a text whose string is blank draws nothing, and the DXF reader counts it as a skipped TEXT: those are not
-    // skips, so they come out of the count (the blank texts are the ones the DXF route sees, cells opened)
-    if ((skipped.TEXT ?? 0) > 0) {
-      const blank = Math.min(blankTextsOf(doc), skipped.TEXT);
-      if (blank === skipped.TEXT) delete skipped.TEXT;
-      else skipped.TEXT -= blank;
-    }
-    const unknown = doc.stats().unknownTypes;
-    const hasMeshes = (unknown["dgn.type_102"] ?? 0) + (unknown["dgn.type_103"] ?? 0) > 0;
-    const meshes = hasMeshes ? await meshesOf(cad, bytes) : null;
-    if (meshes && meshes.skipped > 0) skipped["DGN mesh element"] = meshes.skipped;
-    const warnings = doc.warnings();
-    return {
-      drawing: {
-        ...drawing,
-        meshes: meshes ? [...drawing.meshes, ...meshes.drawn] : drawing.meshes,
-        skipped,
-        mmPerUnit: metersPerUnit !== null ? metersPerUnit * 1000 : drawing.mmPerUnit,
-      },
-      info: {
-        application: summary.application,
-        codepage: summary.codepage,
-        metersPerUnit,
-        is3d: summary.is_3d,
-        revision,
-        models: info.models.length,
-        levels: info.layerCount,
-        elements: info.models[0]?.entities ?? 0,
-        warnings,
-      },
-    };
   } finally {
     doc.free();
   }
+}
+
+/**
+ * The label of the innermost named group an entity is in, as cadkit's DXF writer gives it (the XDATA record
+ * CADKIT_GROUP, group 1000), or null when it is in none. For a placed cell that is the cell's name (matt23's
+ * "GFB2", T06's "ADTI_TEST"); the writer gives every named group that record too, so a point string's entities
+ * carry "point string" and the outer cell's name is lost where a cell sits inside another. An unnamed cell
+ * has no label.
+ */
+export function cellNameOf(entity: DxfEntity): string | null {
+  const pairs = entity.xdata?.CADKIT_GROUP;
+  const name = pairs?.find((p) => p.code === 1000)?.value;
+  return name === undefined || name === "" ? null : name;
 }
 
 /**
@@ -148,6 +173,11 @@ function skippedKey(w: WarningInfo): string {
 /** The writer's warning for a mesh element (type 102 or 103), which readDgnV8 reads from the bytes instead. */
 const MESH_WARNING = /^dgn\.type_10[23]$/;
 
+/** Whether a placed cell with a name is among `entities` or the groups in them. */
+function hasNamedCell(entities: readonly Entity[]): boolean {
+  return entities.some((e) => e.kind.type === "group" && ((e.kind.group_kind === "cell" && !!e.kind.name) || hasNamedCell(e.kind.children)));
+}
+
 /** The entities of one model, every page of them, as cadkit gives them (top level; groups hold their own). */
 function entitiesOf(doc: CadDocument, model: number): Entity[] {
   const out: Entity[] = [];
@@ -161,25 +191,19 @@ function entitiesOf(doc: CadDocument, model: number): Entity[] {
 }
 
 /**
- * How many text elements of model 0 have a blank string, counted the way the DXF route sees them: on a copy
- * with its inserts opened, so cell contents are counted too. A blank text draws nothing.
+ * How many text elements of model 0 have a blank string, counted in the copy the DXF route is written from (its
+ * inserts opened, so cell contents are counted too). A blank text draws nothing.
  */
-function blankTextsOf(doc: CadDocument): number {
-  const flat = doc.clone();
-  try {
-    flat.explodeInserts();
-    let blank = 0;
-    const visit = (list: readonly Entity[]): void => {
-      for (const e of list) {
-        if (e.kind.type === "group") visit(e.kind.children);
-        else if (e.kind.type === "text" && e.kind.value.trim() === "") blank++;
-      }
-    };
-    visit(entitiesOf(flat, 0));
-    return blank;
-  } finally {
-    flat.free();
-  }
+function blankTextsOf(flat: CadDocument): number {
+  let blank = 0;
+  const visit = (list: readonly Entity[]): void => {
+    for (const e of list) {
+      if (e.kind.type === "group") visit(e.kind.children);
+      else if (e.kind.type === "text" && e.kind.value.trim() === "") blank++;
+    }
+  };
+  visit(entitiesOf(flat, 0));
+  return blank;
 }
 
 /**
