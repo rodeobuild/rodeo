@@ -25,7 +25,7 @@ export const RELEASES: readonly Release[] = [
     "2026-12-06T12:18:00Z",
     "more-formats-open",
     "Many more kinds of file open",
-    `Rodeo now opens MicroStation, SVG, HPGL plot files, DWF and DWFx sheets, Navisworks models, Maya scenes, 3ds Max scenes, LAS and E57 point clouds, VRML and X3D, AMF, LandXML, CityGML, gbXML, GeoJSON and KML files, AutoCAD drawings back to AutoCAD 2.10 (1985), and reads much more of the formats it already knew.
+    `Rodeo now opens MicroStation, SVG, HPGL plot files, DWF and DWFx sheets, Navisworks models, Maya scenes, 3ds Max scenes, Tekla models, LAS and E57 point clouds, VRML and X3D, AMF, LandXML, CityGML, gbXML, GeoJSON and KML files, AutoCAD drawings back to AutoCAD 2.10 (1985), and reads much more of the formats it already knew.
 - MicroStation DGN files open and import with their lines, shapes, arcs and text: V7 files, and V8 files (MicroStation 2004 on, V8i and CONNECT) with their named levels.
 - AutoCAD Release 9, 10, 11 and 12 DWG files open, as well as R13 to 2018, with their closed polylines and aligned dimensions' points; binary DXF files open too, and DXF and DWG text keeps its TrueType font. Things drawn on a tilted plane sit where AutoCAD shows them in plan.
 - Rays, construction lines, multilines, tolerance frames and custom objects' proxy graphics (with their own colours, layers, line types and text) come in from DXF and DWG; a DXF's images come in as pictures, cropped to their clips, when dropped with their picture files, and wipeouts and clipped images sit where AutoCAD shows them.
@@ -35,7 +35,8 @@ export const RELEASES: readonly Release[] = [
 - Navisworks .nwc and .nwd models open and import (File › Import › Import Navisworks…) with their model tree, colours and properties.
 - Maya scenes (.ma and .mb) open and import (File › Import › Import Maya…): polygon meshes placed by their transforms and instances, in their shading colours, with Maya's primitives made from their settings.
 - JT 8, 9.5 and 10 models open and import (File › Import › Import JT…) as their assembly, placed, named and coloured.
-- 3ds Max scenes (.max) open and import (File › Import › Import 3ds Max…): Editable Poly and Editable Mesh objects placed where they sit in the scene, and lines as 2D.
+- 3ds Max scenes (.max) open and import (File › Import › Import 3ds Max…): Editable Poly and Editable Mesh objects and standard primitives placed where they sit in the scene, and lines and text as 2D curves.
+- Tekla Structures 2020 models (.db1) open and import (File › Import › Import Tekla…) as their steel members.
 - LAS and E57 laser scans import as points, a class per LAS classification, in the unit their coordinate system gives.
 - VRML and X3D scenes, AMF 3D printing files, LandXML surveys and roads, CityGML city models and gbXML energy models import as 3D models. A survey or city model far from 0 is moved to the origin, and the message says from where.
 - GeoJSON, KML and KMZ placemarks import as GIS data through Import Shapefile…, or by dropping them on the window.

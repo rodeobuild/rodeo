@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 277 versions of 60 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 279 versions of 60 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -37,7 +37,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Allplan](#allplan-ndw) | 2 | 2 🟡❔ | ⬜ |
 | [Chief Architect](#chief-architect-plan) | 1 | ⬜ | ⬜ |
 | [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | 1 🟡❔ | ⬜ |
-| [Tekla Structures](#tekla-structures-db1) | 1 | ⬜ | ⬜ |
+| [Tekla Structures](#tekla-structures-db1) | 3 | 2 🟡❔ | ⬜ |
 | [Cinema 4D](#cinema-4d-c4d) | 1 | ⬜ | ⬜ |
 | [Maya](#maya-ma-mb) | 3 | 3 🟡❔ | ⬜ |
 | [AutoCAD DXF](#autocad-dxf-dxf) | 19 | 13 ✅ 3 🟡❔ | 6 ✅ 1 🟡❔ |
@@ -347,7 +347,9 @@ Checked without the program by: the Open BIM Suite's Allplan reader (OpenAEC Fou
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Tekla Structures |  |  | ⬜ | ⬜ |  | Tekla also saves IFC, which is read |
+| Tekla Structures 19 | internal format 7.82 in the database header | 2013 | ⬜ | ⬜ |  | two public models: the container and its tables walk, but no 7.82 schema is known, so the model is refused naming its format (Tekla also saves IFC, which is read) |
+| Tekla Structures 2020 | internal format 8.95 in the database header | 2020 | 🟡 | ⬜ |  | one public steel model of 98 members: beams, columns, braces, angles, channels and tubes swept from their frames with their profiles; contour plates, concrete, bolts, welds and reinforcement are counted; start and end offsets are not applied; W, HP, UB and UC sections are approximate |
+| Other Tekla releases | other internal formats |  | ❔ | ⬜ |  | refused naming their internal format until a public model of that release is read |
 
 ### Cinema 4D (.c4d)
 

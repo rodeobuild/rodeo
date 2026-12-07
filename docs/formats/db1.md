@@ -1,18 +1,18 @@
 # Tekla Structures (.db1)
 
-Trimble's Tekla Structures model. A `.db1` is the model database: the steel and concrete members, plates, bolts, welds, materials, attributes and joints of a building, held in Tekla's Xsteel database format. The file starts with the ASCII text `Xsteel`, a kind byte, the internal format version and a UUID, and it may be wrapped in gzip. Its tables then run to an end delimiter and a footer. The format is closed; the one open reader is an early-alpha C++ SDK (AGPL-3.0) that decodes six internal format versions. Rodeo has no reader for Tekla; Tekla projects reach Rodeo as IFC, which Rodeo reads.
+Trimble's Tekla Structures model. A `.db1` is the model database: the steel and concrete members, plates, bolts, welds, materials, attributes and joints of a building, held in Tekla's Xsteel database format. The file starts with the ASCII text `Xsteel`, a kind byte, the internal format version and (in 8.95) a UUID, and it may be wrapped in gzip. Its tables are delimited by `66 C0 CE DB` and end with a footer. The format is closed; the one open reader is an early-alpha C++ SDK (AGPL-3.0) that decodes six internal format versions. Rodeo reads 8.95 models: their steel members come in as 3D bodies. Other internal formats are refused by name, and the importer says to export IFC from Tekla Structures and import that.
 
 | | |
 |---|---|
 | Kind | program |
 | Extensions | `.db1` (model), `.db2` (numbering), `.db6` (analysis, unconfirmed), `.tsc` (exported shape), `.tsep` (extension package) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#tekla-structures-db1) has the import/export tick for every version. Tekla also saves IFC, which Rodeo reads |
-| Byte notes | none yet; the header and table markers are in tekla-db1-sdk's `src/container.cpp` (see References) |
-| Rodeo code | none yet. `.db1` is refused by name (`web/src/convert/read.ts` `refuse`). The IFC route is `web/src/import/ifc.ts` |
-| Checks | none |
-| References | [SchoolerN1/tekla-db1-sdk](https://github.com/SchoolerN1/tekla-db1-sdk) (AGPL-3.0; C++20; early alpha 0.1.0; `src/container.cpp` header parse, `support-matrix.md` (in tekla-db1-sdk's docs) for the six exact schemas, `codegen/README.md` for generated schemas; pushed 2026-09-11). Tekla Structures Open API (.NET, needs Tekla running; the examples repo is BSD-3-Clause, the API closed). [TrimbleSolutionsCorporation/HeadlessTeklaStructuresExample](https://github.com/TrimbleSolutionsCorporation/HeadlessTeklaStructuresExample) (needs a Tekla install). [razorcx/ifc-export](https://github.com/razorcx/ifc-export) (no licence; shows Tekla's own IFC export through its API, stale 2018). |
-| Test files | none yet |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Byte notes | the header, the delimiter and the footer are below; the table and record layout is in the Ledger |
+| Rodeo code | `web/src/import/tekla.ts` (readTekla: 8.95 members), `tekla-container.ts` (header, tables, records), `tekla-profile.ts` (section strings to outlines), `tekla-schema.ts` (generated 8.95 table and field list, from the SDK). Wired as the `tekla` mesh format in `web/src/app/meshImport.ts` and `web/src/convert/read.ts` (File › Import › Import Tekla…, File › Open, drop, the converter) |
+| Checks | `web/src/import/tekla.check.ts`: profile parser, sweep bounding boxes, synthetic container walk, 7.82 refusal; `TEKLA_SAMPLES=<folder>` walks the models and writes OBJ files |
+| References | [SchoolerN1/tekla-db1-sdk](https://github.com/SchoolerN1/tekla-db1-sdk) (AGPL-3.0; C++20; early alpha 0.1.0; `src/container.cpp` header, table and delimiter rules; `src/generated/schemas.cpp` exact schemas for 8.74, 8.95, 9.08, 9.21, 9.52 and 9.66; the SDK's support matrix; its `codegen/` generator). Tekla Structures Open API (.NET, needs Tekla running; the examples repo is BSD-3-Clause, the API closed). [TrimbleSolutionsCorporation/HeadlessTeklaStructuresExample](https://github.com/TrimbleSolutionsCorporation/HeadlessTeklaStructuresExample) (needs a Tekla install). [razorcx/ifc-export](https://github.com/razorcx/ifc-export) (no licence; shows Tekla's own IFC export through its API, stale 2018) |
+| Test files | four public models, in `/Users/cal/Desktop/openvwx-scratch/version-samples/tekla/` (see Test files below) |
+| Last swept | 2026-12-07 against the Tekla team's branch |
 
 ## Versions
 
@@ -20,87 +20,111 @@ How each version is told apart and what changed in its layout. Import/export tic
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| Xsteel internal format 8.74 | ASCII `Xsteel` (bytes 0 to 5), kind byte 0x80 to 0x8F at byte 6, a space at byte 7, then `8.74` and a space, then a 36-character hyphenated UUID | Exact schema in tekla-db1-sdk | ⬜ nothing read |
-| Xsteel internal format 8.95 | Same header, internal format `8.95` | Exact schema in tekla-db1-sdk | ⬜ nothing read |
-| Xsteel internal format 9.08 | Same header, internal format `9.08` | Exact schema in tekla-db1-sdk | ⬜ nothing read |
-| Xsteel internal format 9.21 | Same header, internal format `9.21` | Exact schema in tekla-db1-sdk | ⬜ nothing read |
-| Xsteel internal format 9.52 | Same header, internal format `9.52` | Exact schema in tekla-db1-sdk | ⬜ nothing read |
-| Xsteel internal format 9.66 | Same header, internal format `9.66` | Exact schema in tekla-db1-sdk | ⬜ nothing read |
-| Other internal formats | Same header with another internal format string | Unknown: tekla-db1-sdk fails on them explicitly | ⬜ nothing read |
-| Tekla Structures release (model folder) | Not in the `.db1`. `TeklaStructuresModel.xml` in the model folder names the model and the Tekla version it was last saved with | Maps the internal format to a Tekla release is not published; the survey could not map the six internal formats to release years | ⬜ nothing read |
+| Internal format 7.82 (Tekla Structures 19.0, from install paths in two samples) | ASCII `Xsteel` (bytes 0 to 5), kind byte `0x81`, a space, `7.82`, then `01 00 00 00` straight away: no UUID. Then `BC C0 CE DB`, the header's own delimiter | Table count is 228 (8.95: 326). The container walks (plain footers, 66 C0 CE DB delimiters). Its schema is not in tekla-db1-sdk | 🟡 framing walks on two samples; schema ⬜ |
+| Internal format 8.95 (Tekla Structures 2020 SP3, from one model's XML) | `Xsteel`, kind byte `0x85`, a space, `8.95`, a space, then a 36-character hyphenated UUID; `01 00 00 00` and `BC C0 CE DB` follow | The SDK's exact schema (326 tables, positional). Parts read here | 🟡 members read on two samples |
+| Internal format 8.74, 9.08, 9.21, 9.52, 9.66 | Same header, internal format `8.74` (and so on) | Exact schemas in tekla-db1-sdk. Not read here: no public sample yet | ⬜ nothing read |
+| Other internal formats | Same header with another internal format string | Unknown; tekla-db1-sdk fails on them explicitly | ⬜ nothing read |
+| Tekla Structures release (model folder) | Not in the `.db1`. `TeklaStructuresModel.xml` in the model folder names the model and the Tekla version it was last saved with | Only one XML had a Version element (2020 SP3, with internal 8.95). The 7.82 samples' XML has empty Name and Version; their install paths say 19.0 | 🟡 read by hand, not by Rodeo |
 
 ## Ledger
 
-Every part of the file, from the outside in. Nothing is read by Rodeo, so every line is ⬜. tekla-db1-sdk's decoded items are the only ones with a known layout in open code.
+Every part of the file, from the outside in. The 8.95 part table, its attribute rows, the string table and the coordinate-system rows are read; everything else is ⬜ or 🟠.
 
 ### Header and container
 
-Code: none yet.
+Code: `tekla-container.ts` (`readTeklaContainer`).
 
-- [ ] ⬜ **Magic `Xsteel`** — all — Rodeo: — — ASCII at bytes 0 to 5
-- [ ] ⬜ **Kind byte** — all — Rodeo: — — byte 6, in 0x80 to 0x8F; meaning not stated in sources read
-- [ ] ⬜ **Internal format string and UUID** — all — Rodeo: — — byte 7 is a space; a dotted version (for example `8.74`) ending in a space; then a 36-character hyphenated UUID. tekla-db1-sdk's `parse_header`
-- [ ] ⬜ **gzip wrapper** — all — Rodeo: — — optional; magic `1F 8B` at the start means the file is gzip-compressed
-- [ ] ⬜ **Table end delimiter** — all — Rodeo: — — `66 C0 CE DB` ends each table
-- [ ] ⬜ **Footer** — all — Rodeo: — — `4F 61 BC 00`
-- [ ] ⬜ **Table directory and table records** — all — Rodeo: — — table layout per internal format; exact schemas exist only for the six listed in the SDK's support matrix
+- [x] ✅ **Magic `Xsteel`** — all — Rodeo: reads — ASCII at bytes 0 to 5 in every sample
+- [ ] 🟡 **Kind byte** — 7.82, 8.95 — Rodeo: checked to be 0x80 to 0x8F — observed 0x81 (7.82) and 0x85 (8.95); what the value means is not known (a flag or a Tekla product code)
+- [ ] 🟡 **Internal format string and UUID** — 8.95 (UUID), 7.82 (none) — Rodeo: reads — the dotted version, then a space and a UUID when one follows; with no space the header has no UUID. The meaning of `01 00 00 00` after the header is not known
+- [x] ✅ **gzip wrapper** — all — Rodeo: reads — every sample is a gzip member; inflated with `gzip.ts`
+- [x] ✅ **Table end delimiter** `66 C0 CE DB` — all — Rodeo: reads — counts 326 in an 8.95 model and 228 in 7.82; each table section ends with it. The header's own `BC C0 CE DB` is not a table end (the SDK searches only for the 66 form, and the walk agrees)
+- [x] ✅ **Footer `4F 61 BC 00`** — all — Rodeo: reads — the last table ends `00 4F 61 BC 00`
+- [ ] 🟡 **Table footers (plain, keyed, connected)** — all — Rodeo: reads (the SDK's three footer forms, tried in turn) — which form each table uses is not tallied; the sample walks only needed the plain form to parse all 326 tables of 8.95
+- [ ] 🟡 **Table header and records** — all — Rodeo: reads — the tuple size, the field count, one descriptor per field; each record is a marker byte, the tuple, then 8 trailer bytes. Marker bit `0x08` set means an invisible (deleted) row. The trailer's meaning is not known
+- [ ] 🟡 **Global section before the first table** — all — Rodeo: skipped — the bytes before the first `66 C0 CE DB` (the header and one section the SDK also drops) are not decoded
 
 ### Model objects and geometry
 
-Code: none yet.
+Code: `tekla.ts` (`readTekla`), `tekla-profile.ts`.
 
-- [ ] ⬜ **Model objects (parts, assemblies, bolts, welds)** — 6 exact formats — Rodeo: — — the model's object table; tekla-db1-sdk reads these
-- [ ] ⬜ **Straight members (beams, columns)** — 6 exact formats — Rodeo: — — geometry: straight member with its profile and end points; tekla-db1-sdk reads these
-- [ ] ⬜ **Polyline geometry** — 6 exact formats — Rodeo: — — polyline outlines; tekla-db1-sdk reads these
-- [ ] ⬜ **Arc geometry** — 6 exact formats — Rodeo: — — arc segments; tekla-db1-sdk reads these
-- [ ] ⬜ **Plates** — 6 exact formats — Rodeo: — — plate outlines and thickness; tekla-db1-sdk reads these
-- [ ] ⬜ **Shapes (profiles)** — 6 exact formats — Rodeo: — — profile geometry; tekla-db1-sdk reads these, some profiles unsupported (its own status)
-- [ ] ⬜ **Rebar encodings** — all — Rodeo: — — rebar geometry; some rebar encodings are unsupported (tekla-db1-sdk)
-- [ ] ⬜ **Concrete parts and other geometry** — all — Rodeo: — — not named in the SDK's read list; not decoded
+- [ ] 🟡 **Parts (the `part` table, 8.95 ordinal 274, tuple 64)** — 8.95 — Rodeo: reads — id, part attribute id, coordinate-system attribute id, origin (csys_x, csys_y, csys_z) and csys_length. PositioningAttrId, p1, p2, GeometryTreeRootId are not used
+- [ ] 🟡 **Straight members (beams, columns, braces)** — 8.95 — Rodeo: reads — swept from the origin along xdir (from coordsys_attr) for csys_length, with ydir across; z is xdir × ydir. Checked on the Renato model: HP piles run 6000 mm up from z 0 and W beams sit at z 2874 and 5874. Start and end offsets (dx1..dz2 and StartOffsetX..EndOffsetZ in the part attribute rows) are not applied yet, so members that Tekla trims or offsets are drawn on the bare frame
+- [ ] ⬜ **Polyline geometry (curved beams and polybeams)** — 8.95 — Rodeo: — — persisted zero-radius polyline paths and legacy arcs (tekla-db1-sdk `curved_beam_geometry`, `geometry_tree_node`); not decoded
+- [ ] ⬜ **Arc geometry** — 8.95 — Rodeo: — — circular-arc members (tekla-db1-sdk legacy arcs); not decoded
+- [ ] 🟠 **Plates (flat `PL` and `FL`, `BL`)** — 8.95 — Rodeo: reads (rule in tekla-profile.ts: thickness × width, as a box) — no flat plate in the samples read yet; the rule is untested on a real model
+- [ ] ⬜ **Contour plates (`CH…`, polygon table)** — 8.95 — Rodeo: — — 66 members in the Renato model (profiles `CH20`, `CH6000`, `CH10X170`, `CH10`) come from a polygon table (`old_partpolygon_898`, 14 rows in the sample; the SDK's `partpolygon` path). They are counted as `profile not read yet`
+- [ ] 🟡 **Profile strings (section names)** — 8.95 — Rodeo: reads — the attribute's `prof` or `Geometry` text, then the string chain at `ParameterStringId` (the `string` table's `next_id` links). Seen: `HP310X79`, `W250X73`, `C100X40X17X2`, `L102X102X9.5`, `PD50*5`
+- [ ] 🟡 **Standard section outlines** — 8.95 — Rodeo: reads by rule — IPE200, HEA200, HEB200 and UPN200 exact; W and HP (width taken as the depth), HEA/HEB/HEM/UC, IPE/UB, UPN/PFC/C, angles (L), plates (PL), rectangular and round tubes (RHS/SHS/CHS/PD/TUBE) and round bars (D) from the name's numbers with stated proportions. Only the four exact shapes match the standard tables; the rest are marked approximate
+- [ ] ⬜ **Rebar encodings** — all — Rodeo: — — 67 rebar rows counted as `reinforcement`; not decoded
+- [ ] ⬜ **Concrete parts** — 8.95 — Rodeo: — — parts whose material is `CONCRETO_ARMADO` are counted as `concrete part` (13 in the Renato model), not drawn
+- [ ] ⬜ **Bolts** — 8.95 — Rodeo: — — the `bolt` table's visible rows are counted (66 in the Renato model), not drawn
+- [ ] ⬜ **Welds** — 8.95 — Rodeo: — — the `welding` table's visible rows are counted (266), not drawn
 
 ### Attributes, materials and relations
 
-Code: none yet.
+Code: none beyond the part attribute rows.
 
-- [ ] ⬜ **User-defined attributes (UDA)** — 6 exact formats — Rodeo: — — user attribute values per object; tekla-db1-sdk reads these
-- [ ] ⬜ **Materials** — 6 exact formats — Rodeo: — — material grades and names; tekla-db1-sdk reads these
-- [ ] ⬜ **Relationships between objects** — 6 exact formats — Rodeo: — — links between parts and their connections; tekla-db1-sdk reads these
-- [ ] ⬜ **Joints** — 6 exact formats — Rodeo: — — connection objects; tekla-db1-sdk reads these
-- [ ] ⬜ **Macros (components)** — 6 exact formats — Rodeo: — — parametric macro instances; tekla-db1-sdk reads these
+- [ ] 🟡 **Part attribute rows** (`old_part_attr_911` and its older siblings, first populated table wins) — 8.95 — Rodeo: reads — profile, material (`mat`), class (`ryhma`, Tekla's class number: 1 and 2 columns, 3 beams, 99 plates and angles, 7 footings in the sample), name (`ben`). Other fields (assembly position, flags, pour phase) are not read
+- [ ] 🟡 **Materials** — 8.95 — Rodeo: reads (the material text only) — `A36`, `A572-GR.50`, `FE510D`, `CONCRETO_ARMADO`
+- [ ] ⬜ **User-defined attributes (UDA)** — 8.95 — Rodeo: — — `numattr`, `strattr` and their attribute tables; not read
+- [ ] ⬜ **Relationships between objects** — 8.95 — Rodeo: — — `relation`, `connected_to`, `part_of`; not read
+- [ ] ⬜ **Joints** — 8.95 — Rodeo: — — `joint`; not read
+- [ ] ⬜ **Macros (components)** — 8.95 — Rodeo: — — `macro`; not read
 - [ ] ⬜ **Numbering (`.db2`)** — `.db2` — Rodeo: — — numbering database, a separate file; not read
+- [ ] 🟠 **Coordinate systems** — 8.95 — Rodeo: reads — `coordsys_attr` (xdir, ydir), joined by `csys_attr_id`. The `coordsys` table (origin, length per coordinate system) is not used
 
 ### Catalogs
 
-Code: none yet.
+Code: none.
 
-- [ ] ⬜ **`xslib.db1` component catalog** — model-local catalogs — Rodeo: — — component definitions the model uses; tekla-db1-sdk reads these, and the way sections resolve from model-local catalogs is shown in its code
-- [ ] ⬜ **LIS profile catalog** — model-local catalogs — Rodeo: — — section profile catalog; tekla-db1-sdk reads these
-- [ ] ⬜ **Profile names and dimensions used by the model** — all — Rodeo: — — the section names a member refers to and their dimensions; resolved through the catalogs above, which tekla-db1-sdk reads
+- [ ] ⬜ **`xslib.db1` component catalog** — model-local catalogs — Rodeo: — — each sample folder holds one (1.9 to 11 MB); tekla-db1-sdk reads it through its component-catalog path. Not read here
+- [ ] ⬜ **LIS profile catalog** — model-local catalogs — Rodeo: — — section profile catalog; not read. The standard tables would come from here or from Tekla's own install
+- [ ] 🟡 **Profile names and dimensions used by the model** — 8.95 — Rodeo: reads names; dimensions only by the rule in the Model objects section
 
 ### Other Tekla files
 
-Code: none yet.
+Code: none.
 
-- [ ] ⬜ **`TeklaStructuresModel.xml`** — 2021 onward (docs) — Rodeo: — — model folder file that names the model and the version last saved with; XML, not inside the `.db1`
+- [ ] 🟡 **`TeklaStructuresModel.xml`** — 2020 onward (samples) — Rodeo: — — model folder file with the model's Name and Version (2020 SP3 in the 8.95 sample); the 7.82 samples' copies have empty Name and Version
+- [ ] 🟠 **`.db2` numbering** — `.db2` — Rodeo: — — 32 to 574 bytes in the samples; not decoded
 - [ ] ⬜ **`.db6` analysis database** — unconfirmed — Rodeo: — — a 2026 Chinese-language support page names it; its own support pages disagree; not verified
 - [ ] ⬜ **`.tsc` exported shape file** — all — Rodeo: — — exported shape; tekla-db1-sdk lists it as a format it reads, not documented here
 - [ ] ⬜ **`.tsep` extension package** — all — Rodeo: — — Tekla Warehouse package; only Tekla's file-type reference names it; no spec or reader
 - [ ] ⬜ **Xsteel's own formats** — Xsteel (separate Tekla product) — Rodeo: — — not checked
+- [ ] ⬜ **`db1_bimst` working copies** — Tekla working files — Rodeo: — — named in other projects' notes (`*.db1_bimst`); not seen in the samples
+
+## Test files
+
+Four public models, kept in `/Users/cal/Desktop/openvwx-scratch/version-samples/tekla/` with a `SOURCES.tsv` row for each. None has a licence in its repository, so they are used locally for tests and are not copied into the repository.
+
+| Model | Source | Internal format | Result |
+|---|---|---|---|
+| `renatogcruz-estrutura-metalica/Modelo_estruturas_metalicas_BIM.db1` | github.com/renatogcruz/BIM-Modeling (Tekla 2020 SP3) | 8.95 | 98 members, 9368 triangles; a steel frame (HP piles, W beams, angles, channels, tubes), bounding box 8439 × 3446 × 7025 mm from (-219, -223, 0). Frame looks like a steel structure. Skipped: 66 bolts, 266 welds, 67 rebar, 13 concrete, 66 contour plates |
+| `renatogcruz-projero/Projero_metalico.db1` | same repo (Tekla 2020 SP3) | 8.95 | no members: the part table is empty; 20 other objects. Read to check the table walk only |
+| `psdbim-excel-1246a/EXCEL-1246A-BLDG-B.db1` | github.com/PSDBIM/EXCEL-1246A-BLDG-B (install paths 19.0) | 7.82 | refused with the version and the IFC instruction. Its framing walks (228 tables; a 64-byte table holds 278 rows) |
+| `mohsen-moh/MOHSEN.db1` | github.com/mohsen-azimi/publications (install paths 19.0) | 7.82 | refused as above. 6 rows in its 64-byte table |
+
+The 8.95 models' OBJ files are in `/Users/cal/Desktop/openvwx-scratch/format-teams/tekla-out/` (the Renato model as `Modelo_estruturas_metalicas_BIM.obj`).
 
 ## Open questions
 
 - No public spec exists for the `.db1` header or table layout by Tekla release. The six exact internal formats are known only through tekla-db1-sdk's generated schemas.
-- The mapping from internal format versions to Tekla Structures releases is not published by any source read.
-- What the kind byte (0x80 to 0x8F) means is not stated.
+- The 7.82 schema is not in tekla-db1-sdk. Its framing walks, and one 64-byte table has 278 rows in the EXCEL sample (possibly the parts; not verified). Two public 7.82 samples are the only ones found.
+- The mapping from internal format to Tekla release is only partly known: 8.95 to 2020 SP3 (one XML), 7.82 to 19.0 (install paths in two samples).
+- What the kind byte (0x80 to 0x8F) means is not stated (0x81 in 7.82, 0x85 in 8.95).
+- What `01 00 00 00` after the header, and the 8 trailer bytes after each record, mean is not known.
 - Whether `.db6` is a real Tekla extension is unconfirmed; the sources disagree.
-- Some profiles and rebar encodings are unsupported in tekla-db1-sdk, and its status says full visual parity is not reached. Which ones is not listed in the survey.
-- How the gzip wrapper and the table end delimiter relate to the table count is not stated.
+- Start and end offsets of a part (the `dx1`..`dz2` and `StartOffsetX`..`EndOffsetZ` fields) are not applied; the members are drawn on their frame only.
+- The standard section tables (W, HP, HEA, HEB, IPE, UPN, angles, tubes) are not in Rodeo. Only IPE200, HEA200, HEB200 and UPN200 are exact; the rest are approximate by name and proportions. The width of W and HP shapes is the most uncertain. A LIS profile catalog or the Tekla install's profile files would settle it.
+- The contour plates' polygon encoding (`old_partpolygon_898`, the `CH` names) and the flat plate rule are not checked on a real model.
+- Which profiles and rebar encodings tekla-db1-sdk leaves unsupported is not listed in its survey; the SDK's support matrix names contour alternates and some rebar layouts.
 
 ## Next
 
-1. Read tekla-db1-sdk's `src/container.cpp` (AGPL-3.0, so Rodeo can read it but porting needs the licence decision) for `parse_header`, the gzip check and the table delimiters; that fills the header and table lines.
-2. Use its generated schemas (`codegen/README.md`) for one exact internal format (the newest, 9.66, first) to decode the model-object table into Rodeo's model.
-3. Decode straight members and their profiles (the geometry lines) first, since they are most of a steel model and sections resolve through the catalogs.
-4. Read the `xslib.db1` component catalog and the LIS profile catalog, so a member's section name becomes a real profile.
-5. Use the IFC route Rodeo already reads (`web/src/import/ifc.ts`) as the reference for the same model: a Tekla IFC export of one sample is the check for the decoded geometry.
-6. Map the internal format string to Tekla releases from `TeklaStructuresModel.xml` on sample models, to fill the Versions table.
+1. Apply the part's start and end offsets from the attribute row (`dx1`..`dz2` in the 8.95 attribute tables), and check the Renato model's members against its IFC export if one exists.
+2. Read the contour plates from `old_partpolygon_898` (14 rows) and the `CH` names, which are 66 members in the sample.
+3. Replace the approximate W, HP and UB widths with the standard tables (from a LIS catalog, `xslib.db1`, or Tekla's own profile files, if licensed use is found).
+4. Read the 7.82 part table (the 64-byte table with 278 rows in the EXCEL sample) and check it against the names and attributes, to decide whether 7.82 needs its own schema.
+5. Decode the joints and bolt rows (`bolt`, 66 rows) to draw the plain bolt groups.
+6. Tie the 8.95 header's kind byte and the table footers to the SDK's codegen manifests, to learn the other formats' schemas (9.66 first).

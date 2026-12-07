@@ -323,6 +323,8 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return (await import("../import/jt.ts")).parseJt(bytes);
     case "max":
       return (await import("../import/max.ts")).readMax(bytes, name);
+    case "tekla":
+      return (await import("../import/tekla.ts")).readTekla(bytes, name);
     case "gdtf":
       return (await import("../import/gdtf.ts")).parseGdtf(bytes).mesh;
     case "ndw":

@@ -63,6 +63,7 @@ const MODEL_TYPES: FilePickerType[] = [
   { description: "Maya scene", accept: { "application/octet-stream": [".ma", ".mb"] } },
   { description: "JT model", accept: { "application/octet-stream": [".jt"] } },
   { description: "3ds Max scene", accept: { "application/octet-stream": [".max"] } },
+  { description: "Tekla Structures model", accept: { "application/octet-stream": [".db1"] } },
   { description: "IFC model", accept: { "application/octet-stream": [".ifc", ".ifczip", ".ifcxml"] } },
   { description: "STEP or IGES model", accept: { "model/step": [".stp", ".step", ".stpz"], "model/iges": [".igs", ".iges"] } },
   { description: "CAD part", accept: { "application/octet-stream": [".sldprt", ".ipt", ".fcstd", ".f3d", ".prt"] } },
