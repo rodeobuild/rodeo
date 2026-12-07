@@ -183,6 +183,7 @@ export const RELEASES: readonly Release[] = [
 - Symbols made only of meshes, such as SketchUp components, glTF meshes placed many times and Rhino blocks, now draw in Top/Plan at each place they are placed, from above as a mesh does.
 - SketchUp texts inside components come in, at each place the component is placed, where they were left out.
 - Converting a DXF or DWG draws its turned, cut, mirrored and shape-clipped pictures as the editor does, where it drew their outlines.
+- The command line finds a DXF's, DWG's or SVG's pictures in the drawing's folder, by name, and names those it can't find.
 - MicroStation V7 B-spline surfaces trimmed by boundaries come in cut to their trim loops, where they were left out.
 - DXF and DWG PDF underlays are drawn in place when the PDF comes with the drawing: the page at its place, scale and angle, cut to its clip and faded by its fade.
 - DXF and DWG pictures that are turned, or clipped to a shape that isn't a rectangle, come in at their angle and cut to their clip, where they were an outline or the whole picture.

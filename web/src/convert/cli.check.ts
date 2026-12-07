@@ -8,11 +8,12 @@
 
 import "./node.ts";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { addCommand, runCli, type CliIo } from "./cli.ts";
+import { encodePng } from "../import/ifcTextures.ts";
 import { fixtureVwx } from "./fixture.ts";
 
 let failures = 0;
@@ -117,6 +118,24 @@ try {
   });
   const echo = await run(["check-echo", "x", "--y"]);
   check(echo.code === 0 && echo.out === "x --y\n" && echo.err === "", "an added command gets its arguments and its output is all that prints");
+  // a DXF's IMAGE takes its picture from the drawing's folder, matched by base name without case; one not there is its outline
+  {
+    const image = (x: number, def: string): string[] =>
+      ["0", "IMAGE", "8", "0", "340", def, "10", String(x), "20", "0", "11", "1", "21", "0", "12", "0", "22", "1", "13", "2", "23", "2", "70", "1"];
+    const dxf = [
+      "0", "SECTION", "2", "ENTITIES", ...image(0, "A1"), ...image(10, "A2"), "0", "ENDSEC",
+      "0", "SECTION", "2", "OBJECTS", "0", "IMAGEDEF", "5", "A1", "1", "C:\\pics\\Photo.PNG", "0", "IMAGEDEF", "5", "A2", "1", "gone.png", "0", "ENDSEC", "0", "EOF",
+    ].join("\n");
+    const pics = join(dir, "pics");
+    mkdirSync(pics);
+    writeFileSync(join(pics, "plan.dxf"), dxf);
+    writeFileSync(join(pics, "photo.png"), encodePng(2, 2, 3, new Uint8Array(12).fill(200)));
+    const info = await run(["info", join(pics, "plan.dxf"), "--json"]);
+    const got = info.code === 0 ? JSON.parse(info.out) : null;
+    check(got !== null && got.objects?.image === 1, `info places the IMAGE whose picture is beside the drawing (${JSON.stringify(got?.objects)})`);
+    check(got !== null && got.skipped?.IMAGE === 1 && (got.notes ?? []).some((n: string) => n.includes("gone.png")), `the one whose picture isn't there is left out and named (${JSON.stringify(got?.skipped)})`);
+  }
+
   check((await run(["help"])).out.includes("rodeo check-echo"), "an added command has its line in the help");
   let refused = false;
   try {

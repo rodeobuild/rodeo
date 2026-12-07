@@ -67,7 +67,7 @@ async function readFormat(id: string, bytes: Uint8Array, name: string, options: 
     case "svg":
     case "hpgl":
     case "dwf":
-      return cad(id, bytes, name, progress);
+      return cad(id, bytes, name, options, progress);
     case "pdf":
       return pdf(bytes, name, options, progress);
     case "emf":
@@ -183,13 +183,13 @@ async function archicad(bytes: Uint8Array, name: string, progress: Progress): Pr
 }
 
 /** A DWG or DXF drawing: its objects placed on a blank drawing, in millimetres or feet and inches. */
-async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Uint8Array, name: string, progress: Progress): Promise<HeadlessDrawing> {
+async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): Promise<HeadlessDrawing> {
   progress("Reading the drawing");
   const notes: string[] = [];
   const unreadable: Record<string, number> = {};
   let drawing: DxfDrawing;
   if (id === "dwg") {
-    const dwg = parseDwg(bytes);
+    const dwg = await withPictures(options, (images) => parseDwg(bytes, new Map(), images));
     notes.push(`saved by AutoCAD ${dwg.release}`);
     if (dwg.space === "paper") notes.push("read from its paper space, as its model space is empty");
     for (const [type, n] of Object.entries(dwg.unreadable)) unreadable[`unreadable ${type}`] = n;
@@ -215,10 +215,11 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
     notes.push(...dwf.notes);
   } else if (id === "svg") {
     // a .svgz is gzipped
-    drawing = parseSvg(new TextDecoder().decode(bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes));
+    const text = new TextDecoder().decode(bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes);
+    drawing = await withPictures(options, (images) => parseSvg(text, images));
   } else {
     // a binary DXF is read from its bytes
-    drawing = parseDxf(isBinaryDxf(bytes) ? bytes : dxfPieces(bytes));
+    drawing = await withPictures(options, (images) => parseDxf(isBinaryDxf(bytes) ? bytes : dxfPieces(bytes), new Map(), images));
   }
   if (drawing.solids.length > 0) {
     progress("Meshing the 3D solids");
@@ -228,6 +229,7 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
   // the converter is given no external reference files, so those a drawing needs are left out and named
   const missing = drawing.xrefs.filter((x) => !x.found).map((x) => x.name);
   if (missing.length > 0) notes.push(`external references not found: ${missing.join(", ")}`);
+  if (drawing.missingImages?.length) notes.push(`pictures not found, drawn as outlines: ${drawing.missingImages.map(baseName).join(", ")}`);
   // a drawing in feet or inches gets the same units, as the editor's import gives it a new drawing
   const units: "mm" | "ftin" = drawing.mmPerUnit === 25.4 || drawing.mmPerUnit === 304.8 ? "ftin" : "mm";
   const s = openVwx(blankDrawing(units));
@@ -450,6 +452,32 @@ function designLayer(s: EditSession): string {
   const layer = s.doc.layers().find((l) => l.kind === "design");
   if (!layer) throw new Error("the drawing has no design layer");
   return layer.id;
+}
+
+/**
+ * A drawing read with the pictures it names that lie beside it. It is read once with none; when it names pictures
+ * and the options can find files beside the input, those found are given and it is read again (so a drawing with
+ * no pictures, or none of whose pictures are there, is read once).
+ */
+async function withPictures<D extends { readonly missingImages?: readonly string[] }>(
+  options: ReadOptions,
+  read: (images: ReadonlyMap<string, Uint8Array>) => D,
+): Promise<D> {
+  const first = read(new Map());
+  if (!options.sibling || !first.missingImages?.length) return first;
+  const images = new Map<string, Uint8Array>();
+  for (const file of first.missingImages) {
+    const key = baseName(file).toUpperCase();
+    if (key === "" || images.has(key)) continue;
+    const bytes = await options.sibling(baseName(file));
+    if (bytes) images.set(key, bytes);
+  }
+  return images.size > 0 ? read(images) : first;
+}
+
+/** A path's last part, by either kind of slash. */
+function baseName(path: string): string {
+  return (path.split(/[\\/]/).pop() ?? "").trim();
 }
 
 /**

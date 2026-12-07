@@ -6,7 +6,7 @@
 // stdout is not disturbed.
 
 import type { Stats } from "node:fs";
-import { glob, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { glob, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
@@ -152,8 +152,22 @@ function settings(values: Values): Settings {
 }
 
 /** The read options for a file, with the progress line that goes with them. */
-function readOptionsOf(s: Settings, progress: ((step: string) => void) | undefined): ReadOptions {
-  return { units: s.units, yUp: s.yUp, page: s.page, scale: s.scale, progress };
+function readOptionsOf(s: Settings, progress: ((step: string) => void) | undefined, path: string): ReadOptions {
+  return { units: s.units, yUp: s.yUp, page: s.page, scale: s.scale, progress, sibling: siblingOf(path) };
+}
+
+/** The picture files beside the input: a picture file in its folder by name, matched without case (as the editor matches dropped files). */
+function siblingOf(path: string): (name: string) => Promise<Uint8Array | null> {
+  let names: Promise<readonly string[]> | null = null;
+  return async (name) => {
+    if (!/\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(name)) return null;
+    names ??= readdir(dirname(path)).catch(() => []);
+    const found = (await names).find((n) => n.toUpperCase() === name.toUpperCase());
+    if (!found) return null;
+    const at = join(dirname(path), found);
+    const info = await statOrNull(at);
+    return info?.isFile() && info.size < TWO_GB ? readFile(at) : null;
+  };
 }
 
 /** The progress line a long read draws on stderr when the terminal shows it, else nothing. */
@@ -238,7 +252,7 @@ async function convertFile(input: string, output: string, format: string, s: Set
   const started = performance.now();
   let drawing: HeadlessDrawing;
   try {
-    drawing = await readAny(await readInput(resolve(io.cwd, input)), basename(input), readOptionsOf(s, progressLine(io, input, progress)));
+    drawing = await readAny(await readInput(resolve(io.cwd, input)), basename(input), readOptionsOf(s, progressLine(io, input, progress), resolve(io.cwd, input)));
   } catch (err) {
     return { input, ok: false, error: `Could not read ${input}: ${reason(err)}` };
   }
@@ -399,7 +413,7 @@ async function info(args: string[], io: CliIo): Promise<number> {
   const json = values.json === true;
   const progress = io.tty && !json;
   try {
-    const drawing = await readAny(await readInput(resolve(io.cwd, file)), basename(file), readOptionsOf(s, progressLine(io, file, progress)));
+    const drawing = await readAny(await readInput(resolve(io.cwd, file)), basename(file), readOptionsOf(s, progressLine(io, file, progress), resolve(io.cwd, file)));
     const summary = describe(drawing);
     io.out(json ? `${JSON.stringify({ file, ...summary }, null, 2)}\n` : `${summaryText(summary).join("\n")}\n`);
     return 0;
