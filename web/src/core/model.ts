@@ -85,6 +85,7 @@ import {
   WORKSHEET,
   WORKSHEET_IMAGE,
   type WorksheetCell,
+  type WorksheetGrid,
   readWorksheet,
   readWorksheetContents,
   readWorksheetImage,
@@ -1931,6 +1932,11 @@ export class Model implements VwxDocument {
     const rows = grid.rowHeights.map(() => grid.colWidths.map(() => ""));
     for (const c of grid.cells) if (rows[c.row] && c.col < grid.colWidths.length) rows[c.row][c.col] = c.text;
     return rows;
+  }
+
+  worksheetGrid(index: number): WorksheetGrid | null {
+    const rec = this.worksheets.get(index);
+    return (rec && readWorksheet(rec, this.names, this.meta.units)) || null;
   }
 
   resources(): ResourceInfo[] {

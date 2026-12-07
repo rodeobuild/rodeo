@@ -292,6 +292,7 @@ export interface WorksheetContents {
 
 export type { DatabaseColumnSpec, DatabaseRowSpec, LiveColumn, LiveDatabaseRow, LiveFormula, PendingEntry, WorksheetLive } from "./worksheetLive.ts";
 import type { DatabaseRowSpec, PendingEntry, WorksheetLive } from "./worksheetLive.ts";
+import type { WorksheetGrid } from "./worksheet.ts";
 
 /** A cell of a worksheet made anew (createWorksheet): its value and how it shows. */
 export interface NewSheetCell {
@@ -313,6 +314,8 @@ export interface NewWorksheet {
   /** points */
   rowHeight: number;
   rows: (NewSheetCell | null)[][];
+  /** merged ranges, 0-based and inclusive: each cell of a range is written with it, as Vectorworks writes them */
+  merges?: { from: { row: number; col: number }; to: { row: number; col: number } }[];
 }
 
 export interface LayerInfo {
@@ -1474,6 +1477,11 @@ export interface VwxDocument {
    * cell. Null when there's none or it can't be read.
    */
   worksheetRows(index: number): string[][] | null;
+  /**
+   * A worksheet's cells as it shows on a sheet (the rows of worksheetRows), each with its alignment, bold and
+   * span (a merged cell's rows and columns): what an export that keeps formatting writes. Null as worksheetRows.
+   */
+  worksheetGrid(index: number): WorksheetGrid | null;
   /**
    * A worksheet's formula cells and database rows as text, each with why Rodeo doesn't work it out when it
    * doesn't; null when there's no such worksheet or it can't be read. `kept` are the formulas Rodeo holds

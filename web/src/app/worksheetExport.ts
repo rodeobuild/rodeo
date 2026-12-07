@@ -9,7 +9,7 @@
 // and SYLK are Windows-1252, as Excel reads them.
 
 import { delimitedText, difText, sylkText, windows1252, type DelimitedFormat } from "../export/delimited.ts";
-import { xlsxWorkbook } from "../export/xlsx.ts";
+import { formattedRows, xlsxWorkbook } from "../export/xlsx.ts";
 import { downloadBlob } from "./fileio.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
@@ -107,7 +107,9 @@ export async function exportWorksheetDialog(): Promise<void> {
   const file = name.replace(/[\\/:*?"<>|]+/g, "-");
   if (v.format === "xlsx") {
     const type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    downloadBlob(`${file}.xlsx`, new Blob([xlsxWorkbook(name, v.rows) as BlobPart], { type }));
+    const grid = (store.session?.doc ?? doc).worksheetGrid(v.index);
+    const { rows, merges } = grid ? formattedRows(v.rows, grid) : { rows: v.rows, merges: [] };
+    downloadBlob(`${file}.xlsx`, new Blob([xlsxWorkbook(name, rows, merges) as BlobPart], { type }));
     return;
   }
   if (v.format === "dif" || v.format === "sylk") {
@@ -121,3 +123,4 @@ export async function exportWorksheetDialog(): Promise<void> {
   const type = v.format === "tab" ? "text/plain" : "text/csv";
   downloadBlob(`${file}.${ext}`, new Blob([BOM + delimitedText(v.rows, v.format)], { type: `${type};charset=utf-8` }));
 }
+

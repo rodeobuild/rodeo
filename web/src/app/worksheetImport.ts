@@ -1,7 +1,8 @@
 // File > Import > Import Worksheet…, as Vectorworks' command does: a tab-delimited (.txt), CSV,
 // DIF, SYLK or Excel (.xlsx) file becomes a new worksheet resource named after the file, which
 // opens in the worksheet editor. A workbook of several sheets asks which, as Vectorworks' Excel
-// Import Options do (keeping a reference to the file isn't offered: Rodeo can't save one). Plain
+// Import Options do, one checkbox a sheet: hidden sheets are marked and unticked (keeping a reference
+// to the file isn't offered: Rodeo can't save one). Plain
 // numbers become number cells with the decimals they're written with, the rest text; a workbook's
 // values are the ones it last calculated, with its bold, alignment and column widths. Like Create
 // Report, the worksheet takes its settings and font from one the drawing has, else Rodeo's own. A
@@ -56,41 +57,57 @@ export async function importWorksheet(file: File): Promise<void> {
   }
   const doc = store.session?.doc;
   if (!doc) return;
-  let chosen = sheets[0];
+  // a workbook of several sheets asks which to import: the visible sheets holding values are ticked,
+  // and a hidden sheet is listed as hidden and left unticked
+  let picks = [0];
   if (sheets.length > 1) {
-    const select = h(
-      "select",
-      { cls: "menu-dialog-input menu-dialog-select wide", attrs: { "aria-label": "Sheet" } },
-      ...sheets.map((s, i) => h("option", { value: String(i), text: s.name })),
-    );
-    // the first sheet holding values
-    select.value = String(Math.max(0, sheets.findIndex((s) => s.rows.some((r) => r.some(Boolean)))));
-    const picked = await showDialog<number>({
+    const boxes = sheets.map((s) => {
+      const box = h("input", { attrs: { type: "checkbox", "aria-label": s.name } }) as HTMLInputElement;
+      box.checked = !s.hidden && s.rows.some((r) => r.some(Boolean));
+      return box;
+    });
+    const picked = await showDialog<number[]>({
       title: "Excel Import Options",
       okLabel: "Import",
-      body: [h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Sheet" }), select)],
-      check: () => ({ value: Number(select.value) }),
+      body: sheets.map((s, i) =>
+        h("label", { cls: "menu-dialog-field" }, boxes[i], h("span", { cls: "menu-dialog-label", text: s.hidden ? `${s.name} (hidden)` : s.name })),
+      ),
+      check: () => {
+        const ticked = boxes.flatMap((b, i) => (b.checked ? [i] : []));
+        return ticked.length ? { value: ticked } : { error: "Tick a sheet to import.", focus: boxes[0] };
+      },
     });
     if (picked === null) return;
-    chosen = sheets[picked];
+    picks = picked;
   }
-  const taken = new Set([...doc.resources().map((r) => r.name), ...doc.layers().map((l) => l.name)]);
   const base = file.name.replace(/\.[^.]+$/, "").trim() || "Worksheet";
-  let name = base;
-  for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
-  const sheet = newWorksheet(name, chosen);
-  if (typeof sheet === "string") {
-    toast(`Could not import ${file.name}: ${sheet}`);
-    fileIn(file, file.name, sheet);
-    return;
+  let first: number | null = null;
+  for (const index of picks) {
+    const chosen = sheets[index];
+    const taken = new Set([...doc.resources().map((r) => r.name), ...doc.layers().map((l) => l.name)]);
+    // one sheet keeps the file's name; several are named after their sheets
+    const want = picks.length === 1 ? base : `${base} ${chosen.name}`;
+    let name = want;
+    for (let n = 2; taken.has(name); n++) name = `${want} ${n}`;
+    const sheet = newWorksheet(name, chosen);
+    if (typeof sheet === "string") {
+      toast(`Could not import ${file.name}: ${sheet}`);
+      fileIn(file, file.name, sheet);
+      return;
+    }
+    const made = attempt("Import Worksheet", (s) => s.createWorksheet(sheet));
+    if (!made) return;
+    first ??= made.value;
+    const rows = sheet.rows.length;
+    const cols = sheet.widths.length;
+    const f = chosen.uncalculated ?? 0;
+    const empty = f ? ` ${f} ${f === 1 ? "formula" : "formulas"} the file holds with no value calculated ${f === 1 ? "was" : "were"} left empty: open it in a spreadsheet and save it again to keep ${f === 1 ? "its value" : "their values"}.` : "";
+    // hidden rows come in with their values, and a hidden sheet is said so
+    const hiddenCount = chosen.hiddenRows ?? 0;
+    const hidden = hiddenCount ? ` ${hiddenCount} hidden ${hiddenCount === 1 ? "row came" : "rows came"} in with ${hiddenCount === 1 ? "its" : "their"} values.` : "";
+    const hiddenSheet = chosen.hidden ? ` "${chosen.name}" is a hidden sheet in the workbook.` : "";
+    toast(`${name}: ${rows} ${rows === 1 ? "row" : "rows"} and ${cols} ${cols === 1 ? "column" : "columns"} imported.${empty}${hidden}${hiddenSheet}`, "info");
   }
-  const made = attempt("Import Worksheet", (s) => s.createWorksheet(sheet));
-  if (!made) return;
-  const rows = sheet.rows.length;
-  const cols = sheet.widths.length;
-  const f = chosen.uncalculated ?? 0;
-  const empty = f ? ` ${f} ${f === 1 ? "formula" : "formulas"} the file holds with no value calculated ${f === 1 ? "was" : "were"} left empty: open it in a spreadsheet and save it again to keep ${f === 1 ? "its value" : "their values"}.` : "";
-  toast(`${name}: ${rows} ${rows === 1 ? "row" : "rows"} and ${cols} ${cols === 1 ? "column" : "columns"} imported.${empty}`, "info");
   fileIn(file, file.name);
-  await editWorksheet(made.value);
+  if (first !== null) await editWorksheet(first);
 }

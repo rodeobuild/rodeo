@@ -596,11 +596,11 @@ The same import reads GeoJSON (`.geojson`, `.json`) and Google Earth's KML and K
 
 - tab-delimited text, or CSV with commas or semicolons, in UTF-8
 - DIF or SYLK (in Windows-1252, as Excel reads them)
-- an Excel workbook (.xlsx, plain numbers as numbers).
+- an Excel workbook (.xlsx, plain numbers as numbers, with the worksheet's bold, alignment and merged cells).
 
 In a workbook, DIF or SYLK file a plain number goes out as a number, read the same way Import Worksheet reads one: a code with a leading zero, such as 007, stays text, and a number loses trailing zeros (1.50 goes out as 1.5).
 
-The worksheet is worked out again from the drawing first. It writes database rows as their objects' rows (as on a sheet), and a merged cell's text in its first cell.
+The worksheet is worked out again from the drawing first. It writes database rows as their objects' rows (as on a sheet), and a merged cell's text in its first cell. A plain number with more than 15 digits, such as a long account number, goes out as text, as a spreadsheet keeps only 15.
 
 ### Export Database…
 
@@ -610,10 +610,11 @@ The worksheet is worked out again from the drawing first. It writes database row
 
 **File › Import › Import Worksheet…** (or a dropped .csv, .tsv, .dif, .slk or .xlsx) brings any of those back as a new worksheet named after the file, which opens in the worksheet editor.
 
-- A workbook of several sheets asks which (Excel Import Options).
+- A workbook of several sheets asks which (Excel Import Options), and imports each one ticked as a worksheet of its own. A sheet the workbook hides is marked so and left unticked.
 - Plain numbers become number cells with their decimals.
-- A workbook keeps its bold, alignment and column widths, its dates as text and its formulas' last calculated values (a formula saved without one is left empty, and said so).
-- Text files are read as UTF-8, or Windows-1252 when they aren't.
+- A workbook keeps its bold, alignment, merged cells and column widths, its dates as text and its formulas' last calculated values (a formula saved without one is left empty, and said so). Hidden rows come in with their values, and the message says how many.
+- A SYLK file keeps its bold, alignment and column widths.
+- Text files are read as UTF-8, UTF-16 when they start with a byte order mark, or Windows-1252 otherwise.
 
 Like Create Report, the worksheet copies its settings and font from one the drawing has, or Rodeo's own when it has none.
 

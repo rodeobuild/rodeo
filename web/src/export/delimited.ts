@@ -12,7 +12,11 @@ export type DelimitedFormat = "tab" | "comma" | "semicolon";
 export function delimitedText(rows: readonly (readonly string[])[], format: DelimitedFormat): string {
   const sep = format === "tab" ? "\t" : format === "comma" ? "," : ";";
   const value = (v: string): string => {
-    if (format === "tab") return v.replace(/[\t\r\n]+/g, " ");
+    // a tab-delimited value that starts with a quote is wrapped too, or the reader takes it as quoted
+    if (format === "tab") {
+      const one = v.replace(/[\t\r\n]+/g, " ");
+      return one.startsWith('"') ? `"${one.replace(/"/g, '""')}"` : one;
+    }
     return v.includes(sep) || /["\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
   };
   let end = rows.length;
@@ -30,10 +34,16 @@ export function delimitedText(rows: readonly (readonly string[])[], format: Deli
  */
 const PLAIN_NUMBER = /^[-+]?(0|[1-9]\d*)?(\.\d+)?(e[-+]?\d+)?$/i;
 
-/** A value written as a number (in a workbook, DIF and SYLK), and read as one: see PLAIN_NUMBER. */
+/**
+ * A value written as a number (in a workbook, DIF and SYLK), and read as one: see PLAIN_NUMBER. A
+ * number with more than 15 significant digits stays text: a spreadsheet keeps 15, so a long code
+ * (a 20-digit account number) would come back with its tail changed.
+ */
 export function isPlainNumber(v: string): boolean {
   const t = v.trim();
-  return /\d/.test(t) && PLAIN_NUMBER.test(t) && Number.isFinite(Number(t));
+  if (!/\d/.test(t) || !PLAIN_NUMBER.test(t) || !Number.isFinite(Number(t))) return false;
+  const digits = t.replace(/^[-+]/, "").split(/e/i)[0].replace(/\./, "").replace(/^0+/, "");
+  return digits.length <= 15;
 }
 
 /** The rows up to the last that holds a value, and how many columns the widest of them has. */

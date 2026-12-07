@@ -70,6 +70,7 @@ export const RELEASES: readonly Release[] = [
 - DXF and DWG layouts come in as sheets, with their title blocks and their viewports onto the model at their scale.
 - IFC grids come in on their own class with their labels at both ends, and IFC annotations bring their texts and filled areas, each on a class named for its type; space boundaries and wall connections show in Object Info.
 - Export Worksheet keeps codes such as 007 as text in Excel, DIF and SYLK files, where before the leading zero was dropped, and a damaged .rodeo file is refused with the name of the part that is damaged.
+- Import Worksheet brings an Excel workbook's merged cells and several sheets at once, marks hidden sheets, and reads UTF-16 text files and SYLK bold, alignment and widths; Export Worksheet writes bold, alignment and merged cells to Excel.
 - FBX textures keep their placement (moved, turned and scaled as the file says), skinned FBX meshes come in at their bind pose, and Export Collada writes names every Collada reader takes, keeping the drawing's own names for Rodeo.
 - Blender files bring their cameras as saved views, their hidden objects on a class of their own, objects' custom properties in Object Info, loose edges as lines and colour attributes as face colours.
 - DWG files bring their groups, the extended data programs attach to objects (shown in Object Info as DXF's is), their lights and sun, and their pictures when you drop the DWG together with the picture file.

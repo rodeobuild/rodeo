@@ -50,5 +50,7 @@ export function newWorksheet(name: string, sheet: ImportedSheet): NewWorksheet |
       return out;
     }),
   );
-  return { name, widths, rowHeight: ROW_HEIGHT, rows };
+  // merged ranges inside the rows kept
+  const merges = (sheet.merges ?? []).filter((m) => m.from.row < rows.length && m.from.col < cols);
+  return { name, widths, rowHeight: ROW_HEIGHT, rows, ...(merges.length ? { merges } : {}) };
 }

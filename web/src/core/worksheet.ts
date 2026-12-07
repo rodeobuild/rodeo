@@ -609,6 +609,17 @@ export function newWorksheetRecord(src: Uint8Array, sheet: NewWorksheet): Uint8A
   const height = Math.max(1, Math.round(sheet.rowHeight));
   // rows' and columns' places are u16 points
   if (left > 0xffff || rows * height > 0xffff) throw new Error("the worksheet would be more than 65535 points wide or tall");
+  // each cell of a merged range carries the range (1-based top, bottom, left and right), the covered cells too,
+  // as every merged cell of the worksheets checked does; a range is cut to the worksheet, and one cell is no range
+  const mergeAt = new Map<string, [number, number, number, number]>();
+  for (const m of sheet.merges ?? []) {
+    const top = Math.max(0, m.from.row);
+    const leftCol = Math.max(0, m.from.col);
+    const bottom = Math.min(rows - 1, m.to.row);
+    const right = Math.min(cols - 1, m.to.col);
+    if (bottom < top || right < leftCol || (bottom === top && right === leftCol)) continue;
+    for (let r = top; r <= bottom; r++) for (let c = leftCol; c <= right; c++) mergeAt.set(`${r},${c}`, [top + 1, bottom + 1, leftCol + 1, right + 1]);
+  }
   sheet.rows.forEach((line, r) => {
     const entry = cols + r * (cols + 1);
     // the row's last word is the first plain row's (1 in most samples)
@@ -618,15 +629,22 @@ export function newWorksheetRecord(src: Uint8Array, sheet: NewWorksheet): Uint8A
     setU16(item, 4, r * height);
     setU16(item, 6, plainRows.length ? u16(src, plainRows[0] + 6) : 1);
     add(entry, item);
-    line.forEach((cell, c) => {
-      if (!cell) return;
+    for (let c = 0; c < cols; c++) {
+      const merge = mergeAt.get(`${r},${c}`);
+      // a covered cell of a merged range is written empty, to hold the range
+      const cell = line[c] ?? (merge ? { value: "" } : null);
+      if (!cell) continue;
       const f = format.slice();
       f[0x02] = cell.align ? ALIGN_CODES[cell.align] : 0;
       setU16(f, 0x08, cell.bold ? 1 : 0);
       f[0x0a] = typeof cell.value === "number" ? (cell.format ?? 0) : 0;
       f[0x0b] = Math.max(0, Math.min(10, Math.round(cell.accuracy ?? 3)));
+      if (merge) {
+        f[0x11] = 1;
+        merge.forEach((v, i) => setU16(f, 0x12 + 2 * i, v));
+      }
       add(entry + 1 + c, concat([f, cellValue(cell.value, null)]));
-    });
+    }
   });
   setU32(table, 8 * (n - 1) + 4, at - (SHEET_TABLE - 8));
 

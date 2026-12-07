@@ -30,10 +30,10 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { openVwx } from "./index.ts";
-import { u64 } from "./bytes.ts";
+import { u16, u64 } from "./bytes.ts";
 import { blankWorksheetTemplate } from "./worksheetNew.ts";
 import { Rec } from "./records.ts";
-import { newWorksheetRecord, readWorksheet, readWorksheetContents } from "./worksheet.ts";
+import { SHEET_COUNTS, SHEET_TABLE, cellAt, gridAt, newWorksheetRecord, readWorksheet, readWorksheetContents } from "./worksheet.ts";
 
 const WORKSHEET = 18;
 const CONTENTS = 62;
@@ -131,6 +131,33 @@ check("a grid of three rows with a gap and a wider grid reads back", () => {
     grid.cells.map((c) => `${c.row},${c.col}:${c.text}`),
     ["0,0:x", "0,2:3.00", "1,1:y", "2,0:z"],
   );
+});
+check("a merged range is written on each of its cells, the empty ones too, and reads back as one spanning cell", () => {
+  const out = newWorksheetRecord(tpl.sheet, {
+    name: "Merged",
+    widths: [40, 40, 40],
+    rowHeight: 14,
+    rows: [[{ value: "Head" }], [{ value: "a" }, { value: "b" }, { value: "c" }]],
+    // A1:C1, and C2 alone: a range of one cell is no range
+    merges: [{ from: { row: 0, col: 0 }, to: { row: 0, col: 2 } }, { from: { row: 1, col: 2 }, to: { row: 1, col: 2 } }],
+  });
+  const rec = withChildren(out, tpl.children);
+  const grid = readWorksheet(rec, names);
+  assert.ok(grid);
+  assert.deepEqual(
+    grid.cells.map((c) => `${c.row},${c.col}:${c.text}:${c.rowSpan}x${c.colSpan}`),
+    ["0,0:Head:1x3", "1,0:a:1x1", "1,1:b:1x1", "1,2:c:1x1"],
+  );
+  // every cell of A1:C1 carries the range 1, 1, 1, 3 (Vectorworks writes covered cells so: 52 of 52 in the worksheets checked)
+  const g = gridAt(out, SHEET_COUNTS, SHEET_TABLE);
+  assert.ok(g);
+  for (let c = 0; c < 3; c++) {
+    const p = cellAt(g, 0, c);
+    assert.ok(p !== null, `A1:C1 cell ${c} is written`);
+    assert.deepEqual([out[p + 0x11], u16(out, p + 0x12), u16(out, p + 0x14), u16(out, p + 0x16), u16(out, p + 0x18)], [1, 1, 1, 1, 3]);
+  }
+  const lone = cellAt(g, 1, 2);
+  assert.ok(lone !== null && out[lone + 0x11] === 0, "a one-cell range is not written");
 });
 
 // (b) the template against the sample worksheets
