@@ -149,6 +149,7 @@ export const RELEASES: readonly Release[] = [
 - Blender curves with a round bevel come in as their tubes and extruded curves as their sheets, and hair curves come in as 3D lines, where before all were left out.
 - Every kind of dimension in AutoCAD 2.6 to Release 11 DWG files is drawn (rotated, aligned, angular, diameter and radius), where before only aligned ones were, and their degree and diameter signs show as ° and Ø.
 - AutoCAD 2018 multi-line attributes come in with their tag, prompt and full text.
+- Rhino SubDs and meshes with a spherical texture mapping set on them show their texture laid as Rhino lays it, where before they came in in their material's colour.
 - Revit projects bring their grids, each a line with its name in a Grids class, when every grid of the file can be read: all 16 of the 2024 structural sample's.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.

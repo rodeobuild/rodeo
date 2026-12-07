@@ -87,6 +87,8 @@ export interface RhinoPages {
   readonly grid: RhinoGridDefaults | null;
   /** the font table's records (archives before 60; empty from 60, where the text styles are the dimension styles') */
   readonly fonts: readonly RhinoFont[];
+  /** the named construction planes (TCODE_SETTINGS_NAMED_CPLANE_LIST), in the file's order; none in any public file */
+  readonly namedPlanes: readonly RhinoConstructionPlane[];
 }
 
 const OBJECT_TABLE = 0x10000013;
@@ -106,6 +108,8 @@ const VIEW_NAME = 0x20008a3b;
 const VIEW_ATTRIBUTES = 0x20008c3b;
 /** TCODE_SETTINGS_ATTRIBUTES: a version byte (1.6 from Rhino 4 and 5, 1.7 from Rhino 6), then the linetype display scale */
 const SETTINGS_ATTRIBUTES = 0x20008134;
+/** TCODE_SETTINGS_NAMED_CPLANE_LIST: a count, then a TCODE_VIEW_CPLANE chunk per named plane */
+const NAMED_CPLANE_LIST = 0x20008035;
 const OBJECT_RECORD_TYPE = 0x82000071;
 const OPENNURBS_CLASS = 0x00027ffa;
 const CLASS_DATA = 0x0002fffc;
@@ -230,6 +234,7 @@ function read(b: Uint8Array, withDetails: boolean): RhinoPages | null {
   const named: RhinoView[] = [];
   const details: RhinoDetail[] = [];
   const fonts: RhinoFont[] = [];
+  const namedPlanes: RhinoConstructionPlane[] = [];
   let linetypeScale: number | null = null;
   let grid: RhinoGridDefaults | null = null;
   for (const table of kids(32, b.length)) {
@@ -240,6 +245,16 @@ function read(b: Uint8Array, withDetails: boolean): RhinoPages | null {
           if (Number.isFinite(scale) && scale > 0) linetypeScale = scale;
         }
         if (c.code === GRID_DEFAULTS) grid = guarded(() => gridDefaults(reader(c.start, c.body)));
+        if (c.code === NAMED_CPLANE_LIST) {
+          // a count, then a plane chunk for each named plane (the same body as a view's plane)
+          const count = guarded(() => reader(c.start, c.body).i32()) ?? 0;
+          let n = 0;
+          for (const plane of kids(c.start + 4, c.body)) {
+            if (n++ >= count) break;
+            const plan = guarded(() => constructionPlane(reader(plane.start, plane.body)));
+            if (plan) namedPlanes.push(plan);
+          }
+        }
         if (c.code !== VIEW_LIST && c.code !== NAMED_VIEW_LIST) continue;
         // the list's count, then a record per view
         const into = c.code === VIEW_LIST ? views : named;
@@ -280,7 +295,7 @@ function read(b: Uint8Array, withDetails: boolean): RhinoPages | null {
       }
     }
   }
-  return { views, named, details, linetypeScale, grid, fonts };
+  return { views, named, details, linetypeScale, grid, fonts, namedPlanes };
 }
 
 function unit(v: readonly number[]): [number, number, number] {

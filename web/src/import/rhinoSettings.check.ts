@@ -162,12 +162,17 @@ function viewRecord(opts: { name: string; plane?: Uint8Array; page?: Uint8Array;
 }
 
 /** a whole archive: the header, a settings table with grid defaults and a view list, and a font table */
-function file(archive: number, opts: { grid?: Uint8Array; views: number[][]; fonts?: number[][] }): Uint8Array {
+function file(archive: number, opts: { grid?: Uint8Array; views: number[][]; fonts?: number[][]; named?: Uint8Array[] }): Uint8Array {
   const wide = archive >= 50;
   const list = new Out().i32(opts.views.length);
   const settings: number[] = [];
   if (opts.grid) settings.push(...chunk(0x2000803f, opts.grid, wide));
   settings.push(...chunk(0x20008037, Uint8Array.from([...list.array, ...opts.views.flat()]), wide)); // VIEW_LIST
+  if (opts.named) {
+    // TCODE_SETTINGS_NAMED_CPLANE_LIST: a count, then each plane as a TCODE_VIEW_CPLANE chunk
+    const planes = new Out().i32(opts.named.length).array;
+    settings.push(...chunk(0x20008035, Uint8Array.from([...planes, ...opts.named.flatMap((b) => chunk(0x2000813b, b, wide))]), wide));
+  }
   settings.push(...endOfTable(wide));
   const out: number[] = [...header(archive)];
   out.push(...chunk(0x10000015, Uint8Array.from(settings), wide)); // settings table
@@ -215,6 +220,7 @@ const built = file(80, {
     fontRecordBytes(0, "Bauhaus 93 Italic", "Bauhaus 93", 400, true, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", wide),
     fontRecordBytes(1, "Arial CE Bold", "Arial CE", 700, false, "bbbbbbbb-cccc-dddd-eeee-ffffffffffff", wide),
   ],
+  named: [planeBody("Named A", 1, 10, false), planeBody("Named B", 2, 20, true)],
 });
 
 const pages = readRhinoPages(built, false);
@@ -251,6 +257,12 @@ if (pages) {
   check(pages.fonts[0]?.description === "Bauhaus 93 Italic" && pages.fonts[0].index === 0, "font 0: description and index");
   check(pages.fonts[1]?.faceName === "Arial CE" && pages.fonts[1].weight === 700 && pages.fonts[1].italic === false, "font 1: Arial CE, weight 700, upright");
   check(pages.fonts[1]?.id === "bbbbbbbb-cccc-dddd-eeee-ffffffffffff", "font 1: its id");
+
+  // the named construction planes, in the file's order, with their origin, axes and grid
+  const named = pages.namedPlanes;
+  check(named.length === 2 && named[0].name === "Named A" && named[1].name === "Named B", "named planes: two, Named A then Named B, in the file's order");
+  check(named[0]?.origin.join() === "1,2,3" && named[0].xAxis[0] === 1 && named[0].yAxis[1] === 1 && named[0].zAxis[2] === 1, "named plane A: origin (1, 2, 3) and its axes");
+  check(named[0]?.grid.spacing === 1 && named[0].grid.lineCount === 10 && named[1]?.grid.spacing === 2 && named[1].depthBuffered === true, "named planes: grid spacing and depth buffer read per plane");
 }
 
 // an archive 4 file (4-byte lengths, no page settings chunk inside the attributes' version 1.1 layout)
