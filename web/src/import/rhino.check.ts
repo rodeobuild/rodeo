@@ -325,10 +325,11 @@ const roofLine = raisedLines.find((l) => l.points[2] === 6000);
 const locus = out.tree?.top.points?.find((p) => p.at[2] === 3000);
 check(Object.keys(out.skipped).length === 0, "round trip: nothing left out");
 check(line?.shape.kind === "line" && line.shape.kind === "line" && nearPt(line.shape.a, 0, 0) && nearPt(line.shape.b, 1000, 0), "line: its ends in mm");
+// the writer gives a coloured object PlotColorFromDisplay, so it prints, and comes back, in the colour it shows
 check(
   line?.tag === "Ground::Walls" && line.color !== undefined && near(line.color.r, 0x12 / 255) && near(line.color.g, 0x34 / 255) &&
     near(line.color.b, 0x56 / 255),
-  "line: tag and colour",
+  "line: tag and colour (its print colour is its display colour)",
 );
 check(
   poly?.shape.kind === "polyline" && poly.shape.kind === "polyline" && poly.shape.closed && poly.shape.points.length === 3,

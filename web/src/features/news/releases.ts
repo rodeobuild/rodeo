@@ -66,6 +66,7 @@ export const RELEASES: readonly Release[] = [
 - glTF textures with see-through pixels, such as leaves and fences, are cut out by them, in the 3D view and in the saved file.
 - Encrypted PDFs that open without a password, such as files locked against printing or copying, now import, with their inline pictures.
 - IFC export writes types for walls, slabs, doors, windows, columns and beams, and quantities for slabs, columns, beams, doors and windows, so BIM tools list and measure them.
+- Rhino files keep their draw order and print colours, and their objects' user text shows in Object Info.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.

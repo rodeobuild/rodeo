@@ -164,6 +164,8 @@ function exportOver(model: Model3D, flat: readonly FlatObject[], rhino: Rhino, v
         if (recoloured) {
           attrs.colorSource = rhino.ObjectColorSource.ColorFromObject;
           attrs.objectColor = rgbOf(o.color!);
+          // it prints in the colour it shows, as a Rodeo object has one colour (Rhino's default prints in the layer's print colour)
+          attrs.plotColorSource = rhino.ObjectPlotColorSource.PlotColorFromDisplay;
         }
       } finally {
         free(attrs);
@@ -1007,6 +1009,8 @@ function attributes(rhino: Rhino, layerIndex: number, colour: string | undefined
   if (colour) {
     a.colorSource = rhino.ObjectColorSource.ColorFromObject;
     a.objectColor = rgbOf(colour);
+    // it prints in the colour it shows, as a Rodeo object has one colour (Rhino's default prints in the layer's print colour)
+    a.plotColorSource = rhino.ObjectPlotColorSource.PlotColorFromDisplay;
   }
   return a;
 }

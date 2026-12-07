@@ -240,6 +240,8 @@ Each object looks as Rhino renders it: the colour, transparency and texture imag
 
 Objects hidden in Rhino (with **Hide**) come in shown, in a class named **Hidden in Rhino**; hide that class to hide them again.
 
+Objects come in the order Rhino draws them (**Bring to Front** and **Send to Back** kept), and lines, curves, text and hatches in the colour Rhino prints them in. An object's user text (its **Attribute User Text**) shows in Object Info as **User strings**, with its layer's as **Layer user strings**.
+
 A Rhino file's layouts come in as sheet layers, in Rhino's page order, each on its paper with its title block, notes and other page objects. Text fields in them show what Rhino would show that day: the document's text (`DocumentText`), the date, the layout's name and number, the number of layouts and the file's name; a field Rodeo can't work out shows `####`, as Rhino does. A layout named as a layer of the model (Rodeo's sheet layers need names of their own) comes in as "101 Layout" with Rhino's name as its title, and the Rhino look still calls it 101. Each detail comes in as a viewport in the detail's rectangle: a detail looking straight down is a live plan viewport at the detail's scale; one looking from any other side, or in perspective, is a hidden-line drawing of the model from the detail's camera. The file's named views become saved views (**Named Views** in the Rhino look), each opening in 3D through its camera.
 
 A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3DM…**, keeping what Rodeo didn't change as Rhino saved it (see **Rhino 3DM** under [Exporting 3D models](#exporting-3d-models)).

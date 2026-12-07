@@ -37,6 +37,8 @@ import { hatchStrokes, readHatchPatterns, readHatchRecords, type HatchPattern, t
 import { hatchRings } from "./rhinoHatchFill.ts";
 import { readLinetypes, type RhinoLinetype } from "./rhinoLinetype.ts";
 import { readProperties, type RhinoNotes, type RhinoPreview } from "./rhinoProperties.ts";
+import { documentStringsOf, drawOrder, fontNameOf, userStringsOf, viewLayerColours, type UserString, type ViewLayerColour } from "./rhinoAttributes.ts";
+import type { PropertySets } from "./building.ts";
 import { angularShapes, displayMmOf, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoint, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
 
 /** The rhino3dm module as its factory resolves; the app loads it, so this file only names its type. */
@@ -79,8 +81,14 @@ export interface RhinoInfo {
   readonly render?: {
     readonly ambient?: RhinoRgb;
     readonly background?: { readonly top?: RhinoRgb; readonly bottom?: RhinoRgb };
-    readonly groundPlane?: { readonly enabled: boolean; readonly altitude: number; readonly autoAltitude: boolean; readonly showUnderside: boolean; readonly shadowOnly: boolean };
+      readonly groundPlane?: { readonly enabled: boolean; readonly altitude: number; readonly autoAltitude: boolean; readonly showUnderside: boolean; readonly shadowOnly: boolean };
+    /** the render settings' named items: the named view, snapshot and specific viewport they render (each as its name, when set) */
+    readonly named?: { readonly view?: string; readonly snapshot?: string; readonly specificViewport?: string };
   };
+  /** the document's own user strings (key and value), in the file's order */
+  readonly documentStrings?: readonly UserString[];
+  /** the layers that take their own colour in a view (Rhino's per-viewport colour) */
+  readonly viewLayerColours?: readonly ViewLayerColour[];
 }
 
 /** A Rhino file as read: the MeshFile, with the file's linetypes, its lights and what it says about itself. */
@@ -88,6 +96,11 @@ export type RhinoMeshFile = MeshFile & {
   /** every linetype of the file's table, in its order (a dashed curve names one by `lineType` or `printedLineType`) */
   readonly linetypes?: readonly RhinoLinetype[];
   readonly info?: RhinoInfo;
+  /**
+   * What the reader read but did not draw, counted by kind (a locked object, an object with arrowheads, a text's font
+   * name, a plot colour on a 3D part): the log of the attributes that have no place in the drawing yet.
+   */
+  readonly logged?: Readonly<Record<string, number>>;
 };
 
 /** Block instances nested deeper than this are left out. */
@@ -138,6 +151,12 @@ interface LayerRow {
   plotWeight: number;
   /** the index of the layer's linetype in the file's table (-1 for none) */
   linetype: number;
+  /** the layer's plot colour, which 2D objects on it take when their plot colour comes from the layer */
+  plotColour?: Rgb;
+  /** whether the layer is locked (its objects can't be picked in Rhino; Rodeo has no lock, so this is logged) */
+  locked: boolean;
+  /** the layer's own user strings */
+  strings: UserString[];
 }
 
 /** What the file, or the block instance an object is in, passes to the object. */
@@ -189,6 +208,12 @@ interface Item {
   source?: string;
   /** the dashed linetype the object comes in with, when it is one (by its layer, its object or its parent) */
   linetype?: RhinoLinetype;
+  /** the pen colour on paper the object's plot colour gives it, where its source says a plot colour (2D objects draw in it) */
+  pen?: Rgb;
+  /** the object's own user strings, which a part shows in Object Info */
+  strings?: UserString[];
+  /** its layer's user strings, which a part shows in Object Info */
+  layerStrings?: UserString[];
 }
 
 /** What the objects being read go into: the file's top level, or a block definition's symbol. */
@@ -257,6 +282,8 @@ interface Scan {
   /** the file's linetypes (rhinoLinetype.ts), and the lights read so far */
   readonly linetypes: RhinoLinetype[];
   readonly lights: MeshLight[];
+  /** what was read but not drawn, counted by kind (see RhinoMeshFile.logged) */
+  readonly logged: Record<string, number>;
 }
 
 /** A part made of a brep's faces the file keeps no render mesh for, as `body`, which go in once meshed; `parts` holds it. */
@@ -275,7 +302,7 @@ interface PageSink {
 
 const TOP: Ctx = { depth: 0, material: -1, xf: null, mirror: false };
 const NO_GROUPS: number[] = [];
-const NO_LAYER: LayerRow = { path: "", hidden: false, material: -1, plotWeight: 0, linetype: -1 };
+const NO_LAYER: LayerRow = { path: "", hidden: false, material: -1, plotWeight: 0, linetype: -1, locked: false, strings: [] };
 
 /**
  * A Rhino .3dm file: its objects as parts and 2D shapes, in the file's own units and axes (frame.mm says
@@ -382,12 +409,22 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     patterns: null,
     linetypes: readLinetypes(bytes),
     lights: [],
+    logged: {},
   };
-  const of = objects.count;
+  for (const l of s.layers) if (l.locked) log(s, "locked layer");
+  // tables the reader doesn't read (rhino3dm gives their entries no content for Rodeo to draw), counted so the log says the file has them
+  const bitmaps = file.bitmaps().count;
+  if (bitmaps) log(s, "bitmap table entry (not read)", bitmaps);
+  const plugIns = file.plugInData().count;
+  if (plugIns) log(s, "plug-in data entry (not read)", plugIns);
+  if (s.layers.some((l) => l.strings.length)) log(s, "layer with user strings", s.layers.filter((l) => l.strings.length).length);
+  // the objects are read in the order the file draws them (their display order), the table's for those with none
+  const order = drawOrder(objects);
+  const of = order.length;
   try {
-    for (let i = 0; i < of; i++) {
-      if (i % STEP_OBJECTS === 0) yield { objects: i, of, faces: s.faces };
-      const o = objects.get(i);
+    for (let k = 0; k < of; k++) {
+      if (k % STEP_OBJECTS === 0) yield { objects: k, of, faces: s.faces };
+      const o = objects.get(order[k]);
       try {
         readObject(s, o, TOP, true);
       } finally {
@@ -423,6 +460,7 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     ...(s.linked.size || s.notes.length ? { warnings: [...linkedWarnings(s.linked), ...s.notes] } : {}),
     ...(s.linetypes.length ? { linetypes: s.linetypes } : {}),
     ...(s.lights.length ? { lights: s.lights } : {}),
+    ...(Object.keys(s.logged).length ? { logged: s.logged } : {}),
     info: infoOf(file, bytes),
   };
 }
@@ -760,12 +798,24 @@ export function mmPerUnit(rhino: Rhino, units: UnitSystem): number {
 /** Every layer of the file, by index, with its full path, whether it is off (or a parent is), and its colour and material. */
 function layerRows(file: File3dm): LayerRow[] {
   const table = file.layers();
-  const raw: { id: string; parent: string; path: string; visible: boolean; colour?: Rgb; material: number; plotWeight: number; linetype: number }[] = [];
+  const raw: { id: string; parent: string; path: string; visible: boolean; colour?: Rgb; material: number; plotWeight: number; linetype: number; plotColour?: Rgb; locked: boolean; strings: UserString[] }[] = [];
   try {
     for (let i = 0; i < table.count; i++) {
       const l = table.get(i);
       try {
-        raw.push({ id: l.id, parent: l.parentLayerId, path: l.fullPath, visible: l.visible, colour: rgbOf(l.color), material: l.renderMaterialIndex, plotWeight: l.plotWeight, linetype: l.linetypeIndex });
+        raw.push({
+          id: l.id,
+          parent: l.parentLayerId,
+          path: l.fullPath,
+          visible: l.visible,
+          colour: rgbOf(l.color),
+          material: l.renderMaterialIndex,
+          plotWeight: l.plotWeight,
+          linetype: l.linetypeIndex,
+          plotColour: rgbOf(l.plotColor),
+          locked: l.locked,
+          strings: userStringsOf(l).strings,
+        });
       } finally {
         free(l);
       }
@@ -786,7 +836,17 @@ function layerRows(file: File3dm): LayerRow[] {
     }
     // Rhino's own Default layer is the class Rodeo's Rhino look shows as Default, None, unless it is off
     const path = r.path === DEFAULT_LAYER && !hidden ? "" : r.path;
-    return { path, hidden, ...(r.colour ? { colour: r.colour } : {}), material: r.material, plotWeight: r.plotWeight, linetype: r.linetype };
+    return {
+      path,
+      hidden,
+      ...(r.colour ? { colour: r.colour } : {}),
+      material: r.material,
+      plotWeight: r.plotWeight,
+      linetype: r.linetype,
+      ...(r.plotColour ? { plotColour: r.plotColour } : {}),
+      locked: r.locked,
+      strings: r.strings,
+    };
   });
 }
 
@@ -802,13 +862,26 @@ function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
     // an object on a layer that is off comes in on its layer's class, hidden; one hidden on its own comes in shown
     const hiddenOwn = !attrs.visible || attrs.mode === rhino.ObjectMode.Hidden;
     const tag = hiddenOwn && !row.hidden ? HIDDEN_TAG : row.path || undefined;
-    if (tag === HIDDEN_TAG) s.hiddenUsed = true;
+    if (tag === HIDDEN_TAG) {
+      s.hiddenUsed = true;
+      log(s, "hidden object");
+    }
+    if (attrs.mode === rhino.ObjectMode.Locked) log(s, "locked object");
+    if (enumValue(attrs.objectDecoration) !== 0) log(s, "object with arrowheads");
     const colour = colourOf(s, attrs, row, ctx);
     const material = materialOf(s, attrs, row, ctx);
     const weight = weightOf(s, attrs, row, ctx);
+    const pen = penOf(s, attrs, row);
+    const own = userStringsOf(attrs);
+    if (own.internal) log(s, "internal user string (not shown)", own.internal);
+    const extra: Pick<Item, "pen" | "strings" | "layerStrings"> = {
+      ...(pen ? { pen } : {}),
+      ...(own.strings.length ? { strings: own.strings } : {}),
+      ...(row.strings.length ? { layerStrings: row.strings } : {}),
+    };
     // a layout's objects and details go on its page, not into the model
     if (top && ctx.depth === 0 && attrs.activeSpace === rhino.ActiveSpace.PageSpace) {
-      return readPageObject(s, attrs, geo, { name: attrs.name, tag, colour, look: lookOf(s, material, colour), mirror: false, groups: NO_GROUPS, ...(weight !== undefined ? { weight } : {}) }, ctx, material);
+      return readPageObject(s, attrs, geo, { name: attrs.name, tag, colour, look: lookOf(s, material, colour), mirror: false, groups: NO_GROUPS, ...(weight !== undefined ? { weight } : {}), ...extra }, ctx, material);
     }
     const groups = top && ctx.depth === 0 ? ((attrs.getGroupList() as unknown as number[] | null) ?? NO_GROUPS) : NO_GROUPS;
     const source = top && ctx.depth === 0 ? attrs.id : undefined;
@@ -828,6 +901,7 @@ function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
       ...(source ? { source } : {}),
       ...(weight !== undefined ? { weight } : {}),
       ...(linetype ? { linetype } : {}),
+      ...extra,
     };
     // a block's geometry is copied and moved, so the file's own copy stays as it is
     const g = ctx.xf ? placed(s, geo, ctx.xf) : geo;
@@ -1278,6 +1352,7 @@ function addUnmeshed(s: Scan, item: Item, got: Faces, body: BrepBody | null): vo
     count(s, NO_MESH);
     return addPart(s, item, got);
   }
+  logPlotColour(s, item);
   const part = partOf(item, got);
   s.out.parts.push(part);
   if (item.groups.length) s.grouped.set(part, item.groups);
@@ -1328,6 +1403,7 @@ function fillUnmeshed(s: Scan, u: Unmeshed, mesher: BrepMesher | undefined): voi
  */
 function readDot(s: Scan, dot: TextDot, item: Item): void {
   if (!dot.text) return;
+  if (dot.fontFace) log(s, `font ${dot.fontFace}`);
   const points = dot.fontHeight > 0 ? dot.fontHeight : DOT_POINTS;
   pushShape(s, { kind: "text", at: plan(s, dot.point), text: dot.text, height: points * MM_PER_PT }, item, points);
 }
@@ -1371,6 +1447,13 @@ function readText(s: Scan, t: Text, item: Item): void {
   let height: number;
   try {
     height = t.getTextHeight(style) * s.mm;
+    // its font, from the same style: no text shape carries a font, so the face and its bold or italic are logged
+    const font = t.getFont(style);
+    try {
+      log(s, fontNameOf(font));
+    } finally {
+      free(font);
+    }
   } finally {
     free(style);
   }
@@ -1909,6 +1992,7 @@ function rgbOf(c: unknown): Rgb | undefined {
  */
 function addPart(s: Scan, item: Item, got: Faces): void {
   if (got.faces.length === 0) return;
+  logPlotColour(s, item);
   const part = partOf(item, got);
   s.out.parts.push(part);
   if (item.groups.length) s.grouped.set(part, item.groups);
@@ -1917,6 +2001,7 @@ function addPart(s: Scan, item: Item, got: Faces): void {
 /** An object's faces as a part, in its look. */
 function partOf(item: Item, got: Faces): MeshPart {
   const { colour, opacity, texture } = item.look;
+  const sets = setsOf(item);
   return {
     name: item.name,
     faces: got.faces,
@@ -1925,6 +2010,7 @@ function partOf(item: Item, got: Faces): MeshPart {
     ...(opacity !== undefined ? { opacity } : {}),
     ...(texture !== undefined && got.uvs?.length === got.faces.length ? { texture, uvs: got.uvs } : {}),
     ...(item.source ? { source: item.source } : {}),
+    ...(sets ? { extras: sets } : {}),
   };
 }
 
@@ -1946,10 +2032,14 @@ function outlineFill(shape: NewShape | null): null | undefined {
  */
 function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number, fill?: Rgb | null, weight?: number): RhinoShape | null {
   if (!shape) return null;
+  // a 2D object draws in its pen colour (its plot colour, where its source gives one), else its display colour
+  const colour = item.pen ?? item.colour;
+  // a 2D object has no place to keep user strings in the drawing, so they are logged
+  if (item.strings?.length || item.layerStrings?.length) log(s, "2D object with user strings (not shown)");
   const entry: RhinoShape = {
     shape,
     ...(item.tag ? { tag: item.tag } : {}),
-    ...(item.colour ? { color: item.colour } : {}),
+    ...(colour ? { color: colour } : {}),
     ...(points !== undefined ? { points } : {}),
     ...(fill !== undefined ? { fill } : {}),
     ...(weight !== undefined ? { weight } : {}),
@@ -2045,10 +2135,17 @@ function infoOf(file: File3dm, bytes: Uint8Array): RhinoInfo {
     try {
       const plane = rs.groundPlane;
       try {
+        // the named items render uses: a named view, a snapshot and a specific viewport, when the file names one
+        const named = {
+          ...(rs.namedView ? { view: rs.namedView } : {}),
+          ...(rs.snapShot ? { snapshot: rs.snapShot } : {}),
+          ...(rs.specificViewport ? { specificViewport: rs.specificViewport } : {}),
+        };
         render = {
           ...(channelsOf(rs.ambientLight) ? { ambient: channelsOf(rs.ambientLight) } : {}),
           background: { top: channelsOf(rs.backgroundColorTop), bottom: channelsOf(rs.backgroundColorBottom) },
           groundPlane: { enabled: plane.enabled, altitude: plane.altitude, autoAltitude: plane.autoAltitude, showUnderside: plane.showUnderside, shadowOnly: plane.shadowOnly },
+          ...(Object.keys(named).length ? { named } : {}),
         };
       } finally {
         free(plane);
@@ -2075,12 +2172,58 @@ function infoOf(file: File3dm, bytes: Uint8Array): RhinoInfo {
     ...(props.preview ? { preview: props.preview } : {}),
     tolerances: { model, page },
     ...(render ? { render } : {}),
+    documentStrings: documentStringsOf(file),
+    viewLayerColours: viewLayerColours(file),
   };
 }
 
 /** Counts something left out, by its kind. */
 function count(s: Scan, kind: string): void {
   s.skipped[kind] = (s.skipped[kind] ?? 0) + 1;
+}
+
+/** Counts something read but not drawn, by its kind (the result's `logged`). */
+function log(s: Scan, kind: string, n = 1): void {
+  s.logged[kind] = (s.logged[kind] ?? 0) + n;
+}
+
+/**
+ * The pen colour an object's plot colour gives it on paper: its own, or its layer's, as its source says. Undefined
+ * draws it in its display colour: its source says display, or it takes its block's plot colour (logged, not applied).
+ */
+function penOf(s: Scan, attrs: ObjectAttributes, row: LayerRow): Rgb | undefined {
+  const src = s.rhino.ObjectPlotColorSource;
+  switch (attrs.plotColorSource) {
+    case src.PlotColorFromObject:
+      return rgbOf(attrs.plotColor);
+    case src.PlotColorFromLayer:
+      return row.plotColour;
+    case src.PlotColorFromParent:
+      log(s, "plot colour from a block (not applied)");
+      return undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** A 3D part whose plot colour differs from its display colour: the plot colour is not drawn, so it is logged. */
+function logPlotColour(s: Scan, item: Item): void {
+  const p = item.pen;
+  const c = item.colour;
+  if (p && !(c && p.r === c.r && p.g === c.g && p.b === c.b)) log(s, "plot colour on a 3D part (not drawn)");
+}
+
+/**
+ * An object's user strings as property sets for Object Info: the object's own under "User strings" and its layer's
+ * under "Layer user strings", each string named by its key. A part carries them as `extras.ifc.psets`, the field the
+ * app reads an IFC element's property sets from (meshImport.ts propertiesOf), so they show the same way.
+ */
+function setsOf(item: Item): { ifc: { psets: PropertySets } } | undefined {
+  const psets: PropertySets = {};
+  const field = (strings: readonly UserString[]): { name: string; kind: "text"; value: string }[] => strings.map(([name, value]) => ({ name, kind: "text", value }));
+  if (item.strings?.length) psets["User strings"] = field(item.strings);
+  if (item.layerStrings?.length) psets["Layer user strings"] = field(item.layerStrings);
+  return Object.keys(psets).length ? { ifc: { psets } } : undefined;
 }
 
 /** A point in plan, in millimetres. */
