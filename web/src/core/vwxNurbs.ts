@@ -55,37 +55,78 @@ export function readNurbsCurves(d: Uint8Array): NurbsCurve[] | null {
   return at === d.length ? out : null;
 }
 
-/** Points along a curve by de Boor's algorithm, `perSpan` to each non-empty knot span (4000 at most). */
-export function nurbsCurvePoints(c: NurbsCurve, perSpan = 32): { x: number; y: number; z: number }[] {
+/** The curve's point at t by de Boor's algorithm. */
+function pointAt(c: NurbsCurve, t: number): { x: number; y: number; z: number } {
   const { degree: p, points, weights, knots } = c;
+  const n = points.length;
+  // the span holding t: the last j with knots[j] <= t < knots[j + 1], kept inside p..n-1
+  let j = p;
+  while (j < n - 1 && knots[j + 1] <= t) j++;
+  const h: number[][] = [];
+  for (let i = 0; i <= p; i++) {
+    const q = points[j - p + i];
+    const w = weights[j - p + i];
+    h.push([q.x * w, q.y * w, q.z * w, w]);
+  }
+  for (let r = 1; r <= p; r++) {
+    for (let i = p; i >= r; i--) {
+      const g = j - p + i;
+      const den = knots[g + p - r + 1] - knots[g];
+      const a = den === 0 ? 0 : (t - knots[g]) / den;
+      h[i] = h[i].map((v, m) => (1 - a) * h[i - 1][m] + a * v);
+    }
+  }
+  const [x, y, z, w] = h[p];
+  return { x: x / w, y: y / w, z: z / w };
+}
+
+/** The parameters `perSpan` to each non-empty knot span (4000 at most), evenly in t. */
+function sampleParams(c: NurbsCurve, perSpan: number): number[] {
+  const { degree: p, points, knots } = c;
   const n = points.length;
   const lo = knots[p];
   const hi = knots[n];
   if (!(hi > lo)) return [];
   const spans = new Set(knots.slice(p, n + 1)).size - 1;
   const samples = Math.min(4000, Math.max(8, spans * perSpan));
-  const out: { x: number; y: number; z: number }[] = [];
-  for (let s = 0; s <= samples; s++) {
-    const t = s === samples ? hi : lo + ((hi - lo) * s) / samples;
-    // the span holding t: the last j with knots[j] <= t < knots[j + 1], kept inside p..n-1
-    let j = p;
-    while (j < n - 1 && knots[j + 1] <= t) j++;
-    const h: number[][] = [];
-    for (let i = 0; i <= p; i++) {
-      const q = points[j - p + i];
-      const w = weights[j - p + i];
-      h.push([q.x * w, q.y * w, q.z * w, w]);
-    }
-    for (let r = 1; r <= p; r++) {
-      for (let i = p; i >= r; i--) {
-        const g = j - p + i;
-        const den = knots[g + p - r + 1] - knots[g];
-        const a = den === 0 ? 0 : (t - knots[g]) / den;
-        h[i] = h[i].map((v, m) => (1 - a) * h[i - 1][m] + a * v);
+  const out: number[] = [];
+  for (let s = 0; s <= samples; s++) out.push(s === samples ? hi : lo + ((hi - lo) * s) / samples);
+  return out;
+}
+
+/** Points along a curve by de Boor's algorithm, `perSpan` to each non-empty knot span (4000 at most). */
+export function nurbsCurvePoints(c: NurbsCurve, perSpan = 32): { x: number; y: number; z: number }[] {
+  return sampleParams(c, perSpan).map((t) => pointAt(c, t));
+}
+
+/**
+ * The parameters where the curve turns in x or in y (a local extreme of either), each between the two
+ * samples of `ts` that bracket it: the root of that axis's slope, found by bisection on the sign of a
+ * central difference (a search on the values places it only to the square root of their rounding, since
+ * the curve is flat there). With them the plan reaches the curve's own extent, which even samples fall
+ * short of by up to their sagitta.
+ */
+function turningParams(c: NurbsCurve, ts: readonly number[]): number[] {
+  const pts = ts.map((t) => pointAt(c, t));
+  const out: number[] = [];
+  const h = 1e-6 * (ts[ts.length - 1] - ts[0]);
+  for (let i = 1; i + 1 < ts.length; i++) {
+    for (const axis of ["x", "y"] as const) {
+      const up = pts[i][axis] - pts[i - 1][axis];
+      const down = pts[i + 1][axis] - pts[i][axis];
+      if (up * down >= 0) continue;
+      const slope = (t: number): number => pointAt(c, t + h)[axis] - pointAt(c, t - h)[axis];
+      let lo = ts[i - 1];
+      let hi = ts[i + 1];
+      const sLo = Math.sign(slope(lo));
+      if (sLo === 0 || Math.sign(slope(hi)) !== -sLo) continue;
+      for (let it = 0; it < 80 && hi - lo > 1e-15 * Math.max(1, Math.abs(hi)); it++) {
+        const mid = (lo + hi) / 2;
+        if (Math.sign(slope(mid)) === sLo) lo = mid;
+        else hi = mid;
       }
+      out.push((lo + hi) / 2);
     }
-    const [x, y, z, w] = h[p];
-    out.push({ x: x / w, y: y / w, z: z / w });
   }
   return out;
 }
@@ -97,6 +138,9 @@ export function nurbsCurvePoints(c: NurbsCurve, perSpan = 32): { x: number; y: n
 export function nurbsPlanPoints(d: Uint8Array): Pt[] | null {
   const curves = readNurbsCurves(d);
   if (curves?.length !== 1) return null;
-  const pts = nurbsCurvePoints(curves[0]).map((q) => ({ x: q.x, y: q.y }));
+  // the even samples, and the curve's turning points in x and y, so its plan bounds are the curve's own
+  const ts = sampleParams(curves[0], 32);
+  const all = [...ts, ...turningParams(curves[0], ts)].sort((a, b) => a - b);
+  const pts = all.map((t) => pointAt(curves[0], t)).map((q) => ({ x: q.x, y: q.y }));
   return pts.length >= 2 ? pts : null;
 }

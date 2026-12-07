@@ -3520,44 +3520,160 @@ function repeatedPoints(e: Entry, code: number): Pt[] {
   return out;
 }
 
+/** The most points a spline is sampled to (the cap every SPLINE has always had). */
+const SPLINE_MAX_POINTS = 4000;
 /**
- * Samples a (rational) B-spline by de Boor's algorithm over its knot span, about 8 points per span;
- * null when the knots do not fit the control points and degree.
+ * A spline is drawn to within this fraction of its control points' box diagonal. At 1e-4 a 10 m box gives 1 mm and
+ * a 1 m box 0.1 mm, which is finer than a plotted line at any sheet scale, and the 8-points-a-span sampling it
+ * replaces was 0.1 mm off a cubic NURBS curve in the Vectorworks census. The tolerance is relative, so a small
+ * spline and a large one are each drawn as smoothly as the other.
+ */
+const SPLINE_TOLERANCE = 1e-4;
+
+/**
+ * The point of a (rational) B-spline at t by de Boor's algorithm, with the control points weighted by w. The span
+ * holding t is the last k with knots[k] <= t < knots[k + 1], kept inside p..n-1 (so t at the end is on the last span).
+ * Null where the weights sum to zero.
+ */
+function deBoor(ctrl: readonly Pt[], knots: readonly number[], w: readonly number[], p: number, t: number): Pt | null {
+  const n = ctrl.length;
+  let k = p;
+  while (k < n - 1 && knots[k + 1] <= t) k++;
+  const d: { x: number; y: number; w: number }[] = [];
+  for (let j = 0; j <= p; j++) {
+    const c = ctrl[k - p + j];
+    const wj = w[k - p + j];
+    d.push({ x: c.x * wj, y: c.y * wj, w: wj });
+  }
+  for (let r = 1; r <= p; r++) {
+    for (let j = p; j >= r; j--) {
+      const i = k - p + j;
+      const den = knots[i + p - r + 1] - knots[i];
+      const a = den === 0 ? 0 : (t - knots[i]) / den;
+      d[j] = { x: (1 - a) * d[j - 1].x + a * d[j].x, y: (1 - a) * d[j - 1].y + a * d[j].y, w: (1 - a) * d[j - 1].w + a * d[j].w };
+    }
+  }
+  const q = d[p];
+  return q.w !== 0 ? { x: q.x / q.w, y: q.y / q.w } : null;
+}
+
+/**
+ * Samples a (rational) B-spline by de Boor's algorithm, each knot span subdivided until the curve is within
+ * SPLINE_TOLERANCE of its chords, so a flat span takes few points and a bend takes many. A span starts as two
+ * pieces (one for a straight-line degree 1), since a single chord of a cubic can look flat while the curve
+ * turns back in between. A piece is accepted when, at its middle and at its quarter points, the curve is no
+ * further from the chord than the tolerance: the middle's distance from the chord's middle is the sagitta, and
+ * the quarter points catch an S-bend whose middle happens to sit on the chord. Past SPLINE_MAX_POINTS the
+ * adaptive points would be more than the cap, so the curve is sampled evenly in t at the cap instead (the
+ * old sampling, which then is not within the tolerance). Null when the knots do not fit the control points and
+ * degree, or are not in order.
  */
 function nurbsPoints(ctrl: readonly Pt[], knots: readonly number[], weights: readonly number[], degree: number): Pt[] | null {
   const n = ctrl.length;
   const p = Math.min(degree, n - 1);
   if (knots.length !== n + p + 1 || knots.some((k) => !Number.isFinite(k))) return null;
+  if (knots.some((k, i) => i > 0 && k < knots[i - 1])) return null;
   const lo = knots[p];
   const hi = knots[n];
   if (!(hi > lo)) return null;
   const w = weights.length === n ? weights : ctrl.map(() => 1);
-  const spans = new Set(knots.slice(p, n + 1)).size - 1;
-  const samples = Math.min(4000, Math.max(16, spans * 8));
-  const out: Pt[] = [];
-  for (let s = 0; s <= samples; s++) {
-    const t = s === samples ? hi : lo + ((hi - lo) * s) / samples;
-    // the span holding t: the last k with knots[k] <= t < knots[k + 1], kept inside p..n-1
-    let k = p;
-    while (k < n - 1 && knots[k + 1] <= t) k++;
-    const d: { x: number; y: number; w: number }[] = [];
-    for (let j = 0; j <= p; j++) {
-      const c = ctrl[k - p + j];
-      const wj = w[k - p + j];
-      d.push({ x: c.x * wj, y: c.y * wj, w: wj });
-    }
-    for (let r = 1; r <= p; r++) {
-      for (let j = p; j >= r; j--) {
-        const i = k - p + j;
-        const den = knots[i + p - r + 1] - knots[i];
-        const a = den === 0 ? 0 : (t - knots[i]) / den;
-        d[j] = { x: (1 - a) * d[j - 1].x + a * d[j].x, y: (1 - a) * d[j - 1].y + a * d[j].y, w: (1 - a) * d[j - 1].w + a * d[j].w };
+  const at = (t: number): Pt | null => deBoor(ctrl, knots, w, p, t);
+
+  // the tolerance: a fraction of the control points' box diagonal
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const c of ctrl) {
+    minX = Math.min(minX, c.x);
+    minY = Math.min(minY, c.y);
+    maxX = Math.max(maxX, c.x);
+    maxY = Math.max(maxY, c.y);
+  }
+  const tol = SPLINE_TOLERANCE * Math.hypot(maxX - minX, maxY - minY);
+
+  // the parameters where the curve is sampled, in order, each span subdivided
+  const params: number[] = [lo];
+  let over = false;
+  const MAX_DEPTH = 24;
+  const refine = (ta: number, tb: number, depth: number): void => {
+    if (over) return;
+    const P = at(ta);
+    const Q = at(tb);
+    const M = at((ta + tb) / 2);
+    let worst = Infinity;
+    if (P && Q && M) {
+      worst = Math.hypot(M.x - (P.x + Q.x) / 2, M.y - (P.y + Q.y) / 2);
+      for (const f of [0.25, 0.75]) {
+        const R = at(ta + (tb - ta) * f);
+        worst = R ? Math.max(worst, Math.hypot(R.x - (P.x + (Q.x - P.x) * f), R.y - (P.y + (Q.y - P.y) * f))) : Infinity;
       }
     }
-    const q = d[p];
-    if (q.w !== 0) out.push({ x: q.x / q.w, y: q.y / q.w });
+    if (worst <= tol || depth >= MAX_DEPTH) {
+      params.push(tb);
+      if (params.length > SPLINE_MAX_POINTS) over = true;
+      return;
+    }
+    const mid = (ta + tb) / 2;
+    refine(ta, mid, depth + 1);
+    refine(mid, tb, depth + 1);
+  };
+  const breaks = [...new Set(knots.slice(p, n + 1))];
+  const pieces = p >= 2 ? 2 : 1;
+  for (let s = 0; s + 1 < breaks.length && !over; s++) {
+    const a = breaks[s];
+    const b = breaks[s + 1];
+    for (let k = 0; k < pieces && !over; k++) refine(a + ((b - a) * k) / pieces, a + ((b - a) * (k + 1)) / pieces, 0);
   }
-  return out.filter((pt, i) => i === 0 || !same(pt, out[i - 1]));
+  if (!over) {
+    // the curve's turning points in x and in y, found between the samples that bracket them, so the polyline
+    // reaches the curve's own extent (its bounds then are the curve's, not short of them by up to the tolerance)
+    const sampled = params.map((t) => at(t));
+    const turns: number[] = [];
+    for (let i = 1; i + 1 < params.length; i++) {
+      const [a, b, c] = [sampled[i - 1], sampled[i], sampled[i + 1]];
+      if (!a || !b || !c) continue;
+      for (const axis of ["x", "y"] as const) {
+        const up = b[axis] - a[axis];
+        const down = c[axis] - b[axis];
+        if (up * down >= 0) continue;
+        // the extreme of this axis between t(i-1) and t(i+1): the root of its slope, found by bisection on the sign
+        // of a central difference (a search on the values themselves places it only to the square root of their
+        // rounding, since the curve is flat there)
+        const h = 1e-6 * (hi - lo);
+        const slope = (t: number): number => {
+          const q1 = at(t + h);
+          const q0 = at(t - h);
+          return q1 && q0 ? q1[axis] - q0[axis] : 0;
+        };
+        let lo2 = params[i - 1];
+        let hi2 = params[i + 1];
+        const sLo = Math.sign(slope(lo2));
+        if (sLo === 0 || Math.sign(slope(hi2)) !== -sLo) continue;
+        for (let it = 0; it < 80 && hi2 - lo2 > 1e-15 * Math.max(1, Math.abs(hi2)); it++) {
+          const mid = (lo2 + hi2) / 2;
+          if (Math.sign(slope(mid)) === sLo) lo2 = mid;
+          else hi2 = mid;
+        }
+        turns.push((lo2 + hi2) / 2);
+      }
+    }
+    const all = turns.length ? [...params, ...turns].sort((p1, p2) => p1 - p2) : params;
+    const out: Pt[] = [];
+    for (const t of all) {
+      const pt = at(t);
+      if (pt && (out.length === 0 || !same(pt, out[out.length - 1]))) out.push(pt);
+    }
+    return out;
+  }
+  // past the cap: the old even sampling in t, at the cap
+  const samples = SPLINE_MAX_POINTS;
+  const out: Pt[] = [];
+  for (let s = 0; s <= samples; s++) {
+    const pt = at(s === samples ? hi : lo + ((hi - lo) * s) / samples);
+    if (pt && (out.length === 0 || !same(pt, out[out.length - 1]))) out.push(pt);
+  }
+  return out;
 }
 
 /** A smooth curve through points (Catmull-Rom, 8 steps a segment), closing back to the first when asked. */

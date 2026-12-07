@@ -123,7 +123,12 @@ const near = (a: number, b: number, tol = 1e-6): boolean => Math.abs(a - b) <= t
 
 // ---- the public corpus, when given --------------------------------------------------------------
 
-/** Files whose plan drawing agrees with the DWG's counts and bounds, as of 2026-12-07 (73 of 104). */
+/**
+ * Files whose plan drawing agrees with the DWG's counts and bounds, as of 2026-12-07 (73 of 104). planar.arc.asym
+ * left the list when SPLINEs came to be drawn to the curve (dxf.ts, nurbsPoints): its source holds the arc as
+ * Vectorworks' own 65-point polygon (a 21 polyline), its DWG as a SPLINE, and the curve reaches 0.010 mm past the
+ * polygon; it agreed while the spline was sampled at the polygon's own points.
+ */
 const AGREEING_FILES: string[] = [
   "annotation.bitmap.asym", "annotation.text.asym", "annotation.viewport.elevation",
   "annotation.viewport.sheet", "building.column.free", "building.roof.two_edges", "building.stair.simple", "container.group.asym",
@@ -138,7 +143,7 @@ const AGREEING_FILES: string[] = [
   "ix.spatial.156868e1946a", "ix.spatial.162f3d3ad09e", "ix.spatial.1a3ba3f36c82", "ix.spatial.479efd6c5e84",
   "ix.spatial.6a273393b8fa", "ix.spatial.6f0844765639", "ix.spatial.7f9b5bd253be", "ix.spatial.9f0fd0f5c94a",
   "ix.spatial.ac39b9ac7ebb", "ix.spatial.d26473bbb730", "landscape.plant.single",
-  "nurbs.from_conversion.extrude", "nurbs.loft.closed", "nurbs.surface.rational", "planar.arc.asym",
+  "nurbs.curve.cubic", "nurbs.from_conversion.extrude", "nurbs.loft.closed", "nurbs.surface.rational",
   "planar.line.asym", "planar.locus.asym", "planar.oval.asym", "planar.polygon.asym", "planar.rect.asym", "planar.rrect.asym",
   "resource.class.attributes", "resource.class.visibility", "resource.linetype.dashed", "resource.text_style.applied", "solid.cone.asym",
   "solid.csg.add", "solid.csg.intersect", "solid.csg.subtract", "solid.generic.from_csg",

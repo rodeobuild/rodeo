@@ -3,7 +3,7 @@
 // Built in, with no file: a record laid out at the offsets vwxNurbs.ts gives (the nurbs.curve.cubic curve's
 // own control points, weights and knots) reads back, its weighted points are unweighted, a quarter circle
 // as a rational quadratic lies on its circle, a count that doesn't fit the length is refused, and the plan
-// shape is an open polyline whose ends are the curve's.
+// shape is an open polyline whose ends are the curve's and which reaches the curve's own top and bottom.
 // ROSETTA_DIR=<vwx-rosetta folder> also reads every type-111 record of the 2023 saves (their lengths must
 // add up), and holds nurbs.curve.cubic's free curve against Vectorworks' own cached edges (its 114 child)
 // and against the SPLINE of its visible-only DWG export.
@@ -65,9 +65,20 @@ const CUBIC = {
   check(pts.length === 65, `two knot spans give 64 steps (${pts.length} points)`);
   check(pts.length > 0 && pts[0].x === 2.5 && pts[0].y === 1.25 && pts[pts.length - 1].x === 53.25 && pts[pts.length - 1].y === 3.5, "a clamped curve starts and ends at its end points");
   const plan = nurbsPlanPoints(d);
-  check(plan !== null && plan.length === 65 && plan.every((q) => !("z" in q)), "its plan is the points seen from above");
+  // the plan keeps the 65 even samples and adds the curve's turning points in x and y
+  const keeps = plan !== null && pts.every((q) => plan.some((r) => r.x === q.x && r.y === q.y));
+  check(plan !== null && plan.length > 65 && keeps && plan.every((q) => !("z" in q)), `its plan is the points seen from above, with its turning points (${plan?.length} points)`);
+  // the curve's highest and lowest y: the plan's are at least a dense sampling's (4000 steps, the most it takes)
+  // and within its step's reach of them, where the 65 even samples fall short of the top by 0.007
+  const dense = c ? nurbsCurvePoints(c, 4000) : [];
+  const top = Math.max(...dense.map((q) => q.y));
+  const bottom = Math.min(...dense.map((q) => q.y));
+  const planTop = plan ? Math.max(...plan.map((q) => q.y)) : NaN;
+  const planBottom = plan ? Math.min(...plan.map((q) => q.y)) : NaN;
+  const evenTop = Math.max(...pts.map((q) => q.y));
+  check(planTop >= top - 1e-12 && planTop - top < 1e-6 && planBottom <= bottom + 1e-12 && bottom - planBottom < 1e-6 && top - evenTop > 1e-3, `its plan reaches the curve's own top and bottom (top ${planTop.toFixed(6)}, even samples ${evenTop.toFixed(6)})`);
   const shape = decodeShape({ type: NURBS_CURVE, data: d, children: [], parent: undefined } as unknown as Rec);
-  check(shape?.kind === "polyline" && !shape.closed && shape.points.length === 65, "a free curve's plan shape is an open polyline");
+  check(shape?.kind === "polyline" && !shape.closed && shape.points.length === plan?.length, "a free curve's plan shape is an open polyline");
   const inSolid = decodeShape({ type: NURBS_CURVE, data: d, children: [], parent: { type: 113 } } as unknown as Rec);
   check(inSolid === null, "a generic solid's curve has no plan shape of its own");
   // a quarter circle of radius 10 as a rational quadratic: the middle weight is cos 45°
@@ -121,7 +132,8 @@ if (rosetta) {
   check(!!curve, `${c}: its free curve reads`);
   if (rec && curve) {
     const dense = nurbsCurvePoints(curve, 4000);
-    // the distance from q to the densely sampled curve, segment by segment (in plan when q has no z)
+    // the distance from q to the densely sampled curve, segment by segment (in plan when q has no z): 4000 chords,
+    // whose own sagitta here is about 5e-6 mm, so a point on the curve between two samples measures up to that
     const nearest = (q: { x: number; y: number; z?: number }): number => {
       let best = Infinity;
       for (let i = 1; i < dense.length; i++) {
@@ -145,9 +157,10 @@ if (rosetta) {
     const spline = (dwg.entities as unknown as { type: string; shape: { points?: { x: number; y: number }[] } }[]).find((e) => e.type === "SPLINE");
     const sp = spline?.shape.points ?? [];
     const worstDwg = Math.max(...sp.map((q) => nearest(q)));
-    check(sp.length > 0 && worstDwg < 1e-6, `${c}: the DWG export's SPLINE lies on it in plan (${sp.length} points, worst ${worstDwg.toExponential(2)} mm)`);
+    check(sp.length > 0 && worstDwg < 1e-5, `${c}: the DWG export's SPLINE lies on it in plan (${sp.length} points, worst ${worstDwg.toExponential(2)} mm)`);
     const shape = model.layers().flatMap((l) => model.objects(l.id)).find((o) => o.type === NURBS_CURVE)?.shape;
-    check(shape?.kind === "polyline" && shape.points.length === 65, `${c}: the curve is drawn in plan (${shape?.points.length ?? 0} points)`);
+    // 65 even samples and its turning points in x and y
+    check(shape?.kind === "polyline" && shape.points.length > 65, `${c}: the curve is drawn in plan (${shape?.points.length ?? 0} points)`);
   }
 }
 
