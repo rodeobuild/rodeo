@@ -18,7 +18,7 @@
 // and the meaning of the tail. Nothing is built from junctions yet: the reader returns them so the
 // building model can use them, and a class it doesn't know is left out, not guessed at.
 
-import { hex, u32, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
+import { f64, hex, u32, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
 import { internals as construction } from "./construction.ts";
 import { internals as structure } from "./structure.ts";
 
@@ -96,8 +96,23 @@ export interface Junction {
   readonly links: readonly JunctionLink[];
   /** the first section's bytes, as stored (its length depends on the kind; see the layout above) */
   readonly firstSection: Uint8Array;
-  /** the bytes after the links' 00 byte, to the end of the links section, as stored */
+  /** the bytes after the links' 00 byte, to the end of the links section, as stored (empty in every WallSlab and WallBeam record of Villa Patio 29) */
   readonly tail: Uint8Array;
+  /**
+   * NWall only: the first section's two f64 values as stored at 7 and 15 (after its 7-byte header 01 00 02 00 03 00 00),
+   * null for the other kinds. They are a vertical range, not a plan point: they are never a wall end or the
+   * walls' intersection (0 of 302 in Villa Patio 29), and in most records they are the highest of the walls'
+   * absolute bottoms and the lowest of their absolute tops (235 of 302 in Villa Patio 29, 504 of 517 in Stacked
+   * Tower 29, 140 of 300 in Hillside House 29, 98 of 113 in Gino 16), the rest lying inside the walls' ranges or outside them.
+   */
+  readonly joinLevels: { readonly bottom: number; readonly top: number } | null;
+  /**
+   * WallBeam only: byte 7 of the first section, as stored (null for the other kinds). Its meaning is not known.
+   * In the samples it is 2 for every beam whose reference line lies within its wall's thickness in Villa Patio 29
+   * (33 of 33) and Stacked Tower 29 (62 of 62), and in 96 of 98 such beams in the Austrian Archicad 30 demo (the two
+   * others 3); beams outside the thickness take 0, 1, 2 or 3 in mixed proportions (2026-12-07).
+   */
+  readonly wallBeamByte7: number | null;
 }
 
 export interface JunctionsRead {
@@ -180,5 +195,8 @@ function junctionOf(o: ArchicadObject, kind: JunctionKind, read: { links: Juncti
     if (l.type === LINK_JUNCTION_SET || l.type === LINK_NWALL_GROUP) continue;
     for (const t of l.targets) elements.push({ kind: elementKind.get(t) ?? null, guid: t });
   }
-  return { kind, guid: o.guid, junctionSet: owner, elements, links: read.links, firstSection: o.data.subarray(39, sec), tail: read.tail };
+  const firstSection = o.data.subarray(39, sec);
+  const joinLevels = kind === "nWall" && firstSection.length >= 23 ? { bottom: f64(firstSection, 7), top: f64(firstSection, 15) } : null;
+  const wallBeamByte7 = kind === "wallBeam" && firstSection.length > 7 ? firstSection[7] : null;
+  return { kind, guid: o.guid, junctionSet: owner, elements, links: read.links, firstSection, tail: read.tail, joinLevels, wallBeamByte7 };
 }
