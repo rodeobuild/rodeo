@@ -3,8 +3,8 @@
 // named after it, and each leaf shape a part named after it. A shape's triangles are split by the colour of
 // their faces where the file colours them (a face it leaves uncoloured takes the shape's colour, else none),
 // so a face keeps its colour. Triangles stray at most 0.1% of the shape's average bounding box from its
-// surface and turn at most 14 degrees from it, so curves come out round; a model that would come out in
-// more triangles than an import holds is triangulated coarser, to fit. occt gives millimetres whatever the
+// surface and turn at most 14 degrees from it, so curves come out round; every piece, whole or batched, is
+// meshed at that one fineness, whatever its triangle count. occt gives millimetres whatever the
 // file's units; STEP and IGES are z up, so the frame says so and nothing is asked. It reads what
 // export/step.ts and export/iges.ts write.
 //
