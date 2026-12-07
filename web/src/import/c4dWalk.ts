@@ -75,6 +75,23 @@ export const C4D_ELEMENT_SIZES: Readonly<Record<number, number>> = {
   0x04: 4, 0x0a: 4, 0x12: 4, 0x26: 4, 0x28: 4, 0x64: 4, 0x66: 4,
   0x00: 4, 0x08: 8, 0x14: 8, 0x25: 8, 0x4d: 8, 0xcd: 8, 0xe6: 8,
   0x03: 32, 0x05: 32, 0x20: 32, 0x24: 32, 0x2e: 32, 0x32: 32, 0x45: 32, 0x51: 32, 0x96: 32,
+  0x01: 8, 0x72: 4,
+};
+
+/**
+ * Element sizes that depend on the two bytes after the type byte as well (the array's header is 8C 00 00 TT A B).
+ * Keyed "TT/ABAB" in hex. Each was proved by a float or double run that the count covers exactly (see the ledger).
+ * The same type byte with another descriptor takes the size in C4D_ELEMENT_SIZES: 0x25 is 8 bytes with 91 06
+ * but 24 with 81 06.
+ */
+export const C4D_ELEMENT_BY_HEADER: Readonly<Record<string, number>> = {
+  "25/8106": 24, // 400 vectors (3 doubles) in the local-thickness scene
+  "00/3906": 8, // 7 doubles in the point-cloud scene
+  "14/4106": 8, // 648 doubles in the volume-tools scene
+  "e6/3106": 8, // 7366 doubles in the FaceShift mainView scene
+  "01/9106": 8, // 50 doubles in the distance-layer scene
+  "00/c906": 8, // 25 doubles in the point-cloud scene (float run 200 bytes)
+  "05/6503": 12, // 115 triples of INT32 (0, 114, 114; 2, 119, 119 ...) in the macaw scene
 };
 
 export class C4dWalkError extends Error {
@@ -171,7 +188,8 @@ export function walkC4d(b: Uint8Array): C4dWalk {
     if (t === 0x8c) {
       need(i, 6, "ARRAY header");
       const type = b[i + 3];
-      const size = C4D_ELEMENT_SIZES[type];
+      const descriptor = ((b[i + 4] << 8) | b[i + 5]).toString(16).padStart(4, "0");
+      const size = C4D_ELEMENT_BY_HEADER[`${type.toString(16).padStart(2, "0")}/${descriptor}`] ?? C4D_ELEMENT_SIZES[type];
       if (size === undefined) throw new C4dWalkError(`ARRAY element type 0x${type.toString(16)} is not known`, i);
       let count: number;
       if (lastInt && lastInt.at === i - 5) {
