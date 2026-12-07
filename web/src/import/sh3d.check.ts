@@ -1,0 +1,360 @@
+// Checks the Sweet Home 3D reader under Node. Run from web/:
+//   npx tsx src/import/sh3d.check.ts </dev/null
+// With SH3D_SAMPLES set to a folder (default: openvwx-scratch/version-samples/sh3d), it also reads every .sh3d
+// in it and prints one row per file: parts, faces, tags, skipped counts and the bounds in metres. With
+// SH3D_PLAN_PNG set to a file path, it also writes a top-down plan of the first sample as a PNG, so it can be
+// compared with the home's own picture (the mirror check). The homes below are written here in code: a wall, a
+// sloping wall, a curved wall, a room with a hole-free L shape, furniture scaled and turned, a mirrored model,
+// a model rotated in its file, a wall in the south of the plan, a pre-5.3 home and a library, which must be refused.
+
+import { deflateSync } from "node:zlib";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { readSh3d } from "./sh3d.ts";
+import type { MeshFile, MeshPart } from "./mesh.ts";
+
+let failures = 0;
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+
+const near = (a: number, b: number, tol = 1e-6): boolean => Math.abs(a - b) <= tol;
+
+/** Whether `f` throws an Error whose message has `text`. */
+function throwsWith(f: () => unknown, text: string): boolean {
+  try {
+    f();
+    return false;
+  } catch (e) {
+    return e instanceof Error && e.message.includes(text);
+  }
+}
+
+/** A zip archive with stored (uncompressed) entries, which the reader reads as any zip. */
+function zipOf(files: Record<string, string | Uint8Array>): Uint8Array {
+  const enc = new TextEncoder();
+  const locals: Uint8Array[] = [];
+  const centrals: Uint8Array[] = [];
+  let offset = 0;
+  for (const [name, data] of Object.entries(files)) {
+    const body = typeof data === "string" ? enc.encode(data) : data;
+    const nameBytes = enc.encode(name);
+    const local = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint32(18, body.length, true);
+    lv.setUint32(22, body.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    const central = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint32(20, body.length, true);
+    cv.setUint32(24, body.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, offset, true);
+    central.set(nameBytes, 46);
+    locals.push(local, body);
+    centrals.push(central);
+    offset += local.length + body.length;
+  }
+  const dirSize = centrals.reduce((n, c) => n + c.length, 0);
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, centrals.length, true);
+  ev.setUint16(10, centrals.length, true);
+  ev.setUint32(12, dirSize, true);
+  ev.setUint32(16, offset, true);
+  const all = [...locals, ...centrals, end];
+  const out = new Uint8Array(all.reduce((n, a) => n + a.length, 0));
+  let p = 0;
+  for (const a of all) {
+    out.set(a, p);
+    p += a.length;
+  }
+  return out;
+}
+
+/** The bounds of every vertex of a file's parts, [minX, minY, minZ, maxX, maxY, maxZ]. */
+function boundsOf(parts: readonly MeshPart[]): number[] {
+  const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const p of parts)
+    for (const f of p.faces)
+      for (let i = 0; i + 2 < f.length; i += 3)
+        for (let k = 0; k < 3; k++) {
+          b[k] = Math.min(b[k], f[i + k]);
+          b[k + 3] = Math.max(b[k + 3], f[i + k]);
+        }
+  return b;
+}
+
+/** The area of a part's triangles, in mm². */
+function areaOf(parts: readonly MeshPart[]): number {
+  let total = 0;
+  for (const p of parts)
+    for (const f of p.faces)
+      for (let i = 0; i + 8 < f.length; i += 9) {
+        const ax = f[i + 3] - f[i];
+        const ay = f[i + 4] - f[i + 1];
+        const az = f[i + 5] - f[i + 2];
+        const bx = f[i + 6] - f[i];
+        const by = f[i + 7] - f[i + 1];
+        const bz = f[i + 8] - f[i + 2];
+        total += Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx) / 2;
+      }
+  return total;
+}
+
+/** A Home.xml with the given body inside a home element (the home's wallHeight is 250 unless stated). */
+const home = (body: string, attrs = "wallHeight='250.0'"): string => `<?xml version='1.0'?>\n<home version='5300' name='test' ${attrs}>\n${body}\n</home>\n`;
+
+/** A piece's model: a box in the model's own units (y up), x from 0 to 2, y from 0 to 1, z from 0 to 4. */
+const boxObj = `v 0 0 0\nv 2 0 0\nv 2 1 0\nv 0 1 0\nv 0 0 4\nv 2 0 4\nv 2 1 4\nv 0 1 4\nf 1 2 3 4\nf 5 8 7 6\nf 1 5 6 2\nf 2 6 7 3\nf 3 7 8 4\nf 4 8 5 1\n`;
+
+/** A wedge whose faces all sit at the low x side of its box, for the mirror check: a triangle at x 0 and a point at x 2. */
+const wedgeObj = `v 0 0 0\nv 0 1 0\nv 0 0 1\nv 2 0 0\nf 1 2 3\nf 1 4 2\nf 1 3 4\nf 2 4 3\n`;
+
+// ---- walls ----
+{
+  const f = readSh3d(zipOf({ "Home.xml": home("<wall id='w1' xStart='0' yStart='0' xEnd='500' yEnd='0' height='250' thickness='20'/>") }), "wall.sh3d");
+  const w = f.parts.find((p) => p.tag === "Walls");
+  const b = boundsOf(f.parts);
+  check(f.frame?.yUp === false && f.frame?.mm === 1, "frame is z-up millimetres");
+  check(near(b[0], 0) && near(b[3], 5000), `wall spans X 0 to 5000 mm (got ${b[0]} to ${b[3]})`);
+  check(near(b[1], -100) && near(b[4], 100), `wall thickness 20 cm centred on its line: Y -100 to 100 mm (got ${b[1]} to ${b[4]})`);
+  check(near(b[2], 0) && near(b[5], 2500), `wall from elevation 0 to 2500 mm (got ${b[2]} to ${b[5]})`);
+  check(w?.group === undefined && w?.tag === "Walls", "wall tagged Walls, no level, so no group");
+}
+
+// ---- sloping wall: heightAtEnd 100 cm ----
+{
+  const f = readSh3d(zipOf({ "Home.xml": home("<wall id='w2' xStart='0' yStart='0' xEnd='400' yEnd='0' height='250' heightAtEnd='100' thickness='10'/>") }), "slope.sh3d");
+  const top = (x: number): number => {
+    let best = -Infinity;
+    for (const p of f.parts)
+      for (const face of p.faces)
+        for (let i = 0; i + 2 < face.length; i += 3) if (near(face[i], x, 1e-3) && face[i + 2] > best) best = face[i + 2];
+    return best;
+  };
+  check(near(top(0), 2500) && near(top(4000), 1000), `sloping wall: top 2500 at the start, 1000 at the end (got ${top(0)}, ${top(4000)})`);
+}
+
+// ---- curved wall: a half circle, radius 100 cm ----
+{
+  const f = readSh3d(
+    zipOf({ "Home.xml": home("<wall id='w3' xStart='0' yStart='0' xEnd='200' yEnd='0' height='100' thickness='0' arcExtent='3.14159265'/>") }),
+    "arc.sh3d",
+  );
+  const b = boundsOf(f.parts);
+  const reach = Math.max(Math.abs(b[1]), Math.abs(b[4]));
+  check(near(b[0], 0, 1e-3) && near(b[3], 2000, 1e-3), `half circle spans X 0 to 2000 mm (got ${b[0]} to ${b[3]})`);
+  check(near(reach, 1000, 1e-2), `half circle bulges 1000 mm off its chord (got ${reach})`);
+}
+
+// ---- room slab: a 400 x 300 cm rectangle at level 1, elevation 300 cm, and an L-shaped room ----
+{
+  const body =
+    `<level id='level0' name='Ground' elevation='0' floorThickness='12' height='300' elevationIndex='0'/>` +
+    `<level id='level1' name='First' elevation='300' floorThickness='12' height='250' elevationIndex='1'/>` +
+    `<room level='level1' floorColor='FFAA5500' ceilingVisible='true'><point x='0' y='0'/><point x='400' y='0'/><point x='400' y='300'/><point x='0' y='300'/></room>` +
+    `<room level='level0'><point x='0' y='400'/><point x='300' y='400'/><point x='300' y='500'/><point x='100' y='500'/><point x='100' y='600'/><point x='0' y='600'/></room>` +
+    `<room level='level0' ceilingVisible='false'><point x='500' y='0'/><point x='600' y='0'/><point x='600' y='100'/><point x='500' y='100'/></room>`;
+  const f = readSh3d(zipOf({ "Home.xml": home(body) }), "rooms.sh3d");
+  const floors = f.parts.filter((p) => p.tag === "Floors");
+  const ceilings = f.parts.filter((p) => p.tag === "Ceilings");
+  const rect = floors.find((p) => p.group === "First");
+  check(rect !== undefined && near(areaOf([rect]), 400 * 10 * 300 * 10), `rectangle floor 4 m by 3 m is 12 m² (got ${areaOf(rect ? [rect] : []) / 1e6} m²)`);
+  check(rect !== undefined && rect.faces.every((face) => face[2] === 3000 && face[5] === 3000 && face[8] === 3000), "floor of level 1 sits at 3000 mm");
+  check(rect?.color !== undefined && near(rect.color.r, 0xaa / 255) && near(rect.color.g, 0x55 / 255), "floor takes floorColor");
+  const cz = ceilings.find((p) => p.group === "First")?.faces[0]?.[2];
+  check(cz === 300 * 10 + 250 * 10, `ceiling at the level's own height when no level is above (got ${cz})`);
+  const gz = ceilings.find((p) => p.group === "Ground")?.faces[0]?.[2];
+  check(gz === (300 - 12) * 10, `ceiling under the level above's floor, 288 cm, by default (got ${gz})`);
+  check(!ceilings.some((p) => p.faces.some((f) => f[0] >= 5000 - 1e-6)), "no ceiling for a room with ceilingVisible=false");
+  const L = floors.find((p) => p.group === "Ground");
+  // L shape: 300 x 100 + 100 x 100 = 40000 cm²  => 4 m² = 4e6 mm²
+  check(L !== undefined && near(areaOf([L]), 4e6, 1), `L-shaped room area is 4 m² (got ${areaOf(L ? [L] : []) / 1e6} m²)`);
+}
+
+// ---- furniture: a 2 x 1 x 4 box scaled to 100 x 40 x 80 cm, at (500, 500) ----
+{
+  const body =
+    `<pieceOfFurniture name='Box' model='m1' x='500' y='500' angle='0' width='100' depth='40' height='80'/>` +
+    `<pieceOfFurniture name='BoxTurned' model='m1' x='500' y='500' angle='1.5707963267948966' width='100' depth='40' height='80'/>`;
+  const f = readSh3d(zipOf({ "Home.xml": home(body), m1: boxObj }), "furniture.sh3d");
+  const straight = f.parts.filter((p) => p.name === "Box");
+  const turned = f.parts.filter((p) => p.name === "BoxTurned");
+  const bs = boundsOf(straight);
+  const bt = boundsOf(turned);
+  check(near(bs[0], 4500) && near(bs[3], 5500) && near(bs[1], -5200) && near(bs[4], -4800), `box is 100 x 40 cm at (500, 500), Y flipped: X 4500..5500, Y -5200..-4800 (got X ${bs[0]}..${bs[3]}, Y ${bs[1]}..${bs[4]})`);
+  check(near(bs[5] - bs[2], 800), `box is 80 cm high (got ${bs[5] - bs[2]} mm)`);
+  check(near(bt[0], 4800) && near(bt[3], 5200) && near(bt[1], -5500) && near(bt[4], -4500), `turned 90° the box is 40 wide in X and 100 in Y (got X ${bt[0]}..${bt[3]}, Y ${bt[1]}..${bt[4]})`);
+  check(straight.every((p) => p.tag === "Furniture"), "furniture tagged Furniture");
+}
+
+// ---- mirrored model: the wedge's point at the low x side moves to the high side ----
+{
+  const body = `<pieceOfFurniture name='Plain' model='w' x='0' y='0' width='100' depth='100' height='100'/>` + `<pieceOfFurniture name='Mirror' model='w' x='0' y='0' width='100' depth='100' height='100' modelMirrored='true'/>`;
+  const f = readSh3d(zipOf({ "Home.xml": home(body), w: wedgeObj }), "mirror.sh3d");
+  const plain = boundsOf(f.parts.filter((p) => p.name === "Plain"));
+  const mirror = boundsOf(f.parts.filter((p) => p.name === "Mirror"));
+  check(near(plain[0], -500) && near(plain[3], 500), `plain model spans X -500..500 mm (got ${plain[0]}..${plain[3]})`);
+  check(near(mirror[0], -500) && near(mirror[3], 500), `mirrored model still fits its width (got ${mirror[0]}..${mirror[3]})`);
+  const lowSide = (parts: MeshPart[]): number => {
+    const xs: number[] = [];
+    for (const p of parts) for (const face of p.faces) for (let i = 0; i < face.length; i += 3) xs.push(face[i]);
+    return xs.reduce((s, v) => s + v, 0) / xs.length;
+  };
+  check(lowSide(f.parts.filter((p) => p.name === "Plain")) < 0 && lowSide(f.parts.filter((p) => p.name === "Mirror")) > 0, "mirroring moves the model's low x side to the other end of its width");
+}
+
+// ---- pitch: a box tipped 90° about its width still fills its width, depth and height after the fit ----
+{
+  const body = `<pieceOfFurniture name='Tipped' model='m1' x='0' y='0' width='100' depth='40' height='80' pitch='1.5707963267948966'/>`;
+  const f = readSh3d(zipOf({ "Home.xml": home(body), m1: boxObj }), "pitch.sh3d");
+  const b = boundsOf(f.parts);
+  check(near(b[3] - b[0], 1000, 1e-3) && near(b[4] - b[1], 400, 1e-3) && near(b[5] - b[2], 800, 1e-3), `pitched box still fills 100 x 40 x 80 cm (got ${(b[3] - b[0]) / 10} x ${(b[4] - b[1]) / 10} x ${(b[5] - b[2]) / 10})`);
+}
+
+// ---- a piece's colour paints its model; a hidden level's walls are not read ----
+{
+  const body =
+    `<pieceOfFurniture name='Red' model='m1' x='0' y='0' width='100' depth='40' height='80' color='FFFF0000'/>` +
+    `<level id='l0' name='Top' elevation='300' floorThickness='12' height='250' visible='false'/>` +
+    `<wall level='l0' xStart='0' yStart='0' xEnd='100' yEnd='0' height='100' thickness='10'/>`;
+  const f = readSh3d(zipOf({ "Home.xml": home(body), m1: boxObj }), "colour.sh3d");
+  check(f.parts.filter((p) => p.name === "Red").every((p) => p.color && near(p.color.r, 1) && near(p.color.g, 0)), "piece colour paints its parts");
+  check(f.parts.every((p) => p.tag !== "Walls") && f.skipped["wall of a hidden level"] === 1, "a level with visible=false is not read");
+}
+
+// ---- modelRotation: the same box turned by a rotation matrix about z still fills its width and depth ----
+{
+  const body = `<pieceOfFurniture name='Rot' model='m1' x='0' y='0' width='100' depth='40' height='80' modelRotation='0 -1 0 1 0 0 0 0 1'/>`;
+  const f = readSh3d(zipOf({ "Home.xml": home(body), m1: boxObj }), "rot.sh3d");
+  const b = boundsOf(f.parts);
+  check(near(b[0], -500) && near(b[3], 500) && near(b[1], -200) && near(b[4], 200), `rotated model fills 100 x 40 cm (got X ${b[0]}..${b[3]}, Y ${b[1]}..${b[4]})`);
+}
+
+// ---- plan y flip: a wall in the south of the plan (y 1000) lands at Y -10000 mm ----
+{
+  const f = readSh3d(zipOf({ "Home.xml": home("<wall id='s' xStart='0' yStart='1000' xEnd='100' yEnd='1000' height='250' thickness='10'/>") }), "south.sh3d");
+  const b = boundsOf(f.parts);
+  check(near(b[1], -10050) && near(b[4], -9950), `a wall at y 1000 cm is at Y -10000 mm (got ${b[1]}..${b[4]})`);
+}
+
+// ---- refusals ----
+check(throwsWith(() => readSh3d(zipOf({ Home: "\xac\xed\x00\x05" }), "old.sh3d"), "older than 5.3"), "a pre-5.3 home (only Home) is refused with the 5.3 message");
+check(throwsWith(() => readSh3d(zipOf({ "Home.xml": home("") }), "chair.sh3f"), "furniture library"), "a .sh3f furniture library is refused");
+check(throwsWith(() => readSh3d(zipOf({ "Home.xml": home("") }), "tex.sh3t"), "texture library"), "a .sh3t texture library is refused");
+check(throwsWith(() => readSh3d(zipOf({ "Home.xml": home("") }), "plug.sh3p"), "plugin"), "a .sh3p plugin is refused");
+
+// ---- skipped pieces are counted ----
+{
+  const body =
+    `<pieceOfFurniture name='NoFile' model='missing' x='0' y='0' width='10' depth='10' height='10'/>` +
+    `<pieceOfFurniture name='Hidden' model='m1' x='0' y='0' width='10' depth='10' height='10' visible='false'/>` +
+    `<dimensionLine xStart='0' yStart='0' xEnd='1' yEnd='1' offset='0'/>`;
+  const f = readSh3d(zipOf({ "Home.xml": home(body), m1: boxObj }), "skips.sh3d");
+  check(f.skipped["missing model"] === 1 && f.skipped["invisible piece"] === 1 && f.skipped["dimension line"] === 1, `skips counted: ${JSON.stringify(f.skipped)}`);
+}
+
+// ---- the sample homes, when the folder is there ----
+const samples = process.env.SH3D_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/sh3d");
+if (existsSync(samples)) {
+  const files = readdirSync(samples).filter((n) => /\.sh3d$/i.test(n)).sort();
+  for (const n of files) {
+    const path = join(samples, n);
+    const t0 = Date.now();
+    try {
+      const f: MeshFile = readSh3d(new Uint8Array(readFileSync(path)), n);
+      const b = boundsOf(f.parts);
+      const faces = f.parts.reduce((s, p) => s + p.faces.length, 0);
+      const tags: Record<string, number> = {};
+      for (const p of f.parts) tags[p.tag ?? "-"] = (tags[p.tag ?? "-"] ?? 0) + 1;
+      console.log(
+        `${n}: ${f.parts.length} parts, ${faces} faces, ${(Date.now() - t0) / 1000}s, tags ${JSON.stringify(tags)}, skipped ${JSON.stringify(f.skipped)}, ` +
+          `extent ${((b[3] - b[0]) / 1000).toFixed(2)} x ${((b[4] - b[1]) / 1000).toFixed(2)} x ${((b[5] - b[2]) / 1000).toFixed(2)} m` +
+          (f.warnings ? ` warnings ${f.warnings.length}` : ""),
+      );
+      if (process.env.SH3D_PLAN_PNG && n === (process.env.SH3D_PLAN_FILE ?? files[0])) writePlanPng(f, process.env.SH3D_PLAN_PNG);
+    } catch (e) {
+      console.log(`${n}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+}
+
+/** A top-down PNG of the walls (dark) and floors (tinted), Y up as the plan is seen from above, to compare with the home's picture. */
+function writePlanPng(f: MeshFile, out: string): void {
+  const W = 900;
+  const b = boundsOf(f.parts);
+  const scale = (W - 20) / Math.max(b[3] - b[0], b[4] - b[1]);
+  const H = Math.ceil((b[4] - b[1]) * scale) + 20;
+  const px = new Uint8Array(W * H * 3).fill(255);
+  const fill = (p: MeshPart, rgb: [number, number, number]): void => {
+    for (const face of p.faces)
+      for (let i = 0; i + 8 < face.length; i += 9) {
+        const xs = [face[i], face[i + 3], face[i + 6]].map((x) => 10 + (x - b[0]) * scale);
+        const ys = [face[i + 1], face[i + 4], face[i + 7]].map((y) => 10 + (b[4] - y) * scale);
+        const x0 = Math.max(0, Math.floor(Math.min(...xs)));
+        const x1 = Math.min(W - 1, Math.ceil(Math.max(...xs)));
+        const y0 = Math.max(0, Math.floor(Math.min(...ys)));
+        const y1 = Math.min(H - 1, Math.ceil(Math.max(...ys)));
+        for (let y = y0; y <= y1; y++)
+          for (let x = x0; x <= x1; x++) {
+            const cx = x + 0.5;
+            const cy = y + 0.5;
+            const d = (xs[1] - xs[0]) * (cy - ys[0]) - (ys[1] - ys[0]) * (cx - xs[0]);
+            const e = (xs[2] - xs[1]) * (cy - ys[1]) - (ys[2] - ys[1]) * (cx - xs[1]);
+            const g = (xs[0] - xs[2]) * (cy - ys[2]) - (ys[0] - ys[2]) * (cx - xs[2]);
+            if ((d >= 0 && e >= 0 && g >= 0) || (d <= 0 && e <= 0 && g <= 0)) {
+              const o = (y * W + x) * 3;
+              px[o] = rgb[0];
+              px[o + 1] = rgb[1];
+              px[o + 2] = rgb[2];
+            }
+          }
+      }
+  };
+  for (const p of f.parts) if (p.tag === "Floors") fill(p, [220, 235, 250]);
+  for (const p of f.parts) if (p.tag === "Walls") fill(p, [40, 40, 40]);
+  const rows = Buffer.alloc((W * 3 + 1) * H);
+  for (let y = 0; y < H; y++) {
+    rows[y * (W * 3 + 1)] = 0;
+    rows.set(px.subarray(y * W * 3, (y + 1) * W * 3), y * (W * 3 + 1) + 1);
+  }
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(td) >>> 0);
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(W, 0);
+  ihdr.writeUInt32BE(H, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  writeFileSync(out, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]));
+  console.log(`plan written to ${out}`);
+}
+
+function crc32(buf: Buffer): number {
+  let c: number;
+  let crc = 0xffffffff;
+  for (let n = 0; n < buf.length; n++) {
+    c = (crc ^ buf[n]) & 0xff;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crc = (crc >>> 8) ^ c;
+  }
+  return crc ^ 0xffffffff;
+}
+
+console.log(failures ? `${failures} check(s) failed` : "all checks passed");
+process.exitCode = failures ? 1 : 0;

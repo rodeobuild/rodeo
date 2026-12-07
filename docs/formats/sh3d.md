@@ -1,0 +1,143 @@
+# Sweet Home 3D (.sh3d, .sh3f, .sh3p, .sh3t)
+
+Sweet Home 3D is eTeks' free home planner. A home file (`.sh3d`) is a ZIP archive: since version 5.3 its `Home.xml` entry holds the whole home as XML (levels, walls, rooms, furniture, doors and windows, lights, groups, labels and dimensions, in centimetres with y growing down the plan), and its `Home` entry holds the same home as a Java serialized object (magic `AC ED 00 05`). The models and textures sit beside them as numbered entries or folders (an OBJ with its `.mtl` and images, sometimes 3DS, Collada or a zip of one), and the catalogue icons are numbered PNG or JPEG entries. The XML is described by `SweetHome3D.dtd`, published by the program under the GPL. The libraries are ZIP-style archives too: `.sh3f` a furniture library, `.sh3t` a texture library and `.sh3p` a plugin (a stored ZIP of Java classes, properties and licence files). Only the home is read here.
+
+| | |
+|---|---|
+| Kind | program |
+| Extensions | `.sh3d` (read); `.sh3f`, `.sh3t`, `.sh3p` (refused with a message) |
+| Versions | [docs/VERSIONS.md](../VERSIONS.md#sweet-home-3d): before 5.3 (refused), 5300 and 7400 (read in part) |
+| Byte notes | the DTD: `SweetHome3D.dtd` (published, GPL); the serialized `Home` is not decoded (see Ledger) |
+| Rodeo code | read: `web/src/import/sh3d.ts` (`readSh3d`), as **File › Import › Import Sweet Home 3D…**, File › Open, a drop and the converter (`.sh3f`, `.sh3t` and `.sh3p` drops are refused with their message). write: none |
+| Checks | `web/src/import/sh3d.check.ts` (in-code homes, a zip writer, a plan PNG; `SH3D_SAMPLES` walks the public samples, `SH3D_PLAN_PNG` and `SH3D_PLAN_FILE` write a plan) |
+| References | `SweetHome3D.dtd` (Sweet Home 3D 2024, GPL-2.0 or later, eTeks): element and attribute names, copied from it by name only. Sweet Home 3D's source (GPL) is not read or copied. Collada and OBJ readers: `web/src/import/collada.ts`, `web/src/import/mesh.ts` |
+| Test files | `openvwx-scratch/version-samples/sh3d/` (outside the repo): six example homes from sweethome3d.com/examples (`SweetHome3DExample2` to `7`, version 5300) and six community homes from sweethome3d.com/gallery (`AlpsHotel`, `Loft_Apartment`, `Modern_Flat`, `Modern_Office`, `Small-flat-35mq`, `bedroom`, version 7400), 125 MB in all. `pictures/Alps-Hotel-3.png` (a gallery plan) and `reference/SweetHome3D.dtd`. Each has a row in `openvwx-scratch/version-samples/SOURCES.tsv` |
+| Last swept | 2026-12-07 against `0d7afa19` |
+
+## Versions
+
+The `version` attribute on the `home` element of `Home.xml` is the marker. Both versions read here write `Home.xml`. Pre-5.3 homes have none.
+
+| Version | Marker in the file | What the reader meets | Ledger |
+|---|---|---|---|
+| 5.3 (Sweet Home 3D 5.3 to 6.x) | `<home version='5300'>` | 6 example homes (`SweetHome3DExample2` to `7`), with 0 to 6 levels each, OBJ models with `.mtl` and images, and the level `visible` attribute (Example6) | 🟡 read: the home's walls, rooms, levels, pieces, doors, lights and groups |
+| 7.4 (Sweet Home 3D 7.x) | `<home version='7400'>` | 6 gallery homes: `pitch` on pieces (85 in AlpsHotel, Modern_Office, bedroom), `roll` (14), per-piece `color` and `material` children, `baseboard` elements (298 in AlpsHotel), a level `visible` attribute (AlpsHotel) and 22 Collada models in `bedroom` that read with no faces | 🟡 read: as 5.3, plus pitch, roll and piece colour. Collada models: 🟠 see Ledger |
+| pre-5.3 (only the serialized `Home`) | no `Home.xml` entry | none in the samples | ⬜ no sample. Refused with the 5.3 message |
+
+## Ledger
+
+Counts are occurrences across the 12 homes in the samples, unless a file is named.
+
+### Container and header
+
+Code: `web/src/import/sh3d.ts` (`readSh3d`, `unzip` from `zip.ts`)
+
+- [x] ✅ **ZIP container** — 5.3, 7.4 — Rodeo: reads — `unzip` (`zip.ts`) reads the central directory; the 12 homes are deflated, the `.sh3p` plugin stored
+- [ ] 🟡 **`home` element attributes** — 5.3, 7.4 — Rodeo: reads `version` (marker only) and `wallHeight` (the default height of a wall with none) — `name`, `camera`, `selectedLevel`, `furnitureSortedProperty`, `furnitureDescendingSorted`, `basePlanLocked` are UI state, not read
+- [ ] 🟡 **Text encoding** — 5.3, 7.4 — Rodeo: reads as UTF-8 — all 12 `Home.xml` files are UTF-8 with an XML declaration and no encoding name; no UTF-16 seen
+- [ ] 🟠 **`Home`: the serialized Java object** — 5.3, 7.4 — Rodeo: — — begins `AC ED 00 05` (the Java serialization magic) in the two checked (Example2, Modern_Office; the other ten not looked at). Class names seen in both: `com.eteks.sweethome3d.model.Home`, `HomeDoorOrWindow`, `HomePieceOfFurniture`, `HomeFurnitureGroup`, `HomeLight`, `HomeMaterial`, `HomeEnvironment`, `HomeTexture`, `Room`, `Label`, `Sash`, `Camera`, `ObserverCamera`, `Compass`, `DimensionLine`, `DefaultPatternTexture`, and the home's own property keys (`com.eteks.sweethome3d.SweetHome3D.FrameX` and the like). Example2's is 13 KB, Modern_Office's 80 KB. Not decoded; a later round can read it for pre-5.3 homes
+- [ ] ⬜ **Pre-5.3 home (`Home` only)** — before 5.3 — Rodeo: refuses — the message says it was saved by a Sweet Home 3D older than 5.3, and to open, save and import it again in a current one. Tested with a synthetic zip; no public pre-5.3 sample found yet
+
+### Levels
+
+Code: `web/src/import/sh3d.ts` (`levels`, `levelOf`, `ceilingOf`)
+
+- [ ] 🟡 **`level`: id, name, elevation, floorThickness, height** — 5.3, 7.4 — Rodeo: reads — items sit at their level's elevation; a level's height defaults to the home's `wallHeight`; a room's ceiling sits under the level above's floor (its elevation less its floor thickness), else at the level's own height. `elevationIndex` is not read (levels are ordered by elevation)
+- [ ] 🟡 **`level`: viewable, visible** — 5.3 (`visible` in Example6), 7.4 (`visible` in AlpsHotel) — Rodeo: reads — a level with either false is not drawn in 3D; Example6 hides 3 of its 6 levels, AlpsHotel 2 of 4. `viewable` is absent from every sample. The DTD gives both defaults true
+
+### Walls
+
+Code: `web/src/import/sh3d.ts` (wall loop)
+
+- [ ] 🟡 **`wall`: xStart, yStart, xEnd, yEnd, thickness, height, heightAtEnd, level** — 5.3, 7.4 (515 walls in the 12 homes) — Rodeo: reads — a prism per wall, its thickness centred on its line, from the level's elevation up to `height`, sloping to `heightAtEnd`; a wall with no length is skipped and counted. Checked: a 500 cm wall gives 0 to 5000 mm by ±100 mm by 0 to 2500 mm; a wall sloping 250 to 100 cm gives tops 2500 and 1000 mm
+- [ ] 🟡 **`wall`: arcExtent** — 5.3, 7.4 — Rodeo: reads — the arc through the two ends with that sweep, in segments of 5°. Checked on a half circle (a 1000 mm bulge). Sign checked only by the bulge's size, not against a picture
+- [ ] 🟡 **`wall`: leftSideColor, rightSideColor, topColor** — 5.3, 7.4 — Rodeo: reads — one colour per wall (left, else right, else top; else light grey). The top colour is not drawn on its own
+- [ ] 🟠 **`wall`: wallAtStart, wallAtEnd, pattern, id** — 5.3, 7.4 — Rodeo: — — joined walls overlap at their corners (accepted by the brief); `pattern` (a hatch) is not used
+- [ ] 🟠 **`baseboard` (in walls and rooms)** — 7.4 (298 in AlpsHotel, 4 in Small flat, 5 in bedroom) — Rodeo: — — counted as skipped
+
+### Rooms
+
+Code: `web/src/import/sh3d.ts` (room loop, `earcut`)
+
+- [ ] 🟡 **`room`: point children, floorColor, floorVisible** — 5.3, 7.4 (135 rooms) — Rodeo: reads — the outline is triangulated with earcut (concave rooms fine) at the level's elevation, coloured by floorColor; drawn unless floorVisible is false (the DTD default is true). Checked: a 4 m by 3 m room is 12 m²; an L-shaped room is 4 m²
+- [ ] 🟡 **`room`: ceilingVisible, ceilingColor** — 5.3, 7.4 — Rodeo: reads — a ceiling face on each room, drawn unless ceilingVisible is false (the DTD default is true, so it is drawn by default), on the `Ceilings` class, which comes in hidden so the home is seen into from above as in Sweet Home 3D's aerial view. Its height rule is an Open question
+- [ ] 🟠 **`room`: name, area fields, nameAngle, floorTexture, ceilingTexture, floorShininess, ceilingFlat** — 5.3, 7.4 — Rodeo: — — labels and textures not used
+
+### Furniture, doors, windows and lights
+
+Code: `web/src/import/sh3d.ts` (`addPiece`, `walk`)
+
+- [ ] 🟡 **`pieceOfFurniture`: x, y, elevation, angle, width, depth, height, name, level** — 5.3, 7.4 (1,972 pieces) — Rodeo: reads — the model is scaled to width by depth by height, turned by angle (clockwise on screen, as Sweet Home 3D turns it), and its bottom sits at the level's elevation plus `elevation`. The sign of the angle is checked on the 160 doors and windows within 15 cm of a wall in the 12 homes: the unsigned angle lines up with the wall in every home at least as often as the negated one, clearly more often in Example4 (12 against 5) and Modern_Office (17 against 8)
+- [ ] 🟡 **`pieceOfFurniture`: model, modelRotation, modelMirrored** — 5.3, 7.4 — Rodeo: reads — the 3×3 row-major rotation (default identity) applied first, the model's bounding box fitted after it, a mirror flips the width. Checked: a mirrored wedge's low side moves to the other end of its width
+- [ ] 🟡 **`pieceOfFurniture`: pitch, roll** — 7.4 (pitch on 85 pieces, roll on 14: AlpsHotel, Modern_Office, bedroom) — Rodeo: reads — applied after modelRotation, before the fit: roll about the depth axis, then pitch about the width axis (Java3D's rotZ and rotX). A tilted panel's box still fills its width, depth and height (checked). The sign of the tilt and the order of roll and pitch are not checked against a 3D picture (Open questions)
+- [ ] 🟡 **`pieceOfFurniture`: color** — 5.3, 7.4 (78 in AlpsHotel, 81 across the six 5.3 homes) — Rodeo: reads — paints every part of its model and drops the model's textures, as the home shows it. Checked in code
+- [ ] 🟠 **`pieceOfFurniture`: `material` children** — 7.4 (1,716 `material` elements across the 12 homes) — Rodeo: — — per-material colour and texture overrides are not read; the model's own colours stand
+- [ ] 🟠 **`pieceOfFurniture`: catalogId, icon, creator, license, description, information, movable, resizable, deformable, texturable, depthInPlan, widthInPlan, heightInPlan, planIcon, modelFlags, modelSize, dropOnTopElevation, nameXOffset, nameYOffset, staircaseCutOutShape** — 5.3, 7.4 — Rodeo: — — catalogue and plan metadata; `staircaseCutOutShape` (the opening a staircase cuts in the floor above) is not applied
+- [ ] 🟠 **`shelfUnit`, `shelf`** — 7.4 (2 and 7) — Rodeo: — — located, not read
+- [ ] 🟡 **`doorOrWindow`: x, y, angle, width, depth, height, modelMirrored, model** — 5.3, 7.4 (241 doors and windows) — Rodeo: reads — as a piece, tagged "Doors and Windows". The walls are not cut
+- [ ] 🟠 **`doorOrWindow`: wallThickness, wallDistance, wallWidth, wallLeft, wallHeight, wallTop, wallCutOutOnBothSides, cutOutShape, boundToWall, widthDepthDeformable** — 5.3, 7.4 — Rodeo: — — the wall cut a door or window makes is not read
+- [ ] 🟠 **`sash`** — 5.3, 7.4 (221) — Rodeo: — — the opening's sashes are located, not read
+- [ ] 🟡 **`light`** — 5.3, 7.4 (285) — Rodeo: reads — as a piece, tagged "Furniture"; `power` and the light's source elements are not read
+- [ ] 🟠 **`lightSource`, `lightSourceMaterial`** — 5.3, 7.4 (431 and 45) — Rodeo: — — located, not read
+- [ ] 🟡 **`furnitureGroup`** — 5.3, 7.4 (158) — Rodeo: reads — its children, read one by one. The children's x, y, elevation and angle are absolute (checked on 16 groups in eight of the homes), so the group's own placement is not used. A group with `visible` false hides its children
+- [ ] 🟡 **`visible` on a piece** — 5.3, 7.4 — Rodeo: reads — an invisible piece is skipped and counted
+
+### Models and archive entries
+
+Code: `web/src/import/sh3d.ts` (`loadModel`, `modelKind`, `siblingsOf`); `web/src/import/mesh.ts` (`parseObj`, `objText`); `web/src/import/collada.ts` (`parseCollada`)
+
+- [ ] 🟡 **OBJ model with `.mtl` and images in its folder** — 5.3, 7.4 (most models) — Rodeo: reads — `parseObj` with the entries of the model's own folder, so its `.mtl` and images are found by base name. A model name written with `%20` for a space is decoded (`15/Ceramic%20hob.obj`)
+- [ ] ⬜ **3DS model (`4D 4D` header)** — none in the samples — Rodeo: reads through `parse3ds` (path exists, never run on a sample)
+- [ ] 🟠 **Collada model (`.dae`, XML) and a zip of one (KMZ)** — 7.4 (22 `.dae` in `bedroom`, all reading with no faces) — Rodeo: reads through `parseCollada` and `parseKmz`, but `collada.ts` returns no parts for all 22: each is a 2 to 3 MB Collada file (`43/model.dae` alone has 22,954 triangles in one part), and no warning is given. Not fixed here (`collada.ts` is shared; see Next)
+- [ ] 🟠 **Wireframe OBJ placeholder (1,310 bytes, 21 `v` lines, 33 `l` lines)** — 5.3, 7.4 (31 pieces in seven homes, counted as "model with no faces read"; the bedroom's 65 skipped pieces mix these with its Collada models, not split) — Rodeo: skips and counts — what it marks in the plan is not known
+- [ ] 🟠 **Catalogue icons (numbered entries, PNG or JPEG)** — 5.3, 7.4 (dozens to over a hundred per home) — Rodeo: — — named by the `icon` attribute; not read
+- [ ] 🟡 **Unknown model format** — none in the samples — Rodeo: skips and counts, with a warning naming the model — a model the reader does not recognise (not OBJ, 3DS, Collada or a zip of one) is counted, not drawn
+
+### Plan items not drawn
+
+Code: `web/src/import/sh3d.ts` (end of `readSh3d`)
+
+- [ ] 🟠 **`dimensionLine`, `label`, `polyline`, `compass`** — 5.3, 7.4 (97, 19, 24, 12) — Rodeo: skips and counts — they are plan-only drawing; `text` and `textStyle` (19 and 507) are their text, not drawn
+- [ ] ⬜ **`observerCamera`, `camera`, `environment`, `backgroundImage`, `transformation`, `property`, `furnitureVisibleProperty`, `print`** — 5.3, 7.4 (28, 19, 12, 1, 1, 137, 61) — Rodeo: — — view and home settings, not read
+
+### Frame and orientation
+
+Code: `web/src/import/sh3d.ts` (`mm`, the `frame` it returns)
+
+- [ ] 🟡 **Plan frame: x to the right, y down the plan, elevation up** — 5.3, 7.4 — Rodeo: reads — output X = x × 10, Y = −y × 10, Z = elevation × 10, millimetres, `frame: { mm: 1, yUp: false }`. Checked on AlpsHotel: its plan picture (`Alps-Hotel-3.png`, gallery) has a wing on the east side running south from the building's lower part, and the rendered plan has the same wing in the same place; the compass in the picture points north up, as the plan does. One home, one picture
+- [ ] 🟡 **Units: centimetres** — all — Rodeo: reads — every length in the XML is centimetres (the DTD's and the samples' values agree)
+
+### Libraries (refused)
+
+Code: `web/src/import/sh3d.ts` (`libraryKind`, refused by name before the archive is read)
+
+- [ ] ⬜ **`.sh3f` furniture library** — not in the samples — Rodeo: refuses — with the message "a Sweet Home 3D furniture library (.sh3f), not a home"
+- [ ] ⬜ **`.sh3t` texture library** — not in the samples — Rodeo: refuses — with the message "a Sweet Home 3D texture library (.sh3t), not a home"
+- [ ] 🟠 **`.sh3p` plugin** — one sample (`ShapeGenerator-1.2.1.sh3p`, 52 KB): a stored ZIP with `com/eteks/sweethome3d/plugin/...` folders of `.class` files, `ApplicationPlugin*.properties`, `COPYING.TXT`, `LICENSE.TXT` and `README.TXT`, and no manifest. Rodeo: refuses it by name, with the plugin message. Its code is Java, not read
+
+## Open questions
+
+- **Ceilings, by default.** The DTD gives `ceilingVisible` a default of true, so every room gets a ceiling unless the home says `false`; they come in on a hidden `Ceilings` class. The ceiling height is the next level's floor underside (its elevation less its floor thickness), else the level's own height. Not checked against Sweet Home 3D's own 3D view.
+- **Pitch and roll.** Applied before the fit (checked for size, not for direction). The sign of pitch and the order of roll and pitch are Java3D's conventions, not checked on a picture. A wall-hung panel in AlpsHotel (pitch 14 degrees, 0.1 cm deep) would show it.
+- **Collada reads empty.** All 22 `.dae` models in the `bedroom` home give no faces through `collada.ts`, with no warning, though each has 22,954 triangles per part (a 3 MB file). Probably a reader issue in `collada.ts` (its scene walk, or the `<lines>` and `<triangles>` pairs of these files), not in this reader. Not fixed here (shared file).
+- **Hidden levels.** A level with `visible` or `viewable` false is skipped with everything on it. The DTD says both default true, so a hidden level is taken as hidden in 3D. Not checked in the program.
+- **Doors and windows do not cut walls.** The brief allowed it; the wall cut (`wallThickness`, `wallDistance`, `wallWidth`, `wallLeft`, `wallCutOutOnBothSides`) is the next step for a door in a wall.
+- **Stairs.** `staircaseCutOutShape` (on 5 pieces across the homes) would cut the floor above; floors are not cut.
+- **Piece colour versus material children.** `color` paints a whole piece; `material` children (1,716) would colour its parts one by one. Only `color` is read.
+- **Wall joins.** Walls overlap at their corners, as the brief accepted. A wall's `wallAtStart` and `wallAtEnd` would trim them.
+- **Pre-5.3 homes.** No public pre-5.3 home was found. The refusal was tested on a synthetic zip. The serialized `Home` is not decoded.
+- **Wireframe placeholders.** The 1,310-byte line-only OBJ (21 vertices, 33 lines) appears in about 30 pieces across the homes. What it marks (a placeholder, a plan symbol?) is not known.
+- **3DS.** No 3DS model in the samples, so `parse3ds` has not been run on one here.
+- **Libraries.** `.sh3f` and `.sh3t` were not downloaded: their layout is unknown. `.sh3p` is a stored ZIP of Java classes (one file read).
+- **Textures.** Only the OBJ `.mtl` images are used; `texture` elements of the home (1,960) are not.
+- **Piece `angle` sign.** Checked on the doors and windows against their walls across the 12 homes (see Ledger), not on a rendered picture of a piece.
+
+## Next
+
+1. Find out why `collada.ts` gives no faces for the 22 Collada models in the `bedroom` home and fix it in that reader. Then this reader's Collada path gets its first run, and the bedroom's furniture comes in.
+2. Wall cuts for doors and windows (`wallThickness`, `wallDistance`, `wallWidth`, `wallLeft`, `wallCutOutOnBothSides`): moves the `doorOrWindow` rows and the walls' rows.
+3. Find a public pre-5.3 home (a `Home`-only `.sh3d`) and run the refusal on a real file.
+4. Stair cut-outs (`staircaseCutOutShape`) for the floors above.
+5. `material` children on pieces: per-material colours and textures.
+6. Download a `.sh3f` furniture library and a `.sh3t` texture library, and read their layout; the `.sh3p` already read is a stored ZIP of Java classes.
+7. Check pitch and roll on a rendered picture of a panel, and the angle on a piece with a rendered view.

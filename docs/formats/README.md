@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3811 parts: 410 ✅, 2458 🟡, 295 🟠, 648 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+66 pages, 3853 parts: 411 ✅, 2479 🟡, 310 🟠, 653 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -60,6 +60,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Elevated and tilted arcs as true 3D arcs: needs an arc kind in the 3D tree (moves the CArcCurve line; the tre… |
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-07 | Arcs: no arc's end point meets a line or text in its file (0 of 44), so the sweep and its direction are still… |
 | [MicroStation (.dgn)](dgn.md) | 48 | 0 | 28 | 11 | 9 | 0% | 58% | 2026-12-07 | Find a MicroStation-written V7 file (not DGNLib's, not the Imperial seeds) with a justified text, a rotated o… |
+| [Sweet Home 3D (.sh3d, .sh3f, .sh3p, .sh3t)](sh3d.md) | 42 | 1 | 21 | 15 | 5 | 2% | 52% | 2026-12-07 | Find out why `collada.ts` gives no faces for the 22 Collada models in the `bedroom` home and fix it in that r… |
 | [Tekla Structures (.db1)](db1.md) | 39 | 4 | 15 | 2 | 18 | 10% | 49% | 2026-12-07 | Check the Renato model's members against its IFC export (Tekla writes one) for offsets, positions and the con… |
 | [3ds Max (.max)](max.md) | 33 | 2 | 15 | 3 | 13 | 6% | 52% | 2026-12-07 | Find a public `.max` with an Editable Mesh, from 2008 to 2021, with a licence that allows a test file (CC0, C… |
 | [Rodeo file (.rodeo)](rodeo.md) | 33 | 26 | 5 | 0 | 2 | 79% | 94% | 2026-12-07 | Add a 4 GB file to the check, written and read by range, so the ZIP64 lines are tested at the size they exist… |

@@ -2,7 +2,7 @@
 
 Programs and formats with no ledger page yet, from the open-source survey of CAD, BIM and 3D programs (2026-12-05). When you start on one, make its page from [_template.md](_template.md) and take its row out of this list. A program whose formats all have pages isn't listed.
 
-136 programs and standards.
+135 programs and standards.
 
 ## Architecture and BIM
 
@@ -16,7 +16,6 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 | IDS (Information Delivery Specification) | .ids | XML | published | 1 |
 | iTwin iModel (.bim) | .bim | SQLite | partial | 2 |
 | Solibri | .smc .smct | proprietary | closed | 1 |
-| Sweet Home 3D | .sh3d .sh3f .sh3p .sh3t | JAR, ZIP archive | closed, partial, published | 7 |
 
 ## Mechanical CAD
 

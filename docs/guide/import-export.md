@@ -336,6 +336,12 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** Tekla Structures 2020 models read; older and newer releases are refused naming their version, so export IFC from Tekla for those. Concrete parts, bolts, welds and reinforcement are left out and counted, and so are contour plates whose outline isn't read. Sections come from standard steel tables (HEA, HEB, HEM, IPE, UB, UC, W, HP, C and L); a profile with no table, such as a cold-formed lipped channel, is drawn close to its size and named in the import's notes. Plate chamfers and a member's plane, depth and rotation settings are not applied.
 
+### Sweet Home 3D
+
+**Import Sweet Home 3D…** reads Sweet Home 3D homes (`.sh3d`): walls (sloping and curved ones too), each room's floor and ceiling, and the furniture, doors, windows and lights with their models, colours and textures, each level at its elevation. Walls, floors, ceilings, furniture, and doors and windows each come in on their own class, and the ceilings' class starts hidden so you can see into the rooms from above; turn it on to close them. A `.sh3d` also opens with **File › Open** or a drop.
+
+**Limits:** homes saved by Sweet Home 3D 5.3 (2016) or later read; an older home is refused, so open it in a current Sweet Home 3D, save it and import it again. Doors and windows don't cut their walls yet. Dimensions, labels, polylines, baseboards and hidden levels or pieces are left out and counted. Furniture libraries, texture libraries and plug-ins (`.sh3f`, `.sh3t`, `.sh3p`) are refused.
+
 ### 3D PDF and U3D
 
 **Import 3D PDF or U3D…** brings in the 3D model inside a PDF (the one you can turn in Acrobat), or a `.u3d` file on its own: each mesh comes in placed as the model places it, coloured by its material. A `.u3d` also opens with **File › Open** or a drop; a PDF opened or dropped comes in as its 2D pages, so use the import for its 3D model.
@@ -694,7 +700,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 **File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them.
 
-It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, U3D and 3D PDF, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
+It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, Sweet Home 3D, U3D and 3D PDF, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
 
 The conversion runs in your browser, so the file is never uploaded. A preview shows what came in, in 3D or in plan, with its units, layers, objects, size and what was left out.
 

@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 279 versions of 60 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 282 versions of 61 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -37,6 +37,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Allplan](#allplan-ndw) | 2 | 2 🟡❔ | ⬜ |
 | [Chief Architect](#chief-architect-plan) | 1 | ⬜ | ⬜ |
 | [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | 1 🟡❔ | ⬜ |
+| [Sweet Home 3D](#sweet-home-3d-sh3d) | 3 | 2 🟡❔ | ⬜ |
 | [Tekla Structures](#tekla-structures-db1) | 3 | 2 🟡❔ | ⬜ |
 | [Cinema 4D](#cinema-4d-c4d) | 1 | ⬜ | ⬜ |
 | [Maya](#maya-ma-mb) | 3 | 3 🟡❔ | ⬜ |
@@ -342,6 +343,14 @@ Checked without the program by: the Open BIM Suite's Allplan reader (OpenAEC Fou
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | Navisworks | #LcUStream header, navisworks 448 (lichunk-008) |  | 🟡 | ⬜ |  | NWC and NWD geometry (triangle strips), the model tree as groups and names, colours and property tabs as records; Revit-made files in feet, others taken as metres; polylines, points, text and parametric records left out and counted; a .nwf is refused with the models it names. Two public Revit NWC files (842,079 and 2,437,670 triangles) read |
+
+### Sweet Home 3D (.sh3d)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Sweet Home 3D before 5.3 | no Home.xml entry (only the serialized Home) |  | ⬜ | ⬜ |  | refused: open it in a current Sweet Home 3D, save it, then import that |
+| Sweet Home 3D 5.3 to 6.x | <home version='5300'> in Home.xml | 2016 | 🟡 | ⬜ |  | six public example homes: walls, rooms with their floors and ceilings, levels, and furniture, doors, windows and lights with their models; dimensions, labels and polylines are counted |
+| Sweet Home 3D 7.x | <home version='7400'> in Home.xml |  | 🟡 | ⬜ |  | six public gallery homes: as 5.3, plus pieces' pitch, roll and colours; baseboards are counted |
 
 ### Tekla Structures (.db1)
 

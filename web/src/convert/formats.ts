@@ -37,6 +37,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "maya", name: "Maya", long: "Autodesk Maya scene", readExtensions: ["ma", "mb"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "jt", name: "JT", long: "Siemens JT", readExtensions: ["jt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "tekla", name: "Tekla", long: "Tekla Structures model", readExtensions: ["db1"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  { id: "sh3d", name: "Sweet Home 3D", long: "Sweet Home 3D home", readExtensions: ["sh3d"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "u3d", name: "U3D", long: "Universal 3D (U3D) model", readExtensions: ["u3d"], writeExtensions: [], kind: "3d", mime: "model/u3d" },
   { id: "max", name: "3ds Max", long: "Autodesk 3ds Max scene", readExtensions: ["max"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "3mf", name: "3MF", long: "3D Manufacturing Format", readExtensions: ["3mf"], writeExtensions: ["3mf"], kind: "3d", mime: "model/3mf" },
