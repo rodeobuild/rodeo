@@ -2065,7 +2065,30 @@ async function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): Prom
     case "Indexed":
     case "I": {
       const base = await imageSpace(r, v[1], null);
-      const table = r.get(v[3]);
+      // the lookup table is a string or a stream of bytes (a stream is decoded here, as the picture needs its bytes)
+      const tableObj = r.get(v[3]);
+      const table = tableObj instanceof Stream ? await r.decode(tableObj).catch(() => null) : tableObj;
+      if (base && base.colour && !base.lookup && table instanceof Uint8Array) {
+        // an Indexed space over a converted colour (CMYK, Lab): each entry goes through the base's conversion once,
+        // here, into sRGB bytes, so the picture reads it as an RGB palette (Lab's bytes map onto its range)
+        const hival = num(r.get(v[2]));
+        const n = base.channels;
+        const range = base.colour.range ?? null;
+        const rgb = new Uint8Array((hival + 1) * 3);
+        for (let i = 0; i <= hival; i++) {
+          const values: number[] = [];
+          for (let k = 0; k < n; k++) {
+            const lo = range ? range[2 * k] : 0;
+            const hi = range ? range[2 * k + 1] : 1;
+            values.push(lo + ((table[i * n + k] ?? 0) * (hi - lo)) / 255);
+          }
+          const c = base.colour.rgb(values);
+          rgb[i * 3] = Math.round(255 * clamp01(c?.r ?? 0));
+          rgb[i * 3 + 1] = Math.round(255 * clamp01(c?.g ?? 0));
+          rgb[i * 3 + 2] = Math.round(255 * clamp01(c?.b ?? 0));
+        }
+        return { channels: 3, lookup: { hival, table: rgb } };
+      }
       if (!base || base.lookup || base.colour || !(table instanceof Uint8Array)) return null;
       return { channels: base.channels, lookup: { hival: num(r.get(v[2])), table }, icc: base.icc };
     }
@@ -2081,12 +2104,21 @@ const isJpeg = (name: string | undefined): boolean => name === "DCTDecode" || na
 const INLINE_KEYS: Record<string, string> = { W: "Width", H: "Height", BPC: "BitsPerComponent", CS: "ColorSpace", D: "Decode", DP: "DecodeParms", F: "Filter", IM: "ImageMask", I: "Interpolate" };
 /** The abbreviated colour space names of an inline picture (Table 94). */
 const INLINE_SPACES: Record<string, string> = { G: "DeviceGray", RGB: "DeviceRGB", CMYK: "DeviceCMYK", I: "Indexed" };
+/** The abbreviated filter names an inline picture may use (Table 94), in full. */
+const INLINE_FILTERS: Record<string, string> = { AHx: "ASCIIHexDecode", A85: "ASCII85Decode", LZW: "LZWDecode", Fl: "FlateDecode", RL: "RunLengthDecode", CCF: "CCITTFaxDecode", DCT: "DCTDecode" };
 
 /** An inline picture's colour space with its abbreviations spelt out, its base space of an Indexed space too. */
 function expandInlineSpace(o: Obj): Obj {
   const full = (x: Obj): Obj => (x instanceof Name ? new Name(INLINE_SPACES[x.v] ?? x.v) : x);
   if (Array.isArray(o)) return o.map((x, i) => (i <= 1 ? full(x) : x));
   return full(o);
+}
+
+/** The filter names of an inline picture's dictionary, abbreviations spelt out (`/F /AHx` or `/F [/A85 /Fl]`). */
+function inlineFilterNames(dict: Dict): string[] {
+  const f = dict.get("Filter");
+  const names = Array.isArray(f) ? f : f === undefined ? [] : [f];
+  return names.map((x) => (x instanceof Name ? (INLINE_FILTERS[x.v] ?? x.v) : "")).filter((x) => x !== "");
 }
 
 /** The colour channels of a colour space an inline picture names directly, or null when it names a resource. */
@@ -2118,10 +2150,14 @@ function inlineImage(b: Uint8Array, from: number): { dict: Dict; data: Uint8Arra
     const key = INLINE_KEYS[k.v] ?? k.v;
     dict.set(key, key === "ColorSpace" ? expandInlineSpace(v) : v);
   }
-  const start = lex.pos + 1;
+  let start = lex.pos + 1;
   if (start > b.length || !SPACE[b[lex.pos]]) return null;
   const isEI = (i: number): boolean => b[i] === 69 && b[i + 1] === 73 && (i + 2 >= b.length || SPACE[b[i + 2]] !== 0 || DELIM[b[i + 2]] !== 0);
   const filtered = dict.has("Filter");
+  // Some writers put CR LF after ID, so the one white space the spec allows is followed by a second. A JPEG, a hex
+  // or an ASCII85 stream ignores white space, so its extra bytes are skipped here; raw and Flate data are not.
+  const skipsSpace = inlineFilterNames(dict).some((f) => f === "DCTDecode" || f === "ASCIIHexDecode" || f === "ASCII85Decode");
+  if (skipsSpace) while (start < b.length && SPACE[b[start]]) start++;
   const mask = dict.get("ImageMask") === true;
   const ch = mask ? 1 : inlineChannels(dict.get("ColorSpace") ?? undefined);
   const width = num(dict.get("Width"));
@@ -3511,13 +3547,20 @@ class Painter {
     const width = num(r.get(s.dict.get("Width")));
     const height = num(r.get(s.dict.get("Height")));
     if (!(width >= 1 && height >= 1) || width * height > MAX_PICTURE_PIXELS) return null;
-    if (num(r.get(s.dict.get("BitsPerComponent")), 8) !== 8 || isJpeg(r.filtersOf(s).at(-1))) return null;
+    if (num(r.get(s.dict.get("BitsPerComponent")), 8) !== 8) return null;
+    // a gray JPEG mask is decoded here (baseline or progressive, 8 bits); any other JPEG is left out
+    const jpegMask = isJpeg(r.filtersOf(s).at(-1));
     // a soft mask's Decode [1 0] turns its samples over, as the picture's Decode does
     const dec = r.get(s.dict.get("Decode"));
     const lo = Array.isArray(dec) && dec.length === 2 ? num(r.get(dec[0])) : 0;
     const hi = Array.isArray(dec) && dec.length === 2 ? num(r.get(dec[1])) : 1;
     try {
-      const bytes = await r.decode(s);
+      let bytes = await r.decode(s);
+      if (jpegMask) {
+        const j = decodeJpegSamples(bytes);
+        if (j.comps !== 1 || j.width !== width || j.height !== height) return null;
+        bytes = j.samples;
+      }
       if (bytes.length < width * height) return null;
       const out = bytes.slice(0, width * height);
       if (lo !== 0 || hi !== 1) for (let i = 0; i < out.length; i++) out[i] = Math.round(255 * clamp01(lo + (out[i] / 255) * (hi - lo)));

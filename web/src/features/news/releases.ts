@@ -157,6 +157,7 @@ export const RELEASES: readonly Release[] = [
 - Lines and polylines in Archicad 26 projects show where they are drawn, where before they came in as points at the origin or were left out.
 - A Vectorworks slab, slab style or site model no longer shows its outline twice: the path it is drawn along is kept for reshaping and left out of the drawing, as Vectorworks leaves it out.
 - Archicad terrains with curved edges come in whole: their arcs follow Archicad's own outline, where before a round terrain drew nothing and others were cut short along their chords.
+- PDF pictures that were left out before come in: inline JPEGs after a line break, pictures whose colour table is in CMYK or Lab or stored as a stream, and pictures with a gray JPEG mask.
 - Archicad terrain meshes come in with the heights of their edge points and Archicad's own triangles, so a sloping site comes in as Archicad shapes it, with no cliffs to its base level along its edges.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.

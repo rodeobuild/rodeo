@@ -412,6 +412,42 @@ function formPdf(needAppearances: boolean, withAppearance: boolean): Uint8Array 
 }
 
 {
+  // an inline JPEG with the filter as an array (/F [/DCT]), the abbreviated colour space (/CS /CMYK) and CR LF after ID, as
+  // some writers put it: the picture is the 8 by 8 CMYK JPEG, and the CR LF is not read as its first bytes
+  const cmykInline = Buffer.concat([enc("q 8 0 0 8 0 0 cm BI /W 8 /H 8 /BPC 8 /CS /CMYK /F [/DCT] ID\r\n"), CMYK_JPEG, enc("\r\nEI Q")]);
+  const cmykPage = await firstPage(onePage(cmykInline, ""));
+  const cmykPic = cmykPage.pictures[0];
+  check(cmykPage.pictures.length === 1 && boxIs(cmykPic, 0, 0, 8, 8) && cmykPic.width === 8 && cmykPic.height === 8, `an inline DCT picture with /F [/DCT] and CR LF after ID is read as the 8 by 8 CMYK JPEG (${cmykPage.pictures.length} pictures, ${JSON.stringify(cmykPage.skipped)})`);
+  // a colour space named in the page's resources (/CS /CS1, the abbreviation for the name is not one): 2 by 1 RGB samples, red and green
+  const named = Buffer.concat([enc("q 20 0 0 10 0 0 cm BI /W 2 /H 1 /BPC 8 /CS /CS1 ID "), Uint8Array.of(255, 0, 0, 0, 255, 0), enc(" EI Q")]);
+  const namedPage = await firstPage(onePage(named, "/ColorSpace << /CS1 /DeviceRGB >>"));
+  const namedPng = await pngOf(namedPage.pictures[0]);
+  check(namedPage.pictures.length === 1 && !!namedPng && namedPng.ok && namedPng.px[0] === 255 && namedPng.px[1] === 0 && namedPng.px[3] === 0 && namedPng.px[4] === 255, `an inline picture takes its colour space from the page's resources (${JSON.stringify(namedPage.skipped)})`);
+}
+
+{
+  // an indexed picture over a converted colour: a Lab palette (white, and L 50 gray) and a CMYK one (white, and black), each entry
+  // through its space once; a palette table as a stream (its bytes read from the file) is read the same way
+  const labIdx = Buffer.concat([enc("q 20 0 0 10 0 0 cm /Im1 Do Q")]);
+  const labPage = await firstPage(onePage(labIdx, "/XObject << /Im1 5 0 R >>", [image("/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace [/Indexed [/Lab << /WhitePoint [0.9505 1 1.089] >>] 1 <FF8080808080>]", Uint8Array.of(0, 1))]));
+  const labPng = await pngOf(labPage.pictures[0]);
+  check(labPage.pictures.length === 1 && !!labPng && labPng.ok && labPng.px[0] >= 250 && labPng.px[3] >= 100 && labPng.px[3] <= 135 && Math.abs(labPng.px[3] - labPng.px[4]) <= 2, `an Indexed picture over Lab takes each entry through Lab: white, then L 50 gray (got ${labPage.pictures.length ? labPng?.px[0] : "none"}, ${labPng?.px[3]})`);
+  const cmykIdx = onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace [/Indexed /DeviceCMYK 1 <00000000000000FF>]", Uint8Array.of(0, 1))]);
+  const cmykPage = await firstPage(cmykIdx);
+  const cmykPng = await pngOf(cmykPage.pictures[0]);
+  check(cmykPage.pictures.length === 1 && !!cmykPng && cmykPng.ok && cmykPng.px[0] >= 250 && cmykPng.px[3] <= 5, `an Indexed picture over DeviceCMYK takes each entry through CMYK: white, then black (got ${cmykPng?.px[0]}, ${cmykPng?.px[3]})`);
+  const streamTable = onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace [/Indexed /DeviceRGB 1 6 0 R]", Uint8Array.of(0, 1)), stream("", Uint8Array.of(255, 0, 0, 0, 255, 0))]);
+  const streamPage = await firstPage(streamTable);
+  const streamPng = await pngOf(streamPage.pictures[0]);
+  check(streamPage.pictures.length === 1 && !!streamPng && streamPng.ok && streamPng.px[0] === 255 && streamPng.px[4] === 255, `an Indexed picture whose lookup table is a stream is read (got ${JSON.stringify(streamPage.skipped)})`);
+  // a raw RGB picture under a gray JPEG soft mask (8 by 8, black on the left half, white on the right): the mask comes in as alpha
+  const grayJpeg = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsKDAkKCgr/wAALCAAIAAgBAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/AG/8GMf/ADdF/wByT/7n6//Z", "base64");
+  const maskPage = await firstPage(onePage("q 8 0 0 8 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 8 /Height 8 /BitsPerComponent 8 /ColorSpace /DeviceRGB /SMask 6 0 R", new Uint8Array(192).fill(200)), image("/Width 8 /Height 8 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode", grayJpeg)]));
+  const maskPng = await pngOf(maskPage.pictures[0]);
+  check(maskPage.pictures.length === 1 && !!maskPng && maskPng.ok && maskPng.colorType === 6 && maskPng.px[3] < 30 && maskPng.px[31] > 225, `a gray JPEG soft mask is decoded and comes in as the picture's alpha (${JSON.stringify(maskPage.skipped)})`);
+}
+
+{
   // 1-bit gray: the first pixel is the high bit of 10101010
   const page = await firstPage(onePage("q 80 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image(`/Width 8 /Height 1 /BitsPerComponent 1 /ColorSpace /DeviceGray ${FLATE}`, deflateSync(Uint8Array.of(0xaa)))]));
   const png = await pngOf(page.pictures[0]);
