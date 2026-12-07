@@ -56,6 +56,51 @@ export interface BcfComment {
   author?: string;
   text: string;
   viewpointGuid?: string;
+  modifiedDate?: string;
+  modifiedAuthor?: string;
+  /** 2.0's Status ("Error", "Warning", "Info", "Unknown") and VerbalStatus, as written */
+  status?: string;
+  verbalStatus?: string;
+  /** the Guid of the comment this one answers (2.0's ReplyToComment) */
+  replyTo?: string;
+}
+
+/** A model the topic was raised on (the markup's Header > File; 3.0 wraps them in Files). */
+export interface BcfModelFile {
+  filename?: string;
+  date?: string;
+  /** where the model is: a URL, or a path relative to the topic's folder */
+  reference?: string;
+  /** the GlobalIds of the model's IfcProject and of the spatial element the topic is in */
+  ifcProject?: string;
+  ifcSpatialStructureElement?: string;
+  isExternal: boolean;
+  /** the model's entry in the zip, when the BCF carries the model itself, and a reader for its bytes (inflated only when asked) */
+  inZip?: { path: string; read: () => Uint8Array };
+}
+
+/** A BIM snippet (2.0, 2.1): a piece of model data in another schema, kept in the zip or at a URL. */
+export interface BcfSnippet {
+  /** SnippetType as written: "JSON", "IFC2X3", "PDF"… */
+  type?: string;
+  isExternal: boolean;
+  reference: string;
+  referenceSchema?: string;
+  /** the snippet as text, when the zip holds it */
+  text?: string;
+}
+
+/**
+ * A document the topic refers to: a URL (3.0 Url, or 2.x ReferencedDocument when external), or a file in the
+ * zip (2.x ReferencedDocument as a path from the topic's folder, 3.0 DocumentGuid through documents.xml).
+ */
+export interface BcfDocument {
+  guid?: string;
+  url?: string;
+  documentGuid?: string;
+  description?: string;
+  /** the file's name and bytes, when the zip holds it */
+  file?: { name: string; bytes: Uint8Array };
 }
 
 export interface BcfViewpoint {
@@ -86,6 +131,16 @@ export interface BcfTopic {
   referenceLinks: string[];
   comments: BcfComment[];
   viewpoints: BcfViewpoint[];
+  modifiedAuthor?: string;
+  stage?: string;
+  /** the topic's Index (an ordering number some programs write; deprecated in 3.0) */
+  index?: number;
+  /** the models the topic was raised on */
+  files: BcfModelFile[];
+  bimSnippet?: BcfSnippet;
+  documents: BcfDocument[];
+  /** the Guids of the topics this one is related to (they may be in this file or not) */
+  relatedTopics: string[];
 }
 
 export interface BcfFile {
@@ -208,6 +263,8 @@ interface Context {
   used: Set<string>;
   skipped: Record<string, number>;
   warnings: string[];
+  /** 3.0's documents.xml: each document's file name and description by its Guid */
+  documents: Map<string, { filename?: string; description?: string }>;
 }
 
 function skip(ctx: Context, key: string, n = 1): void {
@@ -240,9 +297,8 @@ function readComments(ctx: Context, root: XmlNode, topic: XmlNode): BcfComment[]
   const found = [...kids(root, "Comment"), ...kids(topic, "Comments").flatMap((c) => kids(c, "Comment"))];
   const out: BcfComment[] = [];
   for (const c of found) {
-    for (const name of ["ModifiedDate", "ModifiedAuthor", "Status", "VerbalStatus", "ReplyToComment", "Topic"]) {
-      skip(ctx, `Comment ${name}`, kids(c, name).length);
-    }
+    // 2.0's Topic element on a comment repeats the topic's Guid
+    skip(ctx, "Comment Topic", kids(c, "Topic").length);
     const comment: BcfComment = { guid: attr(c, "Guid") ?? "", text: kid(c, "Comment")?.text.trim() ?? "" };
     const date = textOf(c, "Date");
     if (date !== undefined) comment.date = date;
@@ -250,6 +306,16 @@ function readComments(ctx: Context, root: XmlNode, topic: XmlNode): BcfComment[]
     if (author !== undefined) comment.author = author;
     const viewpointGuid = attr(kid(c, "Viewpoint"), "Guid");
     if (viewpointGuid !== undefined) comment.viewpointGuid = viewpointGuid;
+    const modifiedDate = textOf(c, "ModifiedDate");
+    if (modifiedDate !== undefined) comment.modifiedDate = modifiedDate;
+    const modifiedAuthor = textOf(c, "ModifiedAuthor");
+    if (modifiedAuthor !== undefined) comment.modifiedAuthor = modifiedAuthor;
+    const status = textOf(c, "Status");
+    if (status !== undefined) comment.status = status;
+    const verbalStatus = textOf(c, "VerbalStatus");
+    if (verbalStatus !== undefined) comment.verbalStatus = verbalStatus;
+    const replyTo = attr(kid(c, "ReplyToComment"), "Guid");
+    if (replyTo !== undefined) comment.replyTo = replyTo;
     out.push(comment);
   }
   return out;
@@ -373,6 +439,139 @@ function readVisualization(ctx: Context, vi: XmlNode): Omit<BcfViewpoint, "guid"
 }
 
 /** One topic folder: its markup.bcf read into a topic, with its viewpoints and their pictures. */
+/**
+ * A path a markup names, from the topic's folder ("../model.ifc" is at the zip's root), as the zip's own entry
+ * name; then the name alone in the topic's folder. Undefined when the zip has neither.
+ */
+function entryFrom(ctx: Context, folder: string, ref: string): string | undefined {
+  const parts: string[] = folder ? folder.split("/") : [];
+  for (const seg of ref.replace(/\\/g, "/").split("/")) {
+    if (seg === "..") parts.pop();
+    else if (seg && seg !== ".") parts.push(seg);
+  }
+  const want = parts.join("/").toLowerCase();
+  for (const [path, low] of ctx.lower) if (low === want) return path;
+  return findEntry(ctx, folder, ref);
+}
+
+/** Whether a reference is a URL rather than a path in the zip. */
+const isUrl = (ref: string): boolean => /^[a-z][a-z0-9+.-]*:\/\//i.test(ref);
+
+/** The models the topic was raised on: Header > File (2.0, 2.1) and Header > Files > File (3.0). */
+function readModelFiles(ctx: Context, folder: string, root: XmlNode): BcfModelFile[] {
+  const header = kid(root, "Header");
+  if (!header) return [];
+  const out: BcfModelFile[] = [];
+  for (const f of [...kids(header, "File"), ...kids(header, "Files").flatMap((fs) => kids(fs, "File"))]) {
+    const file: BcfModelFile = { isExternal: flag(attr(f, "isExternal")) ?? true };
+    const filename = textOf(f, "Filename");
+    if (filename !== undefined) file.filename = filename;
+    const date = textOf(f, "Date");
+    if (date !== undefined) file.date = date;
+    const reference = textOf(f, "Reference");
+    if (reference !== undefined) file.reference = reference;
+    const project = attr(f, "IfcProject");
+    if (project) file.ifcProject = project;
+    const spatial = attr(f, "IfcSpatialStructureElement");
+    if (spatial) file.ifcSpatialStructureElement = spatial;
+    if (reference !== undefined && !isUrl(reference)) {
+      const path = entryFrom(ctx, folder, reference);
+      const read = path ? ctx.files.get(path) : undefined;
+      if (path && read) {
+        ctx.used.add(path);
+        file.inZip = { path, read };
+      }
+    }
+    out.push(file);
+  }
+  return out;
+}
+
+/** The topic's BimSnippet (2.0, 2.1), with its text when the zip holds the snippet. */
+function readSnippet(ctx: Context, folder: string, topic: XmlNode): BcfSnippet | undefined {
+  const b = kid(topic, "BimSnippet");
+  const reference = textOf(b, "Reference");
+  if (!b || reference === undefined) return undefined;
+  const out: BcfSnippet = { isExternal: flag(attr(b, "isExternal")) ?? false, reference };
+  const type = attr(b, "SnippetType");
+  if (type) out.type = type;
+  const schema = textOf(b, "ReferenceSchema");
+  if (schema !== undefined) out.referenceSchema = schema;
+  if (!out.isExternal && !isUrl(reference)) {
+    const path = entryFrom(ctx, folder, reference);
+    if (path) out.text = readText(ctx, path);
+    else ctx.warnings.push(`${folder || "the root"}: the BIM snippet ${reference} is not in the zip`);
+  }
+  return out;
+}
+
+/**
+ * The topic's document references: 2.0's DocumentReferences and 2.1's DocumentReference (ReferencedDocument, a
+ * URL or a path from the topic's folder), and 3.0's DocumentReferences > DocumentReference (Url, or DocumentGuid
+ * naming a document in documents.xml, kept as documents/<guid>).
+ */
+function readDocuments(ctx: Context, folder: string, topic: XmlNode): BcfDocument[] {
+  const refs = [...kids(topic, "DocumentReference")];
+  for (const d of kids(topic, "DocumentReferences")) {
+    const inner = kids(d, "DocumentReference");
+    if (inner.length) refs.push(...inner);
+    else if (d.children.length) refs.push(d);
+  }
+  const out: BcfDocument[] = [];
+  for (const r of refs) {
+    const doc: BcfDocument = {};
+    const guid = attr(r, "Guid");
+    if (guid) doc.guid = guid;
+    const description = textOf(r, "Description");
+    if (description !== undefined) doc.description = description;
+    const url = textOf(r, "Url");
+    const referenced = textOf(r, "ReferencedDocument");
+    const documentGuid = textOf(r, "DocumentGuid");
+    if (url !== undefined) doc.url = url;
+    else if (referenced !== undefined) {
+      if (flag(attr(r, "isExternal")) === true || isUrl(referenced)) doc.url = referenced;
+      else {
+        const path = entryFrom(ctx, folder, referenced);
+        const get = path ? ctx.files.get(path) : undefined;
+        if (path && get) {
+          ctx.used.add(path);
+          doc.file = { name: baseName(path), bytes: get() };
+        } else doc.url = referenced;
+      }
+    } else if (documentGuid !== undefined) {
+      doc.documentGuid = documentGuid;
+      const listed = ctx.documents.get(documentGuid.toLowerCase());
+      const path = ctx.paths.find((p) => /(^|\/)documents\/[^/]+$/i.test(p) && baseName(p).toLowerCase() === documentGuid.toLowerCase());
+      const get = path ? ctx.files.get(path) : undefined;
+      if (path && get) {
+        ctx.used.add(path);
+        doc.file = { name: listed?.filename ?? documentGuid, bytes: get() };
+      } else ctx.warnings.push(`${folder || "the root"}: the document ${documentGuid} is not in the zip`);
+      if (doc.description === undefined && listed?.description !== undefined) doc.description = listed.description;
+    }
+    out.push(doc);
+  }
+  return out;
+}
+
+/** The Guids of related topics: RelatedTopic elements (2.1; 3.0 inside RelatedTopics) and 2.0's RelatedTopics with its own Guid. */
+function readRelated(topic: XmlNode): string[] {
+  const out: string[] = [];
+  for (const r of kids(topic, "RelatedTopic")) {
+    const g = attr(r, "Guid");
+    if (g) out.push(g);
+  }
+  for (const r of kids(topic, "RelatedTopics")) {
+    const own = attr(r, "Guid");
+    if (own) out.push(own);
+    for (const k of kids(r, "RelatedTopic")) {
+      const g = attr(k, "Guid");
+      if (g) out.push(g);
+    }
+  }
+  return out;
+}
+
 function readTopic(ctx: Context, markupPath: string): BcfTopic | undefined {
   const folder = folderOf(markupPath);
   const root = parseXml(readText(ctx, markupPath));
@@ -398,6 +597,9 @@ function readTopic(ctx: Context, markupPath: string): BcfTopic | undefined {
     referenceLinks: [],
     comments: readComments(ctx, root, topic),
     viewpoints: [],
+    files: readModelFiles(ctx, folder, root),
+    documents: readDocuments(ctx, folder, topic),
+    relatedTopics: readRelated(topic),
   };
   const type = attr(topic, "TopicType");
   if (type) out.type = type;
@@ -430,26 +632,16 @@ function readTopic(ctx: Context, markupPath: string): BcfTopic | undefined {
     if (t) out.referenceLinks.push(t);
   }
 
+  const modifiedAuthor = textOf(topic, "ModifiedAuthor");
+  if (modifiedAuthor !== undefined) out.modifiedAuthor = modifiedAuthor;
+  const stage = textOf(topic, "Stage");
+  if (stage !== undefined) out.stage = stage;
+  const index = num(textOf(topic, "Index"));
+  if (index !== undefined) out.index = index;
+  const snippet = readSnippet(ctx, folder, topic);
+  if (snippet) out.bimSnippet = snippet;
   // what the reader does not use yet
-  for (const name of ["Stage", "ModifiedAuthor", "BimSnippet", "Index"]) {
-    skip(ctx, name === "Index" ? "Topic Index" : name, kids(topic, name).length);
-  }
   if (attr(topic, "ServerAssignedId") !== undefined) skip(ctx, "ServerAssignedId");
-  // document references: one DocumentReference per element (3.0 wraps them, 2.0 and 2.1 name them DocumentReferences or DocumentReference)
-  let docs = kids(topic, "DocumentReference").length;
-  for (const d of kids(topic, "DocumentReferences")) {
-    const inner = kids(d, "DocumentReference").length;
-    docs += inner || (d.children.length ? 1 : 0);
-  }
-  skip(ctx, "DocumentReference", docs);
-  // related topics: RelatedTopic elements, or 2.0's RelatedTopics element carrying the Guid itself
-  let related = kids(topic, "RelatedTopic").length;
-  for (const r of kids(topic, "RelatedTopics")) related += attr(r, "Guid") !== undefined ? 1 : kids(r, "RelatedTopic").length;
-  skip(ctx, "RelatedTopic", related);
-
-  // the header's file list, which names the models the topic was made on
-  const header = kid(root, "Header");
-  if (header) skip(ctx, "Header file", kids(header, "File").length + kids(header, "Files").flatMap((f) => kids(f, "File")).length);
 
   // viewpoints, each with its .bcfv and snapshot beside the markup
   for (const ref of readViewpointRefs(ctx, root, topic)) {
@@ -516,6 +708,7 @@ export function readBcf(bytes: Uint8Array, name: string): BcfFile {
     used: new Set<string>(),
     skipped: {},
     warnings: [],
+    documents: new Map(),
   };
 
   const markups = paths.filter((p) => baseName(p).toLowerCase() === "markup.bcf");
@@ -549,6 +742,26 @@ export function readBcf(bytes: Uint8Array, name: string): BcfFile {
     }
   }
 
+  // documents.xml at the root (3.0): the documents a DocumentGuid names
+  const documentsPath = paths.find((p) => p.toLowerCase() === "documents.xml");
+  if (documentsPath) {
+    try {
+      const root = parseXml(readText(ctx, documentsPath));
+      for (const d of kids(root, "Documents").flatMap((ds) => kids(ds, "Document"))) {
+        const guid = attr(d, "Guid");
+        if (!guid) continue;
+        const entry: { filename?: string; description?: string } = {};
+        const filename = textOf(d, "Filename");
+        if (filename !== undefined) entry.filename = filename;
+        const description = textOf(d, "Description");
+        if (description !== undefined) entry.description = description;
+        ctx.documents.set(guid.toLowerCase(), entry);
+      }
+    } catch (e) {
+      ctx.warnings.push(`documents.xml: ${e instanceof Error ? e.message : "not readable"}`);
+    }
+  }
+
   const topics: BcfTopic[] = [];
   for (const markup of markups) {
     try {
@@ -565,7 +778,6 @@ export function readBcf(bytes: Uint8Array, name: string): BcfFile {
     if (ctx.used.has(p)) continue;
     const base = baseName(p).toLowerCase();
     if (base === "extensions.xml") skip(ctx, "extensions.xml");
-    else if (base === "documents.xml") skip(ctx, "documents.xml");
     else if (base.endsWith(".bcfv")) skip(ctx, "viewpoint not referenced");
     else if (base.includes(".")) skip(ctx, `file ${base.slice(base.lastIndexOf("."))}`);
     else skip(ctx, "file (no extension)");

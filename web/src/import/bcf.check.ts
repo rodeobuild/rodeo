@@ -152,6 +152,7 @@ const v20 = readBcf(
     [`${V20_TOPIC}/Viewpoint_${V20_VIEW}.bcfv`]: v20View,
     [`${V20_TOPIC}/Snapshot_${V20_VIEW}.png`]: PNG,
     [`${V20_TOPIC}/second.json`]: "{}",
+    [`${V20_TOPIC}/JsonElement.json`]: `{"element":"wall"}`,
     "9f2c0000-0000-4000-8000-000000000002/markup.bcf": `<?xml version="1.0"?><Markup><Topic Guid="9f2c0000-0000-4000-8000-000000000002" TopicType="Info" TopicStatus="Closed"><Title>Second topic</Title><CreationDate>2017-01-01T00:00:00Z</CreationDate><CreationAuthor>d@example.com</CreationAuthor></Topic><Comment Guid="aa000000-0000-4000-8000-000000000001"><Date>2017-01-02T00:00:00Z</Date><Author>d@example.com</Author><Comment>Only a comment.</Comment></Comment></Markup>`,
   }),
   "check-2.0.bcfzip",
@@ -176,7 +177,13 @@ check(vp20?.colorings.length === 1 && vp20?.colorings[0].color === "FF00FF00" &&
 check(vp20?.lines.length === 1 && vecNear(vp20?.lines[0][1], [0, 0, 1]), "2.0: one line read from Lines");
 check(vp20?.clippingPlanes.length === 2 && vecNear(vp20?.clippingPlanes[1].location, [1, 2, 3]) && vecNear(vp20?.clippingPlanes[1].direction, [0, 1, 0]), "2.0: two clipping planes with location and direction");
 check(vp20?.snapshot?.name === `Snapshot_${V20_VIEW}.png` && Buffer.from(vp20?.snapshot?.bytes ?? []).equals(Buffer.from(PNG)), "2.0: snapshot name and its bytes");
-check((v20.skipped["BimSnippet"] ?? 0) === 1 && (v20.skipped["Header file"] ?? 0) === 1 && (v20.skipped["Topic Index"] ?? 0) === 1, "2.0: BimSnippet, header file and topic index counted as skipped");
+check(t20?.bimSnippet?.type === "JSON" && t20.bimSnippet.reference === "JsonElement.json" && t20.bimSnippet.referenceSchema === "http://json-schema.org" && !t20.bimSnippet.isExternal && t20.bimSnippet.text === `{"element":"wall"}`, `2.0: the BIM snippet, its schema and its text from the zip (${JSON.stringify(t20?.bimSnippet)})`);
+check(t20?.files.length === 1 && t20.files[0].filename === "Pile.ifc" && t20.files[0].ifcProject === "0M6o7Znnv7hxsbWgeu7oQq" && t20.files[0].date === "2014-10-27T16:27:27Z" && t20.files[0].isExternal === false, `2.0: the header's model file (${JSON.stringify(t20?.files)})`);
+check(t20?.index === 0 && t20?.modifiedAuthor === "b@example.com", "2.0: the topic's Index and ModifiedAuthor");
+check(t20?.documents.length === 1 && t20.documents[0].url === "https://example.com/spec" && t20.documents[0].description === "Spec" && !t20.documents[0].file, `2.0: an external DocumentReferences (plural, as 2.0 writes it) is a URL (${JSON.stringify(t20?.documents)})`);
+check(JSON.stringify(t20?.relatedTopics) === JSON.stringify(["5019D939-62A4-45D9-B205-FAB602C98FE8"]), "2.0: RelatedTopics carrying its own Guid");
+check(t20?.comments[0]?.status === "Open" && t20?.comments[0]?.verbalStatus === "Open" && t20?.comments[1]?.status === "Closed", "2.0: a comment's Status and VerbalStatus");
+check(Object.keys(v20.skipped).every((k) => !/BimSnippet|Header file|Topic Index|ModifiedAuthor|DocumentReference|RelatedTopic/.test(k)), `2.0: nothing read is counted as skipped (${JSON.stringify(v20.skipped)})`);
 check((v20.skipped["2.0 Visible=true component"] ?? 0) === 0, "2.0: Visible flags are used, nothing counted as skipped for them");
 check((v20.skipped["file .json"] ?? 0) === 1 && (v20.skipped["extensions.xsd"] ?? 0) === 0 && (v20.skipped["file .xsd"] ?? 0) === 1, "2.0: an unused .json and the .xsd counted by kind");
 check((v20.skipped["Comment Viewpoint"] ?? 0) === 0 && (v20.skipped["Comment Topic"] ?? 0) === 2, "2.0: the comments' Topic element counted");
@@ -272,7 +279,8 @@ check(vp21?.camera?.kind === "orthogonal" && vp21?.camera?.viewToWorldScale === 
 check(JSON.stringify(vp21?.selected) === JSON.stringify(["0cSRUx$EX1NRjqiKcYQ$a0", "1jQQiGIAnFzxOUzrdmJYDS"]), "2.1: Selection components");
 check(vp21?.visibility?.defaultVisible === true && JSON.stringify(vp21?.visibility?.exceptions) === JSON.stringify(["0Gl71cVurFn8bxAOox6M4X", "23Zwlpd71EyvHlH6OZ77nK"]), "2.1: Visibility exceptions with DefaultVisibility true");
 check(vp21?.colorings.length === 1 && vp21?.colorings[0].color === "3498db" && JSON.stringify(vp21?.colorings[0].guids) === JSON.stringify(["0fdpeZZEX3FwJ7x0ox5kzF"]), "2.1: Coloring Color with its components");
-check((v21.skipped["ViewSetupHints"] ?? 0) === 1 && (v21.skipped["Stage"] ?? 0) === 1 && (v21.skipped["DocumentReference"] ?? 0) === 1 && (v21.skipped["RelatedTopic"] ?? 0) === 1, "2.1: view setup hints, stage, document reference and related topic counted");
+check((v21.skipped["ViewSetupHints"] ?? 0) === 1 && !v21.skipped["Stage"] && !v21.skipped["DocumentReference"] && !v21.skipped["RelatedTopic"], "2.1: view setup hints counted; stage, document reference and related topic read");
+check(t21?.stage === "Design" && t21?.documents[0]?.url === "https://example.com/spec" && JSON.stringify(t21?.relatedTopics) === JSON.stringify(["5019D939-62A4-45D9-B205-FAB602C98FE8"]), `2.1: stage, an external DocumentReference and a RelatedTopic (${JSON.stringify([t21?.stage, t21?.documents, t21?.relatedTopics])})`);
 check((v21.skipped["OriginatingSystem"] ?? 0) === 1, "2.1: OriginatingSystem counted");
 
 // ---- 3.0: comments and viewpoints in Topic, wrapped labels, references and extension files ---------
@@ -313,6 +321,10 @@ const v30Markup = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
     <DocumentReferences>
       <DocumentReference Guid="1b66b5cb-18b4-4edd-a700-d02c3a673710">
         <Url>https://example.com/doc</Url>
+      </DocumentReference>
+      <DocumentReference Guid="048e898f-555f-47c3-a273-6c664fb2ef69">
+        <DocumentGuid>b1d1b7f0-60b9-457d-ad12-16e0fb997bc5</DocumentGuid>
+        <Description>A note</Description>
       </DocumentReference>
     </DocumentReferences>
     <RelatedTopics>
@@ -371,7 +383,8 @@ const v30 = readBcf(
   bcfZip({
     "bcf.version": `<?xml version="1.0" encoding="UTF-8"?><Version VersionId="3.0" xsi:schemaLocation="version.xsd"/>`,
     "project.bcfp": `<?xml version="1.0"?><ProjectInfo><Project ProjectId="de894a86-3a08-4ea0-b2d1-6c222b5602d1"><Name>Check 3.0</Name></Project></ProjectInfo>`,
-    "documents.xml": `<DocumentInfo><Documents/></DocumentInfo>`,
+    "documents.xml": `<DocumentInfo><Documents><Document Guid="b1d1b7f0-60b9-457d-ad12-16e0fb997bc5"><Filename>Note.txt</Filename></Document></Documents></DocumentInfo>`,
+    "documents/b1d1b7f0-60b9-457d-ad12-16e0fb997bc5": "hello",
     "extensions.xml": `<Extensions><TopicTypes><TopicType>Error</TopicType></TopicTypes></Extensions>`,
     [`${V30_TOPIC}/markup.bcf`]: v30Markup,
     [`${V30_TOPIC}/Viewpoint_${V30_VIEW}.bcfv`]: v30View,
@@ -393,9 +406,14 @@ check(JSON.stringify(vp30?.selected) === JSON.stringify(["1m5wAJelDFdhn6qBdOGjos
 check(vp30?.visibility?.defaultVisible === false && JSON.stringify(vp30?.visibility?.exceptions) === JSON.stringify(["1bbI761TbBCOoIa5Kt6PXt"]), "3.0: visibility with DefaultVisibility false and an exception");
 check(vp30?.colorings.length === 1 && vp30?.colorings[0].color === "FF0000" && JSON.stringify(vp30?.colorings[0].guids) === JSON.stringify(["0Gl71cVurFn8bxAOox6M4X"]), "3.0: Color > Components > Component");
 check(vp30?.lines.length === 0 && vp30?.clippingPlanes.length === 0, "3.0: empty lines and clipping planes");
-check((v30.skipped["Stage"] ?? 0) === 1 && (v30.skipped["Header file"] ?? 0) === 2 && (v30.skipped["ServerAssignedId"] ?? 0) === 1, "3.0: stage, two header files and ServerAssignedId counted");
-check((v30.skipped["documents.xml"] ?? 0) === 1 && (v30.skipped["extensions.xml"] ?? 0) === 1, "3.0: documents.xml and extensions.xml counted");
-check((v30.skipped["DocumentReference"] ?? 0) === 1 && (v30.skipped["RelatedTopic"] ?? 0) === 1 && (v30.skipped["Bitmap"] ?? 0) === 1 && (v30.skipped["ViewSetupHints"] ?? 0) === 1, "3.0: document reference, related topic, bitmap and view setup hints counted");
+check(t30?.stage === "Coordination" && t30?.modifiedAuthor === "Architect@example.com" && (v30.skipped["ServerAssignedId"] ?? 0) === 1, "3.0: stage and ModifiedAuthor read, ServerAssignedId counted");
+check(t30?.files.length === 2 && t30.files[0].filename === "BCF-ARK" && t30.files[0].ifcProject === "2SugUv4EX5LAhcVpDp2dUH" && t30.files[0].isExternal && t30.files[1].filename === "BCF-MEP" && t30.files[1].ifcProject === undefined, `3.0: two model files from Header > Files (${JSON.stringify(t30?.files)})`);
+check(t30?.documents.length === 2 && t30.documents[0].url === "https://example.com/doc" && t30.documents[0].guid === "1b66b5cb-18b4-4edd-a700-d02c3a673710", "3.0: a DocumentReference with a Url");
+const doc30 = t30?.documents[1];
+check(doc30?.documentGuid === "b1d1b7f0-60b9-457d-ad12-16e0fb997bc5" && doc30.description === "A note" && doc30.file?.name === "Note.txt" && new TextDecoder().decode(doc30.file.bytes) === "hello", `3.0: a DocumentGuid found through documents.xml, its file named by Filename (${JSON.stringify({ ...doc30, file: doc30?.file?.name })})`);
+check(JSON.stringify(t30?.relatedTopics) === JSON.stringify(["5019d939-62a4-45d9-b205-fab602c98fe8"]), "3.0: RelatedTopics > RelatedTopic");
+check(!v30.skipped["documents.xml"] && (v30.skipped["extensions.xml"] ?? 0) === 1 && !v30.skipped["file (no extension)"], `3.0: documents.xml and the document read, extensions.xml counted (${JSON.stringify(v30.skipped)})`);
+check((v30.skipped["Bitmap"] ?? 0) === 1 && (v30.skipped["ViewSetupHints"] ?? 0) === 1 && !v30.skipped["DocumentReference"] && !v30.skipped["RelatedTopic"], "3.0: bitmap and view setup hints counted");
 
 // ---- refusals and damaged files --------------------------------------------------------------------
 
@@ -456,7 +474,7 @@ function summary(r: BcfFile): string {
 
   const cam = { kind: "perspective" as const, position: [0, 0, 0] as [number, number, number], direction: [1, 0, 0] as [number, number, number], up: [0, 0, 1] as [number, number, number] };
   const vp = (guid: string, withCamera = true) => ({ guid, camera: withCamera ? cam : undefined, selected: [], colorings: [], lines: [], clippingPlanes: [] });
-  const topic = (title: string, viewpoints: ReturnType<typeof vp>[], more: Partial<BcfTopic> = {}): BcfTopic => ({ guid: title, title, labels: [], referenceLinks: [], comments: [], viewpoints, ...more });
+  const topic = (title: string, viewpoints: ReturnType<typeof vp>[], more: Partial<BcfTopic> = {}): BcfTopic => ({ guid: title, title, labels: [], referenceLinks: [], comments: [], viewpoints, files: [], documents: [], relatedTopics: [], ...more });
   const file: BcfFile = {
     version: "3.0",
     skipped: {},
@@ -473,6 +491,9 @@ function summary(r: BcfFile): string {
   check(rows[1].map((c) => c?.value ?? "").join("|") === "Clash|Open|High|someone@example.com|2026-12-24|a@example.com|2026-12-07|Clash 2", `placing: the topic row (got ${rows[1].map((c) => c?.value ?? "").join("|")})`);
   check(rows[3][0]?.value === "“Moved the duct”" && rows[3][7]?.value === "Clash 2" && rows[3][6]?.value === "2026-12-08", "placing: a comment row names its author, day and the view it was made on");
   check(rows[4][7]?.value === "Clash (1), Clash (2)" && rows[5][7] === null, "placing: a topic lists its views; one with none lists nothing");
+  const extra: BcfFile = { version: "3.0", skipped: {}, topics: [topic("Main", [], { files: [{ filename: "A.ifc", isExternal: true }], documents: [{ url: "https://example.com/d", description: "Spec" }, { description: "N.txt", file: { name: "N.txt", bytes: new Uint8Array() } }], relatedTopics: ["T2", "gone"] }), { ...topic("Other", []), guid: "t2" }] };
+  const extraRows = bcfRows(extra, bcfViews(extra, new Set()).names).map((r) => r[0]?.value ?? "");
+  check(JSON.stringify(extraRows.slice(2, 6)) === JSON.stringify(["Models: A.ifc", "Document: Spec — https://example.com/d", "Document: N.txt", "Related: Other, gone"]), `placing: a topic's models, documents and related topics (by title when in the file) (${JSON.stringify(extraRows)})`);
 }
 
 const samples = process.env.BCF_SAMPLES;

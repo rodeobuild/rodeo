@@ -226,7 +226,7 @@ Each element's GlobalId and IFC class are the first set in its Object Info. Spac
 
 ### BCF issues
 
-**File › Import › Import BCF…** (or dropping a `.bcf` or `.bcfzip`) brings in the issues from a BIM Collaboration Format file, from BCF 2.0, 2.1 and 3.0. Import the IFC model the issues were raised on first: each issue's view comes in as a saved view named after it, which opens in 3D looking where the issue was raised. Every issue is listed in a **BCF Issues** worksheet, with its status, priority, who it's assigned to, its due date, its description and its comments.
+**File › Import › Import BCF…** (or dropping a `.bcf` or `.bcfzip`) brings in the issues from a BIM Collaboration Format file, from BCF 2.0, 2.1 and 3.0. Import the IFC model the issues were raised on first: each issue's view comes in as a saved view named after it, which opens in 3D looking where the issue was raised. Every issue is listed in a **BCF Issues** worksheet, with its status, priority, who it's assigned to, its due date, its description, the models it was raised on, the documents it links to, the issues it's related to, and its comments.
 
 **Limits:** the components an issue selects, hides or colours aren't picked out yet, and its snapshot pictures, markup lines and section planes are left out (the message counts them). A view keeps z up, so a view turned on its side comes in upright.
 

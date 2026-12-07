@@ -2,8 +2,8 @@
 // Each viewpoint with a camera becomes a saved view named after its topic, opening in 3D through that camera,
 // so an issue raised on an IFC model is seen where it was raised once that model is imported (BCF cameras are
 // in the IFC model's own frame, metres, z up, and Rodeo places an IFC at its own coordinates). Every topic, its
-// status, priority, assignee, due date, description and comments, goes into a "BCF Issues" worksheet, one row
-// for the topic and one for each comment, with the saved views it made. The components a viewpoint selects,
+// status, priority, assignee, due date, description, models, documents, related topics and comments, goes into a
+// "BCF Issues" worksheet, one row for the topic and one for each of the rest, with the saved views it made. The components a viewpoint selects,
 // shows, hides or colours, its lines, clipping planes and snapshot are counted in the message and left out:
 // they name components by IfcGuid, which Rodeo's objects do not keep yet.
 

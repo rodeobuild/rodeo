@@ -83,14 +83,25 @@ export function bcfViews(file: BcfFile, taken: Set<string>, available?: number):
 /** "2026-12-07" from a BCF date-time, else as written. */
 const day = (d: string | undefined): string => (d && /^\d{4}-\d\d-\d\d/.test(d) ? d.slice(0, 10) : (d ?? ""));
 
-/** The worksheet's rows: a header, then each topic's row, its description and its comments. */
+/** The worksheet's rows: a header, then each topic's row, its description, models, documents and related topics, and its comments. */
 export function bcfRows(file: BcfFile, names: Map<BcfTopic, Map<string, string>>): (NewSheetCell | null)[][] {
   const cell = (value: string | undefined): NewSheetCell | null => (value ? { value } : null);
   const rows: (NewSheetCell | null)[][] = [HEAD.map((value): NewSheetCell => ({ value, bold: true }))];
+  const line = (value: string): (NewSheetCell | null)[] => [{ value }, null, null, null, null, null, null, null];
+  const titles = new Map(file.topics.map((t) => [t.guid.toLowerCase(), t.title || "(untitled)"]));
   for (const t of file.topics) {
     const views = [...(names.get(t)?.values() ?? [])];
     rows.push([{ value: t.title || "(untitled)", bold: true }, cell(t.status), cell(t.priority), cell(t.assignedTo), cell(day(t.dueDate)), cell(t.creationAuthor), cell(day(t.creationDate)), cell(views.join(", "))]);
-    if (t.description?.trim()) rows.push([{ value: t.description.trim() }, null, null, null, null, null, null, null]);
+    if (t.description?.trim()) rows.push(line(t.description.trim()));
+    // the models it was raised on, the documents it refers to and the topics it is related to
+    const models = t.files.map((f) => f.filename ?? f.reference).filter((x): x is string => !!x);
+    if (models.length) rows.push(line(`Models: ${models.join(", ")}`));
+    for (const d of t.documents) {
+      const where = d.url ?? d.file?.name;
+      const said = [...new Set([d.description, where].filter((x): x is string => !!x))];
+      if (said.length) rows.push(line(`Document: ${said.join(" — ")}`));
+    }
+    if (t.relatedTopics.length) rows.push(line(`Related: ${t.relatedTopics.map((g) => titles.get(g.toLowerCase()) ?? g).join(", ")}`));
     for (const c of t.comments) {
       if (!c.text.trim()) continue;
       const view = c.viewpointGuid ? names.get(t)?.get(c.viewpointGuid) : undefined;
