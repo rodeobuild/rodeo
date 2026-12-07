@@ -54,9 +54,9 @@ Every export, and **Save As…** or **Save a Copy As…** to another format, ask
 
 ### Export EPSF…
 
-**Export EPSF…** writes the layers shown on one page at the active layer's scale, as Encapsulated PostScript: vector line work, fills and Helvetica text, with see-through colours mixed with white.
+**Export EPSF…** writes the layers shown on one page at the active layer's scale, as Encapsulated PostScript: vector line work, fills, Helvetica text and PNG and JPEG pictures, with see-through colours mixed with white (or kept see-through by a printer that can). A grey preview of the page goes in the file, so layout programs show it before printing.
 
-**Limits:** images and drop shadows are left out.
+**Limits:** drop shadows, CMYK JPEGs and interlaced PNGs are left out, and text beyond Latin-1 letters prints as `?`.
 
 ### Export Metafile
 

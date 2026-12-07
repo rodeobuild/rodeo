@@ -84,6 +84,7 @@ export const RELEASES: readonly Release[] = [
 - USD files bring their curves as lines, points as points, PointInstancers as symbols placed at every instance, capsules and planes, and a material's roughness, metallic and other inputs in Object Info.
 - DXF and DWG custom objects bring the filled areas, 3D faces and Unicode texts of their proxy graphics; DXF PDF underlays come in as their outlines, live sections as a line on a Section class, and MicroStation V8 sheets open at their own size, where some failed before.
 - Allplan drawings take their colours from the project's animation.cfg when you pick or drop it with the drawing.
+- Export EPSF writes pictures and a preview layout programs show, and keeps see-through colours on printers that can draw them.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.

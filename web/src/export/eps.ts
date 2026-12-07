@@ -2,14 +2,19 @@
 // the PDF writer (pdf.ts layersPage), its content operators translated to PostScript's. Paths,
 // fills, strokes, dashes, clipping and the graphics state map one for one. PostScript has one
 // colour where PDF keeps a fill and a stroke colour, so this keeps both and sets the one a paint
-// uses. EPS has no transparency: a colour drawn see-through is mixed with the white page by its
-// opacity, as it shows on paper when nothing lies under it. Text is set in Helvetica (re-encoded
+// uses. Level 2 has no transparency: a colour drawn see-through is mixed with the white page by its
+// opacity, as it shows on paper when nothing lies under it, unless the interpreter has the Level 3
+// constant-alpha operators (then they are used, guarded). Text is set in Helvetica (re-encoded
 // to Latin-1, as pdf.ts writes its strings), its glyph outlines stroked where the text render mode
-// strokes them. Images aren't written; the caller is told how many were left out.
+// strokes them. Pictures are written as image data (epsPicture.ts). The file opens with an EPSI
+// preview of the page (epsPreview.ts) in its header comments, so a layout program shows the drawing
+// before it runs the PostScript. The caller is told how many images were left out.
 
 import type { DrawnPage } from "./pdf.ts";
 import { onWhite, stateAlpha, tokens, type Token } from "./pageOps.ts";
 import { joinParts } from "./parts.ts";
+import { ascii85, psPicture } from "./epsPicture.ts";
+import { epsiPreview, pagePreview } from "./epsPreview.ts";
 
 /** PostScript Level 2 name for each font pdf.ts uses. */
 const FONTS: Readonly<Record<string, string>> = {
@@ -48,16 +53,24 @@ export function pageEps(page: DrawnPage, title: string): Eps {
   const out: string[] = [];
   const w = Math.max(1, page.width);
   const h = Math.max(1, page.height);
+  // the states the page sets an opacity in; when there are none, the file is written as it was before
+  const alphaOn = [...page.states.values()].some((d) => {
+    const al = stateAlpha(d);
+    return al.fill < 1 || al.stroke < 1;
+  });
   out.push(
     "%!PS-Adobe-3.0 EPSF-3.0",
     `%%BoundingBox: 0 0 ${Math.ceil(w)} ${Math.ceil(h)}`,
     `%%HiResBoundingBox: 0 0 ${num(w)} ${num(h)}`,
-    `%%Title: (${title.replace(/[()\\]/g, "")})`,
+    // a DSC line is at most 255 characters, so a long name is cut short; the comments are ASCII, so other characters become ?
+    `%%Title: (${title.replace(/[^\x20-\x7e]/g, "?").replace(/[()\\]/g, "").slice(0, 200)})`,
     "%%Creator: Rodeo (File > Export > Export EPSF)",
     `%%CreationDate: (${new Date().toISOString().slice(0, 10)})`,
     "%%DocumentNeededResources: font Helvetica Helvetica-Bold Helvetica-Oblique Helvetica-BoldOblique",
     "%%LanguageLevel: 2",
     "%%Pages: 1",
+    // the EPSI preview is part of the header comments, so it comes before %%EndComments
+    ...epsiPreview(pagePreview(page)),
     "%%EndComments",
     "%%BeginProlog",
     "/RodeoDict 16 dict def",
@@ -66,11 +79,15 @@ export function pageEps(page: DrawnPage, title: string): Eps {
     // a copy of a font with the Latin-1 encoding the strings are written in
     "/latin1 { findfont dup length dict begin { 1 index /FID ne { def } { pop pop } ifelse } forall /Encoding ISOLatin1Encoding def currentdict end definefont pop } bind def",
     ...Object.entries(FONTS).map(([k, name]) => `/Rodeo${k} /${name} latin1`),
+    // Level 3 constant alpha, when the interpreter has it: a test made once, so every paint can use it
+    ...(alphaOn ? ["/RodeoL3 /.setfillconstantalpha where { pop /.setstrokeconstantalpha where { pop true } { false } ifelse } { false } ifelse def"] : []),
     "end",
     "%%EndProlog",
     "%%Page: 1 1",
     "RodeoDict begin",
     "save",
+    // PostScript's own defaults, set here so the page never depends on the state the printer left
+    "0 setlinecap 0 setlinejoin 10 setmiterlimit",
   );
 
   let st: State = { fill: [0, 0, 0], stroke: [0, 0, 0], fillAlpha: 1, strokeAlpha: 1, font: "F1", size: 12, hscale: 100, render: 0 };
@@ -79,8 +96,33 @@ export function pageEps(page: DrawnPage, title: string): Eps {
   let tm: string | null = null;
   const args: Token[] = [];
   const nums = (): number[] => args.filter((t): t is Extract<Token, { kind: "num" }> => t.kind === "num").map((t) => t.v);
-  const fillColour = (): string => `${onWhite(st.fill, st.fillAlpha).map(num).join(" ")} setrgbcolor`;
-  const strokeColour = (): string => `${onWhite(st.stroke, st.strokeAlpha).map(num).join(" ")} setrgbcolor`;
+  /** a colour for a paint: as Level 2 mixes it onto white, or, on an interpreter with the Level 3 operator, set raw with its alpha */
+  const colour = (rgb: number[], alpha: number, op: "fill" | "stroke"): string => {
+    const mixed = `${onWhite(rgb, alpha).map(num).join(" ")} setrgbcolor`;
+    if (!alphaOn) return mixed;
+    const raw = `${rgb.map(num).join(" ")} setrgbcolor ${num(alpha)} .set${op}constantalpha`;
+    return `RodeoL3 { ${raw} } { ${mixed} } ifelse`;
+  };
+  const fillColour = (): string => colour(st.fill, st.fillAlpha, "fill");
+  const strokeColour = (): string => colour(st.stroke, st.strokeAlpha, "stroke");
+  // pictures written so far, by XObject name, with their PostScript (each name's data is written once)
+  const pictures = new Map<string, string[] | null>();
+  const written = new Set<string>();
+  const pictureOps = (name: string): string[] | null => {
+    if (pictures.has(name)) return pictures.get(name) ?? null;
+    const bytes = page.pictures?.get(name);
+    const pic = bytes ? psPicture(bytes) : null;
+    let ops: string[] | null = null;
+    if (pic) {
+      const dims = `${pic.width} ${pic.height} 8 [${pic.width} 0 0 -${pic.height} 0 ${pic.height}]`;
+      // a JPEG is decoded by DCTDecode from the file; raw samples are read from the file through ASCII85
+      const filter = pic.jpeg ? "currentfile /ASCII85Decode filter /DCTDecode filter" : "currentfile /ASCII85Decode filter";
+      const op = pic.comps === 1 ? `${dims} ${filter} image` : `${dims} ${filter} false 3 colorimage`;
+      ops = [op, ascii85(pic.data)];
+    }
+    pictures.set(name, ops);
+    return ops;
+  };
   /** paints the current path, then makes it the clip when W came before */
   const paint = (ops: string): void => {
     if (clipNext) {
@@ -208,7 +250,17 @@ export function pageEps(page: DrawnPage, title: string): Eps {
         else if (st.render === 2) out.push(`${at} ${s.raw} false charpath gsave ${fillColour()} fill grestore ${strokeColour()} stroke grestore`);
         break;
       }
-      // images (Do) and anything else pdf.ts doesn't write are left out
+      case "Do": {
+        // a picture is drawn in the unit square the cm before it maps; a name with no writable picture is left out
+        const name = args.find((x) => x.kind === "name");
+        const ops = name && name.kind === "name" ? pictureOps(name.v) : null;
+        if (name && name.kind === "name" && ops) {
+          out.push(...ops);
+          written.add(name.v);
+        }
+        break;
+      }
+      // anything else pdf.ts doesn't write is left out
       default:
         break;
     }
@@ -217,5 +269,5 @@ export function pageEps(page: DrawnPage, title: string): Eps {
   out.push("restore", "end", "showpage", "%%Trailer", "%%EOF");
   // the last piece ends with the newline the file ends with
   const parts = joinParts([...out, ""], "\n");
-  return { parts, get text() { return parts.join(""); }, imagesLeftOut: page.images };
+  return { parts, get text() { return parts.join(""); }, imagesLeftOut: Math.max(0, page.images - written.size) };
 }
