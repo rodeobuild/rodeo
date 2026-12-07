@@ -208,3 +208,58 @@ export function clipStroke(points: readonly Pt[], closed: boolean, r: Region): P
   if (closed && total > 0 && kept === total) return [{ points: [...points], closed: true }];
   return out;
 }
+
+/** The signed area of a ring (positive when it turns anti-clockwise in y-up axes). */
+function signedArea(ring: Pair[]): number {
+  let a = 0;
+  for (let k = 0; k + 1 < ring.length; k++) a += ring[k][0] * ring[k + 1][1] - ring[k + 1][0] * ring[k][1];
+  return a / 2;
+}
+
+/**
+ * The region of a path's figures under the nonzero fill rule, as far as the figures' turning directions tell: the
+ * figures that turn one way are united, the ones that turn the other way are united too, and the two regions
+ * are taken together without their overlap (XOR). A figure turning the same way as the rest fills its inside, and
+ * one turning the other way cuts a hole, as the nonzero rule has it for nested figures and for figures that do not
+ * overlap. Three or more figures overlapping with mixed turns can differ from the true winding count, and a figure
+ * polygon-clipping can't take adds nothing.
+ */
+export function nonzeroRegion(figures: readonly (readonly Pt[])[]): Region {
+  let plus: Region = [];
+  let minus: Region = [];
+  for (const f of figures) {
+    const ring = ringOf(f);
+    if (!ring) continue;
+    try {
+      if (signedArea(ring) >= 0) plus = polygonClipping.union(plus, [[ring]]);
+      else minus = polygonClipping.union(minus, [[ring]]);
+    } catch {
+      // a figure polygon-clipping can't take adds nothing to the region
+    }
+  }
+  if (minus.length === 0) return plus;
+  if (plus.length === 0) return minus;
+  try {
+    return polygonClipping.xor(plus, minus);
+  } catch {
+    return plus;
+  }
+}
+
+/**
+ * The outline of a filled figure set cut to a region: the even-odd area of the figures (as pathRegion takes it)
+ * intersected with the region, as rings (an outer ring, then its holes). Null when polygon-clipping can't cut it,
+ * so the caller can draw it whole.
+ */
+export function cutFigures(figures: readonly (readonly Pt[])[], r: Region): Pt[][] | null {
+  const shape = pathRegion(figures);
+  if (r.length === 0) return [];
+  if (shape.length === 0) return [];
+  let cut: Region;
+  try {
+    cut = polygonClipping.intersection(shape, r);
+  } catch {
+    return null;
+  }
+  return cut.flatMap((poly) => poly.map((rg) => rg.slice(0, -1).map(([x, y]): Pt => ({ x, y }))));
+}

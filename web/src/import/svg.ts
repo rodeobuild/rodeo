@@ -24,8 +24,10 @@
 // its colour is the middle stop's, the fallback. A gradient on a stroke or text takes the middle stop's colour.
 // Approximated: a focal point is not drawn (the centre is used), a spread of reflect or repeat is padded, a
 // radial ellipse is drawn as a circle of its x radius; a pattern fill is not drawn; a nonzero fill with holes
-// is drawn even-odd; a clip-path is cut only to a clipPath of one rect with no transform, in user space
-// (anything else is drawn unclipped); a mask is ignored (its content is drawn unmasked); a group's opacity
+// is drawn even-odd; a clip-path is cut to a clipPath of one rect in user units (the box cut), and to any other
+// clipPath's region (its shapes' outlines, each by its clip-rule, unioned, with objectBoundingBox units, nested
+// clip-paths and transforms), the region cut by emfClip.ts; a clip-path to a text, or a reference that is not a
+// clipPath, is drawn unclipped; a picture under a region clip is drawn whole; a mask is ignored (its content is drawn unmasked); a group's opacity
 // is carried onto each shape in it (overlapping shapes in a see-through group show through each other);
 // text runs with no x are not measured (their position is the last one).
 // Pictures: an `image` with a data URL, or with a file name whose picture was given beside the SVG
@@ -46,6 +48,7 @@
 import type { GradientStop, Pt } from "../core/types.ts";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfShape, DxfStyle } from "./dxf.ts";
 import type { DrawnGradient } from "./building.ts";
+import { type Region, clipStroke, combine, cutFigures, nonzeroRegion, pathRegion } from "./emfClip.ts";
 import { dataUrlBytes, hrefFileName, pictureSize } from "./svgImage.ts";
 import { type XmlNode, findAll, parseXml } from "./xml.ts";
 
@@ -89,7 +92,7 @@ const RENDERED = new Set(["g", "a", "svg", "switch", "use", "image", "path", "re
 const PRESENTATION = [
   "fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-dashoffset",
   "opacity", "visibility", "display", "color", "font-size", "text-anchor", "font-family", "clip-path", "mask", "filter",
-  "marker-start", "marker-mid", "marker-end", "stop-color", "stop-opacity", "paint-order",
+  "marker-start", "marker-mid", "marker-end", "stop-color", "stop-opacity", "paint-order", "clip-rule",
 ];
 
 /** The CSS named colours, 0xRRGGBB, as "name:hex" pairs. */
@@ -945,6 +948,23 @@ class Out {
 
 /** What a clip-path the reader does not cut is noted as. */
 const CLIP_NOTE = "clip-path (drawn unclipped)";
+/** What a picture under a clip-path region is noted as: a picture is not cut, only the box cut moves its clip. */
+const PICTURE_CLIP_NOTE = "picture under a clip-path is not cut (drawn whole)";
+/** The shapes a clipPath may hold (SVG 1.1 14.3.5: text too, which the reader does not cut to). */
+const CLIP_SHAPES = new Set(["path", "rect", "circle", "ellipse", "line", "polyline", "polygon"]);
+/** How deep clipPath references may nest before the reader gives up (a recursive reference is drawn unclipped). */
+const MAX_CLIP_DEPTH = 16;
+
+/** The inverse of a matrix, or null when it is singular. */
+function invertM(m: M): M | null {
+  const det = m[0] * m[3] - m[1] * m[2];
+  if (Math.abs(det) < 1e-12) return null;
+  const a = m[3] / det;
+  const b = -m[1] / det;
+  const c = -m[2] / det;
+  const d = m[0] / det;
+  return [a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])];
+}
 
 const EFFECT_NOTES: Readonly<Record<string, string>> = {
   mask: "mask (drawn unmasked)",
@@ -1223,49 +1243,221 @@ class Reader {
         this.out.note(EFFECT_NOTES[p]);
       }
     }
-    // a clip-path that is a clipPath of one rect is cut to the rect (clipRectOf); any other is noted and not cut
+    // a clip-path that is a clipPath of one user-space rect is cut to the rect (the box cut, clipRectOf); any other
+    // is cut to the region of its clipPath after the element is drawn (clipRegionSince)
     const clip = this.clipRectOf(el, decl, m);
-    if (clip === "unsupported") this.out.note(CLIP_NOTE);
     const start = this.out.entities.length;
     this.body(name, el, m, style, layer, nest, chain);
-    if (clip !== null && clip !== "unsupported") this.clipSince(start, clip, "text in a clip-path is not cut to it");
+    if (clip === "general") this.clipRegionSince(start, decl, m);
+    else if (clip !== null) this.clipSince(start, clip, "text in a clip-path is not cut to it");
   }
 
   /**
    * The box a clip-path cuts an element to (SVG 1.1, 14.3): the clipPath it names must hold exactly one rect, with
    * no transform on the clipPath, the rect or the element, no clip-path or clip-rule on either, and no rounded corners,
    * and clipPathUnits must be userSpaceOnUse (or left out). The box is the rect in the element's user space `m`,
-   * which must be axis-aligned for a box to be one. Null when the element has no clip-path, "unsupported" for every
-   * other clip-path.
+   * which must be axis-aligned for a box to be one. Null when the element has no clip-path, "general" for every
+   * other clip-path (clipRegionSince cuts those to their region, or notes them when they are not one).
    */
-  clipRectOf(el: XmlNode, decl: Map<string, string>, m: M): Box | "unsupported" | null {
+  clipRectOf(el: XmlNode, decl: Map<string, string>, m: M): Box | "general" | null {
     const raw = decl.get("clip-path");
     if (raw === undefined || raw.trim() === "none") return null;
     const u = /^url\(\s*['"]?#([^'")\s]+)['"]?\s*\)$/.exec(raw.trim());
     const cp = u ? this.ids.get(u[1]) : undefined;
-    if (!cp || localOf(cp.name) !== "clipPath") return "unsupported";
-    if (cp.attrs.clipPathUnits !== undefined && cp.attrs.clipPathUnits !== "userSpaceOnUse") return "unsupported";
+    if (!cp || localOf(cp.name) !== "clipPath") return "general";
+    if (cp.attrs.clipPathUnits !== undefined && cp.attrs.clipPathUnits !== "userSpaceOnUse") return "general";
     const cpDecl = this.declOf(cp);
-    if (cp.attrs.transform !== undefined || cpDecl.has("transform")) return "unsupported";
-    if ((cpDecl.get("clip-path") ?? "none") !== "none" || cpDecl.has("clip-rule")) return "unsupported";
-    if (cp.children.length !== 1 || localOf(cp.children[0].name) !== "rect") return "unsupported";
+    if (cp.attrs.transform !== undefined || cpDecl.has("transform")) return "general";
+    if ((cpDecl.get("clip-path") ?? "none") !== "none" || cpDecl.has("clip-rule")) return "general";
+    if (cp.children.length !== 1 || localOf(cp.children[0].name) !== "rect") return "general";
     const rect = cp.children[0];
     const rectDecl = this.declOf(rect);
-    if (rect.attrs.transform !== undefined || rectDecl.has("transform")) return "unsupported";
-    if ((rectDecl.get("clip-path") ?? "none") !== "none" || rectDecl.has("clip-rule")) return "unsupported";
-    if (rectDecl.has("display") || rectDecl.has("visibility")) return "unsupported";
-    if ([rect.attrs.rx, rect.attrs.ry].some((v) => v !== undefined && (lengthPx(v, this.vb.w) ?? 0) > 0)) return "unsupported";
+    if (rect.attrs.transform !== undefined || rectDecl.has("transform")) return "general";
+    if ((rectDecl.get("clip-path") ?? "none") !== "none" || rectDecl.has("clip-rule")) return "general";
+    if (rectDecl.has("display") || rectDecl.has("visibility")) return "general";
+    if ([rect.attrs.rx, rect.attrs.ry].some((v) => v !== undefined && (lengthPx(v, this.vb.w) ?? 0) > 0)) return "general";
     // the element's own transform is not allowed either: its user space is then its parent's, which is `m`
-    if (el.attrs.transform !== undefined || decl.has("transform")) return "unsupported";
-    if (Math.abs(m[1]) > 1e-9 || Math.abs(m[2]) > 1e-9) return "unsupported";
+    if (el.attrs.transform !== undefined || decl.has("transform")) return "general";
+    if (Math.abs(m[1]) > 1e-9 || Math.abs(m[2]) > 1e-9) return "general";
     const x = len(rect.attrs.x, this.vb.w);
     const y = len(rect.attrs.y, this.vb.h);
     const w = len(rect.attrs.width, this.vb.w);
     const h = len(rect.attrs.height, this.vb.h);
-    if (!(w > 0 && h > 0)) return "unsupported";
+    if (!(w > 0 && h > 0)) return "general";
     const a = applyM(m, x, y);
     const b = applyM(m, x + w, y + h);
     return { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) };
+  }
+
+  /**
+   * The clipPath a clip-path value names (`url(#id)`), or null when it names none that is a clipPath.
+   */
+  clipRef(raw: string): XmlNode | null {
+    const u = /^url\(\s*['"]?#([^'")\s]+)['"]?\s*\)$/.exec(raw.trim());
+    const cp = u ? this.ids.get(u[1]) : undefined;
+    return cp && localOf(cp.name) === "clipPath" ? cp : null;
+  }
+
+  /**
+   * The clip-rule an element's outline is filled by: its own, else the nearest one its ancestors in the document set
+   * (clip-rule is inherited), else nonzero.
+   */
+  clipRuleOf(el: XmlNode): string {
+    for (let e: XmlNode | undefined = el; e; e = this.parents.get(e)) {
+      const v = this.declOf(e).get("clip-rule");
+      if (v !== undefined) return v.trim();
+    }
+    return "nonzero";
+  }
+
+  /**
+   * The region of a clipPath in the user space `m` of the element it clips (SVG 1.1, 14.3.5): the union of its
+   * children's outlines, each filled by its clip-rule, with the clipPath's transform, the children's transforms, a
+   * clip-path on a child (which intersects that child's outline) and a clip-path on the clipPath itself (which
+   * intersects the whole) applied. `box` is the clipped element's box in its own user space, for
+   * objectBoundingBox units (a clipPath with no box is "unsupported"). Children that are not shapes (a g, an image)
+   * are not part of a clip and are skipped; a text child, a reference that is not a clipPath, and a clip nested
+   * deeper than MAX_CLIP_DEPTH (a recursive reference) are "unsupported", so the element is drawn unclipped.
+   */
+  clipPathRegion(cp: XmlNode, m: M, box: () => Box | null, depth: number, chain: readonly XmlNode[] = []): Region | "unsupported" {
+    if (depth > MAX_CLIP_DEPTH || localOf(cp.name) !== "clipPath") return "unsupported";
+    const path = [...chain, cp];
+    const cpDecl = this.declOf(cp);
+    let base = mul(m, parseTransform(cp.attrs.transform));
+    if (cp.attrs.clipPathUnits === "objectBoundingBox") {
+      const b = box();
+      if (!b) return "unsupported";
+      // the fractions 0 to 1 of the element's box, mapped to its user space
+      base = mul(base, [b.x1 - b.x0, 0, 0, b.y1 - b.y0, b.x0, b.y0]);
+    }
+    let region: Region = [];
+    for (const c of cp.children) {
+      const name = localOf(c.name);
+      if (name === "text") return "unsupported";
+      if (!CLIP_SHAPES.has(name) && name !== "use") continue;
+      const cdecl = this.declOf(c);
+      if (cdecl.get("display") === "none" || cdecl.get("visibility") === "hidden" || cdecl.get("visibility") === "collapse") continue;
+      // the outline of the child in its own user space (a use's target, under the use's x and y and the target's transform)
+      let target = c;
+      let pre: M = ID;
+      if (name === "use") {
+        const href = c.attrs.href ?? c.attrs["xlink:href"] ?? "";
+        const t = href.startsWith("#") ? this.ids.get(href.slice(1)) : undefined;
+        if (!t) continue;
+        const tn = localOf(t.name);
+        if (tn === "text") return "unsupported";
+        if (!CLIP_SHAPES.has(tn)) continue;
+        target = t;
+        pre = mul(translate(len(c.attrs.x, this.vb.w), len(c.attrs.y, this.vb.h)), parseTransform(t.attrs.transform));
+      }
+      const tdecl = this.declOf(target);
+      if (target !== c && (tdecl.get("display") === "none" || tdecl.get("visibility") === "hidden")) continue;
+      const subs = this.geometry(localOf(target.name), target);
+      const local = subs.map((s) => flatten(s).map((p) => applyM(pre, p.x, p.y)));
+      const childM = mul(base, parseTransform(c.attrs.transform));
+      const figures = local.map((f) => f.map((p) => applyM(childM, p.x, p.y)));
+      const rule = tdecl.get("clip-rule")?.trim() ?? this.clipRuleOf(c);
+      let outline: Region = rule === "evenodd" ? pathRegion(figures) : nonzeroRegion(figures);
+      const own = cdecl.get("clip-path");
+      // a clip-path that names no clipPath, or closes a cycle back to one being read, is ignored (SVG 1.1 14.3.5 calls
+      // a recursive reference an error; the reference renderers draw the clip without that link)
+      const ref = own !== undefined && own.trim() !== "none" ? this.clipRef(own) : null;
+      if (ref && !path.includes(ref)) {
+        const inner = this.clipPathRegion(ref, childM, () => boxOf(local), depth + 1, path);
+        if (inner === "unsupported") return "unsupported";
+        outline = combine(outline, "and", inner) ?? outline;
+      }
+      region = combine(region, "or", outline) ?? region;
+    }
+    const self = cpDecl.get("clip-path");
+    const selfRef = self !== undefined && self.trim() !== "none" ? this.clipRef(self) : null;
+    if (selfRef && !path.includes(selfRef)) {
+      const inner = this.clipPathRegion(selfRef, m, box, depth + 1, path);
+      if (inner === "unsupported") return "unsupported";
+      region = combine(region, "and", inner) ?? region;
+    }
+    return region;
+  }
+
+  /**
+   * Cuts what an element drew since entity `start` to the region of its clip-path (clipPathRegion, in the element's
+   * user space `m`). The element's box for objectBoundingBox units is the box of what it drew (its fill geometry,
+   * no stroke), mapped back into its user space. A clip-path the reader cannot take is noted and the element drawn
+   * unclipped.
+   */
+  clipRegionSince(start: number, decl: Map<string, string>, m: M): void {
+    const cp = this.clipRef(decl.get("clip-path") ?? "none");
+    const inv = invertM(m);
+    const box = (): Box | null => {
+      if (!inv) return null;
+      const pts: Pt[] = [];
+      for (const e of this.out.entities.slice(start)) {
+        const s = e.shape;
+        if (s.kind === "fill") for (const r of s.rings) pts.push(...r);
+        else if (s.kind === "polyline") pts.push(...s.points);
+        else if (s.kind === "strokes") for (const [a, b] of s.segments) pts.push(a, b);
+        else if (s.kind === "arc") {
+          const ry = s.radiusY ?? s.radius;
+          pts.push({ x: s.center.x - s.radius, y: s.center.y - ry }, { x: s.center.x + s.radius, y: s.center.y + ry });
+        } else if (s.kind === "picture") pts.push(...s.corners);
+      }
+      return pts.length ? boxOf([pts.map((p) => applyM(inv, p.x, p.y))]) : null;
+    };
+    const region = cp ? this.clipPathRegion(cp, m, box, 0) : "unsupported";
+    if (region === "unsupported") {
+      this.out.note(CLIP_NOTE);
+      return;
+    }
+    this.cutRegionSince(start, region);
+  }
+
+  /**
+   * Cuts what was drawn since entity `start` to a region (drawing coordinates). A fill is cut as its outline's
+   * even-odd area, with the region as polygons; a line is cut to the pieces of it inside the region, so a cut
+   * stroke never runs along the clip's edge; an arc wholly inside is kept as an arc. A text is not cut (noted), and
+   * a picture is kept whole (noted). An empty region draws nothing.
+   */
+  cutRegionSince(start: number, region: Region): void {
+    const drawn = this.out.entities.splice(start);
+    for (const e of drawn) {
+      const shape = e.shape;
+      if (shape.kind === "fill") {
+        const cut = cutFigures(shape.rings, region);
+        if (cut === null) this.out.entities.push(e);
+        else if (cut.length) this.out.entities.push({ ...e, shape: { kind: "fill", rings: cut } });
+      } else if (shape.kind === "polyline") {
+        for (const run of clipStroke(shape.points, shape.closed, region))
+          this.out.entities.push({ ...e, shape: { kind: "polyline", points: run.points, closed: run.closed } });
+      } else if (shape.kind === "strokes") {
+        for (const [a, b] of shape.segments)
+          for (const run of clipStroke([a, b], false, region))
+            for (let k = 0; k + 1 < run.points.length; k++)
+              this.out.entities.push({ ...e, shape: { kind: "strokes", segments: [[run.points[k], run.points[k + 1]]] } });
+      } else if (shape.kind === "arc") {
+        // an arc is cut as the polyline it is drawn with, unless it lies wholly inside the region and stays an arc
+        const steps = Math.max(8, Math.ceil(Math.abs(shape.sweepAngle) / 5));
+        const ry = shape.radiusY ?? shape.radius;
+        const pts: Pt[] = [];
+        for (let i = 0; i <= steps; i++) {
+          const a = ((shape.startAngle + (shape.sweepAngle * i) / steps) * Math.PI) / 180;
+          pts.push({ x: shape.center.x + shape.radius * Math.cos(a), y: shape.center.y + ry * Math.sin(a) });
+        }
+        // a whole circle's last point is its first again: the ring is cut without it
+        const closed = Math.abs(shape.sweepAngle) >= 360 - 1e-9;
+        const ring = closed ? pts.slice(0, -1) : pts;
+        const runs = clipStroke(ring, closed, region);
+        if (runs.length === 1 && runs[0].points.length === ring.length) this.out.entities.push(e);
+        else for (const run of runs) this.out.entities.push({ ...e, shape: { kind: "polyline", points: run.points, closed: run.closed } });
+      } else if (shape.kind === "text") {
+        this.out.note("text in a clip-path is not cut to it");
+        this.out.entities.push(e);
+      } else if (shape.kind === "picture") {
+        this.out.note(PICTURE_CLIP_NOTE);
+        this.out.entities.push(e);
+      } else {
+        this.out.entities.push(e);
+      }
+    }
   }
 
   /** Draws one element of the kinds render dispatches, in the matrix, style and layer it was given. */

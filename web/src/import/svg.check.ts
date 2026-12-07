@@ -30,6 +30,21 @@ const ofKind = (d: DxfDrawing, kind: string): DxfEntity[] => d.entities.filter((
 const ringOf = (e: DxfEntity | undefined): Pt[] => (e && e.shape.kind === "fill" ? [...(e.shape.rings[0] ?? [])] : []);
 const pts = (e: DxfEntity): Pt[] => (e.shape.kind === "polyline" ? [...e.shape.points] : []);
 const hasPt = (list: readonly Pt[], x: number, y: number): boolean => list.some((p) => near(p.x, x, 1e-6) && near(p.y, y, 1e-6));
+/** The area of a ring (shoelace, as a positive number). */
+const areaOfRing = (ring: readonly Pt[]): number => {
+  let a = 0;
+  for (let k = 0; k < ring.length; k++) {
+    const p = ring[k];
+    const q = ring[(k + 1) % ring.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return Math.abs(a) / 2;
+};
+/** The areas of a drawing's fill rings, smallest first (a hole is a ring of its own). */
+const fillRingAreas = (d: DxfDrawing): number[] =>
+  ofKind(d, "fill").flatMap((e) => (e.shape.kind === "fill" ? e.shape.rings.map((r) => areaOfRing(r)) : [])).sort((a, b) => a - b);
+/** The total area of a drawing's fill rings (for drawings with no holes). */
+const areaOf = (d: DxfDrawing): number => fillRingAreas(d).reduce((s, a) => s + a, 0);
 const bbox = (list: readonly Pt[]): { x0: number; y0: number; x1: number; y1: number } => ({
   x0: Math.min(...list.map((p) => p.x)),
   y0: Math.min(...list.map((p) => p.y)),
@@ -411,10 +426,60 @@ const grad = (defs: string, body = '<rect width="1" height="1" fill="url(#g)" st
   const gb = box(grp);
   check(near(gb.x0, 2) && near(gb.x1, 6) && near(gb.y0, 4) && near(gb.y1, 8), "a rect clipPath cuts a group's content to the rect");
   const circle = parseSvgReport(SVG(TEN, '<defs><clipPath id="c"><circle cx="5" cy="5" r="2"/></clipPath></defs><rect width="10" height="10" fill="black" stroke="none" clip-path="url(#c)"/>'));
-  const cb = box(circle.drawing);
-  check(near(cb.x0, 0) && near(cb.x1, 10) && near(cb.y0, 0) && near(cb.y1, 10) && (circle.notes["clip-path (drawn unclipped)"] ?? 0) === 1, "a circle clipPath is not cut (drawn unclipped, noted)");
+  const ca = areaOf(circle.drawing);
+  check(Math.abs(ca - Math.PI * 4) < 0.05 && (circle.notes["clip-path (drawn unclipped)"] ?? 0) === 0, `a circle clipPath cuts a rect to the circle's inside (area ${ca.toFixed(3)}, want pi x 4 = 12.566)`);
   const withTf = parseSvgReport(SVG(TEN, '<defs><clipPath id="c" transform="translate(1 0)"><rect x="2" y="2" width="4" height="4"/></clipPath></defs><rect width="10" height="10" fill="black" clip-path="url(#c)"/>'));
-  check((withTf.notes["clip-path (drawn unclipped)"] ?? 0) === 1 && box(withTf.drawing).x0 === 0, "a clipPath with a transform is not cut (noted)");
+  const wt = box(withTf.drawing);
+  check(near(wt.x0, 3) && near(wt.x1, 7) && near(wt.y0, 4) && near(wt.y1, 8) && (withTf.notes["clip-path (drawn unclipped)"] ?? 0) === 0, `a clipPath's transform moves its rect (x ${wt.x0} to ${wt.x1}, want 3 to 7)`);
+  // the even-odd rule: a square with a square hole is a frame; the nonzero rule fills the hole when both squares turn the same way,
+  // and cuts it out when the hole turns the other way
+  const SQ = 'M 0 0 L 10 0 L 10 10 L 0 10 Z';
+  const frame = (d: string, rule: string): number[] => fillRingAreas(parseSvgReport(SVG(TEN, `<defs><clipPath id="c"><path d="${d}"${rule}/></clipPath></defs><rect width="10" height="10" fill="black" stroke="none" clip-path="url(#c)"/>`)).drawing);
+  const eo = frame(`${SQ} M 3 3 L 7 3 L 7 7 L 3 7 Z`, ' clip-rule="evenodd"');
+  check(eo.length === 2 && near(eo[0], 16) && near(eo[1], 100), `an evenodd clip with a hole cuts a rect to a frame (areas ${eo.map((a) => a.toFixed(2)).join(", ")}, want 16 and 100)`);
+  const nzSame = frame(`${SQ} M 3 3 L 7 3 L 7 7 L 3 7 Z`, "");
+  check(nzSame.length === 1 && near(nzSame[0], 100), `a nonzero clip whose hole turns the same way fills it (areas ${nzSame.map((a) => a.toFixed(2)).join(", ")}, want 100)`);
+  const nzOpp = frame(`${SQ} M 3 3 L 3 7 L 7 7 L 7 3 Z`, "");
+  check(nzOpp.length === 2 && near(nzOpp[0], 16) && near(nzOpp[1], 100), `a nonzero clip whose hole turns the other way is a frame (areas ${nzOpp.map((a) => a.toFixed(2)).join(", ")}, want 16 and 100)`);
+  // two children are unioned: two disjoint 4 by 10 rects are 80 square units of a 10 by 10 rect
+  const two = parseSvgReport(SVG(TEN, '<defs><clipPath id="c"><rect width="4" height="10"/><rect x="6" width="4" height="10"/></clipPath></defs><rect width="10" height="10" fill="black" stroke="none" clip-path="url(#c)"/>'));
+  check(near(areaOf(two.drawing), 80), `two clipPath children are unioned (area ${areaOf(two.drawing).toFixed(3)}, want 80)`);
+  // a clip-path on the clipPath itself intersects its region: a whole-rect clip cut to 2 to 6 leaves a 4 by 4 box
+  const selfCp = parseSvgReport(SVG(TEN, '<defs><clipPath id="c2"><rect x="2" y="2" width="4" height="4"/></clipPath><clipPath id="c1" clip-path="url(#c2)"><rect width="10" height="10"/><circle cx="5" cy="5" r="100"/></clipPath></defs><rect width="10" height="10" fill="black" stroke="none" clip-path="url(#c1)"/>'));
+  const sb = box(selfCp.drawing);
+  check(near(areaOf(selfCp.drawing), 16) && near(sb.x0, 2) && near(sb.x1, 6), `a clip-path on the clipPath intersects its region (area ${areaOf(selfCp.drawing).toFixed(3)}, want 16)`);
+  // objectBoundingBox fractions: 0 to 0.5 of the element's box (x 2 to 8, y 2 to 8 in user units) is x 2 to 5, and y 2 to 5
+  // (drawn y flipped about 10: 5 to 8)
+  const obb = parseSvgReport(SVG(TEN, '<defs><clipPath id="c" clipPathUnits="objectBoundingBox"><rect width="0.5" height="0.5"/></clipPath></defs><rect x="2" y="2" width="6" height="6" fill="black" stroke="none" clip-path="url(#c)"/>'));
+  const ob = box(obb.drawing);
+  check(near(ob.x0, 2) && near(ob.x1, 5) && near(ob.y0, 5) && near(ob.y1, 8) && (obb.notes["clip-path (drawn unclipped)"] ?? 0) === 0, `objectBoundingBox fractions map through the element's box (x ${ob.x0} to ${ob.x1}, y ${ob.y0} to ${ob.y1}, want 2 to 5 and 5 to 8)`);
+  // an empty clip region draws nothing
+  const empty = parseSvgReport(SVG(TEN, '<defs><clipPath id="c"><circle cx="5" cy="5" r="0"/></clipPath></defs><rect width="10" height="10" fill="black" clip-path="url(#c)"/>'));
+  check(ofKind(empty.drawing, "fill").length === 0, "an empty clip region draws nothing");
+  // a stroked open line is cut to its pieces inside a circle: the line y = 5 from x 0 to 10 is inside x 3 to 7
+  const line = parseSvgReport(SVG(TEN, '<defs><clipPath id="k"><circle cx="5" cy="5" r="2"/></clipPath></defs><path d="M 0 5 L 10 5" fill="none" stroke="black" clip-path="url(#k)"/>'));
+  const lp = ofKind(line.drawing, "polyline").flatMap(pts);
+  check(ofKind(line.drawing, "polyline").length === 1 && lp.length === 2 && near(Math.min(...lp.map((p) => p.x)), 3) && near(Math.max(...lp.map((p) => p.x)), 7), `a stroked open path is cut to its piece inside the clip (x ${lp.map((p) => p.x.toFixed(3)).join(", ")}, want 3 and 7)`);
+  // a stroked ring cut by a circle: the ring (centre 5, 5, radius 3) crosses the clip's edge (centre 4, 5, radius 3.5) at two
+  // points, so its pieces are arcs inside the clip. No piece runs along the clip's edge: no segment has both its ends on
+  // the edge (a distance from the centre (4, 5) of 3.5, to 0.02 for the clip's polygon)
+  const ring = parseSvgReport(SVG(TEN, '<defs><clipPath id="k"><circle cx="4" cy="5" r="3.5"/></clipPath></defs><circle cx="5" cy="5" r="3" fill="none" stroke="black" clip-path="url(#k)"/>'));
+  const segs: [Pt, Pt][] = [];
+  for (const e of ofKind(ring.drawing, "polyline")) if (e.shape.kind === "polyline") for (let k = 0; k + 1 < e.shape.points.length; k++) segs.push([e.shape.points[k], e.shape.points[k + 1]]);
+  const onEdge = (p: Pt): boolean => Math.abs(Math.hypot(p.x - 4, p.y - 5) - 3.5) < 0.02;
+  check(segs.length > 0 && !segs.some(([p, q]) => onEdge(p) && onEdge(q)), `a stroked ring cut by a circle leaves pieces off the clip's edge (${segs.length} segments, want none with both ends on the edge)`);
+  // a clip-path on a clipPath child that names no clipPath is ignored, and a clip-path that refers back to its own clipPath
+  // is read without that link (resvg's masking/clipPath recursive and clip-path-on-children-referencing-a-non-clipPath-element)
+  const childRef = parseSvgReport(SVG(TEN, '<defs><rect id="r" width="1" height="1"/><clipPath id="c"><rect width="5" height="10" clip-path="url(#r)"/></clipPath></defs><rect width="10" height="10" fill="black" stroke="none" clip-path="url(#c)"/>'));
+  check(near(areaOf(childRef.drawing), 50) && (childRef.notes["clip-path (drawn unclipped)"] ?? 0) === 0, `a child clip-path naming no clipPath is ignored (area ${areaOf(childRef.drawing).toFixed(3)}, want 50)`);
+  const cyc = parseSvgReport(SVG(TEN, '<defs><clipPath id="c" clip-path="url(#c)"><rect width="5" height="10"/></clipPath></defs><rect width="10" height="10" fill="black" stroke="none" clip-path="url(#c)"/>'));
+  check(near(areaOf(cyc.drawing), 50), `a recursive clip-path is read without the link back (area ${areaOf(cyc.drawing).toFixed(3)}, want 50)`);
+  // a text in a clipped group stays uncut and is noted
+  const txt = parseSvgReport(SVG(TEN, '<defs><clipPath id="k"><circle cx="5" cy="5" r="2"/></clipPath></defs><g clip-path="url(#k)"><text x="1" y="5">hi</text></g>'));
+  check(ofKind(txt.drawing, "text").length === 1 && (txt.notes["text in a clip-path is not cut to it"] ?? 0) === 1, "a text in a circle clip stays uncut and is noted");
+  // a clipPath holding a text is not read: the element is drawn unclipped and noted
+  const textCp = parseSvgReport(SVG(TEN, '<defs><clipPath id="c"><text x="0" y="5">a</text></clipPath></defs><rect width="10" height="10" fill="black" clip-path="url(#c)"/>'));
+  check(areaOf(textCp.drawing) > 99.9 && (textCp.notes["clip-path (drawn unclipped)"] ?? 0) === 1, "a clipPath with a text child is drawn unclipped and noted");
 }
 {
   // an image whose bytes do not read as a picture is drawn stretched (its size is not in the header); foreignObject is skipped
