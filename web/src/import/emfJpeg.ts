@@ -1,9 +1,12 @@
-// A baseline JPEG decoder for the EMF writer, which has to put a JPEG picture in its records as pixels (a screen
-// draws a JPEG-compressed DIB only through a printer). It reads the sequential Huffman JPEGs (SOF0 and SOF1, 8 bits a
-// sample) with one, three or four components, restart intervals and Adobe's colour-transform flag. The EMF writer
-// gets RGB from decodeJpeg, which still refuses CMYK; the PDF reader gets the samples as they are from
-// decodeJpegSamples (CMYK included, with YCCK turned to CMYK). Progressive (SOF2) and arithmetic-coded files are
-// refused with a message, so a caller can count them and move on.
+// A JPEG decoder for the EMF writer, which has to put a JPEG picture in its records as pixels (a screen draws a
+// JPEG-compressed DIB only through a printer). It reads the Huffman-coded JPEGs, sequential (SOF0 and SOF1) and
+// progressive (SOF2, with every scan's spectral selection and successive approximation, as ITU T.81 Annex G and
+// libjpeg's jdphuff.c give them), 8 bits a sample, with one, three or four components, restart intervals and Adobe's
+// colour-transform flag. The coefficients of every scan are kept until the last one, then each block is transformed
+// once, so a progressive file goes through the same colour conversion as a baseline one. The EMF writer gets RGB
+// from decodeJpeg, which still refuses CMYK; the PDF reader gets the samples as they are from decodeJpegSamples
+// (CMYK included, with YCCK turned to CMYK). Arithmetic-coded, lossless and hierarchical files are refused with a
+// message, so a caller can count them and move on.
 // Chroma is upsampled by replication, not libjpeg's fancy upsampling, so a chroma edge can differ by a pixel from
 // another decoder. Nothing is written to disk.
 
@@ -54,6 +57,8 @@ interface Component {
 interface Frame {
   readonly width: number;
   readonly height: number;
+  /** true for a progressive (SOF2) frame, whose scans add to the coefficients instead of each holding whole blocks */
+  readonly progressive: boolean;
   readonly comps: Component[];
   readonly hmax: number;
   readonly vmax: number;
@@ -77,7 +82,7 @@ function buildHuffman(counts: Uint8Array, symbols: Uint8Array): Huffman {
   return { minCode, maxCode, valPtr, symbols };
 }
 
-/** Decodes a baseline JPEG into top-down RGB pixels. Throws an Error with a message for a file it cannot read, and for CMYK. */
+/** Decodes a JPEG (baseline or progressive) into top-down RGB pixels. Throws an Error with a message for a file it cannot read, and for CMYK. */
 export function decodeJpeg(bytes: Uint8Array): JpegPixels {
   const { frame, quant, adobeTransform } = readJpeg(bytes);
   if (frame.comps.length === 4) throw new Error("only one- and three-component JPEGs are read (this one has a different component count)");
@@ -88,14 +93,14 @@ export function decodeJpeg(bytes: Uint8Array): JpegPixels {
   return { width: frame.width, height: frame.height, rgb };
 }
 
-/** Decodes a baseline JPEG to its samples: gray, RGB or CMYK (see JpegSamples). Throws an Error with a message for a file it cannot read. */
+/** Decodes a JPEG (baseline or progressive) to its samples: gray, RGB or CMYK (see JpegSamples). Throws an Error with a message for a file it cannot read. */
 export function decodeJpegSamples(bytes: Uint8Array): JpegSamples {
   const { frame, quant, adobeTransform } = readJpeg(bytes);
   const comps = frame.comps.length as 1 | 3 | 4;
   return { width: frame.width, height: frame.height, comps, samples: toSamples(frame, quant, adobeTransform) };
 }
 
-/** Reads a baseline JPEG's markers and entropy-coded data into its frame and tables. Throws an Error with a message for a file it cannot read. */
+/** Reads a JPEG's markers and entropy-coded data (every scan, for a progressive one) into its frame and tables. Throws an Error with a message for a file it cannot read. */
 function readJpeg(bytes: Uint8Array): { frame: Frame; quant: Int32Array[]; adobeTransform: number } {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new Error("it isn't a JPEG");
   const quant: Int32Array[] = [];
@@ -153,7 +158,8 @@ function readJpeg(bytes: Uint8Array): { frame: Frame; quant: Int32Array[]; adobe
         break;
       }
       case 0xc0:
-      case 0xc1: {
+      case 0xc1:
+      case 0xc2: {
         if (bytes[seg] !== 8) throw new Error("only 8-bit JPEG samples are read");
         const height = u16(seg + 1);
         const width = u16(seg + 3);
@@ -173,10 +179,9 @@ function readJpeg(bytes: Uint8Array): { frame: Frame; quant: Int32Array[]; adobe
           const blocksPerColumn = mcusY * c.v;
           return { ...c, dc: null, ac: null, coef: new Int16Array(blocksPerLine * blocksPerColumn * 64), blocksPerLine, blocksPerColumn, pred: 0 };
         });
-        frame = { width, height, comps, hmax, vmax };
+        frame = { width, height, progressive: marker === 0xc2, comps, hmax, vmax };
         break;
       }
-      case 0xc2:
       case 0xc3:
       case 0xc5:
       case 0xc6:
@@ -187,7 +192,7 @@ function readJpeg(bytes: Uint8Array): { frame: Frame; quant: Int32Array[]; adobe
       case 0xcd:
       case 0xce:
       case 0xcf:
-        throw new Error("only baseline JPEGs are read (this one is progressive, lossless or arithmetic coded)");
+        throw new Error("only baseline and progressive JPEGs are read (this one is lossless, hierarchical or arithmetic coded)");
       case 0xdd:
         restartInterval = u16(seg);
         break;
@@ -208,7 +213,22 @@ function readJpeg(bytes: Uint8Array): { frame: Frame; quant: Int32Array[]; adobe
           comp.ac = acTables[tables & 15] ?? null;
           scan.push(comp);
         }
-        p = decodeScan(bytes, end, scan, frame, restartInterval);
+        // a baseline scan covers every coefficient; a progressive one names its spectral band and bit position
+        let ss = 0;
+        let se = 63;
+        let ah = 0;
+        let al = 0;
+        if (frame.progressive) {
+          ss = bytes[seg + 1 + 2 * ns];
+          se = bytes[seg + 2 + 2 * ns];
+          ah = bytes[seg + 3 + 2 * ns] >> 4;
+          al = bytes[seg + 3 + 2 * ns] & 15;
+          // the DC band is coded alone (and in one scan), an AC band is one component's, and no band passes 63
+          if (se > 63 || ss > se || (ss === 0 && se !== 0) || (ss > 0 && scan.length !== 1) || ah > 13 || al > 13) {
+            throw new Error("a progressive JPEG scan has a spectral band or bit position it can't use");
+          }
+        }
+        p = decodeScan(bytes, end, scan, frame, restartInterval, ss, se, ah, al);
         continue;
       }
       default:
@@ -220,12 +240,19 @@ function readJpeg(bytes: Uint8Array): { frame: Frame; quant: Int32Array[]; adobe
   return { frame, quant, adobeTransform };
 }
 
-/** Reads the entropy-coded data of one scan into its components' coefficients; returns the offset of the next marker. */
-function decodeScan(bytes: Uint8Array, start: number, scan: Component[], frame: Frame, restartInterval: number): number {
+/**
+ * Reads the entropy-coded data of one scan into its components' coefficients; returns the offset of the next marker.
+ * A baseline scan (ss 0, se 63, no bit position) writes whole blocks. A progressive scan adds one band (ss to se) at
+ * one bit position: a first scan (ah 0) writes the band's coefficients shifted left by al, a refinement scan (ah > 0)
+ * adds the next bit to coefficients already there, as libjpeg's jdphuff.c does.
+ */
+function decodeScan(bytes: Uint8Array, start: number, scan: Component[], frame: Frame, restartInterval: number, ss: number, se: number, ah: number, al: number): number {
   let pos = start;
   let buf = 0;
   let bits = 0;
   let atMarker = false;
+  // progressive AC scans: the blocks still to come that have no coefficients left in this band (an end-of-band run)
+  let eobrun = 0;
   const readBit = (): number => {
     if (bits === 0) {
       let byte = 0;
@@ -260,7 +287,7 @@ function decodeScan(bytes: Uint8Array, start: number, scan: Component[], frame: 
     }
     throw new Error("a Huffman code in the JPEG is not in its table");
   };
-  const block = (c: Component, base: number): void => {
+  const baselineBlock = (c: Component, base: number): void => {
     const t = symbol(c.dc);
     c.pred += t ? extend(receive(t), t) : 0;
     c.coef[base] = c.pred;
@@ -279,6 +306,92 @@ function decodeScan(bytes: Uint8Array, start: number, scan: Component[], frame: 
       k++;
     }
   };
+  // A first DC scan: the difference from the predictor, shifted left by al (the bit position it starts at).
+  const dcFirst = (c: Component, base: number): void => {
+    const t = symbol(c.dc);
+    c.pred += t ? extend(receive(t), t) : 0;
+    c.coef[base] = c.pred << al;
+  };
+  // A DC refinement scan: one more bit of the DC coefficient, at position al.
+  const dcRefine = (c: Component, base: number): void => {
+    if (readBit()) c.coef[base] |= 1 << al;
+  };
+  // A first AC scan over the band ss to se. An end-of-band symbol (EOBn) ends this block and, with its run of
+  // following blocks, the blocks after it are left out of the band (eobrun counts them).
+  const acFirst = (c: Component, base: number): void => {
+    if (eobrun > 0) {
+      eobrun--;
+      return;
+    }
+    for (let k = ss; k <= se; k++) {
+      const rs = symbol(c.ac);
+      const r = rs >> 4;
+      const s = rs & 15;
+      if (s) {
+        k += r;
+        if (k > se) break;
+        c.coef[base + ZIGZAG[k]] = extend(receive(s), s) << al;
+      } else {
+        // a run of sixteen zero coefficients (ZRL) is 15 here and the loop's own step makes it sixteen
+        if (r === 15) {
+          k += 15;
+          continue;
+        }
+        eobrun = (1 << r) - 1;
+        if (r) eobrun += receive(r);
+        break;
+      }
+    }
+  };
+  // An AC refinement scan, as jdphuff.c's decode_mcu_AC_refine: coefficients already nonzero get the next bit
+  // (moved away from zero by 1 << al), and each newly nonzero coefficient is +1 or -1 at that bit, placed after the
+  // count of zero coefficients the symbol gives. An end-of-band run refines the nonzero coefficients left in the band.
+  const acRefine = (c: Component, base: number): void => {
+    const p1 = 1 << al;
+    const m1 = -1 << al;
+    let k = ss;
+    if (eobrun === 0) {
+      for (; k <= se; k++) {
+        const rs = symbol(c.ac);
+        let r = rs >> 4;
+        const s = rs & 15;
+        let value = 0;
+        if (s) {
+          value = readBit() ? p1 : m1;
+        } else if (r !== 15) {
+          eobrun = 1 << r;
+          if (r) eobrun += receive(r);
+          break;
+        }
+        do {
+          const idx = base + ZIGZAG[k];
+          const cur = c.coef[idx];
+          if (cur !== 0) {
+            if (readBit() && (cur & p1) === 0) c.coef[idx] = cur >= 0 ? cur + p1 : cur + m1;
+          } else if (--r < 0) break;
+          k++;
+        } while (k <= se);
+        if (value && k <= se) c.coef[base + ZIGZAG[k]] = value;
+      }
+    }
+    if (eobrun > 0) {
+      for (; k <= se; k++) {
+        const idx = base + ZIGZAG[k];
+        const cur = c.coef[idx];
+        if (cur !== 0 && readBit() && (cur & p1) === 0) c.coef[idx] = cur >= 0 ? cur + p1 : cur + m1;
+      }
+      eobrun--;
+    }
+  };
+  const block = !frame.progressive
+    ? baselineBlock
+    : ss === 0
+      ? ah === 0
+        ? dcFirst
+        : dcRefine
+      : ah === 0
+        ? acFirst
+        : acRefine;
   const { width, height, hmax, vmax } = frame;
   // a scan of one component walks that component's own blocks (its share of the image); an interleaved scan walks the MCUs
   const single = scan.length === 1 ? scan[0] : null;
@@ -287,9 +400,10 @@ function decodeScan(bytes: Uint8Array, start: number, scan: Component[], frame: 
   for (const c of scan) c.pred = 0;
   for (let m = 0; m < cols * rows; m++) {
     if (restartInterval && m > 0 && m % restartInterval === 0) {
-      // a restart: the bits left over are dropped, the predictors reset, and the marker (RST0 to RST7) is passed
+      // a restart: the bits left over are dropped, the predictors and any end-of-band run reset, and the marker (RST0 to RST7) is passed
       bits = 0;
       atMarker = false;
+      eobrun = 0;
       while (pos + 1 < bytes.length && !(bytes[pos] === 0xff && bytes[pos + 1] >= 0xd0 && bytes[pos + 1] <= 0xd7)) pos++;
       pos += 2;
       for (const c of scan) c.pred = 0;

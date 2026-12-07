@@ -91,8 +91,14 @@ function page(content: string): DrawnPage {
   check(!!gpx && gpx.width === 16 && gpx.height === 8, `the picture reads back at its 16 by 8 pixels (${gpx?.width} by ${gpx?.height})`);
   check(close(pixel(0, 0), [254, 0, 0]) && close(pixel(15, 0), [0, 255, 1]) && close(pixel(0, 7), [0, 0, 254]) && close(pixel(15, 7), [255, 255, 255]), `its four quadrants are red, green, blue and white (got ${pixel(0, 0)} ${pixel(15, 0)} ${pixel(0, 7)} ${pixel(15, 7)})`);
   const progressive = Uint8Array.from(Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/2wBDAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wgARCAAIABADASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAAAAkK/8QAFQEBAQAAAAAAAAAAAAAAAAAABQf/2gAMAwEAAhADEAAAAZo6WC/k/wD/xAAWEAEBAQAAAAAAAAAAAAAAAAAAFhf/2gAIAQEAAQUCqmQP/8QAIhEAAAUBCQAAAAAAAAAAAAAABAUUFRYTAwYHCBcjJDQ2/9oACAEDAQE/AcTTozzKMmtYmaQtyjWyHu42yNA8+TsiJYsYirvqk6Xi0K4mt//EACMRAAADBgcAAAAAAAAAAAAAAAYSFAIECBMVFgMHFyImMzT/2gAIAQIBAT8Bi/hcyKBunltganVG7VnJhg9zklsp/eIHqXLVY/UQ595isF//xAAaEAABBQEAAAAAAAAAAAAAAAAANDakpeTl/9oACAEBAAY/AkErOOGp6Z//xAAUEAEAAAAAAAAAAAAAAAAAAAAQ/9oACAEBAAE/ISU//9oADAMBAAIAAwAAABAH/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPxBhMVz2H//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQIBAT8QENaoN5//xAAUEAEAAAAAAAAAAAAAAAAAAAAQ/9oACAEBAAE/EAK//9k=", "base64"));
-  const refused = pageEmf({ ...drawnJpeg, pictures: new Map([["Im1", progressive]]) }, "progressive");
-  check(refused.imagesLeftOut === 1, `a progressive JPEG is left out and counted (${refused.imagesLeftOut})`);
+  const written2 = pageEmf({ ...drawnJpeg, pictures: new Map([["Im1", progressive]]) }, "progressive");
+  const got2 = readEmf(written2.bytes).pictures[0];
+  const gpx2 = got2 ? decodePng(got2.bytes) : null;
+  check(written2.imagesLeftOut === 0 && !!gpx2 && gpx2.width === 16 && gpx2.height === 8, `a progressive JPEG is written as its 16 by 8 pixels (left out ${written2.imagesLeftOut}, ${gpx2?.width} by ${gpx2?.height})`);
+  // an arithmetic-coded frame (SOF9) is still one Rodeo doesn't decode: left out and counted
+  const arithmetic = Uint8Array.from([0xff, 0xd8, 0xff, 0xc9, 0, 0x0b, 8, 0, 8, 0, 8, 1, 1, 0x11, 0, 0xff, 0xd9]);
+  const refused = pageEmf({ ...drawnJpeg, pictures: new Map([["Im1", arithmetic]]) }, "arithmetic");
+  check(refused.imagesLeftOut === 1, `an arithmetic-coded JPEG is left out and counted (${refused.imagesLeftOut})`);
 }
 
 if (failures > 0) {
