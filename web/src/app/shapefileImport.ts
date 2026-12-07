@@ -110,6 +110,8 @@ export async function importShapefiles(files: readonly File[], scene: Scene, vie
       } else bytes.set(f.name, data);
     }
     sets = [...geoSets, ...(bytes.size ? readShapefiles(bytes) : [])];
+    // what the shapefile reader found amiss (an index that disagrees, records it left out)
+    for (const set of sets) notes.push(...(set.notes ?? []));
   } catch (err) {
     toast(`Could not read the file: ${errorMessage(err)}`);
     return;
@@ -274,10 +276,33 @@ export async function importShapefiles(files: readonly File[], scene: Scene, vie
         const groups = s.groupEach(several.map((sp) => added.slice(sp.from, sp.to)));
         const grouped = new Map(several.map((sp, k) => [sp, groups[k]]));
         const ids = spans.map((sp) => grouped.get(sp) ?? added[sp.from]);
+        const rows = spans.map((sp) => sp.row);
+        // a MultiPatch feature (its triangles, in the file's units, z too) is a mesh, at its heights in the units its x and y are in
+        const patches = (set.patches ?? []).filter((p) => p.faces.length > 0);
+        if (patches.length) {
+          const zMm = (set.crs ? (set.crs.geographic ? 1 : set.crs.metresPerUnit) : UNITS[choice.unit].metres || 1) * 1000;
+          const parts = patches.map((p) =>
+            p.faces.map((f) => {
+              const out: number[] = [];
+              for (let k = 0; k + 2 < f.length; k += 3) {
+                const at = world({ x: f[k], y: f[k + 1] });
+                out.push(at.x, at.y, f[k + 2] * zMm);
+              }
+              return out;
+            }),
+          );
+          const meshes = s.addMeshes(layerId, parts, classIndex, drawAttrs);
+          patches.forEach((p, k) => {
+            if (!meshes[k]) return;
+            ids.push(meshes[k]);
+            rows.push(p.feature);
+          });
+          empty -= patches.filter((p) => !set.features[p.feature]).length;
+        }
         if (format !== null && ids.length) {
           s.attachRecord(ids, format);
           const values = ids.map((id, k) => {
-            const row = set.rows[spans[k].row] ?? [];
+            const row = set.rows[rows[k]] ?? [];
             const fields: Record<string, RecordValue> = {};
             set.fields.forEach((f, j) => {
               const value = fieldValue(kinds[j], row[j] ?? null);
@@ -310,7 +335,7 @@ export async function importShapefiles(files: readonly File[], scene: Scene, vie
     `Imported ${n.toLocaleString()} ${n === 1 ? "feature" : "features"} from ${sources.length === 1 ? sources[0].name : made.length === 1 ? made[0].file : `${made.length} files`}`,
     recs ? `with ${recs === made.length ? "their" : `${recs} sets'`} attributes as records` : "",
     empty ? `${empty} empty left out` : "",
-    skipped ? `${skipped} MultiPatch ${skipped === 1 ? "feature" : "features"} not read` : "",
+    skipped ? `${skipped} ${skipped === 1 ? "feature" : "features"} of a kind not read` : "",
     ...[...new Set(notes)].slice(0, 3),
   ].filter(Boolean);
   toast(`${parts.join("; ")}.`, "info");

@@ -565,13 +565,14 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 - points as loci
 - lines as open polygons
 - polygons as filled outlines with their holes
+- MultiPatch features (3D surfaces) as meshes
 - a feature of several parts grouped.
 
 The `.dbf` attributes can be attached as a record format named `<name> Data` (text, number, on/off and date fields).
 
 Units come from the `.prj`, or are asked for without one. Data more than 10 km from the origin is centred. Longitude and latitude are projected equirectangular about the data's centre, as no other projection is read and the drawing keeps no georeference.
 
-**Limits:** MultiPatch features are counted and left out.
+**Limits:** points, lines and polygons with heights (Z shapes) come in flat; a measure (M) all of a shape's points share comes in as a field named `M`.
 
 Dropping a `.shp` with its other files, or a zip of them, imports it the same way.
 
@@ -583,12 +584,12 @@ The same import reads GeoJSON (`.geojson`, `.json`) and Google Earth's KML and K
 
 ### Export Shapefile…
 
-**Export Shapefile…** writes the other way: the selection, the active layer or the visible design layers as a zip of polygon, line and point shapefiles, in metres, feet or millimetres.
+**Export Shapefile…** writes the other way: the selection, the active layer or the visible design layers as a zip of polygon, line and point shapefiles, in metres, feet or millimetres. A drawing placed on the earth in UTM or Web Mercator (Pseudo-Mercator) can also go out in that system's eastings and northings, with a `.prj` naming it.
 
 - Each top-level object is a feature: a group of one kind as one, mixed groups by part, arcs and circles as segments.
 - The shapefiles have Layer and Class columns and, optionally, a record format's fields.
 
-**Limits:** no `.prj` is written, and text, images, symbols, plug-in objects, walls and 3D objects are left out and counted.
+**Limits:** no `.prj` is written in metres, feet or millimetres, and text, images, symbols, plug-in objects, walls and 3D objects are left out and counted.
 
 ## Worksheets and databases
 

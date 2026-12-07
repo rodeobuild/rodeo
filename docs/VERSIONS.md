@@ -464,11 +464,11 @@ Checked without the program by: gdtf.xsd (github.com/mvrdevelopment/tools) valid
 
 ### ESRI Shapefile (.shp)
 
-Checked without the program by: GDAL's ogrinfo.
+Checked without the program by: pyshp (MIT) reads a written set back, its record counts and bounds; GDAL's ogrinfo does the same where it runs.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Shapefile |  | 1998 | ✅ | 🟡 | `shp` (default) | the format has one version |
+| Shapefile |  | 1998 | ✅ | 🟡 | `shp` (default) | the format has one version; Z, M and MultiPatch shapes are read (MultiPatch as meshes, Z shapes flat), and an export georeferenced in UTM or Pseudo-Mercator writes its .prj |
 
 ### GeoJSON (.geojson)
 

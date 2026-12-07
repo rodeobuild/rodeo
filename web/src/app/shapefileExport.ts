@@ -5,16 +5,18 @@
 // record format (its own, or its group's) as attributes. Each object on a layer is a feature, a
 // group of shapes of one kind one multipart feature (a polygon Import Shapefile brought in with
 // holes goes back out as one). Coordinates are measured from the internal
-// origin in the units chosen; no .prj is written, as Rodeo doesn't keep a georeferenced coordinate
-// system. Text, images, symbols, plug-in objects, walls and 3D objects are left out, and counted.
+// origin in the units chosen, or, for a drawing georeferenced in UTM or Pseudo-Mercator, as that
+// system's eastings and northings with a .prj naming it. Text, images, symbols, plug-in objects, walls and 3D objects are left out, and counted.
 
 import type { FieldKind, ObjectInfo, Pt, RecordValue, Shape } from "../core/index.ts";
-import { shapefileSet, type DbfColumn } from "../export/shapefile.ts";
+import { projectionFile, shapefileSet, type DbfColumn } from "../export/shapefile.ts";
 import { arcPoint } from "../export/svg.ts";
 import { zipFiles } from "../export/zip.ts";
 import type { DbfValue, ShapeGeometry } from "../import/shapefile.ts";
 import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";
+import { documentGeoref } from "./georef.ts";
+import { eastNorth, systemName, utmZone, type Georef } from "./geoShapes.ts";
 import { pointInPolygon } from "./geom.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";
@@ -38,7 +40,7 @@ const UNITS: readonly { readonly label: string; readonly mm: number }[] = [
 /** points per full turn of a circle or ellipse */
 const TURN_STEPS = 72;
 
-let lastUnit = 0;
+let lastUnit: number | "geo" = 0;
 
 /** A shape as a shapefile feature, in millimetres; null for one a shapefile can't hold. */
 export function featureOf(s: Shape): ShapeGeometry | null {
@@ -70,10 +72,21 @@ export function featureOf(s: Shape): ShapeGeometry | null {
 
 /** The geometry scaled from millimetres to the unit. */
 function scaled(g: ShapeGeometry, mm: number): ShapeGeometry {
-  const f = (p: Pt): Pt => ({ x: p.x / mm, y: p.y / mm });
+  return mapped(g, (p) => ({ x: p.x / mm, y: p.y / mm }));
+}
+
+/** A geometry with every point put through `f`. */
+function mapped(g: ShapeGeometry, f: (p: Pt) => Pt): ShapeGeometry {
   if (g.kind === "point") return { kind: "point", points: g.points.map(f) };
   if (g.kind === "line") return { kind: "line", parts: g.parts.map((p) => p.map(f)) };
   return { kind: "polygon", polygons: g.polygons.map((p) => ({ outer: p.outer.map(f), holes: p.holes.map((r) => r.map(f)) })) };
+}
+
+/** The EPSG code of the drawing's georeference when a .prj can name it (UTM on WGS 84, or Pseudo-Mercator); null for a local system. */
+function epsgOf(g: Georef): number | null {
+  if (g.system === "pseudo-mercator") return 3857;
+  if (g.system === "utm") return ((g.south ?? g.lat < 0) ? 32700 : 32600) + (g.zone ?? utmZone(g.lon));
+  return null;
 }
 
 /** The DBF column a record field becomes. */
@@ -197,7 +210,12 @@ export async function exportShapefileDialog(): Promise<void> {
   const record = select("Attributes");
   const unit = select("Units");
   UNITS.forEach((u, i) => unit.append(h("option", { value: String(i), text: u.label })));
-  unit.value = String(lastUnit);
+  // a drawing placed on the earth in UTM or Pseudo-Mercator can go out in that system's metres, with a .prj naming it
+  const georef = documentGeoref();
+  const epsg = georef ? epsgOf(georef) : null;
+  const prj = epsg !== null ? projectionFile(epsg) : null;
+  if (georef && prj) unit.append(h("option", { value: "geo", text: `${systemName(georef)}, with a .prj` }));
+  unit.value = lastUnit === "geo" && prj ? "geo" : String(typeof lastUnit === "number" ? lastUnit : 0);
   const counts = h("p", { cls: "muted" });
   const layerName = new Map(doc.layers().map((l) => [l.id, l.name]));
   let first = true;
@@ -229,7 +247,7 @@ export async function exportShapefileDialog(): Promise<void> {
   refresh();
   const field = (label: string, input: HTMLElement): HTMLElement =>
     h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: label }), input);
-  const v = await showDialog<{ picked: Picked; format: number | null; unit: number }>({
+  const v = await showDialog<{ picked: Picked; format: number | null; unit: number | "geo" }>({
     title: "Export Shapefile",
     okLabel: "Export",
     body: [
@@ -237,12 +255,13 @@ export async function exportShapefileDialog(): Promise<void> {
       field("Attributes", record),
       field("Units", unit),
       counts,
-      h("p", { cls: "muted", text: "Coordinates are measured from the internal origin. No .prj is written: Rodeo doesn't keep the drawing's coordinate system." }),
+      // with a georeference the units list says it; without, the coordinates are the drawing's own
+      ...(prj ? [] : [h("p", { cls: "muted", text: "Coordinates are measured from the internal origin." })]),
     ],
     check: () => {
       const picked = pick(scope.value as Scope);
       if (!picked.features.length) return { error: "Nothing here can go into a shapefile: choose objects with lines, polygons, circles or loci.", focus: scope };
-      return { value: { picked, format: record.value === "" ? null : Number(record.value), unit: Number(unit.value) } };
+      return { value: { picked, format: record.value === "" ? null : Number(record.value), unit: unit.value === "geo" ? "geo" : Number(unit.value) } };
     },
   });
   if (!v) return;
@@ -255,7 +274,7 @@ export async function exportShapefileDialog(): Promise<void> {
   ];
   const groups = new Map<ShapeGeometry["kind"], { geometry: ShapeGeometry[]; rows: DbfValue[][] }>();
   for (const { geometry, o, chain } of v.picked.features) {
-    const g = scaled(geometry, UNITS[v.unit].mm);
+    const g = v.unit === "geo" && georef ? mapped(geometry, (p) => eastNorth(georef, p)) : scaled(geometry, UNITS[v.unit === "geo" ? 0 : v.unit].mm);
     const set = groups.get(g.kind) ?? { geometry: [], rows: [] };
     let values: Map<string, RecordValue> | null = null;
     if (v.format !== null) {
@@ -278,6 +297,7 @@ export async function exportShapefileDialog(): Promise<void> {
     const stem = groups.size > 1 ? `${base}_${plural[kind]}` : base;
     const out = shapefileSet(kind, set.geometry, columns, set.rows);
     files.push([`${stem}.shp`, out.shp], [`${stem}.shx`, out.shx], [`${stem}.dbf`, out.dbf], [`${stem}.cpg`, out.cpg]);
+    if (v.unit === "geo" && prj) files.push([`${stem}.prj`, new TextEncoder().encode(prj)]);
   }
   downloadBlob(`${base}.zip`, new Blob([zipFiles(files) as BlobPart], { type: "application/zip" }));
   const n = v.picked.features.length;

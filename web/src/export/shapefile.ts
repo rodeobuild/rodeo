@@ -1,11 +1,12 @@
 // Shapefiles written (File > Export > Export Shapefile…): one geometry kind a set, as the format
 // holds — points (or multipoints when a feature has several), polylines or polygons — with its
 // index (.shx), its attribute table (.dbf, UTF-8, which the .cpg says) and no projection (.prj),
-// since Rodeo doesn't know the drawing's coordinate system. Polygon outlines run clockwise and
-// holes anticlockwise, rings closed, as the format asks.
+// since the set's coordinate system is the drawing's, which the export names where it can (projectionFile). Polygon outlines run clockwise and
+// holes anticlockwise, rings closed, as the format asks. When a vertex has a height (its `z`), the
+// set is written as the Z type of its kind (PointZ, PolyLineZ, PolygonZ and so on) with the heights
+// and the header's Z range; the M values the Z types carry are NoData, the header's M range is zero.
 
-import type { Pt } from "../core/index.ts";
-import type { DbfValue, ShapeGeometry } from "../import/shapefile.ts";
+import type { DbfValue, Pt3, ShapeGeometry } from "../import/shapefile.ts";
 
 export interface DbfColumn {
   name: string;
@@ -21,14 +22,14 @@ export interface ShapefileSet {
 }
 
 /** Twice the ring's signed area, positive anticlockwise. */
-function area2(ring: readonly Pt[]): number {
+function area2(ring: readonly Pt3[]): number {
   let a = 0;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j].x - ring[i].x) * (ring[j].y + ring[i].y);
   return a;
 }
 
 /** The ring closed, running clockwise (an outline) or anticlockwise (a hole). */
-function ringOf(points: readonly Pt[], clockwise: boolean): Pt[] {
+function ringOf(points: readonly Pt3[], clockwise: boolean): Pt3[] {
   const r = area2(points) < 0 === clockwise ? [...points] : [...points].reverse();
   const a = r[0];
   const b = r[r.length - 1];
@@ -37,10 +38,29 @@ function ringOf(points: readonly Pt[], clockwise: boolean): Pt[] {
 }
 
 /** A feature's parts as the file stores them: its points, or its rings and lines. */
-function partsOf(g: ShapeGeometry): Pt[][] {
+function partsOf(g: ShapeGeometry): Pt3[][] {
   if (g.kind === "point") return [g.points];
   if (g.kind === "line") return g.parts;
   return g.polygons.flatMap((p) => [ringOf(p.outer, true), ...p.holes.map((h) => ringOf(h, false))]);
+}
+
+/**
+ * The .prj text for an EPSG code the drawing's georeference can name: WGS 84 / UTM (32601 to 32660
+ * north, 32701 to 32760 south) and WGS 84 / Pseudo-Mercator (3857), in the OGC well-known text with
+ * the authority codes. Null for any other code, when no .prj should be written.
+ */
+export function projectionFile(epsg: number): string | null {
+  const geographic = 'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4326"]]';
+  const metre = 'UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Easting",EAST],AXIS["Northing",NORTH]';
+  if (epsg === 3857) {
+    return `PROJCS["WGS 84 / Pseudo-Mercator",${geographic},PROJECTION["Mercator_1SP"],PARAMETER["central_meridian",0],PARAMETER["scale_factor",1],PARAMETER["false_easting",0],PARAMETER["false_northing",0],${metre},EXTENSION["PROJ4","+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs"],AUTHORITY["EPSG","3857"]]`;
+  }
+  const south = epsg >= 32701 && epsg <= 32760;
+  if (!((epsg >= 32601 && epsg <= 32660) || south)) return null;
+  const zone = south ? epsg - 32700 : epsg - 32600;
+  // a zone's central meridian: 6 degrees a zone, zone 1 centred on -177
+  const meridian = zone * 6 - 183;
+  return `PROJCS["WGS 84 / UTM zone ${zone}${south ? "S" : "N"}",${geographic},PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",${meridian}],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",${south ? 10000000 : 0}],${metre},AUTHORITY["EPSG","${epsg}"]]`;
 }
 
 /** The DBF field names: letters, digits and _, at most 10, unique (a number added where two meet). */
@@ -126,34 +146,55 @@ export function dbfTable(columns: readonly DbfColumn[], rows: readonly DbfValue[
   return out;
 }
 
-/** The shape type a set of features is written as. */
-function shapeType(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[]): number {
-  if (kind === "line") return 3;
-  if (kind === "polygon") return 5;
-  return features.every((f) => !f || (f.kind === "point" && f.points.length === 1)) ? 1 : 8;
+/** Whether a set's vertices carry heights: then the set is written as its Z type. */
+function hasHeights(features: readonly (ShapeGeometry | null)[]): boolean {
+  return features.some((f) => f && partsOf(f).some((p) => p.some((q) => typeof q.z === "number")));
 }
+
+/** The shape type a set of features is written as: its Z type when the vertices have heights. */
+function shapeType(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[]): number {
+  const z = hasHeights(features);
+  if (kind === "line") return z ? 13 : 3;
+  if (kind === "polygon") return z ? 15 : 5;
+  const single = features.every((f) => !f || (f.kind === "point" && f.points.length === 1));
+  if (single) return z ? 11 : 1;
+  return z ? 18 : 8;
+}
+
+/** NoData for the M values a Z type carries (below -10^38, as the format says). */
+const NO_M = -1e39;
 
 /**
  * The .shp and .shx of features of one kind (null features written as null shapes), and the
- * .dbf of their rows.
+ * .dbf of their rows. A vertex without a height, in a set that has some, is written at height 0.
  */
 export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[], columns: readonly DbfColumn[], rows: readonly DbfValue[][]): ShapefileSet {
   const type = shapeType(kind, features);
+  const z = type === 11 || type === 13 || type === 15 || type === 18;
+  const heightOf = (p: Pt3): number => (typeof p.z === "number" && Number.isFinite(p.z) ? p.z : 0);
   const contents: Uint8Array[] = features.map((f) => {
     if (!f) return new Uint8Array(4);
-    if (type === 1) {
-      const c = new Uint8Array(20);
+    if (type === 1 || type === 11) {
+      // a PointZ carries its Z and its M (NoData)
+      const c = new Uint8Array(type === 11 ? 36 : 20);
       const v = new DataView(c.buffer);
-      v.setInt32(0, 1, true);
-      v.setFloat64(4, (f as { points: Pt[] }).points[0].x, true);
-      v.setFloat64(12, (f as { points: Pt[] }).points[0].y, true);
+      v.setInt32(0, type, true);
+      const p = (f as { points: Pt3[] }).points[0];
+      v.setFloat64(4, p.x, true);
+      v.setFloat64(12, p.y, true);
+      if (type === 11) {
+        v.setFloat64(20, heightOf(p), true);
+        v.setFloat64(28, NO_M, true);
+      }
       return c;
     }
     const parts = partsOf(f).filter((p) => p.length > 0);
     const pts = parts.flat();
     const box = boxOf(pts);
-    const multipoint = type === 8;
-    const c = new Uint8Array(multipoint ? 40 + pts.length * 16 : 44 + parts.length * 4 + pts.length * 16);
+    const multipoint = type === 8 || type === 18;
+    // a Z type's record holds Z (a range, then a value a vertex) and M (the same, all NoData) after its points
+    const tail = z ? 2 * (16 + 8 * pts.length) : 0;
+    const c = new Uint8Array((multipoint ? 40 + pts.length * 16 : 44 + parts.length * 4 + pts.length * 16) + tail);
     const v = new DataView(c.buffer);
     v.setInt32(0, type, true);
     [box.x0, box.y0, box.x1, box.y1].forEach((n, i) => v.setFloat64(4 + i * 8, n, true));
@@ -176,10 +217,22 @@ export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (Sh
       v.setFloat64(at + 8, p.y, true);
       at += 16;
     }
+    if (z) {
+      const zs = pts.map(heightOf);
+      v.setFloat64(at, Math.min(...zs), true);
+      v.setFloat64(at + 8, Math.max(...zs), true);
+      zs.forEach((h, i) => v.setFloat64(at + 16 + 8 * i, h, true));
+      at += 16 + 8 * pts.length;
+      v.setFloat64(at, NO_M, true);
+      v.setFloat64(at + 8, NO_M, true);
+      for (let i = 0; i < pts.length; i++) v.setFloat64(at + 16 + 8 * i, NO_M, true);
+    }
     return c;
   });
   const all = features.flatMap((f) => (f ? partsOf(f).flat() : []));
   const box = all.length ? boxOf(all) : { x0: 0, y0: 0, x1: 0, y1: 0 };
+  const zs = all.map(heightOf);
+  const zRange = all.length ? [Math.min(...zs), Math.max(...zs)] : [0, 0];
   const header = (length: number): Uint8Array => {
     const h = new Uint8Array(100);
     const v = new DataView(h.buffer);
@@ -188,6 +241,11 @@ export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (Sh
     v.setInt32(28, 1000, true);
     v.setInt32(32, type, true);
     [box.x0, box.y0, box.x1, box.y1].forEach((n, i) => v.setFloat64(36 + i * 8, n, true));
+    if (z) {
+      // the Z range; the M range is zero, as the M values are NoData
+      v.setFloat64(68, zRange[0], true);
+      v.setFloat64(76, zRange[1], true);
+    }
     return h;
   };
   const shpLength = 100 + contents.reduce((n, c) => n + 8 + c.length, 0);
@@ -209,7 +267,7 @@ export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (Sh
   return { shp, shx, dbf: dbfTable(columns, rows), cpg: utf8.encode("UTF-8") };
 }
 
-function boxOf(pts: readonly Pt[]): { x0: number; y0: number; x1: number; y1: number } {
+function boxOf(pts: readonly Pt3[]): { x0: number; y0: number; x1: number; y1: number } {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;

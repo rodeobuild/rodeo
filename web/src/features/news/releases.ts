@@ -80,6 +80,7 @@ export const RELEASES: readonly Release[] = [
 - VRML and X3D files bring their line and point sets, prototypes, textures and Inline scenes (pick or drop the files with the scene), and VRML 1.0 scenes keep their clockwise faces the right way out.
 - IGES files bring their own lines, arcs, splines, points and notes beside their solids, each on a class for its level, and a file of curves alone opens, where before it was refused.
 - Compressed LAZ and COPC point clouds open, as LAS files do.
+- Shapefiles bring MultiPatch 3D surfaces as meshes, read heights, measures, Visual FoxPro fields and memo files, and keep going past a damaged record; Export Shapefile writes eastings and northings with a .prj for a drawing placed in UTM or Web Mercator.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.
