@@ -139,7 +139,7 @@ ${NS("1.2")}
 </CoordGeom></Alignment></Alignments></LandXML>`);
 const spiralShape = shapesOf(spiral)?.[0]?.shape;
 check(spiralShape?.kind === "polyline" && spiralShape.points.length === 3 && spiralShape.closed === false, "spiral: drawn as a three-point polyline through Start, PI and End");
-check(!!spiral.warnings?.some((w) => w.includes("not curved")), "spiral: the warnings say the transition is not curved");
+check(!!spiral.warnings?.some((w) => w.includes("misses the file's End")), "spiral with no radii: its computed end misses the End, so the warnings say it is drawn as chords");
 
 // A parcel boundary of four lines, closed, with a plan feature whose start is a pntRef to a CgPoint.
 const parcel = parseLandXml(`<?xml version="1.0"?>
@@ -185,9 +185,78 @@ const road = shapesOf(movedRoad).find((x) => x.group === "Road")?.shape;
 check(movedRoad.moved?.[0] === 512351 && movedRoad.moved?.[1] === 5812350, "near the origin: the plan extent's middle (512,351 m, 5,812,350 m) moved to 0, 0");
 check(road?.kind === "line" && near(road.a.x, -5400) && near(road.a.y, -4800), "near the origin: the alignment's 2D line moved by the same, in millimetres (from x -5,400 mm, y -4,800 mm)");
 
-// Nothing to draw but a surface of grid type: counted, the file still reads.
+// A grid surface with no faces: nothing to draw, a warning, and the file still reads.
 const grid = parseLandXml(`<?xml version="1.0"?>${NS("1.1")}<Units>${METRE}</Units><Surfaces><Surface name="G"><Definition surfType="grid"/></Surface></Surfaces></LandXML>`);
-check(grid.skipped["grid surface"] === 1 && partsOf(grid).length === 0, "a grid surface is counted as skipped, not drawn");
+check(partsOf(grid).length === 0 && !!grid.warnings?.some((w) => w.includes("surface G has no faces")), "a grid surface with no faces: a warning, nothing drawn");
+
+// A grid quad (four corners, in order around it) is two triangles: (1,2,3) and (1,3,4), in N E Z as usual.
+const gridQuad = parseLandXml(`<?xml version="1.0"?>${NS("1.2")}<Units>${METRE}</Units><Surfaces><Surface name="G"><Definition surfType="grid">
+  <Pnts><P id="1">0 0 1</P><P id="2">0 1000 2</P><P id="3">1000 1000 3</P><P id="4">1000 0 4</P></Pnts>
+  <Faces><F>1 2 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>`);
+const quadFaces = partsOf(gridQuad)[0]?.faces[0] ?? [];
+check(quadFaces.length === 18 && near(quadFaces[0], 0) && near(quadFaces[3], 1000) && near(quadFaces[7], 1000) && near(quadFaces[8], 3), "grid quad: two triangles, the first (1, 2, 3) with corner 3 at x 1000, y 1000, z 3");
+check(quadFaces.length === 18 && near(quadFaces[9], 0) && near(quadFaces[10], 0) && near(quadFaces[11], 1) && near(quadFaces[16], 1000), "grid quad: the second triangle (1, 3, 4) starts at corner 1 and its corner 4 is at y 1000");
+
+// A tangent-form curve (PI, radius, directions, no Start or End) is placed by its PI: east to north, counter-clockwise,
+// radius 100 with the PI at E 1000, N 0: the start is at E 900, N 0, the end at E 1000, N 100, its centre at E 900, N 100.
+const tangent = parseLandXml(`<?xml version="1.0"?>${NS("1.2")}<Units>${METRE}</Units><Alignments><Alignment name="T"><CoordGeom>
+  <Curve rot="ccw" radius="100" dirStart="90" dirEnd="0" length="157.0796327"><PI>0 1000</PI></Curve>
+  <Line dir="0" length="50"/>
+</CoordGeom></Alignment></Alignments></LandXML>`);
+const tShapes = shapesOf(tangent);
+const tArc = tShapes[0]?.shape;
+// (the file's length is rounded, so the centre and the sweep are within 0.01 mm of the exact figures)
+check(tArc?.kind === "arc" && near(tArc.center.x, 900_000, 0.01) && near(tArc.center.y, 100_000, 0.01) && near(tArc.startAngle, 270, 1e-6) && near(tArc.sweepAngle, 90, 1e-6), "tangent curve: centre E 900 N 100, from 270 for a quarter turn counter-clockwise, from its PI's tangents");
+const tLine = tShapes[1]?.shape;
+check(tLine?.kind === "line" && near(tLine.a.x, 1_000_000, 0.01) && near(tLine.a.y, 100_000, 0.01) && near(tLine.b.y, 150_000, 0.01), "tangent curve: a following line with no Start runs on from the curve's End, 50 m north");
+check(!tangent.warnings?.some((w) => w.includes("does not meet")), "tangent curve: the pieces meet, so no join is reported");
+
+// A clothoid: rusted-spiral.xml's first spiral (clockwise, radius 603.7 to 179, 68.58 m), from its Start and PI.
+// Its computed end meets the file's End within a hundredth of a metre, so it is drawn as a clothoid of many points.
+const clo = parseLandXml(`<?xml version="1.0"?>${NS("1.2")}<Units>${METRE}</Units><Alignments><Alignment name="C"><CoordGeom>
+  <Spiral length="68.580216305" radiusEnd="179.000000001866" radiusStart="603.699999870538" rot="cw" spiType="clothoid">
+    <Start>826464.131796623231 836457.635041371337</Start>
+    <PI>826475.570933029987 836496.657586856512</PI>
+    <End>826476.609943862073 836524.887874059845</End>
+  </Spiral></CoordGeom></Alignment></Alignments></LandXML>`);
+const cloShape = shapesOf(clo)?.[0]?.shape;
+check(cloShape?.kind === "polyline" && cloShape.points.length > 100, "clothoid: drawn as a polyline of many points, not the three chords");
+const cloLast = cloShape?.kind === "polyline" ? cloShape.points[cloShape.points.length - 1] : undefined;
+check(!!cloLast && near(cloLast.x, 836524.887874059845 * 1000, 50) && near(cloLast.y, 826476.609943862073 * 1000, 50), "clothoid: its last point is the file's End, within 5 cm");
+check(!!clo.warnings?.some((w) => w.includes("drawn as clothoids")), "clothoid: the warnings say it is drawn as a clothoid");
+
+// A profile: the alignment's line from its Start (E 0) to its End (E 1000) at staStart 100, with PVIs at 100 (elev 10)
+// and 1100 (elev 20) gives a straight profile, and a vertical curve of length 200 at 600 (elev 20, between grades +2%
+// and -2%) lowers its apex to 19.
+const profile = parseLandXml(`<?xml version="1.0"?>${NS("1.2")}<Units>${METRE}</Units><Alignments><Alignment name="P" staStart="100"><CoordGeom>
+  <Line><Start>0 0</Start><End>0 1000</End></Line></CoordGeom>
+  <Profile name="PR"><ProfAlign name="PA"><PVI>100 10</PVI><ParaCurve length="200">600 20</ParaCurve><PVI>1100 10</PVI></ProfAlign></Profile>
+</Alignment></Alignments></LandXML>`);
+const profileLines = (f: MeshFile): number[][] => f.tree?.top.groups.flatMap((g) => (g.lines ?? []).filter((l) => l.tag === "Profile").map((l) => l.points)) ?? [];
+const pl = profileLines(profile)[0] ?? [];
+// The alignment runs along x from 0, so station S is x = S - 100 (staStart 100): the z at a distance along it.
+const zAtX = (xv: number): number | undefined => {
+  let best: number | undefined;
+  for (let i = 0; i + 2 < pl.length; i += 3) if (best === undefined || Math.abs(pl[i] - xv) < Math.abs(pl[best] - xv)) best = i;
+  return best === undefined ? undefined : pl[best + 2];
+};
+check(pl.length >= 9 && near(pl[0], 0) && near(pl[1], 0) && near(pl[2], 10), "profile: starts at the alignment's Start, at the first PVI's elevation (x 0, z 10)");
+check(near(zAtX(400) ?? NaN, 18, 0.01), "profile: on the grade line before the vertical curve, 18 at its BVC (station 500, 400 along)");
+check(near(zAtX(500) ?? NaN, 19, 0.01), "profile: the vertical curve's apex (station 600) is lowered by A L / 8 = 1 to 19");
+check(near(pl[pl.length - 3], 1000) && near(pl[pl.length - 1], 10), "profile: ends at the alignment's End (x 1000) at the last PVI's elevation 10");
+
+// A pipe network: two structures (their centres, with elevations at the inverts) and a pipe between them.
+const pipes = parseLandXml(`<?xml version="1.0"?>${NS("1.2")}<Units>${METRE}</Units><PipeNetworks><PipeNetwork name="S"><Structs>
+  <Struct name="MH1" elevSump="100"><Center>200 100</Center><Invert refPipe="P1" elev="100" flowDir="out"/></Struct>
+  <Struct name="MH2" elevSump="98.5"><Center>200 200</Center><Invert refPipe="P1" elev="99" flowDir="in"/></Struct>
+</Structs><Pipes><Pipe name="P1" refStart="MH1" refEnd="MH2" length="100"><CircPipe diameter="300"/></Pipe></Pipes></PipeNetwork></PipeNetworks></LandXML>`);
+const pipeLine = pipes.tree?.top.lines?.find((l) => l.tag === "Pipe")?.points ?? [];
+check(pipeLine.length === 6 && near(pipeLine[0], 100) && near(pipeLine[1], 200) && near(pipeLine[2], 100) && near(pipeLine[3], 200) && near(pipeLine[5], 99), "pipe: a line from MH1 (E 100, N 200) at its invert 100 to MH2 (E 200) at 99");
+check((pipes.tree?.top.points ?? []).filter((p) => p.tag === "Structure").length === 2, "pipe network: each structure a point, tagged Structure");
+
+// Surveys, monuments and the project are read as text into the warnings.
+const surveyed = parseLandXml(`<?xml version="1.0"?>${NS("1.2")}<Units>${METRE}</Units><Project name="Yard"/><Surveys><Survey><SurveyHeader name="Autumn"/></Survey></Surveys><Monuments><Monument name="M1"/></Monuments></LandXML>`);
+check(!!surveyed.warnings?.some((w) => w.includes("project Yard")) && !!surveyed.warnings?.some((w) => w.includes("survey Autumn")) && !!surveyed.warnings?.some((w) => w.includes("1 monument(s): M1")), "survey, monument and project read as text into the warnings");
 
 // Real files, when a folder is given.
 const folder = process.env.LANDXML_SAMPLES;

@@ -310,7 +310,9 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 A model in a map's coordinates, kilometres from 0, is moved so its middle is at the origin (the import says from where), as 3D drawings lose precision far from it.
 
-**Limits:** LandXML spirals are drawn as straight lines, profiles, cross-sections and surveys are counted and left out. CityGML textures and attributes are left out, and a window or door is cut only from a wall polygon it lies within (not one across two wall triangles). CityJSON textures are left out, and only each object's highest level of detail comes in.
+Spirals come in as true clothoids, curves given only by their tangents are placed from them, each alignment's design profile comes in as a 3D line along it, and pipe networks as lines between their structures.
+
+**Limits:** LandXML cross-sections are counted and left out, a circular vertical curve is drawn as a parabola of the same length, stationing equations are not applied, and surveys, monuments and the project come in only as names in the import's notes. CityGML textures and attributes are left out, and a window or door is cut only from a wall polygon it lies within (not one across two wall triangles). CityJSON textures are left out, and only each object's highest level of detail comes in.
 
 ### gbXML energy models
 
