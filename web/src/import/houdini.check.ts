@@ -452,6 +452,108 @@ refuses("no positions", enc(json(["fileversion", "16.5.1", "pointcount", 0, "ver
   refuses("a token reference before its definition", bad, "tok.bgeo", /before it is defined/);
 }
 
+// 13. polygon soups: the standalone PolySoup form, and the run form (runtype PolySoup, one item per soup), each a cube
+// of 6 quads from its polyinfo (sides per block, count per block, then the vertices); a soup of a triangle and a quad
+{
+  const flat = CUBE_QUADS.flat();
+  // polyinfo takes vertex numbers (0..23), which the topology maps to points
+  const info = [[4], [6], flat.map((_, i) => i)];
+  const standalone = ["fileversion", "16.5.268", "hasindex", false, "pointcount", 8, "vertexcount", 24, "primitivecount", 1,
+    "topology", ["pointref", ["indices", flat]],
+    "attributes", ["pointattributes", [[["scope", "public", "type", "numeric", "name", "P", "options", {}], ["size", 3, "storage", "fpreal32", "values", ["size", 3, "storage", "fpreal32", "tuples", CUBE_POINTS]]]]],
+    "primitives", [[["type", "PolySoup"], ["vertex", flat.map((_, i) => i), "polyinfo", info]]]];
+  const r = readHoudiniGeo(enc(json(standalone)), "soup.geo");
+  check(triCount(r) === 12 && near(area(r), 6), `PolySoup (standalone): 6 quads from polyinfo, 12 triangles, area 6 (got ${triCount(r)}, ${area(r).toFixed(4)}, skipped ${JSON.stringify(r.skipped)})`);
+  const run = JSON.parse(json(standalone));
+  run[run.indexOf("primitives") + 1] = [[["type", "run", "runtype", "PolySoup", "varyingfields", ["vertex", "polyinfo"], "uniformfields", {}],
+    [[flat.map((_, i) => i), info]]]];
+  const rr = readHoudiniGeo(enc(json(run)), "soup_run.geo");
+  check(triCount(rr) === 12 && near(area(rr), 6) && faceList(rr) === faceList(r), "PolySoup as a run (runtype PolySoup): same faces as the standalone form");
+  // a mixed soup: one triangle block and one quad block (the square 0..3 in the xy plane), 3 triangles in all
+  const sq = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [2, 0, 0], [3, 0, 0], [2, 1, 0]];
+  const mixed = ["fileversion", "16.5.268", "hasindex", false, "pointcount", 7, "vertexcount", 7, "primitivecount", 1,
+    "topology", ["pointref", ["indices", [0, 1, 2, 3, 4, 5, 6]]],
+    "attributes", ["pointattributes", [[["scope", "public", "type", "numeric", "name", "P", "options", {}], ["size", 3, "storage", "fpreal32", "values", ["size", 3, "storage", "fpreal32", "tuples", sq]]]]],
+    "primitives", [[["type", "PolySoup"], ["vertex", [0, 1, 2, 3, 4, 5, 6], "polyinfo", [[3, 4], [1, 1], [4, 5, 6, 0, 1, 2, 3]]]]]];
+  const m = readHoudiniGeo(enc(json(mixed)), "mixed_soup.geo");
+  check(triCount(m) === 3, `a soup of a triangle and a quad: 3 triangles (got ${triCount(m)})`);
+}
+
+// 14. packed geometry is placed by its point, pivot and 3x3 transform (row vectors: world = point + (x - pivot) x M).
+// A cube inside a packed primitive (its embedded detail) is checked against numbers worked out here by hand.
+function packedFile(M: number[], pivot: number[], at: number[]): Uint8Array {
+  const detail = ["fileversion", "16.5.268", "hasindex", false, "pointcount", 8, "vertexcount", 24, "primitivecount", 6,
+    "topology", ["pointref", ["indices", CUBE_QUADS.flat()]],
+    "attributes", ["pointattributes", [[["scope", "public", "type", "numeric", "name", "P", "options", {}], ["size", 3, "storage", "fpreal32", "values", ["size", 3, "storage", "fpreal32", "tuples", CUBE_POINTS]]]]],
+    "primitives", [[["type", "Polygon_run"], ["startvertex", 0, "nprimitives", 6, "nvertices_rle", [4, 6]]]]];
+  const outer = ["fileversion", "16.5.268", "hasindex", false, "pointcount", 1, "vertexcount", 1, "primitivecount", 1,
+    "topology", ["pointref", ["indices", [0]]],
+    "attributes", ["pointattributes", [[["scope", "public", "type", "numeric", "name", "P", "options", {}], ["size", 3, "storage", "fpreal32", "values", ["size", 3, "storage", "fpreal32", "tuples", [at]]]]]],
+    "primitives", [[["type", "PackedGeometry"], ["parameters", { embedded: "embed:0x1" }, "pivot", pivot, "transform", M, "vertex", 0]]],
+    "sharedprimitivedata", ["PackedGeometry", ["gu:embeddedgeo", "embed:0x1", detail]]];
+  return enc(json(outer));
+}
+{
+  const id = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const r0 = readHoudiniGeo(packedFile(id, [0, 0, 0], [10, 0, 0]), "pack.geo");
+  check(triCount(r0) === 12 && near(bounds(r0)[0]![0], 9.5) && near(bounds(r0)[0]![1], 10.5), `packed cube at x 10, identity: x from 9.5 to 10.5 (got ${JSON.stringify(bounds(r0)[0])})`);
+  const sx = readHoudiniGeo(packedFile([2, 0, 0, 0, 1, 0, 0, 0, 1], [0, 0, 0], [10, 0, 0]), "pack.geo");
+  check(near(bounds(sx)[0]![0], 9) && near(bounds(sx)[0]![1], 11), `packed cube scaled x2 at x 10: x from 9 to 11 (got ${JSON.stringify(bounds(sx)[0])})`);
+  const piv = readHoudiniGeo(packedFile(id, [0.5, 0, 0], [10, 0, 0]), "pack.geo");
+  check(near(bounds(piv)[0]![0], 9) && near(bounds(piv)[0]![1], 10), `packed cube with pivot x 0.5 at x 10: x from 9 to 10 (got ${JSON.stringify(bounds(piv)[0])})`);
+  // rows are the detail's axes: the corner (0.5, -0.5, 0.5) under rows (0,1,0), (-1,0,0), (0,0,1) goes to (0.5, 0.5, 0.5), + 10 in x
+  const rot = readHoudiniGeo(packedFile([0, 1, 0, -1, 0, 0, 0, 0, 1], [0, 0, 0], [10, 0, 0]), "pack.geo");
+  const hit = rot.parts.some((p) => p.faces.some((f) => { for (let i = 0; i < f.length; i += 3) if (near(f[i]!, 10.5) && near(f[i + 1]!, 0.5) && near(f[i + 2]!, 0.5)) return true; return false; }));
+  check(hit, "packed rotation: row-vector convention, the corner (0.5, -0.5, 0.5) lands at (10.5, 0.5, 0.5)");
+}
+
+// 15. a PackedDisk is counted by the kind of file it names, never opened
+{
+  const disk = ["fileversion", "16.5.268", "hasindex", false, "pointcount", 1, "vertexcount", 1, "primitivecount", 1,
+    "topology", ["pointref", ["indices", [0]]],
+    "attributes", ["pointattributes", [[["scope", "public", "type", "numeric", "name", "P", "options", {}], ["size", 3, "storage", "fpreal32", "values", ["size", 3, "storage", "fpreal32", "tuples", [[0, 0, 0]]]]]]],
+    "primitives", [[["type", "PackedDisk"], ["parameters", { filename: "sphere.bgeo", expandfilename: false }, "pivot", [0, 0, 0], "transform", [1, 0, 0, 0, 1, 0, 0, 0, 1], "vertex", 0]]]];
+  const r = readHoudiniGeo(enc(json(disk)), "disk.geo");
+  check(triCount(r) === 0 && r.skipped["packed disk primitive (.bgeo file)"] === 1, `PackedDisk names its file's kind and is not opened (skipped ${JSON.stringify(r.skipped)})`);
+}
+
+// 16. point groups: a points-only file's loci take the first point group they are in as their class
+{
+  const pg = ["fileversion", "16.5.268", "hasindex", false, "pointcount", 3, "vertexcount", 0, "primitivecount", 0,
+    "topology", ["pointref", ["indices", []]],
+    "attributes", ["pointattributes", [[["scope", "public", "type", "numeric", "name", "P", "options", {}], ["size", 3, "storage", "fpreal32", "values", ["size", 3, "storage", "fpreal32", "tuples", [[1, 2, 3], [4, 5, 6], [7, 8, 9]]]]]]],
+    "primitives", [],
+    "pointgroups", [[["name", "near"], ["selection", ["unordered", ["i8", [1, 0, 1]]]]]]];
+  const r = readHoudiniGeo(enc(json(pg)), "pointgroups.geo");
+  const pts = r.tree?.top.points ?? [];
+  check(pts.length === 3 && pts[0]?.tag === "near" && pts[1]?.tag === undefined && pts[2]?.tag === "near", `point group "near": loci 1 and 3 are on it, 2 is not (got ${JSON.stringify(pts.map((p) => p.tag))})`);
+}
+
+// 17. an ordered primitive group lists the primitive numbers in the group: the cube's faces 0 and 2 (4 triangles)
+{
+  const tree = meshTree({ points: CUBE_POINTS, polys: CUBE_QUADS, groups: [{ name: "two", flags: [] }] }) as unknown[];
+  const gi = tree.indexOf("primitivegroups");
+  (tree[gi + 1] as unknown[][])[0] = [["name", "two"], ["selection", ["ordered", [0, 2]]]];
+  const r = readHoudiniGeo(enc(json(tree)), "ordered.geo");
+  const two = r.parts.find((p) => p.name === "two");
+  check(!!two && two.faces.length === 4, `ordered selection [0, 2]: a part of 4 triangles (got ${two?.faces.length}, parts ${JSON.stringify(r.parts.map((p) => p.name))})`);
+}
+
+// 18. stringarray, arraydata and dictionary attributes: the walk reads the mesh past them, and the dictionary kinds are counted
+{
+  const tree = meshTree({ points: CUBE_POINTS, polys: CUBE_QUADS }) as unknown[];
+  const at = tree[tree.indexOf("attributes") + 1] as unknown[];
+  const pl = at[at.indexOf("pointattributes") + 1] as unknown[];
+  pl.push(
+    [["scope", "public", "type", "arraydata", "name", "arr", "options", {}], ["storage", "fpreal32", "size", 1, "values", [[1, 2, 3], [4], [5, 6]]]],
+    [["scope", "public", "type", "stringarray", "name", "strs", "options", {}], ["storage", "int32", "size", 1, "strings", ["a", "b", "c"], "indices", [[0, 1], [2]]]],
+    [["scope", "public", "type", "dictarray", "name", "dd", "options", {}], ["storage", "int32", "size", 1, "dicts", [{ sample: { type: "int", value: 0 } }]]],
+  );
+  const r = readHoudiniGeo(enc(json(tree)), "arrays.geo");
+  check(triCount(r) === 12 && near(area(r), 6), `arraydata and stringarray read past: the cube is unchanged (got ${triCount(r)} triangles)`);
+  check(r.skipped["dictarray attribute"] === 1, `a dictarray attribute is counted as left out (skipped ${JSON.stringify(r.skipped)})`);
+}
+
 // ---- real files, when a folder is given --------------------------------------------------------
 
 const samples = process.env.HOUDINI_SAMPLES;

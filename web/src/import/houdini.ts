@@ -332,6 +332,10 @@ interface Attr {
   size: number;
   data: number[];
   strings?: string[];
+  /** an arraydata attribute: each element's own list of numbers (its length varies by element) */
+  arrays?: number[][];
+  /** a stringarray attribute: each element's own list of text (the table is `strings`) */
+  stringLists?: string[][];
 }
 
 /**
@@ -403,13 +407,29 @@ function numericValues(m: Map<string, Json>, name: string, count: number): { siz
   return { size, data };
 }
 
-/** An attribute read as numbers or as a string table; a dictionary, array or other kind comes back as null (not read). */
+/**
+ * An attribute read as numbers, as a string table, as per-element number lists (arraydata) or as per-element text lists
+ * (stringarray, the table plus the index list of each element). A dictionary kind (dict, dictarray) comes back as null:
+ * its layout is not decoded, so the caller counts it as left out.
+ */
 function readAttr(a: Json, scope: string, count: number): Attr | null {
   if (!Array.isArray(a) || a.length < 2) throw new Error(`the ${scope} attribute list is damaged`);
   const meta = fields(a[0]);
   const body = fields(a[1]);
   const name = str(meta.get("name"));
   const type = str(meta.get("type"));
+  if (type === "arraydata") {
+    // one list of numbers per element, as the file writes the element's values
+    const values = Array.isArray(body.get("values")) ? (body.get("values") as Json[]) : [];
+    const arrays = values.map((v) => numbers(v, `an arraydata value of "${name}"`));
+    return { name, type, size: 1, data: [], arrays };
+  }
+  if (type === "stringarray") {
+    const table = (Array.isArray(body.get("strings")) ? (body.get("strings") as Json[]) : []).map((s) => str(s));
+    const idx = Array.isArray(body.get("indices")) ? (body.get("indices") as Json[]) : [];
+    const stringLists = idx.map((list) => (Array.isArray(list) ? list.map((i) => table[Number(i)] ?? "") : []));
+    return { name, type, size: 1, data: [], strings: table, stringLists };
+  }
   if (type !== "numeric" && type !== "string") return null;
   const isString = type === "string";
   const numeric = fields(isString ? body.get("indices") : body.get("values") ?? body.get("indices"));
@@ -420,9 +440,14 @@ function readAttr(a: Json, scope: string, count: number): Attr | null {
 }
 
 /** The primitive groups' flags, one per primitive, by name. A group the reader does not know is left out. */
-function readGroups(top: Map<string, Json>, primCount: number, warnings: string[]): { name: string; flags: Uint8Array }[] {
+function readGroups(
+  top: Map<string, Json>,
+  primCount: number,
+  warnings: string[],
+  key: "primitivegroups" | "pointgroups" = "primitivegroups",
+): { name: string; flags: Uint8Array }[] {
   const groups: { name: string; flags: Uint8Array }[] = [];
-  const list = top.get("primitivegroups");
+  const list = top.get(key);
   if (!Array.isArray(list)) return groups;
   for (const g of list) {
     if (!Array.isArray(g) || g.length < 2) continue;
@@ -434,7 +459,12 @@ function readGroups(top: Map<string, Json>, primCount: number, warnings: string[
     const name = str(meta.get("name"));
     const i8 = enc.get("i8");
     const rle = enc.get("boolRLE");
-    if (Array.isArray(i8)) {
+    const ordered = sel.get("ordered");
+    if (ordered !== undefined) {
+      // an ordered selection lists the primitive numbers in the group, not a flag for each primitive
+      const list = Array.isArray(ordered) ? ordered : [];
+      for (const n of numbers(list, `the ordered selection of "${name}"`)) if (n >= 0 && n < primCount) flags[n] = 1;
+    } else if (Array.isArray(i8)) {
       for (let i = 0; i < primCount && i < i8.length; i++) flags[i] = Number(i8[i]) ? 1 : 0;
     } else if (Array.isArray(rle)) {
       let at = 0;
@@ -488,7 +518,51 @@ const KINDS: Record<string, string> = {
 };
 const kindOf = (type: string): string => KINDS[type] ?? `${type} primitive`;
 
-function readPrimitives(top: Map<string, Json>, skipped: Record<string, number>): Polygon[] {
+/** A packed primitive: its embedded detail's key, its pivot and 3x3 transform, and the point its position is. */
+interface PackedRec {
+  embedded: string;
+  pivot: number[];
+  transform: number[];
+  point: number;
+  /** the primitive's number in the file */
+  index: number;
+  /** the file's name for the primitive's kind (a packed disk names its file's extension) */
+  kind: string;
+}
+
+/**
+ * A polygon soup's polygons, from its three lists (sides per block, polygon count per block, then the vertices, all
+ * blocks in order): Laika's PolySoup reader reads them the same way. Every polygon is closed and belongs to the soup's
+ * one primitive, so it takes that primitive's number for its colour and material.
+ */
+function soupPolygons(info: Json | undefined, index: number): Polygon[] {
+  const lists = Array.isArray(info) ? info : [];
+  if (lists.length < 3) throw new Error("a polygon soup's polyinfo has no vertex list");
+  const sides = numbers(lists[0], "a polygon soup's sides");
+  const counts = numbers(lists[1], "a polygon soup's counts");
+  const verts = numbers(lists[2], "a polygon soup's vertices");
+  if (sides.length !== counts.length) throw new Error("a polygon soup's sides and counts differ in length");
+  const out: Polygon[] = [];
+  let at = 0;
+  for (let b = 0; b < sides.length; b++) {
+    const n = sides[b]!;
+    for (let k = 0; k < counts[b]!; k++) {
+      if (at + n > verts.length) throw new Error("a polygon soup's vertex list is shorter than its polygons");
+      out.push({ type: "PolySoup", verts: verts.slice(at, at + n), closed: true, index });
+      at += n;
+    }
+  }
+  return out;
+}
+
+/** The file a packed disk names, as the kind it is for the message: "packed disk primitive (.bgeo file)". */
+function packedDiskKind(params: Map<string, Json>): string {
+  const file = str(params.get("filename"));
+  const ext = /\.([A-Za-z0-9]+)$/.exec(file)?.[1]?.toLowerCase();
+  return ext ? `packed disk primitive (.${ext} file)` : "packed disk primitive";
+}
+
+function readPrimitives(top: Map<string, Json>, skipped: Record<string, number>, packed: PackedRec[]): Polygon[] {
   const out: Polygon[] = [];
   const list = top.get("primitives");
   if (!Array.isArray(list)) return out;
@@ -496,6 +570,33 @@ function readPrimitives(top: Map<string, Json>, skipped: Record<string, number>)
   const count = (type: string, n = 1) => {
     const kind = kindOf(type);
     skipped[kind] = (skipped[kind] ?? 0) + n;
+  };
+  /** a packed primitive's record from its fields (a standalone primitive's body, or one run item's values) */
+  const packedRec = (
+    params: Map<string, Json>,
+    pivot: Json | undefined,
+    transform: Json | undefined,
+    vertex: Json | undefined,
+    number: number,
+    type: string,
+  ): void => {
+    const m = numbers(transform, "a packed primitive's transform");
+    const pv = numbers(pivot ?? [0, 0, 0], "a packed primitive's pivot");
+    const point = Number(vertex ?? 0);
+    if (type === "PackedDisk") {
+      const kind = packedDiskKind(params);
+      skipped[kind] = (skipped[kind] ?? 0) + 1;
+      return;
+    }
+    const embedded = str(params.get("embedded"));
+    packed.push({
+      embedded,
+      pivot: pv.length === 3 ? pv : [0, 0, 0],
+      transform: m.length === 9 ? m : [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      point,
+      index: number,
+      kind: type,
+    });
   };
   for (const p of list) {
     if (!Array.isArray(p) || p.length < 2) throw new Error("a primitive in the file is damaged");
@@ -506,11 +607,49 @@ function readPrimitives(top: Map<string, Json>, skipped: Record<string, number>)
       const d = fields(body);
       const verts = numbers(d.get("vertex"), "a Poly's vertex list");
       out.push({ type, verts, closed: d.get("closed") !== false, index: index++ });
+    } else if (type === "PolySoup") {
+      const d = fields(body);
+      out.push(...soupPolygons(d.get("polyinfo"), index));
+      index++;
+    } else if (type === "PackedGeometry" || type === "PackedDisk") {
+      const d = fields(body);
+      packedRec(fields(d.get("parameters")), d.get("pivot"), d.get("transform") ?? [], d.get("vertex"), index++, type);
     } else if (type === "run") {
       const runType = str(head.get("runtype"));
       const fieldNames = Array.isArray(head.get("varyingfields")) ? (head.get("varyingfields") as Json[]).map((x) => str(x)) : [];
       const uniform = fields(head.get("uniformfields"));
       const vertexAt = fieldNames.indexOf("vertex");
+      if (runType === "PolySoup" && Array.isArray(body)) {
+        // each item is one soup: its vertex list and its polyinfo, one primitive per item
+        const infoAt = fieldNames.indexOf("polyinfo");
+        for (const item of body) {
+          const fieldValues = Array.isArray(item) ? item : [];
+          if (infoAt < 0) throw new Error("a polygon soup run has no polyinfo field");
+          out.push(...soupPolygons(fieldValues[infoAt], index));
+          index++;
+        }
+        continue;
+      }
+      if ((runType === "PackedGeometry" || runType === "PackedDisk") && Array.isArray(body)) {
+        const paramsAt = fieldNames.indexOf("parameters");
+        const transformAt = fieldNames.indexOf("transform");
+        const vertexRunAt = fieldNames.indexOf("vertex");
+        const uniformPivot = uniform.get("pivot");
+        const uniformTransform = uniform.get("transform");
+        for (const item of body) {
+          const fv = Array.isArray(item) ? item : [];
+          const params = fields(fv[paramsAt] ?? []);
+          packedRec(
+            params,
+            uniformPivot,
+            (transformAt >= 0 ? fv[transformAt] : uniformTransform) ?? [],
+            vertexRunAt >= 0 ? fv[vertexRunAt] : undefined,
+            index++,
+            runType,
+          );
+        }
+        continue;
+      }
       if (runType !== "Poly" || vertexAt < 0 || !Array.isArray(body)) {
         const n = Array.isArray(body) ? body.length : 1;
         count(runType || type, n);
@@ -587,6 +726,54 @@ function baseName(name: string): string {
   return base.replace(/\.(gz|bgeo|geo)$/i, "").replace(/\.(bgeo|geo)$/i, "") || "geometry";
 }
 
+/** An embedded detail's own points, the topology's point references and its closed and open polygons (vertex numbers). */
+interface DetailGeometry {
+  pts: Pt[];
+  pointRef: number[];
+  polys: Polygon[];
+}
+
+/**
+ * The embedded details of packed primitives, by their key ("embed:0x..."): each sharedprimitivedata entry is a list
+ * "gu:embeddedgeo", its key and the detail's own tree. Found by a walk, since the file's layout around them is a flat
+ * list that holds them at any depth.
+ */
+function embeddedDetails(shared: Json | undefined): Map<string, Json> {
+  const out = new Map<string, Json>();
+  const walk = (x: Json | undefined): void => {
+    if (!Array.isArray(x)) return;
+    if (x.length >= 3 && x[0] === "gu:embeddedgeo" && typeof x[1] === "string") {
+      out.set(x[1], x[2]!);
+      return;
+    }
+    for (const y of x) walk(y);
+  };
+  walk(shared);
+  return out;
+}
+
+/** One embedded detail read as geometry: its points (from P), its topology and its primitives; its skipped kinds go to `skipped`. */
+function detailGeometry(tree: Json, name: string, skipped: Record<string, number>): DetailGeometry {
+  const d = fields(tree);
+  const dpc = Number(d.get("pointcount") ?? 0);
+  const pointRef = numbers(fields(fields(d.get("topology")).get("pointref")).get("indices"), "the detail's point references");
+  const plist = fields(d.get("attributes")).get("pointattributes");
+  let P: Attr | undefined;
+  if (Array.isArray(plist)) {
+    for (const a of plist) {
+      const at = readAttr(a, "pointattributes", dpc);
+      if (at?.name === "P") P = at;
+    }
+  }
+  if (!P || P.size < 3) throw new Error(`${name}: an embedded packed detail has no point positions (P)`);
+  const pts: Pt[] = [];
+  for (let i = 0; i < dpc; i++) pts.push([P.data[i * P.size]!, P.data[i * P.size + 1]!, P.data[i * P.size + 2]!]);
+  const inner: Record<string, number> = {};
+  const polys = readPrimitives(d, inner, []);
+  for (const [kind, n] of Object.entries(inner)) skipped[`inside a packed primitive: ${kind}`] = (skipped[`inside a packed primitive: ${kind}`] ?? 0) + n;
+  return { pts, pointRef, polys };
+}
+
 /** The Houdini geometry file (.geo, .bgeo or a .gz of either) as a mesh: its polygons' triangles, in parts. */
 export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshFile {
   const lower = name.toLowerCase();
@@ -632,6 +819,11 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshFile {
     for (const a of list) {
       const at = readAttr(a, key, counts[scope]);
       if (at?.name) attrs[scope].set(at.name, at);
+      else if (Array.isArray(a)) {
+        // a dictionary attribute (dict, dictarray): its layout is not decoded, so it is counted as left out
+        const t = str(fields(a[0]).get("type"));
+        if (t) skipped[`${t} attribute`] = (skipped[`${t} attribute`] ?? 0) + 1;
+      }
     }
   }
 
@@ -647,8 +839,15 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshFile {
     pts[i] = w && w !== 1 ? [x / w, y / w, z / w] : [x, y, z];
   }
 
-  const polys = readPrimitives(top, skipped);
-  const groups = readGroups(top, Math.max(primCount0, polys.length ? polys[polys.length - 1]!.index + 1 : 0), warnings);
+  const packed: PackedRec[] = [];
+  const polys = readPrimitives(top, skipped, packed);
+  const primTotal = Math.max(
+    primCount0,
+    polys.length ? polys[polys.length - 1]!.index + 1 : 0,
+    packed.length ? packed[packed.length - 1]!.index + 1 : 0,
+  );
+  const groups = readGroups(top, primTotal, warnings);
+  const pointGroups = readGroups(top, pointCount, warnings, "pointgroups");
 
   const matAttr = attrs.primitive.get("shop_materialpath") ?? attrs.vertex.get("shop_materialpath");
   const matScope: "primitive" | "vertex" | null = attrs.primitive.get("shop_materialpath") ? "primitive" : attrs.vertex.get("shop_materialpath") ? "vertex" : null;
@@ -711,17 +910,74 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshFile {
     });
     items.push({ name: partName, colour, tris: faceList });
   }
+  // packed primitives: the embedded detail's closed polygons, placed by the packed primitive's own point, pivot and 3x3
+  // transform (a row-vector product: world = point + (x - pivot) × transform, the transform's rows the detail's axes);
+  // a packed disk's file is named, never opened, and a detail's own primitive kinds are counted once for the detail
+  const details = embeddedDetails(top.get("sharedprimitivedata"));
+  const detailCache = new Map<string, DetailGeometry | null>();
+  for (const pk of packed) {
+    let detail = detailCache.get(pk.embedded);
+    if (detail === undefined) {
+      const tree = details.get(pk.embedded);
+      detail = tree === undefined ? null : detailGeometry(tree, name, skipped);
+      detailCache.set(pk.embedded, detail);
+    }
+    if (!detail) {
+      skipped["packed primitive with no embedded geometry"] = (skipped["packed primitive with no embedded geometry"] ?? 0) + 1;
+      continue;
+    }
+    const anchor = pts[pointOf(pk.point)];
+    if (!anchor) throw new Error(`${name}: a packed primitive uses point ${pointOf(pk.point)}, but the file has ${pts.length} points`);
+    const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = pk.transform as [number, number, number, number, number, number, number, number, number];
+    const place = (x: Pt): Pt => {
+      const d0 = x[0] - pk.pivot[0]!;
+      const d1 = x[1] - pk.pivot[1]!;
+      const d2 = x[2] - pk.pivot[2]!;
+      return [
+        anchor[0] + d0 * m0 + d1 * m3 + d2 * m6,
+        anchor[1] + d0 * m1 + d1 * m4 + d2 * m7,
+        anchor[2] + d0 * m2 + d1 * m5 + d2 * m8,
+      ];
+    };
+    const group = groups.find((g) => g.flags[pk.index])?.name ?? "";
+    for (const poly of detail.polys) {
+      if (!poly.closed) {
+        flat++;
+        continue;
+      }
+      if (poly.verts.length < 3) {
+        flat++;
+        continue;
+      }
+      const corners = poly.verts.map((v) => place(detail.pts[detail.pointRef[v] ?? -1] ?? [0, 0, 0]));
+      const tris = triangulate(corners);
+      if (!tris.length) {
+        flat++;
+        continue;
+      }
+      items.push({
+        name: group || fileBase,
+        tris: tris.map((t) => {
+          const f: number[] = [];
+          for (const c of t) f.push(corners[c]![0], corners[c]![1], corners[c]![2]);
+          return f;
+        }),
+      });
+    }
+  }
   if (flat) skipped["flat polygon"] = flat;
   // in a file of points alone (a particle system, a scattered point cloud), the points no vertex uses come in as 3D
   // loci; a volume's or packed primitive's own point is used by its vertex, so it is left with its primitive, and a
   // mesh's stray unused points are not drawn (Houdini's shaded view does not show them either)
   const used = new Uint8Array(pts.length);
   for (const p of pointRef) if (p >= 0 && p < pts.length) used[p] = 1;
-  const loose: { at: number[] }[] = [];
+  // a loose point takes the first point group it is in as its class (a particle file's groups name its loci)
+  const loose: { at: number[]; tag?: string }[] = [];
   let past = 0;
   for (let i = 0; i < pts.length && !items.length && !lines.length; i++) {
     if (used[i]) continue;
-    if (loose.length < MAX_LOOSE_POINTS) loose.push({ at: [pts[i]![0], pts[i]![1], pts[i]![2]] });
+    const tag = pointGroups.find((g) => g.flags[i])?.name;
+    if (loose.length < MAX_LOOSE_POINTS) loose.push({ at: [pts[i]![0], pts[i]![1], pts[i]![2]], ...(tag ? { tag } : {}) });
     else past++;
   }
   if (past) skipped[`point past the first ${MAX_LOOSE_POINTS.toLocaleString("en")}`] = past;
@@ -776,7 +1032,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshFile {
   const turned = out.map((p) => ({ ...p, faces: p.faces.map(turn) }));
   const result: MeshFile = {
     parts: [],
-    tree: { symbols: [], top: { parts: turned, groups: [], instances: [], ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turn(l.points) })) } : {}), ...(loose.length ? { points: loose.map((q) => ({ at: turn(q.at) })) } : {}) } },
+    tree: { symbols: [], top: { parts: turned, groups: [], instances: [], ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turn(l.points) })) } : {}), ...(loose.length ? { points: loose.map((q) => ({ at: turn(q.at), ...(q.tag ? { tag: q.tag } : {}) })) } : {}) } },
     skipped,
     frame: { mm: 1000, yUp: false },
   };

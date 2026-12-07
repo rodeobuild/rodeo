@@ -9,10 +9,10 @@ SideFX's Houdini keeps the geometry of a node as a `.geo` file (JSON text) or a 
 | Versions | [docs/VERSIONS.md](../VERSIONS.md): 13.0 to 19.5 and 22.0 read, 20 and 21 untested, Houdini 12 and `.bgeo.sc` refused; see the Versions table below |
 | Byte notes | this page: the binary token table and the layouts, checked against the public samples below |
 | Rodeo code | read: `web/src/import/houdini.ts` (`readHoudiniGeo`), wired as File › Import › Import Houdini…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); metres, y up, from the file, so nothing is asked; write: none |
-| Checks | `web/src/import/houdini.check.ts`: a cube as text and as binary (little and big endian), paged point data, the short token names (`s_v`, `n_p`, `r_v`, `p_r`), a concave L, groups (`i8` and `boolRLE`), a material name, Cd by point and by vertex, an open polygon as a 3D polyline turned z up, a file of points alone as 3D loci, a gzipped `.geo`, and the refusals; with `HOUDINI_SAMPLES=<folder>`, every `.geo` and `.bgeo` under it, and each `.bgeo` against its `.geo` twin. In the browser: `H16_fragment_crash.bgeo` (16.0), `cube_multi_groups_16_5.bgeo`, `e1337_model.geo` (17.5), `e1340_ganymede.geo` (19.5) and `hapi-rs_hapi.geo` (22.0, a cube coloured per face) open and draw; the 16.0 volume file says it left out one volume |
+| Checks | `web/src/import/houdini.check.ts` (47 checks, no environment needed): a cube as text and as binary (little and big endian), paged point data, the short token names (`s_v`, `n_p`, `r_v`, `p_r`), a concave L, groups (`i8` and `boolRLE`), a material name, Cd by point and by vertex, an open polygon as a 3D polyline turned z up, a file of points alone as 3D loci, a gzipped `.geo`, the refusals; polygon soups (standalone, as a `run`, and a mixed triangle and quad block); packed geometry placed by its point, pivot and 3x3 transform (a scale, a pivot, and the row-vector rotation convention, each worked by hand); a packed disk counted by its file's kind; point groups as loci's classes; an `ordered` group; `arraydata`, `stringarray` and `dictarray` attributes read past. With `HOUDINI_SAMPLES=<folder>`, every `.geo` and `.bgeo` under it (recursively), one row each, and each `.bgeo` against its `.geo` twin. In the browser: `H16_fragment_crash.bgeo` (16.0), `cube_multi_groups_16_5.bgeo`, `e1337_model.geo` (17.5), `e1340_ganymede.geo` (19.5) and `hapi-rs_hapi.geo` (22.0, a cube coloured per face) open and draw; the 16.0 volume file says it left out one volume |
 | References | SideFX, HDK geometry notes (the key names and `fileversion`), public; LaikaStudios/bgeo_reader (Apache-2.0 or MIT; `bgeo/parser/*.cpp` read for the token codes, the length rule, the paging rule and the Polygon_run and run layouts; no code copied); towazumi/blender_bgeo_script (Unlicense; `bgeo_writer.py` read for the magic, the length and token writes, and the 16.x short names); nyue/hougeo (MIT; `json.cpp` read for the binary form); permahorse/geoconverter (GPL-3.0; `bgeo_constants.rs` read for the token values only, no code); danleesmith/fmehougeo (MIT; read, not used) |
-| Test files | public samples only, in `version-samples/houdini/<major.minor>/` with `SOURCES.tsv`: LaikaStudios' `test/geo` (13.0 to 16.5, each as a `.geo` and a `.bgeo` of the same scene), nyue/hougeo's `tests` (13.0.288, MIT), madjestic's e1337 and e1340 and e1338 `resources/models` (BSD-3-Clause; 17.5, 18.0, 19.0, 19.5), alexxbb/hapi-rs `hapi.geo` (22.0.368, MIT), ef-ex/polyfactory's citygen style (22.0.398, MIT, empty geometry) |
-| Last swept | 2026-12-07 against `c21d3ea6` |
+| Test files | public samples only, in `version-samples/houdini/<major.minor>/` with `SOURCES.tsv`, and 87 more in `version-samples/houdini/laika-geo/<major.minor>/` (LaikaStudios' packed, polygon soup, disk and points files, 13.0 to 16.5, Apache-2.0 OR MIT): LaikaStudios' `test/geo` (13.0 to 16.5, each as a `.geo` and a `.bgeo` of the same scene), nyue/hougeo's `tests` (13.0.288, MIT), madjestic's e1337 and e1340 and e1338 `resources/models` (BSD-3-Clause; 17.5, 18.0, 19.0, 19.5), alexxbb/hapi-rs `hapi.geo` (22.0.368, MIT), ef-ex/polyfactory's citygen style (22.0.398, MIT, empty geometry) |
+| Last swept | 2026-12-07 against `181e6683` |
 
 ## Versions
 
@@ -24,14 +24,14 @@ How each version is told apart and what changed. The marker is the `fileversion`
 | 13.0 (13.0.288 to 13.0.509) | `"fileversion","13.0.343"` | the first JSON form. No `hasindex` key. Primitives are `run` (runtype `Poly`, one vertex list per polygon) or `Poly`. Binary files page their point data (`rawpagedata`). Groups have a `defaults` entry | 🟡 read: text and binary, Poly and run, groups, paged point data |
 | 14.0 (14.0.201.13) | `"fileversion","14.0.201.13"` | `hasindex` key appears (false). Otherwise as 13.0 | 🟡 same as 13.0 |
 | 15.0 (15.0.244.16) | `"fileversion","15.0.244.16"` | as 14.0 | 🟡 same as 13.0 (run and Poly; Volume and PackedGeometry counted) |
-| 15.5 (15.5.482, 15.5.565) | `"fileversion","15.5.565"` | `PackedGeometry` primitives appear (counted, not drawn); `run` of Poly still used | 🟡 same; the packed primitives are counted |
-| 16.0 (16.0.450, 16.0.504.20) | `"fileversion","16.0.450"` | `Polygon_run` (startvertex, nprimitives, nvertices_rle or nvertices) replaces `run` for polygons. Binary files use the short token names `s_v`, `n_p`, `n_v`, `r_v` and `p_r`. Volume point data is paged, as in 13.0 | 🟡 read: Polygon_run, the short names and paged points; a Volume is counted |
+| 15.5 (15.5.482, 15.5.565) | `"fileversion","15.5.565"` | `PackedGeometry` primitives appear, with their embedded detail in `sharedprimitivedata`; `run` of Poly still used. A `PolySoup` (15.5 on, `psoup_*` files) | 🟡 PackedGeometry placed by its transform, its embedded detail drawn when it is a polygon detail (a sphere detail is counted); PolySoup read; PackedDisk counted by file kind |
+| 16.0 (16.0.450, 16.0.504.20) | `"fileversion","16.0.450"` | `Polygon_run` (startvertex, nprimitives, nvertices_rle or nvertices) replaces `run` for polygons. Binary files use the short token names `s_v`, `n_p`, `n_v`, `r_v` and `p_r`. Volume point data is paged, as in 13.0. A soup is a `run` of runtype `PolySoup` (its vertex list and `polyinfo`) | 🟡 read: Polygon_run, the short names, paged points, PolySoup (both forms); a Volume is counted |
 | 16.5 (16.5.268) | `"fileversion","16.5.268"` | as 16.0, with `nvertices_rle` in the text too | 🟡 read: as 16.0 |
 | 17.5 (17.5.333) | `"fileversion","17.5.333"` | text only in the sample set. Polygon_run with `nvertices_rle` | 🟡 read (text); no binary file from 17 read |
 | 18.0 (18.0.327) | `"fileversion","18.0.327"` | Polygon_run with a plain `nvertices` list (one count per polygon) as well as `nvertices_rle`. Attributes may be `fpreal64` | 🟡 read (text) |
 | 19.0 and 19.5 (19.0.455, 19.5.454) | `"fileversion","19.5.454"` | as 18.0 | 🟡 read (text) |
 | 20 and 21 | not in any public sample found | unknown | ⬜ no sample |
-| 22.0 (22.0.368, 22.0.398) | `"fileversion","22.0.368"` | attributes may be `dict`, `dictarray`, `arraydata`, `stringarray`, which are not read (skipped by name). Groups with `i8` | 🟡 read (text); the dict kinds are not read |
+| 22.0 (22.0.368, 22.0.398) | `"fileversion","22.0.368"` | attributes may be `dict`, `dictarray`, `arraydata`, `stringarray`: `arraydata` and `stringarray` are decoded (drawn nothing new), `dict` and `dictarray` are counted as left out. Groups with `i8` | 🟡 read (text); the dict kinds are not read |
 
 ## Ledger
 
@@ -79,18 +79,21 @@ Top level, all as key and value pairs:
 - [x] ✅ **attributes** (`pointattributes`, `vertexattributes`, `primitiveattributes`, `globalattributes`) — all — Rodeo: reads point, vertex and primitive lists (`P`, `Cd`, `shop_materialpath`); global lists are not read
 - [x] ✅ **primitives** — all — Rodeo: reads Poly, run (runtype Poly), Polygon_run; counts the rest by type (below)
 - [x] ✅ **primitivegroups** — all — Rodeo: reads — each group's name and its `selection`: `unordered` with `i8` (a flag per primitive) or `boolRLE` (pairs of a count and a flag). The `defaults` entry of a 13.0 group is skipped
-- [ ] 🟡 **pointgroups, edgegroups** — 14 on — Rodeo: skipped — point and edge groups are not drawn; their names are not used
-- [ ] 🟠 **ordered selections** — all — Rodeo: — — a group written `ordered` (a list of primitive numbers, not flags) is not read and warned; not seen in the samples
-- [ ] 🟠 **sharedprimitivedata, index, indexposition** — 16.0 — Rodeo: skipped — the shared voxel data of a Volume, and a point index; seen in 16.0 Volume files, not needed for polygons
+- [ ] 🟡 **pointgroups** — 14 on — Rodeo: reads — flags per point (`unordered` with `i8` or `boolRLE`, as primitive groups); a loose point (a file of points alone) takes the first point group it is in as its class (`tag`). Proof: the check's point group `near` (loci 1 and 3 in it, 2 not). No public point file here has a point group, so this is checked in code only. **edgegroups** — skipped (not in any sample)
+- [ ] 🟡 **ordered selections** — all — Rodeo: reads — `ordered` lists the primitive numbers in the group (not flags). Proof: the check's group `two` (faces 0 and 2, 4 triangles). No public sample has one, so this is checked in code only
+- [ ] 🟡 **sharedprimitivedata** — 15.5 on — Rodeo: reads — each `gu:embeddedgeo` entry is the detail of the packed primitives whose `parameters.embedded` names its key (`embed:0x...`). **index, indexposition** — skipped (a Volume's and a point index, not needed for polygons). The Volume's shared voxel data is still not read
 
 Attribute entries are a list of two lists: `[ [scope, type, name, options], [size, storage, defaults, values or indices, strings] ]`:
 
 - [x] ✅ **scope, type, name, options** — all — Rodeo: reads type and name; `options.type` (`point`, `color`, `normal`, `texturecoord`) is not used
 - [x] ✅ **type `numeric`** — all — Rodeo: reads — numbers, `size` to an element; each element's `size` numbers come as `tuples` or `arrays`
 - [x] ✅ **type `string`** — all — Rodeo: reads — `strings` is the table; `indices` (a numeric list, size 1) picks each element's text
-- [ ] 🟠 **type `stringarray`, `dict`, `dictarray`, `arraydata`** — 18 on — Rodeo: skipped by type — seen in the 18.0 and 22.0 samples; their layouts are not decoded
+- [ ] 🟡 **type `arraydata`, `stringarray`** — 18 to 22 — Rodeo: decoded, drawn nothing new: `arraydata` is one list of numbers per element (`values`), `stringarray` is a text table (`strings`) with one list of indices per element (`indices`). Proof: the check reads a cube with both added (the faces unchanged). Seen in 22.0's `hapi.geo` (`my_float_array`, `my_str_array`)
+- [ ] 🟠 **type `dict`, `dictarray`** — 18 to 22 — Rodeo: counted as left out (`dict attribute`, `dictarray attribute`); the layout (`dicts`, each a map of typed values) is not decoded. `hapi.geo` (22.0) has one `dictarray` and a `dict` global attribute
 - [x] ✅ **storage `fpreal32`, `fpreal64`, `int32`, `int64`** — all — Rodeo: reads — as numbers; the 32-bit float is what the file holds for points and colours
 - [ ] 🟡 **storage other than those four** — all — Rodeo: — — not seen; the numbers are read as numbers whatever the storage says
+- [ ] 🟡 **PackedDisk** — 15.5 on — Rodeo: counted by the kind of file it names (`packed disk primitive (.bgeo file)`); the file named by `parameters.filename` is never opened, and its transform and pivot are not read. Proof: the check (a `sphere.bgeo` disk counted under `.bgeo`); on public files, Laika's `packed_disk`, `packed_disk_frames` (30 counted in all in `laika-geo`)
+- [ ] 🟡 **AlembicRef** — Rodeo: counted by name (`packed Alembic primitive`); no public sample here, not decoded
 - [x] ✅ **defaults** — all — Rodeo: skipped — the value of an element with nothing set; the lists are full length, so it is not needed
 - [x] ✅ **size** — all — Rodeo: reads — tuple size (3 for points and normals, 4 for homogeneous `P`, 1 for a string index)
 
@@ -106,8 +109,9 @@ Primitives: each entry is `[ header, data ]`, the header a flat list starting wi
 - [x] ✅ **Polygon_run** — 16 on — Rodeo: reads — `startvertex` (the first vertex), `nprimitives`, and the corner counts: `nvertices_rle` (pairs of corners and how many polygons have them) or `nvertices` (one count per polygon, 18.0 and 19.5 text). The vertices run on from `startvertex` in order
 - [ ] 🟠 **run with runtype other than Poly (Volume)** — 13 to 16 — Rodeo: counted in `skipped` — not drawn
 - [ ] 🟠 **Volume** — 13 to 16 — Rodeo: counted as `volume` — its voxel data is not read, nor drawn
-- [ ] 🟠 **PackedGeometry** — 15.5 on — Rodeo: counted as `packed primitive` — packed objects are not drawn; their transform and parameters are not read
-- [ ] ⬜ **Sphere, Tube, PackedDisk, PackedFragment, PolySoup, Part, Circle, NURBS and Bézier curves and surfaces, metaballs, tetrahedra** — all — Rodeo: counted by a readable name (`sphere`, `polygon soup`, `NURBS curve`…, any other as `<type> primitive`) — none in the samples read; their layouts are not decoded. A polygon soup (Houdini's packed polygon list) is the one most worth reading next
+- [ ] 🟡 **PackedGeometry** — 15.5 on — Rodeo: reads — its point (`vertex` into the topology, the packed position P), `pivot`, the 3x3 `transform` (nine numbers, the rows are the detail's axes, so world = P + (x − pivot) × M as a row-vector product) and its embedded detail. A polygon detail is drawn in place; a sphere, fragment or other detail is counted inside the packed primitive (`inside a packed primitive: sphere`). Proof: the check's scale (x2 at x 10 gives 9 to 11), pivot (x 0.5 gives 9 to 10) and rotation (the corner (0.5, −0.5, 0.5) lands at (10.5, 0.5, 0.5)), each worked by hand. On a public file: Laika's `pack1_xform` (16.5) carries a non-identity transform and a pivot, and its embedded Sphere's bounds (y from −1 to 1.8 about its point (0, 0.4, 0)) match the row convention, not the column one. The pivot's meaning in a render is not confirmed in Houdini (open question)
+- [x] ✅ **PolySoup** — 15.5 on (standalone, or a `run` of runtype `PolySoup` with `vertex` and `polyinfo`) — Rodeo: reads — `polyinfo` is three lists: the sides of each block, the count of polygons in each block, then the vertices of all blocks in order (Laika's PolySoup reader reads them the same way). Each soup is one primitive, so its polygons share its primitive attributes (colour, material). Proof: the check (a standalone cube, the run form equal to it, a triangle block and a quad block: 3 triangles); on the public files `psoup_simple` (1 soup: 5 quads and 2 triangles, 12 triangles) and `psoup_cubes` (4 soups, 152 triangles, Laika test/geo, 15.5 and 16.0)
+- [ ] ⬜ **Sphere, Tube, PackedFragment, Part, Circle, NURBS and Bézier curves and surfaces, metaballs, tetrahedra** — all — Rodeo: counted by a readable name (`sphere`, `NURBS curve`…, any other as `<type> primitive`) — none in the samples read; their layouts are not decoded. A packed fragment (`PackedFragment`, Laika's `pack_fragments2`) is counted as `packed fragment` and is the next packed kind to read
 - [x] ✅ **Open polygon (`closed` false)** — all — Rodeo: reads — a curve: it comes in as an open 3D polyline through its points (the file then comes as a tree, turned z up by the reader)
 - [x] ✅ **Points no vertex uses, in a file with no faces or curves** — all — Rodeo: reads — a particle system or scattered points: each comes in as a 3D locus, up to 200,000 (the rest counted). A mesh's stray unused points are not drawn, as Houdini's shaded view does not show them; a volume's or packed primitive's own point is used by its vertex and stays with it
 
@@ -125,14 +129,15 @@ Groups and colours:
 - The short token names known are five (`s_v`, `n_p`, `n_v`, `r_v`, `p_r`). Other abbreviated names may exist in files from other releases; a token not in the table is read as its own text, which would then mismatch a key the reader wants.
 - Paged point data in a 16.0 Volume file (`atmos_vol_lo_16.0054.bgeo`) is decoded (the Volume is skipped); a paged point list of an actual mesh has only been checked against the Laika and nyue binaries.
 - The classic PGEOMETRY and Bgeo forms (Houdini 12 and older) have no sample here and are refused.
-- Attribute `dict`, `dictarray`, `arraydata` and `stringarray` (seen in 22.0's `hapi.geo`): their layouts are not decoded.
+- Packed placement: the transform's convention (row vectors) is read from the file's own bounds, but whether a pivot is the point the packed primitive sits on (world = P + (x − pivot) × M, as here) is not confirmed against a Houdini render. A packed primitive with a non-zero pivot and a visible detail is needed (Laika's `pack1_xform` details are spheres, which are not drawn).
+- A `PackedDisk` names another file (`parameters.filename`, often a `.bgeo` next to it); it is counted by that file's extension and never opened.
+- Attribute `dict` and `dictarray` (seen in 22.0's `hapi.geo`): their layout is not decoded and they are counted as left out.
 - A Houdini 20 or 21 file was not found in any public repository searched (the only 21.0 text file, chunleili/HoudiniGeoIOSchema's `testHip/default.geo`, has no licence and was left out).
 
 ## Next
 
 1. Find a public binary `.bgeo` from Houdini 17 to 22 (the 22.0 `hapi.geo` has only a text form in the samples), and check the paged layout and the short names there.
-2. Decode `stringarray` and the `arraydata` attribute kinds (hapi.geo, 22.0): these carry per-point arrays, not drawn yet.
-3. Read Houdini's `ordered` group selection and the point groups (a point group could put a particle file's loci on classes).
-4. Read the packed primitives (`PackedGeometry`, `PackedDisk`) by their transform, so a packed cube draws.
-5. Decode a Volume's voxels only if a mesh is the goal; the 16.0 and 13.0 volume files are counted today.
-6. Find a Houdini 20 or 21 sample.
+2. Decode `dict` and `dictarray` (hapi.geo, 22.0): they are counted as left out today.
+3. Read `PackedFragment` (Laika's `pack_fragments2`, `pack_fragments6`): counted today.
+4. Confirm the packed pivot against a Houdini render: a packed polygon detail with a non-zero pivot and a non-identity transform (none in the public files; the Laika details are spheres).
+5. Find a Houdini 20 or 21 sample.

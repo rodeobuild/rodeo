@@ -380,9 +380,9 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 ### Houdini
 
-**Import Houdini…** reads Houdini geometry (`.geo` and `.bgeo`, and gzipped `.geo.gz` and `.bgeo.gz`) from Houdini 13 on: each polygon comes in, one mesh per material or group, coloured by its Cd colours. Open polygons come in as 3D polylines, and a file of points alone (particles) as 3D loci. Houdini works in metres with y up, so nothing is asked. A `.geo` or `.bgeo` also opens with **File › Open** or a drop.
+**Import Houdini…** reads Houdini geometry (`.geo` and `.bgeo`, and gzipped `.geo.gz` and `.bgeo.gz`) from Houdini 13 on: each polygon and polygon soup comes in, one mesh per material or group, coloured by its Cd colours, and packed geometry is placed by its own transform. Open polygons come in as 3D polylines, and a file of points alone (particles) as 3D loci, on the class of their point group. Houdini works in metres with y up, so nothing is asked. A `.geo` or `.bgeo` also opens with **File › Open** or a drop.
 
-**Limits:** volumes, packed primitives, polygon soups, spheres, NURBS and other primitives are left out and counted, and normals and UVs aren't read. Compressed `.bgeo.sc` files and Houdini 12 and older files are refused: save as `.bgeo` or `.geo` from a current Houdini.
+**Limits:** volumes, packed disks (which name another file), packed fragments, spheres, NURBS and other primitives are left out and counted, and normals and UVs aren't read. Compressed `.bgeo.sc` files and Houdini 12 and older files are refused: save as `.bgeo` or `.geo` from a current Houdini.
 
 ### AVEVA RVM
 
