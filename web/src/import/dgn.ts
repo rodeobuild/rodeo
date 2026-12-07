@@ -14,6 +14,7 @@
 import type { Pt } from "../core/types.ts";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfMesh, DxfShape, DxfStyle } from "./dxf.ts";
 import { isCompoundFile, readCompoundFile } from "./cfb.ts";
+import { attachmentsOf, meshViewsOf, scan, tcbViewsOf, u16, vax32, vaxDouble, viewNamesOf, type Element } from "./dgnViews.ts";
 
 /** The 256 colours of MicroStation's default colour table, 0xRRGGBB (GDAL's abyDefaultPCT, MIT/X). */
 const DEFAULT_COLORS: readonly number[] = [
@@ -75,29 +76,6 @@ const STYLE_DASHES: readonly (readonly number[])[] = [
   [1, -0.25, 0.2, -0.25],
 ];
 
-/** A VAX middle-endian 32-bit integer: the high 16 bits come first, each 16-bit half little-endian. */
-function vax32(b: Uint8Array, o: number): number {
-  return ((b[o] << 16) | (b[o + 1] << 24) | b[o + 2] | (b[o + 3] << 8)) | 0;
-}
-
-/** A little-endian 16-bit word. */
-function u16(b: Uint8Array, o: number): number {
-  return b[o] | (b[o + 1] << 8);
-}
-
-/**
- * A VAX D-float: sign and an 8-bit exponent (bias 128) over a 55-bit fraction with a hidden leading
- * half, its four 16-bit words in order, each little-endian. 1.0 is the bytes 80 40 00 00 00 00 00 00.
- */
-function vaxDouble(b: Uint8Array, o: number): number {
-  const exponent = ((b[o + 1] & 0x7f) << 1) | (b[o] >> 7);
-  if (exponent === 0) return 0;
-  const sign = b[o + 1] & 0x80 ? -1 : 1;
-  const fraction =
-    (b[o] & 0x7f) * 2 ** 48 + u16(b, o + 2) * 2 ** 32 + u16(b, o + 4) * 2 ** 16 + u16(b, o + 6);
-  return sign * (0.5 + fraction / 2 ** 56) * 2 ** (exponent - 128);
-}
-
 /** A 3D orientation as the four values the file stores (w, x, y, z), each a VAX integer over 2^31. */
 type Quat = readonly [number, number, number, number];
 
@@ -129,39 +107,6 @@ function planarTurn(q: Quat): number | null {
   if (Math.abs(q[1]) > 1e-6 || Math.abs(q[2]) > 1e-6) return null;
   const degrees = (-2 * Math.atan2(q[3], q[0]) * 180) / Math.PI;
   return ((degrees % 360) + 360) % 360;
-}
-
-/** One element of the stream: its place in the file and the bits its header carries. */
-interface Element {
-  /** byte offset of the element's first byte */
-  readonly at: number;
-  /** byte offset just past its last byte */
-  readonly end: number;
-  readonly type: number;
-  readonly level: number;
-  readonly complex: boolean;
-  readonly deleted: boolean;
-}
-
-/** Walks the element headers in file order. A last element cut short by the end of the file is left out. */
-function scan(b: Uint8Array): Element[] {
-  const out: Element[] = [];
-  let at = 0;
-  while (at + 4 <= b.length) {
-    if (b[at] === 0xff && b[at + 1] === 0xff) break;
-    const end = at + 4 + 2 * u16(b, at + 2);
-    if (end > b.length) break;
-    out.push({
-      at,
-      end,
-      type: b[at + 1] & 0x7f,
-      level: b[at] & 0x3f,
-      complex: (b[at] & 0x80) !== 0,
-      deleted: (b[at + 1] & 0x80) !== 0,
-    });
-    at = end;
-  }
-  return out;
 }
 
 /** What the TCB says about units and origin, read from the first type 9 element. */
@@ -635,6 +580,11 @@ export function parseDgn(bytes: Uint8Array): DxfDrawing {
     if (e.type === 5 && e.level === 1 && !e.deleted && e.end - e.at >= 806) colors = readColorTable(bytes, e);
   }
   const d = new Drawer(bytes, { tcb, colors });
+  // the TCB's eight windows, as saved views once they are in millimetres (see dgnViews.ts)
+  const views = meshViewsOf(
+    tcbViewsOf(bytes, tcbEl, { dimension: tcb.dimension, uorPerMaster: tcb.uorPerMaster, origin: tcb.origin }, viewNamesOf(bytes, elements)),
+    tcb.mmPerMaster,
+  );
   let cells: Frame[] = [];
   for (const el of elements) {
     if (el.deleted) continue;
@@ -662,6 +612,11 @@ export function parseDgn(bytes: Uint8Array): DxfDrawing {
       d.skip(`type ${el.type} (damaged)`);
     }
   }
+  // reference file attachments name other files, which this reader cannot open: each is counted, not
+  // made an xref (an xref would ask for its file on import). attachmentsOf lists them by name.
+  const attached = attachmentsOf(bytes, elements);
+  for (let i = 0; i < attached.attachments.length; i++) d.skip("DGN reference attachment");
+  for (let i = 0; i < attached.damaged; i++) d.skip("DGN reference attachment (short)");
   return {
     entities: d.entities,
     meshes: d.meshes,
@@ -670,6 +625,7 @@ export function parseDgn(bytes: Uint8Array): DxfDrawing {
     mmPerUnit: tcb.mmPerMaster,
     hiddenLayers: new Set<string>(),
     xrefs: [],
+    views,
   };
 }
 

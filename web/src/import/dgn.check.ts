@@ -10,6 +10,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { inspectDgn, parseDgn } from "./dgn.ts";
 import type { DxfDrawing, DxfEntity } from "./dxf.ts";
+import { attachmentsOf, scan } from "./dgnViews.ts";
+import type { MeshView } from "./mesh.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -512,6 +514,137 @@ const TCB_2D = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", o
     none = e instanceof Error ? e.message : String(e);
   }
   check(none.includes("no TCB"), "a file with no TCB is refused");
+}
+
+// ---- views and reference attachments (dgnViews.ts) ----------------------------------------------
+
+/** Writes the TCB's view records: flags, the level words, origin and delta in UORs, the matrix and conversion. */
+function tcbWithViews(
+  base: Uint8Array,
+  views: { v: number; flags: number; origin: number[]; delta: number[]; matrix?: number[]; levels?: number[] }[],
+): Uint8Array {
+  for (const view of views) {
+    const o = 46 + 118 * view.v;
+    w16(base, o, view.flags);
+    (view.levels ?? [0, 0, 0, 0]).forEach((w, i) => w16(base, o + 2 + 2 * i, w));
+    view.origin.forEach((x, i) => w32vax(base, o + 10 + 4 * i, x));
+    view.delta.forEach((x, i) => w32vax(base, o + 22 + 4 * i, x));
+    (view.matrix ?? [1, 0, 0, 0, 1, 0, 0, 0, 1]).forEach((x, i) => wDouble(base, o + 34 + 8 * i, x));
+    wDouble(base, o + 106, 1);
+  }
+  return base;
+}
+
+/** A level 11 element with the view names: a length byte and the name, then 19 bytes of numbers, per view. */
+function viewNamesElement(names: string[]): Uint8Array {
+  const records = names.map((n) => [n.length, ...Array.from(n, (c) => c.charCodeAt(0)), ...new Array(19).fill(0)]);
+  const body = records.flat();
+  return element(5, 36 + 28 + body.length, { level: 11 }, (b) => {
+    body.forEach((v, i) => (b[64 + i] = v));
+  });
+}
+
+/** A reference attachment (type 5 level 9, or type 66 level 5 with `type66`): its names, origins, clip and matrix as ISFF lays them out. */
+function attachment(
+  file: string,
+  opts: { num: number; logical?: string; desc?: string; refOrigin?: number[]; masterOrigin?: number[]; clip?: number[][]; type66?: boolean },
+): Uint8Array {
+  const clip = opts.clip ?? [
+    [-2147483647, -2147483647],
+    [2147483647, -2147483647],
+    [2147483647, 2147483647],
+    [-2147483647, 2147483647],
+    [-2147483647, -2147483647],
+  ];
+  return element(opts.type66 ? 66 : 5, 494 + 8 * clip.length, { level: opts.type66 ? 5 : 9 }, (b) => {
+    w16(b, 36, file.length);
+    for (let i = 0; i < file.length; i++) b[38 + i] = file.charCodeAt(i);
+    b[103] = opts.num;
+    w16(b, 104, 0x76);
+    w16(b, 106, 2);
+    wDouble(b, 200, 1);
+    wDouble(b, 224, 1);
+    wDouble(b, 272, 1);
+    (opts.refOrigin ?? [0, 0, 0]).forEach((x, i) => w32vax(b, 188 + 4 * i, x));
+    (opts.masterOrigin ?? [0, 0, 0]).forEach((x, i) => w32vax(b, 280 + 4 * i, x));
+    w16(b, 292, opts.logical?.length ?? 0);
+    for (let i = 0; i < (opts.logical?.length ?? 0); i++) b[294 + i] = opts.logical!.charCodeAt(i);
+    w16(b, 316, opts.desc?.length ?? 0);
+    for (let i = 0; i < (opts.desc?.length ?? 0); i++) b[318 + i] = opts.desc!.charCodeAt(i);
+    w32vax(b, 488, 2147483647);
+    w16(b, 492, clip.length);
+    clip.forEach(([x, y], i) => {
+      w32vax(b, 494 + 8 * i, x);
+      w32vax(b, 494 + 8 * i + 4, y);
+    });
+  });
+}
+
+/** Whether a point is inside a saved view's box: the view's origin is its lower left corner (its right, up and eye axes). */
+function insideView(v: MeshView, p: number[]): boolean {
+  const hx = v.frustum.right;
+  const hy = v.frustum.top;
+  const t = v.target ?? [0, 0, 0];
+  const origin = [0, 1, 2].map((i) => t[i] - hx * v.right[i] - hy * v.up[i]);
+  const q = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
+  const along = (a: readonly number[]): number => q[0] * a[0] + q[1] * a[1] + q[2] * a[2];
+  return along(v.right) >= -1e-6 && along(v.right) <= 2 * hx + 1e-6 && along(v.up) >= -1e-6 && along(v.up) <= 2 * hy + 1e-6;
+}
+
+{
+  // a 2D TCB: view 0 is on, 1 is off, 2 has a matrix that is not a rotation, 3 is on with a 2D origin set at 0.
+  const base = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", origin: [1, 2, 0] });
+  const names = viewNamesElement(["View One", "View Two", "Third"]);
+  const views = tcbWithViews(base, [
+    { v: 0, flags: 0x0080, origin: [1000, 2000, 0], delta: [10000, 6000, 0], matrix: [1, 0, 0, 1] },
+    { v: 1, flags: 0x0000, origin: [1000, 2000, 0], delta: [10000, 6000, 0], matrix: [1, 0, 0, 1] },
+    { v: 2, flags: 0x0080, origin: [1000, 2000, 0], delta: [10000, 6000, 0], matrix: [2, 0, 0, 1] },
+  ]);
+  const d = parseDgn(file(views, names));
+  const vs = d.views ?? [];
+  check(vs.length === 1,"a 2D TCB gives one saved view: the on view with a box and axes (the off one and the non-rotation one are left out)");
+  const v = vs[0];
+  check(v?.name === "View One", "the view takes its name from the level 11 element");
+  check(v && near(v.frustum.right, 5000, 1e-6) && near(v.frustum.top, 3000, 1e-6), "the view's frustum is its box about its centre, in millimetres (10 m by 6 m)");
+  check(v && near(v.target![0], 5000) && near(v.target![1], 3000) && near(v.target![2], 0), "the view looks at the centre of its box, drawn frame (the TCB's global origin is taken off)");
+  check(v && near(v.direction[2], -1) && near(v.up[1], 1) && near(v.right[0], 1), "a plan view looks down along -z with +y up and +x right");
+  check(v && near(v.location[2], 10000) && near(v.frustum.near, 0), "the eye sits beyond the box on its eye axis, and the parallel frustum has no near distance");
+  // a view's corner: the drawn point at the view's origin is at its lower left corner
+  check(v !== undefined && insideView(v, [0, 0, 0]) && !insideView(v, [10001, 0, 0]), "the box runs from the view origin (drawn 0, 0) to its far corner (10 m, 6 m)");
+}
+
+{
+  // a 3D TCB with a front view: rows are the right, up and toward-the-eye axes, so the view looks along +y
+  const base = tcb({ dim: 3, subs: 10, uorPerSub: 100, master: "m", sub: "mm", origin: [0, 0, 0] });
+  const views = tcbWithViews(base, [
+    { v: 4, flags: 0x0080, origin: [0, 0, 0], delta: [4000, 3000, 2000], matrix: [1, 0, 0, 0, 0, 1, 0, -1, 0] },
+    { v: 5, flags: 0x0080, origin: [0, 0, 0], delta: [4000, 3000, 2000], matrix: [1, 0, 0, 0, 0, 1, 0, 1, 0] },
+  ]);
+  const d = parseDgn(file(base, views));
+  const vs = d.views ?? [];
+  // view 5's matrix has a determinant of -1 (a mirror), so it is not a camera and is left out
+  check(vs.length === 1 && vs[0].name === "View 5", "a 3D view with a mirrored matrix is not a camera; the front view is kept, named by its TCB place");
+  const f = vs[0];
+  check(f !== undefined && near(f.direction[1], 1) && near(f.up[2], 1) && near(f.right[0], 1), "a front view looks along +y with z up and x to the right (the rows of its matrix)");
+  check(f !== undefined && near(f.frustum.right, 2000) && near(f.frustum.top, 1500) && near(f.target![2], 1500), "the front view's box is 4 by 3 by 2 m, its centre 1 m up");
+}
+
+{
+  // reference attachments: the file, the logical name, the origins, the matrix and the clip are read; each is counted once
+  const att1 = attachment("0115.dgn", { num: 1, logical: "0115", refOrigin: [5, 6, 0], masterOrigin: [5, 6, 0] });
+  const att2 = attachment("j:\\quads\\1546.dgn", { num: 2, desc: "Quad", type66: true, clip: Array.from({ length: 19 }, (_, i) => [i, -i]) });
+  const short = element(5, 60, { level: 9 }, () => {});
+  const d = parseDgn(file(TCB_2D, att1, att2, short));
+  check(d.skipped["DGN reference attachment"] === 2, "two reference attachments are counted as skipped, not drawn or made into xrefs");
+  check(d.skipped["DGN reference attachment (short)"] === 1, "an attachment too short to hold its fixed part is counted as damaged");
+  check(d.xrefs.length === 0, "reference attachments are not xrefs (an xref would ask for its file on import)");
+  const { attachments, damaged } = attachmentsOf(file(TCB_2D, att1, att2, short), scan(file(TCB_2D, att1, att2, short)));
+  check(damaged === 1 && attachments.length === 2, "attachmentsOf lists the two readable attachments and counts the damaged one");
+  check(attachments[0].file === "0115.dgn" && attachments[0].logicalName === "0115" && attachments[0].number === 1, "an attachment gives its file name, logical name and number");
+  check(attachments[0].refOrigin[0] === 5 && attachments[0].masterOrigin[1] === 6 && !attachments[0].clipped, "its origins are in UORs and it is unclipped when its clip is the whole range");
+  check(attachments[0].conversion === 1 && attachments[0].twoD && attachments[0].matrix[0] === 1 && attachments[0].matrix[4] === 1 && attachments[0].matrix[1] === 0, "its conversion is 1 and its 2D matrix is the identity");
+  check(attachments[1].file === "j:\\quads\\1546.dgn" && attachments[1].elementType === 66 && attachments[1].clipped && attachments[1].clip.length === 19, "a type 66 attachment is read the same way, its file name a Windows path, and its 19-point clip is clipped");
+  check(attachments[1].description === "Quad", "the description is read");
 }
 
 // ---- real files, when a folder is given ----------------------------------------------------------
