@@ -28,6 +28,9 @@ import type {
   ClassInfo,
   Clip,
   DropShadow,
+  FillMapping,
+  GradientStop,
+  HatchFill,
   LayerInfo,
   LineType,
   ObjectInfo,
@@ -40,6 +43,7 @@ import type {
 import { childrenByParent, holesOf, isHoleOf } from "../app/holes.ts";
 import { type PdfImage, pdfImage } from "./pdfImage.ts";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "./svg.ts";
+import { hatchStrokes } from "./hatchLines.ts";
 import { infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
 
 const MM_PER_INCH = 25.4;
@@ -164,6 +168,10 @@ interface Item {
   holes?: Outline[];
   /** a filled text's frame (vwxTextFill.ts), painted in the fill's colour under its characters */
   textFill?: Pt[];
+  /** the object's fill mapping, in the world coordinates its geometry is in (a viewport's mapped with it) */
+  fillMap?: FillMapping;
+  /** the scales a named hatch draws at: the page's (a page hatch) and the object's pattern scale */
+  scales?: { page: number; pattern: number };
 }
 
 /** Maps world coordinates to page points: x_pt = x * k + ox, y_pt = y * k + oy. */
@@ -179,6 +187,8 @@ interface Page {
   content: string;
   /** ExtGState resources the content uses: name -> dictionary */
   states: Map<string, string>;
+  /** shading resources the content paints with (sh): name -> dictionary */
+  shadings: Map<string, string>;
   /** image XObjects the content uses, by name */
   images: Set<string>;
   /** extra fonts (pdfText.ts) the content uses, by resource name */
@@ -191,6 +201,14 @@ interface Ctx {
   lineTypes: Map<number, LineType>;
   /** hatch name index -> its ground colour index */
   hatchGrounds: Map<number, number>;
+  /** hatch name index -> the hatch: its ground and its line families (hatchLines.ts) */
+  hatches: Map<number, HatchFill>;
+  /** gradient resource index -> its colour stops */
+  gradients: Map<number, GradientStop[]>;
+  /** false where the content is read as PostScript (EPS), which has no shadings: gradients stay flat there */
+  shadingsOk: boolean;
+  /** the shadings the page being drawn paints with (sh), by resource name: each a dictionary */
+  shadings: Map<string, string>;
   rgbs: Map<number, string>;
   /** alpha pair -> index; the index names the ExtGState, so names are unique across pages */
   stateIndex: Map<string, number>;
@@ -221,7 +239,7 @@ export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
   const version = opts.version ?? PDF_DEFAULT;
   if (!PDF_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PDF ${version} (it writes ${PDF_VERSIONS.join(", ")})`);
   const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
-  const ctx = newCtx(doc, true);
+  const ctx = newCtx(doc, true, true);
   const explicit = opts.layerIds !== undefined;
   const includeHidden = opts.includeHiddenClasses === true;
   const pages: Page[] = [];
@@ -252,11 +270,15 @@ function hasUserUnit(version: PdfVersion): boolean {
   return version === "1.6" || version === "1.7";
 }
 
-function newCtx(doc: VwxDocument, shadows: boolean): Ctx {
+function newCtx(doc: VwxDocument, shadows: boolean, shadingsOk: boolean): Ctx {
   return {
     doc,
     lineTypes: new Map(doc.lineTypes().map((t): [number, LineType] => [t.style, t])),
     hatchGrounds: new Map(doc.resources().flatMap((r): [number, number][] => (r.hatch ? [[r.index, r.hatch.background]] : []))),
+    hatches: new Map(doc.resources().flatMap((r): [number, HatchFill][] => (r.hatch ? [[r.index, r.hatch]] : []))),
+    gradients: new Map(doc.resources().flatMap((r): [number, GradientStop[]][] => (r.kind === "gradient" && r.gradient && r.gradient.length > 0 ? [[r.index, r.gradient]] : []))),
+    shadingsOk,
+    shadings: new Map(),
     rgbs: new Map(),
     stateIndex: new Map(),
     states: new Map(),
@@ -306,7 +328,7 @@ export function layersPage(doc: VwxDocument, layerIds: readonly string[], scale:
   }
   const box = unionBounds(boxes);
   if (!box) return null;
-  const ctx = newCtx(doc, false);
+  const ctx = newCtx(doc, false, false);
   const page = viewPage(doc, { layers: drawn, classes: new Map(), box, scale }, classes, false, ctx);
   return {
     width: page.width,
@@ -396,6 +418,7 @@ function collect(
           ...markersOf(obj, shape, perInch),
           ...holeParts(doc, obj, kids, (s) => mapShape(s, m)),
           ...textFillOf(obj, shape, drawnAttrs(obj, style)),
+          ...fillPartsOf(obj, m, vp.uncropped ? paperScale(layer) : 1),
         });
         boxes.push(box);
       }
@@ -426,6 +449,7 @@ function collect(
       ...markersOf(obj, obj.shape, perInch),
       ...holeParts(doc, obj, kids, (s) => s),
       ...textFillOf(obj, obj.shape, drawnAttrs(obj, style)),
+      ...fillPartsOf(obj, null, paperScale(layer)),
     });
     boxes.push(box);
   }
@@ -521,9 +545,10 @@ function layerPage(layer: LayerInfo, items: Item[], box: BBox | null, ctx: Ctx, 
   if (!box) return blankPage(paper);
   const { width, height, frame } = layout(box, paperScale(layer), paper);
   ctx.states = new Map();
+  ctx.shadings = new Map();
   ctx.pageImages = new Set();
   ctx.text.begin();
-  return { width, height, content: drawItems(items, MM_PER_INCH * paperScale(layer), frame, ctx), states: ctx.states, images: ctx.pageImages, fonts: ctx.text.used };
+  return { width, height, content: drawItems(items, MM_PER_INCH * paperScale(layer), frame, ctx), states: ctx.states, shadings: ctx.shadings, images: ctx.pageImages, fonts: ctx.text.used };
 }
 
 /** A sheet layer on its own page (Page Setup): drawn 1:1, its origin at the page's centre, and cropped to the page. */
@@ -533,10 +558,11 @@ function sheetPage(page: PaperMm, items: Item[], ctx: Ctx): Page {
   const frame: Frame = { k: PT_PER_MM, ox: width / 2, oy: height / 2 };
   const crop = clipOps({ x0: -page.width / 2, y0: -page.height / 2, x1: page.width / 2, y1: page.height / 2 }, frame).join("\n");
   ctx.states = new Map();
+  ctx.shadings = new Map();
   ctx.pageImages = new Set();
   ctx.text.begin();
   const content = `q\n${crop}\n${drawItems(items, MM_PER_INCH, frame, ctx)}\nQ`;
-  return { width, height, content, states: ctx.states, images: ctx.pageImages, fonts: ctx.text.used };
+  return { width, height, content, states: ctx.states, shadings: ctx.shadings, images: ctx.pageImages, fonts: ctx.text.used };
 }
 
 /** A saved view's page: its layers' objects as its classes show them, cropped to its area. */
@@ -558,11 +584,12 @@ function viewPage(doc: VwxDocument, view: PdfView, classes: Map<number, ClassInf
   const scale = view.scale > 0 && Number.isFinite(view.scale) ? view.scale : 1;
   const { width, height, frame } = layout(box, scale, paper);
   ctx.states = new Map();
+  ctx.shadings = new Map();
   ctx.pageImages = new Set();
   ctx.text.begin();
   const crop = clipOps(box, frame).join("\n");
   const content = `q\n${crop}\n${drawItems(items, MM_PER_INCH * scale, frame, ctx)}\nQ`;
-  return { width, height, content, states: ctx.states, images: ctx.pageImages, fonts: ctx.text.used };
+  return { width, height, content, states: ctx.states, shadings: ctx.shadings, images: ctx.pageImages, fonts: ctx.text.used };
 }
 
 /** Content operators for `items`, `perInch` world mm to the paper inch. */
@@ -618,7 +645,7 @@ function blankPage(paper?: PaperMm): Page {
   // no drawing to turn for, so a blank page is portrait
   const w = paper ? Math.min(paper.width, paper.height) : A4_MM.w;
   const h = paper ? Math.max(paper.width, paper.height) : A4_MM.h;
-  return { width: mm(w), height: mm(h), content: "", states: new Map(), images: new Set(), fonts: new Set() };
+  return { width: mm(w), height: mm(h), content: "", states: new Map(), shadings: new Map(), images: new Set(), fonts: new Set() };
 }
 
 /** Geometry in world coordinates, or null when the shape draws nothing. */
@@ -717,23 +744,33 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
   let paint = pen ? "S" : "n";
   let fillAlpha = 1;
   let fillColour: string | null = null;
+  // a gradient is a shading under the outline's stroke; a named hatch is its ground, then its lines over it (hatchOps)
+  let under: string[] = [];
+  let over: string[] = [];
   if (a && a.fillPattern !== 0 && !item.hole && (g.kind === "path" ? g.fills : g.closed)) {
-    // solid fills paint the fill background colour (see core/attrs.ts); a hatch its own ground,
-    // without its lines; a bitmap pattern the mix of its two colours its bits make
-    paint = pen ? "B" : "f";
     fillAlpha = opacity(a.fillOpacity) * shade;
-    const ground = ctx.hatchGrounds.get(-a.fillPattern);
-    const back = item.style?.fillBack;
-    const bits = a.fillPattern > 1 ? fillPatternBits(a.fillPattern) : null;
-    const colour =
-      ground !== undefined
-        ? rgb(ctx, ground)
-        : bits
-          ? rgbOperands(mixByBits(item.style?.fillFore ?? ctx.doc.color(a.fillFore), back ?? ctx.doc.color(a.fillBack), bits))
-          : back
-            ? rgbOperands(back)
-            : rgb(ctx, a.fillBack);
-    fillColour = `${colour} rg`;
+    const gradient = a.fillPattern < 0 && !ctx.hatchGrounds.has(-a.fillPattern) && ctx.shadingsOk ? gradientOps(item, g, ctx, f, fillAlpha, -a.fillPattern) : null;
+    if (gradient) {
+      under = gradient;
+      paint = pen ? "S" : "n";
+    } else {
+      // solid fills paint the fill background colour (see core/attrs.ts); a hatch its own ground;
+      // a bitmap pattern the mix of its two colours its bits make
+      paint = pen ? "B" : "f";
+      const ground = ctx.hatchGrounds.get(-a.fillPattern);
+      const back = item.style?.fillBack;
+      const bits = a.fillPattern > 1 ? fillPatternBits(a.fillPattern) : null;
+      const colour =
+        ground !== undefined
+          ? rgb(ctx, ground)
+          : bits
+            ? rgbOperands(mixByBits(item.style?.fillFore ?? ctx.doc.color(a.fillFore), back ?? ctx.doc.color(a.fillBack), bits))
+            : back
+              ? rgbOperands(back)
+              : rgb(ctx, a.fillBack);
+      fillColour = `${colour} rg`;
+      if (a.fillPattern < 0) over = hatchOps(item, g, ctx, f, fillAlpha);
+    }
   }
   const width = a ? Math.max(MIN_LINE_PT, a.lineWeight * PT_PER_MIL) : MIN_LINE_PT;
   const dash = a ? dashPattern(a.lineStyle, ctx.lineTypes) : null;
@@ -751,8 +788,8 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
     if (pen) ops.push(...outline, "S");
   } else ops.push(...outline, paint);
   ops.push("Q");
-  if (pen && item.markers) ops.push(...markerOps(item.markers, item.clip, f, ctx, penColour, width, penAlpha));
-  return ops.join("\n");
+  const marks = pen && item.markers ? markerOps(item.markers, item.clip, f, ctx, penColour, width, penAlpha) : [];
+  return [...under, ops.join("\n"), ...over, ...marks].join("\n");
 }
 
 /**
@@ -914,6 +951,114 @@ function fnv1a(bytes: Uint8Array): number {
   return h >>> 0;
 }
 
+/** A fill mapping carried by a viewport's placement: its origin and axis points mapped, the rest kept. */
+function mapFill(f: FillMapping, m: Affine): FillMapping {
+  return { ...f, origin: applyAffine(m, f.origin), u: applyAffine(m, f.u), v: applyAffine(m, f.v) };
+}
+
+/** An object's fill mapping in the coordinates its geometry is placed in, and the scales its hatch draws at. */
+function fillPartsOf(obj: ObjectInfo, m: Affine | null, page: number): { fillMap?: FillMapping; scales: { page: number; pattern: number } } {
+  const map = obj.fillMap ? (m ? mapFill(obj.fillMap, m) : obj.fillMap) : undefined;
+  return { ...(map ? { fillMap: map } : {}), scales: { page, pattern: obj.patternScale ?? 1 } };
+}
+
+/** An outline as a ring of points: a path's own, an arc sampled round (64 steps, as a whole circle is drawn). */
+function ringOf(g: Outline): Pt[] {
+  if (g.kind === "path") return g.pts;
+  return Array.from({ length: 64 }, (_, i) => arcPoint(g.c, Math.abs(g.rx), Math.abs(g.ry), g.a0 + (g.sweep * i) / 64));
+}
+
+/**
+ * A named hatch's lines over its ground, clipped to the object (hatchLines.ts hatchStrokes: each family's segments inside
+ * the outline and outside its holes), each family in its own colour and weight (paper units, as pens are), at the fill's
+ * opacity. Nothing for a hatch resource the drawing does not have.
+ */
+function hatchOps(item: Item, g: Outline, ctx: Ctx, f: Frame, alpha: number): string[] {
+  const hatch = item.attrs ? ctx.hatches.get(-item.attrs.fillPattern) : undefined;
+  if (!hatch || !item.scales) return [];
+  const k = hatch.page ? item.scales.page : item.scales.pattern;
+  const families = hatchStrokes(hatch, item.fillMap, [ringOf(g), ...(item.holes ?? []).map(ringOf)], k);
+  if (families.length === 0) return [];
+  const ops = ["q", ...clipOps(item.clip, f)];
+  if (alpha < 1) ops.push(`/${stateName(ctx, alpha, alpha)} gs`);
+  ops.push("[] 0 d");
+  for (const { family, segments } of families) {
+    ops.push(`${rgb(ctx, family.color)} RG`, `${num(Math.max(MIN_LINE_PT, family.weight * PT_PER_MIL))} w`);
+    for (const [p, q] of segments) ops.push(`${px(f, p.x)} ${py(f, p.y)} m`, `${px(f, q.x)} ${py(f, q.y)} l`);
+    ops.push("S");
+  }
+  ops.push("Q");
+  return ops;
+}
+
+/**
+ * A gradient fill as a PDF shading, painted through the object's outline (less its holes): a linear one runs from its
+ * map's origin to its u end, a radial one is centred on the origin and reaches u, as svg.ts draws them. Null when the
+ * gradient has no stops or no length, and the flat colour is used.
+ */
+function gradientOps(item: Item, g: Outline, ctx: Ctx, f: Frame, alpha: number, index: number): string[] | null {
+  const stops = ctx.gradients.get(index);
+  const map = item.fillMap;
+  if (!stops || stops.length === 0 || !map) return null;
+  const o = map.origin;
+  const u = map.u;
+  const linear = map.shape !== 2;
+  const length = Math.hypot(u.x - o.x, u.y - o.y);
+  if (!(length > 0)) return null;
+  const x0 = px(f, o.x);
+  const y0 = py(f, o.y);
+  const coords = linear ? `${x0} ${y0} ${px(f, u.x)} ${py(f, u.y)}` : `${x0} ${y0} 0 ${x0} ${y0} ${num(length * f.k)}`;
+  const dict = `<< /ShadingType ${linear ? 2 : 3} /ColorSpace /DeviceRGB /Coords [${coords}] /Function ${stitched(shadeStops(stops))} /Extend [true true] >>`;
+  const name = `Sh${ctx.shadings.size + 1}`;
+  ctx.shadings.set(name, dict);
+  const ops = ["q", ...clipOps(item.clip, f)];
+  if (alpha < 1) ops.push(`/${stateName(ctx, alpha, alpha)} gs`);
+  ops.push(...pathOps(g, f), ...(item.holes ?? []).flatMap((h) => pathOps(h, f)), item.holes?.length ? "W* n" : "W n", `/${name} sh`, "Q");
+  return ops;
+}
+
+/**
+ * A gradient's stops in position order, each uneven midpoint a stop of its own where its half-way blend sits, as
+ * svg.ts draws it. A stop's opacity is not carried (PDF shadings here have none).
+ */
+function shadeStops(stops: readonly GradientStop[]): { at: number; css: string }[] {
+  const sorted = [...stops].sort((a, b) => a.at - b.at);
+  const clampAt = (v: number): number => Math.min(1, Math.max(0, v));
+  const out: { at: number; css: string }[] = [];
+  sorted.forEach((st, i) => {
+    out.push({ at: clampAt(st.at), css: st.color });
+    const next = sorted[i + 1];
+    if (!next || Math.abs(st.midpoint - 0.5) <= 0.01 || !(next.at > st.at)) return;
+    const at = st.at + (next.at - st.at) * Math.min(0.999, Math.max(0.001, st.midpoint));
+    out.push({ at: clampAt(at), css: blendCss(st.color, next.color) });
+  });
+  return out;
+}
+
+/**
+ * A stitching function (type 3) over the stops on the shading's 0..1 range: one exponential segment (type 2) between each
+ * pair, with stops of the ends extended so the range is covered. Stops that share a position keep the first.
+ */
+function stitched(stops: { at: number; css: string }[]): string {
+  const kept: { at: number; css: string }[] = [];
+  for (const s of stops) if (kept.length === 0 || s.at > kept[kept.length - 1].at) kept.push(s);
+  let pts = kept.length >= 2 ? kept : [{ at: 0, css: kept[0].css }, { at: 1, css: kept[0].css }];
+  if (pts[0].at > 0) pts = [{ at: 0, css: pts[0].css }, ...pts];
+  if (pts[pts.length - 1].at < 1) pts = [...pts, { at: 1, css: pts[pts.length - 1].css }];
+  const fns = pts.slice(1).map((b, i) => `<< /FunctionType 2 /Domain [0 1] /C0 [${rgbOperands(pts[i].css)}] /C1 [${rgbOperands(b.css)}] /N 1 >>`);
+  const bounds = pts.slice(1, -1).map((s) => num(s.at));
+  return `<< /FunctionType 3 /Domain [0 1] /Functions [${fns.join(" ")}] /Bounds [${bounds.join(" ")}] /Encode [${fns.map(() => "0 1").join(" ")}] >>`;
+}
+
+/** The colour half way between two #rrggbb colours; a colour that is not one is taken as the first (as svg.ts). */
+function blendCss(a: string, b: string): string {
+  if (!/^#[0-9a-f]{6}$/i.test(a) || !/^#[0-9a-f]{6}$/i.test(b)) return a;
+  const x = parseInt(a.slice(1), 16);
+  const y = parseInt(b.slice(1), 16);
+  const ch = (k: number): number => Math.round((((x >> k) & 255) + ((y >> k) & 255)) / 2);
+  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
+}
+
 function pathOps(g: Outline, f: Frame): string[] {
   if (g.kind === "arc") return arcOps(g, f);
   const ops = g.pts.map((p, i) => `${px(f, p.x)} ${py(f, p.y)} ${i === 0 ? "m" : "l"}`);
@@ -1027,6 +1172,8 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, 
   pages.forEach((page, i) => {
     const states = [...page.states].map(([name, dict]) => `/${name} ${dict}`).join(" ");
     const ext = states ? ` /ExtGState << ${states} >>` : "";
+    const shadings = [...page.shadings].map(([name, dict]) => `/${name} ${dict}`).join(" ");
+    const sh = shadings ? ` /Shading << ${shadings} >>` : "";
     const xobjects = [...page.images].map((name) => `/${name} ${imageIds[Number(name.slice(2)) - 1]} 0 R`).join(" ");
     const xo = xobjects ? ` /XObject << ${xobjects} >>` : "";
     const extra = [...page.fonts].map((name) => `/${name} ${textBase + (textFonts.roots.get(name) ?? 0)} 0 R`).join(" ");
@@ -1038,7 +1185,7 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, 
     const userUnit = unit > 1 && hasUserUnit(version) ? ` /UserUnit ${unit}` : "";
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(page.width / unit)} ${num(page.height / unit)}]${userUnit} ` +
-        `/Resources << /Font << ${fonts}${extra ? ` ${extra}` : ""} >>${ext}${xo} >> /Contents ${5 + 2 * i} 0 R >>`,
+        `/Resources << /Font << ${fonts}${extra ? ` ${extra}` : ""} >>${ext}${xo}${sh} >> /Contents ${5 + 2 * i} 0 R >>`,
     );
     objects.push({ data: unit > 1 ? `q\n${+(1 / unit).toFixed(8)} 0 0 ${+(1 / unit).toFixed(8)} 0 0 cm\n${page.content}\nQ` : page.content });
   });

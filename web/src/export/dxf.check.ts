@@ -17,7 +17,9 @@ import { blankDrawing } from "../core/blank.ts";
 import { readContainer } from "../core/container.ts";
 import { openVwx } from "../core/index.ts";
 import { type Rec, buildTree, splitRecords } from "../core/records.ts";
-import type { ObjectInfo, Pt, VwxDocument } from "../core/types.ts";
+import type { FillMapping, GradientStop, HatchFill, ObjectInfo, Pt, VwxDocument } from "../core/types.ts";
+import { boxOf, hatchFamilies, hatchStrokes } from "./hatchLines.ts";
+import { patternLineOf } from "./dxfHatch.ts";
 import { type DxfDrawing, type DxfShape, parseDxf } from "../import/dxf.ts";
 import { parseDwg } from "../import/dwg.ts";
 import { DXF_DEFAULT, DXF_VERSIONS, type DxfVersion, exportDxf } from "./dxf.ts";
@@ -1265,6 +1267,250 @@ if (rosettaDir && ROSETTA_CASES.length) {
   check(matched.linear[1] > 0 && matched.linear[0] === matched.linear[1], `rosetta: each linear dimension's 13, 14 and 10 are the DWG's (${matched.linear[0]} of ${matched.linear[1]})`);
   check(matched.angular[1] > 0 && matched.angular[0] === matched.angular[1], `rosetta: each angular dimension's 13, 14, 15 and 10 are the DWG's three-point angular DIMENSION (${matched.angular[0]} of ${matched.angular[1]})`);
   check(matched.radial[1] > 0 && matched.radial[0] === matched.radial[1], `rosetta: each radius and diameter's 10 and 15 are the DWG's, with its kind (${matched.radial[0]} of ${matched.radial[1]})`);
+}
+
+// Named hatches and gradients. A hatch resource is written as its ground (a SOLID HATCH under its lines, unless the
+// ground is white, which Vectorworks' own DWG leaves out) and one HATCH per line family, each with that family's pattern
+// line in the drawing's coordinates. A gradient is one HATCH with a gradient from 2004 on. Read back: Rodeo's reader lays
+// each pattern line as the canvas lays it (hatchLines.ts is the canvas's rule), so the strokes it draws are the canvas's
+// segments to 1e-6. With EZDXF_PY, ezdxf reads the same pattern lines, the names, the ground and the gradient, and the
+// ROSETTA_DIR case compares the lines with Vectorworks' DWG HATCH of the same rectangle. R12 has no HATCH.
+const EZDXF_HATCH = `
+import sys, json
+from ezdxf import recover
+doc, auditor = recover.readfile(sys.argv[1])
+out = {"version": doc.dxfversion, "errors": len(auditor.errors), "hatches": []}
+for e in doc.modelspace().query("HATCH"):
+    d = e.dxf
+    h = {"name": d.pattern_name, "solid": bool(d.solid_fill), "lines": [], "gradient": None}
+    if e.has_pattern_fill:
+        for pl in e.pattern.lines:
+            h["lines"].append({"angle": pl.angle, "base": [pl.base_point.x, pl.base_point.y], "offset": [pl.offset.x, pl.offset.y], "dashes": list(pl.dash_length_items)})
+    if e.has_gradient_data:
+        g = e.gradient
+        h["gradient"] = {"name": str(g.name), "color1": list(g.color1), "color2": list(g.color2), "rotation": float(g.rotation)}
+    out["hatches"].append(h)
+print(json.dumps(out))
+`;
+
+interface EzHatch {
+  name: string;
+  solid: boolean;
+  lines: { angle: number; base: [number, number]; offset: [number, number]; dashes: number[] }[];
+  gradient: { name: string; color1: number[]; color2: number[]; rotation: number } | null;
+}
+
+/** ezdxf's reading of a DXF's HATCHes (run with -I): its version, its audit errors and each HATCH's pattern lines and gradient. */
+function ezdxfHatches(python: string, file: string): { version: string; errors: number; hatches: EzHatch[] } | null {
+  const run = spawnSync(python, ["-I", "-c", EZDXF_HATCH, file], { encoding: "utf8" });
+  if (run.status !== 0) return null;
+  return JSON.parse(run.stdout) as { version: string; errors: number; hatches: EzHatch[] };
+}
+
+/** Two lists of segments are the same: each segment of `a` matches one of `b` at either end, to 1e-6. */
+function sameStrokes(a: readonly (readonly [Pt, Pt])[], b: readonly (readonly [Pt, Pt])[]): boolean {
+  if (a.length !== b.length) return false;
+  const near = (p: Pt, q: Pt): boolean => Math.abs(p.x - q.x) <= 1e-6 && Math.abs(p.y - q.y) <= 1e-6;
+  const used = new Array<boolean>(b.length).fill(false);
+  for (const [p, q] of a) {
+    const k = b.findIndex((s, i) => !used[i] && ((near(s[0], p) && near(s[1], q)) || (near(s[0], q) && near(s[1], p))));
+    if (k < 0) return false;
+    used[k] = true;
+  }
+  return true;
+}
+
+/** A hatch on one rectangle (0 0 30 20 by default) in a design layer of 1:`scale` (or the first layer), written at `version`. */
+function hatchCase(
+  build: (colour: (css: string) => number) => HatchFill,
+  o: { version: DxfVersion; box?: [number, number, number, number]; map?: FillMapping; scale?: number },
+): { text: string; report: Record<string, number>; hatch: HatchFill; rings: Pt[][] } {
+  const s = openVwx(blankDrawing("mm"), "dxf-hatch.vwx");
+  const colour = (css: string): number => s.addColors([css])[0];
+  const hatch = build(colour);
+  const index = s.createHatch("Check hatch", hatch, new Map());
+  const layer = o.scale ? s.createLayer(`Scale ${o.scale}`, "design", o.scale) : s.doc.layers()[0].id;
+  const [x0, y0, x1, y1] = o.box ?? [0, 0, 30, 20];
+  const id = s.addObject(layer, { kind: "rect", x0, y0, x1, y1 }, undefined, { fillPattern: -index });
+  if (o.map) s.setFillMapping(id, o.map);
+  const report: Record<string, number> = {};
+  const text = exportDxf(s.doc, { version: o.version, report });
+  return { text, report, hatch, rings: [[{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]] };
+}
+
+/** Two line families: a solid one in red and a dashed one in blue with its own offset (Vectorworks' Rosetta hatch), over `ground`. */
+function twoFamilies(colour: (css: string) => number, ground: string, page = false): HatchFill {
+  return {
+    page,
+    background: colour(ground),
+    lines: [
+      { base: { x: 0, y: 0 }, period: { x: 38.1, y: 57.15 }, offset: { x: 6.35, y: -19.05 }, dash: 1, color: colour("#ff0000"), weight: 1 },
+      { base: { x: 0, y: 12.7 }, period: { x: -31.75, y: 76.2 }, offset: { x: 12.7, y: 3.175 }, dash: 0.4, color: colour("#0000ff"), weight: 2 },
+    ],
+  };
+}
+
+const ROSETTA_MAP: FillMapping = { origin: { x: 15, y: 10 }, u: { x: 1285, y: 10 }, v: { x: 15, y: 1280 }, shape: 1 };
+const HATCH_VERSIONS = DXF_VERSIONS.filter((v) => v !== "r12");
+for (const version of HATCH_VERSIONS) {
+  // (1) a yellow ground: one SOLID under two HATCHes, one per family, each the canvas's lines and its own colour
+  const c = hatchCase((colour) => twoFamilies(colour, "#ffff00"), { version });
+  const d = parseDxf(c.text);
+  const hs = d.entities.filter((e) => e.type === "HATCH");
+  const want = hatchStrokes(c.hatch, undefined, c.rings, 1);
+  check(hs.length === 3 && hs[0].shape.kind === "fill", `${version}: a yellow ground is a SOLID HATCH, then one HATCH per line family (${hs.length})`);
+  check(want.length === 2, `${version}: the canvas lays two families in the rectangle (${want.map((w) => w.segments.length).join(", ")} segments)`);
+  for (let i = 0; i < want.length; i++) {
+    const got = hs[i + 1]?.shape;
+    check(got?.kind === "strokes" && sameStrokes(want[i].segments, got.segments), `${version}: family ${i + 1} reads back as the canvas's ${want[i].segments.length} segments, to 1e-6`);
+  }
+  // (2) the same drawing with a white ground (Vectorworks' DWG writes none): two HATCHes and no SOLID
+  const w = hatchCase((colour) => twoFamilies(colour, "#ffffff"), { version, map: ROSETTA_MAP });
+  const wd = parseDxf(w.text).entities.filter((e) => e.type === "HATCH");
+  check(wd.length === 2 && wd.every((e) => e.shape.kind === "strokes"), `${version}: a white ground writes no SOLID, only the two family HATCHes (${wd.length})`);
+  const wantW = hatchStrokes(w.hatch, ROSETTA_MAP, w.rings, 1);
+  check(wd.length === 2 && wantW.every((f, i) => wd[i].shape.kind === "strokes" && sameStrokes(f.segments, (wd[i].shape as { segments: readonly (readonly [Pt, Pt])[] }).segments)),
+    `${version}: under the fill mapping (origin 15, 10) the families read back as the canvas's lines, to 1e-6`);
+  // (3) a page hatch on a 1:50 layer: its lines are 50 times the hatch's own size, the object's pattern scale does not apply
+  const p = hatchCase((colour) => twoFamilies(colour, "#ffffff", true), { version, scale: 50, box: [0, 0, 1500, 1000] });
+  const pd = parseDxf(p.text).entities.filter((e) => e.type === "HATCH");
+  const wantP = hatchStrokes(p.hatch, undefined, p.rings, 50);
+  check(pd.length === 2 && wantP.length === 2 && wantP.every((f, i) => pd[i].shape.kind === "strokes" && sameStrokes(f.segments, (pd[i].shape as { segments: readonly (readonly [Pt, Pt])[] }).segments)),
+    `${version}: a page hatch on 1:50 reads back as its lines at 50 times their size (${wantP.map((f) => f.segments.length).join(", ")} segments)`);
+  // (4) a turned fill mapping, skewed so its u and v are not square to each other
+  const turned: FillMapping = { origin: { x: 100, y: 100 }, u: { x: 170.71, y: 170.71 }, v: { x: 70, y: 180 }, shape: 1 };
+  const t = hatchCase((colour) => twoFamilies(colour, "#ffffff"), { version, map: turned, box: [0, 0, 300, 300] });
+  const td = parseDxf(t.text).entities.filter((e) => e.type === "HATCH");
+  const wantT = hatchStrokes(t.hatch, turned, t.rings, 1);
+  check(td.length === 2 && wantT.length === 2 && wantT.every((f, i) => td[i].shape.kind === "strokes" && sameStrokes(f.segments, (td[i].shape as { segments: readonly (readonly [Pt, Pt])[] }).segments)),
+    `${version}: a turned, skewed fill mapping reads back as the canvas's lines, to 1e-6 (${wantT.map((f) => f.segments.length).join(", ")} segments)`);
+  // (5) ezdxf reads the pattern lines as written: each family's angle, base, offset and dashes
+  const ez = process.env.EZDXF_PY ? ezdxfHatchCheck(process.env.EZDXF_PY, version, c.text, c.hatch) : null;
+  if (process.env.EZDXF_PY) check(ez === null || ez.length === 0, `${version}: ezdxf audits the hatch file and reads each family's pattern line as written${ez?.length ? ` (${ez.slice(0, 2).join("; ")})` : ""}`);
+}
+
+/**
+ * The ezdxf checks of the two-family hatch case, one HATCH per family: the names, the pattern lines' angle, base,
+ * offset and dashes, and the SOLID ground. Returns the problems found (none when all agree).
+ */
+function ezdxfHatchCheck(python: string, version: string, text: string, hatch: HatchFill): string[] {
+  const rdir = mkdtempSync(join(tmpdir(), "rodeo-hatch-"));
+  try {
+    const file = join(rdir, `hatch-${version}.dxf`);
+    writeFileSync(file, text);
+    const read = ezdxfHatches(python, file);
+    if (!read) return [`${version}: ezdxf could not read the file`];
+    const problems: string[] = [];
+    if (read.errors !== 0) problems.push(`${version}: ${read.errors} audit errors`);
+    const ground = read.hatches.filter((h) => h.solid);
+    const families = read.hatches.filter((h) => !h.solid);
+    if (ground.length !== 1 || families.length !== 2) problems.push(`${version}: ezdxf finds ${ground.length} SOLID and ${families.length} pattern HATCHes`);
+    const want = hatchFamilies(hatch, undefined, boxOf([[{ x: 0, y: 0 }, { x: 30, y: 20 }]])!, 1).map(patternLineOf);
+    want.forEach((w, i) => {
+      const got = families[i]?.lines[0];
+      if (!got) return problems.push(`${version}: family ${i + 1} has no pattern line`);
+      const same = Math.abs(got.angle - w.angle) <= 1e-6 && Math.abs(got.base[0] - w.base.x) <= 1e-6 && Math.abs(got.base[1] - w.base.y) <= 1e-6
+        && Math.abs(got.offset[0] - w.offset.x) <= 1e-6 && Math.abs(got.offset[1] - w.offset.y) <= 1e-6
+        && got.dashes.length === w.dashes.length && got.dashes.every((v, k) => Math.abs(v - w.dashes[k]) <= 1e-6);
+      if (!same) problems.push(`${version}: family ${i + 1} reads ${JSON.stringify(got)}, wanted ${JSON.stringify(w)}`);
+    });
+    return problems;
+  } finally {
+    rmSync(rdir, { recursive: true, force: true });
+  }
+}
+
+// (6) the gradients: radial (SPHERICAL, colour 1 the last stop, colour 2 the first, the middle stop left out) and linear
+// (LINEAR from the origin to u), from 2004 on; before 2004 a gradient is outline only and R12 has no HATCH.
+const GRADIENT_STOPS: GradientStop[] = [
+  { at: 0, color: "#ffffff", opacity: 1, midpoint: 0.5 },
+  { at: 0.3125, color: "#ffff00", opacity: 1, midpoint: 0.5 },
+  { at: 1, color: "#000000", opacity: 1, midpoint: 1 },
+];
+function gradientCase(map: FillMapping | undefined, version: DxfVersion): { text: string; report: Record<string, number> } {
+  const s = openVwx(blankDrawing("mm"), "dxf-gradient.vwx");
+  const index = s.createGradient("Check gradient", GRADIENT_STOPS, new Map());
+  const id = s.addObject(s.doc.layers()[0].id, { kind: "rect", x0: 0, y0: 0, x1: 400, y1: 200 }, undefined, { fillPattern: -index });
+  if (map) s.setFillMapping(id, map);
+  const report: Record<string, number> = {};
+  return { text: exportDxf(s.doc, { version, report }), report };
+}
+const RADIAL_MAP: FillMapping = { origin: { x: 200, y: 100 }, u: { x: 400, y: 100 }, v: { x: 200, y: 300 }, shape: 2 };
+const LINEAR_MAP: FillMapping = { origin: { x: 0, y: 0 }, u: { x: 400, y: 0 }, v: { x: 0, y: 200 }, shape: 1 };
+for (const version of HATCH_VERSIONS.filter((v) => Number(v) >= 2004 || v === "2000")) {
+  const radial = gradientCase(RADIAL_MAP, version);
+  const linear = gradientCase(LINEAR_MAP, version);
+  const from2004 = Number(version) >= 2004;
+  if (from2004) {
+    check(radial.report["gradient middle stops left out (DXF gradients have two colours)"] === 1, `${version}: a three-stop gradient leaves out its middle stop, counted once`);
+    const parsed = parseDxf(radial.text).entities.filter((e) => e.type === "HATCH" && e.style.gradient);
+    check(parsed.length === 1 && parsed[0].style.gradient?.name.toUpperCase() === "SPHERICAL", `${version}: a radial gradient reads back as SPHERICAL (${parsed.map((e) => e.style.gradient?.name).join(",")})`);
+    const ez = process.env.EZDXF_PY ? ezdxfHatches(process.env.EZDXF_PY, writeGradientFile(radial.text, version)) : null;
+    const g = ez?.hatches.find((h) => h.gradient)?.gradient;
+    check(!process.env.EZDXF_PY || (g?.name.toUpperCase() === "SPHERICAL" && g.color1.join(",") === "0,0,0" && g.color2.join(",") === "255,255,255"),
+      `${version}: ezdxf reads the radial gradient SPHERICAL, colour 1 black and colour 2 white (${g ? `${g.name} ${g.color1} ${g.color2}` : "no gradient"})`);
+    const lin = parseDxf(linear.text).entities.filter((e) => e.type === "HATCH" && e.style.gradient);
+    check(lin.length === 1 && lin[0].style.gradient?.name.toUpperCase() === "LINEAR", `${version}: a linear gradient reads back as LINEAR`);
+  } else {
+    check(!radial.text.includes("\n450\n"), `${version}: a gradient before 2004 is outline only (no 450 group)`);
+    check(radial.report["gradient fill before 2004 (outline only)"] === 1, `${version}: a gradient before 2004 is counted as outline only`);
+  }
+}
+{
+  const r12 = hatchCase((colour) => twoFamilies(colour, "#ffff00"), { version: "r12" });
+  check(!r12.text.includes("\nHATCH\n") && r12.report["named hatch (outline only: R12 has no HATCH)"] === 1, "r12: a named hatch is outline only, counted (R12 has no HATCH)");
+}
+
+/** A gradient's DXF written to a temporary file for ezdxf to read (the caller reads and removes nothing: the folder is the tmp one). */
+function writeGradientFile(text: string, version: string): string {
+  const file = join(mkdtempSync(join(tmpdir(), "rodeo-gradient-")), `gradient-${version}.dxf`);
+  writeFileSync(file, text);
+  return file;
+}
+
+// (7) Vectorworks' own DWG of resource.hatch.placed (ROSETTA_DIR): each family is the same set of lines in both files, on the
+// same spacing and at the same angle, but not in the same place. The DWG anchors a family at its own base point with the
+// HATCH's origin at the drawing's origin, so its lines lie on the lattice through (0, 0) + base. The canvas, and so the DXF,
+// lays the same family from the fill mapping's origin (15, 10), so its lines lie on the lattice through that origin + base.
+// Each segment's perpendicular position is checked against its own lattice, to 1e-6, and the offset between the two lattices
+// is reported: that offset is the reason the two files' lines are not the same, and the DXF follows the canvas.
+const rosettaHatch = process.env.ROSETTA_DIR ? `${process.env.ROSETTA_DIR}/files/resource.hatch.placed` : null;
+if (rosettaHatch && existsSync(`${rosettaHatch}/resource.hatch.placed.dwg`)) {
+  const dwg = parseDwg(new Uint8Array(readFileSync(`${rosettaHatch}/resource.hatch.placed.dwg`)));
+  const dwgLines = dwg.entities.filter((e) => e.type === "HATCH" && e.shape.kind === "strokes").map((e) => (e.shape as { segments: readonly (readonly [Pt, Pt])[] }).segments);
+  const session = openVwx(new Uint8Array(readFileSync(`${rosettaHatch}/resource.hatch.placed.v2023.vwx`)), "resource.hatch.placed.v2023.vwx");
+  const rect = session.doc.layers().flatMap((l) => session.doc.objects(l.id)).find((o) => o.attrs && o.attrs.fillPattern < 0 && o.fillMap);
+  const res = rect?.attrs ? session.doc.resources().find((r) => r.index === -rect.attrs!.fillPattern) : undefined;
+  const hatchFill = res?.hatch;
+  const dxf = parseDxf(exportDxf(session.doc, { version: "2010" })).entities.filter((e) => e.type === "HATCH" && e.shape.kind === "strokes");
+  check(dwgLines.length === 2 && dxf.length === 2 && !!hatchFill && !!rect?.fillMap, `rosetta: Vectorworks' DWG and Rodeo's DXF each hold two line families (${dwgLines.length}, ${dxf.length})`);
+  if (hatchFill && rect?.fillMap && rect.shape) {
+    const box = boxOf([rect.shape.kind === "rect" || rect.shape.kind === "polygon" ? rect.shape.points : []])!;
+    const families = hatchFamilies(hatchFill, rect.fillMap, box, 1);
+    const origin = rect.fillMap.origin;
+    const mod = (v: number, s: number): number => ((v % s) + s) % s;
+    const onLattice = (p: Pt, n: Pt, anchor: number, s: number): boolean => {
+      const r = mod(n.x * p.x + n.y * p.y - anchor, s);
+      return r < 1e-6 || s - r < 1e-6;
+    };
+    for (let i = 0; i < Math.min(families.length, dwgLines.length, dxf.length); i++) {
+      const fam = families[i];
+      const n = { x: -fam.dir.y, y: fam.dir.x };
+      const spacing = Math.abs(n.x * fam.offset.x + n.y * fam.offset.y);
+      const baseH = hatchFill.lines[i].base;
+      const anchorDwg = n.x * baseH.x + n.y * baseH.y;
+      const anchorDxf = n.x * fam.base.x + n.y * fam.base.y;
+      const dwgSegs = dwgLines[i];
+      const dxfSegs = (dxf[i].shape as { segments: readonly (readonly [Pt, Pt])[] }).segments;
+      const parallel = (p: Pt, q: Pt): boolean => Math.abs((q.x - p.x) * fam.dir.y - (q.y - p.y) * fam.dir.x) <= 1e-6 * Math.hypot(q.x - p.x, q.y - p.y);
+      const dwgOn = dwgSegs.every(([p, q]) => parallel(p, q) && onLattice(p, n, anchorDwg, spacing) && onLattice(q, n, anchorDwg, spacing));
+      const dxfOn = dxfSegs.every(([p, q]) => onLattice(p, n, anchorDxf, spacing) && onLattice(q, n, anchorDxf, spacing));
+      check(dwgOn && dwgSegs.length > 0, `rosetta family ${i + 1}: the DWG's ${dwgSegs.length} segments run at the family's angle and lie on its lines through the drawing origin, spacing ${spacing.toFixed(4)}, to 1e-6`);
+      check(dxfOn && dxfSegs.length > 0, `rosetta family ${i + 1}: Rodeo's ${dxfSegs.length} DXF segments lie on its lines through the fill origin (${origin.x}, ${origin.y}), to 1e-6`);
+      const shift = mod(anchorDxf - anchorDwg, spacing);
+      check(Math.min(shift, spacing - shift) > 1e-3, `rosetta family ${i + 1}: the two lattices differ by ${Math.min(shift, spacing - shift).toFixed(4)} across the lines (the fill origin's offset), so the lines are not the same`);
+    }
+  }
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

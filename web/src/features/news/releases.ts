@@ -197,6 +197,7 @@ export const RELEASES: readonly Release[] = [
 - IFC export of a Vectorworks drawing writes each plug-in object as the IFC class Vectorworks gave it (furniture, fasteners, fixtures, members, stairs, railings, footings and the rest, where many were proxies) with Vectorworks' own GlobalId, and doors and windows carry their tag and overall size.
 - JBIG2 scans in PDFs come in, where they were left out, pixel for pixel as other PDF readers draw them; a scan with a part Rodeo can't decode yet comes in without it, and the summary says so.
 - Archicad 21 projects open with their stories, layers, walls, slabs, columns, doors and furniture, where they opened empty.
+- Hatched walls, slabs and sections keep their hatch lines in DXF, SVG and PDF exports, each line family in its own colour, where they came out as an outline or a flat colour; gradients export to DXF (2004 on) and PDF as gradients.
 - Vectorworks 2018 and 2019 files bring the data attached to objects: record fields and plug-in objects' settings.
 - MicroStation V7 B-spline surfaces trimmed by boundaries come in cut to their trim loops, where they were left out.
 - DXF and DWG PDF underlays are drawn in place when the PDF comes with the drawing: the page at its place, scale and angle, cut to its clip and faded by its fade.

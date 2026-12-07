@@ -5,12 +5,13 @@ import { drawsPen, fillPatternBits, mixByBits } from "../core/attrs.ts";
 import { childrenByParent, holesOf, isHoleOf } from "../app/holes.ts";
 import { arcBounds, textBaselines } from "../core/geometry.ts";
 import { markerPaths } from "../core/markers.ts";
-import { composeAffine } from "../core/encode.ts";
+import { applyAffine, composeAffine } from "../core/encode.ts";
 import { mapShape, withContainers } from "../core/model.ts";
 import { shadowOffset } from "../core/shadow.ts";
 import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
 import { joinParts } from "./parts.ts";
-import type { Attributes, BBox, ClassInfo, Clip, DropShadow, FillMapping, GradientStop, LayerInfo, LineType, ObjectInfo, Pt, Shape, StyleOverride, VwxDocument } from "../core/types.ts";
+import { hatchStrokes } from "./hatchLines.ts";
+import type { Affine, Attributes, BBox, ClassInfo, Clip, DropShadow, FillMapping, GradientStop, HatchFill, LayerInfo, LineType, ObjectInfo, Pt, Shape, StyleOverride, VwxDocument } from "../core/types.ts";
 
 const DEFAULT_STROKE = "#1d1d1f";
 const GRAYED_OPACITY = "0.3";
@@ -174,7 +175,7 @@ function renderLayer(
   const byClass = new Map<number, { name: string; grayed: boolean; frags: Frag[] }>();
   // sections and details draw from their caches, which their data visualisations can restyle
   const styles = layer.kind === "sheet" ? doc.viewportStyles(layer.id) : null;
-  const grounds = hatchGrounds(doc);
+  const hatches = hatchesOf(doc);
   const ownObjects = doc.objects(layer.id);
   const ownKids = childrenByParent(ownObjects);
   for (const obj of ownObjects) {
@@ -184,7 +185,7 @@ function renderLayer(
     const lineStyle = style?.lineStyle ?? obj.attrs?.lineStyle;
     const cls = classes.get(obj.classIndex);
     if (withContainers(cls?.visibility ?? "visible", obj, (i) => classes.get(i)?.visibility) === "hidden") continue;
-    const look = lookOf(doc, obj, style, layer.scale, grounds, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, ownKids.get(obj.id)), (s) => s, paints);
+    const look = lookOf(doc, obj, style, layer.scale, hatches, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, ownKids.get(obj.id)), (s) => s, (f) => f, paints);
     if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
     const dash = dashPattern(lineStyle, lineTypes, layer.scale);
     const outline = shapeSvg(shape, look, dash, doc.fonts(), paints);
@@ -226,7 +227,7 @@ function renderLayer(
         if (visibility === "hidden") continue;
         const shape = mapShape(obj.shape, m);
         // a gradient's layout is in the drawing's own coordinates, so a viewport's objects keep the flat colour
-        const look = lookOf(doc, obj, style, paper, grounds, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, kids.get(obj.id)), (s) => mapShape(s, m), null);
+        const look = lookOf(doc, obj, style, paper, hatches, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, kids.get(obj.id)), (s) => mapShape(s, m), (f) => mapFill(f, m), null);
         if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
         const outline = shapeSvg(shape, look, dashPattern(lineStyle, lineTypes, paper), doc.fonts(), paints);
         if (outline === null) continue;
@@ -359,13 +360,20 @@ interface Look {
   fill: Fill | null;
   /** the colour text and images take: the pen's, drawn or not */
   ink: string;
+  /** a named hatch's lines over the fill's ground, as SVG paths clipped to the shape (empty for no hatch) */
+  hatch: string;
   /** a filled text's frame (vwxTextFill.ts) and the fill it is painted in under the characters */
   textFill?: { corners: Pt[]; fill: Fill };
 }
 
-/** The colour each hatch resource paints under its lines, by resource index. */
-function hatchGrounds(doc: VwxDocument): Map<number, number> {
-  return new Map(doc.resources().flatMap((r): [number, number][] => (r.hatch ? [[r.index, r.hatch.background]] : [])));
+/** The hatch resources, by resource index: each one's ground colour and its line families. */
+function hatchesOf(doc: VwxDocument): Map<number, HatchFill> {
+  return new Map(doc.resources().flatMap((r): [number, HatchFill][] => (r.hatch ? [[r.index, r.hatch]] : [])));
+}
+
+/** A fill mapping laid by an affine (a viewport's placement): its origin and axis points mapped, the rest kept. */
+function mapFill(f: FillMapping, m: Affine): FillMapping {
+  return { ...f, origin: applyAffine(m, f.origin), u: applyAffine(m, f.u), v: applyAffine(m, f.v) };
 }
 
 /**
@@ -379,10 +387,11 @@ function lookOf(
   obj: ObjectInfo,
   style: StyleOverride | undefined,
   scale: number,
-  grounds: ReadonlyMap<number, number>,
+  hatches: ReadonlyMap<number, HatchFill>,
   hole: boolean,
   holes: readonly ObjectInfo[],
   place: (s: Shape) => Shape,
+  placeFill: (f: FillMapping) => FillMapping,
   paints: Paints | null,
 ): Look {
   const base = obj.attrs;
@@ -392,8 +401,10 @@ function lookOf(
     ? { color: ink, width: Math.max(a ? a.lineWeight * MM_PER_MIL : 0, MIN_LINE_MM) * scale, opacity: a ? Math.min(1, Math.max(0, a.penOpacity / 100)) : 1 }
     : null;
   let fill: Fill | null = null;
+  let hatch = "";
   if (a && a.fillPattern !== 0 && !hole && a.fillOpacity > 0) {
-    const ground = grounds.get(-a.fillPattern);
+    const lines = a.fillPattern < 0 ? hatches.get(-a.fillPattern) : undefined;
+    const ground = lines?.background;
     const bits = a.fillPattern > 1 ? fillPatternBits(a.fillPattern) : null;
     const back = style?.fillBack ?? doc.color(a.fillBack);
     const color = ground !== undefined ? doc.color(ground) : bits ? mixByBits(style?.fillFore ?? doc.color(a.fillFore), back, bits) : back;
@@ -401,11 +412,18 @@ function lookOf(
     // a gradient fill with its layout is the gradient element; a flat colour is the fallback
     const paint = paints && a.fillPattern < 0 && obj.fillMap ? gradientPaint(paints, -a.fillPattern, obj.fillMap) : null;
     fill = { color: xmlEscape(color), opacity: Math.min(1, a.fillOpacity / 100), holes: open, ...(paint ? { paint } : {}) };
+    const rings = obj.shape ? fillRings(place(obj.shape), open) : null;
+    if (lines && rings) {
+      // the hatch's lines, in the object's fill mapping (a viewport's mapped with it) at the layer's scale on a page hatch
+      const map = obj.fillMap ? placeFill(obj.fillMap) : undefined;
+      const k = lines.page ? scale : (obj.patternScale ?? 1);
+      hatch = hatchLinesSvg(doc, lines, rings, map, k, scale, Math.min(1, a.fillOpacity / 100));
+    }
   }
   // a text on a layer with a fill is painted over its frame in the fill's back colour, as the canvas paints it
   const text = obj.shape?.kind === "text" && a && a.fillOpacity > 0 && textIsFilled(a.fillPattern, obj.parentId !== null) ? textFillCorners(place(obj.shape)) : null;
   const textFill = a && text ? { corners: text, fill: { color: xmlEscape(style?.fillBack ?? doc.color(a.fillBack)), opacity: Math.min(1, a.fillOpacity / 100), holes: [] } } : null;
-  return { pen, fill, ink, ...(textFill ? { textFill } : {}) };
+  return { pen, fill, ink, hatch, ...(textFill ? { textFill } : {}) };
 }
 
 /**
@@ -474,7 +492,7 @@ function shapeSvg(s: Shape, look: Look, dash: number[] | null, fonts: readonly s
     case "polyline": {
       // the fill under the outline, as the canvas paints them; a polyline with holes fills round them
       const fills = s.kind === "rect" || s.closed || (s.kind !== "line" && s.points.length > 2);
-      const filled = look.fill && fills ? shapeFill(s.points, look.fill) : "";
+      const filled = (look.fill && fills ? shapeFill(s.points, look.fill) : "") + (fills ? look.hatch : "");
       let outline: string | null = null;
       if (look.pen) {
         if (s.hidden) {
@@ -500,6 +518,44 @@ function shapeSvg(s: Shape, look: Look, dash: number[] | null, fonts: readonly s
     default:
       return null;
   }
+}
+
+/**
+ * The rings a closed shape's fill runs in, which clip its hatch lines: its outline, then its holes (even-odd). Null for a
+ * shape that is not filled (an open line or polyline, a shape with fewer than three points, an arc that is not whole).
+ */
+function fillRings(s: Shape, holes: Pt[][]): Pt[][] | null {
+  if (s.kind === "arc") {
+    const c = s.center;
+    if (!c || s.rx === undefined || s.ry === undefined || Math.abs(s.sweepAngle ?? 0) < 360) return null;
+    return [arcSamples(c, Math.abs(s.rx), Math.abs(s.ry), 0, 360), ...holes];
+  }
+  if (!("points" in s) || s.points.length < 3) return null;
+  if (!(s.kind === "rect" || s.closed || (s.kind !== "line" && s.points.length > 2))) return null;
+  return [s.points, ...holes];
+}
+
+/**
+ * A hatch's lines clipped to `rings`, as SVG: one path per line family, in the family's colour, with its weight (as a
+ * pen's: never thinner than a hairline, scaled as the object's lines are) and the fill's opacity. Each segment is one
+ * move and one line, in the document's y-up coordinates negated as the rest of the file has them.
+ */
+function hatchLinesSvg(
+  doc: VwxDocument,
+  hatch: HatchFill,
+  rings: Pt[][],
+  map: FillMapping | undefined,
+  k: number,
+  scale: number,
+  opacity: number,
+): string {
+  let out = "";
+  for (const { family, segments } of hatchStrokes(hatch, map, rings, k)) {
+    const d = segments.map(([p, q]) => `M${num(p.x)} ${num(-p.y)}L${num(q.x)} ${num(-q.y)}`).join("");
+    const width = Math.max(family.weight * MM_PER_MIL, MIN_LINE_MM) * scale;
+    out += `<path d="${d}" fill="none" stroke="${xmlEscape(doc.color(family.color))}" stroke-width="${num(width)}"${opacity < 1 ? ` stroke-opacity="${num(opacity)}"` : ""}/>`;
+  }
+  return out;
 }
 
 /** A closed shape's fill, as a path without an outline: its holes cut out of it. */
@@ -636,7 +692,7 @@ function arcSvg(s: Shape, look: Look, dash: number[] | null): string | null {
   if (Math.abs(sweep) >= 360) {
     // a whole circle or ellipse: filled, and outlined as dashes when the line is dashed
     const ellipse = `cx="${num(c.x)}" cy="${num(-c.y)}" rx="${num(rx)}" ry="${num(ry)}"`;
-    const filled = fill && rx > 0 && ry > 0 ? `<ellipse ${ellipse} ${fillOf(fill)}/>` : "";
+    const filled = (fill && rx > 0 && ry > 0 ? `<ellipse ${ellipse} ${fillOf(fill)}/>` : "") + look.hatch;
     if (!pen) return filled || null;
     if (dash) return filled + (dashedSvg(arcSamples(c, rx, ry, a0, sweep), false, dash, pen) ?? "");
     return `${filled}<ellipse ${ellipse} ${strokeOf(pen)}/>`;

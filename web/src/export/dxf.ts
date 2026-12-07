@@ -24,7 +24,8 @@ import type { Attributes, BBox, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxD
 import { type InsertAt, insertOf, preciseNum } from "./dxfBlocks.ts";
 import { arcPoint, findLayer, shapeBounds, unionBounds } from "./svg.ts";
 import { Handles, MARKERS, encodeChar, ellipseFrame, escapesText, fitText, modernName } from "./dxfModern.ts";
-import { type Loop, fillLoops, roundRectLoop, smoothSpline, solidFill } from "./dxfHatch.ts";
+import { type DxfGradient, type Loop, type PatternLineDxf, dxfGradientOf, fillLoops, patternLineOf, roundRectLoop, smoothSpline, solidFill } from "./dxfHatch.ts";
+import { hatchFamilies } from "./hatchLines.ts";
 import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
 import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
 import { modelOf } from "./scene3d.ts";
@@ -114,6 +115,8 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     return found.name;
   };
 
+  // the hatch and gradient resources by their index (a fill pattern of -n names resource n)
+  const fills = new Map(doc.resources().flatMap((r) => (r.hatch || r.gradient ? [[r.index, r] as const] : [])));
   const entities = new Writer(ctx);
   const ltypes = new LineTypes(doc, ctx);
   const boxes: BBox[] = [];
@@ -133,6 +136,55 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     }
     return found.name;
   };
+  // a named hatch (a hatch resource) is its ground in a solid HATCH under its lines, then one HATCH per line family, each
+  // with that family's pattern (AutoCAD's lines, drawn at the fill mapping's place). A white ground is not written:
+  // Vectorworks' own DWG writes none for it. A gradient is one HATCH with its gradient, from 2004 on. Outline only where
+  // the version has no HATCH, and a fill with no loops (an open line) gets none, as the canvas paints none.
+  const namedFill = (w: Writer, obj: ObjectInfo, shape: Shape, layerName: string, scale: number): void => {
+    const a = obj.attrs;
+    const res = a ? fills.get(-a.fillPattern) : undefined;
+    if (!a || !res) {
+      note("named hatch or gradient fill with no resource (outline only)");
+      return;
+    }
+    const loops = fillLoops(shape);
+    if (!loops) return;
+    const b = shapeBounds(shape);
+    if (res.hatch) {
+      if (!ctx) {
+        note("named hatch (outline only: R12 has no HATCH)");
+        return;
+      }
+      const ground = doc.color(res.hatch.background);
+      if (ground.toLowerCase() !== "#ffffff") {
+        w.pen = { rgb: rgbOf(ground), mils: null };
+        hatch(w, loops, layerName);
+      }
+      if (!b) return;
+      // a page hatch keeps its size on the sheet, so the layer's scale enlarges it; any other the object's pattern scale
+      const k = res.hatch.page ? scale : (obj.patternScale ?? 1);
+      hatchFamilies(res.hatch, obj.fillMap, b, k).forEach((fam, i) => {
+        w.pen = { rgb: rgbOf(doc.color(fam.color)), mils: fam.weight };
+        patternHatch(w, loops, layerName, patternName(res.name, i), patternLineOf(fam));
+      });
+      return;
+    }
+    if (res.gradient) {
+      if (!ctx || Number(ctx.version) < 2004) {
+        note("gradient fill before 2004 (outline only)");
+        return;
+      }
+      const g = b ? dxfGradientOf(res.gradient, obj.fillMap, b) : null;
+      if (!g) {
+        note("gradient fill with no stops (outline only)");
+        return;
+      }
+      if (g.dropped > 0) note("gradient middle stops left out (DXF gradients have two colours)");
+      w.pen = { rgb: rgbOf(g.colour1.color), mils: null };
+      gradientHatch(w, loops, layerName, g);
+    }
+  };
+
   // one object's entities into a writer: its fill (a HATCH under its outline) and its outline. False when nothing was written.
   const drawObject = (w: Writer, obj: ObjectInfo, shape: Shape, layerName: string, scale: number): boolean => {
     const ltype = ltypes.nameFor(obj.attrs?.lineStyle ?? 0, scale);
@@ -141,13 +193,15 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     // with a fill is painted over its frame in the fill's back colour, as the canvas paints it (vwxTextFill.ts;
     // Vectorworks' own DWG export writes a WIPEOUT there); a nested text's fill is not drawn
     const text = shape.kind === "text";
-    if (obj.attrs && !obj.wireframe && obj.attrs.fillPattern !== 0 && obj.attrs.fillOpacity > 0 && (!text || textIsFilled(obj.attrs.fillPattern, obj.parentId !== null))) {
+    if (obj.attrs && !text && obj.attrs.fillPattern < 0) {
+      // a named hatch or a gradient: its ground and its lines, or its gradient (namedFill)
+      if (!obj.wireframe && obj.attrs.fillOpacity > 0) namedFill(w, obj, shape, layerName, scale);
+    } else if (obj.attrs && !obj.wireframe && obj.attrs.fillPattern !== 0 && obj.attrs.fillOpacity > 0 && (!text || textIsFilled(obj.attrs.fillPattern, obj.parentId !== null))) {
       const fill = text ? { css: doc.color(obj.attrs.fillBack), pattern: false } : solidFill(doc, obj.attrs);
       const frame = text ? textFillCorners(shape) : null;
       const loops = text ? (frame ? [{ points: frame, bulges: frame.map(() => 0), outer: true }] : null) : fill ? fillLoops(shape) : null;
-      if (!fill) note("named hatch or gradient fill (outline only)");
-      else if (loops && !ctx) note("solid fill in R12 (outline only: R12 has no HATCH)");
-      else if (loops && ctx) {
+      if (fill && loops && !ctx) note("solid fill in R12 (outline only: R12 has no HATCH)");
+      else if (fill && loops && ctx) {
         if (fill.pattern) note("hatch pattern fill (written solid in its mix colour)");
         w.pen = { rgb: rgbOf(fill.css), mils: null };
         hatch(w, loops, layerName);
@@ -928,15 +982,65 @@ function hatch(w: Writer, loops: readonly Loop[], layer: string): void {
   start(w, "HATCH", layer, null, "AcDbHatch")
     .pair(10, "0").pair(20, "0").pair(30, "0")
     .pair(210, "0").pair(220, "0").pair(230, "1")
-    .pair(2, "SOLID").pair(70, "1").pair(71, "0")
-    .pair(91, String(loops.length));
+    .pair(2, "SOLID").pair(70, "1").pair(71, "0");
+  boundary(w, loops);
+  // no pattern (75 normal style), a predefined pattern (76 1, which SOLID is), and no seed points
+  w.pair(75, "0").pair(76, "1").pair(98, "0");
+}
+
+/** A HATCH's boundary loops (91 and each loop), shared by the solid, pattern and gradient HATCHes. */
+function boundary(w: Writer, loops: readonly Loop[]): void {
+  w.pair(91, String(loops.length));
   for (const loop of loops) {
     // a polyline path (92 bit 2) that is external (bit 1), outermost (bit 16) for the outline; 72 says it has bulges
     w.pair(92, loop.outer ? "19" : "3").pair(72, "1").pair(73, "1").pair(93, String(loop.points.length));
     loop.points.forEach((p, i) => w.pair(10, num(p.x)).pair(20, num(p.y)).pair(42, num(loop.bulges[i] ?? 0)));
   }
-  // no pattern (75 normal style), a predefined pattern (76 1, which SOLID is), and no seed points
+}
+
+/**
+ * A HATCH drawn with one line family of a named hatch (from 2000 on): a user-defined pattern (76 0), so its line is in
+ * the entity at scale 1 and angle 0, in the drawing's own coordinates. Its boundary is the object's loops. `name` is the
+ * hatch's name, which AutoCAD does not look up for a user-defined pattern.
+ */
+function patternHatch(w: Writer, loops: readonly Loop[], layer: string, name: string, line: PatternLineDxf): void {
+  start(w, "HATCH", layer, null, "AcDbHatch")
+    .pair(10, "0").pair(20, "0").pair(30, "0")
+    .pair(210, "0").pair(220, "0").pair(230, "1")
+    .pair(2, name).pair(70, "0").pair(71, "0");
+  boundary(w, loops);
+  w.pair(75, "0").pair(76, "0").pair(52, "0").pair(41, "1").pair(77, "0").pair(78, "1");
+  w.pair(53, preciseNum(line.angle)).pair(43, preciseNum(line.base.x)).pair(44, preciseNum(line.base.y)).pair(45, preciseNum(line.offset.x)).pair(46, preciseNum(line.offset.y));
+  w.pair(79, String(line.dashes.length));
+  for (const d of line.dashes) w.pair(49, preciseNum(d));
+  w.pair(98, "0");
+}
+
+/**
+ * A HATCH with a gradient (from 2004 on): 450 1 for a gradient, 452 0 for its two colours (453 2), each colour at 463 0
+ * or 1 with its index (63) and its exact colour (421), its angle in radians (460), and its name (470). The boundary is
+ * the object's loops, as the solid HATCH has them; the gradient's groups follow the seed points, where ezdxf and AutoCAD read them.
+ */
+function gradientHatch(w: Writer, loops: readonly Loop[], layer: string, g: DxfGradient): void {
+  const rgb1 = rgbOf(g.colour1.color);
+  const rgb2 = rgbOf(g.colour2.color);
+  start(w, "HATCH", layer, null, "AcDbHatch")
+    .pair(10, "0").pair(20, "0").pair(30, "0")
+    .pair(210, "0").pair(220, "0").pair(230, "1")
+    .pair(2, "SOLID").pair(70, "1").pair(71, "0");
+  boundary(w, loops);
   w.pair(75, "0").pair(76, "1").pair(98, "0");
+  // the gradient's groups come last in the entity, after the seed points, as AutoCAD writes them
+  w.pair(450, "1").pair(451, "0").pair(460, preciseNum(g.angle)).pair(461, "0").pair(452, "0").pair(453, "2");
+  w.pair(463, "0").pair(63, String(aciOf(rgb1))).pair(421, String(rgb1));
+  w.pair(463, "1").pair(63, String(aciOf(rgb2))).pair(421, String(rgb2));
+  w.pair(470, g.name);
+}
+
+/** A hatch's name in the file: its resource's name with letters, digits and "_$-" (AutoCAD's), and "-n" for its nth family. */
+function patternName(raw: string, n: number): string {
+  const base = raw.replace(/[^A-Za-z0-9_$-]/g, "_").slice(0, 200) || "HATCH";
+  return n === 0 ? base : `${base}-${n}`;
 }
 
 /**

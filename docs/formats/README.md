@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4457 parts: 671 ✅, 2731 🟡, 390 🟠, 665 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4461 parts: 671 ✅, 2735 🟡, 390 🟠, 665 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -82,7 +82,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 117 | 4 | 97 | 1 | 15 | 3% | 86% | 2026-12-07 | IMAGE's brightness (281) and contrast (282) (Open questions): a written formula would let them be applied in… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 119 | 4 | 99 | 1 | 15 | 3% | 87% | 2026-12-07 | IMAGE's brightness (281) and contrast (282) (Open questions): a written formula would let them be applied in… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 91 | 0 | 78 | 3 | 10 | 0% | 86% | 2026-12-07 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 87 | 1 | 75 | 2 | 9 | 1% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
 | [ACIS (.sat, .sab)](sat.md) | 57 | 0 | 39 | 5 | 13 | 0% | 68% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |
@@ -127,7 +127,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [PDF (.pdf)](pdf.md) | 129 | 7 | 105 | 5 | 12 | 5% | 87% | 2026-12-07 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
+| [PDF (.pdf)](pdf.md) | 131 | 7 | 107 | 5 | 12 | 5% | 87% | 2026-12-07 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 44 | 13 | 2 | 13% | 78% | 2026-12-07 | Apply the adjustment settings that are read (`brit`, `blnc`) on import instead of skipping them; read `levl`,… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 58 | 0 | 51 | 3 | 4 | 0% | 88% | 2026-12-07 | The embedded EMF in lo-TestEmfPlusDrawImagePointsWithMetafile: find why its record walk stops at byte 65,820… |
 | [SVG (.svg)](svg.md) | 48 | 2 | 38 | 0 | 8 | 4% | 83% | 2026-12-07 | The CSS `clip` property on an image or nested svg (`masking_clip/simple-case`): not applied, as resvg and rsv… |

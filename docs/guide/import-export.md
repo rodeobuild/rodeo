@@ -8,7 +8,7 @@ Writing a drawing out as a script, and running one back in, is covered in [Scrip
 
 ### PDF export
 
-PDF export is vector, one page per layer at its scale, or fitted to A4–A0, Letter or Tabloid. Choose the layers and whether hidden classes print. A sheet layer prints on its own page, 1:1, unless a paper size is picked.
+PDF export is vector, one page per layer at its scale, or fitted to A4–A0, Letter or Tabloid. Hatched fills print with their lines and gradients as smooth gradients. Choose the layers and whether hidden classes print. A sheet layer prints on its own page, 1:1, unless a paper size is picked.
 
 **Version** picks the PDF version: 1.4, 1.5, 1.6 (as before) or 1.7. PDF 1.4 and 1.5 can't hold a page larger than 200 inches, so such a page is scaled to fit and a message says so.
 
@@ -32,13 +32,13 @@ Publishing sets keep a choice under a name, per drawing, in this browser.
 
 ## Exporting 2D drawings and images
 
-Drawings export as DXF and SVG (an SVG at its size in millimetres, with gradient fills and font names), and with **Export EPSF…**, **Export Metafile** (.emf, its text in Arial) and **Export Image File…**.
+Drawings export as DXF and SVG (an SVG at its size in millimetres, with gradient fills, hatch lines and font names), and with **Export EPSF…**, **Export Metafile** (.emf, its text in Arial) and **Export Image File…**.
 
 ### Export DXF…
 
 **File › Export › Export DXF…** asks which AutoCAD the file is for: Release 11 and 12 (as before), 2000, 2004, 2007, 2010, 2013 or 2018 and newer. The choice is kept for next time. The newer versions keep more of the drawing: polylines as one object each, ellipses as true ellipses, layer names of any length, and text in any alphabet. Every version keeps each object's pen colour (2000 and newer as the exact colour, Release 12 as AutoCAD's nearest index colour), and 2000 and newer keep its line weight, rounded to AutoCAD's list of weights.
 
-Solid fills come out as hatches (2000 and newer; Release 12 keeps the outline), rounded rectangles keep their round corners, smooth polylines come out as splines, and text of several lines as one multi-line text (2000 and newer). Symbols on design layers come out as AutoCAD blocks, one per symbol, with each placed copy an insert of it (turned, scaled or mirrored as it is), so editing the block in AutoCAD changes every copy; a symbol placed skewed, or on a sheet layer, is drawn out in full where it sits. Linear, angular, radius and diameter dimensions on design layers and inside symbols come out as AutoCAD dimensions, which AutoCAD can edit, restyle and re-measure (one inside a symbol is part of its block, so every copy of the symbol shows it); dimensions on sheet layers, and ordinate dimensions, come out as their lines and text. The 3D model comes along too: each layer's 3D objects go on a layer of their own named after it with "-3D" on the end, as meshes. Where a layer has 2D drawing on it too, its 3D layer is turned off so the plan looks as it did; turn it on in AutoCAD to see the model. A drawing of 3D alone has its 3D layers on. Pictures are left out, and the export says how many.
+Solid fills come out as hatches (2000 and newer; Release 12 keeps the outline), and hatched fills as their hatch lines, one hatch for each set of lines in its own colour, over a filled one in the hatch's background colour unless that is white; gradients come out as AutoCAD gradients (2004 and newer, with their first and last colours). Rounded rectangles keep their round corners, smooth polylines come out as splines, and text of several lines as one multi-line text (2000 and newer). Symbols on design layers come out as AutoCAD blocks, one per symbol, with each placed copy an insert of it (turned, scaled or mirrored as it is), so editing the block in AutoCAD changes every copy; a symbol placed skewed, or on a sheet layer, is drawn out in full where it sits. Linear, angular, radius and diameter dimensions on design layers and inside symbols come out as AutoCAD dimensions, which AutoCAD can edit, restyle and re-measure (one inside a symbol is part of its block, so every copy of the symbol shows it); dimensions on sheet layers, and ordinate dimensions, come out as their lines and text. The 3D model comes along too: each layer's 3D objects go on a layer of their own named after it with "-3D" on the end, as meshes. Where a layer has 2D drawing on it too, its 3D layer is turned off so the plan looks as it did; turn it on in AutoCAD to see the model. A drawing of 3D alone has its 3D layers on. Pictures are left out, and the export says how many.
 
 The file's coordinates are always millimetres, whatever units the drawing shows, and the file declares them so.
 

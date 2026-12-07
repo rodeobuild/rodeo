@@ -4,9 +4,10 @@
 
 import { fillPatternBits, mixByBits } from "../core/attrs.ts";
 import { cubicControls } from "../core/geometry.ts";
-import type { Attributes, Pt, Shape, VwxDocument } from "../core/types.ts";
+import type { Attributes, BBox, FillMapping, GradientStop, Pt, Shape, VwxDocument } from "../core/types.ts";
 import { arcPoint } from "./svg.ts";
 import { ringsOf } from "./scene3d.ts";
+import { type HatchFamily, mappingFits } from "./hatchLines.ts";
 
 /**
  * One closed boundary: its vertices, the bulge of the arc leaving each one (0 for a straight edge, as DXF
@@ -124,4 +125,54 @@ function areaOf(pts: readonly Pt[]): number {
     a += p.x * q.y - q.x * p.y;
   }
   return a / 2;
+}
+
+/** A named hatch's family as a DXF pattern line: its angle (degrees), the base point and offset (drawing units) and its dashes. */
+export interface PatternLineDxf {
+  angle: number;
+  base: Pt;
+  offset: Pt;
+  /** the dash lengths along the line: positive for a dash, negative for a gap; empty for a solid line */
+  dashes: number[];
+}
+
+/**
+ * A hatch family as the DXF pattern line that draws it (group 53, 43 to 46, 79 and 49). The pattern is written in the
+ * drawing's own coordinates (scale 1, angle 0, origin at the drawing origin), so the base point carries the family's
+ * place. A solid family has no dashes; a dashed one has its dash and its gap, which together make one period.
+ */
+export function patternLineOf(f: HatchFamily): PatternLineDxf {
+  const angle = (Math.atan2(f.dir.y, f.dir.x) * 180) / Math.PI;
+  const dashes = f.on >= f.period ? [] : [f.on, -(f.period - f.on)];
+  return { angle: angle < 0 ? angle + 360 : angle, base: f.base, offset: f.offset, dashes };
+}
+
+/** A gradient as DXF can say it: its name (470), its angle (460, in radians), its two colours and the stops it leaves out. */
+export interface DxfGradient {
+  name: "LINEAR" | "SPHERICAL";
+  angle: number;
+  /** the colour at 463 0 (AutoCAD's first colour) and at 463 1 (the second) */
+  colour1: GradientStop;
+  colour2: GradientStop;
+  /** stops between the first and the last, which DXF's two colours cannot hold */
+  dropped: number;
+}
+
+/**
+ * A gradient fill as DXF's gradient. Its colours are the first and last stops. A linear gradient runs along the
+ * direction from its origin to its u end, and its colour 1 is the first stop, at the origin. A radial one (a gradient
+ * centred on its origin and reaching u) is SPHERICAL, whose colour 2 sits in the middle as the reader lays it (see
+ * dxf.ts GRADIENT_KINDS), so its colour 2 is the first stop. Without a fill mapping that fits the shape, the gradient
+ * runs left to right (angle 0), as the canvas lays it. Null when the gradient has no stops.
+ */
+export function dxfGradientOf(stops: readonly GradientStop[], map: FillMapping | undefined, b: BBox): DxfGradient | null {
+  const sorted = [...stops].sort((x, y) => x.at - y.at);
+  if (sorted.length === 0) return null;
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  const dropped = Math.max(0, sorted.length - 2);
+  const fits = map !== undefined && mappingFits(map, b) ? map : undefined;
+  if (fits && fits.shape === 2) return { name: "SPHERICAL", angle: 0, colour1: last, colour2: first, dropped };
+  const angle = fits ? Math.atan2(fits.u.y - fits.origin.y, fits.u.x - fits.origin.x) : 0;
+  return { name: "LINEAR", angle, colour1: first, colour2: last, dropped };
 }
