@@ -16,7 +16,7 @@
 
 import { readTeklaContainer, type TeklaContainer, type TeklaTable } from "./tekla-container.ts";
 import { TEKLA_895_FIELDS, TEKLA_895_TABLES } from "./tekla-schema.ts";
-import { teklaSection, earClip, type TeklaSection } from "./tekla-profile.ts";
+import { teklaSection, earClip, plateThickness, contourOutline, type TeklaSection } from "./tekla-profile.ts";
 import type { MeshFile, MeshPart } from "./mesh.ts";
 
 /**
@@ -183,6 +183,29 @@ export function sweepSection(origin: V3, xdir: V3, ydir: V3, length: number, s: 
   return faces;
 }
 
+/** A contour plate: its outline in the plate's own axes, extruded along the normal by its thickness. */
+function plateFaces(origin: V3, xdir: V3, ydir: V3, outline: Array<[number, number]>, t: number): number[][] {
+  const X = norm(xdir), Y = norm(ydir), Z = norm(cross(X, Y));
+  const at = (p: [number, number], h: number): V3 => [
+    origin[0] + X[0] * p[0] + Y[0] * p[1] + Z[0] * h,
+    origin[1] + X[1] * p[0] + Y[1] * p[1] + Z[1] * h,
+    origin[2] + X[2] * p[0] + Y[2] * p[1] + Z[2] * h,
+  ];
+  const faces: number[][] = [];
+  const tri = (a: V3, b: V3, c: V3) => faces.push([...a, ...b, ...c]);
+  const n = outline.length;
+  for (const [a, b, c] of earClip(outline)) {
+    tri(at(outline[a], 0), at(outline[c], 0), at(outline[b], 0));
+    tri(at(outline[a], t), at(outline[b], t), at(outline[c], t));
+  }
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    tri(at(outline[i], 0), at(outline[j], 0), at(outline[j], t));
+    tri(at(outline[i], 0), at(outline[j], t), at(outline[i], t));
+  }
+  return faces;
+}
+
 /** Reads a Tekla 8.95 model database into 3D members, in millimetres with z up. Throws for other internal formats. */
 export function readTekla(bytes: Uint8Array, _name: string): MeshFile {
   const c = readTeklaContainer(bytes);
@@ -209,12 +232,50 @@ export function readTekla(bytes: Uint8Array, _name: string): MeshFile {
     }
   }
 
+  // contour plate outlines: part → geometry_tree_node (Type 1 = contour) → old_partpolygon_898 (x1..x10, y1..y10)
+  const nodes = new Map<number, { geometry: number; type: number }>();
+  const tree = tableFor(c, "geometry_tree_node");
+  if (tree) {
+    const fid = fieldOf(tree.fields, "Id"), ftype = fieldOf(tree.fields, "Type"), fgeo = fieldOf(tree.fields, "GeometryId");
+    for (const rec of tree.table.records) {
+      nodes.set(readValue(rec, fid) as number, { geometry: readValue(rec, fgeo) as number, type: readValue(rec, ftype) as number });
+    }
+  }
+  const polys = new Map<number, Array<[number, number]>>();
+  const poly = tableFor(c, "old_partpolygon_898");
+  if (poly) {
+    const fid = fieldOf(poly.fields, "id");
+    for (const rec of poly.table.records) {
+      const pts: Array<[number, number]> = [];
+      for (let i = 1; i <= 10; i++) {
+        const x = readValue(rec, fieldOf(poly.fields, `x${i}`)) as number;
+        const y = readValue(rec, fieldOf(poly.fields, `y${i}`)) as number;
+        const type = readValue(rec, fieldOf(poly.fields, `types${i}`)) as number;
+        if (Number.isFinite(x) && Number.isFinite(y)) pts.push([x, y]);
+        if (type === 2147483647) break;
+      }
+      polys.set(readValue(rec, fid) as number, pts);
+    }
+  }
+
   const parts: MeshPart[] = [];
   const members = tableFor(c, "part");
   if (!members) throw new Error("the Tekla model has no part table");
   const F = (n: string) => fieldOf(members.fields, n);
   const fAttr = F("part_attr_id"), fCsys = F("csys_attr_id");
   const fx = F("csys_x"), fy = F("csys_y"), fz = F("csys_z"), fl = F("csys_length");
+  const fGeo = F("GeometryTreeRootId");
+  // the start and end offsets (positioning table), by PositioningAttrId; see the notes in tekla-profile.ts
+  const offsets = new Map<number, number[]>();
+  const pos = tableFor(c, "positioning");
+  if (pos) {
+    const pid = fieldOf(pos.fields, "id");
+    const names = ["StartOffsetX", "StartOffsetY", "StartOffsetZ", "EndOffsetX", "EndOffsetY", "EndOffsetZ"].map((n) => fieldOf(pos.fields, n));
+    for (const rec of pos.table.records) offsets.set(readValue(rec, pid) as number, names.map((f) => readValue(rec, f) as number));
+  }
+  const fPos = F("PositioningAttrId");
+  // members whose section has no table and is drawn by rule, by profile, said in the import's warnings
+  const approximate = new Map<string, number>();
   for (const rec of members.table.records) {
     const attr = attrs.get(readValue(rec, fAttr) as number);
     if (!attr) { count("member without attributes"); continue; }
@@ -222,15 +283,41 @@ export function readTekla(bytes: Uint8Array, _name: string): MeshFile {
     const frame = csys.get(readValue(rec, fCsys) as number);
     const length = readValue(rec, fl) as number;
     if (!frame || !(length > 0)) { count("member without a frame"); continue; }
+    let origin: V3 = [readValue(rec, fx) as number, readValue(rec, fy) as number, readValue(rec, fz) as number];
+    if (/^CH\d/.test(attr.profile.trim().toUpperCase().replace(/\s+/g, ""))) {
+      // a contour plate: its outline and thickness; chamfers are not applied
+      const t = plateThickness(attr.profile);
+      const node = nodes.get(readValue(rec, fGeo) as number);
+      const outline = node && node.type === 1 ? polys.get(node.geometry) : undefined;
+      const pts = outline ? contourOutline(outline) : null;
+      if (!pts || !t || t > 1000) { count("unread contour plate"); continue; }
+      parts.push({
+        name: `${attr.name || "plate"} ${attr.profile}`.trim(),
+        faces: plateFaces(origin, frame[0], frame[1], pts, t),
+        tag: `Tekla class ${attr.cls}`,
+      });
+      continue;
+    }
     const section = teklaSection(attr.profile);
     if (!section) { count("profile not read yet"); continue; }
-    const origin: V3 = [readValue(rec, fx) as number, readValue(rec, fy) as number, readValue(rec, fz) as number];
-    const faces = sweepSection(origin, frame[0], frame[1], length, section);
+    if (section.source === "rule") approximate.set(attr.profile, (approximate.get(attr.profile) ?? 0) + 1);
+    let len = length;
+    const off = offsets.get(readValue(rec, fPos) as number);
+    if (off) {
+      // start offset moves the start along X, Y and Z; the end offset moves the end along X only
+      const X = norm(frame[0]), Y = norm(frame[1]), Z = norm(cross(X, Y));
+      const [sx, sy, sz, ex] = off;
+      origin = [0, 1, 2].map((k) => origin[k] + X[k] * sx + Y[k] * sy + Z[k] * sz) as V3;
+      len = length - sx + ex;
+    }
+    const faces = sweepSection(origin, frame[0], frame[1], len, section);
     parts.push({
       name: `${attr.name || "member"} ${attr.profile}`.trim(),
       faces,
       tag: `Tekla class ${attr.cls}`,
     });
   }
-  return { parts, skipped, frame: { mm: 1, yUp: false } };
+  const warnings = [...approximate].map(([profile, n]) =>
+    `${n === 1 ? "1 member" : `${n} members`} of ${profile} drawn with an approximate section (no table for it yet)`);
+  return { parts, skipped, frame: { mm: 1, yUp: false }, ...(warnings.length ? { warnings } : {}) };
 }

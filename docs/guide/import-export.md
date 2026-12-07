@@ -332,9 +332,9 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 ### Tekla
 
-**Import Tekla…** reads Tekla Structures model databases (`.db1`, from the model folder): beams, columns, braces, angles, channels, tubes and bars come in as steel members, each swept along its frame with its profile, named with its profile and on a class from its Tekla class. A `.db1` also opens with **File › Open** or a drop.
+**Import Tekla…** reads Tekla Structures model databases (`.db1`, from the model folder): beams, columns, braces, angles, channels, tubes and bars come in as steel members, each swept along its frame with its profile section and set by its start and end offsets, and contour plates come in as their outlines at their thickness. Each is named with its profile and on a class from its Tekla class. A `.db1` also opens with **File › Open** or a drop.
 
-**Limits:** Tekla Structures 2020 models read; older and newer releases are refused naming their version, so export IFC from Tekla for those. Contour plates, concrete parts, bolts, welds and reinforcement are left out and counted, members sit on their reference lines without their end offsets, and W, HP, UB and UC sections are drawn from their nominal sizes, so they are close but not exact.
+**Limits:** Tekla Structures 2020 models read; older and newer releases are refused naming their version, so export IFC from Tekla for those. Concrete parts, bolts, welds and reinforcement are left out and counted, and so are contour plates whose outline isn't read. Sections come from standard steel tables (HEA, HEB, HEM, IPE, UB, UC, W, HP, C and L); a profile with no table, such as a cold-formed lipped channel, is drawn close to its size and named in the import's notes. Plate chamfers and a member's plane, depth and rotation settings are not applied.
 
 ### DWF and DWFx
 

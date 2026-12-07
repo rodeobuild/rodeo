@@ -35,15 +35,15 @@ const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 
 // 1. profile parser
 const ipe = teklaSection("IPE200");
-check(!!ipe && near(ipe.width, 100) && near(ipe.depth, 200) && !ipe.approx, "IPE200 is 100 across and 200 deep, exact");
+check(!!ipe && near(ipe.width, 100) && near(ipe.depth, 200) && ipe.source === "table", "IPE200 is 100 across and 200 deep, exact");
 check(teklaSection("IPE 200")?.depth === 200, "a space in the profile name is ignored");
 check(teklaSection("PL20*300")?.width === 300 && teklaSection("PL20*300")?.depth === 20, "PL20*300 is 300 across, 20 thick");
 check(teklaSection("SHS100*100*5")?.inner !== undefined, "SHS100*100*5 is hollow");
 check(teklaSection("CHS219.1*6.3")?.width !== undefined && near(teklaSection("CHS219.1*6.3")!.width, 219.1, 0.2), "CHS219.1*6.3 is 219.1 across");
 check(teklaSection("D20") !== null && near(teklaSection("D20")!.width, 20, 0.2), "a round bar D20 is 20 across");
-check(teklaSection("L102X102X9.5")?.width === 102, "an angle L102X102X9.5 is 102 across");
+check(Math.abs((teklaSection("L102X102X9.5")?.width ?? 0) - 101.6) < 0.5, "an angle L102X102X9.5 is the table angle L4X4X3/8 (101.6 across)");
 check(teklaSection("CH20") === null, "a contour plate name (CH20) is not read, so it is counted");
-check(teklaSection("W250X73")?.depth === 250 && teklaSection("W250X73")?.approx === true, "W250X73 is 250 deep, marked approximate");
+check(near(teklaSection("W250X73")?.depth ?? 0, 254, 0.5) && teklaSection("W250X73")?.source === "table", "W250X73 is the table W10x49 (254 deep), from the table");
 
 // 2. ear clipping: a 12-corner I section gives 10 triangles
 const i12 = teklaSection("IPE200")!;

@@ -348,7 +348,7 @@ Checked without the program by: the Open BIM Suite's Allplan reader (OpenAEC Fou
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | Tekla Structures 19 | internal format 7.82 in the database header | 2013 | ⬜ | ⬜ |  | two public models: the container and its tables walk, but no 7.82 schema is known, so the model is refused naming its format (Tekla also saves IFC, which is read) |
-| Tekla Structures 2020 | internal format 8.95 in the database header | 2020 | 🟡 | ⬜ |  | one public steel model of 98 members: beams, columns, braces, angles, channels and tubes swept from their frames with their profiles; contour plates, concrete, bolts, welds and reinforcement are counted; start and end offsets are not applied; W, HP, UB and UC sections are approximate |
+| Tekla Structures 2020 | internal format 8.95 in the database header | 2020 | 🟡 | ⬜ |  | one public steel model of 152 parts: beams, columns, braces, angles, channels and tubes swept from their frames with exact standard sections and their start and end offsets, and contour plates at their thickness; concrete, bolts, welds and reinforcement are counted; sections with no table (cold-formed channels) are close, not exact |
 | Other Tekla releases | other internal formats |  | ❔ | ⬜ |  | refused naming their internal format until a public model of that release is read |
 
 ### Cinema 4D (.c4d)

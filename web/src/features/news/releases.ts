@@ -36,7 +36,7 @@ export const RELEASES: readonly Release[] = [
 - Maya scenes (.ma and .mb) open and import (File › Import › Import Maya…): polygon meshes placed by their transforms and instances, in their shading colours, with Maya's primitives made from their settings.
 - JT 8, 9.5 and 10 models open and import (File › Import › Import JT…) as their assembly, placed, named and coloured.
 - 3ds Max scenes (.max) open and import (File › Import › Import 3ds Max…): Editable Poly and Editable Mesh objects and standard primitives placed where they sit in the scene, and lines and text as 2D curves.
-- Tekla Structures 2020 models (.db1) open and import (File › Import › Import Tekla…) as their steel members.
+- Tekla Structures 2020 models (.db1) open and import (File › Import › Import Tekla…) as their steel members, with exact standard sections, their end offsets and their contour plates.
 - LAS and E57 laser scans import as points, a class per LAS classification, in the unit their coordinate system gives.
 - VRML and X3D scenes, AMF 3D printing files, LandXML surveys and roads, CityGML city models and gbXML energy models import as 3D models. A survey or city model far from 0 is moved to the origin, and the message says from where.
 - GeoJSON, KML and KMZ placemarks import as GIS data through Import Shapefile…, or by dropping them on the window.
