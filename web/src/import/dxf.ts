@@ -1450,17 +1450,27 @@ function entryHandle(dict: Entry | undefined, name: string): string {
  * its boundaries are kept in a form not read here.
  */
 /**
- * Gives each PDFUNDERLAY the PDF file name its PDFDEFINITION names (group 1 of the object its 340 points at), as a
- * group 1 of its own, as withImages does for an IMAGE. An underlay with no definition keeps no name.
+ * Gives each PDF, DWF or DGN underlay the file name its definition names (group 1 of the object its 340 points at),
+ * and the page, sheet or model name (group 2), as a group of its own, as withImages does for an IMAGE. An underlay
+ * with no definition keeps no name.
  */
 function withUnderlays(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
   return list.map((e) => {
-    if (e.type !== "PDFUNDERLAY") return e;
+    if (!UNDERLAY_TYPES.has(e.type)) return e;
     const def = objects.get((rawOf(e, 340) ?? "").trim().toUpperCase());
-    const path = def?.type === "PDFDEFINITION" ? (rawOf(def, 1) ?? "").trim() : "";
-    return path ? { ...e, pairs: [...e.pairs, { code: 1, value: path }] } : e;
+    if (!def || !UNDERLAY_DEFINITION_TYPES.has(def.type)) return e;
+    const path = (rawOf(def, 1) ?? "").trim();
+    const page = (rawOf(def, 2) ?? "").trim();
+    const extra: Pair[] = [];
+    if (path) extra.push({ code: 1, value: path });
+    if (page) extra.push({ code: 2, value: page });
+    return extra.length > 0 ? { ...e, pairs: [...e.pairs, ...extra] } : e;
   });
 }
+
+/** The underlay entities (PDF, DWF and DGN) and their definition objects; a DWG's are named the same way (dwg.ts). */
+const UNDERLAY_TYPES = new Set(["PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY"]);
+const UNDERLAY_DEFINITION_TYPES = new Set(["PDFDEFINITION", "DWFDEFINITION", "DGNDEFINITION"]);
 
 /**
  * Gives each IMAGE the file name its IMAGEDEF names (group 1 of the object its 340 points at), as a group 1
@@ -2059,6 +2069,8 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       imageEntity(w, m, e, layer, style);
       return;
     case "PDFUNDERLAY":
+    case "DWFUNDERLAY":
+    case "DGNUNDERLAY":
       underlay(w, m, e, layer, style);
       return;
     case "SECTIONOBJECT":

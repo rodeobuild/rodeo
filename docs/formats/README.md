@@ -44,14 +44,14 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4410 parts: 671 ✅, 2676 🟡, 392 🟠, 671 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4410 parts: 671 ✅, 2678 🟡, 391 🟠, 670 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [Vectorworks objects (.vwx)](vwx-objects.md) | 255 | 2 | 221 | 19 | 13 | 1% | 87% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
-| [AutoCAD DWG (.dwg)](dwg.md) | 180 | 11 | 132 | 21 | 16 | 6% | 79% | 2026-12-07 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Confirms the view-mode bit (BS… |
+| [AutoCAD DWG (.dwg)](dwg.md) | 180 | 11 | 133 | 20 | 16 | 6% | 80% | 2026-12-07 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Confirms the view-mode bit (BS… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 171 | 1 | 129 | 23 | 18 | 1% | 76% | 2026-12-07 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 154 | 31 | 94 | 18 | 11 | 20% | 81% | 2026-12-07 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 104 | 0 | 87 | 8 | 9 | 0% | 84% | 2026-12-07 | Open a 2010 to 2013 file end to end. Blocked: no public 2010 to 2013 sample found (see Open questions). The 2… |
@@ -82,7 +82,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 117 | 4 | 95 | 1 | 17 | 3% | 85% | 2026-12-07 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 117 | 4 | 96 | 1 | 16 | 3% | 85% | 2026-12-07 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 90 | 0 | 76 | 3 | 11 | 0% | 84% | 2026-12-07 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 85 | 1 | 73 | 2 | 9 | 1% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
 | [ACIS (.sat, .sab)](sat.md) | 57 | 0 | 39 | 5 | 13 | 0% | 68% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |

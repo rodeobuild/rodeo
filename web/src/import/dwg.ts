@@ -1478,6 +1478,8 @@ interface Db {
   readonly groups: Map<number, DwgGroup>;
   /** each IMAGEDEF's picture file name by handle */
   readonly imageDefs: Map<number, string>;
+  /** each PDF, DWF or DGN underlay definition (PDFDEFINITION and its two siblings) by handle: its file and page (or model) name */
+  readonly underlayDefs: Map<number, { file: string; page: string }>;
   /** the SUN object(s) as lights (see sunOf) */
   readonly suns: DxfLight[];
   /** each MLINESTYLE by handle, as the DXF groups it (see mlineStyleRecord); its line types are named when it is used */
@@ -1521,7 +1523,7 @@ function text(c: Ctx): string {
 }
 
 function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
-  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), suns: [], mlineStyles: new Map() };
+  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), underlayDefs: new Map(), suns: [], mlineStyles: new Map() };
   for (const [, at] of map) {
     let name = "";
     try {
@@ -1578,7 +1580,7 @@ function readObject(
   const entity = cls ? cls.entity : ENTITY_NAMES[type] !== undefined;
   const filter = cls?.name === "SPATIAL_FILTER";
   const sort = cls?.name === "SORTENTSTABLE";
-  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && type !== LAYOUT && type !== APPID && type !== GROUP && type !== MLINESTYLE && cls?.name !== "IMAGEDEF" && cls?.name !== "SUN" && !filter && !sort) return;
+  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && type !== LAYOUT && type !== APPID && type !== GROUP && type !== MLINESTYLE && cls?.name !== "IMAGEDEF" && !UNDERLAY_DEFINITIONS.has(cls?.name ?? "") && cls?.name !== "SUN" && !filter && !sort) return;
   const name = cls ? cls.name : (ENTITY_NAMES[type] ?? "");
   if (entity) named(name);
 
@@ -1630,6 +1632,10 @@ function readObject(
     }
     if (cls?.name === "IMAGEDEF") {
       db.imageDefs.set(handle, imageDefOf(c));
+      return;
+    }
+    if (cls && UNDERLAY_DEFINITIONS.has(cls.name)) {
+      db.underlayDefs.set(handle, underlayDefOf(c));
       return;
     }
     if (cls?.name === "SUN") {
@@ -2506,6 +2512,7 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
       if (className === "IMAGE") return imageEntity(c);
       if (className === "LIGHT") return lightEntity(c);
       if (className === "SECTIONOBJECT") return sectionObjectEntity(c);
+      if (UNDERLAY_CLASSES.has(className)) return underlayEntity(c, className);
       return { type: name || "UNKNOWN", pairs: [] };
   }
 }
@@ -2980,6 +2987,59 @@ function lightEntity(c: Ctx): Body {
   const at = m.bd3();
   const target = m.bd3();
   return { type: "LIGHT", pairs: [pair(1, name), pair(70, type), pair(290, on), ...colourPairs(colour), pair(40, intensity), ...at3(10, at), ...at3(11, target)] };
+}
+
+/** The underlay classes (a PDF, DWF or DGN page or sheet placed in the drawing) and their definition objects. */
+const UNDERLAY_CLASSES = new Set(["PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY"]);
+const UNDERLAY_DEFINITIONS = new Set(["PDFDEFINITION", "DWFDEFINITION", "DGNDEFINITION"]);
+
+/**
+ * An underlay (PDFUNDERLAY, DWFUNDERLAY or DGNUNDERLAY), read in the order LibreDWG's dwg2.spec and ACadSharp give
+ * (from R2010): its normal (3BD, DXF 210), insertion point (3BD, 10), rotation (BD, radians in the DWG, degrees in DXF 50),
+ * scales in x, y and z (3BD, 41 to 43), flags (RC, 280: 1 clip, 2 on, 4 monochrome, 8 adjust for background), contrast
+ * (RC, 281), fade (RC, 282) and its clip boundary (a BL count, then a 2RD per point, 11 and 21). The definition's handle
+ * (DXF 340) is the first handle after the entity's own. Flag 16 is set in every public file with an underlay (AC1018
+ * Underlay.dwg, three files), and none of them has a second list after the boundary, so no inverted boundary is read
+ * for it: reading a BS count there ran the data into garbage. Checked against the DXF twins in `dwg.check.ts`.
+ */
+function underlayEntity(c: Ctx, type: string): Body {
+  const m = c.m;
+  const normal = m.bd3();
+  const at0 = m.bd3();
+  const angle = m.bd();
+  const scale = m.bd3();
+  const flags = m.byte();
+  const contrast = m.byte();
+  const fade = m.byte();
+  const count = m.bl();
+  m.room(count * 16);
+  const clip: Pt[] = [];
+  for (let k = 0; k < count; k++) clip.push(m.rd2());
+  const def = c.h.handle(c.handle);
+  const pairs: Pair[] = [
+    ...at3(210, normal),
+    ...at3(10, at0),
+    pair(50, angle / DEG),
+    pair(41, scale.x),
+    pair(42, scale.y),
+    pair(43, scale.z),
+    pair(280, flags),
+    pair(281, contrast),
+    pair(282, fade),
+    ...clip.flatMap((p) => at(11, p)),
+    pair(340, def.toString(16).toUpperCase()),
+  ];
+  return { type, pairs };
+}
+
+/**
+ * A PDFDEFINITION, DWFDEFINITION or DGNDEFINITION (an AcDbUnderlayDefinition): the file it names (TV, DXF 1) and its
+ * page, sheet or model name (TV, DXF 2). Nothing else is in the object.
+ */
+function underlayDefOf(c: Ctx): { file: string; page: string } {
+  const file = text(c).trim();
+  const page = text(c).trim();
+  return { file, page };
 }
 
 /**
@@ -3654,6 +3714,11 @@ function partsOf(db: Db, header: Header): DwgParts {
     if (r.type === "IMAGE") {
       const def = db.imageDefs.get(parseInt(own.find((p) => p.code === 340)?.value ?? "0", 16));
       if (def) pairs.push(pair(1, def));
+    }
+    // an underlay is named by its definition's file and page (groups 1 and 2), as a DXF underlay is after withUnderlays (dxf.ts)
+    if (UNDERLAY_CLASSES.has(r.type)) {
+      const def = db.underlayDefs.get(parseInt(own.find((p) => p.code === 340)?.value ?? "0", 16));
+      if (def) pairs.push(pair(1, def.file), pair(2, def.page));
     }
     // the extended data: each application's records, named by the APPID's name, as a DXF's 1001 then its groups
     // a layer (1003) is kept by its handle and named here, as a DXF names it

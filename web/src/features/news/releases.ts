@@ -136,6 +136,7 @@ export const RELEASES: readonly Release[] = [
 - Export DXF writes symbols as AutoCAD blocks, with each placed copy an insert of its block, in every version from Release 12 to 2018.
 - IFC export gives a wall with a style of several layers one material layer for each, in order and in place across the wall, as Vectorworks' own IFC does; flat slabs keep their layers too.
 - Multilines in DWG and DXF files are drawn from their multiline style: each line in its own colour and line type, with the style's fill, joints and end caps.
+- PDF, DWF and DGN underlays in DWG files come in as their clip outline and name their file, as DXF files' do, and DXF files' DWF and DGN underlays do too.
 - PDF pictures in CMYK, including CMYK JPEGs, in Lab colours and at 16 bits come in, where before they were left out, and pictures and soft masks whose Decode array inverts them come in the right way round.
 - Ovals drawn with Vectorworks' Oval tool show in plan, on their own and inside symbols and plug-in objects such as plants, and move, turn and mirror as rectangles do; the shapes of a symbol placed inside another symbol keep their own fill.
 - Revit projects bring their grids, each a line with its name in a Grids class, when every grid of the file can be read: all 16 of the 2024 structural sample's.

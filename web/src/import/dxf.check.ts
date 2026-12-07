@@ -695,6 +695,23 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   check(!off.entities.some((e) => e.type === "PDFUNDERLAY") && off.skipped.PDFUNDERLAY === 1 && off.underlays?.[0] === "plan.pdf",
     "a PDF underlay with clipping off draws nothing and keeps its file name");
 
+  // a DWF and a DGN underlay are read the same way: the clip outline of the one with clipping on, and both files kept
+  // from their definitions' groups 1 (the file); the DGN one has clipping off, so it draws nothing
+  const sheets = parseDxf(dxf([
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "DWFUNDERLAY"], [8, "0"], [340, "276"], [10, "0"], [20, "0"], [30, "0"], [41, "1"], [42, "1"], [43, "1"], [50, "0"], [280, "1"], [281, "50"], [282, "0"],
+    [11, "0"], [21, "0"], [11, "2"], [21, "0"], [11, "2"], [21, "2"],
+    [0, "DGNUNDERLAY"], [8, "0"], [340, "277"], [10, "0"], [20, "0"], [30, "0"], [41, "1"], [42, "1"], [43, "1"], [50, "0"], [280, "0"], [281, "50"], [282, "0"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "OBJECTS"], [0, "DWFDEFINITION"], [5, "276"], [1, "plan.dwf"], [2, "Sheet 2"], [0, "DGNDEFINITION"], [5, "277"], [1, "model.dgn"], [2, "Default"], [0, "ENDSEC"], [0, "EOF"],
+  ].map(([c, v]) => [c, v] as [number, string])));
+  const sheetOutline = sheets.entities.find((e) => e.type === "DWFUNDERLAY")?.shape;
+  check(sheetOutline?.kind === "polyline" && sheetOutline.closed && sheetOutline.points.length === 3
+    && sheets.skipped.DWFUNDERLAY === 1 && sheets.skipped.DGNUNDERLAY === 1 && !sheets.entities.some((e) => e.type === "DGNUNDERLAY"),
+  "a DWF underlay with clipping on is drawn as its clip outline; a DGN one with clipping off draws nothing; both are counted as skipped");
+  check(sheets.underlays?.length === 2 && sheets.underlays.includes("plan.dwf") && sheets.underlays.includes("model.dgn"),
+  "a DWF and a DGN underlay keep their definitions' file names, plan.dwf and model.dgn");
+
   // a SECTIONOBJECT: its two boundary points as a line on a class named Section
   const section = parseDxf(dxf([
     [0, "SECTION"], [2, "ENTITIES"],

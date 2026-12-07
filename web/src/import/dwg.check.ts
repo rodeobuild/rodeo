@@ -2433,6 +2433,60 @@ const mlineStyled = (v: number, handle: number, p: Place, style: number, offsets
   check(throwsWith(() => r2007HeaderHandles(bad, undefined), "unknown code"), "an R2007 header handle with a code that is no handle kind is refused");
 }
 
+// ---- DWG_SAMPLES: the underlays (PDF, DWF and DGN) of each DWG against its DXF twin's, by handle ----
+// Each underlay's normal, insertion point, rotation (in degrees, as DXF 50 gives it), scales, flags, contrast, fade, clip
+// boundary, definition handle and the definition's file and page must read the same from the DWG as from its DXF twin's.
+{
+  const root = process.env.DWG_SAMPLES;
+  if (root) {
+    const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      return statSync(p).isDirectory() ? walk(p) : /\.dwg$/i.test(n) ? [p] : [];
+    });
+    const UNDERLAY_TYPES_CHECK = new Set(["PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY"]);
+    const NUMERIC_CODES = [210, 220, 230, 10, 20, 30, 41, 42, 43, 50, 280, 281, 282];
+    const DEFAULTS: Record<number, number> = { 230: 1, 41: 1, 42: 1, 43: 1, 281: 100 };
+    type Ent = { type: string; pairs: readonly { code: number; value: string }[] };
+    const canonical = (list: readonly Ent[]): string[] =>
+      list
+        .filter((e) => UNDERLAY_TYPES_CHECK.has(e.type))
+        .map((e) => {
+          const first = (code: number): string | undefined => e.pairs.find((p) => p.code === code)?.value.trim();
+          const numbers = NUMERIC_CODES.map((code) => {
+            const v = first(code);
+            const x = v === undefined ? (DEFAULTS[code] ?? 0) : Number(v);
+            return `${code}=${Math.round(x * 1e6) / 1e6}`;
+          });
+          const xs = e.pairs.filter((p) => p.code === 11).map((p) => Math.round(Number(p.value) * 1e6) / 1e6);
+          const ys = e.pairs.filter((p) => p.code === 21).map((p) => Math.round(Number(p.value) * 1e6) / 1e6);
+          const clip = xs.map((x, k) => `${x},${ys[k]}`);
+          const names = e.pairs.filter((p) => p.code === 1 || p.code === 2).map((p) => p.value.trim());
+          return `${e.type} ${first(5)} ${numbers.join(" ")} clip[${clip.join(" ")}] def ${first(340)} ${JSON.stringify(names)}`;
+        })
+        .sort();
+    let files = 0;
+    let underlays = 0;
+    const bad: string[] = [];
+    for (const path of walk(root).sort()) {
+      const release = basename(dirname(path));
+      if (!/^AC10(1[2-9]|[23]\d)$/.test(release)) continue;
+      const name = basename(path).replace(/\.dwg$/i, "");
+      const candidates = [join(dirname(root), "dxf", release, `${name}.dxf`), join(dirname(root), "dxf", `${release}_binary`, `${name}_binary.dxf`)];
+      const twin = candidates.find((t) => existsSync(t));
+      if (!twin) continue;
+      const dwg = canonical(dwgSource(new Uint8Array(readFileSync(path))).entities);
+      const dxf = canonical(dxfSource(new Uint8Array(readFileSync(twin))).entities);
+      if (dwg.length === 0 && dxf.length === 0) continue;
+      files++;
+      underlays += dwg.length;
+      const same = JSON.stringify(dwg) === JSON.stringify(dxf);
+      console.log(`info  ${release}/${basename(path)}: ${dwg.length} underlay entities (twin ${dxf.length})${same ? "" : "  DIFFERENT"}`);
+      if (!same) bad.push(`${release}/${basename(path)}: dwg ${JSON.stringify(dwg).slice(0, 300)} dxf ${JSON.stringify(dxf).slice(0, 300)}`);
+    }
+    check(files > 0 && bad.length === 0, `DWG_SAMPLES: the underlays of ${files} DWG files with a DXF twin (${underlays} entities) read the same as the twin's: insertion, normal, rotation, scales, flags, contrast, fade, clip boundary, definition handle, file and page${bad.length ? ` (${bad.slice(0, 2).join("; ")})` : ""}`);
+  }
+}
+
 // ---- DWG_SAMPLES: the R2007 handle stream of each AC1021 file, against its DXF twin ----
 // Each file's handles are read from the stream after the data stream. A DXF twin (in ../dxf/AC1021/) names them:
 // $CLAYER, $TEXTSTYLE, $DIMTXSTY, $CELTYPE and $DIMLTYPE by name, the table controls and dictionaries by the
