@@ -156,7 +156,9 @@ Form XObjects are followed. The reader (`web/src/import/pdf.ts`, no dependencies
 
 A rectangular clip cuts the lines, fills and pictures it crosses; a line of text outside it is left out, one inside or across it is kept whole. A gradient or pattern comes in as one colour (its middle or average), and the summary says so.
 
-**Limits:** turned pictures, pictures in other formats (CMYK, JPEG 2000, stencil masks) and inline pictures are left out and counted. A clip that isn't a rectangle isn't applied (the summary says so), a shading whose colour can't be worked out is left out and counted, text in a font with neither a text table nor a character map comes in blank, and encrypted files are refused.
+An encrypted PDF that opens without a password (one that only stops printing or copying, say) comes in like any other; one that asks for a password to open is refused. Annotations come in as they look on the page; those with no drawn look of their own (a link, a pop-up note) are left out and counted.
+
+**Limits:** turned pictures and pictures in other formats (CMYK, JPEG 2000, stencil masks) are left out and counted. A clip that isn't a rectangle isn't applied (the summary says so), a shading whose colour can't be worked out is left out and counted, text in a font with neither a text table nor a character map comes in blank, and a file that needs a password is refused.
 
 ### Import Metafile…
 

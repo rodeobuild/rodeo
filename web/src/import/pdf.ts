@@ -14,7 +14,8 @@
 //
 // Objects are found by scanning the file for "n g obj" and inside object streams, so a damaged
 // cross-reference table doesn't matter; the last definition of an object wins, as an incremental
-// update's would. Encrypted files are refused. Streams decode with the Flate, LZW, ASCII hex,
+// update's would. Files encrypted with the standard security handler are opened with the empty user
+// password (pdfCrypt.ts); one that needs a password is refused. Streams decode with the Flate, LZW, ASCII hex,
 // ASCII85 and run-length filters, with PNG and TIFF predictors.
 
 import { crc32, setU32be } from "../core/bytes.ts";
@@ -23,6 +24,7 @@ import { STANDARD_ENCODINGS, STANDARD_WIDTHS } from "./pdfStandard.ts";
 import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, type TrueTypeProgram } from "./pdfFont.ts";
 import { japan1Characters, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";
 import { iccColor, iccCmykColor, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
+import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } from "./pdfCrypt.ts";
 
 /** 0 to 1 each */
 export interface PdfColor {
@@ -111,10 +113,25 @@ export interface PictureCut {
   box: BBox;
 }
 
+/** A transparency group a page declares (its /Group). Read as data: nothing is isolated or knocked out. */
+export interface PdfGroup {
+  /** the group's colour space's name, when it is a name */
+  colorSpace: string | null;
+  isolated: boolean;
+  knockout: boolean;
+}
+
 export interface PdfPage {
   /** points */
   width: number;
   height: number;
+  /**
+   * The print boxes the page declares, in the file's default user space (not turned or scaled), or null
+   * for each one it doesn't give. They are data: Rodeo draws the page within its crop box, not these.
+   */
+  printBoxes?: { bleed: BBox | null; trim: BBox | null; art: BBox | null };
+  /** the page's /Group, a transparency group, or null (optional: pages from other readers, such as EMF, have none) */
+  group?: PdfGroup | null;
   paths: PdfPath[];
   texts: PdfText[];
   /** in paint order, so the first lies beneath the rest */
@@ -127,8 +144,38 @@ export interface PdfPage {
   notes: string[];
 }
 
+/** The document information: the trailer's /Info entries and the XMP title, as text. Data only; the drawing's name is the file's. */
+export interface PdfInfo {
+  title: string | null;
+  author: string | null;
+  subject: string | null;
+  keywords: string | null;
+  creator: string | null;
+  producer: string | null;
+  creationDate: string | null;
+  modDate: string | null;
+  /** dc:title from the catalogue's XMP metadata stream (the first language's text), or null */
+  xmpTitle: string | null;
+}
+
+/** Entries of the document catalogue that Rodeo does not draw, read as data: the outline, the page labels and the embedded files' names. */
+export interface PdfCatalogue {
+  /** the outline root's /Count made positive (0 when it gives none), or null when there is no outline */
+  outlines: number | null;
+  /** whether the file has page labels (/PageLabels) */
+  pageLabels: boolean;
+  /** the names of the files embedded in the document (/Names /EmbeddedFiles), in name-tree order */
+  embeddedFiles: string[];
+}
+
 export interface PdfFile {
   readonly pages: number;
+  /** the document information (all null when the file has none) */
+  info: PdfInfo;
+  /** the catalogue's entries Rodeo reads as data (empty when the file has no catalogue) */
+  catalogue: PdfCatalogue;
+  /** the security handler, when the file is encrypted (it was opened with the empty user password); null otherwise */
+  encryption: EncryptionInfo | null;
   /** page `n`, 0-based */
   page(n: number): Promise<PdfPage>;
 }
@@ -561,9 +608,9 @@ function lastIndexOf(b: Uint8Array, pat: Uint8Array): number {
 const isDigit = (c: number): boolean => c >= 48 && c <= 57;
 const isLetter = (c: number): boolean => (c | 32) >= 97 && (c | 32) <= 122;
 
-/** Each "n g obj" in the file, as [n, where its object starts], in file order. */
-function scanObjects(b: Uint8Array): [number, number][] {
-  const out: [number, number][] = [];
+/** Each "n g obj" in the file, as [n, where its object starts, g], in file order. */
+function scanObjects(b: Uint8Array): [number, number, number][] {
+  const out: [number, number, number][] = [];
   for (let i = indexOf(b, OBJ); i >= 0; i = indexOf(b, OBJ, i + 3)) {
     const after = b[i + 3];
     if (after !== undefined && !SPACE[after] && !DELIM[after]) continue;
@@ -572,7 +619,12 @@ function scanObjects(b: Uint8Array): [number, number][] {
     if (!SPACE[b[j]]) continue;
     while (j >= 0 && SPACE[b[j]]) j--;
     if (!isDigit(b[j])) continue;
+    const genEnd = j + 1;
     while (j >= 0 && isDigit(b[j])) j--;
+    const genStart = j + 1;
+    if (genEnd - genStart > 5) continue;
+    let g = 0;
+    for (let k = genStart; k < genEnd; k++) g = g * 10 + (b[k] - 48);
     if (!SPACE[b[j]]) continue;
     while (j >= 0 && SPACE[b[j]]) j--;
     const end = j + 1;
@@ -583,15 +635,59 @@ function scanObjects(b: Uint8Array): [number, number][] {
     if (end - (j + 1) > 10) continue;
     let n = 0;
     for (let k = j + 1; k < end; k++) n = n * 10 + (b[k] - 48);
-    out.push([n, i + 3]);
+    out.push([n, i + 3, g]);
   }
   return out;
 }
 
 // ---- the file ------------------------------------------------------------------------------
 
+/** How a file's strings and streams are encrypted, once its standard security handler is open. */
+interface CryptState {
+  key: Uint8Array;
+  /** the method for strings and for streams; null when that is Identity (not encrypted) */
+  str: CryptMethod | null;
+  stm: CryptMethod | null;
+  /** the crypt filters (/CF) by name, for a stream's /Crypt filter */
+  filters: Map<string, CryptMethod | null>;
+  /** /EncryptMetadata: false leaves the metadata streams as they are */
+  metadata: boolean;
+  /** the object number of the encryption dictionary, which is never encrypted */
+  dictNum: number | null;
+}
+
+/** What the file's security handler says, for the reader's result: it is logged, and nothing is kept back. */
+export interface EncryptionInfo {
+  /** the handler and its cipher, for example "standard, revision 4, AES-128" */
+  handler: string;
+  /** the operations the file restricts (/P), in words */
+  restricted: string[];
+}
+
+/** The permission bits of /P that name an operation, and the word for each (ISO 32000-1 Table 22). */
+const PERMISSION_BITS: [number, string][] = [
+  [4, "printing"],
+  [8, "changing the document"],
+  [16, "copying"],
+  [32, "adding annotations and form fields"],
+  [256, "filling form fields"],
+  [512, "extracting for accessibility"],
+  [1024, "assembling the document"],
+  [2048, "printing at high quality"],
+];
+
+const bytesOf = (o: Obj | undefined): Uint8Array => (o instanceof Uint8Array ? o : new Uint8Array(0));
+
 class Reader {
   private readonly at = new Map<number, number>();
+  /** the generation number each object is defined with, from its "n g obj" line */
+  private readonly gens = new Map<number, number>();
+  /** the file's trailer, once it is found */
+  trailer: Dict | null = null;
+  /** the security handler's state, when the file is encrypted */
+  private crypt: CryptState | null = null;
+  /** the security handler's description, when the file is encrypted */
+  encryption: EncryptionInfo | null = null;
   /** objects an update's cross-reference section frees, by number: the offset of the newest section that frees each */
   private readonly freed = new Map<number, number>();
   private readonly packed = new Map<number, { data: Uint8Array; pos: number }>();
@@ -610,29 +706,10 @@ class Reader {
     const b = this.bytes;
     if (indexOf(b, ascii("%PDF"), 0, 1024) < 0) throw new Error("this isn't a PDF file");
     const streams: number[] = [];
-    for (const [n, pos] of scanObjects(b)) {
+    for (const [n, pos, gen] of scanObjects(b)) {
       this.at.set(n, pos);
+      this.gens.set(n, gen);
       if (indexOf(b, OBJSTM, pos, pos + 400) >= 0) streams.push(n);
-    }
-    // objects packed in object streams; a plain definition of the same number wins
-    for (const n of streams) {
-      const s = this.get(new Ref(n, 0));
-      if (!(s instanceof Stream) || nameOf(s.dict.get("Type")) !== "ObjStm") continue;
-      let data: Uint8Array;
-      try {
-        data = await this.decode(s);
-      } catch {
-        continue;
-      }
-      const count = num(this.get(s.dict.get("N")));
-      const first = num(this.get(s.dict.get("First")));
-      const lex = new Lexer(data);
-      for (let i = 0; i < count; i++) {
-        const objNum = lex.token();
-        const off = lex.token();
-        if (typeof objNum !== "number" || typeof off !== "number") break;
-        if (!this.at.has(objNum)) this.packed.set(objNum, { data, pos: first + off });
-      }
     }
 
     // the cross-reference sections, newest first, say which objects were deleted since the file was made
@@ -656,7 +733,31 @@ class Reader {
         }
       }
     }
-    if (trailer?.has("Encrypt")) throw new Error("this PDF is encrypted, so it can't be read");
+    this.trailer = trailer;
+    // the security handler is opened before any object stream is read, since a stream is encrypted too
+    if (trailer?.has("Encrypt")) this.unlock(trailer, trailer.get("Encrypt") ?? null);
+
+    // objects packed in object streams; a plain definition of the same number wins
+    for (const n of streams) {
+      const s = this.get(new Ref(n, 0));
+      if (!(s instanceof Stream) || nameOf(s.dict.get("Type")) !== "ObjStm") continue;
+      let data: Uint8Array;
+      try {
+        data = await this.decode(s);
+      } catch {
+        continue;
+      }
+      const count = num(this.get(s.dict.get("N")));
+      const first = num(this.get(s.dict.get("First")));
+      const lex = new Lexer(data);
+      for (let i = 0; i < count; i++) {
+        const objNum = lex.token();
+        const off = lex.token();
+        if (typeof objNum !== "number" || typeof off !== "number") break;
+        if (!this.at.has(objNum)) this.packed.set(objNum, { data, pos: first + off });
+      }
+    }
+
     let root = trailer ? this.get(trailer.get("Root")) : null;
     if (!isDict(root)) {
       for (const n of [...this.at.keys(), ...this.packed.keys()]) {
@@ -668,6 +769,113 @@ class Reader {
       }
     }
     return isDict(root) ? root : null;
+  }
+
+  /**
+   * Opens the standard security handler the trailer's /Encrypt names, with the empty user password. A
+   * file that needs a user password is refused, and so is a handler other than the standard one. The
+   * object cache is cleared, so nothing read before this is kept with its strings still encrypted.
+   */
+  private unlock(trailer: Dict, encRef: Obj): void {
+    const enc = this.get(encRef);
+    if (!isDict(enc)) throw new Error("this PDF is encrypted, so it can't be read");
+    if (nameOf(this.get(enc.get("Filter"))) !== "Standard") throw new Error("this PDF is encrypted with a security handler Rodeo doesn't read");
+    const v = num(this.get(enc.get("V")));
+    const revision = num(this.get(enc.get("R")));
+    if (v < 1 || v > 5 || revision < 2 || revision > 6) throw new Error(`this PDF is encrypted in a way Rodeo doesn't read (V ${v}, R ${revision})`);
+    const cfDict = this.get(enc.get("CF"));
+    const cf: Dict = isDict(cfDict) ? cfDict : new Map();
+    // each named crypt filter's method and key length (in bytes, from its /Length in bits or bytes)
+    const named = (name: string): { method: CryptMethod | null; keyBytes: number | null } => {
+      if (name === "Identity") return { method: null, keyBytes: null };
+      const d = this.get(cf.get(name));
+      if (!isDict(d)) throw new Error(`this PDF names a crypt filter (${name}) it doesn't define`);
+      const len = num(this.get(d.get("Length")), 0);
+      const keyBytes = len === 0 ? null : len >= 40 ? len / 8 : len;
+      switch (nameOf(this.get(d.get("CFM")))) {
+        case "V2":
+          return { method: "rc4", keyBytes };
+        case "AESV2":
+          return { method: "aesv2", keyBytes: 16 };
+        case "AESV3":
+          return { method: "aesv3", keyBytes: 32 };
+        case "None":
+          return { method: null, keyBytes };
+        default:
+          throw new Error(`this PDF's crypt filter ${name} uses a method Rodeo doesn't read`);
+      }
+    };
+    const filters = new Map<string, CryptMethod | null>();
+    for (const k of cf.keys()) filters.set(k, named(k).method);
+    let str: CryptMethod | null = "rc4";
+    let stm: CryptMethod | null = "rc4";
+    let keyBytes = num(this.get(enc.get("Length")), 40) / 8;
+    if (v === 1) keyBytes = 5;
+    if (v >= 4) {
+      const strName = nameOf(this.get(enc.get("StrF"))) ?? "Identity";
+      const stmName = nameOf(this.get(enc.get("StmF"))) ?? "Identity";
+      const s = named(strName);
+      const t = named(stmName);
+      str = s.method;
+      stm = t.method;
+      keyBytes = v === 5 ? 32 : (t.keyBytes ?? s.keyBytes ?? 16);
+    }
+    const id = this.get(trailer.get("ID"));
+    const id0 = Array.isArray(id) ? bytesOf(this.get(id[0])) : new Uint8Array(0);
+    const metadata = this.get(enc.get("EncryptMetadata")) !== false;
+    const sec: StandardSecurity = {
+      revision,
+      keyBytes,
+      o: bytesOf(this.get(enc.get("O"))),
+      u: bytesOf(this.get(enc.get("U"))),
+      ue: bytesOf(this.get(enc.get("UE"))),
+      p: num(this.get(enc.get("P"))),
+      id0,
+      encryptMetadata: metadata,
+    };
+    const key = openStandard(sec);
+    if (!key) throw new Error("this PDF is protected with a password, so it can't be read");
+    const name = (m: CryptMethod | null): string => (m === "aesv3" ? "AES-256" : m === "aesv2" ? "AES-128" : m === "rc4" ? `RC4 ${keyBytes * 8}-bit` : "no cipher");
+    const cipher = str === stm ? name(stm) : `${name(stm)} streams, ${name(str)} strings`;
+    this.crypt = { key, str, stm, filters, metadata, dictNum: encRef instanceof Ref ? encRef.num : null };
+    const restricted = PERMISSION_BITS.filter(([bit]) => (sec.p & bit) === 0).map(([, word]) => word);
+    this.encryption = { handler: `standard, revision ${revision}, ${cipher}`, restricted };
+    this.cache.clear();
+  }
+
+  /**
+   * Undoes the encryption of one object's strings, its stream and the strings inside its dictionary.
+   * An object stream's packed objects are not encrypted again, and the encryption dictionary and
+   * the cross-reference streams are never encrypted (ISO 32000-1 §7.6.1).
+   */
+  private decryptObject(num: number, v: Obj): Obj {
+    const c = this.crypt;
+    if (!c || num === c.dictNum) return v;
+    const gen = this.gens.get(num) ?? 0;
+    const strings = (x: Obj): Obj => {
+      if (x instanceof Uint8Array) return c.str ? decryptWith(c.str, c.key, num, gen, x) : x;
+      if (Array.isArray(x)) return x.map(strings);
+      if (isDict(x)) {
+        const out: Dict = new Map();
+        for (const [k, y] of x) out.set(k, strings(y));
+        return out;
+      }
+      return x;
+    };
+    if (!(v instanceof Stream)) return strings(v);
+    const type = nameOf(this.get(v.dict.get("Type")));
+    if (type === "XRef" || (type === "Metadata" && !c.metadata)) return v;
+    const dict = strings(v.dict) as Dict;
+    // a /Crypt filter names the crypt filter for this stream; /Identity leaves it as it is
+    let method = c.stm;
+    if (this.filtersOf(v)[0] === "Crypt") {
+      const parms = this.get(v.dict.get("DecodeParms") ?? v.dict.get("DP"));
+      const first = Array.isArray(parms) ? this.get(parms[0]) : parms;
+      const name = isDict(first) ? (nameOf(this.get(first.get("Name"))) ?? "Identity") : "Identity";
+      method = name === "Identity" ? null : (c.filters.get(name) ?? null);
+    }
+    if (!method) return new Stream(dict, v.raw);
+    return new Stream(dict, decryptWith(method, c.key, num, gen, v.raw));
   }
 
   /**
@@ -761,7 +969,7 @@ class Reader {
       if (defAt === undefined || defAt < freedAt) return null;
     }
     const pos = this.at.get(o.num);
-    if (pos !== undefined) v = this.parseAt(pos);
+    if (pos !== undefined) v = this.decryptObject(o.num, this.parseAt(pos));
     else {
       const p = this.packed.get(o.num);
       if (p) {
@@ -855,6 +1063,9 @@ class Reader {
         case "RunLengthDecode":
         case "RL":
           data = runLength(data);
+          break;
+        case "Crypt":
+          // the stream was decrypted when it was read (decryptObject), so this filter is only a name
           break;
         default:
           throw new UnsupportedFilter(name);
@@ -1691,6 +1902,68 @@ async function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): Prom
 /** Whether a filter's name is the JPEG one. */
 const isJpeg = (name: string | undefined): boolean => name === "DCTDecode" || name === "DCT";
 
+/** The abbreviated keys an inline picture's dictionary may use (ISO 32000-1 Table 93), in full. */
+const INLINE_KEYS: Record<string, string> = { W: "Width", H: "Height", BPC: "BitsPerComponent", CS: "ColorSpace", D: "Decode", DP: "DecodeParms", F: "Filter", IM: "ImageMask", I: "Interpolate" };
+/** The abbreviated colour space names of an inline picture (Table 94). */
+const INLINE_SPACES: Record<string, string> = { G: "DeviceGray", RGB: "DeviceRGB", CMYK: "DeviceCMYK", I: "Indexed" };
+
+/** An inline picture's colour space with its abbreviations spelt out, its base space of an Indexed space too. */
+function expandInlineSpace(o: Obj): Obj {
+  const full = (x: Obj): Obj => (x instanceof Name ? new Name(INLINE_SPACES[x.v] ?? x.v) : x);
+  if (Array.isArray(o)) return o.map((x, i) => (i <= 1 ? full(x) : x));
+  return full(o);
+}
+
+/** The colour channels of a colour space an inline picture names directly, or null when it names a resource. */
+function inlineChannels(o: Obj | undefined): number | null {
+  const n = o instanceof Name ? (INLINE_SPACES[o.v] ?? o.v) : null;
+  if (n === "DeviceGray" || n === "Indexed") return 1;
+  if (n === "DeviceRGB") return 3;
+  if (n === "DeviceCMYK") return 4;
+  return null;
+}
+
+/**
+ * An inline picture (BI … ID … EI) at `from`, after BI: its dictionary with the full keys, and its data.
+ * Unfiltered data has a known length, which is taken when the EI follows it; otherwise the data runs to
+ * the first EI that has white space or a delimiter on both sides. Null when the picture is not well formed.
+ */
+function inlineImage(b: Uint8Array, from: number): { dict: Dict; data: Uint8Array; end: number } | null {
+  const lex = new Lexer(b, from);
+  const dict: Dict = new Map();
+  for (;;) {
+    const k = lex.object();
+    if (k instanceof Op) {
+      if (k.v !== "ID") return null;
+      break;
+    }
+    if (!(k instanceof Name)) return null;
+    const v = lex.object();
+    if (v === undefined || v instanceof Op) return null;
+    const key = INLINE_KEYS[k.v] ?? k.v;
+    dict.set(key, key === "ColorSpace" ? expandInlineSpace(v) : v);
+  }
+  const start = lex.pos + 1;
+  if (start > b.length || !SPACE[b[lex.pos]]) return null;
+  const isEI = (i: number): boolean => b[i] === 69 && b[i + 1] === 73 && (i + 2 >= b.length || SPACE[b[i + 2]] !== 0 || DELIM[b[i + 2]] !== 0);
+  const filtered = dict.has("Filter");
+  const mask = dict.get("ImageMask") === true;
+  const ch = mask ? 1 : inlineChannels(dict.get("ColorSpace") ?? undefined);
+  const width = num(dict.get("Width"));
+  const height = num(dict.get("Height"));
+  const bpc = num(dict.get("BitsPerComponent"), mask ? 1 : 8);
+  if (!filtered && ch !== null && width >= 1 && height >= 1) {
+    const len = Math.ceil((width * ch * bpc) / 8) * height;
+    let j = start + len;
+    if (j <= b.length && SPACE[b[j]]) j++;
+    if (j + 1 < b.length && isEI(j)) return { dict, data: b.subarray(start, start + len), end: j + 2 };
+  }
+  for (let i = start; i + 1 < b.length; i++) {
+    if (isEI(i) && i - 1 >= start && SPACE[b[i - 1]]) return { dict, data: b.subarray(start, i - 1), end: i + 2 };
+  }
+  return null;
+}
+
 const PNG_SIGNATURE = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
 
 /** zlib data (RFC 1950) of `data`, by the browser's or Node's deflate stream. */
@@ -2500,7 +2773,8 @@ class Painter {
   /**
    * Draws the page's annotations from their normal appearance streams (/AP /N, or the state /AS picks
    * from a dictionary of them). Each appearance's box, under its /Matrix, is fitted to the annotation's
-   * /Rect. Hidden and no-view annotations (/F bits 2 and 6) are skipped, and so are those with no appearance.
+   * /Rect. Hidden and no-view annotations (/F bits 2 and 6) and pop-up notes are not drawn. An annotation
+   * with no appearance is counted by its subtype (a link, a widget) and not drawn.
    */
   async annotations(list: Obj, base: M6, res: Dict | null): Promise<void> {
     const r = this.r;
@@ -2508,16 +2782,20 @@ class Painter {
     if (!Array.isArray(annots)) return;
     for (const raw of annots) {
       const a = r.get(raw);
-      // /F bit 2 (Hidden) and bit 6 (NoView, shown on print only) leave an annotation off the screen
-      if (!isDict(a) || (num(r.get(a.get("F"))) & (2 | 32)) !== 0) continue;
+      if (!isDict(a)) continue;
+      const subtype = nameOf(r.get(a.get("Subtype"))) ?? "unknown";
+      // /F bit 2 (Hidden) and bit 6 (NoView, shown on print only) leave an annotation off the screen; a pop-up is a note's window
+      if ((num(r.get(a.get("F"))) & (2 | 32)) !== 0 || subtype === "Popup") continue;
       const rect = r.get(a.get("Rect"));
       if (!Array.isArray(rect) || rect.length < 4) continue;
       const [x0, y0, x1, y1] = rect.slice(0, 4).map((v) => num(r.get(v)));
       const ap = r.get(a.get("AP"));
-      if (!isDict(ap)) continue;
-      let n = r.get(ap.get("N"));
+      let n = isDict(ap) ? r.get(ap.get("N")) : null;
       if (isDict(n)) n = r.get(n.get(nameOf(r.get(a.get("AS"))) ?? ""));
-      if (!(n instanceof Stream)) continue;
+      if (!(n instanceof Stream)) {
+        this.skip(`annotations with no appearance: ${subtype}`);
+        continue;
+      }
       const bb = r.get(n.dict.get("BBox"));
       if (!Array.isArray(bb) || bb.length < 4) continue;
       const [bx0, by0, bx1, by1] = bb.slice(0, 4).map((v) => num(r.get(v)));
@@ -3020,14 +3298,21 @@ class Painter {
             break;
           }
           case "BI": {
-            // an inline picture: its data runs from ID to EI
-            const b = lex.b;
-            let i = lex.pos;
-            while (i < b.length - 1 && !(b[i] === 73 && b[i + 1] === 68 && SPACE[b[i - 1]] && SPACE[b[i + 2]])) i++;
-            i += 3;
-            while (i < b.length - 1 && !(b[i] === 69 && b[i + 1] === 73 && SPACE[b[i - 1]] && (i + 2 >= b.length || SPACE[b[i + 2]]))) i++;
-            lex.pos = i + 2;
-            this.skip("inline pictures");
+            // an inline picture: its dictionary, then its data from ID to EI, drawn like a picture XObject
+            const img = inlineImage(lex.b, lex.pos);
+            if (!img) {
+              // one that can't be read is stepped over, its data running from ID to EI, and the page goes on
+              const b = lex.b;
+              let i = lex.pos;
+              while (i < b.length - 1 && !(b[i] === 73 && b[i + 1] === 68 && SPACE[b[i - 1]] && SPACE[b[i + 2]])) i++;
+              i += 3;
+              while (i < b.length - 1 && !(b[i] === 69 && b[i + 1] === 73 && SPACE[b[i - 1]] && (i + 2 >= b.length || SPACE[b[i + 2]]))) i++;
+              lex.pos = i + 2;
+              this.skip("inline pictures");
+              break;
+            }
+            lex.pos = img.end;
+            await this.picture(new Stream(img.dict, img.data), st.ctm, res, st.clip).catch(() => this.skip("unreadable streams"));
             break;
           }
           default:
@@ -3048,16 +3333,18 @@ const NONCHARACTERS = /[\uFDD0-\uFDEF\uFFFE\uFFFF]/g;
 
 const sameColor = (a: PdfColor, b: PdfColor): boolean => Math.abs(a.r - b.r) < 1e-3 && Math.abs(a.g - b.g) < 1e-3 && Math.abs(a.b - b.b) < 1e-3;
 
+/** A box given as four numbers (any corner order), or null when it is not one. */
+function boxOf(r: Reader, o: Obj | undefined): BBox | null {
+  const v = r.get(o);
+  if (!Array.isArray(v) || v.length < 4) return null;
+  const [a, b, c, d] = v.map((x) => num(r.get(x)));
+  return { x0: Math.min(a, c), y0: Math.min(b, d), x1: Math.max(a, c), y1: Math.max(b, d) };
+}
+
 /** The page's box in default user space: the crop box within the media box. */
 function pageBox(r: Reader, media: Obj, crop: Obj): BBox {
-  const box = (o: Obj): BBox | null => {
-    const v = r.get(o);
-    if (!Array.isArray(v) || v.length < 4) return null;
-    const [a, b, c, d] = v.map((x) => num(r.get(x)));
-    return { x0: Math.min(a, c), y0: Math.min(b, d), x1: Math.max(a, c), y1: Math.max(b, d) };
-  };
-  const m = box(media) ?? { x0: 0, y0: 0, x1: 612, y1: 792 };
-  const c = box(crop);
+  const m = boxOf(r, media) ?? { x0: 0, y0: 0, x1: 612, y1: 792 };
+  const c = boxOf(r, crop);
   if (!c) return m;
   const out = { x0: Math.max(m.x0, c.x0), y0: Math.max(m.y0, c.y0), x1: Math.min(m.x1, c.x1), y1: Math.min(m.y1, c.y1) };
   return out.x1 > out.x0 && out.y1 > out.y0 ? out : m;
@@ -3121,10 +3408,98 @@ function scanPages(r: Reader): PageRef[] {
   return out;
 }
 
+/**
+ * A PDF text string as text: UTF-16BE behind its byte-order mark, UTF-8 behind its own, and otherwise
+ * Latin-1, which is PDFDocEncoding for the characters a title or a name has. Empty text is null.
+ */
+function textString(o: Obj | undefined): string | null {
+  if (!(o instanceof Uint8Array)) return null;
+  let s: string;
+  if (o[0] === 0xfe && o[1] === 0xff) {
+    s = "";
+    for (let i = 2; i + 1 < o.length; i += 2) s += String.fromCharCode((o[i] << 8) | o[i + 1]);
+  } else if (o[0] === 0xef && o[1] === 0xbb && o[2] === 0xbf) {
+    s = new TextDecoder().decode(o.subarray(3));
+  } else {
+    s = Array.from(o, (c) => String.fromCharCode(c)).join("");
+  }
+  return s.length > 0 ? s : null;
+}
+
+/** The XML character references and entities of a metadata packet's text, decoded. */
+const unescapeXml = (s: string): string =>
+  s
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#([0-9]+);/g, (_, d: string) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+
+/** The document information: the trailer's /Info entries, and the XMP packet's dc:title (its first language). */
+async function docInfo(r: Reader, root: Dict | null): Promise<PdfInfo> {
+  const info = r.get(r.trailer?.get("Info"));
+  const d: Dict = isDict(info) ? info : new Map();
+  const t = (k: string): string | null => textString(r.get(d.get(k)));
+  let xmpTitle: string | null = null;
+  const meta = root ? r.get(root.get("Metadata")) : null;
+  if (meta instanceof Stream) {
+    try {
+      const xml = new TextDecoder().decode(await r.decode(meta));
+      const dc = /<dc:title\b[^>]*>([\s\S]*?)<\/dc:title>/.exec(xml);
+      if (dc) {
+        const li = /<rdf:li\b[^>]*>([\s\S]*?)<\/rdf:li>/.exec(dc[1]);
+        xmpTitle = unescapeXml((li ? li[1] : dc[1]).trim()) || null;
+      }
+    } catch {
+      xmpTitle = null;
+    }
+  }
+  return {
+    title: t("Title"),
+    author: t("Author"),
+    subject: t("Subject"),
+    keywords: t("Keywords"),
+    creator: t("Creator"),
+    producer: t("Producer"),
+    creationDate: t("CreationDate"),
+    modDate: t("ModDate"),
+    xmpTitle,
+  };
+}
+
+/** The document catalogue's outline, page labels and embedded file names, as data. */
+function catalogueOf(r: Reader, root: Dict | null): PdfCatalogue {
+  const out: PdfCatalogue = { outlines: null, pageLabels: false, embeddedFiles: [] };
+  if (!root) return out;
+  const outlines = r.get(root.get("Outlines"));
+  if (isDict(outlines)) {
+    out.outlines = Math.abs(num(r.get(outlines.get("Count"))));
+  }
+  out.pageLabels = r.get(root.get("PageLabels")) !== null;
+  // the name tree: a node's /Names pairs are a name and a file specification; its /Kids are nodes
+  const names = r.get(root.get("Names"));
+  const tree = isDict(names) ? r.get(names.get("EmbeddedFiles")) : null;
+  const seen = new Set<Dict>();
+  const walk = (node: Obj, depth: number): void => {
+    const d = r.get(node);
+    if (!isDict(d) || seen.has(d) || depth > 32 || out.embeddedFiles.length >= 10000) return;
+    seen.add(d);
+    const pairs = r.get(d.get("Names"));
+    if (Array.isArray(pairs)) for (let i = 0; i + 1 < pairs.length; i += 2) out.embeddedFiles.push(textString(r.get(pairs[i])) ?? "");
+    const kids = r.get(d.get("Kids"));
+    if (Array.isArray(kids)) for (const k of kids) walk(k, depth + 1);
+  };
+  if (tree !== null) walk(tree, 0);
+  return out;
+}
+
 /** Opens a PDF file's bytes; throws when it can't be read. */
 export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
   const r = new Reader(bytes);
   const root = await r.open();
+  const info = await docInfo(r, root);
   let pages = root ? listPages(r, root) : [];
   // a page tree that can't be followed (or no catalogue at all) falls back to the page objects a scan finds
   if (pages.length === 0) pages = scanPages(r);
@@ -3132,6 +3507,9 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
   const oc = root ? optionalContent(r, root) : NO_CONTENT;
   return {
     pages: pages.length,
+    info,
+    catalogue: catalogueOf(r, root),
+    encryption: r.encryption,
     page: async (n) => {
       const p = pages[n];
       if (!p) throw new Error(`no page ${n + 1}`);
@@ -3197,7 +3575,14 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
       const ends = paths.filter((q) => q.stroke && (q.cap !== 0 || q.join !== 0 || q.miter !== 10)).length;
       if (ends > 0) notes.push(`${ends} line${ends === 1 ? " has" : "s have"} a cap, join or mitre limit other than the default, which Rodeo's lines do not keep, so ${ends === 1 ? "it comes" : "they come"} in with the default ends.`);
       if (painter.flatGradients > 0) notes.push(`${painter.flatGradients} gradient${painter.flatGradients === 1 ? " is" : "s are"} drawn as the middle colour of the gradient.`);
-      return { width, height, paths, texts, pictures, skipped: painter.skipped, layers, notes };
+      // the print boxes and the transparency group are data: they are read, and not drawn
+      const printBoxes = { bleed: boxOf(r, p.dict.get("BleedBox")), trim: boxOf(r, p.dict.get("TrimBox")), art: boxOf(r, p.dict.get("ArtBox")) };
+      const grp = r.get(p.dict.get("Group"));
+      const group: PdfGroup | null =
+        isDict(grp) && nameOf(r.get(grp.get("S"))) === "Transparency"
+          ? { colorSpace: nameOf(r.get(grp.get("CS"))), isolated: r.get(grp.get("I")) === true, knockout: r.get(grp.get("K")) === true }
+          : null;
+      return { width, height, printBoxes, group, paths, texts, pictures, skipped: painter.skipped, layers, notes };
     },
   };
 }

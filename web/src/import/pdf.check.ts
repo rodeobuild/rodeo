@@ -6,8 +6,8 @@
 // untouched at its dictionary's size, and its soft mask comes back as an alpha plane; a rectangular
 // clip that crosses a JPEG keeps it whole and names the pixels the clip keeps (the app cuts it). A mirrored
 // raw picture has its rows and columns turned to match; a mirrored JPEG is left out. A turned
-// picture, CMYK, JPEG 2000, a stencil mask, an inline picture and one of more than 268 million pixels
-// are counted and not read. A picture in a Form XObject takes the form's matrix, indexed, gray and
+// picture, CMYK, JPEG 2000 and a stencil mask are counted and not read, and so is a picture of more than
+// 268 million pixels. An inline picture (BI ... ID ... EI) is read like a picture XObject. A picture in a Form XObject takes the form's matrix, indexed, gray and
 // 1-bit samples come out as RGB, and paths still come through beside the pictures.
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -244,7 +244,15 @@ const FLATE = "/Filter /FlateDecode";
   // an inline picture: its 2 by 2 gray samples between ID and EI
   const inline = Buffer.concat([enc("q 20 0 0 10 0 0 cm BI /W 2 /H 2 /BPC 8 /CS /G ID "), Uint8Array.of(0x80, 0x40, 0x20, 0x10), enc(" EI Q")]);
   const page = await firstPage(onePage(inline, ""));
-  check(page.pictures.length === 0 && page.skipped["inline pictures"] === 1, "an inline picture is left out and counted");
+  const png = await pngOf(page.pictures[0]);
+  check(page.pictures.length === 1 && boxIs(page.pictures[0], 0, 0, 20, 10) && !!png && png.ok && png.px[0] === 0x80 && png.px[3] === 0x40, `an inline picture is read as a picture in the box its matrix gives (${boxOf(page.pictures[0])})`);
+  // the same picture ASCII-hex filtered (/F /AHx, the full names /Filter /ASCIIHexDecode and /ColorSpace /DeviceGray too) and a stencil mask (/IM true), which is counted
+  const hexPic = Buffer.concat([enc("q 20 0 0 10 0 0 cm BI /W 2 /H 2 /BPC 8 /CS /G /F /AHx ID 80 40 20 10> EI Q")]);
+  const hexPage = await firstPage(onePage(hexPic, ""));
+  check(hexPage.pictures.length === 1, `an inline picture with an ASCII-hex filter is read (${hexPage.pictures.length} pictures)`);
+  const stencil = Buffer.concat([enc("q 20 0 0 10 0 0 cm BI /W 8 /H 2 /IM true ID "), Uint8Array.of(0xaa, 0x55), enc(" EI Q")]);
+  const stPage = await firstPage(onePage(stencil, ""));
+  check(stPage.pictures.length === 0 && stPage.skipped["pictures in other formats"] === 1, `an inline stencil mask is counted as another format (${JSON.stringify(stPage.skipped)})`);
 }
 
 {
@@ -1139,6 +1147,74 @@ function updatedPdf(deleted: boolean): Uint8Array {
 }
 
 {
+  // a free text note and a widget in its On state are drawn; the widget's Off appearance, a pop-up and
+  // annotations with no appearance are not, and the latter are counted by subtype
+  const page = await firstPage(
+    doc({
+      page: "/MediaBox [0 0 200 100] /Annots [5 0 R 6 0 R 10 0 R 11 0 R 12 0 R]",
+      content: "",
+      extra: [
+        "<< /Type /Annot /Subtype /FreeText /Rect [10 10 60 40] /AP << /N 7 0 R >> >>",
+        "<< /Type /Annot /Subtype /Widget /Rect [70 10 120 40] /AS /On /AP << /N << /On 8 0 R /Off 9 0 R >> >> >>",
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 50 30]", enc("0 0 m 50 30 l S")),
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 50 30]", enc("0 30 m 50 0 l S")),
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 50 30]", enc("0 0 m 1 1 l S")),
+        "<< /Type /Annot /Subtype /Popup /Rect [130 10 190 40] /AP << /N 13 0 R >> >>",
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 5 5] >>",
+        "<< /Type /Annot /Subtype /Widget /Rect [0 0 5 5] /AP << /N << /On 8 0 R >> >> >>",
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 50 30]", enc("0 0 m 50 30 l S")),
+      ],
+    }),
+  );
+  const x = page.paths[1]?.subpaths[0].points[0].x ?? -1;
+  check(page.paths.length === 2 && near(x, 70), `a free text and the On state of a widget are drawn; Off, a pop-up are not (${page.paths.length} paths, widget x ${x})`);
+  check(page.skipped["annotations with no appearance: Link"] === 1 && page.skipped["annotations with no appearance: Widget"] === 1, `annotations with no appearance are counted by subtype (${JSON.stringify(page.skipped)})`);
+}
+
+{
+  // the document information (/Info, UTF-16 and Latin-1 text strings), the XMP title (its first language, the
+  // entities undone), the print boxes and the page group are read as data, and not drawn
+  const bodies = [
+    "<< /Type /Catalog /Pages 2 0 R /Metadata 6 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /CropBox [10 10 190 90] /BleedBox [5 5 195 95] /TrimBox [10 10 190 90] /ArtBox [20 20 180 80] /Contents 4 0 R /Resources << >> /Group << /S /Transparency /CS /DeviceRGB /I true >> >>",
+    stream("", enc("0 0 1 rg 10 10 50 40 re f")),
+    "<< /Title <FEFF00430061006600E9> /Author (Rodeo \\(test\\)) /Producer (Rodeo) /CreationDate (D:20261207) >>",
+    stream("/Type /Metadata /Subtype /XML", enc('<x:xmpmeta><dc:title><rdf:Alt><rdf:li xml:lang="x-default">Plan &amp; &#x41;</rdf:li><rdf:li xml:lang="fr">Plan</rdf:li></rdf:Alt></dc:title></x:xmpmeta>')),
+  ];
+  const parts: Uint8Array[] = [enc("%PDF-1.7\n")];
+  bodies.forEach((body, i) => parts.push(enc(`${i + 1} 0 obj\n`), typeof body === "string" ? enc(body) : body, enc("\nendobj\n")));
+  parts.push(enc("trailer\n<< /Size 7 /Root 1 0 R /Info 5 0 R >>\n%%EOF\n"));
+  const f = await openPdf(Buffer.concat(parts));
+  const page = await f.page(0);
+  check(f.info.title === "Caf\u00e9" && f.info.author === "Rodeo (test)" && f.info.producer === "Rodeo" && f.info.keywords === null, `the /Info title (UTF-16), author and producer are read (${JSON.stringify(f.info)})`);
+  check(f.info.creationDate === "D:20261207" && f.info.xmpTitle === "Plan & A", `the XMP dc:title is read from its first language, entities undone (${f.info.xmpTitle})`);
+  check(!!page.printBoxes && page.printBoxes.bleed?.x0 === 5 && page.printBoxes.trim?.x1 === 190 && page.printBoxes.art?.y1 === 80, `the bleed, trim and art boxes are read in user space (${JSON.stringify(page.printBoxes)})`);
+  check(page.width === 180 && page.paths.length === 1, `the print boxes do not change the page drawn, which is the crop box (${page.width} wide)`);
+  check(page.group?.isolated === true && page.group?.knockout === false && page.group?.colorSpace === "DeviceRGB", `the page group is read as data (${JSON.stringify(page.group)})`);
+}
+
+{
+  // the catalogue's outline count, page labels and embedded file names are read as data; the page is drawn as before
+  const f = await openPdf(
+    doc({
+      catalog: "<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R /PageLabels 6 0 R /Names 7 0 R >>",
+      content: "0 0 m 10 10 l S",
+      extra: ["<< /Type /Outlines /Count -3 >>", "<< /Nums [] >>", "<< /EmbeddedFiles << /Names [(a.txt) 8 0 R] >> >>", "<< /Type /Filespec /F (a.txt) >>"],
+    }),
+  );
+  check(f.catalogue.outlines === 3 && f.catalogue.pageLabels && f.catalogue.embeddedFiles.join("|") === "a.txt", `the outline count, page labels and embedded file names are read (${JSON.stringify(f.catalogue)})`);
+  const page = await f.page(0);
+  check(page.paths.length === 1, "the drawing is not changed by the catalogue entries");
+}
+
+{
+  // compatibility operators (BX, EX) and unknown ones draw nothing and do not stop the page
+  const page = await firstPage(onePage("BX 1 2 foo EX 0 0 m 10 10 l S", ""));
+  check(page.paths.length === 1, `compatibility and unknown operators are skipped, the line after them is drawn (${page.paths.length} paths)`);
+}
+
+{
   // a ToUnicode entry that names a noncharacter (U+FFFF) is a placeholder: that glyph has no text, and a run of only such glyphs is unreadable
   const toUnicode = enc("/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 2 beginbfchar <0001> <FFFF> <0002> <0041> endbfchar endcmap end end");
   const build = (content: string): Uint8Array =>
@@ -1244,7 +1320,9 @@ if (samples) {
     try {
       const file = await openPdf(bytes);
       const page = await file.page(0);
-      console.log(`row ${name} v${version} pages ${file.pages} paths ${page.paths.length} texts ${page.texts.length} pictures ${page.pictures.length} layers ${JSON.stringify(page.layers)} notes ${page.notes.length} skipped ${JSON.stringify(page.skipped)}`);
+      const enc = file.encryption ? `encrypted ${file.encryption.handler} restricted ${JSON.stringify(file.encryption.restricted)}` : "plain";
+      const info = `title ${JSON.stringify(file.info.title)} xmp ${JSON.stringify(file.info.xmpTitle)} boxes ${JSON.stringify(page.printBoxes ?? null)} group ${JSON.stringify(page.group ?? null)}`;
+      console.log(`row ${name} v${version} ${enc} ${info} pages ${file.pages} paths ${page.paths.length} texts ${page.texts.length} pictures ${page.pictures.length} layers ${JSON.stringify(page.layers)} notes ${page.notes.length} skipped ${JSON.stringify(page.skipped)}`);
     } catch (err) {
       console.log(`row ${name} v${version} refused: ${err instanceof Error ? err.message : String(err)}`);
     }
