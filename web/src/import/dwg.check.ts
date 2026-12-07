@@ -2,7 +2,7 @@
 //   npx tsx src/import/dwg.check.ts
 // Small R2000 and R2004 drawings are built here bit by bit (two layers, a line, a text, a block with
 // a circle and a turned, scaled insert of it, an invisible line and a paper space line) and read
-// back. The releases before R13 that Rodeo reads are checked in dwgOld.check.ts; AC1002 and files
+// back. The releases before R13 that Rodeo reads are checked in dwgOld.check.ts; AC1.40 and files
 // after AutoCAD 2018 fail with a message saying what to do, and files that are not DWG fail too. The parts of the DXF walker that DWG files lean on are checked through parseDxf: invisible
 // entities, arcs so shallow they are drawn as their chord, arc dimensions, tables, multileaders, external references, and splines kept only as fit points against the control points
 // AutoCAD worked out for them; and the 3D faces, polyface and polygon meshes, MESH objects and inserts
@@ -620,8 +620,8 @@ for (const [label, bytes, release] of [
 // ---- files it does not read --------------------------------------------------------------
 
 const old = new Uint8Array(64);
-old.set(ascii("AC1002"));
-check(throwsWith(() => parseDwg(old), "save it as DXF"), "an AutoCAD 2.5 file (AC1002) is refused and asks for a DXF or a newer DWG");
+old.set(ascii("AC1.40"));
+check(throwsWith(() => parseDwg(old), "save it as DXF"), "an AutoCAD 1.4 file (AC1.40) is refused and asks for a DXF or a newer DWG");
 check(throwsWith(() => parseDwg(ascii("0\nSECTION\n2\nHEADER\n")), "not an AutoCAD DWG"), "a DXF file is not taken for a DWG");
 check(!isDwg(ascii("0\nSECTION")), "isDwg says no to text");
 const cut = r2000(objects(1015)).subarray(0, 0x30);
@@ -2029,7 +2029,7 @@ if (samples) {
     }
     // the releases before R13 are compared with their DXF twins (in the dxf folder too) by dwgOld.check.ts, which
     // reads each object and its block and needs no DIMENSION: a DXF walker draws a dimension's anonymous block, which the DWG skips
-    if (/^AC100[469]\//.test(name)) {
+    if (/^(AC100[469]|AC1003|AC2\.10)\//.test(name)) {
       console.log(`info  ${name}: compared with its DXF twin in dwgOld.check.ts`);
       continue;
     }

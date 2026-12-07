@@ -19,7 +19,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 |---|:-:|---|---|
 | [Rodeo file (.rodeo)](#rodeo-file-rodeo-rodeo) | 1 | 1 ✅ | 1 ✅ |
 | [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 6 🟡❔ | 4 🟡❔ |
-| [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 3 🟡❔ | ⬜ |
+| [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 6 🟡❔ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 1 🟡❔ | ⬜ |
 | [Archicad](#archicad-pln-pla-tpl) | 22 | 4 ✅ 9 🟡❔ | ⬜ |
 | [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
@@ -133,9 +133,9 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 | AutoCAD 1.2 | AC1.2 | 1983 | ⬜ | ⬜ |  |  |
 | AutoCAD 1.4 | AC1.40 | 1983 | ⬜ | ⬜ |  |  |
 | AutoCAD 2.0 | AC1.50 | 1984 | ⬜ | ⬜ |  |  |
-| AutoCAD 2.10 | AC2.10 | 1985 | ⬜ | ⬜ |  |  |
-| AutoCAD 2.5 | AC1002 | 1986 | ⬜ | ⬜ |  |  |
-| AutoCAD 2.6 | AC1003 | 1987 | ⬜ | ⬜ |  |  |
+| AutoCAD 2.10 | AC2.10 | 1985 | 🟡 | ⬜ |  | matches its DXF twins; REPEAT arrays not expanded, and the 130-byte text style's font not checked |
+| AutoCAD 2.5 | AC1002 | 1986 | 🟡 | ⬜ |  | read as 2.6 is; no public file seen, so only a file built in the check |
+| AutoCAD 2.6 | AC1003 | 1987 | 🟡 | ⬜ |  | matches its DXF twin; dimensions other than aligned are not read |
 | AutoCAD Release 9 | AC1004 | 1987 | 🟡 | ⬜ |  | a polyline held in a JUMP record and dimensions' blocks are not read; text styles not read |
 | AutoCAD Release 10 | AC1006 | 1988 | 🟡 | ⬜ |  | a polyline held in a JUMP record and dimensions' blocks are not read; text styles not read |
 | AutoCAD Release 11 and 12 | AC1009 | 1990 | 🟡 | ⬜ |  | matches its DXF twin object for object; dimensions' blocks and text styles not read |

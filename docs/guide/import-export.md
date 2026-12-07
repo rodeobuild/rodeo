@@ -76,7 +76,7 @@ Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) com
 
 ### DWG files
 
-**File › Open** (or dropping a `.dwg` on the start screen) opens an AutoCAD DWG file as a new drawing, and **File › Import › Import DWG…** (or dropping one on the window) brings one into the drawing you have open. It reads every release from R13 to the 2018 format AutoCAD still saves, and the older Release 9, 10, 11 and 12 drawings, with no need to save it as DXF first. A drawing from before Release 9 is refused with what to do.
+**File › Open** (or dropping a `.dwg` on the start screen) opens an AutoCAD DWG file as a new drawing, and **File › Import › Import DWG…** (or dropping one on the window) brings one into the drawing you have open. It reads every release from R13 to the 2018 format AutoCAD still saves, and the older AutoCAD 2.10, 2.5, 2.6 and Release 9, 10, 11 and 12 drawings, with no need to save it as DXF first. A drawing from before AutoCAD 2.10 is refused with what to do. In a 2.10 drawing, a REPEAT array comes in as its first item.
 
 - Lines, arcs, circles, ellipses, polylines, splines, points, text, blocks (dynamic blocks too), dimensions, leaders, multileaders, tables and hatches come in at the drawing's own size, each DWG layer becoming a class.
 - Rays and construction lines come in drawn across the drawing, multilines as their lines, tolerance frames as a box with their text, and the graphics a custom object keeps for programs that don't know it (proxy graphics) as lines, circles, texts, filled areas and 3D faces.

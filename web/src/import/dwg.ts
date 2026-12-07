@@ -51,13 +51,7 @@ const OLDER: Readonly<Record<string, string>> = {
   "AC1.2": "1.2",
   "AC1.40": "1.4",
   "AC1.50": "2.0",
-  "AC2.10": "2.10",
   AC1001: "2.2",
-  AC1002: "2.5",
-  AC1003: "2.6",
-  AC1004: "R9",
-  AC1006: "R10",
-  AC1009: "R11/R12",
 };
 
 /** Text encodings by the drawing's code page number, for the text of files before 2007. */
@@ -254,7 +248,7 @@ export function dwgSource(bytes: Uint8Array): XrefSource {
   return { entities: parts.model, blocks: parts.blocks, tables: parts.tables, insunits: header.insunits, xrefs: parts.xrefs };
 }
 
-/** The version code of a pre-R13 file that dwgOld.ts reads (AC1004, AC1006, AC1009), else null. */
+/** The version code of a pre-R13 file that dwgOld.ts reads (AC2.10, AC1002, AC1003, AC1004, AC1006, AC1009), else null. */
 function oldCodeOf(bytes: Uint8Array): string | null {
   const code = String.fromCharCode(...bytes.subarray(0, 6));
   return OLD_RELEASES[code] ? code : null;
@@ -298,8 +292,8 @@ interface Sections {
 
 function fileOf(bytes: Uint8Array, code: string): DwgFile {
   if (OLDER[code]) {
-    // the R9 to R11/R12 files go to dwgOld.ts; the releases before R9 have a layout Rodeo does not read yet
-    throw new Error(`it is an AutoCAD ${OLDER[code]} drawing (${code}); Rodeo reads DWG files from R9 to 2018, not this early, so save it as DXF or as a newer DWG`);
+    // the 2.10 to R11/R12 files go to dwgOld.ts; the releases before 2.10 have a layout Rodeo does not read yet
+    throw new Error(`it is an AutoCAD ${OLDER[code]} drawing (${code}); Rodeo reads DWG files from AutoCAD 2.10 to 2018, not this early, so save it as DXF or as a newer DWG`);
   }
   const m = /^AC(\d{4})$/.exec(code);
   if (!m || Number(m[1]) < 1012) throw new Error("it is not an AutoCAD DWG drawing");

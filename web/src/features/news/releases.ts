@@ -25,7 +25,7 @@ export const RELEASES: readonly Release[] = [
     "2026-12-06T12:18:00Z",
     "more-formats-open",
     "Many more kinds of file open",
-    `Rodeo now opens MicroStation, SVG, HPGL plot files, LAS and E57 point clouds, VRML and X3D, AMF, LandXML, CityGML, gbXML, GeoJSON and KML files, AutoCAD drawings back to Release 9, and reads much more of the formats it already knew.
+    `Rodeo now opens MicroStation, SVG, HPGL plot files, LAS and E57 point clouds, VRML and X3D, AMF, LandXML, CityGML, gbXML, GeoJSON and KML files, AutoCAD drawings back to AutoCAD 2.10 (1985), and reads much more of the formats it already knew.
 - MicroStation DGN files open and import with their lines, shapes, arcs and text: V7 files, and V8 files (MicroStation 2004 on, V8i and CONNECT) with their named levels.
 - AutoCAD Release 9, 10, 11 and 12 DWG files open, as well as R13 to 2018, with their closed polylines and aligned dimensions' points; binary DXF files open too, and DXF and DWG text keeps its TrueType font. Things drawn on a tilted plane sit where AutoCAD shows them in plan.
 - Rays, construction lines, multilines, tolerance frames and custom objects' proxy graphics (with their own colours, layers, line types and text) come in from DXF and DWG; a DXF's images come in as pictures, cropped to their clips, when dropped with their picture files, and wipeouts and clipped images sit where AutoCAD shows them.
@@ -92,6 +92,7 @@ export const RELEASES: readonly Release[] = [
 - ACIS files (.sat and .sab) open on their own, each body meshed and coloured as the file colours it: File > Import > Import ACIS…, File > Open or a drop.
 - EMF+ metafiles (from Office and GDI+ programs) bring their text, curves, PNG and JPEG pictures and clips, and a metafile whose plain records draw nothing is drawn from its EMF+ records. Export EMF writes JPEG pictures and turned pictures.
 - IFC files bring their textures, and Export IFC 4 and 4.3 writes them; a space's boundaries in Object Info are counted by kind with their areas, and a file of types placed nowhere shows each type.
+- AutoCAD 2.10, 2.5 and 2.6 DWG files from the 1980s open, as Release 9 to 12 ones do.
 - CityJSON city models (1.0, 1.1 and 2.0, and CityJSONSeq) open, with each object's attributes in Object Info, and CityGML windows and doors are cut from their walls.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.

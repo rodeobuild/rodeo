@@ -1,5 +1,6 @@
-// DWG import for the releases before R13: AutoCAD Release 9 (AC1004), Release 10 (AC1006) and
-// Release 11 and 12 (AC1009). parseDwgOld reads the drawing into the same DXF-style entries that
+// DWG import for the releases before R13: AutoCAD 2.10 (AC2.10), 2.5 (AC1002) and 2.6 (AC1003), Release 9
+// (AC1004), Release 10 (AC1006) and Release 11 and 12 (AC1009). AutoCAD 1.4 (AC1.40) is not read yet: its
+// records have no size and the walk cannot pass a type it does not know (see docs/formats/dwg.md). parseDwgOld reads the drawing into the same DXF-style entries that
 // parseDwg builds for the later releases, so drawingOf walks them the same way. The layout follows
 // LibreDWG's decode_r11.c and dwg.spec for these releases, and was checked against the public
 // samples of each one and their DXF twins (dwgOld.check.ts). The header holds the entity addresses
@@ -12,10 +13,14 @@ import { aciColor, drawingOf, type Block, type DxfLayer, type DxfLineType, type 
 import type { DwgDrawing } from "./dwg.ts";
 
 /** The releases this reader takes, by version code, with their names. */
-export const OLD_RELEASES: Readonly<Record<string, string>> = { AC1004: "R9", AC1006: "R10", AC1009: "R11/R12" };
+export const OLD_RELEASES: Readonly<Record<string, string>> = { "AC2.10": "R2.10", AC1002: "R2.5", AC1003: "R2.6", AC1004: "R9", AC1006: "R10", AC1009: "R11/R12" };
 
-/** The layout generation of each version code: 9, 10 or 11 (R11 and R12). Later generations differ in the table records and LINE, POINT and 3DFACE. */
-const GENERATION: Readonly<Record<string, number>> = { AC1004: 9, AC1006: 10, AC1009: 11 };
+/**
+ * The layout generation of each version code: 9, 10 or 11 (R11 and R12). Later generations differ in the table records and LINE, POINT and 3DFACE.
+ * R2.10, R2.5 and R2.6 use the R9 entity records: the same type, flag, size, layer and option fields and the same point layouts
+ * (checked against the DXF twins of AC2.10 and AC1003). Their table records are a few bytes longer, which the table locators' sizes already allow for.
+ */
+const GENERATION: Readonly<Record<string, number>> = { "AC2.10": 9, AC1002: 9, AC1003: 9, AC1004: 9, AC1006: 10, AC1009: 11 };
 
 /** The object type names before R13, by number (LibreDWG's Dwg_Object_Type_r11). */
 const TYPE_NAMES: Readonly<Record<number, string>> = {
@@ -175,7 +180,7 @@ interface Ctx {
   readonly unreadable: Record<string, number>;
 }
 
-/** Reads a pre-R13 drawing (AC1004, AC1006 or AC1009) into its parts. Throws when the header or the tables cannot be read. */
+/** Reads a pre-R13 drawing (AC2.10, AC1002, AC1003, AC1004, AC1006 or AC1009) into its parts. Throws when the header or the tables cannot be read. */
 export function readOldDwg(bytes: Uint8Array, code: string): OldParts {
   const gen = GENERATION[code];
   if (!gen) throw new Error(`it is an AutoCAD ${code} drawing, which Rodeo does not read`);
@@ -204,6 +209,9 @@ export function readOldDwg(bytes: Uint8Array, code: string): OldParts {
   const r11 = gen === 11 ? 2 : 0;
 
   // BLOCK records: the name, and the offset of the block's BLOCK entity from the blocks section (with 0x40000000)
+  // a BLOCK's offset in the blocks section is marked with 0x40000000 from R2.5 on (LibreDWG's rule: dat->version > R_2_22);
+  // AC2.10 (R2.10) keeps the plain offset, as its BLOCK records of the public sample show (0 and 0x48)
+  const blockPrefix = code === "AC2.10" ? 0 : 0x40000000;
   const blockNames: string[] = [];
   const blockOffsets: number[] = [];
   for (let i = 0; i < blockTable.number; i++) {
@@ -276,7 +284,7 @@ export function readOldDwg(bytes: Uint8Array, code: string): OldParts {
   const blockEntries = new Map<number, Entry[]>();
   const bases = new Map<number, Pt>();
   readBlocks(ctx, blocksStart, blocksEnd, (at) => {
-    const key = (((at - blocksStart) | 0x40000000) >>> 0) as number;
+    const key = (((at - blocksStart) | blockPrefix) >>> 0) as number;
     return blockOffsets.findIndex((o) => o >>> 0 === key);
   }, blockEntries, bases);
 
