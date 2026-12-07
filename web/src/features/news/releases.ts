@@ -191,6 +191,7 @@ export const RELEASES: readonly Release[] = [
 - IFC files whose header names a draft of IFC 4 (IFC4RC4) open as IFC 4, where they were refused, and other IFC schemas Rodeo can't read are named when refused.
 - Converting a PDF, EMF or WMF page brings its pictures, where they were left out, and its exact colours, dashed lines, bold and italic texts and see-through objects, as the editor places them.
 - JPEG 2000 pictures in PDFs come in, where they were left out: plain codestreams and JP2 files, with their own transparency and palettes.
+- A Rhino file whose objects name their own line types no longer stops partway with an internal error, and SketchUp models that nest one component in itself many levels deep open in seconds, where they failed after a minute.
 - Vectorworks 2018 and 2019 files bring the data attached to objects: record fields and plug-in objects' settings.
 - MicroStation V7 B-spline surfaces trimmed by boundaries come in cut to their trim loops, where they were left out.
 - DXF and DWG PDF underlays are drawn in place when the PDF comes with the drawing: the page at its place, scale and angle, cut to its clip and faded by its fade.

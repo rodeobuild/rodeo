@@ -2122,15 +2122,21 @@ function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number,
 function linetypeOf(s: Scan, attrs: ObjectAttributes): RhinoLinetype | undefined {
   if (!s.linetypes.length) return undefined;
   // a by-layer object takes its layer's linetype, read with the layer rows (asking rhino3dm per object crashed the wasm on a
-  // file with a light in it); an object's own or its parent's linetype is asked of the table, which the file's tables are
-  // left to free (its delete takes an id)
+  // file with a light in it); an object's own or its parent's linetype is asked of the table. The Linetype it returns is
+  // not freed: deleting it breaks the table's later lookups (on the public joint_polyline_lap.3dm the lookups after the
+  // first deletion return nothing, then trap in the wasm), and it is only a small copy the file's close takes with it.
+  // A lookup that traps is read as a continuous line, so one object doesn't lose the file.
   let index = -1;
   if (attrs.linetypeSource === s.rhino.ObjectLinetypeSource.LinetypeFromLayer) {
     index = s.layers[attrs.layerIndex]?.linetype ?? -1;
   } else {
-    const lt = s.file.linetypes().fromAttributes(attrs);
-    index = lt ? lt.index : -1;
-    free(lt);
+    try {
+      const lt = s.file.linetypes().fromAttributes(attrs);
+      index = lt ? lt.index : -1;
+    } catch {
+      log(s, "linetype not read (rhino3dm stopped on its lookup)");
+      return undefined;
+    }
   }
   const found = s.linetypes.find((x) => x.index === index);
   return found && found.segments.some((seg) => !seg.line) ? found : undefined;

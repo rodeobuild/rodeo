@@ -8128,11 +8128,18 @@ export class Session implements EditSession {
     const polyHead = this.poly3dHead();
     const names = new Map(this.doc.names);
     const taken = new Set([...names.values(), ...this.doc.layerRecs.map((l) => this.doc.layerName(l))]);
-    // a name's index, the first free of `name`, "name 2"…; 0 for none
+    // a name's index, the first free of `name`, "name 2"…; 0 for none. Each name remembers where its numbers stopped:
+    // no name is freed here, so the numbers below it are all taken (a model naming one thing thousands of times
+    // tried "name 2", "name 3"… from the start each time, hundreds of millions of tries)
+    const nextNumber = new Map<string, number>();
     const nameOf = (name: string): number => {
       if (!name) return 0;
       let free = name;
-      for (let n = 2; taken.has(free); n++) free = `${name} ${n}`;
+      if (taken.has(free)) {
+        let n = nextNumber.get(name) ?? 2;
+        while (taken.has((free = `${name} ${n}`))) n++;
+        nextNumber.set(name, n + 1);
+      }
       taken.add(free);
       const index = this.freshName();
       names.set(index, free);

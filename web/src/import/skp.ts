@@ -43,6 +43,13 @@ const UNTAGGED = "Layer0";
 const MAX_DEPTH = 64;
 /** most levels of components placed as symbols in one another (Rodeo draws symbols 9 deep in plan) */
 const MAX_NESTING = 8;
+/**
+ * most copies of components nested deeper than symbols can be drawn, placed as groups, in one file. Each copy is a group
+ * of its own with its contents, and a component placed twice at each of many levels (openskp's vff_doubling_chain.skp,
+ * 22 levels of two placements) makes 2^15 copies, which names more things than a document's name table holds and takes
+ * a minute to name. 4,096 is far more than a real model nests, and the copies past it are counted, not drawn.
+ */
+const MAX_DEEP_COPIES = 4096;
 /** the tag guides come in on */
 const GUIDES = "Guides";
 /** most points in a line (a 3D polygon counts its vertices in 16 bits) */
@@ -69,6 +76,17 @@ interface Geometry {
   arcs: { arc: ArcCurve; lines: number[][] }[];
 }
 
+/**
+ * openskp's reason for a file it can't read, in words for the person who opened it. The two reasons seen so far in public
+ * files are said as what is wrong: a component list openskp can't find in a classic file (the file is damaged, or from a
+ * layout that openskp 1.8 doesn't read yet, such as SketchUp 2021's Live Components); the rest keep openskp's wording
+ * without its prefix.
+ */
+export function readReason(why: string): string {
+  if (/implausible definition count/.test(why)) return "Rodeo can't find its list of components: the file is damaged, or it uses a layout Rodeo doesn't read yet";
+  return why.replace(/^legacy \.skp parse failed: /, "");
+}
+
 /** A SketchUp file: its components as symbols, placed, and the rest as groups and meshes. */
 export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation } {
   let model: SkpModel;
@@ -76,7 +94,7 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
     model = readModel(bytes.slice().buffer);
   } catch (err) {
     const why = String(err instanceof Error ? err.message : err).replace(/\s*\|.*$/s, "");
-    throw new Error(/bad header|magic/i.test(why) ? "it isn't a SketchUp file" : `its SketchUp data couldn't be read (${why})`);
+    throw new Error(/bad header|magic/i.test(why) ? "it isn't a SketchUp file" : `its SketchUp data couldn't be read (${readReason(why)})`);
   }
   const hiddenTags = new Set(model.layers.filter((l) => l.hidden).map((l) => l.name));
   const geometry = new Map<Definition, Geometry>();
@@ -161,6 +179,8 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
   // inside a symbol's content: a flat arc stays lines there, and texts are left to its instances (textsOf), since a
   // symbol holding a 2D object shows only its 2D objects in Top/Plan, which would hide the component's faces there
   let inSymbol = 0;
+  // deeply nested component copies placed as groups so far (MAX_DEEP_COPIES)
+  let deepCopies = 0;
 
   // each node's parts, by tag and material
   const partsOf = new Map<MeshTreeNode, Map<string, MeshPart>>();
@@ -343,6 +363,12 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
       const at = compose(m, affine(inst.matrix));
       const onTag = own || tag;
       if (child.isGroup || child.isImage || levelsOf(child) >= MAX_NESTING) {
+        // a component nested deeper than symbols are drawn is copied as a group each time it is placed: past the cap, its
+        // copies are left out and counted (a group or an image is always drawn, as the file has it)
+        if (!child.isGroup && !child.isImage && deepCopies++ >= MAX_DEEP_COPIES) {
+          skip("deeply nested copy not placed (over 4,096)");
+          continue;
+        }
         // a group, an image, or a component nested deeper than symbols are drawn: its contents, placed, in a group
         const group: MeshTreeGroup = { name: inst.name || (child.isImage ? child.name || "Image" : ""), parts: [], groups: [], instances: [], ...(onTag ? { tag: onTag } : {}) };
         fill(group, child, at, onTag, paint, depth + 1, quiet, child.isImage ? IMAGE_LIFT : 0);

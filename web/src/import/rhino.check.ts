@@ -1573,6 +1573,11 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
     // V8's selective clipping file has three point clouds of 92 points each, and three raised points; none are hidden
     const v8 = parse3dm(new Uint8Array(fs.readFileSync(`${dir}/V8/v8_selective_clipping.3dm`)), rhino);
     check(pointsIn(v8.tree!.top).length === 3 * 92 + 3 && skipped(v8, "point cloud") === 0, "V8 selective clipping: its three point clouds (92 points each) and three points all come in");
+    // joint_polyline_lap (openNURBS-style file from a public GitHub repository, MIT): its object linetype lookups used to trap
+    // rhino3dm after the first deletion of a looked-up linetype, and the file failed to read. Now it reads, with the six
+    // linetypes, and every object's lookup is answered (the "linetype not read" log line counts the ones that trapped).
+    const jpl = parse3dm(new Uint8Array(fs.readFileSync(`${dir}/github-osi/60_gramaziokohler__joint_polyline_lap.3dm`)), rhino);
+    check((jpl.linetypes ?? []).length === 6 && (jpl.shapes ?? []).length + (jpl.tree?.top.shapes ?? []).length > 0 && !(jpl.logged ?? {})["linetype not read (rhino3dm stopped on its lookup)"], "joint_polyline_lap: reads with its six linetypes and no object linetype lookup trapping");
   }
 }
 

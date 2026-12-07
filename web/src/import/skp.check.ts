@@ -23,7 +23,7 @@ import { buildScene, create, createVff, type Matrix3x3 } from "openskp";
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx, type MeshNode } from "../core/index.ts";
 import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode } from "./mesh.ts";
-import { parseSkp } from "./skp.ts";
+import { parseSkp, readReason } from "./skp.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -618,6 +618,39 @@ for (const [bytes, what] of [
   check(message === "it isn't a SketchUp file", `${what} refused as not SketchUp (${message})`);
 }
 
+// ---- deeply nested copies, and the refusal's wording ----------------------------------------------
+
+{
+  // a doubling chain as openskp's vff_doubling_chain.skp has it: 22 levels, each component holding two placements of the one
+  // below it, every placement named. Expanded as groups, that is 2^15 named copies, past the name table's room (65,535 names
+  // in all); the reader places 4,096 of them and counts the rest, so the file reads, and what it draws is the first branch
+  const t = create();
+  let below = t.addComponentDefinition("Chain_0", (d) => d.addFace([[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]]));
+  for (let i = 1; i <= 22; i++) {
+    const under = below;
+    below = t.addComponentDefinition(`Chain_${i}`, (d) => {
+      d.addInstance(under, { name: `inst_${i}_0`, translation: [0, 0, 0] });
+      d.addInstance(under, { name: `inst_${i}_1`, translation: [10, 0, 0] });
+    });
+  }
+  t.addInstance(below, { name: "root_0", translation: [0, 0, 0] });
+  t.addInstance(below, { name: "root_1", translation: [100, 0, 0] });
+  const chain = parseSkp(t.toBytes());
+  const groups = (n: MeshTreeNode): number => n.groups.reduce((k, g) => k + 1 + groups(g), 0);
+  const named = (n: MeshTreeNode): number => n.groups.reduce((k, g) => k + (g.name ? 1 : 0) + named(g), n.instances.filter((i) => i.name).length);
+  const placed = groups(chain.tree!.top);
+  check(placed > 0 && placed <= 4096, `a doubling chain of 22 levels reads, with no more than 4,096 deeply nested copies placed (${placed})`);
+  check((chain.skipped["deeply nested copy not placed (over 4,096)"] ?? 0) > 0, `the copies past the limit are counted as left out (${chain.skipped["deeply nested copy not placed (over 4,096)"]})`);
+  check(named(chain.tree!.top) < 65536, `and they name fewer than 65,536 things (${named(chain.tree!.top)})`);
+}
+
+{
+  // openskp's own refusal words for a file whose component list it can't find, in words for the person who opened it
+  const said = readReason("legacy .skp parse failed: implausible definition count");
+  check(/damaged/.test(said) && !/legacy|implausible|definition/.test(said), `a file whose component list openskp can't find is refused in plain words (${said})`);
+  check(readReason("some other reason") === "some other reason", "any other reason keeps openskp's wording");
+}
+
 // ---- SketchUp's own files ------------------------------------------------------------------
 
 /** the .skp files under a folder, its subfolders too, as paths relative to it */
@@ -649,7 +682,9 @@ if (dir) {
       `     ${name} ${version}: ${model.tree?.symbols.length ?? 0} symbols; ${own} faces placed in ${new Set(all.map((q) => q.label)).size} top-level groups and instances; left out ${kinds.join(", ") || "nothing"}`,
     );
     check(all.every((q) => q.faces.every((f) => f.length >= 9 && f.length % 3 === 0 && f.every(Number.isFinite))), `${name}: every face has three corners or more, all finite`);
-    if (model.skipped["hidden face"] || model.skipped.image) continue;
+    // openskp's triangles of a file whose copies Rodeo cut short are not built here: openskp expands every placement (its
+    // doubling chain is 2^22 of them, which ran this check out of memory), so the comparison is for files with nothing cut
+    if (model.skipped["hidden face"] || model.skipped.image || model.skipped["deeply nested copy not placed (over 4,096)"]) continue;
     // openskp's own triangles, each face once, in square metres
     const scene = buildScene(bytes.slice().buffer, { frontSideOnly: true });
     let theirs = 0;
