@@ -18,6 +18,9 @@ import { openVwx } from "../core/index.ts";
 import type { VwxDocument } from "../core/types.ts";
 import { parseDxf, type DxfDrawing } from "../import/dxf.ts";
 import { DXF_DEFAULT, DXF_VERSIONS, type DxfVersion, exportDxf } from "./dxf.ts";
+import { modelOf } from "./scene3d.ts";
+import { placeMesh } from "../convert/place.ts";
+import { parseObj } from "../import/mesh.ts";
 
 const MARKER: Readonly<Record<DxfVersion, string>> = {
   r12: "AC1009",
@@ -276,6 +279,204 @@ for (const version of DXF_VERSIONS) {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  }
+}
+
+// Drawn features, written in every version: a fill with a hole cut from it (a HATCH with two loops), a filled
+// rectangle, a filled circle and a filled rounded rectangle, an unfilled rounded rectangle, a smooth open
+// polyline (a SPLINE from 2000), a two-line aligned text (MTEXT from 2000), a right-aligned text, and an extrude
+// (a MESH from 2010, a polyface mesh before). Read back by parseDxf, and with EZDXF_PY by ezdxf, which reads each
+// entity's own data (loops and bulges, spline degree and knots, MTEXT text, mesh corners and faces).
+const ROUND_FILL_NOTE = "solid fill in R12 (outline only: R12 has no HATCH)";
+const QUARTER = Math.tan(Math.PI / 8); // num() writes six decimals, so bulges are compared to 1e-5
+
+/** What the optional ezdxf read of the features file reports, per entity kind. */
+interface FeatureRead {
+  version: string;
+  errors: number;
+  types: Record<string, number>;
+  hatchLoops: number[];
+  hatchBulges: number[][];
+  bulges: number[];
+  spline: { degree: number; knots: number[]; control: number } | null;
+  mtext: string[];
+  attach: number | null;
+  texts: [string, number][];
+  meshes: { type: string; vertices: number; faces: number }[];
+}
+
+/** The Python that reads the features file with ezdxf and prints FeatureRead as JSON (run with -I). */
+const EZDXF_FEATURES = `
+import sys, json
+from collections import Counter
+from ezdxf import recover
+doc, auditor = recover.readfile(sys.argv[1])
+msp = doc.modelspace()
+out = {"version": doc.dxfversion, "errors": len(auditor.errors), "types": dict(Counter(e.dxftype() for e in msp)),
+       "hatchLoops": [], "hatchBulges": [], "bulges": [], "spline": None, "mtext": [], "meshes": [], "attach": None, "texts": []}
+for e in msp.query("HATCH"):
+    out["hatchLoops"].append(len(e.paths))
+    for p in e.paths:
+        if p.path_type_flags & 2:
+            out["hatchBulges"].append([v[2] for v in p.vertices])
+for e in msp.query("LWPOLYLINE"):
+    out["bulges"] += [b for (x, y, b) in e.get_points(format="xyb") if b]
+for e in msp.query("POLYLINE"):
+    if e.is_poly_face_mesh:
+        verts = [v for v in e.vertices if v.dxf.flags == 192]
+        faces = [v for v in e.vertices if v.dxf.flags == 128]
+        out["meshes"].append({"type": "POLYFACE", "vertices": len(verts), "faces": len(faces)})
+    elif not e.is_3d_polyline and not e.is_polygon_mesh:
+        out["bulges"] += [v.dxf.bulge for v in e.vertices if v.dxf.bulge]
+for e in msp.query("SPLINE"):
+    out["spline"] = {"degree": e.dxf.degree, "knots": list(e.knots), "control": len(e.control_points)}
+for e in msp.query("MTEXT"):
+    out["mtext"].append(e.plain_text())
+    out["attach"] = e.dxf.attachment_point
+out["texts"] = [[e.dxf.text, e.dxf.get("halign", 0)] for e in msp.query("TEXT")]
+for e in msp.query("MESH"):
+    out["meshes"].append({"type": "MESH", "vertices": len(e.vertices), "faces": len(e.faces)})
+print(json.dumps(out))
+`;
+
+/** Builds the features drawing: every object of the list above, with its fill, its outline and its text. */
+function featureDrawing(): VwxDocument {
+  const s = openVwx(blankDrawing("mm"), "dxf-features.vwx");
+  const level = s.doc.layers()[0].id;
+  const [green] = s.addColors(["#00aa00"]);
+  const fill = { fillPattern: 1, fillBack: green, fillFore: green, fillOpacity: 100 };
+  // a square with a hole cut from it: the outline runs out along the left edge to the hole, round it, and back
+  const holed = [
+    { x: 0, y: 0 }, { x: 2000, y: 0 }, { x: 2000, y: 2000 }, { x: 0, y: 2000 }, { x: 0, y: 1000 },
+    { x: 500, y: 1000 }, { x: 1000, y: 1000 }, { x: 1000, y: 500 }, { x: 500, y: 500 }, { x: 500, y: 1000 }, { x: 0, y: 1000 },
+  ];
+  s.addObject(level, { kind: "polygon", points: holed, closed: true }, undefined, fill);
+  s.addObject(level, { kind: "rect", x0: 3000, y0: 0, x1: 4000, y1: 1000 }, undefined, fill);
+  s.addObject(level, { kind: "arc", center: { x: 5000, y: 500 }, radius: 400, startAngle: 0, sweepAngle: 360 }, undefined, fill);
+  s.addObject(level, { kind: "roundrect", x0: 6000, y0: 0, x1: 8000, y1: 1000, rx: 250, ry: 250 }, undefined, fill);
+  s.addObject(level, { kind: "roundrect", x0: 9000, y0: 0, x1: 11000, y1: 1000, rx: 250, ry: 250 });
+  s.addObject(level, { kind: "polyline", points: [{ x: 0, y: -1000 }, { x: 1000, y: -400 }, { x: 2000, y: -1000 }, { x: 3000, y: -400 }], closed: false, smooth: true, vertices: ["corner", "bezier", "bezier", "corner"] });
+  s.addObject(level, { kind: "text", at: { x: 0, y: -3000 }, text: "Line one\nLine two", height: 250, hAlign: 2, vAlign: 3, angle: 15 });
+  s.addObject(level, { kind: "text", at: { x: 5000, y: -3000 }, text: "Right", height: 250, hAlign: 3, vAlign: 1 });
+  s.extrudeObjects([s.addObject(level, { kind: "rect", x0: 12000, y0: 0, x1: 13000, y1: 1000 })], 2000);
+  return s.doc;
+}
+
+{
+  const doc = featureDrawing();
+  const pieces = modelOf(doc, new Set(doc.layers().map((l) => l.id))).layers.flatMap((l) => l.objects.flatMap((o) => o.pieces));
+  const triangles = pieces.reduce((n, p) => n + p.triangles.length / 9, 0);
+  check(triangles === 12, `features: the extrude is ${pieces.length} piece(s) of ${triangles} triangles (a box: 12)`);
+  const ezdxfPython = process.env.EZDXF_PY;
+
+  for (const version of DXF_VERSIONS) {
+    const modern = version !== "r12";
+    const report: Record<string, number> = {};
+    const text = exportDxf(doc, { version, report });
+    const types = new Set(pairsOf(text).filter(([c]) => c === 0).map(([, v]) => v));
+    const d = parseDxf(text);
+    const fills = d.entities.filter((e) => e.shape.kind === "fill");
+    const meshFaces = d.meshes.reduce((n, m) => n + m.faces.length, 0);
+    check(d.meshes.length === pieces.length && meshFaces === triangles,
+      `${version}: the extrude reads back as ${d.meshes.length} mesh with ${meshFaces} faces (${triangles} triangles)`);
+    check(d.meshes.every((m) => /-3D$/i.test(m.layer) && d.hiddenLayers.has(m.layer.toUpperCase())),
+      `${version}: the mesh is on its own frozen 3D layer (${[...new Set(d.meshes.map((m) => m.layer))].join(", ")})`);
+    const boxPlan = d.entities.filter((e) => !/-3D$/i.test(e.layer) && JSON.stringify(e.shape).includes("13000"));
+    check(boxPlan.length >= 1, `${version}: the extruded rectangle's plan outline is still written on its own layer`);
+    if (modern) {
+      check(types.has("HATCH") && types.has("SPLINE") && types.has("MTEXT") && types.has("LWPOLYLINE"),
+        `${version}: HATCH, SPLINE, MTEXT and LWPOLYLINE are written`);
+      check(types.has(Number(version) >= 2010 ? "MESH" : "POLYLINE"), `${version}: the extrude is a ${Number(version) >= 2010 ? "MESH" : "polyface POLYLINE"}`);
+      check(fills.length === 4 && fills.some((e) => e.shape.kind === "fill" && e.shape.rings.length === 2),
+        `${version}: four solid fills read back, one with its hole as a second ring (${fills.length})`);
+      check(fills.some((e) => e.shape.kind === "fill" && e.shape.rings.some((r) => r.length >= 2 * 8)),
+        `${version}: the rounded fill's ring has its corner arcs' vertices`);
+    } else {
+      check(!types.has("HATCH") && !types.has("SPLINE") && !types.has("MTEXT") && !types.has("MESH"),
+        "r12: no HATCH, SPLINE, MTEXT or MESH: fills are outlines, curves are points, multi-line text is TEXT");
+      check(fills.length === 0 && report[ROUND_FILL_NOTE] === 4,
+        `r12: the four fills are outlines, counted as ${report[ROUND_FILL_NOTE] ?? 0}`);
+    }
+    check(report["picture left out (IMAGE needs its picture file beside the DXF)"] === undefined, `${version}: no picture in the drawing`);
+    if (ezdxfPython) {
+      const dir = mkdtempSync(join(tmpdir(), "dxf-features-"));
+      try {
+        const file = join(dir, `${version}.dxf`);
+        writeFileSync(file, text);
+        const run = spawnSync(ezdxfPython, ["-I", "-c", EZDXF_FEATURES, file], { encoding: "utf8" });
+        if (run.status !== 0) {
+          check(false, `${version}: ezdxf could not read the features (${run.stderr.trim().split("\n").pop()})`);
+          continue;
+        }
+        const f = JSON.parse(run.stdout) as FeatureRead;
+        check(f.errors === 0, `${version}: ezdxf audit of the features has ${f.errors} errors`);
+        const bulgesOk = f.bulges.length === 8 && f.bulges.every((b) => Math.abs(b - QUARTER) < 1e-5);
+        check(bulgesOk, `${version}: the two rounded rectangles' outlines carry eight quarter-turn bulges (${f.bulges.length})`);
+        if (modern) {
+          check(f.texts.some(([t, h]) => t === "Right" && h === 2), `${version}: the right-aligned text is a TEXT with 72 = 2 (right)`);
+          check(f.hatchLoops.length === 4 && f.hatchLoops.includes(2) && f.hatchLoops.filter((n) => n === 1).length === 3,
+            `${version}: ezdxf reads four HATCHes with loops ${f.hatchLoops.join(",")}`);
+          check(f.hatchBulges.some((b) => b.length === 2 && b.every((x) => Math.abs(x - 1) < 1e-5)),
+            `${version}: the filled circle is two half turns of bulge 1 in ezdxf`);
+          check(f.hatchBulges.some((b) => b.filter((x) => Math.abs(x - QUARTER) < 1e-5).length === 4),
+            `${version}: the filled rounded rectangle has four quarter-turn bulges in its HATCH`);
+          check(f.spline !== null && f.spline.degree === 2 && f.spline.knots.join(",") === "0,0,0,1,2,2,2" && f.spline.control === 4,
+            `${version}: the smooth polyline is a degree ${f.spline?.degree} spline, knots ${f.spline?.knots.join(",")} (a clamped quadratic through four points), ${f.spline?.control} control points`);
+          check(f.attach === 5, `${version}: the centred two-line text is attached at middle centre (${f.attach})`);
+          check(f.mtext.length === 1 && f.mtext[0].replace(/\r/g, "").split("\n").join("|") === "Line one|Line two",
+            `${version}: ezdxf reads the MTEXT as "${f.mtext[0]}"`);
+          const meshType = Number(version) >= 2010 ? "MESH" : "POLYFACE";
+          const mesh = f.meshes.find((m) => m.type === meshType);
+          check(mesh !== undefined && mesh.faces === 12 && mesh.vertices === 8, `${version}: ezdxf reads the extrude as a ${meshType} of 8 corners and 12 faces (${JSON.stringify(mesh)})`);
+        } else {
+          const poly = f.meshes.find((m) => m.type === "POLYFACE");
+          check(poly !== undefined && poly.faces === 12 && poly.vertices === 8, `r12: ezdxf reads the extrude as a polyface of 8 corners and 12 faces (${JSON.stringify(poly)})`);
+          check(f.types.MTEXT === undefined && f.types.SPLINE === undefined, "r12: ezdxf finds no MTEXT or SPLINE");
+          check(f.texts.some(([t, h]) => t === "Right" && h === 2), "r12: the right-aligned text is a TEXT with 72 = 2 (right)");
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  }
+}
+
+// A symbol: two lines made into a definition, the instance left where they were, and two more placed at other
+// points. Written flat (its drawables are placed by the document), so each instance's lines read back where it sits.
+{
+  const s = openVwx(blankDrawing("mm"), "dxf-symbol.vwx");
+  const level = s.doc.layers()[0].id;
+  const ids = [
+    s.addObject(level, { kind: "line", a: { x: 0, y: 0 }, b: { x: 1000, y: 0 } }),
+    s.addObject(level, { kind: "line", a: { x: 0, y: 500 }, b: { x: 1000, y: 500 } }),
+  ];
+  s.createSymbol(ids, "Pair", { x: 0, y: 0 });
+  const index = s.doc.symbolDefs().find((d) => d.name === "Pair")?.index;
+  if (index === undefined) throw new Error("the symbol was not made");
+  s.insertSymbol(level, index, { x: 20000, y: 0 });
+  s.insertSymbol(level, index, { x: 22000, y: 0 });
+  for (const version of DXF_VERSIONS) {
+    const lines = parseDxf(exportDxf(s.doc, { version })).entities.filter((e) => e.shape.kind === "line").map((e) => e.shape);
+    const placed = lines.filter((l) => l.kind === "line" && l.a.x >= 19000);
+    check(lines.length === 6 && placed.length === 4, `${version}: the symbol's two lines at the origin and two placed copies of them (${lines.length} lines, ${placed.length} placed)`);
+    check(placed.some((l) => l.kind === "line" && l.a.x === 20000 && l.a.y === 500 && l.b.x === 21000 && l.b.y === 500)
+      && placed.some((l) => l.kind === "line" && l.a.x === 22000 && l.a.y === 0 && l.b.x === 23000 && l.b.y === 0),
+    `${version}: the copies' lines sit at their insertion points`);
+  }
+}
+
+// A drawing of 3D alone (a mesh placed as an OBJ import places it, no plan drawing): its 3D layer is written on,
+// not frozen, so the file does not open blank; the features drawing above, whose layer has 2D on it, has it frozen.
+{
+  const s = openVwx(blankDrawing("mm"), "dxf-mesh-only.vwx");
+  const level = s.doc.layers()[0].id;
+  const obj = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 1\nf 1 2 3\nf 1 3 4\n";
+  placeMesh(s, level, parseObj(obj), { mm: 1000, yUp: false }, "mesh", false);
+  for (const version of DXF_VERSIONS) {
+    const d = parseDxf(exportDxf(s.doc, { version }));
+    const layers = [...new Set(d.meshes.map((m) => m.layer))];
+    check(d.entities.length === 0 && d.meshes.length === 1 && layers.length === 1 && /-3D$/i.test(layers[0]) && !d.hiddenLayers.has(layers[0].toUpperCase()),
+      `${version}: a drawing of 3D alone writes its mesh on a 3D layer left on (${layers.join(", ")}, ${d.entities.length} 2D)`);
   }
 }
 

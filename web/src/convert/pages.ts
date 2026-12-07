@@ -156,7 +156,7 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     write: true,
     kind: "2d",
     reads: "Rodeo reads DXF files: lines, arcs, polylines, splines, text, hatches and blocks, each layer becoming a class, with colours and line weights.",
-    writes: "A DXF file in millimetres that AutoCAD, BricsCAD, LibreCAD and most CAD apps open.",
+    writes: "A DXF file in millimetres that AutoCAD, BricsCAD, LibreCAD and most CAD apps open, with fills as hatches, curves as splines and a 3D model as meshes on layers of their own.",
     readLimits: "Only the objects listed above are read, and other kinds of object are left out. Dashed line types draw solid in the converter's output.",
     keeps: "the layers are kept as DXF layers",
   },

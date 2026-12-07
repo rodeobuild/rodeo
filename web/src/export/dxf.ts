@@ -16,7 +16,10 @@ import { aciColor } from "../import/dxf.ts";
 import { textBaselines } from "../core/geometry.ts";
 import type { Attributes, BBox, LayerInfo, LineType, Pt, Shape, VwxDocument } from "../core/types.ts";
 import { arcPoint, findLayer, shapeBounds, unionBounds } from "./svg.ts";
-import { Handles, MARKERS, ellipseFrame, fitText, modernName } from "./dxfModern.ts";
+import { Handles, MARKERS, encodeChar, ellipseFrame, escapesText, fitText, modernName } from "./dxfModern.ts";
+import { type Loop, fillLoops, roundRectLoop, smoothSpline, solidFill } from "./dxfHatch.ts";
+import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
+import { modelOf } from "./scene3d.ts";
 import { joinParts } from "./parts.ts";
 
 /** The DXF versions exportDxf writes, oldest first. */
@@ -103,24 +106,79 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   const entities = new Writer(ctx);
   const ltypes = new LineTypes(doc, ctx);
   const boxes: BBox[] = [];
+  const note = (reason: string): void => {
+    if (opts.report) opts.report[reason] = (opts.report[reason] ?? 0) + 1;
+  };
+  // the 3D pieces go on a layer of their own beside each plan layer, "<layer>-3D", made as it is first used. It is
+  // frozen when its plan layer has 2D drawn on it (so the plan reads as it did, and the 3D is there to thaw) or is
+  // itself frozen; a layer of 3D alone stays on, so a model with no plan drawing does not open blank
+  const drawnOn = new Set<string>();
+  const layers3d = new Map<string, { name: string; hidden: boolean; ink?: Ink }>();
+  const layer3d = (planLayer: string, planHidden: boolean): string => {
+    let found = layers3d.get(planLayer);
+    if (!found) {
+      found = { name: symbolName(`${planLayer === "0" ? "Model" : planLayer}-3D`, taken, ctx), hidden: planHidden || drawnOn.has(planLayer) };
+      layers3d.set(planLayer, found);
+    }
+    return found.name;
+  };
   for (const layer of layers) {
     const dxfLayer = dxfNames.get(layer.id) ?? "0";
     const scale = layer.kind === "design" ? layer.scale : 1;
     for (const obj of doc.objects(layer.id)) {
       const shape = obj.shape;
-      if (!shape || shape.kind === "image") continue;
+      if (!shape) continue;
+      if (shape.kind === "image") {
+        note("picture left out (IMAGE needs its picture file beside the DXF)");
+        continue;
+      }
       const ltype = ltypes.nameFor(obj.attrs?.lineStyle ?? 0, scale);
-      entities.pen = obj.attrs ? inkOf(obj.attrs) : null;
-      if (!emit(entities, shape, byClass ? classLayer(obj.className) : dxfLayer, ltype)) continue;
+      const layerName = byClass ? classLayer(obj.className) : dxfLayer;
+      const pen = obj.attrs ? inkOf(obj.attrs) : null;
+      // a solid fill is a HATCH under its outline, so the outline draws on top; R12 has no HATCH
+      if (obj.attrs && !obj.wireframe && obj.attrs.fillPattern !== 0 && obj.attrs.fillOpacity > 0) {
+        const fill = solidFill(doc, obj.attrs);
+        const loops = fill ? fillLoops(shape) : null;
+        if (!fill) note("named hatch or gradient fill (outline only)");
+        else if (loops && !ctx) note("solid fill in R12 (outline only: R12 has no HATCH)");
+        else if (loops && ctx) {
+          if (fill.pattern) note("hatch pattern fill (written solid in its mix colour)");
+          entities.pen = { rgb: rgbOf(fill.css), mils: null };
+          hatch(entities, loops, layerName);
+        }
+      }
+      entities.pen = pen;
+      if (!emit(entities, shape, layerName, ltype)) continue;
+      drawnOn.add(layerName);
       const b = shapeBounds(shape);
       if (b) boxes.push(b);
     }
   }
+  // the 3D pieces of the objects: a MESH from 2010 and a polyface mesh before, each in its own colour, on the
+  // 3D layer beside the object's plan layer
+  const model = modelOf(doc, new Set(layers.map((l) => l.id)));
+  for (const ml of model.layers) {
+    for (const obj of ml.objects) {
+      const plan = byClass ? classLayer(obj.className) : dxfNames.get(ml.id) ?? "0";
+      const planHidden = byClass ? classLayers.get(obj.className)?.hidden : layers.find((l) => l.id === ml.id)?.visibility === "hidden";
+      const layerName = layer3d(plan, planHidden ?? false);
+      for (const piece of obj.pieces) {
+        if (piece.triangles.length < 9) continue;
+        const mesh = polyMeshOf(piece.triangles);
+        entities.pen = { rgb: rgbOf(piece.color), mils: null };
+        meshEntity(entities, mesh, layerName);
+        const b = xyBoundsOf(piece.triangles);
+        if (b) boxes.push(b);
+      }
+    }
+  }
+  entities.pen = null;
   const ext = unionBounds(boxes) ?? { x0: 0, y0: 0, x1: 1, y1: 1 };
 
-  const tableLayers: { name: string; hidden: boolean; ink?: Ink }[] = byClass
-    ? [...classLayers.values()]
-    : layers.map((layer) => ({ name: dxfNames.get(layer.id) ?? "0", hidden: layer.visibility === "hidden" }));
+  const tableLayers: { name: string; hidden: boolean; ink?: Ink }[] = [
+    ...(byClass ? [...classLayers.values()] : layers.map((layer) => ({ name: dxfNames.get(layer.id) ?? "0", hidden: layer.visibility === "hidden" }))),
+    ...layers3d.values(),
+  ];
   if (ctx) return modernFile(ctx, entities, ltypes, tableLayers, ext);
 
   const header = new Writer()
@@ -165,11 +223,15 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   ];
 }
 
-/** The options exportDxf and exportDxfParts take. */
+/**
+ * The options exportDxf and exportDxfParts take. `report`, when given, counts what the file leaves out or
+ * writes in a simpler form, by reason (the planner reads it in the check and the app's export note).
+ */
 interface DxfOptions {
   layerIds?: string[];
   layersFrom?: "layers" | "classes";
   version?: DxfVersion;
+  report?: Record<string, number>;
 }
 
 /** The state a file of a version after R12 needs, or null for R12. */
@@ -499,9 +561,19 @@ function emit(w: Writer, s: Shape, layer: string, ltype: string | null): boolean
       return true;
     }
     case "rect":
-    case "polygon":
-    case "polyline":
       return polyline(w, s.points, s.closed, layer, ltype);
+    case "polygon": {
+      // a rounded rectangle is its outline with a quarter-turn bulge at each corner, where its corners are round
+      const rr = s.roundRect ? roundRectLoop(s.roundRect.corners, s.roundRect.rx, s.roundRect.ry) : null;
+      if (rr) return polyline(w, rr.points, true, layer, ltype, rr.bulges);
+      return polyline(w, s.points, s.closed, layer, ltype);
+    }
+    case "polyline": {
+      // a smooth open polyline is one spline from 2000 on; R12 and the curves a spline can't say stay their points
+      const sp = w.ctx ? smoothSpline(s) : null;
+      if (sp) return spline(w, sp, layer, ltype);
+      return polyline(w, s.points, s.closed, layer, ltype);
+    }
     case "arc":
       return arc(w, s, layer, ltype);
     case "text":
@@ -511,21 +583,94 @@ function emit(w: Writer, s: Shape, layer: string, ltype: string | null): boolean
   }
 }
 
-function polyline(w: Writer, pts: Pt[], closed: boolean, layer: string, ltype: string | null): boolean {
+/**
+ * A polyline. `bulges`, when given, is the arc on each edge leaving a vertex (0 for a straight edge): LWPOLYLINE's
+ * 42, or a VERTEX's 42 in R12.
+ */
+function polyline(w: Writer, pts: readonly Pt[], closed: boolean, layer: string, ltype: string | null, bulges?: readonly number[]): boolean {
   if (pts.length < 2) return false;
   if (w.ctx) {
-    // a file after R12 has LWPOLYLINE: its vertex count, its flags, then one 10/20 pair per vertex
+    // a file after R12 has LWPOLYLINE: its vertex count, its flags, then one 10/20 pair per vertex (and its bulge)
     start(w, "LWPOLYLINE", layer, ltype, "AcDbPolyline").pair(90, String(pts.length)).pair(70, closed ? "1" : "0");
-    for (const p of pts) w.pair(10, num(p.x)).pair(20, num(p.y));
+    pts.forEach((p, i) => {
+      w.pair(10, num(p.x)).pair(20, num(p.y));
+      if (bulges?.[i]) w.pair(42, num(bulges[i]));
+    });
     return true;
   }
   start(w, "POLYLINE", layer, ltype).pair(66, "1")
     .pair(10, "0").pair(20, "0").pair(30, "0")
     .pair(70, closed ? "1" : "0");
-  for (const p of pts) {
+  pts.forEach((p, i) => {
     w.pair(0, "VERTEX").pair(8, layer).pair(10, num(p.x)).pair(20, num(p.y)).pair(30, "0");
-  }
+    if (bulges?.[i]) w.pair(42, num(bulges[i]));
+  });
   w.pair(0, "SEQEND").pair(8, layer);
+  return true;
+}
+
+/**
+ * A HATCH with a solid fill (from 2000 on), its boundary loops as polyline paths with their bulges. The loop with
+ * the outermost flag (92 bit 16) is the outline; the others are holes. The writer puts it before the outline.
+ */
+function hatch(w: Writer, loops: readonly Loop[], layer: string): void {
+  start(w, "HATCH", layer, null, "AcDbHatch")
+    .pair(10, "0").pair(20, "0").pair(30, "0")
+    .pair(210, "0").pair(220, "0").pair(230, "1")
+    .pair(2, "SOLID").pair(70, "1").pair(71, "0")
+    .pair(91, String(loops.length));
+  for (const loop of loops) {
+    // a polyline path (92 bit 2) that is external (bit 1), outermost (bit 16) for the outline; 72 says it has bulges
+    w.pair(92, loop.outer ? "19" : "3").pair(72, "1").pair(73, "1").pair(93, String(loop.points.length));
+    loop.points.forEach((p, i) => w.pair(10, num(p.x)).pair(20, num(p.y)).pair(42, num(loop.bulges[i] ?? 0)));
+  }
+  // no pattern (75 normal style), a predefined pattern (76 1, which SOLID is), and no seed points
+  w.pair(75, "0").pair(76, "1").pair(98, "0");
+}
+
+/**
+ * A 3D piece as a MESH (from 2010: its shared corners and faces, in a subdivision cage of level 0), or before that
+ * as a polyface mesh: a POLYLINE with flag 64, a VERTEX per corner (flags 192) and a face record per triangle
+ * (flags 128, with 1-based corner numbers).
+ */
+function meshEntity(w: Writer, m: PolyMesh, layer: string): void {
+  const count = m.xyz.length / 3;
+  if (w.ctx && Number(w.ctx.version) >= 2010) {
+    start(w, "MESH", layer, null, "AcDbSubDMesh").pair(71, "2").pair(72, "0").pair(91, "0").pair(92, String(count));
+    for (let i = 0; i < m.xyz.length; i += 3) w.pair(10, num(m.xyz[i])).pair(20, num(m.xyz[i + 1])).pair(30, num(m.xyz[i + 2]));
+    // the face list: each face as its size (3) and its corners, the whole list's length first
+    w.pair(93, String(4 * m.faces.length));
+    for (const [a, b, c] of m.faces) w.pair(90, "3").pair(90, String(a)).pair(90, String(b)).pair(90, String(c));
+    // no edges and no creases are listed: their counts (94, 95) are 0
+    w.pair(94, "0").pair(95, "0");
+    return;
+  }
+  start(w, "POLYLINE", layer, null, w.ctx ? "AcDbPolyFaceMesh" : undefined).pair(66, "1")
+    .pair(10, "0").pair(20, "0").pair(30, "0")
+    .pair(70, "64").pair(71, String(count)).pair(72, String(m.faces.length));
+  for (let i = 0; i < m.xyz.length; i += 3) {
+    start(w, "VERTEX", layer, null, "AcDbVertex");
+    sub(w, "AcDbPolyFaceMeshVertex");
+    w.pair(10, num(m.xyz[i])).pair(20, num(m.xyz[i + 1])).pair(30, num(m.xyz[i + 2])).pair(70, "192");
+  }
+  for (const [a, b, c] of m.faces) {
+    start(w, "VERTEX", layer, null, "AcDbFaceRecord");
+    w.pair(10, "0").pair(20, "0").pair(30, "0").pair(70, "128")
+      .pair(71, String(a + 1)).pair(72, String(b + 1)).pair(73, String(c + 1));
+  }
+  start(w, "SEQEND", layer, null);
+}
+
+/**
+ * A smooth open polyline as a SPLINE (from 2000 on): its degree, its knots and its control points, as Rodeo draws
+ * the curve (see smoothSpline). A planar spline (70 bit 3 is 8) with no weights.
+ */
+function spline(w: Writer, sp: { control: readonly Pt[]; degree: number; knots: readonly number[] }, layer: string, ltype: string | null): boolean {
+  start(w, "SPLINE", layer, ltype, "AcDbSpline")
+    .pair(210, "0").pair(220, "0").pair(230, "1")
+    .pair(70, "8").pair(71, String(sp.degree)).pair(72, String(sp.knots.length)).pair(73, String(sp.control.length)).pair(74, "0");
+  for (const k of sp.knots) w.pair(40, num(k));
+  for (const p of sp.control) w.pair(10, num(p.x)).pair(20, num(p.y)).pair(30, "0");
   return true;
 }
 
@@ -576,8 +721,11 @@ function arc(w: Writer, s: Shape, layer: string, ltype: string | null): boolean 
 function text(w: Writer, s: Shape, layer: string): boolean {
   const laid = textBaselines(s);
   if (laid) {
+    // a text with several lines is one MTEXT from 2000 on
+    if (w.ctx && laid.lines.length > 1 && s.anchor) return mtext(w, s, laid, layer);
     // R12 TEXT: height is the cap height (about 0.72 of the em); a justified
-    // line is placed by its alignment point (11/21) with 72 = 1 centre, 2 right
+    // line is placed by its alignment point (11/21) with 72 = 1 centre, 2 right.
+    // Rodeo lays each line out from its own baseline, so its vertical alignment (73) is the baseline's, 0.
     const just = laid.hAlign === 2 ? 1 : laid.hAlign === 3 ? 2 : 0;
     let emitted = false;
     for (const { text: raw, at } of laid.lines) {
@@ -602,6 +750,46 @@ function text(w: Writer, s: Shape, layer: string): boolean {
     emitted = true;
   }
   return emitted;
+}
+
+/**
+ * A several-line text as one MTEXT (from 2000 on): its lines joined by \P, its attachment point (71: 1 to 9, top,
+ * middle or bottom row by left, centre or right column) at the anchor, its height (40) as the TEXT's, and its
+ * direction (11, 21) from the angle. Its text goes in pieces of 250 characters (groups 3, then 1 for the last).
+ */
+function mtext(w: Writer, s: Shape, laid: NonNullable<ReturnType<typeof textBaselines>>, layer: string): boolean {
+  const at = s.anchor;
+  if (!at || !laid.lines.some((l) => l.text !== "")) return false;
+  const version = w.ctx!.version;
+  // a top, middle or bottom row (1 to 3) by the vertical alignment; Rodeo's 1 and 2 are the top
+  const vAlign = s.vAlign ?? 1;
+  const row = vAlign === 3 ? 2 : vAlign >= 4 ? 3 : 1;
+  const column = laid.hAlign === 2 ? 2 : laid.hAlign === 3 ? 3 : 1;
+  const body = laid.lines.map((l) => mtextText(l.text, version)).join("\\P");
+  const pieces: string[] = [];
+  for (let i = 0; i < body.length; i += 250) pieces.push(body.slice(i, i + 250));
+  start(w, "MTEXT", layer, null, "AcDbMText")
+    .pair(10, num(at.x)).pair(20, num(at.y)).pair(30, "0")
+    .pair(40, num(laid.size * 0.72)).pair(41, "0").pair(71, String((row - 1) * 3 + column)).pair(72, "1");
+  pieces.slice(0, -1).forEach((p) => w.pair(3, p));
+  w.pair(1, pieces[pieces.length - 1]);
+  const rad = (laid.angle * Math.PI) / 180;
+  w.pair(11, num(Math.cos(rad))).pair(21, num(Math.sin(rad))).pair(31, "0");
+  return true;
+}
+
+/**
+ * MTEXT's text as the version stores it: a brace is written with its backslash (\{ and \}), a backslash as \\ (or
+ * \U+005C before 2007, where it is escaped with the rest), and any other character as the version's own form.
+ */
+function mtextText(s: string, version: DxfVersion): string {
+  let out = "";
+  for (const ch of s) {
+    if (ch === "{" || ch === "}") out += `\\${ch}`;
+    else if (ch === "\\") out += escapesText(version) ? "\\U+005C" : "\\\\";
+    else out += encodeChar(ch, version);
+  }
+  return out;
 }
 
 /** One TEXT entity. A file after R12 always gives the alignment point and repeats the subclass marker after it. */

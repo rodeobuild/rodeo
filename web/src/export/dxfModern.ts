@@ -24,7 +24,7 @@ export function escapesText(version: DxfVersion): boolean {
 }
 
 /** One character as the version stores it. */
-function encodeChar(ch: string, version: DxfVersion): string {
+export function encodeChar(ch: string, version: DxfVersion): string {
   if (!escapesText(version)) return ch;
   if (ch === "\\") return "\\U+005C";
   const cp = ch.codePointAt(0) ?? 0;
