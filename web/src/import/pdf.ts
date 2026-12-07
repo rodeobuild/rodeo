@@ -25,6 +25,7 @@ import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, typ
 import { collectionCharacters, embeddedCMap, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";
 import { iccColor, iccCmykColor, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
 import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } from "./pdfCrypt.ts";
+import { axialStrip, bandCount, boxOfPoints, boxesMeet, clipToConvex, discPolygon, mapPoints, STRIP_REACH, totalVariation } from "./pdfShading.ts";
 
 /** 0 to 1 each */
 export interface PdfColor {
@@ -1458,6 +1459,18 @@ STANDARD_ENCODINGS.WinAnsiEncoding.join(" ")
 
 // ---- shadings and tiling patterns, as one colour each ---------------------------------------
 
+/** The two Extend flags of a shading: whether the colour runs on past its start, and past its end. */
+function extendsOf(r: Reader, dict: Dict): [boolean, boolean] {
+  const e = r.get(dict.get("Extend"));
+  return [Array.isArray(e) && r.get(e[0]) === true, Array.isArray(e) && r.get(e[1]) === true];
+}
+
+/** Most cells across one axis of a function-based shading; the samples its colour run is measured at. */
+const FUNCTION_CELLS = 32;
+const FUNCTION_SAMPLES = 32;
+/** the samples an axial or radial shading's colour run is measured at */
+const SHADING_SAMPLES = 128;
+
 /** The numbers of a PDF array (through references), or null when it isn't an array. */
 function numbersOf(r: Reader, o: Obj | undefined): number[] | null {
   const v = r.get(o);
@@ -2268,6 +2281,21 @@ function clipSubpaths(subs: readonly PdfSubpath[], r: BBox, filled: boolean): Pd
 }
 
 /**
+ * The outlines a shading covers under a clip: the clip rectangle as one outline, or the one clip path that
+ * isn't a rectangle (cut to the rectangle too, when there is one). Null when the clip has no single outline.
+ */
+function clipRings(clip: Clip): Pt[][] | null {
+  if (clip.shaped) {
+    if (!clip.shape) return null;
+    const rings = clip.shape.map((q) => (clip.rect ? cutPolygon(q.points, clip.rect) : q.points));
+    return rings.filter((q) => q.length >= 3);
+  }
+  const c = clip.rect;
+  if (!c) return null;
+  return [[{ x: c.x0, y: c.y0 }, { x: c.x1, y: c.y0 }, { x: c.x1, y: c.y1 }, { x: c.x0, y: c.y1 }]];
+}
+
+/**
  * A PDF dash array (user units, a dash then a gap, repeated when its length is odd) as a line type in
  * points: a dash positive, a gap negative, a dot 0, as the DXF reader gives them. Empty when solid.
  */
@@ -2387,6 +2415,13 @@ interface GState {
   join: number;
   miter: number;
   clip: Clip;
+  /**
+   * The shading a Pattern fill paints with, when its pattern is a shading (type 2): the shading and the
+   * matrix from its space to the page. Null for any other fill; `fill` is then the colour that stands in.
+   */
+  fillShading: { shading: Obj; ctm: M6 } | null;
+  /** the default user space of the page or form the state is in: a pattern's space is this, under its matrix */
+  base: M6;
   font: Font | null;
   size: number;
   charSpace: number;
@@ -2411,6 +2446,8 @@ function startState(ctm: M6): GState {
     join: 0,
     miter: 10,
     clip: { rect: null, shaped: false },
+    fillShading: null,
+    base: ctm,
     font: null,
     size: 0,
     charSpace: 0,
@@ -2502,6 +2539,8 @@ class Painter {
   shapedClip = false;
   /** how many gradients were painted as their middle colour */
   flatGradients = 0;
+  /** how many gradients were painted as bands of solid colour, each band its own colour */
+  bandedGradients = 0;
 
   constructor(
     private readonly r: Reader,
@@ -2574,6 +2613,227 @@ class Painter {
     }
     if (!comps || comps.length < cs.n) return null;
     return cs.rgb(comps.slice(0, cs.n));
+  }
+
+  /**
+   * The shading a `scn` names when it names a shading pattern (PatternType 2), with the matrix from the
+   * pattern's space to the page (the matrix applied to `base`, the default space the fill is in). Null for any
+   * other fill.
+   */
+  private async shadingPatternFor(space: ColorSpace, ops: readonly unknown[], res: Dict | null, base: M6): Promise<{ shading: Obj; ctm: M6 } | null> {
+    if (space !== PATTERN) return null;
+    const name = ops.find((o): o is Name => o instanceof Name);
+    if (!name) return null;
+    const r = this.r;
+    const pats = res ? r.get(res.get("Pattern")) : null;
+    if (!isDict(pats)) return null;
+    const p = r.get(pats.get(name.v));
+    const dict = p instanceof Stream ? p.dict : p;
+    if (!isDict(dict) || num(r.get(dict.get("PatternType"))) !== 2) return null;
+    const shading = dict.get("Shading");
+    if (shading === undefined) return null;
+    const mx = numbersOf(r, dict.get("Matrix"));
+    const pm: M6 = mx && mx.length === 6 ? (mx as M6) : IDENTITY;
+    return { shading, ctm: mul(pm, base) };
+  }
+
+  /**
+   * A function-based (type 1), axial (type 2) or radial (type 3) shading painted as bands of solid colour over
+   * `rings`, the page-space outlines of the region it fills. Its space is the one `ctm` maps to the page. Each band
+   * takes its colour at its middle, as many bands as the colour run needs for neighbours to differ by about 2 of 255
+   * a channel (see bandCount); a function-based shading is a grid of cells instead. Null for any other shading, or
+   * one with no colour to read, which the caller paints as its one flat colour instead. An empty region gives no paths.
+   */
+  private async shadingPaths(shObj: Obj, res: Dict | null, ctm: M6, rings: readonly (readonly Pt[])[]): Promise<PdfPath[] | null> {
+    const r = this.r;
+    const sh = r.get(shObj);
+    const dict = sh instanceof Stream ? sh.dict : sh;
+    if (!isDict(dict)) return null;
+    const type = num(r.get(dict.get("ShadingType")));
+    if (type < 1 || type > 3) return null;
+    const cs = await this.colorSpace(dict.get("ColorSpace") ?? null, res);
+    const fo = r.get(dict.get("Function"));
+    if (cs.n === 0 || fo === null || fo === undefined) return null;
+    const toPage = (x: number, y: number): Pt => apply(ctm, x, y);
+    // the shading's /BBox, in its space, limits what it paints
+    const bb = numbersOf(r, dict.get("BBox"));
+    const limit = bb && bb.length === 4 ? mapPoints([{ x: bb[0], y: bb[1] }, { x: bb[2], y: bb[1] }, { x: bb[2], y: bb[3] }, { x: bb[0], y: bb[3] }], toPage) : null;
+    const region = rings.filter((q) => q.length >= 3).map((q) => (limit ? clipToConvex(q, limit) : q)).filter((q) => q.length >= 3);
+    const box = boxOfPoints(region.flat());
+    if (!box) return [];
+    const colourAt = async (xs: number[]): Promise<PdfColor | null> => {
+      const out = await functionOutputs(r, fo, xs);
+      if (!out || out.length < cs.n) return null;
+      return cs.rgb(out.slice(0, cs.n));
+    };
+    /** a band: its convex outline (minus `inner`, a convex hole, when there is one) cut to each outline of the region */
+    const band = (outer: readonly Pt[], inner: readonly Pt[] | null, colour: PdfColor): PdfPath | null => {
+      const ob = boxOfPoints(outer);
+      if (!ob || !boxesMeet(ob, box)) return null;
+      const subpaths: PdfSubpath[] = [];
+      for (const ring of region) {
+        const o = clipToConvex(ring, outer);
+        if (o.length >= 3) subpaths.push({ points: o, closed: true });
+        const i = inner ? clipToConvex(ring, inner) : [];
+        if (i.length >= 3) subpaths.push({ points: i, closed: true });
+      }
+      if (subpaths.length === 0) return null;
+      return { subpaths, stroke: null, fill: colour, width: 0, dashes: [], cap: 0, join: 0, miter: 10, layer: this.layerNow() };
+    };
+    const out: PdfPath[] = [];
+    const add = (p: PdfPath | null): void => {
+      if (p) out.push(p);
+    };
+    if (type === 1) {
+      const dom = numbersOf(r, dict.get("Domain")) ?? [0, 1, 0, 1];
+      if (dom.length < 4) return null;
+      const mx = numbersOf(r, dict.get("Matrix"));
+      const to = mul(mx && mx.length === 6 ? (mx as M6) : IDENTITY, ctm);
+      const [d0, d1, e0, e1] = dom;
+      // the cells: across each axis as many as the colour run along it needs, at most FUNCTION_CELLS
+      const alongX: number[][] = [];
+      const alongY: number[][] = [];
+      for (let i = 0; i <= FUNCTION_SAMPLES; i++) {
+        const u = i / FUNCTION_SAMPLES;
+        const cx = await colourAt([d0 + u * (d1 - d0), (e0 + e1) / 2]);
+        const cy = await colourAt([(d0 + d1) / 2, e0 + u * (e1 - e0)]);
+        if (!cx || !cy) return null;
+        alongX.push([cx.r, cx.g, cx.b]);
+        alongY.push([cy.r, cy.g, cy.b]);
+      }
+      const nx = Math.min(FUNCTION_CELLS, bandCount(totalVariation(alongX)));
+      const ny = Math.min(FUNCTION_CELLS, bandCount(totalVariation(alongY)));
+      for (let i = 0; i < nx; i++) {
+        for (let j = 0; j < ny; j++) {
+          const xa = d0 + ((d1 - d0) * i) / nx;
+          const xb = d0 + ((d1 - d0) * (i + 1)) / nx;
+          const ya = e0 + ((e1 - e0) * j) / ny;
+          const yb = e0 + ((e1 - e0) * (j + 1)) / ny;
+          // each cell takes the colour at its centre
+          const c = await colourAt([(xa + xb) / 2, (ya + yb) / 2]);
+          if (!c) return null;
+          // each cell runs one cell into its neighbours to the right and above, which are painted after it
+          const xe = i < nx - 1 ? xb + (d1 - d0) / nx : xb;
+          const ye = j < ny - 1 ? yb + (e1 - e0) / ny : yb;
+          add(band(mapPoints([{ x: xa, y: ya }, { x: xe, y: ya }, { x: xe, y: ye }, { x: xa, y: ye }], (x, y) => apply(to, x, y)), null, c));
+        }
+      }
+    } else {
+      // the colour at a place along the run (0 to 1 from the first end), through the shading's domain
+      const dom = numbersOf(r, dict.get("Domain")) ?? [0, 1];
+      if (dom.length < 2) return null;
+      const at = (s: number): Promise<PdfColor | null> => colourAt([dom[0] + s * (dom[1] - dom[0])]);
+      const [ext0, ext1] = extendsOf(r, dict);
+      const first = await at(0);
+      const last = await at(1);
+      if (!first || !last) return null;
+      const c = numbersOf(r, dict.get("Coords"));
+      /** the part of the run (lo to hi) that the region reaches: its bands are cut across that part only */
+      let lo = 0;
+      let hi = 0;
+      /** the circle (type 3) at a place along the run, in page space; null where its radius is 0 or less */
+      let disc: (s: number) => Pt[] | null = () => null;
+      /** the strip (type 2) between two places along the run, in shading space */
+      let strip: (sa: number, sb: number) => Pt[] = () => [];
+      // type 3: whether the circles grow round the start circle (the end circle holds it), or shrink inside it
+      let growing = false;
+      let shrinking = false;
+      if (type === 2) {
+        if (!c || c.length < 4 || (c[0] === c[2] && c[1] === c[3])) return null;
+        const [x0, y0, x1, y1] = c;
+        // the box's corners project onto the axis, from 0 at its start to 1 at its end
+        const pa = toPage(x0, y0);
+        const pb = toPage(x1, y1);
+        const ux = pb.x - pa.x;
+        const uy = pb.y - pa.y;
+        const len2 = ux * ux + uy * uy;
+        if (!(len2 > 0)) return null;
+        const along = [box.x0, box.x1].flatMap((x) => [box.y0, box.y1].map((y) => ((x - pa.x) * ux + (y - pa.y) * uy) / len2));
+        lo = Math.max(0, Math.min(...along));
+        hi = Math.min(1, Math.max(...along));
+        strip = (sa, sb) => axialStrip(x0, y0, x1, y1, sa, sb);
+      } else {
+        if (!c || c.length < 6 || c[2] < 0 || c[5] < 0) return null;
+        const [x0, y0, r0, x1, y1, r1] = c;
+        const dr = r1 - r0;
+        const nested = dr * dr >= (x1 - x0) ** 2 + (y1 - y0) ** 2;
+        growing = nested && dr > 0;
+        shrinking = nested && dr < 0;
+        disc = (s: number): Pt[] | null => {
+          const rad = r0 + s * (r1 - r0);
+          return rad > 0 ? mapPoints(discPolygon(x0 + s * (x1 - x0), y0 + s * (y1 - y0), rad), toPage) : null;
+        };
+        // the circles whose boxes meet the region's box, sampled along the run; the run is cut where they start and stop
+        let fi = -1;
+        let la = -1;
+        for (let i = 0; i <= SHADING_SAMPLES; i++) {
+          const d = disc(i / SHADING_SAMPLES);
+          const db = d ? boxOfPoints(d) : null;
+          if (db && boxesMeet(db, box)) {
+            if (fi < 0) fi = i;
+            la = i;
+          }
+        }
+        if (fi >= 0) {
+          lo = Math.max(0, (fi - 1) / SHADING_SAMPLES);
+          hi = Math.min(1, (la + 1) / SHADING_SAMPLES);
+        }
+      }
+      // the bands: as many as the colour run across the reached part needs
+      const ramp: number[][] = [];
+      const reached = hi > lo;
+      for (let i = 0; reached && i <= SHADING_SAMPLES; i++) {
+        const cc = await at(lo + ((hi - lo) * i) / SHADING_SAMPLES);
+        if (!cc) return null;
+        ramp.push([cc.r, cc.g, cc.b]);
+      }
+      const n = reached ? bandCount(totalVariation(ramp)) : 0;
+      if (type === 2) {
+        // an extended end is one strip past the axis that takes the colour of its end
+        if (ext0) add(band(mapPoints(strip(-STRIP_REACH, 0), toPage), null, first));
+        for (let k = 0; k < n; k++) {
+          const colour = await at(lo + ((hi - lo) * (k + 0.5)) / n);
+          if (!colour) return null;
+          // the band runs one band width into the next, which is painted after it, so no seam shows between them
+          add(band(mapPoints(strip(lo + ((hi - lo) * k) / n, lo + ((hi - lo) * (k + 1 + (k < n - 1 ? 1 : 0))) / n), toPage), null, colour));
+        }
+        if (ext1) add(band(mapPoints(strip(1, 1 + STRIP_REACH), toPage), null, last));
+      } else {
+        // A place takes the colour of the last circle through it. Circles that grow round the start circle pass once
+        // through each place, so their discs are painted from the outermost in, each place keeping the smallest disc
+        // that holds it; any other run (circles that shrink, or move faster than they grow) is painted from the start
+        // on, each disc over the one before. Each disc takes the colour at the middle of its band.
+        const whole = [{ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 }];
+        const colours: PdfColor[] = [];
+        for (let k = 0; k < n; k++) {
+          const colour = await at(lo + ((hi - lo) * (k + 0.5)) / n);
+          if (!colour) return null;
+          colours.push(colour);
+        }
+        const start = disc(0);
+        if (growing) {
+          // with no Extend at the start, nothing is painted inside the start circle: each disc has it as a hole
+          const hole = ext0 ? null : start;
+          if (ext1) add(band(whole, hole, last));
+          for (let k = n - 1; k >= 0; k--) {
+            const d = disc(lo + ((hi - lo) * (k + 1)) / n);
+            if (d) add(band(d, hole, colours[k]));
+          }
+          if (ext0 && start) add(band(start, null, first));
+        } else {
+          // shrinking circles extended at the start grow past it, over the whole region
+          if (ext0 && shrinking) add(band(whole, null, first));
+          for (let k = 0; k < n; k++) {
+            const d = disc(lo + ((hi - lo) * k) / n);
+            if (d) add(band(d, null, colours[k]));
+          }
+          const end = disc(1);
+          if (ext1 && end) add(band(end, null, last));
+        }
+      }
+    }
+    this.bandedGradients++;
+    return out;
   }
 
   /** The colour of the named pattern a Pattern colour space paints with (`scn` with a name); null for any other space. */
@@ -3107,14 +3367,23 @@ class Painter {
       cur = null;
       lastUser = startUser;
     };
-    const paint = (stroke: boolean, fill: boolean, closeFirst: boolean): void => {
+    const paint = async (stroke: boolean, fill: boolean, closeFirst: boolean): Promise<void> => {
       if (closeFirst) close();
       const kept = subpaths.filter((s) => s.points.length >= 2);
       if (kept.length > 0 && (stroke || fill) && this.shown()) {
         const k = Math.sqrt(Math.abs(st.ctm[0] * st.ctm[3] - st.ctm[1] * st.ctm[2]));
         if (st.clip.shaped) this.shapedClip = true;
         const inside = st.clip.rect ? clipSubpaths(kept, st.clip.rect, fill) : kept;
-        if (inside.length > 0) {
+        // a fill with a shading pattern is painted in bands over the path, cut to the clip rectangle
+        const shaded = fill && st.fillShading
+          ? await this.shadingPaths(st.fillShading.shading, res, st.fillShading.ctm, kept.map((s) => (st.clip.rect ? cutPolygon(s.points, st.clip.rect) : s.points)))
+          : null;
+        if (shaded !== null) {
+          this.paths.push(...shaded);
+          if (stroke && inside.length > 0) {
+            this.paths.push({ subpaths: inside, stroke: st.stroke, fill: null, width: st.lineWidth * k, dashes: lineDashes(st.dash, k), cap: st.cap, join: st.join, miter: st.miter, layer: this.layerNow() });
+          }
+        } else if (inside.length > 0) {
           this.paths.push({
             subpaths: inside,
             stroke: stroke ? st.stroke : null,
@@ -3308,26 +3577,26 @@ class Painter {
             break;
           }
           case "S":
-            paint(true, false, false);
+            await paint(true, false, false);
             break;
           case "s":
-            paint(true, false, true);
+            await paint(true, false, true);
             break;
           case "f":
           case "F":
           case "f*":
-            paint(false, true, false);
+            await paint(false, true, false);
             break;
           case "B":
           case "B*":
-            paint(true, true, false);
+            await paint(true, true, false);
             break;
           case "b":
           case "b*":
-            paint(true, true, true);
+            await paint(true, true, true);
             break;
           case "n":
-            paint(false, false, false);
+            await paint(false, false, false);
             break;
           case "CS":
             st.strokeSpace = await this.colorSpace(ops[0] ?? null, res);
@@ -3336,6 +3605,7 @@ class Painter {
           case "cs":
             st.fillSpace = await this.colorSpace(ops[0] ?? null, res);
             st.fill = st.fillSpace.rgb(st.fillSpace.initial);
+            st.fillShading = null;
             break;
           case "SC":
           case "SCN":
@@ -3344,6 +3614,7 @@ class Painter {
           case "sc":
           case "scn":
             st.fill = (await this.patternFor(st.fillSpace, ops, res, depth)) ?? st.fillSpace.rgb(ops.filter((o): o is number => typeof o === "number"));
+            st.fillShading = await this.shadingPatternFor(st.fillSpace, ops, res, st.base);
             break;
           case "G":
             st.strokeSpace = DEVICE_GRAY;
@@ -3352,6 +3623,7 @@ class Painter {
           case "g":
             st.fillSpace = DEVICE_GRAY;
             st.fill = DEVICE_GRAY.rgb([at(0)]);
+            st.fillShading = null;
             break;
           case "RG":
             st.strokeSpace = DEVICE_RGB;
@@ -3360,6 +3632,7 @@ class Painter {
           case "rg":
             st.fillSpace = DEVICE_RGB;
             st.fill = DEVICE_RGB.rgb([at(0), at(1), at(2)]);
+            st.fillShading = null;
             break;
           case "K":
             st.strokeSpace = DEVICE_CMYK;
@@ -3368,6 +3641,7 @@ class Painter {
           case "k":
             st.fillSpace = DEVICE_CMYK;
             st.fill = DEVICE_CMYK.rgb([at(0), at(1), at(2), at(3)]);
+            st.fillShading = null;
             break;
           case "BT":
             tm = IDENTITY;
@@ -3482,7 +3756,7 @@ class Painter {
               break;
             }
             this.run = null;
-            await this.draw(body, isDict(fr) ? fr : res, { ...st, ctm: mul(m, st.ctm) }, depth + 1);
+            await this.draw(body, isDict(fr) ? fr : res, { ...st, ctm: mul(m, st.ctm), base: mul(m, st.ctm) }, depth + 1);
             this.marks.length = mark;
             this.run = null;
             break;
@@ -3491,7 +3765,14 @@ class Painter {
             const shs = res ? r.get(res.get("Shading")) : null;
             const sh = isDict(shs) ? r.get(shs.get(nameOf(ops[0]) ?? "")) : null;
             if (!this.shown()) break;
-            // a gradient can't be returned, so it is painted as its middle colour over the clip rectangle
+            // a shading of types 1 to 3 is painted in bands of solid colour over the clip
+            const region = clipRings(st.clip);
+            const banded = sh !== null && region !== null ? await this.shadingPaths(sh, res, st.ctm, region) : null;
+            if (banded !== null) {
+              this.paths.push(...banded);
+              break;
+            }
+            // any other shading (a mesh) is painted as its middle colour over the clip rectangle
             const mid = sh !== null ? await this.shadingColour(sh, res) : null;
             if (!mid || (!st.clip.rect && !st.clip.shape)) {
               this.skip("shadings");
@@ -3809,6 +4090,7 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
       // Rodeo's lines have no field for a cap, a join or a mitre limit, so the file's are read and noted, not drawn
       const ends = paths.filter((q) => q.stroke && (q.cap !== 0 || q.join !== 0 || q.miter !== 10)).length;
       if (ends > 0) notes.push(`${ends} line${ends === 1 ? " has" : "s have"} a cap, join or mitre limit other than the default, which Rodeo's lines do not keep, so ${ends === 1 ? "it comes" : "they come"} in with the default ends.`);
+      if (painter.bandedGradients > 0) notes.push(`${painter.bandedGradients} gradient${painter.bandedGradients === 1 ? " is" : "s are"} drawn in bands of solid colour, each band its colour where it lies.`);
       if (painter.flatGradients > 0) notes.push(`${painter.flatGradients} gradient${painter.flatGradients === 1 ? " is" : "s are"} drawn as the middle colour of the gradient.`);
       // the print boxes and the transparency group are data: they are read, and not drawn
       const printBoxes = { bleed: boxOf(r, p.dict.get("BleedBox")), trim: boxOf(r, p.dict.get("TrimBox")), art: boxOf(r, p.dict.get("ArtBox")) };

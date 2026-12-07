@@ -148,7 +148,7 @@ Each copies its settings from an image the drawing already has.
 
 **File › Import › Import PDF…** (or dropping a `.pdf`) places a page of a PDF as vector objects, grouped and centred in the view.
 
-The PDF import brings in one page's line work and fills as lines and polygons (holes kept) in the drawing's nearest colours at their line weights, and its text as text objects on their baselines, angles and sizes.
+The PDF import brings in one page's line work and fills as lines and polygons (holes kept) in their own colours at their line weights, and its text as text objects on their baselines, angles and sizes.
 
 Each PDF layer (optional content) becomes a class of the same name; a layer the PDF hides by default stays out. Dashed lines come in on a line type with the same dashes (one is made, named "PDF dash …", when the drawing has none like it). A page with a `/UserUnit` comes in at its true size. Text in the standard 14 fonts is spaced by their real widths, the Symbol font's letters come in as Greek and ZapfDingbats' symbols as their characters, and text in an embedded font with no text table of its own is read through the font's own character map. Japanese text set in Adobe's Japan1 fonts, and simplified Chinese in Adobe's GB1 fonts, comes in with its characters, through Adobe's own character maps, which load only when a PDF needs them; so does text in a font that carries its own character map. Stamps and other annotations with a look of their own are drawn; hidden ones aren't.
 
@@ -158,11 +158,11 @@ Its pictures come in as image objects where they lie on the page, over or beneat
 
 Form XObjects are followed. The reader (`web/src/import/pdf.ts`, no dependencies) finds objects by scanning, so damaged cross-reference tables don't matter, a file whose page list is broken still opens from the pages it holds, and an object a later edit of the file deleted stays deleted. Colours in ICC profiles are converted to the screen's, CMYK ones through the profile's own table where it has one. Annotations shown only when printed are left out, as on screen.
 
-A rectangular clip cuts the lines, fills and pictures it crosses; a line of text outside it is left out, one inside or across it is kept whole. A gradient or pattern comes in as one colour (its middle or average), and the summary says so.
+A rectangular clip cuts the lines, fills and pictures it crosses; a line of text outside it is left out, one inside or across it is kept whole. A gradient (an axial, radial or function-based shading) comes in as bands of solid colour, each its colour where it lies, filling its clip or the shape it fills, however that is shaped. A mesh gradient or a pattern comes in as one colour (its middle or average), and the summary says how many of each.
 
 An encrypted PDF that opens without a password (one that only stops printing or copying, say) comes in like any other; one that asks for a password to open is refused. Annotations come in as they look on the page; those with no drawn look of their own (a link, a pop-up note) are left out and counted.
 
-**Limits:** turned pictures and pictures in other formats (CMYK, JPEG 2000, stencil masks) are left out and counted. A clip that isn't a rectangle isn't applied (the summary says so), a shading whose colour can't be worked out is left out and counted, text in a font with neither a text table nor a character map comes in blank, and a file that needs a password is refused.
+**Limits:** turned pictures and pictures in other formats (CMYK, JPEG 2000, stencil masks) are left out and counted. A clip that isn't a rectangle isn't applied to lines, fills and pictures (the summary says so), a shading whose colour can't be worked out is left out and counted, text in a font with neither a text table nor a character map comes in blank, and a file that needs a password is refused.
 
 ### Import Metafile…
 

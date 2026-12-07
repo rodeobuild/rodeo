@@ -15,7 +15,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { crc32 } from "../core/bytes.ts";
-import { openPdf, type PdfPage, type PdfPicture } from "./pdf.ts";
+import { openPdf, type PdfColor, type PdfPage, type PdfPicture } from "./pdf.ts";
 import { parseFontProgram } from "./pdfFont.ts";
 import { bytesOf, embeddedCMap, japan1Unicode, parseCMap, rawOf, setCMapSource } from "./pdfCMap.ts";
 import { iccCmykColor, iccColor as parseIcc } from "./pdfIcc.ts";
@@ -433,6 +433,29 @@ function doc(o: { catalog?: string; page?: string; content: string; resources?: 
 const font = (base: string, extra = ""): string => `<< /Type /Font /Subtype /Type1 /BaseFont /${base} ${extra} >>`;
 const maxX = (pts: readonly { x: number }[]): number => Math.max(...pts.map((p) => p.x));
 
+/** Whether a point is inside an outline (even-odd over its subpaths). */
+function insideOutline(subs: readonly { points: readonly { x: number; y: number }[] }[], x: number, y: number): boolean {
+  let inside = false;
+  for (const s of subs) {
+    const p = s.points;
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+      if (p[i].y > y !== p[j].y > y && x < ((p[j].x - p[i].x) * (y - p[i].y)) / (p[j].y - p[i].y) + p[i].x) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** The fill on top at a point (the last filled path painted under it, as the page paints them), or null when nothing is painted there. */
+function fillAt(page: PdfPage, x: number, y: number): PdfColor | null {
+  for (let i = page.paths.length - 1; i >= 0; i--) {
+    const q = page.paths[i];
+    if (q.fill && insideOutline(q.subpaths, x, y)) return q.fill;
+  }
+  return null;
+}
+const isColour = (c: PdfColor | null, r: number, g: number, b: number, tol = 0.02): boolean =>
+  !!c && Math.abs(c.r - r) < tol && Math.abs(c.g - g) < tol && Math.abs(c.b - b) < tol;
+
 {
   // /UserUnit 2: the page is twice its MediaBox in points, and a line is twice as long
   const page = await firstPage(doc({ page: "/MediaBox [0 0 100 50] /UserUnit 2", content: "0 0 m 10 0 l S" }));
@@ -537,8 +560,17 @@ const maxX = (pts: readonly { x: number }[]): number => Math.max(...pts.map((p) 
       extra: ["<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>"],
     }),
   );
-  const f = page.paths[0]?.fill;
-  check(page.paths.length === 1 && !!f && near(f.r, 0.5) && near(f.g, 0) && near(f.b, 0.5), `a gradient is its middle colour (got ${JSON.stringify(f)})`);
+  // a red to blue run is 128 bands (each channel moves 1 over 128, so neighbours differ by 2 of 255 at most)
+  check(page.paths.length === 128, `a red to blue axial run is 128 bands (got ${page.paths.length})`);
+  check(isColour(fillAt(page, 0.5, 50), 0.996, 0, 0.004, 0.005) && isColour(fillAt(page, 99.5, 50), 0.004, 0, 0.996, 0.005), `the first band is red and the last blue (got ${JSON.stringify([fillAt(page, 0.5, 50), fillAt(page, 99.5, 50)])})`);
+  check(isColour(fillAt(page, 50, 50), 0.5, 0, 0.5, 0.01), `the band at the middle of Coords is purple (got ${JSON.stringify(fillAt(page, 50, 50))})`);
+  let worst = 0;
+  for (let x = 0.5; x < 99.5; x += 0.25) {
+    const a = fillAt(page, x, 50);
+    const b = fillAt(page, x + 0.25, 50);
+    if (a && b) worst = Math.max(worst, Math.abs(a.r - b.r), Math.abs(a.b - b.b));
+  }
+  check(worst <= 2 / 255 + 1e-6, `neighbouring bands differ by no more than 2 of 255 (worst ${(worst * 255).toFixed(2)})`);
   check(page.notes.length === 1 && page.skipped.shadings === undefined, "the page notes the gradient, and nothing is left out");
 }
 
@@ -962,8 +994,8 @@ function cmykTableOf(wide: boolean): Uint8Array {
       ],
     }),
   );
-  const f = page.paths[0]?.fill;
-  check(!!f && near(f.r, 0) && near(f.g, 1) && near(f.b, 0), `a stitching function's middle is the second function's start (got ${JSON.stringify(f)})`);
+  const f = fillAt(page, 0.503, 50);
+  check(isColour(f, 0, 1, 0, 0.02), `a stitching function's middle band is the second function's start (got ${JSON.stringify(f)})`);
 }
 
 {
@@ -978,8 +1010,8 @@ function cmykTableOf(wide: boolean): Uint8Array {
       ],
     }),
   );
-  const f = page.paths[0]?.fill;
-  check(!!f && near(f.r, 0.2) && near(f.g, 0.4) && near(f.b, 0.6), `a type 1 shading with a PostScript function is its centre colour (got ${JSON.stringify(f)})`);
+  const f = fillAt(page, 0.5, 0.5);
+  check(isColour(f, 0.2, 0.4, 0.6, 1e-6), `a type 1 shading with a PostScript function is its cell's colour (got ${JSON.stringify(f)})`);
 }
 
 {
@@ -994,8 +1026,8 @@ function cmykTableOf(wide: boolean): Uint8Array {
       ],
     }),
   );
-  const f = page.paths[0]?.fill;
-  check(!!f && Math.abs(f.r - 0.5) < 0.01, `a sampled function's middle sample is half way (got ${JSON.stringify(f)})`);
+  const f = fillAt(page, 0.503, 50);
+  check(!!f && Math.abs(f.r - 0.5) < 0.01, `a sampled function's middle band is half way (got ${JSON.stringify(f)})`);
 }
 
 {
@@ -1088,21 +1120,66 @@ function updatedPdf(deleted: boolean): Uint8Array {
 // ---- shaded clips, many-input sampled functions and a CID font with no cmap -----------------
 
 {
-  // a shading under a triangle clip is painted as its middle colour filling the triangle (purple from red and blue)
-  const shade = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 1 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+  // Extend on both sides: the first and last bands run on past Coords in one strip each, so red is at the far left and blue at the far right
+  const ext = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [50 0 150 0] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+  const page = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 200 100 re W n /Sh1 sh", extra: [ext] }));
+  check(page.paths.length === 130 && isColour(fillAt(page, 10, 50), 1, 0, 0, 0.001) && isColour(fillAt(page, 190, 50), 0, 0, 1, 0.001), `an extended axial run is its 128 bands and one strip each side (got ${page.paths.length} paths, ${JSON.stringify([fillAt(page, 10, 50), fillAt(page, 190, 50)])})`);
+  check(isColour(fillAt(page, 100, 50), 0.5, 0, 0.5), `an extended run is purple at the middle of Coords (got ${JSON.stringify(fillAt(page, 100, 50))})`);
+}
+
+{
+  // without Extend nothing is painted past the ends of Coords
+  const ext = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [50 0 150 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+  const page = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 200 100 re W n /Sh1 sh", extra: [ext] }));
+  check(page.paths.length === 128 && fillAt(page, 10, 50) === null && fillAt(page, 190, 50) === null, `no Extend leaves the 128 bands alone (got ${page.paths.length} paths)`);
+}
+
+{
+  // a radial shading is rings: red at the centre, blue at its outer circle (radius 50), nothing past it
+  const rad = "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [100 50 0 100 50 50] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+  const page = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 200 100 re W n /Sh1 sh", extra: [rad] }));
+  check(isColour(fillAt(page, 100, 50), 1, 0, 0, 0.02), `a radial run is red at its centre (got ${JSON.stringify(fillAt(page, 100, 50))})`);
+  check(isColour(fillAt(page, 125, 50), 0.5, 0, 0.5), `a radial run is purple half way out (got ${JSON.stringify(fillAt(page, 125, 50))})`);
+  check(isColour(fillAt(page, 145, 50), 0.1, 0, 0.9), `a radial run is blue near its outer circle (got ${JSON.stringify(fillAt(page, 145, 50))})`);
+  check(fillAt(page, 165, 50) === null, "nothing is painted past the outer circle without Extend");
+  // with a start circle of radius 20, the disc inside it is not painted (its ring is a hole, not a disc)
+  const hole = "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [100 50 20 100 50 50] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+  const h = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 200 100 re W n /Sh1 sh", extra: [hole] }));
+  check(fillAt(h, 100, 50) === null, "a radial run with a start circle leaves the disc inside it unpainted");
+  check(isColour(fillAt(h, 130, 50), 2 / 3, 0, 1 / 3), `the ring a third of the way out is a third blue (got ${JSON.stringify(fillAt(h, 130, 50))})`);
+  // circles that shrink (radius 40 to 0), extended both ways: red past the start circle, blue at the centre, purple between
+  const shrink = "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [100 50 40 100 50 0] /Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+  const sk = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 200 100 re W n /Sh1 sh", extra: [shrink] }));
+  check(isColour(fillAt(sk, 180, 50), 1, 0, 0, 0.02) && isColour(fillAt(sk, 120, 50), 0.5, 0, 0.5) && isColour(fillAt(sk, 100.5, 50), 0, 0, 1, 0.03), `shrinking circles extended both ways: red outside, purple half way, blue at the centre (got ${JSON.stringify([fillAt(sk, 180, 50), fillAt(sk, 120, 50), fillAt(sk, 100.5, 50)])})`);
+  // a star-shaped clip that crosses the circles: each band is one shape (or one with the start circle as a hole), never a ring cut by the clip
+  const star = "100 95 m 110 62 l 145 62 l 117 42 l 128 8 l 100 28 l 72 8 l 83 42 l 55 62 l 90 62 l h W n /Sh1 sh";
+  const st = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: star, extra: [rad] }));
+  check(st.paths.length > 10 && st.paths.every((q) => q.subpaths.length === 1) && isColour(fillAt(st, 100, 50), 1, 0, 0, 0.02) && isColour(fillAt(st, 100, 75), 0.5, 0, 0.5), `a radial run under a star clip is discs, red at the centre, purple half way (got ${st.paths.length} paths, ${JSON.stringify([fillAt(st, 100, 50), fillAt(st, 100, 75)])})`);
+}
+
+{
+  // a shading pattern fills a rectangle: its axis is moved 100 across by the pattern's matrix, so the bands run from 100 to 200
+  const pat = "<< /PatternType 2 /Shading 6 0 R /Matrix [1 0 0 1 100 0] >>";
+  const shade = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+  const page = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Pattern << /P1 5 0 R >>", content: "/Pattern cs /P1 scn 0 0 200 100 re f", extra: [pat, shade] }));
+  check(fillAt(page, 50, 50) === null && isColour(fillAt(page, 110, 50), 0.9, 0, 0.1, 0.02) && isColour(fillAt(page, 150, 50), 0.5, 0, 0.5, 0.02), `a shading pattern is bands moved by its matrix (got ${JSON.stringify([fillAt(page, 50, 50), fillAt(page, 110, 50), fillAt(page, 150, 50)])})`);
+}
+
+{
+  // a shading under a triangle clip is painted in bands filling the triangle: purple at its middle, nothing outside it
+  const shade = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
   const page = await firstPage(doc({ resources: "/Shading << /Sh1 5 0 R >>", content: "q 50 0 m 150 0 l 100 100 l h W n /Sh1 sh Q", extra: [shade] }));
-  const p = page.paths[0];
-  const f = p?.fill;
-  check(page.paths.length === 1 && !!f && near(f.r, 0.5) && near(f.g, 0) && near(f.b, 0.5), `a shading under a triangle clip fills the triangle with its middle colour (got ${JSON.stringify(f)})`);
-  check(p?.subpaths.length === 1 && p.subpaths[0].points.length === 3 && page.skipped.shadings === undefined, `the triangle's outline is the clip, and nothing is counted as a flat shading (skipped ${JSON.stringify(page.skipped)})`);
+  const pts = page.paths.flatMap((q) => q.subpaths.flatMap((s) => s.points));
+  check(isColour(fillAt(page, 100, 20), 0.5, 0, 0.5) && fillAt(page, 20, 10) === null, `a shading under a triangle clip is bands filling the triangle (purple inside, nothing outside) (got ${JSON.stringify(fillAt(page, 100, 20))})`);
+  check(pts.length > 0 && pts.every((q) => q.x >= 50 - 1e-6 && q.x <= 150 + 1e-6 && q.y >= -1e-6 && q.y <= 100 + 1e-6) && page.skipped.shadings === undefined, `the bands stay inside the triangle, and nothing is counted as a flat shading (skipped ${JSON.stringify(page.skipped)})`);
 }
 
 {
   // a triangle clip inside a rectangle clip: the fill is cut to the rectangle, so no point is past x 100
-  const shade = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 1 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+  const shade = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
   const page = await firstPage(doc({ resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 100 100 re W n q 50 0 m 150 0 l 100 100 l h W n /Sh1 sh Q", extra: [shade] }));
   const pts = page.paths.flatMap((q) => q.subpaths.flatMap((s) => s.points));
-  check(page.paths.length === 1 && pts.length > 0 && Math.max(...pts.map((q) => q.x)) <= 100 + 1e-6, `a triangle clip inside a rectangle clip is cut to the rectangle (x up to ${pts.length ? Math.max(...pts.map((q) => q.x)) : "none"})`);
+  check(page.paths.length > 0 && pts.length > 0 && Math.max(...pts.map((q) => q.x)) <= 100 + 1e-6, `a triangle clip inside a rectangle clip is cut to the rectangle (x up to ${pts.length ? Math.max(...pts.map((q) => q.x)) : "none"})`);
 }
 
 {
@@ -1414,6 +1491,22 @@ function updatedPdf(deleted: boolean): Uint8Array {
   check(!!used && used.codes(Uint8Array.of(0x81, 0x40)).map((k) => used.cid(k)).join(",") === "99" && used.codes(Uint8Array.of(0xb4, 0xad)).map((k) => used.cid(k)).join(",") === "1328", "a usecmap stream takes its base CMap's codes and CIDs, and its own ranges first");
   check((await embeddedCMap("/Nope-H usecmap")) === null, "a usecmap stream naming a CMap Rodeo doesn't carry gives no CMap");
   setCMapSource(async () => null);
+}
+
+{
+  // a function-based shading (type 1) is a grid of cells, each its colour at its centre: PostScript {0} gives (x, y, 0), so red runs with x and green with y.
+  // Its Matrix takes the unit domain to the 100 point page, so the cells cover the clip.
+  const fn = stream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", enc("{ 0 }"));
+  const page = await firstPage(doc({ resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 100 100 re W n /Sh1 sh", extra: ["<< /ShadingType 1 /ColorSpace /DeviceRGB /Domain [0 1 0 1] /Matrix [100 0 0 100 0 0] /Function 6 0 R >>", fn] }));
+  const c = fillAt(page, 25.3, 75.3);
+  check(page.paths.length === 32 * 32 && isColour(c, 0.25, 0.75, 0, 0.02), `a function-based shading is 32 by 32 cells, each its centre colour (got ${page.paths.length} paths, ${JSON.stringify(c)})`);
+}
+
+{
+  // the current transform: a 2 x scale doubles the axis, so its 0 to 50 run is 0 to 100 on the page and the purple middle is at x 50
+  const shade = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 50 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+  const page = await firstPage(doc({ page: "/MediaBox [0 0 200 100]", resources: "/Shading << /Sh1 5 0 R >>", content: "q 2 0 0 2 0 0 cm 0 0 100 50 re W n /Sh1 sh Q", extra: [shade] }));
+  check(isColour(fillAt(page, 50, 25), 0.5, 0, 0.5) && fillAt(page, 120, 25) === null, `the shading follows the current transform (got ${JSON.stringify(fillAt(page, 50, 25))})`);
 }
 
 // Real public files: PDF_SAMPLES=<folder> walks the folder and prints one row per PDF, what it reads, and anything refused.

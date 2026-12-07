@@ -113,6 +113,7 @@ export const RELEASES: readonly Release[] = [
 - 3D solids in DWG and DXF files bring their lofted, swept and blended faces, and edges along intersection curves, where those faces were left out before.
 - PDF export writes text in every European language, Greek, Cyrillic, Japanese, Korean and Chinese, the euro sign, dashes and curly quotes, arrows, maths signs, ※, circled numbers and ㎡, where before they came out as question marks.
 - PDF import brings stencil pictures in their colour, form fields' values, and simplified Chinese text.
+- PDF gradients (axial, radial and function-based shadings) come in as gradients, in bands too fine to see, where before each was one colour, and every PDF colour comes in exactly instead of as the nearest colour in the palette.
 - ACIS files (.sat and .sab) open on their own, each body meshed and coloured as the file colours it: File > Import > Import ACIS…, File > Open or a drop.
 - EMF+ metafiles (from Office and GDI+ programs) bring their text, curves, PNG and JPEG pictures, clips and region clips, arrowheads and other custom line ends, gradient brushes in bands or layers, and metafiles placed inside them; a metafile whose plain records draw nothing is drawn from its EMF+ records. Export EMF writes JPEG pictures and turned pictures.
 - IFC files bring their textures, and Export IFC 4 and 4.3 writes them; a space's boundaries in Object Info are counted by kind with their areas, and a file of types placed nowhere shows each type.

@@ -171,6 +171,26 @@ export function askPage(pages: number, scale: number, title: string, note: strin
   });
 }
 
+/** Most colours one placed page adds to the drawing's colour table; past it, its colours are rounded to fewer levels. */
+export const MAX_PDF_COLORS = 4096;
+
+/** "#rrggbb" for a PDF colour (channels 0..1). */
+export function pdfHex(c: PdfColor): string {
+  return "#" + [c.r, c.g, c.b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Colours ("#rrggbb") as they are, or, when there are more than `max` different ones (a page of gradient
+ * bands), each channel rounded to steps of 2, 4, 8… levels until no more than `max` are left. Same order and length.
+ */
+export function colorBudget(colors: readonly string[], max: number): string[] {
+  let out = [...colors];
+  for (let step = 2; new Set(out).size > max && step <= 128; step *= 2) {
+    out = colors.map((c) => "#" + [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(c.slice(i, i + 2), 16) / step) * step).toString(16).padStart(2, "0")).join(""));
+  }
+  return out;
+}
+
 /** The drawing's colour nearest each PDF colour (channels 0..1), by palette index. */
 export function colorMatcher(): (c: PdfColor) => number {
   const doc = store.session?.doc;
@@ -235,6 +255,30 @@ function tidy(pts: readonly Pt[], closed: boolean): Pt[] {
   return out;
 }
 
+/**
+ * A point inside a ring, off its outline: the middle of the first span a line across its middle height has inside it.
+ * A ring's first corner can lie on an outline it shares (a band cut to the same clip as the shape holding it), so
+ * nesting is tested from here instead. The first corner when the ring has no area.
+ */
+export function innerPoint(ring: readonly Pt[]): Pt {
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  for (const p of ring) {
+    y0 = Math.min(y0, p.y);
+    y1 = Math.max(y1, p.y);
+  }
+  // a height a little off the middle, so the line passes no corner
+  const y = y0 + (y1 - y0) * 0.4999;
+  const xs: number[] = [];
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    if (a.y > y !== b.y > y) xs.push(a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y));
+  }
+  xs.sort((a, b) => a - b);
+  return xs.length >= 2 && xs[1] > xs[0] ? { x: (xs[0] + xs[1]) / 2, y } : ring[0];
+}
+
 /** Filled rings as polygons: each outer ring with the holes directly inside it. */
 export function fillShapes(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
   if (rings.length === 1 || rings.length > MAX_NESTED_SUBPATHS) return rings.map((points) => ({ points, holes: false }));
@@ -242,7 +286,7 @@ export function fillShapes(rings: Pt[][]): { points: Pt[]; holes: boolean }[] {
   for (let i = 0; i < sized.length; i++) {
     // the smallest ring holding this one is the one checked last
     for (let j = i - 1; j >= 0; j--) {
-      if (inside(sized[i].points[0], sized[j].points)) {
+      if (inside(innerPoint(sized[i].points), sized[j].points)) {
         sized[i].parent = j;
         sized[i].depth = sized[j].depth + 1;
         break;
@@ -270,7 +314,19 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
   const ox = view.cx - (page.width * k) / 2;
   const oy = view.cy - (page.height * k) / 2;
   const world = (p: Pt): Pt => ({ x: ox + p.x * k, y: oy + p.y * k });
-  const colorOf = colorMatcher();
+  // each colour is a slot in `colors` until the drawing's colour table takes them all in the undo step
+  const colors: string[] = [];
+  const slots = new Map<string, number>();
+  const colorOf = (c: PdfColor): number => {
+    const css = pdfHex(c);
+    let i = slots.get(css);
+    if (i === undefined) {
+      i = colors.length;
+      colors.push(css);
+      slots.set(css, i);
+    }
+    return i;
+  };
   const placed = choice.lines && session.canAdd("image") ? await pictureShapes(page.pictures, world) : [];
   const shapes: NewShape[] = [];
   const attrs: (Partial<Attributes> | undefined)[] = [];
@@ -363,9 +419,19 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
       const classOf = pdfClasses(s);
       const styleOf = pdfLineStyles(s, paperInchesPerPoint);
       const classes = layers.map((l) => (l === undefined ? store.activeClassIndex : classOf(l)));
+      // the page's colours exactly, added to the drawing's colour table as Vectorworks adds an imported colour
+      const coarse = colorBudget(colors, MAX_PDF_COLORS);
+      const unique = [...new Set(coarse)];
+      const added = s.addColors(unique);
+      const index = coarse.map((c) => added[unique.indexOf(c)]);
       const looks = attrs.map((a, i) => {
+        if (!a) return a;
         const d = dashes[i];
-        return d && a ? { ...a, lineStyle: styleOf(d) } : a;
+        const c: Partial<Attributes> = { ...a };
+        if (c.penFore !== undefined) c.penFore = index[c.penFore];
+        if (c.fillFore !== undefined) c.fillFore = index[c.fillFore];
+        if (c.fillBack !== undefined) c.fillBack = index[c.fillBack];
+        return d ? { ...c, lineStyle: styleOf(d) } : c;
       });
       const ids = s.addObjects(layerId, shapes, classes, looks);
       textFaces(s, ids, faces);
