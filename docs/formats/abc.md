@@ -97,7 +97,7 @@ Code: `web/src/import/abc.ts` (`xformOf`, `localMatrix`, `opMatrix`), following 
 - [x] ✅ **`.inherits`** — v3 — Rodeo: reads — a bool; false stops the parent's transform applying to this object and its children
 - [ ] 🟡 **Op hints (low nibble of each code)** — v3 — Rodeo: ignores — the rotate-orientation hint and Maya's shear-matrix hint are not applied
 - [ ] 🟡 **Rotation sense** — v3 — Rodeo: uses Imath's right-handed axis-angle matrix — checked against a synthetic quarter turn in `abc.check.ts`, not against a public file that rotates (the samples' rotations are all zero)
-- [ ] ⬜ **`isNotConstantIdentity`** — v3 — Rodeo: — a bool beside `.xform` in some Xforms (`cubes_coloured`, `rgba_grid`); not read. Its meaning is not known to this team
+- [ ] ⬜ **`isNotConstantIdentity`** — v3 — Rodeo: — a bool beside `.xform` in some Xforms (`cubes_coloured`, `rgba_grid`); not read. Its meaning is not known
 - [ ] ⬜ **Xform v1 and v2** — Rodeo: — the reader accepts the schema name, but no sample has one, so the layout is unchecked
 
 ### AbcGeom_PolyMesh_v1
@@ -138,7 +138,7 @@ Code: `web/src/import/abc.ts` (`kindOf`, `skipLabel`)
 
 Code: `web/src/import/abc.ts` (`readArchive`)
 
-- [ ] ⬜ **HDF5 layout (Alembic 1.0 to 1.1)** — HDF5 — Rodeo: refuses — detected by the `\x89HDF` magic; the message names the HDF5 layout and says to re-export as Ogawa. Not decoded: its groups, datasets and attributes are unknown to this team
+- [ ] ⬜ **HDF5 layout (Alembic 1.0 to 1.1)** — HDF5 — Rodeo: refuses — detected by the `\x89HDF` magic; the message names the HDF5 layout and says to re-export as Ogawa. Not decoded: its groups, datasets and attributes are not known
 - [x] ✅ **Refusals with messages** — all — Rodeo: — a file that is not Alembic, an unfinished or a non-Ogawa header, a bad archive root, and a data block or header that runs past the file end are each refused with a message naming the fault
 
 ### Units and axes
@@ -150,7 +150,7 @@ Code: `web/src/import/abc.ts` (`readArchive`)
 
 Things seen in files that nobody has explained yet, with where they were seen.
 
-- `unity/cube_visibility_enabled.abc` has `visible` 0 at its only sample, so the cube is hidden at frame 0 and left out (`hidden mesh`), and the file reads as zero parts. The planner should decide whether a hidden mesh is left out or brought in and marked hidden.
+- `unity/cube_visibility_enabled.abc` has `visible` 0 at its only sample, so the cube is hidden at frame 0 and left out (`hidden mesh`), and the file reads as zero parts. Not decided: whether a hidden mesh is left out or brought in and marked hidden.
 - `ofx/example-read-sample_ogawa.abc`: the Cinema 4D cloner and emitter shapes have 91 and 89 point samples, but no points (the cloner) or no faces (the emitter) at frame 0. Reading a later frame would give them faces.
 - `unity/cubes_coloured.abc` and `unity/cubes_normals.abc`: per-face or per-point colour and normal parameters sit in `.arbGeomParams` and `N`; not opened. Which scope and PODs they use is not checked.
 - `isNotConstantIdentity` (bool, beside `.xform`) in `unity/cubes_coloured.abc` and `unity/rgba_grid.abc`: its meaning is not confirmed.
@@ -166,5 +166,5 @@ Things seen in files that nobody has explained yet, with where they were seen.
 1. Read the first `uv` and `N` samples of a PolyMesh (`unity/cubes_normals.abc`, `unity/deformingSubdTest.abc`) into the part's UVs, moving the `uv` line to 🟡.
 2. Read `.arbGeomParams` colours from `unity/cubes_coloured.abc`, to give each part its colour, moving that line to 🟡.
 3. Pick a frame: map a chosen time to a stored sample through the time samplings (the slot mapping in `verifyIndex` is already there), so a later frame can be drawn. Needs the time-sampling line read.
-4. Decide with the planner how to treat `visible` at frame 0 (see the open question on `cube_visibility_enabled.abc`).
+4. Decide how to treat `visible` at frame 0 (see the open question on `cube_visibility_enabled.abc`).
 5. Check the Xform rotation sense on a public file that rotates, then mark the rotation line ✅.

@@ -100,7 +100,7 @@ Code: `web/src/import/kml.ts` (`readKml`, `parseKml`)
 - **KML 2.3 additions are not checked** against a 2.3 reader; Rodeo writes 2.2 only, and reads the `gx:` track extensions only.
 - **Empty geometry.** GDAL keeps a placemark whose geometry is typed but empty (`<LineString/>`, `<Point><coordinates/></Point>`) as a feature of that kind; Rodeo counts it as "no usable geometry" and leaves it out. The difference is 9 placemarks in GDAL's `geometries.kml` (GDAL null 3, Rodeo 12) and one in `kml_with_space_content_in_coordinates.kml`. Nothing is drawn for either, so this is not decided as a fix.
 - **Google's KML_Samples.kml** has a GroundOverlay with a rotation, read unrotated (counted in the notes). GDAL reads 21 features in it and Rodeo 21 too, since the ground overlays are read as their footprints.
-- **Model placemarks** are counted in the notes, not in the skipped count the import's message shows (that count is for MultiPatch features in shapefiles). The planner decides whether the message should name them.
+- **Model placemarks** are counted in the notes, not in the skipped count the import's message shows (that count is for MultiPatch features in shapefiles). Whether the message should name them is not decided.
 
 ## Next
 

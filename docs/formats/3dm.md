@@ -222,7 +222,7 @@ Things seen in the code, commits or the survey that nobody has explained yet.
 
 ## Next
 
-The most useful work left on this format, best first. Each names the ledger lines it would move. Items 3 and 8 are blocked on shared types or on public data (the diffs are in the team report); item 2 on rhino3dm.
+The most useful work left on this format, best first. Each names the ledger lines it would move. Items 3 and 8 are blocked on shared types or on public data (changes to shared types, not made); item 2 on rhino3dm.
 
 1. Read a printed hatch pattern at paper size (cut now only when it is model distances). Printed dashes are drawn since 2026-12-07. Then apply the linetype display scale once its rule is settled (it is read since 2026-12-07, and 1 on every public file): find a public Rhino file whose scale is not 1, with a dashed curve, and compare Rhino's own picture or a PDF printed from it (see Open questions, Linetype display scale). 2026-12-07: the 202 public files have no linetype display scale other than 1 (105 read 1; 97 have no settings chunk), so the scale is still unsettled.
 2. Object texture mapping: box, cylinder, planar and ray are read and logged, not applied. A public file with a box or cylinder mapping on a mesh whose render-mesh coordinates Rhino cached, or a picture Rhino made of one, would settle the evaluation; the sphere is checked against V4's cache and in the app (see Object texture mapping). Moves the box, cylinder and planar parts of Texture mapping.

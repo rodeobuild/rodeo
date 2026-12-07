@@ -107,7 +107,7 @@ Code: `web/src/export/eps.ts` (`pictureOps`, the `Do` case); `web/src/export/eps
 Code: `web/src/import/eps.ts` (`readEps`, `epsiGrey`, `tiffSize`)
 
 - [ ] 🟡 **Header reader** — EPSF 1.2 to 3.0 — Rodeo: reads (header only, no PostScript run) — the version line, bounding boxes (including `(atend)`), title, creator, creation date, pages, language level, needed fonts, the DOS sections, the TIFF's size and the EPSI size. A file that is not EPS is refused with an Error; a damaged DOS section is found again by its `%!` line, with a warning. Not wired into Open: a diff for the app's Open path, with the box as the placed size
-- [ ] 🟠 **Placing an EPS as a picture** — EPSF — Rodeo: — — needs the preview (the TIFF or the EPSI samples are read); not done here, and not a reader's job: a diff for the planner
+- [ ] 🟠 **Placing an EPS as a picture** — EPSF — Rodeo: — — needs the preview (the TIFF or the EPSI samples are read); not done: it is the app's job, not the reader's
 
 ## Open questions
 
@@ -124,7 +124,7 @@ Code: `web/src/import/eps.ts` (`readEps`, `epsiGrey`, `tiffSize`)
 
 1. Confirm the DSC order (`%%Trailer` after the last page, `showpage` before it) against the DSC text, or with a DSC checker, and then tick the trailer line.
 2. Write a DOS header with a TIFF preview, if the writer may take a binary part: a small change to `write.ts` (the `encodeParts` of a binary piece) and the parts type in `eps.ts`. Moves the DOS line to 🟡 written.
-3. Wire `readEps` into Open, so a .eps opens as a placed picture (its box, its preview) rather than being refused. A diff for the app code; the placement is the planner's call.
+3. Wire `readEps` into Open, so a .eps opens as a placed picture (its box, its preview) rather than being refused. A change to the app code; how it is placed is not decided.
 4. Render a clipped drawing and a dashed one with Ghostscript, and a Latin-1 accented text, to tick the clip, dash and text lines.
 5. Find a drawing with pictures in a public file (a Rodeo-readable one with raster images) and export it, so the picture path is proved on a real drawing and not only on built PNG and JPEG bytes.
 6. Find a Level 3 PostScript interpreter that has `.setfillconstantalpha` (a newer Ghostscript build or another interpreter), and test the guarded branch on it.

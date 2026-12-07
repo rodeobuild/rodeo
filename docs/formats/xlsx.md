@@ -137,7 +137,7 @@ Code: `web/src/import/worksheet.ts` (`readWorksheetFile`)
 - SYLK: a file that starts with a blank line (LibreOffice's `numfmt.slk`) is refused as "doesn't start with ID"; Excel's behaviour with such a file is not known. `CVE-2011-1276-1.slk` is a binary fuzz file and is refused, as it should be.
 - SYLK F records: the `D` and `N` fields of `F;P0;DG0G10;N3 10` (in `ooo80484-1.slk`, the one cell that has them) are not understood, nor the `G` or `F` letter before the font digit. The bold rule (`S` with `D`) has no sample with bold in the repo.
 - `unzip` doesn't check CRC-32, so a damaged stored entry reads as the bytes it has.
-- No check opens these files in Excel, Numbers or LibreOffice. `Numbers.app` is on the Mac the team works on; the xlsx is written to match what openpyxl reads, which is not the same test.
+- No check opens these files in Excel, Numbers or LibreOffice. `Numbers.app` is on the Mac these were checked on, but not used; the xlsx is written to match what openpyxl reads, which is not the same test.
 
 ## Next
 

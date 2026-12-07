@@ -11,7 +11,7 @@
 | Rodeo code | read: `web/src/import/tiles3d.ts` (`readTiles3d`), with glTF content by `parseGltf` in `web/src/import/mesh.ts`, points by the shape of `web/src/import/pointcloud.ts` (`cloudToMeshFile`). In the app: **File › Import › Import 3D Tiles…** takes a tile, a `tileset.json` with its tiles picked beside it, or a zip of the tileset's folder (`readTiles3dZip`, paths kept so same-named tiles in different folders are told apart); a tile also opens and drops, and the converter reads tiles |
 | Checks | `web/src/import/tiles3d.check.ts`: 27 checks on tiles built in code (a b3dm, an i3dm with three instances, orientation and scale, quantized positions, a pnts, a cmpt, a tileset with transforms, REPLACE and ADD, a nested tileset, a missing tile, an ECEF tileset that must stand up, and two refusals). With `TILES3D_SAMPLES` set it reads every public tileset and prints parts, faces, points, bounds in metres and skipped |
 | References | the 3D Tiles 1.0 and 1.1 specs (OGC Community Standard, github.com/CesiumGS/3d-tiles). Open source: CesiumJS (Apache-2.0, the reference reader), loaders.gl's tiles-3d module (visgl/loaders.gl; licence not checked this session) |
-| Test files | Public Cesium samples (github.com/CesiumGS/3d-tiles-samples, folder `1.0` and `1.1`), in the scratch folder `version-samples/3dtiles` (outside the repo, never committed) with a `SOURCES.tsv`: 1.0 DiscreteLOD (3 b3dm), RequestVolume (1 b3dm building, 4 city b3dm, 1 pnts, a nested city tileset), TreeBillboards (2 i3dm); 1.1 BoundingBoxTests (6 glb), MetadataGranularities (20 glb), MultipleContents (2 glb, one of points). The sample repo has no LICENSE file; the planner brief says Apache-2.0, unverified. No public `.cmpt` file was found |
+| Test files | Public Cesium samples (github.com/CesiumGS/3d-tiles-samples, folder `1.0` and `1.1`), in the scratch folder `version-samples/3dtiles` (outside the repo, never committed) with a `SOURCES.tsv`: 1.0 DiscreteLOD (3 b3dm), RequestVolume (1 b3dm building, 4 city b3dm, 1 pnts, a nested city tileset), TreeBillboards (2 i3dm); 1.1 BoundingBoxTests (6 glb), MetadataGranularities (20 glb), MultipleContents (2 glb, one of points). The sample repo has no LICENSE file; Apache-2.0 is assumed, not verified. No public `.cmpt` file was found |
 | Last swept | 2026-12-07 against `68fd3215` |
 
 ## Versions
@@ -100,11 +100,11 @@ Code: `web/src/import/tiles3d.ts` (`readPnts`), shape from `web/src/import/point
 
 ## Open questions
 
-- **Legacy b3dm headers.** The 20- and 24-byte layouts the planner's brief mentions are not in the 1.0 spec in the repo (a search finds no 20 or 24 byte header). Nothing is read from them.
+- **Legacy b3dm headers.** The 20- and 24-byte layouts said to come before 1.0 are not in the 1.0 spec in the repo (a search finds no 20 or 24 byte header). Nothing is read from them.
 - **Instance orientation with the glTF turn.** The reader takes an instance's basis as the columns (right, up, right × up) applied to the glTF's own axes, so with no orientation the basis is the y-up turn itself, and with EAST_NORTH_UP the instance's up is ENU up. That follows the spec's text ("x maps to right, y to up") and the samples' ENU alignment, but no public file with NORMAL_UP or NORMAL_RIGHT was available to confirm it.
 - **Which reference point the earth-centred model is moved to.** The reader uses a `region`'s centre, else the root bounding volume's centre transformed by the root's transform. A tileset whose root has no bounding volume uses the middle of its content's box.
 - **Local frame with large numbers.** A local tileset whose root centre is beyond 1,000 km from the origin is read as earth-centred. A local projected model (UTM) would be read that way wrongly; no public example seen.
-- **The sample licence.** The samples repo has no LICENSE file; the planner brief says Apache-2.0.
+- **The sample licence.** The samples repo has no LICENSE file; Apache-2.0 is assumed, not verified.
 - **No `.cmpt` in the public samples.** The composite reader is checked on tiles built in code only.
 
 ## Next

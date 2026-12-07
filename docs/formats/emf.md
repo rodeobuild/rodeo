@@ -5,7 +5,7 @@ Windows' picture files, both made of drawing records: the Enhanced Metafile (EMF
 | | |
 |---|---|
 | Kind | page |
-| Extensions | `.emf` and `.wmf` (the Import Metafile command takes both; the converter's `metafile` case reads `.wmf` once the planner applies the diff in the team report) |
+| Extensions | `.emf` and `.wmf` (the Import Metafile command and the converter's `metafile` case take both) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#windows-metafile-emf) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md. The spec is [MS-EMF] (and [MS-WMF], [MS-EMFPLUS]) from Microsoft's Open Specifications |
 | Rodeo code | read: `web/src/import/emf.ts` (`readEmf`, the header and the record player), `web/src/import/wmf.ts` (`readWmf`, the 16-bit records, played by the same `Player`), `web/src/import/emfPlus.ts` (`PlusPlayer`, `plusOnlyFile`), `web/src/app/emfImport.ts` (the Import Metafile command, takes .wmf through `readWmf`), `web/src/convert/read.ts` (the converter's `metafile`); write: `web/src/export/emf.ts` (`pageEmf`, the records), `web/src/export/pageOps.ts` (reads the PDF writer's operators back), `web/src/export/pdf.ts` (`layersPage`, the page it draws), `web/src/convert/write.ts` (the `emf` case) |
@@ -147,7 +147,7 @@ Code: `web/src/export/emf.ts` (`pageEmf`); `web/src/export/pageOps.ts` (`tokens`
 
 1. The embedded EMF in lo-TestEmfPlusDrawImagePointsWithMetafile: find why its record walk stops at byte 65,820 (Open questions), then draw the picture it holds (its EMF+ image object 1 is a bitmap, and its draw record is not reached yet).
 2. Region object 60 in lo-TestEmfPlusBrushPathGradientMultiSurroundColor: the file's SETCLIPREGION names it and no OBJECT record defines it. Find whether a multipart object is read short, or the file is wrong, and draw the clip if it is there.
-3. Gradient blends: read the blend factors of path and linear brushes (the brush data flags) and the linear gradient's angle, and draw the blend in lo-TestEmfPlusBrushPathGradientWithBlendColors; check the layers and bands in the app (the planner's browser: lo-TestEmfPlusBrushPathGradientWithBlendColors, lo-TestEmfPlusBrushPathGradientMultiSurroundColor, lo-TestEmfPlusDrawPathWithCustomCap, lo-TestEmfPlusSave).
+3. Gradient blends: read the blend factors of path and linear brushes (the brush data flags) and the linear gradient's angle, and draw the blend in lo-TestEmfPlusBrushPathGradientWithBlendColors; check the layers and bands in the app, in a browser (lo-TestEmfPlusBrushPathGradientWithBlendColors, lo-TestEmfPlusBrushPathGradientMultiSurroundColor, lo-TestEmfPlusDrawPathWithCustomCap, lo-TestEmfPlusSave).
 4. JPEG fancy upsampling for 4:2:0 (read and written as now: missing). The public 4:2:0 progressive pictures in `issue1905.pdf` are the comparison set (see Open questions); a 4:2:0 picture from a non-progressive public file would also show it.
 5. PLGBLT (79) layout: read by Rodeo and written by Rodeo from the MS-EMF field order. Check it against a second reader, and find a public file that has it.
 6. WMF masks: find a public WMF with SRCAND, MASKBLT or TRANSPARENTBLT (none in the set uses them yet), so the masked WMF path is checked on a file and not only on built records.

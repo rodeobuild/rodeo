@@ -12,7 +12,7 @@ Trimble's Tekla Structures model. A `.db1` is the model database: the steel and 
 | Checks | `web/src/import/tekla.check.ts`: profile parser, sweep bounding boxes, synthetic container walk, 7.82 refusal; `TEKLA_SAMPLES=<folder>` walks the models and writes OBJ files |
 | References | [SchoolerN1/tekla-db1-sdk](https://github.com/SchoolerN1/tekla-db1-sdk) (AGPL-3.0; C++20; early alpha 0.1.0; `src/container.cpp` header, table and delimiter rules; `src/generated/schemas.cpp` exact schemas for 8.74, 8.95, 9.08, 9.21, 9.52 and 9.66; the SDK's support matrix; its `codegen/` generator). Tekla Structures Open API (.NET, needs Tekla running; the examples repo is BSD-3-Clause, the API closed). [TrimbleSolutionsCorporation/HeadlessTeklaStructuresExample](https://github.com/TrimbleSolutionsCorporation/HeadlessTeklaStructuresExample) (needs a Tekla install). [razorcx/ifc-export](https://github.com/razorcx/ifc-export) (no licence; shows Tekla's own IFC export through its API, stale 2018) |
 | Test files | four public models, in `version-samples/tekla/` (see Test files below) |
-| Last swept | 2026-12-07 against the Tekla team's branch |
+| Last swept | 2026-12-07 against `be6cad30` |
 
 ## Versions
 

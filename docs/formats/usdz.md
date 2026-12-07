@@ -188,10 +188,10 @@ Things the code, checks or commits say are unexplained or unproven.
 - **Crate 0.13 to 0.16 value kinds.** Resolved for the pxr 26.11 crates in the check: every value kind the check writes reads back, as in 0.4.0 to 0.12.0, with variants, time samples and a reference into a package. No public file of these versions is on the list yet.
 - **Skeletal and time-sampled values.** The bike's skinned meshes and its SkelAnimation are read as static meshes at the points the file stores. Its 186 time samples all sit beside a `default`, so the bike reads its defaults; a time-sampled attribute with no default reads its earliest sample (checked on pxr's crates and on text), and the samples are not played back.
 - **UsdTransform2d rotation sign.** The schema doc (pxr's `shaderDefs.usda`) says `in * scale * rotate + translation` and "counter-clockwise"; the glslfx that would confirm the sign is empty in the install. The reader uses the row-vector matrix for a counter-clockwise turn. No public file in the list rotates a texture, so the sign is unproven against a renderer.
-- **Default time of a time-sampled attribute.** The reader keeps the attribute's `default` when it has one, else the value at the earliest sample. That is the brief's rule, not OpenUSD's composed value at its default time, which for a samples-only attribute holds no value.
+- **Default time of a time-sampled attribute.** The reader keeps the attribute's `default` when it has one, else the value at the earliest sample. That is Rodeo's rule, not OpenUSD's composed value at its default time, which for a samples-only attribute holds no value.
 - **Variant selection without a selection.** A variant set with no selection applies nothing. USD keeps no default variant in a layer, so no layer default is applied.
 - **Texel scale and bias.** The schema applies `inputs:scale` and `inputs:bias` to the texel (`value * scale + bias`), not to the coordinates; the first version of the Next list said coordinates, and the coordinates were not changed by them.
-- **Light brightness.** The factor rule (intensity × 2^exposure, 1 unless 10 or less) is the planner's, not a rule of the format. A file with intensity 20 comes in at 1, as the glTF reader does with large values; the light's real power is not kept.
+- **Light brightness.** The factor rule (intensity × 2^exposure, 1 unless 10 or less) is Rodeo's choice, not a rule of the format. A file with intensity 20 comes in at 1, as the glTF reader does with large values; the light's real power is not kept.
 - **Spot cone softness.** The beam as spread × (1 − softness) is this reader's reading of ShapingAPI's softness (0 hard edge). No renderer was run here to confirm the falloff matches; the spread (twice the half angle) is the one the schema states.
 - **Area lights placed as spots or points.** A SphereLight is a point at its centre; a DiskLight, RectLight or CylinderLight is a spot at its centre only when it has a cone, else counted. The area's size and shape are dropped.
 - **Light that is invisible.** A light under an invisible prim is left out without a count, as the parts under one are.
@@ -209,7 +209,7 @@ Things the code, checks or commits say are unexplained or unproven.
 
 The most useful work left on this format, best first. Each names the ledger lines it would move.
 
-1. Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves the Mesh normals line. Waits for the planner's decision on a normals field in `import/mesh.ts`.
+1. Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves the Mesh normals line. Waits for a decision on a normals field in `import/mesh.ts`.
 2. Give `MeshTexture` a wrap mode and a colour scale and bias (diff in the report), so the renderer applies clamp, mirror and the texel remap itself; moves the UsdTransform2d wrap caveat and the texel scale line.
 3. Read UsdPreviewSurface roughness, metallic and the normal map into fields on MeshPart in `import/mesh.ts` (diff in the report) rather than only the Object Info set; moves the other-inputs line. Waits with item 1.
 4. Pose skinned meshes from their joint weights and the SkelAnimation's joint transforms; moves the skeletons line.

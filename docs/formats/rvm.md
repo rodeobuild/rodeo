@@ -82,7 +82,7 @@ Code: `web/src/import/rvm.ts`
 
 ## Open questions
 
-- **Units.** The brief said the file is in millimetres. The primitives' numbers are millimetres, but the matrices of both Huldra files scale by 0.001, so the world is metres (the platform spans about 33 by 18 by 24 metres). The reader keeps the world as the matrix gives it and sets the frame to 1000 millimetres a unit. A file whose matrices scale by 1 is read as millimetres. Whether other exporters write the same 0.001 scale is not known.
+- **Units.** The file was expected to be in millimetres. The primitives' numbers are millimetres, but the matrices of both Huldra files scale by 0.001, so the world is metres (the platform spans about 33 by 18 by 24 metres). The reader keeps the world as the matrix gives it and sets the frame to 1000 millimetres a unit. A file whose matrices scale by 1 is read as millimetres. Whether other exporters write the same 0.001 scale is not known.
 - **The colour table.** Material numbers 1 to 64 and 206 to 255 map to names and RGB values as rvmparser's Colorizer gives them. Whether those values are AVEVA's standard table, or a table rvmparser reconstructed, is not known. Both Huldra files use one material each.
 - **COLR.** Colour table entries are read and not applied. What they override (their colour kind and index) is not known.
 - **HEAD version 1 and CNTB version 3.** Read by rvmparser's rules and not seen in any file. The four bytes after a version 3 group's material are read as transparency, a second byte of 2 and zeros, following rvmparser's own comment; the meaning of that 2 is unknown.

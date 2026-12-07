@@ -1,6 +1,6 @@
 # Chief Architect (.plan)
 
-Chief Architect's home building plan, from Chief Architect, Inc. A `.plan` is the building model (walls, floors, roofs, cabinets, fixtures, the library objects they use); `.layout` is the sheet set that prints it, and `.calibz` is named in the survey's brief but was not found in any source checked. The format is closed, and its container and version marker are not known: no open reader, spec or sample was found. The program documents only its DWG and DXF export. Rodeo has no reader; a `.plan` is refused by name. Home Designer, Chief's sister program, uses the same extension (per search snippets) and has no open reader either.
+Chief Architect's home building plan, from Chief Architect, Inc. A `.plan` is the building model (walls, floors, roofs, cabinets, fixtures, the library objects they use); `.layout` is the sheet set that prints it, and `.calibz` is named in one survey but was not found in any source checked. The format is closed, and its container and version marker are not known: no open reader, spec or sample was found. The program documents only its DWG and DXF export. Rodeo has no reader; a `.plan` is refused by name. Home Designer, Chief's sister program, uses the same extension (per search snippets) and has no open reader either.
 
 | | |
 |---|---|
@@ -62,13 +62,13 @@ Code: none yet.
 
 Code: none yet.
 
-- [ ] ⬜ **`.calibz`** — not verified — Rodeo: — — named in the survey's brief, but no file or source found; treat as unconfirmed
+- [ ] ⬜ **`.calibz`** — not verified — Rodeo: — — named in one survey, but no file or source found; treat as unconfirmed
 - [ ] ⬜ **Home Designer `.plan`** — Home Designer, same extension — Rodeo: — — per search snippets only; not verified, no open reader
 
 ## Open questions
 
 - Nothing about the container, signature or version marker is known from an open source. The first step is to see one real file's first bytes, from a public sample Chief Architect publishes, if any exists.
-- Whether the `.calibz` extension exists as a real file type was not verified; the survey found it only in the brief.
+- Whether the `.calibz` extension exists as a real file type was not verified; it was found named in one survey only.
 - Whether Home Designer and Chief Architect `.plan` files share a layout is unknown (search snippets only).
 - The `.pl1` extension for Chief Architect 9 and earlier is reported by third-party sites only; whether those files are readable at all is not known.
 
