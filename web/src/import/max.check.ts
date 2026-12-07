@@ -338,7 +338,56 @@ const good = buildCfb([["Scene", sceneBytes], ["ClassDirectory3", cdir3], ["DllD
   const sh = m.shapes?.[0]?.shape as { kind: string; points: { x: number; y: number }[]; closed: boolean } | undefined;
   check(m.shapes?.length === 1 && sh?.kind === "polyline" && sh.closed === true && sh.points.length === 3, `a closed spline reads as one closed polyline through its 3 knots, got ${JSON.stringify(sh)}`);
   check(!!sh && Math.abs(sh.points[1].x - 254) < 1e-6, `knots are in millimetres (10 in = 254 mm), got ${sh?.points[1].x}`);
-  check(m.warnings?.some((w) => w.includes("spline(s) read as polylines")) === true, "warns that spline curves between knots are not evaluated");
+  check(m.warnings?.some((w) => w.includes("spline(s) read as 2D polylines")) === true, "warns that spline curves are flattened");
+}
+
+// 5b. a shape of two splines (a letter and its hole): both come in; a curved span (handles off the knots) is flattened
+// through its handles, and the split Max 3 layout (0x2908 types, 0x290C points) reads the same knots
+{
+  const cdirL = concat([classEntry(-1, NODE, 1, "Node"), classEntry(-1, 0x1234n, 0x40, "Text")]);
+  // knot type, line type, aux, point, in, out, trailing word
+  const knot = (p: number[], inV: number[], outV: number[], lineType = 0): Uint8Array => concat([u32b(1), u32b(lineType), f32b(0), f32b(...p), f32b(...inV), f32b(...outV), u32b(0)]);
+  // a quarter-circle-like span from (0,0) to (10,10), handles at (5,0) and (10,5); then a straight span back
+  const curved = container(0x1010, [
+    prim(0x2900, u32b(2)),
+    prim(0x290a, concat([knot([0, 0, 0], [0, 0, 0], [5, 0, 0]), knot([10, 10, 0], [10, 5, 0], [10, 10, 0], 1)])),
+    prim(0x290d, u32b(0)),
+  ]);
+  const split = container(0x1010, [
+    prim(0x2900, u32b(3)),
+    prim(0x2908, concat([u32b(1), u32b(1), f32b(0), u32b(1), u32b(1), f32b(0), u32b(1), u32b(1), f32b(0)])),
+    prim(0x290c, concat([f32b(20, 0, 0, 20, 0, 0, 20, 0, 0), f32b(30, 0, 0, 30, 0, 0, 30, 0, 0), f32b(30, 5, 0, 30, 5, 0, 30, 5, 0)])),
+    prim(0x290d, u32b(1)),
+  ]);
+  const text = container(1, [container(0x2000, [curved, split])]); // class 1, the Text
+  const kids = [prim(0x0003, u32b(0)), node(0, "Letter", [0, 0, 0], 2), text];
+  const m = readMax(buildCfb([["Scene", container(0x200e, kids)], ["ClassDirectory3", cdirL]]), "text.max");
+  const shapes = (m.shapes ?? []).map((s) => s.shape as { kind: string; points: { x: number; y: number }[]; closed: boolean });
+  check(shapes.length === 2, `both splines of the shape come in, got ${shapes.length}`);
+  const c = shapes[0];
+  // open, 2 knots: 1 + 11 curve steps + 1 end = 13 points; the curve's middle (t = 0.5) is (6.875, 3.125) in, (174.625, 79.375) mm
+  check(c?.closed === false && c.points.length === 13, `the curved span is flattened to 13 points, got ${c?.points.length}`);
+  const mid = c?.points[6];
+  check(!!mid && Math.abs(mid.x - 174.625) < 1e-3 && Math.abs(mid.y - 79.375) < 1e-3, `the curve passes through its Bezier midpoint (174.625, 79.375) mm, got ${JSON.stringify(mid)}`);
+  const t = shapes[1];
+  check(t?.closed === true && t.points.length === 3 && Math.abs(t.points[1].x - 762) < 1e-3, `the split layout reads a closed straight triangle, got ${JSON.stringify(t)}`);
+}
+
+// 5c. a Text object: its string "ABA" laid out from one glyph per character by their advances (the A drawn twice)
+{
+  const cdirL = concat([classEntry(-1, NODE, 1, "Node"), classEntry(-1, 0x1235n, 0x40, "Text")]);
+  const knot = (x: number, y: number): Uint8Array => concat([u32b(1), u32b(1), f32b(0), f32b(x, y, 0), f32b(x, y, 0), f32b(x, y, 0), u32b(0)]);
+  const glyph = (code: number, advance: number, xs: number[]) => container(0x1030, [
+    prim(0x1000, u32b(code)),
+    prim(0x1010, f32b(advance)),
+    container(0x1020, [container(0x1010, [prim(0x2900, u32b(3)), prim(0x290a, concat([knot(xs[0], 0), knot(xs[1], 0), knot(xs[1], 10)])), prim(0x290d, u32b(1))])]),
+  ]);
+  const str = new TextEncoder().encode("ABA\0");
+  const text = container(1, [prim(0x1010, concat([u32b(str.length), str])), glyph(65, 100, [0, 50]), glyph(66, 80, [0, 40])]);
+  const kids = [prim(0x0003, u32b(0)), node(0, "Words", [0, 0, 0], 2), text];
+  const m = readMax(buildCfb([["Scene", container(0x200e, kids)], ["ClassDirectory3", cdirL]]), "words.max");
+  const firstXs = (m.shapes ?? []).map((sh) => Math.round((sh.shape as { points: { x: number }[] }).points[0].x / 25.4));
+  check(JSON.stringify(firstXs) === "[0,100,180]", `the text's glyphs sit at their advances (0, 100, 180 in), got ${JSON.stringify(firstXs)}`);
 }
 
 // 6. a Position/Rotation/Scale controller: Position XYZ (a keyed Y: its earliest key wins over the static value),

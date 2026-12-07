@@ -47,6 +47,8 @@ const DERIVED_TYPE = 0x2032;
 const DERIVED_WORLD_TYPE = 0x2033;
 const STANDARD_CLASS = 2n;
 const STANDARD_SUPER = 0xc00;
+/** The Physical material (3ds Max 2017 on), BlenderMax's PHYS_MTL. */
+const PHYSICAL_CLASS = 0xdeadc0013d6b1cecn;
 const LEGACY_PARAMBLOCK = 8n;
 
 const MAX_DEPTH = 64;
@@ -277,45 +279,149 @@ function editablePoly(container: MaxChunk, skipped: Record<string, number>): num
 }
 
 /** Reads a scene's `.max` bytes into a MeshFile: its nodes placed by their stored transforms, its meshes as parts. */
-/** A spline's knot record: 52 bytes (knot type, line type, an aux float, the point, its in and out tangents, a trailing float). */
+/** A spline's knot record: 52 bytes (knot type, line type, an aux float, the point, its in and out vectors, a trailing word). */
 const KNOT_BYTES = 52;
+const SPLINE_COUNT = 0x2900;
 const SPLINE_KNOTS = 0x290a;
 const SPLINE_CLOSED = 0x290d;
+/** 3ds Max 3 splits the knot record: 0x2908 (knot type, line type, aux; 12 bytes) and 0x290C (point, in, out; 36 bytes). */
+const SPLINE_KNOT_TYPES = 0x2908;
+const SPLINE_KNOT_POINTS = 0x290c;
+/** Points per curved span when a spline's Bezier segments are flattened. */
+const CURVE_STEPS = 12;
 
-/** The chunks that hold a spline's knots (its 0x290A records), searched down the object's containers. */
-function splineOwner(chunks: readonly MaxChunk[], depth = 0): readonly MaxChunk[] | null {
-  if (depth > MAX_DEPTH) return null;
-  if (chunks.some((c) => c.type === SPLINE_KNOTS)) return chunks;
-  for (const c of chunks) {
-    if (!c.container) continue;
-    const found = splineOwner(c.children, depth + 1);
-    if (found) return found;
+/** Whether a scene object holds a saved BezierShape: a 0x290A knot record (or the split 0x2908/0x290C pair) somewhere in it. */
+function hasSpline(chunks: readonly MaxChunk[], depth = 0): boolean {
+  if (depth > MAX_DEPTH) return false;
+  if (chunks.some((c) => c.type === SPLINE_KNOTS || c.type === SPLINE_KNOT_POINTS)) return true;
+  return chunks.some((c) => c.container && hasSpline(c.children, depth + 1));
+}
+
+type Knot = { p: number[]; inV: number[]; outV: number[]; straight: boolean };
+
+/**
+ * The splines of a saved BezierShape, in its own coordinates, flattened to points. Each spline is a container holding
+ * 0x2900 (its knot count), 0x290A (the knot records) and 0x290D (closed, 0 or 1); a shape with several splines (a
+ * Text's letters and holes) has one such container per spline. The in and out vectors are absolute points, and a knot
+ * whose line type is 1 starts a straight segment, whose handles are a third of the way along it (BlenderMax's
+ * `compact_splines` and `build_curve`, read for the facts).
+ */
+function readSplines(root: readonly MaxChunk[]): { curves: { points: number[]; closed: boolean }[]; knotCountDisagrees: number } {
+  const curves: { points: number[]; closed: boolean }[] = [];
+  let knotCountDisagrees = 0;
+  const visit = (chunks: readonly MaxChunk[], depth: number, dx = 0, dy = 0): void => {
+    if (depth > MAX_DEPTH) return;
+    const records = firstChunk(chunks, SPLINE_KNOTS);
+    const types = firstChunk(chunks, SPLINE_KNOT_TYPES);
+    const pointsChunk = firstChunk(chunks, SPLINE_KNOT_POINTS);
+    if (!records && !(types && pointsChunk)) {
+      for (const c of chunks) if (c.container) visit(c.children, depth + 1, dx, dy);
+      return;
+    }
+    const knots: Knot[] = [];
+    const f32 = (d: Uint8Array, at: number) => new DataView(d.buffer, d.byteOffset, d.byteLength).getFloat32(at, true);
+    const triple = (d: Uint8Array, at: number) => [f32(d, at), f32(d, at + 4), f32(d, at + 8)];
+    if (records) {
+      const d = records.data;
+      for (let at = 0; at + KNOT_BYTES <= d.length; at += KNOT_BYTES) {
+        knots.push({ p: triple(d, at + 12), inV: triple(d, at + 24), outV: triple(d, at + 36), straight: u32(d, at + 4) === 1 });
+      }
+    } else {
+      const t = types!.data, d = pointsChunk!.data;
+      for (let k = 0; (k + 1) * 12 <= t.length && (k + 1) * 36 <= d.length; k++) {
+        knots.push({ p: triple(d, k * 36), inV: triple(d, k * 36 + 12), outV: triple(d, k * 36 + 24), straight: u32(t, k * 12 + 4) === 1 });
+      }
+    }
+    if (knots.some((k) => [...k.p, ...k.inV, ...k.outV].some((n) => !Number.isFinite(n)))) return;
+    const declared = firstChunk(chunks, SPLINE_COUNT);
+    if (declared && declared.data.length >= 4 && u32(declared.data, 0) !== knots.length) knotCountDisagrees++;
+    const closedChunk = firstChunk(chunks, SPLINE_CLOSED);
+    const closed = closedChunk !== null && closedChunk.data.length >= 4 && u32(closedChunk.data, 0) !== 0;
+    const points = flattenKnots(knots, closed);
+    for (let i = 0; i < points.length; i += 3) { points[i] += dx; points[i + 1] += dy; }
+    curves.push({ points, closed });
+  };
+  const text = textGlyphs(root);
+  if (!text) visit(root, 0);
+  else {
+    // a Text object: one glyph per character, laid out along its string by their advances, lines down by the tallest glyph
+    let x = 0, y = 0;
+    for (const ch of text.string) {
+      if (ch === "\n" || ch === "\r") { x = 0; y -= text.lineHeight; continue; }
+      const g = text.glyphs.get(ch.codePointAt(0)!);
+      if (!g) { x += text.space; continue; }
+      visit(g.chunks, 1, x, y);
+      x += g.advance;
+    }
   }
-  return null;
+  return { curves, knotCountDisagrees };
 }
 
 /**
- * A spline's knot points in its own coordinates (x, y, z triples), and whether its 0x290D flag closes it.
- * Only the knots are read: the curve between them is not evaluated, so the line is drawn through the knots.
+ * A Text object's glyphs and string. The object keeps its string as a 0x1010 (a uint32 byte count, then the bytes and a
+ * NUL; GBK in a Chinese file) and one 0x1030 container per different character: its 0x1000 the character code, its
+ * 0x1010 the advance as a float, its 0x1020 the glyph's splines in font units from the glyph's origin. Read from a 2012
+ * file (`SALVIA`: five glyphs, the A used twice); the size, kerning and leading parameters are not found, so glyphs sit
+ * at their advances and lines go down by 1.25 times the tallest glyph.
  */
-function readSpline(owner: readonly MaxChunk[]): { points: number[]; closed: boolean; knotCountDisagrees: boolean } {
-  const knots = firstChunk(owner, SPLINE_KNOTS)!;
-  const d = knots.data;
-  const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
-  const count = Math.floor(d.length / KNOT_BYTES);
-  const points: number[] = [];
-  for (let k = 0; k < count; k++) {
-    const at = k * KNOT_BYTES + 12;
-    points.push(v.getFloat32(at, true), v.getFloat32(at + 4, true), v.getFloat32(at + 8, true));
+function textGlyphs(root: readonly MaxChunk[]): { string: string; glyphs: Map<number, { chunks: readonly MaxChunk[]; advance: number }>; space: number; lineHeight: number } | null {
+  const glyphs = new Map<number, { chunks: readonly MaxChunk[]; advance: number }>();
+  let tallest = 0;
+  for (const c of root) {
+    if (c.type !== 0x1030 || !c.container) continue;
+    const code = firstChunk(c.children, 0x1000), adv = firstChunk(c.children, 0x1010);
+    if (!code || code.data.length !== 4 || !adv || adv.data.length !== 4) continue;
+    const advance = new DataView(adv.data.buffer, adv.data.byteOffset, 4).getFloat32(0, true);
+    if (!Number.isFinite(advance)) continue;
+    glyphs.set(u32(code.data, 0), { chunks: c.children, advance });
+    const knots = (function find(ch: readonly MaxChunk[], depth: number): MaxChunk[] {
+      return depth > MAX_DEPTH ? [] : ch.flatMap((k) => (k.type === SPLINE_KNOTS ? [k] : k.container ? find(k.children, depth + 1) : []));
+    })(c.children, 0);
+    for (const k of knots) {
+      const v = new DataView(k.data.buffer, k.data.byteOffset, k.data.byteLength);
+      for (let at = 0; at + KNOT_BYTES <= k.data.length; at += KNOT_BYTES) tallest = Math.max(tallest, v.getFloat32(at + 16, true));
+    }
   }
-  const declared = firstChunk(owner, 0x2900);
-  const closedChunk = firstChunk(owner, SPLINE_CLOSED);
-  return {
-    points,
-    closed: closedChunk !== null && closedChunk.data.length >= 4 && u32(closedChunk.data, 0) !== 0,
-    knotCountDisagrees: declared !== null && declared.data.length >= 4 && u32(declared.data, 0) !== count,
-  };
+  const str = root.find((c) => c.type === 0x1010 && !c.container && c.data.length >= 4);
+  if (glyphs.size === 0 || !str) return null;
+  const n = Math.min(u32(str.data, 0), str.data.length - 4);
+  let bytes = str.data.subarray(4, 4 + n);
+  while (bytes.length && bytes[bytes.length - 1] === 0) bytes = bytes.subarray(0, bytes.length - 1);
+  let string = "";
+  if (bytes.every((b) => b < 0x80)) string = String.fromCharCode(...bytes);
+  else {
+    try { string = new TextDecoder("gbk", { fatal: true }).decode(bytes); } catch { string = String.fromCharCode(...bytes); }
+  }
+  // a string none of whose characters has a glyph (an encoding not read) is laid out in glyph order instead
+  if (![...string].some((ch) => glyphs.has(ch.codePointAt(0)!))) string = [...glyphs.keys()].map((c) => String.fromCodePoint(c)).join("");
+  const advances = [...glyphs.values()].map((g) => g.advance);
+  return { string, glyphs, space: advances.reduce((a, b) => a + b, 0) / advances.length / 2, lineHeight: (tallest || 1) * 1.25 };
 }
+
+/** A spline's knots as points: each span from a knot to the next is a cubic Bezier through their out and in handles, or a line. */
+function flattenKnots(knots: Knot[], closed: boolean): number[] {
+  const out: number[] = [];
+  const n = knots.length;
+  if (n === 0) return out;
+  out.push(...knots[0].p);
+  const spans = closed ? n : n - 1;
+  for (let i = 0; i < spans; i++) {
+    const a = knots[i], b = knots[(i + 1) % n];
+    const lineSpan = a.straight || (same(a.outV, a.p) && same(b.inV, b.p));
+    if (!lineSpan) {
+      for (let s = 1; s < CURVE_STEPS; s++) {
+        const t = s / CURVE_STEPS, u = 1 - t;
+        const w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t;
+        for (let c = 0; c < 3; c++) out.push(w0 * a.p[c] + w1 * a.outV[c] + w2 * b.inV[c] + w3 * b.p[c]);
+      }
+    }
+    // a closed spline's last span ends at its first knot, which the closed outline already joins to
+    if (!(closed && i === n - 1)) out.push(...b.p);
+  }
+  return out;
+}
+
+const same = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 1e-6 * Math.max(1, Math.abs(v)));
 
 export function readMax(bytes: Uint8Array, name: string): MeshFile {
   if (!isCompoundFile(bytes)) throw new Error(`${name} isn't a 3ds Max scene: it has no compound-file header`);
@@ -364,8 +470,7 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
     }
     const cls = classOf(index);
     if (!cls || cls.id === EDITABLE_MESH || cls.id === EDITABLE_POLY || cls.id === POLY_MESH_OBJECT) return null;
-    const owner = splineOwner(obj.children);
-    return owner ? { owner, modifiers: [] } : null;
+    return hasSpline(obj.children) ? { owner: obj.children, modifiers: [] } : null;
   };
 
 /** The mesh of a scene object, in object space; a derived wrapper's base object is the last reference. */
@@ -459,9 +564,28 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
    * colours, whose first reference is the parameter block; property 0x01 is the diffuse, its three floats the last 12 bytes.
    * "legacy" when the material uses the pre-ParamBlock2 layout, which is not read.
    */
+  const blockColour = (block: MaxChunk | undefined, property: number, fromEnd: number): { r: number; g: number; b: number } | null => {
+    if (!block) return null;
+    for (const c of block.children) {
+      if (c.container || c.data.length < fromEnd + 2) continue;
+      const v = new DataView(c.data.buffer, c.data.byteOffset, c.data.byteLength);
+      if (v.getUint16(0, true) !== property) continue;
+      const at = c.data.length - fromEnd;
+      const rgb = [v.getFloat32(at, true), v.getFloat32(at + 4, true), v.getFloat32(at + 8, true)];
+      if (rgb.some((x) => !Number.isFinite(x) || x < 0 || x > 1)) return null;
+      return { r: rgb[0], g: rgb[1], b: rgb[2] };
+    }
+    return null;
+  };
   const standardDiffuse = (index: number): { r: number; g: number; b: number } | "legacy" | null => {
     const obj = kids[index];
     const cls = classOf(index);
+    // a Physical material: its first positional reference is the parameter block, property 0x02 its base colour,
+    // the three floats before a trailing alpha (BlenderMax's get_physical_material and get_rgb)
+    if (obj && cls && cls.id === PHYSICAL_CLASS && cls.superId === STANDARD_SUPER) {
+      const refs = positionalRefs(obj);
+      return refs.length ? blockColour(kids[refs[0]], 0x02, 16) : null;
+    }
     if (!obj || !cls || cls.id !== STANDARD_CLASS || cls.superId !== STANDARD_SUPER) return null;
     const refs = positionalRefs(obj);
     if (refs.length < 3) return null;
@@ -470,18 +594,7 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
     const colours = kids[refs[2]];
     if (!colours) return null;
     const colourRefs = positionalRefs(colours);
-    const block = colourRefs.length ? kids[colourRefs[0]] : undefined;
-    if (!block) return null;
-    for (const c of block.children) {
-      if (c.container || c.data.length < 14) continue;
-      if (new DataView(c.data.buffer, c.data.byteOffset, c.data.byteLength).getUint16(0, true) !== 1) continue;
-      const v = new DataView(c.data.buffer, c.data.byteOffset, c.data.byteLength);
-      const at = c.data.length - 12;
-      const rgb = [v.getFloat32(at, true), v.getFloat32(at + 4, true), v.getFloat32(at + 8, true)];
-      if (rgb.some((x) => !Number.isFinite(x) || x < 0 || x > 1)) return null;
-      return { r: rgb[0], g: rgb[1], b: rgb[2] };
-    }
-    return null;
+    return blockColour(colourRefs.length ? kids[colourRefs[0]] : undefined, 0x01, 12);
   };
 
   const parts: MeshFile["parts"] = [];
@@ -493,19 +606,20 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
     const spline = splineAt(n.object);
     if (spline) {
       for (const m of spline.modifiers) skipped[`modifier ${className(m)}`] = (skipped[`modifier ${className(m)}`] ?? 0) + 1;
-      const sp = readSpline(spline.owner);
-      if (sp.knotCountDisagrees) knotDisagree++;
-      if (sp.points.length >= 6) {
-        const w = worldOf(n.index);
+      const sp = readSplines(spline.owner);
+      knotDisagree += sp.knotCountDisagrees;
+      const w = worldOf(n.index);
+      for (const curve of sp.curves) {
+        if (curve.points.length < 6) continue;
         const pts: { x: number; y: number }[] = [];
-        for (let k = 0; k < sp.points.length; k += 3) {
-          const x = sp.points[k], y = sp.points[k + 1], z = sp.points[k + 2];
+        for (let k = 0; k < curve.points.length; k += 3) {
+          const x = curve.points[k], y = curve.points[k + 1], z = curve.points[k + 2];
           pts.push({
             x: (w[0] * x + w[1] * y + w[2] * z + w[3]) * frameMm,
             y: (w[4] * x + w[5] * y + w[6] * z + w[7]) * frameMm,
           });
         }
-        shapes.push({ shape: { kind: "polyline", points: pts, closed: sp.closed }, source: n.name || `Node ${n.index}` });
+        shapes.push({ shape: { kind: "polyline", points: pts, closed: curve.closed }, source: n.name || `Node ${n.index}` });
         splines++;
       }
       continue;
@@ -528,9 +642,9 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
     parts.push({ name: n.name || `Node ${n.index}`, faces, ...(diffuse && diffuse !== "legacy" ? { color: diffuse } : {}) });
   }
 
-  if (colours > 0) warnings.push(`${colours} part(s) take their node's Standard diffuse colour: a multi-material's sub-materials are not split, so they take the node's`);
+  if (colours > 0) warnings.push(`${colours} part(s) take their node's Standard diffuse or Physical base colour (a Multi/Sub-Object material's sub-materials are not read)`);
   if (legacyColours > 0) warnings.push(`${legacyColours} part(s) with a Standard material in the pre-ParamBlock2 layout: their colour is not read`);
-  if (splines > 0) warnings.push(`${splines} spline(s) read as polylines through their knots: the curves between knots are not evaluated`);
+  if (splines > 0) warnings.push(`${splines} spline(s) read as 2D polylines, their curves flattened to ${CURVE_STEPS} steps a span`);
   if (knotDisagree > 0) warnings.push(`${knotDisagree} spline(s) whose declared knot count disagrees with their knot records`);
   return { parts, ...(shapes.length ? { shapes } : {}), skipped, frame: { mm: frameMm, yUp: false }, warnings };
 }
