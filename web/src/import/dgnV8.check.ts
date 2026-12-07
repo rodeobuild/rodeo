@@ -17,6 +17,7 @@ import { parseDgn } from "./dgn.ts";
 import { deflateSync } from "node:zlib";
 import { isDgnV8, loadCadkit, readDgnV8 } from "./dgnV8.ts";
 import { inflateZlibHead, readDgnV8Revision, revisionOfInflated } from "./dgnV8Header.ts";
+import { matrixTagOf, meshStyleOf, readV8MeshSurfaces, STYLE_FACE_LOOPS, TAG_FACE_LOOPS, TAG_VERTICES, type V8MatrixList, type V8MeshElement } from "./dgnV8Mesh.ts";
 import type { DxfDrawing, DxfEntity } from "./dxf.ts";
 
 let failures = 0;
@@ -85,6 +86,71 @@ function emptyCompound(): Uint8Array {
   }
   check(damaged, "damaged zlib data is refused, not read as a revision");
   check((await readDgnV8Revision(emptyCompound())) === null, "a compound file with no Dgn~H stream states no revision");
+}
+
+// ---- mesh records (types 102 and 103), built in code ------------------------------------------------
+
+/** A matrix data element's bytes as the file holds them: a 120-byte header (its u32 at 104 counts the values), the values, 4 spare bytes. */
+function matrixData(type: 102 | 103, values: readonly number[]): Uint8Array {
+  const width = type === 103 ? 8 : 4;
+  const bytes = new Uint8Array(120 + values.length * width + 4);
+  const view = new DataView(bytes.buffer);
+  view.setUint16(0, type, true);
+  view.setUint32(104, values.length, true);
+  values.forEach((v, i) => (width === 8 ? view.setFloat64(120 + i * 8, v, true) : view.setInt32(120 + i * 4, v, true)));
+  return bytes;
+}
+/** A list with its matrix header's tag: 2 vertex coordinates, 1 face loops, 4 normals, 3 their loops. */
+const list = (tag: number | null, type: 102 | 103, values: readonly number[]): V8MatrixList => ({ tag, type, bytes: matrixData(type, values) });
+const vertices = (...xyz: number[]): V8MatrixList => list(TAG_VERTICES, 103, xyz);
+const loops = (...ints: number[]): V8MatrixList => list(TAG_FACE_LOOPS, 102, ints);
+const mesh = (...lists: V8MatrixList[]): V8MeshElement => ({ style: STYLE_FACE_LOOPS, lists });
+const near = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+
+{
+  // the header fields the reader takes: a mesh header's style at 108, a matrix header's tag at 116
+  const header = new Uint8Array(128);
+  new DataView(header.buffer).setUint32(116, 4, true);
+  new DataView(header.buffer).setUint32(108, 1, true);
+  check(matrixTagOf(header) === 4 && meshStyleOf(header) === 1 && matrixTagOf(new Uint8Array(100)) === null, "a matrix header's tag is its u32 at 116, a mesh header's style its u32 at 108; a short record has none");
+
+  // a square of four vertices in UORs (10000 to a metre), one quad face
+  const square = [10000, 0, 0, 20000, 0, 0, 20000, 10000, 0, 10000, 10000, 0];
+  const quad = readV8MeshSurfaces([mesh(vertices(...square), loops(1, 2, 3, 4, 0))], 10000);
+  check(quad.surfaces.length === 1 && quad.surfaces[0].faces.length === 1, "vertex coordinates and their face loops make one surface of one face");
+  check(quad.surfaces[0] !== undefined && near(quad.surfaces[0].faces[0], [1, 0, 0, 2, 0, 0, 2, 1, 0, 1, 1, 0]), "the face's corners are the vertices in master units (UORs over 10000)");
+  check(quad.skipped === 0, "a clean mesh skips nothing");
+
+  // a hidden edge is a negative index; it still names its vertex
+  const hidden = readV8MeshSurfaces([mesh(vertices(...square), loops(-1, -2, -3, 0))], 10000);
+  check(hidden.surfaces.length === 1 && hidden.surfaces[0].faces.length === 1, "a negative index (a hidden edge) names its vertex as the positive one does");
+
+  // the lists are told apart by their tags, not their values or order: normals first, and vertices within 1.25 UORs
+  const unit = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
+  const tagged = readV8MeshSurfaces([mesh(list(4, 103, [0, 0, 1, 0, 0, 1, 0, 0, 1]), list(3, 102, [1, 2, 3, 0]), vertices(...unit), loops(1, 2, 3, 4, 0))], 1);
+  check(tagged.surfaces.length === 1 && tagged.skipped === 0 && near(tagged.surfaces[0].faces[0], unit), "normals and their loops are read past by tag, and small vertex coordinates are still vertices");
+
+  // a face that names a vertex the list does not hold is left out, and the rest of its list is kept
+  const badIndex = readV8MeshSurfaces([mesh(vertices(...square), loops(1, 2, 9, 0, 1, 2, 3, 0))], 10000);
+  check(badIndex.skipped === 1 && badIndex.surfaces[0]?.faces.length === 1, "a face naming a missing vertex is skipped and the next face kept");
+
+  // a face of fewer than three corners is left out
+  const short = readV8MeshSurfaces([mesh(vertices(...square), loops(1, 2, 0, 1, 2, 3, 0))], 10000);
+  check(short.skipped === 1 && short.surfaces[0]?.faces.length === 1, "a two-corner face is skipped");
+
+  // a vertex list whose size does not match its count is refused, not read
+  const torn: V8MatrixList = { ...vertices(...square), bytes: vertices(...square).bytes.slice(0, 120 + 8 * 11 + 4) };
+  const tornRead = readV8MeshSurfaces([mesh(torn, loops(1, 2, 3, 0))], 10000);
+  check(tornRead.surfaces.length === 0 && tornRead.skipped === 1, "a mesh whose vertex list is cut short is skipped, not read");
+
+  // a mesh missing its vertices or its loops, untagged lists, and another style are each skipped
+  check(readV8MeshSurfaces([mesh(loops(1, 2, 3, 0))], 10000).skipped === 1 && readV8MeshSurfaces([mesh(vertices(...square))], 10000).skipped === 1, "a mesh without vertex coordinates or without face loops is skipped");
+  check(readV8MeshSurfaces([mesh(list(null, 103, square), list(null, 102, [1, 2, 3, 0]))], 10000).skipped === 1, "lists with no matrix header (no tag) make no surface");
+  check(readV8MeshSurfaces([{ style: 6, lists: [vertices(...square), loops(1, 2, 3, 0)] }], 10000).skipped === 1, "a mesh of another style (a grid) is skipped");
+
+  // without a UOR scale nothing is read
+  const noScale = readV8MeshSurfaces([mesh(vertices(...square), loops(1, 2, 3, 4, 0))], 0);
+  check(noScale.surfaces.length === 0 && noScale.skipped === 1, "a model with no UOR scale reads no mesh");
 }
 
 // ---- real files, when a folder is given ------------------------------------------------------------
@@ -168,6 +234,28 @@ function dxfExtent(d: DxfDrawing): string {
   return `${lo.map((v) => v.toFixed(2)).join(",")} .. ${hi.map((v) => v.toFixed(2)).join(",")}`;
 }
 
+/** The 3D surfaces the reader made from mesh records: their count, their faces, and the faces' bounds in master units. */
+function meshInfo(d: DxfDrawing): { surfaces: number; faces: number; box: string } {
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  let surfaces = 0;
+  let count = 0;
+  for (const m of d.meshes) {
+    if (m.type !== "DGN MESH") continue;
+    surfaces++;
+    for (const f of m.faces) {
+      count++;
+      for (let i = 0; i < f.length; i += 3)
+        for (let k = 0; k < 3; k++) {
+          lo[k] = Math.min(lo[k], f[i + k]);
+          hi[k] = Math.max(hi[k], f[i + k]);
+        }
+    }
+  }
+  const box = count === 0 ? "none" : `${lo.map((v) => v.toFixed(2)).join(",")} .. ${hi.map((v) => v.toFixed(2)).join(",")}`;
+  return { surfaces, faces: count, box };
+}
+
 /** A colour's hex from its channels. */
 const hex = (r: number, g: number, b: number): string => `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 
@@ -248,12 +336,19 @@ if (samples) {
         dxfLayers.add(e.layer);
         if (e.shape.kind === "text") dxfTexts.push(e.shape.text);
       }
-      const sameTexts = JSON.stringify([...texts].sort()) === JSON.stringify([...dxfTexts].sort());
+      // a blank text draws nothing and the DXF route leaves it out, so the comparison is of the texts that have a string
+      const drawn = texts.filter((t) => t.trim() !== "");
+      const sameTexts = JSON.stringify([...drawn].sort()) === JSON.stringify([...dxfTexts].sort());
       const leafTotal = Object.entries(leaves).filter(([k]) => k !== "group" && k !== "unknown").reduce((n, [, v]) => n + v, 0);
       const dxfTotal = d.entities.length;
       const skipped = JSON.stringify(d.skipped);
+      const meshes = meshInfo(d);
+      if (name.endsWith("v8_meshdata.dgn")) {
+        // the public file with mesh elements: 9 meshes, each a vertex list with 24 quad faces
+        check(meshes.surfaces === 9 && meshes.faces === 216, `v8_meshdata.dgn reads 9 surfaces of 216 faces (${meshes.surfaces} and ${meshes.faces})`);
+      }
       console.log(
-        `row ${name} | ${info.application ?? "no application"} | revision ${info.revision ?? "none"} | ${info.metersPerUnit ?? "no"} m/unit | ${info.is3d ? "3D" : "2D"} | models ${info.models} levels ${info.levels} top ${info.elements} | cadkit leaves ${leafTotal} [${fmtKinds(leaves)}] | DXF ${dxfTotal} [${fmtKinds(dxfKinds)}] meshes ${d.meshes.length} | texts ${texts.length}/${dxfTexts.length} ${sameTexts ? "same" : "DIFFER"} | extent cadkit ${cadExtent} | DXF ${dxfExtent(d)} | colours cadkit ${listed(cadColours)} DXF ${listed(dxfColours)} | layers cadkit ${listed(cadLayers)} DXF ${listed(dxfLayers)} | skipped ${skipped} | cadkit warnings ${info.warnings.length} | ${ms} ms, wasm ${mem} MB`,
+        `row ${name} | ${info.application ?? "no application"} | revision ${info.revision ?? "none"} | ${info.metersPerUnit ?? "no"} m/unit | ${info.is3d ? "3D" : "2D"} | models ${info.models} levels ${info.levels} top ${info.elements} | cadkit leaves ${leafTotal} [${fmtKinds(leaves)}] | DXF ${dxfTotal} [${fmtKinds(dxfKinds)}] meshes ${d.meshes.length} | texts ${texts.length} (blank ${texts.length - drawn.length}) / DXF ${dxfTexts.length} ${sameTexts ? "same" : "DIFFER"} | extent cadkit ${cadExtent} | DXF ${dxfExtent(d)} | colours cadkit ${listed(cadColours)} DXF ${listed(dxfColours)} | layers cadkit ${listed(cadLayers)} DXF ${listed(dxfLayers)} | skipped ${skipped} | cadkit warnings ${info.warnings.length} | mesh surfaces ${meshes.surfaces} faces ${meshes.faces} box ${meshes.box} | ${ms} ms, wasm ${mem} MB`,
       );
     } catch (e) {
       console.log(`row ${name} | ${e instanceof Error ? e.message : String(e)}`);

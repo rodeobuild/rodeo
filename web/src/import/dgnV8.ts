@@ -9,10 +9,11 @@
 // cadkit-wasm loads its own .wasm, so it is imported lazily: only a V8 file pays for it. In the browser
 // its default export (init) fetches that .wasm; under Node the package is ready on load.
 
-import type { WarningInfo } from "cadkit-wasm";
+import type { CadDocument, Color, Entity, WarningInfo } from "cadkit-wasm";
 import { isCompoundFile } from "./cfb.ts";
-import { parseDxf, type DxfDrawing } from "./dxf.ts";
+import { parseDxf, type DxfDrawing, type DxfMesh } from "./dxf.ts";
 import { readDgnV8Revision } from "./dgnV8Header.ts";
+import { matrixTagOf, meshStyleOf, readV8MeshSurfaces, TAG_VERTICES, type V8MatrixList, type V8MeshElement } from "./dgnV8Mesh.ts";
 
 /** The cadkit-wasm module, as its browser declarations give it. */
 type Cadkit = typeof import("cadkit-wasm");
@@ -93,13 +94,27 @@ export async function readDgnV8(bytes: Uint8Array): Promise<DgnV8Read> {
     const metersPerUnit = summary.units?.meters_per_unit ?? null;
     const skipped: Record<string, number> = { ...drawing.skipped };
     for (const w of written.warnings) {
+      // the mesh elements are read here from their bytes (below), so the writer's warning for them is not a skip
+      if (MESH_WARNING.test(w.message.split(":")[0] ?? "")) continue;
       const key = skippedKey(w);
       skipped[key] = (skipped[key] ?? 0) + 1;
     }
+    // a text whose string is blank draws nothing, and the DXF reader counts it as a skipped TEXT: those are not
+    // skips, so they come out of the count (the blank texts are the ones the DXF route sees, cells opened)
+    if ((skipped.TEXT ?? 0) > 0) {
+      const blank = Math.min(blankTextsOf(doc), skipped.TEXT);
+      if (blank === skipped.TEXT) delete skipped.TEXT;
+      else skipped.TEXT -= blank;
+    }
+    const unknown = doc.stats().unknownTypes;
+    const hasMeshes = (unknown["dgn.type_102"] ?? 0) + (unknown["dgn.type_103"] ?? 0) > 0;
+    const meshes = hasMeshes ? await meshesOf(cad, bytes) : null;
+    if (meshes && meshes.skipped > 0) skipped["DGN mesh element"] = meshes.skipped;
     const warnings = doc.warnings();
     return {
       drawing: {
         ...drawing,
+        meshes: meshes ? [...drawing.meshes, ...meshes.drawn] : drawing.meshes,
         skipped,
         mmPerUnit: metersPerUnit !== null ? metersPerUnit * 1000 : drawing.mmPerUnit,
       },
@@ -128,4 +143,117 @@ function skippedKey(w: WarningInfo): string {
   const m = /^dgn\.type_(\d+)$/.exec(w.message.split(":")[0] ?? "");
   if (m) return `DGN type ${m[1]}`;
   return w.message.split(":")[0] || w.code;
+}
+
+/** The writer's warning for a mesh element (type 102 or 103), which readDgnV8 reads from the bytes instead. */
+const MESH_WARNING = /^dgn\.type_10[23]$/;
+
+/** The entities of one model, every page of them, as cadkit gives them (top level; groups hold their own). */
+function entitiesOf(doc: CadDocument, model: number): Entity[] {
+  const out: Entity[] = [];
+  let offset: number | null = 0;
+  while (offset !== null) {
+    const page = doc.entities(model, { offset, limit: 20000, maxOutputBytes: 64 << 20 });
+    for (const p of page.entities) out.push(p.entity);
+    offset = page.next;
+  }
+  return out;
+}
+
+/**
+ * How many text elements of model 0 have a blank string, counted the way the DXF route sees them: on a copy
+ * with its inserts opened, so cell contents are counted too. A blank text draws nothing.
+ */
+function blankTextsOf(doc: CadDocument): number {
+  const flat = doc.clone();
+  try {
+    flat.explodeInserts();
+    let blank = 0;
+    const visit = (list: readonly Entity[]): void => {
+      for (const e of list) {
+        if (e.kind.type === "group") visit(e.kind.children);
+        else if (e.kind.type === "text" && e.kind.value.trim() === "") blank++;
+      }
+    };
+    visit(entitiesOf(flat, 0));
+    return blank;
+  } finally {
+    flat.free();
+  }
+}
+
+/**
+ * The 3D surfaces of model 0's meshes, which cadkit keeps as unknown records: a mesh header (105) holding matrix
+ * headers (101), each with its list (102 or 103), read from their raw bytes (cadkit's keepRaw read, which only a
+ * file with such records pays for; dgnV8Mesh.ts has the layout). A surface takes its layer and colour from its
+ * vertex list, a ByLayer colour its layer's. Meshes inside a cell are left out: a cell's own coordinates would need
+ * its transform, which is not applied here. Meshes the reader cannot make a surface of are counted as skipped.
+ */
+async function meshesOf(cad: Cadkit, bytes: Uint8Array): Promise<{ drawn: DxfMesh[]; skipped: number }> {
+  const raw = cad.read(bytes, { keepRaw: true });
+  try {
+    const model = raw.models().find((m) => m.index === 0);
+    const uorPerMaster = Number(model?.props["dgn.uor_per_master"] ?? 0);
+    const origin = model?.props["dgn.global_origin"];
+    // the file's UORs to master units; a global origin that is not zero is not applied, so such a file keeps its meshes out
+    const originSet = Array.isArray(origin) && origin.some((v) => v !== 0);
+    const meshes: V8MeshElement[] = [];
+    /** each mesh's vertex list entity (its layer and colour), or the mesh's own when it has none */
+    const owners: Entity[] = [];
+    let inCell = 0;
+    /** a mesh's lists, each with the tag of the matrix header before it (a list with none before it is untagged) */
+    const listsOf = (children: readonly Entity[]): { lists: V8MatrixList[]; vertexOwner: Entity | null } => {
+      const lists: V8MatrixList[] = [];
+      let vertexOwner: Entity | null = null;
+      const take = (e: Entity, tag: number | null): void => {
+        const code = e.raw?.type_code;
+        if (e.kind.type !== "unknown" || (code !== 102 && code !== 103)) return;
+        lists.push({ tag, type: code, bytes: new Uint8Array(e.raw?.bytes ?? []) });
+        if (tag === TAG_VERTICES && code === 103) vertexOwner = e;
+      };
+      // each matrix header comes just before its list, beside it in the mesh (cadkit gives it as an empty group)
+      let tag: number | null = null;
+      for (const c of children) {
+        if (c.raw?.type_code === 101) {
+          tag = matrixTagOf(new Uint8Array(c.raw.bytes ?? []));
+          continue;
+        }
+        take(c, tag);
+        tag = null;
+      }
+      return { lists, vertexOwner };
+    };
+    const visit = (list: readonly Entity[], inCellGroup: boolean): void => {
+      for (const e of list) {
+        const k = e.kind;
+        if (k.type !== "group") continue;
+        if (e.raw?.type_code === 105) {
+          if (inCellGroup) {
+            inCell++;
+            continue;
+          }
+          const { lists, vertexOwner } = listsOf(k.children);
+          meshes.push({ style: meshStyleOf(new Uint8Array(e.raw.bytes ?? [])), lists });
+          owners.push(vertexOwner ?? e);
+          continue;
+        }
+        visit(k.children, inCellGroup || k.group_kind === "cell");
+      }
+    };
+    visit(entitiesOf(raw, 0), false);
+    if (originSet || !(uorPerMaster > 0)) return { drawn: [], skipped: meshes.length + inCell };
+    const read = readV8MeshSurfaces(meshes, uorPerMaster);
+    const rgbOf = (c: Color | null | undefined): number | null => (c?.type === "rgb" ? ((c.r ?? 0) << 16) | ((c.g ?? 0) << 8) | (c.b ?? 0) : null);
+    const layerColours = new Map(raw.layers().map((l) => [l.name, rgbOf(l.color)]));
+    const drawn: DxfMesh[] = read.surfaces.map((s) => {
+      const owner = owners[s.mesh];
+      const layer = owner.layer ?? "0";
+      // a true colour is its own (cadkit gives DGN's palette colours as true colours); ByLayer takes its layer's; anything else black
+      const color = rgbOf(owner.color) ?? (owner.color.type === "by_layer" ? layerColours.get(layer) ?? 0 : 0);
+      return { type: "DGN MESH", layer, style: { color, weight: null, lineType: null }, faces: s.faces };
+    });
+    return { drawn, skipped: read.skipped + inCell };
+  } finally {
+    raw.free();
+  }
 }
