@@ -5,7 +5,9 @@
 // right after the section's size, and its last bit is the string stream's flag. The handle stream begins on
 // the bit after that flag. Each handle is written as the object handle references are (the H form: a form
 // byte with its kind in the high nibble and a byte count in the low one, then that many big-endian bytes),
-// in the order the header's list gives them, with HANDSEED left in the data stream.
+// in the order the header's list gives them, with HANDSEED left in the data stream. What follows the last handle, up to
+// the content's end, is not read: a pad to the byte and then 9 or 10 bytes that no open reader explains (docs/formats/dwg.md,
+// the handle stream line and its Open question).
 
 import { headerItemsFor } from "./dwgHeader.ts";
 

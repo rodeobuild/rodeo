@@ -2778,6 +2778,49 @@ const mlineStyled = (v: number, handle: number, p: Place, style: number, offsets
   }
 }
 
+// ---- DWG_SAMPLES: what follows the header's handle stream, R2007 to R2018 (2026-12-07) ----
+// The header's content (from the data-size RL, byte 20 on R2007, byte 24 from R2010) runs to the size's end. The
+// handle stream ends in the middle of its last byte, and the content goes on past it: a 0 pad bit (R2007), or 5 bits
+// (R2013 and R2018), then 9 or 10 whole bytes. LibreDWG's and ACadSharp's readers do not read those bytes; both go to
+// the content's end and take the CRC-16 there. Here: the stored CRC is followed by the 16-byte end sentinel, and the
+// bytes after the byte-aligned handle end are 9 or 10 on every file (the ledger's Open question has the values).
+{
+  const root = process.env.DWG_SAMPLES;
+  const END = [0x30, 0x84, 0xe0, 0xdc, 0x02, 0x21, 0xc7, 0x56, 0xa0, 0x83, 0x97, 0x47, 0xb1, 0x92, 0xcc, 0xa0];
+  if (root) {
+    const dirs: [string, string, number][] = [
+      ["AC1021", join(root, "AC1021"), 1021],
+      ["dwg-r2007-extra", join(dirname(root), "dwg-r2007-extra"), 1021],
+      ["AC1024", join(root, "AC1024"), 1024],
+      ["AC1027", join(root, "AC1027"), 1027],
+      ["AC1032", join(root, "AC1032"), 1032],
+    ];
+    let files = 0;
+    const bad: string[] = [];
+    const runs = new Map<string, number>();
+    for (const [label, dir, v] of dirs) {
+      if (!existsSync(dir)) continue;
+      for (const n of readdirSync(dir).filter((x) => /\.dwg$/i.test(x)).sort()) {
+        const h = dwgHeaderOf(new Uint8Array(readFileSync(join(dir, n))));
+        if (h.version !== v) continue;
+        files++;
+        const sec = h.section;
+        const size = sec[16] + sec[17] * 256 + sec[18] * 65536 + sec[19] * 16777216;
+        const end = (v === 1021 ? 20 : 24) + size;
+        const sentinelAt = END.every((b, i) => sec[end + 2 + i] === b);
+        if (!sentinelAt) bad.push(`${label}/${n}: no end sentinel after the CRC`);
+        const handlesEnd = r2007HeaderHandles(sec, h.variables.get("CEPSNTYPE") as number | undefined, v, v === 1021 ? 160 : 192).end;
+        const pad = (8 - (handlesEnd % 8)) % 8;
+        const run = (end * 8 - handlesEnd - pad) / 8;
+        if (!Number.isInteger(run) || (run !== 9 && run !== 10)) bad.push(`${label}/${n}: ${run} bytes after the handle stream's byte`);
+        const key = `${label} ${run} bytes`;
+        runs.set(key, (runs.get(key) ?? 0) + 1);
+      }
+    }
+    check(files > 0 && bad.length === 0, `DWG_SAMPLES: on ${files} R2007 to R2018 files the end sentinel follows the stored CRC, and 9 or 10 whole bytes follow the handle stream's byte (${[...runs].map(([k, c]) => `${k} on ${c}`).join(", ")}${bad.length ? `; not on ${bad.slice(0, 4).join("; ")}` : ""})`);
+  }
+}
+
 // ---- DWG_SAMPLES: the header's handles as readHeader gives them, R2007 to R2018, against the DXF twins ----
 // readHeader reads the handle stream from where it read the data stream's size (bit 160 in R2007, 192 where an
 // extra RL comes first: R2010 and R2013 files of a later maintenance release, and R2018). Each file with a DXF twin
