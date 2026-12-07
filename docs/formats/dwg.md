@@ -258,6 +258,7 @@ Code: `web/src/import/dwg.ts` (no reader; text is drawn in the default font)
 
 ## Open questions
 
+- **Dimension text midpoint.** In the rosetta corpus's linear dimension case (Vectorworks' own DWG export of `annotation.dimension.linear`), the DIMENSION's text midpoint (group 11) reads as (248.3, 229.9), which is not where the text sits beside the dimension line; the defining points (10, 13, 14) agree with the Vectorworks record. Either the field is read from the wrong place or Vectorworks writes a stale midpoint: not checked (found by the vwx-objects round 5 team, 2026-12-06). The measurement (42) is not read.
 - **Codes above 1032.** `fileOf` refuses any AC10xx above 1032 with a message to save as DXF or as an AutoCAD 2018 DWG (checked by dwgOld.check.ts with AC1033). No sample of a 2027 or later code has been seen, so whether a later release exists, and its layout, is not known.
 - **AC1019 (2005).** The survey notes this code is defined but not used by any release. Rodeo refuses it. Whether any file carries it is not known.
 - **Proxy entity number 498.** Rodeo's table lists 498 as ACAD_PROXY_ENTITY. The ODA spec numbers proxies by class (500 and up), and this number was not checked against it or a file.
