@@ -1902,6 +1902,42 @@ const isColourOf = (c: PdfColor | undefined, r: number, g: number, b: number): b
   check(page.paths.length === 1 && !!page.paths[0].gradient && page.paths[0].fillOpacity === 0.4, `a shading under /ca 0.4 is a gradient fill 40% opaque (got ${page.paths[0]?.fillOpacity})`);
 }
 
+// ---- CCITT fax pictures (CCITTFaxDecode, Group 4 and Group 3, and the inline CCF name) ----------------
+
+// libtiff's tiffcp streams for a 40 by 30 bitmap: Group 4, and Group 3 two-dimensional with fill bits. Their black runs
+// are where (x − y) mod 9 is at least 4 (ghostscript and poppler render the same pixels; see pdfFax.check.ts).
+const G4_HEX = "3666ccd99b39354db6db7b6db6dbdb6db6dedb6db6edb6db76db6db76db6db76db6db76db6db64d536db6dedb6db6f6db6db7b6db6dbb6db6ddb6db6ddb6db6ddb6db6ddb6db6d9354db6db7b6db6dbdb6db6dedb6db6edb6db76db6db76db6db76db6db76db6db64d536db6dedb6db6e0020020";
+const G3_HEX = "0001d9d9d9d9d800011354db6db700019af67676766e00015b6db6dc00019abb3b3b3b30015b6db6e0018e76767677000136db6db80001c1d9d9d9da000136db6db0019aab3b3b3b3800015b6db6dc00019ad67676766380015b6db6d800019a9d9d9d9db00136db6db80001b9d9d9d9de000136db6db80001d9d9d9d9d800011354db6db700019af67676766e00015b6db6dc00019abb3b3b3b30015b6db6e0018e76767677000136db6db80001c1d9d9d9da000136db6db0019aab3b3b3b3800015b6db6dc";
+const fromHex = (h: string): Uint8Array => Uint8Array.from(h.match(/../g)!.map((x) => parseInt(x, 16)));
+
+{
+  // each stream in a page where the picture is drawn 1:1
+  const dictOf = (k: number, align: boolean): string => `<< /K ${k} /Columns 40 /Rows 30 /EncodedByteAlign ${align} /EndOfLine true /BlackIs1 false >>`;
+  const pictures: [string, Uint8Array, string][] = [
+    ["Group 4", fromHex(G4_HEX), dictOf(-1, false)],
+    ["Group 3 two-dimensional with fill bits", fromHex(G3_HEX), dictOf(2, true)],
+  ];
+  for (const [name, data, dp] of pictures) {
+    const page = await firstPage(onePage("q 40 0 0 30 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image(`/Width 40 /Height 30 /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /CCITTFaxDecode /DecodeParms ${dp}`, data)]));
+    const png = await pngOf(page.pictures[0]);
+    let good = !!png && png.width === 40 && png.height === 30;
+    for (let y = 0; good && y < 30; y++) for (let x = 0; x < 40; x++) {
+      const black = (((x - y) % 9) + 9) % 9 >= 4;
+      const ch = png!.colorType === 6 ? 4 : 3;
+      if ((png!.px[(y * 40 + x) * ch] < 128) !== black) { good = false; break; }
+    }
+    check(page.pictures.length === 1 && page.pictures[0]?.mime === "image/png" && boxIs(page.pictures[0], 0, 0, 40, 30) && good, `a ${name} fax picture (CCITTFaxDecode) is read and its 40 by 30 pixels are the stream's`);
+  }
+}
+
+{
+  // an inline picture (BI … ID … EI) with the CCF name and its DecodeParms under DP, Group 4
+  const data = fromHex(G4_HEX);
+  const content = new Uint8Array([...enc("q 40 0 0 30 0 0 cm BI /W 40 /H 30 /BPC 1 /CS /G /F /CCF /DP << /K -1 /Columns 40 >> ID "), ...data, ...enc("\nEI Q")]);
+  const page = await firstPage(onePage(content, "/XObject << >>"));
+  check(page.pictures.length === 1 && page.skipped["pictures in other formats"] === undefined && boxIs(page.pictures[0], 0, 0, 40, 30), `an inline CCF picture is read (skipped ${JSON.stringify(page.skipped)})`);
+}
+
 // Real public files: PDF_SAMPLES=<folder> walks the folder and prints one row per PDF, what it reads, and anything refused.
 const samples = process.env.PDF_SAMPLES;
 if (samples) {

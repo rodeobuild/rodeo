@@ -25,6 +25,7 @@ import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, typ
 import { collectionCharacters, embeddedCMap, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";
 import { iccColor, iccCmykColor, labToSrgbFrom, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
 import { decodeJpegSamples, type JpegSamples } from "./emfJpeg.ts";
+import { ccittFax, faxParms } from "./pdfFax.ts";
 import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } from "./pdfCrypt.ts";
 import { axialStrip, bandCount, boxOfPoints, boxesMeet, clipToConvex, discPolygon, FIT_SAMPLES, fitStops, mapPoints, STRIP_REACH, totalVariation } from "./pdfShading.ts";
 import { meshPatches, meshTriangles, readMeshPatches, readMeshTriangles, type MeshLayout, type MeshPiece, type RgbOf } from "./pdfMesh.ts";
@@ -1123,6 +1124,17 @@ class Reader {
         case "RL":
           data = runLength(data);
           break;
+        case "CCITTFaxDecode":
+        case "CCF": {
+          // a fax picture's samples are packed 1-bit rows, as ccittFax gives them; Columns and Rows default to the
+          // stream's Width and Height (faxParms), and the rows must be the picture's width for the picture reader
+          const val = (k: string): unknown => (dp ? this.get(dp.get(k)) : undefined);
+          const width = num(this.get(s.dict.get("Width")));
+          const fp = faxParms({ K: val("K"), Columns: val("Columns"), Rows: val("Rows"), EncodedByteAlign: val("EncodedByteAlign"), EndOfLine: val("EndOfLine"), EndOfBlock: val("EndOfBlock"), BlackIs1: val("BlackIs1"), DamagedRowsBeforeError: val("DamagedRowsBeforeError") }, { width, height: num(this.get(s.dict.get("Height"))) });
+          if (fp.Columns !== width) throw new Error("the fax columns are not the picture's width");
+          data = ccittFax(data, fp);
+          break;
+        }
         case "Crypt":
           // the stream was decrypted when it was read (decryptObject), so this filter is only a name
           break;
