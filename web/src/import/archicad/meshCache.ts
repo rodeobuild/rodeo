@@ -73,6 +73,16 @@ export function cacheHeightAt(vertices: readonly CacheVertex[], x: number, y: nu
 // -1, -1 pair and a kind of 0, 2 or 12, and every triangle must be named by exactly three edges and
 // have three vertices, or the cache is not read (null). The link block at the end of the payload
 // (36 bytes, its length a u32 at length - 40) is left out of the scan.
+//
+// A kind-4 record is an interior edge too (both sides are triangles), but its two words after the
+// ends are not -1, -1: they hold two small ids (seen as 0 and 1, 1 and 2, 2 and 3, 5 and 6, 7 and 8,
+// 9 and 10). Without it the triangles on its two sides are named by only two edges, so four caches
+// do not group: the Archicad 25 15-vertex terrain (m2v, 3 kind-4 edges), the Archicad 29 39-vertex
+// terrain (MEP Designer, 9), the Archicad 28 8-vertex terrain and the Archicad 30 10-vertex terrain
+// (one each). The reader takes a kind-4 record only where both its sides are triangle ids and it does
+// not start inside a record already read, which is how a kind-4 record's own words are kept from
+// reading as a record one word on. Of the 79 meshes of the samples, the 14 kind-4 edges are read in
+// these four caches only, and all 79 caches group.
 
 /** An edge record of a mesh triangulation cache. */
 export interface CacheEdge {
@@ -90,16 +100,24 @@ export function readMeshCacheEdges(d: Uint8Array, n: number): CacheEdge[] {
   const out: CacheEdge[] = [];
   const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
   const end = d.length - 40;
-  for (let o = FIRST_VERTEX + VERTEX_BYTES * n; o + 28 <= end; o += 4) {
+  // the end of the last record read: a window inside it is part of that record, not a record (a kind-4
+  // record's own words can read as a kind-4 record one word on)
+  let next = FIRST_VERTEX + VERTEX_BYTES * n;
+  for (let o = next; o + 28 <= end; o += 4) {
+    if (o < next) continue;
     const kind = dv.getInt32(o, true);
-    if (kind !== 0 && kind !== 2 && kind !== 12) continue;
-    if (dv.getInt32(o + 20, true) !== -1 || dv.getInt32(o + 24, true) !== -1) continue;
+    if (kind !== 0 && kind !== 2 && kind !== 4 && kind !== 12) continue;
     const sideA = dv.getInt32(o + 4, true);
     const sideB = dv.getInt32(o + 8, true);
     const from = dv.getInt32(o + 12, true);
     const to = dv.getInt32(o + 16, true);
+    if (kind === 4) {
+      // an interior edge of two triangles, with two ids after its ends (see above)
+      if (sideA < 0 || sideB < 0) continue;
+    } else if (dv.getInt32(o + 20, true) !== -1 || dv.getInt32(o + 24, true) !== -1) continue;
     if (from < 0 || from >= n || to < 0 || to >= n || from === to || sideA === sideB) continue;
     out.push({ kind, sideA, sideB, from, to });
+    next = o + 28;
   }
   return out;
 }
@@ -126,6 +144,40 @@ export function readMeshCacheTriangles(d: Uint8Array): number[][] | null {
     out.push(vs);
   }
   return out;
+}
+
+/**
+ * The outline loop of a mesh triangulation cache: its kind-12 edges (the outline, one triangle on one
+ * side) joined end to end into one closed loop through every vertex of the table, as vertex indices in
+ * loop order. Null when the outline edges do not make such a loop (fewer than three vertices, a vertex
+ * not on exactly two outline edges, or a second loop). In the German Archicad 30 demo, where a terrain's
+ * outline has arc edges, the loop is Archicad's own tessellation of those arcs.
+ */
+export function readMeshCacheOutline(d: Uint8Array): number[] | null {
+  const verts = readMeshCacheVertices(d);
+  if (!verts || verts.length < 3) return null;
+  const n = verts.length;
+  const outline = readMeshCacheEdges(d, n).filter((e) => e.kind === 12);
+  if (outline.length !== n) return null;
+  const nbrs = new Map<number, number[]>();
+  for (const e of outline) {
+    nbrs.set(e.from, [...(nbrs.get(e.from) ?? []), e.to]);
+    nbrs.set(e.to, [...(nbrs.get(e.to) ?? []), e.from]);
+  }
+  if (nbrs.size !== n || [...nbrs.values()].some((v) => v.length !== 2)) return null;
+  const loop = [0];
+  let prev = -1;
+  let cur = 0;
+  for (;;) {
+    const [a, b] = nbrs.get(cur)!;
+    const next = a !== prev ? a : b;
+    if (next === 0) break;
+    loop.push(next);
+    prev = cur;
+    cur = next;
+    if (loop.length > n) return null;
+  }
+  return loop.length === n ? loop : null;
 }
 
 /**

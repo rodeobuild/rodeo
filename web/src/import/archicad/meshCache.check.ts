@@ -6,20 +6,24 @@
 // whose heights list gives 0 for the second vertex, and its cache, which holds that vertex's height)
 // read with the cache, and without it (the vertex stays 0).
 // With PLN_SAMPLES set to a folder of .pln/.pla files it prints one row per mesh: file, the mesh's ID,
-// outline points, level points, cache vertices, how many outline vertices the cache finds by xy, how
-// many heights the cache fills (where the outline heights list had none), the top surface's triangles
-// and area before and after (the triangulation itself is unchanged), and whether the cached box agrees
-// with the heights before and after. Where the cache's triangles tile the outline, the top surface
-// is Archicad's own triangles, and the row says so; the rest keep Rodeo's triangulation.
+// the polygon's points and arc edges, the outline it is drawn with (from the polygon, from the cache's
+// arc loop, or with the arcs flattened), level points, cache vertices, how many outline vertices the
+// cache finds by xy, and the top surface's triangles and area before (the polygon's chord points at the
+// cache's heights, earcut) and after, and whether the cached box agrees with the heights before and after.
+// Where the cache's triangles tile the outline, the top surface is Archicad's own triangles, and the row
+// says so; the rest keep Rodeo's triangulation.
 // Built here too: a cache's edge records grouped into two triangles of a square (the layout of the
-// Villa Patio 27 caches), refused when an edge is missing or a triangle's index is past the table.
+// Villa Patio 27 caches), refused when an edge is missing or a triangle's index is past the table; a
+// kind-4 diagonal, which groups as a kind-2 one does; the outline loop of a cache (kind-12 edges); and
+// a mesh whose outline is a circle drawn with arc edges, taken from a cache's loop of eight points on
+// the circle, flattened without a cache, and refused when the loop does not follow the arcs.
 //   PLN_SAMPLES=~/samples npx tsx src/import/archicad/meshCache.check.ts
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONSTRUCTION_CLASSES, internals, readConstruction, type Mesh } from "./construction.ts";
 import { terrainFaces, type Vec } from "./bodies.ts";
-import { MESH_CACHE_CLASS, MESH_CACHE_LINK, cacheHeightAt, readMeshCacheEdges, readMeshCacheTriangles, readMeshCacheVertices, trianglesCoverOutline, type CacheVertex } from "./meshCache.ts";
+import { MESH_CACHE_CLASS, MESH_CACHE_LINK, cacheHeightAt, readMeshCacheEdges, readMeshCacheOutline, readMeshCacheTriangles, readMeshCacheVertices, trianglesCoverOutline, type CacheVertex } from "./meshCache.ts";
 import { hex, objectsInFile, type ArchicadObject } from "./objects.ts";
 
 let failures = 0;
@@ -128,11 +132,11 @@ function element(cls: string, o: { layer: number; story: number; id: string; lin
  * A mesh (27 framing) on the square of side 10 at the origin: its outline ids 101 to 104 and heights
  * `heights` (id, height), no level points, a skirt of 0.5 and the given cache link.
  */
-function mesh(heights: readonly [number, number][], cache: string | null): Uint8Array {
+function mesh(heights: readonly [number, number][], cache: string | null, outline: Bytes = polygon([squareAt(0, 0, 10)])): Uint8Array {
   return element(CLASS.mesh, { layer: 4, story: 0, id: "M-1", links: cache ? [[0x11, LINK.meshCache, [cache]]] : [] }, (w) => {
     const E = w.length;
     w.f64(-1).attr(81).attr(82).to(E, 0x37).f64(0.5).to(E, 0x6a);
-    w.put(polygon([squareAt(0, 0, 10)]));
+    w.put(outline);
     w.u32(4).u32(4).u32(1);
     w.u16(1).u16(1).u32(0);
     w.u16(1).u32(0).u32(0).u16(0x49);
@@ -323,6 +327,99 @@ function boxAgrees(m: Mesh): boolean {
   return near(m.box.max.z - m.box.min.z, top + m.skirt, 1e-3);
 }
 
+// ---- a kind-4 edge, the outline loop, and a polygon with arc edges ------------------------------
+
+{
+  // a kind-4 edge is the square's diagonal: its two ids after its ends are 0 and 1, not -1, -1, and
+  // the triangles it names group as with a kind-2 diagonal
+  const verts: CacheVertex[] = [
+    { x: 0, y: 0, z: 0 },
+    { x: 10, y: 0, z: 0 },
+    { x: 10, y: 10, z: 0 },
+    { x: 0, y: 10, z: 0 },
+  ];
+  const kind4 = (a: number, b: number, f: number, t: number, x: number, y: number): number[] => new Bytes().u32(4).i32(a).i32(b).i32(f).i32(t).i32(x).i32(y).b;
+  const records = [edge(12, -1, 1, 0, 3), edge(12, 4, -1, 0, 1), kind4(1, 4, 0, 2, 0, 1), edge(12, 4, -1, 1, 2), edge(12, 1, -1, 2, 3)];
+  const bytes = Uint8Array.from([...cachePayload(MESH_CACHE_CLASS, verts), ...records.flat(), ...new Array<number>(40).fill(0)]);
+  const tris = readMeshCacheTriangles(bytes);
+  const sorted = (t: readonly number[][] | null): string => (t ?? []).map((x) => x.join("")).sort().join(" ");
+  check(readMeshCacheEdges(bytes, 4).length === 5 && tris !== null && sorted(tris) === "012 023", "cache kind 4: a diagonal with ids 0 and 1 after its ends groups the two triangles, as a kind-2 diagonal does");
+  const noSides = Uint8Array.from([...cachePayload(MESH_CACHE_CLASS, verts), ...[edge(12, -1, 1, 0, 3), edge(12, 4, -1, 0, 1), kind4(-1, 4, 0, 2, 0, 1), edge(12, 4, -1, 1, 2), edge(12, 1, -1, 2, 3)].flat(), ...new Array<number>(40).fill(0)]);
+  check(readMeshCacheEdges(noSides, 4).length === 4, "cache kind 4: a kind-4 edge with no triangle on one side is not read");
+}
+
+{
+  // the outline loop: a square's four outline edges (kind 12) join into one loop, in order
+  const verts: CacheVertex[] = [
+    { x: 0, y: 0, z: 0 },
+    { x: 10, y: 0, z: 0 },
+    { x: 10, y: 10, z: 0 },
+    { x: 0, y: 10, z: 0 },
+  ];
+  const outlineOnly = (ids: readonly [number, number][]): Uint8Array => Uint8Array.from([...cachePayload(MESH_CACHE_CLASS, verts), ...ids.flatMap(([f, t]) => edge(12, 1, -1, f, t)), ...new Array<number>(40).fill(0)]);
+  const loop = readMeshCacheOutline(outlineOnly([[0, 1], [1, 2], [2, 3], [3, 0]]));
+  check(loop !== null && loop.join("") === "0123", "cache outline: four outline edges form the square's loop, in order");
+  check(readMeshCacheOutline(outlineOnly([[0, 1], [1, 2], [2, 3]])) === null, "cache outline: three outline edges for four vertices make no loop (null)");
+  check(readMeshCacheOutline(outlineOnly([[0, 1], [1, 2], [2, 0], [3, 3]])) === null, "cache outline: a second loop with a vertex off it is refused (null)");
+}
+
+// A polygon whose contour is `chord` (closed by its first point) with arc edges: each arc is [begin
+// index, angle] as Archicad stores it, the begin index counting the contour's points from 1 after the
+// lead point (the first point after the (0, 0) lead is index 1).
+function arcPolygon(chord: readonly { x: number; y: number }[], arcs: readonly [number, number][]): Bytes {
+  const pts = [...chord, chord[0]];
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const body = new Bytes().u8(1).u16(0x1f).f64(Math.min(...xs)).f64(Math.min(...ys)).f64(Math.max(...xs)).f64(Math.max(...ys));
+  body.u32(pts.length).u32(arcs.length).u32(1).zeros(16);
+  for (const p of pts) body.f64(p.x).f64(p.y);
+  body.zeros(16);
+  for (const [begin, angle] of arcs) body.u32(begin).u32(0).f64(angle);
+  body.u32(0).u32(pts.length);
+  return new Bytes().u16(0x0102).u32(body.length).put(body);
+}
+
+{
+  // a circle of radius 5 on (5, 0) through (0, 0) and (10, 0): its outline is the two half-circle arcs
+  // (each pi), and the cache holds an eight-point loop on the circle, with a fan of six triangles
+  const cx = 5;
+  const r = 5;
+  const ring = Array.from({ length: 8 }, (_, k) => {
+    const t = Math.PI + (k * Math.PI) / 4;
+    return { x: cx + r * Math.cos(t), y: r * Math.sin(t) };
+  });
+  const verts: CacheVertex[] = ring.map((p) => ({ x: p.x, y: p.y, z: 0 }));
+  const outline = arcPolygon([{ x: 0, y: 0 }, { x: 10, y: 0 }], [[1, Math.PI], [2, Math.PI]]);
+  // the fan from vertex 0: triangle k is (0, k, k + 1) for k = 1..6; an outline edge (k, k + 1) names
+  // the triangle that holds it (edge 0-1 is in triangle 1, edge 7-0 in triangle 6), and the diagonal
+  // (0, j) for j = 2..6 names the triangles either side of it, j - 1 and j
+  const outlineEdges: number[][] = [];
+  for (let k = 0; k < 8; k++) {
+    const tri = k === 0 ? 1 : k === 7 ? 6 : k;
+    outlineEdges.push(edge(12, tri, -1, k, (k + 1) % 8));
+  }
+  const diagonals: number[][] = [];
+  for (let j = 2; j <= 6; j++) diagonals.push(edge(2, j - 1, j, 0, j));
+  const cache = Uint8Array.from([...cachePayload(MESH_CACHE_CLASS, verts), ...[...outlineEdges, ...diagonals].flat(), ...new Array<number>(40).fill(0)]);
+  const withCache = readConstruction(
+    new Map<string, ArchicadObject[]>([
+      [CLASS.mesh, [obj(GUID(0x04), mesh([], CACHE, outline))]],
+      [CLASS.meshCache, [obj(CACHE, cache)]],
+    ]),
+  );
+  const cm = withCache.meshes[0];
+  check(cm !== undefined && cm.outline[0].length === 8, "arc outline with its cache loop: the outline is the cache's eight-point loop, not the two arc ends");
+  check(cm?.cacheTriangles?.length === 6, "arc outline with its cache loop: the cache's six triangles tile that loop and are used");
+  const noCache = readConstruction(new Map<string, ArchicadObject[]>([[CLASS.mesh, [obj(GUID(0x04), mesh([], null, outline))]]]));
+  const flat = noCache.meshes[0];
+  const area = flat ? Math.abs(flat.outline[0].reduce((s, p, i, a) => s + (p.x * a[(i + 1) % a.length].y - a[(i + 1) % a.length].x * p.y), 0)) / 2 : 0;
+  check(flat !== undefined && flat.outline[0].length > 2 && Math.abs(area - Math.PI * r * r) < 0.03 * Math.PI * r * r, "arc outline without a cache: the arcs are flattened, and the flat outline's area is the circle's within 3%");
+  const square = Array.from({ length: 4 }, (_, k) => ({ x: [0, 10, 10, 0][k], y: [0, 0, 10, 10][k], z: 0 }));
+  const notLoop = Uint8Array.from([...cachePayload(MESH_CACHE_CLASS, square), ...[[0, 1], [1, 2], [2, 3], [3, 0]].flatMap(([f, t]) => edge(12, 1, -1, f, t)), ...new Array<number>(40).fill(0)]);
+  const wrong = readConstruction(new Map<string, ArchicadObject[]>([[CLASS.mesh, [obj(GUID(0x04), mesh([], CACHE, outline))]], [CLASS.meshCache, [obj(CACHE, notLoop)]]]));
+  check(wrong.meshes[0] !== undefined && wrong.meshes[0].outline[0].length > 4 && wrong.meshes[0].cacheTriangles === undefined, "arc outline with a cache loop that does not follow the arcs: the loop is refused and the arcs are flattened");
+}
+
 const folder = process.env.PLN_SAMPLES?.replace(/^~/, process.env.HOME ?? "~");
 if (folder) {
   const files = readdirSync(folder)
@@ -353,9 +450,13 @@ if (folder) {
       if (cacheVerts) hadCache++;
       const outlineXY = m.outline.flat();
       const found = cacheVerts ? outlineXY.filter((p) => cacheHeightAt(cacheVerts, p.x, p.y) !== undefined).length : 0;
-      const filled = b ? outlineXY.filter((p, i) => Math.abs(p.z - b.outline.flat()[i].z) > 1e-9).length : 0;
-      const tb = b ? topOf(b, false) : { triangles: 0, area: 0, own: false };
+      // before: the polygon's own points as the reader took them (arc ends only, no triangles), at the cache's heights
+      const chords = m.outlinePolygon.contours.map((c) => c.map((p) => ({ x: p.x, y: p.y, z: (cacheVerts ? cacheHeightAt(cacheVerts, p.x, p.y) : undefined) ?? 0 })));
+      const tb = topOf({ ...m, outline: chords, cacheTriangles: undefined }, false);
       const ta = topOf(m, true);
+      const arcs = m.outlinePolygon.arcs.length;
+      const chordPoints = m.outlinePolygon.contours.reduce((s, c) => s + c.length, 0);
+      const source = arcs === 0 ? "polygon" : cacheVerts && outlineXY.length === cacheVerts.length ? "arc loop from cache" : "arcs flattened";
       if (ta.own) ownUsed++;
       if (m.cacheTriangles) ownMeshes++;
       if (m.box) {
@@ -364,7 +465,7 @@ if (folder) {
         if (boxAgrees(m)) boxAfter++;
       }
       console.log(
-        `${file} mesh ${m.id} outline ${outlineXY.length} level points ${m.points.length} cache ${cacheVerts ? cacheVerts.length : "none"} outline found in cache ${found} heights from cache ${filled} top triangles ${tb.triangles} -> ${ta.triangles} top area ${tb.area.toFixed(3)} -> ${ta.area.toFixed(3)} m2 ${ta.own ? "archicad triangles" : "rodeo triangles"}`,
+        `${file} mesh ${m.id} polygon points ${chordPoints} arcs ${arcs} outline ${chords.flat().length} -> ${outlineXY.length} (${source}) level points ${m.points.length} cache ${cacheVerts ? cacheVerts.length : "none"} outline found in cache ${found} top triangles ${tb.triangles} -> ${ta.triangles} top area ${tb.area.toFixed(3)} -> ${ta.area.toFixed(3)} m2 ${ta.own ? "archicad triangles" : "rodeo triangles"}`,
       );
     }
   }

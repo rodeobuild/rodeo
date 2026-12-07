@@ -133,7 +133,7 @@
 import earcut from "earcut";
 import { segmentProfileParts, type ArchicadProfilePart } from "./attributes.ts";
 import { chainLayout, f64, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
-import { cacheHeightAt, MESH_CACHE_CLASS, MESH_CACHE_LINK, readMeshCacheTriangles, readMeshCacheVertices, trianglesCoverOutline } from "./meshCache.ts";
+import { cacheHeightAt, MESH_CACHE_CLASS, MESH_CACHE_LINK, readMeshCacheOutline, readMeshCacheTriangles, readMeshCacheVertices, trianglesCoverOutline } from "./meshCache.ts";
 
 /** Class GUIDs (hex as stored) of the classes this module reads. */
 const CLASS = {
@@ -1054,6 +1054,55 @@ function revolvedProfile(d: Uint8Array, from: number, end: number): Shell["revol
 
 // ---- meshes ------------------------------------------------------------------------------------
 
+/**
+ * A mesh outline's contours, with its arc edges turned into points. Archicad 30 stores a terrain's
+ * outline with arc edges (the German demo's 13 terrains; no other mesh of the samples has one): the
+ * polygon keeps only the points at the arc ends. Where the mesh's cache holds the outline loop (its
+ * own tessellation of the arcs) and the loop follows every arc, the loop is the outline; otherwise the
+ * arcs are flattened. A mesh with no arcs keeps its polygon as read.
+ */
+function meshOutline(poly: Polygon, cache: ArchicadObject | undefined): { contours: readonly (readonly Point2[])[]; vertexIds: readonly (readonly number[])[] } {
+  if (poly.arcs.length === 0) return { contours: poly.contours, vertexIds: poly.vertexIds };
+  const verts = cache ? readMeshCacheVertices(cache.data) : null;
+  const loop = verts && poly.contours.length === 1 ? readMeshCacheOutline(cache!.data) : null;
+  if (verts && loop) {
+    const ring = loop.map((k): Point2 => ({ x: verts[k].x, y: verts[k].y }));
+    if (loopFollowsArcs(ring, poly)) return { contours: [ring], vertexIds: [[]] };
+  }
+  return { contours: flattenPolygon(poly), vertexIds: poly.contours.map(() => []) };
+}
+
+/**
+ * Whether a closed loop runs through every point of a one-contour polygon and, for each arc, its run
+ * of the loop from the arc's start to its end stays on the arc's circle to within 0.1% of its radius
+ * (the cache's tessellation of an arc sits on its chords, 1e-4 of a radius at most in the German
+ * Archicad 30 terrains).
+ */
+function loopFollowsArcs(ring: readonly Point2[], poly: Polygon): boolean {
+  const n = ring.length;
+  const at = (p: Point2): number => ring.findIndex((q) => Math.abs(q.x - p.x) < 1e-9 && Math.abs(q.y - p.y) < 1e-9);
+  const c0 = poly.contours[0];
+  for (const arc of poly.arcs) {
+    if (arc.contour !== 0) return false;
+    const a = c0[arc.edge];
+    const b = c0[(arc.edge + 1) % c0.length];
+    const centre = arcCentre(a, b, arc.angle);
+    if (!centre) return false;
+    const r = Math.hypot(a.x - centre.x, a.y - centre.y);
+    let k = at(a);
+    const end = at(b);
+    if (k < 0 || end < 0) return false;
+    for (let s = 0; ; s++) {
+      const q = ring[k];
+      if (Math.abs(Math.hypot(q.x - centre.x, q.y - centre.y) - r) > 1e-3 * r) return false;
+      if (k === end) break;
+      if (s > n) return false;
+      k = (k + 1) % n;
+    }
+  }
+  return true;
+}
+
 function readMesh(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Mesh {
   const d = o.data;
   const h = headerOf(d, false);
@@ -1099,12 +1148,13 @@ function readMesh(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
   const heights = new Map<number, number>();
   for (let k = 0; k < nz; k++, q += 12) heights.set(u32(d, q), f64(d, q + 4));
   const poly = outline!.polygon;
+  const shape = meshOutline(poly, cacheObject);
   // a vertex's height is its list entry when that is not 0; the list gives 0 for 171 outline vertices of
   // the samples' meshes whose cache vertex (the same xy) is metres high (5.5 to 21.5 m on SITE-004) beside vertices at the same height,
   // so a 0 there is the list's gap and the cache's height stands; without a cache it is 0
-  const lifted = poly.contours.map((c, ci) =>
+  const lifted = shape.contours.map((c, ci) =>
     c.map((v, vi) => {
-      const listed = heights.get(poly.vertexIds[ci][vi]);
+      const listed = heights.get(shape.vertexIds[ci]?.[vi] ?? -1);
       const fromCache = cacheVertices ? cacheHeightAt(cacheVertices, v.x, v.y) : undefined;
       return { x: v.x, y: v.y, z: listed !== undefined && listed !== 0 ? listed : (fromCache ?? listed ?? 0) };
     }),
@@ -1115,7 +1165,7 @@ function readMesh(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
   const indexed = cacheObject && cacheVertices ? readMeshCacheTriangles(cacheObject.data) : null;
   const known = [...lifted.flat(), ...points];
   const cacheTriangles =
-    indexed && cacheVertices && trianglesCoverOutline(indexed, cacheVertices, poly.contours)
+    indexed && cacheVertices && trianglesCoverOutline(indexed, cacheVertices, shape.contours)
       ? indexed.map((t) => t.map((i): Point3 => {
           const v = cacheVertices[i];
           const hit = known.find((p) => Math.abs(p.x - v.x) < 1e-9 && Math.abs(p.y - v.y) < 1e-9);
