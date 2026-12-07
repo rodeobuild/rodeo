@@ -219,6 +219,15 @@ export interface AllplanText {
   readonly at: readonly [number, number];
   readonly frame: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
   readonly text: string;
+  /**
+   * the text's height and its characters' width (f64 at H + 144 and H + 152, 32 and 40 bytes past the points), in
+   * tenths of a millimetre on paper: 35 and 25, Allplan's 3.5 and 2.5 mm; the frame's height is 5/3 of the height
+   * at the drawing's scale (× 50/3 at 1:100 in 49 of the template's 51 texts). Null when not a positive number
+   */
+  readonly size: number | null;
+  readonly charWidth: number | null;
+  /** how the string was found: at its place after the u16 at H + 166 ("field"), or by scanning the record ("scan") */
+  readonly found: "field" | "scan";
 }
 
 /** What a drawing file holds. */
@@ -661,6 +670,23 @@ class Reader {
     const printable = (u: number): boolean => (u >= 0x20 && u <= 0x7e) || (u >= 0xa0 && u <= 0x17f);
     const letter = (u: number): boolean => (u >= 0x41 && u <= 0x5a) || (u >= 0x61 && u <= 0x7a) || (u >= 0xc0 && u <= 0x17f && u !== 0xd7 && u !== 0xf7);
     let text = "";
+    let found: "field" | "scan" = "field";
+    // the string's own place: after a u16 at H + 166 (close to the text's width over 4/3 of a character's width:
+    // a measure, not a character), from H + 168 to its NUL
+    {
+      let q = H + 168;
+      let run = "";
+      let letters = 0;
+      for (; q + 2 <= r.length && run.length < 512; q += 2) {
+        const u = r.u16(q);
+        if (u === 0 || !printable(u)) break;
+        run += String.fromCharCode(u);
+        if (letter(u)) letters++;
+      }
+      if (q + 2 <= r.length && r.u16(q) === 0 && (letters > 0 || /\d/.test(run))) text = run.replace(/\s+$/, "");
+    }
+    if (!text) found = "scan";
+    // otherwise, the first run of printable characters after the points
     // one pass: a run that isn't text is passed over whole, so a long record costs no more than its length
     let at = H + 16 * 7;
     while (at + 2 <= r.length && !text) {
@@ -677,11 +703,15 @@ class Reader {
       at = q + 2;
     }
     if (!text) return null;
+    const positive = (v: number): number | null => (Number.isFinite(v) && v > 0 && v < 1e4 ? v : null);
     return {
       key: keyAt(r, 0),
       at: [pts[5][0], pts[5][1]],
       frame: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) },
       text,
+      size: H + 152 <= r.length ? positive(r.f64(H + 144)) : null,
+      charWidth: H + 160 <= r.length ? positive(r.f64(H + 152)) : null,
+      found,
     };
   }
 
@@ -1128,11 +1158,19 @@ export function allplanModel(drawing: AllplanDrawing, colours?: ColourTable): Me
     used.add(ARC_CLASS);
     top.shapes!.push({ shape: { kind: "arc", center: { x: arc.center[0], y: arc.center[1] }, radius: arc.radius, startAngle: (arc.startAngle * 180) / Math.PI, sweepAngle: 90 }, tag: ARC_CLASS });
   }
-  // a text sits at its anchor, its height is the frame's height (the field's font size is not read yet)
+  // a text sits at its anchor. Its frame is 5/3 of its height (the record's size, 3.5 mm on paper, is 583 mm of frame at
+  // 1:100), with the baseline 0.22 of the way up, so the text is 3/5 of the frame high; the anchor is the frame's left
+  // edge or its middle across, and its baseline or its middle up
   for (const t of drawing.texts) {
     used.add(TEXT_CLASS);
-    const height = t.frame.y1 - t.frame.y0;
-    top.shapes!.push({ shape: { kind: "text", at: { x: t.at[0], y: t.at[1] }, text: t.text, height }, tag: TEXT_CLASS });
+    const h = t.frame.y1 - t.frame.y0;
+    const w = t.frame.x1 - t.frame.x0;
+    const height = t.size !== null ? (h * 3) / 5 : h;
+    const fx = w > 0 ? (t.at[0] - t.frame.x0) / w : 0;
+    const fy = h > 0 ? (t.at[1] - t.frame.y0) / h : 0;
+    const hAlign = fx < 0.25 ? 1 : fx > 0.75 ? 3 : 2;
+    const vAlign = Math.abs(fy - 0.22) <= Math.abs(fy - 0.5) ? 4 : 3;
+    top.shapes!.push({ shape: { kind: "text", at: { x: t.at[0], y: t.at[1] }, text: t.text, height, hAlign, vAlign }, tag: TEXT_CLASS });
   }
   const skipped: Record<string, number> = {};
   const count = (what: string, n: number): void => {

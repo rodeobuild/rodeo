@@ -70,7 +70,7 @@ export const RELEASES: readonly Release[] = [
 - Export OBJ keeps textures: a textured model downloads as a zip of the .obj, its .mtl and pictures.
 - OBJ curves come in as lines.
 - Rhino's solid hatches come in filled, holes and all.
-- Allplan drawing files bring their 2D arcs and texts.
+- Allplan drawing files bring their 2D arcs and texts, the texts at their own size and alignment.
 - DXF named views become saved views and DXF drawings keep AutoCAD's draw order; DWG wipeouts hide what is under them, DXF custom objects come in as their proxy graphics, wide polylines come in as filled bands, and Release 9 to 12 text keeps its text style.
 - Vectorworks sweeps with a start angle or a pitch show in 3D, the pitched ones as helixes, and a part sweep turns the way Vectorworks turns it.
 - PDF import reads text in OpenType and named CFF fonts, converts CMYK colours through the file's ICC profile, fills shapes a gradient is clipped to, and opens files whose page list is broken.

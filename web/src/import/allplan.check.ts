@@ -590,13 +590,15 @@ for (const L of [SPEC, ALLPLAN_2027]) {
     const d = readAllplan(
       filed(
         B.arcRecord([1000, 2000], Math.PI / 2, 300, [0, 0]),
-        B.textRecord([0, 0, 2000, 500], [100, 100], "Ansicht Nord", [0, 0]),
+        B.textRecord([0, 0, 2000, 500], [100, 110], "Ansicht Nord", [0, 0], 30),
+        B.textRecord([0, 1000, 800, 1500], [400, 1250], "A", [0, 0], 30, 25),
       ),
     );
     const a = d.arcs[0];
     check(d.arcs.length === 1 && a.center[0] === 1000 && a.center[1] === 2000 && a.radius === 300 && Math.abs(a.startAngle - Math.PI / 2) < 1e-12, `${tag} an arc reads its centre, radius and start angle`);
     const t = d.texts[0];
-    check(d.texts.length === 1 && t.text === "Ansicht Nord" && t.at[0] === 100 && t.at[1] === 100 && t.frame.x0 === 0 && t.frame.y1 === 500, `${tag} a text reads its string, anchor and frame ${JSON.stringify(t?.text)}`);
+    check(d.texts.length === 2 && t.text === "Ansicht Nord" && t.at[0] === 100 && t.at[1] === 110 && t.frame.x0 === 0 && t.frame.y1 === 500 && t.size === 30 && t.found === "field", `${tag} a text reads its string (not the measure before it), anchor, frame and size ${JSON.stringify(t?.text)}`);
+    check(d.texts[1]?.text === "A" && d.texts[1].charWidth === 25, `${tag} a one-letter text is read from its field, with its character width (${JSON.stringify(d.texts[1]?.text)})`);
     const m = allplanModel(d);
     const arcs = (m.tree!.top.shapes ?? []).filter((s) => s.tag === ARC_CLASS).map((s) => s.shape);
     const texts = (m.tree!.top.shapes ?? []).filter((s) => s.tag === TEXT_CLASS).map((s) => s.shape);
@@ -604,11 +606,13 @@ for (const L of [SPEC, ALLPLAN_2027]) {
       arcs.length === 1 && arcs[0].kind === "arc" && arcs[0].center.x === 1000 && arcs[0].center.y === 2000 && arcs[0].radius === 300 && Math.abs(arcs[0].startAngle - 90) < 1e-9 && arcs[0].sweepAngle === 90,
       `${tag} the arc is drawn in the arcs class, from 90 degrees, a quarter turn`,
     );
-    check(texts.length === 1 && texts[0].kind === "text" && texts[0].text === "Ansicht Nord" && texts[0].height === 500 && texts[0].at.x === 100, `${tag} the text is drawn in the texts class, at its anchor, its height the frame's`);
+    const [t0, t1] = texts;
+    check(texts.length === 2 && t0.kind === "text" && t0.text === "Ansicht Nord" && t0.height === 300 && t0.at.x === 100 && t0.hAlign === 1 && t0.vAlign === 4, `${tag} the text is drawn in the texts class, at its anchor (left, on its baseline), 3/5 of its frame high`);
+    check(t1?.kind === "text" && t1.hAlign === 2 && t1.vAlign === 3 && t1.height === 300, `${tag} a text anchored at its frame's middle is centred both ways`);
     check(m.tags?.some((x) => x.name === ARC_CLASS) === true && m.tags?.some((x) => x.name === TEXT_CLASS) === true, `${tag} both classes are listed`);
     // what isn't read is counted: an elliptical arc, and a 0x8c with no readable string
-    const bad = readAllplan(filed(B.arcRecord([0, 0], 0, 300, [0, 0], 200), B.textRecord([0, 0, 10, 10], [1, 1], "1234", [0, 0]), B.lineRecord([[0, 0], [1000, 0]], [0, 0])));
-    check(bad.arcs.length === 0 && bad.arcsUnreadable === 1 && bad.texts.length === 0 && bad.textsUnreadable === 1, `${tag} an elliptical arc and a text with no letters are counted, not drawn`);
+    const bad = readAllplan(filed(B.arcRecord([0, 0], 0, 300, [0, 0], 200), B.textRecord([0, 0, 10, 10], [1, 1], "", [0, 0]), B.lineRecord([[0, 0], [1000, 0]], [0, 0])));
+    check(bad.arcs.length === 0 && bad.arcsUnreadable === 1 && bad.texts.length === 0 && bad.textsUnreadable === 1, `${tag} an elliptical arc and a text with no string are counted, not drawn`);
     // an arc or text of a 3D element's plan is left out, as its lines are
     const linked = readAllplan(filed(B.keyed(B.prism(0, 0x0301, [0, 0, 0], [1000, 200, 3000]), [5, 1]), B.arcRecord([0, 0], 0, 100, [5, 1]), B.textRecord([0, 0, 10, 10], [1, 1], "Plan", [5, 1])));
     check(linked.arcs.length === 0 && linked.texts.length === 0 && linked.arcsWith3d === 1 && linked.textsWith3d === 1, `${tag} an arc and a text of a 3D element are left out and counted`);

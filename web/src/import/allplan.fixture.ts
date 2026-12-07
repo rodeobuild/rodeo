@@ -312,12 +312,21 @@ export function builders(L: Layout) {
   }
 
   /** A text (0x8c, §12.3): the frame's four corners, a closing point, the anchor and a zero point; then the characters from byte 222. */
-  function textRecord(frame: readonly [number, number, number, number], anchor: readonly [number, number], text: string, key: readonly [number, number]): number[] {
+  /**
+   * A text record as Allplan 2027 writes one: the seven points, the height and character width (tenths of a mm) at
+   * H + 144 and H + 152, a u16 measure at H + 166 (here 0x5b, a printable '[' as in the template, which must not be
+   * read as part of the text), the string from H + 168 and its NUL.
+   */
+  function textRecord(frame: readonly [number, number, number, number], anchor: readonly [number, number], text: string, key: readonly [number, number], size = 0, charWidth = size): number[] {
     const [x0, y0, x1, y1] = frame;
     const r = header(0x8c, 0, 7, 13);
     for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0], anchor, [0, 0]] as const) r.push(...f64(x), ...f64(y));
+    while (r.length < H + 144) r.push(0);
+    r.push(...f64(size), ...f64(charWidth));
     while (r.length < H + 166) r.push(0);
+    r.push(...u16(0x5b));
     for (const ch of text) r.push(...u16(ch.charCodeAt(0)));
+    r.push(0, 0);
     while (r.length < H + 216) r.push(0);
     return keyed(r, key);
   }
