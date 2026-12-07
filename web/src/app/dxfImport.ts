@@ -37,6 +37,7 @@ import { fileIn } from "./ext.ts";
 import { pictureOf, type Picture } from "./images.ts";
 import { pickDgn, pickHpgl, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
 import { keepXdata, placeGroups, placeLights } from "./dxfExtras.ts";
+import { placeLayoutSheets } from "./dxfLayouts.ts";
 import { addGradientFilled } from "./buildingWrite.ts";
 import { lineStyles } from "./lineStyles.ts";
 import { showLoading } from "./loading.ts";
@@ -478,10 +479,11 @@ function placeDrawing(
   missing: readonly string[] = [],
   pictures: ReadonlyMap<DxfShape, Picture> = new Map(),
   namedViews: (() => number) | null = null,
+  onSheet: string | null = null,
 ): boolean {
   const session = store.session;
-  // the picker is open while the user chooses, so the layer is read again here
-  const layerId = store.activeLayerId;
+  // the picker is open while the user chooses, so the layer is read again here; a layout's paper goes on its sheet instead
+  const layerId = onSheet ?? store.activeLayerId;
   if (!session || !layerId) return false;
   // file units to millimetres, which are the world units whatever the document's units are
   const scale = drawing.mmPerUnit;
@@ -683,6 +685,8 @@ function placeDrawing(
   if (!r) return false;
 
   const { count, hidden, groups } = r.value;
+  // a sheet's paper is placed quietly: the model's selection and view stay as they are, and the layouts report once
+  if (onSheet) return true;
   if (groups.length > 0) {
     setEditGroup(null, groups);
     zoomToSelection(scene, view);
@@ -698,6 +702,11 @@ function placeDrawing(
   const head = count === 0 ? `Nothing imported from ${name}${from}` : `Imported ${count} ${count === 1 ? "object" : "objects"}${viewsSaid}${from}${shown}`;
   toast(left > 0 ? `${head}; skipped ${left} (${kinds.join(", ")})` : head, "info");
   if (missing.length > 0) toast(`${missing.length === 1 ? "External reference" : "External references"} not found: ${missing.join(", ")}`, "info");
+  // the drawing's layouts (paper spaces) become sheets, each with its paper and viewports on the model placed here
+  if (drawing.layouts?.length) {
+    const made = placeLayoutSheets(drawing, layerId, (layout, sheet) => placeDrawing(layout.paper, name, undo, scene, view, ` on the sheet "${layout.name}"`, [], new Map(), null, sheet));
+    if (made.sheets > 0) toast(`Made ${made.sheets} ${made.sheets === 1 ? "sheet" : "sheets"} with ${made.viewports} ${made.viewports === 1 ? "viewport" : "viewports"}${made.turned + made.clipped > 0 ? `; ${made.turned} turned and ${made.clipped} clipped ${made.turned + made.clipped === 1 ? "viewport is" : "viewports are"} drawn square-on, as a rectangle` : ""}`, "info");
+  }
   return true;
 }
 

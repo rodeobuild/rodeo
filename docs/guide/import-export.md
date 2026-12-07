@@ -86,6 +86,7 @@ Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) com
 - A multileader comes in as its leader lines, landing and arrowheads (AutoCAD's closed arrow unless it names another), with its text or block.
 - Objects keep their colour (the nearest in your palette) and line weight. Solid hatches come in filled, gradient ones as gradients (linear, cylinder and spherical; curved ones in their first colour), patterned ones as their lines, and layers that are off or frozen become hidden classes.
 - Dashed line types come across: each line type the drawing has with the same dashes, or a new one named after the file's (a new drawing too).
+- Each layout (paper space) comes in as a sheet layer of its paper size, named after it, with its title block and notes, and its viewports as viewports onto the model at their scale, the layers frozen in them hidden there. A viewport turned on its paper, or clipped to a shape, is drawn square-on as its rectangle, and the import says so.
 - A drawing with nothing in model space comes in from its paper space.
 - Wipeouts come in as white fills that hide what is under them, and a drawing's objects are drawn in AutoCAD's draw order (Draworder): a DXF's, and a DWG's from AutoCAD 2004 on.
 - A DXF's or DWG's named views become saved views, each opening in 3D through its camera.

@@ -24,6 +24,8 @@ import {
   type DxfTextStyle,
   type DxfView,
   type Entry,
+  type LayoutSource,
+  type PaperSource,
   type Pair,
   type XrefDef,
   type XrefSource,
@@ -80,6 +82,8 @@ const ENTITY_NAMES: Readonly<Record<number, string>> = {
 
 /** DICTIONARY and XRECORD objects, read for clipped inserts (see import/xclip.ts) */
 const DICTIONARY = 42;
+/** LAYOUT objects (a sheet's page setup, name, tab order, paper-space block and viewports), read for the sheets (see layoutSourcesOf) */
+const LAYOUT = 82;
 const XRECORD = 79;
 const BLOCK_HEADER = 49;
 const LAYER = 51;
@@ -1395,6 +1399,27 @@ interface Db {
   readonly ucs: Map<number, DwgUcs>;
   /** each VPORT table entry by handle */
   readonly vports: Map<number, DwgVport>;
+  /** each LAYOUT object by handle: a sheet's name, paper, paper-space block and viewports (see layoutOf) */
+  readonly layouts: Map<number, DwgLayout>;
+}
+
+/** A LAYOUT object as the file keeps it: its name, tab order, paper in millimetres, plot units and turn, its paper-space block record and its viewport handles. */
+interface DwgLayout {
+  readonly name: string;
+  readonly tab: number;
+  /** the paper, in millimetres (44 and 45 are millimetres in a DXF too) */
+  readonly width: number;
+  readonly height: number;
+  /** the plot's paper units (72): 0 inches, 1 millimetres; a layout's coordinates are in them */
+  readonly paperUnits: number;
+  /** the plot's rotation (73): odd when the sheet lies across the paper */
+  readonly rotation: number;
+  /** the paper-space block record's handle (the layout's own block) */
+  readonly block: number;
+  /** R2004 on: the layout's viewport handles, its paper viewport first; empty before */
+  readonly viewports: readonly number[];
+  /** the layout's limits (10, 11), in its paper units: the paper's edges, its printable corner being 0, 0 */
+  readonly limits: { readonly min: Pt; readonly max: Pt };
 }
 
 /** What one object's decoder reads from: its data, handle and string streams. */
@@ -1415,7 +1440,7 @@ function text(c: Ctx): string {
 }
 
 function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
-  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map() };
+  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map() };
   for (const [, at] of map) {
     let name = "";
     try {
@@ -1472,7 +1497,7 @@ function readObject(
   const entity = cls ? cls.entity : ENTITY_NAMES[type] !== undefined;
   const filter = cls?.name === "SPATIAL_FILTER";
   const sort = cls?.name === "SORTENTSTABLE";
-  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && !filter && !sort) return;
+  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && type !== LAYOUT && !filter && !sort) return;
   const name = cls ? cls.name : (ENTITY_NAMES[type] ?? "");
   if (entity) named(name);
 
@@ -1512,6 +1537,10 @@ function readObject(
       // the block it sorts comes next in the handle stream, then the (entity, sort) pairs
       const block = c.h.handle(handle);
       db.sorts.set(block, sortTableOf(c));
+      return;
+    }
+    if (type === LAYOUT) {
+      db.layouts.set(handle, layoutOf(c));
       return;
     }
     const title = text(c);
@@ -1681,6 +1710,73 @@ function dictionaryOf(c: Ctx): Map<string, number> {
   const out = new Map<string, number>();
   for (const name of names) out.set(name, h.handle(c.handle));
   return out;
+}
+
+/**
+ * A LAYOUT object (after its common data, which objectHead has read): the plot settings it carries (the paper's size in
+ * millimetres, its margins and plot units, the rotation), then the layout's name, tab order, limits and extents, and the
+ * handles: its paper-space block record first, then its viewports (R2004 on). Its layout is the ODA's (LibreDWG's dwg.spec);
+ * the plot window and view names are read past. The R13 to R2000 plot view name is a text in the data stream; from R2000i it is a handle.
+ */
+function layoutOf(c: Ctx): DwgLayout {
+  const m = c.m;
+  const v = c.f.v;
+  text(c); // the printer or config file (1)
+  text(c); // the paper size (2)
+  m.bs(); // plot flags (70)
+  m.bd();
+  m.bd();
+  m.bd();
+  m.bd(); // margins: left, bottom, right and top (40 to 43)
+  const width = m.bd(); // paper width (44), in millimetres
+  const height = m.bd(); // paper height (45), in millimetres
+  text(c); // the canonical media name
+  m.bd();
+  m.bd(); // plot origin (46, 47)
+  const paperUnits = m.bs(); // 0 inches, 1 millimetres (72)
+  const rotation = m.bs(); // 73, odd when the sheet lies across the paper
+  m.bs(); // plot type (74)
+  m.bd();
+  m.bd();
+  m.bd();
+  m.bd(); // plot window, lower left and upper right (48, 49, 140, 141)
+  if (v <= 1015) text(c); // the plot view's name, before R2000i
+  m.bd();
+  m.bd(); // paper units and drawing units (142, 143)
+  text(c); // style sheet (7)
+  m.bs(); // standard scale type (75)
+  m.bd(); // standard scale factor (147)
+  m.bd();
+  m.bd(); // paper image origin (148, 149)
+  if (v >= 1018) {
+    m.bs();
+    m.bs();
+    m.bs(); // shade plot type, resolution and custom dpi (76 to 78)
+  }
+  const name = text(c); // the layout's name (1)
+  const tab = m.bs(); // tab order (71)
+  m.bs(); // layout flags (70)
+  m.bd3(); // insertion base
+  const limits = { min: m.rd2(), max: m.rd2() }; // limits minimum and maximum (10, 11)
+  m.bd3();
+  m.bd3();
+  m.bd3();
+  m.bd(); // UCS origin, X and Y direction, and elevation (13, 16, 17, 146)
+  m.bs(); // UCS ortho view (76)
+  m.bd3();
+  m.bd3(); // extents minimum and maximum (14, 15)
+  const count = v >= 1018 ? m.bl() : 0;
+  // the handle stream: the plot view (from R2000, null when none), the shade plot (from R2007), the paper-space block,
+  // the active viewport, the base and named UCS, then the viewports
+  if (v >= 1015) c.h.handle(c.handle);
+  if (v >= 1021) c.h.handle(c.handle);
+  const block = c.h.handle(c.handle);
+  c.h.handle(c.handle);
+  c.h.handle(c.handle);
+  c.h.handle(c.handle);
+  const viewports: number[] = [];
+  for (let k = 0; k < count && k < 10000; k++) viewports.push(c.h.handle(c.handle));
+  return { name: name.trim(), tab, width, height, paperUnits, rotation, block, viewports, limits };
 }
 
 /** True when an XRECORD's data names ACAD_INVERTEDCLIP_ROUNDTRIP, as the record that says a clip is inverted does. */
@@ -2766,9 +2862,24 @@ function viewportEntity(c: Ctx): Body {
   const back = m.bd();
   const snapAngle = m.bd();
   const viewCentre = m.rd2();
+  // R2000 on: the snap base, snap unit and grid unit, the circle zoom (grid major from R2007), then the frozen layer count and the status
+  let frozenCount = 0;
+  if (c.f.v >= 1015) {
+    m.rd2();
+    m.rd2();
+    m.rd2();
+    m.bs();
+    if (c.f.v >= 1021) m.bs();
+    frozenCount = m.bl();
+    m.bl(); // the status flag (90), which the DXF's 68 and 69 are not read from
+  }
+  // the frozen layers are handles in the handle stream, after the common ones (the clip boundary's comes after them, and is not read)
+  const frozen: number[] = [];
+  for (let k = 0; k < frozenCount && k < 10000; k++) frozen.push(c.h.handle(c.handle));
   return {
     type: "VIEWPORT",
     pairs: [
+      ...frozen.map((h) => pair(331, h.toString(16).toUpperCase())),
       ...at3(10, centre),
       pair(40, width),
       pair(41, height),
@@ -3071,6 +3182,8 @@ interface DwgParts {
   readonly blocks: Map<string, Block>;
   readonly tables: DxfTables;
   readonly xrefs: readonly XrefDef[];
+  /** the layouts as sheets (see layoutSourcesOf) */
+  readonly layouts: PaperSource;
 }
 
 /**
@@ -3164,7 +3277,56 @@ function partsOf(db: Db, header: Header): DwgParts {
   // each space is walked in its SORTENTSTABLE's draw order; a DXF file gets the same from dxf.ts
   const modelOrder = inDrawOrder(blockOrder(model, db.blocks.get(modelSpace), db.links), db.sorts.get(modelSpace));
   const paperOrder = inDrawOrder(blockOrder(paper, db.blocks.get(paperSpace), db.links), db.sorts.get(paperSpace));
-  return { model: emit(modelOrder), paper: paperOrder, emit, blocks, tables, xrefs };
+  const layouts = layoutSourcesOf(db, emit);
+  return { model: emit(modelOrder), paper: paperOrder, emit, blocks, tables, xrefs, layouts };
+}
+
+/**
+ * The layouts of a DWG drawing as the sheets dxf.ts places: each LAYOUT object but Model, in tab order, with its paper-space
+ * entities (the active layout's are flagged paper space; the others are owned by their block) and its VIEWPORTs. The first of
+ * a layout's viewports is its own sheet view (DXF id 1, not shown), the rest are shown, numbered 2 and up as DXF does. A DWG
+ * does not store a viewport's on or off status, so every shown one is on (68 is 1). A layout with nothing on it is left out.
+ */
+function layoutSourcesOf(db: Db, emit: (list: readonly Rec[]) => Entry[]): PaperSource {
+  const layerNames = new Map<string, string>();
+  for (const [handle, l] of db.layers) layerNames.set(handle.toString(16).toUpperCase(), l.name);
+  const sheets: LayoutSource[] = [];
+  let empty = 0;
+  for (const L of [...db.layouts.values()].sort((a, b) => a.tab - b.tab)) {
+    if (L.name.toUpperCase() === "MODEL") continue;
+    // a layout's entities are the ones its paper-space block lists (owned, or its chain), and its viewports from the layout;
+    // paper-space entities keep no owner handle, so the block's list is the only link back
+    const block = db.blocks.get(L.block);
+    const listed = new Set<number>([...(block?.owned ?? []), ...chainOf(block, db.links), ...L.viewports]);
+    const own = db.recs.filter((r) => listed.has(r.handle));
+    const order = inDrawOrder(blockOrder(own, db.blocks.get(L.block), db.links), db.sorts.get(L.block));
+    const vpRecs = order.filter((r) => r.type === "VIEWPORT");
+    const vpEntries = emit(vpRecs);
+    const sheetView = L.viewports[0] ?? vpRecs[0]?.handle;
+    let next = 2;
+    const viewports: Entry[] = vpRecs.map((r, i) => {
+      const id = r.handle === sheetView ? 1 : next++;
+      return { type: "VIEWPORT", pairs: [...vpEntries[i].pairs, pair(68, id === 1 ? 0 : 1), pair(69, id)] };
+    });
+    const entries = emit(order.filter((r) => r.type !== "VIEWPORT"));
+    if (entries.length === 0 && !viewports.some((v) => v.pairs.some((p) => p.code === 69 && p.value !== "1"))) {
+      empty++;
+      continue;
+    }
+    const turned = L.rotation % 2 !== 0;
+    sheets.push({
+      name: L.name,
+      tab: L.tab,
+      paperMm: L.paperUnits === 0 ? 25.4 : 1,
+      width: turned ? L.height : L.width,
+      height: turned ? L.width : L.height,
+      entries,
+      viewports,
+      layerNames,
+      limits: L.limits,
+    });
+  }
+  return { sheets, empty, orphans: 0 };
 }
 
 /**
@@ -3182,13 +3344,15 @@ function clipOfInsert(db: Db, xdic: number): Pt[] | null {
 
 function assemble(db: Db, header: Header, release: string, sources: ReadonlyMap<string, XrefSource>): DwgDrawing {
   const parts = partsOf(db, header);
-  let drawing = drawingOf(parts.model, parts.blocks, header.insunits, parts.tables, parts.xrefs, sources);
+  let drawing = drawingOf(parts.model, parts.blocks, header.insunits, parts.tables, parts.xrefs, sources, new Map(), { paper: parts.layouts });
   let space: "model" | "paper" = "model";
   const sheet = parts.paper.filter((r) => r.type !== "VIEWPORT" && r.type !== "VERTEX" && r.type !== "ATTRIB").length;
-  if (drawing.entities.length === 0 && sheet > 0) {
+  // a file whose layouts could not be read still shows its paper space as the drawing when model space is empty
+  const sheets = parts.layouts.sheets.length > 0;
+  if (!sheets && drawing.entities.length === 0 && sheet > 0) {
     drawing = drawingOf(parts.emit(parts.paper), parts.blocks, header.insunits, parts.tables, parts.xrefs, sources);
     space = "paper";
-  } else if (sheet > 0) {
+  } else if (!sheets && sheet > 0) {
     drawing = { ...drawing, skipped: { ...drawing.skipped, "PAPER SPACE": sheet } };
   }
   const skipped: Record<string, number> = { ...drawing.skipped };

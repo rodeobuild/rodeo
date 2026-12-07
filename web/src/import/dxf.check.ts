@@ -731,6 +731,123 @@ twinCheck("AC1032", false, "utf8", "binary R2018 (two-byte codes, UTF-8 text) re
   check(scaled?.style.gradient?.map.u.x === 200 && scaled.style.gradient.map.origin.x === 0, "dxfPlacements takes the map to millimetres with the geometry (file units x 2)");
 }
 
+// ---- layouts: paper spaces as sheets, with the paper's entities and viewports on the model ------------
+
+{
+  // a drawing in metres (INSUNITS 6) with a model LINE, two layouts and an empty one, a Model layout (not a sheet),
+  // an orphan paper entity whose owner no layout has, and a viewport on each sheet
+  const text = dxf([
+    [0, "SECTION"], [2, "HEADER"], [9, "$ACADVER"], [1, "AC1027"], [9, "$INSUNITS"], [70, "6"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "TABLES"],
+    [0, "TABLE"], [2, "LAYER"], [0, "LAYER"], [5, "10"], [2, "FROZEN"], [70, "0"], [62, "3"], [6, "CONTINUOUS"], [0, "ENDTAB"],
+    [0, "TABLE"], [2, "BLOCK_RECORD"], [0, "BLOCK_RECORD"], [5, "1F"], [2, "*Model_Space"], [0, "BLOCK_RECORD"], [5, "1B"], [2, "*Paper_Space"], [0, "ENDTAB"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LINE"], [5, "30"], [8, "WALLS"], [10, "0"], [20, "0"], [11, "10"], [21, "0"],
+    [0, "LINE"], [5, "31"], [67, "1"], [330, "1B"], [8, "0"], [10, "10"], [20, "10"], [11, "287"], [21, "10"],
+    [0, "TEXT"], [5, "32"], [67, "1"], [330, "1B"], [8, "0"], [10, "12"], [20, "190"], [40, "8"], [1, "TITLE"],
+    [0, "VIEWPORT"], [5, "33"], [67, "1"], [330, "1B"], [8, "0"], [10, "148.5"], [20, "105"], [40, "287"], [41, "210"], [68, "1"], [69, "1"], [12, "0"], [22, "0"], [45, "210"],
+    [0, "VIEWPORT"], [5, "34"], [67, "1"], [330, "1B"], [8, "0"], [10, "50"], [20, "60"], [40, "100"], [41, "50"], [68, "2"], [69, "2"], [12, "5"], [22, "3"], [45, "500"], [51, "0.5"], [331, "10"],
+    [0, "LINE"], [5, "35"], [67, "1"], [330, "FF"], [8, "0"], [10, "0"], [20, "0"], [11, "1"], [21, "1"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "OBJECTS"],
+    [0, "LAYOUT"], [5, "20"], [330, "1A"], [100, "AcDbPlotSettings"], [1, ""], [44, "297"], [45, "210"], [72, "1"], [73, "0"], [100, "AcDbLayout"], [1, "Model"], [71, "0"], [330, "1F"],
+    [0, "LAYOUT"], [5, "21"], [330, "1A"], [100, "AcDbPlotSettings"], [1, ""], [44, "297"], [45, "210"], [72, "1"], [73, "0"], [100, "AcDbLayout"], [1, "Sheet A"], [71, "1"], [330, "1B"], [331, "33"],
+    [0, "LAYOUT"], [5, "22"], [330, "1A"], [100, "AcDbPlotSettings"], [1, ""], [44, "297"], [45, "210"], [72, "1"], [73, "1"], [100, "AcDbLayout"], [1, "Sheet B"], [71, "2"], [330, "3E"],
+    [0, "LAYOUT"], [5, "23"], [330, "1A"], [100, "AcDbPlotSettings"], [1, ""], [44, "297"], [45, "210"], [72, "1"], [73, "0"], [100, "AcDbLayout"], [1, "Sheet C"], [71, "3"], [330, "AB"],
+    [0, "ENDSEC"],
+    [0, "EOF"],
+  ]);
+  // Sheet B's block (3E) is not in the BLOCK_RECORD table above, so its name is not known: its viewports are on Sheet C's
+  // block instead. The test below is about Sheet A's paper; Sheet B's and C's layouts are checked in the next block.
+  const d = parseDxf(text);
+  const ls = d.layouts ?? [];
+  check(ls.length === 1 && ls[0].name === "Sheet A", `Model is no sheet and the empty layout is left out: sheets ${ls.map((l) => l.name).join(", ") || "none"}`);
+  check(d.skipped["LAYOUT (empty)"] === 2, `two empty layouts are counted (Sheet B and C, neither owning a block: ${d.skipped["LAYOUT (empty)"]})`);
+  check(d.skipped["PAPER SPACE"] === 1, "a paper entity no layout owns is counted as PAPER SPACE");
+  check(d.entities.length === 1 && d.entities[0].type === "LINE" && d.skipped.VIEWPORT === undefined, "the model keeps only its own entities; paper viewports and entities are not model objects");
+  const a = ls[0];
+  check(a !== undefined && a.width === 297 && a.height === 210, "the sheet is 297 by 210 millimetres from 44 and 45");
+  check(a.paper.entities.length === 2, `the sheet's paper holds its LINE and TEXT (${a.paper.entities.length})`);
+  const line = a.paper.entities[0];
+  const ln = line?.shape.kind === "line" ? line.shape : null;
+  check(ln !== null && ln.a.x === 10 - 148.5 && ln.a.y === 10 - 105 && ln.b.x === 287 - 148.5, "the paper's entities are centred on the sheet (10, 10 is -138.5, -95)");
+  check(a.viewports.length === 1, `one viewport on Sheet A (the paper's own id 1 is left out): ${a.viewports.length}`);
+  const v = a.viewports[0];
+  check(v.centre.x === 50 - 148.5 && v.centre.y === 60 - 105 && v.width === 100 && v.height === 50, "its centre and size are on the sheet, in millimetres from the centre");
+  check(v.scale === 10000 && v.at.x === 5000 && v.at.y === 3000, `its scale is view height over sheet height in mm (500 m on 50 mm: 1:${v.scale}) and it looks at its model point in mm`);
+  check(v.frozen.length === 1 && v.frozen[0] === "FROZEN", "the layer frozen in it (331 handle 10) is named by its layer");
+  check(v.turned === true && v.clipped === false, "a turned viewport (51 not zero) is flagged as turned, and not as clipped");
+}
+
+{
+  // a sheet's size: a layout turned a quarter (73 odd) swaps its width and height; a plot in inches (72 is 0) puts its
+  // coordinates in inches while 44 and 45 stay millimetres; a non-rectangular clip (340) is flagged
+  const text = dxf([
+    [0, "SECTION"], [2, "HEADER"], [9, "$ACADVER"], [1, "AC1027"], [9, "$INSUNITS"], [70, "1"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "TABLES"], [0, "TABLE"], [2, "BLOCK_RECORD"], [0, "BLOCK_RECORD"], [5, "1B"], [2, "*Paper_Space"], [0, "ENDTAB"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LINE"], [5, "31"], [67, "1"], [330, "1B"], [8, "0"], [10, "0"], [20, "0"], [11, "11"], [21, "0"],
+    [0, "VIEWPORT"], [5, "34"], [67, "1"], [330, "1B"], [8, "0"], [10, "5.5"], [20, "4.25"], [40, "10"], [41, "6"], [68, "2"], [69, "2"], [12, "2"], [22, "2"], [45, "4"], [340, "3A"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "OBJECTS"],
+    [0, "LAYOUT"], [5, "21"], [330, "1A"], [100, "AcDbPlotSettings"], [1, ""], [44, "215.9"], [45, "279.4"], [72, "0"], [73, "1"], [100, "AcDbLayout"], [1, "Inches"], [71, "1"], [330, "1B"],
+    [0, "ENDSEC"],
+    [0, "EOF"],
+  ]);
+  const d = parseDxf(text);
+  const sheet = d.layouts?.[0];
+  check(sheet !== undefined && sheet.width === 279.4 && sheet.height === 215.9, `a plot turned a quarter lies across the paper: ${sheet?.width} by ${sheet?.height} mm`);
+  const ln = sheet?.paper.entities[0]?.shape;
+  // the entities stay in paper units (inches here), so the sheet's centre is 5.5 in across and the drawing scales them by 25.4 mm an inch
+  check(sheet?.paper.mmPerUnit === 25.4 && ln?.kind === "line" && Math.abs(ln.b.x - 5.5) < 1e-9, `paper coordinates in inches are read in inches, 25.4 mm each (mmPerUnit ${sheet?.paper.mmPerUnit}, end ${ln?.kind === "line" ? ln.b.x : "-"})`);
+  check(sheet?.viewports[0]?.clipped === true && sheet?.viewports[0]?.centre.x !== undefined && Math.abs(sheet.viewports[0].centre.x - (5.5 - 279.4 / 25.4 / 2) * 25.4) < 1e-9,
+    "a non-rectangular clip is flagged, and the centre is in inches from the sheet's centre");
+}
+
+{
+  // a layout that gives its limits (10, 11 after AcDbLayout): paper space's 0, 0 is the printable corner, a quarter inch in
+  // from the paper's edges here, so the sheet's centre is the middle of the limits (5.25, 4 in), not half the paper
+  const text = dxf([
+    [0, "SECTION"], [2, "HEADER"], [9, "$ACADVER"], [1, "AC1027"], [9, "$INSUNITS"], [70, "1"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "TABLES"], [0, "TABLE"], [2, "BLOCK_RECORD"], [0, "BLOCK_RECORD"], [5, "1B"], [2, "*Paper_Space"], [0, "ENDTAB"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LINE"], [5, "31"], [67, "1"], [330, "1B"], [8, "0"], [10, "-0.25"], [20, "-0.25"], [11, "10.75"], [21, "8.25"],
+    [0, "VIEWPORT"], [5, "34"], [67, "1"], [330, "1B"], [8, "0"], [10, "5.25"], [20, "4"], [40, "10"], [41, "6"], [68, "2"], [69, "2"], [12, "2"], [22, "2"], [45, "4"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "OBJECTS"],
+    [0, "LAYOUT"], [5, "21"], [330, "1A"], [100, "AcDbPlotSettings"], [1, ""], [44, "215.9"], [45, "279.4"], [72, "0"], [73, "1"],
+    [100, "AcDbLayout"], [1, "Limits"], [71, "1"], [10, "-0.25"], [20, "-0.25"], [11, "10.75"], [21, "8.25"], [330, "1B"],
+    [0, "ENDSEC"],
+    [0, "EOF"],
+  ]);
+  const sheet = parseDxf(text).layouts?.[0];
+  const ln = sheet?.paper.entities[0]?.shape;
+  check(ln?.kind === "line" && Math.abs(ln.a.x + 5.5) < 1e-9 && Math.abs(ln.a.y + 4.25) < 1e-9 && Math.abs(ln.b.x - 5.5) < 1e-9 && Math.abs(ln.b.y - 4.25) < 1e-9,
+    `a line along the limits' corners runs corner to corner of the sheet (${ln?.kind === "line" ? `${ln.a.x}, ${ln.a.y} to ${ln.b.x}, ${ln.b.y}` : "-"})`);
+  const vp = sheet?.viewports[0];
+  check(vp !== undefined && Math.abs(vp.centre.x) < 1e-9 && Math.abs(vp.centre.y) < 1e-9, `a viewport at the limits' middle is at the sheet's centre (${vp?.centre.x}, ${vp?.centre.y})`);
+}
+
+{
+  // no LAYOUT objects (R12): the paper space is one sheet, "Paper space", sized by $PLIMMAX less $PLIMMIN
+  const text = dxf([
+    [0, "SECTION"], [2, "HEADER"], [9, "$ACADVER"], [1, "AC1009"], [9, "$PLIMMIN"], [10, "0"], [20, "0"], [9, "$PLIMMAX"], [10, "420"], [20, "297"], [9, "$INSUNITS"], [70, "4"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LINE"], [8, "0"], [10, "0"], [20, "0"], [11, "5"], [21, "0"],
+    [0, "LINE"], [8, "0"], [67, "1"], [10, "10"], [20, "10"], [11, "100"], [21, "10"],
+    [0, "VIEWPORT"], [8, "0"], [67, "1"], [10, "50"], [20, "50"], [40, "80"], [41, "60"], [69, "2"], [68, "2"], [12, "0"], [22, "0"], [45, "120"],
+    [0, "ENDSEC"],
+    [0, "EOF"],
+  ]);
+  const d = parseDxf(text);
+  const sheets = d.layouts ?? [];
+  check(sheets.length === 1 && sheets[0].name === "Paper space" && sheets[0].width === 420 && sheets[0].height === 297,
+    `without LAYOUT objects the paper space is one sheet, "Paper space", 420 by 297 from $PLIMMAX (${sheets.map((l) => `${l.name} ${l.width}x${l.height}`).join(", ")})`);
+  check(sheets[0]?.paper.entities.length === 1 && sheets[0]?.viewports.length === 1, "the R12 paper space holds its LINE and its viewport, and the model keeps its own LINE");
+  check(d.entities.length === 1 && d.skipped["PAPER SPACE"] === undefined, "the R12 model is the one LINE with no paper count");
+}
+
 // ---- DXF_SAMPLES: every file read and printed, one row each ------------------------------------------
 
 const samples = process.env.DXF_SAMPLES;
@@ -744,7 +861,7 @@ if (samples) {
     }
   };
   walk(samples);
-  console.log(`\n${"file".padEnd(48)} ${"ACADVER".padEnd(8)} ${"codepage".padEnd(12)} ${"read".padStart(6)} ${"skip".padStart(5)}  3D seen`);
+  console.log(`\n${"file".padEnd(48)} ${"ACADVER".padEnd(8)} ${"codepage".padEnd(12)} ${"read".padStart(6)} ${"skip".padStart(5)}  3D seen  sheets (viewports)`);
   let refused = 0;
   for (const path of files) {
     const bytes = new Uint8Array(readFileSync(path));
@@ -771,7 +888,9 @@ if (samples) {
       const skipped = Object.values(d.skipped).reduce((a, b) => a + b, 0);
       const heights = d.entities.filter((e) => zOf(e.shape) !== undefined).length;
       const threeD = d.meshes.length + d.solids.length + heights;
-      console.log(`${name.padEnd(48)} ${(marker?.[1] ?? "-").padEnd(8)} ${codepage.padEnd(12)} ${String(d.entities.length).padStart(6)} ${String(skipped).padStart(5)}  ${threeD} (${d.meshes.length} meshes, ${d.solids.length} solids, ${heights} with heights)`);
+      const sheets = d.layouts ?? [];
+      const vps = sheets.reduce((n, l) => n + l.viewports.length, 0);
+      console.log(`${name.padEnd(48)} ${(marker?.[1] ?? "-").padEnd(8)} ${codepage.padEnd(12)} ${String(d.entities.length).padStart(6)} ${String(skipped).padStart(5)}  ${threeD} (${d.meshes.length} meshes, ${d.solids.length} solids, ${heights} with heights)  ${sheets.length} (${vps})`);
     } catch (e) {
       refused++;
       console.log(`${name.padEnd(48)} ${(marker?.[1] ?? "-").padEnd(8)} ${codepage.padEnd(12)} refused: ${e instanceof Error ? e.message : String(e)}`);

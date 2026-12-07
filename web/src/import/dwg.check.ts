@@ -1922,6 +1922,19 @@ if (samples) {
     ["r9/entities.dxf", { ARC: 1, ATTRIB: 1, CIRCLE: 1, LINE: 6, POINT: 4, POLYLINE: 2, SOLID: 3, TEXT: 1, TRACE: 1 }, { SHAPE: 1, "3DLINE": 1 }],
     ["r10/entities.dxf", { ARC: 1, ATTRIB: 1, CIRCLE: 1, LINE: 6, POINT: 4, POLYLINE: 2, SOLID: 3, TEXT: 1, TRACE: 1 }, { SHAPE: 1, "3DLINE": 1 }],
   ];
+  // a paper-space layout: its block's viewports come in as the sheet's viewports, the paper sheet in millimetres
+  const gh = join(samples, "AC1027", "gh109_1.dwg");
+  if (existsSync(gh)) {
+    const layouts = parseDwg(new Uint8Array(readFileSync(gh))).layouts ?? [];
+    const l = layouts.find((x) => x.name === "layout1");
+    check(!!l && near(l.width, 279.4, 0.05) && near(l.height, 215.9, 0.05), "gh109_1.dwg: layout1 is a 279.4 x 215.9 mm sheet (11 x 8.5 in)");
+    check(!!l && l.viewports.length === 1 && near(l.viewports[0].scale, 127.106, 0.01), "gh109_1.dwg: layout1's viewport is 1:127 (its block owns the viewport, not the other layout)");
+    // its view centre (-49525, 10915) is from its target (61666, -7108): the model point is their sum, inside the model
+    // (ezdxf on the DXF twin), and its sheet centre is the middle of the layout's limits, the sheet's centre
+    const vp = l?.viewports[0];
+    check(!!vp && near(vp.at.x, 12141.18, 0.05) && near(vp.at.y, 3806.66, 0.05) && near(vp.centre.x, 0, 0.01) && near(vp.centre.y, 0, 0.01),
+      `gh109_1.dwg: its viewport looks at target + view centre (${vp?.at.x.toFixed(2)}, ${vp?.at.y.toFixed(2)}) and sits at the sheet's centre (${vp?.centre.x.toFixed(2)}, ${vp?.centre.y.toFixed(2)})`);
+  } else console.log("skip  gh109_1.dwg (not in DWG_SAMPLES)");
   const testData = join(samples, "libredwg/test/test-data");
   for (const [rel, want, skipped] of OLD_DXF) {
     const path = join(testData, rel);

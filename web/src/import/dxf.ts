@@ -296,6 +296,72 @@ export interface DxfDrawing {
   readonly groups?: readonly DxfGroup[];
   /** the LIGHT entities and the SUN object of the drawing (empty when there are none) */
   readonly lights?: readonly DxfLight[];
+  /** the paper-space layouts (sheets) of the drawing, in tab order; absent when it has none (see layoutSourcesOf) */
+  readonly layouts?: readonly DxfLayout[];
+}
+
+/** A layout (sheet) of a DXF or DWG drawing: its paper and what is on it, with the viewports that show the model on it. */
+export interface DxfLayout {
+  /** the layout's name (LAYOUT 1), or "Paper space" for a drawing without layouts */
+  readonly name: string;
+  /** the sheet in millimetres, its plot turned a quarter (73 odd) swapping width and height */
+  readonly width: number;
+  readonly height: number;
+  /** what is on the paper, in millimetres with the sheet's centre at 0, 0: read as the model is, by drawingOf (no layouts of its own) */
+  readonly paper: DxfDrawing;
+  /** the viewports on the sheet (paper id 1 left out, and those switched off) */
+  readonly viewports: readonly DxfLayoutViewport[];
+}
+
+/** A paper-space viewport: where it is on the sheet, the model point it looks at and at what scale, in millimetres. */
+export interface DxfLayoutViewport {
+  /** its centre on the sheet, in millimetres from the sheet's centre */
+  readonly centre: Pt;
+  /** its size on the sheet, in millimetres */
+  readonly width: number;
+  readonly height: number;
+  /** the model point it looks at, in world millimetres (the drawing's own units scaled as the model is) */
+  readonly at: Pt;
+  /** the scale: model millimetres per paper millimetre, so 1:scale */
+  readonly scale: number;
+  /** the names of the layers frozen in this viewport (its 331 handles), as the layers are named */
+  readonly frozen: readonly string[];
+  /** true when the viewport is turned (51 not zero): not applied, the viewport looks square-on */
+  readonly turned: boolean;
+  /** true when the viewport has a non-rectangular clip boundary (340): not applied, it is the full rectangle */
+  readonly clipped: boolean;
+}
+
+/** A layout before its paper is read: its tab order, paper, the paper-space entries and VIEWPORT entries on it. */
+export interface LayoutSource {
+  readonly name: string;
+  readonly tab: number;
+  /** millimetres per paper unit: 25.4 for inches (PLOTSETTINGS 72 is 0), else 1; the paper's coordinates are in these units */
+  readonly paperMm: number;
+  /** the sheet in millimetres (44 and 45 are millimetres whatever 72 says), its plot turned a quarter swapping the two (73 odd) */
+  readonly width: number;
+  readonly height: number;
+  /** the paper-space entities, in file order (the sheet's own block's and those flagged paper space) */
+  readonly entries: readonly Entry[];
+  /** the VIEWPORT entries of the sheet, the paper's own (id 1) among them */
+  readonly viewports: readonly Entry[];
+  /** the layer names by upper-case handle, for the viewports' frozen layers */
+  readonly layerNames: ReadonlyMap<string, string>;
+  /**
+   * the layout's limits (LAYOUT 10 and 11), in paper units: where the paper's edges are. Paper space's 0, 0 is the corner of
+   * the printable area, so the limits run from minus the margins (-20, -7.5 to 277, 202.5 on an A4 sheet across with
+   * 20 and 7.5 mm margins); absent when the file gives none
+   */
+  readonly limits?: { readonly min: Pt; readonly max: Pt };
+}
+
+/** The paper spaces of a drawing as the file gives them: the sheets, and what could not be placed on one. */
+export interface PaperSource {
+  readonly sheets: readonly LayoutSource[];
+  /** layouts with no entities and no viewports, left out and counted */
+  readonly empty: number;
+  /** paper-space entities no layout owns, counted as skipped */
+  readonly orphans: number;
 }
 
 /** A GROUP object as the OBJECTS section gives it, before its members are found among the entities: its name and member handles. */
@@ -339,6 +405,8 @@ export interface XrefSource {
   readonly groups?: readonly DxfGroupDef[];
   /** the SUN object the file defines, which is not in the drawing's entities */
   readonly sun?: readonly DxfLight[];
+  /** the paper spaces (layouts) the file defines; absent for an xref, which has none drawn */
+  readonly paper?: PaperSource;
 }
 
 /** A layer's own colour, line type and weight, and whether it is shown. */
@@ -444,6 +512,8 @@ export interface Place {
   readonly depth: number;
   /** how the INSERT that brought them in draws, which is what their by block settings take */
   readonly byBlock: DxfStyle;
+  /** true when the entities are a layout's paper space, which is read where the model's paper flag would skip them */
+  readonly paper?: boolean;
 }
 
 export interface Walk {
@@ -493,7 +563,7 @@ export function parseDxf(
   images: ReadonlyMap<string, Uint8Array> = new Map(),
 ): DxfDrawing {
   const file = dxfSource(text);
-  return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs, images, { groups: file.groups, sun: file.sun });
+  return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs, images, { groups: file.groups, sun: file.sun, paper: file.paper });
 }
 
 /**
@@ -508,14 +578,16 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
   const objects = objectsByHandle(entriesOf(sections.get("OBJECTS") ?? []));
   const { blocks, xrefs } = blocksOf(withClips(withAcis(entriesOf(sections.get("BLOCKS") ?? []), acds), objects));
   const tables = entriesOf(sections.get("TABLES") ?? []);
+  const entityList = entriesOf(sections.get("ENTITIES") ?? []);
   return {
-    entities: leadersNamed(withClips(withAcis(withImages(withProxyGraphics(inDrawOrder(entriesOf(sections.get("ENTITIES") ?? []), objects)), objects), acds), objects), tables),
+    entities: leadersNamed(withClips(withAcis(withImages(withProxyGraphics(inDrawOrder(entityList, objects)), objects), acds), objects), tables),
     blocks,
     tables: tablesOf(tables, headerNum(header, "$LTSCALE", 40, 1)),
     insunits: insUnits(header),
     xrefs,
     groups: groupDefsOf(objects),
     sun: [...objects.values()].filter((o) => o.type === "SUN").map(sunOf),
+    paper: paperSourceOf(objects, tables, entityList, blocks, header),
   };
 }
 
@@ -566,15 +638,47 @@ export function drawingOf(
   xrefs: readonly XrefDef[] = [],
   sources: ReadonlyMap<string, XrefSource> = new Map(),
   images: ReadonlyMap<string, Uint8Array> = new Map(),
-  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[] } = {},
+  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[]; readonly paper?: PaperSource } = {},
 ): DxfDrawing {
-  const w: Walk = { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, images, missing: new Set(), open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null, current: null, lights: [] };
+  const w = walkOf(blocks, tables, insunits, xrefs, sources, images);
   readEntries(entities, w, { m: IDENTITY, m3: IDENTITY3, layer: null, prefix: "", depth: 0, byBlock: PLAIN });
+  const mmPerUnit = MM_PER_INSUNITS[insunits] ?? 1;
+  const paper = objects.paper;
+  if (paper) {
+    if (paper.empty) w.skipped["LAYOUT (empty)"] = paper.empty;
+    if (paper.orphans) w.skipped["PAPER SPACE"] = paper.orphans;
+  }
+  const drawing = finishOf(w, mmPerUnit, tables, xrefs, sources, objects);
+  if (!paper || paper.sheets.length === 0) return drawing;
+  const layouts = paper.sheets.map((ls) => sheetOf(ls, blocks, tables, insunits, sources, images, mmPerUnit));
+  return { ...drawing, layouts };
+}
+
+/** A walk of entities read by the given blocks, tables and xrefs, with nothing read yet. */
+function walkOf(
+  blocks: ReadonlyMap<string, Block>,
+  tables: DxfTables,
+  insunits: number,
+  xrefs: readonly XrefDef[],
+  sources: ReadonlyMap<string, XrefSource>,
+  images: ReadonlyMap<string, Uint8Array>,
+): Walk {
+  return { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, images, missing: new Set(), open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null, current: null, lights: [] };
+}
+
+/** The drawing a walk made: its entities, meshes, solids and counts, in millimetres at `mmPerUnit`. */
+function finishOf(
+  w: Walk,
+  mmPerUnit: number,
+  tables: DxfTables,
+  xrefs: readonly XrefDef[],
+  sources: ReadonlyMap<string, XrefSource>,
+  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[] },
+): DxfDrawing {
   drawRays(w);
   const groups = groupsIn(w.entities, objects.groups ?? []);
   const hiddenLayers = new Set([...tables.layers].filter(([, l]) => !l.shown).map(([name]) => name));
   for (const name of w.hidden) hiddenLayers.add(name);
-  const mmPerUnit = MM_PER_INSUNITS[insunits] ?? 1;
   return {
     entities: w.entities,
     meshes: w.meshes,
@@ -588,6 +692,213 @@ export function drawingOf(
     groups,
     lights: [...w.lights, ...(objects.sun ?? [])],
   };
+}
+
+/**
+ * One layout's paper as a drawing in millimetres: its entities read as the model's are, with the sheet's centre at 0, 0
+ * (the paper's own origin is its lower-left corner), and its viewports. Its solids are not meshed here, so they are counted.
+ */
+function sheetOf(
+  ls: LayoutSource,
+  blocks: ReadonlyMap<string, Block>,
+  tables: DxfTables,
+  insunits: number,
+  sources: ReadonlyMap<string, XrefSource>,
+  images: ReadonlyMap<string, Uint8Array>,
+  mmModel: number,
+): DxfLayout {
+  const w = walkOf(blocks, tables, insunits, [], sources, images);
+  const half = sheetCentre(ls);
+  readEntries(ls.entries, w, { m: { a: 1, b: 0, c: 0, d: 1, e: -half.x, f: -half.y }, m3: translate3(-half.x, -half.y, 0), layer: null, prefix: "", depth: 0, byBlock: PLAIN, paper: true });
+  // a sheet's solids are not meshed (the import meshes the model's), so each is counted as skipped
+  for (const s of w.solids) skip(w, s.type);
+  const paper = finishOf(w, ls.paperMm, { ...tables, views: [] }, [], sources, {});
+  const viewports = ls.viewports.flatMap((e) => viewportOf(e, ls, half, mmModel, ls.paperMm));
+  return { name: ls.name, width: ls.width, height: ls.height, paper: { ...paper, solids: [] }, viewports };
+}
+
+/**
+ * Where the sheet's centre is in paper-space coordinates (paper units). Paper space's 0, 0 is the corner of the printable
+ * area, inset from the paper's edge by the margins, so the centre is the middle of the layout's limits, which are the
+ * paper's edges, when they span the sheet's size (within a millimetre). Otherwise (no limits, or limits left at another
+ * size) it is half the sheet's size, as if 0, 0 were the paper's corner.
+ */
+function sheetCentre(ls: LayoutSource): Pt {
+  const lim = ls.limits;
+  if (lim) {
+    const w = (lim.max.x - lim.min.x) * ls.paperMm;
+    const h = (lim.max.y - lim.min.y) * ls.paperMm;
+    if (Math.abs(w - ls.width) <= 1 && Math.abs(h - ls.height) <= 1) return { x: (lim.min.x + lim.max.x) / 2, y: (lim.min.y + lim.max.y) / 2 };
+  }
+  return { x: ls.width / ls.paperMm / 2, y: ls.height / ls.paperMm / 2 };
+}
+
+/**
+ * A VIEWPORT entry on a sheet as a DxfLayoutViewport, in millimetres from the sheet's centre; null for the paper's own
+ * (id 1) and for one with no view height or size (counted as skipped by the caller through `viewportOf`'s absence).
+ * Its scale is the view height over the sheet height, both in millimetres: 45 model units at mmModel, 41 paper units at paperMm.
+ */
+function viewportOf(e: Entry, ls: LayoutSource, half: Pt, mmModel: number, paperMm: number): DxfLayoutViewport[] {
+  if (!isShownViewport(e)) return [];
+  const viewHeight = numOf(e, 45, 0);
+  const paperHeight = numOf(e, 41, 0);
+  const frozen = e.pairs
+    .filter((p) => p.code === 331)
+    .map((p) => ls.layerNames.get(p.value.trim().toUpperCase()) ?? p.value.trim());
+  const clip = (rawOf(e, 340) ?? "0").trim();
+  return [
+    {
+      centre: { x: (numOf(e, 10) - half.x) * paperMm, y: (numOf(e, 20) - half.y) * paperMm },
+      width: numOf(e, 40) * paperMm,
+      height: paperHeight * paperMm,
+      // the view centre (12, 22) is in the view's own coordinates, whose origin is the target point (17, 27): the model point
+      // it looks at is their sum for a plan view (direction 16 to 36 straight down the z axis, as a viewport's usually is)
+      at: { x: (numOf(e, 12) + numOf(e, 17)) * mmModel, y: (numOf(e, 22) + numOf(e, 27)) * mmModel },
+      scale: (viewHeight * mmModel) / (paperHeight * paperMm),
+      frozen,
+      // a twisted view (51), or one looking other than straight down (a 3D view), is drawn as a plan, square-on
+      turned: Math.abs(numOf(e, 51)) > 1e-9 || Math.abs(numOf(e, 16)) > 1e-9 || Math.abs(numOf(e, 26)) > 1e-9 || numOf(e, 36, 1) <= 0,
+      clipped: clip !== "" && clip !== "0",
+    },
+  ];
+}
+
+/**
+ * Whether a VIEWPORT entry on a sheet is one the sheet shows: not the paper's own (id 1), not switched off (status 68 is
+ * above zero, as ezdxf reads it; BricsCAD marks an off one with id -1), and with a view height and a size.
+ */
+function isShownViewport(e: Entry): boolean {
+  const id = numOf(e, 69, 0);
+  return id !== 1 && id !== -1 && numOf(e, 68, 0) > 0 && numOf(e, 45, 0) > 0 && numOf(e, 41, 0) > 0;
+}
+
+/**
+ * The paper spaces of a file: each LAYOUT object (R2000 on) as a sheet, in tab order, with the paper-space entities and
+ * VIEWPORTs its paper block owns. The layout's block is the 330 after its AcDbLayout marker, found among the block records
+ * (a 67 entity's owner, or the named *Paper_Space block's entries). The layout "Model" is not a sheet. A file with no
+ * LAYOUT objects (R12 and older) has one paper space, if it holds anything, as a sheet "Paper space" sized by $PLIMMIN and $PLIMMAX.
+ */
+function paperSourceOf(objects: ReadonlyMap<string, Entry>, tables: readonly Entry[], entities: readonly Entry[], blocks: ReadonlyMap<string, Block>, header: readonly Pair[] | undefined): PaperSource {
+  const blockNames = new Map<string, string>();
+  const layerNames = new Map<string, string>();
+  for (const t of tables) {
+    if (t.type === "BLOCK_RECORD") blockNames.set(handleOf(t), (rawOf(t, 2) ?? "").trim().toUpperCase());
+    else if (t.type === "LAYER") layerNames.set(handleOf(t), (rawOf(t, 2) ?? "").trim());
+  }
+  // the paper-space entities by their owner's handle; a VERTEX, ATTRIB or SEQEND follows the entity it belongs to
+  const byOwner = new Map<string, Entry[]>();
+  let last: string | null = null;
+  const paperOwned: Entry[] = [];
+  for (const e of entities) {
+    if (e.type === "VERTEX" || e.type === "ATTRIB" || e.type === "SEQEND") {
+      if (last !== null) byOwner.get(last)?.push(e);
+      continue;
+    }
+    last = numOf(e, 67) === 1 ? (rawOf(e, 330) ?? "").trim().toUpperCase() : null;
+    if (last !== null) {
+      paperOwned.push(e);
+      byOwner.set(last, [...(byOwner.get(last) ?? []), e]);
+    }
+  }
+  const layouts = [...objects.values()].filter((o) => o.type === "LAYOUT");
+  if (layouts.length === 0) {
+    const entries = paperOwned.filter((e) => e.type !== "VIEWPORT");
+    const viewports = paperOwned.filter((e) => e.type === "VIEWPORT" && isShownViewport(e));
+    if (entries.length === 0 && viewports.length === 0) return { sheets: [], empty: 0, orphans: 0 };
+    const width = headerPlot(header, "$PLIMMAX", "$PLIMMIN", 297);
+    const sheet: LayoutSource = { name: "Paper space", tab: 1, paperMm: 1, width: width.x, height: width.y, entries, viewports, layerNames };
+    return { sheets: [sheet], empty: 0, orphans: 0 };
+  }
+  const owned = new Set<string>();
+  let empty = 0;
+  const sheets: LayoutSource[] = [];
+  for (const o of layouts) {
+    const name = layoutNameOf(o);
+    if (name.toUpperCase() === "MODEL") continue;
+    const block = layoutBlockOf(o);
+    owned.add(block);
+    const own = byOwner.get(block) ?? [];
+    const blockEntries = blocks.get(blockNames.get(block) ?? "")?.entries ?? [];
+    const all = [...own, ...blockEntries];
+    const entries = all.filter((e) => e.type !== "VIEWPORT");
+    const viewports = all.filter((e) => e.type === "VIEWPORT" && isShownViewport(e));
+    if (entries.length === 0 && viewports.length === 0) {
+      empty++;
+      continue;
+    }
+    // 72 says what the paper's units are (0 inches, 1 millimetres); its coordinates are in them, but 44 and 45 are millimetres
+    const paperMm = numOf(o, 72, 1) === 0 ? 25.4 : 1;
+    // 73 odd is a plot turned a quarter: the sheet lies across the paper, so its width and height swap
+    const turned = Math.abs(numOf(o, 73)) % 2 === 1;
+    const w = numOf(o, 44, 297);
+    const h = numOf(o, 45, 210);
+    const limits = layoutLimitsOf(o);
+    sheets.push({ name, tab: numOf(o, 71, 0), paperMm, width: turned ? h : w, height: turned ? w : h, entries, viewports, layerNames, ...(limits ? { limits } : {}) });
+  }
+  sheets.sort((a, b) => a.tab - b.tab);
+  // paper entities whose owner is no layout's paper (or the MODEL layout's, which has none) are left out and counted
+  const orphans = paperOwned.filter((e) => !owned.has((rawOf(e, 330) ?? "").trim().toUpperCase())).length;
+  return { sheets, empty, orphans };
+}
+
+/** A LAYOUT object's name: its group 1 after the AcDbLayout marker (the one before it is the plot settings' page name). */
+function layoutNameOf(o: Entry): string {
+  let after = false;
+  for (const p of o.pairs) {
+    if (p.code === 100 && p.value.trim() === "AcDbLayout") after = true;
+    else if (after && p.code === 1) return p.value.trim();
+  }
+  return "";
+}
+
+/** A LAYOUT object's limits: its 10, 20 and 11, 21 after the AcDbLayout marker, or null when it gives neither corner. */
+function layoutLimitsOf(o: Entry): { min: Pt; max: Pt } | null {
+  let after = false;
+  const v = new Map<number, number>();
+  for (const p of o.pairs) {
+    if (p.code === 100 && p.value.trim() === "AcDbLayout") after = true;
+    else if (after && (p.code === 10 || p.code === 20 || p.code === 11 || p.code === 21) && !v.has(p.code)) v.set(p.code, Number(p.value));
+  }
+  if (!v.has(11) || !v.has(21)) return null;
+  const min = { x: v.get(10) ?? 0, y: v.get(20) ?? 0 };
+  const max = { x: v.get(11)!, y: v.get(21)! };
+  return [min.x, min.y, max.x, max.y].every(Number.isFinite) ? { min, max } : null;
+}
+
+/** A LAYOUT object's paper-space block record: the 330 that follows its AcDbLayout subclass marker (upper-case handle), or "". */
+function layoutBlockOf(o: Entry): string {
+  let after = false;
+  for (const p of o.pairs) {
+    if (p.code === 100 && p.value.trim() === "AcDbLayout") after = true;
+    else if (after && p.code === 330) return p.value.trim().toUpperCase();
+  }
+  return "";
+}
+
+/** An entry's own handle (group 5), upper-case, or "". */
+function handleOf(e: Entry): string {
+  return (rawOf(e, 5) ?? "").trim().toUpperCase();
+}
+
+/** The paper limits $PLIMMAX less $PLIMMIN as a sheet in paper units (the fallback when a size is missing or not positive). */
+function headerPlot(header: readonly Pair[] | undefined, maxName: string, minName: string, fallbackWidth: number): Pt {
+  const max = headerPoint(header, maxName);
+  const min = headerPoint(header, minName) ?? { x: 0, y: 0 };
+  const x = max ? max.x - min.x : 0;
+  const y = max ? max.y - min.y : 0;
+  return x > 0 && y > 0 ? { x, y } : { x: fallbackWidth, y: (fallbackWidth * 210) / 297 };
+}
+
+/** A header variable that is a point (groups 10 and 20 after its name in group 9), or null. */
+function headerPoint(header: readonly Pair[] | undefined, name: string): Pt | null {
+  if (!header) return null;
+  for (let i = 0; i < header.length; i++) {
+    if (header[i].code !== 9 || header[i].value.trim().toUpperCase() !== name) continue;
+    const x = headerNum(header.slice(i, i + 3), name, 10, NaN);
+    const y = headerNum(header.slice(i, i + 3), name, 20, NaN);
+    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+  }
+  return null;
 }
 
 /** Each GROUP's members found among the drawing's entities, by their handles (an entity's handle is in its own entry). */
@@ -1383,11 +1694,8 @@ function readEntries(list: readonly Entry[], w: Walk, place: Place): void {
       ({ kids, next } = takeKids(list, i + 1, "ATTRIB"));
     }
     i = next;
-    // paper space entities are not part of the drawing
-    if (numOf(e, 67) === 1) {
-      skip(w, "PAPER SPACE");
-      continue;
-    }
+    // paper space entities are not part of the model; a layout's sheet reads them (sheetOf), with the paper flag set
+    if (numOf(e, 67) === 1 && !place.paper) continue;
     // invisible entities (a dynamic block's other visibility states, for one) are not drawn
     if (numOf(e, 60) === 1) continue;
     const outer = w.current;
