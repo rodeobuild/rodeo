@@ -35,6 +35,12 @@ export const TESSELLATED_BODY = new Set(["TESSELLATED_SOLID", "TESSELLATED_SHELL
 /** The entity types that are a tessellated face (its corners and triangles). */
 export const TESSELLATED_FACE = new Set(["COMPLEX_TRIANGULATED_FACE", "TRIANGULATED_FACE"]);
 
+/**
+ * The entity types that are a tessellated surface set: a surface of triangles with no face of its own. AP242 writes a
+ * PMI surface (a datum's or a dimension's arrow) this way; a body's faces are TESSELLATED_FACEs instead.
+ */
+export const TESSELLATED_SURFACE = new Set(["COMPLEX_TRIANGULATED_SURFACE_SET", "TRIANGULATED_SURFACE_SET"]);
+
 /** Whether an entity type is tessellated geometry a shape can be (a body or a face). */
 export function isTessellatedBody(type: string): boolean {
   return TESSELLATED_BODY.has(type);
@@ -251,6 +257,26 @@ export function faceTriangles(ctx: TessContext, id: number): number[][] | null {
   const pnindex = listOf(v[5]).filter((n): n is number => typeof n === "number");
   if (e.type === "COMPLEX_TRIANGULATED_FACE") return facePlaces(ctx, points, pnindex, trianglesOfStrips(intLists(v[6]), intLists(v[7])));
   return facePlaces(ctx, points, pnindex, intLists(v[6]));
+}
+
+/**
+ * A tessellated surface set's triangles in millimetres (nine numbers each), or null when the entity is none the reader knows.
+ * COMPLEX_TRIANGULATED_SURFACE_SET(name, coordinates, pnmax, normals, pnindex, triangle strips, triangle fans), as the AP242
+ * schema has it (the strips and fans are the sixth and seventh arguments, the pnindex the fifth); TRIANGULATED_SURFACE_SET
+ * takes its triangles as one list of three corner numbers in the sixth place. No normals are read.
+ */
+export function surfaceTriangles(ctx: TessContext, id: number): number[][] | null {
+  const e = ctx.ents.get(id);
+  if (!e || !TESSELLATED_SURFACE.has(e.type)) return null;
+  const v = valuesOf(e.args);
+  const points = typeof v[1] === "object" && v[1] !== null && "ref" in (v[1] as object) ? pointsOf(ctx, (v[1] as Ref).ref) : null;
+  if (!points) {
+    skip(ctx, "tessellated surface with no coordinates");
+    return [];
+  }
+  const pnindex = listOf(v[4]).filter((n): n is number => typeof n === "number");
+  if (e.type === "COMPLEX_TRIANGULATED_SURFACE_SET") return facePlaces(ctx, points, pnindex, trianglesOfStrips(intLists(v[5]), intLists(v[6])));
+  return facePlaces(ctx, points, pnindex, intLists(v[5]));
 }
 
 /**

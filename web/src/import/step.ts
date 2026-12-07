@@ -24,7 +24,7 @@ import { srgbEncode, styledColours } from "./stepColours.ts";
 import { splitStepBytes } from "./stepSplit.ts";
 import { boxOfPositions, layerOfMesh, layersOfStep, type StepLayers } from "./stepLayers.ts";
 import { layerOfPlacedBox, placedHitOf, placedSolidsOf, type PlacedFile, type PlacedSolid } from "./stepAssembly.ts";
-import { graphicalPmiOf, pmiSetsOf, type PmiSets } from "./stepPmi.ts";
+import { graphicalPmiOf, graphicalPmiSurfacesOf, pmiKeyOf, pmiSetsOf, type PmiSets, type PmiSurface } from "./stepPmi.ts";
 import { gunzip } from "./gzip.ts";
 import { unzip } from "./zip.ts";
 
@@ -269,6 +269,8 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
   const refusal = new Error(`no shapes could be read from this ${format} file`);
   const walk: Walk = { meshes: [], skipped: {}, layers: null, placed: null, products: null, levelOf: levels ? (name, box) => levelOfPart(levels.list, levels.unitMm, name, box) : null, levelNames: levels?.names ?? new Map() };
   const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
+  // every product's PMI sets of the file, by batch: a set no part of the tree holds is counted as left out below
+  const allPmiSets: PmiSets[] = [];
   let meshCount = 0;
   for (let i = 0; i < all.length; i++) {
     const bytes = all[i] as Uint8Array;
@@ -292,7 +294,8 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
     // the solids as the file places them: a mesh takes the layer of the solid it is, by where it sits, and its product's PMI
     const placed: PlacedFile | null = layers ? placedSolidsOf(layers) : null;
     walk.placed = placed ? placed.solids.filter((s) => s.kind === "brep") : null;
-    walk.products = layers ? pmiSetsOf(layers, {}) : null;
+    walk.products = layers ? pmiSetsOf(layers, walk.skipped) : null;
+    for (const sets of walk.products?.values() ?? []) allPmiSets.push(sets);
     walk.meshes = got ? got.meshes : [];
     const piece: MeshTreeNode = { parts: [], groups: [], instances: [] };
     if (got) collect(got.root, piece, walk);
@@ -300,13 +303,38 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
     if (tess.node) mergeInto(piece, tess.node);
     // a batch keeps the file's skeleton, where its annotations are: only the first batch takes their lines, so none is counted twice
     const pmiLines = layers && i === 0 ? graphicalPmiOf(layers, walk.skipped) : [];
-    if (pmiLines.length > 0) top.groups.push(pmiGroupOf(pmiLines));
+    const pmiSurfaces = layers && i === 0 ? graphicalPmiSurfacesOf(layers, walk.skipped) : [];
+    if (pmiLines.length > 0 || pmiSurfaces.length > 0) top.groups.push(pmiGroupOf(pmiLines, pmiSurfaces));
     if (!ok && all.length === 1 && tess.count === 0) throw refusal;
     meshCount += (got ? got.meshes.length : 0) + tess.count;
     mergeInto(top, piece);
   }
   if (meshCount === 0) throw refusal;
+  countPmiHeldByNoPart(top, allPmiSets, walk.skipped);
   return { parts: [], skipped: walk.skipped, frame: { mm: 1, yUp: false }, tree: { symbols: [], top } };
+}
+
+/**
+ * Counts the tolerances and dimensions of PMI sets that no part of the tree holds (their product has no shape in the file): they
+ * are left out, and counted so, rather than drawn nowhere.
+ */
+function countPmiHeldByNoPart(top: MeshTreeNode, sets: readonly PmiSets[], skipped: Record<string, number>): void {
+  const held = new Set<object>();
+  const visit = (n: MeshTreeNode): void => {
+    for (const p of n.parts) {
+      const s = (p.extras as { step?: { sets?: object } } | undefined)?.step?.sets;
+      if (s) held.add(s);
+    }
+    for (const g of n.groups) visit(g);
+  };
+  visit(top);
+  for (const s of sets) {
+    if (held.has(s)) continue;
+    for (const prop of s["Tolerances and dimensions"] ?? []) {
+      const reason = /^Geometric tolerance$/.test(prop.name) ? "geometric tolerance on a product with no part" : /^Dimensional (size|location)$/.test(prop.name) ? "dimension on a product with no part" : null;
+      if (reason) skipped[reason] = (skipped[reason] ?? 0) + 1;
+    }
+  }
 }
 
 /**
@@ -339,7 +367,7 @@ function collect(node: OcctNode, into: MeshTreeNode, walk: Walk): void {
     const layer = placedLayer !== undefined ? placedLayer : walk.layers && box ? layerOfMesh(walk.layers, name, box) : walk.levelOf && box ? walkLevel(walk.levelOf(name, box), walk.levelNames) : undefined;
     // the product the mesh's solid is (by its place), else the mesh's own name: its PMI values go on its parts
     const hit = walk.placed && box ? placedHitOf(walk.placed, box) : undefined;
-    const sets = walk.products?.get(hit?.product || name);
+    const sets = walk.products?.get(hit ? pmiKeyOf(hit.product, hit.definition) : name);
     const extras = sets ? { extras: { step: { sets } } } : {};
     for (const part of partsOf(mesh, name, walk)) into.parts.push({ ...part, ...extras, ...(typeof layer === "string" ? { tag: layer } : {}) });
   }
@@ -432,7 +460,7 @@ function tessellatedTreeOf(file: PlacedFile, text: string, skipped: Record<strin
       into = group;
     }
     const name = body.product || "Body";
-    const sets = products?.get(name);
+    const sets = products?.get(pmiKeyOf(body.product, body.definition));
     const extras = sets ? { extras: { step: { sets } } } : {};
     const parts = new Map<string, MeshPart>();
     for (const face of body.faces ?? []) {
@@ -458,13 +486,15 @@ function tessellatedTreeOf(file: PlacedFile, text: string, skipped: Record<strin
  * callout it is drawn on, which graphicalPmiOf gives as each line's tag), so a file's dozens of annotations don't each
  * make a class of their own.
  */
-function pmiGroupOf(lines: readonly MeshLine[]): MeshTreeGroup {
+function pmiGroupOf(lines: readonly MeshLine[], surfaces: readonly PmiSurface[]): MeshTreeGroup {
   const byName = new Map<string, MeshTreeGroup>();
-  for (const l of lines) {
-    const name = l.tag ?? "PMI";
+  const groupOf = (name: string): MeshTreeGroup => {
     let g = byName.get(name);
     if (!g) byName.set(name, (g = { name, parts: [], groups: [], instances: [], lines: [], tag: "PMI" }));
-    g.lines!.push({ ...l, tag: "PMI" });
-  }
+    return g;
+  };
+  for (const l of lines) groupOf(l.tag ?? "PMI").lines!.push({ ...l, tag: "PMI" });
+  // a triangulated surface is a part of the PMI class, named for its annotation, in the group of the plane it is drawn on
+  for (const s of surfaces) groupOf(s.tag).parts.push({ name: s.name || "PMI surface", faces: s.triangles, tag: "PMI" });
   return { name: "PMI", parts: [], groups: [...byName.values()], instances: [], tag: "PMI" };
 }

@@ -15,7 +15,7 @@ import { readStep } from "./step.ts";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
 import { placedSolidsOf } from "./stepAssembly.ts";
 import { layersOfStep } from "./stepLayers.ts";
-import { faceTriangles, tessContext } from "./stepTessellated.ts";
+import { faceTriangles, surfaceTriangles, tessContext } from "./stepTessellated.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -223,7 +223,125 @@ const PRODUCT_ONLY = [
   check(set?.name === "affected area" && set?.kind === "area" && near(set.value, 2.5), "the validation property's area is an Object Info value of its part (2.5 mm2)");
 }
 
-// 6. public files (optional): every STEP file in STEP_PMI_SAMPLES, read and printed as one row
+// 6. tolerances: a magnitude in inches (CONVERSION_BASED_UNIT 'INCH', 0.008 in = 0.2032 mm), its kind, and its datums A|B through a
+// DATUM_SYSTEM of two DATUM_REFERENCE_COMPARTMENTs; the product is named "Part", so its sets are keyed by name
+{
+  const text = stepText([
+    ...COMMON,
+    ...productChain(7, "Part", 2),
+    SQUARE_COORDS,
+    "#30=COMPLEX_TRIANGULATED_FACE('',#20,4,(),$,(),((1,2,3,4)),());",
+    "#31=TESSELLATED_SOLID('Part',(#30),$);",
+    "#32=TESSELLATED_SHAPE_REPRESENTATION('',(#31),#6);",
+    "#33=SHAPE_DEFINITION_REPRESENTATION(#10,#32);",
+    "#60=SHAPE_ASPECT('','GDT',#10,.T.);",
+    "#61=DATUM('',$,#10,.F.,'A');",
+    "#62=DATUM('',$,#10,.F.,'B');",
+    "#63=DATUM_REFERENCE_COMPARTMENT('',$,#10,.F.,#61,$);",
+    "#64=DATUM_REFERENCE_COMPARTMENT('',$,#10,.F.,#62,$);",
+    "#65=DATUM_SYSTEM('',$,#10,.F.,(#63,#64));",
+    "#70=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#5);",
+    "#71=DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);",
+    "#72=(CONVERSION_BASED_UNIT('INCH',#70)LENGTH_UNIT()NAMED_UNIT(#71));",
+    "#74=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(0.008),#72)REPRESENTATION_ITEM(''));",
+    "#75=(GEOMETRIC_TOLERANCE('Position.9','',#74,#60)GEOMETRIC_TOLERANCE_WITH_DATUM_REFERENCE((#65))POSITION_TOLERANCE());",
+    // dimensions: a diameter of 4 inches (101.6 mm), and a linear location of 12.5 mm whose item has no name
+    "#81=DIMENSIONAL_SIZE(#60,'diameter');",
+    "#82=SHAPE_DIMENSION_REPRESENTATION('',(#83),#6);",
+    "#83=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(4.),#72)REPRESENTATION_ITEM('nominal value'));",
+    "#84=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#81,#82);",
+    "#85=DIMENSIONAL_LOCATION('linear distance',$,#60,#60);",
+    "#86=SHAPE_DIMENSION_REPRESENTATION('',(#87),#6);",
+    "#87=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(12.5),#5)REPRESENTATION_ITEM(''));",
+    "#88=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#85,#86);",
+    // a dimensional note (text) on a location of its own
+    "#92=DIMENSIONAL_LOCATION('note location',$,#60,#60);",
+    "#89=DESCRIPTIVE_REPRESENTATION_ITEM('dimensional note','theoretical');",
+    "#90=SHAPE_DIMENSION_REPRESENTATION('',(#89),#6);",
+    "#91=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#92,#90);",
+  ]);
+  const f = await readStep(new TextEncoder().encode(text), load);
+  const part = partsOf(topOf(f))[0];
+  const props = ((part?.extras as { step?: { sets?: Record<string, { name: string; kind: string; value: unknown }[]> } } | undefined)?.step?.sets ?? {})["Tolerances and dimensions"] ?? [];
+  const named = (n: string) => props.filter((p) => p.name === n);
+  check(named("Geometric tolerance").length === 1 && named("Geometric tolerance")[0]?.value === "Position.9", "a geometric tolerance is named, on its product's part");
+  check(named("Tolerance kind")[0]?.value === "position", `its kind is its subtype's name (${named("Tolerance kind")[0]?.value})`);
+  const tv = named("Tolerance value")[0];
+  check(tv?.kind === "length" && typeof tv.value === "number" && Math.abs(tv.value - 0.2032) < 1e-9, `its value is 0.008 inch, 0.2032 mm (${tv?.value} ${tv?.kind})`);
+  check(named("Datums")[0]?.value === "A|B", `its datums are A|B through the DATUM_SYSTEM (${named("Datums")[0]?.value})`);
+  const dsize = named("Dimensional size")[0];
+  const nominal = named("nominal value")[0];
+  check(dsize?.value === "diameter" && nominal?.kind === "length" && typeof nominal.value === "number" && Math.abs(nominal.value - 101.6) < 1e-9, `a dimension's nominal value is 4 inch, 101.6 mm (${nominal?.value})`);
+  const loc = named("Dimensional location")[0];
+  const locValue = named("Value")[0];
+  check(loc?.value === "linear distance" && locValue?.kind === "length" && typeof locValue.value === "number" && Math.abs(locValue.value - 12.5) < 1e-9, `a dimensional location's value is 12.5 mm, named Value when its item has no name (${locValue?.value})`);
+  check(named("dimensional note")[0]?.kind === "text" && named("dimensional note")[0]?.value === "theoretical", "a dimensional note is kept as text on its dimension's product");
+  check(Object.keys(f.skipped ?? {}).length === 0, `nothing left out (${JSON.stringify(f.skipped ?? {})})`);
+}
+
+// 7. a tolerance on a product with no name: keyed by its definition's number (#13), so its part gets it and no other
+{
+  const text = stepText([
+    ...COMMON,
+    ...productChain(11, "", 2),
+    SQUARE_COORDS,
+    "#30=COMPLEX_TRIANGULATED_FACE('',#20,4,(),$,(),((1,2,3,4)),());",
+    "#31=TESSELLATED_SOLID('',(#30),$);",
+    "#32=TESSELLATED_SHAPE_REPRESENTATION('',(#31),#6);",
+    "#33=SHAPE_DEFINITION_REPRESENTATION(#14,#32);",
+    "#100=SHAPE_ASPECT('','GDT',#14,.T.);",
+    "#101=(LENGTH_MEASURE_WITH_UNIT()MEASURE_WITH_UNIT(LENGTH_MEASURE(0.5),#5)REPRESENTATION_ITEM(''));",
+    "#102=(GEOMETRIC_TOLERANCE('Flat.1','',#101,#100)FLATNESS_TOLERANCE());",
+  ]);
+  const f = await readStep(new TextEncoder().encode(text), load);
+  const parts = partsOf(topOf(f));
+  const sets = parts.map((p) => (p.extras as { step?: { sets?: Record<string, { name: string; value: unknown }[]> } } | undefined)?.step?.sets?.["Tolerances and dimensions"] ?? []);
+  check(parts.length === 1 && sets[0]?.some((p) => p.name === "Geometric tolerance" && p.value === "Flat.1"), "a tolerance on a product with no name is on that product's part, by its definition");
+  check((sets[0]?.find((p) => p.name === "Tolerance kind")?.value ?? "") === "flatness", "a flatness tolerance's kind is flatness");
+}
+
+// 8. triangulated surfaces of an annotation: a COMPLEX_TRIANGULATED_SURFACE_SET (a fan of three) and a TRIANGULATED_SURFACE_SET
+// (a triangle), both held by a complex TESSELLATED_GEOMETRIC_SET, on the plane their callout leads to; a surface no annotation
+// holds is counted as left out; a strip of four corners gives two triangles from surfaceTriangles
+{
+  const text = stepText([
+    ...COMMON,
+    ...productChain(7, "Part", 2),
+    SQUARE_COORDS,
+    "#30=COMPLEX_TRIANGULATED_FACE('',#20,4,(),$,(),((1,2,3,4)),());",
+    "#31=TESSELLATED_SOLID('Part',(#30),$);",
+    "#32=TESSELLATED_SHAPE_REPRESENTATION('',(#31),#6);",
+    "#33=SHAPE_DEFINITION_REPRESENTATION(#10,#32);",
+    "#60=COORDINATES_LIST('arrow',3,((0.,0.,0.),(10.,0.,0.),(0.,10.,0.)));",
+    "#61=COMPLEX_TRIANGULATED_SURFACE_SET('arrow',#60,3,(),(),(),((1,2,3)));",
+    "#62=TRIANGULATED_SURFACE_SET('plain',#60,3,(),(),((1,3,2)));",
+    "#63=COMPLEX_TRIANGULATED_SURFACE_SET('loose',#60,3,(),(),(),((1,2,3)));",
+    "#64=(GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('holder')TESSELLATED_GEOMETRIC_SET((#61,#62))TESSELLATED_ITEM());",
+    "#65=PRESENTATION_STYLE_ASSIGNMENT(());",
+    "#66=TESSELLATED_ANNOTATION_OCCURRENCE('Arrow.1',(#65),#64);",
+    "#67=DRAUGHTING_CALLOUT('callout',(#66));",
+    "#68=ANNOTATION_PLANE('PLANE Q',(#65),#6,(#67));",
+    "#69=COMPLEX_TRIANGULATED_SURFACE_SET('strip',#70,4,(),(),((1,2,3,4)),());",
+    "#70=COORDINATES_LIST('square',4,((0.,0.,0.),(10.,0.,0.),(10.,10.,0.),(0.,10.,0.)));",
+  ]);
+  const f = await readStep(new TextEncoder().encode(text), load);
+  const pmi = topOf(f).groups.find((g) => g.name === "PMI");
+  const plane = pmi?.groups.find((g) => g.name === "PLANE Q");
+  const surfaces = plane?.parts ?? [];
+  check(surfaces.length === 2 && surfaces.every((p) => p.name === "Arrow.1" && p.tag === "PMI"), `the two surfaces of the annotation are parts of the PMI class in its plane's group (${surfaces.length})`);
+  const fan = surfaces.find((p) => p.faces.length === 1 && p.faces[0]?.[3] === 10);
+  check(!!fan && fan.faces[0]?.every((c, i) => c === [0, 0, 0, 10, 0, 0, 0, 10, 0][i]), "the fan's triangle has the corners 1, 2, 3 of its coordinates (0,0,0), (10,0,0), (0,10,0)");
+  const plain = surfaces.find((p) => p.faces.length === 1 && p.faces[0]?.[3] === 0);
+  check(!!plain && plain.faces[0]?.every((c, i) => c === [0, 0, 0, 0, 10, 0, 10, 0, 0][i]), "a TRIANGULATED_SURFACE_SET gives its triangle as listed (corners 1, 3, 2: (0,0,0), (0,10,0), (10,0,0))");
+  check(f.skipped?.["triangulated surface not on an annotation"] === 2, `the two surfaces no annotation holds (loose, strip) are counted as left out (${JSON.stringify(f.skipped ?? {})})`);
+  const layers = layersOfStep(text);
+  const sctx = tessContext(layers.ents, 1);
+  const strip = surfaceTriangles(sctx, 69) ?? [];
+  check(strip.length === 2 && near(area(strip[0] as number[]) + area(strip[1] as number[]), 100), `a strip of four corners in a surface set makes two triangles covering the 10 mm square (${strip.length})`);
+}
+
+// 9. public files (optional): every STEP file in STEP_PMI_SAMPLES, read and printed as one row, and its PMI counted against the
+// file's own entities (each GEOMETRIC_TOLERANCE, DIMENSIONAL_SIZE / LOCATION and triangulated surface set, by a text count)
 const folder = process.env.STEP_PMI_SAMPLES;
 if (folder && existsSync(folder)) {
   const files = readdirSync(folder).filter((n) => /\.stp$|\.step$/i.test(n) && statSync(join(folder, n)).isFile()).sort();
@@ -236,6 +354,36 @@ if (folder && existsSync(folder)) {
       const sets = new Set(parts.flatMap((p) => Object.keys((p.extras as { step?: { sets?: object } } | undefined)?.step?.sets ?? {})));
       const tris = parts.reduce((n, p) => n + p.faces.length, 0);
       console.log(`row ${name}: parts ${parts.length}, triangles ${tris}, PMI lines ${lines}, property sets [${[...sets].join(", ")}], skipped ${JSON.stringify(f.skipped ?? {})}`);
+      // the file's own count of each PMI entity (a text count: each tolerance and dimension is one entity with its name)
+      const text = new TextDecoder("latin1").decode(bytes);
+      const want = {
+        tol: (text.match(/\bGEOMETRIC_TOLERANCE\(/g) ?? []).length,
+        dim: (text.match(/\bDIMENSIONAL_(?:SIZE|LOCATION)\(/g) ?? []).length,
+        surf: (text.match(/\b(?:COMPLEX_)?TRIANGULATED_SURFACE_SET\(/g) ?? []).length,
+      };
+      // placed: each product's set counted once (its parts share it)
+      // the parts of one product hold the same sets object, so a set is counted once by its identity (not its text)
+      const distinct = new Set<Record<string, { name: string; value: unknown }[]>>();
+      for (const p of parts) {
+        const s = (p.extras as { step?: { sets?: Record<string, { name: string; value: unknown }[]> } } | undefined)?.step?.sets;
+        if (s) distinct.add(s);
+      }
+      const props = [...distinct].flatMap((s) => s["Tolerances and dimensions"] ?? []);
+      const got = {
+        tol: props.filter((p) => p.name === "Geometric tolerance").length,
+        tolValues: props.filter((p) => p.name === "Tolerance value").length,
+        dim: props.filter((p) => p.name === "Dimensional size" || p.name === "Dimensional location").length,
+        surf: (function count(n: { parts: unknown[]; groups: { name: string; parts: unknown[]; groups: unknown[] }[] }, inPmi: boolean): number {
+          return n.parts.length * 0 + (inPmi ? n.parts.length : 0) + n.groups.reduce((k, g) => k + count(g as typeof n, inPmi || g.name === "PMI"), 0);
+        })(topOf(f) as never, false),
+      };
+      const sk = f.skipped ?? {};
+      const tolLeft = (sk["geometric tolerance on no product"] ?? 0) + (sk["geometric tolerance on a product with no part"] ?? 0);
+      check(got.tol + tolLeft === want.tol, `${name}: every tolerance of the file is named or counted as left out (${got.tol} + ${tolLeft} of ${want.tol})`);
+      check(got.tolValues + (sk["tolerance value not read"] ?? 0) === got.tol, `${name}: every tolerance has a value or is counted as unread (${got.tolValues} + ${sk["tolerance value not read"] ?? 0} of ${got.tol})`);
+      const dimLeft = (sk["dimensional size on no product"] ?? 0) + (sk["dimensional location on no product"] ?? 0) + (sk["dimension on a product with no part"] ?? 0);
+      check(got.dim + dimLeft === want.dim, `${name}: every dimension of the file is named or counted as left out (${got.dim} + ${dimLeft} of ${want.dim})`);
+      check(got.surf + (sk["triangulated surface not on an annotation"] ?? 0) === want.surf, `${name}: every triangulated surface is a part or counted as left out (${got.surf} + ${sk["triangulated surface not on an annotation"] ?? 0} of ${want.surf})`);
     } catch (e) {
       console.log(`row ${name}: refused: ${(e as Error).message}`);
     }
