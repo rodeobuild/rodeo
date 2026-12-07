@@ -14,7 +14,9 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseDgn } from "./dgn.ts";
+import { deflateSync } from "node:zlib";
 import { isDgnV8, loadCadkit, readDgnV8 } from "./dgnV8.ts";
+import { inflateZlibHead, readDgnV8Revision, revisionOfInflated } from "./dgnV8Header.ts";
 import type { DxfDrawing, DxfEntity } from "./dxf.ts";
 
 let failures = 0;
@@ -60,6 +62,29 @@ function emptyCompound(): Uint8Array {
     msg = e instanceof Error ? e.message : String(e);
   }
   check(msg.includes("readDgnV8"), "the V7 reader names the V8 reader for a V8 file");
+}
+
+{
+  // the revision sits at byte 280 of the inflated Dgn~H stream, as a little-endian u32
+  const inflated = new Uint8Array(1576);
+  new DataView(inflated.buffer).setUint32(280, 104, true);
+  check(revisionOfInflated(inflated) === 104, "the revision is the u32 at byte 280 of the inflated Dgn~H stream");
+  check(revisionOfInflated(new Uint8Array(200)) === null, "a Dgn~H stream too short to hold a revision gives none");
+  // a Dgn~H stream is zlib data followed by padding: the head reads, and the padding is not an error
+  const zlib = deflateSync(inflated);
+  const padded = new Uint8Array(zlib.length + 64);
+  padded.set(zlib, 0);
+  padded.fill(0xa5, zlib.length);
+  const head = await inflateZlibHead(padded, 284);
+  check(head.length >= 284 && revisionOfInflated(head) === 104, "a zlib stream followed by padding inflates to at least its head, with the revision");
+  let damaged = false;
+  try {
+    await inflateZlibHead(new Uint8Array([0x78, 0x9c, 0x01, 0x02]), 284);
+  } catch {
+    damaged = true;
+  }
+  check(damaged, "damaged zlib data is refused, not read as a revision");
+  check((await readDgnV8Revision(emptyCompound())) === null, "a compound file with no Dgn~H stream states no revision");
 }
 
 // ---- real files, when a folder is given ------------------------------------------------------------
@@ -228,7 +253,7 @@ if (samples) {
       const dxfTotal = d.entities.length;
       const skipped = JSON.stringify(d.skipped);
       console.log(
-        `row ${name} | ${info.application ?? "no application"} | ${info.metersPerUnit ?? "no"} m/unit | ${info.is3d ? "3D" : "2D"} | models ${info.models} levels ${info.levels} top ${info.elements} | cadkit leaves ${leafTotal} [${fmtKinds(leaves)}] | DXF ${dxfTotal} [${fmtKinds(dxfKinds)}] meshes ${d.meshes.length} | texts ${texts.length}/${dxfTexts.length} ${sameTexts ? "same" : "DIFFER"} | extent cadkit ${cadExtent} | DXF ${dxfExtent(d)} | colours cadkit ${listed(cadColours)} DXF ${listed(dxfColours)} | layers cadkit ${listed(cadLayers)} DXF ${listed(dxfLayers)} | skipped ${skipped} | cadkit warnings ${info.warnings.length} | ${ms} ms, wasm ${mem} MB`,
+        `row ${name} | ${info.application ?? "no application"} | revision ${info.revision ?? "none"} | ${info.metersPerUnit ?? "no"} m/unit | ${info.is3d ? "3D" : "2D"} | models ${info.models} levels ${info.levels} top ${info.elements} | cadkit leaves ${leafTotal} [${fmtKinds(leaves)}] | DXF ${dxfTotal} [${fmtKinds(dxfKinds)}] meshes ${d.meshes.length} | texts ${texts.length}/${dxfTexts.length} ${sameTexts ? "same" : "DIFFER"} | extent cadkit ${cadExtent} | DXF ${dxfExtent(d)} | colours cadkit ${listed(cadColours)} DXF ${listed(dxfColours)} | layers cadkit ${listed(cadLayers)} DXF ${listed(dxfLayers)} | skipped ${skipped} | cadkit warnings ${info.warnings.length} | ${ms} ms, wasm ${mem} MB`,
       );
     } catch (e) {
       console.log(`row ${name} | ${e instanceof Error ? e.message : String(e)}`);

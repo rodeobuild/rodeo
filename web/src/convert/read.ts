@@ -191,7 +191,7 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl", bytes: Uint8Array
     // a V8 file (an OLE compound file) is read through cadkit-wasm, which loads only for one
     const v8 = await readDgnV8(bytes);
     drawing = v8.drawing;
-    notes.push(`a MicroStation V8 design file${v8.info.application ? `, saved by ${v8.info.application}` : ""}`);
+    notes.push(`a MicroStation V8 design file${v8.info.revision !== null ? ` (revision ${v8.info.revision})` : ""}${v8.info.application ? `, saved by ${v8.info.application}` : ""}`);
   } else if (id === "dgn") {
     drawing = parseDgn(bytes);
     notes.push("a MicroStation V7 design file");

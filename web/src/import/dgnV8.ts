@@ -12,6 +12,7 @@
 import type { WarningInfo } from "cadkit-wasm";
 import { isCompoundFile } from "./cfb.ts";
 import { parseDxf, type DxfDrawing } from "./dxf.ts";
+import { readDgnV8Revision } from "./dgnV8Header.ts";
 
 /** The cadkit-wasm module, as its browser declarations give it. */
 type Cadkit = typeof import("cadkit-wasm");
@@ -46,6 +47,8 @@ export interface DgnV8Info {
   /** metres per master unit, as the file's units give them; null when the file names none */
   readonly metersPerUnit: number | null;
   readonly is3d: boolean | null;
+  /** the file's format revision from its Dgn~H stream (5, 9, 102, 103, 104, 202 on the public files); null when it states none (see dgnV8Header.ts) */
+  readonly revision: number | null;
   /** how many models the file holds (sheets and 2D and 3D models alike) */
   readonly models: number;
   /** the number of levels (layers) in the file's level table */
@@ -80,6 +83,7 @@ export async function readDgnV8(bytes: Uint8Array): Promise<DgnV8Read> {
     throw new Error(`not a MicroStation V8 design file: ${err instanceof Error ? err.message : String(err)}`);
   }
   if (summary.format !== "dgn_v8") throw new Error(`not a MicroStation V8 design file (cadkit reads it as ${summary.format})`);
+  const revision = await readDgnV8Revision(bytes);
   const doc = cad.read(bytes);
   try {
     const info = doc.info();
@@ -104,6 +108,7 @@ export async function readDgnV8(bytes: Uint8Array): Promise<DgnV8Read> {
         codepage: summary.codepage,
         metersPerUnit,
         is3d: summary.is_3d,
+        revision,
         models: info.models.length,
         levels: info.layerCount,
         elements: info.models[0]?.entities ?? 0,
