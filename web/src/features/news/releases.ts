@@ -45,6 +45,7 @@ export const RELEASES: readonly Release[] = [
 - Alembic archives (.abc) open and import (File › Import › Import Alembic…): polygon meshes and subdivision cages at their first frame, placed by their transforms.
 - LightWave objects (.lwo) open and import (File › Import › Import LightWave…) with their layers, surface colours and UV-mapped pictures.
 - AC3D (.ac), DirectX (.x), MilkShape 3D (.ms3d) and OFF (.off) models open and import, with their materials' colours and textures; MagicaVoxel models (.vox) come in as coloured voxel meshes, placed as in their scene.
+- BCF issue files (.bcf, .bcfzip; 2.0, 2.1 and 3.0) import (File › Import › Import BCF…): each issue's view becomes a saved view that opens where it was raised on the IFC model, and the issues and their comments are listed in a worksheet.
 - Targa (.tga) pictures picked with an OBJ, Collada, DirectX, AC3D, MilkShape, LightWave, PLY or VRML model now show as its textures, and a .dae picked with its pictures takes them.
 - Sweet Home 3D homes (.sh3d) open and import (File › Import › Import Sweet Home 3D…) with their walls, floors, ceilings, furniture, doors, windows and lights, each level at its height.
 - LAS and E57 laser scans import as points, a class per LAS classification, in the unit their coordinate system gives.

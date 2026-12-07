@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 311 versions of 71 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 315 versions of 72 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -59,6 +59,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [ACIS](#acis-sat-sab) | 3 | 3 🟡❔ | ⬜ |
 | [JT](#jt-jt) | 3 | 3 🟡❔ | ⬜ |
 | [My Virtual Rig](#my-virtual-rig-mvr) | 3 | 3 🟡❔ | 1 🟡❔ |
+| [BCF](#bcf-bcf-bcfzip) | 4 | 4 🟡❔ | ⬜ |
 | [GDTF](#gdtf-gdtf) | 3 | 3 🟡❔ | ⬜ |
 | [ESRI Shapefile](#esri-shapefile-shp) | 1 | 1 ✅ | 1 🟡❔ |
 | [GeoJSON](#geojson-geojson) | 2 | 2 🟡❔ | ⬜ |
@@ -494,6 +495,17 @@ Checked without the program by: mvr.xsd and gdtf.xsd (github.com/mvrdevelopment/
 | MVR 1.4 | verMajor="1" verMinor="4" |  | 🟡 | ⬜ |  | two public files, 80 instruments: hanging point, unit, type, address, layer, and from the GDTF files inside each instrument's mode footprint, power, weight and beam |
 | MVR 1.5 | verMajor="1" verMinor="5" |  | 🟡 | 🟡 | `1.5` (default) | Stage's Import and Export MVR: each instrument's hanging point, unit, type, address and layer, with its mode footprint, power and beam from the GDTF files inside; export writes a GDTF per instrument type and passes the MVR and GDTF schemas and pymvr; its aim, trusses and other scene objects are left out; two public files read |
 | MVR 1.6 | verMajor="1" verMinor="6" | 2023 | ❔ | ⬜ |  | no 1.6 file tried |
+
+### BCF (.bcf, .bcfzip)
+
+Checked without the program by: bcf.check reads buildingSMART's 72 public test files; their own snapshots are the ground truth for the cameras.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| BCF 1.0 |  |  | ❔ | ⬜ |  | no 1.0 file found |
+| BCF 2.0 | VersionId="2.0" |  | 🟡 | ⬜ |  | 33 public files: topics, comments and cameras as saved views and a worksheet; components' selection, visibility and colours counted |
+| BCF 2.1 | VersionId="2.1" |  | 🟡 | ⬜ |  | 20 public files, as 2.0 |
+| BCF 3.0 | VersionId="3.0" |  | 🟡 | ⬜ |  | 19 public files, as 2.0, with the aspect ratio; a perspective view matches its snapshot on the test model |
 
 ### GDTF (.gdtf)
 

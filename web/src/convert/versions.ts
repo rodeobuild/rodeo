@@ -398,6 +398,13 @@ export const LEDGER: readonly FormatVersions[] = [
       row("1.6", "MVR 1.6", 2023, 'verMajor="1" verMinor="6"', "untested", "no", "no 1.6 file tried"),
     ],
   },
+  { format: "bcf", name: "BCF", extensions: ["bcf", "bcfzip"], group: "exchange", check: "bcf.check reads buildingSMART's 72 public test files; their own snapshots are the ground truth for the cameras", versions: [
+      row("1.0", "BCF 1.0", undefined, undefined, "untested", "no", "no 1.0 file found"),
+      row("2.0", "BCF 2.0", undefined, 'VersionId="2.0"', "part", "no", "33 public files: topics, comments and cameras as saved views and a worksheet; components' selection, visibility and colours counted"),
+      row("2.1", "BCF 2.1", undefined, 'VersionId="2.1"', "part", "no", "20 public files, as 2.0"),
+      row("3.0", "BCF 3.0", undefined, 'VersionId="3.0"', "part", "no", "19 public files, as 2.0, with the aspect ratio; a perspective view matches its snapshot on the test model"),
+    ],
+  },
   { format: "gdtf", name: "GDTF", extensions: ["gdtf"], group: "exchange", check: "gdtf.xsd (github.com/mvrdevelopment/tools) validates description.xml; pygdtf (open-stage) reads the file", versions: [
       row("1.0", "GDTF 1.0", undefined, 'DataVersion="1.0"', "part", "no", "the fixture's 3D look from its 3DS and glTF models, scaled to the sizes the description gives; 3 public files read, one stored with bzip2 is refused"),
       row("1.1", "GDTF 1.1", undefined, 'DataVersion="1.1"', "part", "no", "the 3D look, modes, footprints, beams, power and weight; 8 public files read"),

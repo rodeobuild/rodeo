@@ -224,6 +224,12 @@ Spaces come in as their room volumes on an IfcSpace class that starts hidden: sh
 
 **Limits:** opening elements are left out and counted; the elements come in as meshes, not as walls, slabs or doors; a terrain (TIN) comes in as a mesh coloured as the file says, and a road or rail alignment as 2D lines in plan (straights, arcs and clothoids; other curve kinds are left out and counted); an element web-ifc gives no 3D body for (a wall drawn only as a box or a plan line) is left out and counted by its class. An IFC-XML file is refused with a message: save it as IFC (STEP) instead.
 
+### BCF issues
+
+**File › Import › Import BCF…** (or dropping a `.bcf` or `.bcfzip`) brings in the issues from a BIM Collaboration Format file, from BCF 2.0, 2.1 and 3.0. Import the IFC model the issues were raised on first: each issue's view comes in as a saved view named after it, which opens in 3D looking where the issue was raised. Every issue is listed in a **BCF Issues** worksheet, with its status, priority, who it's assigned to, its due date, its description and its comments.
+
+**Limits:** the components an issue selects, hides or colours aren't picked out yet, and its snapshot pictures, markup lines and section planes are left out (the message counts them). A view keeps z up, so a view turned on its side comes in upright.
+
 ## Models from other design and 3D apps
 
 Models from other design and 3D apps come in the same way, each file saying its own units and up axis, so nothing is asked. Dropping the file works too, and a model dropped on the start screen comes into a new drawing.

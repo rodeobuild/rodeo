@@ -664,6 +664,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import E57…", enabled: hasLayer, run: () => actions.importMesh("e57") },
             { label: "Import Shapefile…", enabled: hasDoc, run: () => actions.importShapefile() },
             { label: "Import Worksheet…", enabled: hasDoc, run: () => importWorksheetFile() },
+            { label: "Import BCF…", enabled: hasDoc, run: () => void import("./bcfImport.ts").then((m) => m.importBcfFile()) },
             { label: "Import Lighting Device Data…", enabled: hasDoc, run: () => void import("../features/theatre/patch/deviceDataDialogs.ts").then((m) => m.importDeviceDataDialog()) },
             { label: "Import Resources…", enabled: hasDoc, run: () => void importResources() },
           ],

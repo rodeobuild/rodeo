@@ -1965,6 +1965,12 @@ export class App {
       await importPdf(file, this.scene, this.view);
       return;
     }
+    // a BCF file's issues: saved views and a worksheet in the open drawing (bcfImport.ts)
+    if (/\.(bcf|bcfzip)$/i.test(file.name)) {
+      if (!store.session) await this.newDrawing(false, namedAs(file.name));
+      await (await import("./bcfImport.ts")).importBcf(file);
+      return;
+    }
     if (isMetafile(file.name)) {
       await importMetafile(file, this.scene, this.view);
       return;
