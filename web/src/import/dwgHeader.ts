@@ -196,8 +196,10 @@ function headerList(): HeaderItem[] {
   from2007("H", "INTERFEREOBJVS", "INTERFEREVPVS", "DRAGVS");
   from2007("RC", "CSHADOW");
   from2007("BD", "UNKNOWN_BD_2007_2");
-  // four short values that only type 5 and 6 objects have; they end the list
-  add(1014, LAST, "BS", "UNKNOWN_BS_1", "UNKNOWN_BS_2", "UNKNOWN_BS_3", "UNKNOWN_BS_4");
+  // four short values that only type 5 and 6 objects have; they end the list up to R2004. From R2007 the data stream
+  // ends before them: its last variable ends where the string stream starts, on the 21 public R2007 files and the 14
+  // R2010 to R2018 ones, and the four read there were the string stream's own bits (1, 180, -28662, -32693 on all 35)
+  add(1014, 1018, "BS", "UNKNOWN_BS_1", "UNKNOWN_BS_2", "UNKNOWN_BS_3", "UNKNOWN_BS_4");
   return out;
 }
 

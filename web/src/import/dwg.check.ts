@@ -25,6 +25,7 @@ import { aciColor, dxfAcisObjects, dxfHeaderVariables, dxfSource, paperDashes, p
 import { dwgAcisObjects, dwgHeaderOf, dwgSource, fileInfoOf, headerVariablesOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
 import { headerItemsFor, type HeaderKind } from "./dwgHeader.ts";
 import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
+import { r2007HeaderMeeting } from "./dwgR2007Layout.ts";
 import { auxTimesOf, fileDepsOf, templateMeasurement, timestampDate } from "./dwgFileSections.ts";
 import { proxyGraphic } from "./dwgProxy.ts";
 import { tokenizeAcis } from "./acis.ts";
@@ -2288,6 +2289,61 @@ for (const v of [1012, 1014, 1015, 1018, 1021]) {
       console.log(`info  AC1021/${n}: handle stream bits ${r.start} to ${r.end}, ${r.handles.size} handles, ${rows.length} checked against the DXF twin`);
     }
     check(files > 0 && twins > 0 && failed.length === 0, `DWG_SAMPLES: the R2007 handle stream of ${files} AC1021 files ends inside its data; ${twins} with a DXF twin, ${rowsCompared} handle checks against the twins, all equal${nullVisual ? ` (${nullVisual} with a null INTERFEREOBJVS, the twin's Realistic)` : ""}${failed.length ? ` (${failed.slice(0, 4).join("; ")})` : ""}`);
+  }
+}
+
+{
+  // the walk on a header built in code: every text reads back to the size field and the data to its end
+  const built = builtHeader(1021);
+  const m = r2007HeaderMeeting(built.section);
+  check(m.stringWalkEnd === m.layout.stringEnd && m.dataEnd === 192 + built.dataBits,
+    `a built R2007 header with a string stream: its ${m.textCount} texts read to the size field (bit ${m.layout.stringEnd}) and its data to bit ${m.dataEnd}`);
+}
+
+// ---- DWG_SAMPLES: the R2007 header's two streams meet (dwgR2007Layout.ts), and the tail after the handles ----
+// The header's list is walked in its two streams: the data items from bit 192, the texts from the string stream at
+// the start its flag gives. On every AC1021 file the texts end exactly at the size field before the flag, and the
+// data items end exactly where the string stream starts once the four trailing short values are left out (the
+// reader reads them as data, so its own data end lies 48 or 56 bits later, inside the string stream). The stored
+// CRC-16 is the one over bytes 16 up to the section content's end. A 0 pad bit follows the handle stream, then a
+// tail of 9 or 10 whole bytes (its last byte is 0x5F on every file; what the tail holds is not explained).
+{
+  const root = process.env.DWG_SAMPLES;
+  const folders = root ? [join(root, "AC1021"), join(dirname(root), "dwg-r2007-extra")].filter((d) => existsSync(d)) : [];
+  if (folders.length > 0) {
+    let files = 0;
+    const bad: string[] = [];
+    const overruns = new Map<number, number>();
+    const tails = new Map<number, number>();
+    let lastFive = 0;
+    for (const folder of folders) {
+      for (const n of readdirSync(folder).filter((x) => /\.dwg$/i.test(x)).sort()) {
+        const h = dwgHeaderOf(new Uint8Array(readFileSync(join(folder, n))));
+        if (h.version !== 1021) continue;
+        files++;
+        const sec = h.section;
+        const m = r2007HeaderMeeting(sec);
+        const L = m.layout;
+        const reasons: string[] = [];
+        if (m.stringWalkEnd !== L.stringEnd) reasons.push(`texts end at ${m.stringWalkEnd}, not at the size field ${L.stringEnd}`);
+        if (m.dataEndBeforeTrailingShorts !== L.stringStart) reasons.push(`data ends at ${m.dataEndBeforeTrailingShorts}, the string stream starts at ${L.stringStart}`);
+        // readHeader's end is the data end with the four shorts (now) or without them (once they are dropped from R2007)
+        if (h.endBit !== m.dataEnd && h.endBit !== m.dataEndBeforeTrailingShorts) reasons.push(`readHeader stops at ${h.endBit}`);
+        if (L.crcStored !== L.crcComputed) reasons.push(`CRC ${L.crcStored.toString(16)} against ${L.crcComputed.toString(16)}`);
+        if (reasons.length) bad.push(`AC1021/${n}: ${reasons.join("; ")}`);
+        const overrun = m.dataEnd - m.dataEndBeforeTrailingShorts;
+        overruns.set(overrun, (overruns.get(overrun) ?? 0) + 1);
+        // the tail: the handle stream's end, the bit after it (a pad) and the bytes up to the content's end
+        const handlesEnd = r2007HeaderHandles(sec, h.variables.get("CEPSNTYPE") as number | undefined).end;
+        const tailBits = L.contentEnd - handlesEnd;
+        tails.set(tailBits, (tails.get(tailBits) ?? 0) + 1);
+        const pad = (sec[handlesEnd >> 3] >> (7 - (handlesEnd & 7))) & 1;
+        if (pad !== 0 || (tailBits - 1) % 8 !== 0 || sec[L.contentEnd / 8 - 1] !== 0x5f) lastFive++;
+        console.log(`info  AC1021/${n}: strings ${L.stringStart} to ${L.stringEnd} (${m.textCount} texts end at ${m.stringWalkEnd}), data ends ${m.dataEndBeforeTrailingShorts} before the four shorts and ${m.dataEnd} after, handles from ${L.handlesStart} to ${handlesEnd}, tail ${tailBits} bits, CRC ${L.crcStored.toString(16)} ok`);
+      }
+    }
+    check(files > 0 && bad.length === 0, `DWG_SAMPLES: the R2007 header's streams meet on ${files} AC1021 files: the texts end at the size field, the data items at the string stream's start without the four trailing shorts (overrun ${[...overruns].map(([k, c]) => `${k} bits on ${c}`).join(", ")}), and the stored CRC-16 covers bytes 16 to the content's end${bad.length ? ` (${bad.slice(0, 4).join("; ")})` : ""}`);
+    check(files > 0 && lastFive === 0, `DWG_SAMPLES: on each AC1021 file the bit after the handle stream is 0 and whole bytes run from there to the content's end, the last 0x5F (tails of ${[...tails].map(([k, c]) => `${k} bits on ${c}`).join(", ")}; what the tail holds is not known)`);
   }
 }
 
