@@ -494,9 +494,8 @@ export function exportIfcParts(
   /**
    * A door's lining (IfcDoorLiningProperties, the same in every version but for its trailing attributes): its lining
    * depth is the jamb depth and its lining thickness the jamb width, the two parameters Rodeo's door keeps for its frame.
-   * Nothing is written for a door with neither. Its panel (IfcDoorPanelProperties) needs an operation and a position
-   * Rodeo doesn't keep as such, so none is written. The lining is the door type's own property set (its HasPropertySets),
-   * which is where IFC keeps a type's properties; returns its id, or null when there is none.
+   * Nothing is written for a door with neither. Its panel is doorPanelOf's. The lining is the door type's own property
+   * set (its HasPropertySets), which is where IFC keeps a type's properties; returns its id, or null when there is none.
    */
   const liningOf = (objectId: string): string | null => {
     const fields = fieldsOf(objectId);
@@ -512,6 +511,49 @@ export function exportIfcParts(
       ...Array<string>(after).fill("$"),
     ];
     return add(`IFCDOORLININGPROPERTIES(${root(ifcGuid())},'Lining',$,${values.join(",")})`);
+  };
+  /** A text parameter of the object's own, or null. */
+  const textOf = (fields: readonly RecordField[], name: string): string | null => {
+    const v = fields.find((f) => f.name === name)?.value;
+    return typeof v === "string" ? v : null;
+  };
+  /**
+   * A door's operation and panel, only for the settings Vectorworks' own IFC export shows them for (2026-12-07): a single
+   * swing door (Configuration Swing, SwingOperation Single) hinged Left swinging In (the public building.door.free) or
+   * hinged Right swinging Out (building.wall.with_door_window_plugins) is SINGLE_SWING_LEFT in both, as IFC names the hand
+   * seen in the direction of the swing, with one IfcDoorPanelProperties, SWINGING, MIDDLE, its panel depth the door's
+   * thickness. Left swinging Out and Right swinging In would be SINGLE_SWING_RIGHT by that reading, which no Vectorworks
+   * file has shown, so they and every other door get neither, as before: no operation is guessed.
+   */
+  const doorPanelOf = (objectId: string): { operation: string; panel: string } | null => {
+    const fields = fieldsOf(objectId);
+    if (textOf(fields, "Configuration") !== "Swing" || textOf(fields, "SwingOperation") !== "Single") return null;
+    const side = textOf(fields, "SwingHingeSide");
+    const way = textOf(fields, "SwingDirection");
+    if (!((side === "Left" && way === "In") || (side === "Right" && way === "Out"))) return null;
+    const depth = parameterOf(fields, ["DoorThickness"]);
+    const panel = add(`IFCDOORPANELPROPERTIES(${root(ifcGuid())},'Panel',$,${depth === null ? "$" : real(depth)},.SWINGING.,$,.MIDDLE.,$)`);
+    return { operation: "SINGLE_SWING_LEFT", panel };
+  };
+  /**
+   * A window's lining (IfcWindowLiningProperties: 7 attributes after the lining thickness in IFC2X3, 10 from IFC4), its lining
+   * depth the jamb depth and its thickness the jamb width, as Vectorworks' own IFC export writes them (the public
+   * building.window.free: 100 and 50), and its partitioning and panel only for the settings that export shows them for: a
+   * casement (Configuration and SashOperation Casement, HingeDirection off) is SINGLE_PANEL with one
+   * IfcWindowPanelProperties, SIDEHUNGRIGHTHAND, MIDDLE. Other windows get no partitioning or panel: none is guessed.
+   */
+  const windowPartsOf = (objectId: string): { sets: string[]; partitioning: string | null } => {
+    const fields = fieldsOf(objectId);
+    const sets: string[] = [];
+    const depth = parameterOf(fields, ["JambDepth"]);
+    const thickness = parameterOf(fields, ["JambWidth"]);
+    if (depth !== null || thickness !== null) {
+      const values = [depth === null ? "$" : real(depth), thickness === null ? "$" : real(thickness), ...Array<string>(is2x3 ? 7 : 10).fill("$")];
+      sets.push(add(`IFCWINDOWLININGPROPERTIES(${root(ifcGuid())},'Lining',$,${values.join(",")})`));
+    }
+    const casement = textOf(fields, "Configuration") === "Casement" && textOf(fields, "SashOperation") === "Casement" && fields.find((f) => f.name === "HingeDirection")?.value === false;
+    if (casement) sets.push(add(`IFCWINDOWPANELPROPERTIES(${root(ifcGuid())},'Panel',$,.SIDEHUNGRIGHTHAND.,.MIDDLE.,$,$,$)`));
+    return { sets, partitioning: casement ? "SINGLE_PANEL" : null };
   };
   /**
    * The triangles of a face set as one representation item. IFC4 and IFC4X3 have a polygonal face set
@@ -795,16 +837,22 @@ export function exportIfcParts(
           if (wallInfo) return { id: add(`IFCWALLTYPE(${attrs},$,.STANDARD.)`), set: built ? built.set : null };
           if (slabInfo) return { id: add(`IFCSLABTYPE(${attrs},$,.NOTDEFINED.)`), set: built ? built.set : null };
           if (kind?.entity === "IFCDOOR") {
-            // IFC2X3 has no door type: its door style takes the operation and construction, which Rodeo doesn't keep
-            // the lining is the type's own property set: it goes in the type's HasPropertySets
+            // IFC2X3 has no door type: its door style takes the operation (and a construction Rodeo doesn't keep)
+            // the lining and the panel are the type's own property sets: they go in the type's HasPropertySets
             const lining = liningOf(objectId);
-            const sets = lining ? `(${lining})` : "$";
-            const door = is2x3 ? add(`IFCDOORSTYLE(${attrsWith(sets)},.NOTDEFINED.,.NOTDEFINED.,.T.,.T.)`) : add(`IFCDOORTYPE(${attrsWith(sets)},${el},.DOOR.,.NOTDEFINED.,$,$)`);
+            const panel = doorPanelOf(objectId);
+            const own = [lining, panel?.panel].filter((x): x is string => !!x);
+            const sets = own.length ? `(${own.join(",")})` : "$";
+            const operation = panel ? `.${panel.operation}.` : ".NOTDEFINED.";
+            const door = is2x3 ? add(`IFCDOORSTYLE(${attrsWith(sets)},${operation},.NOTDEFINED.,.T.,.T.)`) : add(`IFCDOORTYPE(${attrsWith(sets)},${el},.DOOR.,${operation},$,$)`);
             return { id: door, set: null };
           }
           if (kind?.entity === "IFCWINDOW") {
-            // IFC2X3 has no window type either: a window style, with the same attributes as the door style
-            return { id: is2x3 ? add(`IFCWINDOWSTYLE(${attrs},.NOTDEFINED.,.NOTDEFINED.,.T.,.T.)`) : add(`IFCWINDOWTYPE(${attrs},${el},.WINDOW.,.NOTDEFINED.,$,$)`), set: null };
+            // IFC2X3 has no window type either: a window style, its construction then its operation (the partitioning)
+            const parts = windowPartsOf(objectId);
+            const sets = parts.sets.length ? `(${parts.sets.join(",")})` : "$";
+            const partitioning = parts.partitioning ? `.${parts.partitioning}.` : ".NOTDEFINED.";
+            return { id: is2x3 ? add(`IFCWINDOWSTYLE(${attrsWith(sets)},.NOTDEFINED.,${partitioning},.T.,.T.)`) : add(`IFCWINDOWTYPE(${attrsWith(sets)},${el},.WINDOW.,${partitioning},$,$)`), set: null };
           }
           const columnOrBeam = kind?.entity === "IFCCOLUMN" ? "IFCCOLUMNTYPE" : "IFCBEAMTYPE";
           return { id: add(`${columnOrBeam}(${attrs},${el},.NOTDEFINED.)`), set: null };

@@ -7,7 +7,7 @@
 // two components, and a sloped slab that must keep its one layer. The walls are read back through Rodeo's reader, so
 // their faces must come back where the walls are in the drawing (the local frame of a layered wall is checked by that).
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import type { IfcAPI } from "web-ifc";
@@ -160,6 +160,65 @@ for (const version of ["2x3", "4"] as const) {
   check(layered.length === 2 && layered.every((l) => l.length === 2), `each wall reads back with its two layers (${layered.map((l) => l.map((x) => `${x.material} ${x.thickness}`).join(" | ")).join(" ; ")})`);
 }
 
+/** The door and window parts an IFC file writes for its first door and window, as their values, or null when absent. */
+interface OpeningParts {
+  /** IfcDoorLiningProperties' LiningDepth and LiningThickness */
+  doorLining: string[] | null;
+  /** IfcDoorPanelProperties' PanelDepth, PanelOperation and PanelPosition */
+  doorPanel: string[] | null;
+  /** the door style's (2x3) or type's (4) OperationType */
+  doorOperation: string[] | null;
+  /** IfcWindowLiningProperties' LiningDepth and LiningThickness */
+  windowLining: string[] | null;
+  /** IfcWindowPanelProperties' OperationType and PanelPosition */
+  windowPanel: string[] | null;
+  /** the window style's (2x3) or type's (4) partitioning */
+  windowPartitioning: string[] | null;
+}
+
+/** An entity line's arguments, split at the top level (no nested lists or quoted commas split). */
+function argsOf(line: string): string[] {
+  const body = line.slice(line.indexOf("(") + 1, line.lastIndexOf(")"));
+  const out: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let at = 0;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c === "'") quoted = !quoted;
+    else if (!quoted && c === "(") depth++;
+    else if (!quoted && c === ")") depth--;
+    else if (!quoted && depth === 0 && c === ",") {
+      out.push(body.slice(at, i).trim());
+      at = i + 1;
+    }
+  }
+  out.push(body.slice(at).trim());
+  return out;
+}
+
+function openingPartsOf(text: string): OpeningParts {
+  const lines = text.split(/\r?\n/);
+  const first = (entity: string): string[] | null => {
+    const line = lines.find((l) => new RegExp(`=\\s*${entity}\\(`).test(l));
+    return line ? argsOf(line) : null;
+  };
+  const number = (v: string): string => (/^-?[\d.]+(E-?\d+)?$/i.test(v) ? String(Number(v)) : v);
+  const pick = (args: string[] | null, at: number[]): string[] | null => (args ? at.map((i) => number(args[i])) : null);
+  const doorStyle = first("IFCDOORSTYLE");
+  const doorType = first("IFCDOORTYPE");
+  const windowStyle = first("IFCWINDOWSTYLE");
+  const windowType = first("IFCWINDOWTYPE");
+  return {
+    doorLining: pick(first("IFCDOORLININGPROPERTIES"), [4, 5]),
+    doorPanel: pick(first("IFCDOORPANELPROPERTIES"), [4, 5, 7]),
+    doorOperation: doorStyle ? pick(doorStyle, [8]) : pick(doorType, [10]),
+    windowLining: pick(first("IFCWINDOWLININGPROPERTIES"), [4, 5]),
+    windowPanel: pick(first("IFCWINDOWPANELPROPERTIES"), [4, 5]),
+    windowPartitioning: windowStyle ? pick(windowStyle, [9]) : pick(windowType, [10]),
+  };
+}
+
 // ---- Vectorworks' own IFC of the named wall style: the same layer set, value by value -----------------------------
 
 const rosetta = process.env.ROSETTA_DIR;
@@ -220,16 +279,30 @@ if (rosetta) {
     ["building.wall.with_door_window", 0],
     ["building.wall.with_door_window_plugins", 2],
     ["building.door.free", 1],
+    ["building.window.free", 1],
   ];
   for (const [name, want] of doorsOf) {
     const sess = openVwx(new Uint8Array(readFileSync(`${rosetta}/sources/${name}.vwx`)), `${name}.vwx`);
     const layers = new Set(sess.doc.layers().map((l) => l.id));
+    // Vectorworks' own IFC2X3 of the drawing, when the folder has one: its door and window parts, which Rodeo's should match
+    const vwFile = `${rosetta}/files/${name}/${name}.ifc`;
+    const vw = want > 0 && existsSync(vwFile) ? openingPartsOf(readFileSync(vwFile, "utf8")) : null;
     for (const version of ["2x3", "4", "4x3"] as const) {
       const text = exportIfc(sess.doc, layers, `${name}.ifc`, when, version);
       const validated = validationResult(text, `${name}-${version}.ifc`);
       if (validated) check(validated.ok, validated.what);
       const doors = text.split("\n").filter((l) => /=IFC(DOOR|WINDOW)\(/.test(l)).length;
       check(doors === want, `${name}, IFC ${version}: ${want} door and window object(s) written (${doors})`);
+      if (!vw) continue;
+      const rodeo = openingPartsOf(text);
+      for (const part of Object.keys(vw) as (keyof OpeningParts)[]) {
+        const a = rodeo[part];
+        const b = vw[part];
+        if (b === null) continue;
+        // the panel depth: Vectorworks writes the door's 44.45 mm thickness as 44
+        const same = a !== null && a.length === b.length && a.every((x, i) => x === b[i] || (part === "doorPanel" && i === 0 && Math.abs(Number(x) - Number(b[i])) < 1));
+        check(same, `${name}, IFC ${version}: ${part} ${a?.join(" ")}, as Vectorworks writes it (${b.join(" ")})`);
+      }
     }
   }
 } else {
