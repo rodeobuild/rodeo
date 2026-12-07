@@ -163,7 +163,7 @@ const ACCEPT: Record<Format, string> = {
   step: ".stp,.step,model/step",
   iges: ".igs,.iges,model/iges",
   native: ".sldprt,.ipt,.fcstd,.f3d,.prt",
-  wrl: ".wrl,.wrz,.x3d,.x3dv,.x3dz,.x3db,model/vrml,model/x3d+xml",
+  wrl: ".wrl,.wrz,.x3d,.x3dv,.x3dz,.x3db,.png,.jpg,.jpeg,.gif,model/vrml,model/x3d+xml",
   amf: ".amf",
   // LandXML and CityGML files are most often plain .xml, told apart by their root element
   landxml: ".xml,.landxml",
@@ -278,8 +278,8 @@ function ready(format: Format): boolean {
  */
 export function importMeshFile(format: Format, scene: Scene, view: View, imported?: (file: File) => void): void {
   if (!ready(format)) return;
-  // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them; a 3DS or PLY with its pictures; a .gltf with its .bin and pictures
-  const withOthers = format === "obj" || format === "3ds" || format === "ply" || format === "gltf";
+  // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them; a 3DS or PLY with its pictures; a .gltf with its .bin and pictures; a VRML or X3D file with its Inlines and pictures
+  const withOthers = format === "obj" || format === "3ds" || format === "ply" || format === "gltf" || format === "wrl";
   const input = h("input", { attrs: { type: "file", accept: ACCEPT[format], ...(withOthers ? { multiple: "" } : {}) }, hidden: true });
   document.body.append(input);
   input.addEventListener("change", () => {
@@ -289,6 +289,7 @@ export function importMeshFile(format: Format, scene: Scene, view: View, importe
       (format === "3ds" && all.find((f) => /\.(3ds|zip)$/i.test(f.name))) ||
       (format === "ply" && all.find((f) => /\.ply$/i.test(f.name))) ||
       (format === "gltf" && all.find((f) => /\.(gltf|glb)$/i.test(f.name))) ||
+      (format === "wrl" && all.find((f) => /\.(wrl|wrz|x3d|x3dv|x3dz|x3db)$/i.test(f.name))) ||
       all[0];
     input.remove();
     if (file) void importMesh(file, scene, view, undefined, { siblings: all.filter((f) => f !== file), format }).then(() => imported?.(file));
@@ -423,8 +424,12 @@ function placed(from: number, faces: number, objects: number): void {
 async function readModel(format: Format, name: string, bytes: Uint8Array, c?: ImportCard, siblings: readonly File[] = []): Promise<MeshFile> {
   const base = name.replace(/\.[^.]+$/, "");
   switch (format) {
-    case "wrl":
-      return (await import("../import/vrml.ts")).parseVrml(bytes);
+    case "wrl": {
+      // the Inlines, EXTERNPROTOs and pictures a VRML or X3D file names, picked or dropped beside it, by lower-case base name
+      const files = new Map<string, Uint8Array>();
+      for (const f of siblings) if (/\.(wrl|wrz|x3d|x3dv|x3dz|png|jpe?g|gif|webp|bmp)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
+      return (await import("../import/vrml.ts")).parseVrml(bytes, files, name);
+    }
     case "amf":
       return (await import("../import/amf.ts")).parseAmf(bytes);
     // a survey's or a city's model, in its map's coordinates, moved near the origin (the toast says from where)

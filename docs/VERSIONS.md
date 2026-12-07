@@ -609,10 +609,10 @@ Checked without the program by: Blender imports it from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| VRML 1.0 | #VRML V1.0 | 1994 | 🟡 | ⬜ |  | 9 of 13 public scenes give faces; text, lines and points left out |
-| VRML 97 (2.0) | #VRML V2.0 | 1997 | 🟡 | ⬜ |  | 3 of 3 public scenes; textures, PROTO bodies and Inline files left out |
-| X3D 3.x | version="3.x" | 2004 | 🟡 | ⬜ |  | 20 of 25 public files, XML and classic; X3D binary refused |
-| X3D 4.0 | version="4.0" | 2023 | ❔ | ⬜ |  | read as 3.x is; no 4.0 file tried |
+| VRML 1.0 | #VRML V1.0 | 1994 | 🟡 | ⬜ |  | 12 of 13 public scenes draw (faces, lines or points); an Inline reads the file picked with it; text left out |
+| VRML 97 (2.0) | #VRML V2.0 | 1997 | 🟡 | ⬜ |  | 3 of 3 public scenes; PROTO bodies expanded; textures and Inline files read when picked with the scene; ROUTEs left out |
+| X3D 3.x | version="3.x" | 2004 | 🟡 | ⬜ |  | 19 of 23 public files draw, XML and classic (3 have no geometry); X3D binary refused |
+| X3D 4.0 | version="4.0" | 2023 | 🟡 | ⬜ |  | 3 public solids read once their lower-case tags are capitalised (refused as written); no 4.0-only node seen |
 
 ### AMF (.amf)
 

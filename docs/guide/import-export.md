@@ -289,9 +289,9 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 
 ### VRML, X3D and AMF
 
-**Import VRML or X3D…** reads VRML 1.0 and VRML 97 (`.wrl`, gzipped or not) and X3D in XML or classic text (`.x3d`, `.x3dv`, `.x3dz`): each shape is a mesh in its material's colour, placed by its transforms, with boxes, spheres, cones, cylinders, extrusions and elevation grids made into faces. VRML and X3D are metres with y up. **Import AMF…** reads the 3D printing format AMF, zipped or plain, in its own unit: each object's volumes are meshes in their colour, and constellations place them.
+**Import VRML or X3D…** reads VRML 1.0 and VRML 97 (`.wrl`, gzipped or not) and X3D in XML or classic text (`.x3d`, `.x3dv`, `.x3dz`): each shape is a mesh in its material's colour, placed by its transforms, with boxes, spheres, cones, cylinders, extrusions and elevation grids made into faces. Line and point sets come in as 3D polygons and loci, prototypes are drawn as their bodies, and textures and `Inline` scenes come in when you pick or drop their files with the scene (else a note names the file). VRML and X3D are metres with y up. **Import AMF…** reads the 3D printing format AMF, zipped or plain, in its own unit: each object's volumes are meshes in their colour, and constellations place them.
 
-**Limits:** textures, lines and points, text, prototype bodies and other files a scene links (`Inline`) are left out and counted, and X3D binary files are refused. An AMF's textures and curved triangles are left out.
+**Limits:** text, routes and animation are left out and counted, and X3D binary files are refused. An AMF's textures and curved triangles are left out.
 
 ### LandXML and CityGML
 

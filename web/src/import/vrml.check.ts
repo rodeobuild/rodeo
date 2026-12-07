@@ -5,16 +5,19 @@
 // and per-vertex colours; a Box as twelve outward triangles (signed volume 8); the tessellated Sphere, Cylinder
 // and Cone; an Extrusion with caps (volume 4, scaled volume 16); the same scene as X3D XML and as classic text
 // (equal parts); an X3D UNIT in millimetres; a VRML 1.0 Separator with a translation; a gzipped file; a
-// PixelTexture (a PNG in the file) and an ImageTexture with a URL (left plain, warned); PROTO and ROUTE; a
-// Switch's choice; an Inline (counted); a line-only file (refused); and the files that must be refused.
-// With WRL_SAMPLES set to a folder, each .wrl, .x3d, .x3dv or .wrz file in it is read and a row printed.
+// PixelTexture (a PNG in the file) and an ImageTexture with a URL (left plain, warned when it is not in the import);
+// ROUTE; a Switch's choice; an Inline (counted when its file is not beside the scene); a line-only file (its lines
+// come in as the tree's lines); PROTO and EXTERNPROTO expansion with IS; ShapeHints and ccw turning clockwise
+// faces; line and point sets; Inline and ImageTexture files beside the scene; loops and depth limits; and the
+// files that must be refused. With WRL_SAMPLES set to a folder, each .wrl, .x3d, .x3dv or .wrz file in it is read
+// and a row printed (faces, lines, points, from the flat parts and from the tree).
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { parseVrml } from "./vrml.ts";
 import { deflate } from "../export/flate.ts";
 import { crc32 } from "../core/bytes.ts";
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -35,8 +38,22 @@ function throwsWith(f: () => unknown, text: string): boolean {
   }
 }
 
+/** A tree node's parts, its own and its groups' (a file with lines or points keeps its parts in the tree). */
+function treeNodeParts(n: MeshTreeNode): MeshPart[] {
+  return [...n.parts, ...n.groups.flatMap(treeNodeParts)];
+}
+
+/** Every face of a file, from its flat parts and from its tree. */
 function faces(file: MeshFile): number[][] {
-  return file.parts.flatMap((p) => p.faces);
+  return [...file.parts, ...(file.tree ? treeNodeParts(file.tree.top) : [])].flatMap((p) => p.faces);
+}
+
+/** The unit normal of a face's first three corners (the winding's direction, by the right-hand rule). */
+function normalOf(f: number[]): number[] {
+  const [a, b, c] = [f.slice(0, 3), f.slice(3, 6), f.slice(6, 9)];
+  const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
 }
 
 /** Signed volume of a closed set of faces (fans from each face's first corner), from the origin. */
@@ -234,15 +251,13 @@ Shape { appearance Appearance { texture ImageTexture { url "wood.png" } }
   check(t !== undefined && t.mime === "image/png" && t.image[1] === 0x50 && t.image[2] === 0x4e, "a PixelTexture's pixels are written as a PNG texture");
   const textured = f.parts.filter((p) => p.texture !== undefined);
   check(textured.length === 1 && textured[0].uvs !== undefined && textured[0].uvs.length === 1 && textured[0].uvs[0].length === 6, "the textured part carries its (u, v) per corner");
-  check(f.parts.length === 2 && f.warnings?.some((w) => w.includes("wood.png")) === true, "the URL texture leaves its face plain and says the file is not read");
+  check(f.parts.length === 2 && f.warnings?.some((w) => w.includes("wood.png") && w.includes("not in the import")) === true, "the URL texture with no file beside the scene leaves its face plain and says it is not in the import");
 }
 
-// 12. PROTO definitions and their instances, ROUTE, a Switch, an Inline, a Text and a line set
+// 12. ROUTE, a Switch, an Inline with no file beside the scene, a Text and a line set
 {
   const f = parseVrml(
     enc(`#VRML V2.0 utf8
-PROTO Thing [ field SFFloat size 1 ] { Shape { geometry Box { size 1 1 1 } } }
-Thing { size 2 }
 DEF Clock TimeSensor { cycleInterval 2 }
 DEF Pick Switch { whichChoice 1 choice [
   Shape { geometry Box { size 1 1 1 } }
@@ -252,19 +267,109 @@ Shape { geometry Text { string ["hi"] } }
 Shape { geometry IndexedLineSet { coord Coordinate { point [0 0 0, 1 1 1] } coordIndex [0 1 -1] } }
 ROUTE Clock.fraction_changed TO Pick.set_whichChoice`),
   );
-  check(f.skipped.Thing === 1, "a PROTO instance is counted by its name");
-  check(f.skipped.Inline === 1 && (f.warnings ?? []).some((w) => w.includes("other.wrl")), "an Inline is counted and its URL named in a warning");
-  check(f.skipped.Text === 1 && f.skipped.IndexedLineSet === 1, "a Text and a line set are counted as skipped");
+  check(f.skipped.Inline === 1 && (f.warnings ?? []).some((w) => w.includes("other.wrl") && w.includes("not in the import")), "an Inline with no file beside the scene is counted and its URL named in a warning");
+  check(f.skipped.Text === 1 && f.skipped.IndexedLineSet === undefined, "a Text is counted as skipped, and a line set is not");
+  check(f.tree?.top.lines?.length === 1, "the line set comes in as one line of the tree");
   const reach = Math.max(...faces(f).flatMap((fc) => fc.map(Math.abs)));
   check(faces(f).length === 12 && near(reach, 2), "the Switch draws its second choice (a 4 unit box: 12 triangles, reaching 2) and not the first");
 }
 
-// 13. files that must be refused
+// 13. ShapeHints and ccw: a clockwise face list is turned, so its normal points out (counter-clockwise: +z)
+{
+  const tri = "coord Coordinate { point [0 0 0, 1 0 0, 0 1 0] }";
+  const f1 = parseVrml(enc(`#VRML V1.0 ascii
+Separator { ShapeHints { vertexOrdering CLOCKWISE } Coordinate3 { point [0 0 0, 1 0 0, 0 1 0] } DEF Cw IndexedFaceSet { coordIndex [0 1 2 -1] } }
+Separator { Coordinate3 { point [0 0 0, 1 0 0, 0 1 0] } DEF Plain IndexedFaceSet { coordIndex [0 1 2 -1] } }
+Separator { ShapeHints { vertexOrdering COUNTERCLOCKWISE } Coordinate3 { point [0 0 0, 1 0 0, 0 1 0] } DEF Ccw IndexedFaceSet { coordIndex [0 1 2 -1] } }`));
+  const nz = (name: string): number => normalOf(f1.parts.find((p) => p.name === name)!.faces[0])[2];
+  check(nz("Cw") < 0 && nz("Plain") > 0 && nz("Ccw") > 0, "VRML 1.0 ShapeHints CLOCKWISE turns its faces; the next Separator's plain faces and COUNTERCLOCKWISE are not turned");
+  const f2 = parseVrml(enc(`#VRML V2.0 utf8
+DEF Flipped Shape { geometry IndexedFaceSet { ccw FALSE ${tri} coordIndex [0 1 2 -1] } }
+DEF Kept Shape { geometry IndexedFaceSet { ${tri} coordIndex [0 1 2 -1] } }`));
+  const nz2 = (name: string): number => normalOf(f2.parts.find((p) => p.name === name)!.faces[0])[2];
+  check(nz2("Flipped") < 0, "VRML97 ccw FALSE turns its faces (normal -z)");
+  check(nz2("Kept") > 0, "a face list with the default ccw TRUE keeps its winding");
+}
+
+// 14. line and point sets: the tree's lines and points, z up in metres, coloured by the file's Color node
+{
+  const f = parseVrml(enc(`#VRML V2.0 utf8
+Shape { geometry IndexedLineSet { coord Coordinate { point [0 0 0, 1 0 0, 1 1 0] } coordIndex [0 1 2 -1]
+  color Color { color [1 0 0, 0 1 0, 0 0 1] } } }
+Shape { geometry PointSet { coord Coordinate { point [0 0 0, 2 0 0] } color Color { color [1 0 0, 0 0 1] } } }`));
+  check(f.parts.length === 0 && f.tree !== undefined && f.frame?.yUp === false && f.frame?.mm === 1000, "lines and points come in through the tree, z up, in metres");
+  const l = f.tree!.top.lines![0];
+  check(l.points.length === 9 && near(l.points[6], 1) && near(l.points[7], 0) && near(l.points[8], 1) && near(l.points[5], 0), "a line's points are turned y up to z up ((1, 1, 0) becomes (1, 0, 1))");
+  check(f.tree!.top.points!.length === 2 && near(f.tree!.top.points![1].at[0], 2), "a PointSet's points come in as the tree's points, each one");
+  const tags = f.tags ?? [];
+  check(tags.some((t) => t.name === "Lines 555555" && t.color !== undefined) && tags.some((t) => t.name === "Points ff0000") && tags.some((t) => t.name === "Points 0000ff"), "each line and point colour is a class with the file's colour");
+  const pv = parseVrml(enc(`#VRML V1.0 ascii
+Separator { Coordinate3 { point [0 0 0, 1 0 0, 2 0 0, 3 0 0] } PointSet { startIndex 1 numPoints 2 } }
+Separator { Coordinate3 { point [0 0 0, 0 1 0, 0 2 0] } Material { diffuseColor [1 0 0, 0 1 0, 0 0 1] } MaterialBinding { value PER_VERTEX } IndexedLineSet { coordIndex [0 1 2 -1] } }`));
+  const pts = pv.tree!.top.points!;
+  check(pts.length === 2 && near(pts[0].at[0], 1) && near(pts[1].at[0], 2), "VRML 1.0 PointSet takes startIndex and numPoints");
+  check(pv.tree!.top.lines!.length === 1 && pv.tags!.some((t) => t.name.startsWith("Lines ") && t.color !== undefined), "a VRML 1.0 IndexedLineSet with per-vertex material is one coloured line");
+}
+
+// 15. PROTO: instances expanded with their field values (the instance's, else the default), an IS connection, and
+// an EXTERNPROTO's definition taken from its file beside the scene; an unresolved EXTERNPROTO counted as skipped
+{
+  const f = parseVrml(
+    enc(`#VRML V2.0 utf8
+PROTO Cube [ field SFVec3f size 1 1 1 exposedField SFVec3f at 0 0 0 ] { Transform { translation IS at children [ Shape { geometry Box { size IS size } } ] } }
+DEF Big Cube { size 2 2 2 at 5 0 0 }
+Cube { }`),
+  );
+  const xs = faces(f).flatMap((fc) => fc.filter((_, i) => i % 3 === 0));
+  check(faces(f).length === 24 && near(Math.max(...xs), 6) && near(Math.min(...xs), -0.5), "a PROTO's two instances draw: the given size and place (its far face at x 6), and the default (x from -0.5 to 0.5)");
+  check(f.skipped.Cube === undefined && (f.warnings ?? []).length === 0, "a PROTO instance is no longer counted as skipped");
+  const lib = new Map([["lib.wrl", enc(`#VRML V2.0 utf8
+PROTO Ext [ field SFVec3f size 1 1 1 ] { Shape { geometry Box { size IS size } } }`)]]);
+  const g = parseVrml(enc(`#VRML V2.0 utf8
+EXTERNPROTO Ext [ field SFVec3f size ] "lib.wrl"
+Ext { size 3 3 3 }`), lib);
+  check(faces(g).length === 12 && near(Math.max(...faces(g).flatMap((fc) => fc.filter((_, i) => i % 3 === 0))), 1.5), "an EXTERNPROTO's definition comes from its file beside the scene");
+  const h = parseVrml(enc(`#VRML V2.0 utf8
+EXTERNPROTO Ext [ field SFVec3f size ] "lib.wrl"
+Shape { geometry Box { } }
+Ext { size 3 3 3 }`));
+  check(h.skipped.Ext === 1 && (h.warnings ?? []).some((w) => w.includes("EXTERNPROTO Ext") && w.includes("not in the import")), "an EXTERNPROTO with no file beside the scene is counted and named");
+}
+
+// 16. Inline and ImageTexture files beside the scene; a loop and a depth limit are left out, not followed
+{
+  const part = enc("#VRML V2.0 utf8\nShape { geometry Box { size 1 1 1 } }");
+  const f = parseVrml(enc("#VRML V2.0 utf8\nInline { url \"part.wrl\" }\nTransform { translation 10 0 0 children [ Inline { url \"part.wrl\" } ] }"), new Map([["part.wrl", part]]));
+  const far = faces(f).filter((fc) => fc.every((v, i) => i % 3 !== 0 || v > 5)).length;
+  check(faces(f).length === 24 && far === 12 && f.skipped.Inline === undefined, "two Inlines of a file beside the scene draw it twice, the second moved 10 along x");
+  const loop = parseVrml(enc("#VRML V2.0 utf8\nShape { geometry Box { size 1 1 1 } }\nInline { url \"self.wrl\" }"), new Map([["self.wrl", enc("#VRML V2.0 utf8\nInline { url \"self.wrl\" }\nShape { geometry Box { size 1 1 1 } }")]]), "self.wrl");
+  check(faces(loop).length === 12 && loop.skipped.Inline === 1 && (loop.warnings ?? []).some((w) => w.includes("loop")), "an Inline that loops back to a file being read is left out (named as a loop)");
+  const chain = new Map<string, Uint8Array>();
+  for (let i = 0; i < 12; i++) chain.set(`c${i}.wrl`, enc(`#VRML V2.0 utf8\nInline { url "c${i + 1}.wrl" }\nShape { geometry Box { size 1 1 1 } }`));
+  const deep = parseVrml(enc("#VRML V2.0 utf8\nInline { url \"c0.wrl\" }"), chain);
+  check((deep.warnings ?? []).some((w) => w.includes("nested more than")) && faces(deep).length > 0, "an Inline chain past the depth limit is cut short with a warning");
+  // a PixelTexture's PNG as the picture beside the scene
+  const pix = parseVrml(enc("#VRML V2.0 utf8\nShape { appearance Appearance { texture PixelTexture { image 2 1 3 0xff0000 0x00ff00 } } geometry IndexedFaceSet { coord Coordinate { point [0 0 0, 1 0 0, 1 1 0] } coordIndex [0 1 2 -1] texCoord TextureCoordinate { point [0 0, 1 0, 1 1] } } }"));
+  const png = pix.textures![0].image;
+  const sib = parseVrml(enc("#VRML V2.0 utf8\nShape { appearance Appearance { texture ImageTexture { url \"pic.png\" } } geometry IndexedFaceSet { coord Coordinate { point [0 0 0, 1 0 0, 1 1 0] } coordIndex [0 1 2 -1] texCoord TextureCoordinate { point [0 0, 1 0, 1 1] } } }"), new Map([["pic.png", png]]));
+  check(sib.textures?.length === 1 && sib.textures[0].mime === "image/png" && sib.parts[0].texture === 0 && (sib.warnings ?? []).length === 0, "an ImageTexture's picture beside the scene is its part's texture");
+  // a Sphere takes the picture too, with (u, v) in 0..1 at each corner
+  const ball = parseVrml(enc("#VRML V2.0 utf8\nShape { appearance Appearance { texture ImageTexture { url \"pic.png\" } } geometry Sphere { } }"), new Map([["pic.png", png]]));
+  const bp = ball.parts[0];
+  const uvs = (bp.uvs ?? []).flat();
+  const perFace = (bp.uvs ?? []).length === bp.faces.length && (bp.uvs ?? []).every((u, i) => u.length === (bp.faces[i].length / 3) * 2);
+  check(ball.parts.length === 1 && bp.texture === 0 && perFace && uvs.length > 0 && uvs.every((v) => v >= -1e-9 && v <= 1 + 1e-9), "a Sphere carries the picture: (u, v) at every corner of every face, within 0..1");
+  // X3D XML: a LineProperties before the Material does not hide the material
+  const xml = parseVrml(enc('<X3D version="3.3"><Scene><Shape><Appearance><LineProperties linewidthScaleFactor="2"/><Material diffuseColor="1 0 0"/></Appearance><Box/></Shape></Scene></X3D>'));
+  check(xml.parts[0].color?.r === 1 && xml.parts[0].color?.g === 0, "an X3D Appearance's LineProperties before its Material leaves the material's colour");
+}
+
+// 17. files that must be refused
 {
   check(throwsWith(() => parseVrml(enc("X3DB\0\0\0\0")), "x3db"), "X3D binary (.x3db) is refused, saying so");
   check(throwsWith(() => parseVrml(enc("hello world")), "isn't a VRML or X3D file"), "a text that is not VRML or X3D is refused");
   check(throwsWith(() => parseVrml(enc("<html><body></html>")), "isn't an X3D XML file"), "an HTML page is refused as not X3D XML");
-  check(throwsWith(() => parseVrml(enc("#VRML V2.0 utf8\nShape { geometry IndexedLineSet { coord Coordinate { point [0 0 0, 1 1 1] } coordIndex [0 1 -1] } }")), "no meshes"), "a file of lines only is refused as having no meshes");
+  check(throwsWith(() => parseVrml(enc("#VRML V2.0 utf8\nGroup { }")), "no meshes, lines or points"), "a file with nothing to draw is refused as having no meshes, lines or points");
 }
 
 // the files a folder holds, when WRL_SAMPLES names it
@@ -282,12 +387,14 @@ if (dir) {
     const head = bytes[0] === 0x1f ? "gzip" : new TextDecoder().decode(bytes.subarray(0, 40)).split("\n")[0].trim().slice(0, 28);
     try {
       const f = parseVrml(bytes);
-      const textured = f.parts.filter((p: MeshPart) => p.texture !== undefined).length;
+      const textured = [...f.parts, ...(f.tree ? treeNodeParts(f.tree.top) : [])].filter((p: MeshPart) => p.texture !== undefined).length;
       const n = faces(f).length;
+      const lines = f.tree?.top.lines?.length ?? 0;
+      const points = f.tree?.top.points?.length ?? 0;
       const sk = Object.entries(f.skipped)
         .map(([k, v]) => `${k} ${v}`)
         .join(", ");
-      console.log(`row  ${name} | ${head} | parts ${f.parts.length} | faces ${n} | textured ${textured} | skipped ${sk || "-"} | warnings ${f.warnings?.length ?? 0}${f.warnings?.[0] ? ` (${f.warnings[0].slice(0, 90)})` : ""}`);
+      console.log(`row  ${name} | ${head} | parts ${faces(f).length ? (f.parts.length || (f.tree ? treeNodeParts(f.tree.top).length : 0)) : 0} | faces ${n} | lines ${lines} | points ${points} | textured ${textured} | skipped ${sk || "-"} | warnings ${f.warnings?.length ?? 0}${f.warnings?.[0] ? ` (${f.warnings[0].slice(0, 90)})` : ""}`);
     } catch (e) {
       console.log(`row  ${name} | ${head} | refused: ${e instanceof Error ? e.message : String(e)}`);
     }

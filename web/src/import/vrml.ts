@@ -1,17 +1,21 @@
 // VRML and X3D, the reading side (no DOM). parseVrml reads a VRML 1.0 file (#VRML V1.0 ascii), a VRML97 or
 // X3D classic text file (#VRML V2.0 utf8, #X3D V3.x utf8, .wrl and .x3dv), or an X3D XML file (.x3d), gzipped
 // or not, and walks its scene graph: each Shape's geometry is placed through the transforms above it, coloured
-// by its material (or by its vertex or face colours) and textured where its image is a data: URI. An image
-// named by a URL is a file beside the scene, which is not read: its faces are left plain and a warning says so.
-// Node kinds that give no geometry (lights, sensors, interpolators, viewpoints) are passed over silently; other
-// kinds the walk meets are counted as skipped. PROTO definitions are skipped and their instances counted;
-// ROUTE statements are dropped; Inline files are counted. X3D's UNIT length sets the millimetres per unit;
-// VRML and X3D are metres and y up otherwise. X3D binary (.x3db) is refused.
+// by its material (or by its vertex or face colours) and textured by its image. An image, an Inline's file or an
+// EXTERNPROTO's file is read from the files the caller passes beside the scene (its `siblings`, by base name);
+// one that is not among them is left out and a warning says so. A VRML 1.0 ShapeHints that says CLOCKWISE turns
+// its faces, as a `ccw FALSE` does in the newer forms. IndexedLineSet, LineSet and PointSet come in as the
+// model's lines and points (its tree, z up, with the lines' and points' colours as classes). A PROTO's instances
+// are expanded with their field values (the instance's, else the default), so the geometry in a prototype is
+// drawn. Node kinds that give no geometry (lights, sensors, interpolators, viewpoints) are passed over silently;
+// other kinds the walk meets are counted as skipped; ROUTE statements are dropped. X3D's UNIT length sets the
+// millimetres per unit; VRML and X3D are metres and y up otherwise. X3D binary (.x3db) is refused.
+
 
 import { gunzip } from "./gzip.ts";
 import { deflate } from "../export/flate.ts";
 import { crc32 } from "../core/bytes.ts";
-import type { MeshFile, MeshPart, MeshTexture } from "./mesh.ts";
+import { imageMime, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode } from "./mesh.ts";
 import { child, parseXml, type XmlNode } from "./xml.ts";
 
 /** A 4 × 4 matrix, row-major, applied to a column vector: p' = M · p. */
@@ -70,6 +74,12 @@ const MAX_DEPTH = 200;
 const SEGMENTS = 24;
 /** Rings from pole to pole on a Sphere. */
 const RINGS = 12;
+/** Lines (polylines) and points the walk keeps at most, as FACE_LIMIT does for faces. */
+const LINE_LIMIT = 500_000;
+const POINT_LIMIT = 1_000_000;
+/** How many files deep an Inline or an EXTERNPROTO may take the reader, and how deep a PROTO may call itself. */
+const MAX_FILE_DEPTH = 8;
+const MAX_PROTO_DEPTH = 16;
 
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 const HEX = /^[+-]?0x[0-9a-fA-F]+$/;
@@ -224,15 +234,79 @@ function tokenize(text: string): Tok[] {
   return out;
 }
 
-/** Reads classic text into the scene's top-level nodes, with its DEF names, PROTO names and UNIT statement. */
+/** One interface field of a PROTO: its kind (field, exposedField, eventIn, eventOut), type, name and default value. */
+interface ProtoField {
+  kind: string;
+  type: string;
+  name: string;
+  value: Field;
+}
+
+/** A PROTO: its interface, and its body kept as tokens, which each instance reads again with the instance's field values. */
+interface ProtoDef {
+  name: string;
+  fields: ProtoField[];
+  body: Tok[];
+}
+
+/**
+ * What one file's classic readers share: its DEF names, PROTO definitions and warnings; the files beside it; how
+ * deep its files nest; how deep a PROTO's instances nest; and the field values an IS reads inside a PROTO body.
+ */
+interface Shared {
+  defs: Map<string, VNode>;
+  protos: Map<string, ProtoDef>;
+  warnings: string[];
+  files: ReadonlyMap<string, Uint8Array> | undefined;
+  fileDepth: number;
+  depth: number;
+  env: Map<string, Field> | null;
+}
+
+function newShared(files: ReadonlyMap<string, Uint8Array> | undefined, fileDepth: number): Shared {
+  return { defs: new Map(), protos: new Map(), warnings: [], files, fileDepth, depth: 0, env: null };
+}
+
+/** The base name of a URL (its last path part, without a `#fragment`, in lower case). */
+function baseName(url: string): string {
+  return (url.trim().replace(/^["']|["']$/g, "").split("#")[0].split(/[\\/]/).pop() ?? "").toLowerCase();
+}
+
+/** The bytes of the file beside the scene that a URL names (by base name), or undefined when none is in the import. */
+function siblingOf(files: ReadonlyMap<string, Uint8Array> | undefined, url: string): Uint8Array | undefined {
+  if (!files || /:\/\//.test(url)) return undefined;
+  const name = baseName(url);
+  return name ? files.get(name) : undefined;
+}
+
+/**
+ * The interface kinds that carry a value (VRML97's field and exposedField, and X3D's classic inputOutput and
+ * initializeOnly); the others are events, which have none.
+ */
+const FIELD_KINDS = new Set(["field", "exposedField", "inputOutput", "initializeOnly"]);
+
+/** The value a field of this type has when an instance does not give it. */
+function defaultOf(type: string): Field {
+  if (type === "SFNode" || type === "MFNode") return { t: "nodes", v: [] };
+  if (type === "SFString" || type === "MFString") return { t: "s", v: [] };
+  if (type === "SFBool") return { t: "b", v: false };
+  return { t: "n", v: [] };
+}
+
+/** Reads classic text into the scene's top-level nodes, with its DEF names, PROTO definitions and UNIT statement. */
 class ClassicReader {
   private at = 0;
-  readonly defs = new Map<string, VNode>();
+  readonly defs: Map<string, VNode>;
+  readonly protos: Map<string, ProtoDef>;
+  readonly warnings: string[];
   /** millimetres per unit, when the file gives an X3D UNIT length */
   unitMm: number | null = null;
-  readonly warnings: string[] = [];
 
-  constructor(private readonly t: Tok[]) {}
+  constructor(private readonly t: Tok[], private readonly shared: Shared) {
+    this.defs = shared.defs;
+    this.protos = shared.protos;
+    this.warnings = shared.warnings;
+  }
 
   private isP(c: string, o = 0): boolean {
     const x = this.t[this.at + o];
@@ -260,32 +334,104 @@ class ClassicReader {
     return out;
   }
 
-  private skipBalanced(open: string, close: string): void {
+  /**
+   * A PROTO or EXTERNPROTO statement: its name and interface, and its body (kept as tokens for each instance to read).
+   * An EXTERNPROTO's definition is taken from the first of its files beside the scene that has one of that name.
+   */
+  private protoDef(): void {
+    const external = this.t[this.at].v === "EXTERNPROTO";
+    this.at++;
+    const name = this.word();
+    const fields: ProtoField[] = [];
+    if (this.isP("[")) {
+      this.at++;
+      while (this.at < this.t.length && !this.isP("]")) {
+        const kind = this.word();
+        const type = this.word();
+        const fieldName = this.word();
+        // a PROTO's field has its default; an EXTERNPROTO's interface gives none (its file has them)
+        const value = !external && FIELD_KINDS.has(kind) ? this.value() : undefined;
+        fields.push({ kind, type, name: fieldName, value: value ?? defaultOf(type) });
+      }
+      this.at++;
+    }
+    if (external) {
+      const urls: string[] = [];
+      if (this.t[this.at]?.k === "s") urls.push(String(this.t[this.at++].v));
+      else if (this.isP("[")) {
+        this.at++;
+        while (this.at < this.t.length && !this.isP("]")) {
+          const y = this.t[this.at++];
+          if (y.k === "s") urls.push(String(y.v));
+        }
+        this.at++;
+      }
+      this.externalProto(name, urls);
+      return;
+    }
+    if (!this.isP("{")) {
+      this.warnings.push(`PROTO ${name} has no body`);
+      return;
+    }
+    // the body runs to the brace that closes the one it opens
+    const from = this.at + 1;
+    let to = from;
     let depth = 0;
-    for (; this.at < this.t.length; this.at++) {
-      const x = this.t[this.at];
+    for (let i = this.at; i < this.t.length; i++) {
+      const x = this.t[i];
       if (x.k !== "p") continue;
-      if (x.v === open) depth++;
-      else if (x.v === close) {
+      if (x.v === "{") depth++;
+      else if (x.v === "}") {
         depth--;
         if (depth === 0) {
-          this.at++;
-          return;
+          to = i;
+          break;
         }
       }
     }
+    this.protos.set(name, { name, fields, body: this.t.slice(from, to) });
+    this.at = to + 1;
   }
 
-  /** a PROTO or EXTERNPROTO definition, from its keyword to the end of its body or its URL list; nothing is read from it */
-  private skipProto(): void {
-    const external = this.t[this.at].v === "EXTERNPROTO";
-    this.at++;
-    this.word();
-    if (this.isP("[")) this.skipBalanced("[", "]");
-    if (external) {
-      if (this.t[this.at]?.k === "s") this.at++;
-      else if (this.isP("[")) this.skipBalanced("[", "]");
-    } else if (this.isP("{")) this.skipBalanced("{", "}");
+  /** An EXTERNPROTO's definition, read from the first file beside the scene (of its URLs) that holds a PROTO of its name. */
+  private externalProto(name: string, urls: string[]): void {
+    for (const url of urls) {
+      const bytes = siblingOf(this.shared.files, url);
+      if (!bytes) continue;
+      try {
+        const found = readScene(bytes, this.shared.files, this.shared.fileDepth + 1).protos.get(name);
+        if (found) {
+          this.protos.set(name, found);
+          return;
+        }
+      } catch (e) {
+        this.warnings.push(`EXTERNPROTO ${name} is in ${url}, which is not read: ${e instanceof Error ? e.message : "it is not VRML or X3D"}`);
+        return;
+      }
+    }
+    this.warnings.push(`EXTERNPROTO ${name} is not in the import (pick or drop its file with the scene to read it): its instances are counted as skipped`);
+  }
+
+  /**
+   * An instance of a PROTO: its body read again, where an IS names an interface field, with that field's value (the
+   * instance's own, else its default). Its DEF, when it has one, names the root node the body gives.
+   */
+  private instance(proto: ProtoDef, fields: Map<string, Field>, def: string | undefined): VNode | undefined {
+    if (this.shared.depth >= MAX_PROTO_DEPTH) {
+      this.warnings.push(`PROTO ${proto.name} is nested more than ${MAX_PROTO_DEPTH} deep (or calls itself): this instance is left out`);
+      return undefined;
+    }
+    const env = new Map<string, Field>();
+    for (const f of proto.fields) if (FIELD_KINDS.has(f.kind)) env.set(f.name, fields.get(f.name) ?? f.value);
+    const root = new ClassicReader(proto.body, { ...this.shared, env, depth: this.shared.depth + 1 }).scene()[0];
+    if (!root) {
+      this.warnings.push(`PROTO ${proto.name} has no node in its body`);
+      return undefined;
+    }
+    if (def === undefined) return root;
+    const named: VNode = { ...root, def };
+    this.defs.set(def, named);
+    return named;
   }
 
   /** the scene's top-level nodes; PROTO and EXTERNPROTO definitions are skipped */
@@ -294,7 +440,7 @@ class ClassicReader {
     while (this.at < this.t.length) {
       const x = this.t[this.at];
       if (x.k === "i" && (x.v === "PROTO" || x.v === "EXTERNPROTO")) {
-        this.skipProto();
+        this.protoDef();
       } else if (x.k === "i" && x.v === "UNIT") {
         const toks = this.lineTokens();
         const category = String(toks[1]?.v ?? "");
@@ -335,6 +481,8 @@ class ClassicReader {
     this.at++;
     const fields = new Map<string, Field>();
     this.body(fields);
+    const proto = this.protos.get(kind);
+    if (proto) return this.instance(proto, fields, def);
     const n: VNode = def !== undefined ? { kind, def, fields } : { kind, fields };
     if (def !== undefined) this.defs.set(def, n);
     return n;
@@ -347,7 +495,7 @@ class ClassicReader {
       if (x.k === "i" && (x.v === "ROUTE" || x.v === "IS")) {
         this.lineTokens();
       } else if (x.k === "i" && (x.v === "PROTO" || x.v === "EXTERNPROTO")) {
-        this.skipProto();
+        this.protoDef();
       } else if (this.startsNode()) {
         const c = this.node();
         if (c) {
@@ -414,9 +562,10 @@ class ClassicReader {
       return { t: "b", v: x.v === "TRUE" };
     }
     if (x.k === "i" && x.v === "IS") {
-      // a PROTO connection (IS), which only a PROTO body has: its target name follows
+      // a PROTO connection (IS): the interface field it names, as this instance gives it (nothing outside a PROTO body)
+      const target = String(this.t[this.at + 1]?.v ?? "");
       this.at += 2;
-      return undefined;
+      return this.shared.env?.get(target);
     }
     this.at++;
     return { t: "s", v: [String(x.v)] };
@@ -438,7 +587,9 @@ function containerFor(parent: string, kind: string): string {
   if (parent === "Appearance") {
     if (kind === "TextureTransform") return "textureTransform";
     if (TEXTURE_KIND.test(kind)) return "texture";
-    return "material";
+    // a material is a Material (or one of its X3D kinds); other children (LineProperties, FillProperties) keep their own field
+    if (/Material$/.test(kind)) return "material";
+    return kind.charAt(0).toLowerCase() + kind.slice(1);
   }
   if (parent === "Shape") return kind === "Appearance" ? "appearance" : "geometry";
   return GEOMETRY_FIELD[kind] ?? "children";
@@ -677,8 +828,9 @@ class Solid {
     }
   }
 
-  tri(a: number, b: number, c: number): void {
-    if (a !== b && b !== c && a !== c) this.polys.push({ v: [a, b, c] });
+  /** a triangle, with its (u, v) per corner when it is textured */
+  tri(a: number, b: number, c: number, uv?: number[]): void {
+    if (a !== b && b !== c && a !== c) this.polys.push({ v: [a, b, c], ...(uv ? { uv } : {}) });
   }
 
   /** The solid with each triangle turned outward, from its centre at the origin (every primitive is convex about it). */
@@ -747,7 +899,12 @@ function sphereGeo(r: number): Geo {
     }
   }
   const idx = (i: number, j: number): number => (i === 0 ? top : i === RINGS ? bottom : 2 + (i - 1) * SEGMENTS + (j % SEGMENTS));
-  for (let i = 0; i < RINGS; i++) for (let j = 0; j < SEGMENTS; j++) s.quad(idx(i, j), idx(i, j + 1), idx(i + 1, j + 1), idx(i + 1, j));
+  // (u, v): u round from the +x seam (the specification's seam is at the back), v from 1 at the top to 0 at the bottom
+  const uOf = (j: number): number => j / SEGMENTS;
+  const vOf = (i: number): number => 1 - i / RINGS;
+  for (let i = 0; i < RINGS; i++)
+    for (let j = 0; j < SEGMENTS; j++)
+      s.quad(idx(i, j), idx(i, j + 1), idx(i + 1, j + 1), idx(i + 1, j), [uOf(j), vOf(i), uOf(j + 1), vOf(i), uOf(j + 1), vOf(i + 1), uOf(j), vOf(i + 1)]);
   return s.outward();
 }
 
@@ -768,7 +925,8 @@ function cylinderGeo(r: number, h: number, side: boolean, top: boolean, bottom: 
   const bottomCentre = s.point(0, -h / 2, 0);
   for (let j = 0; j < SEGMENTS; j++) {
     const k = (j + 1) % SEGMENTS;
-    if (side) s.quad(low[j], low[k], high[k], high[j]);
+    // the side's (u, v): u round the segments (unwrapped, so the last one ends at 1), v from the bottom to the top
+    if (side) s.quad(low[j], low[k], high[k], high[j], [j / SEGMENTS, 0, (j + 1) / SEGMENTS, 0, (j + 1) / SEGMENTS, 1, j / SEGMENTS, 1]);
     if (top) s.tri(topCentre, high[j], high[k]);
     if (bottom) s.tri(bottomCentre, low[k], low[j]);
   }
@@ -787,7 +945,8 @@ function coneGeo(r: number, h: number, side: boolean, bottom: boolean): Geo {
   const centre = s.point(0, -h / 2, 0);
   for (let j = 0; j < SEGMENTS; j++) {
     const k = (j + 1) % SEGMENTS;
-    if (side) s.tri(apex, base[j], base[k]);
+    // the side's (u, v): the apex at the middle of its segment's u, the base's ring at v 0
+    if (side) s.tri(apex, base[j], base[k], [(j + 0.5) / SEGMENTS, 1, j / SEGMENTS, 0, (j + 1) / SEGMENTS, 0]);
     if (bottom) s.tri(centre, base[k], base[j]);
   }
   return s.outward();
@@ -965,14 +1124,55 @@ class Build {
   readonly skipped: Record<string, number> = {};
   readonly warnings: string[] = [];
   readonly textures: MeshTexture[] = [];
+  /** the polylines and points the file's line and point sets give, placed, with their colour where they have one */
+  readonly lines: { points: number[]; rgb?: RGB }[] = [];
+  readonly loci: { at: number[]; rgb?: RGB }[] = [];
+  /** the base names of the files being read (the scene, then each Inline's file within it), for a loop to be seen */
+  readonly inlining: string[] = [];
   private readonly textureMade = new Map<string, number | undefined>();
   private faces = 0;
   private cut = false;
+  private linesCut = false;
+  private lociCut = false;
 
-  constructor(readonly mm: number) {}
+  /** `mm` is the scene's millimetres per unit; `files` are the files beside it, by base name in lower case */
+  constructor(readonly mm: number, readonly files: ReadonlyMap<string, Uint8Array> | undefined, root: string) {
+    if (root) this.inlining.push(baseName(root));
+  }
 
   skip(kind: string, n = 1): void {
     this.skipped[kind] = (this.skipped[kind] ?? 0) + n;
+  }
+
+  /** The bytes of the file beside the scene that a URL names, or undefined when none is in the import. */
+  sibling(url: string): Uint8Array | undefined {
+    return siblingOf(this.files, url);
+  }
+
+  /** Adds a polyline (x, y, z flat, placed in the file's units, y up) with its colour when it has one. */
+  line(flat: number[], rgb?: RGB): void {
+    if (flat.length < 6) {
+      this.skip("line with fewer than two points");
+      return;
+    }
+    if (this.lines.length >= LINE_LIMIT) {
+      if (!this.linesCut) this.warn(`the file has more than ${LINE_LIMIT} lines; the rest are left out`);
+      this.linesCut = true;
+      this.skip("line past the limit");
+      return;
+    }
+    this.lines.push(rgb ? { points: flat, rgb } : { points: flat });
+  }
+
+  /** Adds a point (x, y, z placed, y up) with its colour when it has one. */
+  point(p: number[], rgb?: RGB): void {
+    if (this.loci.length >= POINT_LIMIT) {
+      if (!this.lociCut) this.warn(`the file has more than ${POINT_LIMIT} points; the rest are left out`);
+      this.lociCut = true;
+      this.skip("point past the limit");
+      return;
+    }
+    this.loci.push(rgb ? { at: p, rgb } : { at: p });
   }
 
   warn(msg: string): void {
@@ -997,7 +1197,7 @@ class Build {
       return index;
     }
     const urls = strs(node, "url");
-    const url = urls.find((u) => u.startsWith("data:")) ?? urls[0] ?? "";
+    const url = urls.find((u) => u.startsWith("data:")) ?? urls.find((u) => this.sibling(u)) ?? urls[0] ?? "";
     if (!url) return undefined;
     if (this.textureMade.has(url)) return this.textureMade.get(url);
     const m = DATA_IMAGE.exec(url);
@@ -1009,7 +1209,14 @@ class Build {
     } else if (url.startsWith("data:")) {
       this.warn("an embedded texture that is not PNG or JPEG is left plain");
     } else {
-      this.warn(`texture ${url} is a file beside the scene, which is not read: its faces are plain`);
+      // a picture beside the scene is read as it is (PNG, JPEG, GIF, BMP or WebP); one not picked or dropped is not in the import
+      const bytes = this.sibling(url);
+      const mime = bytes ? imageMime(bytes) : null;
+      if (bytes && mime) {
+        this.textures.push({ name: node.def ?? baseName(url), image: bytes, mime, size: 1000 / this.mm });
+        index = this.textures.length - 1;
+      } else if (bytes) this.warn(`texture ${url} is not a picture this reader reads: its faces are plain`);
+      else this.warn(`texture ${url} is not in the import (pick or drop it with the scene): its faces are plain`);
     }
     this.textureMade.set(url, index);
     return index;
@@ -1080,6 +1287,38 @@ class Build {
     const file: MeshFile = { parts, skipped: this.skipped, frame: { mm: this.mm, yUp: true } };
     if (this.textures.length) file.textures = this.textures;
     if (this.warnings.length) file.warnings = this.warnings;
+    if (this.lines.length || this.loci.length) {
+      // lines and points come in through the tree, which is z up: the model's y-up coordinates are turned here (y becomes
+      // -z and z becomes y, as the frame's turn does), and the frame then says metres, z up, with no further turn
+      const turn = (q: number[]): number[] => {
+        const out = new Array<number>(q.length);
+        for (let i = 0; i + 2 < q.length; i += 3) {
+          out[i] = q[i];
+          out[i + 1] = -q[i + 2];
+          out[i + 2] = q[i + 1];
+        }
+        return out;
+      };
+      // each colour of a line or point is a class named for it, with the colour as the class's pen
+      const tags = new Map<string, { name: string; color?: { r: number; g: number; b: number } }>();
+      const tagOf = (kind: string, rgb: RGB | undefined): string => {
+        const name = rgb ? `${kind} ${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}` : kind;
+        if (!tags.has(name)) tags.set(name, rgb ? { name, color: { r: rgb[0], g: rgb[1], b: rgb[2] } } : { name });
+        return name;
+      };
+      const top: MeshTreeNode = {
+        parts: parts.map((q) => ({ ...q, faces: q.faces.map(turn) })),
+        groups: [],
+        instances: [],
+        lines: this.lines.map((l) => ({ points: turn(l.points), closed: false, tag: tagOf("Lines", l.rgb) })),
+        points: this.loci.map((q) => ({ at: turn(q.at), tag: tagOf("Points", q.rgb) })),
+      };
+      const tree: MeshTree = { symbols: [], top };
+      file.parts = [];
+      file.tree = tree;
+      file.frame = { mm: this.mm, yUp: false };
+      if (tags.size) file.tags = [...tags.values()];
+    }
     return file;
   }
 }
@@ -1188,6 +1427,70 @@ function geometryOf(b: Build, node: VNode): Geo | undefined {
   }
 }
 
+type RGB = [number, number, number];
+
+/** The line and point set kinds: they come in as the file's lines and points, not as faces. */
+const LINE_KIND = new Set(["IndexedLineSet", "LineSet", "PointSet"]);
+
+/** A point of a flat x, y, z list, placed by `m`. */
+function placed(m: M4, flat: number[], i: number): number[] {
+  const q = at(m, flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]);
+  return [q[0], q[1], q[2]];
+}
+
+/** The diffuse colour of an appearance's material, which a line or point without a colour of its own takes. */
+function rgbOf(app: VNode | undefined): RGB | undefined {
+  const mat = app ? nodeOf(app, "material") : undefined;
+  const d = mat ? nums(mat, "diffuseColor") : [];
+  return d.length >= 3 ? [d[0], d[1], d[2]] : undefined;
+}
+
+/**
+ * An X3D or VRML97 IndexedLineSet, LineSet or PointSet: each polyline (or point) placed by `m`, coloured by its Color
+ * node (per vertex, or per polyline with colorIndex, or per point) and else by the material's diffuse colour. A
+ * polyline's colour is the average of its vertices' colours, since a line has one colour in the model.
+ */
+function lineSetOf(b: Build, node: VNode, m: M4, rgb: RGB | undefined): void {
+  const coord = nodeOf(node, "coord");
+  const pts = coord ? nums(coord, "point") : [];
+  const count = pts.length / 3;
+  const colNode = nodeOf(node, "color");
+  const colours = colNode ? nums(colNode, "color") : [];
+  const stride = colNode?.kind === "ColorRGBA" ? 4 : 3;
+  if (node.kind === "PointSet") {
+    for (let i = 0; i < count; i++) b.point(placed(m, pts, i), (colours.length ? averageRgb(colours, stride, [i]) : undefined) ?? rgb);
+    return;
+  }
+  // the polylines: an IndexedLineSet's coordIndex (-1 ends one), or a LineSet's vertexCount points taken in order
+  let polys: number[][];
+  if (node.kind === "IndexedLineSet") polys = splitAt(nums(node, "coordIndex"));
+  else {
+    let first = 0;
+    polys = [];
+    for (const c of nums(node, "vertexCount")) {
+      polys.push(Array.from({ length: c }, (_, i) => first + i));
+      first += c;
+    }
+  }
+  const perVertex = flag(node, "colorPerVertex", true);
+  const ci = nums(node, "colorIndex");
+  const ciSplit = ci.length ? splitAt(ci) : null;
+  polys.forEach((corners, p) => {
+    if (corners.length < 2 || corners.some((v) => !(v >= 0 && v < count))) {
+      b.skip("bad line");
+      return;
+    }
+    let own = rgb;
+    if (colours.length) {
+      if (perVertex) own = averageRgb(colours, stride, ciSplit ? ciSplit[p] ?? corners : corners) ?? rgb;
+      else own = averageRgb(colours, stride, [ci.length ? ci[p] ?? 0 : p]) ?? rgb;
+    }
+    const flat: number[] = [];
+    for (const v of corners) flat.push(...placed(m, pts, v));
+    b.line(flat, own);
+  });
+}
+
 /** Walks an X3D or VRML97 scene from `node`, its geometry placed by `m` and named by its nearest DEF. */
 function walk(b: Build, node: VNode | undefined, m: M4, name: string, depth: number): void {
   if (!node || depth > MAX_DEPTH) return;
@@ -1226,19 +1529,69 @@ function walk(b: Build, node: VNode | undefined, m: M4, name: string, depth: num
     case "Shape": {
       const g = nodeOf(node, "geometry");
       if (!g) return;
+      if (LINE_KIND.has(g.kind)) {
+        lineSetOf(b, g, m, rgbOf(nodeOf(node, "appearance")));
+        return;
+      }
       const geo = geometryOf(b, g);
       if (geo) b.emit(geo, m, node.def ?? name, lookOf(b, nodeOf(node, "appearance")));
       return;
     }
     case "Inline": {
-      const url = strs(node, "url")[0] ?? "";
-      b.skip("Inline");
-      b.warn(`Inline ${url || "(no url)"} is another file, which is not read`);
+      if (!flag(node, "load", true)) {
+        b.skip("Inline");
+        return;
+      }
+      inlineOf(b, strs(node, "url"), m);
       return;
     }
     default:
       if (!SILENT.has(node.kind) && !SILENT_SUFFIX.test(node.kind)) b.skip(node.kind);
   }
+}
+
+/**
+ * An Inline's file (the first of its URLs that is beside the scene) read in place, its scene walked under `m` with its
+ * units scaled to the scene's. A file that is not in the import, that loops back, or that nests past the limit is
+ * left out and counted under Inline; `s` is the VRML 1.0 state a WWWInline's file takes, when there is one.
+ */
+function inlineOf(b: Build, urls: string[], m: M4, s?: V1State): void {
+  const url = urls.find((u) => b.sibling(u)) ?? urls[0] ?? "";
+  const key = baseName(url);
+  if (b.inlining.length >= MAX_FILE_DEPTH) {
+    b.skip("Inline");
+    b.warn(`Inline ${url || "(no url)"} is nested more than ${MAX_FILE_DEPTH} files deep: left out`);
+    return;
+  }
+  if (key && b.inlining.includes(key)) {
+    b.skip("Inline");
+    b.warn(`Inline ${url} is a file already being read (a loop): left out`);
+    return;
+  }
+  const bytes = b.sibling(url);
+  if (!bytes) {
+    b.skip("Inline");
+    b.warn(`Inline ${url || "(no url)"} is another file, which is not in the import (pick or drop it with the scene to read it)`);
+    return;
+  }
+  let sc: Scene;
+  try {
+    sc = readScene(bytes, b.files, b.inlining.length + 1);
+  } catch (e) {
+    b.skip("Inline");
+    b.warn(`Inline ${url} is not read: ${e instanceof Error ? e.message : "it is not VRML or X3D"}`);
+    return;
+  }
+  for (const w of sc.early) b.warn(w);
+  // the file's coordinates are in its own units: scaled to the scene's (an X3D UNIT says what they are)
+  const k = sc.mm / b.mm;
+  const inner = mul(m, scaleM(k, k, k));
+  b.inlining.push(key);
+  if (sc.version === "v1") {
+    const st: V1State = s ? { ...s, m: inner } : { m: inner, coords: [], diffuse: [], binding: "DEFAULT", texcoords: [] };
+    for (const n of sc.top) walk1(b, n, st, 0);
+  } else for (const n of sc.top) walk(b, n, inner, "Shape", 0);
+  b.inlining.pop();
 }
 
 // ---- VRML 1.0 ----
@@ -1252,6 +1605,8 @@ interface V1State {
   texcoords: number[];
   texture?: string;
   tt?: VNode;
+  /** the ShapeHints' vertex order: a clockwise face list is turned so its faces point out, as counter-clockwise ones are */
+  clockwise?: boolean;
 }
 
 /** Walks a VRML 1.0 scene: a Separator keeps its state for its children and drops it after. */
@@ -1318,6 +1673,10 @@ function walk1(b: Build, node: VNode, s: V1State, depth: number): void {
     case "Texture2Transform":
       s.tt = node;
       return;
+    case "ShapeHints":
+      // a Separator's shape hints hold for the shapes below it, as its other state does
+      s.clockwise = strs(node, "vertexOrdering")[0] === "CLOCKWISE";
+      return;
     case "TextureCoordinate2":
       s.texcoords = nums(node, "point");
       return;
@@ -1331,7 +1690,10 @@ function walk1(b: Build, node: VNode, s: V1State, depth: number): void {
       let at = 0;
       const polys: Poly[] = [];
       for (const c of counts.length ? counts : [s.coords.length / 3]) {
-        if (c >= 3) polys.push({ v: Array.from({ length: c }, (_, i) => at + i) });
+        if (c >= 3) {
+          const v = Array.from({ length: c }, (_, i) => at + i);
+          polys.push({ v: s.clockwise ? v.reverse() : v });
+        }
         at += c;
       }
       const geo: Geo = { pts: s.coords, polys };
@@ -1357,8 +1719,13 @@ function walk1(b: Build, node: VNode, s: V1State, depth: number): void {
       return;
     }
     case "WWWInline":
-      b.skip("Inline");
-      b.warn(`Inline ${strs(node, "name")[0] ?? "(no name)"} is another file, which is not read`);
+      inlineOf(b, strs(node, "name"), s.m, s);
+      return;
+    case "IndexedLineSet":
+      lineSet1(b, node, s);
+      return;
+    case "PointSet":
+      pointSet1(b, node, s);
       return;
     case "Info":
     case "Camera":
@@ -1367,7 +1734,6 @@ function walk1(b: Build, node: VNode, s: V1State, depth: number): void {
     case "DirectionalLight":
     case "PointLight":
     case "SpotLight":
-    case "ShapeHints":
     case "NormalBinding":
     case "Normal":
     case "FontStyle":
@@ -1389,7 +1755,9 @@ function faceSet1(b: Build, node: VNode, s: V1State): Geo {
       b.skip("bad face");
       return;
     }
-    const poly: Poly = { v: corners };
+    // the corners in the order the faces point out: a clockwise list is read backwards
+    const order = s.clockwise ? [...corners].reverse() : corners;
+    const poly: Poly = { v: order };
     if (s.diffuse.length >= 3) {
       if (s.binding.startsWith("PER_VERTEX")) {
         const rgb = averageRgb(s.diffuse, 3, matIdx ? matIdx[p] ?? corners : corners);
@@ -1406,11 +1774,54 @@ function faceSet1(b: Build, node: VNode, s: V1State): Geo {
         const a = i >= 0 && 2 * i + 1 < s.texcoords.length ? 2 * i : -1;
         pairs.push(a >= 0 ? s.texcoords[a] : 0, a >= 0 ? s.texcoords[a + 1] : 0);
       }
-      poly.uv = pairs;
+      poly.uv = s.clockwise ? reversePairs(pairs) : pairs;
     }
     polys.push(poly);
   });
   return { pts: s.coords, polys };
+}
+
+/**
+ * A VRML 1.0 IndexedLineSet: each polyline (coordIndex, -1 ends one) placed by the state's matrix. Its colour is the
+ * material's first colour when the binding is overall, else the colour its material index gives it (per vertex: the
+ * average of its vertices').
+ */
+function lineSet1(b: Build, node: VNode, s: V1State): void {
+  const count = s.coords.length / 3;
+  const matIdx = nums(node, "materialIndex").length ? splitAt(nums(node, "materialIndex")) : null;
+  const first: RGB | undefined = s.diffuse.length >= 3 ? [s.diffuse[0], s.diffuse[1], s.diffuse[2]] : undefined;
+  const overall = s.binding === "OVERALL" || s.binding === "DEFAULT";
+  splitAt(nums(node, "coordIndex")).forEach((corners, p) => {
+    if (corners.length < 2 || corners.some((v) => !(v >= 0 && v < count))) {
+      b.skip("bad line");
+      return;
+    }
+    let own = first;
+    if (s.diffuse.length >= 3 && !overall) {
+      if (s.binding.startsWith("PER_VERTEX")) own = averageRgb(s.diffuse, 3, matIdx ? matIdx[p] ?? corners : corners) ?? first;
+      else own = averageRgb(s.diffuse, 3, [matIdx ? matIdx[p]?.[0] ?? p : p]) ?? first;
+    }
+    const flat: number[] = [];
+    for (const v of corners) flat.push(...placed(s.m, s.coords, v));
+    b.line(flat, own);
+  });
+}
+
+/**
+ * A VRML 1.0 PointSet: the points from startIndex, numPoints of them (-1 for all), placed by the state's matrix. A
+ * material per vertex (PER_VERTEX bindings) colours each point, else the first colour does.
+ */
+function pointSet1(b: Build, node: VNode, s: V1State): void {
+  const count = s.coords.length / 3;
+  const start = Math.max(0, num1(node, "startIndex", 0));
+  const n = num1(node, "numPoints", -1);
+  const end = n < 0 ? count : Math.min(count, start + n);
+  const first: RGB | undefined = s.diffuse.length >= 3 ? [s.diffuse[0], s.diffuse[1], s.diffuse[2]] : undefined;
+  const perVertex = s.binding.startsWith("PER_VERTEX");
+  for (let i = start; i < end; i++) {
+    const own: RGB | undefined = perVertex && 3 * i + 2 < s.diffuse.length ? [s.diffuse[3 * i], s.diffuse[3 * i + 1], s.diffuse[3 * i + 2]] : first;
+    b.point(placed(s.m, s.coords, i), own);
+  }
 }
 
 /** The look a VRML 1.0 shape takes: the material's first colour when it is overall (or there is no face list), and its texture. */
@@ -1443,11 +1854,21 @@ function unitOfXml(root: XmlNode): number | null {
   return null;
 }
 
+/** A file read down to its top-level nodes: its version, its nodes, its millimetres per unit, its PROTOs and its reading's warnings. */
+interface Scene {
+  version: "v1" | "classic" | "xml";
+  top: VNode[];
+  mm: number;
+  early: string[];
+  protos: Map<string, ProtoDef>;
+}
+
 /**
- * A VRML or X3D file's meshes as parts: its scene walked through the transforms above each Shape. Throws an
- * Error saying why a file is refused: X3D binary, not VRML or X3D, damaged XML, or no meshes in it.
+ * A VRML or X3D file read to its nodes (gunzipped first). `fileDepth` counts the files a scene is inside (an Inline or an
+ * EXTERNPROTO's file is read one deeper). Throws an Error saying why a file is refused: X3D binary, not VRML or X3D, or damaged XML.
  */
-export function parseVrml(bytes: Uint8Array): MeshFile {
+function readScene(bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array> | undefined, fileDepth: number): Scene {
+  if (fileDepth > MAX_FILE_DEPTH) throw new Error(`it is nested more than ${MAX_FILE_DEPTH} files deep`);
   const data = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes;
   const head = new TextDecoder("latin1").decode(data.subarray(0, 64));
   if (head.includes("X3DB") || (data.subarray(0, 64).includes(0) && !/^\s*[#<]/.test(head))) throw new Error("X3D binary (.x3db) isn't read yet");
@@ -1470,6 +1891,7 @@ export function parseVrml(bytes: Uint8Array): MeshFile {
     } catch {
       throw new Error("it isn't an X3D XML file");
     }
+    if (root.name.toLowerCase() === "x3d" && root.name !== "X3D") throw new Error("its root is <x3d>, not <X3D>: X3D XML names are case-sensitive, so it is not read");
     if (root.name !== "X3D") throw new Error("it isn't an X3D XML file");
     mm = unitOfXml(root) ?? mm;
     const defs = new Map<string, VNode>();
@@ -1479,22 +1901,33 @@ export function parseVrml(bytes: Uint8Array): MeshFile {
       const n = nodeFromXml(c, defs, early);
       if (n) top.push(n);
     }
-  } else {
-    const reader = new ClassicReader(tokenize(text));
-    top = reader.scene();
-    early.push(...reader.warnings);
-    if (version === "classic" && reader.unitMm !== null) mm = reader.unitMm;
+    return { version, top, mm, early, protos: new Map() };
   }
+  const shared = newShared(files, fileDepth);
+  const reader = new ClassicReader(tokenize(text), shared);
+  top = reader.scene();
+  early.push(...reader.warnings);
+  if (version === "classic" && reader.unitMm !== null) mm = reader.unitMm;
+  return { version, top, mm, early, protos: shared.protos };
+}
 
-  const build = new Build(mm);
-  for (const w of early) build.warn(w);
-  if (version === "v1") {
+/**
+ * A VRML or X3D file's meshes, lines and points: its scene walked through the transforms above each Shape, with the
+ * files beside it (`files`, by base name in lower case) read for its Inlines, EXTERNPROTOs and textures. `name` is
+ * the scene's own file name, so that an Inline loop back to it is seen. Throws an Error saying why a file is refused:
+ * X3D binary, not VRML or X3D, damaged XML, or no meshes, lines or points in it.
+ */
+export function parseVrml(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>, name = ""): MeshFile {
+  const sc = readScene(bytes, files, 0);
+  const build = new Build(sc.mm, files, name);
+  for (const w of sc.early) build.warn(w);
+  if (sc.version === "v1") {
     const state: V1State = { m: I4(), coords: [], diffuse: [], binding: "DEFAULT", texcoords: [] };
-    for (const n of top) walk1(build, n, state, 0);
+    for (const n of sc.top) walk1(build, n, state, 0);
   } else {
-    for (const n of top) walk(build, n, I4(), "Shape", 0);
+    for (const n of sc.top) walk(build, n, I4(), "Shape", 0);
   }
   const file = build.finish();
-  if (file.parts.length === 0) throw new Error("no meshes in this VRML or X3D file");
+  if (file.parts.length === 0 && !file.tree) throw new Error("no meshes, lines or points in this VRML or X3D file");
   return file;
 }
