@@ -1450,6 +1450,26 @@ function viewportKey(pairs: readonly { code: number; value: string }[], codes: r
 }
 
 /** The entities of one DXF type in a DXF text, as their group codes (each pair is a code line then a value line). */
+/** The group codes of a SECTIONOBJECT's fields (its state, flags, name, direction, heights, colour, vertices and settings handle). */
+const SECTION_CODES = new Set([90, 91, 1, 10, 20, 30, 40, 41, 70, 62, 420, 92, 11, 21, 31, 93, 12, 22, 32, 360]);
+
+/**
+ * A SECTIONOBJECT's fields in the order the pairs give them, up to its settings handle (360): numbers to six decimals,
+ * its name and its handle as text. The entity's own groups (its colour, after the handle) are left out.
+ */
+function sectionKey(pairs: readonly { code: number; value: string }[]): string {
+  const end = pairs.findIndex((p) => p.code === 360);
+  return pairs
+    .slice(0, end < 0 ? undefined : end + 1)
+    .filter((p) => SECTION_CODES.has(p.code))
+    .map((p) => {
+      const n = Number(p.value);
+      const shown = p.code === 1 || p.code === 360 || !Number.isFinite(n) ? p.value : n.toFixed(6);
+      return `${p.code}=${shown}`;
+    })
+    .join(" ");
+}
+
 function entityPairsOf(text: string, type: string): { code: number; value: string }[][] {
   const lines = text.split(/\r?\n/);
   const pairs: { code: number; value: string }[] = [];
@@ -1557,6 +1577,7 @@ const EXTRA_CLASSES = [
   { number: 501, dxf: "IMAGE", entity: true },
   { number: 502, dxf: "IMAGEDEF", entity: false },
   { number: 503, dxf: "SUN", entity: false },
+  { number: 504, dxf: "SECTIONOBJECT", entity: true },
 ];
 
 /** A GROUP object: its description, unnamed and selectable flags, and its members (handles), named by a dictionary elsewhere. */
@@ -1646,6 +1667,24 @@ function lightObj(v: number, handle: number, p: Place, name: string, index: numb
     d.bd(0.5); // intensity
     d.bd3(...at);
     d.bd3(...target);
+  });
+}
+
+/** A SECTIONOBJECT (a class entity), laid out as LiveSection1.dwg's is: state, flags, name, vertical direction, top and bottom heights, transparency, colour (a BS index before R2004), boundary vertices (a count, then a 3BD each), back-line count, and its settings handle in the handle stream. */
+function sectionObj(v: number, handle: number, p: Place, name: string, boundary: [number, number, number][], settings: number): Obj {
+  return entity(v, handle, 504, p, (d, h) => {
+    d.bs(1); // state
+    d.bl(5); // flags
+    d.tv(name);
+    d.bd3(0, 0, 1);
+    d.bd(5); // top height
+    d.bd(15); // bottom height
+    d.bl(70); // indicator transparency
+    d.bs(9); // indicator colour (an index before R2004)
+    d.bl(boundary.length);
+    for (const [x, y, z] of boundary) d.bd3(x, y, z);
+    d.bl(0); // back-line vertices
+    h.handle(settings, 5);
   });
 }
 
@@ -1834,6 +1873,7 @@ function sunObj(v: number, handle: number): Obj {
         imageObj(v, 0x71, model, 0x70),
         lightObj(v, 0x73, model, "Key", 3, [1, 2, 3], [0, 0, 0]),
         sunObj(v, 0x74),
+        sectionObj(v, 0x75, model, "Section Plane (1)", [[14.5, 6.25, 0], [23.5, 22.75, 0]], 0x22a),
   ];
   const extras = parseDwg(r2000(extraObjects(), classesSection(EXTRA_CLASSES)));
   const group = extras.groups?.[0];
@@ -1867,6 +1907,17 @@ function sunObj(v: number, handle: number): Obj {
   // the picture is drawn when its file is given with the drawing (by its base name, as DXF's are), and is not drawn otherwise
   const picture = [...(parseDwg(r2000(extraObjects(), classesSection(EXTRA_CLASSES)), new Map(), new Map([["PIC.PNG", new Uint8Array([137, 80, 78, 71])]])).entities)].find((e) => e.type === "IMAGE");
   check(picture?.shape.kind === "picture" && picture.shape.file === "pic.png", `an IMAGE whose file is given with the drawing is drawn as that picture (${picture?.shape.kind})`);
+  // a live section comes in as its boundary's line on class Section, and its fields are kept as the DXF groups give them
+  const section = extras.sectionObjects?.[0];
+  check(
+    extras.sectionObjects?.length === 1 && sectionKey(section ?? []) === "90=1.000000 91=5.000000 1=Section Plane (1) 10=0.000000 20=0.000000 30=1.000000 40=5.000000 41=15.000000 70=70.000000 62=9.000000 92=2.000000 11=14.500000 21=6.250000 31=0.000000 11=23.500000 21=22.750000 31=0.000000 93=0.000000 360=22A",
+    `a SECTIONOBJECT's fields come in as DXF gives them (${sectionKey(section ?? [])})`,
+  );
+  const sectionEntity = extras.entities.find((e) => e.type === "SECTIONOBJECT");
+  check(
+    sectionEntity?.layer === "Section" && sectionEntity.shape.kind === "polyline" && sectionEntity.shape.points.length === 2 && near(sectionEntity.shape.points[1].x, 23.5),
+    `a SECTIONOBJECT is drawn as its boundary's line on class Section (${sectionEntity?.layer}, ${sectionEntity?.shape.kind})`,
+  );
   const plain = parseDwg(r2000([layer(v, 0x10, "Walls"), block(v, 0x1f, "*Model_Space", { x: 0, y: 0 }), line(v, 0x40, model, { x: 0, y: 0 }, { x: 10, y: 0 })], classesSection(EXTRA_CLASSES)));
   check(plain.groups?.length === 0 && plain.lights?.length === 0, "a drawing with no GROUP, LIGHT or SUN has none");
 }
@@ -2758,6 +2809,14 @@ if (samples) {
       const dimsDwg = (d.dimensions ?? []).map((pairs) => `${viewportKey(pairs, DIMENSION_CODES)}|${pairs.find((q) => q.code === 1)?.value ?? ""}`).sort();
       const dimsDxf = entityPairsOf(source, "DIMENSION").map((pairs) => `${viewportKey(pairs, DIMENSION_CODES)}|${pairs.find((q) => q.code === 1)?.value ?? ""}`).sort();
       if (dimsDwg.join("\n") !== dimsDxf.join("\n")) differences.push(`dimensions ${dimsDwg.length} vs ${dimsDxf.length}, DWG only: ${dimsDwg.filter((k) => !dimsDxf.includes(k)).slice(0, 2).join(" ; ") || "-"}, DXF only: ${dimsDxf.filter((k) => !dimsDwg.includes(k)).slice(0, 2).join(" ; ") || "-"}`);
+      // the SECTIONOBJECTs (live sections): each one's state, flags, name, direction, heights, transparency, colour,
+      // boundary, back-line and settings handle, in the order the twin gives them, value by value
+      const sectionsDwg = (d.sectionObjects ?? []).map(sectionKey);
+      const sectionsDxf = entityPairsOf(source, "SECTIONOBJECT").map(sectionKey);
+      if (sectionsDwg.length > 0 || sectionsDxf.length > 0) {
+        const same = sectionsDwg.join("\n") === sectionsDxf.join("\n");
+        check(same, `${name}: its ${sectionsDxf.length} SECTIONOBJECT(s) read as the twin's fields, value by value${same ? "" : ` (DWG ${sectionsDwg.join(" ; ")} vs twin ${sectionsDxf.join(" ; ")})`}`);
+      }
       // the 3D meshes: the same count, faces and extents by type; these always fail the check
       const meshDifferences: string[] = [];
       const ma = meshesOf(d);

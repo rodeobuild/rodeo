@@ -1331,15 +1331,25 @@ check(dxfFontFamily("Arial Unicode MS") === "Arial Unicode MS" && dxfFontFamily(
 {
   const dwgRoot = process.env.DWG_SAMPLES;
   const dxfRoot = process.env.DXF_SAMPLES;
-  // the DWG reader does not keep these: AcadStringInfo on TEXT A02 of gh109_1 (the DWG's EED is empty there, see dwg.md),
-  // and SECTIONOBJECT 228 of LiveSection1 is an entity the DWG reader does not draw (noted, not failed)
+  // the DXF has what the DWG does not: AcadStringInfo on TEXT A02 of gh109_1 (the DWG's EED is empty there and its APPID
+  // table never registers the application, see dwg.md)
   const knownGaps = new Set(["AC1027/gh109_1.dwg|A02|AcadStringInfo"]);
   if (dwgRoot && dxfRoot) {
     const walk = (dir: string): string[] => readdirSync(dir).sort().flatMap((n) => {
       const p = join(dir, n);
       return statSync(p).isDirectory() ? walk(p) : /\.dwg$/i.test(n) ? [p] : [];
     });
-    const same = (a: readonly XDataPair[], b: readonly XDataPair[]): boolean => JSON.stringify(a) === JSON.stringify(b);
+    // a real (codes 1010 to 1059) is written to the DXF in 16 significant digits, which does not always give back the
+    // DWG's double (LiveSection1's ThicknessDepth differs in its last bit), so reals agree within 1e-14 of their size
+    const sameValue = (x: XDataPair, y: XDataPair): boolean => {
+      if (x.code !== y.code) return false;
+      if (x.value === y.value) return true;
+      if (x.code < 1010 || x.code > 1059) return false;
+      const a = Number(x.value);
+      const b = Number(y.value);
+      return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-14 * Math.max(1, Math.abs(a), Math.abs(b));
+    };
+    const same = (a: readonly XDataPair[], b: readonly XDataPair[]): boolean => a.length === b.length && a.every((p, k) => sameValue(p, b[k]));
     let twins = 0;
     let entities = 0;
     let identical = 0;
@@ -1397,7 +1407,7 @@ check(dxfFontFamily("Arial Unicode MS") === "Arial Unicode MS" && dxfFontFamily(
           }
         }
         for (const app of Object.keys(dw)) if (!(app in dx) || dw[app].length > dx[app].length) extra = true;
-        if (ok && JSON.stringify(dw) === JSON.stringify(dx)) identical++;
+        if (ok && Object.keys(dw).length === Object.keys(dx).length && Object.keys(dx).every((app) => app in dw && same(dw[app], dx[app]))) identical++;
         else if (ok && extra) dwgMore++;
       }
       // one row per file: the entities with XDATA on both sides, and how they agree

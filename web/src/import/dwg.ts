@@ -122,6 +122,8 @@ export interface DwgDrawing extends DxfDrawing {
   readonly ucs?: readonly DwgUcs[];
   /** the VPORT table's viewport settings, in file order ("*Active" is the one on screen) */
   readonly vports?: readonly DwgVport[];
+  /** every SECTIONOBJECT (a live section), as the DXF groups it gives: its state, heights, colour, boundary and settings handle */
+  readonly sectionObjects?: readonly (readonly Pair[])[];
 }
 
 /** A UCS table entry: a named user coordinate system, its origin, its X and Y axes, and its elevation. */
@@ -2491,6 +2493,7 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
       if (className === "WIPEOUT") return wipeoutEntity(c);
       if (className === "IMAGE") return imageEntity(c);
       if (className === "LIGHT") return lightEntity(c);
+      if (className === "SECTIONOBJECT") return sectionObjectEntity(c);
       return { type: name || "UNKNOWN", pairs: [] };
   }
 }
@@ -2936,6 +2939,52 @@ function lightEntity(c: Ctx): Body {
   const at = m.bd3();
   const target = m.bd3();
   return { type: "LIGHT", pairs: [pair(1, name), pair(70, type), pair(290, on), ...colourPairs(colour), pair(40, intensity), ...at3(10, at), ...at3(11, target)] };
+}
+
+/**
+ * A SECTIONOBJECT (a live section, a class entity from AutoCAD 2018): its state (BS, DXF 90), flags (BL, 91), name
+ * (text, in the string stream), vertical direction (3BD, 10), top and bottom heights (BD, 40 and 41), indicator
+ * transparency (BL, 70), indicator colour (a CMC, read by cmcColor, DXF 62), its boundary vertices (a BL count, DXF 92,
+ * then a 3BD each, 11), its back-line vertices (a BL count, DXF 93, then a 3BD each, 12) and its settings handle (DXF
+ * 360, the first handle after the entity's own). The order is the one the DXF twin gives, checked on LiveSection1.dwg.
+ * The back-line vertices are not seen in any file read so far (their count is 0), so their layout is the boundary's.
+ */
+function sectionObjectEntity(c: Ctx): Body {
+  const m = c.m;
+  const state = m.bs();
+  const flags = m.bl();
+  const name = text(c);
+  const direction = m.bd3();
+  const top = m.bd();
+  const bottom = m.bd();
+  const transparency = m.bl();
+  const colour = cmcColor(c);
+  // each vertex is at least six bits (three BD flags), so a damaged count is caught before the loop
+  const count = m.bl();
+  m.room(count * 6);
+  const boundary: { x: number; y: number; z: number }[] = [];
+  for (let k = 0; k < count; k++) boundary.push(m.bd3());
+  const back = m.bl();
+  m.room(back * 6);
+  const backLine: { x: number; y: number; z: number }[] = [];
+  for (let k = 0; k < back; k++) backLine.push(m.bd3());
+  const settings = c.h.handle(c.handle);
+  const pairs: Pair[] = [
+    pair(90, state),
+    pair(91, flags),
+    pair(1, name),
+    ...at3(10, direction),
+    pair(40, top),
+    pair(41, bottom),
+    pair(70, transparency),
+    colour.rgb !== null ? pair(420, colour.rgb) : pair(62, colour.index),
+    pair(92, boundary.length),
+    ...boundary.flatMap((p) => at3(11, p)),
+    pair(93, backLine.length),
+    ...backLine.flatMap((p) => at3(12, p)),
+    pair(360, settings.toString(16).toUpperCase()),
+  ];
+  return { type: "SECTIONOBJECT", pairs };
 }
 
 /** A colour (from cmcColor) as DXF's 421 (true colour) or 63 (index colour) group. */
@@ -3660,7 +3709,8 @@ function assemble(db: Db, header: Header, release: string, sources: ReadonlyMap<
   const dimensions = db.recs.filter((r) => r.type === "DIMENSION" && r.pairs.some((p) => p.code === 10)).map((r) => r.pairs);
   const ucs = [...db.ucs.values()];
   const vports = [...db.vports.values()];
-  return { ...drawing, skipped, release, space, unreadable: db.unreadable, viewports, dimensions, ucs, vports };
+  const sectionObjects = db.recs.filter((r) => r.type === "SECTIONOBJECT").map((r) => r.pairs);
+  return { ...drawing, skipped, release, space, unreadable: db.unreadable, viewports, dimensions, ucs, vports, sectionObjects };
 }
 
 // ---- ACIS data of solids, regions and bodies ---------------------------------------
