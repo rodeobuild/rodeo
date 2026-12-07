@@ -23,6 +23,8 @@ export interface IgesEntity {
   readonly colour: number;
   /** the 8-character status field of the first directory line */
   readonly status: string;
+  /** the directory's transformation matrix pointer (field 7): a 124 entity placing this one, 0 for none */
+  readonly transform: number;
   /** the parameter values after the entity type, which is the first parameter */
   readonly params: readonly IgesParam[];
 }
@@ -150,6 +152,7 @@ export function readIgesText(text: string): IgesFile {
       level: Number(field(a, 4)) || 0,
       colour: Number(field(b, 2)) || 0,
       status: a.slice(64, 72),
+      transform: Number(field(a, 6)) || 0,
       params: values.slice(1),
     });
   }
@@ -538,35 +541,44 @@ export interface IgesNote {
   readonly height: number;
   /** the character width, in the file's own units */
   readonly width: number;
-  /** the fifth parameter of each string: 1.5708 (a right angle) in every public file checked; read as the text's angle, unverified */
+  /** the fifth parameter of each string: 1.5708 (a right angle) in every public file checked; its meaning is not settled (the slant, the spec's order is not checked), so it is kept, not drawn */
   readonly angle: number;
+  /** the sixth parameter of each string, the rotation in radians (0 in every public file checked); the text is turned by it */
+  readonly rotation: number;
   readonly text: string;
 }
 
 /**
  * The general notes of a file (212). Each note holds NN strings, each as a block of twelve values and its text:
- * the character count, width, height, font, an angle, three zeros, the origin (x, y, z) and the text. Form 0 has
- * one string; form 6 (checked on forIGES's f408x) has more. The origin is the block's ninth to eleventh value.
+ * the character count, width, height, font, an angle, the rotation, a mirror flag and zeros, the origin (x, y, z)
+ * and the text. Form 0 has one string; form 6 (checked on forIGES's f408x) has more. The origin is the block's ninth
+ * to eleventh value. The field order past the height is read from the public files, not from the spec's text here.
  */
 export function notesOf(f: IgesFile): IgesNote[] {
   const out: IgesNote[] = [];
-  for (const e of f.entities.values()) {
-    if (e.type !== 212) continue;
-    const strings = Math.max(1, num(e.params[0]));
-    for (let i = 0; i < strings; i++) {
-      const s = 1 + 12 * i;
-      const text = str(e.params[s + 11]);
-      if (text === "" && num(e.params[s]) === 0) continue;
-      out.push({
-        pointer: e.pointer,
-        level: e.level,
-        at: [num(e.params[s + 8]), num(e.params[s + 9]), num(e.params[s + 10])],
-        height: num(e.params[s + 2]),
-        width: num(e.params[s + 1]),
-        angle: num(e.params[s + 4]),
-        text,
-      });
-    }
+  for (const e of f.entities.values()) out.push(...notesOfEntity(e));
+  return out;
+}
+
+/** One note entity's strings (212), as `notesOf` gives them: a note with no text and no width is left out. */
+export function notesOfEntity(e: IgesEntity): IgesNote[] {
+  const out: IgesNote[] = [];
+  if (e.type !== 212) return out;
+  const strings = Math.max(1, num(e.params[0]));
+  for (let i = 0; i < strings; i++) {
+    const s = 1 + 12 * i;
+    const text = str(e.params[s + 11]);
+    if (text === "" && num(e.params[s]) === 0) continue;
+    out.push({
+      pointer: e.pointer,
+      level: e.level,
+      at: [num(e.params[s + 8]), num(e.params[s + 9]), num(e.params[s + 10])],
+      height: num(e.params[s + 2]),
+      width: num(e.params[s + 1]),
+      angle: num(e.params[s + 4]),
+      rotation: num(e.params[s + 5]),
+      text,
+    });
   }
   return out;
 }

@@ -263,7 +263,9 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - **File › Open** takes them too, as a drop does: into a new drawing when none is open.
 - A big STEP file, a whole building's of a gigabyte or more included, is read in batches of its solids, each by a fresh OpenCascade, with the card saying which part of the file it is on. OpenCascade's memory stops at 2 GB and runs out past about 25 MB of STEP at once, so each batch is kept to about 12 MB.
 
-**Limits:** a file with no shapes in it (wires only) is refused with that said. An IGES file is read whole, so one far past 25 MB can come in with shapes missing. OpenCascade reads some IGES files at the wrong unit; Rodeo puts them back to their own size by measuring the file's lines, points, arcs, ellipses and curves, so a file of untrimmed surfaces of revolution alone can still come in at the wrong size.
+An IGES file's own curves, points and notes come in as 3D polygons, loci and texts, each on a class for its level, beside its shapes; a file of curves alone opens with them.
+
+**Limits:** a STEP file with no shapes in it (wires only) is refused with that said. An IGES file is read whole, so one far past 25 MB can come in with shapes missing. OpenCascade reads some IGES files at the wrong unit; Rodeo puts them back to their own size by measuring the file's lines, points, arcs, ellipses and curves, so a file of untrimmed surfaces of revolution alone can still come in at the wrong size.
 
 ### SolidWorks, Inventor, FreeCAD, Fusion 360, NX and Creo parts
 

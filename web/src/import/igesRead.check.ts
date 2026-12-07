@@ -153,6 +153,7 @@ const corners = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((i) => key([i & 1 ? 1000 : 
     level: 0,
     colour: 0,
     status: "00000000",
+    transform: 0,
     params: [2, 2, 1, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, r2, 1, 1000, 0, 0, 1000, 1000, 0, 0, 1000, 0, 0, 1, 0, 0, 1],
   };
   const pts = curveSamples(q, 16) ?? [];

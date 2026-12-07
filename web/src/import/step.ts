@@ -19,6 +19,7 @@
 import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "./occt.ts";
 import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
+import { textShapesOf, wireOfBytes, type IgesWire } from "./igesWire.ts";
 import { srgbEncode, styledColours } from "./stepColours.ts";
 import { splitStepBytes } from "./stepSplit.ts";
 import { boxOfPositions, layerOfMesh, layersOfStep, type StepLayers } from "./stepLayers.ts";
@@ -107,12 +108,52 @@ export function schemaNote(text: Uint8Array): string | null {
 export async function readIges(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
   let corrected: UnitCorrection | null = null;
   const levels = levelsOfIges(bytes);
-  const file = await readShapes("IGES", [bytes], (occt, b, p) => unitScaled(occt.ReadIgesFile(b, p), b, (c) => (corrected = c)), load, options.progress, levels);
+  // the file's own curves, points and notes, which occt does not mesh (igesWire.ts): beside its shapes, or alone when occt reads none
+  const wire = wireOfBytes(bytes);
+  const hasWire = wire !== null && wire.lines.length + wire.points.length + wire.texts.length > 0;
+  let file: MeshFile;
+  try {
+    file = await readShapes("IGES", [bytes], (occt, b, p) => unitScaled(occt.ReadIgesFile(b, p), b, (c) => (corrected = c)), load, options.progress, levels);
+  } catch (e) {
+    if (!hasWire) throw e;
+    return withWire({ parts: [], skipped: {}, frame: { mm: 1, yUp: false }, tree: { symbols: [], top: { parts: [], groups: [], instances: [] } } }, wire, true);
+  }
+  if (hasWire) file = withWire(file, wire, false);
   const c = corrected as UnitCorrection | null;
   if (c?.applied == null) return file;
   // the import says when Rodeo set the size right, so a model that still looks wrong can be reported
   const note = `scaled by ${+c.factor.toPrecision(4)}: OpenCascade read the file in ${unitWord(c.applied)}, its header says ${unitWord(c.applied * c.factor)}`;
   return { ...file, warnings: [...(file.warnings ?? []), note] };
+}
+
+/**
+ * An IGES file's tree with its wireframe added on its top (lines, points and notes, in millimetres as the tree is), and
+ * what the wireframe left out counted. The curves of surfaces' boundaries and physically dependent entities are drawn
+ * through the shapes occt reads, so they count as left out only when `alone` (occt read no shapes).
+ */
+function withWire(file: MeshFile, wire: IgesWire, alone: boolean): MeshFile {
+  const tree = file.tree;
+  if (!tree) return file;
+  const top = tree.top;
+  const shapes = textShapesOf(wire);
+  const skipped = { ...file.skipped };
+  for (const [why, n] of Object.entries(wire.skipped)) {
+    if (!alone && /^(surface boundary|physically dependent) /.test(why)) continue;
+    skipped[why] = (skipped[why] ?? 0) + n;
+  }
+  return {
+    ...file,
+    skipped,
+    tree: {
+      ...tree,
+      top: {
+        ...top,
+        ...(wire.lines.length ? { lines: [...(top.lines ?? []), ...wire.lines.map((l) => ({ points: l.points, closed: l.closed, ...(l.tag ? { tag: l.tag } : {}) }))] } : {}),
+        ...(wire.points.length ? { points: [...(top.points ?? []), ...wire.points.map((q) => ({ at: [...q.at], ...(q.tag ? { tag: q.tag } : {}) }))] } : {}),
+        ...(shapes.length ? { shapes: [...(top.shapes ?? []), ...shapes.map((sh) => ({ shape: sh.shape, ...(sh.tag ? { tag: sh.tag } : {}) }))] } : {}),
+      },
+    },
+  };
 }
 
 /** An IGES file's levels: its solids and trimmed surfaces with their levels, the unit in millimetres, and the level names. */

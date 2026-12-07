@@ -78,6 +78,7 @@ export const RELEASES: readonly Release[] = [
 - SVG files show only what lies inside a symbol's or a nested drawing's frame, read sizes in em and ex from their text size, style rules by attribute, paint-order and transform-origin; Export SVG writes a picture used several times once; and Convert Files keeps the PNG and JPEG pictures of SVG, DXF and DWG files.
 - glTF files bring their lines and points, vertex colours as face colours, older specular-glossiness materials' colours and pictures, and each part's node extras and material values in Object Info.
 - VRML and X3D files bring their line and point sets, prototypes, textures and Inline scenes (pick or drop the files with the scene), and VRML 1.0 scenes keep their clockwise faces the right way out.
+- IGES files bring their own lines, arcs, splines, points and notes beside their solids, each on a class for its level, and a file of curves alone opens, where before it was refused.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.

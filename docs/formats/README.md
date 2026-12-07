@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3694 parts: 344 ✅, 2289 🟡, 289 🟠, 772 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3695 parts: 352 ✅, 2295 🟡, 282 🟠, 766 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -83,7 +83,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 89 | 0 | 74 | 3 | 12 | 0% | 83% | 2026-12-07 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 84 | 0 | 73 | 2 | 9 | 0% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 55 | 12 | 32 | 0 | 11 | 22% | 80% | 2026-12-07 | A public SYLK file with bold cells (Excel or LibreOffice) to confirm the `S` `D` reading and the alignment le… |
-| [IGES (.igs, .iges)](iges.md) | 53 | 0 | 33 | 10 | 10 | 0% | 62% | 2026-12-07 | Wire the reader into the import (planner, in `step.ts` and `meshImport.ts`, see the report's diff): a file of… |
+| [IGES (.igs, .iges)](iges.md) | 53 | 0 | 33 | 10 | 10 | 0% | 62% | 2026-12-07 | Check a file with both surfaces and free curves (a curve that is neither a boundary nor physically dependent)… |
 | [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |
 | [GDTF (.gdtf)](gdtf.md) | 44 | 6 | 17 | 6 | 15 | 14% | 52% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
 | [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |
@@ -126,7 +126,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [ESRI Shapefile (.shp, .shx, .dbf, .prj)](shp.md) | 52 | 13 | 34 | 0 | 5 | 25% | 90% | 2026-12-07 | Find public samples for the lines still unchecked against a real file: a PolyLineZ, a MultiPointM, a `.dbt` m… |
-| [LAS and LAZ (.las, .laz)](las.md) | 45 | 19 | 7 | 12 | 7 | 42% | 58% | 2026-12-06 | Read the declared bounds (bytes 179 to 226) and compare them with the points, warning when they differ by mor… |
+| [LAS and LAZ (.las, .laz)](las.md) | 46 | 27 | 13 | 5 | 1 | 59% | 87% | 2026-12-07 | Apply the diff in the report to `web/src/app/meshImport.ts` (case `las`: `readLasFile`) and `web/src/convert/… |
 | [CityGML (.gml)](citygml.md) | 38 | 1 | 24 | 6 | 7 | 3% | 66% | 2026-12-06 | Cut each opening out of its wall polygon (a hole in the wall) so a window and its wall share no area (lines `… |
 | [E57 (.e57)](e57.md) | 30 | 21 | 4 | 5 | 0 | 70% | 83% | 2026-12-06 | Read `cartesianBounds` and skip scans or packets outside a requested window before decoding (line `cartesianB… |
 | [KML (.kml, .kmz)](kml.md) | 30 | 7 | 16 | 6 | 1 | 23% | 77% | 2026-12-06 | Write `innerBoundaryIs` for faces with holes, instead of splitting them into triangles. Moves the holes line'… |
