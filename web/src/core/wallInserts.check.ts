@@ -5,12 +5,19 @@
 // same. Nothing is read from a drawing. Run from web/:
 //   npx tsx src/core/wallInserts.check.ts
 
+import { readFileSync } from "node:fs";
 import { blankDrawing } from "./blank.ts";
 import { outward } from "./csg.ts";
+import { u16 } from "./bytes.ts";
 import { openVwx } from "./index.ts";
+import { guidOf } from "./model.ts";
 import { objectTriangles } from "./model3d.ts";
+import { fallbackBreakSizes, readWallBreaks, solveBreakSizes, wallComponentCount } from "./wallBreaks.ts";
 import type { EditSession, PluginFieldSpec } from "./types.ts";
 import { solidVolume } from "./wallCut3d.ts";
+import { fileYear } from "./yearExport.ts";
+import type { Model } from "./model.ts";
+import type { Rec } from "./records.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -182,6 +189,55 @@ console.log("the file reopens the same");
   check(!!place && place.wall === w1 && near(place.along, 3000) && place.reversed, "the door is in its wall, facing as set");
   check(near(measure(t, w1).volume, WHOLE - DOOR_V, 1) && near(measure(t, w1).area, (L - 900) * T), "the wall has its hole in plan and 3D");
   check(!!place?.hole && near(place.hole.a0, 2550) && near(place.hole.a1, 3450), "and the hole reads back");
+}
+
+
+// the public 2023 drawings (ROSETTA_DIR): a door set into a wall that holds symbol breaks adds its break, which then
+// walks; a wall with no symbol break to copy gets none (no block of its own is built, see symbolBlockFromHead)
+const rosetta = process.env.ROSETTA_DIR;
+if (rosetta) {
+  console.log("a door into a 2023 wall of the corpus");
+  const CASE = `${rosetta}/files/building.wall.with_door_window/building.wall.with_door_window.v2023.vwx`;
+  const CASE_BARE = `${rosetta}/files/building.wall.straight/building.wall.straight.v2023.vwx`;
+  const WALL_FIELDS: PluginFieldSpec[] = [
+    { name: "DoorWidth", type: 7, value: 30 },
+    { name: "DoorHeight", type: 7, value: 21 },
+  ];
+  const recsOf = (sess: EditSession): Rec[] => (sess.doc as unknown as Model).recs;
+  /** the wall's list under the sizes the drawing gets (the year's table, as the session gives them) */
+  const listOf = (sess: EditSession, id: string) => {
+    const r = recsOf(sess).find((x) => x.type === 68 && guidOf(x) === id)!;
+    const walls = recsOf(sess).filter((x) => x.type === 68).map((x) => ({ data: x.data, components69: x.children.find((c) => c.type === 69)?.data.length ?? null }));
+    const sizes = solveBreakSizes(walls) ?? fallbackBreakSizes(fileYear(sess.doc.header), walls);
+    const n = wallComponentCount(r.children.find((c) => c.type === 69)?.data.length ?? null, sizes ?? { comp69Base: 0, comp69Stride: 0 });
+    return { data: r.data, list: sizes && n !== null ? readWallBreaks(r.data, n, sizes) : null };
+  };
+  {
+    const sess = openVwx(new Uint8Array(readFileSync(CASE)), "with_door_window.vwx");
+    const wall = recsOf(sess).find((x) => x.type === 68)!;
+    const id = guidOf(wall);
+    const before = listOf(sess, id);
+    check(!!before.list && before.list.breaks.length === 4, `the 2023 wall's list reads, 4 breaks (${before.list?.breaks.length})`);
+    const door = sess.addWallInsert(id, "Door", WALL_FIELDS, { DoorWidth: 30 }, { x: 100, y: 50 }, { x0: -15, x1: 15, z0: 0, z1: 21 });
+    const after = listOf(sess, id);
+    const doorRec = recsOf(sess).find((x) => guidOf(x) === door)!;
+    const ref = u16(doorRec.data, 0x1a);
+    check(!!after.list && after.list.breaks.length === 5, `a door set into it adds one break, and the list walks (${after.list?.breaks.length} breaks)`);
+    check(!!after.list && after.list.breaks.some((b) => b.kind === 1 && b.ref === ref), "the new break names the door's ref");
+    const again = openVwx(sess.doc.toBytes(), "again.vwx");
+    const back = listOf(again, id);
+    check(!!back.list && back.list.breaks.length === 5, "the file reopens with the five breaks, walking");
+  }
+  {
+    const sess = openVwx(new Uint8Array(readFileSync(CASE_BARE)), "straight.vwx");
+    const wall = recsOf(sess).find((x) => x.type === 68)!;
+    const id = guidOf(wall);
+    const before = listOf(sess, id);
+    check(!!before.list && before.list.breaks.length === 2, "the bare 2023 wall's list reads, 2 caps");
+    sess.addWallInsert(id, "Door", WALL_FIELDS, { DoorWidth: 30 }, { x: 100, y: 50 }, { x0: -15, x1: 15, z0: 0, z1: 21 });
+    const after = listOf(sess, id);
+    check(!!after.list && after.list.breaks.length === 2, "a door into a wall with no symbol break to copy adds none (the list still walks, 2 caps)");
+  }
 }
 
 console.log(failures ? `${failures} failed` : "all ok");

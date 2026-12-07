@@ -26,6 +26,11 @@ export interface WallBreakSizes {
   /** a wall's type-69 child (its components) is comp69Base + comp69Stride × components bytes long */
   comp69Base: number;
   comp69Stride: number;
+  /**
+   * Set on the sizes a year's table gives (YEAR_BREAK_SIZES): the symbol size is known for one component
+   * only, so a symbol break is sized for a wall of one component and no other (a wall of more fails to read).
+   */
+  oneComponentSymbols?: boolean;
 }
 
 export interface WallBreak {
@@ -67,8 +72,10 @@ function blockSize(d: Uint8Array, dv: DataView, at: number, components: number, 
   if (kind === 4) base = sizes.cap;
   else if (kind === 2) base = sizes.half;
   else if (kind === 3) base = sizes.peak;
-  else if (kind === 1) base = sizes.symbolBase + sizes.symbolPer * components;
-  else return -1;
+  else if (kind === 1) {
+    if (sizes.oneComponentSymbols && components !== 1) return -1;
+    base = sizes.symbolBase + sizes.symbolPer * components;
+  } else return -1;
   const size = base + 4 + dv.getUint32(at + 20, true);
   return size > 0 && at + size <= d.length ? size : -1;
 }
@@ -227,6 +234,37 @@ export function solveBreakSizes(walls: readonly { data: Uint8Array; components69
     if (Number.isNaN(partial.peak)) partial.peak = mode(votesP) ?? NaN;
   }
   return partial;
+}
+
+/**
+ * The break sizes each year's drawings were measured with, for a drawing whose own walls can't settle them: their
+ * component counts give one type-69 length (or none), so solveBreakSizes has no second length to find the stride
+ * from. Only what the rosetta corpus proves is here (vwx-objects.md, Walls, 2026-12-07): the 2023 walls' caps (607
+ * bytes, u32 at +20 0), a one-component symbol (699 bytes with a u32 of 1, so base 694), the type-69 lengths 376 and
+ * 670 (82 + 294 a component); the 2027 walls' caps (611), a one-component symbol (731 bytes with a u32 of 28, so base
+ * 699), a half (603 bytes, the one half seen) and the type-69 lengths 380 and 676 (84 + 296 a component). A symbol's
+ * size for two or more components is not measured, so these entries are for one component only. The other years
+ * (2022, 2024 to 2026) hold no wall in the corpus, so they have no entry; no peak has been seen in any year.
+ */
+export const YEAR_BREAK_SIZES: Readonly<Record<number, WallBreakSizes>> = {
+  2023: { cap: 603, half: NaN, peak: NaN, symbolBase: 694, symbolPer: 0, comp69Base: 82, comp69Stride: 294, oneComponentSymbols: true },
+  2027: { cap: 607, half: 599, peak: NaN, symbolBase: 699, symbolPer: 0, comp69Base: 84, comp69Stride: 296, oneComponentSymbols: true },
+};
+
+/**
+ * The year's table (YEAR_BREAK_SIZES) for a drawing of `year` when every wall of the drawing reads its break list exactly
+ * under it, with the component counts it gives; null otherwise, including for a year with no entry. Never used to
+ * write on its own: the caller takes it only where solveBreakSizes gives nothing, and a wall that doesn't walk under it
+ * (a Rodeo-made wall with no list, a half in a year that has none seen) keeps the whole drawing's breaks as they are.
+ */
+export function fallbackBreakSizes(year: number | null, walls: readonly { data: Uint8Array; components69: number | null }[]): WallBreakSizes | null {
+  const known = year === null ? undefined : YEAR_BREAK_SIZES[year];
+  if (!known || !walls.length) return null;
+  for (const w of walls) {
+    const n = wallComponentCount(w.components69, known);
+    if (n === null || readWallBreaks(w.data, n, known) === null) return null;
+  }
+  return known;
 }
 
 /**

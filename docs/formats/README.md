@@ -44,13 +44,13 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-79 pages, 4368 parts: 663 ✅, 2627 🟡, 388 🟠, 690 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+79 pages, 4368 parts: 663 ✅, 2628 🟡, 388 🟠, 689 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [Vectorworks objects (.vwx)](vwx-objects.md) | 255 | 2 | 218 | 21 | 14 | 1% | 86% | 2026-12-07 | Single-wall drawings read no break list (`solveBreakSizes` needs two type-69 lengths). A fix would take the s… |
+| [Vectorworks objects (.vwx)](vwx-objects.md) | 255 | 2 | 219 | 21 | 13 | 1% | 87% | 2026-12-07 | A two-component symbol and a peak, in any year: no file in the corpus has either. A two-component symbol give… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 177 | 8 | 127 | 25 | 17 | 5% | 76% | 2026-12-07 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Confirms the view-mode bit (BS… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 164 | 1 | 128 | 17 | 18 | 1% | 79% | 2026-12-07 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 154 | 31 | 94 | 18 | 11 | 20% | 81% | 2026-12-07 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |

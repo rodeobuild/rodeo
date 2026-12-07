@@ -1497,6 +1497,8 @@ order of `off`. A block's size is a base for its kind plus 4 plus that length:
 | 2024, 2025 | 607 | 599 | 599 | 611 + 88 per component | 82 + 294 per component |
 | 2026 | 607 | 599 | 599 | 611 + 88 per component | 84 + 296 per component |
 
+Measured 2026-12-07 on the public vwx-rosetta walls (docs/formats/vwx-objects.md): the 2023 caps are 607 bytes with the u32 at +20 0, where the drawings above hold 1 with the same 607, so in a 2023 cap that u32 does not count bytes (what it is there is open); a 2023 symbol of one component is 699 (694 + 4 + 1). The 2027 sources: caps 611 (607 + 4, u32 0), a symbol of one component 731 (699 + 4 + its 28-byte UTF-16 name), a half 603 (599 + 4) and component records of 84 + 296 a component. A drawing whose walls share one component count gives the solver one record length and no stride, so the 2023 and 2027 figures are kept as a year table (`YEAR_BREAK_SIZES`) for it, taken only when every wall walks exactly under it.
+
 The sizes differ by version, so Rodeo solves them from a drawing's own walls
 (two-cap walls give the cap, three-break walls the others, symbol walls of
 different component counts the rest) and takes a list only when walking it by

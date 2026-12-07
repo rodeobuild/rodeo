@@ -17,8 +17,9 @@ import { guidOf, objectChildren, subtreeEnd, type Model } from "./model.ts";
 import { bodyGeometry, objectTriangles } from "./model3d.ts";
 import { Rec } from "./records.ts";
 import type { Pt } from "./types.ts";
-import { addSymbolBreak, moveWallBreak, readWallBreaks, removeWallBreak, solveBreakSizes, symbolBlockFromHead, symbolBreakFlags, wallComponentCount, type WallBreakSizes } from "./wallBreaks.ts";
+import { addSymbolBreak, fallbackBreakSizes, moveWallBreak, readWallBreaks, removeWallBreak, solveBreakSizes, symbolBlockFromHead, symbolBreakFlags, wallComponentCount, type WallBreakSizes } from "./wallBreaks.ts";
 import { cutOpening, fillOpening, lastRefusal, solidVolume, type WallFrame } from "./wallCut3d.ts";
+import { fileYear } from "./yearExport.ts";
 import { closePlanOpening, cutPlanOpening, type PlanChange, type PlanPart } from "./wallCutPlan.ts";
 
 const WALL = 68;
@@ -651,10 +652,14 @@ export class WallInserts {
 
   // ---- the wall record's breaks ----------------------------------------------------------------
 
+  /**
+   * The drawing's break sizes: solved from its walls, or where they can't settle them (one component count, so no second
+   * type-69 length), the year's measured sizes if every wall of the drawing walks under them (wallBreaks.ts, YEAR_BREAK_SIZES).
+   */
   private breakSizes(): WallBreakSizes | null {
     if (this.sizes === undefined) {
       const walls = this.host.doc.recs.filter((r) => r.type === WALL).map((r) => ({ data: r.data, components69: components69(r) }));
-      this.sizes = walls.length ? solveBreakSizes(walls) : null;
+      this.sizes = walls.length ? solveBreakSizes(walls) ?? fallbackBreakSizes(fileYear(this.host.doc.header), walls) : null;
     }
     return this.sizes;
   }
