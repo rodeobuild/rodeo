@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 285 versions of 62 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 288 versions of 62 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -40,7 +40,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [LightWave 3D](#lightwave-3d-lwo) | 3 | 3 🟡❔ | ⬜ |
 | [Sweet Home 3D](#sweet-home-3d-sh3d) | 3 | 2 🟡❔ | ⬜ |
 | [Tekla Structures](#tekla-structures-db1) | 3 | 2 🟡❔ | ⬜ |
-| [Cinema 4D](#cinema-4d-c4d) | 1 | ⬜ | ⬜ |
+| [Cinema 4D](#cinema-4d-c4d) | 4 | 4 🟡❔ | ⬜ |
 | [Maya](#maya-ma-mb) | 3 | 3 🟡❔ | ⬜ |
 | [AutoCAD DXF](#autocad-dxf-dxf) | 19 | 13 ✅ 3 🟡❔ | 6 ✅ 1 🟡❔ |
 | [IFC](#ifc-ifc) | 9 | 3 ✅ 3 🟡❔ | 3 ✅ |
@@ -365,7 +365,10 @@ Checked without the program by: the Open BIM Suite's Allplan reader (OpenAEC Fou
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Cinema 4D |  |  | ⬜ | ⬜ |  |  |
+| Cinema 4D R12 | QC4DC4D6, release 12xxx, level byte 01 | 2010 | 🟡 | ⬜ |  | public SDK scenes: polygon objects, and cubes, spheres, cylinders, cones, tori and planes built from their settings |
+| Cinema 4D R13 to R19 | release 13xxx to 19xxx, level byte 02 | 2011 | 🟡 | ⬜ |  | as R12; some R13 and R14 scenes hold array types not decoded yet and are refused naming their release |
+| Cinema 4D R20 to R26 and S22 to S26 | release 20xxx to 26xxx | 2018 | 🟡 | ⬜ |  | as R12; one R23 scene is refused on an array type not decoded yet |
+| Cinema 4D 2023 to 2026 | release year × 1000 + build (2026201) | 2022 | 🟡 | ⬜ |  | a public 2026 scene's polygon objects read (1,536 triangles); 2025 primitives read |
 
 ### Maya (.ma, .mb)
 

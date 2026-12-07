@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-67 pages, 3907 parts: 423 ✅, 2494 🟡, 320 🟠, 670 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+67 pages, 3915 parts: 423 ✅, 2510 🟡, 326 🟠, 656 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -64,6 +64,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Tekla Structures (.db1)](db1.md) | 39 | 4 | 15 | 2 | 18 | 10% | 49% | 2026-12-07 | Check the Renato model's members against its IFC export (Tekla writes one) for offsets, positions and the con… |
 | [3ds Max (.max)](max.md) | 33 | 2 | 15 | 3 | 13 | 6% | 52% | 2026-12-07 | Find a public `.max` with an Editable Mesh, from 2008 to 2021, with a licence that allows a test file (CC0, C… |
 | [Rodeo file (.rodeo)](rodeo.md) | 33 | 26 | 5 | 0 | 2 | 79% | 94% | 2026-12-07 | Add a 4 GB file to the check, written and read by range, so the ZIP64 lines are tested at the size they exist… |
+| [Cinema 4D (.c4d)](c4d.md) | 29 | 0 | 16 | 6 | 7 | 0% | 55% | 2026-12-07 | Decode the array element types that stop 9 files (Open questions), starting with `0x26` in the two coburg sce… |
 | [Maya (.ma, .mb)](mb.md) | 28 | 0 | 21 | 0 | 7 | 0% | 75% | 2026-12-07 | Verify rotation about a pivot, a non-default `.ro`, `.ra` and a joint chain's `.jo` against world positions M… |
 | [CATIA (.CATPart, .CATProduct, .model)](catpart.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Read cadmpeg's `catia.md` (Apache-2.0) for the nested V5_CFV2 container and the five variant families; that i… |
 | [SolidWorks part (.sldprt)](sldprt.md) | 27 | 0 | 8 | 0 | 19 | 0% | 30% | 2026-12-06 | Test the implode streams (1997 to 2010) through the reader with a public sample, and record the result on the… |
@@ -71,7 +72,6 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Inventor part (.ipt)](ipt.md) | 22 | 0 | 8 | 0 | 14 | 0% | 36% | 2026-12-06 | Record the Inventor years and their RSe schemas and majors from the public corpus, and fill the years note. M… |
 | [NX and Creo parts (.prt)](prt.md) | 22 | 0 | 9 | 0 | 13 | 0% | 41% | 2026-12-06 | Record, for each public NX and Creo part in the corpus, its release (from the NX product header or the Creo b… |
 | [Solid Edge (.par, .asm, .psm)](par.md) | 22 | 0 | 0 | 0 | 22 | 0% | 0% | 2026-12-06 | Read cadmpeg's `solidedge.md` (Apache-2.0) for the stream map and the schema-token rule; move the CFB, `PARAS… |
-| [Cinema 4D (.c4d)](c4d.md) | 21 | 0 | 0 | 0 | 21 | 0% | 0% | 2026-12-06 | Read Paul Bourke's 4.x page (1997, with its C++ source) for the 12-byte header and the chunk framing; that fi… |
 | [Chief Architect (.plan)](plan.md) | 18 | 0 | 0 | 0 | 18 | 0% | 0% | 2026-12-06 | Find one public Chief Architect sample plan (from the program's own sample set or its help pages) and record… |
 | [Fusion (.f3d)](f3d.md) | 18 | 0 | 7 | 0 | 11 | 0% | 39% | 2026-12-06 | Read the timeline's recipes for extrude and revolve (fission's replay is a reference) into parametric feature… |
 | [FreeCAD (.FCStd)](fcstd.md) | 17 | 0 | 6 | 0 | 11 | 0% | 35% | 2026-12-06 | Check FCStd placements: a document with two copies of one shape at different placements, read through `readNa… |

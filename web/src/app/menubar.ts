@@ -641,6 +641,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import 3D PDF or U3D…", enabled: hasLayer, run: () => actions.importMesh("u3d") },
             { label: "Import Sweet Home 3D…", enabled: hasLayer, run: () => actions.importMesh("sh3d") },
             { label: "Import LightWave…", enabled: hasLayer, run: () => actions.importMesh("lwo") },
+            { label: "Import Cinema 4D…", enabled: hasLayer, run: () => actions.importMesh("c4d") },
             { label: "Import GDTF…", enabled: hasLayer, run: () => actions.importMesh("gdtf") },
             { label: "Import SketchUp…", enabled: hasLayer, run: () => actions.importMesh("skp") },
             { label: "Import Allplan…", enabled: hasLayer, run: () => actions.importMesh("ndw") },

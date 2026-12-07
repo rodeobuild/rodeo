@@ -319,7 +319,12 @@ export const LEDGER: readonly FormatVersions[] = [
     row("8.95", "Tekla Structures 2020", 2020, "internal format 8.95 in the database header", "part", "no", "one public steel model of 152 parts: beams, columns, braces, angles, channels and tubes swept from their frames with exact standard sections and their start and end offsets, and contour plates at their thickness; concrete, bolts, welds and reinforcement are counted; sections with no table (cold-formed channels) are close, not exact"),
     row("other", "Other Tekla releases", undefined, "other internal formats", "untested", "no", "refused naming their internal format until a public model of that release is read"),
   ] },
-  { format: "c4d", name: "Cinema 4D", extensions: ["c4d"], group: "app", versions: single("any", "Cinema 4D", undefined, undefined, "no", "no") },
+  { format: "c4d", name: "Cinema 4D", extensions: ["c4d"], group: "app", versions: [
+    row("R12", "Cinema 4D R12", 2010, "QC4DC4D6, release 12xxx, level byte 01", "part", "no", "public SDK scenes: polygon objects, and cubes, spheres, cylinders, cones, tori and planes built from their settings"),
+    row("R13–R19", "Cinema 4D R13 to R19", 2011, "release 13xxx to 19xxx, level byte 02", "part", "no", "as R12; some R13 and R14 scenes hold array types not decoded yet and are refused naming their release"),
+    row("R20–R26", "Cinema 4D R20 to R26 and S22 to S26", 2018, "release 20xxx to 26xxx", "part", "no", "as R12; one R23 scene is refused on an array type not decoded yet"),
+    row("2023+", "Cinema 4D 2023 to 2026", 2022, "release year × 1000 + build (2026201)", "part", "no", "a public 2026 scene's polygon objects read (1,536 triangles); 2025 primitives read"),
+  ] },
   { format: "maya", name: "Maya", extensions: ["ma", "mb"], group: "app", versions: [
     row("ma", "Maya ASCII (.ma)", undefined, "//Maya ASCII <year> scene", "part", "no", "public files from Maya 2009, 2012, 2015 to 2019 and 2022 to 2024 read: meshes kept as data, polyCube, polySphere, polyCylinder, polyCone, polyPlane and polyTorus with their tweaks, transforms with pivots, rotate order and instances, shading-group colours; meshes made by other modelling history, NURBS, deformers and textures left out and counted"),
     row("mb4", "Maya binary, 32-bit (FOR4, to 2013)", undefined, "FOR4 group of form Maya", "part", "no", "one public Maya 8.0 file read (a polyCube): the same scene model as .ma"),

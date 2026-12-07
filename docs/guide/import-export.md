@@ -482,9 +482,11 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) with sph
 
 **Limits:** surfaces are kept in the project folder and aren't read, and without its `animation.cfg` bodies take a colour per class. Hatchings, dimensions, layouts (`.npl`) and whole project folders aren't read, nor the arcs and texts that belong to a 3D element, and clip volumes are left out and counted. Large Allplan 2027 drawing files (over about 1 MB of elements) haven't been tried yet. For texts and dimensions, export DWG from Allplan; for colours and properties, IFC.
 
-### Formats that aren't read
+### Cinema 4D
 
-Cinema 4D files are closed. Dropping one says to export the model as FBX from Cinema 4D, then import that.
+**Import Cinema 4D…** reads Cinema 4D scenes (`.c4d`, R12 to 2026): editable polygon objects, and cubes, spheres, cylinders, cones, tori and planes built from their settings, each placed and named as in the scene. A `.c4d` also opens with **File › Open** or a drop.
+
+**Limits:** most other generators (extrudes, lofts, sweeps, cloners, booles, subdivision surfaces), deformers, splines, lights and cameras are left out and counted, and a cube's fillet isn't drawn. A scene with none of the objects above, or one using data Rodeo can't read yet, is refused naming its Cinema 4D version: for those, make the objects editable in Cinema 4D (Current State to Object) or export FBX, then import that. Materials and textures aren't read, so everything comes in uncoloured.
 
 ## Revit files
 
@@ -706,7 +708,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 **File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them.
 
-It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, Sweet Home 3D, LightWave, U3D and 3D PDF, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
+It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, Sweet Home 3D, Cinema 4D, LightWave, U3D and 3D PDF, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
 
 The conversion runs in your browser, so the file is never uploaded. A preview shows what came in, in 3D or in plan, with its units, layers, objects, size and what was left out.
 

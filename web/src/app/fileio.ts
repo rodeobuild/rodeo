@@ -67,6 +67,7 @@ const MODEL_TYPES: FilePickerType[] = [
   { description: "U3D model", accept: { "application/octet-stream": [".u3d"] } },
   { description: "Sweet Home 3D home", accept: { "application/octet-stream": [".sh3d"] } },
   { description: "LightWave object", accept: { "application/octet-stream": [".lwo"] } },
+  { description: "Cinema 4D scene", accept: { "application/octet-stream": [".c4d"] } },
   { description: "IFC model", accept: { "application/octet-stream": [".ifc", ".ifczip", ".ifcxml"] } },
   { description: "STEP or IGES model", accept: { "model/step": [".stp", ".step", ".stpz"], "model/iges": [".igs", ".iges"] } },
   { description: "CAD part", accept: { "application/octet-stream": [".sldprt", ".ipt", ".fcstd", ".f3d", ".prt"] } },

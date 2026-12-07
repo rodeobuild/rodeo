@@ -38,6 +38,7 @@ export const RELEASES: readonly Release[] = [
 - 3ds Max scenes (.max) open and import (File › Import › Import 3ds Max…): Editable Poly and Editable Mesh objects and standard primitives placed where they sit in the scene, and lines and text as 2D curves.
 - Tekla Structures 2020 models (.db1) open and import (File › Import › Import Tekla…) as their steel members, with exact standard sections, their end offsets and their contour plates.
 - The 3D model inside a PDF, and U3D files, import (File › Import › Import 3D PDF or U3D…) as coloured meshes.
+- Cinema 4D scenes (.c4d) open and import (File › Import › Import Cinema 4D…): polygon objects and the standard primitives, R12 to 2026.
 - LightWave objects (.lwo) open and import (File › Import › Import LightWave…) with their layers, surface colours and UV-mapped pictures.
 - Sweet Home 3D homes (.sh3d) open and import (File › Import › Import Sweet Home 3D…) with their walls, floors, ceilings, furniture, doors, windows and lights, each level at its height.
 - LAS and E57 laser scans import as points, a class per LAS classification, in the unit their coordinate system gives.
