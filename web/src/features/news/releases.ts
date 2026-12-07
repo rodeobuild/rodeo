@@ -175,6 +175,7 @@ export const RELEASES: readonly Release[] = [
 - SVG clip paths of any shape cut what they clip (circles, paths, several shapes, even-odd holes, and clip paths sized to the object), where only rectangles did before.
 - 3MF beam lattices are clipped by their clipping mesh, as the format asks.
 - STEP AP242 fits read as a drawing writes them (G6), and a validation property given on a drawn callout goes on the part its tolerance or dimension is on.
+- STEP AP242 saved views come in as saved views when the file is opened on its own, and a STEP file in inches whose unit is written the older way has its PMI at the right size (it came in 25.4 times too small).
 - SVG files bring in their style sheets' descendant and child rules (such as "g .wall" or "g > rect"), and shapes cut by a rectangular clip path come in cut to it.
 - SVG gradients of a single colour keep their see-through colour on import.
 - Export IFC gives windows their frame depth and width, and single swing doors and casement windows their panel and how they open, as Vectorworks' own IFC export writes them.

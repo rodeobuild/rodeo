@@ -16,7 +16,7 @@
 // A STEP part takes the name of its file's presentation layer as its tag (stepLayers.ts reads the layers from the
 // text, as occt gives none), so the layers come in as classes.
 
-import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
+import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "./mesh.ts";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "./occt.ts";
 import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
 import { textShapesOf, wireOfBytes, type IgesWire } from "./igesWire.ts";
@@ -25,6 +25,7 @@ import { splitStepBytes, withoutFaceUsages } from "./stepSplit.ts";
 import { boxOfPositions, layerOfMesh, layersOfStep, type Box as Box2, type StepLayers } from "./stepLayers.ts";
 import { layerOfPlacedBox, placedHitOf, placedOnOf, placedSolidsOf, type PlacedFile, type PlacedSolid } from "./stepAssembly.ts";
 import { graphicalPmiOf, graphicalPmiSurfacesOf, pmiKeyOf, pmiSetsOf, type PmiSets, type PmiSurface } from "./stepPmi.ts";
+import { savedViewsOf } from "./stepViews.ts";
 import { gunzip } from "./gzip.ts";
 import { unzip } from "./zip.ts";
 
@@ -243,7 +244,7 @@ function pieces(bytes: Uint8Array, batch: number): Uint8Array[] {
 }
 
 /** A STEP piece's text that may hold more than B-rep solids and layers: tessellated geometry, PMI or its values. */
-const STEP_MORE = /TESSELLATED|TRIANGULATED|COORDINATES_LIST|PRESENTATION_LAYER_ASSIGNMENT|ANNOTATION_|PROPERTY_DEFINITION|GEOMETRIC_TOLERANCE|DIMENSIONAL_SIZE|POLYLINE/;
+const STEP_MORE = /TESSELLATED|TRIANGULATED|COORDINATES_LIST|PRESENTATION_LAYER_ASSIGNMENT|ANNOTATION_|PROPERTY_DEFINITION|GEOMETRIC_TOLERANCE|DIMENSIONAL_SIZE|POLYLINE|CAMERA_MODEL_D3/;
 
 /** The meshes of the piece being read, what was left out, and the piece's layers (a STEP piece's; null for IGES). */
 interface Walk {
@@ -277,6 +278,9 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
   const pmiSurfaces: PmiSurface[] = [];
   const seenPmi = new Set<string>();
   const here = new Set<string>();
+  // the file's saved views (stepViews.ts), each taken once: a batch keeps the entities a camera needs, so one may be in several
+  const views: MeshView[] = [];
+  const seenViews = new Set<string>();
   let meshCount = 0;
   for (let i = 0; i < all.length; i++) {
     const bytes = all[i] as Uint8Array;
@@ -317,6 +321,12 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
       if (i === 0) for (const [why, n] of Object.entries(skips)) walk.skipped[why] = (walk.skipped[why] ?? 0) + n;
       pmiLines.push(...lines);
       pmiSurfaces.push(...surfaces);
+      for (const v of savedViewsOf(layers, i === 0 ? walk.skipped : {})) {
+        const key = `${v.name}|${v.location.join(",")}|${v.direction.join(",")}`;
+        if (seenViews.has(key)) continue;
+        seenViews.add(key);
+        views.push(v);
+      }
     }
     for (const key of here) seenPmi.add(key);
     here.clear();
@@ -327,7 +337,7 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
   if (meshCount === 0) throw refusal;
   if (pmiLines.length > 0 || pmiSurfaces.length > 0) top.groups.push(pmiGroupOf(pmiLines, pmiSurfaces));
   countPmiHeldByNoPart(top, allPmiSets, walk.skipped);
-  return { parts: [], skipped: walk.skipped, frame: { mm: 1, yUp: false }, tree: { symbols: [], top } };
+  return { parts: [], skipped: walk.skipped, frame: { mm: 1, yUp: false }, tree: { symbols: [], top }, ...(views.length ? { views: { named: views, model: [] } } : {}) };
 }
 
 /** A PMI line's identity across batches: its annotation's tag and its points. */

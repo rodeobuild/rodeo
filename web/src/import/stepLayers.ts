@@ -164,7 +164,8 @@ function mmPerLengthUnitOf(ents: ReadonlyMap<number, Statement>, text: string): 
       if (!unit || !/LENGTH_UNIT\(\)/.test(unit.args)) continue;
       if (!/CONVERSION_BASED_UNIT\(/.test(unit.args)) return mmPerSiMetre(unit.args);
       const measure = ents.get(refsOf(unit.args)[0] ?? -1);
-      const value = measure?.type === "LENGTH_MEASURE_WITH_UNIT" ? /LENGTH_MEASURE\(\s*([-+0-9.Ee]+)\s*\)/.exec(measure.args)?.[1] : undefined;
+      // the conversion factor: a LENGTH_MEASURE_WITH_UNIT, or a plain MEASURE_WITH_UNIT holding a LENGTH_MEASURE (as NIST's CTC 5 writes its inch)
+      const value = measure && /^(LENGTH_)?MEASURE_WITH_UNIT$/.test(measure.type) ? /LENGTH_MEASURE\(\s*([-+0-9.Ee]+)\s*\)/.exec(measure.args)?.[1] : undefined;
       const base = measure ? mmPerSiMetre(ents.get(refsOf(measure.args)[0] ?? -1)?.args) : null;
       const factor = value === undefined ? NaN : Number(value);
       return base !== null && Number.isFinite(factor) ? factor * base : null;
