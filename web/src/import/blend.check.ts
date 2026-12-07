@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { decompress } from "fzstd";
-import { blendUvSums, parseBlend } from "./blend.ts";
+import { blendMaterials, blendUvSums, nurbCurvePoints, nurbKnots, parseBlend } from "./blend.ts";
 import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeNode } from "./mesh.ts";
 
 let failures = 0;
@@ -75,6 +75,29 @@ check(gzText === "it isn't a Blender file", `a zipped file that is not a .blend 
 
 const badHeader = thrown(() => parseBlend(bytes("BLENDER?v404 and then some more bytes to make the length")));
 check(badHeader === "its header is damaged", `a header with a bad pointer size is refused: ${badHeader}`);
+
+// ---- NURBS evaluation, from numbers worked out by hand (no Blender needed) ---------------------
+
+const near1 = (a: number[], b: number[]): boolean => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-3);
+// the knots: nurbKnots gives Blender's count plus one spare slot, so only the first count are compared
+const knotsEnd = nurbKnots(4, 4, 2).slice(0, 8).join(",");
+check(knotsEnd === "0,0,0,0,1,1,1,1", `an endpoint NURBS of 4 points and order 4 has knots 0 0 0 0 1 1 1 1: ${knotsEnd}`);
+const knotsPlain = nurbKnots(5, 3, 0).slice(0, 8).join(",");
+check(knotsPlain === "0,1,2,3,4,5,6,7", `a plain NURBS of 5 points and order 3 has knots 0 to 7: ${knotsPlain}`);
+const knotsBez = nurbKnots(4, 4, 4).slice(0, 8).join(",");
+check(knotsBez === "0,0,1,1,1,2,2,2", `a Bezier-knot NURBS of 4 points and order 4 repeats its inner knots as calcknots does: ${knotsBez}`);
+
+// three points, order 3, end points: a quadratic Bezier, resolution 2 gives 4 points at u = 0, 1/3, 2/3, 1.
+// At u = 1/3 the basis is (4/9, 4/9, 1/9), so the point is (4/9) P0 + (4/9) P1 + (1/9) P2, here (0.6667, 0.8889, 0).
+const flat = nurbCurvePoints([0, 0, 0, 1, 1, 2, 0, 1, 2, 0, 0, 1], 3, 2, 2) ?? [];
+check(flat.length === 12 && near1(flat.slice(0, 3), [0, 0, 0]) && near1(flat.slice(9, 12), [2, 0, 0]) && near1(flat.slice(3, 6), [0.6667, 0.8889, 0]),
+  `an endpoint NURBS starts and ends on its end points, and its point at u = 1/3 is the Bezier one: ${flat.slice(3, 6).map((v) => v.toFixed(4)).join(" ")}`);
+// with a weight of 2 on the middle point the same u = 1/3 point is pulled to (10/13, 16/13, 0) = (0.7692, 1.2308, 0)
+const weighted = nurbCurvePoints([0, 0, 0, 1, 1, 2, 0, 2, 2, 0, 0, 1], 3, 2, 2) ?? [];
+check(weighted.length === 12 && near1(weighted.slice(3, 6), [0.7692, 1.2308, 0]),
+  `a middle weight of 2 pulls the point at u = 1/3 as the rational Bezier says: ${weighted.slice(3, 6).map((v) => v.toFixed(4)).join(" ")}`);
+const tooShort = nurbCurvePoints([0, 0, 0, 1], 4, 2, 4);
+check(tooShort === null, "a NURBS spline with fewer points than its order is not evaluated");
 
 // ---- a Blender 5.0 file built here ----------------------------------------------------------------
 
@@ -333,7 +356,11 @@ interface Truth {
   objects: Record<string, { faces: number; bbox: number[][]; parts: TruthPart[]; group: string | null; unapplied: boolean }>;
   skipped: Record<string, number>;
   mm: number;
-  lines: { splines: number; points: number; bbox: number[][] | null };
+  lines: { splines: number; points: number; bbox: number[][] | null; coords: number[][] };
+  /** each lamp Blender reads (not area lights), with the values the reader's MeshLight holds */
+  lights: { name: string; kind: string; at: number[]; brightness: number; color: number[]; direction?: number[]; spread?: number; beam?: number }[];
+  /** each material in the file, as Blender has it: blend mode, cutoff, render method and Principled values */
+  materials: { name: string; blend: string; cutoff: number; render: string | null; alpha: number | null; roughness: number | null; metallic: number | null }[];
   /** each mesh's UVMap: its corner count and the sums of u and v */
   uvsums: Record<string, number[]>;
 }
@@ -352,7 +379,7 @@ interface Fixtures {
 /** the side of a square grid of just over a million faces, where imports used to refuse a file */
 const BIG_SIDE = 1010;
 
-const GEN_PY = String.raw`import bpy, bmesh, gzip, hashlib, json, math, os, sys
+const GEN_PY = String.raw`import bpy, bmesh, gzip, hashlib, json, math, mathutils, os, sys
 
 OUT = sys.argv[sys.argv.index("--") + 1]
 os.makedirs(OUT, exist_ok=True)
@@ -409,7 +436,8 @@ def surface_of(m):
                 if bc.is_linked and bc.links[0].from_node.type == 'TEX_IMAGE' and bc.links[0].from_node.image is not None:
                     out["image"] = bc.links[0].from_node.image
                 al = n.inputs['Alpha']
-                if not al.is_linked and al.default_value < 1:
+                # an opaque material is drawn solid, so its Alpha is not a see-through share
+                if not al.is_linked and al.default_value < 1 and m.blend_method != 'OPAQUE':
                     out["alpha"] = round(float(al.default_value), 6)
                 break
     if out["colour"] is None:
@@ -457,13 +485,40 @@ def slot_material(ob, idx):
     return ob.material_slots[min(idx, len(ob.material_slots) - 1)].material
 
 
+def materials_truth():
+    # every material in the file: its blend mode, cutoff and render method, and its Principled Alpha, Roughness and Metallic
+    out = []
+    # materials with no users (and no fake user) are not saved in a file, so they are not in it
+    for m in bpy.data.materials:
+        if m.users == 0:
+            continue
+        # grease pencil styles (Dots Stroke and the like) are not mesh materials: Blender adds them on load to older files
+        if m.is_grease_pencil:
+            continue
+        rec = {"name": m.name, "blend": m.blend_method, "cutoff": float(m.alpha_threshold),
+               "render": getattr(m, 'surface_render_method', None), "alpha": None, "roughness": None, "metallic": None}
+        if m.node_tree is not None:
+            for n in m.node_tree.nodes:
+                if n.type == 'BSDF_PRINCIPLED':
+                    for key, name in (("alpha", "Alpha"), ("roughness", "Roughness"), ("metallic", "Metallic")):
+                        sk = n.inputs[name]
+                        if not sk.is_linked:
+                            rec[key] = float(sk.default_value)
+                    break
+        out.append(rec)
+    return out
+
+
 def truth(scene):
+    # placed objects, lamps included, at their world matrices as Blender now has them
+    bpy.context.view_layer.update()
     objs, skipped = {}, {}
     lines = []
     spline_count = [0]
     def bump(k, n=1):
         skipped[k] = skipped.get(k, 0) + n
     mesh_obs = []
+    lights = []
     seen_images = {"unpacked": set(), "notpng": set()}
     for ob in scene.objects:
         if ob.library is not None:
@@ -477,17 +532,45 @@ def truth(scene):
             mesh_obs.append(ob)
         elif ob.type == 'CURVE':
             # a Bezier or poly spline set is drawn as its evaluated points; a NURBS spline, or a solid, is counted once
-            if curve_solid(ob.data) or any(s.type not in ('BEZIER', 'POLY') for s in ob.data.splines):
+            if curve_solid(ob.data) or any(s.type not in ('BEZIER', 'POLY', 'NURBS') for s in ob.data.splines) or any(s.type == 'NURBS' and s.point_count_v > 1 for s in ob.data.splines):
                 bump("curve or surface")
             else:
                 lines.append(curve_points(ob))
                 spline_count[0] += len(ob.data.splines)
-        elif ob.type in ('SURFACE', 'FONT', 'META'):
+        elif ob.type == 'SURFACE':
             bump("curve or surface")
+        elif ob.type == 'FONT':
+            bump("text")
+        elif ob.type == 'META':
+            # each element of a metaball is counted, as the reader counts them
+            n = len(ob.data.elements)
+            if n:
+                bump("metaball element", n)
+            else:
+                bump("metaball")
         elif ob.type in ('GPENCIL', 'GREASEPENCIL'):
             bump("grease pencil")
         elif ob.type == 'EMPTY' and ob.instance_type == 'COLLECTION' and ob.instance_collection is not None:
             bump("collection instance")
+        elif ob.type == 'LIGHT':
+            la = ob.data
+            if len(ob.constraints) > 0:
+                bump("unapplied constraint")
+            elif la.type == 'AREA':
+                bump("area light")
+            else:
+                # the evaluated object's matrix: the original's is not synced in a background run
+                m = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world
+                rec = {"name": ob.name, "kind": "point" if la.type == 'POINT' else "spot" if la.type == 'SPOT' else "directional",
+                       "at": [float(m.translation[i]) for i in range(3)], "brightness": float(la.energy) if la.energy <= 10 else 1.0,
+                       "color": [float(c) for c in la.color]}
+                if la.type in ('SUN', 'SPOT'):
+                    d = m.to_3x3() @ mathutils.Vector((0, 0, -1))
+                    rec["direction"] = [float(d[0]), float(d[1]), float(d[2])]
+                if la.type == 'SPOT':
+                    rec["spread"] = float(la.spot_size)
+                    rec["beam"] = float(la.spot_size * (1 - la.spot_blend))
+                lights.append(rec)
     # a mesh with no faces has nothing to draw, so it is not an object here
     drawn = [ob for ob in mesh_obs if len(ob.data.polygons) > 0]
     holders = holders_of(scene)
@@ -541,6 +624,8 @@ def truth(scene):
         bump("texture image not in PNG or JPEG")
     pts = [p for line in lines for p in line]
     bb = None if not pts else [[min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]]
+    # every curve point, sorted, so the reader's points can be matched one to one whatever order they come in
+    coords = sorted([float(c) for c in p] for p in pts)
     # each mesh's UVMap, summed: its corner count and the sums of u and v (the reader's first UV map, by name)
     uvsums = {}
     for ob in mesh_obs:
@@ -548,8 +633,8 @@ def truth(scene):
         if uvl is None:
             continue
         uvsums[ob.name] = [float(len(ob.data.loops)), float(sum(d.uv[0] for d in uvl.data)), float(sum(d.uv[1] for d in uvl.data))]
-    return {"objects": objs, "uvsums": uvsums, "skipped": skipped, "mm": round(scene.unit_settings.scale_length * 1000, 9),
-            "lines": {"splines": spline_count[0], "points": len(pts), "bbox": bb}}
+    return {"lights": lights, "materials": materials_truth(), "objects": objs, "uvsums": uvsums, "skipped": skipped, "mm": round(scene.unit_settings.scale_length * 1000, 9),
+            "lines": {"splines": spline_count[0], "points": len(pts), "bbox": bb, "coords": coords}}
 
 
 def put(ob, coll):
@@ -751,6 +836,14 @@ side = keyed.shape_key_add(name="Side")
 side.value = 1.0
 for v in side.data:
     v.co.x += 2.0
+# a key weighted by a vertex group: the top four vertices at half weight, so the lift is 1 (not 2) there
+top = keyed.vertex_groups.new(name="Top")
+top.add([v.index for v in keyed.data.vertices if v.co.z > 0], 0.5, 'REPLACE')
+lift = keyed.shape_key_add(name="Lift")
+lift.value = 1.0
+lift.vertex_group = "Top"
+for v in lift.data:
+    v.co.z += 2.0
 
 def picture(name, rgba):
     img = bpy.data.images.new(name, 4, 4)
@@ -784,7 +877,18 @@ def uv_cube(name, mats):
 pic = picture("Pic", (0.2, 0.6, 0.9, 1.0))
 pale = make_mat("Pale", (0.9, 0.9, 0.5))
 pale.node_tree.nodes['Principled BSDF'].inputs['Alpha'].default_value = 0.4
-pictured = put(bpy.data.objects.new("Picture", uv_cube("PictureMesh", [textured_mat("PicMat", pic), pale])), main)
+pale.blend_method = 'BLEND'
+# a dithered material (the Blender 4.2 default) with an alpha under 1: see-through, as hashed
+solid = make_mat("Dither", (0.3, 0.6, 0.9))
+solid.node_tree.nodes['Principled BSDF'].inputs['Alpha'].default_value = 0.4
+# a material's alpha cutoff is kept in the file (read, not drawn); from 4.2 Blender sets blend_method from the render method
+cut = make_mat("Cut", (0.9, 0.3, 0.3))
+cut.node_tree.nodes['Principled BSDF'].inputs['Alpha'].default_value = 0.4
+cut.alpha_threshold = 0.3
+# Roughness and Metallic set on two materials (read, not drawn)
+pale.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.25
+solid.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = 0.75
+pictured = put(bpy.data.objects.new("Picture", uv_cube("PictureMesh", [textured_mat("PicMat", pic), pale, solid, cut])), main)
 pictured.location = (0, 0, 0)
 
 # a picture saved beside the file and not packed: it is not in the file, so it is left out
@@ -799,27 +903,30 @@ os.remove(side_png)
 loosed = put(bpy.data.objects.new("Loose", uv_cube("LooseMesh", [textured_mat("LooseMat", loose_img)])), main)
 loosed.location = (6, 0, 0)
 
-def bezier(name, pts, cyclic=False, res=6, solid=False):
+def bezier(name, pts, cyclic=False, res=6, solid=False, dims='3D', loc_xy=(-4, 6), handle='AUTO'):
     cu = bpy.data.curves.new(name, 'CURVE')
-    cu.dimensions = '3D'
+    cu.dimensions = dims
     cu.resolution_u = res
     sp = cu.splines.new('BEZIER')
     sp.bezier_points.add(len(pts) - 1)
     for bp, co in zip(sp.bezier_points, pts):
         bp.co = co
-        bp.handle_left_type = 'AUTO'
-        bp.handle_right_type = 'AUTO'
+        bp.handle_left_type = handle
+        bp.handle_right_type = handle
     sp.use_cyclic_u = cyclic
     if solid:
         cu.bevel_depth = 0.05
     ob = put(bpy.data.objects.new(name, cu), main)
-    ob.location = (-4, 6, 0)
+    ob.location = (loc_xy[0], loc_xy[1], 0)
     ob.rotation_euler = (0, 0, 0.3)
     return ob
 
 bezier("OpenBezier", [(0, 0, 0), (2, 0, 0), (2, 2, 0.5)])
 bezier("LoopBezier", [(0, 0, 0), (3, 0, 0), (3, 3, 0), (0, 3, 1)], cyclic=True, res=5)
 bezier("SolidBezier", [(0, 0, 0), (2, 1, 0)], solid=True)
+# a flat curve (2D): its points' z is not used, so the line lies at z 0. Vector handles, since auto handles are worked out
+# with z in a 3D curve and without it in a flat one, so the two would not share handles
+bezier("FlatBezier", [(0, 0, 0), (2, 0, 3), (4, 1, 5)], dims='2D', loc_xy=(-12, 6), handle='VECTOR')
 
 pl = bpy.data.curves.new("PolyCurve", 'CURVE')
 ps = pl.splines.new('POLY')
@@ -835,6 +942,59 @@ ns.points.add(3)
 for pt, co in zip(ns.points, [(0, 0, 0, 1), (1, 0, 1, 1), (2, 0, 0, 1), (3, 1, 0, 1)]):
     pt.co = co
 put(bpy.data.objects.new("NurbsCurve", nl), main).location = (8, -6, 0)
+
+# NURBS splines with each knot mode: weights differ, so the rational weighting is checked too
+def nurbs(name, pts, order=4, endpoint=False, bezier=False, cyclic=False, res=6, loc=(0, 0, 0)):
+    cu = bpy.data.curves.new(name, 'CURVE')
+    cu.resolution_u = res
+    sp = cu.splines.new('NURBS')
+    sp.points.add(len(pts) - 1)
+    for pt, co in zip(sp.points, pts):
+        pt.co = co
+    sp.order_u = order
+    sp.use_endpoint_u = endpoint
+    sp.use_bezier_u = bezier
+    sp.use_cyclic_u = cyclic
+    sp.resolution_u = res
+    ob = put(bpy.data.objects.new(name, cu), main)
+    ob.location = loc
+    return ob
+
+NURB_PTS = [(0, 0, 0, 1), (1, 2, 0, 0.5), (2, -1, 1, 2), (3, 1, 0, 1), (4, 0, 2, 0.7)]
+nurbs("NurbsEnd", NURB_PTS, order=4, endpoint=True, loc=(-12, -6, 0))
+nurbs("NurbsBez", NURB_PTS, order=4, bezier=True, loc=(-6, -10, 0))
+nurbs("NurbsOrder3", NURB_PTS, order=3, endpoint=True, loc=(0, -12, 0))
+nurbs("NurbsCyc", NURB_PTS, order=3, cyclic=True, loc=(12, -12, 0))
+nurbs("NurbsCycEnd", NURB_PTS, order=4, endpoint=True, cyclic=True, loc=(6, -16, 0))
+nurbs("NurbsOpen", NURB_PTS, order=5, loc=(-14, -16, 0))
+# lamps: a point light (energy 5, so its brightness is 5), a bright one (brightness 1), a sun turned off its axis,
+# a spot with a soft edge, and an area light (counted, not read)
+def lamp(name, kind, loc, energy, rot=(0, 0, 0), **kw):
+    la = bpy.data.lights.new(name, kind)
+    la.energy = energy
+    la.color = (0.9, 0.5, 0.2)
+    for k, v in kw.items():
+        setattr(la, k, v)
+    ob = bpy.data.objects.new(name, la)
+    main.objects.link(ob)
+    ob.location = loc
+    ob.rotation_euler = rot
+    return ob
+lamp("PointLamp", 'POINT', (5, 5, 4), 5)
+lamp("BrightLamp", 'POINT', (6, -3, 2), 800)
+lamp("SunLamp", 'SUN', (0, 0, 9), 3, rot=(0.5, 0.2, 0.0))
+lamp("SpotLamp", 'SPOT', (-5, 4, 6), 2, rot=(0.3, 0, 0.1), spot_size=0.6, spot_blend=0.25)
+lamp("AreaLamp", 'AREA', (-6, -6, 5), 1)
+# a text (counted, not drawn) and a metaball of three elements (each counted)
+tc = bpy.data.curves.new("Words", 'FONT')
+tc.body = "Hi"
+put(bpy.data.objects.new("Words", tc), main).location = (-14, 2, 0)
+mb = bpy.data.metaballs.new("Blobs")
+for co in [(0, 0, 0), (1, 0, 0), (0, 1, 0)]:
+    el = mb.elements.new()
+    el.co = co
+    el.radius = 1
+put(bpy.data.objects.new("Blobs", mb), main).location = (-14, 6, 0)
 bpy.context.view_layer.update()
 TRUTH["features"] = truth(scene)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "features.blend"), compress=False)
@@ -892,6 +1052,14 @@ function headerOf(path: string): string {
   const b: Uint8Array = zstd ? decompress(raw) : raw[0] === 0x1f && raw[1] === 0x8b ? new Uint8Array(gunzipSync(raw)) : raw;
   const head = new TextDecoder().decode(b.subarray(0, 17));
   return /^BLENDER\d\d/.test(head) ? head : head.slice(0, 12);
+}
+
+/** The version a .blend's header names as a number (2.80, 4.04, 5.00); 0 when it names none. */
+function fileVersion(path: string): number {
+  const m = /v(\d{3,4})$/.exec(headerOf(path));
+  if (!m) return 0;
+  const d = m[1];
+  return d.length === 4 ? Number(`${Number(d.slice(0, 2))}.${d.slice(2)}`) : Number(`${Number(d[0])}.${d.slice(1)}`);
 }
 
 /** Every .blend under a folder, in name order, each as a full path. */
@@ -1008,6 +1176,48 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
     const detail = problems.length ? ` (${problems.join("; ")})` : "";
     check(problems.length === 0, `${label}: ${name}, ${o.faces} faces, bounds, colours, pictures and groups as Blender has them${detail}`);
   }
+  // the lamps: each lamp by name, its kind, place, brightness, colour, and a spot's or sun's direction and cone
+  const tl = t.lights;
+  const legacyLamps = fileVersion(join(dir, file)) < 4.0;
+  const oldLamps = fileVersion(join(dir, file)) < 2.8;
+  // a lamp with a constraint is counted as unapplied, as a mesh with a modifier is
+  const ml = mesh.lights ?? [];
+  const lightOk = ml.length === tl.length && tl.every((l) => {
+    const r = ml.find((x) => x.name === l.name);
+    // a lamp's energy before Blender 4.0 is rescaled on load (2.80's 10 W point lamp is 1000 in 4.4), so its brightness is compared from 4.0 on
+    // before 2.8 Blender 4.4 leaves a lamp's matrix at the origin on load (2.79's lamp sits at 4.1, 1.0, 5.9 in the file), so its place is not compared there
+    if (!r || r.kind !== l.kind || (!oldLamps && !nearPoint(r.at, l.at)) || (!legacyLamps && Math.abs(r.brightness - l.brightness) > 1e-5)) return false;
+    // Blender's colour is scene-linear; the reader gives it as sRGB, as a light's colour is kept
+    const srgb = (v: number): number => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+    if (!r.color || !nearPoint([r.color.r, r.color.g, r.color.b], l.color.map((v: number) => srgb(Math.min(1, Math.max(0, v)))))) return false;
+    if (l.direction && (!r.direction || !nearPoint(r.direction, l.direction))) return false;
+    if (l.spread !== undefined && (Math.abs((r.spread ?? -1) - l.spread) > 1e-5 || Math.abs((r.beam ?? -1) - (l.beam ?? 0)) > 1e-5)) return false;
+    return true;
+  });
+  check(lightOk, `${label}: ${tl.length} lamps read as Blender has them (point, sun, spot: place, brightness, colour, direction, cone)`);
+
+  // the materials: each one Blender keeps in the file has the blend mode, cutoff, render method and Principled values it has
+  const blendNames: Record<string, string> = { OPAQUE: "opaque", CLIP: "clip", HASHED: "hashed", BLEND: "blend" };
+  const renderNames: Record<string, string> = { DITHERED: "dithered", BLENDED: "blended" };
+  const near1 = (a: number | null, b: number | null): boolean => (a === null || b === null ? a === b : Math.abs(a - b) < 1e-5);
+  const mats = new Map(blendMaterials(bytes).map((m) => [m.name, m]));
+  const matProblems = t.materials.filter((m) => {
+    const r = mats.get(m.name);
+    // a file before 2.8 can keep its materials elsewhere than the reader finds them (2.56's are not in its block list), so a missing one is not compared there
+    if (!r) return fileVersion(join(dir, file)) >= 2.8;
+    const render = r.render;
+    // a file before 4.2 has its blend mode only as it was stored: Blender 4.4 has already changed it on load, so it is not compared there
+    const blendOk = render === null || blendNames[m.blend] === r.blend;
+    // the Principled values only where the file has a node tree: Blender adds one on load to an older material without it
+    const principled = r.roughness !== null || r.alpha !== null || r.metallic !== null;
+    // an Alpha socket the file lacks (an old node tree) reads as none; Blender may give it its default on load
+    const valuesOk = !principled || ((r.alpha === null || near1(m.alpha, r.alpha)) && near1(m.roughness, r.roughness) && near1(m.metallic, r.metallic));
+    // a cutoff the file does not hold (before 2.5x) is not compared: Blender sets its own default on load
+    const cutoffOk = r.cutoff === null || near1(m.cutoff, r.cutoff);
+    return !blendOk || !cutoffOk || (render !== null && m.render !== null && renderNames[m.render] !== render) || !valuesOk;
+  });
+  check(matProblems.length === 0, `${label}: ${t.materials.length} materials with their blend modes, cutoffs and Principled values as Blender has them${matProblems.length ? `: ${matProblems.map((m) => m.name).join(", ")} differ` : ""}`);
+
   // the curves: how many splines are drawn, how many points, and where they lie
   const lines = linesOf(mesh);
   const pts = lines.flatMap((l) => l.points);
@@ -1015,8 +1225,40 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
   const lineBox = pts.length === 0 ? null : [[0, 1, 2].map((k) => Math.min(...axis(k))), [0, 1, 2].map((k) => Math.max(...axis(k)))];
   const near = (a: number[], b: number[]): boolean => a.every((v, i) => Math.abs(v - b[i]) < 2e-3);
   const boxOk = t.lines.bbox === null ? lineBox === null : lineBox !== null && near(lineBox[0], t.lines.bbox[0]) && near(lineBox[1], t.lines.bbox[1]);
-  const linesOk = lines.length === t.lines.splines && pts.length / 3 === t.lines.points && boxOk;
-  check(linesOk, `${label}: ${t.lines.splines} curve splines drawn, ${t.lines.points} points, as Blender evaluates them (${lines.length} splines, ${pts.length / 3} points)`);
+  // the points, matched one to one, each coordinate within 2e-3 (Blender's float32 against the reader's)
+  const mine = Array.from({ length: pts.length / 3 }, (_, i) => [pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]]);
+  const pointsOk = samePoints(mine, t.lines.coords);
+  const linesOk = lines.length === t.lines.splines && pts.length / 3 === t.lines.points && boxOk && pointsOk;
+  check(linesOk, `${label}: ${t.lines.splines} curve splines drawn, ${t.lines.points} points, as Blender evaluates them (${lines.length} splines, ${pts.length / 3} points${pointsOk ? "" : ", points differ"})`);
+}
+
+/**
+ * Whether two point lists are the same set, each point of one matched by a point of the other within 2e-3 on every
+ * axis. Both are sorted by x and matched in a sliding window, so points that differ only in z still pair up.
+ */
+function samePoints(a: number[][], b: number[][]): boolean {
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort((p, q) => p[0] - q[0]);
+  const sb = [...b].sort((p, q) => p[0] - q[0]);
+  const used = new Uint8Array(sb.length);
+  let lo = 0;
+  for (const p of sa) {
+    while (lo < sb.length && sb[lo][0] < p[0] - 2e-3) lo++;
+    let found = false;
+    for (let k = lo; k < sb.length && sb[k][0] <= p[0] + 2e-3; k++) {
+      if (!used[k] && nearPoint(p, sb[k])) {
+        used[k] = 1;
+        found = true;
+        break;
+      }
+    }
+    if (!found) return false;
+  }
+  return true;
+}
+
+function nearPoint(a: number[], b: number[]): boolean {
+  return a.every((v, i) => Math.abs(v - b[i]) < 2e-3);
 }
 
 function sorted(o: Record<string, number>): Record<string, number> {

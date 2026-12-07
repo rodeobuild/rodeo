@@ -11,11 +11,12 @@
 // by that material's Principled BSDF base colour (its viewport colour without such a node). A material whose
 // Base Color comes through an Image Texture node with a packed PNG or JPEG is a textured part: its UVMap is its
 // `uvs`, its image is its `texture`. Its Alpha input (when not linked) is the part's see-through share.
-// Shape keys come in at their current values (a relative key set). Bezier and poly curves come in as lines through
-// their evaluated points, in the tree's top level. Modifiers and constraints are not applied: an object with
+// Shape keys come in at their current values (a relative key set). Bezier, poly and NURBS curves come in as lines
+// through their evaluated points, in the tree's top level (a NURBS spline is evaluated as Blender's makeCurve does,
+// knots from its endpoint and Bezier flags, weights from its points). Modifiers and constraints are not applied: an object with
 // either comes in as its base mesh and is counted as an unapplied modifier or constraint. Left out and counted:
-// NURBS and solid curves, surfaces, text and metaballs, grease pencil, point clouds, volumes, collection instances,
-// linked objects, pictures not packed in the file, absolute shape key sets and shape keys with a vertex group.
+// solid curves, NURBS surfaces, text and metaballs, grease pencil, point clouds, volumes, collection instances,
+// linked objects, pictures not packed in the file and absolute shape key sets.
 // Lights, cameras, empties and armatures hold no geometry and are not counted. Geometry nodes, roughness and
 // metallic, and bone or vertex parents (ignored, so the object is placed by its own transform) are not read.
 // Colours are converted from Blender's linear values to sRGB, the palette a drawing's colours are picked from.
@@ -23,11 +24,12 @@
 
 import { decompress } from "fzstd";
 import { inflate } from "../export/flate.ts";
-import { treeTop, type MeshFile, type MeshLine, type MeshPart, type MeshTexture } from "./mesh.ts";
+import { treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture } from "./mesh.ts";
 
 const UTF8 = new TextDecoder();
 const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd];
 const CODE_OB = "OB\0\0";
+const CODE_MA = "MA\0\0";
 const CODE_SC = "SC\0\0";
 
 /** Blender's object types (DNA_object_types.h) that matter here. */
@@ -37,8 +39,6 @@ const OB_MESH = 1;
 const LEFT_OUT: ReadonlyMap<number, string> = new Map([
   [2, "curve or surface"],
   [3, "curve or surface"],
-  [4, "curve or surface"],
-  [5, "curve or surface"],
   [27, "curve or surface"],
   [26, "grease pencil"],
   [30, "grease pencil"],
@@ -65,15 +65,30 @@ const PRINCIPLED = "ShaderNodeBsdfPrincipled";
 const TEX_IMAGE = "ShaderNodeTexImage";
 /** object type of a legacy curve (a Bezier, poly or NURBS spline set) */
 const OB_CURVE = 2;
-/** Nurb.type: a polyline, a Bezier spline (NURBS splines are not evaluated) */
+/** object types of a text (FONT, 4) and a metaball (MBALL, 5); a text is counted, a metaball counted by its elements */
+const OB_FONT = 4;
+const OB_MBALL = 5;
+/** object type of a lamp: its data is a Lamp (Blender's Light, under its DNA name), whose type is one of the LA_ values below */
+const OB_LAMP = 10;
+const LA_LOCAL = 0;
+const LA_SUN = 1;
+const LA_SPOT = 2;
+/** Nurb.type: a polyline, a Bezier spline, a NURBS spline */
 const CU_POLY = 0;
 const CU_BEZIER = 1;
-/** a Nurb's flagu bit that closes it */
+const CU_NURBS = 4;
+/** Curve.flag's bit for a 3D curve; a curve without it is flat, its points' z ignored */
+const CU_3D = 1;
+/** a Nurb's flagu bits: it is closed (cyclic), its knots run through its end points, or it has Bezier knots */
 const CU_NURB_CYCLIC = 1;
+const CU_NURB_ENDPOINT = 2;
+const CU_NURB_BEZIER = 4;
 /** a BezTriple's handle type for a vector handle: a segment whose two ends are both vector is a straight line, one point */
 const HD_VECT = 2;
 /** Key.type: 1 for relative shape keys, each offset from the key it is relative to; 0 for absolute keys, which are not evaluated */
 const KEY_RELATIVE = 1;
+/** CustomData's layer type for a vertex's group weights (MDeformVert), Blender's CD_MDEFORMVERT */
+const CD_MDEFORMVERT = 2;
 /** the texture of a material's picture: the image its Base Color is linked to, with the parts it textures */
 interface Surface {
   color?: RGB;
@@ -81,6 +96,32 @@ interface Surface {
   image?: bigint;
   /** 0..1, the Alpha input when it is not linked */
   opacity?: number;
+  /** the material's blend mode (Material.blend_method): an opaque material is never see-through */
+  blend?: BlendMode;
+  /** the alpha cutoff of a clip material (Material.alpha_threshold); null in a file without the field */
+  cutoff?: number | null;
+  /** the render method of Blender 4.2 on: dithered or blended (Material.surface_render_method), null before it */
+  render?: "dithered" | "blended" | null;
+  /** the Principled roughness and metallic, when not linked (read, not drawn: a part has no finish) */
+  roughness?: number;
+  metallic?: number;
+}
+
+/** Material.blend_method's values: MA_BM_SOLID (opaque), MA_BM_CLIP, MA_BM_HASHED, MA_BM_BLEND */
+const BLEND_METHODS: Record<number, BlendMode> = { 0: "opaque", 3: "clip", 4: "hashed", 5: "blend" };
+type BlendMode = "opaque" | "clip" | "hashed" | "blend" | "other";
+
+/** A material as the file keeps it: its name, its blend mode and cutoff, its render method and its Principled values. */
+export interface BlendMaterial {
+  name: string;
+  blend: BlendMode;
+  /** the alpha cutoff, or null where the file has none */
+  cutoff: number | null;
+  render: "dithered" | "blended" | null;
+  /** the Principled Alpha, Roughness and Metallic when not linked, else null */
+  alpha: number | null;
+  roughness: number | null;
+  metallic: number | null;
 }
 /** deepest object parent chain followed */
 const MAX_DEPTH = 64;
@@ -154,6 +195,19 @@ interface Item {
 }
 
 /** Reads a .blend file into mesh parts; throws a short clause for what it can't read. */
+/**
+ * The materials a file keeps, each with its blend mode, alpha cutoff, render method and the Principled values
+ * (Alpha, Roughness, Metallic). Read for the ledger and the checks; the parts take only the see-through share.
+ */
+export function blendMaterials(bytes: Uint8Array): BlendMaterial[] {
+  try {
+    return new Reader(unpack(bytes)).materials();
+  } catch (e) {
+    if (e instanceof RangeError) throw new Error("it ends early");
+    throw e;
+  }
+}
+
 export function parseBlend(bytes: Uint8Array): MeshFile {
   try {
     return new Reader(unpack(bytes)).read();
@@ -266,6 +320,8 @@ class Reader {
   private readonly textureAt = new Map<bigint, number>();
   /** the lines of the curves read, each through its points in the file's units */
   private readonly lines: MeshLine[] = [];
+  /** the lamps read: point, sun and spot lights, placed by their object's world matrix */
+  private readonly lights: MeshLight[] = [];
 
   constructor(private readonly bytes: Uint8Array) {
     this.dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -301,8 +357,9 @@ class Reader {
     const frame = { mm: this.mmPerUnit(), yUp: false };
     const textures = this.textures.length ? { textures: this.textures } : {};
     // curves come in as lines, which a file's parts can't hold: they go in the tree's top level, as an OBJ's do
-    if (this.lines.length) return { parts: [], skipped: this.skipped, frame, tree: { symbols: [], top: { ...treeTop(parts, []), lines: this.lines } }, ...textures };
-    return { parts, skipped: this.skipped, frame, ...textures };
+    const lights = this.lights.length ? { lights: this.lights } : {};
+    if (this.lines.length) return { parts: [], skipped: this.skipped, frame, tree: { symbols: [], top: { ...treeTop(parts, []), lines: this.lines } }, ...textures, ...lights };
+    return { parts, skipped: this.skipped, frame, ...textures, ...lights };
   }
 
   // ---- blocks and structs ----------------------------------------------------------------------
@@ -689,6 +746,40 @@ class Reader {
   }
 
   /** Reads one scene object: a mesh's parts, or what is left out of them. */
+  /**
+   * A lamp: a point light, a sun (directional, shining down the object's -Z) or a spot, placed by its world matrix.
+   * An area light is counted, not read. Brightness is the file's energy where it is 10 or less, else 1.
+   */
+  private lamp(ob: Ref): void {
+    const la = this.refOf(this.ptr(ob, ["data"]), "Lamp");
+    if (!la) return;
+    // a constraint moves the lamp in ways that are not run here, so the lamp is counted, not placed
+    if (this.list(ob, ["constraints"], "bConstraint").length) return this.leave("unapplied constraint");
+    const type = this.num(la, ["type"]);
+    if (type !== LA_LOCAL && type !== LA_SUN && type !== LA_SPOT) return this.leave("area light");
+    const world = this.world(ob, 0);
+    const energy = this.num(la, ["energy"]);
+    const at: [number, number, number] = [world[3], world[7], world[11]];
+    // Blender keeps a lamp's colour in scene-linear values; a light's colour is sRGB, as a picker shows it
+    const color = { r: toSrgb(this.num(la, ["r"])), g: toSrgb(this.num(la, ["g"])), b: toSrgb(this.num(la, ["b"])) };
+    const base = { name: this.nameOf(ob), on: true, brightness: energy <= 10 ? energy : 1, at, color };
+    if (type === LA_LOCAL) {
+      this.lights.push({ kind: "point", ...base });
+      return;
+    }
+    // the object's own -Z axis (the third column of its world matrix, negated)
+    const len = Math.hypot(world[2], world[6], world[10]) || 1;
+    const direction: [number, number, number] = [-world[2] / len, -world[6] / len, -world[10] / len];
+    if (type === LA_SUN) {
+      this.lights.push({ kind: "directional", ...base, direction });
+      return;
+    }
+    // a spot's size is its full cone angle; its beam is that cone less the blend's soft edge
+    const spread = this.num(la, ["spotsize"]);
+    const beam = spread * (1 - this.num(la, ["spotblend"]));
+    this.lights.push({ kind: "spot", ...base, direction, spread, beam });
+  }
+
   private object(ob: Ref, holder: string, out: Item[]): void {
     const id = this.sub(ob, ["id"]);
     if (this.ptr(id, ["lib"])) return this.leave("linked object");
@@ -698,6 +789,17 @@ class Reader {
       return;
     }
     if (type === OB_CURVE) return this.curve(ob);
+    if (type === OB_LAMP) return this.lamp(ob);
+    // a text's evaluated outline is not stored in the file, so it is counted, not drawn
+    if (type === OB_FONT) return this.leave("text");
+    if (type === OB_MBALL) {
+      // a metaball's surface is made from its elements, which are not drawn: each element is counted
+      const mb = this.refOf(this.ptr(ob, ["data"]), "MetaBall");
+      const n = mb ? this.list(mb, ["elems"], "MetaElem").length : 0;
+      if (n) this.skipped["metaball element"] = (this.skipped["metaball element"] ?? 0) + n;
+      else this.leave("metaball");
+      return;
+    }
     const kind = LEFT_OUT.get(type);
     if (kind) return this.leave(kind);
     if (type !== OB_MESH) return;
@@ -791,6 +893,7 @@ class Reader {
   }
 
   private surface(mat: Ref): Surface {
+    const mode = this.modeOf(mat);
     const tree = this.refOf(this.ptr(mat, ["nodetree"]), "bNodeTree");
     if (tree) {
       const links = this.list(tree, ["links"], "bNodeLink");
@@ -813,10 +916,56 @@ class Reader {
         const alpha = sock("Alpha");
         const av = alpha && !this.linkedFrom(links, alpha) ? this.refOf(this.ptr(alpha, ["default_value"]), "bNodeSocketValueFloat") : null;
         if (av) out.opacity = clamp01(this.num(av, ["value"]));
-        return out;
+        const scalar = (id: string): number | undefined => {
+          const sk = sock(id);
+          const fv = sk && !this.linkedFrom(links, sk) ? this.refOf(this.ptr(sk, ["default_value"]), "bNodeSocketValueFloat") : null;
+          return fv ? this.num(fv, ["value"]) : undefined;
+        };
+        out.roughness = scalar("Roughness");
+        out.metallic = scalar("Metallic");
+        return { ...out, ...mode };
       }
     }
-    return { color: { r: toSrgb(this.num(mat, ["r"])), g: toSrgb(this.num(mat, ["g"])), b: toSrgb(this.num(mat, ["b"])) } };
+    return {
+      color: { r: toSrgb(this.num(mat, ["r"])), g: toSrgb(this.num(mat, ["g"])), b: toSrgb(this.num(mat, ["b"])) },
+      ...mode,
+    };
+  }
+
+  /**
+   * A material's blend mode, its alpha cutoff and its render method. From Blender 4.2 the render method (dithered or
+   * blended) is kept in surface_render_method, and Blender's blend_method is worked out from it (dithered is hashed,
+   * blended is blend, as rna_material.cc has it), so the stored blend_method is read only in files without the render
+   * method. A file before 4.2 has no opaque-or-see-through choice beyond its stored blend_method, which is what decides.
+   */
+  private modeOf(mat: Ref): Pick<Surface, "blend" | "cutoff" | "render"> {
+    const render = this.has(mat, ["surface_render_method"]) ? (this.num(mat, ["surface_render_method"]) === 1 ? "blended" : "dithered") : null;
+    // a file that has no blend_method field reads as opaque; the cutoff is null where the file has no alpha_threshold
+    const stored = this.has(mat, ["blend_method"]) ? this.num(mat, ["blend_method"]) : 0;
+    const blend: BlendMode = render === "blended" ? "blend" : render === "dithered" ? "hashed" : (BLEND_METHODS[stored] ?? "other");
+    const cutoff = this.has(mat, ["alpha_threshold"]) ? this.num(mat, ["alpha_threshold"]) : null;
+    return { blend, cutoff, render };
+  }
+
+  /** Every material in the file, with the values its surface gives (read, not drawn, apart from the Alpha share). */
+  materials(): BlendMaterial[] {
+    const out: BlendMaterial[] = [];
+    for (const b of this.blocks) {
+      if (b.code !== CODE_MA || b.addr === 0n) continue;
+      const mat = this.refOf(b.addr, "Material");
+      if (!mat) continue;
+      const surf = this.surface(mat);
+      out.push({
+        name: this.nameOf(mat),
+        blend: surf.blend ?? "other",
+        cutoff: surf.cutoff ?? null,
+        render: surf.render ?? null,
+        alpha: surf.opacity ?? null,
+        roughness: surf.roughness ?? null,
+        metallic: surf.metallic ?? null,
+      });
+    }
+    return out;
   }
 
   /** The node a socket's link comes from, when a link in the tree ends at this socket. */
@@ -838,7 +987,9 @@ class Reader {
     const texture = surf.image !== undefined ? this.textureOf(surf.image) : -1;
     const textured = texture >= 0 && uvMap() !== null;
     if (texture >= 0 && !textured) this.leave("texture with no UV map");
-    const opacity = surf.opacity !== undefined && surf.opacity < 1 ? { opacity: surf.opacity } : {};
+    // an opaque material is drawn solid whatever its Alpha says; the others keep their see-through share
+    const seeThrough = surf.opacity !== undefined && surf.opacity < 1 && surf.blend !== "opaque";
+    const opacity = seeThrough ? { opacity: surf.opacity } : {};
     if (textured) return { name, faces: [], texture, uvs: [], ...opacity };
     return { name, faces: [], ...(surf.color ? { color: surf.color } : {}), ...opacity };
   }
@@ -892,8 +1043,9 @@ class Reader {
   }
 
   /**
-   * A legacy curve's Bezier and poly splines, through their evaluated points (each Bezier segment sampled at its
-   * resolution, as Blender draws it), in the object's world space, as lines. A NURBS spline is counted, not drawn.
+   * A legacy curve's Bezier, poly and NURBS splines, through their evaluated points (each Bezier segment sampled at its
+   * resolution, a NURBS spline at its resolution as Blender's makeCurve samples it), in the object's world space, as lines.
+   * A NURBS surface (more than one row of points) is counted, not drawn.
    */
   private curve(ob: Ref): void {
     const cu = this.refOf(this.ptr(ob, ["data"]), "Curve");
@@ -901,18 +1053,20 @@ class Reader {
     // a curve with a bevel, an extrusion or a bevel object is a solid: counted, not drawn as its centre line
     if (this.num(cu, ["ext1"]) > 0 || this.num(cu, ["ext2"]) > 0 || this.optPtr(cu, ["bevobj"])) return this.leave("curve or surface");
     const world = this.world(ob, 0);
+    // a curve that is not 3D (Blender's CU_3D flag clear) has no height: its points' z is taken as zero
+    const flat = (this.num(cu, ["flag"]) & CU_3D) === 0;
     let unread = false;
     for (const nu of this.list(cu, ["nurb"], "Nurb")) {
       const type = this.num(nu, ["type"]);
       const closed = (this.num(nu, ["flagu"]) & CU_NURB_CYCLIC) !== 0;
-      const pts = type === CU_BEZIER ? this.bezierPoints(nu, closed) : type === CU_POLY ? this.polyPoints(nu) : null;
+      const pts = type === CU_BEZIER ? this.bezierPoints(nu, closed) : type === CU_POLY ? this.polyPoints(nu) : type === CU_NURBS ? this.nurbPoints(nu) : null;
       if (!pts || pts.length === 0) {
         unread = true;
         continue;
       }
       const placed: number[] = [];
       for (let i = 0; i < pts.length; i += 3) {
-        const [x, y, z] = [pts[i], pts[i + 1], pts[i + 2]];
+        const [x, y, z] = [pts[i], pts[i + 1], flat ? 0 : pts[i + 2]];
         for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
       }
       this.lines.push({ points: placed, closed });
@@ -959,6 +1113,24 @@ class Reader {
       out.push(...this.floats(last, ["vec"], 9).slice(3, 6));
     }
     return out;
+  }
+
+  /**
+   * A NURBS spline's points, through the evaluation in nurbCurvePoints. Each BPoint holds x, y, z and its weight.
+   * A spline with more than one row of points is a surface, which is not drawn (null).
+   */
+  private nurbPoints(nu: Ref): number[] | null {
+    if (this.num(nu, ["pntsv"]) > 1) return null;
+    const n = this.num(nu, ["pntsu"]);
+    const bp = this.ptr(nu, ["bp"]);
+    if (n < 2 || !bp) return null;
+    const flat: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const r = this.arrayAt(bp, "BPoint", i);
+      if (!r) return null;
+      flat.push(...this.floats(r, ["vec"], 4));
+    }
+    return nurbCurvePoints(flat, this.num(nu, ["orderu"]), this.num(nu, ["flagu"]), Math.max(1, this.num(nu, ["resolu"])));
   }
 
   /** A poly spline's points: each BPoint's x, y and z (its w is not a position). */
@@ -1075,7 +1247,7 @@ class Reader {
   /** A mesh's positions: a float3 layer from 3.5 on, else each MVert's co. */
   private positions(me: Ref, nv: number): Float64Array {
     const verts = new Float64Array(3 * nv);
-    const pos = this.attribute(me, "position", nv) ?? this.layer(me, ["vert_data", "vdata"], "position");
+    const pos = this.attribute(me, "position", nv) ?? this.layer(me, ["vdata", "vert_data"], "position");
     if (pos) {
       if (pos.len < 12 * nv) throw damaged("vertex list");
       for (let i = 0; i < 3 * nv; i++) verts[i] = this.dv.getFloat32(pos.at + 4 * i, this.le);
@@ -1115,8 +1287,11 @@ class Reader {
       if (b === base || b.at === base.at) continue;
       const value = this.num(b, ["curval"]);
       if (value === 0) continue;
-      if (this.str(b, ["vgroup"]) !== "") {
-        this.leave("shape key with a vertex group");
+      // a key with a vertex group is weighted per vertex by that group (0 where a vertex is not in it)
+      const group = this.str(b, ["vgroup"]);
+      const weights = group === "" ? null : this.groupWeights(me, group, nv);
+      if (group !== "" && !weights) {
+        this.leave("shape key with an unknown vertex group");
         continue;
       }
       const own = data(b);
@@ -1124,8 +1299,49 @@ class Reader {
       const rel = blocks[relIndex] && relIndex !== blocks.indexOf(b) ? blocks[relIndex] : base;
       const relData = rel === base ? basis : data(rel);
       if (!own || !relData) continue;
-      for (let i = 0; i < 3 * nv; i++) verts[i] += value * (own[i] - relData[i]);
+      for (let i = 0; i < 3 * nv; i++) verts[i] += value * (weights ? weights[Math.floor(i / 3)] : 1) * (own[i] - relData[i]);
     }
+  }
+
+  /**
+   * One vertex group's weight on each vertex, from the mesh's group names (its group is its place in the list) and its
+   * per-vertex weights (dvert, an MDeformVert holding MDeformWeight pairs). Null when the mesh has no group of that name.
+   */
+  private groupWeights(me: Ref, name: string, nv: number): Float64Array | null {
+    const names = this.list(me, ["vertex_group_names"], "bDeformGroup");
+    const index = names.findIndex((g) => this.str(g, ["name"]) === name);
+    if (index < 0) return null;
+    const out = new Float64Array(nv);
+    const dvert = this.vertWeightsAddr(me);
+    if (!dvert) return out;
+    for (let v = 0; v < nv; v++) {
+      const d = this.arrayAt(dvert, "MDeformVert", v);
+      if (!d) continue;
+      const dw = this.ptr(d, ["dw"]);
+      const total = this.num(d, ["totweight"]);
+      for (let j = 0; j < total; j++) {
+        const e = this.arrayAt(dw, "MDeformWeight", j);
+        if (e && this.num(e, ["def_nr"]) === index) out[v] = this.num(e, ["weight"]);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The address of a mesh's per-vertex group weights (an MDeformVert array): the CD_MDEFORMVERT layer of its vertex data
+   * from Blender 2.9 on (the dvert field is deprecated there), or the dvert field of an older file. 0 when it has none.
+   */
+  private vertWeightsAddr(me: Ref): bigint {
+    // a file before 2.9 has no vertex CustomData: its weights are in the dvert field
+    // the field is named vdata in the struct table of the Blender 4.4 files checked (vert_data in its source)
+    const vd = this.has(me, ["vdata", "vert_data"]) ? this.sub(me, ["vdata", "vert_data"]) : null;
+    const layers = vd ? this.ptr(vd, ["layers"]) : 0n;
+    const total = vd ? this.num(vd, ["totlayer"]) : 0;
+    for (let i = 0; layers && i < total; i++) {
+      const layer = this.arrayAt(layers, "CustomDataLayer", i);
+      if (layer && this.num(layer, ["type"]) === CD_MDEFORMVERT) return this.ptr(layer, ["data"]);
+    }
+    return this.optPtr(me, ["dvert"]);
   }
 
   /** A pre-2.8 mesh's faces: each MFace holds three vertices, or four when its v4 is set, and a material number (mat_nr). */
@@ -1198,6 +1414,138 @@ class Reader {
     for (let i = 0; i < count; i++) out[i] = this.dv.getInt32(r.at + 4 * i, this.le);
     return out;
   }
+}
+
+/**
+ * A NURBS spline's knot vector, as Blender's calcknots (curve.cc) makes it from the point count, the order and the
+ * flags: the knots run through the end points when the endpoint flag is set, repeat inside for the Bezier flag, and
+ * wrap for a cyclic spline. Returned with the one extra slot Blender allocates.
+ */
+export function nurbKnots(pnts: number, order: number, flag: number): number[] {
+  const cyclic = (flag & CU_NURB_CYCLIC) !== 0;
+  const isBezier = (flag & CU_NURB_BEZIER) !== 0;
+  const isEnd = (flag & CU_NURB_ENDPOINT) !== 0;
+  // inner knots repeat once, except on a Bezier spline, where they repeat order - 1 times
+  const repeatInner = isBezier ? order - 1 : 1;
+  // how many times 0 is repeated at the start
+  const head = isEnd ? order - (cyclic ? 1 : 0) : isBezier ? Math.min(2, repeatInner) : 1;
+  // knots that repeat the start's widths at the end
+  const tail = cyclic ? 2 * order - 1 : isEnd ? order : 0;
+  const count = pnts + order + (cyclic ? order - 1 : 0);
+  const knots = new Array<number>(count + 1).fill(0);
+  let r = head;
+  let current = 0;
+  const offset = isEnd && cyclic ? 1 : 0;
+  if (offset) {
+    knots[0] = current;
+    current += 1;
+  }
+  for (let i = offset; i < count - tail; i++) {
+    knots[i] = current;
+    r--;
+    if (r === 0) {
+      current += 1;
+      r = repeatInner;
+    }
+  }
+  const tailAt = count - tail;
+  for (let i = 0; i < tail; i++) knots[tailAt + i] = current + (knots[i] - knots[0]);
+  return knots;
+}
+
+/**
+ * The B-spline basis at t (Blender's basisNurb): fills basis with the weights of the points that affect t and
+ * returns the first and last of those with a weight above zero.
+ */
+function basisNurb(t0: number, order: number, pnts: number, knots: number[], basis: Float64Array): { start: number; end: number } {
+  const orderPlusPnts = order + pnts;
+  const opp2 = orderPlusPnts - 1;
+  let t = t0;
+  if (t < knots[0]) t = knots[0];
+  else if (t > knots[opp2]) t = knots[opp2];
+  const o2 = order + 1;
+  let i1 = 0;
+  let i2 = 0;
+  let i = 0;
+  for (i = 0; i < opp2; i++) {
+    if (knots[i] !== knots[i + 1] && t >= knots[i] && t <= knots[i + 1]) {
+      basis[i] = 1;
+      i1 = Math.max(i - o2, 0);
+      i2 = i;
+      i++;
+      while (i < opp2) {
+        basis[i] = 0;
+        i++;
+      }
+      break;
+    }
+    basis[i] = 0;
+  }
+  basis[i] = 0;
+  for (let j = 2; j <= order; j++) {
+    if (i2 + j >= orderPlusPnts) i2 = opp2 - j;
+    for (let k = i1; k <= i2; k++) {
+      const dd = knots[k + j - 1] - knots[k];
+      const d = basis[k] !== 0 && dd !== 0 ? ((t - knots[k]) * basis[k]) / dd : 0;
+      const ee = knots[k + j] - knots[k + 1];
+      const e = basis[k + 1] !== 0 && ee !== 0 ? ((knots[k + j] - t) * basis[k + 1]) / ee : 0;
+      basis[k] = d + e;
+    }
+  }
+  let start = 1000;
+  let end = 0;
+  for (let k = i1; k <= i2; k++) {
+    if (basis[k] > 0) {
+      end = k;
+      if (start === 1000) start = k;
+    }
+  }
+  return { start, end };
+}
+
+/**
+ * A NURBS spline evaluated as Blender's BKE_nurb_makeCurve does it: resolu points for each segment of the spline
+ * (segments are the points less one, or all of them when cyclic), each the weighted average of the control points
+ * its knots reach. bp is the control points, four floats each (x, y, z and the weight), in the file's order.
+ * Returns the points' x, y, z in order, or null when the spline is too short or its order is out of range.
+ */
+export function nurbCurvePoints(bp: number[], order: number, flag: number, resolu: number): number[] | null {
+  const pntsu = Math.floor(bp.length / 4);
+  if (pntsu < 2 || order < 2 || order > pntsu) return null;
+  const cyclic = (flag & CU_NURB_CYCLIC) !== 0;
+  const cycl = cyclic ? order - 1 : 0;
+  const count = resolu * (cyclic ? pntsu : pntsu - 1);
+  if (count <= 0) return null;
+  const knots = nurbKnots(pntsu, order, flag);
+  const ustart = knots[order - 1];
+  const uend = cyclic ? knots[pntsu + order - 1] : knots[pntsu];
+  const span = count - (cyclic ? 0 : 1);
+  const ustep = span > 0 ? (uend - ustart) / span : 0;
+  const basis = new Float64Array(knots.length + 1);
+  const sum = new Float64Array(knots.length + 1);
+  const out: number[] = [];
+  for (let k = 0; k < count; k++) {
+    const u = ustart + k * ustep;
+    const { start, end } = basisNurb(u, order, pntsu + cycl, knots, basis);
+    // a point's index: the first pntsu are the control points, the rest wrap round to the first again
+    const at = (i: number): number => (i >= pntsu ? i - pntsu : i);
+    let sumdiv = 0;
+    for (let i = start; i <= end; i++) {
+      sum[i] = basis[i] * bp[at(i) * 4 + 3];
+      sumdiv += sum[i];
+    }
+    if (sumdiv !== 0 && (sumdiv < 1 - 1e-6 || sumdiv > 1 + 1e-6)) {
+      for (let i = start; i <= end; i++) sum[i] /= sumdiv;
+    }
+    const xyz = [0, 0, 0];
+    for (let i = start; i <= end; i++) {
+      if (sum[i] === 0) continue;
+      const p = at(i) * 4;
+      for (let c = 0; c < 3; c++) xyz[c] += sum[i] * bp[p + c];
+    }
+    out.push(...xyz);
+  }
+  return out;
 }
 
 /** The image type a picture's first bytes name: PNG or JPEG, the two a texture can be drawn from; null for others. */
