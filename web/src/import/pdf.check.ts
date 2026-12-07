@@ -1956,6 +1956,38 @@ const fromHex = (h: string): Uint8Array => Uint8Array.from(h.match(/../g)!.map((
   check(page.pictures.length === 1 && page.skipped["pictures in other formats"] === undefined && boxIs(page.pictures[0], 0, 0, 40, 30), `an inline CCF picture is read (skipped ${JSON.stringify(page.skipped)})`);
 }
 
+// ---- JBIG2 pictures (JBIG2Decode, embedded segments, with a /JBIG2Globals stream) ----------------------
+
+{
+  // the Group 4 bitmap above as a JBIG2 page: a page information segment and an immediate generic region coded with
+  // MMR (its data is the Group 4 stream); the picture names a JBIG2Globals stream, empty and Flate-compressed
+  const be32 = (v: number): number[] => [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
+  const segment = (num: number, type: number, data: number[]): number[] => [...be32(num), type, 0x00, 0x01, ...be32(data.length), ...data];
+  const g4 = Array.from(fromHex(G4_HEX));
+  const page = [...be32(40), ...be32(30), ...be32(0), ...be32(0), 0x00, 0x00, 0x00];
+  const region = [...be32(40), ...be32(30), ...be32(0), ...be32(0), 0x00, 0x01, ...g4];
+  const data = new Uint8Array([...segment(0, 48, page), ...segment(1, 38, region)]);
+  const globals = stream("/Filter /FlateDecode", deflateSync(new Uint8Array(0)));
+  const pdf = onePage("q 40 0 0 30 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 40 /Height 30 /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /JBIG2Decode /DecodeParms << /JBIG2Globals 6 0 R >>", data), globals]);
+  const pg = await firstPage(pdf);
+  const png = await pngOf(pg.pictures[0]);
+  let good = !!png && png.width === 40 && png.height === 30;
+  for (let y = 0; good && y < 30; y++) for (let x = 0; x < 40; x++) {
+    const black = (((x - y) % 9) + 9) % 9 >= 4;
+    const ch = png!.colorType === 6 ? 4 : 3;
+    if ((png!.px[(y * 40 + x) * ch] < 128) !== black) { good = false; break; }
+  }
+  check(pg.pictures.length === 1 && pg.pictures[0]?.mime === "image/png" && boxIs(pg.pictures[0], 0, 0, 40, 30) && good, `a JBIG2 picture (JBIG2Decode, an MMR generic region, with a JBIG2Globals stream) is read and its 40 by 30 pixels are the page's (skipped ${JSON.stringify(pg.skipped)})`);
+  // the same page as a stencil mask paints the fill colour where the bits are 0 (black)
+  const sp = await firstPage(onePage("q 1 0 0 rg 40 0 0 30 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 40 /Height 30 /ImageMask true /Filter /JBIG2Decode", data)]));
+  check(sp.pictures.length === 1 && sp.skipped["pictures in other formats"] === undefined, `a JBIG2 stencil mask is read (skipped ${JSON.stringify(sp.skipped)})`);
+  // a refinement of the page with typical prediction (TPGRON), which Rodeo leaves out: the picture is read and counted
+  const refine = [...be32(40), ...be32(30), ...be32(0), ...be32(0), 0x00, 0x03];
+  const partly = new Uint8Array([...segment(0, 48, page), ...segment(1, 38, region), ...segment(2, 42, refine)]);
+  const pp = await firstPage(onePage("q 40 0 0 30 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 40 /Height 30 /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /JBIG2Decode", partly)]));
+  check(pp.pictures.length === 1 && pp.skipped["pictures read in part (JBIG2 parts not decoded)"] === 1, `a JBIG2 picture with a part Rodeo doesn't decode is read and counted (skipped ${JSON.stringify(pp.skipped)})`);
+}
+
 // Real public files: PDF_SAMPLES=<folder> walks the folder and prints one row per PDF, what it reads, and anything refused.
 const samples = process.env.PDF_SAMPLES;
 if (samples) {

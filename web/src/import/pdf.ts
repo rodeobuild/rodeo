@@ -16,7 +16,7 @@
 // cross-reference table doesn't matter; the last definition of an object wins, as an incremental
 // update's would. Files encrypted with the standard security handler are opened with the empty user
 // password (pdfCrypt.ts); one that needs a password is refused. Streams decode with the Flate, LZW, ASCII hex,
-// ASCII85 and run-length filters, with PNG and TIFF predictors.
+// ASCII85 and run-length filters, with PNG and TIFF predictors; fax (CCITT) and JBIG2 pictures decode to 1-bit rows.
 
 import { crc32, setU32be } from "../core/bytes.ts";
 import type { BBox, Pt } from "../core/types.ts";
@@ -27,6 +27,7 @@ import { iccColor, iccCmykColor, labToSrgbFrom, type IccColor, type IccCmykColor
 import { decodeJpegSamples, type JpegSamples } from "./emfJpeg.ts";
 import { splitJpx, splitJpxIndex, type JpxSplit } from "./pdfJpx.ts";
 import { ccittFax, faxParms } from "./pdfFax.ts";
+import { jbig2Detail } from "./pdfJbig2.ts";
 import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } from "./pdfCrypt.ts";
 import { axialStrip, bandCount, boxOfPoints, boxesMeet, clipToConvex, discPolygon, FIT_SAMPLES, fitStops, mapPoints, STRIP_REACH, totalVariation } from "./pdfShading.ts";
 import { meshPatches, meshTriangles, readMeshPatches, readMeshTriangles, type MeshLayout, type MeshPiece, type RgbOf } from "./pdfMesh.ts";
@@ -754,6 +755,8 @@ class Reader {
   private readonly packed = new Map<number, { data: Uint8Array; pos: number }>();
   private readonly cache = new Map<number, Obj>();
   private readonly decoded = new WeakMap<Stream, Promise<Uint8Array>>();
+  /** JBIG2 pictures decoded with some of their segments left out (a kind Rodeo doesn't decode, or damaged) */
+  readonly partlyDecoded = new WeakSet<Stream>();
 
   constructor(readonly bytes: Uint8Array) {}
 
@@ -1075,7 +1078,7 @@ class Reader {
     return new Stream(o, b.subarray(start, end));
   }
 
-  /** A stream's data with its filters undone; image filters throw UnsupportedFilter, except a JPEG left last. */
+  /** A stream's data with its filters undone; image filters throw UnsupportedFilter, except a JPEG or JPEG 2000 left last (fax and JBIG2 pictures are decoded). */
   decode(s: Stream): Promise<Uint8Array> {
     let p = this.decoded.get(s);
     if (!p) {
@@ -1134,6 +1137,17 @@ class Reader {
           const fp = faxParms({ K: val("K"), Columns: val("Columns"), Rows: val("Rows"), EncodedByteAlign: val("EncodedByteAlign"), EndOfLine: val("EndOfLine"), EndOfBlock: val("EndOfBlock"), BlackIs1: val("BlackIs1"), DamagedRowsBeforeError: val("DamagedRowsBeforeError") }, { width, height: num(this.get(s.dict.get("Height"))) });
           if (fp.Columns !== width) throw new Error("the fax columns are not the picture's width");
           data = ccittFax(data, fp);
+          break;
+        }
+        case "JBIG2Decode": {
+          // a JBIG2 picture's page decodes (pdfJbig2.ts) to packed 1-bit rows of the picture's width, as a fax one
+          // does; its /JBIG2Globals stream holds the symbols and tables its segments share, decoded through its own filters
+          if (i < filters.length - 1) throw new UnsupportedFilter(name);
+          const g = dp ? this.get(dp.get("JBIG2Globals")) : undefined;
+          const globals = g instanceof Stream ? await this.decode(g) : null;
+          const jb = jbig2Detail(data, globals, num(this.get(s.dict.get("Width"))), num(this.get(s.dict.get("Height"))));
+          if (jb.damaged > 0 || Object.keys(jb.skipped).length > 0) this.partlyDecoded.add(s);
+          data = jb.bits;
           break;
         }
         case "JPXDecode":
@@ -3317,6 +3331,7 @@ class Painter {
       this.skip(err instanceof UnsupportedFilter ? "pictures in other formats" : "unreadable streams");
       return;
     }
+    if (r.partlyDecoded.has(s)) this.skip("pictures read in part (JBIG2 parts not decoded)");
     if (jpx) data = jpx.samples;
     let alpha: Plane | null = null;
     const sm = stencil ? null : r.get(s.dict.get("SMask"));
