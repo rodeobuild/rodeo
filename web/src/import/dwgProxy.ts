@@ -9,14 +9,18 @@
 // into its object coordinate system (OCS), the way AutoCAD stores it, so import/dxf.ts places it with its
 // extrusion. Attribute records set the colour (14, 22), the lineweight (23) and the line type scale (24)
 // for the shapes after them. A graphic that moves what follows with a matrix is refused whole, since those
-// shapes would be placed wrong, and any other command (meshes, shells, rays, 3-point circles, fills) is
-// counted as unsupported and left out.
+// shapes would be placed wrong, and any other command (meshes, rays, 3-point circles, clips) is counted as
+// unsupported and left out. A shell (9) comes in as one 3DFACE per triangle (a quad as one, an n-gon fanned),
+// and a unicode text (38) as TEXT, read as UTF-16 with its two zero bytes as the end. A polygon (7) drawn
+// after a fill record (20) with a non-zero value is a solid HATCH, as ezdxf draws it; the fill applies to
+// the next shape only, as ezdxf's reader resets it after each shape. Command 51 is 4 bytes that no ODA
+// layout names; its value is counted in `logged` (AC1014 and AC1027 files hold it as zero).
 
 import type { Pair } from "./dxf.ts";
 
 /** One shape of a proxy's drawing, as the DXF group codes import/dxf.ts reads for that entity type. */
 export interface ProxyShape {
-  readonly type: "CIRCLE" | "ARC" | "LWPOLYLINE" | "TEXT";
+  readonly type: "CIRCLE" | "ARC" | "LWPOLYLINE" | "TEXT" | "3DFACE" | "HATCH";
   /** the geometry and extrusion (210 to 230) of the shape */
   readonly pairs: Pair[];
   /** the colour (62 or 420), lineweight (370) and line type scale (48) the graphic set for this shape; empty when it set none */
@@ -27,6 +31,8 @@ export interface ProxyGraphic {
   readonly shapes: readonly ProxyShape[];
   /** the commands left out, by command number */
   readonly unsupported: Readonly<Record<string, number>>;
+  /** command 51 and other records with no layout here, counted by command and value (for example "51 00000000") */
+  readonly logged: Readonly<Record<string, number>>;
   /** true when the graphic could not be read at all (a matrix, or a record that runs past its end) */
   readonly refused: boolean;
 }
@@ -37,6 +43,9 @@ const POLYLINE = 6;
 const POLYGON = 7;
 const TEXT = 10;
 const TEXT2 = 11;
+const SHELL = 9;
+const UNICODE_TEXT2 = 38;
+const LOGGED51 = 51;
 const COLOUR = 14;
 const LAYER = 16;
 const LINETYPE = 18;
@@ -219,7 +228,7 @@ function paddedText(data: Uint8Array, at: number): { text: string; next: number 
   let end = at;
   while (end < data.length && data[end] !== 0) end++;
   if (end >= data.length) throw new RangeError("a proxy text has no end");
-  return { text: new TextDecoder("windows-1252").decode(data.subarray(at, end)), next: end + 1 };
+  return { text: new TextDecoder("windows-1252").decode(data.subarray(at, end)), next: alignTo4(end + 1) };
 }
 
 /**
@@ -240,12 +249,15 @@ export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const shapes: ProxyShape[] = [];
   const unsupported: Record<string, number> = {};
-  const refuse = (): ProxyGraphic => ({ shapes: [], unsupported: {}, refused: true });
+  const logged: Record<string, number> = {};
+  const refuse = (): ProxyGraphic => ({ shapes: [], unsupported: {}, logged: {}, refused: true });
   const skip = (type: number): void => {
     unsupported[String(type)] = (unsupported[String(type)] ?? 0) + 1;
   };
   // the attributes the graphic sets; they hold for the shapes after them, as the proxy's drawing does
   const attributes: Attributes = { colour: [], weight: [], scale: [] };
+  // the fill flag set by command 20; it applies to the next shape a polygon makes, then resets (as ezdxf's reader does)
+  let fill = false;
   /** The graphic's colour, lineweight and scale as they stand now, for a shape drawn with them. */
   const styleOf = (): Pair[] => [...attributes.colour, ...attributes.weight, ...attributes.scale];
   // a graphic opens with an 8-byte header (its total size, then its record count), as ezdxf reads it; the records follow
@@ -260,6 +272,7 @@ export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
     const data = bytes.subarray(at, index + size);
     const d = new DataView(data.buffer, data.byteOffset, data.byteLength);
     if (type === PUSH_MATRIX || type === PUSH_MATRIX2 || type === POP_MATRIX) return refuse();
+    const shapesBefore = shapes.length;
     try {
       switch (type) {
         case COLOUR:
@@ -272,9 +285,9 @@ export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
           const lw = d.getUint32(0, true);
           if (lw <= MAX_LINEWEIGHT) attributes.weight = [pair(370, lw)];
           else {
-            // by layer (-1) and by block (-2) are kept as they are; any other negative value is the default, which leaves the entity's own
+            // by layer (-1) and by block (-2) are kept as they are; any other negative value is the default (-3), as ezdxf maps it
             const signed = lw - 0x100000000;
-            attributes.weight = signed === -1 || signed === -2 ? [pair(370, signed)] : [];
+            attributes.weight = [pair(370, signed === -1 || signed === -2 ? signed : -3)];
           }
           break;
         }
@@ -285,8 +298,20 @@ export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
         case LINETYPE:
           // a layer or line type is an index into the file's tables, which this reader does not keep in order; left out
           break;
-        case MARKER:
         case FILL_ON:
+          if (d.byteLength < 4) throw new RangeError("a fill record holds one number");
+          fill = d.getUint32(0, true) !== 0;
+          break;
+        case LOGGED51:
+          // 4 bytes no layout here names; kept by value so a later reader can see what it holds
+          if (d.byteLength < 4) throw new RangeError("command 51 holds one number");
+          {
+            const key = `51 ${d.getUint32(0, true).toString(16).padStart(8, "0")}`;
+            logged[key] = (logged[key] ?? 0) + 1;
+          }
+          skip(type);
+          break;
+        case MARKER:
         case MATERIAL:
           // a point marker, a fill flag and a material change how a shape is marked or filled, not its outline, which
           // is all this reader draws; they are read past (their size counts them) and not counted as unsupported
@@ -318,12 +343,14 @@ export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
           shapes.push({ type: "TEXT", pairs: textPairs(at3, dir, o, d.getFloat64(72, true), d.getFloat64(80, true), d.getFloat64(88, true), text), style: styleOf() });
           break;
         }
-        case TEXT2: {
-          // as TEXT, but the text is followed by two lengths, four doubles, five flags and two font names
+        case TEXT2:
+        case UNICODE_TEXT2: {
+          // as TEXT, but the text is followed by two lengths, four doubles, five flags and two font names;
+          // command 38 holds the text as UTF-16 with two zero bytes at its end
           const o = ocsOf(vec(d, 24));
           const at3 = toOcs(o, vec(d, 0));
           const dir = vec(d, 48);
-          const { text, next } = paddedText(data, 72);
+          const { text, next } = type === UNICODE_TEXT2 ? paddedUnicode(data, 72) : paddedText(data, 72);
           const dv = new DataView(data.buffer, data.byteOffset + next, data.byteLength - next);
           const height = dv.getFloat64(8, true);
           const width = dv.getFloat64(16, true);
@@ -331,6 +358,9 @@ export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
           shapes.push({ type: "TEXT", pairs: textPairs(at3, dir, o, height, width, oblique, text), style: styleOf() });
           break;
         }
+        case SHELL:
+          for (const face of shellFaces(data)) shapes.push({ type: "3DFACE", pairs: face, style: styleOf() });
+          break;
         case POLYLINE:
         case POLYGON: {
           const count = data.length >= 4 ? d.getUint32(0, true) : -1;
@@ -338,11 +368,20 @@ export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
             skip(type);
             break;
           }
-          const pairs: Pair[] = [pair(90, count), pair(70, type === POLYGON ? 1 : 0)];
+          const xy: number[] = [];
           for (let k = 0; k < count; k++) {
             const p = 4 + k * 24;
-            pairs.push(pair(10, d.getFloat64(p, true)), pair(20, d.getFloat64(p + 8, true)));
+            xy.push(d.getFloat64(p, true), d.getFloat64(p + 8, true));
           }
+          if (type === POLYGON && fill) {
+            // a filled polygon is a solid HATCH with one polyline loop, as ezdxf makes it
+            const pairs: Pair[] = [pair(70, 1), pair(91, 1), pair(92, 2), pair(72, 0), pair(73, 1), pair(93, count)];
+            for (let k = 0; k < count; k++) pairs.push(pair(10, xy[2 * k]), pair(20, xy[2 * k + 1]));
+            shapes.push({ type: "HATCH", pairs, style: styleOf() });
+            break;
+          }
+          const pairs: Pair[] = [pair(90, count), pair(70, type === POLYGON ? 1 : 0)];
+          for (let k = 0; k < count; k++) pairs.push(pair(10, xy[2 * k]), pair(20, xy[2 * k + 1]));
           shapes.push({ type: "LWPOLYLINE", pairs, style: styleOf() });
           break;
         }
@@ -360,9 +399,74 @@ export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
       if (e instanceof RangeError) skip(type);
       else throw e;
     }
+    // a shape made by this record uses the fill, which then resets; a record that makes none leaves it set
+    if (shapes.length > shapesBefore) fill = false;
     index += size;
   }
-  return { shapes, unsupported, refused: false };
+  return { shapes, unsupported, logged, refused: false };
+}
+
+/** The next 4-byte boundary, as ezdxf's byte stream reads on after a string (its default alignment). */
+const alignTo4 = (n: number): number => (n % 4 === 0 ? n : n + 4 - (n % 4));
+
+/** A unicode text's string: UTF-16 little-endian from `at` to its first two zero bytes at an even offset (ezdxf's PUS). */
+function paddedUnicode(data: Uint8Array, at: number): { text: string; next: number } {
+  for (let end = at; end + 1 < data.length; end += 2) {
+    if (data[end] === 0 && data[end + 1] === 0) return { text: new TextDecoder("utf-16le").decode(data.subarray(at, end)), next: alignTo4(end + 2) };
+  }
+  throw new RangeError("a unicode text has no end");
+}
+
+/**
+ * A shell's faces (command 9) as 3DFACE pairs, one per triangle: a triangle repeats its third corner, a quad is one
+ * face of four corners, and an n-gon is fanned from its first corner. Layout as ezdxf's shell reader: the vertex count
+ * (4 bytes), that many 3-double points, the face entry count, then each face as its signed edge count and that many
+ * vertex indices (the entry count includes the edge counts). Traits after the faces are not read. A face with an index
+ * past the vertices, or fewer than three corners, is left out.
+ */
+function shellFaces(data: Uint8Array): Pair[][] {
+  const d = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const nv = d.getUint32(0, true);
+  const vertsAt = 4;
+  const facesAt = vertsAt + nv * 24;
+  if (facesAt + 4 > data.length) throw new RangeError("a shell's vertices run past its data");
+  const vertex = (k: number): Vec3 => vec(d, vertsAt + k * 24);
+  const entries = d.getUint32(facesAt, true);
+  let at = facesAt + 4;
+  let read = 0;
+  const out: Pair[][] = [];
+  while (read < entries) {
+    if (at + 4 > data.length) throw new RangeError("a shell's faces run past its data");
+    const edges = Math.abs(d.getInt32(at, true));
+    at += 4;
+    read += 1 + edges;
+    if (at + edges * 4 > data.length) throw new RangeError("a shell's face runs past its data");
+    const corners: Vec3[] = [];
+    let valid = edges >= 3;
+    for (let k = 0; k < edges; k++) {
+      const index = d.getUint32(at, true);
+      at += 4;
+      if (index < nv) corners.push(vertex(index));
+      else valid = false;
+    }
+    if (!valid) continue;
+    if (corners.length === 4) out.push(faceOf(corners));
+    else {
+      // a triangle repeats its third corner as the fourth; a larger face is fanned from its first corner
+      for (let k = 1; k + 1 < corners.length; k++) out.push(faceOf([corners[0], corners[k], corners[k + 1], corners[k + 1]]));
+    }
+  }
+  return out;
+}
+
+/** A 3DFACE's group codes for four corners (a triangle has its third corner repeated as the fourth). */
+function faceOf(corners: readonly Vec3[]): Pair[] {
+  const pairs: Pair[] = [];
+  corners.forEach((p, k) => {
+    const c = [10, 11, 12, 13][k];
+    pairs.push(pair(c, p[0]), pair(c + 10, p[1]), pair(c + 20, p[2]));
+  });
+  return pairs;
 }
 
 /** A 3D point from a record's raw doubles at `at`. */

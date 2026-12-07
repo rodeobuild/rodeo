@@ -82,6 +82,7 @@ export const RELEASES: readonly Release[] = [
 - Compressed LAZ and COPC point clouds open, as LAS files do.
 - Shapefiles bring MultiPatch 3D surfaces as meshes, read heights, measures, Visual FoxPro fields and memo files, and keep going past a damaged record; Export Shapefile writes eastings and northings with a .prj for a drawing placed in UTM or Web Mercator.
 - USD files bring their curves as lines, points as points, PointInstancers as symbols placed at every instance, capsules and planes, and a material's roughness, metallic and other inputs in Object Info.
+- DXF and DWG custom objects bring the filled areas, 3D faces and Unicode texts of their proxy graphics; DXF PDF underlays come in as their outlines, live sections as a line on a Section class, and MicroStation V8 sheets open at their own size, where some failed before.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.

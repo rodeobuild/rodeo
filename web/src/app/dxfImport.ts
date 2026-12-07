@@ -249,6 +249,7 @@ async function placeDwg(drawing: DwgDrawing, bytes: Uint8Array, name: string, sc
     const n = drawing.missingImages.length;
     toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the ${binaryKind(name)} together with ${drawing.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
   }
+  underlayNote(drawing);
 }
 
 /** What saves a drawing's named views (a DXF's VIEW table) as saved views, loaded only when it has some. */
@@ -312,6 +313,7 @@ async function importDxfText(file: Blob, text: string[], name: string, scene: Sc
     const n = meshed.missingImages.length;
     toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the DXF together with ${meshed.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
   }
+  underlayNote(meshed);
 }
 
 /** The pictures among `files`, by upper-case base name, as the DXF reader looks an IMAGE's file up. */
@@ -767,3 +769,10 @@ function missingXrefs(drawing: DxfDrawing, sources: ReadonlyMap<string, XrefSour
   return [...names.values()];
 }
 
+/** PDF underlays are drawn as their clip outlines only: says so, naming the PDFs to import for their pages. */
+function underlayNote(drawing: DxfDrawing): void {
+  const files = (drawing.underlays ?? []).map((f) => f.split(/[\\/]/).pop() ?? f);
+  if (files.length === 0) return;
+  const one = files.length === 1;
+  toast(`${one ? "A PDF underlay is drawn as its outline" : `${files.length} PDF underlays are drawn as outlines`}: import ${files.join(", ")} to see ${one ? "its page" : "their pages"}.`, "info");
+}

@@ -292,6 +292,8 @@ export interface DxfDrawing {
   readonly views?: readonly MeshView[];
   /** the file names of IMAGEs whose picture was not given beside the drawing (their outlines are drawn instead) */
   readonly missingImages?: readonly string[];
+  /** the PDF files of PDF underlays: each underlay's page is not drawn, only its clip outline, which is on the file's name here */
+  readonly underlays?: readonly string[];
   /** the GROUP objects of the drawing, each with the indices of its members in `entities` (empty when there are none) */
   readonly groups?: readonly DxfGroup[];
   /** the LIGHT entities and the SUN object of the drawing (empty when there are none) */
@@ -528,6 +530,8 @@ export interface Walk {
   readonly images: ReadonlyMap<string, Uint8Array>;
   /** the IMAGE file names that were not given */
   readonly missing: Set<string>;
+  /** the PDF file names of PDF underlays, whose pages Rodeo does not draw (their clip outlines are drawn) */
+  readonly underlays: Set<string>;
   /** the xrefs being drawn, outermost first: an xref is not drawn inside itself */
   readonly open: string[];
   /** the layers of xrefs that are off or frozen, by upper-case name */
@@ -580,7 +584,7 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
   const tables = entriesOf(sections.get("TABLES") ?? []);
   const entityList = entriesOf(sections.get("ENTITIES") ?? []);
   return {
-    entities: leadersNamed(withClips(withAcis(withImages(withProxyGraphics(inDrawOrder(entityList, objects)), objects), acds), objects), tables),
+    entities: leadersNamed(withClips(withAcis(withImages(withUnderlays(withProxyGraphics(inDrawOrder(entityList, objects)), objects), objects), acds), objects), tables),
     blocks,
     tables: tablesOf(tables, headerNum(header, "$LTSCALE", 40, 1)),
     insunits: insUnits(header),
@@ -663,7 +667,7 @@ function walkOf(
   sources: ReadonlyMap<string, XrefSource>,
   images: ReadonlyMap<string, Uint8Array>,
 ): Walk {
-  return { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, images, missing: new Set(), open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null, current: null, lights: [] };
+  return { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, images, missing: new Set(), underlays: new Set(), open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null, current: null, lights: [] };
 }
 
 /** The drawing a walk made: its entities, meshes, solids and counts, in millimetres at `mmPerUnit`. */
@@ -689,6 +693,7 @@ function finishOf(
     hiddenLayers,
     xrefs: xrefs.map((x) => ({ name: x.name, path: x.path, overlay: x.overlay, found: sources.has(x.name.toUpperCase()) })),
     missingImages: [...w.missing],
+    underlays: [...w.underlays],
     groups,
     lights: [...w.lights, ...(objects.sun ?? [])],
   };
@@ -830,10 +835,18 @@ function paperSourceOf(objects: ReadonlyMap<string, Entry>, tables: readonly Ent
     const paperMm = numOf(o, 72, 1) === 0 ? 25.4 : 1;
     // 73 odd is a plot turned a quarter: the sheet lies across the paper, so its width and height swap
     const turned = Math.abs(numOf(o, 73)) % 2 === 1;
-    const w = numOf(o, 44, 297);
-    const h = numOf(o, 45, 210);
     const limits = layoutLimitsOf(o);
-    sheets.push({ name, tab: numOf(o, 71, 0), paperMm, width: turned ? h : w, height: turned ? w : h, entries, viewports, layerNames, ...(limits ? { limits } : {}) });
+    // Some writers (cadkit's DGN to DXF among them) leave 44 and 45 at 0: the sheet is then its limits' size, in millimetres,
+    // already as the sheet lies (the limits are in paper space, so no quarter turn applies to them)
+    const span = limits ? { x: (limits.max.x - limits.min.x) * paperMm, y: (limits.max.y - limits.min.y) * paperMm } : null;
+    let w = numOf(o, 44, 297);
+    let h = numOf(o, 45, 210);
+    let lies = turned;
+    if (!(w > 0 && h > 0)) {
+      if (span && span.x > 0 && span.y > 0) [w, h, lies] = [span.x, span.y, false];
+      else [w, h] = [297, 210];
+    }
+    sheets.push({ name, tab: numOf(o, 71, 0), paperMm, width: lies ? h : w, height: lies ? w : h, entries, viewports, layerNames, ...(limits ? { limits } : {}) });
   }
   sheets.sort((a, b) => a.tab - b.tab);
   // paper entities whose owner is no layout's paper (or the MODEL layout's, which has none) are left out and counted
@@ -1400,6 +1413,19 @@ function entryHandle(dict: Entry | undefined, name: string): string {
  * in its extension dictionary. An inverted clip (which shows what is outside) is left unclipped, as
  * its boundaries are kept in a form not read here.
  */
+/**
+ * Gives each PDFUNDERLAY the PDF file name its PDFDEFINITION names (group 1 of the object its 340 points at), as a
+ * group 1 of its own, as withImages does for an IMAGE. An underlay with no definition keeps no name.
+ */
+function withUnderlays(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+  return list.map((e) => {
+    if (e.type !== "PDFUNDERLAY") return e;
+    const def = objects.get((rawOf(e, 340) ?? "").trim().toUpperCase());
+    const path = def?.type === "PDFDEFINITION" ? (rawOf(def, 1) ?? "").trim() : "";
+    return path ? { ...e, pairs: [...e.pairs, { code: 1, value: path }] } : e;
+  });
+}
+
 /**
  * Gives each IMAGE the file name its IMAGEDEF names (group 1 of the object its 340 points at), as a group 1
  * of its own, so the walk can find the picture by name. An IMAGE with no IMAGEDEF keeps no name.
@@ -1974,6 +2000,12 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       return;
     case "IMAGE":
       imageEntity(w, m, e, layer, style);
+      return;
+    case "PDFUNDERLAY":
+      underlay(w, m, e, layer, style);
+      return;
+    case "SECTIONOBJECT":
+      sectionObject(w, m, e, style);
       return;
     case "INSERT":
       insert(w, place, m, e, layer, kids, style);
@@ -2753,6 +2785,56 @@ function imageEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
   if (file !== "") w.missing.add(file);
   skip(w, e.type);
   push(w, e.type, layer, polylineShape(m, clipped ?? corners, true), style);
+}
+
+/**
+ * The points of a group 11 and 21 pair list in order: a PDFUNDERLAY's clip boundary (in its own units, with the
+ * page's origin at 10) and a SECTIONOBJECT's boundary points (drawing units). A pair with no number is left out.
+ */
+function pairPoints(e: Entry): Pt[] {
+  const out: Pt[] = [];
+  let x: number | null = null;
+  for (const p of e.pairs) {
+    if (p.code === 11) x = parseNum(p.value);
+    else if (p.code === 21 && x !== null) {
+      const y = parseNum(p.value);
+      if (Number.isFinite(x) && Number.isFinite(y)) out.push({ x, y });
+      x = null;
+    }
+  }
+  return out;
+}
+
+/**
+ * A PDF underlay (PDFUNDERLAY): one page of a PDF file, which Rodeo does not draw, so only its outline is drawn: its
+ * clip boundary (11 and 21, scaled by 41 and 42 and turned by 50 about its insertion point 10) when clipping is on
+ * (280 bit 1). With clipping off the page's size is not in the file, so nothing is drawn. The file name (group 1, from
+ * its PDFDEFINITION) goes to `underlays`, and the underlay counts as skipped, as an IMAGE without its picture does.
+ */
+function underlay(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+  const file = (rawOf(e, 1) ?? "").trim();
+  if (file !== "") w.underlays.add(file);
+  skip(w, e.type);
+  const at = pointOf(e, 10);
+  const clip = at && (numOf(e, 280, 0) & 1) !== 0 ? pairPoints(e) : [];
+  if (!at || clip.length < 3) return;
+  const sx = numOf(e, 41, 1);
+  const sy = numOf(e, 42, 1);
+  const turn = (numOf(e, 50, 0) * Math.PI) / 180;
+  const c = Math.cos(turn);
+  const sn = Math.sin(turn);
+  const world = clip.map((p) => ({ x: at.x + c * p.x * sx - sn * p.y * sy, y: at.y + sn * p.x * sx + c * p.y * sy }));
+  const shape = polylineShape(m, world, true);
+  if (shape) w.entities.push({ type: e.type, layer, shape, style, ...idsOf(w.current) });
+}
+
+/**
+ * A SECTIONOBJECT (a live section, AutoCAD 2018 on): its boundary's points (11 and 21) drawn as a line, or a polyline
+ * when it has more than two, on a class named "Section". Its plane's depth and its other data are not read.
+ */
+function sectionObject(w: Walk, m: Affine, e: Entry, style: DxfStyle): void {
+  const shape = polylineShape(m, pairPoints(e), false);
+  push(w, e.type, "Section", shape, style);
 }
 
 /**

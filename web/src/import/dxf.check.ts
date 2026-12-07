@@ -572,6 +572,45 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   check(fullPic?.kind === "picture" && fullPic.clip === null && offPic?.kind === "picture" && offPic.clip === null, "a boundary round the whole picture, or clipping off, is no clip");
 }
 
+// ---- PDF underlays: the clip outline drawn, its file name kept, the page not drawn; live sections as lines ----
+
+{
+  const underlay = (clipping: string, rotation = "90"): [number, string][] => [
+    [0, "PDFUNDERLAY"], [8, "0"], [340, "275"], [10, "10"], [20, "20"], [30, "0"], [41, "2"], [42, "3"], [43, "1"],
+    [50, rotation], [280, clipping], [281, "50"], [282, "0"],
+    [11, "0"], [21, "0"], [11, "4"], [21, "0"], [11, "4"], [21, "1"], [11, "0"], [21, "1"],
+  ];
+  const pdfDoc = (...entities: [number, string][]): string => dxf([
+    [0, "SECTION"], [2, "ENTITIES"], ...entities, [0, "ENDSEC"],
+    [0, "SECTION"], [2, "OBJECTS"], [0, "PDFDEFINITION"], [5, "275"], [1, "plan.pdf"], [2, "1"], [0, "ENDSEC"], [0, "EOF"],
+  ].map(([c, v]) => [c, v] as [number, string]));
+
+  // clipping on (280 bit 1): the clip boundary, scaled 2 by 3 and turned a quarter about (10, 20): (10, 20), (10, 28), (7, 28), (7, 20)
+  const on = parseDxf(pdfDoc(...underlay("1")));
+  const outline = on.entities.find((e) => e.type === "PDFUNDERLAY")?.shape;
+  check(outline?.kind === "polyline" && outline.closed && outline.points.length === 4
+    && near(outline.points[1].x, 10) && near(outline.points[1].y, 28) && near(outline.points[2].x, 7) && near(outline.points[2].y, 28),
+  "a PDF underlay with clipping on is drawn as its clip outline, scaled and turned about its insertion point");
+  check(on.skipped.PDFUNDERLAY === 1 && on.underlays?.length === 1 && on.underlays[0] === "plan.pdf",
+    "the PDF underlay is counted as skipped and its file name, plan.pdf, is kept");
+
+  // clipping off (280 bit 1 clear): the page's size is not in the file, so no outline; the name is still kept
+  const off = parseDxf(pdfDoc(...underlay("0")));
+  check(!off.entities.some((e) => e.type === "PDFUNDERLAY") && off.skipped.PDFUNDERLAY === 1 && off.underlays?.[0] === "plan.pdf",
+    "a PDF underlay with clipping off draws nothing and keeps its file name");
+
+  // a SECTIONOBJECT: its two boundary points as a line on a class named Section
+  const section = parseDxf(dxf([
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "SECTIONOBJECT"], [8, "0"], [62, "9"], [11, "0"], [21, "0"], [31, "0"], [11, "10"], [21, "5"], [31, "0"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  const cut = section.entities.find((e) => e.type === "SECTIONOBJECT");
+  check(cut?.layer === "Section" && cut.shape.kind === "polyline" && cut.shape.points.length === 2 && cut.shape.closed === false,
+    "a SECTIONOBJECT's boundary comes in as a line on the Section class");
+  check(section.skipped.SECTIONOBJECT === undefined, "a SECTIONOBJECT with its boundary is not counted as skipped");
+}
+
 // ---- binary DXF: the same drawing as bytes (one-byte or two-byte group codes) reads as its ASCII twin ---
 
 /**
@@ -827,6 +866,24 @@ twinCheck("AC1032", false, "utf8", "binary R2018 (two-byte codes, UTF-8 text) re
     `a line along the limits' corners runs corner to corner of the sheet (${ln?.kind === "line" ? `${ln.a.x}, ${ln.a.y} to ${ln.b.x}, ${ln.b.y}` : "-"})`);
   const vp = sheet?.viewports[0];
   check(vp !== undefined && Math.abs(vp.centre.x) < 1e-9 && Math.abs(vp.centre.y) < 1e-9, `a viewport at the limits' middle is at the sheet's centre (${vp?.centre.x}, ${vp?.centre.y})`);
+}
+
+{
+  // a layout whose paper size is 0 by 0 (44 and 45, as cadkit writes a DGN's sheets): the sheet takes its limits' size
+  const text = dxf([
+    [0, "SECTION"], [2, "HEADER"], [9, "$ACADVER"], [1, "AC1027"], [9, "$INSUNITS"], [70, "4"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "TABLES"], [0, "TABLE"], [2, "BLOCK_RECORD"], [0, "BLOCK_RECORD"], [5, "1B"], [2, "*Paper_Space"], [0, "ENDTAB"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LINE"], [5, "31"], [67, "1"], [330, "1B"], [8, "0"], [10, "0"], [20, "0"], [11, "420"], [21, "297"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "OBJECTS"],
+    [0, "LAYOUT"], [5, "21"], [330, "1A"], [100, "AcDbPlotSettings"], [1, ""], [44, "0.0"], [45, "0.0"], [72, "1"], [73, "1"],
+    [100, "AcDbLayout"], [1, "Sheet"], [71, "1"], [10, "0"], [20, "0"], [11, "420"], [21, "297"], [330, "1B"],
+    [0, "ENDSEC"],
+    [0, "EOF"],
+  ]);
+  const sheet = parseDxf(text).layouts?.[0];
+  check(sheet !== undefined && sheet.width === 420 && sheet.height === 297, `a layout with a 0 by 0 paper takes its limits' size, not turned: ${sheet?.width} by ${sheet?.height} mm`);
 }
 
 {

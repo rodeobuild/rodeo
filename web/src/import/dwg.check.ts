@@ -23,6 +23,7 @@ import { basename, dirname, join } from "node:path";
 import type { Pt } from "../core/types.ts";
 import { aciColor, dxfAcisObjects, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfLight, type DxfShape } from "./dxf.ts";
 import { dwgAcisObjects, dwgSource, fileInfoOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
+import { proxyGraphic } from "./dwgProxy.ts";
 import type { MeshView } from "./mesh.ts";
 
 let failures = 0;
@@ -1396,9 +1397,10 @@ function lwProxy(flags: number, points: [number, number][], o: { constWidth?: nu
   check(t?.shape.kind === "text" && t.shape.text === "HELLO" && nearPt(t.shape.at, { x: 1, y: 2 }) && near(t.shape.height, 2.5), "a proxy text (10) comes in as text at its point with its string and height");
 
   // a text (11) with its two lengths, four doubles, five flags and font names after the string
-  const text2 = proxied(rawProxy(11, concat(dbls(3, 4, 0, 0, 0, 1, 1, 0, 0), ascii("WORLD\0"), le(0, 4), le(0, 4), dbls(1.5, 1, 0, 0), le(0, 4), le(0, 4), le(0, 4), le(0, 4), le(0, 4), ascii("TXT\0\0"))));
+  // the string is padded to 4 bytes, as ezdxf reads it (its heights match ezdxf's on gh109_1.dxf's door and window tags)
+  const text2 = proxied(rawProxy(11, concat(dbls(3, 4, 0, 0, 0, 1, 1, 0, 0), ascii("WORLD\0\0\0"), le(0, 4), le(0, 4), dbls(1.5, 1, 0, 0), le(0, 4), le(0, 4), le(0, 4), le(0, 4), le(0, 4), ascii("TXT\0\0"))));
   const t2 = text2.entities.filter((e) => e.type === "TEXT" && e.shape.kind === "text").at(-1);
-  check(t2?.shape.kind === "text" && t2.shape.text === "WORLD" && nearPt(t2.shape.at, { x: 3, y: 4 }), "a proxy text (11) comes in with its string after the length and flag fields");
+  check(t2?.shape.kind === "text" && t2.shape.text === "WORLD" && nearPt(t2.shape.at, { x: 3, y: 4 }) && near(t2.shape.height, 1.5), `a proxy text (11) comes in with its string, and its height after the padded string (${t2?.shape.kind === "text" ? t2.shape.height : "-"})`);
 
   // a bit-packed LWPOLYLINE with a constant width, bulges and a width per vertex
   const poly = proxied(lwProxy(1 | 4 | 16 | 32, [[0, 0], [10, 0], [10, 5]], { constWidth: 0.5, bulges: [0, 0.5, 0], widths: [[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]] }));
@@ -2221,6 +2223,34 @@ if (samples) {
     const sorted = (o: Record<string, number> | string): string => (typeof o === "string" ? o : JSON.stringify(Object.fromEntries(Object.entries(o).sort())));
     check(sorted(got) === sorted(want) && sorted(left) === sorted(skipped), `${rel}: ${typeof want === "string" ? `refused (${want})` : `reads as ${sorted(want)}, leaving out ${sorted(skipped)}`}${sorted(got) === sorted(want) ? "" : `, not ${sorted(got)}`}`);
   }
+}
+
+// ---- proxy graphics: shells, filled polygons, unicode text and command 51 (as ezdxf reads them) ----------------
+{
+  const rec = (type: number, data: Uint8Array): Uint8Array => concat(le(8 + data.length, 4), le(type, 4), data);
+  const utf16 = (t: string): Uint8Array => new Uint8Array(new Uint16Array([...t].map((c) => c.charCodeAt(0))).buffer);
+  const records = concat(
+    // a shell of 5 vertices: a triangle (3 edges) and a quad (4 edges, the last index negative-counted as an invisible edge)
+    rec(9, concat(le(5, 4), dbls(0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0, 5, 5, 3), le(9, 4), le(3, 4), le(0, 4), le(1, 4), le(4, 4), new Uint8Array(new Int32Array([-4]).buffer), le(0, 4), le(1, 4), le(2, 4), le(3, 4))),
+    rec(20, le(1, 4)), // fill on: the next polygon is a solid hatch
+    rec(7, concat(le(3, 4), dbls(0, 0, 0, 4, 0, 0, 4, 3, 0))),
+    rec(7, concat(le(3, 4), dbls(0, 0, 0, 2, 0, 0, 2, 1, 0))), // the fill has reset: an outline
+    rec(38, concat(dbls(1, 1, 0, 0, 0, 1, 1, 0, 0), utf16("Rīga"), new Uint8Array(4), le(0, 4), le(0, 4), dbls(2, 1, 0, 0))),
+    rec(51, le(0, 4)),
+  );
+  const view = new DataView(records.buffer, records.byteOffset, records.byteLength);
+  let count = 0;
+  for (let at = 0; at < records.length; at += view.getUint32(at, true)) count++;
+  const g = proxyGraphic(concat(le(8 + records.length, 4), le(count, 4), records));
+  const kinds = g.shapes.map((x) => x.type).join(" ");
+  check(kinds === "3DFACE 3DFACE HATCH LWPOLYLINE TEXT", `a shell gives a face per triangle or quad, a polygon after fill on is a hatch and the next an outline, a unicode text is text (${kinds})`);
+  const face = g.shapes[1]?.pairs ?? [];
+  check(face.length === 12 && face.some((p) => p.code === 12 && Number(p.value) === 10) && face.some((p) => p.code === 13 && Number(p.value) === 0), "a quad face keeps its four corners");
+  const hatch = g.shapes[2]?.pairs ?? [];
+  check(hatch.some((p) => p.code === 93 && Number(p.value) === 3) && hatch.filter((p) => p.code === 10).length === 3, "a filled polygon is a hatch with one loop of its three points");
+  const t = g.shapes[4]?.pairs ?? [];
+  check(t.some((p) => p.code === 1 && p.value === "Rīga") && t.some((p) => p.code === 40 && Number(p.value) === 2), "a unicode text (38) reads its UTF-16 string and the height after it");
+  check(g.logged["51 00000000"] === 1, `command 51 is logged by its value (${JSON.stringify(g.logged)})`);
 }
 
 if (failures > 0) {
