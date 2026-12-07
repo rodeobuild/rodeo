@@ -639,11 +639,16 @@ const PNG_2X2 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP4z8D
 }
 
 {
-  // a linear gradient brush (red to blue) fills a rectangle as its mean colour, purple
+  // a linear gradient brush (red to blue) fills a rectangle in bands across it: the first band red, the last blue (the fill runs past the brush's 10 units, so the far half is blue), band 8 purple
   const fill = prec(0x400a, 1, [...le32(1), ...le32(1), ...f32(0), ...f32(0), ...f32(20), ...f32(20)]);
   const page = readEmf(emf([plusComment([...plusHeader(0), ...plusLinearBrush(1, 0xffff0000, 0xff0000ff), ...fill])]));
-  const c = page.paths[0]?.fill;
-  check(page.paths.length === 1 && !!c && near(c.r, 0.5, 0.01) && near(c.g, 0, 0.01) && near(c.b, 0.5, 0.01), `a gradient brush fills as the mean of its colours (got ${c?.r}, ${c?.g}, ${c?.b})`);
+  const first = page.paths[0]?.fill;
+  const last = page.paths[page.paths.length - 1]?.fill;
+  // the brush's rectangle is 10 wide and the fill 20: band 8 sits at 5 of 10, the middle of the brush
+  const mid = page.paths[8]?.fill;
+  check(page.paths.length === 32 && !!first && first.r > 0.9 && first.b < 0.1, `a gradient brush fills in bands from its first colour (got ${page.paths.length} bands)`);
+  check(!!last && last.r < 0.1 && last.b > 0.9, `its last band is its second colour`);
+  check(!!mid && mid.r > 0.3 && mid.r < 0.7 && mid.b > 0.3 && mid.b < 0.7, `band 8, at the brush's middle, is between the two (got ${mid?.r.toFixed(2)}, ${mid?.b.toFixed(2)})`);
 }
 
 {
@@ -655,6 +660,102 @@ const PNG_2X2 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP4z8D
   check(inside.paths.length === 1 && maxX(inside) < 50 * mm * 72 / 25.4 + 0.1, `a clip rectangle cuts the fill to its 50 pixel square (max x ${maxX(inside).toFixed(2)} pt)`);
   const saved = readEmf(emf([plusComment([...plusHeader(0), ...prec(0x4025, 0, [...le32(7)]), ...clip, ...prec(0x4026, 0, [...le32(7)]), ...big])]));
   check(saved.paths.length === 1 && maxX(saved) > 50 * mm * 72 / 25.4 + 1, `a Restore puts the clip back out: the fill is whole (max x ${maxX(saved).toFixed(2)} pt)`);
+}
+
+{
+  // a region object (a rectangle, 50 by 50 pixels) set as the clip (replace): a 100 pixel fill is cut to its 50 pixel square
+  const region = pobject(4, 3, [...le32(0xdbc01002), ...le32(0), ...le32(0x10000000), ...f32(0), ...f32(0), ...f32(50), ...f32(50)]);
+  const setRegion = prec(0x4034, 3, []);
+  const big = prec(0x400a, 0x8000, [...le32(0xffff0000), ...le32(1), ...f32(0), ...f32(0), ...f32(100), ...f32(100)]);
+  const maxX = (p: ReturnType<typeof readEmf>): number => Math.max(...(p.paths[0]?.subpaths.flatMap((sp) => sp.points.map((q) => q.x)) ?? [0]));
+  const page = readEmf(emf([plusComment([...plusHeader(0), ...region, ...setRegion, ...big])]));
+  check(page.paths.length === 1 && maxX(page) < 50 * mm * 72 / 25.4 + 0.1, `SETCLIPREGION with a rectangle region cuts the fill to it (max x ${maxX(page).toFixed(2)} pt)`);
+  check(!(page.skipped.clips), "a region clip is applied, not counted as skipped");
+}
+
+{
+  // a region made of two rectangles, combined by exclude (A minus B): a 100 pixel square minus its right half leaves the left half
+  const rectNode = (x: number, y: number, w: number, h: number): number[] => [...le32(0x10000000), ...f32(x), ...f32(y), ...f32(w), ...f32(h)];
+  // RegionNodeDataType: And 1, Or 2, Xor 3, Exclude 4, Complement 5
+  const tree = [...le32(4), ...rectNode(0, 0, 100, 100), ...rectNode(50, 0, 100, 100)];
+  const region = pobject(4, 4, [...le32(0xdbc01002), ...le32(0), ...tree]);
+  const setRegion = prec(0x4034, 4, []);
+  const big = prec(0x400a, 0x8000, [...le32(0xffff0000), ...le32(1), ...f32(0), ...f32(0), ...f32(100), ...f32(100)]);
+  const page = readEmf(emf([plusComment([...plusHeader(0), ...region, ...setRegion, ...big])]));
+  const pts = page.paths[0]?.subpaths.flatMap((sp) => sp.points) ?? [];
+  const maxX = Math.max(...pts.map((q) => q.x));
+  check(page.paths.length === 1 && maxX < 50 * mm * 72 / 25.4 + 0.5, `an exclude node leaves the left half of a square (max x ${maxX.toFixed(2)} pt)`);
+}
+
+{
+  // the same two rectangles the other way round, combined by complement (the right child less the left): the left half again;
+  // and by and (node 1): the right half of the square, from 50 to 100 pixels
+  const rectNode = (x: number, y: number, w: number, h: number): number[] => [...le32(0x10000000), ...f32(x), ...f32(y), ...f32(w), ...f32(h)];
+  const big = prec(0x400a, 0x8000, [...le32(0xffff0000), ...le32(1), ...f32(0), ...f32(0), ...f32(100), ...f32(100)]);
+  const xsOf = (tree: number[]): number[] => {
+    const region = pobject(4, 4, [...le32(0xdbc01002), ...le32(0), ...tree]);
+    const page = readEmf(emf([plusComment([...plusHeader(0), ...region, ...prec(0x4034, 4, []), ...big])]));
+    return page.paths[0]?.subpaths.flatMap((sp) => sp.points.map((q) => q.x)) ?? [];
+  };
+  const half = 50 * mm * 72 / 25.4;
+  const comp = xsOf([...le32(5), ...rectNode(50, 0, 100, 100), ...rectNode(0, 0, 100, 100)]);
+  check(comp.length > 0 && Math.max(...comp) < half + 0.5 && Math.min(...comp) < 0.5, `a complement node is its right child less its left: the left half (x ${Math.min(...comp).toFixed(2)} to ${Math.max(...comp).toFixed(2)} pt)`);
+  const and = xsOf([...le32(1), ...rectNode(0, 0, 100, 100), ...rectNode(50, 0, 100, 100)]);
+  check(and.length > 0 && Math.min(...and) > half - 0.5 && Math.max(...and) < 2 * half + 0.5, `an and node is the overlap: the right half (x ${Math.min(...and).toFixed(2)} to ${Math.max(...and).toFixed(2)} pt)`);
+}
+
+{
+  // a pen with a custom end cap (an adjustable arrow 10 by 10, filled): a line 50 pixels long gets the arrow's fill and outline at its end
+  const arrow = [...le32(0xdbc01002), ...le32(1), ...f32(10), ...f32(10), ...f32(0), ...le32(1), ...le32(0), ...le32(0), ...le32(0), ...f32(10), ...f32(1), ...zeros(16)];
+  const cap = [...le32(arrow.length), ...arrow];
+  const brushData = [...le32(0xdbc01002), ...le32(0), ...le32(0xffff0000)];
+  const penData = [...le32(0xdbc01002), ...le32(1), ...le32(0x1000), ...le32(0), ...f32(4), ...cap, ...brushData];
+  const penObj = pobject(2, 5, penData);
+  const line = prec(0x400d, 5, [...le32(2), ...f32(0), ...f32(0), ...f32(50), ...f32(0)]);
+  const page = readEmf(emf([plusComment([...plusHeader(0), ...penObj, ...line])]));
+  const fillOne = page.paths.find((p) => !!p.fill);
+  const tipX = Math.max(...(fillOne?.subpaths.flatMap((sp) => sp.points.map((q) => q.x)) ?? [0]));
+  check(page.paths.length === 3 && !!fillOne && near(tipX, 50 * mm * 72 / 25.4, 0.5), `a custom arrow end cap adds its fill at the line's end (paths ${page.paths.length}, tip ${tipX.toFixed(2)} pt)`);
+}
+
+{
+  // a path gradient brush whose boundary (a 10 pixel square at 1000, 1000) is far from the 20 pixel square it fills: tiled
+  // (wrap 0) its layers repeat over the square and stay inside it; clamped (wrap 4) it paints nothing there
+  const boundary = [...le32(0xdbc01002), ...le32(4), ...le32(0), ...f32(1000), ...f32(1000), ...f32(1010), ...f32(1000), ...f32(1010), ...f32(1010), ...f32(1000), ...f32(1010), 0x00, 0x01, 0x01, 0x81];
+  const brushOf = (wrap: number): number[] => [...le32(0xdbc01002), ...le32(3), ...le32(1), ...le32(wrap), ...le32(0xffff0000), ...f32(1005), ...f32(1005), ...le32(1), ...le32(0xff0000ff), ...le32(boundary.length), ...boundary];
+  const fill = prec(0x400a, 0, [...le32(7), ...le32(1), ...f32(0), ...f32(0), ...f32(20), ...f32(20)]);
+  const tiled = readEmf(emf([plusComment([...plusHeader(0), ...pobject(1, 7, brushOf(0)), ...fill])]));
+  const xs = tiled.paths.flatMap((q) => q.subpaths.flatMap((sp) => sp.points.map((pt) => pt.x)));
+  const edge = 20 * mm * 72 / 25.4;
+  check(tiled.paths.length > 12 && xs.every((x) => x > -0.01 && x < edge + 0.01), `a tiling path gradient repeats its layers over the square, inside it (${tiled.paths.length} layers, x ${Math.min(...xs).toFixed(2)} to ${Math.max(...xs).toFixed(2)} pt)`);
+  const clamped = readEmf(emf([plusComment([...plusHeader(0), ...pobject(1, 7, brushOf(4)), ...fill])]));
+  check(clamped.paths.length === 0, `a clamped path gradient paints nothing outside its boundary (${clamped.paths.length} paths)`);
+}
+
+{
+  // a pen with a custom end cap drawn from its own fill path (type 0): a triangle with its tip at +y, 3 pen widths out; GDI+
+  // draws a cap's +y out of the line, so on a 50 pixel line with a pen 4 wide the tip is at 62 pixels, past the line's end
+  const capPath = [...le32(0xdbc01002), ...le32(3), ...le32(0), ...f32(-2), ...f32(0), ...f32(2), ...f32(0), ...f32(0), ...f32(3), 0x00, 0x01, 0x81, 0x00];
+  const capData = [...le32(0xdbc01002), ...le32(0), ...le32(1), ...le32(0), ...f32(0), ...le32(0), ...le32(0), ...le32(0), ...f32(10), ...f32(1), ...zeros(16), ...le32(capPath.length), ...capPath];
+  const brushData = [...le32(0xdbc01002), ...le32(0), ...le32(0xff0000ff)];
+  const penData = [...le32(0xdbc01002), ...le32(1), ...le32(0x1000), ...le32(0), ...f32(4), ...le32(capData.length), ...capData, ...brushData];
+  const line = prec(0x400d, 6, [...le32(2), ...f32(0), ...f32(0), ...f32(50), ...f32(0)]);
+  const page = readEmf(emf([plusComment([...plusHeader(0), ...pobject(2, 6, penData), ...line])]));
+  const capFill = page.paths.find((p) => !!p.fill);
+  const xs = capFill?.subpaths.flatMap((sp) => sp.points.map((q) => q.x)) ?? [0];
+  check(!!capFill && near(Math.max(...xs), 62 * mm * 72 / 25.4, 0.5) && near(Math.min(...xs), 50 * mm * 72 / 25.4, 0.5), `a custom cap's own path is drawn with +y out of the line: base on the end, tip past it (x ${Math.min(...xs).toFixed(2)} to ${Math.max(...xs).toFixed(2)} pt)`);
+}
+
+{
+  // an EMF+ DrawImagePoints of an embedded EMF (a 100 by 100 pixel rectangle) into a 100 by 50 pixel box: the rectangle comes in at a fifth of the box's scale
+  const inner = emf([brush(1, RED), select(1), rect(0, 0, 100, 100)]);
+  const object = pobject(5, 0, [...le32(0xdbc01002), ...le32(2), ...le32(3), ...le32(inner.length), ...Array.from(inner)]);
+  const draw = prec(0x401b, 0, [...le32(0xffffffff), ...le32(2), ...f32(0), ...f32(0), ...f32(100), ...f32(100), ...le32(3), ...f32(0), ...f32(0), ...f32(100), ...f32(0), ...f32(0), ...f32(50)]);
+  const page = readEmf(emf([plusComment([...plusHeader(0), ...object, ...draw])]));
+  const fillOne = page.paths.find((p) => !!p.fill);
+  const w = Math.max(...(fillOne?.subpaths.flatMap((sp) => sp.points.map((q) => q.x)) ?? [0]));
+  check(page.paths.length >= 1 && !!fillOne && w > 0 && w < 100 * mm * 72 / 25.4, `an embedded EMF is placed into the image's box (got fill reaching ${w.toFixed(2)} pt)`);
+  check(!page.skipped["embedded metafiles"], "a placed embedded EMF is not counted as skipped");
 }
 
 if (failures > 0) {

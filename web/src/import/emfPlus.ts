@@ -12,7 +12,7 @@
 import type { Pt } from "../core/types.ts";
 import { ASCENT, DESCENT, type Brush, type Pen, Player, RGN_DIFF, RGN_OR, RGN_XOR } from "./emf.ts";
 import { type EncodedImage, encodedImage, rawRgb } from "./emfImage.ts";
-import { type Region, pathRegion } from "./emfClip.ts";
+import { type Region, combine, pathRegion } from "./emfClip.ts";
 import type { PdfColor, PdfSubpath } from "./pdf.ts";
 
 /** an affine matrix as EMF gives it: eM11, eM12, eM21, eM22, eDx, eDy (x' = x·eM11 + y·eM21 + eDx) */
@@ -62,6 +62,7 @@ const REC = {
 const OBJ_BRUSH = 1;
 const OBJ_PEN = 2;
 const OBJ_PATH = 3;
+const OBJ_REGION = 4;
 const OBJ_FONT = 6;
 const OBJ_STRINGFORMAT = 7;
 const OBJ_IMAGE = 5;
@@ -92,6 +93,9 @@ interface PenSpec {
   readonly dashes: readonly number[];
   readonly cap: number;
   readonly join: number;
+  /** custom line caps at the start and the end (null for the line's own cap) */
+  readonly startCap: CapSpec | null;
+  readonly endCap: CapSpec | null;
 }
 
 /** A font object as EMF+ gives it: its em in its own unit (scaled by the world transform when the unit is world), its face and style. */
@@ -119,11 +123,38 @@ interface ImageSpec {
   readonly height: number;
   readonly stride: number;
   readonly format: number;
+  /** for a metafile: its MetafileType (1 WMF, 2 placeable WMF, 3 EMF, 4 EMF+ dual, 5 EMF+ only), else 0 */
+  readonly metafileType: number;
   readonly mime: EncodedImage["mime"] | null;
   readonly bytes: Uint8Array;
 }
 
-type GdiObject = { readonly brush: Brush } | { readonly pen: PenSpec } | { readonly path: Figure[] } | { readonly font: FontSpec } | { readonly format: FormatSpec } | { readonly image: ImageSpec } | { readonly other: true };
+/** A custom line cap's shape: its fill and outline figures in the cap's own units (null when absent), and the scale the pen width multiplies them by. */
+interface CapSpec {
+  readonly fill: Figure[] | null;
+  readonly line: Figure[] | null;
+  readonly scale: number;
+}
+
+/** A region as a binary tree: an operator on two children, a rectangle, a path, the empty region, or the whole plane. */
+type RegionNode =
+  | { readonly op: "and" | "or" | "xor" | "exclude" | "complement"; readonly left: RegionNode; readonly right: RegionNode }
+  | { readonly op: "rect"; readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+  | { readonly op: "path"; readonly figs: Figure[] }
+  | { readonly op: "empty" }
+  | { readonly op: "infinite" };
+
+/** A gradient brush: a path gradient runs from its centre point out to the outline, a linear one across its rectangle. */
+type Gradient = { readonly kind: "path"; readonly centre: Pt; readonly inner: PdfColor; readonly outer: PdfColor; readonly boundary: Figure[]; readonly wrap: number } | { readonly kind: "linear"; readonly from: Pt; readonly to: Pt; readonly a: PdfColor; readonly b: PdfColor };
+type PathGradient = Extract<Gradient, { kind: "path" }>;
+type LinearGradient = Extract<Gradient, { kind: "linear" }>;
+
+/** A brush as a fill takes it: its colour (the mean of a gradient's colours) and the gradient itself, when it has one. */
+interface FillSpec extends Brush {
+  readonly grad?: Gradient;
+}
+
+type GdiObject = { readonly brush: FillSpec } | { readonly region: RegionNode } | { readonly pen: PenSpec } | { readonly path: Figure[] } | { readonly font: FontSpec } | { readonly format: FormatSpec } | { readonly image: ImageSpec } | { readonly other: true };
 
 /** The mean colour of a list of colours (their channels averaged). */
 const mixOf = (cs: readonly PdfColor[]): PdfColor => ({
@@ -131,6 +162,15 @@ const mixOf = (cs: readonly PdfColor[]): PdfColor => ({
   g: cs.reduce((s, c) => s + c.g, 0) / cs.length,
   b: cs.reduce((s, c) => s + c.b, 0) / cs.length,
 });
+
+/** The colour a fraction t of the way from `a` (at 0) to `b` (at 1). */
+const lerpColour = (a: PdfColor, b: PdfColor, t: number): PdfColor => ({ r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t });
+
+/** The most tiles of a tiling path gradient drawn over one fill; past it, only the brush's own box is drawn. */
+const MAX_GRADIENT_TILES = 64;
+
+/** The region of the whole plane, as a box far larger than any page (in page points). */
+const WHOLE_PLANE_PT = 1e7;
 
 const argb = (v: number): PdfColor | null => {
   if (v >>> 24 === 0) return null;
@@ -179,6 +219,8 @@ export class PlusPlayer {
     private readonly p: Player,
     /** millimetres per device pixel of the file's reference device */
     private readonly mmPerPx: number,
+    /** draws an embedded EMF (its bytes) into the parallelogram from the top left, top right and bottom left (device pixels) */
+    private readonly embed: ((bytes: Uint8Array, tl: Pt, tr: Pt, bl: Pt) => void) | null = null,
   ) {}
 
   /** Plays the records of one EMF+ comment: bytes from `start` (after the 'EMF+' identifier) to `end`. */
@@ -224,13 +266,7 @@ export class PlusPlayer {
 
   /** Reads `n` EMF+ points from `o`: floats, or 16-bit integers when the record says so (flag 0x4000). */
   private points(v: DataView, o: number, n: number, compressed: boolean): Pt[] {
-    const each = compressed ? 4 : 8;
-    const out: Pt[] = [];
-    for (let k = 0; k < n && o + (k + 1) * each <= v.byteLength; k++) {
-      const q = o + k * each;
-      out.push(compressed ? { x: v.getInt16(q, true), y: v.getInt16(q + 2, true) } : { x: v.getFloat32(q, true), y: v.getFloat32(q + 4, true) });
-    }
-    return out;
+    return pointsAt(v, o, n, compressed);
   }
 
   /** Reads a rectangle of four floats (or four 16-bit integers): x, y, width, height. */
@@ -240,7 +276,7 @@ export class PlusPlayer {
   }
 
   /** The brush a fill record names: a colour (flag 0x8000) or a brush object. */
-  private brushOf(flags: number, v: DataView, o: number): Brush | null {
+  private brushOf(flags: number, v: DataView, o: number): FillSpec | null {
     if (flags & 0x8000) return { color: argb(v.getUint32(o, true)) };
     const obj = this.objects.get(v.getUint32(o, true) & 0xff);
     return obj && "brush" in obj ? obj.brush : null;
@@ -264,13 +300,130 @@ export class PlusPlayer {
     };
   }
 
-  private fill(figs: Figure[], brush: Brush | null): void {
-    if (!brush || brush.color === null || figs.length === 0) return;
+  private fill(figs: Figure[], brush: FillSpec | null): void {
+    if (!brush || figs.length === 0) return;
+    if (brush.grad?.kind === "path") {
+      this.fillPathGradient(figs, brush.grad);
+      return;
+    }
+    if (brush.grad?.kind === "linear") {
+      this.fillLinearGradient(figs, brush.grad);
+      return;
+    }
+    if (brush.color === null) return;
     this.p.drawWith(
       figs.map((f) => this.figure(f.points, true)),
       brush,
       null,
     );
+  }
+
+  /**
+   * A path gradient, drawn in the GDI gradient's form: the brush's boundary again and again, each copy shrunk toward the
+   * centre point, from the boundary inward, in the colour its distance from the centre gives, all cut to the figures filled
+   * (the boundary, not the figure, shapes the gradient; a brush with no boundary read uses the figures). Outside its
+   * boundary the brush paints nothing, unless its wrap mode tiles it (0 tile, 1 flip x, 2 flip y, 3 flip both; 4 clamp):
+   * then the boundary's box repeats over the figures, mirrored in alternate columns or rows as the mode says. Blend factors
+   * are not read, so the colour runs straight from the centre colour to the surround's mean.
+   */
+  private fillPathGradient(figs: Figure[], g: PathGradient): void {
+    const layers = 12;
+    const outline = g.boundary.length ? g.boundary : figs;
+    const base = this.p.getClip();
+    if (g.boundary.length) this.p.clipWith(pathRegion(figs.map((f) => this.figure(f.points, true).points)), RGN_AND);
+    // the tiles of the boundary's box that the figures' box meets (one, the box itself, when the brush does not tile)
+    const box = (fs: Figure[]): { x0: number; y0: number; x1: number; y1: number } => {
+      const xs = fs.flatMap((f) => f.points.map((q) => q.x));
+      const ys = fs.flatMap((f) => f.points.map((q) => q.y));
+      return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+    };
+    const tile = box(outline);
+    const w = tile.x1 - tile.x0;
+    const h = tile.y1 - tile.y0;
+    const tiles: { i: number; j: number }[] = [];
+    if (g.boundary.length && g.wrap <= 3 && w > 0 && h > 0) {
+      const f = box(figs);
+      const i0 = Math.floor((f.x0 - tile.x0) / w);
+      const i1 = Math.floor((f.x1 - tile.x0) / w);
+      const j0 = Math.floor((f.y0 - tile.y0) / h);
+      const j1 = Math.floor((f.y1 - tile.y0) / h);
+      if ((i1 - i0 + 1) * (j1 - j0 + 1) <= MAX_GRADIENT_TILES) for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) tiles.push({ i, j });
+    }
+    if (tiles.length === 0) tiles.push({ i: 0, j: 0 });
+    const flipX = g.wrap === 1 || g.wrap === 3;
+    const flipY = g.wrap === 2 || g.wrap === 3;
+    for (const { i, j } of tiles) {
+      const at = (q: Pt): Pt => ({
+        x: (flipX && i % 2 !== 0 ? tile.x0 + tile.x1 - q.x : q.x) + i * w,
+        y: (flipY && j % 2 !== 0 ? tile.y0 + tile.y1 - q.y : q.y) + j * h,
+      });
+      const c = at(g.centre);
+      for (let k = 0; k < layers; k++) {
+        const t = 1 - k / layers;
+        const shrunk = outline.map((f) => this.figure(f.points.map((q0) => {
+          const q = at(q0);
+          return { x: c.x + (q.x - c.x) * t, y: c.y + (q.y - c.y) * t };
+        }), true));
+        this.p.drawWith(shrunk, { color: lerpColour(g.inner, g.outer, t) }, null);
+      }
+    }
+    this.p.setClip(base);
+    this.p.note(tiles.length > 1 ? "A path gradient brush is drawn in nested layers from its surround colour toward its centre colour, tiled as its wrap mode says." : "A path gradient brush is drawn in nested layers from its surround colour toward its centre colour.");
+  }
+
+  /**
+   * A linear gradient, drawn in bands across its rectangle as the GDI GradientFill is: each band is cut to the figures
+   * and to the clip, and takes the colour its place between the two ends gives. The direction is across the rectangle
+   * (its angle is not read).
+   */
+  private fillLinearGradient(figs: Figure[], g: LinearGradient): void {
+    const xs = figs.flatMap((f) => f.points.map((q) => q.x));
+    const ys = figs.flatMap((f) => f.points.map((q) => q.y));
+    if (xs.length === 0) return;
+    const shape = pathRegion(figs.map((f) => this.figure(f.points, true).points));
+    const x0 = Math.min(...xs);
+    const x1 = Math.max(...xs);
+    const y0 = Math.min(...ys);
+    const y1 = Math.max(...ys);
+    const span = g.to.x - g.from.x;
+    const bands = span === 0 ? 1 : 32;
+    const base = this.p.getClip();
+    for (let k = 0; k < bands; k++) {
+      const xa = x0 + ((x1 - x0) * k) / bands;
+      const xb = x0 + ((x1 - x0) * (k + 1)) / bands;
+      const t = span === 0 ? 0.5 : Math.min(1, Math.max(0, ((xa + xb) / 2 - g.from.x) / span));
+      const corners = [{ x: xa, y: y0 }, { x: xb, y: y0 }, { x: xb, y: y1 }, { x: xa, y: y1 }].map((q) => {
+        const d = this.dev(q.x, q.y);
+        return this.p.pt(d.x, d.y);
+      });
+      this.p.setClip(base);
+      this.p.clipWith(shape, RGN_AND);
+      this.p.clipWith(pathRegion([corners]), RGN_AND);
+      this.p.drawWith([{ points: corners, closed: true }], { color: lerpColour(g.a, g.b, t) }, null);
+    }
+    this.p.setClip(base);
+    this.p.note("A linear gradient brush is drawn in bands across its rectangle, in its two colours.");
+  }
+
+  /** Draws figures with a pen (by its object index), then its custom line caps at each open end. */
+  private stroke(figs: Figure[], index: number): void {
+    this.draw(figs, this.penOf(index));
+    const obj = this.objects.get(index);
+    if (!obj || !("pen" in obj)) return;
+    const spec = obj.pen;
+    const colour = spec.colour;
+    const pen = this.penOf(index);
+    if (!colour || !pen || (!spec.startCap && !spec.endCap)) return;
+    for (const f of figs) {
+      const n = f.points.length;
+      if (f.closed || n < 2) continue;
+      const fills: Pt[][] = [];
+      const lines: { points: Pt[]; closed: boolean }[] = [];
+      if (spec.startCap) capAt(spec.startCap, spec.width, f.points[0], f.points[1], fills, lines);
+      if (spec.endCap) capAt(spec.endCap, spec.width, f.points[n - 1], f.points[n - 2], fills, lines);
+      if (fills.length) this.p.drawWith(fills.map((pts) => this.figure(pts, true)), { color: colour }, null);
+      if (lines.length) this.p.drawWith(lines.map((l) => this.figure(l.points, l.closed)), null, pen);
+    }
   }
 
   private draw(figs: Figure[], pen: Pen | null): void {
@@ -388,7 +541,7 @@ export class PlusPlayer {
       }
       case REC.DRAWLINES: {
         const n = u32(d);
-        this.draw([{ points: this.points(v, d + 4, n, compressed), closed: (flags & 0x2000) !== 0 }], this.penOf(flags & 0xff));
+        this.stroke([{ points: this.points(v, d + 4, n, compressed), closed: (flags & 0x2000) !== 0 }], flags & 0xff);
         return;
       }
       case REC.FILLELLIPSE:
@@ -409,7 +562,7 @@ export class PlusPlayer {
       }
       case REC.DRAWPATH: {
         const path = this.objects.get(flags & 0xff);
-        if (path && "path" in path) this.draw(path.path, this.penOf(u32(d)));
+        if (path && "path" in path) this.stroke(path.path, u32(d));
         return;
       }
       case REC.DRAWBEZIERS: {
@@ -428,7 +581,7 @@ export class PlusPlayer {
             });
           }
         }
-        this.draw([{ points: curve, closed: false }], this.penOf(flags & 0xff));
+        this.stroke([{ points: curve, closed: false }], flags & 0xff);
         return;
       }
       case REC.DRAWSTRING: {
@@ -499,6 +652,13 @@ export class PlusPlayer {
           this.p.skip("EMF+ images");
           return;
         }
+        if (image.image.kind === "metafile") {
+          // a metafile is drawn into the parallelogram its three corners give, whatever its shape
+          const corners = pts.map((q) => this.dev(q.x, q.y));
+          if (!this.embed || image.image.metafileType < 3 || image.image.metafileType > 5) this.p.skip("embedded metafiles");
+          else this.embed(image.image.bytes, corners[0], corners[1], corners[2]);
+          return;
+        }
         // a box has its top right point level with the top left, and its bottom left point under the top left
         if (Math.abs(pts[0].y - pts[1].y) > 1e-6 || Math.abs(pts[0].x - pts[2].x) > 1e-6) {
           this.p.skip("rotated pictures");
@@ -507,10 +667,13 @@ export class PlusPlayer {
         this.drawImage(image.image, src, this.dev(pts[0].x, pts[0].y), this.dev(pts[1].x, pts[2].y));
         return;
       }
-      case REC.SETCLIPREGION:
-        // region objects are not read, so a clip made of one is counted and not applied
-        this.p.skip("clips");
+      case REC.SETCLIPREGION: {
+        // a region object (the flags' low byte is its id, bits 8 to 11 its combine mode), built in the current transforms
+        const region = this.objects.get(flags & 0xff);
+        if (region && "region" in region) this.applyClip(this.regionOf(region.region), (flags >> 8) & 0xf);
+        else this.p.skip("clips");
         return;
+      }
       case REC.DRAWIMAGE:
         // a DrawImage record is not read here (no sample in the public set has one), so it is counted
         this.p.skip("EMF+ images");
@@ -523,7 +686,7 @@ export class PlusPlayer {
         const pts = this.points(v, d + 16, u32(d + 12), compressed);
         if (pts.length < 2) return;
         const from0 = Math.min(Math.max(from, 0), pts.length - 1);
-        this.draw([{ points: cardinal(pts, tension, false, from0, Math.max(0, Math.min(segments, pts.length - 1 - from0))), closed: false }], this.penOf(flags & 0xff));
+        this.stroke([{ points: cardinal(pts, tension, false, from0, Math.max(0, Math.min(segments, pts.length - 1 - from0))), closed: false }], flags & 0xff);
         return;
       }
       case REC.DRAWCLOSEDCURVE: {
@@ -599,10 +762,16 @@ export class PlusPlayer {
    * exclude 4, complement 5: the shape with the clip taken away from it, which is nothing where there was no clip).
    */
   private clipTo(figures: Pt[][], mode: number): void {
-    const shape = pathRegion(figures.map((f) => f.map((q) => this.p.pt(q.x, q.y))));
+    this.applyClip(pathRegion(figures.map((f) => f.map((q) => this.p.pt(q.x, q.y)))), mode);
+  }
+
+  /**
+   * Combines the clip with a shape in page points, by an EMF+ combine mode (replace 0, intersect 1, union 2, xor 3,
+   * exclude 4, complement 5: the shape with the clip taken away from it, which is nothing where there was no clip).
+   */
+  private applyClip(shape: Region, mode: number): void {
     if (mode === 0) {
-      this.p.setClip(null);
-      this.p.clipWith(shape, RGN_AND);
+      this.p.setClip(shape);
       return;
     }
     if (mode === 5) {
@@ -618,6 +787,34 @@ export class PlusPlayer {
       return;
     }
     this.p.clipWith(shape, op);
+  }
+
+  /** The shape a region tree gives, in page points: its rectangles and paths mapped through the transforms, combined by each operator. */
+  private regionOf(n: RegionNode): Region {
+    const pagePts = (pts: readonly Pt[]): Pt[] =>
+      pts.map((q) => {
+        const d = this.dev(q.x, q.y);
+        return this.p.pt(d.x, d.y);
+      });
+    switch (n.op) {
+      case "rect":
+        return pathRegion([pagePts([{ x: n.x, y: n.y }, { x: n.x + n.w, y: n.y }, { x: n.x + n.w, y: n.y + n.h }, { x: n.x, y: n.y + n.h }])]);
+      case "path":
+        return pathRegion(n.figs.map((f) => pagePts(f.points)));
+      case "empty":
+        return [];
+      case "infinite": {
+        const b = WHOLE_PLANE_PT;
+        return pathRegion([[{ x: -b, y: -b }, { x: b, y: -b }, { x: b, y: b }, { x: -b, y: b }]]);
+      }
+      default: {
+        const a = this.regionOf(n.left);
+        const b = this.regionOf(n.right);
+        if (n.op === "complement") return combine(b, "diff", a) ?? [];
+        const op = n.op === "and" ? "and" : n.op === "or" ? "or" : n.op === "xor" ? "xor" : "diff";
+        return combine(a, op, b) ?? [];
+      }
+    }
   }
 
   /** A transform record: prepend (the default) puts the matrix after the world, append (flag 0x2000) before it. */
@@ -685,23 +882,37 @@ export class PlusPlayer {
           return;
         }
         if (type === 4 && dataSize >= 40) {
+          // the rectangle (floats at 16) runs the gradient from its left edge to its right; the two colours at 32 and 36
           const a = argb(u32(d + 32));
           const b = argb(u32(d + 36));
           const mean = a && b ? mixOf([a, b]) : (a ?? b);
-          this.p.note("A linear gradient brush is drawn as the mean of its two colours.");
-          this.objects.set(id, { brush: { color: mean } });
+          const x = v.getFloat32(d + 16, true);
+          const y = v.getFloat32(d + 20, true);
+          const grad: Gradient | undefined = a && b ? { kind: "linear", from: { x, y }, to: { x: x + v.getFloat32(d + 24, true), y }, a, b } : undefined;
+          this.objects.set(id, { brush: { color: mean, grad } });
           return;
         }
         if (type === 3 && dataSize >= 32) {
-          // a path gradient: the centre colour at 16, then the count of surround colours at 28 and the colours from 32;
-          // it is drawn as the mean of the centre and the mean of the surround
+          // a path gradient: the centre colour at 16, the centre point at 20, the count of surround colours at 28 and the colours from 32
           const centre = argb(u32(d + 16));
           const count = Math.min(u32(d + 28), Math.floor((dataSize - 32) / 4));
           const surround = Array.from({ length: count }, (_, k) => argb(u32(d + 32 + k * 4))).filter((c): c is PdfColor => c !== null);
           const outer = surround.length ? mixOf(surround) : null;
           const mean = centre && outer ? mixOf([centre, outer]) : (centre ?? outer);
-          this.p.note("A path gradient brush is drawn as the mean of its centre and surround colours.");
-          this.objects.set(id, { brush: { color: mean } });
+          // then the boundary the gradient runs out to: a path (its size, then an EMF+ path) when the brush's flags say so (0x1),
+          // else a count of points and the points
+          const bflags = u32(d + 8);
+          const after = d + 32 + u32(d + 28) * 4;
+          let boundary: Figure[] = [];
+          if (after + 4 <= end) {
+            if (bflags & 0x1) boundary = pathFigures(bytes, v, after + 4, Math.min(end, after + 4 + u32(after)));
+            else {
+              const pts = pointsAt(v, after + 4, Math.min(u32(after), Math.floor((end - after - 4) / 8)), false);
+              if (pts.length >= 3) boundary = [{ points: pts, closed: true }];
+            }
+          }
+          const grad: Gradient | undefined = centre && outer ? { kind: "path", centre: { x: v.getFloat32(d + 20, true), y: v.getFloat32(d + 24, true) }, inner: centre, outer, boundary, wrap: u32(d + 12) } : undefined;
+          this.objects.set(id, { brush: { color: mean, grad } });
           return;
         }
         this.p.skip("hatched or patterned fills");
@@ -748,21 +959,29 @@ export class PlusPlayer {
         if (dflags & 0x200) o += 4;
         // a compound line (0x400) is read past and not drawn
         if (dflags & 0x400) o += 4 + u32(o) * 4;
+        // custom line caps: a size, then the cap object of that size, at the start (0x800) and then the end (0x1000)
+        let startCap: CapSpec | null = null;
+        let endCap: CapSpec | null = null;
+        if (dflags & 0x800) {
+          const size = u32(o);
+          startCap = parseCap(bytes, v, o + 4, Math.min(end, o + 4 + size));
+          o += 4 + size;
+        }
+        if (dflags & 0x1000) {
+          const size = u32(o);
+          endCap = parseCap(bytes, v, o + 4, Math.min(end, o + 4 + size));
+          o += 4 + size;
+        }
         const capMap = [0, 2, 1, 2][cap] ?? 0;
         const joinMap = [0, 2, 1, 0][join] ?? 0;
         // the colour: the brush after the pen's data, read like an object's brush
         const colour = o + 8 <= end && u32(o + 4) === 0 ? argb(u32(o + 8)) : null;
-        this.objects.set(id, { pen: { colour, width, unit, dashes, cap: capMap, join: joinMap } });
+        this.objects.set(id, { pen: { colour, width, unit, dashes, cap: capMap, join: joinMap, startCap, endCap } });
         return;
       }
       case OBJ_PATH: {
         // version, point count, point flags (0x4000 integers, 0x800 relative), the points, then one type per point
-        const n = u32(d + 4);
-        const pflags = u32(d + 8);
-        const compressed = (pflags & 0x4000) !== 0;
-        const pts = this.points(v, d + 12, n, compressed);
-        const types = bytes.subarray(d + 12 + n * (compressed ? 4 : 8), d + 12 + n * (compressed ? 4 : 8) + n);
-        this.objects.set(id, { path: figuresOf(pts, types) });
+        this.objects.set(id, { path: pathFigures(bytes, v, d, end) });
         return;
       }
       case OBJ_FONT: {
@@ -796,15 +1015,25 @@ export class PlusPlayer {
           const data = bytes.slice(d + 28, end);
           if (u32(d + 24) === 1) {
             const enc = encodedImage(data);
-            this.objects.set(id, enc ? { image: { kind: "encoded", width: enc.width, height: enc.height, stride: 0, format: 0, mime: enc.mime, bytes: data } } : { other: true });
-          } else this.objects.set(id, { image: { kind: "raw", width, height, stride, format, mime: null, bytes: data } });
+            this.objects.set(id, enc ? { image: { kind: "encoded", width: enc.width, height: enc.height, stride: 0, format: 0, metafileType: 0, mime: enc.mime, bytes: data } } : { other: true });
+          } else this.objects.set(id, { image: { kind: "raw", width, height, stride, format, metafileType: 0, mime: null, bytes: data } });
           return;
         }
-        if (type === 2) {
-          this.objects.set(id, { image: { kind: "metafile", width: 0, height: 0, stride: 0, format: 0, mime: null, bytes: new Uint8Array(0) } });
+        if (type === 2 && dataSize >= 16) {
+          // a metafile: its MetafileType and size, then the file's bytes
+          const metafileType = u32(d + 8);
+          const size = u32(d + 12);
+          const data = bytes.slice(d + 16, Math.min(end, d + 16 + size));
+          this.objects.set(id, { image: { kind: "metafile", width: 0, height: 0, stride: 0, format: 0, metafileType, mime: null, bytes: data } });
           return;
         }
         this.objects.set(id, { other: true });
+        return;
+      }
+      case OBJ_REGION: {
+        // version, a node count, then the root node and its children in order
+        const root = parseRegionNode(bytes, v, d + 8, end, 0);
+        this.objects.set(id, root ? { region: root.node } : { other: true });
         return;
       }
       default:
@@ -812,6 +1041,124 @@ export class PlusPlayer {
         return;
     }
   }
+}
+
+/** The points of an EMF+ list at `o`: floats, or 16-bit integers when `compressed` (flag 0x4000). */
+function pointsAt(v: DataView, o: number, n: number, compressed: boolean): Pt[] {
+  const each = compressed ? 4 : 8;
+  const out: Pt[] = [];
+  for (let k = 0; k < n && o + (k + 1) * each <= v.byteLength; k++) {
+    const q = o + k * each;
+    out.push(compressed ? { x: v.getInt16(q, true), y: v.getInt16(q + 2, true) } : { x: v.getFloat32(q, true), y: v.getFloat32(q + 4, true) });
+  }
+  return out;
+}
+
+/** The figures of an EMF+ path object at `o` (version, point count, point flags, the points, then one type a point), read within `end`. */
+function pathFigures(bytes: Uint8Array, v: DataView, o: number, end: number): Figure[] {
+  if (o + 12 > end) return [];
+  const pflags = v.getUint32(o + 8, true);
+  const compressed = (pflags & 0x4000) !== 0;
+  const each = compressed ? 4 : 8;
+  const n = Math.min(v.getUint32(o + 4, true), Math.max(0, Math.floor((end - o - 12) / (each + 1))));
+  const pts = pointsAt(v, o + 12, n, compressed);
+  const types = bytes.subarray(o + 12 + n * each, o + 12 + n * each + n);
+  return figuresOf(pts, types);
+}
+
+/**
+ * A custom line cap object at `o` (a version, a type, then its data), read within `end`. The default type (0) has its own
+ * fill and outline paths; an adjustable arrow (1) is drawn as a triangle with its tip on the line's end. Other types are
+ * not read (null).
+ */
+function parseCap(bytes: Uint8Array, v: DataView, o: number, end: number): CapSpec | null {
+  if (o + 8 > end) return null;
+  const type = v.getInt32(o + 4, true);
+  if (type === 0) {
+    // CustomLineCapData: flags (at 8), base cap, base inset, stroke start and end caps, join, miter limit, width scale (36), hot spots (40, 48)
+    if (o + 56 > end) return null;
+    const flags = v.getUint32(o + 8, true);
+    const scale = v.getFloat32(o + 36, true);
+    let p = o + 56;
+    let fill: Figure[] | null = null;
+    let line: Figure[] | null = null;
+    if (flags & 0x1) {
+      if (p + 4 > end) return null;
+      const len = v.getUint32(p, true);
+      fill = pathFigures(bytes, v, p + 4, Math.min(end, p + 4 + len));
+      p += 4 + len;
+    }
+    if (flags & 0x2) {
+      if (p + 4 > end) return null;
+      const len = v.getUint32(p, true);
+      line = pathFigures(bytes, v, p + 4, Math.min(end, p + 4 + len));
+    }
+    return { fill, line, scale };
+  }
+  if (type === 1 && o + 60 <= end) {
+    // CustomLineCapArrowData: width (at 8), height (12), middle inset (16), fill state (20), then the rest, hot spots last
+    const w = v.getFloat32(o + 8, true);
+    const h = v.getFloat32(o + 12, true);
+    // its tip on the line's end and its base back along the line (y outward, as a custom cap's path is drawn)
+    const tri: Pt[] = [{ x: 0, y: 0 }, { x: w / 2, y: -h }, { x: -w / 2, y: -h }];
+    const figs: Figure[] = [{ points: tri, closed: true }];
+    return { fill: v.getUint32(o + 20, true) !== 0 ? figs : null, line: figs, scale: 1 };
+  }
+  return null;
+}
+
+/**
+ * The shapes of a custom line cap at an open end: `at` is the line's end and `next` the point before it on the line. The
+ * cap's y axis points out from the line's end, away from the line (GDI+ draws a cap's path so: a path with its tip at +y is
+ * an arrowhead pointing out), and its x axis across it, both scaled by the pen width times the cap's scale. Its fill points
+ * are added to `fills` (closed) and its outline to `lines`.
+ */
+function capAt(cap: CapSpec, width: number, at: Pt, next: Pt, fills: Pt[][], lines: { points: Pt[]; closed: boolean }[]): void {
+  const dx = next.x - at.x;
+  const dy = next.y - at.y;
+  const len = Math.hypot(dx, dy);
+  if (!len) return;
+  // y runs out of the line, from `next` through `at`
+  const yx = -dx / len;
+  const yy = -dy / len;
+  const xx = -yy;
+  const xy = yx;
+  const k = width * cap.scale;
+  const map = (q: Pt): Pt => ({ x: at.x + k * (q.x * xx + q.y * yx), y: at.y + k * (q.x * xy + q.y * yy) });
+  for (const f of cap.fill ?? []) fills.push(f.points.map(map));
+  for (const f of cap.line ?? []) lines.push({ points: f.points.map(map), closed: f.closed });
+}
+
+/**
+ * A region node at `o`, and the node after it: an operator node (1 and, 2 or, 3 xor, 4 exclude, 5 complement) has its left
+ * and right children after it; a rectangle node is a RectF; a path node is its length and an EMF+ path; the empty and
+ * infinite nodes are only their type. Null for a type it does not know, or a node that runs past `end`.
+ */
+function parseRegionNode(bytes: Uint8Array, v: DataView, o: number, end: number, depth: number): { node: RegionNode; next: number } | null {
+  if (depth > 32 || o + 4 > end) return null;
+  const type = v.getUint32(o, true);
+  if (type >= 1 && type <= 5) {
+    // RegionNodeDataType: And 1, Or 2, Xor 3, Exclude 4, Complement 5 (MS-EMFPLUS; LibreOffice's emfpregion.hxx agrees)
+    const ops = ["and", "or", "xor", "exclude", "complement"] as const;
+    const left = parseRegionNode(bytes, v, o + 4, end, depth + 1);
+    if (!left) return null;
+    const right = parseRegionNode(bytes, v, left.next, end, depth + 1);
+    if (!right) return null;
+    return { node: { op: ops[type - 1]!, left: left.node, right: right.node }, next: right.next };
+  }
+  if (type === 0x10000000) {
+    if (o + 20 > end) return null;
+    return { node: { op: "rect", x: v.getFloat32(o + 4, true), y: v.getFloat32(o + 8, true), w: v.getFloat32(o + 12, true), h: v.getFloat32(o + 16, true) }, next: o + 20 };
+  }
+  if (type === 0x10000001) {
+    if (o + 8 > end) return null;
+    const len = v.getInt32(o + 4, true);
+    if (len < 0 || o + 8 + len > end) return null;
+    return { node: { op: "path", figs: pathFigures(bytes, v, o + 8, o + 8 + len) }, next: o + 8 + len };
+  }
+  if (type === 0x10000002) return { node: { op: "empty" }, next: o + 4 };
+  if (type === 0x10000003) return { node: { op: "infinite" }, next: o + 4 };
+  return null;
 }
 
 /** The figures of a path object's points: a start (type 0) opens one, a line (1) runs on, a Bézier (3) takes its two controls and end, and the close flag (0x80) ends one. */

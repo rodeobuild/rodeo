@@ -166,9 +166,9 @@ An encrypted PDF that opens without a password (one that only stops printing or 
 
 ### Import Metafile…
 
-**File › Import › Import Metafile…** (or dropping a `.emf` or an older `.wmf`) does the same with a Windows metafile, playing its drawing records as Windows would: its pictures (with their masks and see-through colours), dashed and wide pens, hatch brushes as their lines, gradients, and clipping, and its text in the file's font, bold and italic as the file has it. A metafile written in EMF+ (as Office and newer programs save) plays its EMF+ lines, fills, paths, curves, text, PNG and JPEG pictures and clipping; a file with both kinds of records draws its plain EMF ones, or its EMF+ ones when the plain ones draw nothing.
+**File › Import › Import Metafile…** (or dropping a `.emf` or an older `.wmf`) does the same with a Windows metafile, playing its drawing records as Windows would: its pictures (with their masks and see-through colours), dashed and wide pens, hatch brushes as their lines, gradients, and clipping, and its text in the file's font, bold and italic as the file has it. A metafile written in EMF+ (as Office and newer programs save) plays its EMF+ lines, fills, paths, curves, text, PNG and JPEG pictures, metafiles placed inside it, arrowheads and other custom line ends, gradient brushes and clipping (regions too); a file with both kinds of records draws its plain EMF ones, or its EMF+ ones when the plain ones draw nothing.
 
-**Limits:** text that a clip crosses is drawn whole and gradient triangles are filled flat. In an EMF+ file, gradient brushes fill in their average colour, and a metafile embedded in a picture record and custom line caps are left out and counted.
+**Limits:** text that a clip crosses is drawn whole and gradient triangles are filled flat. In an EMF+ file, gradient brushes come in as bands or nested layers of their two colours (their blend and angle aren't read), and a WMF placed inside a picture record is left out and counted.
 
 ## Importing 3D models
 

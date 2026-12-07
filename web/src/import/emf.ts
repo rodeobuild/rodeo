@@ -637,6 +637,49 @@ export class Player {
     else if ("font" in o) this.dc.font = o.font;
   }
 
+  /**
+   * An embedded EMF (an EMF+ image's metafile, `sub` as readEmf reads it) drawn into the parallelogram from `tl` to `tr` and
+   * `bl` (device pixels of this file): its paths, texts and pictures are mapped from its own frame onto it, and its line
+   * widths and sizes scaled by the parallelogram's scale. Pictures that the parallelogram turns or mirrors are left out and
+   * counted. The outer clip is not applied to them.
+   */
+  placeMetafile(sub: EmfPage, tl: Pt, tr: Pt, bl: Pt): void {
+    const A = this.pt(tl.x, tl.y);
+    const B = this.pt(tr.x, tr.y);
+    const C = this.pt(bl.x, bl.y);
+    const W = sub.width;
+    const H = sub.height;
+    if (!(W > 0 && H > 0)) return;
+    // a metafile that draws nothing (its records do not walk to the end, or it only holds images) is counted as embedded
+    if (sub.paths.length + sub.texts.length + sub.pictures.length === 0) {
+      this.skip("embedded metafiles");
+      return;
+    }
+    // the sub-page's point (x, y), y up from its bottom left: its top left is at A, its top right at B, its bottom left at C
+    const ax = (B.x - A.x) / W;
+    const ay = (B.y - A.y) / W;
+    const bx = (C.x - A.x) / H;
+    const by = (C.y - A.y) / H;
+    const map = (q: Pt): Pt => ({ x: A.x + q.x * ax + (H - q.y) * bx, y: A.y + q.x * ay + (H - q.y) * by });
+    const scale = Math.sqrt(Math.abs(ax * by - ay * bx));
+    for (const path of sub.paths) {
+      this.paths.push({ ...path, subpaths: path.subpaths.map((sp) => ({ ...sp, points: sp.points.map(map) })), width: path.width * scale, dashes: path.dashes.map((d) => d * scale) });
+    }
+    for (const t of sub.texts) this.texts.push({ ...t, at: map(t.at), size: t.size * scale });
+    const upright = Math.abs(ay) < 1e-9 && Math.abs(bx) < 1e-9 && ax > 0 && by < 0;
+    for (const pic of sub.pictures) {
+      if (!upright) {
+        this.skip("rotated pictures");
+        continue;
+      }
+      const p0 = map({ x: pic.x0, y: pic.y0 });
+      const p1 = map({ x: pic.x1, y: pic.y1 });
+      this.pictures.push({ ...pic, x0: Math.min(p0.x, p1.x), y0: Math.min(p0.y, p1.y), x1: Math.max(p0.x, p1.x), y1: Math.max(p0.y, p1.y), over: this.paths.length });
+    }
+    for (const [kind, n] of Object.entries(sub.skipped)) this.skip(kind, n);
+    for (const note of sub.notes) this.note(note);
+  }
+
   // ---- clipping --------------------------------------------------------------------------
 
   /** Combines the clip with a region in page points, by GDI's mode for it. */
@@ -1400,7 +1443,15 @@ function readRecords(bytes: Uint8Array, plusOnly: boolean): EmfPage {
   };
 
   // an EMF+ only file is drawn from its EMF+ records alone; a dual file is drawn from its GDI records
-  const plus = plusOnly ? new PlusPlayer(p, (mmPerPx.x + mmPerPx.y) / 2) : null;
+  // an embedded EMF (an EMF+ image's metafile) is read as a file of its own and placed into the image's parallelogram
+  const embed = (bytes: Uint8Array, tl: Pt, tr: Pt, bl: Pt): void => {
+    try {
+      p.placeMetafile(readEmf(bytes), tl, tr, bl);
+    } catch {
+      p.skip("embedded metafiles");
+    }
+  };
+  const plus = plusOnly ? new PlusPlayer(p, (mmPerPx.x + mmPerPx.y) / 2, embed) : null;
   let at = 0;
   while (at + 8 <= bytes.length) {
     const type = u32(at);
