@@ -2269,7 +2269,7 @@ export class App {
       // the 2017 format, also when a newer Vectorworks exported for it (its header then names no year)
       else if (converted === "2017") toast(`${baseName(file.name)} is a Vectorworks ${named ? year : 2017} file: its 2D and 3D came in, its images, worksheets, textures and the data attached to objects aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       // Vectorworks 2018 and 2019's own format, also when a newer Vectorworks exported for 2018 (no year in its header)
-      else if (converted === "2019") toast(`${baseName(file.name)} is a Vectorworks ${year ?? 2018} file: its 2D and 3D came in, the data attached to objects isn't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
+      else if (converted === "2019") toast(`${baseName(file.name)} is a Vectorworks ${year ?? 2018} file: its 2D, 3D and the data attached to objects came in, its wall and slab styles aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       else if (converted === "2013" || converted === "2016") toast(`${baseName(file.name)} is in an older Vectorworks format: its 2D came in, most of its 3D objects and its images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       return "open";
     } catch (err) {

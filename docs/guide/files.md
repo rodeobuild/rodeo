@@ -30,7 +30,7 @@ The links along the foot open What's new, the user guide, the gallery, the conve
 
 Files saved by Vectorworks 2020 or later open as they are. A file saved by Vectorworks 2018 or 2019, or in the Vectorworks 2013, 2016 or 2017 format, opens converted to the current format, in the file's units, and **Save** asks where to write, so the original file stays as it was. That includes a file a newer Vectorworks exported for one of those versions.
 
-- **Vectorworks 2018 and 2019:** the drawing comes in whole, 2D and 3D, with its images, worksheets and textures. Only the data attached to objects (record fields, plug-in settings) and wall and slab styles aren't read yet.
+- **Vectorworks 2018 and 2019:** the drawing comes in whole, 2D and 3D, with its images, worksheets and textures. The data attached to objects (record fields, plug-in settings) comes in too; only wall and slab styles aren't read yet.
 
 - **Vectorworks 2017:** the drawing comes in whole, 2D and 3D: lines, shapes, text, dimensions, dashed line types, groups, symbol definitions, plug-in objects as drawn, meshes, extrudes and solids, layers, sheets with their viewports, and classes.
 - **Vectorworks 2016:** lines, polygons, polylines, symbols, plug-in objects as drawn, layers and classes, and extrudes and sweeps in 3D.

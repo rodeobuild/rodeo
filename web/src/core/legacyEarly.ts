@@ -18,6 +18,7 @@
 // both shapes (symbol definitions and plug-ins come out as 2021 files have them, as 2017's do; 2022
 // drops 3D bodies' caches, which keep 2017's layout here). Checked as well on a file Vectorworks 2019
 // saved itself. Types the pairs don't hold take 2017's rule where their sizes fit it.
+// Record data (48) keeps its 2018 body (no per-field bytes), read as 2018+'s reader reads a count of 0.
 import type { BodyConversion } from "./legacy.ts";
 import { encodeUtf16, readUtf16, setF64, setU16, setU32, u16, u32 } from "./bytes.ts";
 import { DASH_DATA_SIZE, lateBody, pluginBody, symbolDefinitionBody } from "./legacyLate.ts";
@@ -41,11 +42,26 @@ const SAME = new Set([2, 9, 17, 26, 27, 28, 33, 39, 44, 47, 49, 59, 61, 62, 70, 
 /** Types whose bodies are 2018+'s without the material slot; 40, 71, 111 and 122 (not in the pairs) by their sizes and where Rodeo's fields land. */
 const SLOTTED = new Set([3, 5, 6, 11, 14, 18, 21, 24, 31, 40, 51, 54, 56, 57, 60, 65, 71, 78, 84, 92, 111, 122]);
 /**
- * Types left out with what they hold, as in 2017: record data (48, laid out differently), slab and
- * wall components and styles (69, 102, 107, 127), profile caches (42), the dash table (30, read into
- * the line types) and a line type (96) it doesn't name.
+ * Types left out with what they hold, as in 2017: slab and wall components and styles (69, 102,
+ * 107, 127), profile caches (42), the dash table (30, read into the line types) and a line type (96)
+ * it doesn't name. Record data (48) is kept: see recordDataBody.
  */
-const LEFT_OUT = new Set([30, 42, 48, 69, 96, 102, 107, 127, 128]);
+const LEFT_OUT = new Set([30, 42, 69, 96, 102, 107, 127, 128]);
+
+/**
+ * Record data (48): the values of a plug-in object or a data record, under the format (47) they
+ * follow. A 2018/2019 record has no per-field bytes: its u16 field count at body +4 is 0 and its
+ * values start at body +6, where 2018+ puts its field count's worth of bytes first and then the
+ * same values at the same offsets from there. The 2018+ reader (params.ts) reads a count of 0 as it
+ * is, so the body is kept as it is. Measured 2026-12-07 on the Ladybug install drawings, Vectorworks
+ * 2018 and its 2022 saves of them: 25 and 31 records paired by GUID, every value read equal, and
+ * two 2022 records keep per-field bytes 2018 doesn't (not read). Also 1,510 records of a 2018
+ * export that all read. A count other than 0 is a layout not measured: the record is left out.
+ */
+function recordDataBody(body: Uint8Array): Uint8Array | null {
+  if (body.length < 6 || u16(body, 4) !== 0) return null;
+  return body;
+}
 
 /** a dimension of 2018+'s size less the slot; one of another size keeps only its attributes and plan box (its lines and text are its children) */
 const DIM_NEW = 768;
@@ -190,6 +206,7 @@ export function earlyBody(type: number, body: Uint8Array): BodyConversion {
   if (LEFT_OUT.has(type)) return null;
   // mesh faces and the 2017 rule's sized types (rounded rectangles, symbols, sweeps, lights)
   if (type === 41 || type === 13 || type === 15 || type === 34 || type === 81) return lateBody(type, body);
+  if (type === 48) return recordDataBody(body);
   if (type === 63) return dimensionBody(body);
   if (type === 10) return textBody(body);
   if (type === 66) return hatchBody(body);

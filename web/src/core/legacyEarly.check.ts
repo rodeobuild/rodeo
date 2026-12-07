@@ -2,16 +2,24 @@
 // each converted type's fields are written where the 2018/2019 format has them and must come out
 // where 2018+ has them, read through Rodeo's own 2018+ readers where there is one. Covers the name
 // table, texts with several lines and style runs, 3D polygons, hatches, the types kept as they are,
-// the ones that gain the material slot, the ones left out, the dash table and line types, and how
-// legacy.ts tells these records from the 2017 format's. Run from web/:
+// the ones that gain the material slot, the ones left out, the dash table and line types, record
+// data (48), and how legacy.ts tells these records from the 2017 format's. With VWX_SAMPLES set to
+// the public Vectorworks folder (version-samples/vwx), every 2018 save's record data is compared with
+// its 2022 save's, record by record. Run from web/:
 //   npx tsx src/core/legacyEarly.check.ts
+//   VWX_SAMPLES=/path/to/version-samples/vwx npx tsx src/core/legacyEarly.check.ts
 
-import { encodeUtf16, f64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
+import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { encodeUtf16, f64, setF64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
+import { encodeFormat, readFormat, readValues, recordFormat, type FormatDef } from "./params.ts";
 import { earlyBody, earlyDashes, earlyNames } from "./legacyEarly.ts";
 import { legacyRecords } from "./legacy.ts";
+import { readContainer } from "./container.ts";
 import { lineTypeBodies, type OlderRecord } from "./legacyLate.ts";
 import { readNameTable } from "./names.ts";
-import type { Rec } from "./records.ts";
+import { Rec, splitRecords } from "./records.ts";
+import type { RecordFieldSpec } from "./types.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -133,7 +141,7 @@ check(
   }),
   "   shapes, groups, worksheets, layers and viewports gain the material slot",
 );
-check([30, 42, 48, 69, 102, 107, 127].every((t) => earlyBody(t, plain) === null), "   record data, styles and components, profile caches and the dash table are left out");
+check([30, 42, 69, 102, 107, 127].every((t) => earlyBody(t, plain) === null), "   styles and components, profile caches and the dash table are left out");
 check(earlyBody(250, plain) === undefined, "   a type not named is not converted here");
 
 // ---- line types -----------------------------------------------------------------------------------
@@ -197,6 +205,122 @@ for (const [k, [index, name]] of [
 }
 const late = legacyRecords("long", lateBodyOf(old2017));
 check(late?.kind === "2017", `   the same records with a 2017 name table stay the 2017 format (${late?.kind})`);
+
+// ---- record data (48) -----------------------------------------------------------------------------
+
+// A 2018 format (47): its fields Label (text, at 0) and Height (a dimension, at 8). Made with Rodeo's
+// own writer, so the offsets are the ones params.ts reads.
+const blankFormat = record(new Uint8Array(0x10));
+blankFormat[0x19] = 47;
+setU16(blankFormat, 0x1a, 5);
+const formatSpecs: RecordFieldSpec[] = [
+  { name: "Label", kind: "text", value: "" },
+  { name: "Height", kind: "dimension", value: 0 },
+];
+const formatRec = encodeFormat(blankFormat, formatSpecs);
+const format = readFormat(formatRec);
+check(format.fields.map((f) => `${f.name}@${f.off}`).join(",") === "Label@0,Height@8", "8. a record format made by params.ts has its fields at 0 and 8");
+
+// A 2018 record data body, as legacy.ts hands it over (from +0x48): format name index 5, the field
+// count 0 at +4, no per-field bytes, the values from +6: the text (length 8, pool offset 18), the real
+// 3.5, then the pool holding "Hall".
+const pool = encodeUtf16("Hall");
+const body2018 = new Uint8Array(6 + 18 + pool.length);
+setU16(body2018, 0, 5);
+setU32(body2018, 6, pool.length);
+setU32(body2018, 10, 18);
+setF64(body2018, 14, 3.5);
+body2018.set(pool, 6 + 18);
+const kept = earlyBody(48, body2018);
+check(kept instanceof Uint8Array && same(kept, body2018), "   a 2018 record data body with a field count of 0 is kept as it is");
+const modern = record(kept as Uint8Array);
+const values = readValues(modern, format);
+check(
+  recordFormat(modern) === 5 && values !== null && JSON.stringify(values.map((v) => [v.name, v.value])) === JSON.stringify([["Label", "Hall"], ["Height", 3.5]]),
+  "   and params.ts reads its format, its text and its real back",
+);
+check(earlyBody(48, body2018.map((b, i) => (i === 4 ? 1 : b))) === null && earlyBody(48, new Uint8Array(5)) === null, "   a field count other than 0, or a body too short for one, is left out");
+
+// The public Vectorworks files: each 2018 save's record data against its 2022 save of the same
+// drawing (the name with _2022 in place of _2018), records paired by GUID. Read through readContainer
+// as the opener does, so the 2018 side is the converted one.
+
+/** The number of type-48 records in a file's body, read with no conversion. */
+function rawRecordDataCount(data: Uint8Array): number {
+  const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  let p = dv.getUint32(8) + dv.getUint32(0);
+  let n = 0;
+  while (p + 0x48 <= data.length) {
+    const size = Number(dv.getBigUint64(p, true));
+    if (size < 0x48 || p + size > data.length) break;
+    if (data[p + 0x19] === 48) n++;
+    p += size;
+  }
+  return n;
+}
+
+const guidKey = (d: Uint8Array): string => Array.from(d.subarray(0x38, 0x48), (b) => b.toString(16).padStart(2, "0")).join("");
+
+function formatsOf(recs: readonly Rec[]): Map<number, FormatDef> {
+  const out = new Map<number, FormatDef>();
+  for (const r of recs) if (r.type === 47) out.set(r.nameIndex, readFormat(r.data));
+  return out;
+}
+
+const samples = process.env.VWX_SAMPLES;
+if (!samples) {
+  console.log("   (VWX_SAMPLES not set: the 2018 saves against their 2022 saves are not compared)");
+} else {
+  const dir18 = join(samples, "vw-2018");
+  const dir22 = join(samples, "vw-2022");
+  const found = join(samples, "found-2026-12-07");
+  const jobs: { file: string; twin: string | null }[] = [];
+  for (const f of existsSync(dir18) ? readdirSync(dir18).filter((n) => n.endsWith(".vwx")).sort() : []) {
+    const twin = join(dir22, f.replace("_2018.", "_2022."));
+    jobs.push({ file: join(dir18, f), twin: existsSync(twin) ? twin : null });
+  }
+  for (const f of existsSync(found) ? readdirSync(found).filter((n) => n.endsWith(".vwx")).sort() : []) {
+    if (/2018/.test(f)) jobs.push({ file: join(found, f), twin: null });
+  }
+  console.log("   file                                records  converted  equal  left out  2022 per-field bytes not kept");
+  for (const { file, twin } of jobs) {
+    const name = file.slice(samples.length + 1);
+    const data = new Uint8Array(readFileSync(file));
+    const converted = readContainer(data);
+    const recs18 = splitRecords(converted.raw);
+    const data48 = recs18.filter((r) => r.type === 48);
+    const records = rawRecordDataCount(data);
+    const f18 = formatsOf(recs18);
+    if (!twin) {
+      const read = data48.filter((r) => {
+        const f = f18.get(recordFormat(r.data));
+        return f !== undefined && readValues(r.data, f) !== null;
+      }).length;
+      console.log(`   ${name.padEnd(36)} ${String(records).padStart(7)} ${String(data48.length).padStart(10)}     no 2022 save; ${read} read`);
+      check(read === data48.length && data48.length === records, `   ${name}: every record data converted and read (no 2022 save to compare)`);
+      continue;
+    }
+    const recs22 = splitRecords(readContainer(new Uint8Array(readFileSync(twin))).raw);
+    const f22 = formatsOf(recs22);
+    const twins = new Map(recs22.filter((r) => r.type === 48).map((r) => [guidKey(r.data), r] as const));
+    let equal = 0, lost = 0, paired = 0;
+    for (const r of data48) {
+      const t = twins.get(guidKey(r.data));
+      if (!t) continue;
+      paired++;
+      const n22 = u16(t.data, 0x54);
+      if (Array.from(t.data.subarray(0x56, 0x56 + n22)).some((b) => b !== 0)) lost++;
+      const a = f18.get(recordFormat(r.data));
+      const b = f22.get(recordFormat(t.data));
+      const va = a ? readValues(r.data, a) : null;
+      const vb = b ? readValues(t.data, b) : null;
+      if (va && vb && JSON.stringify(va) === JSON.stringify(vb)) equal++;
+    }
+    console.log(`   ${name.padEnd(36)} ${String(records).padStart(7)} ${String(data48.length).padStart(10)} ${String(equal).padStart(6)} ${String(records - data48.length).padStart(9)} ${String(lost).padStart(20)}`);
+    // a record under a type left out (a 107, say) goes with it: counted in "left out", not compared
+    check(paired === data48.length && equal === data48.length, `   ${name}: every converted record data equals its 2022 twin's values (${equal} of ${data48.length}; ${records - data48.length} left out)`);
+  }
+}
 
 console.log(failures ? `\n${failures} failed` : "\nall legacyEarly checks pass");
 process.exit(failures ? 1 : 0);
