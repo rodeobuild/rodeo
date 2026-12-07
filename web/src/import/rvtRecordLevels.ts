@@ -26,7 +26,7 @@
 // elevations at no one offset), and the levels on 2024 to 2027 whose name follows their id (see
 // docs/formats/rvt.md). rvt-rs's own storeys are used wherever it gives them (2014 and 2015).
 
-import { findLevelFrames } from "./rvtLevelFrames.ts";
+import { findLevelFrames, placesOf } from "./rvtLevelFrames.ts";
 import { inflatePartition } from "./rvtRecordGrids.ts";
 
 /** Where a level's own ElementId sits, in bytes, from the first character of its name (layout B). */
@@ -100,15 +100,11 @@ export function readLevelRecord(part: Uint8Array, nameStart: number, ids: Readon
  * (other records hold it too); each match that reads as a level record is kept, and the same name at
  * the same place is not repeated. Sorted by id, then by offset.
  */
-export function findLevelRecords(part: Uint8Array, ids: ReadonlySet<number>): LevelRecord[] {
+export function findLevelRecords(part: Uint8Array, ids: ReadonlySet<number>, places: Map<number, number[]> = placesOf(part, ids)): LevelRecord[] {
   const found: LevelRecord[] = [];
   const seen = new Set<string>();
-  const needle = new Uint8Array(4);
-  const needleView = new DataView(needle.buffer);
   for (const id of ids) {
-    needleView.setUint32(0, id, true);
-    let at = indexOf(part, needle, 0);
-    while (at >= 0) {
+    for (const at of places.get(id) ?? []) {
       for (const layout of LEVEL_LAYOUTS) {
         const nameStart = at - layout.id;
         const rec = readLevelRecord(part, nameStart, ids);
@@ -117,7 +113,6 @@ export function findLevelRecords(part: Uint8Array, ids: ReadonlySet<number>): Le
           found.push(rec);
         }
       }
-      at = indexOf(part, needle, at + 1);
     }
   }
   return found.sort((a, b) => a.id - b.id || a.offset - b.offset);
@@ -132,15 +127,17 @@ export function findLevelRecords(part: Uint8Array, ids: ReadonlySet<number>): Le
  */
 export function levelsOfPartitions(parts: Iterable<Uint8Array>, levelIds: ReadonlySet<number>): LevelRecord[] {
   const list = [...parts];
+  // each partition is searched for the ids once, and both readers use that search
+  const places = list.map((part) => placesOf(part, levelIds));
   const byId = new Map<number, LevelRecord>();
-  for (const part of list) {
-    for (const f of findLevelFrames(part, levelIds)) {
+  list.forEach((part, k) => {
+    for (const f of findLevelFrames(part, levelIds, places[k])) {
       if (!byId.has(f.id)) byId.set(f.id, { id: f.id, name: f.name, elevation_feet: f.elevation_feet, offset: f.offset, layout: "frame" });
     }
-  }
-  for (const part of list) {
-    for (const rec of findLevelRecords(part, levelIds)) if (!byId.has(rec.id)) byId.set(rec.id, rec);
-  }
+  });
+  list.forEach((part, k) => {
+    for (const rec of findLevelRecords(part, levelIds, places[k])) if (!byId.has(rec.id)) byId.set(rec.id, rec);
+  });
   return [...byId.values()].sort((a, b) => a.elevation_feet - b.elevation_feet || a.id - b.id);
 }
 
@@ -177,17 +174,4 @@ export function levelsOfFile(
   const parts: Uint8Array[] = [];
   for (const [name, read] of readStreams(bytes)) if (/^Partitions\//.test(name)) parts.push(inflatePartition(read()).bytes);
   return { records: levelIds.size, levels: levelsOfPartitions(parts, levelIds) };
-}
-
-/** The first index of `needle` in `hay` at or after `from`, or -1. */
-function indexOf(hay: Uint8Array, needle: Uint8Array, from: number): number {
-  const first = needle[0];
-  const last = hay.length - needle.length;
-  for (let i = from; i <= last; i++) {
-    if (hay[i] !== first) continue;
-    let k = 1;
-    while (k < needle.length && hay[i + k] === needle[k]) k++;
-    if (k === needle.length) return i;
-  }
-  return -1;
 }

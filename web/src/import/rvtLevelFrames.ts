@@ -85,17 +85,28 @@ function nameAt(dv: DataView, p: number): string | null {
   return name;
 }
 
-/** The first index of `needle` in `hay` at or after `from`, or -1. */
-function indexOf(hay: Uint8Array, needle: Uint8Array, from: number): number {
-  const first = needle[0];
-  const last = hay.length - needle.length;
-  for (let i = from; i <= last; i++) {
-    if (hay[i] !== first) continue;
-    let k = 1;
-    while (k < needle.length && hay[i + k] === needle[k]) k++;
-    if (k === needle.length) return i;
+/**
+ * Every place each id sits in `part` as a little-endian 32-bit number, in ascending order, found in one pass over
+ * the bytes (a byte is only read as an id when it is the low byte of one of them). Overlapping matches count, as
+ * a search for each id's four bytes would find them. Searching for each id in turn scans the whole partition once
+ * per id: on the Core Interior (185 MB of partitions, 74 Level ids) that was 12 s per pass.
+ */
+export function placesOf(part: Uint8Array, ids: ReadonlySet<number>): Map<number, number[]> {
+  const places = new Map<number, number[]>();
+  if (!ids.size || part.length < 4) return places;
+  const dv = new DataView(part.buffer, part.byteOffset, part.byteLength);
+  const low = new Uint8Array(256);
+  for (const id of ids) low[id & 0xff] = 1;
+  const last = part.length - 4;
+  for (let i = 0; i <= last; i++) {
+    if (!low[part[i]]) continue;
+    const v = dv.getUint32(i, true);
+    if (!ids.has(v)) continue;
+    const at = places.get(v);
+    if (at) at.push(i);
+    else places.set(v, [i]);
   }
-  return -1;
+  return places;
 }
 
 /**
@@ -123,19 +134,14 @@ export function readLevelFrame(part: Uint8Array, nameStart: number): { name: str
  * it (20 to 150 bytes) with a datum frame that reads is a candidate. The file's distance is the one most ids give
  * (ties, the nearer one); each id keeps its first candidate at that distance. Sorted by elevation, then id.
  */
-export function findLevelFrames(part: Uint8Array, ids: ReadonlySet<number>): LevelFrame[] {
-  const needle = new Uint8Array(4);
-  const needleView = new DataView(needle.buffer);
+export function findLevelFrames(part: Uint8Array, ids: ReadonlySet<number>, places: Map<number, number[]> = placesOf(part, ids)): LevelFrame[] {
   const candidates: LevelFrame[] = [];
   for (const id of ids) {
-    needleView.setUint32(0, id, true);
-    let at = indexOf(part, needle, 0);
-    while (at >= 0) {
+    for (const at of places.get(id) ?? []) {
       for (let delta = NAME_AFTER_ID_MIN; delta <= NAME_AFTER_ID_MAX; delta++) {
         const r = readLevelFrame(part, at + delta);
         if (r) candidates.push({ id, name: r.name, elevation_feet: r.elevation_feet, offset: at + delta, delta, frame: r.frame });
       }
-      at = indexOf(part, needle, at + 1);
     }
   }
   const idsByDelta = new Map<number, Set<number>>();

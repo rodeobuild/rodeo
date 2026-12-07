@@ -14,7 +14,7 @@ import { join } from "node:path";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { readCompoundFile } from "./cfb.ts";
 import { inflatePartition } from "./rvtRecordGrids.ts";
-import { findLevelFrames, readLevelFrame, type LevelFrame } from "./rvtLevelFrames.ts";
+import { findLevelFrames, placesOf, readLevelFrame, type LevelFrame } from "./rvtLevelFrames.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -66,6 +66,32 @@ check(findLevelFrames(levelBytes("FOUNDATION-2700", FOUNDATION_2700, 71, { noCop
 check(findLevelFrames(levelBytes("FOUNDATION-2700", FOUNDATION_2700, 71), new Set([311])).length === 0, "a record whose id is not a census Level id is left out");
 check(findLevelFrames(levelBytes("L2", FOUNDATION_2700, 71), census).length === 0, "a name of two characters is not read");
 check(readLevelFrame(new Uint8Array(64), 4) === null, "a buffer too short for a frame gives none");
+
+// placesOf finds each id's places in one pass; a search for each id's four bytes, one at a time, must give the same
+// places, overlapping ones included (an id 0x01010101 sits at 0, 1, 2 and 3 of five 01 bytes)
+{
+  const hay = new Uint8Array(4096);
+  let seed = 7;
+  for (let i = 0; i < hay.length; i++) { seed = (seed * 1103515245 + 12345) >>> 0; hay[i] = (seed >>> 16) & 0x07; }
+  const planted = [0x01010101, 0x00000003, 0x07070707];
+  for (const at of [10, 11, 12, 13, 14, 1000, 1001, 4000]) new DataView(hay.buffer).setUint32(at, 0x01010101, true);
+  new DataView(hay.buffer).setUint32(2000, 3, true);
+  new DataView(hay.buffer).setUint32(2100, 0x07070707, true);
+  const ids = new Set<number>(planted);
+  const naive = new Map<number, number[]>();
+  for (const id of ids) {
+    const needle = new Uint8Array(4);
+    new DataView(needle.buffer).setUint32(0, id, true);
+    const at: number[] = [];
+    for (let i = 0; i + 4 <= hay.length; i++) if (needle.every((b, k) => hay[i + k] === b)) at.push(i);
+    if (at.length) naive.set(id, at);
+  }
+  const fast = placesOf(hay, ids);
+  const same = fast.size === naive.size && [...naive].every(([id, at]) => JSON.stringify(fast.get(id)) === JSON.stringify(at));
+  check(same, `placesOf finds every id's places as a search for each does (${[...naive].map(([, at]) => at.length).join(", ")} places, overlaps included)`);
+  check((fast.get(0x01010101) ?? []).slice(0, 5).join(",") === "10,11,12,13,14", "overlapping matches are each kept");
+  check(placesOf(new Uint8Array(3), ids).size === 0, "a partition shorter than an id gives no places");
+}
 
 // ---- Revit's own projects ----------------------------------------------------------------------------
 
