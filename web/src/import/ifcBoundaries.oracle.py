@@ -5,12 +5,18 @@
 # by polylines by its exact polygon areas; an IfcSurfaceOfLinearExtrusion over a polyline profile as its length times its
 # depth; any other surface tessellated by ifcopenshell's geometry kernel, as the sum of its triangles' areas. A surface the
 # oracle can't measure gives null and the reason. Entity ids are the file's #numbers.
+#
+# An arc profile (an IfcTrimmedCurve on an IfcCircle, the Clinic's eight) is read here by hand, not by Rodeo's closed form and
+# not by the kernel (which gives no faces for an open profile): the arc's placement matrix and its radius and trims are read
+# from the file, the trims in the file's own plane-angle unit, and the arc's length is the sum of the chords of 50 000 steps
+# along it. Only the sense-agreeing trims are read (no Clinic arc is reversed); a trim by point is refused.
 import json
 import math
 import sys
 
 import ifcopenshell
 import ifcopenshell.geom
+import ifcopenshell.util.placement
 import ifcopenshell.util.unit
 
 
@@ -65,12 +71,62 @@ def loop_area(curve, scale):
     return math.hypot(*n) / 2 * scale * scale
 
 
+def plane_angle_factor(model):
+    # radians per plane-angle unit, from the file's unit assignment: the DEGREE conversion here (or a radian SI unit)
+    for unit in model.by_type("IfcUnitAssignment")[0].Units:
+        if unit.is_a("IfcConversionBasedUnit") and unit.UnitType == "PLANEANGLEUNIT":
+            base = unit.ConversionFactor.UnitComponent
+            if base.Name != "RADIAN":
+                raise ValueError(f"plane angle unit over {base.Name}")
+            return float(unit.ConversionFactor.ValueComponent.wrappedValue)
+        if unit.is_a("IfcSIUnit") and unit.UnitType == "PLANEANGLEUNIT" and unit.Name == "RADIAN":
+            return 1.0
+    return 1.0
+
+
+def trim_value(trims):
+    # one trim as a number in the plane-angle unit; a trim by point (an entity, not a number) is refused
+    value = getattr(trims[0], "wrappedValue", None) if trims else None
+    if value is None:
+        raise ValueError("trim by point")
+    return float(value)
+
+
+def arc_length(model, curve, steps=50000):
+    # the length of an arc profile's IfcTrimmedCurve on an IfcCircle, in the file's length unit: the chords of its points
+    basis = curve.BasisCurve
+    if basis is None or not basis.is_a("IfcCircle"):
+        raise ValueError(f"trimmed {basis.is_a() if basis is not None else 'none'}")
+    if not curve.SenseAgreement:
+        raise ValueError("a reversed trim")
+    factor = plane_angle_factor(model)
+    t1 = trim_value(curve.Trim1) * factor
+    t2 = trim_value(curve.Trim2) * factor
+    span = (t2 - t1) % (2 * math.pi) or 2 * math.pi
+    m = ifcopenshell.util.placement.get_axis2placement(basis.Position)
+    radius = float(basis.Radius)
+
+    def at(angle):
+        v = (radius * math.cos(angle), radius * math.sin(angle), 0.0)
+        return [sum(float(m[i][j]) * v[j] for j in range(3)) for i in range(3)]
+
+    total = 0.0
+    prev = at(t1)
+    for k in range(1, steps + 1):
+        cur = at(t1 + span * k / steps)
+        total += math.dist(prev, cur)
+        prev = cur
+    return total
+
+
 def extrusion_area(model, surface, scale):
-    # the profile's curve must be a polyline of points; any other curve is refused, so no area is guessed
+    # the profile's curve must be a polyline of points or an arc (see arc_length); any other curve is refused, so no area is guessed
     profile = surface.SweptCurve
     if profile is None or not profile.is_a("IfcArbitraryOpenProfileDef"):
         raise ValueError(f"profile of a {profile.is_a() if profile is not None else 'none'}")
     curve = profile.Curve
+    if curve is not None and curve.is_a("IfcTrimmedCurve"):
+        return arc_length(model, curve) * surface.Depth * scale * scale
     if curve is None or not curve.is_a("IfcPolyline"):
         raise ValueError(f"profile curve of a {curve.is_a() if curve is not None else 'none'}")
     pts = [(list(p.Coordinates) + [0.0, 0.0, 0.0])[:3] for p in curve.Points]

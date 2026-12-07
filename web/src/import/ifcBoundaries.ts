@@ -8,6 +8,7 @@
 
 import type { Curve, CurveReader } from "./ifcCurves.ts";
 import { refId, numberOf } from "./ifcCurves.ts";
+import { exactArea, exactLength } from "./ifcArcArea.ts";
 
 /** An IFC line's attributes as web-ifc gives them. */
 type Line = Record<string, unknown>;
@@ -25,6 +26,18 @@ export function loopArea(points: readonly number[][]): number {
     z += a[0] * b[1] - a[1] * b[0];
   }
   return Math.hypot(x, y, z) / 2;
+}
+
+/**
+ * A boundary loop's area in mm²: exactly, arcs included (ifcArcArea.ts), when the curve reader gives its pieces as one closed
+ * loop; else by its points as a polyline, as before. Null when neither reads it.
+ */
+function loopMm2(id: number, curves: CurveReader): number | null {
+  const exact = curves.pieces(id);
+  const area = exact ? exactArea(exact) : null;
+  if (area !== null) return area;
+  const loop = pointsOf(curves.curves(id));
+  return loop ? loopArea(loop.points) : null;
 }
 
 /** The length of a run of points, in their units; a closed run adds its closing side. */
@@ -90,14 +103,14 @@ export function surfaceArea(
   const s = line(surfaceId);
   if (cls === "IFCCURVEBOUNDEDPLANE") {
     const outer = refId(s.OuterBoundary);
-    const loop = outer === null ? null : pointsOf(curves.curves(outer));
-    if (!loop) return { unmeasured: `${cls} with an outer boundary Rodeo doesn't read as a polyline` };
-    let mm2 = loopArea(loop.points);
+    const outerMm2 = outer === null ? null : loopMm2(outer, curves);
+    if (outerMm2 === null) return { unmeasured: `${cls} with an outer boundary Rodeo doesn't read as a polyline` };
+    let mm2 = outerMm2;
     for (const iid of Array.isArray(s.InnerBoundaries) ? s.InnerBoundaries : []) {
       const inner = refId(iid);
-      const il = inner === null ? null : pointsOf(curves.curves(inner));
-      if (!il) return { unmeasured: `${cls} with an inner boundary Rodeo doesn't read as a polyline` };
-      mm2 -= loopArea(il.points);
+      const innerMm2 = inner === null ? null : loopMm2(inner, curves);
+      if (innerMm2 === null) return { unmeasured: `${cls} with an inner boundary Rodeo doesn't read as a polyline` };
+      mm2 -= innerMm2;
     }
     return { mm2: Math.max(0, mm2) };
   }
@@ -109,7 +122,12 @@ export function surfaceArea(
     const pcls = className(profile);
     if (pcls !== "IFCARBITRARYOPENPROFILEDEF") return { unmeasured: `${cls} of a ${pcls.replace(/^IFC/, "")} profile` };
     const curve = refId(pl.Curve);
-    const run = curve === null ? null : pointsOf(curves.curves(curve));
+    if (curve === null) return { unmeasured: `${cls} of a profile curve Rodeo doesn't read as a polyline` };
+    // an arc profile's length is exact (its radius times its angle, ifcArcArea.ts); a polyline's is its runs' lengths
+    const exact = curves.pieces(curve);
+    const length = exact ? exactLength(exact) : null;
+    if (length !== null) return { mm2: length * depth * mmPerLength };
+    const run = pointsOf(curves.curves(curve));
     if (!run) return { unmeasured: `${cls} of a profile curve Rodeo doesn't read as a polyline` };
     return { mm2: runLength(run.points, false) * depth * mmPerLength };
   }

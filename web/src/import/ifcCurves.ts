@@ -151,6 +151,15 @@ export function arcThrough(a: number[], b: number[], c: number[]): number[][] {
   return out;
 }
 
+/**
+ * One piece of a curve in its exact form, in millimetres: a straight run, or a circular arc with its parameters kept. `from` and
+ * `to` are the piece's ends. An arc's `sweep` is its signed angle in radians, positive anticlockwise seen along `normal` (the unit
+ * normal of its plane, so a clockwise arc has a negative sweep), and it runs from `from` round its `centre` to `to`.
+ */
+export type CurvePiece =
+  | { kind: "line"; from: number[]; to: number[] }
+  | { kind: "arc"; from: number[]; to: number[]; centre: number[]; radius: number; sweep: number; normal: number[] };
+
 /** A model's placements and curves, read with the file's units. */
 export interface CurveReader {
   /** the frame of a placement (an IfcLocalPlacement or an IfcAxis2Placement2D or 3D), or null when it has a form not read here */
@@ -159,6 +168,14 @@ export interface CurveReader {
   curves(id: number): Curve[];
   /** what was left out of the curves read, by reason, with how many */
   skipped: Record<string, number>;
+  /**
+   * The exact pieces of a curve, in its own order, with each arc's parameters kept (see CurvePiece): the straight runs of a
+   * polyline and of a line, and the arcs of a circle, untrimmed or trimmed by parameter or by point, through a composite
+   * curve's segments. Null for a form these don't cover (an ellipse, an untrimmed line, an indexed poly curve, a B-spline,
+   * an IFC4X3 curve segment), or for pieces that don't join; the caller then uses `curves`. Points for drawing still come
+   * from `curves`, and nothing is counted in `skipped` here.
+   */
+  pieces(id: number): CurvePiece[] | null;
 }
 
 /** The curve reader of a model. Each placement is read once, however many curves share it. */
@@ -462,7 +479,7 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
           if (typeOf(sid) === "IFCCURVESEGMENT") sources = segmentCurves(sid);
           else {
             const parent = refId(line(sid).ParentCurve);
-            const same = (line(sid).SameSense as { value?: unknown } | null)?.value !== false;
+            const same = boolOf(line(sid).SameSense);
             sources = parent === null ? [] : curvesOf(parent, depth + 1).map((c) => (c.kind === "poly" && !same ? { ...c, points: [...c.points].reverse() } : c));
           }
           for (const c of sources) {
@@ -504,7 +521,7 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
         if (basis === null) return none("trimmed curve with no basis");
         const bt = typeOf(basis);
         const b = line(basis);
-        const sense = (a.SenseAgreement as { value?: unknown } | null)?.value !== false;
+        const sense = boolOf(a.SenseAgreement);
         if (bt === "IFCCIRCLE") {
           const pos = refId(b.Position);
           const f = pos === null ? null : frameOf(pos);
@@ -554,9 +571,106 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
     }
   }
 
+  /** the arc of a trimmed circle of radius R (millimetres) in frame f from t1 to t2, as the arc trimmedArc draws it */
+  function arcPiece(f: Frame, R: number, t1: number, t2: number, sense: boolean): CurvePiece {
+    // the arc's span is positive, in (0, 2π]: anticlockwise from t1 to t2 when the sense agrees, else clockwise from t1 (as trimmedArc)
+    const span = (x: number): number => {
+      let s = x;
+      while (s <= 0) s += 2 * Math.PI;
+      return s % (2 * Math.PI) || 2 * Math.PI;
+    };
+    const sweep = sense ? span(t2 - t1) : -span(t1 - t2);
+    const at = (a: number): number[] => applyFrame(f, [R * Math.cos(a), R * Math.sin(a), 0]);
+    return { kind: "arc", from: at(t1), to: at(t2), centre: [f.t[0], f.t[1], f.t[2]], radius: R, sweep, normal: [f.r[2], f.r[5], f.r[8]] };
+  }
+
+  /** the reverse of a piece: its ends swapped, and an arc's sweep negated */
+  const reversedPiece = (p: CurvePiece): CurvePiece => (p.kind === "line" ? { kind: "line", from: p.to, to: p.from } : { ...p, from: p.to, to: p.from, sweep: -p.sweep });
+
+  /**
+   * an IFC BOOLEAN attribute (a SenseAgreement or SameSense) as a boolean: web-ifc gives an IFC4 file's as { value }, and an
+   * IFC2X3 file's as the plain boolean, so both are read; a missing one ($) is true, as the schema's default sense
+   */
+  const boolOf = (v: unknown): boolean => {
+    if (typeof v === "boolean") return v;
+    return !(v !== null && typeof v === "object" && (v as { value?: unknown }).value === false);
+  };
+
+  /** whether each piece starts where the one before it ends, to 1e-3 mm */
+  const joined = (ps: CurvePiece[]): boolean => ps.every((p, i) => i === 0 || ps[i - 1].to.every((v, k) => Math.abs(v - p.from[k]) <= 1e-3));
+
+  /** the exact pieces of a curve (see CurveReader.pieces); null for a form not covered */
+  function piecesOf(id: number, depth: number): CurvePiece[] | null {
+    if (depth > 6) return null;
+    const t = typeOf(id);
+    const a = line(id);
+    switch (t) {
+      case "IFCPOLYLINE": {
+        const pts = ((a.Points as unknown[]) ?? []).map((p) => point(refId(p)));
+        if (pts.length < 2 || pts.some((p) => p === null)) return null;
+        const out: CurvePiece[] = [];
+        for (let i = 0; i + 1 < pts.length; i++) out.push({ kind: "line", from: pts[i] as number[], to: pts[i + 1] as number[] });
+        return out;
+      }
+      case "IFCCOMPOSITECURVE": {
+        // each segment's parent curve, reversed where the segment runs against it; an IFC4X3 curve segment is not covered
+        const out: CurvePiece[] = [];
+        for (const s of (a.Segments as unknown[]) ?? []) {
+          const sid = refId(s);
+          if (sid === null || typeOf(sid) === "IFCCURVESEGMENT") return null;
+          const seg = line(sid);
+          const parent = refId(seg.ParentCurve);
+          const sub = parent === null ? null : piecesOf(parent, depth + 1);
+          if (!sub) return null;
+          out.push(...(boolOf(seg.SameSense) ? sub : sub.slice().reverse().map(reversedPiece)));
+        }
+        return out.length && joined(out) ? out : null;
+      }
+      case "IFCCIRCLE": {
+        // an untrimmed circle is one whole turn from its placement's x axis
+        const pos = refId(a.Position);
+        const f = pos === null ? null : frameOf(pos);
+        const r = numberOf(a.Radius);
+        if (!f || r === null || !(r > 0)) return null;
+        return [arcPiece(f, r * m.mmPerLength, 0, 0, true)];
+      }
+      case "IFCTRIMMEDCURVE": {
+        const basis = refId(a.BasisCurve);
+        if (basis === null) return null;
+        const bt = typeOf(basis);
+        const b = line(basis);
+        const sense = boolOf(a.SenseAgreement);
+        if (bt === "IFCCIRCLE") {
+          const pos = refId(b.Position);
+          const f = pos === null ? null : frameOf(pos);
+          const r = numberOf(b.Radius);
+          if (!f || r === null || !(r > 0)) return null;
+          const t1 = trimAngle(a.Trim1, f);
+          const t2 = trimAngle(a.Trim2, f);
+          if (t1 === null || t2 === null) return null;
+          return [arcPiece(f, r * m.mmPerLength, t1, t2, sense)];
+        }
+        if (bt === "IFCLINE") {
+          const p = point(refId(b.Pnt));
+          const d = unitDirOf(refId(b.Dir));
+          if (!p || !d) return null;
+          const u1 = trimDistance(a.Trim1, p, d);
+          const u2 = trimDistance(a.Trim2, p, d);
+          if (u1 === null || u2 === null) return null;
+          const [from, to] = [u1, u2].map((u) => [0, 1, 2].map((i) => p[i] + u * d[i]));
+          return [{ kind: "line", from: sense ? from : to, to: sense ? to : from }];
+        }
+        return null;
+      }
+      default:
+        return null;
+    }
+  }
+
   return {
     frame: (id: number) => frameOf(id),
     curves: (id: number) => curvesOf(id, 0),
     skipped,
+    pieces: (id: number) => piecesOf(id, 0),
   };
 }

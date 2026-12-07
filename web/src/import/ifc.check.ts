@@ -1159,6 +1159,7 @@ ${styleWith(texture)}`;
       console.log(`${bf.name} | ${rodeo.length} | ${levels[0] + levels[1]} | ${levels[2]} | ${rodeoMeasured} / ${oracleMeasured} | ${rodeoSum.toFixed(6)} | ${oracleSum.toFixed(6)} | ${worst.toExponential(2)}${worstRel >= 0 ? ` (#${worstRel})` : ""} | ${agree} of ${spaces.length}`);
       check(levels[0] + levels[1] === oLevels[0] + oLevels[1] && levels[2] === oLevels[2], `${bf.name}: the first and second level counts equal ifcopenshell's (${levels[0] + levels[1]} and ${levels[2]}; ${oLevels[0] + oLevels[1]} and ${oLevels[2]})`);
       check(bothOnly > 0 && worst <= 1e-6, `${bf.name}: every boundary both readings measure agrees to 1e-6 m² (${bothOnly} boundaries, largest difference ${worst.toExponential(2)} m²${worstRel >= 0 ? ` at #${worstRel}` : ""})`);
+      check(rodeoMeasured === oracleMeasured, `${bf.name}: the oracle measures every boundary Rodeo does (${rodeoMeasured} and ${oracleMeasured}; in the Clinic, its eight arc-profile extrusions through the oracle's hand reading of their arcs)`);
     }
   }
 
