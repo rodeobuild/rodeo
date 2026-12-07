@@ -224,7 +224,9 @@ function dwgCensus(dwg: ReturnType<typeof parseDwg>): { counts: Tally; box: Box 
       const ry = Number(s.radiusY ?? s.ry ?? rx);
       const full = Math.abs(Number(s.sweepAngle ?? 360)) >= 360;
       cls = e.type === "ARC" || !full ? "arcs" : "circles";
+      // an ELLIPSE is read as the points along it
       if (c) eb = { x0: c.x - rx, y0: c.y - ry, x1: c.x + rx, y1: c.y + ry };
+      else eb = pointsBox((s.points ?? []) as { x: number; y: number }[]);
     } else if (e.type === "TEXT" || e.type === "MTEXT") {
       cls = "text";
       const p = (s.anchor ?? s.point ?? s.insertion) as { x: number; y: number } | undefined;

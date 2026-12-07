@@ -402,12 +402,23 @@ export interface RectFrame {
 }
 
 export function readRectFrame(d: Uint8Array): RectFrame {
-  return {
-    o: pointAt(d, 0x8c),
-    u: { x: f64(d, 0xa4), y: f64(d, 0x9c) },
-    w: f64(d, 0xac),
-    h: f64(d, 0xb4),
-  };
+  let o = pointAt(d, 0x8c);
+  const u = { x: f64(d, 0xa4), y: f64(d, 0x9c) };
+  let w = f64(d, 0xac);
+  let h = f64(d, 0xb4);
+  // A mirrored frame keeps a negative side (Vectorworks' save of a mirrored, turned oval in the public
+  // ix.planar.7108ea3f547f: height -15, drawn by its DWG as that ellipse). It is the same rectangle from
+  // its other corner, read with both sides positive, as encode.ts writes a mirrored frame
+  if (h < 0) {
+    // along v (u turned a quarter) by h
+    o = { x: o.x - u.y * h, y: o.y + u.x * h };
+    h = -h;
+  }
+  if (w < 0) {
+    o = { x: o.x + u.x * w, y: o.y + u.y * w };
+    w = -w;
+  }
+  return { o, u, w, h };
 }
 
 /** Corners counter-clockwise from the frame's origin. */
