@@ -14,6 +14,7 @@
 // neither. It reads what export/ifc.ts writes.
 
 import type { IfcAPI, PlacedGeometry, Vector } from "web-ifc";
+import { concat } from "../core/bytes.ts";
 import type { NewShape } from "../core/types.ts";
 import type { PropertySets, Property } from "./building.ts";
 import type { MeshFile, MeshPart, MeshTexture } from "./mesh.ts";
@@ -401,14 +402,24 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     throw new Error("it isn't an IFC file");
   }
   // the schema the header names: web-ifc has no IFC 2x2 schema, and opens such a file with none, so it is named here
-  const declared = /FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/i.exec(new TextDecoder().decode(bytes.subarray(0, 65536)))?.[1] ?? "";
+  const head = new TextDecoder().decode(bytes.subarray(0, 65536));
+  const schemaAt = /FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/i.exec(head);
+  const declared = schemaAt?.[1] ?? "";
+  // a draft of IFC4 (IFC4RC1 to IFC4RC4, written by tools of 2012 and 2013) is a schema web-ifc doesn't know; its
+  // entities are IFC4's, so the header's name is changed to IFC4 for web-ifc and the file is read as IFC4
+  const draft = /^IFC4RC\d+$/i.test(declared) && schemaAt ? declared : null;
+  if (draft && schemaAt) {
+    // the header is ASCII, so its text offsets are byte offsets
+    const at = schemaAt.index + schemaAt[0].length - 1 - declared.length;
+    bytes = concat([bytes.subarray(0, at), new TextEncoder().encode("IFC4"), bytes.subarray(at + declared.length)]);
+  }
   const model = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false });
   // the file's text, for the lines web-ifc can't construct (see stepTokens): decoded only when a terrain needs it,
   // since a big model's text would double what the reader holds
   let sourceText: string | undefined;
   const source = (): string => (sourceText ??= new TextDecoder().decode(bytes));
   try {
-    if (!/^IFC/i.test(api.GetModelSchema(model) ?? "") && /^IFC2X2/i.test(declared)) {
+    if (!/^IFC/i.test(api.GetModelSchema(model) ?? "") && /^IFC/i.test(declared)) {
       throw new Error(`it is ${declared}, a schema web-ifc doesn't read, so Rodeo can't read it`);
     }
     if (!/^IFC/i.test(api.GetModelSchema(model) ?? "")) throw new Error("it isn't an IFC file");
@@ -1519,6 +1530,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     for (const [why, n] of noBody) skipped[why] = n;
     // arcs of an indexed polyline are drawn as chords: drawn, so said, not left out
     const warnings: string[] = [];
+    if (draft) warnings.push(`its header names ${draft}, a draft of IFC4, so it is read as IFC4`);
     if (typesDrawn) warnings.push(`the file places none of its types, so ${typesDrawn === 1 ? "its type's shape is" : `each of its ${typesDrawn} types' shapes is`} drawn once, in a row`);
     if (holedFills) warnings.push(`${holedFills} annotation fill ${holedFills === 1 ? "area has" : "areas have"} inner boundaries drawn as outlines, not cut out`);
     for (const note of transformNotes) warnings.push(`a picture's ${note} is not applied: its picture is drawn at its own scale`);

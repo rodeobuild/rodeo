@@ -271,6 +271,17 @@ END-ISO-10303-21;
     textRefused = String(err);
   }
   check(/isn't an IFC file/.test(textRefused), "a text that isn't STEP is refused");
+  // a draft IFC4 schema (IFC4RC4) is read as IFC4, and said; a schema web-ifc doesn't know is named, not called not IFC
+  const draftText = new TextDecoder().decode(milli).replace("FILE_SCHEMA(('IFC4'));", "FILE_SCHEMA(('IFC4RC4'));");
+  const draft = parseIfc(enc(draftText), reader);
+  check(draftText.includes("IFC4RC4") && draft.parts.length === 1 && (draft.warnings ?? []).some((w) => /IFC4RC4, a draft of IFC4/.test(w)), `a file whose header names IFC4RC4 reads as IFC4, with a note (${draft.parts.length} part(s))`);
+  let unknownRefused = "";
+  try {
+    parseIfc(enc(draftText.replace("IFC4RC4", "IFC9")), reader);
+  } catch (err) {
+    unknownRefused = String(err);
+  }
+  check(/it is IFC9, a schema web-ifc doesn't read/.test(unknownRefused), `a schema web-ifc doesn't know is named (${unknownRefused.replace("Error: ", "")})`);
   let otherRefused = "";
   try {
     parseIfc(enc("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('x'),'2;1');\nFILE_NAME('a.stp','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n"), reader);

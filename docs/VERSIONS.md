@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 338 versions of 78 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 339 versions of 78 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -57,7 +57,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Cinema 4D](#cinema-4d-c4d) | 4 | 4 🟡❔ | ⬜ |
 | [Maya](#maya-ma-mb) | 3 | 3 🟡❔ | ⬜ |
 | [AutoCAD DXF](#autocad-dxf-dxf) | 19 | 13 ✅ 3 🟡❔ | 6 ✅ 1 🟡❔ |
-| [IFC](#ifc-ifc) | 9 | 3 ✅ 3 🟡❔ | 3 ✅ |
+| [IFC](#ifc-ifc) | 10 | 3 ✅ 4 🟡❔ | 3 ✅ |
 | [STEP](#step-stp-step) | 3 | 2 ✅ 1 🟡❔ | 3 ✅ |
 | [OpenCascade BREP](#opencascade-brep-brep-brp) | 4 | 2 ✅ 1 🟡❔ | ⬜ |
 | [IGES](#iges-igs-iges) | 4 | 1 ✅ 3 🟡❔ | 1 🟡❔ |
@@ -462,6 +462,7 @@ Checked without the program by: IfcOpenShell's validate; the buildingSMART valid
 | IFC 2x | IFC2X_FINAL | 2000 | 🟡 | ⬜ |  | four public files (ArchiCAD 7, ADT 2005 and 2006, Allplan) open; web-ifc warns on two, and no second reader opens 2x to compare |
 | IFC 2x2 | IFC2X2_FINAL | 2003 | ⬜ | ⬜ |  | refused by name: web-ifc has no 2x2 schema (two public Revit files tried) |
 | IFC 2x3 TC1 | IFC2X3 | 2007 | ✅ | ✅ | `2x3` | meshes go as face-based surface models, which this schema has |
+| IFC 4 RC4 (a draft of IFC 4) | IFC4RC4 | 2012 | 🟡 | ⬜ |  | one public file (IFC Engine DLL 1.03 beta) read as IFC 4 with a note: web-ifc has no draft schema |
 | IFC 4 ADD2 TC1 | IFC4 | 2017 | ✅ | ✅ | `4` (default) | textures read (in the file, or beside it in an IFC-ZIP) and written as pictures in the file |
 | IFC 4.1 | IFC4X1 | 2018 | 🟡 | ⬜ |  | withdrawn; 6 public files read through web-ifc; alignments aren't meshed |
 | IFC 4.2 | IFC4X2 | 2019 | 🟡 | ⬜ |  | withdrawn; 5 of 6 public files read through web-ifc; one web-ifc refuses |
