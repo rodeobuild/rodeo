@@ -215,7 +215,7 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 | Archicad 27 |  | 2023 | ✅ | ⬜ |  |  |
 | Archicad 28 |  | 2024 | ✅ | ⬜ |  | Graphisoft Japan's public 28 sample opens whole: every wall, slab, roof, beam, column, stair, railing and zone |
 | Archicad 29 |  | 2025 | ✅ | ⬜ |  |  |
-| Archicad 30 |  | 2026 | 🟡 | ⬜ |  | Graphisoft's Austrian and German demo projects read whole under Node (the Austrian one: 256 walls, 93 slabs, 58 roofs, 12 meshes, 45 morphs), but their walls hold no cached footprint or box as 29's do, so sections and elevations aren't checked, and the 150 MB Austrian project closed the test browser's page while opening (not yet looked into) |
+| Archicad 30 |  | 2026 | 🟡 | ⬜ |  | Graphisoft's Austrian and German demo projects read whole under Node (the Austrian one: 256 walls, 93 slabs, 58 roofs, 12 meshes, 45 morphs). Their walls keep no footprint of their own: 73 Austrian walls keep it in a separate object, which is read; the others are drawn from their reference lines. Both close the test browser's page while opening, as the 301 MB Japanese 28 sample does |
 
 ### SketchUp (.skp)
 

@@ -526,17 +526,28 @@ if (folder) {
     const lying = withPrint.filter((w) => onFaces(w) === w.footprint!.contours.flat().length).length;
     // one sample keeps many footprints from before its walls were edited, so this is reported, and
     // checked only where most footprints are current
-    if (lying >= 0.5 * withPrint.length) check(lying >= 0.9 * withPrint.length, `file ${i + 1}: walls: stored footprints on the faces ${lying}/${withPrint.length}`);
+    // a file that stores no footprint at all is reported, not passed as 0/0
+    if (withPrint.length === 0) console.log(`  note: file ${i + 1}: walls: no wall stores a footprint (of ${c.walls.length}; not checked)`);
+    else if (lying >= 0.5 * withPrint.length) check(lying >= 0.9 * withPrint.length, `file ${i + 1}: walls: stored footprints on the faces ${lying}/${withPrint.length} (of ${c.walls.length} walls)`);
     else console.log(`  note: file ${i + 1}: walls: stored footprints on the faces ${lying}/${withPrint.length} (stale footprints, not checked)`);
     const linkedTop = c.walls.filter((w) => w.topFloor !== null && story.has(w.topFloor) && w.floor !== null);
     const stale = linkedTop.filter((w) => !near(w.height, heightOf(w), 1e-3)).length;
     console.log(`  file ${i + 1}: walls: top-linked ${linkedTop.length}, of which the stored height differs from the linked top ${stale}`);
     // boxes are in the host project's levels, so walls of a hotlinked module are shifted by its
     // placement: the box's height is checked, its bottom only reported
+    // a complex-profile wall's box is its profile's extent: the profile can run below the wall's foot and
+    // above its top (the Austrian demo's two breast walls reach 0.64 m below and 0.59 m above their bottom)
+    const profileBox = (w: Wall): boolean => {
+      const ys = w.profileParts.flatMap((p) => p.contours.flatMap((ctr) => ctr.points.map((q) => q.y)));
+      if (w.structure !== "profile" || ys.length === 0 || !w.floor || !w.box) return false;
+      const base = level(w.floor) + w.bottomOffset;
+      return near(w.box.min.z, base + Math.min(...ys), 1e-3) && near(w.box.max.z, base + Math.max(...ys), 1e-3);
+    };
     const withBox = c.walls.filter((w) => w.box && w.floor && cached(w));
-    const boxHeight = withBox.filter((w) => near(w.box!.max.z - w.box!.min.z, heightOf(w), 1e-3)).length;
+    const boxHeight = withBox.filter((w) => near(w.box!.max.z - w.box!.min.z, heightOf(w), 1e-3) || profileBox(w)).length;
     const boxBottom = withBox.filter((w) => near(w.box!.min.z, level(w.floor) + w.bottomOffset, 1e-3)).length;
-    check(boxHeight >= 0.9 * withBox.length, `file ${i + 1}: walls: cached box heights agree with bottom and top ${boxHeight}/${withBox.length} (bottoms at the home story ${boxBottom})`);
+    if (withBox.length === 0) console.log(`  note: file ${i + 1}: walls: no wall stores a 3D box (of ${c.walls.length}; not checked)`);
+    else check(boxHeight >= 0.9 * withBox.length, `file ${i + 1}: walls: cached box heights agree with bottom and top ${boxHeight}/${withBox.length}, of ${c.walls.length} walls with a box (bottoms at the home story ${boxBottom})`);
     const walls28 = c.walls.filter((w) => !cached(w));
     if (walls28.length) {
       const print28 = walls28.filter((w) => w.footprint && w.structure !== "profile");

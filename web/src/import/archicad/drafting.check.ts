@@ -413,8 +413,11 @@ if (folder) {
     console.log(`  dimensions: ${twoPoints}/${r.dimensions.length} with two or more points, ${onLine}/${dimPoints} projected points on the line; level dimensions with a level: ${r.levelDimensions.filter((x) => x.level !== null).length}/${r.levelDimensions.length}`);
     check(onLine >= 0.95 * dimPoints, `file ${i + 1}: dimension points lie on their lines`);
 
-    const zonesOk = r.zones.filter((x) => x.height > 0 && x.height < 100 && x.floor !== null).length;
-    check(zonesOk === r.zones.length, `file ${i + 1}: zones have a height and a Floor (${zonesOk}/${r.zones.length})`);
+    // a zone of 0 height is an outdoor area (terrace, paving, car park, cycle parking): Archicad stores no
+    // height for it. Hillside 29's 5 zones and Austrian 30's 7 such zones all carry a Floor and a base
+    const outdoor = r.zones.filter((x) => x.height === 0).length;
+    const zonesOk = r.zones.filter((x) => x.height >= 0 && x.height < 100 && x.floor !== null).length;
+    check(zonesOk === r.zones.length, `file ${i + 1}: zones have a height (0 for outdoor areas: ${outdoor}) and a Floor (${zonesOk}/${r.zones.length})`);
     const camsOk = r.cameras.filter((x) => x.viewCone > 0 && x.viewCone < 180 && (x.eye.x !== x.target.x || x.eye.y !== x.target.y)).length;
     check(camsOk === r.cameras.length, `file ${i + 1}: cameras look somewhere (${camsOk}/${r.cameras.length})`);
     const members = r.groups.reduce((s, g) => s + g.members.length, 0);

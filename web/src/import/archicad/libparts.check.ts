@@ -692,6 +692,9 @@ if (dir) {
     const hosted = openings.filter((o) => o.wall !== null && walls.has(o.wall));
     let measured = 0;
     let within = 0;
+    // a wall piece shorter than the opening it holds was split off a longer wall after the opening was placed,
+    // so the opening's distance along the piece is measured from the wall it was first in and is not checked here
+    let split = 0;
     let layerZero = 0;
     let layerAsWall = 0;
     let layerOther = 0;
@@ -699,7 +702,8 @@ if (dir) {
       const wall = wallOf(walls.get(o.wall!)!.data);
       if (wall === null) continue;
       measured++;
-      if (o.along >= -0.01 && o.along <= wall.length + 0.01) within++;
+      if (wall.length < o.width) split++;
+      else if (o.along >= -0.01 && o.along <= wall.length + 0.01) within++;
       if (o.layer === 0) layerZero++;
       else if (o.layer === wall.layer) layerAsWall++;
       else if (o.floor && layersOfFloor.get(o.floor)?.has(o.layer)) layerOther++;
@@ -710,12 +714,12 @@ if (dir) {
     const zeroWidth = openings.filter((o) => o.width === 0);
     const roofed = r.skylights.filter((s) => s.roof !== null && roofs.has(s.roof));
     console.log(
-      `     ${tag} opening host is a Wall ${share(hosted.length, openings.length)}, along within the wall ${share(within, measured)} of ${measured} measured, sizes in range ${share(sane.length, openings.length)} (width 0: ${zeroWidth.length}, of them with an A parameter above 0: ${zeroWidth.filter((o) => (o.params.find((p) => p.name === "A")?.value as number) > 0).length}), skylight host is a Roof ${share(roofed.length, r.skylights.length)}`,
+      `     ${tag} opening host is a Wall ${share(hosted.length, openings.length)}, along within the wall ${share(within, measured - split)} of ${measured - split} measured (${split} on wall pieces split after placing), sizes in range ${share(sane.length, openings.length)} (width 0: ${zeroWidth.length}, of them with an A parameter above 0: ${zeroWidth.filter((o) => (o.params.find((p) => p.name === "A")?.value as number) > 0).length}), skylight host is a Roof ${share(roofed.length, r.skylights.length)}`,
     );
     check(hosted.length === openings.length, `${tag} every door and window is in a wall of the file`);
     check(roofed.length === r.skylights.length, `${tag} every skylight is in a roof of the file`);
     check(sane.length === openings.length, `${tag} opening sizes and sills are in range`);
-    check(measured === 0 || within / measured > 0.95, `${tag} openings sit along their wall`);
+    check(measured - split === 0 || within / (measured - split) > 0.95, `${tag} openings sit along their wall`);
 
     const objs = [...r.objects, ...r.lamps];
     const sized = free.filter((o) => Math.abs(o.a) < 1000 && Math.abs(o.b) < 1000 && Math.abs(o.position.x) < 1e6 && Math.abs(o.position.y) < 1e6 && Math.abs(o.position.z) < 1e4);
@@ -751,8 +755,12 @@ if (dir) {
     console.log(
       `     ${tag} packed library files ${files.files.length}/${count(LIBPART_CONTENT_CLASS)} (GDL ${gdl.length}, read as parts ${parsed.length}), headers ${headers.filter((h) => h.gdl).length} GDL + ${headers.filter((h) => !h.gdl).length} other, embedded items ${count(CLS.embedded)} (parts ${r.libraryParts.filter((p) => p.embedded).length}); catalogue ${r.libraryParts.length} parts (${[...byKind].map(([k, n]) => `${k} ${n}`).join(", ")}), placed parts with their file ${share(usedFound.length, r.libraryParts.filter((p) => p.uses > 0).length)}`,
     );
-    add("DatabaseLibraryContainerLibPartContent", files.files.length, count(LIBPART_CONTENT_CLASS));
-    check(files.files.length === count(LIBPART_CONTENT_CLASS), `${tag} every packed library file reads`);
+    // the embedded library's images come back in the same list (under their LM::EmbeddedLibItem's GUID), so the
+    // packed files are counted apart from them
+    const embeddedGuids = new Set((objects.get(CLS.embedded) ?? []).map((o) => o.guid));
+    const packed = files.files.filter((f) => !embeddedGuids.has(f.guid)).length;
+    add("DatabaseLibraryContainerLibPartContent", packed, count(LIBPART_CONTENT_CLASS));
+    check(packed === count(LIBPART_CONTENT_CLASS), `${tag} every packed library file reads (${packed}/${count(LIBPART_CONTENT_CLASS)}, embedded images ${files.files.length - packed} apart)`);
     check(gdl.filter((f) => f.fileName.toLowerCase().endsWith(".gsm")).every((f) => f.gsm !== null), `${tag} every packed .gsm reads as a library part file`);
   }
   console.log("     all files:");

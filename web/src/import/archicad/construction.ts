@@ -52,8 +52,12 @@
 // begin→end, the outside face is the reference line moved by +offset (-offset when flipped) along
 // n, the inside face a thickness further in (-thickness, or +thickness when flipped). Checked against
 // the stored footprints, which are the plan outline of the wall (some are stale copies, and many 25
-// files store none, so the reference line, thickness and offsets are what to build from). A wall
-// with a complex profile links (32763ee6…) to an object holding the profile's geometry; its profile
+// files store none, so the reference line, thickness and offsets are what to build from). In Archicad
+// 30 the wall's own footprint is an empty polygon (bounds about ±1e34) and its box zero; the footprint
+// is then in an object of class 0d9d7c5f… (two polygons, the first the footprint, the second not read)
+// that a 12 link (67e6e5e6…) ties to the wall, for the walls that have one (73 of the Austrian demo
+// project's 256; the German one has none, and its 356 walls have no footprint at all). A wall with a
+// complex profile links (32763ee6…) to an object holding the profile's geometry; its profile
 // attribute index isn't stored inline. Doors and windows in the wall are its links 02fe6b1f… and
 // e67943c5…; the top-linked story is a link (47cc487b…) to an EDB::FloorIndirection whose own link
 // (805bf9ba…) is the EDB::Floor.
@@ -140,6 +144,11 @@ const CLASS = {
   floorIndirection: "4d04d664e803ec42bd568813cc6481cb",
   /** what a complex-profile wall links to (32763ee6…): its own copy of the profile, a vector image */
   wallProfile: "98652b46f057a541ae81739c8f487e04",
+  /**
+   * a wall's footprint kept apart from the wall: Archicad 30 writes an empty footprint in the wall and
+   * this object's first polygon instead, linked back to the wall by a 12 link (see wallFootprints)
+   */
+  wallFootprint: "0d9d7c5f4ba84042a67df1458abafd0e",
 } as const;
 
 const NAME: Readonly<Record<string, string>> = {
@@ -153,6 +162,7 @@ const NAME: Readonly<Record<string, string>> = {
   [CLASS.opening]: "VBElem::Opening",
   [CLASS.floorIndirection]: "EDB::FloorIndirection",
   [CLASS.wallProfile]: "a wall's profile (class name not stored in any sample)",
+  [CLASS.wallFootprint]: "a wall's footprint (class name not stored in any sample)",
 };
 
 /** Link types (hex GUIDs) between the objects. */
@@ -165,6 +175,8 @@ const LINK = {
   skylight: "57ad135b9577b5429762c3037113fa83",
   body: "6bfa7fd50fc17f4fabe60fd52f2cc23e",
   wallProfile: "32763ee6fd0e2d418077d3f3906b638a",
+  /** a footprint object's link (tag 12) to the wall it is the footprint of */
+  footprintWall: "67e6e5e67795ca41bf4ada75b917513f",
   /** an opening's host element (the wall or slab it cuts) */
   host: "5fb3f5490e3e4446a659d024c2c93228",
   /** the database an element is in (the floor plan, or a hotlinked module's own copy) */
@@ -1363,10 +1375,36 @@ export function openingOutline(op: Opening): Point3[] | null {
 
 // ---- all ---------------------------------------------------------------------------------------
 
+/**
+ * The footprints kept in footprint objects, by the wall each one is linked to. An object holds two
+ * polygons; the first is the wall's footprint (its outline lies on the wall's faces, as the wall's own
+ * stored footprint does in Archicad 25 to 29), the second is not read. Only the first is kept, and only
+ * for a wall whose own footprint is empty (Archicad 30 leaves every wall's own empty; 29 leaves one of 387).
+ */
+function wallFootprints(list: readonly ArchicadObject[]): Map<string, Polygon> {
+  const out = new Map<string, Polygon>();
+  for (const o of list) {
+    const d = o.data;
+    const wall = linked(linksOf(d), LINK.footprintWall)[0];
+    if (!wall || out.has(wall)) continue;
+    // the first section starts with 01 00 01 00 03 00 00, then the polygon
+    for (let p = 39; p < 64 && p + 9 <= d.length; p++) {
+      if (d[p] !== 2 || d[p + 1] !== 1) continue;
+      const at = polygonAt(d, p);
+      if (at && at.polygon.contours.length > 0) {
+        out.set(wall, at.polygon);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 export function readConstruction(objects: ObjectsByClass): Construction {
   const problems: Record<string, number> = {};
   const byGuid = new Map<string, ArchicadObject>();
   for (const cls of [CLASS.body, CLASS.floorIndirection, CLASS.wallProfile]) for (const o of objects.get(cls) ?? []) byGuid.set(o.guid, o);
+  const footprints = wallFootprints(objects.get(CLASS.wallFootprint) ?? []);
   const each = <T>(cls: string, read: (o: ArchicadObject) => T): T[] => {
     const out: T[] = [];
     for (const o of objects.get(cls) ?? []) {
@@ -1380,7 +1418,10 @@ export function readConstruction(objects: ObjectsByClass): Construction {
     return out;
   };
   return {
-    walls: each(CLASS.wall, (o) => readWall(o, byGuid)),
+    walls: each(CLASS.wall, (o) => {
+      const wall = readWall(o, byGuid);
+      return wall.footprint ? wall : { ...wall, footprint: footprints.get(wall.guid) ?? null };
+    }),
     slabs: each(CLASS.slab, readSlab),
     roofs: each(CLASS.roof, readRoof),
     meshes: each(CLASS.mesh, readMesh),
