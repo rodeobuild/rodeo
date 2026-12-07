@@ -163,7 +163,7 @@ const ARCHICAD: readonly VersionRow[] = [
   ...[8, 9, 10, 11, 12, 13, 14, 15, 16].map((v) => row(String(v), `Archicad ${v}`, 1994 + v, undefined, "no", "no")),
   ...[17, 18, 19, 20, 21, 22, 23, 24].map((v) => row(String(v), `Archicad ${v}`, 1996 + v, undefined, "untested", "no")),
   row("25", "Archicad 25", 2021, undefined, "yes", "no"),
-  row("26", "Archicad 26", 2022, undefined, "untested", "no", "no file saved by 26 seen"),
+  row("26", "Archicad 26", 2022, undefined, "yes", "no", "two public projects saved by 26 open whole (the walls, slabs, doors and windows, texts, dimensions, lines and polylines of the DEMO project of Packt's Archicad book); they hold no arcs, splines or fills, which are read as 26's lines are"),
   row("27", "Archicad 27", 2023, undefined, "yes", "no"),
   row("28", "Archicad 28", 2024, undefined, "yes", "no", "Graphisoft Japan's public 28 sample opens whole: every wall, slab, roof, beam, column, stair, railing and zone"),
   row("29", "Archicad 29", 2025, undefined, "yes", "no"),

@@ -1,5 +1,5 @@
 // Checks the Archicad drafting reader (./drafting.ts) on payloads built here from made-up values,
-// laid out as Archicad 25, 27, 28 and 29 lay them out: lines, arcs, a polyline with a curved edge, a
+// laid out as Archicad 25, 26, 27, 28 and 29 lay them out: lines (26 too), arcs, a polyline with a curved edge (and a 26 one), a
 // spline, a fill with a hole and a curved edge, a text with a paragraph and a run, a dimension of
 // two points with derived data, a level dimension, zones (27, and 28 with its block), a camera, a hotspot, a group and a label,
 // with owner, story and group links, and a broken object that is counted, not thrown. With
@@ -92,16 +92,21 @@ class Out {
   }
 }
 
-type Gen = 25 | 27 | 28 | 29;
+type Gen = 25 | 26 | 27 | 28 | 29;
 type Link = readonly [tag: number, kind: string, ...targets: string[]];
 
 let serial = 1;
 const newGuid = (): string => (serial++).toString(16).padStart(8, "0") + "5eed0000aaaa0000bbbb0000";
 
-/** A payload: the class GUID, the object header, the version chain, `body`, then the link list. */
-function payload(cls: string, gen: Gen, body: (o: Out, D: number) => void, links: readonly Link[] = []): Uint8Array {
+/**
+ * A payload: the class GUID, the object header, the version chain, `body`, then the link list. With `drawn` (or
+ * for 26) the 25 chain is written as Archicad writes a drawn element's, 07 01, a u32 and the drawn part's version
+ * first (25: 3, 26: 4).
+ */
+function payload(cls: string, gen: Gen, body: (o: Out, D: number) => void, links: readonly Link[] = [], drawn?: number): Uint8Array {
   const o = new Out().guid(cls).u8(2, 0, 0).u32(7).u32(0).u32(9).u32(0).u32(0);
-  if (gen === 25) o.u8(0x10, 0, 1, 0, 7, 0, 4, 0, 0x82, 0, 3, 0, 0, 1);
+  if (gen === 26 || drawn !== undefined) o.u8(7, 1).u32(0).u16(drawn ?? 4).u8(1, 0, 1, 0, 7, 0, 4, 0, 0x82, 0, 3, 0, 0, 1);
+  else if (gen === 25) o.u8(0x10, 0, 1, 0, 7, 0, 4, 0, 0x82, 0, 3, 0, 0, 1);
   else if (gen === 27 || gen === 28) o.u8(0x10, 0, 1, 0, 9, 0, 0x82, 0, 3, 0, 0, 1);
   else o.u8(0x11, 0, 1, 0, 9, 0, 0x83, 0, 3, 0, 0, 1);
   // 28: the class versions that tell it from 27 (the fifth from last 3), then its block (u32 m, m bytes); D is after it
@@ -127,12 +132,12 @@ function header(o: Out, gen: Gen, pad: number, layer: number, story: number): nu
   o.zeros(pad);
   const k = o.at;
   o.u8(3).u16(1).u32(layer).u16(story & 0xffff);
-  if (gen === 25) o.to(k + 0xf).u16(1).to(k + 0x15).u16(1).to(k + 0x1b).u32(42);
+  if (gen === 25 || gen === 26) o.to(k + 0xf).u16(1).to(k + 0x15).u16(1).to(k + 0x1b).u32(42);
   else o.to(k + 0xb).u16(1).to(k + 0x11).u32(42);
   return o.at;
 }
 
-/** pen, line type, then zeros to the geometry */
+/** pen, line type, then zeros to the geometry (26 has 27's 28 bytes more) */
 function drawn(o: Out, gen: Gen, c: number, pen: number, lineType: number): void {
   o.u8(pen, 0).u16(0xfffe).u16(1).u32(lineType).to(c + (gen === 25 ? 0x18 : 0x34));
 }
@@ -182,12 +187,18 @@ add(SECTION, payload(SECTION, 25, (o) => o.zeros(8)), section);
 const line25 = add(LINE, payload(LINE, 25, (o) => { const c = header(o, 25, 0, 4, 2); drawn(o, 25, c, 7, 3); o.f64(1, 2, 3.5, -4).u8(0); }, onPlan));
 const line27 = add(LINE, payload(LINE, 27, (o) => { const c = header(o, 27, 0, 5, 0); drawn(o, 27, c, 8, 2); o.f64(-1, -2, 6, 7).u8(0); }, [[0x12, L.owner, section]]));
 const line29 = add(LINE, payload(LINE, 29, (o) => { const c = header(o, 29, 28, 6, -1); drawn(o, 29, c, 9, 1); o.f64(0.5, 0.25, 0.75, 1).u8(0); }, [[0x12, L.owner, plan], [0x12, L.floor, floor]]));
+// Archicad 26: 25's chain and header with the drawn part's version 4 and the geometry at c+0x34; a 25 line
+// written with its drawn part's version (3) in the same chain keeps it at c+0x18
+const line26 = add(LINE, payload(LINE, 26, (o) => { const c = header(o, 26, 0, 4, 1); drawn(o, 26, c, 1, 1); o.f64(0.579, 0.215, 0.515, 0.215).u8(0); }, onPlan));
+const line25own = add(LINE, payload(LINE, 25, (o) => { const c = header(o, 25, 0, 4, 1); drawn(o, 25, c, 2, 1); o.f64(-3, 1, -5, 2).u8(0); }, onPlan, 3));
 // a broken line: its geometry is cut short
 add(LINE, payload(LINE, 25, (o) => { const c = header(o, 25, 0, 4, 2); drawn(o, 25, c, 7, 3); o.u8(1, 2); }));
 // an arc: quarter of an ellipse, clockwise
 add(ARC, payload(ARC, 25, (o) => { const c = header(o, 25, 0, 4, 2); drawn(o, 25, c, 5, 1); o.f64(10, 20, 2, 0.5, 0.5, 0, Math.PI / 2).zeros(32).u8(1, 0); }, onPlan));
 // a polyline with a curved middle edge (Archicad 27)
 add(POLYLINE, payload(POLYLINE, 27, (o) => { const c = header(o, 27, 0, 4, 1); drawn(o, 27, c, 6, 2); o.u16(3).u16(0x39).f64(0, 0, 3, 1); polygon(o, [[0, 0, 1, 0, 2, 1, 3, 1]], [[1, 2, -Math.PI / 3]], true); o.zeros(12); }, onPlan));
+// a polyline of three straight edges (Archicad 26)
+add(POLYLINE, payload(POLYLINE, 26, (o) => { const c = header(o, 26, 0, 4, 1); drawn(o, 26, c, 6, 2); o.u16(3).u16(0x3b).f64(0, 0, 3, 1); polygon(o, [[0, 0, 1, 0, 2, 1, 3, 1]], [], true); o.zeros(12); }, onPlan));
 // a spline of three points (Archicad 25)
 add(SPLINE, payload(SPLINE, 25, (o) => { const c = header(o, 25, 0, 4, 1); drawn(o, 25, c, 6, 2); o.u8(1, 1).u16(0).u32(3).f64(0, 0, 1, 1, 2, 0).f64(0, 0.5, 0.3, 0.4, 0.4, 0, 0.5, 0, -0.3).u32(3).u32(1).u32(2).u32(3); }, onPlan));
 
@@ -281,7 +292,7 @@ add(LABEL, payload(LABEL, 25, (o) => { const c = header(o, 25, 0, 4, 1); o.to(c)
 
 const r = readDrafting(objects);
 const ln = (g: string) => r.lines.find((l) => l.guid === g);
-check(r.lines.length === 3 && r.problems["VBElem::Line"] === 1, "three lines decode, the broken one is counted");
+check(r.lines.length === 5 && r.problems["VBElem::Line"] === 1, "five lines decode, the broken one is counted");
 const a = ln(line25);
 check(!!a && a.pen === 7 && a.lineType === 3 && a.layer === 4 && a.story === 2 && a.order === 3 && near(a.end.x, 3.5) && near(a.end.y, -4), "an Archicad 25 line: pen, line type, layer, story, order, points");
 check(!!a && a.owner === plan && a.ownerKind === "floorPlan" && a.floor === floor && a.group === group, "its owner, story Floor and group");
@@ -289,10 +300,16 @@ const b = ln(line27);
 check(!!b && b.ownerKind === "section" && b.story === null && near(b.begin.x, -1) && near(b.end.y, 7), "an Archicad 27 line in a section has no story");
 const c29 = ln(line29);
 check(!!c29 && c29.pen === 9 && c29.story === -1 && near(c29.end.x, 0.75), "an Archicad 29 line, a story below zero");
+const l26 = ln(line26);
+check(!!l26 && l26.pen === 1 && l26.story === 1 && near(l26.begin.x, 0.579) && near(l26.end.x, 0.515) && near(l26.end.y, 0.215), "an Archicad 26 line: 25's header, its points 28 bytes further on (drawn part version 4)");
+const l25own = ln(line25own);
+check(!!l25own && l25own.pen === 2 && near(l25own.begin.x, -3) && near(l25own.end.y, 2), "a 25 line with its drawn part's version (3) written keeps its points at c+0x18");
 const arc = r.arcs[0];
 check(!!arc && near(arc.center.y, 20) && near(arc.radius, 2) && near(arc.ratio, 0.5) && near(arc.endAngle, Math.PI / 2) && arc.reflected && !arc.whole, "an arc of an ellipse, clockwise");
 const pl = r.polylines[0];
 check(!!pl && pl.shape.points.length === 8 && pl.shape.ends[0] === 4 && pl.shape.arcs.length === 3 && pl.shape.arcs[0] === 1 && near(pl.shape.arcs[2], -Math.PI / 3) && !pl.closed, "a polyline with a curved edge (Archicad 27)");
+const pl26 = r.polylines[1];
+check(!!pl26 && pl26.shape.points.length === 8 && pl26.shape.arcs.length === 0 && near(pl26.shape.points[6], 3) && !pl26.closed, "an Archicad 26 polyline");
 const sp = r.splines[0];
 check(!!sp && sp.points.length === 6 && sp.handles.length === 9 && near(sp.handles[8], -0.3), "a spline's points and handles");
 const fill = r.fills[0];

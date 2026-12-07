@@ -1,6 +1,6 @@
 // Archicad's 2D and annotation elements (lines, arcs, polylines, splines, fills, texts, dimensions,
 // level dimensions, zones, cameras, hotspots, groups and labels) decoded from their objects (see
-// objects.ts), the reading side. Checked on files saved by Archicad 25, 27, 28 and 29.
+// objects.ts), the reading side. Checked on files saved by Archicad 25, 26, 27, 28 and 29.
 //
 // The class data (from OBJECT_DATA) opens with a chain of versions, then 03 00 00 01, the class GUID
 // again, a u16 count and that many u16 versions; the element's own data starts after them (D here).
@@ -24,7 +24,10 @@
 // dimensions, all objects of their own classes), its story (an EDB::Floor object,
 // present when the owner is a floor plan), its group, and what an annotation belongs to.
 //
-// Class parts, c as above, g the geometry; Archicad 25 puts g at c+0x18, 27 and 29 at c+0x34:
+// Class parts, c as above, g the geometry; Archicad 25 puts g at c+0x18, 26, 27 and 29 at c+0x34.
+// Archicad 26 keeps 25's chain and header, but the drawn part that Line, Arc, PolyLine and Spline share
+// is a version higher (the u16 16 bytes before the repeated class GUID, after the chain's 07 01 and u32
+// length: 3 in 25, 4 in 26) and has the 28 bytes 27 has between c and g, so g is told by that version:
 // - Line, Arc, PolyLine, Spline: c pen (u8), c+2 i16 -2, c+4 01 00 and the line type's index.
 //   Line: g begin x, y, end x, y. Arc: g centre x, y, g+0x10 radius, g+0x18 main axis angle, g+0x20
 //   minor/major ratio, g+0x28 begin and g+0x30 end angle, g+0x58 reflected (clockwise), g+0x59 whole
@@ -370,8 +373,12 @@ export const DRAFTING_LINKS = {
 
 type Gen = ArchicadLayout;
 
-/** Where the element's own data starts (D; in 28 after the block that opens it), and the Archicad generation. */
-export function frameOf(d: Uint8Array): { gen: Gen; D: number } | null {
+/**
+ * Where the element's own data starts (D; in 28 after the block that opens it), the Archicad generation,
+ * and, in the 25 chain, the u16 16 bytes before the repeated class GUID (-1 in the other chains): for the
+ * drawn classes the version of their drawn part, which tells an Archicad 26 element from a 25 one.
+ */
+export function frameOf(d: Uint8Array): { gen: Gen; D: number; drawnVersion: number } | null {
   for (let at = OBJECT_DATA; at <= 120 && at + 18 <= d.length; at++) {
     let same = true;
     for (let i = 0; i < 16 && same; i++) same = d[at + i] === d[i];
@@ -380,7 +387,7 @@ export function frameOf(d: Uint8Array): { gen: Gen; D: number } | null {
     const D = at + 18 + 2 * n;
     if (n > 32 || D > d.length) return null;
     const gen = chainLayout(d, at, Math.min(d.length, 39 + u32(d, 35)));
-    return { gen, D: gen === 28 ? D + 4 + u32(d, D) : D };
+    return { gen, D: gen === 28 ? D + 4 + u32(d, D) : D, drawnVersion: gen === 25 && at >= 16 ? u16(d, at - 16) : -1 };
   }
   return null;
 }
@@ -402,6 +409,8 @@ interface Header {
   readonly story: number;
   /** the class's own part */
   readonly c: number;
+  /** the drawn part's version in the 25 chain (-1 in the others): 4 or more on a Line, Arc, PolyLine or Spline marks Archicad 26 */
+  readonly drawnVersion: number;
 }
 
 /** The common header, looked for `expect` bytes after D first. */
@@ -418,7 +427,7 @@ function headerOf(d: Uint8Array, expect: (gen: Gen) => number): Header | null {
       }
     if (h < 0) return null;
   }
-  return { gen: f.gen, D: f.D, order: d[h], layer: i32(d, h + 3), story: (u16(d, h + 7) << 16) >> 16, c: h + (f.gen === 25 ? 0x1f : 0x15) };
+  return { gen: f.gen, D: f.D, order: d[h], layer: i32(d, h + 3), story: (u16(d, h + 7) << 16) >> 16, c: h + (f.gen === 25 ? 0x1f : 0x15), drawnVersion: f.drawnVersion };
 }
 
 const atDrawn = (gen: Gen): number => (gen === 29 ? 28 : 0);
@@ -576,7 +585,7 @@ export function readDrafting(objects: ObjectsByClass): Drafting {
       floor: linkTo(links, K_FLOOR),
       group: linkTo(links, K_GROUP),
     };
-    const head: Header = h ?? { gen: f!.gen, D: f!.D, order: 0, layer: 0, story: 0, c: f!.D };
+    const head: Header = h ?? { gen: f!.gen, D: f!.D, order: 0, layer: 0, story: 0, c: f!.D, drawnVersion: f!.drawnVersion };
     return { placement, h: head, links, E, w: new View(d) };
   }
 
@@ -593,7 +602,9 @@ export function readDrafting(objects: ObjectsByClass): Drafting {
     return out;
   }
 
-  const drawnGeometry = (x: Common): number => x.h.c + (x.h.gen === 25 ? 0x18 : 0x34);
+  // the drawn part is version 3 in Archicad 25 and 4 in 26 (seen on Line and PolyLine; Arc and Spline share
+  // the part, no 26 file with them seen); 26 has 27's 28 bytes before g
+  const drawnGeometry = (x: Common): number => x.h.c + (x.h.gen === 25 && x.h.drawnVersion < 4 ? 0x18 : 0x34);
   const penAndType = (x: Common): { pen: number; lineType: number } => {
     const d = x.w.d;
     need(u16(d, x.h.c + 4) === 1);
