@@ -1,15 +1,16 @@
 // Predefined CMaps: the code-to-CID tables that a composite font names by its /Encoding, such as
 // 90ms-RKSJ-H (Japanese Shift-JIS) or UniJIS-UTF16-H. Adobe's files are read here as text, from
 // web/public/cmaps/ (BSD-3-Clause, see LICENSE.md there), and only when a file uses one: a font
-// with one is the only reader of them. Only the three the public Japanese samples need ship; a name
-// not among them gives null, and the font reads as it did before. The CID-to-Unicode table for
-// Japan1 is the inverse of UniJIS-UCS2-H (Unicode to CID), a CID's preferred code point taking it (see preference).
+// with one is the only reader of them. Only the CMaps the public samples need ship (the Japan1 set in full, and
+// for GB1 only the ranges one sample uses, see web/public/cmaps/LICENSE.md); a name not among them gives null, and
+// the font reads as it did before. A collection's CID-to-Unicode table is the inverse of its Unicode CMap
+// (UniJIS-UCS2-H for Japan1, UniGB-UCS2-H for GB1), a CID's preferred code point taking it (see preference).
 //
 // A code from a CMap is a key: its value plus 2^32 for each byte past the first, so a one-byte 0x20
 // and a two-byte 0x0020 stay apart. rawOf gives the value back for a ToUnicode map, which is keyed by value.
 
 /** the predefined CMaps Rodeo carries, by name */
-export const PREDEFINED_CMAPS = ["90ms-RKSJ-H", "UniJIS-UTF16-H", "UniJIS-UCS2-H", "UniJIS-UTF32-H"] as const;
+export const PREDEFINED_CMAPS = ["90ms-RKSJ-H", "UniJIS-UTF16-H", "UniJIS-UCS2-H", "UniJIS-UTF32-H", "GBK-EUC-H", "UniGB-UCS2-H"] as const;
 
 /** a predefined CMap as Rodeo reads it */
 export interface CMap {
@@ -128,8 +129,8 @@ function preference(u: number): number {
 }
 
 /**
- * The Japan1 CID-to-Unicode table: the inverse of the Unicode CMaps (UniJIS-UCS2-H, UniJIS-UTF32-H),
- * a CID's preferred code point taking it (see preference). A CID that no Unicode CMap names has no character.
+ * A collection's CID-to-Unicode table: the inverse of its Unicode CMaps, a CID's preferred code point taking it
+ * (see preference). A CID that no Unicode CMap names has no character. Japan1's set is UniJIS-UCS2-H and UniJIS-UTF32-H.
  */
 export function japan1Unicode(unicodeMaps: CMap[]): Map<number, number> {
   const out = new Map<number, number>();
@@ -143,6 +144,30 @@ export function japan1Unicode(unicodeMaps: CMap[]): Map<number, number> {
     }
   }
   return out;
+}
+
+/** The Unicode CMaps that give each CID of a character collection its character, by the collection's Ordering. */
+const UNICODE_CMAPS: Readonly<Record<string, readonly string[]>> = {
+  Japan1: ["UniJIS-UCS2-H", "UniJIS-UTF32-H"],
+  GB1: ["UniGB-UCS2-H"],
+};
+
+/**
+ * An embedded CMap stream's text as a CMap (a font's /Encoding that is a stream). With `usecmap` the stream takes
+ * its code space, and the CIDs its own ranges leave out, from the predefined CMap it names; null when that CMap
+ * is one Rodeo doesn't carry.
+ */
+export async function embeddedCMap(text: string): Promise<CMap | null> {
+  const own = parseCMap(text);
+  const use = /\/([A-Za-z0-9_\-]+)\s+usecmap/.exec(text);
+  if (!use) return own;
+  const base = await predefinedCMap(use[1]);
+  if (!base) return null;
+  return {
+    codes: (s) => base.codes(s),
+    cid: (key) => own.cid(key) || base.cid(key),
+    entries: () => [...own.entries(), ...base.entries()],
+  };
 }
 
 /** where the CMap files are fetched from in a browser; a check sets its own source with setCMapSource */
@@ -160,7 +185,7 @@ let source: (name: string) => Promise<string | null> = async (name) => {
 export function setCMapSource(fn: (name: string) => Promise<string | null>): void {
   source = fn;
   loaded.clear();
-  japan1 = null;
+  collections.clear();
 }
 
 const loaded = new Map<string, Promise<CMap | null>>();
@@ -176,15 +201,22 @@ export function predefinedCMap(name: string): Promise<CMap | null> {
   return p;
 }
 
-let japan1: Promise<Map<number, number> | null> | null = null;
+const collections = new Map<string, Promise<Map<number, number> | null>>();
 
-/** The Japan1 CIDs' characters (see japan1Unicode), loaded on first use; null when neither Unicode CMap can be read. */
-export function japan1Characters(): Promise<Map<number, number> | null> {
-  if (!japan1) {
-    japan1 = Promise.all([predefinedCMap("UniJIS-UCS2-H"), predefinedCMap("UniJIS-UTF32-H")]).then(([a, b]) => {
-      const maps = [a, b].filter((m): m is CMap => m !== null);
+/**
+ * The characters of a collection's CIDs (see japan1Unicode), by the Ordering a CIDSystemInfo names, loaded on first
+ * use. Null for an ordering Rodeo carries no Unicode CMap for, or when none of its CMaps can be read.
+ */
+export function collectionCharacters(ordering: string): Promise<Map<number, number> | null> {
+  const names = Object.prototype.hasOwnProperty.call(UNICODE_CMAPS, ordering) ? UNICODE_CMAPS[ordering] : undefined;
+  if (!names) return Promise.resolve(null);
+  let p = collections.get(ordering);
+  if (!p) {
+    p = Promise.all(names.map((n) => predefinedCMap(n))).then((all) => {
+      const maps = all.filter((m): m is CMap => m !== null);
       return maps.length ? japan1Unicode(maps) : null;
     });
+    collections.set(ordering, p);
   }
-  return japan1;
+  return p;
 }

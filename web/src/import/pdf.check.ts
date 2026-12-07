@@ -6,7 +6,7 @@
 // untouched at its dictionary's size, and its soft mask comes back as an alpha plane; a rectangular
 // clip that crosses a JPEG keeps it whole and names the pixels the clip keeps (the app cuts it). A mirrored
 // raw picture has its rows and columns turned to match; a mirrored JPEG is left out. A turned
-// picture, CMYK, JPEG 2000 and a stencil mask are counted and not read, and so is a picture of more than
+// picture, CMYK and JPEG 2000 are counted and not read, and so is a picture of more than
 // 268 million pixels. An inline picture (BI ... ID ... EI) is read like a picture XObject. A picture in a Form XObject takes the form's matrix, indexed, gray and
 // 1-bit samples come out as RGB, and paths still come through beside the pictures.
 
@@ -17,7 +17,7 @@ import { deflateSync } from "node:zlib";
 import { crc32 } from "../core/bytes.ts";
 import { openPdf, type PdfPage, type PdfPicture } from "./pdf.ts";
 import { parseFontProgram } from "./pdfFont.ts";
-import { bytesOf, japan1Unicode, parseCMap, rawOf, setCMapSource } from "./pdfCMap.ts";
+import { bytesOf, embeddedCMap, japan1Unicode, parseCMap, rawOf, setCMapSource } from "./pdfCMap.ts";
 import { iccCmykColor, iccColor as parseIcc } from "./pdfIcc.ts";
 
 let failures = 0;
@@ -124,7 +124,43 @@ const MASK = Uint8Array.of(255, 128, 0, 64);
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8, 0xff, 0xd9]);
 const FLATE = "/Filter /FlateDecode";
 
+/** A one-page form: a text field "form.w" (its value and default appearance on the parent, the widget with a box and maybe an appearance). */
+function formPdf(needAppearances: boolean, withAppearance: boolean): Uint8Array {
+  return pdfOf([
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [8 0 R] /NeedAppearances ${needAppearances} /DR << /Font << /Helv 6 0 R >> >> >> >>`,
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << >> /Annots [5 0 R] >>",
+    stream("", new Uint8Array()),
+    `<< /Type /Annot /Subtype /Widget /Rect [10 40 110 60] /Parent 8 0 R /T (w) ${withAppearance ? "/AP << /N 9 0 R >>" : ""} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    "<< >>",
+    "<< /T (form) /FT /Tx /V (Hello \\(x\\)) /DA (/Helv 10 Tf 0 g) /Kids [5 0 R] >>",
+    stream("/Type /XObject /Subtype /Form /BBox [0 0 100 20]", enc("0 0 1 rg 0 0 100 20 re f")),
+  ]);
+}
+
 // ---- checks ------------------------------------------------------------------------------
+
+{
+  // a text field with no appearance: its value is read from the parent (the name is form.w) and drawn as text in its box
+  const page = await firstPage(formPdf(false, false));
+  const f = page.fields?.[0];
+  check(page.fields?.length === 1 && f?.name === "form.w" && f?.value === "Hello (x)", `a text field's name and inherited value are read (${JSON.stringify(f)})`);
+  check(!!f && f.drawn && near(f.box.x0, 10) && near(f.box.y0, 40) && near(f.box.x1, 110) && near(f.box.y1, 60), "a field with no appearance draws its value in its box");
+  check(page.texts.some((t) => t.text === "Hello (x)" && t.at.x >= 12 && t.at.x < 14), `the value is text on the page at the box's left (${page.texts.map((t) => `${t.text}@${t.at.x}`).join(" ")})`);
+}
+
+{
+  // with an appearance and NeedAppearances false: the appearance is drawn and the value is not
+  const page = await firstPage(formPdf(false, true));
+  check(page.fields?.[0]?.drawn === false && page.paths.length === 1 && !page.texts.some((t) => t.text === "Hello (x)"), "a field with an appearance keeps it when NeedAppearances is false");
+}
+
+{
+  // NeedAppearances true: the value is drawn as text in place of the stale appearance
+  const page = await firstPage(formPdf(true, true));
+  check(page.needAppearances === true && page.fields?.[0]?.drawn === true && page.paths.length === 0 && page.texts.some((t) => t.text === "Hello (x)"), "with NeedAppearances the value is drawn as text and the appearance is not");
+}
 
 {
   const page = await firstPage(
@@ -236,8 +272,56 @@ const FLATE = "/Filter /FlateDecode";
 }
 
 {
-  const page = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 8 /Height 1 /ImageMask true", Uint8Array.of(0xaa))]));
-  check(page.pictures.length === 0 && page.skipped["pictures in other formats"] === 1, "a stencil mask is left out and counted");
+  // a stencil mask, 10 samples wide (two bytes a row, the second padded): the 0 samples paint (the default Decode), in the fill colour
+  const page = await firstPage(onePage("1 0 0 rg q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 10 /Height 1 /ImageMask true", Uint8Array.of(0xaa, 0x80))]));
+  const png = await pngOf(page.pictures[0]);
+  const paint = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1].flatMap((a) => [255, 0, 0, a ? 255 : 0]);
+  check(page.pictures.length === 1 && page.pictures[0]?.mime === "image/png" && boxIs(page.pictures[0], 0, 0, 20, 10), "a stencil mask comes in as one PNG in its box");
+  check(!!png && png.ok && png.colorType === 6 && same(png.px, paint), `a stencil's 0 samples paint in the fill colour, the 1 samples are clear (${png ? png.px.slice(0, 16).join(" ") : "no png"})`);
+}
+
+{
+  // a colour key: /Mask [255 255 0 255 0 255] clears a pixel whose red is 255 and whose green and blue are any value; the second pixel has red 0 and stays
+  const rgb = Uint8Array.of(255, 0, 0, 0, 255, 0);
+  const page = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image(`/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Mask [255 255 0 255 0 255] ${FLATE}`, deflateSync(rgb))]));
+  const png = await pngOf(page.pictures[0]);
+  check(!!png && png.ok && same(png.px, [255, 0, 0, 0, 0, 255, 0, 255]), `a colour key clears the pixel in its ranges and keeps the other (${png ? png.px.join(" ") : "no png"})`);
+  // a Decode range on an RGB picture: [1 0 1 0 1 0] inverts each component, so the 0 samples come out white
+  const inv = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image(`/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Decode [1 0 1 0 1 0] ${FLATE}`, deflateSync(Uint8Array.of(0, 0, 0, 255, 0, 255)))]));
+  const ipng = await pngOf(inv.pictures[0]);
+  check(!!ipng && ipng.ok && same(ipng.px, [255, 255, 255, 0, 255, 0]), `a Decode of [1 0] per component inverts an RGB picture (${ipng ? ipng.px.join(" ") : "no png"})`);
+  // a gray Decode [1 0] on 2-bit samples: 0 is white, 3 black
+  const grayInv = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image(`/Width 4 /Height 1 /BitsPerComponent 2 /ColorSpace /DeviceGray /Decode [1 0] ${FLATE}`, deflateSync(Uint8Array.of(0b00011011)))]));
+  const gipng = await pngOf(grayInv.pictures[0]);
+  check(!!gipng && gipng.ok && [0, 3, 6, 9].map((o) => gipng.px[o]).join(",") === "255,170,85,0", `a 2-bit gray Decode [1 0] reads 0 as white and 3 as black (${gipng ? [0, 3, 6, 9].map((o) => gipng.px[o]).join(",") : "no png"})`);
+  // a stencil mask stream as /Mask: its 0 samples paint, so the second pixel of the 2 by 1 RGB picture shows and the first is clear
+  const stencilMasked = await firstPage(
+    onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [
+      image(`/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Mask 6 0 R ${FLATE}`, deflateSync(Uint8Array.of(255, 0, 0, 0, 255, 0))),
+      image("/Width 2 /Height 1 /ImageMask true", Uint8Array.of(0x80)),
+    ]),
+  );
+  const mpng = await pngOf(stencilMasked.pictures[0]);
+  check(!!mpng && mpng.ok && same(mpng.px, [255, 0, 0, 0, 0, 255, 0, 255]), `a stencil mask stream as /Mask sets the alpha of the picture (${mpng ? mpng.px.join(" ") : "no png"})`);
+  // a gray picture with /Mask [5 9]: the samples 5 to 9 are clear
+  const gray = await firstPage(onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image(`/Width 4 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Mask [5 9] ${FLATE}`, deflateSync(Uint8Array.of(0, 7, 10, 255)))]));
+  const gpng = await pngOf(gray.pictures[0]);
+  check(!!gpng && gpng.ok && [gpng.px[3], gpng.px[7], gpng.px[11], gpng.px[15]].join(",") === "255,0,255,255", `a gray colour key clears the sample 7 only (${gpng ? [gpng.px[3], gpng.px[7], gpng.px[11], gpng.px[15]].join(",") : "no png"})`);
+}
+
+{
+  // the same bits with Decode [1 0]: the 1 samples paint
+  const page = await firstPage(onePage("0 0 1 rg q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 10 /Height 1 /ImageMask true /Decode [1 0]", Uint8Array.of(0xaa, 0x80))]));
+  const png = await pngOf(page.pictures[0]);
+  const paint = [1, 0, 1, 0, 1, 0, 1, 0, 1, 0].flatMap((a) => [0, 0, 255, a ? 255 : 0]);
+  check(!!png && png.ok && same(png.px, paint), "with Decode [1 0] the 1 samples paint, in the blue fill");
+}
+
+{
+  // a stencil mask a clip crosses: the picture is cut, and its painted pixels are the ones the clip keeps
+  const page = await firstPage(onePage("1 0 0 rg 0 0 10 100 re W n q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 10 /Height 1 /ImageMask true", Uint8Array.of(0xaa, 0x80))]));
+  const p = page.pictures[0];
+  check(page.pictures.length === 1 && !!p && p.width === 5 && p.x1 - p.x0 < 20 && near(p.x0, 0), `a stencil a clip crosses is cut to the kept pixels (${p ? `${p.width} px, ${boxOf(p)}` : "none"})`);
 }
 
 {
@@ -252,7 +336,9 @@ const FLATE = "/Filter /FlateDecode";
   check(hexPage.pictures.length === 1, `an inline picture with an ASCII-hex filter is read (${hexPage.pictures.length} pictures)`);
   const stencil = Buffer.concat([enc("q 20 0 0 10 0 0 cm BI /W 8 /H 2 /IM true ID "), Uint8Array.of(0xaa, 0x55), enc(" EI Q")]);
   const stPage = await firstPage(onePage(stencil, ""));
-  check(stPage.pictures.length === 0 && stPage.skipped["pictures in other formats"] === 1, `an inline stencil mask is counted as another format (${JSON.stringify(stPage.skipped)})`);
+  // a stencil with no fill set: black, painted where its 0 samples are
+  const stPng = await pngOf(stPage.pictures[0]);
+  check(stPage.pictures.length === 1 && !!stPng && stPng.ok && stPng.px[0] === 0 && stPng.px[3] === 0 && stPng.px[7] === 255, `an inline stencil mask is read: 0 samples paint, black by default (${JSON.stringify(stPage.skipped)})`);
 }
 
 {
@@ -1296,6 +1382,37 @@ function updatedPdf(deleted: boolean): Uint8Array {
     }),
   );
   check(page.texts.map((t) => t.text).join("") === "!!", `an Identity-H Japan1 font reads each CID through the Japan1 table (got ${JSON.stringify(page.texts.map((t) => t.text))})`);
+  setCMapSource(async () => null);
+}
+
+{
+  // GB1: the GBK-EUC-H and UniGB-UCS2-H files in web/public/cmaps (the subsets the public sample uses), read from disk here
+  const cmapDir = fileURLToPath(new URL("../../public/cmaps/", import.meta.url));
+  setCMapSource(async (name) => {
+    try {
+      return readFileSync(join(cmapDir, name), "latin1");
+    } catch {
+      return null;
+    }
+  });
+  // d6d0 is GBK for 中; the subset carries its CID and the GB1 table turns it back into the character. cec4 (文) has a CID in the subset but no Unicode entry, so it reads as nothing
+  const gb = await firstPage(
+    doc({
+      resources: "/Font << /F1 5 0 R >>",
+      content: "BT /F1 20 Tf 10 50 Td <d6d0> Tj ET",
+      extra: [
+        "<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /GBK-EUC-H /DescendantFonts [6 0 R] >>",
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> /DW 1000 >>",
+      ],
+    }),
+  );
+  check(gb.texts.map((t) => t.text).join("") === "\u4e2d", `a GBK-EUC-H font reads its CIDs through the GB1 table (got ${JSON.stringify(gb.texts.map((t) => t.text))})`);
+  // an embedded CMap stream: its own ranges, and with usecmap the predefined CMap's code space and CIDs for the codes it leaves out
+  const own = await embeddedCMap("1 begincodespacerange <00> <FF> endcodespacerange 1 begincidrange <41> <43> 10 endcidrange");
+  check(!!own && own.codes(Uint8Array.of(0x41, 0x43)).map((k) => own.cid(k)).join(",") === "10,12", "an embedded CMap stream maps its codes to CIDs");
+  const used = await embeddedCMap("/GBK-EUC-H usecmap 1 begincidrange <8140> <8140> 99 endcidrange");
+  check(!!used && used.codes(Uint8Array.of(0x81, 0x40)).map((k) => used.cid(k)).join(",") === "99" && used.codes(Uint8Array.of(0xb4, 0xad)).map((k) => used.cid(k)).join(",") === "1328", "a usecmap stream takes its base CMap's codes and CIDs, and its own ranges first");
+  check((await embeddedCMap("/Nope-H usecmap")) === null, "a usecmap stream naming a CMap Rodeo doesn't carry gives no CMap");
   setCMapSource(async () => null);
 }
 

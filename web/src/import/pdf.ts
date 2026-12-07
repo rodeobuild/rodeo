@@ -22,7 +22,7 @@ import { crc32, setU32be } from "../core/bytes.ts";
 import type { BBox, Pt } from "../core/types.ts";
 import { STANDARD_ENCODINGS, STANDARD_WIDTHS } from "./pdfStandard.ts";
 import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, type TrueTypeProgram } from "./pdfFont.ts";
-import { japan1Characters, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";
+import { collectionCharacters, embeddedCMap, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";
 import { iccColor, iccCmykColor, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
 import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } from "./pdfCrypt.ts";
 
@@ -121,6 +121,18 @@ export interface PdfGroup {
   knockout: boolean;
 }
 
+/** An interactive form's text field and the widget it shows in on this page. */
+export interface PdfField {
+  /** the field's full name: its /T entries down the /Parent chain, joined with dots */
+  name: string;
+  /** the field's /V (inherited down the chain) as text, or null when it has no value */
+  value: string | null;
+  /** the widget's box, in page points */
+  box: BBox;
+  /** whether the value was drawn as text (the widget had no appearance, or the file asks for appearances to be made) */
+  drawn: boolean;
+}
+
 export interface PdfPage {
   /** points */
   width: number;
@@ -136,6 +148,10 @@ export interface PdfPage {
   texts: PdfText[];
   /** in paint order, so the first lies beneath the rest */
   pictures: PdfPicture[];
+  /** the text fields with a widget on this page (none when the file has no form) */
+  fields?: PdfField[];
+  /** the form's /NeedAppearances flag: when true, a text field's value is drawn as text instead of its widget's appearance */
+  needAppearances?: boolean;
   /** what was left out, by kind */
   skipped: Record<string, number>;
   /** the names of the optional content groups the paths, texts and pictures are drawn in, in paint order */
@@ -1215,14 +1231,17 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
     // a predefined Unicode CMap (UniJIS-UTF16-H, UniGB-UCS2-H and the like) makes each code the character itself
     const encName = nameOf(r.get(font.get("Encoding"))) ?? "";
     const uniCode = /^Uni[A-Za-z0-9]*-(UTF16|UCS2)(-|$)/.test(encName);
-    // a predefined CMap (90ms-RKSJ-H, UniJIS-UTF16-H) maps each code to a CID; Identity makes the code the CID
-    const predef: CMap | null = encName === "" || encName.startsWith("Identity-") ? null : await predefinedCMap(encName);
+    // a predefined CMap (90ms-RKSJ-H, UniJIS-UTF16-H) maps each code to a CID, an embedded CMap stream (/Encoding a stream) its own
+    // way; Identity makes the code the CID
+    const encRef = r.get(font.get("Encoding"));
+    const embedded = encRef instanceof Stream ? await r.decode(encRef).then((d) => embeddedCMap(Array.from(d, (c) => String.fromCharCode(c)).join(""))).catch(() => null) : null;
+    const predef: CMap | null = encRef instanceof Stream ? embedded : encName === "" || encName.startsWith("Identity-") ? null : await predefinedCMap(encName);
     const cidOf = (key: number): number => (predef ? predef.cid(key) : key);
-    // a Japan1 font's CIDs have characters through the Japan1 table, whatever CMap names them
+    // a font's CIDs have characters through their collection's table (Japan1, GB1), whatever CMap names them
     const info = isDict(cid) ? r.get(cid.get("CIDSystemInfo")) : null;
     const orderingBytes = isDict(info) ? r.get(info.get("Ordering")) : null;
     const ordering = orderingBytes instanceof Uint8Array ? String.fromCharCode(...orderingBytes) : "";
-    const japan = ordering === "Japan1" ? await japan1Characters() : null;
+    const japan = await collectionCharacters(ordering);
     // the glyph a CID draws: the CIDToGIDMap (two bytes a CID), or the CID itself under Identity
     const map = isDict(cid) ? r.get(cid.get("CIDToGIDMap")) : null;
     const gidMap = map instanceof Stream ? await r.decode(map).catch(() => null) : null;
@@ -1259,7 +1278,7 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
         // a surrogate pair comes as two codes, each half of the character, which join as they are put together
         if (uniCode) return String.fromCharCode(code);
         const cid = cidOf(key);
-        // a Japan1 CID's character from the Japan1 table
+        // a CID's character from its collection's table
         const char = japan?.get(cid);
         if (char !== undefined) return String.fromCodePoint(char);
         const glyph = gidOf(cid);
@@ -1835,6 +1854,23 @@ interface Plane {
   bytes: Uint8Array;
 }
 
+/**
+ * The paint of a stencil mask's samples, one byte a sample in rows of whole bytes: 255 where the sample is
+ * the one that paints (0 under the default Decode, 1 under [1 0]), else 0. Null when the data is too short.
+ */
+function stencilPaint(data: Uint8Array, width: number, height: number, paintBit: number): Uint8Array | null {
+  const rowBits = Math.ceil(width / 8);
+  if (data.length < rowBits * height) return null;
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const bit = (data[y * rowBits + (x >> 3)] >> (7 - (x & 7))) & 1;
+      out[y * width + x] = bit === paintBit ? 255 : 0;
+    }
+  }
+  return out;
+}
+
 /** an image's colours: 1 or 3 channels a sample, or, when indexed, a palette of `channels` a colour each */
 interface ImageSpace {
   channels: 1 | 3;
@@ -2392,10 +2428,71 @@ interface Run {
   end: Pt;
 }
 
+/** The interactive form's default resources and its NeedAppearances flag, from the catalogue's /AcroForm. */
+interface FormInfo {
+  dr: Dict | null;
+  needAppearances: boolean;
+}
+
+/**
+ * A widget's text field: its full name, value and default appearance, each inherited down the /Parent chain.
+ * Null when the field is not a text field (/FT /Tx).
+ */
+function formText(r: Reader, a: Dict): { name: string; value: string | null; da: string | null } | null {
+  const up = (key: string): Obj | undefined => {
+    let d: Dict | null = a;
+    for (let depth = 0; d && depth < 32; depth++) {
+      if (d.has(key)) return r.get(d.get(key));
+      const parent = r.get(d.get("Parent"));
+      d = isDict(parent) ? parent : null;
+    }
+    return undefined;
+  };
+  if (nameOf(up("FT")) !== "Tx") return null;
+  const names: string[] = [];
+  let d: Dict | null = a;
+  for (let depth = 0; d && depth < 32; depth++) {
+    const t = textString(r.get(d.get("T")));
+    if (t !== null) names.unshift(t);
+    const parent = r.get(d.get("Parent"));
+    d = isDict(parent) ? parent : null;
+  }
+  const da = up("DA");
+  return {
+    name: names.join("."),
+    value: textString(up("V")),
+    da: da instanceof Uint8Array ? Array.from(da, (c) => String.fromCharCode(c)).join("") : null,
+  };
+}
+
+/**
+ * The resources a field's text is drawn with: the form's /DR fonts, and Helvetica under the name the default
+ * appearance gives when the form has no such font.
+ */
+function formResources(r: Reader, dr: Dict | null, font: string): Dict {
+  const fonts: Dict = new Map();
+  const listed = dr ? r.get(dr.get("Font")) : null;
+  if (isDict(listed)) for (const [k, v] of listed) fonts.set(k, v);
+  if (!fonts.has(font)) {
+    fonts.set(
+      font,
+      new Map<string, Obj>([
+        ["Type", new Name("Font")],
+        ["Subtype", new Name("Type1")],
+        ["BaseFont", new Name("Helvetica")],
+        ["Encoding", new Name("WinAnsiEncoding")],
+      ]),
+    );
+  }
+  return new Map<string, Obj>([["Font", fonts]]);
+}
+
 class Painter {
   readonly paths: PdfPath[] = [];
   readonly texts: PdfText[] = [];
   readonly pictures: PdfPicture[] = [];
+  /** the text fields with a widget on the page, in the order the annotations list them */
+  readonly fields: PdfField[] = [];
   readonly skipped: Record<string, number> = {};
   private readonly fonts = new Map<Dict, Promise<Font>>();
   private run: Run | null = null;
@@ -2542,7 +2639,7 @@ class Painter {
    * axes and it is in a format read here. A mirrored picture's pixels are turned to match, except a
    * JPEG's, which can't be, so it is left out.
    */
-  private async picture(s: Stream, ctm: M6, res: Dict | null, clip: Clip): Promise<void> {
+  private async picture(s: Stream, ctm: M6, res: Dict | null, clip: Clip, fill: PdfColor): Promise<void> {
     const r = this.r;
     const [a, b, c, d] = ctm;
     if (Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6) {
@@ -2568,19 +2665,32 @@ class Painter {
       this.skip("flipped pictures");
       return;
     }
-    const bpc = num(r.get(s.dict.get("BitsPerComponent")), 8);
-    const space = await imageSpace(r, s.dict.get("ColorSpace"), res);
-    // the samples are taken as they are, so the Decode array must be the default one
+    // a stencil mask (/ImageMask true) is one bit a sample with no colour space: its painted samples take the fill colour
+    const stencil = r.get(s.dict.get("ImageMask")) === true;
+    const bpc = num(r.get(s.dict.get("BitsPerComponent")), stencil ? 1 : 8);
+    const space = stencil ? null : await imageSpace(r, s.dict.get("ColorSpace"), res);
+    // the samples are taken as they are, so the Decode array must be the default one (a stencil's may be [1 0])
     const dec = r.get(s.dict.get("Decode"));
     const top = space?.lookup ? (1 << bpc) - 1 : 1;
     const plain = !Array.isArray(dec) || dec.every((v, i) => num(r.get(v)) === (i % 2 ? top : 0));
-    const mask = r.get(s.dict.get("Mask")) !== null || r.get(s.dict.get("ImageMask")) === true;
+    // a direct colour space (not an indexed one, not a JPEG the reader can't invert) takes any Decode range per component
+    const decodeFree = !jpeg && space !== null && !space.lookup && Array.isArray(dec) && dec.length === 2 * space.channels;
+    const decodeTo = decodeFree && Array.isArray(dec) ? dec.map((v) => num(r.get(v))) : null;
     const comps = space ? (space.lookup ? 1 : space.channels) : 0;
+    // a stencil mask stream (/Mask as an image mask) paints the picture where it paints; a colour key (/Mask as an
+    // array of a min and max per component) makes the samples in its ranges clear. Anything else is left out
+    const maskObj = r.get(s.dict.get("Mask"));
+    const maskStream = !stencil && maskObj instanceof Stream ? maskObj : null;
+    const colourKey = !stencil && maskStream === null && Array.isArray(maskObj) && maskObj.length === 2 * comps ? maskObj.map((v) => num(r.get(v))) : null;
+    const mask = !stencil && maskObj !== null && maskStream === null && colourKey === null;
+    const keyedJpeg = jpeg && colourKey !== null;
     const bitsOk = jpeg ? bpc === 8 && !space?.lookup : comps === 1 ? [1, 2, 4, 8].includes(bpc) : bpc === 8;
-    if (!space || mask || !plain || !bitsOk) {
+    if (stencil ? jpeg || bpc !== 1 : !space || mask || keyedJpeg || !(plain || decodeFree) || !bitsOk) {
       this.skip("pictures in other formats");
       return;
     }
+    // a stencil's Decode [1 0] paints the samples that are 1; the default paints the 0 samples
+    const paintBit = stencil && Array.isArray(dec) && num(r.get(dec[0])) === 1 ? 1 : 0;
     // the box it fills: the unit square's corners (0, 0) and (1, 1) on the page
     const p = apply(ctm, 0, 0);
     const q = apply(ctm, 1, 1);
@@ -2600,9 +2710,15 @@ class Painter {
       return;
     }
     let alpha: Plane | null = null;
-    const sm = r.get(s.dict.get("SMask"));
+    const sm = stencil ? null : r.get(s.dict.get("SMask"));
     if (sm instanceof Stream) {
       alpha = await this.gray(sm);
+      if (!alpha) {
+        this.skip("pictures in other formats");
+        return;
+      }
+    } else if (maskStream !== null) {
+      alpha = await this.stencilMask(maskStream);
       if (!alpha) {
         this.skip("pictures in other formats");
         return;
@@ -2616,6 +2732,42 @@ class Painter {
       this.pictures.push({ ...box, mime: "image/jpeg", bytes: data, width, height, alpha: alpha ?? undefined, over: this.paths.length, layer: this.layerNow(), ...(cut ? { cut } : {}) });
       return;
     }
+    if (stencil) {
+      // a painted sample is the fill colour at full alpha, the rest clear
+      const paint = stencilPaint(data, width, height, paintBit);
+      if (!paint) {
+        this.skip("unreadable streams");
+        return;
+      }
+      const px = new Uint8Array(width * height * 4);
+      const [fr, fg, fb] = [fill.r, fill.g, fill.b].map((v) => Math.round(clamp01(v) * 255));
+      for (let y = 0; y < height; y++) {
+        const row = flipY ? height - 1 - y : y;
+        for (let x = 0; x < width; x++) {
+          const col = flipX ? width - 1 - x : x;
+          const o = (y * width + x) * 4;
+          px[o] = fr;
+          px[o + 1] = fg;
+          px[o + 2] = fb;
+          px[o + 3] = paint[row * width + col];
+        }
+      }
+      // cut to the clip as a picture is, then placed
+      let pixels = px;
+      let outW = width;
+      let outH = height;
+      if (cut) {
+        outW = cut.width;
+        outH = cut.height;
+        pixels = new Uint8Array(outW * outH * 4);
+        for (let y = 0; y < outH; y++) pixels.set(px.subarray(((cut.y + y) * width + cut.x) * 4, ((cut.y + y) * width + cut.x + outW) * 4), y * outW * 4);
+        box = cut.box;
+      }
+      this.pictures.push({ ...box, mime: "image/png", bytes: await pngOf(pixels, outW, outH, true), width: outW, height: outH, over: this.paths.length, layer: this.layerNow() });
+      return;
+    }
+    // only a stencil has no colour space, and it is drawn above
+    if (space === null) return;
     const rowBytes = Math.ceil((width * comps * bpc) / 8);
     if (data.length < rowBytes * height) {
       this.skip("unreadable streams");
@@ -2628,13 +2780,28 @@ class Painter {
     };
     // the colour of each gray level or palette index, as three bytes
     const levels = 1 << bpc;
+    // a direct sample's 0 to 255 level: through its Decode range (default 0 to 1) per component
+    const level = (k: number, v: number): number => {
+      const lo = decodeTo ? decodeTo[2 * k] : 0;
+      const hi = decodeTo ? decodeTo[2 * k + 1] : 1;
+      return Math.round(255 * clamp01(lo + (v * (hi - lo)) / ((1 << bpc) - 1)));
+    };
     const lut = new Uint8Array(levels * 3);
     for (let v = 0; v < levels; v++) {
       const at = space.lookup ? Math.min(v, space.lookup.hival) * space.channels : 0;
       for (let k = 0; k < 3; k++) {
-        lut[v * 3 + k] = space.lookup ? (space.lookup.table[at + (space.channels === 3 ? k : 0)] ?? 0) : Math.round((v * 255) / (levels - 1));
+        lut[v * 3 + k] = space.lookup ? (space.lookup.table[at + (space.channels === 3 ? k : 0)] ?? 0) : level(0, v);
       }
     }
+    // a colour-keyed sample is one whose every component's raw value lies in its range
+    const keyed = (row: number, col: number): boolean => {
+      if (colourKey === null) return false;
+      for (let k = 0; k < comps; k++) {
+        const v = comps === 3 ? sample(row, col * 3 + k) : sample(row, col);
+        if (v < colourKey[2 * k] || v > colourKey[2 * k + 1]) return false;
+      }
+      return true;
+    };
     // RGBA pixels, top row first: a mirrored picture reads its rows and columns backwards
     const px = new Uint8Array(width * height * 4);
     for (let y = 0; y < height; y++) {
@@ -2643,9 +2810,9 @@ class Painter {
         const col = flipX ? width - 1 - x : x;
         const o = (y * width + x) * 4;
         if (comps === 3) {
-          px[o] = sample(row, col * 3);
-          px[o + 1] = sample(row, col * 3 + 1);
-          px[o + 2] = sample(row, col * 3 + 2);
+          px[o] = level(0, sample(row, col * 3));
+          px[o + 1] = level(1, sample(row, col * 3 + 1));
+          px[o + 2] = level(2, sample(row, col * 3 + 2));
         } else {
           const v = sample(row, col) * 3;
           px[o] = lut[v];
@@ -2656,7 +2823,7 @@ class Painter {
           const ax = Math.min(alpha.width - 1, Math.floor(((col + 0.5) * alpha.width) / width));
           const ay = Math.min(alpha.height - 1, Math.floor(((row + 0.5) * alpha.height) / height));
           px[o + 3] = alpha.bytes[ay * alpha.width + ax];
-        } else px[o + 3] = 255;
+        } else px[o + 3] = keyed(row, col) ? 0 : 255;
       }
     }
     // an ICC profile's colours become sRGB, pixel by pixel (the alpha byte is left as it is)
@@ -2680,7 +2847,24 @@ class Painter {
       for (let y = 0; y < outH; y++) pixels.set(px.subarray(((cut.y + y) * width + cut.x) * 4, ((cut.y + y) * width + cut.x + outW) * 4), y * outW * 4);
       box = cut.box;
     }
-    this.pictures.push({ ...box, mime: "image/png", bytes: await pngOf(pixels, outW, outH, alpha !== null), width: outW, height: outH, over: this.paths.length, layer: this.layerNow() });
+    this.pictures.push({ ...box, mime: "image/png", bytes: await pngOf(pixels, outW, outH, alpha !== null || colourKey !== null), width: outW, height: outH, over: this.paths.length, layer: this.layerNow() });
+  }
+
+  /** A stencil mask stream's paint as an alpha plane (255 where it paints), for a picture it masks; null when it can't be read. */
+  private async stencilMask(s: Stream): Promise<Plane | null> {
+    const r = this.r;
+    const width = num(r.get(s.dict.get("Width")));
+    const height = num(r.get(s.dict.get("Height")));
+    if (!(width >= 1 && height >= 1) || width * height > MAX_PICTURE_PIXELS) return null;
+    if (r.get(s.dict.get("ImageMask")) !== true || isJpeg(r.filtersOf(s).at(-1))) return null;
+    const dec = r.get(s.dict.get("Decode"));
+    const paintBit = Array.isArray(dec) && num(r.get(dec[0])) === 1 ? 1 : 0;
+    try {
+      const paint = stencilPaint(await r.decode(s), width, height, paintBit);
+      return paint ? { width, height, bytes: paint } : null;
+    } catch {
+      return null;
+    }
   }
 
   /** An 8-bit gray image's pixels, such as a soft mask; null when they can't be read. */
@@ -2781,7 +2965,7 @@ class Painter {
    * /Rect. Hidden and no-view annotations (/F bits 2 and 6) and pop-up notes are not drawn. An annotation
    * with no appearance is counted by its subtype (a link, a widget) and not drawn.
    */
-  async annotations(list: Obj, base: M6, res: Dict | null): Promise<void> {
+  async annotations(list: Obj, base: M6, res: Dict | null, form: FormInfo): Promise<void> {
     const r = this.r;
     const annots = r.get(list);
     if (!Array.isArray(annots)) return;
@@ -2797,6 +2981,19 @@ class Painter {
       const ap = r.get(a.get("AP"));
       let n = isDict(ap) ? r.get(ap.get("N")) : null;
       if (isDict(n)) n = r.get(n.get(nameOf(r.get(a.get("AS"))) ?? ""));
+      // a text field's value is drawn as text when the file asks for appearances to be made, or the widget has none
+      const text = subtype === "Widget" ? formText(r, a) : null;
+      if (text !== null) {
+        const lo = apply(base, Math.min(x0, x1), Math.min(y0, y1));
+        const hi = apply(base, Math.max(x0, x1), Math.max(y0, y1));
+        const box: BBox = { x0: Math.min(lo.x, hi.x), y0: Math.min(lo.y, hi.y), x1: Math.max(lo.x, hi.x), y1: Math.max(lo.y, hi.y) };
+        const show = text.value !== null && text.value !== "" && (form.needAppearances || !(n instanceof Stream));
+        this.fields.push({ name: text.name, value: text.value, box, drawn: show });
+        if (show) {
+          await this.fieldText(text.value ?? "", text.da, Math.min(x0, x1), Math.min(y0, y1), Math.abs(y1 - y0), form, base);
+          continue;
+        }
+      }
       if (!(n instanceof Stream)) {
         this.skip(`annotations with no appearance: ${subtype}`);
         continue;
@@ -2826,6 +3023,33 @@ class Painter {
       await this.draw(body, isDict(fr) ? fr : res, startState(mul(mul(M, fit), base)), 1);
       this.run = null;
     }
+  }
+
+  /**
+   * A text field's value drawn as one line in its box: the field's default appearance (its colour and font
+   * size, the font from the form's resources or Helvetica), placed at the left of the box and centred up
+   * its height. A size of 0 is auto: the line takes 70 per cent of the height.
+   */
+  private async fieldText(value: string, da: string | null, x0: number, y0: number, h: number, form: FormInfo, base: M6): Promise<void> {
+    const m = /\/([^\s/[\]()<>{}%]+)\s+([\d.]+)\s+Tf/.exec(da ?? "");
+    const font = m ? m[1] : "Helv";
+    const given = m ? Number(m[2]) : 0;
+    const size = given > 0 ? given : h * 0.7;
+    // the colour and other operators of the default appearance, without its font
+    const ops = (da ?? "0 g").replace(/\/[^\s/[\]()<>{}%]+\s+[\d.]+\s+Tf/, "").trim();
+    // a PDF text string for a simple font: a character past Latin-1 becomes ?, a line break a space
+    const lit = Array.from(value, (c) => {
+      const code = c.charCodeAt(0);
+      if (code === 9 || code === 10 || code === 13) return " ";
+      if (code > 255) return "?";
+      return code === 40 || code === 41 || code === 92 ? `\\${c}` : c;
+    }).join("");
+    const x = x0 + 2;
+    const y = y0 + (h - size * 0.75) / 2;
+    const content = `q BT ${ops} /${font} ${size.toFixed(2)} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td (${lit}) Tj ET Q`;
+    this.run = null;
+    await this.draw(Uint8Array.from(content, (c) => c.charCodeAt(0) & 255), formResources(this.r, form.dr, font), startState(base), 1);
+    this.run = null;
   }
 
   /** Draws a content stream (`data`) with its resources; `depth` counts the forms it is inside. */
@@ -3239,7 +3463,7 @@ class Painter {
             if (own?.name !== undefined) this.marks.push({ hidden: false, name: own.name });
             const sub = nameOf(r.get(x.dict.get("Subtype")));
             if (sub === "Image") {
-              await this.picture(x, st.ctm, res, st.clip).catch(() => this.skip("unreadable streams"));
+              await this.picture(x, st.ctm, res, st.clip, st.fill ?? gray(0)).catch(() => this.skip("unreadable streams"));
               this.marks.length = mark;
               break;
             }
@@ -3317,7 +3541,7 @@ class Painter {
               break;
             }
             lex.pos = img.end;
-            await this.picture(new Stream(img.dict, img.data), st.ctm, res, st.clip).catch(() => this.skip("unreadable streams"));
+            await this.picture(new Stream(img.dict, img.data), st.ctm, res, st.clip, st.fill ?? gray(0)).catch(() => this.skip("unreadable streams"));
             break;
           }
           default:
@@ -3510,6 +3734,12 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
   if (pages.length === 0) pages = scanPages(r);
   if (pages.length === 0) throw new Error(root ? "this PDF has no pages" : "this PDF has no page catalogue, and no page objects to read");
   const oc = root ? optionalContent(r, root) : NO_CONTENT;
+  // the interactive form's defaults, read once for every page
+  const acro = root ? r.get(root.get("AcroForm")) : null;
+  const form: FormInfo = {
+    dr: isDict(acro) && isDict(r.get(acro.get("DR"))) ? (r.get(acro.get("DR")) as Dict) : null,
+    needAppearances: isDict(acro) && r.get(acro.get("NeedAppearances")) === true,
+  };
   return {
     pages: pages.length,
     info,
@@ -3551,7 +3781,7 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
       const resources = isDict(res) ? res : null;
       await painter.draw(concatBytes(parts), resources, startState(base), 0);
       // annotations are drawn above the page's own content, each from its normal appearance
-      await painter.annotations(p.dict.get("Annots") ?? null, base, resources);
+      await painter.annotations(p.dict.get("Annots") ?? null, base, resources, form);
       // what lies wholly off the page is clipped away when it prints
       const on = (pts: readonly Pt[]): boolean => {
         let x0 = Infinity;
@@ -3587,7 +3817,9 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
         isDict(grp) && nameOf(r.get(grp.get("S"))) === "Transparency"
           ? { colorSpace: nameOf(r.get(grp.get("CS"))), isolated: r.get(grp.get("I")) === true, knockout: r.get(grp.get("K")) === true }
           : null;
-      return { width, height, printBoxes, group, paths, texts, pictures, skipped: painter.skipped, layers, notes };
+      const drawnFields = painter.fields.filter((f) => f.drawn).length;
+      if (drawnFields > 0) notes.push(`${drawnFields} form ${drawnFields === 1 ? "field is" : "fields are"} drawn from ${drawnFields === 1 ? "its value" : "their values"}.`);
+      return { width, height, printBoxes, group, paths, texts, pictures, skipped: painter.skipped, layers, notes, fields: painter.fields, needAppearances: form.needAppearances };
     },
   };
 }

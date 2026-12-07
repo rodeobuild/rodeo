@@ -1,0 +1,1577 @@
+%!PS-Adobe-3.0 Resource-CMap
+%%DocumentNeededResources: ProcSet (CIDInit)
+%%IncludeResource: ProcSet (CIDInit)
+%%BeginResource: CMap (UniGB-UCS2-H)
+%%Title: (UniGB-UCS2-H Adobe GB1 4)
+%%Version: 12.006
+%%Copyright: -----------------------------------------------------------
+%%Copyright: Copyright 1990-2019 Adobe. All rights reserved.
+%%Copyright:
+%%Copyright: Redistribution and use in source and binary forms, with or
+%%Copyright: without modification, are permitted provided that the
+%%Copyright: following conditions are met:
+%%Copyright:
+%%Copyright: Redistributions of source code must retain the above
+%%Copyright: copyright notice, this list of conditions and the following
+%%Copyright: disclaimer.
+%%Copyright:
+%%Copyright: Redistributions in binary form must reproduce the above
+%%Copyright: copyright notice, this list of conditions and the following
+%%Copyright: disclaimer in the documentation and/or other materials
+%%Copyright: provided with the distribution. 
+%%Copyright:
+%%Copyright: Neither the name of Adobe nor the names of its contributors
+%%Copyright: may be used to endorse or promote products derived from
+%%Copyright: this software without specific prior written permission.
+%%Copyright:
+%%Copyright: THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND
+%%Copyright: CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+%%Copyright: INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+%%Copyright: MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+%%Copyright: DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+%%Copyright: CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+%%Copyright: SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+%%Copyright: NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+%%Copyright: LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+%%Copyright: HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+%%Copyright: CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+%%Copyright: OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+%%Copyright: SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+%%Copyright: -----------------------------------------------------------
+%%EndComments
+
+/CIDInit /ProcSet findresource begin
+
+12 dict begin
+
+% Rodeo subset: only the cidrange lines whose CIDs the sample uses (the full file has 14,319 lines)
+begincmap
+
+/CIDSystemInfo 3 dict dup begin
+  /Registry (Adobe) def
+  /Ordering (GB1) def
+  /Supplement 4 def
+end def
+
+/CMapName /UniGB-UCS2-H def
+/CMapVersion 12.006 def
+/CMapType 1 def
+
+/XUID [1 10 25366] def
+
+/WMode 0 def
+
+2 begincodespacerange
+  <0000> <D7FF>
+  <E000> <FFFF>
+endcodespacerange
+
+1 beginnotdefrange
+<0000> <001f> 1
+endnotdefrange
+
+
+3 begincidrange
+<2f1c> <2f1c> 4283
+<2f23> <2f23> 3859
+<2f26> <2f26> 4656
+endcidrange
+
+20 begincidrange
+<2f30> <2f30> 2093
+<2f3d> <2f3d> 1765
+<2f43> <2f43> 1526
+<2f48> <2f48> 4350
+<2f49> <2f49> 4357
+<2f4a> <2f4a> 2849
+<2f4f> <2f4f> 3826
+<2f50> <2f50> 1073
+<2f52> <2f52> 3430
+<2f54> <2f54> 3491
+<2f5b> <2f5b> 4073
+<2f5d> <2f5d> 3209
+<2f60> <2f60> 1832
+<2f62> <2f62> 1733
+<2f65> <2f65> 3650
+<2f6a> <2f6a> 3011
+<2f74> <2f74> 2539
+<2f79> <2f79> 3753
+<2f7f> <2f7f> 1593
+<2f85> <2f85> 2297
+endcidrange
+
+14 begincidrange
+<2f8d> <2f8d> 1291
+<2f8e> <2f8e> 4051
+<2f90> <2f90> 4169
+<2f94> <2f94> 4093
+<2f9a> <2f9a> 1285
+<2f9f> <2f9f> 3980
+<2fa3> <2fa3> 4276
+<2fa9> <2fa9> 1714
+<2faa> <2faa> 2542
+<2faf> <2faf> 2795
+<2fb7> <2fb7> 3402
+<2fb8> <2fb8> 3438
+<2fc1> <2fc1> 1862
+<2fc5> <2fc5> 2656
+endcidrange
+
+
+13 begincidrange
+<4e03> <4e03> 3070
+<4e07> <4e07> 3747
+<4e0d> <4e0d> 1154
+<4e0e> <4e0e> 4304
+<4e1b> <4e1b> 1367
+<4e22> <4e22> 1513
+<4e2b> <4e2b> 4071
+<4e2d> <4e2d> 4559
+<4e38> <4e38> 3737
+<4e39> <4e39> 1413
+<4e49> <4e49> 4204
+<4e53> <4e53> 2963
+<4e56> <4e56> 1837
+endcidrange
+
+16 begincidrange
+<4e5e> <4e5e> 3089
+<4e89> <4e89> 4506
+<4e8f> <4e8f> 2436
+<4e91> <4e91> 4361
+<4e9b> <4e9b> 3956
+<4ea1> <4ea1> 3751
+<4ea2> <4ea2> 2375
+<4ea5> <4ea5> 1884
+<4ea8> <4ea8> 1943
+<4ead> <4ead> 3669
+<4eb2> <4eb2> 3156
+<4ec0> <4ec0> 3401
+<4ec6> <4ec6> 3052
+<4ed3> <4ed3> 1181
+<4ed5> <4ed5> 3426
+<4ed7> <4ed7> 4461
+endcidrange
+
+21 begincidrange
+<4ee3> <4ee3> 1405
+<4ef2> <4ef2> 4568
+<4ef6> <4ef6> 2161
+<4ef7> <4ef7> 2126
+<4efb> <4efb> 3241
+<4efd> <4efd> 1658
+<4f01> <4f01> 3090
+<4f0a> <4f0a> 4168
+<4f0f> <4f0f> 1689
+<4f11> <4f11> 4008
+<4f17> <4f17> 4569
+<4f19> <4f19> 2052
+<4f20> <4f20> 1326
+<4f2a> <4f2a> 3776
+<4f30> <4f30> 1817
+<4f38> <4f38> 3365
+<4f4e> <4f4e> 1454
+<4f4f> <4f4f> 4606
+<4f50> <4f50> 4689
+<4f5b> <4f5b> 1677
+<4f5c> <4f5c> 4692
+endcidrange
+
+8 begincidrange
+<4f6f> <4f6f> 4121
+<4f84> <4f84> 4533
+<4f8b> <4f8b> 2536
+<4f8d> <4f8d> 3427
+<4fa3> <4fa3> 2665
+<4fa5> <4fa5> 2197
+<4fa7> <4fa7> 1191
+<4fca> <4fca> 2350
+endcidrange
+
+8 begincidrange
+<4fe9> <4fe9> 2546
+<5012> <5012> 1434
+<502a> <502a> 2882
+<503c> <503c> 4532
+<503e> <503e> 3168
+<505a> <505a> 4691
+<5065> <5065> 2162
+<5076> <5076> 2941
+endcidrange
+
+4 begincidrange
+<50a8> <50a8> 1317
+<50b2> <50b2> 972
+<50da> <50da> 2574
+<50f5> <50f5> 2170
+endcidrange
+
+15 begincidrange
+<5141> <5141> 4365
+<5143> <5143> 4333
+<5148> <5148> 3893
+<5151> <5151> 1553
+<5168> <5168> 3206
+<516d> <516d> 2626
+<5176> <5176> 3075
+<517b> <517b> 4129
+<517d> <517d> 3445
+<5185> <5185> 2877
+<518d> <518d> 4380
+<5197> <5197> 3258
+<51a4> <51a4> 4332
+<51af> <51af> 1672
+<51bb> <51bb> 1522
+endcidrange
+
+15 begincidrange
+<51db> <51db> 2598
+<51e4> <51e4> 1676
+<51ed> <51ed> 3037
+<51fa> <51fa> 1307
+<51fb> <51fb> 2060
+<5206> <5206> 1651
+<5212> <5212> 1987
+<5217> <5217> 2585
+<5228> <5228> 2970
+<522e> <522e> 1831
+<5230> <5230> 1438
+<5238> <5238> 3210
+<5239> <5239> 3307
+<523d> <523d> 1869
+<5242> <5242> 2100
+endcidrange
+
+6 begincidrange
+<5267> <5267> 2326
+<526a> <526a> 2151
+<52a1> <52a1> 3840
+<52a8> <52a8> 1518
+<52aa> <52aa> 2925
+<52c3> <52c3> 1137
+endcidrange
+
+11 begincidrange
+<52d8> <52d8> 2366
+<5305> <5305> 1031
+<5306> <5306> 1365
+<5308> <5308> 4004
+<5316> <5316> 1988
+<5319> <5319> 1276
+<531d> <531d> 4372
+<533f> <533f> 2887
+<5351> <5351> 1049
+<5353> <5353> 4636
+<5360> <5360> 4445
+endcidrange
+
+12 begincidrange
+<536f> <536f> 2739
+<5371> <5371> 3762
+<5374> <5374> 3215
+<537f> <537f> 3169
+<5384> <5384> 1585
+<5386> <5386> 2533
+<539a> <539a> 1960
+<53c8> <53c8> 4283
+<53ca> <53ca> 2083
+<53d4> <53d4> 3452
+<53d6> <53d6> 3196
+<53e6> <53e6> 2614
+endcidrange
+
+11 begincidrange
+<53ea> <53ea> 4538
+<53f9> <53f9> 3601
+<53fc> <53fc> 1489
+<5403> <5403> 1273
+<5404> <5404> 1778
+<540a> <540a> 1494
+<540e> <540e> 1962
+<542b> <542b> 1891
+<5435> <5435> 1240
+<543c> <543c> 1959
+<5448> <5448> 1263
+endcidrange
+
+12 begincidrange
+<545c> <545c> 3815
+<5462> <5462> 2875
+<5478> <5478> 2975
+<547d> <547d> 2817
+<548c> <548c> 1924
+<5490> <5490> 1723
+<5495> <5495> 1815
+<5496> <5496> 2356
+<5499> <5499> 2629
+<54b3> <54b3> 2389
+<54c7> <54c7> 3724
+<54c9> <54c9> 4376
+endcidrange
+
+5 begincidrange
+<5501> <5501> 4109
+<5509> <5509> 945
+<5524> <5524> 2002
+<5564> <5564> 3008
+<5566> <5566> 2461
+endcidrange
+
+4 begincidrange
+<5578> <5578> 3952
+<5598> <5598> 1328
+<559d> <559d> 1919
+<55dc> <55dc> 3423
+endcidrange
+
+8 begincidrange
+<5609> <5609> 2113
+<561b> <561b> 2710
+<5636> <5636> 3504
+<563f> <563f> 1936
+<564e> <564e> 4148
+<5668> <5668> 3094
+<566a> <566a> 4398
+<5676> <5676> 1724
+endcidrange
+
+7 begincidrange
+<568f> <568f> 3642
+<56a3> <56a3> 3942
+<56e2> <56e2> 3702
+<56f0> <56f0> 2450
+<56f1> <56f1> 1364
+<5703> <5703> 3059
+<5708> <5708> 3201
+endcidrange
+
+11 begincidrange
+<573e> <573e> 2061
+<574d> <574d> 3585
+<5751> <5751> 2400
+<575e> <575e> 3834
+<575f> <575f> 1653
+<5760> <5760> 4630
+<5764> <5764> 2447
+<5784> <5784> 2633
+<57a2> <57a2> 1809
+<57a3> <57a3> 4334
+<57ab> <57ab> 1479
+endcidrange
+
+7 begincidrange
+<57c3> <57c3> 942
+<57d4> <57d4> 3057
+<57f9> <57f9> 2977
+<5802> <5802> 3606
+<582a> <582a> 2365
+<5835> <5835> 1537
+<5854> <5854> 3571
+endcidrange
+
+8 begincidrange
+<585e> <585e> 3286
+<5892> <5892> 3331
+<5893> <5893> 2844
+<589e> <589e> 4409
+<589f> <589f> 4017
+<58ec> <58ec> 3236
+<58ee> <58ee> 4624
+<5904> <5904> 1321
+endcidrange
+
+11 begincidrange
+<590d> <590d> 1711
+<590f> <590f> 3889
+<5915> <5915> 3859
+<591a> <591a> 1567
+<591c> <591c> 4160
+<5929> <5929> 3647
+<592b> <592b> 1679
+<5954> <5954> 1061
+<5965> <5965> 973
+<5986> <5986> 4622
+<598a> <598a> 3244
+endcidrange
+
+9 begincidrange
+<5996> <5996> 4134
+<59d0> <59d0> 2228
+<59dc> <59dc> 2171
+<59e8> <59e8> 4179
+<59fb> <59fb> 4221
+<5a03> <5a03> 3727
+<5a18> <5a18> 2898
+<5a1c> <5a1c> 2859
+<5a20> <5a20> 3368
+endcidrange
+
+3 begincidrange
+<5a76> <5a76> 3373
+<5a92> <5a92> 2754
+<5ae1> <5ae1> 1462
+endcidrange
+
+18 begincidrange
+<5b50> <5b50> 4656
+<5b55> <5b55> 4371
+<5b57> <5b57> 4659
+<5b59> <5b59> 3556
+<5b5c> <5b5c> 4651
+<5b5d> <5b5d> 3949
+<5b66> <5b66> 4048
+<5b6a> <5b6a> 2678
+<5b70> <5b70> 3458
+<5b7d> <5b7d> 2904
+<5b81> <5b81> 2913
+<5b85> <5b85> 4429
+<5b97> <5b97> 4663
+<5b9c> <5b9c> 4178
+<5b9d> <5b9d> 1039
+<5ba3> <5ba3> 4038
+<5ba4> <5ba4> 3433
+<5ba6> <5ba6> 2007
+endcidrange
+
+13 begincidrange
+<5bb6> <5bb6> 2117
+<5bbe> <5bbe> 1119
+<5bbf> <5bbf> 3539
+<5bc4> <5bc4> 2103
+<5bc7> <5bc7> 2409
+<5bcc> <5bcc> 1718
+<5bdf> <5bdf> 1203
+<5be5> <5be5> 2577
+<5be8> <5be8> 4432
+<5c01> <5c01> 1663
+<5c04> <5c04> 3357
+<5c18> <5c18> 1251
+<5c27> <5c27> 4137
+endcidrange
+
+13 begincidrange
+<5c3a> <5c3a> 1284
+<5c3c> <5c3c> 2884
+<5c3e> <5c3e> 3777
+<5c3f> <5c3f> 2901
+<5c41> <5c41> 3015
+<5c49> <5c49> 3646
+<5c4b> <5c4b> 3820
+<5c55> <5c55> 4442
+<5c61> <5c61> 2668
+<5c65> <5c65> 2667
+<5c81> <5c81> 3551
+<5c97> <5c97> 1749
+<5cbf> <5cbf> 2438
+endcidrange
+
+4 begincidrange
+<5cea> <5cea> 4317
+<5d07> <5d07> 1292
+<5d16> <5d16> 4075
+<5d2d> <5d2d> 4441
+endcidrange
+
+14 begincidrange
+<5ddd> <5ddd> 1323
+<5de7> <5de7> 3142
+<5de8> <5de8> 2317
+<5de9> <5de9> 1799
+<5df1> <5df1> 2093
+<5df2> <5df2> 4184
+<5df3> <5df3> 3517
+<5e02> <5e02> 3431
+<5e08> <5e08> 3389
+<5e0c> <5e0c> 3856
+<5e16> <5e16> 3662
+<5e2d> <5e2d> 3868
+<5e2e> <5e2e> 1018
+<5e3d> <5e3d> 2742
+endcidrange
+
+8 begincidrange
+<5e7b> <5e7b> 2008
+<5e7d> <5e7d> 4265
+<5e87> <5e87> 1084
+<5e8a> <5e8a> 1333
+<5e93> <5e93> 2415
+<5e94> <5e94> 4235
+<5e97> <5e97> 1483
+<5e9c> <5e9c> 1705
+endcidrange
+
+8 begincidrange
+<5ef6> <5ef6> 4092
+<5efa> <5efa> 2169
+<5f02> <5f02> 4211
+<5f03> <5f03> 3097
+<5f27> <5f27> 1974
+<5f39> <5f39> 1424
+<5f55> <5f55> 2659
+<5f62> <5f62> 3993
+endcidrange
+
+11 begincidrange
+<5f80> <5f80> 3754
+<5f81> <5f81> 4504
+<5f85> <5f85> 1408
+<5f88> <5f88> 1939
+<5f8a> <5f8a> 1991
+<5f8b> <5f8b> 2672
+<5f92> <5f92> 3694
+<5f97> <5f97> 1444
+<5fa1> <5fa1> 4318
+<5fcd> <5fcd> 3239
+<5fd8> <5fd8> 3757
+endcidrange
+
+15 begincidrange
+<5ffb> <5ffb> 3982
+<5ffd> <5ffd> 1965
+<5fff> <5fff> 1659
+<6001> <6001> 3583
+<600e> <600e> 4408
+<601c> <601c> 2552
+<602a> <602a> 1839
+<603b> <603b> 4665
+<6055> <6055> 3478
+<6068> <6068> 1941
+<606b> <606b> 1521
+<606d> <606d> 1792
+<6073> <6073> 2399
+<6076> <6076> 1584
+<6084> <6084> 3137
+endcidrange
+
+14 begincidrange
+<608d> <608d> 1902
+<60a8> <60a8> 2909
+<60b2> <60b2> 1048
+<60bc> <60bc> 1440
+<60c5> <60c5> 3174
+<60cb> <60cb> 3744
+<60d1> <60d1> 2056
+<60d5> <60d5> 3643
+<60dc> <60dc> 3860
+<60df> <60df> 3768
+<60e8> <60e8> 1177
+<60ef> <60ef> 1848
+<60f6> <60f6> 2017
+<6101> <6101> 1299
+endcidrange
+
+5 begincidrange
+<6124> <6124> 1660
+<614c> <614c> 2010
+<618b> <618b> 1112
+<61a8> <61a8> 1888
+<61c2> <61c2> 1517
+endcidrange
+
+9 begincidrange
+<6208> <6208> 1765
+<620a> <620a> 3835
+<620e> <620e> 3249
+<620f> <620f> 3876
+<6212> <6212> 2229
+<621a> <621a> 3068
+<6234> <6234> 1402
+<6240> <6240> 3566
+<6253> <6253> 1397
+endcidrange
+
+17 begincidrange
+<625b> <625b> 2373
+<6269> <6269> 2452
+<626c> <626c> 4120
+<626e> <626e> 1010
+<6279> <6279> 3003
+<627e> <627e> 4467
+<627f> <627f> 1269
+<6284> <6284> 1234
+<6289> <6289> 2336
+<628a> <628a> 988
+<6296> <6296> 1525
+<62a0> <62a0> 2406
+<62a4> <62a4> 1977
+<62ab> <62ab> 3004
+<62b5> <62b5> 1463
+<62bd> <62bd> 1294
+<62d0> <62d0> 1838
+endcidrange
+
+17 begincidrange
+<62df> <62df> 2885
+<62e2> <62e2> 2634
+<62f7> <62f7> 2378
+<62fc> <62fc> 3027
+<62ff> <62ff> 2854
+<6309> <6309> 959
+<631b> <631b> 2677
+<6320> <6320> 2870
+<6324> <6324> 2090
+<6325> <6325> 2024
+<632a> <632a> 2931
+<632b> <632b> 1391
+<632f> <632f> 4498
+<634c> <634c> 977
+<634d> <634d> 1899
+<635e> <635e> 2487
+<6367> <6367> 2998
+endcidrange
+
+11 begincidrange
+<6376> <6376> 1338
+<637b> <637b> 2896
+<6382> <6382> 1473
+<6389> <6389> 1493
+<6390> <6390> 3101
+<63a3> <63a3> 1245
+<63a7> <63a7> 2405
+<63a9> <63a9> 4099
+<63b3> <63b3> 2647
+<63d6> <63d6> 4165
+<63e9> <63e9> 2360
+endcidrange
+
+8 begincidrange
+<6402> <6402> 2638
+<6414> <6414> 3295
+<641c> <641c> 3526
+<642a> <642a> 3605
+<643a> <643a> 3962
+<643d> <643d> 1202
+<6454> <6454> 3481
+<6469> <6469> 2825
+endcidrange
+
+4 begincidrange
+<64a9> <64a9> 2572
+<64ac> <64ac> 3144
+<64bc> <64bc> 1898
+<64d2> <64d2> 3161
+endcidrange
+
+16 begincidrange
+<6512> <6512> 4383
+<652b> <652b> 2335
+<6536> <6536> 3436
+<6539> <6539> 1727
+<6545> <6545> 1827
+<6548> <6548> 3954
+<654f> <654f> 2809
+<6551> <6551> 2295
+<655e> <655e> 1229
+<6570> <6570> 3476
+<6572> <6572> 3136
+<6577> <6577> 1680
+<6597> <6597> 1526
+<6599> <6599> 2584
+<659c> <659c> 3964
+<659f> <659f> 4486
+endcidrange
+
+5 begincidrange
+<65c5> <65c5> 2666
+<65ec> <65ec> 4055
+<6613> <6613> 4190
+<6620> <6620> 4248
+<662f> <662f> 3422
+endcidrange
+
+9 begincidrange
+<663e> <663e> 3905
+<6643> <6643> 2019
+<664b> <664b> 2251
+<664c> <664c> 3335
+<6668> <6668> 1252
+<667a> <667a> 4550
+<6696> <6696> 2928
+<66ae> <66ae> 2845
+<66d9> <66d9> 3462
+endcidrange
+
+12 begincidrange
+<66f0> <66f0> 4350
+<66f2> <66f2> 3191
+<66f3> <66f3> 4158
+<6708> <6708> 4357
+<670d> <670d> 1691
+<6717> <6717> 2485
+<671d> <671d> 1236
+<671f> <671f> 3065
+<6728> <6728> 2849
+<6735> <6735> 1571
+<674f> <674f> 3998
+<6756> <6756> 4457
+endcidrange
+
+6 begincidrange
+<67a2> <67a2> 3447
+<67ab> <67ab> 1664
+<67af> <67af> 2410
+<67c4> <67c4> 1123
+<67d1> <67d1> 1735
+<67e5> <67e5> 1200
+endcidrange
+
+17 begincidrange
+<6805> <6805> 4421
+<6807> <6807> 1107
+<680b> <680b> 1519
+<6811> <6811> 3470
+<6813> <6813> 3485
+<6837> <6837> 4130
+<6838> <6838> 1922
+<683d> <683d> 4375
+<6843> <6843> 3621
+<6848> <6848> 963
+<6853> <6853> 1997
+<6854> <6854> 2220
+<6863> <6863> 1430
+<6865> <6865> 3138
+<6876> <6876> 3681
+<6897> <6897> 1788
+<68a6> <68a6> 2771
+endcidrange
+
+11 begincidrange
+<68ad> <68ad> 3560
+<68af> <68af> 3632
+<68c0> <68c0> 2143
+<68cb> <68cb> 3076
+<690d> <690d> 4529
+<690e> <690e> 4626
+<6912> <6912> 2184
+<692d> <692d> 3719
+<6930> <6930> 4147
+<693f> <693f> 1342
+<6954> <6954> 3955
+endcidrange
+
+4 begincidrange
+<6994> <6994> 2481
+<699c> <699c> 1020
+<69a8> <69a8> 4422
+<69db> <69db> 2154
+endcidrange
+
+4 begincidrange
+<6a2a> <6a2a> 1944
+<6a31> <6a31> 4232
+<6a47> <6a47> 3134
+<6a71> <6a71> 1308
+endcidrange
+
+8 begincidrange
+<6b22> <6b22> 1995
+<6b3a> <6b3a> 3066
+<6b66> <6b66> 3827
+<6b67> <6b67> 3078
+<6b7c> <6b7c> 2130
+<6b89> <6b89> 4060
+<6b8a> <6b8a> 3449
+<6b96> <6b96> 4530
+endcidrange
+
+14 begincidrange
+<6bb4> <6bb4> 2938
+<6bc1> <6bc1> 2030
+<6bcb> <6bcb> 3826
+<6bd4> <6bd4> 1073
+<6bd7> <6bd7> 3007
+<6bd9> <6bd9> 1081
+<6be1> <6be1> 4434
+<6beb> <6beb> 1912
+<6c0f> <6c0f> 3430
+<6c13> <6c13> 2730
+<6c1b> <6c1b> 1650
+<6c26> <6c26> 1883
+<6c2e> <6c2e> 1419
+<6c34> <6c34> 3491
+endcidrange
+
+10 begincidrange
+<6c49> <6c49> 1905
+<6c5b> <6c5b> 4061
+<6c70> <6c70> 3584
+<6c79> <6c79> 4005
+<6c81> <6c81> 3164
+<6c82> <6c82> 4177
+<6c83> <6c83> 3813
+<6c8f> <6c8f> 3074
+<6c9f> <6c9f> 1806
+<6cc9> <6cc9> 3205
+endcidrange
+
+12 begincidrange
+<6ccc> <6ccc> 2783
+<6cd5> <6cd5> 1605
+<6cde> <6cde> 2915
+<6ce1> <6ce1> 2974
+<6cf0> <6cf0> 3580
+<6cf3> <6cf3> 4259
+<6cfd> <6cfd> 4406
+<6d12> <6d12> 3282
+<6d2a> <6d2a> 1952
+<6d3d> <6d3d> 3103
+<6d3e> <6d3e> 2954
+<6d45> <6d45> 3120
+endcidrange
+
+16 begincidrange
+<6d53> <6d53> 2921
+<6d59> <6d59> 4484
+<6d5a> <6d5a> 2352
+<6d77> <6d77> 1882
+<6d8e> <6d8e> 3902
+<6d9b> <6d9b> 3617
+<6d9d> <6d9d> 2495
+<6da3> <6da3> 2006
+<6da7> <6da7> 2168
+<6da8> <6da8> 4456
+<6da9> <6da9> 3301
+<6db2> <6db2> 4161
+<6db5> <6db5> 1892
+<6db8> <6db8> 1931
+<6dc6> <6dc6> 3946
+<6dd8> <6dd8> 3623
+endcidrange
+
+10 begincidrange
+<6de1> <6de1> 1422
+<6deb> <6deb> 4224
+<6df7> <6df7> 2049
+<6dfb> <6dfb> 3648
+<6e10> <6e10> 2166
+<6e14> <6e14> 4299
+<6e17> <6e17> 3377
+<6e34> <6e34> 2391
+<6e38> <6e38> 4275
+<6e4d> <6e4d> 3701
+endcidrange
+
+8 begincidrange
+<6ea2> <6ea2> 4206
+<6eba> <6eba> 2890
+<6ec7> <6ec7> 1474
+<6ed1> <6ed1> 1985
+<6ee1> <6ee1> 2721
+<6ee4> <6ee4> 2674
+<6ee5> <6ee5> 2479
+<6f06> <6f06> 3072
+endcidrange
+
+6 begincidrange
+<6f14> <6f14> 4102
+<6f20> <6f20> 2833
+<6f31> <6f31> 3477
+<6f4d> <6f4d> 3770
+<6f66> <6f66> 2579
+<6f88> <6f88> 1247
+endcidrange
+
+
+13 begincidrange
+<706d> <706d> 2805
+<707c> <707c> 4643
+<708a> <708a> 1337
+<7094> <7094> 3213
+<70af> <70af> 2283
+<70bd> <70bd> 1288
+<70c3> <70c3> 3665
+<70db> <70db> 4593
+<70e6> <70e6> 1616
+<70e7> <70e7> 3342
+<70e9> <70e9> 2039
+<70ec> <70ec> 2254
+<70ed> <70ed> 3235
+endcidrange
+
+6 begincidrange
+<7109> <7109> 4082
+<7130> <7130> 4111
+<714e> <714e> 2136
+<716e> <716e> 4594
+<7199> <7199> 3844
+<71c3> <71c3> 3223
+endcidrange
+
+7 begincidrange
+<71d5> <71d5> 4105
+<7239> <7239> 1498
+<7259> <7259> 4073
+<7269> <7269> 3838
+<7272> <7272> 3381
+<7275> <7275> 3104
+<7279> <7279> 3627
+endcidrange
+
+10 begincidrange
+<7280> <7280> 3865
+<72ac> <72ac> 3209
+<72c2> <72c2> 2430
+<72d0> <72d0> 1971
+<72d9> <72d9> 2304
+<72e0> <72e0> 1940
+<72ed> <72ed> 3886
+<72ee> <72ee> 3391
+<72f0> <72f0> 4505
+<7316> <7316> 1221
+endcidrange
+
+5 begincidrange
+<7329> <7329> 3988
+<732a> <732a> 4588
+<736d> <736d> 3572
+<7396> <7396> 2288
+<739b> <739b> 2705
+endcidrange
+
+7 begincidrange
+<73cd> <73cd> 4485
+<73d0> <73d0> 1606
+<7409> <7409> 2617
+<7434> <7434> 3158
+<7435> <7435> 3006
+<745e> <745e> 3275
+<7476> <7476> 4135
+endcidrange
+
+6 begincidrange
+<74dc> <74dc> 1832
+<7518> <7518> 1733
+<7529> <7529> 3483
+<752d> <752d> 1067
+<7530> <7530> 3650
+<7535> <7535> 1480
+endcidrange
+
+11 begincidrange
+<755c> <755c> 4030
+<7565> <7565> 2683
+<7566> <7566> 3079
+<756a> <756a> 1609
+<7578> <7578> 2064
+<7586> <7586> 2175
+<758f> <758f> 3455
+<759a> <759a> 2301
+<75ae> <75ae> 1330
+<75af> <75af> 1669
+<75b5> <75b5> 1350
+endcidrange
+
+5 begincidrange
+<75d4> <75d4> 4555
+<75d5> <75d5> 1938
+<75f0> <75f0> 3592
+<7601> <7601> 1380
+<762b> <762b> 3588
+endcidrange
+
+9 begincidrange
+<7682> <7682> 4400
+<7686> <7686> 2213
+<7687> <7687> 2015
+<768b> <768b> 1753
+<76ae> <76ae> 3011
+<76c2> <76c2> 4288
+<76c8> <76c8> 4244
+<76d6> <76d6> 1730
+<76d7> <76d7> 1442
+endcidrange
+
+11 begincidrange
+<76ef> <76ef> 1505
+<76f4> <76f4> 4528
+<76fc> <76fc> 2959
+<7728> <7728> 4420
+<7729> <7729> 4044
+<7737> <7737> 2331
+<7740> <7740> 4642
+<775b> <775b> 2261
+<7761> <7761> 3492
+<7763> <7763> 1532
+<7784> <7784> 2798
+endcidrange
+
+9 begincidrange
+<7792> <7792> 2718
+<77a5> <77a5> 3026
+<77a9> <77a9> 4596
+<77aa> <77aa> 1450
+<77e5> <77e5> 4521
+<77e9> <77e9> 2311
+<780d> <780d> 2368
+<7812> <7812> 3001
+<781a> <781a> 4107
+endcidrange
+
+8 begincidrange
+<7852> <7852> 3847
+<7855> <7855> 3499
+<788c> <788c> 2652
+<7891> <7891> 1047
+<7897> <7897> 3740
+<78a7> <78a7> 1077
+<78b1> <78b1> 2145
+<78b4> <78b4> 1201
+endcidrange
+
+6 begincidrange
+<78f7> <78f7> 2592
+<793c> <793c> 2524
+<793e> <793e> 3360
+<795d> <795d> 4608
+<7965> <7965> 3926
+<796d> <796d> 2099
+endcidrange
+
+12 begincidrange
+<7981> <7981> 2252
+<79bb> <79bb> 2518
+<79c3> <79c3> 3691
+<79c6> <79c6> 1740
+<79d2> <79d2> 2800
+<79d8> <79d8> 2781
+<79df> <79df> 4671
+<79e4> <79e4> 1272
+<79e9> <79e9> 4551
+<7a00> <7a00> 3854
+<7a0d> <7a0d> 3341
+<7a20> <7a20> 1298
+endcidrange
+
+7 begincidrange
+<7a3b> <7a3b> 1439
+<7a3c> <7a3c> 2125
+<7a91> <7a91> 4139
+<7a92> <7a92> 4558
+<7a9d> <7a9d> 3808
+<7aa5> <7aa5> 2439
+<7acb> <7acb> 2539
+endcidrange
+
+15 begincidrange
+<7ad6> <7ad6> 3473
+<7ad9> <7ad9> 4447
+<7ade> <7ade> 2281
+<7ae0> <7ae0> 4451
+<7aed> <7aed> 2224
+<7aff> <7aff> 1736
+<7b06> <7b06> 981
+<7b0b> <7b0b> 3558
+<7b11> <7b11> 3953
+<7b2c> <7b2c> 1467
+<7b3a> <7b3a> 2134
+<7b3c> <7b3c> 2630
+<7b4b> <7b4b> 2239
+<7b4f> <7b4f> 1601
+<7b54> <7b54> 1395
+endcidrange
+
+7 begincidrange
+<7b79> <7b79> 1300
+<7b80> <7b80> 2149
+<7ba1> <7ba1> 1845
+<7ba9> <7ba9> 2696
+<7bad> <7bad> 2160
+<7bd3> <7bd3> 2639
+<7bee> <7bee> 2469
+endcidrange
+
+3 begincidrange
+<7caa> <7caa> 1661
+<7cb3> <7cb3> 2267
+<7cb9> <7cb9> 1381
+endcidrange
+
+2 begincidrange
+<7cdc> <7cdc> 2776
+<7d2b> <7d2b> 4652
+endcidrange
+
+
+2 begincidrange
+<7ea0> <7ea0> 2287
+<7ea4> <7ea4> 3896
+endcidrange
+
+11 begincidrange
+<7eb1> <7eb1> 3309
+<7eb5> <7eb5> 4666
+<7eb8> <7eb8> 4540
+<7eca> <7eca> 1016
+<7ecd> <7ecd> 3349
+<7edc> <7edc> 2702
+<7ee2> <7ee2> 2333
+<7ee7> <7ee7> 2111
+<7ef3> <7ef3> 3383
+<7efd> <7efd> 4449
+<7f16> <7f16> 1097
+endcidrange
+
+6 begincidrange
+<7f38> <7f38> 1746
+<7f3a> <7f3a> 3212
+<7f51> <7f51> 3753
+<7f57> <7f57> 2693
+<7f62> <7f62> 992
+<7f6e> <7f6e> 4546
+endcidrange
+
+11 begincidrange
+<7fcc> <7fcc> 4213
+<7fd4> <7fd4> 3925
+<7fdf> <7fdf> 1461
+<7ff0> <7ff0> 1897
+<7ffb> <7ffb> 1610
+<8017> <8017> 1915
+<8018> <8018> 4360
+<8033> <8033> 1593
+<8038> <8038> 3519
+<803b> <803b> 1281
+<8042> <8042> 2903
+endcidrange
+
+10 begincidrange
+<8058> <8058> 3031
+<805a> <805a> 2314
+<809b> <809b> 1747
+<80a1> <80a1> 1826
+<80a5> <80a5> 1639
+<80a9> <80a9> 2138
+<80aa> <80aa> 1627
+<80bf> <80bf> 4566
+<80c3> <80c3> 3783
+<80c6> <80c6> 1417
+endcidrange
+
+10 begincidrange
+<80cc> <80cc> 1052
+<80ce> <80ce> 3576
+<80e1> <80e1> 1969
+<80ef> <80ef> 2421
+<80f0> <80f0> 4175
+<80fd> <80fd> 2879
+<8102> <8102> 4523
+<8116> <8116> 1144
+<812f> <812f> 1703
+<8131> <8131> 3714
+endcidrange
+
+3 begincidrange
+<8179> <8179> 1716
+<819d> <819d> 3858
+<81fc> <81fc> 2297
+endcidrange
+
+10 begincidrange
+<8212> <8212> 3453
+<8214> <8214> 3653
+<821c> <821c> 3497
+<821e> <821e> 3831
+<822c> <822c> 1006
+<8236> <8236> 1143
+<8237> <8237> 3900
+<8239> <8239> 1327
+<826f> <826f> 2565
+<8270> <8270> 2139
+endcidrange
+
+8 begincidrange
+<82b1> <82b1> 1981
+<82b3> <82b3> 1625
+<82bd> <82bd> 4072
+<82c7> <82c7> 3772
+<82de> <82de> 1029
+<82df> <82df> 1807
+<82e6> <82e6> 2413
+<82f9> <82f9> 3034
+endcidrange
+
+7 begincidrange
+<8303> <8303> 1619
+<830e> <830e> 2260
+<832b> <832b> 2728
+<8335> <8335> 4215
+<8346> <8346> 2258
+<8352> <8352> 2009
+<836f> <836f> 4144
+endcidrange
+
+4 begincidrange
+<83b7> <83b7> 2054
+<83dc> <83dc> 1170
+<83f1> <83f1> 2603
+<840e> <840e> 3773
+endcidrange
+
+5 begincidrange
+<8471> <8471> 1363
+<848b> <848b> 2176
+<849c> <849c> 3543
+<84b2> <84b2> 3056
+<84c9> <84c9> 3251
+endcidrange
+
+3 begincidrange
+<8517> <8517> 4482
+<851a> <851a> 3780
+<8537> <8537> 3131
+endcidrange
+
+5 begincidrange
+<857e> <857e> 2500
+<859b> <859b> 4047
+<85cf> <85cf> 1183
+<85d5> <85d5> 2939
+<85e9> <85e9> 1607
+endcidrange
+
+8 begincidrange
+<8651> <8651> 2670
+<866b> <866b> 1291
+<8679> <8679> 1950
+<867e> <867e> 3879
+<8680> <8680> 3403
+<8681> <8681> 4182
+<8695> <8695> 1174
+<86a4> <86a4> 4396
+endcidrange
+
+5 begincidrange
+<86e4> <86e4> 1773
+<86f9> <86f9> 4257
+<86fe> <86fe> 1577
+<8718> <8718> 4520
+<871c> <871c> 2784
+endcidrange
+
+3 begincidrange
+<878d> <878d> 3253
+<87f9> <87f9> 3970
+<8815> <8815> 3263
+endcidrange
+
+7 begincidrange
+<8840> <8840> 4051
+<8861> <8861> 1945
+<8863> <8863> 4169
+<8892> <8892> 3598
+<88ab> <88ab> 1060
+<88b1> <88b1> 1695
+<88c1> <88c1> 1162
+endcidrange
+
+5 begincidrange
+<88d4> <88d4> 4200
+<88d9> <88d9> 3220
+<88f4> <88f4> 2978
+<8902> <8902> 1836
+<8944> <8944> 3922
+endcidrange
+
+5 begincidrange
+<897f> <897f> 3846
+<8981> <8981> 4145
+<89c2> <89c2> 1844
+<89e6> <89e6> 1320
+<8a00> <8a00> 4093
+endcidrange
+
+2 begincidrange
+<8a79> <8a79> 4435
+<8a8a> <8a8a> 3631
+endcidrange
+
+
+13 begincidrange
+<8b6c> <8b6c> 3016
+<8ba9> <8ba9> 3230
+<8bb2> <8bb2> 2179
+<8bb3> <8bb3> 2041
+<8bb6> <8bb6> 4081
+<8bbd> <8bbd> 1674
+<8bbf> <8bbf> 1632
+<8bc0> <8bc0> 2342
+<8bc5> <8bc5> 4676
+<8bc6> <8bc6> 3405
+<8bc8> <8bc8> 4426
+<8bcc> <8bcc> 4574
+<8bcd> <8bcd> 1357
+endcidrange
+
+18 begincidrange
+<8bd1> <8bd1> 4210
+<8bd7> <8bd7> 3394
+<8bdd> <8bdd> 1989
+<8be5> <8be5> 1726
+<8bed> <8bed> 4308
+<8bef> <8bef> 3842
+<8bf1> <8bf1> 4282
+<8bf2> <8bf2> 2042
+<8bf4> <8bf4> 3498
+<8bf7> <8bf7> 3176
+<8bfe> <8bfe> 2395
+<8c01> <8c01> 3490
+<8c03> <8c03> 1496
+<8c0d> <8c0d> 1502
+<8c1a> <8c1a> 4113
+<8c23> <8c23> 4140
+<8c26> <8c26> 3112
+<8c31> <8c31> 3062
+endcidrange
+
+2 begincidrange
+<8c6b> <8c6b> 4328
+<8c7a> <8c7a> 1209
+endcidrange
+
+12 begincidrange
+<8d21> <8d21> 1802
+<8d29> <8d29> 1620
+<8d2b> <8d2b> 3029
+<8d38> <8d38> 2744
+<8d4a> <8d4a> 3351
+<8d4c> <8d4c> 1539
+<8d4f> <8d4f> 3334
+<8d50> <8d50> 1360
+<8d58> <8d58> 4629
+<8d5b> <8d5b> 3287
+<8d60> <8d60> 4412
+<8d64> <8d64> 1285
+endcidrange
+
+2 begincidrange
+<8d74> <8d74> 1707
+<8ddf> <8ddf> 1781
+endcidrange
+
+4 begincidrange
+<8e44> <8e44> 3638
+<8e4b> <8e4b> 3574
+<8e6c> <8e6c> 1446
+<8e81> <8e81> 4397
+endcidrange
+
+4 begincidrange
+<8f66> <8f66> 1242
+<8f67> <8f67> 4417
+<8f68> <8f68> 1861
+<8f69> <8f69> 4036
+endcidrange
+
+14 begincidrange
+<8f6c> <8f6c> 4615
+<8f74> <8f74> 4576
+<8f85> <8f85> 1699
+<8f8a> <8f8a> 1870
+<8f93> <8f93> 3451
+<8f9b> <8f9b> 3980
+<8f9c> <8f9c> 1813
+<8f9f> <8f9f> 1090
+<8fa8> <8fa9> 1103
+<8fbe> <8fbe> 1394
+<8fc2> <8fc2> 4285
+<8fc7> <8fc7> 1878
+<8fc8> <8fc8> 2716
+<8fd4> <8fd4> 1618
+endcidrange
+
+11 begincidrange
+<8fea> <8fea> 1456
+<8fed> <8fed> 1501
+<8ff8> <8ff8> 1070
+<9001> <9001> 3522
+<901e> <901e> 1270
+<9020> <9020> 4399
+<9022> <9022> 1671
+<902e> <902e> 1409
+<9041> <9041> 1564
+<904d> <904d> 1106
+<9053> <9053> 1441
+endcidrange
+
+7 begincidrange
+<9080> <9080> 4132
+<90aa> <90aa> 3963
+<90b9> <90b9> 4667
+<90bb> <90bb> 2595
+<90c1> <90c1> 4313
+<90ca> <90ca> 2189
+<90ce> <90ce> 2484
+endcidrange
+
+9 begincidrange
+<90dd> <90dd> 1913
+<90e1> <90e1> 2353
+<90e8> <90e8> 1158
+<9102> <9102> 1588
+<9149> <9149> 4276
+<914c> <914c> 4640
+<915e> <915e> 3581
+<9165> <9165> 3531
+<916e> <916e> 3675
+endcidrange
+
+8 begincidrange
+<9189> <9189> 4682
+<9192> <9192> 3996
+<91c7> <91c7> 1168
+<91ca> <91ca> 3428
+<91cd> <91cd> 4567
+<91ce> <91ce> 4151
+<91cf> <91cf> 2568
+<91dc> <91dc> 1701
+endcidrange
+
+
+
+
+3 begincidrange
+<94a0> <94a0> 2857
+<94a2> <94a2> 1745
+<94ae> <94ae> 2918
+endcidrange
+
+16 begincidrange
+<94bb> <94bb> 4679
+<94be> <94be> 2123
+<94dc> <94dc> 3678
+<94dd> <94dd> 2664
+<94ec> <94ec> 1776
+<94ed> <94ed> 2815
+<94f0> <94f0> 2195
+<94f8> <94f8> 4604
+<9501> <9501> 3565
+<9505> <9505> 1873
+<9510> <9510> 3276
+<9521> <9521> 3852
+<9523> <9523> 2695
+<9525> <9525> 4627
+<9539> <9539> 3135
+<953b> <953b> 1548
+endcidrange
+
+5 begincidrange
+<9541> <9541> 2755
+<9547> <9547> 4499
+<954d> <954d> 2907
+<9570> <9570> 2550
+<9576> <9576> 3919
+endcidrange
+
+12 begincidrange
+<95e8> <95e8> 2762
+<95f2> <95f2> 3901
+<95f7> <95f7> 2763
+<95f9> <95f9> 2873
+<95fd> <95fd> 2811
+<961c> <961c> 1714
+<963f> <963f> 941
+<9640> <9640> 3716
+<9647> <9647> 2635
+<964c> <964c> 2835
+<9650> <9650> 3915
+<9655> <9655> 3323
+endcidrange
+
+9 begincidrange
+<9662> <9662> 4349
+<9664> <9664> 1314
+<9669> <9669> 3906
+<9685> <9685> 4300
+<968f> <968f> 3547
+<969c> <969c> 4464
+<96b6> <96b6> 2542
+<96c5> <96c5> 4078
+<96cd> <96cd> 4255
+endcidrange
+
+7 begincidrange
+<96f6> <96f6> 2604
+<96fe> <96fe> 3836
+<9709> <9709> 2750
+<970d> <970d> 2057
+<9732> <9732> 2653
+<9762> <9762> 2795
+<978b> <978b> 3959
+endcidrange
+
+2 begincidrange
+<9798> <9798> 3143
+<97e9> <97e9> 1890
+endcidrange
+
+10 begincidrange
+<9875> <9875> 4154
+<9877> <9877> 3175
+<987d> <987d> 3736
+<987f> <987f> 1560
+<9885> <9885> 2644
+<9887> <9887> 3043
+<9888> <9888> 2272
+<989d> <989d> 1581
+<98a4> <98a4> 1219
+<98a7> <98a7> 3202
+endcidrange
+
+3 begincidrange
+<98df> <98df> 3402
+<9910> <9910> 1172
+<9970> <9970> 3429
+endcidrange
+
+3 begincidrange
+<997f> <997f> 1589
+<9992> <9992> 2719
+<9996> <9996> 3438
+endcidrange
+
+6 begincidrange
+<9a76> <9a76> 3410
+<9a79> <9a79> 2307
+<9a82> <9a82> 2709
+<9a86> <9a86> 2701
+<9a8c> <9a8c> 4114
+<9aa4> <9aa4> 4583
+endcidrange
+
+2 begincidrange
+<9b03> <9b03> 4660
+<9b3c> <9b3c> 1862
+endcidrange
+
+
+4 begincidrange
+<9c81> <9c81> 2650
+<9c9c> <9c9c> 3895
+<9cb8> <9cb8> 2263
+<9cc3> <9cc3> 3285
+endcidrange
+
+6 begincidrange
+<9e1f> <9e1f> 2900
+<9e2f> <9e2f> 4117
+<9e33> <9e33> 4330
+<9e3d> <9e3d> 1766
+<9e3f> <9e3f> 1951
+<9e4a> <9e4a> 3216
+endcidrange
+
+4 begincidrange
+<9e64> <9e64> 1934
+<9e70> <9e70> 4234
+<9e7f> <9e7f> 2656
+<9ece> <9ece> 2515
+endcidrange
+
+
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+
+%%EndResource
+%%EOF
