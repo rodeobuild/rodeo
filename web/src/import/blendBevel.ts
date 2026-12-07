@@ -5,6 +5,8 @@
 // Refused (null) where Blender's frame is undefined, a segment runs straight up (a 2D curve's horizontal direction is
 // zero there, or a 3D curve's up vector is parallel to it), so the caller counts the solid and draws nothing.
 
+import earcut from "earcut";
+
 type V = [number, number, number];
 
 const add = (a: V, b: V): V => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -45,6 +47,8 @@ export interface SolidSpec {
   caps: boolean;
   /** the extrusion (Curve.ext1): with no bevel, a sheet from one side of the spline to the other */
   extrude: number;
+  /** the tangent at each point (flat x, y, z), where the curve gives one (a Bezier's derivative); else the chords' average */
+  tangents?: number[];
 }
 
 /**
@@ -74,7 +78,11 @@ export function solidFaces(pts: number[], spec: SolidSpec): number[][] | null {
   for (let i = 0; i < m; i++) {
     const a = spec.closed ? dirs[(i - 1 + segs) % segs] : i > 0 ? dirs[i - 1] : null;
     const b = spec.closed ? dirs[i % segs] : i < segs ? dirs[i] : null;
-    if (a && b) {
+    const given = spec.tangents && !Number.isNaN(spec.tangents[3 * i]) ? unit(flat([spec.tangents[3 * i], spec.tangents[3 * i + 1], spec.tangents[3 * i + 2]])) : null;
+    if (given) {
+      T.push(given);
+      stretch.push(1);
+    } else if (a && b) {
       const t = unit(add(a, b));
       if (!t) return null;
       T.push(t);
@@ -133,3 +141,81 @@ export function solidFaces(pts: number[], spec: SolidSpec): number[][] | null {
   }
   return faces;
 }
+
+/** The area of a flat ring of x, y pairs (shoelace), always positive. */
+function ringArea(xy: number[]): number {
+  let a = 0;
+  for (let i = 0; i < xy.length; i += 2) {
+    const j = (i + 2) % xy.length;
+    a += xy[i] * xy[j + 1] - xy[j] * xy[i + 1];
+  }
+  return Math.abs(a) / 2;
+}
+
+/** Whether the point (x, y) lies inside the flat ring of x, y pairs (even-odd ray casting). */
+function ringHolds(x: number, y: number, xy: number[]): boolean {
+  let inside = false;
+  for (let i = 0, j = xy.length - 2; i < xy.length; j = i, i += 2) {
+    const [xi, yi, xj, yj] = [xy[i], xy[i + 1], xy[j], xy[j + 1]];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * The faces of a flat (2D) curve's fill: the region inside its closed splines, by nesting. A spline inside an odd number
+ * of others is a hole of the smallest one holding it; a spline inside a hole is an outline of its own. Each outline with
+ * its holes is triangulated by earcut. rings are the splines' points (flat x, y, z; z is not used); the faces returned are
+ * triangles of flat x, y, z with z 0. Null where a ring has no area, the caller then draws no fill.
+ */
+export function fillFaces(rings: number[][]): number[][] | null {
+  // a ring's repeated points (a Bezier's end meeting its start, two equal keys) are one point, as Blender's bevel list has them
+  const xy = rings.map((r) => {
+    const q: number[] = [];
+    for (let i = 0; i < r.length; i += 3) {
+      const x = r[i];
+      const y = r[i + 1];
+      const n = q.length;
+      if (n >= 2 && Math.abs(q[n - 2] - x) < 1e-12 && Math.abs(q[n - 1] - y) < 1e-12) continue;
+      q.push(x, y);
+    }
+    while (q.length >= 4 && Math.abs(q[q.length - 2] - q[0]) < 1e-12 && Math.abs(q[q.length - 1] - q[1]) < 1e-12) q.length -= 2;
+    return q;
+  });
+  const area = xy.map(ringArea);
+  if (area.some((a) => !(a > 1e-12))) return null;
+  const depth: number[] = [];
+  const container: number[] = [];
+  for (let i = 0; i < xy.length; i++) {
+    let d = 0;
+    let best = -1;
+    for (let j = 0; j < xy.length; j++) {
+      if (j !== i && ringHolds(xy[i][0], xy[i][1], xy[j])) {
+        d++;
+        if (best < 0 || area[j] < area[best]) best = j;
+      }
+    }
+    depth.push(d);
+    container.push(best);
+  }
+  const faces: number[][] = [];
+  for (let o = 0; o < xy.length; o++) {
+    if (depth[o] % 2 !== 0) continue;
+    const data = [...xy[o]];
+    const holes: number[] = [];
+    for (let h = 0; h < xy.length; h++) {
+      if (depth[h] % 2 === 1 && container[h] === o) {
+        holes.push(data.length / 2);
+        data.push(...xy[h]);
+      }
+    }
+    const idx = earcut(data, holes, 2);
+    for (let t = 0; t < idx.length; t += 3) {
+      const f: number[] = [];
+      for (let k = 0; k < 3; k++) f.push(data[2 * idx[t + k]], data[2 * idx[t + k] + 1], 0);
+      faces.push(f);
+    }
+  }
+  return faces;
+}
+

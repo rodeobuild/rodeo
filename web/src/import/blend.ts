@@ -27,7 +27,7 @@ import { decompress } from "fzstd";
 import { inflate } from "../export/flate.ts";
 import { treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshView } from "./mesh.ts";
 import type { Property, PropertySets } from "./building.ts";
-import { solidFaces } from "./blendBevel.ts";
+import { fillFaces, solidFaces } from "./blendBevel.ts";
 
 const UTF8 = new TextDecoder();
 const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd];
@@ -1216,6 +1216,10 @@ class Reader {
     // a curve that is not 3D (Blender's CU_3D flag clear) has no height: its points' z is taken as zero
     const flat = (this.num(cu, ["flag"]) & CU_3D) === 0;
     let unread = false;
+    // a flat curve's fill (its FRONT or BACK bit): the region inside its closed splines, when every spline is closed
+    const fill = flat && (this.num(cu, ["flag"]) & (CU_FRONT | CU_BACK)) !== 0;
+    const rings: number[][] = [];
+    let allClosed = true;
     for (const nu of this.list(cu, ["nurb"], "Nurb")) {
       const type = this.num(nu, ["type"]);
       const closed = (this.num(nu, ["flagu"]) & CU_NURB_CYCLIC) !== 0;
@@ -1224,12 +1228,30 @@ class Reader {
         unread = true;
         continue;
       }
+      if (closed) rings.push(pts.map((v, i) => (i % 3 === 2 && flat ? 0 : v)));
+      else allClosed = false;
       const placed: number[] = [];
       for (let i = 0; i < pts.length; i += 3) {
         const [x, y, z] = [pts[i], pts[i + 1], flat ? 0 : pts[i + 2]];
         for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
       }
       this.lines.push({ points: placed, closed, ...(hidden ? { tag: HIDDEN_TAG } : {}) });
+    }
+    if (fill && allClosed && rings.length > 0) {
+      const tris = fillFaces(rings);
+      if (tris && tris.length > 0) {
+        const part = this.partOf(this.nameOf(ob), this.surfaceKey(ob, cu), () => null, null);
+        for (const f of tris) {
+          const placed: number[] = [];
+          for (let i = 0; i < f.length; i += 3) {
+            const [x, y, z] = [f[i], f[i + 1], f[i + 2]];
+            for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
+          }
+          part.faces.push(placed);
+        }
+        if (hidden) part.tag = HIDDEN_TAG;
+        out.push({ holder, parts: [part] });
+      } else this.leave("curve or surface");
     }
     if (unread) this.leave("curve or surface");
   }
@@ -1291,11 +1313,10 @@ class Reader {
     for (const nu of this.list(cu, ["nurb"], "Nurb")) {
       const type = this.num(nu, ["type"]);
       const closed = (this.num(nu, ["flagu"]) & CU_NURB_CYCLIC) !== 0;
-      // a Bezier with an aligned handle is not drawn: its round bevel differs from Blender's by up to 2.6e-3 units on the 2.82 sample (measured), the tangent rule not found
-      if (type === CU_BEZIER && this.alignedHandles(nu)) return null;
       const pts = type === CU_BEZIER ? this.bezierPoints(nu, closed) : type === CU_POLY ? this.polyPoints(nu) : type === CU_NURBS ? this.nurbPoints(nu) : null;
       if (!pts || pts.length < 6) return null;
-      const made = solidFaces(pts, { closed, is3D: (flag & CU_3D) !== 0, radius: ext2, resolution, caps, extrude: ext1 });
+      const tangents = type === CU_BEZIER ? this.bezierEndTangents(nu, closed, pts.length / 3) : null;
+      const made = solidFaces(pts, { closed, is3D: (flag & CU_3D) !== 0, radius: ext2, resolution, caps, extrude: ext1, tangents: tangents ?? undefined });
       if (!made) return null;
       for (const f of made) {
         const placed: number[] = [];
@@ -1316,15 +1337,28 @@ class Reader {
     return { holder, parts: [part] };
   }
 
-  /** Whether a Bezier spline has an aligned handle (Blender's HD_ALIGN, 3 in BezTriple.h1 or h2). */
-  private alignedHandles(nu: Ref): boolean {
+  /**
+   * The tangents Blender's bevel takes at a Bezier spline's points (flat x, y, z), where they are not the chords':
+   * an open spline's first and last points take their handles' directions (the right handle of the first point less
+   * the key, the key less the left handle of the last), and the others are NaN (the chords' average, as before). One
+   * entry per point bezierPoints gives (points of them).
+   */
+  private bezierEndTangents(nu: Ref, closed: boolean, points: number): number[] | null {
     const n = this.num(nu, ["pntsu"]);
     const bz = this.ptr(nu, ["bezt"]);
-    for (let i = 0; bz && i < n; i++) {
-      const a = this.arrayAt(bz, "BezTriple", i);
-      if (a && (this.num(a, ["h1"]) === 3 || this.num(a, ["h2"]) === 3)) return true;
+    if (n < 2 || !bz) return null;
+    const out: number[] = new Array(3 * points).fill(NaN);
+    if (closed) return out;
+    const first = this.arrayAt(bz, "BezTriple", 0);
+    const last = this.arrayAt(bz, "BezTriple", n - 1);
+    if (!first || !last) return null;
+    const fv = this.floats(first, ["vec"], 9);
+    const lv = this.floats(last, ["vec"], 9);
+    for (let k = 0; k < 3; k++) {
+      out[k] = fv[6 + k] - fv[3 + k];
+      out[3 * (points - 1) + k] = lv[3 + k] - lv[k];
     }
-    return false;
+    return out;
   }
 
   /**

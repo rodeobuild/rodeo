@@ -146,7 +146,7 @@ export const RELEASES: readonly Release[] = [
 - Export DXF writes Vectorworks linear dimensions as AutoCAD dimensions, which AutoCAD can edit and re-measure, in every version from Release 12 to 2018, and angular, radius and diameter dimensions too.
 - IFC exports with doors and windows pass IFC's own rules in 2x3, 4 and 4.3, as ifcopenshell's validator checks them, and faces in several pieces with holes go out as polygons with voids instead of triangles.
 - Blender NURBS surfaces come in as meshes, as Blender draws them, where before they were left out.
-- Blender curves with a round bevel come in as their tubes and extruded curves as their sheets, and hair curves come in as 3D lines, where before all were left out.
+- Blender curves with a round bevel come in as their tubes, extruded curves as their sheets and filled flat curves as faces with their holes, and hair curves come in as 3D lines, where before all were left out.
 - Every kind of dimension in AutoCAD 2.6 to Release 11 DWG files is drawn (rotated, aligned, angular, diameter and radius), where before only aligned ones were, and their degree and diameter signs show as ° and Ø.
 - AutoCAD 2018 multi-line attributes come in with their tag, prompt and full text.
 - Rhino SubDs and meshes with a spherical texture mapping set on them show their texture laid as Rhino lays it, where before they came in in their material's colour.

@@ -367,7 +367,7 @@ interface Truth {
   /** a hair object's curves, each as its points in world space, in the order the file gives them (checked to 1e-6) */
   hair_curves?: number[][][];
   /** the drawn NURBS surfaces by object name: their quads, their distinct points (world space, Blender's to_mesh) and bounds */
-  surfaces?: Record<string, { faces: number; points: number[][]; bbox: number[][] }>;
+  surfaces?: Record<string, { faces: number; points: number[][]; bbox: number[][]; area?: number }>;
   objects: Record<
     string,
     {
@@ -450,6 +450,12 @@ def curve_shaped(cu):
     return cu.bevel_object is not None or cu.taper_object is not None
 
 
+def fill_2d(cu):
+    # a flat curve's fill (FRONT, BACK or BOTH) with no bevel, extrusion or bevel object, every spline closed: Blender
+    # makes its region as faces, and the reader does the same
+    return cu.dimensions == '2D' and cu.fill_mode in ('FRONT', 'BACK', 'BOTH') and not (cu.bevel_depth > 0 or cu.extrude > 0) and not curve_shaped(cu) and len(cu.splines) > 0 and all(s.use_cyclic_u for s in cu.splines)
+
+
 def solid_drawn(cu):
     # a solid the reader makes: a round bevel (or an extrusion alone, with no caps), on a curve with no bevel object or
     # taper object, and fill mode FULL (2D: NONE) so no front or back fill is in the solid
@@ -460,9 +466,6 @@ def solid_drawn(cu):
     if cu.extrude > 0 and cu.use_fill_caps:
         return False
     if cu.fill_mode not in ('FULL', 'NONE'):
-        return False
-    # a Bezier with an aligned handle is not drawn as a solid: its bevel differs from Blender's (measured up to 2.6 mm)
-    if any(s.type == 'BEZIER' and any(p.handle_left_type == 'ALIGNED' or p.handle_right_type == 'ALIGNED' for p in s.bezier_points) for s in cu.splines):
         return False
     return len(cu.splines) > 0 and all(s.type in ('BEZIER', 'POLY', 'NURBS') for s in cu.splines)
 
@@ -744,6 +747,11 @@ def truth(scene):
                 spline_count[0] += len(cd.splines)
             elif cd.bevel_depth > 0 or cd.extrude > 0:
                 bump("curve or surface")
+            elif fill_2d(cd):
+                # the fill's faces (Blender's to_mesh) and the outline line
+                solids_drawn.append(ob)
+                lines.append(curve_points(ob))
+                spline_count[0] += len(cd.splines)
             else:
                 lines.append(curve_points(ob))
                 spline_count[0] += len(cd.splines)
@@ -878,7 +886,17 @@ def truth(scene):
         me = ev.to_mesh()
         pts = [[float(c) for c in (ev.matrix_world @ v.co)] for v in me.vertices]
         if pts:
-            surfaces[ob.name] = {"faces": len(me.polygons), "points": pts,
+            # a flat fill's area is checked (its faces are planar); a surface's quads may not be, and Blender measures those differently
+            # its area in world space (Blender's polygon.area is in the object's own space, so a scaled fill would differ)
+            def world_area(polys=me.polygons, mesh=me, m=ev.matrix_world):
+                total = 0.0
+                for pg in polys:
+                    vs = [m @ mesh.vertices[i].co for i in pg.vertices]
+                    for k in range(1, len(vs) - 1):
+                        total += 0.5 * (vs[k] - vs[0]).cross(vs[k + 1] - vs[0]).length
+                return total
+            area = {"area": float(world_area())} if ob in solids_drawn and fill_2d(ob.data) else {}
+            surfaces[ob.name] = {"faces": len(me.polygons), "points": pts, **area,
                                  "bbox": [[min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]]}
         elif ob in surfs_drawn:
             # Blender evaluates a surface with Bezier knots and no endpoint in some direction to no points at all
@@ -1493,6 +1511,22 @@ curve_ob("FillFront", '3D', pts=ZIG, fill_mode='FRONT', bevel_depth=0.1, loc=(6,
 curve_ob("FillBack", '3D', pts=ZIG, fill_mode='BACK', bevel_depth=0.1, loc=(12, 18, 0))
 curve_ob("Fill2D", '2D', pts=FLAT, fill_mode='BOTH', bevel_depth=0.1, loc=(18, 0, 0))
 curve_ob("Filled2D", '2D', pts=FLAT, cyclic=True, fill_mode='BOTH', loc=(18, 6, 0))
+curve_ob("FillFront", '2D', pts=FLAT, cyclic=True, fill_mode='FRONT', loc=(30, 0, 0))
+curve_ob("FillNone", '2D', pts=FLAT, cyclic=True, fill_mode='NONE', loc=(30, 6, 0))
+# a filled 2D curve with a hole: two closed splines, the inner one inside the outer, filled as a region with a hole
+hole = bpy.data.curves.new("FillHole", 'CURVE')
+hole.dimensions = '2D'
+hole.resolution_u = 6
+hole.fill_mode = 'BOTH'
+for hpts in ([(0, 0), (4, 0), (4, 3), (0, 3)], [(1, 1), (3, 1), (3, 2), (1, 2)]):
+    hsp = hole.splines.new('POLY')
+    hsp.points.add(len(hpts) - 1)
+    for hp, hco in zip(hsp.points, hpts):
+        hp.co = (hco[0], hco[1], 0, 1)
+    hsp.use_cyclic_u = True
+hob = bpy.data.objects.new("FillHole", hole)
+scene.collection.objects.link(hob)
+hob.location = (24, 6, 0)
 bshape = curve_ob("BevelShape", '3D', pts=[(0, 0, 0), (0.05, 0, 0), (0.05, 0.05, 0)], cyclic=True, loc=(24, 0, 0))
 curve_ob("BevelObj", '3D', pts=ZIG, bevel_object=bshape, loc=(18, 12, 0))
 tshape = curve_ob("TaperShape", '3D', pts=[(0, 0, 0), (1, 0, 0)], loc=(24, 6, 0))
@@ -1746,7 +1780,15 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
     // as distinct positions, one to one within 1e-5
     const want = distinctPoints(s.points, 1e-5);
     const same = got.length === want.length && samePoints(got, want, 1e-5);
-    check(faces === s.faces && same, `${label}: surface ${name} is ${faces} quads of ${got.length} points, Blender's to_mesh ${s.faces} and ${want.length}${same ? ", every point within 1e-5" : ", points differ"}`);
+    // the area of the faces (fan-split quads, flat faces give Blender's polygon areas), when Blender's truth has one
+    let area = 0;
+    for (const p of mine) for (const f of p.faces) for (let i = 1; i + 1 < f.length / 3; i++) {
+      const a = [f[3 * i] - f[0], f[3 * i + 1] - f[1], f[3 * i + 2] - f[2]];
+      const b = [f[3 * i + 3] - f[0], f[3 * i + 4] - f[1], f[3 * i + 5] - f[2]];
+      area += 0.5 * Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]);
+    }
+    const areaOk = s.area === undefined || Math.abs(area - s.area) <= 1e-5 * (1 + s.area);
+    check(faces === s.faces && same && areaOk, `${label}: surface ${name} is ${faces} faces of ${got.length} points, Blender's to_mesh ${s.faces} and ${want.length}${same ? ", every point within 1e-5" : ", points differ"}${areaOk ? "" : `, area ${area} against ${s.area}`}${s.area === undefined ? "" : `, area ${area.toFixed(6)}`}`);
   }
   for (const [name, o] of Object.entries(t.objects)) {
     const mine = parts.filter((p) => p.name === name);
