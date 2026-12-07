@@ -262,6 +262,11 @@ function stories(database: string, list: readonly (readonly [string, number, num
     o.f64(1, 6, 0).u16(2).u16(1).zeros(100).u16(2).u32(body.length).add(body);
   });
   const solidLine = attribute("VBAttr::LineType", 2, "Line", 0, (o) => o.f64(1, 0, 0).u16(1).u16(2).zeros(100).u16(0).u32(0));
+  // a symbol line type: a run, a straight piece, a circle and an arc, then the 0xff padding Archicad leaves
+  const symbolBody = new Out().u32(7).u16(3).u16(2).f64(0, 4).u32(8).u16(9).u16(4).f64(1, -1, 1, 1).u32(9).u16(11).u16(3).f64(2, 0, 0.5).u32(10).u16(12).u16(5).f64(3, 0, 0.5, 0, Math.PI);
+  const symbolLine = attribute("VBAttr::LineType", 3, "Symbol", 0, (o) => {
+    o.f64(1, 4, 1).u16(3).u16(1).zeros(100).u16(4).u32(symbolBody.length + 40).add(symbolBody).u8(...new Array(40).fill(0xff));
+  });
   const zone = attribute("VBAttr::RoomCat", 3, "Zone Kind", 0, (o) => o.text("ZK").text("Stamp.gsm").text("Made Stamp").rgb(9, 99, 199).zeros(10));
   const moduleLayer = attribute("VBAttr::Layer", 1, "Module Layer", 0, (o) => o.u32(0));
 
@@ -276,7 +281,7 @@ function stories(database: string, list: readonly (readonly [string, number, num
     ["CWA2", [composite], null],
     ["PROF", [profile], null],
     ["FIL3", [vectorial, solid, empty, image, symbolFill], null],
-    ["LIN2", [dashed, solidLine], null],
+    ["LIN2", [dashed, solidLine, symbolLine], null],
     ["RMC2", [zone], null],
   ];
   const list: [string, ArchicadObject][] = [
@@ -304,6 +309,7 @@ function stories(database: string, list: readonly (readonly [string, number, num
     ["VBAttr::Fill", symbolFill],
     ["VBAttr::LineType", dashed],
     ["VBAttr::LineType", solidLine],
+    ["VBAttr::LineType", symbolLine],
     ["VBAttr::RoomCat", zone],
     ...stories(db, [
       ["Basement", -1, -3],
@@ -368,7 +374,16 @@ function stories(database: string, list: readonly (readonly [string, number, num
   const [dl, sl] = a.lineTypes;
   check(dl.kind === "dashed" && !dl.scaled && near(dl.period, 6) && dl.segments.length === 3, "dashed line type");
   check(dl.segments.map((x) => `${x.start}+${x.length}`).join() === "0+2,3+1,5.5+0", "dashes and dots in order");
-  check(sl.kind === "solid" && sl.scaled && sl.segments.length === 0, "solid line type");
+  check(sl.kind === "solid" && sl.scaled && sl.segments.length === 0 && sl.symbol === null, "solid line type");
+  const sn = a.lineTypes[2];
+  const sym = sn.symbol;
+  check(sn.kind === "symbol" && !sn.scaled && near(sn.period, 4) && sn.segments.length === 0 && sym !== null, "symbol line type");
+  check(!!sym && sym.unread === 0 && sym.items.map((x) => x.kind).join() === "run,segment,circle,arc", "symbol line items in order, none unread");
+  const [run, seg, circle, arc] = sym?.items ?? [];
+  check(run?.kind === "run" && near(run.start, 0) && near(run.length, 4), "symbol run");
+  check(seg?.kind === "segment" && near(seg.from.x, 1) && near(seg.from.y, -1) && near(seg.to.y, 1), "symbol segment");
+  check(circle?.kind === "circle" && near(circle.centre.x, 2) && near(circle.radius, 0.5), "symbol circle");
+  check(arc?.kind === "arc" && near(arc.to, Math.PI) && near(arc.radius, 0.5), "symbol arc");
   const z = a.zoneCategories[0];
   check(z.code === "ZK" && z.stamp === "Made Stamp" && z.color.b === 199, "zone category");
   check(a.modules.length === 1 && a.modules[0].layers.length === 1 && a.modules[0].layers[0].name === "Module Layer" && a.modules[0].stories.length === 1 && near(a.modules[0].stories[0].height, 2.75), "module database: its own layers and stories");
@@ -455,6 +470,7 @@ function plausibility(d: ArchicadDatabaseAttributes, bad: Map<string, number>, r
     // a solid line's period is huge (2e12)
     fail("line types: finite", fin(l.defineScale, l.height) && Number.isFinite(l.period) && l.period >= 0);
     if (l.kind === "dashed") fail("line types: dashed have segments within the period", l.segments.length > 0 && l.segments.every((s) => fin(s.start, s.length) && s.length >= 0));
+    if (l.symbol) fail("line types: symbol items are finite", l.symbol.items.every((x) => fin(...(x.kind === "run" ? [x.start, x.length] : x.kind === "segment" ? [x.from.x, x.from.y, x.to.x, x.to.y] : x.kind === "circle" ? [x.centre.x, x.centre.y, x.radius] : [x.centre.x, x.centre.y, x.radius, x.from, x.to]))));
   }
   for (const z of d.zoneCategories) fail("zone categories: colour 0..255", [z.color.r, z.color.g, z.color.b].every((v) => v >= 0 && v <= 255));
 }
@@ -491,6 +507,12 @@ if (folder) {
     console.log(`file ${i + 1}: ${line.join(", ")}`);
     check(Object.keys(a.problems).length === 0, `file ${i + 1}: every object of the attribute classes decodes`);
     const databases = [a, ...a.modules];
+    // symbol line types: the items each one repeats, counted by item kind (the rest are unread)
+    const symbols = databases.flatMap((d) => d.lineTypes).filter((t) => t.symbol);
+    const items = new Map<string, number>();
+    for (const t of symbols) for (const x of t.symbol!.items) items.set(x.kind, (items.get(x.kind) ?? 0) + 1);
+    const unread = symbols.reduce((n, t) => n + t.symbol!.unread, 0);
+    console.log(`  symbol line types ${symbols.length}: ${[...items].map(([k, v]) => `${k} ${v}`).join(", ")}; groups not read ${unread}`);
     // every attribute object is in exactly one database (layer combination snapshots in none)
     for (const [kind, name] of KINDS) {
       const listed = databases.reduce((t, d) => t + (d[kind] as readonly unknown[]).length, 0);

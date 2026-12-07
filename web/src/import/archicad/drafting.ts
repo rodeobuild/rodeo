@@ -42,7 +42,8 @@
 // - Word (text): c+2 u32 length to the location block, c+6 angle, c+0x23 the text (\r between
 //   paragraphs), then the paragraphs (01 01, u32 length, then: u32 from, u32 count, i32
 //   justification as the old Mac text engine had it (0 left, 1 centre, -1 right, 20 full), 24 zero
-//   bytes, f64, u32 lines and their ends, u32 runs; a run is 01 00, u32 from, u32 count, 01 00 and
+//   bytes, an f64 line spacing (-1 in most paragraphs, -1.27 and -14/11 in others; the meaning is not
+//   checked), u32 lines and their ends, u32 runs; a run is 01 00, u32 from, u32 count, 01 00 and
 //   u32 style bits, 01 00 and a u32, three strings (the first the font), u32 0, 01 00 and a u32
 //   list, f64 size in paper millimetres, u32 pen). Then the location: x, y, width, height.
 // - Dim: c+1 a point on the dimension line, c+0x11 its direction; its DimElems in order through a
@@ -54,8 +55,11 @@
 // - Camera (seen in 29 only): its name at D+37, then eye x, y, z, target x, y, z, and the view
 //   cone in degrees 81 bytes after the name.
 // - Hotspot: c x, y, z, c+0x18 pen (u32). Group: its members as a multi-link, its parent group.
-// Not decoded: text anchors, styles and line spacing; Note (dimension and area text) contents;
-// label geometry; zone categories and stamps; hotlinked modules' transforms.
+// A text's record also holds two f64 that are 1 in every sample (its scale), its angle, and a 48-byte
+// block after its location (see the ledger, pln.md, for the bytes that vary): the nine-point anchor is
+// not found in them. Not decoded: text anchors; the bold, italic and underline bits (the samples' style
+// words are 0 or 0x2000 only); Note (dimension and area text) contents; label geometry; zone
+// categories and stamps; hotlinked modules' transforms.
 
 import { OBJECT_DATA, chainLayout, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
 
@@ -166,6 +170,8 @@ export interface TextParagraph {
   readonly from: number;
   readonly count: number;
   readonly justify: Justify;
+  /** the paragraph's f64 line spacing as the file keeps it (-1 in most texts) */
+  readonly spacing: number;
 }
 export interface TextRun {
   readonly from: number;
@@ -797,6 +803,9 @@ function paragraph(d: Uint8Array, w: View, p: number, end: number, runs: TextRun
   const from = u32(d, p);
   const count = u32(d, p + 4);
   const justify = JUSTIFY.get(i32(d, p + 8)) ?? "left";
+  // its meaning is not checked, so an odd value is kept as -1 rather than losing the text
+  const raw = w.f(p + 36);
+  const spacing = Number.isFinite(raw) ? raw : -1;
   let q = p + 44;
   const nLines = u32(d, q);
   need(nLines < 1 << 16);
@@ -829,5 +838,5 @@ function paragraph(d: Uint8Array, w: View, p: number, end: number, runs: TextRun
     runs.push({ from: runFrom, count: runCount, font, size, pen: u32(d, q + 8), style });
     q += 12;
   }
-  return { from, count, justify };
+  return { from, count, justify, spacing };
 }

@@ -386,6 +386,26 @@ export interface ArchicadLineType extends ArchicadAttribute {
   readonly height: number;
   /** a dashed line's dashes and dots within one period, in order */
   readonly segments: readonly ArchicadLineSegment[];
+  /** a symbol line type's symbol and its line runs (null for solid and dashed types) */
+  readonly symbol: ArchicadSymbol | null;
+}
+
+/** One item of a symbol line type, placed in its period: the symbol is drawn at each period's start. */
+export type ArchicadSymbolItem =
+  /** a run of the line: start and length within the period (a zero length is a dot) */
+  | { readonly kind: "run"; readonly start: number; readonly length: number }
+  /** a straight piece of the symbol: its two ends, in the symbol's own frame */
+  | { readonly kind: "segment"; readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number } }
+  /** a circle of the symbol: its centre and radius */
+  | { readonly kind: "circle"; readonly centre: { readonly x: number; readonly y: number }; readonly radius: number }
+  /** an arc of the symbol: its centre, radius, and start and end angles in radians */
+  | { readonly kind: "arc"; readonly centre: { readonly x: number; readonly y: number }; readonly radius: number; readonly from: number; readonly to: number };
+
+export interface ArchicadSymbol {
+  /** the items in the order the file keeps them */
+  readonly items: readonly ArchicadSymbolItem[];
+  /** groups of an item kind not decoded (kinds 1, 2, 4, 6, 7, 8 and above; see the ledger) */
+  readonly unread: number;
 }
 
 export interface ArchicadZoneCategory extends ArchicadAttribute {
@@ -842,6 +862,7 @@ function lineType(o: ArchicadObject): ArchicadLineType {
   const end = r.p + length;
   if (end > d.length) throw new Error("line items run past the object");
   const segments: ArchicadLineSegment[] = [];
+  let symbol: ArchicadSymbol | null = null;
   if (kind === "dashed") {
     for (let g = 0; g < groups; g++) {
       r.skip(4);
@@ -856,7 +877,47 @@ function lineType(o: ArchicadObject): ArchicadLineType {
     if (r.p !== end) throw new Error("dash items don't fill their length");
     segments.sort((a, b) => a.start - b.start);
   }
-  return { guid: o.guid, index: h.index, name: h.name, kind, scaled, defineScale, period, height, segments };
+  if (kind === "symbol") {
+    // the symbol's items are newer reading than the line type itself: one that doesn't walk keeps the line type, with no symbol
+    try {
+      symbol = symbolItems(r, groups, end);
+    } catch {
+      symbol = null;
+    }
+  }
+  return { guid: o.guid, index: h.index, name: h.name, kind, scaled, defineScale, period, height, segments, symbol };
+}
+
+/**
+ * A symbol line type's groups: each is a u32 (its own id), a u16 item kind, a u16 count and that many f64
+ * values. Kind 3 holds the line's runs (start and length pairs), 9 straight pieces (two ends, four values),
+ * 11 circles (centre and radius, three values each) and 12 arcs (centre, radius, start and end angles, five). Checked on
+ * Graphisoft's sample "gino16_ac25" (28 symbol line types): the groups of the read kinds are walked to
+ * their ends, and what follows them up to the declared length is 0xff padding or a further table (UTF-16
+ * text in one line type, which isn't read). Other kinds are counted, not read.
+ */
+function symbolItems(r: Reader, groups: number, end: number): ArchicadSymbol {
+  const items: ArchicadSymbolItem[] = [];
+  let unread = 0;
+  for (let g = 0; g < groups; g++) {
+    r.skip(4);
+    const kind = r.u16();
+    const n = r.u16();
+    const v: number[] = [];
+    for (let i = 0; i < n; i++) v.push(r.f64());
+    if (kind === 3 && n % 2 === 0) {
+      for (let i = 0; i < n; i += 2) items.push({ kind: "run", start: v[i], length: v[i + 1] });
+    } else if (kind === 9 && n % 4 === 0) {
+      for (let i = 0; i < n; i += 4) items.push({ kind: "segment", from: { x: v[i], y: v[i + 1] }, to: { x: v[i + 2], y: v[i + 3] } });
+    } else if (kind === 11 && n % 3 === 0) {
+      for (let i = 0; i < n; i += 3) items.push({ kind: "circle", centre: { x: v[i], y: v[i + 1] }, radius: v[i + 2] });
+    } else if (kind === 12 && n % 5 === 0) {
+      for (let i = 0; i < n; i += 5) items.push({ kind: "arc", centre: { x: v[i], y: v[i + 1] }, radius: v[i + 2], from: v[i + 3], to: v[i + 4] });
+    } else unread++;
+  }
+  // what follows the groups up to the length is 0xff padding or another table (a symbol's name, say), not read
+  if (r.p > end) throw new Error("symbol line items run past their length");
+  return { items, unread };
 }
 
 function zoneCategory(o: ArchicadObject): ArchicadZoneCategory {

@@ -301,6 +301,7 @@ check(!!fill && fill.fill === 3 && fill.pen === 12 && fill.backgroundPen === -1 
 const text = r.texts[0];
 check(!!text && text.content === content && text.paragraphs[0]?.justify === "center" && text.runs[0]?.font === "Font" && near(text.runs[0].size, 2.5) && text.runs[0].pen === 14 && text.runs[0].style === 0x10, "a text's content, paragraph and run");
 check(!!text && near(text.point.x, 5) && near(text.width, 3) && near(text.height, 1.5) && near(text.angle, Math.PI / 6), "a text's place, size and angle");
+check(!!text && text.paragraphs[0]?.spacing === -1 && text.paragraphs.length === 1, "a text's paragraph line spacing (f64 after its 24 zero bytes)");
 const d = r.dimensions[0];
 check(!!d && d.points.length === 2 && d.points[0].guid === elemB && d.points[0].element === line25 && near(d.points[1].point.x, 1) && near(d.points[0].onLine?.x ?? 0, 4) && near(d.linePoint.y, 3) && near(d.direction.x, 1), "a dimension's points in order, projected onto its line");
 const lv = r.levelDimensions[0];
@@ -389,6 +390,16 @@ if (folder) {
     const sizes = r.texts.filter((x) => x.runs.every((run) => run.size > 0 && run.size < 1000 && run.font.length > 0)).length;
     console.log(`  texts: ${runsCover}/${r.texts.length} with runs covering the text, ${sizes}/${r.texts.length} with sane sizes and fonts`);
     check(sizes === r.texts.length, `file ${i + 1}: text sizes and fonts are sane`);
+    // the text records: justification, line spacing and run styles by value, the labels and the area texts
+    const tally = (xs: readonly string[]): string => {
+      const m = new Map<string, number>();
+      for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1);
+      return [...m].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(", ");
+    };
+    const paras = r.texts.flatMap((x) => x.paragraphs);
+    console.log(`  text records: ${r.texts.length} read; paragraphs ${paras.length}: justify ${tally(paras.map((p) => p.justify))}; spacing ${tally(paras.map((p) => p.spacing.toFixed(4)))}; run styles ${tally(r.texts.flatMap((x) => x.runs.map((run) => String(run.style))))}`);
+    console.log(`  notes: ${r.fills.filter((f) => f.areaText).length} fills with an area text; labels ${r.labels.length} (${r.labels.filter((l) => l.text && l.element).length} with a text and an element); anchors not decoded`);
+    check(paras.every((p) => Number.isFinite(p.spacing)), `file ${i + 1}: paragraph line spacing is finite`);
     check(runsCover === r.texts.length, `file ${i + 1}: text runs cover the paragraphs`);
 
     let onLine = 0;
