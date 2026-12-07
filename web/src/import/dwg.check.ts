@@ -2101,6 +2101,36 @@ for (const v of [1012, 1014, 1015, 1018, 1021]) {
   }
 }
 
+// ---- DWG_SAMPLES: R13 and R14 headers end on their data ----
+// The header's data ends (its RL size from the sentinel) on a byte, so the walk must stop in its last
+// byte: what is left is padding. The four BS that end the list are in R14 (each R14 sample) and not in
+// R13: AutoCAD R13 blocks from a public library (lendres/CAD-Support-Files, MIT, AC1012/lendres-*.dwg)
+// end on their data without them. LibreDWG's example_r13.dwg holds 84 bits more: four BS of 0xFFFF and
+// 12 bits (dwg.md, Open questions), so it is left out here.
+{
+  const root = process.env.DWG_SAMPLES;
+  if (root) {
+    const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      return statSync(p).isDirectory() ? walk(p) : /\.dwg$/i.test(n) ? [p] : [];
+    });
+    const ends: string[] = [];
+    let r13 = 0;
+    let r14 = 0;
+    for (const path of walk(root)) {
+      const code = String.fromCharCode(...readFileSync(path).subarray(0, 6));
+      if ((code !== "AC1012" && code !== "AC1014") || basename(path) === "example_r13.dwg") continue;
+      const h = dwgHeaderOf(new Uint8Array(readFileSync(path)));
+      const s = h.section;
+      const dataEnd = (20 + (s[16] | (s[17] << 8) | (s[18] << 16) | (s[19] << 24))) * 8;
+      if (code === "AC1012") r13++;
+      else r14++;
+      if (dataEnd - h.endBit < 0 || dataEnd - h.endBit > 7) ends.push(`${basename(path)} ${dataEnd - h.endBit}`);
+    }
+    check(r13 > 0 && r14 > 0 && ends.length === 0, `DWG_SAMPLES: ${r13} R13 and ${r14} R14 headers each end in their data's last byte${ends.length ? ` (bits left: ${ends.join(", ")})` : ""}`);
+  }
+}
+
 const samples = process.env.DWG_SAMPLES;
 if (samples) {
   /** Pairs whose DWG and DXF are not one save of one drawing, so they differ for reasons of their own. */
