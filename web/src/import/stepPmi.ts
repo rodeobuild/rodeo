@@ -15,7 +15,7 @@ import { linesOf, subsOf, surfaceTriangles, tessContext, TESSELLATED_SURFACE, va
 import { productNameOfDefinition } from "./stepAssembly.ts";
 
 /** The entities that are a graphical PMI annotation: each draws polylines through its item. */
-const OCCURRENCES = new Set(["TESSELLATED_ANNOTATION_OCCURRENCE", "ANNOTATION_OCCURRENCE", "ANNOTATION_CURVE_OCCURRENCE", "ANNOTATION_FILL_AREA_OCCURRENCE"]);
+export const OCCURRENCES: ReadonlySet<string> = new Set(["TESSELLATED_ANNOTATION_OCCURRENCE", "ANNOTATION_OCCURRENCE", "ANNOTATION_CURVE_OCCURRENCE", "ANNOTATION_FILL_AREA_OCCURRENCE"]);
 
 /** The sets an annotation's surfaces and lines are held in, between the occurrence and the surface set itself. */
 const HOLDERS = new Set(["TESSELLATED_GEOMETRIC_SET", "GEOMETRIC_SET", "GEOMETRIC_CURVE_SET"]);
@@ -37,7 +37,12 @@ export interface PmiSurface {
   readonly tag: string;
   readonly name: string;
   readonly triangles: number[][];
+  /** the entity number of the annotation occurrence it is drawn for (the file's own, the same in every batch) */
+  readonly occurrence: number;
 }
+
+/** A polyline of an annotation, with the entity number of the annotation occurrence it is drawn for. */
+export type PmiLine = MeshLine & { readonly occurrence: number };
 
 /** Millimetres per SI unit prefix, as the AP242 SI_UNIT names it ($ is no prefix: a metre). */
 const MM_PER_PREFIX: Record<string, number> = { $: 1000, ".MILLI.": 1, ".CENTI.": 10, ".DECI.": 100, ".KILO.": 1e6, ".MICRO.": 0.001, ".NANO.": 1e-6 };
@@ -70,15 +75,15 @@ function annotationPlanesOf(ents: StepLayers["ents"]): Map<number, string> {
  * The graphical PMI of a file: each annotation's polylines in millimetres, in the file's frame, tagged with the name of the
  * ANNOTATION_PLANE it is drawn on (the planes' callouts are followed to the annotation), else "PMI".
  */
-export function graphicalPmiOf(layers: StepLayers, ctxSkipped: Record<string, number>): MeshLine[] {
+export function graphicalPmiOf(layers: StepLayers, ctxSkipped: Record<string, number>): PmiLine[] {
   const { ents } = layers;
   const ctx = tessContext(ents, layers.mmPerUnit ?? 1);
   const planeOf = annotationPlanesOf(ents);
-  const lines: MeshLine[] = [];
+  const lines: PmiLine[] = [];
   for (const [id, e] of ents) {
     if (!OCCURRENCES.has(e.type)) continue;
     const tag = planeOf.get(id) ?? PMI_TAG;
-    for (const points of linesOf(ctx, id)) lines.push({ points, closed: false, tag });
+    for (const points of linesOf(ctx, id)) lines.push({ points, closed: false, tag, occurrence: id });
   }
   for (const [k, n] of Object.entries(ctx.skipped)) ctxSkipped[k] = (ctxSkipped[k] ?? 0) + n;
   return lines;
@@ -107,7 +112,7 @@ export function graphicalPmiSurfacesOf(layers: StepLayers, ctxSkipped: Record<st
         if (seen.has(x)) return;
         seen.add(x);
         const triangles = surfaceTriangles(ctx, x) ?? [];
-        if (triangles.length > 0) out.push({ tag, name, triangles });
+        if (triangles.length > 0) out.push({ tag, name, triangles, occurrence: id });
         return;
       }
       // a holder may be a complex instance (a REPOSITIONED_TESSELLATED_ITEM with its TESSELLATED_GEOMETRIC_SET): its holders are followed

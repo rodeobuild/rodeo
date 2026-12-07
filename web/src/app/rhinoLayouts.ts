@@ -270,7 +270,7 @@ export function placeNamedViews(named: readonly MeshView[]): number {
   let n = 0;
   for (const v of named) {
     if (!v.name || have.has(v.name)) continue;
-    sv.addCamera(v.name, cameraOf(v));
+    sv.addCamera(v.name, cameraOf(v), v.classes);
     have.add(v.name);
     n++;
   }

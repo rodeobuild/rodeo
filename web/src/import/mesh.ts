@@ -150,6 +150,8 @@ export interface MeshView {
   readonly frustum: { readonly left: number; readonly right: number; readonly bottom: number; readonly top: number; readonly near: number };
   /** the point it looks at, when the file gives one */
   readonly target: readonly [number, number, number] | null;
+  /** classes the view shows and hides when it is opened, by name (a STEP saved view shows only its own PMI); the others are left as they are */
+  readonly classes?: Readonly<Record<string, "visible" | "hidden">>;
 }
 
 /** A layout: a page of paper with its own 2D objects and its details (views of the model), in millimetres. */

@@ -10,6 +10,7 @@
 
 import type { MeshView } from "./mesh.ts";
 import { refsOf, stringsOf, type Statement, type StepLayers } from "./stepLayers.ts";
+import { OCCURRENCES } from "./stepPmi.ts";
 import { subsOf, valuesOf, type Value } from "./stepTessellated.ts";
 
 type V3 = [number, number, number];
@@ -118,6 +119,9 @@ function cameraOf(ents: StepLayers["ents"], id: number, mm: number): { name: str
   };
 }
 
+/** A saved view with the draughting model it shows (its entity number and name), when it names one. */
+export type StepView = MeshView & { readonly draughtingModel?: number; readonly modelName?: string };
+
 /**
  * The file's saved views, in millimetres, z up, each named as the practice says to read a saved view's name (section 9.4.2):
  * the MODEL_GEOMETRIC_VIEW's name, or when that is empty the camera's; names that repeat take their draughting model's name
@@ -126,10 +130,10 @@ function cameraOf(ents: StepLayers["ents"], id: number, mm: number): { name: str
  * in the frame the file's own geometry is in (the draughting model's context); a camera of a part placed in an assembly is not
  * moved by the part's placement.
  */
-export function savedViewsOf(layers: StepLayers, skipped: Record<string, number> = {}): MeshView[] {
+export function savedViewsOf(layers: StepLayers, skipped: Record<string, number> = {}): StepView[] {
   const { ents } = layers;
   const mm = layers.mmPerUnit ?? 1;
-  const found: { name: string; model: string; view: Omit<MeshView, "name"> }[] = [];
+  const found: { name: string; model: string; id: number | undefined; view: Omit<MeshView, "name"> }[] = [];
   const taken = new Set<string>();
   const add = (camera: number, model: number | undefined, given: string): void => {
     const key = `${camera}/${model ?? ""}`;
@@ -141,7 +145,7 @@ export function savedViewsOf(layers: StepLayers, skipped: Record<string, number>
       return;
     }
     const dm = model === undefined ? undefined : draughtingModelOf(ents.get(model));
-    found.push({ name: given || cam.name, model: dm ? (stringsOf(dm.args)[0] ?? "").trim() : "", view: cam.view });
+    found.push({ name: given || cam.name, model: dm ? (stringsOf(dm.args)[0] ?? "").trim() : "", id: dm ? model : undefined, view: cam.view });
   };
   // MODEL_GEOMETRIC_VIEW (and DEFAULT_MODEL_GEOMETRIC_VIEW, a complex instance with a shape aspect): name, description, item, representation
   for (const e of ents.values()) {
@@ -174,6 +178,99 @@ export function savedViewsOf(layers: StepLayers, skipped: Record<string, number>
     let unique = name;
     for (let n = 0; used.has(unique); n++) unique = `${name}_${String.fromCharCode(65 + (n % 26))}${n >= 26 ? Math.floor(n / 26) : ""}`;
     used.add(unique);
-    return { name: unique, ...f.view };
+    return { name: unique, ...f.view, ...(f.id !== undefined ? { draughtingModel: f.id, modelName: f.model } : {}) };
   });
+}
+
+/** A draughting callout (DRAUGHTING_CALLOUT or one of its subtypes, the dimensions among them) or an annotation plane. */
+const HOLDS_ANNOTATIONS = /^(ANNOTATION_PLANE|[A-Z_]*CALLOUT|(ANGULAR|CURVE|DIAMETER|LINEAR|ORDINATE|RADIUS)_DIMENSION|LEADER_DIRECTED_DIMENSION)$/;
+
+/**
+ * The draughting models of `models` each annotation occurrence is shown in, by the occurrence's entity number. A saved view's
+ * draughting model lists among its items the annotation planes and draughting callouts the view shows (CAx-IF PMI RP 4.1,
+ * section 9.4.2), a plane lists its callouts or occurrences, and a callout its occurrences; only those are followed, so the
+ * model's other items (its camera, the part's shape through a MAPPED_ITEM) reach nothing.
+ */
+export function shownInOf(layers: StepLayers, models: Iterable<number>): Map<number, Set<number>> {
+  const { ents } = layers;
+  const out = new Map<number, Set<number>>();
+  for (const m of models) {
+    const dm = draughtingModelOf(ents.get(m));
+    if (!dm) continue;
+    const seen = new Set<number>();
+    const visit = (id: number, depth: number): void => {
+      if (depth > 4 || seen.has(id)) return;
+      seen.add(id);
+      const e = ents.get(id);
+      if (!e) return;
+      if (OCCURRENCES.has(e.type)) {
+        let at = out.get(id);
+        if (!at) out.set(id, (at = new Set()));
+        at.add(m);
+        return;
+      }
+      if (!partsOf(e).some((p) => HOLDS_ANNOTATIONS.test(p.type))) return;
+      for (const r of refsOf(e.args)) visit(r, depth + 1);
+    };
+    for (const item of refsOf(dm.args)) visit(item, 0);
+  }
+  return out;
+}
+
+/** The class of the annotations no saved view shows, in a file whose views show some. */
+export const PMI_IN_NO_VIEW = "PMI-Not in a view";
+
+/**
+ * Puts each annotation occurrence on a class by the saved views that show it, and gives each view the classes it shows and
+ * hides, so that opening a view shows only its own PMI, as the practice has a saved view show its draughting model's
+ * annotations and no others. An occurrence shown by the views of one draughting model goes on "PMI-" and that model's name
+ * ("PMI-MBD_A"); one shown by several, on their names joined ("PMI-MBD_A+MBD_B", the first two and a count past three);
+ * one no view shows, on "PMI-Not in a view". The class "PMI" (the PMI group's own) is shown by every view. When no view's
+ * model lists any annotation (the views are cameras only), the classes are not made: the PMI stays on "PMI", and the
+ * views leave the classes as they are.
+ */
+export function pmiClassesOf(views: readonly StepView[], shownIn: ReadonlyMap<number, ReadonlySet<number>>, occurrences: Iterable<number>): { classOf: Map<number, string>; views: MeshView[] } {
+  const plain = (v: StepView): MeshView => {
+    const { draughtingModel: _model, modelName: _name, ...view } = v;
+    return view;
+  };
+  const viewModels = new Set(views.flatMap((v) => (v.draughtingModel !== undefined ? [v.draughtingModel] : [])));
+  const signatureOf = (o: number): number[] => [...(shownIn.get(o) ?? [])].filter((m) => viewModels.has(m)).sort((a, b) => a - b);
+  const all = [...new Set(occurrences)];
+  if (!all.some((o) => signatureOf(o).length > 0)) return { classOf: new Map(), views: views.map(plain) };
+  // a model's name: its own, else the first view's that shows it, else its entity number
+  const nameOf = new Map<number, string>();
+  for (const v of views) if (v.draughtingModel !== undefined && !nameOf.has(v.draughtingModel)) nameOf.set(v.draughtingModel, v.modelName || v.name || `#${v.draughtingModel}`);
+  const classOfSignature = new Map<string, string>();
+  const taken = new Set<string>(["PMI", PMI_IN_NO_VIEW]);
+  const classOf = new Map<number, string>();
+  for (const o of all) {
+    const sig = signatureOf(o);
+    const key = sig.join(",");
+    let cls = classOfSignature.get(key);
+    if (cls === undefined) {
+      if (sig.length === 0) cls = PMI_IN_NO_VIEW;
+      else {
+        const names = [...new Set(sig.map((m) => nameOf.get(m) ?? `#${m}`))];
+        const base = `PMI-${names.length <= 3 ? names.join("+") : `${names.slice(0, 2).join("+")}+${names.length - 2} more`}`;
+        cls = base;
+        for (let n = 2; taken.has(cls); n++) cls = `${base} ${n}`;
+        taken.add(cls);
+      }
+      classOfSignature.set(key, cls);
+    }
+    classOf.set(o, cls);
+  }
+  const shows = new Map<string, number[]>();
+  for (const [key, cls] of classOfSignature) shows.set(cls, key === "" ? [] : key.split(",").map(Number));
+  return {
+    classOf,
+    views: views.map((v) => {
+      const view = plain(v);
+      if (v.draughtingModel === undefined) return view;
+      const classes: Record<string, "visible" | "hidden"> = { PMI: "visible" };
+      for (const [cls, models] of shows) classes[cls] = models.includes(v.draughtingModel) ? "visible" : "hidden";
+      return { ...view, classes };
+    }),
+  };
 }

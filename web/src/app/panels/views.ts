@@ -190,8 +190,11 @@ export interface SavedViews {
   pages(): { name: string; view: PdfView }[];
   /** the views saved in the 3D view in perspective, with their cameras, in their order */
   cameras(): ViewCamera[];
-  /** adds a view that opens in 3D through `camera` (a named view read from a file), at the end */
-  addCamera(name: string, camera: SavedCamera): void;
+  /**
+   * adds a view that opens in 3D through `camera` (a named view read from a file), at the end; with `classes` (by name) it
+   * also shows and hides those classes when opened, and leaves the others and the layers as they are
+   */
+  addCamera(name: string, camera: SavedCamera, classes?: Readonly<Record<string, Visibility>>): void;
   /** calls `fn` whenever the list changes (a view saved, renamed, deleted, or another drawing's list loaded); returns what stops it */
   onChange(fn: () => void): () => void;
 }
@@ -450,9 +453,11 @@ export function mountViews(root: HTMLElement, view: View): SavedViews {
         const across = (2 * Math.atan(Math.tan((c.fov * Math.PI) / 360) * c.aspect) * 180) / Math.PI;
         return [{ name: v.name, eye: c.position, target: c.target, angle: across }];
       }),
-    addCamera: (name, cam) => {
+    addCamera: (name, cam, classes) => {
       if (!store.session) return;
-      views.push({ ...capture(name), camera: cam });
+      const index = new Map((store.session.doc.classes() ?? []).map((c) => [c.name, c.index]));
+      const shown = classes ? Object.entries(classes).flatMap(([n, v]): [string, Visibility][] => (index.has(n) ? [[String(index.get(n)), v]] : [])) : [];
+      views.push({ ...capture(name), camera: cam, ...(shown.length ? { restoreVisibility: true, layers: {}, classes: Object.fromEntries(shown) } : {}) });
       persist();
       render();
     },

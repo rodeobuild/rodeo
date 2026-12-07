@@ -16,7 +16,7 @@
 // A STEP part takes the name of its file's presentation layer as its tag (stepLayers.ts reads the layers from the
 // text, as occt gives none), so the layers come in as classes.
 
-import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "./occt.ts";
 import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
 import { textShapesOf, wireOfBytes, type IgesWire } from "./igesWire.ts";
@@ -24,8 +24,8 @@ import { srgbEncode, styledColours } from "./stepColours.ts";
 import { splitStepBytes, withoutFaceUsages } from "./stepSplit.ts";
 import { boxOfPositions, layerOfMesh, layersOfStep, type Box as Box2, type StepLayers } from "./stepLayers.ts";
 import { layerOfPlacedBox, placedHitOf, placedOnOf, placedSolidsOf, type PlacedFile, type PlacedSolid } from "./stepAssembly.ts";
-import { graphicalPmiOf, graphicalPmiSurfacesOf, pmiKeyOf, pmiSetsOf, type PmiSets, type PmiSurface } from "./stepPmi.ts";
-import { savedViewsOf } from "./stepViews.ts";
+import { graphicalPmiOf, graphicalPmiSurfacesOf, pmiKeyOf, pmiSetsOf, type PmiLine, type PmiSets, type PmiSurface } from "./stepPmi.ts";
+import { pmiClassesOf, savedViewsOf, shownInOf, type StepView } from "./stepViews.ts";
 import { gunzip } from "./gzip.ts";
 import { unzip } from "./zip.ts";
 
@@ -274,13 +274,15 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
   // every product's PMI sets of the file, by batch: a set no part of the tree holds is counted as left out below
   const allPmiSets: PmiSets[] = [];
   // the file's PMI lines and surfaces, taken batch by batch (see below), and the keys of those taken so far
-  const pmiLines: MeshLine[] = [];
+  const pmiLines: PmiLine[] = [];
   const pmiSurfaces: PmiSurface[] = [];
   const seenPmi = new Set<string>();
   const here = new Set<string>();
-  // the file's saved views (stepViews.ts), each taken once: a batch keeps the entities a camera needs, so one may be in several
-  const views: MeshView[] = [];
+  // the file's saved views (stepViews.ts), each taken once: a batch keeps the entities a camera needs, so one may be in several;
+  // and the views' draughting models each annotation occurrence is shown in, gathered from every batch (entity ids are the file's)
+  const views: StepView[] = [];
   const seenViews = new Set<string>();
+  const shownIn = new Map<number, Set<number>>();
   let meshCount = 0;
   for (let i = 0; i < all.length; i++) {
     const bytes = all[i] as Uint8Array;
@@ -321,11 +323,18 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
       if (i === 0) for (const [why, n] of Object.entries(skips)) walk.skipped[why] = (walk.skipped[why] ?? 0) + n;
       pmiLines.push(...lines);
       pmiSurfaces.push(...surfaces);
-      for (const v of savedViewsOf(layers, i === 0 ? walk.skipped : {})) {
+      const found = savedViewsOf(layers, i === 0 ? walk.skipped : {});
+      for (const v of found) {
         const key = `${v.name}|${v.location.join(",")}|${v.direction.join(",")}`;
         if (seenViews.has(key)) continue;
         seenViews.add(key);
         views.push(v);
+      }
+      const models = found.flatMap((v) => (v.draughtingModel !== undefined ? [v.draughtingModel] : []));
+      for (const [o, at] of shownInOf(layers, models)) {
+        const into = shownIn.get(o);
+        if (into) for (const m of at) into.add(m);
+        else shownIn.set(o, at);
       }
     }
     for (const key of here) seenPmi.add(key);
@@ -335,9 +344,11 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
     mergeInto(top, piece);
   }
   if (meshCount === 0) throw refusal;
-  if (pmiLines.length > 0 || pmiSurfaces.length > 0) top.groups.push(pmiGroupOf(pmiLines, pmiSurfaces));
+  // each annotation on a class by the saved views that show it, and each view showing only its own (stepViews.ts)
+  const sorted = pmiClassesOf(views, shownIn, [...pmiLines, ...pmiSurfaces].map((x) => x.occurrence));
+  if (pmiLines.length > 0 || pmiSurfaces.length > 0) top.groups.push(pmiGroupOf(pmiLines, pmiSurfaces, sorted.classOf));
   countPmiHeldByNoPart(top, allPmiSets, walk.skipped);
-  return { parts: [], skipped: walk.skipped, frame: { mm: 1, yUp: false }, tree: { symbols: [], top }, ...(views.length ? { views: { named: views, model: [] } } : {}) };
+  return { parts: [], skipped: walk.skipped, frame: { mm: 1, yUp: false }, tree: { symbols: [], top }, ...(sorted.views.length ? { views: { named: sorted.views, model: [] } } : {}) };
 }
 
 /** A PMI line's identity across batches: its annotation's tag and its points. */
@@ -555,17 +566,18 @@ function tessellatedTreeOf(file: PlacedFile, text: string, skipped: Record<strin
 /**
  * The graphical PMI as one group on the class "PMI", a group in it for each annotation (by the name of the plane or
  * callout it is drawn on, which graphicalPmiOf gives as each line's tag), so a file's dozens of annotations don't each
- * make a class of their own.
+ * make a class of their own. Each line and surface is on the class `classOf` gives its occurrence (by the saved views that
+ * show it, stepViews.ts pmiClassesOf), else on "PMI".
  */
-function pmiGroupOf(lines: readonly MeshLine[], surfaces: readonly PmiSurface[]): MeshTreeGroup {
+function pmiGroupOf(lines: readonly PmiLine[], surfaces: readonly PmiSurface[], classOf: ReadonlyMap<number, string>): MeshTreeGroup {
   const byName = new Map<string, MeshTreeGroup>();
   const groupOf = (name: string): MeshTreeGroup => {
     let g = byName.get(name);
     if (!g) byName.set(name, (g = { name, parts: [], groups: [], instances: [], lines: [], tag: "PMI" }));
     return g;
   };
-  for (const l of lines) groupOf(l.tag ?? "PMI").lines!.push({ ...l, tag: "PMI" });
-  // a triangulated surface is a part of the PMI class, named for its annotation, in the group of the plane it is drawn on
-  for (const s of surfaces) groupOf(s.tag).parts.push({ name: s.name || "PMI surface", faces: s.triangles, tag: "PMI" });
+  for (const { occurrence, ...l } of lines) groupOf(l.tag ?? "PMI").lines!.push({ ...l, tag: classOf.get(occurrence) ?? "PMI" });
+  // a triangulated surface is a part of its PMI class, named for its annotation, in the group of the plane it is drawn on
+  for (const s of surfaces) groupOf(s.tag).parts.push({ name: s.name || "PMI surface", faces: s.triangles, tag: classOf.get(s.occurrence) ?? "PMI" });
   return { name: "PMI", parts: [], groups: [...byName.values()], instances: [], tag: "PMI" };
 }
