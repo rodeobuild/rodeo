@@ -15,6 +15,7 @@ import { tgaPng } from "./tga.ts";
 
 export { parse3ds, parse3dsZip };
 import { evalObjCurve, type ObjCurve } from "./objCurves.ts";
+import { evalObjSurface, surfaceTriangles, type ObjSurface } from "./objSurfaces.ts";
 import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./glbMeshopt.ts";
 import type { Property, PropertySets } from "./building.ts";
 
@@ -801,21 +802,46 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
   let badNormalRefs = 0;
   let badNormalLines = 0;
   let badUvRefs = 0;
-  // the free-form block being read: its cstype, deg and parm u, and the curv statements waiting for its end
+  // the free-form block being read: its cstype, deg and parm u and v, the curv and surf statements waiting for its
+  // end, and whether it trims its surfaces (trim or hole, which are not read: the surfaces are drawn untrimmed)
   let basis = "";
   let degree = 0;
+  let degreeV = 0;
   let knots: number[] = [];
+  let knotsV: number[] = [];
   let curves: ObjCurve[] = [];
+  let surfaces: { surf: ObjSurface; group: string; material: string; rawColor?: { r: number; g: number; b: number } }[] = [];
+  let trimmed = false;
+  let untrimmedDrawn = 0;
   const endBlock = (): void => {
     for (const c of curves) {
       const pts = evalObjCurve(basis, degree, knots, c, verts);
       if (pts) lines.push({ points: pts, closed: false });
       else skip("curve or surface");
     }
+    // a surface is drawn as its grid of triangles, in the group and material it was named under
+    for (const s of surfaces) {
+      const grid = evalObjSurface(basis, degree, degreeV, knots, knotsV, s.surf, verts);
+      if (!grid) {
+        skip("curve or surface");
+        continue;
+      }
+      const key = `${s.group}\u0001${s.material}\u0001-1`;
+      let b = buckets.get(key);
+      if (!b) {
+        b = { group: s.group, material: s.material, texture: -1, rawColor: s.rawColor, faces: [] };
+        buckets.set(key, b);
+      }
+      for (const t of surfaceTriangles(grid)) b.faces.push(t);
+      if (trimmed) untrimmedDrawn++;
+    }
     curves = [];
-    basis = "";
-    degree = 0;
+    surfaces = [];
+    // cstype and deg are state-setting statements: they stay in effect for the next curve or surface (the Wavefront
+    // description says so), while parm and trim belong to the body that gave them
     knots = [];
+    knotsV = [];
+    trimmed = false;
   };
   for (const s of statements) {
     const { head, rest, words } = split(s);
@@ -898,15 +924,24 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
       basis = rest;
     } else if (head === "deg") {
       degree = Number(words[0]);
+      degreeV = Number(words[1]);
     } else if (head === "parm") {
       if (words[0] === "u") knots = words.slice(1).map(Number);
+      else if (words[0] === "v") knotsV = words.slice(1).map(Number);
     } else if (head === "curv") {
       const nv = verts.length / 3;
       curves.push({ u0: Number(words[0]), u1: Number(words[1]), refs: words.slice(2).map((w) => indexOf(w.split("/")[0], nv)) });
-    } else if (head === "end") endBlock();
-    else if (head === "surf") skip("curve or surface");
+    } else if (head === "surf") {
+      // s0 s1 t0 t1, then the control vertices (u varies fastest); a surface's colour is its first vertex's
+      const nv = verts.length / 3;
+      const refs = words.slice(4).map((w) => indexOf(w.split("/")[0], nv));
+      const [s0, s1, t0, t1] = words.slice(0, 4).map(Number);
+      surfaces.push({ surf: { s0, s1, t0, t1, refs }, group, material, rawColor: refs.length ? rawColors[refs[0]] : undefined });
+    } else if (head === "trim" || head === "hole") trimmed = true;
+    else if (head === "end") endBlock();
   }
   endBlock();
+  if (untrimmedDrawn) warnings.push(`${untrimmedDrawn.toLocaleString("en")} trimmed ${untrimmedDrawn === 1 ? "surface is" : "surfaces are"} drawn untrimmed (the trim and hole loops are not read)`);
   if (badUvRefs) warnings.push(`${badUvRefs.toLocaleString("en")} texture coordinate ${badUvRefs === 1 ? "reference names" : "references name"} nothing, so ${badUvRefs === 1 ? "its face is" : "those faces are"} drawn plain`);
   if (plainNoUv) warnings.push(`${plainNoUv.toLocaleString("en")} ${plainNoUv === 1 ? "face of a textured material has" : "faces of textured materials have"} no texture coordinates, so drawn plain`);
   if (badNormalRefs || badNormalLines) warnings.push(`normals read and not used: ${badNormalLines.toLocaleString("en")} bad normal ${badNormalLines === 1 ? "line" : "lines"}, ${badNormalRefs.toLocaleString("en")} bad normal ${badNormalRefs === 1 ? "reference" : "references"} (faces kept)`);

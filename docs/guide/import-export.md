@@ -190,7 +190,7 @@ New meshes copy their settings from a mesh in the drawing, or, in a drawing that
 
 Lights come in as lights where they stand in the model, from glTF (`KHR_lights_punctual`), 3DS, and, below, Collada, FBX and USD files: point lights, spots with their cone and directional lights, in their colour. A file of lights alone comes in as its lights. Ambient lights and area lights are left out and counted.
 
-**Limits:** a 3DS picture that is mirrored or a decal (drawn repeating, and said so), 3DS master scale (not applied), OBJ normals and smoothing groups (faces are flat), OBJ surfaces (counted), Draco-compressed glTF (refused, naming the extension) is left out. glTF skins and animations are counted and left out: a skinned model comes in at its bind pose, an animated one at its rest pose. A `.gltf` whose buffers or pictures are separate files opens when you pick or drop it together with them; without them it says which file it needs. A model brought in as a symbol leaves its textures out.
+**Limits:** a 3DS picture that is mirrored or a decal (drawn repeating, and said so), 3DS master scale (not applied), OBJ normals and smoothing groups (faces are flat), rational OBJ surfaces (counted) and OBJ trim loops (a trimmed surface comes in whole, and the import says so), Draco-compressed glTF (refused, naming the extension) is left out. glTF skins and animations are counted and left out: a skinned model comes in at its bind pose, an animated one at its rest pose. A `.gltf` whose buffers or pictures are separate files opens when you pick or drop it together with them; without them it says which file it needs. A model brought in as a symbol leaves its textures out.
 
 ### STL
 

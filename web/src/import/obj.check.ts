@@ -334,7 +334,7 @@ const faceCount = (file: MeshFile): number => partsOf(file).reduce((n, p) => n +
   const nodeg = readObj("v 0 0 0\nv 1 0 0\nv 1 1 0\ncstype bspline\ncurv 0 1 1 2\nparm u 0 0 1 1\nend\n").file;
   check(!nodeg.tree && nodeg.skipped["curve or surface"] === 1, "a curve with no deg is counted");
   const surf = readObj("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\ncstype bspline\ndeg 1 1\nsurf 0 1 0 1 1 2 3 4\nparm u 0 0 1 1\nparm v 0 0 1 1\nend\n").file;
-  check(surf.skipped["curve or surface"] === 1 && !surf.tree, "a surf is still counted, not drawn");
+  check(surf.skipped["curve or surface"] === undefined && (surf.parts ?? []).reduce((n, p) => n + p.faces.length, 0) === 128, "a bspline surf is drawn as 128 triangles (a 9 by 9 grid), not counted");
 }
 
 // ---- the writer: a textured drawing's OBJ comes back with its colours, textures and coordinates ----
