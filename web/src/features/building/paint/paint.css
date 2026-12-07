@@ -1,0 +1,115 @@
+/* Paint Material: the Materials palette's swatches and chips. Tokens only (docs/DESIGN.md). */
+
+.pm-palette {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  min-width: 0;
+}
+
+.pm-search {
+  width: 100%;
+  height: var(--ctl-h-sm);
+  box-sizing: border-box;
+}
+
+.pm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.pm-chip-btn {
+  height: var(--ctl-h-sm);
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.pm-chip-btn:hover {
+  background: var(--fill-hover);
+}
+
+.pm-chip-btn.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.pm-chip-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.pm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: var(--sp-2) var(--sp-1);
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.pm-swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  cursor: default;
+}
+
+.pm-swatch:hover {
+  background: var(--fill-hover);
+}
+
+.pm-swatch:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.pm-chip {
+  display: block;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  object-fit: cover;
+  box-sizing: border-box;
+}
+
+.pm-swatch.on .pm-chip {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pm-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+}
+
+.pm-swatch.on .pm-label {
+  color: var(--accent);
+}
+
+.pm-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  cursor: default;
+}

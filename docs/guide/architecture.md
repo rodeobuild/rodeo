@@ -2,15 +2,23 @@
 
 This page covers walls, doors and windows, slabs, columns, stairs, roofs and spaces, and the AEC menu's commands for walls and framing. Tools are in the Building Shell tool set unless noted.
 
+A house can be drawn from a blank drawing: walls in a wall type, doors and windows set in them, a slab and a roof made over the walls, stairs, columns and railings placed, each drawn in plan and in 3D from its own settings and changed afterwards in Object Info, by its handles, or with the Reshape tool. The building tools also work in the 3D view: switch to 3D and draw there.
+
 ## Walls
 
 ### Wall tool
 
 With the **Wall** tool, click the start, then each corner. Every click past the first places a straight wall from the corner before, one undo step each, the last selected. A double-click, <kbd>Enter</kbd> or <kbd>Esc</kbd> ends the run, and <kbd>Shift</kbd> keeps each wall to 15° steps.
 
-A new wall copies a straight wall the drawing has in the style Preferences chooses (one per style, thickness and height): square-ended, with no doors or windows in it, stretched along the line drawn. So its style, thickness, heights, components, plan drawing and 3D are that wall's. It goes on the active layer in the active class.
+**Preferences** chooses what a new wall is, and how high:
 
-A drawing with no styled walls, a new blank one among them, also offers plain walls: 4", 6", 8" and 1' thick and 8' high, or 100 to 300 mm and 2700 mm high in metric. A plain wall is a single white solid in plan and a box in 3D, with no components.
+- **A wall type**: a named build-up of layers, such as Brick Cavity Wall, Timber Frame or Stud Partition (see Wall types and layers below). Every drawing offers these, a blank one included. The wall is drawn with a band in plan and a solid in 3D for each layer, in the layer's material, at the height Preferences holds.
+- **A wall the drawing has**: a copy of a straight wall in one of the drawing's own styles (one per style, thickness and height), square-ended, with no doors or windows in it, stretched along the line drawn. Its style, thickness, heights, components, plan drawing and 3D are that wall's.
+- **A plain wall**, in a drawing with no styled walls: 4", 6", 8" and 1' thick, or 100 to 300 mm in metric. A single white solid.
+
+The wall goes on the active layer in the active class.
+
+A wall type's first layer is its outside. It lies on the left of the way the wall is drawn, so a building drawn clockwise has its outside out. When a run closes on its start the other way round, its walls turn to face out on their own; any wall can be turned with **Flip Sides** in Object Info.
 
 Each wall is mitred to the one before it, in plan and 3D, along the bisector of their corner. Clicking the run's start again closes it, mitring that corner too. A corner sharper than 150°, or walls too short for the cut, stay square. The components' outlines show the mitre as a line across the corner.
 
@@ -23,8 +31,44 @@ A run ends at a wall it joins.
 
 **Limits:**
 
-- Plain walls are not yet opened in Vectorworks.
+- Walls of a wall type and plain walls are not yet opened in Vectorworks. Vectorworks sees a wall of a type as a wall with its plan and solids as drawn, not as one of its own wall styles with components.
 - No Vectorworks join records are written, and joined walls are untested in Vectorworks.
+
+### Wall types and layers
+
+A wall type is a name and a list of layers from the wall's outside to its inside. Each layer has a name, a material, a thickness, and two offsets: how far its top stops below the wall's top, and how far its bottom starts above the wall's foot. A negative offset runs past: a brick outer leaf with a bottom offset of −150 mm runs 150 mm below the floor, and an inner leaf with a top offset of 225 mm stops under the floor above.
+
+**AEC › Wall Types…** lists the drawing's types, each with its layers drawn as bands. **New…**, **Rename…**, **Duplicate** and **Delete** change the list, and **Edit Layers…** opens a type's layers: add, remove and reorder them, pick each one's material, and type its thickness and offsets, with the wall's section drawn beside them. Every wall of a type follows when its layers change, doors and windows staying where they stand. With walls selected, the dialog can also give them the type picked. A drawing starts with eleven types, from Brick Cavity Wall to Glass Partition; its own list is kept in the drawing.
+
+A selected wall's Object Info lists its layers, with:
+
+- **Style**: any wall type, or a wall of the drawing's to copy. A wall holding doors and windows changes type too, and keeps them.
+- **Edit Layers…**: this wall's own layers. It becomes a Custom wall, and the drawing's types stay as they are.
+- **Flip Sides**: its outside to its other side.
+- **Wall Types…**
+
+**AEC › Wall Type** and the right-click menu give the selected walls a type. Each wall of a type carries a Rodeo Wall record with its type's name and layers, which a worksheet can list.
+
+### Curved Wall
+
+With the **Curved Wall** tool, click the wall's start, a point it passes through, and its end. The wall follows the arc through the three, in the layers of a wall build-up, the first layer on the left of the way it is drawn.
+
+Object Info sets its build-up or its own layers, its height and bottom, **Flip Sides**, and **Openings**: holes through every layer, typed as rows of "at | width | height | sill" separated by semicolons, where "at" is the distance along the wall's centre line to the opening's middle. An opening with no sill is a doorway, drawn as a gap in plan; one with a sill is a window, drawn with its glass line. Length, radius, angle, thickness, area and volume are shown. The **Reshape** tool and the 3D handles move its three points.
+
+**Limits:** a curved wall isn't joined to the walls it meets, and the Door and Window tools don't set doors in it: type an opening and place a door or window beside it. Vectorworks sees it as a plug-in object with its plan and solids as drawn.
+
+### Changing walls and objects in the 3D view
+
+In the 3D view, with the **Select** tool, the selected object shows handles:
+
+- **A straight wall**: a square at each end, dragged across the floor to move that end (<kbd>⇧</kbd> keeps it on the wall's line; it snaps to other walls' ends), and a triangle on its top, dragged up or down to set its height. A wall of a type keeps its layers' offsets.
+- **A slab, roof, railing or curved wall**: a square at each corner of its outline or path.
+- **Anything with a height** (a column, a stair, a curtain wall): a triangle on its top.
+- **Any object**: a round handle that moves it across the floor.
+
+A line from where the handle was shows where it goes and by how much, in fives of a millimetre. Each drag is one undo step. A drag anywhere else turns the view as usual.
+
+The Wall, Curved Wall, Door, Window, Slab, Roof, Stair, Column, Ramp, Railing and the other building tools also draw in the 3D view, on the active layer's floor.
 
 ### Changing a wall in Object Info
 
@@ -54,7 +98,7 @@ These are refused, saying why:
 - a wall sloping over its doors and windows
 - a wall too short for its cut ends
 
-Its style and thickness stay read only.
+Its thickness follows its style.
 
 ### Wall Join
 
@@ -112,24 +156,79 @@ Doors, windows and symbols Vectorworks set in walls move, flip, copy and delete 
 - An opening at the very end of a wall (a corner window) closes in 3D but stays open in the plan drawing.
 - Symbols set in walls slide and delete, but can't be flipped, copied along the wall or moved to another wall yet.
 - In a drawing where no wall has a door, window or symbol yet, a new opening is cut and drawn, but the wall's record gets no entry for it (Rodeo copies an entry from a wall with as many components; it can't yet write one from nothing). Rodeo's own walls keep no such record at all.
-- Of a door's and window's several hundred Vectorworks parameters, Rodeo draws from those listed above. Muntins, shutters, lintels, splays, hardware and ID tags are kept in the record and not drawn.
+- Of a door's and window's several hundred Vectorworks parameters, Rodeo draws from those listed above, with the tag and the materials below. Muntins, shutters, lintels, splays and hardware are kept in the record and not drawn.
 - A transom's height uses the door's Top Panel Height field, since the 2023 layout has none of its own.
+
+### Numbers, materials and hardware
+
+Object Info also lists what a schedule needs, under four headings:
+
+- **Identity**: Mark Suffix and **Show Tag**, which draws the tag beside it in plan: a circle for a door, a hexagon for a window, reading the Mark with its prefix and suffix ("D1"). The Mark and Mark Prefix are the first rows above the size.
+- **Materials**: a door's leaf and frame material and finish; a window's sash and frame material and finish, and its glazing. The frame and the leaf or sash take their material's colour in 3D.
+- **Hardware** (doors): hardware set (Passage, Privacy, Entry and the rest), lock, closer, stop and notes.
+- **Specification**: fire rating, manufacturer, model and notes.
+
+Each offers the usual values to pick, and takes anything typed.
+
+A new door or window takes the next free Mark of its kind (1, 2, 3…), with its prefix (D or W) and its tag shown in plan (D1, W1…) unless **AEC › Tag New Doors and Windows** is unticked. **AEC › Number Doors and Windows…** numbers them all again: the prefixes, the first number and its digits, the order (left to right and top to bottom, or as drawn), and which (all layers, the active layer, or the selection). One undo step.
+
+These are Vectorworks' own Door and Window fields, so **Tools › Reports › Create Schedule…** lists them: the Door Schedule has Mark, Width, Height, Leaf Material, Frame Material, Hardware Set, Lock, Fire Rating and Notes; the Window Schedule has Mark, Width, Height, Sill, Sash Material, Frame Material and Glazing.
+
+**Limits:** a schedule's Mark column is the Mark without its prefix and suffix.
+
+## Building objects
+
+Slabs, roofs, stairs, columns, beams, railings, curved walls, curtain walls, chimneys, kitchen units, sanitary fixtures and furniture are building objects: each is drawn in plan and in 3D from its settings and drawn again when one changes.
+
+- **AEC › Building Objects…** shows them all, each with a picture; pick one and **Place**. **AEC › Place** lists them by name.
+- A tool's **Preferences** hold the settings its next object starts with. Right-click an object and **Use for New …** to take them from it; **Modify › Create Similar Object** does the same and takes up the tool.
+- **Object Info** lists an object's settings under headings, with **… Settings…** for all of them in one dialog (a double-click opens it too) and **Edit Layers…** where it is made of layers.
+- Materials are picked by name (Oak, Brick Red, Slate, Glass and fifty more), and colour the part in plan and 3D.
+- An object is a plug-in object in the drawing, so it saves with the file, takes a class, and a worksheet lists its settings.
+
+**Limits:** Vectorworks has no plug-ins of these names, so it shows each as drawn and can't change its settings.
+
+### Materials and Paint Material
+
+**AEC › Materials** opens the Materials palette: every material as a swatch, with a search box and its groups (Masonry, Concrete, Timber, Metal, Glass, Roofing, Finishes, Insulation, Ground). Click a swatch and the **Paint Material** tool is taken up; then click what to paint, in plan or in the 3D view:
+
+- **A building object**: the part clicked takes the material (a stair's treads, a roof's covering, a slab's top layer). Where the click can't tell which part, as in plan, a menu lists the object's materials to choose from, with All.
+- **A wall of a wall type**: the layer clicked takes it, in 3D; in plan a menu lists its layers. The wall becomes a Custom wall and keeps its doors and windows.
+- **Anything else**: its fill takes the material's colour.
+
+<kbd>⇧</kbd>-click picks up the material under the pointer instead. <kbd>Esc</kbd> returns to the Select tool. Each paint is one undo step.
+
+Nineteen materials have a photo (the bricks, stone, render, plaster, concrete, oak, cedar, slate, clay tile and more). With **Photo Textures** ticked at the foot of the palette, a part painted in one takes its photo as a texture, which the Textured, Realistic and rendered views show, and which is kept in the drawing as a texture resource named after the material. **AEC › Texture Building Materials** puts the photos on every building object and wall layer made of such a material, and turns a Shaded 3D view to Textured; **AEC › Remove Material Textures** takes them off.
+
+**Limits:** a photo lies on a part as its texture's default mapping lays it; the Render tab and the Attribute Mapping tool adjust an object's texture, not one layer's.
 
 ## Slabs, columns and structure
 
 ### Slab
 
-The **Slab** tool draws a rectangular slab between two corners, by press-drag-release or click-click (<kbd>Shift</kbd> for a square).
+The **Slab** tool draws a floor, deck or flat roof over any outline: drag a rectangle (mode **Rectangle**, key <kbd>1</kbd>), or click each corner (mode **Polygon**, key <kbd>2</kbd>), ending with a double-click, <kbd>Enter</kbd> or a click back on the first corner. It needs nothing in the drawing to copy.
 
-It copies a rectangular slab plug-in the drawing has in the style Preferences chooses (one per style and thickness), its parts stretched along the outline's sides onto the rectangle. So its style, thickness, heights, components and 3D are that slab's. It goes on the active layer in the active class, one undo step, selected.
+A slab is made of layers that stack down from its top. Object Info sets its **Build-Up** (Concrete Ground Floor, Timber Upper Floor, Concrete Upper Floor, Flat Roof Deck, Terrace, Plain Concrete), its own **Layers** with **Edit Layers…**, its **Top Height** above the layer, an **Edge Offset** that moves its edge out or in from the outline, and a Mark; it shows the thickness, area, perimeter and volume. The **Reshape** tool and the 3D handles move its corners, and **Modify › Clip Surface** cuts a hole in it (a stair opening) or takes a piece off its edge.
 
-**Limits:** slabs with other outlines, and styles whose 3D stands past the outline, can't be drawn yet.
+**AEC › Slab from Selection** makes a slab over the outside of the selected walls, or over each selected closed shape.
+
+**Limits:** a slab's top is level. Slabs in the drawing's own Vectorworks slab styles are made with **AEC › Create Objects from Shapes…**.
 
 ### Column
 
-With the **Column** tool, click to place a rectangular (key <kbd>1</kbd>) or round (key <kbd>2</kbd>) column, a press dragged turning it.
+With the **Column** tool, click to place a column, a press dragged turning it. Object Info sets its **Shape** (Rectangular, Round, Steel I-Section, Steel Box, Classical), its sizes, height and bottom, a base and a capital, its material and a Mark, and shows its section area and volume. A classical column has a tapered shaft on a base and plinth, under a capital.
 
-**Limits:** Vectorworks makes a column a plug-in object, with 3D; here it's plain objects in plan, grouped.
+### Beam
+
+With the **Beam** tool, drag a beam from one end to the other. Object Info sets its **Shape** (Timber, Glulam, Steel I-Section, Steel Channel, Steel Box, Concrete, Lintel, Flitch), its section, the height of its underside, a slope, its bearing at each end and its material, and shows its size, volume and weight. It is drawn dashed in plan, as what is overhead is.
+
+### Chimney
+
+With the **Chimney** tool, click to place a chimney stack. Object Info sets its size and height, the number of flues, its cap and pots, flashing where a roof of a given pitch meets it, and a fireplace opening with a hearth at its foot.
+
+### Curtain Wall
+
+With the **Curtain Wall** tool, drag a glazed screen from one end to the other. Object Info sets its **System** (Stick, Frameless Glass, Sliding Doors, Bifold Doors, Shopfront), its length and height, the widest bay, the heights of its transoms, its frame sizes, and **Panels**: the panes that are a door, a solid panel or left open, typed as "bay, row = Door". It shows the bays, the glass area and the frame's length.
 
 ### Pilaster
 
@@ -148,15 +247,35 @@ With the **Structural Member** tool, click a column's section (steel, concrete o
 
 ### Stair
 
-With the **Stair** tool, drag a straight stair from its foot to its head for its treads at the going in Preferences, its walk line and arrow, its break line and "UP".
+With the **Stair** tool, click where the stair's foot goes, a press dragged turning it. The stair is drawn in plan and built in 3D from its settings, which Object Info changes afterwards:
 
-**Limits:** Vectorworks makes a stair a plug-in object, with 3D; here it's plain objects in plan, grouped.
+- **Configuration**: Straight, Straight with Landing, L Left, L Right, U Left, U Right.
+- **Height** floor to floor, **Width**, the tallest riser allowed, the **Going**, nosing, and tread and riser thicknesses; open risers.
+- Where the landing comes and how deep it is.
+- **Structure**: Closed Strings, Cut Strings, Central Spine, or Concrete with a waist.
+- **Handrails** on either side, their height and size, newel posts, and the infill: spindles no further apart than a gap you set, glass, horizontal bars, or none.
+- **Materials** for treads, risers, strings, rails and infill.
+- In plan: the height the plan is cut at (treads above it are dashed, past a break line), the arrow and "UP", and riser numbers.
 
-### Simple Stair and Ramp
+It works out and shows the number of risers, the riser height, the pitch, twice the riser plus the going, and the run, and says whether the stair meets the usual house rules (a riser of 220 mm or less, a going of 220 mm or more, a pitch of 42° or less, twice the riser plus the going between 550 and 700 mm) or which it misses.
 
-The **Simple Stair**, **Ramp**, **Elevator** and **Escalator** tools all place the same way: click to place one, a press dragged turning it. They draw plain objects in plan, grouped.
+### Spiral Stair
 
-Simple Stair and Ramp run straight, through a landing, turn left or right at one, or double back beside themselves. They draw:
+The **Spiral Stair** tool places a round stair about a centre column. Object Info sets its diameter, height, the tallest riser, the angle each tread turns, which way it winds, a top landing, the handrail and its spindles, and the materials. It shows the risers, the going on the walking line, the pitch and the turn, and whether it meets the usual spiral stair rules.
+
+### Ramp
+
+With the **Ramp** tool, drag a ramp from its foot up its slope. Object Info sets its length, rise and width, whether it is solid underneath, landings at the top and bottom, kerbs, and handrails on posts on either side. It shows the gradient ("1:12") and the slope, and whether it meets the usual access rules.
+
+### Railing
+
+The **Railing/Fence** tool draws a balustrade or fence along a path: click each corner, ending with a double-click or <kbd>Enter</kbd>. Object Info sets its **Style** (Timber Balustrade, Glass Balustrade, Steel Bars, Cable Rail, Picket Fence), its height and the floor it stands on, posts and their spacing, the top and bottom rails, and the infill with its widest gap. It shows its length and its counts of posts and infill. The **Reshape** tool and the 3D handles move its corners.
+
+### Simple Stair
+
+The **Simple Stair**, **Elevator** and **Escalator** tools all place the same way: click to place one, a press dragged turning it. They draw plain objects in plan, grouped.
+
+Simple Stair runs straight, through a landing, turns left or right at one, or doubles back beside itself. It draws:
 
 - treads (a stair's risers from its height and maximum riser)
 - stringers
@@ -178,7 +297,18 @@ Simple Stair and Ramp run straight, through a landing, turn left or right at one
 
 **AEC › Create Roof** makes a roof over walls or a closed shape, hipped all round with valleys at inward corners, or gabled where you click an edge in the dialog. The eave's cut, thickness and levels are set as in Vectorworks.
 
-**Limits:** it's a plain group of plan and solid, so to change it, make it again.
+The roof stays editable. Selected, its Object Info sets:
+
+- **Form**: Hip, Gable (gables on the two short ends that face each other), or Custom, with **Gables** listing the gable edges by number ("1, 3"). **Show Edge Numbers** writes each edge's number on the plan.
+- **Pitch**, **Overhang**, **Thickness**, **Bearing Height** and **Bearing Inset**.
+- **Eave**: Square, Vertical, Horizontal or Double.
+- A gable wall and its material, the roof's covering, and a fascia and gutter along the eaves.
+
+It shows the roof's sloping area, its area in plan, and the heights of its ridge and eave. The **Reshape** tool and the 3D handles move the corners of the outline it stands on, and the hips, valleys and ridge follow.
+
+The **Roof** tool draws one straight off: drag a rectangle or click the corners of the outline. **AEC › Roof from Selection** makes one over the selected walls or closed shapes with the tool's settings.
+
+**Limits:** every slope has the one pitch. Dormers and skylights aren't made. Vectorworks sees the roof as a plug-in object with its plan and solid as drawn.
 
 ### Roof Face
 
@@ -281,7 +411,7 @@ These commands are in the AEC menu.
 
 ### Create Objects from Shapes…
 
-**AEC › Create Objects from Shapes…** turns the selected lines, rectangles, polygons and polylines into walls or slabs, in a style the drawing has (the ones the Wall and Slab tools copy).
+**AEC › Create Objects from Shapes…** turns the selected lines, rectangles, polygons and polylines into walls or slabs in a style the drawing has, or each closed shape into a Rodeo Slab or Rodeo Roof.
 
 - Walls run along each side from corner to corner, each mitred to the one before, and round a closed shape the last to the first; corners closer than 1 unit merge.
 - A slab covers each rectangle square to x and y.

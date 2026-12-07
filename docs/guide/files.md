@@ -192,6 +192,7 @@ Each drawing opened goes in a tab of its own, so you can work on several at once
 - A click brings a tab to the front; a middle-click closes it; <kbd>←</kbd> and <kbd>→</kbd> move between tabs once one has the focus.
 - **File › Close** or a tab's × closes one, asking first about unsaved changes, and about an agent at work in it.
 - **File › Close All** closes them all (Cancel on one stops there).
+- **File › Quit Rodeo** (**Exit** on Windows and Linux) closes every drawing the same way and then the window. In a browser tab the browser may not let a page close itself: the tab then stays on the start screen.
 - **Window › Drawings** lists them.
 - **Window › Show Document Tabs** hides the strip.
 - **Window › Home Screen** brings [the start screen](#the-start-screen) back over the drawing (Back to drawing or <kbd>Esc</kbd> returns).

@@ -25,6 +25,8 @@ import "./python/rhino/host.ts";
 import "./usdz/index.ts";
 import "./sunstudy/index.ts";
 import "./studies/index.ts";
+import "./building/index.ts";
+import "./doorwindow/index.ts";
 import "./theatre/index.ts";
 import "./landmark/index.ts";
 import "./timelapse/index.ts";

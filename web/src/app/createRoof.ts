@@ -1,8 +1,9 @@
 // AEC > Create Roof…, Vectorworks' command of that name: a roof over the selected walls, polygons
 // or polylines, one for each outline they make. Its dialog takes the eave's cut, the thickness and
 // the four levels, any of which Calculate works out from the others, and shows the roof in plan,
-// where clicking an edge makes it a gable. Vectorworks makes a roof object you can go on editing;
-// here each roof is a group of its plan and a solid, so a change means making it again.
+// where clicking an edge makes it a gable. Each roof is a Rodeo Roof object (features/building's
+// roof kind) with those settings, so Object Info, the Reshape tool and the 3D handles go on
+// changing it: its pitch, overhang, gables, eaves and outline.
 
 import type { Pt } from "../core/index.ts";
 import { attempt, setSelection } from "./commands.ts";
@@ -12,6 +13,7 @@ import { bearingHeightFor, buildRoof, doubleCutHorizontal, doubleCutVertical, ea
 import { store } from "./state.ts";
 import { closedOutline, hasClosedSelection } from "./surfaces.ts";
 import { toast } from "./toast.ts";
+import { buildingKind, placeOnRing } from "../features/building/engine.ts";
 import { addPart, type Part } from "./tools/detailing.ts";
 import { metalAttrs } from "./tools/solidTool.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
@@ -312,6 +314,41 @@ export async function createRoofDialog(): Promise<void> {
     showWall: showWall.checked,
     retain: retain.checked,
   });
+  // an editable roof object for each outline, with these settings; Object Info changes it afterwards
+  const kind = buildingKind("Rodeo Roof");
+  if (kind) {
+    const eaveName = EAVES.find((e) => e.value === last.eave)?.label ?? "Square";
+    const roofs = attempt("Create Roof", (s) =>
+      s.batch(() => {
+        const ids = outlines.map((outline, r) => {
+          const edges = [...gables[r]].sort((x, y) => x - y).map((i) => i + 1);
+          return placeOnRing(
+            s,
+            layerId,
+            kind,
+            outline,
+            {
+              Form: edges.length ? "Custom" : "Hip",
+              Gables: edges.join(", "),
+              Pitch: Math.min(75, Math.max(5, (last.pitch * 180) / Math.PI)),
+              Overhang: last.overhang,
+              Thickness: last.thickness,
+              BearingHeight: last.bearing,
+              BearingInset: last.inset,
+              Eave: eaveName,
+              FasciaDepth: last.vertical,
+              GableWall: last.showWall ? last.wall : 0,
+            },
+            store.activeClassIndex ?? undefined,
+          );
+        });
+        if (!last.retain) s.deleteObjects(sources);
+        return ids;
+      }),
+    );
+    if (roofs) setSelection(roofs.value);
+    return;
+  }
   const attrs = metalAttrs();
   const made = attempt("Create Roof", (s) =>
     s.batch(() => {

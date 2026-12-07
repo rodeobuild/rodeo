@@ -37,7 +37,7 @@ import { toolPrefs } from "./toolPrefs.ts";
 import { floating3d, mountFloatingPanes, redrawFloating, type PlanAt } from "./floatingPanes.ts";
 import { createSymbolDialog, duplicateArrayDialog } from "./arrayDialog.ts";
 import { installAutosave, recoverDrawings } from "./autosave.ts";
-import { installShellWindow } from "./shellWindow.ts";
+import { installShellWindow, quitShell } from "./shellWindow.ts";
 import { type RecentEntry, loadRecent, openRecentEntry, recentRows, rememberRecent } from "./recent.ts";
 import { baseOf, defaultSaveFormat, extensionOf, type FileOut, nameIn, saveFormatOf, saveFormatsFrom, type SaveFormat, TEMPLATE_FORMAT } from "./saveFormats.ts";
 import { isUntitledAs, isVectorworksName, keptAs, namedAs, type NamedFile } from "./fileNaming.ts";
@@ -1062,6 +1062,7 @@ export class App {
         open: () => void this.openPicker(),
         close: () => void this.closeDrawing(),
         closeAll: () => void this.closeAll(),
+        quit: () => void this.quit(),
         drawingRows: () => drawingRows(tabActions),
         save: () => void this.save(),
         saveAs: () => void this.saveAs(),
@@ -3416,6 +3417,18 @@ export class App {
       await this.closeDrawing(d);
       if (this.drawings.includes(d)) return;
     }
+  }
+
+  /**
+   * File > Quit (Exit): in the desktop app the window closes as its close button closes it. In a
+   * browser every drawing closes, each with unsaved changes asked about, and then the tab, where
+   * the browser lets a page close it (an installed app's window; an ordinary tab stays, on the
+   * start page).
+   */
+  private async quit(): Promise<void> {
+    if (quitShell()) return;
+    await this.closeAll();
+    if (this.drawings.length === 0) window.close();
   }
 
   /** The last drawing closed: the window goes back to the start page. */

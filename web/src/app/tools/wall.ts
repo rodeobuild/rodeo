@@ -16,6 +16,7 @@ import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../tools.ts";
 import { formatLength } from "../units.ts";
+import { wallSourceOf, wallSources } from "../wallSources.ts";
 
 /** a click this close (CSS px) to a run's start closes it */
 const CLOSE_PX = 6;
@@ -37,15 +38,25 @@ export class WallTool extends BaseTool {
   private pointer: PointerInfo | null = null;
 
   async preferences(): Promise<void> {
-    const kinds = store.session?.wallTemplates() ?? [];
+    const kinds = this.kinds();
     if (!kinds.length) return;
     const units = store.session?.doc.info.units;
-    const v = await toolPrefs(
-      "Wall Preferences",
-      [{ kind: "choice", key: "style", label: "Style", value: this.current()?.id ?? kinds[0].id, options: kinds.map((k) => ({ value: k.id, label: wallLabel(k, units) })) }],
-      "A new wall copies one the drawing has in that style, stretched to the length drawn: straight, square-ended, with no doors or windows in it.",
-    );
-    if (v) this.template = v.choice("style");
+    const source = wallSources()[0];
+    const v = await toolPrefs("Wall Preferences", [
+      { kind: "choice", key: "style", label: "Style", wide: true, value: this.current()?.id ?? kinds[0].id, options: kinds.map((k) => ({ value: k.id, label: wallLabel(k, units) })) },
+      ...(source ? [{ kind: "length" as const, key: "height", label: "Height", value: source.height() }] : []),
+    ]);
+    if (!v) return;
+    const picked = kinds.find((k) => k.id === v.choice("style")) ?? null;
+    this.template = picked?.id ?? null;
+    this.chosen = picked;
+    // a wall type is made at the height asked; a wall copied from the drawing keeps the copied wall's
+    if (source) source.setHeight(v.num("height"));
+  }
+
+  /** The walls a new one can be: the wall types features offer, then those the drawing has to copy. */
+  private kinds(): WallTemplate[] {
+    return [...wallSources().flatMap((src) => [...src.templates()]), ...(store.session?.wallTemplates() ?? [])];
   }
 
   snapFrom(): Pt | null {
@@ -57,6 +68,19 @@ export class WallTool extends BaseTool {
     const w = store.session?.doc.wall(obj.id);
     if (!w) return false;
     const height = (w.top - w.bottom).toFixed(2);
+    // one of a feature's wall types: new walls are of that type, as high
+    const s = store.session;
+    for (const src of wallSources()) {
+      const own = s ? src.templateOf(s, obj.id) : null;
+      if (!own) continue;
+      src.setHeight(w.top - w.bottom);
+      const match = src.templates().find((k) => k.id === own) ?? null;
+      if (match) {
+        this.template = match.id;
+        this.chosen = match;
+        return true;
+      }
+    }
     const kind = (store.session?.wallTemplates() ?? []).find(
       (k) => k.id === obj.id || (k.style === w.style && k.thickness.toFixed(2) === w.thickness.toFixed(2) && k.height.toFixed(2) === height),
     );
@@ -94,7 +118,13 @@ export class WallTool extends BaseTool {
     // a double-click's second press lands on the corner the first placed
     if (last && dist(last, at) > this.tolerance()) {
       const joins = { before: this.walls.at(-1) ?? this.startJoin ?? undefined, after: closes ? this.walls[0] : join?.id };
-      const r = attempt("Add Wall", (s) => s.addWall(layerId, last, at, k.id, store.activeClassIndex, joins));
+      const r = attempt("Add Wall", (s) =>
+        s.batch(() => {
+          const id = s.addWall(layerId, last, at, k.id, store.activeClassIndex, joins);
+          wallSourceOf(k.id)?.added(s, id, k.id);
+          return id;
+        }),
+      );
       if (!r) return;
       setEditGroup(null, [r.value]);
       this.points.push(at);
@@ -102,6 +132,11 @@ export class WallTool extends BaseTool {
     } else if (!last) {
       this.points.push(at);
       this.startJoin = join?.id ?? null;
+    }
+    if (closes && this.walls.length >= 3) {
+      // a closed run: a feature's walls may turn to face out
+      const ids = [...this.walls];
+      attempt("Add Wall", (s) => s.batch(() => wallSources().forEach((src) => src.closed?.(s, ids))));
     }
     if (closes || p.detail >= 2 || (last && join)) this.reset();
   }
@@ -137,10 +172,12 @@ export class WallTool extends BaseTool {
 
   /** The wall a new one copies: the one chosen, or one of its style and size since the id can change as walls join; else the first. */
   private current(): WallTemplate | null {
-    const kinds = store.session?.wallTemplates() ?? [];
+    const kinds = this.kinds();
     const was = this.chosen;
     const kind =
       kinds.find((k) => k.id === this.template) ??
+      // a wall type made at another height since, or a copied wall whose id changed as walls joined
+      kinds.find((k) => was && wallSourceOf(k.id) !== undefined && wallSourceOf(was.id) !== undefined && k.style === was.style) ??
       kinds.find((k) => was && k.style === was.style && Math.abs(k.thickness - was.thickness) < 0.01 && Math.abs(k.height - was.height) < 0.01) ??
       kinds[0] ??
       null;

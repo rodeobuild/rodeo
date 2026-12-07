@@ -10,16 +10,19 @@ import {
   buildFrom,
   choicesOf,
   DOOR,
-  DOOR_LAYOUT_FIELDS,
   defaultsOf,
   fieldsOf,
   getterOf,
+  layoutRowsOf,
   LABELS,
   withMark,
+  numberingOf,
+  partMaterialsOf,
   planShapesOf,
   solidParts,
+  suggestionsOf,
+  tagShapesOf,
   WINDOW,
-  WINDOW_LAYOUT_FIELDS,
   type Built,
   type Kind,
   type PartShape,
@@ -27,6 +30,7 @@ import {
 import { store } from "./state.ts";
 import { errorMessage } from "./toast.ts";
 import { nearColour } from "./siteModel.ts";
+import type { PartRole } from "./doorWindowShapes.ts";
 
 export { DOOR, WINDOW, type Kind } from "./doorWindowDraw.ts";
 
@@ -37,9 +41,20 @@ const FLIP_SIDE = 90;
 const FLIP_HINGE = 91;
 
 /** the record a door or window keeps its parameters in */
-function recordOf(doc: VwxDocument, id: string): { kind: Kind; format: number; fields: { name: string; value: RecordValue }[] } | null {
+export function recordOf(doc: VwxDocument, id: string): { kind: Kind; format: number; fields: { name: string; value: RecordValue }[] } | null {
   const rec = doc.records(id).find((r) => r.parametric && (r.name === DOOR || r.name === WINDOW));
   return rec ? { kind: rec.name as Kind, format: rec.format, fields: rec.fields } : null;
+}
+
+/** the kind of door or window object `id` is, or null when it is neither */
+export function kindOf(doc: VwxDocument, id: string): Kind | null {
+  return recordOf(doc, id)?.kind ?? null;
+}
+
+/** a door's or window's parameters by name, or null when it is neither */
+export function paramsOf(doc: VwxDocument, id: string): Record<string, RecordValue> | null {
+  const rec = recordOf(doc, id);
+  return rec ? Object.fromEntries(rec.fields.map((f) => [f.name, f.value])) : null;
 }
 
 /** what the object's record says, drawn: its parameters, and the hole in its wall (or its jamb depth, when it is in none) */
@@ -51,28 +66,31 @@ function currentOf(s: EditSession, id: string): { kind: Kind; built: Built } {
   return { kind: rec.kind, built: buildFrom(rec.kind, getterOf(rec.kind, values), wallThickness) };
 }
 
-/** the colours the drawing takes from its palette, found by their nearest colour */
-function coloursOf(s: EditSession): { white: number; black: number; glassLine: number; glassFill: number } {
+/** the colours the drawing takes from its palette, found by their nearest colour (near takes any #rrggbb) */
+function coloursOf(s: EditSession): { white: number; black: number; glassLine: number; glassFill: number; near: (css: string) => number } {
   const near = nearColour(s.doc);
-  return { white: near("#ffffff"), black: near("#000000"), glassLine: near("#4f6f80"), glassFill: near("#cfe6f2") };
+  return { white: near("#ffffff"), black: near("#000000"), glassLine: near("#4f6f80"), glassFill: near("#cfe6f2"), near };
 }
 
-/** a plan shape's look: a glass line in blue-grey, a swing in a thin black pen, the parts filled white with a black pen */
-function planLook(role: PartShape["role"], c: ReturnType<typeof coloursOf>): Look {
+type Colours = ReturnType<typeof coloursOf>;
+
+/** a plan shape's look: a glass line in blue-grey, a swing and a tag in a thin black pen, the parts filled white with a black pen */
+function planLook(role: PartShape["role"], c: Colours): Look {
   const base = store.drawAttrs;
   if (role === "glass") return { ...base, fillPattern: 0, lineStyle: 2, lineWeight: 7, penFore: c.glassLine };
-  if (role === "swing") return { ...base, fillPattern: 0, lineStyle: 2, lineWeight: 5, penFore: c.black };
+  if (role === "swing" || role === "tag") return { ...base, fillPattern: 0, lineStyle: 2, lineWeight: 5, penFore: c.black };
   return { ...base, fillPattern: 1, fillFore: c.white, fillBack: c.white, fillOpacity: 100, penFore: c.black, lineStyle: 2, lineWeight: 7 };
 }
 
-/** a 3D part's look: glass pale blue and 30% opaque, everything else white */
-function solidLook(role: PartShape["role"], c: ReturnType<typeof coloursOf>): Look {
+/** a 3D part's look: glass pale blue and 30% opaque; a frame or leaf in its material's colour when it has one, else white */
+function solidLook(role: PartRole, c: Colours, colour: string | null): Look {
   const base = store.drawAttrs;
   if (role === "glass") return { ...base, fillPattern: 1, fillFore: c.glassFill, fillBack: c.glassFill, fillOpacity: 30, lineStyle: 0 };
-  return { ...base, fillPattern: 1, fillFore: c.white, fillBack: c.white, fillOpacity: 100, lineStyle: 0 };
+  const fill = colour === null ? c.white : c.near(colour);
+  return { ...base, fillPattern: 1, fillFore: fill, fillBack: fill, fillOpacity: 100, lineStyle: 0 };
 }
 
-/** Draws the object `id` again from its parameters: its plan shapes and 3D parts, which replace its old drawing. */
+/** Draws the object `id` again from its parameters: its plan shapes (and tag) and 3D parts, which replace its old drawing. */
 export function redraw(s: EditSession, id: string): void {
   const cur = currentOf(s, id);
   const object = s.doc.object(id);
@@ -80,14 +98,22 @@ export function redraw(s: EditSession, id: string): void {
   if (!object || !layerId) throw new Error("That door or window has no layer.");
   const classIndex = object.classIndex ?? store.activeClassIndex;
   const colours = coloursOf(s);
-  const shapes = planShapesOf(cur.built.drawn);
+  const values = paramsOf(s.doc, id) ?? {};
+  const layer = s.doc.layers().find((l) => l.id === layerId);
+  // a design layer's tag is drawn at its scale, as its text is; a sheet layer's at 1
+  const scale = layer && layer.kind !== "sheet" && layer.scale > 0 ? layer.scale : 1;
+  const tags = tagShapesOf(cur.kind, cur.built.drawn, numberingOf(values), scale, object.turned ?? 0);
+  const shapes = [...planShapesOf(cur.built.drawn), ...tags];
   const ids = shapes.length ? s.addObjects(layerId, shapes.map((p) => p.shape), classIndex, shapes.map((p) => planLook(p.role, colours))) : [];
   // the layer's elevation is added as the faces are made, so they're given below it
-  const lift = -(s.doc.layers().find((l) => l.id === layerId)?.elevation ?? 0);
-  const parts = solidParts(cur.built.drawn, lift);
-  const meshes = parts.length ? s.addMeshes(layerId, parts.map((p) => p.faces), classIndex, parts.map((p) => solidLook(p.role, colours))) : [];
+  const lift = -(layer?.elevation ?? 0);
+  const parts = solidParts(cur.built.drawn, lift, partMaterialsOf(cur.kind, values));
+  const meshes = parts.length ? s.addMeshes(layerId, parts.map((p) => p.faces), classIndex, parts.map((p) => solidLook(p.role, colours, p.colour))) : [];
   s.setPluginDrawing(id, [...ids, ...meshes]);
 }
+
+/** what runs on each door or window placed, inside its placing's undo step (the numbering of a new one, say) */
+export const onPlaced: ((s: EditSession, id: string, kind: Kind) => void)[] = [];
 
 /**
  * Sets a door or window in the straight wall `wallId`, its origin where `at` lies along the wall: its hole is cut and the
@@ -114,12 +140,13 @@ export function placeInWall(
     const id = s.addWallInsert(wallId, kind, specs, values, at, built.drawn.opening, facing);
     s.resizeWallInsert(id, currentOf(s, id).built.drawn.opening);
     redraw(s, id);
+    for (const hook of onPlaced) hook(s, id, kind);
     return id;
   });
 }
 
 /** Writes parameters and redraws, and moves the hole with them when the object stands in a wall. */
-function edited(s: EditSession, id: string, values: Readonly<Record<string, RecordValue>>): void {
+export function edited(s: EditSession, id: string, values: Readonly<Record<string, RecordValue>>): void {
   const rec = recordOf(s.doc, id);
   if (!rec) throw new Error("That isn't a door or window.");
   for (const [field, value] of Object.entries(values)) s.setRecordField(id, rec.format, field, value);
@@ -130,16 +157,9 @@ function edited(s: EditSession, id: string, values: Readonly<Record<string, Reco
 
 /** the Object Info rows, with their friendly names, and the flip buttons */
 function layoutOf(kind: Kind): PluginWidget[] {
-  const rows: PluginWidget[] = (kind === DOOR ? DOOR_LAYOUT_FIELDS : WINDOW_LAYOUT_FIELDS).map((field, i) => ({
-    id: i + 1,
-    kind: "param",
-    field,
-    label: LABELS[field] ?? "",
-    level: 0,
-  }));
   const buttons: PluginWidget[] = [{ id: FLIP_SIDE, kind: "button", label: "Flip Side", level: 0 }];
   if (kind === DOOR) buttons.push({ id: FLIP_HINGE, kind: "button", label: "Flip Hinge", level: 0 });
-  return [...rows, ...buttons];
+  return [...layoutRowsOf(kind), ...buttons];
 }
 
 function driverFor(kind: Kind): PluginDriver {
@@ -154,11 +174,13 @@ function driverFor(kind: Kind): PluginDriver {
     tip: (field) => (field === "IDLabel" ? `The ${kind.toLowerCase()}'s Mark: a ${kind.toLowerCase()} schedule's Mark column reads it. A new one takes the next number.` : undefined),
     readOnly: () => false,
     choices: (field) => choicesOf(kind, field)?.map((value) => ({ value, label: value })),
+    suggestions: (field) => suggestionsOf(field),
     place(layerId, at, angle) {
       const r = attempt(`Place ${kind}`, (s) =>
         s.batch(() => {
           const id = s.addPluginObject(layerId, kind, fieldsOf(kind), {}, at, angle);
           redraw(s, id);
+          for (const hook of onPlaced) hook(s, id, kind);
           return id;
         }),
       );

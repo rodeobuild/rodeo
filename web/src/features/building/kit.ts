@@ -1,0 +1,389 @@
+// The building objects' drawing kit: what a kind's builder returns (plan items and solid parts, in
+// millimetres in the object's own frame) and the geometry it is made with. Everything here is pure:
+// no drawing, window or clock is read, so builders run under Node and the same settings always give
+// the same result.
+//
+// The frame: the object's insertion point is the origin, x runs along it and y to its left, z up from
+// the layer. A face is a flat list of its corners' x, y, z, in order, counter-clockwise seen from
+// outside the solid.
+
+import earcut from "earcut";
+import type { NewShape, Pt, RecordValue } from "../../core/index.ts";
+
+export type P3 = readonly [number, number, number];
+/** A flat face: its corners' x, y, z one after another. */
+export type Face = number[];
+
+/** One 2D object of the plan drawing. */
+export interface PlanItem {
+  readonly shape: NewShape;
+  /** pen colour (#rrggbb); null for no pen. Black when left out. */
+  readonly pen?: string | null;
+  /** pen width, mm on paper. 0.18 when left out. */
+  readonly weight?: number;
+  /** fill colour (#rrggbb); none when left out or null */
+  readonly fill?: string | null;
+  /** the fill's opacity, 0 to 1 */
+  readonly opacity?: number;
+}
+
+/** One 3D part: a closed solid (or a few) of one material. Each part becomes one mesh. */
+export interface SolidPart {
+  /** what the part is, in the singular: "Tread", "Riser", "Handrail" */
+  readonly role: string;
+  /** a material's label (materials.ts): its colour, and its texture where one is set */
+  readonly material: string;
+  readonly faces: Face[];
+}
+
+/** What a builder makes of a kind's settings. */
+export interface Built {
+  readonly plan: PlanItem[];
+  readonly solids: SolidPart[];
+  /** values for the kind's "info" fields (an area, a riser count), by field name */
+  readonly data?: Readonly<Record<string, RecordValue>>;
+}
+
+// ---- points in plan ----
+
+export const pt = (x: number, y: number): Pt => ({ x, y });
+export const add = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y });
+export const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
+export const scale = (a: Pt, k: number): Pt => ({ x: a.x * k, y: a.y * k });
+export const dist = (a: Pt, b: Pt): number => Math.hypot(b.x - a.x, b.y - a.y);
+export const lerp = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+/** `p` turned `deg` degrees counter-clockwise about `about` (the origin when left out). */
+export function rot(p: Pt, deg: number, about: Pt = { x: 0, y: 0 }): Pt {
+  const r = (deg * Math.PI) / 180;
+  const [c, s] = [Math.cos(r), Math.sin(r)];
+  const [dx, dy] = [p.x - about.x, p.y - about.y];
+  return { x: about.x + dx * c - dy * s, y: about.y + dx * s + dy * c };
+}
+/** The unit vector from `a` to `b` ((1, 0) when they are the same point). */
+export function unit(a: Pt, b: Pt): Pt {
+  const d = dist(a, b);
+  return d > 1e-9 ? { x: (b.x - a.x) / d, y: (b.y - a.y) / d } : { x: 1, y: 0 };
+}
+/** `v` turned a quarter turn counter-clockwise: the left of a direction. */
+export const left = (v: Pt): Pt => ({ x: -v.y, y: v.x });
+
+// ---- rings (closed outlines, the last point joined to the first) ----
+
+/** A ring's area: positive when it runs counter-clockwise. */
+export function ringArea(ring: readonly Pt[]): number {
+  let a = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [p, q] = [ring[i], ring[(i + 1) % ring.length]];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return a / 2;
+}
+/** The ring running counter-clockwise. */
+export const ccw = (ring: readonly Pt[]): Pt[] => (ringArea(ring) < 0 ? [...ring].reverse() : [...ring]);
+/** The ring running clockwise. */
+export const cw = (ring: readonly Pt[]): Pt[] => (ringArea(ring) > 0 ? [...ring].reverse() : [...ring]);
+/** The length round a ring (closed) or along a path. */
+export function pathLength(points: readonly Pt[], closed = false): number {
+  let d = 0;
+  for (let i = 0; i + 1 < points.length; i++) d += dist(points[i], points[i + 1]);
+  return closed && points.length > 1 ? d + dist(points[points.length - 1], points[0]) : d;
+}
+/** A ring's centre of area (its corners' mean when it has no area). */
+export function centroid(ring: readonly Pt[]): Pt {
+  const a = ringArea(ring);
+  if (Math.abs(a) < 1e-9) return scale(ring.reduce(add, { x: 0, y: 0 }), 1 / Math.max(1, ring.length));
+  let [cx, cy] = [0, 0];
+  for (let i = 0; i < ring.length; i++) {
+    const [p, q] = [ring[i], ring[(i + 1) % ring.length]];
+    const k = p.x * q.y - q.x * p.y;
+    cx += (p.x + q.x) * k;
+    cy += (p.y + q.y) * k;
+  }
+  return { x: cx / (6 * a), y: cy / (6 * a) };
+}
+/** A ring without points repeated or closer than `tol` to the one before. */
+export function cleanRing(ring: readonly Pt[], tol = 0.01): Pt[] {
+  const out: Pt[] = [];
+  for (const p of ring) if (!out.length || dist(out[out.length - 1], p) > tol) out.push(p);
+  while (out.length > 1 && dist(out[0], out[out.length - 1]) <= tol) out.pop();
+  return out;
+}
+export const rectRing = (x0: number, y0: number, x1: number, y1: number): Pt[] => [pt(Math.min(x0, x1), Math.min(y0, y1)), pt(Math.max(x0, x1), Math.min(y0, y1)), pt(Math.max(x0, x1), Math.max(y0, y1)), pt(Math.min(x0, x1), Math.max(y0, y1))];
+/** Points round a circle or along an arc from `a0` to `a1` degrees (counter-clockwise when a1 > a0), ends included. */
+export function arcPoints(center: Pt, radius: number, a0: number, a1: number, steps = 24): Pt[] {
+  const n = Math.max(1, Math.round(steps));
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const a = ((a0 + ((a1 - a0) * i) / n) * Math.PI) / 180;
+    return { x: center.x + radius * Math.cos(a), y: center.y + radius * Math.sin(a) };
+  });
+}
+/** A regular polygon standing in for a circle, counter-clockwise. */
+export const circleRing = (center: Pt, radius: number, sides = 24): Pt[] => arcPoints(center, radius, 0, 360, sides).slice(0, -1);
+
+/**
+ * A ring moved out by `d` (in by a negative `d`), its corners mitred. Good for the plain outlines of
+ * slabs and roofs; a ring whose sides would cross once offset comes back as it would be drawn, crossed.
+ */
+export function offsetRing(ring: readonly Pt[], d: number): Pt[] {
+  const r = ccw(cleanRing(ring));
+  const n = r.length;
+  if (n < 3 || d === 0) return r;
+  return r.map((p, i) => {
+    const prev = r[(i + n - 1) % n];
+    const next = r[(i + 1) % n];
+    const [u, v] = [unit(prev, p), unit(p, next)];
+    // outward of a counter-clockwise ring is the right of travel
+    const [nu, nv] = [pt(u.y, -u.x), pt(v.y, -v.x)];
+    const m = add(nu, nv);
+    const len = Math.hypot(m.x, m.y);
+    if (len < 1e-6) return add(p, scale(nu, d));
+    const k = d / Math.max(0.2, (m.x * nu.x + m.y * nu.y) / len);
+    return add(p, scale(m, k / len));
+  });
+}
+
+/** Where a path is `d` along it, and which way it runs there; its end when `d` is past it. */
+export function alongPath(points: readonly Pt[], d: number, closed = false): { at: Pt; dir: Pt; segment: number } {
+  const pts = closed ? [...points, points[0]] : points;
+  let left = Math.max(0, d);
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const len = dist(pts[i], pts[i + 1]);
+    if (left <= len || i + 2 === pts.length) return { at: lerp(pts[i], pts[i + 1], len > 0 ? Math.min(1, left / len) : 0), dir: unit(pts[i], pts[i + 1]), segment: i };
+    left -= len;
+  }
+  return { at: pts[0] ?? pt(0, 0), dir: pt(1, 0), segment: 0 };
+}
+
+// ---- solids ----
+
+const flat = (p: Pt, z: number): number[] => [p.x, p.y, z];
+
+/** The caps of a prism over a ring with holes: triangles, since one face can't hold a hole. */
+function cappedWithHoles(outer: readonly Pt[], holes: readonly (readonly Pt[])[], z: (p: Pt) => number, up: boolean): Face[] {
+  const all = [...outer, ...holes.flat()];
+  const starts: number[] = [];
+  let at = outer.length;
+  for (const h of holes) {
+    starts.push(at);
+    at += h.length;
+  }
+  const tri = earcut(all.flatMap((p) => [p.x, p.y]), starts);
+  const out: Face[] = [];
+  for (let i = 0; i < tri.length; i += 3) {
+    const [a, b, c] = [all[tri[i]], all[tri[i + 1]], all[tri[i + 2]]];
+    const turn = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if (Math.abs(turn) < 1e-9) continue;
+    const order = turn > 0 === up ? [a, b, c] : [a, c, b];
+    out.push(order.flatMap((p) => flat(p, z(p))));
+  }
+  return out;
+}
+
+/**
+ * The solid over `ring` between a bottom and a top that may each slope: `bottom` and `top` give the
+ * height at a point of the plan (keep each one a plane, or its cap won't be flat). `holes` are cut
+ * right through.
+ */
+export function slopedPrism(ring: readonly Pt[], bottom: (p: Pt) => number, top: (p: Pt) => number, holes: readonly (readonly Pt[])[] = []): Face[] {
+  const outer = ccw(cleanRing(ring));
+  if (outer.length < 3) return [];
+  const inner = holes.map((h) => cw(cleanRing(h))).filter((h) => h.length >= 3);
+  const faces: Face[] = [];
+  for (const r of [outer, ...inner]) {
+    r.forEach((a, i) => {
+      const b = r[(i + 1) % r.length];
+      const side = [...flat(a, bottom(a)), ...flat(b, bottom(b)), ...flat(b, top(b)), ...flat(a, top(a))];
+      // a side with no height at one end is a triangle
+      if (Math.abs(top(a) - bottom(a)) < 1e-9) side.splice(9, 3);
+      else if (Math.abs(top(b) - bottom(b)) < 1e-9) side.splice(6, 3);
+      if (side.length >= 9 && (Math.abs(top(a) - bottom(a)) > 1e-9 || Math.abs(top(b) - bottom(b)) > 1e-9)) faces.push(side);
+    });
+  }
+  if (inner.length) {
+    faces.push(...cappedWithHoles(outer, inner, top, true), ...cappedWithHoles(outer, inner, bottom, false));
+  } else {
+    faces.push(outer.flatMap((p) => flat(p, top(p))), [...outer].reverse().flatMap((p) => flat(p, bottom(p))));
+  }
+  return faces;
+}
+
+/** The solid over `ring` from `z0` up to `z1`, `holes` cut right through. */
+export function prism(ring: readonly Pt[], z0: number, z1: number, holes: readonly (readonly Pt[])[] = []): Face[] {
+  const [lo, hi] = [Math.min(z0, z1), Math.max(z0, z1)];
+  return slopedPrism(ring, () => lo, () => hi, holes);
+}
+
+/** A box between two opposite corners. */
+export const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Face[] => prism(rectRing(x0, y0, x1, y1), z0, z1);
+
+/** An upright cylinder (a prism of `sides` sides). */
+export const cylinder = (center: Pt, radius: number, z0: number, z1: number, sides = 20): Face[] => prism(circleRing(center, radius, sides), z0, z1);
+
+type V3 = [number, number, number];
+const sub3 = (a: P3, b: P3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a: P3, b: P3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = (a: P3): V3 => {
+  const l = Math.hypot(a[0], a[1], a[2]);
+  return l > 1e-12 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0];
+};
+const at3 = (p: P3, s: P3, a: number, n: P3, b: number): V3 => [p[0] + s[0] * a + n[0] * b, p[1] + s[1] * a + n[1] * b, p[2] + s[2] * a + n[2] * b];
+
+/** The side (level, to the left of travel) and the up of a section standing across direction `u`. */
+function frame(u: P3): { side: V3; up: V3 } {
+  const level = Math.hypot(u[0], u[1]);
+  const side: V3 = level > 1e-9 ? [-u[1] / level, u[0] / level, 0] : [0, 1, 0];
+  // side, up and u make a right-handed set, so a section given counter-clockwise faces the run's end
+  return { side, up: norm(cross(u, side)) };
+}
+
+/** Faces joining a run of sections (each the same number of corners, counter-clockwise seen from the run's end), capped at both ends. */
+function skin(sections: readonly (readonly V3[])[]): Face[] {
+  const faces: Face[] = [];
+  for (let i = 0; i + 1 < sections.length; i++) {
+    const [a, b] = [sections[i], sections[i + 1]];
+    for (let k = 0; k < a.length; k++) {
+      const n = (k + 1) % a.length;
+      faces.push([...a[k], ...a[n], ...b[n], ...b[k]]);
+    }
+  }
+  if (sections.length) {
+    faces.push([...sections[0]].reverse().flat(), sections[sections.length - 1].flat());
+  }
+  return faces;
+}
+
+/**
+ * A bar of a rectangular section swept along `path` (two points make a straight bar): `width` across
+ * it, level, and `depth` the other way (upright for a level bar), centred on the path. Bends are mitred.
+ */
+export function bar(path: readonly P3[], width: number, depth: number): Face[] {
+  return swept(path, [[-width / 2, -depth / 2], [width / 2, -depth / 2], [width / 2, depth / 2], [-width / 2, depth / 2]]);
+}
+
+/** A round bar swept along `path`. */
+export function roundBar(path: readonly P3[], radius: number, sides = 10): Face[] {
+  return swept(path, Array.from({ length: sides }, (_, i) => [radius * Math.cos((2 * Math.PI * i) / sides), radius * Math.sin((2 * Math.PI * i) / sides)] as const));
+}
+
+/**
+ * A section swept along `path`: `section` is its corners as (across, up) about the path, across
+ * positive to the left of travel, counter-clockwise as (across, up) are drawn on paper.
+ */
+export function swept(path: readonly P3[], section: readonly (readonly [number, number])[]): Face[] {
+  const pts = path.filter((p, i) => i === 0 || Math.hypot(...sub3(p, path[i - 1])) > 1e-6);
+  if (pts.length < 2) return [];
+  const dirs = pts.slice(1).map((p, i) => norm(sub3(p, pts[i])));
+  const sections = pts.map((p, i) => {
+    const [before, after] = [dirs[Math.max(0, i - 1)], dirs[Math.min(dirs.length - 1, i)]];
+    const t = norm([before[0] + after[0], before[1] + after[1], before[2] + after[2]]);
+    const { side, up } = frame(t[0] || t[1] || t[2] ? t : after);
+    // a mitre is wider than the bar by one over the cosine of half the bend
+    const cos = Math.max(0.3, before[0] * t[0] + before[1] * t[1] + before[2] * t[2]);
+    const level = Math.hypot(before[0], before[1]) > 1e-9 && Math.hypot(after[0], after[1]) > 1e-9;
+    const [ka, kb] = level ? [1 / cos, 1] : [1, 1 / cos];
+    return section.map(([a, b]) => at3(p, side, a * ka, up, b * kb));
+  });
+  return skin(sections);
+}
+
+/** Faces moved by (dx, dy, dz). */
+export const moved = (faces: readonly Face[], dx: number, dy: number, dz = 0): Face[] => faces.map((f) => f.map((v, i) => v + (i % 3 === 0 ? dx : i % 3 === 1 ? dy : dz)));
+
+/** Faces turned `deg` degrees counter-clockwise about an upright line through `about` (the origin when left out). */
+export function turned(faces: readonly Face[], deg: number, about: Pt = { x: 0, y: 0 }): Face[] {
+  const r = (deg * Math.PI) / 180;
+  const [c, s] = [Math.cos(r), Math.sin(r)];
+  return faces.map((f) => {
+    const out = [...f];
+    for (let i = 0; i < f.length; i += 3) {
+      const [dx, dy] = [f[i] - about.x, f[i + 1] - about.y];
+      out[i] = about.x + dx * c - dy * s;
+      out[i + 1] = about.y + dx * s + dy * c;
+    }
+    return out;
+  });
+}
+
+/** Faces mirrored in the x axis (y negated), turned so they still face out. */
+export const mirroredY = (faces: readonly Face[]): Face[] =>
+  faces.map((f) => {
+    const corners: number[][] = [];
+    for (let i = 0; i < f.length; i += 3) corners.push([f[i], -f[i + 1], f[i + 2]]);
+    return corners.reverse().flat();
+  });
+
+/** The volume the faces close, mm³ (a closed solid's; positive when its faces face out). */
+export function volume(faces: readonly Face[]): number {
+  let v = 0;
+  for (const f of faces) {
+    for (let i = 3; i + 5 < f.length; i += 3) {
+      const [a, b, c] = [f.slice(0, 3), f.slice(i, i + 3), f.slice(i + 3, i + 6)];
+      v += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+    }
+  }
+  return v / 6;
+}
+
+/** The box round faces, or null with none. */
+export function boundsOf(faces: readonly Face[]): { min: V3; max: V3 } | null {
+  const min: V3 = [Infinity, Infinity, Infinity];
+  const max: V3 = [-Infinity, -Infinity, -Infinity];
+  for (const f of faces)
+    for (let i = 0; i < f.length; i++) {
+      min[i % 3] = Math.min(min[i % 3], f[i]);
+      max[i % 3] = Math.max(max[i % 3], f[i]);
+    }
+  return Number.isFinite(min[0]) ? { min, max } : null;
+}
+
+/** Why the faces can't be drawn (a number that isn't one, a face of under three corners), or null. */
+export function facesProblem(faces: readonly Face[]): string | null {
+  for (const f of faces) {
+    if (f.length < 9 || f.length % 3 !== 0) return `a face of ${f.length / 3} corners`;
+    if (!f.every(Number.isFinite)) return "a corner that isn't a number";
+  }
+  return null;
+}
+
+// ---- plan items ----
+
+export interface Ink {
+  readonly pen?: string | null;
+  readonly weight?: number;
+  readonly fill?: string | null;
+  readonly opacity?: number;
+}
+
+export const planLine = (a: Pt, b: Pt, ink: Ink = {}): PlanItem => ({ shape: { kind: "line", a, b }, ...ink });
+/** An outline (closed) or a run of lines (open) through `points`. */
+export const planPoly = (points: readonly Pt[], closed: boolean, ink: Ink = {}): PlanItem => ({ shape: { kind: "polygon", points: [...points], closed }, ...ink });
+/** A circle, or an arc from `start` sweeping `sweep` degrees counter-clockwise. */
+export const planArc = (center: Pt, radius: number, start = 0, sweep = 360, ink: Ink = {}): PlanItem => ({ shape: { kind: "arc", center, radius, startAngle: start, sweepAngle: sweep }, ...ink });
+/** Text `height` mm tall in the world (a builder multiplies paper mm by the layer's scale), centred on `at` unless `align` says otherwise. */
+export function planText(at: Pt, text: string, height: number, opts: { align?: "left" | "centre" | "right"; angle?: number; color?: string } = {}): PlanItem {
+  const hAlign = opts.align === "left" ? 1 : opts.align === "right" ? 3 : 2;
+  return { shape: { kind: "text", at, text, height, hAlign, vAlign: 3, angle: opts.angle ?? 0 }, pen: opts.color ?? "#000000" };
+}
+/** A dashed run through `points`: `on` drawn, `off` not, mm in the world. One object, its gaps hidden edges. */
+export function planDashes(points: readonly Pt[], on: number, off: number, ink: Ink = {}): PlanItem {
+  const out: Pt[] = [];
+  const hidden: number[] = [];
+  const step = Math.max(1e-6, on + off);
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [a, b] = [points[i], points[i + 1]];
+    const len = dist(a, b);
+    for (let d = 0; d < len; d += step) {
+      if (out.length) hidden.push(out.length - 1);
+      out.push(lerp(a, b, d / len), lerp(a, b, Math.min(len, d + on) / len));
+    }
+  }
+  return { shape: { kind: "polyline", points: out, closed: false, hidden }, ...ink, fill: null };
+}
+/** An arrow from `a` to `b` with a filled head `size` long: its shaft and its head. */
+export function planArrow(a: Pt, b: Pt, size: number, ink: Ink = {}): PlanItem[] {
+  const u = unit(a, b);
+  const n = left(u);
+  const base = sub(b, scale(u, size));
+  const colour = ink.pen ?? "#000000";
+  return [planLine(a, base, ink), planPoly([b, add(base, scale(n, size * 0.3)), sub(base, scale(n, size * 0.3))], true, { pen: colour, weight: ink.weight, fill: colour })];
+}

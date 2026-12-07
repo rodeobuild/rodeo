@@ -5,9 +5,32 @@
 // Run from web/:
 //   npx tsx src/app/doorWindow.check.ts
 
-import { buildFrom, DOOR, nextMark, DOOR_LAYOUT_FIELDS, getterOf, LABELS, planShapesOf, prismFaces, solidParts, WINDOW, WINDOW_LAYOUT_FIELDS, type Kind } from "./doorWindowDraw.ts";
+import {
+  buildFrom,
+  DOOR,
+  DOOR_LAYOUT_FIELDS,
+  getterOf,
+  LABELS,
+  layoutRowsOf,
+  nextMark,
+  materialColourOf,
+  numberingOf,
+  partMaterialsOf,
+  planShapesOf,
+  prismFaces,
+  solidParts,
+  suggestionsOf,
+  tagAngleOf,
+  tagShapesOf,
+  tagTextOf,
+  WINDOW,
+  WINDOW_LAYOUT_FIELDS,
+  type Kind,
+  type PartShape,
+} from "./doorWindowDraw.ts";
 import { DOOR_FIELDS, WINDOW_FIELDS } from "./doorWindowFields.ts";
 import { DOOR_CONFIGS, WINDOW_CONFIGS } from "./doorWindowShapes.ts";
+import type { NewShape } from "../core/index.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -120,6 +143,90 @@ check([...DOOR_LAYOUT_FIELDS, ...WINDOW_LAYOUT_FIELDS].every((f) => LABELS[f] !=
 // a new door or window's mark follows the highest number in use
 check(nextMark([]) === "1" && nextMark(["1", "2"]) === "3" && nextMark(["D7", "D2", "front"]) === "8" && nextMark(["front"]) === "1", "the next mark follows the highest number in use");
 check(DOOR_LAYOUT_FIELDS.includes("IDLabel") && WINDOW_LAYOUT_FIELDS.includes("IDLabel") && LABELS.IDLabel === "Mark", "doors and windows show their Mark in Object Info");
+
+// the Object Info layout: the sections under their dividers, each parameter in the table with its name, ids unique
+const dRows = layoutRowsOf(DOOR);
+const wRows = layoutRowsOf(WINDOW);
+const dividersOf = (rows: readonly { kind: string; label: string }[]): string => rows.filter((r) => r.kind === "divider").map((r) => r.label).join("|");
+const paramsOf = (rows: readonly { kind: string; field?: string }[]): string[] => rows.flatMap((r) => (r.kind === "param" && r.field ? [r.field] : []));
+check(dividersOf(dRows) === "Identity|Materials|Hardware|Specification", `door sections: ${dividersOf(dRows)}`);
+check(dividersOf(wRows) === "Identity|Materials|Specification", `window sections: ${dividersOf(wRows)}`);
+const doorDetail = ["IDLabel", "IDPrefix", "IDSuffix", "ShowTagin2D", "DoorMaterial", "DoorFinish", "FrameMaterial", "FrameFinish", "HWType", "HWLockType", "HWCloserType", "HWStopType", "HWNotes", "FrameFR", "Manuf", "Model", "Notes"];
+const windowDetail = ["IDLabel", "IDPrefix", "IDSuffix", "ShowTagin2D", "WindowMaterial", "WindowFinish", "FrameMaterial", "FrameFinish", "Glazing", "ManufSupplier", "Model"];
+const missingRows = (want: string[], rows: string[]): string[] => want.filter((f) => !rows.includes(f));
+check(missingRows(doorDetail, paramsOf(dRows)).length === 0, `every door detail row is in the layout${missingRows(doorDetail, paramsOf(dRows)).length ? `: missing ${missingRows(doorDetail, paramsOf(dRows)).join(", ")}` : ""}`);
+check(missingRows(windowDetail, paramsOf(wRows)).length === 0, `every window detail row is in the layout${missingRows(windowDetail, paramsOf(wRows)).length ? `: missing ${missingRows(windowDetail, paramsOf(wRows)).join(", ")}` : ""}`);
+check([...doorDetail].every((f) => doorNames.has(f)) && [...windowDetail].every((f) => windowNames.has(f)), "every detail row is in its parameter table");
+check(dRows.every((r) => r.kind !== "param" || r.label.length > 0) && wRows.every((r) => r.kind !== "param" || r.label.length > 0), "every layout row has a label");
+check(new Set(dRows.map((r) => r.id)).size === dRows.length && new Set(wRows.map((r) => r.id)).size === wRows.length, "layout ids are unique");
+check(dRows.find((r) => r.field === "IDLabel")?.label === "Mark" && dRows.find((r) => r.field === "DoorMaterial")?.label === "Leaf Material", "numbers and materials have their names");
+
+// the suggestions: the common values for the materials, finishes, hardware, fire rating and glazing; none for free text
+check(suggestionsOf("HWType")?.includes("Passage") === true && suggestionsOf("HWLockType")?.includes("Privacy Bolt") === true, "hardware sets and locks are offered");
+check(suggestionsOf("FrameMaterial")?.includes("Timber") === true && suggestionsOf("WindowMaterial")?.includes("uPVC") === true, "materials are offered");
+check(suggestionsOf("FrameFinish")?.includes("Powder Coated") === true && suggestionsOf("FrameFR")?.includes("FD30") === true, "finishes and fire ratings are offered");
+check(suggestionsOf("Glazing")?.includes("Obscure") === true && suggestionsOf("HWCloserType")?.includes("Floor Spring") === true, "glazing and closers are offered");
+check(suggestionsOf("Width") === undefined && suggestionsOf("IDLabel") === undefined && suggestionsOf("Manuf") === undefined, "numbers and free text offer nothing");
+
+// materials: the names Object Info offers and the table's own names, in any case; empty or unknown is white
+check(materialColourOf("Timber") === "#b98b56", "Timber is Oak's colour");
+check(materialColourOf("Aluminium") === "#b8bcc0" && materialColourOf("Steel") === "#8d9399", "Aluminium and Steel are their own");
+check(materialColourOf("Composite") === "#5c5f63" && materialColourOf("uPVC") === "#f5f5f3", "Composite and uPVC are their colours");
+check(materialColourOf(" timber ") === "#b98b56" && materialColourOf("Brick Red") === "#a4553f", "any case; a table name is its colour");
+check(materialColourOf("") === null && materialColourOf(undefined) === null && materialColourOf("Unobtanium") === null, "empty or unknown is white");
+
+// material colours on the right parts: a door's leaf and frame, a window's sash and frame; the rest stays white
+const timberAlu = solidParts(dd, 0, partMaterialsOf(DOOR, { DoorMaterial: "Timber", FrameMaterial: "Aluminium" }));
+const leaves = timberAlu.filter((p) => p.role === "leaf");
+const doorFrames = timberAlu.filter((p) => p.role === "frame");
+check(leaves.length > 0 && leaves.every((p) => p.colour === "#b98b56"), "a door's leaf is coloured by its leaf material");
+check(doorFrames.length > 0 && doorFrames.every((p) => p.colour === "#b8bcc0"), "a door's frame is coloured by its frame material");
+check(timberAlu.filter((p) => p.role !== "leaf" && p.role !== "frame").every((p) => p.colour === null), "other door parts stay white");
+check(solidParts(dd, 0).every((p) => p.colour === null), "no material set: every door part is white");
+const wd = buildFrom(WINDOW, getterOf(WINDOW, {}), WALL).drawn;
+const windowParts = solidParts(wd, 0, partMaterialsOf(WINDOW, { WindowMaterial: "Steel", FrameMaterial: "Timber" }));
+const sashes = windowParts.filter((p) => p.role === "sash");
+const windowFrames = windowParts.filter((p) => p.role === "frame");
+check(sashes.length > 0 && sashes.every((p) => p.colour === "#8d9399"), "a window's sash is coloured by its sash material");
+check(windowFrames.length > 0 && windowFrames.every((p) => p.colour === "#b98b56"), "a window's frame is coloured by its frame material");
+check(windowParts.filter((p) => p.role === "glass").every((p) => p.colour === null), "glass keeps its own look, not a material colour");
+
+// numbering in the tag: prefix, number and suffix; only a number the user ticked to show is tagged
+check(numberingOf({ IDPrefix: "D", IDLabel: "07", IDSuffix: "A", ShowTagin2D: true }).show === true, "a ticked door is tagged");
+check(numberingOf({ ShowTagin2D: "yes" }).show === false, "only a true Show Tag tags");
+check(tagTextOf({ prefix: "D", label: "01", suffix: "A", show: true }) === "D01A" && tagTextOf({ prefix: "W", label: "12", suffix: "", show: true }) === "W12", "the tag is prefix, number, suffix");
+
+// the tag in plan: a circle for a door, on the side it swings to; the text in its centre, 2.5 mm, centred on the opening
+const textOf = (ps: readonly PartShape[]): Extract<NewShape, { kind: "text" }> | undefined =>
+  ps.map((p) => p.shape).find((s): s is Extract<NewShape, { kind: "text" }> => s.kind === "text");
+const doorTag = { prefix: "D", label: "01", suffix: "", show: true };
+const tagD = tagShapesOf(DOOR, dd, doorTag, 1, 0);
+const circleD = tagD[0]?.shape;
+check(tagD.length === 2 && circleD?.kind === "arc" && circleD.radius === 4, "a tagged door has a 4 mm circle and its text");
+check(circleD?.kind === "arc" && Math.abs(circleD.center.x) < 0.01 && circleD.center.y > 50 && circleD.center.y < 70, `the door's tag sits beside its frame on the swing side: y ${circleD?.kind === "arc" ? circleD.center.y.toFixed(1) : "?"}`);
+const textD = textOf(tagD);
+check(textD?.text === "D01" && textD.height === 2.5 && textD.hAlign === 2 && textD.vAlign === 3 && textD.angle === 0, "the door's tag reads D01 at 2.5 mm, centred, upright");
+check(textD !== undefined && circleD?.kind === "arc" && Math.abs(textD.at.x - circleD.center.x) < 0.01 && Math.abs(textD.at.y - circleD.center.y) < 0.01, "the text is in the circle's centre");
+const tagD100 = tagShapesOf(DOOR, dd, doorTag, 100, 0);
+const circle100 = tagD100[0]?.shape;
+check(circle100?.kind === "arc" && circle100.radius === 400 && textOf(tagD100)?.height === 250, "a 1:100 layer draws the tag 100 times its paper size");
+// a window's tag: a hexagon on the outside (below the wall's centre line), centred on its width
+const tagW = tagShapesOf(WINDOW, wd, { prefix: "W", label: "03", suffix: "", show: true }, 1, 0);
+const hex = tagW[0]?.shape;
+check(hex?.kind === "polygon" && hex.points.length === 6 && hex.closed, "a window's tag is a hexagon");
+check(hex?.kind === "polygon" && hex.points.every((p) => p.y < 0) && Math.abs(hex.points.reduce((a, p) => a + p.x, 0) / 6) < 0.01, "a window's tag is on its outside, centred on its width");
+check(textOf(tagW)?.text === "W03", "the window's tag reads W03");
+// not shown, or nothing to show: no tag
+check(tagShapesOf(DOOR, dd, { ...doorTag, show: false }, 1, 0).length === 0, "an untagged door has no tag");
+check(tagShapesOf(DOOR, dd, { prefix: "", label: "", suffix: "", show: true }, 1, 0).length === 0, "a tag with no number has no tag");
+// the text turns with the wall and stays the right way up: its world angle (turned + its own) is never upside down
+const upright = (turned: number): boolean => {
+  const a = tagAngleOf(turned);
+  const world = (((turned + a) % 360) + 360) % 360;
+  return (world <= 90 || world >= 270) && Math.abs(a % 180) < 1e-9;
+};
+check([0, 30, 90, 135, 180, 225, 270, 315, -45].every(upright), "a tag's text reads the right way up at every turn");
+check(textOf(tagShapesOf(DOOR, dd, doorTag, 1, 180))?.angle === tagAngleOf(180) && tagAngleOf(180) === -180, "a door turned 180 degrees gets its text turned back");
 
 console.log(`\ndoors: ${DOOR_CONFIGS.length} configurations, ${doorTotals.plan} plan shapes and ${doorTotals.parts} closed parts at defaults`);
 console.log(`windows: ${WINDOW_CONFIGS.length} configurations, ${windowTotals.plan} plan shapes and ${windowTotals.parts} closed parts at defaults`);

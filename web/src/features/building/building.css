@@ -1,0 +1,301 @@
+/* Building objects: the layer editor and the gallery. Tokens only (docs/DESIGN.md). */
+
+.menu-dialog.bd-layers-dialog {
+  width: min(760px, calc(100vw - 32px));
+  max-width: none;
+}
+
+.bd-layers-wrap {
+  display: flex;
+  gap: var(--sp-4);
+  align-items: flex-start;
+}
+
+.bd-layers-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--sp-1);
+}
+
+.bd-layers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.bd-layer {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1.1fr) minmax(0, 1.4fr) 84px 26px 26px 26px;
+  gap: var(--sp-1);
+  align-items: center;
+}
+
+.bd-layer.offsets {
+  grid-template-columns: 14px minmax(0, 1fr) minmax(0, 1.2fr) 76px 76px 76px 26px 26px 26px;
+}
+
+.bd-layer-head {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.bd-layer .menu-dialog-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.bd-layer input.menu-dialog-input:not(.bd-num) {
+  text-align: left;
+}
+
+.bd-swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+}
+
+.btn.bd-icon {
+  width: 26px;
+  min-width: 0;
+  padding: 0;
+}
+
+.bd-layers-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--sp-1);
+}
+
+.bd-total {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-section-wrap {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.bd-section {
+  width: 132px;
+  height: 132px;
+  /* the drawing's paper */
+  background: #fff;
+  border-radius: var(--r-sm);
+}
+
+.bd-section-note {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+/* the gallery */
+
+.menu-dialog.bd-gallery-dialog {
+  width: min(860px, calc(100vw - 32px));
+  max-width: none;
+}
+
+.bd-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--sp-2);
+  max-height: 62vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.bd-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  transition: background var(--dur-1) ease, border-color var(--dur-1) ease;
+}
+
+.bd-card:hover {
+  background: var(--fill-hover);
+}
+
+.bd-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.bd-card.on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.bd-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 104px;
+  overflow: hidden;
+  /* the drawing's paper */
+  background: #fff;
+  border-radius: var(--r-xs);
+}
+
+.bd-thumb svg {
+  width: 100%;
+  height: 100%;
+}
+
+.bd-card-name {
+  padding: 0 2px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+
+/* wall types */
+
+.menu-dialog.bd-types-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-width: none;
+}
+
+.bd-types-wrap {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+}
+
+.bd-types {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  max-height: 52vh;
+  gap: 2px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.bd-type {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  gap: var(--sp-2);
+  align-items: center;
+  min-height: var(--row-h);
+  padding: 0 var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.bd-type:hover {
+  background: var(--fill-hover);
+}
+
+.bd-type:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.bd-type.on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.bd-type-bands {
+  display: flex;
+  height: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+}
+
+.bd-type-band {
+  flex: 1 1 0;
+  min-width: 2px;
+}
+
+.bd-type-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bd-type-size {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-types-buttons {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+/* Object Info: a wall's layers */
+
+.bd-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.bd-info-title {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.bd-info-layer {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  gap: var(--sp-2);
+  align-items: center;
+  font-size: var(--fs-sm);
+}
+
+.bd-info-layer-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bd-info-layer-size {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-info-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin-top: var(--sp-1);
+}
+
+/* Work Like restates .btn padding with a :root[data-look] selector; the icon button keeps none */
+html:root[data-look] .btn.bd-icon {
+  padding: 0;
+}

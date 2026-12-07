@@ -9,7 +9,7 @@
 export type Pt = { x: number; y: number };
 
 /** what a part is, so the planner can give it a class and a look */
-export type PartRole = "frame" | "leaf" | "swing" | "glass" | "sash" | "sill" | "threshold" | "trim" | "mullion";
+export type PartRole = "frame" | "leaf" | "swing" | "glass" | "sash" | "sill" | "threshold" | "trim" | "mullion" | "tag";
 
 export interface PlanShape {
   role: PartRole;

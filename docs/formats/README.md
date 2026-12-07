@@ -44,13 +44,13 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3490 parts: 175 ✅, 1816 🟡, 219 🟠, 1280 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3493 parts: 175 ✅, 1819 🟡, 219 🟠, 1280 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [Vectorworks objects (.vwx)](vwx-objects.md) | 250 | 2 | 212 | 18 | 18 | 1% | 86% | 2026-12-06 | Line markers and drop shadow bytes (125 bytes +1, +5, +6; 101 blur against offset): a private drawing with ea… |
+| [Vectorworks objects (.vwx)](vwx-objects.md) | 253 | 2 | 215 | 18 | 18 | 1% | 86% | 2026-12-06 | Line markers and drop shadow bytes (125 bytes +1, +5, +6; 101 blur against offset): a private drawing with ea… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 160 | 1 | 122 | 16 | 21 | 1% | 77% | 2026-12-06 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 153 | 29 | 96 | 17 | 11 | 19% | 82% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 132 | 8 | 81 | 24 | 19 | 6% | 67% | 2026-12-06 | Read STYLE (type 53) and its font, height, width factor and oblique fields, and apply them to TEXT, MTEXT and… |

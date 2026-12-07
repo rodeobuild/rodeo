@@ -211,6 +211,8 @@ export interface PluginDriver {
   display?(field: string, value: RecordValue, kind: FieldKind): string | undefined;
   /** a popup's or radio button's choices: the value kept and the name shown; undefined for other fields */
   choices(field: string): readonly { readonly value: string; readonly label: string }[] | undefined;
+  /** a text parameter's common values, offered as suggestions (Object Info's list); the user may type any other text */
+  suggestions?(field: string): readonly string[] | undefined;
   /**
    * Places a new one on `layerId` with its origin at `at`, turned `angle` degrees; `size` is a drag's
    * length (linear) or width and height (rect), in mm, or null for a click.

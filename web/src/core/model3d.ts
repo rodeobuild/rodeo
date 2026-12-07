@@ -2574,6 +2574,8 @@ function walkChildren(ctx: Ctx, parent: Rec, m: Xf, topId: string | null, only?:
         const outer = ctx.texture;
         const layer = c.type === SLAB ? componentTexture(ctx.doc, c, b, ctx.textures) : -1;
         if (layer > 0) ctx.texture = layer;
+        // a layered plain wall's layer (a group of its own in the wall) shows the texture it holds
+        else if (wall && c.type === GROUP) ctx.texture = textureOf(ctx.doc, c, outer);
         const pieces = c.type === EXTRUDE || c.type === MULTI_EXTRUDE ? texturedPieces(ctx, c, g) : [overallUvs(ctx, c, g)];
         for (const piece of pieces) emit(ctx, piece, mm, c, top);
         ctx.texture = outer;

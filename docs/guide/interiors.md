@@ -2,6 +2,22 @@
 
 This page covers the Furniture/Fixtures tool set: tables, seating, wall fixtures, ceiling grids, railings, cabinets and countertops.
 
+## Kitchens, bathrooms and furniture in 3D
+
+These three are building objects (see [Building objects](architecture.md#building-objects)): drawn in plan and 3D from their settings, changed in Object Info, and repainted with the Materials palette. They are in the Building Shell tool set and under **AEC › Building Objects…**.
+
+### Kitchen Units
+
+With the **Kitchen Units** tool, drag a run of units along a wall. Object Info sets its **Layout** (Base Units, Base and Wall Units, Tall Units, Island), length and depth, the widest unit, doors, drawers or a mix, bar handles, knobs or handleless, the worktop with its overhang and upstand, a sink and a hob with where each sits along the run, and the materials of carcass, fronts, worktop and handles. It shows the number of units and the worktop's area.
+
+### Sanitary Fixture
+
+The **Sanitary Fixture** tool places a WC, wall-hung WC, basin, pedestal basin, vanity unit, bath, freestanding bath, shower tray, shower enclosure, bidet or urinal with its back to the wall. Each comes at its usual size; type a width, depth or height to change it, and choose which hand a bath or shower is.
+
+### Furniture
+
+The **Furniture** tool places a bed (double, single, bunk), sofa, corner sofa, armchair, dining table with or without chairs, round table and chairs, coffee table, desk with or without a chair, chair, wardrobe, chest of drawers, bookcase, bedside table, TV unit or rug. Each comes at its usual size, which typed sizes change; a table's **Seats** sets its chairs. Frame, fabric and handle materials are its own.
+
 ## Tables and seating
 
 ### Table and Chairs
@@ -54,11 +70,7 @@ With the **Ceiling Grid** tool, drag a rectangle (key <kbd>1</kbd>) or click a p
 
 ### Railing/Fence
 
-With the **Railing/Fence** tool, click each corner of its path, a double-click or <kbd>Enter</kbd> ending it, a click on the first corner closing it. It's drawn in plan with:
-
-- its top rail
-- posts (at the start, end and corners, and between them by approximate distance, fixed distance or number)
-- frame bars or panels
+The **Railing/Fence** tool draws a balustrade or fence along a path, in plan and 3D, with posts, rails and balusters, glass, bars, cables or pickets between them. See [Railing](architecture.md#railing).
 
 ### Custom Cabinet
 

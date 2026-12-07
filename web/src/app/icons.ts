@@ -43,6 +43,17 @@ export const TOOL_ICON: Record<ToolId, string> = {
   window: svg('<path d="M2 9h5v6H2M22 9h-5v6h5"/><path d="M7 11h10M7 13h10"/>'),
   // slab: a slab seen from above at an angle, its top face and its edge
   slab: svg('<path d="M3 11l7-5h11l-7 5z"/><path d="M3 11v3h11l7-5V6M14 11v3"/>'),
+  building: svg('<path d="M4 20V9l8-5 8 5v11z"/><path d="M9.5 20v-6h5v6M4 9h16"/>'),
+  curvedwall: svg('<path d="M4 20a16 16 0 0 1 16-16"/><path d="M9 20a11 11 0 0 1 11-11"/><path d="M4 20h5M20 4v5"/>'),
+  spiralstair: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5"/><path d="M12 10.5V3M13.3 11.2l6.2-3.6M13.5 12.6l6.5 3.2M11 13.2L7.5 19.8M10.5 12H3"/>'),
+  roof: svg('<path d="M3 13l9-8 9 8"/><path d="M5.5 11.5V19h13v-7.5"/><path d="M12 5v14"/>'),
+  curtainwall: svg('<path d="M4 4h16v16H4z"/><path d="M9.3 4v16M14.7 4v16M4 10h16"/>'),
+  kitchen: svg('<path d="M3 9h18v10H3z"/><path d="M3 12h18M9 12v7M15 12v7M3 9V7h18v2"/><path d="M6 15.5v1M12 15.5v1M18 15.5v1"/>'),
+  sanitary: svg('<path d="M4 11h16v2a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z"/><path d="M7 11V6a2 2 0 0 1 4 0"/><path d="M9 19v2M15 19v2"/>'),
+  furniture: svg('<path d="M4 12V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M2.5 12h19v5h-19z"/><path d="M5 17v2M19 17v2"/>'),
+  chimney: svg('<path d="M8 21V8h8v13"/><path d="M6.5 8h11M9.5 8V4.5h5V8"/><path d="M8 13h8M8 17h8M12 8v5M10 13v4M14 13v4"/>'),
+  beam: svg('<path d="M3 8h18M3 16h18M8 8v8M16 8v8"/><path d="M3 6.5v3M21 6.5v3M3 14.5v3M21 14.5v3"/>'),
+  paintmaterial: svg('<path d="M5 4h10v6H5z"/><path d="M15 6h3v6h-8v3"/><path d="M8.5 15h3v5.5h-3z"/>'),
   // plug-in insertion: a part with a parameter handle, set down at an insertion cross
   plugin: svg('<rect x="8" y="3" width="13" height="13" rx="2"/><path d="M12 7h5M12 11h3"/><path d="M5 15v6M2 18h6"/>'),
   // camera: a camera body with its lens, looking right

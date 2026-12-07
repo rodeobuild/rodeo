@@ -69,6 +69,7 @@ import { groupByFolder, symbolDefsOf } from "./resources.ts";
 import { foldAll, foldingSection } from "./sections.ts";
 import { keepFocus, noteTabKey } from "./keepFocus.ts";
 import { onActivePane } from "../viewPanes.ts";
+import { wallSourceOf, wallSources } from "../wallSources.ts";
 
 const MIXED = "— mixed —";
 /** select value for "From template"; "" is reserved for MIXED */
@@ -420,7 +421,17 @@ function wallSection(doc: VwxDocument, id: string, w: WallInfo): HTMLElement {
   const units = doc.info.units;
   const length = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y);
   const line = (label: string, start: Pt, end: Pt): boolean => tryEdit(label, (s) => s.setWallLine(id, start, end));
-  const heights = (bottom: number, top: number): boolean => tryEdit("Wall Height", (s) => s.setWallHeights(id, bottom, top));
+  // a wall of a feature's type is made again at its new height, so its layers keep their offsets; it may come back as another object
+  const heights = (bottom: number, top: number): boolean => {
+    const r = attempt("Wall Height", (s) =>
+      s.batch(() => {
+        s.setWallHeights(id, bottom, top);
+        return wallSources().reduce((now, src) => src.reheighted(s, now), id);
+      }),
+    );
+    if (r && r.value !== id) setSelection([r.value]);
+    return r !== null;
+  };
   const stretch = (v: number): boolean => {
     const k = v / length;
     return line("Wall Length", w.start, { x: w.start.x + (w.end.x - w.start.x) * k, y: w.start.y + (w.end.y - w.start.y) * k });
@@ -447,9 +458,13 @@ function wallSection(doc: VwxDocument, id: string, w: WallInfo): HTMLElement {
  * the wall's own chosen (or shown apart when there is none to copy, as when it holds a door).
  */
 function wallStyleSelect(id: string, w: WallInfo, units: string | undefined): HTMLSelectElement {
-  const kinds = store.session?.wallTemplates() ?? [];
+  const session = store.session;
+  // the wall types features offer, as high as this wall, then the walls the drawing has to copy
+  const typed = wallSources().flatMap((src) => [...src.templates(w.top - w.bottom)]);
+  const kinds = [...typed, ...(session?.wallTemplates() ?? [])];
   const label = (style: string | null, thickness: number): string => `${style ?? "Unstyled"} · ${formatLength(thickness, units)}`;
-  const own = kinds.find((k) => k.style === w.style && Math.abs(k.thickness - w.thickness) <= 1e-6);
+  const mine = session ? wallSources().map((src) => src.templateOf(session, id)).find((t) => t !== null) : null;
+  const own = mine ? kinds.find((k) => k.id === mine) : kinds.find((k) => !typed.includes(k) && k.style === w.style && Math.abs(k.thickness - w.thickness) <= 1e-6);
   const select = h(
     "select",
     { cls: "select", attrs: { "aria-label": "Wall style" } },
@@ -459,7 +474,16 @@ function wallStyleSelect(id: string, w: WallInfo, units: string | undefined): HT
   select.value = own?.id ?? "";
   select.addEventListener("change", () => {
     if (!select.value || select.value === own?.id) return;
-    const r = attempt("Wall Style", (s) => s.setWallStyle(id, select.value));
+    const template = select.value;
+    const r = attempt("Wall Style", (s) =>
+      s.batch(() => {
+        const source = wallSourceOf(template);
+        if (source) return source.restyle(s, id, template);
+        const next = s.setWallStyle(id, template);
+        for (const src of wallSources()) src.cleared(s, next);
+        return next;
+      }),
+    );
     if (r) setSelection([r.value]);
     else select.value = own?.id ?? "";
   });
@@ -1562,6 +1586,16 @@ function committedText(value: string, commit: (v: string) => boolean): HTMLInput
   return input;
 }
 
+let suggestionLists = 0;
+
+/** A text field offering `suggestions` in a list it drops down (any other text is still typed): the field and its list in one wrapper. */
+function withSuggestions(input: HTMLInputElement, suggestions: readonly string[]): HTMLElement {
+  const id = `info-suggest-${++suggestionLists}`;
+  input.setAttribute("list", id);
+  const list = h("datalist", { attrs: { id } }, ...suggestions.map((s) => h("option", { value: s })));
+  return h("span", { cls: "info-suggest" }, input, list);
+}
+
 /** A select that goes back to `current` when `commit` refuses the new choice. */
 function committedSelect(
   options: readonly Choice[],
@@ -1993,8 +2027,11 @@ function fieldControl(ctx: RecordCtx, f: RecordField): HTMLElement {
     case "volume":
       return readOnly(fmt(n));
     case "text":
-    case "choice":
-      return committedText(String(f.value), edit);
+    case "choice": {
+      const input = committedText(String(f.value), edit);
+      const suggestions = driver?.suggestions?.(f.name);
+      return suggestions?.length ? withSuggestions(input, suggestions) : input;
+    }
     case "class":
       return nameSelect(ctx.classNames, String(f.value), edit);
     case "layer":

@@ -41,6 +41,26 @@ export const DRAWS_IN_3D: ReadonlySet<ToolId> = new Set<ToolId>([
   "sphere",
   "hemisphere",
   "cone",
+  // the building tools: walls, what is set in them, and the objects placed on the floor
+  "wall",
+  "walljoin",
+  "door",
+  "window",
+  "slab",
+  "stair",
+  "column",
+  "ramp",
+  "railing",
+  "building",
+  "curvedwall",
+  "spiralstair",
+  "roof",
+  "curtainwall",
+  "kitchen",
+  "sanitary",
+  "furniture",
+  "chimney",
+  "beam",
 ]);
 
 /** the record types of the 2D objects shown on their plane: lines, rectangles, polygons, arcs and circles, rounded rectangles, polylines */

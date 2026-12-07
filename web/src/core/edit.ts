@@ -13,7 +13,8 @@ import { ATTR_END, BLACK, BY_CLASS, BY_CLASS_BITS, BY_CLASS_KEYS, CLASS_TEXT_STY
 import { concat, encodeUtf16, f64, i16, i32, setF64, setI16, setI32, setU16, setU32, setU64, u16, u32, u64 } from "./bytes.ts";
 import { cameraDrawing, cameraFields, DEFAULT_SUN, heliodonDrawing, heliodonParams } from "./viewObjects.ts";
 import { WallInserts, type HoleSize, type PlanLike, type WallInsertPlace } from "./wallInserts.ts";
-import { worksheetImageTemplate, symbolDefinitionTemplate, symbolLibraryTemplate, builtinTemplates, imageTexture, shaderFormatList, extrudeShell as builtinExtrudeShell, meshShell as builtinMeshShell, pluginTemplate, poly3dHead as builtinPoly3dHead, WALL_SHELL_LENGTH, plainWall, wallShell, viewportShell as builtinViewportShell, recordFormatTemplate, colorTexture, hatchTemplate, lineTypeTemplate, type Template } from "./builtins.ts";
+import { worksheetImageTemplate, symbolDefinitionTemplate, symbolLibraryTemplate, builtinTemplates, imageTexture, shaderFormatList, extrudeShell as builtinExtrudeShell, meshShell as builtinMeshShell, pluginTemplate, poly3dHead as builtinPoly3dHead, WALL_SHELL_LENGTH, plainWall, layeredWall, wallShell, viewportShell as builtinViewportShell, recordFormatTemplate, colorTexture, hatchTemplate, lineTypeTemplate, type Template } from "./builtins.ts";
+import { paler, PLAIN_WALL, plainWallSize, type PlainWallLayer } from "./wallLayers.ts";
 import {
   FILL_MAPPING,
   LOCUS,
@@ -614,7 +615,6 @@ function stretchableWall(doc: Model, r: Rec): [number, number] | null {
 const MIN_TEE_SINE = Math.sin((15 * Math.PI) / 180);
 
 /** A wall's control line and how far its plan drawing reaches across it, left of it positive; null for one with no length. */
-const PLAIN_WALL = "plain-wall:";
 
 /** The sizes a drawing with no styled walls can start a wall in, not copied from anything: inches or millimetres, a storey high. */
 function plainWalls(units: string | undefined): WallTemplate[] {
@@ -629,11 +629,6 @@ function classPlainWall(copies: readonly Uint8Array[], cls: number): void {
   for (const part of copies) if (part[0x19] === 5 || part[0x19] === 11) setU32(part, 0x20, cls);
 }
 
-function plainWallSize(id: string): { thickness: number; height: number } | null {
-  if (!id.startsWith(PLAIN_WALL)) return null;
-  const [thickness, height] = id.slice(PLAIN_WALL.length).split(":").map(Number);
-  return thickness > 0 && height > 0 ? { thickness, height } : null;
-}
 
 function wallPlan(r: Rec): { start: Pt; end: Pt; u: Pt; length: number; lo: number; hi: number } | null {
   const w = readWall(r.data);
@@ -2133,7 +2128,9 @@ export class Session implements EditSession {
         if (!writeTexturePart(p.mut(dict.index), part, own)) throw new Error(`this object has no texture part ${part}`);
       } else {
         if (part !== OVERALL) throw new Error("an object without texture parts takes a texture on the whole object");
-        if (!dict && !TAKES_TEXTURE.has(r.type)) throw new Error(`${typeLabel(r.type)} objects don't take a texture here`);
+        // a layered plain wall's layer is a group of its own in the wall, and takes a texture as the layer's
+        const wallLayer = r.type === 11 && r.parent?.type === WALL;
+        if (!dict && !TAKES_TEXTURE.has(r.type) && !wallLayer) throw new Error(`${typeLabel(r.type)} objects don't take a texture here`);
         // a new part starts mapped as the drawing's objects of its type mostly are
         const [flag, mapping] = usualOf(r.type);
         const body = newTextureDict(newPartsOf(r.type, t ?? TEXTURE_NONE, { flag, mapping }), dict ? tailValues(dict.data) : [0]);
@@ -2999,12 +2996,17 @@ export class Session implements EditSession {
   }
 
   addWall(layerId: string, start: Pt, end: Pt, template: string, classIndex?: number, joins: { before?: string; after?: string } = {}): string {
+    // one step, the colours a layered wall adds to the drawing's among it
+    return this.batch(() => this.addWallIn(layerId, start, end, template, classIndex, joins));
+  }
+
+  private addWallIn(layerId: string, start: Pt, end: Pt, template: string, classIndex: number | undefined, joins: { before?: string; after?: string }): string {
     const plain = plainWallSize(template);
     const tpl = plain ? null : this.object(template);
     if (tpl && (tpl.type !== WALL || !stretchableWall(this.doc, tpl))) throw new Error("a new wall copies a straight wall with square ends and nothing set in it");
     if (![start.x, start.y, end.x, end.y].every(Number.isFinite)) throw new Error("a wall's ends are finite numbers");
     if (!(Math.hypot(end.x - start.x, end.y - start.y) > 1)) throw new Error("a wall's ends are the same point");
-    const shell = plain ? this.plainWallShell(plain.thickness, plain.height) : templateOf(tpl!);
+    const shell = plain ? this.plainWallShell(plain.thickness, plain.height, plain.layers) : templateOf(tpl!);
     const w = readWall(shell.recs[0])!;
     const layer = this.container(layerId);
     const cls = classIndex ?? this.noneClass();
@@ -3133,7 +3135,8 @@ export class Session implements EditSession {
   }
 
   /** A plain wall to place, its plan drawing written here since a polygon's geometry is the session's to encode. */
-  private plainWallShell(thickness: number, height: number): Template {
+  private plainWallShell(thickness: number, height: number, layers: readonly PlainWallLayer[] | null = null): Template {
+    if (layers?.length) return this.layeredWallShell(height, layers);
     const half = thickness / 2;
     const plan = writeGeometry(builtinTemplates().get(5)!.recs[0], {
       kind: "polygon",
@@ -3147,6 +3150,52 @@ export class Session implements EditSession {
     });
     writeAttrs(plan, { fillPattern: 1, fillFore: 256, fillBack: 256 });
     return wallShell(thickness, height, plan);
+  }
+
+  /**
+   * A plain wall of layers to place, along x from the origin as wallShell lays one: the first layer on
+   * its left (+y), each a band of its paler colour in plan and a solid of its colour in a group of
+   * its own, from its bottom offset above the wall's foot to its top offset below the wall's top.
+   */
+  private layeredWallShell(height: number, layers: readonly PlainWallLayer[]): Template {
+    const thickness = layers.reduce((sum, l) => sum + l.thickness, 0);
+    const colors = this.addColors(layers.flatMap((l) => [l.color, paler(l.color)]));
+    const polygon = builtinTemplates().get(5)!.recs[0];
+    const plans: Uint8Array[] = [];
+    const solids: { edges: [[number, number, number], [number, number, number]][]; attrs: Partial<Attributes> }[] = [];
+    let left = thickness / 2;
+    layers.forEach((l, i) => {
+      const [y1, y0] = [left, left - l.thickness];
+      left = y0;
+      const plan = writeGeometry(polygon, {
+        kind: "polygon",
+        points: [
+          { x: 0, y: y0 },
+          { x: WALL_SHELL_LENGTH, y: y0 },
+          { x: WALL_SHELL_LENGTH, y: y1 },
+          { x: 0, y: y1 },
+        ],
+        closed: true,
+      });
+      writeAttrs(plan, { fillPattern: 1, fillFore: colors[2 * i + 1], fillBack: colors[2 * i + 1], fillOpacity: 100, lineStyle: 2, lineWeight: 7, penFore: BLACK, penBack: BLACK });
+      plans.push(plan);
+      const z0 = Math.min(height - 1, l.bottomOffset ?? 0);
+      const z1 = Math.max(z0 + 1, height - (l.topOffset ?? 0));
+      const corners: [number, number][] = [
+        [0, y0],
+        [WALL_SHELL_LENGTH, y0],
+        [WALL_SHELL_LENGTH, y1],
+        [0, y1],
+      ];
+      const at = (k: number, z: number): [number, number, number] => [corners[k % 4][0], corners[k % 4][1], z];
+      const edges = [0, 1, 2, 3].flatMap((k): [[number, number, number], [number, number, number]][] => [
+        [at(k, z0), at(k + 1, z0)],
+        [at(k, z1), at(k + 1, z1)],
+        [at(k, z0), at(k, z1)],
+      ]);
+      solids.push({ edges, attrs: { fillPattern: 1, fillFore: colors[2 * i], fillBack: colors[2 * i], fillOpacity: 100, lineStyle: 2, lineWeight: 7, penFore: BLACK, penBack: BLACK } });
+    });
+    return layeredWall({ x: 0, y: 0 }, { x: WALL_SHELL_LENGTH, y: 0 }, thickness, 0, height, plans, solids);
   }
 
   objectsFromShapes(ids: readonly string[], kind: "wall" | "slab", template: string, classIndex?: number, removeShapes = false): string[] {
@@ -3860,6 +3909,10 @@ export class Session implements EditSession {
   }
 
   setWallStyle(id: string, template: string): string {
+    return this.batch(() => this.setWallStyleIn(id, template));
+  }
+
+  private setWallStyleIn(id: string, template: string): string {
     const r = this.object(id);
     const line = r.type === WALL ? readWall(r.data) : null;
     if (!line || !wallPlan(r) || !r.parent) throw new Error("that object isn't a straight wall");
@@ -3868,7 +3921,7 @@ export class Session implements EditSession {
     if (tpl && (tpl.type !== WALL || !stretchableWall(this.doc, tpl))) throw new Error("a wall's new style is copied from a straight wall with square ends and nothing set in it");
     if (tpl === r) return id;
     if (this.wallParts(r).inserts.length) throw new Error("a wall with doors, windows or symbols set in it can't change style yet");
-    const shell = plain ? this.plainWallShell(plain.thickness, plain.height) : templateOf(tpl!);
+    const shell = plain ? this.plainWallShell(plain.thickness, plain.height, plain.layers) : templateOf(tpl!);
     const w = readWall(shell.recs[0])!;
     if (!(w.top - w.bottom > 1)) throw new Error("the wall that style is copied from has no height");
     // how it meets the walls around it, before it goes: mitred at its corners, met on its sides,

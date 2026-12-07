@@ -22,6 +22,23 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-07T12:00:00Z",
+    "design-a-house",
+    "Design a house from a blank page: real walls, stairs, slabs and roofs, edited in 3D",
+    `A building designer drew a simple house in Rodeo and sent us where it fell short. This is the answer.
+- Walls are built in layers. Pick a wall type in the Wall tool (brick cavity, timber frame, stud partition and eight more) and each layer is drawn in plan and 3D in its own material. AEC > Wall Types edits them: add layers, set each one's material and thickness, and how far it stops below the top or runs below the floor. Every wall of a type follows, doors and windows staying put.
+- Curved walls: click a start, a point on the curve and an end.
+- Edit in 3D: the wall, door, window, slab, stair and other building tools now draw in the 3D view, and a selected wall shows handles to drag its ends and its height. Slabs, roofs and railings have a handle at each corner.
+- Stairs are real: straight, L and U stairs with landings, treads, risers, strings, handrails, newels and spindles or glass, plus spiral stairs and ramps. Each says its riser, going and pitch, and whether it meets the usual rules.
+- Slabs over any outline, in layers, with holes cut by Clip Surface. No slab needed in the drawing to copy.
+- Roofs stay editable: change the pitch, overhang, gables and eaves after making one, or drag its corners. Fascia and gutters included.
+- Doors and windows carry their number, frame and leaf materials, hardware set, lock, fire rating and more, with a numbered tag in plan. New ones number themselves, and the door and window schedules list it all.
+- More to place, all in plan and 3D with settings you can change: columns, beams, railings and fences, curtain walls and shopfronts, chimneys, kitchen units, bathroom fixtures and furniture. AEC > Building Objects shows them all.
+- A Materials palette to repaint any part, with photo textures for brick, timber, slate and more.
+- File > Quit.`,
+    "building",
+  ),
+  release(
     "2026-12-07T09:30:00Z",
     "photoshop-toolbar",
     "Photoshop's toolbar, every tool of it",

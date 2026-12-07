@@ -57,11 +57,22 @@ export function installShellWindow(deps: ShellWindowDeps): void {
       asking = false;
     }
   };
-  sh.on("close", () => {
+  const close = (): void => {
     void unsavedSettled("close")
       .then((ok) => (ok ? sh.call("window_close", {}) : null))
       .catch((err: unknown) => console.error(err));
-  });
+  };
+  sh.on("close", close);
+  quit = close;
+}
+
+let quit: (() => void) | null = null;
+
+/** File > Quit in the desktop app: closes the window as its close button does, asking about unsaved changes. False in a browser, where there is no window of Rodeo's own to close. */
+export function quitShell(): boolean {
+  if (!quit) return false;
+  quit();
+  return true;
 }
 
 /** Why the app is about to go away: its window is closing, or it is starting again (an update). */

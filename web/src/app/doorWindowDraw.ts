@@ -5,8 +5,10 @@
 // that elevation back as it makes them, as massingModel does.
 
 import type { NewShape, Pt as PlanPt, RecordValue, VwxDocument } from "../core/index.ts";
-import { DOOR_CONFIGS, WINDOW_CONFIGS, checkedDoor, checkedWindow, drawDoor, drawWindow, type Drawn, type PartRole, type Solid } from "./doorWindowShapes.ts";
+import { MATERIALS } from "../features/building/materials.ts";
+import { DOOR_CONFIGS, WINDOW_CONFIGS, checkedDoor, checkedWindow, drawDoor, drawWindow, type Drawn, type PartRole, type PlanShape, type Solid } from "./doorWindowShapes.ts";
 import { DOOR_FIELDS, WINDOW_FIELDS, doorParams, windowParams, type FieldDefault } from "./doorWindowFields.ts";
+import type { PluginWidget } from "./ext.ts";
 
 const PLUGIN = 86;
 
@@ -129,6 +131,25 @@ export const LABELS: Readonly<Record<string, string>> = {
   Rows: "Rows",
   IncludeSill: "Sill",
   SillDepth: "Sill Depth",
+  IDSuffix: "Mark Suffix",
+  ShowTagin2D: "Show Tag",
+  DoorMaterial: "Leaf Material",
+  DoorFinish: "Leaf Finish",
+  WindowMaterial: "Sash Material",
+  WindowFinish: "Sash Finish",
+  FrameMaterial: "Frame Material",
+  FrameFinish: "Frame Finish",
+  Glazing: "Glazing",
+  HWType: "Hardware Set",
+  HWLockType: "Lock",
+  HWCloserType: "Closer",
+  HWStopType: "Stop",
+  HWNotes: "Hardware Notes",
+  FrameFR: "Fire Rating",
+  Manuf: "Manufacturer",
+  ManufSupplier: "Manufacturer",
+  Model: "Model",
+  Notes: "Notes",
 };
 
 /**
@@ -209,9 +230,177 @@ export function prismFaces(s: Solid, lift = 0): number[][] {
   return faces;
 }
 
-/** the solids that have volume, each with its role and its faces */
-export function solidParts(drawn: Drawn, lift = 0): { role: PartRole; faces: number[][] }[] {
+/** the solids that have volume, each with its role, its faces and its material's colour (#rrggbb, or null for white) */
+export function solidParts(drawn: Drawn, lift = 0, materials: Partial<Record<PartRole, string>> = {}): { role: PartRole; faces: number[][]; colour: string | null }[] {
   return drawn.solids
     .filter((s) => s.z1 > s.z0 && s.outline.length >= 3)
-    .map((s) => ({ role: s.role, faces: prismFaces(s, lift) }));
+    .map((s) => ({ role: s.role, faces: prismFaces(s, lift), colour: materialColourOf(materials[s.role]) }));
+}
+
+/** The Object Info sections under the size rows: a divider's title, then its parameters. */
+export interface DetailSection {
+  readonly title: string;
+  readonly fields: readonly string[];
+}
+
+// the Mark and its prefix are the first size rows (DOOR_LAYOUT_FIELDS); the rest of how a door is named and tagged is here
+const IDENTITY: DetailSection = { title: "Identity", fields: ["IDSuffix", "ShowTagin2D"] };
+
+export function detailSectionsOf(kind: Kind): readonly DetailSection[] {
+  if (kind === DOOR) {
+    return [
+      IDENTITY,
+      { title: "Materials", fields: ["DoorMaterial", "DoorFinish", "FrameMaterial", "FrameFinish"] },
+      { title: "Hardware", fields: ["HWType", "HWLockType", "HWCloserType", "HWStopType", "HWNotes"] },
+      { title: "Specification", fields: ["FrameFR", "Manuf", "Model", "Notes"] },
+    ];
+  }
+  return [
+    IDENTITY,
+    { title: "Materials", fields: ["WindowMaterial", "WindowFinish", "FrameMaterial", "FrameFinish", "Glazing"] },
+    { title: "Specification", fields: ["ManufSupplier", "Model"] },
+  ];
+}
+
+/**
+ * The Object Info rows for the parameters of a kind: the size rows (ids 1 on), then each detail section under its
+ * divider (dividers 100 on, parameters 200 on). The flip buttons are the driver's.
+ */
+export function layoutRowsOf(kind: Kind): PluginWidget[] {
+  const size = (kind === DOOR ? DOOR_LAYOUT_FIELDS : WINDOW_LAYOUT_FIELDS).map(
+    (field, i): PluginWidget => ({ id: i + 1, kind: "param", field, label: LABELS[field] ?? "", level: 0 }),
+  );
+  let next = 200;
+  const detail = detailSectionsOf(kind).flatMap((section, k): PluginWidget[] => [
+    { id: 100 + k, kind: "divider", label: section.title, level: 0 },
+    ...section.fields.map((field): PluginWidget => ({ id: next++, kind: "param", field, label: LABELS[field] ?? field, level: 0 })),
+  ]);
+  return [...size, ...detail];
+}
+
+const MATERIAL_SUGGESTIONS = ["Timber", "Aluminium", "Composite", "uPVC", "Steel", "Glass"];
+const FINISH_SUGGESTIONS = ["Painted", "Stained", "Powder Coated", "Anodised", "Natural"];
+const HARDWARE_SUGGESTIONS = ["Passage", "Privacy", "Entry", "Dummy", "Storeroom", "Classroom", "Bathroom", "Exit Device"];
+const LOCK_SUGGESTIONS = ["None", "Latch", "Privacy Bolt", "Deadbolt", "Mortice Lock", "Multipoint Lock"];
+const CLOSER_SUGGESTIONS = ["None", "Overhead", "Concealed", "Floor Spring"];
+const STOP_SUGGESTIONS = ["None", "Floor", "Wall", "Overhead"];
+const FIRE_SUGGESTIONS = ["None", "FD30", "FD60", "20 min", "45 min", "90 min"];
+const GLAZING_SUGGESTIONS = ["Single", "Double", "Triple", "Laminated", "Toughened", "Obscure"];
+
+/** the values offered for a text field (Object Info's suggestions), by field name; the user may type anything else */
+const SUGGESTIONS: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([
+  ["DoorMaterial", MATERIAL_SUGGESTIONS],
+  ["WindowMaterial", MATERIAL_SUGGESTIONS],
+  ["FrameMaterial", MATERIAL_SUGGESTIONS],
+  ["DoorFinish", FINISH_SUGGESTIONS],
+  ["WindowFinish", FINISH_SUGGESTIONS],
+  ["FrameFinish", FINISH_SUGGESTIONS],
+  ["HWType", HARDWARE_SUGGESTIONS],
+  ["HWLockType", LOCK_SUGGESTIONS],
+  ["HWCloserType", CLOSER_SUGGESTIONS],
+  ["HWStopType", STOP_SUGGESTIONS],
+  ["FrameFR", FIRE_SUGGESTIONS],
+  ["Glazing", GLAZING_SUGGESTIONS],
+]);
+
+export function suggestionsOf(field: string): readonly string[] | undefined {
+  return SUGGESTIONS.get(field);
+}
+
+/** names a material is drawn as when it has none of its own in the materials table */
+const MATERIAL_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["timber", "Oak"],
+  ["aluminium", "Aluminium"],
+  ["composite", "Composite"],
+  ["upvc", "uPVC White"],
+  ["steel", "Steel"],
+]);
+
+/** The colour (#rrggbb) of a material named in a parameter, or null when it is empty or unknown: the name is any case. */
+export function materialColourOf(text: unknown): string | null {
+  const key = String(text ?? "").trim().toLowerCase();
+  if (!key) return null;
+  const name = (MATERIAL_ALIASES.get(key) ?? key).toLowerCase();
+  return MATERIALS.find((m) => m.label.toLowerCase() === name)?.color ?? null;
+}
+
+/** the material parameter each part role takes its colour from: a door's leaf and frame, a window's sash and frame */
+export function partMaterialsOf(kind: Kind, values: Readonly<Record<string, unknown>>): Partial<Record<PartRole, string>> {
+  const pairs: [PartRole, string][] = kind === DOOR ? [["leaf", "DoorMaterial"], ["frame", "FrameMaterial"]] : [["sash", "WindowMaterial"], ["frame", "FrameMaterial"]];
+  const out: Partial<Record<PartRole, string>> = {};
+  for (const [role, field] of pairs) out[role] = String(values[field] ?? "");
+  return out;
+}
+
+/** a door's or window's number as the tag shows it, and whether it is tagged in plan */
+export interface Numbering {
+  readonly prefix: string;
+  readonly label: string;
+  readonly suffix: string;
+  readonly show: boolean;
+}
+
+export function numberingOf(values: Readonly<Record<string, unknown>>): Numbering {
+  return { prefix: String(values.IDPrefix ?? ""), label: String(values.IDLabel ?? ""), suffix: String(values.IDSuffix ?? ""), show: values.ShowTagin2D === true };
+}
+
+export function tagTextOf(n: Numbering): string {
+  return `${n.prefix}${n.label}${n.suffix}`;
+}
+
+/** the tag's text height, mm of paper (2.5); the tag's circle or hexagon radius (4 mm) and the gap to the frame (2 mm) */
+export const TAG_TEXT_MM = 2.5;
+const TAG_RADIUS_MM = 4;
+const TAG_GAP_MM = 2;
+
+/**
+ * The angle (degrees) to give a tag's text in the object's own frame, for an object turned `turned` degrees: the text
+ * turns with the wall but is turned back when that would leave it upside down, so it reads left to right or bottom to top.
+ */
+export function tagAngleOf(turned: number): number {
+  let world = ((turned % 180) + 180) % 180;
+  if (world > 90) world -= 180;
+  return world - turned;
+}
+
+/** the furthest the frame reaches from the wall's centre line, |y| (mm), in the object's frame; 0 with no frame */
+function frameEdge(drawn: Drawn): number {
+  let edge = 0;
+  for (const p of drawn.plan as PlanShape[]) {
+    if (p.role !== "frame") continue;
+    for (const q of p.points) edge = Math.max(edge, Math.abs(q.y));
+  }
+  return edge;
+}
+
+/**
+ * The tag beside a door or window in plan, in the object's own frame, and its text: a circle for a door, a hexagon for
+ * a window, on the side the door swings to (the window's outside, the side below the wall's centre line), centred on
+ * the opening's width and set off from the frame. Sizes are paper millimetres times the layer's scale, as text is. Nothing
+ * when it isn't shown or has no number.
+ */
+export function tagShapesOf(kind: Kind, drawn: Drawn, n: Numbering, scale: number, turned: number): PartShape[] {
+  const text = tagTextOf(n);
+  if (!n.show || !text) return [];
+  const k = scale > 0 ? scale : 1;
+  const r = TAG_RADIUS_MM * k;
+  const side = kind === DOOR ? 1 : -1;
+  const cx = (drawn.opening.x0 + drawn.opening.x1) / 2;
+  const cy = side * (frameEdge(drawn) + (TAG_GAP_MM + TAG_RADIUS_MM) * k);
+  const outline: PartShape =
+    kind === DOOR
+      ? { role: "tag", shape: { kind: "arc", center: { x: cx, y: cy }, radius: r, startAngle: 0, sweepAngle: 360 } }
+      : {
+          role: "tag",
+          shape: {
+            kind: "polygon",
+            points: Array.from({ length: 6 }, (_, i) => ({ x: cx + r * 1.15 * Math.cos((i * Math.PI) / 3), y: cy + r * 1.15 * Math.sin((i * Math.PI) / 3) })),
+            closed: true,
+          },
+        };
+  const label: PartShape = {
+    role: "tag",
+    shape: { kind: "text", at: { x: cx, y: cy }, text, height: TAG_TEXT_MM * k, hAlign: 2, vAlign: 3, angle: tagAngleOf(turned) },
+  };
+  return [outline, label];
 }
