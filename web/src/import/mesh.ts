@@ -53,6 +53,11 @@ export interface MeshTexture {
    */
   cutout?: boolean;
   /**
+   * with `cutout`, the picture's alpha (0 to 1) at or above which a pixel is kept, as a glTF MASK material's alphaCutoff
+   * over its factor's alpha: the mask is then white or black, cut there. Absent (a BLEND material), the mask is the alpha itself
+   */
+  cutoff?: number;
+  /**
    * recoloured to this colour (0..255 channels), as SketchUp colorizes a material's texture: by
    * the difference between it and the image's average colour in hue, lightness and saturation
    * ("shift"), or with every pixel taking its hue and saturation ("tint")
@@ -1195,17 +1200,19 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
   const textureMade = new Map<number, number | undefined>();
   // a texture a MASK or BLEND material cuts out by its alpha is a texture of its own, as an OPAQUE material showing
   // the same picture ignores that alpha (glTF texture index to the cut-out copy's index)
-  const cutoutMade = new Map<number, number | undefined>();
-  const textureOf = (index: number, material: string, cutout = false): number | undefined => {
+  // (keyed by the texture and the cutoff its MASK material cuts at, "blend" for a BLEND material's)
+  const cutoutMade = new Map<string, number | undefined>();
+  const textureOf = (index: number, material: string, cutout = false, cutoff?: number): number | undefined => {
     if (cutout) {
-      if (cutoutMade.has(index)) return cutoutMade.get(index);
+      const key = `${index}|${cutoff ?? "blend"}`;
+      if (cutoutMade.has(key)) return cutoutMade.get(key);
       const plain = textureOf(index, material);
       let made: number | undefined;
       if (plain !== undefined) {
-        textures.push({ ...textures[plain], name: material || textures[plain].name, cutout: true });
+        textures.push({ ...textures[plain], name: material || textures[plain].name, cutout: true, ...(cutoff !== undefined ? { cutoff } : {}) });
         made = textures.length - 1;
       }
-      cutoutMade.set(index, made);
+      cutoutMade.set(key, made);
       return made;
     }
     if (textureMade.has(index)) return textureMade.get(index);
@@ -1339,7 +1346,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
         // the texture's coordinates: the transform's own set when it names one, else the texture's
         const uvSet = info ? (info.extensions?.KHR_texture_transform?.texCoord ?? info.texCoord ?? 0) : undefined;
         // a MASK material is cut out where its alpha is under alphaCutoff (0.5 when not given). The texture's alpha is at most 1, so a
-        // factor alpha under the cutoff cuts the whole primitive out; a higher one keeps it, with its texels taken as opaque (not read yet)
+        // factor alpha under the cutoff cuts the whole primitive out; a higher one keeps it, its texels cut by the texture's mask
         const factorAlpha = pbr?.baseColorFactor && pbr.baseColorFactor.length >= 4 ? clamp01(pbr.baseColorFactor[3]) : 1;
         if (material?.alphaMode === "MASK" && factorAlpha < (material.alphaCutoff ?? 0.5)) {
           skip("primitive cut out by its alpha cutoff");
@@ -1383,7 +1390,9 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
         if (info && !uv) warnings.push("a textured primitive has no texture coordinates, so it is drawn plain");
         // a MASK or BLEND material's texture is cut out by its alpha (an OPAQUE one's alpha is ignored, as glTF says)
         const cutout = material?.alphaMode === "MASK" || material?.alphaMode === "BLEND";
-        const texture = info && uv ? textureOf(info.index, material?.name ?? "", cutout) : undefined;
+        // a MASK keeps a texel whose alpha times the factor's reaches the cutoff, so the picture's own alpha is cut at cutoff / factor
+        const cutoff = material?.alphaMode === "MASK" ? Math.min(1, (material.alphaCutoff ?? 0.5) / Math.max(factorAlpha, 1e-6)) : undefined;
+        const texture = info && uv ? textureOf(info.index, material?.name ?? "", cutout, cutoff) : undefined;
         const transform = info?.extensions?.KHR_texture_transform;
         // a material's base colour is linear light (glTF); the drawing's colours are sRGB, as the other formats' are
         const factor = pbr?.baseColorFactor;

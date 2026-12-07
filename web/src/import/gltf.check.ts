@@ -708,7 +708,10 @@ if (folder && existsSync(join(folder, "AlphaBlendModeTest-glTF-Binary.glb"))) {
   const cut = tex.flatMap((t, i) => (t.cutout ? [i] : []));
   const plainTwin = tex.findIndex((t) => !t.cutout && cut.some((c) => tex[c].image === t.image));
   const shown = new Set(f.parts.map((p) => p.texture));
-  check(cut.length === 1 && plainTwin >= 0 && shown.has(cut[0]) && shown.has(plainTwin), `AlphaBlendModeTest: one cut-out texture (${cut.length}) and the same picture plain too, both shown by parts`);
+  // the file's MASK materials cut at 0.25, the default 0.5 and 0.75, and its BLEND one by the alpha itself: four cut-out copies
+  const cutoffs = cut.map((i) => tex[i].cutoff ?? "blend").map(String).sort();
+  check(cut.length === 4 && plainTwin >= 0 && cut.every((c) => shown.has(c)) && shown.has(plainTwin) && cutoffs.join() === "0.25,0.5,0.75,blend",
+    `AlphaBlendModeTest: a cut-out texture per cutoff (${cutoffs.join(", ")}) and the same picture plain too, all shown by parts`);
 }
 
 // the quantised Duck: its one .gltf names an external Duck.bin, which the reader refuses, so the walk inlines that file here and
