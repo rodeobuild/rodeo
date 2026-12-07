@@ -29,7 +29,7 @@ import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
 import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
 import { modelOf } from "./scene3d.ts";
 import { joinParts } from "./parts.ts";
-import { type AnyDimensionFacts, type AnyDimensionLayout, type DimensionSource, anyDimensionLayout, dimensionPairs } from "./dxfDimension.ts";
+import { type AnyDimensionLayout, type DimensionSource, type WrittenDimensionFacts, anyDimensionLayout, dimensionPairs } from "./dxfDimension.ts";
 
 /** The DXF versions exportDxf writes, oldest first. */
 export const DXF_VERSIONS = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"] as const;
@@ -157,6 +157,12 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     return emit(w, shape, layerName, ltype);
   };
 
+  // Linear, three-point angular, radius, diameter and ordinate dimensions go out as DIMENSION entities when the document
+  // gives their facts (DimensionSource); a document that does not gives none, and its dimensions are drawn as their
+  // lines and text, as before. The anonymous blocks (*D1, *D2 ...) are numbered across the file, in the order written.
+  const dimSource = typeof (doc as Partial<DimensionSource>).dimensionOf === "function" ? (doc as VwxDocument & DimensionSource) : null;
+  let dimCount = 0;
+
   // Symbols as BLOCKs. A definition is opened as a layer to read its own objects (in symbol coordinates, a nested
   // instance as a row of its own), and written once per scale of its layer; a symbol whose block would not hold
   // every drawable the definition has (the count symbolShapes gives) is not a block, and its instances stay flat.
@@ -196,6 +202,59 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     // the layers its entities are on, by class (a file by layer draws them on the INSERT's layer, through layer 0)
     const layers = new Set<string>();
     let pieces = 0;
+    // a dimension in the definition goes out as a DIMENSION naming its own anonymous block, which holds the drawables it
+    // is drawn with, as a dimension on a layer does, when the document gives its facts; those drawables are not drawn flat
+    const dimBlocks: BlockDef[] = [];
+    const dimOf = new Map<string, { block: string; layout: AnyDimensionLayout; layerName: string }>();
+    const inDim = new Set<string>();
+    if (dimSource) {
+      const byId = new Map(objs.map((o): [string, ObjectInfo] => [o.id, o]));
+      const facts = new Map<string, WrittenDimensionFacts>();
+      for (const o of objs) {
+        if (o.type !== DIMENSION_TYPE || (o.parentId !== null && nested.has(o.parentId))) continue;
+        const f = dimSource.dimensionOf(o.id);
+        if (f) facts.set(o.id, f);
+      }
+      const kidsOf = new Map<string, ObjectInfo[]>();
+      for (const o of objs) {
+        let up = o.parentId;
+        for (let depth = 0; up !== null && depth < MAX_ANCESTORS; depth++) {
+          if (facts.has(up)) {
+            const kids = kidsOf.get(up);
+            if (kids) kids.push(o);
+            else kidsOf.set(up, [o]);
+            break;
+          }
+          up = byId.get(up)?.parentId ?? null;
+        }
+      }
+      for (const [dimId, f] of facts) {
+        const dim = byId.get(dimId);
+        if (!dim) continue;
+        const kids = kidsOf.get(dimId) ?? [];
+        const text = kids.find((o) => o.shape?.kind === "text");
+        const textBox = text?.shape ? shapeBounds(text.shape) : null;
+        const layout = anyDimensionLayout(f, textBox ? { x: (textBox.x0 + textBox.x1) / 2, y: (textBox.y0 + textBox.y1) / 2 } : null);
+        const dimRecord = ctx ? ctx.handles.next() : "";
+        const dimBody = new Writer(ctx ? { ...ctx, owner: dimRecord } : null);
+        let drawn = 0;
+        for (const kid of kids) {
+          const shape = kid.shape;
+          if (!shape || shape.kind === "image") continue;
+          const kidLayer = byClass ? classLayer(kid.className) : "0";
+          if (drawObject(dimBody, kid, shape, kidLayer, scale)) {
+            drawn++;
+            if (byClass) layers.add(kidLayer);
+          }
+        }
+        // a dimension with nothing to draw in its block stays flat, as it was
+        if (drawn === 0) continue;
+        const dimName = `*D${++dimCount}`;
+        dimBlocks.push({ name: dimName, record: dimRecord, body: dimBody, pieces: drawn, layers: new Set(), anonymous: true });
+        dimOf.set(dimId, { block: dimName, layout, layerName: byClass ? classLayer(dim.className) : "0" });
+        for (const kid of kids) inDim.add(kid.id);
+      }
+    }
     for (const o of objs) {
       if (o.parentId !== null && nested.has(o.parentId)) continue; // drawn by its nested block
       const n = nested.get(o.id);
@@ -207,6 +266,20 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
         continue;
       }
       const shape = o.shape;
+      const dim = dimOf.get(o.id);
+      if (dim) {
+        // the dimension's own drawables, if it has any, count as pieces as they do when drawn flat
+        if (shape) pieces++;
+        body.pen = null;
+        dimensionEntity(body, dim.layerName, dim.block, dim.layout);
+        if (byClass) layers.add(dim.layerName);
+        continue;
+      }
+      if (inDim.has(o.id)) {
+        // drawn by its dimension's block; it counts as a piece, as a flat one does
+        if (shape) pieces++;
+        continue;
+      }
       if (!shape) continue;
       pieces++;
       if (shape.kind === "image") continue; // a picture is left out, as it is on a layer
@@ -214,17 +287,12 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
       if (drawObject(body, o, shape, layerName, scale) && byClass) layers.add(layerName);
     }
     if (pieces !== doc.symbolShapes(symbol).length) return null;
+    for (const d of dimBlocks) blocks.push(d);
     const block: BlockDef = { name, record, body, pieces, layers };
     blocks.push(block);
     blockCache.set(key, block);
     return block;
   };
-
-  // Linear, three-point angular, radius and diameter dimensions go out as DIMENSION entities when the document gives
-  // their facts (DimensionSource); a document that does not gives none, and its dimensions are drawn as their lines
-  // and text, as before.
-  const dimSource = typeof (doc as Partial<DimensionSource>).dimensionOf === "function" ? (doc as VwxDocument & DimensionSource) : null;
-  let dimCount = 0;
 
   for (const layer of layers) {
     const dxfLayer = dxfNames.get(layer.id) ?? "0";
@@ -247,7 +315,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     const within = new Map<string, string>();
     if (dimSource && layer.kind === "design") {
       const byId = new Map(objs.map((o): [string, ObjectInfo] => [o.id, o]));
-      const facts = new Map<string, AnyDimensionFacts>();
+      const facts = new Map<string, WrittenDimensionFacts>();
       for (const o of objs) {
         if (o.type !== DIMENSION_TYPE || (o.parentId !== null && inserts.has(o.parentId))) continue;
         const f = dimSource.dimensionOf(o.id);

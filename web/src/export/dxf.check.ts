@@ -21,7 +21,8 @@ import type { ObjectInfo, Pt, VwxDocument } from "../core/types.ts";
 import { type DxfDrawing, type DxfShape, parseDxf } from "../import/dxf.ts";
 import { parseDwg } from "../import/dwg.ts";
 import { DXF_DEFAULT, DXF_VERSIONS, type DxfVersion, exportDxf } from "./dxf.ts";
-import { type AnyDimensionFacts, type AnyDimensionLayout, anyDimensionLayout } from "./dxfDimension.ts";
+import { type AnyDimensionFacts, type AnyDimensionLayout, type OrdinateFacts, type WrittenDimensionFacts, anyDimensionLayout } from "./dxfDimension.ts";
+import { normalOf, ordinateDrawing, ordinateFrame, ordinateLength } from "../app/dimension.ts";
 import { dimensionFactsOf } from "../core/vwxDimension.ts";
 import { modelOf } from "./scene3d.ts";
 import { shapeBounds } from "./svg.ts";
@@ -676,7 +677,7 @@ const DIM_SPECS: DimSpec[] = [
 
 interface DimPart {
   id: string;
-  facts: AnyDimensionFacts;
+  facts: WrittenDimensionFacts;
   kids: string[];
   /** the text's box as the drawing has it, its middle is the DIMENSION's group 11 */
   textBox: { x0: number; y0: number; x1: number; y1: number } | null;
@@ -686,7 +687,7 @@ type Session = ReturnType<typeof openVwx>;
 type NewShape = Parameters<Session["addObject"]>[1];
 
 /** A dimension part whose children are the given shapes on the ground layer (the last text one is its text). */
-function addPart(s: Session, ground: string, id: string, facts: AnyDimensionFacts, shapes: NewShape[]): DimPart {
+function addPart(s: Session, ground: string, id: string, facts: WrittenDimensionFacts, shapes: NewShape[]): DimPart {
   const kids = shapes.map((sh) => s.addObject(ground, sh));
   const textId = kids.filter((_, i) => shapes[i].kind === "text").pop();
   const textObj = textId ? s.doc.objects(ground).find((o) => o.id === textId) : undefined;
@@ -756,7 +757,7 @@ function withDimensions(base: VwxDocument, ground: string, parts: DimPart[], wit
     objects: (layerId: string): ObjectInfo[] =>
       layerId === ground ? [...base.objects(layerId).filter((o) => !childIds.has(o.id)), ...synthetic] : base.objects(layerId),
   };
-  if (withFacts) extra.dimensionOf = (id: string): AnyDimensionFacts | null => parts.find((p) => p.id === id)?.facts ?? null;
+  if (withFacts) extra.dimensionOf = (id: string): WrittenDimensionFacts | null => parts.find((p) => p.id === id)?.facts ?? null;
   return new Proxy(base, {
     get(target, prop) {
       if (prop in extra) return extra[prop];
@@ -765,6 +766,40 @@ function withDimensions(base: VwxDocument, ground: string, parts: DimPart[], wit
     },
   });
 }
+
+/** An ordinate the tool makes from `origin` to `feature`, its line run through `cursor`, as its lines and text on the layer. */
+function ordinatePart(s: Session, ground: string, id: string, origin: Pt, feature: Pt, cursor: Pt, value: string): DimPart {
+  const frame = ordinateFrame(origin, cursor);
+  const drawing = ordinateDrawing(feature, cursor, frame, 1, value);
+  const n = normalOf(frame);
+  const off = (cursor.x - feature.x) * n.x + (cursor.y - feature.y) * n.y;
+  const facts: OrdinateFacts = {
+    kind: "ordinate",
+    origin,
+    feature,
+    leader: { x: feature.x + n.x * off, y: feature.y + n.y * off },
+    xType: frame.axis === "horizontal",
+    measurement: ordinateLength(origin, feature, frame),
+  };
+  const shapes: NewShape[] = [
+    ...drawing.lines.map((l): NewShape => ({ kind: "line", a: l.a, b: l.b })),
+    { kind: "text", at: drawing.text.at, text: drawing.text.value, height: drawing.text.height },
+  ];
+  return addPart(s, ground, id, facts, shapes);
+}
+
+/** The DIMENSIONs of a symbol's block and of model space, the INSERTs of the named block, and the audit errors, by ezdxf. */
+const EZDXF_SYMBOL = `
+import sys, json
+from ezdxf import recover
+doc, auditor = recover.readfile(sys.argv[1])
+name = sys.argv[2]
+inserts = sum(1 for e in doc.modelspace().query("INSERT") if e.dxf.name == name)
+block = doc.blocks.get(name)
+print(json.dumps({"errors": len(auditor.errors), "inserts": inserts, "modelspace": len(list(doc.modelspace().query("DIMENSION"))),
+                  "block": len(list(block.query("DIMENSION"))) if block is not None else -1,
+                  "blockNames": sorted(b.name for b in doc.blocks if b.name.startswith("*D"))}))
+`;
 
 /** The groups of each entity of a type, in the order the file has them (the entity's own groups, its 0 left out). */
 function entitiesNamed(text: string, type: string): [number, string][][] {
@@ -811,11 +846,17 @@ import sys, json
 from ezdxf import recover
 doc, auditor = recover.readfile(sys.argv[1])
 dims = []
-for e in doc.modelspace().query("DIMENSION"):
+def vec(v):
+    return [v.x, v.y] if hasattr(v, "x") else v
+ents = list(doc.modelspace().query("DIMENSION"))
+for b in doc.blocks:
+    if not b.name.startswith("*"):
+        ents += list(b.query("DIMENSION"))
+for e in ents:
     d = e.dxf
     dims.append({"block": d.get("geometry", ""), "defpoint": [d.defpoint.x, d.defpoint.y], "defpoint2": [d.defpoint2.x, d.defpoint2.y],
                  "defpoint3": [d.defpoint3.x, d.defpoint3.y], "defpoint4": [d.defpoint4.x, d.defpoint4.y], "dimtype": d.get("dimtype", 0), "angle": d.get("angle", None),
-                 "leader_length": d.get("leader_length", None), "measurement": d.get("actual_measurement", None), "get_measurement": e.get_measurement()})
+                 "leader_length": d.get("leader_length", None), "measurement": d.get("actual_measurement", None), "get_measurement": vec(e.get_measurement())})
 print(json.dumps({"version": doc.dxfversion, "errors": len(auditor.errors), "anonymous": sorted(b.name for b in doc.blocks if b.name.startswith("*D")), "dims": dims}))
 `;
 
@@ -829,7 +870,7 @@ interface EzdxfDim {
   angle: number | null;
   leader_length: number | null;
   measurement: number | null;
-  get_measurement: number | null;
+  get_measurement: number | number[] | null;
 }
 
 interface EzdxfDims {
@@ -846,7 +887,7 @@ interface EzdxfDims {
  */
 interface WantDim {
   block: string;
-  /** 0 rotated linear, 1 aligned, 3 diameter, 4 radius, 5 three-point angular */
+  /** 0 rotated linear, 1 aligned, 3 diameter, 4 radius, 5 three-point angular, 6 ordinate; plus 64 for an X-type ordinate */
   type: number;
   p10: Pt;
   /** group 11, checked when given */
@@ -862,12 +903,17 @@ interface WantDim {
   leader?: number;
   /** what ezdxf's get_measurement gives: a length, or an angle in degrees for the angular kind */
   measure: number;
+  /** an ordinate's get_measurement is the vector from its datum to its feature point (ezdxf's get_feature_location) */
+  vector?: Pt;
   markers: string[];
 }
 
 /** The DIMENSION a layout is written as, with the groups and markers the writer gives it. */
 function wantOf(block: string, l: AnyDimensionLayout, text: Pt | null): WantDim {
   const base = ["AcDbEntity", "AcDbDimension"];
+  if (l.kind === "ordinate") {
+    return { block, type: 6 | (l.xType ? 64 : 0), p10: l.origin, text, p13: l.feature, p14: l.leader, length: l.measurement, vector: { x: l.feature.x - l.origin.x, y: l.feature.y - l.origin.y }, measure: 0, markers: [...base, "AcDbOrdinateDimension"] };
+  }
   if (l.kind === "linear") {
     return { block, type: l.aligned ? 1 : 0, p10: l.line, text, p13: l.b, p14: l.a, length: l.length, angle: l.aligned ? undefined : l.angle, measure: l.length, markers: [...base, l.aligned ? "AcDbAlignedDimension" : "AcDbRotatedDimension"] };
   }
@@ -943,8 +989,11 @@ function ezdxfDimensionProblems(python: string, dir: string, text: string, versi
     if (w.p14 && !near(d.defpoint3, w.p14)) problems.push(`defpoint3 ${d.defpoint3}`);
     if (w.p15 && !near(d.defpoint4, w.p15)) problems.push(`defpoint4 ${d.defpoint4}`);
     if (w.length !== undefined && (d.measurement === null || Math.abs(d.measurement - w.length) > 1e-6)) problems.push(`measurement ${d.measurement}`);
-    if (d.get_measurement === null || Math.abs(d.get_measurement - w.measure) > 1e-6) problems.push(`get_measurement ${d.get_measurement}, wanted ${w.measure}`);
+    if (w.vector) {
+      if (!Array.isArray(d.get_measurement) || !near(d.get_measurement, w.vector)) problems.push(`get_measurement ${JSON.stringify(d.get_measurement)}, wanted the feature's vector`);
+    } else if (typeof d.get_measurement !== "number" || Math.abs(d.get_measurement - w.measure) > 1e-6) problems.push(`get_measurement ${JSON.stringify(d.get_measurement)}, wanted ${w.measure}`);
     if ((d.dimtype & 7) !== (w.type & 7) || (d.dimtype & 32) === 0) problems.push(`dimtype ${d.dimtype}`);
+    if (((d.dimtype & 64) !== 0) !== ((w.type & 64) !== 0)) problems.push(`dimtype ${d.dimtype}: X-type bit`);
     if (w.angle !== undefined && (d.angle === null || Math.abs(d.angle - w.angle) > 1e-6)) problems.push(`angle ${d.angle}`);
     if (w.leader !== undefined && (d.leader_length === null || Math.abs(d.leader_length - w.leader) > 1e-6)) problems.push(`leader_length ${d.leader_length}`);
   });
@@ -983,6 +1032,133 @@ function ezdxfDimensionProblems(python: string, dir: string, text: string, versi
     }
   } finally {
     if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// (5) through (7) use the facts the document would give for an ordinate, a dimension inside a symbol and a dimension on a
+// sheet. The ordinate is made by the tool's own code (app/dimension.ts) as plain lines and text; the document keeps no
+// record of it yet, so its facts come through dimensionOf here, as the built-in drawing's kinds do.
+
+/** The round trip every case makes: each version's DIMENSIONs as laid out, the flat export with none, the read back, and ezdxf. */
+function roundTrip(label: string, asDims: VwxDocument, flat: VwxDocument, wanted: WantDim[]): void {
+  const ezdxfPython = process.env.EZDXF_PY;
+  const dir = ezdxfPython ? mkdtempSync(join(tmpdir(), "rodeo-dims-")) : null;
+  try {
+    for (const version of DXF_VERSIONS) {
+      const text = exportDxf(asDims, { version });
+      const flatText = exportDxf(flat, { version });
+      const problems = dimensionsAsWanted(text, wanted, version);
+      check(problems.length === 0, `${label} ${version}: its DIMENSIONs are as laid out${problems.length ? ` (${problems.slice(0, 3).join("; ")})` : ""}`);
+      check(!flatText.includes("\nDIMENSION\n"), `${label} ${version}: a document with no facts writes it flat (no DIMENSION)`);
+      const back = drawnOf(text);
+      const flatBack = drawnOf(flatText);
+      check(JSON.stringify(back.kinds) === JSON.stringify(flatBack.kinds) && back.segments.length === flatBack.segments.length && sameSegments(back.segments, flatBack.segments),
+        `${label} ${version}: read back, the DIMENSIONs draw the same ${flatBack.segments.length} segments and shapes as the flat export (${JSON.stringify(back.kinds)})`);
+      if (ezdxfPython && dir) {
+        const audit = ezdxfDimensionProblems(ezdxfPython, dir, text, version, wanted);
+        check(audit.length === 0, `${label} ${version}: ezdxf audits the file and reads each DIMENSION as written${audit.length ? ` (${audit.slice(0, 4).join("; ")})` : ""}`);
+      } else if (version === "r12") {
+        check(true, `${label}: ezdxf DIMENSION audit skipped: set EZDXF_PY to a Python with ezdxf to run it`);
+      }
+    }
+  } finally {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// (5) ordinates. An X-type one: the frame measures along x (dragged up or down), so its dimension line runs across and its
+// extension line stands upright. A Y-type one: dragged across, so it measures along y. Each is written as an ordinate
+// DIMENSION (type 6, bit 64 for the X-type), with its datum (10), feature point (13), leader end (14) and measurement (42).
+{
+  const s = openVwx(blankDrawing("mm"), "dimension-ordinate-check.vwx");
+  const ground = s.doc.layers()[0].id;
+  const origin = { x: 1000, y: 2000 };
+  const ordinates = [
+    ordinatePart(s, ground, "ordinate-x", origin, { x: 4000, y: 3500 }, { x: 4000, y: 6000 }, "3000"),
+    ordinatePart(s, ground, "ordinate-y", origin, { x: 6500, y: 6000 }, { x: 9000, y: 6000 }, "4000"),
+  ];
+  const wantedOrdinates = builtinWanted(ordinates);
+  check(wantedOrdinates.map((w) => w.type).join(",") === "70,6", "ordinates: the X-type one is type 70 (6 with bit 64) and the Y-type one 6");
+  roundTrip("ordinates", withDimensions(s.doc, ground, ordinates, true), withDimensions(s.doc, ground, ordinates, false), wantedOrdinates);
+}
+
+// (6) a linear dimension inside a symbol definition, the symbol placed twice. Its DIMENSION goes into the symbol's BLOCK,
+// naming its own anonymous block, so each INSERT shows it; with no facts its lines and text are drawn flat, as before.
+{
+  const s = openVwx(blankDrawing("mm"), "dimension-symbol-check.vwx");
+  const level = s.createLayer("Symbols", "design", 1);
+  const facts: AnyDimensionFacts = { a: { x: 0, y: 0 }, b: { x: 4000, y: 0 }, u: { x: 1, y: 0 }, offset: 500 };
+  const part = addPart(s, level, "symbol-dimension", facts, [
+    { kind: "line", a: { x: 0, y: 100 }, b: { x: 0, y: 600 } },
+    { kind: "line", a: { x: 4000, y: 100 }, b: { x: 4000, y: 600 } },
+    { kind: "line", a: { x: 0, y: 500 }, b: { x: 4000, y: 500 } },
+    { kind: "text", at: { x: 2000, y: 600 }, text: "4000", height: 250 },
+  ]);
+  const outline = s.addObject(level, { kind: "line", a: { x: 0, y: -500 }, b: { x: 4000, y: -500 } });
+  s.createSymbol([outline, ...part.kids], "Dimmed", { x: 0, y: 0 });
+  const dimmed = s.doc.symbolDefs().find((d) => d.name === "Dimmed");
+  if (!dimmed) throw new Error("the symbol Dimmed was not made");
+  s.insertSymbol(level, dimmed.index, { x: 20000, y: 5000 });
+  const dimId = part.id;
+  const withSymbolDims = (withFacts: boolean): VwxDocument => {
+    const kids = new Set(part.kids);
+    const dimObj: ObjectInfo = { id: dimId, type: 63, typeName: "type-63", kind: "other", layerId: level, parentId: null, classIndex: 0, className: "None", shape: null, attrs: null };
+    const extra: Record<string | symbol, unknown> = {
+      symbolObjects: (index: number): ObjectInfo[] => {
+        const real = s.doc.symbolObjects(index);
+        if (index !== dimmed.index) return real;
+        return [dimObj, ...real.map((o): ObjectInfo => (kids.has(o.id) ? { ...o, parentId: dimId } : o))];
+      },
+    };
+    if (withFacts) extra.dimensionOf = (id: string): WrittenDimensionFacts | null => (id === dimId ? facts : null);
+    return new Proxy(s.doc, {
+      get(target, prop) {
+        if (prop in extra) return extra[prop];
+        const value = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+  const wantedSymbol = builtinWanted([part]);
+  roundTrip("symbol dimension", withSymbolDims(true), withSymbolDims(false), wantedSymbol);
+  // the file by ezdxf: the DIMENSION sits in the symbol's block, not in model space, and the symbol is placed twice
+  const sample = exportDxf(withSymbolDims(true), { version: "2018" });
+  const ezdxfPython = process.env.EZDXF_PY;
+  if (ezdxfPython) {
+    const dir = mkdtempSync(join(tmpdir(), "rodeo-symbol-dims-"));
+    try {
+      const file = join(dir, "symbol-dimension.dxf");
+      writeFileSync(file, sample);
+      const run = spawnSync(ezdxfPython, ["-I", "-c", EZDXF_SYMBOL, file, "Dimmed"], { encoding: "utf8" });
+      const read = run.status === 0 ? (JSON.parse(run.stdout) as { errors: number; inserts: number; modelspace: number; block: number; blockNames: string[] }) : null;
+      check(read !== null && read.errors === 0 && read.inserts === 2 && read.modelspace === 0 && read.block === 1,
+        `symbol dimension: ezdxf finds 2 INSERTs of Dimmed, no DIMENSION in model space and 1 in its block, with 0 audit errors (${run.status === 0 ? run.stdout.trim() : run.stderr.trim().split("\n").pop()})`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } else {
+    check(true, "symbol dimension: ezdxf placement check skipped: set EZDXF_PY to a Python with ezdxf to run it");
+  }
+}
+
+// (7) a dimension on a sheet layer. A sheet's objects are written in model space (no paper space group), and the DIMENSION
+// is only written for a design layer, so a sheet's dimension goes out flat even when the document gives its facts.
+{
+  const s = openVwx(blankDrawing("mm"), "dimension-sheet-check.vwx");
+  const sheet = s.createLayer("Sheet", "sheet", 1);
+  const sheetDim = addPart(s, sheet, "sheet-dimension", { a: { x: 0, y: 0 }, b: { x: 4000, y: 0 }, u: { x: 1, y: 0 }, offset: 500 }, [
+    { kind: "line", a: { x: 0, y: 100 }, b: { x: 0, y: 600 } },
+    { kind: "line", a: { x: 4000, y: 100 }, b: { x: 4000, y: 600 } },
+    { kind: "line", a: { x: 0, y: 500 }, b: { x: 4000, y: 500 } },
+    { kind: "text", at: { x: 2000, y: 600 }, text: "4000", height: 250 },
+  ]);
+  const asSheet = withDimensions(s.doc, sheet, [sheetDim], true);
+  const flatSheet = withDimensions(s.doc, sheet, [sheetDim], false);
+  for (const version of DXF_VERSIONS) {
+    const text = exportDxf(asSheet, { version });
+    const flatText = exportDxf(flatSheet, { version });
+    check(!text.includes("\nDIMENSION\n"), `${version}: a dimension on a sheet layer is not written as a DIMENSION, even with facts`);
+    check(JSON.stringify(drawnOf(text)) === JSON.stringify(drawnOf(flatText)), `${version}: a sheet's dimension draws the same as the flat export`);
   }
 }
 
@@ -1061,7 +1237,7 @@ if (rosettaDir && ROSETTA_CASES.length) {
       } else if (l.kind === "angular") {
         const d = dwgDims.find((dd) => dd.type === 5 && near(l.a, dd.pts.get(13)) && near(l.b, dd.pts.get(14)));
         ok = !!d && near(l.vertex, d.pts.get(15)) && near(l.arc, d.pts.get(10));
-      } else {
+      } else if (l.kind === "radial") {
         const d = dwgDims.find((dd) => (dd.type === 3 || dd.type === 4) && near(l.a, dd.pts.get(10)) && near(l.b, dd.pts.get(15)));
         ok = !!d && d.type === (l.diameter ? 3 : 4);
       }

@@ -2,7 +2,8 @@
 // *D1, *D2 ...), which holds the lines, arrowheads and text the dimension is drawn with, and keeps its definition
 // points, its measurement and its type beside it, so the dimension can be edited, restyled and re-measured. This file
 // lays out the DIMENSION's groups from a dimension's facts, which the document gives (Model.dimensionOf, from
-// core/vwxDimension.ts: linear, three-point angular, radius and diameter); dxf.ts writes the block and the entity.
+// core/vwxDimension.ts: linear, three-point angular, radius and diameter; and an ordinate's OrdinateFacts, which the
+// ordinate tool's points give); dxf.ts writes the block and the entity.
 
 import type { Pt } from "../core/types.ts";
 import type { AnyDimensionFacts, AngularDimensionFacts, DimensionFacts, RadialDimensionFacts } from "../core/vwxDimension.ts";
@@ -12,7 +13,7 @@ export type { AnyDimensionFacts, AngularDimensionFacts, DimensionFacts, RadialDi
 
 /** Anything the DXF writer can ask for a dimension's facts: a document that gives them (null for one it does not read). */
 export interface DimensionSource {
-  dimensionOf(id: string): AnyDimensionFacts | null;
+  dimensionOf(id: string): WrittenDimensionFacts | null;
 }
 
 /** The DIMENSION type bit (70, 32): the block is the dimension's own, as Vectorworks' dimensions are. */
@@ -66,7 +67,41 @@ export interface RadialLayout {
   length: number;
 }
 
-export type AnyDimensionLayout = DimensionLayout | AngularLayout | RadialLayout;
+/**
+ * An ordinate dimension's facts: its datum, the feature point it measures and where its leader ends. The ordinate tool
+ * (app/dimension.ts, ordinateDrawing) makes these from the points it is given; the document does not keep them yet, so
+ * a document gives them only through DimensionSource (see the ledger's DIMENSION line).
+ */
+export interface OrdinateFacts {
+  kind: "ordinate";
+  /** the datum the ordinate is measured from (group 10) */
+  origin: Pt;
+  /** the feature point (group 13) */
+  feature: Pt;
+  /** the end of the leader, where the extension line from the feature meets the dimension line (group 14) */
+  leader: Pt;
+  /** true when it measures along x (an X-type ordinate, bit 64 of group 70); false along y */
+  xType: boolean;
+  /** the measurement along its axis, from the datum to the feature, as the tool shows it (group 42) */
+  measurement: number;
+}
+
+/** An ordinate DIMENSION's groups: the datum, the feature point and the leader's end, and the text's middle. */
+export interface OrdinateLayout {
+  kind: "ordinate";
+  origin: Pt;
+  feature: Pt;
+  leader: Pt;
+  /** the middle of the text (group 11) */
+  text: Pt;
+  xType: boolean;
+  measurement: number;
+}
+
+/** Any dimension a document can give facts for: the three kinds in core/vwxDimension.ts, and an ordinate. */
+export type WrittenDimensionFacts = AnyDimensionFacts | OrdinateFacts;
+
+export type AnyDimensionLayout = DimensionLayout | AngularLayout | RadialLayout | OrdinateLayout;
 
 /**
  * The layout of a linear dimension from its facts. `text` is where the value's text sits (the middle of its drawn
@@ -105,9 +140,18 @@ export function radialLayout(f: RadialDimensionFacts, text: Pt | null): RadialLa
   return { kind: "radial", diameter: f.diameter, a: f.a, b: f.b, text: text ?? mid, length };
 }
 
-/** The layout of any dimension's facts, by its kind (see AnyDimensionFacts). */
-export function anyDimensionLayout(f: AnyDimensionFacts, text: Pt | null): AnyDimensionLayout {
-  if ("kind" in f) return f.kind === "angular" ? angularLayout(f, text) : radialLayout(f, text);
+/** An ordinate's layout from its facts. Without a text point, its text is put at the middle of the feature and the leader's end. */
+export function ordinateLayout(f: OrdinateFacts, text: Pt | null): OrdinateLayout {
+  const mid = { x: (f.feature.x + f.leader.x) / 2, y: (f.feature.y + f.leader.y) / 2 };
+  return { kind: "ordinate", origin: f.origin, feature: f.feature, leader: f.leader, text: text ?? mid, xType: f.xType, measurement: f.measurement };
+}
+
+/** The layout of any dimension's facts, by its kind (see WrittenDimensionFacts). */
+export function anyDimensionLayout(f: WrittenDimensionFacts, text: Pt | null): AnyDimensionLayout {
+  if ("kind" in f) {
+    if (f.kind === "ordinate") return ordinateLayout(f, text);
+    return f.kind === "angular" ? angularLayout(f, text) : radialLayout(f, text);
+  }
   return dimensionLayout(f, text);
 }
 
@@ -141,6 +185,15 @@ export function dimensionPairs(l: AnyDimensionLayout, block: string, modern: boo
     point(13, l.a);
     point(14, l.b);
     point(15, l.vertex);
+  } else if (l.kind === "ordinate") {
+    // type 6 ordinate, with bit 64 for an X-type one (it measures along x): the datum is group 10, the feature point 13
+    // and the leader's end 14, as the DXF reference and ezdxf's OrdinateDimension have them; no 50 (its line is square to its measurement)
+    point(10, l.origin);
+    point(11, l.text);
+    out.push([70, String(6 | (l.xType ? 64 : 0) | OWN_BLOCK)], [3, "Standard"], [42, preciseNum(l.measurement)]);
+    if (modern) out.push([100, "AcDbOrdinateDimension"]);
+    point(13, l.feature);
+    point(14, l.leader);
   } else {
     // type 4 radius or 3 diameter: the first point is group 10 and the second 15, with the leader length 40 at 0 as the DWG has it
     point(10, l.a);
