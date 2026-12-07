@@ -1480,9 +1480,28 @@ const ARIAL: Readonly<Record<string, number>> = (() => {
   return t;
 })();
 
-/** Rough advance of one character as a fraction of the text size (Arial-like). */
+/**
+ * Rough advance of one character as a fraction of the text size (Arial-like): a full em for East Asian wide
+ * characters (hangul, kana, ideographs, full-width forms), half for the halfwidth forms.
+ */
 function charWidth(ch: string): number {
   if (ch === "\r") return 0;
+  const u = ch.charCodeAt(0);
+  if (u >= 0xff61 && u <= 0xffdc) return 0.5;
+  if (
+    (u >= 0x1100 && u <= 0x115f) ||
+    (u >= 0x2e80 && u <= 0x303e) ||
+    (u >= 0x3041 && u <= 0x33ff) ||
+    (u >= 0x3400 && u <= 0x4dbf) ||
+    (u >= 0x4e00 && u <= 0x9fff) ||
+    (u >= 0xa000 && u <= 0xa4cf) ||
+    (u >= 0xac00 && u <= 0xd7a3) ||
+    (u >= 0xf900 && u <= 0xfaff) ||
+    (u >= 0xfe30 && u <= 0xfe4f) ||
+    (u >= 0xff00 && u <= 0xff60) ||
+    (u >= 0xffe0 && u <= 0xffe6)
+  )
+    return 1;
   return ARIAL[ch] ?? 0.56;
 }
 

@@ -118,7 +118,7 @@ Code: `web/src/core/geometry.ts`, `web/src/core/encode.ts`, `web/src/core/legacy
 - [ ] 🟡 **Point sizes** — all — Rodeo: reads, writes — two f64 at +0x108 + 2·(lines − 1), size ÷ (0.3528 mm × layer scale), scaled with the size (ratio confirmed)
 - [ ] 🟡 **Font, style and size** — all — Rodeo: reads, writes — u16 font (its place in the font list, type 74) at +0x118 + 2·(lines − 1); u16 style bits at +0x11a (1 bold, 2 italic, 4 underline; 3 and 4 only on a few texts); f64 size in world units at +0x11e; i32 text style name index at +0x126 (type 109; 0 none, −2 likely the class's)
 - [ ] 🟡 **Style runs (10-byte entries)** — all — Rodeo: keeps — f64 and u16 entries from +0x132, often stale bytes; only one font for the whole text is read and written
-- [ ] 🟡 **Per-character advances and characters** — all — Rodeo: reads, writes — n f64 advances (world units) then n UTF-16LE characters at the end; newlines are `\r`
+- [ ] 🟡 **Per-character advances and characters** — all — Rodeo: reads, writes — n f64 advances (world units) then n UTF-16LE characters at the end; newlines are `\r`; a new or edited text's advances are estimated from an Arial-like width table calibrated on the record it replaces, with East Asian wide characters (hangul, kana, ideographs, full-width forms) a full em and halfwidth forms half (2026-12-07; they were 0.56 before, so a Japanese line's bounds fell short of its text)
 - [ ] 🟡 **Font list (type 74, a root record)** — all — Rodeo: reads, writes — u16 count +0x50, then 518-byte entries from +0x52: u16 0, u16 id, UTF-16 name zero-ended and padded to +0x202, u16, u8 1; ids differ between files for the same font; no text names a font by its id; a new font is appended
 
 ### Common attribute block (drawables)

@@ -41,9 +41,6 @@ function linesDrawing() {
   const plan = s.doc.layers()[0].id;
   s.renameLayer(plan, "Plan");
   LINES.forEach((line, i) => s.addObject(plan, { kind: "text", at: { x: 0, y: -600 * (i + 1) }, text: line, height: 250 }));
-  // a long line under the text widens the page, so no character runs past the page's edge (the page is drawn to the
-  // drawing's bounds, which the text's own width does not reach for full-width characters)
-  s.addObject(plan, { kind: "line", a: { x: 0, y: 0 }, b: { x: 60000, y: 0 } });
   return s.doc;
 }
 
