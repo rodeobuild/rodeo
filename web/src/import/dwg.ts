@@ -1611,7 +1611,9 @@ function readObject(
   const entity = cls ? cls.entity : ENTITY_NAMES[type] !== undefined;
   const filter = cls?.name === "SPATIAL_FILTER";
   const sort = cls?.name === "SORTENTSTABLE";
-  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && type !== LAYOUT && type !== APPID && type !== DIMSTYLE && type !== GROUP && type !== MLINESTYLE && cls?.name !== "IMAGEDEF" && !UNDERLAY_DEFINITIONS.has(cls?.name ?? "") && cls?.name !== "SUN" && !filter && !sort) return;
+  // a LAYOUT is the fixed type 82, or a class object named LAYOUT, as AutoCAD 2000 writes it (sample_2000.dwg's class 502)
+  const layout = type === LAYOUT || cls?.name === "LAYOUT";
+  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && !layout && type !== APPID && type !== DIMSTYLE && type !== GROUP && type !== MLINESTYLE && cls?.name !== "IMAGEDEF" && !UNDERLAY_DEFINITIONS.has(cls?.name ?? "") && cls?.name !== "SUN" && !filter && !sort) return;
   const name = cls ? cls.name : (ENTITY_NAMES[type] ?? "");
   if (entity) named(name);
 
@@ -1649,7 +1651,7 @@ function readObject(
       db.sorts.set(block, sortTableOf(c));
       return;
     }
-    if (type === LAYOUT) {
+    if (layout) {
       db.layouts.set(handle, layoutOf(c));
       return;
     }
@@ -2045,9 +2047,10 @@ function layoutOf(c: Ctx): DwgLayout {
   m.bd3();
   m.bd3(); // extents minimum and maximum (14, 15)
   const count = v >= 1018 ? m.bl() : 0;
-  // the handle stream: the plot view (from R2000, null when none), the shade plot (from R2007), the paper-space block,
-  // the active viewport, the base and named UCS, then the viewports
-  if (v >= 1015) c.h.handle(c.handle);
+  // the handle stream: the plot view (from R2004, null when none), the shade plot (from R2007), the paper-space block,
+  // the active viewport, the base and named UCS, then the viewports. AutoCAD 2000 has no plot view handle: sample_2000.dwg's
+  // Model layout names its *Model_Space record first
+  if (v >= 1018) c.h.handle(c.handle);
   if (v >= 1021) c.h.handle(c.handle);
   const block = c.h.handle(c.handle);
   c.h.handle(c.handle);

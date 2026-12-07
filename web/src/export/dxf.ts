@@ -15,8 +15,16 @@
 // A symbol placed on a design layer is written as a BLOCK, once per definition, and each placement as an INSERT
 // (dxfBlocks.ts places it). The block holds the definition's drawables in its own coordinates: on the layer the
 // INSERT is on in a file by layer (their layer is 0, which takes the INSERT's), and on their class's layer in a file
-// by class. A nested symbol is an INSERT inside its outer block. A placement that is skewed, a symbol whose drawables
-// the block can't hold one for one, and a symbol on a sheet are written flat as before; 3D stays as meshes.
+// by class. A nested symbol is an INSERT inside its outer block. A placement that is skewed, and a symbol whose drawables
+// the block can't hold one for one, are written flat as before; a symbol on a sheet is an INSERT in its paper block from 2000
+// on (flat in R12); 3D stays as meshes.
+//
+// From 2000 on, each sheet layer is a layout (dxfLayouts.ts gives its viewports): its objects are in a paper space of its
+// own (*Paper_Space for the first sheet, *Paper_Space0, *Paper_Space1 ... after), each entity owned by that block record and
+// flagged as paper space (67), the first sheet's in the ENTITIES section as AutoCAD writes the active layout and the others
+// in their blocks, and a LAYOUT object in ACAD_LAYOUT names it with its paper size and tab order. Its plan
+// viewports are VIEWPORT entities there, after the paper's own viewport (id 1). Model space holds the design layers only.
+// R12 has no layouts: a sheet's objects go into model space as they always did.
 
 import { aciColor } from "../import/dxf.ts";
 import { textBaselines } from "../core/geometry.ts";
@@ -31,6 +39,7 @@ import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
 import { modelOf } from "./scene3d.ts";
 import { joinParts } from "./parts.ts";
 import { type AnyDimensionLayout, type DimensionSource, type WrittenDimensionFacts, anyDimensionLayout, dimensionPairs } from "./dxfDimension.ts";
+import { type PaperViewport, paperViewportsOf } from "./dxfLayouts.ts";
 
 /** The DXF versions exportDxf writes, oldest first. */
 export const DXF_VERSIONS = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"] as const;
@@ -47,6 +56,8 @@ const DIMENSION_TYPE = 63; // a Vectorworks dimension's raw object type
 /** The line weights DXF has, in hundredths of a millimetre; a weight is written as the nearest of them. */
 const LINE_WEIGHTS = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 const MILS_TO_HUNDREDTHS = 2.54; // a mil is 0.0254 mm
+/** A sheet with no page set is written on A4 landscape, as the layouts the reader makes of no size are. */
+const DEFAULT_PAGE = { width: 297, height: 210 };
 
 /** A pen as DXF writes it: its colour (0xRRGGBB) and its weight in mils (1/1000 inch), when it has one. */
 interface Ink {
@@ -136,6 +147,74 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     }
     return found.name;
   };
+  // A file after R12 names each layer record by its handle, and a viewport's frozen layers name them before the table is
+  // written, so a layer's handle is made the first time it is needed (the table takes the same one).
+  const layerHandles = new Map<string, string>();
+  const layerHandleOf = (name: string): string => {
+    if (!ctx) return "";
+    let h = layerHandles.get(name);
+    if (h === undefined) {
+      h = ctx.handles.next();
+      layerHandles.set(name, h);
+    }
+    return h;
+  };
+  // the paper space blocks of the sheets, one per layout, in tab order after Model
+  const paperBlocks: BlockDef[] = [];
+  const layoutNames = new Set<string>(["model"]);
+  // a sheet layer as a layout: its paper space block (named as AutoCAD names them) with its paper viewport, id 1, which
+  // AutoCAD expects first; the sheet's coordinates are centred on 0, 0, so its limits are its edges, from minus half to half
+  const newSheet = (layer: LayerInfo, c: Ctx): BlockDef => {
+    const i = paperBlocks.length;
+    const page = layer.page ?? DEFAULT_PAGE;
+    const layout: LayoutDef = { handle: c.handles.next(), name: modernName(layer.name, layoutNames, c.version), tab: i + 1, width: page.width, height: page.height };
+    const record = c.handles.next();
+    const body = new Writer({ ...c, owner: record }, true);
+    viewportEntity(body, { id: 1, centre: { x: 0, y: 0 }, width: page.width, height: page.height, at: { x: 0, y: 0 }, viewHeight: page.height, frozen: [] });
+    const block: BlockDef = { name: i === 0 ? "*Paper_Space" : `*Paper_Space${i - 1}`, record, body, pieces: 0, layers: new Set(), layout };
+    paperBlocks.push(block);
+    return block;
+  };
+  // the layers a viewport hides, as the file names them: by class the classes it sets hidden; by layer the design layers it
+  // does not show (a layer it does not list is hidden in it)
+  const frozenLayers = (v: PaperViewport): string[] => {
+    const names = new Set<string>();
+    if (byClass) {
+      for (const [index, vis] of v.classes) {
+        const cls = doc.classes().find((c) => c.index === index);
+        if (vis === "hidden" && cls) names.add(classLayer(cls.name));
+      }
+    } else {
+      for (const d of layers) {
+        if (d.kind !== "design") continue;
+        const shown = v.layers.find((l) => l.id === d.id);
+        if (!shown || shown.visibility === "hidden") names.add(dxfNames.get(d.id) ?? "0");
+      }
+    }
+    return [...names].map(layerHandleOf);
+  };
+  // a sheet's plan viewports as VIEWPORT entities on its paper: the box on the sheet, the model point it looks at, its view
+  // height (its box's height times its scale, in model millimetres) and the layers it hides
+  const addViewports = (sheet: BlockDef, layer: LayerInfo): void => {
+    const pv = paperViewportsOf(doc, layer.id);
+    if (pv.notPlans) note("viewport that is not a plan (left out)");
+    pv.plans.forEach((v, i) => {
+      if (v.outline) note("viewport cropped to a shape (drawn as its box)");
+      if (v.turned) note("viewport turned on its sheet (drawn square-on)");
+      const width = v.box.x1 - v.box.x0;
+      const height = v.box.y1 - v.box.y0;
+      viewportEntity(sheet.body, {
+        id: i + 2,
+        centre: { x: (v.box.x0 + v.box.x1) / 2, y: (v.box.y0 + v.box.y1) / 2 },
+        width,
+        height,
+        at: v.at,
+        viewHeight: height * v.scale,
+        frozen: frozenLayers(v),
+      });
+    });
+  };
+
   // a named hatch (a hatch resource) is its ground in a solid HATCH under its lines, then one HATCH per line family, each
   // with that family's pattern (AutoCAD's lines, drawn at the fill mapping's place). A white ground is not written:
   // Vectorworks' own DWG writes none for it. A gradient is one HATCH with its gradient, from 2004 on. Outline only where
@@ -352,9 +431,14 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     const dxfLayer = dxfNames.get(layer.id) ?? "0";
     const scale = layer.kind === "design" ? layer.scale : 1;
     const objs = doc.objects(layer.id);
-    // the symbol instances on this layer that go out as INSERTs: on a design layer only, as a sheet's drawing is seen through its viewport
+    // a sheet layer of a file after R12 is a layout: its objects go in its paper space block, and model space holds the rest
+    const sheet = ctx && layer.kind === "sheet" ? newSheet(layer, ctx) : null;
+    const target = sheet ? sheet.body : entities;
+    const inModel = sheet === null;
+    // the symbol instances on this layer that go out as INSERTs: on a design layer, and on a sheet in a file after R12
+    // (a sheet's drawing is seen through its viewports, but its title block and notes are symbols too)
     const inserts = new Map<string, { block: BlockDef; at: InsertAt }>();
-    if (blockMode && layer.kind === "design") {
+    if (blockMode && (layer.kind === "design" || sheet !== null)) {
       for (const obj of objs) {
         if (obj.kind !== "symbol" || obj.shape || obj.symbol === undefined) continue;
         const own = doc.instancePlacement(obj.id);
@@ -419,30 +503,30 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
       const placed = inserts.get(obj.id);
       if (placed) {
         // a file by class puts its entities on their own class layers, so the INSERT goes on layer 0 (a 0 entity takes the INSERT's layer)
-        entities.pen = null;
-        insert(entities, placed.block.name, byClass ? "0" : dxfLayer, placed.at);
+        target.pen = null;
+        insert(target, placed.block.name, byClass ? "0" : dxfLayer, placed.at);
         if (byClass) for (const l of placed.block.layers) drawnOn.add(l);
         else drawnOn.add(dxfLayer);
         continue;
       }
       const dim = dims.get(obj.id);
       if (dim) {
-        entities.pen = null;
-        dimensionEntity(entities, dim.layerName, dim.block, dim.layout);
+        target.pen = null;
+        dimensionEntity(target, dim.layerName, dim.block, dim.layout);
         drawnOn.add(dim.layerName);
         continue;
       }
       if (within.has(obj.id)) {
         // drawn by its DIMENSION's block: only its bounds count towards the drawing's extent
         const b = obj.shape && shapeBounds(obj.shape);
-        if (b) boxes.push(b);
+        if (b && inModel) boxes.push(b);
         continue;
       }
       const shape = obj.shape;
       if (obj.parentId !== null && inserts.has(obj.parentId)) {
         // drawn by its INSERT: only its bounds count towards the drawing's extent
         const b = shape && shapeBounds(shape);
-        if (b) boxes.push(b);
+        if (b && inModel) boxes.push(b);
         continue;
       }
       if (!shape) continue;
@@ -451,11 +535,13 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
         continue;
       }
       const layerName = byClass ? classLayer(obj.className) : dxfLayer;
-      if (!drawObject(entities, obj, shape, layerName, scale)) continue;
+      if (!drawObject(target, obj, shape, layerName, scale)) continue;
       drawnOn.add(layerName);
       const b = shapeBounds(shape);
-      if (b) boxes.push(b);
+      if (b && inModel) boxes.push(b);
     }
+    // a sheet's plan viewports go on its paper, after the objects
+    if (sheet) addViewports(sheet, layer);
   }
   // the 3D pieces of the objects: a MESH from 2010 and a polyface mesh before, each in its own colour, on the
   // 3D layer beside the object's plan layer
@@ -482,7 +568,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     ...(byClass ? [...classLayers.values()] : layers.map((layer) => ({ name: dxfNames.get(layer.id) ?? "0", hidden: layer.visibility === "hidden" }))),
     ...layers3d.values(),
   ];
-  if (ctx) return modernFile(ctx, entities, ltypes, tableLayers, ext, blocks);
+  if (ctx) return modernFile(ctx, entities, ltypes, tableLayers, ext, blocks, paperBlocks, layerHandleOf);
 
   const header = new Writer()
     .pair(0, "SECTION").pair(2, "HEADER")
@@ -552,6 +638,17 @@ interface BlockDef {
   layers: Set<string>;
   /** a dimension's own block (*D1, *D2 ...), which AutoCAD flags as anonymous; a symbol's block is not */
   anonymous?: boolean;
+  /** a layout's paper space block: the layout it is, whose LAYOUT object names this block record */
+  layout?: LayoutDef;
+}
+
+/** A layout (a sheet layer) as its LAYOUT object gives it: its handle, name, tab order and paper in millimetres. */
+interface LayoutDef {
+  handle: string;
+  name: string;
+  tab: number;
+  width: number;
+  height: number;
 }
 
 /** How deep symbols may nest as blocks, as symbolShapes goes. */
@@ -564,6 +661,64 @@ function insert(w: Writer, name: string, layer: string, at: InsertAt): void {
   start(w, "INSERT", layer, null, "AcDbBlockReference")
     .pair(2, name).pair(10, preciseNum(at.x)).pair(20, preciseNum(at.y)).pair(30, "0")
     .pair(41, preciseNum(at.sx)).pair(42, preciseNum(at.sy)).pair(43, "1").pair(50, preciseNum(at.rot));
+}
+
+/** The fields a VIEWPORT entity on a layout's paper is written from. */
+interface ViewportSpec {
+  /** 1 for the paper's own viewport, then 2, 3 ... for the sheet's plan viewports */
+  id: number;
+  /** its centre and size on the sheet, in millimetres from the sheet's centre */
+  centre: Pt;
+  width: number;
+  height: number;
+  /** the model point it looks at, in millimetres (the view centre, with the target at 0, 0) */
+  at: Pt;
+  /** the model millimetres across its height: its box's height times its drawing scale */
+  viewHeight: number;
+  /** the handles of the layer records it hides (frozen in it) */
+  frozen: string[];
+}
+
+/**
+ * A VIEWPORT entity on a layout's paper. It looks square-on from above (direction 0, 0, 1, no twist), so a plan viewport is
+ * a plan: its view height sets the scale, and its centre (12, 22) is the model point it looks at.
+ */
+function viewportEntity(w: Writer, v: ViewportSpec): void {
+  w.pen = null; // a viewport has no pen of its own: it must not take the colour and weight of the object before it
+  start(w, "VIEWPORT", "0", null, "AcDbViewport");
+  w.pair(10, num(v.centre.x)).pair(20, num(v.centre.y)).pair(30, "0")
+    .pair(40, num(v.width)).pair(41, num(v.height))
+    .pair(68, "1").pair(69, String(v.id))
+    .pair(12, num(v.at.x)).pair(22, num(v.at.y))
+    .pair(16, "0").pair(26, "0").pair(36, "1")
+    .pair(17, "0").pair(27, "0").pair(37, "0")
+    .pair(42, "0").pair(43, "0").pair(44, "0")
+    .pair(45, num(v.viewHeight)).pair(50, "0").pair(51, "0");
+  for (const h of v.frozen) w.pair(331, h);
+}
+
+/**
+ * A LAYOUT object: its plot settings (the paper in millimetres, not turned, no margins), then its layout part, its name,
+ * tab order, the limits (the sheet's edges, from minus half its size to half, so the paper's 0, 0 is the sheet's centre)
+ * and the paper space block that holds its entities (330).
+ */
+function layoutObject(w: Writer, l: LayoutDef, owner: string, block: string): void {
+  const edge = { x: l.width / 2, y: l.height / 2 };
+  w.pair(0, "LAYOUT").pair(5, l.handle).pair(330, owner)
+    .pair(100, "AcDbPlotSettings").pair(1, "").pair(2, "none_device").pair(4, "").pair(6, "")
+    .pair(40, "0").pair(41, "0").pair(42, "0").pair(43, "0")
+    .pair(44, num(l.width)).pair(45, num(l.height))
+    .pair(46, "0").pair(47, "0").pair(48, "0").pair(49, "0")
+    .pair(140, "0").pair(141, "0").pair(142, "1").pair(143, "1")
+    .pair(70, "0").pair(72, "1").pair(73, "0").pair(74, "5")
+    .pair(7, "").pair(75, "16").pair(147, "1").pair(148, "0").pair(149, "0")
+    .pair(100, "AcDbLayout").pair(1, l.name).pair(70, "1").pair(71, String(l.tab))
+    .pair(10, num(-edge.x)).pair(20, num(-edge.y)).pair(11, num(edge.x)).pair(21, num(edge.y))
+    .pair(12, "0").pair(22, "0").pair(32, "0")
+    .pair(14, "0").pair(24, "0").pair(34, "0").pair(15, "0").pair(25, "0").pair(35, "0")
+    .pair(146, "0").pair(13, "0").pair(23, "0").pair(33, "0")
+    .pair(16, "1").pair(26, "0").pair(36, "0").pair(17, "0").pair(27, "1").pair(37, "0")
+    .pair(76, "0").pair(330, block);
 }
 
 /** A dimension's DIMENSION entity on a layer, naming its anonymous block: the entity's own groups, then dimensionPairs. */
@@ -609,9 +764,22 @@ function symbolName(raw: string, taken: Set<string>, ctx: Ctx | null): string {
  * the two paper and model blocks, the entities and the root OBJECTS dictionary. Its handles are numbered
  * as they are used, so $HANDSEED is taken last.
  */
-function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: { name: string; hidden: boolean; ink?: Ink }[], ext: BBox, blockDefs: BlockDef[]): string[] {
+function modernFile(
+  ctx: Ctx,
+  entities: Writer,
+  ltypes: LineTypes,
+  tableLayers: { name: string; hidden: boolean; ink?: Ink }[],
+  ext: BBox,
+  blockDefs: BlockDef[],
+  sheetBlocks: BlockDef[],
+  layerHandle: (name: string) => string,
+): string[] {
   const { handles, owner: modelRecord } = ctx;
-  const paperRecord = handles.next();
+  const modelLayout = handles.next();
+  // the paper space blocks: one per sheet (layout), or one empty *Paper_Space when there are no sheets, as a file has one
+  const paperBlocks: BlockDef[] = sheetBlocks.length
+    ? sheetBlocks
+    : [{ name: "*Paper_Space", record: handles.next(), body: new Writer(ctx, true), pieces: 0, layers: new Set() }];
   const tables = new Writer(ctx).pair(0, "SECTION").pair(2, "TABLES");
 
   const vport = handles.next();
@@ -637,10 +805,10 @@ function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: 
 
   const layerTable = handles.next();
   openTable(tables, "LAYER", layerTable, tableLayers.length + 1);
-  tableEntry(tables, "LAYER", handles.next(), layerTable, "AcDbLayerTableRecord", "0")
+  tableEntry(tables, "LAYER", layerHandle("0"), layerTable, "AcDbLayerTableRecord", "0")
     .pair(70, "0").pair(62, "7").pair(6, "CONTINUOUS");
   for (const layer of tableLayers) {
-    const entry = tableEntry(tables, "LAYER", handles.next(), layerTable, "AcDbLayerTableRecord", layer.name)
+    const entry = tableEntry(tables, "LAYER", layerHandle(layer.name), layerTable, "AcDbLayerTableRecord", layer.name)
       .pair(70, layer.hidden ? "1" : "0"); // frozen
     layerInk(entry, layer.ink).pair(6, "CONTINUOUS");
   }
@@ -674,30 +842,45 @@ function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: 
   endTable(tables);
 
   const blockTable = handles.next();
-  openTable(tables, "BLOCK_RECORD", blockTable, 2 + blockDefs.length);
-  tableEntry(tables, "BLOCK_RECORD", modelRecord, blockTable, "AcDbBlockTableRecord", "*Model_Space").pair(70, "0");
-  tableEntry(tables, "BLOCK_RECORD", paperRecord, blockTable, "AcDbBlockTableRecord", "*Paper_Space").pair(70, "0");
+  openTable(tables, "BLOCK_RECORD", blockTable, 1 + paperBlocks.length + blockDefs.length);
+  tableEntry(tables, "BLOCK_RECORD", modelRecord, blockTable, "AcDbBlockTableRecord", "*Model_Space").pair(70, "0").pair(340, modelLayout);
+  for (const p of paperBlocks) {
+    const entry = tableEntry(tables, "BLOCK_RECORD", p.record, blockTable, "AcDbBlockTableRecord", p.name).pair(70, "0");
+    if (p.layout) entry.pair(340, p.layout.handle);
+  }
   for (const b of blockDefs) tableEntry(tables, "BLOCK_RECORD", b.record, blockTable, "AcDbBlockTableRecord", b.name).pair(70, b.anonymous ? "1" : "0");
   endTable(tables);
   tables.pair(0, "ENDSEC");
 
   const blocks = new Writer(ctx).pair(0, "SECTION").pair(2, "BLOCKS");
-  for (const [name, record] of [["*Model_Space", modelRecord], ["*Paper_Space", paperRecord]] as const) {
-    blocks.pair(0, "BLOCK").pair(5, handles.next()).pair(330, record).pair(100, "AcDbEntity").pair(8, "0")
-      .pair(100, "AcDbBlockBegin").pair(2, name).pair(70, "0");
-    blocks.pair(0, "ENDBLK").pair(5, handles.next()).pair(330, record).pair(100, "AcDbEntity").pair(8, "0")
-      .pair(100, "AcDbBlockEnd");
-  }
+  blocks.pair(0, "BLOCK").pair(5, handles.next()).pair(330, modelRecord).pair(100, "AcDbEntity").pair(8, "0")
+    .pair(100, "AcDbBlockBegin").pair(2, "*Model_Space").pair(70, "0");
+  blocks.pair(0, "ENDBLK").pair(5, handles.next()).pair(330, modelRecord).pair(100, "AcDbEntity").pair(8, "0")
+    .pair(100, "AcDbBlockEnd");
+  // the first layout's paper entities go in the ENTITIES section, flagged paper space (67) and owned by *Paper_Space's
+  // record, with its BLOCK left empty, as AutoCAD writes the active layout; the other layouts' entities are in their blocks
+  const activePaper = paperBlocks[0].layout ? paperBlocks[0].body : null;
+  paperBlocks.forEach((p, i) => writeBlock(blocks, i === 0 && activePaper ? { ...p, body: new Writer(ctx, true) } : p, ctx));
   for (const b of blockDefs) writeBlock(blocks, b, ctx);
   blocks.pair(0, "ENDSEC");
 
+  // the layouts: Model first, then each sheet in tab order, each with its LAYOUT object in the ACAD_LAYOUT dictionary
   const rootDict = handles.next();
   const groupDict = handles.next();
+  const layoutDict = handles.next();
+  const layouts: { layout: LayoutDef; block: string }[] = [
+    { layout: { handle: modelLayout, name: "Model", tab: 0, width: 0, height: 0 }, block: modelRecord },
+    ...paperBlocks.flatMap((p) => (p.layout ? [{ layout: p.layout, block: p.record }] : [])),
+  ];
   const objects = new Writer(ctx).pair(0, "SECTION").pair(2, "OBJECTS")
     .pair(0, "DICTIONARY").pair(5, rootDict).pair(330, "0").pair(100, "AcDbDictionary")
     .pair(3, "ACAD_GROUP").pair(350, groupDict)
+    .pair(3, "ACAD_LAYOUT").pair(350, layoutDict)
     .pair(0, "DICTIONARY").pair(5, groupDict).pair(330, rootDict).pair(100, "AcDbDictionary")
-    .pair(0, "ENDSEC");
+    .pair(0, "DICTIONARY").pair(5, layoutDict).pair(330, rootDict).pair(100, "AcDbDictionary");
+  for (const { layout } of layouts) objects.pair(3, layout.name).pair(350, layout.handle);
+  for (const { layout, block } of layouts) layoutObject(objects, layout, layoutDict, block);
+  objects.pair(0, "ENDSEC");
 
   // $HANDSEED comes last: every handle is taken by now
   const header = new Writer(ctx)
@@ -719,6 +902,7 @@ function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: 
     ...blocks.parts(),
     ...new Writer(ctx).pair(0, "SECTION").pair(2, "ENTITIES").parts(),
     ...entities.parts(),
+    ...(activePaper ? activePaper.parts() : []),
     ...new Writer(ctx).pair(0, "ENDSEC").parts(),
     ...objects.parts(),
     ...new Writer().pair(0, "EOF").parts(),
@@ -812,7 +996,8 @@ class Writer {
   /** the pen of the object being written, set before each object is emitted; null when it has none */
   pen: Ink | null = null;
 
-  constructor(readonly ctx: Ctx | null = null) {}
+  /** `paper` marks what it writes as paper space (group 67), for the entities of a layout's paper block */
+  constructor(readonly ctx: Ctx | null = null, readonly paper = false) {}
 
   pair(code: number, value: string): this {
     this.lines.push(String(code), value);
@@ -895,7 +1080,10 @@ class LineTypes {
  */
 function start(w: Writer, type: string, layer: string, ltype: string | null, subclass?: string): Writer {
   w.pair(0, type);
-  if (w.ctx) w.pair(5, w.ctx.handles.next()).pair(330, w.ctx.owner).pair(100, "AcDbEntity");
+  if (w.ctx) {
+    w.pair(5, w.ctx.handles.next()).pair(330, w.ctx.owner).pair(100, "AcDbEntity");
+    if (w.paper) w.pair(67, "1");
+  }
   w.pair(8, layer);
   if (ltype) w.pair(6, ltype);
   if (w.pen) inkPairs(w, w.pen);

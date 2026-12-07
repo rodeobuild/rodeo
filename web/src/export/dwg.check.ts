@@ -295,7 +295,11 @@ const readBack = parseDwg(handBytes.bytes);
 const expected = parseDxf(hand);
 const diff = same(keyOf(readBack), keyOf(expected));
 check(diff === null, `Rodeo's DWG reader gives the DXF twin's entities (${readBack.entities.length} of ${expected.entities.length} read; ${diff ?? "every kind, layer and coordinate equal"})`);
-check(JSON.stringify(readBack.skipped) === JSON.stringify(expected.skipped), "the DWG reader skips nothing the DXF reader does not");
+// the writer gives every drawing an empty paper layout (Layout1) as AutoCAD does, which the reader counts as an empty
+// layout; a DXF with no layouts has none to count
+const layoutsAside = (skipped: Record<string, number>): string => JSON.stringify(Object.fromEntries(Object.entries(skipped).filter(([k]) => k !== "LAYOUT (empty)")));
+check(layoutsAside(readBack.skipped) === JSON.stringify(expected.skipped) && readBack.skipped["LAYOUT (empty)"] === 1,
+  `the DWG reader skips nothing the DXF reader does not, but the writer's empty Layout1 (${JSON.stringify(readBack.skipped)})`);
 
 // ---- 3. CRCs, locators and sentinels -------------------------------------------------------
 
@@ -1271,7 +1275,7 @@ function dimensionsDxf(): { text: string; cases: typeof DIM_CASES } {
   check(badGroups.length === 0 && dxfDims.length === 7, `each DIMENSION's groups (10 to 16, their Z, 40, 50, 52, 70 and text) read back equal to the DXF's (${badGroups.join("; ") || "all equal"})`);
   const twin = parseDxf(built.text);
   const twinDiff = same(keyOf(read), keyOf(twin));
-  check(twinDiff === null && JSON.stringify(read.skipped) === JSON.stringify(twin.skipped), `the seven dimensions and their blocks read back as the DXF twin's entities (${twinDiff ?? "every kind, layer and coordinate equal"})`);
+  check(twinDiff === null && layoutsAside(read.skipped) === JSON.stringify(twin.skipped), `the seven dimensions and their blocks read back as the DXF twin's entities (${twinDiff ?? "every kind, layer and coordinate equal"})`);
   if (process.env.DWG_SAMPLES) {
     // example_2000.dwg holds the dimensions of AutoCAD 2000: its ordinate, linear, aligned and two-line angular ones
     const ex = readFileSync(join(process.env.DWG_SAMPLES, "AC1015", "example_2000.dwg"));

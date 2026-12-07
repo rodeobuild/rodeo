@@ -958,8 +958,8 @@ export function exportDwg(doc: VwxDocument): { bytes: Uint8Array; report: DwgWri
 
 /** The DWG 2000 file of an AutoCAD 2000 DXF text (what exportDxf writes with version "2000"). */
 export function dwgFromDxf(text: string): { bytes: Uint8Array; report: DwgWriteReport } {
-  const dxf = parseDxf(text);
   const enc = new Encoder();
+  const dxf = withoutLaterLayouts(parseDxf(text), enc);
   const tables = tablesOf(dxf);
   const blocks = blocksOf(dxf);
   const modelEntities = (dxf.sections.get("ENTITIES") ?? []).filter((e) => num(e, 67) !== 1);
@@ -1043,6 +1043,33 @@ interface Tables {
   readonly layers: ReadonlyMap<string, number>;
   readonly ltypes: ReadonlyMap<string, number>;
   readonly styles: ReadonlyMap<string, number>;
+}
+
+/** A layout's paper space block after the first (*Paper_Space0, *Paper_Space1 ...: a sheet of the drawing past its first). */
+const LATER_LAYOUT = /^\*PAPER_SPACE\d+$/i;
+
+/**
+ * The DXF without the layouts after the first: the writer gives the drawing one paper space (Layout1, holding the
+ * ENTITIES flagged 67), so a later layout's block record, its block and its entities are left out and counted, each
+ * entity as "entity on a later layout", and the layout as "layout after the first".
+ */
+function withoutLaterLayouts(dxf: DxfParts, enc: Encoder): DxfParts {
+  const tables = (dxf.sections.get("TABLES") ?? []).filter((r) => !(r.type === "BLOCK_RECORD" && LATER_LAYOUT.test(first(r, 2) ?? "")));
+  const blocks: Rec[] = [];
+  let dropping = false;
+  for (const r of dxf.sections.get("BLOCKS") ?? []) {
+    if (r.type === "BLOCK") {
+      dropping = LATER_LAYOUT.test(first(r, 2) ?? "");
+      if (dropping) enc.skip("layout after the first");
+    }
+    if (!dropping) blocks.push(r);
+    else if (r.type !== "BLOCK" && r.type !== "ENDBLK") enc.skip("entity on a later layout");
+    if (r.type === "ENDBLK") dropping = false;
+  }
+  const sections = new Map(dxf.sections);
+  sections.set("TABLES", tables);
+  sections.set("BLOCKS", blocks);
+  return { ...dxf, sections };
 }
 
 /** Reads the TABLES section into its controls and entries. */
@@ -1485,17 +1512,37 @@ function putDefaultDictionary(enc: Encoder, h: number, owner: number, entries: r
   enc.put(h, "DICTIONARYWDFLT", objectBytes(TYPE.DICTIONARYWDFLT, h, false, d, hs));
 }
 
-/** Writes the DICTIONARY objects of the OBJECTS section, each with the entries that were written, and the root's additions. */
+/**
+ * The name the DXF's LAYOUT object gives the layout whose paper space block record is `paperBlock` (its AcDbLayout name,
+ * the last group 1, the first being the plot settings' page setup name), or undefined when the DXF has none.
+ */
+function paperLayoutName(dxf: DxfParts, paperBlock: number): string | undefined {
+  const layout = (dxf.sections.get("OBJECTS") ?? []).find((r) => r.type === "LAYOUT" && paperBlock !== 0 && all(r, 330).map((t) => parseInt(t, 16) || 0).at(-1) === paperBlock);
+  const name = layout ? all(layout, 1).at(-1) : undefined;
+  return name ? name : undefined;
+}
+
+/**
+ * Writes the DICTIONARY objects of the OBJECTS section, each with the entries that were written, and the root's additions.
+ * The DXF's own layout dictionary (the root's ACAD_LAYOUT, when Rodeo's DXF writer wrote its sheets as layouts) is not
+ * written: the root's ACAD_LAYOUT names the writer's own, which holds the Model and paper layouts it writes.
+ */
 function writeDictionaries(dxf: DxfParts, enc: Encoder, fresh: Fresh): void {
-  const dics = (dxf.sections.get("OBJECTS") ?? []).filter((r) => r.type === "DICTIONARY");
-  const dicHandles = new Set(dics.map((r) => handle(r, 5)));
   const root = rootOf(dxf);
+  const rootNames = root ? all(root, 3).map((n) => n.toUpperCase()) : [];
+  const dxfLayouts = root ? parseInt(all(root, 350)[rootNames.indexOf("ACAD_LAYOUT")] ?? "", 16) || 0 : 0;
+  const dics = (dxf.sections.get("OBJECTS") ?? []).filter((r) => r.type === "DICTIONARY" && (dxfLayouts === 0 || handle(r, 5) !== dxfLayouts));
+  const dicHandles = new Set(dics.map((r) => handle(r, 5)));
   for (const dic of dics) {
     const h = handle(dic, 5);
     const names = all(dic, 3);
     const targets = all(dic, 350).map((t) => parseInt(t, 16) || 0);
     const entries: [string, number][] = [];
     names.forEach((n, k) => {
+      if (dic === root && n.toUpperCase() === "ACAD_LAYOUT") {
+        entries.push([n, fresh.dictLayout]);
+        return;
+      }
       const t = targets[k] ?? 0;
       // a target is written by now or is one of the dictionaries, all of which are written in this loop
       if (enc.objects.has(t) || dicHandles.has(t)) entries.push([n, t]);
@@ -1631,9 +1678,11 @@ function writeLayoutObjects(dxf: DxfParts, enc: Encoder, fresh: Fresh, modelBloc
   const rootHandle = root ? handle(root, 5) : 0;
   const lim: [[number, number], [number, number]] = [point2(dxf, "$LIMMIN", [0, 0]), point2(dxf, "$LIMMAX", [12, 9])];
   putLayout(enc, fresh.layoutModel, fresh.dictLayout, "Model", 0, PLOT_MODEL, modelBlock, lim);
-  putLayout(enc, fresh.layoutPaper, fresh.dictLayout, "Layout1", 1, PLOT_LAYOUT, paperBlock, lim);
+  // the paper layout is named as the DXF's LAYOUT for *Paper_Space names it (a sheet's name), else Layout1
+  const paperName = paperLayoutName(dxf, paperBlock) ?? "Layout1";
+  putLayout(enc, fresh.layoutPaper, fresh.dictLayout, paperName, 1, PLOT_LAYOUT, paperBlock, lim);
   putDictionary(enc, fresh.dictLayout, rootHandle, [
-    ["Layout1", fresh.layoutPaper],
+    [paperName, fresh.layoutPaper],
     ["Model", fresh.layoutModel],
   ]);
   // STANDARD: a 2-line mline style (offsets 0.5 and -0.5, colour by layer), its angles 90 degrees, its lines' line types null

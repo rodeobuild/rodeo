@@ -1143,8 +1143,9 @@ function roundTrip(label: string, asDims: VwxDocument, flat: VwxDocument, wanted
   }
 }
 
-// (7) a dimension on a sheet layer. A sheet's objects are written in model space (no paper space group), and the DIMENSION
-// is only written for a design layer, so a sheet's dimension goes out flat even when the document gives its facts.
+// (7) a dimension on a sheet layer. A sheet's objects are written in model space in R12 and on its paper (a layout, dxfLayouts.check.ts)
+// from 2000 on; the DIMENSION is only written for a design layer, so a sheet's dimension goes out flat even when the document gives
+// its facts. Both exports here put the sheet the same way, so the comparison holds in every version.
 {
   const s = openVwx(blankDrawing("mm"), "dimension-sheet-check.vwx");
   const sheet = s.createLayer("Sheet", "sheet", 1);
