@@ -11,7 +11,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "rodeo", name: "Rodeo", long: "Rodeo drawing", readExtensions: [RODEO_EXT], writeExtensions: [RODEO_EXT], kind: "drawing", mime: RODEO_MIME },
   { id: "vwx", name: "Vectorworks", long: "Vectorworks drawing", readExtensions: ["vwx", "sta"], writeExtensions: ["vwx"], kind: "drawing", mime: "application/octet-stream" },
   { id: "dwg", name: "DWG", long: "AutoCAD DWG", readExtensions: ["dwg"], writeExtensions: [], kind: "2d", mime: "image/vnd.dwg" },
-  { id: "dgn", name: "DGN", long: "MicroStation DGN (V7)", readExtensions: ["dgn"], writeExtensions: [], kind: "2d", mime: "application/octet-stream" },
+  { id: "dgn", name: "DGN", long: "MicroStation DGN", readExtensions: ["dgn"], writeExtensions: [], kind: "2d", mime: "application/octet-stream" },
   { id: "dxf", name: "DXF", long: "AutoCAD DXF", readExtensions: ["dxf"], writeExtensions: ["dxf"], kind: "2d", mime: "application/dxf" },
   { id: "pdf", name: "PDF", long: "PDF", readExtensions: ["pdf"], writeExtensions: ["pdf"], kind: "2d", mime: "application/pdf" },
   { id: "svg", name: "SVG", long: "SVG image", readExtensions: ["svg", "svgz"], writeExtensions: ["svg"], kind: "2d", mime: "image/svg+xml" },

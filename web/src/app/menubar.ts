@@ -1415,6 +1415,8 @@ async function aboutDialog(): Promise<void> {
         { cls: "muted" },
         "SketchUp files are read and written with OpenSKP (",
         h("a", { text: "MIT", attrs: { href: "licences/openskp.txt", target: "_blank", rel: "noopener" } }),
+        "), and MicroStation V8 files are read with cadkit (",
+        h("a", { text: "MIT", attrs: { href: "licences/cadkit.txt", target: "_blank", rel: "noopener" } }),
         ").",
       ),
     ],

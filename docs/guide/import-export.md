@@ -102,7 +102,9 @@ Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) com
 
 **File › Import › Import DGN…**, **File › Open** or dropping a `.dgn` brings a MicroStation V7 design file in the way a DWG comes in: lines, line strings, shapes, curves, arcs, ellipses, texts, complex chains and shapes, the contents of cells (scaled and turned as placed) and B-spline control polygons, each in its colour (from the file's colour table, or MicroStation's default one), weight and line style, each level a class ("Level 7"), in the file's master units. A 3D file's tilted shapes come in as 3D faces, and its arcs, ellipses and texts sit where they are turned to in plan.
 
-**Limits:** MicroStation V8 files (MicroStation 2004 on, including V8i and CONNECT) are refused with a message: save them from MicroStation as DWG or as a V7 DGN. Dimensions, shared cells and 3D solids are left out and counted, levels come in as numbers (V7 files carry no level names), and levels a view hides are shown.
+A MicroStation V8 file (MicroStation 2004 on, including V8i and CONNECT) comes in the same way, read with [cadkit](https://github.com/TNYCL/cadkit) (MIT or Apache-2.0, loaded only when a V8 file is opened): its levels as classes with their names, its lines, line strings, shapes, arcs, ellipses, curves, text and cells, in the element's own colour and line style, at the file's units.
+
+**Limits:** dimensions, shared cells and 3D solids are left out and counted, levels in a V7 file come in as numbers (V7 files carry no level names), and levels a view hides are shown. In a V8 file, an element drawn in its level's colour comes in black, arcs inside complex chains and splines come in as polylines, cells lose their names, tags and some element types are left out and counted, and 3D elements lie flat in plan.
 
 ### SVG files
 

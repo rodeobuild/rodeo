@@ -13,6 +13,7 @@
 
 import type { Attributes, NewShape, Pt } from "../core/index.ts";
 import { parseDgn } from "../import/dgn.ts";
+import { isDgnV8, readDgnV8 } from "../import/dgnV8.ts";
 import { gunzip } from "../import/gzip.ts";
 import { parseSvg } from "../import/svg.ts";
 import { parseHpgl } from "../import/hpgl.ts";
@@ -142,6 +143,25 @@ function binaryKind(name: string): "DWG" | "DGN" | "SVG" | "HPGL" {
 }
 
 /**
+ * V8 design files read ahead of readBinary, which is synchronous: their reader (cadkit-wasm) loads
+ * asynchronously, so readDwg reads them first and readBinary takes the drawing from here.
+ */
+const dgnV8Reads = new WeakMap<Uint8Array, DwgDrawing>();
+
+/** Reads a V8 design file's bytes ahead of readBinary (a V7 file is read by readBinary itself), the loading bar showing meanwhile. */
+async function readDgnAhead(bytes: Uint8Array, name: string): Promise<void> {
+  if (!isDgnV8(bytes) || dgnV8Reads.has(bytes)) return;
+  const done = showLoading(`Reading ${name}…`);
+  try {
+    await nextPaint();
+    const { drawing } = await readDgnV8(bytes);
+    dgnV8Reads.set(bytes, { ...drawing, release: "MicroStation V8", space: "model", unreadable: {} });
+  } finally {
+    done();
+  }
+}
+
+/**
  * A binary drawing file's bytes read into the walk's drawing: a DWG by the DWG reader, with the external
  * references given; a MicroStation V7 DGN by the DGN reader (import/dgn.ts), which has no references and
  * only a model space. A V8 DGN is refused there, with what to do instead. `images` are the pictures given with
@@ -156,6 +176,9 @@ function readBinary(bytes: Uint8Array, name: string, xrefs?: ReadonlyMap<string,
   // a plotter's pen strokes, in plotter units, each pen a layer (import/hpgl.ts)
   if (isHpglName(name)) return { ...parseHpgl(bytes), release: "HP-GL", space: "model", unreadable: {} };
   if (!isDgnName(name)) return parseDwg(bytes, xrefs);
+  // a V8 file was read ahead by readDwg (readDgnAhead)
+  const v8 = dgnV8Reads.get(bytes);
+  if (v8) return v8;
   return { ...parseDgn(bytes), release: "MicroStation V7", space: "model", unreadable: {} };
 }
 
@@ -203,6 +226,7 @@ export async function openDwgBytes(bytes: Uint8Array, name: string, fresh: () =>
 /** A DWG file's bytes read, or null when they cannot be (and a toast says why). */
 async function readDwg(bytes: Uint8Array, name: string, images?: ReadonlyMap<string, Uint8Array>): Promise<DwgDrawing | null> {
   try {
+    if (isDgnName(name)) await readDgnAhead(bytes, name);
     return await whileShown(name, bytes.length, () => readBinary(bytes, name, undefined, images));
   } catch (err) {
     toast(`Could not read ${name}: ${errorMessage(err)}`);

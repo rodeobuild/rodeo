@@ -30,7 +30,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Fusion](#fusion-f3d) | 1 | 1 🟡❔ | ⬜ |
 | [NX and Creo parts](#nx-and-creo-parts-prt) | 1 | 1 🟡❔ | ⬜ |
 | [FreeCAD](#freecad-fcstd) | 1 | 1 🟡❔ | ⬜ |
-| [MicroStation](#microstation-dgn) | 2 | 1 🟡❔ | ⬜ |
+| [MicroStation](#microstation-dgn) | 2 | 2 🟡❔ | ⬜ |
 | [3ds Max](#3ds-max-max) | 1 | ⬜ | ⬜ |
 | [CATIA](#catia-catpart-catproduct-model) | 3 | ⬜ | ⬜ |
 | [Solid Edge](#solid-edge-par-asm-psm) | 1 | ⬜ | ⬜ |
@@ -291,7 +291,7 @@ Checked without the program by: Blender itself, from the command line.
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | MicroStation V7 |  | 1987 | 🟡 | ⬜ |  | 2D and 3D linework, shapes and text; GDAL's sample files and built files |
-| MicroStation V8 |  | 2001 | ⬜ | ⬜ |  | refused with a message: save as DWG or V7 DGN |
+| MicroStation V8 |  | 2001 | 🟡 | ⬜ |  | read through cadkit-wasm 0.5.6 and the DXF reader: levels, colours, line styles, text and cells in plan; 3D elements flat, level colours not kept; 21 public files, none checked against MicroStation |
 
 ### 3ds Max (.max)
 

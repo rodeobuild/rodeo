@@ -13,6 +13,7 @@ import { isCompoundFile } from "../import/cfb.ts";
 import { dxfCodePage, type DxfDrawing, isBinaryDxf, parseDxf } from "../import/dxf.ts";
 import { parseDwg } from "../import/dwg.ts";
 import { parseDgn } from "../import/dgn.ts";
+import { isDgnV8, readDgnV8 } from "../import/dgnV8.ts";
 import { gunzip } from "../import/gzip.ts";
 import { parseSvg } from "../import/svg.ts";
 import { parseHpgl } from "../import/hpgl.ts";
@@ -185,6 +186,11 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl", bytes: Uint8Array
     if (dwg.space === "paper") notes.push("read from its paper space, as its model space is empty");
     for (const [type, n] of Object.entries(dwg.unreadable)) unreadable[`unreadable ${type}`] = n;
     drawing = dwg;
+  } else if (id === "dgn" && isDgnV8(bytes)) {
+    // a V8 file (an OLE compound file) is read through cadkit-wasm, which loads only for one
+    const v8 = await readDgnV8(bytes);
+    drawing = v8.drawing;
+    notes.push(`a MicroStation V8 design file${v8.info.application ? `, saved by ${v8.info.application}` : ""}`);
   } else if (id === "dgn") {
     drawing = parseDgn(bytes);
     notes.push("a MicroStation V7 design file");

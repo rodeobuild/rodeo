@@ -503,7 +503,7 @@ const TCB_2D = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", o
   } catch (e) {
     msg = e instanceof Error ? e.message : String(e);
   }
-  check(msg.includes("MicroStation V8 DGN") && msg.includes("Save it from MicroStation as DWG"), "a V8 file is refused with the V8 message");
+  check(msg.includes("MicroStation V8") && msg.includes("readDgnV8"), "a V8 file is refused by the V7 reader, naming the V8 reader");
   // no TCB: not a V7 design file
   let none = "";
   try {

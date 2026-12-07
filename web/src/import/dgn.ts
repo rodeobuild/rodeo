@@ -8,7 +8,8 @@
 // level 1) gives the colours; without one MicroStation's default table is used. Elements come out as
 // DXF-shaped entities (import/dxf.ts), so a DGN draws through the DXF path: lines, shapes, arcs,
 // ellipses, text and point strings as plan geometry, and 3D shapes whose corners differ in height as
-// faces. V8 files (OLE compound files) are refused with a message: their element layout is not public.
+// faces. V8 files (OLE compound files) are not read here: their element layout is not public, so parseDgn refuses them
+// and dgnV8.ts reads them through cadkit-wasm.
 
 import type { Pt } from "../core/types.ts";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfMesh, DxfShape, DxfStyle } from "./dxf.ts";
@@ -253,9 +254,9 @@ function v8Streams(bytes: Uint8Array): string[] | null {
   }
 }
 
-/** The refusal for a V8 file; its stream names are for inspectDgn and the ledger, not the person opening it. */
+/** The refusal for a V8 file: this reader is V7 only, and readDgnV8 (dgnV8.ts) reads V8. Its stream names are for inspectDgn and the ledger. */
 function v8Message(_streams: readonly string[]): string {
-  return "it's a MicroStation V8 DGN, which Rodeo can't read yet. Save it from MicroStation as DWG, or as a V7 DGN, and open that";
+  return "a MicroStation V8 design file: parseDgn reads V7 only, so read it with readDgnV8 (import/dgnV8.ts)";
 }
 
 /** The header facts of a V7 file and its element counts, without drawing anything. */
