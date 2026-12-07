@@ -1503,6 +1503,8 @@ order of `off`. A block's size is a base for its kind plus 4 plus that length:
 
 Measured 2026-12-07 on the public vwx-rosetta walls (docs/formats/vwx-objects.md): the 2023 caps are 607 bytes with the u32 at +20 0, where the drawings above hold 1 with the same 607, so in a 2023 cap that u32 does not count bytes (what it is there is open); a 2023 symbol of one component is 699 (694 + 4 + 1). The 2027 sources: caps 611 (607 + 4, u32 0), a symbol of one component 731 (699 + 4 + its 28-byte UTF-16 name), a half 603 (599 + 4) and component records of 84 + 296 a component. A drawing whose walls share one component count gives the solver one record length and no stride, so the 2023 and 2027 figures are kept as a year table (`YEAR_BREAK_SIZES`) for it, taken only when every wall walks exactly under it.
 
+Component layers of styles (2026-12-07, `web/src/core/styleRecords.ts`, checked by `styleRecords.check.ts`): a 69 child's blocks start at +0x52 with 284 bytes in 2022 (edges f64 at +0x8e and +0x96 in the block), 294 in 2023 to 2025 (edges at +0x98 and +0xa0, fills at +0xf4 and +0xf8), and in 2026 and 2027 start at +0x54 with 296 bytes each, the 2023 fields at the same places in each block. The two edges are a layer's start and end from the style's line (mm in the public files), so a layer's thickness is start − end and the layers chain end to start. The 2027 wall style's two layers (100 to 40 and 40 to −100) and slab style's one (125 to −125) match their IFC exports.
+
 The sizes differ by version, so Rodeo solves them from a drawing's own walls
 (two-cap walls give the cap, three-break walls the others, symbol walls of
 different component counts the rest) and takes a list only when walking it by
