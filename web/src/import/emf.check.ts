@@ -558,6 +558,34 @@ const plusComment = (records: number[]): number[] => rec(70, [...le32(4 + record
   check(page.paths.length === 1 && p?.fill?.b === 1 && p?.fill?.r === 0, `a dual file draws its GDI blue rectangle, not the EMF+ red one (got ${page.paths.length} paths)`);
 }
 
+{
+  // a SelectClipPath of a pentagram (a figure that crosses itself, 100 logical units, centre 50 50): the clip is the even-odd
+  // area the bracket's figure gives, its five tips, so the centre is out of the clip and a rectangle filled under it has
+  // five pieces with the centre open. The reader ignores SETPOLYFILLMODE, so this is the even-odd rule whatever the mode
+  const star: number[][] = [];
+  for (let k = 0; k < 5; k++) {
+    const a = -Math.PI / 2 + ((2 * Math.PI) / 5) * ((2 * k) % 5);
+    star.push([50 + 45 * Math.cos(a), 50 + 45 * Math.sin(a)]);
+  }
+  const pentagram = [beginPath(), moveTo(star[0][0], star[0][1]), ...star.slice(1).map(([x, y]) => lineTo(x, y)), rec(61, []), endPath(), selectClipPath(1)];
+  const starClip = readEmf(emf([...pentagram, brush(13, RED), pen(14, 5, 1, 0), select(13), select(14), rect(0, 0, 100, 100)]));
+  const sf = starClip.paths.find((q) => q.fill !== null);
+  const rings = sf?.subpaths.map((s) => s.points) ?? [];
+  const inside = (ring: { x: number; y: number }[], x: number, y: number): boolean => {
+    let hit = false;
+    for (let k = 0, j = ring.length - 1; k < ring.length; j = k++) {
+      const a = ring[k];
+      const b = ring[j];
+      if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
+    }
+    return hit;
+  };
+  // page points: 50 logical units are 36 pt, and y runs up from TOP; the centre is (36, TOP - 36)
+  const centreOut = !rings.some((r) => inside(r, 36, TOP - 36));
+  const tipIn = rings.some((r) => inside(r, 36, TOP - 10.8));
+  check(rings.length === 5 && centreOut && tipIn, `a SelectClipPath of a self-crossing pentagram clips a fill to its five tips, the centre open (${rings.length} pieces, centre out ${centreOut}, tip in ${tipIn})`);
+}
+
 // ---- public files (EMF_SAMPLES) ---------------------------------------------------------------
 
 const samples = process.env.EMF_SAMPLES;

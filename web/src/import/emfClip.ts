@@ -41,19 +41,135 @@ export function rectRegion(corners: readonly Pt[]): Region {
   return ring ? [[ring]] : [];
 }
 
-/** The region of a path's figures: their even-odd area (each figure a ring, nested rings are holes). */
+/**
+ * The region of a path's figures: their even-odd area. A figure that crosses itself (a star) is split at its crossings
+ * into simple loops first, and each loop is XOR'd in, so its centre comes out as the even-odd rule leaves it; a simple
+ * figure is one ring, as before. Nested figures come out as holes.
+ */
 export function pathRegion(figures: readonly (readonly Pt[])[]): Region {
   let out: Region = [];
   for (const f of figures) {
-    const ring = ringOf(f);
-    if (!ring) continue;
-    try {
-      out = polygonClipping.xor(out, [[ring]]);
-    } catch {
-      // a figure polygon-clipping can't take adds nothing to the clip
+    for (const loop of splitAtCrossings(f) ?? [f]) {
+      const ring = ringOf(loop);
+      if (!ring) continue;
+      try {
+        out = polygonClipping.xor(out, [[ring]]);
+      } catch {
+        // a loop polygon-clipping can't take adds nothing to the clip
+      }
     }
   }
   return out;
+}
+
+/** A crossing of two segments of one ring: the segments' indices (i below j) and the fractions along each. */
+export interface RingCrossing {
+  i: number;
+  j: number;
+  t: number;
+  u: number;
+}
+
+/**
+ * Where two segments a→b and c→d cross, as their fractions along each (both strictly inside, so a touch at an end is not
+ * a crossing); null when they miss or are parallel.
+ */
+function segmentCrossing(a: Pt, b: Pt, c: Pt, d: Pt): [number, number] | null {
+  const rx = b.x - a.x;
+  const ry = b.y - a.y;
+  const sx = d.x - c.x;
+  const sy = d.y - c.y;
+  const den = rx * sy - ry * sx;
+  if (Math.abs(den) <= 1e-12 * Math.hypot(rx, ry) * Math.hypot(sx, sy)) return null;
+  const qx = c.x - a.x;
+  const qy = c.y - a.y;
+  const t = (qx * sy - qy * sx) / den;
+  const u = (qx * ry - qy * rx) / den;
+  const e = 1e-9;
+  return t > e && t < 1 - e && u > e && u < 1 - e ? [t, u] : null;
+}
+
+/**
+ * Every crossing of a closed ring with itself. Segment i runs from point i to point i + 1 (the last to the first). A
+ * sweep does the pairing: the segments are sorted by their lowest x, and two are tested only where their x ranges and
+ * their y ranges both overlap, so a ring costs about its segments plus its crossings, not every pair of segments. The
+ * list is in order of i, then j, so the walk that splits the ring sees the same crossings in the same order.
+ */
+export function ringCrossings(ring: readonly Pt[]): RingCrossing[] {
+  const n = ring.length;
+  if (n < 4) return [];
+  const minX = new Float64Array(n);
+  const maxX = new Float64Array(n);
+  const minY = new Float64Array(n);
+  const maxY = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    minX[i] = Math.min(a.x, b.x);
+    maxX[i] = Math.max(a.x, b.x);
+    minY[i] = Math.min(a.y, b.y);
+    maxY[i] = Math.max(a.y, b.y);
+  }
+  const order = Array.from({ length: n }, (_, k) => k).sort((p, q) => minX[p] - minX[q]);
+  const out: RingCrossing[] = [];
+  for (let k = 0; k < n; k++) {
+    const i = order[k];
+    for (let m = k + 1; m < n; m++) {
+      const j = order[m];
+      if (minX[j] > maxX[i]) break;
+      if (minY[j] > maxY[i] || minY[i] > maxY[j]) continue;
+      const lo = Math.min(i, j);
+      const hi = Math.max(i, j);
+      // neighbours share a corner, and the first and last segments do too
+      if (hi - lo < 2 || (lo === 0 && hi === n - 1)) continue;
+      const hit = segmentCrossing(ring[lo], ring[(lo + 1) % n], ring[hi], ring[(hi + 1) % n]);
+      if (hit) out.push({ i: lo, j: hi, t: hit[0], u: hit[1] });
+    }
+  }
+  return out.sort((p, q) => p.i - q.i || p.j - q.j);
+}
+
+/**
+ * The simple loops a closed ring splits into at its crossings, as the even-odd area of the ring is the XOR of them. Null
+ * when no two of its segments cross inside their lengths (a simple ring), or when it has fewer than four points. The walk
+ * goes round the ring with each crossing put in on both its segments; a stack holds the walk so far, and when the walk
+ * comes back to a crossing it has passed, the points since that visit close a loop.
+ */
+export function splitAtCrossings(ring: readonly Pt[]): Pt[][] | null {
+  const n = ring.length;
+  if (n < 4) return null;
+  const crossings = ringCrossings(ring);
+  if (crossings.length === 0) return null;
+  const along: { t: number; p: Pt; id: number }[][] = Array.from({ length: n }, () => []);
+  crossings.forEach((c, id) => {
+    const a = ring[c.i];
+    const b = ring[(c.i + 1) % n];
+    const p = { x: a.x + (b.x - a.x) * c.t, y: a.y + (b.y - a.y) * c.t };
+    along[c.i].push({ t: c.t, p, id });
+    along[c.j].push({ t: c.u, p, id });
+  });
+  const walk: { p: Pt; id: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    walk.push({ p: ring[i], id: -1 });
+    for (const c of along[i].sort((x, y) => x.t - y.t)) walk.push({ p: c.p, id: c.id });
+  }
+  const loops: Pt[][] = [];
+  const stack: { p: Pt; id: number }[] = [];
+  const at = new Map<number, number>();
+  for (const w of walk) {
+    const k = w.id >= 0 ? at.get(w.id) : undefined;
+    if (k !== undefined) {
+      // back at a crossing on the stack: the points from its first visit close a loop, and the crossing stays as the start
+      if (stack.length - k >= 3) loops.push(stack.slice(k).map((s) => s.p));
+      for (let q = k + 1; q < stack.length; q++) if (stack[q].id >= 0) at.delete(stack[q].id);
+      stack.length = k + 1;
+      continue;
+    }
+    if (w.id >= 0) at.set(w.id, stack.length);
+    stack.push(w);
+  }
+  if (stack.length >= 3) loops.push(stack.map((s) => s.p));
+  return loops;
 }
 
 /** The union of rectangles (a region's rectangles, from RGNDATA). */

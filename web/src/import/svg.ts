@@ -48,7 +48,7 @@
 import type { GradientStop, Pt } from "../core/types.ts";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfShape, DxfStyle } from "./dxf.ts";
 import type { DrawnGradient } from "./building.ts";
-import { type Region, clipStroke, combine, cutFigures, nonzeroRegion, pathRegion } from "./emfClip.ts";
+import { type Region, clipStroke, combine, cutFigures, nonzeroRegion, pathRegion, splitAtCrossings } from "./emfClip.ts";
 import { dataUrlBytes, hrefFileName, pictureSize } from "./svgImage.ts";
 import { type XmlNode, findAll, parseXml } from "./xml.ts";
 
@@ -309,14 +309,11 @@ function boxOf(rings: readonly (readonly Pt[])[]): { x0: number; y0: number; x1:
   return x0 <= x1 && y0 <= y1 ? { x0, y0, x1, y1 } : null;
 }
 
-/** The most points a ring can have and still be split at its crossings (the split tests every pair of its segments). */
-const MAX_SPLIT_POINTS = 2000;
-
 /**
  * The rings an even-odd fill of one ring is drawn as. A ring that crosses itself (a star) is filled by the even-odd
  * rule, so its region is the one the rule gives: the ring is split at its crossings into simple loops, and the loops
  * are taken together by pathRegion (emfClip.ts), which XORs them. Its rings come out as the holes the crossings cut.
- * A simple ring, or one too long to split, is drawn as it is.
+ * A simple ring is drawn as it is.
  */
 function evenOddRings(ring: readonly Pt[]): Pt[][] {
   const loops = splitAtCrossings(ring);
@@ -324,73 +321,6 @@ function evenOddRings(ring: readonly Pt[]): Pt[][] {
   const region = pathRegion(loops);
   if (region.length === 0) return [[...ring]];
   return region.flatMap((poly) => poly.map((r) => r.slice(0, -1).map(([x, y]): Pt => ({ x, y }))));
-}
-
-/**
- * The simple loops a closed ring splits into at its crossings, as the even-odd area of the ring is the XOR of them. Null
- * when no two of its segments cross inside their lengths (a simple ring), or when it has too many points to test.
- * The walk goes round the ring with each crossing put in on both its segments; a stack holds the walk so far, and when
- * the walk comes back to a crossing it has passed, the points since that visit close a loop.
- */
-function splitAtCrossings(ring: readonly Pt[]): Pt[][] | null {
-  const n = ring.length;
-  if (n < 4 || n > MAX_SPLIT_POINTS) return null;
-  const along: { t: number; p: Pt; id: number }[][] = Array.from({ length: n }, () => []);
-  let crossings = 0;
-  for (let i = 0; i < n; i++)
-    for (let j = i + 2; j < n; j++) {
-      if (i === 0 && j === n - 1) continue;
-      const hit = crossAt(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n]);
-      if (!hit) continue;
-      const a = ring[i];
-      const b = ring[(i + 1) % n];
-      const p = { x: a.x + (b.x - a.x) * hit[0], y: a.y + (b.y - a.y) * hit[0] };
-      along[i].push({ t: hit[0], p, id: crossings });
-      along[j].push({ t: hit[1], p, id: crossings });
-      crossings++;
-    }
-  if (crossings === 0) return null;
-  const walk: { p: Pt; id: number }[] = [];
-  for (let i = 0; i < n; i++) {
-    walk.push({ p: ring[i], id: -1 });
-    for (const c of along[i].sort((x, y) => x.t - y.t)) walk.push({ p: c.p, id: c.id });
-  }
-  const loops: Pt[][] = [];
-  const stack: { p: Pt; id: number }[] = [];
-  const at = new Map<number, number>();
-  for (const w of walk) {
-    const k = w.id >= 0 ? at.get(w.id) : undefined;
-    if (k !== undefined) {
-      // back at a crossing on the stack: the points from its first visit close a loop, and the crossing stays as the start
-      if (stack.length - k >= 3) loops.push(stack.slice(k).map((s) => s.p));
-      for (let q = k + 1; q < stack.length; q++) if (stack[q].id >= 0) at.delete(stack[q].id);
-      stack.length = k + 1;
-      continue;
-    }
-    if (w.id >= 0) at.set(w.id, stack.length);
-    stack.push(w);
-  }
-  if (stack.length >= 3) loops.push(stack.map((s) => s.p));
-  return loops;
-}
-
-/**
- * Where two segments a→b and c→d cross, as their fractions along each (both strictly inside, so a touch at an end is not
- * a crossing); null when they miss or are parallel.
- */
-function crossAt(a: Pt, b: Pt, c: Pt, d: Pt): [number, number] | null {
-  const rx = b.x - a.x;
-  const ry = b.y - a.y;
-  const sx = d.x - c.x;
-  const sy = d.y - c.y;
-  const den = rx * sy - ry * sx;
-  if (Math.abs(den) <= 1e-12 * Math.hypot(rx, ry) * Math.hypot(sx, sy)) return null;
-  const qx = c.x - a.x;
-  const qy = c.y - a.y;
-  const t = (qx * sy - qy * sx) / den;
-  const u = (qx * ry - qy * rx) / den;
-  const e = 1e-9;
-  return t > e && t < 1 - e && u > e && u < 1 - e ? [t, u] : null;
 }
 
 /** Whether the matrix keeps a circle a circle (equal, perpendicular axes). */

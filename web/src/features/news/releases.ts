@@ -174,6 +174,7 @@ export const RELEASES: readonly Release[] = [
 - DWG and DXF surfaces (planar, extruded, lofted, revolved and swept) come in as meshes, as 3D solids do, smooth lofted faces included.
 - SVG clip paths of any shape cut what they clip (circles, paths, several shapes, even-odd holes, and clip paths sized to the object), where only rectangles did before.
 - SVG stars and other shapes that cross themselves with an even-odd fill come in with their middle open, and a clip path on the SVG itself cuts the whole drawing.
+- SVG and EMF clip paths shaped like a star with an even-odd rule cut with their middle open, and a shape that crosses itself thousands of times is no longer drawn filled.
 - Export DXF writes the dimensions inside a symbol as AutoCAD dimensions in its block, where they were lines and text.
 - 3MF beam lattices are clipped by their clipping mesh, as the format asks: struts and balls are cut at its surface and each cut closed, short beams under the lattice's minimum length are left out, and a lattice set to put balls at every beam end gets them.
 - IFC-XML (.ifcxml) and IFC-JSON (.ifcjson) files open and import, where IFC-XML was refused before: buildingSMART's, GeometryGym's and the ifcJSON converters' layouts are read.

@@ -12,6 +12,7 @@ import { openVwx } from "../core/index.ts";
 import type { Pt } from "../core/types.ts";
 import { exportSvg } from "../export/svg.ts";
 import type { DxfDrawing, DxfEntity } from "./dxf.ts";
+import { ringCrossings, splitAtCrossings } from "./emfClip.ts";
 import { parseSvg, parseSvgReport } from "./svg.ts";
 
 let failures = 0;
@@ -658,6 +659,76 @@ const grad = (defs: string, body = '<rect width="1" height="1" fill="url(#g)" st
   check(kinds.includes("arc"), `a circle inside a symbol's viewport stays an arc (${kinds.join(",")})`);
   const poly = d.entities.find((e) => e.shape.kind === "polyline");
   check(poly !== undefined && poly.shape.kind === "polyline" && poly.shape.closed === true, "a polygon inside a symbol's viewport stays closed");
+}
+
+// ---- clips of a figure that crosses itself, and the sweep that splits it (emfClip.ts) ---------------
+{
+  // the pentagram of the star block above, 200 units, as a clipPath cutting a black square of the same size
+  const STAR = "M 100 20 l 50 160 l -130 -100 l 160 0 l -130 100 z";
+  const clipped = (rule: string): DxfDrawing =>
+    parseSvgReport(SVG("width=\"200mm\" height=\"200mm\" viewBox=\"0 0 200 200\"", `<defs><clipPath id="c"><path d="${STAR}"${rule}/></clipPath></defs><rect width="200" height="200" fill="black" stroke="none" clip-path="url(#c)"/>`)).drawing;
+  const inRing = (ring: readonly Pt[], x: number, y: number): boolean => {
+    let hit = false;
+    for (let k = 0, j = ring.length - 1; k < ring.length; j = k++) {
+      const a = ring[k];
+      const b = ring[j];
+      if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
+    }
+    return hit;
+  };
+  const ringsOfClip = (d: DxfDrawing): (readonly Pt[])[] => ofKind(d, "fill").flatMap((e) => (e.shape.kind === "fill" ? [...e.shape.rings] : []));
+  // the even-odd clip of a star is its five tips: the centre (100, 100) is out, a tip (100, 170 in y-up) is in
+  const eo = ringsOfClip(clipped(' clip-rule="evenodd"'));
+  check(eo.length === 5 && !eo.some((r) => inRing(r, 100, 100)) && eo.some((r) => inRing(r, 100, 170)), `an even-odd clip of a star cuts a rect with the star's centre open (${eo.length} rings, centre ${eo.some((r) => inRing(r, 100, 100))})`);
+  // the nonzero clip of the same star keeps the centre: one ring, the whole star
+  const nz = ringsOfClip(clipped(""));
+  check(nz.length === 1 && inRing(nz[0], 100, 100), `a nonzero clip of the same star keeps the centre (${nz.length} rings, centre ${nz.length === 1 && inRing(nz[0], 100, 100)})`);
+  // a simple even-odd clip (a square with nothing crossing) cuts a 6 by 6 square, unchanged
+  const sqClip = parseSvgReport(SVG(TEN, '<defs><clipPath id="c"><path d="M 2 2 L 8 2 L 8 8 L 2 8 Z" clip-rule="evenodd"/></clipPath></defs><rect width="10" height="10" fill="black" stroke="none" clip-path="url(#c)"/>')).drawing;
+  check(fillRingAreas(sqClip).length === 1 && near(areaOf(sqClip), 36), `a simple even-odd clip is unchanged (area ${areaOf(sqClip).toFixed(3)}, want 36)`);
+  // the sweep finds the crossings the all-pairs test finds, in the same order (the test is a plain double loop, the reference)
+  const cross = (a: Pt, b: Pt, c: Pt, d: Pt): [number, number] | null => {
+    const rx = b.x - a.x;
+    const ry = b.y - a.y;
+    const sx = d.x - c.x;
+    const sy = d.y - c.y;
+    const den = rx * sy - ry * sx;
+    if (Math.abs(den) <= 1e-12 * Math.hypot(rx, ry) * Math.hypot(sx, sy)) return null;
+    const qx = c.x - a.x;
+    const qy = c.y - a.y;
+    const t = (qx * sy - qy * sx) / den;
+    const u = (qx * ry - qy * rx) / den;
+    return t > 1e-9 && t < 1 - 1e-9 && u > 1e-9 && u < 1 - 1e-9 ? [t, u] : null;
+  };
+  const allPairs = (ring: readonly Pt[]): string[] => {
+    const n = ring.length;
+    const out: string[] = [];
+    for (let i = 0; i < n; i++)
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        const hit = cross(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n]);
+        if (hit) out.push(`${i} ${j} ${hit[0].toFixed(9)} ${hit[1].toFixed(9)}`);
+      }
+    return out;
+  };
+  const sweepKeys = (ring: readonly Pt[]): string[] => ringCrossings(ring).map((c) => `${c.i} ${c.j} ${c.t.toFixed(9)} ${c.u.toFixed(9)}`);
+  // {n/k} stars: every k-th point of a circle, so each segment crosses 2(k - 1) others and the ring has n(k - 1) crossings
+  const starRing = (n: number, k: number): Pt[] => Array.from({ length: n }, (_, j) => (2 * Math.PI * ((j * k) % n)) / n).map((a) => ({ x: 1000 * Math.cos(a), y: 1000 * Math.sin(a) }));
+  const small = starRing(2000, 7);
+  const same = JSON.stringify(sweepKeys(small)) === JSON.stringify(allPairs(small));
+  check(same && sweepKeys(small).length === 6 * 2000, `the sweep finds the same crossings as the all-pairs test on a 2000-point {2000/7} star (${sweepKeys(small).length} crossings, want 12000, same list ${same})`);
+  // the 20,000-point star of the same shape: the sweep finds n(k - 1) = 120,000 crossings and splits it into loops, timed
+  const big = starRing(20000, 7);
+  let t0 = performance.now();
+  const bigCount = ringCrossings(big).length;
+  const tCross = performance.now() - t0;
+  t0 = performance.now();
+  const loops = splitAtCrossings(big);
+  const tSplit = performance.now() - t0;
+  check(bigCount === 6 * 20000 && loops !== null && loops.length > 0, `a 20,000-point {20000/7} star: the sweep finds ${bigCount} crossings, want 120000 (crossings ${tCross.toFixed(0)} ms, split ${tSplit.toFixed(0)} ms, ${loops?.length ?? 0} loops)`);
+  // a simple ring of many points has no crossings, so it is not split
+  const circle = starRing(3000, 1);
+  check(splitAtCrossings(circle) === null && ringCrossings(circle).length === 0, "a simple 3000-point ring is not split");
 }
 
 // ---- the public walk (prints, does not fail) ------------------------------------------------------
