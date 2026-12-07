@@ -5,7 +5,8 @@
 
 import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt, TextStyle } from "../core/index.ts";
 import { dxfPlacements, paperDashes, type DxfDrawing, type DxfMesh, type DxfPlacement } from "../import/dxf.ts";
-import { lineStyleMaker } from "../import/dashes.ts";
+import { lineStyleMaker, type NamedDashes } from "../import/dashes.ts";
+import { shapeAttrs } from "../import/shapeAttrs.ts";
 import { pictureFit, pictureOpacity, pictureShow, type PictureBox } from "../import/pictureFit.ts";
 import { setLayerProps } from "../app/raster/layerProps.ts";
 import { cutPicture, decodePicture, drawPicture, type RasterPicture } from "../import/pictureRaster.ts";
@@ -546,9 +547,20 @@ function layerScaleOf(s: EditSession, layerId: string): number {
 }
 
 /** A 2D object as a model's shape: a text given in points takes the layer's scale, and its colour is its pen. */
-function drawnObject(sh: Drawn, scale: number, colorOf: ColorOf): { shape: NewShape; attrs: Partial<Attributes> | undefined } {
+function drawnObject(sh: Drawn, scale: number, colorOf: ColorOf, styles: Styles): { shape: NewShape; attrs: Partial<Attributes> | undefined } {
   const shape: NewShape = sh.points !== undefined && sh.shape.kind === "text" ? { ...sh.shape, height: sh.points * MM_PER_PT * scale } : sh.shape;
-  return { shape, attrs: sh.color ? { penFore: colorOf(sh.color) } : undefined };
+  return { shape, attrs: shapeAttrs(undefined, colorOf, sh, styles.styleOf, styles.printedStyleOf) };
+}
+
+/** The line styles a model's 2D objects and lines draw with: their dashes in millimetres at the layer's scale, or printed at paper size. */
+interface Styles {
+  readonly styleOf: (lt: NamedDashes | null) => number;
+  readonly printedStyleOf: (lt: NamedDashes | null) => number;
+}
+
+/** As meshImport.ts makes them (lineStyles), without the line types' previews. */
+function stylesOf(s: EditSession, scale: number): Styles {
+  return { styleOf: lineStyleMaker(s, 1, scale), printedStyleOf: lineStyleMaker(s, 1, 1) };
 }
 
 /** The model of a flat file: its parts and 2D objects, each group's in one node, or a top node with the groups in it. Null when there is nothing to place. */
@@ -585,7 +597,8 @@ function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp:
   const tagged = model.parts.some((p) => p.tag);
   const classOf = tagClasses(s, none);
   const classes = tagged ? model.parts.map((p) => classOf(p.tag)) : undefined;
-  const colorOf = exactColors(s, [...model.parts.map((p) => p.color), ...shapes.map((sh) => sh.color)]);
+  const colorOf = exactColors(s, [...model.parts.map((p) => p.color), ...shapes.flatMap((sh) => [sh.color, sh.fill ?? undefined])]);
+  const styles = stylesOf(s, scale);
   const attrs = model.parts.map(attrsMaker(colorOf));
   const names = named && model.parts.length <= MAX_NAMED ? model.parts.map((p) => p.name) : undefined;
   const node = (g: { parts: number[]; shapes: number[] }): MeshNode => ({
@@ -593,7 +606,7 @@ function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp:
     attrs: g.parts.map((i) => attrs[i]),
     ...(classes ? { classes: g.parts.map((i) => classes[i]) } : {}),
     ...(names ? { names: g.parts.map((i) => names[i]) } : {}),
-    shapes: g.shapes.map((i) => drawnObject(shapes[i], scale, colorOf)),
+    shapes: g.shapes.map((i) => drawnObject(shapes[i], scale, colorOf, styles)),
   });
   const top: MeshNode =
     groups.size >= 2
@@ -624,15 +637,20 @@ function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boole
     if (index !== undefined) s.setClassVisibility(index, "hidden");
   }
   const attrsOf = attrsMaker(colorOf);
+  const styles = stylesOf(s, scale);
   // each container in millimetres, its tags as classes; a matrix's offset scales, its axes don't
   const node = (n: MeshTreeNode): MeshNode => ({
     parts: n.parts.map((p) => p.faces.map((f) => f.map((v) => v * mm))),
     attrs: n.parts.map((p) => attrsOf(p)),
     classes: n.parts.map((p) => classOf(p.tag)),
     ...(nameParts ? { names: n.parts.map((p) => p.name) } : {}),
-    lines: (n.lines ?? []).map((q) => ({ points: q.points.map((v) => v * mm), closed: q.closed, classIndex: classOf(q.tag), ...(q.color ? { attrs: { penFore: colorOf(q.color) } } : {}) })),
+    // a line with a colour, weight or dashes of its own (a Rhino curve in 3D) takes them as a 2D object does
+    lines: (n.lines ?? []).map((q) => {
+      const attrs = shapeAttrs(undefined, colorOf, q, styles.styleOf, styles.printedStyleOf);
+      return { points: q.points.map((v) => v * mm), closed: q.closed, classIndex: classOf(q.tag), ...(attrs ? { attrs } : {}) };
+    }),
     loci: (n.points ?? []).map((q) => ({ at: q.at.map((v) => v * mm), classIndex: classOf(q.tag) })),
-    shapes: (n.shapes ?? []).map((sh) => ({ ...drawnObject(sh, scale, colorOf), ...(sh.tag ? { classIndex: classOf(sh.tag) } : {}) })),
+    shapes: (n.shapes ?? []).map((sh) => ({ ...drawnObject(sh, scale, colorOf, styles), ...(sh.tag ? { classIndex: classOf(sh.tag) } : {}) })),
     groups: n.groups.map((g) => ({ ...node(g), name: g.name, ...(g.tag ? { classIndex: classOf(g.tag) } : {}) })),
     instances: n.instances.map((i) => ({
       symbol: i.symbol,
@@ -665,7 +683,7 @@ function treeNodes(tree: MeshTree): MeshTreeNode[] {
 
 /** Every part's and 2D object's colour in a tree, each symbol's once. */
 function treeColors(tree: MeshTree): (MeshPart["color"] | undefined)[] {
-  return treeNodes(tree).flatMap((n) => [...n.parts.map((p) => p.color), ...(n.shapes ?? []).map((sh) => sh.color), ...(n.lines ?? []).map((q) => q.color)]);
+  return treeNodes(tree).flatMap((n) => [...n.parts.map((p) => p.color), ...(n.shapes ?? []).flatMap((sh) => [sh.color, sh.fill ?? undefined]), ...(n.lines ?? []).map((q) => q.color)]);
 }
 
 /**

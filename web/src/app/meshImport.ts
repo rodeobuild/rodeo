@@ -26,8 +26,9 @@
 // STEP file is. New meshes copy their settings from one in the drawing, as Convert to Mesh
 // does, or from the built-in one in a drawing that has none.
 
-import { lineStyles, type NamedDashes } from "./lineStyles.ts";
+import { lineStyles } from "./lineStyles.ts";
 import { placeMeshLights } from "./meshLights.ts";
+import { shapeAttrs } from "../import/shapeAttrs.ts";
 import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/index.ts";
 import { ifcReader, parseAnyIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
 import { propertyRecords } from "./buildingWrite.ts";
@@ -1519,33 +1520,6 @@ function exactColors(s: NonNullable<typeof store.session>, colors: readonly (Mes
 /** Every part's, 2D object's and line's colour (pen and fill) in a tree, each symbol's once. */
 function treeColors(tree: MeshTree): MeshPart["color"][] {
   return treeNodes(tree).flatMap((n) => [...n.parts.map((p) => p.color), ...(n.shapes ?? []).flatMap((sh) => [sh.color, sh.fill ?? undefined]), ...(n.lines ?? []).map((q) => q.color)]);
-}
-
-/**
- * A 2D object's attributes: the drawing's, with its pen in the file's colour and its fill as the file gives it
- * (a colour fills it solid, null leaves it empty, none keeps the drawing's fill).
- */
-function shapeAttrs(
-  drawAttrs: Partial<Attributes> | undefined,
-  colorOf: (c: NonNullable<MeshPart["color"]>) => number,
-  sh: Pick<NonNullable<MeshFile["shapes"]>[number], "color" | "fill" | "weight" | "lineType" | "printedLineType">,
-  styleOf?: (lt: NamedDashes | null) => number,
-  printedStyleOf?: (lt: NamedDashes | null) => number,
-): Partial<Attributes> | undefined {
-  if (!sh.color && sh.fill === undefined && sh.weight === undefined && !sh.lineType && !sh.printedLineType) return drawAttrs;
-  const a: Partial<Attributes> = { ...drawAttrs };
-  if (sh.color) a.penFore = colorOf(sh.color);
-  // a plot weight on paper, in mils as the drawing keeps it; a dashed line type as the drawing's own
-  if (sh.weight !== undefined && sh.weight > 0) a.lineWeight = Math.max(1, Math.round((sh.weight * 1000) / 25.4));
-  if (sh.lineType && styleOf) a.lineStyle = styleOf(sh.lineType);
-  // printed dashes are paper millimetres whatever the layer's scale
-  else if (sh.printedLineType && printedStyleOf) a.lineStyle = printedStyleOf(sh.printedLineType);
-  if (sh.fill === null) a.fillPattern = 0;
-  else if (sh.fill) {
-    const c = colorOf(sh.fill);
-    Object.assign(a, { fillPattern: 1, fillFore: c, fillBack: c });
-  }
-  return a;
 }
 
 /**
