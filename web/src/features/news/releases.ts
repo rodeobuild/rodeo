@@ -182,6 +182,7 @@ export const RELEASES: readonly Release[] = [
 - Each STEP AP242 saved view shows only its own PMI: every annotation comes in on a class for the views that show it, and opening a view hides the others.
 - DXF and DWG pictures that are turned, or clipped to a shape that isn't a rectangle, come in at their angle and cut to their clip, where they were an outline or the whole picture.
 - Blender curves with a custom bevel profile, or bevelled by another curve object, come in as their solids, as Blender shapes them; before, the profile ones were left out and the others came in as their line.
+- Rhino objects with a box, cylinder or planar texture mapping, such as a SubD or a mesh with no texture coordinates of its own, come in textured as Rhino lays the picture, where only a sphere mapping was applied before.
 - glTF models that place one mesh many times, such as a forest of instanced trees, bring that mesh in once as a symbol with each placement an instance of it, where every copy was its own mesh.
 - STEP AP242 saved views come in as saved views when the file is opened on its own, and a STEP file in inches whose unit is written the older way has its PMI at the right size (it came in 25.4 times too small).
 - SVG files bring in their style sheets' descendant and child rules (such as "g .wall" or "g > rect"), and shapes cut by a rectangular clip path come in cut to it.

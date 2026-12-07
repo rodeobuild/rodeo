@@ -3,10 +3,12 @@
 // 8.35 has neither in JS or Python, so both are read by hand from openNURBS' records (ON_TextureMapping::Internal_ReadV5
 // in opennurbs_mesh.cpp, ON_MappingRef, ON_MappingChannel and ON_ObjectRenderingAttributes in opennurbs_material.cpp,
 // ON_3dmObjectAttributes::Internal_ReadV5 and its version 1 path in opennurbs_3dm_attributes.cpp, the table walk in
-// opennurbs_archive.cpp). Only the sphere mapping is evaluated, by ON_TextureMapping::EvaluateSphereMapping: the
-// render mesh's own texture coordinates, which Rhino caches with the mapping, agree with it (rhinoMapping.check.ts).
-// Box, cylinder and planar mappings are read and logged, not evaluated: no public file has one on a mesh whose
-// cached coordinates could show the formula is right.
+// opennurbs_archive.cpp). The sphere, cylinder, box and planar mappings are evaluated point by point as openNURBS
+// does, for the closest-point projection only (ray projection is logged, not evaluated): the sphere by
+// ON_TextureMapping::EvaluateSphereMapping, the others by EvaluateCylinderMapping, EvaluateBoxMapping and
+// EvaluatePlaneMapping in opennurbs_material.cpp (mcneel/opennurbs, MIT). The sphere matches the render mesh's own
+// texture coordinates, which Rhino caches with the mapping (rhinoMapping.check.ts); the others are checked against
+// the formulas by hand, and against cached coordinates where a public file has them (see the ledger).
 
 import { chunkReader, guarded, type Chunk, type Reader } from "./rhinoSettings.ts";
 
@@ -268,16 +270,125 @@ export function isIdentity(xf: readonly number[] | null): boolean {
   return true;
 }
 
+/** ON_EPSILON and ON_SQRT_EPSILON (opennurbs_defines.h), the tolerances the openNURBS evaluations use */
+const ON_EPSILON = 2.220446049250313e-16;
+const ON_SQRT_EPSILON = 1.490116119385e-8;
+/** TEXTURE_SPACE::divided in the file (single is 0, and the default when the record has none) */
+const DIVIDED = 1;
+
 /**
- * ON_TextureMapping::EvaluateSphereMapping for a closest-point sphere mapping: a point's (u, v) on the sphere, then
- * the mapping's own placement (m_uvw) applied to (u, v, radius). Null for any other mapping.
+ * A point's coordinates in a mapping's own texture space, before the mapping's placement (m_uvw): (u, v) and the
+ * third coordinate w, which the placement also reads. `wraps` marks a u that runs round a closed loop (a sphere's
+ * longitude, a cylinder's side), so a face across that seam is unwrapped by the caller.
  */
-export function sphereUv(rec: TextureMappingRecord, p: readonly [number, number, number]): [number, number] | null {
-  if (rec.type !== MAPPING_TYPE.sphere || rec.projection !== CLOSEST_POINT) return null;
-  const m = rec.pxyz;
-  const x = m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3];
-  const y = m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7];
-  const z = m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11];
+export interface MappingCoords {
+  readonly u: number;
+  readonly v: number;
+  readonly w: number;
+  readonly wraps: boolean;
+}
+
+/**
+ * Whether this reader evaluates a mapping: a sphere, cylinder, box or planar mapping under the closest-point
+ * projection. ocs is a plane to openNURBS (its EvaluatePlaneMapping is the default case of ON_TextureMapping::Evaluate).
+ * Ray projection and the other types are logged, not evaluated.
+ */
+export function isEvaluatedMapping(rec: TextureMappingRecord): boolean {
+  if (rec.projection !== CLOSEST_POINT) return false;
+  const t = rec.type;
+  return t === MAPPING_TYPE.sphere || t === MAPPING_TYPE.cylinder || t === MAPPING_TYPE.box || t === MAPPING_TYPE.plane || t === MAPPING_TYPE.ocs;
+}
+
+/**
+ * ON_TextureMapping::Evaluate for the evaluated mappings: a point (object coordinates) and its normal n (any length,
+ * object coordinates) to the mapping's (u, v, w). The point first goes through the mapping frame (m_Pxyz), the normal
+ * through the frame's normal transform (m_Nxyz). Null for a mapping isEvaluatedMapping leaves out.
+ *
+ * The normal only matters where openNURBS reads it: a box picks the face the normal points at, and a capped cylinder
+ * picks a cap, which lets the normal decide at a corner or on a rim. The caller passes the triangle's normal (Rodeo's
+ * faces have no stored normals; openNURBS uses the mesh's vertex normals).
+ */
+export function mappingCoords(rec: TextureMappingRecord, p: readonly number[], n: readonly number[]): MappingCoords | null {
+  if (!isEvaluatedMapping(rec)) return null;
+  switch (rec.type) {
+    case MAPPING_TYPE.sphere:
+      return sphereCoords(rec, p);
+    case MAPPING_TYPE.cylinder:
+      return cylinderCoords(rec, p, n);
+    case MAPPING_TYPE.box:
+      return boxCoords(rec, p, n);
+    default:
+      return planeCoords(rec, p);
+  }
+}
+
+/** A mapping's coordinates placed by its own uvw (ON_TextureMapping::Evaluate's `*T = m_uvw * rst`): the (u, v) of the texture. */
+export function placeMapping(rec: TextureMappingRecord, c: MappingCoords): [number, number] {
+  const w = rec.uvw;
+  return [w[0] * c.u + w[1] * c.v + w[2] * c.w + w[3], w[4] * c.u + w[5] * c.v + w[6] * c.w + w[7]];
+}
+
+/**
+ * The normal of a face's corners, in the order they are stored (Newell's method: right-handed for corners that go
+ * round the face counter-clockwise seen from outside, so a triangle or quad from Rhino's own meshes points out).
+ * Not unit; zero for a face with no area.
+ */
+export function faceNormal(corners: readonly (readonly number[])[]): [number, number, number] {
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let i = 0; i < corners.length; i++) {
+    const a = corners[i];
+    const b = corners[(i + 1) % corners.length];
+    nx += (a[1] - b[1]) * (a[2] + b[2]);
+    ny += (a[2] - b[2]) * (a[0] + b[0]);
+    nz += (a[0] - b[0]) * (a[1] + b[1]);
+  }
+  return [nx, ny, nz];
+}
+
+/** m_Pxyz applied to a point: the point in the mapping's own frame. */
+function toFrame(m: readonly number[], p: readonly number[]): [number, number, number] {
+  return [
+    m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3],
+    m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7],
+    m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11],
+  ];
+}
+
+/**
+ * m_Nxyz applied to a vector, unitized (openNURBS' Unitize after `m_Nxyz * N`). m_Nxyz is the inverse transpose of
+ * the frame's upper 3 × 3 (ON_Xform::GetSurfaceNormalXform), which for a matrix M is the cofactor matrix over its
+ * determinant. Where M has no inverse openNURBS keeps M itself; this does the same, without the pivot test.
+ */
+function toNormal(m: readonly number[], n: readonly number[]): [number, number, number] {
+  const a0 = m[0], a1 = m[1], a2 = m[2], a3 = m[4], a4 = m[5], a5 = m[6], a6 = m[8], a7 = m[9], a8 = m[10];
+  const det = a0 * (a4 * a8 - a5 * a7) + a1 * -(a3 * a8 - a5 * a6) + a2 * (a3 * a7 - a4 * a6);
+  const dtol = ON_SQRT_EPSILON * ON_SQRT_EPSILON * ON_SQRT_EPSILON;
+  const ok = Math.abs(det) > dtol;
+  // the cofactors, row by row (the inverse transpose is these over det)
+  const c = [
+    a4 * a8 - a5 * a7, -(a3 * a8 - a5 * a6), a3 * a7 - a4 * a6,
+    -(a1 * a8 - a2 * a7), a0 * a8 - a2 * a6, -(a0 * a7 - a1 * a6),
+    a1 * a5 - a2 * a4, -(a0 * a5 - a2 * a3), a0 * a4 - a1 * a3,
+  ];
+  const k = ok ? c.map((x) => x / det) : [a0, a1, a2, a3, a4, a5, a6, a7, a8];
+  const x = k[0] * n[0] + k[1] * n[1] + k[2] * n[2];
+  const y = k[3] * n[0] + k[4] * n[1] + k[5] * n[2];
+  const z = k[6] * n[0] + k[7] * n[1] + k[8] * n[2];
+  const len = Math.hypot(x, y, z);
+  return len > 0 ? [x / len, y / len, z / len] : [0, 0, 0];
+}
+
+/** Clamps to [0, 1] as the openNURBS evaluations do. */
+const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+/**
+ * ON_TextureMapping::EvaluateSphereMapping: the point's longitude and latitude on the sphere (the frame's unit sphere)
+ * and its radius as w.
+ */
+function sphereCoords(rec: TextureMappingRecord, p: readonly number[]): MappingCoords {
+  const [x, y, z] = toFrame(rec.pxyz, p);
   const radius = Math.hypot(x, y, z);
   const longitude = y !== 0 || x !== 0 ? Math.atan2(y, x) : 0;
   let latitude = z !== 0 ? Math.atan2(z, Math.hypot(x, y)) : 0;
@@ -287,6 +398,113 @@ export function sphereUv(rec: TextureMappingRecord, p: readonly [number, number,
   else if (u < 0) u = 0;
   else if (u > 1) u = 1;
   const v = Math.min(1, Math.max(0, latitude / Math.PI + 0.5));
-  const w = rec.uvw;
-  return [w[0] * u + w[1] * v + w[2] * radius + w[3], w[4] * u + w[5] * v + w[6] * radius + w[7]];
+  return { u, v, w: radius, wraps: true };
+}
+
+/**
+ * ON_TextureMapping::EvaluatePlaneMapping: the frame's (x, y) on [-1, 1] mapped to [0, 1], and z kept as w. The
+ * mapping's capped flag only zeroes the output's z (ON_TextureMapping's docs), which the texture's (u, v) never read.
+ */
+function planeCoords(rec: TextureMappingRecord, p: readonly number[]): MappingCoords {
+  const [x, y, z] = toFrame(rec.pxyz, p);
+  return { u: 0.5 * x + 0.5, v: 0.5 * y + 0.5, w: z, wraps: false };
+}
+
+/**
+ * ON_TextureMapping::EvaluateCylinderMapping, closest-point branch. The frame's cylinder is the unit one with its
+ * axis from z = -1 to z = +1. A point is on a cap when it is off the cylinder's height and beyond its radius, or
+ * inside the capped cylinder with a normal that points at a cap; otherwise it is on the side. The side's u is the
+ * longitude (it wraps); the cap's (u, v) is the disk, which is clamped and not wrapped. Divided texture space puts
+ * the side in [0, 2/3], the bottom cap in [4/6, 5/6] and the top cap in [5/6, 1], as openNURBS' comments say.
+ */
+function cylinderCoords(rec: TextureMappingRecord, p: readonly number[], n: readonly number[]): MappingCoords {
+  const [x0, y0, z] = toFrame(rec.pxyz, p);
+  const r = Math.hypot(x0, y0);
+  const capped = rec.capped === true;
+  const divided = rec.textureSpace === DIVIDED;
+  // the normal in the frame, for the one case that needs it
+  const nt = toNormal(rec.pxyz, n);
+  let side = 0; // 2 bottom cap, 3 top cap, 1 the side (set below)
+  if (capped) {
+    if (Math.abs(z) > 1 + ON_SQRT_EPSILON) {
+      if (Math.abs(z) > r) side = z < 0 ? 2 : 3;
+    } else if (r <= 1.001) {
+      if (Math.abs(nt[2]) > Math.abs(nt[0]) && Math.abs(nt[2]) > Math.abs(nt[1])) side = nt[2] < 0 ? 2 : 3;
+    }
+  }
+  if (side === 2 || side === 3) {
+    // the bottom mirrors x, so the same picture shows on both caps (openNURBS' convention, as for a box)
+    let x = side === 2 ? -x0 : x0;
+    let y = y0;
+    if (divided) {
+      if (r >= 1 - ON_SQRT_EPSILON) {
+        x /= r + ON_SQRT_EPSILON;
+        y /= r + ON_SQRT_EPSILON;
+      }
+    } else if (r > 1) {
+      x /= r;
+      y /= r;
+    }
+    let u = clamp01(0.5 * x + 0.5);
+    const v = clamp01(0.5 * y + 0.5);
+    if (divided) u = (2 + side + u) / 6;
+    return { u, v, w: r, wraps: false };
+  }
+  // the side: the longitude, which wraps, and the height, clamped only when capped
+  const t = y0 !== 0 || x0 !== 0 ? Math.atan2(y0, x0) : 0;
+  let u = (0.5 * t) / Math.PI;
+  if (u < -ON_EPSILON) u += 1;
+  else if (u < 0) u = 0;
+  else if (u > 1) u = 1;
+  if (divided) u = (u * 2) / 3;
+  let v = 0.5 * z + 0.5;
+  if (capped) v = clamp01(v);
+  return { u, v, w: r, wraps: true };
+}
+
+/**
+ * ON_TextureMapping::EvaluateBoxMapping, closest-point branch. The frame's box is the unit cube. The side is the
+ * axis the point is nearest to (x or y, or z when capped and that is nearer), taken with its sign from the point;
+ * then the normal overrides it on its own dominant axis when that has a component. Each side maps its two frame
+ * axes to (u, v) on [0, 1] (no clamp, as openNURBS does not clamp either). Divided space gives each side a strip:
+ * 1/4 of the texture when uncapped, 1/6 when capped, the side's slot as its shift (openNURBS' `shift`).
+ * Each side's (u, v) and shift follow openNURBS' switch on the side flag, as written there.
+ */
+function boxCoords(rec: TextureMappingRecord, p: readonly number[], n: readonly number[]): MappingCoords {
+  const [x, y, z] = toFrame(rec.pxyz, p);
+  const capped = rec.capped === true;
+  const divided = rec.textureSpace === DIVIDED;
+  const pos = [x, y, z];
+  // side flag as openNURBS numbers it: 1 left (x = -1), 2 right (x = +1), 3 back (y = -1), 4 front (y = +1), 5 bottom, 6 top
+  let axis = Math.abs(x) >= Math.abs(y) ? 0 : 1;
+  if (capped && Math.abs(z) > Math.abs(pos[axis])) axis = 2;
+  let side = pos[axis] < 0 ? 2 * axis + 1 : 2 * axis + 2;
+  const nt = toNormal(rec.pxyz, n);
+  axis = Math.abs(nt[0]) >= Math.abs(nt[1]) ? 0 : 1;
+  if (capped && Math.abs(nt[2]) > Math.abs(nt[axis])) axis = 2;
+  if (nt[axis] !== 0) side = nt[axis] < 0 ? 2 * axis + 1 : 2 * axis + 2;
+  let a: number;
+  let b: number;
+  let shift: number;
+  switch (side) {
+    case 1: a = -y; b = z; shift = 3; break;
+    case 2: a = y; b = z; shift = 1; break;
+    case 3: a = x; b = z; shift = 0; break;
+    case 4: a = -x; b = z; shift = 2; break;
+    case 5: a = -x; b = y; shift = 4; break;
+    default: a = x; b = y; shift = 5; break;
+  }
+  let u = 0.5 * a + 0.5;
+  const v = 0.5 * b + 0.5;
+  if (divided) u = (shift + u) / (capped ? 6 : 4);
+  return { u, v, w: 0, wraps: false };
+}
+
+/**
+ * ON_TextureMapping::EvaluateSphereMapping for a closest-point sphere mapping: a point's (u, v) on the sphere, then
+ * the mapping's own placement (m_uvw) applied to (u, v, radius). Null for any other mapping.
+ */
+export function sphereUv(rec: TextureMappingRecord, p: readonly [number, number, number]): [number, number] | null {
+  if (rec.type !== MAPPING_TYPE.sphere || rec.projection !== CLOSEST_POINT) return null;
+  return placeMapping(rec, sphereCoords(rec, p));
 }

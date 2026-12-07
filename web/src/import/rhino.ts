@@ -33,7 +33,7 @@ import { rhinoBody } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
 import type { RhinoConstructionPlane } from "./rhinoSettings.ts";
-import { isDefaultChannel, isIdentity, MAPPING_TYPE, readMappings, sphereUv, type RhinoMappings, type TextureMappingRecord } from "./rhinoMapping.ts";
+import { faceNormal, isDefaultChannel, isEvaluatedMapping, isIdentity, mappingCoords, placeMapping, readMappings, type MappingCoords, type RhinoMappings, type TextureMappingRecord } from "./rhinoMapping.ts";
 import { fillFields, type FieldContext } from "./rhinoFields.ts";
 import { hatchStrokes, readHatchPatterns, readHatchRecords, type HatchPattern, type HatchRecord } from "./rhinoHatch.ts";
 import { hatchRings } from "./rhinoHatchFill.ts";
@@ -206,8 +206,8 @@ interface Item {
   /** the pen's plot weight in millimetres on paper, when the object has one (its own, its layer's or its block's) */
   weight?: number;
   look: Look;
-  /** the sphere mapping the object lays its image by (its default channel), when the file gives one this reader evaluates */
-  sphere?: TextureMappingRecord;
+  /** the mapping the object lays its image by (its default channel), when the file gives one this reader evaluates */
+  mapping?: TextureMappingRecord;
   mirror: boolean;
   groups: number[];
   /** the file's object it is, for a top-level object (one a block places has none) */
@@ -904,7 +904,7 @@ function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
       return;
     }
     const linetype = linetypeOf(s, attrs);
-    const sphere = sphereOf(s, attrs, ctx);
+    const mapping = mappingOf(s, attrs, ctx);
     const item: Item = {
       name: attrs.name,
       tag,
@@ -915,7 +915,7 @@ function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
       ...(source ? { source } : {}),
       ...(weight !== undefined ? { weight } : {}),
       ...(linetype ? { linetype } : {}),
-      ...(sphere ? { sphere } : {}),
+      ...(mapping ? { mapping } : {}),
       ...extra,
     };
     // a block's geometry is copied and moved, so the file's own copy stays as it is
@@ -1270,14 +1270,16 @@ function readSubD(s: Scan, subd: SubD, item: Item): void {
   const sides = net.faces.reduce((k, f) => k + f.length, 0);
   const fine = subdivide(net, subdLevels(sides, net.faces.length));
   const { uvw, projection } = item.look;
-  const mapped = uvw && !projection && item.sphere ? item.sphere : null;
+  const mapped = uvw && !projection && item.mapping ? item.mapping : null;
   const out: Faces = { faces: [], uvs: uvw && (projection || mapped) ? [] : null };
   for (const f of fine.faces) {
     const corners = f.map((i) => [...fine.points[i]]);
+    // the face's normal before a mirror turns its corners over: the mapping reads the object's own side
+    const normal = faceNormal(corners);
     if (item.mirror) corners.reverse();
     out.faces.push(corners.flat());
     if (out.uvs && projection) out.uvs.push(projectedUvs(corners, projection === "wcsBox", uvw!));
-    else if (out.uvs && mapped) out.uvs.push(mappedUvs(corners, mapped, uvw!));
+    else if (out.uvs && mapped) out.uvs.push(mappedUvs(corners, mapped, uvw!, normal));
   }
   addPart(s, item, out);
 }
@@ -1731,8 +1733,8 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
       }
     }
     const projected = uvw && projection ? { uvw, box: projection === "wcsBox" } : null;
-    // a sphere mapping the object has, where Rhino hasn't cached its coordinates in the mesh
-    const mapped = uvw && !projection && !t && item.sphere ? item.sphere : null;
+    // a mapping the object has, where Rhino hasn't cached its coordinates in the mesh
+    const mapped = uvw && !projection && !t && item.mapping ? item.mapping : null;
     const out: Faces = { faces: [], uvs: t || projected || mapped ? [] : null };
     for (let f = 0; f < faces.count; f++) {
       const q = faces.get(f);
@@ -1742,11 +1744,13 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
         count(s, "bad face");
         continue;
       }
+      // the triangle's normal before a mirror turns its corners over: the mapping reads the object's own side
+      const normal = mapped ? faceNormal(idx.map((i) => p[i])) : null;
       if (item.mirror) idx.reverse();
       out.faces.push(idx.flatMap((i) => p[i]));
       if (t) out.uvs!.push(idx.flatMap((i) => t[i]));
       else if (projected) out.uvs!.push(projectedUvs(idx.map((i) => p[i]), projected.box, projected.uvw));
-      else if (mapped) out.uvs!.push(mappedUvs(idx.map((i) => p[i]), mapped, uvw!));
+      else if (mapped) out.uvs!.push(mappedUvs(idx.map((i) => p[i]), mapped, uvw!, normal!));
     }
     return out;
   } finally {
@@ -1757,19 +1761,24 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
 }
 
 /**
- * (u, v) at each of a face's corners by a sphere mapping the object has (rhinoMapping.ts), placed by the texture's
- * `uvw`. Each corner is taken on the side of the corner before it, so a face across the sphere's seam is not torn,
- * and whole repeats are then taken off as projectedUvs does.
+ * (u, v) at each of a face's corners by a mapping the object has (rhinoMapping.ts), placed by the texture's `uvw`.
+ * Every corner is evaluated with the face's normal, so the face takes one side of a box or one cap of a cylinder
+ * and its corners do not split. A u that runs round a closed loop (a sphere's or a cylinder's side) is taken on the
+ * side of the corner before it, so a face across that seam is not torn; the other mappings' u is not periodic and
+ * is left alone. Whole repeats are then taken off as projectedUvs does.
  */
-function mappedUvs(corners: readonly number[][], rec: TextureMappingRecord, uvw: readonly number[]): number[] {
+function mappedUvs(corners: readonly number[][], rec: TextureMappingRecord, uvw: readonly number[], normal: readonly number[]): number[] {
   const uv: number[][] = [];
+  let prev: number | undefined;
   for (const q of corners) {
-    const [u, v] = sphereUv(rec, [q[0], q[1], q[2]]) ?? [0, 0];
-    const prev = uv.length ? uv[uv.length - 1][0] : u;
-    let x = u;
-    while (x - prev > 0.5) x -= 1;
-    while (x - prev < -0.5) x += 1;
-    uv.push([x, v]);
+    const c: MappingCoords = mappingCoords(rec, q, normal) ?? { u: 0, v: 0, w: 0, wraps: false };
+    let u = c.u;
+    if (c.wraps && prev !== undefined) {
+      while (u - prev > 0.5) u -= 1;
+      while (u - prev < -0.5) u += 1;
+    }
+    if (c.wraps) prev = u;
+    uv.push(placeMapping(rec, { ...c, u }));
   }
   const placed = uv.map(([u, v]) => [uvw[0] * u + uvw[1] * v + uvw[3], uvw[4] * u + uvw[5] * v + uvw[7]]);
   const du = Math.floor(Math.min(...placed.map((x) => x[0])));
@@ -1872,18 +1881,18 @@ function materialColour(s: Scan, index: number): Rgb | undefined {
 }
 
 /**
- * The sphere mapping a top-level object lays its image by, when the file gives one on the default channel (the
- * object's own custom mapping) with the identity transform. Any other mapping, a block's or a transformed one is
- * logged and not applied.
+ * The mapping a top-level object lays its image by, when the file gives one on the default channel (the object's own
+ * custom mapping) with the identity transform. Any other mapping, a block's or a transformed one is logged and not
+ * applied, and so is a type or projection rhinoMapping.ts does not evaluate (ray projection, for one).
  */
-function sphereOf(s: Scan, attrs: ObjectAttributes, ctx: Ctx): TextureMappingRecord | undefined {
+function mappingOf(s: Scan, attrs: ObjectAttributes, ctx: Ctx): TextureMappingRecord | undefined {
   const ch = s.mappings?.channels.get(attrs.id)?.find(isDefaultChannel);
   const rec = ch && s.mappings?.records.get(ch.mapping);
   if (!ch || !rec) return undefined;
   if (ctx.xf || ctx.depth > 0) return log(s, "object mapping in a block (not applied)"), undefined;
   if (!isIdentity(ch.xform)) return log(s, "object mapping with a transform (not applied)"), undefined;
-  if (rec.type === MAPPING_TYPE.sphere && sphereUv(rec, [0, 0, 1])) return rec;
-  return log(s, "object mapping not applied (not a sphere)"), undefined;
+  if (isEvaluatedMapping(rec)) return rec;
+  return log(s, "object mapping not applied (type or projection not evaluated)"), undefined;
 }
 
 /**
