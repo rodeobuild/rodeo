@@ -26,7 +26,7 @@
 // schema's EXPRESS definitions with ifcopenshell's schema API.
 
 import earcut from "earcut";
-import type { BuildLayer, Mesh3D, RecordField, VwxDocument } from "../core/types.ts";
+import type { BuildLayer, Mesh3D, ObjectRecord, RecordField, VwxDocument } from "../core/types.ts";
 import { joinParts } from "./parts.ts";
 import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from "../app/space/model.ts";
 import { prismFaces, volumeSpan } from "../app/space/volume.ts";
@@ -137,7 +137,7 @@ function ifcValue(f: RecordField): string {
 const CLASSES: readonly { readonly test: RegExp; readonly entity: string; readonly tail: string; readonly tail2x3: string }[] = [
   { test: /curtain/i, entity: "IFCCURTAINWALL", tail: ",$", tail2x3: "" },
   { test: /wall/i, entity: "IFCWALL", tail: ",$", tail2x3: "" },
-  { test: /slab|floor/i, entity: "IFCSLAB", tail: ",$", tail2x3: ",$" },
+  { test: /slab|floor/i, entity: "IFCSLAB", tail: ",.NOTDEFINED.", tail2x3: ",.NOTDEFINED." },
   { test: /roof/i, entity: "IFCROOF", tail: ",$", tail2x3: ",.NOTDEFINED." },
   { test: /door/i, entity: "IFCDOOR", tail: ",$,$,$,$,$", tail2x3: ",$,$" },
   { test: /window/i, entity: "IFCWINDOW", tail: ",$,$,$,$,$", tail2x3: ",$,$" },
@@ -155,6 +155,11 @@ const KEPT_ONLY: readonly { readonly test: RegExp; readonly entity: string; read
   { test: /(?!)/, entity: "IFCPLATE", tail: ",$", tail2x3: "" },
   { test: /(?!)/, entity: "IFCCOVERING", tail: ",$", tail2x3: ",$" },
   { test: /(?!)/, entity: "IFCFURNISHINGELEMENT", tail: "", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCMECHANICALFASTENER", tail: ",$,$,$", tail2x3: ",$,$" },
+  { test: /(?!)/, entity: "IFCDISTRIBUTIONFLOWELEMENT", tail: "", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCFLOWTERMINAL", tail: "", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCRAMP", tail: ",$", tail2x3: ",.NOTDEFINED." },
+  { test: /(?!)/, entity: "IFCFOOTING", tail: ",$", tail2x3: ",$" },
 ];
 const WALL_TYPE = 68;
 
@@ -247,6 +252,24 @@ export function exportIfcParts(
     for (const sp of list) spaces.set(sp.id, sp);
   }
 
+  /** The record Vectorworks keeps under an object's IFC identity (named NNA_TIfc and then the class it wrote, as NNA_TIfcBeam), or undefined. */
+  const vwRecord = (objectId: string): ObjectRecord | undefined => doc.records(objectId).find((r) => /^NNA_TIfc[A-Za-z]+$/.test(r.name ?? ""));
+  /**
+   * The class Vectorworks' own IFC export wrote for a plug-in object (its identity record's class), as one the writer
+   * writes; undefined when there is no such record or the class is one the writer doesn't write (IfcGrid, IfcSpace, ...).
+   * Vectorworks names a plug-in's class by its library, so a name like "Wall Cabinet" is a furnishing and "WindowWall" a curtain wall.
+   */
+  const vwClassOf = (objectId: string): (typeof CLASSES)[number] | undefined => {
+    const record = vwRecord(objectId);
+    if (!record) return undefined;
+    const entity = `IFC${(record.name ?? "").slice("NNA_TIfc".length).toUpperCase()}`;
+    return CLASSES.find((c) => c.entity === entity) ?? KEPT_ONLY.find((c) => c.entity === entity);
+  };
+  /** The GlobalId Vectorworks wrote for a plug-in object: its identity record's IFC_UUID, encoded as IFC's GlobalId (checked against plugin.combined.01's two elements). */
+  const vwGuidOf = (objectId: string): string | undefined => {
+    const uuid = vwRecord(objectId)?.fields.find((f) => f.name === "IFC_UUID")?.value;
+    return typeof uuid === "string" && uuid !== "" ? ifcGuid(uuid) : undefined;
+  };
   /** the GlobalId an object brought in from an IFC keeps in its "IFC" record (meshImport.ts), when it is one */
   const keptGuid = (objectId: string): string | undefined => {
     const value = doc.records(objectId).find((r) => r.name === "IFC")?.fields.find((f) => f.name === "GlobalId")?.value;
@@ -391,7 +414,8 @@ export function exportIfcParts(
   };
   const guidOf = (objectId: string): string => {
     const kept = keptGuid(objectId);
-    const guid = kept && !usedGuids.has(kept) ? kept : ifcGuid(objectId);
+    const vw = vwGuidOf(objectId);
+    const guid = kept && !usedGuids.has(kept) ? kept : vw && !usedGuids.has(vw) ? vw : ifcGuid(objectId);
     usedGuids.add(guid);
     return guid;
   };
@@ -400,6 +424,8 @@ export function exportIfcParts(
   const propertySets = (objectId: string, element: string): void => {
     for (const record of doc.records(objectId)) {
       if (record.name === "IFC" && record.fields.some((f) => f.name === "GlobalId")) continue;
+      // Vectorworks' own IFC identity record (IFC_UUID and instanceID) is not a property of the object either
+      if (/^NNA_TIfc[A-Za-z]+$/.test(record.name ?? "")) continue;
       // a property name is unique in its set (IFC's IfcUniquePropertyName rule): a door's or window's record repeats some
       // of its 2D attribute names (2DTrimClass and 15 more, 2026-12-07), so the first of each name is the one written
       const props: string[] = [];
@@ -482,6 +508,8 @@ export function exportIfcParts(
   const commonSetOf = (objectId: string, element: string, entity: string): void => {
     const fields = fieldsOf(objectId);
     const props: string[] = [];
+    const tag = tagOf(objectId);
+    if (tag) props.push(add(`IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER(${stepString(tag)}),$)`));
     const fire = fields.find((f) => f.name === "FireRating" && typeof f.value === "string" && f.value.trim() !== "")?.value;
     if (typeof fire === "string") props.push(add(`IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL(${stepString(fire.trim())}),$)`));
     const external = fields.find((f) => f.name === "IsExternal" && typeof f.value === "boolean")?.value;
@@ -705,12 +733,26 @@ export function exportIfcParts(
     const d = dimsOf(objectId, heights, widths);
     return d ? { height: real(d.height), width: real(d.width) } : null;
   };
+  /**
+   * The parameters a door's or window's overall height and width are read from, in order. A Vectorworks door's Height and
+   * Width are its overall size (its leaf plus the jambs: 910 by 2100 for the public door.free, whose 3D is that size), with
+   * DoorWidth and DoorHeight its leaf; a door Rodeo made keeps its own order, the door's size first.
+   */
+  const heightNames = (objectId: string, entity: string): string[] => (entity === "IFCDOOR" ? (vwDoor(objectId) ? ["Height", "DoorHeight"] : ["DoorHeight", "Height"]) : ["Height"]);
+  const widthNames = (objectId: string, entity: string): string[] => (entity === "IFCDOOR" ? (vwDoor(objectId) ? ["Width", "DoorWidth"] : ["DoorWidth", "Width"]) : ["Width"]);
+  const vwDoor = (objectId: string): boolean => vwClassOf(objectId)?.entity === "IFCDOOR";
+  /** a door's or window's tag: its ID prefix, label and suffix (Vectorworks' D-01 and W-01), or null when it has none */
+  const tagOf = (objectId: string): string | null => {
+    const fields = fieldsOf(objectId);
+    const tag = ["IDPrefix", "IDLabel", "IDSuffix"].map((n) => textOf(fields, n) ?? "").join("").trim();
+    return tag || null;
+  };
   /** the area a door or window set in a wall cuts out of it, mm² (its height times its width); null when it has no size */
   const cutOf = (objectId: string): number | null => {
     const plugin = doc.records(objectId).find((r) => r.parametric)?.name ?? "";
     const kind = plugin ? CLASSES.find((c) => c.test.test(plugin)) : undefined;
     if (kind?.entity !== "IFCDOOR" && kind?.entity !== "IFCWINDOW") return null;
-    const d = dimsOf(objectId, kind.entity === "IFCDOOR" ? ["DoorHeight", "Height"] : ["Height"], kind.entity === "IFCDOOR" ? ["DoorWidth", "Width"] : ["Width"]);
+    const d = dimsOf(objectId, heightNames(objectId, kind.entity), widthNames(objectId, kind.entity));
     return d ? d.height * d.width : null;
   };
   // each wall's openings' cut-outs (mm²), for its net side area and volume: the doors and windows set in it that have a size
@@ -787,7 +829,8 @@ export function exportIfcParts(
       const plugin = doc.records(objectId).find((r) => r.parametric)?.name ?? "";
       // a slab of Rodeo's with no plug-in name is an IfcSlab too (CLASSES[2]), so its slab type fits it; an element brought in
       // from an IFC is the class it kept, when the writer writes that class
-      const kind = o?.type === WALL_TYPE ? CLASSES[1] : plugin ? CLASSES.find((c) => c.test.test(plugin)) : doc.slab(objectId) ? CLASSES[2] : keptClass(objectId);
+      const fromVw = vwClassOf(objectId);
+      const kind = o?.type === WALL_TYPE ? CLASSES[1] : fromVw ?? (plugin ? CLASSES.find((c) => c.test.test(plugin)) : doc.slab(objectId) ? CLASSES[2] : keptClass(objectId));
       // a wall or slab of Rodeo's own carries a material layer set of its thickness (see layerUsageOf)
       const slabInfo = doc.slab(objectId);
       // a slab's component layers run down from its top, which its meshes give when they are flat; a slab with layers but
@@ -805,10 +848,13 @@ export function exportIfcParts(
       const usage = built?.usage ?? null;
       const name = stepString(o?.name || plugin || o?.typeName || "Object");
       const type = plugin ? stepString(plugin) : "$";
-      const head = `${root(guidOf(objectId))},${name},$,${type},${place},${shape},$`;
+      const tag = kind?.entity === "IFCDOOR" || kind?.entity === "IFCWINDOW" ? tagOf(objectId) : null;
+      const head = `${root(guidOf(objectId))},${name},$,${type},${place},${shape},${tag ? stepString(tag) : "$"}`;
       // a door's or window's OverallHeight and OverallWidth come after its Tag, from its own parameters
-      const size = insert && kind ? sizeOf(objectId, kind.entity === "IFCDOOR" ? ["DoorHeight", "Height"] : ["Height"], kind.entity === "IFCDOOR" ? ["DoorWidth", "Width"] : ["Width"]) : null;
-      const rest = kind ? (is2x3 ? kind.tail2x3 : kind.tail) : "";
+      const size = kind?.entity === "IFCDOOR" || kind?.entity === "IFCWINDOW" ? sizeOf(objectId, heightNames(objectId, kind.entity), widthNames(objectId, kind.entity)) : null;
+      // a railing Vectorworks wrote is a handrail (its handrails and grab bars, seen on plugin.combined.11 and .12); the others are not typed
+      const railingType = fromVw?.entity === "IFCRAILING" ? `,.${/handrail|grab bar/i.test(plugin) ? "HANDRAIL" : "NOTDEFINED"}.` : null;
+      const rest = railingType ?? (kind ? (is2x3 ? kind.tail2x3 : kind.tail) : "");
       const tail = size ? `,${size.height},${size.width}${rest.slice(4)}` : rest;
       // IFC2X3 writes a wall with its layers as an IfcWallStandardCase, which needs a layer set usage (a rule of its schema)
       const entity = is2x3 && usage && kind?.entity === "IFCWALL" && wallInfo ? "IFCWALLSTANDARDCASE" : kind?.entity;
@@ -819,7 +865,7 @@ export function exportIfcParts(
       // its type: a wall's or slab's build-up (whose layer set the type takes), or a door's, window's, column's or beam's
       // definition (its parameters, so each set of different ones is its own type). Other kinds have none.
       const parameters = fieldsOf(objectId);
-      const dims = kind?.entity === "IFCDOOR" || kind?.entity === "IFCWINDOW" ? dimsOf(objectId, kind.entity === "IFCDOOR" ? ["DoorHeight", "Height"] : ["Height"], kind.entity === "IFCDOOR" ? ["DoorWidth", "Width"] : ["Width"]) : null;
+      const dims = kind?.entity === "IFCDOOR" || kind?.entity === "IFCWINDOW" ? dimsOf(objectId, heightNames(objectId, kind.entity), widthNames(objectId, kind.entity)) : null;
       const typeKey = wallInfo
         ? `wall:${wallInfo.style ?? "Wall"}/${wallInfo.thickness}${wallInfo.layers ? `/${layersKey(wallInfo.layers)}` : ""}`
         : slabInfo
