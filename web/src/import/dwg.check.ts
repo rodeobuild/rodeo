@@ -25,7 +25,7 @@ import { aciColor, dxfAcisObjects, dxfHeaderVariables, dxfSource, paperDashes, p
 import { dwgAcisObjects, dwgHeaderOf, dwgSource, fileInfoOf, headerVariablesOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
 import { headerItemsFor, type HeaderKind } from "./dwgHeader.ts";
 import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
-import { r2007HeaderMeeting } from "./dwgR2007Layout.ts";
+import { dwgCrc16, r2007HeaderMeeting } from "./dwgR2007Layout.ts";
 import { auxTimesOf, fileDepsOf, templateMeasurement, timestampDate } from "./dwgFileSections.ts";
 import { proxyGraphic } from "./dwgProxy.ts";
 import { tokenizeAcis } from "./acis.ts";
@@ -2344,6 +2344,40 @@ for (const v of [1012, 1014, 1015, 1018, 1021]) {
     }
     check(files > 0 && bad.length === 0, `DWG_SAMPLES: the R2007 header's streams meet on ${files} AC1021 files: the texts end at the size field, the data items at the string stream's start without the four trailing shorts (overrun ${[...overruns].map(([k, c]) => `${k} bits on ${c}`).join(", ")}), and the stored CRC-16 covers bytes 16 to the content's end${bad.length ? ` (${bad.slice(0, 4).join("; ")})` : ""}`);
     check(files > 0 && lastFive === 0, `DWG_SAMPLES: on each AC1021 file the bit after the handle stream is 0 and whole bytes run from there to the content's end, the last 0x5F (tails of ${[...tails].map(([k, c]) => `${k} bits on ${c}`).join(", ")}; what the tail holds is not known)`);
+  }
+}
+
+// ---- DWG_SAMPLES: R2010 to R2018 headers end as R2007's do: a CRC-16 after the content, a tail after the handles ----
+// From R2010 an RL of 0 sits at byte 20, so the content runs from byte 24 to 24 plus the size at byte 16; the same
+// CRC-16 (reflected 0xA001, seed 0xC0C1) over bytes 16 to the content's end is stored after it, and the end sentinel
+// follows. The handle stream (read from bit 192) stops short of the content's end: 80 bits on the AC1024 files (the
+// stream ends on a byte), 77 on the AC1027 and AC1032 files, against R2007's 81. What the tail holds is not known.
+{
+  const root = process.env.DWG_SAMPLES;
+  if (root) {
+    let files = 0;
+    const bad: string[] = [];
+    const tails = new Map<string, number>();
+    for (const [ver, v] of [["AC1024", 1024], ["AC1027", 1027], ["AC1032", 1032]] as const) {
+      const dir = join(root, ver);
+      if (!existsSync(dir)) continue;
+      for (const n of readdirSync(dir).filter((x) => /\.dwg$/i.test(x)).sort()) {
+        const h = dwgHeaderOf(new Uint8Array(readFileSync(join(dir, n))));
+        if (h.version !== v) continue;
+        files++;
+        const sec = h.section;
+        const size = sec[16] + sec[17] * 256 + sec[18] * 65536 + sec[19] * 16777216;
+        const zero = sec[20] + sec[21] + sec[22] + sec[23];
+        const end = 24 + size;
+        const stored = sec[end] + sec[end + 1] * 256;
+        if (zero !== 0 || dwgCrc16(sec, 16, end) !== stored) bad.push(`${ver}/${n}`);
+        const handlesEnd = r2007HeaderHandles(sec, h.variables.get("CEPSNTYPE") as number | undefined, v, 192).end;
+        const key = `${ver} ${end * 8 - handlesEnd}`;
+        tails.set(key, (tails.get(key) ?? 0) + 1);
+      }
+    }
+    check(files > 0 && bad.length === 0, `DWG_SAMPLES: on ${files} R2010 to R2018 files the RL at byte 20 is 0 and the stored CRC-16 covers bytes 16 to 24 plus the size${bad.length ? ` (not on ${bad.join(", ")})` : ""}`);
+    console.log(`info  R2010 to R2018 header tails after the handle stream, in bits: ${[...tails].map(([k, c]) => `${k} on ${c}`).join(", ")}`);
   }
 }
 
