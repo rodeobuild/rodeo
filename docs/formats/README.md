@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3795 parts: 405 ✅, 2434 🟡, 294 🟠, 662 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3811 parts: 410 ✅, 2458 🟡, 295 🟠, 648 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -116,9 +116,9 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 44 | 13 | 2 | 13% | 78% | 2026-12-07 | Apply the adjustment settings that are read (`brit`, `blnc`) on import instead of skipping them; read `levl`,… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 58 | 0 | 51 | 3 | 4 | 0% | 88% | 2026-12-07 | EMF+ records still counted as "EMF+ drawing": an embedded metafile in DrawImagePoints (lo-TestEmfPlusDrawImag… |
 | [SVG (.svg)](svg.md) | 48 | 2 | 38 | 0 | 8 | 4% | 83% | 2026-12-07 | Even-odd fill of a self-intersecting ring (`painting_fill-rule/evenodd`, 7 % pixel difference): the star is f… |
+| [U3D and PRC (3D in PDF)](u3d.md) | 48 | 5 | 24 | 1 | 18 | 10% | 60% | 2026-12-07 | A PRC file with tessellation (a CAD export: SolidWorks, Creo, Inventor, or NIST's PMI 3D PDFs). Then `prc.ts`… |
 | [Encapsulated PostScript (.eps)](eps.md) | 43 | 16 | 15 | 5 | 7 | 37% | 72% | 2026-12-07 | Confirm the DSC order (`%%Trailer` after the last page, `showpage` before it) against the DSC text, or with a… |
 | [HPGL and HP-GL/2 (.plt, .hpgl)](hpgl.md) | 36 | 0 | 30 | 0 | 6 | 0% | 83% | 2026-12-06 | Trace the missing segments in `ezdxf__PLOTFILE.plt` (180) and `ezdxf__GB01_Stahlbau.plt` (435): the `PE` runs… |
-| [U3D and PRC (3D in PDF)](u3d.md) | 32 | 0 | 0 | 0 | 32 | 0% | 0% | 2026-12-06 | Read a PDF's 3D annotation and its stream's subtype and length (ties to the 3D annotation line in pdf.md), wi… |
 | [DWF (.dwf, .dwfx)](dwf.md) | 31 | 15 | 5 | 7 | 4 | 48% | 65% | 2026-12-07 | Read the W2D colour map (indexed colours) so the colours match the viewer. Moves the indexed-colour line to ✅. |
 
 ### Survey, GIS and point clouds

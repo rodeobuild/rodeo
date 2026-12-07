@@ -67,7 +67,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [3MF](#3mf-3mf) | 1 | 1 ✅ | 1 ✅ |
 | [VRML and X3D](#vrml-and-x3d-wrl-wrz-x3d-x3dv-x3dz) | 4 | 4 🟡❔ | ⬜ |
 | [AMF](#amf-amf) | 1 | 1 🟡❔ | ⬜ |
-| [3D PDF](#3d-pdf-u3d-prc) | 2 | ⬜ | ⬜ |
+| [3D PDF](#3d-pdf-u3d-prc) | 2 | 1 🟡❔ | ⬜ |
 | [E57 point cloud](#e57-point-cloud-e57) | 1 | 1 ✅ | ⬜ |
 | [LAS point cloud](#las-point-cloud-las-laz) | 6 | 5 ✅ 1 🟡❔ | ⬜ |
 | [PDF](#pdf-pdf) | 9 | 5 ✅ 4 🟡❔ | 4 ✅ |
@@ -646,8 +646,8 @@ Checked without the program by: lib3mf (the 3MF Consortium's reader) reads it in
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| U3D (ECMA-363) |  | 2005 | ⬜ | ⬜ |  |  |
-| PRC (ISO 14739) |  | 2014 | ⬜ | ⬜ |  |  |
+| U3D (ECMA-363) | U3D\0 header block, version 0.0 | 2005 | 🟡 | ⬜ |  | base meshes and progressive detail with their materials' colours, placed by their nodes, from a .u3d or a PDF's 3D streams; three public files read whole, a fourth (progressive) stops partway and is left out; lines, points, textures, views and lights are counted |
+| PRC (ISO 14739) | PRC magic | 2014 | ⬜ | ⬜ |  | the stream is found in a PDF and refused naming it (no public PRC with tessellation has been found to test on) |
 
 ### E57 point cloud (.e57)
 

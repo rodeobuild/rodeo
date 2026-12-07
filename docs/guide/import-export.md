@@ -336,6 +336,12 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** Tekla Structures 2020 models read; older and newer releases are refused naming their version, so export IFC from Tekla for those. Concrete parts, bolts, welds and reinforcement are left out and counted, and so are contour plates whose outline isn't read. Sections come from standard steel tables (HEA, HEB, HEM, IPE, UB, UC, W, HP, C and L); a profile with no table, such as a cold-formed lipped channel, is drawn close to its size and named in the import's notes. Plate chamfers and a member's plane, depth and rotation settings are not applied.
 
+### 3D PDF and U3D
+
+**Import 3D PDF or U3D…** brings in the 3D model inside a PDF (the one you can turn in Acrobat), or a `.u3d` file on its own: each mesh comes in placed as the model places it, coloured by its material. A `.u3d` also opens with **File › Open** or a drop; a PDF opened or dropped comes in as its 2D pages, so use the import for its 3D model.
+
+**Limits:** U3D models read; a PDF whose 3D model is PRC (what most CAD programs write) is refused, so export STEP from the program that made it. Lines, points, textures, lights and views are left out and counted, and a mesh whose detail stream can't be read to its end is left out rather than brought in half built.
+
 ### DWF and DWFx
 
 **Import DWF…** reads Autodesk DWF 6 and DWFx files, the sheet sets AutoCAD and Revit publish: each sheet comes in as a sheet layer with its lines, polylines, circles, fills and text in their colours, on its paper size, and the first sheet is shown. A DWF also opens with **File › Open** or a drop.
@@ -688,7 +694,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 **File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them.
 
-It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
+It reads Vectorworks, Revit projects, Archicad, Allplan, Navisworks, Maya, JT, 3ds Max, Tekla, U3D and 3D PDF, DWG, DGN, DXF, DWF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USDZ, STEP and IGES.
 
 The conversion runs in your browser, so the file is never uploaded. A preview shows what came in, in 3D or in plan, with its units, layers, objects, size and what was left out.
 
