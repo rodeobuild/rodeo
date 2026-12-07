@@ -118,6 +118,7 @@ async function writeBytes(
       if (id === "eps") {
         const eps = pageEps(page, base);
         if (eps.imagesLeftOut > 0) notes.push(`${counted(eps.imagesLeftOut, "image")} left out`);
+        if (eps.charactersLeftOut > 0) notes.push(`${counted(eps.charactersLeftOut, "character")} of text left out`);
         return encodeParts(eps.parts);
       }
       const emf = pageEmf(page, base);

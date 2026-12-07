@@ -1423,12 +1423,17 @@ function encodingNames(r: Reader, enc: Obj, family: string | null, fallback: Bas
   return names;
 }
 
-/** WinAnsi's glyph names with their characters, so a name in any standard encoding finds its text. */
+/**
+ * WinAnsi's glyph names with their characters, so a name in any standard encoding finds its text. A name the
+ * table lists twice (space at 32 and 160, hyphen at 45 and 173) keeps its first code, so space is U+0020. The codes
+ * cp1252 leaves undefined (0x7F, 0x81, 0x8D, 0x8F, 0x90, 0x9D) show a bullet but aren't one, so bullet is 0x95's U+2022.
+ */
+const WIN_UNDEFINED = new Set([0x7f, 0x81, 0x8d, 0x8f, 0x90, 0x9d]);
 const WIN_NAME_CHARS = new Map<string, string>();
 STANDARD_ENCODINGS.WinAnsiEncoding.join(" ")
   .split(" ")
   .forEach((n, c) => {
-    if (n !== "-") WIN_NAME_CHARS.set(n, winAnsi(c));
+    if (n !== "-" && !WIN_UNDEFINED.has(c) && !WIN_NAME_CHARS.has(n)) WIN_NAME_CHARS.set(n, winAnsi(c));
   });
 
 

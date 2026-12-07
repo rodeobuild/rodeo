@@ -13,7 +13,7 @@ PDF export is vector, one page per layer at its scale, or fitted to A4–A0, Let
 **Version** picks the PDF version: 1.4, 1.5, 1.6 (as before) or 1.7. PDF 1.4 and 1.5 can't hold a page larger than 200 inches, so such a page is scaled to fit and a message says so.
 
 - Images and viewport renders go in as images, each written once: JPEG as it is and PNG with its transparency.
-- Text is set in Helvetica, bold or oblique as it is, and narrow fonts are set narrow.
+- Text is set in Helvetica, bold or oblique as it is, and narrow fonts are set narrow. Accented letters of any European language, Greek and Cyrillic come out as written, and Japanese, Korean and Chinese text is set in the PDF viewer's own font for that language (it isn't embedded). Characters no font covers, such as arrows, emoji or Arabic, print as `?`, and the export says how many.
 
 ### Print and Page Setup…
 
@@ -56,7 +56,7 @@ Every export, and **Save As…** or **Save a Copy As…** to another format, ask
 
 **Export EPSF…** writes the layers shown on one page at the active layer's scale, as Encapsulated PostScript: vector line work, fills, Helvetica text and PNG and JPEG pictures, with see-through colours mixed with white (or kept see-through by a printer that can). A grey preview of the page goes in the file, so layout programs show it before printing.
 
-**Limits:** drop shadows, CMYK JPEGs and interlaced PNGs are left out, and text beyond Latin-1 letters prints as `?`.
+**Limits:** drop shadows, CMYK JPEGs and interlaced PNGs are left out, Japanese, Chinese and Korean text is left out (export PDF to keep it), and Cyrillic may not draw in every PostScript program.
 
 ### Export Metafile
 

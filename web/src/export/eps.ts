@@ -11,7 +11,9 @@
 // before it runs the PostScript. The caller is told how many images were left out.
 
 import type { DrawnPage } from "./pdf.ts";
-import { onWhite, stateAlpha, tokens, type Token } from "./pageOps.ts";
+import { type FontSpec } from "./pdfText.ts";
+import { LATIN1_NAMES } from "./pdfTextData.ts";
+import { onWhite, stateAlpha, stringText, tokens, type Token } from "./pageOps.ts";
 import { joinParts } from "./parts.ts";
 import { ascii85, psPicture } from "./epsPicture.ts";
 import { epsiPreview, pagePreview } from "./epsPreview.ts";
@@ -46,6 +48,8 @@ export interface Eps {
   readonly text: string;
   /** images in the drawing that the file leaves out */
   readonly imagesLeftOut: number;
+  /** characters the page sets that no font has: written as ? (pdfText.ts) */
+  readonly charactersLeftOut: number;
 }
 
 /** An EPS file of the page. */
@@ -76,9 +80,13 @@ export function pageEps(page: DrawnPage, title: string): Eps {
     "/RodeoDict 16 dict def",
     "RodeoDict begin",
     "/re { 4 2 roll moveto 1 index 0 rlineto 0 exch rlineto neg 0 rlineto closepath } bind def",
-    // a copy of a font with the Latin-1 encoding the strings are written in
-    "/latin1 { findfont dup length dict begin { 1 index /FID ne { def } { pop pop } ifelse } forall /Encoding ISOLatin1Encoding def currentdict end definefont pop } bind def",
+    // the encoding the base strings are written in: Latin-1, with cp1252's own characters at 0x80 to 0x9F
+    `/RodeoLatin [${LATIN1_NAMES.map((n) => `/${n}`).join(" ")}] def`,
+    // a copy of a font with that encoding
+    "/latin1 { findfont dup length dict begin { 1 index /FID ne { def } { pop pop } ifelse } forall /Encoding RodeoDict /RodeoLatin get def currentdict end definefont pop } bind def",
     ...Object.entries(FONTS).map(([k, name]) => `/Rodeo${k} /${name} latin1`),
+    // the extra fonts pdfText.ts made: a Latin Extended, Greek or Cyrillic font with its glyph names by code
+    ...extraFontDefs(page.fonts ?? new Map()),
     // Level 3 constant alpha, when the interpreter has it: a test made once, so every paint can use it
     ...(alphaOn ? ["/RodeoL3 /.setfillconstantalpha where { pop /.setstrokeconstantalpha where { pop true } { false } ifelse } { false } ifelse def"] : []),
     "end",
@@ -94,6 +102,14 @@ export function pageEps(page: DrawnPage, title: string): Eps {
   const stack: State[] = [];
   let clipNext: "clip" | "eoclip" | null = null;
   let tm: string | null = null;
+  // a run of fill-mode strings after one Tm shares one gsave: its pieces in different fonts follow on from each other
+  let textOpen = false;
+  // CJK characters left out, which are counted with the page's characters no font has
+  let cidLeft = 0;
+  const closeText = (): void => {
+    if (textOpen) out.push("grestore");
+    textOpen = false;
+  };
   const args: Token[] = [];
   const nums = (): number[] => args.filter((t): t is Extract<Token, { kind: "num" }> => t.kind === "num").map((t) => t.v);
   /** a colour for a paint: as Level 2 mixes it onto white, or, on an interpreter with the Level 3 operator, set raw with its alpha */
@@ -223,6 +239,7 @@ export function pageEps(page: DrawnPage, title: string): Eps {
         tm = null;
         break;
       case "ET":
+        closeText();
         tm = null;
         break;
       case "Tf": {
@@ -238,15 +255,28 @@ export function pageEps(page: DrawnPage, title: string): Eps {
         st.render = a[0] ?? 0;
         break;
       case "Tm":
+        closeText();
         if (a.length === 6) tm = `[${a.map(num).join(" ")}]`;
         break;
       case "Tj": {
         const s = args.find((x) => x.kind === "str");
         if (!s || s.kind !== "str") break;
-        const font = `/Rodeo${FONTS[st.font] ? st.font : "F1"} findfont [${num((st.size * st.hscale) / 100)} 0 0 ${num(st.size)} 0 0] makefont setfont`;
+        // a CID (CJK) font is not written: its characters are left out and counted, as an image is
+        if (page.fonts?.get(st.font)?.kind === "cid") {
+          cidLeft += Math.floor(stringText(s.raw).length / 2);
+          break;
+        }
+        const known = FONTS[st.font] || page.fonts?.has(st.font) ? st.font : "F1";
+        const font = `/Rodeo${known} findfont [${num((st.size * st.hscale) / 100)} 0 0 ${num(st.size)} 0 0] makefont setfont`;
+        if (st.render === 0) {
+          if (!textOpen) out.push(`gsave ${tm ?? "[1 0 0 1 0 0]"} concat 0 0 moveto`);
+          textOpen = true;
+          out.push(`${font} ${fillColour()} ${s.raw} show`);
+          break;
+        }
+        closeText();
         const at = `gsave ${tm ?? "[1 0 0 1 0 0]"} concat 0 0 moveto ${font}`;
-        if (st.render === 0) out.push(`${at} ${fillColour()} ${s.raw} show grestore`);
-        else if (st.render === 1) out.push(`${at} ${s.raw} false charpath ${strokeColour()} stroke grestore`);
+        if (st.render === 1) out.push(`${at} ${s.raw} false charpath ${strokeColour()} stroke grestore`);
         else if (st.render === 2) out.push(`${at} ${s.raw} false charpath gsave ${fillColour()} fill grestore ${strokeColour()} stroke grestore`);
         break;
       }
@@ -266,8 +296,34 @@ export function pageEps(page: DrawnPage, title: string): Eps {
     }
     args.length = 0;
   }
+  closeText();
   out.push("restore", "end", "showpage", "%%Trailer", "%%EOF");
   // the last piece ends with the newline the file ends with
   const parts = joinParts([...out, ""], "\n");
-  return { parts, get text() { return parts.join(""); }, imagesLeftOut: Math.max(0, page.images - written.size) };
+  return {
+    parts,
+    get text() {
+      return parts.join("");
+    },
+    imagesLeftOut: Math.max(0, page.images - written.size),
+    charactersLeftOut: (page.unwritten ?? 0) + cidLeft,
+  };
+}
+
+/**
+ * PostScript that defines each extra font of the page under its resource name (RodeoX1 and so on): a copy of
+ * Helvetica in the face, with the glyph name of each code the font sets. CID fonts (CJK) are not written yet:
+ * their text is left out of the file's fonts (see the Eps type's charactersLeftOut).
+ */
+function extraFontDefs(fonts: ReadonlyMap<string, FontSpec>): string[] {
+  const out: string[] = [];
+  for (const [name, spec] of fonts) {
+    if (spec.kind !== "simple") continue;
+    const base = FONTS[spec.face];
+    const names = Array.from({ length: 256 }, (_, code) => (spec.names[code] ? `/${spec.names[code]}` : "/.notdef"));
+    out.push(
+      `/Rodeo${name} /${base} findfont dup length dict begin { 1 index /FID ne { def } { pop pop } ifelse } forall /Encoding [${names.join(" ")}] def currentdict end definefont pop`,
+    );
+  }
+  return out;
 }

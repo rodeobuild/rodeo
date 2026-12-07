@@ -38,7 +38,7 @@ import type {
 import { childrenByParent, holesOf, isHoleOf } from "../app/holes.ts";
 import { type PdfImage, pdfImage } from "./pdfImage.ts";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "./svg.ts";
-import { helveticaWidth } from "../core/helvetica.ts";
+import { infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
 
 const MM_PER_INCH = 25.4;
 const PT_PER_MM = 72 / MM_PER_INCH;
@@ -177,6 +177,8 @@ interface Page {
   states: Map<string, string>;
   /** image XObjects the content uses, by name */
   images: Set<string>;
+  /** extra fonts (pdfText.ts) the content uses, by resource name */
+  fonts: ReadonlySet<string>;
 }
 
 /** Caches shared by all pages while drawing. */
@@ -200,6 +202,8 @@ interface Ctx {
   pageImages: Set<string>;
   /** false leaves drop shadows out (their see-through copies need transparency) */
   shadows: boolean;
+  /** the text fonts beyond the base faces, and the characters no font has */
+  text: PdfText;
 }
 
 /**
@@ -230,7 +234,13 @@ export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
       `${scaled === 1 ? "1 page is" : `${scaled} pages are`} larger than 200 inches, which PDF ${version} can't hold: ${scaled === 1 ? "it is" : "they are"} scaled to fit, so ${scaled === 1 ? "it prints" : "they print"} smaller`,
     );
   }
-  return writePdf(pages, ctx.images, doc.info.fileName, version);
+  if (ctx.text.unwritten > 0) {
+    const n = ctx.text.unwritten;
+    opts.notes?.push(
+      `${n === 1 ? "1 character is" : `${n} characters are`} in no font Rodeo writes (such as Arabic, Hebrew or emoji), so ${n === 1 ? "it is" : "they are"} written as ?`,
+    );
+  }
+  return writePdf(pages, ctx.images, doc.info.fileName, version, ctx.text.finish());
 }
 
 /** Whether a PDF version has /UserUnit, which PDF 1.6 added. */
@@ -251,6 +261,7 @@ function newCtx(doc: VwxDocument, shadows: boolean): Ctx {
     images: [],
     pageImages: new Set(),
     shadows,
+    text: new PdfText(),
   };
 }
 
@@ -264,6 +275,10 @@ export interface DrawnPage {
   states: ReadonlyMap<string, string>;
   /** images the content draws (with Do) */
   images: number;
+  /** the extra fonts the content sets text in, by resource name (Latin Extended, Greek, Cyrillic, CJK) */
+  fonts?: ReadonlyMap<string, FontSpec>;
+  /** characters the content sets that no font has, written as ? */
+  unwritten?: number;
   /** each image the content draws, by its XObject name (Im1, Im2, …): the picture's own bytes (PNG or JPEG) */
   pictures?: ReadonlyMap<string, Uint8Array>;
 }
@@ -289,7 +304,26 @@ export function layersPage(doc: VwxDocument, layerIds: readonly string[], scale:
   if (!box) return null;
   const ctx = newCtx(doc, false);
   const page = viewPage(doc, { layers: drawn, classes: new Map(), box, scale }, classes, false, ctx);
-  return { width: page.width, height: page.height, content: page.content, states: page.states, images: page.images.size, pictures: picturesOf(ctx, page.images) };
+  return {
+    width: page.width,
+    height: page.height,
+    content: page.content,
+    states: page.states,
+    images: page.images.size,
+    fonts: specsOf(ctx, page.fonts),
+    unwritten: ctx.text.unwritten,
+    pictures: picturesOf(ctx, page.images),
+  };
+}
+
+/** The specs of the extra fonts a page uses, by resource name (what a writer of another format needs to set them). */
+function specsOf(ctx: Ctx, names: ReadonlySet<string>): Map<string, FontSpec> {
+  const out = new Map<string, FontSpec>();
+  for (const name of names) {
+    const spec = ctx.text.spec(name);
+    if (spec) out.set(name, spec);
+  }
+  return out;
 }
 
 /** The pictures behind the image names a page draws: the first bytes written under each name. */
@@ -472,7 +506,8 @@ function layerPage(layer: LayerInfo, items: Item[], box: BBox | null, ctx: Ctx, 
   const { width, height, frame } = layout(box, paperScale(layer), paper);
   ctx.states = new Map();
   ctx.pageImages = new Set();
-  return { width, height, content: drawItems(items, MM_PER_INCH * paperScale(layer), frame, ctx), states: ctx.states, images: ctx.pageImages };
+  ctx.text.begin();
+  return { width, height, content: drawItems(items, MM_PER_INCH * paperScale(layer), frame, ctx), states: ctx.states, images: ctx.pageImages, fonts: ctx.text.used };
 }
 
 /** A sheet layer on its own page (Page Setup): drawn 1:1, its origin at the page's centre, and cropped to the page. */
@@ -483,8 +518,9 @@ function sheetPage(page: PaperMm, items: Item[], ctx: Ctx): Page {
   const crop = clipOps({ x0: -page.width / 2, y0: -page.height / 2, x1: page.width / 2, y1: page.height / 2 }, frame).join("\n");
   ctx.states = new Map();
   ctx.pageImages = new Set();
+  ctx.text.begin();
   const content = `q\n${crop}\n${drawItems(items, MM_PER_INCH, frame, ctx)}\nQ`;
-  return { width, height, content, states: ctx.states, images: ctx.pageImages };
+  return { width, height, content, states: ctx.states, images: ctx.pageImages, fonts: ctx.text.used };
 }
 
 /** A saved view's page: its layers' objects as its classes show them, cropped to its area. */
@@ -507,9 +543,10 @@ function viewPage(doc: VwxDocument, view: PdfView, classes: Map<number, ClassInf
   const { width, height, frame } = layout(box, scale, paper);
   ctx.states = new Map();
   ctx.pageImages = new Set();
+  ctx.text.begin();
   const crop = clipOps(box, frame).join("\n");
   const content = `q\n${crop}\n${drawItems(items, MM_PER_INCH * scale, frame, ctx)}\nQ`;
-  return { width, height, content, states: ctx.states, images: ctx.pageImages };
+  return { width, height, content, states: ctx.states, images: ctx.pageImages, fonts: ctx.text.used };
 }
 
 /** Content operators for `items`, `perInch` world mm to the paper inch. */
@@ -565,7 +602,7 @@ function blankPage(paper?: PaperMm): Page {
   // no drawing to turn for, so a blank page is portrait
   const w = paper ? Math.min(paper.width, paper.height) : A4_MM.w;
   const h = paper ? Math.max(paper.width, paper.height) : A4_MM.h;
-  return { width: mm(w), height: mm(h), content: "", states: new Map(), images: new Set() };
+  return { width: mm(w), height: mm(h), content: "", states: new Map(), images: new Set(), fonts: new Set() };
 }
 
 /** Geometry in world coordinates, or null when the shape draws nothing. */
@@ -700,25 +737,33 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
  * or oblique as the text is, a narrow font (isNarrowFont) set NARROW_SCALE % as wide, and each
  * line underlined (a filled bar, as Helvetica places one) when the text is.
  */
-function textOps(g: Extract<Geom, { kind: "text" }>, f: Frame, ctx: Ctx): string[] {
+function textOps(g: Extract<Geom, { kind: "text" }>, f: Frame, ctx: Ctx, counted = true): string[] {
   const fontPt = Math.max(MIN_FONT_PT, g.size * f.k);
-  const face = g.bold ? (g.italic ? "F4" : "F2") : g.italic ? "F3" : "F1";
+  const face: Face = g.bold ? (g.italic ? "F4" : "F2") : g.italic ? "F3" : "F1";
   const narrow = isNarrowFont(g.fontIndex === undefined ? undefined : ctx.doc.fonts()[g.fontIndex]);
   const wide = narrow ? NARROW_SCALE / 100 : 1;
   const ops = ["BT", `/${face} ${num(fontPt)} Tf`, ...(narrow ? [`${NARROW_SCALE} Tz`] : [])];
+  let current: string = face;
   const rad = (g.angle * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
   const share = g.hAlign === 2 ? 0.5 : g.hAlign === 3 ? 1 : 0;
   const bars: string[] = [];
   for (const line of g.lines) {
+    // each piece is a run of one font (pdfText.ts); a line's width is the sum of its pieces' widths
+    const pieces: Piece[] = ctx.text.pieces(line.text, face, counted);
     // justified lines start back along the baseline by their share of the Helvetica width
-    const w = helveticaWidth(line.text, g.bold) * fontPt * wide;
+    const w = pieces.reduce((sum, p) => sum + p.em, 0) * fontPt * wide;
     const back = share * w;
     const x = line.x * f.k + f.ox - back * cos;
     const y = line.y * f.k + f.oy - back * sin;
     const at = `${num(cos)} ${num(sin)} ${num(-sin)} ${num(cos)} ${num(x)} ${num(y)}`;
-    ops.push(`${at} Tm ${pdfString(line.text)} Tj`);
+    ops.push(`${at} Tm`);
+    for (const p of pieces) {
+      if (p.font !== current) ops.push(`/${p.font} ${num(fontPt)} Tf`);
+      current = p.font;
+      ops.push(`${p.bytes} Tj`);
+    }
     if (g.underline) bars.push("q", `${at} cm`, `0 ${num(-UNDERLINE_AT * fontPt)} ${num(w)} ${num(-UNDERLINE_WEIGHT * fontPt)} re f`, "Q");
   }
   ops.push("ET", ...bars);
@@ -749,7 +794,7 @@ function shadowOps(items: readonly Item[], i: number, perInch: number, f: Frame,
   const texts: string[] = [];
   for (const item of run) {
     const g = item.geom;
-    if (g.kind === "text") texts.push(...textOps(g, f, ctx));
+    if (g.kind === "text") texts.push(...textOps(g, f, ctx, false));
     else if (g.kind === "image") filled.push(...pathOps(boxOutline(g.box), f));
     else if (item.attrs && item.attrs.fillPattern !== 0 && !item.hole && (g.kind === "path" ? g.fills : g.closed)) filled.push(...pathOps(counterClockwise(g), f));
     else if (drawsPen(item.attrs)) outlined.push(...pathOps(g, f));
@@ -934,27 +979,8 @@ function rgbOperands(css: string): string {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255].map((c) => num(c / 255)).join(" ");
 }
 
-/**
- * PDF literal string for WinAnsi text. Latin-1 characters (WinAnsi agrees with Latin-1 on
- * 0xA0-0xFF) become octal escapes, which keeps the file ASCII; any other character becomes "?".
- * Tabs become spaces and other control characters are dropped.
- */
-function pdfString(s: string): string {
-  const out: string[] = ["("];
-  for (const ch of s) {
-    const c = ch.codePointAt(0) ?? 0;
-    if (c === 0x09) out.push(" ");
-    else if (c < 0x20 || c === 0x7f) continue;
-    else if (c < 0x7f) out.push(c === 0x28 || c === 0x29 || c === 0x5c ? `\\${ch}` : ch);
-    else if (c >= 0xa0 && c <= 0xff) out.push(`\\${c.toString(8).padStart(3, "0")}`);
-    else out.push("?");
-  }
-  out.push(")");
-  return out.join("");
-}
-
 /** Assembles the file: header, objects, cross-reference table and trailer. */
-function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, version: PdfVersion): Uint8Array {
+function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, version: PdfVersion, textFonts: TextFonts): Uint8Array {
   const enc = new TextEncoder();
   // Object numbers: 1 catalog, 2 page tree, 3 font, then page and content for each page, then each
   // image and its soft mask, then the bold, oblique and bold oblique fonts, then info.
@@ -967,6 +993,9 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, 
   }
   const faces = ["Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique"];
   const fonts = `/F1 3 0 R ${faces.map((_, i) => `/F${i + 2} ${nextId + i} 0 R`).join(" ")}`;
+  // the extra fonts' objects follow the three bold faces: object k of text.objects is number textBase + k
+  const textBase = nextId + faces.length;
+  const refs = (s: string): string => s.replace(/%%(\d+)%%/g, (_, k: string) => String(textBase + Number(k)));
   const objects: (string | { data: string } | { dict: string; bytes: Uint8Array })[] = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
@@ -977,6 +1006,7 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, 
     const ext = states ? ` /ExtGState << ${states} >>` : "";
     const xobjects = [...page.images].map((name) => `/${name} ${imageIds[Number(name.slice(2)) - 1]} 0 R`).join(" ");
     const xo = xobjects ? ` /XObject << ${xobjects} >>` : "";
+    const extra = [...page.fonts].map((name) => `/${name} ${textBase + (textFonts.roots.get(name) ?? 0)} 0 R`).join(" ");
     // viewers cap pages at 14,400 units. From PDF 1.6 a larger page uses a whole-number user unit; before
     // it, the page is scaled down to exactly 14,400 units on its longer side, and its content with it, so
     // it looks the same but prints smaller
@@ -985,7 +1015,7 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, 
     const userUnit = unit > 1 && hasUserUnit(version) ? ` /UserUnit ${unit}` : "";
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(page.width / unit)} ${num(page.height / unit)}]${userUnit} ` +
-        `/Resources << /Font << ${fonts} >>${ext}${xo} >> /Contents ${5 + 2 * i} 0 R >>`,
+        `/Resources << /Font << ${fonts}${extra ? ` ${extra}` : ""} >>${ext}${xo} >> /Contents ${5 + 2 * i} 0 R >>`,
     );
     objects.push({ data: unit > 1 ? `q\n${+(1 / unit).toFixed(8)} 0 0 ${+(1 / unit).toFixed(8)} 0 0 cm\n${page.content}\nQ` : page.content });
   });
@@ -994,8 +1024,9 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, 
     if (image.smask) objects.push({ dict: image.smask.dict, bytes: image.smask.data });
   });
   for (const face of faces) objects.push(`<< /Type /Font /Subtype /Type1 /BaseFont /${face} /Encoding /WinAnsiEncoding >>`);
+  for (const o of textFonts.objects) objects.push(typeof o === "string" ? refs(o) : o);
   const title = baseOf(fileName);
-  objects.push(`<< /Producer (Rodeo)${title ? ` /Title ${pdfString(title)}` : ""} >>`);
+  objects.push(`<< /Producer (Rodeo)${title ? ` /Title ${infoString(title)}` : ""} >>`);
   const infoId = objects.length;
 
   const chunks: Uint8Array[] = [];
