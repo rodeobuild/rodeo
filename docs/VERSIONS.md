@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 331 versions of 74 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 332 versions of 74 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -21,7 +21,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 6 🟡❔ | 4 🟡❔ |
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 7 🟡❔ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 1 🟡❔ | ⬜ |
-| [Archicad](#archicad-pln-pla-tpl) | 22 | 4 ✅ 9 🟡❔ | ⬜ |
+| [Archicad](#archicad-pln-pla-tpl) | 23 | 4 ✅ 10 🟡❔ | ⬜ |
 | [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
 | [Rhino](#rhino-3dm) | 8 | 5 ✅ 3 🟡❔ | 7 ✅ |
 | [Blender](#blender-blend) | 10 | 9 ✅ 1 🟡❔ | ⬜ |
@@ -211,6 +211,7 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 | Archicad 27 |  | 2023 | ✅ | ⬜ |  |  |
 | Archicad 28 |  | 2024 | ✅ | ⬜ |  | Graphisoft Japan's public 28 sample opens whole: every wall, slab, roof, beam, column, stair, railing and zone |
 | Archicad 29 |  | 2025 | ✅ | ⬜ |  |  |
+| Archicad 30 |  | 2026 | 🟡 | ⬜ |  | Graphisoft's Austrian and German demo projects read whole under Node (the Austrian one: 256 walls, 93 slabs, 58 roofs, 12 meshes, 45 morphs), but their walls hold no cached footprint or box as 29's do, so sections and elevations aren't checked, and the 150 MB Austrian project closed the test browser's page while opening (not yet looked into) |
 
 ### SketchUp (.skp)
 

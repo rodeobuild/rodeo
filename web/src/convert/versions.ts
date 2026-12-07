@@ -167,6 +167,7 @@ const ARCHICAD: readonly VersionRow[] = [
   row("27", "Archicad 27", 2023, undefined, "yes", "no"),
   row("28", "Archicad 28", 2024, undefined, "yes", "no", "Graphisoft Japan's public 28 sample opens whole: every wall, slab, roof, beam, column, stair, railing and zone"),
   row("29", "Archicad 29", 2025, undefined, "yes", "no"),
+  row("30", "Archicad 30", 2026, undefined, "part", "no", "Graphisoft's Austrian and German demo projects read whole under Node (the Austrian one: 256 walls, 93 slabs, 58 roofs, 12 meshes, 45 morphs), but their walls hold no cached footprint or box as 29's do, so sections and elevations aren't checked, and the 150 MB Austrian project closed the test browser's page while opening (not yet looked into)"),
 ];
 
 /** SketchUp from 2021 on: one zip format, whose model revision (in the header and meta/meta.dat) is what a SketchUp checks; SketchUp 2027 opens revisions up to 18 and refuses higher ones (github.com/hew3d/skpwright) */
