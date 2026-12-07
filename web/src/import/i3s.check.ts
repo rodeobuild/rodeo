@@ -1,7 +1,7 @@
 // Checks the I3S (Scene Layer Package) reader under Node. Run from web/:
 //   npx tsx src/import/i3s.check.ts </dev/null
 // The packages are built here in code, as zips with stored and gzipped resources: a local mesh layer (metres), a global
-// mesh layer (WGS 84, offsets in ECEF metres from the node centre), an uncompressed point layer, a LEPCC point layer
+// mesh layer (WGS 84, offsets in degrees and metres from the node centre), an uncompressed point layer, a LEPCC point layer
 // (counted, not read), a Draco-style compressed mesh (counted), and the files that must be refused. With I3S_SAMPLES set
 // to a folder (default: the scratch copy of PDAL's test .slpk), it reads every .slpk there and prints one row per file.
 
@@ -95,17 +95,6 @@ const f64 = (v: number[]): Uint8Array => new Uint8Array(new Float64Array(v).buff
 
 // ---- layers ----
 
-/** the ECEF east, north and up unit vectors at lon and lat (degrees), computed here independently of the reader */
-function enuAt(lonDeg: number, latDeg: number): { e: number[]; n: number[]; u: number[] } {
-  const lon = (lonDeg * Math.PI) / 180;
-  const lat = (latDeg * Math.PI) / 180;
-  return {
-    e: [-Math.sin(lon), Math.cos(lon), 0],
-    n: [-Math.sin(lat) * Math.cos(lon), -Math.sin(lat) * Math.sin(lon), Math.cos(lat)],
-    u: [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)],
-  };
-}
-
 /** a box of east, north and up sizes, as triangles in offsets (east, north, up) */
 function boxTriangles(w: number, d: number, h: number): number[] {
   const c = (x: number, y: number, z: number) => [x * w, y * d, z * h];
@@ -150,19 +139,14 @@ const localPackage = zipOf({
   check(f.frame?.yUp === false && f.frame?.mm === 1000, "local mesh: frame z up, metres");
 }
 
-// 2. a global mesh layer: the root and the leaf share a centre (lon -75.6, lat 40.04, height 0); the leaf's offsets are
-// ECEF metres (east, north, up at that point, here built from them), so a 30 m box comes out standing up in local metres
+// 2. a geographic mesh layer (vertexCRS EPSG 4326): the root and the leaf share a centre (lon -75.6, lat 40.04, height 0);
+// the leaf's offsets are degrees of longitude and latitude (x, y) and metres of height (z), as the real layers store them,
+// so a 4 by 6 m footprint and a 30 m box come out standing up in local east-north-up metres
 const center = [-75.6, 40.04, 0];
-const { e, n, u } = enuAt(center[0], center[1]);
-const box = boxTriangles(4, 6, 30); // (east, north, up) sizes
-const ecefOffsets: number[] = [];
+const box = boxTriangles(4, 6, 30); // (east, north, up) sizes in metres
+const degOffsets: number[] = [];
 for (let i = 0; i < box.length; i += 3) {
-  const [x, y, z] = [box[i], box[i + 1], box[i + 2]];
-  ecefOffsets.push(
-    x * e[0] + y * n[0] + z * u[0],
-    x * e[1] + y * n[1] + z * u[1],
-    x * e[2] + y * n[2] + z * u[2],
-  );
+  degOffsets.push(box[i] / (111320 * Math.cos((center[1] * Math.PI) / 180)), box[i + 1] / 110574, box[i + 2]);
 }
 const globalPackage = zipOf({
   "3dSceneLayer.json": json(layer("IntegratedMesh", 4326, { layer: { geometryDefinitions: meshDefs } })),
@@ -174,7 +158,7 @@ const globalPackage = zipOf({
       ],
     }),
   ),
-  "nodes/1/geometries/0.bin.gz": gz(f32(ecefOffsets)),
+  "nodes/1/geometries/0.bin.gz": gz(f32(degOffsets)),
 });
 {
   const f = readI3s(globalPackage, "global.slpk");
@@ -222,7 +206,7 @@ const lepccPackage = zipOf({
   } catch (e) {
     message = e instanceof Error ? e.message : String(e);
   }
-  check(message.includes("compressed leaf (lepcc-xyz)"), `LEPCC point layer: refused and counted (${message})`);
+  check(message.includes("LEPCC-compressed node"), `LEPCC point layer: refused and counted (${message})`);
 }
 
 // 5. a compressed mesh (its buffer 0 carries compressedAttributes): counted and refused
@@ -238,7 +222,7 @@ const dracoPackage = zipOf({
   } catch (e) {
     message = e instanceof Error ? e.message : String(e);
   }
-  check(message.includes("compressed leaf"), `compressed mesh: counted and refused (${message})`);
+  check(message.includes("Draco-compressed node"), `compressed mesh: counted and refused (${message})`);
 }
 
 // 6. the files that must be refused

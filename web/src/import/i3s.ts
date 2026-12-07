@@ -1,9 +1,12 @@
 // Esri Indexed 3D Scene Layer (I3S) in a Scene Layer Package (.slpk, a zip of the layer's JSON and binary resources).
-// Read: the layer's JSON (3dSceneLayer.json), the node pages (nodepages/N.json), and the geometry of each leaf node
-// (the finest level of detail) when it is uncompressed: a mesh's positions, relative to the node's oriented bounding
-// box centre, as triangles taken three vertices at a time. Global layers (WGS 84, wkid 4326 or 4490) are in ECEF
-// metres from each node's centre (the spec's OBB rule), moved to a local east-north-up frame at the root node's centre.
-// Not read yet, and counted: LEPCC point clouds (encoding lepcc-xyz), Draco-compressed meshes, textures, features.
+// Read: the layer's JSON (3dSceneLayer.json), the nodes (through node pages nodepages/N.json, or through each node's
+// 3dNodeIndexDocument.json as in the 1.6 and 1.7 packages that have no pages), and the geometry of each leaf node (the
+// finest level of detail) when it is uncompressed: a mesh's positions as triangles taken three vertices at a time.
+// Positions are offsets from the node's centre in the vertex CRS: metres for a projected layer (its own CRS); for a
+// geographic layer (vertexCRS EPSG 4326) x and y are degrees of longitude and latitude and z is metres of height, and
+// they are moved to a local east-north-up frame at the root node's centre.
+// Not read yet, and counted: LEPCC point clouds (encoding lepcc-xyz), Draco-compressed meshes. Textures are not applied
+// (counted in the notes); feature colours are not read.
 // Spec: github.com/Esri/i3s-spec (docs/1.10 and docs/2.0: 3DSceneLayer, nodePage, geometryBuffer, obb).
 
 import { gunzip } from "./gzip.ts";
@@ -14,6 +17,11 @@ import { unzip } from "./zip.ts";
 type Json = Record<string, unknown>;
 
 const decoder = new TextDecoder();
+
+/** the Web Mercator spatial references (EPSG 3857 and Esri's older ids for it) */
+const MERCATOR: ReadonlySet<number> = new Set([3857, 102100, 102113, 900913]);
+/** Web Mercator's sphere radius (m) */
+const EARTH_RADIUS = 6378137;
 
 /** a resource's bytes: the file as named, or its .gz (a gzipped resource is inflated; any gzip magic is inflated) */
 function resourceOf(entries: Map<string, () => Uint8Array>, path: string): Uint8Array | null {
@@ -33,8 +41,20 @@ function jsonOf(bytes: Uint8Array): Json {
 /** the byte size of an I3S value type */
 const TYPE_BYTES: Record<string, number> = { Float32: 4, Float64: 8, UInt8: 1, UInt16: 2, UInt32: 4, UInt64: 8, Int16: 2, Int32: 4, Int64: 8 };
 
+/** the EPSG code at the end of a CRS URL ("http://www.opengis.net/def/crs/EPSG/0/4326"), or 0 */
+function wkidOf(crs: unknown): number {
+  const m = /EPSG\/0\/(\d+)$/.exec(String(crs ?? ""));
+  return m ? Number(m[1]) : 0;
+}
+
 function vec(v: unknown): number[] | null {
   return Array.isArray(v) && v.length >= 3 ? [Number(v[0]), Number(v[1]), Number(v[2])] : null;
+}
+
+/** a node's centre: its oriented box's centre (pages) or its bounding sphere's centre (index documents) */
+function centreOf(node: Json): number[] | null {
+  const obb = node.obb as Json | undefined;
+  return vec(obb?.center) ?? vec((node.mbs as unknown[] | undefined)?.slice(0, 3));
 }
 
 function skip(skipped: Record<string, number>, kind: string, n = 1): void {
@@ -43,8 +63,8 @@ function skip(skipped: Record<string, number>, kind: string, n = 1): void {
 
 /**
  * A Scene Layer Package as a MeshFile: each leaf node's uncompressed triangles (a mesh layer) or points (an uncompressed
- * point cloud) come in as parts or tree points, z up, in metres. A global layer (WGS 84) is moved to a local
- * east-north-up frame at the root node's centre; a local layer keeps its own coordinates (the import moves a far
+ * point cloud) come in as parts or tree points, z up, in metres. A geographic layer (WGS 84) is moved to a local
+ * east-north-up frame at the root node's centre; a projected layer keeps its own coordinates (the import moves a far
  * model's middle to the origin, as for the XML readers).
  */
 export function readI3s(bytes: Uint8Array, name: string): MeshFile {
@@ -62,17 +82,30 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
   const perPage = Number(index.nodesPerPage ?? 64);
   const sr = (layer.spatialReference ?? {}) as Json;
   const wkid = Number(sr.latestWkid ?? sr.wkid ?? 0);
-  const global = wkid === 4326 || wkid === 4490;
+  const vertexWkid = wkidOf(store.vertexCRS) || wkid;
+  const geographic = vertexWkid === 4326 || vertexWkid === 4490;
   const layerType = String(layer.layerType ?? "");
   const schema = (store.defaultGeometrySchema ?? {}) as Json;
   const geometryDefinitions = (layer.geometryDefinitions ?? []) as Json[];
+  // the nodes are either in node pages (nodepages/N.json, numbered nodes) or each has its own index document
+  const pagesMode = entries.has("nodepages/0.json") || entries.has("nodepages/0.json.gz");
+  const headerBytes = ((schema.header as Json[] | undefined) ?? []).reduce((n, h) => n + (TYPE_BYTES[String(h.type)] ?? 0), 0);
   const warnings: string[] = [];
   const skipped: Record<string, number> = {};
   // a layer's type says what its geometry is: points, or triangles (IntegratedMesh, 3DObject and their buildings)
   if (layerType !== "PointCloud" && layerType !== "IntegratedMesh" && layerType !== "3DObject") warnings.push(`layer type ${layerType || "unknown"} read as a mesh layer`);
 
   const pageCache = new Map<number, Json[]>();
-  const nodeAt = (i: number): Json | null => {
+  const docCache = new Map<string, Json | null>();
+  const nodeAt = (key: string): Json | null => {
+    if (!pagesMode) {
+      if (!docCache.has(key)) {
+        const b = resourceOf(entries, `nodes/${key}/3dNodeIndexDocument.json`);
+        docCache.set(key, b ? jsonOf(b) : null);
+      }
+      return docCache.get(key) ?? null;
+    }
+    const i = Number(key);
     const page = Math.floor(i / perPage);
     let nodes = pageCache.get(page);
     if (!nodes) {
@@ -82,61 +115,79 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
     }
     return nodes[i % perPage] ?? null;
   };
+  const childKeysOf = (node: Json): string[] => {
+    if (Array.isArray(node.children)) {
+      return (node.children as unknown[]).map((c) => {
+        if (typeof c === "object" && c !== null) {
+          const o = c as Json;
+          return String(o.id ?? String(o.href ?? "").split("/").pop());
+        }
+        return String(c);
+      });
+    }
+    if (node.childCount && pagesMode) return Array.from({ length: Number(node.childCount) }, (_, k) => String(Number(node.firstChild) + k));
+    return [];
+  };
 
-  // the leaves: the finest level of detail (a node with no children), walked from the root (node 0)
-  const leaves: { index: number; node: Json }[] = [];
-  const seen = new Set<number>();
-  const stack: number[] = [0];
+  // the leaves: the finest level of detail (a node with no children), walked from the root
+  const rootKey = pagesMode ? "0" : "root";
+  const leaves: { key: string; node: Json }[] = [];
+  const seen = new Set<string>();
+  const stack: string[] = [rootKey];
   while (stack.length) {
-    const i = stack.pop()!;
-    if (seen.has(i)) continue;
-    seen.add(i);
-    const node = nodeAt(i);
+    const key = stack.pop()!;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const node = nodeAt(key);
     if (!node) continue;
-    const kids: number[] = Array.isArray(node.children)
-      ? (node.children as number[])
-      : node.childCount
-        ? Array.from({ length: Number(node.childCount) }, (_, k) => Number(node.firstChild) + k)
-        : [];
-    if (kids.length === 0) leaves.push({ index: i, node });
+    const kids = childKeysOf(node);
+    if (kids.length === 0) leaves.push({ key, node });
     else stack.push(...kids);
   }
   if (leaves.length === 0) throw new Error(`${name} has no nodes`);
 
-  // a global layer's frame: the root node's centre (ECEF of its lon, lat, height), and east-north-up there
-  const root = nodeAt(0);
-  const rootCentre = root ? vec((root.obb as Json | undefined)?.center) : null;
+  // the root's frame: a geographic layer's root centre (lon, lat degrees and height), and east-north-up there
+  const root = nodeAt(rootKey);
+  const rootCentre = (root && centreOf(root)) ?? centreOf(leaves[0].node);
   let L: Mat | null = null;
-  if (global) {
-    const c = rootCentre ?? vec((leaves[0].node.obb as Json | undefined)?.center);
-    if (c) L = enuMatrix(ecefOf((c[0] * Math.PI) / 180, (c[1] * Math.PI) / 180, c[2]));
-  }
+  if (geographic && rootCentre) L = enuMatrix(ecefOf((rootCentre[0] * Math.PI) / 180, (rootCentre[1] * Math.PI) / 180, rootCentre[2]));
+  // Web Mercator stretches plan sizes by 1 / cos(latitude): a Mercator layer's x and y are scaled about the root's centre
+  // by the cosine at its latitude, so its buildings come in at their true size (heights are metres already)
+  const mercator = !geographic && MERCATOR.has(vertexWkid) && rootCentre !== null;
+  const shrink = mercator ? Math.cos(2 * Math.atan(Math.exp(rootCentre[1] / EARTH_RADIUS)) - Math.PI / 2) : 1;
 
   const parts: MeshPart[] = [];
   const points: { at: number[]; tag?: string }[] = [];
   const pointEncoding = String(schema.encoding ?? "none");
-  for (const { index, node } of leaves) {
-    const centre = vec((node.obb as Json | undefined)?.center);
+  let textured = 0;
+  for (const { key, node } of leaves) {
+    const centre = centreOf(node);
     if (!centre) {
-      skip(skipped, "leaf without a bounding box");
+      skip(skipped, "node without a bounding box");
       continue;
     }
-    // a node's centre in the layer's frame: the ECEF point of a global layer's lon and lat, or the CRS's own coordinates
-    const origin = global ? ecefOf((centre[0] * Math.PI) / 180, (centre[1] * Math.PI) / 180, centre[2]) : centre;
-    const toLocal = (p: number[]): number[] => (L ? applyPoint(L, p[0], p[1], p[2]) : p);
-    const at = (dx: number, dy: number, dz: number): number[] => toLocal([origin[0] + dx, origin[1] + dy, origin[2] + dz]);
+    // a vertex's place: lon, lat, height offsets from a geographic centre (degrees, degrees, metres), or metres in the CRS
+    const at = (dx: number, dy: number, dz: number): number[] => {
+      if (geographic && L) {
+        const lon = (centre[0] + dx) * (Math.PI / 180);
+        const lat = (centre[1] + dy) * (Math.PI / 180);
+        return applyPoint(L, ...(ecefOf(lon, lat, centre[2] + dz) as [number, number, number]));
+      }
+      if (mercator && rootCentre) return [rootCentre[0] + (centre[0] + dx - rootCentre[0]) * shrink, rootCentre[1] + (centre[1] + dy - rootCentre[1]) * shrink, centre[2] + dz];
+      return [centre[0] + dx, centre[1] + dy, centre[2] + dz];
+    };
 
     if (layerType === "PointCloud") {
       if (pointEncoding !== "none" && pointEncoding !== "") {
-        skip(skipped, `compressed leaf (${pointEncoding})`);
+        skip(skipped, `${pointEncoding === "lepcc-xyz" ? "LEPCC" : pointEncoding}-compressed node`);
         continue;
       }
       const position = (schema.vertexAttributes as Json | undefined)?.position as Json | undefined;
       const count = Number((node.vertexCount as number | undefined) ?? 0);
       const bytesOf = Number(TYPE_BYTES[String(position?.valueType ?? "Float64")] ?? 8);
-      const data = resourceOf(entries, `nodes/${node.resourceId ?? index}/geometries/0.bin`);
+      const data = resourceOf(entries, `nodes/${node.resourceId ?? key}/geometries/0.bin`);
       if (!data || count === 0) {
-        skip(skipped, "leaf without geometry");
+        skip(skipped, "node without geometry");
         continue;
       }
       const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -152,25 +203,45 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
       continue;
     }
 
-    // a mesh: the node's geometry, through its layer definition; buffer 0 is the uncompressed one the spec requires
-    const mesh = (node.mesh ?? {}) as Json;
-    const geo = (mesh.geometry ?? {}) as Json;
-    const def = geometryDefinitions[Number(geo.definition ?? 0)] as Json | undefined;
-    const buffer = (def?.geometryBuffers as Json[] | undefined)?.[0];
-    if (!buffer || buffer.compressedAttributes !== undefined) {
-      skip(skipped, "compressed leaf (Draco or other compressed attributes)");
-      continue;
+    // a mesh's geometry: pages name it through the layer's geometry definitions (buffer 0 is the uncompressed one the
+    // spec requires); an index document names it by href, with the layer's default schema and its header
+    let data: Uint8Array | null;
+    let offset: number;
+    let vertexCount: number;
+    if (pagesMode) {
+      const mesh = (node.mesh ?? {}) as Json;
+      const geo = (mesh.geometry ?? {}) as Json;
+      const def = geometryDefinitions[Number(geo.definition ?? 0)] as Json | undefined;
+      const buffer = (def?.geometryBuffers as Json[] | undefined)?.[0];
+      if (!buffer || buffer.compressedAttributes !== undefined) {
+        skip(skipped, "Draco-compressed node");
+        continue;
+      }
+      data = resourceOf(entries, `nodes/${geo.resource ?? key}/geometries/${geo.definition ?? 0}.bin`);
+      offset = Number(buffer.offset ?? 0);
+      // the node's count, or the buffer's own header when the node has none (some 1.8 leaves)
+      const headerCount = data && data.length >= 4 ? new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(0, true) : 0;
+      vertexCount = Number(geo.vertexCount ?? 0) || headerCount;
+      // a Draco-compressed file starts with the "DRAC" magic (a 1.8 file can hold only that, under an uncompressed definition)
+      if (data && data.length >= 4 && String.fromCharCode(...data.subarray(0, 4)) === "DRAC") {
+        skip(skipped, "Draco-compressed node");
+        continue;
+      }
+      if (mesh.material) textured++;
+    } else {
+      const href = String(((node.geometryData as Json[] | undefined)?.[0] as Json | undefined)?.href ?? "./geometries/0");
+      data = resourceOf(entries, `nodes/${key}/${href.replace(/^\.\//, "")}.bin`);
+      offset = headerBytes;
+      vertexCount = data && data.length >= 4 ? new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(0, true) : 0;
+      if ((node.textureData as unknown[] | undefined)?.length) textured++;
     }
-    const data = resourceOf(entries, `nodes/${geo.resource ?? index}/geometries/${geo.definition ?? 0}.bin`);
     if (!data) {
-      skip(skipped, "leaf without geometry");
+      skip(skipped, "node without geometry");
       continue;
     }
-    const vertexCount = Number(geo.vertexCount ?? 0);
-    const offset = Number(buffer.offset ?? 0);
     const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
     if (offset + vertexCount * 12 > data.length || vertexCount < 3) {
-      skip(skipped, "leaf with a short geometry");
+      skip(skipped, "node with a short geometry");
       continue;
     }
     const v: number[] = new Array(vertexCount * 3);
@@ -182,12 +253,14 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
     }
     const faces: number[][] = [];
     for (let t = 0; t + 2 < vertexCount; t += 3) faces.push(v.slice(t * 3, t * 3 + 9));
-    parts.push({ name: `node ${index}`, faces });
+    parts.push({ name: `node ${key}`, faces });
   }
 
   if (Object.keys(skipped).length) warnings.push(`left out: ${Object.entries(skipped).map(([k, n]) => `${n} ${k}`).join(", ")}`);
-  if (global) warnings.push("global layer: moved to a local east-north-up frame at the root node's centre");
-  if (!global && wkid) warnings.push(`local layer (wkid ${wkid}): coordinates are the layer's own, in metres`);
+  if (textured) warnings.push(`textures not applied on ${textured} leaves`);
+  if (geographic && L) warnings.push("geographic layer (WGS 84): offsets in degrees and metres, moved to a local east-north-up frame at the root node's centre");
+  if (mercator) warnings.push(`Web Mercator layer (wkid ${vertexWkid}): sizes across scaled by ${shrink.toFixed(4)} (the cosine of its latitude) to true metres about its centre`);
+  else if (!geographic && wkid) warnings.push(`projected layer (wkid ${wkid}): coordinates are the layer's own, in metres`);
   if (!parts.length && !points.length) throw new Error(`${name}: no geometry could be read (${Object.entries(skipped).map(([k, n]) => `${n} ${k}`).join(", ") || "none"})`);
   const frame = { mm: 1000, yUp: false };
   const common = { skipped, frame, warnings };

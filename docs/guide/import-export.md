@@ -346,7 +346,13 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Import 3D Tiles…** reads OGC 3D Tiles, the city and site models Cesium and other globes stream: a single tile (`.b3dm`, `.i3dm`, `.pnts`, `.cmpt`, or a `.glb` in a 3D Tiles 1.1 tileset), a `tileset.json` with its tiles picked or dropped beside it, or a zip of the tileset's folder (best for a tileset whose tiles sit in folders). Each tile is placed by its tileset's transforms at its finest detail, an earth-centred model is turned to stand up where it is (east, north and up), instanced models come in once per instance, and point clouds come in as 3D loci. A tile also opens with **File › Open** or a drop.
 
-**Limits:** Draco-compressed tiles, batch tables (the buildings' attributes), point colours, implicit tiling and metadata aren't read. A big point cloud is thinned, and the import's notes say by how much. Esri scene layer packages (`.slpk`) aren't read yet.
+**Limits:** Draco-compressed tiles, batch tables (the buildings' attributes), point colours, implicit tiling and metadata aren't read. A big point cloud is thinned, and the import's notes say by how much.
+
+### Esri scene layer packages
+
+**Import Scene Layer Package…** reads Esri I3S scene layer packages (`.slpk`, from ArcGIS Pro and ArcGIS Online): 3D object layers (buildings and other models) and integrated meshes, each node at its finest detail. A layer in a projected coordinate system keeps its coordinates and is moved to the origin, and the message says from where; a layer in latitude and longitude is turned to stand up where it is; a Web Mercator layer is scaled to true metres at its latitude. A `.slpk` also opens with **File › Open** or a drop.
+
+**Limits:** Draco-compressed nodes, textures and feature colours aren't read, and a layer whose nodes are all Draco-compressed is refused. Point cloud layers (LEPCC-compressed) are refused.
 
 ### Alembic
 

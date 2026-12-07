@@ -53,7 +53,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -88,7 +88,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply", "abc", "off", "ac", "x", "ms3d", "vox"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "maya", "jt", "max", "tekla", "u3d", "sh3d", "c4d", "abc", "3dtiles", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "maya", "jt", "max", "tekla", "u3d", "sh3d", "c4d", "abc", "3dtiles", "i3s", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -119,6 +119,7 @@ const FORMAT_NAME: Record<Format, string> = {
   ms3d: "MilkShape 3D",
   vox: "MagicaVoxel",
   "3dtiles": "3D Tiles",
+  i3s: "Scene Layer Package",
   skp: "SketchUp",
   ndw: "Allplan",
   step: "STEP",
@@ -165,6 +166,7 @@ const A_FORMAT: Record<Format, string> = {
   ms3d: "a MilkShape 3D",
   vox: "a MagicaVoxel",
   "3dtiles": "a 3D Tiles",
+  i3s: "a Scene Layer Package",
   skp: "a SketchUp",
   ndw: "an Allplan",
   step: "a STEP",
@@ -210,6 +212,7 @@ const ACCEPT: Record<Format, string> = {
   ms3d: ".ms3d,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga",
   vox: ".vox",
   "3dtiles": ".b3dm,.i3dm,.pnts,.cmpt,.json,.zip,.glb,.bin,.png,.jpg,.jpeg,.webp,.ktx2",
+  i3s: ".slpk",
   skp: ".skp",
   ndw: ".ndw,.cfg",
   step: ".stp,.step,model/step",
@@ -259,6 +262,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["ms3d", /\.ms3d$/i],
   ["vox", /\.vox$/i],
   ["3dtiles", /\.(b3dm|i3dm|pnts|cmpt)$/i],
+  ["i3s", /\.slpk$/i],
   // a lighting fixture's description: its 3D look is read, in the place each part hangs
   ["gdtf", /\.gdtf$/i],
   ["skp", /\.skp$/i],
@@ -636,6 +640,9 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       for (const f of siblings) if (/\.(b3dm|i3dm|pnts|cmpt|glb|gltf|bin|json|png|jpe?g|webp|ktx2)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
       return tiles.readTiles3d(bytes, name, files);
     }
+    // an Esri scene layer package: a projected layer far from 0 is moved to the origin, as a survey is
+    case "i3s":
+      return nearOrigin((await import("../import/i3s.ts")).readI3s(bytes, name));
     case "lwo": {
       // the object's pictures, picked or dropped beside it, found by base name
       const files = new Map<string, Uint8Array>();

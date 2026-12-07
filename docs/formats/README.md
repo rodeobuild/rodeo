@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-75 pages, 4161 parts: 552 ✅, 2557 🟡, 358 🟠, 694 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+75 pages, 4163 parts: 554 ✅, 2557 🟡, 358 🟠, 694 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -139,8 +139,8 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [LAS and LAZ (.las, .laz)](las.md) | 46 | 27 | 13 | 5 | 1 | 59% | 87% | 2026-12-07 | Decode the waveform LAZ items and the LASzip 1.x pointwise files, with a codec that does (laz-rs built to Web… |
 | [E57 (.e57)](e57.md) | 30 | 21 | 4 | 5 | 0 | 70% | 83% | 2026-12-06 | Read `cartesianBounds` and skip scans or packets outside a requested window before decoding (line `cartesianB… |
 | [KML (.kml, .kmz)](kml.md) | 30 | 7 | 16 | 6 | 1 | 23% | 77% | 2026-12-06 | Write `innerBoundaryIs` for faces with holes, instead of splitting them into triangles. Moves the holes line'… |
+| [Esri Indexed 3D Scene Layer (.slpk)](i3s.md) | 29 | 9 | 8 | 3 | 9 | 31% | 59% | 2026-12-07 | Port the LEPCC decoder (Esri's LEPCC, `github.com/Esri/lepcc`, Apache-2.0 per its repository; save the licenc… |
 | [LandXML (.xml)](landxml.md) | 29 | 3 | 21 | 4 | 1 | 10% | 83% | 2026-12-07 | Find a public LandXML file with a grid surface (a Civil 3D, 12d or OpenRoads surface export), then prove the… |
-| [Esri Indexed 3D Scene Layer (.slpk)](i3s.md) | 27 | 7 | 8 | 3 | 9 | 26% | 56% | 2026-12-07 | Port the LEPCC decoder (Esri's LEPCC, `github.com/Esri/lepcc`; check its licence first) so the public 2.0 pac… |
 | [GeoJSON (.geojson, .json)](geojson.md) | 24 | 18 | 6 | 0 | 0 | 75% | 100% | 2026-12-06 | Cut lines and polygons that cross the antimeridian (RFC 7946 section 3.1.9) in the reader, so a world file im… |
 
 ### Parts, plug-ins and scripts

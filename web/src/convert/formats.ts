@@ -39,6 +39,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "tekla", name: "Tekla", long: "Tekla Structures model", readExtensions: ["db1"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "sh3d", name: "Sweet Home 3D", long: "Sweet Home 3D home", readExtensions: ["sh3d"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "3dtiles", name: "3D Tiles", long: "3D Tiles tile", readExtensions: ["b3dm", "i3dm", "pnts", "cmpt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  { id: "i3s", name: "I3S", long: "Esri I3S scene layer package", readExtensions: ["slpk"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "abc", name: "Alembic", long: "Alembic archive", readExtensions: ["abc"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "c4d", name: "Cinema 4D", long: "Cinema 4D scene", readExtensions: ["c4d"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "off", name: "OFF", long: "Object File Format (Geomview, Princeton)", readExtensions: ["off"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },

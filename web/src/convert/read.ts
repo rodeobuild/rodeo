@@ -347,6 +347,8 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return (await import("../import/vox.ts")).readVox(bytes, name);
     case "3dtiles":
       return (await import("../import/tiles3d.ts")).readTiles3d(bytes, name);
+    case "i3s":
+      return nearOrigin((await import("../import/i3s.ts")).readI3s(bytes, name));
     case "gdtf":
       return (await import("../import/gdtf.ts")).parseGdtf(bytes).mesh;
     case "ndw":

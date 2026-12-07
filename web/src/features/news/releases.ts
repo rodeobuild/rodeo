@@ -40,6 +40,7 @@ export const RELEASES: readonly Release[] = [
 - The 3D model inside a PDF, and U3D files, import (File › Import › Import 3D PDF or U3D…) as coloured meshes.
 - Cinema 4D scenes (.c4d) open and import (File › Import › Import Cinema 4D…): polygon objects and the standard primitives, R12 to 2026.
 - 3D Tiles (.b3dm, .i3dm, .pnts, .cmpt, and tilesets) import (File › Import › Import 3D Tiles…), placed by their tileset and stood up where they are on the globe.
+- Esri scene layer packages (.slpk) open and import (File › Import › Import Scene Layer Package…): 3D object layers and integrated meshes from ArcGIS, moved to the origin or stood up where they are.
 - Alembic archives (.abc) open and import (File › Import › Import Alembic…): polygon meshes and subdivision cages at their first frame, placed by their transforms.
 - LightWave objects (.lwo) open and import (File › Import › Import LightWave…) with their layers, surface colours and UV-mapped pictures.
 - AC3D (.ac), DirectX (.x), MilkShape 3D (.ms3d) and OFF (.off) models open and import, with their materials' colours and textures; MagicaVoxel models (.vox) come in as coloured voxel meshes, placed as in their scene.

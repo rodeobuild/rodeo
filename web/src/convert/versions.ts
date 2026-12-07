@@ -308,6 +308,13 @@ export const LEDGER: readonly FormatVersions[] = [
     row("1.0", "3D Tiles 1.0", 2019, "b3dm, i3dm, pnts and cmpt tiles (version 1) under a tileset.json with asset.version 1.0", "part", "no", "Cesium's public sample tilesets: batched models, instanced models (one copy per instance), point clouds and composites, placed by each tile's transform and turned from earth-centred to east-north-up; Draco-compressed glTF, batch tables and point colours are not read"),
     row("1.1", "3D Tiles 1.1", 2022, "glTF (.glb) content under a tileset.json with asset.version 1.1", "part", "no", "Cesium's public 1.1 samples: glTF content and multiple contents read; implicit tiling and metadata are not"),
   ] },
+  { format: "i3s", name: "I3S scene layer package", extensions: ["slpk"], group: "model", versions: [
+    row("1.6", "I3S 1.6", undefined, "store.version 1.6, per-node index documents", "part", "no", "a public integrated mesh (WGS 84) reads as triangles in a local east-north-up frame; textures are not applied"),
+    row("1.7", "I3S 1.7", undefined, "store.version 1.7, node pages and geometryDefinitions", "part", "no", "a public 3D object layer (1,041,800 triangles) reads from its uncompressed buffers; Draco buffers and textures are not read"),
+    row("1.8", "I3S 1.8", undefined, "store.version 1.8", "part", "no", "a public Web Mercator layer reads, scaled to true metres; leaves stored only as Draco are counted and left out"),
+    row("1.9+", "I3S 1.9 and 1.10", undefined, "store.version 1.9 or 1.10", "untested", "no", "no public file read yet"),
+    row("2.0", "I3S 2.0 point cloud", undefined, "layerType PointCloud, lepcc-xyz", "no", "no", "LEPCC-compressed points are not decoded: refused"),
+  ] },
   { format: "abc", name: "Alembic", extensions: ["abc"], group: "model", versions: [
     row("HDF5", "Alembic 1.0 to 1.1 (HDF5)", 2011, "\\x89HDF magic", "no", "no", "refused: re-export with any Alembic 1.5 or later exporter (Ogawa), then import that"),
     row("Ogawa", "Alembic 1.5 on (Ogawa)", 2013, "Ogawa magic", "part", "no", "public test archives: polygon meshes and subdivision cages placed by their transforms, at the first frame; points, curves, cameras, face sets and materials are counted; UVs, normals and colours are not read"),

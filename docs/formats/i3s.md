@@ -1,95 +1,104 @@
 # Esri Indexed 3D Scene Layer (.slpk)
 
-I3S (Indexed 3D Scene Layer) is the OGC Community Standard for scene layers: a tree of nodes, each with its bounding box and its geometry, the finest level of detail at the leaves. A Scene Layer Package (`.slpk`) is a zip of the layer: `3dSceneLayer.json`, the node pages, and each node's resources (geometry buffers, attributes, statistics, textures), with most JSON and binary resources gzipped inside it. The standard is published (github.com/Esri/i3s-spec) by Esri and OGC; the point cloud profile (2.0 and 2.1) and the mesh profiles (1.6 to 1.10) are separate documents.
+I3S (Indexed 3D Scene Layer) is the OGC Community Standard for scene layers: a tree of nodes, each with its bounding box and its geometry, the finest level of detail at the leaves. A Scene Layer Package (`.slpk`) is a zip of the layer: `3dSceneLayer.json`, the node pages or each node's index document, and each node's resources (geometry buffers, attributes, statistics, textures), with most JSON and binary resources gzipped inside it. The standard is published (github.com/Esri/i3s-spec) by Esri and OGC; the point cloud profile (2.0 and 2.1) and the mesh profiles (1.6 to 1.10) are separate documents.
 
 | | |
 |---|---|
 | Kind | geo |
 | Extensions | `.slpk` (a zip). The `.slpk` is read by its `3dSceneLayer.json` (or `3dSceneLayer.json.gz`) |
-| Versions | I3S 1.6 to 1.10 (mesh and building layers) and 2.0 to 2.1 (point cloud layers); the Versions table below. [docs/VERSIONS.md](../VERSIONS.md) has no I3S row yet |
+| Versions | I3S 1.5 to 1.10 (mesh and building layers) and 2.0 to 2.1 (point cloud layers); the Versions table below. [docs/VERSIONS.md](../VERSIONS.md) has the 1.6, 1.7, 1.8, 1.9+ and 2.0 rows |
 | Byte notes | none in FORMAT.md. The standard's documents are the byte source: the docs/1.10 and docs/2.0 folders (3DSceneLayer, nodePage, geometryBuffer, geometryDefinition, obb, defaultGeometrySchema, slpk_hashtable) and the format folder's Indexed 3d Scene Layer Format Specification, all in github.com/Esri/i3s-spec |
-| Rodeo code | read: `web/src/import/i3s.ts` (`readI3s`), on the zip reader `web/src/import/zip.ts` and the gzip reader `web/src/import/gzip.ts`. Shares `ecefOf` and `enuMatrix` with `web/src/import/tiles3d.ts`. Not wired into the menus or pickers yet: it waits until a public mesh scene layer package reads (the one public sample is a LEPCC point cloud) |
-| Checks | `web/src/import/i3s.check.ts`: 14 checks on packages built in code (a local mesh layer in metres, a global mesh layer whose box must stand 30 m up, gzipped resources, an uncompressed point layer, a LEPCC point layer and a compressed mesh that are counted and refused, and two refusals). With `I3S_SAMPLES` set it reads every `.slpk` there |
-| References | the I3S standard (github.com/Esri/i3s-spec, licence CC BY-ND 3.0 for the documents). Open source: PDAL's reader `io/SlpkReader.cpp` and `io/I3SReader.cpp` (BSD, PDAL/PDAL), libslpk (melowntech/libslpk, BSD-2-Clause, reads and writes SLPK), safesoftware/slpkg (BSD-2-Clause, an unpacker), visgl/loaders.gl's tiles-3d I3S writer (licence not checked this session). The LEPCC codec is Esri's own (github.com/Esri/lepcc; licence not checked) |
-| Test files | One public package: PDAL's `test/data/i3s/SMALL_AUTZEN_LAS_All.slpk` (a 2.0 point cloud, 106 points of the Autzen LAS, LEPCC), in `version-samples/i3s` (outside the repo, never committed) with a `SOURCES.tsv` (BSD, PDAL LICENSE.txt). It is not an Esri sample: no Esri sample `.slpk` was found in the i3s-spec repo or the Esri downloads checked. No public mesh layer is in the scratch folder yet |
-| Last swept | 2026-12-07 against `68fd3215` |
+| Rodeo code | read: `web/src/import/i3s.ts` (`readI3s`), on the zip reader `web/src/import/zip.ts` and the gzip reader `web/src/import/gzip.ts`. Shares `ecefOf` and `enuMatrix` with `web/src/import/tiles3d.ts`. Wired as File › Import › Import Scene Layer Package…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`), each through `nearOrigin` so a projected layer far from 0 is moved to the origin and the toast says from where |
+| Checks | `web/src/import/i3s.check.ts`: 14 checks on packages built in code (a projected mesh layer in metres, a geographic mesh layer whose offsets are degrees and metres, gzipped resources, an uncompressed point layer, a LEPCC point layer and a compressed mesh that are counted and refused, and two refusals). All 14 pass. With `I3S_SAMPLES` set it reads every `.slpk` there |
+| References | the I3S standard (github.com/Esri/i3s-spec, licence CC BY-ND 3.0 for the documents). Open source: PDAL's reader `io/SlpkReader.cpp` and `io/I3SReader.cpp` (BSD, PDAL/PDAL), libslpk (melowntech/libslpk, BSD-2-Clause, reads and writes SLPK), safesoftware/slpkg (BSD-2-Clause, an unpacker), visgl/loaders.gl's tiles-3d I3S writer (licence not checked this session). The LEPCC codec is Esri's own (github.com/Esri/lepcc, Apache-2.0 by its repository; not ported yet) |
+| Test files | Four public packages in `version-samples/i3s` (outside the repo, never committed), each with a row in `SOURCES.tsv`: the bridge `arcgis/249a0fdf16a646889bfcaae0dc335cac.dat` (3DObject 1.7, EPSG 3301), the integrated mesh `arcgis/6119a7e359a24aa5abae5b4dea30f102.dat` (IntegratedMesh 1.6, EPSG 4326), the building `arcgis/18c01c6409f5478b9570a55fcd71cfd5.dat` (3DObject 1.8, Web Mercator 3857), and PDAL's `SMALL_AUTZEN_LAS_All.slpk` (a 2.0 point cloud, LEPCC, BSD). The ArcGIS items are public and were checked by item info (owner, access, licenseInfo) |
+| Last swept | 2026-12-07 against `7660e14b` |
 
 ## Versions
 
-The layer names its profile and version in `3dSceneLayer.json` (`store.profile`, `store.version`) and its kind in `layerType`. The reader reads `layerType`, the spatial reference and the store's index and geometry schema, and warns on a layer type other than `PointCloud`, `IntegratedMesh` or `3DObject`.
+The layer names its profile and version in `3dSceneLayer.json` (`store.profile`, `store.version`) and its kind in `layerType`. The reader reads `layerType`, the spatial reference and vertex CRS, and the store's index and geometry schema, and warns on a layer type other than `PointCloud`, `IntegratedMesh` or `3DObject`. Mesh layers are told apart by their geometry: the `geometryDefinitions` of 1.7 and later, or the layer's `defaultGeometrySchema` where a package has none (the 1.6 integrated mesh).
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| I3S 1.6 to 1.10 (mesh) | `layerType` `IntegratedMesh` or `3DObject`; `store.version` 1.6 to 1.10; geometry through `geometryDefinitions` and `geometryBuffers` (buffer 0 uncompressed, the rest Draco) | the mesh profile: geometry buffers in a fixed attribute order, Draco as a second buffer, the node page's `mesh` block with `geometry.resource` and `vertexCount` | 🟡 the uncompressed buffer 0 read (positions, triangles of three vertices); no public mesh package checked (⬜) |
+| I3S 1.5 | `store.version` 1.5, `3DObject` | not checked (no 1.5 file read this session) | ⬜ |
+| I3S 1.6 (mesh) | `store.version` 1.6, `IntegratedMesh`, `store.vertexCRS` EPSG 4326; nodes as `nodes/<id>/3dNodeIndexDocument.json.gz` with no node pages; geometry through `geometryData` href and the default schema (no `geometryDefinitions`) | per-node index documents with `mbs` (lon, lat, height, radius) and no `obb`; the geometry header is `vertexCount` and `featureCount` | 🟡 read on the public integrated mesh (64 leaves, triangles, textures not applied) |
+| I3S 1.7 (mesh) | `store.version` 1.7, `3DObject`, `store.profile` meshpyramids, `nodes/root/3dNodeIndexDocument.json.gz` beside `nodepages/N.json.gz`; `geometryDefinitions` with buffer 0 uncompressed and buffer 1 Draco | the node pages are kept; the uncompressed buffer 0 carries positions, normals, uv and colour per vertex in a fixed order | 🟡 read on the public bridge (36 leaves in the pages, 115 read, 1,041,800 triangles) |
+| I3S 1.8 (mesh) | `store.version` 1.8, `3DObject`, Web Mercator 3857; some definitions hold only a Draco file (its first four bytes are `DRAC`) | a definition can have a Draco file alone; the buffer's own header gives the vertex count when a node has none | 🟡 read on the public building (1 of 4 leaves is uncompressed; 3 Draco leaves counted and refused) |
+| I3S 1.9 and 1.10 (mesh) | `store.version` 1.9 or 1.10 | not checked (no file) | ⬜ |
 | I3S 2.0 (point cloud) | `layerType` `PointCloud`; `store.profile` `PointCloud`; `store.version` 2.0; `defaultGeometrySchema.encoding` `lepcc-xyz` | the point cloud scene layer profile: positions only, LEPCC-compressed (`geometries/0.bin.pccxyz`), attributes as separate LEPCC or gzipped buffers | 🟠 the public 2.0 package is read as far as its node pages; its LEPCC geometry is counted and refused (⬜ the codec) |
 | I3S 2.1 (point cloud) | `store.version` 2.1 | the same point cloud profile as 2.0, with a later revision of the point cloud profile (docs/2.1 in github.com/Esri/i3s-spec, read only for its file list) | ⬜ not checked: no 2.1 file |
 
 ## Ledger
 
-The parts follow the standard's file layout: the zip, the layer document, the node pages, the geometry buffers and the attribute and statistics resources. Code: `web/src/import/i3s.ts` (`readI3s`).
+The parts follow the standard's file layout: the zip, the layer document, the node pages or index documents, the geometry buffers and the attribute and statistics resources. Code: `web/src/import/i3s.ts` (`readI3s`).
 
 ### Package
 
-- [x] ✅ **The zip container (stored and deflated entries)** — all — Rodeo: reads — `unzip` in `web/src/import/zip.ts`, the same reader the Excel and shapefile importers use; read on the public package, which lists 22 entries
-- [x] ✅ **Gzipped resources (`.gz`, and a file read by its gzip magic)** — all — Rodeo: reads — `3dSceneLayer.json.gz` and `nodepages/0.json.gz` in the public package are inflated (`resourceOf`); a `.gz` is looked for when the name without it is missing
+- [x] ✅ **The zip container (stored and deflated entries)** — all — Rodeo: reads — `unzip` in `web/src/import/zip.ts`, the same reader the Excel and shapefile importers use; read on all four public packages
+- [x] ✅ **Gzipped resources (`.gz`, and a file read by its gzip magic)** — all — Rodeo: reads — `3dSceneLayer.json.gz`, `nodepages/N.json.gz`, the per-node `3dNodeIndexDocument.json.gz` and the geometry buffers are inflated (`resourceOf`); a `.gz` is looked for when the name without it is missing
 - [ ] ⬜ **`metadata.json` and `@specialIndexFileHASH128@`** — all — Rodeo: — — not read: the package's node count and its hash index are not needed to walk the tree
-- [ ] ⬜ **Texture and material resources (`textures/`, `materials`, `.jpg`, `.png`, `.dds`)** — all — Rodeo: — — not read
-- [ ] ⬜ **`statistics/` and `attributes/` resources** — all — Rodeo: — — not read; the public package carries a statistics file for each attribute key (1, 2, 8, 16, 32, 128, 256, 512, 1024)
+- [ ] ⬜ **Texture and material resources (`textures/`, `materials`, `.jpg`, `.png`, `.dds`)** — all — Rodeo: — — not read. The integrated mesh and the bridge reference textures on every leaf; the leaves are read without them (the warning says how many)
+- [ ] ⬜ **`statistics/` and `attributes/` resources** — all — Rodeo: — — not read; the bridge carries an attribute resource on each node (`attributes/f_<k>/0.bin.gz`) that is not used
 
 ### Layer document
 
 Code: `web/src/import/i3s.ts` (`readI3s`, the `layer` fields)
 
 - [x] ✅ **`layerType`** — all — Rodeo: reads — `PointCloud` reads the point path; `IntegratedMesh` and `3DObject` read the mesh path; anything else is read as a mesh with a warning
-- [x] ✅ **`spatialReference.wkid` and `latestWkid` (global 4326 or 4490, else local)** — all — Rodeo: reads — read on the public package (4326, global) and the synthetic packages (local 32618, global 4326)
-- [ ] 🟡 **`store.index.nodesPerPage`** — all — Rodeo: reads — node i is entry `i % nodesPerPage` of page `floor(i / nodesPerPage)`; the public package's 64 is read; a second page is not read by any file checked
-- [ ] 🟡 **`geometryDefinitions[].geometryBuffers[0]` (uncompressed buffer, `offset`, `position` as Float32 x3)** — 1.6 to 1.10 — Rodeo: reads — on synthetic packages only; `compressedAttributes` on buffer 0 is counted as a compressed leaf
-- [ ] 🟠 **`geometryDefinitions[].topology` and `geometryBuffers[1]` (Draco)** — 1.6 to 1.10 — Rodeo: — — the triangle topology is assumed (three vertices a triangle); buffer 1 is not read
+- [x] ✅ **`spatialReference.wkid` and `latestWkid`, with `store.vertexCRS` (the vertex CRS: EPSG 4326 for a geographic layer)** — all — Rodeo: reads — 3301 (bridge), 3857 (building), 4326 (integrated mesh) all read; a geographic vertex CRS switches the offsets to degrees and metres (see Coordinates)
+- [ ] 🟡 **`store.index.nodesPerPage`** — all — Rodeo: reads — node i is entry `i % nodesPerPage` of page `floor(i / nodesPerPage)`; the bridge's 64 per page is read. The layers with per-node index documents have no pages and are walked from `nodes/root`
+- [ ] 🟡 **`geometryDefinitions[].geometryBuffers[0]` (uncompressed buffer, `offset`, `position` as Float32 x3)** — 1.7 to 1.10 — Rodeo: reads — on the bridge and the building; `compressedAttributes` on buffer 0 is counted as a `Draco-compressed node`
+- [ ] 🟡 **`store.defaultGeometrySchema` (mesh: `header`, `ordering`, `vertexAttributes`)** — 1.6 to 1.10 — Rodeo: reads — the header's size is the offset of the position block (8 bytes: vertex and feature counts); the integrated mesh has no `geometryDefinitions` and reads through it. `ordering` position first is assumed for `PerAttributeArray`, and the position block is at the header's end on every mesh read
+- [ ] 🟠 **`geometryDefinitions[].topology` and `geometryBuffers[1]` (Draco)** — 1.7 to 1.10 — Rodeo: — — the triangle topology is assumed (three vertices a triangle); buffer 1 is not read
 - [ ] 🟡 **`store.defaultGeometrySchema` (points: `encoding`, `vertexAttributes.position`)** — 2.0 — Rodeo: reads — `encoding` `none` reads Float64 positions (synthetic); `lepcc-xyz` is counted and refused. The public package's schema read: `lepcc-xyz`, position Float64 x3, topology `PerAttributeArray`
 - [ ] ⬜ **`store.index.boundingVolumeType` (obb or mbs), `lodSelectionMetricType`, `attributeStorageInfo`, `fields`, `capabilities`** — all — Rodeo: — — not used
 
-### Node pages and the tree
+### Node pages, index documents and the tree
 
-Code: `web/src/import/i3s.ts` (`nodeAt`, the leaf walk)
+Code: `web/src/import/i3s.ts` (`nodeAt`, `childKeysOf`, the leaf walk)
 
-- [x] ✅ **Node page entries (`nodes` in `nodepages/N.json`)** — all — Rodeo: reads — the public package's page 0 (one node, `resourceId`, `obb`, `vertexCount`) is read
-- [x] ✅ **Children: `children` lists and `firstChild` with `childCount`** — all — Rodeo: reads — the walk from node 0 takes the children of every node; a node with none is a leaf, the finest level
-- [ ] 🟡 **`obb.center` (lon, lat in degrees and height for a global layer; CRS coordinates for a local layer)** — all — Rodeo: reads — the node's origin; on the public package (one node at lon -123.069, lat 44.056) the centre is read, the geometry is not
+- [x] ✅ **Node page entries (`nodes` in `nodepages/N.json`)** — 1.7 to 1.10 — Rodeo: reads — the bridge's pages (one page of 64 nodes; 36 leaves read on page 0) are walked
+- [x] ✅ **Per-node index documents (`nodes/<id>/3dNodeIndexDocument.json.gz`, `children` as `{id, href}`, `geometryData` href)** — 1.6 — Rodeo: reads — the integrated mesh has no pages: the walk starts at `nodes/root` and follows each child's id (64 leaves read)
+- [x] ✅ **Children: `children` lists and `firstChild` with `childCount`** — all — Rodeo: reads — the walk from the root takes the children of every node; a node with none is a leaf, the finest level
+- [ ] 🟡 **`obb.center` or `mbs` (the node's centre: lon, lat and height for a geographic layer; CRS coordinates for a projected one)** — all — Rodeo: reads — the `obb` centre is used where present, else the first three values of `mbs`; the bridge uses `obb`, the integrated mesh uses `mbs`
 - [ ] 🟠 **`obb.halfSize` and `obb.quaternion`** — all — Rodeo: — — located only; not used (the offsets are not rotated, see Open questions)
-- [ ] ⬜ **`mbs` (minimum bounding sphere) and the `lodThreshold` of each node** — all — Rodeo: — — not used
-- [ ] 🟡 **`mesh.geometry` (`definition`, `resource`, `vertexCount`, `featureCount`)** — 1.6 to 1.10 — Rodeo: reads — `vertexCount` and the resource path; `featureCount` and `mesh.material`, `mesh.attribute` are not used
-- [ ] ⬜ **`sharedResource`, `featureData`, `textureData`, `attributeData` resource references** — all — Rodeo: — — not read
+- [ ] ⬜ **`mbs` radius and the `lodThreshold` or `lodSelection` of each node** — all — Rodeo: — — not used; every leaf is read whatever its level
+- [ ] 🟡 **`mesh.geometry` (`definition`, `resource`, `vertexCount`, `featureCount`)** — 1.7 to 1.10 — Rodeo: reads — the resource path and `definition`; `vertexCount` comes from the node, or from the buffer's header when the node has none (the building's 1.8 leaves). `featureCount` and `mesh.material`, `mesh.attribute` are not used
+- [ ] ⬜ **`sharedResource`, `featureData`, `textureData`, `attributeData` resource references** — all — Rodeo: — — not read (the textures are counted, not applied)
 
 ### Geometry
 
 Code: `web/src/import/i3s.ts` (the point and mesh leaves)
 
-- [ ] 🟡 **Mesh geometry buffer 0: positions (Float32 x3) relative to the node's OBB centre** — 1.6 to 1.10 — Rodeo: reads — `nodes/<resource>/geometries/<definition>.bin` (or `.bin.gz`), triangles of three consecutive vertices; positions are the centre plus the offset (metres in a local layer, ECEF metres in a global one, see Open questions)
-- [ ] 🟠 **Mesh normal, uv0, uv1, color, uvRegion, featureId and faceRange** — 1.6 to 1.10 — Rodeo: — — the buffer's fixed order puts them after the positions; they are not read yet, so textures and features are not carried
-- [ ] ⬜ **Draco-compressed mesh (`compressedAttributes` in a buffer)** — 1.7 to 1.10 — Rodeo: — — counted as `compressed leaf (Draco or other compressed attributes)` and refused. No decoder is added
-- [ ] ⬜ **LEPCC point geometry (`encoding` `lepcc-xyz`, `geometries/0.bin.pccxyz`)** — 2.0 — Rodeo: — — counted as `compressed leaf (lepcc-xyz)` and refused. The public PDAL package is refused with that reason, so no point cloud is read from it yet. The codec (Esri's LEPCC, with its quantization and bit stuffing) is the way to read it
+- [x] ✅ **Mesh geometry, uncompressed: positions (Float32 x3) as triangles of three consecutive vertices** — 1.6 to 1.10 — Rodeo: reads — read on the bridge (115 leaves, 1,041,800 triangles), the integrated mesh (64 leaves, 679,345 triangles) and the building (1 leaf, 76 triangles). Every leaf read has its positions in the position block at the header's end. Ticked for what is read; normals, uvs and colours are the 🟠 line below
+- [ ] 🟠 **Mesh normal, uv0, uv1, color, uvRegion, featureId and faceRange** — 1.6 to 1.10 — Rodeo: — — the buffer's fixed order puts them after the positions (the building's buffer has normal Float32 x3, uv0 Float32 x2, colour UInt8 x4 per vertex); they are not read yet, so textures and feature colours are not carried
+- [ ] ⬜ **Draco-compressed mesh (`compressedAttributes` in a buffer, or a file that starts `DRAC`)** — 1.7 to 1.10 — Rodeo: — — counted as `Draco-compressed node` and left out (refused when no other node reads). No decoder is added. Seen on the building: 3 of its 4 leaves hold only a Draco file, and the bridge's buffer 1 is Draco on every leaf
+- [ ] ⬜ **LEPCC point geometry (`encoding` `lepcc-xyz`, `geometries/0.bin.pccxyz`)** — 2.0 — Rodeo: — — counted as `LEPCC-compressed node` and refused. The public PDAL package is refused with that reason, so no point cloud is read from it yet. The codec (Esri's LEPCC, with its quantization and bit stuffing) is the way to read it. Not ported this round
 - [ ] 🟡 **Uncompressed point geometry (`encoding` `none`, Float64 x3 per point)** — 2.0 (not in the 2.0 profile, which requires `lepcc-xyz`) — Rodeo: reads — read as tree points on a built package; no public file uses it
 - [ ] ⬜ **Point attributes: ELEVATION (embedded), INTENSITY (`lepcc-intensity`), CLASS_CODE, FLAGS, RETURNS (`attributes/<key>.bin.gz`)** — 2.0 — Rodeo: — — not read
 
 ### Coordinates
 
-Code: `web/src/import/i3s.ts` (`readI3s`: `L`, `origin`, `at`)
+Code: `web/src/import/i3s.ts` (`readI3s`: `L`, `centreOf`, `at`)
 
-- [x] ✅ **Global layer (wkid 4326 or 4490): the centre is lon, lat, height; the frame is east-north-up at the root node's centre** — all — Rodeo: reads — the centre's ECEF point and the ECEF offsets give local metres, z up; a built box stands 30 m up. The frame is the root node's centre, as `frame` in the warnings says. Not checked against a real global mesh
-- [ ] 🟡 **Local layer: the centre and the offsets are in the layer's CRS, in metres** — all — Rodeo: reads — the coordinates are returned as they are (the import moves a far model to the origin, as it does for the XML readers, through `nearOrigin`); the CRS's units are taken as metres
+- [x] ✅ **Geographic layer (vertexCRS EPSG 4326): x and y are degrees of longitude and latitude, z is metres of height, from the node's centre; the frame is east-north-up at the root node's centre** — 1.6 — Rodeo: reads — read on the integrated mesh. Proof: its local footprint is 75.6 m by 70.5 m, against 76 m by 71 m from `store.extent` (degrees, converted at its latitude); a degree offset would have come out at 0.0004 m. Its vertical range is -5.5 to 6.3 m, in metres
+- [ ] 🟡 **Projected layer: the centre and the offsets are in the layer's CRS, in its units** — all — Rodeo: reads — the bridge (EPSG 3301, metres) reads to its `store.extent` (383515.42..738915.49 by 6381807.09..6605707.24, within 0.0002 m); the building (Web Mercator 3857) is scaled across by the cosine of the root centre's latitude (0.9239) about that centre, so it reads 171 m by 259 m in true metres (see Coordinates)
 
 ## Open questions
 
-- **Are global-layer offsets ECEF metres or degrees?** The brief said degrees for x and y. The standard's docs/1.10/obb.cmn.md says the OBB is built in ECEF, the centre is lon, lat in degrees and height in metres, and the half size is in metres. So the reader treats the offsets as ECEF metres from the node's centre, not as degrees. A real global mesh or point layer would settle it; the public PDAL package cannot (its geometry is LEPCC).
-- **Does the quaternion rotate the vertex offsets?** The standard says the OBB's orientation is the quaternion, and positions are "relative to the OBB centre". The reader does not rotate the offsets. A mesh whose offsets are in the OBB frame would come out turned.
-- **Are local layer offsets in metres?** Assumed (the CRS units). A layer in feet would come out wrong; no public example seen.
-- **Geometry file names.** The reader looks for `geometries/<definition>.bin` (or `.bin.gz`) in mesh layers and `geometries/0.bin` in point layers. The public point package is `geometries/0.bin.pccxyz`, which the 2.0 profile gives by encoding; mesh files in 1.6 to 1.10 are assumed to be `.bin`.
-- **Which I3S profile a Building layer is.** Building layers (1.7 and later) are `3DObject` layers with features; read as meshes, their features are dropped.
+- **Offsets: degrees or ECEF metres?** Resolved for the geographic layers checked: the vertex CRS is 4326, so x and y are degrees and z is metres from the node's centre (the integrated mesh's footprint matches its extent). The standard's obb note (docs/1.10/obb.cmn.md) talks of ECEF for global layers; no file read yet uses an ECEF centre, so an ECEF-metre layer is not read. The synthetic test in `i3s.check.ts` uses the degree convention.
+- **Does the quaternion rotate the vertex offsets?** The standard says the OBB's orientation is the quaternion, and positions are "relative to the OBB centre". The reader does not rotate the offsets. The bridge's leaves are turned about z (yaw), so their z is unaffected either way.
+- **Do the boxes bound the leaves?** Not on the bridge. For the 18 leaves that are only yawed, the leaf's z span differs from its box's `2 × halfSize z` by a median of 8.9 m, and 11 of the 18 span more than their box. So a box is not a tight vertical measure there, or the box and the positions use different frames. The building's leaf matches exactly (z span 21.39 m against 2 × 10.70 m half size; box and positions agree). Until a second exact case is seen, the bridge's stand-up is shown by its extent and not by its boxes.
+- **Bridge heights.** The bridge's z runs from -1.1 m to 181.9 m in EVRF 2007 heights (`heightModelInfo`, `vertCRS` EVRF_2007). The range is kept as stored; it is not checked against terrain.
+- **Web Mercator units.** The 3857 building's coordinates are Web Mercator metres, which stretch by 1 / cos(latitude) (about 1.08 at its latitude of about 22.5 degrees). The reader scales x and y about the root centre by the cosine there (one factor for the whole layer), so the building reads 171 m by 259 m. A layer spanning many degrees of latitude would need the factor per vertex; no such public layer is at hand.
+- **Are local layer offsets in metres?** Assumed (the CRS units), and right for the EPSG 3301 bridge (metres). A layer in feet would come out wrong; no such file seen.
+- **Geometry file names.** The reader looks for `geometries/<definition>.bin` (or `.bin.gz`) in pages mode, and `nodes/<id>/geometries/0.bin` (href from `geometryData`) in index-document mode. A file that starts `DRAC` is Draco and is refused.
+- **Which I3S profile a Building layer is.** Building layers (1.7 and later) are `3DObject` layers with features; read as meshes, their features are dropped. The building read here is one of these.
 
 ## Next
 
-1. Port the LEPCC decoder (Esri's LEPCC, `github.com/Esri/lepcc`; check its licence first) so the public 2.0 package and every point layer's `lepcc-xyz` geometry is read (moves the LEPCC and the attribute lines).
-2. Find a public I3S 1.6 to 1.10 mesh package (Esri's sample downloads, or a file from a public project, with its licence checked) and check the mesh path, the offset rules and the global frame on it (moves the mesh and global lines to ✅).
-3. Read the buffer's normal and uv0 fields and the texture resources, so textured meshes come in (moves the 🟠 buffer line).
-4. Read the Draco mesh buffer once a Draco decoder is decided (the Draco lines).
+1. Port the LEPCC decoder (Esri's LEPCC, `github.com/Esri/lepcc`, Apache-2.0 per its repository; save the licence to web/public/licences/lepcc.txt first) so the public 2.0 package and every `lepcc-xyz` geometry is read (moves the LEPCC and the 2.0 lines). Not started.
+2. Read the buffer's normal, uv0 and colour fields and the texture resources, so textured meshes and feature colours come in (moves the 🟠 buffer line).
+3. Find a second exact stand-up case (a building leaf whose z span matches its box) on the bridge or another 1.7 package, to settle the box-versus-positions question.
+4. Read the Draco mesh buffer once a Draco decoder is decided (the Draco lines); three of the building's four leaves wait on it.
 5. Read the point attributes (INTENSITY, CLASS_CODE, ELEVATION) into the cloud's Object Info, once a point object shows them.

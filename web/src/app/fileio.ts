@@ -74,6 +74,7 @@ const MODEL_TYPES: FilePickerType[] = [
   { description: "DirectX mesh", accept: { "application/octet-stream": [".x"] } },
   { description: "MilkShape 3D model", accept: { "application/octet-stream": [".ms3d"] } },
   { description: "MagicaVoxel model", accept: { "application/octet-stream": [".vox"] } },
+  { description: "Esri scene layer package", accept: { "application/octet-stream": [".slpk"] } },
   { description: "3D Tiles tile", accept: { "application/octet-stream": [".b3dm", ".i3dm", ".pnts", ".cmpt"] } },
   { description: "IFC model", accept: { "application/octet-stream": [".ifc", ".ifczip", ".ifcxml"] } },
   { description: "STEP or IGES model", accept: { "model/step": [".stp", ".step", ".stpz"], "model/iges": [".igs", ".iges"] } },

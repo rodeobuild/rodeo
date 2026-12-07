@@ -649,6 +649,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import MilkShape 3D…", enabled: hasLayer, run: () => actions.importMesh("ms3d") },
             { label: "Import MagicaVoxel…", enabled: hasLayer, run: () => actions.importMesh("vox") },
             { label: "Import 3D Tiles…", enabled: hasLayer, run: () => actions.importMesh("3dtiles") },
+            { label: "Import Scene Layer Package…", enabled: hasLayer, run: () => actions.importMesh("i3s") },
             { label: "Import GDTF…", enabled: hasLayer, run: () => actions.importMesh("gdtf") },
             { label: "Import SketchUp…", enabled: hasLayer, run: () => actions.importMesh("skp") },
             { label: "Import Allplan…", enabled: hasLayer, run: () => actions.importMesh("ndw") },

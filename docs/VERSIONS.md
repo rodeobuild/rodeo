@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 302 versions of 69 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 307 versions of 70 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -38,6 +38,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Chief Architect](#chief-architect-plan) | 1 | ⬜ | ⬜ |
 | [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | 1 🟡❔ | ⬜ |
 | [3D Tiles](#3d-tiles-b3dm-i3dm-pnts-cmpt) | 2 | 2 🟡❔ | ⬜ |
+| [I3S scene layer package](#i3s-scene-layer-package-slpk) | 5 | 4 🟡❔ | ⬜ |
 | [Alembic](#alembic-abc) | 2 | 1 🟡❔ | ⬜ |
 | [OFF](#off-off) | 2 | 1 ✅ | ⬜ |
 | [AC3D](#ac3d-ac-acc) | 2 | 1 ✅ | ⬜ |
@@ -569,6 +570,16 @@ Meshes and scenes.
 |---|---|---|:-:|:-:|---|---|
 | 3D Tiles 1.0 | b3dm, i3dm, pnts and cmpt tiles (version 1) under a tileset.json with asset.version 1.0 | 2019 | 🟡 | ⬜ |  | Cesium's public sample tilesets: batched models, instanced models (one copy per instance), point clouds and composites, placed by each tile's transform and turned from earth-centred to east-north-up; Draco-compressed glTF, batch tables and point colours are not read |
 | 3D Tiles 1.1 | glTF (.glb) content under a tileset.json with asset.version 1.1 | 2022 | 🟡 | ⬜ |  | Cesium's public 1.1 samples: glTF content and multiple contents read; implicit tiling and metadata are not |
+
+### I3S scene layer package (.slpk)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| I3S 1.6 | store.version 1.6, per-node index documents |  | 🟡 | ⬜ |  | a public integrated mesh (WGS 84) reads as triangles in a local east-north-up frame; textures are not applied |
+| I3S 1.7 | store.version 1.7, node pages and geometryDefinitions |  | 🟡 | ⬜ |  | a public 3D object layer (1,041,800 triangles) reads from its uncompressed buffers; Draco buffers and textures are not read |
+| I3S 1.8 | store.version 1.8 |  | 🟡 | ⬜ |  | a public Web Mercator layer reads, scaled to true metres; leaves stored only as Draco are counted and left out |
+| I3S 1.9 and 1.10 | store.version 1.9 or 1.10 |  | ❔ | ⬜ |  | no public file read yet |
+| I3S 2.0 point cloud | layerType PointCloud, lepcc-xyz |  | ⬜ | ⬜ |  | LEPCC-compressed points are not decoded: refused |
 
 ### Alembic (.abc)
 
