@@ -26,6 +26,7 @@ import { collectionCharacters, embeddedCMap, predefinedCMap, rawOf, type CMap } 
 import { iccColor, iccCmykColor, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
 import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } from "./pdfCrypt.ts";
 import { axialStrip, bandCount, boxOfPoints, boxesMeet, clipToConvex, discPolygon, mapPoints, STRIP_REACH, totalVariation } from "./pdfShading.ts";
+import { meshPatches, meshTriangles, readMeshPatches, readMeshTriangles, type MeshLayout, type MeshPiece, type RgbOf } from "./pdfMesh.ts";
 
 /** 0 to 1 each */
 export interface PdfColor {
@@ -1667,11 +1668,44 @@ function runPs(prog: PsTok[], inputs: readonly number[], outs: number): number[]
   return result.every((v): v is number => v !== null) ? result : null;
 }
 
+/** The decoded streams a function reads (a sampled function's samples, a calculator's program), by stream. */
+type FunctionStreams = Map<Stream, Uint8Array>;
+
 /**
- * A function's value at `x` (one value per input): types 0 (sampled, one or two inputs), 2
- * (exponential) and 3 (stitching). Null for any other type (PostScript calculator) or a damaged one.
+ * Decodes, into `into`, the streams a function reads: its own, and those of each function a stitching function
+ * names. A stream that won't decode is left out, so its function reads as null. Filled ahead of time, so that
+ * evaluating the function afterwards is synchronous (see evalFunctionSync).
  */
-async function evalFunction(r: Reader, o: Obj, x: readonly number[], depth = 0): Promise<number[] | null> {
+async function decodeFunctionStreams(r: Reader, o: Obj, into: FunctionStreams, depth = 0): Promise<void> {
+  if (depth > 8) return;
+  const f = r.get(o);
+  if (Array.isArray(f)) {
+    for (const g of f) await decodeFunctionStreams(r, g, into, depth + 1);
+    return;
+  }
+  const dict = f instanceof Stream ? f.dict : f;
+  if (!isDict(dict)) return;
+  const type = num(r.get(dict.get("FunctionType")), -1);
+  if (type === 3) {
+    const fns = r.get(dict.get("Functions"));
+    if (Array.isArray(fns)) for (const g of fns) await decodeFunctionStreams(r, g, into, depth + 1);
+    return;
+  }
+  if (f instanceof Stream && (type === 0 || type === 4)) {
+    try {
+      into.set(f, await r.decode(f));
+    } catch {
+      // a stream that won't decode leaves its function with no value
+    }
+  }
+}
+
+/**
+ * A function's value at `x` (one value per input), with its streams already decoded in `streams`: types 0
+ * (sampled, one or two inputs), 2 (exponential), 3 (stitching) and 4 (the PostScript calculator). Null for any
+ * other type, a damaged function, or one whose stream is missing.
+ */
+function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: FunctionStreams, depth = 0): number[] | null {
   if (depth > 8) return null;
   const f = r.get(o);
   const dict = f instanceof Stream ? f.dict : f;
@@ -1702,11 +1736,12 @@ async function evalFunction(r: Reader, o: Obj, x: readonly number[], depth = 0):
     const e0 = encode[2 * i] ?? 0;
     const e1 = encode[2 * i + 1] ?? 1;
     const t = hi === lo ? e0 : e0 + ((t0 - lo) * (e1 - e0)) / (hi - lo);
-    return evalFunction(r, fns[Math.min(i, fns.length - 1)], [t], depth + 1);
+    return evalFunctionSync(r, fns[Math.min(i, fns.length - 1)], [t], streams, depth + 1);
   }
   if (type === 4 && f instanceof Stream && range && x.length >= inputs) {
     // a PostScript calculator: its outputs are the top of the stack, clamped to the range
-    const prog = psProgram(f, await r.decode(f));
+    const bytes = streams.get(f);
+    const prog = bytes ? psProgram(f, bytes) : null;
     const ins = x.slice(0, inputs).map((v, k) => Math.max(domain[2 * k], Math.min(domain[2 * k + 1], v)));
     const outv = prog ? runPs(prog, ins, range.length / 2) : null;
     return outv ? clampOut(outv) : null;
@@ -1725,7 +1760,8 @@ async function evalFunction(r: Reader, o: Obj, x: readonly number[], depth = 0):
     if (live.length > 8) return null;
     const decode = numbersOf(r, dict.get("Decode")) ?? range;
     const encode = numbersOf(r, dict.get("Encode")) ?? size.flatMap((n) => [0, n - 1]);
-    const data = await r.decode(f);
+    const data = streams.get(f);
+    if (!data) return null;
     // each sample's place in the data: the first input varies fastest
     const strides: number[] = [];
     let stride = 1;
@@ -1769,6 +1805,38 @@ async function evalFunction(r: Reader, o: Obj, x: readonly number[], depth = 0):
     return clampOut(out);
   }
   return null;
+}
+
+/** A function's value at `x`, decoding its streams first. Null as for evalFunctionSync. */
+async function evalFunction(r: Reader, o: Obj, x: readonly number[]): Promise<number[] | null> {
+  const streams: FunctionStreams = new Map();
+  await decodeFunctionStreams(r, o, streams);
+  return evalFunctionSync(r, o, x, streams);
+}
+
+/**
+ * A function's outputs as a synchronous evaluator: its streams are decoded now, so a colour space (which converts
+ * a colour synchronously, through ColorSpace.rgb) can run its tint transform later. An array of functions gives
+ * one output each, as for a shading (functionOutputs). Null when the function is missing.
+ */
+async function prepareFunctionOutputs(r: Reader, fo: Obj): Promise<((x: readonly number[]) => number[] | null) | null> {
+  const v = r.get(fo);
+  if (v === null || v === undefined) return null;
+  const streams: FunctionStreams = new Map();
+  if (Array.isArray(v)) {
+    for (const f of v) await decodeFunctionStreams(r, f, streams);
+    return (x) => {
+      const out: number[] = [];
+      for (const f of v) {
+        const y = evalFunctionSync(r, f, x, streams);
+        if (!y || y.length < 1) return null;
+        out.push(y[0]);
+      }
+      return out;
+    };
+  }
+  await decodeFunctionStreams(r, fo, streams);
+  return (x) => evalFunctionSync(r, fo, x, streams);
 }
 
 /**
@@ -1886,10 +1954,12 @@ function stencilPaint(data: Uint8Array, width: number, height: number, paintBit:
 
 /** an image's colours: 1 or 3 channels a sample, or, when indexed, a palette of `channels` a colour each */
 interface ImageSpace {
-  channels: 1 | 3;
+  channels: number;
   lookup: { hival: number; table: Uint8Array } | null;
   /** an ICC profile's colours, which the picture's pixels are converted by to sRGB */
   icc?: IccColor;
+  /** a Separation or DeviceN space's colour for the tints of a sample, 0 to 1 each; null where the colour is none */
+  tint?: (tints: readonly number[]) => [number, number, number] | null;
 }
 
 /** An ICC profile's colours, read once per profile stream; null when it isn't one read here. */
@@ -2091,6 +2161,8 @@ interface ColorSpace {
   readonly n: number;
   /** the colour it starts with when chosen: black, or full tint */
   readonly initial: readonly number[];
+  /** each component's range, low and high, where it isn't 0 to 1 (Lab's L*, a* and b*): an Indexed table's bytes are mapped onto it */
+  readonly range?: readonly number[];
   rgb(c: readonly number[]): PdfColor | null;
 }
 
@@ -2650,10 +2722,12 @@ class Painter {
     const dict = sh instanceof Stream ? sh.dict : sh;
     if (!isDict(dict)) return null;
     const type = num(r.get(dict.get("ShadingType")));
-    if (type < 1 || type > 3) return null;
+    if (type < 1 || type > 7) return null;
     const cs = await this.colorSpace(dict.get("ColorSpace") ?? null, res);
     const fo = r.get(dict.get("Function"));
-    if (cs.n === 0 || fo === null || fo === undefined) return null;
+    if (cs.n === 0) return null;
+    // the function-based, axial and radial types need a function; a mesh's is optional (its vertices may carry components)
+    if (type <= 3 && (fo === null || fo === undefined)) return null;
     const toPage = (x: number, y: number): Pt => apply(ctm, x, y);
     // the shading's /BBox, in its space, limits what it paints
     const bb = numbersOf(r, dict.get("BBox"));
@@ -2684,7 +2758,13 @@ class Painter {
     const add = (p: PdfPath | null): void => {
       if (p) out.push(p);
     };
-    if (type === 1) {
+    if (type >= 4) {
+      // a mesh is its pieces of solid colour, each cut to the region as a band is; null when it has no mesh Rodeo reads
+      const pieces = await this.meshPieces(shObj, type, cs, dict);
+      if (!pieces) return null;
+      // the pieces are in the shading's space, as the mesh gives them; they go to the page through its matrix
+      for (const piece of pieces) add(band(mapPoints(piece.pts, toPage), null, { r: piece.rgb[0], g: piece.rgb[1], b: piece.rgb[2] }));
+    } else if (type === 1) {
       const dom = numbersOf(r, dict.get("Domain")) ?? [0, 1, 0, 1];
       if (dom.length < 4) return null;
       const mx = numbersOf(r, dict.get("Matrix"));
@@ -2836,6 +2916,52 @@ class Painter {
     return out;
   }
 
+  /**
+   * The pieces of a mesh shading (types 4 to 7) in its own space, each a convex outline and its solid colour: read from
+   * the stream, and cut as its type says (see pdfMesh.ts). Its function, when it has one, takes the parameter a vertex
+   * or patch corner carries. Null when the stream has no mesh Rodeo reads, or it has more elements than it takes.
+   */
+  private async meshPieces(shObj: Obj, type: number, cs: ColorSpace, dict: Dict): Promise<MeshPiece[] | null> {
+    const r = this.r;
+    const sh = r.get(shObj);
+    if (!(sh instanceof Stream)) return null;
+    const bpcoord = num(r.get(dict.get("BitsPerCoordinate")));
+    const bpcomp = num(r.get(dict.get("BitsPerComponent")));
+    const bpflag = num(r.get(dict.get("BitsPerFlag")), 8);
+    if (![1, 2, 4, 8, 12, 16, 24, 32].includes(bpcoord) || ![1, 2, 4, 8, 12, 16].includes(bpcomp) || ![2, 4, 8].includes(bpflag)) return null;
+    const fnObj = r.get(dict.get("Function"));
+    const hasFunction = fnObj !== null;
+    const tint = hasFunction ? await prepareFunctionOutputs(r, dict.get("Function") as Obj) : null;
+    if (hasFunction && !tint) return null;
+    const layout: MeshLayout = {
+      bpcoord,
+      bpcomp,
+      bpflag,
+      decode: numbersOf(r, dict.get("Decode")) ?? [],
+      comps: hasFunction ? 1 : cs.n,
+      verticesPerRow: num(r.get(dict.get("VerticesPerRow"))),
+    };
+    // a colour as RGB: its components through the function (when there is one) and the colour space
+    const rgbOf: RgbOf = (c) => {
+      const out = tint ? tint(c) : c;
+      if (!out || out.length < cs.n) return null;
+      const col = cs.rgb(out.slice(0, cs.n));
+      return col ? [col.r, col.g, col.b] : null;
+    };
+    let data: Uint8Array;
+    try {
+      data = await r.decode(sh);
+    } catch {
+      return null;
+    }
+    if (type === 4 || type === 5) {
+      const tris = readMeshTriangles(data, type, layout);
+      return tris ? meshTriangles(tris, rgbOf) : null;
+    }
+    const patches = readMeshPatches(data, type === 6 ? 6 : 7, layout);
+    return patches ? meshPatches(patches, rgbOf) : null;
+  }
+
   /** The colour of the named pattern a Pattern colour space paints with (`scn` with a name); null for any other space. */
   private async patternFor(space: ColorSpace, ops: readonly unknown[], res: Dict | null, depth: number): Promise<PdfColor | null> {
     if (space !== PATTERN) return null;
@@ -2928,13 +3054,15 @@ class Painter {
     // a stencil mask (/ImageMask true) is one bit a sample with no colour space: its painted samples take the fill colour
     const stencil = r.get(s.dict.get("ImageMask")) === true;
     const bpc = num(r.get(s.dict.get("BitsPerComponent")), stencil ? 1 : 8);
-    const space = stencil ? null : await imageSpace(r, s.dict.get("ColorSpace"), res);
+    let space = stencil ? null : await imageSpace(r, s.dict.get("ColorSpace"), res);
+    if (!stencil && !jpeg && space === null) space = await this.tintSpace(s.dict.get("ColorSpace"), res);
     // the samples are taken as they are, so the Decode array must be the default one (a stencil's may be [1 0])
     const dec = r.get(s.dict.get("Decode"));
     const top = space?.lookup ? (1 << bpc) - 1 : 1;
     const plain = !Array.isArray(dec) || dec.every((v, i) => num(r.get(v)) === (i % 2 ? top : 0));
     // a direct colour space (not an indexed one, not a JPEG the reader can't invert) takes any Decode range per component
-    const decodeFree = !jpeg && space !== null && !space.lookup && Array.isArray(dec) && dec.length === 2 * space.channels;
+    // a tint space's samples are read through its tint transform as they are, so its Decode must be the default too
+    const decodeFree = !jpeg && space !== null && !space.lookup && !space.tint && Array.isArray(dec) && dec.length === 2 * space.channels;
     const decodeTo = decodeFree && Array.isArray(dec) ? dec.map((v) => num(r.get(v))) : null;
     const comps = space ? (space.lookup ? 1 : space.channels) : 0;
     // a stencil mask stream (/Mask as an image mask) paints the picture where it paints; a colour key (/Mask as an
@@ -3064,12 +3192,34 @@ class Painter {
     };
     // RGBA pixels, top row first: a mirrored picture reads its rows and columns backwards
     const px = new Uint8Array(width * height * 4);
+    const tintCache = new Map<number | string, [number, number, number] | null>();
+    // a sample's tints make one number while they fit a double exactly (48 bits), else a text
+    const exactKey = comps * bpc <= 48;
     for (let y = 0; y < height; y++) {
       const row = flipY ? height - 1 - y : y;
       for (let x = 0; x < width; x++) {
         const col = flipX ? width - 1 - x : x;
         const o = (y * width + x) * 4;
-        if (comps === 3) {
+        // a Separation or DeviceN sample: its tints through the tint transform, cached by the tints' values
+        let none = false;
+        if (space.tint) {
+          let key: number | string = exactKey ? 0 : "";
+          const tints: number[] = [];
+          for (let k = 0; k < comps; k++) {
+            const v = sample(row, col * comps + k);
+            key = typeof key === "number" ? key * 2 ** bpc + v : `${key},${v}`;
+            tints.push(v / (2 ** bpc - 1));
+          }
+          let rgb = tintCache.get(key);
+          if (rgb === undefined) {
+            rgb = space.tint(tints);
+            tintCache.set(key, rgb);
+          }
+          none = rgb === null;
+          px[o] = rgb ? Math.round(rgb[0] * 255) : 0;
+          px[o + 1] = rgb ? Math.round(rgb[1] * 255) : 0;
+          px[o + 2] = rgb ? Math.round(rgb[2] * 255) : 0;
+        } else if (comps === 3) {
           px[o] = level(0, sample(row, col * 3));
           px[o + 1] = level(1, sample(row, col * 3 + 1));
           px[o + 2] = level(2, sample(row, col * 3 + 2));
@@ -3083,7 +3233,7 @@ class Painter {
           const ax = Math.min(alpha.width - 1, Math.floor(((col + 0.5) * alpha.width) / width));
           const ay = Math.min(alpha.height - 1, Math.floor(((row + 0.5) * alpha.height) / height));
           px[o + 3] = alpha.bytes[ay * alpha.width + ax];
-        } else px[o + 3] = keyed(row, col) ? 0 : 255;
+        } else px[o + 3] = none || keyed(row, col) ? 0 : 255;
       }
     }
     // an ICC profile's colours become sRGB, pixel by pixel (the alpha byte is left as it is)
@@ -3125,6 +3275,32 @@ class Painter {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * A Separation or DeviceN colour space as a picture's: each sample's tints go through the colour space (its tint
+   * transform, see colorSpace) to RGB. Null for any other space, or one with more than 8 colorants.
+   */
+  private async tintSpace(o: Obj | undefined, res: Dict | null): Promise<ImageSpace | null> {
+    const r = this.r;
+    let v = r.get(o);
+    const name = nameOf(v);
+    if (name !== null) {
+      const named = res ? r.get(res.get("ColorSpace")) : null;
+      v = isDict(named) ? r.get(named.get(name)) : null;
+    }
+    const family = Array.isArray(v) && v.length > 0 ? nameOf(r.get(v[0])) : null;
+    if (family !== "Separation" && family !== "DeviceN") return null;
+    const cs = await this.colorSpace(v, res);
+    if (cs.n < 1 || cs.n > 8) return null;
+    return {
+      channels: cs.n,
+      lookup: null,
+      tint: (tints) => {
+        const col = cs.rgb(tints);
+        return col ? [col.r, col.g, col.b] : null;
+      },
+    };
   }
 
   /** An 8-bit gray image's pixels, such as a soft mask; null when they can't be read. */
@@ -3184,6 +3360,7 @@ class Painter {
         return {
           n: 3,
           initial: [0, 0, 0],
+          range: [0, 100, rg[0], rg[1], rg[2], rg[3]],
           rgb: (c) => labColor(clampTo(c[0] ?? 0, 0, 100), clampTo(c[1] ?? 0, rg[0], rg[1]), clampTo(c[2] ?? 0, rg[2], rg[3])),
         };
       }
@@ -3201,16 +3378,47 @@ class Painter {
           rgb: (c) => {
             const i = Math.max(0, Math.min(hival, Math.round(c[0] ?? 0)));
             if (!table) return gray(0);
-            return base.rgb(Array.from({ length: base.n }, (_, k) => (table[i * base.n + k] ?? 0) / 255));
+            // a table byte is 0 to 255 across its base component's range (0 to 1 but for Lab: ISO 32000-1, 8.6.6.3)
+            return base.rgb(Array.from({ length: base.n }, (_, k) => {
+              const lo = base.range?.[2 * k] ?? 0;
+              const hi = base.range?.[2 * k + 1] ?? 1;
+              return lo + ((table[i * base.n + k] ?? 0) / 255) * (hi - lo);
+            }));
           },
         };
       }
       case "Separation":
       case "DeviceN": {
-        // the tint transform is a function openvwx doesn't run: full tint prints black
+        // the colorants: a Separation names one, a DeviceN names each of its components
         const names = r.get(v[1]);
-        const comps = family === "DeviceN" && Array.isArray(names) ? names.length : 1;
-        return { n: comps, initial: Array.from({ length: comps }, () => 1), rgb: (c) => gray(1 - clamp01(Math.max(...c.slice(0, comps), 0))) };
+        const colorants = family === "DeviceN" && Array.isArray(names) ? names.map((x) => nameOf(r.get(x)) ?? "") : [nameOf(names) ?? ""];
+        const comps = colorants.length;
+        const ones = Array.from({ length: comps }, () => 1);
+        // the spec's two special names: None paints nothing, and All is every ink at the tint (black at full tint)
+        if (colorants.every((x) => x === "None")) return { n: comps, initial: ones, rgb: () => null };
+        if (colorants[0] === "All" && comps === 1) return { n: 1, initial: [1], rgb: (c) => gray(1 - clamp01(c[0] ?? 0)) };
+        const alt = await this.colorSpace(v[2] ?? null, res);
+        const tint = await prepareFunctionOutputs(r, v[3] ?? null);
+        // a tint transform Rodeo can't read leaves the colour as the tint alone: full tint black, a tint t gray at 1 - t
+        const fallback = (c: readonly number[]): PdfColor => gray(1 - clamp01(Math.max(...c.slice(0, comps), 0)));
+        if (!tint || alt.n === 0) return { n: comps, initial: ones, rgb: fallback };
+        // the tint transform runs on each colour, cached by its tints to 1/4096 (a colour is set once per fill, not per pixel)
+        const cache = new Map<string, PdfColor | null>();
+        return {
+          n: comps,
+          initial: ones,
+          rgb: (c) => {
+            const input = Array.from({ length: comps }, (_, k) => clamp01(c[k] ?? 0));
+            const key = input.map((x) => Math.round(x * 4096)).join(",");
+            const hit = cache.get(key);
+            if (hit !== undefined) return hit;
+            const out = tint(input);
+            const colour = out && out.length >= alt.n ? alt.rgb(out.slice(0, alt.n)) : fallback(input);
+            if (cache.size > 65536) cache.clear();
+            cache.set(key, colour);
+            return colour;
+          },
+        };
       }
       case "Pattern":
         return PATTERN;

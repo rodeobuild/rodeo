@@ -1047,6 +1047,41 @@ function cmykTableOf(wide: boolean): Uint8Array {
 }
 
 {
+  // a type 4 mesh of one triangle, red, green and blue at its corners: it is cut into pieces, each its colour at the
+  // place it lies, so near the red corner the fill is red and near the green corner it is green
+  const tri = Uint8Array.of(0, 0, 0, 255, 0, 0, 0, 100, 0, 0, 255, 0, 0, 0, 100, 0, 0, 255);
+  const page = await firstPage(
+    doc({
+      resources: "/Shading << /Sh1 5 0 R >>",
+      content: "0 0 200 100 re W n /Sh1 sh",
+      extra: [stream("/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255 0 255 0 1 0 1 0 1]", tri)],
+    }),
+  );
+  const red = fillAt(page, 5, 5);
+  const green = fillAt(page, 85, 5);
+  check(page.paths.length > 4, `a triangle mesh is cut into pieces, not one flat colour (got ${page.paths.length} paths)`);
+  check(!!red && red.r > 0.8 && red.g < 0.2 && red.b < 0.2, `a mesh triangle is red near its red corner (got ${JSON.stringify(red)})`);
+  check(!!green && green.g > 0.7 && green.r < 0.2, `a mesh triangle is green near its green corner (got ${JSON.stringify(green)})`);
+}
+
+{
+  // a Coons patch (type 6) of one square, its corners red, green, blue and white: the middle is their average, gray
+  const pts = [[0, 0], [0, 33], [0, 66], [0, 100], [33, 100], [66, 100], [100, 100], [100, 66], [100, 33], [100, 0], [66, 0], [33, 0]];
+  const patch = Uint8Array.from([0, ...pts.flat(), 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]);
+  const page = await firstPage(
+    doc({
+      resources: "/Shading << /Sh1 5 0 R >>",
+      content: "0 0 200 100 re W n /Sh1 sh",
+      extra: [stream("/ShadingType 6 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255 0 255 0 1 0 1 0 1]", patch)],
+    }),
+  );
+  const mid = fillAt(page, 50, 50);
+  check(isColour(mid, 0.5, 0.5, 0.5, 0.06), `a Coons patch's middle is the average of its corners (got ${JSON.stringify(mid)})`);
+  const corner = fillAt(page, 3, 3);
+  check(!!corner && corner.r > 0.8 && corner.g < 0.25 && corner.b < 0.25, `a Coons patch is red at its red corner (got ${JSON.stringify(corner)})`);
+}
+
+{
   // a tiling pattern: red and blue halves of equal area, so the fill is their average, purple
   const page = await firstPage(
     doc({
@@ -1057,6 +1092,123 @@ function cmykTableOf(wide: boolean): Uint8Array {
   );
   const f = page.paths[0]?.fill;
   check(!!f && near(f.r, 0.5) && near(f.g, 0) && near(f.b, 0.5), `a tiling pattern is its cell's average colour, not mid-grey (got ${JSON.stringify(f)})`);
+}
+
+{
+  // a Coons patch of one colour whose left edge bulges out to x 20: it keeps that curve, not the straight quad of its corners
+  const pts = [[50, 0], [10, 33], [10, 66], [50, 100], [83, 100], [116, 100], [150, 100], [150, 66], [150, 33], [150, 0], [116, 0], [83, 0]];
+  const patch = Uint8Array.from([0, ...pts.flat(), 255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0]);
+  const page = await firstPage(
+    doc({
+      resources: "/Shading << /Sh1 5 0 R >>",
+      content: "0 0 200 100 re W n /Sh1 sh",
+      extra: [stream("/ShadingType 6 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255 0 255 0 1 0 1 0 1]", patch)],
+    }),
+  );
+  check(isColour(fillAt(page, 25, 50), 1, 0, 0, 1e-6), `a one-colour patch keeps its curved edge (x 25 inside the bulge: ${JSON.stringify(fillAt(page, 25, 50))})`);
+  check(fillAt(page, 15, 50) === null || !isColour(fillAt(page, 15, 50), 1, 0, 0, 1e-6), "a one-colour patch paints nothing past its curved edge (x 15)");
+}
+
+{
+  // an Indexed space over Lab: a table byte is 0 to 255 across L* 0 to 100 and a* and b* across /Range, so 80 80 80 is L* 50, a gray
+  const page = await firstPage(
+    doc({
+      resources: "/ColorSpace << /CS1 [/Indexed [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-128 127 -128 127] >>] 1 <808080 ff8080>] >>",
+      content: "/CS1 cs 0 scn 0 0 100 100 re f /CS1 cs 1 scn 100 0 100 100 re f",
+    }),
+  );
+  const grey = fillAt(page, 50, 50);
+  check(!!grey && grey.r > 0.4 && grey.r < 0.55 && Math.abs(grey.r - grey.g) < 0.03 && Math.abs(grey.g - grey.b) < 0.03, `Indexed over Lab: 80 80 80 is L* 50, a mid gray (got ${JSON.stringify(grey)})`);
+  check(isColour(fillAt(page, 150, 50), 1, 1, 1, 0.02), `Indexed over Lab: ff 80 80 is L* 100, white (got ${JSON.stringify(fillAt(page, 150, 50))})`);
+}
+
+// ---- Separation and DeviceN colours run their tint transforms -----------------------------------
+
+{
+  // a Separation with a type 2 tint transform into RGB: white at tint 0, blue at tint 1, so tint 0.5 is pale blue
+  const page = await firstPage(
+    doc({
+      resources: "/ColorSpace << /CS0 [/Separation /Spot /DeviceRGB 5 0 R] >>",
+      content: "/CS0 cs 0.5 scn 0 0 100 100 re f /CS0 cs 1 scn 100 0 100 100 re f",
+      extra: ["<< /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0 0 1] /N 1 >>"],
+    }),
+  );
+  check(isColour(fillAt(page, 50, 50), 0.5, 0.5, 1, 1e-6), `a Separation at tint 0.5 is the tint transform's colour (got ${JSON.stringify(fillAt(page, 50, 50))})`);
+  check(isColour(fillAt(page, 150, 50), 0, 0, 1, 1e-6), `a Separation at full tint is the transform's end colour, not black (got ${JSON.stringify(fillAt(page, 150, 50))})`);
+}
+
+{
+  // the None colorant paints nothing; All is every ink at the tint, so full tint is black
+  const none = await firstPage(
+    doc({ resources: "/ColorSpace << /CS0 [/Separation /None /DeviceRGB 5 0 R] >>", content: "/CS0 cs 1 scn 0 0 200 100 re f", extra: ["<< /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0 0 1] /N 1 >>"] }),
+  );
+  check(fillAt(none, 100, 50) === null, "a Separation named None paints nothing");
+  const all = await firstPage(
+    doc({ resources: "/ColorSpace << /CS0 [/Separation /All /DeviceRGB 5 0 R] >>", content: "/CS0 cs 1 scn 0 0 200 100 re f", extra: ["<< /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0 0 1] /N 1 >>"] }),
+  );
+  check(isColour(fillAt(all, 100, 50), 0, 0, 0, 1e-6), `a Separation named All at full tint is black (got ${JSON.stringify(fillAt(all, 100, 50))})`);
+}
+
+{
+  // a DeviceN of two colorants with a PostScript calculator: the two tints are the red and green, blue is half
+  const page = await firstPage(
+    doc({
+      resources: "/ColorSpace << /CS1 [/DeviceN [/Cyan /Magenta] /DeviceRGB 5 0 R] >>",
+      content: "/CS1 cs 0.2 0.8 scn 0 0 200 100 re f",
+      extra: [stream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", enc("{ 0.5 }"))],
+    }),
+  );
+  check(isColour(fillAt(page, 100, 50), 0.2, 0.8, 0.5, 1e-3), `a DeviceN with a calculator tint transform is its outputs (got ${JSON.stringify(fillAt(page, 100, 50))})`);
+}
+
+{
+  // a Separation with a sampled function (type 0) into DeviceGray: samples white then black, so tint 0.5 is mid-gray
+  const page = await firstPage(
+    doc({
+      resources: "/ColorSpace << /CS0 [/Separation /Spot /DeviceGray 5 0 R] >>",
+      content: "/CS0 cs 0.5 scn 0 0 200 100 re f",
+      extra: [stream("/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [2] /BitsPerSample 8", Uint8Array.of(255, 0))],
+    }),
+  );
+  check(isColour(fillAt(page, 100, 50), 0.5, 0.5, 0.5, 0.01), `a Separation with a sampled tint transform is its interpolated gray (got ${JSON.stringify(fillAt(page, 100, 50))})`);
+}
+
+{
+  // a Separation picture: its two samples are tints 0 and 1 of a type 2 tint transform, red then blue
+  const page = await firstPage(
+    doc({
+      resources: "/XObject << /Im1 5 0 R >>",
+      content: "q 200 0 0 100 0 0 cm /Im1 Do Q",
+      extra: [image("/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace [/Separation /Spot /DeviceRGB 6 0 R]", Uint8Array.of(0, 255)), "<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>"],
+    }),
+  );
+  const png = await pngOf(page.pictures[0]);
+  check(!!png && png.ok && same(png.px, [255, 0, 0, 0, 0, 255]), `a Separation picture's samples go through its tint transform (got ${png ? Array.from(png.px).join(" ") : "no picture"})`);
+}
+
+{
+  // a DeviceN picture of two colorants with a calculator: its one pixel is (first, second, half), 0 and 255 giving (0, 1, 0.5)
+  const page = await firstPage(
+    doc({
+      resources: "/XObject << /Im1 5 0 R >>",
+      content: "q 200 0 0 100 0 0 cm /Im1 Do Q",
+      extra: [image("/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace [/DeviceN [/A /B] /DeviceRGB 6 0 R]", Uint8Array.of(0, 255)), stream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", enc("{ 0.5 }"))],
+    }),
+  );
+  const png = await pngOf(page.pictures[0]);
+  check(!!png && png.ok && same(png.px, [0, 255, 128]), `a DeviceN picture's pixel is its calculator's colour (got ${png ? Array.from(png.px).join(" ") : "no picture"})`);
+}
+
+{
+  // a Separation picture with a Decode array the tint transform doesn't take: it is left out, not read with the wrong tints
+  const page = await firstPage(
+    doc({
+      resources: "/XObject << /Im1 5 0 R >>",
+      content: "q 200 0 0 100 0 0 cm /Im1 Do Q",
+      extra: [image("/Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace [/Separation /Spot /DeviceRGB 6 0 R] /Decode [1 0]", Uint8Array.of(0, 255)), "<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>"],
+    }),
+  );
+  check(page.pictures.length === 0 && page.skipped["pictures in other formats"] === 1, `a Separation picture with a non-default Decode is left out and counted (got ${page.pictures.length} pictures, ${JSON.stringify(page.skipped)})`);
 }
 
 // ---- incremental updates: a free entry deletes an object an earlier copy of it still defines -----

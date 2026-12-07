@@ -116,6 +116,7 @@ export const RELEASES: readonly Release[] = [
 - PDF import brings stencil pictures in their colour, form fields' values, and simplified Chinese text.
 - PDF gradients (axial, radial and function-based shadings) come in as gradients, in bands too fine to see, where before each was one colour, and every PDF colour comes in exactly instead of as the nearest colour in the palette.
 - AutoCAD Release 13 and 14 drawings (DWG) draw their dashed and dotted lines at the drawing's own line type scale, where before they drew at 1.
+- PDF mesh gradients (the triangles and curved patches Illustrator and other programs write) come in as gradients instead of one colour, and spot colours come in as the colour the file gives them, in fills, gradients and pictures, where before a full spot ink came in black.
 - ACIS files (.sat and .sab) open on their own, each body meshed and coloured as the file colours it: File > Import > Import ACIS…, File > Open or a drop.
 - EMF+ metafiles (from Office and GDI+ programs) bring their text, curves, PNG and JPEG pictures, clips and region clips, arrowheads and other custom line ends, gradient brushes in bands or layers, and metafiles placed inside them; a metafile whose plain records draw nothing is drawn from its EMF+ records. Export EMF writes JPEG pictures and turned pictures.
 - IFC files bring their textures, and Export IFC 4 and 4.3 writes them; a space's boundaries in Object Info are counted by kind with their areas, and a file of types placed nowhere shows each type.
