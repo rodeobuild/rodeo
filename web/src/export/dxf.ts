@@ -28,6 +28,7 @@ import { type Loop, fillLoops, roundRectLoop, smoothSpline, solidFill } from "./
 import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
 import { modelOf } from "./scene3d.ts";
 import { joinParts } from "./parts.ts";
+import { type DimensionFacts, type DimensionLayout, type DimensionSource, dimensionLayout, dimensionPairs } from "./dxfDimension.ts";
 
 /** The DXF versions exportDxf writes, oldest first. */
 export const DXF_VERSIONS = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"] as const;
@@ -40,6 +41,7 @@ const MAX_TEXT = 255; // R12 limit for group 1 strings
 const ELLIPSE_SEGMENTS = 64;
 const MM_PER_INCH = 25.4;
 const NONE_CLASS = "None"; // the class new objects take; it draws on DXF layer "0"
+const DIMENSION_TYPE = 63; // a Vectorworks dimension's raw object type
 /** The line weights DXF has, in hundredths of a millimetre; a weight is written as the nearest of them. */
 const LINE_WEIGHTS = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 const MILS_TO_HUNDREDTHS = 2.54; // a mil is 0.0254 mm
@@ -213,6 +215,11 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     return block;
   };
 
+  // Linear dimensions go out as DIMENSION entities when the document gives their measured points (DimensionSource);
+  // a document that does not gives none, and its dimensions are drawn as their lines and text, as before.
+  const dimSource = typeof (doc as Partial<DimensionSource>).dimensionOf === "function" ? (doc as VwxDocument & DimensionSource) : null;
+  let dimCount = 0;
+
   for (const layer of layers) {
     const dxfLayer = dxfNames.get(layer.id) ?? "0";
     const scale = layer.kind === "design" ? layer.scale : 1;
@@ -228,6 +235,58 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
         if (at && block) inserts.set(obj.id, { block, at });
       }
     }
+    // the dimensions of a design layer that go out as DIMENSIONs, and the objects each one is drawn with (its children,
+    // groups included): those are written in the dimension's anonymous block, not on the layer
+    const dims = new Map<string, { block: string; layout: DimensionLayout; layerName: string }>();
+    const within = new Map<string, string>();
+    if (dimSource && layer.kind === "design") {
+      const byId = new Map(objs.map((o): [string, ObjectInfo] => [o.id, o]));
+      const facts = new Map<string, DimensionFacts>();
+      for (const o of objs) {
+        if (o.type !== DIMENSION_TYPE || (o.parentId !== null && inserts.has(o.parentId))) continue;
+        const f = dimSource.dimensionOf(o.id);
+        if (f) facts.set(o.id, f);
+      }
+      const kidsOf = new Map<string, ObjectInfo[]>();
+      for (const o of objs) {
+        let up = o.parentId;
+        for (let depth = 0; up !== null && depth < MAX_ANCESTORS; depth++) {
+          if (facts.has(up)) {
+            within.set(o.id, up);
+            const kids = kidsOf.get(up);
+            if (kids) kids.push(o);
+            else kidsOf.set(up, [o]);
+            break;
+          }
+          up = byId.get(up)?.parentId ?? null;
+        }
+      }
+      for (const [dimId, f] of facts) {
+        const dim = byId.get(dimId);
+        if (!dim) continue;
+        const kids = kidsOf.get(dimId) ?? [];
+        const text = kids.find((o) => o.shape?.kind === "text");
+        const textBox = text?.shape ? shapeBounds(text.shape) : null;
+        const layout = dimensionLayout(f, textBox ? { x: (textBox.x0 + textBox.x1) / 2, y: (textBox.y0 + textBox.y1) / 2 } : null);
+        const record = ctx ? ctx.handles.next() : "";
+        const body = new Writer(ctx ? { ...ctx, owner: record } : null);
+        let pieces = 0;
+        for (const kid of kids) {
+          const shape = kid.shape;
+          if (!shape || shape.kind === "image") continue;
+          const kidLayer = byClass ? classLayer(kid.className) : dxfLayer;
+          if (!drawObject(body, kid, shape, kidLayer, scale)) continue;
+          pieces++;
+          drawnOn.add(kidLayer);
+        }
+        // a dimension with nothing to draw in its block is left out, as its drawables were before
+        if (pieces === 0) continue;
+        const name = `*D${++dimCount}`;
+        blocks.push({ name, record, body, pieces, layers: new Set(), anonymous: true });
+        dims.set(dimId, { block: name, layout, layerName: byClass ? classLayer(dim.className) : dxfLayer });
+      }
+    }
+
     for (const obj of objs) {
       const placed = inserts.get(obj.id);
       if (placed) {
@@ -236,6 +295,19 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
         insert(entities, placed.block.name, byClass ? "0" : dxfLayer, placed.at);
         if (byClass) for (const l of placed.block.layers) drawnOn.add(l);
         else drawnOn.add(dxfLayer);
+        continue;
+      }
+      const dim = dims.get(obj.id);
+      if (dim) {
+        entities.pen = null;
+        dimensionEntity(entities, dim.layerName, dim.block, dim.layout);
+        drawnOn.add(dim.layerName);
+        continue;
+      }
+      if (within.has(obj.id)) {
+        // drawn by its DIMENSION's block: only its bounds count towards the drawing's extent
+        const b = obj.shape && shapeBounds(obj.shape);
+        if (b) boxes.push(b);
         continue;
       }
       const shape = obj.shape;
@@ -350,10 +422,14 @@ interface BlockDef {
   pieces: number;
   /** by class: the DXF layers its entities are on (0 included); by layer: none, its entities are on the INSERT's layer */
   layers: Set<string>;
+  /** a dimension's own block (*D1, *D2 ...), which AutoCAD flags as anonymous; a symbol's block is not */
+  anonymous?: boolean;
 }
 
 /** How deep symbols may nest as blocks, as symbolShapes goes. */
 const MAX_NESTED = 8;
+/** How many parents up a dimension's drawables are looked for under it (a group inside a group, at most). */
+const MAX_ANCESTORS = 16;
 
 /** An INSERT of a block on a layer: the layer's name, the block's name and where it sits. */
 function insert(w: Writer, name: string, layer: string, at: InsertAt): void {
@@ -362,20 +438,27 @@ function insert(w: Writer, name: string, layer: string, at: InsertAt): void {
     .pair(41, preciseNum(at.sx)).pair(42, preciseNum(at.sy)).pair(43, "1").pair(50, preciseNum(at.rot));
 }
 
+/** A linear dimension's DIMENSION entity on a layer, naming its anonymous block: the entity's own groups, then dimensionPairs. */
+function dimensionEntity(w: Writer, layer: string, block: string, layout: DimensionLayout): void {
+  start(w, "DIMENSION", layer, null);
+  for (const [code, value] of dimensionPairs(layout, block, w.ctx !== null)) w.pair(code, value);
+}
+
 /**
  * A BLOCK and its ENDBLK around its entities. R12 has no handles; from 2000 on the BLOCK and ENDBLK have handles and
  * the block record as their owner (330), as the file's own entities do.
  */
 function writeBlock(w: Writer, b: BlockDef, ctx: Ctx | null): void {
+  const flag = b.anonymous ? "1" : "0";
   if (ctx) {
     w.pair(0, "BLOCK").pair(5, ctx.handles.next()).pair(330, b.record).pair(100, "AcDbEntity").pair(8, "0")
-      .pair(100, "AcDbBlockBegin").pair(2, b.name).pair(70, "0").pair(10, "0").pair(20, "0").pair(30, "0").pair(3, b.name);
+      .pair(100, "AcDbBlockBegin").pair(2, b.name).pair(70, flag).pair(10, "0").pair(20, "0").pair(30, "0").pair(3, b.name);
     w.append(b.body);
     w.pair(0, "ENDBLK").pair(5, ctx.handles.next()).pair(330, b.record).pair(100, "AcDbEntity").pair(8, "0")
       .pair(100, "AcDbBlockEnd");
     return;
   }
-  w.pair(0, "BLOCK").pair(8, "0").pair(2, b.name).pair(70, "0").pair(10, "0").pair(20, "0").pair(30, "0").pair(3, b.name);
+  w.pair(0, "BLOCK").pair(8, "0").pair(2, b.name).pair(70, flag).pair(10, "0").pair(20, "0").pair(30, "0").pair(3, b.name);
   w.append(b.body);
   w.pair(0, "ENDBLK").pair(8, "0");
 }
@@ -466,7 +549,7 @@ function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: 
   openTable(tables, "BLOCK_RECORD", blockTable, 2 + blockDefs.length);
   tableEntry(tables, "BLOCK_RECORD", modelRecord, blockTable, "AcDbBlockTableRecord", "*Model_Space").pair(70, "0");
   tableEntry(tables, "BLOCK_RECORD", paperRecord, blockTable, "AcDbBlockTableRecord", "*Paper_Space").pair(70, "0");
-  for (const b of blockDefs) tableEntry(tables, "BLOCK_RECORD", b.record, blockTable, "AcDbBlockTableRecord", b.name).pair(70, "0");
+  for (const b of blockDefs) tableEntry(tables, "BLOCK_RECORD", b.record, blockTable, "AcDbBlockTableRecord", b.name).pair(70, b.anonymous ? "1" : "0");
   endTable(tables);
   tables.pair(0, "ENDSEC");
 

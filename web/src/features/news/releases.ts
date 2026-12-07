@@ -142,6 +142,7 @@ export const RELEASES: readonly Release[] = [
 - Ovals drawn with Vectorworks' Oval tool show in plan, on their own and inside symbols and plug-in objects such as plants, and move, turn and mirror as rectangles do; the shapes of a symbol placed inside another symbol keep their own fill.
 - Vectorworks text with a fill shows its fill behind it, and Vectorworks dimensions show the slash ticks at their ends, where before both were missing.
 - Progressive JPEG pictures, common in photos from phones and the web, are written into Export Metafile and come in from PDFs that need them decoded (CMYK, inverted or colour-keyed ones), where before they were left out.
+- Export DXF writes Vectorworks linear dimensions as AutoCAD dimensions, which AutoCAD can edit and re-measure, in every version from Release 12 to 2018.
 - Revit projects bring their grids, each a line with its name in a Grids class, when every grid of the file can be read: all 16 of the 2024 structural sample's.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.

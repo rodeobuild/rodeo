@@ -79,7 +79,7 @@ import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
 import { Rec, TYPE_NAMES, buildTree, joinRecords, rehang, splitRecords } from "./records.ts";
-import { dimensionTicks } from "./vwxDimension.ts";
+import { type DimensionFacts, dimensionTicks, linearDimensionFacts } from "./vwxDimension.ts";
 import { OVERALL, OVERRIDE_PARTS, OVERRIDE_TYPES, TAKES_TEXTURE, facePartOf, isTextureDict, partName, readTextureParts, rebuildsExactly, textureDict } from "./texmap.ts";
 import { TEXTURE, textureShaderList } from "./textureEdit.ts";
 import {
@@ -1523,6 +1523,12 @@ export class Model implements VwxDocument {
       return (top: Rec) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, top);
     };
     return { recs: this.recs, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, visitor };
+  }
+
+  /** A linear dimension's measured points and dimension line (the DXF writer's DIMENSION), or null for any other object. */
+  dimensionOf(id: string): DimensionFacts | null {
+    const r = this.rec(id);
+    return r && r.type === DIMENSION ? linearDimensionFacts(r.data, objectChildren(r).map((c) => c.type)) : null;
   }
 
   /** Attributes as drawn: the groups its BY_CLASS flags name come from its class. */
