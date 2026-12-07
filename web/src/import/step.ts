@@ -23,7 +23,7 @@ import { textShapesOf, wireOfBytes, type IgesWire } from "./igesWire.ts";
 import { srgbEncode, styledColours } from "./stepColours.ts";
 import { splitStepBytes } from "./stepSplit.ts";
 import { boxOfPositions, layerOfMesh, layersOfStep, type Box as Box2, type StepLayers } from "./stepLayers.ts";
-import { layerOfPlacedBox, placedHitOf, placedSolidsOf, type PlacedFile, type PlacedSolid } from "./stepAssembly.ts";
+import { layerOfPlacedBox, placedHitOf, placedOnOf, placedSolidsOf, type PlacedFile, type PlacedSolid } from "./stepAssembly.ts";
 import { graphicalPmiOf, graphicalPmiSurfacesOf, pmiKeyOf, pmiSetsOf, type PmiSets, type PmiSurface } from "./stepPmi.ts";
 import { gunzip } from "./gzip.ts";
 import { unzip } from "./zip.ts";
@@ -383,11 +383,13 @@ function collect(node: OcctNode, into: MeshTreeNode, walk: Walk): void {
     const name = node.name || mesh.name;
     // the layer the file puts the mesh's solid on becomes its tag, the class it comes in
     const box = walk.placed || walk.layers || walk.levelOf ? boxOfPositions(mesh.attributes.position.array) : null;
+    // the solid the mesh is, by the solid's own vertices lying on the mesh (placedOnOf), when one does
+    const on = walk.placed && box ? placedOnOf(walk.placed, mesh.attributes.position.array) : undefined;
     // a mesh takes its solid's layer where its place settles it, else the layer of its product's name
-    const placedLayer = walk.placed && box ? layerOfPlacedBox(walk.placed, box) : undefined;
+    const placedLayer = on ? on.layer : walk.placed && box ? layerOfPlacedBox(walk.placed, box) : undefined;
     const layer = placedLayer !== undefined ? placedLayer : walk.layers && box ? layerOfMesh(walk.layers, name, box) : walk.levelOf && box ? walkLevel(walk.levelOf(name, box), walk.levelNames) : undefined;
     // the product the mesh's solid is (by its place), else the mesh's own name: its PMI values go on its parts
-    const hit = walk.placed && box ? placedHitOf(walk.placed, box) ?? placedNearOf(walk.placed, box) : undefined;
+    const hit = on ?? (walk.placed && box ? placedHitOf(walk.placed, box) ?? placedNearOf(walk.placed, box) : undefined);
     const sets = walk.products?.get(hit ? pmiKeyOf(hit.product, hit.definition) : name);
     const extras = sets ? { extras: { step: { sets } } } : {};
     for (const part of partsOf(mesh, name, walk)) into.parts.push({ ...part, ...extras, ...(typeof layer === "string" ? { tag: layer } : {}) });

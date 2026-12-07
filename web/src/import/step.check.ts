@@ -24,7 +24,7 @@ import { gzipSync } from "node:zlib";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
 import { occtLib } from "./occt.ts";
 import { readIges, readStep, schemaNote, stepTextBytes } from "./step.ts";
-import { placedSolidBoxes } from "./stepAssembly.ts";
+import { placedOnOf, placedSolidBoxes, placedSolidsOf } from "./stepAssembly.ts";
 import { boxOfPositions, layersOfStep, type Box } from "./stepLayers.ts";
 
 let failures = 0;
@@ -421,6 +421,13 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
     }
     console.log(`  ${what}: ${expected.length} solids placed, ${compared} planar ones compared, ${agree} agree`);
     check(expected.length === parts.length && compared > 0 && agree === compared, `placements: ${rel} (${what}): ${parts.length} parts, the ${compared} planar solids' centres agree with the file's usages (${agree}/${compared})`);
+    // every solid, curved ones too: its extreme vertices, placed by the file's usages, are points of occt's meshes
+    // (occt cuts each edge at its vertices), so a placement that is off by more than 0.01 mm misses
+    const solids = placedSolidsOf(layersOfStep(new TextDecoder("latin1").decode(bytes)))?.solids.filter((x) => x.kind === "brep") ?? [];
+    const points = parts.flatMap((p) => p.faces.flat());
+    const on = solids.filter((x) => placedOnOf([x], points) === x).length;
+    console.log(`  ${what}: ${on} of ${solids.length} solids have every extreme vertex on occt's meshes`);
+    check(solids.length > 0 && on === solids.length, `placements: ${rel}: every solid's extreme vertices, as placed, are points of occt's meshes, curved solids included (${on}/${solids.length})`);
   }
   // a single part's own box is flat in z on its vertices, so its x and y centres are what compare
   for (const rel of ["cax-if/s1_pe_214/head_back_prt.stp", "cax-if/s1-tu-203/headback.stp"]) {
@@ -436,6 +443,9 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
     const ce = e ? centre(e) : [NaN, NaN];
     const cm = m ? centre(m) : [NaN, NaN];
     check(expected.length === 1 && parts.length === 1 && Math.abs((ce[0] as number) - (cm[0] as number)) < 0.5 && Math.abs((ce[1] as number) - (cm[1] as number)) < 0.5, `placements: ${rel}: one single part, its x and y centres agree with the file (${ce.slice(0, 2).map((v) => v.toFixed(1)).join(", ")} against ${cm.slice(0, 2).map((v) => v.toFixed(1)).join(", ")})`);
+    const single = placedSolidsOf(layersOfStep(new TextDecoder("latin1").decode(bytes)))?.solids.filter((x) => x.kind === "brep") ?? [];
+    const onSingle = single.filter((x) => placedOnOf([x], parts.flatMap((p) => p.faces.flat())) === x).length;
+    check(single.length === 1 && onSingle === 1, `placements: ${rel}: the part's extreme vertices are points of occt's mesh (${onSingle}/${single.length})`);
   }
 }
 

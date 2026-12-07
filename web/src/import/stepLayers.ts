@@ -31,6 +31,11 @@ export interface StepLayers {
   readonly mmPerUnit: number | null;
   /** each shape's box, computed once when a product's meshes need it */
   readonly boxes: Map<number, Box | null>;
+  /**
+   * each shape's extreme vertices, in millimetres: for each axis the vertex with the least and the greatest value (up
+   * to six points, fewer when one vertex is extreme on two axes), computed with its box
+   */
+  readonly extremes: Map<number, readonly (readonly [number, number, number])[]>;
 }
 
 /** One entity of the DATA section: its type ("" for a complex instance) and the text between its outer parentheses, strings kept. */
@@ -135,7 +140,7 @@ export function layersOfStep(text: string): StepLayers {
       if (it && SHAPE_TYPES.has(it.type)) shapes.push({ product, shape: item, layer: layerOf.get(item) ?? null });
     }
   }
-  return { shapes, ents, mmPerUnit: mmPerLengthUnitOf(ents, text), boxes: new Map() };
+  return { shapes, ents, mmPerUnit: mmPerLengthUnitOf(ents, text), boxes: new Map(), extremes: new Map() };
 }
 
 /** Millimetres per metre-unit of an SI_UNIT(prefix, .METRE.) entity's text, or null when it is none. */
@@ -201,7 +206,10 @@ export function layerOfMesh(layers: StepLayers, name: string, box: Box): string 
   return hits.length === 1 ? hits[0]?.layer : undefined;
 }
 
-/** A shape's box in millimetres from the vertices it reaches (null when the file's unit is unknown or it has none). */
+/**
+ * A shape's box in millimetres from the vertices it reaches (null when the file's unit is unknown or it has none). Its
+ * extreme vertices are kept beside it (`extremesOfShape`).
+ */
 export function boxOfShape(layers: StepLayers, shape: number): Box | null {
   if (layers.boxes.has(shape)) return layers.boxes.get(shape) ?? null;
   const scale = layers.mmPerUnit;
@@ -209,6 +217,8 @@ export function boxOfShape(layers: StepLayers, shape: number): Box | null {
   if (scale !== null) {
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
+    const loAt: ([number, number, number] | null)[] = [null, null, null];
+    const hiAt: ([number, number, number] | null)[] = [null, null, null];
     const seen = new Set<number>();
     const stack = [shape];
     while (stack.length > 0) {
@@ -221,19 +231,35 @@ export function boxOfShape(layers: StepLayers, shape: number): Box | null {
         const point = layers.ents.get(refsOf(e.args)[0] ?? -1);
         const xyz = point?.type === "CARTESIAN_POINT" ? /\(([^()]*)\)\s*$/.exec(point.args)?.[1]?.split(",").map(Number) : undefined;
         if (xyz && xyz.length === 3 && xyz.every(Number.isFinite)) {
+          const at: [number, number, number] = [(xyz[0] as number) * scale, (xyz[1] as number) * scale, (xyz[2] as number) * scale];
           for (let k = 0; k < 3; k++) {
-            lo[k] = Math.min(lo[k] as number, (xyz[k] as number) * scale);
-            hi[k] = Math.max(hi[k] as number, (xyz[k] as number) * scale);
+            if (at[k] < (lo[k] as number)) {
+              lo[k] = at[k];
+              loAt[k] = at;
+            }
+            if (at[k] > (hi[k] as number)) {
+              hi[k] = at[k];
+              hiAt[k] = at;
+            }
           }
         }
         continue;
       }
       for (const r of refsOf(e.args)) stack.push(r);
     }
-    if (Number.isFinite(lo[0])) box = { lo: lo as [number, number, number], hi: hi as [number, number, number] };
+    if (Number.isFinite(lo[0])) {
+      box = { lo: lo as [number, number, number], hi: hi as [number, number, number] };
+      layers.extremes.set(shape, [...new Set([...loAt, ...hiAt].filter((p): p is [number, number, number] => p !== null))]);
+    }
   }
   layers.boxes.set(shape, box);
   return box;
+}
+
+/** A shape's extreme vertices in millimetres (see `StepLayers.extremes`), none when it has no box. */
+export function extremesOfShape(layers: StepLayers, shape: number): readonly (readonly [number, number, number])[] {
+  boxOfShape(layers, shape);
+  return layers.extremes.get(shape) ?? [];
 }
 
 /** Whether two boxes agree to within 1% of the first's diagonal, and 0.1 mm. */

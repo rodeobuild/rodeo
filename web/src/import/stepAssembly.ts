@@ -9,7 +9,7 @@
 // The rotation and translation are kept apart: a placement is `r` (nine numbers, the rotation's rows) and `t`
 // (millimetres). A file whose length unit is not metric (stepLayers.ts's unit rule) gives no boxes.
 
-import { boxOfShape, layersOfStep, refsOf, stringsOf, type Box, type StepLayers } from "./stepLayers.ts";
+import { boxOfPositions, boxOfShape, extremesOfShape, layersOfStep, refsOf, stringsOf, type Box, type StepLayers } from "./stepLayers.ts";
 import { bodyFaces, isTessellatedBody, placedTriangles, tessContext, type TessFace } from "./stepTessellated.ts";
 
 /** A rigid placement: a rotation (nine numbers, row by row) and a translation in millimetres. */
@@ -101,6 +101,8 @@ export interface PlacedSolid {
   readonly path: readonly string[];
   /** a tessellated body's faces, placed in the top frame, in millimetres (none for a B-rep solid) */
   readonly faces?: readonly TessFace[];
+  /** a B-rep solid's extreme vertices (stepLayers.ts `extremesOfShape`), placed in the top frame, in millimetres */
+  readonly extremes?: readonly (readonly [number, number, number])[];
 }
 
 /** An assembly's solids as they sit in the top frame, and how many tessellated bodies were left out as copies of a B-rep solid. */
@@ -242,7 +244,10 @@ export function placedSolidsOf(layers: StepLayers): PlacedFile | null {
         continue;
       }
       const b = boxOfShape(layers, item);
-      if (b) out.push({ box: placedBox(b, at), shape: item, layer: layerOfShape.get(item) ?? null, kind: "brep", definition: here.definition, product: here.product, path: here.path });
+      if (b) {
+        const extremes = extremesOfShape(layers, item).map((q) => [0, 1, 2].map((i) => [0, 1, 2].reduce((sum, k) => sum + (at.r[3 * i + k] as number) * (q[k] as number), 0) + (at.t[i] as number)) as [number, number, number]);
+        out.push({ box: placedBox(b, at), shape: item, layer: layerOfShape.get(item) ?? null, kind: "brep", definition: here.definition, product: here.product, path: here.path, extremes });
+      }
     }
   };
   // `chain` is the product names from the file's top product down to this definition, its own name last: a solid's
@@ -292,6 +297,52 @@ export function layerOfPlacedBox(placed: readonly PlacedSolid[], box: Box): stri
   const first = hits[0];
   if (!first) return undefined;
   return hits.every((h) => h.layer === first.layer) ? first.layer : undefined;
+}
+
+/**
+ * The B-rep solid a mesh is, by the solid's own vertices: occt cuts every edge at its end vertices, so the mesh of a solid
+ * has a point at each vertex the solid has. The solid whose extreme vertices (`PlacedSolid.extremes`, up to six) all lie
+ * on points of the mesh (`pos`, x, y, z triples in millimetres), within 0.01 mm or a millionth of the mesh's size. When
+ * several do (a solid touching this one has its vertices on its mesh), the one whose box centre is nearest, if near and
+ * clearly nearest. Unlike a box's centre alone this holds for a solid whose curved faces reach past its vertices.
+ */
+export function placedOnOf(placed: readonly PlacedSolid[], pos: readonly number[]): PlacedSolid | undefined {
+  if (pos.length < 3) return undefined;
+  const box = boxOfPositions(pos);
+  const diag = Math.hypot(...[0, 1, 2].map((k) => (box.hi[k] as number) - (box.lo[k] as number)));
+  const tol = Math.max(0.01, 1e-6 * diag);
+  const inside = (q: readonly number[]): boolean => [0, 1, 2].every((k) => (q[k] as number) >= (box.lo[k] as number) - tol && (q[k] as number) <= (box.hi[k] as number) + tol);
+  const candidates = placed.filter((p) => p.kind === "brep" && (p.extremes?.length ?? 0) > 0 && p.extremes!.every(inside));
+  if (candidates.length === 0) return undefined;
+  // the mesh's points in cells of 2 tol, so a vertex is looked for among the points of its cell and the cells beside it
+  const cell = 2 * tol;
+  const keyOf = (x: number, y: number, z: number): number => ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) | 0;
+  const grid = new Map<number, number[]>();
+  for (let i = 0; i + 2 < pos.length; i += 3) {
+    const key = keyOf(Math.floor((pos[i] as number) / cell), Math.floor((pos[i + 1] as number) / cell), Math.floor((pos[i + 2] as number) / cell));
+    const list = grid.get(key);
+    if (list) list.push(i);
+    else grid.set(key, [i]);
+  }
+  const onMesh = (q: readonly number[]): boolean => {
+    const c = [0, 1, 2].map((k) => Math.floor((q[k] as number) / cell));
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++)
+          for (const i of grid.get(keyOf((c[0] as number) + dx, (c[1] as number) + dy, (c[2] as number) + dz)) ?? [])
+            if ([0, 1, 2].every((k) => Math.abs((pos[i + k] as number) - (q[k] as number)) <= tol)) return true;
+    return false;
+  };
+  const hits = candidates.filter((p) => p.extremes!.every(onMesh));
+  if (hits.length <= 1) return hits[0];
+  // a solid that touches this one (a pin in its hole) has its vertices on this mesh too: of those, the solid whose box
+  // centre is nearest the mesh's, when it is near (5% of the mesh's diagonal) and the next is further off
+  const centre = (b: Box): number[] => [0, 1, 2].map((k) => ((b.lo[k] as number) + (b.hi[k] as number)) / 2);
+  const c = centre(box);
+  const off = (p: PlacedSolid): number => Math.max(...centre(p.box).map((v, k) => Math.abs(v - (c[k] as number))));
+  const ranked = [...hits].sort((a, b) => off(a) - off(b));
+  const [first, second] = ranked as [PlacedSolid, PlacedSolid];
+  return off(first) <= Math.max(0.5, 0.05 * diag) && off(second) - off(first) > tol ? first : undefined;
 }
 
 /**
