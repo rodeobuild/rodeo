@@ -86,6 +86,8 @@ const LAYER = 51;
 const LTYPE = 57;
 const STYLE = 53;
 const VIEW = 61;
+const UCS = 63;
+const VPORT = 65;
 /** Line weights in hundredths of a millimetre by the index a DWG keeps; 28 and 29 are by layer, 30 by block and 31 the default. */
 const LINE_WEIGHTS: readonly number[] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 /** Class-defined entities that are dimensions, drawn through their block like the fixed ones. */
@@ -104,10 +106,43 @@ export interface DwgDrawing extends DxfDrawing {
   readonly preview?: DwgPreview;
   /** the program that wrote the file (AcDb:AppInfo), from R2007 on */
   readonly appInfo?: DwgAppInfo;
+  /** the file's own history: the release that wrote its header, the programs that saved it (R2004 on, where the sections are) */
+  readonly info?: DwgFileInfo;
   /** the paper-space viewports (VIEWPORT objects), each as the DXF group codes its VIEWPORT gives; see viewportEntity */
   readonly viewports?: readonly (readonly Pair[])[];
   /** every DIMENSION object (its clone point, text midpoint, override text and defining points), as the DXF groups it gives */
   readonly dimensions?: readonly (readonly Pair[])[];
+  /** the UCS table's user coordinate systems, in file order (none when the file has none) */
+  readonly ucs?: readonly DwgUcs[];
+  /** the VPORT table's viewport settings, in file order ("*Active" is the one on screen) */
+  readonly vports?: readonly DwgVport[];
+}
+
+/** A UCS table entry: a named user coordinate system, its origin, its X and Y axes, and its elevation. */
+export interface DwgUcs {
+  readonly name: string;
+  readonly origin: readonly [number, number, number];
+  readonly xAxis: readonly [number, number, number];
+  readonly yAxis: readonly [number, number, number];
+  readonly elevation: number;
+}
+
+/** A VPORT table entry: a viewport's view as the file keeps it (the view's height, aspect, centre, target and direction). */
+export interface DwgVport {
+  readonly name: string;
+  /** the view's height (40) */
+  readonly height: number;
+  /** the aspect ratio: the file's aspect value (41) divided by the height, which the file stores multiplied by it */
+  readonly aspect: number;
+  /** the view centre (12), in the view's own plane */
+  readonly centre: Pt;
+  /** the target point (17) and the direction toward the eye (16) */
+  readonly target: readonly [number, number, number];
+  readonly direction: readonly [number, number, number];
+  readonly twist: number;
+  readonly lens: number;
+  /** a perspective view (the view mode's bit 0, as 71 bit 0 in the DXF) */
+  readonly perspective: boolean;
 }
 
 /** True when the bytes start like a DWG file ("AC10xx"). */
@@ -132,6 +167,35 @@ interface DwgInfo {
   readonly summary?: DwgSummary;
   readonly preview?: DwgPreview;
   readonly appInfo?: DwgAppInfo;
+  readonly info?: DwgFileInfo;
+}
+
+/** A program that saved the file, as AcDb:AppInfoHistory lists it: its product, its build and when it saved the file. */
+export interface DwgSavedBy {
+  /** the product as the save gives it, e.g. "AutoCAD 2018" */
+  readonly product: string;
+  /** the build, e.g. "O.48.M.294" */
+  readonly build: string;
+  /** the save's date and time as the file writes it, e.g. "2019-07-26T16:05:44" */
+  readonly saved: string;
+}
+
+/**
+ * What the file's own history says (R2004 on). The header's release and maintenance version come from AcDb:AuxHeader
+ * (the release that wrote the header, which can be later than the file's format); each program that saved the file
+ * comes from AcDb:AppInfoHistory, in the order it lists them; the four 32-bit words of AcDb:RevHistory are kept as
+ * they are. The save count and the creation and update times in AcDb:AuxHeader are not read (their place is not
+ * settled, see dwg.md).
+ */
+export interface DwgFileInfo {
+  /** the release family the header's version code names, e.g. "2018 or later" (absent when the file has no AcDb:AuxHeader) */
+  readonly headerRelease?: string;
+  /** the maintenance version the header records */
+  readonly headerMaintenance?: number;
+  /** each program that saved the file, in the order the history lists them */
+  readonly savedBy: readonly DwgSavedBy[];
+  /** the words of AcDb:RevHistory, as the file holds them (ODA writes zeros and a one in the R2021 layout) */
+  readonly revision: readonly number[];
 }
 
 /** The summary fields of a drawing (AcDb:SummaryInfo): its title, subject, author, keywords, comments, who saved it last, revision and hyperlink base. */
@@ -337,7 +401,7 @@ function sections18(f: DwgFile): Map<string, Uint8Array> {
   return out;
 }
 
-const WANTED = new Set(["AcDb:Header", "AcDb:Classes", "AcDb:Handles", "AcDb:AcDbObjects", "AcDb:AcDsPrototype_1b", "AcDb:SummaryInfo", "AcDb:Preview", "AcDb:AppInfo"]);
+const WANTED = new Set(["AcDb:Header", "AcDb:Classes", "AcDb:Handles", "AcDb:AcDbObjects", "AcDb:AcDsPrototype_1b", "AcDb:SummaryInfo", "AcDb:Preview", "AcDb:AppInfo", "AcDb:AuxHeader", "AcDb:AppInfoHistory", "AcDb:RevHistory"]);
 
 /**
  * The summary, preview and app info sections, read as ACadSharp reads them. Each is only read when its
@@ -345,7 +409,12 @@ const WANTED = new Set(["AcDb:Header", "AcDb:Classes", "AcDb:Handles", "AcDb:AcD
  * field out rather than failing the drawing.
  */
 function infoOf(sections: ReadonlyMap<string, Uint8Array>, v: number): DwgInfo {
-  const out: { summary?: DwgSummary; preview?: DwgPreview; appInfo?: DwgAppInfo } = {};
+  const out: { summary?: DwgSummary; preview?: DwgPreview; appInfo?: DwgAppInfo; info?: DwgFileInfo } = {};
+  try {
+    out.info = fileInfoOf(sections.get("AcDb:AuxHeader"), sections.get("AcDb:AppInfoHistory"), sections.get("AcDb:RevHistory"));
+  } catch {
+    // a history that does not read is left out
+  }
   const summary = sections.get("AcDb:SummaryInfo");
   const preview = sections.get("AcDb:Preview");
   const appInfo = sections.get("AcDb:AppInfo");
@@ -382,6 +451,42 @@ function infoOf(sections: ReadonlyMap<string, Uint8Array>, v: number): DwgInfo {
     }
   } catch {
     // an app info that does not read is left out
+  }
+  return out;
+}
+
+/**
+ * The release families of the header's version codes (AcDb:AuxHeader's RS at 3). A code covers every release that
+ * writes it: 31 is saved by AutoCAD 2013 to 2017, and 33 by 2018 and every release after it (a 2025 save has 33 too).
+ */
+const HEADER_RELEASES: Readonly<Record<number, string>> = { 19: "R13", 21: "R14", 23: "2000 to 2002", 25: "2004 to 2006", 27: "2007 to 2009", 29: "2010 to 2012", 31: "2013 to 2017", 33: "2018 or later" };
+
+/**
+ * The file's history sections (see DwgFileInfo). AcDb:AuxHeader gives the release code (RS at 3) and the maintenance
+ * version (RS at 5). AcDb:AppInfoHistory is a list of save records, each an XML property set in UTF-16 with the
+ * product (property 258), the build (259) and the save time (10); a record without a product is skipped (the file's
+ * other properties, such as who saved it, are not kept). AcDb:RevHistory holds up to four 32-bit words.
+ */
+export function fileInfoOf(aux: Uint8Array | undefined, history: Uint8Array | undefined, rev: Uint8Array | undefined): DwgFileInfo {
+  const savedBy: DwgSavedBy[] = [];
+  if (history) {
+    const text = utf16(history);
+    for (const m of text.matchAll(/<prop_set\b[^>]*>[\s\S]*?<\/prop_set>/g)) {
+      const set = m[0];
+      const product = /<prop id="258"><string>([^<]*)<\/string>/.exec(set)?.[1];
+      if (product === undefined) continue;
+      const build = /<prop id="259"><string>([^<]*)<\/string>/.exec(set)?.[1] ?? "";
+      const saved = /<prop id="10"><datetime>([^<]*)<\/datetime>/.exec(set)?.[1] ?? "";
+      savedBy.push({ product, build, saved });
+    }
+  }
+  const revision: number[] = [];
+  if (rev) for (let k = 0; k + 4 <= rev.length && k < 16; k += 4) revision.push(u32(rev, k));
+  const out: { headerRelease?: string; headerMaintenance?: number; savedBy: DwgSavedBy[]; revision: number[] } = { savedBy, revision };
+  if (aux && aux.length >= 7) {
+    const code = u16(aux, 3);
+    out.headerRelease = HEADER_RELEASES[code] ?? `code ${code}`;
+    out.headerMaintenance = u16(aux, 5);
   }
   return out;
 }
@@ -1260,6 +1365,9 @@ interface BlockHeader {
   readonly overlay: boolean;
   /** an xref's file, as the drawing gives it; empty for other blocks */
   readonly path: string;
+  /** R13 to R2000: the block's first and last entity, which start its chain of next links; 0 for none */
+  readonly first: number;
+  readonly last: number;
 }
 
 interface Db {
@@ -1281,6 +1389,12 @@ interface Db {
   readonly sorts: Map<number, Map<number, number>>;
   /** each VIEW table entry (a named view) by handle */
   readonly views: Map<number, DxfView>;
+  /** R13 to R2000: each entity's next entity by handle (0 for the last); the chain AutoCAD draws a space in */
+  readonly links: Map<number, number>;
+  /** each UCS table entry by handle */
+  readonly ucs: Map<number, DwgUcs>;
+  /** each VPORT table entry by handle */
+  readonly vports: Map<number, DwgVport>;
 }
 
 /** What one object's decoder reads from: its data, handle and string streams. */
@@ -1301,7 +1415,7 @@ function text(c: Ctx): string {
 }
 
 function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
-  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map() };
+  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map() };
   for (const [, at] of map) {
     let name = "";
     try {
@@ -1358,7 +1472,7 @@ function readObject(
   const entity = cls ? cls.entity : ENTITY_NAMES[type] !== undefined;
   const filter = cls?.name === "SPATIAL_FILTER";
   const sort = cls?.name === "SORTENTSTABLE";
-  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== DICTIONARY && type !== XRECORD && !filter && !sort) return;
+  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && !filter && !sort) return;
   const name = cls ? cls.name : (ENTITY_NAMES[type] ?? "");
   if (entity) named(name);
 
@@ -1411,11 +1525,14 @@ function readObject(
     else if (type === LTYPE) db.lineTypes.set(handle, { name: title, dashes: lineTypeDashes(c) });
     else if (type === STYLE) db.styles.set(handle, styleRecord(c, title));
     else if (type === VIEW) db.views.set(handle, viewRecord(c, title));
+    else if (type === UCS) db.ucs.set(handle, ucsRecord(c, title));
+    else if (type === VPORT) db.vports.set(handle, vportRecord(c, title));
     else db.blocks.set(handle, blockHeader(c, title));
     return;
   }
 
   const head = entityHead(c);
+  if (v < 1018) db.links.set(handle, head.next);
   // invisible entities are not drawn
   if ((head.invisible & 1) !== 0) return;
   const body = decodeEntity(c, type, cls?.name ?? "", name);
@@ -1648,17 +1765,67 @@ function viewRecord(c: Ctx, name: string): DxfView {
 }
 
 /**
+ * A UCS table entry after its name: the origin and the X and Y directions (3BD each), then from R2000 the elevation.
+ * The orthographic view type and type that follow are not kept.
+ */
+function ucsRecord(c: Ctx, name: string): DwgUcs {
+  const m = c.m;
+  const origin = m.bd3();
+  const xAxis = m.bd3();
+  const yAxis = m.bd3();
+  const elevation = c.f.v >= 1015 ? m.bd() : 0;
+  return {
+    name,
+    origin: [origin.x, origin.y, origin.z],
+    xAxis: [xAxis.x, xAxis.y, xAxis.z],
+    yAxis: [yAxis.x, yAxis.y, yAxis.z],
+    elevation,
+  };
+}
+
+/**
+ * A VPORT table entry after its name: the view height (BD), the aspect value (BD, the aspect ratio times the height),
+ * the centre (2RD), the target and the direction (3BD each), the twist, lens length, front and back clips (BD), then
+ * the view mode as four raw bits, whose first bit is the perspective flag. The render mode that follows is not kept.
+ */
+function vportRecord(c: Ctx, name: string): DwgVport {
+  const m = c.m;
+  const height = m.bd();
+  const stored = m.bd();
+  const centre = m.rd2();
+  const target = m.bd3();
+  const direction = m.bd3();
+  const twist = m.bd();
+  const lens = m.bd();
+  m.bd(); // front clip
+  m.bd(); // back clip
+  const perspective = m.bit() === 1;
+  return {
+    name,
+    height,
+    aspect: height !== 0 ? stored / height : stored,
+    centre: { x: centre.x, y: centre.y },
+    target: [target.x, target.y, target.z],
+    direction: [direction.x, direction.y, direction.z],
+    twist,
+    lens,
+    perspective,
+  };
+}
+
+/**
  * The records of one block in the order its block header lists them (from R2004, its owned objects). Records the
  * list leaves out, and every record of a block that has no list (before R2004), follow in file order. A proxy's
  * graphic is several records under one handle, so each handle holds all of its records, in file order.
  */
-function blockOrder(list: readonly Rec[], block: BlockHeader | undefined): Rec[] {
-  if (!block || block.owned.length === 0) return [...list];
+function blockOrder(list: readonly Rec[], block: BlockHeader | undefined, links: ReadonlyMap<number, number>): Rec[] {
+  const owned = block && block.owned.length > 0 ? block.owned : chainOf(block, links);
+  if (owned.length === 0) return [...list];
   const byHandle = new Map<number, Rec[]>();
   for (const r of list) byHandle.set(r.handle, [...(byHandle.get(r.handle) ?? []), r]);
   const out: Rec[] = [];
   const seen = new Set<number>();
-  for (const handle of block.owned) {
+  for (const handle of owned) {
     const rs = byHandle.get(handle);
     if (rs && !seen.has(handle)) {
       seen.add(handle);
@@ -1666,6 +1833,27 @@ function blockOrder(list: readonly Rec[], block: BlockHeader | undefined): Rec[]
     }
   }
   for (const r of list) if (!seen.has(r.handle)) out.push(r);
+  return out;
+}
+
+/**
+ * The handles of a block's entities in the order of their chain of next links, from its first entity to its last
+ * (R13 to R2000, where the block header gives both ends). A link to an entity the reader does not hold stops the
+ * walk there; the entities after it keep file order (see blockOrder).
+ */
+function chainOf(block: BlockHeader | undefined, links: ReadonlyMap<number, number>): number[] {
+  if (!block || block.first === 0) return [];
+  const out: number[] = [];
+  const seen = new Set<number>();
+  let cur = block.first;
+  while (cur !== 0 && !seen.has(cur)) {
+    seen.add(cur);
+    out.push(cur);
+    if (cur === block.last) break;
+    const next = links.get(cur);
+    if (next === undefined) break;
+    cur = next;
+  }
   return out;
 }
 
@@ -1695,13 +1883,16 @@ function blockHeader(c: Ctx, name: string): BlockHeader {
   const base = m.bd3();
   // the file name follows the base point; it is read only for an xref, as nothing after it is needed
   const path = xref || overlaid ? text(c) : "";
-  // the handle stream: the block's own entity, then from R2004 the list of its owned objects in the order the file
-  // gives them (not for an xref, nor when the count is huge). Before R2004 the order is the entities' own links, which
-  // the reader does not follow: the order is the file's (see dwg.md)
+  // the handle stream, after the owner, reactors and dictionary that objectHead read: a null handle, then the BLOCK
+  // entity. Before R2004 the first and last entity of the block come next, and they start its chain of links; from
+  // R2004 the owned objects follow, in the order the file gives them (not for an xref, nor when the count is huge)
+  c.h.handle(c.handle); // null hard pointer
   c.h.handle(c.handle); // block_entity
+  const first = v < 1018 && owning ? c.h.handle(c.handle) : 0;
+  const last = v < 1018 && owning ? c.h.handle(c.handle) : 0;
   const owned: number[] = [];
   if (v >= 1018 && owning && ownedCount < 0xf00000) for (let k = 0; k < ownedCount; k++) owned.push(c.h.handle(c.handle));
-  return { name, owned, base: { x: base.x, y: base.y }, baseZ: base.z, xref: xref || overlaid, overlay: overlaid, path };
+  return { name, owned, base: { x: base.x, y: base.y }, baseZ: base.z, xref: xref || overlaid, overlay: overlaid, path, first, last };
 }
 
 interface Head {
@@ -1715,6 +1906,8 @@ interface Head {
   readonly style: Pair[];
   /** its extension dictionary's handle; 0 for none */
   readonly xdic: number;
+  /** R13 to R2000: the next entity's handle, from the links or from Nolinks (the handle plus one); 0 for none */
+  readonly next: number;
 }
 
 /** The data every entity starts with: its owner, layer, colour, linetype and the rest. */
@@ -1735,10 +1928,13 @@ function entityHead(c: Ctx): Head {
     layer = h.handle(c.handle);
     if (!m.bit()) lineType = h.handle(c.handle); // a linetype other than by layer
   }
-  if (v < 1018 && !m.bit()) {
-    // links to the previous and next entity
-    h.handle(c.handle);
-    h.handle(c.handle);
+  let next = 0;
+  if (v < 1018) {
+    // the links to the previous and next entity, unless Nolinks says they are the handles one below and one above
+    if (m.bit() === 0) {
+      h.handle(c.handle); // previous
+      next = h.handle(c.handle);
+    } else next = c.handle + 1;
   }
   const style: Pair[] = [];
   if (v >= 1018) {
@@ -1759,8 +1955,9 @@ function entityHead(c: Ctx): Head {
       else if (kind === 0xc1) index = 0;
       else rgb = value & 0xffffff;
     }
-    if ((colour & 0x2000) !== 0) m.bl();
     style.push(rgb !== null ? pair(420, rgb) : pair(62, index));
+    // the transparency, as DXF's 440 gives it (by layer, by block, or an alpha in the low byte; see dxf.ts styleOf)
+    if ((colour & 0x2000) !== 0) style.push(pair(440, m.bl() >>> 0));
   } else {
     style.push(pair(62, m.bs()));
   }
@@ -1782,7 +1979,7 @@ function entityHead(c: Ctx): Head {
   }
   const invisible = m.bs();
   if (v >= 1015) style.push(pair(370, lineWeightOf(m.byte())));
-  return { mode, owner, layer, invisible, lineType, style, xdic };
+  return { mode, owner, layer, invisible, lineType, style, xdic, next };
 }
 
 /** A decoded entity: its DXF type and group codes, and the block it draws. */
@@ -2949,7 +3146,7 @@ function partsOf(db: Db, header: Header): DwgParts {
   for (const [handle, b] of db.blocks) {
     if (b.xref) xrefs.push({ name: b.name, path: b.path, overlay: b.overlay, base: b.base });
     if (b.xref || /^\*(MODEL|PAPER)_SPACE/i.test(b.name)) continue;
-    blocks.set(key(handle), { base: b.base, baseZ: b.baseZ, entries: emit(blockOrder(kids.get(handle) ?? [], b)) });
+    blocks.set(key(handle), { base: b.base, baseZ: b.baseZ, entries: emit(blockOrder(kids.get(handle) ?? [], b, db.links)) });
   }
 
   const layers = new Map<string, DxfLayer>();
@@ -2962,8 +3159,8 @@ function partsOf(db: Db, header: Header): DwgParts {
   const views = [...db.views.values()];
   const tables: DxfTables = { layers, lineTypes, styles, ltscale: header.ltscale, views };
   // each space is walked in its SORTENTSTABLE's draw order; a DXF file gets the same from dxf.ts
-  const modelOrder = inDrawOrder(blockOrder(model, db.blocks.get(modelSpace)), db.sorts.get(modelSpace));
-  const paperOrder = inDrawOrder(blockOrder(paper, db.blocks.get(paperSpace)), db.sorts.get(paperSpace));
+  const modelOrder = inDrawOrder(blockOrder(model, db.blocks.get(modelSpace), db.links), db.sorts.get(modelSpace));
+  const paperOrder = inDrawOrder(blockOrder(paper, db.blocks.get(paperSpace), db.links), db.sorts.get(paperSpace));
   return { model: emit(modelOrder), paper: paperOrder, emit, blocks, tables, xrefs };
 }
 
@@ -2997,7 +3194,9 @@ function assemble(db: Db, header: Header, release: string, sources: ReadonlyMap<
   const viewports = parts.paper.filter((r) => r.type === "VIEWPORT").map((r) => r.pairs);
   // the class dimensions (ARC_DIMENSION, LARGE_RADIAL_DIMENSION) are drawn as DIMENSIONs but their points are not read, so only those with a definition point (10) are listed
   const dimensions = db.recs.filter((r) => r.type === "DIMENSION" && r.pairs.some((p) => p.code === 10)).map((r) => r.pairs);
-  return { ...drawing, skipped, release, space, unreadable: db.unreadable, viewports, dimensions };
+  const ucs = [...db.ucs.values()];
+  const vports = [...db.vports.values()];
+  return { ...drawing, skipped, release, space, unreadable: db.unreadable, viewports, dimensions, ucs, vports };
 }
 
 // ---- ACIS data of solids, regions and bodies ---------------------------------------

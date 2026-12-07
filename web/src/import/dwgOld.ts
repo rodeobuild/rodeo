@@ -34,6 +34,7 @@ const T_SOLID = 11;
 const T_BLOCK = 12;
 const T_ENDBLK = 13;
 const T_INSERT = 14;
+const T_ATTRIB = 16;
 const T_JUMP = 18;
 const T_DIMENSION = 23;
 const T_SEQEND = 17;
@@ -290,11 +291,25 @@ export function readOldDwg(bytes: Uint8Array, code: string): OldParts {
 function readEntities(ctx: Ctx, start: number, end: number, model: Entry[], paper: Entry[]): void {
   let polyOpen = false;
   let polyMesh = false;
+  // an INSERT whose attributes follow it: the list its entry went in, and the ATTRIB entries read so far
+  let insert: { list: Entry[]; attribs: Entry[] } | null = null;
   forEachObject(ctx, start, end, (at, type) => {
     if (type === T_SEQEND) {
-      // a polyline's end; an insert's attribute list is not read, so its end is dropped
+      // an insert's attribute list ends here: its attributes and its end, as a DXF file gives them
+      if (insert) {
+        insert.list.push(...insert.attribs, { type: "SEQEND", pairs: [] });
+        insert = null;
+        return;
+      }
+      // a polyline's end
       if (polyOpen && !polyMesh) (ctx.bytes[at + 1] & 0x40 ? paper : model).push({ type: "SEQEND", pairs: [] });
       polyOpen = false;
+      return;
+    }
+    if (type === T_ATTRIB && insert) {
+      const out = decode(ctx, at, type);
+      if (out === null) return count(ctx, type);
+      insert.attribs.push(...out.entries);
       return;
     }
     if (type === T_VERTEX && (!polyOpen || polyMesh)) return count(ctx, type);
@@ -306,6 +321,8 @@ function readEntities(ctx: Ctx, start: number, end: number, model: Entry[], pape
     }
     const list = ctx.bytes[at + 1] & 0x40 ? paper : model;
     for (const e of out.entries) list.push(e);
+    // the flag 0x80 says the attributes follow, each an ATTRIB record until the SEQEND
+    if (type === T_INSERT && (ctx.bytes[at + 1] & 0x80) !== 0) insert = { list, attribs: [] };
   });
 }
 
@@ -487,9 +504,10 @@ function decode(ctx: Ctx, at: number, type: number): { entries: Entry[]; mesh?: 
       const height = r.f64();
       const text = r.tv();
       const pairs: Pair[] = [...xyz(ins, c.elev, 10), num(40, height), { code: 1, value: text }];
-      if (c.opts & 1) pairs.push(num(50, r.f64()));
+      // the turn and the slant are in radians, as an arc's angles are
+      if (c.opts & 1) pairs.push(num(50, r.f64() * deg));
       if (c.opts & 2) pairs.push(num(41, r.f64()));
-      if (c.opts & 4) pairs.push(num(51, r.f64()));
+      if (c.opts & 4) pairs.push(num(51, r.f64() * deg));
       // the style, by its index in the STYLE table: its name is what the text's font is looked up by
       if (c.opts & 8) {
         const index = r.u8();
@@ -517,8 +535,33 @@ function decode(ctx: Ctx, at: number, type: number): { entries: Entry[]; mesh?: 
       if (c.opts & 32) pairs.push(num(71, r.u16()));
       if (c.opts & 64) pairs.push(num(44, r.f64()));
       if (c.opts & 128) pairs.push(num(45, r.f64()));
-      if (c.flag & 0x80) pairs.push(num(66, 1)); // the attributes follow, and are not read
+      if (c.flag & 0x80) pairs.push(num(66, 1)); // the attributes follow, each an ATTRIB record before the SEQEND
       return one("INSERT", pairs);
+    }
+    case T_ATTRIB: {
+      // as TEXT with the tag and the flags after the value, and its optional fields one bit higher (libredwg's R11
+      // ATTRIB): the position (2RD, z from the elevation), the height, the value (TV), the tag (TV, read and not kept
+      // as the R13 reader drops it), the flags (RC: 70), then the turn, width, slant, style, generation, alignment,
+      // alignment point, extrusion and vertical alignment, each when its bit of the options is set
+      const ins = r.pt2();
+      const height = r.f64();
+      const value = r.tv();
+      r.tv(); // the tag
+      const pairs: Pair[] = [...xyz(ins, c.elev, 10), num(40, height), { code: 1, value }, num(70, r.u8())];
+      if (c.opts & 2) pairs.push(num(50, r.f64() * deg));
+      if (c.opts & 4) pairs.push(num(41, r.f64()));
+      if (c.opts & 8) pairs.push(num(51, r.f64() * deg));
+      if (c.opts & 16) {
+        const index = r.u8();
+        if (index < ctx.styleNames.length) pairs.push({ code: 7, value: ctx.styleNames[index] });
+      }
+      if (c.opts & 32) r.u8(); // the generation flags
+      if (c.opts & 64) pairs.push(num(72, r.u8()));
+      const align = c.opts & 128 ? r.pt2() : null;
+      if (c.opts & 256) r.skip(24); // the extrusion, not kept
+      if (c.opts & 512) pairs.push(num(74, r.u8()));
+      if (align) pairs.push({ code: 11, value: String(align.x) }, { code: 21, value: String(align.y) }, num(31, c.elev));
+      return one("ATTRIB", pairs);
     }
     case T_POLYLINE: {
       const flags = c.opts & 1 ? r.u8() : 0;

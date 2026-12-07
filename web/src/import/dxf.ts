@@ -377,7 +377,7 @@ export interface DxfView {
   /** the lens length in millimetres (42) and the twist angle in degrees (50) */
   readonly lens: number;
   readonly twist: number;
-  /** a perspective view (71 bit 1); a parallel one otherwise */
+  /** a perspective view (71, its value 1); a parallel one otherwise */
   readonly perspective: boolean;
 }
 

@@ -421,9 +421,22 @@ if (!samples) {
       return JSON.stringify(Object.fromEntries(Object.entries(n).sort()));
     };
     const drawnOurs = tally(parseDwgOld(bytes, folder).entities);
-    // the twin's ATTRIB (an insert's attribute value) is left out: the pre-R13 INSERT's attributes are not read (a known gap)
-    const drawnTwin = tally(parseDxf(readFileSync(twin, "latin1")).entities.filter((e) => e.type !== "ATTRIB"));
+    const drawnTwin = tally(parseDxf(readFileSync(twin, "latin1")).entities);
     check(drawnOurs === drawnTwin, `${rel} draws what its twin draws, by type (${drawnOurs} against ${drawnTwin})`);
+    // the attributes of an INSERT (ATTRIB): each one's value, height and position, against the twin's
+    const attribKey = (e: { shape: { kind: string; at?: { x: number; y: number }; text?: string; height?: number } }): string =>
+      e.shape.kind === "text" && e.shape.at ? `${e.shape.text}|${e.shape.at.x.toFixed(6)},${e.shape.at.y.toFixed(6)}|${(e.shape.height ?? 0).toFixed(6)}` : "?";
+    const attribsOurs = parseDwgOld(bytes, folder).entities.filter((e) => e.type === "ATTRIB").map(attribKey);
+    const attribsTwin = parseDxf(readFileSync(twin, "latin1")).entities.filter((e) => e.type === "ATTRIB").map(attribKey);
+    check(JSON.stringify(attribsOurs) === JSON.stringify(attribsTwin), `${rel} attributes match the twin's (${attribsOurs.join(" ; ") || "none"} against ${attribsTwin.join(" ; ") || "none"})`);
+  }
+  // a TEXT's turn is kept in radians, as an arc's angles are: ACEB10 (libredwg's R11 test file, no twin) turns its side-view labels a quarter turn each way
+  const aceb = join(samples, "AC1009", "ACEB10.dwg");
+  if (existsSync(aceb)) {
+    const p = readOldDwg(new Uint8Array(readFileSync(aceb)), "AC1009");
+    const turns = [...p.model, ...p.paper, ...[...p.blocks.values()].flatMap((b) => b.entries)].filter((e) => e.type === "TEXT").map((e) => Number(e.pairs.find((q) => q.code === 50)?.value ?? 0));
+    check(turns.some((t) => Math.abs(t - 270) < 1e-6) && turns.some((t) => Math.abs(t - 90) < 1e-6) && turns.every((t) => t >= 0 && t < 360),
+      `R11: a TEXT's turn is read in radians and kept in degrees (ACEB10's labels at ${[...new Set(turns.map((t) => Math.round(t)))].join(", ")})`);
   }
   check(read > 0 && compared > 0, `${read} pre-R13 samples read, ${compared} compared with a DXF twin`);
 }

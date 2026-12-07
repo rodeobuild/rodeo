@@ -22,7 +22,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Pt } from "../core/types.ts";
 import { aciColor, dxfAcisObjects, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfShape } from "./dxf.ts";
-import { dwgAcisObjects, dwgSource, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
+import { dwgAcisObjects, dwgSource, fileInfoOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
 import type { MeshView } from "./mesh.ts";
 
 let failures = 0;
@@ -238,12 +238,21 @@ const layer = (v: number, handle: number, name: string, aci = 7, weight = 31, of
     h.handle(0, 5); // line type
   });
 
-const block = (v: number, handle: number, name: string, base: Pt, owned: readonly number[] = []): Obj =>
+/**
+ * A block header. Before R2004 it gives the first and last entity of the block (`ends`), which start the chain of
+ * links; from R2004 it lists its owned objects, in the order it draws them.
+ */
+const block = (v: number, handle: number, name: string, base: Pt, owned: readonly number[] = [], ends: readonly [number, number] = [0, 0]): Obj =>
   tableObject(v, handle, BLOCK_HEADER, name, (d, h) => {
     for (let k = 0; k < (v >= 1015 ? 5 : 4); k++) d.bit(0); // anonymous, attributes, xref, overlaid, loaded
     if (v >= 1018) d.bl(owned.length);
     d.bd3(base.x, base.y);
+    h.handle(0, 3); // the null hard pointer
     h.handle(0, 3); // the block's own entity (none)
+    if (v < 1018) {
+      h.handle(ends[0], 4); // first entity
+      h.handle(ends[1], 4); // last entity
+    }
     // from R2004 the block lists its owned objects, in the order it draws them
     if (v >= 1018) for (const o of owned) h.handle(o, 4);
   });
@@ -285,6 +294,8 @@ interface Place {
   readonly colour?: number | { rgb: number };
   /** the weight's index: 29 by layer (when left out), 31 the default */
   readonly weight?: number;
+  /** R13 to R2000: the previous and next entity's handles (0 for none); left out, Nolinks says +1 and -1 */
+  readonly links?: { readonly prev: number; readonly next: number };
 }
 
 /** An entity: the common head every one starts with, then `body` writes its own data and handles. */
@@ -302,7 +313,14 @@ function entity(v: number, handle: number, type: number, p: Place, body: (d: Bit
   data.bl(0);
   if (v >= 1018) data.bit(1);
   else handles.handle(0, 3);
-  if (v < 1018) data.bit(1); // no links to the next and previous entity
+  if (v < 1018) {
+    // the links to the previous and next entity, or Nolinks (1) when they are the handles one below and one above
+    if (p.links) {
+      data.bit(0);
+      handles.handle(p.links.prev, 4);
+      handles.handle(p.links.next, 4);
+    } else data.bit(1);
+  }
   colour(v, data, p.colour ?? 7);
   data.bd(1); // linetype scale
   handles.handle(p.layer, 5);
@@ -1506,15 +1524,91 @@ const SORT_CLASS = [{ number: 500, dxf: "SORTENTSTABLE", entity: false }];
   );
   check(JSON.stringify(ys(deleted)) === "[5,0]", `a deleted entity (handle 0) in a sort table is left out (${ys(deleted)})`);
 
+  // the VPORT and UCS tables: built records read back with their values (no public file here has a user UCS)
+  const vport = (v: number, handle: number, name: string, o: { height: number; aspect: number; centre: Pt; target: [number, number, number]; direction: [number, number, number]; twist: number; lens: number; perspective: boolean }): Obj =>
+    tableObject(v, handle, 65, name, (d) => {
+      d.bd(o.height);
+      d.bd(o.aspect * o.height); // the file stores the aspect ratio times the height
+      d.rd(o.centre.x);
+      d.rd(o.centre.y);
+      d.bd3(...o.target);
+      d.bd3(...o.direction);
+      d.bd(o.twist);
+      d.bd(o.lens);
+      d.bd(0); // front clip
+      d.bd(0); // back clip
+      d.bit(o.perspective ? 1 : 0); // the view mode's four raw bits: the first is the perspective flag
+      d.bit(0);
+      d.bit(0);
+      d.bit(0);
+      if (v >= 1015) d.rc(0); // render mode
+    });
+  const ucs = (v: number, handle: number, name: string, o: { origin: [number, number, number]; x: [number, number, number]; y: [number, number, number]; elevation: number }): Obj =>
+    tableObject(v, handle, 63, name, (d) => {
+      d.bd3(...o.origin);
+      d.bd3(...o.x);
+      d.bd3(...o.y);
+      d.bd(o.elevation);
+      d.bs(0); // orthographic view type
+      d.bs(0); // orthographic type
+    });
+  for (const v of [1015, 1018]) {
+    const tag = v === 1015 ? "R2000" : "R2004";
+    const d = parseDwg((v === 1015 ? r2000 : r2004)([
+      layer(v, 0x10, "Walls"),
+      block(v, 0x1f, "*Model_Space", { x: 0, y: 0 }),
+      ucs(v, 0x70, "PLAN", { origin: [1, 2, 3], x: [1, 0, 0], y: [0, 1, 0], elevation: 4 }),
+      vport(v, 0x71, "*Active", { height: 20, aspect: 2.5, centre: { x: 3, y: 4 }, target: [5, 6, 7], direction: [0, 0, 1], twist: 0.5, lens: 50, perspective: true }),
+    ]));
+    const u = d.ucs?.[0];
+    check(d.ucs?.length === 1 && u?.name === "PLAN" && nearPt({ x: u.origin[0], y: u.origin[1] }, { x: 1, y: 2 }) && near(u.origin[2], 3) && near(u.xAxis[0], 1) && near(u.yAxis[1], 1) && near(u.elevation, 4), `${tag} UCS table: a named UCS with its origin, axes and elevation`);
+    const p = d.vports?.[0];
+    check(d.vports?.length === 1 && p?.name === "*Active" && near(p.height, 20) && near(p.aspect, 2.5) && nearPt(p.centre, { x: 3, y: 4 }) && near(p.target[2], 7) && near(p.direction[2], 1) && near(p.twist, 0.5) && near(p.lens, 50) && p.perspective === true, `${tag} VPORT table: height, aspect (the stored value over the height), centre, target, direction and the perspective bit`);
+  }
+
+  // the history sections: the header's release family and maintenance version, the save records of AppInfoHistory
+  // (the one with a product, in UTF-16), and the words of RevHistory
+  const aux = new Uint8Array(20);
+  aux.set([0xff, 0x88, 0x01, 0x21, 0x00, 0x1d, 0x00]);
+  const history = Buffer.from(
+    '<prop_set fmt_id="x"><prop id="10"><datetime>2019-07-26T16:05:44</datetime></prop><prop id="258"><string>AutoCAD 2018</string></prop><prop id="259"><string>O.48.M.294</string></prop></prop_set>' +
+      '<prop_set fmt_id="y"><prop id="258a"><boolval>true</boolval></prop></prop_set>',
+    "utf16le",
+  );
+  const rev = new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+  const info = fileInfoOf(aux, new Uint8Array(history), rev);
+  check(info.headerRelease === "2018 or later" && info.headerMaintenance === 29, `the header's release family and maintenance version are read (${info.headerRelease}, ${info.headerMaintenance})`);
+  check(JSON.stringify(info.savedBy) === JSON.stringify([{ product: "AutoCAD 2018", build: "O.48.M.294", saved: "2019-07-26T16:05:44" }]), `AppInfoHistory: the save with a product is read, one without is skipped (${JSON.stringify(info.savedBy)})`);
+  check(JSON.stringify(info.revision) === "[0,0,1,0]", `RevHistory: its four words are kept (${JSON.stringify(info.revision)})`);
+
   // R2004: a block lists its owned objects; they draw in that order, whatever order the file puts them in
   const owned = parseDwg(r2004([layer(1018, 0x10, "Walls"), block(1018, 0x1f, "*Model_Space", { x: 0, y: 0 }, [0x41, 0x40]), ...lines(1018)]));
   check(JSON.stringify(ys(owned)) === "[5,0]", `from R2004 a block's owned list gives the draw order (${ys(owned)})`);
+
+  // R2000 and R13 to R2000: the block header gives the first and last entity, and each entity links to its next one.
+  // The chain 0x40 to 0x42 to 0x41 draws its lines at y 0, 10 and 5, against the file's order 0, 5 and 10
+  const chained = parseDwg(
+    r2000([
+      layer(1015, 0x10, "Walls"),
+      block(1015, 0x1f, "*Model_Space", { x: 0, y: 0 }, [], [0x40, 0x41]),
+      line(1015, 0x40, { mode: 2, layer: 0x10, links: { prev: 0, next: 0x42 } }, { x: 0, y: 0 }, { x: 10, y: 0 }),
+      line(1015, 0x41, { mode: 2, layer: 0x10, links: { prev: 0x42, next: 0 } }, { x: 0, y: 5 }, { x: 10, y: 5 }),
+      line(1015, 0x42, { mode: 2, layer: 0x10, links: { prev: 0x40, next: 0x41 } }, { x: 0, y: 10 }, { x: 10, y: 10 }),
+    ]),
+  );
+  check(JSON.stringify(ys(chained)) === "[0,10,5]", `R2000: a block's chain of entity links gives the draw order (${ys(chained)})`);
 }
 
 const samples = process.env.DWG_SAMPLES;
 if (samples) {
   /** Pairs whose DWG and DXF are not one save of one drawing, so they differ for reasons of their own. */
   const DIFFERENT_SAVES = new Set(["BLOCKPOLARPARAMETER.dwg"]);
+  /**
+   * Files whose *Active VPORT's height, aspect and centre read differently from their twin's (the target, direction,
+   * lens and twist agree in each). Open question in dwg.md: each DWG's own sibling release, where it has one, reads the
+   * same as the DWG, so the twin is the likelier stale one, but that is not proved.
+   */
+  const VPORT_GAPS = new Set(["AC1015/example_2000.dwg", "AC1027/gh109_1.dwg", "AC1021/Line.dwg", "AC1024/gh209_1.dwg", "AC1032/example_2018.dwg"]);
   /**
    * R14 drawings whose DXF twin keeps their three MULTILEADERs as one ACAD_PROXY_ENTITY, so the twin
    * has no MULTILEADER and one MText fewer than the DWG, and cannot say what they draw. Keyed by path
@@ -1564,7 +1658,7 @@ if (samples) {
     const out: Record<string, number> = {};
     for (const e of d.entities) {
       const lt = e.style.lineType;
-      const k = `${e.type} #${e.style.color.toString(16).padStart(6, "0")} ${e.style.weight ?? "-"} ${lt ? `${lt.name.toUpperCase()}[${lt.dashes.map((x) => +x.toPrecision(6))}]` : "-"}`;
+      const k = `${e.type} #${e.style.color.toString(16).padStart(6, "0")} ${e.style.weight ?? "-"} ${lt ? `${lt.name.toUpperCase()}[${lt.dashes.map((x) => +x.toPrecision(6))}]` : "-"}${e.style.opacity !== undefined && e.style.opacity < 1 ? ` α${e.style.opacity.toFixed(3)}` : ""}`;
       out[k] = (out[k] ?? 0) + 1;
     }
     return out;
@@ -1750,16 +1844,46 @@ if (samples) {
       const viewsDxf = (x.views ?? []).map(viewKey).sort();
       if (viewsDwg.length > 0 || viewsDxf.length > 0) console.log(`info  ${name} vs ${twin.split("/").pop()}: ${viewsDwg.length} named views in the DWG, ${viewsDxf.length} in the DXF`);
       if (viewsDwg.join("\n") !== viewsDxf.join("\n")) differences.push(`views ${viewsDwg.length} vs ${viewsDxf.length}: ${viewsDwg.join(" ; ")} vs ${viewsDxf.join(" ; ")}`);
-      // the draw order: the entities in the order the file gives them, by type and layer. A DWG from R2004 on draws in its
-      // block's owned order (SORTENTSTABLE applied), so it must match its twin here; before R2004 it is noted, not failed
+      // the VPORT table: each viewport against the twin's entry of the same name (its view's target, direction, lens and
+      // twist always; its height, aspect and centre too, except in the files listed in VPORT_GAPS)
+      const vportsTwin = new Map<string, Map<number, number>>();
+      for (const pairs of entityPairsOf(source, "VPORT")) {
+        const nums = new Map<number, number>();
+        for (const q of pairs) if (q.code !== 2 && q.code !== 0 && !Number.isNaN(Number(q.value))) nums.set(q.code, Number(q.value));
+        vportsTwin.set((pairs.find((q) => q.code === 2)?.value ?? "").toUpperCase(), nums);
+      }
+      for (const v of d.vports ?? []) {
+        const t = vportsTwin.get(v.name.toUpperCase());
+        if (!t) {
+          differences.push(`VPORT ${v.name} is not in the twin`);
+          continue;
+        }
+        const pairsToCheck: [string, number, number][] = [
+          ["target x", v.target[0], t.get(17) ?? NaN],
+          ["target y", v.target[1], t.get(27) ?? NaN],
+          ["target z", v.target[2], t.get(37) ?? NaN],
+          ["direction x", v.direction[0], t.get(16) ?? NaN],
+          ["direction y", v.direction[1], t.get(26) ?? NaN],
+          ["direction z", v.direction[2], t.get(36) ?? NaN],
+          ["lens", v.lens, t.get(42) ?? NaN],
+          ["twist (degrees)", (v.twist * 180) / Math.PI, t.get(50) ?? NaN],
+        ];
+        if (VPORT_GAPS.has(name)) console.log(`note  ${name} VPORT ${v.name}: height, aspect and centre differ from the twin (known gap, see dwg.md)`);
+        else pairsToCheck.push(["centre x", v.centre.x, t.get(12) ?? NaN], ["height", v.height, t.get(40) ?? NaN], ["aspect", v.aspect, t.get(41) ?? NaN], ["centre y", v.centre.y, t.get(22) ?? NaN]);
+        for (const [label, ours, theirs] of pairsToCheck) {
+          if (!(Math.abs(ours - theirs) <= 1e-6 * Math.max(1, Math.abs(theirs)))) differences.push(`VPORT ${v.name} ${label} ${ours} vs ${theirs}`);
+        }
+      }
+      // the draw order: the entities in the order the file gives them, by type and layer. A DWG draws in its block's
+      // owned order from R2004 (SORTENTSTABLE applied) and in its entity chain's order before it (R13 to R2000), so it
+      // must match its twin here
       if (sameCounts(a, b)) {
         const orderDwg = d.entities.map((e) => `${e.type}|${e.layer}`);
         const orderDxf = x.entities.map((e) => `${e.type}|${e.layer}`);
         if (orderDwg.join("\n") !== orderDxf.join("\n")) {
           const at = orderDwg.findIndex((k, i) => k !== orderDxf[i]);
           const message = `draw order differs from entity ${at} (${orderDwg[at] ?? "end"} vs ${orderDxf[at] ?? "end"})`;
-          if (Number(d.release) >= 2004) differences.push(message);
-          else console.log(`note  ${name} vs ${twin.split("/").pop()}: ${message} (before R2004 the draw order is a known gap)`);
+          differences.push(message);
         }
       }
       const label = `${name} matches ${twin.split("/").pop()}`;
