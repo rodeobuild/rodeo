@@ -189,6 +189,30 @@ if (rosetta) {
       check(!!rodeo && rodeo.layers.map((l) => l.material).join(",") === vw?.layers.map((l) => l.material).join(","), `${label}, IFC ${version}: components named ${rodeo?.layers.map((l) => l.material).join(" and ")}, as Vectorworks names them (${vw?.layers.map((l) => l.material).join(" and ")})`);
     }
   }
+  // the named slab style's slab (2026-12-07): a Slab plug-in whose layers are its own type-69 child. Vectorworks writes
+  // one 250 mm layer, AXIS3 NEGATIVE from 0 (the slab's top, its mesh -250 to 0), and the type its style names
+  console.log("Vectorworks' own IFC of resource.slab_style.named (2027 build)");
+  const VWS = readFileSync(`${rosetta}/files/resource.slab_style.named/resource.slab_style.named.ifc`, "utf8");
+  const vws = usagesOf(VWS)[0] ?? null;
+  check(vws !== null && vws.axis === "AXIS3" && vws.layers.length === 1, `Vectorworks' file has one AXIS3 usage of one layer (${vws?.axis} ${vws?.sense} ${vws?.offset}, ${vws?.layers.map((l) => l.thickness).join(", ")})`);
+  for (const [label, file] of [
+    ["2023 save", `${rosetta}/files/resource.slab_style.named/resource.slab_style.named.v2023.vwx`],
+    ["2027 source", `${rosetta}/sources/resource.slab_style.named.vwx`],
+  ] as const) {
+    const sess = openVwx(new Uint8Array(readFileSync(file)), basename(file));
+    const slab = (sess.doc as unknown as Model).recs.filter((r) => r.type === 86).map((r) => guidOf(r)).map((id) => sess.doc.slab(id)).find((x) => x !== null) ?? null;
+    check(!!slab && slab.thickness === 250 && slab.style === "Rosetta-SlabStyle" && slab.layers?.length === 1, `${label}: its Slab plug-in reads as 250 mm of Rosetta-SlabStyle in one layer (${slab?.thickness} ${slab?.style} ${slab?.layers?.length})`);
+    const layers = new Set(sess.doc.layers().map((l) => l.id));
+    for (const version of ["2x3", "4"] as const) {
+      const text = exportIfc(sess.doc, layers, basename(file), when, version);
+      const rodeo = usagesOf(text).find((u) => u.axis === "AXIS3");
+      check(
+        !!rodeo && !!vws && rodeo.sense === vws.sense && rodeo.offset === vws.offset && rodeo.layers.map((l) => l.thickness).join(",") === vws.layers.map((l) => l.thickness).join(","),
+        `${label}, IFC ${version}: AXIS3 ${rodeo?.sense} ${rodeo?.offset}, ${rodeo?.layers.map((l) => l.thickness).join(" then ")} mm: the same as Vectorworks (${vws?.sense} ${vws?.offset}, ${vws?.layers.map((l) => l.thickness).join(" then ")} mm)`,
+      );
+      check(/IFCSLABTYPE\('[^']*',(#\d+|\$),'Rosetta-SlabStyle'/.test(text), `${label}, IFC ${version}: the slab's type is named Rosetta-SlabStyle, as Vectorworks names it`);
+    }
+  }
   // the Vectorworks door and window drawings (2026-12-07): each one's writer output in all three schemas, through the
   // validator (IFC_PYTHON) and read back for its door, window and wall parts
   // the drawing's door and window objects (with_door_window is a wall cut for them, with no door objects of its own)

@@ -167,6 +167,7 @@ export const RELEASES: readonly Release[] = [
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.
 - STEP tolerances, dimensions and layers land on the right part in more assemblies, rounded parts included: each mesh is matched to its solid by the solid's own corners, not only by its middle.
 - Export IFC gives walls and slabs a material layer as thick as they are, walls their lengths, areas and volumes, and IFC 4 files whole flat faces instead of triangles.
+- Export IFC gives slabs drawn with Vectorworks' Slab tool their layers and their style's name, as Vectorworks' own IFC export does, where before they had no material layers.
 - MicroStation cells come in whole, scaled and turned as placed, and a 3D DGN's arcs, ellipses and turned texts come in too.
 - MicroStation V8 cells keep their names (in each part's data), and drawings with named cells bring in hatch lines and ellipses they left out before.
 - Rhino dimensions and leaders come in as their lines, arrows and text, and hatches as their outlines; Rhino curves and points off the ground keep their height, and point clouds come in.

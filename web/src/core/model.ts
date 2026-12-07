@@ -308,6 +308,8 @@ export const CAMERA_PLUGIN = "RenderWorks Camera";
 const LANDMARK_PLANT = "Plant";
 /** the plug-in a Space object is */
 const SPACE_PLUGIN = "Space";
+/** the plug-in a slab drawn with Vectorworks' Slab tool is (2023 on), its layers in its own type-69 child */
+const SLAB_PLUGIN = "Slab";
 /**
  * The tags (as stored) of a Space's own data that Vectorworks keeps beside its drawing and doesn't draw: its gross
  * and net boundary polylines (Gbps, Nbps) and the group tagged ghps (building.space.rect's DWG draws only the
@@ -2294,10 +2296,25 @@ export class Model implements VwxDocument {
 
   slab(id: string): SlabInfo | null {
     const r = this.rec(id);
+    if (r && this.pluginName(r) === SLAB_PLUGIN) return this.slabPlugin(id, r);
     if (r?.type !== SLAB || r.data.length < SLAB_END) return null;
     const thickness = f64(r.data, SLAB_THICKNESS);
     if (!Number.isFinite(thickness)) return null;
     const layers = this.buildUpOf(r, thickness, this.slabStyleRec(r));
+    return { thickness, style: this.objectStyle(id), ...(layers ? { layers } : {}) };
+  }
+
+  /**
+   * A Slab plug-in's thickness, style and layers: the layers of its own type-69 child (both public Slab plug-ins hold one,
+   * 2023 save and 2027 source), its thickness their sum, and its style the one its Style parameter names. Null when it
+   * holds no layers, as its thickness is then not read.
+   */
+  private slabPlugin(id: string, r: Rec): SlabInfo | null {
+    const own = r.children.find((c) => c.type === STYLE_LAYERS);
+    const read = own ? readStyleLayers(own.data) : null;
+    const thickness = read?.reduce((n, l) => n + l.thickness, 0) ?? 0;
+    if (!read || !(thickness > 0)) return null;
+    const layers = usableLayers(read, thickness);
     return { thickness, style: this.objectStyle(id), ...(layers ? { layers } : {}) };
   }
 
