@@ -11,6 +11,7 @@
 import type { ReadRange } from "../pln.ts";
 import { ATTRIBUTE_CLASSES, readAttributes, type ArchicadAttributes } from "./attributes.ts";
 import { CLASSIFICATION_CLASSES, readClassifications, type Classifications } from "./classifications.ts";
+import { PROPERTY_CLASSES, PROPERTY_VALUE_CLASSES, readProperties, type Properties } from "./properties.ts";
 import { CONSTRUCTION_CLASSES, readConstruction, type Construction } from "./construction.ts";
 import { DRAFTING_CLASSES, readDrafting, type Drafting } from "./drafting.ts";
 import { LIBPART_CLASSES, LIBPART_CONTENT_CLASS, readLibParts, readLibraryFiles, type LibParts, type LibraryFile } from "./libparts.ts";
@@ -19,7 +20,7 @@ import { readObjects, type ObjectsByClass } from "./objects.ts";
 import { STRUCTURE_CLASSES, placeAttachedNodes, readStructure, withFlightSteps, withRailingNodePoints, withWalkSteps, type Structure } from "./structure.ts";
 
 /** Every class a decoder reads. */
-export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES)]);
+export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES, ...Object.values(CLASSIFICATION_CLASSES), PROPERTY_CLASSES.definition, PROPERTY_CLASSES.group, ...PROPERTY_VALUE_CLASSES]);
 
 /** What the decoders read of a file. */
 export interface ArchicadRead {
@@ -34,6 +35,8 @@ export interface ArchicadRead {
   readonly modelViewOptions?: ModelViewOptions;
   /** the project's classification systems and the item each element is classified as (classifications.ts) */
   readonly classifications?: Classifications;
+  /** the property definitions and the values elements store (properties.ts); none when no element stores one */
+  readonly properties?: Properties;
 }
 
 /** Each decoder's reading of the gathered objects; `step` hears each one start. */
@@ -52,7 +55,8 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   const library = objects.has(LIBPART_CONTENT_CLASS) ? readLibraryFiles(objects).files : undefined;
   const modelViewOptions = readModelViewOptions(objects);
   const classifications = readClassifications(objects);
-  return { attributes, construction, structure, drafting, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}), ...(classifications.elements.size ? { classifications } : {}) };
+  const properties = readProperties(objects);
+  return { attributes, construction, structure, drafting, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}), ...(classifications.elements.size ? { classifications } : {}), ...(properties.values.size ? { properties } : {}) };
 }
 
 /** Reads a file of `size` bytes by ranges; `progress` hears how far the walk is (0..1), `step` each decoder. */

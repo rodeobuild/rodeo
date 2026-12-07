@@ -30,6 +30,7 @@
 import type { Attributes, NewShape, Pt } from "../../core/types.ts";
 import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Slab, type Storey, type TextureImage, type Wall } from "../building.ts";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
+import type { PropertyDefinition } from "./properties.ts";
 import { patternStrokes, type PatternLine } from "../dxf.ts";
 import { imageFileKey } from "./imageColors.ts";
 import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
@@ -143,13 +144,27 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const approximated = new Map<string, number>();
   const approx = (note: string): void => void approximated.set(note, (approximated.get(note) ?? 0) + 1);
   // an element's classification item (classifications.ts) as a property set of its own: the item's name and its
-  // system's name and version, as Archicad's Classification panel shows them; none when the element has no item
+  // system's name and version, as Archicad's Classification panel shows them; none when the element has no item. And
+  // the property values an element stores (properties.ts) as one "Archicad Properties" set, each typed as its
+  // definition says; a property the element leaves at its default has no stored value, so it is not listed, and
+  // expression properties, which Archicad computes, are left out.
+  const stored = r.properties;
   const classes = r.classifications;
   const classified = (guid: string): PropertySets => {
+    const sets: PropertySets = {};
     const item = classes?.items.get(classes.elements.get(guid) ?? "");
-    if (!item) return {};
-    const system = classes?.systems.find((x) => x.guid === item.system);
-    return { "Archicad Classification": [text("Item", item.name), ...(system ? [text("System", `${system.name} ${system.version}`.trim())] : [])] };
+    if (item) {
+      const system = classes?.systems.find((x) => x.guid === item.system);
+      sets["Archicad Classification"] = [text("Item", item.name), ...(system ? [text("System", `${system.name} ${system.version}`.trim())] : [])];
+    }
+    const rows: Property[] = [];
+    for (const v of stored?.values.get(guid) ?? []) {
+      const def = stored?.definitions.get(v.definition);
+      if (!def || def.expression) continue;
+      rows.push(propertyRow(def, v.value));
+    }
+    if (rows.length) sets["Archicad Properties"] = rows;
+    return sets;
   };
 
   // storeys: the project's own stories; an element on a hotlinked module's story is the module's own
@@ -1487,6 +1502,15 @@ const uprightDeg = (rad: number): number => {
 const unitRgb = (c: Rgb255): { r: number; g: number; b: number } => ({ r: c.r / 255, g: c.g / 255, b: c.b / 255 });
 
 const text = (name: string, value: string): Property => ({ name, kind: "text", value });
+
+
+/** A stored property value as a property: a number with its unit in its name, an integer, a boolean, or text (an enumeration's value's name too). */
+function propertyRow(def: PropertyDefinition, value: string | number | boolean): Property {
+  const name = def.unit && typeof value === "number" ? `${def.name} (${def.unit})` : def.name;
+  if (typeof value === "number") return { name, kind: def.kind === "integer" ? "integer" : "number", value: Number(value.toPrecision(6)) };
+  if (typeof value === "boolean") return { name, kind: "boolean", value };
+  return { name, kind: "text", value };
+}
 const length = (name: string, metres: number): Property => ({ name, kind: "length", value: round(metres * M) });
 const angle = (name: string, rad: number): Property => ({ name, kind: "angle", value: round(deg(rad)) });
 function area(name: string, rings: readonly Pt[][]): Property {
