@@ -1,14 +1,17 @@
-// Writes a DWG drawing in AutoCAD 2000's layout (AC1015), stage 1: uncompressed sections, one CRC per section
-// and per object, no pages. The drawing comes from Rodeo's own AutoCAD 2000 DXF writer (exportDxf in dxf.ts):
-// its tables, blocks, entities and dictionaries are read back from that text with their handles, and each
-// object is encoded field for field in the bit form the DWG reader (import/dwg.ts) reads for R2000. Objects
-// stage 1 does not encode (MTEXT, HATCH, DIMENSION, SPLINE, VPORT, DIMSTYLE and the rest) are left out and
-// counted in the report; nothing else is dropped silently.
+// Writes a DWG drawing in AutoCAD 2000's layout (AC1015): uncompressed sections, one CRC per section and per object,
+// no pages. The drawing comes from Rodeo's own AutoCAD 2000 DXF writer (exportDxf in dxf.ts): its tables, blocks,
+// entities and dictionaries are read back from that text with their handles, and each object is encoded field for
+// field in the bit form the DWG reader (import/dwg.ts) reads for R2000. The DIMSTYLE table entries (dwgDimStyle.ts)
+// and the DIMENSION objects of types 20 to 26 (dwgDimension.ts) are encoded too; an object not encoded here (VPORT
+// entries other than *Active, the class dimensions ARC_DIMENSION and LARGE_RADIAL_DIMENSION, and the rest) is counted
+// in the report, and nothing else is dropped silently.
 
 import type { VwxDocument } from "../core/types.ts";
 import { type HeaderItem, headerItemsFor } from "../import/dwgHeader.ts";
 import { exportDxf } from "./dxf.ts";
 import { BitWriter, HANDLE, SENTINEL, type Vec3, crc16 } from "./dwgBits.ts";
+import { DIM_FIELDS, DIM_HANDLE_CODES, DIM_ENTRY_FLAG, DIM_TEXT_FIELDS, dimStyleData, dimStyleHandles } from "./dwgDimStyle.ts";
+import { dimensionData, dimensionFlags, dimensionParts, dimensionTypeOf, measurementOf } from "./dwgDimension.ts";
 import { DWG_HEADER_DEFAULTS } from "./dwgHeaderDefaults.ts";
 
 const DEG = Math.PI / 180;
@@ -56,6 +59,7 @@ const TYPE = {
   APPID_CONTROL: 66,
   APPID: 67,
   DIMSTYLE_CONTROL: 68,
+  DIMSTYLE: 69,
   MLINESTYLE: 73,
   VPORT: 65,
   VPORT_ENTITY_HEADER_CONTROL: 70,
@@ -75,7 +79,7 @@ const CLASSES: readonly (readonly [number, string, string])[] = [
 /** The object class of every custom class here (0x1F3: a non-graphic object). */
 const OBJECT_CLASS_ID = 499;
 /** The entity types stage 1 encodes, by DXF name. */
-const ENCODED = new Set(["LINE", "CIRCLE", "ARC", "POINT", "ELLIPSE", "SOLID", "TEXT", "LWPOLYLINE", "INSERT", "HATCH", "MTEXT", "SPLINE"]);
+const ENCODED = new Set(["LINE", "CIRCLE", "ARC", "POINT", "ELLIPSE", "SOLID", "TEXT", "LWPOLYLINE", "INSERT", "HATCH", "MTEXT", "SPLINE", "DIMENSION"]);
 
 /** What a write made and what it left out, by object type name. */
 export interface DwgWriteReport {
@@ -926,6 +930,8 @@ function splineData(r: Rec): BitWriter {
 function encodable(e: Rec, blocks: ReadonlyMap<string, number>): boolean {
   if (!ENCODED.has(e.type)) return false;
   if (e.type === "INSERT") return blocks.has((first(e, 2) ?? "").toUpperCase());
+  // a DIMENSION is written when its kind has a DWG type and its anonymous block is written (it draws through it)
+  if (e.type === "DIMENSION") return dimensionTypeOf(num(e, 70) & 7) !== undefined && blocks.has((first(e, 2) ?? "").toUpperCase());
   return true;
 }
 
@@ -993,7 +999,8 @@ export function dwgFromDxf(text: string): { bytes: Uint8Array; report: DwgWriteR
     const layout = name === "*MODEL_SPACE" ? fresh.layoutModel : name === "*PAPER_SPACE" ? fresh.layoutPaper : 0;
     const d = objectData();
     tableEntryHead(d, first(r, 2) ?? "");
-    d.bit(0); // anonymous
+    // an anonymous block (a dimension's *D block) has group 70's bit 1, as the DXF gives it
+    d.bit(num(r, 70) & 1 ? 1 : 0); // anonymous
     d.bit(0); // has attributes
     d.bit(0); // xref
     d.bit(0); // overlaid
@@ -1086,7 +1093,7 @@ function writeTables(tables: Tables, enc: Encoder, plotNormal: number): void {
     ["VIEW", TYPE.VIEW_CONTROL, true],
     ["UCS", TYPE.UCS_CONTROL, true],
     ["VPORT", TYPE.VPORT_CONTROL, true],
-    ["DIMSTYLE", TYPE.DIMSTYLE_CONTROL, false],
+    ["DIMSTYLE", TYPE.DIMSTYLE_CONTROL, true],
   ] as const) {
     const h = controlOf(table);
     if (h === 0) continue;
@@ -1102,13 +1109,18 @@ function writeTables(tables: Tables, enc: Encoder, plotNormal: number): void {
     const hard: number[] = [];
     for (const r of encoded ? records.filter((x) => encodedRecord(table, x)) : []) {
       const name = (first(r, 2) ?? "").toUpperCase();
-      (hardOwned(name) ? hard : soft).push(handle(r, 5));
+      // a dimension style's handle is group 105 (the DXF gives every other table entry its handle in group 5)
+      (hardOwned(name) ? hard : soft).push(handle(r, table === "DIMSTYLE" ? 105 : 5));
     }
     if (table === "BLOCK_RECORD") soft.push(0);
     // VPORT_CONTROL lists a null soft owner first, then *Active (sample_2000: count 2, null and 0x93)
     if (table === "VPORT") soft.unshift(0);
     const d = objectData();
-    d.bl(soft.length);
+    // DIMSTYLE_CONTROL holds its count as a BS and then a RC of further hard handles (none), as sample_2000's has them
+    if (table === "DIMSTYLE") {
+      d.bs(soft.length);
+      d.rc(0);
+    } else d.bl(soft.length);
     const hs = objectHandles(0);
     for (const x of soft) hs.h(HANDLE.softOwner, x);
     for (const x of hard) hs.h(HANDLE.hardOwner, x);
@@ -1183,6 +1195,37 @@ function writeTables(tables: Tables, enc: Encoder, plotNormal: number): void {
     hs.h(HANDLE.hardPointer, 0);
     enc.put(h, "APPID", objectBytes(TYPE.APPID, h, false, d, hs));
   }
+  for (const r of tables.entries.get("DIMSTYLE") ?? []) dimStyleObject(r, tables, enc, controlOf("DIMSTYLE"));
+}
+
+/**
+ * Writes one DIMSTYLE table entry: its name, the entry flag, the variables from the DXF's groups (sample_2000's Standard
+ * where the DXF gives none, dwgDimStyle.ts), then its handles after the control it is owned by.
+ */
+function dimStyleObject(r: Rec, tables: Tables, enc: Encoder, control: number): void {
+  const h = handle(r, 105);
+  const d = objectData();
+  d.tv(first(r, 2) ?? "");
+  d.bit(DIM_ENTRY_FLAG);
+  d.bs(0);
+  d.bit(0);
+  const texts = new Map<string, string>();
+  for (const f of DIM_TEXT_FIELDS) {
+    const v = first(r, f.dxf);
+    if (v !== undefined) texts.set(f.name, v);
+  }
+  const numbers = new Map<string, number>();
+  for (const f of DIM_FIELDS) {
+    const v = first(r, f.dxf);
+    if (v !== undefined && Number.isFinite(Number(v))) numbers.set(f.name, Number(v));
+  }
+  // a handle the DXF gives (340 to 344) is kept; one it does not give is left for the default
+  const handles = new Map<number, number>();
+  for (const f of DIM_HANDLE_CODES) if (first(r, f.dxf) !== undefined) handles.set(f.dxf, handle(r, f.dxf));
+  d.append(dimStyleData({ texts, numbers, handles }, num(r, 70)));
+  const hs = objectHandles(control);
+  for (const x of dimStyleHandles(handles, tables.styles.get("STANDARD") ?? 0)) hs.h(HANDLE.hardPointer, x);
+  enc.put(h, "DIMSTYLE", objectBytes(TYPE.DIMSTYLE, h, false, d, hs));
 }
 
 /**
@@ -1344,6 +1387,33 @@ function encodeEntity(e: Rec, data: BitWriter, hs: BitWriter, tables: Tables, bl
       data.append(insertData(e));
       hs.h(HANDLE.hardPointer, blocks.get((first(e, 2) ?? "").toUpperCase()) ?? 0);
       return TYPE.INSERT;
+    case "DIMENSION": {
+      const type = dimensionTypeOf(num(e, 70) & 7) ?? 0;
+      const at = vec(e, 11);
+      const groups = { point: (code: number) => vec(e, code), number: (code: number, dflt?: number) => num(e, code, dflt) };
+      const parts = dimensionParts(type, groups);
+      data.append(
+        dimensionData(
+          {
+            normal: vec(e, 210, UP),
+            mid: { x: at.x, y: at.y },
+            elevation: at.z,
+            flags: dimensionFlags(num(e, 70)),
+            text: first(e, 1) ?? "",
+            textRotation: num(e, 53) * DEG,
+            horizontal: num(e, 51) * DEG,
+            measurement: first(e, 42) !== undefined ? num(e, 42) : measurementOf(type, groups),
+          },
+          parts,
+        ),
+      );
+      // the DIMSTYLE it is drawn with (by name, Standard when it names none), then the block that draws it
+      const style = (first(e, 3) ?? "Standard").toUpperCase();
+      const styleHandle = (tables.entries.get("DIMSTYLE") ?? []).find((r) => (first(r, 2) ?? "").toUpperCase() === style);
+      hs.h(HANDLE.hardPointer, styleHandle ? handle(styleHandle, 105) : 0);
+      hs.h(HANDLE.hardPointer, blocks.get((first(e, 2) ?? "").toUpperCase()) ?? 0);
+      return type;
+    }
     default:
       throw new Error(`stage 1 does not encode ${e.type}`);
   }
@@ -1805,6 +1875,10 @@ function assemble(dxf: DxfParts, enc: Encoder, tables: Tables, vpEntHdr: number)
   handles.set("VIEWPORT_ENTITY_HEADER_CONTROL", vpEntHdr);
   handles.set("CLAYER", tables.layers.get("0") ?? 0);
   handles.set("TEXTSTYLE", tables.styles.get("STANDARD") ?? 0);
+  // the current dimension style and its text style: the Standard entries, as sample_2000.dwg's header names them
+  const standardDim = (tables.entries.get("DIMSTYLE") ?? []).find((r) => (first(r, 2) ?? "").toUpperCase() === "STANDARD");
+  handles.set("DIMSTYLE", standardDim ? handle(standardDim, 105) : 0);
+  handles.set("DIMTXSTY", tables.styles.get("STANDARD") ?? 0);
   handles.set("CELTYPE", tables.ltypes.get("BYLAYER") ?? 0);
   handles.set("LTYPE_BYLAYER", tables.ltypes.get("BYLAYER") ?? 0);
   handles.set("LTYPE_BYBLOCK", tables.ltypes.get("BYBLOCK") ?? 0);

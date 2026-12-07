@@ -12,18 +12,26 @@
 //  4. a drawing made through the app's own model (blankDrawing and addObject) writes, reads back and matches its own
 //     AutoCAD 2000 DXF twin the same way.
 //  5. the fields the reader does not carry (2D widths, 3D z, MTEXT's fields) are read straight from the written objects,
-//     found through the object map, with the exported Bits.
+//     found through the object map, with the exported Bits;
+//  6. the DIMSTYLE table entries (Standard and an Arch style of the DXF's own values) and the seven DIMENSIONs of types 20
+//     to 26 with their anonymous blocks, read field by field from the written objects and against their DXF twin.
 // Not checked here: AutoCAD itself (none is installed), nor any entity beyond the ones listed in dwgWrite.ts.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
+import type { ObjectInfo, VwxDocument } from "../core/types.ts";
 import { Bits, parseDwg } from "../import/dwg.ts";
 import { headerItemsFor } from "../import/dwgHeader.ts";
 import { parseDxf } from "../import/dxf.ts";
 import { exportDxf } from "./dxf.ts";
+import type { WrittenDimensionFacts } from "./dxfDimension.ts";
+import { DIM_FIELDS, DIM_HANDLE_CODES, DIM_TEXT_FIELDS } from "./dwgDimStyle.ts";
 import { BitWriter, HANDLE, SENTINEL, crc16 } from "./dwgBits.ts";
-import { dwgFromDxf, exportDwg } from "./dwgWrite.ts";
+import { threePointAngle, twoLineAngle } from "./dwgDimension.ts";
+import { dwgFromDxf, exportDwg, parseDxf as dxfGroups } from "./dwgWrite.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -155,8 +163,24 @@ function dxf(groups: readonly (readonly [number, string | number])[]): string {
   return groups.map(([c, v]) => `${c}\n${v}\n`).join("");
 }
 
+/** Extra DXF text the drawing takes in its tables, blocks and model space (the DIMENSION and DIMSTYLE checks use it). */
+interface HandExtra {
+  readonly styles?: string;
+  readonly blockRecords?: string;
+  readonly blocks?: string;
+  readonly entities?: string;
+}
+
+/** The group pairs of DXF text (a code line then a value line, as dxf() writes them). */
+function pairsOfText(text: string): [number, string][] {
+  const lines = text.split("\n");
+  const out: [number, string][] = [];
+  for (let k = 0; k + 1 < lines.length; k += 2) out.push([Number(lines[k].trim()), lines[k + 1]]);
+  return out;
+}
+
 /** A small AutoCAD 2000 drawing with every entity stage 1 writes: its tables, a block placed twice, and the model space. */
-function handDxf(): string {
+function handDxf(extra: HandExtra = {}): string {
   const g: [number, string | number][] = [];
   const add = (...pairs: [number, string | number][]): void => void g.push(...pairs);
   add([0, "SECTION"], [2, "HEADER"], [9, "$ACADVER"], [1, "AC1015"], [9, "$HANDSEED"], [5, "1000"], [9, "$INSUNITS"], [70, 4], [9, "$MEASUREMENT"], [70, 1]);
@@ -191,12 +215,14 @@ function handDxf(): string {
   add([0, "TABLE"], [2, "VPORT"], [5, "44"], [330, 0], [100, "AcDbSymbolTable"], [70, 0]);
   add([0, "ENDTAB"]);
   add([0, "TABLE"], [2, "DIMSTYLE"], [5, "45"], [330, 0], [100, "AcDbSymbolTable"], [70, 0]);
+  add(...pairsOfText(extra.styles ?? ""));
   add([0, "ENDTAB"]);
   // the block records: model space, paper space and the block "Bolt"
   add([0, "TABLE"], [2, "BLOCK_RECORD"], [5, "50"], [330, 0], [100, "AcDbSymbolTable"], [70, 3]);
   add([0, "BLOCK_RECORD"], [5, "51"], [330, "50"], [100, "AcDbSymbolTableRecord"], [100, "AcDbBlockTableRecord"], [2, "*Model_Space"], [70, 0]);
   add([0, "BLOCK_RECORD"], [5, "52"], [330, "50"], [100, "AcDbSymbolTableRecord"], [100, "AcDbBlockTableRecord"], [2, "*Paper_Space"], [70, 0]);
   add([0, "BLOCK_RECORD"], [5, "53"], [330, "50"], [100, "AcDbSymbolTableRecord"], [100, "AcDbBlockTableRecord"], [2, "Bolt"], [70, 0]);
+  add(...pairsOfText(extra.blockRecords ?? ""));
   add([0, "ENDTAB"]);
   add([0, "ENDSEC"]);
   // the blocks: model space and paper space are empty, Bolt holds a circle and a line
@@ -209,6 +235,7 @@ function handDxf(): string {
   add([0, "CIRCLE"], [5, "66"], [330, "53"], [100, "AcDbEntity"], [8, "0"], [62, 256], [100, "AcDbCircle"], [10, 1], [20, 1], [30, 0], [40, 0.5]);
   add([0, "LINE"], [5, "67"], [330, "53"], [100, "AcDbEntity"], [8, "Wall: plan"], [62, 256], [100, "AcDbLine"], [10, 0], [20, 0], [30, 0], [11, 1], [21, 0], [31, 0]);
   add([0, "ENDBLK"], [5, "68"], [330, "53"], [100, "AcDbEntity"], [8, "0"], [100, "AcDbBlockEnd"]);
+  add(...pairsOfText(extra.blocks ?? ""));
   add([0, "ENDSEC"]);
   // the model space entities: one of each kind stage 1 writes
   add([0, "SECTION"], [2, "ENTITIES"]);
@@ -223,6 +250,7 @@ function handDxf(): string {
   add([0, "LWPOLYLINE"], [5, "78"], [330, "51"], [100, "AcDbEntity"], [8, "0"], [62, 256], [100, "AcDbPolyline"], [90, 4], [70, 1], [43, 0], [10, 0], [20, 2300], [42, 0.5], [10, 1000], [20, 2300], [10, 1000], [20, 2800], [10, 0], [20, 2800]);
   add([0, "INSERT"], [5, "79"], [330, "51"], [100, "AcDbEntity"], [8, "0"], [62, 256], [100, "AcDbBlockReference"], [2, "Bolt"], [10, 4000], [20, 500], [30, 0], [41, 2], [42, 2], [43, 2], [50, 30]);
   add([0, "INSERT"], [5, "7A"], [330, "51"], [100, "AcDbEntity"], [8, "0"], [62, 256], [100, "AcDbBlockReference"], [2, "Bolt"], [10, 4000], [20, 1500], [30, 0], [41, 1], [42, 1], [43, 1], [50, 0]);
+  add(...pairsOfText(extra.entities ?? ""));
   add([0, "ENDSEC"]);
   add([0, "SECTION"], [2, "OBJECTS"]);
   add([0, "DICTIONARY"], [5, "7B"], [330, 0], [100, "AcDbDictionary"], [3, "ACAD_GROUP"], [350, "7C"]);
@@ -360,6 +388,57 @@ for (const [, at] of offsets) {
 check(objectsOk, "every object's CRC checks over its size and data");
 check(loc.get(4)?.size === 4 && loc.get(5)?.size === 123, "the measurement is 4 bytes and the second header 123");
 
+/** A dimension the document gives facts for: its facts (dimensionOf) and the drawables it is drawn with (its children). */
+interface AppDimension {
+  readonly id: string;
+  readonly facts: WrittenDimensionFacts;
+  readonly kids: readonly string[];
+}
+
+/** A linear and a radial dimension on the ground layer, each with its lines and text as children (the tool's drawables). */
+function addDimensionParts(s: ReturnType<typeof openVwx>, ground: string): AppDimension[] {
+  const linearKids = [
+    s.addObject(ground, { kind: "line", a: { x: 0, y: 4600 }, b: { x: 2000, y: 4600 } }),
+    s.addObject(ground, { kind: "line", a: { x: 0, y: 4000 }, b: { x: 0, y: 4700 } }),
+    s.addObject(ground, { kind: "line", a: { x: 2000, y: 4000 }, b: { x: 2000, y: 4700 } }),
+    s.addObject(ground, { kind: "text", at: { x: 1000, y: 4700 }, text: "2000", height: 250 }),
+  ];
+  const radialKids = [
+    s.addObject(ground, { kind: "line", a: { x: 4000, y: 4000 }, b: { x: 4400, y: 4000 } }),
+    s.addObject(ground, { kind: "text", at: { x: 4200, y: 4100 }, text: "R200", height: 250 }),
+  ];
+  return [
+    { id: "dim-linear", facts: { a: { x: 0, y: 4000 }, b: { x: 2000, y: 4000 }, u: { x: 1, y: 0 }, offset: 600 }, kids: linearKids },
+    { id: "dim-radial", facts: { kind: "radial", diameter: false, a: { x: 4000, y: 4000 }, b: { x: 4400, y: 4000 } }, kids: radialKids },
+  ];
+}
+
+/**
+ * The document with its dimensions as the tool makes them: each dimension an object on the ground layer (type 63, no
+ * shape) with its drawables as children, its facts given by dimensionOf. Without facts the same drawables are flat.
+ */
+function withDimensionParts(base: VwxDocument, ground: string, parts: readonly AppDimension[]): VwxDocument {
+  const childIds = new Set(parts.flatMap((p) => p.kids));
+  const at = new Map(base.objects(ground).map((o): [string, ObjectInfo] => [o.id, o]));
+  const synthetic: ObjectInfo[] = parts.flatMap((p): ObjectInfo[] => {
+    const dim: ObjectInfo = { id: p.id, type: 63, typeName: "type-63", kind: "other", layerId: ground, parentId: null, classIndex: 0, className: "None", shape: null, attrs: null };
+    const kids = p.kids.map((id): ObjectInfo => ({ ...(at.get(id) as ObjectInfo), parentId: p.id }));
+    return [dim, ...kids];
+  });
+  const extra: Record<string | symbol, unknown> = {
+    objects: (layerId: string): ObjectInfo[] =>
+      layerId === ground ? [...base.objects(layerId).filter((o) => !childIds.has(o.id)), ...synthetic] : base.objects(layerId),
+    dimensionOf: (id: string): WrittenDimensionFacts | null => parts.find((p) => p.id === id)?.facts ?? null,
+  };
+  return new Proxy(base, {
+    get(target, prop) {
+      if (prop in extra) return extra[prop];
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 // ---- 4. a drawing from the app's own model --------------------------------------------------------
 
 {
@@ -376,11 +455,13 @@ check(loc.get(4)?.size === 4 && loc.get(5)?.size === 123, "the measurement is 4 
   s.addObject(ground, { kind: "arc", center: { x: 3000, y: 500 }, radius: 400, startAngle: 0, sweepAngle: 360 });
   s.addObject(ground, { kind: "arc", center: { x: 6000, y: 500 }, radius: 400, startAngle: 0, sweepAngle: 90 });
   s.addObject(upper, { kind: "line", a: { x: 0, y: 3000 }, b: { x: 2000, y: 3000 } });
-  const app = exportDwg(s.doc);
-  const twin = parseDxf(exportDxf(s.doc, { version: "2000" }));
+  const appDoc = withDimensionParts(s.doc, ground, addDimensionParts(s, ground));
+  const app = exportDwg(appDoc);
+  const twin = parseDxf(exportDxf(appDoc, { version: "2000" }));
   const appRead = parseDwg(app.bytes);
   const d = same(keyOf(appRead), keyOf(twin));
-  check(d === null, `an app drawing (${appRead.entities.length} entities) reads back as its DXF twin ${d ?? ""}`);
+  check(d === null, `an app drawing (${appRead.entities.length} entities, a linear and a radial dimension among them) reads back as its DXF twin ${d ?? ""}`);
+  check(app.report.written.DIMENSION === 2 && app.report.written.DIMSTYLE === 1, `the app drawing's two dimensions and its Standard style are written (${JSON.stringify(app.report.written)})`);
   check(onlySkippableTables(app.report.skipped), `the app drawing writes every entity (skipped: ${JSON.stringify(app.report.skipped)})`);
 }
 
@@ -935,6 +1016,274 @@ function headerCodesOf(bytes: Uint8Array): Map<string, number> {
     if (want !== undefined && want !== code) headerBad.push(`${name} ${code}`);
   }
   check(headerBad.length === 0, `every handle variable of the header has AutoCAD's code${headerBad.length ? `: ${headerBad.join(", ")}` : ""}`);
+}
+
+// ---- 10. DIMSTYLE and DIMENSION (stage 4) -----------------------------------------------------
+
+/** An object at file offset `at`: its type, the bit cursor at its data (past the EED, and an entity's graphic bit), and where its handle stream starts. */
+function objectAt(bytes: Uint8Array, at: number, entity: boolean): { type: number; b: Bits; handleStart: number } {
+  const big = (bytes[at + 1] & 0x80) !== 0;
+  const start = (at + (big ? 4 : 2)) * 8;
+  const b = bitsAt(bytes, start);
+  const type = b.bs();
+  const bits = b.rl();
+  b.handle();
+  b.bs();
+  if (entity) b.bit();
+  return { type, b, handleStart: start + bits };
+}
+
+/** A DIMSTYLE entry as the R2000 layout reads it: its name, variables, the handles in stream order, and where its data and handles end. */
+interface DimStyleRead {
+  readonly type: number;
+  readonly name: string;
+  readonly entryFlag: number;
+  readonly flag: number;
+  readonly texts: ReadonlyMap<string, string>;
+  readonly values: ReadonlyMap<string, number>;
+  /** each handle as [code, value]: the owner, the extension dictionary, then the five of DIM_HANDLE_CODES */
+  readonly handles: readonly (readonly [number, number])[];
+  readonly dataEnd: number;
+  readonly handleStart: number;
+}
+
+function dimStyleAt(bytes: Uint8Array, at: number): DimStyleRead {
+  const o = objectAt(bytes, at, false);
+  const b = o.b;
+  const reactors = b.bl();
+  const name = b.tv();
+  const entryFlag = b.bit();
+  b.bs();
+  b.bit();
+  const texts = new Map<string, string>();
+  for (const f of DIM_TEXT_FIELDS) texts.set(f.name, b.tv());
+  const values = new Map<string, number>();
+  for (const f of DIM_FIELDS) values.set(f.name, f.kind === "BD" ? b.bd() : f.kind === "B" ? b.bit() : (b.bs() << 16) >> 16);
+  const flag = b.bit();
+  const dataEnd = b.pos;
+  const hs = bitsAt(bytes, o.handleStart);
+  const handles: [number, number][] = [hPair(hs)];
+  for (let k = 0; k < reactors; k++) hPair(hs);
+  handles.push(hPair(hs));
+  for (let k = 0; k < DIM_HANDLE_CODES.length; k++) handles.push(hPair(hs));
+  return { type: o.type, name, entryFlag, flag, texts, values, handles, dataEnd, handleStart: o.handleStart };
+}
+
+/** A DIMENSION as far as the checks read it: its type, its measurement, and its handles in stream order (owner if block-owned, extension dictionary, links, layer, line type, DIMSTYLE, block). */
+function dimensionAt(bytes: Uint8Array, at: number): { type: number; measurement: number; handles: (readonly [number, number])[] } {
+  const o = objectAt(bytes, at, true);
+  const b = o.b;
+  const mode = b.bb();
+  b.bl();
+  const nolinks = b.bit();
+  b.bs();
+  b.bd();
+  const lineTypeFlag = b.bb();
+  b.bb();
+  b.bs();
+  b.byte();
+  b.bd3();
+  b.rd2();
+  b.bd();
+  b.byte();
+  b.tv();
+  b.bd();
+  b.bd();
+  b.bd3();
+  b.bd();
+  b.bs();
+  b.bs();
+  b.bd();
+  const measurement = b.bd();
+  const hs = bitsAt(bytes, o.handleStart);
+  const handles: (readonly [number, number])[] = [];
+  if (mode === 0) handles.push(hPair(hs));
+  handles.push(hPair(hs));
+  if (!nolinks) {
+    handles.push(hPair(hs), hPair(hs));
+  }
+  handles.push(hPair(hs));
+  if (lineTypeFlag === 3) handles.push(hPair(hs));
+  handles.push(hPair(hs), hPair(hs));
+  return { type: o.type, measurement, handles };
+}
+
+/** The anonymous flag of a BLOCK_HEADER (its name, then its three table flags, then the anonymous bit). */
+function blockAnonymousAt(bytes: Uint8Array, at: number): boolean {
+  const b = objectAt(bytes, at, false).b;
+  b.bl();
+  b.tv();
+  b.bit();
+  b.bs();
+  b.bit();
+  return b.bit() === 1;
+}
+
+/** The two DIMSTYLE entries of the check drawing: Standard (handle 46, flag 0) and Arch (47, flag 1, with values of its own). */
+const DIM_STYLES_DXF = dxf([
+  [0, "DIMSTYLE"], [105, "46"], [330, "45"], [100, "AcDbSymbolTableRecord"], [100, "AcDbDimStyleTableRecord"], [2, "Standard"], [70, 0],
+  [0, "DIMSTYLE"], [105, "47"], [330, "45"], [100, "AcDbSymbolTableRecord"], [100, "AcDbDimStyleTableRecord"], [2, "Arch"], [70, 1],
+  [40, 50], [41, 2.5], [140, 3.2], [77, 1], [176, 3], [340, "31"],
+]);
+
+/** The seven dimension cases: one per DXF kind, as dxfDimension.ts writes them (group 70: kind, 32 for its own block, 64 for an X-type ordinate). */
+const pt = (c: number, x: number, y: number, z = 0): [number, number][] => [[c, x], [c + 10, y], [c + 20, z]];
+const DIM_CASES: readonly { readonly name: string; readonly kind: number; readonly type: number; readonly xType?: boolean; readonly groups: readonly [number, number][] }[] = [
+  { name: "ordinate", kind: 6, type: 20, xType: true, groups: [...pt(10, 0, 0), ...pt(11, 3100, 3500), ...pt(13, 3000, 4000), ...pt(14, 3500, 3000), [42, 3000]] },
+  { name: "linear", kind: 0, type: 21, groups: [...pt(10, 1000, 1500), ...pt(11, 1200, 1700), ...pt(13, 0, 0), ...pt(14, 2000, 0), [42, 1732.05], [50, 30]] },
+  { name: "aligned", kind: 1, type: 22, groups: [...pt(10, 0, 2000), ...pt(11, 1000, 2300), ...pt(13, 0, 0), ...pt(14, 2000, 0), [42, 2000]] },
+  { name: "angular, three points", kind: 5, type: 23, groups: [...pt(10, 2500, 2500), ...pt(11, 2600, 1500), ...pt(13, 2000, 0), ...pt(14, 0, 2000), ...pt(15, 0, 0)] },
+  { name: "angular, two lines", kind: 2, type: 24, groups: [...pt(16, -3500, 1900), ...pt(11, -3500, 2700), ...pt(13, -3000, 2000), ...pt(14, -5000, 0), ...pt(15, -3000, 0), ...pt(10, -3500, 2500)] },
+  { name: "radius", kind: 4, type: 25, groups: [...pt(10, 5000, 1000), ...pt(11, 5300, 1100), ...pt(15, 5500, 1000), [40, 0]] },
+  { name: "diameter", kind: 3, type: 26, groups: [...pt(10, 6000, 1000), ...pt(11, 6200, 1100), ...pt(15, 6400, 1000), [40, 0]] },
+];
+
+const hexOf = (n: number): string => n.toString(16).toUpperCase();
+
+/** The check drawing with the seven dimensions: each a DIMENSION naming its own anonymous block *Dn (a line in it), the block's record flagged anonymous. */
+function dimensionsDxf(): { text: string; cases: typeof DIM_CASES } {
+  let records = "";
+  let blocks = "";
+  let entities = "";
+  DIM_CASES.forEach((c, k) => {
+    const name = `*D${k + 1}`;
+    const rec = 0x100 + k;
+    records += dxf([[0, "BLOCK_RECORD"], [5, hexOf(rec)], [330, "50"], [100, "AcDbSymbolTableRecord"], [100, "AcDbBlockTableRecord"], [2, name], [70, 1]]);
+    blocks += dxf([[0, "BLOCK"], [5, hexOf(0x110 + k)], [330, hexOf(rec)], [100, "AcDbEntity"], [8, "0"], [100, "AcDbBlockBegin"], [2, name], [70, 1], [10, 0], [20, 0], [30, 0]]);
+    blocks += dxf([[0, "LINE"], [5, hexOf(0x120 + k)], [330, hexOf(rec)], [100, "AcDbEntity"], [8, "0"], [62, 256], [100, "AcDbLine"], [10, 0], [20, 0], [30, 0], [11, 1000 + 100 * k], [21, 0], [31, 0]]);
+    blocks += dxf([[0, "ENDBLK"], [5, hexOf(0x130 + k)], [330, hexOf(rec)], [100, "AcDbEntity"], [8, "0"], [100, "AcDbBlockEnd"]]);
+    const flags = c.kind + 32 + (c.xType ? 64 : 0);
+    entities += dxf([[0, "DIMENSION"], [5, hexOf(0x140 + k)], [330, "51"], [100, "AcDbEntity"], [8, "0"], [100, "AcDbDimension"], [2, name], [70, flags], [3, "Standard"], ...c.groups]);
+  });
+  return { text: handDxf({ styles: DIM_STYLES_DXF, blockRecords: records, blocks, entities }), cases: DIM_CASES };
+}
+
+{
+  const styled = handDxf({ styles: DIM_STYLES_DXF });
+  const bytes = dwgFromDxf(styled);
+  check(bytes.report.written.DIMSTYLE === 2 && bytes.report.skipped["DIMSTYLE table entry"] === undefined, `both DIMSTYLE entries (Standard and Arch) are written, none skipped (written ${bytes.report.written.DIMSTYLE ?? 0})`);
+  const offsets = objectOffsetsOf(bytes.bytes);
+  const std = dimStyleAt(bytes.bytes, offsets.get(0x46)!);
+  const arch = dimStyleAt(bytes.bytes, offsets.get(0x47)!);
+  const sameValues = (s: DimStyleRead, want: (name: string, standard: number) => number): string[] =>
+    DIM_FIELDS.filter((f) => s.values.get(f.name) !== want(f.name, f.standard)).map((f) => `${f.name} ${s.values.get(f.name)}`);
+  const stdBad = sameValues(std, (_, v) => v);
+  check(std.name === "Standard" && std.type === 69 && std.entryFlag === 1 && std.flag === 0 && stdBad.length === 0, `the written Standard style decodes field by field to sample_2000's values (${stdBad.join(", ") || "all equal"})`);
+  check(std.dataEnd === std.handleStart && arch.dataEnd === arch.handleStart, "each DIMSTYLE's data stream ends where its handle stream begins (the layout reads to the end)");
+  const codes = (s: DimStyleRead): string => s.handles.map(([c, v]) => `${c}:${hexOf(v)}`).join(" ");
+  check(codes(std) === "4:45 3:0 5:0 5:31 5:0 5:0 5:0", `the Standard entry's handles: owner (4) the control, extension dictionary null, DIMTXSTY (the STYLE Standard, 31) the second hard pointer (${codes(std)})`);
+  const archBad = sameValues(arch, (n, v) => (n === "DIMSCALE" ? 50 : n === "DIMASZ" ? 2.5 : n === "DIMTXT" ? 3.2 : n === "DIMTAD" ? 1 : n === "DIMCLRD" ? 3 : v));
+  check(arch.name === "Arch" && arch.entryFlag === 1 && arch.flag === 1 && archBad.length === 0 && arch.values.get("DIMSCALE") === 50, `the Arch style's DXF values read back (DIMSCALE 50, DIMASZ 2.5, DIMTXT 3.2, DIMTAD 1, DIMCLRD 3; flag 1); other values ${archBad.join(", ") || "standard"}`);
+  check(codes(arch) === codes(std), `the Arch style's handles are laid out as the Standard's, and it names the same text style (${codes(arch)})`);
+  if (process.env.DWG_SAMPLES) {
+    // sample_2000.dwg's own dimension styles: its Standard (handle 82) and ISO-25 (39, with ten reactors), field by field
+    const sample = readFileSync(join(process.env.DWG_SAMPLES, "AC1015", "sample_2000.dwg"));
+    const sb = new Uint8Array(sample.buffer, sample.byteOffset, sample.byteLength);
+    const so = objectOffsetsOf(sb);
+    const s52 = dimStyleAt(sb, so.get(0x52)!);
+    const s27 = dimStyleAt(sb, so.get(0x27)!);
+    const sampleBad = sameValues(s52, (_, v) => v);
+    check(s52.name === "Standard" && sampleBad.length === 0 && s52.dataEnd === s52.handleStart, `sample_2000's Standard decodes to the values the writer uses (${sampleBad.join(", ") || "all equal"})`);
+    check(s27.name === "ISO-25" && s27.dataEnd === s27.handleStart, "sample_2000's ISO-25 style, with its ten reactors, reads to the end of its data too");
+    const written = dimStyleAt(bytes.bytes, offsets.get(0x46)!);
+    const diff = DIM_FIELDS.filter((f) => written.values.get(f.name) !== s52.values.get(f.name)).map((f) => f.name);
+    const codeList = (s: DimStyleRead): string => s.handles.map(([c]) => c).join(",");
+    check(diff.length === 0 && written.texts.get("DIMPOST") === s52.texts.get("DIMPOST") && codeList(written) === codeList(s52),
+      `the written Standard equals sample_2000's Standard field by field, and its handle codes match (${diff.join(", ") || "no field differs"})`);
+  }
+}
+
+{
+  // the angle an angular dimension measures when its DXF gives no group 42: example_2000.dxf's two-line angular
+  // dimension (its points as the file gives them) gives its own 42 of 1.884955592153875 (108°); a three-point one turns
+  // to the other side of its points when its arc point is there
+  const P = (x: number, y: number) => ({ x, y, z: 0 });
+  const ex = twoLineAngle(P(490.6216519543077, 4118.24274338716), P(-276.8548009664508, 4701.847034571434), P(490.6216519543077, 4118.24274338716), P(172.7442546208081, 3207.985617767696), P(3.542714605046057, 4128.871501442696));
+  check(Math.abs(ex - 1.884955592153875) <= 1e-12, `example_2000's two-line angular dimension measures ${ex} from its points (its group 42: 1.884955592153875)`);
+  const near = threePointAngle(P(1, 1), P(1, 0), P(0, 1), P(0, 0));
+  const far = threePointAngle(P(-1, -1), P(1, 0), P(0, 1), P(0, 0));
+  check(Math.abs(near - Math.PI / 2) <= 1e-12 && Math.abs(far - 1.5 * Math.PI) <= 1e-12, `a three-point angle is 90° with its arc point between its points (${near}) and 270° with it opposite (${far})`);
+  check(twoLineAngle(P(0, 0), P(1, 0), P(0, 1), P(1, 1), P(0, 5)) === 0, "two parallel lines measure 0");
+}
+
+{
+  const built = dimensionsDxf();
+  const bytes = dwgFromDxf(built.text);
+  const skipped = bytes.report.skipped;
+  check(bytes.report.written.DIMENSION === 7 && skipped.DIMENSION === undefined && onlySkippableTables(skipped), `the seven DIMENSIONs (types 20 to 26) are written; skipped: ${JSON.stringify(skipped)}`);
+  const offsets = objectOffsetsOf(bytes.bytes);
+  built.cases.forEach((c, k) => {
+    const d = dimensionAt(bytes.bytes, offsets.get(0x140 + k)!);
+    const anon = blockAnonymousAt(bytes.bytes, offsets.get(0x100 + k)!);
+    const dxfMeasure = c.groups.find(([code]) => code === 42)?.[1];
+    const at2 = (code: number): { x: number; y: number } => ({ x: c.groups.find(([g]) => g === code)?.[1] ?? 0, y: c.groups.find(([g]) => g === code + 10)?.[1] ?? 0 });
+    // with no group 42: a radial one measures between its points; the three-point angle is 90° (its arc point between
+    // its two points); the two lines meet at (-3333.3, 1666.7) and the arc point is in the sector between the ray back
+    // along the first line (-1, -1) and the ray up the second (-500, 2500), their angle by the dot product
+    const between = (u: { x: number; y: number }, v: { x: number; y: number }): number => Math.acos((u.x * v.x + u.y * v.y) / (Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y)));
+    const want =
+      dxfMeasure ??
+      (c.type === 25 || c.type === 26
+        ? Math.hypot(at2(15).x - at2(10).x, at2(15).y - at2(10).y)
+        : c.type === 23
+          ? Math.PI / 2
+          : c.type === 24
+            ? between({ x: -1, y: -1 }, { x: -500, y: 2500 })
+            : 0);
+    const handles = d.handles.map(([code, v]) => `${code}:${hexOf(v)}`);
+    check(d.type === c.type && Math.abs(d.measurement - want) <= 1e-9 && anon && handles[0] === "3:0" && handles.at(-2) === "5:46" && handles.at(-1) === `5:${hexOf(0x100 + k)}`,
+      `${c.name} (type ${c.type}): its measurement ${d.measurement.toFixed(6)} (${want.toFixed(6)}), its *D${k + 1} block anonymous, its DIMSTYLE and block by handle (${handles.join(" ")})`);
+  });
+  const read = parseDwg(bytes.bytes, new Map(), new Map(), { strictCrc: true });
+  check(read.dimensions?.length === 7, `the DWG reader lists the seven DIMENSIONs with their pairs (${read.dimensions?.length ?? 0})`);
+  // each DXF DIMENSION's groups against the reader's pairs for it (matched by kind and the first point)
+  const dxfDims = (dxfGroups(built.text).sections.get("ENTITIES") ?? []).filter((r) => r.type === "DIMENSION");
+  const numAt = (pairs: readonly { code: number; value: string }[], code: number): number | undefined => {
+    const v = pairs.find((p) => p.code === code)?.value;
+    return v === undefined ? undefined : Number(v);
+  };
+  const badGroups: string[] = [];
+  for (const dx of dxfDims) {
+    const want = dx.pairs.map((p) => ({ code: p.code, value: p.value }));
+    const got = (read.dimensions ?? []).find((g) => numAt(g, 70) === numAt(want, 70) && Math.abs((numAt(g, 10) ?? NaN) - (numAt(want, 10) ?? NaN)) <= 1e-9);
+    if (!got) {
+      badGroups.push(`no reader pairs for ${dx.pairs.find((p) => p.code === 2)?.value}`);
+      continue;
+    }
+    for (const c of [40, 50, 52, 70]) {
+      const w = numAt(want, c);
+      const g = numAt(got, c);
+      if (w !== undefined && (g === undefined || Math.abs(w - g) > 1e-9)) badGroups.push(`${dx.pairs.find((p) => p.code === 2)?.value} group ${c}: ${w} vs ${g}`);
+    }
+    for (const c of [10, 11, 13, 14, 15, 16]) {
+      for (const dc of [0, 10, 20]) {
+        const w = numAt(want, c + dc);
+        const g = numAt(got, c + dc);
+        if (w !== undefined && (g === undefined || Math.abs(w - g) > 1e-9)) badGroups.push(`${dx.pairs.find((p) => p.code === 2)?.value} group ${c + dc}: ${w} vs ${g}`);
+      }
+    }
+    const tw = want.find((p) => p.code === 1)?.value;
+    if (tw !== undefined && tw !== "") {
+      const tg = got.find((p) => p.code === 1)?.value;
+      if (tg !== tw) badGroups.push(`text ${tw}`);
+    }
+  }
+  check(badGroups.length === 0 && dxfDims.length === 7, `each DIMENSION's groups (10 to 16, their Z, 40, 50, 52, 70 and text) read back equal to the DXF's (${badGroups.join("; ") || "all equal"})`);
+  const twin = parseDxf(built.text);
+  const twinDiff = same(keyOf(read), keyOf(twin));
+  check(twinDiff === null && JSON.stringify(read.skipped) === JSON.stringify(twin.skipped), `the seven dimensions and their blocks read back as the DXF twin's entities (${twinDiff ?? "every kind, layer and coordinate equal"})`);
+  if (process.env.DWG_SAMPLES) {
+    // example_2000.dwg holds the dimensions of AutoCAD 2000: its ordinate, linear, aligned and two-line angular ones
+    const ex = readFileSync(join(process.env.DWG_SAMPLES, "AC1015", "example_2000.dwg"));
+    const eb = new Uint8Array(ex.buffer, ex.byteOffset, ex.byteLength);
+    const eo = objectOffsetsOf(eb);
+    const types = new Map<number, number>();
+    for (const [, at] of eo) {
+      const o = objectAt(eb, at, false);
+      if (o.type >= 20 && o.type <= 26) types.set(o.type, (types.get(o.type) ?? 0) + 1);
+    }
+    check(types.size > 0, `example_2000.dwg holds DIMENSIONs of types ${[...types.keys()].sort((x, y) => x - y).join(", ")} (${[...types.values()].join(", ")} each)`);
+  }
 }
 
 console.log(failures === 0 ? "all dwg checks passed" : `${failures} check(s) failed`);
