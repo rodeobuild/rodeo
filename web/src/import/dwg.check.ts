@@ -21,8 +21,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Pt } from "../core/types.ts";
-import { aciColor, dxfAcisObjects, dxfHeaderVariables, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfLight, type DxfShape } from "./dxf.ts";
-import { dwgAcisObjects, dwgAttdefs, dwgHeaderOf, dwgSource, fileInfoOf, headerVariablesOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
+import { aciColor, dxfAcisObjects, dxfHeaderVariables, dxfMlineStyles, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfLight, type DxfShape } from "./dxf.ts";
+import { dwgAcisObjects, dwgAttdefs, dwgHeaderOf, dwgMlineStyles, dwgSource, fileInfoOf, headerVariablesOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
 import { headerItemsFor, type HeaderKind } from "./dwgHeader.ts";
 import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
 import { dwgCrc16, r2007HeaderMeeting } from "./dwgR2007Layout.ts";
@@ -2219,6 +2219,81 @@ for (const v of [1012, 1014, 1015, 1018, 1021]) {
   }
 }
 
+// ---- multiline styles: built R2000 bytes, the drawing the dxf.check.ts multiline block builds ----------------------
+
+const MLINESTYLE_T = 73;
+
+/** An MLINESTYLE object (type 73): its name, flags, fill colour (an index), then per element its offset, colour and line type (BYLAYER). */
+const mlineStyleObj = (v: number, handle: number, name: string, flags: number, fill: number, elements: readonly [number, number][]): Obj => {
+  const data = new BitWriter();
+  const handles = new BitWriter();
+  handles.handle(1); // owner
+  data.bl(0); // reactors
+  if (v >= 1018) data.bit(1);
+  else handles.handle(0, 3);
+  data.tv(name);
+  data.tv(""); // description
+  data.bs(flags);
+  data.bs(fill);
+  data.bd(90); // start angle
+  data.bd(90); // end angle
+  data.rc(elements.length);
+  for (const [offset, colour] of elements) {
+    data.bd(offset);
+    data.bs(colour);
+    data.bs(32767); // line type index: by layer
+  }
+  return { handle, type: MLINESTYLE_T, data, handles };
+};
+
+/** An MLINE with its style handle, `offsets` the same at each of `xs` (the vertices along x), the style as 340. */
+const mlineStyled = (v: number, handle: number, p: Place, style: number, offsets: readonly number[], xs: readonly number[]): Obj =>
+  entity(v, handle, MLINE_T, p, (d, h) => {
+    d.bd(1); // scale
+    d.rc(0); // justification
+    d.bd3(0, 0);
+    d.bd3(0, 0, 1);
+    d.bs(0); // open
+    d.rc(offsets.length);
+    d.bs(xs.length);
+    for (const x of xs) {
+      d.bd3(x, 0);
+      d.bd3(1, 0);
+      d.bd3(0, 1);
+      for (const offset of offsets) {
+        d.bs(2); // segment parameters
+        d.bd(offset);
+        d.bd(0);
+        d.bs(0); // area fill parameters
+      }
+    }
+    h.handle(style);
+  });
+
+{
+  // The same drawing as the DXF block: style flags 1075 in DXF (fill, joints, square cap and inner arcs at the start, round
+  // cap at the end), which the DWG word gives as 595 in ODA's order (2 fill, 1 joints, 16, 64 inner arcs, 512 round cap), fill colour 4, elements at 3, 1, -1 and -3 in colours 1, by layer, by layer and 5; the MLINE in colour 3.
+  const at = { mode: 2, layer: 0x11, colour: 3, weight: 31 };
+  const d = parseDwg(r2000([
+    ...objects(1015),
+    mlineStyleObj(1015, 0x7a, "ARCS", 595, 4, [[3, 1], [1, 256], [-1, 256], [-3, 5]]),
+    mlineStyled(1015, 0x7b, at, 0x7a, [3, 1, -1, -3], [0, 10, 20]),
+  ]));
+  const parts = d.entities.filter((e) => e.type === "MLINE");
+  const elements = parts.filter((e) => e.shape.kind === "polyline" && e.shape.points.length === 3);
+  check(parts.length === 9 && elements.length === 4, `a multiline with a style is its four elements, a fill, a joint, a square cap, an inner arc and a round cap (${parts.length} parts)`);
+  const colourOf = (off: number): number | undefined => elements.find((e) => e.shape.kind === "polyline" && e.shape.points.every((p) => near(p.y, off)))?.style.color;
+  check(colourOf(3) === aciColor(1) && colourOf(-3) === aciColor(5) && colourOf(1) === aciColor(3) && colourOf(-1) === aciColor(3), "each element takes its style's colour: 1 and 5 by index, the others by layer (the multiline's 3)");
+  const fill = parts.find((e) => e.shape.kind === "fill");
+  check(fill?.style.color === aciColor(4) && fill.shape.kind === "fill" && fill.shape.rings.length === 1 && fill.shape.rings[0].length === 6, "the fill is one area of six corners in the style's fill colour (4)");
+  const two = parts.filter((e) => e.shape.kind === "polyline" && e.shape.points.length === 2).map((e) => e.shape);
+  check(two.some((s) => s.kind === "polyline" && s.points.every((p) => near(p.x, 10)) && near(s.points[0].y, -3) && near(s.points[1].y, 3)), "a joint at the middle vertex joins the outermost elements");
+  check(two.filter((s) => s.kind === "polyline" && s.points.every((p) => near(p.x, 0))).length === 1, "the start has one square cap, across the outermost elements");
+  const arcs = parts.flatMap((e) => (e.shape.kind === "polyline" && e.shape.points.length > 3 ? e.shape.points : []));
+  check(near(Math.min(...arcs.map((p) => p.x)), -1, 1e-6) && near(Math.max(...arcs.map((p) => p.x)), 23, 1e-6), "the inner arc bulges to x -1 at the start and the round cap to x 23 at the end");
+  check(["MLINESTYLE"].every((t) => d.unreadable[t] === undefined), "the MLINESTYLE object is read, not counted as unreadable");
+}
+
 // ---- DWG_SAMPLES: the ATTDEFs of each R13-or-later DWG against its DXF twin's ----
 // Every DWG with an ATTDEF (block, tag, prompt, default and flags, as the DXF groups give them) must give the same
 // list as its twin, and the same drawn texts (ATTDEF and ATTRIB). Pre-R13 files are read by dwgOld.ts, not here.
@@ -2268,6 +2343,39 @@ for (const v of [1012, 1014, 1015, 1018, 1021]) {
       if (!sameDrawn) bad.push(`${label} drawn: dwg ${dwgDrawn.join(" | ")} dxf ${twinDrawn.join(" | ")}`);
     }
     check(files > 0 && bad.length === 0, `DWG_SAMPLES: the ATTDEFs of ${files} R13-to-2018 DWG files with a DXF twin (${defsTotal} definitions, ${drawnTotal} drawn attribute texts) give the twin's block, tag, prompt, default and flags, and the same drawn texts${bad.length ? ` (${bad.slice(0, 3).join("; ")})` : ""}`);
+  }
+}
+
+// ---- DWG_SAMPLES: the MLINESTYLE of each DWG with an MLINE against its DXF twin's, by handle ----
+// Each style (its flags, fill colour, and per element its offset, colour and line type, line types named) must read the same
+// from the DWG and from its DXF twin's OBJECTS section. R2018 names its line types through handles.
+{
+  const root = process.env.DWG_SAMPLES;
+  if (root) {
+    const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      return statSync(p).isDirectory() ? walk(p) : /\.dwg$/i.test(n) ? [p] : [];
+    });
+    let files = 0;
+    let styles = 0;
+    const bad: string[] = [];
+    for (const path of walk(root).sort()) {
+      const release = basename(dirname(path));
+      if (!/^AC10(1[2-9]|[23]\d)$/.test(release)) continue;
+      const twin = join(dirname(root), "dxf", release, basename(path).replace(/\.dwg$/i, ".dxf"));
+      if (!existsSync(twin)) continue;
+      const bytes = new Uint8Array(readFileSync(path));
+      const label = `${release}/${basename(path)}`;
+      const dwg = dwgMlineStyles(bytes);
+      const dxf = dxfMlineStyles(readFileSync(twin, "utf8"));
+      if (dwg.size === 0 && dxf.size === 0) continue;
+      files++;
+      styles += dwg.size;
+      const same = JSON.stringify([...dwg.entries()]) === JSON.stringify([...dxf.entries()]);
+      console.log(`info  ${label}: ${dwg.size} MLINESTYLE (twin ${dxf.size})${same ? "" : "  DIFFERENT"}`);
+      if (!same) bad.push(`${label}: dwg ${JSON.stringify([...dwg.keys()])} dxf ${JSON.stringify([...dxf.keys()])}`);
+    }
+    check(files > 0 && bad.length === 0, `DWG_SAMPLES: the MLINESTYLE of ${files} DWG files with a DXF twin (${styles} styles) read the same as the twin's, by handle${bad.length ? ` (${bad.slice(0, 3).join("; ")})` : ""}`);
   }
 }
 

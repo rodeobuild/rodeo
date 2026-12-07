@@ -487,6 +487,11 @@ export interface Entry {
    * block inside is drawn within (see import/xclip.ts). Absent when it is not clipped.
    */
   readonly clip?: readonly Pt[];
+  /**
+   * A MLINE's style: the MLINESTYLE object its 340 names, as an entry of its own (its groups as the DXF
+   * gives them, read by mlineStyleOf). Absent when the file names none, or it is not in the OBJECTS section.
+   */
+  readonly mlineStyle?: Entry;
 }
 
 /** A block definition: its base point and the entities in it. */
@@ -583,11 +588,11 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
   const header = sections.get("HEADER");
   const acds = acdsOf(entriesOf(sections.get("ACDSDATA") ?? []));
   const objects = objectsByHandle(entriesOf(sections.get("OBJECTS") ?? []));
-  const { blocks, xrefs } = blocksOf(withClips(withAcis(entriesOf(sections.get("BLOCKS") ?? []), acds), objects));
+  const { blocks, xrefs } = blocksOf(withMlineStyles(withClips(withAcis(entriesOf(sections.get("BLOCKS") ?? []), acds), objects), objects));
   const tables = entriesOf(sections.get("TABLES") ?? []);
   const entityList = entriesOf(sections.get("ENTITIES") ?? []);
   return {
-    entities: leadersNamed(withClips(withAcis(withImages(withUnderlays(withProxyGraphics(inDrawOrder(entityList, objects)), objects), objects), acds), objects), tables),
+    entities: leadersNamed(withMlineStyles(withClips(withAcis(withImages(withUnderlays(withProxyGraphics(inDrawOrder(entityList, objects)), objects), objects), acds), objects), objects), tables),
     blocks,
     tables: tablesOf(tables, headerNum(header, "$LTSCALE", 40, 1)),
     insunits: insUnits(header),
@@ -1333,6 +1338,18 @@ export function dxfAcisObjects(text: string): AcisObject[] {
   return out;
 }
 
+/**
+ * The MLINESTYLE objects of an ASCII DXF drawing by handle (upper-case hex), as mlineStyleOf reads them. For the checks:
+ * each is compared with its DWG twin's.
+ */
+export function dxfMlineStyles(text: string | Iterable<string> | Uint8Array): Map<string, MlineStyle> {
+  const sections = sectionsOf(readPairs(text));
+  const objects = objectsByHandle(entriesOf(sections.get("OBJECTS") ?? []));
+  const out = new Map<string, MlineStyle>();
+  for (const [handle, e] of objects) if (e.type === "MLINESTYLE") out.set(handle, mlineStyleOf(e));
+  return out;
+}
+
 /** The OBJECTS section's entries by handle (upper-case hex). */
 function objectsByHandle(list: readonly Entry[]): Map<string, Entry> {
   const out = new Map<string, Entry>();
@@ -1546,6 +1563,15 @@ function withClips(list: readonly Entry[], objects: ReadonlyMap<string, Entry>):
     if (roundTrip?.pairs.some((p) => p.value.trim() === "ACAD_INVERTEDCLIP_ROUNDTRIP")) return e;
     const clip = clipOf(filter.pairs);
     return clip ? { ...e, clip } : e;
+  });
+}
+
+/** Gives each MLINE its MLINESTYLE (the object its 340 names, see Entry.mlineStyle); the other entries pass through. */
+function withMlineStyles(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+  return list.map((e) => {
+    if (e.type !== "MLINE") return e;
+    const style = objects.get((rawOf(e, 340) ?? "").trim().toUpperCase());
+    return style?.type === "MLINESTYLE" ? { ...e, mlineStyle: style } : e;
   });
 }
 
@@ -1940,10 +1966,11 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       return;
     }
     case "MLINE": {
-      // a multiline: each of its elements is a line through the vertices (see mlineShapes)
-      const shapes = mlineShapes(m, e);
-      if (shapes.length === 0) skip(w, e.type);
-      for (const shape of shapes) push(w, e.type, layer, shape, style);
+      // a multiline: each of its elements is a line through the vertices, and its style adds the fill and caps (see mlineShapes)
+      const sty = e.mlineStyle ? mlineStyleOf(e.mlineStyle) : undefined;
+      const parts = mlineShapes(m, e, sty);
+      if (parts.length === 0) skip(w, e.type);
+      for (const part of parts) push(w, e.type, layer, part.shape, mlinePartStyle(w, e, place, style, sty, part.element));
       return;
     }
     case "TOLERANCE": {
@@ -3906,14 +3933,101 @@ function drawRays(w: Walk): void {
   }
 }
 
+/** A colour a multiline style gives: an index colour (62, 256 by layer, 0 by block) or a true colour (420, when given). */
+export interface MlineColour {
+  readonly aci: number;
+  readonly rgb: number | null;
+}
+
+/** One element of a multiline style (group 49, then its 62 or 420 and its 6): its offset from the path, colour and line type. */
+export interface MlineElement {
+  readonly offset: number;
+  readonly colour: MlineColour;
+  /** the line type's name as the style gives it: BYLAYER, BYBLOCK or a name */
+  readonly lineType: string;
+}
+
 /**
- * The element lines of a multiline (MLINE): each vertex has its position (11), the direction of its segment
- * (12) and its miter direction (13), then for each element a 74 with its parameters in 41: the first is the
- * distance from the vertex along the miter direction (the element's offset, already scaled) and the second
- * the distance along the segment's direction to where the element starts. An element is a polyline through
- * its points at the vertices, closed when the multiline is (flag 2). Dashes and caps are not drawn.
+ * A multiline style (MLINESTYLE): its flags (70) as the caps, joints and fill it asks for, the fill colour and its
+ * elements in order. The start and end angles (51, 52) are read but not drawn: the MLINE carries where each element
+ * starts and ends, so the caps follow from that.
  */
-function mlineShapes(m: Affine, e: Entry): DxfShape[] {
+export interface MlineStyle {
+  readonly name: string;
+  /** flag 1: the area between the outermost elements is filled */
+  readonly fill: boolean;
+  /** flag 2: a line joins the outermost elements at each joint */
+  readonly miters: boolean;
+  /** flags 16, 32, 64: at the start, a square line across, the inner arcs, and a round (outer arcs) cap */
+  readonly startSquare: boolean;
+  readonly startInner: boolean;
+  readonly startRound: boolean;
+  /** flags 256, 512, 1024: the same at the end */
+  readonly endSquare: boolean;
+  readonly endInner: boolean;
+  readonly endRound: boolean;
+  readonly fillColour: MlineColour;
+  readonly elements: readonly MlineElement[];
+}
+
+/** A multiline style read from its MLINESTYLE entry (see MlineStyle). Elements take their order from the file. */
+export function mlineStyleOf(e: Entry): MlineStyle {
+  const flags = Math.round(numOf(e, 70));
+  const fillColour: { aci: number; rgb: number | null } = { aci: 256, rgb: null };
+  const elements: { offset: number; colour: { aci: number; rgb: number | null }; lineType: string }[] = [];
+  for (const p of e.pairs) {
+    // the fill colour comes before the first element (49); each element's colour and line type follow its offset
+    const current = elements[elements.length - 1];
+    if (p.code === 49) elements.push({ offset: parseNum(p.value), colour: { aci: 256, rgb: null }, lineType: "BYLAYER" });
+    else if (p.code === 62) {
+      if (current) current.colour = { aci: Math.round(parseNum(p.value)), rgb: current.colour.rgb };
+      else fillColour.aci = Math.round(parseNum(p.value));
+    } else if (p.code === 420) {
+      if (current) current.colour = { aci: current.colour.aci, rgb: Math.round(parseNum(p.value)) & 0xffffff };
+      else fillColour.rgb = Math.round(parseNum(p.value)) & 0xffffff;
+    } else if (p.code === 6 && current) {
+      // ByLayer, ByBlock and Continuous are the names a file gives them in any case: upper case, as the DXF writes them
+      const name = p.value.trim();
+      const special = name.toUpperCase();
+      current.lineType = special === "BYLAYER" || special === "BYBLOCK" || special === "CONTINUOUS" ? special : name;
+    }
+  }
+  return {
+    name: (rawOf(e, 2) ?? "").trim(),
+    fill: (flags & 1) !== 0,
+    miters: (flags & 2) !== 0,
+    startSquare: (flags & 16) !== 0,
+    startInner: (flags & 32) !== 0,
+    startRound: (flags & 64) !== 0,
+    endSquare: (flags & 256) !== 0,
+    endInner: (flags & 512) !== 0,
+    endRound: (flags & 1024) !== 0,
+    fillColour: { ...fillColour },
+    elements: elements.map((el) => ({ offset: el.offset, colour: { ...el.colour }, lineType: el.lineType })),
+  };
+}
+
+/** The part of a multiline that is its fill (mlineShapes gives this as its element). */
+export const MLINE_FILL = -1;
+/** The part of a multiline that is not an element nor the fill: a cap, an arc or a joint, drawn as the entity is. */
+export const MLINE_OWN = -2;
+
+/** One drawn part of a multiline: its shape, and the element index it is (or MLINE_FILL, MLINE_OWN). */
+export interface MlinePart {
+  readonly shape: DxfShape;
+  readonly element: number;
+}
+
+/**
+ * The parts of a multiline (MLINE): each vertex has its position (11), the direction of its segment (12) and its
+ * miter direction (13), then for each element a 74 with its parameters in 41: the first is the distance from the
+ * vertex along the miter direction (the element's offset, already scaled) and the second the distance along the
+ * segment's direction to where the element starts. Each element is a polyline through its points at the vertices,
+ * closed when the multiline is (flag 2). With its style (`style`, or none for a plain multiline) the outermost
+ * elements also give the fill, the miter lines at the joints, and the caps: a square line across, a round
+ * half-circle, and the inner arcs between the inner elements. Caps are not drawn on a closed multiline.
+ */
+function mlineShapes(m: Affine, e: Entry, style: MlineStyle | undefined): MlinePart[] {
   interface MVertex {
     p: Pt;
     dir: Pt;
@@ -3952,19 +4066,116 @@ function mlineShapes(m: Affine, e: Entry): DxfShape[] {
   if (verts.length < 2) return [];
   const closed = (numOf(e, 71) & 2) !== 0;
   const count = Math.max(0, ...verts.map((vt) => vt.elements.length));
-  const shapes: DxfShape[] = [];
+  // element j's point at vertex i
+  const at = (j: number, i: number): Pt => {
+    const vt = verts[i];
+    const [miterOffset = 0, startOffset = 0] = vt.elements[j] ?? [];
+    return { x: vt.p.x + vt.miter.x * miterOffset + vt.dir.x * startOffset, y: vt.p.y + vt.miter.y * miterOffset + vt.dir.y * startOffset };
+  };
+  const parts: MlinePart[] = [];
   for (let j = 0; j < count; j++) {
-    const pts = verts.map((vt) => {
-      const [miterOffset = 0, startOffset = 0] = vt.elements[j] ?? [];
-      return {
-        x: vt.p.x + vt.miter.x * miterOffset + vt.dir.x * startOffset,
-        y: vt.p.y + vt.miter.y * miterOffset + vt.dir.y * startOffset,
-      };
-    });
-    const shape = polylineShape(m, pts, closed);
-    if (shape) shapes.push(shape);
+    const shape = polylineShape(m, verts.map((_, i) => at(j, i)), closed);
+    if (shape) parts.push({ shape, element: j });
   }
-  return shapes;
+  if (!style || count < 2) return parts;
+
+  // the elements from the outermost inwards by offset (read at the first vertex, where the offset is the same all along)
+  const offsetOf = (j: number): number => verts[0].elements[j]?.[0] ?? 0;
+  const order = Array.from({ length: count }, (_, j) => j).sort((a, b) => offsetOf(a) - offsetOf(b));
+  const lo = order[0];
+  const hi = order[count - 1];
+  const add = (pts: readonly Pt[]): void => {
+    const shape = polylineShape(m, pts, false);
+    if (shape) parts.push({ shape, element: MLINE_OWN });
+  };
+  const last = verts.length - 1;
+
+  if (style.fill) {
+    const loop = (j: number): Pt[] => verts.map((_, i) => at(j, i));
+    const rings = closed ? [loop(lo), loop(hi)] : [[...loop(lo), ...loop(hi).reverse()]];
+    parts.push({ shape: { kind: "fill", rings: rings.map((ring) => ring.map((p) => applyPt(m, p))) }, element: MLINE_FILL });
+  }
+  if (style.miters) {
+    // a joint is where two segments meet: every vertex of a closed multiline, the ones inside an open one
+    for (let i = 0; i < verts.length; i++) if (closed || (i > 0 && i < last)) add([at(lo, i), at(hi, i)]);
+  }
+  if (!closed) {
+    // a cap at each end: the square line across the outermost elements, the round half-circle outside them, and
+    // the inner arcs, nested, each joining a pair of inner elements from the outside in (of six, the second and fifth
+    // and the third and fourth, as AutoCAD's help gives it; the middle one of an odd count stays open; none with fewer
+    // than four elements)
+    const cap = (i: number, outward: Pt, square: boolean, inner: boolean, round: boolean): void => {
+      if (square) add([at(lo, i), at(hi, i)]);
+      if (round) add(capArcPoints(at(lo, i), at(hi, i), outward));
+      if (inner) for (let k = 1; k < count - 1 - k; k++) add(capArcPoints(at(order[k], i), at(order[count - 1 - k], i), outward));
+    };
+    const d0 = verts[0].dir;
+    const dn = verts[last].dir;
+    cap(0, { x: -d0.x, y: -d0.y }, style.startSquare, style.startInner, style.startRound);
+    cap(last, dn, style.endSquare, style.endInner, style.endRound);
+  }
+  return parts;
+}
+
+/**
+ * How one part of a multiline draws. An element takes its own colour and line type from its style entry (BYLAYER and
+ * BYBLOCK as for any entity, a colour of 256 being the entity's own), the fill its fill colour and no line type, and a
+ * cap, joint or arc the entity's own style. Without a style every part is the entity's.
+ */
+function mlinePartStyle(w: Walk, e: Entry, place: Place, own: DxfStyle, sty: MlineStyle | undefined, part: number): DxfStyle {
+  if (!sty) return own;
+  if (part === MLINE_FILL) return { ...mlineColourStyle(sty.fillColour, place, own), lineType: null };
+  const el = part >= 0 ? sty.elements[part] : undefined;
+  if (!el) return own;
+  return { ...mlineColourStyle(el.colour, place, own), lineType: mlineLineType(el.lineType, w, e, place, own) };
+}
+
+/** The colour a multiline's colour gives: a true colour, the insert's (0), an index, or the entity's own (256 and others). */
+function mlineColourStyle(colour: MlineColour, place: Place, own: DxfStyle): DxfStyle {
+  if (colour.rgb !== null) return { ...own, color: colour.rgb, index: undefined };
+  if (colour.aci === 0) return { ...own, color: place.byBlock.color, index: place.byBlock.index };
+  if (colour.aci >= 1 && colour.aci <= 255) return { ...own, color: aciColor(colour.aci), index: colour.aci };
+  return own;
+}
+
+/** The line type a multiline element names, as styleOf names an entity's: its own by layer, the insert's by block. */
+function mlineLineType(name: string, w: Walk, e: Entry, place: Place, own: DxfStyle): DxfLineType | null {
+  const key = name.trim().toUpperCase();
+  if (key === "" || key === "BYLAYER") return own.lineType;
+  if (key === "BYBLOCK") return place.byBlock.lineType;
+  if (key === "CONTINUOUS") return null;
+  return lineTypeOf(w, name, numOf(e, 48, 1));
+}
+
+/** Sampled steps per half-circle in a cap or inner arc. */
+const CAP_STEPS = 12;
+
+/**
+ * The half-circle from a to b on the side `outward` points to, as points from a to b: the round cap of a
+ * multiline's ends, or an inner arc between two inner elements. Its diameter is a to b.
+ */
+function capArcPoints(a: Pt, b: Pt, outward: Pt): Pt[] {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (!(len > 0)) return [a];
+  let nx = -dy / len;
+  let ny = dx / len;
+  if (nx * outward.x + ny * outward.y < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const cx = (a.x + b.x) / 2;
+  const cy = (a.y + b.y) / 2;
+  const r = len / 2;
+  // the diameter's ends lie at a half turn either side of the normal: from one to the other through it
+  const base = Math.atan2(ny, nx) - Math.PI / 2;
+  const pts: Pt[] = [];
+  for (let k = 0; k <= CAP_STEPS; k++) {
+    const t = base + (Math.PI * k) / CAP_STEPS;
+    pts.push({ x: cx + r * Math.cos(t), y: cy + r * Math.sin(t) });
+  }
+  return pts;
 }
 
 /**

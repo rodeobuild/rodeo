@@ -9,7 +9,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import type { Pt } from "../core/types.ts";
-import { dxfCodePage, dxfFontFamily, dxfHeaderVariables, dxfPlacements, dxfTextDecoder, isBinaryDxf, parseDxf, type DxfDrawing, type DxfEntity, type DxfShape, type XDataPair } from "./dxf.ts";
+import { aciColor, dxfCodePage, dxfFontFamily, dxfHeaderVariables, dxfPlacements, dxfTextDecoder, isBinaryDxf, parseDxf, type DxfDrawing, type DxfEntity, type DxfShape, type XDataPair } from "./dxf.ts";
 import { parseDwg } from "./dwg.ts";
 import { earClip } from "./dxfThick.ts";
 
@@ -470,6 +470,76 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   const text = frame.map((e) => e.shape).find((s) => s.kind === "text");
   check(text?.kind === "text" && text.text === "AB", "a TOLERANCE draws its text");
   check(frame.some((e) => e.shape.kind === "polyline" && e.shape.closed), "a TOLERANCE draws a closed box about its text");
+}
+
+// ---- multiline styles: fill, caps, joints and element colours (a built style: no public file has a fill or caps) ----
+
+{
+  // An MLINE along x at 0, 10 and 20, four elements at offsets 3, 1, -1 and -3 (the file's order). Its style's flags
+  // are 1075: fill (1), joints (2), a square cap at the start (16), inner arcs at the start (32), a round cap at the end (1024).
+  type Row = (string | number)[];
+  // rows of [group code, value] text as dxf() takes them
+  const dxfRows = (rows: Row[]): string => dxf(rows.map(([code, value]) => [Number(code), String(value)] as const));
+  const element = (off: number): Row[] => [[74, 2], [41, off], [41, 0], [75, 0]];
+  const vertex = (x: number): Row[] => [[11, x], [21, 0], [31, 0], [12, 1], [22, 0], [32, 0], [13, 0], [23, 1], [33, 0], ...[3, 1, -1, -3].flatMap(element)];
+  const mline = (flags: number, verts: number[]): Row[] => [
+    [0, "MLINE"], [8, "Walls"], [62, 3], [340, "1A"], [2, "ARCS"], [40, 1], [70, 0], [71, flags], [72, verts.length], [73, 4],
+    ...verts.flatMap(vertex),
+  ];
+  const style: Row[] = [
+    [0, "SECTION"], [2, "OBJECTS"],
+    [0, "MLINESTYLE"], [5, "1A"], [330, "0"], [100, "AcDbMlineStyle"], [2, "ARCS"], [70, 1075], [3, ""], [62, 4], [51, 90], [52, 90], [71, 4],
+    [49, 3], [62, 1], [6, "BYLAYER"],
+    [49, 1], [62, 256], [6, "BYLAYER"],
+    [49, -1], [62, 256], [6, "BYLAYER"],
+    [49, -3], [62, 5], [6, "BYLAYER"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+  ];
+  const d = parseDxf(dxfRows([...style, ...mline(0, [0, 10, 20]), [0, "ENDSEC"], [0, "EOF"]]));
+  const parts = d.entities.filter((e) => e.type === "MLINE");
+  const shapes = parts.map((e) => e.shape);
+  const elements = parts.filter((e) => e.shape.kind === "polyline" && e.shape.points.length === 3);
+  check(elements.length === 4, `a multiline draws its four elements as polylines through its three vertices (${elements.length})`);
+  const colourOf = (off: number): number | undefined => elements.find((e) => e.shape.kind === "polyline" && e.shape.points.every((p) => near(p.y, off)))?.style.color;
+  check(colourOf(3) === aciColor(1) && colourOf(-3) === aciColor(5), "an element with its own index colour (1 and 5) draws in it");
+  check(colourOf(1) === aciColor(3) && colourOf(-1) === aciColor(3), "an element by layer (256) draws in the multiline's own colour (3)");
+  const fills = parts.filter((e) => e.shape.kind === "fill");
+  check(fills.length === 1 && fills[0].style.color === aciColor(4), "the fill is one area in the style's fill colour (4)");
+  const ring = fills[0]?.shape.kind === "fill" ? fills[0].shape.rings[0] : [];
+  check(ring.length === 6 && ring.some((p) => near(p.x, 0) && near(p.y, -3)) && ring.some((p) => near(p.x, 20) && near(p.y, 3)), "the fill runs between the outermost elements, out along one and back along the other");
+  // the two-point polylines at the vertex x: the joints and the square cap
+  const at = (x: number): (readonly Pt[])[] => shapes.flatMap((s) => (s.kind === "polyline" && s.points.length === 2 && s.points.every((p) => near(p.x, x)) ? [s.points] : []));
+  check(at(10).length === 1 && near(at(10)[0][0].y, -3) && near(at(10)[0][1].y, 3), "a joint at the middle vertex is a line between the outermost elements");
+  check(at(0).length === 1, "a square cap at the start is one line across the outermost elements, and no joint at the end");
+  const arcs = shapes.filter((s) => s.kind === "polyline" && s.points.length > 3);
+  const minX = Math.min(...arcs.flatMap((s) => (s.kind === "polyline" ? s.points.map((p) => p.x) : [])));
+  const maxX = Math.max(...arcs.flatMap((s) => (s.kind === "polyline" ? s.points.map((p) => p.x) : [])));
+  check(near(minX, -1, 1e-6) && near(maxX, 23, 1e-6), `the inner arc at the start bulges out to x -1 and the round end cap to x 23 (${minX.toFixed(3)}, ${maxX.toFixed(3)})`);
+  check(parts.length === 9 && parts.every((e) => e.type === "MLINE"), `the parts are four elements, the fill, a joint, the square, the inner arc and the round cap (${parts.length})`);
+
+  // a closed multiline has no caps: a joint at every vertex, and a fill of two loops
+  const closed = parseDxf(dxfRows([...style, ...mline(2, [0, 10, 20]), [0, "ENDSEC"], [0, "EOF"]]));
+  const cparts = closed.entities.filter((e) => e.type === "MLINE");
+  check(cparts.length === 4 + 1 + 3 && cparts.some((e) => e.shape.kind === "fill" && e.shape.rings.length === 2), `a closed multiline has its four elements, its fill of two loops and a joint at each of its three vertices (${cparts.length})`);
+  check(cparts.filter((e) => e.shape.kind === "polyline" && e.shape.points.length === 2).length === 3, "a closed multiline draws no cap: its only two-point lines are the three joints");
+
+  // six elements with inner arcs at the start (flag 32 alone): the arcs nest, joining the second and fifth elements and
+  // the third and fourth (AutoCAD's help), so two half-circles of radius 3 and 1, not three of radius 1 side by side
+  const six = [5, 3, 1, -1, -3, -5];
+  const sixVertex = (x: number): Row[] => [[11, x], [21, 0], [31, 0], [12, 1], [22, 0], [32, 0], [13, 0], [23, 1], [33, 0], ...six.flatMap(element)];
+  const sixStyle: Row[] = [
+    [0, "SECTION"], [2, "OBJECTS"],
+    [0, "MLINESTYLE"], [5, "1B"], [330, "0"], [100, "AcDbMlineStyle"], [2, "SIX"], [70, 32], [3, ""], [62, 256], [51, 90], [52, 90], [71, 6],
+    ...six.flatMap((o): Row[] => [[49, o], [62, 256], [6, "BYLAYER"]]),
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "MLINE"], [8, "Walls"], [340, "1B"], [2, "SIX"], [40, 1], [70, 0], [71, 0], [72, 2], [73, 6], ...[0, 10].flatMap(sixVertex),
+    [0, "ENDSEC"], [0, "EOF"],
+  ];
+  const sixArcs = parseDxf(dxfRows(sixStyle)).entities.filter((e) => e.type === "MLINE" && e.shape.kind === "polyline" && e.shape.points.length > 3);
+  const spans = sixArcs.map((e) => (e.shape.kind === "polyline" ? Math.max(...e.shape.points.map((p) => p.y)) - Math.min(...e.shape.points.map((p) => p.y)) : 0)).sort((a, b) => a - b);
+  check(sixArcs.length === 2 && near(spans[0], 2) && near(spans[1], 6), `six elements: two nested inner arcs at the start, 2 and 6 across (${spans.map((v) => v.toFixed(3)).join(", ")})`);
 }
 
 // ---- polyline widths: a constant width is the pen weight, per-vertex widths are read and not drawn -----

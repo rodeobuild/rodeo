@@ -18,6 +18,8 @@ import {
   aciColor,
   drawingOf,
   leaderArrows,
+  mlineStyleOf,
+  type MlineStyle,
   type AcisObject,
   type Block,
   type DxfDrawing,
@@ -94,6 +96,8 @@ const VPORT = 65;
 const APPID = 67;
 /** GROUP objects: a named set of entities (the ACAD_GROUP dictionary names them) */
 const GROUP = 72;
+/** MLINESTYLE objects (type 73, the same in every release) */
+const MLINESTYLE = 73;
 /** Line weights in hundredths of a millimetre by the index a DWG keeps; 28 and 29 are by layer, 30 by block and 31 the default. */
 const LINE_WEIGHTS: readonly number[] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 /** Class-defined entities that are dimensions, drawn through their block like the fixed ones. */
@@ -1476,6 +1480,8 @@ interface Db {
   readonly imageDefs: Map<number, string>;
   /** the SUN object(s) as lights (see sunOf) */
   readonly suns: DxfLight[];
+  /** each MLINESTYLE by handle, as the DXF groups it (see mlineStyleRecord); its line types are named when it is used */
+  readonly mlineStyles: Map<number, Pair[]>;
 }
 
 /** A LAYOUT object as the file keeps it: its name, tab order, paper in millimetres, plot units and turn, its paper-space block record and its viewport handles. */
@@ -1515,7 +1521,7 @@ function text(c: Ctx): string {
 }
 
 function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
-  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), suns: [] };
+  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), suns: [], mlineStyles: new Map() };
   for (const [, at] of map) {
     let name = "";
     try {
@@ -1572,7 +1578,7 @@ function readObject(
   const entity = cls ? cls.entity : ENTITY_NAMES[type] !== undefined;
   const filter = cls?.name === "SPATIAL_FILTER";
   const sort = cls?.name === "SORTENTSTABLE";
-  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && type !== LAYOUT && type !== APPID && type !== GROUP && cls?.name !== "IMAGEDEF" && cls?.name !== "SUN" && !filter && !sort) return;
+  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && type !== LAYOUT && type !== APPID && type !== GROUP && type !== MLINESTYLE && cls?.name !== "IMAGEDEF" && cls?.name !== "SUN" && !filter && !sort) return;
   const name = cls ? cls.name : (ENTITY_NAMES[type] ?? "");
   if (entity) named(name);
 
@@ -1616,6 +1622,10 @@ function readObject(
     }
     if (type === GROUP) {
       db.groups.set(handle, groupOf(c));
+      return;
+    }
+    if (type === MLINESTYLE) {
+      db.mlineStyles.set(handle, mlineStyleRecord(c, v));
       return;
     }
     if (cls?.name === "IMAGEDEF") {
@@ -3146,8 +3156,72 @@ function mlineEntity(c: Ctx): Body {
       for (let f = 0; f < fills; f++) m.bd();
     }
   }
-  c.h.handle(c.handle); // style
+  const style = c.h.handle(c.handle); // the MLINESTYLE, kept as 340 for mlineStyleEntry
+  pairs.push(pair(340, style.toString(16).toUpperCase()));
   return { type: "MLINE", pairs };
+}
+
+/**
+ * A MLINESTYLE object after its owner and reactors, as the DXF groups it (2, 70, 3, 62 or 420 for the fill colour, then
+ * per element 49, 62 or 420 and 6): its name and description (TV), its flags (BS, in DWG's own order: dxfMlineFlags), fill colour (CMC), start and end
+ * angles (BD, read and not drawn), then its element count (RC) and per element its offset (BD), colour (CMC) and line type.
+ * From R2018 the line type is a handle (kept as 340 and named by mlineStyleEntry); before, an index: 0 is CONTINUOUS,
+ * 32766 BYBLOCK and 32767 BYLAYER, and any other index names an entry of the LTYPE table's order, which is not read,
+ * so it draws by layer.
+ */
+function mlineStyleRecord(c: Ctx, v: number): Pair[] {
+  const m = c.m;
+  const name = text(c);
+  const description = text(c);
+  const flags = dxfMlineFlags(m.bs());
+  const fill = cmcColor(c);
+  m.bd(); // start angle
+  m.bd(); // end angle
+  const count = m.byte();
+  const pairs: Pair[] = [pair(2, name), pair(70, flags), pair(3, description), ...mlineColourPairs(fill)];
+  for (let k = 0; k < count && k < 1000; k++) {
+    const offset = m.bd();
+    const colour = cmcColor(c);
+    pairs.push(pair(49, offset), ...mlineColourPairs(colour));
+    if (v >= 1032) pairs.push(pair(340, c.h.handle(c.handle).toString(16).toUpperCase()));
+    else {
+      const index = m.bs();
+      pairs.push(pair(6, index === 0 ? "CONTINUOUS" : index === 32766 ? "BYBLOCK" : "BYLAYER"));
+    }
+  }
+  return pairs;
+}
+
+/**
+ * A DWG MLINESTYLE's flag word as DXF's group 70. ODA's specification gives each DWG bit its DXF bit, and ACadSharp reads
+ * them so: joints (1) and fill (2) trade places, and so do the round caps and the inner arcs (32 and 64 at the start, 512
+ * and 1024 at the end). LibreDWG reads the word as DXF's unchanged. No public DWG has a style with any of these set, so
+ * ODA's table is taken unchecked (dwg.md, Open questions); bits outside it pass through.
+ */
+const MLINE_FLAG_BITS: readonly (readonly [dwg: number, dxf: number])[] = [[1, 2], [2, 1], [16, 16], [32, 64], [64, 32], [256, 256], [512, 1024], [1024, 512]];
+export function dxfMlineFlags(dwg: number): number {
+  let out = dwg & ~MLINE_FLAG_BITS.reduce((all, [bit]) => all | bit, 0);
+  for (const [bit, dxf] of MLINE_FLAG_BITS) if (dwg & bit) out |= dxf;
+  return out;
+}
+
+/** A colour as a multiline style gives it: a true colour (420) or an index (62, 256 by layer, 0 by block). */
+function mlineColourPairs(colour: { rgb: number | null; index: number }): Pair[] {
+  return colour.rgb !== null ? [pair(420, colour.rgb)] : [pair(62, colour.index)];
+}
+
+/**
+ * The MLINESTYLE a MLINE's style handle names, as dxf.ts reads it (see Entry.mlineStyle): each R2018 line type handle
+ * named from the drawing's line types, so ByLayer, ByBlock and Continuous read as their names. Undefined when the handle
+ * names no MLINESTYLE. A line type handle not in the table draws by layer.
+ */
+function mlineStyleEntry(db: Db, handle: number): Entry | undefined {
+  const pairs = db.mlineStyles.get(handle);
+  if (!pairs) return undefined;
+  return {
+    type: "MLINESTYLE",
+    pairs: pairs.map((p) => (p.code === 340 ? pair(6, db.lineTypes.get(parseInt(p.value, 16))?.name ?? "BYLAYER") : p)),
+  };
 }
 
 function lwPolyline(c: Ctx): Body {
@@ -3594,7 +3668,8 @@ function partsOf(db: Db, header: Header): DwgParts {
     const target = db.blocks.get(r.ref);
     if (r.ref) pairs.push(pair(2, target?.xref ? target.name : key(r.ref)));
     const clip = r.type === "INSERT" && r.xdic ? clipOfInsert(db, r.xdic) : null;
-    return { type: r.type, pairs, data: r.data, ...(clip ? { clip } : {}) };
+    const mlineStyle = r.type === "MLINE" ? mlineStyleEntry(db, parseInt(own.find((p) => p.code === 340)?.value ?? "0", 16)) : undefined;
+    return { type: r.type, pairs, data: r.data, ...(clip ? { clip } : {}), ...(mlineStyle ? { mlineStyle } : {}) };
   };
   const emit = (list: readonly Rec[]): Entry[] => {
     const out: Entry[] = [];
@@ -4060,6 +4135,21 @@ export function dwgAcisObjects(bytes: Uint8Array): AcisObject[] {
   const classes = sections.classes ? classesOf(f, sections.classes) : new Map<number, DwgClass>();
   const db = readObjects(f, sections.objects, objectMap(sections.handles), classes, sections.acis);
   return db.recs.filter((r) => ACIS_TYPES.has(r.type)).map((r) => ({ type: r.type, handle: r.handle.toString(16).toUpperCase(), data: r.data }));
+}
+
+/**
+ * The MLINESTYLE objects of a DWG file from R13 on, by handle (upper-case hex), as mlineStyleOf reads them (their line
+ * types named). For the checks: each is compared with its DXF twin's.
+ */
+export function dwgMlineStyles(bytes: Uint8Array): Map<string, MlineStyle> {
+  const out = new Map<string, MlineStyle>();
+  if (oldCodeOf(bytes)) return out;
+  const { db } = readDwg(bytes);
+  for (const handle of db.mlineStyles.keys()) {
+    const e = mlineStyleEntry(db, handle);
+    if (e) out.set(handle.toString(16).toUpperCase(), mlineStyleOf(e));
+  }
+  return out;
 }
 
 /**

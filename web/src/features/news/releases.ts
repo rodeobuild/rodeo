@@ -135,6 +135,7 @@ export const RELEASES: readonly Release[] = [
 - Attribute definitions drawn outside a block in DWG and DXF files show their tag, as AutoCAD shows them, in every DWG from AutoCAD 2.10 to 2018.
 - Export DXF writes symbols as AutoCAD blocks, with each placed copy an insert of its block, in every version from Release 12 to 2018.
 - IFC export gives a wall with a style of several layers one material layer for each, in order and in place across the wall, as Vectorworks' own IFC does; flat slabs keep their layers too.
+- Multilines in DWG and DXF files are drawn from their multiline style: each line in its own colour and line type, with the style's fill, joints and end caps.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.
 - STEP tolerances, dimensions and layers land on the right part in more assemblies, rounded parts included: each mesh is matched to its solid by the solid's own corners, not only by its middle.
