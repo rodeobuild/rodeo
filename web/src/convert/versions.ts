@@ -359,6 +359,12 @@ export const LEDGER: readonly FormatVersions[] = [
     row("22.0", "Houdini 22.0", undefined, "fileversion 22.0.x", "part", "no", "public text files; dictionary and string-array attributes are not read"),
     row("sc", "Blosc-compressed (.bgeo.sc)", undefined, ".sc", "no", "no", "refused: save as .bgeo or .bgeo.gz"),
   ] },
+  { format: "rvm", name: "AVEVA RVM", extensions: ["rvm"], group: "model", versions: [
+    row("1", "RVM 1", undefined, "HEAD version 1", "untested", "no", "read by the version 2 layout; no public file"),
+    row("2", "RVM 2 (PDMS, E3D, Review)", undefined, "HEAD version 2", "part", "no", "Equinor's two public Huldra files: groups, boxes, pyramids, tori, cylinders, dishes, facet groups (holes too) and lines; a .att beside it gives attributes; colours from rvmparser's material table, not checked against AVEVA's"),
+    row("3", "CNTB version 3 and up", undefined, "CNTB version 3", "untested", "no", "a group's transparency byte; no public file"),
+    row("text", "Text RVM (Aspose.3D writer)", undefined, "HEAD then text lines", "no", "no", "refused, saying it is a text RVM"),
+  ] },
   { format: "sh3d", name: "Sweet Home 3D", extensions: ["sh3d"], group: "app", versions: [
     row("pre-5.3", "Sweet Home 3D before 5.3", undefined, "no Home.xml entry (only the serialized Home)", "no", "no", "refused: open it in a current Sweet Home 3D, save it, then import that"),
     row("5300", "Sweet Home 3D 5.3 to 6.x", 2016, "<home version='5300'> in Home.xml", "part", "no", "six public example homes: walls, rooms with their floors and ceilings, levels, and furniture, doors, windows and lights with their models; dimensions, labels and polylines are counted"),

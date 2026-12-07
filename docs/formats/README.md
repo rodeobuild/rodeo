@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-78 pages, 4297 parts: 636 ✅, 2576 🟡, 386 🟠, 699 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+79 pages, 4332 parts: 655 ✅, 2588 🟡, 389 🟠, 700 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -110,6 +110,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 44 | 2 | 28 | 11 | 3 | 5% | 68% | 2026-12-07 | Read a conforming X3D 4.0 file with geometry, not a lower-case one (the coxeter solids need their tags capita… |
 | [3D Studio (.3ds)](3ds.md) | 41 | 1 | 24 | 2 | 14 | 2% | 61% | 2026-12-06 | Master scale: settle multiply or divide from a file that is scaled. No public scaled file was found: 15 of th… |
 | [OGC 3D Tiles (.b3dm, .i3dm, .pnts, .cmpt, tileset.json)](3dtiles.md) | 41 | 17 | 10 | 4 | 10 | 41% | 66% | 2026-12-07 | Walk implicit tiling (`3DTILES_implicit_tiling`): fetch the 1.1 SparseImplicitOctree and SparseImplicitQuadtr… |
+| [AVEVA RVM plant model (.rvm, with its .att)](rvm.md) | 35 | 19 | 12 | 3 | 1 | 54% | 89% | 2026-12-07 | Find a licensed public RVM with a version 3 group, an OBST or INSU, a snout, a sphere or an elliptical dish,… |
 | [3MF (.3mf)](3mf.md) | 34 | 1 | 26 | 0 | 7 | 3% | 79% | 2026-12-07 | Read the slices (`/2D/…` parts, `slicestack` and `slice` polygons) and draw a sliced object from them, not fr… |
 | [PLY (.ply)](ply.md) | 32 | 7 | 18 | 4 | 3 | 22% | 78% | 2026-12-06 | Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the b… |
 | [DirectX mesh (.x)](x.md) | 27 | 16 | 6 | 4 | 1 | 59% | 81% | 2026-12-07 | Get a .x exported by a Direct3D tool (3ds Max, Blender's exporter, or the DirectX SDK samples) with a known l… |

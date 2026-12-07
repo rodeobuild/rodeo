@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 327 versions of 73 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 331 versions of 74 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -47,6 +47,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [MagicaVoxel](#magicavoxel-vox) | 2 | 2 ✅ | ⬜ |
 | [LightWave 3D](#lightwave-3d-lwo) | 3 | 3 🟡❔ | ⬜ |
 | [Houdini](#houdini-geo-bgeo) | 12 | 10 🟡❔ | ⬜ |
+| [AVEVA RVM](#aveva-rvm-rvm) | 4 | 3 🟡❔ | ⬜ |
 | [Sweet Home 3D](#sweet-home-3d-sh3d) | 3 | 2 🟡❔ | ⬜ |
 | [Tekla Structures](#tekla-structures-db1) | 3 | 2 🟡❔ | ⬜ |
 | [Cinema 4D](#cinema-4d-c4d) | 4 | 4 🟡❔ | ⬜ |
@@ -670,6 +671,15 @@ Meshes and scenes.
 | Houdini 20 to 21 | fileversion 20.x, 21.x |  | ❔ | ⬜ |  | no public file with a licence found |
 | Houdini 22.0 | fileversion 22.0.x |  | 🟡 | ⬜ |  | public text files; dictionary and string-array attributes are not read |
 | Blosc-compressed (.bgeo.sc) | .sc |  | ⬜ | ⬜ |  | refused: save as .bgeo or .bgeo.gz |
+
+### AVEVA RVM (.rvm)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| RVM 1 | HEAD version 1 |  | ❔ | ⬜ |  | read by the version 2 layout; no public file |
+| RVM 2 (PDMS, E3D, Review) | HEAD version 2 |  | 🟡 | ⬜ |  | Equinor's two public Huldra files: groups, boxes, pyramids, tori, cylinders, dishes, facet groups (holes too) and lines; a .att beside it gives attributes; colours from rvmparser's material table, not checked against AVEVA's |
+| CNTB version 3 and up | CNTB version 3 |  | ❔ | ⬜ |  | a group's transparency byte; no public file |
+| Text RVM (Aspose.3D writer) | HEAD then text lines |  | ⬜ | ⬜ |  | refused, saying it is a text RVM |
 
 ### Autodesk FBX (.fbx)
 

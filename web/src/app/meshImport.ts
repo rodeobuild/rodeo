@@ -53,7 +53,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "houdini" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "brep" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "houdini" | "rvm" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "brep" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -88,7 +88,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply", "abc", "off", "ac", "x", "ms3d", "vox"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "maya", "jt", "max", "tekla", "u3d", "sh3d", "c4d", "abc", "3dtiles", "i3s", "skp", "step", "iges", "brep", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "maya", "jt", "max", "tekla", "u3d", "sh3d", "c4d", "rvm", "abc", "3dtiles", "i3s", "skp", "step", "iges", "brep", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -112,6 +112,7 @@ const FORMAT_NAME: Record<Format, string> = {
   sh3d: "Sweet Home 3D",
   lwo: "LightWave",
   houdini: "Houdini",
+  rvm: "AVEVA RVM",
   c4d: "Cinema 4D",
   abc: "Alembic",
   off: "OFF",
@@ -161,6 +162,7 @@ const A_FORMAT: Record<Format, string> = {
   sh3d: "a Sweet Home 3D",
   lwo: "a LightWave",
   houdini: "a Houdini",
+  rvm: "an AVEVA RVM",
   c4d: "a Cinema 4D",
   abc: "an Alembic",
   off: "an OFF",
@@ -209,6 +211,7 @@ const ACCEPT: Record<Format, string> = {
   sh3d: ".sh3d,.sh3f,.sh3t,.sh3p",
   lwo: ".lwo,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga",
   houdini: ".geo,.bgeo,.gz",
+  rvm: ".rvm,.att",
   c4d: ".c4d",
   abc: ".abc",
   off: ".off",
@@ -261,6 +264,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["sh3d", /\.sh3[dftp]$/i],
   ["lwo", /\.lwo$/i],
   ["houdini", /\.(geo|bgeo)(\.gz)?$/i],
+  ["rvm", /\.rvm$/i],
   ["c4d", /\.c4d$/i],
   ["abc", /\.abc$/i],
   ["off", /\.off$/i],
@@ -664,6 +668,11 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     case "houdini":
       return (await import("../import/houdini.ts")).readHoudiniGeo(bytes, name);
+    case "rvm": {
+      // the attribute file (.att) beside it, picked or dropped with it, found by its base name in any case
+      const att = siblings.find((f) => /\.att$/i.test(f.name) && f.name.replace(/\.att$/i, "").toLowerCase() === base.toLowerCase());
+      return (await import("../import/rvm.ts")).readRvm(bytes, name, att ? new Uint8Array(await att.arrayBuffer()) : undefined);
+    }
     case "u3d": {
       // a U3D file, or a PDF's 3D model (its U3D streams); PDFs opened or dropped stay 2D drawings
       const u3d = await import("../import/u3d.ts");

@@ -46,6 +46,7 @@ export const RELEASES: readonly Release[] = [
 - LightWave objects (.lwo) open and import (File › Import › Import LightWave…) with their layers, surface colours and UV-mapped pictures.
 - AC3D (.ac), DirectX (.x), MilkShape 3D (.ms3d) and OFF (.off) models open and import, with their materials' colours and textures; MagicaVoxel models (.vox) come in as coloured voxel meshes, placed as in their scene.
 - Houdini geometry (.geo, .bgeo) opens and imports (File › Import › Import Houdini…): polygons by material or group with their colours, curves as 3D polylines and particles as 3D loci, from Houdini 13 on.
+- AVEVA plant models (.rvm, from PDMS, E3D and Review) open and import (File › Import › Import AVEVA RVM…): groups by name, every primitive kind and facet group in its material colour.
 - BCF issue files (.bcf, .bcfzip; 2.0, 2.1 and 3.0) import (File › Import › Import BCF…): each issue's view becomes a saved view that opens where it was raised on the IFC model, and the issues and their comments are listed in a worksheet.
 - AutoCAD 1.4 drawings (1983) open: lines, points, circles, arcs, traces, solids, text and block inserts.
 - IFC spaces list their second-level space boundaries apart from the first level, IFC4's first-level boundaries are no longer missed, and boundaries drawn as face sets are measured too.

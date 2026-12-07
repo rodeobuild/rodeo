@@ -643,6 +643,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import Sweet Home 3D…", enabled: hasLayer, run: () => actions.importMesh("sh3d") },
             { label: "Import LightWave…", enabled: hasLayer, run: () => actions.importMesh("lwo") },
             { label: "Import Houdini…", enabled: hasLayer, run: () => actions.importMesh("houdini") },
+            { label: "Import AVEVA RVM…", enabled: hasLayer, run: () => actions.importMesh("rvm") },
             { label: "Import Cinema 4D…", enabled: hasLayer, run: () => actions.importMesh("c4d") },
             { label: "Import Alembic…", enabled: hasLayer, run: () => actions.importMesh("abc") },
             { label: "Import OFF…", enabled: hasLayer, run: () => actions.importMesh("off") },

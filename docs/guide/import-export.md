@@ -384,6 +384,12 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** volumes, packed primitives, polygon soups, spheres, NURBS and other primitives are left out and counted, and normals and UVs aren't read. Compressed `.bgeo.sc` files and Houdini 12 and older files are refused: save as `.bgeo` or `.geo` from a current Houdini.
 
+### AVEVA RVM
+
+**Import AVEVA RVM…** (or File › Open, or dropping a `.rvm`) reads a plant model written by AVEVA PDMS, E3D or Review: each group comes in as a group of its name, and its boxes, pyramids, tori, dishes, cones, cylinders, spheres and facet groups as meshes in their material's colour, its lines as 3D polylines. A model in metres comes in at its true size.
+
+**Limits:** a `.att` attribute file is read when picked with its `.rvm`, but its attributes aren't shown in Object Info yet. The text form of RVM that some converters write is refused, and `.rev` review files aren't read. The material colours follow the open-source table, not checked against AVEVA's own.
+
 ### AC3D, DirectX and MilkShape 3D
 
 **Import AC3D…**, **Import DirectX…** and **Import MilkShape 3D…** read the older game and modelling formats: AC3D models (`.ac`, `.acc`), DirectX meshes (`.x`, text or binary) and MilkShape 3D models (`.ms3d`). Each object or group comes in as meshes on the active layer, one per material, coloured and see-through as the material says; pick or drop the model's pictures with it (PNG, JPEG, GIF, BMP, WebP or Targa) and textured faces show them. None of these files say their units, so the import asks the unit and which way is up. Each also opens with **File › Open** or a drop.
