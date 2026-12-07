@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-79 pages, 4368 parts: 663 ✅, 2628 🟡, 388 🟠, 689 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4383 parts: 663 ✅, 2638 🟡, 388 🟠, 694 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -66,15 +66,17 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Cinema 4D (.c4d)](c4d.md) | 33 | 0 | 18 | 10 | 5 | 0% | 55% | 2026-12-07 | Resolve the `0x04` / `DD 02` array in the macaw (byte 14573975) and the unknown-tag stops: `local_thickness_s… |
 | [Rodeo file (.rodeo)](rodeo.md) | 33 | 26 | 5 | 0 | 2 | 79% | 94% | 2026-12-07 | Add a 4 GB file to the check, written and read by range, so the ZIP64 lines are tested at the size they exist… |
 | [Maya (.ma, .mb)](mb.md) | 28 | 0 | 21 | 0 | 7 | 0% | 75% | 2026-12-07 | Verify rotation about a pivot, a non-default `.ro`, `.ra` and a joint chain's `.jo` against world positions M… |
-| [CATIA (.CATPart, .CATProduct, .model)](catpart.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Read cadmpeg's `catia.md` (Apache-2.0) for the nested V5_CFV2 container and the five variant families; that i… |
-| [SolidWorks part (.sldprt)](sldprt.md) | 27 | 0 | 8 | 0 | 19 | 0% | 30% | 2026-12-06 | Test the implode streams (1997 to 2010) through the reader with a public sample, and record the result on the… |
+| [SolidWorks part (.sldprt)](sldprt.md) | 28 | 0 | 9 | 0 | 19 | 0% | 32% | 2026-12-07 | Test the implode streams (1997 to 2010) through the reader with a public sample, and record the result on the… |
+| [CATIA (.CATPart, .CATProduct, .model)](catpart.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-07 | Read cadmpeg's `catia.md` (Apache-2.0) for the nested V5_CFV2 container and the five variant families; that i… |
 | [Navisworks (.nwd, .nwc, .nwf)](nwd.md) | 24 | 1 | 11 | 0 | 12 | 4% | 50% | 2026-12-07 | Find a real NWD with a review body (viewpoints, markups or clash results) and read its framing; this tests th… |
 | [Inventor part (.ipt)](ipt.md) | 22 | 0 | 8 | 0 | 14 | 0% | 36% | 2026-12-06 | Record the Inventor years and their RSe schemas and majors from the public corpus, and fill the years note. M… |
-| [NX and Creo parts (.prt)](prt.md) | 22 | 0 | 9 | 0 | 13 | 0% | 41% | 2026-12-06 | Record, for each public NX and Creo part in the corpus, its release (from the NX product header or the Creo b… |
-| [Solid Edge (.par, .asm, .psm)](par.md) | 22 | 0 | 0 | 0 | 22 | 0% | 0% | 2026-12-06 | Read cadmpeg's `solidedge.md` (Apache-2.0) for the stream map and the schema-token rule; move the CFB, `PARAS… |
+| [NX and Creo parts (.prt)](prt.md) | 22 | 0 | 10 | 0 | 12 | 0% | 45% | 2026-12-07 | Record, for each public NX and Creo part in the corpus, its release (from the NX product header or the Creo b… |
+| [Solid Edge (.par, .asm, .psm)](par.md) | 22 | 0 | 0 | 0 | 22 | 0% | 0% | 2026-12-07 | Read cadmpeg's `solidedge.md` (Apache-2.0) for the stream map and the schema-token rule; move the CFB, `PARAS… |
 | [Chief Architect (.plan)](plan.md) | 18 | 0 | 0 | 0 | 18 | 0% | 0% | 2026-12-06 | Find one public Chief Architect sample plan (from the program's own sample set or its help pages) and record… |
 | [Fusion (.f3d)](f3d.md) | 18 | 0 | 7 | 0 | 11 | 0% | 39% | 2026-12-06 | Read the timeline's recipes for extrude and revolve (fission's replay is a reference) into parametric feature… |
 | [FreeCAD (.FCStd)](fcstd.md) | 17 | 0 | 6 | 0 | 11 | 0% | 35% | 2026-12-06 | Check FCStd placements: a document with two copies of one shape at different placements, read through `readNa… |
+| [Alibre Design (.AD_PRT, .AD_ASM, .AD_SMP)](alibre.md) | 7 | 0 | 3 | 0 | 4 | 0% | 43% | 2026-12-07 | Add an Alibre assembly refusal message that says the assembly's parts are not read (moves the assembly line). |
+| [IronCAD (.ics)](ironcad.md) | 7 | 0 | 5 | 0 | 2 | 0% | 71% | 2026-12-07 | Find an older IronCAD release and record its stream names (moves the releases row). |
 
 ### Exchange formats
 

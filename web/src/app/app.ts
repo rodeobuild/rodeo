@@ -1924,7 +1924,7 @@ export class App {
     await this.openFile(file, Promise.resolve(null));
   }
 
-  /** A file dropped on the window: a .dxf, .dwg, .pdf, .emf or 3D model (.obj, .glb, .gltf, .3ds, .stl, .ifc, .usd, .3dm, .stp, .step, .stpz, .igs, .iges, .sldprt, .ipt, .fcstd, .f3d, .prt, .fbx, .dae, .kmz, .blend, .ply, .3mf, .gdtf, .skp, .ndw) is imported into the open drawing (a DWG or model into a new one when none is open), a .csv, .tsv, .dif, .slk or .xlsx as a worksheet, a Revit project opens as a drawing of its model (a family's or template's details are shown), anything else is opened (with its handle, when the browser gave one). */
+  /** A file dropped on the window: a .dxf, .dwg, .pdf, .emf or 3D model (.obj, .glb, .gltf, .3ds, .stl, .ifc, .usd, .3dm, .stp, .step, .stpz, .igs, .iges, .sldprt, .ipt, .fcstd, .f3d, .prt, .par, .psm, .catpart, .ics, .ad_prt, .ad_smp, .eprt, .pvz, .fbx, .dae, .kmz, .blend, .ply, .3mf, .gdtf, .skp, .ndw) is imported into the open drawing (a DWG or model into a new one when none is open), a .csv, .tsv, .dif, .slk or .xlsx as a worksheet, a Revit project opens as a drawing of its model (a family's or template's details are shown), anything else is opened (with its handle, when the browser gave one). */
   private async openFile(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[] = []): Promise<void> {
     if (refuseTooSmall(file, file.name)) return;
     // a .rodeo file opens as a drawing of its own, with the files it kept (openRodeo); a Vectorworks file named .rodeo opens as what it is

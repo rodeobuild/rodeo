@@ -290,17 +290,19 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** faces on some procedural surfaces (blends, sweeps and the like with no stored approximation) are left out, and the import's note counts them by kind. ACIS solids inside DWG and DXF files come in with the drawing, as before.
 
-### SolidWorks, Inventor, FreeCAD, Fusion 360, NX and Creo parts
+### SolidWorks, Inventor, FreeCAD, Fusion 360, NX, Creo, Solid Edge, CATIA, Alibre, IronCAD, eDrawings and Creo View parts
 
-**File › Import › Import CAD Parts…** (or dropping a `.sldprt`, `.ipt`, `.FCStd`, `.f3d` or `.prt`) reads a part from these apps' own files, without exporting it first. [cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0), as WebAssembly, turns the part into STEP, which then comes in as a STEP import does: in millimetres, z up, triangulated the same way. Each app's reader (3 to 6 MB to download) loads only when its first file is imported, and the conversion runs beside the page, so the drawing stays usable meanwhile.
+**File › Import › Import CAD Parts…** (or dropping a `.sldprt`, `.ipt`, `.FCStd`, `.f3d`, `.prt`, `.par`, `.psm`, `.CATPart`, `.AD_PRT`, `.AD_SMP`, `.ics`, `.eprt` or `.pvz`) reads a part from these apps' own files, without exporting it first. [cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0), as WebAssembly, turns the part into STEP, which then comes in as a STEP import does: in millimetres, z up, triangulated the same way. Each app's reader (3 to 7 MB to download) loads only when its first file is imported, and the conversion runs beside the page, so the drawing stays usable meanwhile.
 
 - The group holding the part is named after the file and its app: "Bracket (SolidWorks part)".
 - A `.prt` is an NX or a Creo part; Rodeo tries NX's reader, then Creo's.
+- An IronCAD `.ics` scene comes in with each of its parts in place.
 - **File › Open** takes them too, as a drop does: into a new drawing when none is open.
 
 **Limits:**
 - Colours mostly don't come through, so most parts come in grey.
-- Assemblies (`.sldasm`, `.iam`, `.asm`) point at their part files, which don't come with them, and CATIA files don't come in reliably yet. For these Rodeo says to export STEP from the app instead.
+- Assemblies (`.sldasm`, `.iam`, `.asm`, `.CATProduct`, `.AD_ASM`) point at their part files, which don't come with them. For these Rodeo says to export STEP from the app instead.
+- Solid Edge, eDrawings and Creo View files are read the same way, but no public file of theirs has been tried yet, and CATIA has been tried on one V5 part only.
 - A file holding only sketches or drawings has nothing to import, and is refused with that said.
 - cadmpeg is young: it reads most parts whole, but some come in missing faces. Check a part against its app before relying on it.
 

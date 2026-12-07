@@ -1,6 +1,6 @@
 # CATIA (.CATPart, .CATProduct, .model)
 
-Dassault Systèmes' CATIA files. A V5 `.CATPart` is one solid part (B-rep, feature tree, sketches, parameters) and a `.CATProduct` is an assembly that points at parts. Both sit in a nested compound container (V5_CFV2) whose outer header carries a version marker. V4 `.model` files (1993 era) are a different, big-endian binary, and V6 and 3DEXPERIENCE files are ZIPs of XML (`.3dxml`). The formats are closed. Dassault gives the 3DXML documentation to requesters; the V5 layout is known only through clean-room readers. Rodeo has no reader; a `.CATPart` or `.CATProduct` is refused by name, with advice to export STEP.
+Dassault Systèmes' CATIA files. A V5 `.CATPart` is one solid part (B-rep, feature tree, sketches, parameters) and a `.CATProduct` is an assembly that points at parts. Both sit in a nested compound container (V5_CFV2) whose outer header carries a version marker. V4 `.model` files (1993 era) are a different, big-endian binary, and V6 and 3DEXPERIENCE files are ZIPs of XML (`.3dxml`). The formats are closed. Dassault gives the 3DXML documentation to requesters; the V5 layout is known only through clean-room readers. Rodeo reads a `.CATPart` or `.CATProduct` through cadmpeg's `catia` module (WebAssembly, upstream level L3), and the STEP it writes is read by `readStep`. The V4, V6 and drawing formats are not read. The one public V5 part in the version-samples folder (R2019, a NIST PMI model) reads as 4 bodies, 3,278 triangles, with cadmpeg's warnings.
 
 | | |
 |---|---|
@@ -8,11 +8,11 @@ Dassault Systèmes' CATIA files. A V5 `.CATPart` is one solid part (B-rep, featu
 | Extensions | `.CATPart`, `.CATProduct`, `.CATDrawing`, `.cgr`, `.model`, `.exp`, `.session`, `.3dxml` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#catia-catpart-catproduct-model) has the import/export tick for every version |
 | Byte notes | none yet; V5 header notes are in catpart-parser's `header.md` and cadmpeg's `catia.md` (see References) |
-| Rodeo code | none yet (refused by name: `web/src/app/meshImport.ts` `ELSEWHERE`, which says export STEP from CATIA) |
-| Checks | none |
+| Rodeo code | read: `web/src/import/native.ts` (`BY_EXTENSION` for `.catpart` and `.catproduct`, `MODULES.catia`, `WASM.catia`, `sniffOf`: a file that starts `V5_CFV2`); the module `web/vendor/cadmpeg/catia/`; write: none |
+| Checks | `web/src/import/native.check.ts` (the V5 sniff and the CATIA assembly title; the public R2019 part in the corpus run) |
 | References | [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg), cadmpeg's `catia.md` (Apache-2.0; Rust reader, L3 for `.CATPart`, variant families and LastSaveVersion; docs CC-BY-4.0). [MadManJohnSmith/catpart-parser](https://github.com/MadManJohnSmith/catpart-parser) (Apache-2.0; Python; V5R15 to V5R32 scope, CNEXTINFOS marker, L1 metadata, L2 mesh, L3 exact B-rep 0 of 1,442 parts). [gcourchinoux/catia-sketch-cpp](https://github.com/gcourchinoux/catia-sketch-cpp) (Apache-2.0; sketch records only). [sghr/iGeo](https://github.com/sghr/iGeo) (LGPL-3.0; reads the main XML out of a 3DXML ZIP). HOOPS Exchange and the Ansys and Altair readers (commercial, V4 readers described in docs only). |
-| Test files | none yet |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Test files | public: `catia-v5-6r2019/nist_ftc_07_asme1_rd_ct5290_ra.CATPart` (NIST PMI, cadmpeg's corpus at 98f2ce90, `LicenseRef-NIST-PD` per its SOURCES.tsv row): 4 parts, 3,278 triangles, L3 |
+| Last swept | 2026-12-07 against `f87cc8d5` |
 
 ## Versions
 
@@ -24,6 +24,7 @@ How each version is told apart and what changed in its layout. Import/export tic
 | CATIA V5 R15 to R32 (`.CATPart`, `.CATProduct`) | `CNEXTINFOS` marker in an 8 KB window of the header (64 KB fallback). Outer header bytes 0 to 32 (bytes 24 to 32 in `catpart.header`). Inner container signature `V5_CFV2` | Layout varies in a few families: the standard nested V5_CFV2, the FBB partial spine, the `E5 0D 03` stream, a zero-entity `a9 03` stream, and float-packed inner-no-FBB (cadmpeg) | ⬜ nothing read |
 | CATIA V5 with `LastSaveVersion` | `SummaryInformation` property `LastSaveVersion`: `<Version>`, `<Release>`, `<ServicePack>`, `<BuildDate>`, `<HotFix>` tags. Written by all V5 releases that write the summary | Gives the exact save release, where the outer marker only gives a range | ⬜ nothing read |
 | CATIA V5 after R32 | Not measured. catpart-parser's corpus stops at R32 | Unknown | ⬜ nothing read |
+| CATIA V5 R2019 (one public part) | `V5_CFV2` sniff in `sniffOf`; the release is the corpus folder name (`catia-v5-6r2019`), not checked in the file | Not measured against other releases | 🟡 read by cadmpeg, L3: 4 parts, 3,278 triangles |
 | CATIA V6 and 3DEXPERIENCE (`.3dxml`) | A ZIP whose main member is XML. Version attributes not checked | Whole format changes from binary V5 to XML inside a ZIP | ⬜ nothing read |
 | `.CATDrawing` (V5) | Presumed `V5_CFV2` container; not checked | Drawing sheets and views; no open reader | ⬜ nothing read |
 | `.cgr` (CGR) | Not documented in sources read | Tessellated visualisation of a part or product, separate from the solid | ⬜ nothing read |

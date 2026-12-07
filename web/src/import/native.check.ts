@@ -16,12 +16,13 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { describe, formatOfName, formats, readAny } from "../convert/index.ts";
+import { zipFiles } from "../export/zip.ts";
 import { libraries, useLibraries } from "../convert/libs.ts";
 import { setWasmDir } from "../convert/node.ts";
 import type { Model3D } from "../export/scene3d.ts";
 import { exportStep } from "../export/step.ts";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
-import { answerNative, type CadConvert, type Cadmpeg, type CadmpegConverted, type CadFormat, CadReaderMissing, type Converted, readConverted, readNative } from "./native.ts";
+import { answerNative, type CadConvert, type Cadmpeg, type CadmpegConverted, type CadFormat, CadReaderMissing, candidatesOf, type Converted, readConverted, readNative, sniffOf } from "./native.ts";
 import { occtLib } from "./occt.ts";
 
 let failures = 0;
@@ -52,6 +53,129 @@ const greenBox = (): Model3D => ({
 });
 
 const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+/** Joins byte arrays end to end. */
+function concat(parts: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/**
+ * A compound file (OLE2) holding the given files, by path ("Storage/Stream"), as the Microsoft format is laid out:
+ * the header, the directory, the mini stream and the FAT. Written here so the sniffs run on real container bytes.
+ */
+function compoundFile(files: readonly (readonly [string, Uint8Array])[]): Uint8Array {
+  const size = 512;
+  const END = 0xfffffffe;
+  const NONE = 0xffffffff;
+  interface Entry {
+    name: string;
+    type: 1 | 2 | 5;
+    children: number[];
+    data: Uint8Array;
+    start: number;
+  }
+  const entries: Entry[] = [{ name: "Root Entry", type: 5, children: [], data: new Uint8Array(), start: END }];
+  const storages = new Map<string, number>([["", 0]]);
+  for (const [path, data] of files) {
+    const parts = path.split("/");
+    let parent = 0;
+    let prefix = "";
+    for (const part of parts.slice(0, -1)) {
+      prefix += part + "/";
+      let i = storages.get(prefix);
+      if (i === undefined) {
+        i = entries.push({ name: part, type: 1, children: [], data: new Uint8Array(), start: 0 }) - 1;
+        storages.set(prefix, i);
+        entries[parent].children.push(i);
+      }
+      parent = i;
+    }
+    entries[parent].children.push(entries.push({ name: parts[parts.length - 1], type: 2, children: [], data, start: END }) - 1);
+  }
+  // every stream is small, so all of them live in the mini stream
+  const miniFat: number[] = [];
+  const miniParts: Uint8Array[] = [];
+  for (const e of entries) {
+    if (e.type !== 2) continue;
+    const n = Math.max(1, Math.ceil(e.data.length / 64));
+    e.start = miniFat.length;
+    for (let k = 0; k < n; k++) miniFat.push(k === n - 1 ? END : miniFat.length + 1);
+    const padded = new Uint8Array(n * 64);
+    padded.set(e.data);
+    miniParts.push(padded);
+  }
+  const miniStream = concat(miniParts);
+  const sectors: Uint8Array[] = [];
+  const fat: number[] = [];
+  const put = (data: Uint8Array): number => {
+    const start = sectors.length;
+    const n = Math.max(1, Math.ceil(data.length / size));
+    for (let k = 0; k < n; k++) {
+      const s = new Uint8Array(size);
+      s.set(data.subarray(k * size, (k + 1) * size));
+      sectors.push(s);
+      fat.push(k === n - 1 ? END : start + k + 1);
+    }
+    return start;
+  };
+  entries[0].start = put(miniStream);
+  entries[0].data = miniStream;
+  const miniFatStart = put(u32s(miniFat));
+  const dir = new Uint8Array(Math.ceil((entries.length * 128) / size) * size);
+  const dv = new DataView(dir.buffer);
+  for (let i = 0; i < dir.length / 128; i++) {
+    const at = i * 128;
+    for (const off of [0x44, 0x48, 0x4c]) dv.setUint32(at + off, NONE, true);
+    const e = entries[i];
+    if (!e) continue;
+    for (let k = 0; k < e.name.length; k++) dv.setUint16(at + k * 2, e.name.charCodeAt(k), true);
+    dv.setUint16(at + 0x40, (e.name.length + 1) * 2, true);
+    dir[at + 0x42] = e.type;
+    dir[at + 0x43] = 1;
+    const parent = entries.find((p) => p.children.includes(i));
+    const next = parent ? parent.children[parent.children.indexOf(i) + 1] : undefined;
+    if (next !== undefined) dv.setUint32(at + 0x48, next, true);
+    if (e.children.length) dv.setUint32(at + 0x4c, e.children[0], true);
+    dv.setUint32(at + 0x74, e.start, true);
+    dv.setUint32(at + 0x78, i === 0 ? miniStream.length : e.data.length, true);
+  }
+  const dirStart = put(dir);
+  // one FAT sector covers 128 entries: enough for this check's files
+  const fatStart = sectors.length;
+  while (fat.length < 128) fat.push(NONE);
+  sectors.push(u32s(fat.slice(0, 128)));
+  const header = new Uint8Array(size);
+  const hv = new DataView(header.buffer);
+  header.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+  hv.setUint16(0x18, 0x3e, true);
+  hv.setUint16(0x1a, 3, true);
+  hv.setUint16(0x1c, 0xfffe, true);
+  hv.setUint16(0x1e, 9, true);
+  hv.setUint16(0x20, 6, true);
+  hv.setUint32(0x2c, 1, true);
+  hv.setUint32(0x30, dirStart, true);
+  hv.setUint32(0x38, 4096, true);
+  hv.setUint32(0x3c, miniFatStart, true);
+  hv.setUint32(0x40, 1, true);
+  hv.setUint32(0x44, END, true);
+  hv.setUint32(0x4c, fatStart, true);
+  for (let k = 1; k < 109; k++) hv.setUint32(0x4c + k * 4, NONE, true);
+  return concat([header, ...sectors]);
+}
+
+/** A little-endian u32 array as bytes. */
+function u32s(values: readonly number[]): Uint8Array {
+  const out = new Uint8Array(values.length * 4);
+  const v = new DataView(out.buffer);
+  values.forEach((x, i) => v.setUint32(i * 4, x, true));
+  return out;
+}
 
 /** Every part of a tree, its groups' too. */
 function partsOf(n: MeshTreeNode): MeshPart[] {
@@ -166,6 +290,17 @@ const bare = bytesOf(
   check(JSON.stringify(asked) === '["sldprt"]', `CAD: only the SolidWorks reader is asked (${JSON.stringify(asked)})`);
 }
 
+// the bytes each format's sniff takes: a compound file with its stream names, a CATIA container, a ZIP package
+const solidEdgeFile = compoundFile([["JSitesList", box3], ["PSMroots", box3]]);
+const sniffable: Partial<Record<CadFormat, Uint8Array>> = {
+  solidedge: solidEdgeFile,
+  catia: concat([bytesOf("V5_CFV2\0"), box3]),
+  alibre: compoundFile([["STEP_DATA", box3], ["SAB_DATA", box3]]),
+  ironcad: compoundFile([["Brep Data", box3], ["Shape Data", box3], ["Document Data", box3]]),
+  edrawings: zipFiles([["eModel", box3]]),
+  pvz: zipFiles([["Structure.pvs", box3]]),
+};
+
 // each format names its app; a .prt that the reader names by none is NX or Creo
 {
   const apps: [CadFormat, string, string][] = [
@@ -175,14 +310,54 @@ const bare = bytesOf(
     ["f3d", "Part.f3d", "Fusion 360"],
     ["nx", "Part.prt", "NX"],
     ["creo", "Part.prt", "Creo"],
+    ["solidedge", "Part.par", "Solid Edge"],
+    ["catia", "Part.CATPart", "CATIA"],
+    ["alibre", "Part.AD_PRT", "Alibre"],
+    ["ironcad", "Part.ics", "IronCAD"],
+    ["edrawings", "Part.eprt", "eDrawings"],
+    ["pvz", "Part.pvz", "Creo View"],
   ];
   for (const [id, name, app] of apps) {
     // a .prt tries NX first, so Creo's row refuses NX to reach Creo
-    const f = await readNative(box3, name, standIn((fmt) => (id === "creo" && fmt === "nx" ? refuse("not NX") : converted(box3, fmt))).convert, load);
+    const bytes = sniffable[id] ?? box3;
+    const f = await readNative(bytes, name, standIn((fmt) => (id === "creo" && fmt === "nx" ? refuse("not NX") : converted(box3, fmt))).convert, load);
     check(f.title === `Part (${app} part)`, `CAD: format ${id} is titled "${f.title}"`);
   }
   const f = await readNative(box3, "Part.prt", standIn(() => converted(box3, "zzz")).convert, load);
   check(f.title === "Part (NX or Creo part)", `CAD: a .prt whose reader names no known app is titled by its extension (${f.title})`);
+}
+
+// the new formats: each name's formats, its sniff (a file that is not the format is refused before its module loads, with
+// the reason), the assembly titles, and the sniff function on its own
+{
+  check(JSON.stringify(candidatesOf("Part.par")) === '["solidedge"]' && JSON.stringify(candidatesOf("Asm.asm")) === '["solidedge"]', "CAD: .par and .asm are Solid Edge");
+  check(JSON.stringify(candidatesOf("Part.CATProduct")) === '["catia"]' && JSON.stringify(candidatesOf("Part.AD_ASM")) === '["alibre"]', "CAD: .CATProduct is CATIA and .AD_ASM is Alibre");
+  check(JSON.stringify(candidatesOf("Part.edrw")) === "[]" && JSON.stringify(candidatesOf("Part.f3z")) === "[]", "CAD: eDrawings drawings and .f3z packages are not read by name");
+  check(sniffOf("nx", box3) === null && sniffOf("sldprt", box3) === null, "CAD: the formats without a sniff pass it");
+  check(sniffOf("solidedge", solidEdgeFile) === null && sniffOf("catia", sniffable.catia ?? box3) === null, "CAD sniff: Solid Edge's streams and CATIA's magic pass");
+  check(sniffOf("solidedge", box3) === "it is not a compound file", "CAD sniff: a STEP text is not a compound file");
+  check(sniffOf("solidedge", compoundFile([["Versions", box3]])) === "no Solid Edge streams (JSitesList and PSMroots) are in it", "CAD sniff: a compound file with other streams is not Solid Edge");
+  check(sniffOf("pvz", box3) === "it is not a ZIP package" && sniffOf("edrawings", zipFiles([["other", box3]])) === "it has no eModel member", "CAD sniff: a ZIP without its member or not a ZIP is refused");
+
+  const se = standIn(() => converted(box3, "solidedge"));
+  await refused(() => readNative(box3, "Part.par", se.convert, load), "the reader can't open this Solid Edge part (it is not a compound file)", "CAD sniff: a .par that is not a compound file is refused");
+  check(se.asked.length === 0, `CAD sniff: a refused file loads no module (asked ${JSON.stringify(se.asked)})`);
+  await refused(() => readNative(compoundFile([["Versions", box3]]), "Part.par", standIn(() => converted(box3, "solidedge")).convert, load), "the reader can't open this Solid Edge part (no Solid Edge streams (JSitesList and PSMroots) are in it)", "CAD sniff: a compound file without Solid Edge streams is refused");
+  await refused(() => readNative(compoundFile([["Brep Data", box3], ["Shape Data", box3]]), "Part.ics", standIn(() => converted(box3, "ironcad")).convert, load), "the reader can't open this IronCAD part (no IronCAD scene streams (Brep Data, Shape Data, Document Data) are in it)", "CAD sniff: an IronCAD file missing a stream is refused");
+  await refused(() => readNative(compoundFile([["STEP_DATA", box3]]), "Part.AD_PRT", standIn(() => converted(box3, "alibre")).convert, load), "the reader can't open this Alibre part (no Alibre streams (STEP_DATA with SAB_DATA or CONSTITUENTS) are in it)", "CAD sniff: an Alibre file without its body stream is refused");
+  await refused(() => readNative(box3, "Part.CATPart", standIn(() => converted(box3, "catia")).convert, load), "the reader can't open this CATIA part (it does not open with the V5_CFV2 container magic)", "CAD sniff: a CATIA file without its magic is refused");
+  await refused(() => readNative(zipFiles([["other", box3]]), "Part.eprt", standIn(() => converted(box3, "edrawings")).convert, load), "the reader can't open this eDrawings part (it has no eModel member)", "CAD sniff: an eDrawings package without eModel is refused");
+  await refused(() => readNative(box3, "Part.pvz", standIn(() => converted(box3, "pvz")).convert, load), "the reader can't open this Creo View part (it is not a ZIP package)", "CAD sniff: a Creo View file that is not a ZIP is refused");
+  // Creo's assembly is ASCII (#UGC) and shares the .asm name: the Solid Edge sniff refuses it
+  await refused(() => readNative(bytesOf("#UGC:2 PART ASSEMBLY\n"), "Top.asm", standIn(() => converted(box3, "solidedge")).convert, load), "the reader can't open this Solid Edge assembly (it is not a compound file)", "CAD sniff: a Creo .asm is refused by the Solid Edge sniff");
+
+  const asm = await readNative(solidEdgeFile, "Frame.asm", standIn(() => converted(box3, "solidedge")).convert, load);
+  check(asm.title === "Frame (Solid Edge assembly)", `CAD: a Solid Edge .asm is titled as an assembly (${asm.title})`);
+  const product = await readNative(sniffable.catia ?? box3, "Frame.CATProduct", standIn(() => converted(box3, "catia")).convert, load);
+  check(product.title === "Frame (CATIA assembly)", `CAD: a .CATProduct is titled as an assembly (${product.title})`);
+  const par = standIn(() => converted(box3, "solidedge"));
+  const p = await readNative(solidEdgeFile, "Bracket.PAR", par.convert, load);
+  check(p.title === "Bracket (Solid Edge part)" && JSON.stringify(par.asked) === '["solidedge"]', `CAD: a .par that passes its sniff is read by its module alone (${p.title})`);
 }
 
 // a .prt tries NX first and loads Creo only when NX throws; NX converting keeps Creo unloaded
@@ -266,7 +441,7 @@ if (!corpus) {
   const convert = libraries().convertCad;
   const files = readdirSync(dir, { recursive: true })
     .map(String)
-    .filter((rel) => /\.(fcstd|f3d|sldprt|ipt|prt)$/i.test(rel) && statSync(join(dir, rel)).isFile())
+    .filter((rel) => /\.(fcstd|f3d|sldprt|ipt|prt|par|psm|asm|catpart|catproduct|ics|ad_prt|ad_asm|ad_smp|eprt|easm|pvz)$/i.test(rel) && statSync(join(dir, rel)).isFile())
     .sort();
   console.log("file | format | level | parts | triangles | extents (mm) | ms | warnings");
   let read = 0;
@@ -278,7 +453,7 @@ if (!corpus) {
       const ms = Math.round(performance.now() - t0);
       const parts = partsOf(topOf(f));
       const e = extentOf(parts);
-      const app = f.title?.match(/\((.*) part\)$/)?.[1] ?? "?";
+      const app = f.title?.match(/\((.*) (part|assembly)\)$/)?.[1] ?? "?";
       const size = e.hi.map((v, k) => (v - e.lo[k]).toFixed(1)).join(" x ");
       console.log(`${rel} | ${app} | L${f.level} | ${parts.length} | ${triangles(parts).toLocaleString("en")} | ${size} | ${ms} | ${f.warnings?.length ?? 0}`);
       read++;

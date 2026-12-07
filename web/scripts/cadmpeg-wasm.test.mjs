@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const vendor = join(here, '..', 'vendor');
 const fixtures = process.env.CADMPEG_XT_FIXTURES ?? '/Users/cal/Desktop/openvwx-scratch/cadmpeg/xt-fixtures';
-const corpus = process.env.CADMPEG_CORPUS ?? '/Users/cal/Desktop/openvwx-scratch/cadmpeg/src/corpus';
+const corpus = process.env.CADMPEG_CORPUS ?? '/Users/cal/Desktop/openvwx-scratch/cadmpeg/work21/src/corpus';
 
 const XT_CHORD_REL = 0.002;
 const XT_ANGLE_DEG = 15;
@@ -38,12 +38,30 @@ const NATIVE = {
     'freecad_fcstd/fixtures/binary_exact_shape.FCStd',
     'freecad_fcstd/fixtures/sketch_conics.FCStd',
   ],
-  f3d: ['1WireRGBWController.f3d'],
+  f3d: ['f3d/1WireRGBWController.f3d'],
   nx: [
     'nist-pmi/nx/nist_ctc_03_asme1_nx1980_rc.prt',
     'nist-pmi/nx/NIST mtc crada assembly.prt',
   ],
   creo: ['nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5'],
+  // no public Solid Edge or Creo View file was found in the corpus or on GitHub (see the ledger pages)
+  solidedge: [],
+  catia: ['nist-pmi/catia/nist_ftc_07_asme1_rd_ct5290_ra.CATPart'],
+  alibre: [
+    'alibre/box.AD_PRT',
+    'alibre/cylinder_fillet.AD_PRT',
+    'alibre/loft.AD_PRT',
+    'alibre/smp_box.AD_SMP',
+    'alibre/asm_two.AD_ASM',
+  ],
+  ironcad: [
+    'ironcad/Block_Parasolid_100x50x20.ics',
+    'ironcad/Block_ACIS_100x50x20.ics',
+    'ironcad/Assembly_nested.ics',
+  ],
+  // the eDrawings package is read from cadmpeg's synthetic fixture (no public eDrawings package found)
+  edrawings: [],
+  pvz: [],
 };
 
 let failures = 0;
@@ -176,6 +194,10 @@ async function testNative(format) {
     console.log(`  skipped: no corpus at ${corpus}`);
     return;
   }
+  if (NATIVE[format].length === 0) {
+    console.log('  skipped: no public file in the corpus for this format');
+    return;
+  }
   const native = await load(`cadmpeg/${format}`, 'cadmpeg');
   const rows = [];
   for (const relative of NATIVE[format]) {
@@ -209,14 +231,16 @@ async function testNative(format) {
 
   // Unrecognized bytes are refused, and so is a file of another format: the module has only its own
   // codec registered.
-  const names = Object.keys(NATIVE);
-  const foreign = NATIVE[names[(names.indexOf(format) + 1) % names.length]][0];
-  const foreignPath = join(corpus, foreign);
+  // the next format with a file in the corpus, read by this module: it must refuse that file
+  const names = Object.keys(NATIVE).filter((name) => NATIVE[name].length > 0);
+  const other = names[(names.indexOf(format) + 1) % names.length];
+  const foreign = other && other !== format ? NATIVE[other][0] : undefined;
+  const foreignPath = foreign ? join(corpus, foreign) : undefined;
   const tries = [
     ['an unrecognized byte string', new Uint8Array([0x50, 0x4b, 0x00, 0x00, 0x01]), 'junk.bin'],
   ];
-  if (existsSync(foreignPath)) {
-    tries.push([`a ${names[(names.indexOf(format) + 1) % names.length]} file`, readFileSync(foreignPath), foreign.split('/').pop()]);
+  if (foreignPath && existsSync(foreignPath)) {
+    tries.push([`a ${other} file`, readFileSync(foreignPath), foreign.split('/').pop()]);
   }
   for (const [label, bytes, fileName] of tries) {
     let threw = false;

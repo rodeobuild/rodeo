@@ -19,6 +19,7 @@ crate-type = ["cdylib"]
 # (the Parasolid reader) is compiled in.
 xt = [
   "dep:cadmpeg-codec-sldprt",
+  "dep:cadmpeg-core",
   "dep:cadmpeg-ir",
   "dep:cadmpeg-tessellate",
   "dep:js-sys",
@@ -42,6 +43,12 @@ fcstd = ["native", "cadmpeg-registry/fcstd"]
 f3d = ["native", "cadmpeg-registry/f3d"]
 nx = ["native", "cadmpeg-registry/nx"]
 creo = ["native", "cadmpeg-registry/creo"]
+solidedge = ["native", "cadmpeg-registry/solidedge"]
+catia = ["native", "cadmpeg-registry/catia"]
+alibre = ["native", "cadmpeg-registry/alibre"]
+ironcad = ["native", "cadmpeg-registry/ironcad"]
+edrawings = ["native", "cadmpeg-registry/edrawings"]
+pvz = ["native", "cadmpeg-registry/pvz"]
 
 [dependencies]
 # Pinned to the version the generated JavaScript glue is built against.

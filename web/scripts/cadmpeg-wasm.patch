@@ -1,78 +1,54 @@
-diff --git a/crates/cadmpeg-codec-sldprt/src/bare_parasolid.rs b/crates/cadmpeg-codec-sldprt/src/bare_parasolid.rs
-new file mode 100644
-index 0000000000..0a3af95470
---- /dev/null
-+++ b/crates/cadmpeg-codec-sldprt/src/bare_parasolid.rs
-@@ -0,0 +1,60 @@
-+// SPDX-License-Identifier: Apache-2.0
-+//! The B-rep of a bare Parasolid transmit stream.
-+//!
-+//! A `.x_t`-style stream is a Parasolid transmit file on its own: it starts
-+//! with the `PS` signature, not with a SolidWorks container around it. The
-+//! same record decoder reads the partition and deltas streams of a `.sldprt`;
-+//! this module hands it one stream and moves its arenas into an empty model.
-+
-+use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
-+use cadmpeg_core::CodecError;
-+use cadmpeg_ir::document::CadIr;
-+
-+use crate::brep::graph::decode_bodies;
-+use crate::parasolid::stream_header;
-+
-+/// Transfers the B-rep of one bare Parasolid stream into an empty model.
-+///
-+/// The stream is framed by its own header, read with the same parser as the
-+/// streams of a `.sldprt`, and decoded with the desktop resource profile. The
-+/// model is in millimetres, the document's length unit: the decoder converts
-+/// the stream's metres as it reads them.
-+///
-+/// # Errors
-+///
-+/// Returns [`CodecError::Malformed`] when the bytes carry no Parasolid transmit
-+/// header, and the decoder's error when the record graph does not resolve.
-+pub fn transfer_bare_parasolid(bytes: &[u8]) -> Result<CadIr, CodecError> {
-+    let header = stream_header(bytes)?
-+        .ok_or_else(|| CodecError::Malformed("bytes carry no Parasolid transmit header".into()))?;
-+    let arena = DecodeArena::new();
-+    let policy = DecodePolicy::desktop();
-+    let ctx = DecodeContext::for_loaded_input(
-+        &arena,
-+        &policy,
-+        cadmpeg_core::decode::u64_from_index(bytes.len()),
-+    )?;
-+    let brep = decode_bodies(
-+        &ctx,
-+        &[(bytes, &header)],
-+        &cadmpeg_ir::stream_name!("bare-parasolid"),
-+    )?;
-+    ctx.finish_session()?;
-+
-+    let mut ir = CadIr::empty();
-+    ir.model.bodies = brep.bodies;
-+    ir.model.regions = brep.regions;
-+    ir.model.shells = brep.shells;
-+    ir.model.faces = brep.faces;
-+    ir.model.loops = brep.loops;
-+    ir.model.coedges = brep.coedges;
-+    ir.model.edges = brep.edges;
-+    ir.model.vertices = brep.vertices;
-+    ir.model.points = brep.points;
-+    ir.model.surfaces = brep.surfaces;
-+    ir.model.procedural_surfaces = brep.procedural_surfaces;
-+    ir.model.curves = brep.curves;
-+    ir.model.procedural_curves = brep.procedural_curves;
-+    ir.model.pcurves = brep.pcurves;
-+    Ok(ir)
+diff --git a/crates/cadmpeg-codec-step/src/parse.rs b/crates/cadmpeg-codec-step/src/parse.rs
+index 7214262..04cc564 100644
+--- a/crates/cadmpeg-codec-step/src/parse.rs
++++ b/crates/cadmpeg-codec-step/src/parse.rs
+@@ -78,6 +78,7 @@ pub(crate) enum Value {
+ #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+ pub(crate) struct Text(Box<str>);
+ 
++#[cfg(target_pointer_width = "64")]
+ const _: () = assert!(std::mem::size_of::<Value>() == 24);
+ 
+ impl Text {
+diff --git a/crates/cadmpeg-core/src/parallelism.rs b/crates/cadmpeg-core/src/parallelism.rs
+--- a/crates/cadmpeg-core/src/parallelism.rs
++++ b/crates/cadmpeg-core/src/parallelism.rs
+@@ -21,11 +21,24 @@
+         std::env::var(THREADS_ENV)
+             .ok()
+             .and_then(|value| value.parse::<NonZeroUsize>().ok())
+-            .or_else(|| std::thread::available_parallelism().ok())
++            .or_else(|| available_threads().ok())
+             .map_or(1, NonZeroUsize::get)
+     })
+ }
+ 
++/// The threads the platform offers. wasm32-unknown-unknown has none, and spawning one panics,
++/// so every site runs serially there.
++#[cfg(target_arch = "wasm32")]
++fn available_threads() -> std::io::Result<NonZeroUsize> {
++    Ok(NonZeroUsize::MIN)
 +}
-diff --git a/crates/cadmpeg-codec-sldprt/src/lib.rs b/crates/cadmpeg-codec-sldprt/src/lib.rs
-index ed8572da3c..69ea3c062e 100644
---- a/crates/cadmpeg-codec-sldprt/src/lib.rs
-+++ b/crates/cadmpeg-codec-sldprt/src/lib.rs
-@@ -105,6 +105,7 @@ mod annotations;
- mod appearance;
- mod archive;
- mod assembly;
-+pub mod bare_parasolid;
- mod brep;
- mod carchive;
- mod classification;
++
++/// The threads the platform offers.
++#[cfg(not(target_arch = "wasm32"))]
++fn available_threads() -> std::io::Result<NonZeroUsize> {
++    std::thread::available_parallelism()
++}
++
+ /// Time the items of one [`Schedule::ordered`] call run on the calling thread
+ /// before the rest start worker threads, so that a short call starts none.
+ const SERIAL_SPAN: Duration = Duration::from_millis(5);
+diff --git a/crates/cadmpeg-registry/src/validation.rs b/crates/cadmpeg-registry/src/validation.rs
+--- a/crates/cadmpeg-registry/src/validation.rs
++++ b/crates/cadmpeg-registry/src/validation.rs
+@@ -69,7 +69,8 @@
+         .filter_map(|descriptor| descriptor.codec())
+         .any(|codec| document.native.namespace(codec.id().as_str()).is_some());
+     let has_measure = geometry.measures(document);
+-    let run_parallel = has_native || has_measure;
++    // One thread at most on a target with no threads (wasm32): the serial branch below.
++    let run_parallel = cadmpeg_core::parallelism() > 1 && (has_native || has_measure);
+     if !run_parallel {
+         let mut report = match source {
+             Some(source) => validate_neutral_with_source_fidelity_for_decode(ctx, document, source),

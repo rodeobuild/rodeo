@@ -20,10 +20,8 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 
 | Program or standard | Formats with no page | Built as | Spec | Versions known |
 |---|---|---|---|--:|
-| Alibre Design | .ad_asm .ad_prt .ad_smp | CFB, Microsoft Compound File Binary | closed, partial | 3 |
 | Autodesk Alias | .wire | proprietary compressed binary | closed | 1 |
 | Autodesk Inventor | .iam .idw .ipn | OLE2/CFB, OLE2/CFB with RSeStorage | closed, partial | 3 |
-| IronCAD | .ics | Microsoft Compound File Binary | partial | 1 |
 | KeyCreator (CADKEY) | .ckd | compound document | closed | 1 |
 | Onshape | .onshape | ZIP | partial | 1 |
 | SolidWorks | .easm .edrw .eprt .sldasm .slddrw | ZIP, same as .sldprt | closed, partial | 3 |

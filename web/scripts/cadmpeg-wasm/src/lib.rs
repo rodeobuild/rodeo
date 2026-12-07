@@ -18,6 +18,8 @@ mod xt {
     use std::cell::RefCell;
     use std::collections::HashMap;
 
+    use cadmpeg_codec_sldprt::transmit;
+    use cadmpeg_core::decode::{u64_from_index, DecodeArena, DecodeContext, DecodePolicy};
     use cadmpeg_ir::CadIr;
     use cadmpeg_tessellate::{Options, Tessellator};
     use js_sys::Float64Array;
@@ -63,6 +65,22 @@ mod xt {
     #[wasm_bindgen]
     pub fn xt_last_report() -> String {
         LAST_REPORT.with(|last| last.borrow().clone())
+    }
+
+    /// The model of one bare Parasolid stream: cadmpeg's standalone transmit decoder (the same B-rep
+    /// builder as a SolidWorks partition) moves its topology into an empty model, in millimetres.
+    fn transfer(bytes: &[u8]) -> Result<CadIr, String> {
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::desktop();
+        let ctx = DecodeContext::for_loaded_input(&arena, &policy, u64_from_index(bytes.len()))
+            .map_err(|error| format!("transfer: {error}"))?;
+        let stream = cadmpeg_ir::stream_name!("bare-parasolid");
+        let decoded = transmit::decode(&ctx, bytes, &stream).map_err(|error| format!("transfer: {error}"))?;
+        ctx.finish_session().map_err(|error| format!("transfer: {error}"))?;
+        let decoded = decoded.ok_or_else(|| "bytes carry no Parasolid transmit header".to_owned())?;
+        let mut ir = CadIr::empty();
+        ir.geometry = decoded.geometry;
+        Ok(ir)
     }
 
     #[derive(Default)]
@@ -127,10 +145,9 @@ mod xt {
             return Err("max_triangles must be at least 1".into());
         }
         let max_triangles = max_triangles as usize;
-        let ir = cadmpeg_codec_sldprt::bare_parasolid::transfer_bare_parasolid(bytes)
-            .map_err(|error| format!("transfer: {error}"))?;
-        report.faces = ir.model.faces.len();
-        if ir.model.faces.is_empty() {
+        let ir = transfer(bytes)?;
+        report.faces = ir.geometry.faces.len();
+        if ir.geometry.faces.is_empty() {
             return Err("the stream decodes to no faces".into());
         }
         let diagonal = bounding_diagonal(&ir)
@@ -150,7 +167,7 @@ mod xt {
                 ..options
             });
             for index in group {
-                let face = &ir.model.faces[index];
+                let face = &ir.geometry.faces[index];
                 match tessellator.face(&face.id) {
                     Ok(mesh) => {
                         report.tessellated += 1;
@@ -185,55 +202,26 @@ mod xt {
         Ok(corners)
     }
 
-    /// Indices into `ir.model.faces`, one group per body in model order, each face once. Faces no
-    /// body reaches form a last group. Empty groups are left out.
+    /// Indices into `ir.geometry.faces`, one group per body in model order, each face once. Each face
+    /// reaches its body through its shell and region; faces no body reaches form a last group. Empty
+    /// groups are left out.
     fn face_groups(ir: &CadIr) -> Vec<Vec<usize>> {
-        let face_index: HashMap<_, _> = ir
-            .model
-            .faces
-            .iter()
-            .enumerate()
-            .map(|(index, face)| (&face.id, index))
-            .collect();
-        let regions: HashMap<_, _> = ir
-            .model
-            .regions
-            .iter()
-            .map(|region| (&region.id, region))
-            .collect();
-        let shells: HashMap<_, _> = ir
-            .model
-            .shells
-            .iter()
-            .map(|shell| (&shell.id, shell))
-            .collect();
-        let mut claimed = vec![false; ir.model.faces.len()];
-        let mut groups = Vec::new();
-        for body in &ir.model.bodies {
-            let mut group = Vec::new();
-            for region_id in &body.regions {
-                let Some(region) = regions.get(region_id) else {
-                    continue;
-                };
-                for shell_id in &region.shells {
-                    let Some(shell) = shells.get(shell_id) else {
-                        continue;
-                    };
-                    for face_id in shell.faces() {
-                        if let Some(&index) = face_index.get(face_id) {
-                            if !claimed[index] {
-                                claimed[index] = true;
-                                group.push(index);
-                            }
-                        }
-                    }
-                }
-            }
-            if !group.is_empty() {
-                groups.push(group);
+        let shells: HashMap<_, _> = ir.geometry.shells.iter().map(|shell| (&shell.id, shell)).collect();
+        let regions: HashMap<_, _> = ir.geometry.regions.iter().map(|region| (&region.id, region)).collect();
+        let bodies: HashMap<_, _> = ir.geometry.bodies.iter().enumerate().map(|(index, body)| (&body.id, index)).collect();
+        let mut groups: Vec<Vec<usize>> = vec![Vec::new(); ir.geometry.bodies.len()];
+        let mut rest = Vec::new();
+        for (index, face) in ir.geometry.faces.iter().enumerate() {
+            let body = shells
+                .get(&face.shell)
+                .and_then(|shell| regions.get(&shell.region))
+                .and_then(|region| bodies.get(&region.body));
+            match body {
+                Some(&body) => groups[body].push(index),
+                None => rest.push(index),
             }
         }
-        let rest: Vec<usize> = (0..claimed.len()).filter(|&index| !claimed[index]).collect();
+        groups.retain(|group| !group.is_empty());
         if !rest.is_empty() {
             groups.push(rest);
         }
@@ -244,7 +232,7 @@ mod xt {
     fn bounding_diagonal(ir: &CadIr) -> Option<f64> {
         let mut low = [f64::INFINITY; 3];
         let mut high = [f64::NEG_INFINITY; 3];
-        for vertex_point in &ir.model.points {
+        for vertex_point in &ir.geometry.points {
             let position = vertex_point.position();
             let point = position.as_raw();
             for (axis, value) in [point.x, point.y, point.z].into_iter().enumerate() {
@@ -265,12 +253,13 @@ mod native {
     use cadmpeg_container::compound::read_detection_prefix;
     use cadmpeg_core::decode::{u64_from_index, DecodeArena, DecodeContext, DecodePolicy, View};
     use cadmpeg_ir::codec::write::{target::TargetRequest, EncodeInput};
+    use cadmpeg_ir::report::strictness::Strictness;
     use cadmpeg_ir::report::Severity;
     use cadmpeg_ir::Codec;
     use cadmpeg_measure::WorkProfile;
     use cadmpeg_registry::{
-        build_encoder, check_with_context, headline_level, Format, InputCatalog, ResolvedSource,
-        DETECTION_PREFIX_LEN,
+        build_encoder, check_with_context, headline_level, Format, GeometryFindings, InputCatalog,
+        ResolvedSource, DETECTION_PREFIX_LEN,
     };
     use serde_json::json;
     use wasm_bindgen::prelude::*;
@@ -328,7 +317,7 @@ mod native {
         let inputs = InputCatalog::with_builtins();
         let encoder = build_encoder(Format::Step);
         let policy = DecodePolicy::desktop();
-        let depth = encoder.needs().request();
+        let depth = encoder.request();
 
         let arena = DecodeArena::new();
         let ctx = DecodeContext::new(&arena, &policy, depth);
@@ -350,7 +339,14 @@ mod native {
         let format = codec.id();
         ctx.complete_input(&mut source, &mut prefix)
             .map_err(|error| format!("{file_name}: {error}"))?;
-        let decoded = codec.decode_with_context(&ctx, View::over_retained(&prefix));
+        // The CLI's decode strictness with no --reject flags: nothing pinned, no floor, no codes.
+        let decode_strictness = Strictness {
+            pinned: false,
+            floor: None,
+            codes: std::collections::BTreeSet::new(),
+        };
+        let decoded =
+            codec.decode_with_context(&ctx, View::over_retained(&prefix), &decode_strictness);
         ctx.finish_session()
             .map_err(|error| format!("{file_name}: {error}"))?;
         let input_bytes = u64_from_index(prefix.len());
@@ -365,19 +361,26 @@ mod native {
             &inputs,
             &ir,
             Some(&fidelity),
-            decode_report.losses.clone(),
             WorkProfile::Desktop,
+            GeometryFindings::Declared,
         )
         .map_err(|error| format!("{file_name}: {error}"))?;
         check_ctx
             .finish_session()
             .map_err(|error| format!("{file_name}: {error}"))?;
 
+        // The CLI's write strictness with no --reject flags: nothing pinned, no floor, no codes.
+        let write_strictness = Strictness {
+            pinned: false,
+            floor: None,
+            codes: std::collections::BTreeSet::new(),
+        };
+        let input = EncodeInput::new(&ir, Some(&fidelity))
+            .with_target(TargetRequest::Inherit)
+            .with_strictness(&write_strictness)
+            .with_validation(&validation);
         let plan = encoder
-            .plan(
-                EncodeInput::new(&ir, Some(&fidelity)),
-                TargetRequest::Inherit,
-            )
+            .plan(input)
             .map_err(|error| format!("{file_name}: {error}"))?;
         let carried = plan.carried_errors(&ir, &validation).len();
         let mut step = Vec::new();

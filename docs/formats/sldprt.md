@@ -11,8 +11,8 @@ A SolidWorks part holds one part's model: its Parasolid B-rep body, a display me
 | Rodeo code | read: `web/src/import/native.ts` (`readNative`, `MODULES.sldprt`, `WASM.sldprt`), `web/src/import/step.ts` (`readStep` for the STEP cadmpeg writes), worker `web/src/app/nativeImport.worker.ts` (not this page's); the module `web/vendor/cadmpeg/sldprt/` (`cadmpeg.js`, `cadmpeg.d.ts`, `cadmpeg_bg.wasm`); the build `web/scripts/cadmpeg-wasm.sh` and the bridge `web/scripts/cadmpeg-wasm/src/lib.rs`; write: none |
 | Checks | `web/src/import/native.check.ts` (the reader and the title, warnings and level, plus the corpus of every public SolidWorks part it finds), `web/src/core/parasolid.check.ts` (the bodies' faces) |
 | References | open-source survey (`mcad-native`, SolidWorks entry): [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `sldprt.md` and the OLE2 and block envelopes), [blussyya/sldprt-format-research](https://github.com/blussyya/sldprt-format-research) (CC-BY-SA-4.0, facts only; release codes, History and Biography streams, implode streams of 2000-era files), [blussyya/solidworks-converters](https://github.com/blussyya/solidworks-converters) (JavaScript, Apache-2.0; Parasolid to STEP and STL), [schwitters/openswx](https://github.com/schwitters/openswx) (C++, MIT; container detection, Parasolid streams, exact STEP export), [cehaho/OpenSW](https://github.com/cehaho/OpenSW) (AGPL-3.0; DimXpert PMI and drawing sheets) |
-| Test files | public: the SolidWorks parts `native.check.ts` runs through the reader (the public corpora in the survey, e.g. blussyya's 73-part set, which needs its own licence check before use) |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Test files | public: the SolidWorks parts `native.check.ts` runs through the reader. The version-samples run on cadmpeg 98f2ce90 read all 22 public parts at L4 (2 in `sw-2018-mbd`, 20 in `sw-2021sp5.1`; `LicenseRef-NIST-PD` per their SOURCES.tsv rows). Earlier surveys (e.g. blussyya's 73-part set) need their own licence check before use |
+| Last swept | 2026-12-07 against `f87cc8d5` |
 
 ## Versions
 
@@ -76,7 +76,8 @@ Code: `web/src/import/native.ts` (`readNative`), `web/src/import/step.ts` (`read
 
 ### eDrawings packages (not the part's own file)
 
-- [ ] ⬜ **`.eprt`, `.easm`, `.edrw` (eDrawings packages: a ZIP of `eModel`, `preview.jpg`, `scene.xml`, `materials.xml`)** — all — Rodeo: — not read; the name check takes `.sldprt` only (the survey's cadmpeg spec covers eDrawings)
+- [ ] 🟡 **`.eprt`, `.easm` (eDrawings packages: a ZIP with an `eModel` member)** — all — Rodeo: reads `.eprt` (through cadmpeg) — read by the `edrawings` module (`native.ts` sniff for `eModel`; upstream level L2); no public eDrawings sample is in the version-samples folder, so unverified here. The app takes `.eprt` only: an `.easm` is refused by name with the assembly advice (`meshImport.ts`, `ELSEWHERE`)
+- [ ] ⬜ **`.edrw` (eDrawings drawings)** — all — Rodeo: — not read; not in the native reader's extension list
 
 ## Open questions
 

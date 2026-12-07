@@ -5,9 +5,14 @@
 #   web/vendor/cadmpeg-xt/          Parasolid B-rep of a bare transmit stream, tessellated
 #                                   (xt_mesh, xt_last_report); the SolidWorks codec only
 #   web/vendor/cadmpeg/<format>/    one module per format, each reading that format and writing
-#                                   STEP in memory (to_step): sldprt, inventor, fcstd, f3d, nx, creo
-# and writes web/public/licences/cadmpeg.txt. cadmpeg-wasm.patch is the one change to cadmpeg: a
-# codec entry point for a bare Parasolid stream (crates/cadmpeg-codec-sldprt/src/bare_parasolid.rs).
+#                                   STEP in memory (to_step): sldprt, inventor, fcstd, f3d, nx, creo, solidedge, catia, alibre,
+#                                   ironcad, edrawings, pvz
+# and writes web/public/licences/cadmpeg.txt. cadmpeg-wasm.patch is three changes to cadmpeg, all
+# for wasm32-unknown-unknown, which has no threads and no 64-bit usize: the STEP step parser's
+# 64-bit layout assertion is gated to 64-bit targets; the shared parallelism() is 1 there, and
+# the registry's validation takes its serial branch, because spawning a thread panics. The bare
+# Parasolid stream is read with cadmpeg's own transmit::decode (crates/cadmpeg-codec-sldprt/src/
+# transmit.rs), not a patch.
 # Needs rustup with the toolchain cadmpeg pins (rust-toolchain.toml, 1.97.0) and its
 # wasm32-unknown-unknown target, and wasm-bindgen-cli 0.2.118 (the version the bridge pins).
 # The bridge's release profile favours size (see cadmpeg-wasm/Cargo.toml). The modules are built
@@ -18,11 +23,11 @@
 #   CADMPEG_WORK=<dir>       keep the source tree and bridge there (default: a temporary directory)
 #   CARGO_TARGET_DIR=<dir>   keep build outputs there (default: inside the work directory)
 set -eu
-PIN=c688932a844a61140ec05bb1eefea724678e4c28
-FORMATS="sldprt inventor fcstd f3d nx creo"
+PIN=98f2ce90e5b7f781dc0e0f937826930aa4fd54de
+FORMATS="sldprt inventor fcstd f3d nx creo solidedge catia alibre ironcad edrawings pvz"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-WEB="$(cd "$HERE/.." && pwd)"
 PATCH="$HERE/cadmpeg-wasm.patch"
+WEB="$(cd "$HERE/.." && pwd)"
 BRIDGE_SRC="$HERE/cadmpeg-wasm"
 export PATH="$HOME/.cargo/bin:$PATH"
 

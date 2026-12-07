@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 332 versions of 74 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 336 versions of 78 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -32,8 +32,12 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [FreeCAD](#freecad-fcstd) | 1 | 1 🟡❔ | ⬜ |
 | [MicroStation](#microstation-dgn) | 5 | 5 🟡❔ | ⬜ |
 | [3ds Max](#3ds-max-max) | 5 | 5 🟡❔ | ⬜ |
-| [CATIA](#catia-catpart-catproduct-model) | 3 | ⬜ | ⬜ |
-| [Solid Edge](#solid-edge-par-asm-psm) | 1 | ⬜ | ⬜ |
+| [CATIA](#catia-catpart-catproduct-model) | 3 | 1 🟡❔ | ⬜ |
+| [Solid Edge](#solid-edge-par-asm-psm) | 1 | 1 🟡❔ | ⬜ |
+| [Alibre Design](#alibre-design-ad_prt-ad_smp-ad_asm) | 1 | 1 🟡❔ | ⬜ |
+| [IronCAD](#ironcad-ics) | 1 | 1 🟡❔ | ⬜ |
+| [eDrawings](#edrawings-eprt-easm-edrw) | 1 | 1 🟡❔ | ⬜ |
+| [Creo View](#creo-view-pvz) | 1 | 1 🟡❔ | ⬜ |
 | [Allplan](#allplan-ndw) | 2 | 2 🟡❔ | ⬜ |
 | [Chief Architect](#chief-architect-plan) | 1 | ⬜ | ⬜ |
 | [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | 1 🟡❔ | ⬜ |
@@ -328,14 +332,38 @@ Checked without the program by: Blender itself, from the command line.
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | CATIA V4 (.model) |  | 1993 | ⬜ | ⬜ |  |  |
-| CATIA V5 |  | 1998 | ⬜ | ⬜ |  |  |
+| CATIA V5 | V5_CFV2 | 1998 | 🟡 | ⬜ |  | a .CATPart is read through cadmpeg: one public V5-6R2019 part, at its level 3; .CATProduct assemblies are not read |
 | CATIA V6 and 3DEXPERIENCE |  | 2008 | ⬜ | ⬜ |  |  |
 
 ### Solid Edge (.par, .asm, .psm)
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Solid Edge |  |  | ⬜ | ⬜ |  |  |
+| Solid Edge |  |  | ❔ | ⬜ |  | parts and sheet-metal parts (.par, .psm) are read through cadmpeg, but no public file has been tried; assemblies (.asm) are not read |
+
+### Alibre Design (.ad_prt, .ad_smp, .ad_asm)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Alibre Design 28 |  |  | 🟡 | ⬜ |  | the 18 public 28.1.1 parts and sheet-metal parts read through cadmpeg, at its level 4; assemblies (.AD_ASM) are refused; other releases not tried |
+
+### IronCAD (.ics)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| IronCAD 2025 |  | 2025 | 🟡 | ⬜ |  | the 11 public 2025 PU1 SP2 files read through cadmpeg (parts and assemblies, Parasolid and ACIS bodies), at its level 3; other releases not tried |
+
+### eDrawings (.eprt, .easm, .edrw)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| eDrawings |  |  | ❔ | ⬜ |  | parts (.eprt) are read through cadmpeg, but no public file has been tried; assemblies and drawings are not read |
+
+### Creo View (.pvz)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Creo View |  |  | ❔ | ⬜ |  | read through cadmpeg, but no public file has been tried |
 
 ### Allplan (.ndw)
 

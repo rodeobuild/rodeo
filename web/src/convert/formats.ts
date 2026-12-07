@@ -71,7 +71,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "las", name: "LAS", long: "LAS point cloud", readExtensions: ["las", "laz"], writeExtensions: [], kind: "3d", mime: "application/vnd.las" },
   { id: "e57", name: "E57", long: "E57 point cloud", readExtensions: ["e57"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "gbxml", name: "gbXML", long: "gbXML energy model", readExtensions: ["gbxml"], writeExtensions: [], kind: "3d", mime: "application/xml" },
-  { id: "cad", name: "CAD", long: "CAD part (SolidWorks, Inventor, FreeCAD, Fusion 360, NX or Creo)", readExtensions: ["sldprt", "ipt", "fcstd", "f3d", "prt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  { id: "cad", name: "CAD", long: "CAD part (SolidWorks, Inventor, FreeCAD, Fusion 360, NX, Creo, Solid Edge, CATIA, Alibre, IronCAD, eDrawings or Creo View)", readExtensions: ["sldprt", "ipt", "fcstd", "f3d", "prt", "par", "psm", "catpart", "ics", "ad_prt", "ad_smp", "eprt", "pvz"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
 ];
 
 /** The ids of the formats that can be read and written, in table order. */

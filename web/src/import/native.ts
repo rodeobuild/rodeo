@@ -1,21 +1,27 @@
-// SolidWorks, Inventor, FreeCAD, Fusion 360, NX and Creo parts, the reading side (no DOM). cadmpeg, a Rust
-// library compiled to WebAssembly, turns a part's file into a STEP file, and readStep (step.ts) reads that
-// as it reads any STEP file: the part comes in as a STEP import's does, its shapes as parts, coloured where
-// the STEP keeps colour. The top of the tree is named after the file and the app it came from ("Bracket
-// (SolidWorks part)"). cadmpeg's warnings (what it could not convert) come back with the model, and a file it
-// can't read, or one with no shapes in it (a file of sketches or drawings), is refused with the reason.
+// SolidWorks, Inventor, FreeCAD, Fusion 360, NX and Creo parts, Solid Edge, CATIA, Alibre, IronCAD, eDrawings
+// and Creo View files, the reading side (no DOM). cadmpeg, a Rust library compiled to WebAssembly, turns a
+// part's file into a STEP file, and readStep (step.ts) reads that as it reads any STEP file: the part comes in
+// as a STEP import's does, its shapes as parts, coloured where the STEP keeps colour. The top of the tree is
+// named after the file and the app it came from ("Bracket (SolidWorks part)"). cadmpeg's warnings (what it
+// could not convert) come back with the model, and a file it can't read, or one with no shapes in it (a file
+// of sketches or drawings), is refused with the reason.
 //
 // Each format has its own module and WebAssembly (vendor/cadmpeg/<format>), loaded only for a file of that
-// format, once. A .prt is NX or Creo: NX is tried first, Creo only when NX can't read it. The modules are
-// built to abort on a panic, which leaves the module unusable, so a browser converts in a worker
-// (app/nativeImport.worker.ts) that the page ends after such a trap; Node calls the modules directly.
+// format, once. A .prt is NX or Creo: NX is tried first, Creo only when NX can't read it. Before a module is
+// loaded, the file's bytes are sniffed (sniffOf): a compound file must hold the stream names of its format,
+// a CATIA file must open with its V5_CFV2 magic, and a ZIP package must hold its own structure member. A file
+// that fails its sniff is refused with the reason and no module is loaded. The modules are built to abort on
+// a panic, which leaves the module unusable, so a browser converts in a worker (app/nativeImport.worker.ts)
+// that the page ends after such a trap; Node calls the modules directly.
 
+import { isCompoundFile, readCompoundFile } from "./cfb.ts";
 import type { MeshFile } from "./mesh.ts";
 import type { OcctLoader } from "./occt.ts";
 import { readStep } from "./step.ts";
+import { unzip } from "./zip.ts";
 
 /** The formats cadmpeg reads, each with its own module and WebAssembly. */
-export type CadFormat = "sldprt" | "inventor" | "fcstd" | "f3d" | "nx" | "creo";
+export type CadFormat = "sldprt" | "inventor" | "fcstd" | "f3d" | "nx" | "creo" | "solidedge" | "catia" | "alibre" | "ironcad" | "edrawings" | "pvz";
 
 /** What a format's to_step gives, as the module's Converted object does: the STEP file, the format read, its support level and its warnings (a JSON array of strings). */
 export interface CadmpegConverted {
@@ -74,6 +80,12 @@ export const MODULES: Readonly<Record<CadFormat, () => Promise<CadModule>>> = {
   f3d: () => import("../../vendor/cadmpeg/f3d/cadmpeg.js"),
   nx: () => import("../../vendor/cadmpeg/nx/cadmpeg.js"),
   creo: () => import("../../vendor/cadmpeg/creo/cadmpeg.js"),
+  solidedge: () => import("../../vendor/cadmpeg/solidedge/cadmpeg.js"),
+  catia: () => import("../../vendor/cadmpeg/catia/cadmpeg.js"),
+  alibre: () => import("../../vendor/cadmpeg/alibre/cadmpeg.js"),
+  ironcad: () => import("../../vendor/cadmpeg/ironcad/cadmpeg.js"),
+  edrawings: () => import("../../vendor/cadmpeg/edrawings/cadmpeg.js"),
+  pvz: () => import("../../vendor/cadmpeg/pvz/cadmpeg.js"),
 };
 
 /** Each format's WebAssembly file as a URL the browser fetches; Vite emits each as its own asset. */
@@ -84,18 +96,56 @@ export const WASM: Readonly<Record<CadFormat, () => URL>> = {
   f3d: () => new URL("../../vendor/cadmpeg/f3d/cadmpeg_bg.wasm", import.meta.url),
   nx: () => new URL("../../vendor/cadmpeg/nx/cadmpeg_bg.wasm", import.meta.url),
   creo: () => new URL("../../vendor/cadmpeg/creo/cadmpeg_bg.wasm", import.meta.url),
+  solidedge: () => new URL("../../vendor/cadmpeg/solidedge/cadmpeg_bg.wasm", import.meta.url),
+  catia: () => new URL("../../vendor/cadmpeg/catia/cadmpeg_bg.wasm", import.meta.url),
+  alibre: () => new URL("../../vendor/cadmpeg/alibre/cadmpeg_bg.wasm", import.meta.url),
+  ironcad: () => new URL("../../vendor/cadmpeg/ironcad/cadmpeg_bg.wasm", import.meta.url),
+  edrawings: () => new URL("../../vendor/cadmpeg/edrawings/cadmpeg_bg.wasm", import.meta.url),
+  pvz: () => new URL("../../vendor/cadmpeg/pvz/cadmpeg_bg.wasm", import.meta.url),
 };
 
 /** The app each format names, as the part's title and refusals say it. */
-const APPS: Readonly<Record<CadFormat, string>> = { sldprt: "SolidWorks", inventor: "Inventor", fcstd: "FreeCAD", f3d: "Fusion 360", nx: "NX", creo: "Creo" };
+const APPS: Readonly<Record<CadFormat, string>> = {
+  sldprt: "SolidWorks",
+  inventor: "Inventor",
+  fcstd: "FreeCAD",
+  f3d: "Fusion 360",
+  nx: "NX",
+  creo: "Creo",
+  solidedge: "Solid Edge",
+  catia: "CATIA",
+  alibre: "Alibre",
+  ironcad: "IronCAD",
+  edrawings: "eDrawings",
+  pvz: "Creo View",
+};
+
+/** A file name's entry: the formats it may be read as, in the order they are tried, the app it says, and whether the file is a part or an assembly. */
+interface Named {
+  test: RegExp;
+  formats: readonly CadFormat[];
+  app: string;
+  kind?: "part" | "assembly";
+}
 
 /** The formats a file's name may be read as, in the order they are tried, and the app its name says (a .prt is NX or Creo, which only the reader tells apart). */
-const BY_EXTENSION: readonly { test: RegExp; formats: readonly CadFormat[]; app: string }[] = [
+const BY_EXTENSION: readonly Named[] = [
   { test: /\.sldprt$/i, formats: ["sldprt"], app: "SolidWorks" },
   { test: /\.ipt$/i, formats: ["inventor"], app: "Inventor" },
   { test: /\.fcstd$/i, formats: ["fcstd"], app: "FreeCAD" },
   { test: /\.f3d$/i, formats: ["f3d"], app: "Fusion 360" },
   { test: /\.prt$/i, formats: ["nx", "creo"], app: "NX or Creo" },
+  // Solid Edge parts and sheet-metal parts, and its assemblies (a .asm is Creo's too: the sniff tells them apart)
+  { test: /\.(par|psm)$/i, formats: ["solidedge"], app: "Solid Edge" },
+  { test: /\.asm$/i, formats: ["solidedge"], app: "Solid Edge", kind: "assembly" },
+  { test: /\.catpart$/i, formats: ["catia"], app: "CATIA" },
+  { test: /\.catproduct$/i, formats: ["catia"], app: "CATIA", kind: "assembly" },
+  { test: /\.ics$/i, formats: ["ironcad"], app: "IronCAD" },
+  { test: /\.ad_(prt|smp)$/i, formats: ["alibre"], app: "Alibre" },
+  { test: /\.ad_asm$/i, formats: ["alibre"], app: "Alibre", kind: "assembly" },
+  { test: /\.eprt$/i, formats: ["edrawings"], app: "eDrawings" },
+  { test: /\.easm$/i, formats: ["edrawings"], app: "eDrawings", kind: "assembly" },
+  { test: /\.pvz$/i, formats: ["pvz"], app: "Creo View" },
 ];
 
 /** The formats a file's name may be read as, in the order they are tried; none for a name that isn't a CAD part. */
@@ -104,14 +154,68 @@ export function candidatesOf(name: string): readonly CadFormat[] {
 }
 
 /**
+ * Why a file's bytes are not the format's, or null when they may be (the sniff before its module is loaded).
+ * Compound files (Solid Edge, IronCAD, Alibre) must hold the stream names their format writes, read from the
+ * directory only (readCompoundFile: no stream is read). CATIA's V5 container opens with its `V5_CFV2` magic.
+ * ZIP packages (eDrawings, Creo View) must hold their structure member (eModel, a .pvs). The other formats
+ * are told apart by their readers, which is what they were before, so they always pass here.
+ */
+export function sniffOf(format: CadFormat, bytes: Uint8Array): string | null {
+  switch (format) {
+    case "solidedge":
+    case "ironcad":
+    case "alibre": {
+      if (!isCompoundFile(bytes)) return "it is not a compound file";
+      let names: Set<string>;
+      try {
+        names = new Set([...readCompoundFile(bytes).keys()].flatMap((path) => path.split("/")).map((part) => part.toLowerCase()));
+      } catch {
+        return "its compound file directory is damaged";
+      }
+      const has = (...parts: string[]): boolean => parts.every((part) => names.has(part));
+      if (format === "solidedge") {
+        return has("jsiteslist", "psmroots") || has("familyinfo", "fopublishdata") ? null : "no Solid Edge streams (JSitesList and PSMroots) are in it";
+      }
+      if (format === "ironcad") {
+        return has("brep data", "shape data", "document data") ? null : "no IronCAD scene streams (Brep Data, Shape Data, Document Data) are in it";
+      }
+      return has("step_data") && (has("sab_data") || has("constituents")) ? null : "no Alibre streams (STEP_DATA with SAB_DATA or CONSTITUENTS) are in it";
+    }
+    case "catia": {
+      const magic = [0x56, 0x35, 0x5f, 0x43, 0x46, 0x56, 0x32, 0x00];
+      return magic.every((b, i) => bytes[i] === b) ? null : "it does not open with the V5_CFV2 container magic";
+    }
+    case "edrawings":
+    case "pvz": {
+      let members: Map<string, unknown>;
+      try {
+        members = unzip(bytes);
+      } catch {
+        return "it is not a ZIP package";
+      }
+      const ok = format === "edrawings" ? members.has("eModel") : [...members.keys()].some((path) => /\.pvs$/i.test(path));
+      return ok ? null : format === "edrawings" ? "it has no eModel member" : "it has no .pvs structure member";
+    }
+    default:
+      return null;
+  }
+}
+
+/**
  * A part's file read as a model: its format's reader turns it into a STEP file, which readStep reads.
  * A .prt tries NX, then Creo when NX throws. Throws with a plain reason when no reader can read it.
  */
 export async function readNative(bytes: Uint8Array, name: string, convert: CadConvert, occt: OcctLoader): Promise<NativeFile> {
-  const guess = BY_EXTENSION.find(({ test }) => test.test(name))?.app ?? "CAD";
+  const named = BY_EXTENSION.find(({ test }) => test.test(name));
+  const guess = named?.app ?? "CAD";
   const tried: Attempt[] = [];
   let out: Converted | null = null;
   for (const format of candidatesOf(name)) {
+    const notThisFormat = sniffOf(format, bytes);
+    if (notThisFormat) {
+      tried.push({ format, reason: notThisFormat, missing: false });
+      continue;
+    }
     try {
       out = await convert(format, bytes, name);
       break;
@@ -119,16 +223,20 @@ export async function readNative(bytes: Uint8Array, name: string, convert: CadCo
       tried.push({ format, reason: reasonOf(err), missing: err instanceof CadReaderMissing });
     }
   }
-  if (!out) throw refusalOf(guess, tried);
+  if (!out) throw refusalOf(guess, named?.kind ?? "part", tried);
   const app = APPS[out.format as CadFormat] ?? guess;
   let file: MeshFile;
   try {
     file = await readStep(out.step, occt);
   } catch {
-    throw new Error(`no solid bodies could be read from this ${app} part, which may hold only sketches or drawings`);
+    throw new Error(
+      named?.kind === "assembly"
+        ? `no solid bodies could be read from this ${app} assembly: open its parts, or export the assembly as STEP from ${app} and import that`
+        : `no solid bodies could be read from this ${app} part, which may hold only sketches or drawings`,
+    );
   }
   const base = name.replace(/\.[^.]+$/, "") || app;
-  return { ...file, title: `${base} (${app} part)`, warnings: out.warnings, level: out.level };
+  return { ...file, title: `${base} (${app} ${named?.kind ?? "part"})`, warnings: out.warnings, level: out.level };
 }
 
 /** One reader's try at a file: its format, why it failed, and whether its WebAssembly is missing. */
@@ -139,14 +247,15 @@ interface Attempt {
 }
 
 /** The refusal for a file no reader converted: the missing build when none was there, else the reasons each reader gave. */
-function refusalOf(app: string, tried: readonly Attempt[]): Error {
-  if (tried.length > 0 && tried.every((t) => t.missing)) return new Error(`${app} parts need the full Rodeo build`);
+function refusalOf(app: string, kind: "part" | "assembly", tried: readonly Attempt[]): Error {
+  const what = `${app} ${kind}`;
+  if (tried.length > 0 && tried.every((t) => t.missing)) return new Error(`${app} ${kind === "assembly" ? "assemblies" : "parts"} need the full Rodeo build`);
   const why =
     tried.length === 1
       ? tried[0].reason
       : tried.map((t) => `${APPS[t.format]}: ${t.missing ? "needs the full Rodeo build" : t.reason || "no reason given"}`).join("; ");
-  if (!why) return new Error(`the reader can't open this ${app} part`);
-  return new Error(`the reader can't open this ${app} part (${why})`);
+  if (!why) return new Error(`the reader can't open this ${what}`);
+  return new Error(`the reader can't open this ${what} (${why})`);
 }
 
 /** A converted file read out of cadmpeg's object, which is freed once read. */

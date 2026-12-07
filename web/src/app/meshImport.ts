@@ -227,7 +227,7 @@ const ACCEPT: Record<Format, string> = {
   brep: ".brep,.brp",
   iges: ".igs,.iges,model/iges",
   sat: ".sat,.sab",
-  native: ".sldprt,.ipt,.fcstd,.f3d,.prt",
+  native: ".sldprt,.ipt,.fcstd,.f3d,.prt,.par,.psm,.catpart,.ics,.ad_prt,.ad_smp,.eprt,.pvz",
   wrl: ".wrl,.wrz,.x3d,.x3dv,.x3dz,.x3db,.png,.jpg,.jpeg,.gif,.tga,model/vrml,model/x3d+xml",
   amf: ".amf",
   // LandXML and CityGML files are most often plain .xml, told apart by their root element
@@ -282,8 +282,9 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["brep", /\.(brep|brp)$/i],
   ["iges", /\.(igs|iges)$/i],
   ["sat", /\.(sat|sab)$/i],
-  // a .prt is NX or Creo; cadmpeg tells them apart when it reads the file
-  ["native", /\.(sldprt|ipt|fcstd|f3d|prt)$/i],
+  // a .prt is NX or Creo; cadmpeg tells them apart when it reads the file. Assemblies (.asm, .catproduct, .ad_asm,
+  // .easm) are left out: no public one has been read (an Alibre assembly is refused), so they keep the assembly message
+  ["native", /\.(sldprt|ipt|fcstd|f3d|prt|par|psm|catpart|ics|ad_prt|ad_smp|eprt|pvz)$/i],
   // an X3D binary file is refused by the reader, saying so
   ["wrl", /\.(wrl|wrz|x3d|x3dv|x3dz|x3db)$/i],
   ["amf", /\.amf$/i],
@@ -338,8 +339,7 @@ export function meshFormat(name: string): Format | null {
 
 /** Apps whose own files are closed or not read here, and what to export from each instead. (Revit's and Archicad's are read: revitFile.ts, plnImport.ts.) */
 const ELSEWHERE: readonly [RegExp, string][] = [
-  [/\.cat(part|product)$/i, "CATIA files don't come in reliably here. Export the model as STEP from CATIA, then import that"],
-  [/\.(sldasm|iam|asm)$/i, "Assemblies point at their part files, which don't come in with them. Open the parts, or export the assembly as STEP from its app, then import that"],
+  [/\.(sldasm|iam|asm|catproduct|ad_asm|easm)$/i, "Assemblies point at their part files, which don't come in with them. Open the parts, or export the assembly as STEP from its app, then import that"],
 ];
 
 /** What to export instead, for a file from an app whose own format isn't read here (3ds Max…), or null. */
