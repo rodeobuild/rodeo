@@ -99,7 +99,10 @@
 // a u32 (the next id), a u16; the outline heights (01 00 01 00, a u32 count, then per outline vertex
 // its vertex id, u32, and its height above the level, f64); a texture record; then the mesh's 3D box
 // (absolute z) as for slabs. Checked: the box's top is story + level + the highest point and its
-// bottom story + level - skirt. Each mesh also owns a MeshTriangulationCache (not read here).
+// bottom story + level - skirt. Each mesh also owns a MeshTriangulationCache (meshCache.ts): where the
+// heights list says 0 for an outline vertex, the cache's height for that vertex is used (171 vertices
+// of the 10 samples with meshes; a non-zero entry is kept, as the three where the cache's point is a level point's
+// height). Its triangle list is not read.
 //
 // Morph (class VBElem::FreeShape). After the ID: a byte, two u16, then the placement as a 3x4
 // matrix (rows: x', y', z' = row · (x, y, z, 1)), mapping the body's coordinates to the plan with z
@@ -130,6 +133,7 @@
 import earcut from "earcut";
 import { segmentProfileParts, type ArchicadProfilePart } from "./attributes.ts";
 import { chainLayout, f64, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
+import { cacheHeightAt, MESH_CACHE_CLASS, MESH_CACHE_LINK, readMeshCacheVertices } from "./meshCache.ts";
 
 /** Class GUIDs (hex as stored) of the classes this module reads. */
 const CLASS = {
@@ -149,6 +153,8 @@ const CLASS = {
    * this object's first polygon instead, linked back to the wall by a 12 link (see wallFootprints)
    */
   wallFootprint: "0d9d7c5f4ba84042a67df1458abafd0e",
+  /** a mesh's triangulation cache (its vertex table gives the outline heights the mesh's list leaves out; see meshCache.ts) */
+  meshCache: MESH_CACHE_CLASS,
 } as const;
 
 const NAME: Readonly<Record<string, string>> = {
@@ -181,6 +187,8 @@ const LINK = {
   host: "5fb3f5490e3e4446a659d024c2c93228",
   /** the database an element is in (the floor plan, or a hotlinked module's own copy) */
   database: "0b279bbd4703cf4d92cfd2d872117ba1",
+  /** a mesh's link (tag 11, one target) to its triangulation cache */
+  meshCache: MESH_CACHE_LINK,
 } as const;
 
 /** The classes this module reads (elements, morph bodies, and the floor indirections of top-linked walls). */
@@ -1040,9 +1048,13 @@ function revolvedProfile(d: Uint8Array, from: number, end: number): Shell["revol
 
 // ---- meshes ------------------------------------------------------------------------------------
 
-function readMesh(o: ArchicadObject): Mesh {
+function readMesh(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Mesh {
   const d = o.data;
   const h = headerOf(d, false);
+  // the cache's vertex table, when the mesh has a cache of that layout: its heights fill the outline
+  const cacheGuid = linked(h.links, LINK.meshCache)[0];
+  const cacheObject = cacheGuid !== undefined ? byGuid.get(cacheGuid) : undefined;
+  const cacheVertices = cacheObject ? readMeshCacheVertices(cacheObject.data) : null;
   const E = h.end;
   const end = h.frame.end;
   const level = f64(d, E);
@@ -1081,7 +1093,16 @@ function readMesh(o: ArchicadObject): Mesh {
   const heights = new Map<number, number>();
   for (let k = 0; k < nz; k++, q += 12) heights.set(u32(d, q), f64(d, q + 4));
   const poly = outline!.polygon;
-  const lifted = poly.contours.map((c, ci) => c.map((v, vi) => ({ x: v.x, y: v.y, z: heights.get(poly.vertexIds[ci][vi]) ?? 0 })));
+  // a vertex's height is its list entry when that is not 0; the list gives 0 for 171 outline vertices of
+  // the samples' meshes whose cache vertex (the same xy) is metres high (5.5 to 21.5 m on SITE-004) beside vertices at the same height,
+  // so a 0 there is the list's gap and the cache's height stands; without a cache it is 0
+  const lifted = poly.contours.map((c, ci) =>
+    c.map((v, vi) => {
+      const listed = heights.get(poly.vertexIds[ci][vi]);
+      const fromCache = cacheVertices ? cacheHeightAt(cacheVertices, v.x, v.y) : undefined;
+      return { x: v.x, y: v.y, z: listed !== undefined && listed !== 0 ? listed : (fromCache ?? listed ?? 0) };
+    }),
+  );
   need(lifted.every((c) => c.every((v) => finite(v.z))) && points.every((v) => finite(v.x, v.y, v.z)), "mesh heights");
   return { ...baseOf(o, h), level, skirt, outline: lifted, outlinePolygon: poly, points, ridges, surfaces, box: boxAt(d, end - 49) };
 }
@@ -1403,7 +1424,7 @@ function wallFootprints(list: readonly ArchicadObject[]): Map<string, Polygon> {
 export function readConstruction(objects: ObjectsByClass): Construction {
   const problems: Record<string, number> = {};
   const byGuid = new Map<string, ArchicadObject>();
-  for (const cls of [CLASS.body, CLASS.floorIndirection, CLASS.wallProfile]) for (const o of objects.get(cls) ?? []) byGuid.set(o.guid, o);
+  for (const cls of [CLASS.body, CLASS.floorIndirection, CLASS.wallProfile, CLASS.meshCache]) for (const o of objects.get(cls) ?? []) byGuid.set(o.guid, o);
   const footprints = wallFootprints(objects.get(CLASS.wallFootprint) ?? []);
   const each = <T>(cls: string, read: (o: ArchicadObject) => T): T[] => {
     const out: T[] = [];
@@ -1424,7 +1445,7 @@ export function readConstruction(objects: ObjectsByClass): Construction {
     }),
     slabs: each(CLASS.slab, readSlab),
     roofs: each(CLASS.roof, readRoof),
-    meshes: each(CLASS.mesh, readMesh),
+    meshes: each(CLASS.mesh, (o) => readMesh(o, byGuid)),
     morphs: each(CLASS.morph, (o) => readMorph(o, byGuid)),
     shells: each(CLASS.shell, readShell),
     openings: each(CLASS.opening, readOpening),
