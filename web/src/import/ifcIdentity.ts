@@ -4,7 +4,7 @@
 // simply has no such field.
 
 import type { Property } from "./building.ts";
-import type { IfcExtras } from "./ifc.ts";
+import type { IfcExtras, IfcWhole } from "./ifc.ts";
 
 /** the names of the "IFC" set's fields, in the order the set lists them */
 export const IFC_IDENTITY_FIELDS = [
@@ -45,4 +45,15 @@ export function ifcIdentityProperties(ifc: Partial<IfcExtras>): Property[] {
     if (value) out.push({ name, kind: "text", value });
   }
   return out;
+}
+
+/**
+ * The name of the property set a part's whole is given in, beside its own "IFC" set: the whole (an IfcRoof, IfcStair or
+ * IfcCurtainWall with no body of its own, whose parts carry its shape) with the same fields as the "IFC" set.
+ */
+export const IFC_WHOLE_SET = "IFC whole";
+
+/** The "IFC whole" set's fields for a part's whole (IfcWhole in ifc.ts), in the order of IFC_IDENTITY_FIELDS. */
+export function ifcWholeProperties(whole: IfcWhole): Property[] {
+  return ifcIdentityProperties(whole);
 }

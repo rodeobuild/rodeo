@@ -212,6 +212,11 @@ const KEPT_ONLY: readonly ClassKind[] = [
   { test: /(?!)/, entity: "IFCENERGYCONVERSIONDEVICE", tail: "", tail2x3: "" },
   { test: /(?!)/, entity: "IFCBOILER", entity2x3: "IFCENERGYCONVERSIONDEVICE", tail: ",$", tail2x3: "" },
   { test: /(?!)/, entity: "IFCRAMP", tail: ",$", tail2x3: ",.NOTDEFINED." },
+  // a stair's flight or a ramp's flight (the parts of an IfcStair or IfcRamp): IFC2X3's flights have no PredefinedType, and
+  // IFC2X3's IfcRampFlight no attribute at all (the IFC2X3 TC1 EXPRESS); IFC4's and IFC4X3's have one after the four
+  // (stair) or none (ramp) of their own
+  { test: /(?!)/, entity: "IFCSTAIRFLIGHT", tail: ",$,$,$,$,$", tail2x3: ",$,$,$,$" },
+  { test: /(?!)/, entity: "IFCRAMPFLIGHT", tail: ",$", tail2x3: "" },
   { test: /(?!)/, entity: "IFCFOOTING", tail: ",$", tail2x3: ",$" },
 ];
 const WALL_TYPE = 68;
@@ -478,18 +483,87 @@ export function exportIfcParts(
   // the class an imported element kept in its "IFC" record, as one the writer writes (a standard or elemented case as its plain class)
   // the attributes an imported element kept in its "IFC" record besides its GlobalId (ifcIdentity.ts: Class, Name, Description,
   // ObjectType, PredefinedType, Tag), by field name; undefined for an object with no kept GlobalId
-  const keptFieldsOf = (objectId: string): Record<string, string> | undefined => {
-    const record = doc.records(objectId).find((r) => r.name === "IFC");
+  const keptFieldsOf = (objectId: string, recordName = "IFC"): Record<string, string> | undefined => {
+    const record = doc.records(objectId).find((r) => r.name === recordName);
     if (!record || !record.fields.some((f) => f.name === "GlobalId")) return undefined;
     const out: Record<string, string> = {};
     for (const f of record.fields) if (typeof f.value === "string" && f.value !== "") out[f.name] = f.value;
     return out;
   };
-  const keptClass = (objectId: string): (typeof CLASSES)[number] | undefined => {
-    const value = doc.records(objectId).find((r) => r.name === "IFC")?.fields.find((f) => f.name === "Class")?.value;
+  /** the class an IFC class name (as an "IFC" record keeps it) is written as, or undefined when the writer doesn't write it */
+  const keptClassOf = (value: string | undefined): (typeof CLASSES)[number] | undefined => {
     if (typeof value !== "string") return undefined;
     const entity = value.toUpperCase().replace(/(STANDARDCASE|ELEMENTEDCASE)$/, "");
     return CLASSES.find((c) => c.entity === entity) ?? KEPT_ONLY.find((c) => c.entity === entity);
+  };
+  const keptClass = (objectId: string): (typeof CLASSES)[number] | undefined =>
+    keptClassOf(doc.records(objectId).find((r) => r.name === "IFC")?.fields.find((f) => f.name === "Class")?.value as string | undefined);
+  /**
+   * The attributes after Tag an imported element's kept PredefinedType gives (ifcIdentity.ts), written into `tokens` in the
+   * slot of the entity's schema (ifcPredefined.ts). A value the slot has no item for, or no slot at all, is not written in it:
+   * it is USERDEFINED where the slot exists, and it is the ObjectType the element has none of (NOTDEFINED and USERDEFINED
+   * never are). An IFC2X3 roof, stair or ramp keeps its value as its ShapeType, which is mandatory there (SHAPE_TYPES).
+   * Returns the value to move into the ObjectType, or undefined.
+   */
+  const keptInTokens = (entity: string | undefined, tokens: string[], kept: Record<string, string> | undefined): string | undefined => {
+    const slot = predefinedSlotOf(entity ?? "IFCBUILDINGELEMENTPROXY", version);
+    const hasSlot = slot !== undefined && slot.at < tokens.length;
+    const predefined = kept?.PredefinedType || kept?.ShapeType;
+    const shapeSlot = is2x3 && entity ? shapeTypeOf(entity) : undefined;
+    if (shapeSlot && kept) {
+      if (predefined && shapeSlot.values.includes(predefined)) {
+        tokens[0] = `.${predefined}.`;
+        return undefined;
+      }
+      tokens[0] = ".NOTDEFINED.";
+      return predefined && predefined !== "NOTDEFINED" && predefined !== "USERDEFINED" ? predefined : undefined;
+    }
+    if (predefined) {
+      if (hasSlot && slot.values.includes(predefined)) {
+        tokens[slot.at] = `.${predefined}.`;
+        return undefined;
+      }
+      if (hasSlot && predefined !== "NOTDEFINED" && predefined !== "USERDEFINED") tokens[slot.at] = ".USERDEFINED.";
+      // NOTDEFINED or USERDEFINED with no slot for it (IFC2X3's door) says nothing an ObjectType should carry
+      return predefined !== "NOTDEFINED" && predefined !== "USERDEFINED" ? predefined : undefined;
+    }
+    // an imported element the file gave no PredefinedType is written with none, not the class's default (a slab's NOTDEFINED)
+    if (kept && hasSlot) tokens[slot.at] = "$";
+    return undefined;
+  };
+  /**
+   * The whole an imported part is aggregated under (meshImport.ts writes it as the part's "IFC whole" record, from the
+   * import's `whole`): its GlobalId, the fields it kept and the class it is written as. Undefined when the part has no
+   * whole, or the whole's class is one the writer doesn't write (IfcElementAssembly, say): the part is then written as before.
+   */
+  const keptWholeOf = (objectId: string): { guid: string; fields: Record<string, string>; kind: (typeof CLASSES)[number] } | undefined => {
+    const fields = keptFieldsOf(objectId, "IFC whole");
+    if (!fields || !/^[0-3][0-9A-Za-z_$]{21}$/.test(fields.GlobalId ?? "")) return undefined;
+    const kind = keptClassOf(fields.Class);
+    return kind ? { guid: fields.GlobalId, fields, kind } : undefined;
+  };
+  /** the parts of each whole an imported element's parts are aggregated under, by the whole's GlobalId, with the storey each part is in */
+  const wholeParts = new Map<
+    string,
+    { guid: string; fields: Record<string, string>; kind: (typeof CLASSES)[number]; parts: { element: string; storey: string; storeyPlace: string; elevation: number }[] }
+  >();
+  /**
+   * A whole written as an element with no shape of its own (a roof, stair or curtain wall of its parts), in the class it kept,
+   * with the attributes it kept in their slots: the same rules as an imported element's (keptInTokens), but the name and
+   * tag as the file gave them, and no plug-in or object (the whole is not an object of the drawing).
+   */
+  const wholeElementOf = (group: { guid: string; fields: Record<string, string>; kind: (typeof CLASSES)[number] }, place: string): string => {
+    const { fields, kind } = group;
+    const entity = is2x3 ? (kind.entity2x3 ?? kind.entity) : kind.entity;
+    const tokens = (is2x3 ? kind.tail2x3 : kind.tail).split(",").slice(1);
+    const moved = keptInTokens(entity, tokens, fields);
+    const typeOut = fields.ObjectType ?? moved;
+    const name = fields.Name ? stepString(fields.Name) : "$";
+    const description = fields.Description ? stepString(fields.Description) : "$";
+    const tag = fields.Tag ? stepString(fields.Tag) : "$";
+    const tail = tokens.length ? `,${tokens.join(",")}` : "";
+    usedGuids.add(group.guid);
+    return add(`${entity}(${root(group.guid)},${name},${description},${typeOut ? stepString(typeOut) : "$"},${place},$,${tag}${tail})`);
   };
   const guidOf = (objectId: string): string => {
     const kept = keptGuid(objectId);
@@ -503,6 +577,8 @@ export function exportIfcParts(
   const propertySets = (objectId: string, element: string): void => {
     for (const record of doc.records(objectId)) {
       if (record.name === "IFC" && record.fields.some((f) => f.name === "GlobalId")) continue;
+      // the whole an imported part is aggregated under is written as the whole (keptWholeOf), not as a property set
+      if (record.name === "IFC whole" && record.fields.some((f) => f.name === "GlobalId")) continue;
       // Vectorworks' own IFC identity record (IFC_UUID and instanceID) is not a property of the object either
       if (/^NNA_TIfc[A-Za-z]+$/.test(record.name ?? "")) continue;
       // a property name is unique in its set (IFC's IfcUniquePropertyName rule): a door's or window's record repeats some
@@ -1134,32 +1210,8 @@ export function exportIfcParts(
       // has the enumeration and the value is one of its items; otherwise the element is USERDEFINED, and its PredefinedType
       // is its ObjectType when it has none (IFC2X3 has no PredefinedType on most classes, and USERDEFINED needs an ObjectType)
       const kept = keptFieldsOf(objectId);
-      const slot = predefinedSlotOf(entity ?? "IFCBUILDINGELEMENTPROXY", version);
-      const hasSlot = slot !== undefined && slot.at < tokens.length;
-      // the kept value: a PredefinedType, or for a roof, stair or ramp of an IFC2X3 file its ShapeType (the same attribute's
-      // place in IFC4), which the writer takes as its PredefinedType or ShapeType by the schema it writes
-      const predefined = kept?.PredefinedType || kept?.ShapeType;
-      let typeOut = kept?.ObjectType;
-      const shapeSlot = is2x3 && entity ? shapeTypeOf(entity) : undefined;
-      if (shapeSlot && kept) {
-        // IFC2X3's roof, stair and ramp keep the value in ShapeType, which is mandatory there: the item the enumeration has,
-        // else NOTDEFINED with the value as the ObjectType when the element has none (NOTDEFINED and USERDEFINED are not moved)
-        if (predefined && shapeSlot.values.includes(predefined)) tokens[0] = `.${predefined}.`;
-        else {
-          tokens[0] = ".NOTDEFINED.";
-          if (predefined && predefined !== "NOTDEFINED" && predefined !== "USERDEFINED") typeOut ??= predefined;
-        }
-      } else if (predefined) {
-        if (hasSlot && slot.values.includes(predefined)) tokens[slot.at] = `.${predefined}.`;
-        else if (predefined !== "NOTDEFINED" && predefined !== "USERDEFINED") {
-          if (hasSlot) tokens[slot.at] = ".USERDEFINED.";
-          typeOut ??= predefined;
-        }
-        // NOTDEFINED or USERDEFINED with no slot for it (IFC2X3's door) says nothing an ObjectType should carry
-      } else if (kept && hasSlot) {
-        // an imported element the file gave no PredefinedType is written with none, not the class's default (a slab's NOTDEFINED)
-        tokens[slot.at] = "$";
-      }
+      const moved = keptInTokens(entity, tokens, kept);
+      const typeOut = kept?.ObjectType ?? moved;
       const tail = tokens.length ? `,${tokens.join(",")}` : "";
       // the element's name as the file gave it, when Rodeo's object still has it: a repeated name is numbered by the drawing
       // ("Door 2") and a renamed object keeps its new name; a file's empty name (the object carries its class) is written as $,
@@ -1314,7 +1366,13 @@ export function exportIfcParts(
           inserts.push(opening);
         }
       } else walls.set(objectId, element);
-      elements.push(element);
+      // a part of an imported whole is aggregated under that whole (written once, below), not contained in the storey
+      const whole = insert ? undefined : keptWholeOf(objectId);
+      if (whole) {
+        const group = wholeParts.get(whole.guid) ?? { ...whole, parts: [] };
+        group.parts.push({ element, storey, storeyPlace, elevation });
+        wholeParts.set(whole.guid, group);
+      } else elements.push(element);
     }
     // the openings are in the storey too, with what they hold; IFC4X3's rule forbids an opening a spatial structure
     // contains (ifcopenshell's EXPRESS rules, 2026-12-07), so there they are only voided and filled
@@ -1323,6 +1381,17 @@ export function exportIfcParts(
     if (rooms.length) add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${storey},(${rooms.join(",")}))`);
   }
   if (storeys.length) add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${building},(${storeys.join(",")}))`);
+  // each whole an imported element's parts are aggregated under is written once, with no shape of its own, placed in the
+  // storey of its lowest part (the first of them at the lowest elevation) and contained there; its parts are aggregated under
+  // it and not contained in any storey, as a Rodeo roof's face slabs are not. A whole with parts on several storeys is still
+  // written once, on the lowest (none of the public files has one: the census, 2026-12-08)
+  for (const group of wholeParts.values()) {
+    const home = group.parts.reduce((low, p) => (p.elevation < low.elevation ? p : low));
+    const place = add(`IFCLOCALPLACEMENT(${home.storeyPlace},${placement})`);
+    const element = wholeElementOf(group, place);
+    add(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${root(ifcGuid())},$,$,(${element}),${home.storey})`);
+    add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${element},(${group.parts.map((p) => p.element).join(",")}))`);
+  }
   // each type's occurrences, and the layer set a wall's or slab's type takes
   for (const t of typed.values()) {
     if (t.occurrences.length) add(`IFCRELDEFINESBYTYPE(${root(ifcGuid())},$,$,(${t.occurrences.join(",")}),${t.id})`);

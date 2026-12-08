@@ -69,7 +69,20 @@ export interface IfcExtras {
   layers?: { material: string; thickness: number }[];
   /** the classification codes it is given (IfcRelAssociatesClassification): the system (its classification's name) and the code */
   classifications?: { system: string; code: string; name?: string }[];
+  /** the whole this part's element is aggregated under, when that whole has no body of its own (see IfcWhole) */
+  whole?: IfcWhole;
 }
+
+/**
+ * The whole a part's element is aggregated under (IfcRelAggregates) when that whole has no Representation of its own: an
+ * IfcRoof of slab parts, an IfcStair of flights and landings, an IfcCurtainWall of members and plates. Its shape is its
+ * parts', so the part keeps the whole's GlobalId, class, Name and identity attributes (identityOf) to write it back as
+ * the whole. The nearest such whole is kept; a whole with a body of its own is drawn as before and gives its parts nothing.
+ */
+export type IfcWhole = Pick<
+  IfcExtras,
+  "type" | "globalId" | "name" | "predefinedType" | "objectType" | "description" | "tag" | "longName" | "interiorOrExteriorSpace" | "elevationWithFlooring" | "shapeType"
+>;
 
 /** Options for reading a file. `tagBy` is what a part's tag holds: its IFC class (the default), or its presentation layer when it has one. */
 export interface IfcReadOptions {
@@ -633,6 +646,26 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     }
     /** the products that have parts (a roof's slabs, a stair's flights) */
     const wholes = new Set(whole.values());
+    // the spatial elements (a project's site, building, storeys and spaces) hold their parts as a group, not as a whole
+    const spatialIds = new Set<number>([...ids(lib.IFCSPATIALELEMENT, true), ...ids(lib.IFCSPATIALSTRUCTUREELEMENT, true)]);
+    /**
+     * The whole a part is aggregated under, as a part's `whole`: the nearest whole that is a building element (not a
+     * spatial element) and has no Representation of its own, with a GlobalId. Null for a part with no such whole.
+     */
+    const wholeOf = (id: number): IfcWhole | undefined => {
+      const at = whole.get(id);
+      if (at === undefined || spatialIds.has(at)) return undefined;
+      const element = line(at);
+      if (unreadLines.has(at) || ref(element.Representation) !== null) return undefined;
+      const globalId = text(element.GlobalId);
+      if (!globalId) return undefined;
+      return { type: api.GetNameFromTypeCode(api.GetLineType(model, at)), globalId, name: text(element.Name), ...identityOf(element, scales.length) };
+    };
+    /** a part's `whole` field, when it has one */
+    const wholeField = (id: number): Partial<IfcExtras> => {
+      const w = wholeOf(id);
+      return w ? { whole: w } : {};
+    };
     // a surface feature (a road's line marking) adheres to the element it is painted on, and takes its group from it
     const adheres = new Map<number, number>();
     for (const id of ids(lib.IFCRELADHERESTOELEMENT)) {
@@ -1106,7 +1139,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       const group = groupOf(id);
       const psets = setsOf.get(id) ?? {};
       const groups = groupsOf.get(id);
-      const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets, ...(groups ? { groups } : {}), ...moreOf(id), ...identityOf(element, scales.length) };
+      const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets, ...(groups ? { groups } : {}), ...moreOf(id), ...identityOf(element, scales.length), ...wholeField(id) };
       const tag = tagFor(type, element);
       const body = bodies.get(id);
       const byColour = new Map<string, MeshPart>();
@@ -1272,6 +1305,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         ...(groupList ? { groups: groupList } : {}),
         ...moreOf(product),
         ...(unread ? {} : identityOf(line(product), scales.length)),
+        ...(unread ? {} : wholeField(product)),
       };
       const tag = tagFor(productClass, line(product));
       const byColour = new Map<string, MeshPart>();

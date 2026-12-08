@@ -474,7 +474,7 @@ for (const v of VERSIONS) {
     const id = `#${/^#(\d+)=/.exec(line)![1]}`;
     const args = stepArgs(line);
     const aggregated = lines.some((l) => /^#\d+=IFCRELAGGREGATES\(/.test(l) && refs(stepArgs(l)[4]).some((r) => storeyIds.has(r)) && refs(stepArgs(l)[5]).includes(id));
-    const contained = lines.some((l) => /^#\d+=IFCRELCONTAINEDINSPATIALSTRUCTURE\(/.test(l) && refs(stepArgs(l)[5]).includes(id));
+    const contained = lines.some((l) => /^#\d+=IFCRELCONTAINEDINSPATIALSTRUCTURE\(/.test(l) && refs(stepArgs(l)[4]).includes(id));
     check(aggregated && !contained, `IFC ${v.version}: ${c.label}: aggregated under its storey, not contained in it`);
     check(args[5] !== "$" && args[6] !== "$", `IFC ${v.version}: ${c.label}: has a placement and a body (${args[5]}, ${args[6]})`);
   });
@@ -483,6 +483,149 @@ for (const v of VERSIONS) {
     const pipe = lines.find((l) => l.includes(`'${guids[CASES.findIndex((c) => c.kept === "IfcPipeSegment")]}'`) && /^#\d+=IFCPIPESEGMENT\('/.test(l));
     check(pipe !== undefined && /,\$\);$/.test(pipe), `IFC ${v.version}: an IfcPipeSegment with no kept PredefinedType has $ (${pipe ?? "no line"})`);
   }
+}
+
+// Wholes: an imported element whose shape its parts carry (an IfcRoof of slab parts, an IfcStair of a flight and a landing,
+// an IfcRamp of a flight) is written as the whole once, with the attributes it kept, its parts aggregated under it and not
+// contained in the storey. Each part is an object with its own "IFC" record and the "IFC whole" record of its whole (the
+// import's `whole`, as meshImport.ts writes it). A whole of a class the writer doesn't write (an IfcElementAssembly) leaves
+// its parts as they were: contained in the storey, aggregated under nothing.
+const WHOLE_FIELDS = ["GlobalId", "Class", "Name", "Description", "ObjectType", "PredefinedType", "Tag", "LongName", "InteriorOrExteriorSpace", "ElevationWithFlooring", "ShapeType"];
+const wholeGuid = (n: number): string => ifcGuid(`7f3c2a10-8b4d-4e5f-9a6b-${String(n).padStart(12, "0")}`);
+const WHOLES: { label: string; whole: Record<string, string>; parts: Record<string, string>[] }[] = [
+  {
+    label: "a roof of two slabs",
+    whole: { GlobalId: wholeGuid(1), Class: "IfcRoof", Name: "Roof 1", Description: "Pitched", ObjectType: "Pitch 30", PredefinedType: "GABLE_ROOF", Tag: "R-1" },
+    parts: [
+      { GlobalId: wholeGuid(11), Class: "IfcSlab", Name: "Roof slab A", PredefinedType: "ROOF" },
+      { GlobalId: wholeGuid(12), Class: "IfcSlab", Name: "Roof slab B", PredefinedType: "ROOF" },
+    ],
+  },
+  {
+    label: "a stair of a flight and a landing",
+    whole: { GlobalId: wholeGuid(2), Class: "IfcStair", Name: "Stair 1", ObjectType: "Stair type", PredefinedType: "STRAIGHT_RUN_STAIR" },
+    parts: [
+      { GlobalId: wholeGuid(21), Class: "IfcStairFlight", Name: "Flight 1", PredefinedType: "STRAIGHT" },
+      { GlobalId: wholeGuid(22), Class: "IfcSlab", Name: "Landing 1", PredefinedType: "LANDING" },
+    ],
+  },
+  {
+    label: "a ramp of a flight",
+    whole: { GlobalId: wholeGuid(3), Class: "IfcRamp", Name: "Ramp 1", PredefinedType: "STRAIGHT_RUN_RAMP" },
+    parts: [{ GlobalId: wholeGuid(31), Class: "IfcRampFlight", Name: "Ramp flight 1", PredefinedType: "STRAIGHT" }],
+  },
+  {
+    label: "an element assembly the writer doesn't write (its beam stays contained)",
+    whole: { GlobalId: wholeGuid(4), Class: "IfcElementAssembly", Name: "Assembly 1" },
+    parts: [{ GlobalId: wholeGuid(41), Class: "IfcBeam", Name: "Beam A" }],
+  },
+];
+const sw = openVwx(blankDrawing("mm"), "ifc-wholes.vwx");
+const wholeGround = sw.doc.layers()[0].id as string;
+const partList = WHOLES.flatMap((w, wi) => w.parts.map((p) => ({ wi, fields: p })));
+const fieldsOf = (src: Record<string, string>): Record<string, string> => Object.fromEntries(WHOLE_FIELDS.map((f) => [f, src[f] ?? ""]));
+const partIds = sw.addObjects(wholeGround, partList.map((_, i) => ({ kind: "rect" as const, x0: i * 2000, y0: 0, x1: i * 2000 + 900, y1: 600 })));
+const wholeFormat = sw.createRecordFormat("IFC whole", WHOLE_FIELDS.map((name) => ({ name, kind: "text" as const, value: "" })));
+const partFormat = sw.createRecordFormat("IFC", WHOLE_FIELDS.map((name) => ({ name, kind: "text" as const, value: "" })));
+partIds.forEach((id, i) => {
+  const p = partList[i];
+  sw.setObjectName(id, p.fields.Name);
+  const own = fieldsOf(p.fields);
+  const whole = fieldsOf(WHOLES[p.wi].whole);
+  sw.attachRecords([
+    { id, format: partFormat, fields: own },
+    { id, format: wholeFormat, fields: whole },
+  ]);
+});
+const wholeMeshes: Mesh3D[] = partIds.map((id, i) => ({
+  objectId: id,
+  layerId: wholeGround,
+  classIndex: 0,
+  triangles: box(i * 2000, 0, i * 2000 + 900, 600),
+  edges: new Float32Array(0),
+  color: "#8a6a4a",
+  opacity: 1,
+  texture: -1,
+}));
+const wholeDoc = new Proxy(sw.doc, {
+  get(target, key) {
+    if (key === "model3d") return () => [...wholeMeshes, ...target.model3d()];
+    const v = Reflect.get(target, key, target);
+    return typeof v === "function" ? v.bind(target) : v;
+  },
+}) as VwxDocument;
+
+/** the element line of a GlobalId, its id (#n) and its attribute tokens */
+const lineOf = (lines: string[], gid: string): { id: string; entity: string; args: string[] } | undefined => {
+  const line = lines.find((l) => l.includes(`'${gid}'`) && /^#\d+=IFC[A-Z0-9]+\('/.test(l));
+  if (!line) return undefined;
+  return { id: `#${/^#(\d+)=/.exec(line)![1]}`, entity: /=(IFC[A-Z0-9]+)\(/.exec(line)![1], args: stepArgs(line) };
+};
+/** the lines of one entity type that name an id in the token at `at` (a containment's elements, an aggregate's related objects) */
+const relatesTo = (lines: string[], type: string, id: string, at: number): boolean =>
+  lines.some((l) => new RegExp(`^#\\d+=${type}\\(`).test(l) && ((stepArgs(l)[at]?.match(/#\d+/g) ?? []) as string[]).includes(id));
+const WHOLE_TOKENS: Record<string, Tokens> = {
+  roof: { 2: "'Roof 1'", 3: "'Pitched'", 4: "'Pitch 30'", 7: "'R-1'", 8: ".GABLE_ROOF." },
+  stair: { 2: "'Stair 1'", 3: "$", 4: "'Stair type'", 7: "$", 8: ".STRAIGHT_RUN_STAIR." },
+  ramp: { 2: "'Ramp 1'", 3: "$", 4: "$", 7: "$", 8: ".STRAIGHT_RUN_RAMP." },
+};
+const WHOLE_ENTITY: Record<string, string> = { "IfcRoof": "IFCROOF", "IfcStair": "IFCSTAIR", "IfcRamp": "IFCRAMP" };
+for (const v of VERSIONS) {
+  const text = exportIfc(wholeDoc, new Set([wholeGround]), `wholes-${v.file}`, undefined, v.version);
+  const validated = validationResult(text, `wholes-${v.file}`);
+  if (validated) check(validated.ok, `${v.version} wholes: ${validated.what}`);
+  const lines = text.split("\n");
+  WHOLES.forEach((w) => {
+    const whole = lineOf(lines, w.whole.GlobalId);
+    const wantWhole = WHOLE_ENTITY[w.whole.Class];
+    if (!wantWhole) {
+      // not written: no element of the whole's GlobalId, and each part is contained and aggregated under nothing
+      check(whole === undefined, `IFC ${v.version}: ${w.label}: the whole is not written`);
+      for (const p of w.parts) {
+        const part = lineOf(lines, p.GlobalId);
+        const aggregated = part !== undefined && lines.some((l) => /^#\d+=IFCRELAGGREGATES\(/.test(l) && relatesTo([l], "IFCRELAGGREGATES", part.id, 5));
+        check(part !== undefined && relatesTo(lines, "IFCRELCONTAINEDINSPATIALSTRUCTURE", part.id, 4) && !aggregated,
+          `IFC ${v.version}: ${w.label}: ${p.Class} ${p.Name} is contained in its storey and aggregated under nothing (${part?.entity ?? "no line"})`);
+      }
+      return;
+    }
+    const kind = w.whole.Class === "IfcRoof" ? "roof" : w.whole.Class === "IfcStair" ? "stair" : "ramp";
+    check(whole?.entity === wantWhole, `IFC ${v.version}: ${w.label}: the whole is written as ${wantWhole} (${whole?.entity ?? "no line"})`);
+    if (!whole) return;
+    for (const [at, token] of Object.entries(WHOLE_TOKENS[kind])) {
+      const got = whole.args[Number(at)];
+      check(got === token, `IFC ${v.version}: ${w.label}: the whole's attribute ${at} is ${token} (${got ?? "missing"})`);
+    }
+    const containers = lines.filter((l) => /^#\d+=IFCRELCONTAINEDINSPATIALSTRUCTURE\(/.test(l) && relatesTo([l], "IFCRELCONTAINEDINSPATIALSTRUCTURE", whole.id, 4));
+    check(containers.length === 1, `IFC ${v.version}: ${w.label}: the whole is contained in one storey (${containers.length})`);
+    const aggregates = lines.filter((l) => /^#\d+=IFCRELAGGREGATES\(/.test(l) && (stepArgs(l)[4] ?? "") === whole.id);
+    const related = aggregates.flatMap((l) => stepArgs(l)[5]?.match(/#\d+/g) ?? []);
+    const partIdsWritten = w.parts.map((p) => lineOf(lines, p.GlobalId));
+    check(partIdsWritten.every((p) => p && related.includes(p.id)) && related.length === w.parts.length,
+      `IFC ${v.version}: ${w.label}: the whole aggregates its ${w.parts.length} parts (${related.length} related)`);
+    for (const p of w.parts) {
+      const part = lineOf(lines, p.GlobalId);
+      if (!part) {
+        check(false, `IFC ${v.version}: ${w.label}: ${p.Class} ${p.Name} has a line`);
+        continue;
+      }
+      const wantPart = { IfcSlab: "IFCSLAB", IfcStairFlight: "IFCSTAIRFLIGHT", IfcRampFlight: "IFCRAMPFLIGHT", IfcBeam: "IFCBEAM" }[p.Class];
+      check(part.entity === wantPart, `IFC ${v.version}: ${w.label}: ${p.Name} is written as ${wantPart} (${part.entity})`);
+      check(!lines.some((l) => /^#\d+=IFCRELCONTAINEDINSPATIALSTRUCTURE\(/.test(l) && relatesTo([l], "IFCRELCONTAINEDINSPATIALSTRUCTURE", part.id, 4)),
+        `IFC ${v.version}: ${w.label}: ${p.Name} is not contained in a storey`);
+      if (p.Class === "IfcSlab") check(part.args[8] === ".LANDING." || part.args[8] === ".ROOF.", `IFC ${v.version}: ${w.label}: ${p.Name}'s PredefinedType (${part.args[8]})`);
+      if (p.Class === "IfcStairFlight" || p.Class === "IfcRampFlight") {
+        if (v.version === "2x3") {
+          // IFC2X3's flights have no PredefinedType: the value is their ObjectType, and no attribute follows it
+          const flight = p.Class === "IfcStairFlight" ? part.args.length === 12 : part.args.length === 8;
+          check(flight && part.args[4] === "'STRAIGHT'", `IFC 2x3: ${w.label}: ${p.Name} has the STRAIGHT as its ObjectType and ${part.args.length} attributes`);
+        } else {
+          const at = p.Class === "IfcStairFlight" ? 12 : 8;
+          check(part.args[at] === ".STRAIGHT.", `IFC ${v.version}: ${w.label}: ${p.Name}'s PredefinedType is .STRAIGHT. (${part.args[at]})`);
+        }
+      }
+    }
+  });
 }
 
 console.log(failures === 0 ? "all checks passed" : `${failures} check(s) failed`);

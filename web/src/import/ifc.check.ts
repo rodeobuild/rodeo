@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import type { IfcAPI } from "web-ifc";
 import type { MeshFile } from "./mesh.ts";
 import { ifcUnit, parseIfc, type IfcExtras, type IfcMeshFile, type IfcReader } from "./ifc.ts";
+import { ifcWholeProperties } from "./ifcIdentity.ts";
 import type { SpaceBoundaryRead } from "./ifcBoundaries.ts";
 import type { MeshPart } from "./mesh.ts";
 import { zipFiles } from "../export/zip.ts";
@@ -1430,6 +1431,94 @@ ${styleWith(`IFCBLOBTEXTURE(.T.,.T.,'DIFFUSE',#120,$,'PNG',"0${hex(png22)}")`)}
       check(rodeoMeasured === oracleMeasured, `${bf.name}: the oracle measures every boundary Rodeo does (${rodeoMeasured} and ${oracleMeasured}; in the Clinic, its eight arc-profile extrusions through the oracle's hand reading of their arcs)`);
     }
   }
+
+  // ---- wholes: the parts of an element with no body of its own carry that element as their `whole' ----------------------
+  // An IfcRoof and an IfcStair with no representation of their own, each with its parts (two slabs; a flight and a landing),
+  // an IfcElementAssembly with a beam, and an IfcWall with a body and a part of its own. The parts of the roof, stair and
+  // assembly get their whole (its GlobalId, class, Name and identity attributes); the wall's part gets none, since the wall
+  // has a body; a part's whole is the nearest one. Each box is 1000 × 400 × 500 mm.
+  const box = (id: number): string[] => [
+    `#${id}=IFCEXTRUDEDAREASOLID(#${id + 1},#17,#16,500.);`,
+    `#${id + 1}=IFCRECTANGLEPROFILEDEF(.AREA.,$,#51,1000.,400.);`,
+    `#${id + 2}=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#${id}));`,
+    `#${id + 3}=IFCPRODUCTDEFINITIONSHAPE($,$,(#${id + 2}));`,
+  ];
+  const shape = (id: number): number => id + 3;
+  const wholesText = [
+    "ISO-10303-21;",
+    "HEADER;",
+    "FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');",
+    "FILE_NAME('wholes.ifc','',(''),(''),'','','');",
+    "FILE_SCHEMA(('IFC4'));",
+    "ENDSEC;",
+    "DATA;",
+    "#1=IFCPROJECT('PRJ',$,'Check',$,$,$,$,(#7),#8);",
+    "#2=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);",
+    "#3=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);",
+    "#4=IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.);",
+    "#8=IFCUNITASSIGNMENT((#2,#3,#4));",
+    "#5=IFCCARTESIANPOINT((0.,0.,0.));",
+    "#6=IFCAXIS2PLACEMENT3D(#5,$,$);",
+    "#7=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#6,$);",
+    "#9=IFCLOCALPLACEMENT($,#6);",
+    "#10=IFCSITE('SIT',$,'Site',$,$,#9,$,$,.ELEMENT.,$,$,$,$,$);",
+    "#11=IFCBUILDING('BLD',$,'Building',$,$,#9,$,$,.ELEMENT.,$,$,$);",
+    "#12=IFCBUILDINGSTOREY('STY',$,'Ground',$,$,#9,$,$,.ELEMENT.,0.);",
+    "#13=IFCRELAGGREGATES('R1',$,$,$,#1,(#10));",
+    "#14=IFCRELAGGREGATES('R2',$,$,$,#10,(#11));",
+    "#15=IFCRELAGGREGATES('R3',$,$,$,#11,(#12));",
+    "#16=IFCDIRECTION((0.,0.,1.));",
+    "#17=IFCAXIS2PLACEMENT3D(#5,$,$);",
+    "#50=IFCCARTESIANPOINT((0.,0.));",
+    "#51=IFCAXIS2PLACEMENT2D(#50,$);",
+    "#33=IFCLOCALPLACEMENT(#9,#6);",
+    ...box(100),
+    ...box(200),
+    ...box(300),
+    ...box(400),
+    ...box(500),
+    ...box(600),
+    ...box(700),
+    ...box(800),
+    "#60=IFCROOF('RF',$,'Roof 1',$,'Flat',#33,$,'R1',.FLAT_ROOF.);",
+    `#61=IFCSLAB('SA',$,'Slab A',$,'roof a',#33,#${shape(100)},$,.ROOF.);`,
+    `#62=IFCSLAB('SB',$,'Slab B',$,'roof b',#33,#${shape(200)},$,.ROOF.);`,
+    "#63=IFCRELAGGREGATES('RA1',$,$,$,#60,(#61,#62));",
+    "#64=IFCSTAIR('ST',$,'Stair 1',$,$,#33,$,$,.STRAIGHT_RUN_STAIR.);",
+    `#65=IFCSTAIRFLIGHT('FL',$,'Flight 1',$,$,#33,#${shape(300)},$,$,$,$,$,.STRAIGHT.);`,
+    `#66=IFCSLAB('LD',$,'Landing 1',$,$,#33,#${shape(400)},$,.LANDING.);`,
+    "#67=IFCRELAGGREGATES('RA2',$,$,$,#64,(#65,#66));",
+    "#68=IFCELEMENTASSEMBLY('EA',$,'Assembly 1',$,$,#33,$,$,.NOTDEFINED.,$);",
+    `#69=IFCBEAM('BM',$,'Beam 1',$,$,#33,#${shape(500)},$,$);`,
+    "#70=IFCRELAGGREGATES('RA3',$,$,$,#68,(#69));",
+    `#71=IFCWALL('WB',$,'Wall B',$,$,#33,#${shape(600)},$,$);`,
+    `#72=IFCBUILDINGELEMENTPART('WP',$,'Wall part',$,$,#33,#${shape(700)},$,$);`,
+    "#73=IFCRELAGGREGATES('RA4',$,$,$,#71,(#72));",
+    "#74=IFCRELCONTAINEDINSPATIALSTRUCTURE('RC',$,$,$,(#60,#64,#68,#71),#12);",
+    "ENDSEC;",
+    "END-ISO-10303-21;",
+    "",
+  ].join("\n");
+  const wholesModel = parseIfc(enc(wholesText), reader);
+  const ifcOf = (gid: string) => (wholesModel.parts.find((p) => (p.extras as { ifc: IfcExtras } | undefined)?.ifc.globalId === gid)?.extras as { ifc: IfcExtras } | undefined)?.ifc;
+  const roofPart = ifcOf("SA");
+  check(wholesModel.parts.length === 7, `the wholes file reads its seven parts with bodies (${wholesModel.parts.length} parts)`);
+  check(roofPart?.whole?.type === "IfcRoof" && roofPart.whole.globalId === "RF", `a roof's slab part keeps its whole: its class and GlobalId (${roofPart?.whole?.type}, ${roofPart?.whole?.globalId})`);
+  check(roofPart?.whole?.name === "Roof 1" && roofPart.whole.predefinedType === "FLAT_ROOF" && roofPart.whole.objectType === "Flat" && roofPart.whole.tag === "R1",
+    `the whole keeps its Name, PredefinedType, ObjectType and Tag (${roofPart?.whole?.name}, ${roofPart?.whole?.predefinedType}, ${roofPart?.whole?.objectType}, ${roofPart?.whole?.tag})`);
+  check(roofPart?.globalId === "SA" && roofPart.type === "IfcSlab" && roofPart.predefinedType === "ROOF", "the slab keeps its own identity beside its whole");
+  const flightPart = ifcOf("FL");
+  check(flightPart?.whole?.type === "IfcStair" && flightPart.whole.globalId === "ST" && flightPart.whole.shapeType === undefined && flightPart.whole.name === "Stair 1",
+    `a flight's whole is its stair, by GlobalId and Name (${flightPart?.whole?.type}, ${flightPart?.whole?.globalId}, ${flightPart?.whole?.name})`);
+  check(ifcOf("LD")?.whole?.globalId === "ST", "a landing of the same stair has the same whole");
+  check(ifcOf("BM")?.whole?.type === "IfcElementAssembly" && ifcOf("BM")?.whole?.globalId === "EA", "a beam's whole is its element assembly (a class the writer doesn't write, kept all the same)");
+  check(ifcOf("WP")?.whole === undefined, "a part of a wall with a body of its own has no whole");
+  check(ifcOf("WB")?.whole === undefined && ifcOf("RF") === undefined, "the wall, and the roof which draws no part, have no whole of their own");
+  const wholeProps = ifcWholeProperties(roofPart!.whole!);
+  check(wholeProps.find((p) => p.name === "GlobalId")?.value === "RF" && wholeProps.find((p) => p.name === "Class")?.value === "IfcRoof" && wholeProps.find((p) => p.name === "PredefinedType")?.value === "FLAT_ROOF",
+    "the 'IFC whole' set gives the whole's GlobalId, Class and PredefinedType");
+  const groupOf = (gid: string) => wholesModel.parts.find((p) => (p.extras as { ifc: IfcExtras } | undefined)?.ifc.globalId === gid)?.group;
+  check(groupOf("SA") === "Ground" && groupOf("FL") === "Ground", "the parts stay in their storey's group, as before");
 
   if (failures > 0) {
     console.log(`${failures} check(s) failed`);
