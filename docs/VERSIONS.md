@@ -23,7 +23,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 4 🟡❔ | ⬜ |
 | [Archicad](#archicad-pln-pla-tpl) | 23 | 5 ✅ 9 🟡❔ | ⬜ |
 | [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
-| [Rhino](#rhino-3dm) | 8 | 5 ✅ 3 🟡❔ | 7 ✅ |
+| [Rhino](#rhino-3dm) | 8 | 8 ✅ | 7 ✅ |
 | [Blender](#blender-blend) | 10 | 9 ✅ 1 🟡❔ | ⬜ |
 | [SolidWorks part](#solidworks-part-sldprt) | 1 | 1 🟡❔ | ⬜ |
 | [Inventor part](#inventor-part-ipt) | 1 | 1 🟡❔ | ⬜ |
@@ -253,11 +253,11 @@ Checked without the program by: rhino3dm (McNeel's openNURBS) writes each versio
 |---|---|---|:-:|:-:|---|---|
 | Rhino 1 | archive 1 | 1998 | ✅ | ⬜ |  | openNURBS no longer writes it |
 | Rhino 2 | archive 2 | 2000 | ✅ | ✅ | `2` | extruded solids go as meshes |
-| Rhino 3 | archive 3 | 2002 | ❔ | ✅ | `3` | extruded solids go as meshes; the one file tried held nothing Rodeo draws |
+| Rhino 3 | archive 3 | 2002 | ✅ | ✅ | `3` | extruded solids go as meshes; 3 files checked (a light bulb, a head, a patch: breps with no render mesh, meshed by OpenCascade), each extent matching its surfaces to the sampling grid |
 | Rhino 4 | archive 4 | 2007 | ✅ | ✅ | `4` | extruded solids go as meshes |
-| Rhino 5 | archive 50 | 2012 | ❔ | ✅ | `5` | the one file tried held nothing Rodeo draws |
+| Rhino 5 | archive 50 | 2012 | ✅ | ✅ | `5` | 3 files checked (a disk brake, a teapot, a clip: breps and meshes, the clip in inches), triangles and extents matching what Rodeo drew from the render meshes or OpenCascade's meshing of breps with none; no archive 5 file found |
 | Rhino 6 | archive 60 | 2018 | ✅ | ✅ | `6` |  |
-| Rhino 7 | archive 70 | 2020 | ❔ | ✅ | `7` | the files tried held surfaces with no mesh to draw |
+| Rhino 7 | archive 70 | 2020 | ✅ | ✅ | `7` | 3 files checked (a Rhino logo of breps, a mesh, a brep and extrusion file), triangles and extents matching the render meshes (OpenCascade meshed one brep face with none) |
 | Rhino 8 | archive 80 | 2023 | ✅ | ✅ | `8` (default) |  |
 
 ### Blender (.blend)
