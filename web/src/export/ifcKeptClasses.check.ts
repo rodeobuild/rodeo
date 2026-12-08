@@ -65,7 +65,17 @@ type Tokens = Partial<Record<number, string>>;
 const ATTRIBUTE_CASES: {
   label: string;
   kept: string;
-  identity: { Name?: string; Description?: string; ObjectType?: string; PredefinedType?: string; Tag?: string };
+  identity: {
+    Name?: string;
+    Description?: string;
+    ObjectType?: string;
+    PredefinedType?: string;
+    Tag?: string;
+    LongName?: string;
+    InteriorOrExteriorSpace?: string;
+    ElevationWithFlooring?: string;
+    ShapeType?: string;
+  };
   objectName: string;
   written: Record<Version, { entity: string; tokens: Tokens }>;
 }[] = [
@@ -217,6 +227,124 @@ const ATTRIBUTE_CASES: {
       "2x3": { entity: "IFCCOVERING", tokens: { 2: "'Ceiling A'", 8: "$" } },
     },
   },
+  {
+    // IFC2X3's InteriorOrExteriorSpace is mandatory; the IFC4 PredefinedType INTERNAL is that value (ifcopenshell maps it so)
+    label: "a space's INTERNAL with its name, description and LongName (7 LongName, 8 CompositionType, 9 the space type)",
+    kept: "IfcSpace",
+    identity: { Name: "Room 101", Description: "Office", PredefinedType: "INTERNAL", LongName: "Office 101" },
+    objectName: "Room 101",
+    written: {
+      "4": { entity: "IFCSPACE", tokens: { 2: "'Room 101'", 3: "'Office'", 4: "$", 7: "'Office 101'", 8: ".ELEMENT.", 9: ".INTERNAL.", 10: "$" } },
+      "4x3": { entity: "IFCSPACE", tokens: { 2: "'Room 101'", 3: "'Office'", 4: "$", 7: "'Office 101'", 8: ".ELEMENT.", 9: ".INTERNAL.", 10: "$" } },
+      "2x3": { entity: "IFCSPACE", tokens: { 2: "'Room 101'", 3: "'Office'", 4: "$", 7: "'Office 101'", 8: ".ELEMENT.", 9: ".INTERNAL.", 10: "$" } },
+    },
+  },
+  {
+    // IFC2X3 has no SPACE: the value is NOTDEFINED there and the SPACE is the ObjectType; an elevation is kept as a length
+    label: "a space's SPACE with its elevation, which IFC2X3 lacks (NOTDEFINED, the SPACE its ObjectType)",
+    kept: "IfcSpace",
+    identity: { PredefinedType: "SPACE", ElevationWithFlooring: "3000" },
+    objectName: "IfcSpace",
+    written: {
+      "4": { entity: "IFCSPACE", tokens: { 2: "$", 4: "$", 8: ".ELEMENT.", 9: ".SPACE.", 10: "3000." } },
+      "4x3": { entity: "IFCSPACE", tokens: { 2: "$", 4: "$", 8: ".ELEMENT.", 9: ".SPACE.", 10: "3000." } },
+      "2x3": { entity: "IFCSPACE", tokens: { 2: "$", 4: "'SPACE'", 8: ".ELEMENT.", 9: ".NOTDEFINED.", 10: "3000." } },
+    },
+  },
+  {
+    // a space the file gave no type to: IFC4's PredefinedType is $ and IFC2X3's mandatory value NOTDEFINED
+    label: "a space with no PredefinedType and no interior value",
+    kept: "IfcSpace",
+    identity: {},
+    objectName: "IfcSpace",
+    written: {
+      "4": { entity: "IFCSPACE", tokens: { 2: "$", 4: "$", 8: ".ELEMENT.", 9: "$", 10: "$" } },
+      "4x3": { entity: "IFCSPACE", tokens: { 2: "$", 4: "$", 8: ".ELEMENT.", 9: "$", 10: "$" } },
+      "2x3": { entity: "IFCSPACE", tokens: { 2: "$", 4: "$", 8: ".ELEMENT.", 9: ".NOTDEFINED.", 10: "$" } },
+    },
+  },
+  {
+    // the value IFC2X3 kept as the space's InteriorOrExteriorSpace (the import keeps it) is written back as it was
+    label: "a space IFC2X3 gave EXTERNAL",
+    kept: "IfcSpace",
+    identity: { InteriorOrExteriorSpace: "EXTERNAL" },
+    objectName: "IfcSpace",
+    written: {
+      "4": { entity: "IFCSPACE", tokens: { 4: "$", 8: ".ELEMENT.", 9: ".EXTERNAL." } },
+      "4x3": { entity: "IFCSPACE", tokens: { 4: "$", 8: ".ELEMENT.", 9: ".EXTERNAL." } },
+      "2x3": { entity: "IFCSPACE", tokens: { 4: "$", 8: ".ELEMENT.", 9: ".EXTERNAL." } },
+    },
+  },
+  {
+    // IFC2X3's roof, stair and ramp keep the value in ShapeType (8, the first attribute after Tag); IFC4 has it as PredefinedType
+    label: "a roof's FLAT_ROOF (its ShapeType in IFC2X3)",
+    kept: "IfcRoof",
+    identity: { PredefinedType: "FLAT_ROOF" },
+    objectName: "IfcRoof",
+    written: {
+      "4": { entity: "IFCROOF", tokens: { 4: "$", 8: ".FLAT_ROOF." } },
+      "4x3": { entity: "IFCROOF", tokens: { 4: "$", 8: ".FLAT_ROOF." } },
+      "2x3": { entity: "IFCROOF", tokens: { 4: "$", 8: ".FLAT_ROOF." } },
+    },
+  },
+  {
+    label: "a stair's STRAIGHT_RUN_STAIR (its ShapeType in IFC2X3, and its ObjectType stays $)",
+    kept: "IfcStair",
+    identity: { PredefinedType: "STRAIGHT_RUN_STAIR" },
+    objectName: "IfcStair",
+    written: {
+      "4": { entity: "IFCSTAIR", tokens: { 4: "$", 8: ".STRAIGHT_RUN_STAIR." } },
+      "4x3": { entity: "IFCSTAIR", tokens: { 4: "$", 8: ".STRAIGHT_RUN_STAIR." } },
+      "2x3": { entity: "IFCSTAIR", tokens: { 4: "$", 8: ".STRAIGHT_RUN_STAIR." } },
+    },
+  },
+  {
+    // an IFC2X3 file's ShapeType is kept as it is: IFC4 has the same item as its PredefinedType, and IFC2X3 its ShapeType
+    label: "a stair from an IFC2X3 file, its ShapeType SPIRAL_STAIR (kept), written as the PredefinedType in IFC4",
+    kept: "IfcStair",
+    identity: { ShapeType: "SPIRAL_STAIR" },
+    objectName: "IfcStair",
+    written: {
+      "4": { entity: "IFCSTAIR", tokens: { 4: "$", 8: ".SPIRAL_STAIR." } },
+      "4x3": { entity: "IFCSTAIR", tokens: { 4: "$", 8: ".SPIRAL_STAIR." } },
+      "2x3": { entity: "IFCSTAIR", tokens: { 4: "$", 8: ".SPIRAL_STAIR." } },
+    },
+  },
+  {
+    label: "a ramp's HALF_TURN_RAMP (its ShapeType in IFC2X3)",
+    kept: "IfcRamp",
+    identity: { PredefinedType: "HALF_TURN_RAMP" },
+    objectName: "IfcRamp",
+    written: {
+      "4": { entity: "IFCRAMP", tokens: { 4: "$", 8: ".HALF_TURN_RAMP." } },
+      "4x3": { entity: "IFCRAMP", tokens: { 4: "$", 8: ".HALF_TURN_RAMP." } },
+      "2x3": { entity: "IFCRAMP", tokens: { 4: "$", 8: ".HALF_TURN_RAMP." } },
+    },
+  },
+  {
+    // a stair's LADDER is IFC4X3's item only: IFC4 writes USERDEFINED with it as the ObjectType, IFC2X3 NOTDEFINED with it as the ObjectType
+    label: "a stair's LADDER, which IFC4 and IFC2X3 lack (IFC4X3 only)",
+    kept: "IfcStair",
+    identity: { PredefinedType: "LADDER" },
+    objectName: "IfcStair",
+    written: {
+      "4": { entity: "IFCSTAIR", tokens: { 4: "'LADDER'", 8: ".USERDEFINED." } },
+      "4x3": { entity: "IFCSTAIR", tokens: { 4: "$", 8: ".LADDER." } },
+      "2x3": { entity: "IFCSTAIR", tokens: { 4: "'LADDER'", 8: ".NOTDEFINED." } },
+    },
+  },
+  {
+    // IFC2X3's roof has no USERDEFINED item, so it is NOTDEFINED there; the USERDEFINED one keeps its ObjectType (IFC4 requires one)
+    label: "a roof that is USERDEFINED with its ObjectType (IFC2X3's roof has no such item, so NOTDEFINED)",
+    kept: "IfcRoof",
+    identity: { PredefinedType: "USERDEFINED", ObjectType: "Pergola roof" },
+    objectName: "IfcRoof",
+    written: {
+      "4": { entity: "IFCROOF", tokens: { 4: "'Pergola roof'", 8: ".USERDEFINED." } },
+      "4x3": { entity: "IFCROOF", tokens: { 4: "'Pergola roof'", 8: ".USERDEFINED." } },
+      "2x3": { entity: "IFCROOF", tokens: { 4: "'Pergola roof'", 8: ".NOTDEFINED." } },
+    },
+  },
 ];
 
 /** The STEP attribute tokens of an entity line, one per top-level attribute, as written (quotes and dots kept). */
@@ -260,7 +388,7 @@ const cases = [
 const s = openVwx(blankDrawing("mm"), "ifc-kept-classes.vwx");
 const ground = s.doc.layers()[0].id;
 const ids = s.addObjects(ground, cases.map((_, i) => ({ kind: "rect" as const, x0: i * 2000, y0: 0, x1: i * 2000 + 900, y1: 600 })));
-const FIELDS = ["GlobalId", "Class", "Name", "Description", "ObjectType", "PredefinedType", "Tag"];
+const FIELDS = ["GlobalId", "Class", "Name", "Description", "ObjectType", "PredefinedType", "Tag", "LongName", "InteriorOrExteriorSpace", "ElevationWithFlooring", "ShapeType"];
 const format = s.createRecordFormat(
   "IFC",
   FIELDS.map((name) => ({ name, kind: "text" as const, value: "" })),
@@ -334,6 +462,21 @@ for (const v of VERSIONS) {
       const got = args[Number(at)];
       check(got === token, `IFC ${v.version}: ${c.label}: attribute ${at} is ${token} (${got ?? "missing"})`);
     }
+  });
+  // each imported IfcSpace is aggregated under its storey (IfcRelAggregates, not contained in it) and has a body
+  // (its placement and representation are not $); the storeys are the file's IfcBuildingStorey lines
+  const refs = (tok: string | undefined): string[] => tok?.match(/#\d+/g) ?? [];
+  const storeyIds = new Set(lines.filter((l) => /^#\d+=IFCBUILDINGSTOREY\(/.test(l)).map((l) => `#${/^#(\d+)=/.exec(l)![1]}`));
+  cases.forEach((c, i) => {
+    if (c.kind !== "attribute" || c.kept !== "IfcSpace") return;
+    const line = lines.find((l) => l.includes(`'${guids[i]}'`) && /^#\d+=IFCSPACE\('/.test(l));
+    if (!line) return;
+    const id = `#${/^#(\d+)=/.exec(line)![1]}`;
+    const args = stepArgs(line);
+    const aggregated = lines.some((l) => /^#\d+=IFCRELAGGREGATES\(/.test(l) && refs(stepArgs(l)[4]).some((r) => storeyIds.has(r)) && refs(stepArgs(l)[5]).includes(id));
+    const contained = lines.some((l) => /^#\d+=IFCRELCONTAINEDINSPATIALSTRUCTURE\(/.test(l) && refs(stepArgs(l)[5]).includes(id));
+    check(aggregated && !contained, `IFC ${v.version}: ${c.label}: aggregated under its storey, not contained in it`);
+    check(args[5] !== "$" && args[6] !== "$", `IFC ${v.version}: ${c.label}: has a placement and a body (${args[5]}, ${args[6]})`);
   });
   // an IFC4 pipe segment has a PredefinedType after its Tag; the import keeps none, so it is written as $
   if (v.version !== "2x3") {

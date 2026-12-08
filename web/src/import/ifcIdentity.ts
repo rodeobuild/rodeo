@@ -7,9 +7,24 @@ import type { Property } from "./building.ts";
 import type { IfcExtras } from "./ifc.ts";
 
 /** the names of the "IFC" set's fields, in the order the set lists them */
-export const IFC_IDENTITY_FIELDS = ["GlobalId", "Class", "Name", "Description", "ObjectType", "PredefinedType", "Tag"] as const;
+export const IFC_IDENTITY_FIELDS = [
+  "GlobalId",
+  "Class",
+  "Name",
+  "Description",
+  "ObjectType",
+  "PredefinedType",
+  "Tag",
+  "LongName",
+  "InteriorOrExteriorSpace",
+  "ElevationWithFlooring",
+  "ShapeType",
+] as const;
 
-/** An imported element's "IFC" property set: each field it has, as text (the set is written only for an element with a GlobalId). */
+/**
+ * An imported element's "IFC" property set: each field it has, as text (the set is written only for an element with a
+ * GlobalId). ElevationWithFlooring is in mm, the unit the writer writes in.
+ */
 export function ifcIdentityProperties(ifc: Partial<IfcExtras>): Property[] {
   const values: Record<(typeof IFC_IDENTITY_FIELDS)[number], string | undefined> = {
     GlobalId: ifc.globalId,
@@ -19,6 +34,10 @@ export function ifcIdentityProperties(ifc: Partial<IfcExtras>): Property[] {
     ObjectType: ifc.objectType,
     PredefinedType: ifc.predefinedType,
     Tag: ifc.tag,
+    LongName: ifc.longName,
+    InteriorOrExteriorSpace: ifc.interiorOrExteriorSpace,
+    ElevationWithFlooring: ifc.elevationWithFlooring === undefined ? undefined : String(ifc.elevationWithFlooring),
+    ShapeType: ifc.shapeType,
   };
   const out: Property[] = [];
   for (const name of IFC_IDENTITY_FIELDS) {

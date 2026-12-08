@@ -49,6 +49,14 @@ export interface IfcExtras {
   description?: string;
   /** its Tag (the number or label the element is given), when it has one */
   tag?: string;
+  /** a space's LongName (the room's full name beside its Name, the number), when it has one */
+  longName?: string;
+  /** an IFC2X3 space's InteriorOrExteriorSpace without the dots (INTERNAL, EXTERNAL, NOTDEFINED), when it has one */
+  interiorOrExteriorSpace?: string;
+  /** a space's ElevationWithFlooring in mm, when it has one */
+  elevationWithFlooring?: number;
+  /** an IFC2X3 roof's, stair's or ramp's ShapeType without the dots (FLAT_ROOF, SPIRAL_STAIR, ...): IFC4's PredefinedType */
+  shapeType?: string;
   /** its property sets, by name, in Rodeo's property kinds (lengths mm, areas mm², volumes mm³, angles degrees) */
   psets: PropertySets;
   /** the names of the groups and zones it is assigned to (an IfcZone of spaces, an IfcGroup or IfcSystem) */
@@ -149,13 +157,21 @@ function text(v: unknown): string {
   return typeof s === "string" ? s.trim() : "";
 }
 
+type Identity = Pick<
+  IfcExtras,
+  "predefinedType" | "objectType" | "description" | "tag" | "longName" | "interiorOrExteriorSpace" | "elevationWithFlooring" | "shapeType"
+>;
+
 /**
  * An element's own identity attributes besides its GlobalId and Name: its PredefinedType, ObjectType, Description and
- * Tag, each only where the element sets it. The IFC writer gives them back in their own slots (export/ifc.ts).
+ * Tag, a space's LongName, InteriorOrExteriorSpace (IFC2X3) and ElevationWithFlooring (in mm, from the file's length unit
+ * `mmPerLength`), and an IFC2X3 roof's, stair's or ramp's ShapeType, each only where the element sets it. The IFC writer
+ * gives them back in their own slots (export/ifc.ts).
  */
-function identityOf(element: Line): Pick<IfcExtras, "predefinedType" | "objectType" | "description" | "tag"> {
-  const out: Pick<IfcExtras, "predefinedType" | "objectType" | "description" | "tag"> = {};
-  const predefined = text(element.PredefinedType).replace(/^\.|\.$/g, "").toUpperCase();
+function identityOf(element: Line, mmPerLength: number): Identity {
+  const out: Identity = {};
+  const enumerated = (v: unknown): string => text(v).replace(/^\.|\.$/g, "").toUpperCase();
+  const predefined = enumerated(element.PredefinedType);
   if (predefined) out.predefinedType = predefined;
   const objectType = text(element.ObjectType);
   if (objectType) out.objectType = objectType;
@@ -163,6 +179,14 @@ function identityOf(element: Line): Pick<IfcExtras, "predefinedType" | "objectTy
   if (description) out.description = description;
   const tag = text(element.Tag);
   if (tag) out.tag = tag;
+  const longName = text(element.LongName);
+  if (longName) out.longName = longName;
+  const inOut = enumerated(element.InteriorOrExteriorSpace);
+  if (inOut) out.interiorOrExteriorSpace = inOut;
+  const elevation = numberOf(element.ElevationWithFlooring);
+  if (elevation !== null) out.elevationWithFlooring = Math.round(elevation * mmPerLength * 1e6) / 1e6;
+  const shape = enumerated(element.ShapeType);
+  if (shape) out.shapeType = shape;
   return out;
 }
 
@@ -1082,7 +1106,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       const group = groupOf(id);
       const psets = setsOf.get(id) ?? {};
       const groups = groupsOf.get(id);
-      const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets, ...(groups ? { groups } : {}), ...moreOf(id), ...identityOf(element) };
+      const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets, ...(groups ? { groups } : {}), ...moreOf(id), ...identityOf(element, scales.length) };
       const tag = tagFor(type, element);
       const body = bodies.get(id);
       const byColour = new Map<string, MeshPart>();
@@ -1247,7 +1271,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         psets: setsOf.get(product) ?? {},
         ...(groupList ? { groups: groupList } : {}),
         ...moreOf(product),
-        ...(unread ? {} : identityOf(line(product))),
+        ...(unread ? {} : identityOf(line(product), scales.length)),
       };
       const tag = tagFor(productClass, line(product));
       const byColour = new Map<string, MeshPart>();

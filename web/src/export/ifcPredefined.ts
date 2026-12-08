@@ -65,3 +65,39 @@ export const PREDEFINED_TYPES: Readonly<Record<string, Readonly<Partial<Record<I
 export function predefinedSlotOf(entity: string, version: IfcSchemaVersion): PredefinedSlot | undefined {
   return PREDEFINED_TYPES[entity]?.[version];
 }
+
+/**
+ * The enumerated attribute IFC2X3 gives a roof, stair or ramp in place of a PredefinedType: its ShapeType, which is
+ * mandatory in IFC2X3 (not OPTIONAL), so it is never `$`. The items are IFC2X3_TC1.exp's (IfcRoofTypeEnum, IfcStairTypeEnum,
+ * IfcRampTypeEnum), in the schema's order; IfcRoofTypeEnum has no USERDEFINED.
+ */
+export const SHAPE_TYPES: Readonly<Record<string, { readonly enumeration: string; readonly values: readonly string[] }>> = {
+  IFCROOF: {
+    enumeration: "IfcRoofTypeEnum",
+    values: ["FLAT_ROOF", "SHED_ROOF", "GABLE_ROOF", "HIP_ROOF", "HIPPED_GABLE_ROOF", "GAMBREL_ROOF", "MANSARD_ROOF", "BARREL_ROOF", "RAINBOW_ROOF", "BUTTERFLY_ROOF", "PAVILION_ROOF", "DOME_ROOF", "FREEFORM", "NOTDEFINED"],
+  },
+  IFCSTAIR: {
+    enumeration: "IfcStairTypeEnum",
+    values: ["STRAIGHT_RUN_STAIR", "TWO_STRAIGHT_RUN_STAIR", "QUARTER_WINDING_STAIR", "QUARTER_TURN_STAIR", "HALF_WINDING_STAIR", "HALF_TURN_STAIR", "TWO_QUARTER_WINDING_STAIR", "TWO_QUARTER_TURN_STAIR", "THREE_QUARTER_WINDING_STAIR", "THREE_QUARTER_TURN_STAIR", "SPIRAL_STAIR", "DOUBLE_RETURN_STAIR", "CURVED_RUN_STAIR", "TWO_CURVED_RUN_STAIR", "USERDEFINED", "NOTDEFINED"],
+  },
+  IFCRAMP: {
+    enumeration: "IfcRampTypeEnum",
+    values: ["STRAIGHT_RUN_RAMP", "TWO_STRAIGHT_RUN_RAMP", "QUARTER_TURN_RAMP", "TWO_QUARTER_TURN_RAMP", "HALF_TURN_RAMP", "SPIRAL_RAMP", "USERDEFINED", "NOTDEFINED"],
+  },
+};
+
+/** The ShapeType slot of an IFC2X3 roof, stair or ramp, or undefined for any other class. */
+export function shapeTypeOf(entity: string): (typeof SHAPE_TYPES)[string] | undefined {
+  return SHAPE_TYPES[entity];
+}
+
+/**
+ * IfcSpace's enumerated attribute in each schema the writer writes, with its items: IFC4 and IFC4X3 give the space a
+ * PredefinedType (IfcSpaceTypeEnum: IFC4's from ifcopenshell 0.9's IFC4 schema, IFC4X3_ADD2's from its IFC4X3_ADD2 schema);
+ * IFC2X3 gives it an InteriorOrExteriorSpace (IfcInternalOrExternalEnum, from IFC2X3_TC1.exp), which is mandatory there.
+ */
+export const SPACE_TYPES: Readonly<Record<IfcSchemaVersion, { readonly attribute: string; readonly enumeration: string; readonly values: readonly string[] }>> = {
+  "2x3": { attribute: "InteriorOrExteriorSpace", enumeration: "IfcInternalOrExternalEnum", values: ["INTERNAL", "EXTERNAL", "NOTDEFINED"] },
+  "4": { attribute: "PredefinedType", enumeration: "IfcSpaceTypeEnum", values: ["SPACE", "PARKING", "GFA", "INTERNAL", "EXTERNAL", "USERDEFINED", "NOTDEFINED"] },
+  "4x3": { attribute: "PredefinedType", enumeration: "IfcSpaceTypeEnum", values: ["BERTH", "EXTERNAL", "GFA", "INTERNAL", "PARKING", "SPACE", "USERDEFINED", "NOTDEFINED"] },
+};

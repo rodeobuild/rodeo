@@ -583,6 +583,33 @@ ${box.lines}#101=IFCSPACE('GSP',$,'Room A',$,$,#100,#${box.shape},$,.ELEMENT.,$,
     check(m.skipped.space === 1, `a space with no geometry is counted, not drawn (skipped.space ${m.skipped.space})`);
   }
 
+  // a space's LongName, InteriorOrExteriorSpace (IFC2X3) and ElevationWithFlooring (in mm, from a file in metres), and an
+  // IFC2X3 stair's ShapeType, are kept beside the identity fields for the IFC writer to give back
+  {
+    const box = boxShape(200, 4, 3, 2.5);
+    const stair = boxShape(210, 1, 3, 2.5);
+    const text = sceneText(`#100=IFCLOCALPLACEMENT(#9,#6);
+${box.lines}#101=IFCSPACE('GSL',$,'101',$,$,#100,#${box.shape},'Kitchen',.ELEMENT.,.INTERNAL.,0.15);
+#102=IFCRELAGGREGATES('GRL',$,$,$,#12,(#101));
+${stair.lines}#103=IFCSTAIR('GSR',$,'Stair',$,$,#100,#${stair.shape},'S1',.SPIRAL_STAIR.);
+#104=IFCRELCONTAINEDINSPATIALSTRUCTURE('GCL',$,$,$,(#103),#12);`)
+      .replace("FILE_SCHEMA(('IFC4'))", "FILE_SCHEMA(('IFC2X3'))")
+      .replace("IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)", "IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)");
+    const m = readScene(text);
+    const ifcOf = (cls: string): IfcExtras | undefined => (m.parts.find((p) => (p.extras as { ifc?: IfcExtras } | undefined)?.ifc?.type === cls)?.extras as { ifc: IfcExtras } | undefined)?.ifc;
+    const space = ifcOf("IfcSpace");
+    check(space?.longName === "Kitchen" && space.interiorOrExteriorSpace === "INTERNAL" && space.elevationWithFlooring === 150,
+      `an IFC2X3 space keeps its LongName, InteriorOrExteriorSpace and ElevationWithFlooring of 0.15 m as mm (${space?.longName}, ${space?.interiorOrExteriorSpace}, ${space?.elevationWithFlooring})`);
+    const st = ifcOf("IfcStair");
+    check(st?.shapeType === "SPIRAL_STAIR" && st.tag === "S1" && st.predefinedType === undefined, `an IFC2X3 stair keeps its ShapeType apart from a PredefinedType (${st?.shapeType}, ${st?.predefinedType}, tag ${st?.tag})`);
+    const four = readScene(sceneText(`#100=IFCLOCALPLACEMENT(#9,#6);
+${boxShape(200, 4000, 3000, 2500).lines}#101=IFCSPACE('GSF',$,'102',$,$,#100,#203,$,.ELEMENT.,.SPACE.,$);
+#102=IFCRELAGGREGATES('GRF',$,$,$,#12,(#101));`)).parts[0];
+    const f = (four?.extras as { ifc: IfcExtras } | undefined)?.ifc;
+    check(f?.predefinedType === "SPACE" && f.longName === undefined && f.elevationWithFlooring === undefined && f.interiorOrExteriorSpace === undefined,
+      `an IFC4 space with no LongName or elevation keeps neither (${f?.predefinedType}, ${f?.longName}, ${f?.elevationWithFlooring})`);
+  }
+
   // grids: each axis is drawn in plan through its placement chain (a translation, a rotation about z, a parent placement),
   // with its tag; an untrimmed axis is clipped to the grid's finite axes
   {

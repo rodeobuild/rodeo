@@ -13,7 +13,8 @@
 // A Space object is an IfcSpace, aggregated under its storey (a spatial element, not contained in it):
 // its body is its 3D volume when that is shown, else a prism of its boundary from its floor up by its
 // height; its Pset_SpaceCommon, Qto_SpaceBaseQuantities (m², m³, mm) and Pset_SpaceCoveringRequirements
-// are written from its parameters, besides its records as property sets.
+// are written from its parameters, besides its records as property sets. An element an IFC file brought in as
+// an IfcSpace is one too, with its body and the attributes it kept (keptSpaceElement).
 //
 // Three versions can be written: IFC4 (the default), IFC4X3_ADD2 and IFC2X3. The differences are
 // the ones each schema makes. IFC2X3 has no triangulated face set, so each mesh is a face-based
@@ -32,7 +33,7 @@ import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from ".
 import { prismFaces, volumeSpan } from "../app/space/volume.ts";
 import { type Point, polygonFaces } from "./ifcPolygons.ts";
 import { measureTriangles } from "./ifcQuantities.ts";
-import { predefinedSlotOf } from "./ifcPredefined.ts";
+import { predefinedSlotOf, SPACE_TYPES, shapeTypeOf } from "./ifcPredefined.ts";
 
 /** The IFC versions exportIfc writes, oldest first. */
 export const IFC_VERSIONS = ["2x3", "4", "4x3"] as const;
@@ -817,6 +818,35 @@ export function exportIfcParts(
     return space;
   };
   /**
+   * An element an IFC file brought in as an IfcSpace (its IFC record keeps the class): an IfcSpace at `place` with its body
+   * `shape`, aggregated under its storey by the caller as a Space object is, and the attributes it kept in their own slots.
+   * The import keeps LongName, InteriorOrExteriorSpace (IFC2X3) and ElevationWithFlooring beside the identity fields
+   * (ifcIdentity.ts). IFC4 and IFC4X3 give the space a PredefinedType; IFC2X3 gives it an InteriorOrExteriorSpace, which is
+   * mandatory there, so an IFC4 PredefinedType of INTERNAL or EXTERNAL is that value, as ifcopenshell maps it. A value the
+   * schema has no item for is USERDEFINED in IFC4 and NOTDEFINED in IFC2X3, and the value is then the ObjectType when the
+   * element has none (NOTDEFINED and USERDEFINED are never moved). CompositionType is written as ELEMENT.
+   */
+  const keptSpaceElement = (objectId: string, o: ObjectInfo | null | undefined, shape: string, place: string): string => {
+    const kept = keptFieldsOf(objectId) ?? {};
+    const objectName = o?.name ?? "";
+    const numbered = (base: string): boolean => objectName === base || (objectName.startsWith(`${base} `) && /^\d+$/.test(objectName.slice(base.length + 1)));
+    const name = kept.Name && numbered(kept.Name) ? stepString(kept.Name) : !kept.Name && numbered(kept.Class ?? "") ? "$" : stepString(objectName || "Space");
+    const description = kept.Description ? stepString(kept.Description) : "$";
+    const longName = kept.LongName ? stepString(kept.LongName) : "$";
+    const elevation = kept.ElevationWithFlooring && Number.isFinite(Number(kept.ElevationWithFlooring)) ? real(Number(kept.ElevationWithFlooring)) : "$";
+    const spaceType = SPACE_TYPES[version];
+    const candidate = kept.PredefinedType || kept.InteriorOrExteriorSpace || "";
+    const listed = spaceType.values.includes(candidate);
+    let typeOut = kept.ObjectType;
+    if (candidate && !listed && candidate !== "NOTDEFINED" && candidate !== "USERDEFINED") typeOut ??= candidate;
+    const enumValue = listed ? `.${candidate}.` : is2x3 ? ".NOTDEFINED." : candidate ? ".USERDEFINED." : "$";
+    const space = add(
+      `IFCSPACE(${root(guidOf(objectId))},${name},${description},${typeOut ? stepString(typeOut) : "$"},${place},${shape},${longName},.ELEMENT.,${enumValue},${elevation})`,
+    );
+    propertySets(objectId, space);
+    return space;
+  };
+  /**
    * A grid plug-in object (its NNA_TIfcGrid record) as an IfcGrid of its straight plan lines: each line is an axis (IfcGridAxis
    * over a two-point polyline), the ones across (not vertical) its UAxes and the vertical ones its VAxes, as Vectorworks writes a
    * rectangular grid's (its 2879 and 2015 axes on plugin.combined.13), across and vertical in the grid's own frame (its
@@ -1067,6 +1097,11 @@ export function exportIfcParts(
           )
         : placement;
       const place = add(`IFCLOCALPLACEMENT(${storeyPlace},${origin})`);
+      // an element an IFC file brought in as an IfcSpace is one, aggregated under its storey as a Space object is (not contained)
+      if ((keptFieldsOf(objectId)?.Class ?? "").toUpperCase() === "IFCSPACE") {
+        rooms.push(keptSpaceElement(objectId, o, shape, place));
+        continue;
+      }
       // a wall or slab of Rodeo's own carries a material layer set of its thickness (see layerUsageOf)
       const slabInfo = doc.slab(objectId);
       // a slab's component layers run down from its top, which its meshes give when they are flat; a slab with layers but
@@ -1101,9 +1136,20 @@ export function exportIfcParts(
       const kept = keptFieldsOf(objectId);
       const slot = predefinedSlotOf(entity ?? "IFCBUILDINGELEMENTPROXY", version);
       const hasSlot = slot !== undefined && slot.at < tokens.length;
-      const predefined = kept?.PredefinedType;
+      // the kept value: a PredefinedType, or for a roof, stair or ramp of an IFC2X3 file its ShapeType (the same attribute's
+      // place in IFC4), which the writer takes as its PredefinedType or ShapeType by the schema it writes
+      const predefined = kept?.PredefinedType || kept?.ShapeType;
       let typeOut = kept?.ObjectType;
-      if (predefined) {
+      const shapeSlot = is2x3 && entity ? shapeTypeOf(entity) : undefined;
+      if (shapeSlot && kept) {
+        // IFC2X3's roof, stair and ramp keep the value in ShapeType, which is mandatory there: the item the enumeration has,
+        // else NOTDEFINED with the value as the ObjectType when the element has none (NOTDEFINED and USERDEFINED are not moved)
+        if (predefined && shapeSlot.values.includes(predefined)) tokens[0] = `.${predefined}.`;
+        else {
+          tokens[0] = ".NOTDEFINED.";
+          if (predefined && predefined !== "NOTDEFINED" && predefined !== "USERDEFINED") typeOut ??= predefined;
+        }
+      } else if (predefined) {
         if (hasSlot && slot.values.includes(predefined)) tokens[slot.at] = `.${predefined}.`;
         else if (predefined !== "NOTDEFINED" && predefined !== "USERDEFINED") {
           if (hasSlot) tokens[slot.at] = ".USERDEFINED.";
