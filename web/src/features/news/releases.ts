@@ -207,6 +207,7 @@ export const RELEASES: readonly Release[] = [
 - DXF export writes each symbol's 3D parts once, as an AutoCAD block placed by an insert at each copy (turned, tilted, scaled or mirrored as it is), where every copy's 3D was written out in full; AutoCAD DWG blocks placed above or below the ground come in at their height, where they came in at zero.
 - A symbol tilted in 3D and then moved, turned or mirrored in plan keeps its shape, where its tilt was left behind and it came out skewed.
 - Revit walls drawn as solid shapes have holes for their doors and windows, at the size of the opening Revit cuts, where the doors stood inside a solid wall.
+- DXF export (AutoCAD 2007 and newer) writes lights as AutoCAD lights, point, spot and distant, with their colour, brightness and cone, where every light was left out without a word; older versions say how many they left out.
 - SketchUp dimensions drawn in plan come in as dimension lines with their ticks and length, in the model's own units, and upright section planes as a marked line across the model, where both were left out.
 - DXF export (2000 and newer) writes each sheet layer as an AutoCAD layout with its viewports and title block, where a sheet's drawing landed on top of the plan in model space; AutoCAD 2000 DWG files bring their layouts as sheets, where they were left out.
 - Vectorworks 2018 and 2019 files bring the data attached to objects: record fields and plug-in objects' settings.

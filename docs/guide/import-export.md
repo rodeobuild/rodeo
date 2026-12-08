@@ -42,7 +42,9 @@ Solid fills come out as hatches (2000 and newer; Release 12 keeps the outline), 
 
 The file's coordinates are always millimetres, whatever units the drawing shows, and the file declares them so.
 
-**Limits:** a Release 12 file keeps layer names to 31 plain characters and draws an ellipse as a polyline, and its text beyond plain Latin letters may show wrongly in older programs. Images are left out.
+Lights come out as AutoCAD lights (2007 and newer): point lights, spot lights with their cone and distant lights, with their name, colour, brightness and whether they are on.
+
+**Limits:** a Release 12 file keeps layer names to 31 plain characters and draws an ellipse as a polyline, and its text beyond plain Latin letters may show wrongly in older programs. Images are left out. AutoCAD 2004 and older have no lights, and lights inside symbols or groups aren't written yet; the export says how many it left out.
 
 ### Export Vectorworks…
 

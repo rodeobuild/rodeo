@@ -29,7 +29,7 @@
 
 import { aciColor } from "../import/dxf.ts";
 import { textBaselines } from "../core/geometry.ts";
-import type { Attributes, BBox, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxDocument } from "../core/types.ts";
+import type { Attributes, BBox, Light3D, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxDocument } from "../core/types.ts";
 import { type Insert3D, type InsertAt, insertOf, insertOf3d, preciseNum } from "./dxfBlocks.ts";
 import { arcPoint, findLayer, shapeBounds, unionBounds } from "./svg.ts";
 import { Handles, MARKERS, encodeChar, ellipseFrame, escapesText, fitText, modernName } from "./dxfModern.ts";
@@ -42,6 +42,7 @@ import { IDENTITY_PLACEMENT, type Leaf, leavesOf } from "./dxfSymbols3d.ts";
 import { joinParts } from "./parts.ts";
 import { type AnyDimensionLayout, type DimensionSource, type WrittenDimensionFacts, anyDimensionLayout, dimensionPairs } from "./dxfDimension.ts";
 import { type PaperViewport, paperViewportsOf } from "./dxfLayouts.ts";
+import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD, dxfLightOf, lightPairs } from "./dxfLights.ts";
 
 /** The DXF versions exportDxf writes, oldest first. */
 export const DXF_VERSIONS = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"] as const;
@@ -266,8 +267,37 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     }
   };
 
+  // The drawing's lights by the object that holds them, made the first time a light is written. Only a light the drawing
+  // places (on a design layer, not in a symbol or a plug-in) has one; the others are counted where they are drawn.
+  let lightsByObject: Map<string, Light3D> | null = null;
+  const lightOf = (id: string): Light3D | undefined => {
+    if (!lightsByObject) lightsByObject = new Map(doc.lights3d().filter((l) => l.placedBy === "drawing").map((l): [string, Light3D] => [l.objectId, l]));
+    return lightsByObject.get(id);
+  };
+  // A light object as a LIGHT entity (AutoCAD 2007 on): its kind, name, on or off, position and direction (a target
+  // that far along it), colour, brightness and a spot's cone, as lightPairs writes them. Before 2007 there is no LIGHT,
+  // and a light the drawing doesn't place can't be one, so each is counted and left out, never dropped silently.
+  const lightEntity = (w: Writer, obj: ObjectInfo, layerName: string): boolean => {
+    if (!ctx || Number(ctx.version) < 2007) {
+      note(LIGHT_TOO_OLD);
+      return false;
+    }
+    const l = lightOf(obj.id);
+    if (!l) {
+      note(LIGHT_NOT_PLACED);
+      return false;
+    }
+    const f = dxfLightOf(l);
+    for (const n of f.notes) note(n);
+    w.pen = null;
+    start(w, "LIGHT", layerName, null, "AcDbLight");
+    for (const [code, value] of lightPairs(f, aciOf(f.rgb))) w.pair(code, value);
+    return true;
+  };
+
   // one object's entities into a writer: its fill (a HATCH under its outline) and its outline. False when nothing was written.
   const drawObject = (w: Writer, obj: ObjectInfo, shape: Shape, layerName: string, scale: number): boolean => {
+    if (shape.kind === "light") return lightEntity(w, obj, layerName);
     const ltype = ltypes.nameFor(obj.attrs?.lineStyle ?? 0, scale);
     const pen = obj.attrs ? inkOf(obj.attrs) : null;
     // a solid fill is a HATCH under its outline, so the outline draws on top; R12 has no HATCH. A text on a layer

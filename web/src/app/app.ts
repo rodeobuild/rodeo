@@ -5,6 +5,7 @@ import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, sav
 import { blankDrawing } from "../core/blank.ts";
 import { inShell } from "../platform/shell.ts";
 import { exportDxfParts, type DxfVersion } from "../export/dxf.ts";
+import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD } from "../export/dxfLights.ts";
 import type { ColladaVersion } from "../export/collada.ts";
 import type { FbxVersion } from "../export/fbx.ts";
 import type { PlyVersion } from "../export/ply.ts";
@@ -3910,8 +3911,14 @@ export class App {
     if (version === null || store.session !== session) return false;
     try {
       // a big drawing's pictures are read back from its file for the export (withHeldImages)
-      const parts = await withHeldImages(session.doc, () => exportDxfParts(withoutHidden(session.doc), { version: version as DxfVersion | undefined }));
-      await out(`${baseOf(store.fileName)}.dxf`, partsBlob(parts, "application/dxf"));
+      const report: Record<string, number> = {};
+      const parts = await withHeldImages(session.doc, () => exportDxfParts(withoutHidden(session.doc), { version: version as DxfVersion | undefined, report }));
+      const name = `${baseOf(store.fileName)}.dxf`;
+      await out(name, partsBlob(parts, "application/dxf"));
+      // lights: AutoCAD 2004 and older have no light, and one in a symbol or a group isn't written yet
+      const tooOld = report[LIGHT_TOO_OLD] ?? 0;
+      const lights = tooOld + (report[LIGHT_NOT_PLACED] ?? 0);
+      if (lights > 0) toast(`Exported ${name} without ${lights === 1 ? "a light" : `${lights} lights`}: ${tooOld > 0 ? "pick AutoCAD 2007 or newer to keep lights" : "lights in symbols and groups aren't written yet"}.`, "info");
       return true;
     } catch (err) {
       toast(`DXF export failed: ${errorMessage(err)}`);

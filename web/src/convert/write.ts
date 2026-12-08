@@ -106,7 +106,10 @@ async function writeBytes(
     case "dxf": {
       const fromCad = drawing.from === "dwg" || drawing.from === "dxf";
       const layersFrom = options.dxfLayers ?? (fromCad ? "classes" : "layers");
-      return encodeParts(exportDxfParts(doc, { layerIds: ids, layersFrom, version: version as DxfVersion | undefined }));
+      const report: Record<string, number> = {};
+      const parts = exportDxfParts(doc, { layerIds: ids, layersFrom, version: version as DxfVersion | undefined, report });
+      for (const [why, n] of Object.entries(report)) notes.push(`${n} × ${why}`);
+      return encodeParts(parts);
     }
     case "eps":
     case "emf": {

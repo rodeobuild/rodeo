@@ -955,9 +955,16 @@ class Encoder {
   }
 }
 
-/** The DWG 2000 file of a drawing, with the report of what it wrote and what it left out. */
+/**
+ * The DWG 2000 file of a drawing, with the report of what it wrote and what it left out: what the AutoCAD 2000 DXF it is
+ * made from left out (lights, which AutoCAD 2000 has no entity for, and the like) is in its skipped list too.
+ */
 export function exportDwg(doc: VwxDocument): { bytes: Uint8Array; report: DwgWriteReport } {
-  return dwgFromDxf(exportDxf(doc, { version: "2000" }));
+  const fromDxf: Record<string, number> = {};
+  const out = dwgFromDxf(exportDxf(doc, { version: "2000", report: fromDxf }));
+  const skipped = { ...out.report.skipped };
+  for (const [why, n] of Object.entries(fromDxf)) skipped[why] = (skipped[why] ?? 0) + n;
+  return { bytes: out.bytes, report: { ...out.report, skipped } };
 }
 
 /** The DWG 2000 file of an AutoCAD 2000 DXF text (what exportDxf writes with version "2000"). */
