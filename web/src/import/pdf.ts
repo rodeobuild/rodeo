@@ -204,6 +204,8 @@ export interface PdfPage {
   layers: string[];
   /** things the file does that Rodeo reads but does not apply, one sentence each (a non-rectangular clip, say) */
   notes: string[];
+  /** how many Type 3 glyph procedures were run on the page (their paths and pictures are in the page's own lists) */
+  type3Glyphs?: number;
 }
 
 /** The document information: the trailer's /Info entries and the XMP title, as text. Data only; the drawing's name is the file's. */
@@ -249,6 +251,33 @@ export interface PdfFile {
 const MAX_PICTURE_PIXELS = 16_384 * 16_384;
 /** deepest Form XObject nesting that is followed */
 const MAX_FORM_DEPTH = 12;
+
+/**
+ * How many Type 3 glyph procedures one page runs. A glyph is a small drawing, but a page of a bitmap font can
+ * show tens of thousands of characters, so the rest are left out and counted.
+ */
+export const MAX_TYPE3_GLYPHS = 50_000;
+
+/** The operators that set a colour, which a Type 3 glyph that starts with d1 is not allowed to change. */
+const COLOUR_OPS = new Set(["g", "G", "rg", "RG", "k", "K", "cs", "CS", "sc", "SC", "scn", "SCN"]);
+
+/** One character a Type 3 font shows: its glyph procedure's code, and the matrix from its glyph space to the page. */
+interface Type3Glyph {
+  font: Font;
+  code: number;
+  ctm: M6;
+}
+
+/** What a page's Type 3 glyphs share: how many procedures have run, the fonts running now, and each decoded procedure. */
+interface Type3State {
+  glyphs: number;
+  active: Set<Dict>;
+  bodies: Map<Stream, Uint8Array>;
+  /** what was left out by the glyph runs, counted here so a glyph run inside a pattern is counted too */
+  skipped: Record<string, number>;
+  /** set when an ExtGState with a soft mask is applied inside a glyph, whose mask is not read */
+  masked: boolean;
+}
 /** a path with more subpaths than this isn't searched for holes: each subpath is its own shape */
 export const MAX_NESTED_SUBPATHS = 200;
 
@@ -1234,6 +1263,8 @@ interface Font {
   /** a code's advance in text space units (1/1000 em scaled by the font matrix) */
   width(code: number): number;
   text(code: number): string;
+  /** a Type 3 font's glyph space: its matrix, its own /Resources (null for the page's), and the procedure a code paints with */
+  readonly type3?: { dict: Dict; matrix: M6; resources: Dict | null; proc(code: number): Stream | null };
 }
 
 /** A ToUnicode CMap's code-to-text map. */
@@ -1394,8 +1425,27 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
   // without /Widths, a standard font takes its Core 14 widths by glyph name (Courier is 600 throughout)
   const table = face && face.family !== "Courier" ? standardWidthTable(face.key) : null;
   const standard = widths.length === 0 ? face : null;
+  // a Type 3 font paints each character with its glyph procedure (CharProcs, named by the encoding), in its FontMatrix's space
+  let type3: Font["type3"];
+  if (subtype === "Type3") {
+    const matrix: M6 = Array.isArray(fm) && fm.length === 6 ? (fm.map((v) => num(r.get(v))) as M6) : [0.001, 0, 0, 0.001, 0, 0];
+    const procs = r.get(font.get("CharProcs"));
+    const own = r.get(font.get("Resources"));
+    type3 = {
+      dict: font,
+      matrix,
+      resources: isDict(own) ? own : null,
+      proc: (code) => {
+        const n = names[code];
+        if (!n || !isDict(procs)) return null;
+        const s = r.get(procs.get(n));
+        return s instanceof Stream ? s : null;
+      },
+    };
+  }
   return {
     twoByte: false,
+    type3,
     width: (code) => {
       if (standard) {
         const v = standard.family === "Courier" ? 600 : (table?.get(names[code] ?? "") ?? 0);
@@ -2621,6 +2671,8 @@ interface GState {
   leading: number;
   rise: number;
   render: number;
+  /** inside a Type 3 glyph that starts with d1: its colour operators are ignored and it paints in the text's colour */
+  uncoloured?: boolean;
 }
 
 /** The graphics state a page or an annotation starts with, under `ctm`: black, solid and unclipped. */
@@ -2736,6 +2788,19 @@ class Painter {
   bandedGradients = 0;
   /** how many gradients came in as one shape with a gradient fill (PdfPath.gradient) */
   gradientsFilled = 0;
+  /** the Type 3 state this page shares with the patterns it reads (a pattern's cell can show a glyph's font too) */
+  private t3: Type3State = { glyphs: 0, active: new Set<Dict>(), bodies: new Map<Stream, Uint8Array>(), skipped: {}, masked: false };
+  /** how many Type 3 glyph procedures have been run on this page (at most MAX_TYPE3_GLYPHS) */
+  get type3Glyphs(): number {
+    return this.t3.glyphs;
+  }
+  /** what the Type 3 glyph runs left out, by kind (added to the page's skipped list) */
+  get type3Skipped(): Record<string, number> {
+    return this.t3.skipped;
+  }
+  private skipType3(kind: string): void {
+    this.t3.skipped[kind] = (this.t3.skipped[kind] ?? 0) + 1;
+  }
 
   /** the fitted stops and middle colour of each shading (null when it has none that fit), by its dictionary */
   private readonly stopCache = new Map<Dict, { stops: { at: number; color: PdfColor }[]; mid: PdfColor } | null>();
@@ -3201,6 +3266,7 @@ class Painter {
     if (type === 2) return this.shadingColour(dict.get("Shading") ?? null, res);
     if (type !== 1 || !(p instanceof Stream) || depth >= MAX_FORM_DEPTH) return null;
     const sub = new Painter(r, this.oc);
+    sub.t3 = this.t3;
     const own = r.get(dict.get("Resources"));
     await sub.draw(await r.decode(p), isDict(own) ? own : res, startState(IDENTITY), depth + 1);
     let w = 0;
@@ -3224,6 +3290,80 @@ class Painter {
 
   skip(kind: string, n = 1): void {
     this.skipped[kind] = (this.skipped[kind] ?? 0) + n;
+  }
+
+  /**
+   * Runs the glyph procedures of the characters a Type 3 font showed, each under its own matrix. A glyph
+   * paints paths and pictures like the page does (a d1 glyph in the text's colour, a d0 glyph in its own).
+   * A glyph that shows its own font is stopped, and the page's glyph count is capped. Returns how many were painted (drawn, or empty).
+   */
+  private async paintType3(glyphs: Type3Glyph[], st: GState, res: Dict | null, depth: number): Promise<number> {
+    let ran = 0;
+    for (const g of glyphs) {
+      const space = g.font.type3;
+      if (!space) continue;
+      if (this.t3.glyphs >= MAX_TYPE3_GLYPHS) {
+        this.skipType3("Type 3 glyphs past the page's cap");
+        continue;
+      }
+      if (this.t3.active.has(space.dict)) {
+        this.skipType3("Type 3 glyphs stopped (a glyph shows its own font)");
+        continue;
+      }
+      if (depth >= MAX_FORM_DEPTH) {
+        this.skipType3("Type 3 glyphs past the nesting limit");
+        continue;
+      }
+      const proc = space.proc(g.code);
+      if (!proc) {
+        // a space with no procedure draws nothing, as a viewer draws it (a word space); any other character is counted
+        if (/^\s$/.test(g.font.text(g.code))) ran++;
+        else this.skipType3("Type 3 characters with no glyph procedure");
+        continue;
+      }
+      let body = this.t3.bodies.get(proc);
+      if (!body) {
+        try {
+          body = await this.r.decode(proc);
+        } catch {
+          this.skipType3("unreadable streams");
+          continue;
+        }
+        this.t3.bodies.set(proc, body);
+      }
+      this.t3.glyphs++;
+      // the glyph starts from the text's graphics state under its own matrix; a d1 operator then makes its colours the text's
+      const gs: GState = { ...st, ctm: g.ctm, base: g.ctm, uncoloured: false };
+      const outerMasked = this.t3.masked;
+      this.t3.masked = false;
+      const paths = this.paths.length;
+      const pictures = this.pictures.length;
+      const leftOut = Object.values(this.skipped).reduce((a, b) => a + b, 0);
+      // the text run being built is kept across the glyph, so the text around it still joins into one run
+      const run = this.run;
+      this.t3.active.add(space.dict);
+      this.run = null;
+      try {
+        await this.draw(body, space.resources ?? res, gs, depth + 1);
+      } finally {
+        this.t3.active.delete(space.dict);
+        this.run = run;
+      }
+      // a glyph under a soft mask is taken back out, and its text stays visible, since what the mask would hide is not known
+      const hit = this.t3.masked;
+      this.t3.masked = outerMasked;
+      if (hit) {
+        this.paths.length = paths;
+        this.pictures.length = pictures;
+        this.skipType3("Type 3 glyphs under a soft mask (the mask is not read)");
+        continue;
+      }
+      // a glyph counts as painted when it drew something, or when it is empty (a glyph of a space); one whose
+      // drawing was left out (an inline picture, say) leaves its text showing
+      const drew = this.paths.length > paths || this.pictures.length > pictures;
+      if (drew || Object.values(this.skipped).reduce((a, b) => a + b, 0) === leftOut) ran++;
+    }
+    return ran;
   }
 
   private font(d: Dict): Promise<Font> {
@@ -3873,6 +4013,8 @@ class Painter {
     let tlm: M6 = IDENTITY;
     /** a W or W* is pending: the next painting operator sets the clip from its path */
     let pendingClip = false;
+    /** the Type 3 characters shown since the text operator began, painted when it has been read */
+    let pendingGlyphs: Type3Glyph[] = [];
     const at = (i: number): number => num(ops[i]);
     const begin = (x: number, y: number): void => {
       cur = [apply(st.ctm, x, y)];
@@ -3965,6 +4107,8 @@ class Painter {
         // a noncharacter (U+FFFE, U+FFFF, U+FDD0 to U+FDEF) is no character: a ToUnicode entry naming one is a placeholder, so the glyph has no text
         const ch = f.text(code).replace(NONCHARACTERS, "");
         out.push(ch);
+        // a Type 3 character's glyph is painted under the text matrix as it is for this character, before the advance moves it
+        if (f.type3) pendingGlyphs.push({ font: f, code, ctm: mul(mul(mul(f.type3.matrix, [st.size * (st.hScale / 100), 0, 0, st.size, 0, st.rise]), tm), st.ctm) });
         const w0 = f.width(code) / 1000;
         const space = !f.twoByte && code === 32 ? st.wordSpace : 0;
         const tx = (w0 * st.size + st.charSpace + space) * (st.hScale / 100);
@@ -3972,18 +4116,23 @@ class Painter {
       }
     };
     /** Starts a text run where the text matrix is now; `body` shows its strings. */
-    const text = (body: (out: string[]) => void): void => {
+    const text = async (body: (out: string[]) => void): Promise<void> => {
       const trm = (): M6 => mul(mul([st.size * (st.hScale / 100), 0, 0, st.size, 0, st.rise], tm), st.ctm);
       const m0 = trm();
       const out: string[] = [];
+      pendingGlyphs = [];
       body(out);
       const m1 = trm();
+      const glyphs = pendingGlyphs;
+      pendingGlyphs = [];
       // invisible text (OCR layers) and text with no font draw nothing
       if (st.render === 3 || st.render === 7 || !st.font) return;
+      // a Type 3 font's characters are painted by their glyph procedures, which run before the text is kept
+      const painted = glyphs.length > 0 ? await this.paintType3(glyphs, st, res, depth) : 0;
       const str = out.join("").replace(/[\u0000-\u001f\u007f]/g, "");
       if (!str.trim()) {
-        // characters with no text behind them (a font without a character map)
-        if (out.length > 0 && out.every((c) => c === "")) this.skip("unreadable text");
+        // characters with no text behind them (a font without a character map), unless their glyphs are painted
+        if (out.length > 0 && out.every((c) => c === "") && painted === 0) this.skip("unreadable text");
         if (this.run) this.run.end = apply(m1, 0, 0);
         return;
       }
@@ -3999,7 +4148,8 @@ class Painter {
       if (st.clip.shaped) this.shapedClip = true;
       const color = (st.render === 1 || st.render === 5 ? st.stroke : st.fill) ?? gray(0);
       const alpha = st.render === 1 || st.render === 5 ? st.strokeAlpha : st.fillAlpha;
-      const opacity = alpha < 1 ? alpha : undefined;
+      // text that its glyphs paint is kept invisible (opacity 0): it stays searchable and selectable, and the glyphs are what shows
+      const opacity = painted > 0 ? 0 : alpha < 1 ? alpha : undefined;
       const last = this.run;
       if (last && Math.abs(last.text.angle - angle) < 0.5 && Math.abs(last.text.size - size) <= size * 0.02 && sameColor(last.text.color, color) && last.text.opacity === opacity) {
         const u = { x: Math.cos((angle * Math.PI) / 180), y: Math.sin((angle * Math.PI) / 180) };
@@ -4027,10 +4177,24 @@ class Painter {
         continue;
       }
       const op = t.v;
+      // a d1 glyph is painted in the text's colour: its colour operators are left out
+      if (st.uncoloured && COLOUR_OPS.has(op)) {
+        ops.length = 0;
+        continue;
+      }
       try {
         switch (op) {
           case "q":
             stack.push({ ...st });
+            break;
+          case "d0":
+            // a d0 glyph sets its own colours, and its advance is not used here
+            break;
+          case "d1":
+            // a d1 glyph's colour is the text's: its stroke is its fill, and later colour operators are ignored
+            st.uncoloured = true;
+            st.strokeSpace = st.fillSpace;
+            st.stroke = st.fill;
             break;
           case "Q":
             if (stack.length) st = stack.pop()!;
@@ -4044,6 +4208,9 @@ class Painter {
           case "gs": {
             const egs = res ? r.get(res.get("ExtGState")) : null;
             const g = isDict(egs) ? r.get(egs.get(nameOf(ops[0]) ?? "")) : null;
+            // a soft mask is not read, so a glyph painted under one is left out (see paintType3)
+            const smask = isDict(g) ? r.get(g.get("SMask")) : null;
+            if (smask !== null && smask !== undefined && nameOf(smask) !== "None" && this.t3.active.size > 0) this.t3.masked = true;
             if (isDict(g) && typeof r.get(g.get("LW")) === "number") st.lineWidth = Math.abs(num(r.get(g.get("LW"))));
             if (isDict(g)) {
               const lc = r.get(g.get("LC"));
@@ -4246,7 +4413,7 @@ class Painter {
           case "Tj":
             if (ops[0] instanceof Uint8Array) {
               const s = ops[0];
-              text((out) => show(s, out));
+              await text((out) => show(s, out));
             }
             break;
           case "'":
@@ -4258,13 +4425,13 @@ class Painter {
             tlm = mul([1, 0, 0, 1, 0, -st.leading], tlm);
             tm = tlm;
             const s = ops[ops.length - 1];
-            if (s instanceof Uint8Array) text((out) => show(s, out));
+            if (s instanceof Uint8Array) await text((out) => show(s, out));
             break;
           }
           case "TJ": {
             const arr = ops[0];
             if (!Array.isArray(arr)) break;
-            text((out) => {
+            await text((out) => {
               for (const e of arr) {
                 if (e instanceof Uint8Array) show(e, out);
                 else if (typeof e === "number") {
@@ -4662,7 +4829,9 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
           : null;
       const drawnFields = painter.fields.filter((f) => f.drawn).length;
       if (drawnFields > 0) notes.push(`${drawnFields} form ${drawnFields === 1 ? "field is" : "fields are"} drawn from ${drawnFields === 1 ? "its value" : "their values"}.`);
-      return { width, height, printBoxes, group, paths, texts, pictures, skipped: painter.skipped, layers, notes, fields: painter.fields, needAppearances: form.needAppearances };
+      const skipped = { ...painter.skipped };
+      for (const [kind, n] of Object.entries(painter.type3Skipped)) skipped[kind] = (skipped[kind] ?? 0) + n;
+      return { width, height, printBoxes, group, paths, texts, pictures, skipped, layers, notes, fields: painter.fields, needAppearances: form.needAppearances, type3Glyphs: painter.type3Glyphs };
     },
   };
 }

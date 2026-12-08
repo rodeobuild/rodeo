@@ -166,6 +166,8 @@ An encrypted PDF that opens without a password (one that only stops printing or 
 
 Pictures come in from JPEG, JPEG 2000, fax-coded (CCITT) and JBIG2 scans as well as plain ones, with their soft masks as transparency.
 
+Text in a Type 3 font (a bitmap font, or letters the file draws as shapes) comes in drawn as the page shows it, with the letters' text kept hidden behind them. A letter drawn under a soft mask, or one whose drawing holds a picture Rodeo can't read, comes in as plain text instead, and the summary counts it.
+
 **Limits:** turned pictures, pictures in other formats (arithmetic-coded or lossless JPEG, and ICC colours of other than 1, 3 or 4 components) and an indexed picture over CMYK or Lab colours are left out and counted. A JBIG2 scan with a part Rodeo can't decode yet (a refinement with typical prediction, or a halftone coded the fax way) comes in without that part, and the summary counts it. Blend modes and soft masks aren't applied. A clip that isn't a rectangle isn't applied to lines, fills and pictures (the summary says so), a shading whose colour can't be worked out is left out and counted, text in a font with neither a text table nor a character map comes in blank, and a file that needs a password is refused.
 
 ### Import Metafile…
