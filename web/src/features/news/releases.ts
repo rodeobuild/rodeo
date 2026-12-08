@@ -210,6 +210,7 @@ export const RELEASES: readonly Release[] = [
 - Revit walls drawn as solid shapes have holes for their doors and windows, at the size of the opening Revit cuts, where the doors stood inside a solid wall.
 - Rhino export gives each object a render material, with see-through glass and textures inside the file, and writes views saved in 3D as named views, where Rhino's Rendered view showed plain colours and the views were left out.
 - DXF export (AutoCAD 2007 and newer) writes lights as AutoCAD lights, point, spot and distant, with their colour, brightness and cone, where every light was left out without a word; older versions say how many they left out.
+- IFC-JSON files with door or window styles open, where they were refused with a message about a yes-or-no setting.
 - SketchUp dimensions drawn in plan come in as dimension lines with their ticks and length, in the model's own units, and upright section planes as a marked line across the model, where both were left out.
 - DXF export (2000 and newer) writes each sheet layer as an AutoCAD layout with its viewports and title block, where a sheet's drawing landed on top of the plan in model space; AutoCAD 2000 DWG files bring their layouts as sheets, where they were left out.
 - Vectorworks 2018 and 2019 files bring the data attached to objects: record fields and plug-in objects' settings.

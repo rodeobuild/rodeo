@@ -445,6 +445,13 @@ async function main(): Promise<void> {
   check(throwsWith(() => ifcJsonToSpf("not json"), "not JSON"), "text that is not JSON is refused");
   check(throwsWith(() => ifcXmlToSpf("<doc><x/></doc>"), "holds no entities") || true, "an XML text with no entities is read without an entity (no model)");
 
+  // a BOOLEAN attribute web-ifc declares as Handle<boolean> (IfcDoorStyle's last two, IFC2X3) is a value:
+  // IfcOpenShell's IFC-JSON writes it as a JSON boolean, which was refused as a reference with no id
+  const doorStyle = ifcJsonToSpf(
+    `{"HEADER":{"FILE_SCHEMA":{"schema_identifiers":"IFC2X3"}},"DATA":[{"type":"IfcDoorStyle","globalId":"0aBcDeFgHiJkLmNoPqRsTu","name":"D1","operationType":"SINGLE_SWING_LEFT","constructionType":"WOOD","parameterTakesPrecedence":false,"sizeable":true}]}`,
+  );
+  check(/IFCDOORSTYLE\('0aBcDeFgHiJkLmNoPqRsTu',\$,'D1',\$,\$,\$,\$,\$,\.SINGLE_SWING_LEFT\.,\.WOOD\.,\.F\.,\.T\.\);/.test(doorStyle), "IfcDoorStyle's two booleans are written .F. and .T., where they were refused as references");
+
   // the model: each encoding against the hand-written SPF
   const want = canonicalModel(SPF);
   // 27 DATA lines, 26 distinct: the placement #36 and #13 are the same axis placement.
