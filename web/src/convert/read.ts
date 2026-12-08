@@ -31,6 +31,7 @@ import { parseUsd, type UsdFile } from "../import/usd.ts";
 import { formatById, formatInfo, formatOfName } from "./formats.ts";
 import { libraries } from "./libs.ts";
 import { placeDxf, placeMesh, placePage } from "./place.ts";
+import { looksLikeMcd, mcdSession } from "../core/mcd.ts";
 import type { RhinoPrints } from "../export/rhinoTrip.ts";
 import type { HeadlessDrawing, HeadlessSource, ReadOptions, Unit } from "./types.ts";
 
@@ -77,9 +78,19 @@ async function readFormat(id: string, bytes: Uint8Array, name: string, options: 
     case "emf":
     case "wmf":
       return metafile(id, bytes, name, options, progress);
+    case "mcd":
+      return minicad(bytes, name, progress);
     default:
       return mesh(id, bytes, name, options, progress);
   }
+}
+
+/** A MiniCAD 7 drawing (.mcd, 1997): its layers at their scale and the objects core/mcd.ts reads, made as a drawing. */
+function minicad(bytes: Uint8Array, name: string, progress: Progress): HeadlessDrawing {
+  progress("Reading the MiniCAD 7 drawing");
+  const made = mcdSession(bytes, name);
+  const notes = [`MiniCAD 7 drawing: ${made.read.layers.length} layers at their scale, ${made.added} objects made`];
+  return { session: made.session, name, from: "mcd", skipped: made.read.skipped, notes };
 }
 
 /** A Rodeo file: its drawing opened from the model, and its sources kept as they were (docs/RODEO-FORMAT.md). */
@@ -138,6 +149,8 @@ function watchEdits(session: EditSession, sources: readonly HeadlessSource[]): v
 /** The format of bytes whose name says none the converter reads: a Rodeo file, a PDF, a DWG or a glTF by its first bytes, else null. */
 function sniff(bytes: Uint8Array): string | null {
   if (looksLikeRodeo(bytes)) return "rodeo";
+  // a MiniCAD 7 drawing (.mcd, 1997) by its signature (core/mcd.ts)
+  if (looksLikeMcd(bytes)) return "mcd";
   const head = String.fromCharCode(...bytes.subarray(0, 6));
   if (head.startsWith("%PDF")) return "pdf";
   if (head.startsWith("AC10")) return "dwg";

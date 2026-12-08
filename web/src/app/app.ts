@@ -34,6 +34,7 @@ import { documentBlob, documentBytes, holdFrom, holdOptions, saveSnapshot, write
 import { keepSource, restoreSources, sourcesOf, unchangedSource, watchEdits, type DrawingSource } from "./drawingSources.ts";
 import { readRodeoFile, rodeoBlob, writeRodeoToFile } from "./rodeoOut.ts";
 import { isRodeoName, looksLikeRodeo } from "../core/rodeoFile.ts";
+import { looksLikeMcd, mcdSession } from "../core/mcd.ts";
 import { formatOfName } from "../convert/formats.ts";
 import { toolPrefs } from "./toolPrefs.ts";
 import { floating3d, mountFloatingPanes, redrawFloating, type PlanAt } from "./floatingPanes.ts";
@@ -332,6 +333,13 @@ import {
   type DocumentSource,
   type DrawingRef,
 } from "./ext.ts";
+
+/** A MiniCAD 7 file's bytes, or null for any other file: the head is read first, so a large file of another kind is not read whole. */
+async function minicadBytes(data: Uint8Array | Blob): Promise<Uint8Array | null> {
+  const head = data instanceof Uint8Array ? data.subarray(0, 8) : new Uint8Array(await data.slice(0, 8).arrayBuffer());
+  if (!looksLikeMcd(head)) return null;
+  return data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer());
+}
 
 /** The Vectorworks year the drawing's own layout is in, from its file header (fileYear), or null when it can't be told. */
 function drawingYear(doc: VwxDocument): number | null {
@@ -1651,7 +1659,7 @@ export class App {
     const f = file instanceof File ? file : new File([file], name, { type: file.type });
     if (refuseTooSmall(f, name)) return false;
     const head = await headOf(f);
-    if (looksLikeVectorworks(head) || (/\.(vwx|sta)$/i.test(name) && !pictureKindOf(head))) {
+    if (looksLikeVectorworks(head) || looksLikeMcd(head) || (/\.(vwx|sta)$/i.test(name) && !pictureKindOf(head))) {
       const opened = await this.openDocument(f, name, handle, inPlace, source);
       tellFileIn(f, name, opened);
       return opened === "open";
@@ -2057,6 +2065,11 @@ export class App {
    */
   private async openVwxOrRefuse(file: Blob, name: string, handle: FileSystemFileHandle | null): Promise<void> {
     const head = await headOf(file);
+    // a MiniCAD 7 drawing (.mcd, 1997) opens as a drawing of its own (openReading reads it with core/mcd.ts)
+    if (looksLikeMcd(head)) {
+      tellFileIn(file, name, await this.openDocument(file, name, handle));
+      return;
+    }
     if (!looksLikeVectorworks(head) && !/\.(vwx|sta)$/i.test(name)) {
       // a Chief Architect plan is refused by the version its first bytes name (import/planSniff.ts)
       const why = chiefPlanRefusal(name, head) ?? notOpenable(name);
@@ -2246,12 +2259,16 @@ export class App {
       await nextPaint();
       if (cancelled) return "cancelled";
       const src = file.data instanceof Uint8Array ? bytesSource(file.data) : blobSource(file.data);
-      const session = await openVwxStream(src, file.name, {
-        ...inflater(),
-        ...(file.refresh ? holdFrom(file.data, file.refresh) : holdOptions(file.data, file.handle)),
-        onProgress: (f) => done.progress(f),
-        signal: reading.signal,
-      });
+      // a MiniCAD 7 drawing is read whole by its own reader (core/mcd.ts); it keeps no file handle, as a converted one
+      const mcd = await minicadBytes(file.data);
+      const session = mcd
+        ? mcdSession(mcd, file.name).session
+        : await openVwxStream(src, file.name, {
+            ...inflater(),
+            ...(file.refresh ? holdFrom(file.data, file.refresh) : holdOptions(file.data, file.handle)),
+            onProgress: (f) => done.progress(f),
+            signal: reading.signal,
+          });
       // a click on the X during the parse runs now
       await nextTask();
       if (cancelled) return "cancelled";
@@ -2263,14 +2280,15 @@ export class App {
       const converted = session.doc.info.converted;
       const year = savedYear(session.doc.info.savedWith);
       const named = year !== null && year < 2018;
-      this.attach(session, file.name, converted ? null : file.handle, size, source, replacing);
+      this.attach(session, file.name, converted || mcd ? null : file.handle, size, source, replacing);
       // a .rodeo file's kept files come back with it, and the drawing's first edit marks them edited
       if (file.sources) {
         restoreSources(session, file.sources);
         watchEdits(session);
       }
       if (file.handle) void rememberRecent(file.handle);
-      if (converted === "2013" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D came in, its 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
+      if (mcd) toast(`${baseName(file.name)} is a MiniCAD 7 drawing (1997): its layers at their scale, lines, rectangles, ovals, polygons, texts and symbols came in; its arcs, polylines, rounded corners and text sizes aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
+      else if (converted === "2013" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D came in, its 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       else if (converted === "2016" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D, extrudes and sweeps came in, its other 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       // the 2017 format, also when a newer Vectorworks exported for it (its header then names no year)
       else if (converted === "2017") toast(`${baseName(file.name)} is a Vectorworks ${named ? year : 2017} file: its 2D and 3D came in, its images, worksheets, textures and the data attached to objects aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");

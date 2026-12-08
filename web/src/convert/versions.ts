@@ -70,7 +70,7 @@ const vw = (year: number, released: number, marker: string, read: Support, note?
 
 /** Vectorworks by year: the file-format number an exported file carries ("VectorWorks 228") where one has been seen. */
 const VWX: readonly VersionRow[] = [
-  row("minicad7", "MiniCAD 7 (.mcd)", 1997, "PRONOM 2082, then 0", "no", "no", "the 2082 signature and the record stream are read (mcd.ts: lines, rectangles, polygons, texts and layer names; the app does not open the file yet)"),
+  row("minicad7", "MiniCAD 7 (.mcd)", 1997, "PRONOM 2082, then 0", "part", "no", "the 2082 signature and the record stream are read (mcd.ts): each layer at its scale, lines, rectangles, ovals, polygons, texts, symbol definitions placed by their instances; arcs, polylines, rounded-rectangle radii and text sizes are not read"),
   row("8", "VectorWorks 8 (.mcd)", 1999, undefined, "no", "no"),
   row("9", "VectorWorks 9 (.mcd)", 2001, undefined, "no", "no"),
   row("10", "VectorWorks 10 (.mcd)", 2002, undefined, "no", "no"),

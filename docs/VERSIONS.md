@@ -18,7 +18,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | Format | Versions listed | Import | Export |
 |---|:-:|---|---|
 | [Rodeo file (.rodeo)](#rodeo-file-rodeo-rodeo) | 1 | 1 ✅ | 1 ✅ |
-| [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 6 🟡❔ | 4 🟡❔ |
+| [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 7 🟡❔ | 4 🟡❔ |
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 7 🟡❔ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 4 🟡❔ | ⬜ |
 | [Archicad](#archicad-pln-pla-tpl) | 23 | 5 ✅ 9 🟡❔ | ⬜ |
@@ -114,7 +114,7 @@ Checked without the program by: pair a file with Vectorworks' own save of it for
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| MiniCAD 7 (.mcd) | PRONOM 2082, then 0 | 1997 | ⬜ | ⬜ |  | the 2082 signature and the record stream are read (mcd.ts: lines, rectangles, polygons, texts and layer names; the app does not open the file yet) |
+| MiniCAD 7 (.mcd) | PRONOM 2082, then 0 | 1997 | 🟡 | ⬜ |  | the 2082 signature and the record stream are read (mcd.ts): each layer at its scale, lines, rectangles, ovals, polygons, texts, symbol definitions placed by their instances; arcs, polylines, rounded-rectangle radii and text sizes are not read |
 | VectorWorks 8 (.mcd) |  | 1999 | ⬜ | ⬜ |  |  |
 | VectorWorks 9 (.mcd) |  | 2001 | ⬜ | ⬜ |  |  |
 | VectorWorks 10 (.mcd) |  | 2002 | ⬜ | ⬜ |  |  |
