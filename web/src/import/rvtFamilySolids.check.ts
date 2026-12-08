@@ -12,7 +12,18 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
-import { EXTRUSION_END_PARAMETER, EXTRUSION_START_PARAMETER, rvtFamilyExtrusions, type FamilyExtrusions } from "./rvtFamilySolids.ts";
+import { readCompoundFile } from "./cfb.ts";
+import {
+  EXTRUSION_END_PARAMETER,
+  EXTRUSION_START_PARAMETER,
+  type ExtrusionBox,
+  extrusionBoxesOf,
+  familyExtrusionBoxes,
+  HEAD_2020_BYTES,
+  HEAD_2020_WORD,
+  rvtFamilyExtrusions,
+  type FamilyExtrusions,
+} from "./rvtFamilySolids.ts";
 import { MM_PER_FOOT } from "./rvtFormElem.ts";
 import type { SavedParametersReader } from "./rvtRecords.ts";
 
@@ -59,13 +70,67 @@ check(built.outOfOrder === 1, `an extrusion whose end is below its start is left
 check(built.loopsNotRead === 2, "each extrusion read counts as having its loops not read");
 check(rvtFamilyExtrusions({ savedParameters: () => "{}" }, new Uint8Array(0), 5).extrusions.length === 0, "a family with no element records gives no extrusion");
 
+// ---- 2020 bounding boxes, built here -------------------------------------------------------------------
+
+/** One 2020 record: its 12-byte head (id, body size, 0x4f8) and a body of `size` bytes with doubles at the given offsets. */
+function record2020(id: number, size: number, doubles: { at: number; v: number[] }[], word = HEAD_2020_WORD): Uint8Array {
+  const out = new Uint8Array(HEAD_2020_BYTES + size);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, id, true);
+  dv.setUint32(4, size, true);
+  dv.setUint32(8, word, true);
+  for (const d of doubles) d.v.forEach((x, i) => dv.setFloat64(HEAD_2020_BYTES + d.at + 8 * i, x, true));
+  return out;
+}
+function concat2020(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+const boxIds = new Set([7, 8, 9]);
+const boxPart = concat2020([
+  record2020(7, 165, [{ at: 48, v: [-0.75, -0.75, 0] }, { at: 72, v: [0.75, 0.75, 9] }]),
+  record2020(8, 96, [{ at: 48, v: [2, 0, 0] }, { at: 72, v: [1, 0, 0] }]),
+  record2020(9, 96, [{ at: 48, v: [0, 0, 0] }], 0x4f9),
+  record2020(10, 96, [{ at: 48, v: [0, 0, 0] }, { at: 72, v: [1, 1, 1] }]),
+]);
+const boxes = extrusionBoxesOf(boxPart, boxIds);
+check(boxes.length === 1 && boxes[0].id === 7, `a 2020 head with 0x4f8 gives its extrusion's box (${boxes.map((b) => b.id)})`);
+check(!!boxes[0] && boxes[0].min.every((c, i) => c === [-0.75, -0.75, 0][i]) && boxes[0].max.every((c, i) => c === [0.75, 0.75, 9][i]), "the box is the two triples at body +48 and +72, in feet");
+check(extrusionBoxesOf(concat2020([record2020(9, 96, [{ at: 48, v: [0, 0, 0] }, { at: 72, v: [1, 1, 1] }], 0x4f9)]), boxIds).length === 0, "a head with another word (not 0x4f8) is not read");
+check(extrusionBoxesOf(concat2020([record2020(8, 96, [{ at: 48, v: [2, 0, 0] }, { at: 72, v: [1, 0, 0] }])]), boxIds).length === 0, "a box whose lower corner is above its upper one is left out");
+const short = record2020(8, 96, [{ at: 48, v: [0, 0, 0] }, { at: 72, v: [1, 1, 1] }]);
+new DataView(short.buffer).setUint32(4, 80, true);
+check(extrusionBoxesOf(concat2020([short]), boxIds).length === 0, "a body too short for both corners is left out");
+check(extrusionBoxesOf(concat2020([record2020(10, 96, [{ at: 48, v: [0, 0, 0] }, { at: 72, v: [1, 1, 1] }])]), boxIds).length === 0, "an id not among the extrusions is not read");
+check(extrusionBoxesOf(concat2020([record2020(8, 96, [{ at: 48, v: [1e-15, -1e-15, 0] }, { at: 72, v: [1, 2, 3] }])]), boxIds)[0]?.min.every((c) => c === 0) === true, "float noise under 1e-9 ft reads as zero");
+
 // ---- real families (optional) -----------------------------------------------------------------------
 
 /** What each named family must give: its extrusions (start and end in mm, to 0.05 mm) by id order. */
-const expected: Record<string, { count: number; ranges?: [number, number][] }> = {
-  "magnetar_Column_Square.rfa": { count: 1, ranges: [[0, 9 * MM_PER_FOOT]] },
-  "magnetar_Column_Square_Tollerance.rfa": { count: 2, ranges: [[0, 9 * MM_PER_FOOT], [0, 9 * MM_PER_FOOT]] },
-  "magnetar_I_Single-Flush.rfa": { count: 3, ranges: [[-76.2, -25.2], [0, 25.0], [0, 25.0]] },
+const expected: Record<string, { count: number; ranges?: [number, number][]; boxes?: [number[], number[]][] }> = {
+  "magnetar_Column_Square.rfa": { count: 1, ranges: [[0, 9 * MM_PER_FOOT]], boxes: [[[-0.75, -0.75, 0], [0.75, 0.75, 9]]] },
+  "magnetar_Column_Square_Tollerance.rfa": {
+    count: 2,
+    ranges: [[0, 9 * MM_PER_FOOT], [0, 9 * MM_PER_FOOT]],
+    boxes: [
+      [[-0.5, -0.5, 0], [0.5, 0.5, 9]],
+      [[-7 / 12, -7 / 12, 0], [7 / 12, 7 / 12, 9]],
+    ],
+  },
+  "magnetar_I_Single-Flush.rfa": {
+    count: 3,
+    ranges: [[-76.2, -25.2], [0, 25.0], [0, 25.0]],
+    boxes: [
+      [[-1.5, 0.0826772, 0], [1.5, 0.25, 8]],
+      [[-1.749343, -0.332021, 0], [1.749343, -0.25, 8.249343]],
+      [[-1.749343, 0.25, 0], [1.749343, 0.332021, 8.249343]],
+    ],
+  },
   "AdaptivePanel.rfa": { count: 0 },
   "DiagnosticTripod-1point.rfa": { count: 0 },
   "AdaptiveComponent.rfa": { count: 0 },
@@ -90,8 +155,22 @@ if (!folder) {
     }
     const rows = got.extrusions.map((e) => `${e.id}: ${e.startMm.toFixed(1)} to ${e.endMm.toFixed(1)}`).join("; ") || "none";
     console.log(`${name} | ${rows} | ${got.classed} | ${got.missingOffset} | ${got.outOfOrder} | ${got.loopsNotRead}`);
+    // Each extrusion's bounding box (2020 bodies): one of its extents is the offsets' span, in millimetres.
+    const boxOf: Map<number, ExtrusionBox> = got.extrusions.length ? familyExtrusionBoxes(bytes, readCompoundFile, new Set(got.extrusions.map((e) => e.id))) : new Map();
+    for (const e of got.extrusions) {
+      const bx = boxOf.get(e.id);
+      const span = e.endMm - e.startMm;
+      check(!!bx && [0, 1, 2].some((i) => Math.abs((bx.max[i] - bx.min[i]) * MM_PER_FOOT - span) < 0.05), `${name} extrusion ${e.id}: its box has an extent equal to the offsets' span (${span.toFixed(1)} mm)`);
+    }
     const want = expected[name];
     if (!want) continue;
+    (want.boxes ?? []).forEach(([lo, hi], i) => {
+      const ext = got.extrusions[i];
+      const bx = ext ? boxOf.get(ext.id) : undefined;
+      if (!bx) return check(false, `${name} extrusion ${i + 1} has a box`);
+      const close = lo.every((c, k) => Math.abs(bx.min[k] - c) < 1e-4) && hi.every((c, k) => Math.abs(bx.max[k] - c) < 1e-4);
+      check(close, `${name} extrusion ${i + 1}: box ${lo.map((c) => c.toFixed(3)).join(", ")} to ${hi.map((c) => c.toFixed(3)).join(", ")} ft`);
+    });
     check(got.extrusions.length === want.count, `${name} gives ${want.count} extrusion(s) (${got.extrusions.length})`);
     (want.ranges ?? []).forEach(([s, e], i) => {
       const x = got.extrusions[i];
