@@ -9,10 +9,10 @@
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#3d-studio-3ds) has the import/export tick for mesh version 3 |
 | Byte notes | none; the chunk table below is the byte map. Chunk ids, lengths and values are little endian |
 | Rodeo code | read: `web/src/import/threeds.ts` (`parse3ds(bytes, files?)`, `parse3dsZip`; `files` are the file's pictures by base name; a zip of the .3ds with its pictures in any folder), with `web/src/import/tga.ts` (`readTga`, `pngOf`, `tgaPng`: a TGA picture decoded to a PNG). `mesh.ts` takes both names from `threeds.ts`. Dispatched from `web/src/app/meshImport.ts` and `web/src/convert/read.ts`. Write: `web/src/export/threeds.ts` (`export3ds`) |
-| Checks | `web/src/import/threeds.check.ts`: 48 checks on hand-built files. The reader's pictures, master scale, mesh matrix, cameras, percent floats, texture scale and offset, TGA (origins, RLE, 32 and 24 bit, a bad TGA, a cut-short one), the PNG it writes (read back by `decodePng`), and the writer's output read back by the reader (faces, colours, opacity, a 75 000-vertex split). `THREEDS_SAMPLES=<folder>` walks the public files: 16 of 16 read. `tga.ts` was also compared against Pillow on 6 written TGAs (24 and 32 bit, RLE, both origins) and the 2 public TGAs (8-bit colour-mapped and grey): identical pixels |
+| Checks | `web/src/import/threeds.check.ts`: 56 checks on hand-built files. The reader's pictures, master scale, mesh matrix, cameras, percent floats, texture scale and offset, TGA (origins, RLE, 32 and 24 bit, a bad TGA, a cut-short one), the PNG it writes (read back by `decodePng`), and the writer's output read back by the reader (faces, colours, opacity, a 75 000-vertex split). `THREEDS_SAMPLES=<folder>` walks the public files: 16 of 16 read. `tga.ts` was also compared against Pillow on 6 written TGAs (24 and 32 bit, RLE, both origins) and the 2 public TGAs (8-bit colour-mapped and grey): identical pixels |
 | References | [lib3ds](https://github.com/dspinellis/lib3ds) (LGPL-2.1: the chunk tree, the camera's `2400 / lens` field of view, the texture map chunks); assimp `code/AssetLib/3DS` (`3DSLoader.cpp`, `3DSHelper.h`, BSD-3-Clause: master scale divided out, `0xA354`–`0xA35C` map chunks); three.js `examples/jsm/loaders/TDSLoader.js` (MIT: master scale multiplied in, map repeat and offset); the ImHex 3DS pattern and the 010 Editor template (in the survey; closed templates derived from one another); the Blender 3DS add-on (GPL, read for its chunk ids only in the survey) |
 | Test files | assimp's test models for 3DS (`nonbsd/pyramob.3DS` carries three lights), `rev3/` (test1, fels, RotatingCube), `textured/` (cube with diffuse and specular textures, cubes with alpha, the camera animations, with their pictures) and `nonbsd/` (Granate, cart_wheel, jeep1, mar_rifle, mp5_sil, pyramob); three.js's `threejs/` (portalgun, and the crate TGAs `crate_color8.tga` and `crate_grey8.tga`); all listed in `version-samples/SOURCES.tsv`; files written by `export3ds`. Blender's 3DS test files are Git LFS pointers here, not usable |
-| Last swept | 2026-12-06 against `793d4086` |
+| Last swept | 2026-12-08 against `b150c6a6` |
 
 ## Versions
 
@@ -93,6 +93,8 @@ Code: `web/src/export/threeds.ts` (`export3ds`, `Chunk`, `parts`); its output is
 - [ ] 🟡 **Local axes `0x4160` (identity axes and origin)** — all — writes — written as identity for every mesh; not read back
 - [ ] ⬜ **Texture maps, mapping coordinates, smoothing groups, lights, cameras, keyframer** — all — writes — none written
 - [ ] ⬜ **Non-ASCII names** — all — writes — any name character over 127 is written as `?`; object names are numbered anyway
+
+- [x] ✅ **material name of each part (`MeshPart.material`)** — all — Rodeo: reads — a part carries the name of the material its faces name, when the file declares that material (a material chunk with that name); faces with no material group, or naming an undeclared one, carry none. This is the name Sweet Home 3D matches a material child against (`Max3DSLoader` names the appearance by the material chunk's name). Checked: `threeds.check.ts` (the box's parts carry Brick and Red; faces with no group, and a face naming an undeclared material, carry none). On the 16 public `.3ds` files: the parts' other fields are unchanged, and 41 of 48 parts carry a name (the rest are in files with no material chunk).
 
 ## Open questions
 

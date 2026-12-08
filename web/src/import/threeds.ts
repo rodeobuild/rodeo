@@ -362,7 +362,10 @@ export function parse3ds(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Arr
         const key = `${matName}\u0001${texture}`;
         let part = byKey.get(key);
         if (!part) {
-          part = { name, faces: [] };
+          // the material's name as the file gives it, for a face that names a material the file declares (a face with none
+          // is in no material, and so has no name to match)
+          const named = matName !== "" && materials.has(matName);
+          part = { name, faces: [], ...(named ? { material: matName } : {}) };
           if (texture >= 0) {
             part.texture = texture;
             part.uvs = [];

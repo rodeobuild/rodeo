@@ -147,6 +147,18 @@ const withPics = parse3ds(file(SCALE, EDITOR_OF(RED, BRICK, BOX, LAMP, CAM)), pi
   check(!withPics.warnings?.some((w) => w.includes("brick")), "texture: a found picture is not reported");
 }
 
+// ---- the material each part uses, by the name its material chunk gives: a face of a declared material carries it, a face
+// with no material group, or one naming a material the file does not declare, carries none ---------------------------
+{
+  const plainBox = chunk(0x4000, str("Plain"), chunk(0x4100, BOX_VERTS, chunk(0x4120, u16(2), u16(0, 1, 2, 7), u16(1, 3, 2, 7))));
+  const undeclared = chunk(0x4000, str("Gone"), chunk(0x4100, BOX_VERTS, chunk(0x4120, u16(1), u16(0, 1, 2, 7), chunk(0x4130, str("Gone"), u16(1, 0)))));
+  const mats = parse3ds(file(EDITOR_OF(RED, BRICK, BOX, plainBox, undeclared)), pics);
+  const materialsOf = (name: string): string[] => mats.parts.filter((p) => p.name === name).map((p) => p.material ?? "none").sort();
+  check(JSON.stringify(materialsOf("Box")) === JSON.stringify(["Brick", "Red"]), `materials: the box's parts carry their material chunk names (got ${JSON.stringify(materialsOf("Box"))})`);
+  check(JSON.stringify(materialsOf("Plain")) === JSON.stringify(["none"]), "materials: faces with no material group carry none");
+  check(JSON.stringify(materialsOf("Gone")) === JSON.stringify(["none"]), "materials: faces naming a material the file does not declare carry none");
+}
+
 // ---- master scale and mesh matrix ------------------------------------------------------------------
 
 {

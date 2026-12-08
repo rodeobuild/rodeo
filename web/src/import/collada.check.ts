@@ -716,6 +716,29 @@ const utf16 = new Uint8Array([0xff, 0xfe, ...Buffer.from(TEXTURED("data:image/pn
 check(decodeCollada(utf16).startsWith("<COLLADA") && parseCollada(decodeCollada(utf16)).parts.length === 1, "UTF-16 with a byte order mark is read as its text");
 check(decodeCollada(enc("\uFEFF<COLLADA/>")) === "<COLLADA/>", "a UTF-8 byte order mark is dropped");
 
+// ---- the material each part uses: its material's `name` attribute (what Sweet Home 3D matches a material child against),
+// unset for a material with no name, a symbol bound to nothing, and a material element that is not there ----------
+{
+  const named = parseCollada(
+    daeDoc({
+      body: `<library_effects>${lambertFx("fr", "<color>1 0 0 1</color>")}${lambertFx("fg", "<color>0.5 0.5 0.5 1</color>")}${lambertFx("fn", "<color>0 1 0 1</color>")}</library_effects>
+<library_materials><material id="mRed" name="red"><instance_effect url="#fr"/></material><material id="mGrey" name="grey"><instance_effect url="#fg"/></material><material id="mNone"><instance_effect url="#fn"/></material></library_materials>
+<library_geometries>${quadGeometry("GQ", "red")}${quadGeometry("GR", "grey")}${quadGeometry("GN", "none")}${quadGeometry("GL", "nope")}</library_geometries>`,
+      scene:
+        instanceOf("Red", "GQ", "red", "mRed") +
+        instanceOf("Grey", "GR", "grey", "mGrey") +
+        instanceOf("Unnamed", "GN", "none", "mNone") +
+        instanceOf("Loose", "GL", "other", "mRed"),
+    }),
+  );
+  const materialOf = (name: string): string | undefined => named.parts.find((p) => p.name === name)?.material;
+  check(materialOf("Red") === "red" && materialOf("Grey") === "grey", "materials: a part carries its bound material's name attribute (red, grey)");
+  check(materialOf("Unnamed") === undefined && named.parts.some((p) => p.name === "Unnamed"), "materials: a material with no name attribute leaves its part with none");
+  check(materialOf("Loose") === undefined && named.parts.some((p) => p.name === "Loose"), "materials: a part whose symbol is bound to nothing has none");
+  // the id is not the name: a child could only match the name, so a part of material id 'mRed' is still 'red'
+  check(named.parts.filter((p) => p.name === "Red").every((p) => p.material === "red" && p.color !== undefined), "materials: the name is the attribute, not the id, and the colour is unchanged");
+}
+
 // ---- real public files: DAE_SAMPLES names a folder, every .dae, .kmz and .zae in it is read -----------
 
 const samples = process.env.DAE_SAMPLES;

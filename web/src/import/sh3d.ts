@@ -50,6 +50,11 @@ interface Model {
   path: string;
   /** an OBJ's material names (newmtl in its libraries): what a material child is matched against; undefined for other formats */
   declared?: Set<string>;
+  /**
+   * a Collada or 3DS model's material names, one per part as the file gives them (the parts' `material`): what a material
+   * child is matched against for these models, as Sweet Home 3D matches it (DAELoader names an appearance by its material's name)
+   */
+  partMaterials?: Set<string>;
   /** for a model read again by material (splitModel): where its textures start in the home's extra textures */
   extraBase?: number;
   /** for a model read again by material: each part's name to the material it uses */
@@ -1049,7 +1054,9 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
           const base = textures.length;
           for (const t of file.textures ?? []) textures.push(t);
           const objName = path.split("/").pop()?.replace(/\.obj$/i, "");
-          result = { file, textureBase: base, path, declared: kind === "obj" ? declaredMaterials(objText(bytes), siblings, objName) : undefined };
+          // a Collada or 3DS model names its materials on its parts (the parts' `material`); an OBJ's are declared in its libraries
+          const partMaterials = kind === "obj" ? undefined : new Set(file.parts.flatMap((p) => (p.material !== undefined ? [p.material] : [])));
+          result = { file, textureBase: base, path, declared: kind === "obj" ? declaredMaterials(objText(bytes), siblings, objName) : undefined, partMaterials };
         } else result = "unknown model format";
       } catch {
         result = "model that would not read";
@@ -1129,15 +1136,16 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     // the children count only without one; each child names one of the model's materials (a name it does not declare counts)
     const pieceColour = colourOf(el.attrs.color);
     const children = pieceColour ? [] : childrenNamed(el, "material").map(materialChildOf).filter((c): c is MaterialChild => c !== undefined);
-    const declared = m.declared ?? new Set<string>();
+    // an OBJ's declared names, or a Collada or 3DS model's part materials (the names its parts carry)
+    const declared = m.declared ?? m.partMaterials ?? new Set<string>();
     const byName = new Map<string, MaterialChild>();
     for (const c of children) {
       if (!declared.has(c.name)) skip("material child naming no material of the model");
       else if (!byName.has(c.name)) byName.set(c.name, c);
       if (c.shininess !== undefined) skip("material shininess (not drawn)");
     }
-    // with a child for one of the model's materials, the model is read again with a group for each group and material, so
-    // each part is known by its material; the parts and faces are the plain read's
+    // an OBJ with a child for one of the model's materials is read again with a group for each group and material, so each
+    // part is known by its material; the parts and faces are the plain read's. A Collada or 3DS model's parts already are
     const split = byName.size ? splitModel(m) : undefined;
     const use = split ?? m;
     const rot = (el.attrs.modelRotation ?? "").trim().split(/\s+/).map(Number);
@@ -1242,9 +1250,11 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         else texture = p.texture + m.textureBase;
       }
       let uvs = texture !== undefined || extraTexture !== undefined ? p.uvs : undefined;
-      // the material child of this part's name (only when the model is read by material): a colour replaces the part's
-      // colour and texture; a texture replaces its texture, and a shininess alone changes nothing drawn (HomePieceOfFurniture3D)
-      const used = split?.materialOf?.get(p.name);
+      // the material this part uses: an OBJ read by material gives it (materialOf); a Collada or 3DS part carries its own
+      // (no second read, as the parts are the model's own). A material child of that name colours or textures the part:
+      // a colour replaces the part's colour and texture; a texture replaces its texture, and a shininess alone changes
+      // nothing drawn (HomePieceOfFurniture3D)
+      const used = split ? split.materialOf?.get(p.name) : m.partMaterials !== undefined ? p.material : undefined;
       const child = used !== undefined ? byName.get(used) : undefined;
       if (child?.color) {
         color = child.color;

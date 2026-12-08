@@ -296,6 +296,88 @@ const coloursOf = (parts: readonly MeshPart[]): string[] =>
   check(Math.max(...us) > 1.99 && Math.max(...us) < 2.01 && Math.max(...vs) > 4.99 && Math.max(...vs) < 5.01, `generated coordinates run u 0 to 2 and v 0 to 5 (got ${Math.max(...us)}, ${Math.max(...vs)})`);
 }
 
+// ---- material children of Collada and 3DS models: each part carries its material's name (Collada: the material's `name`
+// attribute, as Sweet Home 3D's DAELoader names an appearance; 3DS: the material chunk's name), and a child names a part's
+// material by that name. The model is a box of two materials, red (the bottom) and grey (the rest), in both formats ----
+{
+  const BOX8 = "0 0 0 2 0 0 2 1 0 0 1 0 0 0 4 2 0 4 2 1 4 0 1 4";
+  const daeTwoMaterials = `<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><unit meter="1" name="meter"/><up_axis>Y_UP</up_axis></asset>
+<library_effects>
+<effect id="fr"><profile_COMMON><technique sid="COMMON"><lambert><diffuse><color>1 0 0 1</color></diffuse></lambert></technique></profile_COMMON></effect>
+<effect id="fg"><profile_COMMON><technique sid="COMMON"><lambert><diffuse><color>0.5 0.5 0.5 1</color></diffuse></lambert></technique></profile_COMMON></effect>
+</library_effects>
+<library_materials><material id="mRed" name="red"><instance_effect url="#fr"/></material><material id="mGrey" name="grey"><instance_effect url="#fg"/></material></library_materials>
+<library_geometries><geometry id="g"><mesh>
+<source id="pos"><float_array id="pa" count="24">${BOX8}</float_array><technique_common><accessor count="8" source="#pa" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="vs"><input semantic="POSITION" source="#pos"/></vertices>
+<triangles count="2" material="red"><input semantic="VERTEX" source="#vs" offset="0"/><p>0 1 2 0 2 3</p></triangles>
+<triangles count="10" material="grey"><input semantic="VERTEX" source="#vs" offset="0"/><p>4 5 6 4 6 7 0 1 5 0 5 4 1 2 6 1 6 5 2 3 7 2 7 6 3 0 4 3 4 7</p></triangles>
+</mesh></geometry></library_geometries>
+<library_visual_scenes><visual_scene id="vs1"><node name="Two"><instance_geometry url="#g"><bind_material><technique_common><instance_material symbol="red" target="#mRed"/><instance_material symbol="grey" target="#mGrey"/></technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#vs1"/></scene>
+</COLLADA>
+`;
+  // the same box as a 3DS file (its own chunks; the 3DS reader takes the vertices as the file has them)
+  const c3 = (id: number, ...parts: Uint8Array[]): Uint8Array => {
+    const body = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      body.set(p, at);
+      at += p.length;
+    }
+    const out = new Uint8Array(6 + body.length);
+    const dv = new DataView(out.buffer);
+    dv.setUint16(0, id, true);
+    dv.setUint32(2, 6 + body.length, true);
+    out.set(body, 6);
+    return out;
+  };
+  const s3 = (s: string): Uint8Array => new Uint8Array([...new TextEncoder().encode(s), 0]);
+  const u16 = (...v: number[]): Uint8Array => {
+    const out = new Uint8Array(2 * v.length);
+    v.forEach((x, i) => new DataView(out.buffer).setUint16(2 * i, x, true));
+    return out;
+  };
+  const f32 = (...v: number[]): Uint8Array => {
+    const out = new Uint8Array(4 * v.length);
+    v.forEach((x, i) => new DataView(out.buffer).setFloat32(4 * i, x, true));
+    return out;
+  };
+  const colourChunk = (r: number, g: number, b: number): Uint8Array => c3(0x0011, new Uint8Array([r, g, b]));
+  const mat3 = (name: string, r: number, g: number, b: number): Uint8Array => c3(0xafff, c3(0xa000, s3(name)), c3(0xa020, colourChunk(r, g, b)));
+  const tris: number[] = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7];
+  const faces: Uint8Array = c3(0x4120, u16(12), u16(...tris.flatMap((v, i) => (i % 3 === 2 ? [v, 0] : [v]))), c3(0x4130, s3("red"), u16(2, 0, 1)), c3(0x4130, s3("grey"), u16(10, ...Array.from({ length: 10 }, (_, i) => i + 2))));
+  const mesh3 = c3(0x4000, s3("Two"), c3(0x4100, c3(0x4110, u16(8), f32(...BOX8.split(" ").map(Number))), faces));
+  const threeDs = c3(0x4d4d, c3(0x0002, u16(3, 0)), c3(0x3d3d, mat3("red", 255, 0, 0), mat3("grey", 128, 128, 128), mesh3));
+  const piece = (name: string, model: string, children: string, attrs = ""): string =>
+    `<pieceOfFurniture name='${name}' model='${model}' x='0' y='0' width='200' depth='100' height='400'${attrs}>${children}</pieceOfFurniture>`;
+  const greyBlue = `<material name='grey' color='FF0000FF'/>`;
+  const dae = (body: string, extra: Record<string, Uint8Array | string> = {}) => readSh3d(zipOf({ "Home.xml": home(body), "m/two.dae": daeTwoMaterials, ...extra }), "dae.sh3d");
+  const ddd = (body: string) => readSh3d(zipOf({ "Home.xml": home(body), "m/two.3ds": threeDs }), "3ds.sh3d");
+
+  // Collada: the grey child recolours the grey parts blue; the red keeps its own colour; the parts carry their names
+  const col = dae(piece("Col", "m/two.dae", greyBlue) + piece("Plain", "m/two.dae", ""));
+  check(JSON.stringify(coloursOf(col.parts.filter((p) => p.name === "Col"))) === JSON.stringify(["0.00,0.00,1.00", "1.00,0.00,0.00"]), `a Collada material child recolours its material's parts by name (got ${JSON.stringify(coloursOf(col.parts.filter((p) => p.name === "Col")))})`);
+  check(JSON.stringify(coloursOf(col.parts.filter((p) => p.name === "Plain"))) === JSON.stringify(["0.50,0.50,0.50", "1.00,0.00,0.00"]), "the same Collada piece with no child keeps both colours");
+  check(near(areaOf(col.parts.filter((p) => p.name === "Col")), areaOf(col.parts.filter((p) => p.name === "Plain")), 1), "a Collada piece with a material child has the same faces as without");
+  // a child named for a material's id matches nothing (Sweet Home 3D matches the material's name), and is counted
+  const byId = dae(piece("ById", "m/two.dae", `<material name='mGrey' color='FF0000FF'/>`));
+  check(JSON.stringify(coloursOf(byId.parts.filter((p) => p.name === "ById"))) === JSON.stringify(["0.50,0.50,0.50", "1.00,0.00,0.00"]), "a Collada child named for a material's id changes nothing");
+  check(byId.skipped["material child naming no material of the model"] === 1, `and is counted (skipped ${JSON.stringify(byId.skipped)})`);
+  // the piece's own colour wins over the child, as for OBJ
+  const own = dae(piece("Own", "m/two.dae", greyBlue, " color='FFFF0000'"));
+  check(JSON.stringify(coloursOf(own.parts.filter((p) => p.name === "Own"))) === JSON.stringify(["1.00,0.00,0.00"]), "a Collada piece's colour wins over its material children");
+
+  // 3DS: the same, the grey material's chunk name is the child's name
+  const tds = ddd(piece("Tds", "m/two.3ds", greyBlue) + piece("TdsPlain", "m/two.3ds", ""));
+  check(JSON.stringify(coloursOf(tds.parts.filter((p) => p.name === "Tds"))) === JSON.stringify(["0.00,0.00,1.00", "1.00,0.00,0.00"]), `a 3DS material child recolours its material's parts by name (got ${JSON.stringify(coloursOf(tds.parts.filter((p) => p.name === "Tds")))})`);
+  check(near(areaOf(tds.parts.filter((p) => p.name === "Tds")), areaOf(tds.parts.filter((p) => p.name === "TdsPlain")), 1), "a 3DS piece with a material child has the same faces as without");
+  const tdsUndeclared = ddd(piece("TdsNo", "m/two.3ds", `<material name='green' color='FF00FF00'/>`));
+  check(tdsUndeclared.skipped["material child naming no material of the model"] === 1 && JSON.stringify(coloursOf(tdsUndeclared.parts.filter((p) => p.name === "TdsNo"))) === JSON.stringify(["0.50,0.50,0.50", "1.00,0.00,0.00"]), "a 3DS child of a name the file does not declare changes nothing and is counted");
+}
+
 // ---- stair cut-outs: a staircase on level 0 reaching level 1 takes its footprint out of the level 1 floor (and out of the
 // level 0 ceiling below its top); a stair that stops short takes nothing ----
 {

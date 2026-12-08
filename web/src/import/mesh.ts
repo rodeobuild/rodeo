@@ -58,6 +58,11 @@ export interface MeshPart {
   extras?: unknown;
   /** the id of the file's object it is (a Rhino object's), for a writer that writes the file back over itself */
   source?: string;
+  /**
+   * the name of the material its faces use, as the file names it (a Collada material's `name` attribute, a 3DS material's
+   * name), which a Sweet Home 3D piece's material child is matched against; unset when its faces use none or it is not one
+   */
+  material?: string;
 }
 
 /** An image textured parts show. */

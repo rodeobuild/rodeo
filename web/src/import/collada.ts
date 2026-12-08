@@ -1149,6 +1149,9 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
     const only = bound.size === 1 ? [...bound.values()][0] : undefined;
     for (const local of mine) {
       const target = bound.get(local.symbol) ?? (local.symbol === "" ? only : undefined);
+      // the material's name as the file gives it (its `name` attribute, which Sweet Home 3D matches a material child against);
+      // the part key holds the symbol, so every part of one symbol uses one material
+      const material = target !== undefined ? materials.get(target)?.attrs.name : undefined;
       const color = target !== undefined ? colourOf(target) : undefined;
       const opacity = target !== undefined ? opacityOfMaterial(target) : undefined;
       const tex = target !== undefined ? textureOf(target) : undefined;
@@ -1170,6 +1173,7 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
             ...(group !== undefined ? { group } : {}),
             ...(texIndex >= 0 ? { texture: texIndex, uvs: [] } : tint ? { color: tint } : {}),
             ...(see !== undefined && see < 1 ? { opacity: see } : {}),
+            ...(material !== undefined ? { material } : {}),
           };
           byKey.set(key, part);
           parts.push(part);
