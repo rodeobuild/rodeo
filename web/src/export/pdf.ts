@@ -270,16 +270,22 @@ export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
   const version = opts.version ?? PDF_DEFAULT;
   if (!PDF_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PDF ${version} (it writes ${PDF_VERSIONS.join(", ")})`);
   const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
-  const ctx = newCtx(doc, true, true, hasOptionalContent(version));
   const explicit = opts.layerIds !== undefined;
   const includeHidden = opts.includeHiddenClasses === true;
-  const pages: Page[] = [];
-  for (const layer of pickLayers(doc.layers(), opts.layerIds)) {
-    const { items, box } = collect(doc, layer, classes, includeHidden);
-    if (items.length === 0 && !explicit) continue;
-    pages.push(layerPage(layer, items, box, ctx, opts.pageSize));
-  }
-  for (const view of opts.views ?? []) pages.push(viewPage(doc, view, classes, includeHidden, ctx, opts.pageSize));
+  const draw = (han: "JP" | "CN"): { ctx: Ctx; pages: Page[] } => {
+    const ctx = newCtx(doc, true, true, hasOptionalContent(version), han);
+    const pages: Page[] = [];
+    for (const layer of pickLayers(doc.layers(), opts.layerIds)) {
+      const { items, box } = collect(doc, layer, classes, includeHidden);
+      if (items.length === 0 && !explicit) continue;
+      pages.push(layerPage(layer, items, box, ctx, opts.pageSize));
+    }
+    for (const view of opts.views ?? []) pages.push(viewPage(doc, view, classes, includeHidden, ctx, opts.pageSize));
+    return { ctx, pages };
+  };
+  // a drawing whose text reads as Chinese is drawn again with its Han lines all in CN (PdfText.wantsCn)
+  let { ctx, pages } = draw("JP");
+  if (ctx.text.wantsCn) ({ ctx, pages } = draw("CN"));
   if (pages.length === 0) pages.push(blankPage(opts.pageSize));
   const scaled = hasUserUnit(version) ? 0 : pages.filter((p) => Math.max(p.width, p.height) > MAX_PAGE_PT).length;
   if (scaled > 0) {
@@ -321,7 +327,7 @@ function groupName(layer: LayerInfo): string {
   return layer.name || layer.title || "Layer";
 }
 
-function newCtx(doc: VwxDocument, shadows: boolean, shadingsOk: boolean, optionalContent: boolean): Ctx {
+function newCtx(doc: VwxDocument, shadows: boolean, shadingsOk: boolean, optionalContent: boolean, han: "JP" | "CN" = "JP"): Ctx {
   return {
     doc,
     lineTypes: new Map(doc.lineTypes().map((t): [number, LineType] => [t.style, t])),
@@ -339,7 +345,7 @@ function newCtx(doc: VwxDocument, shadows: boolean, shadingsOk: boolean, optiona
     pageImages: new Set(),
     picturesLeftOut: new Map(),
     shadows,
-    text: new PdfText(),
+    text: new PdfText(han),
     groups: new Map(doc.layers().map((l, order): [string, OcGroup] => [l.id, { id: l.id, key: `L${order + 1}`, name: groupName(l), order }])),
     optionalContent,
     pageGroups: new Set(),
@@ -384,8 +390,12 @@ export function layersPage(doc: VwxDocument, layerIds: readonly string[], scale:
   }
   const box = unionBounds(boxes);
   if (!box) return null;
-  const ctx = newCtx(doc, false, false, false);
-  const page = viewPage(doc, { layers: drawn, classes: new Map(), box, scale }, classes, false, ctx);
+  let ctx = newCtx(doc, false, false, false);
+  let page = viewPage(doc, { layers: drawn, classes: new Map(), box, scale }, classes, false, ctx);
+  if (ctx.text.wantsCn) {
+    ctx = newCtx(doc, false, false, false, "CN");
+    page = viewPage(doc, { layers: drawn, classes: new Map(), box, scale }, classes, false, ctx);
+  }
   return {
     width: page.width,
     height: page.height,

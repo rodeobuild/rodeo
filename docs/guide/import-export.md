@@ -13,7 +13,7 @@ PDF export is vector, one page per layer at its scale, or fitted to A4–A0, Let
 **Version** picks the PDF version: 1.4, 1.5, 1.6 (as before) or 1.7. PDF 1.4 and 1.5 can't hold a page larger than 200 inches, so such a page is scaled to fit and a message says so.
 
 - Images and viewport renders go in as images, each written once: JPEG as it is and PNG with its transparency.
-- Text is set in Helvetica, bold or oblique as it is, and narrow fonts are set narrow. Accented letters of any European language, Greek and Cyrillic come out as written, and Japanese, Korean and Chinese text is set in the PDF viewer's own font for that language (it isn't embedded). Characters no font covers, such as arrows, emoji or Arabic, print as `?`, and the export says how many.
+- Text is set in Helvetica, bold or oblique as it is, and narrow fonts are set narrow. Accented letters of any European language, Greek and Cyrillic come out as written, and Japanese, Korean and Chinese text is set in the PDF viewer's own font for that language (it isn't embedded): a drawing labelled in simplified Chinese is set in a Chinese font throughout, and Han characters alone otherwise read as Japanese. Arrows and maths signs are set in the Symbol font. Characters no font covers, such as emoji or Arabic, print as `?`, and the export says how many.
 
 ### Print and Page Setup…
 

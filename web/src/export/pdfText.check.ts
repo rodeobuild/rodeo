@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openVwx } from "../core/index.ts";
 import { blankDrawing } from "../core/blank.ts";
-import { exportPdf } from "./pdf.ts";
+import { exportPdf, layersPage } from "./pdf.ts";
 import { PdfText, infoString, winAnsiExtraNames, glyphWidth, FALLBACK_WIDTH, cyrillicName } from "./pdfText.ts";
 import { openPdf } from "../import/pdf.ts";
 
@@ -35,12 +35,17 @@ const LINES = [
   "Traditional: 繁體中文 注音 ㄅㄆㄇ",
 ];
 
+/** Chinese room-plan labels (Simplified): 客厅 and 卫生间 hold characters only GB1 maps, the others are in Japan1 too. */
+const ROOM_CN = ["客厅", "卧室", "卫生间", "厨房", "阳台", "楼梯", "门", "窗"];
+/** The same kind of labels written with kanji Japan1 holds: all stay JP. */
+const ROOM_JP = ["寝室", "玄関", "浴室", "洗面所", "押入", "廊下", "書斎", "倉庫"];
+
 /** The drawing the file check writes: one text per line, from the top. */
-function linesDrawing() {
+function linesDrawing(lines: readonly string[] = LINES) {
   const s = openVwx(blankDrawing("mm"), "text.vwx");
   const plan = s.doc.layers()[0].id;
   s.renameLayer(plan, "Plan");
-  LINES.forEach((line, i) => s.addObject(plan, { kind: "text", at: { x: 0, y: -600 * (i + 1) }, text: line, height: 250 }));
+  lines.forEach((line, i) => s.addObject(plan, { kind: "text", at: { x: 0, y: -600 * (i + 1) }, text: line, height: 250 }));
   return s.doc;
 }
 
@@ -120,6 +125,60 @@ const one = (line: string, face: "F1" | "F2" | "F3" | "F4" = "F1") => t.pieces(l
   const cmap = f.objects[(f.roots.get("X1") ?? 0) + 1];
   check(typeof cmap === "object" && "data" in cmap && cmap.data.includes("beginbfchar"), "a ToUnicode stream follows each simple dictionary");
 }
+// ---- simplified Chinese: a line with no kana, hangul or bopomofo, by the UniGB-only table -----------
+
+{
+  const c = new PdfText();
+  const fonts = (line: string, face: "F1" | "F2" = "F1") => c.pieces(line, face).map((x) => x.font).join(" ");
+  check(fonts("客厅") === "CN", "a simplified line with 厅 (only GB1 maps it) is set in CN");
+  check(fonts("这们说") === "CN" && fonts("这") === "CN", "a line of simplified characters only GB1 maps (这, 们, 说) is set in CN");
+  check(fonts("寝室玄関浴室") === "JP", "a kanji-only Japanese line (寝室 玄関 浴室, all in Japan1) stays JP");
+  check(fonts("卧室厨房阳台") === "JP", "卧, 厨, 阳 and 台 are in Japan1 too, so a line of them stays JP");
+  check(fonts("门") === "JP" && fonts("楼") === "JP", "门 and 楼 are in UniJIS-UTF16-H (CIDs 14061 and 4054), so they stay JP");
+  check(fonts("かな这") === "JP","a line with kana and a simplified character takes the kana's JP, the character too");
+  check(fonts("한这") === "KR", "a simplified character in a hangul line takes KR, the line's collection");
+  check(fonts("한。北") === "KR JP", "a weak punctuation mark in a hangul line stays JP and 北 takes it, as before");
+  check(fonts("Room 客厅") === "F1 CN", "a mixed Latin and Chinese line: the Latin in the base face, 客厅 in CN");
+  const cnSym = c.pieces("客厅※①", "F1");
+  check(cnSym.length === 1 && cnSym[0].font === "CN" && cnSym[0].em === 4, "CJK symbols in a CN line (※ and ①) are set in CN, a full em each");
+  check(fonts("客厅⇒") === "CN JP", "a CN line's arrow that UniGB-UTF16-H does not map (⇒, U+21D2) keeps JP, as before");
+  check(fonts("客厅廊") === "CN JP", "a compatibility ideograph UniGB-UTF16-H does not map (U+F928, in Japan1) keeps JP in a CN line");
+  check(fonts("这是门。") === "CN","ideographic punctuation in a Han-only line with a CN character takes CN");
+  check(fonts("日本。") === "JP", "ideographic punctuation in a Japanese Han-only line stays JP");
+  check(fonts("かな。") === "JP", "ideographic punctuation in a kana line stays JP");
+  check(c.pieces("客", "F1")[0].em === 1, "a CN ideograph is a full em wide");
+  check(c.pieces("门", "F1")[0].bytes === "(\\225\\350)", "门 in a JP line is written as its UTF-16 code 95E8 (bytes 0x95 0xE8)");
+  const f = c.finish();
+  check(f.roots.has("CN") && f.roots.has("JP"), "finish names the CN and the JP collections once both are set");
+  const cnRoot = f.roots.get("CN") ?? 0;
+  const cn = f.objects[cnRoot];
+  check(typeof cn === "string" && cn.includes("/BaseFont /STSong-Light-UniGB-UTF16-H") && cn.includes("/Encoding /UniGB-UTF16-H") && cn.includes("/DescendantFonts ["), "the CN font is Type0 over UniGB-UTF16-H");
+  const cid = f.objects[cnRoot + 1];
+  check(typeof cid === "string" && cid.includes("/Ordering (GB1)") && cid.includes("/Supplement 6") && cid.includes("/DW 1000") && cid.includes("/W []"), "the CID font is GB1 supplement 6, every character 1000 wide");
+  const tu = f.objects[cnRoot + 3];
+  check(typeof tu === "object" && "data" in tu && tu.data.includes("<5385> <5385>"), "the CN ToUnicode maps 厅 (U+5385) back to itself");
+}
+// ---- a drawing whose text reads as Chinese: every Han-only line in CN ----------------------------------
+
+{
+  const seen = (lines: string[]) => {
+    const t = new PdfText();
+    for (const line of lines) t.pieces(line, "F1");
+    return t.wantsCn;
+  };
+  check(seen(["客厅", "卧室"]), "a line only GB1 maps and a Han line left JP, with no kana: the drawing wants CN");
+  check(!seen(["客厅", "卫生间"]), "every Han line already CN: nothing to set again");
+  check(!seen(["寝室", "玄関"]), "Han lines Japan1 holds and none only GB1 maps: JP as before");
+  check(!seen(["客厅", "卧室", "トイレ"]), "a kana line anywhere keeps each Han line's own choice");
+  check(!seen(["客厅", "卧室", "한"]), "so does a hangul line");
+  const cn = new PdfText("CN");
+  const fonts = (line: string) => cn.pieces(line, "F1").map((x) => x.font).join(" ");
+  check(fonts("卧室厨房阳台") === "CN" && fonts("门") === "CN", "set in CN, Han lines Japan1 also holds go to CN");
+  check(fonts("客厅⇒") === "CN JP" && fonts("\uF928") === "JP", "a character UniGB-UTF16-H does not map (⇒, U+F928) keeps JP");
+  check(fonts("かな这") === "JP" && fonts("한这") === "KR", "lines with kana or hangul take their own collection");
+  check(fonts("。") === "CN", "a line of CJK punctuation alone goes to CN too");
+  check(!cn.wantsCn, "a PdfText set in CN never asks to be set again");
+}
 {
   check(infoString("Rodeo") === "(Rodeo)", "a Latin-1 title is a literal string");
   check(infoString("Ā") === "<FEFF0100>", "a title beyond Latin-1 is UTF-16BE behind its byte-order mark");
@@ -143,6 +202,25 @@ check(read.includes("•"), "Rodeo's reader gives back WinAnsi's bullet (0x95), 
 const latin = read.includes("ā");
 check(latin, "Rodeo's reader gives back ā from the extra font (ToUnicode)");
 
+// a Chinese room plan and a Japanese one: each file names only its own collection, and Rodeo's reader gives the labels back
+const cnBytes = exportPdf(linesDrawing(ROOM_CN), {});
+const jpBytes = exportPdf(linesDrawing(ROOM_JP), {});
+const cnText = Buffer.from(cnBytes).toString("latin1");
+const jpText = Buffer.from(jpBytes).toString("latin1");
+// the Chinese plan has 客厅 and 卫生间 (GB1 only) and also 卧室 and 门 (Japan1 holds them): the drawing reads as
+// Chinese, so every label is set in CN
+check(cnText.includes("/UniGB-UTF16-H") && !cnText.includes("/UniJIS-UTF16-H"), "the Chinese room plan's file names UniGB-UTF16-H for all its labels and no Japan1 CMap");
+check(jpText.includes("/UniJIS-UTF16-H") && !jpText.includes("/UniGB-UTF16-H"), "the Japanese room plan's file names UniJIS-UTF16-H and no GB1 CMap");
+const mixedText = Buffer.from(exportPdf(linesDrawing([...ROOM_CN, "トイレ"]), {})).toString("latin1");
+check(mixedText.includes("/UniGB-UTF16-H") && mixedText.includes("/UniJIS-UTF16-H"), "with a kana label in the drawing, each Han line keeps its own choice (客厅 CN, 卧室 JP)");
+const cnDoc = linesDrawing(ROOM_CN);
+const eps = layersPage(cnDoc, cnDoc.layers().map((l) => l.id), 1);
+check(eps !== null && eps.fonts?.get("CN")?.kind === "cid" && !eps.fonts.has("JP"), "the page for the EPS writer sets the Chinese plan in CN too");
+const cnRead = (await (await openPdf(cnBytes)).page(0)).texts.map((x) => x.text).join("");
+for (const label of ROOM_CN) check(cnRead.includes(label), `Rodeo's reader gives back the Chinese room label "${label}"`);
+const jpRead = (await (await openPdf(jpBytes)).page(0)).texts.map((x) => x.text).join("");
+for (const label of ROOM_JP) check(jpRead.includes(label), `Rodeo's reader gives back the Japanese room label "${label}"`);
+
 if (process.env.POPPLER === "1") {
   const dir = mkdtempSync(join(tmpdir(), "rodeo-pdftext-"));
   const pdf = join(dir, "text.pdf");
@@ -150,6 +228,12 @@ if (process.env.POPPLER === "1") {
   const out = execFileSync("pdftotext", ["-raw", pdf, "-"], { encoding: "utf8" });
   const norm = (s: string) => s.replace(/\s+/g, "");
   for (const line of LINES) check(norm(out).includes(norm(line)), `poppler's pdftotext gives back the whole line "${line.slice(0, 24)}"`);
+  for (const [name, buf, labels] of [["cn", cnBytes, ROOM_CN], ["jp", jpBytes, ROOM_JP]] as const) {
+    const p = join(dir, `${name}-room.pdf`);
+    writeFileSync(p, buf);
+    const txt = execFileSync("pdftotext", ["-raw", p, "-"], { encoding: "utf8" });
+    for (const label of labels) check(norm(txt).includes(label), `poppler's pdftotext gives back the ${name} room label "${label}"`);
+  }
 } else {
   console.log("skip poppler's pdftotext (set POPPLER=1 to read the file with it)");
 }

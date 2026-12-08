@@ -3,20 +3,21 @@
 // cp1252's own characters at 0x80 to 0x9F (euro, dashes, curly quotes, bullet, ellipsis, trademark).
 // Latin Extended, Greek and Cyrillic go in extra simple fonts: Helvetica with an /Encoding whose
 // /Differences name each glyph by its Adobe Glyph List name (uniXXXX where the list has none), up to 224
-// characters per font, as many fonts per face as the text needs. Japanese, Chinese (Traditional) and
-// Korean go in Type0 fonts over non-embedded CID fonts, with the predefined UTF-16 CMaps. Each extra
+// characters per font, as many fonts per face as the text needs. Japanese, Chinese (Simplified and
+// Traditional) and Korean go in Type0 fonts over non-embedded CID fonts, with the predefined UTF-16 CMaps. Each extra
 // font has a ToUnicode CMap so copy and search give the text back. Anything else is written as "?" and
 // counted, so the caller can say how many characters were not drawn as they are.
 
 import { GLYPH_NAMES, HELVETICA_BOLD_WIDTH_PAIRS, HELVETICA_WIDTH_PAIRS, WIN_ANSI_EXTRA } from "./pdfTextData.ts";
+import { GB1_NOT_JAPAN1, GB1_UNMAPPED } from "./pdfTextGb.ts";
 
 /** A base face pdf.ts writes: F1 Helvetica, F2 Helvetica-Bold, F3 Helvetica-Oblique, F4 Helvetica-BoldOblique. */
 export type Face = "F1" | "F2" | "F3" | "F4";
 
 /**
  * A predefined CJK collection: JP Adobe-Japan1 (kana, Han, Japanese punctuation, full and half width forms),
- * KR Adobe-Korea1 (hangul), TW Adobe-CNS1 (bopomofo, Traditional). CN, Adobe-GB1 (Simplified), is defined
- * here but never chosen by the characters: Han alone reads as Japanese (see collectionOf).
+ * KR Adobe-Korea1 (hangul), TW Adobe-CNS1 (bopomofo, Traditional), CN Adobe-GB1 (Simplified). A line with no
+ * kana, hangul or bopomofo takes CN when it holds a character only GB1 maps, else JP (see resolveHan).
  */
 export type Collection = "JP" | "KR" | "TW" | "CN";
 
@@ -51,7 +52,7 @@ const CJK: Readonly<Record<Collection, { base: string; cmap: string; ordering: s
   JP: { base: "KozMinPr6N-Regular", cmap: "UniJIS-UTF16-H", ordering: "Japan1", supplement: 7 },
   KR: { base: "HYSMyeongJo-Medium", cmap: "UniKS-UTF16-H", ordering: "Korea1", supplement: 1 },
   TW: { base: "MSung-Light", cmap: "UniCNS-UTF16-H", ordering: "CNS1", supplement: 7 },
-  CN: { base: "STSong-Light", cmap: "UniGB-UTF16-H", ordering: "GB1", supplement: 5 },
+  CN: { base: "STSong-Light", cmap: "UniGB-UTF16-H", ordering: "GB1", supplement: 6 },
 };
 
 /** Codes an extra simple font uses: 0x20 to 0xFF. */
@@ -90,11 +91,13 @@ function extraCapable(u: number): boolean {
 
 /**
  * The CJK collection a character is set in, or "han" for an ideograph (whose collection is taken from its
- * line), or null when it is not a CJK character. Kana and Japanese punctuation and forms: JP; hangul: KR;
- * bopomofo: TW.
+ * line), "weak" for ideographic and fullwidth punctuation (JP unless its line has a collection of its own, see
+ * resolveHan), or null when it is not a CJK character. Kana and the rest of the Japanese punctuation and forms: JP;
+ * hangul: KR; bopomofo: TW.
  */
-function collectionOf(u: number): Collection | "han" | null {
-  if ((u >= 0x3000 && u <= 0x30ff) || (u >= 0x31f0 && u <= 0x31ff) || (u >= 0xff01 && u <= 0xffee)) return "JP";
+function collectionOf(u: number): Collection | "han" | "weak" | null {
+  if ((u >= 0x3000 && u <= 0x303f) || (u >= 0xff01 && u <= 0xff60)) return "weak";
+  if ((u >= 0x3040 && u <= 0x30ff) || (u >= 0x31f0 && u <= 0x31ff) || (u >= 0xff61 && u <= 0xffee)) return "JP";
   if ((u >= 0x1100 && u <= 0x11ff) || (u >= 0x3130 && u <= 0x318f) || (u >= 0xa960 && u <= 0xa97f) || (u >= 0xac00 && u <= 0xd7ff)) return "KR";
   if ((u >= 0x3100 && u <= 0x312f) || (u >= 0x31a0 && u <= 0x31bf)) return "TW";
   if ((u >= 0x3400 && u <= 0x4dbf) || (u >= 0x4e00 && u <= 0x9fff) || (u >= 0xf900 && u <= 0xfaff)) return "han";
@@ -140,6 +143,30 @@ const CJK_SYMBOLS: ReadonlySet<number> = new Set<number>([
 
 function range(from: number, to: number): number[] {
   return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+}
+
+/** Whether a code point is in a table of inclusive [from, to, from, to, ...] ranges (a binary search; pdfTextGb.ts has the tables). */
+function inRanges(table: readonly number[], u: number): boolean {
+  let lo = 0;
+  let hi = table.length / 2 - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const from = table[mid * 2];
+    const to = table[mid * 2 + 1];
+    if (u < from) hi = mid - 1;
+    else if (u > to) lo = mid + 1;
+    else return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a line with no kana, hangul or bopomofo holds a character that only GB1 maps (UniGB-UTF16-H maps it and
+ * UniJIS-UTF16-H does not): its ideographs, CJK symbols and punctuation are then set in CN. Such a line's ordinary
+ * Han (or Japanese kanji) stays JP.
+ */
+function cjkOnlyGb1(units: readonly Unit[]): boolean {
+  return units.some((unit) => (unit.cjk === "han" || unit.cjk === "symbol" || unit.cjk === "weak") && inRanges(GB1_NOT_JAPAN1, unit.u));
 }
 
 /** A PDF literal string's byte: the character itself when printable ASCII, else its octal escape. */
@@ -193,10 +220,10 @@ interface Unit {
   inner: string;
   em: number;
   /**
-   * a CJK character's collection; "han" for an ideograph and "symbol" for one of CJK_SYMBOLS, until its line's
-   * context resolves it
+   * a CJK character's collection; "han" for an ideograph, "symbol" for one of CJK_SYMBOLS and "weak" for Japanese
+   * punctuation and fullwidth Latin, which name no collection of their own, until its line's context resolves it
    */
-  cjk?: Collection | "han" | "symbol";
+  cjk?: Collection | "han" | "symbol" | "weak";
   u: number;
 }
 
@@ -214,6 +241,25 @@ export class PdfText {
   private page = new Set<string>();
   /** characters written as "?" because no font Rodeo writes has them */
   unwritten = 0;
+  /** lines with a character only GB1 maps, lines of Han left JP, and whether any line had kana, hangul or bopomofo */
+  private gbLines = 0;
+  private jpHanLines = 0;
+  private named = false;
+
+  /**
+   * `han` is the collection of a line of Han with no kana, hangul or bopomofo: JP (as before), or CN for a drawing
+   * whose text wantsCn.
+   */
+  constructor(private readonly han: "JP" | "CN" = "JP") {}
+
+  /**
+   * Whether the drawing's text reads as Chinese: some line holds a character only GB1 maps, another Han line went
+   * to JP, and no line has kana, hangul or bopomofo. A writer then sets its text again with a PdfText("CN"), so every
+   * Han-only line takes one collection.
+   */
+  get wantsCn(): boolean {
+    return this.han === "JP" && this.gbLines > 0 && this.jpHanLines > 0 && !this.named;
+  }
 
   /** Starts a page: the fonts it sets text in are collected from here. */
   begin(): void {
@@ -297,19 +343,29 @@ export class PdfText {
   }
 
   /**
-   * Ideographs and CJK symbols take the collection of the nearest CJK character in their line that is neither
-   * (kana before or after, hangul, bopomofo), and Japanese when there is none: Han alone reads as Japanese.
+   * Ideographs and CJK symbols take the collection of the nearest CJK character in their line that names one
+   * (kana, hangul or bopomofo; Japanese punctuation is JP when it stands in such a line). A line with none of
+   * those is a Han-only stretch: it is CN when it holds a character only GB1 maps (cjkOnlyGb1) or the drawing is
+   * set in CN (wantsCn), else JP, so Han alone reads as Japanese as before. Its punctuation takes the same collection.
    */
   private resolveHan(units: Unit[]): void {
-    const named = (c: Unit["cjk"]): c is Collection => c !== undefined && c !== "han" && c !== "symbol";
+    // the collection a unit names: a weak mark names JP, as it always did
+    const nameOf = (c: Unit["cjk"]): Collection | null => (c === undefined || c === "han" || c === "symbol" ? null : c === "weak" ? "JP" : c);
     const pick = (i: number): Collection | null => {
-      for (let j = i - 1; j >= 0; j--) if (named(units[j].cjk)) return units[j].cjk as Collection;
-      for (let j = i + 1; j < units.length; j++) if (named(units[j].cjk)) return units[j].cjk as Collection;
+      for (let j = i - 1; j >= 0; j--) if (nameOf(units[j].cjk)) return nameOf(units[j].cjk);
+      for (let j = i + 1; j < units.length; j++) if (nameOf(units[j].cjk)) return nameOf(units[j].cjk);
       return null;
     };
+    const hasName = units.some((unit) => nameOf(unit.cjk) !== null && unit.cjk !== "weak");
+    const gbLine = !hasName && cjkOnlyGb1(units);
+    const cnLine = !hasName && (gbLine || this.han === "CN");
+    if (hasName) this.named = true;
+    else if (gbLine) this.gbLines++;
+    else if (units.some((unit) => unit.cjk === "han")) this.jpHanLines++;
     units.forEach((unit, i) => {
       if (unit.cjk === undefined) return;
-      const coll = named(unit.cjk) ? unit.cjk : (pick(i) ?? "JP");
+      // in a CN line a character UniGB-UTF16-H does not map (a few symbols, rare Han) keeps the JP collection it had
+      const coll = hasName ? (nameOf(unit.cjk) ?? pick(i) ?? "JP") : cnLine && !inRanges(GB1_UNMAPPED, unit.u) ? "CN" : "JP";
       unit.font = coll;
       if (!this.cjkChars.has(coll)) this.cjkChars.set(coll, new Set());
       this.cjkChars.get(coll)?.add(unit.u);
