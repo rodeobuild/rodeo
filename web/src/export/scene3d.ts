@@ -191,7 +191,7 @@ export function bakeSymbol(model: Model3D, symbol: number, matrix: readonly numb
 }
 
 /** a after b, both 12 numbers (the images of the axes, then where the origin goes): p -> a(b(p)). */
-function compose(a: readonly number[], b: readonly number[]): number[] {
+export function compose(a: readonly number[], b: readonly number[]): number[] {
   const m = new Array<number>(12);
   for (let r = 0; r < 4; r++) {
     const [x, y, z] = [b[3 * r], b[3 * r + 1], b[3 * r + 2]];
@@ -201,7 +201,7 @@ function compose(a: readonly number[], b: readonly number[]): number[] {
 }
 
 /** Triangles put through a placement, each one's last two corners swapped when it mirrors. */
-function placed(t: Float32Array, m: readonly number[]): Float32Array {
+export function placed(t: Float32Array, m: readonly number[]): Float32Array {
   const out = new Float32Array(t.length);
   const det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
   for (let i = 0; i + 8 < t.length; i += 9) {

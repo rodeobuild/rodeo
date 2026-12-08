@@ -17,7 +17,8 @@
 // INSERT is on in a file by layer (their layer is 0, which takes the INSERT's), and on their class's layer in a file
 // by class. A nested symbol is an INSERT inside its outer block. A placement that is skewed, and a symbol whose drawables
 // the block can't hold one for one, are written flat as before; a symbol on a sheet is an INSERT in its paper block from 2000
-// on (flat in R12); 3D stays as meshes.
+// on (flat in R12). A symbol's 3D parts are a block of their own (the definition's meshes, in its own frame, written once), and each
+// placement is a 3D INSERT of it on its "-3D" layer, where a placement that is skewed is written as meshes in place.
 //
 // From 2000 on, each sheet layer is a layout (dxfLayouts.ts gives its viewports): its objects are in a paper space of its
 // own (*Paper_Space for the first sheet, *Paper_Space0, *Paper_Space1 ... after), each entity owned by that block record and
@@ -29,7 +30,7 @@
 import { aciColor } from "../import/dxf.ts";
 import { textBaselines } from "../core/geometry.ts";
 import type { Attributes, BBox, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxDocument } from "../core/types.ts";
-import { type InsertAt, insertOf, preciseNum } from "./dxfBlocks.ts";
+import { type Insert3D, type InsertAt, insertOf, insertOf3d, preciseNum } from "./dxfBlocks.ts";
 import { arcPoint, findLayer, shapeBounds, unionBounds } from "./svg.ts";
 import { Handles, MARKERS, encodeChar, ellipseFrame, escapesText, fitText, modernName } from "./dxfModern.ts";
 import { type DxfGradient, type Loop, type PatternLineDxf, dxfGradientOf, fillLoops, patternLineOf, roundRectLoop, smoothSpline, solidFill } from "./dxfHatch.ts";
@@ -37,6 +38,7 @@ import { hatchFamilies } from "./hatchLines.ts";
 import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
 import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
 import { modelOf } from "./scene3d.ts";
+import { IDENTITY_PLACEMENT, type Leaf, leavesOf } from "./dxfSymbols3d.ts";
 import { joinParts } from "./parts.ts";
 import { type AnyDimensionLayout, type DimensionSource, type WrittenDimensionFacts, anyDimensionLayout, dimensionPairs } from "./dxfDimension.ts";
 import { type PaperViewport, paperViewportsOf } from "./dxfLayouts.ts";
@@ -543,20 +545,65 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     // a sheet's plan viewports go on its paper, after the objects
     if (sheet) addViewports(sheet, layer);
   }
-  // the 3D pieces of the objects: a MESH from 2010 and a polyface mesh before, each in its own colour, on the
-  // 3D layer beside the object's plan layer
-  const model = modelOf(doc, new Set(layers.map((l) => l.id)));
+  // the 3D pieces of the objects: a MESH from 2010 and a polyface mesh before, each in its own colour, on the 3D layer
+  // beside the object's plan layer. A symbol with 3D parts is a block of its own, the definition's 3D once (block3d), and
+  // each placement an INSERT of it on that 3D layer, as a 2D symbol's INSERT is on its plan layer (by class: on 0, its
+  // pieces on their class layers); a placement whose matrix is skewed is written flat, counted.
+  const model = modelOf(doc, new Set(layers.map((l) => l.id)), blockMode);
+  const blocks3d = new Map<number, string>();
+  // the block of a symbol's 3D (an index into model.symbols), made the first time it is placed; nested placements are
+  // symbols before it, so a block is only ever made from blocks already made
+  const block3d = (k: number): string => {
+    const known = blocks3d.get(k);
+    if (known !== undefined) return known;
+    const sym = model.symbols?.[k];
+    if (!sym) throw new Error(`no 3D symbol ${k}`);
+    const name = symbolName(`${sym.name}-3D`, blockNames, ctx);
+    blocks3d.set(k, name);
+    const record = ctx ? ctx.handles.next() : "";
+    const body = new Writer(ctx ? { ...ctx, owner: record } : null);
+    let pieces = 0;
+    for (const obj of sym.objects) {
+      const at = obj.instance ? insertOf3d(obj.instance.matrix) : null;
+      if (obj.instance && at) {
+        body.pen = null;
+        insert3(body, block3d(obj.instance.symbol), "0", at);
+        pieces++;
+        continue;
+      }
+      if (obj.instance) note("3D symbol placed flat inside a 3D block (skewed)");
+      for (const leaf of leavesOf(model, [obj], IDENTITY_PLACEMENT)) {
+        const layer = byClass ? layer3d(classLayer(leaf.className), classLayers.get(leaf.className)?.hidden ?? false) : "0";
+        mesh3d(body, leaf, layer);
+        pieces++;
+      }
+    }
+    blocks.push({ name, record, body, pieces, layers: new Set() });
+    return name;
+  };
   for (const ml of model.layers) {
     for (const obj of ml.objects) {
       const plan = byClass ? classLayer(obj.className) : dxfNames.get(ml.id) ?? "0";
       const planHidden = byClass ? classLayers.get(obj.className)?.hidden : layers.find((l) => l.id === ml.id)?.visibility === "hidden";
-      const layerName = layer3d(plan, planHidden ?? false);
-      for (const piece of obj.pieces) {
-        if (piece.triangles.length < 9) continue;
-        const mesh = polyMeshOf(piece.triangles);
-        entities.pen = { rgb: rgbOf(piece.color), mils: null };
-        meshEntity(entities, mesh, layerName);
-        const b = xyBoundsOf(piece.triangles);
+      if (obj.instance) {
+        const at = insertOf3d(obj.instance.matrix);
+        if (at) {
+          // the bounds of the placed pieces count towards the drawing's extent, as the flat pieces do
+          for (const leaf of leavesOf(model, [obj], IDENTITY_PLACEMENT)) {
+            const b = xyBoundsOf(leaf.triangles);
+            if (b) boxes.push(b);
+          }
+          insert3(entities, block3d(obj.instance.symbol), byClass ? "0" : layer3d(plan, planHidden ?? false), at);
+          continue;
+        }
+        note("3D symbol placed flat (skewed)");
+      }
+      // the pieces written flat: a symbol's skewed placement (each piece on its own class's or the object's layer)
+      for (const leaf of leavesOf(model, [obj], IDENTITY_PLACEMENT)) {
+        const leafPlan = byClass ? classLayer(leaf.className) : plan;
+        const leafHidden = byClass ? classLayers.get(leaf.className)?.hidden : planHidden;
+        mesh3d(entities, leaf, layer3d(leafPlan, leafHidden ?? false));
+        const b = xyBoundsOf(leaf.triangles);
         if (b) boxes.push(b);
       }
     }
@@ -661,6 +708,26 @@ function insert(w: Writer, name: string, layer: string, at: InsertAt): void {
   start(w, "INSERT", layer, null, "AcDbBlockReference")
     .pair(2, name).pair(10, preciseNum(at.x)).pair(20, preciseNum(at.y)).pair(30, "0")
     .pair(41, preciseNum(at.sx)).pair(42, preciseNum(at.sy)).pair(43, "1").pair(50, preciseNum(at.rot));
+}
+
+/**
+ * A 3D INSERT of a block: its insertion point in its object coordinate system (group 10 is in the extrusion's system, so
+ * the point is the world point taken into it), its three scales, its turn about the extrusion and the extrusion (210 to
+ * 230). The 2D INSERT leaves the extrusion out, which is the z axis.
+ */
+function insert3(w: Writer, name: string, layer: string, at: Insert3D): void {
+  w.pen = null;
+  start(w, "INSERT", layer, null, "AcDbBlockReference")
+    .pair(2, name).pair(10, preciseNum(at.at.x)).pair(20, preciseNum(at.at.y)).pair(30, preciseNum(at.at.z))
+    .pair(41, preciseNum(at.sx)).pair(42, preciseNum(at.sy)).pair(43, preciseNum(at.sz)).pair(50, preciseNum(at.rot))
+    .pair(210, preciseNum(at.ext.x)).pair(220, preciseNum(at.ext.y)).pair(230, preciseNum(at.ext.z));
+}
+
+/** A 3D piece of a leaf as a MESH or polyface mesh on a layer, in its colour. */
+function mesh3d(w: Writer, leaf: Leaf, layer: string): void {
+  w.pen = { rgb: rgbOf(leaf.color), mils: null };
+  meshEntity(w, polyMeshOf(leaf.triangles), layer);
+  w.pen = null;
 }
 
 /** The fields a VIEWPORT entity on a layout's paper is written from. */

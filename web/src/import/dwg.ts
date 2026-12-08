@@ -3022,7 +3022,7 @@ function insertEntity(c: Ctx, array: boolean): Body {
   const n = m.bd3();
   const hasAttribs = m.bit() === 1;
   if (v >= 1018 && hasAttribs) m.bl(); // owned attributes
-  const pairs = [...at(10, ins), pair(41, sx), pair(42, sy), pair(43, sz), pair(50, rotation / DEG), ...extrusion(n)];
+  const pairs = [...at3(10, ins), pair(41, sx), pair(42, sy), pair(43, sz), pair(50, rotation / DEG), ...extrusion(n)];
   if (array) pairs.push(pair(70, m.bs()), pair(71, m.bs()), pair(44, m.bd()), pair(45, m.bd()));
   return { type: "INSERT", pairs, ref: c.h.handle(c.handle) };
 }
