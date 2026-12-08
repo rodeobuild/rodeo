@@ -22,6 +22,7 @@ import { applyFrame, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, par
 import { surfaceArea, type SpaceBoundaryRead } from "./ifcBoundaries.ts";
 import { describeTransform, isUnitTransform, pictureOf, pixelTexturePng, textureTransformOf, triangleUvs, urlNames, binaryBytes, type PictureRead } from "./ifcTextures.ts";
 import { unzip } from "./zip.ts";
+import { IFC2X2_READ_AS, IFC2X2_SCHEMA } from "./ifc2x2.ts";
 
 type WebIfc = typeof import("web-ifc");
 
@@ -424,10 +425,13 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
   // a draft of IFC4 (IFC4RC1 to IFC4RC4, written by tools of 2012 and 2013) is a schema web-ifc doesn't know; its
   // entities are IFC4's, so the header's name is changed to IFC4 for web-ifc and the file is read as IFC4
   const draft = /^IFC4RC\d+$/i.test(declared) && schemaAt ? declared : null;
-  if (draft && schemaAt) {
+  // an IFC 2x2 file is read through IFC 2x3, the nearest schema web-ifc has (ifc2x2.ts says which entities differ)
+  const old2x2 = declared.toUpperCase() === IFC2X2_SCHEMA && schemaAt ? declared : null;
+  const readAs = draft ? "IFC4" : old2x2 ? IFC2X2_READ_AS : null;
+  if (readAs && schemaAt) {
     // the header is ASCII, so its text offsets are byte offsets
     const at = schemaAt.index + schemaAt[0].length - 1 - declared.length;
-    bytes = concat([bytes.subarray(0, at), new TextEncoder().encode("IFC4"), bytes.subarray(at + declared.length)]);
+    bytes = concat([bytes.subarray(0, at), new TextEncoder().encode(readAs), bytes.subarray(at + declared.length)]);
   }
   const model = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false });
   // the file's text, for the lines web-ifc can't construct (see stepTokens): decoded only when a terrain needs it,
@@ -1547,6 +1551,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     // arcs of an indexed polyline are drawn as chords: drawn, so said, not left out
     const warnings: string[] = [];
     if (draft) warnings.push(`its header names ${draft}, a draft of IFC4, so it is read as IFC4`);
+    if (old2x2) warnings.push(`its header names ${old2x2}, an IFC 2x2 file, so it is read as IFC 2x3 (the entities the 2x2 files use have the same layout there)`);
     if (typesDrawn) warnings.push(`the file places none of its types, so ${typesDrawn === 1 ? "its type's shape is" : `each of its ${typesDrawn} types' shapes is`} drawn once, in a row`);
     if (holedFills) warnings.push(`${holedFills} annotation fill ${holedFills === 1 ? "area has" : "areas have"} inner boundaries drawn as outlines, not cut out`);
     for (const note of transformNotes) warnings.push(`a picture's ${note} is not applied: its picture is drawn at its own scale`);

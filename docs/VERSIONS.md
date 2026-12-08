@@ -460,7 +460,7 @@ Checked without the program by: IfcOpenShell's validate; the buildingSMART valid
 | IFC 1.5.1 | IFC151 | 1998 | ⬜ | ⬜ |  |  |
 | IFC 2.0 | IFC20 | 1999 | ⬜ | ⬜ |  |  |
 | IFC 2x | IFC2X_FINAL | 2000 | 🟡 | ⬜ |  | four public files (ArchiCAD 7, ADT 2005 and 2006, Allplan) open; web-ifc warns on two, and no second reader opens 2x to compare |
-| IFC 2x2 | IFC2X2_FINAL | 2003 | ⬜ | ⬜ |  | refused by name: web-ifc has no 2x2 schema (two public Revit files tried) |
+| IFC 2x2 | IFC2X2_FINAL | 2003 | 🟡 | ⬜ |  | five public files open (Revit 9, the EDM Revit 17 exporter, ArchiCAD 8.10 and 10, Allplan), read through IFC 2x3 with the header renamed; 2x2-only entities are not read and IFC-JSON and IFC-XML 2x2 are still refused (2026-12-08) |
 | IFC 2x3 TC1 | IFC2X3 | 2007 | ✅ | ✅ | `2x3` | meshes go as face-based surface models, which this schema has |
 | IFC 4 RC4 (a draft of IFC 4) | IFC4RC4 | 2012 | 🟡 | ⬜ |  | one public file (IFC Engine DLL 1.03 beta) read as IFC 4 with a note: web-ifc has no draft schema |
 | IFC 4 ADD2 TC1 | IFC4 | 2017 | ✅ | ✅ | `4` (default) | textures read (in the file, or beside it in an IFC-ZIP) and written as pictures in the file |

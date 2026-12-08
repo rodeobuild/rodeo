@@ -854,15 +854,79 @@ ${typedBox.lines}#141=IFCWALL('GWM2',$,'Typed layered wall',$,$,#103,#${typedBox
     check(parseIfc(enc(scene(body)), reader).georeference === undefined, "a file with no georeference gives none");
   }
 
-  // ---- a file that names IFC 2x2: web-ifc has no such schema, so it is refused by name ----
+  // ---- an IFC 2x2 file: web-ifc has no such schema, so it is read through IFC 2x3 (ifc2x2.ts) ----
+  // built in code with the 2x2 parameter layouts the public files use: a project, its units, a site, a building,
+  // a storey, two IfcWallStandardCase walls (a 3 m × 0.3 m × 2 m extruded rectangle each), the walls in the
+  // storey, and an IfcRelConnectsPathElements between them (11 parameters, as the 2x2 files write it)
+  {
+    const ifc2x2 = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('IFC 2x2'),'2;1');
+FILE_NAME('old.ifc','',(''),(''),'','','');
+FILE_SCHEMA(('IFC2X2_FINAL'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0YvctVUKr0kugbFTf53O9L',$,'Old',$,$,$,$,(#7),#8);
+#2=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#3=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);
+#4=IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.);
+#8=IFCUNITASSIGNMENT((#2,#3,#4));
+#5=IFCCARTESIANPOINT((0.,0.,0.));
+#6=IFCAXIS2PLACEMENT3D(#5,$,$);
+#7=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#6,$);
+#9=IFCLOCALPLACEMENT($,#6);
+#10=IFCSITE('GS',$,'Yard',$,$,#9,$,$,.ELEMENT.,$,$,$,$,$);
+#11=IFCBUILDING('GB',$,'Hall',$,$,#9,$,$,.ELEMENT.,$,$,$);
+#12=IFCBUILDINGSTOREY('GST',$,'Ground',$,$,#9,$,$,.ELEMENT.,0.);
+#13=IFCRELAGGREGATES('GR1',$,$,$,#1,(#10));
+#14=IFCRELAGGREGATES('GR2',$,$,$,#10,(#11));
+#15=IFCRELAGGREGATES('GR3',$,$,$,#11,(#12));
+#20=IFCCARTESIANPOINT((0.,0.));
+#21=IFCAXIS2PLACEMENT2D(#20,$);
+#22=IFCDIRECTION((0.,0.,1.));
+#23=IFCDIRECTION((1.,0.,0.));
+#24=IFCAXIS2PLACEMENT3D(#5,#22,#23);
+#25=IFCRECTANGLEPROFILEDEF(.AREA.,$,#21,3000.,300.);
+#26=IFCEXTRUDEDAREASOLID(#25,#24,#22,2000.);
+#27=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#26));
+#28=IFCPRODUCTDEFINITIONSHAPE($,$,(#27));
+#29=IFCLOCALPLACEMENT(#9,#6);
+#30=IFCWALLSTANDARDCASE('W1',$,'Wall 1',$,$,#29,#28,$);
+#31=IFCCARTESIANPOINT((5000.,0.,0.));
+#32=IFCAXIS2PLACEMENT3D(#31,$,$);
+#33=IFCLOCALPLACEMENT(#9,#32);
+#34=IFCWALLSTANDARDCASE('W2',$,'Wall 2',$,$,#33,#28,$);
+#35=IFCRELCONTAINEDINSPATIALSTRUCTURE('CS1',$,$,$,(#30,#34),#12);
+#36=IFCRELCONNECTSPATHELEMENTS('CP1',$,$,$,$,#30,#34,(),(),.ATSTART.,.ATPATH.);
+ENDSEC;
+END-ISO-10303-21;
+`;
+    const model2x2 = parseIfc(enc(ifc2x2), reader);
+    const walls2x2 = model2x2.parts.filter((p) => p.tag === "IfcWallStandardCase");
+    const boxOf = (faces: number[][]): number[] => {
+      const lo = [Infinity, Infinity, Infinity];
+      const hi = [-Infinity, -Infinity, -Infinity];
+      for (const f of faces) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
+        lo[k] = Math.min(lo[k], f[i + k]);
+        hi[k] = Math.max(hi[k], f[i + k]);
+      }
+      return [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]].sort((a, b) => a - b);
+    };
+    check(walls2x2.length === 2, `an IFC 2x2 file opens through IFC 2x3, with its two walls (${walls2x2.length} part(s))`);
+    check(walls2x2.every((w) => near(boxOf(w.faces)[0], 0.3) && near(boxOf(w.faces)[1], 2) && near(boxOf(w.faces)[2], 3)), `each 2x2 wall's box is its extrusion, 3 m × 0.3 m × 2 m (${walls2x2.map((w) => boxOf(w.faces).map((d) => d.toFixed(3)).join(" × ")).join("; ")})`);
+    check(walls2x2.every((w) => w.group === "Ground"), "both 2x2 walls are grouped under their storey, the connection line beside them not refused");
+    check((model2x2.warnings ?? []).some((w) => /IFC2X2_FINAL, an IFC 2x2 file, so it is read as IFC 2x3/.test(w)), "the file's read as IFC 2x3 is said in its warnings");
+  }
+
+  // ---- a file of a schema web-ifc doesn't read at all is refused by name ----
   {
     let refused = "";
     try {
       parseIfc(enc(`ISO-10303-21;
 HEADER;
-FILE_DESCRIPTION(('IFC 2x2'),'2;1');
+FILE_DESCRIPTION(('IFC 2x9'),'2;1');
 FILE_NAME('old.ifc','',(''),(''),'','','');
-FILE_SCHEMA(('IFC2X2_FINAL'));
+FILE_SCHEMA(('IFC2X9'));
 ENDSEC;
 DATA;
 #1=IFCPROJECT('0YvctVUKr0kugbFTf53O9L',$,'Old',$,$,$,$,$,$);
@@ -872,7 +936,7 @@ END-ISO-10303-21;
     } catch (err) {
       refused = String(err);
     }
-    check(/IFC2X2_FINAL/.test(refused) && /web-ifc doesn't read/.test(refused), `an IFC 2x2 file is refused by its schema name (${refused.replace("Error: ", "")})`);
+    check(/IFC2X9/.test(refused) && /web-ifc doesn't read/.test(refused), `a file of an unknown IFC schema is refused by its schema name (${refused.replace("Error: ", "")})`);
   }
 
   // ---- textures: a picture on a face set's triangles, built here, and the public texture samples ----------

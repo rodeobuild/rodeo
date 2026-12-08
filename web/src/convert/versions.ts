@@ -219,7 +219,7 @@ const IFC: readonly VersionRow[] = [
   row("1.5.1", "IFC 1.5.1", 1998, "IFC151", "no", "no"),
   row("2.0", "IFC 2.0", 1999, "IFC20", "no", "no"),
   row("2x", "IFC 2x", 2000, "IFC2X_FINAL", "part", "no", "four public files (ArchiCAD 7, ADT 2005 and 2006, Allplan) open; web-ifc warns on two, and no second reader opens 2x to compare"),
-  row("2x2", "IFC 2x2", 2003, "IFC2X2_FINAL", "no", "no", "refused by name: web-ifc has no 2x2 schema (two public Revit files tried)"),
+  row("2x2", "IFC 2x2", 2003, "IFC2X2_FINAL", "part", "no", "five public files open (Revit 9, the EDM Revit 17 exporter, ArchiCAD 8.10 and 10, Allplan), read through IFC 2x3 with the header renamed; 2x2-only entities are not read and IFC-JSON and IFC-XML 2x2 are still refused"),
   row("2x3", "IFC 2x3 TC1", 2007, "IFC2X3", "yes", "yes", "meshes go as face-based surface models, which this schema has"),
   row("4rc4", "IFC 4 RC4 (a draft of IFC 4)", 2012, "IFC4RC4", "part", "no", "one public file (IFC Engine DLL 1.03 beta) read as IFC 4 with a note: web-ifc has no draft schema"),
   row("4", "IFC 4 ADD2 TC1", 2017, "IFC4", "yes", "yes", "textures read (in the file, or beside it in an IFC-ZIP) and written as pictures in the file"),
