@@ -8,6 +8,10 @@
 // furniture, door, window or light its model, scaled to its width, depth and height, turned by
 // modelRotation and mirrored by modelMirrored, placed at its position and angle. Plan y is flipped to
 // the Y-up plan (X = x, Y = -y), and Z is the elevation.
+// A piece's `material` children colour or texture one named material of its model (a sofa's cushions, a table's
+// legs): an OBJ model is read again with each group's run of one material in a group of its own, so each part is
+// known by its material, and the child of that name gives the part its colour or texture. A piece's own colour paints every part and wins over them. A
+// room's floor and ceiling have the footprint of a staircase's cut-out taken out of them where the stair reaches them.
 // The element and attribute names come from SweetHome3D.dtd (Sweet Home 3D, GPL, eTeks), with the names
 // HomeXMLHandler reads; no code from Sweet Home 3D is copied. The conventions (y growing down the plan,
 // a piece's angle turning clockwise on screen, a model's up axis y and depth axis z) are its published ones.
@@ -21,6 +25,7 @@ import { baseKey, objText, parse3ds, parseObj, parseObjZip, unfoldTree, type Mes
 import { pathOutlines, prismTriangles, type Pt } from "./sh3dOutline.ts";
 import { childrenNamed, parseXml, type XmlNode } from "./xml.ts";
 import { unzip } from "./zip.ts";
+import polygonClipping, { type Polygon } from "polygon-clipping";
 
 type V = [number, number, number];
 type Rgb = { r: number; g: number; b: number };
@@ -30,6 +35,8 @@ interface Level {
   id: string;
   name?: string;
   elevation: number;
+  /** elevationIndex: the order of levels at the same elevation */
+  index: number;
   floor: number;
   height: number;
   viewable: boolean;
@@ -39,6 +46,45 @@ interface Level {
 interface Model {
   file: MeshFile;
   textureBase: number;
+  /** the archive path it was read from */
+  path: string;
+  /** an OBJ's material names (newmtl in its libraries): what a material child is matched against; undefined for other formats */
+  declared?: Set<string>;
+  /** for a model read again by material (splitModel): where its textures start in the home's extra textures */
+  extraBase?: number;
+  /** for a model read again by material: each part's name to the material it uses */
+  materialOf?: Map<string, string>;
+}
+
+/** A texture a material child gives: the home's image entry and the texture's own size, scale, angle and offsets (SH3D units). */
+interface TextureSpec {
+  name: string;
+  image: string;
+  /** width and height in centimetres, -1 when the home gives none */
+  width: number;
+  height: number;
+  scale: number;
+  angle: number;
+  xOffset: number;
+  yOffset: number;
+  leftToRight: boolean;
+}
+
+/** A `material` child of a piece: the colour, texture and shininess it gives one named material of the piece's model. */
+interface MaterialChild {
+  name: string;
+  /** the colour, when its ARGB has an alpha byte set (Sweet Home 3D takes it only then) */
+  color?: Rgb;
+  texture?: TextureSpec;
+  /** the shininess, which a part has no field for: counted, not drawn */
+  shininess?: number;
+}
+
+/** A staircase's cut-out: its footprint on the plan in centimetres (subpaths, each a polygon) and the height it reaches from its ground. */
+interface Stair {
+  ground: number;
+  height: number;
+  outlines: Pt[][];
 }
 
 const GREY: Rgb = { r: 0.83, g: 0.83, b: 0.83 };
@@ -57,6 +103,167 @@ function num(s: string | undefined, fallback: number): number {
   if (s === undefined || s.trim() === "") return fallback;
   const v = Number(s);
   return Number.isFinite(v) ? v : fallback;
+}
+
+/** A material colour as Sweet Home 3D takes it: undefined when its ARGB's alpha byte is zero (HomePieceOfFurniture3D). */
+function argbColourOf(hex: string | undefined): Rgb | undefined {
+  if (hex && /^[0-9a-fA-F]{8}$/.test(hex) && parseInt(hex.slice(0, 2), 16) === 0) return undefined;
+  return colourOf(hex);
+}
+
+/** A `material` child of a piece as it gives the colour, texture and shininess of a named material (undefined without a name). */
+function materialChildOf(m: XmlNode): MaterialChild | undefined {
+  const name = m.attrs.name;
+  if (name === undefined) return undefined;
+  const child: MaterialChild = { name };
+  const color = argbColourOf(m.attrs.color);
+  if (color) child.color = color;
+  if (m.attrs.shininess !== undefined && m.attrs.shininess.trim() !== "") child.shininess = num(m.attrs.shininess, 0);
+  const t = childrenNamed(m, "texture")[0];
+  if (t?.attrs.image !== undefined) {
+    child.texture = {
+      name: t.attrs.name ?? "",
+      image: t.attrs.image,
+      width: num(t.attrs.width, -1),
+      height: num(t.attrs.height, -1),
+      scale: num(t.attrs.scale, 1),
+      angle: num(t.attrs.angle, 0),
+      xOffset: num(t.attrs.xOffset, 0),
+      yOffset: num(t.attrs.yOffset, 0),
+      leftToRight: t.attrs.leftToRightOriented !== "false",
+    };
+  }
+  return child;
+}
+
+/** The image type of a home's picture entry from its first bytes, or undefined for one Rodeo does not show. */
+function imageMime(b: Uint8Array): MeshTexture["mime"] | undefined {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return "image/gif";
+  if (b[0] === 0x42 && b[1] === 0x4d) return "image/bmp";
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "image/webp";
+  return undefined;
+}
+
+/**
+ * A texture transform applied to (s, v): Object3DBranch.getTextureAttributes, offset and angle first, then the scale. A
+ * scaled texture takes generated coordinates in centimetres and divides them by the texture's size; an unscaled one takes
+ * a part's own coordinates (fractions of the image) as they are. The scale of a texture is 1 unless the home gives one.
+ */
+function textureUv(t: TextureSpec, s: number, v: number, scaled: boolean): [number, number] {
+  const k = 1 / (t.scale > 0 ? t.scale : 1);
+  const badSize = t.width === -1 || t.height === -1;
+  const W = badSize ? 100 : t.width;
+  const H = badSize ? 100 : t.height;
+  const tx = scaled ? s - (t.xOffset / k) * W : s - t.xOffset / k;
+  const ty = scaled ? v - (t.yOffset / k) * H : v - t.yOffset / k;
+  const c = Math.cos(t.angle);
+  const sn = Math.sin(t.angle);
+  const rx = c * tx - sn * ty;
+  const ry = sn * tx + c * ty;
+  return scaled ? [rx * (k / W), ry * (k / H)] : [rx * k, ry * k];
+}
+
+/** The material names an OBJ's libraries declare (newmtl), which Sweet Home 3D matches a material child's name against. */
+function declaredMaterials(text: string, files: ReadonlyMap<string, Uint8Array>, objName: string | undefined): Set<string> {
+  const byBase = new Map<string, Uint8Array>();
+  for (const [p, b] of files) byBase.set(baseKey(p), b);
+  const names = new Set<string>();
+  const readLib = (bytes: Uint8Array): void => {
+    for (const line of objText(bytes).split(/\r?\n|\r/)) {
+      const m = /^\s*newmtl\s+(.+?)\s*$/.exec(line);
+      if (m) names.add(m[1]);
+    }
+  };
+  const libs = [...text.matchAll(/^\s*mtllib\s+(.+?)\s*$/gm)].map((m) => m[1]);
+  if (libs.length) {
+    // a library is named by its file name, and a line may name several (separated by spaces), as the reader takes them
+    for (const lib of libs) {
+      const whole = byBase.get(baseKey(lib));
+      if (whole) readLib(whole);
+      else for (const one of lib.split(/\s+/)) if (byBase.get(baseKey(one))) readLib(byBase.get(baseKey(one))!);
+    }
+  } else if (objName) {
+    const mtl = byBase.get(baseKey(`${objName}.mtl`));
+    if (mtl) readLib(mtl);
+  }
+  return names;
+}
+
+/**
+ * An OBJ text with each run of faces of one group and one material put in a group of its own, named m0, m1… (`materialOf`
+ * gives each name's material). The reader makes a part for each group and material, as it does for the text as it is, so
+ * the parts are the same, each now named by a key to its one material.
+ */
+function objByMaterial(text: string): { text: string; materialOf: Map<string, string> } {
+  const names = new Map<string, string>();
+  const materialOf = new Map<string, string>();
+  let group = "";
+  let material = "";
+  const nameOf = (): string => {
+    const key = `${group}\u0001${material}`;
+    let name = names.get(key);
+    if (name === undefined) {
+      name = `m${names.size}`;
+      names.set(key, name);
+      materialOf.set(name, material);
+    }
+    return name;
+  };
+  const lines = text.split(/\r?\n|\r/).map((line) => {
+    const m = /^\s*(\S+)\s*(.*?)\s*$/.exec(line);
+    const head = m?.[1];
+    if (head === "o" || head === "g") {
+      // a new group keeps the material in use, as OBJ's state does
+      group = m![2];
+      return material ? `${line}\ng ${nameOf()}` : line;
+    }
+    if (head === "usemtl") {
+      material = m![2];
+      return `g ${nameOf()}\n${line}`;
+    }
+    return line;
+  });
+  return { text: lines.join("\n"), materialOf };
+}
+
+/** A ring as polygon-clipping takes it: closed, its first point repeated at its end. */
+function closedRing(ring: readonly Pt[]): Pt[] {
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  return first[0] === last[0] && first[1] === last[1] ? [...ring] : [...ring, first];
+}
+
+/**
+ * The triangles of a room's outline (plan centimetres) with the cut-outs taken out of it. Without cuts this is earcut's
+ * triangulation of the outline itself; with them, the outline less the cuts (polygon-clipping) is triangulated with
+ * earcut, its holes given to it.
+ */
+function roomTriangles(pts: readonly Pt[], cuts: readonly Pt[][]): [Pt, Pt, Pt][] {
+  const out: [Pt, Pt, Pt][] = [];
+  if (!cuts.length) {
+    const tris = earcut(pts.flat());
+    for (let t = 0; t + 2 < tris.length; t += 3) out.push([pts[tris[t]], pts[tris[t + 1]], pts[tris[t + 2]]]);
+    return out;
+  }
+  const subject: Polygon = [closedRing(pts)];
+  const clips: Polygon[] = cuts.map((c) => [closedRing(c)]);
+  const region = polygonClipping.difference(subject, ...clips);
+  for (const poly of region) {
+    const flat: number[] = [];
+    const holes: number[] = [];
+    poly.forEach((ring, k) => {
+      if (k > 0) holes.push(flat.length / 2);
+      for (const [x, y] of ring.slice(0, -1)) flat.push(x, y);
+    });
+    const tris = earcut(flat, holes, 2);
+    for (let t = 0; t + 2 < tris.length; t += 3) {
+      const at = (i: number): Pt => [flat[2 * i], flat[2 * i + 1]];
+      out.push([at(tris[t]), at(tris[t + 1]), at(tris[t + 2])]);
+    }
+  }
+  return out;
 }
 
 /** Two triangles for the quad a, b, c, d (in order around its edge). */
@@ -443,13 +650,18 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     id: e.attrs.id ?? "",
     name: e.attrs.name,
     elevation: num(e.attrs.elevation, 0),
+    index: num(e.attrs.elevationIndex, 0),
     floor: num(e.attrs.floorThickness, 12),
     height: num(e.attrs.height, wallHeight),
     // a level is shown in 3D only when it is both viewable and visible (the 7.x files write `visible`)
     viewable: e.attrs.viewable !== "false" && e.attrs.visible !== "false",
   }));
   const byId = new Map(levels.map((l) => [l.id, l] as const));
-  const noLevel: Level = { id: "", elevation: 0, floor: 0, height: wallHeight, viewable: true };
+  const noLevel: Level = { id: "", elevation: 0, index: 0, floor: 0, height: wallHeight, viewable: true };
+  // the home's levels in its own order (elevation, then elevationIndex): the first is the lowest, the last the top one
+  const ordered = [...levels].sort((a, b) => a.elevation - b.elevation || a.index - b.index);
+  const firstElevation = ordered.length ? ordered[0].elevation : 0;
+  const isLast = (l: Level): boolean => ordered.length > 0 && ordered[ordered.length - 1] === l;
   const levelOf = (e: XmlNode | undefined, inherit?: Level): Level => {
     const id = e?.attrs.level;
     if (id !== undefined) return byId.get(id) ?? noLevel;
@@ -466,6 +678,10 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
 
   const parts: MeshPart[] = [];
   const textures: MeshTexture[] = [];
+  // the textures of a model read again by material and of a material's picture: they come after the models' own textures,
+  // so the models' indices are those of a home without material children; a part takes its index at the end
+  const extra: MeshTexture[] = [];
+  const deferred: { part: MeshPart; extra: number }[] = [];
 
   // ---- openings: the doors and windows drawn, each with the part of it that cuts a wall (Wall3D's footprint cut) ----
   const openings: Opening[] = [];
@@ -680,6 +896,51 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     parts.push({ name: w.attrs.id ?? "Wall", faces: wallFaces, color: colour, tag: "Walls", group: groupOf(lv) });
   }
 
+  // ---- stairs: the cut-outs that open the floors and ceilings above them (Room3D.getVisibleStaircases) ----
+  const stairs: Stair[] = [];
+  const collectStairs = (el: XmlNode, inherit: Level | undefined, hidden: boolean): void => {
+    const lv = levelOf(el, inherit);
+    if (el.name === "furnitureGroup") {
+      if (hidden || el.attrs.visible === "false" || !lv.viewable) return;
+      for (const c of el.children) if (c.name === "pieceOfFurniture" || c.name === "doorOrWindow" || c.name === "light" || c.name === "furnitureGroup") collectStairs(c, lv, false);
+      return;
+    }
+    const shape = el.attrs.staircaseCutOutShape;
+    if (hidden || !lv.viewable || el.attrs.visible === "false" || !shape || shape === "false") return;
+    const W = num(el.attrs.width, NaN);
+    const D = num(el.attrs.depth, NaN);
+    const H = num(el.attrs.height, NaN);
+    if (!(W > 0 && D > 0 && H > 0)) return;
+    const outlines = pathOutlines(shape);
+    if (!outlines) {
+      skip("staircase cut-out shape not read");
+      return;
+    }
+    // the shape's unit square is scaled to the piece's width and depth, turned by its angle and moved to its place
+    // (ModelManager.getAreaOnFloor), mirrored first when the model is
+    const x = num(el.attrs.x, 0);
+    const y = num(el.attrs.y, 0);
+    const angle = num(el.attrs.angle, 0);
+    const mirror = el.attrs.modelMirrored === "true";
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    const plan = (u0: number, v0: number): Pt => {
+      const u = mirror ? 1 - u0 : u0;
+      const lx = (u - 0.5) * W;
+      const ly = (v0 - 0.5) * D;
+      return [x + lx * cosA - ly * sinA, y + lx * sinA + ly * cosA];
+    };
+    stairs.push({
+      // a piece on a level sits at its elevation above the level's (Java's getGroundElevation)
+      ground: (el.attrs.level !== undefined ? lv.elevation : 0) + num(el.attrs.elevation, 0),
+      height: H,
+      outlines: outlines.map((s) => s.map(([u, v]) => plan(u, v))),
+    });
+  };
+  for (const el of root.children) {
+    if (el.name === "pieceOfFurniture" || el.name === "doorOrWindow" || el.name === "light" || el.name === "furnitureGroup") collectStairs(el, undefined, false);
+  }
+
   // ---- rooms: floors and ceilings ----
   for (const r of childrenNamed(root, "room")) {
     const lv = levelOf(r);
@@ -694,31 +955,41 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       skip("room with fewer than three points");
       continue;
     }
-    const tris = earcut(pts.flat());
     const group = groupOf(lv);
     const floorColour = colourOf(r.attrs.floorColor) ?? GREY;
     const ceilColour = colourOf(r.attrs.ceilingColor) ?? GREY;
     const floorFaces: number[][] = [];
     const ceilFaces: number[][] = [];
     const ceilZ = ceilingOf(lv);
-    for (let t = 0; t + 2 < tris.length; t += 3) {
-      const a = pts[tris[t]];
-      const b = pts[tris[t + 1]];
-      const c = pts[tris[t + 2]];
-      // each slab faces its own way: floors up (+Z), ceilings down
-      const A = mm(a[0], a[1], lv.elevation);
-      const B = mm(b[0], b[1], lv.elevation);
-      const C = mm(c[0], c[1], lv.elevation);
-      const cross = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]);
-      if (r.attrs.floorVisible !== "false") floorFaces.push(cross >= 0 ? [...A, ...B, ...C] : [...A, ...C, ...B]);
-      // ceilingVisible and floorVisible default to true (SweetHome3D.dtd): drawn unless the home says false
-      if (r.attrs.ceilingVisible !== "false") {
-        const A2 = mm(a[0], a[1], ceilZ);
-        const B2 = mm(b[0], b[1], ceilZ);
-        const C2 = mm(c[0], c[1], ceilZ);
-        ceilFaces.push(cross >= 0 ? [...A2, ...C2, ...B2] : [...A2, ...B2, ...C2]);
+    // the stairs that open this room's floor and its ceiling (Room3D): none for a room with no level, and none for the
+    // ceiling of the top level. A stair opens a floor where it reaches the floor's underside, a ceiling where it reaches the top.
+    const hasLevel = lv !== noLevel;
+    const floorCuts = hasLevel ? stairs.filter((s) => s.ground < lv.elevation && s.ground + s.height >= lv.elevation - (lv.elevation === firstElevation ? 0 : lv.floor)) : [];
+    const ceilCuts = hasLevel && !isLast(lv) ? stairs.filter((s) => s.ground < lv.elevation + lv.height && s.ground + s.height >= lv.elevation + lv.height) : [];
+    const triangles = (cuts: Stair[]): [Pt, Pt, Pt][] => {
+      if (!cuts.length) return roomTriangles(pts, []);
+      try {
+        return roomTriangles(pts, cuts.flatMap((s) => s.outlines));
+      } catch {
+        // polygon-clipping refused the outline: the room is drawn whole, and the cut is counted
+        skip("room part not cut by a staircase");
+        return roomTriangles(pts, []);
       }
-    }
+    };
+    /** a room's slab at elevation z, each triangle turned to its own way: floors up (+Z), ceilings down */
+    const slab = (tris: [Pt, Pt, Pt][], z: number, out: number[][], up: boolean): void => {
+      for (const [a, b, c] of tris) {
+        const A = mm(a[0], a[1], z);
+        const B = mm(b[0], b[1], z);
+        const C = mm(c[0], c[1], z);
+        const cross = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]);
+        if (up) out.push(cross >= 0 ? [...A, ...B, ...C] : [...A, ...C, ...B]);
+        else out.push(cross >= 0 ? [...A, ...C, ...B] : [...A, ...B, ...C]);
+      }
+    };
+    // ceilingVisible and floorVisible default to true (SweetHome3D.dtd): drawn unless the home says false
+    if (r.attrs.floorVisible !== "false") slab(triangles(floorCuts), lv.elevation, floorFaces, true);
+    if (r.attrs.ceilingVisible !== "false") slab(triangles(ceilCuts), ceilZ, ceilFaces, false);
     if (floorFaces.length) parts.push({ name: r.attrs.name ?? "Floor", faces: floorFaces, color: floorColour, tag: "Floors", group });
     if (ceilFaces.length) parts.push({ name: r.attrs.name ?? "Ceiling", faces: ceilFaces, color: ceilColour, tag: "Ceilings", group });
   }
@@ -777,7 +1048,8 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         if (file) {
           const base = textures.length;
           for (const t of file.textures ?? []) textures.push(t);
-          result = { file, textureBase: base };
+          const objName = path.split("/").pop()?.replace(/\.obj$/i, "");
+          result = { file, textureBase: base, path, declared: kind === "obj" ? declaredMaterials(objText(bytes), siblings, objName) : undefined };
         } else result = "unknown model format";
       } catch {
         result = "model that would not read";
@@ -785,6 +1057,51 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     }
     modelCache.set(path, result);
     return result;
+  };
+
+  /** an OBJ model read with a group per material (objByMaterial), so each part is named by its material; cached per model */
+  const splitModels = new Map<string, Model | null>();
+  const splitModel = (m: Model): Model | undefined => {
+    if (!m.declared) return undefined;
+    const cached = splitModels.get(m.path);
+    if (cached !== undefined) return cached ?? undefined;
+    let found: Model | null = null;
+    const read = entries.get(m.path);
+    if (read) {
+      try {
+        const byMaterial = objByMaterial(objText(read()));
+        const file = parseObj(byMaterial.text, siblingsOf(m.path), m.path.split("/").pop()?.replace(/\.obj$/i, ""));
+        const extraBase = extra.length;
+        for (const t of file.textures ?? []) extra.push(t);
+        found = { file, textureBase: 0, path: m.path, declared: m.declared, extraBase, materialOf: byMaterial.materialOf };
+      } catch {
+        found = null;
+      }
+    }
+    splitModels.set(m.path, found);
+    return found ?? undefined;
+  };
+
+  /**
+   * The index in the home's extra textures of a material child's texture: the home's own picture entry, read as a texture
+   * (undefined when the entry is missing or not an image Rodeo shows, and counted).
+   */
+  const materialTextures = new Map<string, number>();
+  const materialTexture = (t: TextureSpec): number | undefined => {
+    const known = materialTextures.get(t.image);
+    if (known !== undefined) return known;
+    const read = entries.get(t.image) ?? entries.get(safeDecode(t.image));
+    const bytes = read?.();
+    const mime = bytes ? imageMime(bytes) : undefined;
+    if (!bytes || !mime) {
+      skip("material texture not read");
+      return undefined;
+    }
+    // a texture of -1 in either size is 100 cm (Object3DBranch), in the output's millimetres
+    const size = (t.width === -1 || t.height === -1 ? 100 : t.width) * 10;
+    extra.push({ name: t.name || t.image, image: bytes, mime, size });
+    materialTextures.set(t.image, extra.length - 1);
+    return extra.length - 1;
   };
 
   /** Writes one piece (or door, window or light) into parts: its model scaled, turned and placed. */
@@ -808,6 +1125,21 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       if (m === "unknown model format") warnings.push(`${name}: model ${model} is in a format no reader here reads`);
       return;
     }
+    // a piece's colour paints every part of its model and wins over its material children (HomePieceOfFurniture3D), so
+    // the children count only without one; each child names one of the model's materials (a name it does not declare counts)
+    const pieceColour = colourOf(el.attrs.color);
+    const children = pieceColour ? [] : childrenNamed(el, "material").map(materialChildOf).filter((c): c is MaterialChild => c !== undefined);
+    const declared = m.declared ?? new Set<string>();
+    const byName = new Map<string, MaterialChild>();
+    for (const c of children) {
+      if (!declared.has(c.name)) skip("material child naming no material of the model");
+      else if (!byName.has(c.name)) byName.set(c.name, c);
+      if (c.shininess !== undefined) skip("material shininess (not drawn)");
+    }
+    // with a child for one of the model's materials, the model is read again with a group for each group and material, so
+    // each part is known by its material; the parts and faces are the plain read's
+    const split = byName.size ? splitModel(m) : undefined;
+    const use = split ?? m;
     const rot = (el.attrs.modelRotation ?? "").trim().split(/\s+/).map(Number);
     const R = rot.length === 9 && rot.every(Number.isFinite) ? rot : [1, 0, 0, 0, 1, 0, 0, 0, 1];
     const mirror = el.attrs.modelMirrored === "true";
@@ -835,7 +1167,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     };
     const lo: V = [Infinity, Infinity, Infinity];
     const hi: V = [-Infinity, -Infinity, -Infinity];
-    for (const p of m.file.parts) {
+    for (const p of use.file.parts) {
       for (const f of p.faces) {
         for (let i = 0; i + 2 < f.length; i += 3) {
           const r = rotate([f[i], f[i + 1], f[i + 2]]);
@@ -866,25 +1198,81 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       return mm(x + qx, y + qy, zBase + lz);
     };
     const group = groupOf(lv);
-    const pieceColour = colourOf(el.attrs.color);
-    for (const p of m.file.parts) {
+    /** a part's own coordinates, through a material texture's transform (the unscaled one of Object3DBranch) */
+    const ownUvs = (face: number[], spec: TextureSpec): number[] => {
+      const out: number[] = [];
+      for (let i = 0; i + 1 < face.length; i += 2) out.push(...textureUv(spec, face[i], face[i + 1], false));
+      return out;
+    };
+    /**
+     * Sweet Home 3D's generated texture coordinates for a part with none (HomePieceOfFurniture3D.getTextureCoordinates): planar over
+     * the piece's width, height and depth, from the model's lower corner (or from its origin when the texture is not left to right),
+     * then through the scaled texture transform. Per face corner, in the model's own frame (before the piece's mirror).
+     */
+    const planar = (r: V, ltr: boolean): [number, number] => {
+      const ext = (k: number): number => (size[k] > 0 ? size[k] : 1);
+      const sx = W / ext(0);
+      const ty = H / ext(1);
+      const tz = D / ext(2);
+      return ltr ? [sx * (r[0] - lo[0]), ty * (r[1] - lo[1]) + tz * (lo[2] + size[2] - r[2])] : [sx * r[0], ty * r[1] - tz * r[2]];
+    };
+    const generatedUvs = (p: MeshPart, spec: TextureSpec): number[][] =>
+      p.faces.map((f) => {
+        const out: number[] = [];
+        for (let i = 0; i + 2 < f.length; i += 3) {
+          const r = rotate([f[i], f[i + 1], f[i + 2]]);
+          const [s, t] = planar(r, spec.leftToRight);
+          out.push(...textureUv(spec, s, t, true));
+        }
+        return out;
+      });
+    for (const p of use.file.parts) {
       const faces = p.faces.map((f) => {
         const out: number[] = [];
         for (let i = 0; i + 2 < f.length; i += 3) out.push(...place(rotate([f[i], f[i + 1], f[i + 2]])));
         return out;
       });
-      // a piece's own colour, as the home gives it, paints every part of its model (and drops the textures)
-      const texture = p.texture !== undefined && !pieceColour ? p.texture + m.textureBase : undefined;
-      parts.push({
+      // a piece's own colour, as the home gives it, paints every part of its model (and drops the textures). A texture of the
+      // model's own read is indexed now; one of a read by material (or a material's picture) is in the extra textures
+      let color = pieceColour ?? p.color;
+      let texture: number | undefined;
+      let extraTexture: number | undefined;
+      if (p.texture !== undefined && !pieceColour) {
+        if (split) extraTexture = (split.extraBase ?? 0) + p.texture;
+        else texture = p.texture + m.textureBase;
+      }
+      let uvs = texture !== undefined || extraTexture !== undefined ? p.uvs : undefined;
+      // the material child of this part's name (only when the model is read by material): a colour replaces the part's
+      // colour and texture; a texture replaces its texture, and a shininess alone changes nothing drawn (HomePieceOfFurniture3D)
+      const used = split?.materialOf?.get(p.name);
+      const child = used !== undefined ? byName.get(used) : undefined;
+      if (child?.color) {
+        color = child.color;
+        texture = undefined;
+        extraTexture = undefined;
+        uvs = undefined;
+      } else if (child?.texture) {
+        const index = materialTexture(child.texture);
+        if (index !== undefined) {
+          const spec = child.texture;
+          texture = undefined;
+          extraTexture = index;
+          color = undefined;
+          uvs = p.uvs !== undefined && p.texture !== undefined ? p.uvs.map((face) => ownUvs(face, spec)) : generatedUvs(p, spec);
+        }
+      }
+      const part: MeshPart = {
         name,
         faces,
-        color: pieceColour ?? p.color,
+        color,
         opacity: p.opacity,
         texture,
-        uvs: texture !== undefined ? p.uvs : undefined,
+        uvs,
         tag,
         group,
-      });
+      };
+      parts.push(part);
+      if (extraTexture !== undefined) deferred.push({ part, extra: extraTexture });
     }
   };
 
@@ -927,6 +1315,11 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
   // baseboards and the rest of the plan's own items are not drawn here either
   const baseboards = [...childrenNamed(root, "wall"), ...childrenNamed(root, "room")].reduce((n, e) => n + childrenNamed(e, "baseboard").length, 0);
   if (baseboards) skip("baseboard", baseboards);
+
+  // the extra textures follow the models' own in the output, and each part that takes one gets its index now
+  const extraBase = textures.length;
+  for (const d of deferred) d.part.texture = extraBase + d.extra;
+  textures.push(...extra);
 
   const cuts: CutReport = {
     openings: openings.length,

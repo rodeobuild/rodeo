@@ -248,6 +248,94 @@ const wedgeObj = `v 0 0 0\nv 0 1 0\nv 0 0 1\nv 2 0 0\nf 1 2 3\nf 1 4 2\nf 1 3 4\
   check(near(b[1], -10050) && near(b[4], -9950), `a wall at y 1000 cm is at Y -10000 mm (got ${b[1]}..${b[4]})`);
 }
 
+// ---- material children: a model with two named materials (the bottom and top faces are red, the sides grey, through two
+// groups, with its .mtl declaring both). A grey child recolours the sides blue and the red faces keep red ----
+const twoMatObj = `mtllib box2.mtl\nv 0 0 0\nv 2 0 0\nv 2 1 0\nv 0 1 0\nv 0 0 4\nv 2 0 4\nv 2 1 4\nv 0 1 4\ng a\nusemtl red\nf 1 2 3 4\nf 5 8 7 6\ng b\nusemtl grey\nf 1 5 6 2\nf 2 6 7 3\nf 3 7 8 4\nf 4 8 5 1\n`;
+const twoMatMtl = `newmtl red\nKd 1 0 0\nnewmtl grey\nKd 0.5 0.5 0.5\n`;
+/** the distinct part colours of a piece's parts, as "r,g,b" to two places, sorted */
+const coloursOf = (parts: readonly MeshPart[]): string[] =>
+  [...new Set(parts.map((p) => (p.color ? [p.color.r, p.color.g, p.color.b].map((c) => c.toFixed(2)).join(",") : "none")))].sort();
+{
+  const body =
+    `<pieceOfFurniture name='Two' model='m/box2.obj' x='0' y='0' width='200' depth='100' height='400'>` +
+    `<material name='grey' color='FF0000FF'/>` +
+    `<material name='red' shininess='0.5'/>` +
+    `</pieceOfFurniture>`;
+  const f = readSh3d(zipOf({ "Home.xml": home(body), "m/box2.obj": twoMatObj, "m/box2.mtl": twoMatMtl }), "two.sh3d");
+  const two = f.parts.filter((p) => p.name === "Two");
+  check(JSON.stringify(coloursOf(two)) === JSON.stringify(["0.00,0.00,1.00", "1.00,0.00,0.00"]), `a material child recolours its material's parts, the other keeps its colour (got ${JSON.stringify(coloursOf(two))})`);
+  check(f.skipped["material shininess (not drawn)"] === 1, `a shininess is counted, not drawn (skipped ${JSON.stringify(f.skipped)})`);
+  const plain = readSh3d(zipOf({ "Home.xml": home(`<pieceOfFurniture name='Two' model='m/box2.obj' x='0' y='0' width='200' depth='100' height='400'/>`), "m/box2.obj": twoMatObj, "m/box2.mtl": twoMatMtl }), "plain.sh3d");
+  check(near(areaOf(two), areaOf(plain.parts.filter((p) => p.name === "Two")), 1) && near(boundsOf(two)[3] - boundsOf(two)[0], 2000, 1e-3), "a piece with material children has the same faces as without");
+}
+{
+  const body = `<pieceOfFurniture name='Red' model='m/box2.obj' x='0' y='0' width='200' depth='100' height='400' color='FFFF0000'><material name='grey' color='FF0000FF'/></pieceOfFurniture>`;
+  const f = readSh3d(zipOf({ "Home.xml": home(body), "m/box2.obj": twoMatObj, "m/box2.mtl": twoMatMtl }), "colour-wins.sh3d");
+  check(JSON.stringify(coloursOf(f.parts.filter((p) => p.name === "Red"))) === JSON.stringify(["1.00,0.00,0.00"]), "a piece's colour wins over its material children");
+}
+{
+  // a material the model's library does not declare matches nothing (Sweet Home 3D matches the appearance name, which only a newmtl gives)
+  const body = `<pieceOfFurniture name='Undeclared' model='m/box3.obj' x='0' y='0' width='200' depth='100' height='400'><material name='grey' color='FF0000FF'/></pieceOfFurniture>`;
+  const f = readSh3d(zipOf({ "Home.xml": home(body), "m/box3.obj": twoMatObj.replace("mtllib box2.mtl\n", "") }), "undeclared.sh3d");
+  check(JSON.stringify(coloursOf(f.parts.filter((p) => p.name === "Undeclared"))) === JSON.stringify(["none"]), "a child of a material the model does not declare changes nothing");
+  check(f.skipped["material child naming no material of the model"] === 1, `and is counted (skipped ${JSON.stringify(f.skipped)})`);
+}
+{
+  // a texture child: the home's picture entry, planar coordinates over the piece (u runs 0 to 2 across 200 cm of a 100 cm picture, v to 5)
+  const body = `<pieceOfFurniture name='Tex' model='m/box2.obj' x='0' y='0' width='200' depth='100' height='400'><material name='grey'><texture name='Wood' width='100' height='100' image='tex1'/></material></pieceOfFurniture>`;
+  const png = new Uint8Array(64);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const f = readSh3d(zipOf({ "Home.xml": home(body), "m/box2.obj": twoMatObj, "m/box2.mtl": twoMatMtl, tex1: png }), "tex.sh3d");
+  const grey = f.parts.find((p) => p.name === "Tex" && p.texture !== undefined);
+  const tex = grey?.texture !== undefined ? f.textures?.[grey.texture] : undefined;
+  check(tex?.name === "Wood" && tex.mime === "image/png", `the material's texture is the home's picture (${tex?.name}, ${tex?.mime})`);
+  const uvs = (grey?.uvs ?? []).flat();
+  const us = uvs.filter((_, i) => i % 2 === 0);
+  const vs = uvs.filter((_, i) => i % 2 === 1);
+  check(grey !== undefined && grey.uvs !== undefined && grey.uvs.length === grey.faces.length && grey.color === undefined, "a textured part has one (u, v) list per face and no colour");
+  check(Math.max(...us) > 1.99 && Math.max(...us) < 2.01 && Math.max(...vs) > 4.99 && Math.max(...vs) < 5.01, `generated coordinates run u 0 to 2 and v 0 to 5 (got ${Math.max(...us)}, ${Math.max(...vs)})`);
+}
+
+// ---- stair cut-outs: a staircase on level 0 reaching level 1 takes its footprint out of the level 1 floor (and out of the
+// level 0 ceiling below its top); a stair that stops short takes nothing ----
+{
+  const levels =
+    `<level id='l0' name='Ground' elevation='0' floorThickness='12' height='250' elevationIndex='0'/>` +
+    `<level id='l1' name='First' elevation='262' floorThickness='12' height='250' elevationIndex='1'/>`;
+  const square = `<point x='0' y='0'/><point x='400' y='0'/><point x='400' y='300'/><point x='0' y='300'/>`;
+  const rooms = `<room level='l1'>${square}</room><room level='l0'>${square}</room>`;
+  // an L of 95% of the 100 x 100 cm box: its area is 0.95 m²
+  const stair = (h: number): string =>
+    `<pieceOfFurniture name='Stair' level='l0' model='m/box2.obj' x='200' y='150' width='100' depth='100' height='${h}' staircaseCutOutShape='M0,0 v0.9 h0.5 v0.1 h0.5 v-1 z'/>`;
+  const files = (h: number) => zipOf({ "Home.xml": home(levels + rooms + stair(h)), "m/box2.obj": twoMatObj, "m/box2.mtl": twoMatMtl });
+  const up = readSh3d(files(300), "stair.sh3d");
+  const floorFirst = up.parts.filter((p) => p.tag === "Floors" && p.group === "First");
+  const ceilGround = up.parts.filter((p) => p.tag === "Ceilings" && p.group === "Ground");
+  const floorGround = up.parts.filter((p) => p.tag === "Floors" && p.group === "Ground");
+  const ceilFirst = up.parts.filter((p) => p.tag === "Ceilings" && p.group === "First");
+  check(near(areaOf(floorFirst), 12e6 - 0.95e6, 1e2), `the level 1 floor has the 0.95 m² cut-out taken out (area ${areaOf(floorFirst) / 1e6} m², expected 11.05)`);
+  check(near(areaOf(ceilGround), 12e6 - 0.95e6, 1e2), `the level 0 ceiling under the stair's top is cut the same (area ${areaOf(ceilGround) / 1e6} m²)`);
+  check(near(areaOf(floorGround), 12e6, 1) && near(areaOf(ceilFirst), 12e6, 1), "the level 0 floor (the stair starts on it) and the top level's ceiling are not cut");
+  // plan (cm) of the cut's inside point (175, 150) is under no floor triangle; (175, 195) is outside the L and under one
+  const under = (parts: readonly MeshPart[], x: number, y: number): number => {
+    let n = 0;
+    const s = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number => (ax - cx) * (by - cy) - (bx - cx) * (ay - cy);
+    for (const p of parts)
+      for (const f of p.faces)
+        for (let i = 0; i + 8 < f.length; i += 9) {
+          const [ax, ay, bx, by, cx, cy] = [f[i], f[i + 1], f[i + 3], f[i + 4], f[i + 6], f[i + 7]];
+          const d1 = s(x * 10, -y * 10, ax, ay, bx, by);
+          const d2 = s(x * 10, -y * 10, bx, by, cx, cy);
+          const d3 = s(x * 10, -y * 10, cx, cy, ax, ay);
+          if ((d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0)) n++;
+        }
+    return n;
+  };
+  check(under(floorFirst, 175, 150) === 0 && under(floorFirst, 175, 195) > 0, `no level 1 floor under the cut (${under(floorFirst, 175, 150)} triangles) and floor under the rest of the room (${under(floorFirst, 175, 195)})`);
+  const low = readSh3d(files(100), "stair-low.sh3d");
+  check(near(areaOf(low.parts.filter((p) => p.tag === "Floors" && p.group === "First")), 12e6, 1) && near(areaOf(low.parts.filter((p) => p.tag === "Ceilings" && p.group === "Ground")), 12e6, 1), "a stair 1 m high reaches neither the level 1 floor nor the level 0 ceiling, so nothing is cut");
+}
+
 // ---- refusals ----
 check(throwsWith(() => readSh3d(zipOf({ Home: "\xac\xed\x00\x05" }), "old.sh3d"), "older than 5.3"), "a pre-5.3 home (only Home) is refused with the 5.3 message");
 check(throwsWith(() => readSh3d(zipOf({ "Home.xml": home("") }), "chair.sh3f"), "furniture library"), "a .sh3f furniture library is refused");

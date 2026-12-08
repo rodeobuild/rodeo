@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4531 parts: 683 ✅, 2788 🟡, 410 🟠, 650 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4532 parts: 683 ✅, 2790 🟡, 409 🟠, 650 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -60,7 +60,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 64 | 0 | 6 | 0% | 91% | 2026-12-08 | Confirm the north sign and find a real 2021+ file with a place: save a SketchUp model (2021 or later) with Ad… |
 | [MicroStation (.dgn)](dgn.md) | 57 | 0 | 40 | 10 | 7 | 0% | 70% | 2026-12-07 | Find a MicroStation-written V7 file (not DGNLib's, not the Imperial seeds) with a justified text, a rotated o… |
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-07 | Arcs: no arc's end point meets a line or text in its file (0 of 44), so the sweep and its direction are still… |
-| [Sweet Home 3D (.sh3d, .sh3f, .sh3p, .sh3t)](sh3d.md) | 48 | 2 | 26 | 14 | 6 | 4% | 58% | 2026-12-07 | The model's front outline for a piece with no cut-out shape and a non-rectangular front (Open questions), as… |
+| [Sweet Home 3D (.sh3d, .sh3f, .sh3p, .sh3t)](sh3d.md) | 49 | 2 | 28 | 13 | 6 | 4% | 61% | 2026-12-08 | The model's front outline for a piece with no cut-out shape and a non-rectangular front (Open questions), as… |
 | [Tekla Structures (.db1)](db1.md) | 39 | 4 | 15 | 2 | 18 | 10% | 49% | 2026-12-07 | Check the Renato model's members against its IFC export (Tekla writes one) for offsets, positions and the con… |
 | [3ds Max (.max)](max.md) | 33 | 2 | 15 | 3 | 13 | 6% | 52% | 2026-12-07 | Find a public `.max` with an Editable Mesh, from 2008 to 2021, with a licence that allows a test file (CC0, C… |
 | [Cinema 4D (.c4d)](c4d.md) | 33 | 0 | 18 | 10 | 5 | 0% | 55% | 2026-12-07 | Resolve the `0x04` / `DD 02` array in the macaw (byte 14573975) and the unknown-tag stops: `local_thickness_s… |
