@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4533 parts: 683 ✅, 2791 🟡, 409 🟠, 650 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4534 parts: 684 ✅, 2791 🟡, 409 🟠, 650 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -103,7 +103,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 92 | 13 | 67 | 1 | 11 | 14% | 87% | 2026-12-07 | Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves t… |
 | [Autodesk FBX (.fbx)](fbx.md) | 91 | 32 | 40 | 3 | 16 | 35% | 79% | 2026-12-07 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
-| [glTF (.glb, .gltf)](glb.md) | 83 | 6 | 65 | 4 | 8 | 7% | 86% | 2026-12-07 | Carry a shared mesh's Object Info to its symbol placements (the "glTF material" and extras sets, now only on… |
+| [glTF (.glb, .gltf)](glb.md) | 84 | 6 | 66 | 4 | 8 | 7% | 86% | 2026-12-08 | Carry a shared mesh's Object Info to its symbol placements (the "glTF material" and extras sets, now only on… |
 | [Alembic (.abc)](abc.md) | 62 | 33 | 10 | 6 | 13 | 53% | 69% | 2026-12-07 | Read the first `uv` and `N` samples of a PolyMesh (`unity/cubes_normals.abc`, `unity/deformingSubdTest.abc`)… |
 | [Houdini geometry (.geo, .bgeo)](houdini.md) | 60 | 44 | 8 | 7 | 1 | 73% | 87% | 2026-12-07 | Find a public binary `.bgeo` from Houdini 17 to 22 (the 22.0 `hapi.geo` has only a text form in the samples),… |
 | [Collada (.dae)](dae.md) | 57 | 0 | 46 | 2 | 9 | 0% | 81% | 2026-12-07 | Settle the Illusoft transparency case: it needs a rendered reference (Blender's alpha is the other reading; t… |
@@ -127,12 +127,12 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [PDF (.pdf)](pdf.md) | 133 | 8 | 110 | 2 | 13 | 6% | 89% | 2026-12-08 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
+| [PDF (.pdf)](pdf.md) | 133 | 9 | 109 | 2 | 13 | 7% | 89% | 2026-12-08 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 44 | 13 | 2 | 13% | 78% | 2026-12-07 | Apply the adjustment settings that are read (`brit`, `blnc`) on import instead of skipping them; read `levl`,… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 58 | 0 | 51 | 3 | 4 | 0% | 88% | 2026-12-08 | The middle and innermost metafiles of lo-TestEmfPlusDrawImagePointsWithMetafile: the middle one's comment at… |
 | [SVG (.svg)](svg.md) | 48 | 2 | 38 | 0 | 8 | 4% | 83% | 2026-12-07 | The CSS `clip` property on an image or nested svg (`masking_clip/simple-case`): not applied, as resvg and rsv… |
 | [U3D and PRC (3D in PDF)](u3d.md) | 48 | 5 | 24 | 1 | 18 | 10% | 60% | 2026-12-07 | A PRC file with tessellation (a CAD export: SolidWorks, Creo, Inventor, or NIST's PMI 3D PDFs). Then `prc.ts`… |
-| [Encapsulated PostScript (.eps)](eps.md) | 43 | 16 | 15 | 5 | 7 | 37% | 72% | 2026-12-07 | Confirm the DSC order (`%%Trailer` after the last page, `showpage` before it) against the DSC text, or with a… |
+| [Encapsulated PostScript (.eps)](eps.md) | 43 | 16 | 15 | 5 | 7 | 37% | 72% | 2026-12-08 | Confirm the DSC order (`%%Trailer` after the last page, `showpage` before it) against the DSC text, or with a… |
 | [HPGL and HP-GL/2 (.plt, .hpgl)](hpgl.md) | 36 | 0 | 30 | 0 | 6 | 0% | 83% | 2026-12-06 | Trace the missing segments in `ezdxf__PLOTFILE.plt` (180) and `ezdxf__GB01_Stahlbau.plt` (435): the `PE` runs… |
 | [DWF (.dwf, .dwfx)](dwf.md) | 31 | 15 | 5 | 7 | 4 | 48% | 65% | 2026-12-07 | Read the W2D colour map (indexed colours) so the colours match the viewer. Moves the indexed-colour line to ✅. |
 

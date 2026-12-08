@@ -3,11 +3,16 @@
 // Built in code, with no files needed: the inflater is checked against Node's zlib on random data at four
 // levels (stored, fast, default, best), and PNGs are written here (with zlib and the five row filters) in every
 // colour type and bit depth a glTF texture comes in, with a palette and tRNS transparency; each must decode to
-// the RGBA pixels the test computed. An interlaced PNG must be refused. The Khronos AlphaBlendModeTest image
-// was also checked against Pillow, byte for byte, outside this file (see the ledger page).
+// the RGBA pixels the test computed. Interlaced (Adam7) PNGs are built by pngFixtures.ts, in every colour type and
+// depth and with colour keys, and must decode to the same pixels as their plain twins. The Khronos AlphaBlendModeTest
+// image was also checked against Pillow, byte for byte, outside this file (see the ledger page).
 
 import { deflateSync, inflateSync, crc32 } from "node:zlib";
 import { decodePng, inflateZlib } from "./glbPng.ts";
+import { makePng, keyedSpec, PNG_KINDS, pngSpec, same, truth, concat } from "./pngFixtures.ts";
+import { parseGltf } from "./mesh.ts";
+
+const enc = new TextEncoder();
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -153,7 +158,6 @@ function expectRgba(width: number, height: number, colorType: number, depth: num
   return out;
 }
 
-const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 
 {
   // every colour type and depth a glTF texture can come in, with each filter type in turn
@@ -192,21 +196,104 @@ const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length &&
 }
 
 {
-  const interlaced = writePng(4, 4, 6, 8, new Array(64).fill(1), () => 0, { interlace: 1 });
+  // an interlaced (Adam7) PNG of every colour type and depth, plain and with a colour key: decoded to the pixels the
+  // samples give, and to the same pixels as its non-interlaced twin
+  let bad = 0;
+  const kinds: [number, number][] = [...PNG_KINDS];
+  for (const [colour, depth] of kinds) {
+    const inter = pngSpec(colour, depth, 13, 11, true);
+    const plain = pngSpec(colour, depth, 13, 11, false);
+    const got = decodePng(makePng(inter));
+    const twin = decodePng(makePng(plain));
+    if (got.width !== 13 || got.height !== 11 || !same(got.rgba, truth(inter)) || !same(got.rgba, twin.rgba)) bad++;
+  }
+  check(bad === 0, `interlaced PNGs of all ${kinds.length} colour type and depth pairs decode to their samples and to their plain twins' pixels`);
+  let keyBad = 0;
+  for (const [colour, depth] of [[0, 1], [0, 2], [0, 4], [0, 8], [0, 16], [2, 8], [2, 16]] as [number, number][]) {
+    for (const interlaced of [false, true]) {
+      const spec = keyedSpec(colour, depth, 11, 9, interlaced);
+      const img = decodePng(makePng(spec));
+      const clear = truth(spec).filter((_, i) => i % 4 === 3 && truth(spec)[i] === 0).length;
+      if (!same(img.rgba, truth(spec)) || img.rgba.filter((_, i) => i % 4 === 3 && img.rgba[i] === 0).length !== clear || clear === 0) keyBad++;
+    }
+  }
+  check(keyBad === 0, "colour keys on grey and RGB at 1 to 16 bits, plain and interlaced: the key pixels come out see-through, with the pixels they should have");
+  for (const [w, h] of [[1, 1], [2, 1], [1, 2], [3, 2], [9, 5]] as [number, number][]) {
+    const spec = pngSpec(6, 8, w, h, true);
+    check(same(decodePng(makePng(spec)).rgba, truth(spec)), `interlaced RGBA at ${w} by ${h}: passes with no pixels are skipped, the rest put back in place`);
+  }
   let message = "";
   try {
-    decodePng(interlaced);
+    decodePng(writePng(4, 4, 6, 8, new Array(64).fill(1), () => 0, { interlace: 2 }));
   } catch (e) {
     message = e instanceof Error ? e.message : String(e);
   }
-  check(message.includes("interlaced"), `an interlaced (Adam7) PNG is refused with a message: "${message}"`);
-  let bad = "";
+  check(message.includes("interlace method 2"), `a PNG with an unknown interlace method is refused with a message: "${message}"`);
+  let bad2 = "";
   try {
     decodePng(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]));
   } catch (e) {
-    bad = e instanceof Error ? e.message : String(e);
+    bad2 = e instanceof Error ? e.message : String(e);
   }
-  check(bad.length > 0, "a file cut off after its signature is refused, not read");
+  check(bad2.length > 0, "a file cut off after its signature is refused, not read");
+}
+
+{
+  // a glTF whose one texture is an interlaced RGBA PNG: parseGltf carries its bytes as a PNG texture, and the bytes
+  // decode to the picture's own alpha (the app takes a MASK or BLEND texture's alpha in the browser; this is the
+  // Node-side reader of the same bytes)
+  const spec = pngSpec(6, 8, 12, 8, true);
+  const png = makePng(spec);
+  const quad = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
+  const f32 = (v: number[]): Uint8Array => new Uint8Array(new Float32Array(v).buffer);
+  const u16 = (v: number[]): Uint8Array => new Uint8Array(new Uint16Array(v).buffer);
+  const posBytes = f32(quad);
+  const idxBytes = u16([0, 1, 2, 0, 2, 3]);
+  const uvBytes = f32([0, 0, 1, 0, 1, 1, 0, 1]);
+  const pad4 = (b: Uint8Array): Uint8Array => concat([b, new Uint8Array((4 - (b.length % 4)) % 4)]);
+  const bin = concat([pad4(posBytes), pad4(idxBytes), pad4(uvBytes), pad4(png)]);
+  const at = [0, pad4(posBytes).length, pad4(posBytes).length + pad4(idxBytes).length, pad4(posBytes).length + pad4(idxBytes).length + pad4(uvBytes).length];
+  const doc = {
+    asset: { version: "2.0" },
+    buffers: [{ byteLength: bin.length }],
+    bufferViews: [
+      { buffer: 0, byteOffset: at[0], byteLength: posBytes.length },
+      { buffer: 0, byteOffset: at[1], byteLength: idxBytes.length },
+      { buffer: 0, byteOffset: at[2], byteLength: uvBytes.length },
+      { buffer: 0, byteOffset: at[3], byteLength: png.length },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 4, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 6, type: "SCALAR" },
+      { bufferView: 2, componentType: 5126, count: 4, type: "VEC2" },
+    ],
+    images: [{ mimeType: "image/png", bufferView: 3 }],
+    textures: [{ source: 0 }],
+    materials: [{ name: "Cutout", alphaMode: "BLEND", pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], baseColorTexture: { index: 0 } } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 2 }, indices: 1, material: 0 }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
+  };
+  const jsonText = enc.encode(JSON.stringify(doc));
+  const jsonPad = concat([jsonText, new Uint8Array((4 - (jsonText.length % 4)) % 4).fill(0x20)]);
+  const total = 28 + jsonPad.length + bin.length;
+  const file = new Uint8Array(total);
+  const dv = new DataView(file.buffer);
+  dv.setUint32(0, 0x46546c67, true);
+  dv.setUint32(4, 2, true);
+  dv.setUint32(8, total, true);
+  dv.setUint32(12, jsonPad.length, true);
+  dv.setUint32(16, 0x4e4f534a, true);
+  file.set(jsonPad, 20);
+  dv.setUint32(20 + jsonPad.length, bin.length, true);
+  dv.setUint32(24 + jsonPad.length, 0x004e4942, true);
+  file.set(bin, 28 + jsonPad.length);
+  const f = parseGltf(file);
+  const tex = f.textures?.[0];
+  check(!!tex && tex.mime === "image/png" && tex.image.length === png.length && tex.image.every((b, i) => b === png[i]), "a glTF with an interlaced PNG texture reads it as a PNG texture with its bytes");
+  const back = tex ? decodePng(tex.image) : null;
+  check(!!back && back.hasAlpha && same(back.rgba, truth(spec)), "the texture's bytes decode to the picture's RGBA, alpha included");
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

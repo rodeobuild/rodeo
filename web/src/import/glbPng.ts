@@ -1,8 +1,11 @@
-// Decodes a PNG to 8-bit RGBA, with no browser and no dependency, so a glTF texture's alpha can be read where
-// a reader runs under Node as well (its colour is the browser's own job). It inflates the zlib stream itself
-// (stored, fixed and dynamic Huffman blocks, after Mark Adler's puff.c, public domain), undoes the five row
-// filters, and expands the colour types 0, 2, 3, 4 and 6 at bit depths 1 to 16, with tRNS transparency. An
-// interlaced (Adam7) PNG is refused. Used by a glTF texture's alpha, for a MASK or BLEND material.
+// Decodes a PNG to 8-bit RGBA, with no browser and no dependency, so a picture's pixels can be read where a reader
+// runs under Node as well. It inflates the zlib stream itself (stored, fixed and dynamic Huffman blocks, after Mark
+// Adler's puff.c, public domain), undoes the five row filters and the Adam7 interlace (pngInterlace.ts, which the PDF
+// writer shares), and expands the colour types 0, 2, 3, 4 and 6 at bit depths 1 to 16, with tRNS transparency. Used
+// by the converter's turned and clipped pictures (pictureRaster.ts), EMF export's pictures and the checks; the
+// browser's own decoder does the glTF textures in the app.
+
+import { adam7Rows, unfilterRows } from "./pngInterlace.ts";
 
 /** The RGBA pixels of a PNG: `rgba` holds width × height × 4 bytes, top row first, 8 bits to a channel. */
 export interface PngImage {
@@ -186,42 +189,21 @@ export function decodePng(bytes: Uint8Array): PngImage {
     at += 12 + len;
   }
   if (!width || !height) throw new Error("the PNG has no header");
-  if (interlace !== 0) throw new Error("an interlaced PNG is not read");
+  if (interlace !== 0 && interlace !== 1) throw new Error(`a PNG with interlace method ${interlace} is not read`);
   const channels = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[type];
   if (!channels) throw new Error(`a PNG of colour type ${type} is not read`);
   if (![1, 2, 4, 8, 16].includes(depth) || (type === 3 && depth === 16) || ((type === 2 || type === 4 || type === 6) && depth < 8)) throw new Error(`a PNG of colour type ${type} at ${depth} bits is not read`);
   if (type === 3 && !palette) throw new Error("the PNG has no palette");
 
+  // the rows' bytes with their filters undone: one image, or (Adam7) seven passes put back in place
   const data = inflateZlib(concat(idat));
   const bitsPerPixel = channels * depth;
   const stride = Math.ceil((width * bitsPerPixel) / 8);
-  const bpp = Math.max(1, bitsPerPixel >> 3);
-  if (data.length < height * (stride + 1)) throw new Error("the PNG's image data is cut short");
-  // undo the row filters into `raw`
-  const raw = new Uint8Array(height * stride);
-  for (let y = 0; y < height; y++) {
-    const f = data[y * (stride + 1)];
-    const src = y * (stride + 1) + 1;
-    const row = y * stride;
-    for (let x = 0; x < stride; x++) {
-      const a = x >= bpp ? raw[row + x - bpp] : 0;
-      const b = y > 0 ? raw[row - stride + x] : 0;
-      const c = x >= bpp && y > 0 ? raw[row - stride + x - bpp] : 0;
-      const v = data[src + x];
-      let p = 0;
-      if (f === 0) p = 0;
-      else if (f === 1) p = a;
-      else if (f === 2) p = b;
-      else if (f === 3) p = (a + b) >> 1;
-      else if (f === 4) {
-        const est = a + b - c;
-        const pa = Math.abs(est - a);
-        const pb = Math.abs(est - b);
-        const pc = Math.abs(est - c);
-        p = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-      } else throw new Error("a PNG row has a bad filter");
-      raw[row + x] = (v + p) & 0xff;
-    }
+  let raw: Uint8Array;
+  if (interlace === 1) raw = adam7Rows(data, width, height, channels, depth);
+  else {
+    if (data.length < height * (stride + 1)) throw new Error("the PNG's image data is cut short");
+    raw = unfilterRows(data, width, height, channels, depth);
   }
   // the samples of each pixel, scaled to 8 bits, and the transparency key
   const rgba = new Uint8Array(width * height * 4);

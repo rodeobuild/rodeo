@@ -2,10 +2,12 @@
 // (DCTDecode, grey or RGB; a CMYK JPEG is left out, as its inverted Adobe colours need a decode
 // array the writer doesn't use). A PNG is decoded to 8-bit grey or RGB samples: its palette is
 // looked up, 16-bit samples keep the high byte, and an alpha channel is mixed onto white, as the
-// PDF writer's EPSF path shows see-through colour on paper. Interlaced PNGs and anything else give
+// PDF writer's EPSF path shows see-through colour on paper. An interlaced (Adam7) PNG's passes are put
+// back in place by the row routines every PNG reader here shares (import/pngInterlace.ts). Anything else gives
 // null. The data is ASCII85 text, which Level 2 reads with currentfile /ASCII85Decode filter, so the
 // picture stays inside the text file.
 
+import { adam7Rows, unfilterRows } from "../import/pngInterlace.ts";
 import { inflate } from "./flate.ts";
 
 /** A picture ready for PostScript: its size, its colour components (1 grey, 3 RGB) and its data. */
@@ -110,7 +112,7 @@ function pngPicture(b: Uint8Array): PsPicture | null {
   let height = 0;
   let depth = 0;
   let colour = 0;
-  let interlaced = false;
+  let interlace = 0;
   let palette: Uint8Array | null = null;
   const idat: Uint8Array[] = [];
   for (let i = 8; i + 8 <= b.length; ) {
@@ -122,18 +124,19 @@ function pngPicture(b: Uint8Array): PsPicture | null {
       height = u32(i + 12);
       depth = b[i + 16];
       colour = b[i + 17];
-      interlaced = b[i + 20] !== 0;
+      interlace = b[i + 20];
     } else if (type === "PLTE") palette = data;
     else if (type === "IDAT") idat.push(data);
     else if (type === "IEND") break;
     i += 12 + len;
   }
-  if (width <= 0 || height <= 0 || interlaced || width * height > MAX_SAMPLES) return null;
+  if (width <= 0 || height <= 0 || interlace > 1 || width * height > MAX_SAMPLES) return null;
   const channels = ([1, 0, 3, 1, 2, 0, 4] as const)[colour] ?? 0;
   if (channels === 0 || ![1, 2, 4, 8, 16].includes(depth) || idat.length === 0) return null;
   if (colour === 3 && !palette) return null;
 
-  const rows = unfilter(inflate(join(idat)), width, height, channels, depth);
+  const raw = inflate(join(idat));
+  const rows = interlace === 1 ? adam7Rows(raw, width, height, channels, depth) : unfilterRows(raw, width, height, channels, depth);
   const stride = Math.ceil((width * channels * depth) / 8);
   const grey = colour === 0 || colour === 4;
   const comps = grey ? 1 : 3;
@@ -158,35 +161,6 @@ function pngPicture(b: Uint8Array): PsPicture | null {
     }
   }
   return { width, height, comps, data: out, jpeg: false };
-}
-
-/** Reverses the PNG row filters: the rows' bytes, without their filter bytes. */
-function unfilter(raw: Uint8Array, width: number, height: number, channels: number, depth: number): Uint8Array {
-  const stride = Math.ceil((width * channels * depth) / 8);
-  const bpp = Math.max(1, Math.ceil((channels * depth) / 8));
-  if (raw.length < (stride + 1) * height) throw new Error("the PNG's pixels are short");
-  const out = new Uint8Array(stride * height);
-  for (let y = 0; y < height; y++) {
-    const f = raw[y * (stride + 1)];
-    const src = y * (stride + 1) + 1;
-    const at = y * stride;
-    for (let x = 0; x < stride; x++) {
-      const v = raw[src + x];
-      const left = x >= bpp ? out[at + x - bpp] : 0;
-      const up = y > 0 ? out[at - stride + x] : 0;
-      const corner = x >= bpp && y > 0 ? out[at - stride + x - bpp] : 0;
-      out[at + x] = f === 0 ? v : f === 1 ? v + left : f === 2 ? v + up : f === 3 ? v + ((left + up) >> 1) : f === 4 ? v + paeth(left, up, corner) : v;
-    }
-  }
-  return out;
-}
-
-function paeth(a: number, b: number, c: number): number {
-  const p = a + b - c;
-  const pa = Math.abs(p - a);
-  const pb = Math.abs(p - b);
-  const pc = Math.abs(p - c);
-  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 }
 
 /** Sample i of a row of 1-, 2-, 4-, 8- or 16-bit samples (the high byte of 16-bit ones). */

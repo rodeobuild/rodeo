@@ -31,7 +31,7 @@ export interface RasterPicture {
 
 /**
  * The picture's pixels as a PNG or JPEG, decoded to RGBA; "not PNG or JPEG" for another kind (GIF, BMP, WebP, a file
- * that is neither), and "not decoded" when the decoder refuses it (an interlaced PNG, a bit depth it does not read, a
+ * that is neither), and "not decoded" when the decoder refuses it (a bit depth it does not read, a
  * CMYK or arithmetic-coded JPEG, a cut-short file). The reason is what a caller counts.
  */
 export function decodePicture(bytes: Uint8Array): DecodedPicture | "not PNG or JPEG" | "not decoded" {

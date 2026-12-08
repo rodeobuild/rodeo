@@ -16,6 +16,7 @@ import { fixtureDrawing } from "../convert/fixture.ts";
 import { layersPage, type DrawnPage } from "./pdf.ts";
 import { pageEps } from "./eps.ts";
 import { ascii85, psPicture } from "./epsPicture.ts";
+import { makePng, PNG_KINDS, pngSpec } from "../import/pngFixtures.ts";
 import { pagePreview, PREVIEW_SIDE } from "./epsPreview.ts";
 
 let failures = 0;
@@ -344,11 +345,26 @@ check("EPS: a 16-bit RGB PNG keeps the high byte of each sample", () => {
   assert.deepEqual(Array.from(pic.data), [0x12, 0xab, 0xef, 0x00, 0xff, 0x80]);
 });
 
-check("EPS: an interlaced PNG and a picture of no known format are left out and counted", () => {
-  const interlaced = png(1, 1, 2, 8, Uint8Array.from([0, 0, 0, 0]), { interlace: true });
-  assert.equal(psPicture(interlaced), null);
-  const eps = pageEps(pageOf("/Im1 Do /Im2 Do", { pictures: new Map([["Im1", interlaced], ["Im2", Uint8Array.from([1, 2, 3])]]), images: 2 }), "left");
-  assert.equal(eps.imagesLeftOut, 2);
+check("EPS: an interlaced PNG of every colour type and depth is written as its plain twin is", () => {
+  // odd sizes, so some Adam7 passes are empty and the last column and row fall in the later passes
+  for (const [colour, depth] of PNG_KINDS) {
+    for (const [w, h] of [[1, 1], [3, 2], [9, 7]]) {
+      const plain = psPicture(makePng(pngSpec(colour, depth, w, h, false)));
+      const interlaced = psPicture(makePng(pngSpec(colour, depth, w, h, true)));
+      assert.ok(plain && interlaced, `colour ${colour} at ${depth} bits, ${w} by ${h}`);
+      assert.equal(interlaced.width, w);
+      assert.equal(interlaced.comps, plain.comps);
+      assert.deepEqual(Array.from(interlaced.data), Array.from(plain.data), `colour ${colour} at ${depth} bits, ${w} by ${h}`);
+    }
+  }
+  const eps = pageEps(pageOf("/Im1 Do", { pictures: new Map([["Im1", makePng(pngSpec(2, 8, 9, 7, true))]]), images: 1 }), "left");
+  assert.equal(eps.imagesLeftOut, 0);
+  assert.ok(eps.text.includes("colorimage"));
+});
+
+check("EPS: a picture of no known format is left out and counted", () => {
+  const eps = pageEps(pageOf("/Im2 Do", { pictures: new Map([["Im2", Uint8Array.from([1, 2, 3])]]), images: 1 }), "left");
+  assert.equal(eps.imagesLeftOut, 1);
   assert.ok(!eps.text.includes("colorimage"));
 });
 

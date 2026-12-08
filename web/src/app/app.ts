@@ -4029,7 +4029,7 @@ export class App {
       const name = baseOf(store.fileName);
       const eps = pageEps(page, name);
       await out(`${name}.eps`, partsBlob(eps.parts, "application/postscript"));
-      this.imagesLeftOut(`${name}.eps`, eps.imagesLeftOut, "CMYK JPEGs and interlaced PNGs aren't written");
+      this.imagesLeftOut(`${name}.eps`, eps.imagesLeftOut, "CMYK JPEGs aren't written");
       if (eps.charactersLeftOut > 0) toast(`${eps.charactersLeftOut} ${eps.charactersLeftOut === 1 ? "character" : "characters"} of ${name}.eps (Chinese, Japanese, Korean or symbols) left out: export PDF to keep them.`, "info");
       return true;
     } catch (err) {
