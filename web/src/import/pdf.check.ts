@@ -422,6 +422,10 @@ function formPdf(needAppearances: boolean, withAppearance: boolean): Uint8Array 
   const hexPic = Buffer.concat([enc("q 20 0 0 10 0 0 cm BI /W 2 /H 2 /BPC 8 /CS /G /F /AHx ID 80 40 20 10> EI Q")]);
   const hexPage = await firstPage(onePage(hexPic, ""));
   check(hexPage.pictures.length === 1, `an inline picture with an ASCII-hex filter is read (${hexPage.pictures.length} pictures)`);
+  // the same hex data running straight into EI with no white space before it (as a fax-coded glyph picture in a public
+  // Type 3 font does): the first EI that the content stream's own text follows ends the data
+  const tightPage = await firstPage(onePage(Buffer.concat([enc("q 20 0 0 10 0 0 cm BI /W 2 /H 2 /BPC 8 /CS /G /F /AHx ID 80 40 20 10>EI Q 0 0 m 5 5 l S")]), ""));
+  check(tightPage.pictures.length === 1 && tightPage.paths.length === 1 && !tightPage.skipped["inline pictures"], `an inline picture whose data runs into EI is read, and the page goes on after it (${tightPage.pictures.length} pictures, ${tightPage.paths.length} paths, ${JSON.stringify(tightPage.skipped)})`);
   const stencil = Buffer.concat([enc("q 20 0 0 10 0 0 cm BI /W 8 /H 2 /IM true ID "), Uint8Array.of(0xaa, 0x55), enc(" EI Q")]);
   const stPage = await firstPage(onePage(stencil, ""));
   // a stencil with no fill set: black, painted where its 0 samples are

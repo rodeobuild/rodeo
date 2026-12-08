@@ -2253,7 +2253,21 @@ function inlineImage(b: Uint8Array, from: number): { dict: Dict; data: Uint8Arra
   for (let i = start; i + 1 < b.length; i++) {
     if (isEI(i) && i - 1 >= start && SPACE[b[i - 1]]) return { dict, data: b.subarray(start, i - 1), end: i + 2 };
   }
+  // some writers put no white space before EI (a fax-coded glyph picture in a Type 3 font, say): then the first EI
+  // that the content stream's own text follows (printable characters, or the stream's end) ends the data
+  for (let i = start; i + 1 < b.length; i++) {
+    if (isEI(i) && textFollows(b, i + 2)) return { dict, data: b.subarray(start, i), end: i + 2 };
+  }
   return null;
+}
+
+/** Whether the bytes from `at` are content-stream text (printable ASCII and white space) for a few bytes, or the end. */
+function textFollows(b: Uint8Array, at: number): boolean {
+  for (let i = at; i < Math.min(b.length, at + 16); i++) {
+    const c = b[i];
+    if (!(c === 9 || c === 10 || c === 13 || (c >= 32 && c < 127))) return false;
+  }
+  return true;
 }
 
 const PNG_SIGNATURE = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
