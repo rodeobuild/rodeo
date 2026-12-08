@@ -261,6 +261,52 @@ const INDIRECTION = GUID(0xb1);
   check(w !== undefined && near(w.faces.outside, off) && w.footprint !== null && onFaces(w) === 4 && near(w.box?.max.z ?? 0, 2.9), "wall (28): faces, footprint and cached box");
 }
 
+// ---- the same wall in Archicad 26 framing (2026-12-08): 25's chain, and a 41-byte block where 25's gable list starts --
+
+{
+  const t = 0.3;
+  const off = 0.1;
+  // the 28 body with the block after the composite (41 bytes: 01 05 00 01 00, 35 zeros, 01), then 28's fields 41 bytes on
+  const body26 = (w: Bytes) => {
+    const E = w.length;
+    w.f64(1).f64(2).f64(6).f64(2);
+    w.to(E, 0x38).attr(11).attr(12).attr(13).u8(1).u8(0).u8(0);
+    w.f64(t).f64(t).to(E, 0x75).f64(0);
+    w.to(E, 0x91).f64(0).f64(2.8).f64(0.1);
+    w.to(E, 0xb8).u16(0).f64(Math.PI / 2).f64(Math.PI / 2);
+    w.to(E, 0xd5).attr(21).to(E, 0xe1).u16(1).attr(31);
+    w.hex("0105000100").zeros(35).u8(1);
+    w.u8(0).u32(0);
+    w.u8(0).i32(0).f64(off).zeros(3).u32(4);
+    w.put(polygon([[{ x: 1, y: 2.1 }, { x: 1, y: 1.8 }, { x: 6, y: 1.8 }, { x: 6, y: 2.1 }]]));
+    w.u32(0).f64(1).f64(1.8).f64(6).f64(2.1).f64(0.1).f64(2.9).zeros(25);
+  };
+  // the same without the block and with no list either: 25's reader needs its gable list, so this is refused
+  const body25Bare = (w: Bytes) => {
+    const E = w.length;
+    w.f64(1).f64(2).f64(6).f64(2);
+    w.to(E, 0x38).attr(11).attr(12).attr(13).u8(1).u8(0).u8(0);
+    w.f64(t).f64(t).to(E, 0x75).f64(0);
+    w.to(E, 0x91).f64(0).f64(2.8).f64(0.1);
+    w.to(E, 0xb8).u16(0).f64(Math.PI / 2).f64(Math.PI / 2);
+    w.to(E, 0xd5).attr(21).to(E, 0xe1).u16(1).attr(31);
+    w.u8(0).u32(0);
+    w.u8(0).i32(0).f64(off).zeros(3).u32(4);
+    w.put(polygon([[{ x: 1, y: 2.1 }, { x: 1, y: 1.8 }, { x: 6, y: 1.8 }, { x: 6, y: 2.1 }]]));
+    w.u32(0).f64(1).f64(1.8).f64(6).f64(2.1).f64(0.1).f64(2.9).zeros(25);
+  };
+  const wall26 = element(CLASS.wall, { version: 25, layer: 5, story: 1, id: "W-26", wall: true }, body26);
+  const wallBare = element(CLASS.wall, { version: 25, layer: 5, story: 1, id: "W-25X", wall: true }, body25Bare);
+  check(internals.frameOf(wall26)?.version === 25, "Archicad 26 walls: framed as 25 (the same chain), told apart by the block");
+  const c = readConstruction(new Map([[CLASS.wall, [obj(GUID(0x26), wall26)]]]));
+  const w = c.walls.find((x) => x.id === "W-26");
+  check(c.walls.length === 1 && Object.keys(c.problems).length === 0, "wall (26): decodes with the block, with no problems");
+  check(w !== undefined && w.version === 25 && w.layer === 5 && w.story === 1 && near(w.begin.x, 1) && near(w.end.x, 6) && near(w.thickness, t) && near(w.height, 2.8) && near(w.bottomOffset, 0.1) && w.structure === "basic" && w.composite === 31 && w.buildingMaterial === 21, "wall (26): header and fields as Archicad 28's");
+  check(w !== undefined && near(w.faces.outside, off) && w.footprint !== null && onFaces(w) === 4 && near(w.box?.max.z ?? 0, 2.9) && w.flipped === false && w.gables.length === 0, "wall (26): faces, footprint after the block, cached box, no gables");
+  const cb = readConstruction(new Map([[CLASS.wall, [obj(GUID(0x25), wallBare)]]]));
+  check(cb.walls.length === 0 && cb.problems.Wall === 1, "wall (25 layout) with neither the block nor its gable list is still refused");
+}
+
 /** How many of a wall's footprint points lie on its faces (straight) or their arcs (curved). */
 function onFaces(w: Wall, eps = 0.02): number {
   const pts = w.footprint?.contours.flat() ?? [];

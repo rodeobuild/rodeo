@@ -868,7 +868,10 @@ function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
   let q = F + 28 + 5;
   // in 25 and 27 a second gable list here (its records as in the header's)
   const gables = [...h.gables];
-  if (h.version === 25 || h.version === 27) {
+  // some Archicad 25 and 26 walls keep a 41-byte block where that list would start, and no list: the flip byte
+  // comes 41 bytes later than in 25's or 28's layout (wallBlock41)
+  if (h.version === 25 && wallBlock41(d, F)) q += 41;
+  else if (h.version === 25 || h.version === 27) {
     need(u16(d, q) === 1, "no gable list");
     const n = u32(d, q + 2);
     q += 6;
@@ -992,6 +995,21 @@ function readWall21(o: ArchicadObject, h: Header, byGuid: ReadonlyMap<string, Ar
 }
 
 const WALL_FIELDS = [3, 0, 2, 0, 2, 0, 2, 0, 1, 0];
+
+/**
+ * Whether the wall body has the 41-byte block at F+28, where 25's second gable list starts: 01 05 00 01 00, 35 zero
+ * bytes and 01. It is in 71 of the 76 walls of kuvbur/AddOn_SomeStuff's test_26.pln (saved by Archicad 26) and
+ * test_27.pln (saved by 25), the same 41 bytes in each, and in no wall of their 28 save, where the flip byte follows
+ * the composite directly. The five other walls of those files have no such block and read through 25's list. Its
+ * meaning is not known (2026-12-08).
+ */
+function wallBlock41(d: Uint8Array, F: number): boolean {
+  const o = F + 28;
+  if (o + 41 > d.length) return false;
+  if (d[o] !== 1 || d[o + 1] !== 5 || d[o + 2] !== 0 || d[o + 3] !== 1 || d[o + 4] !== 0 || d[o + 40] !== 1) return false;
+  for (let k = 5; k < 40; k++) if (d[o + k] !== 0) return false;
+  return true;
+}
 
 // ---- slabs -------------------------------------------------------------------------------------
 
