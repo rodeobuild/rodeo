@@ -15,7 +15,7 @@ import { showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "../../../app/units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import type { NewWorksheet } from "@rodeo.build/vwx";
 import { freeName } from "../connectcad/ccadReports.ts";
 import { addMagicSheet, magicSheetParts } from "../docs/magicSheetDialog.ts";

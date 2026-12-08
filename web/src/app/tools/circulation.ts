@@ -36,7 +36,7 @@ import type { MarkerDrawing } from "../markerShapes.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { formatLengthValue } from "../units.ts";
+import { formatLengthValue } from "@rodeo.build/vwx/units";
 import { PlaceTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 

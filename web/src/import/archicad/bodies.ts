@@ -1,6 +1,6 @@
 // Shapes an Archicad import builds for itself, in Rodeo's terms (mm, z up, absolute z): plan
 // contours with their arced edges turned into points, and 3D bodies as faces (flat corner lists,
-// x, y, z triples) for building.ts to hand to import/building.ts. Archicad keeps an element's
+// x, y, z triples) for building.ts to hand to packages/vwx/src/building.ts. Archicad keeps an element's
 // parameters, not its 3D model, so walls that aren't plain, roofs, terrain meshes, beams, columns
 // and curtain wall parts are built here from what the element stores; doors, windows and objects,
 // whose shapes are GDL scripts, get the box of their sizes.

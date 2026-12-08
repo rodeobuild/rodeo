@@ -15,7 +15,7 @@ import { showDialog } from "../../../app/menubar.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "../../../app/units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { nextName, UNKNOWN, type Socket } from "./ccadShapes.ts";
 import { natural } from "./ccadReports.ts";
 import {

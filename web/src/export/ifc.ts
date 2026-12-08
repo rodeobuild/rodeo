@@ -28,9 +28,9 @@
 
 import earcut from "earcut";
 import type { BuildLayer, Mesh3D, ObjectInfo, ObjectRecord, Pt, RecordField, VwxDocument } from "@rodeo.build/vwx/types";
-import { joinParts } from "./parts.ts";
-import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from "../app/space/model.ts";
-import { prismFaces, volumeSpan } from "../app/space/volume.ts";
+import { joinParts } from "@rodeo.build/codecs";
+import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from "@rodeo.build/vwx/space";
+import { prismFaces, volumeSpan } from "@rodeo.build/vwx/spaceVolume";
 import { type Point, polygonFaces } from "./ifcPolygons.ts";
 import { measureTriangles } from "./ifcQuantities.ts";
 import { predefinedSlotOf, SPACE_TYPES, shapeTypeOf } from "./ifcPredefined.ts";

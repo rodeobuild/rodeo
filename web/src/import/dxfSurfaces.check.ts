@@ -13,7 +13,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseDwg } from "./dwg.ts";
 import { parseDxf, type DxfMesh } from "./dxf.ts";
-import { loadOcct } from "./occt.ts";
+import { loadOcct } from "@rodeo.build/brep";
 import { meshSolids } from "./solids.ts";
 
 let failures = 0;

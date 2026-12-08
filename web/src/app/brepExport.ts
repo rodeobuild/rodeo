@@ -3,9 +3,9 @@
 // a .stp file (export/step.ts) or an .igs file (export/iges.ts).
 
 import { exportIges } from "../export/iges.ts";
-import { partsBlob } from "../export/parts.ts";
+import { partsBlob } from "@rodeo.build/codecs";
 import { exportStep, type StepVersion } from "../export/step.ts";
-import { modelOf } from "../export/scene3d.ts";
+import { modelOf } from "@rodeo.build/vwx/scene3d";
 import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { download } from "./fileio.ts";

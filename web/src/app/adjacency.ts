@@ -13,10 +13,10 @@ import { pointInPolygon } from "./geom.ts";
 import { spaceOf } from "./planShapes.ts";
 import { layerScaleOf, SPACE_FORMAT, spacesOn, recordFormat, type SpaceGroup } from "./spaces.ts";
 import { labelPoint } from "./space/draw.ts";
-import { F, frameOf, measured, nameOf, signedArea, spaceOf as spaceObjectOf } from "./space/model.ts";
+import { F, frameOf, measured, nameOf, signedArea, spaceOf as spaceObjectOf } from "@rodeo.build/vwx/space";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
-import { formatArea, parseLength } from "./units.ts";
+import { formatArea, parseLength } from "@rodeo.build/vwx/units";
 
 export const SPACE_LINK = "Space Link";
 export const ADJACENCY_MATRIX = "Adjacency Matrix";

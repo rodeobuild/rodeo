@@ -13,7 +13,7 @@ import { isDerivedId } from "./scene.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
-import { millimetresPerUnit } from "./units.ts";
+import { millimetresPerUnit } from "@rodeo.build/vwx/units";
 
 export const AUTO_HYBRID = "Rodeo Auto Hybrid";
 

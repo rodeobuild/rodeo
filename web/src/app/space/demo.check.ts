@@ -12,7 +12,7 @@ import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openVwx, type EditSession, type Pt, type VwxDocument } from "@rodeo.build/vwx";
 import { drawSpace, reshapeSpace } from "./draw.ts";
-import { allSpaces, boundaryOf, cleanRing, F, measured, netBoundaryOf, signedArea, spaceOf, type Space } from "./model.ts";
+import { allSpaces, boundaryOf, cleanRing, F, measured, netBoundaryOf, signedArea, spaceOf, type Space } from "@rodeo.build/vwx/space";
 
 const DEMOS = fileURLToPath(new URL("../../../../samples/demos/", import.meta.url));
 const FILES = ["2023/DoverDam.vwx", "2024/Dover Dam.vwx", "2025/Dover Dam.vwx", "2026/Dover Dam.vwx"];

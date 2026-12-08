@@ -11,7 +11,7 @@ import { dimensionTape, type DimensionTape, type TapeNumbers } from "../tapeShap
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";
-import { formatLengthValue, unitLabel } from "../units.ts";
+import { formatLengthValue, unitLabel } from "@rodeo.build/vwx/units";
 import { addPieces, layerScale, preview, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 

@@ -9,10 +9,10 @@
 // fills). A pixel the picture's edge or the clip's crosses takes the share of it inside both, measured on 256 points
 // (`coverage`), as the canvas antialiases its edges. The output is a PNG, which keeps the alpha.
 
-import type { Pt } from "@rodeo.build/vwx/types";
-import { decodeJpeg } from "./emfJpeg.ts";
-import { decodePng } from "./glbPng.ts";
-import { encodePng } from "./ifcTextures.ts";
+import type { Pt } from "./types.ts";
+import { decodeJpeg } from "@rodeo.build/codecs";
+import { decodePng } from "@rodeo.build/codecs";
+import { encodePng } from "@rodeo.build/codecs";
 import { CANVAS_MAX_PIXELS, CANVAS_MAX_SIDE, pictureCanvas, type PictureCanvas, type PictureFit } from "./pictureFit.ts";
 
 /** A PNG or JPEG decoded to 8-bit RGBA, rows top down (straight alpha; a JPEG is opaque). */

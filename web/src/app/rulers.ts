@@ -9,7 +9,7 @@ import { appContext } from "./ext.ts";
 import { ACCENT } from "./renderer.ts";
 import { store } from "./state.ts";
 import type { Painter } from "./tools.ts";
-import { formatLengthValue, lengthSuffix, millimetresPerUnit } from "./units.ts";
+import { formatLengthValue, lengthSuffix, millimetresPerUnit } from "@rodeo.build/vwx/units";
 
 const KEY = "openvwx.rulers";
 /** a ruler's breadth, CSS px (styles.css moves the bars by as much) */

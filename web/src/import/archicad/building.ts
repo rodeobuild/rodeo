@@ -28,7 +28,7 @@
 // are counted as left out.
 
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
-import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Slab, type Storey, type TextureImage, type Wall } from "../building.ts";
+import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import type { PropertyDefinition } from "./properties.ts";
 import { dashesOfLineType, type DashedLine } from "./lineTypes.ts";

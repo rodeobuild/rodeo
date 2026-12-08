@@ -8,7 +8,7 @@
 // image was also checked against Pillow, byte for byte, outside this file (see the ledger page).
 
 import { deflateSync, inflateSync, crc32 } from "node:zlib";
-import { decodePng, inflateZlib } from "./glbPng.ts";
+import { decodePng, inflateZlib } from "@rodeo.build/codecs";
 import { makePng, keyedSpec, PNG_KINDS, pngSpec, same, truth, concat } from "./pngFixtures.ts";
 import { parseGltf } from "./mesh.ts";
 

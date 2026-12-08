@@ -7,7 +7,7 @@
 
 import type { CadConvert } from "../import/native.ts";
 import { ifcReader } from "../import/ifc.ts";
-import { occtLib, releaseOcct } from "../import/occt.ts";
+import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import { stopsAfterTrap } from "@rodeo.build/vwx/parasolid";
 import { type EditSession, openVwx } from "@rodeo.build/vwx";

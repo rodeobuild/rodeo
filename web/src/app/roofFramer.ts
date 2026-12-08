@@ -12,7 +12,7 @@ import { frameRoof, roofTakeOff, type RidgeElevation, type RoofFramerSpec, type 
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
-import { formatLength, millimetresPerUnit } from "./units.ts";
+import { formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
 
 const TIMBER = { r: 0.82, g: 0.68, b: 0.47 };
 const SHEET_NAME = "Roof Framing Take-Off";

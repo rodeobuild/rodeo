@@ -11,7 +11,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
-import type { Body } from "./building.ts";
+import type { Body } from "@rodeo.build/vwx/building";
 import { revitBuilding } from "./rvtBuilding.ts";
 import { readWith } from "./rvtModel.ts";
 import { type WallBox, type WallFrame, boxTriangles, cutBodyWall, holeRays, ifcOpenings, isClosed, openingBoxIn, outlineIn, parseStep, signedVolume, triangulate, wallFrameOf } from "./rvtOpenings.ts";

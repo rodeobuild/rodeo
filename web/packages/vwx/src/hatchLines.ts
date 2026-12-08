@@ -6,8 +6,8 @@
 // drawing units a hatch unit (a page hatch takes the layer's scale as k, any other the object's pattern scale).
 // Pure geometry, no file text, so every writer can use it.
 
-import type { Affine, BBox, FillMapping, HatchFill, Pt } from "@rodeo.build/vwx/types";
-import { applyAffine } from "@rodeo.build/vwx/encode";
+import type { Affine, BBox, FillMapping, HatchFill, Pt } from "./types.ts";
+import { applyAffine } from "./encode.ts";
 
 /**
  * One line family in drawing coordinates: lines through base + j·offset for every integer j, each running along

@@ -22,7 +22,7 @@ import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { decompress } from "fzstd";
 import { blendMaterials, blendUvSums, nurbCurvePoints, nurbKnots, nurbSurfacePoints, parseBlend } from "./blend.ts";
-import type { Property } from "./building.ts";
+import type { Property } from "@rodeo.build/vwx/building";
 import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeNode, type MeshView } from "./mesh.ts";
 
 let failures = 0;

@@ -11,7 +11,7 @@
 import { meshPieces } from "@rodeo.build/vwx/edit";
 import type { MeshFile, MeshTreeNode } from "../import/mesh.ts";
 import type { NewShape, Pt, Shape } from "@rodeo.build/vwx/types";
-import type { FlatObject, Model3D, ModelObject } from "./scene3d.ts";
+import type { FlatObject, Model3D, ModelObject } from "@rodeo.build/vwx/scene3d";
 
 /** What a Rhino file's top-level object was as it came in, in the drawing's millimetres, to know it by later. */
 export interface RhinoPrint {

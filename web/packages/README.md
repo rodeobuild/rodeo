@@ -6,7 +6,8 @@ Rodeo's file formats, one package each, so any program can read and write them, 
 |---|---|
 | [@rodeo.build/format](format) | The contract every package keeps (`FormatSpec`, `FormatLib`), the 3D model readers give (`MeshModel`) and writers take (`Model3D`), the Object Info sets readers fill (`Property`, `PropertySets`), and small helpers (`triangulate`, `treeTop`, `treeFaces`, `treeLines`, `unfoldTree`, `placementOf`, `det3`, `baseKey`, `decodeText`) |
 | [@rodeo.build/vwx](vwx) | Vectorworks (.vwx, .sta, MiniCAD .mcd), read and write, and the drawing model Rodeo keeps every drawing in, which the other drawing formats read into and write from |
-| [@rodeo.build/codecs](codecs) | The byte formats files are built from: numbers, CRC-32, zlib, gzip, zip, XML, TGA |
+| [@rodeo.build/codecs](codecs) | The byte formats files are built from: numbers, CRC-32, zlib, gzip, zip, XML, TGA, PNG and JPEG, Windows bitmaps (DIB), OLE compound files, and the parts writer big files are streamed through |
+| [@rodeo.build/brep](brep) | The neutral B-rep model (bodies, faces, loops, curves and surfaces) the solid formats read into, and OpenCascade's mesher (occt-import-js), which the program loads and passes in |
 | [@rodeo.build/ply](ply) | PLY, read and write |
 | [@rodeo.build/off](off) | OFF, read |
 | [@rodeo.build/vox](vox) | MagicaVoxel, read |
@@ -64,8 +65,8 @@ Some files moved here are still reached by their old paths (`web/packages/vwx/sr
 
 ## Moving a format here
 
-1. `git mv` its reader to `packages/<name>/src/read.ts` (and writer to `write.ts`, checks beside them) so history follows. A check of the editor's own code (as `nearOrigin`, which the importer runs after the CityGML reader) stays in `web/src` as its own check.
-2. Point its imports at `@rodeo.build/format` (the model types, `triangulate`, the tree helpers, `baseKey`, `decodeText`) and `@rodeo.build/codecs`. Something it needs from the editor means the shared part belongs in one of those two packages first.
+1. Move its files with `npx tsx scripts/packages.ts move <name> src/import/foo.ts=read.ts src/export/foo.ts=write.ts …` (`=<as>` renames; a folder keeps its files' paths). It runs `git mv`, so history follows, and rewrites every import of them, in the editor and in the moved files, to the package; it prints what the moved files still import from the editor. Several sessions can move formats in one folder at once: it takes a lock (`web/.packages.lock`). A check of the editor's own code (as `nearOrigin`, which the importer runs after the CityGML reader) stays in `web/src` as its own check.
+2. Point what is left at the packages: `@rodeo.build/format` (the model types, `triangulate`, the tree helpers, `baseKey`, `decodeText`), `@rodeo.build/codecs`, `@rodeo.build/brep`, and the drawing model's modules (`@rodeo.build/vwx/<module>`; `meshFile` holds the `MeshFile` the 3D readers give the editor, `bounds` the extents of shapes). Something it needs from the editor means the shared part belongs in one of those first; what only the editor can do (load a WebAssembly file by its URL, draw on a canvas) it passes in, as `web/src/app/occtLib.ts` passes OpenCascade's loader.
 3. Write `src/info.ts` (its spec, with the version rows moved out of `web/src/convert/versions.ts`), `src/index.ts` (its `FormatLib`), `package.json` and `README.md` (copy a neighbour's).
 4. Point the editor at it: the `import()` in `web/src/app/meshImport.ts` and `web/src/convert/read.ts`, its row in `formats.ts` (`fromSpec`), its versions in `versions.ts`, and its spec in `web/src/convert/packages.ts`.
 5. Run `npx tsx scripts/packages.ts write`, `npx tsc --noEmit`, the package's checks, `npx tsx scripts/versions.ts check` and `npx tsx scripts/packages.ts try`. Update the format's ledger page (docs/formats/) with its new paths.

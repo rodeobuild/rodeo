@@ -18,7 +18,7 @@ import { readContainer } from "@rodeo.build/vwx/container";
 import { openVwx } from "@rodeo.build/vwx";
 import { type Rec, buildTree, splitRecords } from "@rodeo.build/vwx/records";
 import type { FillMapping, GradientStop, HatchFill, ObjectInfo, Pt, VwxDocument } from "@rodeo.build/vwx/types";
-import { boxOf, hatchFamilies, hatchStrokes } from "./hatchLines.ts";
+import { boxOf, hatchFamilies, hatchStrokes } from "@rodeo.build/vwx/hatchLines";
 import { patternLineOf } from "./dxfHatch.ts";
 import { type DxfDrawing, type DxfShape, parseDxf } from "../import/dxf.ts";
 import { parseDwg } from "../import/dwg.ts";
@@ -26,8 +26,8 @@ import { DXF_DEFAULT, DXF_VERSIONS, type DxfVersion, exportDxf } from "./dxf.ts"
 import { type AnyDimensionFacts, type AnyDimensionLayout, type OrdinateFacts, type WrittenDimensionFacts, anyDimensionLayout } from "./dxfDimension.ts";
 import { normalOf, ordinateDrawing, ordinateFrame, ordinateLength } from "../app/dimension.ts";
 import { dimensionFactsOf } from "@rodeo.build/vwx/vwxDimension";
-import { modelOf } from "./scene3d.ts";
-import { shapeBounds } from "./svg.ts";
+import { modelOf } from "@rodeo.build/vwx/scene3d";
+import { shapeBounds } from "@rodeo.build/vwx/bounds";
 import { placeMesh } from "../convert/place.ts";
 import { parseObj } from "../import/mesh.ts";
 

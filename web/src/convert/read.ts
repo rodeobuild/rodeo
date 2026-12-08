@@ -9,7 +9,7 @@ import { revitDrawing, revitGrids, revitLevels } from "../app/revitImport.ts";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { bytesSource } from "@rodeo.build/vwx/container";
 import { type EditSession, openVwx } from "@rodeo.build/vwx";
-import { isCompoundFile } from "../import/cfb.ts";
+import { isCompoundFile } from "@rodeo.build/codecs";
 import { dxfCodePage, dxfTextDecoder, type DxfDrawing, isBinaryDxf, parseDxf } from "../import/dxf.ts";
 import { parseDwg } from "../import/dwg.ts";
 import { parseDgn } from "../import/dgn.ts";
@@ -422,11 +422,11 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     }
     case "las": {
       // a .laz (and a COPC file) is decoded first, with laz-perf (import/laz.ts)
-      const [{ readLasFile }, { cloudToMeshFile }] = await Promise.all([import("../import/las.ts"), import("../import/pointcloud.ts")]);
+      const [{ readLasFile }, { cloudToMeshFile }] = await Promise.all([import("../import/las.ts"), import("@rodeo.build/vwx/pointcloud")]);
       return nearOrigin(cloudToMeshFile(await readLasFile(bytes)));
     }
     case "e57": {
-      const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([import("../import/e57.ts"), import("../import/pointcloud.ts")]);
+      const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([import("../import/e57.ts"), import("@rodeo.build/vwx/pointcloud")]);
       return nearOrigin(cloudToMeshFile(parseE57(bytes)));
     }
     case "cad": {

@@ -13,7 +13,7 @@
 
 import type { Attributes, EditSession, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { reshapeSpace } from "./draw.ts";
-import { allSpaces, centroidOf, cleanRing, F, frameOf, insideRing, measured, netBoundaryOf, SPACE, spaceOf, type Space } from "./model.ts";
+import { allSpaces, centroidOf, cleanRing, F, frameOf, insideRing, measured, netBoundaryOf, SPACE, spaceOf, type Space } from "@rodeo.build/vwx/space";
 import { roomsOf, type WallRoom } from "./walls.ts";
 import { ringArea } from "../wallPolys.ts";
 

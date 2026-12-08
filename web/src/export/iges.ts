@@ -9,8 +9,8 @@
 
 import { baseOf } from "../app/saveFormats.ts";
 import { closes, facePlane, objectBodies, sub, type Face, type V3 } from "./bodies.ts";
-import type { Model3D } from "./scene3d.ts";
-import { PartsWriter } from "./parts.ts";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
+import { PartsWriter } from "@rodeo.build/codecs";
 
 export interface IgesExport {
   /** The file in pieces, which join to `text`; a big model's file is written from these. */

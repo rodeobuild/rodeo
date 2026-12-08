@@ -15,7 +15,8 @@ import { zipFiles } from "../export/zip.ts";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
 import { readFcstd } from "./fcstd.ts";
 import { type CadConvert, readNative } from "./native.ts";
-import { occtLib, type OcctLoader } from "./occt.ts";
+import type { OcctLoader } from "@rodeo.build/brep";
+import { occtLib } from "../app/occtLib.ts";
 import { readBrep } from "./step.ts";
 
 let failures = 0;

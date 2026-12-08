@@ -2,15 +2,18 @@
 // so every y is negated. Geometry stays in world millimetres, whatever the document's units.
 
 import { drawsPen, fillPatternBits, mixByBits } from "@rodeo.build/vwx/attrs";
-import { childrenByParent, holesOf, isHoleOf } from "../app/holes.ts";
-import { arcBounds, textBaselines } from "@rodeo.build/vwx/geometry";
+import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
+import { textBaselines } from "@rodeo.build/vwx/geometry";
+import { arcPoint, findLayer, shapeBounds, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
+// the bounds helpers moved to @rodeo.build/vwx/bounds; kept here for the code that imports them from svg.ts
+export { arcPoint, findLayer, shapeBounds, shownBounds, unionBounds };
 import { markerPaths } from "@rodeo.build/vwx/markers";
 import { applyAffine, composeAffine } from "@rodeo.build/vwx/encode";
 import { mapShape, withContainers } from "@rodeo.build/vwx/model";
 import { shadowOffset } from "@rodeo.build/vwx/shadow";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
-import { joinParts } from "./parts.ts";
-import { hatchStrokes } from "./hatchLines.ts";
+import { joinParts } from "@rodeo.build/codecs";
+import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
 import type { Affine, Attributes, BBox, ClassInfo, Clip, DropShadow, FillMapping, GradientStop, HatchFill, LayerInfo, LineType, ObjectInfo, Pt, Shape, StyleOverride, VwxDocument } from "@rodeo.build/vwx/types";
 
 const DEFAULT_STROKE = "#1d1d1f";
@@ -95,55 +98,6 @@ export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
   for (const group of groups) pushAll(group);
   out.push("</svg>\n");
   return joinParts(out, "");
-}
-
-/** Layer by stable id; throws for an unknown id. */
-export function findLayer(layers: LayerInfo[], id: string): LayerInfo {
-  const layer = layers.find((l) => l.id === id);
-  if (!layer) throw new Error(`unknown layer id: ${id}`);
-  return layer;
-}
-
-/** Point on an axis-aligned ellipse; angle in degrees, counter-clockwise from +x. */
-export function arcPoint(c: Pt, rx: number, ry: number, deg: number): Pt {
-  const a = (deg * Math.PI) / 180;
-  return { x: c.x + rx * Math.cos(a), y: c.y + ry * Math.sin(a) };
-}
-
-/** Bounds of a shape in document coordinates, or null when it has no geometry. An arc's are round the part it draws, not its whole ellipse. */
-export function shapeBounds(s: Shape): BBox | null {
-  // a whole circle or ellipse keeps the box its record has
-  const arc = s.kind === "arc" && (!s.bbox || Math.abs(s.sweepAngle ?? 360) < 360) ? arcBounds(s) : null;
-  if (arc) return arc;
-  if (s.bbox) return s.bbox;
-  return unionBounds(s.points.map((p) => ({ x0: p.x, y0: p.y, x1: p.x, y1: p.y })));
-}
-
-/** Bounds of what a shape shows: its bounds cropped to the viewport box it sits in, or null when nothing shows. */
-export function shownBounds(s: Shape, clip: BBox | undefined): BBox | null {
-  const b = shapeBounds(s);
-  if (!b || !clip) return b;
-  const x0 = Math.max(b.x0, clip.x0);
-  const y0 = Math.max(b.y0, clip.y0);
-  const x1 = Math.min(b.x1, clip.x1);
-  const y1 = Math.min(b.y1, clip.y1);
-  return x0 <= x1 && y0 <= y1 ? { x0, y0, x1, y1 } : null;
-}
-
-/** Union of boxes, or null when there are none. */
-export function unionBounds(boxes: BBox[]): BBox | null {
-  if (boxes.length === 0) return null;
-  let x0 = Infinity;
-  let y0 = Infinity;
-  let x1 = -Infinity;
-  let y1 = -Infinity;
-  for (const b of boxes) {
-    x0 = Math.min(x0, b.x0);
-    y0 = Math.min(y0, b.y0);
-    x1 = Math.max(x1, b.x1);
-    y1 = Math.max(y1, b.y1);
-  }
-  return { x0, y0, x1, y1 };
 }
 
 /** One object's drawing in its class group, with the shadow it casts there. */

@@ -14,7 +14,7 @@ import { store } from "./state.ts";
 import "./surveyInput.css";
 import { gridPoints, guessDelimiter, guessFormat, idParts, pastedCells, readSurvey, surveyCentre, surveyFormatLabel, surveyRows, SURVEY_FORMATS, SURVEY_UNITS, type SurveyFormat, type SurveyPoint } from "./surveyShapes.ts";
 import { addStakeGroups, newStakeSettings, STAKE_LABELS, stakeParts, type StakeLabel } from "./tools/paths.ts";
-import { formatLength, formatLengthValue, parseLength } from "./units.ts";
+import { formatLength, formatLengthValue, parseLength } from "@rodeo.build/vwx/units";
 
 const STAKES = "Stakes";
 const LOCI = "3D Loci";

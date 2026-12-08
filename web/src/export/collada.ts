@@ -18,8 +18,8 @@
 // textured from import/collada.ts. Edges and normals are left out. It is read back by import/collada.ts.
 
 import type { VwxDocument } from "@rodeo.build/vwx/types";
-import type { Model3D, ModelObject, ModelPiece } from "./scene3d.ts";
-import { joinParts } from "./parts.ts";
+import type { Model3D, ModelObject, ModelPiece } from "@rodeo.build/vwx/scene3d";
+import { joinParts } from "@rodeo.build/codecs";
 
 const HEADER = '<?xml version="1.0" encoding="utf-8"?>\n';
 

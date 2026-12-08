@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readWmf } from "./wmf.ts";
-import { decodePng } from "./glbPng.ts";
+import { decodePng } from "@rodeo.build/codecs";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

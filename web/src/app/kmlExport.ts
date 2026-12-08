@@ -16,7 +16,7 @@ import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** a file this many triangles long is more than Google Earth will show */
 const MAX_TRIANGLES = 250000;

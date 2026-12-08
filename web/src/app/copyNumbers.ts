@@ -3,8 +3,8 @@
 // its Number is already on another Space. Called in the same batch as the paste, so undo takes both.
 
 import type { EditSession } from "@rodeo.build/vwx";
-import { PLUGIN } from "./space/model.ts";
-import { spaceOf, setSpaceValues, F, allSpaces } from "./space/model.ts";
+import { PLUGIN } from "@rodeo.build/vwx/space";
+import { spaceOf, setSpaceValues, F, allSpaces } from "@rodeo.build/vwx/space";
 import { nextMark } from "./doorWindowDraw.ts";
 import { nextNumber } from "./numbering.ts";
 

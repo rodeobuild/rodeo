@@ -9,7 +9,7 @@ import { appContext } from "./ext.ts";
 import { showDialog } from "./menubar.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
 
 /** a standing person's eye, mm, where the viewer starts from the plan */

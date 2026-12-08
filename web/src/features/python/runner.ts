@@ -21,7 +21,7 @@ import { DISPLAY_MODES } from "../../app/displayModes.ts";
 import { textDefaults } from "../../app/tools/text.ts";
 import { toast } from "../../app/toast.ts";
 import { inShell } from "../../platform/shell.ts";
-import { millimetresPerUnit, parseLength } from "../../app/units.ts";
+import { millimetresPerUnit, parseLength } from "@rodeo.build/vwx/units";
 import { showAlert } from "../plugins/ui.ts";
 import { closeLayoutDialog, closeLayoutDialogs, runLayoutDialog } from "./layoutDialog.ts";
 import { pythonHost } from "../cadplugins/kinds.ts";

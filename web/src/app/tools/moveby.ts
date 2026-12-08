@@ -22,7 +22,7 @@ import { dataBar, FIELD_ANGLE, FIELD_DX, FIELD_DY, FIELD_LENGTH, typedPoint, typ
 import { constrainAngle, dist, distributeOffsets, duplicateOffsets, polar, polarOf, referenceMove } from "../geom.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
-import { formatLength } from "../units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import { ALT_KEY, BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolEnv, type ToolModes } from "../tools.ts";
 import { drawLabel, drawMarker, mapOutlines, selectionOutlines, selectionUnchanged } from "./rotate.ts";
 

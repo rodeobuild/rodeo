@@ -5,9 +5,9 @@
 import { fillPatternBits, mixByBits } from "@rodeo.build/vwx/attrs";
 import { cubicControls } from "@rodeo.build/vwx/geometry";
 import type { Attributes, BBox, FillMapping, GradientStop, Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
-import { arcPoint } from "./svg.ts";
-import { ringsOf } from "./scene3d.ts";
-import { type HatchFamily, mappingFits } from "./hatchLines.ts";
+import { arcPoint } from "@rodeo.build/vwx/bounds";
+import { ringsOf } from "@rodeo.build/vwx/scene3d";
+import { type HatchFamily, mappingFits } from "@rodeo.build/vwx/hatchLines";
 
 /**
  * One closed boundary: its vertices, the bulge of the arc leaving each one (0 for a straight edge, as DXF

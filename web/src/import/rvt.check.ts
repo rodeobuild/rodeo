@@ -14,7 +14,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32 } from "@rodeo.build/vwx/bytes";
 import { zipFiles } from "../export/zip.ts";
-import { isCompoundFile, readCompoundFile } from "./cfb.ts";
+import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
 import { isRevitName, readRevit, type RevitFile } from "./rvt.ts";
 
 let failures = 0;

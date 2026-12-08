@@ -583,7 +583,7 @@ A family type placed more than once whose instances are alike (compared by their
 
 Each element keeps its parameters as records: lengths in drawing units, areas and volumes in m² and m³ or square and cubic feet, angles in degrees.
 
-The model is read by rvt-rs (`web/vendor/rvt-rs`, Apache-2.0, WebAssembly loaded only for a Revit import) in a worker (`app/revitImport.worker.ts`), turned into a building model (`import/rvtBuilding.ts`, `import/building.ts`) and written by `app/buildingWrite.ts`. The Revit import is checked on Autodesk's sample projects saved by every Revit from 2015 to 2027 and on projects saved by 2024 and 2026 of up to 95 MB (`src/import/rvtBuilding.check.ts`).
+The model is read by rvt-rs (`web/vendor/rvt-rs`, Apache-2.0, WebAssembly loaded only for a Revit import) in a worker (`app/revitImport.worker.ts`), turned into a building model (`import/rvtBuilding.ts`, `packages/vwx/src/building.ts`) and written by `app/buildingWrite.ts`. The Revit import is checked on Autodesk's sample projects saved by every Revit from 2015 to 2027 and on projects saved by 2024 and 2026 of up to 95 MB (`src/import/rvtBuilding.check.ts`).
 
 **Limits:**
 

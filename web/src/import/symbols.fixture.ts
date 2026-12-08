@@ -3,7 +3,7 @@
 // (a symbol of its own), placed twice, turned and mirrored, beside a Table. checkSymbolTrip says
 // whether a file read back holds one Chair placed twice where it was. Only the checks import it.
 
-import { bakeSymbol, type Model3D, type ModelPiece } from "../export/scene3d.ts";
+import { bakeSymbol, type Model3D, type ModelPiece } from "@rodeo.build/vwx/scene3d";
 import { unfoldTree, type MeshFile, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
 
 type V3 = [number, number, number];

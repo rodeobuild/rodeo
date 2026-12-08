@@ -9,10 +9,10 @@
 // reason, not an exception.
 
 import type { Pt } from "@rodeo.build/vwx/types";
-import { decodePng } from "./glbPng.ts";
+import { decodePng } from "@rodeo.build/codecs";
 import { encodePng } from "./ifcTextures.ts";
-import { cutPicture, decodePicture, drawPicture, type DecodedPicture } from "./pictureRaster.ts";
-import { pictureCanvas, pictureFit, type PictureFit } from "./pictureFit.ts";
+import { cutPicture, decodePicture, drawPicture, type DecodedPicture } from "@rodeo.build/vwx/pictureRaster";
+import { pictureCanvas, pictureFit, type PictureFit } from "@rodeo.build/vwx/pictureFit";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

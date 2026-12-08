@@ -33,7 +33,7 @@ Every part of the file, from the outside in.
 
 ### Compound file and root streams
 
-Code: `web/src/import/native.ts` (`sniffOf`, the Solid Edge stream names); `web/src/import/cfb.ts` reads the OLE/CFB container for the sniff; `web/src/import/solidEdgeProbe.ts` reads the root class id and the version streams.
+Code: `web/src/import/native.ts` (`sniffOf`, the Solid Edge stream names); `web/packages/codecs/src/cfb.ts` reads the OLE/CFB container for the sniff; `web/src/import/solidEdgeProbe.ts` reads the root class id and the version streams.
 
 - [ ] 🟡 **OLE/CFB container** — all — Rodeo: — — Microsoft Compound File, 512-byte or 4096-byte sectors, directory with the root entry first; the probe and `cfb.ts` read all 39 public files
 - [ ] 🟠 **`Versions` root stream** — all — Rodeo: — — three u32 little-endian words: the first is 1 in all 39 files, the next two vary by file (ST5 `25410, 23792`; 2026 `9491, 6035`; 2025 sheet metal `21286, 25748`; one 2025 part has `0, 0`). What they count is not known

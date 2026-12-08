@@ -21,7 +21,7 @@ import type { Scene } from "./scene.ts";
 import { simplifyPolysDialog } from "./simplifyPolys.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { formatLength, formatLengthValue, lengthSuffix, millimetresPerUnit, parseLength } from "./units.ts";
+import { formatLength, formatLengthValue, lengthSuffix, millimetresPerUnit, parseLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
 
 const STORAGE_KEY = "openvwx.filehealth.v1";

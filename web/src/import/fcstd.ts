@@ -14,7 +14,7 @@
 // What was left out is counted by kind, as the other readers do: links, a body's features, shapes with no faces.
 
 import type { MeshFile, MeshPart, MeshTreeGroup, MeshTreeNode } from "./mesh.ts";
-import type { Occt, OcctLoader, OcctMesh, OcctParams, OcctResult } from "./occt.ts";
+import type { Occt, OcctLoader, OcctMesh, OcctParams, OcctResult } from "@rodeo.build/brep";
 import { attr, child, childrenNamed, parseXml, type XmlNode } from "./xml.ts";
 import { unzip } from "./zip.ts";
 

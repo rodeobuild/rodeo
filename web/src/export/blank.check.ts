@@ -18,7 +18,7 @@ import { concat, crc32, setU32be, u32 } from "@rodeo.build/vwx/bytes";
 import { exportCollada } from "./collada.ts";
 import { exportFbx } from "./fbx.ts";
 import { export3dm } from "./rhino.ts";
-import { flatOf, modelOf, type ModelObject } from "./scene3d.ts";
+import { flatOf, modelOf, type ModelObject } from "@rodeo.build/vwx/scene3d";
 import { parseCollada } from "../import/collada.ts";
 import { parseFbx } from "../import/fbx.ts";
 import type { MeshFile, MeshTreeNode } from "../import/mesh.ts";

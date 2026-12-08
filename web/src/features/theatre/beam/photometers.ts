@@ -12,7 +12,7 @@ import { colorMatcher } from "../../../app/pdfImport.ts";
 import { DEFAULT_THRESHOLDS, gridNormal, gridPoints, gridProblem, illumText, illumUnit, inDrawing, offsetOfTilt, readingParts, thresholdColour, tiltOfOffset, type PhotoGridSpec, type PhotoThresholds } from "../../../app/photometerShapes.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
-import { formatLength } from "../../../app/units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import type { EditSession, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { fixtures } from "../instrument.ts";
 import { levelOf } from "../levels.ts";

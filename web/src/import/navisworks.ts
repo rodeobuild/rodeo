@@ -18,7 +18,7 @@
 
 import { inflate } from "../export/flate.ts";
 import type { MeshFile, MeshPart } from "./mesh.ts";
-import type { Property, PropertySets } from "./building.ts";
+import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 
 const SECTION = "#LcUStream";
 const FIRST_ID = 100;

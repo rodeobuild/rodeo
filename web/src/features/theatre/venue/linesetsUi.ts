@@ -9,7 +9,7 @@ import { h } from "../../../app/dom.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
-import { parseLength } from "../../../app/units.ts";
+import { parseLength } from "@rodeo.build/vwx/units";
 import type { Pt } from "@rodeo.build/vwx";
 import { fixtures } from "../instrument.ts";
 import { readShow, writeShow, writeShowIn } from "../show.ts";

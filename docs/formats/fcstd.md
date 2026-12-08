@@ -58,7 +58,7 @@ Code: `web/src/import/fcstd.ts` (`objectsOf`, `nodeFor`, `parentOf`, `bodyOf`)
 
 ### Shapes (BRep members)
 
-Code: `web/src/import/fcstd.ts` (`breps`, `partsOf`, `diffuseOf`, `rgbOf`), `web/src/import/occt.ts`
+Code: `web/src/import/fcstd.ts` (`breps`, `partsOf`, `diffuseOf`, `rgbOf`), `web/packages/brep/src/occt.ts`
 
 - [x] ✅ **Shape payloads (OCCT BRep text, archive members named by each object's `Shape`)** — all — Rodeo: reads through OpenCascade's `ReadBrepFile` (millimetres, deflection 0.001, angle 0.25); the mesh's `brep_faces` give each face's triangles. A binary BRep is refused by name
 - [x] ✅ **BRep placement** — all — Rodeo: each BREP member carries its object's placement in its own location (checked on the Billet box of EngineBlock and on the Robot legs); the document's `Placement` is not applied again

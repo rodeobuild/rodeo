@@ -8,8 +8,8 @@ import type { Attributes, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
 import { opacityPercent, type PdfColor, type PdfPage, type PdfPicture } from "./pdf.ts";
 import { pendingGradient, type PendingGradient } from "./pdfGradient.ts";
 import { clipShape, isConvexRing } from "./pageClip.ts";
-import { decodePicture, drawPicture } from "./pictureRaster.ts";
-import { pictureShow } from "./pictureFit.ts";
+import { decodePicture, drawPicture } from "@rodeo.build/vwx/pictureRaster";
+import { pictureShow } from "@rodeo.build/vwx/pictureFit";
 import { encodePng } from "./ifcTextures.ts";
 
 export const MIN_WEIGHT = 2;

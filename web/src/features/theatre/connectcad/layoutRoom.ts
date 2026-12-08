@@ -12,7 +12,7 @@ import { colorMatcher } from "../../../app/pdfImport.ts";
 import { layerScaleOf } from "../../../app/spaces.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
-import { formatArea } from "../../../app/units.ts";
+import { formatArea } from "@rodeo.build/vwx/units";
 import { nextName } from "./ccadShapes.ts";
 import { ringArea, roomLabelAt, roomPath, roomWireframe, type RoomRing } from "./layoutShapes.ts";
 

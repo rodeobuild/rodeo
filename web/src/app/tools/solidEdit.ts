@@ -19,7 +19,7 @@ import { editBars } from "../symbolEdit.ts";
 import { errorMessage, toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, modeForKey, type PointerInfo, type ToolModes } from "../tools.ts";
-import { formatLengthValue, parseLength } from "../units.ts";
+import { formatLengthValue, parseLength } from "@rodeo.build/vwx/units";
 import type { FaceHit } from "../view3d.ts";
 import { onWorkingPlanes } from "../workingPlanes.ts";
 import { curveUnder, findCandidates, segmentsOf, type Candidate } from "./loftSurface.ts";

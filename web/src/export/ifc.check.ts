@@ -28,7 +28,7 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { Mesh3D, ObjectRecord, VwxDocument } from "@rodeo.build/vwx/types";
 import { addSpace } from "../app/space/make.ts";
-import { F } from "../app/space/model.ts";
+import { F } from "@rodeo.build/vwx/space";
 import { parseIfc } from "../import/ifc.ts";
 import { encodePng } from "../import/ifcTextures.ts";
 import { exportIfc, IFC_DEFAULT, IFC_VERSIONS, type IfcVersion, ifcGuid } from "./ifc.ts";

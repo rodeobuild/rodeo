@@ -12,7 +12,7 @@ import { t } from "../../../app/i18n.ts";
 import { runCommand } from "../../../app/looks/commands.ts";
 import { foldingSection } from "../../../app/panels/sections.ts";
 import { layerInfo, store } from "../../../app/state.ts";
-import { formatLength, parseLength } from "../../../app/units.ts";
+import { formatLength, parseLength } from "@rodeo.build/vwx/units";
 import type { CameraState } from "../../../app/view3d.ts";
 import { RENDER_MODES } from "../../../app/viewbar.ts";
 import { activePaneIndex, activePaneRect, multiPane, paneKind, paneNameOf } from "../../../app/viewPanes.ts";

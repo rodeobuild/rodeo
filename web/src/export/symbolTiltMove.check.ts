@@ -2,7 +2,7 @@
 // plan once the placement is tilted, takes the plan transform with the other two. Run from web/:
 //   npx tsx src/export/symbolTiltMove.check.ts
 
-import { modelOf } from "./scene3d.ts";
+import { modelOf } from "@rodeo.build/vwx/scene3d";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 

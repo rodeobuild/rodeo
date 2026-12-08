@@ -5,7 +5,7 @@
 // them (Vectorworks' Quality setting has no counterpart). Millimetres, z up; see export/stl.ts.
 
 import { exportStlAsciiParts, exportStlBinary, stlMeshes } from "../export/stl.ts";
-import { partsBlob } from "../export/parts.ts";
+import { partsBlob } from "@rodeo.build/codecs";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { h } from "./dom.ts";
 import { download } from "./fileio.ts";

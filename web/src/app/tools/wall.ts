@@ -15,7 +15,7 @@ import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../tools.ts";
-import { formatLength } from "../units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import { wallSourceOf, wallSources } from "../wallSources.ts";
 
 /** a click this close (CSS px) to a run's start closes it */

@@ -6,7 +6,7 @@
 import { h } from "../../../app/dom.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import { parseLength } from "../../../app/units.ts";
+import { parseLength } from "@rodeo.build/vwx/units";
 import { fixtures } from "../instrument.ts";
 import { readShow, writeShow } from "../show.ts";
 import { POSITIONS_KEY, type PositionInfo } from "../showTypes.ts";

@@ -5,7 +5,7 @@
 import { h } from "../../app/dom.ts";
 import { showDialog } from "../../app/menubar.ts";
 import { store } from "../../app/state.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "../../app/units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import "./building.css";
 import { formatLayers, layersThickness, parseLayers, type Layer } from "./layers.ts";
 import { MATERIALS, materialOf } from "./materials.ts";

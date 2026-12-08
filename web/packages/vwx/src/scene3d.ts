@@ -6,7 +6,7 @@
 // arcs, polygons, text), flat at their layer's elevation. Keeping the writers on these plain lists
 // lets them be checked under Node without a drawing. The model's types are the @rodeo.build/format package's (scene.ts).
 
-import type { Mesh3D, Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
+import type { Mesh3D, Pt, Shape, VwxDocument } from "./types.ts";
 
 /** A group's record type. */
 const GROUP = 11;

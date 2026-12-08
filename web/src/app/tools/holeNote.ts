@@ -12,7 +12,7 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";
-import { unitLabel } from "../units.ts";
+import { unitLabel } from "@rodeo.build/vwx/units";
 import { addPieces, layerScale, preview, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 

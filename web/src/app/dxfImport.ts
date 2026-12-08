@@ -20,7 +20,7 @@ import { parseSvg } from "../import/svg.ts";
 import { parseHpgl } from "../import/hpgl.ts";
 import { parseDwf } from "../import/dwf.ts";
 import { dwgSource, parseDwg, type DwgDrawing } from "../import/dwg.ts";
-import { occtLib, releaseOcct } from "../import/occt.ts";
+import { occtLib, releaseOcct } from "./occtLib.ts";
 import { meshSolids } from "../import/solids.ts";
 import {
   dxfPlacements,
@@ -38,7 +38,7 @@ import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
 import { pictureOf, type Picture } from "./images.ts";
 import { setLayerProps } from "./raster/layerProps.ts";
-import { needsCanvas, pictureCanvas, pictureFit, pictureOpacity, pictureShow, type PictureFit } from "../import/pictureFit.ts";
+import { needsCanvas, pictureCanvas, pictureFit, pictureOpacity, pictureShow, type PictureFit } from "@rodeo.build/vwx/pictureFit";
 import { pickDgn, pickDwf, pickHpgl, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
 import { keepAttributes, keepXdata, placeGroups, placeLights } from "./dxfExtras.ts";
 import { placeLayoutSheets } from "./dxfLayouts.ts";

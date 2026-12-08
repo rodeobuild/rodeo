@@ -5,7 +5,7 @@
 
 import type { IfcReader } from "../import/ifc.ts";
 import type { CadConvert } from "../import/native.ts";
-import type { Occt } from "../import/occt.ts";
+import type { Occt } from "@rodeo.build/brep";
 import type { Rhino } from "../import/rhino.ts";
 import type { XtMesher } from "@rodeo.build/vwx/parasolid";
 

@@ -5,11 +5,11 @@
 
 import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
 import { dxfPlacements, paperDashes, type DxfDrawing, type DxfMesh, type DxfPlacement } from "../import/dxf.ts";
-import { lineStyleMaker, type NamedDashes } from "../import/dashes.ts";
+import { lineStyleMaker, type NamedDashes } from "@rodeo.build/vwx/dashes";
 import { shapeAttrs } from "../import/shapeAttrs.ts";
-import { pictureFit, pictureOpacity, pictureShow, type PictureBox } from "../import/pictureFit.ts";
+import { pictureFit, pictureOpacity, pictureShow, type PictureBox } from "@rodeo.build/vwx/pictureFit";
 import { setLayerProps } from "../app/raster/layerProps.ts";
-import { cutPicture, decodePicture, drawPicture, type RasterPicture } from "../import/pictureRaster.ts";
+import { cutPicture, decodePicture, drawPicture, type RasterPicture } from "@rodeo.build/vwx/pictureRaster";
 import { pictureSize } from "../import/svgImage.ts";
 import { MAX_NESTED_SUBPATHS, type PdfPage } from "../import/pdf.ts";
 import { gradientFills } from "../import/pdfGradient.ts";

@@ -9,7 +9,7 @@ import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** Vectorworks' polygon, polyline and 3D polygon object types */
 const SIMPLIFIABLE = new Set([5, 21, 25]);

@@ -31,7 +31,7 @@ import { isDerivedId } from "./scene.ts";
 import { isClosedMesh } from "./solidOps.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** a mesh's and a 3D polygon's record types */
 const MESH = 40;

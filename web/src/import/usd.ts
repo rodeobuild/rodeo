@@ -21,7 +21,7 @@
 // UsdPreviewSurface inputs beyond the colour come in as a "USD material" set on each part.
 
 import { placementOf, treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
-import type { Property, PropertySets } from "./building.ts";
+import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { basisLine, nurbsLines, triplesOf } from "./usdCurves.ts";
 import { readCrate } from "./usdc.ts";
 import { unzip } from "./zip.ts";

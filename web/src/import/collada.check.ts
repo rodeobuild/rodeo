@@ -18,7 +18,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { exportCollada } from "../export/collada.ts";
-import type { Model3D } from "../export/scene3d.ts";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { zipFiles } from "../export/zip.ts";
 import { decodeCollada, parseCollada, parseKmz, parseZae } from "./collada.ts";
 import { treeLines, unfoldTree, type MeshFile, type MeshPart } from "./mesh.ts";

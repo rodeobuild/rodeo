@@ -1,4 +1,4 @@
-// Meshing ACIS solids through OpenCascade. The neutral B-rep of import/brep.ts is written as an ISO
+// Meshing ACIS solids through OpenCascade. The neutral B-rep of packages/brep/src/brep.ts is written as an ISO
 // 10303-21 AP214 file (brepToStep), occt-import-js reads that file and meshes it (meshBreps), and the
 // triangles come back per solid. OpenCascade cannot read ACIS, so the ACIS conventions are settled here
 // on the way out: a cone with a negative cosHalf (or ratio), and a sphere or torus with a negative radius
@@ -8,8 +8,8 @@
 // loops covers its whole surface, and STEP wants a bound, so those are meshed here as parametric grids.
 
 import { stepString } from "../export/ifc.ts";
-import type { BrepBody, BrepCurve, BrepEdge, BrepFace, BrepLoop, BrepSurface, V3 } from "./brep.ts";
-import type { Occt, OcctParams, OcctResult } from "./occt.ts";
+import type { BrepBody, BrepCurve, BrepEdge, BrepFace, BrepLoop, BrepSurface, V3 } from "@rodeo.build/brep";
+import type { Occt, OcctParams, OcctResult } from "@rodeo.build/brep";
 
 /** A STEP real, written as given: always with a point, and an exponent for the very small or large. */
 function real(v: number): string {

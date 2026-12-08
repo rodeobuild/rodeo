@@ -12,7 +12,7 @@ import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../../../app/tools.ts";
-import { formatLength, formatLengthValue, lengthSuffix, parseLength } from "../../../app/units.ts";
+import { formatLength, formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { cablePathsIn, DROP_CATEGORIES, dropSettings, placeCableRoute, placeDropPoint, routeSettings, routeTarget } from "./cableRoute.ts";
 import { routeCorners, type Pt3 } from "./cableRouteShapes.ts";
 

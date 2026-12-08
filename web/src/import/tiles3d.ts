@@ -7,7 +7,7 @@
 // z-up transform in specification/README.adoc (core-y-up-to-z-up). Draco-compressed glTF is not decoded.
 
 import { parseGltf, unfoldTree, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
-import { cloudToMeshFile, type PointCloud } from "./pointcloud.ts";
+import { cloudToMeshFile, type PointCloud } from "@rodeo.build/vwx/pointcloud";
 import { unzip } from "./zip.ts";
 
 /** a column-major 4x4 matrix */

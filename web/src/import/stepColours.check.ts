@@ -11,10 +11,10 @@ import "../convert/node.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import type { Model3D } from "../export/scene3d.ts";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { exportStep } from "../export/step.ts";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
-import { occtLib } from "./occt.ts";
+import { occtLib } from "../app/occtLib.ts";
 import { readStep } from "./step.ts";
 import { srgbEncode, styledColours } from "./stepColours.ts";
 

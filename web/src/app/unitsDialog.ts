@@ -7,7 +7,7 @@ import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
-import { formatArea, formatLength } from "./units.ts";
+import { formatArea, formatLength } from "@rodeo.build/vwx/units";
 
 /** a metre, and a square metre, as the preview shows them in the unit picked */
 const SAMPLE_MM = 1000;

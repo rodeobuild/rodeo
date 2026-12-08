@@ -10,7 +10,7 @@ import { attempt, setEditGroup } from "../commands.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../tools.ts";
-import { formatLength } from "../units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 
 /** the slab a slab plug-in draws (its outline, thickness and style) */
 const SLAB_PART = 71;

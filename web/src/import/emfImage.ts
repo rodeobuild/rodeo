@@ -2,7 +2,7 @@
 // the pixels of a raw bitmap (32 and 24 bits a pixel, in the formats GDI+ writes). A JPEG is never decoded here, since
 // the app draws it from its own bytes; a raw bitmap is composited on white, since a PNG written from it has no alpha.
 
-import type { Rgb } from "./emfBitmap.ts";
+import type { Rgb } from "@rodeo.build/codecs";
 
 /** A picture the file holds encoded: its type for the PDF picture, and its pixel size from its own header. */
 export interface EncodedImage {

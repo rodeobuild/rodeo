@@ -9,7 +9,7 @@ import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { formatLength, parseLength } from "./units.ts";
+import { formatLength, parseLength } from "@rodeo.build/vwx/units";
 
 const IN = 25.4;
 

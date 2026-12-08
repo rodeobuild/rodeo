@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { exportIges } from "./iges.ts";
-import type { Model3D } from "./scene3d.ts";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
 
 type V3 = [number, number, number];
 

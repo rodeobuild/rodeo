@@ -13,7 +13,7 @@ import { showDialog } from "./menubar.ts";
 import { isDerivedId } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { formatArea, formatLengthValue } from "./units.ts";
+import { formatArea, formatLengthValue } from "@rodeo.build/vwx/units";
 
 /** The drawing's data record formats whose fields can be read. */
 function formats(doc: VwxDocument): { format: number; name: string }[] {

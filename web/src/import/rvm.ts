@@ -29,7 +29,7 @@
 // tori, spherical dishes and facet groups in quantity). See docs/formats/rvm.md.
 
 import earcut from "earcut";
-import type { PropertySets } from "./building.ts";
+import type { PropertySets } from "@rodeo.build/vwx/building";
 import type { MeshFile, MeshLine, MeshPart, MeshTreeGroup, MeshTreeNode } from "./mesh.ts";
 import { triangulate } from "@rodeo.build/format";
 

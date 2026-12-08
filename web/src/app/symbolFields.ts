@@ -11,7 +11,7 @@ import { h } from "./dom.ts";
 import { confirmDialog, showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { parseLength } from "./units.ts";
+import { parseLength } from "@rodeo.build/vwx/units";
 import "./symbolFields.css";
 
 /** Field kinds a value can be typed for; areas and volumes are worked out, and "other" isn't readable. */

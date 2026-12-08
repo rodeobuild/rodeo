@@ -37,7 +37,7 @@ import { pickObject } from "../hittest.ts";
 import { dist, signedArea } from "../geom.ts";
 import { isDerivedId } from "../scene.ts";
 import { toast } from "../toast.ts";
-import { formatArea, formatLength, formatLengthValue, millimetresPerUnit } from "../units.ts";
+import { formatArea, formatLength, formatLengthValue, millimetresPerUnit } from "@rodeo.build/vwx/units";
 import {
   centreMark,
   dataTag,

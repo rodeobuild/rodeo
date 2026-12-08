@@ -6,7 +6,7 @@
 import type { EditSession, VwxDocument } from "@rodeo.build/vwx";
 import type { RhinoOver } from "../export/rhino.ts";
 import type { RhinoPrints } from "../export/rhinoTrip.ts";
-import { flatOf } from "../export/scene3d.ts";
+import { flatOf } from "@rodeo.build/vwx/scene3d";
 import { keepSource, sourcesOf } from "./drawingSources.ts";
 
 /** The extra that holds a Rhino source's prints (export/rhinoTrip.ts rhinoPrints). */

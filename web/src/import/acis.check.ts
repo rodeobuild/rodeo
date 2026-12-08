@@ -16,7 +16,7 @@ import { parseAcisReport, type AcisReport } from "./acis.ts";
 import { dwgAcisObjects } from "./dwg.ts";
 import { dxfAcisObjects } from "./dxf.ts";
 import { boxText, cylinderText, placed } from "./acis.fixture.ts";
-import type { BrepBody, BrepCurve, BrepEdge, BrepFace, BrepSurface, V3 } from "./brep.ts";
+import type { BrepBody, BrepCurve, BrepEdge, BrepFace, BrepSurface, V3 } from "@rodeo.build/brep";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

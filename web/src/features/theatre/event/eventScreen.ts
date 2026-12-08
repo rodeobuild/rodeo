@@ -11,7 +11,7 @@ import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { addPieces, type Part } from "../../../app/tools/detailing.ts";
 import { screenParts } from "../../../app/tools/screens.ts";
-import { millimetresPerUnit } from "../../../app/units.ts";
+import { millimetresPerUnit } from "@rodeo.build/vwx/units";
 
 /** a screen's face is its own −y, a quarter turn from its +x */
 const FACING = Math.PI / 2;

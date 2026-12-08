@@ -28,7 +28,7 @@ import { savedViews } from "./panels/views.ts";
 import { store } from "./state.ts";
 import { levelsEditor, type LevelDraft } from "./storyLevels.ts";
 import { errorMessage } from "./toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** the tabs that list rows to add, delete and rename */
 type ListTab = "classes" | "design" | "sheet";

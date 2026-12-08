@@ -7,8 +7,8 @@
 // Free of the page.
 
 import type { EditSession, NewShape, Pt, VwxDocument } from "@rodeo.build/vwx";
-import { F, nameOf, occupancyOf, ownUnits, type Space, type SpaceFigures } from "./model.ts";
-import { formatArea, formatLength } from "../units.ts";
+import { F, nameOf, occupancyOf, ownUnits, type Space, type SpaceFigures } from "@rodeo.build/vwx/space";
+import { formatArea, formatLength } from "@rodeo.build/vwx/units";
 
 const H_LEFT = 1;
 const H_CENTRE = 2;

@@ -10,7 +10,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { occtLib } from "./occt.ts";
+import { occtLib } from "../app/occtLib.ts";
 import { readStep } from "./step.ts";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
 import { placedSolidsOf } from "./stepAssembly.ts";

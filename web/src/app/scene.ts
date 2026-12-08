@@ -27,7 +27,7 @@ import { graysOthers, snapsToOthers, store } from "./state.ts";
 import { hiddenObjects } from "./hiddenObjects.ts";
 import { lockedObjects } from "./lockedObjects.ts";
 import { buildGeom, type Geom } from "./shapes.ts";
-import { holesOf, isHoleOf } from "./holes.ts";
+import { holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { activeColouring, designLayerStyles } from "./space/colour.ts";
 
 /** Vectorworks' object types: a wall, and the plug-in objects and symbols set in one */

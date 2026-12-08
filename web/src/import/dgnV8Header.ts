@@ -12,7 +12,7 @@
 // dependency is added. Any problem gives null: the revision is a fact the file may not state, and an
 // import must not fail for it.
 
-import { readCompoundFile } from "./cfb.ts";
+import { readCompoundFile } from "@rodeo.build/codecs";
 
 /** Where the zlib stream starts in the Dgn~H stream. */
 const ZLIB_AT = 20;

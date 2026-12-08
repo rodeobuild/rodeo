@@ -14,7 +14,7 @@ import type { DrawnPage } from "./pdf.ts";
 import { type FontSpec } from "./pdfText.ts";
 import { LATIN1_NAMES } from "./pdfTextData.ts";
 import { onWhite, stateAlpha, stringText, tokens, type Token } from "./pageOps.ts";
-import { joinParts } from "./parts.ts";
+import { joinParts } from "@rodeo.build/codecs";
 import { ascii85, psPicture } from "./epsPicture.ts";
 import { epsiPreview, pagePreview } from "./epsPreview.ts";
 

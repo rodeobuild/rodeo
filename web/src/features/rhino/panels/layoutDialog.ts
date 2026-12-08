@@ -19,7 +19,7 @@ import { sectionView, type SectionDrawing } from "../../../app/sectionCut.ts";
 import { addSectionViewport, sectionMeshes } from "../../../app/sectionViewport.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import { millimetresPerUnit } from "../../../app/units.ts";
+import { millimetresPerUnit } from "@rodeo.build/vwx/units";
 import "./layouts.css";
 
 /** A paper size: its name and its sides in mm, the long side first. */

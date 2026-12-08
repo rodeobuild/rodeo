@@ -11,7 +11,7 @@
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { decodePng } from "./glbPng.ts";
+import { decodePng } from "@rodeo.build/codecs";
 import { parse3ds, parse3dsZip } from "./threeds.ts";
 import { pngOf, readTga } from "./tga.ts";
 import { zipFiles } from "../export/zip.ts";

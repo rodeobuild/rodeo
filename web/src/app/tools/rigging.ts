@@ -64,7 +64,7 @@ import { store } from "../state.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { toast } from "../toast.ts";
 import { BaseTool, modeForKey, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
-import { formatLength } from "../units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import { countOn } from "../lightingDeviceShapes.ts";
 import { placedDrawing } from "./circulation.ts";
 import { addHybrid } from "./solidTool.ts";

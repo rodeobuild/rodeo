@@ -12,10 +12,10 @@ import "../convert/node.ts";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { exportIges } from "../export/iges.ts";
-import type { Model3D } from "../export/scene3d.ts";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { readIges } from "./step.ts";
 import type { MeshPart, MeshTreeNode } from "./mesh.ts";
-import { occtLib } from "./occt.ts";
+import { occtLib } from "../app/occtLib.ts";
 import { curveSamples, fieldsOf, levelledOf, levelNamesOf, notesOf, polylinesOf, rawDiagonal, readIgesText, solidsOf, trimmedOf, unitCorrection, unitFlagMillimetres, unitMillimetresOf, type IgesFile } from "./igesRead.ts";
 
 let failures = 0;

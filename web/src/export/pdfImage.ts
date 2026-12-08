@@ -5,7 +5,7 @@
 // and its alpha are written apart, the alpha as a soft mask; an alpha that is opaque throughout is left out. Other
 // formats give null, and pictureKindOf names what was left out for the export's note.
 
-import { adam7Rows, paeth, unfilterRows } from "../import/pngInterlace.ts";
+import { adam7Rows, paeth, unfilterRows } from "@rodeo.build/codecs";
 import { deflate, inflate } from "./flate.ts";
 
 /** A PDF image: the stream's dictionary entries (without /Length) and its data, and its soft mask. */

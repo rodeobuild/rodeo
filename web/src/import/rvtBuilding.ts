@@ -14,7 +14,7 @@
 // building in 3D.
 
 import type { Pt } from "@rodeo.build/vwx/types";
-import type { Body, BuildingModel, BuildingObject, Category, Component, Material, Opening, Property, PropertySets, Rgb, Room, Slab, Wall } from "./building.ts";
+import type { Body, BuildingModel, BuildingObject, Category, Component, Material, Opening, Property, PropertySets, Rgb, Room, Slab, Wall } from "@rodeo.build/vwx/building";
 import type { GridFile } from "./rvtRecordGrids.ts";
 import type { LevelFile } from "./rvtRecordLevels.ts";
 import { parseGltf } from "./mesh.ts";

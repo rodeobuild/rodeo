@@ -22,7 +22,7 @@
 // projects and families from Revit 2015 to 2027 (rvt.check.ts).
 
 import { inflate } from "../export/flate.ts";
-import { isCompoundFile, readCompoundFile } from "./cfb.ts";
+import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
 
 export type RevitKind = "project" | "family" | "project template" | "family template";
 

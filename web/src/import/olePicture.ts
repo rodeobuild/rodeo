@@ -9,8 +9,8 @@
 // yet checked against an AutoCAD file that holds one.
 
 import type { Pt } from "@rodeo.build/vwx/types";
-import { dibBitsOffset, pngRgb, readDib } from "./emfBitmap.ts";
-import { readCompoundFile } from "./cfb.ts";
+import { dibBitsOffset, pngRgb, readDib } from "@rodeo.build/codecs";
+import { readCompoundFile } from "@rodeo.build/codecs";
 
 /** The bytes of DXF group 310 values (hex, two digits a byte, the chunks joined), or null when a chunk is not hex. */
 export function hexBytes(chunks: readonly string[]): Uint8Array | null {

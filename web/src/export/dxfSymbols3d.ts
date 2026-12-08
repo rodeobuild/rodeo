@@ -4,7 +4,7 @@
 // definition's pieces for its block and a placement's for a flat MESH. Each piece keeps the class of the object it came
 // from, which a file by class puts it on. Pure data, so the check runs it under Node.
 
-import { compose, placed, type Model3D, type ModelObject } from "./scene3d.ts";
+import { compose, placed, type Model3D, type ModelObject } from "@rodeo.build/vwx/scene3d";
 
 /** One 3D piece as the writer takes it: the class of the object it is in, its colour and its triangles (9 floats each). */
 export interface Leaf {

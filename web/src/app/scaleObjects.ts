@@ -17,7 +17,7 @@ import type { Scene } from "./scene.ts";
 import { distanceFactor, isFactor, scaleObjectsIn, type ScaleBy } from "./scaleObjectsMath.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** What the dialog holds: the way the scale is given, its numbers (lengths in millimetres) and the two checks. */
 interface Choice {

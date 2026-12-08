@@ -16,7 +16,7 @@ import { showDialog } from "../../../app/menubar.ts";
 import { planRotationDegrees } from "../../../app/planRotation.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "../../../app/units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { FIELD, INSTRUMENT } from "../fixture.ts";
 import { fixtures } from "../instrument.ts";
 import { DIRECTIONS, LIMITS, numberingOrder, numberingProblem, secondaries, sequence, startOf, valueLetters, type Direction, type FieldNumbering, type Limit } from "./numberingShapes.ts";

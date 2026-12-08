@@ -11,7 +11,7 @@ import { showDialog } from "../../app/menubar.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
 import { toolPrefs } from "../../app/toolPrefs.ts";
-import { formatLength } from "../../app/units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import { registerWallSource } from "../../app/wallSources.ts";
 import { plainWallSize, type EditSession } from "@rodeo.build/vwx";
 import { readShow, writeShowIn } from "../theatre/show.ts";

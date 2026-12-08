@@ -14,10 +14,10 @@
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { ModelTreeNode, ModelTreePiece } from "@rodeo.build/vwx/types";
-import type { BuildingModel } from "../import/building.ts";
+import type { BuildingModel } from "@rodeo.build/vwx/building";
 import { setDrawOrder } from "../import/drawOrder.ts";
 import { writeBuilding } from "./buildingWrite.ts";
-import { allSpaces, F, measured } from "./space/model.ts";
+import { allSpaces, F, measured } from "@rodeo.build/vwx/space";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

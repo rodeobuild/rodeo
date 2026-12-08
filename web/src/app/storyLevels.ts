@@ -5,7 +5,7 @@
 // them its own way. Level types and layers are each one level's at most.
 
 import { h } from "./dom.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import "./storyLevels.css";
 
 /** A level as the editor has it: `layer` a key of the layers offered, `from` its place among the story's levels (none for a new one). */

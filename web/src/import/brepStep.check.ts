@@ -7,9 +7,9 @@
 // true shape: volume, area and whether every normal points out. The bicubic patch's area is checked
 // against a fine sampling of its own B-spline surface.
 
-import type { BrepBody, BrepCoedge, BrepCurve, BrepEdge, BrepFace, BrepLoop, BrepShell, V3 } from "./brep.ts";
+import type { BrepBody, BrepCoedge, BrepCurve, BrepEdge, BrepFace, BrepLoop, BrepShell, V3 } from "@rodeo.build/brep";
 import { meshBreps, writeBrep } from "./brepStep.ts";
-import { loadOcct } from "./occt.ts";
+import { loadOcct } from "@rodeo.build/brep";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

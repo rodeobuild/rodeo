@@ -1,5 +1,5 @@
 // STEP and IGES import, the reading side (no DOM). readStep and readIges read a file through occt-import-js
-// (import/occt.ts) into a tree that follows the file's assembly: each assembly node holding parts is a group
+// (packages/brep/src/occt.ts) into a tree that follows the file's assembly: each assembly node holding parts is a group
 // named after it, and each leaf shape a part named after it. A shape's triangles are split by the colour of
 // their faces where the file colours them (a face it leaves uncoloured takes the shape's colour, else none),
 // so a face keeps its colour. Triangles stray at most 0.1% of the shape's average bounding box from its
@@ -17,7 +17,7 @@
 // text, as occt gives none), so the layers come in as classes.
 
 import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
-import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "./occt.ts";
+import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "@rodeo.build/brep";
 import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
 import { textShapesOf, wireOfBytes, type IgesWire } from "./igesWire.ts";
 import { srgbEncode, styledColours } from "./stepColours.ts";

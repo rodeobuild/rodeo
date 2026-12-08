@@ -14,7 +14,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseLas } from "./las.ts";
 import { copcInfo } from "./copc.ts";
-import { cloudToMeshFile, type PointCloud } from "./pointcloud.ts";
+import { cloudToMeshFile, type PointCloud } from "@rodeo.build/vwx/pointcloud";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

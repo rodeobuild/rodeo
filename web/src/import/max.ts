@@ -13,7 +13,7 @@
 // Hidden node flags are not read (BlenderMax does not read them either). Units are not read from Config:
 // inches are assumed (3ds Max's default) and the file is z up.
 
-import { isCompoundFile, readCompoundFile } from "./cfb.ts";
+import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
 import { chunksOf, firstChunk, readChunks, u32, unwrapStream, utf16, type MaxChunk } from "./maxChunks.ts";
 import { ControllerReader, identityMat, keyZeroRef, objectOffset } from "./maxControllers.ts";
 import { MODIFIER_SUPER, PRIMITIVES, extrudeCurves, liftOf, primitiveMesh, primitiveParameters } from "./maxPrimitives.ts";

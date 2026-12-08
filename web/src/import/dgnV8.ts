@@ -10,7 +10,7 @@
 // its default export (init) fetches that .wasm; under Node the package is ready on load.
 
 import type { CadDocument, Color, Entity, WarningInfo } from "cadkit-wasm";
-import { isCompoundFile } from "./cfb.ts";
+import { isCompoundFile } from "@rodeo.build/codecs";
 import { parseDxf, type DxfDrawing, type DxfEntity, type DxfMesh } from "./dxf.ts";
 import { readDgnV8Revision } from "./dgnV8Header.ts";
 import { matrixTagOf, meshStyleOf, readV8MeshSurfaces, TAG_VERTICES, type V8MatrixList, type V8MeshElement } from "./dgnV8Mesh.ts";

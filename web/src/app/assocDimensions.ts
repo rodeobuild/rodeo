@@ -16,7 +16,7 @@ import { followEdits } from "./ext.ts";
 import { store } from "./state.ts";
 import { addDimensionDrawings } from "./tools/dimension.ts";
 import { toast } from "./toast.ts";
-import { parseLength } from "./units.ts";
+import { parseLength } from "@rodeo.build/vwx/units";
 
 const FORMAT = "Rodeo Associated Dimension";
 const F_FROM = "From";

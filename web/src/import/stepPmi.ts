@@ -9,7 +9,7 @@
 // PRODUCT_DEFINITION, its shape, or a SHAPE_ASPECT's of_shape. See docs/formats/step.md for what is not read.
 
 import type { MeshLine } from "./mesh.ts";
-import type { Property } from "./building.ts";
+import type { Property } from "@rodeo.build/vwx/building";
 import { refsOf, stringsOf, type Statement, type StepLayers } from "./stepLayers.ts";
 import { linesOf, subsOf, surfaceTriangles, tessContext, TESSELLATED_SURFACE, valuesOf, type Ref, type TessContext } from "./stepTessellated.ts";
 import { productNameOfDefinition } from "./stepAssembly.ts";

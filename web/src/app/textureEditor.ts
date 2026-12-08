@@ -11,7 +11,7 @@ import { showDialog } from "./menubar.ts";
 import { previewPngs, previewSizes } from "./resourcePreview.ts";
 import { store } from "./state.ts";
 import { errorMessage } from "./toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import "./resourceEditor.css";
 import "./textureEditor.css";
 

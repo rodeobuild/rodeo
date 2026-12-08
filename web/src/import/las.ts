@@ -8,7 +8,7 @@
 // coordinate system, the classification names, text, extra bytes descriptions and a COPC index are kept in
 // `header`. Every byte offset here is from the ASPRS LAS specification (see docs/formats/las.md).
 
-import type { PointCloud } from "./pointcloud.ts";
+import type { PointCloud } from "@rodeo.build/vwx/pointcloud";
 import { copcInfo, type CopcInfo } from "./copc.ts";
 import { decompressLaz, findLaszip, isLaz, laszipOf, lazWasm, type LaszipInfo } from "./laz.ts";
 import {

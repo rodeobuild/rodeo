@@ -36,7 +36,7 @@ Every part of the file, from the outside in. Nothing is read by Rodeo's import e
 
 ### V5 outer container and header
 
-Code: `web/src/import/catiaProbe.ts` (`probeCatia`, `catiaDescriptors`); the sniff is in `native.ts`. `web/src/import/cfb.ts` reads a standard OLE/CFB file, which is not the same as the V5_CFV2 container; check the signature before reuse.
+Code: `web/src/import/catiaProbe.ts` (`probeCatia`, `catiaDescriptors`); the sniff is in `native.ts`. `web/packages/codecs/src/cfb.ts` reads a standard OLE/CFB file, which is not the same as the V5_CFV2 container; check the signature before reuse.
 
 - [ ] 🟡 **Magic `V5_CFV2\0` (bytes 0 to 7)** — V5 — Rodeo: reads (sniff) — the magic opens all fourteen public files; cadmpeg §3.1
 - [ ] 🟡 **Directory offset and length (bytes 8 to 15, u32 big-endian)** — V5 — Rodeo: — — offset + length equals the file size in 14 of 14; the directory at that offset opens with `CATIA_V5 CB0001` and holds `CB__END` (probe); cadmpeg §3.1

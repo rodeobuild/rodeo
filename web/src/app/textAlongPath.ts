@@ -21,7 +21,7 @@ import { fontOf } from "./textMenu.ts";
 import { lineWidth, paintText } from "./textPaint.ts";
 import { traceDrawn } from "./textToPolylines.ts";
 import { toast } from "./toast.ts";
-import { formatLength } from "./units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 
 type TextSize = "preserve" | "width" | "both";
 

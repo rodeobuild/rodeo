@@ -27,7 +27,7 @@ import rhino3dm from "rhino3dm";
 import type { File3dm, GeometryBase, Hatch, InstanceReference, Mesh, ObjectAttributes, Transform, UnitSystem } from "rhino3dm";
 import { enumValue, HIDDEN_TAG, linkedSourceOf, linkedWarnings, parse3dm, read3dm, RHINO_GREY, type Rhino } from "./rhino.ts";
 import { bodyMesher } from "./brepStep.ts";
-import { loadOcct } from "./occt.ts";
+import { loadOcct } from "@rodeo.build/brep";
 import { hatchStrokes, readHatchPatternNames, readHatchPatterns, readHatchRecords, type HatchPatternLine, type HatchRecord } from "./rhinoHatch.ts";
 import { hatchRings, type HatchRing } from "./rhinoHatchFill.ts";
 import fs from "node:fs";
@@ -37,7 +37,7 @@ import { SUBD_BLOB } from "./subd.fixture.ts";
 import { treeFaces, unfoldTree, type MeshFile, type MeshTreeNode } from "./mesh.ts";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
 import { export3dm, METRES_BEYOND_MM, reach, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoVersion } from "../export/rhino.ts";
-import type { FlatObject, Model3D } from "../export/scene3d.ts";
+import type { FlatObject, Model3D } from "@rodeo.build/vwx/scene3d";
 import type { BBox, NewShape, Pt, Shape, ShapeKind } from "@rodeo.build/vwx/types";
 import { angularShapes, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoints } from "./rhinoAnnotation.ts";
 

@@ -33,7 +33,7 @@ Every part of the file, from the outside in. Rodeo never parses the container: c
 
 Code: `web/src/import/native.ts` (`sniffOf`: CFB with a `STEP_DATA` plus `SAB_DATA` or `CONSTITUENTS` stream)
 
-- [ ] 🟡 **OLE/CFB container** — all — Rodeo: reads (through cadmpeg) — Microsoft Compound File; `isCompoundFile` in `web/src/import/cfb.ts` is the sniff for the Alibre name check
+- [ ] 🟡 **OLE/CFB container** — all — Rodeo: reads (through cadmpeg) — Microsoft Compound File; `isCompoundFile` in `web/packages/codecs/src/cfb.ts` is the sniff for the Alibre name check
 - [ ] 🟡 **`SAB_DATA` stream (ACIS SAB solid)** — all — Rodeo: reads (through cadmpeg) — the solid body in ACIS binary; cadmpeg writes its faces to STEP (corpus: 18 of 18 part files read at L4)
 - [ ] ⬜ **`STEP_DATA` stream** — all — Rodeo: — a STEP copy of the part in the file, named in cadmpeg's stream map; which stream cadmpeg reads when both are present is not measured here
 - [ ] ⬜ **`CONSTITUENTS` stream (assembly list)** — assemblies — Rodeo: — the list of parts an assembly holds, per cadmpeg's notes; not read here (4 of 4 corpus assemblies refused)

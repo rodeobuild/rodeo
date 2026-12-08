@@ -16,7 +16,7 @@ import {
 import { ifcReader } from "../../import/ifc.ts";
 import { convertInWorker } from "../../app/nativeImport.ts";
 import { cancelXt, stopsAfterTrap } from "@rodeo.build/vwx/parasolid";
-import { occtLib, releaseOcct } from "../../import/occt.ts";
+import { occtLib, releaseOcct } from "../../app/occtLib.ts";
 import { releaseRhino, rhinoLib } from "../../import/rhino3dm.ts";
 import type { PreviewMesh } from "./preview3d.ts";
 import { browserRevit, browserRevitAgain } from "../../import/rvtBrowser.ts";

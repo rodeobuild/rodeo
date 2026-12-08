@@ -19,13 +19,13 @@ import { describe, formatOfName, formats, readAny } from "../convert/index.ts";
 import { zipFiles } from "../export/zip.ts";
 import { libraries, useLibraries } from "../convert/libs.ts";
 import { setWasmDir } from "../convert/node.ts";
-import type { Model3D } from "../export/scene3d.ts";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { exportStep } from "../export/step.ts";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
 import { answerNative, type CadConvert, type Cadmpeg, type CadmpegConverted, type CadFormat, CadReaderMissing, candidatesOf, type Converted, readConverted, readNative, sniffOf, solidEdgeTransmitStreams, type XtMeshStreams } from "./native.ts";
 import { meshJobs } from "@rodeo.build/vwx/parasolid";
 import { loadXtMesherNode } from "../convert/xtNode.ts";
-import { occtLib } from "./occt.ts";
+import { occtLib } from "../app/occtLib.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

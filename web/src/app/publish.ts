@@ -8,7 +8,7 @@
 import { withHeldImages } from "@rodeo.build/vwx";
 import type { LayerInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { exportDxfParts } from "../export/dxf.ts";
-import { partsBlob } from "../export/parts.ts";
+import { partsBlob } from "@rodeo.build/codecs";
 import { exportPdf, PAPER_SIZES, type PdfOptions, type PdfView } from "../export/pdf.ts";
 import { exportSvgParts } from "../export/svg.ts";
 import { h } from "./dom.ts";

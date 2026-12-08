@@ -3,7 +3,7 @@
 // choices of its popups as the demo files hold them. No page code, so driver.check.ts runs in Node.
 
 import type { PluginWidget } from "../ext.ts";
-import { F, MIRRORS } from "./model.ts";
+import { F, MIRRORS } from "@rodeo.build/vwx/space";
 
 /** A divider's title and the parameters under it, in the order Object Info shows them. */
 export const SPACE_GROUPS: readonly { readonly title: string; readonly fields: readonly string[] }[] = [

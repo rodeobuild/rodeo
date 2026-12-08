@@ -10,10 +10,10 @@ import { store } from "../state.ts";
 import { errorMessage, toast } from "../toast.ts";
 import { drawSpace, reshapeSpace } from "./draw.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { formatArea, formatLength } from "../units.ts";
+import { formatArea, formatLength } from "@rodeo.build/vwx/units";
 import { isComputed, LABEL_FIELDS_BUTTON, spaceChoices, spaceLabel, spaceLayout } from "./driverLayout.ts";
 import { extraFields, LABEL_FIELD_CHOICES, setExtraFields } from "./label.ts";
-import { F, keptBoundaries, netBoundaryOf, ownUnits, SPACE, setSpaceValues, spaceOf } from "./model.ts";
+import { F, keptBoundaries, netBoundaryOf, ownUnits, SPACE, setSpaceValues, spaceOf } from "@rodeo.build/vwx/space";
 import { refitSpace } from "./refit.ts";
 
 /** Why `values` can't be set on a Space, or null. */

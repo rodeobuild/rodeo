@@ -5,7 +5,7 @@
 // (solidEdgeTransmitStreams). The layout is cadmpeg's solidedge.md sections 1 to 3 and 5; the version fields are
 // read here from the public files and are not documented by cadmpeg.
 
-import { isCompoundFile, readCompoundFile } from "./cfb.ts";
+import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
 
 /** The document kind a Solid Edge root storage's class id names (solidedge.md §1.1). */
 export type SolidEdgeKind = "part" | "sheet metal" | "assembly" | "family of assemblies";

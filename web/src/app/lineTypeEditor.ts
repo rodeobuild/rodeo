@@ -10,7 +10,7 @@ import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { previewPngs, previewSizes } from "./resourcePreview.ts";
 import { store } from "./state.ts";
-import { unitLabel } from "./units.ts";
+import { unitLabel } from "@rodeo.build/vwx/units";
 import "./resourceEditor.css";
 
 const MM_PER_INCH = 25.4;

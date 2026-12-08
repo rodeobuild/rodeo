@@ -23,7 +23,7 @@ import { toolPrefs, type PrefField, type PrefValues } from "../../../app/toolPre
 import { placedDrawing } from "../../../app/tools/circulation.ts";
 import { addPart, type Part } from "../../../app/tools/detailing.ts";
 import { markerParts } from "../../../app/tools/markers.ts";
-import { formatLength, millimetresPerUnit } from "../../../app/units.ts";
+import { formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
 import { stageTop } from "./lectern.ts";
 import { minimizeLegs, pieceSolid, stageLayout, stepsFor, stepsSolid, type StagePiece } from "./stageLayout.ts";
 

@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import "../convert/node.ts";
 import type { MeshPart, MeshTreeNode } from "../import/mesh.ts";
-import { occtLib } from "../import/occt.ts";
+import { occtLib } from "../app/occtLib.ts";
 import { readStep } from "../import/step.ts";
-import type { Model3D } from "./scene3d.ts";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { exportStep, STEP_DEFAULT, STEP_VERSIONS, type StepVersion } from "./step.ts";
 
 type V3 = [number, number, number];

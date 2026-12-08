@@ -8,7 +8,7 @@ import { openVwx } from "@rodeo.build/vwx";
 import type { EditSession } from "@rodeo.build/vwx";
 import { DOOR, fieldsOf, withMark, WINDOW } from "./doorWindowDraw.ts";
 import { addSpace } from "./space/make.ts";
-import { F, spaceOf } from "./space/model.ts";
+import { F, spaceOf } from "@rodeo.build/vwx/space";
 import { createSchedule, PRESETS } from "./schedules.ts";
 
 let failures = 0;

@@ -7,7 +7,7 @@
 // axis box of the corners, cut to the clip's box, and that a clip which misses the picture places nothing.
 
 import type { Pt } from "@rodeo.build/vwx/types";
-import { pictureCanvas, pictureFit, pictureShow, CANVAS_MAX_PIXELS, CANVAS_MAX_SIDE, needsCanvas, pictureOpacity, type PictureCanvas } from "./pictureFit.ts";
+import { pictureCanvas, pictureFit, pictureShow, CANVAS_MAX_PIXELS, CANVAS_MAX_SIDE, needsCanvas, pictureOpacity, type PictureCanvas } from "@rodeo.build/vwx/pictureFit";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

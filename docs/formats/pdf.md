@@ -220,7 +220,7 @@ Code: `web/src/export/pdf.ts` (`drawItem`, `pathOps`, `arcOps`, `clipOps`, `text
 
 ### Writer: images and their resources
 
-Code: `web/src/export/pdfImage.ts` (`pdfImage`, `jpegImage`, `pngImage`, `readPng`, `colourKey`, `decodedPicture`, `filterRows`, `sample`, `pictureKindOf` for the note); the row filters and the Adam7 passes it shares with `decodePng` are in `web/src/import/pngInterlace.ts` (`adam7Rows`, `unfilterRows`, `paeth`, `ADAM7`); `web/src/export/pdf.ts` (`drawItem` keeps the kind of each picture it leaves out); `web/packages/codecs/src/flate.ts` (`deflate`)
+Code: `web/src/export/pdfImage.ts` (`pdfImage`, `jpegImage`, `pngImage`, `readPng`, `colourKey`, `decodedPicture`, `filterRows`, `sample`, `pictureKindOf` for the note); the row filters and the Adam7 passes it shares with `decodePng` are in `web/packages/codecs/src/pngInterlace.ts` (`adam7Rows`, `unfilterRows`, `paeth`, `ADAM7`); `web/src/export/pdf.ts` (`drawItem` keeps the kind of each picture it leaves out); `web/packages/codecs/src/flate.ts` (`deflate`)
 
 - [ ] 🟡 **JPEG pictures** (`/Filter /DCTDecode`, bytes as they are) — 1.4 to 1.7 — Rodeo: writes — gray, RGB or CMYK by component count; an Adobe CMYK JPEG gets `/Decode [1 0 1 0 1 0 1 0]`; a JPEG that isn't 8-bit or has another component count is left out
 - [ ] 🟡 **PNG without transparency** (the PNG's own compressed rows, `/FlateDecode` with `/Predictor 15`) — 1.4 to 1.7 — Rodeo: writes — grayscale, RGB and palette (`/Indexed /DeviceRGB`); bit depths 1, 2, 4, 8 and 16; the rows are copied, not recompressed

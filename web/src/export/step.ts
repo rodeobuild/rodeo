@@ -15,8 +15,8 @@
 import { baseOf } from "../app/saveFormats.ts";
 import { closes, facePlane, objectBodies, sub, len, type Face } from "./bodies.ts";
 import { stepString } from "./ifc.ts";
-import type { Model3D } from "./scene3d.ts";
-import { PartsWriter } from "./parts.ts";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
+import { PartsWriter } from "@rodeo.build/codecs";
 
 
 export interface StepExport {

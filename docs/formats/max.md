@@ -33,7 +33,7 @@ Every part of the file, from the outside in. The status marks say how far Rodeo 
 
 ### Container and file properties
 
-Code: `web/src/import/cfb.ts` (the container), `max.ts` (`maxRelease`).
+Code: `web/packages/codecs/src/cfb.ts` (the container), `max.ts` (`maxRelease`).
 
 - [x] ✅ **OLE/CFB container** — all — Rodeo: reads — MS-CFB read by `cfb.ts`; both public files and the check's own writer (512-byte sectors, mini-stream cutoff 0) read to every stream. The CFB header's version is not a 3ds Max release (BlenderMax's warning); Rodeo does not use it
 - [ ] 🟡 **SummaryInformation** — all — Rodeo: — — the property set is listed by name; its fields are not read

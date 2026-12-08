@@ -11,7 +11,7 @@ import { h } from "../../../app/dom.ts";
 import { showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import { millimetresPerUnit } from "../../../app/units.ts";
+import { millimetresPerUnit } from "@rodeo.build/vwx/units";
 import { readShow, writeShowIn } from "../show.ts";
 import { tabs } from "../ui.ts";
 import { NO_FILE_SETTINGS, NUMBERING_SYSTEMS, readSettingsFrom, SIGNALS, type FileSettings, type NumberingSystem } from "./ccadShapes.ts";

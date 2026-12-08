@@ -8,7 +8,7 @@
 
 import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordFieldSpec, RecordValue, Shape, VwxDocument } from "@rodeo.build/vwx";
 import { TEXTURE_BY_CLASS } from "@rodeo.build/vwx";
-import type { FlatObject } from "../export/scene3d.ts";
+import type { FlatObject } from "@rodeo.build/vwx/scene3d";
 import { attempt, setSelection, turnAbout, zoomToSelection } from "./commands.ts";
 import { appContext, followEdits, otherSiteModifiers, registerPluginDrivers, siteModelsUpdated, type PluginDriver, type PluginWidget, sentToSurface } from "./ext.ts";
 import { distToSegment, offsetPolyline } from "./geom.ts";
@@ -73,7 +73,7 @@ import { store } from "./state.ts";
 import { closedOutline } from "./surfaces.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
-import { formatArea, formatLength, formatLengthValue, formatVolume, parseLength } from "./units.ts";
+import { formatArea, formatLength, formatLengthValue, formatVolume, parseLength } from "@rodeo.build/vwx/units";
 
 export const SITE_MODEL = "Rodeo Site Model";
 export const MODIFIER_FORMAT = "Site Modifier";

@@ -17,7 +17,7 @@ import { addSectionViewport, sectionHalves, sectionMeshes } from "./sectionViewp
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";
-import { millimetresPerUnit } from "./units.ts";
+import { millimetresPerUnit } from "@rodeo.build/vwx/units";
 
 const LABEL = "Create Multiple Viewports";
 /** between the viewports on the sheet, mm */

@@ -8,7 +8,7 @@ import { renumberCopies } from "./copyNumbers.ts";
 import { buildFrom, DOOR, getterOf, withMark } from "./doorWindowDraw.ts";
 import { DOOR_FIELDS } from "./doorWindowFields.ts";
 import { addSpace } from "./space/make.ts";
-import { allSpaces, F } from "./space/model.ts";
+import { allSpaces, F } from "@rodeo.build/vwx/space";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

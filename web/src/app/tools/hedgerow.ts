@@ -10,7 +10,7 @@ import { hedgerow, parsePlants, plantCounts, plantsText, type HedgeAlign, type H
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { formatArea, formatLength, unitLabel } from "../units.ts";
+import { formatArea, formatLength, unitLabel } from "@rodeo.build/vwx/units";
 import type { Part } from "./detailing.ts";
 import { PathTool } from "./paths.ts";
 

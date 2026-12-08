@@ -8,8 +8,8 @@
 // The parameter names below are Vectorworks' own and are what schedules, data visualisation, IFC and
 // other code read a room by: keep them as they are.
 
-import type { EditSession, NewShape, Pt, RecordField, RecordValue, VwxDocument } from "@rodeo.build/vwx";
-import { formatArea, formatLength } from "../units.ts";
+import type { EditSession, NewShape, Pt, RecordField, RecordValue, VwxDocument } from "./index.ts";
+import { formatArea, formatLength } from "./units.ts";
 
 /** the plug-in, as its parameters' record is named */
 export const SPACE = "Space";

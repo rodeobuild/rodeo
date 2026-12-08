@@ -2,7 +2,7 @@
 // line types, PDF dashes, a Rhino or other model file's linetypes). No DOM and nothing else imported, so a small
 // module can make line types without loading a reader.
 
-import type { EditSession } from "@rodeo.build/vwx";
+import type { EditSession } from "./index.ts";
 
 /** A dot in a line type, in paper inches, when it becomes a Rodeo line type. */
 const DOT = 0.01;

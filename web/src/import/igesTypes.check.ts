@@ -9,7 +9,7 @@
 import "../convert/node.ts";
 import { readIges } from "./step.ts";
 import type { MeshPart, MeshTreeNode } from "./mesh.ts";
-import { occtLib } from "./occt.ts";
+import { occtLib } from "../app/occtLib.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

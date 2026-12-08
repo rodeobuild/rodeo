@@ -8,7 +8,7 @@
 // The header is zlib data from its first byte (the Dgn~H stream has a 20-byte prefix; this one does not). It is
 // inflated with the platform's DecompressionStream, as dgnV8Header.ts does for Dgn~H.
 
-import { readCompoundFile } from "./cfb.ts";
+import { readCompoundFile } from "@rodeo.build/codecs";
 
 /** A plot-area candidate: the two doubles that matched the TxDOT sheets' values (in UORs, at 1000 to the master unit) */
 const PLOT_AREA = [1374.99725, 874.99825] as const;

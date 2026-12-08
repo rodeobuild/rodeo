@@ -6,10 +6,10 @@
 // Bodies that don't read, and faces left out by their surface's kind, are counted in `skipped`.
 
 import { parseAcisReport } from "./acis.ts";
-import type { BrepBody, BrepFace, V3 } from "./brep.ts";
+import type { BrepBody, BrepFace, V3 } from "@rodeo.build/brep";
 import { meshBreps, writeBrep } from "./brepStep.ts";
 import type { MeshFile, MeshPart } from "./mesh.ts";
-import type { Occt } from "./occt.ts";
+import type { Occt } from "@rodeo.build/brep";
 
 /** A part's colour when its file gives none: a mid grey. */
 const DEFAULT_GREY = { r: 0.7, g: 0.7, b: 0.7 };

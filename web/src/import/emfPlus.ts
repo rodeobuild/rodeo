@@ -11,9 +11,9 @@
 
 import type { Pt } from "@rodeo.build/vwx/types";
 import { ASCENT, DESCENT, type Brush, type Pen, Player, RGN_DIFF, RGN_OR, RGN_XOR } from "./emf.ts";
-import type { Rgb } from "./emfBitmap.ts";
+import type { Rgb } from "@rodeo.build/codecs";
 import { type EncodedImage, encodedImage, rawRgb } from "./emfImage.ts";
-import { decodePicture } from "./pictureRaster.ts";
+import { decodePicture } from "@rodeo.build/vwx/pictureRaster";
 import { type Region, combine, pathRegion } from "./emfClip.ts";
 import type { PdfColor, PdfSubpath } from "./pdf.ts";
 

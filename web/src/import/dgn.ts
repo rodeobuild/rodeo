@@ -13,7 +13,7 @@
 
 import type { Pt } from "@rodeo.build/vwx/types";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfMesh, DxfShape, DxfStyle } from "./dxf.ts";
-import { isCompoundFile, readCompoundFile } from "./cfb.ts";
+import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
 import { attachmentsOf, meshViewsOf, scan, showableView, tcbViewsOf, u16, vax32, vaxDouble, viewNamesOf, type Element } from "./dgnViews.ts";
 import { componentsOf, levelSymbologyOf, levelSymbologyOn, symbologyOfWord, type LevelSymbology } from "./dgnSymbology.ts";
 import { readBsplineCurve, sampleBspline, type BsplineKids } from "./dgnCurves.ts";

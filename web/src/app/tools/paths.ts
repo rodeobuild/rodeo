@@ -22,7 +22,7 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
-import { formatLength, formatLengthValue } from "../units.ts";
+import { formatLength, formatLengthValue } from "@rodeo.build/vwx/units";
 import { cloudOutline } from "./cloud.ts";
 import { addPart, addPieces, drawn, layerScale, preview, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";

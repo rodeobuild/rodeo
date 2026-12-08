@@ -7,7 +7,7 @@
 import type { Attributes, EditSession, ObjectInfo, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import type { SpaceGroup } from "../spaces.ts";
 import { addSpace } from "./make.ts";
-import { F, netBoundaryOf, PLUGIN, SPACE, spaceOf } from "./model.ts";
+import { F, netBoundaryOf, PLUGIN, SPACE, spaceOf } from "@rodeo.build/vwx/space";
 
 /** the Space Data record grouped spaces carry: the same name as spaces.ts's SPACE_FORMAT */
 const DATA_FORMAT = "Space Data";

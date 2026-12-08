@@ -11,7 +11,7 @@
 // does not decode is left out with a warning. Lengths and offsets are from E2807 as libE57Format reads them.
 
 import { child, childrenNamed, parseXml, attr, type XmlNode } from "./xml.ts";
-import type { PointCloud } from "./pointcloud.ts";
+import type { PointCloud } from "@rodeo.build/vwx/pointcloud";
 
 const PAGE = 1024;
 const PAGE_DATA = 1020;

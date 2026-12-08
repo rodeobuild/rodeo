@@ -29,7 +29,7 @@ import { importResources } from "../resourceImport.ts";
 import { setResourceLocator } from "../locateResource.ts";
 import { buildGeom, shapeBBox } from "../shapes.ts";
 import { store, type ToolId } from "../state.ts";
-import { formatLength } from "../units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import "./resources.css";
 
 /** A definition's outline in symbol coordinates (y up), with its bounds. */

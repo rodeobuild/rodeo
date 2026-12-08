@@ -3,7 +3,7 @@
 // empty is not in the set. The writer (export/ifc.ts) reads these names back; a file saved before a name was added
 // simply has no such field.
 
-import type { Property } from "./building.ts";
+import type { Property } from "@rodeo.build/vwx/building";
 import type { IfcExtras, IfcWhole } from "./ifc.ts";
 
 /** the names of the "IFC" set's fields, in the order the set lists them */

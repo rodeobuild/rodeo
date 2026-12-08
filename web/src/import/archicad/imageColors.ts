@@ -6,7 +6,7 @@
 // browser can't open (TIFF but in Safari, a broken file), the fill keeps its background colour and the
 // surface its colour.
 
-import type { TextureImage } from "../building.ts";
+import type { TextureImage } from "@rodeo.build/vwx/building";
 import type { Rgb } from "./attributes.ts";
 import type { ArchicadRead } from "./read.ts";
 

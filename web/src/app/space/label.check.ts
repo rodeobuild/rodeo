@@ -10,8 +10,8 @@ import { openVwx, type NewShape, type Pt } from "@rodeo.build/vwx";
 import { drawSpace } from "./draw.ts";
 import { LABEL_FORMAT, extraFields, labelLines, labelParts, setExtraFields } from "./label.ts";
 import { addSpace } from "./make.ts";
-import { F, figuresOf, setSpaceValues, spaceOf, type Space } from "./model.ts";
-import { formatArea, formatLength } from "../units.ts";
+import { F, figuresOf, setSpaceValues, spaceOf, type Space } from "@rodeo.build/vwx/space";
+import { formatArea, formatLength } from "@rodeo.build/vwx/units";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

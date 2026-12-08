@@ -16,7 +16,7 @@ import { isClosedMesh } from "./solidOps.ts";
 import { store } from "./state.ts";
 import { arrayLayout, baseSurface, cellLines, itemBox, itemMapper, newArrayOptions, rimLines, trimmer, type ArrayLayout, type ArrayOptions, type BaseSurface, type EdgeCondition, type Repeat } from "./surfaceArrayShapes.ts";
 import { toast } from "./toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** a 3D polygon's and a 3D locus's record types */
 const POLY3D = 25;

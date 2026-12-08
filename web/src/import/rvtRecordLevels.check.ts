@@ -18,7 +18,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
-import { readCompoundFile } from "./cfb.ts";
+import { readCompoundFile } from "@rodeo.build/codecs";
 import { findLevelRecords, findLevelsNamedBefore, LEVEL_ELEVATION_OFFSET, LEVEL_ELEVATION_OFFSET_A, LEVEL_ID_OFFSET, LEVEL_ID_OFFSET_A, levelsOfPartitions, readLevelRecord, type LevelRecord } from "./rvtRecordLevels.ts";
 
 let failures = 0;

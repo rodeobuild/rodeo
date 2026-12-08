@@ -11,7 +11,7 @@ import { addPathModifier } from "../sitePath.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { formatLengthValue, parseLength } from "../units.ts";
+import { formatLengthValue, parseLength } from "@rodeo.build/vwx/units";
 import type { ToolModes } from "../tools.ts";
 import { OutlineTool } from "./planning.ts";
 

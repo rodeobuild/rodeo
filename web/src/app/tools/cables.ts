@@ -20,7 +20,7 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, modeForKey, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
-import { formatLength, formatLengthValue, millimetresPerUnit, parseLength } from "../units.ts";
+import { formatLength, formatLengthValue, millimetresPerUnit, parseLength } from "@rodeo.build/vwx/units";
 import { addPieces, layerScale, preview, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";

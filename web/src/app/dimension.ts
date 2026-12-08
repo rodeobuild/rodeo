@@ -6,7 +6,7 @@
 
 import type { Pt, Shape } from "@rodeo.build/vwx";
 import { degToRad, dist, intersectLines, signedArea, unitVector, type LineSeg } from "./geom.ts";
-import { formatLength, unitLabel } from "./units.ts";
+import { formatLength, unitLabel } from "@rodeo.build/vwx/units";
 
 /** clearance between a measured point and its extension line, paper mm */
 export const EXTENSION_GAP_MM = 1;

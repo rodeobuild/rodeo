@@ -21,7 +21,7 @@ import { RESOURCE_TYPES } from "@rodeo.build/vwx/resources";
 import { type Rec, TYPE_NAMES } from "@rodeo.build/vwx/records";
 import type { BBox, Shape } from "@rodeo.build/vwx/types";
 
-/** Lengths are millimetres whatever the document's units (see app/units.ts). */
+/** Lengths are millimetres whatever the document's units (see packages/vwx/src/units.ts). */
 const MM_PER_KM = 1e6;
 /** An object this far from the drawing's centre makes Zoom to Fit zoom out to nothing useful. */
 export const FAR_MM = 100 * MM_PER_KM;

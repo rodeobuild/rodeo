@@ -8,7 +8,7 @@
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { LOCK_NUTS } from "./bearingShapes.ts";
 import { WOODRUFF_KEYS } from "./keyShapes.ts";
 import { CENTRE_DRILLS, INCH_THREADS, MAX_SEGMENTS, METRIC_THREADS, shaftDrawing, type EndStyle, type MeasureFrom, type SegmentType, type Shaft, type ThreadDisplay } from "./shaftShapes.ts";

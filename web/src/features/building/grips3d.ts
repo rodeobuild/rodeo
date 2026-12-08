@@ -9,7 +9,7 @@
 import { attempt, setSelection } from "../../app/commands.ts";
 import { appContext, on3d } from "../../app/ext.ts";
 import { store } from "../../app/state.ts";
-import { formatLength } from "../../app/units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import type { View3D, ViewDrawer } from "../../app/view3d.ts";
 import { wallSources } from "../../app/wallSources.ts";
 import type { EditSession, Pt, Vec3 } from "@rodeo.build/vwx";

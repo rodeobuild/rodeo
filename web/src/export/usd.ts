@@ -11,7 +11,7 @@
 // .usdz packages the text and the images, stored and 64-byte aligned as the format asks.
 
 import { crc32 } from "@rodeo.build/vwx/bytes";
-import { joinParts } from "./parts.ts";
+import { joinParts } from "@rodeo.build/codecs";
 import type { Mesh3D, RecordValue, ResourceInfo, VwxDocument } from "@rodeo.build/vwx/types";
 
 const M_PER_MM = 0.001;

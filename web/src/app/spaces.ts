@@ -15,13 +15,13 @@ import { store } from "./state.ts";
 import { closedOutline } from "./surfaces.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "./toolPrefs.ts";
-import { formatArea } from "./units.ts";
+import { formatArea } from "@rodeo.build/vwx/units";
 import { ringArea, wallPolys } from "./wallPolys.ts";
 import { wallLabel } from "./tools/wall.ts";
 import { convertSpaces, spaceObjectsOn } from "./space/convert.ts";
 import { drawSpace, labelPoint, reshapeSpace } from "./space/draw.ts";
 import { addSpace } from "./space/make.ts";
-import { cleanRing, F, frameOf, setSpaceValues, signedArea, spaceOf as spaceObjectOf } from "./space/model.ts";
+import { cleanRing, F, frameOf, setSpaceValues, signedArea, spaceOf as spaceObjectOf } from "@rodeo.build/vwx/space";
 import { wallRooms, type WallRoom } from "./space/walls.ts";
 
 /** Vectorworks' wall object type */

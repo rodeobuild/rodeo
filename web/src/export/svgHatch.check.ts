@@ -7,7 +7,7 @@
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { FillMapping, HatchFill, Pt } from "@rodeo.build/vwx/types";
-import { hatchStrokes } from "./hatchLines.ts";
+import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
 import { exportSvg } from "./svg.ts";
 
 let failures = 0;

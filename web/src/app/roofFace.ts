@@ -16,7 +16,7 @@ import { store } from "./state.ts";
 import { closedOutline, joinHoles, registerClipTarget } from "./surfaces.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
-import { formatArea } from "./units.ts";
+import { formatArea } from "@rodeo.build/vwx/units";
 
 export const ROOF_FACE = "Rodeo Roof Face";
 

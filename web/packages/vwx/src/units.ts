@@ -3,9 +3,9 @@
 // sees or types is converted here, at the edge: formatLength and parseLength map millimetres to
 // text and back. unitLabel and millimetresPerUnit give the short label and the size of one unit.
 
-import { keyOf, millimetresPerUnit } from "@rodeo.build/vwx/unitSize";
+import { keyOf, millimetresPerUnit } from "./unitSize.ts";
 
-export { millimetresPerUnit } from "@rodeo.build/vwx/unitSize";
+export { millimetresPerUnit } from "./unitSize.ts";
 
 const SHORT_UNITS: Readonly<Record<string, string>> = {
   millimeters: "mm",

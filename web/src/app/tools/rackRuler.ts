@@ -7,7 +7,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import { rackRuler } from "../rackRulerShapes.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { formatLengthValue, unitLabel } from "../units.ts";
+import { formatLengthValue, unitLabel } from "@rodeo.build/vwx/units";
 import { placedDrawing } from "./circulation.ts";
 import { TwoPointTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";

@@ -12,7 +12,7 @@
 import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { readEmf } from "./emf.ts";
-import { decodePng } from "./glbPng.ts";
+import { decodePng } from "@rodeo.build/codecs";
 import { encodePng } from "./ifcTextures.ts";
 import type { PdfPath } from "./pdf.ts";
 

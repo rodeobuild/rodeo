@@ -16,7 +16,7 @@ import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidge
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { RACK_UNIT } from "../../../app/rackRulerShapes.ts";
 import { layerScaleOf } from "../../../app/spaces.ts";
-import { formatLength } from "../../../app/units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import { store } from "../../../app/state.ts";
 import { errorMessage } from "../../../app/toast.ts";
 import type { Solid } from "../../../app/solids3d.ts";

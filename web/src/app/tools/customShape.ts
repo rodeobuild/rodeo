@@ -15,7 +15,7 @@ import { commitRaster, imageBox, readRaster, targetImage, toPixel } from "../ras
 import { maskFor } from "../raster/selection.ts";
 import { store, type ToolId } from "../state.ts";
 import { toast } from "../toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "../units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { ALT_KEY, BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes, type ToolSetting, type ToolSettingValue } from "../tools.ts";
 import { SHAPES, SHAPE_GROUPS, type ShapeDef } from "./customShapes.ts";
 import { aspectOf, boundsOf, dragBox, fitPoints, paintOver, parsePath, placedBox, type Box } from "./customShapeMath.ts";

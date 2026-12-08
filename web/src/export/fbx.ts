@@ -16,7 +16,7 @@
 // times in UTC, and the file id derived from the time, so the same drawing at the same time gives the
 // same bytes.
 
-import { bakeSymbol, type Model3D, type ModelObject } from "./scene3d.ts";
+import { bakeSymbol, type Model3D, type ModelObject } from "@rodeo.build/vwx/scene3d";
 
 /** A property of a record, typed for the binary writer. */
 type Prop =

@@ -25,14 +25,14 @@ import { STANDARD_ENCODINGS, STANDARD_WIDTHS } from "./pdfStandard.ts";
 import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, type TrueTypeProgram } from "./pdfFont.ts";
 import { collectionCharacters, embeddedCMap, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";
 import { iccColor, iccCmykColor, labToSrgbFrom, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
-import { decodeJpegSamples, type JpegSamples } from "./emfJpeg.ts";
+import { decodeJpegSamples, type JpegSamples } from "@rodeo.build/codecs";
 import { splitJpx, splitJpxIndex, type JpxSplit } from "./pdfJpx.ts";
 import { ccittFax, faxParms } from "./pdfFax.ts";
 import { jbig2Detail } from "./pdfJbig2.ts";
 import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } from "./pdfCrypt.ts";
 import { axialStrip, bandCount, boxOfPoints, boxesMeet, clipToConvex, discPolygon, FIT_SAMPLES, fitStops, mapPoints, STRIP_REACH, totalVariation } from "./pdfShading.ts";
 import { meshPatches, meshTriangles, readMeshPatches, readMeshTriangles, type MeshLayout, type MeshPiece, type RgbOf } from "./pdfMesh.ts";
-import { pictureShow } from "./pictureFit.ts";
+import { pictureShow } from "@rodeo.build/vwx/pictureFit";
 
 /** 0 to 1 each */
 export interface PdfColor {

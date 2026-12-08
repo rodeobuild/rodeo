@@ -27,7 +27,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import { byId, h } from "./dom.ts";
 import type { Row } from "./menu.ts";
 import { store } from "./state.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** What a field's value is: a length (millimetres), an angle (degrees) or a count. */
 export type BarKind = "length" | "angle" | "count";

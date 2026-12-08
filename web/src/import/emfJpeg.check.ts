@@ -6,7 +6,7 @@
 // Progressive files carry Pillow's spectral selection and successive approximation (DC and AC refinement scans),
 // and the restart files carry restart markers. Nothing is read from disk: the bytes are in this file.
 
-import { decodeJpeg, decodeJpegSamples } from "./emfJpeg.ts";
+import { decodeJpeg, decodeJpegSamples } from "@rodeo.build/codecs";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

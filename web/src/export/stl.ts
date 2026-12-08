@@ -5,7 +5,7 @@
 // Triangles squashed to a line or a point are left out.
 
 import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
-import { joinParts } from "./parts.ts";
+import { joinParts } from "@rodeo.build/codecs";
 
 /** The meshes of `layerIds` with faces, in model order; only those of `objectIds` when given. */
 export function stlMeshes(doc: VwxDocument, layerIds: ReadonlySet<string>, objectIds?: ReadonlySet<string>): Mesh3D[] {

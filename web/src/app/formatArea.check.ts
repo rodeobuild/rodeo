@@ -1,7 +1,7 @@
 // Checks formatArea reads a part-sized area in mm² or cm² rather than "< 0.001 m²". Run from web/:
 //   npx tsx src/app/formatArea.check.ts
 
-import { formatArea } from "./units.ts";
+import { formatArea } from "@rodeo.build/vwx/units";
 
 let failures = 0;
 const is = (got: string, want: string, what: string): void => {

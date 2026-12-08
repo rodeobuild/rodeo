@@ -13,7 +13,7 @@ import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";
 import { addDimensionDrawings, dimensionClass } from "./tools/dimension.ts";
-import { millimetresPerUnit } from "./units.ts";
+import { millimetresPerUnit } from "@rodeo.build/vwx/units";
 
 /** Vectorworks' wall object type */
 const WALL = 68;

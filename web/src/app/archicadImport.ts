@@ -13,7 +13,7 @@ import type { DashedLine } from "../import/archicad/lineTypes.ts";
 import { drawOrderOf } from "../import/drawOrder.ts";
 import { imageFillColors, surfaceTextureImages } from "../import/archicad/imageColors.ts";
 import { readArchicad } from "../import/archicad/read.ts";
-import { lineStyleMaker } from "../import/dashes.ts";
+import { lineStyleMaker } from "@rodeo.build/vwx/dashes";
 import { isRof, type ReadRange } from "../import/pln.ts";
 import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 import type { RangeSource } from "./rangePort.ts";

@@ -9,7 +9,7 @@ import { canCreateHelixSpiral, createHelixSpiralSelection } from "./compose.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 export { canCreateHelixSpiral };
 

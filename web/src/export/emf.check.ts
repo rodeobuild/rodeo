@@ -4,7 +4,7 @@
 // must come back with the same dash lengths (in points, within the writer's rounding to 0.01 mm).
 
 import { readEmf } from "../import/emf.ts";
-import { decodePng } from "../import/glbPng.ts";
+import { decodePng } from "@rodeo.build/codecs";
 import type { DrawnPage } from "./pdf.ts";
 import { pageEmf } from "./emf.ts";
 

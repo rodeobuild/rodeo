@@ -19,7 +19,7 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
-import { formatLength } from "../units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import { addPart, addPieces, layerScale, preview, TwoPointTool, type Part } from "./detailing.ts";
 import { PathTool } from "./paths.ts";
 

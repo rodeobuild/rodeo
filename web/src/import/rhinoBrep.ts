@@ -7,8 +7,8 @@
 // does for a STEP file without them. A trim with no edge (a sphere's pole) is left out of its loop.
 
 import type { Brep, BrepEdge as RhinoEdge, BrepFace as RhinoFace, NurbsCurve, NurbsSurface } from "rhino3dm";
-import type { BrepBody, BrepCoedge, BrepCurve, BrepEdge, BrepFace, BrepLoop, BrepSurface, V3 } from "./brep.ts";
-import type { OcctParams } from "./occt.ts";
+import type { BrepBody, BrepCoedge, BrepCurve, BrepEdge, BrepFace, BrepLoop, BrepSurface, V3 } from "@rodeo.build/brep";
+import type { OcctParams } from "@rodeo.build/brep";
 
 /**
  * How finely OpenCascade meshes a Rhino brep: as Rhino's own render meshes are, near enough (a 20° turn

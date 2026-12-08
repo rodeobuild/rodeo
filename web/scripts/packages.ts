@@ -6,6 +6,15 @@
 //   npx tsx scripts/packages.ts try            builds them all, packs each as `npm pack` would, installs the packs
 //                                              in an empty project outside the repository, and reads and writes
 //                                              files through them there under Node and a strict TypeScript
+//   npx tsx scripts/packages.ts move <name> <file|folder>[=<as>]…
+//                                              git mv's editor files (paths from web/) into packages/<name>/src (a
+//                                              folder keeps its files' paths under it; "=<as>" renames), and rewrites
+//                                              every import of them and in them: within a package by relative path,
+//                                              from outside as @rodeo.build/<name>/<module> when the package opens
+//                                              its modules, else as @rodeo.build/<name> (whose index.ts must then
+//                                              export what is imported; the command lists those). It names what a
+//                                              moved file still imports from the editor, which must go before check
+//                                              passes.
 //
 // The rules `check` keeps:
 // - a package is a folder with package.json, README.md and src/index.ts; its name is @rodeo.build/<folder>
@@ -22,7 +31,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FormatLib, FormatSpec, VersionRow } from "@rodeo.build/format";
 
@@ -337,6 +346,202 @@ function build(only: string[]): Pkg[] {
   return chosen;
 }
 
+// ---- move -------------------------------------------------------------------------
+
+/** The module a relative specifier names from `dir`: the .ts file it is, or its folder's index.ts; null when neither exists. */
+function resolveModule(dir: string, spec: string): string | null {
+  const base = resolve(dir, spec.split("?")[0]!);
+  for (const p of [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts")]) if (existsSync(p) && statSync(p).isFile()) return p;
+  return null;
+}
+
+/** Every .ts, .tsx and .mjs file the editor, its scripts and the packages hold, not dist/ or node_modules. */
+function sourceFiles(): string[] {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir)) {
+      if (e === "node_modules" || e === "dist" || e.startsWith(".")) continue;
+      const p = join(dir, e);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.(ts|tsx|mts|mjs)$/.test(e)) out.push(p);
+    }
+  };
+  for (const d of ["src", "scripts", "packages"]) walk(join(web, d));
+  return out;
+}
+
+/** The package an editor file only re-exports ("export … from \"@rodeo.build/codecs\"" and nothing else), or null. */
+function shimOf(file: string): string | null {
+  const lines = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").split("\n").map((l) => l.replace(/\/\/.*$/, "").trim()).filter(Boolean);
+  const specs = new Set(lines.map((l) => (/^export\b.*\bfrom\s*["'](@rodeo\.build\/[^"']+)["'];?$/.exec(l) ?? [])[1] ?? ""));
+  return lines.length > 0 && specs.size === 1 && !specs.has("") ? [...specs][0]! : null;
+}
+
+/**
+ * Runs `work` holding web/.packages.lock, so two people (or agents) moving files or writing the shared files at once
+ * don't write over each other's changes: the other waits, for up to five minutes.
+ */
+function locked<T>(work: () => T): T {
+  const lock = takeLock();
+  try {
+    return work();
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+
+/** locked, for work that awaits. */
+async function lockedAsync<T>(work: () => Promise<T>): Promise<T> {
+  const lock = takeLock();
+  try {
+    return await work();
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+
+function takeLock(): string {
+  const lock = join(web, ".packages.lock");
+  const until = Date.now() + 5 * 60_000;
+  for (;;) {
+    try {
+      writeFileSync(lock, String(process.pid), { flag: "wx" });
+      break;
+    } catch {
+      // a lock left by a run that died is taken over once it is a minute old
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 60_000) rmSync(lock, { force: true });
+      } catch {}
+      if (Date.now() > until) throw new Error("web/.packages.lock has been held for five minutes");
+      execFileSync("sleep", ["0.5"]);
+    }
+  }
+  return lock;
+}
+
+/** git, tried again while another git holds the index lock. */
+function git(args: string[]): void {
+  for (let tries = 0; ; tries++) {
+    try {
+      execFileSync("git", args, { cwd: web, stdio: "pipe" });
+      return;
+    } catch (err) {
+      if (tries < 40 && /index\.lock/.test(String((err as { stderr?: Buffer }).stderr ?? err))) execFileSync("sleep", ["0.5"]);
+      else throw err;
+    }
+  }
+}
+
+/** Both tsconfigs map @rodeo.build/<name>/* to the sources of every package that opens its modules. */
+function writePaths(): void {
+  for (const [config, prefix] of [["tsconfig.json", "./packages/"], ["packages/tsconfig.json", "./"]] as const) {
+    const file = join(web, config);
+    let text = readFileSync(file, "utf8");
+    for (const pkg of packages().filter((p) => p.opens)) {
+      const key = `"${SCOPE}${pkg.dir}/*"`;
+      if (text.includes(key)) continue;
+      text = text.replace(/("paths": \{\n)/, `$1      ${key}: ["${prefix}${pkg.dir}/src/*.ts"],\n`);
+    }
+    writeFileSync(file, text);
+  }
+}
+
+function move(name: string, args: string[]): void {
+  locked(() => moveFiles(name, args));
+}
+
+function moveFiles(name: string, args: string[]): void {
+  const pkgPath = join(packagesDir, name);
+  if (!existsSync(join(pkgPath, "package.json"))) throw new Error(`make packages/${name}/package.json first (copy a neighbour's)`);
+  const opens = (JSON.parse(readFileSync(join(pkgPath, "package.json"), "utf8")) as Manifest).exports?.["./*"] !== undefined;
+  // old path -> new path, for every file moved
+  const moved = new Map<string, string>();
+  for (const arg of args) {
+    const [from, as] = arg.split("=") as [string, string | undefined];
+    const src = resolve(web, from);
+    if (!existsSync(src)) throw new Error(`no ${from} in web/`);
+    if (statSync(src).isDirectory()) {
+      const dest = join(pkgPath, "src", as ?? basename(src));
+      const walk = (d: string): void => {
+        for (const e of readdirSync(d)) {
+          const p = join(d, e);
+          if (statSync(p).isDirectory()) walk(p);
+          else moved.set(p, join(dest, relative(src, p)));
+        }
+      };
+      walk(src);
+    } else moved.set(src, join(pkgPath, "src", as ?? basename(src)));
+  }
+  for (const [from, to] of moved) {
+    if (existsSync(to)) throw new Error(`${relative(web, to)} is there already`);
+    mkdirSync(dirname(to), { recursive: true });
+    git(["mv", from, to]);
+  }
+  const back = new Map([...moved].map(([a, b]) => [b, a]));
+  const packageOfPath = (p: string): { dir: string; src: string } | null => {
+    const m = relative(packagesDir, p).match(/^([\w-]+)\/src\//);
+    return m && !relative(packagesDir, p).startsWith("..") ? { dir: m[1]!, src: join(packagesDir, m[1]!, "src") } : null;
+  };
+  const opensDir = (dir: string): boolean => (JSON.parse(readFileSync(join(packagesDir, dir, "package.json"), "utf8")) as Manifest).exports?.["./*"] !== undefined;
+  const fromRoot = new Map<string, Set<string>>();
+  const editorImports: string[] = [];
+  let rewritten = 0;
+  for (const file of sourceFiles()) {
+    const oldDir = dirname(back.get(file) ?? file);
+    const here = packageOfPath(file);
+    const text = readFileSync(file, "utf8");
+    const fileMoved = back.has(file);
+    const out = text.replace(/((?:\bfrom|\bimport)\s*\(?\s*)(["'])([^"']+)\2/g, (whole, pre: string, q: string, spec: string) => {
+      const [path, query] = spec.split("?") as [string, string | undefined];
+      let target: string | null = null;
+      if (path.startsWith(".")) {
+        const base = resolve(oldDir, path);
+        const t = [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts")].find((p) => moved.has(p) || (existsSync(p) && statSync(p).isFile()));
+        if (!t) return whole;
+        if (!fileMoved && !moved.has(t)) return whole;
+        target = moved.get(t) ?? t;
+      } else if (fileMoved && here && (path === SCOPE + here.dir || (path.startsWith(`${SCOPE}${here.dir}/`) && opensDir(here.dir)))) {
+        // a moved file importing its new package by name: by relative path now
+        target = resolveModule(here.src, path === SCOPE + here.dir ? "./index.ts" : `./${path.slice(SCOPE.length + here.dir.length + 1)}`);
+        if (!target) return whole;
+      } else return whole;
+      const there = packageOfPath(target);
+      let next: string;
+      if (query === undefined && there && (!here || here.dir !== there.dir)) {
+        const module = relative(there.src, target).replace(/\.tsx?$/, "");
+        if (module === "index") next = SCOPE + there.dir;
+        else if (module === "info" || opensDir(there.dir)) next = `${SCOPE}${there.dir}/${module}`;
+        else {
+          next = SCOPE + there.dir;
+          (fromRoot.get(relative(web, file)) ?? fromRoot.set(relative(web, file), new Set()).get(relative(web, file))!).add(module);
+        }
+      } else if (query === undefined && here && !there && shimOf(target)) {
+        // an old path that only re-exports a package (export/flate.ts, import/zip.ts): the package itself
+        next = shimOf(target)!;
+      } else {
+        let r = relative(dirname(file), target);
+        if (!r.startsWith(".")) r = `./${r}`;
+        if (!/\.tsx?$/.test(path) && path.startsWith(".")) r = r.replace(/\.tsx?$/, "");
+        next = query === undefined ? r : `${r}?${query}`;
+        if (here && !there) editorImports.push(`${relative(web, file)} imports ${relative(web, target)}`);
+      }
+      if (next === spec) return whole;
+      rewritten++;
+      return `${pre}${q}${next}${q}`;
+    });
+    if (out !== text) writeFileSync(file, out);
+  }
+  console.log(`moved ${moved.size} file(s) into packages/${name}/src; rewrote ${rewritten} import(s)`);
+  if (!opens && fromRoot.size) {
+    console.log(`these now import @rodeo.build/${name}, whose src/index.ts must export what they take from the module named:`);
+    for (const [f, mods] of fromRoot) console.log(`  ${f}: ${[...mods].join(", ")}`);
+  }
+  if (editorImports.length) {
+    console.log("moved files still importing the editor (move what they need into a package, or have the editor pass it in):");
+    for (const e of editorImports) console.log(`  ${e}`);
+  }
+}
+
 // ---- try --------------------------------------------------------------------------
 
 /** Builds and packs every package, installs the packs in an empty project and uses them there, as someone would. */
@@ -479,7 +684,12 @@ export { read, rows, node, raw, layers };
 
 const [command = "check", ...rest] = process.argv.slice(2);
 if (command === "check" || command === "write") {
-  if (command === "write") await write();
+  if (command === "write") {
+    await lockedAsync(async () => {
+      await write();
+      writePaths();
+    });
+  }
   const problems = [...check(), ...(await checkSpecs())];
   for (const p of problems) console.error(p);
   if (problems.length) process.exitCode = 1;
@@ -488,7 +698,9 @@ if (command === "check" || command === "write") {
   build(rest);
 } else if (command === "try") {
   tryThem();
+} else if (command === "move" && rest.length >= 2) {
+  move(rest[0]!, rest.slice(1));
 } else {
-  console.error("usage: npx tsx scripts/packages.ts check|write|build [name…]|try");
+  console.error("usage: npx tsx scripts/packages.ts check|write|build [name…]|try|move <name> <file|folder>[=<as>]…");
   process.exitCode = 1;
 }

@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { parseAcisReport } from "./acis.ts";
 import { boxText } from "./acis.fixture.ts";
 import type { MeshFile } from "./mesh.ts";
-import { occtLib } from "./occt.ts";
+import { occtLib } from "../app/occtLib.ts";
 import { parseSat } from "./satFile.ts";
 
 let failures = 0;

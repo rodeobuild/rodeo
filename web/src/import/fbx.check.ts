@@ -19,7 +19,7 @@ import { deflateSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportFbx } from "../export/fbx.ts";
-import type { Model3D } from "../export/scene3d.ts";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { fbxRecords, HIDDEN_TAG, parseFbx, uvReader } from "./fbx.ts";
 import { tessellateNurbsCurve, tessellateNurbsSurface } from "./fbxNurbs.ts";
 import { readdirSync, statSync } from "node:fs";

@@ -10,8 +10,8 @@
 // is told how many were left out.
 
 import { helveticaWidth } from "@rodeo.build/vwx/helvetica";
-import { decodePng } from "../import/glbPng.ts";
-import { decodeJpeg } from "../import/emfJpeg.ts";
+import { decodePng } from "@rodeo.build/codecs";
+import { decodeJpeg } from "@rodeo.build/codecs";
 import type { DrawnPage } from "./pdf.ts";
 import { arrayNumbers, onWhite, stateAlpha, stringText, tokens, type Token } from "./pageOps.ts";
 

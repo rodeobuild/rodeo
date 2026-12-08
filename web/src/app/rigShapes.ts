@@ -10,7 +10,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { dist, offsetPolyline } from "./geom.ts";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
-import { millimetresPerUnit, parseLength } from "./units.ts";
+import { millimetresPerUnit, parseLength } from "@rodeo.build/vwx/units";
 
 export type TrussProfile = "box" | "triangle" | "ladder";
 export type PipeEnds = "none" | "start" | "end" | "both";

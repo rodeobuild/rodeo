@@ -10,7 +10,7 @@ import { degToRad, unionBBox } from "./geom.ts";
 import { showDialog, type DialogCheck } from "./menubar.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import "./arrayDialog.css";
 
 /** Most copies one Duplicate Array makes. */

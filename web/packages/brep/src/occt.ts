@@ -1,8 +1,8 @@
 // OpenCascade, through occt-import-js (OpenCascade compiled to WebAssembly, LGPL-2.1), which reads STEP and
-// IGES files into triangles for import/step.ts. Its script and WebAssembly (7.6 MB) load only when such a
-// file is first read, once. occtLib() is that loader for the editor and the converter's page; loadOcct
-// takes where the WebAssembly is, or finds it beside the script when none is given (Node, and the bundled
-// command line, which copies it there).
+// IGES files into triangles for the STEP, IGES, ACIS and Rhino readers. Its script and WebAssembly (7.6 MB) load only
+// when such a file is first read. loadOcct takes where the WebAssembly is, or finds it beside the script when none is
+// given (Node, and Rodeo's bundled command line, which copies it there); a program in a browser passes the URL its
+// bundler gives the .wasm (Rodeo's editor: web/src/app/occtLib.ts).
 
 /** The triangulation settings: the units the output comes in, and how far a triangle may stray from its surface. */
 export interface OcctParams {
@@ -63,24 +63,4 @@ export type OcctLoader = () => Promise<Occt>;
 export async function loadOcct(wasm?: string): Promise<Occt> {
   const { default: factory } = await import("occt-import-js");
   return (await factory({ print: () => {}, ...(wasm === undefined ? {} : { locateFile: () => wasm }) })) as Occt;
-}
-
-let loading: Promise<Occt> | null = null;
-
-/** occt-import-js, loaded and initialised once, its WebAssembly beside the editor's bundle; a failed load is tried again next time. */
-export function occtLib(): Promise<Occt> {
-  loading ??= loadOcct(new URL("../../node_modules/occt-import-js/dist/occt-import-js.wasm", import.meta.url).href).catch((err: unknown) => {
-    loading = null;
-    throw err;
-  });
-  return loading;
-}
-
-/**
- * Lets go of occt-import-js, so the browser frees its memory once the work holding it is done: it
- * grows to hold the file being read and is never given back while it lives. The next occtLib()
- * starts a new one. Call it when a file has been read, in a `finally`.
- */
-export function releaseOcct(): void {
-  loading = null;
 }

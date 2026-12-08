@@ -8,7 +8,7 @@
 
 import type { Attributes, LayerInfo, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
 import { layersPage } from "../export/pdf.ts";
-import { childrenByParent, holesOf, isHoleOf } from "./holes.ts";
+import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

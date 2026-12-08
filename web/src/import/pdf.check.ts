@@ -22,7 +22,7 @@ import { bytesOf, embeddedCMap, japan1Unicode, parseCMap, rawOf, setCMapSource }
 import { iccCmykColor, iccColor as parseIcc } from "./pdfIcc.ts";
 import { pendingGradient } from "./pdfGradient.ts";
 import { pageShapes } from "./pdfPage.ts";
-import { decodePicture } from "./pictureRaster.ts";
+import { decodePicture } from "@rodeo.build/vwx/pictureRaster";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

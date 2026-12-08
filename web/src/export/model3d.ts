@@ -4,7 +4,7 @@
 // carry over (OBJ as vertex colours, glTF as materials), textures and edges do not.
 
 import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
-import { joinParts } from "./parts.ts";
+import { joinParts } from "@rodeo.build/codecs";
 import { zipFiles } from "./zip.ts";
 
 const M_PER_MM = 0.001;

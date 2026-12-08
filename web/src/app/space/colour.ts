@@ -14,7 +14,7 @@ import type { StyleOverride, VwxDocument } from "@rodeo.build/vwx";
 import { appContext } from "../ext.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
-import { allSpaces, F, SPACE } from "./model.ts";
+import { allSpaces, F, SPACE } from "@rodeo.build/vwx/space";
 
 /** The fields a room is coloured by, by the name the dialog shows. */
 const BY_FIELD: readonly { readonly label: string; readonly field: string }[] = [

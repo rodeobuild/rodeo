@@ -8,7 +8,7 @@
 import type { Attributes, EditSession, Pt, RecordValue } from "@rodeo.build/vwx";
 import { drawSpace } from "./draw.ts";
 import { spaceFields } from "./fieldTable.ts";
-import { centroidOf, cleanRing, F, savedYear, setSpaceValues, signedArea, SPACE, spaceOf } from "./model.ts";
+import { centroidOf, cleanRing, F, savedYear, setSpaceValues, signedArea, SPACE, spaceOf } from "@rodeo.build/vwx/space";
 
 export interface NewSpace {
   /** its net boundary on the drawing */

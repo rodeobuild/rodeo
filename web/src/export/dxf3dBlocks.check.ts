@@ -28,7 +28,7 @@ import { parseDwg } from "../import/dwg.ts";
 import { DXF_VERSIONS, exportDxf } from "./dxf.ts";
 import { exportDwg } from "./dwgWrite.ts";
 import { insertOf3d } from "./dxfBlocks.ts";
-import { modelOf } from "./scene3d.ts";
+import { modelOf } from "@rodeo.build/vwx/scene3d";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

@@ -259,7 +259,7 @@ import { type RecentEntry, recentRows } from "./recent.ts";
 import type { Palettes } from "./dock.ts";
 import type { Scene } from "./scene.ts";
 import { setViz, setZoomLineThickness, store } from "./state.ts";
-import { formatLengthValue, lengthSuffix, millimetresPerUnit, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, millimetresPerUnit, parseLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
 import { preferencesDialog } from "./prefsDialog.ts";
 import { textMenuRows } from "./textMenu.ts";

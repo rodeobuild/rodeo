@@ -5,7 +5,7 @@
 
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
-import { readCompoundFile } from "../import/cfb.ts";
+import { readCompoundFile } from "@rodeo.build/codecs";
 import { revitBuilding } from "../import/rvtBuilding.ts";
 import type { RvtRead } from "../import/rvtModel.ts";
 import { type GridFile, type GridParameterReader, gridsOfFile } from "../import/rvtRecordGrids.ts";

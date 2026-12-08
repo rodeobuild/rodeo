@@ -12,7 +12,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
-import { readCompoundFile } from "./cfb.ts";
+import { readCompoundFile } from "@rodeo.build/codecs";
 import { inflatePartition } from "./rvtRecordGrids.ts";
 import { findLevelFrames, placesOf, readLevelFrame, type LevelFrame } from "./rvtLevelFrames.ts";
 

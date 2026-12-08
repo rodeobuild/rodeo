@@ -5,7 +5,7 @@
 // makes each its own class. Colour and intensity are not drawn yet: Rodeo has no point object that
 // shows them, so they stay on the cloud.
 
-import type { MeshFile, MeshTreeNode } from "./mesh.ts";
+import type { MeshFile, MeshTreeNode } from "./meshFile.ts";
 
 export interface PointCloud {
   /** the file's version, as it names it: "LAS 1.2", "E57 1.0" */

@@ -47,7 +47,7 @@ const solid = (shape: number, lo: P3, hi: P3, extremes: P3[]): PlacedSolid => ({
 
 const folder = process.env.STEP_PMI_SAMPLES;
 if (folder && existsSync(folder)) {
-  const { occtLib } = await import("./occt.ts");
+  const { occtLib } = await import("../app/occtLib.ts");
   const occt = (await occtLib()) as unknown as { ReadStepFile(b: Uint8Array, p: object): { success: boolean; meshes: { attributes: { position: { array: number[] } } }[] } };
   const tally = { meshes: 0, vertex: 0, centre: 0, both: 0, differ: 0 };
   for (const name of readdirSync(folder).filter((n) => /\.(stp|step)$/i.test(n)).sort()) {

@@ -4,7 +4,7 @@
 
 import type { RecordField } from "@rodeo.build/vwx";
 import type { ExistingTree, TreeAction } from "./treeShapes.ts";
-import { parseLength } from "./units.ts";
+import { parseLength } from "@rodeo.build/vwx/units";
 
 export const TREE_PARAMETERS = [
   { id: "none", label: "None" },

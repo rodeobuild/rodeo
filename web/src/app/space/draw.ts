@@ -9,8 +9,8 @@
 
 import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { labelParts } from "./label.ts";
-import { boundaryOf, centroidOf, F, figureValues, figuresOf, frameOf, insideRing, keptBoundaries, measured, netBoundaryOf, setBoundary, setRing, setSpaceValues, signedArea, spaceOf, storedFigures, type Space, type SpaceFigures } from "./model.ts";
-import { prismFaces, volumeSpan } from "./volume.ts";
+import { boundaryOf, centroidOf, F, figureValues, figuresOf, frameOf, insideRing, keptBoundaries, measured, netBoundaryOf, setBoundary, setRing, setSpaceValues, signedArea, spaceOf, storedFigures, type Space, type SpaceFigures } from "@rodeo.build/vwx/space";
+import { prismFaces, volumeSpan } from "@rodeo.build/vwx/spaceVolume";
 
 export interface DrawOptions {
   /**

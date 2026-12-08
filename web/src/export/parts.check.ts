@@ -10,12 +10,12 @@ import { exportCollada, exportColladaParts } from "./collada.ts";
 import { exportIges } from "./iges.ts";
 import { exportIfc, exportIfcParts } from "./ifc.ts";
 import { exportObj, exportObjParts } from "./model3d.ts";
-import { encodeParts, joinParts, partsBlob } from "./parts.ts";
+import { encodeParts, joinParts, partsBlob } from "@rodeo.build/codecs";
 import { exportStep } from "./step.ts";
 import { exportStlAscii, exportStlAsciiParts, stlMeshes } from "./stl.ts";
 import { exportSvg, exportSvgParts } from "./svg.ts";
 import { usdScene } from "./usd.ts";
-import type { Model3D } from "./scene3d.ts";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
 
 type V3 = [number, number, number];
 

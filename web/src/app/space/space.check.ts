@@ -10,7 +10,7 @@ import { openVwx } from "@rodeo.build/vwx";
 import { drawSpace } from "./draw.ts";
 import { spaceFields } from "./fieldTable.ts";
 import { addSpace } from "./make.ts";
-import { allSpaces, boundaryOf, F, figuresOf, measured, nameOf, occupancyOf, roomSides, savedYear, setSpaceValues, spaceOf, spacesOnLayer } from "./model.ts";
+import { allSpaces, boundaryOf, F, figuresOf, measured, nameOf, occupancyOf, roomSides, savedYear, setSpaceValues, spaceOf, spacesOnLayer } from "@rodeo.build/vwx/space";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

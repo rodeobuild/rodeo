@@ -5,7 +5,7 @@
 
 import { spaceFields } from "./fieldTable.ts";
 import { isComputed, isHidden, spaceChoices, spaceLabel, spaceLayout, SPACE_GROUPS } from "./driverLayout.ts";
-import { F, MIRRORS } from "./model.ts";
+import { F, MIRRORS } from "@rodeo.build/vwx/space";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

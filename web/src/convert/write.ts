@@ -6,7 +6,7 @@ import { rodeoInMemory, type RodeoSourceInput } from "@rodeo.build/vwx/rodeoFile
 import { exportDxfParts } from "../export/dxf.ts";
 import { pageEmf } from "../export/emf.ts";
 import { pageEps } from "../export/eps.ts";
-import { encodeParts } from "../export/parts.ts";
+import { encodeParts } from "@rodeo.build/codecs";
 import { layersPage, exportPdf, paperScale } from "../export/pdf.ts";
 import { exportSvgParts } from "../export/svg.ts";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
@@ -193,7 +193,7 @@ async function model3dBytes(
 ): Promise<Uint8Array> {
   const doc = drawing.session.doc;
   const set = new Set(layers);
-  const scene3d = await import("../export/scene3d.ts");
+  const scene3d = await import("@rodeo.build/vwx/scene3d");
   await parasolidFaces(doc, notes);
   // 2D linework goes to a Rhino file as curves and to a SketchUp file as edges; every other 3D format needs a solid or a mesh
   const flat = id === "3dm" || id === "skp" ? scene3d.flatOf(doc, set) : [];

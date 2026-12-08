@@ -16,7 +16,7 @@ import type { SiteModifier } from "./siteModelShapes.ts";
 import { layerScaleOf } from "./spaces.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
-import { formatLength, formatLengthValue, parseLength } from "./units.ts";
+import { formatLength, formatLengthValue, parseLength } from "@rodeo.build/vwx/units";
 
 export const GRADE = "Rodeo Grade";
 

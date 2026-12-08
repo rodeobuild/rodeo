@@ -11,7 +11,7 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession, type ObjectInfo, type Pt, type RecordFieldSpec, type RecordValue } from "@rodeo.build/vwx";
 import type { SpaceGroup } from "../spaces.ts";
 import { convertSpaces, spaceObjectsOn } from "./convert.ts";
-import { F, measured, spaceOf } from "./model.ts";
+import { F, measured, spaceOf } from "@rodeo.build/vwx/space";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

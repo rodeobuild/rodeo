@@ -3,11 +3,11 @@
 // array the writer doesn't use). A PNG is decoded to 8-bit grey or RGB samples: its palette is
 // looked up, 16-bit samples keep the high byte, and an alpha channel is mixed onto white, as the
 // PDF writer's EPSF path shows see-through colour on paper. An interlaced (Adam7) PNG's passes are put
-// back in place by the row routines every PNG reader here shares (import/pngInterlace.ts). Anything else gives
+// back in place by the row routines every PNG reader here shares (packages/codecs/src/pngInterlace.ts). Anything else gives
 // null. The data is ASCII85 text, which Level 2 reads with currentfile /ASCII85Decode filter, so the
 // picture stays inside the text file.
 
-import { adam7Rows, unfilterRows } from "../import/pngInterlace.ts";
+import { adam7Rows, unfilterRows } from "@rodeo.build/codecs";
 import { inflate } from "./flate.ts";
 
 /** A picture ready for PostScript: its size, its colour components (1 grey, 3 RGB) and its data. */

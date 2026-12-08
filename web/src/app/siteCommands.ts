@@ -18,7 +18,7 @@ import { layerScaleOf } from "./spaces.ts";
 import { store } from "./state.ts";
 import { closedOutline } from "./surfaces.ts";
 import { errorMessage, toast } from "./toast.ts";
-import { formatArea, formatLength, formatLengthValue, formatVolume, parseLength } from "./units.ts";
+import { formatArea, formatLength, formatLengthValue, formatVolume, parseLength } from "@rodeo.build/vwx/units";
 import { editWorksheet } from "./worksheetEditor.ts";
 
 const FOOT = 304.8;

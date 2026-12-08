@@ -6,10 +6,11 @@
 // Pixel textures are written as PNG here, so every picture the reader gives is PNG or JPEG. Pure functions over the
 // values web-ifc gives, so the check runs them under Node. See the ledger page docs/formats/ifc.md.
 
-import { deflate } from "../export/flate.ts";
-import { crc32 } from "@rodeo.build/vwx/bytes";
+import { encodePng } from "@rodeo.build/codecs";
 import { imageMime } from "./mesh.ts";
 import type { MeshTexture } from "./mesh.ts";
+
+export { encodePng };
 
 /**
  * The bytes of an IFC binary value (IfcBinary) written as text: one hex digit for the number of unused bits in the
@@ -20,45 +21,6 @@ export function binaryBytes(text: string): Uint8Array | null {
   const hex = text.slice(1);
   const out = new Uint8Array(Math.floor(hex.length / 2));
   for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
-  return out;
-}
-
-/** A PNG file of `width` × `height` pixels, `channels` (3 RGB or 4 RGBA) bytes each, rows top down, 8 bits a channel. */
-export function encodePng(width: number, height: number, channels: 3 | 4, pixels: Uint8Array): Uint8Array {
-  const row = width * channels;
-  const raw = new Uint8Array((row + 1) * height);
-  for (let y = 0; y < height; y++) {
-    raw[y * (row + 1)] = 0; // filter: none
-    raw.set(pixels.subarray(y * row, (y + 1) * row), y * (row + 1) + 1);
-  }
-  const chunk = (type: string, data: Uint8Array): Uint8Array => {
-    const out = new Uint8Array(12 + data.length);
-    const v = new DataView(out.buffer);
-    v.setUint32(0, data.length);
-    for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
-    out.set(data, 8);
-    v.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
-    return out;
-  };
-  const header = new Uint8Array(13);
-  const hv = new DataView(header.buffer);
-  hv.setUint32(0, width);
-  hv.setUint32(4, height);
-  header[8] = 8; // bit depth
-  header[9] = channels === 4 ? 6 : 2; // colour type: RGBA or RGB
-  const parts = [
-    new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", header),
-    chunk("IDAT", deflate(raw)),
-    chunk("IEND", new Uint8Array(0)),
-  ];
-  const size = parts.reduce((n, p) => n + p.length, 0);
-  const out = new Uint8Array(size);
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
-  }
   return out;
 }
 

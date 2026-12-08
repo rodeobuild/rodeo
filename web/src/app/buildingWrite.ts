@@ -1,4 +1,4 @@
-// A building model (import/building.ts) written into a drawing, as one change: a story per storey,
+// A building model (packages/vwx/src/building.ts) written into a drawing, as one change: a story per storey,
 // each with a design layer at its elevation, a class per category, a record format per property set,
 // walls as Rodeo's walls with the openings of their doors and windows cut through them, floors as
 // extrudes of their outlines (a storey's in a few changes), and every other element as a mesh (a
@@ -10,10 +10,10 @@
 
 import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "@rodeo.build/vwx";
 import { drawOrderOf } from "../import/drawOrder.ts";
-import { faceMaterial, type Body, type BuildingModel, type DrawnGradient, type Material, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "../import/building.ts";
+import { faceMaterial, type Body, type BuildingModel, type DrawnGradient, type Material, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "@rodeo.build/vwx/building";
 import { joinHoles } from "./joinHoles.ts";
 import { addSpace } from "./space/make.ts";
-import { F } from "./space/model.ts";
+import { F } from "@rodeo.build/vwx/space";
 
 export interface BuildingWritten {
   /** the design layer of each storey */

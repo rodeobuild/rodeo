@@ -28,7 +28,7 @@ import { dimensionValue } from "./dimension.ts";
 import { appContext } from "./ext.ts";
 import { store, type ToolId } from "./state.ts";
 import { toast } from "./toast.ts";
-import { parseLength } from "./units.ts";
+import { parseLength } from "@rodeo.build/vwx/units";
 
 /** How near a dimension's value must be to its length to be taken as saying it, in mm (as Object Info's). */
 const MEASURED_MM = 2;

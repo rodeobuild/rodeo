@@ -1,6 +1,6 @@
 // The size of one document unit, in millimetres, and the spelling rules that find a unit's table
 // entry. Core code (the formula engine, the database rows) needs these without the app's
-// formatting; app/units.ts re-exports millimetresPerUnit and builds the labels on top of keyOf.
+// formatting; units.ts re-exports millimetresPerUnit and builds the labels on top of keyOf.
 
 /** British spellings of the unit names below, which the tables do not list. */
 const ALIASES: Readonly<Record<string, string>> = {

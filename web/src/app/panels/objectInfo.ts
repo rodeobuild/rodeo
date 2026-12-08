@@ -62,7 +62,7 @@ import { CORNER_TYPES, type CornerType, chooseCornerType, clampDiameter, cornerT
 import { layerInfo, setViz, store } from "../state.ts";
 import { H_ALIGN, MM_PER_PT, V_ALIGN, followClassStyle, followStyle, fontChoices, fontOf, textStyles } from "../textMenu.ts";
 import { textureRows } from "../textureMapping.ts";
-import { formatArea, formatLength, parseLength } from "../units.ts";
+import { formatArea, formatLength, parseLength } from "@rodeo.build/vwx/units";
 import { markerList, markerText, mils, sameMarker, thicknessList } from "../optionLists.ts";
 import { closeColorPicker, colorSwatch } from "./colorPicker.ts";
 import { groupByFolder, symbolDefsOf } from "./resources.ts";

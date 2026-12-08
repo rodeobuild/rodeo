@@ -13,7 +13,7 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { modeForKey, strokeScreen, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
-import { formatLength, formatLengthValue, parseLength } from "../units.ts";
+import { formatLength, formatLengthValue, parseLength } from "@rodeo.build/vwx/units";
 import { OutlineTool } from "./planning.ts";
 
 const ACTIONS = [

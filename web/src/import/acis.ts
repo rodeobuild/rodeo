@@ -9,7 +9,7 @@
 // and intcurve kinds are read from the same notes; the samples have none of them, so those readers
 // are not checked against a file.
 
-import type { BrepBody, BrepCoedge, BrepCurve, BrepEdge, BrepFace, BrepLoop, BrepShell, BrepSurface, V3 } from "./brep.ts";
+import type { BrepBody, BrepCoedge, BrepCurve, BrepEdge, BrepFace, BrepLoop, BrepShell, BrepSurface, V3 } from "@rodeo.build/brep";
 
 /**
  * Keywords of SAT text that stand for a flag, with the value SAB writes them as. The flag's value is

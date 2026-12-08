@@ -20,7 +20,7 @@ import { whyIn } from "./menuReasons.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { formatLength } from "./units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import type { FaceHit, View3D } from "./view3d.ts";
 
 export interface WorkingPlane {

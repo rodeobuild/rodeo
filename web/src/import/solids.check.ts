@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { boxText, placed } from "./acis.fixture.ts";
 import { parseDwg } from "./dwg.ts";
 import { ACIS_TYPES, parseDxf, type DxfMesh } from "./dxf.ts";
-import { loadOcct, type Occt } from "./occt.ts";
+import { loadOcct, type Occt } from "@rodeo.build/brep";
 import { meshSolids } from "./solids.ts";
 
 let failures = 0;

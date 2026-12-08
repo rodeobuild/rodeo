@@ -23,7 +23,7 @@
 
 import { create, createVff, SkpWriteError, type Matrix3x3, type Point3, type SkpBuilder, type UvPair, type VffComponentDefinitionBuilder } from "openskp";
 import type { ModelTreeGroup, ModelTreeInstance, ModelTreeNode, ModelTreePiece, Pt, VwxDocument } from "@rodeo.build/vwx/types";
-import { ringsOf, type FlatObject } from "./scene3d.ts";
+import { ringsOf, type FlatObject } from "@rodeo.build/vwx/scene3d";
 
 const MM_PER_INCH = 25.4;
 /** faces closer in angle than this have the edge between them softened and smoothed (20°, SketchUp's own default) */

@@ -7,7 +7,7 @@
 import { parseAcis } from "./acis.ts";
 import { meshBreps } from "./brepStep.ts";
 import { placeFlat, surfaceFill, type DxfDrawing, type DxfMesh } from "./dxf.ts";
-import type { Occt } from "./occt.ts";
+import type { Occt } from "@rodeo.build/brep";
 
 /** How long meshing runs before it lets the page draw (and a progress bar move), in milliseconds. */
 const SLICE_MS = 50;

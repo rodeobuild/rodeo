@@ -21,7 +21,7 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
-import { formatArea, formatLength } from "../units.ts";
+import { formatArea, formatLength } from "@rodeo.build/vwx/units";
 import { cloudOutline } from "./cloud.ts";
 import { addPieces, drawn, PlaceTool, TwoPointTool, type Part } from "./detailing.ts";
 import { areaLabel, OutlineTool } from "./planning.ts";

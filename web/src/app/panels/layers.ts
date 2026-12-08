@@ -12,7 +12,7 @@ import { DISPLAY_MODES } from "../displayModes.ts";
 import { confirmDialog } from "../menubar.ts";
 import { store, type DisplayMode } from "../state.ts";
 import { toast } from "../toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "../units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { NEXT_VISIBILITY, freeName, visibilityButton, visibilityRows } from "./common.ts";
 import { storyRows } from "./stories.ts";
 

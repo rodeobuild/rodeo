@@ -1,7 +1,7 @@
 // A 3D model as the exchange writers take it: layers holding objects, each object its pieces of one colour and opacity,
 // in millimetres with z up. Writers that place blocks can take symbols too: each definition once, in its own frame, and
 // each instance as a symbol and a matrix. Keeping writers on these plain lists lets them run and be checked without
-// the program that made the model. Rodeo makes one from a drawing (web/src/export/scene3d.ts, modelOf).
+// the program that made the model. Rodeo makes one from a drawing (web/packages/vwx/src/scene3d.ts, modelOf).
 
 export interface ModelPiece {
   /** CSS hex, "#rrggbb" */

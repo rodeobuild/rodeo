@@ -13,7 +13,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MeshView } from "./mesh.ts";
-import { occtLib } from "./occt.ts";
+import { occtLib } from "../app/occtLib.ts";
 import { readStep } from "./step.ts";
 import { layersOfStep } from "./stepLayers.ts";
 import { graphicalPmiOf } from "./stepPmi.ts";

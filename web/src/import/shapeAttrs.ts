@@ -3,7 +3,7 @@
 // curve, an IFC annotation or a DGN element the same look.
 
 import type { Attributes } from "@rodeo.build/vwx";
-import type { NamedDashes } from "./dashes.ts";
+import type { NamedDashes } from "@rodeo.build/vwx/dashes";
 import type { MeshFile, MeshPart } from "./mesh.ts";
 
 /** What a 2D object or a line can carry of its own look. */

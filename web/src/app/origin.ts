@@ -16,7 +16,7 @@ import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import type { Painter } from "./tools.ts";
-import { formatLength } from "./units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
 
 /** how long the origin stays marked, ms */

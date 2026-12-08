@@ -18,7 +18,7 @@ import { handSpring } from "./springHandoff.ts";
 import type { SpringEnds } from "./springShapes.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { formatArea, formatLength, millimetresPerUnit, parseLength } from "./units.ts";
+import { formatArea, formatLength, millimetresPerUnit, parseLength } from "@rodeo.build/vwx/units";
 import "./calculators.css";
 
 // ---- belts ------------------------------------------------------------------------------------

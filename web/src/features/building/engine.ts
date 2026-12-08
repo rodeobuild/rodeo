@@ -4,7 +4,7 @@
 // here; the editor's side (tools, Object Info, menus) is in driver.ts, tool.ts and index.ts. Nothing
 // here touches the window, so checks run it under Node on a blank drawing.
 
-import { formatArea, formatLength, formatVolume } from "../../app/units.ts";
+import { formatArea, formatLength, formatVolume } from "@rodeo.build/vwx/units";
 import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { choicesOf, valuesOf, type BuildContext, type BuildingKind, type FieldDef, type Gesture, type Values } from "./kind.ts";
 import { facesProblem, type Built, type PlanItem, type SolidPart } from "./kit.ts";

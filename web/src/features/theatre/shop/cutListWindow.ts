@@ -6,7 +6,7 @@ import { attempt } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import { parseLength } from "../../../app/units.ts";
+import { parseLength } from "@rodeo.build/vwx/units";
 import type { ShopPiece } from "../showTypes.ts";
 import { lengthText } from "../stageTool.ts";
 import { writeShow } from "../show.ts";

@@ -21,7 +21,7 @@ import { colorSwatch } from "./panels/colorPicker.ts";
 import { isDerivedId } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { parseLength } from "./units.ts";
+import { parseLength } from "@rodeo.build/vwx/units";
 
 type Op = "gradient" | "ranges" | "values" | "resize" | "extrude" | "elevate";
 type Slot = "fillBack" | "fillFore" | "penBack" | "penFore";

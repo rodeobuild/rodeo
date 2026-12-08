@@ -42,10 +42,10 @@ import type {
   Visibility,
   VwxDocument,
 } from "@rodeo.build/vwx/types";
-import { childrenByParent, holesOf, isHoleOf } from "../app/holes.ts";
+import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { type PdfImage, pdfImage, pictureKindOf } from "./pdfImage.ts";
-import { arcPoint, findLayer, shownBounds, unionBounds } from "./svg.ts";
-import { hatchStrokes } from "./hatchLines.ts";
+import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
+import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
 import { infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
 
 const MM_PER_INCH = 25.4;

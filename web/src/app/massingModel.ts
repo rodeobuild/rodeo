@@ -15,7 +15,7 @@ import { layerScaleOf } from "./spaces.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
-import { formatArea } from "./units.ts";
+import { formatArea } from "@rodeo.build/vwx/units";
 
 export const MASSING_MODEL = "Rodeo Massing Model";
 

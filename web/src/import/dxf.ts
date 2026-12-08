@@ -6,12 +6,12 @@
 // import/dwg.ts decodes a .dwg file into the same entries, and drawingOf walks them for both.
 
 import type { Affine, GradientStop, NewShape, Pt } from "@rodeo.build/vwx/types";
-import type { DrawnGradient } from "./building.ts";
+import type { DrawnGradient } from "@rodeo.build/vwx/building";
 import { clipEntities, clipOf } from "./xclip.ts";
 import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
 import { TEXT_ASCENT } from "@rodeo.build/vwx/geometry";
 import { helveticaWidth } from "@rodeo.build/vwx/helvetica";
-import { paperDashes } from "./dashes.ts";
+import { paperDashes } from "@rodeo.build/vwx/dashes";
 import { thickenedFaces } from "./dxfThick.ts";
 import { hexBytes, oleFrameCorners, olePictureOf } from "./olePicture.ts";
 import { JohabDecoder, johabChar } from "./dxfJohab.ts";

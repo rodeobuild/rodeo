@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { IfcReader } from "../import/ifc.ts";
 import { type CadConvert, type CadFormat, type Cadmpeg, CadReaderMissing, initCadmpeg, readConverted, WASM } from "../import/native.ts";
-import { loadOcct } from "../import/occt.ts";
+import { loadOcct } from "@rodeo.build/brep";
 import type { Rhino } from "../import/rhino.ts";
 import { type Libraries, type RvtModule, useLibraries } from "./libs.ts";
 import { loadXtMesherNode } from "./xtNode.ts";

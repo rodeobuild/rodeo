@@ -18,7 +18,7 @@ import { placeAtNextClick } from "./placeAt.ts";
 import { isDerivedId } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { formatLength, millimetresPerUnit, unitLabel } from "./units.ts";
+import { formatLength, millimetresPerUnit, unitLabel } from "@rodeo.build/vwx/units";
 import "./engineeringProperties.css";
 
 /** Section properties in millimetres, moments about axes through the centroid. */

@@ -47,7 +47,7 @@
 
 import type { GradientStop, Pt } from "@rodeo.build/vwx/types";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfShape, DxfStyle } from "./dxf.ts";
-import type { DrawnGradient } from "./building.ts";
+import type { DrawnGradient } from "@rodeo.build/vwx/building";
 import { type Region, clipStroke, combine, cutFigures, nonzeroRegion, pathRegion, splitAtCrossings } from "./emfClip.ts";
 import { dataUrlBytes, hrefFileName, pictureSize } from "./svgImage.ts";
 import { type XmlNode, findAll, parseXml } from "./xml.ts";

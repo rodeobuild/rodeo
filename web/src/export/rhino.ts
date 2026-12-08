@@ -26,9 +26,9 @@
 // Imports nothing from rhino3dm at run time, so it can be checked under Node.
 
 import earcut from "earcut";
-import { arcPoint } from "./svg.ts";
+import { arcPoint } from "@rodeo.build/vwx/bounds";
 import type { Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
-import { ringsOf, type FlatObject, type Model3D, type ModelObject, type ModelPiece } from "./scene3d.ts";
+import { ringsOf, type FlatObject, type Model3D, type ModelObject, type ModelPiece } from "@rodeo.build/vwx/scene3d";
 import { flatOf, type Flat, type FlatRegion } from "./flat.ts";
 import { prismOf, type Prism } from "./prism.ts";
 import { matchRhino, type RhinoPrints } from "./rhinoTrip.ts";

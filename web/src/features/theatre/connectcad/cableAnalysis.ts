@@ -18,7 +18,7 @@ import { ACCENT } from "../../../app/renderer.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { BaseTool, strokeScreen, type Painter, type PointerInfo } from "../../../app/tools.ts";
-import { formatLength } from "../../../app/units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import { lengthOptions } from "./cableLengths.ts";
 import { cablePathsIn, dropPointsIn, routeTarget, setCableCounts } from "./cableRoute.ts";
 import { routeLetter, spareNumber, type Network } from "./cableRouteShapes.ts";

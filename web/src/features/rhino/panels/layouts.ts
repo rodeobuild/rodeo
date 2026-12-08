@@ -16,7 +16,7 @@ import { confirmDialog } from "../../../app/menubar.ts";
 import type { Row } from "../../../app/menu.ts";
 import { publishPicking } from "../../../app/publish.ts";
 import { store } from "../../../app/state.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "../../../app/units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { countText, live, panelRoot, propsGrid, RH_ICON, rowList, searchField, statusLine, toolbar } from "./kit.ts";
 import { sizeName } from "./layoutDialog.ts";
 import { newLayoutDialog } from "./layoutDialog.ts";

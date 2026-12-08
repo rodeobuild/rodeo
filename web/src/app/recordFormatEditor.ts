@@ -12,7 +12,7 @@ import type { Row } from "./menu.ts";
 import { need } from "./menuReasons.ts";
 import { showDialog, type DialogCheck } from "./menubar.ts";
 import { store } from "./state.ts";
-import { formatLength, parseLength } from "./units.ts";
+import { formatLength, parseLength } from "@rodeo.build/vwx/units";
 import "./recordFormatEditor.css";
 
 /** the most UTF-16 units a field name takes (core/params.ts MAX_FIELD_NAME) */

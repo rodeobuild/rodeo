@@ -1,7 +1,7 @@
 // SAT text written by hand for the ACIS checks (acis.check.ts, solids.check.ts): a box and a cylinder in
 // the version 400 and version 700 layouts, placed by a quarter turn about z and a shift.
 
-import type { V3 } from "./brep.ts";
+import type { V3 } from "@rodeo.build/brep";
 
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const scale = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];

@@ -18,10 +18,10 @@
 // partition (.P_B) cadmpeg's Solid Edge module reads. When that module can't read a part, or isn't here, its
 // transmit streams are meshed by the Parasolid mesher Rodeo ships for Vectorworks solids (vendor/cadmpeg-xt).
 
-import { isCompoundFile, readCompoundFile } from "./cfb.ts";
+import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
 import { readFcstd } from "./fcstd.ts";
 import type { MeshFile } from "./mesh.ts";
-import type { OcctLoader } from "./occt.ts";
+import type { OcctLoader } from "@rodeo.build/brep";
 import { readStep } from "./step.ts";
 import { unzip } from "./zip.ts";
 

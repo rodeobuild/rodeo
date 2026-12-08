@@ -1,4 +1,4 @@
-// An Archicad line type as Rodeo's dashes (import/dashes.ts). A dashed line type keeps its dashes and dots
+// An Archicad line type as Rodeo's dashes (packages/vwx/src/dashes.ts). A dashed line type keeps its dashes and dots
 // in each period (VBAttr::LineType's groups: a dash is a start and a length, a dot a start with length 0);
 // a symbol line type (kind 3) keeps its runs, the parts of its period drawn as a line. Its symbols (the pieces
 // of kinds 7, 9, 11 and 12 in each period) are laid along the line by symbolLines.ts, beside the dashes. Rodeo's
@@ -13,7 +13,7 @@
 // Batten and Ground line in the Archicad 28 Japan one) are read in metres of the model as the dashed ones are.
 
 import type { ArchicadLineType } from "./attributes.ts";
-import type { NamedDashes } from "../dashes.ts";
+import type { NamedDashes } from "@rodeo.build/vwx/dashes";
 
 /** A line type's dashes: fixed (in paper millimetres) or scaled with the model (in model millimetres). */
 export interface DashedLine extends NamedDashes {

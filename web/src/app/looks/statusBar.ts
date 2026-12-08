@@ -17,7 +17,7 @@ import { toolDef } from "../toolbar.ts";
 import { planOnScreen } from "../viewTargets.ts";
 import { setZoomPercent } from "../viewbar.ts";
 import { onPhotoshopDocInfo, photoshopDocInfo, photoshopZoom, photoshopZoomText, viewZoomFor } from "../docTabs.ts";
-import { formatLength } from "../units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import { commandChecked, commandEnabled, commandIcon, commandWhy, lookIcon, refreshButtons, runCommand, track } from "./commands.ts";
 import { currentSpec } from "./looks.ts";
 import type { Command, LookButton, LookSpec, RibbonItem, StatusBarSpec, StatusItem } from "./types.ts";

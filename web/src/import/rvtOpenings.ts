@@ -9,7 +9,7 @@
 // the cut of a wall body that has none (cutBodyWall), by csg.ts's subtraction.
 
 import { subtractMeshes } from "@rodeo.build/vwx/csg";
-import type { Body } from "./building.ts";
+import type { Body } from "@rodeo.build/vwx/building";
 
 /** A STEP argument: a number, a string, an entity reference (#id), an enumeration (.NAME.), $ (null), or a list. */
 type StepArg = number | string | null | { ref: number } | { enum: string } | StepArg[] | { typed: string; value: StepArg };

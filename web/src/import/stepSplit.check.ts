@@ -8,9 +8,9 @@
 
 import "../convert/node.ts";
 import { exportStep } from "../export/step.ts";
-import type { Model3D } from "../export/scene3d.ts";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
-import { loadOcct } from "./occt.ts";
+import { loadOcct } from "@rodeo.build/brep";
 import { readStep } from "./step.ts";
 import { splitStep, withoutFaceUsages } from "./stepSplit.ts";
 

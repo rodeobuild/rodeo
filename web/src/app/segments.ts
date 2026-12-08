@@ -19,7 +19,7 @@ import { showDialog } from "./menubar.ts";
 import { arcRadii, isFullArc } from "./shapes.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** the most segments one object is divided into */
 const MAX_SEGMENTS = 10000;

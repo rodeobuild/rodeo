@@ -7,7 +7,7 @@
 
 import type { NewSheetCell, NewWorksheet, ObjectInfo, RecordValue, Shape } from "@rodeo.build/vwx";
 import { measureShape } from "./dimension.ts";
-import { millimetresPerUnit } from "./units.ts";
+import { millimetresPerUnit } from "@rodeo.build/vwx/units";
 
 /** rows of objects a report holds, its header row aside (a row's place on the sheet is a u16 of points) */
 export const MAX_REPORT_ROWS = 3000;

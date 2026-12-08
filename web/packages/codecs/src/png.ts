@@ -1,10 +1,12 @@
-// Decodes a PNG to 8-bit RGBA, with no browser and no dependency, so a picture's pixels can be read where a reader
+// Decodes a PNG to 8-bit RGBA, and encodes one from 8-bit RGB or RGBA, with no browser and no dependency, so a picture's pixels can be read where a reader
 // runs under Node as well. It inflates the zlib stream itself (stored, fixed and dynamic Huffman blocks, after Mark
 // Adler's puff.c, public domain), undoes the five row filters and the Adam7 interlace (pngInterlace.ts, which the PDF
 // writer shares), and expands the colour types 0, 2, 3, 4 and 6 at bit depths 1 to 16, with tRNS transparency. Used
 // by the converter's turned and clipped pictures (pictureRaster.ts), EMF export's pictures and the checks; the
 // browser's own decoder does the glTF textures in the app.
 
+import { crc32 } from "./bytes.ts";
+import { deflate } from "./flate.ts";
 import { adam7Rows, unfilterRows } from "./pngInterlace.ts";
 
 /** The RGBA pixels of a PNG: `rgba` holds width × height × 4 bytes, top row first, 8 bits to a channel. */
@@ -261,6 +263,45 @@ function readKey(trns: Uint8Array, type: number): number[] | null {
 function concat(parts: Uint8Array[]): Uint8Array {
   const total = parts.reduce((n, p) => n + p.length, 0);
   const out = new Uint8Array(total);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** A PNG file of `width` × `height` pixels, `channels` (3 RGB or 4 RGBA) bytes each, rows top down, 8 bits a channel. */
+export function encodePng(width: number, height: number, channels: 3 | 4, pixels: Uint8Array): Uint8Array {
+  const row = width * channels;
+  const raw = new Uint8Array((row + 1) * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * (row + 1)] = 0; // filter: none
+    raw.set(pixels.subarray(y * row, (y + 1) * row), y * (row + 1) + 1);
+  }
+  const chunk = (type: string, data: Uint8Array): Uint8Array => {
+    const out = new Uint8Array(12 + data.length);
+    const v = new DataView(out.buffer);
+    v.setUint32(0, data.length);
+    for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+    out.set(data, 8);
+    v.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+    return out;
+  };
+  const header = new Uint8Array(13);
+  const hv = new DataView(header.buffer);
+  hv.setUint32(0, width);
+  hv.setUint32(4, height);
+  header[8] = 8; // bit depth
+  header[9] = channels === 4 ? 6 : 2; // colour type: RGBA or RGB
+  const parts = [
+    new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflate(raw)),
+    chunk("IEND", new Uint8Array(0)),
+  ];
+  const size = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(size);
   let at = 0;
   for (const p of parts) {
     out.set(p, at);

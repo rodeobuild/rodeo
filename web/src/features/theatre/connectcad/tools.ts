@@ -24,7 +24,7 @@ import { adapterRefusalAt, addSocket, addSocketRow, allConnectors, ccadSettings,
 import { connectorPanelsIn, pickUpDevice, plainDevice, transferDevice, transferRefusal, type DeviceCopy } from "./schematic.ts";
 import { MISSING_SOCKETS, type MissingSockets } from "./transferShapes.ts";
 import { attempt, setEditGroup, setSelection } from "../../../app/commands.ts";
-import { formatLength } from "../../../app/units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import { nearestOnPath } from "./daShapes.ts";
 
 /** a press dragged further than this (CSS px) is a drag */

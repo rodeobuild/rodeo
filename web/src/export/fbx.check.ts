@@ -16,7 +16,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportFbx, FBX_DEFAULT, FBX_VERSIONS, type FbxVersion } from "./fbx.ts";
-import type { Model3D } from "./scene3d.ts";
+import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { parseFbx } from "../import/fbx.ts";
 import { checkSymbolTrip, SYMBOL_MODEL } from "../import/symbols.fixture.ts";
 import type { MeshFile } from "../import/mesh.ts";

@@ -11,7 +11,7 @@ import { ANGLE_STEP_DEG, clamp, dist, polarOf, snapAngle } from "../geom.ts";
 import { ACCENT } from "../renderer.ts";
 import { store } from "../state.ts";
 import { BaseTool, modeForKey, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
-import { formatLength } from "../units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 
 const MIN_WORLD = 1e-9;
 /** half the length of the slash-shaped tick at each end, CSS px */

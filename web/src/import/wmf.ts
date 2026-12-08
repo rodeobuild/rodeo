@@ -9,7 +9,7 @@
 // selected with the high bit of its index set.
 
 import type { Pt } from "@rodeo.build/vwx/types";
-import { dibBitsOffset } from "./emfBitmap.ts";
+import { dibBitsOffset } from "@rodeo.build/codecs";
 import type { Dib } from "./emf.ts";
 import { DSTNOP, BLACKNESS, PATCOPY, PT_PER_MM, RGN_AND, RGN_DIFF, SRCCOPY, STOCK, WHITENESS, Player, brushOf, colorRef, emfPage, fontOf, penOf, type EmfPage, type GdiObject } from "./emf.ts";
 

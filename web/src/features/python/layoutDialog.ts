@@ -9,7 +9,7 @@
 import { h } from "../../app/dom.ts";
 import { colorSwatch } from "../../app/panels/colorPicker.ts";
 import { store } from "../../app/state.ts";
-import { formatLength, parseLength } from "../../app/units.ts";
+import { formatLength, parseLength } from "@rodeo.build/vwx/units";
 
 /** A control as the vs module keeps it (lengths in mm). */
 interface Item {

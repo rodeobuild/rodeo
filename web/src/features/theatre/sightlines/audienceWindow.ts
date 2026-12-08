@@ -8,7 +8,7 @@ import { appContext } from "../../../app/ext.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import type { Painter } from "../../../app/tools.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "../../../app/units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { readShow, writeShow } from "../show.ts";
 import { fromStage } from "../stage.ts";
 import { stageFrame } from "../stageTool.ts";

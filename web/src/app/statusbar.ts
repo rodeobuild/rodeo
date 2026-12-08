@@ -6,7 +6,7 @@ import { byId } from "./dom.ts";
 import { UI_ICON } from "./icons.ts";
 import { mountNotifications } from "./notifications.ts";
 import { setGrid, store } from "./state.ts";
-import { formatLength } from "./units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 
 export function mountStatusBar(): void {
   const cursorEl = byId("sb-cursor");

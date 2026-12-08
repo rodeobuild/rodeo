@@ -16,7 +16,7 @@ import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import type { Part } from "../../../app/tools/detailing.ts";
 import { wallLabel } from "../../../app/tools/wall.ts";
-import { formatLength } from "../../../app/units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import { addPiece, byClass, imperial, lookAttrs, lookFields, lookFrom, selectedShapes, type Look } from "./eventStage.ts";
 import { roomRing } from "./stageLayout.ts";
 

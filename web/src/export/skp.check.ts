@@ -28,7 +28,7 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type MeshNode } from "@rodeo.build/vwx";
 import type { MeshTree, MeshTreeNode } from "../import/mesh.ts";
 import { parseSkp } from "../import/skp.ts";
-import { flatOf } from "./scene3d.ts";
+import { flatOf } from "@rodeo.build/vwx/scene3d";
 import { exportSkp, SKP_DEFAULT, SKP_VERSIONS, type SkpVersion } from "./skp.ts";
 
 // the version written: SKP_VERSION picks one, else each in turn (the others in a run of their own, below)

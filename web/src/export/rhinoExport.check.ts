@@ -23,7 +23,7 @@ import { execFileSync } from "node:child_process";
 import { export3dm, type RhinoModel, type RhinoSavedView, type RhinoTexture } from "./rhino.ts";
 import { enumValue, parse3dm, type Rhino } from "../import/rhino.ts";
 import { unfoldTree } from "../import/mesh.ts";
-import type { FlatObject, Model3D, ModelObject, ModelPiece } from "./scene3d.ts";
+import type { FlatObject, Model3D, ModelObject, ModelPiece } from "@rodeo.build/vwx/scene3d";
 import type { BBox, Pt, Shape, ShapeKind } from "@rodeo.build/vwx/types";
 
 let failures = 0;

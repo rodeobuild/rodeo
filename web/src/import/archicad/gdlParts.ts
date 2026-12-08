@@ -5,7 +5,7 @@
 // a mirrored frame turns arcs the other way and its faces' winding over, which is undone here.
 
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
-import type { Body, Rgb } from "../building.ts";
+import type { Body, Rgb } from "@rodeo.build/vwx/building";
 import type { PartRun } from "../gdl/host.ts";
 import type { DefinedMaterial } from "../gdl/runtime.ts";
 import { keyhole } from "./bodies.ts";

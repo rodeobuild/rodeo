@@ -15,7 +15,7 @@ import { openContextMenu, type Row } from "../menu.ts";
 import { confirmDialog, showDialog } from "../menubar.ts";
 import { store } from "../state.ts";
 import { levelsEditor } from "../storyLevels.ts";
-import { formatLength, formatLengthValue, lengthSuffix, parseLength } from "../units.ts";
+import { formatLength, formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** the floor height a new story is put above the top one at, when the drawing doesn't show one (mm) */
 const FLOOR_HEIGHT = 3000;

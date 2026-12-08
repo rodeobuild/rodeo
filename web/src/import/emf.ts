@@ -7,17 +7,17 @@
 // flag) are followed, with SaveDC and RestoreDC, path brackets and the arc direction; curves, ellipses
 // and arcs are flattened. Clip rectangles, regions and paths narrow what they cover (import/emfClip.ts
 // cuts the fills and lines, and the bitmaps' boxes and pixels). Bitmaps come from STRETCHDIBITS,
-// SETDIBITSTODEVICE, BITBLT and STRETCHBLT (import/emfBitmap.ts). Regions and pattern or hatch fills
+// SETDIBITSTODEVICE, BITBLT and STRETCHBLT (packages/codecs/src/dib.ts). Regions and pattern or hatch fills
 // are left out and counted, as are files drawn only in EMF+ records.
 
 import type { Pt } from "@rodeo.build/vwx/types";
 import { helveticaWidth } from "@rodeo.build/vwx/helvetica";
 import type { PdfColor, PdfPage, PdfPath, PdfPicture, PdfSubpath, PdfText } from "./pdf.ts";
-import { type Rgb, type SrcRect, maskAlpha, pngRgb, readDib } from "./emfBitmap.ts";
+import { type Rgb, type SrcRect, maskAlpha, pngRgb, readDib } from "@rodeo.build/codecs";
 import { PlusPlayer, plusOnlyFile } from "./emfPlus.ts";
 import { type ClipOp, type Region, clipFill, clipStroke, combine, moveRegion, pathRegion, rectRegion, rectsRegion, regionBox } from "./emfClip.ts";
-import { pictureShow } from "./pictureFit.ts";
-import { type DecodedPicture, drawPicture } from "./pictureRaster.ts";
+import { pictureShow } from "@rodeo.build/vwx/pictureFit";
+import { type DecodedPicture, drawPicture } from "@rodeo.build/vwx/pictureRaster";
 
 export const PT_PER_MM = 72 / 25.4;
 /** straight pieces a Bézier curve becomes */

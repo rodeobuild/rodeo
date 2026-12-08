@@ -10,7 +10,7 @@
 // Numbered element names (PlanarGeometry004) that some exporters write are read as their plain names.
 
 import earcut from "earcut";
-import type { Property, PropertySets } from "./building.ts";
+import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import type { MeshFile, MeshPart } from "./mesh.ts";
 import { parseXml, type XmlNode } from "./xml.ts";
 

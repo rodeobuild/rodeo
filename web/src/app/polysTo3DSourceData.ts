@@ -15,7 +15,7 @@ import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** the objects taken as contours: lines, rectangles, polygons, arcs, ellipses and polylines */
 const CONTOURS = new Set([2, 3, 5, 6, 13, 21]);

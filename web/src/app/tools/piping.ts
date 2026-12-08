@@ -13,7 +13,7 @@ import { store } from "../state.ts";
 import { truePath } from "../stationShapes.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { formatLength } from "../units.ts";
+import { formatLength } from "@rodeo.build/vwx/units";
 import type { Part } from "./detailing.ts";
 import { PathTool } from "./paths.ts";
 

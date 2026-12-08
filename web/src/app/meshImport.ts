@@ -33,9 +33,9 @@ import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "@rodeo.bu
 import { ifcReader, parseAnyIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
 import { IFC_WHOLE_SET, ifcIdentityProperties, ifcWholeProperties } from "../import/ifcIdentity.ts";
 import { propertyRecords } from "./buildingWrite.ts";
-import type { Property, PropertySets } from "../import/building.ts";
+import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { countOf, jsonModelFormat, nearOrigin, objText, xmlModelFormat, parse3ds, parse3dsZip, parseGltf, parseObj, parseObjZip, parseStl, shapeOnLayer, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "../import/mesh.ts";
-import { occtLib, releaseOcct } from "../import/occt.ts";
+import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import type { Read3dmStep } from "../import/rhino.ts";
 import { parseUsd, type UsdFile } from "../import/usd.ts";
@@ -51,7 +51,7 @@ import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import { mmPerPt } from "./textMenu.ts";
 import { errorMessage, toast } from "./toast.ts";
-import { formatLength, parseLength } from "./units.ts";
+import { formatLength, parseLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
 
 /** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
@@ -546,11 +546,11 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     // a scan's points, as 3D loci (at most 100,000, evenly through the file), a class per LAS classification
     case "las": {
       // a .laz (and a COPC file) is decoded first, with laz-perf (import/laz.ts)
-      const [{ readLasFile }, { cloudToMeshFile }] = await Promise.all([import("../import/las.ts"), import("../import/pointcloud.ts")]);
+      const [{ readLasFile }, { cloudToMeshFile }] = await Promise.all([import("../import/las.ts"), import("@rodeo.build/vwx/pointcloud")]);
       return nearOrigin(cloudToMeshFile(await readLasFile(bytes)));
     }
     case "e57": {
-      const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([import("../import/e57.ts"), import("../import/pointcloud.ts")]);
+      const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([import("../import/e57.ts"), import("@rodeo.build/vwx/pointcloud")]);
       return nearOrigin(cloudToMeshFile(parseE57(bytes)));
     }
     case "obj": {

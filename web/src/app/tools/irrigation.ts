@@ -44,7 +44,7 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, modeForKey, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
-import { formatArea } from "../units.ts";
+import { formatArea } from "@rodeo.build/vwx/units";
 import { placedDrawing } from "./circulation.ts";
 import { addPieces, layerScale, PlaceTool, preview, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";

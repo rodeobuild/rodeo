@@ -18,7 +18,7 @@ import { closedOutline, hasClosedSelection } from "./surfaces.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
 import type { Part } from "./tools/detailing.ts";
-import { formatLength, millimetresPerUnit } from "./units.ts";
+import { formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
 
 type Display = "solid" | "centre" | "width" | "both";
 

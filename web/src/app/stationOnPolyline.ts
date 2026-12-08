@@ -14,7 +14,7 @@ import { toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";
 import { addPieces, type Part } from "./tools/detailing.ts";
 import { markerParts } from "./tools/markers.ts";
-import { formatLength, unitLabel } from "./units.ts";
+import { formatLength, unitLabel } from "@rodeo.build/vwx/units";
 
 /** paper mm, as the Stake tool draws them */
 const TEXT_MM = 2.5;

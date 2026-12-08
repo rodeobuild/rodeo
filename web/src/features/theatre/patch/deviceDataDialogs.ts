@@ -16,7 +16,7 @@ import { layerScaleOf } from "../../../app/spaces.ts";
 import { store } from "../../../app/state.ts";
 import { loadTable } from "../../../app/surveyInput.ts";
 import { toast } from "../../../app/toast.ts";
-import { formatLengthValue, parseLength } from "../../../app/units.ts";
+import { formatLengthValue, parseLength } from "@rodeo.build/vwx/units";
 import { parseDelimited } from "../../../import/worksheet.ts";
 import { DEFAULT_TYPE, fixtureType, type Fixture } from "../fixture.ts";
 import { fixtures, placeInstrument, writeFixtures } from "../instrument.ts";

@@ -28,7 +28,7 @@ import type {
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "@rodeo.build/vwx/types";
 import { placementOf, type MeshFile, type MeshLight, type MeshLine, type MeshPage, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
-import type { BrepBody } from "./brep.ts";
+import type { BrepBody } from "@rodeo.build/brep";
 import { rhinoBody } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
@@ -40,7 +40,7 @@ import { hatchRings } from "./rhinoHatchFill.ts";
 import { readLinetypes, type RhinoLinetype } from "./rhinoLinetype.ts";
 import { readProperties, type RhinoNotes, type RhinoPreview } from "./rhinoProperties.ts";
 import { documentStringsOf, drawOrder, fontNameOf, userStringsOf, viewLayerColours, type UserString, type ViewLayerColour } from "./rhinoAttributes.ts";
-import type { PropertySets } from "./building.ts";
+import type { PropertySets } from "@rodeo.build/vwx/building";
 import { angularShapes, displayMmOf, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoint, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
 
 /** The rhino3dm module as its factory resolves; the app loads it, so this file only names its type. */

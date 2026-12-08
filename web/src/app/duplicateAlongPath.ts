@@ -17,7 +17,7 @@ import { spotsAlong, walkOf, type Spacing, type Spot } from "./pathWalk.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
+import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 
 /** Path lengths below this (mm) are no path. */
 const MIN_LENGTH = 1e-6;
