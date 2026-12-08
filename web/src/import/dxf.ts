@@ -2329,23 +2329,32 @@ function skip(w: Walk, type: string): void {
   w.skipped[type] = (w.skipped[type] ?? 0) + 1;
 }
 
-function push(w: Walk, type: string, layer: string, shape: DxfShape | null, style: DxfStyle, attribute?: DxfAttribute): void {
+/**
+ * Adds a drawn entity. Its handle and extended data are the ids of `ids` when given (an attribute's own, from its entry),
+ * else those of the entry being read (w.current), so an entity made from an INSERT's own groups takes the INSERT's.
+ */
+function push(w: Walk, type: string, layer: string, shape: DxfShape | null, style: DxfStyle, attribute?: DxfAttribute, ids?: IdsOf): void {
   if (!shape) {
     skip(w, type);
     return;
   }
-  w.entities.push({ type, layer, shape, style, ...idsOf(w.current), ...(attribute ? { attribute } : {}) });
+  w.entities.push({ type, layer, shape, style, ...(ids ?? idsOf(w.current)), ...(attribute ? { attribute } : {}) });
 }
+
+/** The handle and extended data an entity keeps, as idsOf gives them. */
+type IdsOf = ReturnType<typeof idsOf>;
 
 /**
  * The attribute facts of an ATTRIB or ATTDEF entry (see DxfAttribute). `block` is the INSERT it belongs to; a definition
  * has none, so its `block` is "". The tag is trimmed; the prompt and default are kept as the file gives them.
  */
-function attributeOf(e: Entry, block: string): DxfAttribute {
+function attributeOf(entry: Entry, block: string): DxfAttribute {
+  // read from the attribute's own groups: a multi-line attribute's 73 and 1 after its MTEXT marker are the MTEXT's
+  const e = ownOf(entry);
   const tag = (rawOf(e, 2) ?? "").trim();
   const flags = Math.round(numOf(e, 70));
   const fieldLength = Math.round(numOf(e, 73));
-  if (e.type === "ATTDEF") return { kind: "ATTDEF", tag, block: "", flags, fieldLength, prompt: rawOf(e, 3) ?? "", defaultValue: rawOf(e, 1) ?? "" };
+  if (e.type === "ATTDEF") return { kind: "ATTDEF", tag, block: "", flags, fieldLength, prompt: rawOf(e, 3) ?? "", defaultValue: rawOf(e, 1) || boxTextOf(entry) };
   return { kind: "ATTRIB", tag, block, flags, fieldLength };
 }
 
@@ -2989,12 +2998,56 @@ export function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLi
 }
 
 /**
+ * A multi-line attribute's embedded MTEXT as an entry the MTEXT reader draws (AutoCAD 2018: the groups come after a 101
+ * marker at the end of the attribute). The MTEXT's own groups (10, 40, 41, 46, 71, 72, 11, 1, 73, 44) are the box's: its
+ * insertion point, height, rectangle width, attachment, direction, text and spacing. The attribute's style (7), colour
+ * (63, 421), handle and extended data are kept beside them, so the text takes what the attribute gives it. A definition's
+ * text is its tag, as a single-line definition is drawn. Null when the entry has no 101 marker.
+ */
+function embeddedMtextOf(e: Entry, attribute: DxfAttribute | undefined): Entry | null {
+  const at = e.pairs.findIndex((p) => p.code === 101);
+  if (at < 0) return null;
+  const isXdata = (p: Pair): boolean => p.code >= 1000 && p.code <= 1071;
+  const head = e.pairs.slice(0, at).filter((p) => p.code === 5 || p.code === 7 || p.code === 63 || p.code === 421);
+  const after = e.pairs.slice(at + 1).filter((p) => !isXdata(p));
+  const box = after.filter((p) => p.code !== 1);
+  const text = attribute?.kind === "ATTDEF" ? [{ code: 1, value: attribute.tag }] : after.filter((p) => p.code === 1);
+  const xdata = e.pairs.filter(isXdata);
+  return { type: e.type, pairs: [...head, ...box, ...text, ...xdata] };
+}
+
+/**
+ * The text of a multi-line attribute's embedded MTEXT (its group 1 after the 101 marker), or "" when it has none. A
+ * multi-line definition's default value is this text, as its own group 1 is left empty.
+ */
+function boxTextOf(e: Entry): string {
+  const at = e.pairs.findIndex((p) => p.code === 101);
+  return at < 0 ? "" : (e.pairs.slice(at + 1).find((p) => p.code === 1)?.value ?? "");
+}
+
+/**
+ * The groups of an attribute entry that belong to the attribute: those before the 101 marker of a multi-line attribute's
+ * embedded MTEXT. Its 10, 40, 71 to 73 and 1 after the marker are the MTEXT's, so the attribute's own tag, flags, field
+ * length and prompt are read from these groups only.
+ */
+function ownOf(e: Entry): Entry {
+  const at = e.pairs.findIndex((p) => p.code === 101);
+  return at < 0 ? e : { type: e.type, pairs: e.pairs.slice(0, at) };
+}
+
+/**
  * TEXT and ATTRIB as one text object: its anchor, justification and turn. MTEXT goes to mtextEntity. `attribute` is the
- * facts of an ATTRIB or ATTDEF the text belongs to (see attributeOf), kept on the entity.
+ * facts of an ATTRIB or ATTDEF the text belongs to (see attributeOf), kept on the entity. A multi-line attribute's text is
+ * its embedded MTEXT, drawn as an MTEXT is (embeddedMtextOf).
  */
 function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, attribute?: DxfAttribute): void {
   if (e.type === "MTEXT") {
     mtextEntity(w, m, e, layer, style);
+    return;
+  }
+  const boxed = attribute ? embeddedMtextOf(e, attribute) : null;
+  if (boxed) {
+    mtextEntity(w, m, boxed, layer, style, attribute, attribute ? idsOf(e) : undefined);
     return;
   }
   const text = textCodes(rawOf(e, 1) ?? "");
@@ -3009,7 +3062,7 @@ function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, a
   // the text's style (group 7, "STANDARD" when none): a fixed height in the style replaces the text's own height, as AutoCAD draws it
   const face = styleFace(w, e);
   const size = face && face.height > 0 ? face.height : numOf(e, 40);
-  push(w, e.type, layer, at ? textShape(m, at, text.replace(/\s+$/, ""), size, rotation, hAlign, vAlign, face) : null, style, attribute);
+  push(w, e.type, layer, at ? textShape(m, at, text.replace(/\s+$/, ""), size, rotation, hAlign, vAlign, face) : null, style, attribute, attribute ? idsOf(e) : undefined);
 }
 
 /** The text style a TEXT or MTEXT names (group 7, STANDARD when none), or null when the drawing has no such style. */
@@ -3025,7 +3078,7 @@ function styleFace(w: Walk, e: Entry): DxfTextStyle | null {
  * at the renderer's line pitch from the attachment's top, middle or bottom row. Only the runs' positions along a line
  * are estimates; their colour and height are as the file gives them.
  */
-function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, attribute?: DxfAttribute, ids?: IdsOf): void {
   const at = pointOf(e, 10);
   if (!at) {
     skip(w, e.type);
@@ -3051,7 +3104,7 @@ function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
   if (!first || uniform) {
     const text = lines.map((line) => line.map((r) => r.text).join("")).join("\n").replace(/\s+$/, "");
     const shapeStyle = first ? { ...style, color: first.color, index: first.index } : own;
-    push(w, e.type, layer, textShape(m, at, text, first ? sizeOf(first) : numOf(e, 40), rotation, hAlign, vAlign, face), shapeStyle);
+    push(w, e.type, layer, textShape(m, at, text, first ? sizeOf(first) : numOf(e, 40), rotation, hAlign, vAlign, face), shapeStyle, attribute, ids);
     return;
   }
   // the attachment's row: the block's top lies at the anchor (top row), half a block above it (middle) or a block above it (bottom)
@@ -3079,7 +3132,9 @@ function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
       if (r.text.trim() !== "") {
         const p = { x: at.x + u.x * along + above.x * base, y: at.y + u.y * along + above.y * base };
         const runStyle = { ...style, color: r.color, index: r.index };
-        push(w, e.type, layer, textShape(m, p, r.text, sizeOf(r), rotation, 1, 2, face), runStyle);
+        // the attribute's facts go on the first run only, so one attribute gives one record
+        push(w, e.type, layer, textShape(m, p, r.text, sizeOf(r), rotation, 1, 2, face), runStyle, attribute, ids);
+        attribute = undefined;
       }
       along += widths[j];
     });

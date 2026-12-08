@@ -448,6 +448,41 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   check(tr?.fields.Tag === "TITLE" && tr.fields.Prompt === "Enter title" && tr.fields.Default === "Untitled" && dr !== undefined && tr.format !== dr.format, "a definition's text carries its own record format with Tag, Prompt and Default");
 }
 
+// ---- a multi-line attribute (AutoCAD 2018) and an attribute's own handle and XDATA ----
+// The attribute's text is its embedded MTEXT, after a 101 marker at the end of the attribute, and it is drawn as an MTEXT is: at
+// the MTEXT's insertion point, with its height and attachment. An ATTRIB after its INSERT takes its own handle and XDATA (groups
+// 5 and 1001), not the INSERT's. A multi-line definition is drawn as its tag at the MTEXT's place, and its default value is the
+// MTEXT's text. The attribute's own field length is its 73 before the marker: the 73 after it is the MTEXT's line spacing style.
+{
+  const d = parseDxf(drawingOf([
+    [0, "INSERT"], [5, "1A"], [8, "0"], [2, "MBLOCK"], [10, "100"], [20, "50"], [66, "1"],
+    [1001, "APPX"], [1000, "insert data"],
+    [0, "ATTRIB"], [5, "2B"], [8, "0"], [100, "AcDbText"], [10, "100"], [20, "50"], [40, "1.5"], [1, ""], [11, "100"], [21, "52"],
+    [100, "AcDbAttribute"], [280, "0"], [2, "MULTI"], [70, "0"], [74, "3"], [280, "1"], [71, "2"], [72, "0"], [11, "100"], [21, "52"],
+    [101, "Embedded Object"], [10, "100"], [20, "52"], [40, "1.5"], [41, "0"], [46, "0"], [71, "1"], [72, "5"], [3, "multi "], [1, "line"], [73, "1"], [44, "1.0"],
+    [1001, "APPX"], [1000, "attrib own"],
+    [0, "ATTRIB"], [5, "2C"], [8, "0"], [100, "AcDbText"], [10, "100"], [20, "60"], [40, "1"], [1, "plain"],
+    [100, "AcDbAttribute"], [280, "0"], [2, "PLAIN"], [70, "0"], [74, "0"], [280, "1"], [71, "0"], [72, "0"], [11, "100"], [21, "60"],
+    [0, "SEQEND"],
+    [0, "ATTDEF"], [5, "3C"], [8, "0"], [100, "AcDbText"], [10, "300"], [20, "300"], [40, "2"], [1, ""],
+    [100, "AcDbAttributeDefinition"], [280, "0"], [3, "prompt"], [2, "MDEF"], [70, "0"], [74, "0"], [280, "1"], [71, "1"], [72, "0"], [11, "300"], [21, "300"],
+    [101, "Embedded Object"], [10, "300"], [20, "300"], [40, "2.5"], [41, "0"], [46, "0"], [71, "7"], [72, "1"], [1, "default"], [73, "1"], [44, "1.0"],
+  ], [
+    [0, "BLOCK"], [8, "0"], [2, "MBLOCK"], [10, "0"], [20, "0"], [70, "0"],
+    [0, "ENDBLK"],
+  ]));
+  const att = (tag: string): DxfEntity | undefined => d.entities.find((e) => e.attribute?.tag === tag);
+  const multi = att("MULTI");
+  check(multi?.shape.kind === "text" && multi.shape.text === "multi line" && near(multi.shape.at.x, 100) && near(multi.shape.at.y, 52) && near(multi.shape.height, 1.5) && multi.shape.hAlign === 1 && multi.shape.vAlign === 1, `a multi-line ATTRIB is drawn as its embedded MTEXT's text at the MTEXT's insertion point, height and attachment (${JSON.stringify(multi?.shape)})`);
+  check(multi?.attribute?.kind === "ATTRIB" && multi.attribute.block === "MBLOCK" && multi.attribute.fieldLength === 0 && multi.attribute.flags === 0, `its attribute facts are its own: field length 0 (the 73 after the MTEXT marker is its line spacing), block MBLOCK (${JSON.stringify(multi?.attribute)})`);
+  check(multi?.handle === "2B" && JSON.stringify(multi?.xdata) === JSON.stringify({ APPX: [{ code: 1000, value: "attrib own" }] }), `the text keeps the attribute's own handle 2B and XDATA, and not its INSERT's (handle ${multi?.handle}, XDATA ${JSON.stringify(multi?.xdata)})`);
+  const plain = att("PLAIN");
+  check(plain?.handle === "2C" && plain.xdata === undefined && plain.shape.kind === "text" && plain.shape.text === "plain", "an attribute with no XDATA of its own gets none from its INSERT, which has XDATA of its own");
+  const mdef = att("MDEF");
+  check(mdef?.attribute?.kind === "ATTDEF" && mdef.attribute.defaultValue === "default" && mdef.attribute.prompt === "prompt" && mdef.attribute.fieldLength === 0 && mdef.shape.kind === "text" && mdef.shape.text === "MDEF" && near(mdef.shape.at.x, 300) && mdef.shape.vAlign === 5 && near(mdef.shape.height, 2.5), `a model space multi-line ATTDEF is drawn as its tag at the MTEXT's place (bottom left, height 2.5), and its default is the MTEXT's text (${JSON.stringify(mdef?.shape)})`);
+  check(d.skipped.ATTRIB === undefined && d.skipped.ATTDEF === undefined && d.entities.length === 3, `no multi-line attribute is counted as left out (${JSON.stringify(d.skipped)}, ${d.entities.length} entities)`);
+}
+
 // ---- text styles: a STYLE table's width factor, oblique angle, font and fixed height reach its TEXT ----
 
 {
