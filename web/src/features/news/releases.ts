@@ -211,6 +211,7 @@ export const RELEASES: readonly Release[] = [
 - Rhino export gives each object a render material, with see-through glass and textures inside the file, and writes views saved in 3D as named views, where Rhino's Rendered view showed plain colours and the views were left out.
 - DXF export (AutoCAD 2007 and newer) writes lights as AutoCAD lights, point, spot and distant, with their colour, brightness and cone, where every light was left out without a word; older versions say how many they left out.
 - PDF text in Type 3 fonts (bitmap fonts, and letters drawn as shapes) comes in drawn as the page shows it, where it was missing or came in as plain text.
+- An IFC model brought in and written back has each door, window and piece of furniture once, where one of several colours was written once per colour under new ids.
 - PDF export sets simplified Chinese text in a Chinese font, so characters such as 厅 and 这 that Japanese fonts lack are drawn, and a Chinese plan's labels share one font.
 - Revit 2016 and 2017 projects bring in more of their levels, so roof and parapet beams sit on their own storey rather than the floor below.
 - Archicad 25 and 26 projects whose walls carry an extra block of settings bring in all their walls, where most of them were left out.

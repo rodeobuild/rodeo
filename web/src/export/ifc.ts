@@ -542,6 +542,22 @@ export function exportIfcParts(
     const kind = keptClassOf(fields.Class);
     return kind ? { guid: fields.GlobalId, fields, kind } : undefined;
   };
+  /**
+   * The key of the one element an imported object is part of: its kept GlobalId and class (its "IFC" record), and every record
+   * the object has, so objects whose records differ (a copy of a Rodeo object given the same id, say) stay elements of their
+   * own. Undefined for an object that is not an imported element of its own: a Rodeo object (no kept GlobalId), a door or
+   * window set in a wall, a Space, a wall or slab of Rodeo's, or an object placed off the world origin (its pieces are not in
+   * the file's coordinates, so they are not merged). The import gives each colour of an element's faces its own object, all
+   * with the element's records and in world coordinates, so the objects with one key are one element.
+   */
+  const onceKeyOf = (objectId: string): string | undefined => {
+    if (wallOf.has(objectId) || spaces.has(objectId)) return undefined;
+    const guid = keptGuid(objectId);
+    if (!guid) return undefined;
+    const o = doc.object(objectId);
+    if (o?.insertion || o?.type === WALL_TYPE || doc.wall(objectId) || doc.slab(objectId)) return undefined;
+    return `${guid}/${JSON.stringify(doc.records(objectId))}`;
+  };
   /** the parts of each whole an imported element's parts are aggregated under, by the whole's GlobalId, with the storey each part is in */
   const wholeParts = new Map<
     string,
@@ -1122,8 +1138,24 @@ export function exportIfcParts(
     const inserts: string[] = [];
     // the walls and everything else first, then the doors and windows set in walls
     const order = [...objects.keys()].sort((a, b) => Number(wallOf.has(a)) - Number(wallOf.has(b)));
+    // the objects of one imported element (the same GlobalId and class on this layer, as the import splits an element by
+    // colour) are one element: the first of them is written, with the pieces of all of them
+    const firstOfElement = new Map<string, string>();
+    const copiesOf = new Map<string, string[]>();
+    const copies = new Set<string>();
     for (const objectId of order) {
-      const pieces = objects.get(objectId)!;
+      const key = onceKeyOf(objectId);
+      if (key === undefined) continue;
+      const first = firstOfElement.get(key);
+      if (first === undefined) firstOfElement.set(key, objectId);
+      else {
+        copiesOf.set(first, [...(copiesOf.get(first) ?? []), objectId]);
+        copies.add(objectId);
+      }
+    }
+    for (const objectId of order) {
+      if (copies.has(objectId)) continue;
+      const pieces = [...objects.get(objectId)!, ...(copiesOf.get(objectId) ?? []).flatMap((c) => objects.get(c) ?? [])];
       if (spaces.has(objectId)) continue;
       const insert = wallOf.has(objectId);
       const o = doc.object(objectId);
