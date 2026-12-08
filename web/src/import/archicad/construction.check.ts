@@ -703,5 +703,34 @@ function element21(cls: string, o: { version: number; layer: number; story: numb
   check(!!s && s.outline.contours.length === 1 && near(polygonArea(s.outline), 189), "Archicad 21 slab: the outline is the first Polygon2D after E+0x19 (21 by 9)");
 }
 
+{
+  // a curtain wall as Archicad 21 frames it (2026-12-08): no class GUID repeated, the first section's length at 35,
+  // flags at 39 and two 01 00 tags, then 06 00 04 00 03 00 00 (the data at 52); its header: layer 53 at 53, story 0
+  // at 55, 01 00 and a u32 at 65, the serial at 71, the ID at 75. A frame's chain has one more 01 00 (its data at 54).
+  const CURTAIN_WALL = "17c853c655a84644aef424efb46271aa";
+  const CW_FRAME = "bd19ff350a0a374289b8536f4b5d0d75";
+  const wall = new Bytes().hex(CURTAIN_WALL).u8(2).u8(0).u8(0).u32(1).zeros(4).u32(7).zeros(4).u32(0);
+  wall.u8(7).u8(0).u16(1).u16(1).u16(6).u16(4).u16(3).u8(0);
+  const at = wall.length;
+  wall.u8(7).u16(53).u16(0).zeros(8).u8(1).u8(0).u32(0).u32(0x12b4).str("CW-007");
+  const E = wall.length;
+  wall.patchU32(35, E - 39);
+  const framed = internals.frameCurtain21(wall.data());
+  check(!!framed && framed.version === 21 && framed.at === at && framed.at === 52 && framed.end === E, "Archicad 21 curtain wall: framed by the length at 35 and the 04 00 03 00 00 end of its chain (data at 52)");
+  const h = internals.curtainHeader21(wall.data(), at);
+  check(h.layer === 53 && h.story === 0 && h.id === "CW-007" && h.end === E, "Archicad 21 curtain wall header: layer, story and the ID at 75");
+  // a frame: flags 04 00, three 01 00 tags, then the same end, its data at 54
+  const frame = new Bytes().hex(CW_FRAME).u8(2).u8(0).u8(0).u32(1).zeros(4).u32(7).zeros(4).u32(0);
+  frame.u8(4).u8(0).u16(1).u16(1).u16(1).u16(6).u16(4).u16(3).u8(0);
+  frame.zeros(40).f64(0.025).f64(0.025).f64(0.035).f64(0.065).f64(12.5).zeros(4).u32(1).zeros(6).f64(0).f64(0).f64(0).f64(0).f64(0).f64(0.05).u8(1);
+  frame.patchU32(35, frame.length - 39);
+  const fr = internals.frameCurtain21(frame.data());
+  check(!!fr && fr.at === 54 && fr.end === frame.length, "Archicad 21 frame: framed with its data at 54 (three 01 00 tags before the 06 00 end)");
+  // an object without the chain's end is not framed here
+  const bare = new Bytes().hex(CURTAIN_WALL).u8(2).u8(0).u8(0).u32(1).zeros(4).u32(7).zeros(4).u32(0).u8(7).u8(0).zeros(60);
+  bare.patchU32(35, bare.length - 39);
+  check(internals.frameCurtain21(bare.data()) === null, "Archicad 21 curtain wall framing: an object with no 04 00 03 00 00 end is not framed");
+}
+
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

@@ -504,6 +504,36 @@ function frame21(d: Uint8Array, end: number): Frame | null {
   return { at: 56, end, version: 21 };
 }
 
+/**
+ * The framing of an Archicad 21 curtain wall, one of its segments, frames or panels (2026-12-08, the
+ * four walls, 8 segments, 104 frames and 28 panels of a public Archicad 21 archive). Unlike a wall, these
+ * keep the first section's length at byte 35 (the section ends at 39 + that word), and bytes 41 to 44 are
+ * the chain's own 01 00 01 00, not a length. The base-class chain ends with 04 00 03 00 00 (a curtain
+ * wall's at 47, a segment's and a frame's at 49), and the class data starts right after it. All 144 such
+ * objects of that archive frame this way (4 walls, 8 segments, 104 frames, 28 panels).
+ */
+function frameCurtain21(d: Uint8Array): Frame | null {
+  if (d.length < 60) return null;
+  const end = 39 + u32(d, 35);
+  if (end > d.length || end < 60) return null;
+  for (let p = 40; p + 5 <= Math.min(end, 64); p++)
+    if (d[p] === 4 && d[p + 1] === 0 && d[p + 2] === 3 && d[p + 3] === 0 && d[p + 4] === 0) return { at: p + 5, end, version: 21 };
+  return null;
+}
+
+/**
+ * The element header of an Archicad 21 curtain wall (2026-12-08): its flags byte at `at` (52), the layer
+ * (u16 at +1, a VBAttr::Layer index: 53 in all four walls), the story (i16 at +3: 0, Ground Floor), 8 zero
+ * bytes, 01 00 and an i32 (0) at +13, the serial (u32 at +19), then the ID (01 00, u32 count, UTF-16) at +23.
+ * The walls' own fields follow the ID (not read yet).
+ */
+function curtainHeader21(d: Uint8Array, at: number): { layer: number; story: number; id: string; end: number } {
+  need(at + 23 + 6 <= d.length && u16(d, at + 13) === 1, "no Archicad 21 curtain wall header");
+  const s = utf16At(d, at + 23);
+  need(!!s && s.text.length > 0 && s.end <= d.length, "no Archicad 21 curtain wall ID");
+  return { layer: u16(d, at + 1), story: (u16(d, at + 3) << 16) >> 16, id: s!.text, end: s!.end };
+}
+
 interface Link {
   readonly tag: number;
   readonly type: string;
@@ -1676,4 +1706,4 @@ export function readConstruction(objects: ObjectsByClass): Construction {
 }
 
 /** For checks: the pieces below readConstruction. */
-export const internals = { frameOf, frame21, headerOf, polygonAt, readBody, readWall, readSlab, readRoof, readMesh, readMorph, readShell, readOpening, CLASS, LINK };
+export const internals = { frameOf, frame21, frameCurtain21, curtainHeader21, headerOf, polygonAt, readBody, readWall, readSlab, readRoof, readMesh, readMorph, readShell, readOpening, CLASS, LINK };

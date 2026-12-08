@@ -240,6 +240,73 @@ const CW_SEGMENT = g();
   );
 }
 
+// ---- a curtain wall as Archicad 21 writes it (no class GUID repeated; the first section's length at byte 35; the
+// chain ends 06 00 04 00 03 00 00; the wall's header at 52, its ID at 75; a segment's reference line at 90 and 114;
+// a frame's tail as in 25: section, a f64, the kind word, the box, 01; a panel lists its frames as 06 00 + GUID) ----
+
+/** An Archicad 21 curtain wall object: the class GUID, the object header, the flags at 39 and k tags 01 00 (a wall 2; a segment, frame and panel 3), 06 00 04 00 03 00 00, the body, then the links. */
+function object21(cls: string, flags: number, k: number, body: (o: Out) => void, links: L[]): Uint8Array {
+  const o = new Out().guid(cls).u8(2, 0, 0).u32(1).zeros(4).u32(7).zeros(4).u32(0);
+  o.u8(flags, 0);
+  for (let i = 0; i < k; i++) o.u8(1, 0);
+  o.u8(6, 0, 4, 0, 3, 0, 0);
+  body(o);
+  const first = o.length;
+  o.at(35, (w) => w.u32(first - 39));
+  const l = new Out().u16(1);
+  for (const [tag, type, targets] of links) {
+    l.u8(tag).guid(type);
+    if (tag === 1 || tag === 2) l.u32(targets.length);
+    for (const t of targets) l.guid(t);
+  }
+  l.u8(0);
+  o.u32(l.length).u8(...l.bytes);
+  return new Uint8Array(o.bytes);
+}
+
+const CW21 = g();
+const SEG21 = g();
+const FRAMES21 = [g(), g(), g(), g()];
+const PANEL21 = g();
+{
+  // the wall: layer 53, story 0, the ID "CW-007" (01 00, u32 count, UTF-16 at 75)
+  add(
+    CLASS.curtainWall,
+    CW21,
+    object21(CLASS.curtainWall, 7, 2, (o) => o.u8(7).u16(53).u16(0).zeros(8).u8(1, 0).u32(0).u32(0x12b4).str("CW-007"), [
+      [0x12, LINK.floor, [FLOOR]],
+      [0x01, LINK.cwSegments, [SEG21]],
+      [0x01, LINK.cwFrames, FRAMES21],
+      [0x01, LINK.cwPanels, [PANEL21]],
+    ]),
+  );
+  // the reference line (6, 9) to (21, 9): x and y at 90 and 98, the end at 114 and 122, no z
+  add(
+    CLASS.cwSegment,
+    SEG21,
+    object21(CLASS.cwSegment, 3, 3, (o) => {
+      while (o.length < 130) o.u8(0);
+      o.at(90, (w) => w.f64(6, 9)).at(114, (w) => w.f64(21, 9));
+    }, []),
+  );
+  // a sill, a head and two mullions: the box of each is its body (the sill's y from 8.935 to 9.035 about the line y = 9)
+  const tails: number[][] = [
+    [6, 8.935, 7.5, 9.035, 0, 0.05],
+    [6, 8.935, 7.5, 9.035, 3, 3.05],
+    [5.95, 8.935, 6, 9.035, 0, 3],
+    [7.475, 8.935, 7.525, 9.035, 0, 3],
+  ];
+  tails.forEach((b, i) =>
+    add(
+      CLASS.cwFrame,
+      FRAMES21[i],
+      object21(CLASS.cwFrame, 4, 3, (o) => o.f64(0.025, 0.025, 0.035, 0.065, 12.5).zeros(4).u32(1).zeros(6).f64(...b).u8(1), []),
+    ),
+  );
+  // the panel's frames and segment, as 06 00 + GUID
+  add(CLASS.cwPanel, PANEL21, object21(CLASS.cwPanel, 4, 3, (o) => { for (const x of [...FRAMES21, SEG21]) o.u16(6).guid(x); }, []));
+}
+
 // ---- a stair: three step lines, a placement -------------------------------------------------------------
 
 const STAIR = g();
@@ -484,6 +551,31 @@ add(CLASS.column, COLUMN21, column21("CRE - 009", 13.5, 9.12));
   check(
     w?.panels.length === 1 && w.panels[0].frames.length === 4 && w.panels[0].segments[0] === CW_SEGMENT && poly.length === 4 && has(0, 0) && has(2, 0) && has(2, 3) && has(0, 3),
     "curtain wall panel: its frames and segment, and its outline from the frames' axes (a body box moved onto the frame plane)",
+  );
+  // the Archicad 21 wall built above
+  const w21 = r.curtainWalls.find((x) => x.guid === CW21);
+  check(
+    !!w21 && w21.id === "CW-007" && w21.story === 0 && w21.layer === 53 && w21.floor === FLOOR,
+    "Archicad 21 curtain wall: ID after its header at 52, layer 53, story 0 and the EDB::Floor link",
+  );
+  const seg21 = w21?.segments[0];
+  check(
+    w21?.segments.length === 1 && !!seg21 && near(seg21.begin.x, 6) && near(seg21.begin.y, 9) && near(seg21.end.x, 21) && near(seg21.end.y, 9) && seg21.begin.z === 0,
+    "Archicad 21 curtain wall segment: the reference line at bytes 90 to 122, (6, 9) to (21, 9), no z stored",
+  );
+  check(
+    w21?.frames.length === 4 && w21.frames.every((f) => f.boundsOfBody && !!f.section && near(f.section.width, 0.05)),
+    "Archicad 21 frames: four bodies from their tails, each with a 0.05 m section",
+  );
+  const sill21 = w21?.frames.find((f) => near(f.bounds.min.z, 0) && near(f.bounds.max.z, 0.05));
+  check(
+    !!sill21 && !!sill21.section && near(sill21.axis.begin.y, 9, 1e-6) && near(sill21.section.depthFrom, -0.065, 1e-6) && near(sill21.section.depthTo, 0.035, 1e-6),
+    "Archicad 21 frame: its axis on the reference line y = 9, its body from 0.065 m before it to 0.035 m after (the box's faces)",
+  );
+  const panel21 = w21?.panels[0];
+  check(
+    !!panel21 && panel21.frames.length === 4 && panel21.segments[0] === SEG21 && !!panel21.polygon && panel21.polygon.length === 4 && panel21.polygon.every((p) => near(p.y, 9, 1e-6)),
+    "Archicad 21 panel: its four frames and segment, and an outline of four corners on the reference line",
   );
   const s = r.stairs[0];
   check(
