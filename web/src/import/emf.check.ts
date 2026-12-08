@@ -586,6 +586,85 @@ const plusComment = (records: number[]): number[] => rec(70, [...le32(4 + record
   check(rings.length === 5 && centreOut && tipIn, `a SelectClipPath of a self-crossing pentagram clips a fill to its five tips, the centre open (${rings.length} pieces, centre out ${centreOut}, tip in ${tipIn})`);
 }
 
+/** PLGBLT: the DIB's source rectangle drawn into the parallelogram of three logical points (upper left, upper right, lower left). Its fields follow EMRPLGBLT: the points at 24, the source at 48, an identity transform at 64, the DIB's offsets and sizes at 96 to 108, its head at 140. */
+function plgBlt(points: [number, number][], src: [number, number, number, number], d: { head: number[]; bits: number[] }): number[] {
+  return rec(79, [
+    ...zeros(16),
+    ...points.flatMap(([x, y]) => [...le32(x), ...le32(y)]),
+    ...src.flatMap((v) => le32(v)),
+    ...f32(1),
+    ...f32(0),
+    ...f32(0),
+    ...f32(1),
+    ...f32(0),
+    ...f32(0),
+    ...le32(0),
+    ...le32(0),
+    ...le32(140),
+    ...le32(d.head.length),
+    ...le32(140 + d.head.length),
+    ...le32(d.bits.length),
+    ...zeros(28),
+    ...d.head,
+    ...d.bits,
+  ]);
+}
+
+{
+  // a PLGBLT into a turned parallelogram is drawn at its angle, not counted: a 40 by 40 DIB of four quadrants (red, green
+  // over blue, white) fills the parallelogram with its top left at the upper left point a, top right at b, bottom left at c
+  const quad = dib(40, 40, 24, (x, y) => (y < 20 ? (x < 20 ? [255, 0, 0] : [0, 255, 0]) : x < 20 ? [0, 0, 255] : [255, 255, 255]));
+  const a: [number, number] = [100, 100];
+  const b: [number, number] = [300, 100];
+  const c: [number, number] = [160, 300];
+  // a logical unit is 0.72 point and the page's top is 720 points (the frame is 254 mm, 1000 pixels)
+  const page = readEmf(emf([plgBlt([a, b, c], [0, 0, 40, 40], quad)]));
+  const p = page.pictures[0];
+  check(page.pictures.length === 1 && !page.skipped["rotated pictures"], `a turned PLGBLT is drawn, not counted (${page.pictures.length} pictures, skipped ${JSON.stringify(page.skipped)})`);
+  // the parallelogram's fourth corner is b + c - a, at (360, 300): the box is 72 to 259.2 across and 504 to 648 up the page
+  check(!!p && near(p.x0, 72) && near(p.x1, 259.2) && near(p.y0, 504) && near(p.y1, 648), `it fills the axis box of the parallelogram (got ${p ? [p.x0, p.y0, p.x1, p.y1].map((v) => v.toFixed(2)).join(" ") : "none"})`);
+  const img = p ? decodePng(p.bytes) : null;
+  // the redrawn pixel at a logical point: its place in the box as a fraction across and down, read off the picture's grid
+  const sample = (lx: number, ly: number): number[] => {
+    if (!p || !img) return [];
+    const fx = (lx * 0.72 - p.x0) / (p.x1 - p.x0);
+    const fy = (p.y1 - (720 - ly * 0.72)) / (p.y1 - p.y0);
+    const x = Math.min(img.width - 1, Math.max(0, Math.floor(fx * img.width)));
+    const y = Math.min(img.height - 1, Math.max(0, Math.floor(fy * img.height)));
+    return Array.from(img.rgba.subarray(4 * (y * img.width + x), 4 * (y * img.width + x) + 4));
+  };
+  // a point s of the way along a to b and t of the way down to c: a + s (b - a) + t (c - a)
+  const inside = (s: number, t: number): number[] => sample(a[0] + s * (b[0] - a[0]) + t * (c[0] - a[0]), a[1] + s * (b[1] - a[1]) + t * (c[1] - a[1]));
+  const near8 = (q: number[], rgb: number[]): boolean => q.length === 4 && q[3] === 255 && q.slice(0, 3).every((v, i) => Math.abs(v - rgb[i]) <= 8);
+  check(near8(inside(0.25, 0.25), [255, 0, 0]) && near8(inside(0.75, 0.25), [0, 255, 0]) && near8(inside(0.25, 0.75), [0, 0, 255]) && near8(inside(0.75, 0.75), [255, 255, 255]), `the quadrants land where the parallelogram puts them: red top left, green top right, blue bottom left, white bottom right (${inside(0.25, 0.25).join(",")} ${inside(0.75, 0.25).join(",")} ${inside(0.25, 0.75).join(",")} ${inside(0.75, 0.75).join(",")})`);
+  // the box's corners at (100, 300) and (360, 100) lie outside the parallelogram, so their pixels are see-through
+  check(sample(100, 300)[3] === 0 && sample(360, 100)[3] === 0, `the box corners outside the parallelogram are see-through (alpha ${sample(100, 300)[3]}, ${sample(360, 100)[3]})`);
+  // a clip cuts the drawn box to its own, as a picture square to the axes is
+  const clipped = readEmf(emf([clipRect(0, 0, 200, 1000), plgBlt([a, b, c], [0, 0, 40, 40], quad)]));
+  const q = clipped.pictures[0];
+  check(!!q && near(q.x0, 72) && near(q.x1, 144) && near(q.y0, 504) && near(q.y1, 648), `a clip cuts the turned picture's box (got ${q ? [q.x0, q.x1].map((v) => v.toFixed(2)).join(" ") : "none"})`);
+  // an axis-aligned PLGBLT is still a box picture: its box is 72 to 216 across, 504 to 648 up
+  const boxed = readEmf(emf([plgBlt([[100, 100], [300, 100], [100, 300]], [0, 0, 40, 40], quad)]));
+  const r = boxed.pictures[0];
+  check(boxed.pictures.length === 1 && !!r && near(r.x0, 72) && near(r.x1, 216) && near(r.y0, 504) && near(r.y1, 648), `an axis-aligned PLGBLT is drawn as its box (got ${r ? [r.x0, r.y0, r.x1, r.y1].map((v) => v.toFixed(2)).join(" ") : "none"})`);
+  // a STRETCHDIBITS under a world transform that turns a quarter (SETWORLDTRANSFORM: x' = -y + 400, y' = x + 100) is
+  // redrawn at its angle, not counted: its box (0, 0) to (200, 200) has its top left at device (400, 100), its first row
+  // running down to (400, 300) and its first column left to (200, 100), so the page box is 144 to 288 across, 504 to 648 up
+  const turnedWorld = readEmf(emf([rec(35, [...f32(0), ...f32(1), ...f32(-1), ...f32(0), ...f32(400), ...f32(100)]), stretchDibits([0, 0, 200, 200], [0, 0, 40, 40], quad)]));
+  const tw = turnedWorld.pictures[0];
+  check(turnedWorld.pictures.length === 1 && !turnedWorld.skipped["rotated pictures"] && !!tw && near(tw.x0, 144) && near(tw.x1, 288) && near(tw.y0, 504) && near(tw.y1, 648), `a bitmap under a turned world transform is drawn on its turned box (got ${tw ? [tw.x0, tw.y0, tw.x1, tw.y1].map((v) => v.toFixed(2)).join(" ") : "none"}, skipped ${JSON.stringify(turnedWorld.skipped)})`);
+  const twImg = tw ? decodePng(tw.bytes) : null;
+  // the redrawn pixel at a device point, and a point s of the way along the first row and t down the first column
+  const atDevice = (dx: number, dy: number): number[] => {
+    if (!tw || !twImg) return [];
+    const x = Math.min(twImg.width - 1, Math.max(0, Math.floor(((dx * 0.72 - tw.x0) / (tw.x1 - tw.x0)) * twImg.width)));
+    const y = Math.min(twImg.height - 1, Math.max(0, Math.floor(((tw.y1 - (720 - dy * 0.72)) / (tw.y1 - tw.y0)) * twImg.height)));
+    return Array.from(twImg.rgba.subarray(4 * (y * twImg.width + x), 4 * (y * twImg.width + x) + 4));
+  };
+  const inTurned = (s: number, t: number): number[] => atDevice(400 - t * 200, 100 + s * 200);
+  check(near8(inTurned(0.25, 0.25), [255, 0, 0]) && near8(inTurned(0.75, 0.25), [0, 255, 0]) && near8(inTurned(0.25, 0.75), [0, 0, 255]) && near8(inTurned(0.75, 0.75), [255, 255, 255]), `its quadrants turn with the world: red top left, green top right, blue bottom left, white bottom right of the picture (${inTurned(0.25, 0.25).join(",")} ${inTurned(0.75, 0.25).join(",")} ${inTurned(0.25, 0.75).join(",")} ${inTurned(0.75, 0.75).join(",")})`);
+}
+
 // ---- public files (EMF_SAMPLES) ---------------------------------------------------------------
 
 const samples = process.env.EMF_SAMPLES;

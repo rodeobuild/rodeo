@@ -10,7 +10,8 @@
 // joins and mitre limits are read onto each path and noted when they aren't the defaults, since
 // Rodeo's lines have no field for them. A gradient (axial or radial shading with type 2 functions)
 // comes in as its middle colour. Annotations are drawn from their normal appearances. Turned
-// pictures, other formats and other shadings are left out (and counted).
+// pictures keep their corners and clip outline (the app redraws them at their angle), and other
+// formats and other shadings are left out (and counted).
 //
 // Objects are found by scanning the file for "n g obj" and inside object streams, so a damaged
 // cross-reference table doesn't matter; the last definition of an object wins, as an incremental
@@ -31,6 +32,7 @@ import { jbig2Detail } from "./pdfJbig2.ts";
 import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } from "./pdfCrypt.ts";
 import { axialStrip, bandCount, boxOfPoints, boxesMeet, clipToConvex, discPolygon, FIT_SAMPLES, fitStops, mapPoints, STRIP_REACH, totalVariation } from "./pdfShading.ts";
 import { meshPatches, meshTriangles, readMeshPatches, readMeshTriangles, type MeshLayout, type MeshPiece, type RgbOf } from "./pdfMesh.ts";
+import { pictureShow } from "./pictureFit.ts";
 
 /** 0 to 1 each */
 export interface PdfColor {
@@ -148,6 +150,15 @@ export interface PdfPicture {
    * the whole picture shows; a PNG is cut here and never has this.
    */
   cut?: PictureCut;
+  /**
+   * A turned picture (its matrix's b or c not zero): its four corners on the page, in the order pictureFit.ts takes
+   * them: the picture's bottom left, bottom right, top right and top left (corner 0 is the unit square's (0, 0) under
+   * the matrix). `box` is then the axis box of the corners, and the app redraws the picture at its angle (pdfPage.ts).
+   * Absent for a picture square to the axes.
+   */
+  corners?: Pt[];
+  /** a turned picture's clip outline on the page, when one clip is in force and it gives one outline (a rectangle, or the one path that isn't) */
+  clipOutline?: Pt[];
 }
 
 /** The part of a picture a clip lets through: pixels from the top left of the picture, and the box they fill on the page. */
@@ -3390,19 +3401,20 @@ class Painter {
   }
 
   /**
-   * An Image XObject painted under `ctm`, kept as a picture when its edges run along the page's
-   * axes and it is in a format read here. A mirrored picture's pixels are turned to match, except a
-   * JPEG's, which can't be, so it is left out.
+   * An Image XObject painted under `ctm`, kept as a picture in a format read here. A picture whose
+   * edges run along the page's axes is placed by its box; a mirrored one's pixels are turned to match,
+   * except a JPEG's, which can't be, so it is left out. A turned one (matrix b or c not zero) keeps its
+   * four corners and its clip outline, and the app redraws it at its angle (pdfPage.ts).
    */
   private async picture(s: Stream, ctm: M6, res: Dict | null, clip: Clip, fill: PdfColor): Promise<void> {
     const r = this.r;
     const [a, b, c, d] = ctm;
-    if (Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6) {
-      this.skip("turned pictures");
-      return;
-    }
+    const turned = Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6;
+    // the picture's corners on the page: its bottom left (unit square (0, 0)), bottom right, top right and top left,
+    // in the order pictureFit.ts takes them (the picture's first row is the top, at unit y 1)
+    const pts: Pt[] = [apply(ctm, 0, 0), apply(ctm, 1, 0), apply(ctm, 1, 1), apply(ctm, 0, 1)];
     // a picture with no width or height on the page has nothing to show
-    if (Math.abs(a) < 1e-9 || Math.abs(d) < 1e-9) return;
+    if (turned ? Math.abs(a * d - b * c) < 1e-9 : Math.abs(a) < 1e-9 || Math.abs(d) < 1e-9) return;
     const width = num(r.get(s.dict.get("Width")));
     const height = num(r.get(s.dict.get("Height")));
     if (!(width >= 1 && height >= 1)) {
@@ -3414,8 +3426,9 @@ class Painter {
       return;
     }
     const jpeg = isJpeg(r.filtersOf(s).at(-1));
-    const flipX = a < 0;
-    const flipY = d < 0;
+    // a turned picture's corners already carry its orientation, so its rows and columns are not turned here
+    const flipX = !turned && a < 0;
+    const flipY = !turned && d < 0;
     // a stencil mask (/ImageMask true) is one bit a sample with no colour space: its painted samples take the fill colour
     const stencil = r.get(s.dict.get("ImageMask")) === true;
     // a JPEG 2000 picture is decoded here (pdfJpx.ts) into 8-bit samples, whatever its own depth; its codestream
@@ -3467,13 +3480,33 @@ class Painter {
     }
     // a stencil's Decode [1 0] paints the samples that are 1; the default paints the 0 samples
     const paintBit = stencil && Array.isArray(dec) && num(r.get(dec[0])) === 1 ? 1 : 0;
-    // the box it fills: the unit square's corners (0, 0) and (1, 1) on the page
+    // the box it fills: the unit square's corners (0, 0) and (1, 1) on the page; a turned picture's is the axis box of its corners
     const p = apply(ctm, 0, 0);
     const q = apply(ctm, 1, 1);
-    let box: BBox = { x0: Math.min(p.x, q.x), y0: Math.min(p.y, q.y), x1: Math.max(p.x, q.x), y1: Math.max(p.y, q.y) };
+    let box: BBox = turned
+      ? { x0: Math.min(...pts.map((v) => v.x)), y0: Math.min(...pts.map((v) => v.y)), x1: Math.max(...pts.map((v) => v.x)), y1: Math.max(...pts.map((v) => v.y)) }
+      : { x0: Math.min(p.x, q.x), y0: Math.min(p.y, q.y), x1: Math.max(p.x, q.x), y1: Math.max(p.y, q.y) };
+    // a turned picture keeps its whole box and is cut by its clip outline at its angle (in the app); one the clip
+    // leaves nothing of is not read, as a picture square to the axes is
+    let turnedClip: Pt[] | null = null;
+    if (turned) {
+      const rings = clipRings(clip);
+      if (rings !== null && rings.length === 0) return;
+      // a clip that is two outlines (two non-rectangular clips in a row) has no single outline here: the picture is left out
+      // rather than drawn whole past the clip
+      if (rings === null && clip.shaped) {
+        this.skip("pictures clipped by more than one outline");
+        return;
+      }
+      // one outline is the clip; several are not applied, as a shape clip is not
+      turnedClip = rings !== null && rings.length === 1 ? rings[0] : null;
+      if (pictureShow(pts, turnedClip) === "clipped away") return;
+    }
     // the part of the box a clip lets through; a picture the clip hides is not read
-    const vis = clip.rect ? boxMeet(box, clip.rect) : box;
+    const vis = turned ? box : clip.rect ? boxMeet(box, clip.rect) : box;
     if (boxEmpty(vis)) return;
+    // a turned picture's corners and clip outline, which the app redraws at its angle
+    const turnedPart = turned ? { corners: pts, ...(turnedClip ? { clipOutline: turnedClip } : {}) } : {};
     const partly = vis.x0 > box.x0 + 1e-6 || vis.y0 > box.y0 + 1e-6 || vis.x1 < box.x1 - 1e-6 || vis.y1 < box.y1 - 1e-6;
     // the pixels the clip keeps; a JPEG is cut by the app (the reader can't decode it), a PNG here
     const cut = partly ? pictureCut(box, vis, width, height) : null;
@@ -3522,7 +3555,7 @@ class Painter {
         this.skip("unreadable streams");
         return;
       }
-      this.pictures.push({ ...box, mime: "image/jpeg", bytes: data, width, height, alpha: alpha ?? undefined, over: this.paths.length, layer: this.layerNow(), ...(cut ? { cut } : {}) });
+      this.pictures.push({ ...box, mime: "image/jpeg", bytes: data, width, height, alpha: alpha ?? undefined, over: this.paths.length, layer: this.layerNow(), ...(cut ? { cut } : {}), ...turnedPart });
       return;
     }
     if (stencil) {
@@ -3556,7 +3589,7 @@ class Painter {
         for (let y = 0; y < outH; y++) pixels.set(px.subarray(((cut.y + y) * width + cut.x) * 4, ((cut.y + y) * width + cut.x + outW) * 4), y * outW * 4);
         box = cut.box;
       }
-      this.pictures.push({ ...box, mime: "image/png", bytes: await pngOf(pixels, outW, outH, true), width: outW, height: outH, over: this.paths.length, layer: this.layerNow() });
+      this.pictures.push({ ...box, mime: "image/png", bytes: await pngOf(pixels, outW, outH, true), width: outW, height: outH, over: this.paths.length, layer: this.layerNow(), ...turnedPart });
       return;
     }
     // only a stencil has no colour space, and it is drawn above
@@ -3711,7 +3744,7 @@ class Painter {
       for (let y = 0; y < outH; y++) pixels.set(px.subarray(((cut.y + y) * width + cut.x) * 4, ((cut.y + y) * width + cut.x + outW) * 4), y * outW * 4);
       box = cut.box;
     }
-    this.pictures.push({ ...box, mime: "image/png", bytes: await pngOf(pixels, outW, outH, alpha !== null || colourKey !== null), width: outW, height: outH, over: this.paths.length, layer: this.layerNow() });
+    this.pictures.push({ ...box, mime: "image/png", bytes: await pngOf(pixels, outW, outH, alpha !== null || colourKey !== null), width: outW, height: outH, over: this.paths.length, layer: this.layerNow(), ...turnedPart });
   }
 
   /** A stencil mask stream's paint as an alpha plane (255 where it paints), for a picture it masks; null when it can't be read. */

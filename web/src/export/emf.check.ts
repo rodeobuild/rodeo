@@ -51,12 +51,23 @@ function page(content: string): DrawnPage {
   const at = (x: number, y: number): string => (px ? Array.from(px.rgba.subarray(4 * (y * px.width + x), 4 * (y * px.width + x) + 3)).join(",") : "");
   check(!!px && at(0, 0) === "255,0,0" && at(1, 0) === "0,255,0" && at(0, 1) === "0,0,255", `its top row is red, green and its bottom row starts blue (got ${at(0, 0)} ${at(1, 0)} ${at(0, 1)})`);
   check(!!px && at(1, 1) === "255,255,255", `its see-through pixel is on white (got ${at(1, 1)})`);
-  // a picture the matrix turns a quarter is written as a PLGBLT (not left out); the reader does not turn pictures, so
-  // it counts the turned one and draws nothing
+  // a picture the matrix turns a quarter is written as a PLGBLT (not left out), and read back redrawn at its angle on the
+  // 100 by 50 box its corners make: the picture's top left (red) lands at the page's bottom left, its top right (green) at
+  // the top left, its bottom left (blue) at the bottom right, and its see-through pixel (white) at the top right
   const turned = pageEmf({ ...drawn, content: "q 0 50 -100 0 110 20 cm /Im1 Do Q" }, "turned");
   check(turned.imagesLeftOut === 0, `a turned picture is written, not left out (left out ${turned.imagesLeftOut})`);
   const back = readEmf(turned.bytes);
-  check(back.pictures.length === 0 && back.skipped["rotated pictures"] === 1, `the reader counts the turned picture and draws none (${back.pictures.length} pictures, skipped ${JSON.stringify(back.skipped)})`);
+  const tp = back.pictures[0];
+  check(back.pictures.length === 1 && !back.skipped["rotated pictures"], `the reader draws the turned picture (${back.pictures.length} pictures, skipped ${JSON.stringify(back.skipped)})`);
+  check(!!tp && near(Math.abs(tp.x1 - tp.x0), 100, 0.5) && near(Math.abs(tp.y1 - tp.y0), 50, 0.5) && near(Math.min(tp.x0, tp.x1), 10, 0.5), `it fills the 100 by 50 box from 10 points (got ${tp && [tp.x0, tp.y0, tp.x1, tp.y1].map((n) => n.toFixed(2)).join(" ")})`);
+  const tpx = tp ? decodePng(tp.bytes) : null;
+  const corner = (fx: number, fy: number): string => {
+    if (!tpx) return "";
+    const o = 4 * (Math.min(tpx.height - 1, Math.floor(fy * tpx.height)) * tpx.width + Math.min(tpx.width - 1, Math.floor(fx * tpx.width)));
+    return Array.from(tpx.rgba.subarray(o, o + 3)).join(",");
+  };
+  const seen = [corner(0.05, 0.05), corner(0.95, 0.05), corner(0.05, 0.95), corner(0.95, 0.95)];
+  check(seen.join(" ") === "0,255,0 255,255,255 255,0,0 0,0,255", `its corners are green, white, red and blue from the top left (got ${seen.join(" ")})`);
   // the record is laid out as Windows' EMRPLGBLT: 140 bytes of fields (with the source's transform at 64, an identity),
   // the usage at 92, the DIB's header at 140 and its bits after the 40-byte header
   const b = turned.bytes;
@@ -71,10 +82,12 @@ function page(content: string): DrawnPage {
 }
 
 {
-  // a picture the matrix turns by a shear is also written; an axis-aligned one through a PLGBLT would be drawn
+  // a picture the matrix turns by a shear is also written, and read back on the axis box of its slanted corners
   const drawn: DrawnPage = { ...page("q 100 0 0 50 10 20 cm /Im1 Do Q"), images: 1, pictures: new Map([["Im1", Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP4z8DwHwwZGP6DCAYAP9IF+9wCo9QAAAAASUVORK5CYII=", "base64"))]]) };
   const sheared = pageEmf({ ...drawn, content: "q 100 0 20 50 10 20 cm /Im1 Do Q" }, "sheared");
-  check(sheared.imagesLeftOut === 0 && readEmf(sheared.bytes).skipped["rotated pictures"] === 1, "a sheared picture is written as a PLGBLT and counted as turned on read");
+  const sp = readEmf(sheared.bytes);
+  const spic = sp.pictures[0];
+  check(sheared.imagesLeftOut === 0 && sp.pictures.length === 1 && !sp.skipped["rotated pictures"] && !!spic && near(Math.abs(spic.x1 - spic.x0), 120, 0.5) && near(Math.abs(spic.y1 - spic.y0), 50, 0.5), `a sheared picture is written as a PLGBLT and read back on its 120 by 50 box (got ${spic ? [spic.x0, spic.y0, spic.x1, spic.y1].map((n) => n.toFixed(2)).join(" ") : "none"}, skipped ${JSON.stringify(sp.skipped)})`);
 }
 
 {

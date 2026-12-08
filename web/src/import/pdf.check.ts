@@ -6,7 +6,8 @@
 // untouched at its dictionary's size, and its soft mask comes back as an alpha plane; a rectangular
 // clip that crosses a JPEG keeps it whole and names the pixels the clip keeps (the app cuts it). A mirrored
 // raw picture has its rows and columns turned to match; a mirrored JPEG is left out. A turned
-// picture, CMYK and JPEG 2000 are counted and not read, and so is a picture of more than
+// picture keeps its corners and clip outline (its pixels are redrawn at the angle by pdfPage.ts, checked below);
+// CMYK and JPEG 2000 are counted and not read, and so is a picture of more than
 // 268 million pixels. An inline picture (BI ... ID ... EI) is read like a picture XObject. A picture in a Form XObject takes the form's matrix, indexed, gray and
 // 1-bit samples come out as RGB, and paths still come through beside the pictures.
 
@@ -20,6 +21,8 @@ import { parseFontProgram } from "./pdfFont.ts";
 import { bytesOf, embeddedCMap, japan1Unicode, parseCMap, rawOf, setCMapSource } from "./pdfCMap.ts";
 import { iccCmykColor, iccColor as parseIcc } from "./pdfIcc.ts";
 import { pendingGradient } from "./pdfGradient.ts";
+import { pageShapes } from "./pdfPage.ts";
+import { decodePicture } from "./pictureRaster.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -243,9 +246,73 @@ function formPdf(needAppearances: boolean, withAppearance: boolean): Uint8Array 
 }
 
 {
-  // b and c are not zero: the picture is turned
-  const page = await firstPage(onePage("q 0 50 -100 0 150 10 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image(`/Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceRGB ${FLATE}`, deflateSync(RGB))]));
-  check(page.pictures.length === 0 && page.skipped["turned pictures"] === 1, "a turned picture is left out and counted as turned");
+  // a turned picture keeps its corners, where its matrix puts them: the image's bottom left, bottom right, top right and
+  // top left (pictureFit.ts's order), and its box is their axis box; it is not cut here, and nothing is left out
+  const RED40 = Uint8Array.from({ length: 40 * 40 * 3 }, (_, i) => (i % 3 === 0 ? 255 : 0));
+  const red = image(`/Width 40 /Height 40 /BitsPerComponent 8 /ColorSpace /DeviceRGB ${FLATE}`, deflateSync(RED40));
+  const at = (m: number[], x: number, y: number): { x: number; y: number } => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
+  const c30 = Math.cos(Math.PI / 6);
+  const s30 = Math.sin(Math.PI / 6);
+  const m30 = [60 * c30, 60 * s30, -60 * s30, 60 * c30, 100, 100];
+  const mSkew = [60, 20, -10, 50, 200, 100];
+  const m90 = [0, 50, -100, 0, 150, 10];
+  const turn = (m: number[], clip = ""): Promise<PdfPage> => firstPage(onePage(`${clip}q ${m.join(" ")} cm /Im1 Do Q`, "/XObject << /Im1 5 0 R >>", [red]));
+  for (const [name, m] of [["30 degrees", m30], ["skewed", mSkew], ["90 degrees", m90]] as const) {
+    const page = await turn(m);
+    const p = page.pictures[0];
+    const want = [at(m, 0, 0), at(m, 1, 0), at(m, 1, 1), at(m, 0, 1)];
+    const got = p?.corners ?? [];
+    check(page.pictures.length === 1 && !page.skipped["turned pictures"] && got.length === 4 && got.every((q, i) => near(q.x, want[i].x) && near(q.y, want[i].y)), `a picture turned ${name} comes in with its corners where its matrix puts them (got ${JSON.stringify(got)})`);
+    const x0 = Math.min(...want.map((q) => q.x));
+    const x1 = Math.max(...want.map((q) => q.x));
+    const y0 = Math.min(...want.map((q) => q.y));
+    const y1 = Math.max(...want.map((q) => q.y));
+    check(boxIs(p, x0, y0, x1, y1), `a turned ${name} picture's box is the axis box of its corners (got ${boxOf(p)})`);
+  }
+  // the redraw (pageShapes, as the app and the converter place it): a PNG on that box, opaque inside the picture and
+  // see-through at the box's corners when the picture is turned off them
+  const redrawn = async (m: number[], clip = ""): Promise<{ shape: { x0: number; y0: number; x1: number; y1: number }; px: { width: number; height: number; rgba: Uint8Array } } | null> => {
+    const placed = (await pageShapes(await turn(m, clip), { world: (q) => q, k: 1, lines: true, text: false, pictures: true, fillRings: () => [] })).shapes[0];
+    if (placed?.kind !== "image") return null;
+    const decoded = decodePicture(placed.bytes);
+    return typeof decoded === "string" ? null : { shape: placed, px: decoded };
+  };
+  // the alpha, then the red, of the redrawn pixel at (fx, fy) of its box, fractions across from the left and down from the top
+  const pixelAt = (px: { width: number; height: number; rgba: Uint8Array }, fx: number, fy: number): number[] => {
+    const x = Math.min(px.width - 1, Math.floor(fx * px.width));
+    const y = Math.min(px.height - 1, Math.floor(fy * px.height));
+    const o = 4 * (y * px.width + x);
+    return [px.rgba[o], px.rgba[o + 1], px.rgba[o + 2], px.rgba[o + 3]];
+  };
+  const t30 = await redrawn(m30);
+  check(!!t30 && near(t30.shape.x0, 100 - 60 * s30) && near(t30.shape.y0, 100) && near(t30.shape.x1, 100 + 60 * c30) && near(t30.shape.y1, 100 + 60 * s30 + 60 * c30), `the 30 degree redraw is placed on the corners' axis box (got ${t30 ? JSON.stringify([t30.shape.x0, t30.shape.y0, t30.shape.x1, t30.shape.y1]) : "none"})`);
+  if (t30) {
+    const mid = pixelAt(t30.px, 0.5, 0.5);
+    check(mid[3] === 255 && mid[0] > 240 && mid[1] < 16, `the 30 degree redraw's centre pixel is the picture's colour (${mid.join(",")})`);
+    const outside = [[0.01, 0.01], [0.99, 0.01], [0.01, 0.99], [0.99, 0.99]].map(([fx, fy]) => pixelAt(t30.px, fx, fy)[3]);
+    check(outside.every((alpha) => alpha === 0), `the 30 degree redraw's box corners lie outside the picture and are see-through (alpha ${outside.join(",")})`);
+  }
+  const t90 = await redrawn(m90);
+  if (t90) {
+    const corners = [[0.01, 0.01], [0.99, 0.01], [0.01, 0.99], [0.99, 0.99]].map(([fx, fy]) => pixelAt(t90.px, fx, fy)[3]);
+    check(corners.every((alpha) => alpha === 255), `a 90 degree picture fills its box, so its corners are opaque (alpha ${corners.join(",")})`);
+  }
+  // which way it faces: a 2 by 2 picture (top row red, green; bottom row blue, white) turned a quarter by m90 puts its
+  // bottom left (unit (0, 0), blue) at (150, 10), the box's bottom right; its bottom right (white) at the top right; its
+  // top right (green) at the top left; its top left (red) at the bottom left
+  const QUAD = Uint8Array.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]);
+  const quad = image(`/Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceRGB ${FLATE}`, deflateSync(QUAD));
+  const quadPage = await firstPage(onePage(`q ${m90.join(" ")} cm /Im1 Do Q`, "/XObject << /Im1 5 0 R >>", [quad]));
+  const quadPlaced = (await pageShapes(quadPage, { world: (q) => q, k: 1, lines: true, text: false, pictures: true, fillRings: () => [] })).shapes[0];
+  const quadPx = quadPlaced?.kind === "image" ? decodePicture(quadPlaced.bytes) : null;
+  const colourAt = (fx: number, fy: number): string => (quadPx && typeof quadPx !== "string" ? pixelAt(quadPx, fx, fy).slice(0, 3).join(",") : "");
+  const faces = [colourAt(0.1, 0.1), colourAt(0.9, 0.1), colourAt(0.1, 0.9), colourAt(0.9, 0.9)];
+  check(faces.join(" ") === "0,255,0 255,255,255 255,0,0 0,0,255", `a quarter-turned picture faces the way its matrix turns it: green, white, red and blue from the top left (got ${faces.join(" ")})`);
+  // a rectangular clip cuts the redraw's box; a clip the picture lies wholly outside leaves nothing, and is not counted
+  const cut = await redrawn(m30, "0 0 120 120 re W n ");
+  check(!!cut && near(cut.shape.x0, 100 - 60 * s30) && near(cut.shape.x1, 120) && near(cut.shape.y0, 100) && near(cut.shape.y1, 120),`a clip cuts the redrawn box to its overlap (got ${cut ? [cut.shape.x0, cut.shape.y0, cut.shape.x1, cut.shape.y1].join(" ") : "none"})`);
+  const gone = await turn(m30, "0 0 10 10 re W n ");
+  check(gone.pictures.length === 0 && !gone.skipped["turned pictures"], "a turned picture the clip leaves nothing of is not read");
 }
 
 {

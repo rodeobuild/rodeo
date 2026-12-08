@@ -8,7 +8,8 @@ import type { Attributes, NewShape, Pt, TextStyle } from "../core/index.ts";
 import { opacityPercent, type PdfColor, type PdfPage, type PdfPicture } from "./pdf.ts";
 import { pendingGradient, type PendingGradient } from "./pdfGradient.ts";
 import { clipShape, isConvexRing } from "./pageClip.ts";
-import { decodePicture } from "./pictureRaster.ts";
+import { decodePicture, drawPicture } from "./pictureRaster.ts";
+import { pictureShow } from "./pictureFit.ts";
 import { encodePng } from "./ifcTextures.ts";
 
 export const MIN_WEIGHT = 2;
@@ -79,6 +80,12 @@ export async function pictureShapes(pictures: readonly PdfPicture[], world: (p: 
   const out: { shape: NewShape; over: number; layer?: string; opacity?: number }[] = [];
   for (const p of pictures) {
     try {
+      if (p.corners) {
+        // a turned picture is redrawn at its angle; one the clip leaves nothing of is not placed
+        const turned = await turnedShape(p, world);
+        if (turned) out.push({ shape: turned.shape, over: p.over, layer: p.layer, ...(p.opacity !== undefined ? { opacity: p.opacity } : {}) });
+        continue;
+      }
       const picture = await pictureOf(p);
       // a JPEG a clip crosses fills only the box of the part that shows
       const box = p.cut?.box ?? p;
@@ -101,6 +108,26 @@ export async function pictureShapes(pictures: readonly PdfPicture[], world: (p: 
     }
   }
   return out;
+}
+
+/**
+ * A turned picture (its corners on the page, see PdfPicture) as an image shape: its pixels drawn at their angle on the
+ * axis box of its corners, cut to its clip outline, all mapped through `world`, by pictureRaster.ts's drawPicture (the
+ * way the app draws a turned DXF or SVG picture). Null when the clip leaves nothing of it. Throws when the picture can't
+ * be decoded or drawn, which pictureShapes counts as left out.
+ */
+async function turnedShape(p: PdfPicture, world: (q: Pt) => Pt): Promise<{ shape: NewShape } | null> {
+  const corners = (p.corners ?? []).map(world);
+  const clip = p.clipOutline ? p.clipOutline.map(world) : null;
+  const shown = pictureShow(corners, clip);
+  if (shown === "clipped away") return null;
+  const picture = await pictureOf(p);
+  const decoded = decodePicture(picture.bytes);
+  if (typeof decoded === "string") throw new Error(`picture ${decoded}`);
+  const drawn = drawPicture(decoded, corners, clip);
+  if (!drawn) throw new Error("picture has no area");
+  const shape: NewShape = { kind: "image", x0: shown.x0, y0: shown.y0, x1: shown.x1, y1: shown.y1, bytes: drawn.bytes, mime: "image/png", width: drawn.width, height: drawn.height };
+  return { shape };
 }
 
 /**

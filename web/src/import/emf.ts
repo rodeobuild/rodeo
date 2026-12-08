@@ -16,6 +16,8 @@ import type { PdfColor, PdfPage, PdfPath, PdfPicture, PdfSubpath, PdfText } from
 import { type Rgb, type SrcRect, maskAlpha, pngRgb, readDib } from "./emfBitmap.ts";
 import { PlusPlayer, plusOnlyFile } from "./emfPlus.ts";
 import { type ClipOp, type Region, clipFill, clipStroke, combine, moveRegion, pathRegion, rectRegion, rectsRegion, regionBox } from "./emfClip.ts";
+import { pictureShow } from "./pictureFit.ts";
+import { type DecodedPicture, drawPicture } from "./pictureRaster.ts";
 
 export const PT_PER_MM = 72 / 25.4;
 /** straight pieces a Bézier curve becomes */
@@ -1283,7 +1285,8 @@ export class Player {
    */
   placePicture(dest: SrcRect, px: Rgb, alpha?: Uint8Array): void {
     if (!this.axisAligned()) {
-      this.skip("rotated pictures");
+      // under a turned world transform the box is a parallelogram on the page: redrawn at its angle, as a PLGBLT's is
+      this.placeTurned({ x: dest.x, y: dest.y }, { x: dest.x + dest.w, y: dest.y }, { x: dest.x, y: dest.y + dest.h }, px, alpha);
       return;
     }
     // the first row and column of the picture start at the corner `a`
@@ -1338,6 +1341,78 @@ export class Player {
       ...(cut ? { alpha: { width: w, height: h, bytes: cut } } : {}),
     });
   }
+
+  /**
+   * PlgBlt into a turned parallelogram: the source rectangle `src` of the DIB, its top left, top right and bottom left
+   * mapped to the logical points `a`, `b` and `c` (the three points of the record), placed by placeTurned.
+   */
+  turnedBitmap(bytes: Uint8Array, a: Pt, b: Pt, c: Pt, src: SrcRect, dib: Dib | null, usage: number): void {
+    if (!dib) {
+      this.skip("pictures");
+      return;
+    }
+    const px = readDib(bytes, dib.bmi, dib.bmiSize, dib.bits, dib.bitsSize, src, usage);
+    if (typeof px === "string") {
+      this.skip(`bitmaps not read: ${px}`);
+      return;
+    }
+    this.placeTurned(a, b, c, px);
+  }
+
+  /**
+   * Pixels (`px`, top-down rows, with an optional alpha plane) whose first row runs from the logical point `a` to `b`
+   * and whose first column runs from `a` to `c`, on a parallelogram of the page: redrawn as a PNG on the axis box of its
+   * corners, cut to the clip's box, by pictureRaster.ts's drawPicture (the way the app redraws a turned DXF picture);
+   * what lies outside the parallelogram is see-through.
+   */
+  placeTurned(a: Pt, b: Pt, c: Pt, px: Rgb, alpha?: Uint8Array): void {
+    const pa = this.pt(a.x, a.y);
+    const pb = this.pt(b.x, b.y);
+    const pc = this.pt(c.x, c.y);
+    // the corners in the order pictureFit.ts takes them: the picture's bottom left (its lower left at c), bottom right
+    // (the fourth corner of the parallelogram), top right (b) and top left (a)
+    const corners: Pt[] = [pc, { x: pb.x + pc.x - pa.x, y: pb.y + pc.y - pa.y }, pb, pa];
+    let clip: Pt[] | null = null;
+    if (this.dc.clip) {
+      const cb = regionBox(this.dc.clip);
+      if (!cb) return;
+      if (!isRectangle(this.dc.clip)) this.note("A picture under a clip that isn't a rectangle is cut to the clip's box.");
+      clip = [
+        { x: cb.x0, y: cb.y0 },
+        { x: cb.x1, y: cb.y0 },
+        { x: cb.x1, y: cb.y1 },
+        { x: cb.x0, y: cb.y1 },
+      ];
+    }
+    const shown = pictureShow(corners, clip);
+    if (shown === "clipped away") return;
+    const decoded: DecodedPicture = { width: px.width, height: px.height, rgba: rgbaOf(px, alpha) };
+    const drawn = drawPicture(decoded, corners, clip);
+    if (!drawn) return;
+    this.pictures.push({
+      x0: shown.x0,
+      y0: shown.y0,
+      x1: shown.x1,
+      y1: shown.y1,
+      mime: "image/png",
+      bytes: drawn.bytes,
+      width: drawn.width,
+      height: drawn.height,
+      over: this.paths.length,
+    });
+  }
+}
+
+/** A DIB's pixels as RGBA (opaque, or see-through where `alpha` says), the input a redrawn picture is drawn from. */
+function rgbaOf(px: Rgb, alpha?: Uint8Array): Uint8Array {
+  const out = new Uint8Array(px.width * px.height * 4);
+  for (let i = 0; i < px.width * px.height; i++) {
+    out[4 * i] = px.rgb[3 * i];
+    out[4 * i + 1] = px.rgb[3 * i + 1];
+    out[4 * i + 2] = px.rgb[3 * i + 2];
+    out[4 * i + 3] = alpha ? alpha[i] : 255;
+  }
+  return out;
 }
 
 /** A pixel is dark (opaque in a mask): its channels' mean is under half. */
@@ -1752,7 +1827,7 @@ function readRecords(bytes: Uint8Array, plusOnly: boolean): EmfPage {
       }
       case PLGBLT:
         // a DIB mapped onto a parallelogram: its first three points are the top left, top right and bottom left of a box.
-        // A box is drawn as a bitmap; a turned parallelogram is counted, since a picture is not turned here. The layout
+        // A box is drawn as a bitmap; a turned parallelogram is redrawn at its angle (placeTurned). The layout
         // follows MS-EMF's PLGBLT (Windows' EMRPLGBLT): the destination at 24, the source rectangle at 48, its transform at
         // 64, the usage at 92, the DIB's offsets and sizes at 96 to 112, the mask's after (not read).
         if (size < 140) break;
@@ -1760,7 +1835,7 @@ function readRecords(bytes: Uint8Array, plusOnly: boolean): EmfPage {
           const left = i32(r + 24);
           const top = i32(r + 28);
           bitmap({ x: left, y: top, w: i32(r + 32) - left, h: i32(r + 44) - top }, { x: i32(r + 48), y: i32(r + 52), w: i32(r + 56), h: i32(r + 60) }, dibAt(r, u32(r + 96), u32(r + 100), u32(r + 104), u32(r + 108)), SRCCOPY, u32(r + 92));
-        } else p.skip("rotated pictures");
+        } else p.turnedBitmap(bytes, { x: i32(r + 24), y: i32(r + 28) }, { x: i32(r + 32), y: i32(r + 36) }, { x: i32(r + 40), y: i32(r + 44) }, { x: i32(r + 48), y: i32(r + 52), w: i32(r + 56), h: i32(r + 60) }, dibAt(r, u32(r + 96), u32(r + 100), u32(r + 104), u32(r + 108)), u32(r + 92));
         break;
       case ALPHABLEND:
         p.skip("pictures");
