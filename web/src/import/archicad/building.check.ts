@@ -497,6 +497,71 @@ check(near(Math.min(...zs), 3000) && near(Math.max(...zs), under + 200 / Math.co
   const plane = model.objects.find((o) => o.name === "PLANE")?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === 2)) ?? [];
   check(plane.length > 0 && model.notes.includes("roofs of no thickness are 1 mm thick") && !model.skipped["roofs with no outline"], "a roof of no thickness comes in a millimetre thick, and is said so");
 }
+// openings in the hosts with a body of their own: a flat roof's and a straight wall drawn as bodies are cut through
+// (their outline swept through the whole body); a sloped roof's, a slanted wall's and a beam's stay whole and are counted
+{
+  const flat = { ...base("fr", F0, 0, 1), thickness: 0.2, pivot: { begin: { x: 0, y: 0 }, end: { x: 10, y: 0 } }, side: 1, slope: 0, level: 3, outline: poly(square(0, 0, 10, 5)), structure: "basic", buildingMaterial: 0, composite: 0, surfaces: [surface, surface], edges: [], openings: [] } as Roof;
+  const sloped = { ...flat, guid: "sr", id: "SR", slope: 0.2, outline: poly(square(12, 0, 20, 5)) } as Roof;
+  const bodyWall = wall("bw", { structure: "profile" });
+  const slantedWall = wall("sw", { structure: "profile", profileType: 1, slantAlpha: 1.2, slantBeta: 1.2, footprint: null, begin: { x: 0, y: 4 }, end: { x: 5, y: 4 } });
+  const holes = [
+    // a 1 m hole in the wall's face, from 0.5 m to 1.5 m up its foot, x along it from its begin (2 m to 3 m)
+    opening("hole-bw", "bw", { origin: { x: 2.5, y: 0, z: 1 }, axisX: { x: 1, y: 0, z: 0 }, axisY: { x: 0, y: 0, z: 1 }, extrusion: { x: 0, y: -1, z: 0 } }),
+    // a 1 m square in the flat roof's plan from its lowest-numbered corner (0, 0): 2.5 to 3.5 m, 1.5 to 2.5 m
+    opening("hole-fr", "fr", { origin: { x: 3, y: 2, z: 0 }, axisY: { x: 0, y: 1, z: 0 }, extrusion: { x: 0, y: 0, z: 1 } }),
+    opening("hole-sr", "sr", { origin: { x: 16, y: 2, z: 0 }, axisY: { x: 0, y: 1, z: 0 }, extrusion: { x: 0, y: 0, z: 1 } }),
+    opening("hole-sw", "sw", { origin: { x: 2.5, y: 4, z: 1 }, axisY: { x: 0, y: 0, z: 1 }, extrusion: { x: 0, y: -1, z: 0 } }),
+    opening("hole-beam", "beam", { origin: { x: 2, y: 0, z: 1 } }),
+  ];
+  const build = (openings: Opening[]) =>
+    archicadBuilding({ ...read, construction: { ...construction, walls: [bodyWall, slantedWall], roofs: [flat, sloped], slabs: [], openings } as Construction }, "Cut.pla", palette);
+  const plain = build([]);
+  const cut = build(holes);
+  // a body's triangles (its faces are convex, fanned from their first corner)
+  const triangles = (m: typeof cut, name: string): number[][][] =>
+    (m.objects.find((o) => o.name === name)?.bodies ?? []).flatMap((b) =>
+      b.faces.flatMap((f) => {
+        const out: number[][][] = [];
+        const n = f.length / 3;
+        for (let k = 1; k + 1 < n; k++) out.push([[f[0], f[1], f[2]], [f[3 * k], f[3 * k + 1], f[3 * k + 2]], [f[3 * k + 3], f[3 * k + 4], f[3 * k + 5]]]);
+        return out;
+      }),
+    );
+  const normal = (t: number[][]): number[] => {
+    const u = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
+    const v = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
+    return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  };
+  const centre = (t: number[][]): number[] => [0, 1, 2].map((k) => (t[0][k] + t[1][k] + t[2][k]) / 3);
+  // the projected area of the triangles facing along an axis, and how many facing along an axis have their middle inside a box
+  const facing = (ts: number[][][], axis: number): number => ts.reduce((s, t) => s + Math.abs(normal(t)[axis]) / 2, 0);
+  const inside = (ts: number[][][], lo: number[], hi: number[], axis: number): number =>
+    ts.filter((t) => {
+      const c = centre(t);
+      const n = normal(t);
+      return Math.abs(n[axis]) > 0.99 * Math.hypot(...n) && [0, 1, 2].every((k) => c[k] > lo[k] + 1 && c[k] < hi[k] - 1);
+    }).length;
+  const hasBoth = (m: typeof cut, name: string) => triangles(m, name).length > 0;
+  check(hasBoth(plain, "BW") && hasBoth(plain, "FR") && hasBoth(plain, "SW"), "the body wall, the flat roof and the slanted wall are made");
+  // the wall's two faces, 5 m by 2.7 m each: a metre-square hole through both takes 2 m² from them
+  const wallBefore = facing(triangles(plain, "BW"), 1);
+  const wallAfter = facing(triangles(cut, "BW"), 1);
+  check(near(wallBefore, 27e6, 1e3) && near(wallAfter, 25e6, 1e3), `a body wall's opening is cut through it: its faces lose the hole, 2 m² (${wallBefore / 1e6} to ${wallAfter / 1e6} m²)`);
+  check(inside(triangles(cut, "BW"), [2000, -1300, 3600], [3000, 1000, 4600], 1) === 0, "no face of the body wall is left inside the opening");
+  // the roof's top and underside (3.2 m and 3 m) each lose the square: 50 m² to 49 m²
+  const roofTop = (ts: number[][][], z: number) => ts.filter((t) => t.every((p) => near(p[2], z, 1))).reduce((s, t) => s + Math.abs(normal(t)[2]) / 2, 0);
+  const topBefore = roofTop(triangles(plain, "FR"), 3200);
+  const topAfter = roofTop(triangles(cut, "FR"), 3200);
+  const undersideAfter = roofTop(triangles(cut, "FR"), 3000);
+  check(near(topBefore, 50e6, 1e3) && near(topAfter, 49e6, 1e3) && near(undersideAfter, 49e6, 1e3), `a flat roof's opening is cut through the roof: its top and underside lose the 1 m² square (${topBefore / 1e6} to ${topAfter / 1e6} m²)`);
+  check(inside(triangles(cut, "FR"), [2500, 1500, 2990], [3500, 2500, 3210], 2) === 0, "no face of the flat roof is left inside its opening");
+  // the sloped roof, the slanted wall: unchanged, and their openings counted as not cut; the beam's too
+  const same = (name: string) => JSON.stringify(triangles(plain, name)) === JSON.stringify(triangles(cut, name));
+  check(same("SR") && same("SW"), "a sloped roof and a slanted wall with an opening are left whole");
+  check(cut.skipped["openings in elements other than walls and slabs (not cut)"] === 2 && cut.skipped["openings in walls drawn as bodies (not cut)"] === 1, `the openings left whole are counted: the beam's and the sloped roof's, the slanted wall's (${JSON.stringify(cut.skipped)})`);
+  check(plain.skipped["openings in elements other than walls and slabs (not cut)"] === undefined && plain.skipped["openings in walls drawn as bodies (not cut)"] === undefined, "no opening skipped when none is given");
+}
+
 const column = model.objects.find((o) => o.name === "COLUMN");
 const cz = column?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === 2)) ?? [];
 {

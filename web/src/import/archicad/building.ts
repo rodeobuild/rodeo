@@ -39,6 +39,7 @@ import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, key
 import polygonClipping, { type MultiPolygon, type Polygon as ClipPolygon } from "polygon-clipping";
 import earcut from "earcut";
 import { cutOpening } from "../../core/wallCut3d.ts";
+import { subtractMeshes } from "../../core/csg.ts";
 import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
 import type { DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "../drawOrder.ts";
@@ -373,10 +374,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const levelOf = (floor: string): number | undefined => levels.get(floor);
   /** where each wall's doors and windows go: along its reference line, then across to its centre */
   // (a straight wall that is a body, `body`: the object its doors and windows are cut out of, along its reference line)
-  const hosts = new Map<string, { storey: number; category: number; wall?: number; body?: { object: number; start: Pt; u: Pt }; along: (d: number) => { p: Pt; dir: Pt }; centre: number; thickness: number }>();
-  const bodyOf = (w: ArchicadWall): { object: number; start: Pt; u: Pt } | undefined => {
+  const hosts = new Map<string, { storey: number; category: number; wall?: number; body?: BodyWall; along: (d: number) => { p: Pt; dir: Pt }; centre: number; thickness: number }>();
+  // a wall drawn as bodies: its body's object, its reference line from its begin (mm, a unit direction) and its
+  // foot's height; `vertical` when it stands upright (not slanted), so an opening's frame is its own (see cutBodyWall)
+  const bodyOf = (w: ArchicadWall, bottom: number, vertical: boolean): BodyWall | undefined => {
     const len = Math.hypot(w.end.x - w.begin.x, w.end.y - w.begin.y);
-    return w.arcAngle || w.polygon || !len ? undefined : { object: objects.length - 1, start: { x: w.begin.x * M, y: w.begin.y * M }, u: { x: (w.end.x - w.begin.x) / len, y: (w.end.y - w.begin.y) / len } };
+    return w.arcAngle || w.polygon || !len ? undefined : { object: objects.length - 1, start: { x: w.begin.x * M, y: w.begin.y * M }, u: { x: (w.end.x - w.begin.x) / len, y: (w.end.y - w.begin.y) / len }, bottom, vertical };
   };
   const moduleCopyWalls = new Set<string>();
   for (const w of c.walls) {
@@ -428,7 +431,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const swept = w.structure === "profile" && !w.polygon ? profileWallBodies(w, bottom) : null;
     if (swept?.length) {
       objects.push({ ...element, bodies: swept });
-      hosts.set(w.guid, { ...host, body: bodyOf(w) });
+      hosts.set(w.guid, { ...host, body: bodyOf(w, bottom, !slanted) });
       continue;
     }
     // a wall of no thickness that keeps no outline either (ten concrete walls of Graphisoft Japan's structural sample,
@@ -457,7 +460,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const along = leaning ? (w.arcAngle ? arcPoints(line[0], line[1], w.arcAngle) : line) : [];
     const faces = leaning ? along.slice(1).flatMap((p, k) => memberSection(along[k], p, leaning, [])) : flatPrism(outline[0], outline.slice(1), bottom, bottom + height);
     objects.push({ ...element, bodies: [{ faces, ...paintOf(sideSurface) }] });
-    hosts.set(w.guid, { ...host, body: bodyOf(w) });
+    hosts.set(w.guid, { ...host, body: bodyOf(w, bottom, !slanted) });
   }
 
   /**
@@ -549,6 +552,29 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     if (kept.length) (wallCuts.get(k) ?? wallCuts.set(k, []).get(k)!).push(...kept);
     return kept.length > 0;
   };
+  // the roofs' openings, as plan rings in mm (cut once the roofs are made, in the roof loop below)
+  const roofOf = new Map(c.roofs.map((x) => [x.guid, x]));
+  const roofCutters = new Map<string, Vec[][]>();
+  /**
+   * An opening cut through a straight wall drawn as bodies: its outline (x along the wall from its begin, z up from its
+   * foot, metres) swept across the whole wall, through each of the wall's bodies. False when it can't be cut.
+   */
+  const cutBodyWall = (host: BodyWall, pts: { x: number; y: number; z: number }[]): boolean => {
+    const body = objects[host.object];
+    if (!body || !host.vertical) return false;
+    // the wall's thickness across its line, from its bodies' own corners (a metre of margin either side)
+    const n: Vec = [-host.u.y, host.u.x, 0];
+    const across: number[] = [];
+    for (const b of body.bodies)
+      for (const f of b.faces) for (let i = 0; i + 2 < f.length; i += 3) across.push((f[i] - host.start.x) * n[0] + (f[i + 1] - host.start.y) * n[1]);
+    if (!across.length) return false;
+    const ring: Vec[] = pts.map((p): Vec => [host.start.x + host.u.x * p.x * M, host.start.y + host.u.y * p.x * M, host.bottom + p.z * M]);
+    const prism = sweptRing(ring, n, Math.min(...across) - M, Math.max(...across) + M);
+    const cut = prism && cutPrisms(body.bodies, [prism]);
+    if (!cut) return false;
+    objects[host.object] = { ...body, bodies: cut };
+    return true;
+  };
   for (const op of c.openings) {
     // a hotlinked module's own copy: its placed copies are the project's
     if (op.database && r.drafting.databases.get(op.database) === "hotlinkModule") continue;
@@ -559,9 +585,10 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     }
     const wallHost = op.host ? hosts.get(op.host) : undefined;
     const slabHost = op.host ? slabAt.get(op.host) : undefined;
+    const roof = op.host ? roofOf.get(op.host) : undefined;
     if (wallHost) {
       if (wallHost.wall === undefined) {
-        skip("openings in walls drawn as bodies (not cut)");
+        if (!wallHost.body || !cutBodyWall(wallHost.body, pts)) skip("openings in walls drawn as bodies (not cut)");
         continue;
       }
       // in the wall's elevation: along its line from its start, up from its foot
@@ -592,6 +619,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     } else if (slabHost) {
       const ring = pts.map((p): [number, number] => [slabHost.origin.x + p.x * M, slabHost.origin.y + p.y * M]);
       (slabCuts.get(slabHost.slab) ?? slabCuts.set(slabHost.slab, []).get(slabHost.slab)!).push([ring]);
+    } else if (roof) {
+      // a flat roof's opening is in its plan from the roof's lowest-numbered corner, as a slab's is (a sloped roof's
+      // plane is not read yet, so its openings stay uncut)
+      const corner = roof.slope === 0 ? lowestCorner(roof.outline) : null;
+      if (!corner) skip("openings in elements other than walls and slabs (not cut)");
+      else (roofCutters.get(roof.guid) ?? roofCutters.set(roof.guid, []).get(roof.guid)!).push(pts.map((p): Vec => [corner.x + p.x * M, corner.y + p.y * M, 0]));
     } else skip("openings in elements other than walls and slabs (not cut)");
   }
   for (const [k, cuts] of wallCuts) {
@@ -639,6 +672,18 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     if (roof.thickness === 0) approx("roofs of no thickness are 1 mm thick");
     const depth = (Math.max(roof.thickness * M, 1)) / Math.cos(roof.slope);
     const category = categoryOf(roof.layer);
+    const faces = prismFaces(outline[0], outline.slice(1), under, (p) => under(p) + depth);
+    // its openings (a skylight's shaft) are taken out through the whole roof, as a slab's are through its thickness
+    const cutters = roofCutters.get(roof.guid);
+    let bodies: Body[] = [{ faces, ...paintOf(roof.surfaces[0].index) }];
+    if (cutters?.length) {
+      const heights = faces.flatMap((f) => f.filter((_, i) => i % 3 === 2));
+      const [lo, hi] = [Math.min(...heights), Math.max(...heights)];
+      const prisms = cutters.map((ring) => sweptRing(ring, [0, 0, 1], lo - M, hi + M)).filter((p): p is number[] => p !== null);
+      const cut = prisms.length === cutters.length ? cutPrisms(bodies, prisms) : null;
+      if (cut) bodies = cut;
+      else skip("openings in elements other than walls and slabs (not cut)", cutters.length);
+    }
     objects.push({
       storey,
       category,
@@ -646,7 +691,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       type: typeOf(roof.structure, roof.buildingMaterial, roof.composite),
       properties: { "Archicad Roof": [text("Element ID", roof.id), length("Thickness", roof.thickness), angle("Slope", roof.slope), length("Pivot Height", roof.level)], ...classified(roof.guid) },
       material: roof.structure === "basic" ? materialOfBuilding(roof.buildingMaterial) : undefined,
-      bodies: [{ faces: prismFaces(outline[0], outline.slice(1), under, (p) => under(p) + depth), ...paintOf(roof.surfaces[0].index) }],
+      bodies,
     });
     draw(storey, category, { kind: "polygon", points: outline[0], closed: true }, outlineAttrs);
   }
@@ -2164,6 +2209,26 @@ function openingCentre(o: WallOpening): number {
   return o.along + (o.anchor < 0 ? o.width / 2 : o.anchor > 0 ? -o.width / 2 : 0);
 }
 
+/** A wall drawn as bodies, for the openings cut through it (see archicadBuilding's hosts). */
+interface BodyWall {
+  /** its body's object in `objects` */
+  object: number;
+  /** its reference line's begin (mm) and the unit direction along it */
+  start: Pt;
+  u: Pt;
+  /** the absolute z of its foot, mm */
+  bottom: number;
+  /** whether it stands upright (not slanted), so an opening's frame is its own */
+  vertical: boolean;
+}
+
+/** A flat roof's lowest-numbered outline corner (Archicad's vertex ids), mm: where its openings are measured from. */
+function lowestCorner(poly: ConstructionPolygon): Pt | null {
+  const ids = poly.vertexIds[0] ?? [];
+  const p = poly.contours[0]?.[ids.length ? ids.indexOf(Math.min(...ids)) : 0];
+  return p ? { x: p.x * M, y: p.y * M } : null;
+}
+
 /** A point `d` mm along a wall's reference line (an arc when it is curved), and the direction there. */
 function alongWall(w: ArchicadWall): (d: number) => { p: Pt; dir: Pt } {
   const b = { x: w.begin.x * M, y: w.begin.y * M };
@@ -2358,6 +2423,46 @@ function facesToTriangles(faces: readonly number[][]): number[] {
     const flat: number[] = [];
     for (let i = 0; i < n; i++) flat.push(f[3 * i + p], f[3 * i + q]);
     for (const t of earcut(flat)) out.push(f[3 * t], f[3 * t + 1], f[3 * t + 2]);
+  }
+  return out;
+}
+
+/**
+ * The closed prism a planar ring (mm, its points in one plane) makes when swept along `dir` from `lo` to `hi`
+ * (distances along dir), as triangles, 9 numbers each; null when the ring has no area.
+ */
+export function sweptRing(ring: readonly Vec[], dir: Vec, lo: number, hi: number): number[] | null {
+  if (ring.length < 3) return null;
+  // the ring is triangulated in the two axes the sweep doesn't run along
+  const drop = Math.abs(dir[0]) >= Math.abs(dir[1]) && Math.abs(dir[0]) >= Math.abs(dir[2]) ? 0 : Math.abs(dir[1]) >= Math.abs(dir[2]) ? 1 : 2;
+  const [a0, a1] = [0, 1, 2].filter((k) => k !== drop);
+  const tri = earcut(ring.flatMap((p) => [p[a0], p[a1]]));
+  if (!tri.length) return null;
+  const at = (p: Vec, t: number): Vec => [p[0] + dir[0] * t, p[1] + dir[1] * t, p[2] + dir[2] * t];
+  const out: number[] = [];
+  for (let i = 0; i < tri.length; i += 3) {
+    const [p, q, s] = [ring[tri[i]], ring[tri[i + 1]], ring[tri[i + 2]]];
+    out.push(...at(p, lo), ...at(q, lo), ...at(s, lo), ...at(s, hi), ...at(q, hi), ...at(p, hi));
+  }
+  for (let k = 0; k < ring.length; k++) {
+    const [p, q] = [ring[k], ring[(k + 1) % ring.length]];
+    out.push(...at(p, lo), ...at(q, lo), ...at(q, hi), ...at(p, lo), ...at(q, hi), ...at(p, hi));
+  }
+  return out;
+}
+
+/**
+ * The bodies with each prism taken away (core's subtractMeshes, the triangles of each body); null when a cut
+ * can't be made (too many triangles), so the element is kept whole.
+ */
+export function cutPrisms(bodies: readonly Body[], prisms: number[][]): Body[] | null {
+  const out: Body[] = [];
+  for (const b of bodies) {
+    const r = subtractMeshes(facesToTriangles(b.faces), [...prisms]);
+    if (!r) return null;
+    const faces: number[][] = [];
+    for (let i = 0; i + 8 < r.triangles.length; i += 9) faces.push(Array.from({ length: 9 }, (_, k) => r.triangles[i + k]));
+    out.push({ ...b, faces });
   }
   return out;
 }
