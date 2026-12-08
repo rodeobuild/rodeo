@@ -23,6 +23,7 @@ import { readWmf } from "../import/wmf.ts";
 import { isIfcJsonHead, parseAnyIfc } from "../import/ifc.ts";
 import { type MeshFile, jsonModelFormat, nearOrigin, objText, xmlModelFormat, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
 import { openPdf, type PdfPage } from "../import/pdf.ts";
+import { chiefPlanRefusal } from "../import/planSniff.ts";
 import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex } from "../core/rodeoFile.ts";
 import { readerTrapped, readPlainWith, readWith, type RvtRead } from "../import/rvtModel.ts";
 import { meshSolids } from "../import/solids.ts";
@@ -44,6 +45,9 @@ export async function readAny(bytes: Uint8Array, name: string, options: ReadOpti
   const progress: Progress = options.progress ?? (() => {});
   // a Revit family or template has no project geometry to read, so it is refused by its name
   if (/\.(rfa|rte|rft)$/i.test(name)) throw new Error("it's a Revit family or template, whose geometry Rodeo doesn't read: convert a project (.rvt)");
+  // a Chief Architect plan is refused by the version its first bytes name (planSniff.ts); any other .plan keeps refuse()
+  const chief = chiefPlanRefusal(name, bytes);
+  if (chief) throw new Error(chief);
   const id = formatOfName(name) ?? sniff(bytes) ?? refuse(name);
   if (id === "rodeo") return rodeo(bytes, name, progress);
   const drawing = await readFormat(id, bytes, name, options, progress);

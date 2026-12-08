@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 339 versions of 78 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 341 versions of 78 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -39,7 +39,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [eDrawings](#edrawings-eprt-easm-edrw) | 1 | 1 🟡❔ | ⬜ |
 | [Creo View](#creo-view-pvz) | 1 | 1 🟡❔ | ⬜ |
 | [Allplan](#allplan-ndw) | 2 | 2 🟡❔ | ⬜ |
-| [Chief Architect](#chief-architect-plan) | 1 | ⬜ | ⬜ |
+| [Chief Architect](#chief-architect-plan) | 3 | ⬜ | ⬜ |
 | [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | 1 🟡❔ | ⬜ |
 | [3D Tiles](#3d-tiles-b3dm-i3dm-pnts-cmpt) | 2 | 2 🟡❔ | ⬜ |
 | [I3S scene layer package](#i3s-scene-layer-package-slpk) | 5 | 4 🟡❔ | ⬜ |
@@ -380,7 +380,9 @@ Checked without the program by: the Open BIM Suite's Allplan reader (OpenAEC Fou
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Chief Architect |  |  | ⬜ | ⬜ |  |  |
+| Chief Architect X7 | save 2347 at bytes 2 and 3 (0x092B), PNG preview at byte 10 | 2015 | ⬜ | ⬜ |  | refused by name with its version (import/planSniff.ts); the model is not read; header read from the Chic Cottage sample |
+| Chief Architect X14 | save 3418 at bytes 2 and 3 (0x0D5A), PNG preview at byte 10 | 2022 | ⬜ | ⬜ |  | refused by name with its version; the model is not read; header read from the Gardener House sample |
+| Chief Architect X17 | save 3967 at bytes 2 and 3 (0x0F7F), PNG preview at byte 40 | 2025 | ⬜ | ⬜ |  | refused by name with its version; the model is not read; header read from the Backcountry sample, and from the Austin and Tucson samples |
 
 ### Navisworks (.nwd, .nwc, .nwf)
 

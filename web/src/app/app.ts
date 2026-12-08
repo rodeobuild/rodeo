@@ -67,6 +67,7 @@ import { exportAdvice, importMesh, importMeshFile, jsonModelFormat, meshFormat, 
 import { revitModelDrawing, revitSummary, showRevitFile } from "./revitFile.ts";
 import type { RevitDrawing } from "./revitImport.ts";
 import { isRevitModelName, isRevitName } from "../import/rvt.ts";
+import { chiefPlanRefusal } from "../import/planSniff.ts";
 import type { ArchicadDrawing } from "./archicadImport.ts";
 import { savedViews } from "./panels/views.ts";
 import { addArchicadCameras, archicadModelDrawing, archicadSummary, isArchicadName } from "./plnImport.ts";
@@ -2055,8 +2056,10 @@ export class App {
    * opened; anything else is refused in a line that names what Rodeo opens, not the header error.
    */
   private async openVwxOrRefuse(file: Blob, name: string, handle: FileSystemFileHandle | null): Promise<void> {
-    if (!looksLikeVectorworks(await headOf(file)) && !/\.(vwx|sta)$/i.test(name)) {
-      const why = notOpenable(name);
+    const head = await headOf(file);
+    if (!looksLikeVectorworks(head) && !/\.(vwx|sta)$/i.test(name)) {
+      // a Chief Architect plan is refused by the version its first bytes name (import/planSniff.ts)
+      const why = chiefPlanRefusal(name, head) ?? notOpenable(name);
       toast(why);
       tellFileIn(file, name, { error: why });
       return;
