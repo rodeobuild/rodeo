@@ -2448,6 +2448,42 @@ const mlineStyled = (v: number, handle: number, p: Place, style: number, offsets
   }
 }
 
+// ---- DWG_SAMPLES: each entity's material (name, colour, opacity, map) by handle, against its DXF twin's ----
+// The DWG's MATERIAL objects and entity material handles (dwg.ts materialRecord, entityHead) must give the same material as the
+// twin's 347 and MATERIAL objects, for every entity that names one. A twin also written as <name>_binary.dxf is compared too.
+{
+  const root = process.env.DWG_SAMPLES;
+  if (root) {
+    const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      return statSync(p).isDirectory() ? walk(p) : /\.dwg$/i.test(n) ? [p] : [];
+    });
+    const materialsOf = (entities: readonly { handle?: string; style: { material?: unknown } }[]): string[] =>
+      entities.filter((e) => e.handle && e.style.material).map((e) => `${e.handle}=${JSON.stringify(e.style.material)}`).sort();
+    let files = 0;
+    let named = 0;
+    const bad: string[] = [];
+    for (const path of walk(root).sort()) {
+      const release = basename(dirname(path));
+      if (!/^AC10(1[2-9]|[23]\d)$/.test(release)) continue;
+      const name = basename(path).replace(/\.dwg$/i, "");
+      const twins = [join(dirname(root), "dxf", release, `${name}.dxf`), join(dirname(root), "dxf", `${release}_binary`, `${name}_binary.dxf`)].filter((t) => existsSync(t));
+      for (const twin of twins) {
+        const label = `${release}/${basename(path)} vs ${basename(dirname(twin))}/${basename(twin)}`;
+        const dwg = materialsOf(parseDwg(new Uint8Array(readFileSync(path))).entities);
+        const dxf = materialsOf(parseDxf(new Uint8Array(readFileSync(twin))).entities);
+        if (dwg.length === 0 && dxf.length === 0) continue;
+        files++;
+        named += dwg.length;
+        const same = JSON.stringify(dwg) === JSON.stringify(dxf);
+        console.log(`info  ${label}: ${dwg.length} named-material entities (twin ${dxf.length})${same ? "" : "  DIFFERENT"}`);
+        if (!same) bad.push(`${label}: dwg ${dwg.slice(0, 2).join(" | ")} dxf ${dxf.slice(0, 2).join(" | ")}`);
+      }
+    }
+    check(files > 0 && bad.length === 0, `DWG_SAMPLES: the materials of ${files} DWG and DXF twin pairs with named materials (${named} entities) read the same by handle${bad.length ? ` (${bad.slice(0, 3).join("; ")})` : ""}`);
+  }
+}
+
 // ---- R2007 header handles: the handle stream after the data stream (dwgR2007Handles.ts) ----
 // Built: a section whose handle stream holds one handle for each handle variable, in the list's order (a
 // 2-byte value now and then, one relative handle, CPSNID only when CEPSNTYPE is 3). Each reads back as

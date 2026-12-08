@@ -443,6 +443,60 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   check(near(byBlock?.style.opacity ?? 1, 51 / 255), `a block's entity by block takes its insert's opacity (${byBlock?.style.opacity})`);
 }
 
+// ---- MATERIAL objects: a 3D surface is filled in its material's diffuse colour and takes its opacity, its pen keeps its own colour; a map, a 2D object and ByLayer's, ByBlock's and Global's rules ----
+// Layer Plain (green) has no material; layer Steel (cyan) names Brass by its 347. Brass overrides with 0xB08040 at 50% opacity; Mapped
+// names a diffuse map, so it keeps the pen colour; Dull does not override its colour; Indexed is ACI 5 (blue); Global takes none.
+// The block's surface is ByBlock, so it takes its insert's material (Indexed); a surface at the top level that is ByBlock takes none.
+{
+  const d = parseDxf(dxf([
+    [0, "SECTION"], [2, "HEADER"], [9, "$ACADVER"], [1, "AC1027"], [9, "$INSUNITS"], [70, "4"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "TABLES"],
+    [0, "TABLE"], [2, "LAYER"],
+    [0, "LAYER"], [2, "Plain"], [70, "0"], [62, "3"], [6, "CONTINUOUS"],
+    [0, "LAYER"], [2, "Steel"], [70, "0"], [62, "4"], [6, "CONTINUOUS"], [347, "20"],
+    [0, "ENDTAB"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "BLOCKS"],
+    [0, "BLOCK"], [8, "0"], [2, "B"], [70, "0"], [10, "0"], [20, "0"],
+    [0, "3DFACE"], [8, "0"], [347, "10"], [10, "0"], [20, "0"], [30, "0"], [11, "1"], [21, "0"], [31, "0"], [12, "0"], [22, "1"], [32, "0"], [13, "0"], [23, "1"], [33, "0"],
+    [0, "ENDBLK"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "3DFACE"], [8, "Steel"], [10, "0"], [20, "0"], [30, "0"], [11, "1"], [21, "0"], [31, "0"], [12, "0"], [22, "1"], [32, "0"], [13, "0"], [23, "1"], [33, "0"],
+    [0, "LINE"], [8, "Plain"], [10, "0"], [20, "5"], [11, "1"], [21, "5"],
+    [0, "3DFACE"], [8, "Plain"], [347, "21"], [10, "0"], [20, "10"], [30, "0"], [11, "1"], [21, "10"], [31, "0"], [12, "0"], [22, "11"], [32, "0"], [13, "0"], [23, "11"], [33, "0"],
+    [0, "LINE"], [8, "Plain"], [10, "0"], [20, "15"], [11, "1"], [21, "15"],
+    [0, "3DFACE"], [8, "Plain"], [347, "22"], [10, "0"], [20, "20"], [30, "0"], [11, "1"], [21, "20"], [31, "0"], [12, "0"], [22, "21"], [32, "0"], [13, "0"], [23, "21"], [33, "0"],
+    [0, "LINE"], [8, "Plain"], [10, "0"], [20, "25"], [11, "1"], [21, "25"],
+    [0, "3DFACE"], [8, "Steel"], [347, "12"], [10, "0"], [20, "30"], [30, "0"], [11, "1"], [21, "30"], [31, "0"], [12, "0"], [22, "31"], [32, "0"], [13, "0"], [23, "31"], [33, "0"],
+    [0, "LINE"], [8, "Plain"], [10, "0"], [20, "35"], [11, "1"], [21, "35"],
+    [0, "LWPOLYLINE"], [8, "Steel"], [90, "2"], [70, "0"], [10, "0"], [20, "40"], [10, "1"], [20, "41"],
+    [0, "LINE"], [8, "Plain"], [10, "0"], [20, "45"], [11, "1"], [21, "45"],
+    [0, "INSERT"], [8, "Plain"], [347, "23"], [2, "B"], [10, "0"], [20, "50"],
+    [0, "LINE"], [8, "Plain"], [10, "0"], [20, "55"], [11, "1"], [21, "55"],
+    [0, "3DFACE"], [8, "Plain"], [347, "10"], [10, "0"], [20, "60"], [30, "0"], [11, "1"], [21, "60"], [31, "0"], [12, "0"], [22, "61"], [32, "0"], [13, "0"], [23, "61"], [33, "0"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "OBJECTS"],
+    [0, "MATERIAL"], [5, "10"], [330, "1"], [100, "AcDbMaterial"], [1, "ByBlock"],
+    [0, "MATERIAL"], [5, "11"], [330, "1"], [100, "AcDbMaterial"], [1, "ByLayer"],
+    [0, "MATERIAL"], [5, "12"], [330, "1"], [100, "AcDbMaterial"], [1, "Global"],
+    [0, "MATERIAL"], [5, "20"], [330, "1"], [100, "AcDbMaterial"], [1, "Brass"], [70, "1"], [71, "1"], [91, String(0xc2b08040)], [140, "0.5"],
+    [0, "MATERIAL"], [5, "21"], [330, "1"], [100, "AcDbMaterial"], [1, "Mapped"], [70, "1"], [71, "1"], [91, String(0xc2ff0000)], [3, "tile.png"], [72, "1"],
+    [0, "MATERIAL"], [5, "22"], [330, "1"], [100, "AcDbMaterial"], [1, "Dull"], [70, "1"], [71, "0"], [91, String(0xc2ff0000)],
+    [0, "MATERIAL"], [5, "23"], [330, "1"], [100, "AcDbMaterial"], [1, "Indexed"], [70, "1"], [71, "1"], [91, String(0xc3000005)],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  const m = d.meshes;
+  check(m.length === 6, `six 3D surfaces read (${m.length})`);
+  const [brass, mapped, dull, global, indexed, topBlock] = m;
+  check(brass?.fill === 0xb08040 && brass.style.color === 0x00ffff && near(brass.style.opacity ?? 1, 0.5) && brass.style.material?.name === "Brass", `a surface by layer takes its layer's material: filled in its colour at 50% opacity, its pen the layer's cyan (${brass?.fill?.toString(16)}, ${brass?.style.color?.toString(16)}, ${brass?.style.opacity})`);
+  check(mapped?.style.color === 0x00ff00 && mapped.fill === undefined && mapped.style.opacity === undefined && mapped.style.material?.map === "tile.png", "a material with a diffuse map keeps the surface's own colour and names the map");
+  check(dull?.style.color === 0x00ff00 && dull.style.material?.name === "Dull" && dull.style.material?.color === undefined, "a material that does not override the colour keeps the pen colour");
+  check(global?.style.color === 0x00ffff && global.style.material === undefined, "Global takes no material: the layer's colour stays");
+  check(indexed?.fill === 0x0000ff && indexed.style.material?.name === "Indexed", `a ByBlock surface in an insert takes the insert's material, filled in an index colour (ACI 5) (${indexed?.fill?.toString(16)})`);
+  check(topBlock?.style.color === 0x00ff00 && topBlock.style.material === undefined, "a ByBlock surface at the top level takes no material");
+  const line = d.entities.find((e) => e.type === "LWPOLYLINE");
+  check(line?.style.color === 0x00ffff && line.style.material?.name === "Brass", "a 2D object keeps its pen colour and still names its material");
+}
+
 // ---- table records' extended data: LAYER, STYLE, VPORT, BLOCK_RECORD and DIMSTYLE records keep their XDATA (tableRecords) ----
 
 {

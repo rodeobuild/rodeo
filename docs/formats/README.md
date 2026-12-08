@@ -44,14 +44,14 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4523 parts: 682 ✅, 2779 🟡, 411 🟠, 651 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4526 parts: 682 ✅, 2782 🟡, 411 🟠, 651 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [Vectorworks objects (.vwx)](vwx-objects.md) | 258 | 2 | 224 | 20 | 12 | 1% | 88% | 2026-12-07 | Turned ellipses: an oval in a turned frame, or placed turned, is drawn as a 96-point polygon, since the arc s… |
-| [AutoCAD DWG (.dwg)](dwg.md) | 200 | 11 | 152 | 18 | 19 | 6% | 82% | 2026-12-08 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Searched 2026-12-07: every VIE… |
+| [AutoCAD DWG (.dwg)](dwg.md) | 202 | 11 | 154 | 18 | 19 | 5% | 82% | 2026-12-08 | Find a public file with a perspective VIEW or VPORT (none in the samples yet). Searched 2026-12-07: every VIE… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 196 | 1 | 145 | 32 | 18 | 1% | 74% | 2026-12-08 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 186 | 32 | 111 | 27 | 16 | 17% | 77% | 2026-12-08 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 107 | 0 | 90 | 9 | 8 | 0% | 84% | 2026-12-08 | Find a 2013 project (`.rvt`). The 2011 and 2012 projects of the content set open (Versions 2011, 2012), and i… |
@@ -82,7 +82,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 122 | 4 | 103 | 1 | 14 | 3% | 88% | 2026-12-08 | IMAGE's brightness (281) and contrast (282) (Open questions): a written formula would let them be applied in… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 123 | 4 | 104 | 1 | 14 | 3% | 88% | 2026-12-08 | IMAGE's brightness (281) and contrast (282) (Open questions): a written formula would let them be applied in… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 91 | 0 | 87 | 0 | 4 | 0% | 96% | 2026-12-08 | IFC 2x2 in IFC-JSON and IFC-XML: `ifcText.ts`'s schema table refuses IFC2X2 by name (`ifcText.check.ts`). Rea… |
 | [STEP (.stp, .step)](step.md) | 87 | 1 | 75 | 2 | 9 | 1% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
 | [ACIS (.sat, .sab)](sat.md) | 57 | 0 | 39 | 5 | 13 | 0% | 68% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |

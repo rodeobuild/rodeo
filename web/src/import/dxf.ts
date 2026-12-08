@@ -82,6 +82,8 @@ const SURFACE_INDEX_7 = ACI[9];
 
 /** The fill of a 3D surface that is drawn in index 7, or undefined for a surface that draws in its own colour. */
 export function surfaceFill(style: DxfStyle): number | undefined {
+  // a MATERIAL that overrides the colour (see DxfMaterial) fills the surface; the pen keeps the entity's own colour
+  if (style.material?.color !== undefined) return style.material.color;
   return style.index === 7 ? SURFACE_INDEX_7 : undefined;
 }
 
@@ -218,6 +220,26 @@ export interface DxfStyle {
    * the fallback when the gradient can't be made.
    */
   readonly gradient?: DrawnGradient;
+  /**
+   * the MATERIAL the entity is drawn with, as AutoCAD resolves it (its own 347, else its layer's; ByBlock takes its insert's;
+   * Global and an unnamed one take none). A 3D surface or solid is filled in the material's colour (surfaceFill) and takes
+   * its opacity where the entity sets none (materialStyle); its pen, and every 2D object, keeps the entity's colour. Absent
+   * when none applies.
+   */
+  readonly material?: DxfMaterial;
+}
+
+/**
+ * A MATERIAL object: its name and what Rodeo can show of it. `color` is the diffuse colour as 0xRRGGBB, when the material
+ * overrides the entity's colour (diffuse method 71 = 1, with the colour in 91) and no diffuse map is named; `opacity` is
+ * 0 to 1 (140) when it is see-through; `map` is the diffuse map's picture file name (3), which is not in the drawing and
+ * is not loaded. A map that is used (source 72 = 1) takes the colour's place, so a map material shows its entity's own colour.
+ */
+export interface DxfMaterial {
+  readonly name: string;
+  readonly color?: number;
+  readonly opacity?: number;
+  readonly map?: string;
 }
 
 export interface DxfEntity {
@@ -462,6 +484,8 @@ export interface XrefSource {
   readonly sun?: readonly DxfLight[];
   /** the paper spaces (layouts) the file defines; absent for an xref, which has none drawn */
   readonly paper?: PaperSource;
+  /** the MATERIAL objects the file defines, by upper-case handle (its own; an xref's entities resolve against its own) */
+  readonly materials?: ReadonlyMap<string, DxfMaterial>;
 }
 
 /** A layer's own colour, line type and weight, and whether it is shown. */
@@ -480,6 +504,8 @@ export interface DxfLayer {
   readonly opacity?: number;
   /** the layer's extended data (XDATA), by application, as the file gives it (see DxfEntity.xdata); absent when none */
   readonly xdata?: XData;
+  /** the handle (upper case) of the MATERIAL its 347 names; absent when it names none (ByLayer) */
+  readonly material?: string;
 }
 
 /** Extended data by application name (1001) to its groups (1000 to 1071), as DxfEntity.xdata keeps it. */
@@ -604,6 +630,8 @@ export interface Walk {
   tables: DxfTables;
   insunits: number;
   xrefs: ReadonlyMap<string, XrefDef>;
+  /** the MATERIAL objects of the drawing (or of the xref being drawn), by upper-case handle */
+  materials: ReadonlyMap<string, DxfMaterial>;
   /** the files given to external references, by upper-case name */
   readonly sources: ReadonlyMap<string, XrefSource>;
   /** the picture files given beside the drawing, by upper-case base name (see imageKey) */
@@ -631,7 +659,7 @@ export interface Walk {
   /** the LIGHT entities read so far */
   readonly lights: DxfLight[];
   /** the last mesh when it is a run of 3DFACEs, which the next 3DFACE on its layer in its colour joins */
-  faceRun: { readonly layer: string; readonly color: number; readonly index: number | undefined; readonly faces: number[][]; readonly mesh: DxfMesh } | null;
+  faceRun: { readonly layer: string; readonly color: number; readonly index: number | undefined; readonly material: string; readonly faces: number[][]; readonly mesh: DxfMesh } | null;
 }
 
 const IDENTITY: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
@@ -649,7 +677,7 @@ export function parseDxf(
   images: ReadonlyMap<string, Uint8Array> = new Map(),
 ): DxfDrawing {
   const file = dxfSource(text);
-  return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs, images, { groups: file.groups, sun: file.sun, paper: file.paper });
+  return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs, images, { groups: file.groups, sun: file.sun, paper: file.paper, materials: file.materials });
 }
 
 /**
@@ -674,6 +702,7 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
     groups: groupDefsOf(objects),
     sun: [...objects.values()].filter((o) => o.type === "SUN").map(sunOf),
     paper: paperSourceOf(objects, tables, entityList, blocks, header),
+    materials: materialsOf(objects),
   };
 }
 
@@ -736,9 +765,9 @@ export function drawingOf(
   xrefs: readonly XrefDef[] = [],
   sources: ReadonlyMap<string, XrefSource> = new Map(),
   images: ReadonlyMap<string, Uint8Array> = new Map(),
-  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[]; readonly paper?: PaperSource } = {},
+  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[]; readonly paper?: PaperSource; readonly materials?: ReadonlyMap<string, DxfMaterial> } = {},
 ): DxfDrawing {
-  const w = walkOf(blocks, tables, insunits, xrefs, sources, images);
+  const w = walkOf(blocks, tables, insunits, xrefs, sources, images, objects.materials);
   readEntries(entities, w, { m: IDENTITY, m3: IDENTITY3, layer: null, prefix: "", depth: 0, byBlock: PLAIN });
   const mmPerUnit = MM_PER_INSUNITS[insunits] ?? 1;
   const paper = objects.paper;
@@ -760,8 +789,9 @@ function walkOf(
   xrefs: readonly XrefDef[],
   sources: ReadonlyMap<string, XrefSource>,
   images: ReadonlyMap<string, Uint8Array>,
+  materials: ReadonlyMap<string, DxfMaterial> = new Map(),
 ): Walk {
-  return { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, images, missing: new Set(), underlays: new Set(), underlayFrames: [], open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null, current: null, lights: [] };
+  return { blocks, tables, insunits, xrefs: xrefsByName(xrefs), materials, sources, images, missing: new Set(), underlays: new Set(), underlayFrames: [], open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null, current: null, lights: [] };
 }
 
 /** The drawing a walk made: its entities, meshes, solids and counts, in millimetres at `mmPerUnit`. */
@@ -1778,6 +1808,7 @@ function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
         shown: aci >= 0 && (numOf(e, 70) & 1) === 0,
         ...opacityField(opacityOfXdata(xdata)),
         ...xdataField(xdata),
+        ...materialField(rawOf(e, 347)),
       });
     } else if (e.type === "LTYPE") {
       lineTypes.set(name.toUpperCase(), { name, dashes: e.pairs.filter((p) => p.code === 49).map((p) => parseNum(p.value)).filter(Number.isFinite), ...xdataField(xdata) });
@@ -2057,7 +2088,7 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     case "SWEPTSURFACE":
     case "NURBSURFACE":
       // its ACIS data is in world coordinates, so only the inserts place it; one with none cannot be drawn
-      if (e.data) w.solids.push({ type: e.type, layer, style, m3: place.m3, data: e.data });
+      if (e.data) w.solids.push({ type: e.type, layer, style: materialStyle(style), m3: place.m3, data: e.data });
       else skip(w, e.type);
       return;
     case "SPLINE":
@@ -2300,12 +2331,86 @@ function styleOf(e: Entry, layer: string, place: Place, w: Walk): DxfStyle {
   // transparency (440): 0x02000000 with the alpha in the low byte (255 opaque), 0x01000000 by block, else by layer
   const t = hasCode(e, 440) ? Math.round(numOf(e, 440)) >>> 0 : 0;
   const opacity = t & 0x02000000 ? (t & 0xff) / 255 : t & 0x01000000 ? place.byBlock.opacity : own?.opacity;
-  return { color, weight, lineType, ...(index !== undefined ? { index } : {}), ...opacityField(opacity) };
+  const material = materialOf(e, own, place, w);
+  return { color, weight, lineType, ...(index !== undefined ? { index } : {}), ...opacityField(opacity), ...(material ? { material } : {}) };
 }
 
 /** An opacity as a style field: none when it is absent or opaque. */
 function opacityField(opacity: number | undefined): { opacity?: number } {
   return opacity !== undefined && opacity < 1 ? { opacity: Math.max(0, opacity) } : {};
+}
+
+/** A MATERIAL handle as a layer's or a style's field: none when the 347 is absent or empty. */
+function materialField(raw: string | undefined): { material?: string } {
+  const handle = (raw ?? "").trim().toUpperCase();
+  return handle ? { material: handle } : {};
+}
+
+/**
+ * The MATERIAL an entity is drawn with, as AutoCAD resolves it: the one its own 347 names, else its layer's (ByLayer, which
+ * is no 347). A material named ByBlock is the insert's (`place.byBlock`), one named ByLayer is the layer's, and Global (the
+ * drawing's default) takes none. The DWG reader gives a ByBlock entity the 347 value "BYBLOCK", since the DWG names the
+ * setting in its flags and not by a handle. Checked against the DXF reference's 347 (the MATERIAL the entity names) and
+ * AutoCAD's ByLayer and ByBlock rules, as the rest of the entity's settings are resolved here (styleOf).
+ */
+function materialOf(e: Entry, own: DxfLayer | undefined, place: Place, w: Walk): DxfMaterial | undefined {
+  const named = (rawOf(e, 347) ?? "").trim().toUpperCase();
+  if (named === "BYBLOCK") return place.byBlock.material;
+  let m = named ? w.materials.get(named) : undefined;
+  if (!m || m.name.toUpperCase() === "BYLAYER") m = own?.material ? w.materials.get(own.material) : undefined;
+  if (!m) return undefined;
+  const kind = m.name.toUpperCase();
+  if (kind === "BYBLOCK") return place.byBlock.material;
+  return kind === "GLOBAL" || kind === "BYLAYER" ? undefined : m;
+}
+
+/** Every MATERIAL object in the OBJECTS section, by upper-case handle. */
+function materialsOf(objects: ReadonlyMap<string, Entry>): Map<string, DxfMaterial> {
+  const out = new Map<string, DxfMaterial>();
+  for (const [handle, e] of objects) if (e.type === "MATERIAL") out.set(handle, materialOfEntry(e));
+  return out;
+}
+
+/**
+ * A MATERIAL object's name, diffuse colour (71 = 1 overrides the entity's colour with 91, an AcCmEntityColor), opacity (140,
+ * 0 to 1) and diffuse map file name (3, used when 72 = 1, the image-file source). Group 41 (the colour's factor) and the
+ * other maps and shaders are not read; no public file sets 41.
+ */
+function materialOfEntry(e: Entry): DxfMaterial {
+  const name = (rawOf(e, 1) ?? "").trim();
+  const map = (rawOf(e, 3) ?? "").trim();
+  const mapped = map !== "" && numOf(e, 72, 1) !== 0;
+  const color = !mapped && numOf(e, 71) === 1 && hasCode(e, 91) ? colourOfValue(numOf(e, 91)) : undefined;
+  const opacity = hasCode(e, 140) ? Math.min(1, Math.max(0, numOf(e, 140))) : undefined;
+  return {
+    name,
+    ...(color !== undefined ? { color } : {}),
+    ...(opacity !== undefined && opacity < 1 ? { opacity } : {}),
+    ...(map ? { map } : {}),
+  };
+}
+
+/** An AcCmEntityColor as 0xRRGGBB: a true colour (top byte 0xC2) or an index (0xC3, the ACI in the low byte); undefined for by layer or block. */
+export function colourOfValue(value: number): number | undefined {
+  const u = value >>> 0;
+  const kind = u >>> 24;
+  if (kind === 0xc2) return u & 0xffffff;
+  if (kind === 0xc3) {
+    const index = u & 0xff;
+    return index >= 1 && index <= 255 ? aciColor(index) : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * A 3D surface's or solid's style with its material's opacity where the entity sets none. Its colour stays the entity's,
+ * for the pen that draws its edges and plan; the material's colour fills it (surfaceFill). A style with no material is
+ * returned as it is, and a 2D object never reads this.
+ */
+export function materialStyle(style: DxfStyle): DxfStyle {
+  const m = style.material;
+  if (!m || style.opacity !== undefined || m.opacity === undefined) return style;
+  return { ...style, opacity: m.opacity };
 }
 
 /**
@@ -2421,6 +2526,7 @@ interface Scope {
   readonly tables: DxfTables;
   readonly insunits: number;
   readonly xrefs: ReadonlyMap<string, XrefDef>;
+  readonly materials: ReadonlyMap<string, DxfMaterial>;
 }
 
 /**
@@ -2430,12 +2536,14 @@ interface Scope {
  * the xref takes the layer of the insert that brought it in, which is named in the outer drawing.
  */
 function enterXref(w: Walk, name: string, prefix: string, file: XrefSource): Scope {
-  const outer: Scope = { blocks: w.blocks, tables: w.tables, insunits: w.insunits, xrefs: w.xrefs };
+  const outer: Scope = { blocks: w.blocks, tables: w.tables, insunits: w.insunits, xrefs: w.xrefs, materials: w.materials };
   w.open.push(name);
   w.blocks = file.blocks;
   w.tables = xrefTables(outer.tables, file.tables, prefix, w.hidden);
   w.insunits = file.insunits;
   w.xrefs = xrefsByName(file.xrefs);
+  // an xref's material handles name its own MATERIAL objects, which are not the drawing's
+  w.materials = file.materials ?? new Map();
   return outer;
 }
 
@@ -2446,6 +2554,7 @@ function leaveXref(w: Walk, outer: Scope): void {
   w.tables = outer.tables;
   w.insunits = outer.insunits;
   w.xrefs = outer.xrefs;
+  w.materials = outer.materials;
 }
 
 /** The tables an xref's entities are read by: the scope's, with the xref's layers added under `prefix` (the hidden ones into `hidden`), and its line types and scale. */
@@ -3409,7 +3518,9 @@ export function placeFlat(m: Affine3, f: ArrayLike<number>): number[] {
  * entity's own frame, moved into the drawing by the place's 3D transform. A mesh with no face is skipped. 3DFACEs one after another on the
  * same layer in the same colour make one mesh. The solids reader adds its meshes through here too.
  */
-export function pushMesh(w: Walk, place: Place, type: string, layer: string, faces: readonly (readonly number[])[], style: DxfStyle): void {
+export function pushMesh(w: Walk, place: Place, type: string, layer: string, faces: readonly (readonly number[])[], entityStyle: DxfStyle): void {
+  // the surface takes its MATERIAL's opacity here and its colour as its fill (surfaceFill)
+  const style = materialStyle(entityStyle);
   const kept = faces.filter((f) => f.length >= 9 && f.length % 3 === 0 && f.every(Number.isFinite));
   if (kept.length === 0) {
     skip(w, type);
@@ -3418,13 +3529,15 @@ export function pushMesh(w: Walk, place: Place, type: string, layer: string, fac
   const placed = kept.map((f) => placeFlat(place.m3, f));
   // a run of 3DFACEs on one layer in one colour is one mesh: a terrain of thousands of them is one surface
   const run = w.faceRun;
-  if (type === "3DFACE" && run && run.layer === layer && run.color === style.color && run.index === style.index && w.meshes[w.meshes.length - 1] === run.mesh) {
+  // a face with another material (or none) starts a mesh of its own
+  const materialKey = JSON.stringify(style.material ?? null);
+  if (type === "3DFACE" && run && run.layer === layer && run.color === style.color && run.index === style.index && run.material === materialKey && w.meshes[w.meshes.length - 1] === run.mesh) {
     run.faces.push(...placed);
     return;
   }
   const mesh: DxfMesh = { type, layer, style, faces: placed, fill: surfaceFill(style) };
   w.meshes.push(mesh);
-  w.faceRun = type === "3DFACE" ? { layer, color: style.color, index: style.index, faces: placed, mesh } : null;
+  w.faceRun = type === "3DFACE" ? { layer, color: style.color, index: style.index, material: materialKey, faces: placed, mesh } : null;
 }
 
 /**

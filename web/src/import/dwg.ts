@@ -16,6 +16,7 @@ import { auxTimesOf, fileDepsOf, objFreeSpaceOf, templateMeasurement, xrefManife
 import {
   ACIS_TYPES,
   aciColor,
+  colourOfValue,
   drawingOf,
   leaderArrows,
   mlineStyleOf,
@@ -28,6 +29,7 @@ import {
   type DxfLayer,
   type DxfLight,
   type DxfLineType,
+  type DxfMaterial,
   type DxfTableRecord,
   type DxfTables,
   type DxfTextStyle,
@@ -1445,6 +1447,8 @@ interface DwgLayer {
   readonly shown: boolean;
   /** the index colour it was given, absent for a true colour */
   readonly index?: number;
+  /** the handle of the MATERIAL it names (R2007 on), absent when none */
+  readonly material?: number;
 }
 
 /** A STYLE record: a text style's name, font file, width factor, oblique angle (degrees) and fixed height (0 when none). */
@@ -1515,6 +1519,8 @@ interface Db {
   readonly suns: DxfLight[];
   /** each MLINESTYLE by handle, as the DXF groups it (see mlineStyleRecord); its line types are named when it is used */
   readonly mlineStyles: Map<number, Pair[]>;
+  /** each MATERIAL object (a class object from R2007) by handle (see materialRecord) */
+  readonly materials: Map<number, DxfMaterial>;
 }
 
 /** A LAYOUT object as the file keeps it: its name, tab order, paper in millimetres, plot units and turn, its paper-space block record and its viewport handles. */
@@ -1554,7 +1560,7 @@ function text(c: Ctx): string {
 }
 
 function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
-  const db: Db = { recs: [], tableEed: new Map(), blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), underlayDefs: new Map(), suns: [], mlineStyles: new Map() };
+  const db: Db = { recs: [], tableEed: new Map(), blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), underlayDefs: new Map(), suns: [], mlineStyles: new Map(), materials: new Map() };
   for (const [, at] of map) {
     let name = "";
     try {
@@ -1613,7 +1619,7 @@ function readObject(
   const sort = cls?.name === "SORTENTSTABLE";
   // a LAYOUT is the fixed type 82, or a class object named LAYOUT, as AutoCAD 2000 writes it (sample_2000.dwg's class 502)
   const layout = type === LAYOUT || cls?.name === "LAYOUT";
-  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && !layout && type !== APPID && type !== DIMSTYLE && type !== GROUP && type !== MLINESTYLE && cls?.name !== "IMAGEDEF" && !UNDERLAY_DEFINITIONS.has(cls?.name ?? "") && cls?.name !== "SUN" && !filter && !sort) return;
+  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== UCS && type !== VPORT && type !== DICTIONARY && type !== XRECORD && !layout && type !== APPID && type !== DIMSTYLE && type !== GROUP && type !== MLINESTYLE && cls?.name !== "IMAGEDEF" && !UNDERLAY_DEFINITIONS.has(cls?.name ?? "") && cls?.name !== "SUN" && cls?.name !== "MATERIAL" && !filter && !sort) return;
   const name = cls ? cls.name : (ENTITY_NAMES[type] ?? "");
   if (entity) named(name);
 
@@ -1645,6 +1651,10 @@ function readObject(
   }
   if (!entity) {
     objectHead(c);
+    if (cls?.name === "MATERIAL") {
+      db.materials.set(handle, materialRecord(c));
+      return;
+    }
     if (sort) {
       // the block it sorts comes next in the handle stream, then the (entity, sort) pairs
       const block = c.h.handle(handle);
@@ -1775,9 +1785,9 @@ function layerRecord(c: Ctx, name: string): DwgLayer {
   if (index < 0) shown = false;
   h.handle(c.handle); // the external reference's block
   if (v >= 1015) h.handle(c.handle); // plot style
-  if (v >= 1021) h.handle(c.handle); // material
+  const material = v >= 1021 ? h.handle(c.handle) : 0; // the MATERIAL the layer names, 0 for none
   const lineType = h.handle(c.handle);
-  return { name, color: rgb ?? aciColor(Math.abs(index) || 7), lineType, weight, shown, ...(rgb === null ? { index: Math.abs(index) || 7 } : {}) };
+  return { name, color: rgb ?? aciColor(Math.abs(index) || 7), lineType, weight, shown, ...(rgb === null ? { index: Math.abs(index) || 7 } : {}), ...(material ? { material } : {}) };
 }
 
 /**
@@ -1822,6 +1832,59 @@ function lineTypeDashes(c: Ctx): number[] {
     m.bs(); // shape flags
   }
   return dashes;
+}
+
+/**
+ * A MATERIAL object (a class object, from AutoCAD 2007) after its owner, reactors and extended dictionary (objectHead): its name
+ * and description (text), then its ambient and diffuse colours, each a flag byte (1 overrides the entity's colour), a factor
+ * (BD) and the colour (BL, 0xC2RRGGBB as the DXF's 91 gives it). The diffuse colour is kept when its flag is set. The
+ * diffuse map and the rest of the object (specular, opacity) are not read yet; see docs/formats/dwg.md.
+ */
+function materialRecord(c: Ctx): DxfMaterial {
+  const name = text(c);
+  text(c); // the description
+  colourRecord(c); // the ambient colour
+  const color = colourRecord(c);
+  const diffuse = mapRecord(c);
+  // a map that is used (its source is the image file, 1) takes the colour's place, as in dxf.ts materialOfEntry
+  if (!diffuse) return { name, ...(color !== undefined ? { color } : {}) };
+  const mapped = diffuse.file !== "" && diffuse.source !== 0;
+  // the opacity (140) comes after the specular colour and map, the gloss and the reflection map
+  let opacity: number | undefined;
+  colourRecord(c);
+  if (mapRecord(c)) {
+    c.m.bd(); // the specular gloss factor
+    if (mapRecord(c)) opacity = Math.min(1, Math.max(0, c.m.bd()));
+  }
+  return {
+    name,
+    ...(color !== undefined && !mapped ? { color } : {}),
+    ...(opacity !== undefined && opacity < 1 ? { opacity } : {}),
+    ...(diffuse.file !== "" ? { map: diffuse.file } : {}),
+  };
+}
+
+/** A MATERIAL colour (ODA MAT_COLOR): a flag (1 overrides the entity's colour), a factor, and the colour only when the flag is 1. */
+function colourRecord(c: Ctx): number | undefined {
+  const override = c.m.byte() === 1;
+  c.m.bd(); // the colour's factor
+  return override ? colourOfValue(c.m.bl()) : undefined;
+}
+
+/**
+ * A MATERIAL map (ODA MAT_MAP): its blend factor, its projection, tiling and auto-transform bytes, the 16 numbers of its
+ * transform, its source (0 the current scene, 1 the image file, 2 a procedural texture) and, for the image file, its picture's
+ * file name. Null for a procedural texture, whose data is not read, so the object's later fields are not reached.
+ */
+function mapRecord(c: Ctx): { file: string; source: number } | null {
+  c.m.bd(); // the blend factor
+  c.m.byte(); // projection
+  c.m.byte(); // tiling
+  c.m.byte(); // auto-transform
+  for (let k = 0; k < 16; k++) c.m.bd();
+  const source = c.m.byte();
+  if (source === 2) return null;
+  return { file: source === 1 ? text(c) : "", source };
 }
 
 /** A non-graphic object's owner, reactors and extension dictionary. */
@@ -2346,7 +2409,10 @@ function entityHead(c: Ctx): Head {
     if (flags === 3) lineType = h.handle(c.handle);
     else lineType = [BY_LAYER, BY_BLOCK, CONTINUOUS][flags];
     if (v >= 1021) {
-      if (m.bb() === 3) h.handle(c.handle); // material
+      // the material: ByLayer (0), ByBlock (1), or a MATERIAL handle (3), which the DXF gives as 347 (see dxf.ts materialOf)
+      const materialFlags = m.bb();
+      if (materialFlags === 3) style.push(pair(347, h.handle(c.handle).toString(16).toUpperCase()));
+      else if (materialFlags === 1) style.push(pair(347, "BYBLOCK"));
       m.byte(); // shadows
     }
     if (m.bb() === 3) h.handle(c.handle); // plot style
@@ -4005,6 +4071,7 @@ function partsOf(db: Db, header: Header): DwgParts {
       weight: l.weight,
       shown: l.shown,
       ...(l.index !== undefined ? { index: l.index } : {}),
+      ...(l.material !== undefined ? { material: l.material.toString(16).toUpperCase() } : {}),
       ...(opacity !== undefined && opacity < 1 ? { opacity } : {}),
       ...(xdata ? { xdata } : {}),
     });
@@ -4111,13 +4178,14 @@ function clipOfInsert(db: Db, xdic: number): Pt[] | null {
 
 function assemble(db: Db, header: Header, release: string, sources: ReadonlyMap<string, XrefSource>, images: ReadonlyMap<string, Uint8Array>): DwgDrawing {
   const parts = partsOf(db, header);
-  let drawing = drawingOf(parts.model, parts.blocks, header.insunits, parts.tables, parts.xrefs, sources, images, { paper: parts.layouts, groups: groupDefsOf(db), sun: db.suns });
+  const materials = new Map([...db.materials].map(([handle, m]): [string, DxfMaterial] => [handle.toString(16).toUpperCase(), m]));
+  let drawing = drawingOf(parts.model, parts.blocks, header.insunits, parts.tables, parts.xrefs, sources, images, { paper: parts.layouts, groups: groupDefsOf(db), sun: db.suns, materials });
   let space: "model" | "paper" = "model";
   const sheet = parts.paper.filter((r) => r.type !== "VIEWPORT" && r.type !== "VERTEX" && r.type !== "ATTRIB").length;
   // a file whose layouts could not be read still shows its paper space as the drawing when model space is empty
   const sheets = parts.layouts.sheets.length > 0;
   if (!sheets && drawing.entities.length === 0 && sheet > 0) {
-    drawing = drawingOf(parts.emit(parts.paper), parts.blocks, header.insunits, parts.tables, parts.xrefs, sources, images);
+    drawing = drawingOf(parts.emit(parts.paper), parts.blocks, header.insunits, parts.tables, parts.xrefs, sources, images, { materials });
     space = "paper";
   } else if (!sheets && sheet > 0) {
     drawing = { ...drawing, skipped: { ...drawing.skipped, "PAPER SPACE": sheet } };
