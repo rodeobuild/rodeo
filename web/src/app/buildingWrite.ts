@@ -9,6 +9,7 @@
 // run it.
 
 import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "../core/index.ts";
+import { drawOrderOf } from "../import/drawOrder.ts";
 import { faceMaterial, type Body, type BuildingModel, type DrawnGradient, type Material, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "../import/building.ts";
 import { addSpace } from "./space/make.ts";
 import { F } from "./space/model.ts";
@@ -350,17 +351,36 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
 
     progress?.("Drawing the plans");
     let drawing = 0;
-    const sheets = new Map<string, { storey: number; category: number; shapes: NewShape[]; attrs: (Partial<Attributes> | undefined)[] }>();
+    type Sheet = { storey: number; category: number; shapes: NewShape[]; attrs: (Partial<Attributes> | undefined)[] };
+    const sheets = new Map<string, Sheet>();
     const gradients = new Map<string, number>();
+    // a drafting item of an Archicad model has its drawing order (import/drawOrder.ts): consecutive items of one
+    // storey, category and level share a sheet (a run), so the model's stacking is kept; other items are sheeted by
+    // storey and category as before, and a sheet of a run is made where the run starts
+    let run: { storey: number; category: number; level: number; sheet: Sheet } | null = null;
+    let runs = 0;
     for (const d of model.drawing) {
       if (d.gradient) {
         // a gradient fill: its own object, filled with the gradient and laid as its file lays it
         if (addGradientFilled(s, gradients, layerOf(d.storey), d.shape, classOf(d.category), d.attrs, d.gradient)) drawing++;
         else fail("2D objects");
+        run = null;
         continue;
       }
-      const key = `${d.storey}/${d.category}`;
-      const sheet = sheets.get(key) ?? sheets.set(key, { storey: d.storey, category: d.category, shapes: [], attrs: [] }).get(key)!;
+      const order = drawOrderOf(d);
+      let sheet: Sheet;
+      if (order) {
+        if (!run || run.storey !== d.storey || run.category !== d.category || run.level !== order[0]) {
+          const made: Sheet = { storey: d.storey, category: d.category, shapes: [], attrs: [] };
+          sheets.set(`run ${runs++}`, made);
+          run = { storey: d.storey, category: d.category, level: order[0], sheet: made };
+        }
+        sheet = run.sheet;
+      } else {
+        run = null;
+        const key = `${d.storey}/${d.category}`;
+        sheet = sheets.get(key) ?? sheets.set(key, { storey: d.storey, category: d.category, shapes: [], attrs: [] }).get(key)!;
+      }
       sheet.shapes.push(d.shape);
       sheet.attrs.push(d.attrs);
     }

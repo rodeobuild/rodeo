@@ -86,8 +86,13 @@ export interface Placement {
   readonly story: number | null;
   /** the layer's attribute index */
   readonly layer: number | null;
-  /** drawing order (u8) */
+  /** drawing order (u8): the stacking level, 1 to 14 (Archicad's Display Order levels) */
   readonly order: number | null;
+  /**
+   * the element's sequence number (u32 at the header's +0x11, or +0x1b in Archicad 25 and 26): unique across the
+   * drawn elements of each file checked (Archicad 25, 26, 28 and 30, 2026-12-07), and the tie-break within one level
+   */
+  readonly sequence: number | null;
   /** the owner database's GUID, and its kind (from `databases`) */
   readonly owner: string | null;
   readonly ownerKind: DatabaseKind | null;
@@ -404,6 +409,8 @@ function headerFits(d: Uint8Array, k: number, gen: Gen): boolean {
 interface Header {
   readonly gen: Gen;
   readonly D: number;
+  /** where the common header starts */
+  readonly at: number;
   readonly order: number;
   readonly layer: number;
   readonly story: number;
@@ -427,7 +434,7 @@ function headerOf(d: Uint8Array, expect: (gen: Gen) => number): Header | null {
       }
     if (h < 0) return null;
   }
-  return { gen: f.gen, D: f.D, order: d[h], layer: i32(d, h + 3), story: (u16(d, h + 7) << 16) >> 16, c: h + (f.gen === 25 ? 0x1f : 0x15), drawnVersion: f.drawnVersion };
+  return { gen: f.gen, D: f.D, at: h, order: d[h], layer: i32(d, h + 3), story: (u16(d, h + 7) << 16) >> 16, c: h + (f.gen === 25 ? 0x1f : 0x15), drawnVersion: f.drawnVersion };
 }
 
 const atDrawn = (gen: Gen): number => (gen === 29 ? 28 : 0);
@@ -580,12 +587,13 @@ export function readDrafting(objects: ObjectsByClass): Drafting {
       story: h && (ownerKind === "floorPlan" || owner === null) ? h.story : null,
       layer: h ? h.layer : null,
       order: h ? h.order : null,
+      sequence: h ? u32(d, h.gen === 25 ? h.at + 0x1b : h.at + 0x11) : null,
       owner,
       ownerKind,
       floor: linkTo(links, K_FLOOR),
       group: linkTo(links, K_GROUP),
     };
-    const head: Header = h ?? { gen: f!.gen, D: f!.D, order: 0, layer: 0, story: 0, c: f!.D, drawnVersion: f!.drawnVersion };
+    const head: Header = h ?? { gen: f!.gen, D: f!.D, at: -1, order: 0, layer: 0, story: 0, c: f!.D, drawnVersion: f!.drawnVersion };
     return { placement, h: head, links, E, w: new View(d) };
   }
 

@@ -299,6 +299,8 @@ check(!!a && a.owner === plan && a.ownerKind === "floorPlan" && a.floor === floo
 const b = ln(line27);
 check(!!b && b.ownerKind === "section" && b.story === null && near(b.begin.x, -1) && near(b.end.y, 7), "an Archicad 27 line in a section has no story");
 const c29 = ln(line29);
+// the sequence number is the u32 at the header's +0x1b (Archicad 25 and 26) or +0x11 (27 and 29): the payloads put 42 there
+check(!!a && a.sequence === 42 && !!c29 && c29.sequence === 42, "an Archicad 25 and an Archicad 29 line: the sequence number of their headers (42)");
 check(!!c29 && c29.pen === 9 && c29.story === -1 && near(c29.end.x, 0.75), "an Archicad 29 line, a story below zero");
 const l26 = ln(line26);
 check(!!l26 && l26.pen === 1 && l26.story === 1 && near(l26.begin.x, 0.579) && near(l26.end.x, 0.515) && near(l26.end.y, 0.215), "an Archicad 26 line: 25's header, its points 28 bytes further on (drawn part version 4)");

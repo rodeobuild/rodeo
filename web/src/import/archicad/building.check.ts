@@ -345,7 +345,7 @@ const libparts = {
   libraryParts: [],
   problems: {},
 } as unknown as LibParts;
-const where = { story: 0, layer: 1, order: 0, owner: "plan", ownerKind: "floorPlan" as const, floor: F0, group: null };
+const where = { story: 0, layer: 1, order: 0, sequence: 0, owner: "plan", ownerKind: "floorPlan" as const, floor: F0, group: null };
 const flat = (...contours: { x: number; y: number }[][]) => ({
   points: Float64Array.from(contours.flatMap((c) => c.flatMap((p) => [p.x, p.y]))),
   ends: Uint32Array.from(contours.map((_, k) => contours.slice(0, k + 1).reduce((n, c) => n + c.length, 0))),
@@ -552,6 +552,34 @@ check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its
   const partlyDrawn = archicadBuilding({ ...zigRead, attributes: { ...attributes, lineTypes: [partly] } as unknown as ArchicadAttributes }, "Partly.pla", palette);
   const kept = [...partlyDrawn.drawing, ...partlyDrawn.views.flatMap((v) => v.items)].filter((d) => d.shape.kind === "line" && d.attrs?.penFore === 255 && !d.symbol);
   check(kept.length === 2 && partlyDrawn.lineCounts.symbolPieces === 16, "a symbol type with an item kind not read keeps its line, with the pieces it does draw beside it");
+  // a line's pieces are drawn right after it, in the drawing's order (they share the line's level and sequence)
+  const lineIdx = partlyDrawn.drawing.flatMap((d, i) => (d.shape.kind === "line" && d.attrs?.penFore === 255 && !d.symbol ? [i] : []));
+  check(lineIdx.length === 1 && lineIdx.every((i) => partlyDrawn.drawing.slice(i + 1, i + 9).every((d) => d.symbol === true)), "a symbol line's pieces stay right after their line in the drawing (the plan line's eight)");
+}
+{
+  // drawing order (import/drawOrder.ts sortByDrawOrder): a drafting item is drawn by its element's level (1 to 14), then by its sequence
+  // number, wherever the lists give it: a fill at level 5 is under the lines at 6 and 9, a level's lines go by sequence, and
+  // a line at level 9 comes last although the lines are listed first
+  const at = (o: number, s: number) => ({ order: o, sequence: s });
+  const seg = (y: number) => ({ begin: { x: 0, y }, end: { x: 1, y } });
+  const ordered = {
+    ...drafting,
+    lines: [
+      { ...where, ...at(9, 2), guid: "hi", pen: 5, lineType: 1, ...seg(5) },
+      { ...where, ...at(6, 7), guid: "late", pen: 5, lineType: 1, ...seg(6) },
+      { ...where, ...at(6, 3), guid: "early", pen: 5, lineType: 1, ...seg(7) },
+    ] as DraftLine[],
+    fills: [{ ...drafting.fills[0], ...at(5, 1), guid: "under" }] as DraftFill[],
+  } as Drafting;
+  const sorted = archicadBuilding({ ...read, drafting: ordered }, "Order.pla", palette);
+  const at2 = (pred: (d: (typeof sorted.drawing)[number]) => boolean) => sorted.drawing.findIndex(pred);
+  const fillAt = at2((d) => d.shape.kind === "polygon" && d.attrs?.fillPattern === 1);
+  const lineAt = (y: number) => at2((d) => d.shape.kind === "line" && near(d.shape.a.y, y * 1000));
+  check(fillAt >= 0 && fillAt < lineAt(7) && lineAt(7) < lineAt(6) && lineAt(6) < lineAt(5), "a fill of level 5 is drawn under the lines of levels 6 and 9; a level's lines go by sequence, and level 9 comes last");
+  // the equal-level case and the tie-break: the first line of a level keeps the place the list gives it when sequences are equal
+  const same = archicadBuilding({ ...read, drafting: { ...drafting, lines: [{ ...where, ...at(6, 4), guid: "a", pen: 5, lineType: 1, ...seg(1) }, { ...where, ...at(6, 4), guid: "b", pen: 5, lineType: 1, ...seg(2) }] as DraftLine[], fills: [] } as Drafting } as ArchicadRead, "Same.pla", palette);
+  const ys = same.drawing.flatMap((d) => (d.shape.kind === "line" && (near(d.shape.a.y, 1000) || near(d.shape.a.y, 2000)) ? [d.shape.a.y] : []));
+  check(ys.length === 2 && near(ys[0], 1000) && near(ys[1], 2000), "lines with equal level and sequence keep the list's order");
 }
 check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 2, "a section's line goes on the section's own layer");
 check(!model.objects.some((o) => o.name === "STAMP") && model.drawing.some((d) => d.storey === 1 && d.shape.kind === "text" && d.shape.text.startsWith("Kitchen")), "a zone's stamp, which the file puts on no story, isn't an object on the ground story; the zone is labelled on its own story");

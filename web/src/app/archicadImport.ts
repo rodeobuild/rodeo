@@ -10,6 +10,7 @@ import { blankDrawing } from "../core/blank.ts";
 import { openVwx, type EditSession } from "../core/index.ts";
 import { archicadBuilding, type ArchicadCamera, type ArchicadLineCounts, type ArchicadView, type PaletteOf } from "../import/archicad/building.ts";
 import type { DashedLine } from "../import/archicad/lineTypes.ts";
+import { drawOrderOf } from "../import/drawOrder.ts";
 import { imageFillColors, surfaceTextureImages } from "../import/archicad/imageColors.ts";
 import { readArchicad } from "../import/archicad/read.ts";
 import { lineStyleMaker } from "../import/dashes.ts";
@@ -136,29 +137,43 @@ function writeViews(
       const layer = s.createLayer(name, view.sheet ? "sheet" : "design", view.sheet ? 1 : scale);
       // the model stays in view; a detail or section is there to turn on
       if (!view.sheet) s.setLayerVisibility(layer, "hidden");
-      const byCategory = new Map<number, ArchicadView["items"]>();
+      // the view's items in drawing order (import/archicad/building.ts sorts them): a run is consecutive items of one
+      // category and one stacking level, written as one change, so nothing is written across a change of level; a
+      // gradient item is written on its own, where it stands
+      type Run = { category: number; level: number | null; items: ArchicadView["items"] } | { gradient: ArchicadView["items"][number] };
+      const runs: Run[] = [];
       for (const item of view.items) {
-        const attrs = item.lineType ? { ...item.attrs, lineStyle: styleOf(item.lineType, view.sheet ? 1 : scale) } : item.attrs;
         if (item.gradient) {
-          if (addGradientFilled(s, gradients, layer, item.shape, classes.get(categories[item.category]?.name ?? ""), attrs, item.gradient)) made++;
+          runs.push({ gradient: item });
+          continue;
+        }
+        const level = drawOrderOf(item)?.[0] ?? null;
+        const last = runs.at(-1);
+        if (last && "items" in last && last.category === item.category && last.level === level) last.items.push(item);
+        else runs.push({ category: item.category, level, items: [item] });
+      }
+      for (const run of runs) {
+        if ("gradient" in run) {
+          const item = run.gradient;
+          const attrs = item.lineType ? { ...item.attrs, lineStyle: styleOf(item.lineType, view.sheet ? 1 : scale) } : item.attrs;
+          if (addGradientFilled(s, gradients, layer, item.shape, classes.get(categories[item.category]?.name ?? ""), attrs, item.gradient!)) made++;
           else failed["2D objects"] = (failed["2D objects"] ?? 0) + 1;
           continue;
         }
-        (byCategory.get(item.category) ?? byCategory.set(item.category, []).get(item.category)!).push(item);
-      }
-      for (const [category, items] of byCategory) {
-        const cls = classes.get(categories[category]?.name ?? "");
+        const { items } = run;
+        const cls = classes.get(categories[run.category]?.name ?? "");
+        const attrs = items.map((i) => (i.lineType ? { ...i.attrs, lineStyle: styleOf(i.lineType, view.sheet ? 1 : scale) } : i.attrs));
         try {
           made += s.addObjects(
             layer,
             items.map((i) => i.shape),
             cls,
-            items.map((i) => (i.lineType ? { ...i.attrs, lineStyle: styleOf(i.lineType, view.sheet ? 1 : scale) } : i.attrs)),
+            attrs,
           ).length;
         } catch {
-          for (const i of items) {
+          for (const [k, i] of items.entries()) {
             try {
-              s.addObject(layer, i.shape, cls, i.attrs);
+              s.addObject(layer, i.shape, cls, attrs[k]);
               made++;
             } catch {
               failed["2D objects"] = (failed["2D objects"] ?? 0) + 1;

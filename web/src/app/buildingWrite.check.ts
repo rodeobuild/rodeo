@@ -15,6 +15,7 @@ import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
 import type { ModelTreeNode, ModelTreePiece } from "../core/types.ts";
 import type { BuildingModel } from "../import/building.ts";
+import { setDrawOrder } from "../import/drawOrder.ts";
 import { writeBuilding } from "./buildingWrite.ts";
 import { allSpaces, F, measured } from "./space/model.ts";
 
@@ -398,6 +399,31 @@ check(doc.classes().find((c) => c.name === "Walls")?.visibility === "visible", "
   check(shown.length >= 1 && onTop.some((c) => near(c![3], 1800 / 400, 1e-6) && near(c![4], 1400 / 200, 1e-6)), `the brick body's top corners at (x, y) over the picture's size (${JSON.stringify(onTop.slice(0, 2))})`);
   check(corners.every((c) => Number.isFinite(c![3]) && Number.isFinite(c![4])) && corners.some((c) => near(c![2], 0, 1) && near(c![4], 0, 1e-6)), "its upright faces start at its foot");
   check(!pieces.some((p) => p.texture === index && p.faces?.some((f) => f.corners.some((_, k, c) => k % 3 === 0 && c[k] > 1999))), "the painted body shows no picture");
+}
+
+{
+  // drafting items with a drawing order (an Archicad model's, import/drawOrder.ts) are written in that order across
+  // classes: a fill of one class between two lines of another stays between them, where items with no order are
+  // gathered by class (the two lines first, then the fill)
+  const line = (y: number): BuildingModel["drawing"][number] => ({ storey: 0, category: 3, shape: { kind: "line", a: { x: 0, y }, b: { x: 1000, y } } });
+  const fill = (): BuildingModel["drawing"][number] => ({ storey: 0, category: 4, shape: { kind: "polygon", points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 500 }, { x: 0, y: 500 }], closed: true }, attrs: { fillPattern: 1 } });
+  const kinds = (drawing: BuildingModel["drawing"], keyed: boolean): string => {
+    if (keyed) drawing.forEach((d, k) => setDrawOrder(d, [5 + k, k + 1]));
+    const one: BuildingModel = { ...model, categories: [...model.categories, { name: "Fills" }], walls: [], slabs: [], openings: [], objects: [], drawing };
+    const os = openVwx(blankDrawing("mm"));
+    writeBuilding(os, one);
+    return os.doc
+      .layers()
+      .filter((l) => l.kind === "design")
+      .flatMap((l) => os.doc.objects(l.id))
+      .filter((o) => !o.parentId && (o.shape?.kind === "line" || o.shape?.kind === "polygon"))
+      .map((o) => o.shape!.kind)
+      .join(" ");
+  };
+  const keyed = kinds([line(-100), fill(), line(600)], true);
+  check(keyed === "line polygon line", `with a drawing order the fill stays between the lines (${keyed})`);
+  const plain = kinds([line(-100), fill(), line(600)], false);
+  check(plain === "line line polygon", `with none, the lines are gathered by class as before (${plain})`);
 }
 
 console.log(failures ? `\n${failures} failed` : "\nall ok");

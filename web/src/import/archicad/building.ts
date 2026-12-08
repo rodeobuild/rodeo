@@ -41,6 +41,7 @@ import earcut from "earcut";
 import { cutOpening } from "../../core/wallCut3d.ts";
 import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
 import type { DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
+import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "../drawOrder.ts";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "../gdl/host.ts";
 import "../gdl/commands.ts";
 import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
@@ -356,8 +357,13 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const openings: Opening[] = [];
   const objects: BuildingObject[] = [];
   const drawing: ArchicadDrawingItem[] = [];
-  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true): void =>
-    void drawing.push({ storey, category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) });
+  // each drafting item gets its element's drawing order (level and sequence) while its loop runs
+  let pendingOrder: DrawOrder | null = null;
+  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true): void => {
+    const item: ArchicadDrawingItem = { storey, category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) };
+    drawing.push(item);
+    if (pendingOrder) setDrawOrder(item, pendingOrder);
+  };
   const outlineAttrs: Partial<Attributes> = { fillPattern: 0 };
 
   // ---- walls -------------------------------------------------------------------------------------
@@ -1285,7 +1291,14 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         views.set(p.owner, view);
       }
       const items = view.items;
-      return { scale: view.sheet ? 1 : PLAN_SCALE, put: (category, shape, attrs, gradient, line, symbol) => void items.push({ category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) }) };
+      return {
+        scale: view.sheet ? 1 : PLAN_SCALE,
+        put: (category, shape, attrs, gradient, line, symbol) => {
+          const item: ArchicadView["items"][number] = { category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) };
+          items.push(item);
+          if (pendingOrder) setDrawOrder(item, pendingOrder);
+        },
+      };
     }
     const storey = storeyOf(p.floor, p.story);
     if (storey === null) return null;
@@ -1294,23 +1307,28 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     return sink;
   };
   const pt = (x: number, y: number): Pt => ({ x: x * M, y: y * M });
+  const orderOf = (p: DraftPlacement): DrawOrder | null => (p.order === null || p.sequence === null ? null : [p.order, p.sequence]);
 
   for (const l of d.lines) {
     const out = sinkOf(l);
+    pendingOrder = orderOf(l);
     if (out) putLined(out, categoryOf(l.layer), { kind: "line", a: pt(l.begin.x, l.begin.y), b: pt(l.end.x, l.end.y) }, penOf(l.pen), l.lineType);
   }
   for (const arc of d.arcs) {
     const out = sinkOf(arc);
+    pendingOrder = orderOf(arc);
     if (out) putLined(out, categoryOf(arc.layer), arcShape(arc), penOf(arc.pen), arc.lineType);
   }
   for (const pl of d.polylines) {
     const out = sinkOf(pl);
+    pendingOrder = orderOf(pl);
     if (!out) continue;
     const runs = draftRings(pl.shape, !pl.closed);
     for (const run of runs) if (run.length >= 2) putLined(out, categoryOf(pl.layer), { kind: "polygon", points: run, closed: pl.closed }, { ...penOf(pl.pen), fillPattern: 0 }, pl.lineType);
   }
   for (const sp of d.splines) {
     const out = sinkOf(sp);
+    pendingOrder = orderOf(sp);
     if (out && sp.points.length >= 4) putLined(out, categoryOf(sp.layer), { kind: "polygon", points: splinePoints(sp.points, sp.handles), closed: false }, { ...penOf(sp.pen), fillPattern: 0 }, sp.lineType);
   }
   const fills = new Map(a.fills.map((f) => [f.index, f]));
@@ -1318,6 +1336,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   let averaged = 0;
   for (const f of d.fills) {
     const out = sinkOf(f);
+    pendingOrder = orderOf(f);
     if (!out) continue;
     const contours = draftRings(f.shape, false).filter((ring) => ring.length >= 3);
     if (!contours.length) continue;
@@ -1353,6 +1372,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   if (averaged) approx("image fills are their image's average colour");
   for (const t of d.texts) {
     const out = sinkOf(t);
+    pendingOrder = orderOf(t);
     if (!out || !t.content.trim()) continue;
     const run = t.runs[0];
     const justify = t.paragraphs[0]?.justify;
@@ -1364,6 +1384,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   }
   for (const dim of d.dimensions) {
     const out = sinkOf(dim);
+    pendingOrder = orderOf(dim);
     if (!out) continue;
     const on = dim.points.map((p) => p.onLine).filter((p) => p !== null);
     if (on.length < 2) continue;
@@ -1397,6 +1418,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   if (d.dimensions.length) approx("dimensions are lines and texts");
   for (const lv of d.levelDimensions) {
     const out = sinkOf(lv);
+    pendingOrder = orderOf(lv);
     if (!out) continue;
     const at = pt(lv.point.x, lv.point.y);
     out.put(categoryOf(lv.layer), { kind: "locus", at });
@@ -1404,10 +1426,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   }
   for (const h of d.hotspots) {
     const out = sinkOf(h);
+    pendingOrder = orderOf(h);
     if (out) out.put(categoryOf(h.layer), { kind: "locus", at: pt(h.point.x, h.point.y) });
   }
   for (const z of d.zones) {
     const out = sinkOf(z);
+    pendingOrder = orderOf(z);
     if (!out) continue;
     const contours = draftRings(z.shape, false).filter((ring) => ring.length >= 3);
     if (!contours.length) continue;
@@ -1424,9 +1448,10 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const m2 = (Math.abs(area2(contours[0])) - contours.slice(1).reduce((s, h2) => s + Math.abs(area2(h2)), 0)) / 2 / 1e6;
     out.put(category, { kind: "text", at: c0, text: `${label}${label ? "\r" : ""}${m2.toFixed(2)} m²`, height: 2.5 * out.scale, hAlign: 2 });
   }
+  pendingOrder = null;
   // objects in a view: their plan symbol there, or their footprint
   for (const { o, kind } of inViews) {
-    const out = sinkOf({ guid: o.guid, story: null, layer: o.layer, order: null, owner: o.database, ownerKind: kind, floor: null, group: o.group });
+    const out = sinkOf({ guid: o.guid, story: null, layer: o.layer, order: null, sequence: null, owner: o.database, ownerKind: kind, floor: null, group: o.group });
     if (!out) continue;
     const category = categoryOf(o.layer);
     const corner: Vec = [o.position.x * M, o.position.y * M, 0];
@@ -1542,6 +1567,9 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     }
     if (textures.length) notes.push("surface textures are laid on each face from its plan or elevation, not as Archicad's texture placement sets them");
   }
+
+  sortByDrawOrder(drawing);
+  for (const v of views.values()) sortByDrawOrder(v.items);
 
   return {
     name: fileName.replace(/\.[^.]+$/, ""),
