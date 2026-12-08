@@ -11,10 +11,10 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { parseDwg } from "./dwg.ts";
-import { parseDxf, type DxfMesh } from "./dxf.ts";
+import { parseDwg } from "@rodeo.build/dwg/read";
+import { parseDxf, type DxfMesh } from "@rodeo.build/dxf/read";
 import { loadOcct } from "@rodeo.build/brep";
-import { meshSolids } from "./solids.ts";
+import { meshSolids } from "@rodeo.build/acis/solids";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

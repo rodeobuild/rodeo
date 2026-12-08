@@ -7,9 +7,9 @@ Allplan is Nemetschek's architecture and engineering CAD. An `.ndw` file is one 
 | Kind | program |
 | Extensions | `.ndw` (read only) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#allplan-ndw) has the import/export tick for each layout (format 2 and Allplan 2027) |
-| Byte notes | none in this repo beyond the code's comments and `web/src/import/allplan.ts`'s header. The specification the § numbers come from is OpenAEC's, not public in this repo |
-| Rodeo code | read: `web/src/import/allplan.ts` (`readAllplan`, `allplanModel`, `parseAllplan`); fixtures in `web/src/import/allplan.fixture.ts`; wired through `web/src/app/meshImport.ts`; the project folder's colour table: `web/src/import/allplanColours.ts` (`readColourTable`, wired: `animation.cfg` picked or dropped with the drawing) |
-| Checks | `web/src/import/allplan.check.ts` (builds both layouts in memory, with damage, macros, lines, arcs and texts; with `ALLPLAN_SAMPLES` set to the template's project folder it reads all 448 files and counts them); `web/src/import/allplanColours.check.ts` (builds `animation.cfg` files in memory; with `ALLPLAN_SAMPLES` it reads the project folder's `animation.cfg`, 256 colours) |
+| Byte notes | none in this repo beyond the code's comments and `web/packages/allplan/src/read.ts`'s header. The specification the § numbers come from is OpenAEC's, not public in this repo |
+| Rodeo code | the package `@rodeo.build/allplan` ([web/packages/allplan](../../web/packages/allplan)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); read: `web/packages/allplan/src/read.ts` (`readAllplan`, `allplanModel`, `parseAllplan`); fixtures in `web/src/import/allplan.fixture.ts`; wired through `web/src/app/meshImport.ts`; the project folder's colour table: `web/packages/allplan/src/allplanColours.ts` (`readColourTable`, wired: `animation.cfg` picked or dropped with the drawing) |
+| Checks | `web/src/import/allplan.check.ts` (builds both layouts in memory, with damage, macros, lines, arcs and texts; with `ALLPLAN_SAMPLES` set to the template's project folder it reads all 448 files and counts them); `web/packages/allplan/src/allplanColours.check.ts` (builds `animation.cfg` files in memory; with `ALLPLAN_SAMPLES` it reads the project folder's `animation.cfg`, 256 colours) |
 | References | [OpenAEC-Foundation/open-bim-suite](https://github.com/OpenAEC-Foundation/open-bim-suite), `crates/suite-domain/src/loaders/allplan.rs` at 027ffb93 (LGPL-3.0-or-later; the port's source, the only open .ndw reader found); the open-3d-viewer pull requests #39, #47, #62 and #65 that carried the specification's versions 0.1 to 0.5; Allplan's PythonParts SDK and examples (vendor, no file layout); `arch-bim-a.json` in the open-source survey |
 | Test files | Allplan's public 2027 template project (448 drawing files, the project folder's `animation.cfg` and its surface files), held locally in `version-samples/allplan/ibd-2027/` and never copied into the repo; the sweep of 2026-12-06 ran on all 448; the check's own in-memory files |
 | Last swept | 2026-12-07 against `7ec07479` |
@@ -31,7 +31,7 @@ Every part of the file, from the outside in. Offsets are from the start of a rec
 
 ### File header and pages
 
-Code: `web/src/import/allplan.ts` (`readAllplan`, `SPEC`, `ALLPLAN_2027`)
+Code: `web/packages/allplan/src/read.ts` (`readAllplan`, `SPEC`, `ALLPLAN_2027`)
 
 - [ ] 🟡 **File header (12 bytes)** — 2, 3 — Rodeo: reads — bytes 0–1 `52 02`; u16 at 2 is the layout (2 or 3; 0 is a layout file, refused); u16 at 4 is the page size (0x7FF8 or 0xFFF8, else refused); u16 at 8 counts units (pages are that count over 2 in format 2, over 4 in 2027); bytes 10–11 are `08 08`. Bytes 3, 5–7 and 9 are not read
 - [ ] 🟡 **Pages** — 2, 3 — Rodeo: reads — page n starts at 12 + n × page size. Format 2: the element stream is pages 2 to the last, read as one stream. 2027: the stream is the pages the table names, in order
@@ -43,7 +43,7 @@ Code: `web/src/import/allplan.ts` (`readAllplan`, `SPEC`, `ALLPLAN_2027`)
 
 ### Record headers
 
-Code: `web/src/import/allplan.ts` (`recordLen`, `stepOf`, `recordStep`, `strictHeader`)
+Code: `web/packages/allplan/src/read.ts` (`recordLen`, `stepOf`, `recordStep`, `strictHeader`)
 
 - [ ] 🟡 **Record header, format 2 (40 bytes)** — 2 — Rodeo: reads — byte 0's low three bits 0; byte 4 is the class; byte 7's high nibble is `5` (the mark, §3); u16 at 12 and u32 at 24 are the key that links an element to its bodies (§8; a key of 0 links nothing); u16 at 14 counts 16-byte blocks after the header; bytes 17–19 hold n8, a 24-bit count of 8-byte blocks with byte 17 the high byte; u32 at 28 is the macro number of a definition or placement. Length is 40 + 16 × u16(14) + 8 × n8. Other bytes are not read: 1–3, 5, 6 (except in the strict check), 8–11, 13, 16, 20–21 (read by the body line only), 22–23, 25–27, 29–39
 - [ ] 🟡 **Record header, Allplan 2027 (56 bytes)** — 3 — Rodeo: reads — as format 2 with the 16-byte id after byte 39 (so everything past it is 16 bytes on), byte 7's high nibble `6`, and n8 stored low byte first (bytes 17, 18, 19 low to high)
@@ -55,7 +55,7 @@ Code: `web/src/import/allplan.ts` (`recordLen`, `stepOf`, `recordStep`, `strictH
 
 ### 3D bodies (class 0xC6)
 
-Code: `web/src/import/allplan.ts` (`decodeBodyInner`, `prismFaces`, `explicitFaces`, `faceOut`)
+Code: `web/packages/allplan/src/read.ts` (`decodeBodyInner`, `prismFaces`, `explicitFaces`, `faceOut`)
 
 - [ ] 🟡 **Body header (after the record header)** — 2, 3 — Rodeo: reads — byte 0 is `1E`, byte 2 is `03`, byte 3 is the kind (0 or 1 a prism, 4 an explicit boundary), byte 1 is 0 or 12 (the count of matrix doubles that follow, at +24); bytes 20–21 of the record header are the colour number (see its line). Anything else is "unreadable"
 - [ ] 🟡 **Placement matrix (12 f64 at +24, when byte 1 is 12)** — 2, 3 — Rodeo: reads — column-major 3×3 then translation; applied to every vertex. Without it the identity
@@ -73,7 +73,7 @@ Code: `web/src/import/allplan.ts` (`decodeBodyInner`, `prismFaces`, `explicitFac
 
 ### Element records (classes 0xEF and 0x6F)
 
-Code: `web/src/import/allplan.ts` (`decodeElement`, `ELEMENT_TYPES`, `elementType`)
+Code: `web/packages/allplan/src/read.ts` (`decodeElement`, `ELEMENT_TYPES`, `elementType`)
 
 - [ ] 🟡 **Element name (UTF-16, 36 units at q+32, with `||||` at q+8)** — 2, 3 — Rodeo: reads — q is the header plus 16 × u16(14); cut at the first NUL, trailing spaces and a trailing backslash (a catalogue name) removed; the body takes it as its name
 - [ ] 🟡 **Element quantities (5 f64 at q+104)** — 2, 3 — Rodeo: reads — height, thickness, length (m), area (m²), volume (m³) in the order the code's comment gives (§8.4); kept on the element, not shown
@@ -83,7 +83,7 @@ Code: `web/src/import/allplan.ts` (`decodeElement`, `ELEMENT_TYPES`, `elementTyp
 
 ### Macros (definitions 0x5A and placements 0xEB)
 
-Code: `web/src/import/allplan.ts` (`decodeMacro`, `decodePlacement`, `allplanModel`)
+Code: `web/packages/allplan/src/read.ts` (`decodeMacro`, `decodePlacement`, `allplanModel`)
 
 - [ ] 🟡 **Macro definition: number and name (u32 at 28; UTF-16, 32 units at H+32 with `||||` at H+8)** — 2, 3 — Rodeo: reads — the first definition per number is read, when a placement needs it
 - [ ] 🟡 **Macro bodies in representations of kind 1 (class 0x50 with byte H+41 = 1)** — 2, 3 — Rodeo: reads — the search starts with the first 0x50 record within 4,096 bytes past the header; each representation's 0xC6 bodies from H+176 are read as bodies; a macro with no body is "without 3D"
@@ -96,7 +96,7 @@ Code: `web/src/import/allplan.ts` (`decodeMacro`, `decodePlacement`, `allplanMod
 
 ### 2D lines and polylines (classes 0x82 and 0x84)
 
-Code: `web/src/import/allplan.ts` (`decodeLine`, `lineShape`)
+Code: `web/packages/allplan/src/read.ts` (`decodeLine`, `lineShape`)
 
 - [ ] 🟡 **Line (class 0x82, exactly 2 points)** — 2, 3 — Rodeo: reads — 2 f64 pairs at H + 16 i; points finite and within 1e7 mm; key at the header; a line whose key is a 3D body's is that element's plan and is left out (counted)
 - [ ] 🟡 **Polyline (class 0x84, n points)** — 2, 3 — Rodeo: reads — n is u16 at 14; n points at H + 16 i; closed when it has four or more points and ends where it starts; a one-point record is no line and isn't counted

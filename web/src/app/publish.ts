@@ -7,10 +7,11 @@
 
 import { withHeldImages } from "@rodeo.build/vwx";
 import type { LayerInfo, VwxDocument } from "@rodeo.build/vwx/types";
-import { exportDxfParts } from "../export/dxf.ts";
+import { exportDxfParts } from "@rodeo.build/dxf/write";
 import { partsBlob } from "@rodeo.build/codecs";
-import { exportPdf, PAPER_SIZES, type PdfOptions, type PdfView } from "../export/pdf.ts";
-import { exportSvgParts } from "../export/svg.ts";
+import { exportPdf, PAPER_SIZES, type PdfOptions, type PdfView } from "@rodeo.build/pdf/write";
+import { baseOf } from "./saveFormats.ts";
+import { exportSvgParts } from "@rodeo.build/svg/write";
 import { h } from "./dom.ts";
 import { layerLabel, layerMeta, listOrder } from "./exportDialog.ts";
 import { downloadBlob } from "./fileio.ts";
@@ -73,6 +74,7 @@ export function publishFiles(doc: VwxDocument, base: string, o: PublishOptions, 
       includeHiddenClasses: o.hiddenClasses,
       pageSize: size ? { width: size.width, height: size.height } : undefined,
       views: shown.map((v) => v.view),
+      title: baseOf(doc.info.fileName),
     };
     return new Blob([new Uint8Array(exportPdf(doc, opts))], { type: "application/pdf" });
   };

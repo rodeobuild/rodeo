@@ -12,12 +12,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
-import { exportStep } from "../export/step.ts";
+import { exportStep } from "@rodeo.build/step/write";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
 import { occtLib } from "../app/occtLib.ts";
-import { readStep } from "./step.ts";
-import { srgbEncode, styledColours } from "./stepColours.ts";
+import { readStep } from "@rodeo.build/step/read";
+import { srgbEncode, styledColours } from "@rodeo.build/step/stepColours";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -122,7 +122,7 @@ check(Math.abs(srgbEncode(0.0031308 / 2) - 12.92 * (0.0031308 / 2)) < 1e-12, "sR
       },
     ],
   } as unknown as Model3D;
-  const r = exportStep(model, false, "Colours.vwx", new Date("2026-12-06T12:00:00Z"));
+  const r = exportStep(model, false, "Colours", new Date("2026-12-06T12:00:00Z"));
   const written = styledColours(r.text);
   const f = await readStep(bytesOf(r.text), load);
   const got = occtColours(f);

@@ -8,8 +8,8 @@ The files a drawing's worksheet goes to and comes from: File › Import › Impo
 | Extensions | read: `.xlsx`, `.xlsm`, `.csv`, `.txt`, `.tsv`, `.dif`, `.slk`, `.sylk` (any file that starts `PK` is read as a workbook). Refused: `.xls`. Written: `.xlsx`, `.csv`, `.txt`, `.dif`, `.slk` |
 | Versions | no rows in [docs/VERSIONS.md](../VERSIONS.md) (its summary lists no worksheet format). The table below names the variants Rodeo meets |
 | Byte notes | none in the repo. The formats are: ECMA-376 Part 1 (SpreadsheetML) and Part 2 (the Open Packaging Conventions) for `.xlsx`; RFC 4180 (informal) for CSV; the DIF description and Microsoft's SYLK description for those two. SYLK's F record fields were checked against PhpSpreadsheet's reader (`src/PhpSpreadsheet/Reader/Slk.php`, MIT) and the Excel-written sample in the table below |
-| Rodeo code | read: `web/src/import/worksheet.ts` (`readWorksheetFile`, `readXlsx`, `readSheet`, `dateText`, `parseDelimited`, `parseDif`, `readSylk`, `parseSylk`, `decodeText`), `web/packages/codecs/src/unzip.ts` (`unzip`, ZIP64 included); write: `web/src/export/xlsx.ts` (`xlsxWorkbook`, with bold, alignment and merged ranges), `web/src/export/delimited.ts` (`delimitedText`, `difText`, `sylkText`, `windows1252`, `isPlainNumber`), `web/packages/codecs/src/zip.ts` (`zipFiles`); the dialogs: `web/src/app/worksheetImport.ts` (one checkbox per sheet of a workbook), `web/src/app/worksheetExport.ts` |
-| Checks | `web/src/import/worksheetFiles.check.ts`: the same rows written as tab-delimited, CSV with commas, CSV with semicolons, DIF, SYLK and xlsx, each read back, with quoting, separators, encodings (UTF-8 with and without a byte order mark, UTF-16 with its mark, Windows-1252, a character Windows-1252 lacks), line endings, the 1900 and 1904 date systems, merged cells, hidden rows and sheets, bold and alignment, SYLK F records and ZIP64 (a hand-built archive, and one of 65,537 entries). Optional: `OPENPYXL_PYTHON` reads the written workbook back in openpyxl (merged range, bold, alignment); `WORKSHEET_SAMPLES` walks public folders and prints one row per file. `web/src/export/delimited.check.ts` (the plain-number rule, and each value read back from a workbook, DIF and SYLK as the CSV import reads it). The worksheet editor's checks don't read or write these files |
+| Rodeo code | the package `@rodeo.build/worksheet` ([web/packages/worksheet](../../web/packages/worksheet)) read: `web/packages/worksheet/src/read.ts` (`readWorksheetFile`, `readXlsx`, `readSheet`, `dateText`, `parseDelimited`, `parseDif`, `readSylk`, `parseSylk`, `decodeText`), `web/packages/codecs/src/unzip.ts` (`unzip`, ZIP64 included); write: `web/packages/worksheet/src/xlsx.ts` (`xlsxWorkbook`, with bold, alignment and merged ranges), `web/packages/worksheet/src/delimited.ts` (`delimitedText`, `difText`, `sylkText`, `windows1252`, `isPlainNumber`), `web/packages/codecs/src/zip.ts` (`zipFiles`); the dialogs: `web/src/app/worksheetImport.ts` (one checkbox per sheet of a workbook), `web/src/app/worksheetExport.ts` |
+| Checks | `web/src/import/worksheetFiles.check.ts`: the same rows written as tab-delimited, CSV with commas, CSV with semicolons, DIF, SYLK and xlsx, each read back, with quoting, separators, encodings (UTF-8 with and without a byte order mark, UTF-16 with its mark, Windows-1252, a character Windows-1252 lacks), line endings, the 1900 and 1904 date systems, merged cells, hidden rows and sheets, bold and alignment, SYLK F records and ZIP64 (a hand-built archive, and one of 65,537 entries). Optional: `OPENPYXL_PYTHON` reads the written workbook back in openpyxl (merged range, bold, alignment); `WORKSHEET_SAMPLES` walks public folders and prints one row per file. `web/packages/worksheet/src/delimited.check.ts` (the plain-number rule, and each value read back from a workbook, DIF and SYLK as the CSV import reads it). The worksheet editor's checks don't read or write these files |
 | References | ECMA-376 (ISO/IEC 29500) Parts 1 and 2; RFC 4180 (CSV); the DIF description; Microsoft's SYLK description; [SheetJS](https://sheetjs.com) (Apache-2.0 community edition), a reader and writer for all of these, not used here |
 | Test files | public, in `openvwx-scratch/version-samples/xlsx/` (rows in its `SOURCES.tsv`): Apache POI test-data (Apache-2.0): `TwoSheetsOneHidden.xlsx`, `TwoSheetsNoneHidden.xlsx`, `57893-many-merges.xlsx`, `62629_toMerge.xlsx`, `DateFormatTests.xlsx`, `DateFormatNumberTests.xlsx`, `SimpleMultiCell.xlsx`. LibreOffice core test data (MPL-2.0): `hidden_sheets.xlsx`, `tdf165180_date1904.xlsx`, `testDrawCircleInMergeCells.xlsx`, `tdf105840_allRowsHidden.xlsx`, `numfmt.slk`, `numfmt-2.slk`, `ooo80484-1.slk` (Excel-written, `ID;PXL`), `CVE-2011-1276-1.slk` (a binary fuzz file). pandas test data (BSD-3-Clause): `utf16_ex.txt` (UTF-16 with its mark, tab-separated). Made from public files: a workbook with merged cells and a hidden sheet (openpyxl, from `testDrawCircleInMergeCells.xlsx`), and two ZIP64 archives written by Python's `zipfile` (`force_zip64` entries; 65,537 entries). No public workbook with both merged cells and a hidden sheet holding values was found |
 | Last swept | 2026-12-07 against `76f484e2` |
@@ -34,7 +34,7 @@ Every part of the file, from the outside in. Workbook parts first, then the shee
 
 ### Excel workbook package (OPC zip)
 
-Code: `web/packages/codecs/src/unzip.ts`, `web/src/import/worksheet.ts` (`readXlsx`), `web/packages/codecs/src/zip.ts`, `web/src/export/xlsx.ts`
+Code: `web/packages/codecs/src/unzip.ts`, `web/packages/worksheet/src/read.ts` (`readXlsx`), `web/packages/codecs/src/zip.ts`, `web/packages/worksheet/src/xlsx.ts`
 
 - [ ] 🟡 **Zip container** — read: reads — `unzip` finds the end of central directory in the last 64 KB, reads the central directory, and reads each file stored (method 0) or deflated (method 8); another method is refused ("compressed in a way that can't be read"). ZIP64 is read now: a locator before the end record points at the ZIP64 end record (true entry count and directory offset), and each entry's sizes and offset come from its extra field (id 0x0001) when the 32-bit ones read 0xFFFFFFFF. Checked on a hand-built archive, on one of 65,537 entries, and on Python `zipfile` `force_zip64` archives. Written: each part deflated (`zipFiles`), stored when asked. Missing: split (multi-disk) archives, other methods (Deflate64, bzip2, LZMA), encryption, and the CRC is not checked
 - [ ] 🟡 **[Content_Types].xml** — write: a default for `rels` and `xml`, and overrides for the workbook (`sheet.main+xml`), `xl/worksheets/sheet1.xml` (`worksheet+xml`) and `xl/styles.xml` (`styles+xml`). Read: not read (the parts are found by their relationships). Written by hand, checked only by Excel's acceptance of the files, which isn't in the repo
@@ -52,7 +52,7 @@ Code: `web/packages/codecs/src/unzip.ts`, `web/src/import/worksheet.ts` (`readXl
 
 ### Sheet (xl/worksheets/sheetN.xml)
 
-Code: `web/src/import/worksheet.ts` (`readSheet`, `refOf`), `web/src/export/xlsx.ts` (`sheetXml`)
+Code: `web/packages/worksheet/src/read.ts` (`readSheet`, `refOf`), `web/packages/worksheet/src/xlsx.ts` (`sheetXml`)
 
 - [ ] 🟡 **sheetData: rows (`row` with `r`) and cells (`c` with `r` as A1 references)** — read: a row takes its `r`, else the one after the last; a cell takes its column from its `r`, else the next column; rows and cells with no value are left empty; rows are placed at their number, so blank rows between them are kept as empty rows. Written: rows from 1 to the last with a value (trailing empty rows left out), each cell with a value at its column (`A`, `B`, … `AA`), empty cells omitted
 - [ ] 🟡 **Cell type `n` (number, the default)** — read: the `v` text as a number, or as a date text when the cell's format is a date; a value that isn't a number stays text. Written: a plain number (see Plain numbers below) as `<v>` with no `t`
@@ -73,7 +73,7 @@ Code: `web/src/import/worksheet.ts` (`readSheet`, `refOf`), `web/src/export/xlsx
 
 ### Delimited text (tab and CSV)
 
-Code: `web/src/import/worksheet.ts` (`parseDelimited`, `csvSeparator`, `cellOf`), `web/src/export/delimited.ts` (`delimitedText`, `isPlainNumber`), `web/src/app/worksheetExport.ts` (the BOM)
+Code: `web/packages/worksheet/src/read.ts` (`parseDelimited`, `csvSeparator`, `cellOf`), `web/packages/worksheet/src/delimited.ts` (`delimitedText`, `isPlainNumber`), `web/src/app/worksheetExport.ts` (the BOM)
 
 - [x] ✅ **Encoding: UTF-8 with an optional byte order mark (dropped on read), or Windows-1252 when the bytes aren't UTF-8** — read: a fatal UTF-8 decode, and when it fails the bytes read as Windows-1252, decoded by hand from a 32-character table for 0x80 to 0x9F (so € and the curly quotes come through). Written: UTF-8 with a byte order mark (`﻿`), marked as `charset=utf-8` in the download. Checked: a byte order mark dropped, Windows-1252 é and € read, and a Windows-1252 write with the lost characters counted
 - [x] ✅ **UTF-16 text (Excel's "Unicode text", with its byte order mark)** — read: a file starting FF FE is little-endian and FE FF big-endian, the mark deciding; the mark is dropped. Checked on both byte orders and on pandas' `utf16_ex.txt`. Not read: UTF-16 without a mark (it reads as Windows-1252, which is what it looked like before). Written: none
@@ -82,12 +82,12 @@ Code: `web/src/import/worksheet.ts` (`parseDelimited`, `csvSeparator`, `cellOf`)
 - [x] ✅ **CSV with commas** — read: a value ends at a comma; a quoted value (its quotes doubled) may hold commas and line breaks; text after a closing quote is kept. Written: a value holding the separator, a quote or a line break is wrapped in quotes with its quotes doubled; others as they are. Checked by round trip, including a value with a line break
 - [ ] 🟡 **CSV with semicolons (`csvSeparator`)** — read: semicolons are the separator when the first line, outside quotes, has more of them than commas; else commas. Written: the same quoting with `;`. Missing: a semicolon file whose first line has decimal commas is read as commas (see Open questions)
 - [x] ✅ **Trailing empty rows** — written: left out. Read: a last line with nothing in it is no row. Checked
-- [ ] 🟡 **Plain numbers (values that read as numbers)** — one rule for both sides, `isPlainNumber` (`web/src/export/delimited.ts`), which `cellOf` uses: an optional sign, digits with no leading zero before another digit, an optional fraction and exponent, at least one digit, finite, and at most 15 significant digits. `007`, `00`, `1.`, `1,000`, any text with letters, and a 20-digit code stay text; `0`, `-0`, `.5`, `+3`, `1e5` and `1.50` are numbers. Written as text in tab and CSV (the file is text); as numbers in Excel, DIF and SYLK, so each reads back as the CSV import reads the same text (`web/src/export/delimited.check.ts`). Missing: a number keeps no trailing zeros or sign on the way out (`1.50` is written as 1.5, `+3` as 3), since no number format goes with it
+- [ ] 🟡 **Plain numbers (values that read as numbers)** — one rule for both sides, `isPlainNumber` (`web/packages/worksheet/src/delimited.ts`), which `cellOf` uses: an optional sign, digits with no leading zero before another digit, an optional fraction and exponent, at least one digit, finite, and at most 15 significant digits. `007`, `00`, `1.`, `1,000`, any text with letters, and a 20-digit code stay text; `0`, `-0`, `.5`, `+3`, `1e5` and `1.50` are numbers. Written as text in tab and CSV (the file is text); as numbers in Excel, DIF and SYLK, so each reads back as the CSV import reads the same text (`web/packages/worksheet/src/delimited.check.ts`). Missing: a number keeps no trailing zeros or sign on the way out (`1.50` is written as 1.5, `+3` as 3), since no number format goes with it
 - [x] ✅ **Dates in text** — read: stay text (`2026-11-01` is not converted); written as text. Checked
 
 ### DIF
 
-Code: `web/src/import/worksheet.ts` (`parseDif`), `web/src/export/delimited.ts` (`difText`)
+Code: `web/packages/worksheet/src/read.ts` (`parseDif`), `web/packages/worksheet/src/delimited.ts` (`difText`)
 
 - [ ] 🟡 **TABLE header (`TABLE`, `0,1`, the title in quotes)** — read: the file is DIF when its extension is `.dif` or its text starts `TABLE` then `0,1`; the title is not read. Written: `TABLE`, `0,1`, the title in quotes with its quotes doubled, all CRLF
 - [ ] 🟡 **VECTORS and TUPLES (the counts of columns and rows)** — read: not read; the row count is what the BOT markers give. Written: `VECTORS` with `0,` and the column count, `TUPLES` with `0,` and the row count, each with an empty string after
@@ -100,7 +100,7 @@ Code: `web/src/import/worksheet.ts` (`parseDif`), `web/src/export/delimited.ts` 
 
 ### SYLK
 
-Code: `web/src/import/worksheet.ts` (`readSylk`, `parseSylk`), `web/src/export/delimited.ts` (`sylkText`)
+Code: `web/packages/worksheet/src/read.ts` (`readSylk`, `parseSylk`), `web/packages/worksheet/src/delimited.ts` (`sylkText`)
 
 - [ ] 🟡 **ID record (`ID;P…`)** — read: the file must start `ID` (else "this isn't a SYLK file: it doesn't start with ID"). A file that starts with a blank line is refused this way (LibreOffice's `numfmt.slk`, `numfmt-2.slk`; see Open questions). Written: `ID;PRodeo`. Excel's own is `ID;PXL;N;E` (`ooo80484-1.slk`), read
 - [ ] 🟡 **B record (sheet bounds, `B;Y…;X…`)** — read: not read. Written: the rows and the columns
@@ -112,13 +112,13 @@ Code: `web/src/import/worksheet.ts` (`readSylk`, `parseSylk`), `web/src/export/d
 
 ### Encoding of DIF and SYLK on write
 
-Code: `web/src/export/delimited.ts` (`windows1252`, `CP1252_HIGH`), `web/src/app/worksheetExport.ts`
+Code: `web/packages/worksheet/src/delimited.ts` (`windows1252`, `CP1252_HIGH`), `web/src/app/worksheetExport.ts`
 
 - [x] ✅ **Windows-1252 bytes** — written: a character that Windows-1252 has is its byte (ASCII, 0xA0 to 0xFF, and the 27 with a code in 0x80 to 0x9F); any other character becomes `?` and is counted, and the export says how many "can't hold". Read: the decode is UTF-8 first, else Windows-1252, as for text. Checked: € written as 0x80 and read back; 中 and Ł written as `?` and counted
 
 ### Which reader is used
 
-Code: `web/src/import/worksheet.ts` (`readWorksheetFile`)
+Code: `web/packages/worksheet/src/read.ts` (`readWorksheetFile`)
 
 - [ ] 🟡 **Format by extension, then by content** — read: `.xlsx`, `.xlsm`, or a file whose first two bytes are `PK`, is a workbook; `.xls`, or `D0 CF`, is refused; `.dif` or text `TABLE` then `0,1` is DIF; `.slk`, `.sylk` or text starting `ID;` is SYLK; `.csv` is CSV; anything else is tab-delimited. Written: by the format chosen in the export dialog (tab, comma, semicolon, DIF, SYLK, Excel). Checked for each written format's name. Missing: a file with no extension read by its content is not checked
 

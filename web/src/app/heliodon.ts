@@ -1,6 +1,6 @@
 // How the 3D view is looked at and lit (the Visualization palette): the projection, the sun
 // (following the view as a headlight, or placed by a Heliodon from the latitude, the date and the
-// solar time, core/sun.ts), shadows, ambient light and the clip cube; and how its render modes draw
+// solar time, packages/vwx/src/sun.ts), shadows, ambient light and the clip cube; and how its render modes draw
 // (View > Rendering's Shaded Options and Line Render Options).
 
 export { dayOfYear, equationOfTime, MONTHS, sunPlace, type SunPlace } from "@rodeo.build/vwx/sun";

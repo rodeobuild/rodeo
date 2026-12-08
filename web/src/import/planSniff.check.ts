@@ -1,6 +1,6 @@
 // Checks the Chief Architect .plan refusal under Node. Run from web/:
 //   npx tsx src/import/planSniff.check.ts
-// The bytes are built here from the layout seen in the public sample plans (import/planSniff.ts): 0x01 0xCA, the
+// The bytes are built here from the layout seen in the public sample plans (packages/plan/src/read.ts): 0x01 0xCA, the
 // save version at byte 2, a PNG preview at byte 10 (X7 and X14) or byte 40 (X17). A text .plan, a .pln and a
 // Chief-looking file with no preview keep the converter's own refusal or none. PLAN_SAMPLES=<folder> also
 // walks a folder of real .plan files and prints one row per file (its save version, and what Rodeo says).
@@ -8,7 +8,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readAny } from "../convert/read.ts";
-import { chiefPlanRefusal, chiefPlanSave } from "./planSniff.ts";
+import { chiefPlanRefusal, chiefPlanSave } from "@rodeo.build/plan";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

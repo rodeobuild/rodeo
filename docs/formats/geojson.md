@@ -8,8 +8,8 @@ GeoJSON is a JSON format for geographic features: points, lines and areas with t
 | Extensions | `.geojson` (`.json` is also used, with the same content) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#geojson-geojson) has the RFC 7946 row; the 2008 specification has no row yet |
 | Byte notes | none (it is JSON text). The spec is the source: RFC 7946 (IETF) and the 2008 specification at geojson.org |
-| Rodeo code | read: `web/src/import/geojson.ts` (`readGeoJson`, `parseGeoJson`), with the parts shared by the KML reader in `web/src/import/geo.ts` (`recordsOf`, `polygonOf`, `fieldsOf`, `shapefileSets`). Reached from File › Import › Shapefile (its picker takes `.geojson`, `.json`, `.kml` and `.kmz` too) and from a dropped or opened `.geojson` (`web/src/app/shapefileImport.ts`, `readGeoFile`). `web/scripts/admin-geo.ts` reads GeoJSON at build time for the admin globe (a script, not an import) |
-| Checks | `web/src/import/geojson.check.ts` (hand-written cases; `GEOJSON_SAMPLES` walks the public files, and `GDAL_COUNTS` gives GDAL's counts) |
+| Rodeo code | the package `@rodeo.build/geojson` ([web/packages/geojson](../../web/packages/geojson)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`). read: `web/packages/geojson/src/read.ts` (`readGeoJson`, `parseGeoJson`), with the parts shared by the KML reader in `web/packages/shapefile/src/geo.ts` (`recordsOf`, `polygonOf`, `fieldsOf`, `shapefileSets`). Reached from File › Import › Shapefile (its picker takes `.geojson`, `.json`, `.kml` and `.kmz` too) and from a dropped or opened `.geojson` (`web/src/app/shapefileImport.ts`, `readGeoFile`). `web/scripts/admin-geo.ts` reads GeoJSON at build time for the admin globe (a script, not an import) |
+| Checks | `web/packages/geojson/src/geojson.check.ts` (hand-written cases; `GEOJSON_SAMPLES` walks the public files, and `GDAL_COUNTS` gives GDAL's counts) |
 | References | RFC 7946 (IETF, free); the 2008 specification (geojson.org, free); RFC 8142 (GeoJSON text sequences, free). Open source: `@turf/helpers` and the other Turf modules (MIT) for geometry helpers; `geojson-vt` (ISC) for tiling; GDAL's GeoJSON driver (MIT) for its autotest fixtures, which are the public files below |
 | Test files | GDAL autotest `ogr/data/geojson` (23 files, MIT, with the GDAL counts), and Natural Earth `ne_110m_admin_0_countries.geojson` (public domain), 177 countries, in the openvwx-scratch version-samples folder `geojson` (not in the repo). The RFC's examples are in the check |
 | Last swept | 2026-12-06 against `e308d46c` |
@@ -29,7 +29,7 @@ Every part of a GeoJSON file, from the outside in, as RFC 7946 names them.
 
 ### Document and top-level object
 
-Code: `web/src/import/geojson.ts` (`readGeoJson`, `documents`)
+Code: `web/packages/geojson/src/read.ts` (`readGeoJson`, `documents`)
 
 - [ ] 🟡 **JSON text in UTF-8** — RFC 7946 and 2008 — Rodeo: reads — a byte order mark is skipped; the text comes in already decoded, so the bytes are read as the caller decodes them (UTF-8 by the spec); invalid UTF-8 is not checked
 - [x] ✅ **`type` member of the top-level object** — all — Rodeo: reads — `FeatureCollection`, `Feature` and each geometry type are read; `Topology` is refused with a reason; any other type is refused as not GeoJSON
@@ -39,7 +39,7 @@ Code: `web/src/import/geojson.ts` (`readGeoJson`, `documents`)
 
 ### Feature and FeatureCollection
 
-Code: `web/src/import/geojson.ts` (`readGeoJson`, `featureRecords`)
+Code: `web/packages/geojson/src/read.ts` (`readGeoJson`, `featureRecords`)
 
 - [x] ✅ **`FeatureCollection` with `features` array** — all — Rodeo: reads — each feature is read in order; an empty collection gives no sets
 - [x] ✅ **`Feature` with `geometry`** — all — Rodeo: reads — a geometry object is read by kind; a `null` geometry (or none) is counted as "no usable geometry" and its attributes are not imported
@@ -49,7 +49,7 @@ Code: `web/src/import/geojson.ts` (`readGeoJson`, `featureRecords`)
 
 ### Geometry objects
 
-Code: `web/src/import/geojson.ts` (`partsOf`, `positions`, `lineOf`); `web/src/import/geo.ts` (`polygonOf`, `recordsOf`)
+Code: `web/packages/geojson/src/read.ts` (`partsOf`, `positions`, `lineOf`); `web/packages/shapefile/src/geo.ts` (`polygonOf`, `recordsOf`)
 
 - [x] ✅ **`Point`** — all — Rodeo: reads — one point in the points set
 - [x] ✅ **`MultiPoint`** — all — Rodeo: reads — one feature with its points in the points set (null members left out and counted)
@@ -66,7 +66,7 @@ Code: `web/src/import/geojson.ts` (`partsOf`, `positions`, `lineOf`); `web/src/i
 
 ### Coordinate reference system
 
-Code: `web/src/import/geojson.ts` (`crsOf`, `METRE_SYSTEMS`, `GEOGRAPHIC_SYSTEMS`)
+Code: `web/packages/geojson/src/read.ts` (`crsOf`, `METRE_SYSTEMS`, `GEOGRAPHIC_SYSTEMS`)
 
 - [x] ✅ **WGS 84 longitude and latitude (RFC 7946)** — RFC 7946 — Rodeo: reads — the set's system is WGS 84 geographic when there is no `crs` member, so the import projects it onto a plane about the data's centre (as it does for a .prj's geographic system)
 - [ ] 🟡 **Named or linked `crs` (2008)** — 2008 — Rodeo: reads — a `name` in the table above gives its system (EPSG codes, CRS84, UTM zones); a `link` is not followed, and an unknown name gives no system, so the import asks for the units. Projected metre systems are placed by the import's plane (their metres), not reprojected; the others are not reprojected at all

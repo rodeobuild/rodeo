@@ -1,10 +1,10 @@
 // What a DXF or DWG drawing holds beside its shapes, placed once the shapes are in (dxfImport.ts):
 // its GROUP objects as Rodeo groups, its LIGHTs as light objects, each entity's extended data
 // (XDATA) as a data record of its application, and each attribute's tag, block, prompt and default
-// as a data record. The reading is in import/dxf.ts.
+// as a data record. The reading is in packages/dxf/src/read.ts.
 
 import { type EditSession, MAX_FIELD_NAME, type RecordFieldSpec, type RecordValue } from "@rodeo.build/vwx";
-import type { DxfDrawing, DxfLight, XDataPair } from "../import/dxf.ts";
+import type { DxfDrawing, DxfLight, XDataPair } from "@rodeo.build/dxf/read";
 
 /**
  * Groups the placed objects of each GROUP (by `idsOf`, the ids made from an entity's index) and names the

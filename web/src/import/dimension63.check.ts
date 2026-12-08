@@ -1,4 +1,4 @@
-// Checks the fixed fields of a type-63 dimension record (the offsets core/edit.ts reads). Run from web/:
+// Checks the fixed fields of a type-63 dimension record (the offsets packages/vwx/src/edit.ts reads). Run from web/:
 //   npx tsx src/import/dimension63.check.ts
 // Built in, with no file: a record laid out here at the offsets the page gives, read back, and a record
 // of another size refused.
@@ -10,10 +10,10 @@
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { readContainer } from "@rodeo.build/vwx/container";
 import { buildTree, splitRecords, type Rec } from "@rodeo.build/vwx/records";
-import { parseDwg } from "./dwg.ts";
+import { parseDwg } from "@rodeo.build/dwg/read";
 
 // The check's own reader of the fixed fields of a dimension record (type 63, always 848 bytes): the
-// offsets the app reads in core/edit.ts (DIM_A, DIM_B, DIM_OFFSET, DIM_DIR) and the two size fields, as
+// offsets the app reads in packages/vwx/src/edit.ts (DIM_A, DIM_B, DIM_OFFSET, DIM_DIR) and the two size fields, as
 // the Vectorworks saves in the Rosetta corpus have them for linear, aligned, angular, radial and
 // diameter dimensions (the same 848-byte layout for all of them; the kind is in the points each one
 // stores, not in a field of its own). Offsets are from the start of the record, the 0x50-byte header

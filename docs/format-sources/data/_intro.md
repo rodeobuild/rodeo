@@ -18,7 +18,7 @@ Allplan `.ndw` has been read since `89a94029` (2026-12-06), ported from open-bim
 
 | Format | Project | Licence | What it gives |
 |---|---|---|---|
-| Allplan `.ndw` (now read, `web/src/import/allplan.ts`) | [open-bim-suite](https://github.com/OpenAEC-Foundation/open-bim-suite) `crates/suite-domain/src/loaders/allplan.rs` | LGPL-3.0 | ~4,000 lines of Rust from a clean-room spec: 3D bodies, macros (doors, windows, furniture), element categories |
+| Allplan `.ndw` (now read, `web/packages/allplan/src/read.ts`) | [open-bim-suite](https://github.com/OpenAEC-Foundation/open-bim-suite) `crates/suite-domain/src/loaders/allplan.rs` | LGPL-3.0 | ~4,000 lines of Rust from a clean-room spec: 3D bodies, macros (doors, windows, furniture), element categories |
 | Archicad 24–29 | same suite, `loaders/archicad.rs` | LGPL-3.0 | ~6,000 lines: a second reading of the records Rodeo's own reader decodes, to compare against |
 | Tekla Structures `.db1` | [tekla-db1-sdk](https://github.com/SchoolerN1/tekla-db1-sdk) | AGPL-3.0 | Schemas for model formats 8.74 to 9.66. (open-bim-suite's Tekla reader is in a private repo; only its adapter is public.) |
 | Navisworks `.nwd` `.nwc` `.nwf` | [NwcIO](https://github.com/IOExtend/NwcIO) | MIT | Reads all three and writes `.nwc`: scene tree, properties, materials, viewpoints, meshes |

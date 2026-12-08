@@ -8,8 +8,8 @@
 | Extensions | `.b3dm`, `.i3dm`, `.pnts`, `.cmpt`, `.json` (a tileset, read by its `root`), `.glb` (1.1 content). A `.json` is read as a tileset only when it has `asset` and `root` |
 | Versions | 3D Tiles 1.0 and 1.1; the Versions table below and [docs/VERSIONS.md](../VERSIONS.md#3d-tiles) |
 | Byte notes | none in FORMAT.md. The tile byte layouts are in the standard: `specification/TileFormats/` (Batched3DModel, Instanced3DModel, PointCloud, Composite, FeatureTable, BatchTable) and `specification/README.adoc` (the y-up to z-up turn, `core-y-up-to-z-up`), of CesiumGS/3d-tiles |
-| Rodeo code | read: `web/src/import/tiles3d.ts` (`readTiles3d`), with glTF content by `parseGltf` in `web/packages/gltf/src/read.ts`, points by the shape of `web/packages/vwx/src/pointcloud.ts` (`cloudToMeshFile`). In the app: **File › Import › Import 3D Tiles…** takes a tile, a `tileset.json` with its tiles picked beside it, or a zip of the tileset's folder (`readTiles3dZip`, paths kept so same-named tiles in different folders are told apart); a tile also opens and drops, and the converter reads tiles |
-| Checks | `web/src/import/tiles3d.check.ts`: 27 checks on tiles built in code (a b3dm, an i3dm with three instances, orientation and scale, quantized positions, a pnts, a cmpt, a tileset with transforms, REPLACE and ADD, a nested tileset, a missing tile, an ECEF tileset that must stand up, and two refusals). With `TILES3D_SAMPLES` set it reads every public tileset and prints parts, faces, points, bounds in metres and skipped |
+| Rodeo code | the package `@rodeo.build/3dtiles` ([web/packages/3dtiles](../../web/packages/3dtiles)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); read: `web/packages/3dtiles/src/read.ts` (`readTiles3d`), with glTF content by `parseGltf` in `web/packages/gltf/src/read.ts`, points by the shape of `web/packages/vwx/src/pointcloud.ts` (`cloudToMeshFile`). In the app: **File › Import › Import 3D Tiles…** takes a tile, a `tileset.json` with its tiles picked beside it, or a zip of the tileset's folder (`readTiles3dZip`, paths kept so same-named tiles in different folders are told apart); a tile also opens and drops, and the converter reads tiles |
+| Checks | `web/packages/3dtiles/src/tiles3d.check.ts`: 27 checks on tiles built in code (a b3dm, an i3dm with three instances, orientation and scale, quantized positions, a pnts, a cmpt, a tileset with transforms, REPLACE and ADD, a nested tileset, a missing tile, an ECEF tileset that must stand up, and two refusals). With `TILES3D_SAMPLES` set it reads every public tileset and prints parts, faces, points, bounds in metres and skipped |
 | References | the 3D Tiles 1.0 and 1.1 specs (OGC Community Standard, github.com/CesiumGS/3d-tiles). Open source: CesiumJS (Apache-2.0, the reference reader), loaders.gl's tiles-3d module (visgl/loaders.gl; licence not checked this session) |
 | Test files | Public Cesium samples (github.com/CesiumGS/3d-tiles-samples, folder `1.0` and `1.1`), in the scratch folder `version-samples/3dtiles` (outside the repo, never committed) with a `SOURCES.tsv`: 1.0 DiscreteLOD (3 b3dm), RequestVolume (1 b3dm building, 4 city b3dm, 1 pnts, a nested city tileset), TreeBillboards (2 i3dm); 1.1 BoundingBoxTests (6 glb), MetadataGranularities (20 glb), MultipleContents (2 glb, one of points). The sample repo has no LICENSE file; Apache-2.0 is assumed, not verified. No public `.cmpt` file was found |
 | Last swept | 2026-12-07 against `68fd3215` |
@@ -29,7 +29,7 @@ Every structure of the tile formats and the tileset, from the outside in. Public
 
 ### Tile headers
 
-Code: `web/src/import/tiles3d.ts` (`readB3dm`, `readI3dm`, `readPnts`, `readCmpt`, `readContent`)
+Code: `web/packages/3dtiles/src/read.ts` (`readB3dm`, `readI3dm`, `readPnts`, `readCmpt`, `readContent`)
 
 - [x] ✅ **b3dm header (28 bytes)** — 1.0 — Rodeo: reads — magic, version, byteLength and the four section lengths; read from the public b3dm files (dragon, building, city)
 - [ ] ⬜ **b3dm legacy headers (20 and 24 bytes)** — pre-1.0 — Rodeo: — — not read. The 1.0 spec in the repo does not describe them (a search found no mention); no public legacy file was looked for
@@ -41,7 +41,7 @@ Code: `web/src/import/tiles3d.ts` (`readB3dm`, `readI3dm`, `readPnts`, `readCmpt
 
 ### Feature tables
 
-Code: `web/src/import/tiles3d.ts` (`column`, `readB3dm`, `readI3dm`, `readPnts`)
+Code: `web/packages/3dtiles/src/read.ts` (`column`, `readB3dm`, `readI3dm`, `readPnts`)
 
 - [x] ✅ **RTC_CENTER** — 1.0 — Rodeo: reads — added to the glTF vertices before the tile transform (city b3dm, public); points and instances too
 - [x] ✅ **POSITION (float32 vec3) for pnts and i3dm** — 1.0 — Rodeo: reads — from the public points.pnts and TreeBillboards i3dm
@@ -57,7 +57,7 @@ Code: `web/src/import/tiles3d.ts` (`column`, `readB3dm`, `readI3dm`, `readPnts`)
 
 ### Content
 
-Code: `web/src/import/tiles3d.ts` (`readB3dm`, `readI3dm`, `readContent`, `addGltf`, `turnOf`)
+Code: `web/packages/3dtiles/src/read.ts` (`readB3dm`, `readI3dm`, `readContent`, `addGltf`, `turnOf`)
 
 - [x] ✅ **Embedded binary glTF (b3dm, i3dm, glb content)** — 1.0 and 1.1 — Rodeo: reads — read by `parseGltf`: meshes, node transforms, materials' colours, textures (as `MeshTexture`), lines and points (their tree)
 - [x] ✅ **glTF y-up to z-up turn** — 1.0 and 1.1 — Rodeo: reads — (x, y, z) goes to (x, -z, y) before the tile transform, as the spec's core-y-up-to-z-up gives it. Checked on the public BoundingBoxTests: each box lands at the bounds its file name gives (`0_2_0-1_4_1` is x 0 to 1, y 2 to 4, z 0 to 1), so z is up
@@ -69,7 +69,7 @@ Code: `web/src/import/tiles3d.ts` (`readB3dm`, `readI3dm`, `readContent`, `addGl
 
 ### Tileset
 
-Code: `web/src/import/tiles3d.ts` (`leavesOf`, `frameOf`, `finish`)
+Code: `web/packages/3dtiles/src/read.ts` (`leavesOf`, `frameOf`, `finish`)
 
 - [x] ✅ **Tree walk with `children`** — 1.0 and 1.1 — Rodeo: reads — every child read through the tree; checked on the DiscreteLOD (3 levels), RequestVolume and MetadataGranularities (20 glb) samples
 - [x] ✅ **`transform` down the tree (column-major, parent times child)** — 1.0 and 1.1 — Rodeo: reads — checked on a built tileset (child moved 10 m along x) and on the public samples (the building's z axis is the ENU up at Philadelphia to four decimal places)
@@ -85,7 +85,7 @@ Code: `web/src/import/tiles3d.ts` (`leavesOf`, `frameOf`, `finish`)
 
 ### Coordinates
 
-Code: `web/src/import/tiles3d.ts` (`frameOf`, `enuMatrix`, `enuAxes`, `finish`)
+Code: `web/packages/3dtiles/src/read.ts` (`frameOf`, `enuMatrix`, `enuAxes`, `finish`)
 
 - [x] ✅ **Earth-centred frame (ECEF)** — 1.0 and 1.1 — Rodeo: reads — chosen when the root has a `region`, or its centre is more than 1,000 km from the origin (the samples' ECEF translations are about 4.7 million m). The model is moved to east, north, up at the centre (WGS 84), so buildings stand up in local metres with z up and no `moved` offset is set
 - [x] ✅ **Local frame** — 1.0 and 1.1 — Rodeo: reads — a tileset with small local numbers is kept as it is (BoundingBoxTests)
@@ -94,7 +94,7 @@ Code: `web/src/import/tiles3d.ts` (`frameOf`, `enuMatrix`, `enuAxes`, `finish`)
 
 ### Points
 
-Code: `web/src/import/tiles3d.ts` (`readPnts`), shape from `web/packages/vwx/src/pointcloud.ts`
+Code: `web/packages/3dtiles/src/read.ts` (`readPnts`), shape from `web/packages/vwx/src/pointcloud.ts`
 
 - [x] ✅ **Points as tree points (`top.points`), a stride cap of 100,000 per tile** — 1.0 — Rodeo: reads — points.pnts gives 125,000 points, 62,500 kept (a warning says so); tags are `Points` (no classification)
 

@@ -1,0 +1,46 @@
+{
+  "name": "@rodeo.build/eps",
+  "version": "0.1.0",
+  "description": "Write Encapsulated PostScript (EPS 3.0) from a page: its vector paths, text and pictures as PostScript, with a screen preview. Reads an EPS file's header, its DSC comments and its preview. No DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/format": "0.1.0",
+    "@rodeo.build/pdf": "0.1.0"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/eps"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "eps",
+    "postscript",
+    "encapsulated",
+    "vector",
+    "file-format"
+  ]
+}

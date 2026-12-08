@@ -9,9 +9,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import type { Pt } from "@rodeo.build/vwx/types";
-import { aciColor, dxfCodePage, dxfFontFamily, dxfHeaderVariables, dxfPlacements, dxfTextDecoder, isBinaryDxf, parseDxf, type DxfDrawing, type DxfEntity, type DxfShape, type XDataPair } from "./dxf.ts";
-import { parseDwg } from "./dwg.ts";
-import { earClip } from "./dxfThick.ts";
+import { aciColor, dxfCodePage, dxfFontFamily, dxfHeaderVariables, dxfPlacements, dxfTextDecoder, isBinaryDxf, parseDxf, type DxfDrawing, type DxfEntity, type DxfShape, type XDataPair } from "@rodeo.build/dxf/read";
+import { parseDwg } from "@rodeo.build/dwg/read";
+import { earClip } from "@rodeo.build/dxf/dxfThick";
 import { keepAttributes } from "../app/dxfExtras.ts";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";

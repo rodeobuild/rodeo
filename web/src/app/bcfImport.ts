@@ -7,8 +7,8 @@
 // shows, hides or colours, its lines, clipping planes and snapshot are counted in the message and left out:
 // they name components by IfcGuid, which Rodeo's objects do not keep yet.
 
-import { readBcf, type BcfFile } from "../import/bcf.ts";
-import { bcfRows, bcfViews, freeName } from "../import/bcfViews.ts";
+import { readBcf, type BcfFile } from "@rodeo.build/bcf";
+import { bcfRows, bcfViews, freeName } from "@rodeo.build/bcf";
 import { countOf } from "@rodeo.build/vwx/meshFile";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";

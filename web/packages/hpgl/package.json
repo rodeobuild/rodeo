@@ -1,0 +1,47 @@
+{
+  "name": "@rodeo.build/hpgl",
+  "version": "0.1.0",
+  "description": "Read HP-GL and HP-GL/2 plot files (and the HP-GL/2 part of PCL files) into the same drawing model as DXF: each pen a layer, its strokes, circles, arcs, labels and fills. No DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/dxf": "0.1.0",
+    "@rodeo.build/format": "0.1.0",
+    "@rodeo.build/vwx": "0.1.0"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/hpgl"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "hpgl",
+    "hp-gl",
+    "plotter",
+    "pcl",
+    "2d",
+    "file-format"
+  ]
+}

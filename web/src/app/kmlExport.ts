@@ -5,9 +5,9 @@
 // shows. Rodeo doesn't take the reference point from a click, or filter by the kind of object.
 
 import { baseOf } from "./saveFormats.ts";
-import { kmlDocument } from "../export/kml.ts";
+import { kmlDocument } from "@rodeo.build/kml";
 import { keepVersion, versionField } from "./exportVersion.ts";
-import { stlMeshes } from "../export/stl.ts";
+import { stlMeshes } from "@rodeo.build/stl";
 import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";
 import { drawingToGeo, formatDegrees, georefThrough, parseDegrees, systemName, type Georef } from "./geoShapes.ts";

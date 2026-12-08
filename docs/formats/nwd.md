@@ -1,15 +1,15 @@
 # Navisworks (.nwd, .nwc, .nwf)
 
-Autodesk Navisworks' three file kinds. A `.nwc` is a geometry cache of one source model (made from a DWG, Revit or other model at export). A `.nwd` is a document holding all of a review's geometry and its review data (viewpoints, markups, clash results). A `.nwf` is a federated list: it names the models, and their placements, that are shown together. All three are one custom binary family, an `LcUStream` chunk stream; the first line of every file is a text header that names the stream and its release. The format is closed. Open readers (NwcIO, MIT) decode triangle strips, polylines and stored normals. Rodeo reads NWC geometry and the model tree from `web/src/import/navisworks.ts`, and the NWF model list through `readNwf`. File › Import › Import Navisworks…, File › Open, a drop and the converter take `.nwc` and `.nwd`; a `.nwf` is refused with the models it names.
+Autodesk Navisworks' three file kinds. A `.nwc` is a geometry cache of one source model (made from a DWG, Revit or other model at export). A `.nwd` is a document holding all of a review's geometry and its review data (viewpoints, markups, clash results). A `.nwf` is a federated list: it names the models, and their placements, that are shown together. All three are one custom binary family, an `LcUStream` chunk stream; the first line of every file is a text header that names the stream and its release. The format is closed. Open readers (NwcIO, MIT) decode triangle strips, polylines and stored normals. Rodeo reads NWC geometry and the model tree from `web/packages/navisworks/src/read.ts`, and the NWF model list through `readNwf`. File › Import › Import Navisworks…, File › Open, a drop and the converter take `.nwc` and `.nwd`; a `.nwf` is refused with the models it names.
 
 | | |
 |---|---|
 | Kind | program |
 | Extensions | `.nwd`, `.nwc`, `.nwf` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#navisworks-nwd-nwc-nwf) has the import/export tick for every version |
-| Byte notes | none in a separate file; each record and header below carries its layout, and the decoded layouts are in `web/src/import/navisworks.ts` |
-| Rodeo code | `web/src/import/navisworks.ts` (`navisworksModel`, the import's entry: `parseNavisworks` for NWC and NWD, a `.nwf` refused with `readNwf`'s model list), dispatched from `web/src/app/meshImport.ts` (format `nwd`; `ndw` is Allplan) and `web/src/convert/read.ts`. A file that names no length unit is taken as metres, z up. Opened in the app (Playwright, 2026-12-07): `rme_basic_sample_project.nwc` 7,273 meshes, 842,079 faces, 3,686 with Navisworks property records, upright; `rst_advanced_sample_project.nwc` 1,136 meshes, 2,437,670 faces in 37 s, every mesh with records; `ENGyn-Sample.nwf` refused, naming `rme_basic_sample_project.nwc` |
-| Checks | `web/src/import/navisworks.check.ts`: about 40 checks on bytes it builds, and with `NWD_SAMPLES` set to a folder it walks every real file there |
+| Byte notes | none in a separate file; each record and header below carries its layout, and the decoded layouts are in `web/packages/navisworks/src/read.ts` |
+| Rodeo code | the package `@rodeo.build/navisworks` ([web/packages/navisworks](../../web/packages/navisworks)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`). `web/packages/navisworks/src/read.ts` (`navisworksModel`, the import's entry: `parseNavisworks` for NWC and NWD, a `.nwf` refused with `readNwf`'s model list), dispatched from `web/src/app/meshImport.ts` (format `nwd`; `ndw` is Allplan) and `web/src/convert/read.ts`. A file that names no length unit is taken as metres, z up. Opened in the app (Playwright, 2026-12-07): `rme_basic_sample_project.nwc` 7,273 meshes, 842,079 faces, 3,686 with Navisworks property records, upright; `rst_advanced_sample_project.nwc` 1,136 meshes, 2,437,670 faces in 37 s, every mesh with records; `ENGyn-Sample.nwf` refused, naming `rme_basic_sample_project.nwc` |
+| Checks | `web/packages/navisworks/src/navisworks.check.ts`: about 40 checks on bytes it builds, and with `NWD_SAMPLES` set to a folder it walks every real file there |
 | References | [IOExtend/NwcIO](https://github.com/IOExtend/NwcIO) (MIT; C#; reads NWC, NWD and NWF without Navisworks, tested on 2016 to 2026 files per its NuGet pages; writes NWC only; active, pushed 2026-12-05). [nwcreate2swig](https://github.com/Vinny-Environment/nwcreate2swig) (GPL-3.0; wraps Autodesk's closed NWcreate SDK for NWC writing, facts only). [PRONOM fmt/857](https://pronom.nationalarchives.gov.uk/fmt/857.xml) (generic NWD signature) and [fmt/860](https://pronom.nationalarchives.gov.uk/fmt/860) (V84 signature). Navisworks API (.NET, needs Navisworks installed). ODA BimNv SDK (commercial; reads NWD, NWC, NWF). |
 | Test files | `version-samples/nwd/lichunk-008/rme_basic_sample_project.nwc`, `rst_advanced_sample_project.nwc` (both NWC, lichunk-008, `navisworks:448`); `version-samples/nwd/lichunk-008/ENGyn-Sample.nwf` (NWF); `version-samples/nwd/skeleton-238/skel_droid_fmt860.nwd` (NWD, header only). Sources and licences in `version-samples/SOURCES.tsv`. No NWD with a review body has been read yet |
 | Last swept | 2026-12-07 against `f9ef23b7` |
@@ -31,7 +31,7 @@ Every part of the file, from the outside in. The reader decodes the container, t
 
 ### Container and header
 
-Code: `web/src/import/navisworks.ts` (`navisworksSections`, `navisworksDirectory`, `zlibAt`, `parseDirectory`).
+Code: `web/packages/navisworks/src/read.ts` (`navisworksSections`, `navisworksDirectory`, `zlibAt`, `parseDirectory`).
 
 - [x] ✅ **Text header line** — all — Rodeo: reads — `#LcUStream-V1.1 binary double release` at offset 0, then the release string. Checked on the two NWC files, the NWF and the skeleton NWD; a non-Navisworks input is refused with "is not a Navisworks file"
 - [ ] 🟡 **Lichunk number** — generic 007 and 008; 2012 onward — Rodeo: reads — three-digit number after `lichunk-`; 008 read on the two NWC, the NWF and the skeleton NWD samples, 007 not in any file read
@@ -41,7 +41,7 @@ Code: `web/src/import/navisworks.ts` (`navisworksSections`, `navisworksDirectory
 
 ### Geometry (NWC and NWD)
 
-Code: `web/src/import/navisworks.ts` (`geometryRecords`, `parseRecord`, `RecordReader`, `mapVertices`, `placer`, `fragmentsOf`).
+Code: `web/packages/navisworks/src/read.ts` (`geometryRecords`, `parseRecord`, `RecordReader`, `mapVertices`, `placer`, `fragmentsOf`).
 
 - [ ] 🟡 **Triangle strips (class 94)** — all — Rodeo: reads — into one part per node per colour, placed by the fragment pose. Alternating winding; a negative determinant reverses it. Tokens and MSB-first packed indices read. The count of triangles matches each record's own primitive count on both real NWC files (0 mismatches). The 8-bit normal palette (NWD) is covered only by a synthetic check; no real NWD body has been read
 - [ ] 🟡 **Polylines (class 95)** — all — Rodeo: — — parsed and counted as skipped, not emitted: `MeshFile` has no slot for lines outside `tree.top.lines`
@@ -54,7 +54,7 @@ Code: `web/src/import/navisworks.ts` (`geometryRecords`, `parseRecord`, `RecordR
 
 ### Model tree and properties
 
-Code: `web/src/import/navisworks.ts` (`HierarchyReader`, `ObjectReader`, `expandTree`, `psetsOf`).
+Code: `web/packages/navisworks/src/read.ts` (`HierarchyReader`, `ObjectReader`, `expandTree`, `psetsOf`).
 
 - [ ] 🟡 **Node hierarchy (model tree)** — all — Rodeo: reads — group (53), leaf (22), partition (32) and username (52) classes give the names and categories of the tree, used as part names, groups (by top level) and tags. Leaf objects are matched to fragments by preorder index
 - [ ] 🟡 **Object properties and categories** — all — Rodeo: reads — property tabs (class 86) are read into `extras.ifc.psets` (the same shape as IFC property sets). The partition roots (`LcOaPartitionProps`) are not fully read: null attribute slots are passed over, so tab values stored there are missing; element IDs and GUIDs are not read
@@ -72,7 +72,7 @@ Code: none yet.
 
 ### Federated list (NWF)
 
-Code: `web/src/import/navisworks.ts` (`readNwf`).
+Code: `web/packages/navisworks/src/read.ts` (`readNwf`).
 
 - [ ] 🟡 **Model list with paths** — NWF — Rodeo: reads — `readNwf` returns the model names and paths the federation names, from the one NWF read (`ENGyn-Sample.nwf`). Paths are relative to the `.nwf`; the list is reported, not imported
 - [ ] ⬜ **Per-model placement and visibility** — NWF — Rodeo: — — transform, hidden flag and display options per model; not decoded

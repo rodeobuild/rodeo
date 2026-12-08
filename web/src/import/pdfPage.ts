@@ -5,9 +5,9 @@
 // No DOM here: the pictures' canvas is only touched when a picture has to be decoded or cut.
 
 import type { Attributes, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
-import { opacityPercent, type PdfColor, type PdfPage, type PdfPicture } from "./pdf.ts";
-import { pendingGradient, type PendingGradient } from "./pdfGradient.ts";
-import { clipShape, isConvexRing } from "./pageClip.ts";
+import { opacityPercent, type PdfColor, type PdfPage, type PdfPicture } from "@rodeo.build/pdf/read";
+import { pendingGradient, type PendingGradient } from "@rodeo.build/pdf/pdfGradient";
+import { clipShape, isConvexRing } from "@rodeo.build/pdf/pageClip";
 import { decodePicture, drawPicture } from "@rodeo.build/vwx/pictureRaster";
 import { pictureShow } from "@rodeo.build/vwx/pictureFit";
 import { encodePng } from "@rodeo.build/codecs";

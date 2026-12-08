@@ -5,16 +5,16 @@
 // of its format is read. This module is loaded by the commands that need it (a dynamic import), so the
 // editor's first load doesn't grow.
 
-import type { CadConvert } from "../import/native.ts";
-import { ifcReader } from "../import/ifc.ts";
+import type { CadConvert } from "@rodeo.build/mcad/read";
+import { ifcReader } from "./ifcLoader.ts";
 import { occtLib, releaseOcct } from "./occtLib.ts";
-import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
+import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import { stopsAfterTrap } from "@rodeo.build/vwx/parasolid";
 import { type EditSession, openVwx } from "@rodeo.build/vwx";
 import { readAny } from "../convert/read.ts";
 import { type Libraries, useLibraries } from "../convert/libs.ts";
 import { convertInWorker } from "./nativeImport.ts";
-import { browserRevit, browserRevitAgain } from "../import/rvtBrowser.ts";
+import { browserRevit, browserRevitAgain } from "./rvtBrowser.ts";
 
 /** Loads once and hands back the same thing after; a failed load is tried again next time. */
 function once<T>(load: () => Promise<T>): () => Promise<T> {

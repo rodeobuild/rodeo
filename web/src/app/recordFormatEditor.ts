@@ -15,7 +15,7 @@ import { store } from "./state.ts";
 import { formatLength, parseLength } from "@rodeo.build/vwx/units";
 import "./recordFormatEditor.css";
 
-/** the most UTF-16 units a field name takes (core/params.ts MAX_FIELD_NAME) */
+/** the most UTF-16 units a field name takes (packages/vwx/src/params.ts MAX_FIELD_NAME) */
 const MAX_FIELD_NAME = 63;
 
 /** what a new field can be */

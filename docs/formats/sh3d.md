@@ -8,9 +8,9 @@ Sweet Home 3D is eTeks' free home planner. A home file (`.sh3d`) is a ZIP archiv
 | Extensions | `.sh3d` (read); `.sh3f`, `.sh3t`, `.sh3p` (refused with a message) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#sweet-home-3d): before 5.3 (refused), 5300 and 7400 (read in part) |
 | Byte notes | the DTD: `SweetHome3D.dtd` (published, GPL); the serialized `Home` is not decoded (see Ledger) |
-| Rodeo code | read: `web/src/import/sh3d.ts` (`readSh3d`), as **File › Import › Import Sweet Home 3D…**, File › Open, a drop and the converter (`.sh3f`, `.sh3t` and `.sh3p` drops are refused with their message). write: none |
-| Checks | `web/src/import/sh3d.check.ts` (in-code homes, a zip writer, a plan PNG; `SH3D_SAMPLES` walks the public samples, `SH3D_PLAN_PNG` and `SH3D_PLAN_FILE` write a plan; the material checks (two OBJ materials in one model, colour wins over a child, an undeclared material, a texture child with its uvs; a Collada and a 3DS model of two materials, red and grey, where a grey child recolours the grey parts by name and the red keeps its colour, a child named for the material's id changes nothing, a piece colour wins, and an undeclared 3DS name is counted), and the stair cut checks (a stair footprint of 0.95 m² in a 400 by 300 cm room gives a floor of 11.05 m², and a low stair cuts nothing); the built SketchUp-style Collada model (edge lines, inches, z up, a picture in a subfolder) gives 12 faces and one texture, where the HEAD reader gave 0 faces and 0 textures, and the subfolder case alone fails on HEAD too; the wall cut checks (built homes, each checked by the wall's volume after the cut and by where the jambs sit: a door, a window with wall parts, a pocket, both sides, two doors, a sloping wall, a cut-out shape, an arch outline, an SVG cut-out shape, a hidden level, a door 0.2 and 10 degrees off, a curved wall with a tangent door (volume against its footprint's sampled area, and a ray through the hole), a door off a curved wall), the 3DS pyramid (a 3DS model taller than it is deep: its parts span 2000 by 1000 by 4000 mm, the apex at the top over the middle), and the front outline (a door with no cut-out shape cut by its model's front triangle, 2,290,000 cm³ as expected; a box model, a model with no face toward +z, and an explicit default shape each cut by the box) |
-| References | `SweetHome3D.dtd` (Sweet Home 3D 2024, GPL-2.0 or later, eTeks): element and attribute names, copied from it by name only. Sweet Home 3D's source (GPL): `HomePieceOfFurniture3D` and `Room3D` read for the material and staircase rules, nothing copied. Collada and OBJ readers: `web/src/import/collada.ts`, `web/src/import/mesh.ts` |
+| Rodeo code | the package `@rodeo.build/sh3d` ([web/packages/sh3d](../../web/packages/sh3d)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`). read: `web/packages/sh3d/src/read.ts` (`readSh3d`), as **File › Import › Import Sweet Home 3D…**, File › Open, a drop and the converter (`.sh3f`, `.sh3t` and `.sh3p` drops are refused with their message). write: none |
+| Checks | `web/packages/sh3d/src/sh3d.check.ts` (in-code homes, a zip writer, a plan PNG; `SH3D_SAMPLES` walks the public samples, `SH3D_PLAN_PNG` and `SH3D_PLAN_FILE` write a plan; the material checks (two OBJ materials in one model, colour wins over a child, an undeclared material, a texture child with its uvs; a Collada and a 3DS model of two materials, red and grey, where a grey child recolours the grey parts by name and the red keeps its colour, a child named for the material's id changes nothing, a piece colour wins, and an undeclared 3DS name is counted), and the stair cut checks (a stair footprint of 0.95 m² in a 400 by 300 cm room gives a floor of 11.05 m², and a low stair cuts nothing); the built SketchUp-style Collada model (edge lines, inches, z up, a picture in a subfolder) gives 12 faces and one texture, where the HEAD reader gave 0 faces and 0 textures, and the subfolder case alone fails on HEAD too; the wall cut checks (built homes, each checked by the wall's volume after the cut and by where the jambs sit: a door, a window with wall parts, a pocket, both sides, two doors, a sloping wall, a cut-out shape, an arch outline, an SVG cut-out shape, a hidden level, a door 0.2 and 10 degrees off, a curved wall with a tangent door (volume against its footprint's sampled area, and a ray through the hole), a door off a curved wall), the 3DS pyramid (a 3DS model taller than it is deep: its parts span 2000 by 1000 by 4000 mm, the apex at the top over the middle), and the front outline (a door with no cut-out shape cut by its model's front triangle, 2,290,000 cm³ as expected; a box model, a model with no face toward +z, and an explicit default shape each cut by the box) |
+| References | `SweetHome3D.dtd` (Sweet Home 3D 2024, GPL-2.0 or later, eTeks): element and attribute names, copied from it by name only. Sweet Home 3D's source (GPL): `HomePieceOfFurniture3D` and `Room3D` read for the material and staircase rules, nothing copied. Collada and OBJ readers: `web/packages/collada/src/read.ts`, `web/src/import/mesh.ts` |
 | Test files | `openvwx-scratch/version-samples/sh3d/` (outside the repo): six example homes from sweethome3d.com/examples (`SweetHome3DExample2` to `7`, version 5300) and six community homes from sweethome3d.com/gallery (`AlpsHotel`, `Loft_Apartment`, `Modern_Flat`, `Modern_Office`, `Small-flat-35mq`, `bedroom`, version 7400), 125 MB in all. `pictures/Alps-Hotel-3.png` (a gallery plan) and `reference/SweetHome3D.dtd`. Each has a row in `openvwx-scratch/version-samples/SOURCES.tsv`. The material children, stair cut-outs, cut-out shapes and front outlines are counted on these same twelve homes; the checks build their own homes |
 | Last swept | 2026-12-08 against `c80394c0` |
 
@@ -30,7 +30,7 @@ Counts are occurrences across the 12 homes in the samples, unless a file is name
 
 ### Container and header
 
-Code: `web/src/import/sh3d.ts` (`readSh3d`, `unzip` from `zip.ts`)
+Code: `web/packages/sh3d/src/read.ts` (`readSh3d`, `unzip` from `zip.ts`)
 
 - [x] ✅ **ZIP container** — 5.3, 7.4 — Rodeo: reads — `unzip` (`zip.ts`) reads the central directory; the 12 homes are deflated, the `.sh3p` plugin stored
 - [ ] 🟡 **`home` element attributes** — 5.3, 7.4 — Rodeo: reads `version` (marker only) and `wallHeight` (the default height of a wall with none) — `name`, `camera`, `selectedLevel`, `furnitureSortedProperty`, `furnitureDescendingSorted`, `basePlanLocked` are UI state, not read
@@ -40,14 +40,14 @@ Code: `web/src/import/sh3d.ts` (`readSh3d`, `unzip` from `zip.ts`)
 
 ### Levels
 
-Code: `web/src/import/sh3d.ts` (`levels`, `levelOf`, `ceilingOf`)
+Code: `web/packages/sh3d/src/read.ts` (`levels`, `levelOf`, `ceilingOf`)
 
 - [ ] 🟡 **`level`: id, name, elevation, floorThickness, height** — 5.3, 7.4 — Rodeo: reads — items sit at their level's elevation; a level's height defaults to the home's `wallHeight`; a room's ceiling sits under the level above's floor (its elevation less its floor thickness), else at the level's own height. `elevationIndex` is not read (levels are ordered by elevation)
 - [ ] 🟡 **`level`: viewable, visible** — 5.3 (`visible` in Example6), 7.4 (`visible` in AlpsHotel) — Rodeo: reads — a level with either false is not drawn in 3D; Example6 hides 3 of its 6 levels, AlpsHotel 2 of 4. `viewable` is absent from every sample. The DTD gives both defaults true
 
 ### Walls
 
-Code: `web/src/import/sh3d.ts` (wall loop)
+Code: `web/packages/sh3d/src/read.ts` (wall loop)
 
 - [ ] 🟡 **`wall`: xStart, yStart, xEnd, yEnd, thickness, height, heightAtEnd, level** — 5.3, 7.4 (515 walls in the 12 homes) — Rodeo: reads — a prism per wall, its thickness centred on its line, from the level's elevation up to `height`, sloping to `heightAtEnd`; a wall with no length is skipped and counted. Checked: a 500 cm wall gives 0 to 5000 mm by ±100 mm by 0 to 2500 mm; a wall sloping 250 to 100 cm gives tops 2500 and 1000 mm
 - [ ] 🟡 **Walls cut by the doors and windows in them** — 5.3, 7.4 (all 214 drawn doors and windows cut a wall; 210 go through its whole thickness; 27 sit on hidden levels and cut nothing) — Rodeo: reads — a straight wall is cut into a grid of cells (its length, thickness and height, with the cut's edges and the points where a sloping top crosses a grid height), and each cell inside a cut is left out; each cell's faces are turned out one by one, and a face two solid cells share is not written, so a wall is one closed surface with no faces inside it (a first version wrote every cell's six faces, back to back inside the wall). The cut is the opening's footprint across the wall (its depth, both sides extended by two wall thicknesses when `wallCutOutOnBothSides`), and along it the opening's extent (the piece's width, `wallWidth` and `wallLeft`, or the cut-out shape's bounds), from the floor to the top of the opening (`wallHeight` and `wallTop`). Source: Sweet Home 3D's `Wall3D.createWallGeometries` (the footprint intersection, both-sides depth) and `createGeometriesSurroundingDoorOrWindow` (the opening's front area, its transform), `ModelManager.getFrontArea` (the cut-out shape's y flip; with no cut-out shape in the file, the model's front outline, `frontOutline`), read in the keich/SweetHome3D mirror (GPL, not copied; written from the method). Checked by volume and by jamb positions in the built cases. Curved walls and cut-out outlines are the next two rows. Not done: openings not parallel to their wall (over half a degree, counted as skewed)
@@ -60,7 +60,7 @@ Code: `web/src/import/sh3d.ts` (wall loop)
 
 ### Rooms
 
-Code: `web/src/import/sh3d.ts` (room loop, `earcut`)
+Code: `web/packages/sh3d/src/read.ts` (room loop, `earcut`)
 
 - [ ] 🟡 **`room`: point children, floorColor, floorVisible** — 5.3, 7.4 (135 rooms) — Rodeo: reads — the outline is triangulated with earcut (concave rooms fine) at the level's elevation, coloured by floorColor; drawn unless floorVisible is false (the DTD default is true). Checked: a 4 m by 3 m room is 12 m²; an L-shaped room is 4 m²
 - [ ] 🟡 **`room`: ceilingVisible, ceilingColor** — 5.3, 7.4 — Rodeo: reads — a ceiling face on each room, drawn unless ceilingVisible is false (the DTD default is true, so it is drawn by default), on the `Ceilings` class, which comes in hidden so the home is seen into from above as in Sweet Home 3D's aerial view. Its height rule is an Open question
@@ -68,7 +68,7 @@ Code: `web/src/import/sh3d.ts` (room loop, `earcut`)
 
 ### Furniture, doors, windows and lights
 
-Code: `web/src/import/sh3d.ts` (`addPiece`, `walk`)
+Code: `web/packages/sh3d/src/read.ts` (`addPiece`, `walk`)
 
 - [ ] 🟡 **`pieceOfFurniture`: x, y, elevation, angle, width, depth, height, name, level** — 5.3, 7.4 (1,972 pieces) — Rodeo: reads — the model is scaled to width by depth by height, turned by angle (clockwise on screen, as Sweet Home 3D turns it), and its bottom sits at the level's elevation plus `elevation`. The sign of the angle is checked on the 160 doors and windows within 15 cm of a wall in the 12 homes: the unsigned angle lines up with the wall in every home at least as often as the negated one, clearly more often in Example4 (12 against 5) and Modern_Office (17 against 8)
 - [ ] 🟡 **`pieceOfFurniture`: model, modelRotation, modelMirrored** — 5.3, 7.4 — Rodeo: reads — the 3×3 row-major rotation (default identity) applied first, the model's bounding box fitted after it, a mirror flips the width. Checked: a mirrored wedge's low side moves to the other end of its width
@@ -91,32 +91,32 @@ Code: `web/src/import/sh3d.ts` (`addPiece`, `walk`)
 
 ### Models and archive entries
 
-Code: `web/src/import/sh3d.ts` (`loadModel`, `modelKind`, `siblingsOf`); `web/packages/obj/src/read.ts` (`parseObj`), `web/packages/format/src/text.ts` (`decodeText`, which the editor calls `objText`); `web/src/import/collada.ts` (`parseCollada`)
+Code: `web/packages/sh3d/src/read.ts` (`loadModel`, `modelKind`, `siblingsOf`); `web/packages/obj/src/read.ts` (`parseObj`), `web/packages/format/src/text.ts` (`decodeText`, which the editor calls `objText`); `web/packages/collada/src/read.ts` (`parseCollada`)
 
 - [ ] 🟡 **OBJ model with `.mtl` and images in its folder** — 5.3, 7.4 (most models) — Rodeo: reads — `parseObj` with the entries of the model's own folder, so its `.mtl` and images are found by base name. A model name written with `%20` for a space is decoded (`15/Ceramic%20hob.obj`)
 - [ ] 🟡 **3DS model (`4D 4D` header)** — none in the samples — Rodeo: reads through `parse3ds` and turns the model z up to y up as Max3DSLoader does, before the piece is sized and placed (`yUpModel` in `parseModelEntry`); checked on a built pyramid (2000 by 1000 by 4000 mm, the apex at the top over the middle), never on a public file. Not done: the file's master scale (reported, not applied) and MESH_MATRIX (Open questions)
-- [x] ✅ **Collada model (`.dae`, XML) and a zip of one (KMZ)** — 7.4 (22 `.dae` in `bedroom`, 28 pieces) — Rodeo: reads through `parseCollada` and `parseKmz`, then `yUpModel` (`sh3d.ts`) makes each one's parts y up. Three causes, each found and fixed in `sh3d.ts`: (1) a SketchUp model's edge `<lines>` make `parseCollada` return a tree with its faces on the tree and `parts` empty, and this reader read only `parts`, so the 22 models gave no faces with no warning (the tree is now unfolded through its instances); (2) the model is z up (SketchUp), and the reader's parts are z up, so each is turned to y up by (x, y, z) to (x, z, −y), a rotation; (3) a picture is named relative to the model's folder, and the pictures in its subfolders (`model/Color_K02.jpg`) were not offered to the reader, so those textures were not read. Now `bedroom` reads 2,017 parts and 367,741 faces (was 1,182 and 178,009), 1,074 furniture parts (was 239), and the 22 models give no "not saved in the file" warnings. Checked: the built case (above); and against Home.xml, a stock piece's model extent equals its home size on all three axes (the Malm dresser, KALLAX, Eket, a plant pot, a knob, the armchair, 1.000 each), which confirms the inch unit and the axes (model X to width, Z to depth, Y to height). Pieces the user resized keep the stored box, which is the piece's size (the model's own extent differs there, as expected)
+- [x] ✅ **Collada model (`.dae`, XML) and a zip of one (KMZ)** — 7.4 (22 `.dae` in `bedroom`, 28 pieces) — Rodeo: reads through `parseCollada` and `parseKmz`, then `yUpModel` (`read.ts`) makes each one's parts y up. Three causes, each found and fixed in `sh3d.ts`: (1) a SketchUp model's edge `<lines>` make `parseCollada` return a tree with its faces on the tree and `parts` empty, and this reader read only `parts`, so the 22 models gave no faces with no warning (the tree is now unfolded through its instances); (2) the model is z up (SketchUp), and the reader's parts are z up, so each is turned to y up by (x, y, z) to (x, z, −y), a rotation; (3) a picture is named relative to the model's folder, and the pictures in its subfolders (`model/Color_K02.jpg`) were not offered to the reader, so those textures were not read. Now `bedroom` reads 2,017 parts and 367,741 faces (was 1,182 and 178,009), 1,074 furniture parts (was 239), and the 22 models give no "not saved in the file" warnings. Checked: the built case (above); and against Home.xml, a stock piece's model extent equals its home size on all three axes (the Malm dresser, KALLAX, Eket, a plant pot, a knob, the armchair, 1.000 each), which confirms the inch unit and the axes (model X to width, Z to depth, Y to height). Pieces the user resized keep the stored box, which is the piece's size (the model's own extent differs there, as expected)
 - [ ] 🟠 **Line-only OBJ placeholder (no faces in the file)** — 5.3, 7.4 (in `bedroom`: 38 pieces, `19/Tar5_v6_konyha_egyenes21.obj` 2,160 lines, 6 pieces; `21/invisibleInwardLightHalfSphere.obj` 256 lines, 6 pieces; `76` 33 lines, 25 pieces; `89` 2 lines, 1 piece) — Rodeo: skips and counts ("model with no faces read"), correctly: the file has only `l` lines, so there are no faces to read. `76` is the 1,310-byte placeholder (21 `v`, 33 `l`), the same file as `lightSource.obj` in the Modern Flat, Loft and Alps homes. What they mark in the plan is not known
 - [ ] 🟠 **Catalogue icons (numbered entries, PNG or JPEG)** — 5.3, 7.4 (dozens to over a hundred per home) — Rodeo: — — named by the `icon` attribute; not read
 - [ ] 🟡 **Unknown model format** — none in the samples — Rodeo: skips and counts, with a warning naming the model — a model the reader does not recognise (not OBJ, 3DS, Collada or a zip of one) is counted, not drawn
 
 ### Plan items not drawn
 
-Code: `web/src/import/sh3d.ts` (end of `readSh3d`)
+Code: `web/packages/sh3d/src/read.ts` (end of `readSh3d`)
 
 - [ ] 🟠 **`dimensionLine`, `label`, `polyline`, `compass`** — 5.3, 7.4 (97, 19, 24, 12) — Rodeo: skips and counts — they are plan-only drawing; `text` and `textStyle` (19 and 507) are their text, not drawn
 - [ ] ⬜ **`observerCamera`, `camera`, `environment`, `backgroundImage`, `transformation`, `property`, `furnitureVisibleProperty`, `print`** — 5.3, 7.4 (28, 19, 12, 1, 1, 137, 61) — Rodeo: — — view and home settings, not read
 
 ### Frame and orientation
 
-Code: `web/src/import/sh3d.ts` (`mm`, the `frame` it returns)
+Code: `web/packages/sh3d/src/read.ts` (`mm`, the `frame` it returns)
 
 - [ ] 🟡 **Plan frame: x to the right, y down the plan, elevation up** — 5.3, 7.4 — Rodeo: reads — output X = x × 10, Y = −y × 10, Z = elevation × 10, millimetres, `frame: { mm: 1, yUp: false }`. Checked on AlpsHotel: its plan picture (`Alps-Hotel-3.png`, gallery) has a wing on the east side running south from the building's lower part, and the rendered plan has the same wing in the same place; the compass in the picture points north up, as the plan does. One home, one picture
 - [ ] 🟡 **Units: centimetres** — all — Rodeo: reads — every length in the XML is centimetres (the DTD's and the samples' values agree)
 
 ### Libraries (refused)
 
-Code: `web/src/import/sh3d.ts` (`libraryKind`, refused by name before the archive is read)
+Code: `web/packages/sh3d/src/read.ts` (`libraryKind`, refused by name before the archive is read)
 
 - [ ] ⬜ **`.sh3f` furniture library** — not in the samples — Rodeo: refuses — with the message "a Sweet Home 3D furniture library (.sh3f), not a home"
 - [ ] ⬜ **`.sh3t` texture library** — not in the samples — Rodeo: refuses — with the message "a Sweet Home 3D texture library (.sh3t), not a home"

@@ -13,7 +13,7 @@ with `vendor/rvt-rs` alone.
   predicates in the constrained triangulation, and a check that the mesh closes as drawn.
   `thirdPass: "only"` in the open limits runs it and answers
   `{ replaced: [{ element_id, index, entity }] }`, the elements it draws in full, which
-  `readDetailWith` (`src/import/rvtModel.ts`) swaps into the model by `element_id` where the
+  `readDetailWith` (`packages/rvt/src/rvtModel.ts`) swaps into the model by `element_id` where the
   opened model still has a box. Without it (`thirdPass: "off"`, the default) it reads a model as
   `vendor/rvt-rs` did then.
 - Built with rustc 1.97.1 and wasm-bindgen 0.2.118 (`--target web --out-name rvt`).

@@ -8,7 +8,7 @@ An Inventor part holds one part's model: its ASM (ACIS-based, Autodesk ShapeMana
 | Extensions | `.ipt` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#inventor-part-ipt) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md; the RSe layouts are cadmpeg's (cadmpeg's `inventor.md`, CC-BY-4.0, not vendored here) and the survey's monozukuri-ai/inventor-kit notes |
-| Rodeo code | read: `web/src/import/native.ts` (`readNative`, `MODULES.inventor`, `WASM.inventor`), `web/src/import/step.ts` (`readStep`); the module `web/vendor/cadmpeg/inventor/` (`cadmpeg.js`, `cadmpeg.d.ts`, `cadmpeg_bg.wasm`); the build `web/scripts/cadmpeg-wasm.sh`; write: none |
+| Rodeo code | the package `@rodeo.build/mcad` ([web/packages/mcad](../../web/packages/mcad)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); the loaders are `web/src/app/cadmpegLoaders.ts`; read: `web/packages/mcad/src/read.ts` (`readNative`, `MODULES.inventor`, `WASM.inventor`), `web/packages/step/src/read.ts` (`readStep`); the module `web/vendor/cadmpeg/inventor/` (`cadmpeg.js`, `cadmpeg.d.ts`, `cadmpeg_bg.wasm`); the build `web/scripts/cadmpeg-wasm.sh`; write: none |
 | Checks | `web/src/import/native.check.ts` (the reader, title, warnings and level, plus the corpus of every public Inventor part it finds) |
 | References | open-source survey (`mcad-native`, Inventor entry): [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `inventor.md`, RSe schema 31, segment majors 15 to 31), [monozukuri-ai/inventor-kit](https://github.com/monozukuri-ai/inventor-kit) (Rust with Python API; the ordered feature tree and `.iam` placements; licence reported as Other, facts only), [jmplonka/InventorLoader](https://github.com/jmplonka/InventorLoader) (Python, GPL-2.0, facts only; the RSe stream names and ACIS SAT and SAB), [TWiesendanger/ExtrabbitCode.Inventor.MetaReader](https://github.com/TWiesendanger/ExtrabbitCode.Inventor.MetaReader) (C#, MIT; title, part number and author for the file-info panel) |
 | Test files | public: the Inventor parts `native.check.ts` runs through the reader (public corpus; the survey names the solidcraft Inventor import tests, licence per repo) |
@@ -31,7 +31,7 @@ Every part of an Inventor part file, from the outside in. Rodeo never parses the
 
 ### Container and RSe database
 
-Code: `web/vendor/cadmpeg/inventor/cadmpeg.d.ts`, `web/src/import/native.ts`
+Code: `web/vendor/cadmpeg/inventor/cadmpeg.d.ts`, `web/packages/mcad/src/read.ts`
 
 - [ ] 🟡 **OLE2 compound file and `RSeStorage`** — all — Rodeo: reads (through cadmpeg) — the storage tree the part is held in; cadmpeg detects the format from the bytes
 - [ ] 🟡 **`RSeDb` header (identifier, schema 31, creation and save version tuples)** — schema 31 — Rodeo: reads (through cadmpeg) — the save version and schema decide which segment layout applies; Rodeo keeps none of the values
@@ -43,9 +43,9 @@ Code: `web/vendor/cadmpeg/inventor/cadmpeg.d.ts`, `web/src/import/native.ts`
 
 ### Body (ASM, SAB form)
 
-Code: `web/src/import/native.ts`, `web/src/import/step.ts`
+Code: `web/packages/mcad/src/read.ts`, `web/packages/step/src/read.ts`
 
-- [ ] 🟡 **ASM kernel bytes (`ASM BinaryFile4` or `ASM BinaryFile8`, SAB)** — kernel SAB 22000 to 23200 — Rodeo: reads (through cadmpeg) — cadmpeg reads the body and writes it as STEP; the ACIS SAB reader in `web/src/import/acis.ts` is a different reader (for DWG and DXF solids) and is not used for `.ipt`
+- [ ] 🟡 **ASM kernel bytes (`ASM BinaryFile4` or `ASM BinaryFile8`, SAB)** — kernel SAB 22000 to 23200 — Rodeo: reads (through cadmpeg) — cadmpeg reads the body and writes it as STEP; the ACIS SAB reader in `web/packages/acis/src/read.ts` is a different reader (for DWG and DXF solids) and is not used for `.ipt`
 - [ ] 🟡 **ASM body as STEP (cadmpeg's `to_step`)** — all — Rodeo: reads — the STEP is read by OpenCascade (see step.md); the part is titled "Name (Inventor part)"
 - [ ] 🟡 **Warnings and support level** — all — Rodeo: reads (through cadmpeg) — cadmpeg's warnings and level come back with the model; the survey gives the `.ipt` level as L3 (for `.ipt` and `.iam`, cadmpeg's readme)
 - [ ] ⬜ **Body colours and appearances** — all — Rodeo: — not read; the part comes in as its geometry, coloured only where the STEP keeps colour

@@ -8,8 +8,8 @@ AVEVA's plant model: PDMS, E3D and AVEVA Review write a `.rvm` as a binary tree 
 | Extensions | `.rvm` (read); `.att` (read beside an `.rvm` of the same name, picked or dropped with it, not on its own); `.rev` (not read, see the Open questions) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#aveva-rvm) has the import tick for every version (the rows are read from the file's HEAD version and MODL) |
 | Byte notes | this page: the chunk tables in the ledger, checked against the public Huldra files below |
-| Rodeo code | read: `web/src/import/rvm.ts` (`readRvm(bytes, name, att?)`), with `parseRvmAtt` for the `.att` text; opened by File › Open, File › Import › Import AVEVA RVM…, a drop and the converter (`app/meshImport.ts`, `convert/read.ts`), the `.att` taken when it is picked or dropped with its `.rvm`, each group's attributes put on its own parts as the `AVEVA attributes` set in Object Info (checked in the browser with WD1-PSUP.RVM and a two-line .att naming one of its groups); write: none |
-| Checks | `web/src/import/rvm.check.ts`: builds RVM bytes in code, one primitive of each kind under a rigid matrix (bounds, area, volume and outward faces, against exact formulas), a facet group with a hole and a concave polygon, groups, names, material colours, transparency, the `.att`, and the refusals; with `RVM_SAMPLES` set to a folder, every `.rvm` there (with its `.att`) prints a row |
+| Rodeo code | the package `@rodeo.build/rvm` ([web/packages/rvm](../../web/packages/rvm)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`). read: `web/packages/rvm/src/read.ts` (`readRvm(bytes, name, att?)`), with `parseRvmAtt` for the `.att` text; opened by File › Open, File › Import › Import AVEVA RVM…, a drop and the converter (`app/meshImport.ts`, `convert/read.ts`), the `.att` taken when it is picked or dropped with its `.rvm`, each group's attributes put on its own parts as the `AVEVA attributes` set in Object Info (checked in the browser with WD1-PSUP.RVM and a two-line .att naming one of its groups); write: none |
+| Checks | `web/packages/rvm/src/rvm.check.ts`: builds RVM bytes in code, one primitive of each kind under a rigid matrix (bounds, area, volume and outward faces, against exact formulas), a facet group with a hole and a concave polygon, groups, names, material colours, transparency, the `.att`, and the refusals; with `RVM_SAMPLES` set to a folder, every `.rvm` there (with its `.att`) prints a row |
 | References | cdyk/rvmparser, MIT (`src/ParserRVM.cpp` for the chunks, `src/TriangulationFactory.cpp` for each primitive's shape and parameters, `src/ParserAtt.cpp` for the attribute text, `src/Colorizer.cpp` for the colour table): read for the layouts and formulas, no code copied; Equinor's Huldra licence (`huldra/equinor-open-data-licence-huldra.pdf` in the samples) |
 | Test files | public, under `version-samples/rvm/` (see its `SOURCES.tsv`): Equinor's Huldra `WD1-PSUP.RVM` (equinor/rvmsharp, MIT repo) and `HE-STRU.RVM` (vegarringdal/rvm_parser_glb; the Huldra licence); Aspose.3D's `att-test.rvm` (a text RVM, refused) and `att-test.att` (MIT) |
 | Last swept | 2026-12-07 against `b0cff1c6`. In the browser: WD1-PSUP.RVM opens as 2,185 meshes, 74,688 faces and 129 3D polygons, HE-STRU.RVM as 7,036 meshes, 542,325 faces and 3,706 3D polygons (about 20 s), the platform whole and in its material colour; the text att-test.rvm is refused saying it is a text RVM |
@@ -28,7 +28,7 @@ How each form is told apart and what changed. HEAD's version is the u32 after it
 
 ## Ledger
 
-Code: `web/src/import/rvm.ts`
+Code: `web/packages/rvm/src/read.ts`
 
 ### Chunks and the file
 

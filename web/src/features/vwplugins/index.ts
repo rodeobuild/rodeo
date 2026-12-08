@@ -12,7 +12,7 @@ import type { Row } from "../../app/menu.ts";
 import { showDialog } from "../../app/menubar.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
-import { controlPointsOf, isVwPlugin, objectShape, readVwPlugin, type VwPlugin } from "../../import/vwplugin.ts";
+import { controlPointsOf, isVwPlugin, objectShape, readVwPlugin, type VwPlugin } from "@rodeo.build/vwplugin";
 import { unzip } from "@rodeo.build/codecs";
 import { showAlert } from "../plugins/ui.ts";
 import type { PluginUi } from "../python/runner.ts";

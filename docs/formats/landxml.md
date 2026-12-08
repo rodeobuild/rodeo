@@ -7,9 +7,9 @@ LandXML is an XML exchange format for civil engineering and surveying data: terr
 | Kind | geo |
 | Extensions | `.xml` (no other extension is conventional). Sniff by the root element: `LandXML`, in any namespace prefix |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#landxml-xml) has the four rows (1.0, 1.1, 1.2, 2.0) |
-| Byte notes | none: the text is read as XML. The schema is the byte source: `web/src/import/landxml.ts` reads the 1.2 schema's element names, checked against the XSD copy kept with the samples |
-| Rodeo code | `web/src/import/landxml.ts` (`parseLandXml`), on the generic XML reader `web/packages/codecs/src/xml.ts`; imported by File › Import › Import LandXML… and a dropped or opened `.xml` whose root is `LandXML` (`xmlModelFormat` and `nearOrigin` in `web/src/import/mesh.ts`, which moves a model past 10 km to lie about the origin and says from where), and converted (`web/src/convert/read.ts`) |
-| Checks | `web/src/import/landxml.check.ts`: 50 checks on small files written in the check: a TIN in metres and in US survey feet (N E Z order, an invisible face, a breakline, a CgPoint), a line and a curve chained, both curve rotations, a tangent-form curve with the line after it, a clothoid spiral that meets its End, a spiral with no radii drawn as chords, a parcel, a pntRef, large coordinates, a grid with no faces and a grid quad split in two, a profile with a vertical curve (apex lowered to 19), a pipe network, survey and monument text, a 2.0 file with prefixed names, and the refusals. With `LANDXML_SAMPLES` it walks every file in a folder and prints one row each |
+| Byte notes | none: the text is read as XML. The schema is the byte source: `web/packages/landxml/src/read.ts` reads the 1.2 schema's element names, checked against the XSD copy kept with the samples |
+| Rodeo code | the package `@rodeo.build/landxml` ([web/packages/landxml](../../web/packages/landxml)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); read: `web/packages/landxml/src/read.ts` (`parseLandXml`), on the generic XML reader `web/packages/codecs/src/xml.ts`; imported by File › Import › Import LandXML… and a dropped or opened `.xml` whose root is `LandXML` (`xmlModelFormat` and `nearOrigin` in `web/src/import/mesh.ts`, which moves a model past 10 km to lie about the origin and says from where), and converted (`web/src/convert/read.ts`) |
+| Checks | `web/packages/landxml/src/landxml.check.ts`: 50 checks on small files written in the check: a TIN in metres and in US survey feet (N E Z order, an invisible face, a breakline, a CgPoint), a line and a curve chained, both curve rotations, a tangent-form curve with the line after it, a clothoid spiral that meets its End, a spiral with no radii drawn as chords, a parcel, a pntRef, large coordinates, a grid with no faces and a grid quad split in two, a profile with a vertical curve (apex lowered to 19), a pipe network, survey and monument text, a 2.0 file with prefixed names, and the refusals. With `LANDXML_SAMPLES` it walks every file in a folder and prints one row each |
 | References | LandXML XSD 1.0, 1.1, 1.2 and 2.0 (LandXML.org, free). Open source from the survey: OpenAEC-Foundation/open-bim-suite (LGPL-3.0, Rust; reads LandXML surfaces into meshes), nathancrews/LandXML2glTF (no licence in the API result), lekks/tin2dem (MIT, TIN to DEM), iskandern/KoTIN (Apache-2.0, a surface viewer), lutraconsulting/qgis-landxml-mesh-plugin (GPL-2.0-only: facts only) |
 | Test files | Public LandXML samples in the scratch folder `version-samples/landxml` (outside the repo, never committed): 38 of 1.2, 2 of 1.1, 2 of 2.0, 1 refused (a 99.0 namespace), no 1.0 yet. Each row in `SOURCES.tsv` names its URL, licence and note. The sources are GitHub test folders and samples (FreeCAD, Civil 3D exports by RustedGeom, Lutra's QGIS plugin, lekks/tin2dem, the CNR TatooineMesher template). No public grid surface found (see Open questions) |
 | Last swept | 2026-12-07 against `5eeecd9f` |
@@ -31,7 +31,7 @@ The structure below follows the LandXML schema from its element names. Each elem
 
 ### Root, units and coordinate system
 
-Code: `web/src/import/landxml.ts` (`unitsOf`, `coordinateSystemWarning`, `versionOf`)
+Code: `web/packages/landxml/src/read.ts` (`unitsOf`, `coordinateSystemWarning`, `versionOf`)
 
 - [ ] 🟡 **`LandXML` root with `version`, `date`, `time`, `language`, `readOnly`, `sourceApplication`** — all — Rodeo: reads — the version from the namespace or the attribute; a version Rodeo does not read is refused; the other attributes are not read
 - [ ] 🟡 **`Units` with `Metric` or `Imperial`** — all — Rodeo: reads — `linearUnit`: meter, millimeter, centimeter, kilometer; foot, international foot, USSurveyFoot, inch. An unknown unit is read as metres with a warning. `areaUnit`, `volumeUnit`, `angularUnit`, `temperatureUnit` and `pressureUnit` are not read
@@ -41,7 +41,7 @@ Code: `web/src/import/landxml.ts` (`unitsOf`, `coordinateSystemWarning`, `versio
 
 ### Surfaces
 
-Code: `web/src/import/landxml.ts` (surface loop, `linePointsOf`, `closedLine`)
+Code: `web/packages/landxml/src/read.ts` (surface loop, `linePointsOf`, `closedLine`)
 
 - [ ] 🟡 **`Surfaces` with `Surface` name and description** — all — Rodeo: reads — the name is the part's name; the description and `SourceData` are not read
 - [ ] 🟡 **`SurfaceDefinition` with `surfType="TIN"`** — all — Rodeo: reads — one part for each TIN surface, tagged `Surface`; a surface with no definition is warned and its lines still read
@@ -54,7 +54,7 @@ Code: `web/src/import/landxml.ts` (surface loop, `linePointsOf`, `closedLine`)
 
 ### Alignments
 
-Code: `web/src/import/landxml.ts` (`segmentsOf`, `tangentCurve`, `clothoidPath`, `piOrderOf`, `pathOf`, `elevAt`)
+Code: `web/packages/landxml/src/read.ts` (`segmentsOf`, `tangentCurve`, `clothoidPath`, `piOrderOf`, `pathOf`, `elevAt`)
 
 - [ ] 🟡 **`Alignments` with `Alignment` name, `length`, `staStart`, `desc`** — all — Rodeo: reads — the name groups the alignment's shapes and its profile's lines; `staStart` gives the station a profile is drawn from; `length` and `desc` are not used. `StaEquation` elements are not applied (see Open questions)
 - [x] ✅ **`CoordGeom` with `Line`** — all — Rodeo: reads — `Start` and `End` (north, east) or a `pntRef` to a CgPoint or a surface point; a line with a Start missing takes the previous segment's End; a line with `dir` and `length` and no End runs on from its start along the azimuth `dir`; a line with no coordinates is counted (`line with no coordinates`). Checked: a two-segment alignment in metres (line E 2000 N 1000 to E 2100), a `pntRef` in a plan feature, a line after a tangent curve (`dir` 0, 50 m, from the curve's End)
@@ -67,7 +67,7 @@ Code: `web/src/import/landxml.ts` (`segmentsOf`, `tangentCurve`, `clothoidPath`,
 
 ### Plan features, parcels and points
 
-Code: `web/src/import/landxml.ts` (`PlanFeature`, `Parcel`, `CgPoint` and `PipeNetwork` loops)
+Code: `web/packages/landxml/src/read.ts` (`PlanFeature`, `Parcel`, `CgPoint` and `PipeNetwork` loops)
 
 - [ ] 🟡 **`PlanFeatures` with `PlanFeature` name and `code`** — all — Rodeo: reads — its lines and arcs as 2D shapes, grouped by its name and tagged with its code; a spiral is drawn as chords here (its clothoid is read on alignments only)
 - [ ] 🟡 **`CgPoints` with `CgPoint`** — all — Rodeo: reads — each point as a tree point at its position, tagged with its `code` (`CgPoint` if none); `oID` and `name` are kept for `pntRef` lookups but the name is not carried into the tree, which has no name field for points (a shared-file change, see the report)
@@ -77,7 +77,7 @@ Code: `web/src/import/landxml.ts` (`PlanFeature`, `Parcel`, `CgPoint` and `PipeN
 
 ### Survey
 
-Code: `web/src/import/landxml.ts` (survey and monument warnings, counted in `skipped`)
+Code: `web/packages/landxml/src/read.ts` (survey and monument warnings, counted in `skipped`)
 
 - [ ] 🟡 **`Survey` with `SurveyHeader`** — 1.1 on — Rodeo: logged — the survey's name is read into the warnings (`survey fieldbook: …`, `survey from TOPS: …`); its date, method and the person who made it are not read
 - [ ] 🟠 **`Survey` with `Instrument`, `Observation` and `RawObservation`** — 1.1 on — Rodeo: logged — the number of raw observations and the instrument names are read into the warnings, and the survey is counted as `survey`: `l2g-partridge.xml` has 2,945 raw observations and 0 instruments, `tos.xml` 3 raw observations. The angles and distances behind the points are not decoded

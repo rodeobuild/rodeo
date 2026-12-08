@@ -1,0 +1,49 @@
+{
+  "name": "@rodeo.build/ifc",
+  "version": "0.1.0",
+  "description": "Read and write IFC (Industry Foundation Classes, BIM) files: the STEP-coded IFC of IFC 2x2 to IFC 4.3 read through web-ifc, IFC-XML and IFC-JSON turned into it, and IFC 2x3, IFC4 and IFC4X3 written from a drawing.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/format": "0.1.0",
+    "@rodeo.build/vwx": "0.1.0",
+    "earcut": "3.0.1",
+    "web-ifc": "0.0.78"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/ifc"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "ifc",
+    "bim",
+    "industry-foundation-classes",
+    "buildingsmart",
+    "web-ifc",
+    "file-format"
+  ]
+}

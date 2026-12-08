@@ -8,7 +8,7 @@ The Rodeo file is Rodeo's own drawing file, and the only format here whose spec 
 | Extensions | `.rodeo` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#rodeo-file-rodeo-rodeo) has the import/export tick for version 1 |
 | Byte notes | [docs/RODEO-FORMAT.md](../RODEO-FORMAT.md) is the specification; the model's records are in [FORMAT.md](../../FORMAT.md) |
-| Rodeo code | read and write: `web/packages/vwx/src/rodeoFile.ts` (`writeRodeo`, `readRodeoIndex`, `readEntry`, `checkEntry`, `readExtras`); the app opens one in `web/src/app/rodeoOut.ts` (`readRodeoFile`); the model's own writer is `writeVwx` in `web/packages/vwx/src/container.ts`; the write-back rule for kept sources is `web/src/export/rhinoTrip.ts` (Rhino) and the export paths |
+| Rodeo code | read and write: `web/packages/vwx/src/rodeoFile.ts` (`writeRodeo`, `readRodeoIndex`, `readEntry`, `checkEntry`, `readExtras`); the app opens one in `web/src/app/rodeoOut.ts` (`readRodeoFile`); the model's own writer is `writeVwx` in `web/packages/vwx/src/container.ts`; the write-back rule for kept sources is `web/packages/rhino/src/rhinoTrip.ts` (Rhino) and the export paths |
 | Checks | `web/packages/vwx/src/rodeoFile.check.ts` (container, manifest, sources, extras, refusals, damaged entries, a real blank drawing; Python's `zipfile` and `unzip -t` when present) |
 | References | [docs/RODEO-FORMAT.md](../RODEO-FORMAT.md); PKWARE's APPNOTE.TXT for the ZIP and ZIP64 records (the spec's field layout); the `mimetype` convention of ODF and EPUB, which the spec follows |
 | Test files | Rodeo's own files, written by the check; a blank drawing from the core's own blank template |
@@ -79,7 +79,7 @@ Code: `web/packages/vwx/src/rodeoFile.ts` (`RodeoManifest`, `readRodeoIndex`)
 
 ### Save rules (what the container is for)
 
-- [ ] 🟡 **Write-back of an unedited opened source** — 1 — Rodeo: writes — Save As or Export in the source's own format, with `edited` false, writes the kept file as it is (`web/src/export/rhinoTrip.ts` for a Rhino source that was edited: the drawing is written back over the kept file, so what wasn't changed stays as Rhino saved it). The rule lives in the export paths, not in `rodeoFile.ts`
+- [ ] 🟡 **Write-back of an unedited opened source** — 1 — Rodeo: writes — Save As or Export in the source's own format, with `edited` false, writes the kept file as it is (`web/packages/rhino/src/rhinoTrip.ts` for a Rhino source that was edited: the drawing is written back over the kept file, so what wasn't changed stays as Rhino saved it). The rule lives in the export paths, not in `rodeoFile.ts`
 - [ ] 🟡 **Original Files export** — 1 — Rodeo: writes — File › Export › Original Files… writes each kept source out as it was; the code path is in the export paths, not checked here
 
 ## Open questions

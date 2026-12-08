@@ -1,4 +1,4 @@
-"""_gh: the Grasshopper evaluator. It solves a Grasshopper definition, read by web/src/import/grasshopper and written
+"""_gh: the Grasshopper evaluator. It solves a Grasshopper definition, read by web/packages/grasshopper/src and written
 as JSON by web/scripts/gh-json.ts, and gives a report of every object's status and outputs.
 
     from _gh import solve

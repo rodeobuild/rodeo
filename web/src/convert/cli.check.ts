@@ -3,8 +3,8 @@
 // Each command runs through runCli on a temp folder holding two copies of the fixture drawing, with
 // a capturing io: the exit codes, the files written, the JSON and the text printed are compared with
 // what the command line promises. With CLI_BUILD=1 it also builds the bundle (cli/build.mjs) and runs
-// the bundled rodeo.mjs from a folder outside the repository, which proves the wasm readers and the
-// FileReader shim are carried into the bundle.
+// the bundled rodeo.mjs from a folder outside the repository, which proves the wasm readers are carried
+// into the bundle.
 
 import "./node.ts";
 import { spawnSync } from "node:child_process";
@@ -160,7 +160,7 @@ try {
     const bundleFormats = node(["formats", "--json"]);
     check(bundleFormats.status === 0 && JSON.parse(bundleFormats.stdout).read.includes("rvt"), "the bundle lists the formats");
     check(node(["convert", a, join(dir, "bundle", "a.3dm")]).status === 0, "the bundle writes Rhino 3DM (the rhino wasm is beside it)");
-    check(node(["convert", a, join(dir, "bundle", "a.glb")]).status === 0, "the bundle writes glTF (the FileReader shim)");
+    check(node(["convert", a, join(dir, "bundle", "a.glb")]).status === 0, "the bundle writes glTF");
     check(node(["convert", a, join(dir, "bundle", "a.ifc")]).status === 0, "the bundle writes IFC");
     const back = node(["convert", join(dir, "bundle", "a.ifc"), join(dir, "bundle", "a2.obj")]);
     check(back.status === 0, "the bundle reads IFC back (web-ifc)");

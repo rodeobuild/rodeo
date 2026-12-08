@@ -1,6 +1,6 @@
 # @rodeo.build/obj
 
-Reads Wavefront OBJ: faces, lines and points with their materials (.mtl), colours (per vertex too), textures and texture coordinates, and free-form curves and surfaces (B-spline, Bezier and their rational forms, trimmed), from the text or from a zip of the .obj with its .mtl and pictures.
+Reads and writes Wavefront OBJ: faces, lines and points with their materials (.mtl), colours (per vertex too), textures and texture coordinates, and free-form curves and surfaces (B-spline, Bezier and their rational forms, trimmed), from the text or from a zip of the .obj with its .mtl and pictures.
 
 One of [Rodeo](https://rodeo.build)'s format packages. Every one reads into the same model, `MeshModel` from [@rodeo.build/format](../format): parts (named lists of flat faces in the file's own units and axes, each with its colour, opacity, texture and the tag it is on), the textures they show, and what was left out. A program takes any of them the same way. Plain ECMAScript with no DOM and no Node APIs, so it runs in a browser, a worker, Node, Deno or Bun.
 
@@ -22,10 +22,10 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 
 | Version | The file says | Reads | Writes | Notes |
 |---|---|---|---|---|
-| OBJ |  | yes | — | the format has one version; materials, colours, textures, lines, points and free-form curves and surfaces are read, from the text or a zip of it with its .mtl and pictures |
+| OBJ |  | yes | partly | the format has one version; a textured drawing exports as a zip of the .obj, its .mtl and pictures, which Blender and Rodeo read back with the textures |
 <!-- versions:end -->
 
-This package reads; Rodeo writes the format from its own drawing, and that writer is not in the package yet.
+The writer takes the drawing (a `VwxDocument` from [@rodeo.build/vwx](../vwx)): `exportObj` and `exportObjParts` give the text (the parts join to it), `exportObjFile` gives the text, or when a mesh is textured a zip of the .obj with its .mtl and pictures, and `obj.write(doc)` gives the same bytes for every layer.
 
 What is known of the format part by part, and what is still unknown: [docs/formats/obj.md](https://github.com/rodeobuild/rodeo/blob/main/docs/formats/obj.md).
 

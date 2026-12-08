@@ -29,9 +29,9 @@ import { openVwx } from "@rodeo.build/vwx";
 import type { Mesh3D, ObjectRecord, VwxDocument } from "@rodeo.build/vwx/types";
 import { addSpace } from "../app/space/make.ts";
 import { F } from "@rodeo.build/vwx/space";
-import { parseIfc } from "../import/ifc.ts";
+import { parseIfc } from "@rodeo.build/ifc/read";
 import { encodePng } from "@rodeo.build/codecs";
-import { exportIfc, IFC_DEFAULT, IFC_VERSIONS, type IfcVersion, ifcGuid } from "./ifc.ts";
+import { exportIfc, IFC_DEFAULT, IFC_VERSIONS, type IfcVersion, ifcGuid } from "@rodeo.build/ifc/write";
 import { validationResult } from "./ifcValidate.ts";
 
 let failures = 0;

@@ -5,7 +5,7 @@
 // The check fails below 40 assertions. Run from web/: npx tsx src/features/python/rhino/grasshopperInputs.check.ts
 
 import assert from "node:assert/strict";
-import type { GhDefinition, GhObject } from "../../../import/grasshopper/definition.ts";
+import type { GhDefinition, GhObject } from "@rodeo.build/grasshopper";
 import { ranRhino } from "./rhinoCheck.ts";
 import { colourOverride, driverCode, inputsOf, pyString, reportOf, valueOfChoice } from "./grasshopperInputs.ts";
 

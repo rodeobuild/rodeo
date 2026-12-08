@@ -1,5 +1,5 @@
 // A drawing's 3D model with symbols, for the checks of the writers and readers that carry them
-// (import/{rhino,collada,fbx}.check.ts, core/blank.check.ts): a Chair holding a Seat and two Legs
+// (import/{rhino,collada,fbx}.check.ts, src/export/blank.check.ts): a Chair holding a Seat and two Legs
 // (a symbol of its own), placed twice, turned and mirrored, beside a Table. checkSymbolTrip says
 // whether a file read back holds one Chair placed twice where it was. Only the checks import it.
 

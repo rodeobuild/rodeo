@@ -557,7 +557,7 @@ Rodeo has 636 of the 920 `rhinoscriptsyntax` functions. The list by module is in
 
 ## Tested against
 
-Checks in the repository run small scripts and definitions written for them (`web/src/features/python/rhino/*.check.ts` and `web/src/import/grasshopper/*.check.ts`, about 4,400 assertions).
+Checks in the repository run small scripts and definitions written for them (`web/src/features/python/rhino/*.check.ts` and `web/packages/grasshopper/src/*.check.ts`, about 4,400 assertions).
 
 Public scripts and definitions are also measured (they are not in this repository). On 30 November 2026:
 

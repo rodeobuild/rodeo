@@ -76,7 +76,7 @@ UTF-8 JSON:
 ## Writing back
 
 - Save As (or Export) in the format of a source that was `opened`, with `edited` false: Rodeo writes that kept file as it is.
-- A Rhino source, edited: Rodeo writes the drawing back over the kept file (export/rhinoTrip.ts) so what wasn't changed stays as Rhino saved it, after the drawing was saved and reopened too.
+- A Rhino source, edited: Rodeo writes the drawing back over the kept file (web/packages/rhino/src/rhinoTrip.ts) so what wasn't changed stays as Rhino saved it, after the drawing was saved and reopened too.
 - Otherwise the format's writer writes the drawing.
 - File › Export › Original Files… writes each kept source out as it was.
 

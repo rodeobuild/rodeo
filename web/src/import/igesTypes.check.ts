@@ -7,7 +7,7 @@
 // curves has no face to mesh) is printed as refused, not failed: that is what occt does, and it is logged.
 
 import "../convert/node.ts";
-import { readIges } from "./step.ts";
+import { readIges } from "@rodeo.build/step/read";
 import type { MeshPart } from "@rodeo.build/format";
 import type { MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { occtLib } from "../app/occtLib.ts";

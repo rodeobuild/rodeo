@@ -32,7 +32,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, 
 import { homedir } from "node:os";
 import { basename, dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
-import { unzip } from "../src/import/zip.ts";
+import { unzip } from "@rodeo.build/codecs";
 import type { RubySide } from "../src/features/cadplugins/ruby/bridge.ts";
 import type { HtmlDialogHost, HtmlDialogSpec } from "../src/features/cadplugins/ruby/calls/htmldialog.ts";
 import type { RubyDefaults } from "../src/features/cadplugins/ruby/calls/loading.ts";

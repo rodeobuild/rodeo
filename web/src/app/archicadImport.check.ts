@@ -9,7 +9,7 @@ import { open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
-import { isRof } from "../import/pln.ts";
+import { isRof } from "@rodeo.build/archicad/pln";
 import { archicadDrawing, olderArchicadVersion } from "./archicadImport.ts";
 
 let failures = 0;

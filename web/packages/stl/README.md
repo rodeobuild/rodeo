@@ -1,6 +1,6 @@
 # @rodeo.build/stl
 
-Reads STL, the triangle file of 3D printing and most CAD and scanning tools, binary or ASCII: a part per ASCII solid, the binary file's facets in parts by colour (VisCAM and SolidView face colours, the Materialise COLOR= header). Damaged and NaN facets are counted, and a stored normal against the winding is noted.
+Reads and writes STL, the triangle file of 3D printing and most CAD and scanning tools, binary or ASCII: a part per ASCII solid, the binary file's facets in parts by colour (VisCAM and SolidView face colours, the Materialise COLOR= header). Damaged and NaN facets are counted, and a stored normal against the winding is noted.
 
 One of [Rodeo](https://rodeo.build)'s format packages. Every one reads into the same model, `MeshModel` from [@rodeo.build/format](../format): parts (named lists of flat faces in the file's own units and axes, each with its colour, opacity, texture and the tag it is on), the textures they show, and what was left out. A program takes any of them the same way. Plain ECMAScript with no DOM and no Node APIs, so it runs in a browser, a worker, Node, Deno or Bun.
 
@@ -24,11 +24,11 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 
 | Version | The file says | Reads | Writes | Notes |
 |---|---|---|---|---|
-| STL text | `solid` | yes | — | several solids in one file; 8 of 8 public assimp files read |
-| STL binary |  | yes | — | VisCAM and SolidView face colours and the Materialise COLOR= header are read; damaged and NaN facets are counted |
+| STL text | `solid` | yes | yes | several solids in one file; 8 of 8 public assimp files read |
+| STL binary |  | yes | yes | VisCAM and SolidView face colours and the Materialise COLOR= header are read; damaged and NaN facets are counted |
 <!-- versions:end -->
 
-This package reads; Rodeo writes the format from its own drawing, and that writer is not in the package yet.
+The writer takes the drawing (a `VwxDocument` from [@rodeo.build/vwx](../vwx)): `stl.write(doc)` gives the binary file, and `stl.write(doc, { version: "ascii" })` the text, with every layer's 3D model in millimetres, z up. `exportStlBinary`, `exportStlAscii` and `exportStlAsciiParts` take the meshes that `stlMeshes` picks from the drawing.
 
 What is known of the format part by part, and what is still unknown: [docs/formats/stl.md](https://github.com/rodeobuild/rodeo/blob/main/docs/formats/stl.md).
 

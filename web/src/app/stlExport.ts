@@ -2,9 +2,9 @@
 // selected objects on the active layer, all of it when nothing there is selected; the visible
 // objects on the active layer; or those on every design layer the 3D view shows) and the file type
 // (binary or ASCII). The triangles are the 3D view's, so curved surfaces go as finely as it draws
-// them (Vectorworks' Quality setting has no counterpart). Millimetres, z up; see export/stl.ts.
+// them (Vectorworks' Quality setting has no counterpart). Millimetres, z up; see @rodeo.build/stl.
 
-import { exportStlAsciiParts, exportStlBinary, stlMeshes } from "../export/stl.ts";
+import { exportStlAsciiParts, exportStlBinary, stlMeshes } from "@rodeo.build/stl";
 import { partsBlob } from "@rodeo.build/codecs";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { h } from "./dom.ts";

@@ -5,10 +5,33 @@
 import { RODEO_EXT, RODEO_MIME } from "@rodeo.build/vwx/rodeoFile";
 import type { FormatInfo } from "./types.ts";
 import type { FormatSpec } from "@rodeo.build/format";
+import { threedsSpec } from "@rodeo.build/3ds/info";
+import { colladaSpec } from "@rodeo.build/collada/info";
+import { gdtfSpec } from "@rodeo.build/gdtf/info";
+import { sh3dSpec } from "@rodeo.build/sh3d/info";
+import { c4dSpec } from "@rodeo.build/c4d/info";
+import { maxSpec } from "@rodeo.build/max/info";
+import { mayaSpec } from "@rodeo.build/maya/info";
 import { threemfSpec } from "@rodeo.build/3mf/info";
+import { allplanSpec } from "@rodeo.build/allplan/info";
+import { teklaSpec } from "@rodeo.build/tekla/info";
+import { tiles3dSpec } from "@rodeo.build/3dtiles/info";
+import { e57Spec } from "@rodeo.build/e57/info";
+import { i3sSpec } from "@rodeo.build/i3s/info";
+import { lasSpec } from "@rodeo.build/las/info";
+import { fbxSpec } from "@rodeo.build/fbx/info";
+import { usdSpec } from "@rodeo.build/usd/info";
+import { blendSpec } from "@rodeo.build/blend/info";
+import { dgnSpec } from "@rodeo.build/dgn/info";
+import { archicadSpec } from "@rodeo.build/archicad/info";
+import { dwfSpec } from "@rodeo.build/dwf/info";
+import { hpglSpec } from "@rodeo.build/hpgl/info";
+import { dwgSpec } from "@rodeo.build/dwg/info";
+import { ifcSpec } from "@rodeo.build/ifc/info";
 import { alembicSpec } from "@rodeo.build/alembic/info";
 import { citygmlSpec } from "@rodeo.build/citygml/info";
 import { cityjsonSpec } from "@rodeo.build/cityjson/info";
+import { pdfSpec } from "@rodeo.build/pdf/info";
 import { houdiniSpec } from "@rodeo.build/houdini/info";
 import { vrmlSpec } from "@rodeo.build/vrml/info";
 import { ac3dSpec } from "@rodeo.build/ac3d/info";
@@ -18,48 +41,61 @@ import { lwoSpec } from "@rodeo.build/lwo/info";
 import { ms3dSpec } from "@rodeo.build/ms3d/info";
 import { offSpec } from "@rodeo.build/off/info";
 import { plySpec } from "@rodeo.build/ply/info";
+import { rhinoSpec } from "@rodeo.build/rhino/info";
+import { skpSpec } from "@rodeo.build/skp/info";
 import { voxSpec } from "@rodeo.build/vox/info";
 import { gltfSpec } from "@rodeo.build/gltf/info";
 import { objSpec } from "@rodeo.build/obj/info";
 import { stlSpec } from "@rodeo.build/stl/info";
+import { emfSpec, wmfSpec } from "@rodeo.build/emf/info";
+import { epsSpec } from "@rodeo.build/eps/info";
+import { svgSpec } from "@rodeo.build/svg/info";
+import { satSpec } from "@rodeo.build/acis/info";
+import { gbxmlSpec } from "@rodeo.build/gbxml/info";
+import { landxmlSpec } from "@rodeo.build/landxml/info";
+import { jtSpec } from "@rodeo.build/jt/info";
+import { navisworksSpec } from "@rodeo.build/navisworks/info";
+import { rvmSpec } from "@rodeo.build/rvm/info";
+import { u3dSpec } from "@rodeo.build/u3d/info";
 
 /** Every format the converter knows, in the order the lists show them. */
 export const FORMATS: readonly FormatInfo[] = [
   // Rodeo's own file comes first: it is what File › New makes and what a save offers first
   { id: "rodeo", name: "Rodeo", long: "Rodeo drawing", readExtensions: [RODEO_EXT], writeExtensions: [RODEO_EXT], kind: "drawing", mime: RODEO_MIME },
   { id: "vwx", name: "Vectorworks", long: "Vectorworks drawing", readExtensions: ["vwx", "sta"], writeExtensions: ["vwx"], kind: "drawing", mime: "application/octet-stream" },
-  { id: "dwg", name: "DWG", long: "AutoCAD DWG", readExtensions: ["dwg"], writeExtensions: [], kind: "2d", mime: "image/vnd.dwg" },
-  { id: "dgn", name: "DGN", long: "MicroStation DGN", readExtensions: ["dgn"], writeExtensions: [], kind: "2d", mime: "application/octet-stream" },
+  fromSpec(dwgSpec, "2d"),
+  fromSpec(dgnSpec, "2d"),
   { id: "dxf", name: "DXF", long: "AutoCAD DXF", readExtensions: ["dxf"], writeExtensions: ["dxf"], kind: "2d", mime: "application/dxf" },
-  { id: "pdf", name: "PDF", long: "PDF", readExtensions: ["pdf"], writeExtensions: ["pdf"], kind: "2d", mime: "application/pdf" },
-  { id: "svg", name: "SVG", long: "SVG image", readExtensions: ["svg", "svgz"], writeExtensions: ["svg"], kind: "2d", mime: "image/svg+xml" },
-  { id: "dwf", name: "DWF", long: "Autodesk DWF and DWFx sheets", readExtensions: ["dwf", "dwfx"], writeExtensions: [], kind: "2d", mime: "model/vnd.dwf" },
-  { id: "hpgl", name: "HPGL", long: "HP-GL plot file", readExtensions: ["plt", "hpgl", "hpg", "hgl"], writeExtensions: [], kind: "2d", mime: "application/vnd.hp-hpgl" },
-  { id: "eps", name: "EPS", long: "Encapsulated PostScript", readExtensions: [], writeExtensions: ["eps"], kind: "2d", mime: "application/postscript" },
-  { id: "emf", name: "EMF", long: "Windows metafile", readExtensions: ["emf"], writeExtensions: ["emf"], kind: "2d", mime: "image/emf" },
+  fromSpec(pdfSpec, "2d"),
+  fromSpec(svgSpec, "2d"),
+  fromSpec(dwfSpec, "2d"),
+  fromSpec(hpglSpec, "2d"),
+  fromSpec(epsSpec, "2d"),
+  fromSpec(emfSpec, "2d"),
   // an old (16-bit) metafile is read through the EMF player but is a format of its own, so a drawing opened from one is never kept as an EMF
-  { id: "wmf", name: "WMF", long: "Windows metafile (16-bit)", readExtensions: ["wmf"], writeExtensions: [], kind: "2d", mime: "image/wmf" },
+  fromSpec(wmfSpec, "2d"),
   { id: "rvt", name: "Revit", long: "Revit project", readExtensions: ["rvt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "pln", name: "Archicad", long: "Archicad project", readExtensions: ["pln", "pla", "tpl"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "ndw", name: "Allplan", long: "Allplan drawing file", readExtensions: ["ndw"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "ifc", name: "IFC", long: "IFC (BIM)", readExtensions: ["ifc", "ifczip", "ifcxml", "ifcjson"], writeExtensions: ["ifc"], kind: "3d", mime: "application/x-step" },
-  { id: "skp", name: "SketchUp", long: "SketchUp model", readExtensions: ["skp"], writeExtensions: ["skp"], kind: "3d", mime: "application/vnd.sketchup.skp" },
-  { id: "3dm", name: "Rhino", long: "Rhino 3DM", readExtensions: ["3dm"], writeExtensions: ["3dm"], kind: "3d", mime: "model/vnd.3dm" },
+  fromSpec(archicadSpec, "3d"),
+  fromSpec(allplanSpec, "3d"),
+  { ...fromSpec(ifcSpec, "3d"), readExtensions: ["ifc", "ifczip", "ifcxml", "ifcjson"], writeExtensions: ["ifc"] },
+  fromSpec(skpSpec, "3d"),
+  fromSpec(rhinoSpec, "3d"),
   { ...fromSpec(gltfSpec, "3d"), writeExtensions: ["glb"] },
   { ...fromSpec(objSpec, "3d"), writeExtensions: ["obj"] },
-  { id: "fbx", name: "FBX", long: "Autodesk FBX", readExtensions: ["fbx"], writeExtensions: ["fbx"], kind: "3d", mime: "application/octet-stream" },
-  { id: "dae", name: "Collada", long: "Collada", readExtensions: ["dae", "kmz", "zae"], writeExtensions: ["dae"], kind: "3d", mime: "model/vnd.collada+xml" },
+  fromSpec(fbxSpec, "3d"),
+  { ...fromSpec(colladaSpec, "3d"), readExtensions: ["dae", "kmz", "zae"] },
   { ...fromSpec(stlSpec, "3d"), writeExtensions: ["stl"] },
   fromSpec(plySpec, "3d"),
-  { id: "nwd", name: "Navisworks", long: "Navisworks cache or document", readExtensions: ["nwd", "nwc"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "maya", name: "Maya", long: "Autodesk Maya scene", readExtensions: ["ma", "mb"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "jt", name: "JT", long: "Siemens JT", readExtensions: ["jt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "tekla", name: "Tekla", long: "Tekla Structures model", readExtensions: ["db1"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "sh3d", name: "Sweet Home 3D", long: "Sweet Home 3D home", readExtensions: ["sh3d"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "3dtiles", name: "3D Tiles", long: "3D Tiles tile", readExtensions: ["b3dm", "i3dm", "pnts", "cmpt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "i3s", name: "I3S", long: "Esri I3S scene layer package", readExtensions: ["slpk"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  // the spec also names .nwf, a federation the reader refuses with the models it lists; the converter reads only .nwd and .nwc
+  { id: "nwd", name: navisworksSpec.name, long: navisworksSpec.long, readExtensions: ["nwd", "nwc"], writeExtensions: [], kind: "3d", mime: navisworksSpec.mime },
+  fromSpec(mayaSpec, "3d"),
+  fromSpec(jtSpec, "3d"),
+  fromSpec(teklaSpec, "3d"),
+  fromSpec(sh3dSpec, "3d"),
+  fromSpec(tiles3dSpec, "3d"),
+  fromSpec(i3sSpec, "3d"),
   fromSpec(alembicSpec, "3d"),
-  { id: "c4d", name: "Cinema 4D", long: "Cinema 4D scene", readExtensions: ["c4d"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  fromSpec(c4dSpec, "3d"),
   fromSpec(offSpec, "3d"),
   fromSpec(ac3dSpec, "3d"),
   fromSpec(directxSpec, "3d"),
@@ -67,28 +103,29 @@ export const FORMATS: readonly FormatInfo[] = [
   fromSpec(voxSpec, "3d"),
   fromSpec(lwoSpec, "3d"),
   fromSpec(houdiniSpec, "3d"),
-  { id: "rvm", name: "AVEVA RVM", long: "AVEVA plant model (PDMS, E3D, Review)", readExtensions: ["rvm"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "u3d", name: "U3D", long: "Universal 3D (U3D) model", readExtensions: ["u3d"], writeExtensions: [], kind: "3d", mime: "model/u3d" },
-  { id: "max", name: "3ds Max", long: "Autodesk 3ds Max scene", readExtensions: ["max"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  fromSpec(rvmSpec, "3d"),
+  // the spec also names .prc, a stream inside PDFs that the reader refuses; the converter reads only .u3d
+  { id: "u3d", name: u3dSpec.name, long: u3dSpec.long, readExtensions: ["u3d"], writeExtensions: [], kind: "3d", mime: u3dSpec.mime },
+  fromSpec(maxSpec, "3d"),
   fromSpec(threemfSpec, "3d"),
-  { id: "gdtf", name: "GDTF", long: "General Device Type Format (lighting fixtures)", readExtensions: ["gdtf"], writeExtensions: [], kind: "3d", mime: "application/zip" },
-  { id: "3ds", name: "3DS", long: "3D Studio", readExtensions: ["3ds"], writeExtensions: ["3ds"], kind: "3d", mime: "application/x-3ds" },
-  { id: "usdz", name: "USD", long: "Universal Scene Description", readExtensions: ["usdz", "usd", "usda", "usdc"], writeExtensions: ["usdz"], kind: "3d", mime: "model/vnd.usdz+zip" },
-  { id: "blend", name: "Blender", long: "Blender file", readExtensions: ["blend"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  fromSpec(gdtfSpec, "3d"),
+  fromSpec(threedsSpec, "3d"),
+  fromSpec(usdSpec, "3d"),
+  fromSpec(blendSpec, "3d"),
   { id: "step", name: "STEP", long: "STEP", readExtensions: ["stp", "step", "stpz"], writeExtensions: ["stp", "step"], kind: "3d", mime: "model/step" },
   { id: "brep", name: "BREP", long: "OpenCascade BREP", readExtensions: ["brep", "brp"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "iges", name: "IGES", long: "IGES", readExtensions: ["igs", "iges"], writeExtensions: ["igs", "iges"], kind: "3d", mime: "model/iges" },
-  { id: "sat", name: "ACIS", long: "ACIS solid (SAT and SAB)", readExtensions: ["sat", "sab"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  fromSpec(satSpec, "3d"),
   fromSpec(vrmlSpec, "3d"),
   fromSpec(amfSpec, "3d"),
   // LandXML, CityGML and gbXML files named .xml are known by their root element (read.ts sniff)
-  { id: "landxml", name: "LandXML", long: "LandXML (surfaces, alignments, parcels)", readExtensions: ["landxml"], writeExtensions: [], kind: "3d", mime: "application/xml" },
+  fromSpec(landxmlSpec, "3d"),
   fromSpec(citygmlSpec, "3d"),
   // a .city.json or .json CityJSON file is known by its "type" (read.ts sniff)
   fromSpec(cityjsonSpec, "3d"),
-  { id: "las", name: "LAS", long: "LAS point cloud", readExtensions: ["las", "laz"], writeExtensions: [], kind: "3d", mime: "application/vnd.las" },
-  { id: "e57", name: "E57", long: "E57 point cloud", readExtensions: ["e57"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "gbxml", name: "gbXML", long: "gbXML energy model", readExtensions: ["gbxml"], writeExtensions: [], kind: "3d", mime: "application/xml" },
+  fromSpec(lasSpec, "3d"),
+  fromSpec(e57Spec, "3d"),
+  fromSpec(gbxmlSpec, "3d"),
   { id: "cad", name: "CAD", long: "CAD part (SolidWorks, Inventor, FreeCAD, Fusion 360, NX, Creo, Solid Edge, CATIA, Alibre, IronCAD, eDrawings or Creo View)", readExtensions: ["sldprt", "ipt", "fcstd", "f3d", "prt", "par", "psm", "catpart", "ics", "ad_prt", "ad_smp", "eprt", "pvz"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
 ];
 

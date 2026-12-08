@@ -19,12 +19,12 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { allSpaces, F } from "@rodeo.build/vwx/space";
 import { openVwx } from "@rodeo.build/vwx";
 import type { BuildingModel, BuildingObject } from "@rodeo.build/vwx/building";
-import { cutVoids, entourage, prismTriangles, revitBuilding, standInCar, standInPerson } from "./rvtBuilding.ts";
-import { signedVolume, triangulate } from "./rvtOpenings.ts";
+import { cutVoids, entourage, prismTriangles, revitBuilding, standInCar, standInPerson } from "@rodeo.build/rvt/rvtBuilding";
+import { signedVolume, triangulate } from "@rodeo.build/rvt/rvtOpenings";
 import { readCompoundFile } from "@rodeo.build/codecs";
-import { gridsOfFile, type GridFile, type GridLine } from "./rvtRecordGrids.ts";
-import { readWith, type RvtEntity, type RvtModel } from "./rvtModel.ts";
-import { type LevelFile, levelsOfFile } from "./rvtRecordLevels.ts";
+import { gridsOfFile, type GridFile, type GridLine } from "@rodeo.build/rvt/rvtRecordGrids";
+import { readWith, type RvtEntity, type RvtModel } from "@rodeo.build/rvt/rvtModel";
+import { type LevelFile, levelsOfFile } from "@rodeo.build/rvt/rvtRecordLevels";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

@@ -4,7 +4,7 @@
 // made, before its objects go.
 
 import type { BBox, EditSession, ObjectInfo, Pt, VwxDocument } from "@rodeo.build/vwx";
-import { exportSvg } from "../export/svg.ts";
+import { exportSvg } from "@rodeo.build/svg/write";
 import { withoutHidden } from "./hiddenObjects.ts";
 
 /** The copied objects drawn: an SVG in drawing units, and their layer's scale (1:n gives n). */

@@ -8,8 +8,8 @@
 | Extensions | `.3ds` (`.max` is refused: see `web/src/app/meshImport.ts`) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#3d-studio-3ds) has the import/export tick for mesh version 3 |
 | Byte notes | none; the chunk table below is the byte map. Chunk ids, lengths and values are little endian |
-| Rodeo code | read: `web/src/import/threeds.ts` (`parse3ds(bytes, files?)`, `parse3dsZip`; `files` are the file's pictures by base name; a zip of the .3ds with its pictures in any folder), with `web/packages/codecs/src/tga.ts` (`readTga`, `pngOf`, `tgaPng`: a TGA picture decoded to a PNG). `mesh.ts` takes both names from `threeds.ts`. Dispatched from `web/src/app/meshImport.ts` and `web/src/convert/read.ts`. Write: `web/src/export/threeds.ts` (`export3ds`) |
-| Checks | `web/src/import/threeds.check.ts`: 56 checks on hand-built files. The reader's pictures, master scale, mesh matrix, cameras, percent floats, texture scale and offset, TGA (origins, RLE, 32 and 24 bit, a bad TGA, a cut-short one), the PNG it writes (read back by `decodePng`), and the writer's output read back by the reader (faces, colours, opacity, a 75 000-vertex split). `THREEDS_SAMPLES=<folder>` walks the public files: 16 of 16 read. `tga.ts` was also compared against Pillow on 6 written TGAs (24 and 32 bit, RLE, both origins) and the 2 public TGAs (8-bit colour-mapped and grey): identical pixels |
+| Rodeo code | the package `@rodeo.build/3ds` ([web/packages/3ds](../../web/packages/3ds)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`). read: `web/packages/3ds/src/read.ts` (`parse3ds(bytes, files?)`, `parse3dsZip`; `files` are the file's pictures by base name; a zip of the .3ds with its pictures in any folder), with `web/packages/codecs/src/tga.ts` (`readTga`, `pngOf`, `tgaPng`: a TGA picture decoded to a PNG). `mesh.ts` takes both names from `threeds.ts`. Dispatched from `web/src/app/meshImport.ts` and `web/src/convert/read.ts`. Write: `web/packages/3ds/src/write.ts` (`export3ds`) |
+| Checks | `web/packages/3ds/src/threeds.check.ts`: 56 checks on hand-built files. The reader's pictures, master scale, mesh matrix, cameras, percent floats, texture scale and offset, TGA (origins, RLE, 32 and 24 bit, a bad TGA, a cut-short one), the PNG it writes (read back by `decodePng`), and the writer's output read back by the reader (faces, colours, opacity, a 75 000-vertex split). `THREEDS_SAMPLES=<folder>` walks the public files: 16 of 16 read. `tga.ts` was also compared against Pillow on 6 written TGAs (24 and 32 bit, RLE, both origins) and the 2 public TGAs (8-bit colour-mapped and grey): identical pixels |
 | References | [lib3ds](https://github.com/dspinellis/lib3ds) (LGPL-2.1: the chunk tree, the camera's `2400 / lens` field of view, the texture map chunks); assimp `code/AssetLib/3DS` (`3DSLoader.cpp`, `3DSHelper.h`, BSD-3-Clause: master scale divided out, `0xA354`–`0xA35C` map chunks); three.js `examples/jsm/loaders/TDSLoader.js` (MIT: master scale multiplied in, map repeat and offset); the ImHex 3DS pattern and the 010 Editor template (in the survey; closed templates derived from one another); the Blender 3DS add-on (GPL, read for its chunk ids only in the survey) |
 | Test files | assimp's test models for 3DS (`nonbsd/pyramob.3DS` carries three lights), `rev3/` (test1, fels, RotatingCube), `textured/` (cube with diffuse and specular textures, cubes with alpha, the camera animations, with their pictures) and `nonbsd/` (Granate, cart_wheel, jeep1, mar_rifle, mp5_sil, pyramob); three.js's `threejs/` (portalgun, and the crate TGAs `crate_color8.tga` and `crate_grey8.tga`); all listed in `version-samples/SOURCES.tsv`; files written by `export3ds`. Blender's 3DS test files are Git LFS pointers here, not usable |
 | Last swept | 2026-12-08 against `b150c6a6` |
@@ -30,7 +30,7 @@ Every part of the file, from the outside in. One line per chunk the reader names
 
 ### Main chunk, version and editor
 
-Code: `web/src/import/threeds.ts` (`parse3ds`, `chunks`, `MAIN`, `EDITOR`)
+Code: `web/packages/3ds/src/read.ts` (`parse3ds`, `chunks`, `MAIN`, `EDITOR`)
 
 - [x] ✅ **Main chunk `0x4D4D` (id, length at +2, body from +6)** — all — Rodeo: reads — byte 0 must be `0x4D4D` else refused ("it isn't a 3DS file"); its length bounds the walk, bytes after it are ignored
 - [ ] 🟠 **Version chunk `0x0002` (value u32, normally 3)** — all — Rodeo: — — located by its id and skipped by its length; the value is not read
@@ -41,7 +41,7 @@ Code: `web/src/import/threeds.ts` (`parse3ds`, `chunks`, `MAIN`, `EDITOR`)
 
 ### Objects: named object and triangle mesh
 
-Code: `web/src/import/threeds.ts` (`parse3ds`, the `OBJECT` and `TRIMESH` walk)
+Code: `web/packages/3ds/src/read.ts` (`parse3ds`, the `OBJECT` and `TRIMESH` walk)
 
 - [ ] 🟡 **Named object `0x4000` (cstring name, then its chunks)** — all — Rodeo: reads — the name, a null-terminated Latin-1 string, names each part; its children are walked for triangle meshes and cameras
 - [ ] 🟡 **Triangle mesh `0x4100` (inside a named object)** — all — Rodeo: reads — each one is a mesh; an object holding several is several parts; the mesh's own transform (its local axes, below) is not read
@@ -58,7 +58,7 @@ Code: `web/src/import/threeds.ts` (`parse3ds`, the `OBJECT` and `TRIMESH` walk)
 
 ### Materials
 
-Code: `web/src/import/threeds.ts` (`parse3ds`, the `MATERIAL` loop, `COLOR_24`, `COLOR_F`, `MAT_TEXMAP`)
+Code: `web/packages/3ds/src/read.ts` (`parse3ds`, the `MATERIAL` loop, `COLOR_24`, `COLOR_F`, `MAT_TEXMAP`)
 
 - [ ] 🟡 **Material block `0xAFFF` (its name and colours)** — all — Rodeo: reads — walked in the editor; its other sub-chunks skipped by length
 - [ ] 🟡 **Material name `0xA000` (cstring)** — all — Rodeo: reads — matched by exact string with the face material list's names
@@ -82,9 +82,9 @@ Code: none; the keyframer is skipped
 - [ ] ⬜ **Keyframer `0xB000` (scene, frame range, object node and position, rotation and scale tracks)** — all — Rodeo: — — skipped by length; the animation is not read
 - [ ] ⬜ **Node pivot `0xB013` (float32 × 3, inside a node header `0xB010`)** — all — Rodeo: — — not read. 39 pivots in 12 public files, all (0, 0, 0), none non-zero, so what a pivot moves is not checked
 
-### Writer (export/threeds.ts)
+### Writer (3ds package, write.ts)
 
-Code: `web/src/export/threeds.ts` (`export3ds`, `Chunk`, `parts`); its output is read back by `threeds.check.ts`
+Code: `web/packages/3ds/src/write.ts` (`export3ds`, `Chunk`, `parts`); its output is read back by `threeds.check.ts`
 
 - [ ] 🟡 **Main chunk, version 0x0002 (value 3), editor, mesh version 0x3D3E (3), master scale 0x0100 (1.0)** — all — writes — the master scale says one unit is one metre, which the export's comment says; read back: no scale is reported
 - [ ] 🟡 **Materials: name `MATn`, ambient and diffuse 24-bit, transparency percent (`0xA050` with `0x0030`)** — all — writes — one material per distinct colour and opacity; read back: the diffuse colour and the percent (the check's green face at 0.5 opacity); the ambient and the names are not
@@ -101,7 +101,7 @@ Code: `web/src/export/threeds.ts` (`export3ds`, `Chunk`, `parts`); its output is
 - **Master scale is reported, not applied.** Two references disagree on the direction: assimp divides the vertices by the value, three.js multiplies them by it, lib3ds does not apply it. No public file is scaled, so neither was checked, and the Blender 4.4 here has no 3DS importer (its operator is a stub; an extension install would need Cal's say-so). The import's units dialog is not started from it.
 - **Camera frame and roll.** The lens-to-angle reading is the lib3ds one (`2400 / lens`), chosen because the default camera's lens of 53.333 gives its 45 degrees; assimp's reading (the lens as degrees) would make it 53.3. The frame is 4:3 and the near plane 100 mm, both assumed. The bank angle's sign is not checked (all public banks are 0). The view is in metres whatever the import's units answer is: the import should scale a 3DS view by the chosen units (not done here).
 - **Map offset sign.** assimp negates the U offset (`mOffsetU = -value`); three.js uses the value as it is. The reader follows three.js. Settle with a file whose picture is offset (none public seen).
-- **Ambient is written and not read.** `export/threeds.ts` writes the ambient colour; `import/threeds.ts` does not read it.
+- **Ambient is written and not read.** `write.ts` (3ds package) writes the ambient colour; `read.ts` (3ds package) does not read it.
 - **Local axes** are not applied, and the public files show that is right for them: the vertices are world positions (see the ledger). A file whose vertices were stored local was not seen.
 - **Light intensity and the 3DS frame.** The multiplier is taken as the factor it is, with no 0-to-10 rule, so a multiplier of 1.43 is 1.43 (pyramob's spot). Whether the 3DS multiplier is a factor of the same scale as glTF's or Rhino's was not checked against a rendering. Lights are placed in the file's units and z up, as the parts are (the master scale is not applied to them, as to the parts); the lights of a file that is scaled would be wrong by the same factor as its parts.
 - **Light keyframes.** A light's position is its editor position; a light the keyframer moves (`0xB00x` light tracks) is placed where the editor has it. None of the public files was searched for a moving light; pyramob's lights have no track.

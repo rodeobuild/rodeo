@@ -1,0 +1,37 @@
+// The pictures an Archicad project's fills and surfaces show. An image fill is drawn as its image's
+// average colour (Rodeo has no image fills; a texture's plain view shows its average colour the same
+// way); a surface's texture becomes a texture of the drawing. The images are files of the project's
+// packed or embedded library, named as the fill or surface names them without the extension. Decoding
+// the pictures needs a canvas, so it is the program's (the editor's is web/src/app/archicadPictures.ts,
+// which readArchicadModel takes as its `pictures`); here are the names and the averaging they share.
+
+import type { Rgb } from "./attributes.ts";
+import type { ArchicadRead } from "./read.ts";
+
+/** The library file an image fill's image name stands for: its name less the extension, any case. */
+export function imageFileKey(name: string): string {
+  return name.replace(/\.[a-z0-9]{2,4}$/i, "").trim().toLowerCase();
+}
+
+/** The average of RGBA pixels, each weighted by its opacity; null when none is opaque at all. */
+export function averageOf(px: Uint8ClampedArray | Uint8Array): Rgb | null {
+  let r = 0, g = 0, b = 0, w = 0;
+  for (let i = 0; i + 3 < px.length; i += 4) {
+    const a = px[i + 3];
+    r += px[i] * a;
+    g += px[i + 1] * a;
+    b += px[i + 2] * a;
+    w += a;
+  }
+  return w ? { r: Math.round(r / w), g: Math.round(g / w), b: Math.round(b / w) } : null;
+}
+
+/** The library's image files whose names (by imageFileKey) are `wanted`, the first of each name. */
+export function libraryImages(r: ArchicadRead, wanted: ReadonlySet<string>): Map<string, { bytes: Uint8Array; mime: string }> {
+  const files = new Map<string, { bytes: Uint8Array; mime: string }>();
+  for (const f of r.library ?? []) {
+    const key = imageFileKey(f.fileName);
+    if (wanted.has(key) && !files.has(key) && f.mime.startsWith("image/")) files.set(key, f);
+  }
+  return files;
+}

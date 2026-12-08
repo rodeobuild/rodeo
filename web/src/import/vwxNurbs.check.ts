@@ -14,7 +14,7 @@ import { Model } from "@rodeo.build/vwx/model";
 import { bodyGeometry } from "@rodeo.build/vwx/model3d";
 import type { Rec } from "@rodeo.build/vwx/records";
 import { NURBS_CURVE, type NurbsCurve, nurbsCurvePoints, nurbsPlanPoints, readNurbsCurves } from "@rodeo.build/vwx/vwxNurbs";
-import { parseDwg } from "./dwg.ts";
+import { parseDwg } from "@rodeo.build/dwg/read";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

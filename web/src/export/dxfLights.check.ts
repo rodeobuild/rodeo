@@ -21,9 +21,9 @@ import { join } from "node:path";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { Light3D, VwxDocument } from "@rodeo.build/vwx/types";
-import { parseDxf } from "../import/dxf.ts";
-import { exportDxf } from "./dxf.ts";
-import { exportDwg } from "./dwgWrite.ts";
+import { parseDxf } from "@rodeo.build/dxf/read";
+import { exportDxf } from "@rodeo.build/dxf/write";
+import { exportDwg } from "@rodeo.build/dwg/write";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

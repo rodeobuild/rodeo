@@ -7,9 +7,9 @@ Autodesk's Design Web Format, a publish format for sheets and models that a view
 | Kind | page |
 | Extensions | `.dwf`, `.dwfx`; `.w2d` (the bare W2D drawing stream, read by `readW2d`) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md) has the import tick for every version: DWF 6 and DWFx read in part, export none |
-| Byte notes | the W2D opcodes and the XPS mapping are written in the code headers of `web/src/import/dwfW2d.ts` and `web/src/import/dwfXps.ts`; the opcode numbers were checked against the DWF Toolkit's `opcode_defs.h` |
-| Rodeo code | read: `web/src/import/dwf.ts` (package, manifest, descriptors, refusals, `parseDwf`), `web/src/import/dwfW2d.ts` (W2D), `web/src/import/dwfXps.ts` (XPS); dispatched from `web/src/app/dxfImport.ts` (File › Import › Import DWF…, File › Open and a drop: each page a sheet layer through `placeLayoutSheets`, the first sheet shown and its page fitted) and `web/src/convert/read.ts` (the converter: the first sheet as the model, the others named in its notes). No writer |
-| Checks | `web/src/import/dwf.check.ts` (44 checks, all pass; packages are built in code; optional `DWF_SAMPLES=<folder>` walk prints a row per file). Opened in the app: `blocks-and-tables.dwf` (2 sheets, 4,718 and 4,756 objects), `1-IRD-Addition.dwf` (11 sheets, 2,154 to 43,971 objects), `content.dwf` (6.20, 1 sheet), `autodesk-floor-plans.dwfx` (18 sheets), `minimal-xps.dwfx`; `robot-arm.dwfx`, `Arbor-Press-3D.dwf` refused as 3D only and `legacy-ascii-v0034.dwf` by its version, each with its reason |
+| Byte notes | the W2D opcodes and the XPS mapping are written in the code headers of `web/packages/dwf/src/dwfW2d.ts` and `web/packages/dwf/src/dwfXps.ts`; the opcode numbers were checked against the DWF Toolkit's `opcode_defs.h` |
+| Rodeo code | the package `@rodeo.build/dwf` ([web/packages/dwf](../../web/packages/dwf)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`). Files: read: `web/packages/dwf/src/read.ts` (package, manifest, descriptors, refusals, `parseDwf`), `web/packages/dwf/src/dwfW2d.ts` (W2D), `web/packages/dwf/src/dwfXps.ts` (XPS); dispatched from `web/src/app/dxfImport.ts` (File › Import › Import DWF…, File › Open and a drop: each page a sheet layer through `placeLayoutSheets`, the first sheet shown and its page fitted) and `web/src/convert/read.ts` (the converter: the first sheet as the model, the others named in its notes). No writer |
+| Checks | `web/packages/dwf/src/dwf.check.ts` (44 checks, all pass; packages are built in code; optional `DWF_SAMPLES=<folder>` walk prints a row per file). Opened in the app: `blocks-and-tables.dwf` (2 sheets, 4,718 and 4,756 objects), `1-IRD-Addition.dwf` (11 sheets, 2,154 to 43,971 objects), `content.dwf` (6.20, 1 sheet), `autodesk-floor-plans.dwfx` (18 sheets), `minimal-xps.dwfx`; `robot-arm.dwfx`, `Arbor-Press-3D.dwf` refused as 3D only and `legacy-ascii-v0034.dwf` by its version, each with its reason |
 | References | [flyfish-dev/dwf-viewer](https://github.com/flyfish-dev/dwf-viewer) (AGPL-3.0, same as Rodeo; TypeScript, reads DWF 6 and DWFx; used for W2D and XPS reference, credited in the code headers). Autodesk DWF Toolkit C++ source, via the [kveretennicov/dwf-toolkit](https://github.com/kveretennicov/dwf-toolkit) mirror (`opcode_defs.h` and the Whip2D spec pages; the mirror has no licence file, so only read, not copied). ECMA-388 / ISO/IEC 29500-2 for OPC; XPS specification for `FixedPage` parts. PRONOM `fmt/977` (DWF 6 is ZIP-backed) |
 | Test files | 12 public files under `version-samples/dwf/` in the scratch area (see SOURCES.tsv there): Autodesk ePlot and kveretennicov DWF Toolkit samples, flyfish-dev examples, one Autodesk floor-plan DWFx, one damaged file, one 5.50-era text file |
 | Last swept | 2026-12-07 against `3254f84d` |
@@ -33,7 +33,7 @@ Every part of the file, from the outside in. ✅ read and checked by `dwf.check.
 
 ### Header and package
 
-Code: `web/src/import/dwf.ts`
+Code: `web/packages/dwf/src/read.ts`
 
 - [x] ✅ **Text header `(DWF Vmm.mm)`** — 5.50 and older, 6.00, 6.01, 6.20 — Rodeo: reads — version string taken verbatim; anything older than 6 refused by name, not as an error
 - [x] ✅ **ZIP package after the header** — 6.00 and 6.20 — Rodeo: reads — offsets are file-absolute in these files and sometimes start at the ZIP start; `zipBase()` finds the base from the end-of-directory record, so both work. Backslash member paths accepted
@@ -45,7 +45,7 @@ Code: `web/src/import/dwf.ts`
 
 ### W2D drawing stream (2D sheets)
 
-Code: `web/src/import/dwfW2d.ts`
+Code: `web/packages/dwf/src/dwfW2d.ts`
 
 - [x] ✅ **W2D header** — 6.00, 6.20 — Rodeo: reads — `(W2D V06.00)` extended-ASCII header; revision reported
 - [x] ✅ **Lines, polylines, polygons, circles and arcs** — 6.00, 6.20 — Rodeo: reads — 16-bit and 32-bit coordinate forms, relative coordinates accumulate, angles in 1/65536 turn. A circle becomes an arc shape; an ellipse is sampled to a polyline with its tilt
@@ -65,7 +65,7 @@ Code: `web/src/import/dwfW2d.ts`
 
 ### DWFx (XPS sheets)
 
-Code: `web/src/import/dwfXps.ts`
+Code: `web/packages/dwf/src/dwfXps.ts`
 
 - [x] ✅ **OPC package and page order** — DWFx — Rodeo: reads — `FixedDocumentSequence.fdseq` to each `FixedDocument.fdoc` to each `FixedPage` in order; relative part names resolved
 - [x] ✅ **Page size and units** — DWFx — Rodeo: reads — XPS units are 1/96 inch, Y down; a 1-inch test page is checked
@@ -76,7 +76,7 @@ Code: `web/src/import/dwfXps.ts`
 
 ### 3D content (eModel, W3D, HSF)
 
-Code: `web/src/import/dwf.ts` (detected and counted only)
+Code: `web/packages/dwf/src/read.ts` (detected and counted only)
 
 - [ ] 🟠 **DWF 6 3D sections (W3D, HSF)** — 6.01, 6.20 — Rodeo: counted — detected by the manifest, not read. `Arbor-Press-3D.dwf` and `3DPublishOut.dwf` are 3D-only and refused with the 3D message
 - [ ] 🟠 **DWFx eModel parts** — DWFx — Rodeo: counted — `autodesk-floor-plans.dwfx` has 2 eModel parts beside its 18 sheets (read); `robot-arm.dwfx` is eModel only and refused

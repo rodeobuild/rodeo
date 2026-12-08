@@ -3,16 +3,16 @@
 // lines and polygons (holes and all) in the drawing's nearest colours at their line weights, and
 // its text becomes text objects, grouped and centred in the view at the page's paper size at the
 // chosen scale, in one undo step. Its pictures come in as image objects beneath the line work, and a
-// JPEG with transparency is composited here. The reading is in import/pdf.ts; the pictures it can't
+// JPEG with transparency is composited here. The reading is in packages/pdf/src/read.ts; the pictures it can't
 // place, gradients past their middle colour and clips that aren't rectangles are left out, as the summary says;
 // its layers (optional content) become classes and its dashes line types. File > Import > Import Metafile…
 // (emfImport.ts) places what it reads the same way.
 
 import type { Attributes, EditSession, Pt, TextStyle } from "@rodeo.build/vwx";
-import { paperDashes } from "../import/dxf.ts";
-import { MAX_NESTED_SUBPATHS, openPdf, type PdfColor, type PdfFile, type PdfPage } from "../import/pdf.ts";
+import { paperDashes } from "@rodeo.build/dxf/read";
+import { MAX_NESTED_SUBPATHS, openPdf, type PdfColor, type PdfFile, type PdfPage } from "@rodeo.build/pdf/read";
 import { pageShapes, pdfHex, type PageShapes } from "../import/pdfPage.ts";
-import { gradientFills } from "../import/pdfGradient.ts";
+import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { fileIn } from "./ext.ts";
 import { h, nextPaint } from "./dom.ts";
@@ -23,6 +23,7 @@ import { layerInfo, store } from "./state.ts";
 import { setLayerProps } from "./raster/layerProps.ts";
 import { joinHoles } from "./surfaces.ts";
 import { errorMessage, toast } from "./toast.ts";
+import "./pdfCMapFiles.ts";
 import type { View } from "./view.ts";
 
 /** "#rrggbb" for a PDF colour, as the page import and the underlays use it. */

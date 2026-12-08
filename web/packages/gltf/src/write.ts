@@ -1,0 +1,198 @@
+// The 3D model as a binary glTF (.glb), written here with no dependency: a node per layer holding a mesh per object, one
+// material per colour and opacity. glTF is y-up in metres, as its readers expect: the drawing's millimetres, z-up, become
+// x, z, -y over 1000. Colours and opacity carry over (the colour made linear light, as glTF holds it, the opacity as the
+// alpha, blended when below 1); textures and edges do not. Each triangle's corners take its face normal.
+//
+// It writes what three.js's GLTFExporter wrote for the same scene, which Rodeo used before (a group per layer, a
+// non-indexed mesh per object with computed normals, a MeshStandardMaterial of roughness 0.8, double sided): the same
+// JSON but for the generator, and the same binary chunk, byte for byte (glbThree.check.ts compares them).
+
+import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
+import { layerName, meshName, shadedMeshes } from "@rodeo.build/vwx/meshExport";
+
+const M_PER_MM = 0.001;
+const FLOAT = 5126;
+const ARRAY_BUFFER = 34962;
+const TRIANGLES = 4;
+
+/** An sRGB channel (0..1) as linear light, by the sRGB transfer function. */
+function linear(c: number): number {
+  return c < 0.04045 ? c * 0.0773993808 : Math.pow(c * 0.9478672986 + 0.0521327014, 2.4);
+}
+
+/** A CSS hex colour (#rgb or #rrggbb) as linear RGB; anything else is white. */
+function linearRgb(hex: string): [number, number, number] {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return [1, 1, 1];
+  const h = m[1]!.length === 3 ? [...m[1]!].map((d) => d + d).join("") : m[1]!;
+  const n = parseInt(h, 16);
+  return [linear(((n >> 16) & 255) / 255), linear(((n >> 8) & 255) / 255), linear((n & 255) / 255)];
+}
+
+/** The corners in glTF's axes and metres. */
+function positionsOf(t: Float32Array): Float32Array {
+  const p = new Float32Array(t.length);
+  for (let i = 0; i < t.length; i += 3) {
+    p[i] = t[i]! * M_PER_MM;
+    p[i + 1] = t[i + 2]! * M_PER_MM;
+    p[i + 2] = -t[i + 1]! * M_PER_MM;
+  }
+  return p;
+}
+
+/**
+ * Each triangle's face normal at its three corners, as three.js computes them for a mesh of unshared corners (so the files
+ * stay what they were): (c − b) × (a − b) stored as 32-bit floats, then each read back and multiplied by one over its
+ * length. A triangle with no area keeps (0, 0, 0) until the end; then, if any has, every normal is made unit length once
+ * more and those become (1, 0, 0), as glTF needs unit normals.
+ */
+function normalsOf(p: Float32Array): Float32Array {
+  const n = new Float32Array(p.length);
+  for (let i = 0; i + 8 < p.length; i += 9) {
+    const ax = p[i]!, ay = p[i + 1]!, az = p[i + 2]!;
+    const bx = p[i + 3]!, by = p[i + 4]!, bz = p[i + 5]!;
+    const cx = p[i + 6]!, cy = p[i + 7]!, cz = p[i + 8]!;
+    const ux = cx - bx, uy = cy - by, uz = cz - bz;
+    const vx = ax - bx, vy = ay - by, vz = az - bz;
+    for (let k = 0; k < 9; k += 3) {
+      n[i + k] = uy * vz - uz * vy;
+      n[i + k + 1] = uz * vx - ux * vz;
+      n[i + k + 2] = ux * vy - uy * vx;
+    }
+  }
+  let zero = false;
+  const unit = (i: number): void => {
+    const x = n[i]!, y = n[i + 1]!, z = n[i + 2]!;
+    const length = Math.sqrt(x * x + y * y + z * z);
+    if (length === 0) zero = true;
+    const s = 1 / (length || 1);
+    n[i] = x * s;
+    n[i + 1] = y * s;
+    n[i + 2] = z * s;
+  };
+  for (let i = 0; i < n.length; i += 3) unit(i);
+  if (zero) {
+    for (let i = 0; i < n.length; i += 3) {
+      if (n[i] === 0 && n[i + 1] === 0 && n[i + 2] === 0) n[i] = 1;
+      else unit(i);
+    }
+  }
+  return n;
+}
+
+/** The smallest and largest value of each of x, y and z. */
+function bounds(v: Float32Array): { min: number[]; max: number[] } {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < v.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const x = v[i + k]!;
+      if (x < min[k]!) min[k] = x;
+      if (x > max[k]!) max[k] = x;
+    }
+  }
+  return { min, max };
+}
+
+/** A binary glTF: a node per layer holding a mesh per object, one material per colour and opacity. */
+export function exportGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint8Array<ArrayBuffer> {
+  const nodes: { name: string; children?: number[]; mesh?: number }[] = [];
+  const sceneNodes: number[] = [];
+  const materials: object[] = [];
+  const materialOf = new Map<string, number>();
+  const meshes: object[] = [];
+  const accessors: object[] = [];
+  const bufferViews: object[] = [];
+  const chunks: Float32Array[] = [];
+  let offset = 0;
+  /** A VEC3 float accessor over its own buffer view. */
+  const accessor = (v: Float32Array): number => {
+    bufferViews.push({ buffer: 0, byteOffset: offset, byteLength: v.byteLength, target: ARRAY_BUFFER, byteStride: 12 });
+    chunks.push(v);
+    offset += v.byteLength;
+    const { min, max } = bounds(v);
+    accessors.push({ bufferView: bufferViews.length - 1, componentType: FLOAT, count: v.length / 3, max, min, type: "VEC3" });
+    return accessors.length - 1;
+  };
+  // the meshes by layer, the layers in the order their first mesh comes; nodes are numbered depth first, a layer's
+  // group before its meshes, and materials as their first mesh is reached that way
+  const groups: { node: { name: string; children: number[] }; meshes: Mesh3D[] }[] = [];
+  const groupOf = new Map<string, (typeof groups)[number]>();
+  for (const m of shadedMeshes(doc, layerIds)) {
+    let g = groupOf.get(m.layerId);
+    if (!g) {
+      g = { node: { name: layerName(doc, m.layerId), children: [] }, meshes: [] };
+      groupOf.set(m.layerId, g);
+      groups.push(g);
+    }
+    g.meshes.push(m);
+  }
+  for (const g of groups) {
+    const index = nodes.length;
+    nodes.push(g.node);
+    sceneNodes.push(index);
+    for (const m of g.meshes) {
+      const key = `${m.color}/${m.opacity}`;
+      let material = materialOf.get(key);
+      if (material === undefined) {
+        // white and opaque is glTF's default base colour, which is left out
+        const baseColorFactor = [...linearRgb(m.color), m.opacity];
+        materials.push({
+          pbrMetallicRoughness: { ...(baseColorFactor.every((c) => c === 1) ? {} : { baseColorFactor }), metallicFactor: 0, roughnessFactor: 0.8 },
+          ...(m.opacity < 1 ? { alphaMode: "BLEND" } : {}),
+          doubleSided: true,
+        });
+        material = materials.length - 1;
+        materialOf.set(key, material);
+      }
+      const positions = positionsOf(m.triangles);
+      const POSITION = accessor(positions);
+      const NORMAL = accessor(normalsOf(positions));
+      meshes.push({ primitives: [{ mode: TRIANGLES, attributes: { POSITION, NORMAL }, material }] });
+      g.node.children.push(nodes.length);
+      nodes.push({ name: meshName(doc, m.objectId), mesh: meshes.length - 1 });
+    }
+  }
+  const json: Record<string, unknown> = {
+    asset: { version: "2.0", generator: "@rodeo.build/gltf" },
+    scenes: [sceneNodes.length ? { nodes: sceneNodes } : {}],
+    scene: 0,
+  };
+  if (nodes.length) json.nodes = nodes;
+  if (bufferViews.length) {
+    json.bufferViews = bufferViews;
+    json.buffers = [{ byteLength: offset }];
+    json.accessors = accessors;
+    json.materials = materials;
+    json.meshes = meshes;
+  }
+  return glb(json, chunks, offset);
+}
+
+/** The GLB container: its header, the JSON chunk padded with spaces and the binary chunk padded with zeros, to 4 bytes. */
+function glb(json: object, chunks: readonly Float32Array[], binLength: number): Uint8Array<ArrayBuffer> {
+  const text = new TextEncoder().encode(JSON.stringify(json));
+  const jsonLength = (text.length + 3) & ~3;
+  const binPadded = (binLength + 3) & ~3;
+  const total = 12 + 8 + jsonLength + (binLength ? 8 + binPadded : 0);
+  const out = new Uint8Array(total);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, 0x46546c67, true); // "glTF"
+  dv.setUint32(4, 2, true);
+  dv.setUint32(8, total, true);
+  dv.setUint32(12, jsonLength, true);
+  dv.setUint32(16, 0x4e4f534a, true); // "JSON"
+  out.set(text, 20);
+  out.fill(0x20, 20 + text.length, 20 + jsonLength);
+  if (binLength) {
+    let at = 20 + jsonLength;
+    dv.setUint32(at, binPadded, true);
+    dv.setUint32(at + 4, 0x004e4942, true); // "BIN\0"
+    at += 8;
+    for (const c of chunks) {
+      out.set(new Uint8Array(c.buffer, c.byteOffset, c.byteLength), at);
+      at += c.byteLength;
+    }
+  }
+  return out;
+}

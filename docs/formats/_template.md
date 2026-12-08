@@ -8,8 +8,8 @@
 | Extensions | `.ext`, `.ext` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#anchor) has the import/export tick for every version |
 | Byte notes | where the byte-level notes live (`FORMAT.md` § n, a spec URL), or "none yet" |
-| Rodeo code | read: `web/src/import/x.ts`; write: `web/src/export/x.ts`; or, for a format with its own package, `web/packages/<name>/src/read.ts` and `write.ts` |
-| Checks | `web/src/import/x.check.ts` (or `web/packages/<name>/src/<name>.check.ts`) |
+| Rodeo code | the package `@rodeo.build/<name>` ([web/packages/<name>](../../web/packages/<name>)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`): read `web/packages/<name>/src/read.ts`, write `write.ts` |
+| Checks | `web/packages/<name>/src/<name>.check.ts` |
 | References | specs and open-source projects worth reading, with their licence |
 | Test files | public sample files only (never a private sample's name) |
 | Last swept | 2026-12-06 against `abcd1234` |
@@ -29,7 +29,7 @@ Every part of the file, from the outside in. One line per part:
 
 ### Container and header
 
-Code: `web/src/import/x.ts`
+Code: `web/packages/<name>/src/read.ts`
 
 - [x] ✅ **Magic and version string** — all — Rodeo: reads — 6 ASCII bytes at 0x00
 - [ ] 🟡 **Header variables** — R2004+ — Rodeo: reads — units, extents and $INSUNITS read; 212 of ~280 variables skipped by size

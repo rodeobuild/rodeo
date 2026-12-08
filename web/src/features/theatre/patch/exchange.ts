@@ -16,8 +16,8 @@ import { fixtures, placeInstrument } from "../instrument.ts";
 import { stageFrame } from "../stageTool.ts";
 import { downloadText, csvText } from "../ui.ts";
 import { addressOf, counted, universeOf } from "./patch.ts";
-import type { GdtfBeam, GdtfFixture, GdtfGeometry } from "../../../import/gdtf.ts";
-import { gdtfDate } from "../../../export/gdtf.ts";
+import type { GdtfBeam, GdtfFixture, GdtfGeometry } from "@rodeo.build/gdtf";
+import { gdtfDate } from "@rodeo.build/gdtf";
 import { gdtfOf, gdtfsOf, modeOf, mvrMembers, mvrWarnings, parseMvr, typeKeyOf, type MvrFixture } from "./mvr.ts";
 import { asciiPatch, PATCH_HEADINGS, patchRows, usittPatch, type Skipped } from "./usitt.ts";
 

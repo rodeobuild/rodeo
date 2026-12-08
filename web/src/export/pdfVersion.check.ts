@@ -9,8 +9,8 @@
 import { openVwx } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { fixtureDrawing } from "../convert/fixture.ts";
-import { exportPdf, PDF_DEFAULT, PDF_VERSIONS, type PdfVersion } from "./pdf.ts";
-import { openPdf, type PdfPage } from "../import/pdf.ts";
+import { exportPdf, PDF_DEFAULT, PDF_VERSIONS, type PdfVersion } from "@rodeo.build/pdf/write";
+import { openPdf, type PdfPage } from "@rodeo.build/pdf/read";
 
 import assert from "node:assert/strict";
 

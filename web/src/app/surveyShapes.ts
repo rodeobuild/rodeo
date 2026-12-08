@@ -1,7 +1,7 @@
 // What Survey Input reads and places: rows of a survey file as points, and a grid of them. Plain data in and out
 // (surveyInput.ts asks and adds).
 
-import { parseDelimited } from "../import/worksheet.ts";
+import { parseDelimited } from "@rodeo.build/worksheet";
 import type { Pt } from "@rodeo.build/vwx";
 
 /** P point number, N northing, E easting, Z elevation, D description. */

@@ -1,7 +1,7 @@
 // File access: File System Access API when available, otherwise <input> and
 // download fallbacks. Also installs window-wide drag and drop.
 
-import { dxfCodePage, dxfTextDecoder, isBinaryDxf } from "../import/dxf.ts";
+import { dxfCodePage, dxfTextDecoder, isBinaryDxf } from "@rodeo.build/dxf/read";
 import { h } from "./dom.ts";
 import { shell, type Shell, type ShellFile, type ShellFilter } from "../platform/shell.ts";
 import { asHandle, fileFor, picked, ShellHandle, shellFilters } from "./shellFiles.ts";

@@ -7,9 +7,9 @@ A Grasshopper definition: the graph of components, parameters and special object
 | Kind | library |
 | Extensions | `.gh` (binary), `.ghx` (XML) |
 | Versions | docs/VERSIONS.md has no Grasshopper row. See the Versions table below |
-| Byte notes | none; the layout is in the header comments of `web/src/import/grasshopper/gh.ts`, `ghx.ts` and `archive.ts` |
-| Rodeo code | read: `web/src/import/grasshopper/` (entry `index.ts`: `readGrasshopper`); used by `web/src/features/python/rhino/grasshopper.ts` (menu rows and the panel), `grasshopperInputs.ts` (the panel's inputs) and the solver in `web/src/features/python/rhino/lib/_gh/`. Writing: none |
-| Checks | `web/src/import/grasshopper/gh.check.ts` (binary reader, with its own writer), `ghx.check.ts` (XML reader), `definition.check.ts` (graph, from a `.ghx` written in the check); `web/src/features/python/rhino/gh_*.check.ts` and `grasshopperInputs.check.ts` (the solver and the panel) |
+| Byte notes | none; the layout is in the header comments of `web/packages/grasshopper/src/gh.ts`, `ghx.ts` and `archive.ts` |
+| Rodeo code | read: the package `@rodeo.build/grasshopper` ([web/packages/grasshopper](../../web/packages/grasshopper)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`: the `.ghx` XML root; a `.gh` has no marker and is told by its extension); entry `src/index.ts`: `readGrasshopper`, `gh`; used by `web/src/features/python/rhino/grasshopper.ts` (menu rows and the panel), `grasshopperInputs.ts` (the panel's inputs) and the solver in `web/src/features/python/rhino/lib/_gh/`. Writing: none |
+| Checks | `web/packages/grasshopper/src/gh.check.ts` (binary reader, with its own writer), `ghx.check.ts` (XML reader), `definition.check.ts` (graph, from a `.ghx` written in the check); `web/src/features/python/rhino/gh_*.check.ts` and `grasshopperInputs.check.ts` (the solver and the panel) |
 | References | McNeel, GH_IO namespace in the Grasshopper API reference (names only); McNeel labs page on the Grasshopper file format, https://www.rhino3d.com/kb/labs-grasshopper-fileformat/ (2008, no header bytes); mcneel/pythonstubs GH_IO stubs (MIT); tsevis/gh2ghx (MIT), for the raw DEFLATE observation |
 | Test files | none in the repo. The checks write their own `.gh` bytes and `.ghx` text |
 | Last swept | 2026-12-06 against `baa91b41` |
@@ -29,7 +29,7 @@ Every part of the file, from the outside in. One line per part.
 
 ### Container and archive tree
 
-Code: `web/src/import/grasshopper/gh.ts`, `ghx.ts`, `archive.ts`
+Code: `web/packages/grasshopper/src/gh.ts`, `ghx.ts`, `archive.ts`
 
 - [ ] 🟡 **.gh file: one raw DEFLATE stream** — all — Rodeo: reads — the whole file inflated with no zlib header (`inflateRaw` adds one around it); the Adler checksum is not checked; bytes left after the root chunk are refused
 - [ ] 🟡 **.ghx file: XML text** — all — Rodeo: reads — root element `<Archive>` (any other root refused); BOM, prolog, comments, CDATA, the five predefined entities and numeric references handled; DTDs and namespaces not handled (`ghx.ts` says .ghx files use neither)
@@ -41,7 +41,7 @@ Code: `web/src/import/grasshopper/gh.ts`, `ghx.ts`, `archive.ts`
 
 ### Items: type codes and values
 
-Code: `web/src/import/grasshopper/archive.ts` (`TYPE_NAMES`, `COMPOSITE_FIELDS`), `gh.ts` (`valueOf`), `ghx.ts` (`valueOf`)
+Code: `web/packages/grasshopper/src/archive.ts` (`TYPE_NAMES`, `COMPOSITE_FIELDS`), `gh.ts` (`valueOf`), `ghx.ts` (`valueOf`)
 
 - [x] ✅ **bool (1)** — all — Rodeo: reads — one byte, non-zero is true; .ghx `true`, `True`, `false` or `False`
 - [x] ✅ **byte (2)** — all — Rodeo: reads — one byte; .ghx integer
@@ -67,7 +67,7 @@ Code: `web/src/import/grasshopper/archive.ts` (`TYPE_NAMES`, `COMPOSITE_FIELDS`)
 
 ### Definition and its header
 
-Code: `web/src/import/grasshopper/definition.ts` (`toDefinition`), `supplement.ts`
+Code: `web/packages/grasshopper/src/definition.ts` (`toDefinition`), `supplement.ts`
 
 - [ ] 🟡 **Definition chunk** — all — Rodeo: reads — the child chunk `Definition` (or the root named `Document`); without one the file is refused ("has no Definition chunk")
 - [ ] 🟡 **plugin_version item** — all — Rodeo: reads — `Major.Minor.Revision` as `pluginVersion`; not compared with any version Rodeo supports
@@ -76,7 +76,7 @@ Code: `web/src/import/grasshopper/definition.ts` (`toDefinition`), `supplement.t
 
 ### Objects
 
-Code: `web/src/import/grasshopper/definition.ts` (`toDefinitionFromRoot`, `kindOf`)
+Code: `web/packages/grasshopper/src/definition.ts` (`toDefinitionFromRoot`, `kindOf`)
 
 - [ ] 🟡 **Object GUID and Name (component type)** — all — Rodeo: reads — `typeId` (the GUID text) and `typeName` (the Name item); the solver finds most components by name (see Solver)
 - [ ] 🟡 **Object order** — all — Rodeo: reads — objects read in their index order (`indexed`)
@@ -90,7 +90,7 @@ Code: `web/src/import/grasshopper/definition.ts` (`toDefinitionFromRoot`, `kindO
 
 ### Ports
 
-Code: `web/src/import/grasshopper/definition.ts` (`portOf`, `modifiersOf`), `supplement.ts` (`portFrom`)
+Code: `web/packages/grasshopper/src/definition.ts` (`portOf`, `modifiersOf`), `supplement.ts` (`portFrom`)
 
 - [ ] 🟡 **param_input and param_output chunks (ports)** — all — Rodeo: reads — per port, by index: InstanceGuid, Name, NickName, Access (0 item, 1 list, 2 tree), Mapping (1 flatten, 2 graft, 3 simplify), SimplifyData, InternalExpression (kept as the port's expression), Source items and PersistentData. The reverse flag is always false: no code reads it
 - [ ] 🟡 **ParameterData ports (InputParam, OutputParam)** — all — Rodeo: reads — for Merge, Expression and the newer components, read by `supplement.ts` with the same fields as above, without the expression
@@ -101,7 +101,7 @@ Code: `web/src/import/grasshopper/definition.ts` (`portOf`, `modifiersOf`), `sup
 
 ### Special objects
 
-Code: `web/src/import/grasshopper/definition.ts` (the `switch (kind)` cases)
+Code: `web/packages/grasshopper/src/definition.ts` (the `switch (kind)` cases)
 
 - [ ] 🟡 **Number Slider (Slider: Min, Max, Value, Digits)** — all — Rodeo: reads — Min, Max, Value and Digits; Digits 0 gives an integer slider; other slider settings not read
 - [ ] 🟡 **Boolean Toggle (ToggleValue)** — all — Rodeo: reads — the value

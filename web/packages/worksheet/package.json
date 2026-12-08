@@ -1,0 +1,38 @@
+{
+  "name": "@rodeo.build/worksheet",
+  "version": "0.1.0",
+  "description": "Read and write spreadsheet tables: CSV, TSV, DIF and SYLK (text), and XLSX workbooks (read and written), with the numbers, dates and text cells a spreadsheet keeps. No DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/vwx": "0.1.0"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/worksheet"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "csv",
+    "tsv",
+    "xlsx",
+    "spreadsheet",
+    "worksheet",
+    "file-format"
+  ]
+}

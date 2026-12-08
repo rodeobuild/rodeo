@@ -13,9 +13,9 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
-import { readWith } from "./rvtModel.ts";
-import { CATEGORY_IDS, recordCensus, type SavedParametersReader } from "./rvtRecords.ts";
-import { globalIdHex, ifcGlobalIds } from "./rvtGlobalIds.ts";
+import { readWith } from "@rodeo.build/rvt/rvtModel";
+import { CATEGORY_IDS, recordCensus, type SavedParametersReader } from "@rodeo.build/rvt/rvtRecords";
+import { globalIdHex, ifcGlobalIds } from "@rodeo.build/rvt/rvtGlobalIds";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

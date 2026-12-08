@@ -8,8 +8,8 @@ The shapefile is a set of files that GIS programs have shared since 1998: `.shp`
 | Extensions | `.shp`, `.shx`, `.dbf`, `.prj`, `.cpg`, `.dbt`, `.fpt` (the set is read from any of them; the `.shx` is checked against the `.shp`, and the memo files supply the M, G, P and binary memo fields). The writer writes `.shp`, `.shx`, `.dbf` and `.cpg` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#esri-shapefile-shp) has one version row |
 | Byte notes | none in FORMAT.md. The spec is ESRI's Shapefile Technical Description (July 1998), free to read; dBase III is the table layout it names |
-| Rodeo code | read: `web/src/import/shapefile.ts` (`parseShp`, `readRecord`, `patchFaces`, `checkIndex`, `parseDbf`, `memoText`, `parsePrj`, `readShapefiles`); `web/src/app/shapefileImport.ts` (the import command and its zip). write: `web/src/export/shapefile.ts` (`shapefileSet`, `shapeType`, `dbfTable`, `dbfNames`, `projectionFile`); `web/src/app/shapefileExport.ts` (the export command, `featureOf`, the zip) |
-| Checks | `web/src/import/shapefile.check.ts`: round trips through the writer, hand-built Z, M, MultiPatch, null, damaged and index records, Visual FoxPro fields, memo files, the language byte, `.prj` files. `SHP_SAMPLES=<folder>` also walks a folder of public sets, one row per set, with the Z range and the coordinate system |
+| Rodeo code | the package `@rodeo.build/shapefile` ([web/packages/shapefile](../../web/packages/shapefile)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`). read: `web/packages/shapefile/src/read.ts` (`parseShp`, `readRecord`, `patchFaces`, `checkIndex`, `parseDbf`, `memoText`, `parsePrj`, `readShapefiles`); `web/src/app/shapefileImport.ts` (the import command and its zip). write: `web/packages/shapefile/src/write.ts` (`shapefileSet`, `shapeType`, `dbfTable`, `dbfNames`, `projectionFile`); `web/src/app/shapefileExport.ts` (the export command, `featureOf`, the zip) |
+| Checks | `web/packages/shapefile/src/shapefile.check.ts`: round trips through the writer, hand-built Z, M, MultiPatch, null, damaged and index records, Visual FoxPro fields, memo files, the language byte, `.prj` files. `SHP_SAMPLES=<folder>` also walks a folder of public sets, one row per set, with the Z range and the coordinate system |
 | References | ESRI Shapefile Technical Description (1998, free); dBase III file layout; Visual FoxPro table layout (Microsoft, free to read); the open-source survey lists OSGeo/shapelib (C reference, reads and writes, MIT-style licence), georust/shapefile (Rust, archived 2019), OpenAEC open-bim-suite (LGPL-3.0) and OSGeo/gdal. pyshp (MIT, Python) was the second reader used in the 2026-12-07 sweep |
 | Test files | public sets only, in `version-samples/shp/` (42 sets: GDAL autotest data under MIT/X, the US Census 2022 county extract and Natural Earth 110m populated places, both public domain). Rows in `version-samples/shp/SOURCES.tsv`. Rodeo's own writer output is read back by pyshp, not kept as a fixture |
 | Last swept | 2026-12-07 against `fe2c6a29` |
@@ -28,7 +28,7 @@ Every part of the set. `.shp` record types first, then the index, the table, the
 
 ### Main file header (`.shp`)
 
-Code: `web/src/import/shapefile.ts` (`parseShp`, the length check and the file code); `web/src/export/shapefile.ts` (`header`)
+Code: `web/packages/shapefile/src/read.ts` (`parseShp`, the length check and the file code); `web/packages/shapefile/src/write.ts` (`header`)
 
 - [ ] 🟡 **File code** (9994 at 0, big-endian) — 1998 — Rodeo: reads, writes — read and checked: a file without it is refused with "this isn't a shapefile"; the writer puts it in both `.shp` and `.shx`
 - [ ] 🟡 **Unused bytes 4 to 23** — 1998 — Rodeo: reads, writes — not read; the writer writes zeros
@@ -40,7 +40,7 @@ Code: `web/src/import/shapefile.ts` (`parseShp`, the length check and the file c
 
 ### Record headers and shapes
 
-Code: `web/src/import/shapefile.ts` (`parseShp`, `readRecord`, the `switch` on type); `web/src/export/shapefile.ts` (`shapefileSet`, `shapeType`)
+Code: `web/packages/shapefile/src/read.ts` (`parseShp`, `readRecord`, the `switch` on type); `web/packages/shapefile/src/write.ts` (`shapefileSet`, `shapeType`)
 
 - [ ] 🟡 **Record header** (record number and content length in 16-bit words, both big-endian) — 1998 — Rodeo: reads, writes — the reader goes by each record's length and stops at a record too short to hold its header or one that runs past the end of the file; a record whose parts or points run past its own length is skipped and counted as damaged, keeping its feature slot so the table rows stay in step (public: GDAL `buggymultiline`, `buggymultipoly`, `buggypoint`); the writer numbers records from 1
 - [ ] 🟡 **Null shape** (type 0) — 1998 — Rodeo: reads, writes — read as an empty feature; written for a null feature in the set. Checked with a null record built in the check; no public file with a null record was found in the sweep
@@ -62,7 +62,7 @@ Code: `web/src/import/shapefile.ts` (`parseShp`, `readRecord`, the `switch` on t
 
 ### Index file (`.shx`)
 
-Code: `web/src/import/shapefile.ts` (`checkIndex`); `web/src/export/shapefile.ts` (`shapefileSet`, the `shx` buffer)
+Code: `web/packages/shapefile/src/read.ts` (`checkIndex`); `web/packages/shapefile/src/write.ts` (`shapefileSet`, the `shx` buffer)
 
 - [ ] 🟡 **Index header** (same as the `.shp` header, length of 100 + 8 bytes per record) — 1998 — Rodeo: writes, reads — written; read only for the check (its count against the `.shp`)
 - [ ] 🟡 **Index records** (offset and content length, both in 16-bit words, big-endian) — 1998 — Rodeo: writes, reads — written per record; read and checked against each `.shp` record's offset and length. A disagreement is a note on the import (a damaged set), not a failure. Public: `buggypoint` (index length 18 against 20 bytes in the `.shp`), `nonconformant_shx_ticket5608` (index length 88 against 80)
@@ -70,7 +70,7 @@ Code: `web/src/import/shapefile.ts` (`checkIndex`); `web/src/export/shapefile.ts
 
 ### Attribute table (`.dbf`)
 
-Code: `web/src/import/shapefile.ts` (`parseDbf`, `readAs`, `memoText`, the field `switch`); `web/src/export/shapefile.ts` (`dbfTable`, `dbfNames`)
+Code: `web/packages/shapefile/src/read.ts` (`parseDbf`, `readAs`, `memoText`, the field `switch`); `web/packages/shapefile/src/write.ts` (`dbfTable`, `dbfNames`)
 
 - [ ] 🟡 **dBase header** (version byte, last-update date, record count, header size, record size) — dBase III — Rodeo: reads, writes — the reader takes the record count, header size and version byte (kept in `DbfRead.version`); the writer writes version 3 with today's date; the reader ignores the update date
 - [ ] 🟡 **Field descriptors** (32 bytes each: name in 11 bytes, type at 11, length at 16, decimals at 17; terminated by 0x0D) — dBase III — Rodeo: reads, writes — read until the terminator; written with names of 10 letters, uppercase, unique. Public: `multipatch.dbf` has no terminator (the reader stops at the header's size); pyshp refuses it
@@ -91,7 +91,7 @@ Code: `web/src/import/shapefile.ts` (`parseDbf`, `readAs`, `memoText`, the field
 
 ### Coordinate system (`.prj`)
 
-Code: `web/src/import/shapefile.ts` (`parsePrj`, `readShapefiles`); `web/src/export/shapefile.ts` (`projectionFile`)
+Code: `web/packages/shapefile/src/read.ts` (`parsePrj`, `readShapefiles`); `web/packages/shapefile/src/write.ts` (`projectionFile`)
 
 - [x] ✅ **Name and geographic or projected kind** (well-known text, `GEOGCS`, `GEOGCRS`, `PROJCS`, `PROJCRS`) — ESRI WKT and OGC WKT 2 — Rodeo: reads — the name (underscores as spaces) and whether it is geographic. Public: `cb_2022_us_county_20m_extract` (GCS North American 1983), `CoHI_GCS12`, `Stacks` (a Texas State Plane system), `ne_110m_populated_places_simple` (WGS 84), `prjwithutf8bom` (a byte order mark before the text is skipped)
 - [x] ✅ **Units** (`UNIT` or `LENGTHUNIT` with a factor) — ESRI WKT and OGC WKT 2 — Rodeo: reads — metres per unit taken from the last unit; geographic systems are in degrees

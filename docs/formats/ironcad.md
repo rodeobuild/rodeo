@@ -8,7 +8,7 @@ IronCAD's design file (`.ics`). A file is a Microsoft Compound File (OLE/CFB) wi
 | Extensions | `.ics` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#ironcad-ics) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md; cadmpeg's `ironcad.md` (CC-BY-4.0 docs, Apache-2.0 code), read at the pin 98f2ce90 |
-| Rodeo code | read: `web/src/import/native.ts` (`readNative`, `BY_EXTENSION` for `.ics`, `MODULES.ironcad`, `WASM.ironcad`, `APPS` "IronCAD"), `web/src/import/step.ts`; sniff `sniffOf` (CFB with `Brep Data`, `Shape Data` and `Document Data` streams); the module `web/vendor/cadmpeg/ironcad/`; write: none |
+| Rodeo code | the package `@rodeo.build/mcad` ([web/packages/mcad](../../web/packages/mcad)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); the loaders are `web/src/app/cadmpegLoaders.ts`; read: `web/packages/mcad/src/read.ts` (`readNative`, `BY_EXTENSION` for `.ics`, `MODULES.ironcad`, `WASM.ironcad`, `APPS` "IronCAD"), `web/packages/step/src/read.ts`; sniff `sniffOf` (CFB with `Brep Data`, `Shape Data` and `Document Data` streams); the module `web/vendor/cadmpeg/ironcad/`; write: none |
 | Checks | `web/src/import/native.check.ts` (the sniff, the title "<name> (IronCAD part)" and "(IronCAD assembly)" by kind, and the corpus of every public IronCAD file it finds) |
 | References | [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `ironcad` codec at 98f2ce90; corpus files CC0-1.0, per the sample SOURCES.tsv) |
 | Test files | public: cadmpeg's `corpus/ironcad/` at 98f2ce90 (CC0-1.0), copied to the public version-samples folder `ironcad/ironcad-2025-pu1-sp2/` (11 files, 8 parts and 3 assemblies) and `ironcad/reference-step/` |
@@ -30,7 +30,7 @@ Every part of the file, from the outside in. Rodeo never parses the container: c
 
 ### Compound file and streams
 
-Code: `web/src/import/native.ts` (`sniffOf`)
+Code: `web/packages/mcad/src/read.ts` (`sniffOf`)
 
 - [ ] 🟡 **OLE/CFB container** — all — Rodeo: reads (through cadmpeg) — Microsoft Compound File; the sniff reads its stream names
 - [ ] 🟡 **`Brep Data` stream (Parasolid or ACIS solid)** — all — Rodeo: reads (through cadmpeg) — the solid body; both the Parasolid and ACIS variants are in the corpus (1 part each read at L3)

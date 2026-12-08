@@ -1,6 +1,6 @@
-// Gives the 3D view the Parasolid faces of its solids (core/parasolid.ts). After a model is built,
+// Gives the 3D view the Parasolid faces of its solids (packages/vwx/src/parasolid.ts). After a model is built,
 // the bodies waiting for their faces go to the worker (parasolid.worker.ts) a batch at a time, one
-// batch in flight. A big drawing leaves its Parasolid data in its file (core/held.ts): a batch's are
+// batch in flight. A big drawing leaves its Parasolid data in its file (packages/vwx/src/held.ts): a batch's are
 // read back before it goes, and a body whose data can't be read keeps its edges' faces. Each batch's faces are stored when it answers, and the 3D view is drawn again while
 // faces keep coming, no oftener than every REDRAW_MS, or REDRAW_SHARE times as long as the last redraw
 // took (a big drawing's whole 3D is built again each time), and at once after the last batch. The

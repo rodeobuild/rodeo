@@ -1,19 +1,19 @@
 // Checks the batching of big STEP files (stepSplit.ts, and readStep's batches in step.ts). Run from web/:
 //   npx tsx src/import/stepSplit.check.ts
-// A model of 24 boxes in two colours is written by export/step.ts and read whole; the same text is split
+// A model of 24 boxes in two colours is written by packages/step/src/write.ts and read whole; the same text is split
 // into batches of a quarter its size, each read by a fresh OpenCascade instance, and the two reads must give
 // the same triangles (within 1%) and the same part names and colours. Every batch is valid STEP: occt reads
 // each one whole. A hand-written file checks the rules for references: a STYLED_ITEM that points at a solid
 // in another batch goes with it, and a list loses the reference to that solid, its other entries kept.
 
 import "../convert/node.ts";
-import { exportStep } from "../export/step.ts";
+import { exportStep } from "@rodeo.build/step/write";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
 import { loadOcct } from "@rodeo.build/brep";
-import { readStep } from "./step.ts";
-import { splitStep, withoutFaceUsages } from "./stepSplit.ts";
+import { readStep } from "@rodeo.build/step/read";
+import { splitStep, withoutFaceUsages } from "@rodeo.build/step/stepSplit";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -69,7 +69,7 @@ const progressed: string[] = [];
 
 // a model of 24 boxes, read whole and read in batches of a quarter its size
 {
-  const text = exportStep(boxes(24), false, "Boxes.vwx", new Date("2026-11-08T12:00:00Z")).text;
+  const text = exportStep(boxes(24), false, "Boxes", new Date("2026-11-08T12:00:00Z")).text;
   const target = Math.floor(text.length / 4);
   const batches = splitStep(text, target);
   check(batches !== null && batches.length >= 3, `split: 24 boxes in a quarter-size target make ${batches?.length ?? 0} batches`);
@@ -93,7 +93,7 @@ const progressed: string[] = [];
     check(ok, `split: batch ${i + 1} is valid STEP that occt reads whole`);
   }
   // a small file is not split at all
-  check(splitStep(exportStep(boxes(2), false, "Two.vwx").text, 1_000_000) === null, "split: a file within the target is not split");
+  check(splitStep(exportStep(boxes(2), false, "Two").text, 1_000_000) === null, "split: a file within the target is not split");
 }
 
 // the rules for references, on a hand-written file of two solids that share a point and a representation

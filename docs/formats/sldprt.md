@@ -8,7 +8,7 @@ A SolidWorks part holds one part's model: its Parasolid B-rep body, a display me
 | Extensions | `.sldprt` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#solidworks-part-sldprt) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md; the container and streams are cadmpeg's (`docs/formats/sldprt.md` in the cadmpeg repository, CC-BY-4.0, not vendored here) and the survey's research repository |
-| Rodeo code | read: `web/src/import/native.ts` (`readNative`, `MODULES.sldprt`, `WASM.sldprt`), `web/src/import/step.ts` (`readStep` for the STEP cadmpeg writes), worker `web/src/app/nativeImport.worker.ts` (not this page's); the module `web/vendor/cadmpeg/sldprt/` (`cadmpeg.js`, `cadmpeg.d.ts`, `cadmpeg_bg.wasm`); the build `web/scripts/cadmpeg-wasm.sh` and the bridge `web/scripts/cadmpeg-wasm/src/lib.rs`; write: none |
+| Rodeo code | the package `@rodeo.build/mcad` ([web/packages/mcad](../../web/packages/mcad)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); the loaders are `web/src/app/cadmpegLoaders.ts`; read: `web/packages/mcad/src/read.ts` (`readNative`, `MODULES.sldprt`, `WASM.sldprt`), `web/packages/step/src/read.ts` (`readStep` for the STEP cadmpeg writes), worker `web/src/app/nativeImport.worker.ts` (not this page's); the module `web/vendor/cadmpeg/sldprt/` (`cadmpeg.js`, `cadmpeg.d.ts`, `cadmpeg_bg.wasm`); the build `web/scripts/cadmpeg-wasm.sh` and the bridge `web/scripts/cadmpeg-wasm/src/lib.rs`; write: none |
 | Checks | `web/src/import/native.check.ts` (the reader and the title, warnings and level, plus the corpus of every public SolidWorks part it finds), `web/src/convert/parasolid.check.ts` (the bodies' faces) |
 | References | open-source survey (`mcad-native`, SolidWorks entry): [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `sldprt.md` and the OLE2 and block envelopes), [blussyya/sldprt-format-research](https://github.com/blussyya/sldprt-format-research) (CC-BY-SA-4.0, facts only; release codes, History and Biography streams, implode streams of 2000-era files), [blussyya/solidworks-converters](https://github.com/blussyya/solidworks-converters) (JavaScript, Apache-2.0; Parasolid to STEP and STL), [schwitters/openswx](https://github.com/schwitters/openswx) (C++, MIT; container detection, Parasolid streams, exact STEP export), [cehaho/OpenSW](https://github.com/cehaho/OpenSW) (AGPL-3.0; DimXpert PMI and drawing sheets) |
 | Test files | public: the SolidWorks parts `native.check.ts` runs through the reader. The version-samples run on cadmpeg 98f2ce90 read all 22 public parts at L4 (2 in `sw-2018-mbd`, 20 in `sw-2021sp5.1`; `LicenseRef-NIST-PD` per their SOURCES.tsv rows). Earlier surveys (e.g. blussyya's 73-part set) need their own licence check before use |
@@ -31,7 +31,7 @@ Every part of a SolidWorks part file, from the outside in. Rodeo never parses th
 
 ### Container and streams
 
-Code: `web/vendor/cadmpeg/sldprt/cadmpeg.d.ts` (`to_step`), `web/src/import/native.ts` (`readNative`)
+Code: `web/vendor/cadmpeg/sldprt/cadmpeg.d.ts` (`to_step`), `web/packages/mcad/src/read.ts` (`readNative`)
 
 - [ ] 🟡 **Format detection from the bytes** — all — Rodeo: reads (through cadmpeg) — cadmpeg detects the format from the bytes and never from the name (`to_step`'s `file_name` is for error messages). Rodeo takes `.sldprt` by name and asks the `sldprt` module only
 - [ ] 🟡 **OLE2 compound file (up to 2014)** — 2014 and earlier — Rodeo: reads (through cadmpeg) — the magic and the storage tree; a part's body is in the stream the configuration names
@@ -43,7 +43,7 @@ Code: `web/vendor/cadmpeg/sldprt/cadmpeg.d.ts` (`to_step`), `web/src/import/nati
 
 ### Body (Parasolid)
 
-Code: `web/src/import/native.ts` (`readNative`), `web/src/import/step.ts` (`readStep`)
+Code: `web/packages/mcad/src/read.ts` (`readNative`), `web/packages/step/src/read.ts` (`readStep`)
 
 - [ ] 🟡 **Config-0-Body, the part's Parasolid body (transmit file, schema 13006 in the 1997 to 2010 files)** — all — Rodeo: reads (through cadmpeg) — decoded into a STEP file, read by `readStep` as a STEP import: each body becomes a part, coloured where the STEP keeps colour
 - [ ] 🟡 **Parasolid body as STEP (cadmpeg's `to_step`)** — all — Rodeo: reads — the STEP file cadmpeg writes is read by OpenCascade (see step.md); the part is titled "Name (SolidWorks part)" (`native.check.ts`)

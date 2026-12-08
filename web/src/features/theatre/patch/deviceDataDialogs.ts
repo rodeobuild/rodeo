@@ -17,7 +17,7 @@ import { store } from "../../../app/state.ts";
 import { loadTable } from "../../../app/surveyInput.ts";
 import { toast } from "../../../app/toast.ts";
 import { formatLengthValue, parseLength } from "@rodeo.build/vwx/units";
-import { parseDelimited } from "../../../import/worksheet.ts";
+import { parseDelimited } from "@rodeo.build/worksheet";
 import { DEFAULT_TYPE, fixtureType, type Fixture } from "../fixture.ts";
 import { fixtures, placeInstrument, writeFixtures } from "../instrument.ts";
 import { downloadText } from "../ui.ts";

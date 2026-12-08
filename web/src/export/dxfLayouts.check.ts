@@ -15,11 +15,11 @@ import { join } from "node:path";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { BBox, Pt, VwxDocument } from "@rodeo.build/vwx/types";
-import { type DxfDrawing, type DxfLayout, type DxfLayoutViewport, type DxfShape, parseDxf } from "../import/dxf.ts";
-import { exportDxf } from "./dxf.ts";
-import { dwgFromDxf, exportDwg } from "./dwgWrite.ts";
-import { parseDwg } from "../import/dwg.ts";
-import { paperViewportsOf } from "./dxfLayouts.ts";
+import { type DxfDrawing, type DxfLayout, type DxfLayoutViewport, type DxfShape, parseDxf } from "@rodeo.build/dxf/read";
+import { exportDxf } from "@rodeo.build/dxf/write";
+import { dwgFromDxf, exportDwg } from "@rodeo.build/dwg/write";
+import { parseDwg } from "@rodeo.build/dwg/read";
+import { paperViewportsOf } from "@rodeo.build/dxf/dxfLayouts";
 
 const VERSIONS = ["2000", "2004", "2007", "2010", "2013", "2018"] as const;
 

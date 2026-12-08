@@ -2,7 +2,7 @@
 
 The WebAssembly build of [rvt-rs](https://github.com/DrunkOnJava/rvt-rs), an open-source,
 clean-room reader for Revit files (Apache-2.0; licence and notice in
-`public/licences/rvt-rs.txt`, linked from Help > About). `src/import/rvtModel.ts` reads a Revit
+`public/licences/rvt-rs.txt`, linked from Help > About). `packages/rvt/src/rvtModel.ts` reads a Revit
 model's levels, elements, geometry and parameters with it, in the import's worker
 (`src/app/revitImport.worker.ts`) in the browser and directly under Node in the checks.
 

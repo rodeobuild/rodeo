@@ -1,4 +1,4 @@
-Rodeo's Allplan reader (web/src/import/allplan.ts) is a TypeScript port of the Allplan
+Rodeo's Allplan reader (web/packages/allplan/src/read.ts) is a TypeScript port of the Allplan
 drawing-file loader of the Open BIM Suite:
 
   crates/suite-domain/src/loaders/allplan.rs, at commit 027ffb93

@@ -229,7 +229,7 @@ export interface Shape {
    */
   image?: Uint8Array;
   imageMime?: string;
-  /** image: a picture left in its file as a big drawing opened (core/held.ts), and whether its white shows as clear */
+  /** image: a picture left in its file as a big drawing opened (held.ts), and whether its white shows as clear */
   heldImage?: { readonly table: number; readonly index: number; readonly length: number; readonly mime: number; readonly clear: boolean };
   /** light: its kind, whether it is on, and where it shines seen from above (shorter the steeper, 0 straight down) */
   light?: { kind: "point" | "directional" | "spot"; on: boolean; aim: Pt };
@@ -497,7 +497,7 @@ export interface ObjectInfo {
   planLines?: Float64Array;
   /**
    * where `planLines` are taken to on the layer, when they are a symbol's mesh's own (shared by the instances
-   * placing it upright); absent when they lie where they are. Read them placed with placedPlanLines (core/planLines.ts).
+   * placing it upright); absent when they lie where they are. Read them placed with placedPlanLines (planLines.ts).
    */
   planPlace?: Affine;
   /** lines, arcs, polygons and polylines: the markers drawn at their first and last points (only those that show) */
@@ -682,7 +682,7 @@ export interface SpliceOp extends SpliceRun {
   header?: HeaderPatch;
   /**
    * further runs, each at the positions the runs before it left and at or after the records the
-   * one before it put in (core/splice.ts: in order). A change made far apart (a class at the top of
+   * one before it put in (splice.ts: in order). A change made far apart (a class at the top of
    * the file and an object at its end) goes as the runs it changed, not one span over everything.
    */
   more?: SpliceRun[];
@@ -2369,7 +2369,7 @@ export interface EditSession {
    * one with no face.
    */
   addMeshSymbols(defs: readonly MeshSymbolSpec[]): number[];
-  /** True when new meshes (addMeshes) can be made: they copy a mesh of the drawing's, else the built-in one (core/builtins.ts). */
+  /** True when new meshes (addMeshes) can be made: they copy a mesh of the drawing's, else the built-in one (builtins.ts). */
   canAddMeshes(): boolean;
   /**
    * The colour index for each "#rrggbb" in `css`, for Attributes' colour fields: a colour of the

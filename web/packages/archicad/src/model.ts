@@ -1,0 +1,72 @@
+// The building model of an Archicad project (.pln, .pla, .tpl, Archicad 17 and later), read from the file's bytes or by ranges.
+// The steps the editor's import runs before it writes the drawing: the file's objects decoded (read.ts), its image fills' and
+// surfaces' pictures (decoded by the program, which has a canvas: `pictures`), and the building model (building.ts), with the
+// colours of a blank millimetre drawing.
+// Nothing is written here: the drawing is the editor's (or any program's) to make from the model.
+
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx, type EditSession } from "@rodeo.build/vwx";
+import { archicadBuilding, type ArchicadModel, type PaletteOf } from "./building.ts";
+import type { TextureImage } from "@rodeo.build/vwx/building";
+import type { Rgb } from "./attributes.ts";
+import { isRof, type ReadRange } from "./pln.ts";
+import { readArchicad, type ArchicadRead } from "./read.ts";
+
+/**
+ * How a program decodes the project's pictures (a canvas's work; the editor's is web/src/app/archicadPictures.ts): each image
+ * fill's average colour and each surface texture's picture, by imageFileKey. Without it the fills keep their background colours
+ * and the surfaces their colours.
+ */
+export interface ArchicadPictures {
+  imageFillColors(r: ArchicadRead): Promise<Map<string, Rgb>>;
+  surfaceTextureImages(r: ArchicadRead): Promise<Map<string, TextureImage>>;
+}
+
+/** The drawing's palette colour nearest each colour asked for (0..255 channels). */
+export function paletteOf(s: EditSession): PaletteOf {
+  const palette = s.doc
+    .colors()
+    .map((c) => {
+      const m = /^#([0-9a-f]{6})/i.exec(c.css);
+      return m ? { index: c.index, r: parseInt(m[1].slice(0, 2), 16), g: parseInt(m[1].slice(2, 4), 16), b: parseInt(m[1].slice(4, 6), 16) } : null;
+    })
+    .filter((c) => c !== null);
+  const seen = new Map<number, number>();
+  return (c) => {
+    const key = (c.r << 16) | (c.g << 8) | c.b;
+    let best = seen.get(key);
+    if (best === undefined) {
+      let d = Infinity;
+      best = 0;
+      for (const p of palette) {
+        const e = (p.r - c.r) ** 2 + (p.g - c.g) ** 2 + (p.b - c.b) ** 2;
+        if (e < d) [d, best] = [e, p.index];
+      }
+      seen.set(key, best);
+    }
+    return best;
+  };
+}
+
+/**
+ * The building model of the Archicad file `fileName` of `size` bytes, read by `read` (a range of the file). `progress` hears
+ * each step, and the percentage of the walk through the file; `pictures` decodes the pictures of image fills and textures. Throws
+ * when the file is not an Archicad 17+ project.
+ */
+export async function readArchicadModel(read: ReadRange, size: number, fileName: string, progress?: (step: string) => void, pictures?: ArchicadPictures): Promise<ArchicadModel> {
+  if (!isRof(await read(0, 8))) throw new Error("it isn't an Archicad 17 or later file");
+  let shown = -1;
+  const r = await readArchicad(
+    read,
+    size,
+    (fraction) => {
+      const percent = Math.floor(fraction * 100);
+      if (percent !== shown) progress?.(`Reading the project (${(shown = percent)}%)`);
+    },
+    progress,
+  );
+  progress?.("Sorting the elements");
+  const imageColors = (await pictures?.imageFillColors(r)) ?? new Map<string, Rgb>();
+  const textureImages = (await pictures?.surfaceTextureImages(r)) ?? new Map<string, TextureImage>();
+  return archicadBuilding(r, fileName, paletteOf(openVwx(blankDrawing("mm"))), imageColors, textureImages);
+}

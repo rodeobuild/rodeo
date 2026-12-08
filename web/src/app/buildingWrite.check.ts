@@ -15,7 +15,7 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { ModelTreeNode, ModelTreePiece } from "@rodeo.build/vwx/types";
 import type { BuildingModel } from "@rodeo.build/vwx/building";
-import { setDrawOrder } from "../import/drawOrder.ts";
+import { setDrawOrder } from "@rodeo.build/vwx/drawOrder";
 import { writeBuilding } from "./buildingWrite.ts";
 import { allSpaces, F, measured } from "@rodeo.build/vwx/space";
 
@@ -459,7 +459,7 @@ check(doc.classes().find((c) => c.name === "Walls")?.visibility === "visible", "
 }
 
 {
-  // drafting items with a drawing order (an Archicad model's, import/drawOrder.ts) are written in that order across
+  // drafting items with a drawing order (an Archicad model's, packages/vwx/src/drawOrder.ts) are written in that order across
   // classes: a fill of one class between two lines of another stays between them, where items with no order are
   // gathered by class (the two lines first, then the fill)
   const line = (y: number): BuildingModel["drawing"][number] => ({ storey: 0, category: 3, shape: { kind: "line", a: { x: 0, y }, b: { x: 1000, y } } });

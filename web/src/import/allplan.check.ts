@@ -13,10 +13,10 @@
 import "../convert/node.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { allplanModel, ARC_CLASS, AUXILIARY_CLASS, LINE_CLASS, MACRO_CLASS, parseAllplan, readAllplan, TEXT_CLASS, type AllplanBody, type AllplanDrawing } from "./allplan.ts";
+import { allplanModel, ARC_CLASS, AUXILIARY_CLASS, LINE_CLASS, MACRO_CLASS, parseAllplan, readAllplan, TEXT_CLASS, type AllplanBody, type AllplanDrawing } from "@rodeo.build/allplan/read";
 import { treeFaces, unfoldTree } from "@rodeo.build/format";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
-import type { ColourTable } from "./allplanColours.ts";
+import type { ColourTable } from "@rodeo.build/allplan/allplanColours";
 import { ALLPLAN_2027, builders, IDENTITY, MOVE, put, SPEC, TURN, u16, u32, type V3 } from "./allplan.fixture.ts";
 
 let failures = 0;

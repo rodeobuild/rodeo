@@ -3,7 +3,7 @@
 // Every version (7.2, 7.3, 7.4, 7.5, 7.7) writes the same drawing: two layers, a cube in two colours,
 // a see-through pillar in a group, a slab, and the symbol model (a chair placed twice and a leg in it).
 // Each file must carry its version twice (after the magic and in the footer), and Rodeo's own reader
-// (import/fbx.ts) must read it back with the same triangles, corners, colours, opacity and names. The
+// (@rodeo.build/fbx/read) must read it back with the same triangles, corners, colours, opacity and names. The
 // 7.4 file (the default) must stay byte for byte what it was before versions were added, which is
 // checked against a SHA-256 taken from the file written then. With BLENDER set to the Blender binary
 // (BLENDER=/Applications/Blender.app/Contents/MacOS/Blender), Blender imports every version's files
@@ -15,9 +15,9 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportFbx, FBX_DEFAULT, FBX_VERSIONS, type FbxVersion } from "./fbx.ts";
+import { exportFbx, FBX_DEFAULT, FBX_VERSIONS, type FbxVersion } from "@rodeo.build/fbx/write";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
-import { parseFbx } from "../import/fbx.ts";
+import { parseFbx } from "@rodeo.build/fbx/read";
 import { checkSymbolTrip, SYMBOL_MODEL } from "../import/symbols.fixture.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 

@@ -305,7 +305,7 @@ Checked without the program by: Blender itself, from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| FreeCAD 0.19 to 1.1 |  |  | 🟡 | ⬜ |  | read by Rodeo's own reader (fcstd.ts) as FreeCAD shows it: visible objects, their labels, colours, transparency and groups; FreeCAD 1.0's appearances; assemblies posed by their links; schema 4 on FreeCAD's own examples from 0.19 to 1.1. Links to other files, sketches and drawing pages are not drawn |
+| FreeCAD 0.19 to 1.1 |  |  | 🟡 | ⬜ |  | read by Rodeo's own reader (@rodeo.build/fcstd) as FreeCAD shows it: visible objects, their labels, colours, transparency and groups; FreeCAD 1.0's appearances; assemblies posed by their links; schema 4 on FreeCAD's own examples from 0.19 to 1.1. Links to other files, sketches and drawing pages are not drawn |
 
 ### MicroStation (.dgn)
 
@@ -380,7 +380,7 @@ Checked without the program by: the Open BIM Suite's Allplan reader (OpenAEC Fou
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Chief Architect X7 | save 2347 at bytes 2 and 3 (0x092B), PNG preview at byte 10 | 2015 | ⬜ | ⬜ |  | refused by name with its version (import/planSniff.ts); the model is not read; header read from the Chic Cottage sample |
+| Chief Architect X7 | save 2347 at bytes 2 and 3 (0x092B), PNG preview at byte 10 | 2015 | ⬜ | ⬜ |  | refused by name with its version (chiefPlanRefusal); the model is not read; header read from the Chic Cottage sample |
 | Chief Architect X14 | save 3418 at bytes 2 and 3 (0x0D5A), PNG preview at byte 10 | 2022 | ⬜ | ⬜ |  | refused by name with its version; the model is not read; header read from the Gardener House sample |
 | Chief Architect X17 | save 3967 at bytes 2 and 3 (0x0F7F), PNG preview at byte 40 | 2025 | ⬜ | ⬜ |  | refused by name with its version; the model is not read; header read from the Backcountry sample, and from the Austin and Tucson samples |
 

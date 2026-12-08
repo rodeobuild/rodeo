@@ -1,17 +1,17 @@
 # Archicad library parts and GDL (.gsm, .gdl)
 
-A library part is one Archicad object (a door, window, lamp, chair, plant, stair part, railing part…) saved as a `.gsm` file. Its shape and its plan symbol are not stored as geometry: they are scripts in **GDL**, Archicad's BASIC-like language, plus a parameter list (PARD) and some binary data. A `.gsm` is a section directory over a few text scripts (1DSC master, 2DSC, 3DSC, PRSC, UISC, VLSC, FMSC/BMSC) and a few binary ones (PARD, ANCS, and 3DBN for parts converted from other programs). The file is custom binary, Graphisoft's own, and closed; the scripts are text and the GDL language is documented in Graphisoft's GDL Reference Guide (public, https://gdl.graphisoft.com/reference-guide). Library parts reach Rodeo inside an Archicad project ([pln.md](pln.md)), which packs every part it places; a `.gsm` on its own is not opened, and a standalone `.gdl` text file is not opened either. Rodeo runs each part's scripts in its own interpreter (`web/src/import/gdl/`), so a placed part comes in as its real 3D body and plan symbol; nothing is written back. Graphisoft's XML and HSF text forms of a part (`LP_XMLConverter`) are not read.
+A library part is one Archicad object (a door, window, lamp, chair, plant, stair part, railing part…) saved as a `.gsm` file. Its shape and its plan symbol are not stored as geometry: they are scripts in **GDL**, Archicad's BASIC-like language, plus a parameter list (PARD) and some binary data. A `.gsm` is a section directory over a few text scripts (1DSC master, 2DSC, 3DSC, PRSC, UISC, VLSC, FMSC/BMSC) and a few binary ones (PARD, ANCS, and 3DBN for parts converted from other programs). The file is custom binary, Graphisoft's own, and closed; the scripts are text and the GDL language is documented in Graphisoft's GDL Reference Guide (public, https://gdl.graphisoft.com/reference-guide). Library parts reach Rodeo inside an Archicad project ([pln.md](pln.md)), which packs every part it places; a `.gsm` on its own is not opened, and a standalone `.gdl` text file is not opened either. Rodeo runs each part's scripts in its own interpreter (`web/packages/archicad/src/gdl/`), so a placed part comes in as its real 3D body and plan symbol; nothing is written back. Graphisoft's XML and HSF text forms of a part (`LP_XMLConverter`) are not read.
 
 | | |
 |---|---|
 | Kind | library |
 | Extensions | `.gsm`, `.gdl` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md) has no library-part rows; the versions below are the ones the code and commits name |
-| Byte notes | the layout comments at the top of `web/src/import/archicad/libparts.ts` (container, packed library, element parameter lists), `web/src/import/archicad/pard.ts` (PARD), `web/src/import/gdl/binary.ts` (3DBN) and `web/src/import/gdl/README.md` (the interpreter); no FORMAT.md section |
-| Rodeo code | read: `web/src/import/archicad/libparts.ts`, `web/src/import/archicad/pard.ts`, `web/src/import/archicad/gdlParts.ts`, `web/src/import/gdl/` (lexer, parser, interpreter and command modules, host); write: none |
-| Checks | `web/src/import/gdl/*.check.ts` (13 files), `web/src/import/archicad/libparts.check.ts`, `web/src/import/archicad/pard.check.ts`, `web/src/import/archicad/componentGlobals.check.ts`, `web/src/import/archicad/railingGlobals.check.ts`, `web/src/import/archicad/railingParts.check.ts`; the sample-project checks run only when `GDL_CORPUS` is set |
+| Byte notes | the layout comments at the top of `web/packages/archicad/src/libparts.ts` (container, packed library, element parameter lists), `web/packages/archicad/src/pard.ts` (PARD), `web/packages/archicad/src/gdl/binary.ts` (3DBN) and `web/packages/archicad/src/gdl/README.md` (the interpreter); no FORMAT.md section |
+| Rodeo code | read: `web/packages/archicad/src/libparts.ts`, `web/packages/archicad/src/pard.ts`, `web/packages/archicad/src/gdlParts.ts`, `web/packages/archicad/src/gdl/` (lexer, parser, interpreter and command modules, host); write: none |
+| Checks | `web/packages/archicad/src/gdl/*.check.ts` (13 files), `web/packages/archicad/src/libparts.check.ts`, `web/packages/archicad/src/pard.check.ts`, `web/packages/archicad/src/componentGlobals.check.ts`, `web/packages/archicad/src/railingGlobals.check.ts`, `web/packages/archicad/src/railingParts.check.ts`; the sample-project checks run only when `GDL_CORPUS` is set |
 | References | Graphisoft's GDL Reference Guide (public: https://gdl.graphisoft.com/reference-guide), the basis of every command layout in the code; [GRAPHISOFT/vscode-gdl](https://github.com/GRAPHISOFT/vscode-gdl) (Archicad 29 GDL keyword set, GDL-XML and HSF; licence MIT per the survey), [byewind1/openbrep](https://github.com/byewind1/openbrep) (converts .gsm to HSF through Graphisoft's LP_XMLConverter), [malamalca/vscode-gdl-syntax-highlighter](https://github.com/malamalca/vscode-gdl-syntax-highlighter) (keyword list, stale since 2020), [runxel/GDL-sublime](https://github.com/runxel/GDL-sublime) (completion lists). Source: the open-source survey `arch-bim-a` |
-| Test files | Graphisoft's public sample projects (Hillside House, Villa Patio, Grow, S-Office named in the checks); the Water Educational Center and Vacation Home samples; a private sample for the rest. Every check on real parts needs the packed-library corpus (see [web/src/import/gdl/README.md](../../web/src/import/gdl/README.md)) |
+| Test files | Graphisoft's public sample projects (Hillside House, Villa Patio, Grow, S-Office named in the checks); the Water Educational Center and Vacation Home samples; a private sample for the rest. Every check on real parts needs the packed-library corpus (see [web/packages/archicad/src/gdl/README.md](../../web/packages/archicad/src/gdl/README.md)) |
 | Last swept | 2026-12-06 against `81949346` |
 
 ## Versions
@@ -36,7 +36,7 @@ Each line gives one part of the file or of the language, the Archicad versions i
 
 ### Library part file: header and section directory
 
-Code: `web/src/import/archicad/libparts.ts` (`readGsm`, `gsmScript`)
+Code: `web/packages/archicad/src/libparts.ts` (`readGsm`, `gsmScript`)
 
 - [ ] 🟡 **Magic** — all — Rodeo: reads — `WW` or `mm` at 0x00 (`mm` is the older form); anything else, or a file under 0x80 bytes, is not a library part
 - [ ] 🟡 **Format word** — all — Rodeo: reads — u16 at +0x02 (values 0x19, 0x26, 0x28, 0x2b seen); kept as `version` and used for nothing else
@@ -51,7 +51,7 @@ Code: `web/src/import/archicad/libparts.ts` (`readGsm`, `gsmScript`)
 
 ### Sections of a `.gsm`
 
-Code: `web/src/import/archicad/libparts.ts` (sections), `web/src/import/gdl/host.ts` (`scriptsOf`, `binary`), `web/src/import/archicad/pard.ts`
+Code: `web/packages/archicad/src/libparts.ts` (sections), `web/packages/archicad/src/gdl/host.ts` (`scriptsOf`, `binary`), `web/packages/archicad/src/pard.ts`
 
 - [ ] 🟡 **1DSC master script** — all — Rodeo: reads (runs) — UTF-8 text, a BOM is skipped; run in front of 2DSC and 3DSC as one program, so labels and subroutines of the master are reached from them; a compile error is kept as a warning and the part is then drawn without it
 - [ ] 🟡 **2DSC plan script** — all — Rodeo: reads (runs) — compiled with the master in front; produces the plan symbol (`PlanItem`s)
@@ -68,7 +68,7 @@ Code: `web/src/import/archicad/libparts.ts` (sections), `web/src/import/gdl/host
 
 ### Packed library and placed parameter lists
 
-Code: `web/src/import/archicad/libparts.ts`
+Code: `web/packages/archicad/src/libparts.ts`
 
 - [ ] 🟡 **LM::EmbeddedLibItem (the project's embedded library tree)** — 25 27 29 — Rodeo: reads — folder and file items: level by level from the root, a name, time (Unix seconds), size and the file itself; read in `libparts.ts`
 - [ ] 🟡 **DatabaseLibraryContainerSymbolHeader** — 25 27 29 — Rodeo: reads — the file name of each `.gsm` and `.gdl` in the packed library (`01 00 01 00 01 00 03 00 00` then the name)
@@ -81,7 +81,7 @@ Code: `web/src/import/archicad/libparts.ts`
 
 ### Parameter types
 
-Code: `web/src/import/archicad/pard.ts`, `web/src/import/archicad/libparts.ts` (the same table in placed lists)
+Code: `web/packages/archicad/src/pard.ts`, `web/packages/archicad/src/libparts.ts` (the same table in placed lists)
 
 The type code is a u16 at the record's start. Codes 2, 3, 4 and 6 store an f64 in the 8-byte value; the others store an i32 in its low half; strings and separators have their own encoding. A parameter's array flag (u8 at +0x02) and dimensions (two u32s, 0 for a scalar) are read as well.
 
@@ -113,7 +113,7 @@ The type code is a u16 at the record's start. Codes 2, 3, 4 and 6 store an f64 i
 
 ### Lexing and parsing
 
-Code: `web/src/import/gdl/lexer.ts`, `web/src/import/gdl/parser.ts`
+Code: `web/packages/archicad/src/gdl/lexer.ts`, `web/packages/archicad/src/gdl/parser.ts`
 
 - [x] ✅ **Comments with `!`** — all — Rodeo: reads — a `!` ends the line; checked by `parser.check.ts`
 - [x] ✅ **Keywords and names are case-insensitive** — all — Rodeo: reads — every name and keyword is upper-cased for lookup; checked by the interpreter checks
@@ -130,7 +130,7 @@ Code: `web/src/import/gdl/lexer.ts`, `web/src/import/gdl/parser.ts`
 
 ### Values, expressions, variables, arrays and dictionaries
 
-Code: `web/src/import/gdl/parser.ts` (precedence), `web/src/import/gdl/interp.ts`, `web/src/import/gdl/functions.ts`, `web/src/import/gdl/runtime.ts`
+Code: `web/packages/archicad/src/gdl/parser.ts` (precedence), `web/packages/archicad/src/gdl/interp.ts`, `web/packages/archicad/src/gdl/functions.ts`, `web/packages/archicad/src/gdl/runtime.ts`
 
 - [x] ✅ **Arithmetic (+, -, multiply, /, ^, MOD, %)** — all — Rodeo: reads — `^` and `**` bind tighter than a sign, as the parser notes; checked by `parser.check.ts`
 - [x] ✅ **Comparison (= <> # < > <= >=)** — all — Rodeo: reads — numbers and strings; `#` is `<>`
@@ -154,7 +154,7 @@ Code: `web/src/import/gdl/parser.ts` (precedence), `web/src/import/gdl/interp.ts
 
 ### Control flow
 
-Code: `web/src/import/gdl/parser.ts` (blocks compiled to jumps), `web/src/import/gdl/interp.ts` (`exec`), `web/src/import/gdl/ast.ts`
+Code: `web/packages/archicad/src/gdl/parser.ts` (blocks compiled to jumps), `web/packages/archicad/src/gdl/interp.ts` (`exec`), `web/packages/archicad/src/gdl/ast.ts`
 
 - [x] ✅ **IF … THEN … ELSE … ENDIF (block and one-line; `IF x THEN GOTO n`)** — all — Rodeo: reads — compiled to jumps; an ELSE belongs to the nearest open block IF; a one-line IF with a statement after ELSE is complete without ENDIF; checked by `parser.check.ts` (4 cases) and `interp.check.ts`
 - [x] ✅ **FOR … TO … STEP … NEXT (with or without the name)** — all — Rodeo: reads — one loop instruction with an exit index, patched when NEXT closes it; checked by `interp.check.ts` (8 cases); STEP is optional
@@ -168,7 +168,7 @@ Code: `web/src/import/gdl/parser.ts` (blocks compiled to jumps), `web/src/import
 
 ### Macros and parameters
 
-Code: `web/src/import/gdl/interp.ts` (`callMacro`, `resolveMacro`), `web/src/import/gdl/host.ts`, `web/src/import/archicad/modelViewOptions.ts`
+Code: `web/packages/archicad/src/gdl/interp.ts` (`callMacro`, `resolveMacro`), `web/packages/archicad/src/gdl/host.ts`, `web/packages/archicad/src/modelViewOptions.ts`
 
 - [ ] 🟡 **CALL name (positional, named, and ALL)** — all — Rodeo: reads — the macro's own variables start from its PARAMETERS defaults, then the caller's variables of the same names when ALL is given, then named values, then positional ones in parameter order; the macro runs its script of the caller's kind (3D or 2D) with the master in front; checked by `interp.check.ts` (7 cases)
 - [ ] 🟡 **PARAMETERS name = value (and RETURNED_PARAMETERS)** — all — Rodeo: reads — PARAMETERS assigns the named variables of the running script at once; the values a macro's END gives are what its caller gets back
@@ -180,7 +180,7 @@ Code: `web/src/import/gdl/interp.ts` (`callMacro`, `resolveMacro`), `web/src/imp
 
 ### Transformation stack
 
-Code: `web/src/import/gdl/interp.ts` (commands), `web/src/import/gdl/runtime.ts` (`Space`)
+Code: `web/packages/archicad/src/gdl/interp.ts` (commands), `web/packages/archicad/src/gdl/runtime.ts` (`Space`)
 
 - [x] ✅ **ADD, ADDX, ADDY, ADDZ** — all — Rodeo: reads — push a translation onto the coordinate stack; checked by `interp.check.ts`
 - [x] ✅ **ADD2** — all — Rodeo: reads — the plan's translation (x, y), pushed on the same stack
@@ -195,7 +195,7 @@ Code: `web/src/import/gdl/interp.ts` (commands), `web/src/import/gdl/runtime.ts`
 
 ### 3D primitives
 
-Code: `web/src/import/gdl/prims3d.ts`, `web/src/import/gdl/prisms.ts`, `web/src/import/gdl/sweeps.ts`, `web/src/import/gdl/primitives.ts`, `web/src/import/gdl/binary.ts`
+Code: `web/packages/archicad/src/gdl/prims3d.ts`, `web/packages/archicad/src/gdl/prisms.ts`, `web/packages/archicad/src/gdl/sweeps.ts`, `web/packages/archicad/src/gdl/primitives.ts`, `web/packages/archicad/src/gdl/binary.ts`
 
 - [x] ✅ **BLOCK, BRICK (a, b, c)** — all — Rodeo: reads — a box from the origin along +x, +y, +z; checked by `prims3d.check.ts`
 - [x] ✅ **CYLIND (h, r)** — all — Rodeo: reads — from z 0 to h; checked by `prims3d.check.ts`
@@ -221,7 +221,7 @@ Code: `web/src/import/gdl/prims3d.ts`, `web/src/import/gdl/prisms.ts`, `web/src/
 - [ ] ⬜ **CROOF (plain), POLYROOF** — all — Rodeo: — — not registered
 - [ ] 🟡 **SLAB, SLAB_, CSLAB_ (z per point)** — all — Rodeo: reads — slabs with their own z per node; CSLAB_ takes top, bottom and side materials
 - [ ] 🟠 **BWALL_ (bent wall)** — all — Rodeo: — — not drawn yet: registered, warns, draws nothing
-- [ ] ⬜ **BWALL, CWALL, CWALL_, XWALL, XWALL_, BEAM** — all — Rodeo: — — named in `web/src/import/gdl/README.md` (listed under prisms.ts) but not registered; only BWALL_ is, as not drawn yet; counted as unknown commands
+- [ ] ⬜ **BWALL, CWALL, CWALL_, XWALL, XWALL_, BEAM** — all — Rodeo: — — named in `web/packages/archicad/src/gdl/README.md` (listed under prisms.ts) but not registered; only BWALL_ is, as not drawn yet; counted as unknown commands
 - [ ] 🟡 **EXTRUDE (n, dx, dy, dz, mask, rows of x, y, s)** — all — Rodeo: reads — a profile moved in a straight line; masks 1 base, 2 top, 4 closing side; sides always drawn (commit 518ac25c)
 - [ ] 🟡 **REVOLVE (v1) and REVOLVE{2}** — all — Rodeo: reads — turned about the x axis; v1 masks 1 and 4 for the start, 2 and 8 for the end; {2} uses 4 and 8
 - [ ] 🟡 **REVOLVE{3}, {4}, {5}** — all — Rodeo: reads — as {2} with a second snap angle (beta offset and beta), which draws nothing; {4} and {5} use the {3} reader
@@ -240,7 +240,7 @@ Code: `web/src/import/gdl/prims3d.ts`, `web/src/import/gdl/prisms.ts`, `web/src/
 
 ### Cuts and groups
 
-Code: `web/src/import/gdl/cuts.ts`
+Code: `web/packages/archicad/src/gdl/cuts.ts`
 
 - [ ] 🟡 **CUTPLANE (plain, angle, intercepts), CUTPLANE{2}, CUTPLANE{3}, CUTEND** — all — Rodeo: reads — cuts every later body with a plane and closes the section with a cap; a cut opens until its CUTEND and cuts nest
 - [ ] 🟡 **CUTPOLY and CUTPOLYA** — all — Rodeo: reads — a prism cut, convex pieces each a list of half-spaces; checked by `cuts.check.ts`
@@ -254,7 +254,7 @@ Code: `web/src/import/gdl/cuts.ts`
 
 ### 2D symbols and projection
 
-Code: `web/src/import/gdl/prims2d.ts`, `web/src/import/gdl/polygon.ts`
+Code: `web/packages/archicad/src/gdl/prims2d.ts`, `web/packages/archicad/src/gdl/polygon.ts`
 
 - [ ] 🟡 **LINE2 (x1, y1, x2, y2)** — all — Rodeo: reads — a line in the plan with the current pen and line type; WALLLINE2 is the same reader
 - [ ] 🟡 **RECT2, ARC2, WALLARC2, CIRCLE2** — all — Rodeo: reads — rectangle, arc (divided by RESOL, TOLER or RADIUS), circle; WALLARC2 is ARC2; no check names RECT2 beyond `prims2d.check.ts`
@@ -280,7 +280,7 @@ Code: `web/src/import/gdl/prims2d.ts`, `web/src/import/gdl/polygon.ts`
 
 ### Drawing state and attributes
 
-Code: `web/src/import/gdl/interp.ts`, `web/src/import/gdl/runtime.ts`
+Code: `web/packages/archicad/src/gdl/interp.ts`, `web/packages/archicad/src/gdl/runtime.ts`
 
 - [ ] 🟡 **PEN** — all — Rodeo: reads — the current pen by index or name
 - [ ] 🟡 **MATERIAL and SET MATERIAL** — all — Rodeo: reads — the current surface by index or name
@@ -295,7 +295,7 @@ Code: `web/src/import/gdl/interp.ts`, `web/src/import/gdl/runtime.ts`
 
 ### Interface, parameter values and other statements the plan and the 3D do not use
 
-Code: `web/src/import/gdl/interp.ts` (`isSilent`, `noop`)
+Code: `web/packages/archicad/src/gdl/interp.ts` (`isSilent`, `noop`)
 
 - [ ] 🟠 **UI_DIALOG, UI_INFIELD, UI_OUTFIELD, UI_BUTTON, UI_SEPARATOR, UI_CONTROL, UI_PICTURE, UI_PAGE** — all — Rodeo: — — ignored: every name starting UI_ is skipped silently; the dialog is not built
 - [ ] 🟠 **VALUES, VALUES{2}** — all — Rodeo: — — ignored: the value lists of parameters
@@ -305,7 +305,7 @@ Code: `web/src/import/gdl/interp.ts` (`isSilent`, `noop`)
 
 ### Functions and REQUEST
 
-Code: `web/src/import/gdl/functions.ts`, `web/src/import/gdl/attributeRequests.ts`, `web/src/import/gdl/host.ts` (`answerRequest`)
+Code: `web/packages/archicad/src/gdl/functions.ts`, `web/packages/archicad/src/gdl/attributeRequests.ts`, `web/packages/archicad/src/gdl/host.ts` (`answerRequest`)
 
 - [x] ✅ **Math (ABS, CEIL, INT, FRA, ROUND_INT, SGN, SQR, EXP, LOG, LGT, MIN, MAX, PI)** — all — Rodeo: reads — as the reference; trig in degrees (SIN, COS, TAN, ASN, ACS, ATN); a non-finite result is 0
 - [ ] 🟡 **Trigonometry in degrees (SIN, COS, TAN, ASN, ACS, ATN)** — all — Rodeo: reads — angles in degrees, the reference's convention; not checked by name
@@ -324,7 +324,7 @@ Code: `web/src/import/gdl/functions.ts`, `web/src/import/gdl/attributeRequests.t
 
 ### Archicad globals and placed values
 
-Code: `web/src/import/gdl/host.ts` (`globalsFor`), `web/src/import/archicad/componentGlobals.ts`, `web/src/import/archicad/railingGlobals.ts`
+Code: `web/packages/archicad/src/gdl/host.ts` (`globalsFor`), `web/packages/archicad/src/componentGlobals.ts`, `web/packages/archicad/src/railingGlobals.ts`
 
 - [ ] 🟡 **GLOB_CONTEXT, GLOB_SCRIPT_TYPE, GLOB_VIEW_TYPE** — all — Rodeo: reads — set for a 3D run (3, 3) or a plan run (2, 1), so a script can tell which it is
 - [ ] 🟡 **GLOB_MODPAR_NAME, GLOB_SCALE, GLOB_NORTH_DIR, GLOB_FRAME_NR, GLOB_FEEDBACK_MODE, GLOB_DRAWING_BGD_PEN** — all — Rodeo: reads — the part's file name without `.gsm`; scale 100; north 0; frame -1; feedback 0; background pen 0 (fixed values)
@@ -341,7 +341,7 @@ Code: `web/src/import/gdl/host.ts` (`globalsFor`), `web/src/import/archicad/comp
 
 ### Placed parts: kind, scripts and fall-backs
 
-Code: `web/src/import/archicad/libparts.ts` (`kindOf`, `SUBTYPE`), `web/src/import/gdl/host.ts`, `web/src/import/archicad/gdlParts.ts`, `web/src/import/archicad/stairParts.ts`, `web/src/import/archicad/railingParts.ts`
+Code: `web/packages/archicad/src/libparts.ts` (`kindOf`, `SUBTYPE`), `web/packages/archicad/src/gdl/host.ts`, `web/packages/archicad/src/gdlParts.ts`, `web/packages/archicad/src/stairParts.ts`, `web/packages/archicad/src/railingParts.ts`
 
 - [ ] 🟡 **Kind of a part (door, window, skylight, lamp, object, other)** — 25 27 29 — Rodeo: reads — from the ancestry (ANCS) first, then the subtype GUID; the Archicad built-in subtypes are in `SUBTYPE`
 - [ ] 🟡 **Scripts run for a placed part** — all — Rodeo: reads — master and 3DSC for the 3D body, master and 2DSC for the plan symbol; a part whose script stops on something unknown comes in as a see-through box of its size (the guide's note)
@@ -351,7 +351,7 @@ Code: `web/src/import/archicad/libparts.ts` (`kindOf`, `SUBTYPE`), `web/src/impo
 
 ### Commands the interpreter does not know
 
-Code: `web/src/import/gdl/interp.ts` (unknown command warning)
+Code: `web/packages/archicad/src/gdl/interp.ts` (unknown command warning)
 
 - [ ] ⬜ **OPEN, CLOSE, INPUT, OUTPUT (file and terminal statements)** — all — Rodeo: — — not registered; listed above with the add-ons
 - [ ] ⬜ **Any other name with no command** — all — Rodeo: — — counted as "unknown command NAME" in the run's warnings and skipped; the warnings a corpus run produces are the list a later session reads from

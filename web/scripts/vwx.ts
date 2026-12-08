@@ -4,9 +4,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { openVwx } from "@rodeo.build/vwx";
 import type { EditSession, LayerInfo, VwxDocument } from "@rodeo.build/vwx/types";
-import { exportDxf } from "../src/export/dxf.ts";
-import { exportPdf } from "../src/export/pdf.ts";
-import { exportSvg } from "../src/export/svg.ts";
+import { exportDxf } from "@rodeo.build/dxf/write";
+import { exportPdf } from "@rodeo.build/pdf/write";
+import { baseOf } from "../src/app/saveFormats.ts";
+import { exportSvg } from "@rodeo.build/svg/write";
 
 const USAGE = `usage: npx tsx scripts/vwx.ts <command> <file.vwx> [...]
 
@@ -125,7 +126,7 @@ function cmdDxf(file: string, out: string, names: string[]): void {
 function cmdPdf(file: string, out: string, names: string[]): void {
   const { doc } = openFile(file);
   const layerIds = names.length > 0 ? names.map((n) => findLayer(doc, n).id) : undefined;
-  const bytes = exportPdf(doc, { layerIds });
+  const bytes = exportPdf(doc, { layerIds, title: baseOf(doc.info.fileName) });
   writeFileSync(out, bytes);
   console.log(`wrote ${out} (${bytes.length} bytes; ${layerIds ? names.join(", ") : "default layers"})`);
 }

@@ -530,7 +530,7 @@ function instructionsFor(core: HeadlessCore, cwd: string): string {
   ].join("\n");
 }
 
-/** The reads and edits a drawing answers to, worked out once: from core/types.ts when it is there, else from the objects. */
+/** The reads and edits a drawing answers to, worked out once: from packages/vwx/src/types.ts when it is there, else from the objects. */
 function apiNames(): ApiNames {
   names ??= fromTypes(fileURLToPath(new URL("../../../packages/vwx/src/types.ts", import.meta.url))) ?? fromObjects();
   return names;
@@ -561,7 +561,7 @@ function fromTypes(file: string): ApiNames | null {
   };
 }
 
-/** The methods of a blank drawing's session and document, for a packaged CLI that doesn't ship core/types.ts. */
+/** The methods of a blank drawing's session and document, for a packaged CLI that doesn't ship packages/vwx/src/types.ts. */
 function fromObjects(): ApiNames {
   const session = openVwx(blankDrawing("mm"), "blank.vwx");
   const methods = (o: object): string[] => {

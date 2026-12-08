@@ -11,11 +11,11 @@
 import "../convert/node.ts";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { parseAcisReport } from "./acis.ts";
-import { boxText } from "./acis.fixture.ts";
+import { parseAcisReport } from "@rodeo.build/acis/read";
+import { boxText } from "@rodeo.build/acis/acis.fixture";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { occtLib } from "../app/occtLib.ts";
-import { parseSat } from "./satFile.ts";
+import { parseSat } from "@rodeo.build/acis/satFile";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

@@ -4,9 +4,9 @@
 // (.usda, or .usd holding text). Text with textures goes as a zip of a folder, the scene and its
 // images, as Vectorworks writes a folder. The triangles are the 3D view's, so curved surfaces go as
 // finely as it draws them (Geometric Detail has no counterpart), and IFC data isn't written. See
-// export/usd.ts.
+// @rodeo.build/usd (its write.ts).
 
-import { usdScene, usdzPackage, type UsdOrganization } from "../export/usd.ts";
+import { usdScene, usdzPackage, type UsdOrganization } from "@rodeo.build/usd";
 import { encodeParts } from "@rodeo.build/codecs";
 import { zipFiles } from "@rodeo.build/codecs";
 import { checkRow } from "./engineeringProperties.ts";

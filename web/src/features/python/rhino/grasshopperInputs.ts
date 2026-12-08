@@ -4,7 +4,7 @@
 // The Python runs lib/_gh/bake.py, which solves the definition and draws it; its report comes back on a line that starts
 // with GHREPORT.
 
-import type { GhDefinition, GhObject } from "../../../import/grasshopper/definition.ts";
+import type { GhDefinition, GhObject } from "@rodeo.build/grasshopper";
 
 export interface Rgba {
   readonly A: number;

@@ -5,9 +5,9 @@ import "../convert/node.ts";
 import type { MeshPart } from "@rodeo.build/format";
 import type { MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { occtLib } from "../app/occtLib.ts";
-import { readStep } from "../import/step.ts";
+import { readStep } from "@rodeo.build/step/read";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
-import { exportStep, STEP_DEFAULT, STEP_VERSIONS, type StepVersion } from "./step.ts";
+import { exportStep, STEP_DEFAULT, STEP_VERSIONS, type StepVersion } from "@rodeo.build/step/write";
 
 type V3 = [number, number, number];
 
@@ -193,7 +193,7 @@ function checkSolid(es: Map<number, Entity>, shell: number, centre: V3): { v: nu
 
 // a cube: one solid of six faces, 8 vertices and 12 edges
 {
-  const r = exportStep(model([{ name: "Cube", pieces: [{ color: "#ff0000", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Test.vwx", new Date("2026-11-03T12:00:00Z"));
+  const r = exportStep(model([{ name: "Cube", pieces: [{ color: "#ff0000", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Test", new Date("2026-11-03T12:00:00Z"));
   assert.deepEqual([r.solids, r.surfaces, r.faces], [1, 0, 6]);
   const es = read(r.text);
   assert.ok(r.text.includes("FILE_NAME('Test.stp','2026-11-03T12:00:00'"));
@@ -213,7 +213,7 @@ function checkSolid(es: Map<number, Entity>, shell: number, centre: V3): { v: nu
 
 // trimmed surfaces: a cube as six bodies of one face each
 {
-  const r = exportStep(model([{ name: "Cube", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), true, "Test.vwx");
+  const r = exportStep(model([{ name: "Cube", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), true, "Test");
   assert.deepEqual([r.solids, r.surfaces, r.faces], [0, 6, 6]);
   const es = read(r.text);
   assert.equal(ofType(es, "OPEN_SHELL").length, 6);
@@ -229,7 +229,7 @@ function checkSolid(es: Map<number, Entity>, shell: number, centre: V3): { v: nu
       { name: "Pair", pieces: [{ color: "#0000ff", triangles: [...box(0, 0, 0, 100, 100, 100), ...box(300, 0, 0, 400, 100, 100)] }] },
     ]),
     false,
-    "Test.vwx",
+    "Test",
   );
   assert.deepEqual([r.solids, r.surfaces, r.faces], [2, 1, 17]);
   const es = read(r.text);
@@ -257,7 +257,7 @@ function checkSolid(es: Map<number, Entity>, shell: number, centre: V3): { v: nu
       },
     ]),
     false,
-    "Test.vwx",
+    "Test",
   );
   assert.deepEqual([r.solids, r.surfaces, r.faces], [1, 0, 6]);
   const es = read(r.text);
@@ -283,7 +283,7 @@ function checkSolid(es: Map<number, Entity>, shell: number, centre: V3): { v: nu
       { name: "Inside out", pieces: [{ color: "#ff0000", triangles: flipped(box(2000, 0, 0, 3000, 1000, 1000)) }] },
     ]),
     false,
-    "Test.vwx",
+    "Test",
   );
   assert.deepEqual([r.solids, r.surfaces], [2, 0]);
   const es = read(r.text);
@@ -294,10 +294,10 @@ function checkSolid(es: Map<number, Entity>, shell: number, centre: V3): { v: nu
 
 // a lone triangle, and nothing at all
 {
-  const r = exportStep(model([{ name: "Tri", pieces: [{ color: "#000000", triangles: [0, 0, 0, 100, 0, 0, 0, 100, 0] }] }]), false, "Test.vwx");
+  const r = exportStep(model([{ name: "Tri", pieces: [{ color: "#000000", triangles: [0, 0, 0, 100, 0, 0, 0, 100, 0] }] }]), false, "Test");
   assert.deepEqual([r.solids, r.surfaces, r.faces], [0, 1, 1]);
   read(r.text);
-  const none = exportStep({ layers: [] }, false, "Empty.vwx");
+  const none = exportStep({ layers: [] }, false, "Empty");
   assert.deepEqual([none.solids, none.surfaces, none.faces], [0, 0, 0]);
   read(none.text);
 }
@@ -370,7 +370,7 @@ const cases: { name: string; model: () => Model3D; trimmed: boolean; shapes: num
 
 for (const version of STEP_VERSIONS) {
   for (const c of cases) {
-    const r = exportStep(c.model(), c.trimmed, "Test.vwx", when, version);
+    const r = exportStep(c.model(), c.trimmed, "Test", when, version);
     const what = `STEP ${version}, ${c.name}`;
     read(r.text, SCHEMA_LINE[version]);
     assert.equal(r.text.match(/FILE_SCHEMA/g)?.length, 1, "one schema line");
@@ -390,7 +390,7 @@ for (const version of STEP_VERSIONS) {
     console.log(`ok   ${what}: ${c.shapes} shapes (${c.solids} solids), ${c.faces} faces, ${c.triangles} triangles, ${colours.length} colours`);
   }
   if (version === "ap203") {
-    const text = exportStep(twoColours(), false, "Test.vwx", when, version).text;
+    const text = exportStep(twoColours(), false, "Test", when, version).text;
     for (const entity of ["STYLED_ITEM", "COLOUR_RGB", "PRESENTATION_LAYER_ASSIGNMENT", "MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION"]) assert.ok(!text.includes(`${entity}(`), `AP203 has no ${entity}`);
     for (const entity of ["CC_DESIGN_APPROVAL", "CC_DESIGN_SECURITY_CLASSIFICATION", "CC_DESIGN_PERSON_AND_ORGANIZATION_ASSIGNMENT", "CC_DESIGN_DATE_AND_TIME_ASSIGNMENT"]) assert.ok(text.includes(`${entity}(`), `AP203 carries ${entity}`);
     assert.ok(text.includes("APPLICATION_PROTOCOL_DEFINITION('international standard','config_control_design',1994,"), "AP203's protocol");
@@ -398,11 +398,11 @@ for (const version of STEP_VERSIONS) {
   }
 }
 {
-  const text = exportStep(twoColours(), false, "Test.vwx", when).text;
-  assert.equal(text, exportStep(twoColours(), false, "Test.vwx", when, "ap214").text, "the default is AP214");
+  const text = exportStep(twoColours(), false, "Test", when).text;
+  assert.equal(text, exportStep(twoColours(), false, "Test", when, "ap214").text, "the default is AP214");
   assert.equal(STEP_DEFAULT, "ap214");
   assert.ok(text.includes(SCHEMA_LINE.ap214), "the default's schema is AP214's");
-  assert.throws(() => exportStep(twoColours(), false, "Test.vwx", when, "ap999" as StepVersion), { message: "Rodeo doesn't write STEP ap999 (it writes ap203, ap214, ap242)" });
+  assert.throws(() => exportStep(twoColours(), false, "Test", when, "ap999" as StepVersion), { message: "Rodeo doesn't write STEP ap999 (it writes ap203, ap214, ap242)" });
   console.log("ok   STEP: the default is AP214; an unknown version is refused");
 }
 

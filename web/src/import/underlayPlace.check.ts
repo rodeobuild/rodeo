@@ -11,10 +11,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Pt } from "@rodeo.build/vwx/types";
-import { parseDwg } from "./dwg.ts";
-import { parseDxf } from "./dxf.ts";
-import { openPdf } from "./pdf.ts";
-import { clipShape, isConvexRing } from "./pageClip.ts";
+import { parseDwg } from "@rodeo.build/dwg/read";
+import { parseDxf } from "@rodeo.build/dxf/read";
+import { openPdf } from "@rodeo.build/pdf/read";
+import { clipShape, isConvexRing } from "@rodeo.build/pdf/pageClip";
 import { clipWorld, framePageShapes, pageWorld } from "./underlayFrame.ts";
 
 let failures = 0;

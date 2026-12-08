@@ -1,4 +1,4 @@
-// Reads Grasshopper files (.gh binary or .ghx XML) with the repo reader (web/src/import/grasshopper) and writes
+// Reads Grasshopper files (.gh binary or .ghx XML) with the repo reader (web/packages/grasshopper) and writes
 // each definition as JSON (the GhDefinition shape in definition.ts). Nothing is evaluated.
 //
 //   npx tsx scripts/gh-json.ts <file.gh|file.ghx> [out.json]        one file (to stdout without out.json)
@@ -8,7 +8,7 @@
 // reader can't read is written as {"error": "..."} so the census can count it.
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { readGrasshopper } from "../src/import/grasshopper/index.ts";
+import { readGrasshopper } from "@rodeo.build/grasshopper";
 
 function walk(dir: string, out: string[]): void {
   for (const e of readdirSync(dir)) {

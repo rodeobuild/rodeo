@@ -158,7 +158,7 @@ The page comes in at its paper size at a chosen scale (the layer's by default), 
 
 Its pictures come in as image objects where they lie on the page, over or beneath the line work as the page paints them, with the text on top: a JPEG as it is, other pictures as PNG, a JPEG with a soft mask (transparency) composited into a PNG, and a stencil (a one-colour mask, as scanned text and stamps often are) in its fill colour over clear. A form's text field shows its value where the form has no drawing of it. A picture whose edges lie along the page's axes is placed; the summary counts the ones left out. This works in a new blank drawing too.
 
-Form XObjects are followed. The reader (`web/src/import/pdf.ts`, no dependencies) finds objects by scanning, so damaged cross-reference tables don't matter, a file whose page list is broken still opens from the pages it holds, and an object a later edit of the file deleted stays deleted. Colours in ICC profiles are converted to the screen's, CMYK ones through the profile's own table where it has one. Annotations shown only when printed are left out, as on screen.
+Form XObjects are followed. The reader (`web/packages/pdf/src/read.ts`, no dependencies) finds objects by scanning, so damaged cross-reference tables don't matter, a file whose page list is broken still opens from the pages it holds, and an object a later edit of the file deleted stays deleted. Colours in ICC profiles are converted to the screen's, CMYK ones through the profile's own table where it has one. Annotations shown only when printed are left out, as on screen.
 
 A rectangular clip cuts the lines, fills and pictures it crosses; a line of text outside it is left out, one inside or across it is kept whole. A straight gradient whose end colours carry on past both ends, and a round one spreading from its centre, comes in as one shape with a gradient fill (a gradient named "PDF gradient …" is made for it). Any other gradient (a round one between two circles, a function-based shading, or a mesh of triangles or curved patches) comes in as bands or pieces of solid colour, each its colour where it lies, filling its clip or the shape it fills, however that is shaped. Spot colours (Separation and DeviceN) come in as the colour the file gives for them, in fills, gradients and pictures. A pattern comes in as one colour (its average), and the summary says how many. See-through lines, fills, gradients, text and pictures come in with the same opacity; a see-through group makes each shape in it see-through, so its shapes show through each other where they overlap.
 
@@ -583,7 +583,7 @@ A family type placed more than once whose instances are alike (compared by their
 
 Each element keeps its parameters as records: lengths in drawing units, areas and volumes in m² and m³ or square and cubic feet, angles in degrees.
 
-The model is read by rvt-rs (`web/vendor/rvt-rs`, Apache-2.0, WebAssembly loaded only for a Revit import) in a worker (`app/revitImport.worker.ts`), turned into a building model (`import/rvtBuilding.ts`, `packages/vwx/src/building.ts`) and written by `app/buildingWrite.ts`. The Revit import is checked on Autodesk's sample projects saved by every Revit from 2015 to 2027 and on projects saved by 2024 and 2026 of up to 95 MB (`src/import/rvtBuilding.check.ts`).
+The model is read by rvt-rs (`web/vendor/rvt-rs`, Apache-2.0, WebAssembly loaded only for a Revit import) in a worker (`app/revitImport.worker.ts`), turned into a building model (`web/packages/rvt/src/rvtBuilding.ts`, `web/packages/vwx/src/building.ts`) and written by `app/buildingWrite.ts`. The Revit import is checked on Autodesk's sample projects saved by every Revit from 2015 to 2027 and on projects saved by 2024 and 2026 of up to 95 MB (`src/import/rvtBuilding.check.ts`).
 
 **Limits:**
 
@@ -600,7 +600,7 @@ The model is read by rvt-rs (`web/vendor/rvt-rs`, Apache-2.0, WebAssembly loaded
 
 A family or template (`.rfa`, `.rte`, `.rft`) shows what it says about itself instead: the Revit release and build that saved it, when, whether it is workshared, a family's category, parameters and types, and linked models and drawings. It also shows its thumbnail, which can be placed in a drawing that takes pictures.
 
-The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file around it.
+The reader is `web/packages/rvt/src/rvt.ts`, with `cfb.ts` for the compound file around it.
 
 ## Exporting 3D models
 

@@ -9,7 +9,7 @@
 // run it.
 
 import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "@rodeo.build/vwx";
-import { drawOrderOf } from "../import/drawOrder.ts";
+import { drawOrderOf } from "@rodeo.build/vwx/drawOrder";
 import { faceMaterial, type Body, type BuildingModel, type DrawnGradient, type Material, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "@rodeo.build/vwx/building";
 import { joinHoles } from "./joinHoles.ts";
 import { addSpace } from "./space/make.ts";
@@ -355,7 +355,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     type Sheet = { storey: number; category: number; shapes: NewShape[]; attrs: (Partial<Attributes> | undefined)[] };
     const sheets = new Map<string, Sheet>();
     const gradients = new Map<string, number>();
-    // a drafting item of an Archicad model has its drawing order (import/drawOrder.ts): consecutive items of one
+    // a drafting item of an Archicad model has its drawing order (packages/vwx/src/drawOrder.ts): consecutive items of one
     // storey, category and level share a sheet (a run), so the model's stacking is kept; other items are sheeted by
     // storey and category as before, and a sheet of a run is made where the run starts
     let run: { storey: number; category: number; level: number; sheet: Sheet } | null = null;

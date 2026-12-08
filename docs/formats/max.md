@@ -8,8 +8,8 @@ Autodesk's 3ds Max scene file. A `.max` holds the scene: objects, modifiers, mat
 | Extensions | `.max` (also the 3DS-era `.3ds`, `.prj`, `.mli`, `.mat` are listed under 3D Studio, not here) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#3ds-max-max) has the import/export tick for every version |
 | Byte notes | the stream and chunk notes are in BlenderMax's researcher docs (see References); what Rodeo reads is in the Ledger below |
-| Rodeo code | `web/src/import/max.ts` (the reader, `readMax`, `scanMax`, `maxRelease`), `web/src/import/maxChunks.ts` (chunk framing, the 0x8B1F stream envelope, UTF-16 helpers), `web/src/import/maxControllers.ts` (Position/Rotation/Scale, Position XYZ, Euler XYZ, Bezier/TCB and list controllers at time 0). Wired as the `max` mesh format in `web/src/app/meshImport.ts` and `web/src/convert/read.ts` |
-| Checks | `web/src/import/max.check.ts` (built bytes: a CFB written in the check, the class table, a Scene with nodes, an Editable Mesh with a 64-bit size form, an Editable Poly, a derived wrapper with a modifier, a bad face index, a parent cycle, truncated chunks, refusals; `MAX_SAMPLES=<folder>` walks a folder and prints one row per file) |
+| Rodeo code | the package `@rodeo.build/max` ([web/packages/max](../../web/packages/max)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`). `web/packages/max/src/read.ts` (the reader, `readMax`, `scanMax`, `maxRelease`), `web/packages/max/src/maxChunks.ts` (chunk framing, the 0x8B1F stream envelope, UTF-16 helpers), `web/packages/max/src/maxControllers.ts` (Position/Rotation/Scale, Position XYZ, Euler XYZ, Bezier/TCB and list controllers at time 0). Wired as the `max` mesh format in `web/src/app/meshImport.ts` and `web/src/convert/read.ts` |
+| Checks | `web/packages/max/src/max.check.ts` (built bytes: a CFB written in the check, the class table, a Scene with nodes, an Editable Mesh with a 64-bit size form, an Editable Poly, a derived wrapper with a modifier, a bad face index, a parent cycle, truncated chunks, refusals; `MAX_SAMPLES=<folder>` walks a folder and prints one row per file) |
 | References | [Tzeentchnet/BlenderMax](https://github.com/Tzeentchnet/BlenderMax) (GPL-3.0; its docs' file-structure.md and scene-data.md: CFB streams, the class-directory layout, chunk framing, node and mesh chunk ids, class ids; read for facts only, no code copied). [nrgsille76/io_scene_max](https://github.com/nrgsille76/io_scene_max) (GPL-2.0; `source/import_max.py`: the class record, the node name chunk and the 0x8B1F stream root, cross-checked against BlenderMax). [tsweeper/3dsmax-file-inspector](https://github.com/tsweeper/3dsmax-file-inspector) (no licence read; reads the version summary fields through the closed DSOFile library). [akarcode/3dsMaxMetadata](https://github.com/akarcode/3dsMaxMetadata) (GPL-3.0; the FlashPix thumbnail group). [dspinellis/lib3ds](https://github.com/dspinellis/lib3ds) (LGPL-2.1; the 3DS chunk tree, relevant to the older `.max` outer chunks). Autodesk 3ds Max SDK (closed). |
 | Test files | three public files: `9.0/Logo3D.max` (3ds Max 9.0, [wuye9036/SalviaRenderer](https://github.com/wuye9036/SalviaRenderer), GPL-2.0-or-later), `2012/Text3D.max` (3ds Max 14.00, same repository) and `2022/BatakHouse.max` (3ds Max 24.00, [OpenGameArt Batak house](https://opengameart.org/content/batak-style-house-textured-3dsmax), CC0). Rows in `version-samples/max/SOURCES.tsv`. No file from 2008 to 2011 or from 2013 to 2021 has been read; only the 2022 file has Editable Poly geometry |
 | Last swept | 2026-12-07 against `38d2f8a3` |
@@ -33,7 +33,7 @@ Every part of the file, from the outside in. The status marks say how far Rodeo 
 
 ### Container and file properties
 
-Code: `web/packages/codecs/src/cfb.ts` (the container), `max.ts` (`maxRelease`).
+Code: `web/packages/codecs/src/cfb.ts` (the container), `web/packages/max/src/read.ts` (`maxRelease`).
 
 - [x] ✅ **OLE/CFB container** — all — Rodeo: reads — MS-CFB read by `cfb.ts`; both public files and the check's own writer (512-byte sectors, mini-stream cutoff 0) read to every stream. The CFB header's version is not a 3ds Max release (BlenderMax's warning); Rodeo does not use it
 - [ ] 🟡 **SummaryInformation** — all — Rodeo: — — the property set is listed by name; its fields are not read
@@ -43,7 +43,7 @@ Code: `web/packages/codecs/src/cfb.ts` (the container), `max.ts` (`maxRelease`).
 
 ### Named streams
 
-Code: `max.ts` (`readMax`, `readClassTable`, `scanMax`).
+Code: `web/packages/max/src/read.ts` (`readMax`, `readClassTable`, `scanMax`).
 
 - [ ] 🟡 **Scene** — all — Rodeo: reads — the scene's chunks are walked completely (both files, 0 errors) and its top container's children are the scene list; nodes, classes and object references are read from it. Objects of most classes are counted, not decoded
 - [ ] 🟡 **ClassDirectory3** — 9.0, 14.00 — Rodeo: reads — each class is a 0x2040 container with 0x2060 (DLL index, 64-bit class id, superclass id) and 0x2042 (name). 77 and 56 classes read; names are as the file gives them (localised)
@@ -56,7 +56,7 @@ Code: `max.ts` (`readMax`, `readClassTable`, `scanMax`).
 
 ### Chunk tree (inside streams)
 
-Code: `maxChunks.ts` (`readChunks`).
+Code: `web/packages/max/src/maxChunks.ts` (`readChunks`).
 
 - [x] ✅ **Chunk framing** — all — Rodeo: reads — 2-byte type, signed 4-byte size counting the header (the sign bit marks a container), size 0 followed by a signed 8-byte size, the next sibling at offset + size. A size that runs past its container is refused with a message. Proved by the check's 64-bit container and its truncated chunk, and by walking every chunk of both public files
 - [ ] 🟡 **Chunk type ids** — all — Rodeo: reads — the chunk types the reader acts on are listed in `max.ts` (0x0960, 0x0962, 0x096A/B/C, 0x2034, 0x2035, 0x2040, 0x2042, 0x2060, 0x08FE, 0x0914, 0x0912, 0x0100, 0x0110, 0x0118, 0x0130, 0x2032, 0x2033). Census over the two files (chunk ids seen, counts): `0x000e` 1622 in the 9.0 file and 1316 in the 14.00 file (the scene container, 0x200E), `0x2700` 753 (9.0), `0x204b` 223 (14.00), `0x0003`, `0x2045`, `0x2047` and `0x2034`/`0x2035` references throughout. Chunk types not listed in any open source are kept as chunks, not decoded
@@ -79,7 +79,7 @@ Code: `maxChunks.ts` (`readChunks`).
 
 ### Legacy 3DS chunks (outer `.3ds` layer)
 
-Code: none (the `.3ds` reader is `web/src/import/threeds.ts`, not this one).
+Code: none (the `.3ds` reader is `web/packages/3ds/src/read.ts`, not this one).
 
 - [ ] ⬜ **3DS main chunk and mesh version chunk** — 3D Studio DOS, early 3ds Max — Rodeo: — — mesh version chunk holds 3 (as `VERSIONS.md` names it); chunk tree per lib3ds (LGPL-2.1)
 - [ ] ⬜ **3D Studio project and library files (`.prj`, `.mli`, `.mat`)** — DOS era — Rodeo: — — listed under 3D Studio in the survey; no open reader found

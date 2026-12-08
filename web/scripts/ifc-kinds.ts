@@ -1,4 +1,4 @@
-// Writes web/src/import/ifcKinds.ts: for each entity of each IFC schema web-ifc ships (IFC2X3, IFC4,
+// Writes web/packages/ifc/src/ifcKinds.ts: for each entity of each IFC schema web-ifc ships (IFC2X3, IFC4,
 // IFC4X3), the kind of each attribute, in the schema's order, for the IFC-JSON and IFC-XML readers
 // (ifcText.ts). Run from web/:
 //   npx tsx scripts/ifc-kinds.ts
@@ -151,5 +151,5 @@ export const IFC_KINDS: Record<1 | 2 | 3, { names: string; entities: string }> =
 ${out.join("\n")}
 };
 `;
-writeFileSync(join(web, "src/import/ifcKinds.ts"), source);
-console.log(`wrote src/import/ifcKinds.ts, ${source.length} characters`);
+writeFileSync(join(web, "packages/ifc/src/ifcKinds.ts"), source);
+console.log(`wrote packages/ifc/src/ifcKinds.ts, ${source.length} characters`);

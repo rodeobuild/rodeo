@@ -12,9 +12,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
 import type { Body } from "@rodeo.build/vwx/building";
-import { revitBuilding } from "./rvtBuilding.ts";
-import { readWith } from "./rvtModel.ts";
-import { type WallBox, type WallFrame, boxTriangles, cutBodyWall, holeRays, ifcOpenings, isClosed, openingBoxIn, outlineIn, parseStep, signedVolume, triangulate, wallFrameOf } from "./rvtOpenings.ts";
+import { revitBuilding } from "@rodeo.build/rvt/rvtBuilding";
+import { readWith } from "@rodeo.build/rvt/rvtModel";
+import { type WallBox, type WallFrame, boxTriangles, cutBodyWall, holeRays, ifcOpenings, isClosed, openingBoxIn, outlineIn, parseStep, signedVolume, triangulate, wallFrameOf } from "@rodeo.build/rvt/rvtOpenings";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

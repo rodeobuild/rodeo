@@ -15,8 +15,8 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { guidOf, type Model } from "@rodeo.build/vwx/model";
 import type { BuildLayer, Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
-import { parseIfc } from "../import/ifc.ts";
-import { exportIfc } from "./ifc.ts";
+import { parseIfc } from "@rodeo.build/ifc/read";
+import { exportIfc } from "@rodeo.build/ifc/write";
 import { validationResult } from "./ifcValidate.ts";
 
 let failures = 0;

@@ -1,6 +1,6 @@
 // MVR, the scene exchange file lighting software trades: GeneralSceneDescription.xml, whose instruments sit in
 // layers by position, each with its hanging point (x, y in mm; z the lens height), unit and absolute DMX address.
-// mvrXml writes it, mvrMembers adds a GDTF file for each instrument type (export/gdtf.ts) so every GDTFSpec names a
+// mvrXml writes it, mvrMembers adds a GDTF file for each instrument type (@rodeo.build/gdtf) so every GDTFSpec names a
 // file in the archive, parseMvr reads the scene back, and typeKeyOf picks a catalogue type for a fixture: the one a
 // Rodeo GDTF names, else by the keywords of its GDTF name (instrumentTypeOf). Pure: the zip is made and read by the
 // caller, so this runs without the browser. The GDTF files an archive holds are read (gdtf.ts) for each
@@ -10,8 +10,8 @@
 import { DEFAULT_TYPE, fixtureType, type Fixture } from "../fixture.ts";
 import { colorOf } from "../gels.ts";
 import type { StageFrame } from "../stage.ts";
-import { parseGdtf, parseXml, unescapeXml, type GdtfFixture, type GdtfMode, type XmlElement } from "../../../import/gdtf.ts";
-import { GDTF_MANUFACTURER, gdtfFile, gdtfFileName, type GdtfType } from "../../../export/gdtf.ts";
+import { parseGdtf, parseXml, unescapeXml, type GdtfFixture, type GdtfMode, type XmlElement } from "@rodeo.build/gdtf";
+import { GDTF_MANUFACTURER, gdtfFile, gdtfFileName, type GdtfType } from "@rodeo.build/gdtf";
 import { absoluteOf, inOrder, isPatched } from "./patch.ts";
 
 export { unescapeXml };

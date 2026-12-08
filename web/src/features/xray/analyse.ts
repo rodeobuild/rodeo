@@ -1,5 +1,5 @@
 // File X-ray: what takes up the space in an open drawing, and what could go. DOM-free: it reads the
-// record list of a Model (core/model.ts) and returns plain data, which the dialog (dialog.ts) shows
+// record list of a Model (packages/vwx/src/model.ts) and returns plain data, which the dialog (dialog.ts) shows
 // and check.ts prints.
 //
 // Every record is counted in exactly one category, so the categories add up to the record stream's

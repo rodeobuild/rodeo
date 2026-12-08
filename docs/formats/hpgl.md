@@ -2,7 +2,7 @@
 
 HP-GL is the plotter language Hewlett-Packard introduced with its HP-9872 plotter in 1977: a text stream of two-letter commands that move a pen, select pens and draw lines, arcs, circles and text. HP-GL/2 (from the 1980s) keeps those commands and adds fills, scaling, rotation, and a switch from PCL (HP's printer language) into its vector mode. CAD programs write plot files in this language for pen plotters and for many large-format printers' drivers, which is why `.plt` files are common. The language is documented in HP's own PCL and HP-GL/2 implementor's guides, free to read.
 
-Rodeo reads HP-GL and HP-GL/2 plot files as drawings (`parseHpgl` in `web/src/import/hpgl.ts`): File › Import › Import HPGL…, File › Open, drops, and the converter, each pen a class. It does not write them: Rodeo's plot output (the print and plot dialogs) is not HP-GL.
+Rodeo reads HP-GL and HP-GL/2 plot files as drawings (`parseHpgl` in `web/packages/hpgl/src/read.ts`): File › Import › Import HPGL…, File › Open, drops, and the converter, each pen a class. It does not write them: Rodeo's plot output (the print and plot dialogs) is not HP-GL.
 
 | | |
 |---|---|
@@ -10,8 +10,8 @@ Rodeo reads HP-GL and HP-GL/2 plot files as drawings (`parseHpgl` in `web/src/im
 | Extensions | `.plt`, `.hpgl`, `.hpg`, `.hgl` open; `.prn` and `.hp2` (some drivers) are not taken by name, since other printer files share them |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#hpgl-plot-file-plt-hpgl) has two rows, HP-GL and HP-GL/2, with no years |
 | Byte notes | the PE byte ranges are in the Units, coordinates and encoding part below; HP's PCL 5 and HP-GL/2 implementor's guides (vector graphics section) are the source for the rest |
-| Rodeo code | `web/src/import/hpgl.ts`: `parseHpgl(bytes): DxfDrawing`, and `hpglCommands` for the tokenizer. Placed by `web/src/app/dxfImport.ts` (`readBinary`, `isHpglName`, `importDgnFile` with kind `"HPGL"`); picked by `web/src/app/fileio.ts` (`pickHpgl`); routed by `web/src/app/app.ts` (Open and drops) and `web/src/app/menubar.ts` (Import HPGL…); read by the converter in `web/src/convert/read.ts` (`cad`, id `hpgl`) |
-| Checks | `web/src/import/hpgl.check.ts` (run with `npx tsx src/import/hpgl.check.ts`): built-in cases for the tokenizer, PE decoding, scaling, pens, fills and refusal, all from bytes written in the check. With `HPGL_SAMPLES=<folder>` it also walks the public files and prints one row each (pens, entities, skipped commands) |
+| Rodeo code | the package `@rodeo.build/hpgl` ([web/packages/hpgl](../../web/packages/hpgl)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`). Files: `web/packages/hpgl/src/read.ts`: `parseHpgl(bytes): DxfDrawing`, and `hpglCommands` for the tokenizer. Placed by `web/src/app/dxfImport.ts` (`readBinary`, `isHpglName`, `importDgnFile` with kind `"HPGL"`); picked by `web/src/app/fileio.ts` (`pickHpgl`); routed by `web/src/app/app.ts` (Open and drops) and `web/src/app/menubar.ts` (Import HPGL…); read by the converter in `web/src/convert/read.ts` (`cad`, id `hpgl`) |
+| Checks | `web/packages/hpgl/src/hpgl.check.ts` (run with `npx tsx packages/hpgl/src/hpgl.check.ts`): built-in cases for the tokenizer, PE decoding, scaling, pens, fills and refusal, all from bytes written in the check. With `HPGL_SAMPLES=<folder>` it also walks the public files and prints one row each (pens, entities, skipped commands) |
 | References | HP PCL Implementors Guide, vector graphics section (HP, free). Open source from the survey: mozman/ezdxf (MIT, Python; the only open HP-GL/2 reader the survey found, converting to DXF, SVG and PDF; used here as a cross-check, see Test files). The plotter driver repositories the survey found (VK2BEA, makerslocal, bitblit) write the language and are not readers |
 | Test files | 34 public files in `version-samples/hpgl/` (listed in `SOURCES.tsv` there): `hp-gl/` 23 (HP-GL), `hp-gl2/` 3 (HP-GL/2), `pe-encoded/` 4 (ezdxf's test data: BF_ISO, GB01_Stahlbau, HSG_ISO, PLOTFILE), `escape-wrapped/` 1 (a file with a PCL escape), `plot-drivers/` 3. All 34 read without an error. Against ezdxf's drawn polylines (its `hpgl2` addon, run with `python -I`, polylines only, fills excluded): 24 files match segment for segment and in length (BF_ISO and HSG_ISO among them); 4 differ by a few segments, within 6% of length (geoffd test -0.3%, HP8595E-FM -2.4%, GB01 -0.2%, PLOTFILE -5.7%); 5 are about 8 times ezdxf's length because of the default page size and the two-value `IP` (see Open questions); `escape-wrapped/` COLUMBIA draws 2130 segments here and none in ezdxf, so it is unverified. No `ESC %1B`-wrapped file from a real driver was found |
 | Last swept | 2026-12-06 against `b4c06923` |
@@ -31,7 +31,7 @@ The parts are the commands and the units. Command meanings are from HP's guides 
 
 ### Units, coordinates and encoding
 
-Code: `web/src/import/hpgl.ts` (`Plotter`, `peDecode`, `hpglCommands`)
+Code: `web/packages/hpgl/src/read.ts` (`Plotter`, `peDecode`, `hpglCommands`)
 
 - [ ] 🟡 **Plotter units (1/40 mm by default)** — HP-GL — Rodeo: `hpgl.ts` `MM_PER_PLU` — coordinates are whole plotter units, 0.025 mm each; `DrawingPt`s come out in millimetres. Checked by the check file and on all 34 files
 - [ ] 🟡 **Plot origin and orientation** — HP-GL and HP-GL/2 — Rodeo: `hpgl.ts` `turns` — `RO` with 0, 90, 180 or 270 turns is read and rotates about the origin (0,0); other values are counted. The default origin and orientation are from memory: check the guide
@@ -42,7 +42,7 @@ Code: `web/src/import/hpgl.ts` (`Plotter`, `peDecode`, `hpglCommands`)
 
 ### Pen and state commands
 
-Code: `web/src/import/hpgl.ts` (`exec`, `reset`, `selectPen`, `lineTypeOf`, `width`)
+Code: `web/packages/hpgl/src/read.ts` (`exec`, `reset`, `selectPen`, `lineTypeOf`, `width`)
 
 - [ ] 🟡 **`IN` (initialise)** — HP-GL — Rodeo: `hpgl.ts` `reset` — resets pen up, absolute mode, line type, character size, label origin, chord tolerance, the pen colour and width (`PC`, `PW`). Scaling (`IP`, `SC`) is reset as well. The exact list of what `IN` resets is from memory
 - [ ] 🟡 **`SP` (select pen)** — HP-GL — Rodeo: `hpgl.ts` `selectPen` — chooses a pen. `SP0` parks the pen (nothing is drawn until the next pen). The colour of pen n comes from the 8-colour palette (`black, red, green, yellow, blue, magenta, cyan, black`) unless `PC` sets it. Pen 0 inside `PE` draws (see Open questions)
@@ -54,7 +54,7 @@ Code: `web/src/import/hpgl.ts` (`exec`, `reset`, `selectPen`, `lineTypeOf`, `wid
 
 ### Pen movement and drawing
 
-Code: `web/src/import/hpgl.ts` (`move`, `emit`, `flushRun`, `circle`, `arc`, `label`)
+Code: `web/packages/hpgl/src/read.ts` (`move`, `emit`, `flushRun`, `circle`, `arc`, `label`)
 
 - [ ] 🟡 **`PU` (pen up, with coordinates)** — HP-GL — Rodeo: `hpgl.ts` `move` — lifts the pen and moves to each coordinate pair, without drawing. Read in absolute and relative mode
 - [ ] 🟡 **`PD` (pen down, with coordinates)** — HP-GL — Rodeo: `hpgl.ts` `move` — lowers the pen and draws a line to each coordinate pair. Each pen-down run becomes one polyline. Matches ezdxf segment for segment on 24 of the 34 files (the whole-file comparison, see Test files)
@@ -68,7 +68,7 @@ Code: `web/src/import/hpgl.ts` (`move`, `emit`, `flushRun`, `circle`, `arc`, `la
 
 ### HP-GL/2 commands
 
-Code: `web/src/import/hpgl.ts` (`exec`, `setScale`, `setWindow`, `polygonMode`, `rectangle`, `wedge`, `emitPolygonOutlines`)
+Code: `web/packages/hpgl/src/read.ts` (`exec`, `setScale`, `setWindow`, `polygonMode`, `rectangle`, `wedge`, `emitPolygonOutlines`)
 
 - [ ] 🟡 **`IP` and `IW` (input P1 and P2, input window)** — HP-GL/2 — Rodeo: `hpgl.ts` `IP`, `IR`, `IW` cases — `IP` with four values sets P1 and P2; `IR` takes them as percentages of the default page; `IW` clips to a window (Liang-Barsky). `IP` with two values moves P1 and keeps the span (a reading, not checked against the guide: see Open questions)
 - [ ] 🟡 **`SC` (scale)** — HP-GL/2 — Rodeo: `hpgl.ts` `setScale` — the user window maps onto the plotting area P1 to P2, anisotropic (`SC` with four values) or isotropic (with the fifth value 1). The default P2 is (10400, 7650) plotter units from memory; the check file covers both mappings
@@ -84,7 +84,7 @@ Code: `web/src/import/hpgl.ts` (`exec`, `setScale`, `setWindow`, `polygonMode`, 
 
 ### PCL and raster
 
-Code: `web/src/import/hpgl.ts` (`hpglCommands`: PCL escape and PJL skipping)
+Code: `web/packages/hpgl/src/read.ts` (`hpglCommands`: PCL escape and PJL skipping)
 
 - [ ] 🟡 **PCL escape sequence that enters HP-GL/2 mode** — HP-GL/2 — Rodeo: `hpgl.ts` `hpglCommands` — PCL escape sequences (`ESC %…`, `ESC E`, `ESC .`) and `@PJL` lines are skipped and the HP-GL/2 commands after them are read. One public file with a PCL escape (`escape-wrapped/plotr__space-COLUMBIA.hpgl`) reads 2130 polyline segments and skips 1 `VS`. Not checked against ezdxf, which does not draw it. No `ESC %1B` file from a real driver was found
 - [ ] ⬜ **Raster inside PCL mode (HP-GL/2 with PCL raster images)** — HP-GL/2 — Rodeo: — — images carried in PCL mode, not in HP-GL/2 commands; the survey's ezdxf reader does not cover them

@@ -74,7 +74,7 @@ const near = (a: number, b: number, eps = 1e-6): boolean => Math.abs(a - b) <= e
   // MTEXT: \P is a new line; formatting is dropped
   await k.run('(entmake (list (cons 0 "MTEXT") (list 10 0.0 0.0 0.0) (cons 40 10.0) (cons 1 "{\\\\fArial;Hi}\\\\PYou") (cons 71 5)))');
   o = lastObj();
-  // Rodeo stores a line break in text as a carriage return (core/encode.ts), so the new line is "\r" here
+  // Rodeo stores a line break in text as a carriage return (packages/vwx/src/encode.ts), so the new line is "\r" here
   ok(o.kind === "text" && o.text === "Hi\rYou", "entmake MTEXT drops the formatting and starts a new line at \\P");
   ok(o.kind === "text" && o.hAlign === 2 && o.vAlign === 3, "MTEXT attachment 5 is middle centre");
 

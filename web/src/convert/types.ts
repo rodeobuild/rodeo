@@ -2,7 +2,7 @@
 // a written file, a format, and the summary describe() gives. The command line (cli.ts), the
 // converter page (page/) and the MCP server's headless mode all speak these.
 
-import type { RhinoPrints } from "../export/rhinoTrip.ts";
+import type { RhinoPrints } from "@rodeo.build/rhino/rhinoTrip";
 import type { EditSession } from "@rodeo.build/vwx";
 
 /** The units a file that doesn't say its own (OBJ, STL, PLY, 3DS, and the other mesh formats with no units) is read in. */
@@ -41,7 +41,7 @@ export interface HeadlessDrawing {
   readonly skipped: Readonly<Record<string, number>>;
   /** what was approximated or is worth knowing, plain sentences without a full stop */
   readonly notes: readonly string[];
-  /** a Rhino file's bytes and its objects as they came in, which a Rhino file is written back over (export/rhinoTrip.ts) */
+  /** a Rhino file's bytes and its objects as they came in, which a Rhino file is written back over (@rodeo.build/rhino/rhinoTrip) */
   readonly rhino?: { readonly bytes: Uint8Array; readonly prints: RhinoPrints };
   /** the files the drawing came from, kept (a Rodeo file's sources, or the file a non-Vectorworks drawing was read from) */
   readonly sources?: readonly HeadlessSource[];

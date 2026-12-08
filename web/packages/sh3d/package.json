@@ -1,0 +1,47 @@
+{
+  "name": "@rodeo.build/sh3d",
+  "version": "0.1.0",
+  "description": "Read Sweet Home 3D homes (.sh3d): walls, rooms, floors, ceilings, levels, furniture, doors, windows and lights. No DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/3ds": "0.1.0",
+    "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/collada": "0.1.0",
+    "@rodeo.build/format": "0.1.0",
+    "@rodeo.build/obj": "0.1.0",
+    "@rodeo.build/vwx": "0.1.0",
+    "earcut": "3.0.1",
+    "polygon-clipping": "0.15.7"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/sh3d"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "sweet-home-3d",
+    "sh3d",
+    "floor-plan",
+    "interior",
+    "file-format"
+  ]
+}

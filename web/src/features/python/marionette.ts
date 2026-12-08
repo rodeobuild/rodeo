@@ -1,6 +1,6 @@
 // Marionette in the drawing: Object Info shows a Marionette node's kind, ports, controls and script
 // (View Script… opens it read-only), and Tools › Plug-ins › Marionette Nodes… lists the networks of
-// the drawing, where a node can be picked out in the drawing. Rodeo reads these networks (core/marionette.ts)
+// the drawing, where a node can be picked out in the drawing. Rodeo reads these networks (packages/vwx/src/marionette.ts)
 // and does not run them: the Marionette runtime is not in Rodeo.
 
 import { setActiveLayer, setSelection } from "../../app/commands.ts";

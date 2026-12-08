@@ -1,7 +1,7 @@
 {
   "name": "@rodeo.build/stl",
   "version": "0.1.0",
-  "description": "Read STL files, binary or ASCII, with VisCAM, SolidView and Materialise colours. No DOM, no Node APIs.",
+  "description": "Read and write STL files, binary or ASCII, with VisCAM, SolidView and Materialise colours. No DOM, no Node APIs.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,
@@ -21,7 +21,9 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@rodeo.build/format": "0.1.0"
+    "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/format": "0.1.0",
+    "@rodeo.build/vwx": "0.1.0"
   },
   "homepage": "https://rodeo.build",
   "repository": {

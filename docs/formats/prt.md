@@ -8,7 +8,7 @@
 | Extensions | `.prt` (NX or Creo); `.pvz` (Creo View packages) is read through cadmpeg's `pvz` module |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#nx-and-creo-parts-prt) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md; cadmpeg's `siemens_nx.md` and `creo_prt.md` (CC-BY-4.0, not vendored here) and the survey's xtopen and nx2parasolid notes |
-| Rodeo code | read: `web/src/import/native.ts` (`readNative`, `BY_EXTENSION` for `.prt` with NX then Creo, `MODULES.nx`, `MODULES.creo`, `WASM.nx`, `WASM.creo`), `web/src/import/step.ts`; the modules `web/vendor/cadmpeg/nx/` and `web/vendor/cadmpeg/creo/`; the build `web/scripts/cadmpeg-wasm.sh`; write: none |
+| Rodeo code | the package `@rodeo.build/mcad` ([web/packages/mcad](../../web/packages/mcad)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); the loaders are `web/src/app/cadmpegLoaders.ts`; read: `web/packages/mcad/src/read.ts` (`readNative`, `BY_EXTENSION` for `.prt` with NX then Creo, `MODULES.nx`, `MODULES.creo`, `WASM.nx`, `WASM.creo`), `web/packages/step/src/read.ts`; the modules `web/vendor/cadmpeg/nx/` and `web/vendor/cadmpeg/creo/`; the build `web/scripts/cadmpeg-wasm.sh`; write: none |
 | Checks | `web/src/import/native.check.ts` (NX first, Creo only when NX refuses, the title "Part (Creo part)", and the corpus of every public NX and Creo part it finds) |
 | References | open-source survey (`mcad-native`, NX and Creo entries; `kernels-neutral` for the Parasolid streams): [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `siemens_nx.md`, `creo_prt.md`; NX 8 and 9 storage variants, Creo 7 to 13 banners; levels L1 for both in its readme), [41Opty41/xtopen](https://github.com/41Opty41/xtopen) (MIT; NX `.prt` through SPLMSSTR and OLE2/CFB), [Hat000/nx2parasolid](https://github.com/Hat000/nx2parasolid) (Python, MIT; copies NX's Parasolid streams to `.x_b` and `.x_t`), [41Opty41/solidcraft-parasolid](https://github.com/41Opty41/solidcraft-parasolid) (Rust WASM; NX containers; licence not stated) |
 | Test files | public: the NX and Creo parts `native.check.ts` runs through the reader (the public corpus) |
@@ -33,7 +33,7 @@ Every part of an NX or Creo part file, from the outside in. Rodeo never parses e
 
 ### NX container
 
-Code: `web/src/import/native.ts` (`readNative`), `web/vendor/cadmpeg/nx/cadmpeg.d.ts`
+Code: `web/packages/mcad/src/read.ts` (`readNative`), `web/vendor/cadmpeg/nx/cadmpeg.d.ts`
 
 - [ ] 🟡 **SPLMSSTR master storage (hierarchical names to streams, zlib members)** — NX 9 and later — Rodeo: reads (through cadmpeg) — the stream names are followed to the Parasolid sections
 - [ ] 🟡 **OLE2 compound file with `UG_PART`** — NX 8 and earlier — Rodeo: reads (through cadmpeg) — the sections are read; NX 8 sections are clear transmit data
@@ -45,7 +45,7 @@ Code: `web/src/import/native.ts` (`readNative`), `web/vendor/cadmpeg/nx/cadmpeg.
 
 ### Creo container
 
-Code: `web/src/import/native.ts`, `web/vendor/cadmpeg/creo/cadmpeg.d.ts`
+Code: `web/packages/mcad/src/read.ts`, `web/vendor/cadmpeg/creo/cadmpeg.d.ts`
 
 - [ ] 🟡 **`#UGC` ASCII header** — all — Rodeo: reads (through cadmpeg) — the header that opens the part, with its version
 - [ ] 🟡 **Binary named-section directory (ND generation, Creo 7 to 13)** — Creo 7 to 13 — Rodeo: reads (through cadmpeg) — the sections of the part; the geometry section holds the solid

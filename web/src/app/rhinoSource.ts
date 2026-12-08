@@ -1,15 +1,15 @@
 // The Rhino file each open drawing was opened from, so Export Rhino 3DM (File > Export and the agents' export
-// tool) writes the drawing back over it (export/rhinoTrip.ts): what wasn't changed in Rodeo stays as Rhino saved it.
+// tool) writes the drawing back over it (@rodeo.build/rhino/rhinoTrip): what wasn't changed in Rodeo stays as Rhino saved it.
 // The file is kept with the drawing as any other source (drawingSources.ts), with its objects' prints as extras:
 // a .rodeo file keeps it, so the drawing still writes back over it after it is saved and opened again.
 
 import type { EditSession, VwxDocument } from "@rodeo.build/vwx";
-import type { RhinoOver } from "../export/rhino.ts";
-import type { RhinoPrints } from "../export/rhinoTrip.ts";
+import type { RhinoOver } from "@rodeo.build/rhino/write";
+import type { RhinoPrints } from "@rodeo.build/rhino/rhinoTrip";
 import { flatOf } from "@rodeo.build/vwx/scene3d";
 import { keepSource, sourcesOf } from "./drawingSources.ts";
 
-/** The extra that holds a Rhino source's prints (export/rhinoTrip.ts rhinoPrints). */
+/** The extra that holds a Rhino source's prints (@rodeo.build/rhino/rhinoTrip rhinoPrints). */
 const PRINTS = "rhino-prints";
 
 /** Notes that `session`'s drawing was opened from the Rhino file `file`, its objects having come in as `prints` say. */

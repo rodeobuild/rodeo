@@ -17,7 +17,8 @@ import { showDialog } from "../../../app/menubar.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
-import { exportPdf } from "../../../export/pdf.ts";
+import { exportPdf } from "@rodeo.build/pdf/write";
+import { baseOf } from "../../../app/saveFormats.ts";
 import "./connectcad.css";
 import {
   ALIGNS,
@@ -372,7 +373,7 @@ export function exportLabelsPdf(id: string): void {
     const box: BBox = { x0: at.x + pg.x, y0: at.y + pg.y - l.sheet.pageHeight, x1: at.x + pg.x + l.sheet.pageWidth, y1: at.y + pg.y };
     return { layers: [{ id: o.layerId, ghosted: false }], classes: new Map(outline === undefined ? [] : [[outline, "hidden" as const]]), box, scale: 1 };
   });
-  const bytes = exportPdf(s.doc, { layerIds: [], views });
+  const bytes = exportPdf(s.doc, { layerIds: [], views, title: baseOf(s.doc.info.fileName) });
   downloadBlob(`${(l.format || "Labels").replace(/[\\/:*?"<>|]+/g, "-")} labels.pdf`, new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
   toast(`Export to PDF: ${pages} page${pages > 1 ? "s" : ""} of labels saved.`, "info");
 }

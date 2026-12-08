@@ -23,9 +23,9 @@ import {
   HEAD_2020_WORD,
   rvtFamilyExtrusions,
   type FamilyExtrusions,
-} from "./rvtFamilySolids.ts";
-import { MM_PER_FOOT } from "./rvtFormElem.ts";
-import type { SavedParametersReader } from "./rvtRecords.ts";
+} from "@rodeo.build/rvt/rvtFamilySolids";
+import { MM_PER_FOOT } from "@rodeo.build/rvt/rvtFormElem";
+import type { SavedParametersReader } from "@rodeo.build/rvt/rvtRecords";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

@@ -8,8 +8,8 @@ BCF is buildingSMART's exchange format for issues raised on a BIM model: a topic
 | Extensions | `.bcf`, `.bcfzip` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md): 2.0, 2.1 and 3.0 import (topics as saved views and a worksheet), 1.0 not found; see the Versions table below |
 | Byte notes | none: it is XML inside a zip, so each version's XSD is the byte source. The schemas used are buildingSMART's release_2_1 and release_3_0 `Schemas/` folders and the 2.0 test copy of `markup.xsd`; the element names below are checked against the public test files, which disagree with the schemas in places (see Open questions) |
-| Rodeo code | read: `web/src/import/bcf.ts` (`readBcf`); placed by `web/src/import/bcfViews.ts` (`bcfView`, `bcfViews`, `bcfRows`: cameras as named views in millimetres, the worksheet's rows) and `web/src/app/bcfImport.ts` (`importBcf`: the saved views through `placeNamedViews`, the worksheet, the message), wired as File › Import › Import BCF… and a drop of a `.bcf` or `.bcfzip` (`web/src/app/app.ts`); write: none |
-| Checks | `web/src/import/bcf.check.ts` (in-code zips for 2.0, 2.1 and 3.0, field by field; the refusals; the placing: millimetres, up squared to the direction, the vertical field of view, the orthogonal height, BCF 3.0's aspect-ratio rule, view names and the worksheet rows; `BCF_SAMPLES=<folder>` walks public files and prints one row per file). In the browser: buildingSMART's `Architectural.ifc` with the 3.0 perspective, orthogonal and user-assignment files, and `Estructura.ifc` with the 2.1 perspective and orthogonal files; the 3.0 perspective view frames the model as the file's own snapshot does |
+| Rodeo code | the package `@rodeo.build/bcf` ([web/packages/bcf](../../web/packages/bcf)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); read: `web/packages/bcf/src/read.ts` (`readBcf`); placed by `web/packages/bcf/src/bcfViews.ts` (`bcfView`, `bcfViews`, `bcfRows`: cameras as named views in millimetres, the worksheet's rows) and `web/src/app/bcfImport.ts` (`importBcf`: the saved views through `placeNamedViews`, the worksheet, the message), wired as File › Import › Import BCF… and a drop of a `.bcf` or `.bcfzip` (`web/src/app/app.ts`); write: none |
+| Checks | `web/packages/bcf/src/bcf.check.ts` (in-code zips for 2.0, 2.1 and 3.0, field by field; the refusals; the placing: millimetres, up squared to the direction, the vertical field of view, the orthogonal height, BCF 3.0's aspect-ratio rule, view names and the worksheet rows; `BCF_SAMPLES=<folder>` walks public files and prints one row per file). In the browser: buildingSMART's `Architectural.ifc` with the 3.0 perspective, orthogonal and user-assignment files, and `Estructura.ifc` with the 2.1 perspective and orthogonal files; the 3.0 perspective view frames the model as the file's own snapshot does |
 | References | buildingSMART/BCF-XML on GitHub: `Schemas/` (markup, visinfo, project, version, extensions, documents, shared-types XSDs per release branch), `Documentation/` (README, the BCF improvements PDF, `bcf.version`) and `Test Cases/`. Licence: GitHub reports none detected (NOASSERTION); the files are published by buildingSMART. No code is taken from another BCF reader |
 | Test files | `openvwx-scratch/version-samples/bcf/` (outside the repo): 2.0 (33 files, from the `release_3_0` branch's `Test Cases/v2.0`), 2.1 (20, from `release_2_1`'s `Test Cases/v2.1`) and 3.0 (19, from `release_3_0`'s `Test Cases/v3.0`), each folder with a `SOURCES.tsv`. Read by the check: 72 of 72, none refused, no warnings. The models the test cases were raised on, `Architectural.ifc` (BCF-XML `Test Cases/IFCs`) and `Estructura.ifc` (the 2.0 and 2.1 camera tests), are in `bcf/ifc/`. No xBIM, BIMcollab or IfcOpenShell BCF file has been tried yet |
 | Last swept | 2026-12-07 against `3223b6f8` |
@@ -32,7 +32,7 @@ Every part of the file, from the outside in. One line per part:
 
 ### Package: zip, bcf.version, project.bcfp
 
-Code: `web/src/import/bcf.ts`, zip through `web/packages/codecs/src/unzip.ts`
+Code: `web/packages/bcf/src/read.ts`, zip through `web/packages/codecs/src/unzip.ts`
 
 - [x] ✅ **Zip container with a folder per topic, each holding `markup.bcf`** — all — Rodeo: reads — `unzip` reads stored and deflated entries. `markup.bcf` is found in any folder, at any case, and at the root. Files are inflated only when read, so the 796 KB IFC bundled in a 2.0 file is never inflated. A zip with no `markup.bcf` is refused with "isn't a BCF file"; bytes that are not a zip are refused the same way
 - [x] ✅ **`bcf.version`, `Version VersionId`** — all — Rodeo: reads — `VersionId` is the version (`DetailedVersion` is the fallback). A missing or unreadable file gives version "unknown" with a warning. The layout is read from the markup and viewpoints themselves, not from this number
@@ -43,7 +43,7 @@ Code: `web/src/import/bcf.ts`, zip through `web/packages/codecs/src/unzip.ts`
 
 ### Topic: markup.bcf (`Markup > Topic`)
 
-Code: `web/src/import/bcf.ts` (`readTopic`)
+Code: `web/packages/bcf/src/read.ts` (`readTopic`)
 
 - [x] ✅ **`Topic` with `Guid`, `TopicType` and `TopicStatus` attributes** — all — Rodeo: reads. A topic without a `Guid` takes its folder's name, with a warning
 - [x] ✅ **`Title`** — all — Rodeo: reads (text, trimmed)
@@ -70,7 +70,7 @@ Code: `web/src/import/bcf.ts` (`readTopic`)
 
 ### Viewpoint: .bcfv (`VisualizationInfo`)
 
-Code: `web/src/import/bcf.ts` (`readVisualization`)
+Code: `web/packages/bcf/src/read.ts` (`readVisualization`)
 
 - [ ] 🟡 **`VisualizationInfo` with a `Guid` attribute** — 2.0, 2.1, 3.0 — Rodeo: reads the viewpoint's guid from the markup's `Viewpoints`, not this attribute. The two are the same in every public file checked
 - [x] ✅ **`PerspectiveCamera`: `CameraViewPoint`, `CameraDirection`, `CameraUpVector`, `FieldOfView`** — all — Rodeo: reads (position, direction, up in metres, field of view in degrees). Values seen: field of view 60 in 2.0, 2.1 and 3.0; 60.0 in 3.0
@@ -91,7 +91,7 @@ Code: `web/src/import/bcf.ts` (`readVisualization`)
 
 ### Placing in the drawing
 
-Code: `web/src/import/bcfViews.ts`, `web/src/app/bcfImport.ts`
+Code: `web/packages/bcf/src/bcfViews.ts`, `web/src/app/bcfImport.ts`
 
 - [x] ✅ **A viewpoint's camera as a saved view** — all — Rodeo: places — each viewpoint with a camera is a saved view named after its topic (numbered `Title (1)`, `Title (2)` when a topic has several, and kept apart from names the drawing has), opening in 3D. Metres become millimetres in the IFC model's own frame, z up: Rodeo's IFC import keeps a model's coordinates (web-ifc's `COORDINATE_TO_ORIGIN` off, y up turned back as (x, −z, y)), so a BCF camera sees what it saw. Checked: the 3.0 perspective test on `Architectural.ifc` frames the building, its terrace and chimney as the file's snapshot does
 - [x] ✅ **`FieldOfView` as the angle up the view** — all — Rodeo: places — the vertical extent of the 3.0 perspective test matches its snapshot (chimney top at 17 % of the height, the slab's front corner at 85 %), so the angle is vertical, as BCF 3.0 says

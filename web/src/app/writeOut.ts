@@ -1,4 +1,4 @@
-// Writing drawings out. A large file opens with its big parts nothing reads left in it (core/held.ts),
+// Writing drawings out. A large file opens with its big parts nothing reads left in it (packages/vwx/src/held.ts),
 // so its drawing can only be written a slice at a time (EditSession.doc.write), the parts read back
 // from the file as it goes; any drawing saved to a file is written that way, compressed in the
 // inflate workers, so a big one doesn't stop the page while it saves.

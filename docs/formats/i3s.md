@@ -8,8 +8,8 @@ I3S (Indexed 3D Scene Layer) is the OGC Community Standard for scene layers: a t
 | Extensions | `.slpk` (a zip). The `.slpk` is read by its `3dSceneLayer.json` (or `3dSceneLayer.json.gz`) |
 | Versions | I3S 1.5 to 1.10 (mesh and building layers) and 2.0 to 2.1 (point cloud layers); the Versions table below. [docs/VERSIONS.md](../VERSIONS.md) has the 1.6, 1.7, 1.8, 1.9+ and 2.0 rows |
 | Byte notes | none in FORMAT.md. The standard's documents are the byte source: the docs/1.10 and docs/2.0 folders (3DSceneLayer, nodePage, geometryBuffer, geometryDefinition, obb, defaultGeometrySchema, slpk_hashtable) and the format folder's Indexed 3d Scene Layer Format Specification, all in github.com/Esri/i3s-spec |
-| Rodeo code | read: `web/src/import/i3s.ts` (`readI3s`), on the zip reader `web/packages/codecs/src/unzip.ts` and the gzip reader `web/packages/codecs/src/gzip.ts`. Shares `ecefOf` and `enuMatrix` with `web/src/import/tiles3d.ts`. Wired as File › Import › Import Scene Layer Package…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`), each through `nearOrigin` so a projected layer far from 0 is moved to the origin and the toast says from where |
-| Checks | `web/src/import/i3s.check.ts`: 14 checks on packages built in code (a projected mesh layer in metres, a geographic mesh layer whose offsets are degrees and metres, gzipped resources, an uncompressed point layer, a LEPCC point layer and a compressed mesh that are counted and refused, and two refusals). All 14 pass. With `I3S_SAMPLES` set it reads every `.slpk` there |
+| Rodeo code | the package `@rodeo.build/i3s` ([web/packages/i3s](../../web/packages/i3s)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); read: `web/packages/i3s/src/read.ts` (`readI3s`), on the zip reader `web/packages/codecs/src/unzip.ts` and the gzip reader `web/packages/codecs/src/gzip.ts`. Shares `ecefOf` and `enuMatrix` with `.build/3dtiles`. Wired as File › Import › Import Scene Layer Package…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`), each through `nearOrigin` so a projected layer far from 0 is moved to the origin and the toast says from where |
+| Checks | `web/packages/i3s/src/i3s.check.ts`: 14 checks on packages built in code (a projected mesh layer in metres, a geographic mesh layer whose offsets are degrees and metres, gzipped resources, an uncompressed point layer, a LEPCC point layer and a compressed mesh that are counted and refused, and two refusals). All 14 pass. With `I3S_SAMPLES` set it reads every `.slpk` there |
 | References | the I3S standard (github.com/Esri/i3s-spec, licence CC BY-ND 3.0 for the documents). Open source: PDAL's reader `io/SlpkReader.cpp` and `io/I3SReader.cpp` (BSD, PDAL/PDAL), libslpk (melowntech/libslpk, BSD-2-Clause, reads and writes SLPK), safesoftware/slpkg (BSD-2-Clause, an unpacker), visgl/loaders.gl's tiles-3d I3S writer (licence not checked this session). The LEPCC codec is Esri's own (github.com/Esri/lepcc, Apache-2.0 by its repository; not ported yet) |
 | Test files | Four public packages in `version-samples/i3s` (outside the repo, never committed), each with a row in `SOURCES.tsv`: the bridge `arcgis/249a0fdf16a646889bfcaae0dc335cac.dat` (3DObject 1.7, EPSG 3301), the integrated mesh `arcgis/6119a7e359a24aa5abae5b4dea30f102.dat` (IntegratedMesh 1.6, EPSG 4326), the building `arcgis/18c01c6409f5478b9570a55fcd71cfd5.dat` (3DObject 1.8, Web Mercator 3857), and PDAL's `SMALL_AUTZEN_LAS_All.slpk` (a 2.0 point cloud, LEPCC, BSD). The ArcGIS items are public and were checked by item info (owner, access, licenseInfo) |
 | Last swept | 2026-12-07 against `7660e14b` |
@@ -30,7 +30,7 @@ The layer names its profile and version in `3dSceneLayer.json` (`store.profile`,
 
 ## Ledger
 
-The parts follow the standard's file layout: the zip, the layer document, the node pages or index documents, the geometry buffers and the attribute and statistics resources. Code: `web/src/import/i3s.ts` (`readI3s`).
+The parts follow the standard's file layout: the zip, the layer document, the node pages or index documents, the geometry buffers and the attribute and statistics resources. Code: `web/packages/i3s/src/read.ts` (`readI3s`).
 
 ### Package
 
@@ -42,7 +42,7 @@ The parts follow the standard's file layout: the zip, the layer document, the no
 
 ### Layer document
 
-Code: `web/src/import/i3s.ts` (`readI3s`, the `layer` fields)
+Code: `web/packages/i3s/src/read.ts` (`readI3s`, the `layer` fields)
 
 - [x] ✅ **`layerType`** — all — Rodeo: reads — `PointCloud` reads the point path; `IntegratedMesh` and `3DObject` read the mesh path; anything else is read as a mesh with a warning
 - [x] ✅ **`spatialReference.wkid` and `latestWkid`, with `store.vertexCRS` (the vertex CRS: EPSG 4326 for a geographic layer)** — all — Rodeo: reads — 3301 (bridge), 3857 (building), 4326 (integrated mesh) all read; a geographic vertex CRS switches the offsets to degrees and metres (see Coordinates)
@@ -55,7 +55,7 @@ Code: `web/src/import/i3s.ts` (`readI3s`, the `layer` fields)
 
 ### Node pages, index documents and the tree
 
-Code: `web/src/import/i3s.ts` (`nodeAt`, `childKeysOf`, the leaf walk)
+Code: `web/packages/i3s/src/read.ts` (`nodeAt`, `childKeysOf`, the leaf walk)
 
 - [x] ✅ **Node page entries (`nodes` in `nodepages/N.json`)** — 1.7 to 1.10 — Rodeo: reads — the bridge's pages (one page of 64 nodes; 36 leaves read on page 0) are walked
 - [x] ✅ **Per-node index documents (`nodes/<id>/3dNodeIndexDocument.json.gz`, `children` as `{id, href}`, `geometryData` href)** — 1.6 — Rodeo: reads — the integrated mesh has no pages: the walk starts at `nodes/root` and follows each child's id (64 leaves read)
@@ -68,7 +68,7 @@ Code: `web/src/import/i3s.ts` (`nodeAt`, `childKeysOf`, the leaf walk)
 
 ### Geometry
 
-Code: `web/src/import/i3s.ts` (the point and mesh leaves)
+Code: `web/packages/i3s/src/read.ts` (the point and mesh leaves)
 
 - [x] ✅ **Mesh geometry, uncompressed: positions (Float32 x3) as triangles of three consecutive vertices** — 1.6 to 1.10 — Rodeo: reads — read on the bridge (115 leaves, 1,041,800 triangles), the integrated mesh (64 leaves, 679,345 triangles) and the building (1 leaf, 76 triangles). Every leaf read has its positions in the position block at the header's end. Ticked for what is read; normals, uvs and colours are the 🟠 line below
 - [ ] 🟠 **Mesh normal, uv0, uv1, color, uvRegion, featureId and faceRange** — 1.6 to 1.10 — Rodeo: — — the buffer's fixed order puts them after the positions (the building's buffer has normal Float32 x3, uv0 Float32 x2, colour UInt8 x4 per vertex); they are not read yet, so textures and feature colours are not carried
@@ -79,7 +79,7 @@ Code: `web/src/import/i3s.ts` (the point and mesh leaves)
 
 ### Coordinates
 
-Code: `web/src/import/i3s.ts` (`readI3s`: `L`, `centreOf`, `at`)
+Code: `web/packages/i3s/src/read.ts` (`readI3s`: `L`, `centreOf`, `at`)
 
 - [x] ✅ **Geographic layer (vertexCRS EPSG 4326): x and y are degrees of longitude and latitude, z is metres of height, from the node's centre; the frame is east-north-up at the root node's centre** — 1.6 — Rodeo: reads — read on the integrated mesh. Proof: its local footprint is 75.6 m by 70.5 m, against 76 m by 71 m from `store.extent` (degrees, converted at its latitude); a degree offset would have come out at 0.0004 m. Its vertical range is -5.5 to 6.3 m, in metres
 - [ ] 🟡 **Projected layer: the centre and the offsets are in the layer's CRS, in its units** — all — Rodeo: reads — the bridge (EPSG 3301, metres) reads to its `store.extent` (383515.42..738915.49 by 6381807.09..6605707.24, within 0.0002 m); the building (Web Mercator 3857) is scaled across by the cosine of the root centre's latitude (0.9239) about that centre, so it reads 171 m by 259 m in true metres (see Coordinates)

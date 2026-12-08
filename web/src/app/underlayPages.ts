@@ -4,8 +4,8 @@
 // is not given, whose page is not in the file, or whose normal is not up, is not drawn here: the drawing keeps
 // its clip outline and the note says which PDFs to import.
 
-import type { DxfDrawing, DxfUnderlayFrame } from "../import/dxf.ts";
-import { openPdf, type PdfFile, type PdfPage } from "../import/pdf.ts";
+import type { DxfDrawing, DxfUnderlayFrame } from "@rodeo.build/dxf/read";
+import { openPdf, type PdfFile, type PdfPage } from "@rodeo.build/pdf/read";
 import type { PageShapes } from "../import/pdfPage.ts";
 import { framePageShapes, pointScale } from "../import/underlayFrame.ts";
 import { fillShapes } from "./pdfImport.ts";

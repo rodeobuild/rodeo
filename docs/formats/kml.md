@@ -8,8 +8,8 @@ KML is Google's XML format for places on the earth: placemarks, folders, styles 
 | Extensions | `.kml`; `.kmz` (read as a COLLADA model inside, and as placemarks from its `doc.kml`, see below) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#kml-kml-kmz) has the KML 2.2 and 2.3 rows |
 | Byte notes | none in FORMAT.md. The spec is the OGC KML 2.2 standard; KML 2.3 is the later revision, both free to read |
-| Rodeo code | write: `web/src/export/kml.ts` (`kmlDocument`, `kmlColour`); `web/src/app/kmlExport.ts` (the dialog, the origin's latitude and longitude, `MAX_TRIANGLES`). read: `web/src/import/kml.ts` (`readKml`, `parseKml`, `readKmz`, `parseKmzPlacemarks`), with the parts shared with GeoJSON in `web/src/import/geo.ts`; `web/src/import/collada.ts` (`parseKmz` reads the `doc.kml` Model link's `href` and the COLLADA model it names). The reader is reached from the shapefile import's picker and from a dropped or opened `.kml`, and a `.kmz` with no `.dae` in it (`web/src/app/app.ts` `kmzHoldsModel`; one with a model is a Collada import) |
-| Checks | `web/src/export/kml.check.ts` (the KML the writer produces); `web/src/import/kml.check.ts` (hand-written cases, the KMZ built in memory, and the round trip through the writer; `KML_SAMPLES` walks the public files, `GDAL_COUNTS` gives GDAL's counts) |
+| Rodeo code | the package `@rodeo.build/kml` ([web/packages/kml](../../web/packages/kml)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`). write: `web/packages/kml/src/write.ts` (`kmlDocument`, `kmlColour`); `web/src/app/kmlExport.ts` (the dialog, the origin's latitude and longitude, `MAX_TRIANGLES`). read: `web/packages/kml/src/read.ts` (`readKml`, `parseKml`, `readKmz`, `parseKmzPlacemarks`), with the parts shared with GeoJSON in `web/packages/shapefile/src/geo.ts`; `web/packages/collada/src/read.ts` (`parseKmz` reads the `doc.kml` Model link's `href` and the COLLADA model it names). The reader is reached from the shapefile import's picker and from a dropped or opened `.kml`, and a `.kmz` with no `.dae` in it (`web/src/app/app.ts` `kmzHoldsModel`; one with a model is a Collada import) |
+| Checks | `web/packages/kml/src/kmlWrite.check.ts` (the KML the writer produces); `web/packages/kml/src/kml.check.ts` (hand-written cases, the KMZ built in memory, and the round trip through the writer; `KML_SAMPLES` walks the public files, `GDAL_COUNTS` gives GDAL's counts) |
 | References | OGC KML 2.2 standard (free); the open-source survey lists google/libkml (archived 2016, C++), FastKML.jl (MIT), KML-KMZ-Parser (no licence stated) and OSGeo/gdal (MIT, its autotest `ogr/data/kml` is the public file set below); no open KML 2.3 reader is in the survey |
 | Test files | GDAL autotest `ogr/data/kml` (27 files, MIT, with GDAL's counts) and Google's `KML_Samples.kml` (licence not seen), in the openvwx-scratch version-samples folder `kml` (not in the repo). `docs/learn/files/site-model.kml` (Rodeo's own export, for the tutorials). No KMZ from Google Earth is in the set |
 | Last swept | 2026-12-06 against `e308d46c` |
@@ -29,7 +29,7 @@ Every part of the KML Rodeo writes, and the KML parts it reads.
 
 ### Document and folders
 
-Code: `web/src/export/kml.ts` (`kmlDocument`, the `Document` and `Folder` lines); `web/src/import/kml.ts` (`readKml`, the walk)
+Code: `web/packages/kml/src/write.ts` (`kmlDocument`, the `Document` and `Folder` lines); `web/packages/kml/src/read.ts` (`readKml`, the walk)
 
 - [ ] 🟡 **`kml` root with its namespace** (`xmlns="http://www.opengis.net/kml/2.2"`) — KML 2.2 — Rodeo: writes, reads — written with the XML declaration in UTF-8; read with any namespace, including a prefix on every element (`kml:Placemark`); a root that is not `kml` is refused
 - [ ] 🟡 **`Document` with `name`** — KML 2.2 — Rodeo: writes, reads — written as the export's name, XML-escaped; the reader walks through the Document, and its name is not used as a folder
@@ -39,7 +39,7 @@ Code: `web/src/export/kml.ts` (`kmlDocument`, the `Document` and `Folder` lines)
 
 ### Placemarks
 
-Code: `web/src/export/kml.ts` (`kmlDocument`, the `Placemark` lines); `web/src/import/kml.ts` (`readKml`, `attributesOf`)
+Code: `web/packages/kml/src/write.ts` (`kmlDocument`, the `Placemark` lines); `web/packages/kml/src/read.ts` (`readKml`, `attributesOf`)
 
 - [x] ✅ **`Placemark` per object with `name`** — KML 2.2 — Rodeo: writes, reads — written one placemark per drawing object, named by the object; read as the `name` attribute (checked on a round trip: one feature per placemark)
 - [ ] 🟡 **`styleUrl`** — KML 2.2 — Rodeo: writes, reads — written as the placemark's colour and opacity style, by id; read as the `styleUrl` attribute, but the Style itself is not read, so an imported placemark's colour is not kept
@@ -52,7 +52,7 @@ Code: `web/src/export/kml.ts` (`kmlDocument`, the `Placemark` lines); `web/src/i
 
 ### Polygons and coordinates
 
-Code: `web/src/export/kml.ts` (`kmlDocument`, the `Polygon` line); `web/src/app/kmlExport.ts` (`MAX_TRIANGLES`, the origin); `web/src/import/kml.ts` (`positionsOf`, `coordOf`, `geometryParts`)
+Code: `web/packages/kml/src/write.ts` (`kmlDocument`, the `Polygon` line); `web/src/app/kmlExport.ts` (`MAX_TRIANGLES`, the origin); `web/packages/kml/src/read.ts` (`positionsOf`, `coordOf`, `geometryParts`)
 
 - [ ] 🟡 **`Polygon` with `altitudeMode` `relativeToGround`** — KML 2.2 — Rodeo: writes — one polygon per triangle of the drawing's faces, with its altitude relative to the ground; read: the altitude is counted and not used, so `altitudeMode` is not read
 - [x] ✅ **`outerBoundaryIs` with `LinearRing` and `coordinates`** — KML 2.2 — Rodeo: writes, reads — written as the triangle's three corners and the first again, as longitude, latitude, altitude; read as the polygon's outer ring, the closing point left off and the winding turned to the shapefile's (checked on a round trip: every triangle comes back with the same corners)
@@ -64,7 +64,7 @@ Code: `web/src/export/kml.ts` (`kmlDocument`, the `Polygon` line); `web/src/app/
 
 ### Styles
 
-Code: `web/src/export/kml.ts` (`kmlDocument`, the `Style` line, `kmlColour`)
+Code: `web/packages/kml/src/write.ts` (`kmlDocument`, the `Style` line, `kmlColour`)
 
 - [ ] 🟡 **`Style` with `PolyStyle` `color` and `outline`** — KML 2.2 — Rodeo: writes — colour as `aabbggrr` (alpha, blue, green, red), with the outline off; not read (Styles are skipped by the reader)
 - [ ] 🟡 **`LineStyle` `width` 0** — KML 2.2 — Rodeo: writes — the lines are zero width, since the polygons carry no outline
@@ -73,14 +73,14 @@ Code: `web/src/export/kml.ts` (`kmlDocument`, the `Style` line, `kmlColour`)
 
 ### ExtendedData
 
-Code: `web/src/import/kml.ts` (`attributesOf`)
+Code: `web/packages/kml/src/read.ts` (`attributesOf`)
 
 - [x] ✅ **`ExtendedData` with `Data` (`name`, `value`)** — KML 2.2 — Rodeo: reads — each `Data` named by its `name` attribute is an attribute of the placemark, its `value` child as text (an unnamed Data is skipped)
 - [x] ✅ **`ExtendedData` with `SchemaData` and `SimpleData`** — KML 2.2 — Rodeo: reads — each `SimpleData` named by its `name` is an attribute, its text as the value
 
 ### KMZ
 
-Code: `web/src/import/collada.ts` (`parseKmz`); `web/src/import/kml.ts` (`readKmz`, `parseKmzPlacemarks`)
+Code: `web/packages/collada/src/read.ts` (`parseKmz`); `web/packages/kml/src/read.ts` (`readKmz`, `parseKmzPlacemarks`)
 
 - [ ] 🟡 **KMZ zip containing `doc.kml` with a `Model` `Link` `href`** — KML 2.2 (KMZ) — Rodeo: reads — the zip's `doc.kml` (or else its first `.kml`) is read for placemarks; a model link's COLLADA file is opened as a 3D model by `collada.ts` as before (the two readers are separate)
 - [ ] 🟠 **KMZ `Icon` and ground overlay images in the zip** — KML 2.2 (KMZ) — Rodeo: — — the images are not read; a ground overlay's footprint is read (see Placemarks)
@@ -88,7 +88,7 @@ Code: `web/src/import/collada.ts` (`parseKmz`); `web/src/import/kml.ts` (`readKm
 
 ### Reading plain KML
 
-Code: `web/src/import/kml.ts` (`readKml`, `parseKml`)
+Code: `web/packages/kml/src/read.ts` (`readKml`, `parseKml`)
 
 - [ ] 🟡 **Plain KML placemarks and geometry** — KML 2.2 — Rodeo: reads — the reader reads a `.kml` into the GIS import's sets (checked on GDAL's 27 autotest files and Google's sample page: the placemark counts agree with GDAL's except for the empty geometries noted below); not yet reached from the file picker, so a `.kml` is still not opened as a drawing
 

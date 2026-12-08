@@ -10,7 +10,7 @@
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { angularDimensionFacts, dimensionFactsOf, dimensionKindOf, dimensionTicks, linearDimensionFacts, radialDimensionFacts } from "@rodeo.build/vwx/vwxDimension";
 import { Model, objectChildren } from "@rodeo.build/vwx/model";
-import { parseDwg } from "./dwg.ts";
+import { parseDwg } from "@rodeo.build/dwg/read";
 import type { Pt, Shape } from "@rodeo.build/vwx/types";
 
 let failures = 0;

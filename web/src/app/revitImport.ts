@@ -1,15 +1,15 @@
-// A Revit model made into a Rodeo drawing: what rvt-rs reads (import/rvtModel.ts) turned into a
-// building model (import/rvtBuilding.ts) and written into a blank drawing in the project's units
+// A Revit model made into a Rodeo drawing: what rvt-rs reads (packages/rvt/src/rvtModel.ts) turned into a
+// building model (packages/rvt/src/rvtBuilding.ts) and written into a blank drawing in the project's units
 // (buildingWrite.ts), handed back as a .vwx file's bytes. No DOM, so the worker that runs a whole
 // import off the page (revitImport.worker.ts, started by revitFile.ts) and the checks share it.
 
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { readCompoundFile } from "@rodeo.build/codecs";
-import { revitBuilding } from "../import/rvtBuilding.ts";
-import type { RvtRead } from "../import/rvtModel.ts";
-import { type GridFile, type GridParameterReader, gridsOfFile } from "../import/rvtRecordGrids.ts";
-import { type LevelFile, type LevelParameterReader, levelsOfFile } from "../import/rvtRecordLevels.ts";
+import { revitBuilding } from "@rodeo.build/rvt/rvtBuilding";
+import type { RvtRead } from "@rodeo.build/rvt/rvtModel";
+import { type GridFile, type GridParameterReader, gridsOfFile } from "@rodeo.build/rvt/rvtRecordGrids";
+import { type LevelFile, type LevelParameterReader, levelsOfFile } from "@rodeo.build/rvt/rvtRecordLevels";
 import { type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 
 export interface RevitDrawing {

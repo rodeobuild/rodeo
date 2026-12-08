@@ -1,6 +1,6 @@
 // The library's API as the agents read it: each method of EditSession (the edits) and VwxDocument
 // (the reads) with its signature and doc comment, and each exported type, parsed from the source
-// of core/types.ts, so it never drifts from the code. The prompt lists the names; the api_docs
+// of packages/vwx/src/types.ts, so it never drifts from the code. The prompt lists the names; the api_docs
 // tool gives the details on demand.
 
 import TYPES from "../../../packages/vwx/src/types.ts?raw";

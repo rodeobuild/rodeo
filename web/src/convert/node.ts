@@ -1,16 +1,16 @@
 // The converter's Node setup. Importing this file once, for its side effects, lets the converter run
-// under Node (the command line, the MCP server's headless mode, the checks): it installs a FileReader
-// for three's glTF exporter, which Node lacks, and hands the converter the WebAssembly readers loaded
-// the way Node loads them (web-ifc, rhino3dm, occt-import-js and rvt-rs). A browser never imports this
+// under Node (the command line, the MCP server's headless mode, the checks): it hands the converter the
+// WebAssembly readers loaded the way Node loads them (web-ifc, rhino3dm, occt-import-js and rvt-rs). A browser never imports this
 // file; a page hands its own loaders to useLibraries instead.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { IfcReader } from "../import/ifc.ts";
-import { type CadConvert, type CadFormat, type Cadmpeg, CadReaderMissing, initCadmpeg, readConverted, WASM } from "../import/native.ts";
+import type { IfcReader } from "@rodeo.build/ifc/read";
+import { type CadConvert, type CadFormat, type Cadmpeg, CadReaderMissing, readConverted } from "@rodeo.build/mcad/read";
+import { initCadmpeg, WASM } from "../app/cadmpegLoaders.ts";
 import { loadOcct } from "@rodeo.build/brep";
-import type { Rhino } from "../import/rhino.ts";
+import type { Rhino } from "@rodeo.build/rhino/read";
 import { type Libraries, type RvtModule, useLibraries } from "./libs.ts";
 import { loadXtMesherNode } from "./xtNode.ts";
 
@@ -49,41 +49,6 @@ const convertCad: CadConvert = async (format, bytes, name) => {
     throw err;
   }
 };
-
-/** A FileReader made from Blob.arrayBuffer, the two reads three's glTF exporter makes. */
-class NodeFileReader {
-  result: string | ArrayBuffer | null = null;
-  onload: ((e: { target: NodeFileReader }) => void) | null = null;
-  onloadend: ((e: { target: NodeFileReader }) => void) | null = null;
-  onerror: ((e: { target: NodeFileReader }) => void) | null = null;
-
-  readAsArrayBuffer(blob: Blob): void {
-    this.settle(blob.arrayBuffer());
-  }
-
-  readAsDataURL(blob: Blob): void {
-    this.settle(blob.arrayBuffer().then((buf) => `data:${blob.type || "application/octet-stream"};base64,${Buffer.from(buf).toString("base64")}`));
-  }
-
-  private settle(read: Promise<string | ArrayBuffer>): void {
-    read.then(
-      (result) => {
-        this.result = result;
-        this.onload?.({ target: this });
-        this.onloadend?.({ target: this });
-      },
-      () => {
-        this.onerror?.({ target: this });
-        this.onloadend?.({ target: this });
-      },
-    );
-  }
-}
-
-// Node has no FileReader; a browser's own is kept.
-if (globalThis.FileReader === undefined) {
-  globalThis.FileReader = NodeFileReader as unknown as typeof FileReader;
-}
 
 /** A loader that loads once and hands back the same thing after; a failed load is tried again next time. */
 let rhinoLoading: Promise<Rhino> | null = null;

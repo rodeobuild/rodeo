@@ -1,6 +1,6 @@
 # FreeCAD (.FCStd)
 
-A FreeCAD document is a ZIP archive whose root member is `Document.xml`: the object graph (each object's type, properties, links and group membership), with `SchemaVersion` and `ProgramVersion`. `GuiDocument.xml` holds the view graph (visibility, shape colour, transparency, per-face colours). Each shape is an OpenCascade BRep text member (`CASCADE Topology V1`) named by the object's `Shape` property. FreeCAD is LGPL-2.1 and is the reference writer. Rodeo reads a `.FCStd` with its own reader, `web/src/import/fcstd.ts`, which draws what FreeCAD shows; cadmpeg's `fcstd` module (WebAssembly, Apache-2.0) is the fallback for a document the own reader refuses. Rodeo doesn't write `.FCStd` (the export column in VERSIONS.md is blank).
+A FreeCAD document is a ZIP archive whose root member is `Document.xml`: the object graph (each object's type, properties, links and group membership), with `SchemaVersion` and `ProgramVersion`. `GuiDocument.xml` holds the view graph (visibility, shape colour, transparency, per-face colours). Each shape is an OpenCascade BRep text member (`CASCADE Topology V1`) named by the object's `Shape` property. FreeCAD is LGPL-2.1 and is the reference writer. Rodeo reads a `.FCStd` with its own reader, `web/packages/fcstd/src/read.ts`, which draws what FreeCAD shows; cadmpeg's `fcstd` module (WebAssembly, Apache-2.0) is the fallback for a document the own reader refuses. Rodeo doesn't write `.FCStd` (the export column in VERSIONS.md is blank).
 
 | | |
 |---|---|
@@ -8,7 +8,7 @@ A FreeCAD document is a ZIP archive whose root member is `Document.xml`: the obj
 | Extensions | `.FCStd` (matched without case) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#freecad-fcstd) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md; FreeCAD's own source for the writer |
-| Rodeo code | read: `web/src/import/fcstd.ts` (`readFcstd`: ZIP, `Document.xml`, `GuiDocument.xml`, BRep members through OpenCascade's `ReadBrepFile`); `web/src/import/native.ts` (the FreeCAD branch tries `readFcstd` first and falls back to cadmpeg; `BY_EXTENSION` for `.fcstd`, `MODULES.fcstd`, `WASM.fcstd`); cadmpeg module `web/vendor/cadmpeg/fcstd/`; write: none |
+| Rodeo code | the package `@rodeo.build/fcstd` ([web/packages/fcstd](../../web/packages/fcstd)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); read: `web/packages/fcstd/src/read.ts` (`readFcstd`: ZIP, `Document.xml`, `GuiDocument.xml`, BRep members through OpenCascade's `ReadBrepFile`); `web/packages/mcad/src/read.ts` (the FreeCAD branch tries `readFcstd` first and falls back to cadmpeg; `BY_EXTENSION` for `.fcstd`, `MODULES.fcstd`, `WASM.fcstd`); cadmpeg module `web/vendor/cadmpeg/fcstd/`; write: none |
 | Checks | `web/src/import/fcstd.check.ts` (a built document: visibility, labels, colours, per-face colours, groups, BREP placement, the body rule, refusals; native routing and title), `web/src/import/native.check.ts` (the reader and title for `.FCStd`) |
 | References | open-source survey (`mcad-native`, FreeCAD entry): [FreeCAD/FreeCAD](https://github.com/FreeCAD/FreeCAD) (LGPL-2.1; the reference writer of FCStd and of its BRep members), [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `freecad_fcstd.md`, schemas 2 to 4, writes schema 4), OCCT (LGPL-2.1; the BRep reader, see step.md for OCCT's STEP) |
 | Test files | public: FreeCAD's own examples from the 0.19, 0.21, 0.22 (tag 1.0.2) and 1.1 trees (ArchDetail, PartDesignExample, EngineBlock, RobotExample, DrawingExample, AssemblyExample, BIMExample, draft_test_objects), licence LGPL-2.1 per file; the corpus run in `fcstd.check.ts` reads any FreeCAD document given in `FCSTD_SAMPLES` |
@@ -35,7 +35,7 @@ Every part of a `.FCStd` file, from the outside in. ✅ is read and checked on F
 
 ### Archive
 
-Code: `web/src/import/fcstd.ts` (`readFcstd`, `breps`)
+Code: `web/packages/fcstd/src/read.ts` (`readFcstd`, `breps`)
 
 - [x] ✅ **ZIP archive with `Document.xml` as its root member** — all — Rodeo: reads — a ZIP with no `Document.xml`, or a file that is not a ZIP, is refused
 - [x] ✅ **`SchemaVersion` and `ProgramVersion`** — schema 4 read; 2 and 3 accepted, 5 refused — Rodeo: reads the schema (the warning names it); the program version is not kept
@@ -44,7 +44,7 @@ Code: `web/src/import/fcstd.ts` (`readFcstd`, `breps`)
 
 ### Objects (Document.xml)
 
-Code: `web/src/import/fcstd.ts` (`objectsOf`, `nodeFor`, `parentOf`, `bodyOf`)
+Code: `web/packages/fcstd/src/read.ts` (`objectsOf`, `nodeFor`, `parentOf`, `bodyOf`)
 
 - [x] ✅ **Object graph: type, name, label, `Group` links, `Visibility` in `GuiDocument.xml`** — all — Rodeo: reads; only objects FreeCAD shows are drawn; each one's `Label` names its part or group; containers (App::Part, DocumentObjectGroup, PartDesign::Body, Arch BuildingPart and Floor) become nested groups
 - [x] ✅ **PartDesign bodies** — 0.19 to 1.1 — Rodeo: a feature is left out where its body has a shape of its own (the body's tip is that shape); a body with an empty shape shows its visible features
@@ -58,7 +58,7 @@ Code: `web/src/import/fcstd.ts` (`objectsOf`, `nodeFor`, `parentOf`, `bodyOf`)
 
 ### Shapes (BRep members)
 
-Code: `web/src/import/fcstd.ts` (`breps`, `partsOf`, `diffuseOf`, `rgbOf`), `web/packages/brep/src/occt.ts`
+Code: `web/packages/fcstd/src/read.ts` (`breps`, `partsOf`, `diffuseOf`, `rgbOf`), `web/packages/brep/src/occt.ts`
 
 - [x] ✅ **Shape payloads (OCCT BRep text, archive members named by each object's `Shape`)** — all — Rodeo: reads through OpenCascade's `ReadBrepFile` (millimetres, deflection 0.001, angle 0.25); the mesh's `brep_faces` give each face's triangles. A binary BRep is refused by name
 - [x] ✅ **BRep placement** — all — Rodeo: each BREP member carries its object's placement in its own location (checked on the Billet box of EngineBlock and on the Robot legs); the document's `Placement` is not applied again

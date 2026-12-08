@@ -14,11 +14,11 @@ import { join } from "node:path";
 import { zipFiles } from "@rodeo.build/codecs";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
-import { readFcstd } from "./fcstd.ts";
-import { type CadConvert, readNative } from "./native.ts";
+import { readFcstd } from "@rodeo.build/fcstd";
+import { type CadConvert, readNative } from "@rodeo.build/mcad/read";
 import type { OcctLoader } from "@rodeo.build/brep";
 import { occtLib } from "../app/occtLib.ts";
-import { readBrep } from "./step.ts";
+import { readBrep } from "@rodeo.build/step/read";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

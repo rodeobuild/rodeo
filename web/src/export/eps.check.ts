@@ -13,11 +13,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { fixtureDrawing } from "../convert/fixture.ts";
-import { layersPage, type DrawnPage } from "./pdf.ts";
-import { pageEps } from "./eps.ts";
-import { ascii85, psPicture } from "./epsPicture.ts";
+import { layersPage, type DrawnPage } from "@rodeo.build/pdf/write";
+import { pageEps } from "@rodeo.build/eps/write";
+import { ascii85, psPicture } from "@rodeo.build/eps/epsPicture";
 import { makePng, PNG_KINDS, pngSpec } from "../import/pngFixtures.ts";
-import { pagePreview, PREVIEW_SIDE } from "./epsPreview.ts";
+import { pagePreview, PREVIEW_SIDE } from "@rodeo.build/eps/epsPreview";
 
 let failures = 0;
 

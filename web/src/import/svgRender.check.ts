@@ -17,8 +17,8 @@ import { inflateSync } from "node:zlib";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { placeDxf } from "../convert/place.ts";
-import { exportSvg } from "../export/svg.ts";
-import { parseSvgReport } from "./svg.ts";
+import { exportSvg } from "@rodeo.build/svg/write";
+import { parseSvgReport } from "@rodeo.build/svg/read";
 
 const RSVG = ["/opt/homebrew/bin/rsvg-convert", "/usr/local/bin/rsvg-convert"].find((p) => existsSync(p)) ?? "rsvg-convert";
 /** Pixels per millimetre of the grid the inks are compared on. */

@@ -1,5 +1,5 @@
 // An Archicad project made into a Rodeo drawing: the file read by ranges and decoded
-// (import/archicad/read.ts), turned into a building model (import/archicad/building.ts) and written
+// (@rodeo.build/archicad/read), turned into a building model (@rodeo.build/archicad/building) and written
 // into a blank millimetre drawing (buildingWrite.ts), handed back as a .vwx file's bytes. Drafting
 // in views that aren't a story's plan goes on a layer per view after that: a hidden design layer
 // for each detail, worksheet, section and elevation, a sheet layer for each layout. No DOM,
@@ -8,13 +8,14 @@
 
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession } from "@rodeo.build/vwx";
-import { archicadBuilding, type ArchicadCamera, type ArchicadLineCounts, type ArchicadView, type PaletteOf } from "../import/archicad/building.ts";
-import type { DashedLine } from "../import/archicad/lineTypes.ts";
-import { drawOrderOf } from "../import/drawOrder.ts";
-import { imageFillColors, surfaceTextureImages } from "../import/archicad/imageColors.ts";
-import { readArchicad } from "../import/archicad/read.ts";
+import { archicadBuilding, type ArchicadCamera, type ArchicadLineCounts, type ArchicadView } from "@rodeo.build/archicad/building";
+import { paletteOf } from "@rodeo.build/archicad/model";
+import type { DashedLine } from "@rodeo.build/archicad/lineTypes";
+import { drawOrderOf } from "@rodeo.build/vwx/drawOrder";
+import { imageFillColors, surfaceTextureImages } from "./archicadPictures.ts";
+import { readArchicad } from "@rodeo.build/archicad/read";
 import { lineStyleMaker } from "@rodeo.build/vwx/dashes";
-import { isRof, type ReadRange } from "../import/pln.ts";
+import { isRof, type ReadRange } from "@rodeo.build/archicad/pln";
 import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 import type { RangeSource } from "./rangePort.ts";
 
@@ -137,7 +138,7 @@ function writeViews(
       const layer = s.createLayer(name, view.sheet ? "sheet" : "design", view.sheet ? 1 : scale);
       // the model stays in view; a detail or section is there to turn on
       if (!view.sheet) s.setLayerVisibility(layer, "hidden");
-      // the view's items in drawing order (import/archicad/building.ts sorts them): a run is consecutive items of one
+      // the view's items in drawing order (@rodeo.build/archicad/building sorts them): a run is consecutive items of one
       // category and one stacking level, written as one change, so nothing is written across a change of level; a
       // gradient item is written on its own, where it stands
       type Run = { category: number; level: number | null; items: ArchicadView["items"] } | { gradient: ArchicadView["items"][number] };
@@ -186,28 +187,3 @@ function writeViews(
   return made;
 }
 
-/** The drawing's palette colour nearest each colour asked for (0..255 channels). */
-function paletteOf(s: EditSession): PaletteOf {
-  const palette = s.doc
-    .colors()
-    .map((c) => {
-      const m = /^#([0-9a-f]{6})/i.exec(c.css);
-      return m ? { index: c.index, r: parseInt(m[1].slice(0, 2), 16), g: parseInt(m[1].slice(2, 4), 16), b: parseInt(m[1].slice(4, 6), 16) } : null;
-    })
-    .filter((c) => c !== null);
-  const seen = new Map<number, number>();
-  return (c) => {
-    const key = (c.r << 16) | (c.g << 8) | c.b;
-    let best = seen.get(key);
-    if (best === undefined) {
-      let d = Infinity;
-      best = 0;
-      for (const p of palette) {
-        const e = (p.r - c.r) ** 2 + (p.g - c.g) ** 2 + (p.b - c.b) ** 2;
-        if (e < d) [d, best] = [e, p.index];
-      }
-      seen.set(key, best);
-    }
-    return best;
-  };
-}

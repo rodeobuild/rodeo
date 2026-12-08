@@ -24,7 +24,7 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 | Autodesk Inventor | .iam .idw .ipn | OLE2/CFB, OLE2/CFB with RSeStorage | closed, partial | 3 |
 | KeyCreator (CADKEY) | .ckd | compound document | closed | 1 |
 | Onshape | .onshape | ZIP | partial | 1 |
-| SolidWorks | .easm .edrw .eprt .sldasm .slddrw | ZIP, same as .sldprt | closed, partial | 3 |
+| SolidWorks | .sldasm .slddrw | ZIP, same as .sldprt | closed, partial | 3 |
 | SpaceClaim (Ansys Discovery) | .scdoc .scdocx | ZIP | closed | 1 |
 
 ## Kernels and neutral formats

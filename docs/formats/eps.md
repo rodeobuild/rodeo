@@ -1,6 +1,6 @@
 # Encapsulated PostScript (.eps)
 
-Encapsulated PostScript: a PostScript program for one page, with Adobe's Document Structuring Conventions (DSC) comments in front so a layout program can place it and read its bounding box without running it. Rodeo writes EPS: File > Export > Export EPSF draws the chosen layers as one EPSF-3.0 page, with paths, fills, strokes, dashes, clips, text, pictures and opacity, and an EPSI screen preview in the header comments. Rodeo reads the header of an EPS file (its DSC comments, a DOS binary header and its preview) in `web/src/import/eps.ts`, but it does not run the PostScript, and Open still refuses a .eps file. The format is Adobe's: EPSF 3.0 (1992) on top of PostScript Language Level 2, both in Adobe's free specifications (Encapsulated PostScript File Format Specification, and the PostScript Language Reference, third edition).
+Encapsulated PostScript: a PostScript program for one page, with Adobe's Document Structuring Conventions (DSC) comments in front so a layout program can place it and read its bounding box without running it. Rodeo writes EPS: File > Export > Export EPSF draws the chosen layers as one EPSF-3.0 page, with paths, fills, strokes, dashes, clips, text, pictures and opacity, and an EPSI screen preview in the header comments. Rodeo reads the header of an EPS file (its DSC comments, a DOS binary header and its preview) in `web/packages/eps/src/read.ts`, but it does not run the PostScript, and Open still refuses a .eps file. The format is Adobe's: EPSF 3.0 (1992) on top of PostScript Language Level 2, both in Adobe's free specifications (Encapsulated PostScript File Format Specification, and the PostScript Language Reference, third edition).
 
 | | |
 |---|---|
@@ -8,7 +8,7 @@ Encapsulated PostScript: a PostScript program for one page, with Adobe's Documen
 | Extensions | `.eps` (Open refuses it; export and the header reader only) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#encapsulated-postscript-eps) has the EPSF 3.0 row |
 | Byte notes | none in FORMAT.md. The spec is Adobe's EPSF specification (version 3.0) and the PostScript Language Reference, both free to read |
-| Rodeo code | write: `web/src/export/eps.ts` (`pageEps`, the DSC header, the operator translation, the prolog, `colour`, `pictureOps`); `web/src/export/epsPicture.ts` (`psPicture`: PNG and JPEG to PostScript image data, `ascii85`); `web/src/export/epsPreview.ts` (`pagePreview`: the page rasterised for the preview, `epsiPreview`); `web/src/convert/write.ts` (the eps case); `web/src/export/pdf.ts` (`layersPage`, the content the PDF writer draws and this translates); `web/src/export/pageOps.ts` (reads those operators back). read: `web/src/import/eps.ts` (`readEps`, `epsiGrey`) |
+| Rodeo code | the package `@rodeo.build/eps` ([web/packages/eps](../../web/packages/eps)), whose `src/info.ts` holds the version row and how files are told apart (`detect`). write: `web/packages/eps/src/write.ts` (`pageEps`, the DSC header, the operator translation, the prolog, `colour`, `pictureOps`); `web/packages/eps/src/epsPicture.ts` (`psPicture`: PNG and JPEG to PostScript image data, `ascii85`); `web/packages/eps/src/epsPreview.ts` (`pagePreview`: the page rasterised for the preview, `epsiPreview`); `web/src/convert/write.ts` (the eps case); `web/packages/pdf/src/write.ts` (`layersPage`, the content the PDF writer draws and this translates); `web/packages/pdf/src/pageOps.ts` (reads those operators back). read: `web/packages/eps/src/read.ts` (`readEps`, `epsiGrey`) |
 | Checks | `web/src/export/eps.check.ts` (the writer: DSC order, operators against the list, picture data decoded back, PNG and JPEG cases, preview, opacity); `web/src/import/eps.check.ts` (the header reader on Rodeo's file and a DOS-header file built in code; `EPS_SAMPLES=<folder>` walks public files); `web/src/export/parts.check.ts` (the EPS pieces join) |
 | References | Adobe EPSF 3.0 specification and the PostScript Language Reference, third edition (both free). The references are the specs |
 | Test files | `version-samples/eps/` (15 public files: EPSF 1.2, 2.0 and 3.0, a PostScript 2.0 file with no EPSF marker, Photoshop and Illustrator files with DOS headers; see SOURCES.tsv). Rodeo's own export of the fixture drawing and of three public drawings, rendered with Ghostscript |
@@ -33,7 +33,7 @@ Every part of the file Rodeo writes or reads. The parts are the DSC comments, th
 
 ### DSC header comments
 
-Code: `web/src/export/eps.ts` (`pageEps`, the header lines); `web/src/import/eps.ts` (`readEps`, the comment loop)
+Code: `web/packages/eps/src/write.ts` (`pageEps`, the header lines); `web/packages/eps/src/read.ts` (`readEps`, the comment loop)
 
 - [x] ✅ **Version line** (`%!PS-Adobe-3.0 EPSF-3.0`) — EPSF 3.0 — Rodeo: writes, reads — line 1 of every file; read back by the reader and by Pillow 13 (its EPS reader takes the file)
 - [x] ✅ **`%%BoundingBox`** — EPSF 3.0 — Rodeo: writes, reads — the page's size in whole points from 0 0; Ghostscript's `-dEPSCrop` PNG is the same size as the box (fixture 15648 × 8235 box, 15647 × 8235 PNG; Ladybug 1190 × 830 box, 1189 × 829 PNG; kiosk 72 × 69 box, 71 × 69 PNG: the render is cut to the high-resolution box, rounded down)
@@ -53,7 +53,7 @@ Code: `web/src/export/eps.ts` (`pageEps`, the header lines); `web/src/import/eps
 
 ### Page setup
 
-Code: `web/src/export/eps.ts` (`pageEps`, the `save`/`restore` pair at the page's ends, the translate for the box)
+Code: `web/packages/eps/src/write.ts` (`pageEps`, the `save`/`restore` pair at the page's ends, the translate for the box)
 
 - [x] ✅ **Page content frame** (`save` … `restore`) — PostScript Level 2 — Rodeo: writes — one save around the page, restored before `end` and `showpage`; the check file's renders are the page's size
 - [ ] 🟡 **`showpage` then `%%Trailer` and `%%EOF`** — DSC 3.0 — Rodeo: writes — `showpage` comes before `%%Trailer`, which is the page then the trailer. The earlier ledger note said the DSC order wants `%%Trailer` first; reading the structure again, the trailer follows the last page, so the order is kept. The DSC text itself was not fetched (the copy found was not reachable), so this stays 🟡 until a DSC checker confirms it
@@ -61,7 +61,7 @@ Code: `web/src/export/eps.ts` (`pageEps`, the `save`/`restore` pair at the page'
 
 ### Graphics state
 
-Code: `web/src/export/eps.ts` (the operator switch on the PDF operators, `stack`, `State`, `colour`)
+Code: `web/packages/eps/src/write.ts` (the operator switch on the PDF operators, `stack`, `State`, `colour`)
 
 - [x] ✅ **`gsave` and `grestore`** (PDF `q` and `Q`) — PostScript Level 2 — Rodeo: writes — the state stack, with a restore past the stack ignored; render checks show each object's colour and width left as they were
 - [ ] 🟡 **Line width** (`setlinewidth`) — PostScript Level 2 — Rodeo: writes — from `w`; the rendered outlines of the fixture drawing and the Ladybug drawing show the widths the PDF writer gave
@@ -74,7 +74,7 @@ Code: `web/src/export/eps.ts` (the operator switch on the PDF operators, `stack`
 
 ### Paths
 
-Code: `web/src/export/eps.ts` (the PDF path operators `m`, `l`, `c`, `h`, `re`, and the paint helper `paint`)
+Code: `web/packages/eps/src/write.ts` (the PDF path operators `m`, `l`, `c`, `h`, `re`, and the paint helper `paint`)
 
 - [x] ✅ **`moveto`, `lineto`, `curveto`, `closepath`** — PostScript Level 2 — Rodeo: writes — PDF `m`, `l`, `c`, `h`; a PDF `re` uses the `re` procedure in the prolog; the render checks show the fixture's boxes and circle
 - [x] ✅ **`stroke`, `fill`, `eofill`** — PostScript Level 2 — Rodeo: writes — PDF `S`, `f`, `f*`; `B` and `B*` are written as a fill then a stroke in a save; rendered on the fixture, the Ladybug drawing and the kiosk drawing
@@ -84,7 +84,7 @@ Code: `web/src/export/eps.ts` (the PDF path operators `m`, `l`, `c`, `h`, `re`, 
 
 ### Text
 
-Code: `web/src/export/eps.ts` (the text operators in the switch, `latin1`, `FONTS`, the text render modes)
+Code: `web/packages/eps/src/write.ts` (the text operators in the switch, `latin1`, `FONTS`, the text render modes)
 
 - [x] ✅ **Helvetica family** (`findfont`, `makefont`, `setfont`, the `latin1` re-encode) — PostScript Level 2 — Rodeo: writes — F1 to F4 as Helvetica, Helvetica-Bold, Helvetica-Oblique and Helvetica-BoldOblique; the word "Rodeo" in the fixture renders in Helvetica
 - [ ] 🟡 **Text strings** (`show`) — PostScript Level 2 — Rodeo: writes — the PDF writer's strings, with the text's horizontal scale in the font matrix (`makefont`): Latin-1 and cp1252's extras (euro, dashes, curly quotes) through a Latin-1 copy of each Helvetica face (`RodeoLatin`); Latin Extended, Greek and Cyrillic through a copy of Helvetica with the glyph names the PDF's extra fonts use; arrows and maths signs through a copy of Symbol. CJK text (and the CJK-only symbols, ※ ① ㎡) is left out and counted in the export's notes, since CID fonts aren't written here. Cyrillic glyphs are named in the glyph list's afii series (afii10033 for П), as Adobe's Cyrillic fonts and Ghostscript's Helvetica name them (they have no uni0410 names). Checked in Ghostscript (wasm, 2026-12-07): Latin-1, cp1252, Latvian, Polish, Czech, Greek, Cyrillic, arrows and maths signs draw; real printers not tried
@@ -94,7 +94,7 @@ Code: `web/src/export/eps.ts` (the text operators in the switch, `latin1`, `FONT
 
 ### Pictures
 
-Code: `web/src/export/eps.ts` (`pictureOps`, the `Do` case); `web/src/export/epsPicture.ts` (`psPicture`, `ascii85`)
+Code: `web/packages/eps/src/write.ts` (`pictureOps`, the `Do` case); `web/packages/eps/src/epsPicture.ts` (`psPicture`, `ascii85`)
 
 - [x] ✅ **Image operators, grey and RGB** (`image`, `colorimage`, with `currentfile /ASCII85Decode filter` as the data) — PostScript Level 2 — Rodeo: writes — a PNG (grey, RGB, palette, grey or RGB with alpha, plain or interlaced) is decoded to 8-bit samples and written as ASCII85, an interlaced one's seven passes put back in place by the row routines the PNG readers share (`web/packages/codecs/src/pngInterlace.ts`); the unit square maps the picture with its row 0 at the top. Proved: the check decodes the data back to the samples (RGB 2 × 2, grey 2 × 2, palette 4 × 1, 16-bit RGB 2 × 1 keeping the high byte; 2026-12-08: an interlaced PNG of every colour type and bit depth at 1 × 1, 3 × 2 and 9 × 7 gives the same samples as its plain twin), and Ghostscript renders the RGB and grey pictures in the right place and colours. A picture drawn twice is written once in the file's data and drawn twice (checked)
 - [x] ✅ **JPEG pictures** (`/DCTDecode` filter in the file, grey or RGB) — PostScript Level 2 — Rodeo: writes — the JPEG's own bytes are ASCII85-encoded and read through `/ASCII85Decode filter /DCTDecode filter`; the check decodes them back to the file's bytes, and Ghostscript renders a 4 × 2 JPEG with its colours. Baseline and progressive only; a CMYK JPEG is left out (its Adobe inverted colours need a decode array the writer doesn't set)
@@ -102,9 +102,9 @@ Code: `web/src/export/eps.ts` (`pictureOps`, the `Do` case); `web/src/export/eps
 - [ ] 🟡 **Image data encodings** (`ASCII85Decode`, `DCTDecode`) — PostScript Level 2 — Rodeo: writes — ASCII85 for all picture data, DCT for JPEGs. `FlateDecode` is Level 3, so PNG pixels are decoded rather than passed through. The ASCII85 text is about a quarter bigger than the samples
 - [ ] ⬜ **Image masks and soft masks** (`imagemask`, `/SMask`) — PostScript — Rodeo: — — a PNG's alpha is mixed onto white in the picture, not kept as a mask; a 1-bit mask (`imagemask`) is not written
 
-### Preview and header reading (import/eps.ts)
+### Preview and header reading (packages/eps/src/read.ts)
 
-Code: `web/src/import/eps.ts` (`readEps`, `epsiGrey`, `tiffSize`)
+Code: `web/packages/eps/src/read.ts` (`readEps`, `epsiGrey`, `tiffSize`)
 
 - [ ] 🟡 **Header reader** — EPSF 1.2 to 3.0 — Rodeo: reads (header only, no PostScript run) — the version line, bounding boxes (including `(atend)`), title, creator, creation date, pages, language level, needed fonts, the DOS sections, the TIFF's size and the EPSI size. A file that is not EPS is refused with an Error; a damaged DOS section is found again by its `%!` line, with a warning. Not wired into Open: a diff for the app's Open path, with the box as the placed size
 - [ ] 🟠 **Placing an EPS as a picture** — EPSF — Rodeo: — — needs the preview (the TIFF or the EPSI samples are read); not done: it is the app's job, not the reader's

@@ -10,7 +10,8 @@ export const gltfSpec: FormatSpec = {
   long: "glTF binary",
   extensions: ["glb", "gltf"],
   mime: "model/gltf-binary",
-  versions: [versionRow("1.0", "glTF 1.0", 2015, '"version": "1.0"', "no", "no", "retired"), versionRow("2.0", "glTF 2.0", 2017, '"version": "2.0"', "yes", "no")],
+  versions: [versionRow("1.0", "glTF 1.0", 2015, '"version": "1.0"', "no", "no", "retired"), versionRow("2.0", "glTF 2.0", 2017, '"version": "2.0"', "yes", "part")],
+  writes: "2.0",
   // a .glb's magic, or a .gltf whose asset says 2.x (a 3D Tiles tileset's asset says 1.0 or 1.1)
   detect: (bytes) => head(bytes, 4) === "glTF" || /"asset"\s*:\s*\{[^{}]*"version"\s*:\s*"2\.\d+"/.test(head(bytes, 4096)),
 };

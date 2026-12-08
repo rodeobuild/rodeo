@@ -1,6 +1,6 @@
 # @rodeo.build/gltf
 
-Reads glTF 2.0, as .glb or .gltf (its buffers and images inside it, as data URIs, or given beside it): the scene's meshes placed by their nodes into a tree of parts and symbols, with their materials, textures, vertex colours, lines and points, lights and cameras, meshopt-compressed buffers (EXT_meshopt_compression) and quantised attributes. A node's and a material's extras come in as properties.
+Reads and writes glTF 2.0, as .glb or .gltf (its buffers and images inside it, as data URIs, or given beside it): the scene's meshes placed by their nodes into a tree of parts and symbols, with their materials, textures, vertex colours, lines and points, lights and cameras, meshopt-compressed buffers (EXT_meshopt_compression) and quantised attributes. A node's and a material's extras come in as properties.
 
 One of [Rodeo](https://rodeo.build)'s format packages. Every one reads into the same model, `MeshModel` from [@rodeo.build/format](../format): parts (named lists of flat faces in the file's own units and axes, each with its colour, opacity, texture and the tag it is on), the textures they show, and what was left out. A program takes any of them the same way. Plain ECMAScript with no DOM and no Node APIs, so it runs in a browser, a worker, Node, Deno or Bun.
 
@@ -25,10 +25,10 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 | Version | The file says | Reads | Writes | Notes |
 |---|---|---|---|---|
 | glTF 1.0 | `"version": "1.0"` | — | — | retired |
-| glTF 2.0 | `"version": "2.0"` | yes | — |  |
+| glTF 2.0 | `"version": "2.0"` | yes | partly |  |
 <!-- versions:end -->
 
-This package reads; Rodeo writes the format from its own drawing, and that writer is not in the package yet.
+The writer takes the drawing (a `VwxDocument` from [@rodeo.build/vwx](../vwx)) and writes the layers asked for as a binary glTF (.glb): a node per layer, a mesh per object with its face normals, a material per colour and opacity (the colour as linear light, blended when see-through), in metres and y up. Textures and edges are not written. `gltf.write(doc)` writes every layer; `exportGlb(doc, layerIds)` the ones named. It has no dependencies, and writes the same file three.js's GLTFExporter wrote for the same scene, which Rodeo used before (`src/glbThree.check.ts` compares them byte for byte).
 
 What is known of the format part by part, and what is still unknown: [docs/formats/glb.md](https://github.com/rodeobuild/rodeo/blob/main/docs/formats/glb.md).
 

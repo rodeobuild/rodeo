@@ -22,7 +22,7 @@
 // in their layer's group, pen coloured as in Rhino. A STEP or IGES file's assembly comes in as groups,
 // each named after its node, with a mesh for each colour its shape's faces have. The reading is in
 // import/; the readers of the newer formats (and Rhino's and OpenCascade's WebAssembly) load only when
-// such a file is imported. A CAD part's file is converted to STEP first (import/native.ts), then read as a
+// such a file is imported. A CAD part's file is converted to STEP first (@rodeo.build/mcad), then read as a
 // STEP file is. New meshes copy their settings from one in the drawing, as Convert to Mesh
 // does, or from the built-in one in a drawing that has none.
 
@@ -30,21 +30,22 @@ import { lineStyles } from "./lineStyles.ts";
 import { placeMeshLights } from "./meshLights.ts";
 import { shapeAttrs } from "../import/shapeAttrs.ts";
 import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "@rodeo.build/vwx";
-import { ifcReader, parseAnyIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
-import { IFC_WHOLE_SET, ifcIdentityProperties, ifcWholeProperties } from "../import/ifcIdentity.ts";
+import { parseAnyIfc, type IfcExtras } from "@rodeo.build/ifc/read";
+import { ifcReader, releaseIfc } from "./ifcLoader.ts";
+import { IFC_WHOLE_SET, ifcIdentityProperties, ifcWholeProperties } from "@rodeo.build/ifc/ifcIdentity";
 import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
 import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTexture, type MeshView } from "@rodeo.build/format";
-import { parse3ds, parse3dsZip } from "../import/threeds.ts";
+import { parse3ds, parse3dsZip } from "@rodeo.build/3ds";
 import { parseGltf } from "@rodeo.build/gltf";
 import { parseObj, parseObjZip } from "@rodeo.build/obj";
 import { parseStl } from "@rodeo.build/stl";
 import { occtLib, releaseOcct } from "./occtLib.ts";
-import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
-import type { Read3dmStep } from "../import/rhino.ts";
-import { parseUsd, type UsdFile } from "../import/usd.ts";
+import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
+import type { Read3dmStep } from "@rodeo.build/rhino/read";
+import { parseUsd, type UsdFile } from "@rodeo.build/usd";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { appContext, fileIn } from "./ext.ts";
 import { h, nextPaint } from "./dom.ts";
@@ -59,6 +60,7 @@ import { mmPerPt } from "./textMenu.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { formatLength, parseLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
+import { lazWasm } from "./lazLoader.ts";
 
 /** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
 const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
@@ -539,24 +541,24 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await import("@rodeo.build/amf")).parseAmf(bytes);
     // a survey's or a city's model, in its map's coordinates, moved near the origin (the toast says from where)
     case "landxml":
-      return nearOrigin((await import("../import/landxml.ts")).parseLandXml(new TextDecoder().decode(bytes)));
+      return nearOrigin((await import("@rodeo.build/landxml")).parseLandXml(new TextDecoder().decode(bytes)));
     case "citygml":
       return nearOrigin((await import("@rodeo.build/citygml")).parseCityGml(new TextDecoder().decode(bytes)));
     case "cityjson":
       return nearOrigin((await import("@rodeo.build/cityjson")).parseCityJson(new TextDecoder().decode(bytes)));
     // an energy model's surfaces and openings; Revit writes it in UTF-16
     case "gbxml": {
-      const { decodeGbXml, parseGbXml } = await import("../import/gbxml.ts");
+      const { decodeGbXml, parseGbXml } = await import("@rodeo.build/gbxml");
       return nearOrigin(parseGbXml(decodeGbXml(bytes)));
     }
     // a scan's points, as 3D loci (at most 100,000, evenly through the file), a class per LAS classification
     case "las": {
-      // a .laz (and a COPC file) is decoded first, with laz-perf (import/laz.ts)
-      const [{ readLasFile }, { cloudToMeshFile }] = await Promise.all([import("../import/las.ts"), import("@rodeo.build/vwx/pointcloud")]);
-      return nearOrigin(cloudToMeshFile(await readLasFile(bytes)));
+      // a .laz (and a COPC file) is decoded first, with laz-perf (@rodeo.build/las), whose WebAssembly the editor locates
+      const [{ readLasFile }, { cloudToMeshFile }] = await Promise.all([import("@rodeo.build/las"), import("@rodeo.build/vwx/pointcloud")]);
+      return nearOrigin(cloudToMeshFile(await readLasFile(bytes, lazWasm())));
     }
     case "e57": {
-      const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([import("../import/e57.ts"), import("@rodeo.build/vwx/pointcloud")]);
+      const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([import("@rodeo.build/e57"), import("@rodeo.build/vwx/pointcloud")]);
       return nearOrigin(cloudToMeshFile(parseE57(bytes)));
     }
     case "obj": {
@@ -593,14 +595,14 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "usd":
       return parseUsd(bytes);
     case "3dm": {
-      const [{ read3dm }, rhino] = await Promise.all([import("../import/rhino.ts"), rhinoLib()]);
+      const [{ read3dm }, rhino] = await Promise.all([import("@rodeo.build/rhino/read"), rhinoLib()]);
       let meshing = false;
       try {
         return await stepThrough(read3dm(bytes, rhino, name), c?.card ? rhinoWatch(c, c.card, bytes.length) : undefined, async (step) => {
           // OpenCascade only for a file with breps saved without their render meshes (a Rhino 9 file's)
           if (step.meshing?.done !== 0) return undefined;
           meshing = true;
-          const [{ bodyMesher }, { RHINO_MESHING }, occt] = await Promise.all([import("../import/brepStep.ts"), import("../import/rhinoBrep.ts"), occtLib()]);
+          const [{ bodyMesher }, { RHINO_MESHING }, occt] = await Promise.all([import("@rodeo.build/brep"), import("@rodeo.build/rhino/rhinoBrep"), occtLib()]);
           return bodyMesher(occt, RHINO_MESHING);
         });
       } finally {
@@ -609,9 +611,9 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       }
     }
     case "fbx":
-      return (await import("../import/fbx.ts")).parseFbx(bytes);
+      return (await import("@rodeo.build/fbx/read")).parseFbx(bytes);
     case "dae": {
-      const { decodeCollada, parseCollada, parseKmz, parseZae } = await import("../import/collada.ts");
+      const { decodeCollada, parseCollada, parseKmz, parseZae } = await import("@rodeo.build/collada");
       // a .zae is a Collada package (its manifest names the .dae); a file's own encoding (UTF-16 too) is kept
       if (/\.zae$/i.test(name)) return parseZae(bytes);
       if (/\.kmz$/i.test(name)) return parseKmz(bytes);
@@ -621,7 +623,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return parseCollada(decodeCollada(bytes), (path) => files.get((path.split(/[\\/]/).pop() ?? path).toLowerCase()));
     }
     case "blend":
-      return (await import("../import/blend.ts")).parseBlend(bytes);
+      return (await import("@rodeo.build/blend")).parseBlend(bytes);
     case "ply": {
       // the picture its texture coordinates map, picked or dropped beside it
       const files = new Map<string, Uint8Array>();
@@ -631,19 +633,19 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "3mf":
       return (await import("@rodeo.build/3mf")).parse3mf(bytes);
     case "nwd":
-      return (await import("../import/navisworks.ts")).navisworksModel(bytes, name);
+      return (await import("@rodeo.build/navisworks")).navisworksModel(bytes, name);
     case "maya":
-      return (await import("../import/maya.ts")).parseMaya(bytes, name);
+      return (await import("@rodeo.build/maya")).parseMaya(bytes, name);
     case "jt":
-      return (await import("../import/jt.ts")).parseJt(bytes);
+      return (await import("@rodeo.build/jt")).parseJt(bytes);
     case "max":
-      return (await import("../import/max.ts")).readMax(bytes, name);
+      return (await import("@rodeo.build/max")).readMax(bytes, name);
     case "tekla":
-      return (await import("../import/tekla.ts")).readTekla(bytes, name);
+      return (await import("@rodeo.build/tekla")).readTekla(bytes, name);
     case "sh3d":
-      return (await import("../import/sh3d.ts")).readSh3d(bytes, name);
+      return (await import("@rodeo.build/sh3d")).readSh3d(bytes, name);
     case "c4d":
-      return (await import("../import/c4d.ts")).readC4d(bytes, name);
+      return (await import("@rodeo.build/c4d")).readC4d(bytes, name);
     case "abc":
       return (await import("@rodeo.build/alembic")).readAbc(bytes, name);
     case "off":
@@ -662,7 +664,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     case "3dtiles": {
       // a zip of a tileset's folder, or a tileset.json or a tile with the files it names picked or dropped beside it
-      const tiles = await import("../import/tiles3d.ts");
+      const tiles = await import("@rodeo.build/3dtiles");
       if (/\.zip$/i.test(name)) return tiles.readTiles3dZip(bytes, name);
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(b3dm|i3dm|pnts|cmpt|glb|gltf|bin|json|png|jpe?g|webp|ktx2)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
@@ -670,7 +672,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     // an Esri scene layer package: a projected layer far from 0 is moved to the origin, as a survey is
     case "i3s":
-      return nearOrigin((await import("../import/i3s.ts")).readI3s(bytes, name));
+      return nearOrigin((await import("@rodeo.build/i3s")).readI3s(bytes, name));
     case "lwo": {
       // the object's pictures, picked or dropped beside it, found by base name
       const files = new Map<string, Uint8Array>();
@@ -682,28 +684,28 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "rvm": {
       // the attribute file (.att) beside it, picked or dropped with it, found by its base name in any case
       const att = siblings.find((f) => /\.att$/i.test(f.name) && f.name.replace(/\.att$/i, "").toLowerCase() === base.toLowerCase());
-      return (await import("../import/rvm.ts")).readRvm(bytes, name, att ? new Uint8Array(await att.arrayBuffer()) : undefined);
+      return (await import("@rodeo.build/rvm")).readRvm(bytes, name, att ? new Uint8Array(await att.arrayBuffer()) : undefined);
     }
     case "u3d": {
       // a U3D file, or a PDF's 3D model (its U3D streams); PDFs opened or dropped stay 2D drawings
-      const u3d = await import("../import/u3d.ts");
+      const u3d = await import("@rodeo.build/u3d");
       const pdf = bytes.length > 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
       return pdf ? u3d.parsePdf3d(bytes, name) : u3d.parseU3d(bytes);
     }
     case "gdtf":
-      return (await import("../import/gdtf.ts")).parseGdtf(bytes).mesh;
+      return (await import("@rodeo.build/gdtf")).parseGdtf(bytes).mesh;
     case "ndw": {
       // the project folder's animation.cfg, picked or dropped with the drawing, names the body colours
       const cfg = siblings.find((f) => /^animation\.cfg$/i.test(f.name));
-      const colours = cfg ? (await import("../import/allplanColours.ts")).readColourTable(new Uint8Array(await cfg.arrayBuffer())) : undefined;
-      return (await import("../import/allplan.ts")).parseAllplan(bytes, colours);
+      const colours = cfg ? (await import("@rodeo.build/allplan/allplanColours")).readColourTable(new Uint8Array(await cfg.arrayBuffer())) : undefined;
+      return (await import("@rodeo.build/allplan/read")).parseAllplan(bytes, colours);
     }
     case "skp":
-      return (await import("../import/skp.ts")).parseSkp(bytes);
+      return (await import("@rodeo.build/skp")).parseSkp(bytes);
     case "step":
     case "iges":
     case "brep": {
-      const { readStep, readIges, readBrep } = await import("../import/step.ts");
+      const { readStep, readIges, readBrep } = await import("@rodeo.build/step/read");
       // each batch of a big STEP file is read by a fresh instance: the last one's memory stays while it lives
       const load = () => {
         releaseOcct();
@@ -719,7 +721,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     // an ACIS file on its own: each body meshed by OpenCascade, as the ACIS solids inside DWG files are
     case "sat": {
-      const { parseSat } = await import("../import/satFile.ts");
+      const { parseSat } = await import("@rodeo.build/acis/satFile");
       try {
         return await parseSat(bytes, () => occtLib());
       } finally {
@@ -727,7 +729,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       }
     }
     case "native": {
-      const [{ readNative }, { convertInWorker, meshXtInWorker }] = await Promise.all([import("../import/native.ts"), import("./nativeImport.ts")]);
+      const [{ readNative }, { convertInWorker, meshXtInWorker }] = await Promise.all([import("@rodeo.build/mcad/read"), import("./nativeImport.ts")]);
       const load = () => {
         releaseOcct();
         return occtLib();
@@ -1134,7 +1136,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   // a Rhino file opened as a drawing of its own is exported back over itself, its objects kept as Rhino has them
   // where the drawing doesn't change them; curves that couldn't come in never count as deleted
   if (format === "3dm" && alone && store.session) {
-    const [{ keepRhinoSource }, { rhinoPrints }] = await Promise.all([import("./rhinoSource.ts"), import("../export/rhinoTrip.ts")]);
+    const [{ keepRhinoSource }, { rhinoPrints }] = await Promise.all([import("./rhinoSource.ts"), import("@rodeo.build/rhino/rhinoTrip")]);
     keepRhinoSource(store.session, file, rhinoPrints(model, { shapesStay: loose.shapes > r.value.flat }));
   }
   // a file placed on the Earth (a SketchUp file's Add Location) gives the drawing opened from it its place and
@@ -1188,7 +1190,7 @@ function propertiesOf(p: MeshPart): PropertySets | undefined {
   const ifc = (p.extras as { ifc?: Partial<IfcExtras> } | undefined)?.ifc;
   if (!ifc) return undefined;
   // first its identity, the GlobalId, class, name, description, ObjectType, PredefinedType and Tag (ifcIdentity.ts), which the
-  // IFC writer takes back (export/ifc.ts), so a model written out again names its elements as the file did and a BCF
+  // IFC writer takes back (packages/ifc/src/write.ts), so a model written out again names its elements as the file did and a BCF
   // issue's components can be found; a file's own set named "IFC" wins
   const own = ifc.psets ?? {};
   const sets: PropertySets = ifc.globalId && !("IFC" in own) ? { IFC: ifcIdentityProperties(ifc) } : {};

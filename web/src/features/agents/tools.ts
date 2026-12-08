@@ -1,6 +1,6 @@
 // The agents' tools: everything the editor can do, as functions a model calls. Reads go to the
 // document (any VwxDocument method), edits to the session (any EditSession method, one undo step
-// each, or a batch as one), and the api_docs tool explains both from core/types.ts. The agents
+// each, or a batch as one), and the api_docs tool explains both from packages/vwx/src/types.ts. The agents
 // see the drawing through look.ts, run menu commands as the user would, export and import files,
 // run JavaScript against the whole API in the plug-in sandbox, and save plug-ins of their own.
 // The planner can also hand work to subagents (agent.ts runs them).
@@ -434,13 +434,13 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
     case "vwx":
       return { name: file, blob: await documentBlob(d.session) };
     case "pdf": {
-      const { exportPdf } = await import("../../export/pdf.ts");
-      const bytes = exportPdf(doc, layerIds.length ? { layerIds } : {});
+      const { exportPdf } = await import("@rodeo.build/pdf/write");
+      const bytes = exportPdf(doc, { ...(layerIds.length ? { layerIds } : {}), title: baseOf(doc.info.fileName) });
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" }) };
     }
     case "svg":
     case "png": {
-      const { exportSvg, exportSvgParts } = await import("../../export/svg.ts");
+      const { exportSvg, exportSvgParts } = await import("@rodeo.build/svg/write");
       const { partsBlob } = await import("@rodeo.build/codecs");
       if (format === "svg") return { name: file, blob: partsBlob(exportSvgParts(doc, exportLayers(d, layerIds, ["design", "sheet"])), "image/svg+xml") };
       const svg = exportSvg(doc, exportLayers(d, layerIds, ["design", "sheet"]));
@@ -451,40 +451,40 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: await svgToPng(svg, w, Math.max(1, Math.round(w * (Number.isFinite(aspect) && aspect > 0 ? aspect : 0.7)))) };
     }
     case "dxf": {
-      const { exportDxfParts } = await import("../../export/dxf.ts");
+      const { exportDxfParts } = await import("@rodeo.build/dxf/write");
       const { partsBlob } = await import("@rodeo.build/codecs");
       return { name: file, blob: partsBlob(exportDxfParts(doc, layerIds.length ? { layerIds } : {}), "application/dxf") };
     }
     case "ifc": {
-      const { exportIfcParts } = await import("../../export/ifc.ts");
+      const { exportIfcParts } = await import("@rodeo.build/ifc/write");
       const { partsBlob } = await import("@rodeo.build/codecs");
       return { name: file, blob: partsBlob(exportIfcParts(doc, new Set(exportLayers(d, layerIds, ["design"])), file), "application/x-step") };
     }
     case "obj": {
       // as File > Export: a textured drawing is a zip of the .obj, its .mtl and the images; else the plain .obj
-      const { exportObjFile } = await import("../../export/model3d.ts");
+      const { exportObjFile } = await import("@rodeo.build/obj");
       const { partsBlob } = await import("@rodeo.build/codecs");
       const o = exportObjFile(doc, new Set(exportLayers(d, layerIds, ["design"])), name);
       return "zip" in o ? { name: o.name, blob: new Blob([o.zip as BlobPart], { type: "application/zip" }) } : { name: o.name, blob: partsBlob(o.parts, "text/plain") };
     }
     case "glb": {
-      const { exportGlb } = await import("../../export/model3d.ts");
-      return { name: file, blob: new Blob([await exportGlb(doc, new Set(exportLayers(d, layerIds, ["design"])))], { type: "model/gltf-binary" }) };
+      const { exportGlb } = await import("@rodeo.build/gltf");
+      return { name: file, blob: new Blob([exportGlb(doc, new Set(exportLayers(d, layerIds, ["design"])))], { type: "model/gltf-binary" }) };
     }
     case "3ds": {
-      const { export3ds } = await import("../../export/threeds.ts");
+      const { export3ds } = await import("@rodeo.build/3ds");
       return { name: file, blob: new Blob([export3ds(doc, new Set(exportLayers(d, layerIds, ["design"]))) as Uint8Array<ArrayBuffer>], { type: "application/x-3ds" }) };
     }
     case "stl": {
-      const { exportStlBinary, stlMeshes } = await import("../../export/stl.ts");
+      const { exportStlBinary, stlMeshes } = await import("@rodeo.build/stl");
       const meshes = stlMeshes(doc, new Set(exportLayers(d, layerIds, ["design"])));
       return { name: file, blob: new Blob([exportStlBinary(meshes) as Uint8Array<ArrayBuffer>], { type: "model/stl" }) };
     }
     case "3dm": {
       const [{ export3dm, rhinoTexturesOf }, { flatOf, modelOf }, { releaseRhino, rhinoLib }, { contourCurves }, { rhinoOver }] = await Promise.all([
-        import("../../export/rhino.ts"),
+        import("@rodeo.build/rhino/write"),
         import("@rodeo.build/vwx/scene3d"),
-        import("../../import/rhino3dm.ts"),
+        import("../../app/rhino3dm.ts"),
         import("../../app/siteModel.ts"),
         import("../../app/rhinoSource.ts"),
       ]);
@@ -501,12 +501,12 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       }
     }
     case "fbx": {
-      const [{ exportFbx }, { modelOf }] = await Promise.all([import("../../export/fbx.ts"), import("@rodeo.build/vwx/scene3d")]);
+      const [{ exportFbx }, { modelOf }] = await Promise.all([import("@rodeo.build/fbx/write"), import("@rodeo.build/vwx/scene3d")]);
       const bytes = exportFbx(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" }) };
     }
     case "dae": {
-      const [{ colladaModelOf, exportColladaParts }, { modelOf }, { partsBlob }] = await Promise.all([import("../../export/collada.ts"), import("@rodeo.build/vwx/scene3d"), import("@rodeo.build/codecs")]);
+      const [{ colladaModelOf, exportColladaParts }, { modelOf }, { partsBlob }] = await Promise.all([import("@rodeo.build/collada"), import("@rodeo.build/vwx/scene3d"), import("@rodeo.build/codecs")]);
       return { name: file, blob: partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true), doc)), "model/vnd.collada+xml") };
     }
     case "ply": {
@@ -521,7 +521,7 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "model/3mf" }) };
     }
     case "skp": {
-      const [{ exportSkp }, { flatOf }] = await Promise.all([import("../../export/skp.ts"), import("@rodeo.build/vwx/scene3d")]);
+      const [{ exportSkp }, { flatOf }] = await Promise.all([import("@rodeo.build/skp"), import("@rodeo.build/vwx/scene3d")]);
       const layers = new Set(exportLayers(d, layerIds, ["design"]));
       const { bytes } = exportSkp(doc, layers, flatOf(doc, layers));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/vnd.sketchup.skp" }) };

@@ -1,7 +1,7 @@
 // Wall types: named build-ups of layers that straight walls are made of ("Brick Cavity Wall": brick,
 // insulated cavity, blockwork, plaster), each layer a material and a thickness that may stop short of
 // the wall's top or run below its foot. A wall of a type is one of Rodeo's plain walls with a solid
-// and a plan band for each layer (core/wallLayers.ts), so it joins, splits and takes doors and
+// and a plan band for each layer (packages/vwx/src/wallLayers.ts), so it joins, splits and takes doors and
 // windows as any wall does. The drawing keeps its types (as JSON with its other Rodeo data) and each
 // such wall keeps its type's name and layers in a "Rodeo Wall" record, which schedules can read.
 // Nothing here touches the window: the editor's side is wallTypesUi.ts.

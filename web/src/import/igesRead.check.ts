@@ -1,4 +1,4 @@
-// Checks Rodeo's own IGES reader (igesRead.ts) against the IGES writer (export/iges.ts), without OpenCascade in the
+// Checks Rodeo's own IGES reader (igesRead.ts) against the IGES writer (packages/step/src/igesWrite.ts), without OpenCascade in the
 // round trip. Run from web/:
 //   npx tsx src/import/igesRead.check.ts
 // Built in: a box and the two-object model written by exportIges (solid, and trimmed surfaces), read back: the
@@ -11,13 +11,13 @@
 import "../convert/node.ts";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { exportIges } from "../export/iges.ts";
+import { exportIges } from "@rodeo.build/step/igesWrite";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
-import { readIges } from "./step.ts";
+import { readIges } from "@rodeo.build/step/read";
 import type { MeshPart } from "@rodeo.build/format";
 import type { MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { occtLib } from "../app/occtLib.ts";
-import { curveSamples, fieldsOf, levelledOf, levelNamesOf, notesOf, polylinesOf, rawDiagonal, readIgesText, solidsOf, trimmedOf, unitCorrection, unitFlagMillimetres, unitMillimetresOf, type IgesFile } from "./igesRead.ts";
+import { curveSamples, fieldsOf, levelledOf, levelNamesOf, notesOf, polylinesOf, rawDiagonal, readIgesText, solidsOf, trimmedOf, unitCorrection, unitFlagMillimetres, unitMillimetresOf, type IgesFile } from "@rodeo.build/step/igesRead";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -54,7 +54,7 @@ const corners = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((i) => key([i & 1 ? 1000 : 
 
 // the solid: a grey box and a brown one, written as solids
 {
-  const r = exportIges(model([{ name: "Grey", color: "#808080", triangles: box(0, 0, 0, 1000, 1000, 1000) }, { name: "Brown", color: "#a0522d", triangles: box(3000, 0, 0, 4000, 1000, 1000) }]), false, "Solids.vwx", when);
+  const r = exportIges(model([{ name: "Grey", color: "#808080", triangles: box(0, 0, 0, 1000, 1000, 1000) }, { name: "Brown", color: "#a0522d", triangles: box(3000, 0, 0, 4000, 1000, 1000) }]), false, "Solids", when);
   const f = readIgesText(r.text);
   const bodies = solidsOf(f);
   check(f.global.unitFlag === 2 && f.global.unitName === "MM" && f.global.version === 11, `IGES writer: Global says millimetres (flag ${f.global.unitFlag}, ${f.global.unitName}) and version 11`);
@@ -83,7 +83,7 @@ const corners = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((i) => key([i & 1 ? 1000 : 
 
 // the trimmed surfaces: each face a 144 with its outline; the patch's corners sit in the outline's extent
 {
-  const r = exportIges(model([{ name: "Plate", color: "#00ff00", triangles: box(0, 0, 0, 1000, 2000, 3000) }]), true, "Trimmed.vwx", when);
+  const r = exportIges(model([{ name: "Plate", color: "#00ff00", triangles: box(0, 0, 0, 1000, 2000, 3000) }]), true, "Trimmed", when);
   const f = readIgesText(r.text);
   const faces = trimmedOf(f);
   check(faces.length === r.surfaces && r.surfaces === 6, `IGES trimmed surfaces: ${faces.length} read, ${r.surfaces} written (a box is six)`);
@@ -125,7 +125,7 @@ const corners = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((i) => key([i & 1 ? 1000 : 
       { id: "B", name: "Roof", elevation: 3000, objects: [{ id: "r", name: "Roof slab", className: "None", pieces: [{ color: "#a0522d", opacity: 1, triangles: new Float32Array(box(0, 0, 3000, 4000, 1000, 4000)) }] }] },
     ],
   } as unknown as Model3D;
-  const text = exportIges(layered, false, "Levels.vwx", when).text;
+  const text = exportIges(layered, false, "Levels", when).text;
   const f = readIgesText(text);
   const levelled = levelledOf(f);
   check(levelled.length === 2 && levelled.map((l) => l.level).sort().join(",") === "1,2", `IGES levels: each layer a numbered level (${levelled.map((l) => `${l.name}=${l.level}`).join(", ")})`);

@@ -6,9 +6,9 @@
 // with the images of its `.mtl` libraries as textures; glTF parts are the meshes its scene's nodes
 // place, through their transforms; 3DS parts are its objects, split by material; STL parts are its
 // ASCII solids. An OBJ's and a glTF's lines and points make a tree; compressed geometry is left out and counted.
-// It reads what export/model3d.ts, export/threeds.ts and export/stl.ts write.
+// It reads what the OBJ, glTF and STL writers (@rodeo.build/obj, gltf, stl) and the 3DS writer (@rodeo.build/3ds) write.
 
-import { parse3ds, parse3dsZip } from "./threeds.ts";
+import { parse3ds, parse3dsZip } from "@rodeo.build/3ds";
 import { baseKey, decodeText as objText, det3, placementOf, treeFaces, treeLines, unfoldTree } from "@rodeo.build/format";
 // the tree and placement helpers moved to @rodeo.build/format; kept here for the code that imports them from mesh.ts
 export { det3, placementOf, treeFaces, treeLines, unfoldTree };

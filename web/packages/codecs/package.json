@@ -1,7 +1,7 @@
 {
   "name": "@rodeo.build/codecs",
   "version": "0.1.0",
-  "description": "The byte formats CAD and 3D files are built from, with no dependencies and no DOM: little-endian numbers, CRC-32, zlib/deflate, gzip, zip read and write, a small XML reader, TGA and texture pictures.",
+  "description": "The byte formats CAD and 3D files are built from, with no dependencies and no DOM: little-endian numbers, CRC-32, zlib/deflate, gzip, zip read and write, a small XML reader, TGA, PNG, JPEG, TIFF and BMP pictures, Windows bitmaps, OLE compound files and STEP strings.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,

@@ -1,6 +1,6 @@
 # GDTF (.gdtf)
 
-GDTF, the General Device Type Format, describes one lighting fixture type: its DMX modes and the channels and channel functions of each, its geometry (beams, axes, lasers, wiring), its physical data (emitters, filters, colour space, CRIs), its 3D models and wheel pictures, and its revisions. A `.gdtf` file is a zip archive with `description.xml` at its root and the media files that XML names beside it. It is published: MVR development's specification is DIN SPEC 15800:2022-02 (GDTF 1.2), whose text is `gdtf-spec.md` in mvrdevelopment/spec, with the XSD `gdtf.xsd` in mvrdevelopment/tools. Rodeo reads a `.gdtf` now, through `web/src/import/gdtf.ts` (`parseGdtf`): the description, the modes' footprints and breaks, the emitters, wheels and weight, and the fixture's 3D look as a mesh. Rodeo writes GDTF 1.2 through `web/src/export/gdtf.ts` (`gdtfFile`) for the instrument types of an MVR export: generic files, one mode, a primitive body, valid against `gdtf.xsd`. File › Import › Import GDTF… (and File › Open, a drop, and the converter) brings a fixture in as its 3D look, each model scaled to the size the description gives. Rodeo's MVR import opens the `.gdtf` files an MVR archive holds and takes each instrument's mode footprint, power, weight and first beam from them (see [mvr.md](mvr.md)).
+GDTF, the General Device Type Format, describes one lighting fixture type: its DMX modes and the channels and channel functions of each, its geometry (beams, axes, lasers, wiring), its physical data (emitters, filters, colour space, CRIs), its 3D models and wheel pictures, and its revisions. A `.gdtf` file is a zip archive with `description.xml` at its root and the media files that XML names beside it. It is published: MVR development's specification is DIN SPEC 15800:2022-02 (GDTF 1.2), whose text is `gdtf-spec.md` in mvrdevelopment/spec, with the XSD `gdtf.xsd` in mvrdevelopment/tools. Rodeo reads a `.gdtf` now, through `web/packages/gdtf/src/read.ts` (`parseGdtf`): the description, the modes' footprints and breaks, the emitters, wheels and weight, and the fixture's 3D look as a mesh. Rodeo writes GDTF 1.2 through `web/packages/gdtf/src/write.ts` (`gdtfFile`) for the instrument types of an MVR export: generic files, one mode, a primitive body, valid against `gdtf.xsd`. File › Import › Import GDTF… (and File › Open, a drop, and the converter) brings a fixture in as its 3D look, each model scaled to the size the description gives. Rodeo's MVR import opens the `.gdtf` files an MVR archive holds and takes each instrument's mode footprint, power, weight and first beam from them (see [mvr.md](mvr.md)).
 
 | | |
 |---|---|
@@ -8,8 +8,8 @@ GDTF, the General Device Type Format, describes one lighting fixture type: its D
 | Extensions | `.gdtf` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#gdtf-gdtf) has the import/export tick for every version. This page's Versions table says what the reader does with each DataVersion |
 | Byte notes | none in FORMAT.md; the layout is `gdtf-spec.md` and `gdtf.xsd` (mvrdevelopment/spec and mvrdevelopment/tools), read in full for the names and the revision history on 2026-12-06 |
-| Rodeo code | read: `web/src/import/gdtf.ts` (`parseGdtf`, `parseXml`, `unescapeXml`; the description, modes, geometry tree and mesh); MVR's use of the files: `web/src/features/theatre/patch/mvr.ts` (`gdtfsOf`, `gdtfOf`, `modeOf`, `mvrWarnings`, `typeKeyOf`). write: `web/src/export/gdtf.ts` (`gdtfXml`, `gdtfFile`, `plainName`, `gdtfFileName`, `gdtfDate`), called by `mvr.ts` (`gdtfTypesOf`, `mvrMembers`) |
-| Checks | `web/src/import/gdtf.check.ts`: builds a GDTF in code (description, glTF model, primitives, references, a loop, bad Position, refusals) and, with `GDTF_SAMPLES=<folder>`, walks public files, one row each. `web/src/export/gdtf.check.ts`: all 22 catalogue types written and read back (names, mode and footprint, power, weight, beam, field, flux, a body), a mover's tree, names that need escaping; with `GDTF_XSD=<gdtf.xsd> VALIDATE=<python with lxml>`, each description validated against the schema. pygdtf (venv, 2026-12-06) reads every file of an MVR export: names, mode and channel count, beam, power, flux and weight as written |
+| Rodeo code | the package `@rodeo.build/gdtf` ([web/packages/gdtf](../../web/packages/gdtf)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`). read: `web/packages/gdtf/src/read.ts` (`parseGdtf`, `parseXml`, `unescapeXml`; the description, modes, geometry tree and mesh); MVR's use of the files: `web/src/features/theatre/patch/mvr.ts` (`gdtfsOf`, `gdtfOf`, `modeOf`, `mvrWarnings`, `typeKeyOf`). write: `web/packages/gdtf/src/write.ts` (`gdtfXml`, `gdtfFile`, `plainName`, `gdtfFileName`, `gdtfDate`), called by `mvr.ts` (`gdtfTypesOf`, `mvrMembers`) |
+| Checks | `web/packages/gdtf/src/gdtf.check.ts`: builds a GDTF in code (description, glTF model, primitives, references, a loop, bad Position, refusals) and, with `GDTF_SAMPLES=<folder>`, walks public files, one row each. `web/src/export/gdtf.check.ts`: all 22 catalogue types written and read back (names, mode and footprint, power, weight, beam, field, flux, a body), a mover's tree, names that need escaping; with `GDTF_XSD=<gdtf.xsd> VALIDATE=<python with lxml>`, each description validated against the schema. pygdtf (venv, 2026-12-06) reads every file of an MVR export: names, mode and channel count, beam, power, flux and weight as written |
 | References | the open-source survey (`stage-interiors.json`, GDTF entry): [open-stage/python-gdtf](https://github.com/open-stage/python-gdtf) (pygdtf, MIT; its test folder gave the 1.2 and 1.0 files used here), [jackdpage/python-gdtf](https://github.com/jackdpage/python-gdtf) (MIT, stale since 2023), [cpdt/gdtf-rs](https://github.com/cpdt/gdtf-rs) (MIT per GitHub; a 1.1 file used), [bwees/SwiftGDTF](https://github.com/bwees/SwiftGDTF) (MIT), [ClayPakyOfficial/gdtf-importer](https://github.com/ClayPakyOfficial/gdtf-importer) (MIT, a manufacturer's importer, with real-file quirks), [matthewwachter/td-gdtf](https://github.com/matthewwachter/td-gdtf) (MIT, the 1.1 files used here), [emileduprez-ops/fixture-formats](https://github.com/emileduprez-ops/fixture-formats) (MIT), [mvrdevelopment/libMVRgdtf](https://github.com/mvrdevelopment/libMVRgdtf) (the reference reader; licence NOASSERTION; its unit-test files used here, facts only), [mvrdevelopment/tools](https://github.com/mvrdevelopment/tools) (`gdtf.xsd`, `gdtf.sch`, `mvr.xsd`), [mvrdevelopment/spec](https://github.com/mvrdevelopment/spec) (`gdtf-spec.md`; no licence file in the repo) |
 | Test files | `version-samples/gdtf/` by DataVersion: 0.87 (1), 0.88 (1), 1.0 (3), 1.1 (8), 1.2 (2); each row is in `version-samples/SOURCES.tsv`. Five more 1.0 files sit inside `version-samples/mvr/1.4/py_capture_demo_show.mvr`, and one 1.2 file inside `version-samples/mvr/1.5/py_basic_fixture.mvr`; none is copied out |
 | Last swept | 2026-12-06 against `4610a556` |
@@ -33,7 +33,7 @@ Every part of a GDTF file, from the outside in. Element and attribute names are 
 
 ### Container and root
 
-Code: `web/src/import/gdtf.ts` (`parseGdtf`, `descriptionOf`), `web/packages/codecs/src/unzip.ts` (`unzip`, shared)
+Code: `web/packages/gdtf/src/read.ts` (`parseGdtf`, `descriptionOf`), `web/packages/codecs/src/unzip.ts` (`unzip`, shared)
 
 - [ ] 🟡 **Zip container** — 0.87 to 1.2 — Rodeo: reads — `unzip` reads stored and deflated members; a member stored with bzip2 (method 12) is refused with an Error (lib_CrashWhileOpen.gdtf, 1.0). The description is `description.xml` at the root, or, failing that, any folder's `description.xml`. Untested: the nested case, ZIP64, encryption
 - [ ] 🟡 **Root element and DataVersion** — 0.87 to 1.2 — Rodeo: reads — `<GDTF>` is required (a document with another root is refused); `DataVersion` is read into `dataVersion` ("" with a warning when absent). The spec's meaning (the minimum compatible version, Major.Minor, `gdtf.xsd`'s `dataversion` pattern) is not checked; no mismatch of version against content was tested
@@ -42,7 +42,7 @@ Code: `web/src/import/gdtf.ts` (`parseGdtf`, `descriptionOf`), `web/packages/cod
 
 ### FixtureType
 
-Code: `web/src/import/gdtf.ts` (`parseGdtf`)
+Code: `web/packages/gdtf/src/read.ts` (`parseGdtf`)
 
 - [ ] 🟡 **FixtureType attributes** — 0.87 to 1.2 — Rodeo: reads — Name, ShortName, LongName, Manufacturer, Description, FixtureTypeID, RefFT and Thumbnail are read into the fixture. Not read: `CanHaveChildren` (1.1) and the thumbnail offsets
 - [ ] ⬜ **AttributeDefinitions** — 1.0 to 1.2 — Rodeo: — the ActivationGroups, FeatureGroups and Attributes tables (Attribute with Feature, PhysicalUnit, Pretty; 41 Attribute elements in lib_allWorking.gdtf). Not read; the DMX channel functions name their attribute as text only
@@ -62,7 +62,7 @@ Code: `web/src/import/gdtf.ts` (`parseGdtf`)
 
 ### Geometries
 
-Code: `web/src/import/gdtf.ts` (`geometryOf`, `buildMesh`, `matrixOf`)
+Code: `web/packages/gdtf/src/read.ts` (`geometryOf`, `buildMesh`, `matrixOf`)
 
 - [ ] 🟡 **Geometry tree** — 0.88 to 1.2 — Rodeo: reads — the Geometries children by kind (Geometry, Axis, Beam, FilterBeam, FilterColor, FilterGobo, FilterShaper, Inventory, Laser, WiringObject, Support, Structure, Magnet, Display, GeometryReference and the MediaServer kinds), each with Name, Model, its children nested. Other child elements (Break) are counted in `skipped`. Checks: the check's tree (a Geometry holding a Yoke that holds a Beam), BlenderDMX's Body, Yoke and Beam extents
 - [ ] 🟡 **Position (matrix)** — 0.88 to 1.2 — Rodeo: reads — four groups of four, row-major, the translation in the fourth column of the first three rows, metres, as `gdtf-spec.md` gives it (the spec's Matrix type); composed down the tree. A Position that isn't four rows of four is the identity with a warning. Evidence: BlenderDMX's Body, Yoke and Beam placed by their Position match the declared Length, Width and Height to the millimetre on the x, y and z axes after the y-up to z-up turn of its glTF models
@@ -74,7 +74,7 @@ Code: `web/src/import/gdtf.ts` (`geometryOf`, `buildMesh`, `matrixOf`)
 
 ### DMX modes
 
-Code: `web/src/import/gdtf.ts` (`modeOf`)
+Code: `web/packages/gdtf/src/read.ts` (`modeOf`)
 
 - [ ] 🟡 **DMXMode** — 0.88 to 1.2 — Rodeo: reads — Name and Geometry; `footprint` (the highest DMX offset on break 1), `addresses` (how many distinct offsets break 1 uses), `breaks` (the breaks used, in order) and the channels. Not read: Description. Evidence: ELATION Platinum 5R (footprint 10, 9 addresses: offset 9 is skipped), Monoprice mini spot (11), Robin 100 LEDBeam (6 modes, footprint 19), Robin MegaPointe (2 modes, footprint 39)
 - [ ] 🟡 **DMXChannel: Offset, DMXBreak, Geometry and InitialFunction** — 0.88 to 1.2 — Rodeo: reads — Offset as a list ("1,2" is two bytes; "None" or an empty Offset takes no address, lib_virtual_channel.gdtf), DMXBreak (default 1), Geometry and InitialFunction. Not read: Highlight, the Default (moved to ChannelFunction in 1.1), and the 0.87 attributes Coarse, Fine, Ultra and Uber
@@ -86,7 +86,7 @@ Code: `web/src/import/gdtf.ts` (`modeOf`)
 
 ### Rodeo's writer
 
-Code: `web/src/export/gdtf.ts` (`gdtfXml`, `modelsXml`, `geometriesXml`, `beamXml`, `channelXml`, `plainName`). What Rodeo writes for an instrument type (an MVR export's GDTF members, see [mvr.md](mvr.md)); every line is valid against `gdtf.xsd` (GDTF 1.2) for all 22 catalogue types.
+Code: `web/packages/gdtf/src/write.ts` (`gdtfXml`, `modelsXml`, `geometriesXml`, `beamXml`, `channelXml`, `plainName`). What Rodeo writes for an instrument type (an MVR export's GDTF members, see [mvr.md](mvr.md)); every line is valid against `gdtf.xsd` (GDTF 1.2) for all 22 catalogue types.
 
 - [x] ✅ **Container** — 1.2 — Rodeo: writes — a zip holding `description.xml` alone, deflated (`gdtfFile`); no thumbnail, models or wheels are written, since the body uses primitive models
 - [x] ✅ **Root and FixtureType** — 1.2 — Rodeo: writes — `DataVersion="1.2"`; Name and ShortName in GDTF's Name characters (`plainName`: "°" to "deg", en and em dashes to "-", other marks left out), ShortName the catalogue key so a Rodeo import finds its type again, LongName the label as it is, Manufacturer `Rodeo`, a Description that says the figures are typical, a FixtureTypeID hashed from the type's name, key, kind and figures, `CanHaveChildren="Yes"`, empty Thumbnail and RefFT

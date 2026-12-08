@@ -16,11 +16,11 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { crc32 } from "@rodeo.build/vwx/bytes";
-import { opacityPercent, openPdf, type PdfColor, type PdfPage, type PdfPicture } from "./pdf.ts";
-import { parseFontProgram } from "./pdfFont.ts";
-import { bytesOf, embeddedCMap, japan1Unicode, parseCMap, rawOf, setCMapSource } from "./pdfCMap.ts";
-import { iccCmykColor, iccColor as parseIcc } from "./pdfIcc.ts";
-import { pendingGradient } from "./pdfGradient.ts";
+import { opacityPercent, openPdf, type PdfColor, type PdfPage, type PdfPicture } from "@rodeo.build/pdf/read";
+import { parseFontProgram } from "@rodeo.build/pdf/pdfFont";
+import { bytesOf, embeddedCMap, japan1Unicode, parseCMap, rawOf, setCMapSource } from "@rodeo.build/pdf/pdfCMap";
+import { iccCmykColor, iccColor as parseIcc } from "@rodeo.build/pdf/pdfIcc";
+import { pendingGradient } from "@rodeo.build/pdf/pdfGradient";
 import { pageShapes } from "./pdfPage.ts";
 import { decodePicture } from "@rodeo.build/vwx/pictureRaster";
 

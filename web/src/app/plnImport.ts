@@ -4,7 +4,7 @@
 // project is and the file is never held whole (in the desktop app too: there the page answers the
 // worker's reads, rangePort.ts). The summary says what came in, what was approximated and what was left out.
 
-import type { ArchicadCamera } from "../import/archicad/building.ts";
+import type { ArchicadCamera } from "@rodeo.build/archicad/building";
 import type { ArchicadDrawing, ArchicadReply, ArchicadRequest } from "./archicadImport.ts";
 import type { SavedViews } from "./panels/views.ts";
 import { rangeSource } from "./rangePort.ts";

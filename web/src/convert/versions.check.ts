@@ -6,15 +6,15 @@
 
 import assert from "node:assert/strict";
 import { VWX_EXPORT_YEARS } from "@rodeo.build/vwx/yearExport";
-import { COLLADA_DEFAULT, COLLADA_VERSIONS } from "../export/collada.ts";
-import { DXF_DEFAULT, DXF_VERSIONS } from "../export/dxf.ts";
-import { FBX_DEFAULT, FBX_VERSIONS } from "../export/fbx.ts";
-import { IFC_DEFAULT, IFC_VERSIONS } from "../export/ifc.ts";
-import { PDF_DEFAULT, PDF_VERSIONS } from "../export/pdf.ts";
+import { COLLADA_DEFAULT, COLLADA_VERSIONS } from "@rodeo.build/collada";
+import { DXF_DEFAULT, DXF_VERSIONS } from "@rodeo.build/dxf/write";
+import { FBX_DEFAULT, FBX_VERSIONS } from "@rodeo.build/fbx/write";
+import { IFC_DEFAULT, IFC_VERSIONS } from "@rodeo.build/ifc/write";
+import { PDF_DEFAULT, PDF_VERSIONS } from "@rodeo.build/pdf/write";
 import { PLY_DEFAULT, PLY_VERSIONS } from "@rodeo.build/ply";
-import { RHINO_DEFAULT, RHINO_VERSIONS } from "../export/rhino.ts";
-import { SKP_DEFAULT, SKP_VERSIONS } from "../export/skp.ts";
-import { STEP_DEFAULT, STEP_VERSIONS } from "../export/step.ts";
+import { RHINO_DEFAULT, RHINO_VERSIONS } from "@rodeo.build/rhino/write";
+import { SKP_DEFAULT, SKP_VERSIONS } from "@rodeo.build/skp";
+import { STEP_DEFAULT, STEP_VERSIONS } from "@rodeo.build/step/write";
 import { FORMATS } from "./formats.ts";
 import { defaultWrite, LEDGER, versionsOf, writeVersion, writeVersions } from "./versions.ts";
 

@@ -31,7 +31,13 @@ g.location ??= { href: "http://localhost/", origin: "http://localhost", search: 
 
 const { createServer } = await import("vite");
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const server = await createServer({ configFile: false, root, logLevel: "silent", appType: "custom", server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
+// the format packages by their npm names, from their sources, as vite.config.ts maps them
+const packages = resolve(root, "packages");
+const alias = [
+  { find: /^@rodeo\.build\/([\w-]+)\/([\w/-]+)$/, replacement: `${packages}/$1/src/$2.ts` },
+  { find: /^@rodeo\.build\/([\w-]+)$/, replacement: `${packages}/$1/src/index.ts` },
+];
+const server = await createServer({ configFile: false, root, resolve: { alias }, logLevel: "silent", appType: "custom", server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
 const tools = (await server.ssrLoadModule("/src/features/agents/tools.ts")) as typeof ToolsModule;
 const core = (await server.ssrLoadModule("/packages/vwx/src/index.ts")) as typeof CoreModule;
 const blank = (await server.ssrLoadModule("/packages/vwx/src/blank.ts")) as typeof BlankModule;

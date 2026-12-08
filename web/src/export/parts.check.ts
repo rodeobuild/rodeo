@@ -3,18 +3,18 @@
 
 import assert from "node:assert/strict";
 import { fixtureDrawing } from "../convert/fixture.ts";
-import { exportDxf, exportDxfParts } from "./dxf.ts";
-import { pageEps } from "./eps.ts";
-import { layersPage } from "./pdf.ts";
-import { exportCollada, exportColladaParts } from "./collada.ts";
-import { exportIges } from "./iges.ts";
-import { exportIfc, exportIfcParts } from "./ifc.ts";
-import { exportObj, exportObjParts } from "./model3d.ts";
+import { exportDxf, exportDxfParts } from "@rodeo.build/dxf/write";
+import { pageEps } from "@rodeo.build/eps/write";
+import { layersPage } from "@rodeo.build/pdf/write";
+import { exportCollada, exportColladaParts } from "@rodeo.build/collada";
+import { exportIges } from "@rodeo.build/step/igesWrite";
+import { exportIfc, exportIfcParts } from "@rodeo.build/ifc/write";
+import { exportObj, exportObjParts } from "@rodeo.build/obj";
 import { encodeParts, joinParts, partsBlob } from "@rodeo.build/codecs";
-import { exportStep } from "./step.ts";
-import { exportStlAscii, exportStlAsciiParts, stlMeshes } from "./stl.ts";
-import { exportSvg, exportSvgParts } from "./svg.ts";
-import { usdScene } from "./usd.ts";
+import { exportStep } from "@rodeo.build/step/write";
+import { exportStlAscii, exportStlAsciiParts, stlMeshes } from "@rodeo.build/stl";
+import { exportSvg, exportSvgParts } from "@rodeo.build/svg/write";
+import { usdScene } from "@rodeo.build/usd";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 
 type V3 = [number, number, number];
@@ -121,13 +121,13 @@ check("USD: the scene's pieces join to its text", () => {
 
 const when = new Date("2026-11-03T12:00:00Z");
 check("STEP: the pieces join to the text exportStep gives", () => {
-  const r = exportStep(model("Cube", box(0, 0, 0, 1000, 1000, 1000)), false, "Test.vwx", when);
+  const r = exportStep(model("Cube", box(0, 0, 0, 1000, 1000, 1000)), false, "Test", when);
   assert.equal(r.parts.join(""), r.text);
   assert.ok(r.text.endsWith("END-ISO-10303-21;\n"));
 });
 
 check("IGES: the pieces join to the text exportIges gives", () => {
-  const r = exportIges(model("Cube", box(0, 0, 0, 1000, 1000, 1000)), false, "Test.vwx", when);
+  const r = exportIges(model("Cube", box(0, 0, 0, 1000, 1000, 1000)), false, "Test", when);
   assert.equal(r.parts.join(""), r.text);
   assert.ok(r.text.endsWith("\n"));
 });

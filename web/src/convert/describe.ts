@@ -5,7 +5,7 @@
 // object (a mesh's faces, a symbol's contents) is not, since it is that object's making.
 
 import type { BBox, ObjectInfo, VwxDocument } from "@rodeo.build/vwx/types";
-import { shapeBounds, unionBounds } from "../export/svg.ts";
+import { shapeBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { formatById } from "./formats.ts";
 import type { DrawingSummary, HeadlessDrawing, LayerSummary } from "./types.ts";
 

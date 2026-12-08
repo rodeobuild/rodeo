@@ -3,7 +3,7 @@
 
 import type { LayerInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { writeVersions } from "../convert/versions.ts";
-import { PAPER_SIZES, paperScale, type PdfOptions, type PdfVersion } from "../export/pdf.ts";
+import { PAPER_SIZES, paperScale, type PdfOptions, type PdfVersion } from "@rodeo.build/pdf/write";
 import { keepVersion, lastVersion } from "./exportVersion.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

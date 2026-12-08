@@ -7,9 +7,9 @@
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { textFillCorners } from "@rodeo.build/vwx/vwxTextFill";
-import { exportDxf } from "./dxf.ts";
-import { exportPdf } from "./pdf.ts";
-import { exportSvg } from "./svg.ts";
+import { exportDxf } from "@rodeo.build/dxf/write";
+import { exportPdf } from "@rodeo.build/pdf/write";
+import { exportSvg } from "@rodeo.build/svg/write";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

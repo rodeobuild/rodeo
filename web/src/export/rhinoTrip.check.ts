@@ -23,10 +23,10 @@ const rgbOf = (c: unknown): string => {
 import "../convert/node.ts";
 import { readAny, writeAs } from "../convert/index.ts";
 import { meshPieces } from "@rodeo.build/vwx/edit";
-import { matchRhino, type RhinoPrint } from "./rhinoTrip.ts";
+import { matchRhino, type RhinoPrint } from "@rodeo.build/rhino/rhinoTrip";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import type { HeadlessDrawing } from "../convert/types.ts";
-import type { Rhino } from "../import/rhino.ts";
+import type { Rhino } from "@rodeo.build/rhino/read";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

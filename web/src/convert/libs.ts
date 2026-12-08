@@ -3,10 +3,10 @@
 // differently in Node (node.ts) and in a page's worker (page/worker.ts), so whichever runs the converter
 // hands its loaders over once with useLibraries.
 
-import type { IfcReader } from "../import/ifc.ts";
-import type { CadConvert } from "../import/native.ts";
+import type { IfcReader } from "@rodeo.build/ifc/read";
+import type { CadConvert } from "@rodeo.build/mcad/read";
 import type { Occt } from "@rodeo.build/brep";
-import type { Rhino } from "../import/rhino.ts";
+import type { Rhino } from "@rodeo.build/rhino/read";
 import type { XtMesher } from "@rodeo.build/vwx/parasolid";
 
 /** rvt-rs's module, initialised. */

@@ -2,11 +2,11 @@
 // as vector objects, as Import PDF places a page: its line work and fills as lines and polygons in
 // the drawing's nearest colours at their line weights, its text as text objects, grouped and
 // centred in the view at the picture's size at the chosen scale, in one undo step. The reading is
-// in import/emf.ts, with its pictures, hatch brushes as lines, clipping, and each text's face, bold and italic.
+// in @rodeo.build/emf's read.ts, with its pictures, hatch brushes as lines, clipping, and each text's face, bold and italic.
 
-import { readEmf } from "../import/emf.ts";
-import { readWmf } from "../import/wmf.ts";
-import type { PdfPage } from "../import/pdf.ts";
+import { readEmf } from "@rodeo.build/emf/read";
+import { readWmf } from "@rodeo.build/emf/wmfRead";
+import type { PdfPage } from "@rodeo.build/pdf/read";
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
 import { askPage, layerScale, place, ready } from "./pdfImport.ts";

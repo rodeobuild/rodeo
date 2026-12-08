@@ -5,7 +5,7 @@
 // indices, a bad face and a bad normal reference, two materials in one group, `d` against `Tr`, a
 // `map_Kd` with `-s` and a file name with spaces, a trailing comment, CRLF line ends, a 0..255 colour
 // file against a 0..1 one, `l` and `p` lines, a missing library, a UTF-16 file, a zip, and an image
-// that cannot be shown. (The editor's OBJ writer is checked against this reader in web/src/export/objWrite.check.ts.) With OBJ_SAMPLES set, every .obj (and .zip) under that folder is read and one
+// that cannot be shown. (The OBJ writer is checked against this reader in objWrite.check.ts.) With OBJ_SAMPLES set, every .obj (and .zip) under that folder is read and one
 // row printed for it: parts, faces, textured parts, materials, lines, points, skipped and warnings.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";

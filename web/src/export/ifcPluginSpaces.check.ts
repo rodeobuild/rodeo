@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { ObjectInfo, ObjectRecord, Pt, VwxDocument } from "@rodeo.build/vwx/types";
-import { exportIfc, ifcGuid } from "./ifc.ts";
+import { exportIfc, ifcGuid } from "@rodeo.build/ifc/write";
 import { validationResult } from "./ifcValidate.ts";
 
 let failures = 0;

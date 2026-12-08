@@ -15,8 +15,8 @@
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import type { Pt } from "@rodeo.build/vwx/types";
-import { parseDxf, type DxfShape } from "./dxf.ts";
-import { parseDwg } from "./dwg.ts";
+import { parseDxf, type DxfShape } from "@rodeo.build/dxf/read";
+import { parseDwg } from "@rodeo.build/dwg/read";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

@@ -16,7 +16,7 @@ if (major < 22) {
 
 /** Runs the command with the process's arguments and streams; resolves to the exit code. */
 async function main(): Promise<number> {
-  // node.ts first: the Node loaders for web-ifc, rhino3dm and rvt-rs, and the FileReader for glTF.
+  // node.ts first: the Node loaders for web-ifc, rhino3dm and rvt-rs.
   const { setWasmDir } = await import("../src/convert/node.ts");
   const { addCommand, runCli } = await import("../src/convert/cli.ts");
   const core = await import("../src/convert/index.ts");

@@ -506,7 +506,7 @@ export interface ApiError {
 //
 // The server orders every change. A client sends one change at a time and waits for
 // its ack before sending the next; `base` is the last seq it has applied. The server
-// rewrites a change made against an older seq past the ones since (core/splice.ts),
+// rewrites a change made against an older seq past the ones since (packages/vwx/src/splice.ts),
 // or refuses it when they touch the same records. Records travel as base64.
 
 /**
@@ -525,7 +525,7 @@ export interface WireRun {
 
 /** One change to the record list (core SpliceOp, records base64): its first run, then each of `more` in turn. */
 export interface WireOp extends WireRun {
-  /** further runs in order (core/splice.ts inOrder), each at the positions the ones before it left */
+  /** further runs in order (packages/vwx/src/splice.ts inOrder), each at the positions the ones before it left */
   readonly more?: readonly WireRun[];
   readonly kind: "objects" | "layers" | "classes" | "all";
   readonly ids: readonly string[];

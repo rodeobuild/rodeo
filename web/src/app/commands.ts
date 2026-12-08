@@ -342,7 +342,7 @@ function rememberCopy(data: ClipboardData): void {
       navigator.clipboard.writeText(JSON.stringify(data)).catch(() => undefined);
       return;
     }
-    // parts of a big drawing left in its file (core/held.ts) are put back for other windows, which can't read them
+    // parts of a big drawing left in its file (packages/vwx/src/held.ts) are put back for other windows, which can't read them
     void expandClipboard(data)
       .then((full) => {
         if (clipboard !== data) return;

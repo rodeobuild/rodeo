@@ -5,7 +5,7 @@
 
 import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { store } from "../../app/state.ts";
-import type { VwParam } from "../../import/vwplugin.ts";
+import type { VwParam } from "@rodeo.build/vwplugin";
 
 /**
  * A path object's path: a hidden text field of its record holding JSON {"closed", "v": [[x, y, kind,

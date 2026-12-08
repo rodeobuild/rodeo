@@ -4,7 +4,7 @@
 // itself instead (the release that saved it, Project Information or a family's category and types,
 // linked files) and its thumbnail, in a window; the thumbnail can be placed in the open drawing.
 
-import { readRevit, type RevitFile, type RevitParam } from "../import/rvt.ts";
+import { readRevit, type RevitFile, type RevitParam } from "@rodeo.build/rvt/rvt";
 import type { RevitDrawing, RevitReply, RevitRequest } from "./revitImport.ts";
 import { h } from "./dom.ts";
 import { placePng } from "./images.ts";

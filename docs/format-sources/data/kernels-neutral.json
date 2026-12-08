@@ -260,7 +260,7 @@
               "covered_by": [
                 "mozman/ezdxf"
               ],
-              "source": "web/src/import/acis.ts lines 1-29 (field order from version 700 'as ezdxf reads them'); VERSIONS.md ACIS 1.5 to 7.0 = 400 to 700"
+              "source": "web/packages/acis/src/read.ts lines 1-29 (field order from version 700 'as ezdxf reads them'); VERSIONS.md ACIS 1.5 to 7.0 = 400 to 700"
             },
             {
               "label": "SAT/SAB 'R8 and newer' (version 20800 and up)",
@@ -310,7 +310,7 @@
           ],
           "role": "read",
           "versions": "SAT field order from version 700 on (id and pattern pointer per record; edge parameters and convexity); earlier versions not checked in the repo",
-          "evidence": "web/src/import/acis.ts comment names ezdxf (MIT) as the source of the SAT/SAB notes; the ezdxf README does not mention ACIS (checked)",
+          "evidence": "web/packages/acis/src/read.ts comment names ezdxf (MIT) as the source of the SAT/SAB notes; the ezdxf README does not mention ACIS (checked)",
           "language": "Python",
           "approach": "own parser (DXF/DWG ACIS entity payloads)",
           "useful_for_rodeo": "The SAT/SAB field-order notes Rodeo's own reader follows come from here; MIT means code can be ported if a gap needs it.",

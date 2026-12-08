@@ -73,7 +73,7 @@ function isAsciiLetter(c: number): boolean {
 }
 
 /**
- * The length unit's name: from its own field (core/settings.ts), or else the first UTF-16LE run of
+ * The length unit's name: from its own field (settings.ts), or else the first UTF-16LE run of
  * at least 4 ASCII letters in header bytes 0x94..0x300.
  */
 export function findUnits(header: Uint8Array): string {

@@ -12,7 +12,7 @@ import { setEditGroup, setSelection } from "../../app/commands.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
 import { parseLength } from "@rodeo.build/vwx/units";
-import { controlPointsOf, type VwObjectShape, type VwParam, type VwPlugin } from "../../import/vwplugin.ts";
+import { controlPointsOf, type VwObjectShape, type VwParam, type VwPlugin } from "@rodeo.build/vwplugin";
 import { showAlert } from "../plugins/ui.ts";
 import { runScript, type PluginInfo, type PluginRun, type PluginUi, type RunEvents, type RunOutcome } from "../python/runner.ts";
 import { PATH_FIELD, pathJson, pathText, recordFields, widgetIdsOf } from "./pathFields.ts";

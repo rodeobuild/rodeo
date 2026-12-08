@@ -14,7 +14,7 @@ import { setLayerProps, PLAIN, type LayerProps } from "../../app/raster/layerPro
 import { mmPerPixel, pngOf } from "../../app/raster/pixels.ts";
 import { newRaster, type Raster } from "../../app/raster/types.ts";
 import { colorMatcher } from "../../app/pdfImport.ts";
-import type { PdfColor } from "../../import/pdf.ts";
+import type { PdfColor } from "@rodeo.build/pdf/read";
 import { joinHoles } from "../../app/surfaces.ts";
 import type { DrawnGradient } from "@rodeo.build/vwx/building";
 import type { Attributes, EditSession, GradientStop, NewShape, Pt } from "@rodeo.build/vwx";

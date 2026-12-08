@@ -1,6 +1,6 @@
-// Checks the CAD part reader (import/native.ts) under Node. Run from web/:
+// Checks the CAD part reader (@rodeo.build/mcad, packages/mcad/src/read.ts) under Node. Run from web/:
 //   npx tsx src/import/native.check.ts
-// A box is written as a STEP file by export/step.ts, and a stand-in converter hands it back as a format's
+// A box is written as a STEP file by packages/step/src/write.ts, and a stand-in converter hands it back as a format's
 // reader would (no WebAssembly is needed): the top's title (the file and the app its format names), the
 // warnings and level, the box's one part of 12 triangles in millimetres, the formats asked for in order (a
 // .prt tries NX, then Creo, and loads Creo only when NX throws), and the plain reasons a file is refused (a
@@ -20,10 +20,10 @@ import { zipFiles } from "@rodeo.build/codecs";
 import { libraries, useLibraries } from "../convert/libs.ts";
 import { setWasmDir } from "../convert/node.ts";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
-import { exportStep } from "../export/step.ts";
+import { exportStep } from "@rodeo.build/step/write";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
-import { answerNative, type CadConvert, type Cadmpeg, type CadmpegConverted, type CadFormat, CadReaderMissing, candidatesOf, type Converted, readConverted, readNative, sniffOf, solidEdgeTransmitStreams, type XtMeshStreams } from "./native.ts";
+import { answerNative, type CadConvert, type Cadmpeg, type CadmpegConverted, type CadFormat, CadReaderMissing, candidatesOf, type Converted, readConverted, readNative, sniffOf, solidEdgeTransmitStreams, type XtMeshStreams } from "@rodeo.build/mcad/read";
 import { meshJobs } from "@rodeo.build/vwx/parasolid";
 import { loadXtMesherNode } from "../convert/xtNode.ts";
 import { occtLib } from "../app/occtLib.ts";
@@ -271,7 +271,7 @@ function moduleResult(step: Uint8Array, format: string, warnings: string, level 
 
 const occt = await occtLib();
 const load = async () => occt;
-const box3 = bytesOf(exportStep(greenBox(), false, "Box.vwx", new Date("2026-11-08T12:00:00Z")).text);
+const box3 = bytesOf(exportStep(greenBox(), false, "Box", new Date("2026-11-08T12:00:00Z")).text);
 const bare = bytesOf(
   "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('check'),'2;1');\nFILE_NAME('bare.stp','2026-11-08T00:00:00',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n",
 );

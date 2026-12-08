@@ -1,10 +1,10 @@
 // File > Export > Export STEP (3D only)… and Export IGES (3D only)…, as Vectorworks' Export Options has
 // them: Export Solid as Trimmed Surfaces, then the 3D objects on the design layers the 3D view shows as
-// a .stp file (export/step.ts) or an .igs file (export/iges.ts).
+// a .stp file (packages/step/src/write.ts) or an .igs file (packages/step/src/igesWrite.ts).
 
-import { exportIges } from "../export/iges.ts";
+import { exportIges } from "@rodeo.build/step/igesWrite";
 import { partsBlob } from "@rodeo.build/codecs";
-import { exportStep, type StepVersion } from "../export/step.ts";
+import { exportStep, type StepVersion } from "@rodeo.build/step/write";
 import { modelOf } from "@rodeo.build/vwx/scene3d";
 import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
@@ -54,7 +54,7 @@ export async function exportBrepDialog(format: keyof typeof FORMATS, out: FileOu
     const name = baseOf(store.fileName) || "drawing";
     const picked = version ? v.choice("version") : undefined;
     if (picked) keepVersion(format, picked);
-    const r = format === "step" ? exportStep(modelOf(doc, shown), v.flag("trimmed"), store.fileName, undefined, picked as StepVersion | undefined) : f.write(modelOf(doc, shown), v.flag("trimmed"), store.fileName);
+    const r = format === "step" ? exportStep(modelOf(doc, shown), v.flag("trimmed"), baseOf(store.fileName), undefined, picked as StepVersion | undefined) : f.write(modelOf(doc, shown), v.flag("trimmed"), baseOf(store.fileName));
     await out(`${name}.${f.ext}`, partsBlob(r.parts, f.type));
     const bodies = [r.solids ? `${r.solids} ${r.solids === 1 ? "solid" : "solids"}` : "", r.surfaces ? `${r.surfaces} ${r.surfaces === 1 ? "surface body" : "surface bodies"}` : ""].filter(Boolean).join(" and ");
     toast(`${f.name} file written: ${bodies}, ${r.faces} faces${picked === "ap203" ? ", without colours or layers, which AP203 doesn't have" : ""}.`, "info");

@@ -9,10 +9,10 @@
 // system's eastings and northings with a .prj naming it. Text, images, symbols, plug-in objects, walls and 3D objects are left out, and counted.
 
 import type { FieldKind, ObjectInfo, Pt, RecordValue, Shape } from "@rodeo.build/vwx";
-import { projectionFile, shapefileSet, type DbfColumn } from "../export/shapefile.ts";
-import { arcPoint } from "../export/svg.ts";
+import { projectionFile, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
+import { arcPoint } from "@rodeo.build/vwx/bounds";
 import { zipFiles } from "@rodeo.build/codecs";
-import type { DbfValue, ShapeGeometry } from "../import/shapefile.ts";
+import type { DbfValue, ShapeGeometry } from "@rodeo.build/shapefile";
 import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";
 import { documentGeoref } from "./georef.ts";

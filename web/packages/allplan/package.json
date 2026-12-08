@@ -1,0 +1,47 @@
+{
+  "name": "@rodeo.build/allplan",
+  "version": "0.1.0",
+  "description": "Read Allplan drawing files (.ndw): the 3D bodies, macros, 2D lines, arcs and texts of one drawing, and the colour table of a project's animation.cfg. No DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/format": "0.1.0",
+    "@rodeo.build/vwx": "0.1.0",
+    "earcut": "3.0.1"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/allplan"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "allplan",
+    "ndw",
+    "bim",
+    "architecture",
+    "cad",
+    "file-format"
+  ]
+}

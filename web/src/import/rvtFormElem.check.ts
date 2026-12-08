@@ -18,7 +18,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { readCompoundFile } from "@rodeo.build/codecs";
-import { boundsOf, familyFile, familyPartition, FORM_PROLOGUE_2027, HEAD_BYTES, MM_PER_FOOT, vecMm, type FamilyFile, type FormElemBox, type Vec3 } from "./rvtFormElem.ts";
+import { boundsOf, familyFile, familyPartition, FORM_PROLOGUE_2027, HEAD_BYTES, MM_PER_FOOT, vecMm, type FamilyFile, type FormElemBox, type Vec3 } from "@rodeo.build/rvt/rvtFormElem";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

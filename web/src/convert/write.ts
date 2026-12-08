@@ -3,18 +3,19 @@
 // writer loads on first use, so a page's worker fetches only what the format needs. No DOM.
 
 import { rodeoInMemory, type RodeoSourceInput } from "@rodeo.build/vwx/rodeoFile";
-import { exportDxfParts } from "../export/dxf.ts";
-import { pageEmf } from "../export/emf.ts";
-import { pageEps } from "../export/eps.ts";
+import { exportDxfParts } from "@rodeo.build/dxf/write";
+import { pageEmf } from "@rodeo.build/emf/write";
+import { pageEps } from "@rodeo.build/eps/write";
 import { encodeParts } from "@rodeo.build/codecs";
-import { layersPage, exportPdf, paperScale } from "../export/pdf.ts";
-import { exportSvgParts } from "../export/svg.ts";
+import { layersPage, exportPdf, paperScale } from "@rodeo.build/pdf/write";
+import { designShown, exportSvgParts } from "@rodeo.build/svg/write";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { cancelXt, drainXt, waitingXt } from "@rodeo.build/vwx/parasolid";
 import { exportForYear } from "@rodeo.build/vwx/yearExport";
-import type { DxfVersion } from "../export/dxf.ts";
-import type { PdfVersion } from "../export/pdf.ts";
+import type { DxfVersion } from "@rodeo.build/dxf/write";
+import type { PdfVersion } from "@rodeo.build/pdf/write";
 import { formatById, formats, outputFormat } from "./formats.ts";
+import { baseOf } from "../app/saveFormats.ts";
 import { writeVersion } from "./versions.ts";
 import { libraries } from "./libs.ts";
 import type { HeadlessDrawing, HeadlessSource, WrittenFile, WriteOptions } from "./types.ts";
@@ -69,13 +70,6 @@ function resolveLayers(doc: VwxDocument, keys: readonly string[]): string[] {
   });
 }
 
-/** The design layers not hidden, or every design layer when none is shown: what a format draws by default. */
-function designShown(doc: VwxDocument): string[] {
-  const design = doc.layers().filter((l) => l.kind === "design");
-  const shown = design.filter((l) => l.visibility !== "hidden");
-  return (shown.length ? shown : design).map((l) => l.id);
-}
-
 /** Pluralises a count of things for a note: "1 image", "2 images". */
 function counted(n: number, word: string): string {
   return `${n} ${n === 1 ? word : `${word}s`}`;
@@ -104,7 +98,7 @@ async function writeBytes(
     case "rodeo":
       return rodeoBytes(drawing);
     case "pdf":
-      return exportPdf(doc, { ...(ids ? { layerIds: ids } : {}), version: version as PdfVersion | undefined, notes });
+      return exportPdf(doc, { ...(ids ? { layerIds: ids } : {}), version: version as PdfVersion | undefined, notes, title: baseOf(doc.info.fileName) });
     case "svg":
       return encodeParts(exportSvgParts(doc, ids ?? designShown(doc)));
     case "dxf": {
@@ -202,19 +196,19 @@ async function model3dBytes(
 
   switch (id) {
     case "ifc": {
-      const { exportIfcParts } = await import("../export/ifc.ts");
-      return encodeParts(exportIfcParts(doc, set, name, undefined, version as import("../export/ifc.ts").IfcVersion | undefined));
+      const { exportIfcParts } = await import("@rodeo.build/ifc/write");
+      return encodeParts(exportIfcParts(doc, set, name, undefined, version as import("@rodeo.build/ifc/write").IfcVersion | undefined));
     }
     case "glb": {
-      const { exportGlb } = await import("../export/model3d.ts");
-      return new Uint8Array(await exportGlb(doc, set));
+      const { exportGlb } = await import("@rodeo.build/gltf");
+      return exportGlb(doc, set);
     }
     case "obj": {
-      const { exportObjParts } = await import("../export/model3d.ts");
+      const { exportObjParts } = await import("@rodeo.build/obj");
       return encodeParts(exportObjParts(doc, set));
     }
     case "stl": {
-      const { exportStlAsciiParts, exportStlBinary, stlMeshes } = await import("../export/stl.ts");
+      const { exportStlAsciiParts, exportStlBinary, stlMeshes } = await import("@rodeo.build/stl");
       // "ascii" is the text form, which some slicers and scripts want; binary is a fifth of its size
       return version === "ascii" ? encodeParts(exportStlAsciiParts(stlMeshes(doc, set), base)) : exportStlBinary(stlMeshes(doc, set));
     }
@@ -228,21 +222,21 @@ async function model3dBytes(
       return export3mf(scene3d.modelOf(doc, set, true), (i) => textures.get(i));
     }
     case "3ds": {
-      const { export3ds } = await import("../export/threeds.ts");
+      const { export3ds } = await import("@rodeo.build/3ds");
       return export3ds(doc, set);
     }
     case "fbx": {
-      const { exportFbx } = await import("../export/fbx.ts");
-      return exportFbx(scene3d.modelOf(doc, set, true), undefined, version as import("../export/fbx.ts").FbxVersion | undefined);
+      const { exportFbx } = await import("@rodeo.build/fbx/write");
+      return exportFbx(scene3d.modelOf(doc, set, true), undefined, version as import("@rodeo.build/fbx/write").FbxVersion | undefined);
     }
     case "dae": {
-      const { colladaModelOf, exportColladaParts } = await import("../export/collada.ts");
-      return encodeParts(exportColladaParts(colladaModelOf(scene3d.modelOf(doc, set, true), doc), undefined, version as import("../export/collada.ts").ColladaVersion | undefined));
+      const { colladaModelOf, exportColladaParts } = await import("@rodeo.build/collada");
+      return encodeParts(exportColladaParts(colladaModelOf(scene3d.modelOf(doc, set, true), doc), undefined, version as import("@rodeo.build/collada").ColladaVersion | undefined));
     }
     case "3dm": {
-      const { export3dm, rhinoTexturesOf } = await import("../export/rhino.ts");
+      const { export3dm, rhinoTexturesOf } = await import("@rodeo.build/rhino/write");
       const layerNames = new Map(doc.layers().map((l): [string, string] => [l.id, l.name]));
-      const rhinoVersion = version as import("../export/rhino.ts").RhinoVersion | undefined;
+      const rhinoVersion = version as import("@rodeo.build/rhino/write").RhinoVersion | undefined;
       // a Rhino older than 5 has no extrusions, so its file says so
       if (rhinoVersion !== undefined && Number(rhinoVersion) < 5) notes.push(`Rhino ${rhinoVersion} has no extrusion objects: extruded solids are written as meshes`);
       // a drawing read from a Rhino file goes back over that file
@@ -254,24 +248,24 @@ async function model3dBytes(
       }
     }
     case "skp": {
-      const { exportSkp } = await import("../export/skp.ts");
-      const skp = exportSkp(doc, set, flat, version as import("../export/skp.ts").SkpVersion | undefined);
+      const { exportSkp } = await import("@rodeo.build/skp");
+      const skp = exportSkp(doc, set, flat, version as import("@rodeo.build/skp").SkpVersion | undefined);
       if (skp.texturesLeftOut > 0) notes.push(`${counted(skp.texturesLeftOut, "texture")} written as colour`);
       if (skp.textsLeftOut > 0) notes.push(`${counted(skp.textsLeftOut, "text")} left out`);
       return skp.bytes;
     }
     case "step": {
-      const { exportStep } = await import("../export/step.ts");
-      const stepVersion = version as import("../export/step.ts").StepVersion | undefined;
+      const { exportStep } = await import("@rodeo.build/step/write");
+      const stepVersion = version as import("@rodeo.build/step/write").StepVersion | undefined;
       if (stepVersion === "ap203") notes.push("AP203 has no colours or layers: the solids are written without them");
-      return encodeParts(exportStep(scene3d.modelOf(doc, set), false, name, undefined, stepVersion).parts);
+      return encodeParts(exportStep(scene3d.modelOf(doc, set), false, baseOf(name), undefined, stepVersion).parts);
     }
     case "iges": {
-      const { exportIges } = await import("../export/iges.ts");
-      return encodeParts(exportIges(scene3d.modelOf(doc, set), false, name).parts);
+      const { exportIges } = await import("@rodeo.build/step/igesWrite");
+      return encodeParts(exportIges(scene3d.modelOf(doc, set), false, baseOf(name)).parts);
     }
     case "usdz": {
-      const { usdScene, usdzPackage } = await import("../export/usd.ts");
+      const { usdScene, usdzPackage } = await import("@rodeo.build/usd");
       const scene = usdScene(doc, doc.model3d().filter((m) => set.has(m.layerId)), { organization: "layer", combine: false, records: true, textures: true }, base);
       if (scene.texturesLeftOut > 0) notes.push(`${counted(scene.texturesLeftOut, "texture")} written as colour`);
       const files: (readonly [string, Uint8Array])[] = [[`${base}.usda`, encodeParts(scene.parts)], ...scene.files];

@@ -8,8 +8,8 @@ gbXML is the Green Building XML energy model: an XML exchange file written by Re
 | Extensions | `.gbxml`, and `.xml` whose root element is `gbXML` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#gbxml-gbxml) has one row per version found in the samples (see Versions below) |
 | Byte notes | none: it is XML, so the XSD of each version is the byte source. Element and value names here are checked against sample files, not yet against the XSDs |
-| Rodeo code | read: `web/src/import/gbxml.ts` (`parseGbXml`, `decodeGbXml`); routed by `web/src/app/meshImport.ts` (format `gbxml`, File › Import › Import gbXML…, moved near the origin by `nearOrigin`), `web/src/import/mesh.ts` (`xmlModelFormat` knows a `.xml` by its `gbXML` root, UTF-16 too), `web/src/app/app.ts` (drops of `.xml` and `.gbxml`) and `web/src/convert/read.ts` (the converter); write: none |
-| Checks | `web/src/import/gbxml.check.ts` (in-code model; `GBXML_SAMPLES=<folder>` walks public files and prints one row per file) |
+| Rodeo code | the package `@rodeo.build/gbxml` ([web/packages/gbxml](../../web/packages/gbxml)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); read: `web/packages/gbxml/src/read.ts` (`parseGbXml`, `decodeGbXml`); routed by `web/src/app/meshImport.ts` (format `gbxml`, File › Import › Import gbXML…, moved near the origin by `nearOrigin`), `web/src/import/mesh.ts` (`xmlModelFormat` knows a `.xml` by its `gbXML` root, UTF-16 too), `web/src/app/app.ts` (drops of `.xml` and `.gbxml`) and `web/src/convert/read.ts` (the converter); write: none |
+| Checks | `web/packages/gbxml/src/gbxml.check.ts` (in-code model; `GBXML_SAMPLES=<folder>` walks public files and prints one row per file) |
 | References | GreenBuildingXML/gbXML_Schemas (XSDs 5.10 to 8.01; no licence file). stevenkfirth/xgbxml (MIT; test files). KeithSloan/OpenStudioWorkBench (GPL-2.0; sample exports). ladybug-tools/spider-gbxml-tools (MIT). NREL/OpenStudio (test models; licence NOASSERTION) |
 | Test files | `openvwx-scratch/version-samples/gbxml/` (outside the repo): 45 files in `pre-0.37` (5), `0.37` (33), `6.01` (4) and `7.03` (3). Each has a row in `openvwx-scratch/version-samples/SOURCES.tsv` with its licence. Plus the GreenBuildingXML sample set's 8 files not already there (`gbxml/greenbuildingxml/`, all 0.37, three of them UTF-16 from Revit; the repository states no licence, so they are used for local checks only and never committed): all 8 read through the converter, 91 to 2,906 objects each (2026-12-06). Two 0.37 files opened in the dev server (ChapelHillOffice, UTF-16, 2,679 meshes; Single Family Residential, 312 meshes) |
 | Last swept | 2026-12-06 against `4a2034d4` |
@@ -35,7 +35,7 @@ Counts are occurrences of the start tag across the 45 sample files (the file cou
 
 ### Root and units
 
-Code: `web/src/import/gbxml.ts` (`parseGbXml`, `MM_PER_UNIT`, `decodeGbXml`)
+Code: `web/packages/gbxml/src/read.ts` (`parseGbXml`, `MM_PER_UNIT`, `decodeGbXml`)
 
 - [x] ✅ **Text encoding: UTF-8, UTF-8 with byte order mark, UTF-16 either byte order** — all — Rodeo: reads. `decodeGbXml` picks the encoding from the byte order mark or the `<` NUL pattern (Revit writes UTF-16). Checked by `gbxml.check.ts`: both byte orders decode to the same model
 - [ ] 🟡 **`gbXML` root with `lengthUnit`** — 44 of 45 files — Rodeo: reads. Values seen: Feet (30 files), Meters (12), Yards (1), Inches (1). Kilometers, Centimeters, Millimeters and Miles are in the table but no sample. A missing or unknown unit is read as metres with a warning. The frame is `{ mm, yUp: false }`
@@ -45,7 +45,7 @@ Code: `web/src/import/gbxml.ts` (`parseGbXml`, `MM_PER_UNIT`, `decodeGbXml`)
 
 ### Campus, location and building
 
-Code: `web/src/import/gbxml.ts`
+Code: `web/packages/gbxml/src/read.ts`
 
 - [ ] 🟡 **`Campus` with `id` and `Name`** — all — Rodeo: reads. The campus name is the model's title. `Surface` elements may sit under `Campus` or the root; both are read
 - [ ] 🟡 **`Location` (`Name`, `ZipcodeOrPostalCode`, `Latitude`, `Longitude`, `Elevation`)** — all — Rodeo: warnings only. The model is not placed on the map
@@ -55,7 +55,7 @@ Code: `web/src/import/gbxml.ts`
 
 ### Space and zone
 
-Code: `web/src/import/gbxml.ts`
+Code: `web/packages/gbxml/src/read.ts`
 
 - [ ] 🟡 **`Space` with `id`, `Name`** — 1,043 occurrences, 40 files — Rodeo: reads `id` and `Name`. A surface's group is the name of its first `AdjacentSpaceId`'s space, else its id, else "Building" (or "Shading" for `Shade`). `zoneIdRef` and `buildingStoreyIdRef` are not read
 - [ ] 🟡 **`Space` `Area` and `Volume`** — all — Rodeo: not read into parts. The check compares Area with the floor of the shell (median ratio 1.000 in most files; outliers in Open questions)
@@ -68,7 +68,7 @@ Code: `web/src/import/gbxml.ts`
 
 ### Surface
 
-Code: `web/src/import/gbxml.ts` (`surfaces`, `triangulate`, `normalOf`, `frameOf`, `cornersOf`)
+Code: `web/packages/gbxml/src/read.ts` (`surfaces`, `triangulate`, `normalOf`, `frameOf`, `cornersOf`)
 
 - [x] ✅ **`PlanarGeometry` › `PolyLoop` › `CartesianPoint` › `Coordinate`** — 40,973 occurrences, 36 files — Rodeo: reads each surface's outline. Repeated closing or repeated points are cleaned; a point without three numbers drops the polygon. Triangulated in its own plane by earcut, wound by its Newell normal
 - [x] ✅ **`Surface` with `id`, `surfaceType`, `constructionIdRef`, `Name`** — 16,691 occurrences, 32 files — Rodeo: reads. One part per surface, named by `Name` (or the `Name` attribute, or the id), tagged by `surfaceType`, with a `gbXML Surface` property set (id, surfaceType, space, construction, tilt, azimuth, area in mm²)
@@ -80,7 +80,7 @@ Code: `web/src/import/gbxml.ts` (`surfaces`, `triangulate`, `normalOf`, `frameOf
 
 ### Opening
 
-Code: `web/src/import/gbxml.ts` (openings in surfaces)
+Code: `web/packages/gbxml/src/read.ts` (openings in surfaces)
 
 - [x] ✅ **`Opening` `PlanarGeometry` › `PolyLoop`** — 4,724 openings, 28 files — Rodeo: reads. Each opening is its own part, tagged by `openingType`, with a `gbXML Opening` set; unless its type is `Air`, it is also a hole in its surface. Holes are moved onto the surface's plane; a hole whose centre is outside the surface is dropped and counted
 - [ ] 🟡 **`Opening` `RectangularGeometry`** — Rodeo: reads only when there is no polygon. The corner is in the surface's own axes, from its lower-left corner (checked in TwoStoryOffice only)
@@ -92,7 +92,7 @@ Code: `web/src/import/gbxml.ts` (openings in surfaces)
 
 ### Construction, layer and material
 
-Code: `web/src/import/gbxml.ts` (`constructionSets`)
+Code: `web/packages/gbxml/src/read.ts` (`constructionSets`)
 
 - [x] ✅ **`Construction` with `id`, `Name`, `LayerId` (`layerIdRef`)** — 188 occurrences, 23 files — Rodeo: reads. The `gbXML Construction` set has Name, id, Layers (material names in order joined " / "), Layer count, total Thickness in mm, and U-value when the file has one. A `Name` attribute is read as well as a `Name` element
 - [x] ✅ **`Layer` with `id` and `MaterialId` (`materialIdRef`)** — Rodeo: reads. Each layer gives a `gbXML Layer n` set: Material, Thickness in mm, Conductivity, Density, SpecificHeat, R-value
@@ -102,7 +102,7 @@ Code: `web/src/import/gbxml.ts` (`constructionSets`)
 
 ### Window type
 
-Code: `web/src/import/gbxml.ts` (openings, `windowTypeIdRef`)
+Code: `web/packages/gbxml/src/read.ts` (openings, `windowTypeIdRef`)
 
 - [ ] 🟡 **`WindowType` (`Name`, `U-value`, `SolarHeatGainCoeff`, `Transmittance`)** — 80 occurrences, 21 files — Rodeo: reads, on the openings that use it, in the `gbXML Window Type` set. `SolarHeatGainCoeff` is the element's name in the files
 - [ ] 🟡 **`WindowType` `Glaze`** — 46 occurrences, 6 files — Rodeo: counts the glazing layers in the set; the glaze's own fields are not read

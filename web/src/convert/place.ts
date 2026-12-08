@@ -4,15 +4,15 @@
 // app/meshImport.ts: when one of those changes its placing, change the matching placer too.
 
 import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
-import { dxfPlacements, paperDashes, type DxfDrawing, type DxfMesh, type DxfPlacement } from "../import/dxf.ts";
+import { dxfPlacements, paperDashes, type DxfDrawing, type DxfMesh, type DxfPlacement } from "@rodeo.build/dxf/read";
 import { lineStyleMaker, type NamedDashes } from "@rodeo.build/vwx/dashes";
 import { shapeAttrs } from "../import/shapeAttrs.ts";
 import { pictureFit, pictureOpacity, pictureShow, type PictureBox } from "@rodeo.build/vwx/pictureFit";
 import { setLayerProps } from "../app/raster/layerProps.ts";
 import { cutPicture, decodePicture, drawPicture, type RasterPicture } from "@rodeo.build/vwx/pictureRaster";
-import { pictureSize } from "../import/svgImage.ts";
-import { MAX_NESTED_SUBPATHS, type PdfPage } from "../import/pdf.ts";
-import { gradientFills } from "../import/pdfGradient.ts";
+import { pictureSize } from "@rodeo.build/svg/svgImage";
+import { MAX_NESTED_SUBPATHS, type PdfPage } from "@rodeo.build/pdf/read";
+import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { pageShapes } from "../import/pdfPage.ts";
 import { type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLayer } from "@rodeo.build/vwx/meshFile";
 import { type MeshPart, treeFaces, treeLines } from "@rodeo.build/format";

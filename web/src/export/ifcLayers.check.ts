@@ -18,10 +18,10 @@ import type { IfcAPI } from "web-ifc";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
-import { parseIfc } from "../import/ifc.ts";
-import { exportIfc, IFC_VERSIONS, type IfcVersion } from "./ifc.ts";
+import { parseIfc } from "@rodeo.build/ifc/read";
+import { exportIfc, IFC_VERSIONS, type IfcVersion } from "@rodeo.build/ifc/write";
 import { validationResult } from "./ifcValidate.ts";
-import { polygonFaces, type Point } from "./ifcPolygons.ts";
+import { polygonFaces, type Point } from "@rodeo.build/ifc/ifcPolygons";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

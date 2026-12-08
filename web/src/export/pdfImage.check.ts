@@ -15,10 +15,10 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { decodePng } from "@rodeo.build/codecs";
 import { chunk, concat, keyedSpec, makePng, paeth, PNG_KINDS, pngSpec, same, truth, u32 } from "../import/pngFixtures.ts";
-import { openPdf } from "../import/pdf.ts";
+import { openPdf } from "@rodeo.build/pdf/read";
 import { inflate } from "@rodeo.build/codecs";
-import { exportPdf } from "./pdf.ts";
-import { type PdfImage, pdfImage, pictureKindOf } from "./pdfImage.ts";
+import { exportPdf } from "@rodeo.build/pdf/write";
+import { type PdfImage, pdfImage, pictureKindOf } from "@rodeo.build/pdf/pdfImage";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -181,7 +181,7 @@ function rgbaOf(img: PdfImage): Uint8Array {
 }
 
 // 7. The drawing: each interlaced PNG through exportPdf, read back with Rodeo's PDF import, same size and same pixels.
-// (A drawing keeps picture bytes that are PNG or JPEG only: core/geometry.ts reads any other kind as no picture.)
+// (A drawing keeps picture bytes that are PNG or JPEG only: packages/vwx/src/geometry.ts reads any other kind as no picture.)
 {
   const cases: { name: string; bytes: Uint8Array; w: number; h: number; want: Uint8Array }[] = [];
   const png = pngSpec(2, 8, 13, 11, true);

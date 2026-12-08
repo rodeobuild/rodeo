@@ -1,4 +1,4 @@
-// The bitmaps inside EMF records, for import/emf.ts: readDib reads a device-independent bitmap (its
+// The bitmaps inside EMF records, for the EMF reader (@rodeo.build/emf): readDib reads a device-independent bitmap (its
 // BITMAPINFOHEADER or core header, its colour table or bit masks, and its bits) and cuts out the
 // source rectangle a STRETCHDIBITS, SETDIBITSTODEVICE or BITBLT names, as top-down RGB pixels.
 // pngRgb writes those pixels as a PNG for the page's pictures. The reader runs synchronously, so the

@@ -1,15 +1,15 @@
 // File > Export > Export Worksheet…, as Vectorworks' command does: one of the drawing's worksheets
 // saved where the browser saves downloads, in the format chosen: tab-delimited text (.txt), CSV
 // with commas or with semicolons between the values, DIF, SYLK, or an Excel workbook (.xlsx, plain
-// numbers as numbers; export/xlsx.ts). The worksheet is worked out again first (formulas and
+// numbers as numbers; @rodeo.build/worksheet's xlsx.ts). The worksheet is worked out again first (formulas and
 // database rows, as recalculateNow does), so the cells hold what they show for the drawing as it
 // is, with database rows given as their rows on a sheet show them: the objects' rows in place of
 // the header row. A merged cell's
 // text is in its first cell. Delimited text is UTF-8, marked so spreadsheets read it as such; DIF
 // and SYLK are Windows-1252, as Excel reads them.
 
-import { delimitedText, difText, sylkText, windows1252, type DelimitedFormat } from "../export/delimited.ts";
-import { formattedRows, xlsxWorkbook } from "../export/xlsx.ts";
+import { delimitedText, difText, sylkText, windows1252, type DelimitedFormat } from "@rodeo.build/worksheet";
+import { formattedRows, xlsxWorkbook } from "@rodeo.build/worksheet";
 import { downloadBlob } from "./fileio.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

@@ -42,3 +42,27 @@ declare const crypto: { getRandomValues<T extends ArrayBufferView>(array: T): T 
 declare namespace WebAssembly {
   class RuntimeError extends Error {}
 }
+
+/** Bytes a stream takes: the shape the browser, Node 18 and later, Deno and Bun all accept. */
+type BufferSource = ArrayBufferView | ArrayBuffer;
+
+/** The parts of the Streams API a package uses to deflate and inflate bytes (zlib or raw deflate). */
+declare class ReadableStream<T> {
+  getReader(): { read(): Promise<{ done: boolean; value: T }>; releaseLock(): void };
+}
+declare class WritableStream<T> {
+  getWriter(): { write(chunk: T): Promise<void>; close(): Promise<void> };
+}
+declare class DecompressionStream {
+  constructor(format: "deflate" | "deflate-raw" | "gzip");
+  readonly readable: ReadableStream<Uint8Array>;
+  readonly writable: WritableStream<BufferSource>;
+}
+declare class CompressionStream {
+  constructor(format: "deflate" | "deflate-raw" | "gzip");
+  readonly readable: ReadableStream<Uint8Array>;
+  readonly writable: WritableStream<BufferSource>;
+}
+
+/** A clock for how long a step took (milliseconds, from an arbitrary start). */
+declare const performance: { now(): number };

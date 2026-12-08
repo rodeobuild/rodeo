@@ -7,8 +7,8 @@
 // so it runs in Node (underlayPlace.check.ts).
 
 import type { Pt } from "@rodeo.build/vwx/types";
-import type { PdfPage } from "./pdf.ts";
-import type { DxfUnderlayFrame } from "./dxf.ts";
+import type { PdfPage } from "@rodeo.build/pdf/read";
+import type { DxfUnderlayFrame } from "@rodeo.build/dxf/read";
 import { pageShapes, type PageShapes } from "./pdfPage.ts";
 
 /** PDF points in one underlay unit. */

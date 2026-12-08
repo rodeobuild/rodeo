@@ -2,7 +2,7 @@
 // View bar's Saved Views and the Navigation palette (app/panels/views.ts), in Rhino's words. Save the
 // view on screen, restore one (a double-click does too), rename it in place, delete, move it up or
 // down the list, and the status line counts them. Views read from a Rhino file's named views come in
-// here too (import/rhinoPages.ts adds each through savedViews().addCamera).
+// here too (@rodeo.build/rhino/rhinoPages adds each through savedViews().addCamera).
 
 import { editInline } from "../../../app/dom.ts";
 import { registerPalette } from "../../../app/ext.ts";

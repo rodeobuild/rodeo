@@ -3,13 +3,13 @@
 // module trapped can't convert again, so it is ended, and the next conversion starts another.
 
 import type { XtReply, XtRequest } from "@rodeo.build/vwx/parasolid";
-import type { CadConvert, Converted, NativeReply, NativeRequest, XtMeshStreams } from "../import/native.ts";
+import type { CadConvert, Converted, NativeReply, NativeRequest, XtMeshStreams } from "@rodeo.build/mcad/read";
 import { readerMessage, readerStoppedMessage } from "./readerFailure.ts";
 
 let worker: Worker | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 
-/** A CAD part converted to STEP in a worker, one conversion at a time: the converter the readers take (import/native.ts). */
+/** A CAD part converted to STEP in a worker, one conversion at a time: the converter the readers take (@rodeo.build/mcad). */
 export const convertInWorker: CadConvert = (format, bytes, name) => {
   const run = queue.then(() => convertOnce({ format, bytes, name }));
   queue = run.catch(() => undefined);

@@ -7,7 +7,7 @@
 // objects that are not holes fill as before. Nothing is drawn.
 
 import type { Attributes, LayerInfo, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
-import { layersPage } from "../export/pdf.ts";
+import { layersPage } from "@rodeo.build/pdf/write";
 import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 
 let failures = 0;

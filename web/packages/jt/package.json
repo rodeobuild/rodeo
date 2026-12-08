@@ -1,0 +1,43 @@
+{
+  "name": "@rodeo.build/jt",
+  "version": "0.1.0",
+  "description": "Read Siemens JT (.jt) files, versions 8 to 10: the scene graph with its transforms, names and colours, and the tri-strip shapes, plain or packed. No DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/format": "0.1.0",
+    "@rodeo.build/vwx": "0.1.0"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/jt"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "jt",
+    "siemens",
+    "plm",
+    "mesh",
+    "3d",
+    "file-format"
+  ]
+}

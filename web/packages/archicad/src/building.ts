@@ -1,0 +1,2489 @@
+// An Archicad file's decoded contents (read.ts) as a building model (../building.ts), which
+// app/buildingWrite.ts makes into a drawing. Stories become storeys at their levels and Archicad's
+// layers categories (Rodeo classes), hidden when the layer is; surfaces become materials. Archicad
+// stores metres (and radians) from project zero; the model is millimetres, z up, absolute.
+//
+// What goes where:
+// - a straight, upright wall of one thickness is a wall on its centreline, with its composite's
+//   skins as components; any other wall (curved, slanted, trapezoid, profiled) is its plan outline
+//   standing from its foot to its top;
+// - slabs are slabs (outline, holes, foot and thickness); roofs, terrain meshes and morphs are
+//   bodies built from what they store; revolved shells are their profile turned about their axis
+//   (other shells are left out);
+// - beams and columns are bodies of their section along their axis; curtain walls are their
+//   frames and panels; stairs and railings are their step lines and reference lines in plan, and
+//   the parts Archicad generates for them (treads, risers, stringers, rails, posts, panels) are
+//   run as GDL with what their stair or railing gives them (componentGlobals.ts,
+//   railingGlobals.ts); a tread, riser or stringer whose macro is in Archicad's own library is
+//   drawn from its stair's data instead (stairParts.ts);
+// - doors, windows, placed objects and lamps are their library parts' GDL scripts run (../gdl):
+//   their 3D bodies where they stand and their plan symbols, parts alike made into one symbol;
+//   a part not in the project, or whose scripts drew nothing, is a box of its size with its
+//   footprint; each keeps its GDL parameters as records;
+// - drafting (lines, arcs, polylines, splines, fills, texts, dimensions, level dimensions,
+//   hotspots and zones) is 2D with its pens' colours and weights: a floor plan's on its storey,
+//   a section's, elevation's, detail's, worksheet's or layout's in a view of its own (`views`).
+// A hotlinked module's elements come in where it is placed: the file holds a placed copy of each
+// in the project, alongside the module's own copy on its own stories, which isn't drawn. Cameras
+// are counted as left out.
+
+import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
+import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
+import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
+import type { PropertyDefinition } from "./properties.ts";
+import { dashesOfLineType, type DashedLine } from "./lineTypes.ts";
+import { laySymbols, pathOf, symbolStyleOf, symbolUnit, type SymbolStyle } from "./symbolLines.ts";
+import { patternStrokes, type PatternLine } from "@rodeo.build/dxf/read";
+import { imageFileKey } from "./imageColors.ts";
+import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
+import polygonClipping, { type MultiPolygon, type Polygon as ClipPolygon } from "polygon-clipping";
+import earcut from "earcut";
+import { cutOpening } from "@rodeo.build/vwx/wallCut3d";
+import { subtractMeshes } from "@rodeo.build/vwx/csg";
+import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
+import type { DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
+import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
+import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
+import "./gdl/commands.ts";
+import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
+import { SUBTYPE, type GdlParam, type WallOpening } from "./libparts.ts";
+import type { ArchicadRead } from "./read.ts";
+import { railingPartBodies } from "./railingParts.ts";
+import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobals.ts";
+import { stairPartAngle, stairPartBodies } from "./stairParts.ts";
+import { unusedStairSlot } from "./componentGlobals.ts";
+
+// A part's 3D bodies that reach more than a kilometre from the part's own place are dropped. A part whose parameter
+// list reads out of step (some Archicad 21 lists) runs its scripts on wrong values and can draw a body of 1e220 mm; it
+// is then drawn as its plan symbol and nothing else, instead of stretching the model to the stars. Measured from the
+// part's frame, not the origin, so a project drawn far from its origin keeps its parts.
+const SANE_MM = 1e6;
+function partBodiesOf(...a: Parameters<typeof partBodies>): ReturnType<typeof partBodies> {
+  const o = a[1].o;
+  return partBodies(...a).filter((b) => b.faces.every((f) => f.every((v, k) => Math.abs(v - o[k % 3]) < SANE_MM)));
+}
+
+/** Millimetres in a metre. */
+const M = 1000;
+
+/** Paper millimetres to mils (a line weight). */
+const MILS = 1 / 0.0254;
+
+/** The Standard grid marker's subtype (a grid line's marker, in Archicad's own library). */
+const GRID_MARKER = "31759AEF-8A25-4BAC-A237-48E1094B43E7";
+
+/** The scale floor plan text and dimensions are drawn at (1:100), as model text sizes are paper sizes. */
+const PLAN_SCALE = 100;
+
+/** A colour for curtain wall glass and frames, which take theirs from parts not read here. */
+const GLASS = { r: 0.72, g: 0.84, b: 0.9 };
+const FRAME = { r: 0.55, g: 0.57, b: 0.6 };
+
+/** Drafting in a view that isn't a story's plan (a detail, worksheet, section, elevation or layout), for a layer of its own. */
+export interface ArchicadView {
+  name: string;
+  /** a layout, drawn at paper size on a sheet layer; the rest are design layers */
+  sheet: boolean;
+  items: { category: number; shape: NewShape; attrs?: Partial<Attributes>; gradient?: DrawnGradient; lineType?: DashedLine; symbol?: true }[];
+}
+
+/** A building model with the views' drafting, which a building model has no place for. */
+/** A camera of the project's, mm, its view cone the angle across it in degrees. */
+export interface ArchicadCamera {
+  readonly name: string;
+  readonly eye: Vec;
+  readonly target: Vec;
+  readonly viewCone: number;
+}
+
+/**
+ * A drawn shape of the model: a BuildingModel drawing item, with the line type its line is dashed in (lineTypes.ts), and
+ * `symbol` set on a symbol of a symbol line type laid beside a line (symbolLines.ts).
+ */
+export type ArchicadDrawingItem = BuildingModel["drawing"][number] & { lineType?: DashedLine; symbol?: true };
+
+/**
+ * How many drawn lines the file's line types gave a style: dashed, and of the symbol line types, drawn as runs or solid;
+ * and how many lines had their symbols laid along them, in how many pieces.
+ */
+export interface ArchicadLineCounts {
+  readonly dashed: number;
+  readonly symbols: number;
+  readonly solidSymbols: number;
+  readonly symbolLines: number;
+  readonly symbolPieces: number;
+}
+
+/** The most symbol pieces one import makes (a long run of a fine symbol type is cut here, and counted in the notes). */
+const SYMBOL_PIECE_BUDGET = 400000;
+
+export interface ArchicadModel extends BuildingModel {
+  drawing: ArchicadDrawingItem[];
+  /** the line types' effect on the drawing (lineOf in archicadBuilding) */
+  lineCounts: ArchicadLineCounts;
+  views: ArchicadView[];
+  /** the project's cameras (each a saved view once the drawing is open) */
+  cameras: ArchicadCamera[];
+}
+
+/** Where drafting goes, and the scale its paper sizes are drawn at. */
+interface Sink {
+  scale: number;
+  put: (category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true) => void;
+}
+
+const VIEW_NAMES: Readonly<Record<string, string>> = {
+  section: "Section",
+  elevation: "Elevation",
+  interiorElevation: "Interior Elevation",
+  iesCommon: "Elevation Dimensions",
+  detail: "Detail",
+  worksheet: "Worksheet",
+  layout: "Layout",
+  masterLayout: "Master Layout",
+  document3d: "3D Document",
+};
+
+/** The drawing's palette index nearest an Archicad colour (0..255 channels). */
+export type PaletteOf = (c: Rgb255) => number;
+
+/**
+ * The building model of the Archicad file `fileName` as `r` read it; `palette` picks the drawing's
+ * colour for a pen's.
+ */
+/** Whether a part's scripts ran without a warning beyond a REQUEST they asked (an unknown command, a missing macro, the budget, a bad body…), so what they drew is what Archicad draws. */
+function ranClean(run: PartRun): boolean {
+  for (const w of run.warnings.keys()) if (!w.startsWith("request ")) return false;
+  return true;
+}
+
+/**
+ * The building model of an Archicad file. `imageColors` holds the average colour of the images its
+ * image fills show (imageFillColors, by imageFileKey); an image fill not in it is drawn as its background.
+ * `textureImages` holds its surfaces' pictures (surfaceTextureImages); a surface whose picture isn't
+ * in it is its colour alone.
+ */
+export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>, textureImages?: ReadonlyMap<string, TextureImage>): ArchicadModel {
+  const a = r.attributes;
+  const skipped: Record<string, number> = {};
+  const skip = (kind: string, n = 1): void => {
+    if (n > 0) skipped[kind] = (skipped[kind] ?? 0) + n;
+  };
+  const approximated = new Map<string, number>();
+  const approx = (note: string): void => void approximated.set(note, (approximated.get(note) ?? 0) + 1);
+  // an element's classification item (classifications.ts) as a property set of its own: the item's name and its
+  // system's name and version, as Archicad's Classification panel shows them; none when the element has no item. And
+  // the property values an element stores (properties.ts) as one "Archicad Properties" set, each typed as its
+  // definition says; a property the element leaves at its default has no stored value, so it is not listed, and
+  // expression properties, which Archicad computes, are left out.
+  const stored = r.properties;
+  const classes = r.classifications;
+  const classified = (guid: string): PropertySets => {
+    const sets: PropertySets = {};
+    const item = classes?.items.get(classes.elements.get(guid) ?? "");
+    if (item) {
+      const system = classes?.systems.find((x) => x.guid === item.system);
+      sets["Archicad Classification"] = [text("Item", item.name), ...(system ? [text("System", `${system.name} ${system.version}`.trim())] : [])];
+    }
+    const rows: Property[] = [];
+    for (const v of stored?.values.get(guid) ?? []) {
+      const def = stored?.definitions.get(v.definition);
+      if (!def || def.expression) continue;
+      rows.push(propertyRow(def, v.value));
+    }
+    if (rows.length) sets["Archicad Properties"] = rows;
+    return sets;
+  };
+
+  // storeys: the project's own stories; an element on a hotlinked module's story is the module's own
+  // copy, not drawn (each placement of the module has its own copy on the project's stories)
+  const stories: readonly ArchicadStory[] = a.stories.length ? a.stories : [{ guid: "", index: 0, name: "Ground Floor", level: 0, height: 3, showOnSections: true }];
+  const storeys: Storey[] = stories.map((s) => ({ name: s.name.trim() || `Story ${s.index}`, elevation: round(s.level * M) }));
+  const byFloor = new Map(stories.map((s, i) => [s.guid, i]));
+  const byIndex = new Map(stories.map((s, i) => [s.index, i]));
+  const moduleFloors = new Set(a.modules.flatMap((m) => m.stories.map((s) => s.guid)));
+  const ground = Math.max(0, stories.findIndex((s) => s.index === 0));
+  /** the storey of an element on the story `floor` (its EDB::Floor) or numbered `story`; null for a hotlinked module's own copy */
+  const storeyOf = (floor: string | null | undefined, story?: number | null): number | null => {
+    if (floor) {
+      const i = byFloor.get(floor);
+      if (i !== undefined) return i;
+      if (moduleFloors.has(floor)) return null;
+    }
+    if (story !== null && story !== undefined) {
+      const i = byIndex.get(story);
+      if (i !== undefined) return i;
+    }
+    return ground;
+  };
+  const elevation = (storey: number): number => storeys[storey].elevation;
+
+  // categories: Archicad's layers, then any an element names that the file doesn't list
+  const categories: Category[] = a.layers.map((l) => ({ name: l.name.trim() || `Layer ${l.index}`, hidden: l.hidden || undefined }));
+  const byLayer = new Map(a.layers.map((l, i) => [l.index, i]));
+  const categoryOf = (layer: number | null | undefined): number => {
+    const known = layer === null || layer === undefined ? undefined : byLayer.get(layer);
+    if (known !== undefined) return known;
+    const key = layer && layer > 0 ? layer : 0;
+    const name = key ? `Archicad Layer ${key}` : "Archicad Layer";
+    let i = categories.findIndex((c) => c.name === name);
+    if (i < 0) i = categories.push({ name }) - 1;
+    byLayer.set(key, i);
+    return i;
+  };
+
+  // materials: the surfaces; a building material or composite skin is drawn in its surface
+  const materials: Material[] = a.surfaces.map((s) => ({ name: s.name.trim() || `Surface ${s.index}`, color: unitRgb(s.color), transparency: s.transparency / 100 || undefined }));
+  const bySurface = new Map(a.surfaces.map((s, i) => [s.index, i]));
+  const buildingMaterials = new Map(a.buildingMaterials.map((b) => [b.index, b]));
+  const composites = new Map(a.composites.map((c) => [c.index, c]));
+  const materialOfSurface = (index: number | null | undefined): number | undefined => (index === null || index === undefined ? undefined : bySurface.get(index));
+  const materialOfBuilding = (index: number | null | undefined): number | undefined => materialOfSurface(index === null || index === undefined ? undefined : buildingMaterials.get(index)?.surface);
+  /** a body's colour and material for a surface, nothing for none */
+  const paintOf = (index: number | null | undefined): Pick<Body, "color" | "material"> => {
+    const m = materialOfSurface(index);
+    return m === undefined ? {} : { color: materials[m].color, material: m };
+  };
+  const componentsOf = (structure: string | null, composite: number): Component[] | undefined => {
+    const c = structure === "composite" ? composites.get(composite) : undefined;
+    if (!c?.skins.length) return undefined;
+    return c.skins.map((s) => ({ material: materialOfBuilding(s.buildingMaterial), thickness: round(s.thickness * M), name: buildingMaterials.get(s.buildingMaterial)?.name.trim() || undefined }));
+  };
+  const typeOf = (structure: string | null, buildingMaterial: number, composite: number): string =>
+    (structure === "composite" ? composites.get(composite)?.name : buildingMaterials.get(buildingMaterial)?.name)?.trim() ?? "";
+
+  // pens: the model view pen set's colours and weights
+  const pens = new Map<number, ArchicadPen>(a.pens.modelPens.map((p) => [p.index, p]));
+  const penAttrs = new Map<number, Partial<Attributes>>();
+  const penOf = (pen: number): Partial<Attributes> => {
+    let at = penAttrs.get(pen);
+    if (!at) {
+      const p = pens.get(pen);
+      at = p ? { penFore: palette(p.color), lineWeight: Math.max(1, Math.round(p.weight * MILS)) } : {};
+      penAttrs.set(pen, at);
+    }
+    return at;
+  };
+  // a line type's dashes (lineTypes.ts), by its index; a solid one, or one that names no line type, is drawn solid
+  const lineTypes = new Map(a.lineTypes.map((t) => [t.index, dashesOfLineType(t)]));
+  const lineCounts = { dashed: 0, symbols: 0, solidSymbols: 0, symbolLines: 0, symbolPieces: 0 };
+  const lineOf = (index: number): DashedLine | undefined => {
+    const t = lineTypes.get(index);
+    if (!t) return undefined;
+    if (t.symbols) {
+      if (t.line) {
+        lineCounts.symbols++;
+        approx("symbol line types: their runs drawn as dashes");
+      } else {
+        lineCounts.solidSymbols++;
+        approx(t.solidBecause === "symbols only" ? "symbol line types with no runs or symbols drawn: drawn solid" : "symbol line types whose runs fill their period: drawn solid");
+      }
+    }
+    if (!t.line && t.solidBecause === "too many dashes") approx("line types with more than five dash pairs: drawn solid");
+    if (t.line) lineCounts.dashed++;
+    return t.line ?? undefined;
+  };
+  // a symbol line type's symbols (symbolLines.ts) by its index, and one piece budget for the whole import
+  const symbolStyles = new Map<number, SymbolStyle | null>(a.lineTypes.map((t) => [t.index, symbolStyleOf(t)]));
+  const symbolBudget = { left: SYMBOL_PIECE_BUDGET };
+  /**
+   * A drafting shape in its line type: its dashes (lineOf), and the symbols of a symbol line type laid along its path
+   * beside it, one copy per period from the start, in the shape's pen (the same attributes). A symbol type with no runs
+   * is its symbols alone, so its own line is left out where its symbols are drawn, but only when every one of its items is
+   * drawn (a type with an item kind not read keeps its line, and a type that makes no symbol keeps it as before).
+   */
+  const putLined = (out: Sink, category: number, shape: NewShape, attrs: Partial<Attributes>, index: number): void => {
+    const style = symbolStyles.get(index);
+    const path = style ? pathOf(shape) : null;
+    const laid = style && path ? laySymbols(path, style, symbolUnit(style, out.scale), symbolBudget) : null;
+    const pieces = laid?.shapes ?? [];
+    if (laid?.overBudget) approx(`symbol line types: symbols past ${SYMBOL_PIECE_BUDGET} pieces left out`);
+    if (style && style.unread > 0 && pieces.length) approx("symbol line types: items of kinds not read left out");
+    if (pieces.length) {
+      lineCounts.symbolLines++;
+      lineCounts.symbolPieces += pieces.length;
+      approx("symbol line types: symbols drawn beside each line, one per period from its start");
+    }
+    const omitBase = !!style?.alone && pieces.length > 0 && style.unread === 0;
+    if (!omitBase) out.put(category, shape, attrs, undefined, lineOf(index));
+    // a symbol's circles and arcs are lines only, never filled
+    const pieceAttrs = { ...attrs, fillPattern: 0 };
+    for (const piece of pieces) out.put(category, piece, pieceAttrs, undefined, undefined, true);
+  };
+  const colorOfPen = (pen: number): number | undefined => {
+    const p = pens.get(pen);
+    return p ? palette(p.color) : undefined;
+  };
+  const hexOfPen = (pen: number): string | undefined => {
+    const c = pens.get(pen)?.color;
+    return c ? `#${[c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}` : undefined;
+  };
+  /**
+   * A gradient fill: from its pen's colour to its background pen's (or to clear when it has none). A
+   * fill laid by its own axes (distorted) runs from its origin along its x axis (a linear one), or
+   * reaches that far round its origin (a radial one), as Gino's 15 cm gradients span their fills; one laid
+   * from the project's origin spans its outline, left to right or from its middle.
+   */
+  const gradientOf = (def: ArchicadFill, f: { pen: number; backgroundPen: number; orientation: number; origin: { x: number; y: number }; matrix: readonly [number, number, number, number] }, rings: readonly Pt[][]): DrawnGradient | undefined => {
+    const from = hexOfPen(f.pen);
+    if (!from) return undefined;
+    const to = f.backgroundPen >= 0 ? hexOfPen(f.backgroundPen) : undefined;
+    const radial = def.kind === "radial-gradient";
+    const [m00, m10, m01, m11] = f.matrix;
+    let origin: Pt, u: Pt, v: Pt;
+    if (f.orientation >= 2 && Math.hypot(m00, m10) > 0) {
+      origin = { x: f.origin.x * M, y: f.origin.y * M };
+      u = { x: origin.x + m00 * M, y: origin.y + m10 * M };
+      v = { x: origin.x + m01 * M, y: origin.y + m11 * M };
+    } else {
+      const pts = rings.flat();
+      const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
+      const y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
+      origin = radial ? { x: (x0 + x1) / 2, y: (y0 + y1) / 2 } : { x: x0, y: (y0 + y1) / 2 };
+      u = radial ? { x: x1, y: origin.y } : { x: x1, y: origin.y };
+      v = { x: origin.x, y: y1 };
+    }
+    return {
+      name: def.name.trim() || (radial ? "Radial gradient" : "Linear gradient"),
+      stops: [
+        { at: 0, color: from, opacity: 1, midpoint: 0.5 },
+        { at: 1, color: to ?? from, opacity: to ? 1 : 0, midpoint: 0.5 },
+      ],
+      map: { origin, u, v, shape: radial ? 2 : 1 },
+    };
+  };
+
+  const walls: Wall[] = [];
+  const slabs: Slab[] = [];
+  const openings: Opening[] = [];
+  const objects: BuildingObject[] = [];
+  const drawing: ArchicadDrawingItem[] = [];
+  // each drafting item gets its element's drawing order (level and sequence) while its loop runs
+  let pendingOrder: DrawOrder | null = null;
+  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true): void => {
+    const item: ArchicadDrawingItem = { storey, category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) };
+    drawing.push(item);
+    if (pendingOrder) setDrawOrder(item, pendingOrder);
+  };
+  const outlineAttrs: Partial<Attributes> = { fillPattern: 0 };
+
+  // ---- walls -------------------------------------------------------------------------------------
+  const c = r.construction;
+  // a wall whose top is linked to a story reaches that story's level (its stored height is stale)
+  const levels = new Map([...a.stories, ...a.modules.flatMap((m) => m.stories)].map((s) => [s.guid, s.level]));
+  const levelOf = (floor: string): number | undefined => levels.get(floor);
+  /** where each wall's doors and windows go: along its reference line, then across to its centre */
+  // (a straight wall that is a body, `body`: the object its doors and windows are cut out of, along its reference line)
+  const hosts = new Map<string, { storey: number; category: number; wall?: number; body?: BodyWall; along: (d: number) => { p: Pt; dir: Pt }; centre: number; thickness: number }>();
+  // a wall drawn as bodies: its body's object, its reference line from its begin (mm, a unit direction) and its
+  // foot's height; `vertical` when it stands upright (not slanted), so an opening's frame is its own (see cutBodyWall)
+  const bodyOf = (w: ArchicadWall, bottom: number, vertical: boolean): BodyWall | undefined => {
+    const len = Math.hypot(w.end.x - w.begin.x, w.end.y - w.begin.y);
+    return w.arcAngle || w.polygon || !len ? undefined : { object: objects.length - 1, start: { x: w.begin.x * M, y: w.begin.y * M }, u: { x: (w.end.x - w.begin.x) / len, y: (w.end.y - w.begin.y) / len }, bottom, vertical };
+  };
+  const moduleCopyWalls = new Set<string>();
+  for (const w of c.walls) {
+    const storey = storeyOf(w.floor, w.story);
+    if (storey === null) {
+      if (w.floor && moduleFloors.has(w.floor)) moduleCopyWalls.add(w.guid);
+      continue;
+    }
+    const category = categoryOf(w.layer);
+    const bottom = elevation(storey) + w.bottomOffset * M;
+    const height = (wallTop(w, levelOf) - w.bottomOffset) * M;
+    const element = {
+      storey,
+      category,
+      name: w.id,
+      type: typeOf(w.structure, w.buildingMaterial, w.composite),
+      properties: { "Archicad Wall": [text("Element ID", w.id), length("Thickness", w.thickness), length("Height", height / M), length("Bottom Offset", w.bottomOffset), text("Structure", w.structure ?? "")], ...classified(w.guid) },
+      // the outside face's own surface where it overrides, else its building material's
+      material: w.surfaces[0].overridden ? materialOfSurface(w.surfaces[0].index) : w.structure === "basic" ? materialOfBuilding(w.buildingMaterial) : undefined,
+    };
+    const centre = ((w.faces.outside + (w.faces.insideBegin + w.faces.insideEnd) / 2) / 2) * M;
+    const thickness = Math.abs(w.faces.insideBegin - w.faces.outside) * M || w.thickness * M;
+    const host = { storey, category, along: alongWall(w), centre, thickness };
+    // a slanted wall whose angles are upright (Vacation Home keeps type 1 at 90° on its SIPS walls) stands as any other
+    const upright = (t: number): boolean => Math.abs(t - Math.PI / 2) < 1e-6;
+    const slanted = w.profileType !== 0 && (!upright(w.slantAlpha) || (w.profileType === 2 && !upright(w.slantBeta)));
+    const plain = !w.polygon && !w.arcAngle && !slanted && Math.abs(w.faces.insideBegin - w.faces.insideEnd) < 1e-6 && w.structure !== "profile";
+    if (plain && height > 0 && thickness > 0) {
+      const b = { x: w.begin.x * M, y: w.begin.y * M };
+      const e = { x: w.end.x * M, y: w.end.y * M };
+      const len = Math.hypot(e.x - b.x, e.y - b.y);
+      if (len > 0) {
+        const n = { x: -(e.y - b.y) / len, y: (e.x - b.x) / len };
+        walls.push({
+          ...element,
+          start: { x: b.x + n.x * centre, y: b.y + n.y * centre },
+          end: { x: e.x + n.x * centre, y: e.y + n.y * centre },
+          thickness: round(thickness),
+          bottom: round(bottom),
+          height: round(height),
+          components: componentsOf(w.structure, w.composite),
+        });
+        hosts.set(w.guid, { ...host, wall: walls.length - 1 });
+        continue;
+      }
+    }
+    // a complex-profile wall: its own profile swept along its reference line (round its arc when curved),
+    // each part in its building material's colour
+    const swept = w.structure === "profile" && !w.polygon ? profileWallBodies(w, bottom) : null;
+    if (swept?.length) {
+      objects.push({ ...element, bodies: swept });
+      hosts.set(w.guid, { ...host, body: bodyOf(w, bottom, !slanted) });
+      continue;
+    }
+    // a wall of no thickness that keeps no outline either (ten concrete walls of Graphisoft Japan's structural sample,
+    // which its own IFC export leaves out too) has nothing to stand: it is counted, not made as a flat body
+    if (w.thickness === 0 && w.endThickness === 0 && !w.polygon && !w.footprint) {
+      skip("walls of no thickness");
+      continue;
+    }
+    // any other wall: its outline standing from its foot to its top; a cached outline that has drifted off
+    // the wall (a copy Archicad moved without redrawing it) is rebuilt from the reference line instead
+    const outline = w.polygon ? rings(w.polygon) : w.footprint && footprintOnWall(w, w.footprint) ? rings(w.footprint) : wallOutline(w);
+    if (!outline?.length || height <= 0) {
+      skip("walls with no outline");
+      continue;
+    }
+    // a slanted wall: its section (foot from its outside face to its inside one, each face leaning) along its line
+    const leaning = slanted && !w.polygon ? slantedWallSection(w, height) : null;
+    approx(w.polygon ? "polygonal walls are bodies, not walls" : w.arcAngle && !leaning ? "curved walls are bodies, not walls" : slanted && !leaning ? "slanted walls stand upright" : slanted ? "slanted walls are bodies, not walls" : w.structure === "profile" ? "profiled walls are their outline's height" : "walls of two thicknesses are bodies, not walls");
+    // a side's own surface where it overrides; else its building material's (a composite's first skin's)
+    const sideMaterial = w.structure === "composite" ? composites.get(w.composite)?.skins[0]?.buildingMaterial : w.buildingMaterial;
+    const sideSurface = w.surfaces[0].overridden ? w.surfaces[0].index : materialOfSurface(buildingMaterials.get(sideMaterial ?? -1)?.surface) !== undefined ? buildingMaterials.get(sideMaterial ?? -1)?.surface : w.surfaces[0].index;
+    const line: Vec[] = [
+      [w.begin.x * M, w.begin.y * M, bottom],
+      [w.end.x * M, w.end.y * M, bottom],
+    ];
+    const along = leaning ? (w.arcAngle ? arcPoints(line[0], line[1], w.arcAngle) : line) : [];
+    const faces = leaning ? along.slice(1).flatMap((p, k) => memberSection(along[k], p, leaning, [])) : flatPrism(outline[0], outline.slice(1), bottom, bottom + height);
+    objects.push({ ...element, bodies: [{ faces, ...paintOf(sideSurface) }] });
+    hosts.set(w.guid, { ...host, body: bodyOf(w, bottom, !slanted) });
+  }
+
+  /**
+   * A slanted wall's section across its line (x along its left normal, y up from its foot), mm: its foot from its
+   * outside face to its inside one, each face leaning by its angle, measured at the face's foot from the floor
+   * outward (from the inside face toward the outside one): Recreation's 108° wall leans 1.78 m toward its inside
+   * face over 5.43 m, Jooste's 80° one 0.36 m toward its outside face over 2 m, as their sections have them. A
+   * slanted wall's faces both lean by the first angle; a double-slanted one's inside face by the second. Null for
+   * a wall of two thicknesses or no height.
+   */
+  function slantedWallSection(w: ArchicadWall, height: number): Pt[] | null {
+    const o = w.faces.outside * M;
+    const i = w.faces.insideBegin * M;
+    if (!(height > 0) || Math.abs(w.faces.insideEnd - w.faces.insideBegin) > 1e-6 || Math.abs(i - o) < 1e-6) return null;
+    const inward = Math.sign(i - o);
+    const lean = (t: number): number => (-height / Math.tan(t)) * inward;
+    const di = lean(w.profileType === 2 ? w.slantBeta : w.slantAlpha);
+    const dout = lean(w.slantAlpha);
+    return [
+      { x: o, y: 0 },
+      { x: i, y: 0 },
+      { x: i + di, y: height },
+      { x: o + dout, y: height },
+    ];
+  }
+
+  /** A profile wall's bodies (ArchicadWall.profileParts), mm; null when it has no profile or the profile has no area. */
+  function profileWallBodies(w: ArchicadWall, bottom: number): Body[] | null {
+    const parts = w.profileParts ?? [];
+    if (!parts.some((p) => p.contours.length)) return null;
+    // x from the outside face (Jooste's gable walls set it 0.115 m off their line), y up from the wall's foot
+    const sign = w.flipped ? -1 : 1;
+    const outside = w.faces.outside * M;
+    const from: Vec = [w.begin.x * M, w.begin.y * M, bottom];
+    const to: Vec = [w.end.x * M, w.end.y * M, bottom];
+    if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 1e-6) return null;
+    const line = w.arcAngle ? arcPoints(from, to, w.arcAngle) : [from, to];
+    const bodies: Body[] = [];
+    for (const part of parts) {
+      const rings = part.contours.map((c) =>
+        cleanRing(contourWithArcs(c.points.map((q) => ({ x: q.x * M, y: q.y * M })), new Map(c.arcs.map((arc) => [arc.from, arc.angle]))).map((q) => ({ x: outside + sign * q.x, y: q.y }))),
+      );
+      if (!rings[0] || rings[0].length < 3) continue;
+      const faces = line.slice(1).flatMap((p, k) => memberSection(line[k], p, rings[0], rings.slice(1)));
+      const surface = buildingMaterials.get(part.buildingMaterial)?.surface;
+      if (faces.length) bodies.push({ faces, ...(materialOfSurface(surface) !== undefined ? paintOf(surface) : paintOf(w.surfaces[0].index)) });
+    }
+    return bodies.length ? bodies : null;
+  }
+
+  // ---- slabs, roofs, meshes, morphs ----------------------------------------------------------------
+  /** each slab's place in `slabs`, and the corner its openings are measured from (its lowest vertex id), mm */
+  const slabAt = new Map<string, { slab: number; origin: Pt }>();
+  for (const s of c.slabs) {
+    const storey = storeyOf(s.floor, s.story);
+    if (storey === null) continue;
+    const outline = rings(s.outline);
+    if (!outline.length || s.thickness <= 0) {
+      skip("slabs with no outline");
+      continue;
+    }
+    const top = elevation(storey) + s.top * M;
+    slabs.push({
+      storey,
+      category: categoryOf(s.layer),
+      name: s.id,
+      type: typeOf(s.structure, s.buildingMaterial, s.composite),
+      properties: { "Archicad Slab": [text("Element ID", s.id), length("Thickness", s.thickness), length("Top", s.top), area("Area", outline)], ...classified(s.guid) },
+      material: s.surfaces.top.overridden ? materialOfSurface(s.surfaces.top.index) : s.structure === "basic" ? materialOfBuilding(s.buildingMaterial) : undefined,
+      outline: outline[0],
+      holes: outline.length > 1 ? outline.slice(1) : undefined,
+      bottom: round(top - s.thickness * M),
+      thickness: round(s.thickness * M),
+      components: componentsOf(s.structure, s.composite),
+    });
+    const ids = s.outline.vertexIds[0] ?? [];
+    const first = s.outline.contours[0][ids.length ? ids.indexOf(Math.min(...ids)) : 0];
+    if (first) slabAt.set(s.guid, { slab: slabs.length - 1, origin: { x: first.x * M, y: first.y * M } });
+  }
+
+  // ---- openings: holes of their own (Archicad 26 on) cut through their walls and slabs ---------------
+  const wallCuts = new Map<number, ClipPolygon[]>();
+  const slabCuts = new Map<number, ClipPolygon[]>();
+  /** An opening's outline (along the wall from its start, up from its foot) cut into wall k where they meet; false when they don't. */
+  const cutIn = (k: number, ring: [number, number][]): boolean => {
+    const w = walls[k];
+    const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y);
+    const kept = clipTo([ring], [[[0, 0], [len, 0], [len, w.height], [0, w.height]]]);
+    if (kept.length) (wallCuts.get(k) ?? wallCuts.set(k, []).get(k)!).push(...kept);
+    return kept.length > 0;
+  };
+  // the roofs' openings, as plan rings in mm (cut once the roofs are made, in the roof loop below)
+  const roofOf = new Map(c.roofs.map((x) => [x.guid, x]));
+  const roofCutters = new Map<string, Vec[][]>();
+  /**
+   * An opening cut through a straight wall drawn as bodies: its outline (x along the wall from its begin, z up from its
+   * foot, metres) swept across the whole wall, through each of the wall's bodies. False when it can't be cut.
+   */
+  const cutBodyWall = (host: BodyWall, pts: { x: number; y: number; z: number }[]): boolean => {
+    const body = objects[host.object];
+    if (!body || !host.vertical) return false;
+    // the wall's thickness across its line, from its bodies' own corners (a metre of margin either side)
+    const n: Vec = [-host.u.y, host.u.x, 0];
+    const across: number[] = [];
+    for (const b of body.bodies)
+      for (const f of b.faces) for (let i = 0; i + 2 < f.length; i += 3) across.push((f[i] - host.start.x) * n[0] + (f[i + 1] - host.start.y) * n[1]);
+    if (!across.length) return false;
+    const ring: Vec[] = pts.map((p): Vec => [host.start.x + host.u.x * p.x * M, host.start.y + host.u.y * p.x * M, host.bottom + p.z * M]);
+    const prism = sweptRing(ring, n, Math.min(...across) - M, Math.max(...across) + M);
+    const cut = prism && cutPrisms(body.bodies, [prism]);
+    if (!cut) return false;
+    objects[host.object] = { ...body, bodies: cut };
+    return true;
+  };
+  for (const op of c.openings) {
+    // a hotlinked module's own copy: its placed copies are the project's
+    if (op.database && r.drafting.databases.get(op.database) === "hotlinkModule") continue;
+    const pts = openingOutline(op);
+    if (!pts) {
+      skip("openings of no size");
+      continue;
+    }
+    const wallHost = op.host ? hosts.get(op.host) : undefined;
+    const slabHost = op.host ? slabAt.get(op.host) : undefined;
+    const roof = op.host ? roofOf.get(op.host) : undefined;
+    if (wallHost) {
+      if (wallHost.wall === undefined) {
+        if (!wallHost.body || !cutBodyWall(wallHost.body, pts)) skip("openings in walls drawn as bodies (not cut)");
+        continue;
+      }
+      // in the wall's elevation: along its line from its start, up from its foot
+      const w = walls[wallHost.wall];
+      const ring = pts.map((p): [number, number] => [p.x * M, p.z * M]);
+      let cut = cutIn(wallHost.wall, ring);
+      if (!cut) {
+        // past its wall's ends: a wall split after the opening was placed keeps it on the first part, so
+        // it is cut in the wall in line with it that it stands on (on the same story)
+        const u = unitAlong(w);
+        const mid = ring.reduce((a, [x]) => a + x, 0) / ring.length;
+        const at = { x: w.start.x + u.x * mid, y: w.start.y + u.y * mid };
+        for (let j = 0; j < walls.length && !cut; j++) {
+          const w2 = walls[j];
+          if (j === wallHost.wall || w2.storey !== w.storey) continue;
+          const u2 = unitAlong(w2);
+          if (Math.abs(u.x * u2.y - u.y * u2.x) > 1e-3) continue;
+          const off = (at.x - w2.start.x) * -u2.y + (at.y - w2.start.y) * u2.x;
+          // (centre lines of walls in line may be a thickness apart: one drawn the other way has its faces on the reference line's other side)
+          if (Math.abs(off) > Math.max(w.thickness, w2.thickness) + 1) continue;
+          const same = u.x * u2.x + u.y * u2.y > 0 ? 1 : -1;
+          const shift = (w.start.x - w2.start.x) * u2.x + (w.start.y - w2.start.y) * u2.y;
+          cut = cutIn(j, ring.map(([x, z]): [number, number] => [shift + same * x, z + w.bottom - w2.bottom]));
+        }
+      }
+      // an opening clear of every wall's ends cuts nothing, as in Archicad: Recreation Center's 20 and
+      // S-Office's 33 (pipe holes of 4 to 9 cm left up to 2.7 m past walls shortened since) show uncut there too
+    } else if (slabHost) {
+      const ring = pts.map((p): [number, number] => [slabHost.origin.x + p.x * M, slabHost.origin.y + p.y * M]);
+      (slabCuts.get(slabHost.slab) ?? slabCuts.set(slabHost.slab, []).get(slabHost.slab)!).push([ring]);
+    } else if (roof) {
+      // a flat roof's opening is in its plan from the roof's lowest-numbered corner, as a slab's is (a sloped roof's
+      // plane is not read yet, so its openings stay uncut)
+      const corner = roof.slope === 0 ? lowestCorner(roof.outline) : null;
+      if (!corner) skip("openings in elements other than walls and slabs (not cut)");
+      else (roofCutters.get(roof.guid) ?? roofCutters.set(roof.guid, []).get(roof.guid)!).push(pts.map((p): Vec => [corner.x + p.x * M, corner.y + p.y * M, 0]));
+    } else skip("openings in elements other than walls and slabs (not cut)");
+  }
+  for (const [k, cuts] of wallCuts) {
+    // overlapping openings are one hole
+    const holes = unionOf(cuts).map((poly) => open(poly[0]));
+    if (holes.length) walls[k].cutOuts = [...(walls[k].cutOuts ?? []), ...holes];
+  }
+  for (const [k, cuts] of slabCuts) {
+    const slab = slabs[k];
+    const whole: ClipPolygon = [closed(slab.outline), ...(slab.holes ?? []).map(closed)];
+    let left: MultiPolygon;
+    try {
+      left = polygonClipping.difference(whole, ...cuts);
+    } catch {
+      skip("openings that couldn't be cut", cuts.length);
+      continue;
+    }
+    const pieces = left.map((poly) => poly.map(open)).filter((poly) => poly[0].length >= 3);
+    if (!pieces.length) continue;
+    // a slab its openings cut in two is two slabs
+    pieces.forEach((poly, j) => {
+      const piece = { ...slab, outline: poly[0], holes: poly.length > 1 ? poly.slice(1) : undefined };
+      if (j === 0) slabs[k] = piece;
+      else slabs.push(piece);
+    });
+  }
+
+  for (const roof of c.roofs) {
+    const storey = storeyOf(roof.floor, roof.story);
+    if (storey === null) continue;
+    const outline = rings(roof.outline);
+    const b = { x: roof.pivot.begin.x * M, y: roof.pivot.begin.y * M };
+    const e = { x: roof.pivot.end.x * M, y: roof.pivot.end.y * M };
+    const len = Math.hypot(e.x - b.x, e.y - b.y);
+    if (!outline.length || !len || roof.thickness < 0) {
+      skip("roofs with no outline");
+      continue;
+    }
+    // the underside rises from the pivot line on the roof's side of it
+    const n = { x: (-(e.y - b.y) / len) * roof.side, y: ((e.x - b.x) / len) * roof.side };
+    const rise = Math.tan(roof.slope);
+    const pivot = elevation(storey) + roof.level * M;
+    const under = (p: Pt): number => pivot + rise * ((p.x - b.x) * n.x + (p.y - b.y) * n.y);
+    // a roof of no thickness (a plane the project keeps as a roof) is a millimetre thick
+    if (roof.thickness === 0) approx("roofs of no thickness are 1 mm thick");
+    const depth = (Math.max(roof.thickness * M, 1)) / Math.cos(roof.slope);
+    const category = categoryOf(roof.layer);
+    const faces = prismFaces(outline[0], outline.slice(1), under, (p) => under(p) + depth);
+    // its openings (a skylight's shaft) are taken out through the whole roof, as a slab's are through its thickness
+    const cutters = roofCutters.get(roof.guid);
+    let bodies: Body[] = [{ faces, ...paintOf(roof.surfaces[0].index) }];
+    if (cutters?.length) {
+      const heights = faces.flatMap((f) => f.filter((_, i) => i % 3 === 2));
+      const [lo, hi] = [Math.min(...heights), Math.max(...heights)];
+      const prisms = cutters.map((ring) => sweptRing(ring, [0, 0, 1], lo - M, hi + M)).filter((p): p is number[] => p !== null);
+      const cut = prisms.length === cutters.length ? cutPrisms(bodies, prisms) : null;
+      if (cut) bodies = cut;
+      else skip("openings in elements other than walls and slabs (not cut)", cutters.length);
+    }
+    objects.push({
+      storey,
+      category,
+      name: roof.id,
+      type: typeOf(roof.structure, roof.buildingMaterial, roof.composite),
+      properties: { "Archicad Roof": [text("Element ID", roof.id), length("Thickness", roof.thickness), angle("Slope", roof.slope), length("Pivot Height", roof.level)], ...classified(roof.guid) },
+      material: roof.structure === "basic" ? materialOfBuilding(roof.buildingMaterial) : undefined,
+      bodies,
+    });
+    draw(storey, category, { kind: "polygon", points: outline[0], closed: true }, outlineAttrs);
+  }
+
+  for (const m of c.meshes) {
+    const storey = storeyOf(m.floor, m.story);
+    if (storey === null) continue;
+    const level = elevation(storey) + m.level * M;
+    const outline = m.outline.map((ring) => ring.map((p): Vec => [p.x * M, p.y * M, level + p.z * M]));
+    const faces = terrainFaces(
+      outline,
+      m.points.map((p): Vec => [p.x * M, p.y * M, level + p.z * M]),
+      level - m.skirt * M,
+      // Archicad's own triangles of the top, where its cache gives triangles that tile the outline
+      m.cacheTriangles?.map((t) => t.map((p): Vec => [p.x * M, p.y * M, level + p.z * M]) as [Vec, Vec, Vec]),
+    );
+    if (!faces.length) {
+      skip("meshes with no outline");
+      continue;
+    }
+    objects.push({
+      storey,
+      category: categoryOf(m.layer),
+      name: m.id,
+      type: "Mesh",
+      properties: { "Archicad Mesh": [text("Element ID", m.id), length("Level", m.level), length("Skirt", m.skirt)], ...classified(m.guid) },
+      bodies: [{ faces, ...paintOf(m.surfaces[0]) }],
+    });
+  }
+
+  for (const m of c.morphs) {
+    const storey = storeyOf(m.floor, m.story);
+    if (storey === null) continue;
+    const z0 = elevation(storey);
+    // a body per surface
+    const bySurfaceFaces = new Map<number, number[][]>();
+    const p = m.positions;
+    for (let t = 0; t < m.triangles.length; t += 3) {
+      const face: number[] = [];
+      for (const v of [m.triangles[t], m.triangles[t + 1], m.triangles[t + 2]]) face.push(p[3 * v] * M, p[3 * v + 1] * M, z0 + p[3 * v + 2] * M);
+      const s = m.triangleSurfaces[t / 3] ?? -1;
+      (bySurfaceFaces.get(s) ?? bySurfaceFaces.set(s, []).get(s)!).push(face);
+    }
+    if (!bySurfaceFaces.size) {
+      // a morph of edges only (Jooste's section outlines): its edges as 3D polygons
+      const lines = edgeChains(m.edges).map((chain) => ({
+        points: chain.points.flatMap((v) => [p[3 * v] * M, p[3 * v + 1] * M, z0 + p[3 * v + 2] * M]),
+        closed: chain.closed,
+      }));
+      if (!lines.length) {
+        skip("morphs with no body");
+        continue;
+      }
+      objects.push({ storey, category: categoryOf(m.layer), name: m.id, type: "Morph", properties: { "Archicad Morph": [text("Element ID", m.id)], ...classified(m.guid) }, bodies: [], lines });
+      continue;
+    }
+    if (m.failedPolygons) approx("some morph faces couldn't be read");
+    objects.push({
+      storey,
+      category: categoryOf(m.layer),
+      name: m.id,
+      type: "Morph",
+      properties: { "Archicad Morph": [text("Element ID", m.id)], ...classified(m.guid) },
+      bodies: [...bySurfaceFaces].map(([s, faces]) => ({ faces, ...paintOf(s >= 0 ? s : undefined) })),
+    });
+  }
+  for (const sh of c.shells) {
+    const storey = storeyOf(sh.floor, sh.story);
+    const faces = storey === null ? null : revolvedFaces(sh, elevation(storey));
+    if (storey === null || !faces?.length) {
+      skip("shells (only revolved ones are read)");
+      continue;
+    }
+    if (sh.revolved && !sh.revolved.closed) approx("open shell profiles are revolved as thin surfaces");
+    objects.push({
+      storey,
+      category: categoryOf(sh.layer),
+      name: sh.id,
+      type: typeOf(sh.structure, sh.buildingMaterial, sh.composite),
+      properties: { "Archicad Shell": [text("Element ID", sh.id), length("Thickness", sh.thickness)], ...classified(sh.guid) },
+      material: sh.structure === "basic" ? materialOfBuilding(sh.buildingMaterial) : undefined,
+      bodies: [{ faces, ...paintOf(sh.surfaces[0].index) }],
+    });
+  }
+
+  // ---- beams, columns, curtain walls, stairs, railings ---------------------------------------------
+  const st = r.structure;
+  const profiles = new Map(a.profiles.map((p) => [p.index, p]));
+  /** a member's bodies: its section along `from` → `to`, a complex profile part by part in their materials; a profile not in the file is the see-through box of its bounds */
+  const memberBodies = (from: Vec, to: Vec, seg: (typeof st.beams)[number]["segments"][number] | undefined, turnBy: number): Body[] | null => {
+    const section = seg?.section ?? null;
+    const paint = materialOfSurface(seg?.surface) !== undefined ? paintOf(seg?.surface) : paintOf(buildingMaterials.get(seg?.material ?? -1)?.surface);
+    if (section?.kind === "profile") {
+      // the segment's own copy of its profile, as the element has it (stretched where the profile stretches,
+      // there when the project no longer has the profile), else the project's
+      const profile = section.parts.length ? { parts: section.parts } : section.profile !== null ? profiles.get(section.profile) : undefined;
+      // the profile's box centred on the axis, as the axis is the section's centre
+      const parts = profile?.parts.map((part) => part.contours.map((c) => contourWithArcs(c.points.map((p) => ({ x: p.x * M, y: p.y * M })), new Map(c.arcs.map((arc) => [arc.from, arc.angle]))))) ?? [];
+      const all = parts.flat(2);
+      if (all.length) {
+        const cx = (Math.min(...all.map((p) => p.x)) + Math.max(...all.map((p) => p.x))) / 2;
+        const cy = (Math.min(...all.map((p) => p.y)) + Math.max(...all.map((p) => p.y))) / 2;
+        const bodies = parts
+          .map((rings, k): Body => {
+            const moved = rings.map((ring) => cleanRing(ring.map((p) => ({ x: p.x - cx, y: p.y - cy }))));
+            return { faces: memberSection(from, to, moved[0] ?? [], moved.slice(1), turnBy), ...paintOf(buildingMaterials.get(profile!.parts[k].buildingMaterial)?.surface) };
+          })
+          .filter((b) => b.faces.length);
+        if (bodies.length) return bodies;
+      }
+    }
+    const body = memberBody(from, to, section, seg?.bounds ?? null, turnBy);
+    return body ? [body.box ? { ...body, color: undefined } : { ...body, ...paint }] : null;
+  };
+  for (const b of st.beams) {
+    const storey = storeyOf(b.floor, b.story);
+    if (storey === null) continue;
+    const z0 = elevation(storey);
+    const seg = b.segments[0];
+    const section = seg?.section;
+    // the section's centre line: from Archicad's cache, else the reference line raised by the anchor
+    let from: Vec;
+    let to: Vec;
+    if (b.axis) {
+      from = [b.axis.begin.x * M, b.axis.begin.y * M, z0 + b.axis.begin.z * M];
+      to = [b.axis.end.x * M, b.axis.end.y * M, z0 + b.axis.end.z * M];
+    } else {
+      const depth = section?.kind === "rectangular" ? section.height : section?.kind === "circular" ? section.diameter : 0;
+      const row = Math.floor(b.anchor / 3);
+      const z = z0 + (b.level + (row === 0 ? depth / 2 : row === 2 ? -depth / 2 : 0)) * M;
+      const len = Math.hypot(b.end.x - b.begin.x, b.end.y - b.begin.y) * M;
+      from = [b.begin.x * M, b.begin.y * M, z];
+      to = [b.end.x * M, b.end.y * M, z + Math.tan(b.slant) * len];
+    }
+    // a curved beam: its centre line along the arc (counter-clockwise from begin to end where the angle is
+    // positive, as a curved wall's; S-Office's chained ones meet tangent so), in pieces of at most 5°
+    const along = b.arc ? arcPoints(from, to, b.arc) : [from, to];
+    const pieces = along.slice(1).map((p, k) => memberBodies(along[k], p, seg, 0));
+    const bodies = pieces.every(Boolean) ? pieces.flatMap((x) => x!) : null;
+    if (!bodies) {
+      skip("beams with no section");
+      continue;
+    }
+    objects.push({
+      storey,
+      category: categoryOf(b.layer),
+      name: b.id,
+      type: sectionName(section ?? null),
+      properties: { "Archicad Beam": [text("Element ID", b.id), length("Level", b.level), angle("Slant", b.slant)], ...classified(b.guid) },
+      material: section?.kind === "profile" ? undefined : materialOfBuilding(seg?.material),
+      bodies,
+    });
+  }
+
+  for (const col of st.columns) {
+    const storey = storeyOf(col.floor, col.story);
+    if (storey === null) continue;
+    const bottom = elevation(storey) + col.bottomOffset * M;
+    const topStorey = col.topFloor ? byFloor.get(col.topFloor) : undefined;
+    const height =
+      col.height !== null ? col.height * M : topStorey !== undefined ? elevation(topStorey) + col.topOffset * M - bottom : col.storedHeight * M;
+    const seg = col.segments[0];
+    const section = seg?.section ?? null;
+    const o = { x: col.origin.x * M, y: col.origin.y * M };
+    // A column that leans runs along its axis as Archicad last drew it (the 3D cache): its slant angle alone
+    // doesn't say (Recreation's upright posts keep 50°), and the lean's direction follows its rotation.
+    const ax = col.axis;
+    const leans = ax !== null && Math.hypot(ax.end.x - ax.begin.x, ax.end.y - ax.begin.y) > 1e-3;
+    if (!ax && col.slant && Math.abs(col.slant - Math.PI / 2) > 1e-6) approx("slanted columns with no 3D of their own stand upright");
+    const from: Vec = leans ? [ax.begin.x * M, ax.begin.y * M, elevation(storey) + ax.begin.z * M] : [o.x, o.y, bottom];
+    const to: Vec = leans ? [ax.end.x * M, ax.end.y * M, elevation(storey) + ax.end.z * M] : [o.x, o.y, bottom + height];
+    // a leaning member's section frame starts square to its lean (memberFrame), an upright one's at plan x
+    const turn = leans ? col.rotation - Math.atan2(ax.end.x - ax.begin.x, -(ax.end.y - ax.begin.y)) : col.rotation;
+    const bodies = height > 0 ? memberBodies(from, to, seg, turn) : null;
+    if (!bodies) {
+      skip("columns with no section");
+      continue;
+    }
+    const category = categoryOf(col.layer);
+    objects.push({
+      storey,
+      category,
+      name: col.id,
+      type: sectionName(section),
+      properties: { "Archicad Column": [text("Element ID", col.id), length("Height", height / M), length("Bottom Offset", col.bottomOffset)], ...classified(col.guid) },
+      material: section?.kind === "profile" ? undefined : materialOfBuilding(seg?.material),
+      bodies,
+    });
+    // its section in plan
+    const plan = sectionOutline(section, seg?.bounds ?? null, o, col.rotation);
+    if (plan) draw(storey, category, { kind: "polygon", points: plan, closed: true }, outlineAttrs);
+  }
+
+
+  let stairsDrawn = 0;
+  for (const s of st.stairs) {
+    const storey = storeyOf(s.floor, s.story);
+    if (storey === null) continue;
+    if (!s.placement || !s.stepLines.length) {
+      skip("stairs with no step lines");
+      continue;
+    }
+    const place = placer(s.placement);
+    const category = categoryOf(s.layer);
+    for (const l of s.stepLines) draw(storey, category, { kind: "line", a: place(l.a), b: place(l.b) });
+    if (s.outline.length >= 3) draw(storey, category, { kind: "polygon", points: s.outline.map(place), closed: true }, outlineAttrs);
+    if (s.walkingLine.length >= 2) draw(storey, category, { kind: "polygon", points: s.walkingLine.map(place), closed: false }, outlineAttrs);
+    stairsDrawn++;
+  }
+
+
+  let railingsDrawn = 0;
+  for (const rl of st.railings) {
+    const storey = storeyOf(rl.floor, rl.story);
+    if (storey === null) continue;
+    const nodes = rl.nodes.filter((p) => p !== null);
+    if (nodes.length < 2) {
+      skip("railings with no reference line");
+      continue;
+    }
+    const place = rl.placement ? placer(rl.placement) : (p: { x: number; y: number }): Pt => ({ x: p.x * M, y: p.y * M });
+    draw(storey, categoryOf(rl.layer), { kind: "polygon", points: nodes.map(place), closed: false });
+    railingsDrawn++;
+  }
+  if (railingsDrawn) approx("railings are their reference lines in plan, their rails, posts and panels at the heights the file gives (1 m where it gives none)");
+
+  // ---- doors, windows, skylights, objects, lamps ---------------------------------------------------
+  const lp = r.libparts;
+  // Each placed part is drawn by its own GDL scripts when the project carries its library part; a part
+  // whose scripts draw nothing, or that isn't in the project, is the see-through box of its size.
+  const lib: Library | null = r.library ? makeLibrary(r, r.library) : null;
+  const look: SurfaceLook = (material) => {
+    const i = materialOfSurface(material);
+    if (i === undefined) return {};
+    const m = materials[i];
+    return { color: m.color, material: i, ...(m.transparency ? { opacity: Math.round(100 * (1 - m.transparency)) } : {}) };
+  };
+  const fillKinds = new Map(a.fills.map((f) => [f.index, f.kind]));
+  const planLook: PlanLook = {
+    pen: penOf,
+    // a hatch is drawn as its background, a solid fill in its pen, as the drafting's fills are
+    fill: (pattern, pen, background) => {
+      const kind = fillKinds.get(pattern) ?? "solid";
+      const c = kind === "solid" ? colorOfPen(pen) : background >= 0 ? colorOfPen(background) : undefined;
+      return c === undefined ? null : { fillPattern: 1, fillFore: c, fillBack: c };
+    },
+    textHeight: 2 * PLAN_SCALE,
+  };
+  // parts alike in their library part and parameters draw alike: each such part is run once, unless its
+  // run drew random numbers (RND, seeded by the placed part), which each placing draws its own way
+  const runs = new Map<string, PartRun | null>();
+  const randomKeys = new Set<string>();
+  let boxed = 0;
+  const runOf = (part: Placeable, key: string | null): PartRun | null => {
+    if (!lib) return null;
+    if (key !== null && randomKeys.has(key)) key = null;
+    if (key !== null && runs.has(key)) return runs.get(key)!;
+    let run: PartRun | null = null;
+    try {
+      run = runPart(lib, part);
+    } catch {
+      run = null;
+    }
+    if (run && !run.bodies.length && !run.plan.length && !ranClean(run)) run = null;
+    if (key !== null && run?.random) randomKeys.add(key);
+    else if (key !== null) runs.set(key, run);
+    return run;
+  };
+  const objectFrame = (o: { angle: number; mirrored: boolean }, origin: Vec, run: PartRun | null): PartFrame => {
+    // the run's own placement turns a stair part by its stair's step line; otherwise the part's angle
+    const m = run?.place;
+    const x: [number, number] = m ? [m[0], m[4]] : [Math.cos(o.angle) * (o.mirrored ? -1 : 1), Math.sin(o.angle) * (o.mirrored ? -1 : 1)];
+    const y: [number, number] = m ? [m[1], m[5]] : [-Math.sin(o.angle), Math.cos(o.angle)];
+    return { o: origin, x, y };
+  };
+  const gdlSet = (name: string | undefined, params: readonly GdlParam[]): PropertySets => {
+    const props = params.map(gdlProperty).filter((p) => p !== null);
+    return props.length ? { [`${name?.trim() || "Library Part"}`]: props } : {};
+  };
+  // curtain walls, after the parts' runs are set up: a panel its own library part makes is that part
+  const panelPart = new Map(lp.objects.filter((o) => o.owner?.kind === "curtain wall panel").map((o) => [o.owner!.guid, o]));
+  const panelPartsDrawn = new Set<string>();
+  for (const cw of st.curtainWalls) {
+    const storey = storeyOf(cw.floor, cw.story);
+    if (storey === null) continue;
+    const segments = new Map(cw.segments.map((s) => [s.guid, s]));
+    // frames' and panels' z are absolute (their segments' are above the story)
+    const at = (p: { x: number; y: number; z: number }): Vec => [p.x * M, p.y * M, p.z * M];
+    const frames: number[][] = [];
+    for (const f of cw.frames) {
+      const seg = (f.segment && segments.get(f.segment)) || cw.segments[0];
+      if (f.section && seg) {
+        const [a, b] = [at(f.axis.begin), at(f.axis.end)];
+        const d = [seg.end.x - seg.begin.x, seg.end.y - seg.begin.y];
+        const dl = Math.hypot(d[0], d[1]) || 1;
+        const n: Vec = [-d[1] / dl, d[0] / dl, 0];
+        const along: Vec = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const al = Math.hypot(...along);
+        if (!al) continue;
+        // across the face: square to the axis, in the curtain wall's plane
+        const across = cross(n, along.map((v) => v / al) as unknown as Vec);
+        const w = f.section.width * M;
+        const o: Vec = [a[0] + n[0] * f.section.depthFrom * M - across[0] * (w / 2), a[1] + n[1] * f.section.depthFrom * M - across[1] * (w / 2), a[2] - across[2] * (w / 2)];
+        const depth = (f.section.depthTo - f.section.depthFrom) * M;
+        if (!depth || !w) continue;
+        frames.push(...boxFaces(o, along, [across[0] * w, across[1] * w, across[2] * w], [n[0] * depth, n[1] * depth, 0]));
+      } else if (f.boundsOfBody) {
+        const [lo, hi] = [at(f.bounds.min), at(f.bounds.max)];
+        frames.push(...boxFaces(lo, [hi[0] - lo[0], 0, 0], [0, hi[1] - lo[1], 0], [0, 0, hi[2] - lo[2]]));
+      }
+    }
+    const panels: number[][] = [];
+    const frameAxis = new Map(cw.frames.map((f) => [f.guid, f.axis]));
+    let open = 0;
+    for (const p of cw.panels) {
+      // a panel its own library part makes (a CW Window): that part, run on the panel where it stands
+      // (frames that don't close round it: the rectangle they span)
+      const own = panelPart.get(p.guid);
+      const corners = own ? (p.polygon ?? panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]))) : null;
+      const ownRun = own && corners ? runOf(own, own.libPart ? `${own.libPart.fileName}|${JSON.stringify(own.params)}` : null) : null;
+      const seg = segments.get(p.segments[0]) ?? cw.segments[0];
+      const ownBodies = own && ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, look) : [];
+      if (own && ownBodies.length) {
+        objects.push({ storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: { ...gdlSet(own.libPart?.name, own.params), ...classified(own.guid) }, bodies: ownBodies });
+        panelPartsDrawn.add(own.guid);
+        continue;
+      }
+      if (p.polygon && p.polygon.length >= 3) {
+        panels.push(...sheetFaces(p.polygon.map(at)));
+        continue;
+      }
+      // frames that don't close a loop round it (a louvre's slats among them, rails that miss by a few
+      // mm): the rectangle its frames span, where they lie in one plane
+      const box = panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]));
+      if (box) {
+        panels.push(...sheetFaces(box.map(at)));
+        approx("curtain wall panels whose frames don't close round them are the rectangle their frames span");
+      } else open++;
+    }
+    if (open) approx("some curtain wall panels couldn't be placed");
+    const bodies: Body[] = [];
+    if (frames.length) bodies.push({ faces: frames, color: FRAME });
+    if (panels.length) bodies.push({ faces: panels, color: GLASS });
+    if (!bodies.length) {
+      skip("curtain walls with no frames or panels");
+      continue;
+    }
+    objects.push({ storey, category: categoryOf(cw.layer), name: cw.id, type: "Curtain Wall", properties: { "Archicad Curtain Wall": [text("Element ID", cw.id)], ...classified(cw.guid) }, bodies });
+  }
+
+  // the doors and windows in walls that are bodies, cut out of them once all are known
+  const bodyCuts = new Map<number, { start: Pt; u: Pt; cuts: { a0: number; a1: number; z0: number; z1: number }[] }>();
+  for (const [kind, list] of [
+    ["door", lp.doors],
+    ["window", lp.windows],
+  ] as const) {
+    for (const o of list) {
+      const host = o.wall ? hosts.get(o.wall) : undefined;
+      if (!host) {
+        // a door in a hotlinked module's own copy of a wall: the copy isn't placed (the module's placed walls are), nor is the door
+        if (!(o.wall && moduleCopyWalls.has(o.wall))) skip(`${kind}s in walls that weren't made`);
+        continue;
+      }
+      const width = o.width * M;
+      const height = o.height * M;
+      if (width <= 0 || height <= 0) {
+        skip(`${kind}s of no size`);
+        continue;
+      }
+      const { p, dir } = host.along(openingCentre(o) * M);
+      const n = { x: -dir.y, y: dir.x };
+      const at = { x: p.x + n.x * host.centre, y: p.y + n.y * host.centre };
+      // the sill is measured from the opening's own story (read.ts turns ones set from the wall's base into that), which can differ from its wall's
+      const own = o.floor ? byFloor.get(o.floor) : undefined;
+      const sill = elevation(own ?? host.storey) + o.sill * M;
+      if (host.body) {
+        const c = openingCentre(o) * M;
+        (bodyCuts.get(host.body.object) ?? bodyCuts.set(host.body.object, { ...host.body, cuts: [] }).get(host.body.object)!).cuts.push({ a0: c - width / 2, a1: c + width / 2, z0: sill, z1: sill + height });
+      }
+      const t = Math.max(host.thickness, 1);
+      const corner: Vec = [at.x - (dir.x * width) / 2 - (n.x * t) / 2, at.y - (dir.y * width) / 2 - (n.y * t) / 2, sill];
+      const category = o.layer > 0 ? categoryOf(o.layer) : host.category;
+      // its scripts' frame: x along the wall (reversed when mirrored), y out of the face it opens to, z up,
+      // the origin on that face at the middle of its foot
+      const run = runOf(o, o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}|${round(t)}|${round(width)}|${round(height)}|${o.mirrored}|${o.otherSide}` : null);
+      const out = o.otherSide ? { x: -n.x, y: -n.y } : n;
+      const frame: PartFrame = { o: [at.x + (out.x * t) / 2, at.y + (out.y * t) / 2, sill], x: [dir.x * (o.mirrored ? -1 : 1), dir.y * (o.mirrored ? -1 : 1)], y: [out.x, out.y] };
+      const bodies = run ? partBodiesOf(run, frame, look) : [];
+      // an opening its scripts draw nothing in (an empty opening) is its hole in the wall
+      const empty = !!run && !bodies.length && ranClean(run);
+      if (!bodies.length && !empty) boxed++;
+      openings.push({
+        kind,
+        storey: host.storey,
+        category,
+        name: o.id,
+        type: o.libPart?.name ?? "",
+        properties: { [`Archicad ${kind === "door" ? "Door" : "Window"}`]: [text("Element ID", o.id), text("Library Part", o.libPart?.name ?? ""), length("Width", o.width), length("Height", o.height), length("Sill", o.sill)], ...gdlSet(o.libPart?.name, o.params), ...classified(o.guid) },
+        wall: host.wall,
+        at,
+        width: round(width),
+        height: round(height),
+        sill: round(sill),
+        bodies: bodies.length || empty ? bodies : [{ faces: boxFaces(corner, [dir.x * width, dir.y * width, 0], [n.x * t, n.y * t, 0], [0, 0, height]), box: true }],
+        ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
+      });
+      // its plan symbol, or its footprint across the wall
+      const symbol = run ? partPlan(run, frame, planLook) : [];
+      if (symbol.length) for (const it of symbol) draw(host.storey, category, it.shape, it.attrs);
+      else draw(host.storey, category, { kind: "polygon", points: footprint(corner, dir, n, width, t), closed: true }, outlineAttrs);
+    }
+  }
+
+  for (const [k, { start, u, cuts }] of bodyCuts) {
+    const cut = cutBodies(objects[k].bodies, { start, u }, cuts);
+    if (cut) objects[k] = { ...objects[k], bodies: cut };
+    else approx("some doors and windows in walls that are bodies (slanted, profiled, of two thicknesses) aren't cut through them");
+  }
+
+  for (const s of lp.skylights) {
+    const storey = storeyOf(s.floor);
+    if (storey === null) continue;
+    const width = s.width * M;
+    const height = s.height * M;
+    if (width <= 0 || height <= 0) {
+      skip("skylights of no size");
+      continue;
+    }
+    // a pane across the roof's pitch, rising along its azimuth
+    const u: Vec = [Math.cos(s.azimuth) * width, Math.sin(s.azimuth) * width, 0];
+    const v: Vec = [-Math.sin(s.azimuth) * Math.cos(s.pitch) * height, Math.cos(s.azimuth) * Math.cos(s.pitch) * height, Math.sin(s.pitch) * height];
+    const z = elevation(storey) + s.level * M;
+    const o: Vec = [s.position.x * M - u[0] / 2, s.position.y * M - u[1] / 2, z];
+    openings.push({
+      kind: "window",
+      storey,
+      category: categoryOf(s.layer),
+      name: s.id,
+      type: s.libPart?.name ?? "",
+      properties: { "Archicad Skylight": [text("Element ID", s.id), text("Library Part", s.libPart?.name ?? ""), length("Width", s.width), length("Height", s.height)], ...gdlSet(s.libPart?.name, s.params), ...classified(s.guid) },
+      at: { x: s.position.x * M, y: s.position.y * M },
+      width: round(width),
+      height: round(height),
+      sill: round(z),
+      bodies: [{ faces: boxFaces(o, u, v, [0, 0, 50]), box: true }],
+    });
+  }
+
+  const owned = new Map<string, number>();
+  /** the built-in markers each section or elevation places on the plan, by the section's GUID */
+  const markers = new Map<string, (typeof lp.objects)[number][]>();
+  let stairPartsDrawn = 0;
+  /** objects placed in a worksheet, detail, section or layout: 2D there, drawn with the view's drafting */
+  const inViews: { o: (typeof lp.objects)[number]; kind: DatabaseKind }[] = [];
+  /** zone stamps, by GUID: the file gives them no story, so each is drawn with its zone */
+  const stamps = new Map<string, (typeof lp.objects)[number]>();
+  const stamped = new Set(r.drafting.zones.flatMap((z) => (z.stamp ? [z.stamp] : [])));
+  // the parts of a railing's lead-in segment, which Archicad keeps but never places or draws
+  // (and the rail ends it places where its first node was left)
+  const leadIn = new Set(st.railings.flatMap((rl) => rl.unusedParts ?? []));
+  const leadInPoints = st.railings.flatMap((rl) => (rl.leadIn ? [rl.leadIn] : []));
+  // (one a later node owns is drawn on that node, wherever its Symb was left)
+  const nodeOwned = new Set(st.railings.flatMap((rl) => Object.entries(rl.nodeParts ?? {}).flatMap(([g, k]) => (rl.nodes[k] ? [g] : []))));
+  const atLeadIn = (o: (typeof lp.objects)[number]): boolean =>
+    /rail end|railing connection/.test(o.owner?.kind ?? "") && !nodeOwned.has(o.owner!.guid) && leadInPoints.some((p) => Math.hypot(p.x - o.position.x, p.y - o.position.y) < 0.5);
+  const railingOfPart = new Map<string, (typeof st.railings)[number]>();
+  for (const rl of st.railings) for (const g of [...Object.keys(rl.componentSegment), ...Object.keys(rl.nodeParts ?? {}), ...Object.values(rl.parts).flat()]) if (!railingOfPart.has(g)) railingOfPart.set(g, rl);
+  for (const o of [...lp.objects, ...lp.lamps]) {
+    if (o.owner && (leadIn.has(o.owner.guid) || atLeadIn(o))) continue;
+    if (panelPartsDrawn.has(o.guid)) continue;
+    if (o.owner?.kind === "section segment") {
+      // a section's or elevation's built-in marker on the plan (its story markers are drawn in its view)
+      if (!/story marker/i.test(o.libPart?.name ?? "") && o.libPart?.subtype?.toUpperCase().startsWith(STORY_MARKER) !== true) (markers.get(o.owner.guid) ?? markers.set(o.owner.guid, []).get(o.owner.guid)!).push(o);
+      else owned.set("story marker", (owned.get("story marker") ?? 0) + 1);
+      continue;
+    }
+    if (o.owner) {
+      // a stair's or railing's part: drawn in 3D by its scripts from what its stair or railing gives it;
+      // its stair or railing draws the plan
+      if (/stair|rail|tread|riser|stringer|post|panel|baluster|curtain/i.test(o.owner.kind) && lib && !onUprightSegment(r, o)) {
+        // a railing's part is on its railing's story: its Symb's floor is often the ground floor's
+        // (Water Educational Center's first-floor railings, Jooste House's lower-ground ones)
+        const ownRailing = railingOfPart.get(o.owner.guid);
+        // (a railing in a hotlinked module names the module's floor: its parts' own floor places them)
+        const storey = (ownRailing ? storeyOf(ownRailing.floor, ownRailing.story) : null) ?? storeyOf(o.floor);
+        const run = storey === null || staleRailProfile(o) ? null : runOf(o, null);
+        // A curtain wall's scripted part (a CW Window panel, a Junction, a Sun Shade) stands at the project's origin,
+        // its place in the wall not stored where it is read (Jooste's 76 floated there, 113 m off): its curtain wall
+        // draws the panel plainly where it is, and a junction or accessory is left out. A built-in frame or panel is
+        // drawn from its own geometry, which is in place.
+        // (its height may be kept: Recreation Center's door panel stood 0.31 m below the origin)
+        if (/curtain/.test(o.owner.kind) && run && run.via !== "builtin" && !o.position.x && !o.position.y) {
+          approx(/panel/.test(o.owner.kind) ? "curtain wall panels made by their own library parts are plain panels where the panel's corners aren't read" : "curtain wall junctions and accessories made by their own library parts are left out");
+          continue;
+        }
+        if (storey !== null) {
+          const origin: Vec = [o.position.x * M, o.position.y * M, elevation(storey) + o.position.z * M];
+          // a railing's part its own script drew, standing at the project's origin: its place on its railing isn't
+          // stored where it is read (Recreation Center's 31 posts stood in a row there, 534 m from the building), so
+          // it is drawn from its railing's data, as one whose script drew nothing is
+          const unplaced = /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) && !!run && run.via !== "builtin" && !o.position.x && !o.position.y && !o.position.z;
+          let bodies = run && !unplaced ? partBodiesOf(run, objectFrame(o, origin, run), look) : [];
+          if (!bodies.length) {
+            // a tread, riser or stringer whose macro is in Archicad's own library, or a railing part its
+            // script can't draw: drawn from its stair's or railing's data. A stair part whose own scripts
+            // ran and drew, but all at one point, is left so: a landing's beam, given no landing outline,
+            // draws its end plates at its origin, where the stair's data would make it a stringer the
+            // stair's whole length.
+            // (a run whose every point is the same point drew nothing: a profiled landing stringer whose end
+            // plates' transform is zero puts them all at its origin, with no size)
+            const drewAtAPoint = run !== null && !unplaced && run.via !== "builtin" && hasSize(run.bodies) && ![...run.warnings.keys()].some((w) => w.startsWith("no macro "));
+            const stairPart = drewAtAPoint ? [] : stairPartBodies(r, o);
+            const drawn = stairPart.length ? stairPart : railingPartBodies(r, o);
+            const turn = stairPart.length ? stairPartAngle(r, o) : o.angle;
+            if (drawn.length) {
+              bodies = partBodiesOf({ bodies: drawn }, { o: origin, x: [Math.cos(turn), Math.sin(turn)], y: [-Math.sin(turn), Math.cos(turn)] }, look);
+              if (bodies.length && stairPart.length) stairPartsDrawn++;
+            }
+          }
+          if (bodies.length) {
+            // a railing's part stands on its railing's reference line, which climbs a stair with its nodes
+            const line = /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) ? railingLine(r, o) : null;
+            if (line) bodies = bodies.map((b) => ({ ...b, faces: b.faces.map((f) => f.map((v, i) => (i % 3 === 2 ? v + line(f[i - 2] / M, f[i - 1] / M) * M : v))) }));
+            objects.push({ storey, category: categoryOf(o.layer), name: o.id, type: o.libPart?.name ?? "", properties: { ...gdlSet(o.libPart?.name, o.params), ...classified(o.guid) }, bodies });
+            continue;
+          }
+        }
+      }
+      // a tread or riser slot Archicad keeps unused draws nothing there either
+      if (!unusedStairSlot(r, o) && !onUprightSegment(r, o)) owned.set(o.owner.kind, (owned.get(o.owner.kind) ?? 0) + 1);
+      continue;
+    }
+    // an object drawn in a view other than a floor plan isn't in the model (a hotlinked module's own
+    // database holds the module's copy, placed with each of its placements)
+    if (stamped.has(o.guid)) {
+      stamps.set(o.guid, o);
+      continue;
+    }
+    // a layout's drawing title (where it stands is on its sheet, not in the model: Jooste's eleven came in as boxes
+    // at the project's origin)
+    if (o.libPart?.subtype?.toUpperCase().startsWith(DRAWING_TITLE)) {
+      skip("drawing titles");
+      continue;
+    }
+    const viewKind = o.database ? r.drafting.databases.get(o.database) : undefined;
+    if (viewKind && viewKind !== "floorPlan") {
+      if (viewKind !== "hotlinkModule") inViews.push({ o, kind: viewKind });
+      continue;
+    }
+    const storey = storeyOf(o.floor);
+    if (storey === null) continue;
+    const a2 = o.a * M;
+    const b2 = o.b * M;
+    const h = (o.height ?? 0) * M;
+    const sized = a2 > 0 || b2 > 0;
+    // the part's own x runs along its angle (mirrored: the other way), y square to it
+    const dir = { x: Math.cos(o.angle), y: Math.sin(o.angle) };
+    const n = { x: -dir.y, y: dir.x };
+    const sx = o.mirrored ? -1 : 1;
+    const z = elevation(storey) + o.position.z * M;
+    const corner: Vec = [o.position.x * M, o.position.y * M, z];
+    const u: Vec = [dir.x * a2 * sx, dir.y * a2 * sx, 0];
+    const v: Vec = [n.x * b2, n.y * b2, 0];
+    const category = categoryOf(o.layer);
+    const run = runOf(o, o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}` : null);
+    // a grid line's marker whose script is in Archicad's own library: its line and bubbles drawn from its parameters
+    const grid = !run ? gridMarker(o, PLAN_SCALE) : null;
+    if (grid) {
+      // on every story's plan where it shows on all (AC_StoryVisibility "All"), as Archicad shows it
+      const all = o.params.some((q) => q.name === "AC_StoryVisibility_i" && q.value === 1);
+      for (const k of all ? storeys.keys() : [storey]) for (const it of grid) draw(k, category, it.shape, it.attrs);
+      continue;
+    }
+    const frame = objectFrame(o, corner, run);
+    const bodies = run ? partBodiesOf(run, frame, look) : [];
+    // a label, stamp, marker or plan symbol, or a part its scripts draw nothing in 3D for: its plan
+    // symbol, with nothing in 3D (a part of no size, a lamp say, that draws in plan only, too)
+    const subtype = o.libPart?.subtype?.toUpperCase();
+    const modelPart = !subtype || subtype === SUBTYPE.generalObject || subtype === SUBTYPE.modelElement || subtype === SUBTYPE.lamp;
+    if (!sized && !bodies.length && !run?.plan.length) {
+      // a part of no size that draws nothing: a section's story marker, an opening's plan marker…
+      skip(subtype?.startsWith(STORY_MARKER) ? "story markers" : subtype?.startsWith(OPENING_SYMBOL) ? "openings' plan symbols (the openings are cut)" : "objects of no size");
+      continue;
+    }
+    if (run && !bodies.length && run.plan.length && (!run.has3d || !modelPart || ranClean(run) || !sized)) {
+      for (const it of partPlan(run, frame, planLook)) draw(storey, category, it.shape, it.attrs);
+      continue;
+    }
+    if (!bodies.length) boxed++;
+    objects.push({
+      storey,
+      category,
+      name: o.id,
+      type: o.libPart?.name ?? "",
+      properties: { [`Archicad ${"on" in o ? "Lamp" : "Object"}`]: [text("Element ID", o.id), text("Library Part", o.libPart?.name ?? ""), length("A", o.a), length("B", o.b), length("Height", o.height ?? 0)], ...gdlSet(o.libPart?.name, o.params), ...classified(o.guid) },
+      bodies: bodies.length ? bodies : [{ faces: boxFaces(corner, u, v, [0, 0, Math.max(h, 10)]), box: true }],
+      ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
+    });
+    const symbol = run ? partPlan(run, frame, planLook) : [];
+    if (symbol.length) for (const it of symbol) draw(storey, category, it.shape, it.attrs);
+    else if (sized) draw(storey, category, { kind: "polygon", points: footprint(corner, { x: u[0] / (a2 || 1), y: u[1] / (a2 || 1) }, n, a2, b2), closed: true }, outlineAttrs);
+  }
+  // parts Archicad generates for stairs and railings are placed by their element's scripts, not where they stand
+  let parts = 0;
+  for (const [kind, n] of owned)
+    // a stair's own plan symbols (grid, numbering, walking line, description) are drawn from its lines
+    if (kind === "stair") continue;
+    else if (/stair|rail/.test(kind)) parts += n;
+    else if (kind === "story marker") skip("story markers", n);
+  skip("stair and railing parts whose scripts drew nothing", parts);
+  // sections and elevations on the plan, drawn plainly from their built-in markers (whose scripts are in
+  // Archicad itself): a section's line through its markers with its ID in a bubble at each end, an
+  // elevation's bubble with its ID, on every story's plan
+  let markersDrawn = 0;
+  for (const group of markers.values()) {
+    const items = sectionMarks(group, PLAN_SCALE);
+    if (!items.length) continue;
+    markersDrawn++;
+    const category = categoryOf(group[0].layer);
+    for (const k of storeys.keys()) for (const it of items) draw(k, category, it.shape, it.attrs);
+  }
+  if (markersDrawn) approx("section and elevation markers are drawn plainly: a section's line and a bubble with its ID at each end, an elevation's bubble with its ID");
+  if (stairsDrawn) approx(stairPartsDrawn ? "stairs are their outline, step lines and walking line in plan; their treads, risers and stringers are drawn plainly from the stair's data where their scripts are in Archicad's own library" : "stairs are their outline, step lines and walking line in plan, with no 3D");
+  if (boxed) approx("doors, windows and objects whose library part isn't in the project, or whose scripts drew nothing, are boxes of their size");
+
+  // ---- drafting: on its story's plan, or in its view (a layer of its own) ---------------------------
+  const d = r.drafting;
+  const views = new Map<string, ArchicadView>();
+  const viewCount = new Map<string, number>();
+  const planSinks = new Map<number, Sink>();
+  /** where a drafting item is drawn: its story's plan, or its view's layer; null for a hotlinked module's own copy */
+  const sinkOf = (p: DraftPlacement): Sink | null => {
+    const where = p.ownerKind;
+    if (where === "hotlinkModule") return null;
+    if (where && where !== "floorPlan" && p.owner) {
+      let view = views.get(p.owner);
+      if (!view) {
+        const label = VIEW_NAMES[where] ?? "View";
+        const n = (viewCount.get(label) ?? 0) + 1;
+        viewCount.set(label, n);
+        view = { name: `${label} ${n}`, sheet: where === "layout" || where === "masterLayout", items: [] };
+        views.set(p.owner, view);
+      }
+      const items = view.items;
+      return {
+        scale: view.sheet ? 1 : PLAN_SCALE,
+        put: (category, shape, attrs, gradient, line, symbol) => {
+          const item: ArchicadView["items"][number] = { category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) };
+          items.push(item);
+          if (pendingOrder) setDrawOrder(item, pendingOrder);
+        },
+      };
+    }
+    const storey = storeyOf(p.floor, p.story);
+    if (storey === null) return null;
+    let sink = planSinks.get(storey);
+    if (!sink) planSinks.set(storey, (sink = { scale: PLAN_SCALE, put: (category, shape, attrs, gradient, line, symbol) => draw(storey, category, shape, attrs, gradient, line, symbol) }));
+    return sink;
+  };
+  const pt = (x: number, y: number): Pt => ({ x: x * M, y: y * M });
+  const orderOf = (p: DraftPlacement): DrawOrder | null => (p.order === null || p.sequence === null ? null : [p.order, p.sequence]);
+
+  for (const l of d.lines) {
+    const out = sinkOf(l);
+    pendingOrder = orderOf(l);
+    if (out) putLined(out, categoryOf(l.layer), { kind: "line", a: pt(l.begin.x, l.begin.y), b: pt(l.end.x, l.end.y) }, penOf(l.pen), l.lineType);
+  }
+  for (const arc of d.arcs) {
+    const out = sinkOf(arc);
+    pendingOrder = orderOf(arc);
+    if (out) putLined(out, categoryOf(arc.layer), arcShape(arc), penOf(arc.pen), arc.lineType);
+  }
+  for (const pl of d.polylines) {
+    const out = sinkOf(pl);
+    pendingOrder = orderOf(pl);
+    if (!out) continue;
+    const runs = draftRings(pl.shape, !pl.closed);
+    for (const run of runs) if (run.length >= 2) putLined(out, categoryOf(pl.layer), { kind: "polygon", points: run, closed: pl.closed }, { ...penOf(pl.pen), fillPattern: 0 }, pl.lineType);
+  }
+  for (const sp of d.splines) {
+    const out = sinkOf(sp);
+    pendingOrder = orderOf(sp);
+    if (out && sp.points.length >= 4) putLined(out, categoryOf(sp.layer), { kind: "polygon", points: splinePoints(sp.points, sp.handles), closed: false }, { ...penOf(sp.pen), fillPattern: 0 }, sp.lineType);
+  }
+  const fills = new Map(a.fills.map((f) => [f.index, f]));
+  let hatched = 0;
+  let averaged = 0;
+  for (const f of d.fills) {
+    const out = sinkOf(f);
+    pendingOrder = orderOf(f);
+    if (!out) continue;
+    const contours = draftRings(f.shape, false).filter((ring) => ring.length >= 3);
+    if (!contours.length) continue;
+    const category = categoryOf(f.layer);
+    const def = fills.get(f.fill);
+    const kind = def?.kind ?? "solid";
+    // a solid fill in its pen; a vectorial or symbol fill's lines in its pen over its background; a
+    // gradient as a gradient; an image fill as its background
+    const imageColor = kind === "image" && def?.image ? imageColors?.get(imageFileKey(def.image)) : undefined;
+    if (imageColor) averaged++;
+    const fillColor = imageColor ? palette(imageColor) : kind === "empty" ? (f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined) : kind === "solid" || ((kind === "linear-gradient" || kind === "radial-gradient") && f.backgroundPen < 0) ? colorOfPen(f.pen) : f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined;
+    const unit = M * (def?.scaled ? 1 : out.scale);
+    const symbol = kind === "symbol" && def?.symbol ? symbolStrokes(contours, def, f, unit, 0.25 * out.scale) : null;
+    const strokes = kind === "vectorial" && def?.lines.length ? hatchStrokes(contours, def, f, unit) : symbol?.strokes ?? null;
+    const gradient = kind === "linear-gradient" || kind === "radial-gradient" ? gradientOf(def!, f, contours) : undefined;
+    if (kind !== "solid" && kind !== "empty" && kind !== "symbol" && !strokes && !gradient && !imageColor) hatched++;
+    const contour = f.contourShown ? penOf(f.contourPen) : null;
+    const contourLine = f.contourShown ? lineOf(f.contourLineType) : undefined;
+    if (fillColor !== undefined) {
+      const shape = contours.length > 1 ? keyhole(contours[0], contours.slice(1)) : contours[0];
+      out.put(category, { kind: "polygon", points: shape, closed: true }, { fillPattern: 1, fillFore: fillColor, fillBack: fillColor, lineStyle: contour && contours.length === 1 ? 2 : 0, ...(contour && contours.length === 1 ? contour : {}) }, gradient, contour && contours.length === 1 ? contourLine : undefined);
+      if (contour && contours.length > 1) for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, { ...contour, fillPattern: 0 }, undefined, contourLine);
+    } else if (contour) for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, { ...contour, fillPattern: 0 }, undefined, contourLine);
+    // a symbol fill's filled shapes, in its pen
+    for (const sh of symbol?.filled ?? []) {
+      const color = colorOfPen(f.pen);
+      out.put(category, { kind: "polygon", points: sh.length > 1 ? keyhole(sh[0], sh.slice(1)) : sh[0], closed: true }, { fillPattern: 1, fillFore: color, fillBack: color, lineStyle: 0 });
+    }
+    // the hatch: one polyline through every dash, the joins between dashes hidden, as Vectorworks keeps hatch strokes
+    if (strokes?.length) out.put(category, { kind: "polyline", points: strokes.flat(), closed: false, ...(strokes.length > 1 ? { hidden: strokes.slice(1).map((_, i) => 2 * i + 1) } : {}) }, { ...penOf(f.pen), fillPattern: 0 });
+  }
+  if (hatched) approx("image fills whose image couldn't be opened are their background colour");
+  if (averaged) approx("image fills are their image's average colour");
+  for (const t of d.texts) {
+    const out = sinkOf(t);
+    pendingOrder = orderOf(t);
+    if (!out || !t.content.trim()) continue;
+    const run = t.runs[0];
+    const justify = t.paragraphs[0]?.justify;
+    out.put(
+      categoryOf(t.layer),
+      { kind: "text", at: pt(t.point.x, t.point.y), text: t.content, height: Math.max(1, (run?.size ?? 2.5) * out.scale), angle: deg(t.angle), hAlign: justify === "center" ? 2 : justify === "right" ? 3 : 1 },
+      run ? penOf(run.pen) : undefined,
+    );
+  }
+  for (const dim of d.dimensions) {
+    const out = sinkOf(dim);
+    pendingOrder = orderOf(dim);
+    if (!out) continue;
+    const on = dim.points.map((p) => p.onLine).filter((p) => p !== null);
+    if (on.length < 2) continue;
+    const category = categoryOf(dim.layer);
+    const line = on.map((p) => pt(p.x, p.y));
+    out.put(category, { kind: "line", a: line[0], b: line.at(-1)! });
+    const tick = 1.25 * out.scale;
+    const len = Math.hypot(dim.direction.x, dim.direction.y) || 1;
+    const u = { x: dim.direction.x / len, y: dim.direction.y / len };
+    for (const p of dim.points) {
+      if (!p.onLine) continue;
+      const q = line[on.indexOf(p.onLine)];
+      // its witness line from the measured point, when that is known, and a tick
+      if (!p.element && (p.point.x || p.point.y)) out.put(category, { kind: "line", a: pt(p.point.x, p.point.y), b: q });
+      out.put(category, { kind: "line", a: { x: q.x - ((u.x - u.y) * tick) / 2, y: q.y - ((u.y + u.x) * tick) / 2 }, b: { x: q.x + ((u.x - u.y) * tick) / 2, y: q.y + ((u.y + u.x) * tick) / 2 } });
+    }
+    for (let k = 1; k < line.length; k++) {
+      const [p, q] = [line[k - 1], line[k]];
+      const value = Math.hypot(q.x - p.x, q.y - p.y);
+      if (value < 0.5) continue;
+      out.put(category, {
+        kind: "text",
+        at: { x: (p.x + q.x) / 2 - u.y * tick * 0.4, y: (p.y + q.y) / 2 + u.x * tick * 0.4 },
+        text: String(Math.round(value)),
+        height: 2 * out.scale,
+        hAlign: 2,
+        angle: uprightDeg(Math.atan2(u.y, u.x)),
+      });
+    }
+  }
+  if (d.dimensions.length) approx("dimensions are lines and texts");
+  for (const lv of d.levelDimensions) {
+    const out = sinkOf(lv);
+    pendingOrder = orderOf(lv);
+    if (!out) continue;
+    const at = pt(lv.point.x, lv.point.y);
+    out.put(categoryOf(lv.layer), { kind: "locus", at });
+    if (lv.level !== null) out.put(categoryOf(lv.layer), { kind: "text", at: { x: at.x + out.scale, y: at.y + out.scale }, text: `${lv.level >= 0 ? "+" : ""}${lv.level.toFixed(2)}`, height: 2 * out.scale });
+  }
+  for (const h of d.hotspots) {
+    const out = sinkOf(h);
+    pendingOrder = orderOf(h);
+    if (out) out.put(categoryOf(h.layer), { kind: "locus", at: pt(h.point.x, h.point.y) });
+  }
+  for (const z of d.zones) {
+    const out = sinkOf(z);
+    pendingOrder = orderOf(z);
+    if (!out) continue;
+    const contours = draftRings(z.shape, false).filter((ring) => ring.length >= 3);
+    if (!contours.length) continue;
+    const category = categoryOf(z.layer);
+    for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, outlineAttrs);
+    // its stamp's plan symbol where the stamp draws one, else the zone's name, number and area
+    const stamp = z.stamp ? stamps.get(z.stamp) : undefined;
+    const run = stamp ? runOf(stamp, stamp.libPart ? `${stamp.libPart.fileName}|${JSON.stringify(stamp.params)}` : null) : null;
+    const symbol = stamp && run ? partPlan(run, objectFrame(stamp, [stamp.position.x * M, stamp.position.y * M, 0], run), planLook) : [];
+    for (const it of symbol) out.put(categoryOf(stamp!.layer), it.shape, it.attrs);
+    if (symbol.some((it) => it.shape.kind === "text")) continue;
+    const c0 = centroid(contours[0]);
+    const label = [z.name.trim(), z.number.trim()].filter(Boolean).join("\r");
+    const m2 = (Math.abs(area2(contours[0])) - contours.slice(1).reduce((s, h2) => s + Math.abs(area2(h2)), 0)) / 2 / 1e6;
+    out.put(category, { kind: "text", at: c0, text: `${label}${label ? "\r" : ""}${m2.toFixed(2)} m²`, height: 2.5 * out.scale, hAlign: 2 });
+  }
+  pendingOrder = null;
+  // objects in a view: their plan symbol there, or their footprint
+  for (const { o, kind } of inViews) {
+    const out = sinkOf({ guid: o.guid, story: null, layer: o.layer, order: null, sequence: null, owner: o.database, ownerKind: kind, floor: null, group: o.group });
+    if (!out) continue;
+    const category = categoryOf(o.layer);
+    const corner: Vec = [o.position.x * M, o.position.y * M, 0];
+    const run = runOf(o, o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}` : null);
+    const symbol = run ? partPlan(run, objectFrame(o, corner, run), planLook) : [];
+    const grid = !run ? gridMarker(o, out.scale) : null;
+    if (symbol.length) for (const it of symbol) out.put(category, it.shape, it.attrs);
+    else if (grid) for (const it of grid) out.put(category, it.shape, it.attrs);
+    else if (o.a > 0 || o.b > 0) {
+      const dir = { x: Math.cos(o.angle) * (o.mirrored ? -1 : 1), y: Math.sin(o.angle) * (o.mirrored ? -1 : 1) };
+      out.put(category, { kind: "polygon", points: footprint(corner, dir, { x: -Math.sin(o.angle), y: Math.cos(o.angle) }, o.a * M, o.b * M), closed: true }, outlineAttrs);
+    }
+  }
+  // cameras: where they stand and look, from Project Zero (a hotlinked module's own are its copy's)
+  const cameras: ArchicadCamera[] = d.cameras
+    .filter((cam) => cam.ownerKind !== "hotlinkModule" && cam.viewCone > 0 && cam.viewCone < 180)
+    .map((cam) => ({ name: cam.name.trim() || "Camera", eye: [cam.eye.x * M, cam.eye.y * M, cam.eye.z * M], target: [cam.target.x * M, cam.target.y * M, cam.target.z * M], viewCone: cam.viewCone }));
+  if (cameras.length) approx("cameras are saved views, each opening in 3D through its camera");
+
+  /**
+   * A grid line's marker (Archicad's Standard grid marker, not in the project), from its parameters: its line from
+   * where it stands along its angle for AC_Length (an arc of AC_Radius through AC_Angle for an arc grid), in its line
+   * pen, and at each end AC_MarkerStart and AC_MarkerEnd ask for, a circle AC_MarkerSize across on paper (at
+   * `scale`) just past the end, with its AC_MarkerText_1 centred in it at AC_TextSize_1. Null for any other part.
+   */
+  function gridMarker(o: (typeof lp.objects)[number], scale: number): { shape: NewShape; attrs?: Partial<Attributes> }[] | null {
+    if (!/grid marker/i.test(o.libPart?.fileName ?? "") && o.libPart?.subtype?.toUpperCase() !== GRID_MARKER) return null;
+    const param = (name: string): unknown => o.params.find((q) => q.name.toLowerCase() === name.toLowerCase())?.value;
+    const num = (name: string, or: number): number => (typeof param(name) === "number" && Number.isFinite(param(name)) ? (param(name) as number) : or);
+    const length = num("AC_Length", 0) * M;
+    if (!(length > 0)) return null;
+    const start = { x: o.position.x * M, y: o.position.y * M };
+    const dir = { x: Math.cos(o.angle), y: Math.sin(o.angle) };
+    const end = { x: start.x + dir.x * length, y: start.y + dir.y * length };
+    const out: { shape: NewShape; attrs?: Partial<Attributes> }[] = [{ shape: { kind: "line", a: start, b: end }, attrs: penOf(num("AC_LinePen", 1)) }];
+    const r = (num("AC_MarkerSize", 6) * scale) / 2;
+    const label = String(param("AC_MarkerText_1") ?? "");
+    const text = num("AC_TextSize_1", 2.5) * scale;
+    for (const [at, away, wanted] of [
+      [start, -1, param("AC_MarkerStart")],
+      [end, 1, param("AC_MarkerEnd")],
+    ] as const) {
+      if (wanted === false || wanted === 0) continue;
+      const c = { x: at.x + dir.x * r * away, y: at.y + dir.y * r * away };
+      out.push({ shape: { kind: "arc", center: c, radius: r, startAngle: 0, sweepAngle: 360 }, attrs: { ...penOf(num("AC_MarkerPen", 1)), fillPattern: 0 } });
+      if (label) out.push({ shape: { kind: "text", at: c, text: label, height: text, hAlign: 2, vAlign: 3 }, attrs: penOf(num("AC_TextPen_1", 1)) });
+    }
+    return out;
+  }
+
+  /**
+   * A section's or elevation's markers drawn plainly. A section's markers stand along its line: its first
+   * (not mirrored) at its start, one at each break, its last (mirrored) at its end, so its line runs
+   * through them in order along it. An elevation's marker stands on its own.
+   */
+  function sectionMarks(group: readonly (typeof lp.objects)[number][], scale: number): { shape: NewShape; attrs?: Partial<Attributes> }[] {
+    const out: { shape: NewShape; attrs?: Partial<Attributes> }[] = [];
+    const param = (o: (typeof group)[number], name: string): unknown => o.params.find((q) => q.name === name)?.value;
+    const num = (o: (typeof group)[number], name: string, or: number): number => (typeof param(o, name) === "number" && Number.isFinite(param(o, name)) ? (param(o, name) as number) : or);
+    const at = (o: (typeof group)[number]): Pt => ({ x: o.position.x * M, y: o.position.y * M });
+    const bubble = (o: (typeof group)[number], c: Pt): void => {
+      const r = (num(o, "AC_MarkerSize", 6) * scale) / 2;
+      out.push({ shape: { kind: "arc", center: c, radius: r, startAngle: 0, sweepAngle: 360 }, attrs: { ...penOf(num(o, "AC_MarkerPen", 1)), fillPattern: 0 } });
+      const label = String(param(o, "AC_MarkerText_1") ?? "");
+      if (label) out.push({ shape: { kind: "text", at: c, text: label, height: num(o, "AC_TextSize_1", 2.5) * scale, hAlign: 2, vAlign: 3 }, attrs: penOf(num(o, "AC_TextPen_1", 1)) });
+    };
+    const sections = group.filter((o) => /section/i.test(o.libPart?.name ?? ""));
+    const elevations = group.filter((o) => !/section/i.test(o.libPart?.name ?? ""));
+    for (const o of elevations) bubble(o, at(o));
+    if (sections.length >= 2) {
+      const start = sections.find((o) => !o.mirrored) ?? sections[0];
+      const end = [...sections].reverse().find((o) => o.mirrored && o !== start) ?? sections.find((o) => o !== start)!;
+      const a = at(start);
+      const b = at(end);
+      const u = { x: b.x - a.x, y: b.y - a.y };
+      const len2 = u.x * u.x + u.y * u.y;
+      if (len2 > 0) {
+        const line = sections.map(at).sort((p, q) => ((p.x - a.x) * u.x + (p.y - a.y) * u.y) / len2 - ((q.x - a.x) * u.x + (q.y - a.y) * u.y) / len2);
+        out.push({ shape: { kind: "polyline", points: line, closed: false }, attrs: { ...penOf(num(start, "AC_LinePen", num(start, "AC_MarkerPen", 1))), fillPattern: 0 } });
+        bubble(start, a);
+        bubble(end, b);
+      }
+    }
+    return out;
+  }
+
+  // ---- notes -------------------------------------------------------------------------------------
+  const notes = [...approximated.keys()];
+  // a file can keep every layer that holds model elements turned off (a sample project saved with only a
+  // layer of 2D drawing showing); its 3D would open empty, so those layers start shown
+  const used = new Set<number>([...walls, ...slabs, ...openings, ...objects].map((e) => e.category));
+  const usedCategories = [...used].map((i) => categories[i]).filter(Boolean);
+  if (usedCategories.length && usedCategories.every((c) => c.hidden)) {
+    for (const c of usedCategories) c.hidden = undefined;
+    notes.push("Every layer with model elements was hidden in the file; they're shown");
+  }
+  const problems = Object.values({ ...a.problems, ...c.problems, ...st.problems, ...d.problems, ...lp.problems }).reduce((s, n) => s + n, 0);
+  if (problems) notes.push(`${problems.toLocaleString("en")} of the file's records couldn't be read`);
+
+  // the textures of the materials drawn (surfaces are materials one for one), each picture once
+  const textures: TextureImage[] = [];
+  if (textureImages?.size) {
+    const drawn = new Set<number | undefined>([...walls, ...slabs].map(faceMaterial));
+    for (const o of [...openings, ...objects]) for (const b of o.bodies) drawn.add(b.material);
+    const imageAt = new Map<string, number>();
+    for (const m of drawn) {
+      const t = m === undefined ? null : a.surfaces[m]?.texture;
+      const key = t ? imageFileKey(t.name) : "";
+      const image = textureImages.get(key);
+      if (!t || !image || !(t.width > 0) || !(t.height > 0)) continue;
+      if (!imageAt.has(key)) imageAt.set(key, textures.push(image) - 1);
+      materials[m!].texture = { image: imageAt.get(key)!, width: round(t.width * M), height: round(t.height * M), rotation: t.rotation };
+    }
+    if (textures.length) notes.push("surface textures are laid on each face from its plan or elevation, not as Archicad's texture placement sets them");
+  }
+
+  sortByDrawOrder(drawing);
+  for (const v of views.values()) sortByDrawOrder(v.items);
+
+  return {
+    name: fileName.replace(/\.[^.]+$/, ""),
+    units: "mm",
+    storeys,
+    categories,
+    materials,
+    ...(textures.length ? { textures } : {}),
+    walls,
+    slabs,
+    openings,
+    objects,
+    drawing,
+    skipped,
+    notes,
+    views: [...views.values()].filter((v) => v.items.length),
+    cameras,
+    lineCounts,
+  };
+}
+
+// ---- helpers -------------------------------------------------------------------------------------
+
+const round = (v: number): number => Math.round(v * 1000) / 1000;
+const deg = (rad: number): number => (rad * 180) / Math.PI;
+/** An angle, in degrees, that reads upright. */
+const uprightDeg = (rad: number): number => {
+  let a = deg(rad) % 360;
+  if (a > 90) a -= 180;
+  if (a <= -90) a += 180;
+  return a;
+};
+const unitRgb = (c: Rgb255): { r: number; g: number; b: number } => ({ r: c.r / 255, g: c.g / 255, b: c.b / 255 });
+
+const text = (name: string, value: string): Property => ({ name, kind: "text", value });
+
+
+/** A stored property value as a property: a number with its unit in its name, an integer, a boolean, or text (an enumeration's value's name too). */
+function propertyRow(def: PropertyDefinition, value: string | number | boolean): Property {
+  const name = def.unit && typeof value === "number" ? `${def.name} (${def.unit})` : def.name;
+  if (typeof value === "number") return { name, kind: def.kind === "integer" ? "integer" : "number", value: Number(value.toPrecision(6)) };
+  if (typeof value === "boolean") return { name, kind: "boolean", value };
+  return { name, kind: "text", value };
+}
+const length = (name: string, metres: number): Property => ({ name, kind: "length", value: round(metres * M) });
+const angle = (name: string, rad: number): Property => ({ name, kind: "angle", value: round(deg(rad)) });
+function area(name: string, rings: readonly Pt[][]): Property {
+  const mm2 = Math.abs(area2(rings[0])) / 2 - rings.slice(1).reduce((s, r) => s + Math.abs(area2(r)) / 2, 0);
+  return { name, kind: "area", value: round(mm2) };
+}
+
+/** A GDL parameter as a property; null for titles, separators, dictionaries and arrays. */
+function gdlProperty(p: GdlParam): Property | null {
+  const v = p.value;
+  if (v === null || Array.isArray(v) || !p.name) return null;
+  switch (p.type) {
+    case "length":
+      return typeof v === "number" ? { name: p.name, kind: "length", value: round(v * M) } : null;
+    case "angle":
+      return typeof v === "number" ? { name: p.name, kind: "angle", value: round(v) } : null;
+    case "real":
+    case "intensity":
+      return typeof v === "number" ? { name: p.name, kind: "number", value: v } : null;
+    case "integer":
+    case "lineType":
+    case "material":
+    case "fillPattern":
+    case "penColor":
+    case "buildingMaterial":
+    case "profile":
+      return typeof v === "number" ? { name: p.name, kind: "integer", value: Math.round(v) } : null;
+    case "boolean":
+    case "lightSwitch":
+      return { name: p.name, kind: "boolean", value: Boolean(v) };
+    case "string":
+      return typeof v === "string" ? { name: p.name, kind: "text", value: v } : null;
+    default:
+      return null;
+  }
+}
+
+const closed = (ring: readonly Pt[]): [number, number][] => [...ring.map((p): [number, number] => [p.x, p.y]), [ring[0].x, ring[0].y]];
+const open = (ring: readonly [number, number][]): Pt[] => {
+  const pts = ring.map(([x, y]) => ({ x: round(x), y: round(y) }));
+  return pts.length > 1 && pts[0].x === pts[pts.length - 1].x && pts[0].y === pts[pts.length - 1].y ? pts.slice(0, -1) : pts;
+};
+
+/** The parts of `a` inside `b` (none when they don't meet or can't be clipped). */
+/** A wall's direction along its line, from its start. */
+function unitAlong(w: { start: Pt; end: Pt }): Pt {
+  const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y) || 1;
+  return { x: (w.end.x - w.start.x) / len, y: (w.end.y - w.start.y) / len };
+}
+
+function clipTo(a: ClipPolygon, b: ClipPolygon): ClipPolygon[] {
+  try {
+    return polygonClipping.intersection(a, b).filter((poly) => Math.abs(area2(poly[0].map(([x, y]) => ({ x, y })))) > 1);
+  } catch {
+    return [];
+  }
+}
+
+function unionOf(polys: ClipPolygon[]): ClipPolygon[] {
+  try {
+    return polygonClipping.union(polys[0], ...polys.slice(1));
+  } catch {
+    return polys;
+  }
+}
+
+/** A construction polygon's contours, arcs made points, in mm: the outline then holes. */
+function rings(poly: ConstructionPolygon): Pt[][] {
+  return poly.contours
+    .map((contour, k) => {
+      const arcs = new Map(poly.arcs.filter((a) => a.contour === k).map((a) => [a.edge, a.angle]));
+      return cleanRing(contourWithArcs(contour.map((p) => ({ x: p.x * M, y: p.y * M })), arcs));
+    })
+    .filter((r) => r.length >= 3);
+}
+
+/** A drafting polygon's contours (or an open polyline's one run), arcs made points, in mm. */
+/**
+ * A vectorial fill's hatch lines over contours (millimetres, even-odd), its pattern placed as the drawn
+ * fill places it: a pattern unit is the fill's spacing times `unit` millimetres, turned by the fill's
+ * angle, then mapped by the drawn fill's matrix (its x and y axes) from its origin (the project origin
+ * for most fills). Each hatch line family runs from its origin at its angle, the next line one spacing
+ * across and one offset along, its dashes and gaps repeating along it.
+ */
+function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number): [Pt, Pt][] | null {
+  const [m00, m10, m01, m11] = placed.matrix;
+  const c = Math.cos(def.angle);
+  const s = Math.sin(def.angle);
+  const map = (x: number, y: number): Pt => {
+    const px = x * def.spacing.x * unit;
+    const py = y * def.spacing.y * unit;
+    const rx = px * c - py * s;
+    const ry = px * s + py * c;
+    return { x: m00 * rx + m01 * ry, y: m10 * rx + m11 * ry };
+  };
+  const families: PatternLine[] = [];
+  for (const l of def.lines) {
+    const u = { x: Math.cos(l.angle), y: Math.sin(l.angle) };
+    const along = map(u.x, u.y);
+    const len = Math.hypot(along.x, along.y);
+    if (!(len > 0) || !(l.spacing > 0)) continue;
+    const from = map(l.origin.x, l.origin.y);
+    families.push({
+      angle: (Math.atan2(along.y, along.x) * 180) / Math.PI,
+      base: { x: placed.origin.x * M + from.x, y: placed.origin.y * M + from.y },
+      offset: map(-u.y * l.spacing + u.x * l.offset, u.x * l.spacing + u.y * l.offset),
+      // dash, gap, dash… as dashes positive (a 0 a dot) and gaps negative
+      dashes: l.dashes.flatMap((d, i) => (i % 2 === 0 ? [d * len] : d > 0 ? [-d * len] : [])),
+    });
+  }
+  // a dash cut to nothing where a line meets the outline (rounding) isn't drawn
+  return families.length ? (patternStrokes(rings, families)?.filter(([a, b]) => Math.hypot(b.x - a.x, b.y - a.y) > 1e-3) ?? null) : null;
+}
+
+/**
+ * A symbol fill's motif repeated over contours (millimetres, even-odd): the motif and its two cell axes
+ * are placed like a hatch's pattern (spacing times `unit`, turned by the fill's angle, mapped by the
+ * drawn fill's matrix from its origin), its arcs made points and its dots short dashes `dot` long, each
+ * segment cut to the outline; and its filled shapes, cut to the outline, each an outline and its holes.
+ * Null when the motif has nothing to draw.
+ */
+function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number, dot: number): { strokes: [Pt, Pt][]; filled: Pt[][][] } | null {
+  const sym = def.symbol;
+  if (!sym) return null;
+  const [m00, m10, m01, m11] = placed.matrix;
+  const c = Math.cos(def.angle);
+  const s = Math.sin(def.angle);
+  // pattern space → millimetres: x' = A·(x, y) + o
+  const sx = def.spacing.x * unit;
+  const sy = def.spacing.y * unit;
+  const a = (m00 * c + m01 * s) * sx;
+  const b = (-m00 * s + m01 * c) * sy;
+  const cc = (m10 * c + m11 * s) * sx;
+  const d = (-m10 * s + m11 * c) * sy;
+  // the motif as pattern-space segments, arcs as runs of points no further than a twentieth of a
+  // millimetre on paper (`dot` / 5) off their curve, from 4 to 32 to a circle
+  const motif: [number, number, number, number][] = sym.lines.map(([p, q]) => [p.x, p.y, q.x, q.y]);
+  for (const arc of sym.arcs) {
+    const r = Math.hypot(arc.from.x - arc.centre.x, arc.from.y - arc.centre.y);
+    if (!(r > 0) || !arc.angle) continue;
+    const a0 = Math.atan2(arc.from.y - arc.centre.y, arc.from.x - arc.centre.x);
+    const rw = r * Math.sqrt(Math.abs(a * d - b * cc));
+    const step = dot / 5 < rw ? 2 * Math.acos(1 - dot / 5 / rw) : Math.PI / 2;
+    const turn = Math.abs(arc.angle);
+    const n = Math.min(Math.ceil(turn / (Math.PI / 16)), Math.max(2, Math.ceil(turn / (Math.PI / 2)), Math.ceil(turn / step)));
+    let px = arc.from.x;
+    let py = arc.from.y;
+    for (let i = 1; i <= n; i++) {
+      const t = a0 + (arc.angle * i) / n;
+      const qx = arc.centre.x + r * Math.cos(t);
+      const qy = arc.centre.y + r * Math.sin(t);
+      motif.push([px, py, qx, qy]);
+      px = qx;
+      py = qy;
+    }
+  }
+  const det = a * d - b * cc;
+  const lat = sym.x.x * sym.y.y - sym.y.x * sym.x.y;
+  // the filled shapes' contours, in pattern space
+  const shapes = sym.shapes.map((sh) => draftRings(sh, false).filter((r) => r.length >= 3).map((r) => r.map((p) => ({ x: p.x / M, y: p.y / M }))) ).filter((sh) => sh.length);
+  if (!(Math.abs(det) > 1e-12) || !(Math.abs(lat) > 1e-12) || (!motif.length && !sym.dots.length && !shapes.length)) return null;
+  const ox = placed.origin.x * M;
+  const oy = placed.origin.y * M;
+  const toWorld = (x: number, y: number): Pt => ({ x: a * x + b * y + ox, y: cc * x + d * y + oy });
+  // the dots: a short dash along the pattern's x axis
+  const dotLen = Math.hypot(a, cc);
+  const dx = dotLen > 0 ? dot / dotLen : 0;
+  for (const p of sym.dots) motif.push([p.x, p.y, p.x + dx, p.y]);
+  let mx0 = Infinity, my0 = Infinity, mx1 = -Infinity, my1 = -Infinity;
+  for (const [x0, y0, x1, y1] of motif) {
+    mx0 = Math.min(mx0, x0, x1); my0 = Math.min(my0, y0, y1);
+    mx1 = Math.max(mx1, x0, x1); my1 = Math.max(my1, y0, y1);
+  }
+  for (const sh of shapes) for (const r of sh) for (const p of r) {
+    mx0 = Math.min(mx0, p.x); my0 = Math.min(my0, p.y);
+    mx1 = Math.max(mx1, p.x); my1 = Math.max(my1, p.y);
+  }
+  // the outline's box, in pattern space, then in cell steps (widened by the motif's own reach)
+  const edges: [Pt, Pt][] = [];
+  let wx0 = Infinity, wy0 = Infinity, wx1 = -Infinity, wy1 = -Infinity;
+  for (const r of rings) for (let i = 0; i < r.length; i++) {
+    const p = r[i];
+    edges.push([p, r[(i + 1) % r.length]]);
+    wx0 = Math.min(wx0, p.x); wy0 = Math.min(wy0, p.y); wx1 = Math.max(wx1, p.x); wy1 = Math.max(wy1, p.y);
+  }
+  let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity;
+  for (const [wx, wy] of [[wx0, wy0], [wx1, wy0], [wx0, wy1], [wx1, wy1]]) {
+    const x = (d * (wx - ox) - b * (wy - oy)) / det;
+    const y = (-cc * (wx - ox) + a * (wy - oy)) / det;
+    for (const [px, py] of [[x - mx0, y - my0], [x - mx1, y - my0], [x - mx0, y - my1], [x - mx1, y - my1]]) {
+      const i = (sym.y.y * px - sym.y.x * py) / lat;
+      const j = (-sym.x.y * px + sym.x.x * py) / lat;
+      i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j);
+    }
+  }
+  const inside = (p: Pt): boolean => {
+    let odd = false;
+    for (const [e0, e1] of edges) if (e0.y > p.y !== e1.y > p.y && p.x < e0.x + ((p.y - e0.y) * (e1.x - e0.x)) / (e1.y - e0.y)) odd = !odd;
+    return odd;
+  };
+  // the motif's box in millimetres, for the cell at the pattern's origin (a cell's is it moved by its step)
+  const motifCorners = [toWorld(mx0, my0), toWorld(mx1, my0), toWorld(mx0, my1), toWorld(mx1, my1)];
+  const box0 = {
+    x0: Math.min(...motifCorners.map((p) => p.x)) - ox,
+    x1: Math.max(...motifCorners.map((p) => p.x)) - ox,
+    y0: Math.min(...motifCorners.map((p) => p.y)) - oy,
+    y1: Math.max(...motifCorners.map((p) => p.y)) - oy,
+  };
+  // the outline's edges in a grid of squares about a cell's size, to find those near a cell quickly
+  const size = Math.max(box0.x1 - box0.x0, box0.y1 - box0.y0, 1e-6);
+  const grid = new Map<string, number[]>();
+  edges.forEach(([e0, e1], k) => {
+    for (let gx = Math.floor(Math.min(e0.x, e1.x) / size); gx <= Math.floor(Math.max(e0.x, e1.x) / size); gx++) {
+      for (let gy = Math.floor(Math.min(e0.y, e1.y) / size); gy <= Math.floor(Math.max(e0.y, e1.y) / size); gy++) {
+        const key = `${gx},${gy}`;
+        const list = grid.get(key);
+        if (list) list.push(k);
+        else grid.set(key, [k]);
+      }
+    }
+  });
+  const stamp = new Int32Array(edges.length).fill(-1);
+  let query = 0;
+  const nearBox = (bx0: number, by0: number, bx1: number, by1: number): [Pt, Pt][] => {
+    query++;
+    const found: [Pt, Pt][] = [];
+    for (let gx = Math.floor(bx0 / size); gx <= Math.floor(bx1 / size); gx++) {
+      for (let gy = Math.floor(by0 / size); gy <= Math.floor(by1 / size); gy++) {
+        for (const k of grid.get(`${gx},${gy}`) ?? []) {
+          if (stamp[k] === query) continue;
+          stamp[k] = query;
+          const [e0, e1] = edges[k];
+          if (Math.max(e0.x, e1.x) >= bx0 && Math.min(e0.x, e1.x) <= bx1 && Math.max(e0.y, e1.y) >= by0 && Math.min(e0.y, e1.y) <= by1) found.push(edges[k]);
+        }
+      }
+    }
+    return found;
+  };
+  /** whether the segment from p to q crosses the edge from e0 to e1 (end points count on one side) */
+  const crosses = (p: Pt, q: Pt, e0: Pt, e1: Pt): boolean => {
+    const s0 = (e1.x - e0.x) * (p.y - e0.y) - (e1.y - e0.y) * (p.x - e0.x);
+    const s1 = (e1.x - e0.x) * (q.y - e0.y) - (e1.y - e0.y) * (q.x - e0.x);
+    if (s0 > 0 === s1 > 0) return false;
+    const t0 = (q.x - p.x) * (e0.y - p.y) - (q.y - p.y) * (e0.x - p.x);
+    const t1 = (q.x - p.x) * (e1.y - p.y) - (q.y - p.y) * (e1.x - p.x);
+    return t0 > 0 !== t1 > 0;
+  };
+  const out: [Pt, Pt][] = [];
+  const filled: Pt[][][] = [];
+  let outline: ClipPolygon | null = null;
+  for (let i = Math.floor(i0); i <= Math.ceil(i1); i++) {
+    for (let j = Math.floor(j0); j <= Math.ceil(j1); j++) {
+      const tx = i * sym.x.x + j * sym.y.x;
+      const ty = i * sym.x.y + j * sym.y.y;
+      // the cell's box in millimetres: skip it off the outline's box, keep it whole when no edge reaches it
+      const sx = a * tx + b * ty + ox;
+      const sy = cc * tx + d * ty + oy;
+      const bx0 = box0.x0 + sx, bx1 = box0.x1 + sx, by0 = box0.y0 + sy, by1 = box0.y1 + sy;
+      if (bx1 < wx0 || bx0 > wx1 || by1 < wy0 || by0 > wy1) continue;
+      const near = nearBox(bx0, by0, bx1, by1);
+      // inside the outline: the parity of a point in the cell's box (off its corners and grid lines, where
+      // outlines run), then the near edges crossed on the way from it: the way stays in the box
+      const corner = { x: bx0 + (bx1 - bx0) * 0.3183099, y: by0 + (by1 - by0) * 0.2718281 };
+      const cornerIn = inside(corner);
+      if (!near.length && !cornerIn) continue;
+      const within = (p: Pt): boolean => {
+        let odd = cornerIn;
+        for (const [e0, e1] of near) if (crosses(corner, p, e0, e1)) odd = !odd;
+        return odd;
+      };
+      for (const sh of shapes) {
+        const placedShape = sh.map((r) => r.map((p) => toWorld(p.x + tx, p.y + ty)));
+        if (!near.length) {
+          filled.push(placedShape);
+          continue;
+        }
+        // a shape off every edge is whole or gone; one across an edge is cut to the outline
+        const xs = placedShape[0].map((p) => p.x), ys = placedShape[0].map((p) => p.y);
+        const sx0 = Math.min(...xs), sx1 = Math.max(...xs), sy0 = Math.min(...ys), sy1 = Math.max(...ys);
+        if (sx1 < wx0 || sx0 > wx1 || sy1 < wy0 || sy0 > wy1) continue;
+        if (!near.some(([e0, e1]) => Math.max(e0.x, e1.x) >= sx0 && Math.min(e0.x, e1.x) <= sx1 && Math.max(e0.y, e1.y) >= sy0 && Math.min(e0.y, e1.y) <= sy1)) {
+          if (within(placedShape[0][0])) filled.push(placedShape);
+          continue;
+        }
+        outline ??= rings.map((r) => r.map((p): [number, number] => [p.x, p.y]));
+        try {
+          for (const piece of polygonClipping.intersection([placedShape.map((r) => r.map((p): [number, number] => [p.x, p.y]))], outline)) {
+            filled.push(piece.map((r) => r.slice(0, -1).map(([x, y]) => ({ x, y }))).filter((r) => r.length >= 3));
+          }
+        } catch {
+          if (inside(placedShape[0][0])) filled.push(placedShape);
+        }
+      }
+      for (const [x0, y0, x1, y1] of motif) {
+        const p = toWorld(x0 + tx, y0 + ty);
+        const q = toWorld(x1 + tx, y1 + ty);
+        if (!near.length) {
+          out.push([p, q]);
+          continue;
+        }
+        // where the segment crosses the outline, then the pieces whose middles are inside
+        const ts = [0, 1];
+        const ux = q.x - p.x, uy = q.y - p.y;
+        for (const [e0, e1] of near) {
+          const vx = e1.x - e0.x, vy = e1.y - e0.y;
+          const den = ux * vy - uy * vx;
+          if (!den) continue;
+          const t = ((e0.x - p.x) * vy - (e0.y - p.y) * vx) / den;
+          const w = ((e0.x - p.x) * uy - (e0.y - p.y) * ux) / den;
+          if (t > 0 && t < 1 && w >= 0 && w <= 1) ts.push(t);
+        }
+        ts.sort((m, n) => m - n);
+        for (let k = 0; k + 1 < ts.length; k++) {
+          const t0 = ts[k], t1 = ts[k + 1];
+          if (!(t1 - t0 > 1e-9)) continue;
+          const tm = (t0 + t1) / 2;
+          if (within({ x: p.x + ux * tm, y: p.y + uy * tm })) out.push([{ x: p.x + ux * t0, y: p.y + uy * t0 }, { x: p.x + ux * t1, y: p.y + uy * t1 }]);
+        }
+      }
+    }
+  }
+  return { strokes: out.filter(([p, q]) => Math.hypot(q.x - p.x, q.y - p.y) > 1e-3), filled: filled.filter((sh) => sh.length) };
+}
+
+function draftRings(poly: DraftPolygon, open: boolean): Pt[][] {
+  const out: Pt[][] = [];
+  const arcs = new Map<number, number>();
+  for (let i = 0; i + 2 < poly.arcs.length; i += 3) arcs.set(poly.arcs[i], poly.arcs[i + 2]);
+  let start = 0;
+  for (const end of poly.ends) {
+    const ring: Pt[] = [];
+    for (let i = start; i < end; i++) {
+      const p = { x: poly.points[2 * i] * M, y: poly.points[2 * i + 1] * M };
+      ring.push(p);
+      const angle = arcs.get(i);
+      const next = i + 1 < end ? i + 1 : open ? -1 : start;
+      if (angle && next >= 0) ring.push(...arcBetween(p, { x: poly.points[2 * next] * M, y: poly.points[2 * next + 1] * M }, angle));
+    }
+    out.push(open ? ring : cleanRing(ring));
+    start = end;
+  }
+  return out;
+}
+
+/** An Archicad arc or circle as a Rodeo arc, or as points when it is a turned ellipse. */
+/** Whether a part's bodies have any extent: some face point stands apart from the first. */
+function hasSize(bodies: readonly { readonly faces: readonly { readonly pts: readonly (readonly number[])[] }[] }[]): boolean {
+  let first: readonly number[] | null = null;
+  for (const b of bodies)
+    for (const f of b.faces)
+      for (const p of f.pts) {
+        if (!first) first = p;
+        else if (Math.abs(p[0] - first[0]) + Math.abs(p[1] - first[1]) + Math.abs(p[2] - first[2]) > 1e-9) return true;
+      }
+  return false;
+}
+
+/**
+ * A revolved shell's faces in plan millimetres: its profile (x along the axis, y out from it) turned
+ * about the local z by its angle, in its segments for a full circle, through its 3x4 matrix (z above the
+ * home story at `z0`). A closed profile makes a closed body; a partial turn is capped at both ends.
+ */
+export function revolvedFaces(sh: Pick<ArchicadShell, "matrix" | "revolved">, z0: number): number[][] | null {
+  const rv = sh.revolved;
+  const m = sh.matrix;
+  if (!rv || !m || rv.profile.length < 2) return null;
+  const steps = Math.max(1, Math.ceil((rv.segments * rv.angle) / (2 * Math.PI)));
+  const full = Math.abs(rv.angle - 2 * Math.PI) < 1e-9;
+  const at = (p: { x: number; y: number }, k: number): number[] => {
+    const t = (rv.angle * k) / steps;
+    const l = [p.y * Math.cos(t), p.y * Math.sin(t), p.x];
+    const w = [0, 1, 2].map((r) => m[4 * r] * l[0] + m[4 * r + 1] * l[1] + m[4 * r + 2] * l[2] + m[4 * r + 3]);
+    return [w[0] * M, w[1] * M, z0 + w[2] * M];
+  };
+  const pts = rv.profile;
+  const edges = rv.closed ? pts.length : pts.length - 1;
+  const faces: number[][] = [];
+  const onAxis = (p: { y: number }): boolean => Math.abs(p.y) < 1e-9;
+  for (let i = 0; i < edges; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    if (onAxis(a) && onAxis(b)) continue;
+    for (let k = 0; k < steps; k++) {
+      // a corner on the axis turns on the spot: a triangle there, not a quad
+      const quad = [at(a, k), at(b, k), ...(onAxis(b) ? [] : [at(b, k + 1)]), ...(onAxis(a) ? [] : [at(a, k + 1)])];
+      faces.push(quad.flat());
+    }
+  }
+  if (!faces.length) return null;
+  if (rv.closed && !full) {
+    faces.push(pts.flatMap((p) => at(p, 0)));
+    faces.push([...pts].reverse().flatMap((p) => at(p, steps)));
+  }
+  return faces;
+}
+
+function arcShape(a: { center: { x: number; y: number }; radius: number; axisAngle: number; ratio: number; beginAngle: number; endAngle: number; reflected: boolean; whole: boolean }): NewShape {
+  const center = { x: a.center.x * M, y: a.center.y * M };
+  const r = a.radius * M;
+  let sweep = a.whole ? 360 : deg(a.endAngle - a.beginAngle);
+  if (!a.whole) {
+    if (a.reflected) sweep = -(((-sweep % 360) + 360) % 360 || 360);
+    else sweep = ((sweep % 360) + 360) % 360 || 360;
+  }
+  const elliptic = Math.abs(a.ratio - 1) > 1e-6;
+  if (!elliptic) return { kind: "arc", center, radius: r, startAngle: a.whole ? 0 : ((deg(a.beginAngle) % 360) + 360) % 360, sweepAngle: sweep };
+  if (Math.abs(a.axisAngle) < 1e-9) return { kind: "arc", center, radius: r, radiusY: r * a.ratio, startAngle: a.whole ? 0 : ((deg(a.beginAngle) % 360) + 360) % 360, sweepAngle: sweep };
+  // a turned ellipse: its points (the angles taken as parametric about its own axes)
+  const n = Math.max(8, Math.ceil(Math.abs(sweep) / 5));
+  const pts: Pt[] = [];
+  const [c, s] = [Math.cos(a.axisAngle), Math.sin(a.axisAngle)];
+  const t0 = a.whole ? 0 : a.beginAngle - a.axisAngle;
+  for (let k = 0; k <= n; k++) {
+    const t = t0 + (((sweep * Math.PI) / 180) * k) / n;
+    const [x, y] = [r * Math.cos(t), r * a.ratio * Math.sin(t)];
+    pts.push({ x: center.x + x * c - y * s, y: center.y + x * s + y * c });
+  }
+  return { kind: "polygon", points: pts, closed: a.whole };
+}
+
+/** A spline's Bézier runs as points, mm: handles per point are its length before, after, and direction. */
+function splinePoints(points: Float64Array, handles: Float64Array): Pt[] {
+  const n = points.length / 2;
+  const out: Pt[] = [];
+  for (let i = 0; i + 1 < n; i++) {
+    const p0 = { x: points[2 * i], y: points[2 * i + 1] };
+    const p3 = { x: points[2 * i + 2], y: points[2 * i + 3] };
+    const [, after0, dir0] = [handles[3 * i], handles[3 * i + 1], handles[3 * i + 2]];
+    const [before1, , dir1] = [handles[3 * i + 3], handles[3 * i + 4], handles[3 * i + 5]];
+    const p1 = { x: p0.x + after0 * Math.cos(dir0), y: p0.y + after0 * Math.sin(dir0) };
+    const p2 = { x: p3.x - before1 * Math.cos(dir1), y: p3.y - before1 * Math.sin(dir1) };
+    const steps = 12;
+    for (let k = i === 0 ? 0 : 1; k <= steps; k++) {
+      const t = k / steps;
+      const u = 1 - t;
+      out.push({
+        x: (u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x) * M,
+        y: (u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y) * M,
+      });
+    }
+  }
+  return out;
+}
+
+/** The centre of a plan outline (by area), mm. */
+function centroid(ring: readonly Pt[]): Pt {
+  let a = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const f = ring[j].x * ring[i].y - ring[i].x * ring[j].y;
+    a += f;
+    cx += (ring[j].x + ring[i].x) * f;
+    cy += (ring[j].y + ring[i].y) * f;
+  }
+  if (Math.abs(a) < 1e-9) return ring[0];
+  return { x: cx / (3 * a), y: cy / (3 * a) };
+}
+
+/** The plan rectangle from `corner` along `dir` for `a` and across it (along `n`) for `b`. */
+/**
+ * A curtain wall panel made by its own library part (a CW Window), in the project, mm: the part draws in its
+ * panel's plane, x along the panel from its lower corner the curtain wall runs from, y up, z square to it,
+ * from the curtain wall's reference line toward the panel (Jooste's windows then reach from the panel's own
+ * point, 39 mm behind its plane, to 15 mm in front, on walls drawn either way). Its panel's corners are
+ * absolute metres; `from` and `along` are the segment's start and direction in plan. Empty for a panel that
+ * isn't upright or has no bottom edge.
+ */
+export function panelPartBodies(run: Pick<PartRun, "bodies"> & { materials?: PartRun["materials"] }, polygon: readonly { x: number; y: number; z: number }[], from: { x: number; y: number }, along: { x: number; y: number }, look: SurfaceLook): Body[] {
+  const zs = polygon.map((p) => p.z);
+  const low = Math.min(...zs);
+  const bottom = polygon.filter((p) => p.z - low < 1e-3);
+  if (bottom.length < 2 || Math.max(...zs) - low < 1e-3) return [];
+  // its bottom edge, run the way the curtain wall runs
+  const al = Math.hypot(along.x, along.y);
+  if (!al) return [];
+  const u = { x: along.x / al, y: along.y / al };
+  const t = bottom.map((p) => p.x * u.x + p.y * u.y);
+  const a = bottom[t.indexOf(Math.min(...t))];
+  const b = bottom[t.indexOf(Math.max(...t))];
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  if (len < 1e-3) return [];
+  const x: [number, number] = [(b.x - a.x) / len, (b.y - a.y) / len];
+  // upright: every corner on the vertical plane through its bottom edge
+  if (polygon.some((p) => Math.abs((p.x - a.x) * x[1] - (p.y - a.y) * x[0]) > 0.01)) return [];
+  // the part's y (up) becomes the frame's z and its z (square to the panel) the frame's y, pointing from the
+  // segment's reference line to the panel (the left of x when the panel is on the line); the faces are turned
+  // back to front for the swap
+  const left: [number, number] = [-x[1], x[0]];
+  const off = (a.x - from.x) * left[0] + (a.y - from.y) * left[1];
+  const y: [number, number] = off < -1e-3 ? [-left[0], -left[1]] : left;
+  const bodies = run.bodies.map((body) => ({ ...body, faces: body.faces.map((f) => ({ ...f, pts: [...f.pts].reverse().map(([px, py, pz]): [number, number, number] => [px, pz, py]) })) }));
+  return partBodies({ bodies, materials: run.materials }, { o: [a.x * M, a.y * M, a.z * M], x, y }, look);
+}
+
+/**
+ * The rectangle a curtain wall panel's frame ends span, metres: across its two widest directions (along
+ * the frames' level run, across it, or up), the third the same within 5 cm. Null when they don't lie
+ * in one plane or span nothing.
+ */
+export function panelBox(pts: readonly { x: number; y: number; z: number }[]): { x: number; y: number; z: number }[] | null {
+  if (pts.length < 2) return null;
+  // the level direction the frames run in most: the longest level span between two ends
+  let u = { x: 1, y: 0 };
+  let best = 0;
+  for (const p of pts)
+    for (const q of pts) {
+      const d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (d > best) (best = d), (u = { x: (q.x - p.x) / d, y: (q.y - p.y) / d });
+    }
+  const axes = [
+    (p: { x: number; y: number; z: number }): number => p.x * u.x + p.y * u.y,
+    (p: { x: number; y: number; z: number }): number => -p.x * u.y + p.y * u.x,
+    (p: { x: number; y: number; z: number }): number => p.z,
+  ];
+  const span = axes.map((f) => {
+    const v = pts.map(f);
+    return [Math.min(...v), Math.max(...v)];
+  });
+  const order = [0, 1, 2].sort((i, j) => span[j][1] - span[j][0] - (span[i][1] - span[i][0]));
+  const [a, b, c] = order;
+  if (span[c][1] - span[c][0] > 0.05 || span[a][1] - span[a][0] < 1e-3 || span[b][1] - span[b][0] < 1e-3) return null;
+  const mid = (span[c][0] + span[c][1]) / 2;
+  const point = (va: number, vb: number): { x: number; y: number; z: number } => {
+    const k = [0, 0, 0];
+    k[a] = va;
+    k[b] = vb;
+    k[c] = mid;
+    return { x: k[0] * u.x - k[1] * u.y, y: k[0] * u.y + k[1] * u.x, z: k[2] };
+  };
+  return [point(span[a][0], span[b][0]), point(span[a][1], span[b][0]), point(span[a][1], span[b][1]), point(span[a][0], span[b][1])];
+}
+
+/** The subtype of Archicad's built-in story markers, which sections and elevations place. */
+const STORY_MARKER = "7A407B90";
+/** an Opening's plan symbol: drawn from its opening, so of no size of its own */
+const OPENING_SYMBOL = "1069F1B5";
+/** a layout's drawing title */
+const DRAWING_TITLE = "E861C53A";
+
+function footprint(corner: Vec, dir: Pt, n: Pt, a: number, b: number): Pt[] {
+  const o = { x: corner[0], y: corner[1] };
+  return [o, { x: o.x + dir.x * a, y: o.y + dir.y * a }, { x: o.x + dir.x * a + n.x * b, y: o.y + dir.y * a + n.y * b }, { x: o.x + n.x * b, y: o.y + n.y * b }];
+}
+
+/** Where along its wall an opening's middle is, metres from the wall's begin: `along` places its middle, or an edge when the anchor says so. */
+function openingCentre(o: WallOpening): number {
+  return o.along + (o.anchor < 0 ? o.width / 2 : o.anchor > 0 ? -o.width / 2 : 0);
+}
+
+/** A wall drawn as bodies, for the openings cut through it (see archicadBuilding's hosts). */
+interface BodyWall {
+  /** its body's object in `objects` */
+  object: number;
+  /** its reference line's begin (mm) and the unit direction along it */
+  start: Pt;
+  u: Pt;
+  /** the absolute z of its foot, mm */
+  bottom: number;
+  /** whether it stands upright (not slanted), so an opening's frame is its own */
+  vertical: boolean;
+}
+
+/** A flat roof's lowest-numbered outline corner (Archicad's vertex ids), mm: where its openings are measured from. */
+function lowestCorner(poly: ConstructionPolygon): Pt | null {
+  const ids = poly.vertexIds[0] ?? [];
+  const p = poly.contours[0]?.[ids.length ? ids.indexOf(Math.min(...ids)) : 0];
+  return p ? { x: p.x * M, y: p.y * M } : null;
+}
+
+/** A point `d` mm along a wall's reference line (an arc when it is curved), and the direction there. */
+function alongWall(w: ArchicadWall): (d: number) => { p: Pt; dir: Pt } {
+  const b = { x: w.begin.x * M, y: w.begin.y * M };
+  const e = { x: w.end.x * M, y: w.end.y * M };
+  if (w.arcAngle && w.centre) {
+    const c = { x: w.centre.x * M, y: w.centre.y * M };
+    const r = Math.hypot(b.x - c.x, b.y - c.y) || 1;
+    const a0 = Math.atan2(b.y - c.y, b.x - c.x);
+    const sign = Math.sign(w.arcAngle);
+    return (d) => {
+      const t = a0 + (sign * d) / r;
+      return { p: { x: c.x + r * Math.cos(t), y: c.y + r * Math.sin(t) }, dir: { x: -Math.sin(t) * sign, y: Math.cos(t) * sign } };
+    };
+  }
+  const len = Math.hypot(e.x - b.x, e.y - b.y) || 1;
+  const dir = { x: (e.x - b.x) / len, y: (e.y - b.y) / len };
+  return (d) => ({ p: { x: b.x + dir.x * d, y: b.y + dir.y * d }, dir });
+}
+
+/**
+ * Whether a straight wall's cached footprint lies along it: every point within its thickness and
+ * reference offset (and 5 cm) of its reference line, between its ends. Curved walls' are taken as they are.
+ */
+function footprintOnWall(w: ArchicadWall, footprint: ConstructionPolygon): boolean {
+  if (w.arcAngle) return true;
+  const dx = w.end.x - w.begin.x;
+  const dy = w.end.y - w.begin.y;
+  const len = Math.hypot(dx, dy);
+  if (!len) return true;
+  const reach = Math.max(w.thickness, w.endThickness) + Math.abs(w.referenceOffset) + 0.05;
+  return footprint.contours.every((c) =>
+    c.every((p) => {
+      const along = ((p.x - w.begin.x) * dx + (p.y - w.begin.y) * dy) / len;
+      const across = (-(p.x - w.begin.x) * dy + (p.y - w.begin.y) * dx) / len;
+      return along > -reach && along < len + reach && Math.abs(across) < reach;
+    }),
+  );
+}
+
+/** A wall's plan outline from its reference line and faces, mm, for a wall Archicad cached none for. */
+function wallOutline(w: ArchicadWall): Pt[][] | null {
+  const b = { x: w.begin.x * M, y: w.begin.y * M };
+  const e = { x: w.end.x * M, y: w.end.y * M };
+  const len = Math.hypot(e.x - b.x, e.y - b.y);
+  if (!len) return null;
+  const [outside, inBegin, inEnd] = [w.faces.outside * M, w.faces.insideBegin * M, w.faces.insideEnd * M];
+  if (w.arcAngle && w.centre) {
+    // the faces are arcs about the same centre, offset from the reference arc
+    const c = { x: w.centre.x * M, y: w.centre.y * M };
+    const r = Math.hypot(b.x - c.x, b.y - c.y);
+    const a0 = Math.atan2(b.y - c.y, b.x - c.x);
+    const n = Math.max(2, Math.ceil(Math.abs(w.arcAngle) / (Math.PI / 18)));
+    // the left normal of a counter-clockwise arc points to its centre
+    const side = (k: number, off: number): Pt => {
+      const t = a0 + (w.arcAngle * k) / n;
+      const rr = r - Math.sign(w.arcAngle) * off;
+      return { x: c.x + rr * Math.cos(t), y: c.y + rr * Math.sin(t) };
+    };
+    const out = Array.from({ length: n + 1 }, (_, k) => side(k, outside));
+    const inner = Array.from({ length: n + 1 }, (_, k) => side(n - k, inBegin + ((inEnd - inBegin) * (n - k)) / n));
+    return [cleanRing([...out, ...inner])];
+  }
+  const nx = -(e.y - b.y) / len;
+  const ny = (e.x - b.x) / len;
+  const at = (p: Pt, off: number): Pt => ({ x: p.x + nx * off, y: p.y + ny * off });
+  return [[at(b, outside), at(e, outside), at(e, inEnd), at(b, inBegin)]];
+}
+
+/**
+ * Edges (two vertex indices each) joined end to end into chains: each runs on through a vertex where only two
+ * edges meet and stops where more or fewer do; a chain that comes back to its start is closed. Every edge is in
+ * one chain.
+ */
+export function edgeChains(edges: ArrayLike<number>): { points: number[]; closed: boolean }[] {
+  const at = new Map<number, number[]>();
+  const n = Math.floor(edges.length / 2);
+  for (let e = 0; e < n; e++) {
+    const [a, b] = [edges[2 * e], edges[2 * e + 1]];
+    if (a === b) continue;
+    (at.get(a) ?? at.set(a, []).get(a)!).push(e);
+    (at.get(b) ?? at.set(b, []).get(b)!).push(e);
+  }
+  const used = new Uint8Array(n);
+  const other = (e: number, v: number): number => (edges[2 * e] === v ? edges[2 * e + 1] : edges[2 * e]);
+  const walk = (start: number, first: number): number[] => {
+    const points = [start];
+    let [v, e] = [start, first];
+    for (;;) {
+      used[e] = 1;
+      v = other(e, v);
+      points.push(v);
+      const next = at.get(v)!;
+      if (next.length !== 2) break;
+      const f = next[0] === e ? next[1] : next[0];
+      if (used[f]) break;
+      e = f;
+    }
+    return points;
+  };
+  const chains: { points: number[]; closed: boolean }[] = [];
+  // from every vertex that isn't a plain pass-through first, then round what's left (closed loops)
+  for (const pass of [true, false])
+    for (const [v, list] of at)
+      if (!pass || list.length !== 2)
+        for (const e of list)
+          if (!used[e]) {
+            const points = walk(v, e);
+            const closed = points.length > 2 && points[0] === points[points.length - 1];
+            chains.push({ points: closed ? points.slice(0, -1) : points, closed });
+          }
+  return chains;
+}
+
+/**
+ * Points along an arc in plan from `from` to `to` turning by `angle` (counter-clockwise when positive), at
+ * most 5° apart, their heights running evenly from one end's to the other's.
+ */
+export function arcPoints(from: Vec, to: Vec, angle: number): Vec[] {
+  const d = { x: to[0] - from[0], y: to[1] - from[1] };
+  const chord = Math.hypot(d.x, d.y);
+  if (!chord || Math.abs(angle) < 1e-9 || Math.abs(angle) >= 2 * Math.PI) return [from, to];
+  // the centre lies left of the chord for a counter-clockwise arc
+  const h = chord / 2 / Math.tan(angle / 2);
+  const c = { x: (from[0] + to[0]) / 2 - (d.y / chord) * h, y: (from[1] + to[1]) / 2 + (d.x / chord) * h };
+  const r = Math.hypot(from[0] - c.x, from[1] - c.y);
+  const a0 = Math.atan2(from[1] - c.y, from[0] - c.x);
+  const n = Math.max(1, Math.ceil(Math.abs(angle) / (Math.PI / 36)));
+  return Array.from({ length: n + 1 }, (_, k): Vec =>
+    k === 0 ? from : k === n ? to : [c.x + r * Math.cos(a0 + (angle * k) / n), c.y + r * Math.sin(a0 + (angle * k) / n), from[2] + ((to[2] - from[2]) * k) / n],
+  );
+}
+
+/** Local to world, mm, for a stair's or railing's plan points. */
+function placer(pl: { origin: { x: number; y: number; z: number }; matrix: readonly number[] }): (p: { x: number; y: number }) => Pt {
+  const m = pl.matrix;
+  return (p) => ({ x: (pl.origin.x + m[0] * p.x + m[1] * p.y) * M, y: (pl.origin.y + m[3] * p.x + m[4] * p.y) * M });
+}
+
+type Section = { kind: "rectangular"; width: number; height: number } | { kind: "circular"; diameter: number } | { kind: "profile"; profileObject: string | null; profile: number | null };
+type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
+
+/** A member's body: its section along `from` → `to`; a profiled one is the box of its profile, drawn see-through. */
+function memberBody(from: Vec, to: Vec, section: Section | null, bounds: Bounds | null, turnBy: number): Body | null {
+  if (section?.kind === "rectangular" && section.width > 0 && section.height > 0) return { faces: memberBox(from, to, section.width * M, section.height * M, turnBy) };
+  if (section?.kind === "circular" && section.diameter > 0) return { faces: memberCylinder(from, to, section.diameter * M) };
+  if (bounds && bounds.maxX > bounds.minX && bounds.maxY > bounds.minY) return { faces: memberBox(from, to, (bounds.maxX - bounds.minX) * M, (bounds.maxY - bounds.minY) * M, turnBy), box: true };
+  return null;
+}
+
+/** "Rectangular 300 × 500", "Round Ø 400", "Profile". */
+function sectionName(s: Section | null): string {
+  if (s?.kind === "rectangular") return `Rectangular ${Math.round(s.width * M)} × ${Math.round(s.height * M)}`;
+  if (s?.kind === "circular") return `Round Ø ${Math.round(s.diameter * M)}`;
+  return s ? "Profile" : "";
+}
+
+/** A column's section in plan about its origin, turned by `rotation`; mm. */
+function sectionOutline(s: Section | null, bounds: Bounds | null, o: Pt, rotation: number): Pt[] | null {
+  const [c, sn] = [Math.cos(rotation), Math.sin(rotation)];
+  const at = (x: number, y: number): Pt => ({ x: o.x + x * c - y * sn, y: o.y + x * sn + y * c });
+  if (s?.kind === "circular" && s.diameter > 0) {
+    const r = (s.diameter * M) / 2;
+    return Array.from({ length: 24 }, (_, k) => at(r * Math.cos((k * Math.PI) / 12), r * Math.sin((k * Math.PI) / 12)));
+  }
+  const [w, h] = s?.kind === "rectangular" ? [s.width * M, s.height * M] : bounds ? [(bounds.maxX - bounds.minX) * M, (bounds.maxY - bounds.minY) * M] : [0, 0];
+  if (!(w > 0 && h > 0)) return null;
+  return [at(-w / 2, -h / 2), at(w / 2, -h / 2), at(w / 2, h / 2), at(-w / 2, h / 2)];
+}
+
+function cross(a: Vec, b: Vec): Vec {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+/** A body's faces as triangles, 9 numbers each: each face laid flat on the plane it most faces and cut up. */
+function facesToTriangles(faces: readonly number[][]): number[] {
+  const out: number[] = [];
+  for (const f of faces) {
+    const n = f.length / 3;
+    if (n < 3) continue;
+    // its normal (Newell's), to choose the plane it is laid on
+    let nx = 0;
+    let ny = 0;
+    let nz = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      nx += (f[3 * i + 1] - f[3 * j + 1]) * (f[3 * i + 2] + f[3 * j + 2]);
+      ny += (f[3 * i + 2] - f[3 * j + 2]) * (f[3 * i] + f[3 * j]);
+      nz += (f[3 * i] - f[3 * j]) * (f[3 * i + 1] + f[3 * j + 1]);
+    }
+    const [ax, ay, az] = [Math.abs(nx), Math.abs(ny), Math.abs(nz)];
+    const [p, q] = az >= ax && az >= ay ? [0, 1] : ax >= ay ? [1, 2] : [2, 0];
+    const flat: number[] = [];
+    for (let i = 0; i < n; i++) flat.push(f[3 * i + p], f[3 * i + q]);
+    for (const t of earcut(flat)) out.push(f[3 * t], f[3 * t + 1], f[3 * t + 2]);
+  }
+  return out;
+}
+
+/**
+ * The closed prism a planar ring (mm, its points in one plane) makes when swept along `dir` from `lo` to `hi`
+ * (distances along dir), as triangles, 9 numbers each; null when the ring has no area.
+ */
+export function sweptRing(ring: readonly Vec[], dir: Vec, lo: number, hi: number): number[] | null {
+  if (ring.length < 3) return null;
+  // the ring is triangulated in the two axes the sweep doesn't run along
+  const drop = Math.abs(dir[0]) >= Math.abs(dir[1]) && Math.abs(dir[0]) >= Math.abs(dir[2]) ? 0 : Math.abs(dir[1]) >= Math.abs(dir[2]) ? 1 : 2;
+  const [a0, a1] = [0, 1, 2].filter((k) => k !== drop);
+  const tri = earcut(ring.flatMap((p) => [p[a0], p[a1]]));
+  if (!tri.length) return null;
+  const at = (p: Vec, t: number): Vec => [p[0] + dir[0] * t, p[1] + dir[1] * t, p[2] + dir[2] * t];
+  const out: number[] = [];
+  for (let i = 0; i < tri.length; i += 3) {
+    const [p, q, s] = [ring[tri[i]], ring[tri[i + 1]], ring[tri[i + 2]]];
+    out.push(...at(p, lo), ...at(q, lo), ...at(s, lo), ...at(s, hi), ...at(q, hi), ...at(p, hi));
+  }
+  for (let k = 0; k < ring.length; k++) {
+    const [p, q] = [ring[k], ring[(k + 1) % ring.length]];
+    out.push(...at(p, lo), ...at(q, lo), ...at(q, hi), ...at(p, lo), ...at(q, hi), ...at(p, hi));
+  }
+  return out;
+}
+
+/**
+ * The bodies with each prism taken away (core's subtractMeshes, the triangles of each body); null when a cut
+ * can't be made (too many triangles), so the element is kept whole.
+ */
+export function cutPrisms(bodies: readonly Body[], prisms: number[][]): Body[] | null {
+  const out: Body[] = [];
+  for (const b of bodies) {
+    const r = subtractMeshes(facesToTriangles(b.faces), [...prisms]);
+    if (!r) return null;
+    const faces: number[][] = [];
+    for (let i = 0; i + 8 < r.triangles.length; i += 9) faces.push(Array.from({ length: 9 }, (_, k) => r.triangles[i + k]));
+    out.push({ ...b, faces });
+  }
+  return out;
+}
+
+/**
+ * A wall's bodies with its doors' and windows' holes cut through them (core's cutOpening, across the
+ * whole wall, along its reference line from `start`, model z), each hole a box: a leaning or profiled
+ * wall cut as Rodeo cuts its own walls. Null when one can't be cut cleanly.
+ */
+export function cutBodies(bodies: readonly Body[], frame: { start: Pt; u: Pt }, cuts: readonly { a0: number; a1: number; z0: number; z1: number }[]): Body[] | null {
+  const out: Body[] = [];
+  for (const b of bodies) {
+    let tris: ArrayLike<number> = facesToTriangles(b.faces);
+    for (const c of cuts) {
+      const r = cutOpening(tris, frame, c);
+      if (!r) return null;
+      tris = r.triangles;
+    }
+    const faces: number[][] = [];
+    for (let i = 0; i + 8 < tris.length; i += 9) faces.push(Array.from({ length: 9 }, (_, k) => tris[i + k]));
+    out.push({ ...b, faces });
+  }
+  return out;
+}

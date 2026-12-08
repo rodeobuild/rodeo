@@ -1,6 +1,6 @@
-// Checks the EPS header reader (import/eps.ts) under Node. Run from web/:
+// Checks the EPS header reader (packages/eps/src/read.ts) under Node. Run from web/:
 //   npx tsx src/import/eps.check.ts
-// The files are built in code: Rodeo's own EPS writer (export/eps.ts) for the comments and the EPSI
+// The files are built in code: Rodeo's own EPS writer (packages/eps/src/write.ts) for the comments and the EPSI
 // preview, and a DOS binary header in front of that file with a TIFF made by image.ts's encoder.
 // The checks read back what the writer wrote, the DOS sections, the TIFF size, the damaged and the
 // refused files. EPS_SAMPLES=<folder> also walks a folder of public EPS files, one row per file.
@@ -9,11 +9,11 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureDrawing } from "../convert/fixture.ts";
-import { layersPage } from "../export/pdf.ts";
-import { pageEps } from "../export/eps.ts";
-import { pagePreview } from "../export/epsPreview.ts";
-import { encodeTiff } from "../export/image.ts";
-import { epsiGrey, readEps } from "./eps.ts";
+import { layersPage } from "@rodeo.build/pdf/write";
+import { pageEps } from "@rodeo.build/eps/write";
+import { pagePreview } from "@rodeo.build/eps/epsPreview";
+import { encodeTiff } from "@rodeo.build/codecs";
+import { epsiGrey, readEps } from "@rodeo.build/eps/read";
 
 let failures = 0;
 function check(name: string, fn: () => void): void {

@@ -12,7 +12,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { readContainer } from "@rodeo.build/vwx/container";
 import { splitRecords, buildTree } from "@rodeo.build/vwx/records";
 import { readHatch } from "@rodeo.build/vwx/resources";
-import { parseDwg } from "./dwg.ts";
+import { parseDwg } from "@rodeo.build/dwg/read";
 
 const MM_PER_INCH = 25.4;
 

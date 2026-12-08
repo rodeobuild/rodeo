@@ -24,7 +24,8 @@ export const objSpec: FormatSpec = {
   extensions: ["obj"],
   mime: "model/obj",
   versions: [
-    versionRow("obj", "OBJ", 1990, undefined, "yes", "no", "the format has one version; materials, colours, textures, lines, points and free-form curves and surfaces are read, from the text or a zip of it with its .mtl and pictures"),
+    versionRow("obj", "OBJ", 1990, undefined, "yes", "part", "the format has one version; a textured drawing exports as a zip of the .obj, its .mtl and pictures, which Blender and Rodeo read back with the textures"),
   ],
+  writes: "obj",
   detect: (bytes) => objText(bytes),
 };

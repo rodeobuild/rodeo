@@ -3,7 +3,7 @@
 // collaboration"). The collab feature's UI (avatars, cursors, follow) and crit
 // mode use the API below; the collab feature starts it when a cloud drawing opens.
 //
-// Every change is the runs of the record list it replaced (core/splice.ts).
+// Every change is the runs of the record list it replaced (packages/vwx/src/splice.ts).
 // Local changes apply at once and are sent one at a time; the server orders
 // them with everyone else's. A change from someone else that arrives while ours
 // are unconfirmed is rewritten past ours (theirs first, as the server ordered

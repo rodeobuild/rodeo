@@ -57,7 +57,7 @@ Chunk boundaries do not line up with records. Any valid Snappy encoding is
 accepted when reading; openvwx re-encodes with its own compressor and the
 stream round-trips byte-for-byte.
 
-### 1.1 Vectorworks 2013 files (core/legacy.ts)
+### 1.1 Vectorworks 2013 files (packages/vwx/src/legacy.ts)
 
 Measured on one file saved by VW 18.0.5 (2013, build 208827), 8,602 records;
 §1.2 and §1.3 have the 2016 and 2017 layouts. The header up to 0x94 is laid out as above
@@ -101,7 +101,7 @@ textures (97), preview images (119), wall styles (127), the document header
 (33), and records of other types neither converts that hold nothing. Other
 containers of unknown types keep their 2013 bodies.
 
-### 1.2 Vectorworks 2016 files (core/legacy.ts, core/legacyMid.ts)
+### 1.2 Vectorworks 2016 files (packages/vwx/src/legacy.ts, packages/vwx/src/legacyMid.ts)
 
 Measured on three public files saved by Vectorworks 2016 (VW 21.0.1, 21.0.2
 and 21.0.3; builds 283922, 288897 and 301288; 95, 83 and 244 records, 422 in
@@ -191,7 +191,7 @@ opens without its file handle, so saving writes a new 2018+ file and the
 original stays as Vectorworks wrote it. A file saved in 2014 to 2017 that
 still fails says its year, and why in brackets.
 
-### 1.3 The Vectorworks 2017 format (core/legacy.ts, core/legacyLate.ts)
+### 1.3 The Vectorworks 2017 format (packages/vwx/src/legacy.ts, packages/vwx/src/legacyLate.ts)
 
 Measured on one public drawing that Vectorworks 2022 (build 646432) exported
 twice: for Vectorworks 2017 (26 MB, 41,942 records) and for Vectorworks 2021
@@ -267,7 +267,7 @@ layers (5 design layers, 14 sheets with their viewports, sections and
 dimensions) to the same SVG, byte for byte, and build the same 3D model (80
 meshes, 50,852 triangles, identical).
 
-### 1.4 The Vectorworks 2018 and 2019 format (core/legacy.ts, core/legacyEarly.ts)
+### 1.4 The Vectorworks 2018 and 2019 format (packages/vwx/src/legacy.ts, packages/vwx/src/legacyEarly.ts)
 
 Vectorworks 2018 and 2019 save the record stream uncompressed, under 2017's
 0x48-byte headers (§1.3): u64 sizes, the GUID at +0x38, the body at +0x48, a
@@ -312,7 +312,7 @@ the same as the 2022 file's byte for byte, the rest differing only where
 Vectorworks 2022 itself changed the drawing (palette colours, Marionette
 results it computed again).
 
-### 1.5 Saving for an older Vectorworks (core/yearExport.ts)
+### 1.5 Saving for an older Vectorworks (packages/vwx/src/yearExport.ts)
 
 Every year from 2020 on uses the layout of §2 (Snappy chunks, 0x50-byte record
 headers), but a few record types change shape from one year to the next, and
@@ -1347,7 +1347,7 @@ edges, each with its own two points in section 0, entered in section 14, and no
 Parasolid section, so its faces come from its edges. It has no aux records,
 components or solid additions, and all its children carry next≠0.
 
-**A plain wall of layers** (Rodeo's own, core/wallLayers.ts; unconfirmed in
+**A plain wall of layers** (Rodeo's own, packages/vwx/src/wallLayers.ts; unconfirmed in
 Vectorworks). The same 256-byte record, with a filled polygon in plan for each
 layer, side by side across the wall from its left, and a group (11) for each
 layer in place of the one, each holding that layer's solid as a body of 12

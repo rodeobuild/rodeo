@@ -8,7 +8,7 @@ Alibre Design's part (`.AD_PRT`), assembly (`.AD_ASM`) and sheet metal part (`.A
 | Extensions | `.AD_PRT`, `.AD_ASM`, `.AD_SMP` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#alibre-design-ad_prt-ad_smp-ad_asm) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md; cadmpeg's `alibre.md` (CC-BY-4.0 docs, Apache-2.0 code), read at the pin 98f2ce90 |
-| Rodeo code | read: `web/src/import/native.ts` (`readNative`, `BY_EXTENSION` for `.ad_prt`, `.ad_smp` (part) and `.ad_asm` (assembly), `MODULES.alibre`, `WASM.alibre`), `web/src/import/step.ts`; the module `web/vendor/cadmpeg/alibre/`; the build `web/scripts/cadmpeg-wasm.sh`; write: none |
+| Rodeo code | the package `@rodeo.build/mcad` ([web/packages/mcad](../../web/packages/mcad)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); the loaders are `web/src/app/cadmpegLoaders.ts`; read: `web/packages/mcad/src/read.ts` (`readNative`, `BY_EXTENSION` for `.ad_prt`, `.ad_smp` (part) and `.ad_asm` (assembly), `MODULES.alibre`, `WASM.alibre`), `web/packages/step/src/read.ts`; the module `web/vendor/cadmpeg/alibre/`; the build `web/scripts/cadmpeg-wasm.sh`; write: none |
 | Checks | `web/src/import/native.check.ts` (the title "<name> (Alibre part)", the refusal messages, and the corpus of every public Alibre file it finds) |
 | References | [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `alibre` codec at 98f2ce90; corpus files CC0-1.0, see the sample SOURCES.tsv). Read-only, facts only: none beyond cadmpeg |
 | Test files | public: cadmpeg's `corpus/alibre/` at 98f2ce90 (CC0-1.0), copied to the public version-samples folder `alibre/alibre-28.1.1/` (18 part and sheet metal files, 4 assemblies), with a reference STEP export in `alibre/reference-step/` |
@@ -31,7 +31,7 @@ Every part of the file, from the outside in. Rodeo never parses the container: c
 
 ### Compound file and streams
 
-Code: `web/src/import/native.ts` (`sniffOf`: CFB with a `STEP_DATA` plus `SAB_DATA` or `CONSTITUENTS` stream)
+Code: `web/packages/mcad/src/read.ts` (`sniffOf`: CFB with a `STEP_DATA` plus `SAB_DATA` or `CONSTITUENTS` stream)
 
 - [ ] 🟡 **OLE/CFB container** — all — Rodeo: reads (through cadmpeg) — Microsoft Compound File; `isCompoundFile` in `web/packages/codecs/src/cfb.ts` is the sniff for the Alibre name check
 - [ ] 🟡 **`SAB_DATA` stream (ACIS SAB solid)** — all — Rodeo: reads (through cadmpeg) — the solid body in ACIS binary; cadmpeg writes its faces to STEP (corpus: 18 of 18 part files read at L4)

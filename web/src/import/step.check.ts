@@ -1,7 +1,7 @@
 // Checks the STEP and IGES readers under Node. Run from web/:
 //   npx tsx src/import/step.check.ts
-// A box and a two-object model, one of whose boxes has a blue top, are written by export/step.ts and
-// export/iges.ts and read back: the parts, their colours, names and extents in millimetres. The same STEP
+// A box and a two-object model, one of whose boxes has a blue top, are written by packages/step/src/write.ts and
+// packages/step/src/igesWrite.ts and read back: the parts, their colours, names and extents in millimetres. The same STEP
 // file is read through the converter (convert/read.ts), and bytes that aren't a STEP or IGES file fail with
 // the message the editor shows. With DWG_SAMPLES set to a folder of public DWG files (LibreDWG's test-data,
 // never committed), its r11/ACEB10.stp, an Autodesk Inventor assembly of seven named parts, reads as one
@@ -16,18 +16,18 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, formatOfName, formats, readAny } from "../convert/index.ts";
-import { exportIges } from "../export/iges.ts";
+import { exportIges } from "@rodeo.build/step/igesWrite";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
-import { exportStep } from "../export/step.ts";
+import { exportStep } from "@rodeo.build/step/write";
 import { zipFiles } from "@rodeo.build/codecs";
 import { gzipSync } from "node:zlib";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
 import { occtLib } from "../app/occtLib.ts";
-import { readIges, readStep, schemaNote, stepTextBytes } from "./step.ts";
-import { splitStepBytes } from "./stepSplit.ts";
-import { placedOnOf, placedSolidBoxes, placedSolidsOf } from "./stepAssembly.ts";
-import { boxOfPositions, layersOfStep, type Box } from "./stepLayers.ts";
+import { readIges, readStep, schemaNote, stepTextBytes } from "@rodeo.build/step/read";
+import { splitStepBytes } from "@rodeo.build/step/stepSplit";
+import { placedOnOf, placedSolidBoxes, placedSolidsOf } from "@rodeo.build/step/stepAssembly";
+import { boxOfPositions, layersOfStep, type Box } from "@rodeo.build/step/stepLayers";
 
 let failures = 0;
 
@@ -168,7 +168,7 @@ const load = async () => occt;
 
 // a STEP file of a box alone: one part, twelve triangles, the colour the file gives
 {
-  const r = exportStep(model([{ name: "Box", pieces: [{ color: "#00ff00", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Box.vwx", new Date("2026-11-08T12:00:00Z"));
+  const r = exportStep(model([{ name: "Box", pieces: [{ color: "#00ff00", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Box", new Date("2026-11-08T12:00:00Z"));
   const t0 = performance.now();
   const f = await readStep(bytesOf(r.text), load);
   console.log(`  STEP box read in ${Math.round(performance.now() - t0)} ms`);
@@ -182,7 +182,7 @@ const load = async () => occt;
 
 // the two-object model as STEP: its three parts, the blue top split from the red box it is on, the extents in millimetres
 {
-  const r = exportStep(twoObjects(), false, "Test.vwx", new Date("2026-11-08T12:00:00Z"));
+  const r = exportStep(twoObjects(), false, "Test", new Date("2026-11-08T12:00:00Z"));
   const t0 = performance.now();
   const f = await readStep(bytesOf(r.text), load);
   console.log(`  STEP two objects read in ${Math.round(performance.now() - t0)} ms`);
@@ -199,7 +199,7 @@ const load = async () => occt;
 // a product with two shapes, each a box in its own shape representation (the writer's box, with a second copy of its solid
 // in a second representation), read whole and in two batches: the batches name and nest the parts as the whole read does
 {
-  const one = exportStep(model([{ name: "Box", pieces: [{ color: "#ff0000", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Test.vwx", new Date("2026-11-08T12:00:00Z")).text;
+  const one = exportStep(model([{ name: "Box", pieces: [{ color: "#ff0000", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Test", new Date("2026-11-08T12:00:00Z")).text;
   const two = withSecondShape(one);
   const whole = await readStep(bytesOf(two), load);
   const half = Math.floor(two.length / 2);
@@ -214,7 +214,7 @@ const load = async () => occt;
 
 // the same model as IGES, which keeps each object's name
 {
-  const r = exportIges(twoObjects(), false, "Test.vwx");
+  const r = exportIges(twoObjects(), false, "Test");
   const t0 = performance.now();
   const f = await readIges(bytesOf(r.text), load);
   console.log(`  IGES two objects read in ${Math.round(performance.now() - t0)} ms`);
@@ -231,11 +231,11 @@ const load = async () => occt;
   check(formatOfName("model.stp") === "step" && formatOfName("MODEL.STEP") === "step", "converter: .stp and .step are STEP");
   check(formatOfName("model.igs") === "iges" && formatOfName("model.iges") === "iges", "converter: .igs and .iges are IGES");
   check(formats().read.includes("step") && formats().read.includes("iges"), "converter: STEP and IGES are read formats");
-  const step = exportStep(twoObjects(), false, "Test.vwx");
+  const step = exportStep(twoObjects(), false, "Test");
   const d = describe(await readAny(bytesOf(step.text), "two.stp"));
   check(d.from === "step" && d.fromName === "STEP", `converter: a STEP file is read as STEP (${d.fromName})`);
   check(d.triangles === 24 && d.bounds3d !== null && sameExtent([d.bounds3d.x0, d.bounds3d.y0, d.bounds3d.z0], [0, 0, 0]) && sameExtent([d.bounds3d.x1, d.bounds3d.y1, d.bounds3d.z1], [4000, 1000, 1000]), `converter: its 24 triangles fill 4000 x 1000 x 1000 mm (${d.triangles}, ${JSON.stringify(d.bounds3d)})`);
-  const iges = exportIges(twoObjects(), false, "Test.vwx");
+  const iges = exportIges(twoObjects(), false, "Test");
   const di = describe(await readAny(bytesOf(iges.text), "two.igs"));
   check(di.from === "iges" && di.triangles === 24, `converter: an IGES file is read as IGES (${di.fromName}, ${di.triangles} triangles)`);
 }
@@ -316,7 +316,7 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
 }
 {
   // a 1000 x 2000 x 3000 mm box written by Rodeo, then its root frame edited: the identity frame is what the writer gives
-  const r = exportStep(model([{ name: "Frame box", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 2000, 3000) }] }]), false, "Frame.vwx", new Date("2026-12-06T12:00:00Z"));
+  const r = exportStep(model([{ name: "Frame box", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 2000, 3000) }] }]), false, "Frame", new Date("2026-12-06T12:00:00Z"));
   const rootAxis = /ADVANCED_BREP_SHAPE_REPRESENTATION\('[^']*',\(#(\d+),/.exec(r.text)?.[1];
   const axis = rootAxis ? new RegExp(`#${rootAxis}=AXIS2_PLACEMENT_3D\\('[^']*',#(\\d+),#(\\d+),#(\\d+)\\);`).exec(r.text) : null;
   check(axis !== null, "frame: Rodeo's writer gives the solid's shape representation an AXIS2_PLACEMENT_3D");
@@ -343,7 +343,7 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
 // the product's representation places by a MAPPED_ITEM. A point of the mapped representation goes to target(origin^-1(p)),
 // so the box comes out moved by target minus origin. occt-import-js places it too, and the two must agree.
 {
-  const r = exportStep(model([{ name: "Mapped box", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 2000, 3000) }] }]), false, "Mapped.vwx", new Date("2026-12-07T12:00:00Z"));
+  const r = exportStep(model([{ name: "Mapped box", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 2000, 3000) }] }]), false, "Mapped", new Date("2026-12-07T12:00:00Z"));
   const m = /ADVANCED_BREP_SHAPE_REPRESENTATION\('[^']*',\(#(\d+),#(\d+)\),#(\d+)\);/.exec(r.text);
   const solid = /#(\d+)=MANIFOLD_SOLID_BREP/.exec(r.text)?.[1];
   check(m !== null && solid !== undefined, "mapped: Rodeo's writer's box has its root frame and solid in one representation");
@@ -401,13 +401,13 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
       objects: [{ id: `o-${o.layer}`, name: o.name, className: "None", pieces: o.pieces.map((p) => ({ color: p.color, opacity: 1, triangles: new Float32Array(p.triangles) })) }],
     })),
   });
-  const r = exportStep(two(), false, "Layers.vwx", new Date("2026-12-06T12:00:00Z"));
+  const r = exportStep(two(), false, "Layers", new Date("2026-12-06T12:00:00Z"));
   const parts = partsOf(topOf(await readStep(bytesOf(r.text), load)));
   const tagOf = (p: MeshPart): string => p.tag ?? "";
   const byX = (p: MeshPart): number => Math.min(...p.faces.flatMap((f) => [f[0] ?? 0]));
   const tagged = parts.map((p) => `${byX(p) < 1500 ? "left" : "right"}=${tagOf(p)}`).sort();
   check(tagged.join(",") === "left=Walls,right=Roof", `layers: Rodeo's two bodies take their layers as tags (${tagged.join(", ")})`);
-  const ap203 = exportStep(two(), false, "Layers.vwx", new Date("2026-12-06T12:00:00Z"), "ap203");
+  const ap203 = exportStep(two(), false, "Layers", new Date("2026-12-06T12:00:00Z"), "ap203");
   check(!ap203.text.includes("PRESENTATION_LAYER_ASSIGNMENT") && partsOf(topOf(await readStep(bytesOf(ap203.text), load))).every((p) => p.tag === undefined), "layers: AP203 has no layers, so no tags");
   // a hand-written file: a quoted layer name with a semicolon and a doubled quote in it, the solid on it, and a
   // second solid on no layer
@@ -513,7 +513,7 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
 // with none, or with two, is refused), and a .stpZ is gzip (the form STEMFIE's and KiCad's libraries ship). Both are
 // built here, with Rodeo's zip writer and Node's gzip. The header's FILE_SCHEMA is said in the read's warnings.
 {
-  const text = exportStep(model([{ name: "Zipped box", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Zipped.vwx", new Date("2026-12-07T12:00:00Z")).text;
+  const text = exportStep(model([{ name: "Zipped box", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Zipped", new Date("2026-12-07T12:00:00Z")).text;
   const body = bytesOf(text);
   const refusedWith = async (f: () => Promise<unknown>, what: string): Promise<void> => {
     try {
@@ -538,7 +538,7 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
     ["ap242", "AP242 (managed model-based 3D engineering)"],
   ];
   for (const [version, phrase] of schemas) {
-    const file = exportStep(model([{ name: "Schema box", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Schema.vwx", new Date("2026-12-07T12:00:00Z"), version as "ap203" | "ap214" | "ap242").text;
+    const file = exportStep(model([{ name: "Schema box", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Schema", new Date("2026-12-07T12:00:00Z"), version as "ap203" | "ap214" | "ap242").text;
     const f = await readStep(bytesOf(file), load);
     check(f.warnings?.some((w) => w.includes(phrase)) === true, `schema: a ${version} file's header is said in the read (${f.warnings?.join("; ") ?? "no warning"})`);
   }

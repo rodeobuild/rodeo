@@ -8,8 +8,8 @@ BREP is OpenCascade's own shape file: the text written by `BRepTools::Write` (an
 | Extensions | `.brep`, `.brp` (FreeCAD's name for the same text); the old `.rle` of OpenCascade's sample data is the same format and reads when picked, but is not claimed by drop or the picker |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md): V1 and V3 read, V2 untested, binary refused; see the Versions table below |
 | Byte notes | none needed beyond the Ledger: OpenCascade's grammar is the byte source (github.com/Open-Cascade-SAS/OCCT, `dox/specification/brep_format.md`) |
-| Rodeo code | read: `readBrep` in `web/src/import/step.ts`, through occt-import-js's `ReadBrepFile` (OpenCascade's own `BRepTools::Read`, compiled to WebAssembly) and the STEP reader's `readShapes`, which meshes each face; wired as File › Import › Import OpenCascade BREP…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); write: none |
-| Checks | `web/src/import/brep.check.ts`: a square face written in BREP text in the check (four vertices, four line edges with their curves on a plane, a wire, a face) read as two triangles 0..1000 on x and y at z 0, millimetres z up; the same after Draw's `DBRep_DrawableShape` line; the binary, not-BREP and faceless refusals; then every `.brep`, `.brp` and `.rle` under `BREP_SAMPLES` |
+| Rodeo code | the package `@rodeo.build/step` ([web/packages/step](../../web/packages/step)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); read: `readBrep` in `web/packages/step/src/read.ts`, through occt-import-js's `ReadBrepFile` (OpenCascade's own `BRepTools::Read`, compiled to WebAssembly) and the STEP reader's `readShapes`, which meshes each face; wired as File › Import › Import OpenCascade BREP…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); write: none |
+| Checks | `web/packages/step/src/brep.check.ts`: a square face written in BREP text in the check (four vertices, four line edges with their curves on a plane, a wire, a face) read as two triangles 0..1000 on x and y at z 0, millimetres z up; the same after Draw's `DBRep_DrawableShape` line; the binary, not-BREP and faceless refusals; then every `.brep`, `.brp` and `.rle` under `BREP_SAMPLES` |
 | References | OpenCascade's BREP format specification (`dox/specification/brep_format.md`, LGPL-2.1 with the OCCT exception, as OpenCascade); occt-import-js (LGPL-2.1) for the reader. No reading code of Rodeo's own: the topology and the meshing are OpenCascade's |
 | Test files | OpenCascade's sample shapes from `data/occ` (LGPL-2.1 with the OCCT exception): `bottle.brep`, `hammer.brep`, `wing.brep`, `Motor-c.brep`, `MODERN_Chair_1.brep`, `Pump_Nut.brep`, `Room.brep`, `face1.brep`, `edge.brep` and `CylinderHead.rle`, all V1; V3: `torus.brep` and `cone_full.brep` (NVIDIA-Omniverse/usd-brep, Apache-2.0) and `box.brep` (partcad/partcad, Apache-2.0); V2: `tube-v2.brep` from a fuzz corpus (esaueng/remus, Apache-2.0), hand-made, which OpenCascade does not read. FreeCAD's `.brp` parts inside the public `.FCStd` samples in `version-samples/fcstd` are V1. Folder and `SOURCES.tsv` in `version-samples/brep`, outside the repo |
 | Last swept | 2026-12-07 against `f9d8e4d9` |
@@ -31,7 +31,7 @@ Every part of the file, from the outside in. OpenCascade reads every part; Rodeo
 
 ### Header
 
-Code: `readBrep` in `web/src/import/step.ts`
+Code: `readBrep` in `web/packages/step/src/read.ts`
 
 - [x] ✅ **Draw's `DBRep_DrawableShape` line** — all — Rodeo: reads — optional, before the version line; checked in brep.check
 - [x] ✅ **Version line** — V1, V2, V3 — Rodeo: reads — the version number is named in the import's notes; a binary BinTools header is refused before occt is called

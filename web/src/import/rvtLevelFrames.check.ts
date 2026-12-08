@@ -13,8 +13,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { readCompoundFile } from "@rodeo.build/codecs";
-import { inflatePartition } from "./rvtRecordGrids.ts";
-import { findLevelFrames, placesOf, readLevelFrame, type LevelFrame } from "./rvtLevelFrames.ts";
+import { inflatePartition } from "@rodeo.build/rvt/rvtRecordGrids";
+import { findLevelFrames, placesOf, readLevelFrame, type LevelFrame } from "@rodeo.build/rvt/rvtLevelFrames";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

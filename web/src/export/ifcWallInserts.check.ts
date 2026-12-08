@@ -8,7 +8,7 @@
 import { buildFrom, defaultsOf, fieldsOf, getterOf, solidParts, type Kind } from "../app/doorWindowDraw.ts";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
-import { exportIfc } from "./ifc.ts";
+import { exportIfc } from "@rodeo.build/ifc/write";
 import { validationResult } from "./ifcValidate.ts";
 
 let failures = 0;

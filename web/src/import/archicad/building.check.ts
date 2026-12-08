@@ -13,16 +13,16 @@
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { writeBuilding } from "../../app/buildingWrite.ts";
-import type { ArchicadAttributes } from "./attributes.ts";
-import { arcPoints, archicadBuilding, cutBodies, edgeChains, panelBox, panelPartBodies, revolvedFaces } from "./building.ts";
-import { memberSection } from "./bodies.ts";
-import { averageOf } from "./imageColors.ts";
+import type { ArchicadAttributes } from "@rodeo.build/archicad/attributes";
+import { arcPoints, archicadBuilding, cutBodies, edgeChains, panelBox, panelPartBodies, revolvedFaces } from "@rodeo.build/archicad/building";
+import { memberSection } from "@rodeo.build/archicad/bodies";
+import { averageOf } from "@rodeo.build/archicad/imageColors";
 import { solidVolume } from "@rodeo.build/vwx/wallCut3d";
-import type { Construction, Opening, Roof, Slab, Wall } from "./construction.ts";
-import type { DraftFill, DraftLine, DraftZone, Drafting } from "./drafting.ts";
-import type { LibParts, PlacedObject, WallOpening } from "./libparts.ts";
-import { railingPartsOnTheirLine, type ArchicadRead } from "./read.ts";
-import type { Beam, Column, Structure } from "./structure.ts";
+import type { Construction, Opening, Roof, Slab, Wall } from "@rodeo.build/archicad/construction";
+import type { DraftFill, DraftLine, DraftZone, Drafting } from "@rodeo.build/archicad/drafting";
+import type { LibParts, PlacedObject, WallOpening } from "@rodeo.build/archicad/libparts";
+import { railingPartsOnTheirLine, type ArchicadRead } from "@rodeo.build/archicad/read";
+import type { Beam, Column, Structure } from "@rodeo.build/archicad/structure";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -622,7 +622,7 @@ check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its
   check(lineIdx.length === 1 && lineIdx.every((i) => partlyDrawn.drawing.slice(i + 1, i + 9).every((d) => d.symbol === true)), "a symbol line's pieces stay right after their line in the drawing (the plan line's eight)");
 }
 {
-  // drawing order (import/drawOrder.ts sortByDrawOrder): a drafting item is drawn by its element's level (1 to 14), then by its sequence
+  // drawing order (packages/vwx/src/drawOrder.ts sortByDrawOrder): a drafting item is drawn by its element's level (1 to 14), then by its sequence
   // number, wherever the lists give it: a fill at level 5 is under the lines at 6 and 9, a level's lines go by sequence, and
   // a line at level 9 comes last although the lines are listed first
   const at = (o: number, s: number) => ({ order: o, sequence: s });

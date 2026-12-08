@@ -1,0 +1,46 @@
+{
+  "name": "@rodeo.build/fbx",
+  "version": "0.1.0",
+  "description": "Read and write Autodesk FBX (binary and ASCII, versions 6.1 to 7.7): meshes with their materials, colours, textures, lights and NURBS curves and surfaces, and binary FBX 7.2 to 7.7 written from a drawing's 3D. No DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/format": "0.1.0",
+    "@rodeo.build/vwx": "0.1.0"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/fbx"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "fbx",
+    "autodesk",
+    "3d",
+    "mesh",
+    "file-format"
+  ]
+}

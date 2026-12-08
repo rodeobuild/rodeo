@@ -4,7 +4,7 @@
 // text are rasterised, each run of them as one "Vector Objects" layer. A layer with no picture is
 // one flattened picture at 150 ppi. Reads the drawing; changes nothing. Browser only (canvases).
 
-import { exportSvg } from "../../export/svg.ts";
+import { exportSvg } from "@rodeo.build/svg/write";
 import { svgPaperMm, svgToCanvas, svgViewing } from "../../export/png.ts";
 import { hiddenObjects } from "../../app/hiddenObjects.ts";
 import { layerPropsOf } from "../../app/raster/layerProps.ts";

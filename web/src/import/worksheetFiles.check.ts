@@ -10,14 +10,14 @@
 // workbook this check writes back in openpyxl, and skips that when it is not set.
 
 import { execFileSync } from "node:child_process";
-import { delimitedText, difText, sylkText, windows1252 } from "../export/delimited.ts";
-import { formattedRows, xlsxWorkbook, type ExportCell } from "../export/xlsx.ts";
+import { delimitedText, difText, sylkText, windows1252 } from "@rodeo.build/worksheet";
+import { formattedRows, xlsxWorkbook, type ExportCell } from "@rodeo.build/worksheet";
 import { newWorksheet } from "../app/importedSheet.ts";
 import { Rec } from "@rodeo.build/vwx/records";
 import { newWorksheetRecord, readWorksheet } from "@rodeo.build/vwx/worksheet";
 import { blankWorksheetTemplate } from "@rodeo.build/vwx/worksheetNew";
 import { zipFiles } from "@rodeo.build/codecs";
-import { cellOf, decodeText, readWorksheetFile, readXlsx, readSylk, windows1252Text, type ImportedCell, type ImportedSheet } from "./worksheet.ts";
+import { cellOf, decodeText, readWorksheetFile, readXlsx, readSylk, windows1252Text, type ImportedCell, type ImportedSheet } from "@rodeo.build/worksheet";
 import { unzip } from "@rodeo.build/codecs";
 import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

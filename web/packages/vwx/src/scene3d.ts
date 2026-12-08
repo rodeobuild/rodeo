@@ -1,4 +1,4 @@
-// The drawing as the 3D exchange writers (export/fbx.ts, collada.ts and rhino.ts, and the format packages' writers) take it:
+// The drawing as the 3D exchange writers (packages/fbx/src/write.ts, collada.ts and rhino.ts, and the format packages' writers) take it:
 // design layers holding objects, each object its pieces of one colour and opacity, in the drawing's
 // millimetres with z up, as the 3D view shows them. Writers that place blocks (Rhino, Collada, FBX)
 // can take the symbols too: each definition once, in its own frame, and each instance as a symbol

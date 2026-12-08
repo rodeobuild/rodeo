@@ -6,7 +6,7 @@
 // is then shown; in Top/Plan the plan drawing is drawn as it shows, the render mode not applying.
 // A click without dragging takes the whole window.
 
-import { exportSvg as toSvg } from "../export/svg.ts";
+import { exportSvg as toSvg } from "@rodeo.build/svg/write";
 import { canvasBlob, svgToCanvas, svgViewing } from "../export/png.ts";
 import { showProgress } from "../features/render/progress.ts";
 import { attempt, setEditGroup } from "./commands.ts";

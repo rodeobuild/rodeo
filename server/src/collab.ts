@@ -6,7 +6,7 @@
 // after the last saved version) lives in memory and in collab_ops, and the
 // room's counters in collab_rooms, so a restart loses nothing. The server puts
 // the changes in one order: a change made against an older seq is rewritten
-// past the ones since (core/splice.ts), run by run, or refused when a run of it
+// past the ones since (packages/vwx/src/splice.ts), run by run, or refused when a run of it
 // touches the records of a run of one of them. A client older than the
 // protocol (COLLAB_PROTOCOL) is turned away: it would apply a change of
 // several runs as its first run alone.

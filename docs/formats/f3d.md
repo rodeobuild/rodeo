@@ -8,7 +8,7 @@ A Fusion design is a ZIP archive. Its members hold the design's modules (Manifes
 | Extensions | `.f3d` (`.f3z` packages are not read) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#fusion-f3d) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md; cadmpeg's `docs/formats/f3d.md` (CC-BY-4.0, not vendored here) and the survey's readers |
-| Rodeo code | read: `web/src/import/native.ts` (`readNative`, `MODULES.f3d`, `WASM.f3d`), `web/src/import/step.ts`; the module `web/vendor/cadmpeg/f3d/` (`cadmpeg.js`, `cadmpeg.d.ts`, `cadmpeg_bg.wasm`, the largest part reader at about 19.5 MB); the build `web/scripts/cadmpeg-wasm.sh`; write: none |
+| Rodeo code | the package `@rodeo.build/mcad` ([web/packages/mcad](../../web/packages/mcad)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); the loaders are `web/src/app/cadmpegLoaders.ts`; read: `web/packages/mcad/src/read.ts` (`readNative`, `MODULES.f3d`, `WASM.f3d`), `web/packages/step/src/read.ts`; the module `web/vendor/cadmpeg/f3d/` (`cadmpeg.js`, `cadmpeg.d.ts`, `cadmpeg_bg.wasm`, the largest part reader at about 19.5 MB); the build `web/scripts/cadmpeg-wasm.sh`; write: none |
 | Checks | `web/src/import/native.check.ts` (the reader, plus the corpus of every public Fusion part it finds) |
 | References | open-source survey (`mcad-native`, Fusion entry): [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `f3d.md`, the payload table), [AlexSabaka/ezf3d](https://github.com/AlexSabaka/ezf3d) (Python, MIT, alpha; the ASM body walk and an edge-to-curve check), [monozukuri-ai/buildf3d](https://github.com/monozukuri-ai/buildf3d) (Rust with Python API, MIT; ZIP member CRC checks, appearances and canvases), [Bake-Ware/fission](https://github.com/Bake-Ware/fission) (Rust; replays a timeline into features; no licence, facts only), [halfn0rmal/fission540](https://github.com/halfn0rmal/fission540) (Python, GPL-3.0; stops at components) |
 | Test files | public: the Fusion designs `native.check.ts` runs through the reader (the public corpus; ezf3d's four designs are the author's) |
@@ -31,7 +31,7 @@ Every part of an `.f3d` file, from the outside in. Rodeo never opens the ZIP its
 
 ### Archive and manifest
 
-Code: `web/vendor/cadmpeg/f3d/cadmpeg.d.ts`, `web/src/import/native.ts`
+Code: `web/vendor/cadmpeg/f3d/cadmpeg.d.ts`, `web/packages/mcad/src/read.ts`
 
 - [ ] 🟡 **ZIP central directory and members** — all — Rodeo: reads (through cadmpeg) — the members are read by name; stored, deflate (method 8) and zstd (method 93) are decoded
 - [ ] 🟡 **CRC of each member** — all — Rodeo: — checked by cadmpeg or not, not recorded; the survey's buildf3d checks every member's CRC (a test pattern for Rodeo)
@@ -42,7 +42,7 @@ Code: `web/vendor/cadmpeg/f3d/cadmpeg.d.ts`, `web/src/import/native.ts`
 
 ### Bodies (ASM)
 
-Code: `web/src/import/native.ts`, `web/src/import/step.ts`
+Code: `web/packages/mcad/src/read.ts`, `web/packages/step/src/read.ts`
 
 - [ ] 🟡 **Breps.BlobParts (the ASM bodies)** — all — Rodeo: reads (through cadmpeg) — the bodies, written out as STEP and read by OpenCascade (see step.md); the part is titled "Name (Fusion 360 part)"
 - [ ] 🟡 **Design1/BulkStream.dat and MetaStream.dat (the payloads the bodies sit in)** — all — Rodeo: reads (through cadmpeg) — the survey's payload table (cadmpeg's `f3d.md`); the bulk and meta records are read inside cadmpeg

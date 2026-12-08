@@ -3,7 +3,8 @@
 // modules abort on a panic, which leaves the module unusable, so after a trap the page ends this worker and
 // starts another; the modules loaded here are kept for the requests this worker serves otherwise.
 
-import { answerNative, type Cadmpeg, type CadFormat, initCadmpeg, type NativeReply, type NativeRequest, WASM } from "../import/native.ts";
+import { answerNative, type Cadmpeg, type CadFormat, type NativeReply, type NativeRequest } from "@rodeo.build/mcad/read";
+import { initCadmpeg, WASM } from "./cadmpegLoaders.ts";
 
 /** Each format's module, loaded once in this worker; a failed load is tried again next time. */
 const loaded = new Map<CadFormat, Promise<Cadmpeg>>();

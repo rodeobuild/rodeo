@@ -25,7 +25,8 @@
 // - a format package (one with src/info.ts) exports its spec from there and its FormatLib from src/index.ts, says
 //   so in package.json ("./info"), is listed in web/src/convert/packages.ts, writes exactly when its spec names a
 //   version it writes, and its README's versions table is the one `write` makes from its spec
-// - its checks (src/*.check.ts) import only its own files, the packages it depends on and node:
+// - its checks (src/*.check.ts) import only its own files, the packages it depends on (dependencies, or
+//   devDependencies, which only checks may import) and node:
 
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -50,6 +51,8 @@ interface Manifest {
   exports?: Record<string, { types?: string; default?: string }>;
   files?: string[];
   dependencies?: Record<string, string>;
+  /** packages only its checks import (another format's reader, to build a check's input): not installed with it */
+  devDependencies?: Record<string, string>;
 }
 
 interface Pkg {
@@ -135,7 +138,8 @@ function check(): string[] {
     if (!existsSync(join(pkg.path, "README.md"))) say(pkg, "has no README.md");
     if (!existsSync(join(pkg.path, "src/index.ts"))) say(pkg, "has no src/index.ts");
     const deps = m.dependencies ?? {};
-    for (const [dep, version] of Object.entries(deps)) {
+    const devDeps = m.devDependencies ?? {};
+    for (const [dep, version] of [...Object.entries(deps), ...Object.entries(devDeps)]) {
       if (dep.startsWith(SCOPE)) {
         if (!names.has(dep)) say(pkg, `depends on ${dep}, which isn't a package here`);
         else {
@@ -160,7 +164,7 @@ function check(): string[] {
         } else {
           const dep = packageOf(spec);
           if (dep === m.name) say(rel, `imports its own package by name (${spec}); use a relative path`);
-          else if (deps[dep] === undefined) say(rel, `imports ${spec}, but package.json doesn't depend on ${dep}`);
+          else if (deps[dep] === undefined && !(isCheck && devDeps[dep] !== undefined)) say(rel, `imports ${spec}, but package.json doesn't depend on ${dep}${devDeps[dep] !== undefined ? " (only its checks may import its devDependencies)" : ""}`);
           else if (dep.startsWith(SCOPE) && spec !== dep && spec !== `${dep}/info`) {
             const other = all.find((p) => SCOPE + p.dir === dep);
             const deep = other?.opens && existsSync(join(other.path, "src", `${spec.slice(dep.length + 1)}.ts`));
@@ -204,15 +208,24 @@ function check(): string[] {
   return problems;
 }
 
-/** The specs and libs of the format packages, loaded from their sources. */
-async function formatLibs(): Promise<{ pkg: Pkg; spec: FormatSpec; lib: FormatLib }[]> {
-  const out: { pkg: Pkg; spec: FormatSpec; lib: FormatLib }[] = [];
+/** A format package's specs (src/info.ts: one, or several when formats share their code, as VRML and X3D do) and the FormatLib of each. */
+interface Formats {
+  pkg: Pkg;
+  specs: { spec: FormatSpec; lib: FormatLib | undefined }[];
+}
+
+const isSpecLike = (v: unknown): v is FormatSpec => typeof v === "object" && v !== null && "id" in v && "detect" in v && "versions" in v;
+
+/** The specs and libs of the format packages, loaded from their sources: each spec with the lib of the same id. */
+async function formatLibs(): Promise<Formats[]> {
+  const out: Formats[] = [];
   for (const pkg of packages().filter((p) => p.format)) {
     const info = (await import(join(pkg.path, "src/info.ts"))) as Record<string, unknown>;
     const index = (await import(join(pkg.path, "src/index.ts"))) as Record<string, unknown>;
-    const spec = Object.values(info).find((v): v is FormatSpec => typeof v === "object" && v !== null && "detect" in v && "versions" in v);
-    const lib = Object.values(index).find((v): v is FormatLib => typeof v === "object" && v !== null && "detect" in v && ("read" in v || "write" in v));
-    if (spec && lib) out.push({ pkg, spec, lib });
+    const specs = [...new Set(Object.values(info).filter(isSpecLike))];
+    // a lib is the spec with read and write added ({ ...spec, read, write }): not the spec itself, which index.ts may re-export
+    const libs = Object.values(index).filter((v): v is FormatLib => isSpecLike(v) && !specs.includes(v));
+    out.push({ pkg, specs: specs.map((spec) => ({ spec, lib: libs.find((l) => l.id === spec.id) })) });
   }
   return out;
 }
@@ -220,32 +233,39 @@ async function formatLibs(): Promise<{ pkg: Pkg; spec: FormatSpec; lib: FormatLi
 /** What the specs and libs of the format packages break of the rules. */
 async function checkSpecs(): Promise<string[]> {
   const problems: string[] = [];
-  const libs = await formatLibs();
-  const formats = packages().filter((p) => p.format);
-  for (const pkg of formats) if (!libs.some((l) => l.pkg.dir === pkg.dir)) problems.push(`packages/${pkg.dir}: src/info.ts must export a FormatSpec and src/index.ts a FormatLib`);
   const ids = new Map<string, string>();
-  for (const { pkg, spec, lib } of libs) {
+  for (const { pkg, specs } of await formatLibs()) {
     const say = (what: string): void => {
       problems.push(`packages/${pkg.dir}: ${what}`);
     };
-    if (ids.has(spec.id)) say(`its id "${spec.id}" is also ${ids.get(spec.id)}'s`);
-    ids.set(spec.id, pkg.dir);
-    if (lib.id !== spec.id || lib.versions !== spec.versions) say("its FormatLib must be its spec with read and write added ({ ...spec, read, write })");
-    if (spec.extensions.length === 0 || spec.extensions.some((e) => e !== e.toLowerCase() || e.startsWith("."))) say("extensions are in lower case, without the dot, and there is at least one");
-    const versionIds = new Set<string>();
-    for (const v of spec.versions) {
-      if (versionIds.has(v.id)) say(`two versions are "${v.id}"`);
-      versionIds.add(v.id);
+    if (specs.length === 0) say("src/info.ts must export a FormatSpec, and src/index.ts its FormatLib");
+    for (const { spec, lib } of specs) {
+      const of = specs.length > 1 ? `${spec.id}: ` : "";
+      if (ids.has(spec.id)) say(`${of}its id "${spec.id}" is also ${ids.get(spec.id)}'s`);
+      ids.set(spec.id, pkg.dir);
+      if (!lib) {
+        say(`${of}src/index.ts exports no FormatLib for the spec "${spec.id}" ({ ...spec, read, write })`);
+        continue;
+      }
+      if (lib.versions !== spec.versions) say(`${of}its FormatLib must be its spec with read and write added ({ ...spec, read, write })`);
+      if (spec.extensions.length === 0 || spec.extensions.some((e) => e !== e.toLowerCase() || e.startsWith("."))) say(`${of}extensions are in lower case, without the dot, and there is at least one`);
+      const versionIds = new Set<string>();
+      for (const v of spec.versions) {
+        if (versionIds.has(v.id)) say(`${of}two versions are "${v.id}"`);
+        versionIds.add(v.id);
+      }
+      const written = spec.versions.filter((v) => v.write !== "no");
+      if (spec.writes !== undefined && !written.some((v) => v.id === spec.writes)) say(`${of}writes "${spec.writes}", which isn't a version it writes`);
+      if (spec.writes === undefined && written.length > 0) say(`${of}has versions it writes, so its spec names the one it writes by default (writes)`);
+      if ((spec.writes !== undefined) !== (typeof lib.write === "function")) say(`${of}has a write function exactly when its spec says which version it writes`);
+      if (spec.versions.some((v) => v.read !== "no") !== (typeof lib.read === "function")) say(`${of}has a read function exactly when a version reads`);
+      if (spec.detect(new Uint8Array(0))) say(`${of}detects empty bytes as its format`);
     }
-    const written = spec.versions.filter((v) => v.write !== "no");
-    if (spec.writes !== undefined && !written.some((v) => v.id === spec.writes)) say(`writes "${spec.writes}", which isn't a version it writes`);
-    if (spec.writes === undefined && written.length > 0) say("has versions it writes, so its spec names the one it writes by default (writes)");
-    if ((spec.writes !== undefined) !== (typeof lib.write === "function")) say("has a write function exactly when its spec says which version it writes");
-    if (spec.versions.some((v) => v.read !== "no") !== (typeof lib.read === "function")) say("has a read function exactly when a version reads");
-    if (spec.detect(new Uint8Array(0))) say("detects empty bytes as its format");
-    const readme = readFileSync(join(pkg.path, "README.md"), "utf8");
-    const table = versionsBlock(spec);
-    if (!readme.includes(table)) say("README.md's versions table is out of date: run `npx tsx scripts/packages.ts write`");
+    // a package with no README is said once, by the structure check
+    if (specs.length && existsSync(join(pkg.path, "README.md"))) {
+      const readme = readFileSync(join(pkg.path, "README.md"), "utf8");
+      if (!readme.includes(versionsBlock(specs.map((s) => s.spec)))) say("README.md's versions table is out of date: run `npx tsx scripts/packages.ts write`");
+    }
   }
   return problems;
 }
@@ -256,18 +276,26 @@ const START = "<!-- versions:start -->";
 const END = "<!-- versions:end -->";
 const MARK: Record<VersionRow["read"], string> = { yes: "yes", part: "partly", untested: "untested", no: "—" };
 
-/** The README's versions table, between its markers, made from the spec. */
-function versionsBlock(spec: FormatSpec): string {
-  const rows = spec.versions.map((v) => {
+/** The README's versions table, between its markers, made from the spec: a table per format when the package has several. */
+function versionsBlock(specs: readonly FormatSpec[]): string {
+  const table = (spec: FormatSpec): string[] => {
     const cell = (s: string): string => s.replace(/\|/g, "\\|");
-    return `| ${cell(v.name)} | ${v.marker ? `\`${cell(v.marker)}\`` : ""} | ${MARK[v.read]} | ${MARK[v.write]} | ${cell(v.note ?? "")} |`;
-  });
-  return [START, "Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write`.", "", "| Version | The file says | Reads | Writes | Notes |", "|---|---|---|---|---|", ...rows, END].join("\n");
+    const rows = spec.versions.map((v) => `| ${cell(v.name)} | ${v.marker ? `\`${cell(v.marker)}\`` : ""} | ${MARK[v.read]} | ${MARK[v.write]} | ${cell(v.note ?? "")} |`);
+    return ["| Version | The file says | Reads | Writes | Notes |", "|---|---|---|---|---|", ...rows];
+  };
+  const body = specs.length === 1 ? table(specs[0]!) : specs.flatMap((spec, i) => [...(i ? [""] : []), `**${spec.long}** (\`${spec.id}\`)`, "", ...table(spec)]);
+  return [START, `Made from the package's ${specs.length === 1 ? "spec" : "specs"} (src/info.ts) by \`npx tsx scripts/packages.ts write\`.`, "", ...body, END].join("\n");
 }
 
 async function write(): Promise<void> {
-  for (const { pkg, spec } of await formatLibs()) {
+  for (const { pkg, specs } of await formatLibs()) {
+    if (specs.length === 0) continue;
     const file = join(pkg.path, "README.md");
+    if (!existsSync(file)) {
+      console.error(`packages/${pkg.dir} has no README.md to write the versions table in`);
+      process.exitCode = 1;
+      continue;
+    }
     const text = readFileSync(file, "utf8");
     const a = text.indexOf(START);
     const b = text.indexOf(END);
@@ -276,7 +304,7 @@ async function write(): Promise<void> {
       process.exitCode = 1;
       continue;
     }
-    const next = text.slice(0, a) + versionsBlock(spec) + text.slice(b + END.length);
+    const next = text.slice(0, a) + versionsBlock(specs.map((s) => s.spec)) + text.slice(b + END.length);
     if (next !== text) {
       writeFileSync(file, next);
       console.log(`wrote packages/${pkg.dir}/README.md`);
@@ -504,6 +532,12 @@ function moveFiles(name: string, args: string[]): void {
         // a moved file importing its new package by name: by relative path now
         target = resolveModule(here.src, path === SCOPE + here.dir ? "./index.ts" : `./${path.slice(SCOPE.length + here.dir.length + 1)}`);
         if (!target) return whole;
+      } else if (path.startsWith(SCOPE) && path.slice(SCOPE.length).includes("/")) {
+        // a package's module moved to another package (@rodeo.build/acis/brepStep, now in brep), static or import()
+        const [dir, ...rest] = path.slice(SCOPE.length).split("/");
+        const t = moved.get(join(packagesDir, dir!, "src", `${rest.join("/")}.ts`));
+        if (!t) return whole;
+        target = t;
       } else return whole;
       const there = packageOfPath(target);
       let next: string;
@@ -516,7 +550,7 @@ function moveFiles(name: string, args: string[]): void {
           (fromRoot.get(relative(web, file)) ?? fromRoot.set(relative(web, file), new Set()).get(relative(web, file))!).add(module);
         }
       } else if (query === undefined && here && !there && shimOf(target)) {
-        // an old path that only re-exports a package (export/flate.ts, import/zip.ts): the package itself
+        // an old path that only re-exports a package (a file left behind as `export { … } from "@rodeo.build/…"`): the package itself
         next = shimOf(target)!;
       } else {
         let r = relative(dirname(file), target);
@@ -574,7 +608,7 @@ function tryThem(): void {
       for (const d of Object.keys(own.dependencies ?? {})) if (!npmDeps.includes(d)) npmDeps.push(d);
     }
     writeFileSync(join(project, "package.json"), JSON.stringify({ name: "try-rodeo-packages", private: true, type: "module" }));
-    writeFileSync(join(project, "try.mjs"), TRY_JS);
+    writeFileSync(join(project, "try.mjs"), TRY_JS.replaceAll("__PACKAGES__", JSON.stringify(built.map((pkg) => [pkg.dir, pkg.format]))));
     console.log(execFileSync(process.execPath, ["try.mjs"], { cwd: project, encoding: "utf8" }).trimEnd());
     // a strict TypeScript project of its own, resolving the packages as Node does, with no DOM types
     writeFileSync(join(project, "try.ts"), TRY_TS);
@@ -614,8 +648,9 @@ import { stl } from "@rodeo.build/stl";
 import { obj } from "@rodeo.build/obj";
 import { gltf } from "@rodeo.build/gltf";
 import { unzip, zipFiles, crc32 } from "@rodeo.build/codecs";
-import { vwx } from "@rodeo.build/vwx";
+import { vwx, openVwx } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { dxf } from "@rodeo.build/dxf";
 const ok = (good, what) => { console.log((good ? "ok   " : "FAIL ") + what); if (!good) process.exitCode = 1; };
 const text = (s) => new TextEncoder().encode(s);
 const tri = new Float32Array([0, 0, 0, 1000, 0, 0, 0, 1000, 0]);
@@ -659,6 +694,26 @@ ok(vwx.detect(blank) && session.doc.layers().length > 0 && again.doc.layers().le
 for (const [lib, head] of [[vox, "VOX "], [ms3d, "MS3D000000"], [ac3d, "AC3Db\\n"], [lwo, "FORM\\0\\0\\0\\0LWO2"], [directx, "xof 0303txt 0032"], [alembic, "Ogawa\\xff\\0\\x01"], [houdini, "\\x7fNSJb"]]) {
   ok(lib.detect(text(head)) && !lib.detect(text("not one")) && typeof lib.read === "function", lib.name + " told apart by its first bytes");
 }
+{
+  // a drawing with a box in it, written as GLB (Rodeo's own writer: plain Node has no FileReader) and as DXF, each read back
+  const s = openVwx(blankDrawing("mm"), "box.vwx");
+  const [teal] = s.addColors(["#2a9d8f"]);
+  const box = s.addObject(s.doc.layers()[0].id, { kind: "rect", x0: 0, y0: 0, x1: 4000, y1: 3000 }, undefined, { fillPattern: 1, fillFore: teal, fillBack: teal });
+  s.extrudeObjects([box], 3000);
+  const glb = gltf.write(s.doc);
+  const triangles = gltf.read(glb).parts.reduce((n, p) => n + p.faces.length, 0);
+  ok(typeof FileReader === "undefined" && gltf.detect(glb) && triangles === 12, "GLB of a box written and read back: " + triangles + " triangles");
+  const dxfBytes = dxf.write(s.doc);
+  const drawing = dxf.read(dxfBytes);
+  ok(dxf.detect(dxfBytes) && drawing.entities.length + drawing.meshes.length + drawing.solids.length > 0, "DXF of the box written, told apart and read back");
+}
+// every package's main entry loads under plain Node; each format package's gives its formats' libraries
+const without = [];
+for (const [name, isFormat] of __PACKAGES__) {
+  const libs = Object.values(await import("@rodeo.build/" + name)).filter((v) => v && typeof v === "object" && typeof v.detect === "function" && Array.isArray(v.extensions));
+  if (isFormat && !libs.length) without.push(name);
+}
+ok(!without.length, "all " + __PACKAGES__.length + " packages' main entries load under plain Node, every format package with its libraries" + (without.length ? " (none in " + without.join(", ") + ")" : ""));
 `;
 
 const TRY_TS = `

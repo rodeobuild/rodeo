@@ -1,15 +1,15 @@
 # ACIS (.sat, .sab)
 
-ACIS is the B-rep solid kernel of Spatial (a Dassault Systèmes company). Its save files come in two forms: SAT, a text form, and SAB, a binary form whose first 15 bytes are `ACIS BinaryFile`. Both hold the same records: a header (the ACIS version, record and entity counts, flags), then one record per entity (body, lump, shell, face, loop, coedge, edge, vertex, point, and the surface and curve kinds), each a name and its values, in which pointers name other records by their index. The version is one number: 400 to 700 for the ACIS 4.0 to 7.0 era, 2000 to 3100 for Spatial's numbered SAT, and 20800 and up for Autodesk's ShapeManager (VERSIONS.md). The Spatial SAT specification for 7.0 is a copy, not an official page; newer SAT is not public. Autodesk's ShapeManager (ASM) uses a variant with `ASM BinaryFile4` and `ASM BinaryFile8` signatures, and it sits inside Inventor, Fusion and AutoCAD solids. Rodeo reads ACIS data where the drawing formats hold it: the 3DSOLID, REGION and BODY entities of DWG and DXF files. A `.sat` or `.sab` file opens on its own (File › Open, File › Import › Import ACIS…, a drop, and the converter) through `web/src/import/satFile.ts` (`parseSat`: each body a part, grouped by colour, meshed by OpenCascade); faces the reader can't mesh are counted in the import's note by their surface's kind ("4 spline ref faces").
+ACIS is the B-rep solid kernel of Spatial (a Dassault Systèmes company). Its save files come in two forms: SAT, a text form, and SAB, a binary form whose first 15 bytes are `ACIS BinaryFile`. Both hold the same records: a header (the ACIS version, record and entity counts, flags), then one record per entity (body, lump, shell, face, loop, coedge, edge, vertex, point, and the surface and curve kinds), each a name and its values, in which pointers name other records by their index. The version is one number: 400 to 700 for the ACIS 4.0 to 7.0 era, 2000 to 3100 for Spatial's numbered SAT, and 20800 and up for Autodesk's ShapeManager (VERSIONS.md). The Spatial SAT specification for 7.0 is a copy, not an official page; newer SAT is not public. Autodesk's ShapeManager (ASM) uses a variant with `ASM BinaryFile4` and `ASM BinaryFile8` signatures, and it sits inside Inventor, Fusion and AutoCAD solids. Rodeo reads ACIS data where the drawing formats hold it: the 3DSOLID, REGION and BODY entities of DWG and DXF files. A `.sat` or `.sab` file opens on its own (File › Open, File › Import › Import ACIS…, a drop, and the converter) through `web/packages/acis/src/satFile.ts` (`parseSat`: each body a part, grouped by colour, meshed by OpenCascade); faces the reader can't mesh are counted in the import's note by their surface's kind ("4 spline ref faces").
 
 | | |
 |---|---|
 | Kind | exchange |
 | Extensions | `.sat`, `.sab`; the survey also lists `.asat`, `.asab`, `.smb`, `.smbh` (not checked) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#acis-sat-sab) has the import/export tick for every version |
-| Byte notes | none in FORMAT.md; the field order is from ezdxf's notes on the Spatial SAT and SAB layouts (cited in `acis.ts`) |
-| Rodeo code | read: `web/src/import/acis.ts` (SAT and SAB into the neutral model), `web/packages/brep/src/brep.ts` (the model; `BrepFace.colour` and `BrepBody.colour` are the optional colour fields added for this work), `web/src/import/solids.ts` (a DWG or DXF's solids meshed once per block), `web/src/import/brepStep.ts` (the model written as STEP for OpenCascade to mesh), `web/src/import/satFile.ts` (a file on its own: its bodies as a tree of parts, grouped by colour, in the file's units with the header's scale as the frame); write: none (ACIS is not written) |
-| Checks | `web/src/import/satFile.check.ts`: a box and a bounded spline plate in ACIS 7.0 built in the check (the plate has a header scale of 1000 and an rgb colour; the frame, the colour and the file's units are checked), bytes that aren't ACIS refused; `SAT_SAMPLES` gives one row per public file (bodies, parts, triangles, skipped), and each must give triangles. `web/src/import/acis.check.ts`: hand-written boxes, cylinders and a numbered spline plate with an rgb colour and a lock line, built in the check (no variables needed); the scale tests; `SAT_SAMPLES` walks the 14 public SAT files in `version-samples/sat/` (each body's topology and geometry, unread bodies listed not failed); `DWG_SAMPLES` walks the DWG and DXF samples. Also `web/src/import/solids.check.ts`, `web/src/import/brepStep.check.ts` |
+| Byte notes | none in FORMAT.md; the field order is from ezdxf's notes on the Spatial SAT and SAB layouts (cited in `web/packages/acis/src/read.ts`) |
+| Rodeo code | the package `@rodeo.build/acis` ([web/packages/acis](../../web/packages/acis)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); read: `web/packages/acis/src/read.ts` (SAT and SAB into the neutral model), `web/packages/brep/src/brep.ts` (the model; `BrepFace.colour` and `BrepBody.colour` are the optional colour fields added for this work), `web/packages/acis/src/solids.ts` (a DWG or DXF's solids meshed once per block), `web/packages/brep/src/brepStep.ts` (the model written as STEP for OpenCascade to mesh), `web/packages/acis/src/satFile.ts` (a file on its own: its bodies as a tree of parts, grouped by colour, in the file's units with the header's scale as the frame); write: none (ACIS is not written) |
+| Checks | `web/src/import/satFile.check.ts`: a box and a bounded spline plate in ACIS 7.0 built in the check (the plate has a header scale of 1000 and an rgb colour; the frame, the colour and the file's units are checked), bytes that aren't ACIS refused; `SAT_SAMPLES` gives one row per public file (bodies, parts, triangles, skipped), and each must give triangles. `web/packages/acis/src/acis.check.ts`: hand-written boxes, cylinders and a numbered spline plate with an rgb colour and a lock line, built in the check (no variables needed); the scale tests; `SAT_SAMPLES` walks the 14 public SAT files in `version-samples/sat/` (each body's topology and geometry, unread bodies listed not failed); `DWG_SAMPLES` walks the DWG and DXF samples. Also `web/packages/acis/src/solids.check.ts`, `web/packages/brep/src/brepStep.check.ts` |
 | References | open-source survey (`kernels-neutral`, ACIS entry; `mcad-native` for ASM): [mozman/ezdxf](https://github.com/mozman/ezdxf) (Python, MIT; SAT field order from version 700), [jmplonka/InventorLoader](https://github.com/jmplonka/InventorLoader) (Python, GPL-2.0, facts only; SAB tags and ASM version gates), [monozukuri-ai/inventor-kit](https://github.com/monozukuri-ai/inventor-kit) (ASM SAB versions 22000 to 23200 in Inventor parts; licence unclear, facts only), the SAT 7.0 spec (a copy, not official) |
 | Test files | public SAT files, 14 in `version-samples/sat/`; run 2026-12-07 with `satFile.check.ts`: all 14 give triangles (105: 12, 106: 500, 2000: 262, 2400: 580, 2600: 383 and 241, 2800: 248, 3100: 302, ConceptFORGE 700: 4990, 2066, 2650, 1166 (each counting its procedural faces as skipped), Dice: 11245, tbc: 250 across three parts); `acis.check.ts` with `DWG_SAMPLES` and `SAT_SAMPLES` passes (326 ok). Earlier run: public SAT files, 14 in `version-samples/sat/` (versions 105, 106, 700, 2000, 2400, 2600, 2800, 3100; licences and URLs in `version-samples/SOURCES.tsv`): run 2026-12-07 against `e29b252d`, 43 ok, 0 FAIL, 14 files read: 15 bodies read, 1 body unread (the tolerant-topology body of `tbc_SolidFile.sat`). Public DWG and DXF samples (`DWG_SAMPLES`, versions 106, 400, 20800 to 22300): the 2026-12-06 run read every body; that sample folder is not on disk now, so it was not re-run on 2026-12-07 |
 | Last swept | 2026-12-07 against `ccac2afa`; non-rational and SAB spline surfaces (`Surface.dxf` and `Surface.dwg`) |
@@ -35,7 +35,7 @@ Every part of an ACIS file, from the outside in. Each record's fields are read i
 
 ### Container and header
 
-Code: `web/src/import/acis.ts` (`tokenizeSat`, `tokenizeSab`, `parseAcisReport`, `isBinary`)
+Code: `web/packages/acis/src/read.ts` (`tokenizeSat`, `tokenizeSab`, `parseAcisReport`, `isBinary`)
 
 - [ ] 🟡 **SAT header line** — 106 to 700, 2000 to 3100 and 20800 to 22300 — Rodeo: reads — four numbers: version, record count, entity count, flags. Only the version is used (the 500, 700 and numbered gates); the counts are not checked against the records
 - [ ] 🟠 **SAT application lines and resolution line** — SAT — Rodeo: partly read — records start at the first line that opens with a letter or, in a numbered file, with `-n`; the product, date and resolution lines are passed over (the product string is read only by the check's summary, not kept in the model)
@@ -56,7 +56,7 @@ Code: `web/src/import/acis.ts` (`tokenizeSat`, `tokenizeSab`, `parseAcisReport`,
 
 ### Body, lumps, shells and transforms
 
-Code: `web/src/import/acis.ts` (`class Reader`: `body`, `lump`, `shell`, `subshell`, `transform`)
+Code: `web/packages/acis/src/read.ts` (`class Reader`: `body`, `lump`, `shell`, `subshell`, `transform`)
 
 - [ ] 🟡 **body** — all — Rodeo: reads — lump (first), wire (not used), transform (placed in the model's frame; none means identity); in the numbered form an extra integer is read before the lump (`optionalInt`); the attribute pointer gives the body colour (see Attributes)
 - [ ] 🟡 **transform** — all — Rodeo: reads — nine matrix values row by row, three translation values, and the scale `cbrt(|det m|)`; points, vectors and normals are carried by it, and radii are multiplied by the scale
@@ -68,7 +68,7 @@ Code: `web/src/import/acis.ts` (`class Reader`: `body`, `lump`, `shell`, `subshe
 
 ### Faces, loops, coedges, edges, vertices and points
 
-Code: `web/src/import/acis.ts` (`face`, `loop`, `coedge`, `edgeOf`, `pointOf`)
+Code: `web/packages/acis/src/read.ts` (`face`, `loop`, `coedge`, `edgeOf`, `pointOf`)
 
 - [ ] 🟡 **face** — all — Rodeo: reads — next face, loop, surface pointer, sense (reversed), double-sided flag and its containment flag (read and discarded); the attribute pointer gives the face colour. The face's normal is the surface's times -1 when its sense is reversed, and a spline surface's own sense is XOR'd with it; `reverse_v` doesn't turn the face (the one corpus file that has it, see Open questions)
 - [ ] 🟡 **loop** — all — Rodeo: reads — next loop, first coedge; the face pointer is not used. The coedge ring must close (a guard stops an open ring)
@@ -82,7 +82,7 @@ Code: `web/src/import/acis.ts` (`face`, `loop`, `coedge`, `edgeOf`, `pointOf`)
 
 ### Attributes
 
-Code: `web/src/import/acis.ts` (`colourOf`, the attribute chain)
+Code: `web/packages/acis/src/read.ts` (`colourOf`, the attribute chain)
 
 - [ ] 🟡 **rgb_color-st-attrib (colour of a body or a face)** — 700 and up, SAT and SAB — Rodeo: reads — the three values at the end of the record (0 to 1) become the colour on the face or body (`BrepFace.colour`, `BrepBody.colour`). The next-attribute pointer is values[2] from version 700 and values[1] before. Seen on `inventorloader_dice.sat` (0/1/0), `ansys_implant_rod.sat` (0.502 grey), `nist_k3_blank.sat` (0/1/0)
 - [ ] ⬜ **color-adesk-attrib (AutoCAD colour index)** — AutoCAD ShapeManager — Rodeo: — not read; ATMOS-DC22S.dwg carries an index of 252 that would map to a colour through the drawing's palette, not done
@@ -90,7 +90,7 @@ Code: `web/src/import/acis.ts` (`colourOf`, the attribute chain)
 
 ### Curves
 
-Code: `web/src/import/acis.ts` (`curveOf`, `curveApproximation`, `readCurveApproximation`)
+Code: `web/packages/acis/src/read.ts` (`curveOf`, `curveApproximation`, `readCurveApproximation`)
 
 - [ ] 🟡 **straight-curve (line)** — all — Rodeo: reads — origin and direction, placed by the transform (a line in the model)
 - [ ] 🟡 **ellipse-curve (circle and ellipse)** — all — Rodeo: reads — centre, normal, major axis vector, and the ratio of minor to major; a circle is the ratio 1
@@ -102,7 +102,7 @@ Code: `web/src/import/acis.ts` (`curveOf`, `curveApproximation`, `readCurveAppro
 
 ### Surfaces
 
-Code: `web/src/import/acis.ts` (`readSurface`, `readSurfaceApproximation`), `web/src/import/brepStep.ts` (`surfaceOf`)
+Code: `web/packages/acis/src/read.ts` (`readSurface`, `readSurfaceApproximation`), `web/packages/brep/src/brepStep.ts` (`surfaceOf`)
 
 - [ ] 🟡 **plane-surface** — all — Rodeo: reads — root point, normal, u direction; reverse_v read and discarded
 - [ ] 🟡 **cone-surface (cone, cylinder, elliptical cone and cylinder)** — all — Rodeo: reads — origin, axis, major vector, ratio, the u interval (`I I` in every file seen), the u parameter's scale, sine and cosine of the half-angle; the cone's apex is where sine and cosine are zero. A cylinder has sine 0. Elliptical forms have a ratio other than 1, written to STEP only as a cylinder swept along an ellipse. Version 106 has no trailing `reverse_v`, read as optional
@@ -115,7 +115,7 @@ Code: `web/src/import/acis.ts` (`readSurface`, `readSurfaceApproximation`), `web
 
 ### Solids inside DWG and DXF drawings
 
-Code: `web/src/import/solids.ts`, `web/src/import/brepStep.ts`
+Code: `web/packages/acis/src/solids.ts`, `web/packages/brep/src/brepStep.ts`
 
 - [ ] 🟡 **3DSOLID, REGION and BODY ACIS data (SAT text, SAB binary)** — DWG and DXF — Rodeo: reads — the data comes from `dxf.ts` and `dwg.ts` (the walk gathers it with its insert's transform); SAT text is deciphered there (`0x9F-c` cipher undone), SAB comes from `AcDb:AcDsPrototype_1b` (DWG R2013+) and `ACDSDATA` (DXF R2013+)
 - [ ] 🟡 **Each solid meshed once per block** — DWG and DXF — Rodeo: reads — `solids.ts` meshes a block's solid once for all its inserts and places each mesh by its insert's transform; a mirroring insert turns its triangles round. Body and face colours are read (see Attributes) but the DWG meshes do not use them yet
@@ -125,7 +125,7 @@ Code: `web/src/import/solids.ts`, `web/src/import/brepStep.ts`
 
 ### Scale
 
-Code: `web/src/import/acis.ts` (`parseAcisReport`, `scaled`)
+Code: `web/packages/acis/src/read.ts` (`parseAcisReport`, `scaled`)
 
 - [ ] 🟡 **Header scale, applied when asked** — all — Rodeo: reads, applies on request — `parseAcisReport(data, { mmPerUnit })` multiplies the file's coordinates by file scale / requested scale. Without `mmPerUnit` the file's units are kept (scale 1). The DWG and DXF callers do not pass it yet: AutoCAD writes 25.4 on inch drawings, and the drawing's own units are the right reference there
 

@@ -5,8 +5,8 @@
 // when there are any, answers with the drawing made again with them.
 
 import init, * as rvt from "../../vendor/rvt-rs/rvt.js";
-import { withRetries } from "../import/rvtBrowser.ts";
-import { readDetailWith, readerTrapped, readPlainWith, readWith } from "../import/rvtModel.ts";
+import { withRetries } from "./rvtBrowser.ts";
+import { readDetailWith, readerTrapped, readPlainWith, readWith } from "@rodeo.build/rvt/rvtModel";
 import { revitDrawing, revitGrids, revitLevels, type RevitReply, type RevitRequest } from "./revitImport.ts";
 
 const post = (m: RevitReply, transfer: Transferable[] = []): void => self.postMessage(m, { transfer });

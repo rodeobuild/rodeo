@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4541 parts: 686 ✅, 2800 🟡, 406 🟠, 649 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+83 pages, 4546 parts: 686 ✅, 2800 🟡, 408 🟠, 652 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -79,6 +79,8 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Fusion (.f3d)](f3d.md) | 18 | 0 | 7 | 0 | 11 | 0% | 39% | 2026-12-06 | Read the timeline's recipes for extrude and revolve (fission's replay is a reference) into parametric feature… |
 | [Alibre Design (.AD_PRT, .AD_ASM, .AD_SMP)](alibre.md) | 7 | 0 | 3 | 0 | 4 | 0% | 43% | 2026-12-07 | Add an Alibre assembly refusal message that says the assembly's parts are not read (moves the assembly line). |
 | [IronCAD (.ics)](ironcad.md) | 7 | 0 | 5 | 0 | 2 | 0% | 71% | 2026-12-07 | Find an older IronCAD release and record its stream names (moves the releases row). |
+| [eDrawings (.eprt, .easm, .edrw)](edrawings.md) | 3 | 0 | 0 | 1 | 2 | 0% | 0% | 2026-12-08 | Find a public `.eprt` (a vendor sample, or one exported from a public model) and run it through the reader, m… |
+| [Creo View (.pvz)](pvz.md) | 2 | 0 | 0 | 1 | 1 | 0% | 0% | 2026-12-08 | Find a public `.pvz` and run it through the reader, moving the part lines above. |
 
 ### Exchange formats
 

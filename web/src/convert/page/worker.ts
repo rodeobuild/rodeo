@@ -13,13 +13,13 @@ import {
   writeAs,
   type Unit,
 } from "../index.ts";
-import { ifcReader } from "../../import/ifc.ts";
+import { ifcReader } from "../../app/ifcLoader.ts";
 import { convertInWorker } from "../../app/nativeImport.ts";
 import { cancelXt, stopsAfterTrap } from "@rodeo.build/vwx/parasolid";
 import { occtLib, releaseOcct } from "../../app/occtLib.ts";
-import { releaseRhino, rhinoLib } from "../../import/rhino3dm.ts";
+import { releaseRhino, rhinoLib } from "../../app/rhino3dm.ts";
 import type { PreviewMesh } from "./preview3d.ts";
-import { browserRevit, browserRevitAgain } from "../../import/rvtBrowser.ts";
+import { browserRevit, browserRevitAgain } from "../../app/rvtBrowser.ts";
 
 /**
  * What the page sends the worker. `id` is a read's id (the drawing it makes), or the drawing a write or drop is for.

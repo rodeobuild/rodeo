@@ -1,0 +1,53 @@
+// The sniff before a part's module is loaded: a file of the format's own bytes, told by the parts of it each format's
+// writer always puts there. Kept apart from the reader so the format specs (info.ts) can tell their files without loading it.
+
+import { isCompoundFile, readCompoundFile, unzip } from "@rodeo.build/codecs";
+import type { CadFormat } from "./read.ts";
+
+/**
+ * Why a file's bytes are not the format's, or null when they may be (the sniff before its module is loaded).
+ * Compound files (Solid Edge, IronCAD, Alibre) must hold the stream names their format writes, read from the
+ * directory only (readCompoundFile: no stream is read). CATIA's V5 container opens with its `V5_CFV2` magic.
+ * ZIP packages (eDrawings, Creo View) must hold their structure member (eModel, a .pvs). The other formats
+ * are told apart by their readers, which is what they were before, so they always pass here.
+ */
+export function sniffOf(format: CadFormat, bytes: Uint8Array): string | null {
+  switch (format) {
+    case "solidedge":
+    case "ironcad":
+    case "alibre": {
+      if (!isCompoundFile(bytes)) return "it is not a compound file";
+      let names: Set<string>;
+      try {
+        names = new Set([...readCompoundFile(bytes).keys()].flatMap((path) => path.split("/")).map((part) => part.toLowerCase()));
+      } catch {
+        return "its compound file directory is damaged";
+      }
+      const has = (...parts: string[]): boolean => parts.every((part) => names.has(part));
+      if (format === "solidedge") {
+        return has("jsiteslist", "psmroots") || has("familyinfo", "fopublishdata") ? null : "no Solid Edge streams (JSitesList and PSMroots) are in it";
+      }
+      if (format === "ironcad") {
+        return has("brep data", "shape data", "document data") ? null : "no IronCAD scene streams (Brep Data, Shape Data, Document Data) are in it";
+      }
+      return has("step_data") && (has("sab_data") || has("constituents")) ? null : "no Alibre streams (STEP_DATA with SAB_DATA or CONSTITUENTS) are in it";
+    }
+    case "catia": {
+      const magic = [0x56, 0x35, 0x5f, 0x43, 0x46, 0x56, 0x32, 0x00];
+      return magic.every((b, i) => bytes[i] === b) ? null : "it does not open with the V5_CFV2 container magic";
+    }
+    case "edrawings":
+    case "pvz": {
+      let members: Map<string, unknown>;
+      try {
+        members = unzip(bytes);
+      } catch {
+        return "it is not a ZIP package";
+      }
+      const ok = format === "edrawings" ? members.has("eModel") : [...members.keys()].some((path) => /\.pvs$/i.test(path));
+      return ok ? null : format === "edrawings" ? "it has no eModel member" : "it has no .pvs structure member";
+    }
+    default:
+      return null;
+  }
+}

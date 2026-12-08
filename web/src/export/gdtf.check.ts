@@ -1,4 +1,4 @@
-// Checks for gdtf.ts: every catalogue type written as a GDTF and read back by import/gdtf.ts. Run with:
+// Checks the GDTF writer (@rodeo.build/gdtf): every catalogue type written as a GDTF and read back by its reader. Run with:
 //   npx tsx src/export/gdtf.check.ts
 // GDTF_XSD=<gdtf.xsd> and VALIDATE=<python with lxml> also validate each description against the schema, as
 // docs/formats/gdtf.md describes (the schema is DIN SPEC 15800's, from the GDTF share; not kept in this repo).
@@ -9,8 +9,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FIXTURE_TYPES } from "../features/theatre/fixture.ts";
-import { parseGdtf, type GdtfBeam, type GdtfGeometry } from "../import/gdtf.ts";
-import { gdtfDate, gdtfFile, gdtfFileName, gdtfXml, plainName, type GdtfType } from "./gdtf.ts";
+import { parseGdtf, type GdtfBeam, type GdtfGeometry } from "@rodeo.build/gdtf";
+import { gdtfDate, gdtfFile, gdtfFileName, gdtfXml, plainName, type GdtfType } from "@rodeo.build/gdtf";
 
 const date = "2026-12-06T12:00:00";
 assert.equal(gdtfDate(new Date(Date.UTC(2026, 11, 6, 12, 0, 0, 450))), date, "UTC to the second");

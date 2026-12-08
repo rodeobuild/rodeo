@@ -5,7 +5,7 @@
 // opens in 2D. Saved per file name in localStorage.
 
 import type { ClassInfo, EditSession, LayerInfo, Vec3, Visibility } from "@rodeo.build/vwx";
-import { paperScale, type PdfView } from "../../export/pdf.ts";
+import { paperScale, type PdfView } from "@rodeo.build/pdf/write";
 import { attempt, setActiveClass, setActiveLayer } from "../commands.ts";
 import { editInline, h } from "../dom.ts";
 import { appContext } from "../ext.ts";

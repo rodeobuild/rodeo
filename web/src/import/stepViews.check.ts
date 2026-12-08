@@ -14,10 +14,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MeshView } from "@rodeo.build/format";
 import { occtLib } from "../app/occtLib.ts";
-import { readStep } from "./step.ts";
-import { layersOfStep } from "./stepLayers.ts";
-import { graphicalPmiOf } from "./stepPmi.ts";
-import { pmiClassesOf, PMI_IN_NO_VIEW, savedViewsOf, shownInOf } from "./stepViews.ts";
+import { readStep } from "@rodeo.build/step/read";
+import { layersOfStep } from "@rodeo.build/step/stepLayers";
+import { graphicalPmiOf } from "@rodeo.build/step/stepPmi";
+import { pmiClassesOf, PMI_IN_NO_VIEW, savedViewsOf, shownInOf } from "@rodeo.build/step/stepViews";
 
 let failed = 0;
 function check(ok: boolean, what: string): void {

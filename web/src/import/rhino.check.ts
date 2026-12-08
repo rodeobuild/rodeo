@@ -25,22 +25,22 @@
 
 import rhino3dm from "rhino3dm";
 import type { File3dm, GeometryBase, Hatch, InstanceReference, Mesh, ObjectAttributes, Transform, UnitSystem } from "rhino3dm";
-import { enumValue, HIDDEN_TAG, linkedSourceOf, linkedWarnings, parse3dm, read3dm, RHINO_GREY, type Rhino } from "./rhino.ts";
-import { bodyMesher } from "./brepStep.ts";
+import { enumValue, HIDDEN_TAG, linkedSourceOf, linkedWarnings, parse3dm, read3dm, RHINO_GREY, type Rhino } from "@rodeo.build/rhino/read";
+import { bodyMesher } from "@rodeo.build/brep";
 import { loadOcct } from "@rodeo.build/brep";
-import { hatchStrokes, readHatchPatternNames, readHatchPatterns, readHatchRecords, type HatchPatternLine, type HatchRecord } from "./rhinoHatch.ts";
-import { hatchRings, type HatchRing } from "./rhinoHatchFill.ts";
+import { hatchStrokes, readHatchPatternNames, readHatchPatterns, readHatchRecords, type HatchPatternLine, type HatchRecord } from "@rodeo.build/rhino/rhinoHatch";
+import { hatchRings, type HatchRing } from "@rodeo.build/rhino/rhinoHatchFill";
 import fs from "node:fs";
-import { RHINO_MESHING } from "./rhinoBrep.ts";
-import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
+import { RHINO_MESHING } from "@rodeo.build/rhino/rhinoBrep";
+import { subdivide, subdLevels, type SubDNet } from "@rodeo.build/rhino/subd";
 import { SUBD_BLOB } from "./subd.fixture.ts";
 import { treeFaces, unfoldTree } from "@rodeo.build/format";
 import { type MeshFile, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
-import { export3dm, METRES_BEYOND_MM, reach, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoVersion } from "../export/rhino.ts";
+import { export3dm, METRES_BEYOND_MM, reach, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoVersion } from "@rodeo.build/rhino/write";
 import type { FlatObject, Model3D } from "@rodeo.build/vwx/scene3d";
 import type { BBox, NewShape, Pt, Shape, ShapeKind } from "@rodeo.build/vwx/types";
-import { angularShapes, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoints } from "./rhinoAnnotation.ts";
+import { angularShapes, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoints } from "@rodeo.build/rhino/rhinoAnnotation";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

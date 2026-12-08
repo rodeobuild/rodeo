@@ -17,6 +17,7 @@
     "LICENSE"
   ],
   "dependencies": {
+    "@rodeo.build/codecs": "0.1.0",
     "occt-import-js": "0.0.23"
   },
   "homepage": "https://rodeo.build",

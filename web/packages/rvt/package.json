@@ -1,0 +1,50 @@
+{
+  "name": "@rodeo.build/rvt",
+  "version": "0.1.0",
+  "description": "Read Autodesk Revit files (.rvt projects, .rfa families, .rte and .rft templates): what a file says about itself, and a Revit project's building model through rvt-rs (a Rust reader compiled to WebAssembly, which the program loads and passes in). No DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/format": "0.1.0",
+    "@rodeo.build/gltf": "0.1.0",
+    "@rodeo.build/vwx": "0.1.0",
+    "earcut": "3.0.1"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/rvt"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "revit",
+    "rvt",
+    "rfa",
+    "bim",
+    "autodesk",
+    "rvt-rs",
+    "file-format"
+  ]
+}

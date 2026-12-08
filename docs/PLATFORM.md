@@ -559,7 +559,7 @@ JSON, typed `ClientMessage` / `ServerMessage` in protocol.ts.
   again. A client older than the server's protocol is closed with 4003
   "outdated" (it stops retrying; its page must be reloaded), as it would apply a
   change of several runs wrongly.
-- A change is the runs of the record list it replaced (`core/splice.ts`): its
+- A change is the runs of the record list it replaced (`packages/vwx/src/splice.ts`): its
   first run, then `more`, each at the positions the runs before it left. An edit
   that adds a class at the top of the file and draws at its end goes as two
   small runs, not one span over the whole drawing. The client sends one change at

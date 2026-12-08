@@ -7,7 +7,7 @@
 // counted (the Rhino layouts make the same choice for what a viewport cannot take).
 
 import type { BBox, Pt } from "@rodeo.build/vwx";
-import type { DxfDrawing, DxfLayout, DxfLayoutViewport } from "../import/dxf.ts";
+import type { DxfDrawing, DxfLayout, DxfLayoutViewport } from "@rodeo.build/dxf/read";
 import { attempt } from "./commands.ts";
 import { firstFree, viewportClasses, viewportNamesTaken } from "./createViewport.ts";
 import { store } from "./state.ts";

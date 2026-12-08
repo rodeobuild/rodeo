@@ -1,0 +1,43 @@
+{
+  "name": "@rodeo.build/grasshopper",
+  "version": "0.1.0",
+  "description": "Read Grasshopper definitions (.gh binary and .ghx XML) into a plain graph of components, wires, stored values, groups and the add-ons they need. No evaluation, no DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/format": "0.1.0"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/grasshopper"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "grasshopper",
+    "rhino",
+    "mcneel",
+    "parametric",
+    "gh",
+    "ghx",
+    "file-format"
+  ]
+}

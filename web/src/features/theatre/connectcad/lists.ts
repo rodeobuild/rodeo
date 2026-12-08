@@ -13,7 +13,7 @@ import { store } from "../../../app/state.ts";
 import { chooseFile, loadTable } from "../../../app/surveyInput.ts";
 import { toast } from "../../../app/toast.ts";
 import { editWorksheet } from "../../../app/worksheetEditor.ts";
-import { parseDelimited } from "../../../import/worksheet.ts";
+import { parseDelimited } from "@rodeo.build/worksheet";
 import { ringAround, type Issue } from "./ccadChecks.ts";
 import { freeName, reportSheet, type ReportRow } from "./ccadReports.ts";
 import { checkedRows, compareList, delimiterOf, endKey, listCircuits, listHeader, type ListCheck, type ListCircuit } from "./listShapes.ts";

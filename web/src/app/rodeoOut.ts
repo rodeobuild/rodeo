@@ -1,4 +1,4 @@
-// Writing a drawing as a .rodeo file (core/rodeoFile.ts, docs/RODEO-FORMAT.md) and reading one back: the
+// Writing a drawing as a .rodeo file (packages/vwx/src/rodeoFile.ts, docs/RODEO-FORMAT.md) and reading one back: the
 // drawing as its model, every file it came from byte for byte (drawingSources.ts), and their extras. A file
 // is streamed to its handle a piece at a time, as writeToFile streams a .vwx (writeOut.ts). The model is
 // read back from a slice of the file, so a drawing whose big parts are held in the file it is saved over

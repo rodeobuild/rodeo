@@ -771,8 +771,8 @@ async function sceneGlb(view: View3D): Promise<Uint8Array> {
   if (!session) throw new Error("no drawing is open");
   const doc = withoutHidden(session.doc);
   const layers = view.shownLayers ?? new Set(doc.layers().filter((l) => l.kind === "design" && l.visibility !== "hidden").map((l) => l.id));
-  const { exportGlb } = await import("../../export/model3d.ts");
-  return new Uint8Array(await exportGlb(doc, layers));
+  const { exportGlb } = await import("@rodeo.build/gltf");
+  return exportGlb(doc, layers);
 }
 
 /** `size` shrunk to fit `side` px on its longer side, its shape kept, in whole pixels (never larger). */

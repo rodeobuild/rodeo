@@ -4,7 +4,7 @@
 // dialog so it runs without the page.
 
 import type { NewSheetCell, NewWorksheet } from "@rodeo.build/vwx";
-import type { ImportedSheet } from "../import/worksheet.ts";
+import type { ImportedSheet } from "@rodeo.build/worksheet";
 import { widthOf } from "./reportRows.ts";
 
 /** points, as reports' rows */

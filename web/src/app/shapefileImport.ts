@@ -10,7 +10,7 @@
 // record format in the drawing to copy settings from, as New Record Format does. One undo step.
 
 import type { Attributes, NewShape, Pt, RecordFieldSpec, RecordValue } from "@rodeo.build/vwx";
-import { readShapefiles, type DbfField, type DbfValue, type ShapeGeometry, type Shapefile } from "../import/shapefile.ts";
+import { readShapefiles, type DbfField, type DbfValue, type ShapeGeometry, type Shapefile } from "@rodeo.build/shapefile";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
@@ -85,9 +85,9 @@ export function isGeoName(name: string): boolean {
 /** A GeoJSON, KML or KMZ file read into sets as the shapefile reader gives them, or null for a file of neither (a shapefile's part). */
 async function readGeoFile(name: string, data: Uint8Array): Promise<{ sets: Shapefile[]; notes: string[] } | null> {
   const stem = name.replace(/\.[^.]+$/, "") || name;
-  if (/\.kmz$/i.test(name)) return (await import("../import/kml.ts")).readKmz(data, stem);
-  if (/\.kml$/i.test(name)) return (await import("../import/kml.ts")).readKml(new TextDecoder().decode(data), stem);
-  if (/\.(geojson|geojsonl|geojsons|json)$/i.test(name)) return (await import("../import/geojson.ts")).readGeoJson(new TextDecoder().decode(data), stem);
+  if (/\.kmz$/i.test(name)) return (await import("@rodeo.build/kml")).readKmz(data, stem);
+  if (/\.kml$/i.test(name)) return (await import("@rodeo.build/kml")).readKml(new TextDecoder().decode(data), stem);
+  if (/\.(geojson|geojsonl|geojsons|json)$/i.test(name)) return (await import("@rodeo.build/geojson")).readGeoJson(new TextDecoder().decode(data), stem);
   return null;
 }
 

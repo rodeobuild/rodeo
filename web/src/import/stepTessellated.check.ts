@@ -11,12 +11,12 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { occtLib } from "../app/occtLib.ts";
-import { readStep } from "./step.ts";
+import { readStep } from "@rodeo.build/step/read";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
-import { placedSolidsOf } from "./stepAssembly.ts";
-import { layersOfStep } from "./stepLayers.ts";
-import { faceTriangles, surfaceTriangles, tessContext } from "./stepTessellated.ts";
+import { placedSolidsOf } from "@rodeo.build/step/stepAssembly";
+import { layersOfStep } from "@rodeo.build/step/stepLayers";
+import { faceTriangles, surfaceTriangles, tessContext } from "@rodeo.build/step/stepTessellated";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

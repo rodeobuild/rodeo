@@ -8,8 +8,8 @@ Pixar's Universal Scene Description: a layer of prims (named nodes, each with a 
 | Extensions | `.usd`, `.usda`, `.usdc`, `.usdz` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#usd-usdz-usd-usda-usdc) has the import/export tick for every version |
 | Byte notes | none in the repo yet; the crate layout is in OpenUSD's source (`crateFile.cpp`, not read here) |
-| Rodeo code | read: `web/src/import/usd.ts` (text and prims), `web/src/import/usdc.ts` (crate), `web/packages/codecs/src/unzip.ts` (the package); write: `web/src/export/usd.ts` (text and `.usdz`), `web/src/features/usdz/model.ts` (AR export, via three.js) |
-| Checks | `web/src/import/usd.check.ts` (lights: a layer built in code with a DistantLight and a SphereLight under a turned and a scaled Xform, a ShapingAPI spot, brightness rules, a cone-less disk and a dome counted, an invisible light left out, exact values, and with `USD_PXR_PYTHON` the same lights from a crate pxr writes; with `USD_SAMPLES`, a row per file with its light count; reads what Rodeo writes, a hand-written layer, the six rotate orders against pxr's transforms, a package's PNG with its coordinates, opacity and fallback colour, built in code; with `BLENDER` set, Blender's and pxr's files: pxr writes the scene in every crate version from 0.4.0 to 0.12.0, and each must say the version asked for and read; with `USD_SAMPLES` set to a folder, a row for each .usd, .usda, .usdc or .usdz in it, a .usdz that does not start `PK` (an HTML page) skipped and said so; built in code, the UsdTransform2d on a texture's coordinates with clamp and mirror (exact values), a texel scale counted as not applied, a time sample read at its first value or at the default, a selected variant, a reference into a package file; with `USD_PXR_PYTHON` set to a python whose pxr writes crate 0.13.0 to 0.16.0 (the venv's pxr 26.11), every value kind, variant and time sample in 0.4.0 to 0.16.0, and a pxr-packed .usdz whose binary layer references a binary neighbour); `web/src/export/usd.check.ts` (the writer, read back) |
+| Rodeo code | read: `web/packages/usd/src/read.ts` (text and prims), `web/packages/usd/src/usdc.ts` (crate), `web/packages/codecs/src/unzip.ts` (the package); write: `web/packages/usd/src/write.ts` (text and `.usdz`), `web/src/features/usdz/model.ts` (AR export, via three.js); the package `@rodeo.build/usd` ([web/packages/usd](../../web/packages/usd)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
+| Checks | `web/packages/usd/src/read.check.ts` (lights: a layer built in code with a DistantLight and a SphereLight under a turned and a scaled Xform, a ShapingAPI spot, brightness rules, a cone-less disk and a dome counted, an invisible light left out, exact values, and with `USD_PXR_PYTHON` the same lights from a crate pxr writes; with `USD_SAMPLES`, a row per file with its light count; reads what Rodeo writes, a hand-written layer, the six rotate orders against pxr's transforms, a package's PNG with its coordinates, opacity and fallback colour, built in code; with `BLENDER` set, Blender's and pxr's files: pxr writes the scene in every crate version from 0.4.0 to 0.12.0, and each must say the version asked for and read; with `USD_SAMPLES` set to a folder, a row for each .usd, .usda, .usdc or .usdz in it, a .usdz that does not start `PK` (an HTML page) skipped and said so; built in code, the UsdTransform2d on a texture's coordinates with clamp and mirror (exact values), a texel scale counted as not applied, a time sample read at its first value or at the default, a selected variant, a reference into a package file; with `USD_PXR_PYTHON` set to a python whose pxr writes crate 0.13.0 to 0.16.0 (the venv's pxr 26.11), every value kind, variant and time sample in 0.4.0 to 0.16.0, and a pxr-packed .usdz whose binary layer references a binary neighbour); `web/packages/usd/src/write.check.ts` (the writer, read back) |
 | References | PixarAnimationStudios/OpenUSD (Apache-2.0; `crateFile.cpp` for crate versions, `CHANGELOG.md` for crate defaults; the reference for the text grammar and the composition rules). lighttransport/LightUSD (formerly TinyUSDZ; reads and writes USDA, USDC and USDZ; licence NOASSERTION by the API). Kroxilon/usdc-parser (MIT; a 010 Editor template of crate records; stale). usd-wg/assets (Apache-2.0; the USD Working Group's test assets). assimp `code/AssetLib/USD` (BSD-3-Clause). Apple's `usdchecker` and the USDZ packaging notes in the OpenUSD docs |
 | Test files | public, OpenUSD dev branch (Apache-2.0, `pxr/usdImaging` and `pxr/usd/usdLux` test layers, in `usda-1.0/openusd_*`): lightMoving.usda (SphereLight, time-sampled translate, exposure 4), mxSpotLights.usda (three DiskLights with ShapingAPI cones, Z up), domeLightYup.usda and root.usda (DomeLight; root.usda's teapot and torch layers are not in the folder), testUsdviewSceneLights and testUsdviewLights test layers. Derived, not downloaded: `usdc-lights-derived/` holds McUsd, lightMoving and mxSpotLights written as crates by pxr 26.11 (`Stage.Export`), so the crate light path is proven only on those, and only by pxr's own writer. Lights checked against pxr's own transforms (`ComputeLocalToWorldTransform`): McUsd's Sun and mxSpotLights' three disks agree. public: usd-wg/assets (CarbonFrameBike.usdz, a package of a text layer with jpg and png textures, stored entries, 331 parts; OpenChessSet chess_set.usda, whose references to its own folder are not in the download); usd-wg ElephantWithMonochord.usdc (crate 0.8.0); OpenUSD's basisCurves, bookshelf and primvar_interpolation examples; McUsd.usda. `usdz-apple/` holds three HTML pages saved as .usdz (they start `<!DO`, not `PK`): skipped. Crates 0.13.0 to 0.16.0, bare and in a package, were written by pxr 26.11 (usd-core, PyPI) in the scratch folder: not public. Blender's and pxr's own files are made at run time by the check when `BLENDER` or `USD_PXR_PYTHON` is set, and are not committed. Added 2026-12-07 (rows in version-samples/SOURCES.tsv): twelve public files in `usda-1.0/`: openusd_ testCurves, pi_basic, instancer, points, simpleCapsules, implicits (its URL folder is testUsdImagingGLImplicits), testUsdTimeValueAuthoring timeCodes root, testSdfCustomLayerData layerAccess, testUsdCatLayerMetadata input; usd-wg Teapot DrawModes and Materials (their sibling files are not downloaded) and standard_shader_ball_scene |
 | Last swept | 2026-12-07 against `03d191ca` |
@@ -36,7 +36,7 @@ Every part of the file, from the outside in. Prim and attribute names are the US
 
 ### Package (.usdz)
 
-Code: `web/packages/codecs/src/unzip.ts` (`unzip`), `web/src/import/usd.ts` (`parseUsd`); `web/src/export/usd.ts` (`usdzPackage`)
+Code: `web/packages/codecs/src/unzip.ts` (`unzip`), `web/packages/usd/src/read.ts` (`parseUsd`); `web/packages/usd/src/write.ts` (`usdzPackage`)
 
 - [ ] 🟡 **Zip end record and central directory** — usdz — Rodeo: reads — the end record is searched backwards within 64 KB; the entry count and the directory offset are read, then each entry's method, sizes, name, extra and comment lengths and local header offset. Refused as "the zip archive's directory is damaged" when the signatures do not match
 - [ ] 🟡 **Entry data: stored (method 0) and deflated (method 8)** — usdz — Rodeo: reads — stored bytes are taken as they are; deflated ones are inflated through `web/packages/codecs/src/flate.ts` (a zlib header is put in front of the raw deflate). Another method is refused by name
@@ -47,7 +47,7 @@ Code: `web/packages/codecs/src/unzip.ts` (`unzip`), `web/src/import/usd.ts` (`pa
 
 ### Layer metadata
 
-Code: `web/src/import/usd.ts` (`metadata`, `sceneOf`, `parseUsda`); `web/src/import/usdc.ts` (the pseudo-root fields)
+Code: `web/packages/usd/src/read.ts` (`metadata`, `sceneOf`, `parseUsda`); `web/packages/usd/src/usdc.ts` (the pseudo-root fields)
 
 - [ ] 🟡 **defaultPrim** — text, crate — Rodeo: reads — names the root prim the walk starts from; without it, every root prim is walked
 - [ ] 🟡 **metersPerUnit** — text, crate — Rodeo: reads — metres per unit of the file's coordinates; 0.01 (centimetres, as USD defines it) when absent or not positive
@@ -58,7 +58,7 @@ Code: `web/src/import/usd.ts` (`metadata`, `sceneOf`, `parseUsda`); `web/src/imp
 
 ### Text layer (.usda)
 
-Code: `web/src/import/usd.ts` (`tokenize`, `Parser`, `prim`, `property`, `value`)
+Code: `web/packages/usd/src/read.ts` (`tokenize`, `Parser`, `prim`, `property`, `value`)
 
 - [ ] 🟡 **Header `#usda <version>`** — text — Rodeo: reads — the first line must start `#usda`; the version digits after it are not read, so any `#usda` header is accepted
 - [ ] 🟡 **Prims: specifier, type, name, metadata `( … )`, body `{ … }`** — text — Rodeo: reads — `def`, `over` and `class` are kept; the import walks `def` prims only. A prim's type name is taken from the word after the specifier, if there is one
@@ -74,7 +74,7 @@ Code: `web/src/import/usd.ts` (`tokenize`, `Parser`, `prim`, `property`, `value`
 
 ### Crate container (.usdc)
 
-Code: `web/src/import/usdc.ts` (`readCrate`, `lz4`, `decompress`, `decodeInts`, `half`)
+Code: `web/packages/usd/src/usdc.ts` (`readCrate`, `lz4`, `decompress`, `decodeInts`, `half`)
 
 - [x] ✅ **Magic `PXR-USDC`** — crate — Rodeo: reads — bytes 0 to 7; the file is refused as "older than this reads" when its version is below 0.4.0, and as cut short when a read runs past the end
 - [x] ✅ **Version bytes (major, minor, patch)** — crate — Rodeo: reads — bytes 8 to 10; the version number is major × 10000 plus minor × 100 plus patch
@@ -86,7 +86,7 @@ Code: `web/src/import/usdc.ts` (`readCrate`, `lz4`, `decompress`, `decodeInts`, 
 
 ### Crate sections
 
-Code: `web/src/import/usdc.ts` (`readCrate`, the `seek` calls)
+Code: `web/packages/usd/src/usdc.ts` (`readCrate`, the `seek` calls)
 
 - [x] ✅ **TOKENS** — crate — Rodeo: reads — a count, the uncompressed size and the compressed run, decompressed to NUL-separated UTF-8 names; the first count names are kept
 - [x] ✅ **STRINGS** — crate — Rodeo: reads — a count and u32 token indexes; a string value is the token its index names
@@ -98,7 +98,7 @@ Code: `web/src/import/usdc.ts` (`readCrate`, the `seek` calls)
 
 ### Crate values
 
-Code: `web/src/import/usdc.ts` (`unpack`, `array`, `scalar`, `payloadOf`, `dictionary`, `listOp`)
+Code: `web/packages/usd/src/usdc.ts` (`unpack`, `array`, `scalar`, `payloadOf`, `dictionary`, `listOp`)
 
 - [x] ✅ **Value rep (64 bits: array, inlined, compressed flags; type; 48-bit payload)** — crate — Rodeo: reads — the top bits are flags, bits 16 to 23 the type, the low 48 bits the payload or the inlined value
 - [ ] 🟡 **Scalar types: bool, uchar, int, uint, int64, uint64, half, float, double, string, token, asset** — crate — Rodeo: reads — read inline or from the payload; a half is read as IEEE half
@@ -114,7 +114,7 @@ Code: `web/src/import/usdc.ts` (`unpack`, `array`, `scalar`, `payloadOf`, `dicti
 
 ### Scene and prims
 
-Code: `web/src/import/usd.ts` (`sceneOf`, `walk`, `localTransform`, `opMatrix`, `primitiveFaces`, `SKIPPED_TYPES`), `web/src/import/usdc.ts` (the prim and attribute fields)
+Code: `web/packages/usd/src/read.ts` (`sceneOf`, `walk`, `localTransform`, `opMatrix`, `primitiveFaces`, `SKIPPED_TYPES`), `web/packages/usd/src/usdc.ts` (the prim and attribute fields)
 
 - [ ] 🟡 **Xform: xformOpOrder with translate, scale, orient, transform, rotateX/Y/Z and rotateXYZ** — text, crate — Rodeo: reads — ops multiply in the order listed; a `!invert!` prefix inverts an op; `!resetXformStack!` drops the parents' transforms. Quaternions are w, x, y, z; rotateXYZ turns x, then y, then z
 - [x] ✅ **Xform: the six rotate orders (rotateXYZ, rotateXZY, rotateYXZ, rotateYZX, rotateZXY, rotateZYX)** — text, crate — Rodeo: reads — the three axes turned in the order the name gives, each by its own component of the value. Checked against the point positions pxr (USD 25.02 in Blender 4.4, and the same numbers in the check) gives for (30, 40, 50) degrees in each order
@@ -131,7 +131,7 @@ Code: `web/src/import/usd.ts` (`sceneOf`, `walk`, `localTransform`, `opMatrix`, 
 - [ ] 🟡 **Cylinder (radius, height, axis)** — text, crate — Rodeo: reads — 24 sides with two caps; default radius 1, height 2
 - [ ] 🟡 **Cone (radius, height, axis)** — text, crate — Rodeo: reads — 24 sides with a base and a tip; default radius 1, height 2
 - [ ] 🟡 **axis (X, Y or Z) on Sphere, Cylinder and Cone** — text, crate — Rodeo: reads — default Z; the round shape is set along that axis
-- [ ] 🟡 **BasisCurves (linear, cubic bezier, bspline, catmullRom; periodic or not) and NurbsCurves (de Boor, knots, weights, ranges)** — text, crate — Rodeo: reads — each curve is a tree line (`web/src/import/usdCurves.ts`), coloured by its `displayColor` through the tag. NURBS with no knots gets clamped uniform knots (a reader choice, not checked against a renderer). Non-periodic B-spline and Catmull-Rom windows are checked by formula and end points only. Checked: basisCurves.usda draws 10 lines; testCurves.usda draws 11 lines and one curve of order 5 is refused on purpose
+- [ ] 🟡 **BasisCurves (linear, cubic bezier, bspline, catmullRom; periodic or not) and NurbsCurves (de Boor, knots, weights, ranges)** — text, crate — Rodeo: reads — each curve is a tree line (`web/packages/usd/src/usdCurves.ts`), coloured by its `displayColor` through the tag. NURBS with no knots gets clamped uniform knots (a reader choice, not checked against a renderer). Non-periodic B-spline and Catmull-Rom windows are checked by formula and end points only. Checked: basisCurves.usda draws 10 lines; testCurves.usda draws 11 lines and one curve of order 5 is refused on purpose
 - [ ] 🟡 **Points (point cloud)** — text, crate — Rodeo: reads — each point is a tree point at its position, coloured by `displayColor`; `widths` are not read, so the size is the viewer's. Checked: the points.usda test draws 5 points
 - [ ] 🟡 **PointInstancer (prototypes, positions, orientations, scales, instance transforms)** — text, crate — Rodeo: reads — each prototype is a symbol and each instance a placement in `MeshFile.tree`; the transform is the instancer's × translate × orient × scale, checked against pxr's `ComputeInstanceTransformsAtTime` (orientations are `quath`; `quatd` is ignored by pxr). Child prims under an instancer are not drawn. Checked: pi_basic.usda gives 2 symbols and 4 placed instances
 - [ ] 🟠 **NurbsPatch** — text, crate — Rodeo: reads (type only) — counted "surface"
@@ -154,7 +154,7 @@ Code: `web/src/import/usd.ts` (`sceneOf`, `walk`, `localTransform`, `opMatrix`, 
 
 ### Writer (text and .usdz)
 
-Code: `web/src/export/usd.ts` (`usdScene`, `meshPrim`, `materialPrim`, `addTriangles`, `objectAttrs`, `usdzPackage`); `web/src/app/usdExport.ts` (the dialog and the file names)
+Code: `web/packages/usd/src/write.ts` (`usdScene`, `meshPrim`, `materialPrim`, `addTriangles`, `objectAttrs`, `usdzPackage`); `web/src/app/usdExport.ts` (the dialog and the file names)
 
 - [ ] 🟡 **Layer header: `#usda 1.0`, defaultPrim `Model`, `doc`, metersPerUnit 1, upAxis Y** — text, usdz — Rodeo: writes — the model is in metres, y up (the drawing's millimetres, z up, become x, z, −y over 1000)
 - [ ] 🟡 **Model Xform (kind `assembly`), Materials Scope** — text, usdz — Rodeo: writes — one Xform per layer, or one per material by texture; the materials in a Scope named `Materials`

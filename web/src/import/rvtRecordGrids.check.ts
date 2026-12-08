@@ -18,7 +18,7 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { readCompoundFile } from "@rodeo.build/codecs";
 import { inflateRaw } from "@rodeo.build/codecs";
-import { findGridLines, gridsOfFile, inflatePartition, type GridLine } from "./rvtRecordGrids.ts";
+import { findGridLines, gridsOfFile, inflatePartition, type GridLine } from "@rodeo.build/rvt/rvtRecordGrids";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -114,7 +114,7 @@ check(findGridLines(new Uint8Array(64), new Set([ID])).length === 0, "a partitio
 
 // ---- inflating a Partitions stream ------------------------------------------------------------------
 
-// The pure-TypeScript inflate (inflateRaw in export/flate.ts) against Node's zlib: the reference the module is checked
+// The pure-TypeScript inflate (inflateRaw of @rodeo.build/codecs) against Node's zlib: the reference the module is checked
 // with. Random bytes with repeats and a preset dictionary, both ways.
 {
   let seed = 12345;

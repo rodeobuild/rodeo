@@ -5,23 +5,23 @@
 // shows them too). Objects keep their colour (the palette's
 // nearest), weight and, in a drawing that has a line type to copy, their line type; solid hatches
 // are filled and patterned ones are their strokes; 3D faces and meshes are filled meshes, and so
-// are 3D solids, regions and bodies, which OpenCascade meshes (import/solids.ts). The parsing and
-// the geometry are in import/dxf.ts and import/dwg.ts (which hands its objects to the same walker);
+// are 3D solids, regions and bodies, which OpenCascade meshes (@rodeo.build/acis/solids). The parsing and
+// the geometry are in packages/dxf/src/read.ts and packages/dwg/src/read.ts (which hands its objects to the same walker);
 // this module does the session work and the summary. A drawing's external references
 // (xrefs) are drawn from the files given for them: when one is not found, the user is asked for the
 // files first (withXrefs).
 
 import type { Attributes, NewShape } from "@rodeo.build/vwx";
 import type { Pt } from "@rodeo.build/vwx/types";
-import { parseDgn } from "../import/dgn.ts";
-import { isDgnV8, readDgnV8 } from "../import/dgnV8.ts";
+import { parseDgn } from "@rodeo.build/dgn/read";
+import { isDgnV8, readDgnV8 } from "@rodeo.build/dgn/dgnV8";
 import { gunzip } from "@rodeo.build/codecs";
-import { parseSvg } from "../import/svg.ts";
-import { parseHpgl } from "../import/hpgl.ts";
-import { parseDwf } from "../import/dwf.ts";
-import { dwgSource, parseDwg, type DwgDrawing } from "../import/dwg.ts";
+import { parseSvg } from "@rodeo.build/svg/read";
+import { parseHpgl } from "@rodeo.build/hpgl/read";
+import { parseDwf } from "@rodeo.build/dwf/read";
+import { dwgSource, parseDwg, type DwgDrawing } from "@rodeo.build/dwg/read";
 import { occtLib, releaseOcct } from "./occtLib.ts";
-import { meshSolids } from "../import/solids.ts";
+import { meshSolids } from "@rodeo.build/acis/solids";
 import {
   dxfPlacements,
   dxfSource,
@@ -32,7 +32,7 @@ import {
   type DxfMesh,
   type DxfPlacement,
   type XrefSource,
-} from "../import/dxf.ts";
+} from "@rodeo.build/dxf/read";
 import { attempt, fitToPage, setActiveLayer, setEditGroup, zoomToSelection } from "./commands.ts";
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
@@ -175,19 +175,19 @@ async function readDgnAhead(bytes: Uint8Array, name: string): Promise<void> {
 
 /**
  * A binary drawing file's bytes read into the walk's drawing: a DWG by the DWG reader, with the external
- * references given; a MicroStation V7 DGN by the DGN reader (import/dgn.ts), which has no references and
+ * references given; a MicroStation V7 DGN by the DGN reader (@rodeo.build/dgn), which has no references and
  * only a model space. A V8 DGN is refused there, with what to do instead. `images` are the pictures given with
  * the file (an SVG's `image` elements and a DWG's IMAGEs look theirs up there, by upper-case file name).
  */
 function readBinary(bytes: Uint8Array, name: string, xrefs?: ReadonlyMap<string, XrefSource>, images?: ReadonlyMap<string, Uint8Array>): DwgDrawing {
-  // an SVG's lines, shapes, text and pictures, by the SVG reader (import/svg.ts); a .svgz is gzipped
+  // an SVG's lines, shapes, text and pictures, by the SVG reader (packages/svg/src/read.ts); a .svgz is gzipped
   if (isSvgName(name)) {
     const text = new TextDecoder().decode(bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes);
     return { ...parseSvg(text, images), release: "SVG", space: "model", unreadable: {} };
   }
-  // a plotter's pen strokes, in plotter units, each pen a layer (import/hpgl.ts)
+  // a plotter's pen strokes, in plotter units, each pen a layer (@rodeo.build/hpgl)
   if (isHpglName(name)) return { ...parseHpgl(bytes), release: "HP-GL", space: "model", unreadable: {} };
-  // a DWF's or DWFx's sheets, each a layout placed as a sheet layer (import/dwf.ts)
+  // a DWF's or DWFx's sheets, each a layout placed as a sheet layer (@rodeo.build/dwf)
   if (isDwfName(name)) return { ...parseDwf(bytes), release: "DWF", space: "model", unreadable: {} };
   if (!isDgnName(name)) return parseDwg(bytes, xrefs, images);
   // a V8 file was read ahead by readDwg (readDgnAhead)

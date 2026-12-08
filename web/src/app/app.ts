@@ -4,27 +4,29 @@
 import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type VwxDocument } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { inShell } from "../platform/shell.ts";
-import { exportDxfParts, type DxfVersion } from "../export/dxf.ts";
-import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD } from "../export/dxfLights.ts";
-import type { ColladaVersion } from "../export/collada.ts";
-import type { FbxVersion } from "../export/fbx.ts";
+import { exportDxfParts, type DxfVersion } from "@rodeo.build/dxf/write";
+import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD } from "@rodeo.build/dxf/dxfLights";
+import type { ColladaVersion } from "@rodeo.build/collada";
+import type { FbxVersion } from "@rodeo.build/fbx/write";
 import type { PlyVersion } from "@rodeo.build/ply";
-import type { RhinoVersion } from "../export/rhino.ts";
-import type { SkpVersion } from "../export/skp.ts";
+import type { RhinoVersion } from "@rodeo.build/rhino/write";
+import type { SkpVersion } from "@rodeo.build/skp";
 import { exportForYear, fileYear } from "@rodeo.build/vwx/yearExport";
 import { askVersion, askVwxYear, fileVersion, keepFileVersion, lastVersion } from "./exportVersion.ts";
-import { pageEmf } from "../export/emf.ts";
-import { pageEps } from "../export/eps.ts";
-import { layersPage, paperScale, exportPdf as toPdf, type DrawnPage } from "../export/pdf.ts";
-import { exportSvgParts } from "../export/svg.ts";
-import { exportIfcParts, type IfcVersion } from "../export/ifc.ts";
-import { isIfcJsonHead } from "../import/ifc.ts";
-import { exportGlb, exportObjFile, exportObjParts, MODEL_FORMAT_NAMES, type ModelFormat } from "../export/model3d.ts";
+import { pageEmf } from "@rodeo.build/emf/write";
+import { pageEps } from "@rodeo.build/eps/write";
+import { layersPage, paperScale, exportPdf as toPdf, type DrawnPage } from "@rodeo.build/pdf/write";
+import { exportSvgParts } from "@rodeo.build/svg/write";
+import { exportIfcParts, type IfcVersion } from "@rodeo.build/ifc/write";
+import { isIfcJsonHead } from "@rodeo.build/ifc/read";
+import { exportObjFile, exportObjParts } from "@rodeo.build/obj";
+import { exportGlb } from "@rodeo.build/gltf";
+import { MODEL_FORMAT_NAMES, type ModelFormat } from "./modelFormats.ts";
 import { partsBlob } from "@rodeo.build/codecs";
-import { export3ds } from "../export/threeds.ts";
+import { export3ds } from "@rodeo.build/3ds";
 import { attempt, reconcile, setActiveLayer, setSelection, zoomBy, zoomToSelection } from "./commands.ts";
 import { flatOf, modelOf } from "@rodeo.build/vwx/scene3d";
-import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
+import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import { Palettes } from "./dock.ts";
 import { byId, nextPaint, nextTask } from "./dom.ts";
 import { chooseSaveTarget, download, downloadBlob, installFileDrop, pickFile, type PickedFile, writeHandle } from "./fileio.ts";
@@ -67,8 +69,8 @@ import { PALETTE_ICON } from "./icons.ts";
 import { exportAdvice, importMesh, importMeshFile, jsonModelFormat, meshFormat, xmlModelFormat } from "./meshImport.ts";
 import { revitModelDrawing, revitSummary, showRevitFile } from "./revitFile.ts";
 import type { RevitDrawing } from "./revitImport.ts";
-import { isRevitModelName, isRevitName } from "../import/rvt.ts";
-import { chiefPlanRefusal } from "../import/planSniff.ts";
+import { isRevitModelName, isRevitName } from "@rodeo.build/rvt/rvt";
+import { chiefPlanRefusal } from "@rodeo.build/plan";
 import type { ArchicadDrawing } from "./archicadImport.ts";
 import { savedViews } from "./panels/views.ts";
 import { addArchicadCameras, archicadModelDrawing, archicadSummary, isArchicadName } from "./plnImport.ts";
@@ -2090,13 +2092,13 @@ export class App {
    */
   private async openVwxOrRefuse(file: Blob, name: string, handle: FileSystemFileHandle | null): Promise<void> {
     const head = await headOf(file);
-    // a MiniCAD 7 drawing (.mcd, 1997) opens as a drawing of its own (openReading reads it with core/mcd.ts)
+    // a MiniCAD 7 drawing (.mcd, 1997) opens as a drawing of its own (openReading reads it with packages/vwx/src/mcd.ts)
     if (looksLikeMcd(head)) {
       tellFileIn(file, name, await this.openDocument(file, name, handle));
       return;
     }
     if (!looksLikeVectorworks(head) && !/\.(vwx|sta)$/i.test(name)) {
-      // a Chief Architect plan is refused by the version its first bytes name (import/planSniff.ts)
+      // a Chief Architect plan is refused by the version its first bytes name (@rodeo.build/plan)
       const why = chiefPlanRefusal(name, head) ?? notOpenable(name);
       toast(why);
       tellFileIn(file, name, { error: why });
@@ -2284,7 +2286,7 @@ export class App {
       await nextPaint();
       if (cancelled) return "cancelled";
       const src = file.data instanceof Uint8Array ? bytesSource(file.data) : blobSource(file.data);
-      // a MiniCAD 7 drawing is read whole by its own reader (core/mcd.ts); it keeps no file handle, as a converted one
+      // a MiniCAD 7 drawing is read whole by its own reader (packages/vwx/src/mcd.ts); it keeps no file handle, as a converted one
       const mcd = await minicadBytes(file.data);
       const session = mcd
         ? mcdSession(mcd, file.name).session
@@ -4124,7 +4126,7 @@ export class App {
       else if (format === "ifc") await out(`${name}.ifc`, partsBlob(exportIfcParts(doc, layers, store.fileName, undefined, version as IfcVersion | undefined), "application/x-step"));
       else if (format === "3ds") await out(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
       else if (format === "3dm") {
-        const [{ export3dm, rhinoTexturesOf }, { rhinoOver }, rhino] = await Promise.all([import("../export/rhino.ts"), import("./rhinoSource.ts"), rhinoLib()]);
+        const [{ export3dm, rhinoTexturesOf }, { rhinoOver }, rhino] = await Promise.all([import("@rodeo.build/rhino/write"), import("./rhinoSource.ts"), rhinoLib()]);
         const names = new Map(doc.layers().map((l) => [l.id, l.name]));
         try {
           // a drawing opened from a Rhino file goes back over it, what Rodeo didn't change kept as Rhino saved it
@@ -4137,10 +4139,10 @@ export class App {
         }
         if (version !== undefined && Number(version) < 5) toast(`Rhino ${version} has no extrusion objects, so extruded solids went as meshes.`, "info");
       } else if (format === "fbx") {
-        const { exportFbx } = await import("../export/fbx.ts");
+        const { exportFbx } = await import("@rodeo.build/fbx/write");
         await out(`${name}.fbx`, new Blob([exportFbx(modelOf(doc, layers, true), undefined, version as FbxVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "dae") {
-        const { colladaModelOf, exportColladaParts } = await import("../export/collada.ts");
+        const { colladaModelOf, exportColladaParts } = await import("@rodeo.build/collada");
         await out(`${name}.dae`, partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, layers, true), doc), undefined, version as ColladaVersion | undefined), "model/vnd.collada+xml"));
       } else if (format === "ply") {
         const { exportPly } = await import("@rodeo.build/ply");
@@ -4150,13 +4152,13 @@ export class App {
         const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
         await out(`${name}.3mf`, new Blob([export3mf(modelOf(doc, layers, true), (i) => textures.get(i)) as BlobPart], { type: "model/3mf" }));
       } else if (format === "skp") {
-        const { exportSkp } = await import("../export/skp.ts");
+        const { exportSkp } = await import("@rodeo.build/skp");
         const skp = exportSkp(doc, layers, flat, version as SkpVersion | undefined);
         await out(`${name}.skp`, new Blob([skp.bytes as BlobPart], { type: "application/vnd.sketchup.skp" }));
         const n = skp.texturesLeftOut;
         if (n) toast(`Exported ${name}.skp with ${n === 1 ? "one texture" : `${n} textures`} as colour: SketchUp keeps PNG and JPEG images only.`, "info");
         else if (skp.textsLeftOut) toast(`Exported ${name}.skp without its ${skp.textsLeftOut === 1 ? "text" : `${skp.textsLeftOut} texts`}.`, "info");
-      } else await out(`${name}.glb`, new Blob([await exportGlb(doc, layers)], { type: "model/gltf-binary" }));
+      } else await out(`${name}.glb`, new Blob([exportGlb(doc, layers)], { type: "model/gltf-binary" }));
       return true;
     } catch (err) {
       toast(`${MODEL_FORMAT_NAMES[format]} export failed: ${errorMessage(err)}`);

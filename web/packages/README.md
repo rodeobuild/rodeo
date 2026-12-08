@@ -2,31 +2,27 @@
 
 Rodeo's file formats, one package each, so any program can read and write them, not only Rodeo. Each package is plain ECMAScript with no DOM and no Node APIs, so it runs in a browser, a worker, Node, Deno or Bun. Every package keeps the same contract, and its readers return the same model, so a program takes any format the same way.
 
+The shared packages:
+
 | Package | What it does |
 |---|---|
 | [@rodeo.build/format](format) | The contract every package keeps (`FormatSpec`, `FormatLib`), the 3D model readers give (`MeshModel`) and writers take (`Model3D`), the Object Info sets readers fill (`Property`, `PropertySets`), and small helpers (`triangulate`, `treeTop`, `treeFaces`, `treeLines`, `unfoldTree`, `placementOf`, `det3`, `baseKey`, `decodeText`) |
 | [@rodeo.build/vwx](vwx) | Vectorworks (.vwx, .sta, MiniCAD .mcd), read and write, and the drawing model Rodeo keeps every drawing in, which the other drawing formats read into and write from |
-| [@rodeo.build/codecs](codecs) | The byte formats files are built from: numbers, CRC-32, zlib, gzip, zip, XML, TGA, PNG and JPEG, Windows bitmaps (DIB), OLE compound files, and the parts writer big files are streamed through |
-| [@rodeo.build/brep](brep) | The neutral B-rep model (bodies, faces, loops, curves and surfaces) the solid formats read into, and OpenCascade's mesher (occt-import-js), which the program loads and passes in |
-| [@rodeo.build/ply](ply) | PLY, read and write |
-| [@rodeo.build/off](off) | OFF, read |
-| [@rodeo.build/vox](vox) | MagicaVoxel, read |
-| [@rodeo.build/ms3d](ms3d) | MilkShape 3D, read |
-| [@rodeo.build/ac3d](ac3d) | AC3D, read |
-| [@rodeo.build/lwo](lwo) | LightWave 3D, read |
-| [@rodeo.build/amf](amf) | AMF, read |
-| [@rodeo.build/directx](directx) | DirectX .x, read |
-| [@rodeo.build/3mf](3mf) | 3MF, read and write |
-| [@rodeo.build/vrml](vrml) | VRML and X3D, read |
-| [@rodeo.build/alembic](alembic) | Alembic (Ogawa), read |
-| [@rodeo.build/houdini](houdini) | Houdini .geo and .bgeo, read |
-| [@rodeo.build/citygml](citygml) | CityGML, read |
-| [@rodeo.build/cityjson](cityjson) | CityJSON and CityJSONSeq, read |
-| [@rodeo.build/stl](stl) | STL, ASCII and binary, read |
-| [@rodeo.build/obj](obj) | Wavefront OBJ with its .mtl, free-form curves and surfaces, read |
-| [@rodeo.build/gltf](gltf) | glTF 2.0, .glb and .gltf, read |
+| [@rodeo.build/codecs](codecs) | The byte formats files are built from: numbers, CRC-32, zlib, gzip, zip, XML, TGA, PNG, JPEG, TIFF and BMP, Windows bitmaps (DIB), OLE compound files, STEP strings, and the parts writer big files are streamed through |
+| [@rodeo.build/brep](brep) | The neutral B-rep model (bodies, faces, loops, curves and surfaces) the solid formats read into, its STEP and BREP writing, and OpenCascade's mesher (occt-import-js), which the program loads and passes in |
 
-The rest of Rodeo's formats are still in `web/src/import` and `web/src/export`, and move here one by one. STL, OBJ and glTF are written by the editor from its own drawing, so their writers are still in `web/src/export`; until they move, `web/src/convert/versions.ts` adds the editor's write column to those formats' rows (`editorWrites`).
+The formats, by kind:
+
+| Kind | Packages |
+|---|---|
+| Drawings | [dxf](dxf) (DXF, read and write), [dwg](dwg) (DWG R9 to 2018, read), [dgn](dgn) (MicroStation V7 and V8, read), [dwf](dwf) (DWF and DWFx, read), [hpgl](hpgl) (HP-GL and HP-GL/2, read), [pdf](pdf) (PDF, read and write), [svg](svg) (SVG, read and write), [emf](emf) (EMF read and write, WMF read), [eps](eps) (EPS, write; its header read), [worksheet](worksheet) (CSV, TSV, DIF, SYLK and XLSX, read and write) |
+| Buildings | [ifc](ifc) (IFC, read and write), [rvt](rvt) (Revit, read), [archicad](archicad) (Archicad, read, with a GDL interpreter), [allplan](allplan) (Allplan .ndw, read), [tekla](tekla) (Tekla Structures, read), [sh3d](sh3d) (Sweet Home 3D, read), [plan](plan) (Chief Architect, told by version only), [gbxml](gbxml) (gbXML, read), [bcf](bcf) (BIM Collaboration Format, read) |
+| 3D models | Read and write: [3ds](3ds), [3mf](3mf), [collada](collada) (Collada and KMZ), [fbx](fbx), [gltf](gltf), [obj](obj), [ply](ply), [rhino](rhino), [skp](skp) (SketchUp), [stl](stl), [usd](usd). Read: [ac3d](ac3d), [alembic](alembic), [amf](amf), [blend](blend) (Blender), [c4d](c4d) (Cinema 4D), [directx](directx), [gdtf](gdtf), [houdini](houdini), [jt](jt), [lwo](lwo) (LightWave), [max](max) (3ds Max), [maya](maya), [ms3d](ms3d) (MilkShape), [navisworks](navisworks), [off](off), [rvm](rvm) (AVEVA), [u3d](u3d) (U3D and PRC), [vox](vox) (MagicaVoxel), [vrml](vrml) (VRML and X3D) |
+| Solids and CAD parts | [step](step) (STEP and IGES read and write, BREP read), [acis](acis) (SAT and SAB, read), [fcstd](fcstd) (FreeCAD, read), [mcad](mcad) (SolidWorks, Inventor, Fusion 360, NX, Creo, CATIA, Solid Edge, Alibre, IronCAD, eDrawings, Creo View, read) |
+| Maps, surveys and scans | [geojson](geojson) (GeoJSON, read), [kml](kml) (KML and KMZ, read and write), [shapefile](shapefile) (Shapefile, read and write), [landxml](landxml) (LandXML, read), [citygml](citygml) (CityGML, read), [cityjson](cityjson) (CityJSON, read), [3dtiles](3dtiles) (3D Tiles, read), [i3s](i3s) (I3S scene layers, read), [las](las) (LAS, LAZ and COPC, read), [e57](e57) (E57, read) |
+| Scripts and plug-ins | [grasshopper](grasshopper) (Grasshopper .gh and .ghx definitions, read), [vwplugin](vwplugin) (Vectorworks plug-ins, read) |
+
+Each package's README says what it reads and writes, version by version. What stays in the editor is what only a program can do with a file: placing what a reader gives into the open drawing (`web/src/app/*Import.ts`, `web/src/import/mesh.ts`, `underlayFrame.ts`, `shapeAttrs.ts`), drawing on a canvas (`web/src/import/pdfPage.ts`, `web/src/export/png.ts`, `web/src/app/archicadPictures.ts`), and loading WebAssembly from the editor's own files (`web/src/app/occtLib.ts`, `ifcLoader.ts`, `cadmpegLoaders.ts`, `lazLoader.ts`, `rhino3dm.ts`, `rvtBrowser.ts`, `pdfCMapFiles.ts`), which it passes to the packages.
 
 ## The contract
 
@@ -50,18 +46,19 @@ The editor, the converter and the command line import a package by its npm name,
 
 The drawing model is a package too: `@rodeo.build/vwx` is the Vectorworks reader and writer and the document the editor edits, so the editor imports its modules one by one (`@rodeo.build/vwx/types`, `@rodeo.build/vwx/edit`). A package opens its modules that way by listing `"./*"` in its exports and mapping `@rodeo.build/<name>/*` in both tsconfigs' `paths` (Vite's alias maps any `@rodeo.build/<name>/<module>`); `build` then makes each module an entry, and other packages may import them too.
 
-Some files moved here are still reached by their old paths (`web/packages/vwx/src/bytes.ts`, `web/src/export/flate.ts`, `web/src/import/zip.ts` and others), which now only re-export from `@rodeo.build/codecs`. New code imports the package.
+`web/packages/vwx/src/bytes.ts` only re-exports `@rodeo.build/codecs`'s numbers, for the drawing model's own modules; new code imports the package.
 
 ## The rules
 
 `npx tsx scripts/packages.ts check` (from `web/`) keeps them:
 
 - A package is a folder with `package.json`, `README.md` and `src/index.ts`, named `@rodeo.build/<folder>`.
-- Its code imports only its own files, the packages and npm modules its `package.json` depends on, and nothing from the editor, Node or the DOM. `packages/tsconfig.json` typechecks every package with ECMAScript and the few web APIs every runtime has only (`env.d.ts`): `TextDecoder`, `TextEncoder`, `atob`, `btoa`, `Blob`, `AbortSignal`, `crypto.getRandomValues` and `WebAssembly.RuntimeError`.
+- Its code imports only its own files, the packages and npm modules its `package.json` depends on, and nothing from the editor, Node or the DOM. `packages/tsconfig.json` typechecks every package with ECMAScript and the few web APIs every runtime has only (`env.d.ts`): `TextDecoder`, `TextEncoder`, `atob`, `btoa`, `Blob`, `AbortSignal`, `crypto.getRandomValues`, `WebAssembly.RuntimeError`, `performance.now`, and the streams that inflate and deflate (`ReadableStream`, `WritableStream`, `DecompressionStream`, `CompressionStream`).
 - Packages depend on each other one way (no cycles).
 - A package is imported as `@rodeo.build/<name>` or `@rodeo.build/<name>/info`, or by one of its modules when it opens them (`"./*"`).
-- A format package exports its spec from `src/info.ts` and its `FormatLib` from `src/index.ts`, is listed in `web/src/convert/packages.ts`, has `write` exactly when its spec names a version it writes, and its README's versions table is the one `npx tsx scripts/packages.ts write` makes from the spec.
-- Its checks (`src/*.check.ts`, run with `npx tsx packages/<name>/src/<name>.check.ts`) import only its own files, its dependencies and `node:`.
+- A format package exports its spec from `src/info.ts` and its `FormatLib` from `src/index.ts`, is listed in `web/src/convert/packages.ts`, has `write` exactly when its spec names a version it writes, and its README's versions table is the one `npx tsx scripts/packages.ts write` makes from the spec. Formats that share their code may share a package (`vrml` has VRML and X3D, `emf` EMF and WMF, `step` STEP, IGES and BREP, `mcad` eleven CAD formats): each has its own spec and `FormatLib`, and the README a table for each.
+- A reader that needs what only a program has (a WebAssembly file loaded by its URL, a canvas to decode pictures) takes it as a parameter or an option; the program keeps the loading (in Rodeo, `web/src/app/occtLib.ts` and its neighbours).
+- Its checks (`src/*.check.ts`, run with `npx tsx packages/<name>/src/<name>.check.ts`) import only its own files, its dependencies, its `devDependencies` (a check may read a file of another format to test with) and `node:`.
 
 ## Moving a format here
 

@@ -10,7 +10,7 @@ import { canLock, canUnlock, lockSelected, unlockAll } from "./lockedObjects.ts"
 import { canMake2D, make2D } from "./make2d.ts";
 import { orthoOn, toggleOrtho } from "./ortho.ts";
 import type { Pt } from "@rodeo.build/vwx";
-import type { ModelFormat } from "../export/model3d.ts";
+import type { ModelFormat } from "./modelFormats.ts";
 import type { MeshImportFormat } from "./meshImport.ts";
 import { h } from "./dom.ts";
 import { tabStops, uid } from "./a11y.ts";

@@ -21,16 +21,16 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Pt } from "@rodeo.build/vwx/types";
-import { aciColor, dxfAcisObjects, dxfHeaderVariables, dxfMlineStyles, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfLight, type DxfShape, type XData, type XDataPair } from "./dxf.ts";
-import { dwgAcisObjects, dwgAttdefs, dwgHeaderOf, dwgMlineStyles, dwgSource, fileInfoOf, headerVariablesOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
-import { headerItemsFor, type HeaderKind } from "./dwgHeader.ts";
-import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
-import { dwgCrc16, r2007HeaderMeeting } from "./dwgR2007Layout.ts";
-import { auxTimesOf, fileDepsOf, objFreeSpaceOf, templateMeasurement, timestampDate, xrefManifestOf } from "./dwgFileSections.ts";
-import { proxyGraphic } from "./dwgProxy.ts";
-import { tokenizeAcis } from "./acis.ts";
-import { builtHelixSpline, builtHelixText, measureHelix, type BuiltHelix } from "./helixFixture.ts";
-import type { HelixFields } from "./dxf.ts";
+import { aciColor, dxfAcisObjects, dxfHeaderVariables, dxfMlineStyles, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfLight, type DxfShape, type XData, type XDataPair } from "@rodeo.build/dxf/read";
+import { dwgAcisObjects, dwgAttdefs, dwgHeaderOf, dwgMlineStyles, dwgSource, fileInfoOf, headerVariablesOf, isDwg, parseDwg, type DwgDrawing } from "@rodeo.build/dwg/read";
+import { headerItemsFor, type HeaderKind } from "@rodeo.build/dwg/dwgHeader";
+import { r2007HeaderHandles } from "@rodeo.build/dwg/dwgR2007Handles";
+import { dwgCrc16, r2007HeaderMeeting } from "@rodeo.build/dwg/dwgR2007Layout";
+import { auxTimesOf, fileDepsOf, objFreeSpaceOf, templateMeasurement, timestampDate, xrefManifestOf } from "@rodeo.build/dwg/dwgFileSections";
+import { proxyGraphic } from "@rodeo.build/dxf/dwgProxy";
+import { tokenizeAcis } from "@rodeo.build/acis/read";
+import { builtHelixSpline, builtHelixText, measureHelix, type BuiltHelix } from "@rodeo.build/dxf/helixFixture";
+import type { HelixFields } from "@rodeo.build/dxf/read";
 import type { MeshView } from "@rodeo.build/format";
 
 let failures = 0;

@@ -23,11 +23,11 @@ import { join } from "node:path";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { Pt, VwxDocument } from "@rodeo.build/vwx/types";
-import { type DxfDrawing, type DxfShape, parseDxf } from "../import/dxf.ts";
-import { parseDwg } from "../import/dwg.ts";
-import { DXF_VERSIONS, exportDxf } from "./dxf.ts";
-import { exportDwg } from "./dwgWrite.ts";
-import { insertOf3d } from "./dxfBlocks.ts";
+import { type DxfDrawing, type DxfShape, parseDxf } from "@rodeo.build/dxf/read";
+import { parseDwg } from "@rodeo.build/dwg/read";
+import { DXF_VERSIONS, exportDxf } from "@rodeo.build/dxf/write";
+import { exportDwg } from "@rodeo.build/dwg/write";
+import { insertOf3d } from "@rodeo.build/dxf/dxfBlocks";
 import { modelOf } from "@rodeo.build/vwx/scene3d";
 
 let failures = 0;

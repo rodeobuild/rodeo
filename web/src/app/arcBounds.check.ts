@@ -10,7 +10,7 @@ import { arcBounds } from "@rodeo.build/vwx/geometry";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { BBox, NewShape, Shape } from "@rodeo.build/vwx/types";
-import { shapeBounds } from "../export/svg.ts";
+import { shapeBounds } from "@rodeo.build/vwx/bounds";
 import { ellipsePoints } from "./geom.ts";
 
 // the scene builds a Path2D per shape, which Node lacks; bounds don't need one

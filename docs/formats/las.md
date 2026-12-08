@@ -8,8 +8,8 @@ LAS is the ASPRS binary format for lidar and scanned point clouds: a public head
 | Extensions | `.las`, `.laz`; COPC is `.copc.laz` (a LAZ file) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#las-point-cloud-las-laz) has the five LAS rows, 1.0 to 1.4 (still unticked for LAZ: see the proposed diff in the report) |
 | Byte notes | none in FORMAT.md. The ASPRS LAS specification (public, in the ASPRSorg/LAS repository) is the byte source; the offsets below were confirmed by reading 54 public files and matching laspy 2.7.0 on each. The LASzip record layout (compressor, coder, chunk size, items) was confirmed against the decoder's output on the 16 public LAZ files that decode |
-| Rodeo code | read: `web/src/import/las.ts` (`parseLas` for LAS, `readLasFile` for LAS or LAZ), `web/src/import/lasVlr.ts` (classification lookup, text area, extra bytes, math WKT), `web/src/import/laz.ts` (`decompressLaz`, `laszipInfo`, `isLaz`, `lazWasm`: laz-perf, loaded only when a LAZ file is opened), `web/src/import/copc.ts` (`copcInfo`), cloud shape and conversion `web/packages/vwx/src/pointcloud.ts` (`PointCloud`, `cloudToMeshFile`); routed by `web/src/app/meshImport.ts` (format `las`; the `.las,.laz` extension list is already there, but the case still calls `parseLas`, see the diff in the report) and `web/src/convert/read.ts` (the converter, the same) ; the LAZ fixtures `web/src/import/lazFixtures.ts`; write: none |
-| Checks | `web/src/import/las.check.ts` (in-code writer for formats 0 to 10 and versions 1.0 to 1.4, header fields, VLRs, vertical units, COPC, refusals, a 600-run fuzz; `LAS_SAMPLES=<folder>` walks public files and checks each against laspy 2.7.0). `web/src/import/laz.check.ts` (laspy's LAZ fixtures for formats 3, 6 and 8 decoded byte for byte against their LAS twins; `LAZ_SAMPLES=<folder> LAZ_TWINS=<folder>` decodes each LAZ file and compares it with its LAS twin, point by point) |
+| Rodeo code | the package `@rodeo.build/las` ([web/packages/las](../../web/packages/las)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); read: `web/packages/las/src/read.ts` (`parseLas` for LAS, `readLasFile` for LAS or LAZ), `web/packages/las/src/lasVlr.ts` (classification lookup, text area, extra bytes, math WKT), `web/packages/las/src/laz.ts` (`decompressLaz`, `laszipInfo`, `isLaz`, `lazWasm`: laz-perf, loaded only when a LAZ file is opened), `web/packages/las/src/copc.ts` (`copcInfo`), cloud shape and conversion `web/packages/vwx/src/pointcloud.ts` (`PointCloud`, `cloudToMeshFile`); routed by `web/src/app/meshImport.ts` (format `las`; the `.las,.laz` extension list is already there, but the case still calls `parseLas`, see the diff in the report) and `web/src/convert/read.ts` (the converter, the same) ; the LAZ fixtures `web/packages/las/src/lazFixtures.ts`; write: none |
+| Checks | `web/packages/las/src/las.check.ts` (in-code writer for formats 0 to 10 and versions 1.0 to 1.4, header fields, VLRs, vertical units, COPC, refusals, a 600-run fuzz; `LAS_SAMPLES=<folder>` walks public files and checks each against laspy 2.7.0). `web/packages/las/src/laz.check.ts` (laspy's LAZ fixtures for formats 3, 6 and 8 decoded byte for byte against their LAS twins; `LAZ_SAMPLES=<folder> LAZ_TWINS=<folder>` decodes each LAZ file and compares it with its LAS twin, point by point) |
 | References | ASPRS LAS 1.0 to 1.4 specification (ASPRSorg/LAS, free). Open source from the survey: gadomski/las-rs (MIT, Rust; LAS 1.0 to 1.4), laspy/laspy (Python, BSD-style "laspy License"; the reference these checks use), connormanning/copc.js (MIT, TypeScript; reads COPC by HTTP range request), hobuinc/laz-perf (Apache-2.0 on npm, 0.0.7, the codec used here: a WebAssembly build of the LASzip reader), laz-rs/laz-rs (Rust LAZ codec, the other candidate: no npm package found), LASzip/LASzip (the reference compressor; its licence not checked here, so no code is copied from it), LAStools (a custom licence: not used), copcio/copcio.github.io (the COPC 1.0 specification, in the repository) |
 | Test files | `openvwx-scratch/version-samples/las/` (outside the repo): 55 LAS files checked against laspy (the 54 of before, and PDAL's `basefile.las`), plus `pdal-extra/garbage_nVariableLength.las` (laspy never finishes on it). LAZ: 18 public files (laspy test data 4 and 2 COPC, PDAL test data 6, USGS 3DEP 3, laspy `fullwave.laz` 1 with waveform), each with its LAS twin written by laspy 2.7.0 from the same points (`openvwx-scratch/version-samples/las-laz-twins/`); 16 decode and match their twins exactly, 2 are refused (see Open questions). 11 more LAZ files written by laspy 2.7.0 for every point format 0 to 10 (`las/laz-generated/`, not public; 7 decode and match, 4 waveform formats refused). Each has a row in `openvwx-scratch/version-samples/SOURCES.tsv`. The LAS and LAZ rows with no recorded download URL are the laspy-made ones and a few older LAS rows (see Open questions) |
 | Last swept | 2026-12-07 against `88f38b19` |
@@ -34,7 +34,7 @@ The public header is read at fixed offsets. Each line gives the status in the sa
 
 ### Public header block
 
-Code: `web/src/import/las.ts` (`parseLas`)
+Code: `web/packages/las/src/read.ts` (`parseLas`)
 
 - [x] ✅ **File signature `LASF`** — all — Rodeo: reads — bytes 0 to 3; a file without it is refused. Checked by `las.check.ts`
 - [x] ✅ **Version major and minor** — all — Rodeo: reads — bytes 24 and 25; 1.0 to 1.4 read, others refused. Checked on 54 files
@@ -55,7 +55,7 @@ Code: `web/src/import/las.ts` (`parseLas`)
 
 ### Variable-length records (VLRs and EVLRs)
 
-Code: `web/src/import/las.ts` (`findCrs`, `linearUnit`, `verticalUnit`, `headerFields`), `web/src/import/lasVlr.ts`
+Code: `web/packages/las/src/read.ts` (`findCrs`, `linearUnit`, `verticalUnit`, `headerFields`), `web/packages/las/src/lasVlr.ts`
 
 - [x] ✅ **VLR header (54 bytes: user ID 16, record ID u16, length u16)** — all — Rodeo: reads — the header before each VLR's data
 - [x] ✅ **EVLR header (60 bytes, with a u64 length)** — 1.4 — Rodeo: reads — same as a VLR, at the end of the file
@@ -70,7 +70,7 @@ Code: `web/src/import/las.ts` (`findCrs`, `linearUnit`, `verticalUnit`, `headerF
 
 ### Point data record formats
 
-Code: `web/src/import/las.ts` (the record loop; `RGB_AT`, `NIR_AT`, `WAVEFORM`)
+Code: `web/packages/las/src/read.ts` (the record loop; `RGB_AT`, `NIR_AT`, `WAVEFORM`)
 
 Every format's x, y, z, intensity and classification were checked against laspy 2.7.0 on the files listed in Test files (bounds, first point, and the sums of intensity and classification).
 
@@ -87,7 +87,7 @@ Every format's x, y, z, intensity and classification were checked against laspy 
 
 ### LAZ (LASzip compressed point data) and COPC
 
-Code: `web/src/import/laz.ts` (`decompressLaz`, `laszipInfo`, `laszipOf`, `isLaz`, `lazWasm`), `web/src/import/copc.ts` (`copcInfo`). Decoder: laz-perf 0.0.7 (npm, Apache-2.0; `web/package.json`), loaded with a dynamic import only when a LAZ file is opened.
+Code: `web/packages/las/src/laz.ts` (`decompressLaz`, `laszipInfo`, `laszipOf`, `isLaz`), its WebAssembly location passed in by the editor (`lazWasm` in `web/src/app/lazLoader.ts`), `web/packages/las/src/copc.ts` (`copcInfo`). Decoder: laz-perf 0.0.7 (npm, Apache-2.0; `web/package.json`), loaded with a dynamic import only when a LAZ file is opened.
 
 - [x] ✅ **Compressed file is recognised** — LAZ — Rodeo: reads — a point format with bit 7 set, or a `laszip encoded` VLR (record 22204); both are found without decoding
 - [ ] 🟡 **LASzip VLR contents** — LAZ — Rodeo: keeps — compressor (2 pointwise chunked, 3 layered chunked read; 1 pointwise refused), coder (0 arithmetic), version, chunk size and the items of each point, in `header.laz`. The items are listed, not interpreted (checked on the three fixtures and the public files, each decoded with its items listed). Chunk size 50000 and variable (4294967295, COPC files) both read. Not read: the options and the special EVLR counts

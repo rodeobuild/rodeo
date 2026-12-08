@@ -1,0 +1,47 @@
+{
+  "name": "@rodeo.build/dwg",
+  "version": "0.1.0",
+  "description": "Read AutoCAD DWG drawings, from Release 9 to 2018, into the same drawing model as DXF: layers, blocks, text, dimensions, viewports, xrefs, ACIS bodies and proxy graphics. No DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/dxf": "0.1.0",
+    "@rodeo.build/format": "0.1.0",
+    "@rodeo.build/vwx": "0.1.0"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/dwg"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "dwg",
+    "autocad",
+    "cad",
+    "drawing",
+    "2d",
+    "file-format"
+  ]
+}

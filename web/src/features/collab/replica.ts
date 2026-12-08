@@ -32,7 +32,7 @@ interface Local {
 
 /** A change as the server orders it: records already decoded. */
 export interface Incoming {
-  /** in order (core/splice.ts): each at the positions the ones before it left */
+  /** in order (packages/vwx/src/splice.ts): each at the positions the ones before it left */
   readonly runs: readonly Run<Uint8Array>[];
   readonly kind: SpliceOp["kind"];
   readonly ids: readonly string[];

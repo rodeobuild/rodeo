@@ -16,7 +16,7 @@ import { decodeShape } from "@rodeo.build/vwx/geometry";
 import { Model } from "@rodeo.build/vwx/model";
 import type { Rec } from "@rodeo.build/vwx/records";
 import type { Shape } from "@rodeo.build/vwx/types";
-import { parseDwg } from "./dwg.ts";
+import { parseDwg } from "@rodeo.build/dwg/read";
 import { textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 
 let failures = 0;

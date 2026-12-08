@@ -8,7 +8,7 @@
 // Report, the worksheet takes its settings and font from one the drawing has, else Rodeo's own. A
 // dropped .csv, .dif, .slk or .xlsx imports the same way.
 
-import { readWorksheetFile, type ImportedSheet } from "../import/worksheet.ts";
+import { readWorksheetFile, type ImportedSheet } from "@rodeo.build/worksheet";
 import { attempt } from "./commands.ts";
 import { fileIn } from "./ext.ts";
 import { h } from "./dom.ts";

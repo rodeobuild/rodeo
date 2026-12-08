@@ -1,0 +1,54 @@
+{
+  "name": "@rodeo.build/rhino",
+  "version": "0.1.0",
+  "description": "Read and write Rhino .3dm files through rhino3dm (McNeel's openNURBS as WebAssembly): layers, blocks, breps, meshes, SubDs, hatches, dimensions, linetypes, layouts and named views, read as a drawing or a mesh model; written from a drawing as Rhino 2 to 8, or back over the Rhino file it was opened from. No DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/brep": "0.1.0",
+    "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/dxf": "0.1.0",
+    "@rodeo.build/format": "0.1.0",
+    "@rodeo.build/vwx": "0.1.0",
+    "earcut": "3.0.1",
+    "polygon-clipping": "0.15.7",
+    "rhino3dm": "^8.35.0"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/rhino"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "rhino",
+    "3dm",
+    "opennurbs",
+    "rhino3dm",
+    "mcneel",
+    "nurbs",
+    "cad",
+    "file-format"
+  ]
+}

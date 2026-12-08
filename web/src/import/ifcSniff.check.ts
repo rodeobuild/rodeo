@@ -15,7 +15,7 @@ import "../convert/node.ts";
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isIfcJsonHead } from "./ifc.ts";
+import { isIfcJsonHead } from "@rodeo.build/ifc/read";
 import { runCli, type CliIo } from "../convert/cli.ts";
 
 let failures = 0;

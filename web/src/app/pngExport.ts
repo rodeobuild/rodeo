@@ -6,8 +6,8 @@
 // from menubar.ts.
 
 import { baseOf } from "./saveFormats.ts";
-import { exportSvg as toSvg } from "../export/svg.ts";
-import { encodeBmp, encodeTiff, recolor, type ImageColor } from "../export/image.ts";
+import { exportSvg as toSvg } from "@rodeo.build/svg/write";
+import { encodeBmp, encodeTiff, recolor, type ImageColor } from "@rodeo.build/codecs";
 import { canvasBlob, MAX_PNG_SIDE, pngPixelSize, svgPaperMm, svgToCanvas, svgToPng, svgViewing, type PaperSize } from "../export/png.ts";
 import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";
