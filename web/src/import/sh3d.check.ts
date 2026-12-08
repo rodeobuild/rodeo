@@ -376,6 +376,20 @@ const coloursOf = (parts: readonly MeshPart[]): string[] =>
   check(near(areaOf(tds.parts.filter((p) => p.name === "Tds")), areaOf(tds.parts.filter((p) => p.name === "TdsPlain")), 1), "a 3DS piece with a material child has the same faces as without");
   const tdsUndeclared = ddd(piece("TdsNo", "m/two.3ds", `<material name='green' color='FF00FF00'/>`));
   check(tdsUndeclared.skipped["material child naming no material of the model"] === 1 && JSON.stringify(coloursOf(tdsUndeclared.parts.filter((p) => p.name === "TdsNo"))) === JSON.stringify(["0.50,0.50,0.50", "1.00,0.00,0.00"]), "a 3DS child of a name the file does not declare changes nothing and is counted");
+
+  // a 3DS model is z up in its file, and taller than it is deep: a pyramid on a base 2 by 1 at z 0, its apex at z 4 over the
+  // base's middle. Max3DSLoader turns it (rotX(-PI/2)) before the piece is sized, so its height goes up the piece's height (400 cm):
+  // the piece is 200 wide, 100 deep, 400 high, so the parts span 2000 by 1000 by 4000 mm, and the apex is at the top, over the middle
+  const PYR = [0, 0, 0, 2, 0, 0, 2, 1, 0, 0, 1, 0, 1, 0.5, 4];
+  const pyrTris = [0, 2, 1, 0, 3, 2, 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4];
+  const pyrFaces = c3(0x4120, u16(6), u16(...pyrTris.flatMap((v, i) => (i % 3 === 2 ? [v, 0] : [v]))));
+  const pyr3ds = c3(0x4d4d, c3(0x0002, u16(3, 0)), c3(0x3d3d, c3(0x4000, s3("Pyr"), c3(0x4100, c3(0x4110, u16(5), f32(...PYR)), pyrFaces))));
+  const pyr = readSh3d(zipOf({ "Home.xml": home(piece("Pyr", "m/pyr.3ds", "")), "m/pyr.3ds": pyr3ds }), "pyr.sh3d");
+  const pyrParts = pyr.parts.filter((p) => p.name === "Pyr");
+  const pb = boundsOf(pyrParts);
+  check(near(pb[3] - pb[0], 2000, 1) && near(pb[4] - pb[1], 1000, 1) && near(pb[5] - pb[2], 4000, 1) && near(pb[2], 0, 1), `a 3DS model's width, depth and height go along x, y and z (extent ${(pb[3] - pb[0]).toFixed(1)} x ${(pb[4] - pb[1]).toFixed(1)} x ${(pb[5] - pb[2]).toFixed(1)} mm, from z ${pb[2].toFixed(1)})`);
+  const apexes = pyrParts.flatMap((p) => p.faces.flatMap((f) => Array.from({ length: f.length / 3 }, (_, k) => [f[3 * k], f[3 * k + 1], f[3 * k + 2]]))).filter((v) => near(v[2], pb[5], 1));
+  check(apexes.length > 0 && apexes.every((v) => near(v[0], (pb[0] + pb[3]) / 2, 1) && near(v[1], (pb[1] + pb[4]) / 2, 1)), `the 3DS apex is at the piece's top, over its middle (${apexes.length} corners at z ${pb[5].toFixed(1)})`);
 }
 
 // ---- stair cut-outs: a staircase on level 0 reaching level 1 takes its footprint out of the level 1 floor (and out of the
@@ -560,6 +574,28 @@ const FULL = 500 * 20 * 250; // the wall, cm³
   // a cut-out shape that is an SVG document (as Blender writes them) is not read: its box is cut and it is counted as unread
   const svgShape = `cutOutShape='&lt;?xml version=&quot;1.0&quot;?&gt;&lt;svg viewBox=&quot;0 0 0 0&quot;&gt;&lt;/svg&gt;'`;
   check(sh3dCuts(zipOf({ "Home.xml": home(wall500 + door(`x='250' y='0' angle='0' width='100' depth='20' height='210' ${svgShape}`)), "box.obj": boxObj }), "u.sh3d").unread === 1, "an SVG cut-out shape is counted as unread and cut by its box");
+  // a door with no cut-out shape in the file is cut by the front outline of its model (ModelManager.getFrontArea with no shape):
+  // the faces that look along +z, here one triangle (0,0), (2,0), (1,2) in the front, with its back triangle, which does not count.
+  // The door is 100 wide and 210 high, so the cut is the triangle's half of the box, 0.5 x 100 x 210 x 20 cm³
+  const triObj = `v 0 0 0\nv 2 0 0\nv 1 2 0\nv 0 0 1\nv 2 0 1\nv 1 2 1\nf 4 5 6\nf 1 3 2\nf 1 2 5 4\nf 2 3 6 5\nf 3 1 4 6\n`;
+  const doorOf = (model: string, attrs: string): string => `<doorOrWindow name='Door' model='${model}' ${attrs}/>`;
+  const dim = "x='250' y='0' angle='0' width='100' depth='20' height='210'";
+  const tri = wallWith(wall500, doorOf("tri.obj", dim), { "tri.obj": triObj });
+  check(near(tri.vol, FULL - 0.5 * 100 * 210 * 20, FULL * 1e-3), `a door with no cut-out shape is cut by its model's front triangle (volume ${tri.vol} cm³, expected ${FULL - 210000})`);
+  const triCuts = sh3dCuts(zipOf({ "Home.xml": home(wall500 + doorOf("tri.obj", dim)), "box.obj": boxObj, "tri.obj": triObj }), "t.sh3d");
+  check(triCuts.frontOutlined === 1 && triCuts.outlined === 1, `and is counted as cut by the front outline (frontOutlined ${triCuts.frontOutlined})`);
+  const triWarn = readSh3d(zipOf({ "Home.xml": home(wall500 + doorOf("tri.obj", dim)), "box.obj": boxObj, "tri.obj": triObj }), "t.sh3d");
+  check(!!triWarn.warnings?.some((w) => w.includes("front outline")), "the import notes say so");
+  // a box model with no cut-out shape: its front is a rectangle, so the cut is the box, and it is not counted as outlined
+  const boxFront = wallWith(wall500, doorOf("box.obj", dim));
+  check(near(boxFront.vol, FULL - 100 * 20 * 210, 1e-3) && sh3dCuts(zipOf({ "Home.xml": home(wall500 + doorOf("box.obj", dim)), "box.obj": boxObj }), "b.sh3d").frontOutlined === 0, `a box model with no cut-out shape is cut by its box (volume ${boxFront.vol} cm³)`);
+  // a model with no face looking along +z (only its back triangle) has no front outline: the box is cut
+  const backObj = `v 0 0 0\nv 2 0 0\nv 1 2 0\nf 1 3 2\n`;
+  const backOnly = wallWith(wall500, doorOf("back.obj", dim), { "back.obj": backObj });
+  check(near(backOnly.vol, FULL - 100 * 20 * 210, 1e-3), `a model with no face toward +z is cut by its box (volume ${backOnly.vol} cm³)`);
+  // an explicit default cut-out shape is the box, whatever the model's front is
+  const explicitBox = wallWith(wall500, doorOf("tri.obj", dim + " cutOutShape='M0,0 v1 h1 v-1 z'"), { "tri.obj": triObj });
+  check(near(explicitBox.vol, FULL - 100 * 20 * 210, 1e-3), `a door with the default cut-out shape is cut by its box (volume ${explicitBox.vol} cm³)`);
   // a door on a hidden level, or in a hidden group, cuts nothing
   const hiddenLevel = readSh3d(zipOf({ "Home.xml": home(`<level id='l0' elevation='0' height='250' floorThickness='12' visible='false'/><level id='l1' elevation='0' height='250' floorThickness='12'/>` + wall500.replace("<wall ", "<wall level='l1' ") + door("x='250' y='0' angle='0' width='100' depth='20' height='210' level='l0'")), "box.obj": boxObj }), "lv.sh3d");
   check(hiddenLevel.parts.filter((p) => p.tag === "Walls").length > 0 && near(volumeOf(hiddenLevel.parts.filter((p) => p.tag === "Walls")), FULL, 1e-3), "a door on a hidden level does not cut a wall on a shown one");

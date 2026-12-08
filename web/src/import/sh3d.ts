@@ -25,7 +25,7 @@ import { baseKey, objText, parse3ds, parseObj, parseObjZip, unfoldTree, type Mes
 import { pathOutlines, prismTriangles, type Pt } from "./sh3dOutline.ts";
 import { childrenNamed, parseXml, type XmlNode } from "./xml.ts";
 import { unzip } from "./zip.ts";
-import polygonClipping, { type Polygon } from "polygon-clipping";
+import polygonClipping, { type MultiPolygon, type Polygon } from "polygon-clipping";
 
 type V = [number, number, number];
 type Rgb = { r: number; g: number; b: number };
@@ -327,7 +327,15 @@ interface Opening {
    * along the piece's width from the piece's centre and z is absolute (see sh3dOutline.ts). Undefined: the cut is its box.
    */
   outline?: Pt[][];
-  /** the cut-out shape is text this reader does not read (an SVG document, say): the cut is the box */
+  /**
+   * the outline is the model's front, for a door or window with no cut-out shape in the file (Sweet Home 3D keeps null
+   * there, and Wall3D cuts by ModelManager.getFrontArea of the model; see frontOutline)
+   */
+  fromModel?: boolean;
+  /**
+   * the cut-out shape is text that is not a path (an SVG document, say). Sweet Home 3D's ShapeTools cannot parse it and
+   * falls back to the unit square, so the cut is the box, as here (checked with the Batik parser its jar carries).
+   */
   unread: boolean;
 }
 
@@ -368,10 +376,86 @@ export interface CutReport {
   curved: number;
   /** openings cut by their cut-out shape's outline (a path, straight or with arcs, cut as a polygon) */
   outlined: number;
+  /** of those, openings with no cut-out shape in the file, cut by their model's front outline (frontOutline) */
+  frontOutlined: number;
   /** openings whose cut-out shape is text this reader does not read: cut by their box */
   unread: number;
   /** openings whose outline could not be cut in a wall (csg.ts refused it): cut by their box instead */
   outlineFailed: number;
+}
+
+/** The most corners a model may have for its front outline: beyond it Sweet Home 3D (ModelManager.getFrontArea) takes the box. */
+const FRONT_OUTLINE_CORNERS = 1000000;
+
+/**
+ * The outline Sweet Home 3D cuts a door or window with no cut-out shape by (ModelManager.getFrontArea with a null shape):
+ * the model's faces that look along +z (each face's corners, turned by the piece's model rotation, run counter-clockwise
+ * in x and y), projected on the width and height plane and united, the holes left filled, and normalised to the outline's
+ * own bounds. Returned as outer rings in the path convention of pathOutlines (x across from 0 to 1, y down), so the cut is
+ * made as a cut-out shape's is. Undefined where Sweet Home 3D cuts the box: no face looks along +z, or the model is too big.
+ * Pitch and roll are not applied, as Sweet Home 3D's cut does not apply them either.
+ */
+function frontOutline(parts: readonly MeshPart[], R: readonly number[]): Pt[][] | undefined {
+  const polys: Polygon[] = [];
+  let corners = 0;
+  for (const p of parts) {
+    for (const f of p.faces) {
+      corners += f.length / 3;
+      if (corners >= FRONT_OUTLINE_CORNERS) return undefined;
+      const flat: number[] = [];
+      for (let i = 0; i + 2 < f.length; i += 3) {
+        const [x, y, z] = [f[i], f[i + 1], f[i + 2]];
+        flat.push(R[0] * x + R[1] * y + R[2] * z, R[3] * x + R[4] * y + R[5] * z);
+      }
+      // a face looks along +z when its corners run counter-clockwise in x and y (its signed area is positive); the
+      // triangles it is split into (earcut's, whose own winding it does not keep) all share that face's winding
+      const n2 = flat.length / 2;
+      let area2 = 0;
+      for (let i = 0; i < n2; i++) {
+        const j = (i + 1) % n2;
+        area2 += flat[2 * i] * flat[2 * j + 1] - flat[2 * j] * flat[2 * i + 1];
+      }
+      if (!(area2 > 0)) continue;
+      const idx = earcut(flat);
+      for (let t = 0; t + 2 < idx.length; t += 3) {
+        const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]];
+        const [ax, ay, bx, by, cx, cy] = [flat[2 * a], flat[2 * a + 1], flat[2 * b], flat[2 * b + 1], flat[2 * c], flat[2 * c + 1]];
+        // a flat triangle (its face along the depth) projects to nothing, and is left out
+        if ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax) !== 0) polys.push([[[ax, ay], [bx, by], [cx, cy], [ax, ay]]]);
+      }
+    }
+  }
+  if (polys.length === 0) return undefined;
+  // the union in chunks, so a model with many faces does not pass too many arguments at once
+  let united: MultiPolygon | undefined;
+  try {
+    for (let i = 0; i < polys.length; i += 500) {
+      const chunk = polys.slice(i, i + 500);
+      united = united ? polygonClipping.union(united, ...chunk) : polygonClipping.union(chunk[0], ...chunk.slice(1));
+    }
+  } catch {
+    // polygon-clipping throws on some near-degenerate faces: the opening is then cut by its box
+    return undefined;
+  }
+  // the outer ring of each piece of the union (its holes are filled, as Sweet Home 3D takes them)
+  const rings = (united ?? []).map((poly) => poly[0]);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const ring of rings) {
+    for (const [x, y] of ring) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  const W = maxX - minX;
+  const H = maxY - minY;
+  if (!(W > 0 && H > 0)) return undefined;
+  // a point at (x, y) of the model is (x across, 1 - y) in the path convention, where the path's y runs down
+  return rings.map((ring) => ring.slice(0, -1).map(([x, y]): Pt => [(x - minX) / W, 1 - (y - minY) / H]));
 }
 
 /**
@@ -688,6 +772,91 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
   const extra: MeshTexture[] = [];
   const deferred: { part: MeshPart; extra: number }[] = [];
 
+  // ---- models, read before the openings: a door or window with no cut-out shape takes its model's front outline ----
+  const dirCache = new Map<string, Map<string, Uint8Array>>();
+  /** the files of an entry's folder (its .mtl and images), by path */
+  const siblingsOf = (path: string): Map<string, Uint8Array> => {
+    const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "";
+    let found = dirCache.get(dir);
+    if (!found) {
+      found = new Map();
+      if (dir) {
+        for (const [p, read] of entries) {
+          if (p.startsWith(dir) && !p.endsWith("/") && !p.slice(dir.length).includes("/")) found.set(p, read());
+        }
+      }
+      dirCache.set(dir, found);
+    }
+    return found;
+  };
+  /** a model entry read: its path in the archive, its kind, its bytes and its faces in y up (before any texture is taken) */
+  interface ParsedModel {
+    path: string;
+    kind: string;
+    bytes: Uint8Array;
+    file: MeshFile;
+  }
+  const parsedModels = new Map<string, ParsedModel | string>();
+  /** a model read by its entry name (see loadModel for the reason a name is decoded), once; a string is why it did not read */
+  const parseModelEntry = (given: string): ParsedModel | string => {
+    // a model's name may be written URL-encoded (a space as %20) while the entry keeps the plain name
+    const path = entries.has(given) ? given : safeDecode(given);
+    const known = parsedModels.get(path);
+    if (known !== undefined) return known;
+    const read = entries.get(path);
+    let result: ParsedModel | string;
+    if (!read) result = "missing model";
+    else {
+      const bytes = read();
+      const kind = modelKind(bytes);
+      const siblings = siblingsOf(path);
+      try {
+        let file: MeshFile | null = null;
+        // a 3DS model is z up in its file: Max3DSLoader turns it by rotX(-PI/2) before the piece is sized and placed
+        if (kind === "3ds") file = yUpModel({ ...parse3ds(bytes, siblings), frame: { mm: 1, yUp: false } });
+        else if (kind === "obj") file = parseObj(objText(bytes), siblings, path.split("/").pop()?.replace(/\.obj$/i, ""));
+        else if (kind === "collada") {
+          // a picture is named relative to the model's folder, in its own subfolder too (a model/ folder beside
+          // the .dae in the bedroom home); a picture the name does not reach is taken by its base name in the folder
+          const byBase = new Map([...siblings].map(([p, b]) => [baseKey(p), b] as const));
+          const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "";
+          const picture = (p: string): Uint8Array | undefined => {
+            const rel = p.replace(/^\.?\//, "").split("/").filter((s) => s && s !== ".").reduce<string[]>((out, s) => (s === ".." ? out.slice(0, -1) : [...out, s]), []);
+            const read = entries.get(dir + rel.join("/"));
+            return read ? read() : byBase.get(baseKey(p));
+          };
+          file = yUpModel(parseCollada(objText(bytes), picture));
+        } else if (kind === "zip") {
+          const inner = unzip(bytes);
+          const innerNames = [...inner.keys()];
+          if (innerNames.some((p) => /\.dae$/i.test(p))) file = yUpModel(parseKmz(bytes));
+          else if (innerNames.some((p) => /\.obj$/i.test(p))) file = parseObjZip(bytes);
+        }
+        result = file ? { path, kind: kind ?? "", bytes, file } : "unknown model format";
+      } catch {
+        result = "model that would not read";
+      }
+    }
+    parsedModels.set(path, result);
+    return result;
+  };
+  /**
+   * The front outline of a door or window with no cut-out shape (the file gives none, so Sweet Home 3D cuts by the model's
+   * front): its model's faces turned by its model rotation (frontOutline). Undefined where the model does not read.
+   */
+  const frontOutlines = new Map<string, Pt[][] | undefined>();
+  const frontOutlineOf = (el: XmlNode): Pt[][] | undefined => {
+    if (!el.attrs.model) return undefined;
+    const parsed = parseModelEntry(el.attrs.model);
+    if (typeof parsed === "string") return undefined;
+    const rot = (el.attrs.modelRotation ?? "").trim().split(/\s+/).map(Number);
+    const R = rot.length === 9 && rot.every(Number.isFinite) ? rot : [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    // worked out once for each model and rotation: a home repeats the same door or window
+    const key = `${parsed.path}|${R.join(" ")}`;
+    if (!frontOutlines.has(key)) frontOutlines.set(key, frontOutline(parsed.file.parts, R));
+    return frontOutlines.get(key);
+  };
+
   // ---- openings: the doors and windows drawn, each with the part of it that cuts a wall (Wall3D's footprint cut) ----
   const openings: Opening[] = [];
   const openingOf = (el: XmlNode, lv: Level): Opening | undefined => {
@@ -712,7 +881,13 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     let outline: Pt[][] | undefined;
     let unread = false;
     const shape = el.attrs.cutOutShape;
-    if (shape && shape !== "M0,0 v1 h1 v-1 z") {
+    // no cut-out shape in the file at all: Sweet Home 3D keeps null there, and Wall3D cuts by the model's front
+    // (frontOutline); the default rectangle is its box
+    const shapeless = shape === undefined;
+    if (shapeless) {
+      const front = frontOutlineOf(el);
+      if (front) outline = front.map((s) => s.map(([px, py]): Pt => [lxOf(px), zOf(1 - py)]));
+    } else if (shape && shape !== "M0,0 v1 h1 v-1 z") {
       const subs = pathOutlines(shape);
       if (subs) outline = subs.map((s) => s.map(([px, py]): Pt => [lxOf(px), zOf(1 - py)]));
       else unread = true;
@@ -723,6 +898,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     const zs = pts.map((p) => p[1]);
     if (outline && outline.length === 1 && isRectangle(outline[0])) outline = undefined;
     return {
+      fromModel: shapeless && outline !== undefined ? true : undefined,
       x,
       y,
       angle: num(el.attrs.angle, 0),
@@ -1001,66 +1177,23 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
 
   // ---- models ----
   const modelCache = new Map<string, Model | string>();
-  const dirCache = new Map<string, Map<string, Uint8Array>>();
-  /** the files of an entry's folder (its .mtl and images), by path */
-  const siblingsOf = (path: string): Map<string, Uint8Array> => {
-    const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "";
-    let found = dirCache.get(dir);
-    if (!found) {
-      found = new Map();
-      if (dir) {
-        for (const [p, read] of entries) {
-          if (p.startsWith(dir) && !p.endsWith("/") && !p.slice(dir.length).includes("/")) found.set(p, read());
-        }
-      }
-      dirCache.set(dir, found);
-    }
-    return found;
-  };
   const loadModel = (given: string): Model | string => {
     // a model's name may be written URL-encoded (a space as %20) while the entry keeps the plain name
     const path = entries.has(given) ? given : safeDecode(given);
     const cached = modelCache.get(path);
     if (cached !== undefined) return cached;
-    const read = entries.get(path);
+    const parsed = parseModelEntry(given);
     let result: Model | string;
-    if (!read) result = "missing model";
+    if (typeof parsed === "string") result = parsed;
     else {
-      const bytes = read();
-      const kind = modelKind(bytes);
+      const { file, bytes, kind } = parsed;
       const siblings = siblingsOf(path);
-      try {
-        let file: MeshFile | null = null;
-        if (kind === "3ds") file = parse3ds(bytes, siblings);
-        else if (kind === "obj") file = parseObj(objText(bytes), siblings, path.split("/").pop()?.replace(/\.obj$/i, ""));
-        else if (kind === "collada") {
-          // a picture is named relative to the model's folder, in its own subfolder too (a model/ folder beside
-          // the .dae in the bedroom home); a picture the name does not reach is taken by its base name in the folder
-          const byBase = new Map([...siblings].map(([p, b]) => [baseKey(p), b] as const));
-          const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "";
-          const picture = (p: string): Uint8Array | undefined => {
-            const rel = p.replace(/^\.?\//, "").split("/").filter((s) => s && s !== ".").reduce<string[]>((out, s) => (s === ".." ? out.slice(0, -1) : [...out, s]), []);
-            const read = entries.get(dir + rel.join("/"));
-            return read ? read() : byBase.get(baseKey(p));
-          };
-          file = yUpModel(parseCollada(objText(bytes), picture));
-        } else if (kind === "zip") {
-          const inner = unzip(bytes);
-          const innerNames = [...inner.keys()];
-          if (innerNames.some((p) => /\.dae$/i.test(p))) file = yUpModel(parseKmz(bytes));
-          else if (innerNames.some((p) => /\.obj$/i.test(p))) file = parseObjZip(bytes);
-        }
-        if (file) {
-          const base = textures.length;
-          for (const t of file.textures ?? []) textures.push(t);
-          const objName = path.split("/").pop()?.replace(/\.obj$/i, "");
-          // a Collada or 3DS model names its materials on its parts (the parts' `material`); an OBJ's are declared in its libraries
-          const partMaterials = kind === "obj" ? undefined : new Set(file.parts.flatMap((p) => (p.material !== undefined ? [p.material] : [])));
-          result = { file, textureBase: base, path, declared: kind === "obj" ? declaredMaterials(objText(bytes), siblings, objName) : undefined, partMaterials };
-        } else result = "unknown model format";
-      } catch {
-        result = "model that would not read";
-      }
+      const base = textures.length;
+      for (const t of file.textures ?? []) textures.push(t);
+      const objName = path.split("/").pop()?.replace(/\.obj$/i, "");
+      // a Collada or 3DS model names its materials on its parts (the parts' `material`); an OBJ's are declared in its libraries
+      const partMaterials = kind === "obj" ? undefined : new Set(file.parts.flatMap((p) => (p.material !== undefined ? [p.material] : [])));
+      result = { file, textureBase: base, path, declared: kind === "obj" ? declaredMaterials(objText(bytes), siblings, objName) : undefined, partMaterials };
     }
     modelCache.set(path, result);
     return result;
@@ -1338,9 +1471,15 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     skewed: [...skewed].filter((o) => !cutInto.has(o)).length,
     curved: [...curvedNear].filter((o) => !cutInto.has(o) && !skewed.has(o)).length,
     outlined: openings.filter((o) => o.outline && cutInto.has(o) && !boxFallback.has(o)).length,
+    frontOutlined: openings.filter((o) => o.fromModel && o.outline && cutInto.has(o) && !boxFallback.has(o)).length,
     unread: openings.filter((o) => o.unread).length,
     outlineFailed: boxFallback.size,
   };
+  if (cuts.frontOutlined) {
+    warnings.push(
+      `${cuts.frontOutlined} door${cuts.frontOutlined === 1 ? "" : "s"} or window${cuts.frontOutlined === 1 ? "" : "s"} with no cut-out shape ${cuts.frontOutlined === 1 ? "is" : "are"} cut by the front outline of ${cuts.frontOutlined === 1 ? "its" : "their"} model, as Sweet Home 3D cuts them`,
+    );
+  }
   const file: MeshFile = {
     parts,
     skipped,
