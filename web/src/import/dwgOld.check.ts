@@ -687,8 +687,11 @@ if (!samples) {
       check(drawnOurs === drawnTwin, `${rel} draws what its twin draws, by type (${drawnOurs} against ${drawnTwin})`);
     }
     // the attributes of an INSERT (ATTRIB): each one's value, height and position, against the twin's
-    const attribKey = (e: { shape: { kind: string; at?: { x: number; y: number }; text?: string; height?: number } }): string =>
-      e.shape.kind === "text" && e.shape.at ? `${e.shape.text}|${e.shape.at.x.toFixed(6)},${e.shape.at.y.toFixed(6)}|${(e.shape.height ?? 0).toFixed(6)}` : "?";
+    // with its tag and the block of its INSERT (pre-R13 files have no field length, so 73 is 0 on both sides)
+    const attribKey = (e: { shape: { kind: string; at?: { x: number; y: number }; text?: string; height?: number }; attribute?: { tag: string; block: string; flags: number } }): string =>
+      e.shape.kind === "text" && e.shape.at
+        ? `${e.shape.text}|${e.shape.at.x.toFixed(6)},${e.shape.at.y.toFixed(6)}|${(e.shape.height ?? 0).toFixed(6)}|${e.attribute?.tag}|${e.attribute?.block}|${e.attribute?.flags}`
+        : "?";
     const attribsOurs = parseDwgOld(bytes, folder).entities.filter((e) => e.type === "ATTRIB").map(attribKey);
     const attribsTwin = parseDxf(readFileSync(twin, "latin1")).entities.filter((e) => e.type === "ATTRIB").map(attribKey);
     check(JSON.stringify(attribsOurs) === JSON.stringify(attribsTwin), `${rel} attributes match the twin's (${attribsOurs.join(" ; ") || "none"} against ${attribsTwin.join(" ; ") || "none"})`);

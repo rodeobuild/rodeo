@@ -12,6 +12,9 @@ import type { Pt } from "../core/types.ts";
 import { aciColor, dxfCodePage, dxfFontFamily, dxfHeaderVariables, dxfPlacements, dxfTextDecoder, isBinaryDxf, parseDxf, type DxfDrawing, type DxfEntity, type DxfShape, type XDataPair } from "./dxf.ts";
 import { parseDwg } from "./dwg.ts";
 import { earClip } from "./dxfThick.ts";
+import { keepAttributes } from "../app/dxfExtras.ts";
+import { blankDrawing } from "../core/blank.ts";
+import { openVwx } from "../core/index.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -389,6 +392,60 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   check(d.skipped.ATTDEF === 1, `the ATTDEF with no tag is counted as left out, and the invisible one is not drawn or counted (${JSON.stringify(d.skipped)})`);
   check(d.entities.filter((e) => e.type === "LINE").length === 1, "the insert draws its block's line, not the block's ATTDEF");
   check(d.skipped.SHAPE === 1 && d.entities.every((e) => e.type !== "SHAPE"), "a SHAPE is counted as left out and drawn as nothing");
+}
+
+// ---- attributes: an ATTRIB keeps its tag, block, flags and field length; a definition its prompt and default too ----
+// The text is drawn as before (an ATTRIB its value, an ATTDEF its tag). The facts the text does not show are kept on the
+// entity (DxfAttribute): an invisible attribute is not drawn and keeps nothing, a definition inside a block is a template
+// that is not drawn, and an ATTRIB standing alone has no block. Then the records: each drawn attribute's text gets one.
+{
+  const d = parseDxf(drawingOf([
+    [0, "INSERT"], [8, "0"], [2, "TBLOCK"], [10, "100"], [20, "50"], [66, "1"],
+    [0, "ATTRIB"], [8, "0"], [10, "100"], [20, "52"], [40, "3"], [1, "A-101"], [2, "DRAWING_NO"], [73, "12"], [70, "0"],
+    [0, "ATTRIB"], [8, "0"], [10, "100"], [20, "48"], [40, "3"], [1, "D1"], [2, "MARK"], [70, "4"],
+    [0, "ATTRIB"], [8, "0"], [10, "100"], [20, "44"], [40, "3"], [1, "secret"], [2, "HIDDEN"], [70, "1"],
+    [0, "SEQEND"],
+    [0, "ATTDEF"], [8, "0"], [10, "5"], [20, "5"], [40, "2"], [1, "Untitled"], [3, "Enter title"], [2, "TITLE"], [70, "2"], [73, "20"], [74, "0"],
+    [0, "ATTDEF"], [8, "0"], [10, "9"], [20, "9"], [40, "2"], [1, "x"], [2, "HID"], [3, "p"], [70, "1"],
+    [0, "ATTRIB"], [8, "0"], [10, "70"], [20, "5"], [40, "2"], [1, "lone"], [2, "LONE"], [70, "0"], [73, "0"],
+  ], [
+    [0, "BLOCK"], [8, "0"], [2, "TBLOCK"], [10, "0"], [20, "0"], [70, "0"],
+    [0, "ATTDEF"], [8, "0"], [10, "0"], [20, "0"], [40, "1"], [1, "b"], [3, "bp"], [2, "BLKTAG"], [70, "0"], [73, "4"],
+    [0, "LINE"], [8, "0"], [10, "0"], [20, "0"], [11, "1"], [21, "0"],
+    [0, "ENDBLK"],
+  ]));
+  const withAttribute = d.entities.filter((e) => e.attribute);
+  const attOf = (tag: string): DxfEntity | undefined => d.entities.find((e) => e.attribute?.tag === tag);
+  const drawingNo = attOf("DRAWING_NO");
+  check(drawingNo?.attribute?.kind === "ATTRIB" && drawingNo.attribute.block === "TBLOCK" && drawingNo.attribute.fieldLength === 12 && drawingNo.attribute.flags === 0 && drawingNo.shape.kind === "text" && drawingNo.shape.text === "A-101", `an INSERT's ATTRIB is drawn as its value and keeps its tag, its INSERT's block, field length 12 and flags 0 (${JSON.stringify(drawingNo?.attribute)})`);
+  const mark = attOf("MARK");
+  check(mark?.attribute?.flags === 4 && mark.attribute.fieldLength === 0 && mark.attribute.block === "TBLOCK" && mark.shape.kind === "text" && mark.shape.text === "D1", "an attribute with flag 4 (verify) keeps the flag and is drawn as its value");
+  check(!attOf("HIDDEN") && !d.entities.some((e) => e.shape.kind === "text" && e.shape.text === "secret"), "an invisible attribute is not drawn and keeps nothing");
+  const lone = attOf("LONE");
+  check(lone?.attribute?.kind === "ATTRIB" && lone.attribute.block === "" && lone.shape.kind === "text" && lone.shape.text === "lone", "an ATTRIB that stands alone keeps an empty block");
+  const title = attOf("TITLE");
+  check(title?.attribute?.kind === "ATTDEF" && title.attribute.prompt === "Enter title" && title.attribute.defaultValue === "Untitled" && title.attribute.flags === 2 && title.attribute.fieldLength === 20 && title.attribute.block === "" && title.shape.kind === "text" && title.shape.text === "TITLE", "a model space ATTDEF is drawn as its tag and keeps its prompt, default value, flags and field length");
+  check(!attOf("BLKTAG") && !attOf("HID"), "a block's ATTDEF is a template (not drawn, not kept) and an invisible definition keeps nothing");
+  const line = d.entities.find((e) => e.type === "LINE");
+  check(withAttribute.length === 4 && d.entities.length === 5 && line !== undefined && !("attribute" in line) && d.skipped.ATTRIB === undefined, `four texts keep attributes, the block's LINE keeps none, and no ATTRIB is counted as left out (${withAttribute.length} of ${d.entities.length} entities, skipped ${JSON.stringify(d.skipped)})`);
+
+  // the records: each drawn attribute's text is an object of its own on the drawing's first layer
+  const s = openVwx(blankDrawing("mm"));
+  const layer = s.doc.layers()[0].id;
+  const idOf = new Map<number, string>();
+  d.entities.forEach((e, i) => {
+    if (e.attribute && e.shape.kind === "text") idOf.set(i, s.addObject(layer, { kind: "text", at: e.shape.at, text: e.shape.text, height: e.shape.height }));
+  });
+  const made = keepAttributes(s, d, (i) => (idOf.has(i) ? [idOf.get(i)!] : []));
+  const recordsOf = (tag: string): { format: number; fields: Record<string, string> }[] => {
+    const id = [...idOf].find(([i]) => d.entities[i].attribute?.tag === tag)?.[1];
+    return id ? s.doc.records(id).map((r) => ({ format: r.format, fields: Object.fromEntries(r.fields.map((f) => [f.name, String(f.value)])) })) : [];
+  };
+  const [dr] = recordsOf("DRAWING_NO");
+  const [tr] = recordsOf("TITLE");
+  const [lr] = recordsOf("LONE");
+  check(made === 4 && dr?.fields.Tag === "DRAWING_NO" && dr.fields.Block === "TBLOCK" && lr?.fields.Block === "" && recordsOf("HIDDEN").length === 0, `each drawn attribute's text carries one record: an ATTRIB's Tag and Block (${made} records made)`);
+  check(tr?.fields.Tag === "TITLE" && tr.fields.Prompt === "Enter title" && tr.fields.Default === "Untitled" && dr !== undefined && tr.format !== dr.format, "a definition's text carries its own record format with Tag, Prompt and Default");
 }
 
 // ---- text styles: a STYLE table's width factor, oblique angle, font and fixed height reach its TEXT ----

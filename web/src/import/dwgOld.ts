@@ -292,8 +292,8 @@ export function readOldDwg(bytes: Uint8Array, code: string): OldParts {
   }, blockEntries, bases);
 
   const blocks = new Map<string, Block>();
-  blockNames.forEach((_name, i) => {
-    blocks.set(oldBlockKey(i), { base: bases.get(i) ?? { x: 0, y: 0 }, baseZ: 0, entries: blockEntries.get(i) ?? [] });
+  blockNames.forEach((name, i) => {
+    blocks.set(oldBlockKey(i), { name, base: bases.get(i) ?? { x: 0, y: 0 }, baseZ: 0, entries: blockEntries.get(i) ?? [] });
   });
   return { blockNames, model, paper, blocks, tables, skipped: ctx.skipped, unreadable: ctx.unreadable };
 }
@@ -577,14 +577,14 @@ function decode(ctx: Ctx, at: number, type: number): { entries: Entry[]; mesh?: 
     }
     case T_ATTRIB: {
       // as TEXT with the tag and the flags after the value, and its optional fields one bit higher (libredwg's R11
-      // ATTRIB): the position (2RD, z from the elevation), the height, the value (TV), the tag (TV, read and not kept
-      // as the R13 reader drops it), the flags (RC: 70), then the turn, width, slant, style, generation, alignment,
+      // ATTRIB): the position (2RD, z from the elevation), the height, the value (TV), the tag (TV, group 2),
+      // the flags (RC: 70), then the turn, width, slant, style, generation, alignment,
       // alignment point, extrusion and vertical alignment, each when its bit of the options is set
       const ins = r.pt2();
       const height = r.f64();
       const value = r.tv();
-      r.tv(); // the tag
-      const pairs: Pair[] = [...xyz(ins, c.elev, 10), num(40, height), { code: 1, value }, num(70, r.u8())];
+      const tag = r.tv();
+      const pairs: Pair[] = [...xyz(ins, c.elev, 10), num(40, height), { code: 1, value }, { code: 2, value: tag }, num(70, r.u8())];
       attributeTail(pairs);
       return one("ATTRIB", pairs);
     }
@@ -854,8 +854,8 @@ function readR14(bytes: Uint8Array): OldParts {
 /** The parts of an AC1.40 drawing: its one model space, its blocks by their BLOCK order, and no tables (none are read). */
 function finishR14(model: Entry[], blockNames: string[], blockEntries: Entry[][], bases: Pt[], skipped: Record<string, number>, unreadable: Record<string, number>): OldParts {
   const blocks = new Map<string, Block>();
-  blockNames.forEach((_name, i) => {
-    blocks.set(oldBlockKey(i), { base: bases[i] ?? { x: 0, y: 0 }, baseZ: 0, entries: blockEntries[i] ?? [] });
+  blockNames.forEach((name, i) => {
+    blocks.set(oldBlockKey(i), { name, base: bases[i] ?? { x: 0, y: 0 }, baseZ: 0, entries: blockEntries[i] ?? [] });
   });
   const tables: DxfTables = { layers: new Map(), lineTypes: new Map(), styles: new Map(), ltscale: 1 };
   return { blockNames, model, paper: [], blocks, tables, skipped, unreadable };

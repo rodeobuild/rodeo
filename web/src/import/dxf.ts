@@ -253,6 +253,26 @@ export interface DxfEntity {
   readonly handle?: string;
   /** the extended data (XDATA) the entity carries: each application's name (1001) to its groups (1000 to 1071) as code and value; absent when none */
   readonly xdata?: Readonly<Record<string, readonly XDataPair[]>>;
+  /** an attribute's or an attribute definition's own facts (ATTRIB, ATTDEF), which its text does not carry; absent for other entities */
+  readonly attribute?: DxfAttribute;
+}
+
+/**
+ * The facts of an attribute (ATTRIB) or an attribute definition (ATTDEF) that its drawn text does not show. The DWG
+ * reader hands its attributes on as the same groups, so both readers give the same values. `tag` is group 2, `flags`
+ * group 70 (1 invisible, 2 constant, 4 verify, 8 preset) and `fieldLength` group 73, all as the file gives them.
+ * `block` is the name of the INSERT an ATTRIB belongs to ("" when it stands alone, and for a definition). A definition
+ * also has its `prompt` (group 3) and its `defaultValue` (group 1, the value its text is given by default), both as the
+ * file gives them.
+ */
+export interface DxfAttribute {
+  readonly kind: "ATTRIB" | "ATTDEF";
+  readonly tag: string;
+  readonly block: string;
+  readonly flags: number;
+  readonly fieldLength: number;
+  readonly prompt?: string;
+  readonly defaultValue?: string;
 }
 
 /** One group of extended data (XDATA): its group code (1000 to 1071) and its value as the file writes it. */
@@ -598,6 +618,8 @@ export interface Block {
   /** the base point's z (0 when it has none) */
   readonly baseZ: number;
   readonly entries: readonly Entry[];
+  /** the block's own name, where the map keys it otherwise (the DWG readers key blocks by handle or by order) */
+  readonly name?: string;
 }
 
 interface Vertex {
@@ -2181,8 +2203,11 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     }
     case "TEXT":
     case "MTEXT":
-    case "ATTRIB":
       addText(w, m, e, layer, style);
+      return;
+    case "ATTRIB":
+      // an ATTRIB read on its own (not after an INSERT, which takes its attributes in insert()) belongs to no block
+      addText(w, m, e, layer, style, attributeOf(e, ""));
       return;
     case "ATTDEF":
       // a definition in model or paper space is drawn as its tag (BricsCAD and TrueView do so, per ezdxf's notes), unless
@@ -2193,7 +2218,8 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
         skip(w, e.type);
         return;
       }
-      addText(w, m, { ...e, pairs: [...e.pairs.filter((p) => p.code !== 1), { code: 1, value: rawOf(e, 2) ?? "" }] }, layer, style);
+      // the text is drawn as the tag, but the definition keeps its own default value, prompt, tag, flags and field length
+      addText(w, m, { ...e, pairs: [...e.pairs.filter((p) => p.code !== 1), { code: 1, value: rawOf(e, 2) ?? "" }] }, layer, style, attributeOf(e, ""));
       return;
     case "HATCH":
       hatch(w, m, e, layer, style);
@@ -2303,12 +2329,24 @@ function skip(w: Walk, type: string): void {
   w.skipped[type] = (w.skipped[type] ?? 0) + 1;
 }
 
-function push(w: Walk, type: string, layer: string, shape: DxfShape | null, style: DxfStyle): void {
+function push(w: Walk, type: string, layer: string, shape: DxfShape | null, style: DxfStyle, attribute?: DxfAttribute): void {
   if (!shape) {
     skip(w, type);
     return;
   }
-  w.entities.push({ type, layer, shape, style, ...idsOf(w.current) });
+  w.entities.push({ type, layer, shape, style, ...idsOf(w.current), ...(attribute ? { attribute } : {}) });
+}
+
+/**
+ * The attribute facts of an ATTRIB or ATTDEF entry (see DxfAttribute). `block` is the INSERT it belongs to; a definition
+ * has none, so its `block` is "". The tag is trimmed; the prompt and default are kept as the file gives them.
+ */
+function attributeOf(e: Entry, block: string): DxfAttribute {
+  const tag = (rawOf(e, 2) ?? "").trim();
+  const flags = Math.round(numOf(e, 70));
+  const fieldLength = Math.round(numOf(e, 73));
+  if (e.type === "ATTDEF") return { kind: "ATTDEF", tag, block: "", flags, fieldLength, prompt: rawOf(e, 3) ?? "", defaultValue: rawOf(e, 1) ?? "" };
+  return { kind: "ATTRIB", tag, block, flags, fieldLength };
 }
 
 /**
@@ -2506,7 +2544,8 @@ function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string, attri
     if ((numOf(att, 70) & 1) !== 0) continue;
     const ocs = ocsOf(att);
     const attLayer = layerOf(att, layer, place.prefix);
-    addText(w, ocs ? compose(place.m, ocs) : place.m, att, attLayer, styleOf(att, attLayer, { ...place, byBlock: style }, w));
+    // each attribute keeps the block of the INSERT it is in, as written in the file (its tag is what a block's data is named by)
+    addText(w, ocs ? compose(place.m, ocs) : place.m, att, attLayer, styleOf(att, attLayer, { ...place, byBlock: style }, w), attributeOf(att, block?.name ?? (rawOf(e, 2) ?? "").trim()));
   }
   if (clipFrom >= 0 && e.clip && clipTo) {
     const to = clipTo;
@@ -2949,8 +2988,11 @@ export function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLi
   return out;
 }
 
-/** TEXT and ATTRIB as one text object: its anchor, justification and turn. MTEXT goes to mtextEntity. */
-function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+/**
+ * TEXT and ATTRIB as one text object: its anchor, justification and turn. MTEXT goes to mtextEntity. `attribute` is the
+ * facts of an ATTRIB or ATTDEF the text belongs to (see attributeOf), kept on the entity.
+ */
+function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, attribute?: DxfAttribute): void {
   if (e.type === "MTEXT") {
     mtextEntity(w, m, e, layer, style);
     return;
@@ -2967,7 +3009,7 @@ function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): 
   // the text's style (group 7, "STANDARD" when none): a fixed height in the style replaces the text's own height, as AutoCAD draws it
   const face = styleFace(w, e);
   const size = face && face.height > 0 ? face.height : numOf(e, 40);
-  push(w, e.type, layer, at ? textShape(m, at, text.replace(/\s+$/, ""), size, rotation, hAlign, vAlign, face) : null, style);
+  push(w, e.type, layer, at ? textShape(m, at, text.replace(/\s+$/, ""), size, rotation, hAlign, vAlign, face) : null, style, attribute);
 }
 
 /** The text style a TEXT or MTEXT names (group 7, STANDARD when none), or null when the drawing has no such style. */

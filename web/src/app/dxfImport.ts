@@ -40,7 +40,7 @@ import { pictureOf, type Picture } from "./images.ts";
 import { setLayerProps } from "./raster/layerProps.ts";
 import { needsCanvas, pictureCanvas, pictureFit, pictureOpacity, pictureShow, type PictureFit } from "../import/pictureFit.ts";
 import { pickDgn, pickDwf, pickHpgl, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
-import { keepXdata, placeGroups, placeLights } from "./dxfExtras.ts";
+import { keepAttributes, keepXdata, placeGroups, placeLights } from "./dxfExtras.ts";
 import { placeLayoutSheets } from "./dxfLayouts.ts";
 import { addGradientFilled } from "./buildingWrite.ts";
 import { lineStyles } from "./lineStyles.ts";
@@ -631,6 +631,7 @@ function placeDrawing(
       for (const it of items) if (it.id) byEntity.set(it.entity, [...(byEntity.get(it.entity) ?? []), it.id]);
       const idsOf = (entity: number): readonly string[] => byEntity.get(entity) ?? [];
       keepXdata(s, drawing, idsOf);
+      keepAttributes(s, drawing, idsOf);
       placeGroups(s, drawing, idsOf, ids);
       for (const id of placeLights(s, layerId, drawing, scale, classOf, skipped)) ids.push(id);
       // a faded picture (283) is see-through by 100 less its fade, as an underlay's page is, its pixels kept as they are

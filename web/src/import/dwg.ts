@@ -4057,7 +4057,7 @@ function partsOf(db: Db, header: Header): DwgParts {
   for (const [handle, b] of db.blocks) {
     if (b.xref) xrefs.push({ name: b.name, path: b.path, overlay: b.overlay, base: b.base });
     if (b.xref || /^\*(MODEL|PAPER)_SPACE/i.test(b.name)) continue;
-    blocks.set(key(handle), { base: b.base, baseZ: b.baseZ, entries: emit(blockOrder(kids.get(handle) ?? [], b, db.links)) });
+    blocks.set(key(handle), { name: b.name, base: b.base, baseZ: b.baseZ, entries: emit(blockOrder(kids.get(handle) ?? [], b, db.links)) });
   }
 
   // a layer's transparency is its AcCmTransparency XDATA, as the DXF reader takes it (opacityOfXdata)

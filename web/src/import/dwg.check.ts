@@ -663,6 +663,8 @@ for (const [label, release, bytes] of [
   check(d.release === release, `${label}: release ${release} read back`);
   check(drawn.length === 1 && tag?.layer === "Notes" && tag.shape.kind === "text" && tag.shape.text === "TAG1" && nearPt(tag.shape.at, { x: 30, y: 40 }) && near(tag.shape.height, 2), `${label}: a model space ATTDEF is drawn once, as its tag TAG1 at 30,40 on Notes (${drawn.length} ATTDEF drawn)`);
   check(JSON.stringify(d.unreadable) === "{}", `${label}: the ATTDEF file has nothing unreadable (${JSON.stringify(d.unreadable)})`);
+  const fact = tag?.attribute;
+  check(fact?.kind === "ATTDEF" && fact.tag === "TAG1" && fact.prompt === "Enter tag" && fact.defaultValue === "dflt" && fact.flags === 0 && fact.fieldLength === 0 && fact.block === "", `${label}: the drawn ATTDEF keeps its tag, prompt, default, flags and field length (${JSON.stringify(fact)})`);
   const defs = dwgAttdefs(bytes).map((r) => attdefKey(r.block, r.pairs)).sort();
   const want = [
     attdefKey("", [{ code: 1, value: "dflt" }, { code: 2, value: "TAG1" }, { code: 3, value: "Enter tag" }, { code: 70, value: "0" }]),
@@ -2412,6 +2414,48 @@ const mlineStyled = (v: number, handle: number, p: Place, style: number, offsets
       if (!sameDrawn) bad.push(`${label} drawn: dwg ${dwgDrawn.join(" | ")} dxf ${twinDrawn.join(" | ")}`);
     }
     check(files > 0 && bad.length === 0, `DWG_SAMPLES: the ATTDEFs of ${files} R13-to-2018 DWG files with a DXF twin (${defsTotal} definitions, ${drawnTotal} drawn attribute texts) give the twin's block, tag, prompt, default and flags, and the same drawn texts${bad.length ? ` (${bad.slice(0, 3).join("; ")})` : ""}`);
+  }
+}
+
+// ---- DWG_SAMPLES: each drawn attribute's facts against its DXF twin's ----
+// The DXF reader keeps an attribute's tag, flags and field length, and a definition's prompt and default, on the entity
+// (DxfAttribute), from the groups the DWG reader hands on. Each R13-to-2018 DWG with a DXF twin must give the twin's drawn
+// attributes with the same facts, the block of the INSERT each belongs to included (the DWG reader keys its blocks by
+// handle, *DWG..., and gives each its own name for this).
+{
+  const root = process.env.DWG_SAMPLES;
+  if (root) {
+    const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      return statSync(p).isDirectory() ? walk(p) : /\.dwg$/i.test(n) ? [p] : [];
+    });
+    const factKey = (a: { kind: string; tag: string; block: string; fieldLength: number; flags: number; prompt?: string; defaultValue?: string }): string =>
+      JSON.stringify([a.kind, a.tag, a.block, a.fieldLength, a.flags, a.prompt ?? "", a.defaultValue ?? ""]);
+    let files = 0;
+    let attributes = 0;
+    const bad: string[] = [];
+    for (const path of walk(root).sort()) {
+      const release = basename(dirname(path));
+      if (!/^AC10(1[2-9]|[23]\d)$/.test(release)) continue;
+      const twin = join(dirname(root), "dxf", release, basename(path).replace(/\.dwg$/i, ".dxf"));
+      if (!existsSync(twin)) continue;
+      const label = `${release}/${basename(path)}`;
+      let dwgAtts: string[];
+      try {
+        dwgAtts = parseDwg(new Uint8Array(readFileSync(path))).entities.flatMap((e) => (e.attribute ? [factKey(e.attribute)] : [])).sort();
+      } catch (e) {
+        bad.push(`${label} does not read (${(e as Error).message})`);
+        continue;
+      }
+      const twinAtts = parseDxf(readFileSync(twin, "utf8")).entities.flatMap((e) => (e.attribute ? [factKey(e.attribute)] : [])).sort();
+      if (dwgAtts.length === 0 && twinAtts.length === 0) continue;
+      files++;
+      attributes += dwgAtts.length;
+      const same = JSON.stringify(dwgAtts) === JSON.stringify(twinAtts);
+      console.log(`info  ${label}: ${dwgAtts.length} drawn attributes with facts (twin ${twinAtts.length})${same ? "" : "  DIFFERENT"}`);
+      if (!same) bad.push(`${label}: dwg ${dwgAtts.join(" ")} dxf ${twinAtts.join(" ")}`);
+    }
+    check(files > 0 && bad.length === 0, `DWG_SAMPLES: the drawn attributes of ${files} R13-to-2018 DWG files with a DXF twin (${attributes} attributes) keep the twin's tag, block, field length, flags, and a definition's prompt and default${bad.length ? ` (${bad.slice(0, 3).join("; ")})` : ""}`);
   }
 }
 

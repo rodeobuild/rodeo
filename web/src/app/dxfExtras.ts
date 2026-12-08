@@ -1,6 +1,7 @@
 // What a DXF or DWG drawing holds beside its shapes, placed once the shapes are in (dxfImport.ts):
-// its GROUP objects as Rodeo groups, its LIGHTs as light objects, and each entity's extended data
-// (XDATA) as a data record of its application. The reading is in import/dxf.ts.
+// its GROUP objects as Rodeo groups, its LIGHTs as light objects, each entity's extended data
+// (XDATA) as a data record of its application, and each attribute's tag, block, prompt and default
+// as a data record. The reading is in import/dxf.ts.
 
 import { type EditSession, MAX_FIELD_NAME, type RecordFieldSpec, type RecordValue } from "../core/index.ts";
 import type { DxfDrawing, DxfLight, XDataPair } from "../import/dxf.ts";
@@ -119,6 +120,40 @@ export function keepXdata(s: EditSession, drawing: DxfDrawing, idsOf: (entity: n
       continue;
     }
     for (const r of named) records.push({ id: r.id, format, fields: r.values });
+  }
+  if (records.length > 0) s.attachRecords(records);
+  return records.length;
+}
+
+/**
+ * Keeps each attribute's facts as a data record on the text drawn from it: an ATTRIB's tag and the block of the INSERT it
+ * belongs to ("Attribute", fields Tag and Block, Block empty for one that stands alone), and an attribute definition's tag,
+ * prompt and default value ("Attribute definition", fields Tag, Prompt and Default). `idsOf` gives the objects made from an
+ * entity's index. An invisible attribute is not drawn and so has no record. Returns how many records were attached.
+ */
+export function keepAttributes(s: EditSession, drawing: DxfDrawing, idsOf: (entity: number) => readonly string[]): number {
+  const byFormat = new Map<string, { id: string; fields: Record<string, RecordValue> }[]>();
+  drawing.entities.forEach((e, i) => {
+    const a = e.attribute;
+    if (!a) return;
+    const ids = idsOf(i);
+    if (ids.length === 0) return;
+    const name = a.kind === "ATTRIB" ? "Attribute" : "Attribute definition";
+    const fields: Record<string, RecordValue> =
+      a.kind === "ATTRIB" ? { Tag: a.tag, Block: a.block } : { Tag: a.tag, Prompt: a.prompt ?? "", Default: a.defaultValue ?? "" };
+    const list = byFormat.get(name) ?? byFormat.set(name, []).get(name)!;
+    for (const id of ids) list.push({ id, fields });
+  });
+  const records: { id: string; format: number; fields: Record<string, RecordValue> }[] = [];
+  for (const [name, list] of byFormat) {
+    const specs: RecordFieldSpec[] = Object.keys(list[0].fields).map((field) => ({ name: field, kind: "text", value: "" }));
+    let format: number;
+    try {
+      format = formatNamed(s, name, specs);
+    } catch {
+      continue;
+    }
+    for (const r of list) records.push({ id: r.id, format, fields: r.fields });
   }
   if (records.length > 0) s.attachRecords(records);
   return records.length;
