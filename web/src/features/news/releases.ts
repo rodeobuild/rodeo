@@ -211,6 +211,7 @@ export const RELEASES: readonly Release[] = [
 - Rhino export gives each object a render material, with see-through glass and textures inside the file, and writes views saved in 3D as named views, where Rhino's Rendered view showed plain colours and the views were left out.
 - DXF export (AutoCAD 2007 and newer) writes lights as AutoCAD lights, point, spot and distant, with their colour, brightness and cone, where every light was left out without a word; older versions say how many they left out.
 - PDF text in Type 3 fonts (bitmap fonts, and letters drawn as shapes) comes in drawn as the page shows it, where it was missing or came in as plain text.
+- EMF pictures that hold another metafile, or are stored in several pieces, come in whole, and EMF+ pictures drawn turned come in at their angle, where they were left out.
 - FreeCAD files come in as FreeCAD shows them: only the objects it shows, named by their labels, in their colours (FreeCAD 1.0's appearances too) and groups, with assemblies posed by their links, where every hidden feature was drawn on top and the parts came in plain.
 - Chief Architect plans (.plan) say which version saved them (X7, X14 or X17) and to export DWG or DXF from Chief Architect, where they were refused as an unknown file.
 - Turned and slanted pictures in PDF and EMF files come in at their angle, where they were left out: rotated scans, logos and stamps on plans now show.

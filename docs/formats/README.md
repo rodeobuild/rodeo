@@ -129,7 +129,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [PDF (.pdf)](pdf.md) | 131 | 7 | 109 | 3 | 12 | 5% | 89% | 2026-12-08 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 44 | 13 | 2 | 13% | 78% | 2026-12-07 | Apply the adjustment settings that are read (`brit`, `blnc`) on import instead of skipping them; read `levl`,… |
-| [Windows metafile (.emf, .wmf)](emf.md) | 58 | 0 | 51 | 3 | 4 | 0% | 88% | 2026-12-08 | The embedded EMF in lo-TestEmfPlusDrawImagePointsWithMetafile: find why its record walk stops at byte 65,820… |
+| [Windows metafile (.emf, .wmf)](emf.md) | 58 | 0 | 51 | 3 | 4 | 0% | 88% | 2026-12-08 | The middle and innermost metafiles of lo-TestEmfPlusDrawImagePointsWithMetafile: the middle one's comment at… |
 | [SVG (.svg)](svg.md) | 48 | 2 | 38 | 0 | 8 | 4% | 83% | 2026-12-07 | The CSS `clip` property on an image or nested svg (`masking_clip/simple-case`): not applied, as resvg and rsv… |
 | [U3D and PRC (3D in PDF)](u3d.md) | 48 | 5 | 24 | 1 | 18 | 10% | 60% | 2026-12-07 | A PRC file with tessellation (a CAD export: SolidWorks, Creo, Inventor, or NIST's PMI 3D PDFs). Then `prc.ts`… |
 | [Encapsulated PostScript (.eps)](eps.md) | 43 | 16 | 15 | 5 | 7 | 37% | 72% | 2026-12-07 | Confirm the DSC order (`%%Trailer` after the last page, `showpage` before it) against the DSC text, or with a… |

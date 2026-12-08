@@ -11,7 +11,9 @@
 
 import type { Pt } from "../core/types.ts";
 import { ASCENT, DESCENT, type Brush, type Pen, Player, RGN_DIFF, RGN_OR, RGN_XOR } from "./emf.ts";
+import type { Rgb } from "./emfBitmap.ts";
 import { type EncodedImage, encodedImage, rawRgb } from "./emfImage.ts";
+import { decodePicture } from "./pictureRaster.ts";
 import { type Region, combine, pathRegion } from "./emfClip.ts";
 import type { PdfColor, PdfSubpath } from "./pdf.ts";
 
@@ -57,6 +59,25 @@ const REC = {
   ROTATEWORLDTRANSFORM: 0x402f,
   SETPAGETRANSFORM: 0x4030,
 } as const;
+
+/** The records an embedded dual metafile's EMF+ records play when only its images are drawn: objects, state and image draws. */
+const IMAGES_ONLY = new Set<number>([
+  REC.OBJECT,
+  REC.SAVE,
+  REC.RESTORE,
+  REC.BEGINCONTAINER,
+  REC.BEGINCONTAINERNOPARAMS,
+  REC.ENDCONTAINER,
+  REC.SETWORLDTRANSFORM,
+  REC.RESETWORLDTRANSFORM,
+  REC.MULTIPLYWORLDTRANSFORM,
+  REC.TRANSLATEWORLDTRANSFORM,
+  REC.SCALEWORLDTRANSFORM,
+  REC.ROTATEWORLDTRANSFORM,
+  REC.SETPAGETRANSFORM,
+  REC.DRAWIMAGE,
+  REC.DRAWIMAGEPOINTS,
+]);
 
 // object types
 const OBJ_BRUSH = 1;
@@ -204,6 +225,11 @@ function unitMm(unit: number): number | null {
   }
 }
 
+/** A little-endian 32-bit word at `at` of `bytes`. */
+function u32le(bytes: Uint8Array, at: number): number {
+  return (bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24)) >>> 0;
+}
+
 /** Plays the EMF+ records of a file that is EMF+ only, into a player, one comment record at a time. */
 export class PlusPlayer {
   private world: Xform = IDENTITY;
@@ -212,8 +238,13 @@ export class PlusPlayer {
   private readonly objects = new Map<number, GdiObject>();
   private readonly saved = new Map<number, Saved>();
   private readonly containers = new Map<number, Saved>();
+  /**
+   * Set for an embedded dual metafile: its GDI records are drawn by the GDI player, and its EMF+ records play only the
+   * state and the image draws, since a picture drawn in EMF+ alone has no GDI record to stand for it.
+   */
+  imagesOnly = false;
   /** a multipart object being gathered: its first record's flags and the chunks so far (a big image comes in several) */
-  private pending: { flags: number; parts: Uint8Array[]; size: number } | null = null;
+  private pending: { flags: number; total: number; parts: Uint8Array[]; size: number } | null = null;
 
   constructor(
     private readonly p: Player,
@@ -439,6 +470,7 @@ export class PlusPlayer {
     const f32 = (o: number): number => v.getFloat32(o, true);
     const u32 = (o: number): number => v.getUint32(o, true);
     const compressed = (flags & 0x4000) !== 0;
+    if (this.imagesOnly && !IMAGES_ONLY.has(type)) return;
     switch (type) {
       case REC.OBJECT:
         this.objectRecord(bytes, flags, d, dataSize);
@@ -661,7 +693,8 @@ export class PlusPlayer {
         }
         // a box has its top right point level with the top left, and its bottom left point under the top left
         if (Math.abs(pts[0].y - pts[1].y) > 1e-6 || Math.abs(pts[0].x - pts[2].x) > 1e-6) {
-          this.p.skip("rotated pictures");
+          // a turned or slanted parallelogram: the picture's pixels are redrawn at its angle, as a turned PLGBLT's are
+          this.drawTurnedImage(image.image, src, [this.dev(pts[0].x, pts[0].y), this.dev(pts[1].x, pts[1].y), this.dev(pts[2].x, pts[2].y)]);
           return;
         }
         this.drawImage(image.image, src, this.dev(pts[0].x, pts[0].y), this.dev(pts[1].x, pts[2].y));
@@ -710,6 +743,56 @@ export class PlusPlayer {
         // rendering modes and the rest of the state records are not applied here
         return;
     }
+  }
+
+  /**
+   * An image drawn into a turned or slanted parallelogram, its corners (device pixels) top left, top right and bottom left.
+   * Its pixels are a PNG or JPEG decoded, or a raw bitmap read as drawImage reads it; the source rectangle must hold the
+   * whole image, as for a box. A metafile is not drawn here.
+   */
+  private drawTurnedImage(image: ImageSpec, src: { x: number; y: number; w: number; h: number }, corners: Pt[]): void {
+    if (image.kind === "metafile") {
+      this.p.skip("embedded metafiles");
+      return;
+    }
+    if (!(src.w > 0 && src.h > 0)) {
+      this.p.skip("EMF+ images");
+      return;
+    }
+    if (src.x > 0 || src.y > 0 || src.x + src.w < image.width || src.y + src.h < image.height) {
+      this.p.skip("pictures cut by a source rectangle");
+      return;
+    }
+    let px: Rgb;
+    let alpha: Uint8Array | undefined;
+    if (image.kind === "encoded") {
+      const decoded = decodePicture(image.bytes);
+      if (typeof decoded === "string") {
+        this.p.skip("EMF+ images");
+        return;
+      }
+      const n = decoded.width * decoded.height;
+      const rgb = new Uint8Array(n * 3);
+      const a = new Uint8Array(n);
+      let opaque = true;
+      for (let i = 0; i < n; i++) {
+        rgb[3 * i] = decoded.rgba[4 * i];
+        rgb[3 * i + 1] = decoded.rgba[4 * i + 1];
+        rgb[3 * i + 2] = decoded.rgba[4 * i + 2];
+        a[i] = decoded.rgba[4 * i + 3];
+        if (a[i] !== 255) opaque = false;
+      }
+      px = { width: decoded.width, height: decoded.height, rgb };
+      alpha = opaque ? undefined : a;
+    } else {
+      const raw = rawRgb(image.bytes, image.width, image.height, image.stride, image.format);
+      if (typeof raw === "string") {
+        this.p.skip(raw);
+        return;
+      }
+      px = raw;
+    }
+    this.p.placeTurned(corners[0], corners[1], corners[2], px, alpha);
   }
 
   /**
@@ -823,46 +906,52 @@ export class PlusPlayer {
   }
 
   /**
-   * An object record, or one chunk of a multipart object: the first chunk's data begins with the object's total size and
-   * the chunks that follow carry the rest, until one without the continuation flag (0x8000). The whole object is then read.
+   * An object record, or one chunk of a multipart object. A record with the continuation flag (0x8000) begins with the
+   * object's TotalObjectSize ([MS-EMFPLUS] 2.3.5.1: the field is there whenever the flag is set), which is not object
+   * data. The spec says the flag is never set in an object's last record, but lo-TestEmfPlusDrawImagePointsWithMetafile's
+   * 250,388-byte image comes in four chunks, all four flagged and each starting with 250388; as the spec also says, the
+   * object ends once TotalObjectSize bytes are read. The chunks are gathered until they hold the total, or until a record
+   * without the flag, and the whole object is then read.
    */
   private objectRecord(bytes: Uint8Array, flags: number, d: number, dataSize: number): void {
     const MAX_OBJECT = 64 * 1024 * 1024;
-    if (flags & 0x8000) {
-      if (!this.pending) {
-        this.pending = { flags, parts: [], size: 0 };
-        if (dataSize < 4) {
-          this.pending = null;
-          return;
-        }
-        const chunk = bytes.subarray(d + 4, d + dataSize);
-        this.pending.parts.push(chunk);
-        this.pending.size += chunk.length;
-      } else {
-        const chunk = bytes.subarray(d, d + dataSize);
-        this.pending.parts.push(chunk);
-        this.pending.size += chunk.length;
+    if (!this.pending) {
+      if (!(flags & 0x8000)) {
+        this.object(bytes, flags, d, dataSize);
+        return;
       }
-      if (this.pending.size > MAX_OBJECT) {
-        this.p.skip("EMF+ multipart objects");
-        this.pending = null;
-      }
-      return;
+      if (dataSize < 4) return;
+      this.pending = { flags, total: u32le(bytes, d), parts: [], size: 0 };
+      this.addChunk(bytes.subarray(d + 4, d + dataSize));
+    } else {
+      this.addChunk(bytes.subarray(flags & 0x8000 && dataSize >= 4 ? d + 4 : d, d + dataSize));
     }
-    if (this.pending) {
-      const last = bytes.subarray(d, d + dataSize);
-      const whole = new Uint8Array(this.pending.size + last.length);
-      let at = 0;
-      for (const part of [...this.pending.parts, last]) {
-        whole.set(part, at);
-        at += part.length;
-      }
-      const first = this.pending.flags;
+    const pending = this.pending;
+    if (!pending) return;
+    if (pending.size > MAX_OBJECT) {
+      this.p.skip("EMF+ multipart objects");
       this.pending = null;
-      this.object(whole, first, 0, whole.length);
       return;
     }
-    this.object(bytes, flags, d, dataSize);
+    // the object is whole once its chunks hold TotalObjectSize bytes; the last chunk can still carry the continuation
+    // bit (lo-TestEmfPlusDrawImagePointsWithMetafile's chunks all do), so the size, not the bit, ends it. A record without
+    // the bit ends it too, however short.
+    if (pending.size < pending.total && (flags & 0x8000) !== 0) return;
+    const whole = new Uint8Array(pending.size);
+    let at = 0;
+    for (const part of pending.parts) {
+      whole.set(part, at);
+      at += part.length;
+    }
+    this.pending = null;
+    this.object(whole, pending.flags, 0, whole.length);
+  }
+
+  /** Adds one chunk's object data to the object being gathered. */
+  private addChunk(chunk: Uint8Array): void {
+    if (!this.pending) return;
+    this.pending.parts.push(chunk);
+    this.pending.size += chunk.length;
   }
 
   /** An object record: a brush, a pen, a path or a font is kept under its id (the low byte of the flags). */

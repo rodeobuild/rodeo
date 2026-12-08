@@ -13,6 +13,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "n
 import { join } from "node:path";
 import { readEmf } from "./emf.ts";
 import { decodePng } from "./glbPng.ts";
+import { encodePng } from "./ifcTextures.ts";
 import type { PdfPath } from "./pdf.ts";
 
 let failures = 0;
@@ -863,6 +864,74 @@ const PNG_2X2 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP4z8D
   const w = Math.max(...(fillOne?.subpaths.flatMap((sp) => sp.points.map((q) => q.x)) ?? [0]));
   check(page.paths.length >= 1 && !!fillOne && w > 0 && w < 100 * mm * 72 / 25.4, `an embedded EMF is placed into the image's box (got fill reaching ${w.toFixed(2)} pt)`);
   check(!page.skipped["embedded metafiles"], "a placed embedded EMF is not counted as skipped");
+}
+
+{
+  // a 40 by 40 PNG of four quadrants (red, green over blue, white), drawn by DrawImagePoints into the parallelogram of the
+  // PLGBLT check above: its corners a (upper left), b (upper right) and c (lower left), in pixels, which are the same
+  // logical points at this device's 0.72 point a pixel. Its box is 72 to 259.2 across and 504 to 648 up.
+  const quadPx = new Uint8Array(40 * 40 * 3);
+  for (let y = 0; y < 40; y++)
+    for (let x = 0; x < 40; x++) {
+      const c = y < 20 ? (x < 20 ? [255, 0, 0] : [0, 255, 0]) : x < 20 ? [0, 0, 255] : [255, 255, 255];
+      quadPx.set(c, (y * 40 + x) * 3);
+    }
+  const quadPng = encodePng(40, 40, 3, quadPx);
+  const quadObject = pobject(5, 0, [...le32(0xdbc00001), ...le32(1), ...le32(0), ...le32(0), ...le32(0), ...le32(0), ...le32(1), ...Array.from(quadPng)]);
+  const turnedDraw = prec(0x401b, 0, [...le32(0xffffffff), ...le32(2), ...f32(0), ...f32(0), ...f32(40), ...f32(40), ...le32(3), ...f32(100), ...f32(100), ...f32(300), ...f32(100), ...f32(160), ...f32(300)]);
+  const turned = readEmf(emf([plusComment([...plusHeader(0), ...quadObject, ...turnedDraw])]));
+  const tp = turned.pictures[0];
+  check(turned.pictures.length === 1 && !turned.skipped["rotated pictures"] && !!tp && tp.mime === "image/png", `an EMF+ DrawImagePoints of a PNG into a turned parallelogram is drawn, not counted (${turned.pictures.length} pictures, skipped ${JSON.stringify(turned.skipped)})`);
+  check(!!tp && near(tp.x0, 72) && near(tp.x1, 259.2) && near(tp.y0, 504) && near(tp.y1, 648), `it fills the axis box of the parallelogram (got ${tp ? [tp.x0, tp.y0, tp.x1, tp.y1].map((v) => v.toFixed(2)).join(" ") : "none"})`);
+  const tImg = tp ? decodePng(tp.bytes) : null;
+  // a logical point maps to the redrawn picture's grid as in the PLGBLT check
+  const tSample = (lx: number, ly: number): number[] => {
+    if (!tp || !tImg) return [];
+    const fx = (lx * 0.72 - tp.x0) / (tp.x1 - tp.x0);
+    const fy = (tp.y1 - (720 - ly * 0.72)) / (tp.y1 - tp.y0);
+    const x = Math.min(tImg.width - 1, Math.max(0, Math.floor(fx * tImg.width)));
+    const y = Math.min(tImg.height - 1, Math.max(0, Math.floor(fy * tImg.height)));
+    return Array.from(tImg.rgba.subarray(4 * (y * tImg.width + x), 4 * (y * tImg.width + x) + 4));
+  };
+  const tInside = (s: number, t: number): number[] => tSample(100 + s * 200 + t * 60, 100 + t * 200);
+  const near8b = (q: number[], rgb: number[]): boolean => q.length === 4 && q[3] === 255 && q.slice(0, 3).every((v, i) => Math.abs(v - rgb[i]) <= 8);
+  check(near8b(tInside(0.25, 0.25), [255, 0, 0]) && near8b(tInside(0.75, 0.25), [0, 255, 0]) && near8b(tInside(0.25, 0.75), [0, 0, 255]) && near8b(tInside(0.75, 0.75), [255, 255, 255]), `the quadrants land where the three points put them: red top left, green top right, blue bottom left, white bottom right (${tInside(0.25, 0.25).join(",")} ${tInside(0.75, 0.25).join(",")} ${tInside(0.25, 0.75).join(",")} ${tInside(0.75, 0.75).join(",")})`);
+  check(tSample(100, 300)[3] === 0 && tSample(360, 100)[3] === 0, `the box corners outside the parallelogram are see-through (alpha ${tSample(100, 300)[3]}, ${tSample(360, 100)[3]})`);
+}
+
+{
+  // an image object's data in three chunks (EMF+ Object records with the continuation bit, 0x8000): each chunk begins with
+  // the object's TotalObjectSize, and the last chunk carries the bit too, as lo-TestEmfPlusDrawImagePointsWithMetafile's do.
+  // Read whole, the object is the 2 by 2 PNG; its size is the sum of the chunks' payloads.
+  const png = Uint8Array.from(Buffer.from(PNG_2X2, "base64"));
+  const body = [...le32(0xdbc00001), ...le32(1), ...le32(0), ...le32(0), ...le32(0), ...le32(0), ...le32(1), ...Array.from(png)];
+  const total = body.length;
+  const cut1 = 32;
+  const cut2 = 48;
+  const chunk = (from: number, to: number): number[] => prec(0x4008, 0x8500, [...le32(total), ...body.slice(from, to)]);
+  const chunked = [...chunk(0, cut1), ...chunk(cut1, cut2), ...chunk(cut2, body.length)];
+  const draw = prec(0x401b, 0, [...le32(0xffffffff), ...le32(2), ...f32(0), ...f32(0), ...f32(2), ...f32(2), ...le32(3), ...f32(0), ...f32(0), ...f32(100), ...f32(0), ...f32(0), ...f32(50)]);
+  const page = readEmf(emf([plusComment([...plusHeader(0), ...chunked, ...draw])]));
+  const pic = page.pictures[0];
+  check(page.pictures.length === 1 && pic?.mime === "image/png" && near(pic.x1 - pic.x0, 100 * mm * 72 / 25.4, 0.05), `three continued chunks, each with TotalObjectSize, are read as one PNG (got ${page.pictures.length} pictures, skipped ${JSON.stringify(page.skipped)})`);
+  // the form [MS-EMFPLUS] also allows: the last chunk without the bit, and so without TotalObjectSize
+  const last = prec(0x4008, 0x0500, body.slice(cut2));
+  const plain = readEmf(emf([plusComment([...plusHeader(0), ...chunk(0, cut1), ...chunk(cut1, cut2), ...last, ...draw])]));
+  check(plain.pictures.length === 1 && plain.pictures[0].mime === "image/png", `a last chunk without the continuation bit carries no TotalObjectSize and ends the object (got ${plain.pictures.length} pictures, skipped ${JSON.stringify(plain.skipped)})`);
+}
+
+{
+  // an EMF+ image holding a dual metafile: the metafile's GDI rectangle is drawn, and its own EMF+ DrawImagePoints draws the
+  // PNG it holds (not drawn twice: the outer file is EMF+ only, so only the embedded one's GDI and image records play)
+  const png = Uint8Array.from(Buffer.from(PNG_2X2, "base64"));
+  const innerObject = pobject(5, 0, [...le32(0xdbc00001), ...le32(1), ...le32(0), ...le32(0), ...le32(0), ...le32(0), ...le32(1), ...Array.from(png)]);
+  const innerDraw = prec(0x401b, 0, [...le32(0xffffffff), ...le32(2), ...f32(0), ...f32(0), ...f32(2), ...f32(2), ...le32(3), ...f32(0), ...f32(0), ...f32(100), ...f32(0), ...f32(0), ...f32(50)]);
+  const innerRect = rec(43, [...le32(0), ...le32(0), ...le32(1000), ...le32(1000)]);
+  const inner = emf([innerRect, plusComment([...plusHeader(1), ...innerObject, ...innerDraw])]);
+  const outerObject = pobject(5, 0, [...le32(0xdbc00001), ...le32(2), ...le32(4), ...le32(inner.length), ...Array.from(inner)]);
+  const outerDraw = prec(0x401b, 0, [...le32(0xffffffff), ...le32(2), ...f32(0), ...f32(0), ...f32(1000), ...f32(1000), ...le32(3), ...f32(0), ...f32(0), ...f32(100), ...f32(0), ...f32(0), ...f32(100)]);
+  const outer = readEmf(emf([plusComment([...plusHeader(0), ...outerObject, ...outerDraw])]));
+  check(outer.paths.length >= 1 && outer.pictures.length === 1 && !outer.skipped["embedded metafiles"], `an embedded dual metafile draws its GDI rectangle and its EMF+ image (${outer.paths.length} paths, ${outer.pictures.length} pictures, skipped ${JSON.stringify(outer.skipped)})`);
 }
 
 if (failures > 0) {

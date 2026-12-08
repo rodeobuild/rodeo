@@ -1452,18 +1452,29 @@ function overlaps(a: { x0: number; y0: number; x1: number; y1: number }, b: { x0
  * paths, texts and pictures, and what was left out by kind. Throws on a file that isn't an EMF.
  */
 export function readEmf(bytes: Uint8Array): EmfPage {
-  const page = readRecords(bytes, plusOnlyFile(bytes));
+  return readFile(bytes, 0);
+}
+
+/** How deep embedded metafiles may nest (an EMF+ image holding a metafile that holds another one). */
+const MAX_EMBED_DEPTH = 4;
+
+/**
+ * Reads a metafile at `depth` (0 for the file itself, more for a metafile embedded in an EMF+ image). A dual file at depth 0
+ * draws its GDI records; an embedded dual file draws its GDI records and its EMF+ image draws.
+ */
+function readFile(bytes: Uint8Array, depth: number): EmfPage {
+  const page = readRecords(bytes, plusOnlyFile(bytes), depth);
   // a dual file whose GDI records draw nothing (LibreOffice's DrawString tests carry no fallback text) is drawn from its
   // EMF+ records instead, and the reading says so; a file with GDI drawing is not read twice
   if (page.skipped["EMF+ drawing"] && !plusOnlyFile(bytes)) {
-    const plus = readRecords(bytes, true);
+    const plus = readRecords(bytes, true, depth);
     return { ...plus, notes: [...plus.notes, "The GDI records draw nothing; the EMF+ records are drawn instead."] };
   }
   return page;
 }
 
 /** Reads a metafile's records: with `plusOnly`, its GDI records are skipped and its EMF+ records are drawn. */
-function readRecords(bytes: Uint8Array, plusOnly: boolean): EmfPage {
+function readRecords(bytes: Uint8Array, plusOnly: boolean, depth = 0): EmfPage {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 88 || v.getUint32(0, true) !== HEADER || v.getUint32(40, true) !== EMF_SIGNATURE) throw new Error("it isn't an enhanced metafile (EMF)");
   const i32 = (o: number): number => v.getInt32(o, true);
@@ -1520,13 +1531,19 @@ function readRecords(bytes: Uint8Array, plusOnly: boolean): EmfPage {
   // an EMF+ only file is drawn from its EMF+ records alone; a dual file is drawn from its GDI records
   // an embedded EMF (an EMF+ image's metafile) is read as a file of its own and placed into the image's parallelogram
   const embed = (bytes: Uint8Array, tl: Pt, tr: Pt, bl: Pt): void => {
+    if (depth >= MAX_EMBED_DEPTH) {
+      p.skip("embedded metafiles");
+      return;
+    }
     try {
-      p.placeMetafile(readEmf(bytes), tl, tr, bl);
+      p.placeMetafile(readFile(bytes, depth + 1), tl, tr, bl);
     } catch {
       p.skip("embedded metafiles");
     }
   };
-  const plus = plusOnly ? new PlusPlayer(p, (mmPerPx.x + mmPerPx.y) / 2, embed) : null;
+  // a file's EMF+ records play when it is EMF+ only; an embedded dual file's EMF+ records play for its image draws
+  const plus = plusOnly || depth > 0 ? new PlusPlayer(p, (mmPerPx.x + mmPerPx.y) / 2, embed) : null;
+  if (plus) plus.imagesOnly = !plusOnly;
   let at = 0;
   while (at + 8 <= bytes.length) {
     const type = u32(at);
