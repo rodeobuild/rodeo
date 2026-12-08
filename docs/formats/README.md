@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4532 parts: 683 ✅, 2790 🟡, 409 🟠, 650 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4533 parts: 683 ✅, 2791 🟡, 409 🟠, 650 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -83,7 +83,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [AutoCAD DXF (.dxf)](dxf.md) | 123 | 4 | 104 | 1 | 14 | 3% | 88% | 2026-12-08 | IMAGE's brightness (281) and contrast (282) (Open questions): a written formula would let them be applied in… |
-| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 91 | 0 | 87 | 0 | 4 | 0% | 96% | 2026-12-08 | IFC 2x2 in IFC-JSON and IFC-XML: `ifcText.ts`'s schema table refuses IFC2X2 by name (`ifcText.check.ts`). Rea… |
+| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 92 | 0 | 88 | 0 | 4 | 0% | 96% | 2026-12-08 | IFC 2x2 in IFC-JSON and IFC-XML: `ifcText.ts`'s schema table refuses IFC2X2 by name (`ifcText.check.ts`). Rea… |
 | [STEP (.stp, .step)](step.md) | 87 | 1 | 75 | 2 | 9 | 1% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
 | [ACIS (.sat, .sab)](sat.md) | 57 | 0 | 39 | 5 | 13 | 0% | 68% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 55 | 12 | 32 | 0 | 11 | 22% | 80% | 2026-12-07 | A public SYLK file with bold cells (Excel or LibreOffice) to confirm the `S` `D` reading and the alignment le… |

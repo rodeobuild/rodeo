@@ -41,6 +41,14 @@ export interface IfcExtras {
   type: string;
   globalId: string;
   name: string;
+  /** its PredefinedType without the dots (DOOR, GATE, FLOOR, RIGIDSEGMENT, USERDEFINED, ...), when it has one */
+  predefinedType?: string;
+  /** its ObjectType: the type's name, which a PredefinedType of USERDEFINED is given with, when it has one */
+  objectType?: string;
+  /** its Description, when it has one */
+  description?: string;
+  /** its Tag (the number or label the element is given), when it has one */
+  tag?: string;
   /** its property sets, by name, in Rodeo's property kinds (lengths mm, areas mm², volumes mm³, angles degrees) */
   psets: PropertySets;
   /** the names of the groups and zones it is assigned to (an IfcZone of spaces, an IfcGroup or IfcSystem) */
@@ -139,6 +147,23 @@ function refs(v: unknown): number[] {
 function text(v: unknown): string {
   const s = (v as { value?: unknown } | null)?.value;
   return typeof s === "string" ? s.trim() : "";
+}
+
+/**
+ * An element's own identity attributes besides its GlobalId and Name: its PredefinedType, ObjectType, Description and
+ * Tag, each only where the element sets it. The IFC writer gives them back in their own slots (export/ifc.ts).
+ */
+function identityOf(element: Line): Pick<IfcExtras, "predefinedType" | "objectType" | "description" | "tag"> {
+  const out: Pick<IfcExtras, "predefinedType" | "objectType" | "description" | "tag"> = {};
+  const predefined = text(element.PredefinedType).replace(/^\.|\.$/g, "").toUpperCase();
+  if (predefined) out.predefinedType = predefined;
+  const objectType = text(element.ObjectType);
+  if (objectType) out.objectType = objectType;
+  const description = text(element.Description);
+  if (description) out.description = description;
+  const tag = text(element.Tag);
+  if (tag) out.tag = tag;
+  return out;
 }
 
 /** True for a triangle without area (or with a corner that isn't a number), which a mesh can't hold. */
@@ -1057,7 +1082,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       const group = groupOf(id);
       const psets = setsOf.get(id) ?? {};
       const groups = groupsOf.get(id);
-      const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets, ...(groups ? { groups } : {}), ...moreOf(id) };
+      const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets, ...(groups ? { groups } : {}), ...moreOf(id), ...identityOf(element) };
       const tag = tagFor(type, element);
       const body = bodies.get(id);
       const byColour = new Map<string, MeshPart>();
@@ -1222,6 +1247,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         psets: setsOf.get(product) ?? {},
         ...(groupList ? { groups: groupList } : {}),
         ...moreOf(product),
+        ...(unread ? {} : identityOf(line(product))),
       };
       const tag = tagFor(productClass, line(product));
       const byColour = new Map<string, MeshPart>();

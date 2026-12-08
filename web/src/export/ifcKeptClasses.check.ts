@@ -1,13 +1,15 @@
 // Checks which IFC class the export writes for an object that came in from an IFC file, by the class its "IFC"
-// record keeps (meshImport.ts writes that record on an imported part). Run from web/:
+// record keeps (meshImport.ts writes that record on an imported part), and what it writes in each attribute the
+// record keeps (ifcIdentity.ts: Name, Description, ObjectType, PredefinedType, Tag). Run from web/:
 //   npx tsx src/export/ifcKeptClasses.check.ts
 //   IFC_PYTHON=/path/to/python npx tsx src/export/ifcKeptClasses.check.ts   (also runs ifcopenshell's validator)
 // The writer keeps the classes listed in KEPT_ONLY (IfcMember, IfcPlate, IfcCovering, IfcFurniture, IfcFurnishingElement,
 // the IFC4 flow classes such as IfcPipeSegment and IfcPump, IfcDistributionFlowElement, IfcFlowTerminal, IfcRamp,
 // IfcFooting, ...), and the classes in CLASSES. An IFC4 subclass the IFC2X3 schema lacks is written as the IFC2X3 class
 // it falls under (IfcPipeSegment as IFCFLOWSEGMENT, IfcPump as IFCFLOWMOVINGDEVICE). Any other kept class is written
-// as an IfcBuildingElementProxy. Each case below is a rectangle box with one "IFC" record whose Class is the kept class;
-// the check writes the file in every version (IFC4, IFC4X3, IFC2X3), reads the IFC lines back and counts what each one became.
+// as an IfcBuildingElementProxy. Each case is a rectangle box with one "IFC" record; the check writes the file in every
+// version (IFC4, IFC4X3, IFC2X3), reads the element lines back and checks the class and, for the attribute cases, the
+// tokens of the Name, Description, ObjectType, Tag and PredefinedType the element line gives.
 
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
@@ -21,8 +23,15 @@ function check(ok: boolean, what: string): void {
   if (!ok) failures++;
 }
 
+type Version = "4" | "4x3" | "2x3";
+const VERSIONS: { version: Version; file: string }[] = [
+  { version: "4", file: "ifc-kept-classes-4.ifc" },
+  { version: "4x3", file: "ifc-kept-classes-4x3.ifc" },
+  { version: "2x3", file: "ifc-kept-classes-2x3.ifc" },
+];
+
 /**
- * The kept class and the entity the writer should give it in IFC4 (and IFC4X3, the same names) and in IFC2X3. A class
+ * A kept class and the entity the writer should give it in IFC4 (and IFC4X3, the same names) and in IFC2X3. A class
  * neither schema keeps (a proxy) is IFCBUILDINGELEMENTPROXY. The IFC2X3 names are from IFC2X3_TC1.exp: IFC2X3 has no
  * IfcFurniture, IfcPipeSegment, IfcPump or IfcAirTerminal, and their supertypes are the classes written.
  */
@@ -46,15 +55,234 @@ const CASES: { kept: string; ifc4: string; ifc2x3: string }[] = [
   { kept: "IfcSomethingUnkept", ifc4: "IFCBUILDINGELEMENTPROXY", ifc2x3: "IFCBUILDINGELEMENTPROXY" },
 ];
 
+/**
+ * The attribute cases: an imported element of a kept class with its record's identity fields, and what each version
+ * writes for them. `tokens` gives the STEP token of each attribute the case checks, by its place in the element line
+ * (0 GlobalId, 1 owner, 2 Name, 3 Description, 4 ObjectType, 5 placement, 6 representation, 7 Tag, 8 the first attribute
+ * after Tag); an attribute left out of `tokens` is not checked. `entity` is the class written.
+ */
+type Tokens = Partial<Record<number, string>>;
+const ATTRIBUTE_CASES: {
+  label: string;
+  kept: string;
+  identity: { Name?: string; Description?: string; ObjectType?: string; PredefinedType?: string; Tag?: string };
+  objectName: string;
+  written: Record<Version, { entity: string; tokens: Tokens }>;
+}[] = [
+  {
+    label: "a door's GATE with its name, description and tag",
+    kept: "IfcDoor",
+    identity: { Name: "Gate 1", Description: "Yard gate", Tag: "D-12", PredefinedType: "GATE" },
+    objectName: "Gate 1",
+    written: {
+      // IFC4 and IFC4X3: PredefinedType is the 3rd attribute after Tag (OverallHeight, OverallWidth, PredefinedType)
+      "4": { entity: "IFCDOOR", tokens: { 2: "'Gate 1'", 3: "'Yard gate'", 4: "$", 7: "'D-12'", 10: ".GATE." } },
+      "4x3": { entity: "IFCDOOR", tokens: { 2: "'Gate 1'", 3: "'Yard gate'", 4: "$", 7: "'D-12'", 10: ".GATE." } },
+      // IFC2X3 has no PredefinedType on a door, so the GATE is its ObjectType
+      "2x3": { entity: "IFCDOOR", tokens: { 2: "'Gate 1'", 3: "'Yard gate'", 4: "'GATE'", 7: "'D-12'" } },
+    },
+  },
+  {
+    label: "a door's GATE with an ObjectType of its own (the ObjectType is kept)",
+    kept: "IfcDoor",
+    identity: { PredefinedType: "GATE", ObjectType: "Sliding" },
+    objectName: "IfcDoor",
+    written: {
+      "4": { entity: "IFCDOOR", tokens: { 2: "$", 4: "'Sliding'", 10: ".GATE." } },
+      "4x3": { entity: "IFCDOOR", tokens: { 2: "$", 4: "'Sliding'", 10: ".GATE." } },
+      "2x3": { entity: "IFCDOOR", tokens: { 2: "$", 4: "'Sliding'" } },
+    },
+  },
+  {
+    // NOTDEFINED says nothing an ObjectType should carry, so IFC2X3's door (no PredefinedType) gets no ObjectType from it
+    label: "a door that is NOTDEFINED with no ObjectType",
+    kept: "IfcDoor",
+    identity: { PredefinedType: "NOTDEFINED" },
+    objectName: "IfcDoor",
+    written: {
+      "4": { entity: "IFCDOOR", tokens: { 2: "$", 4: "$", 10: ".NOTDEFINED." } },
+      "4x3": { entity: "IFCDOOR", tokens: { 2: "$", 4: "$", 10: ".NOTDEFINED." } },
+      "2x3": { entity: "IFCDOOR", tokens: { 2: "$", 4: "$" } },
+    },
+  },
+  {
+    label: "a slab's ROOF",
+    kept: "IfcSlab",
+    identity: { PredefinedType: "ROOF" },
+    objectName: "IfcSlab",
+    written: {
+      "4": { entity: "IFCSLAB", tokens: { 2: "$", 4: "$", 8: ".ROOF." } },
+      "4x3": { entity: "IFCSLAB", tokens: { 2: "$", 4: "$", 8: ".ROOF." } },
+      "2x3": { entity: "IFCSLAB", tokens: { 2: "$", 4: "$", 8: ".ROOF." } },
+    },
+  },
+  {
+    label: "a slab's PAVING, which IFC4 and IFC2X3 lack (USERDEFINED with the type as its ObjectType)",
+    kept: "IfcSlab",
+    identity: { PredefinedType: "PAVING" },
+    objectName: "IfcSlab",
+    written: {
+      "4": { entity: "IFCSLAB", tokens: { 4: "'PAVING'", 8: ".USERDEFINED." } },
+      "4x3": { entity: "IFCSLAB", tokens: { 4: "$", 8: ".PAVING." } },
+      "2x3": { entity: "IFCSLAB", tokens: { 4: "'PAVING'", 8: ".USERDEFINED." } },
+    },
+  },
+  {
+    label: "a slab the file gave no PredefinedType is written with $, not the class default NOTDEFINED",
+    kept: "IfcSlab",
+    identity: {},
+    objectName: "IfcSlab",
+    written: {
+      "4": { entity: "IFCSLAB", tokens: { 8: "$" } },
+      "4x3": { entity: "IFCSLAB", tokens: { 8: "$" } },
+      "2x3": { entity: "IFCSLAB", tokens: { 8: "$" } },
+    },
+  },
+  {
+    label: "a covering's CEILING",
+    kept: "IfcCovering",
+    identity: { PredefinedType: "CEILING" },
+    objectName: "IfcCovering",
+    written: {
+      "4": { entity: "IFCCOVERING", tokens: { 8: ".CEILING." } },
+      "4x3": { entity: "IFCCOVERING", tokens: { 8: ".CEILING." } },
+      "2x3": { entity: "IFCCOVERING", tokens: { 8: ".CEILING." } },
+    },
+  },
+  {
+    label: "a covering that is USERDEFINED with its ObjectType",
+    kept: "IfcCovering",
+    identity: { PredefinedType: "USERDEFINED", ObjectType: "Acoustic tile" },
+    objectName: "Acoustic tile",
+    written: {
+      "4": { entity: "IFCCOVERING", tokens: { 4: "'Acoustic tile'", 8: ".USERDEFINED." } },
+      "4x3": { entity: "IFCCOVERING", tokens: { 4: "'Acoustic tile'", 8: ".USERDEFINED." } },
+      "2x3": { entity: "IFCCOVERING", tokens: { 4: "'Acoustic tile'", 8: ".USERDEFINED." } },
+    },
+  },
+  {
+    label: "a pipe segment's RIGIDSEGMENT",
+    kept: "IfcPipeSegment",
+    identity: { PredefinedType: "RIGIDSEGMENT" },
+    objectName: "IfcPipeSegment",
+    written: {
+      "4": { entity: "IFCPIPESEGMENT", tokens: { 4: "$", 8: ".RIGIDSEGMENT." } },
+      "4x3": { entity: "IFCPIPESEGMENT", tokens: { 4: "$", 8: ".RIGIDSEGMENT." } },
+      // IFC2X3's IfcFlowSegment has no PredefinedType, so it is the ObjectType
+      "2x3": { entity: "IFCFLOWSEGMENT", tokens: { 4: "'RIGIDSEGMENT'" } },
+    },
+  },
+  {
+    label: "a pump's ENDSUCTION",
+    kept: "IfcPump",
+    identity: { PredefinedType: "ENDSUCTION" },
+    objectName: "IfcPump",
+    written: {
+      "4": { entity: "IFCPUMP", tokens: { 4: "$", 8: ".ENDSUCTION." } },
+      "4x3": { entity: "IFCPUMP", tokens: { 4: "$", 8: ".ENDSUCTION." } },
+      "2x3": { entity: "IFCFLOWMOVINGDEVICE", tokens: { 4: "'ENDSUCTION'" } },
+    },
+  },
+  {
+    label: "a proxy's ELEMENT (a class Rodeo writes as a proxy)",
+    kept: "IfcBuildingElementProxy",
+    identity: { PredefinedType: "ELEMENT" },
+    objectName: "IfcBuildingElementProxy",
+    written: {
+      "4": { entity: "IFCBUILDINGELEMENTPROXY", tokens: { 8: ".ELEMENT." } },
+      "4x3": { entity: "IFCBUILDINGELEMENTPROXY", tokens: { 8: ".ELEMENT." } },
+      // IFC2X3's proxy has a CompositionType there, not a PredefinedType, so the ELEMENT is its ObjectType
+      "2x3": { entity: "IFCBUILDINGELEMENTPROXY", tokens: { 4: "'ELEMENT'" } },
+    },
+  },
+  {
+    label: "a wall with no name and no type: the class name is no name (written as $)",
+    kept: "IfcWall",
+    identity: {},
+    objectName: "IfcWall",
+    written: {
+      "4": { entity: "IFCWALL", tokens: { 2: "$", 4: "$", 8: "$" } },
+      "4x3": { entity: "IFCWALL", tokens: { 2: "$", 4: "$", 8: "$" } },
+      "2x3": { entity: "IFCWALL", tokens: { 2: "$", 4: "$" } },
+    },
+  },
+  {
+    label: "a covering's numbered name is its file name (the drawing numbers a repeated name)",
+    kept: "IfcCovering",
+    identity: { Name: "Ceiling A" },
+    objectName: "Ceiling A 2",
+    written: {
+      "4": { entity: "IFCCOVERING", tokens: { 2: "'Ceiling A'", 8: "$" } },
+      "4x3": { entity: "IFCCOVERING", tokens: { 2: "'Ceiling A'", 8: "$" } },
+      "2x3": { entity: "IFCCOVERING", tokens: { 2: "'Ceiling A'", 8: "$" } },
+    },
+  },
+];
+
+/** The STEP attribute tokens of an entity line, one per top-level attribute, as written (quotes and dots kept). */
+function stepArgs(line: string): string[] {
+  const body = line.slice(line.indexOf("(") + 1, line.lastIndexOf(")"));
+  const out: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let cur = "";
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (quoted) {
+      cur += c;
+      if (c === "'") {
+        if (body[i + 1] === "'") {
+          cur += "'";
+          i++;
+        } else quoted = false;
+      }
+      continue;
+    }
+    if (c === "'") quoted = true;
+    else if (c === "(") depth++;
+    else if (c === ")") depth--;
+    else if (c === "," && depth === 0) {
+      out.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+
+const cases = [
+  ...CASES.map((c) => ({ kind: "class" as const, ...c, identity: {}, objectName: c.kept })),
+  ...ATTRIBUTE_CASES.map((c) => ({ kind: "attribute" as const, ...c })),
+];
+
 const s = openVwx(blankDrawing("mm"), "ifc-kept-classes.vwx");
 const ground = s.doc.layers()[0].id;
-const ids = s.addObjects(ground, CASES.map((_, i) => ({ kind: "rect" as const, x0: i * 2000, y0: 0, x1: i * 2000 + 900, y1: 600 })));
-const format = s.createRecordFormat("IFC", [
-  { name: "GlobalId", kind: "text", value: "" },
-  { name: "Class", kind: "text", value: "" },
-]);
-const guids = CASES.map((_, i) => ifcGuid(`0c1a7e3b-4d2f-4a8e-9b61-${String(i).padStart(12, "0")}`));
-s.attachRecords(ids.map((id, i) => ({ id, format, fields: { GlobalId: guids[i], Class: CASES[i].kept } })));
+const ids = s.addObjects(ground, cases.map((_, i) => ({ kind: "rect" as const, x0: i * 2000, y0: 0, x1: i * 2000 + 900, y1: 600 })));
+const FIELDS = ["GlobalId", "Class", "Name", "Description", "ObjectType", "PredefinedType", "Tag"];
+const format = s.createRecordFormat(
+  "IFC",
+  FIELDS.map((name) => ({ name, kind: "text" as const, value: "" })),
+);
+const guids = cases.map((_, i) => ifcGuid(`0c1a7e3b-4d2f-4a8e-9b61-${String(i).padStart(12, "0")}`));
+// each object's name is the one the import gives it (its part name: the element's Name, or its class when it has none), and
+// a name the drawing already has is numbered ("IfcSlab 2"), as the import's own names are
+const taken = new Set<string>();
+const objectNames = cases.map((c) => {
+  let name = c.objectName;
+  for (let k = 2; taken.has(name); k++) name = `${c.objectName} ${k}`;
+  taken.add(name);
+  return name;
+});
+ids.forEach((id, i) => s.setObjectName(id, objectNames[i]));
+s.attachRecords(
+  ids.map((id, i) => {
+    const fields: Record<string, string> = { GlobalId: guids[i], Class: cases[i].kept, Name: "", Description: "", ObjectType: "", PredefinedType: "", Tag: "" };
+    for (const [k, v] of Object.entries(cases[i].identity as Record<string, string | undefined>)) if (v !== undefined) fields[k] = v;
+    return { id, format, fields };
+  }),
+);
 
 // each object has a 3D box (the writer writes a product only where it has geometry), supplied as the 3D view gives it
 const box = (x0: number, y0: number, x1: number, y1: number): Float32Array => {
@@ -88,28 +316,29 @@ const doc = new Proxy(s.doc, {
 
 // each version the writer makes: IFC4 (the default), IFC4X3 (the same classes) and IFC2X3, where an IFC4-only class is
 // written as the IFC2X3 class it falls under
-const VERSIONS: { version: "4" | "4x3" | "2x3"; file: string; expect: (c: (typeof CASES)[number]) => string }[] = [
-  { version: "4", file: "ifc-kept-classes-4.ifc", expect: (c) => c.ifc4 },
-  { version: "4x3", file: "ifc-kept-classes-4x3.ifc", expect: (c) => c.ifc4 },
-  { version: "2x3", file: "ifc-kept-classes-2x3.ifc", expect: (c) => c.ifc2x3 },
-];
 for (const v of VERSIONS) {
   const text = exportIfc(doc, new Set([ground]), v.file, undefined, v.version);
   const validated = validationResult(text, v.file);
   if (validated) check(validated.ok, `${v.version}: ${validated.what}`);
 
-  // the entity each case's GlobalId is written on (a product line carries its GlobalId first)
+  // the element line each case's GlobalId is written on (a product line carries its GlobalId first)
   const lines = text.split("\n");
-  CASES.forEach((c, i) => {
+  cases.forEach((c, i) => {
     const line = lines.find((l) => l.includes(`'${guids[i]}'`) && /^#\d+=IFC[A-Z0-9]+\('/.test(l));
     const entity = line ? /=(IFC[A-Z0-9]+)\(/.exec(line)?.[1] : undefined;
-    const want = v.expect(c);
+    const want = c.kind === "class" ? (v.version === "2x3" ? c.ifc2x3 : c.ifc4) : c.written[v.version].entity;
     check(entity === want, `IFC ${v.version}: an imported ${c.kept} is written as ${want} (${entity ?? "no product line"})`);
+    if (c.kind !== "attribute" || !line) return;
+    const args = stepArgs(line);
+    for (const [at, token] of Object.entries(c.written[v.version].tokens)) {
+      const got = args[Number(at)];
+      check(got === token, `IFC ${v.version}: ${c.label}: attribute ${at} is ${token} (${got ?? "missing"})`);
+    }
   });
   // an IFC4 pipe segment has a PredefinedType after its Tag; the import keeps none, so it is written as $
   if (v.version !== "2x3") {
     const pipe = lines.find((l) => l.includes(`'${guids[CASES.findIndex((c) => c.kept === "IfcPipeSegment")]}'`) && /^#\d+=IFCPIPESEGMENT\('/.test(l));
-    check(pipe !== undefined && /,\$\);$/.test(pipe), `IFC ${v.version}: the IfcPipeSegment's PredefinedType is $ (${pipe ?? "no line"})`);
+    check(pipe !== undefined && /,\$\);$/.test(pipe), `IFC ${v.version}: an IfcPipeSegment with no kept PredefinedType has $ (${pipe ?? "no line"})`);
   }
 }
 

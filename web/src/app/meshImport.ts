@@ -31,6 +31,7 @@ import { placeMeshLights } from "./meshLights.ts";
 import { shapeAttrs } from "../import/shapeAttrs.ts";
 import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/index.ts";
 import { ifcReader, parseAnyIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
+import { ifcIdentityProperties } from "../import/ifcIdentity.ts";
 import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "../import/building.ts";
 import { countOf, jsonModelFormat, nearOrigin, objText, xmlModelFormat, parse3ds, parse3dsZip, parseGltf, parseObj, parseObjZip, parseStl, shapeOnLayer, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "../import/mesh.ts";
@@ -1180,10 +1181,11 @@ function propertiesOf(p: MeshPart): PropertySets | undefined {
   if (ownSets) return { ...ownSets };
   const ifc = (p.extras as { ifc?: Partial<IfcExtras> } | undefined)?.ifc;
   if (!ifc) return undefined;
-  // first its identity, the GlobalId and class, which the IFC writer takes back (export/ifc.ts), so a model written out
-  // again names its elements as the file did and a BCF issue's components can be found; a file's own set named "IFC" wins
+  // first its identity, the GlobalId, class, name, description, ObjectType, PredefinedType and Tag (ifcIdentity.ts), which the
+  // IFC writer takes back (export/ifc.ts), so a model written out again names its elements as the file did and a BCF
+  // issue's components can be found; a file's own set named "IFC" wins
   const own = ifc.psets ?? {};
-  const sets: PropertySets = ifc.globalId && !("IFC" in own) ? { IFC: [{ name: "GlobalId", kind: "text", value: ifc.globalId }, ...(ifc.type ? [{ name: "Class", kind: "text" as const, value: ifc.type }] : [])] } : {};
+  const sets: PropertySets = ifc.globalId && !("IFC" in own) ? { IFC: ifcIdentityProperties(ifc) } : {};
   Object.assign(sets, own);
   // an IFC element's materials and classifications are relations, not property sets; they show the same way
   const named = (base: string): string => (base in sets ? `IFC ${base}` : base);

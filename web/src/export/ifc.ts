@@ -32,6 +32,7 @@ import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from ".
 import { prismFaces, volumeSpan } from "../app/space/volume.ts";
 import { type Point, polygonFaces } from "./ifcPolygons.ts";
 import { measureTriangles } from "./ifcQuantities.ts";
+import { predefinedSlotOf } from "./ifcPredefined.ts";
 
 /** The IFC versions exportIfc writes, oldest first. */
 export const IFC_VERSIONS = ["2x3", "4", "4x3"] as const;
@@ -172,8 +173,8 @@ const CLASSES: readonly ClassKind[] = [
  *   IfcValve, IfcDamper: supertype IfcFlowController (IFC2X3 has no IfcValve or IfcDamper).
  *   IfcBoiler: supertype IfcEnergyConversionDevice.
  * The IFC4 supertypes are those of the IFC4 schema (ifcopenshell 0.9's, 2026-12-08); the IFC2X3 names are checked against
- * the IFC2X3 EXPRESS. The tails as CLASSES' (the PredefinedType each schema adds after the Tag; the import keeps no
- * PredefinedType, so the writer gives it `$`).
+ * the IFC2X3 EXPRESS. The tails as CLASSES' (the attributes each schema has after the Tag, where a PredefinedType is `$`
+ * unless the element kept one: its slot and values are in ifcPredefined.ts).
  */
 const KEPT_ONLY: readonly ClassKind[] = [
   { test: /(?!)/, entity: "IFCMEMBER", tail: ",$", tail2x3: "" },
@@ -474,6 +475,15 @@ export function exportIfcParts(
   // takes that id back; an id seen already (a copied object, or an element the import split by colour) is not used twice
   const usedGuids = new Set<string>();
   // the class an imported element kept in its "IFC" record, as one the writer writes (a standard or elemented case as its plain class)
+  // the attributes an imported element kept in its "IFC" record besides its GlobalId (ifcIdentity.ts: Class, Name, Description,
+  // ObjectType, PredefinedType, Tag), by field name; undefined for an object with no kept GlobalId
+  const keptFieldsOf = (objectId: string): Record<string, string> | undefined => {
+    const record = doc.records(objectId).find((r) => r.name === "IFC");
+    if (!record || !record.fields.some((f) => f.name === "GlobalId")) return undefined;
+    const out: Record<string, string> = {};
+    for (const f of record.fields) if (typeof f.value === "string" && f.value !== "") out[f.name] = f.value;
+    return out;
+  };
   const keptClass = (objectId: string): (typeof CLASSES)[number] | undefined => {
     const value = doc.records(objectId).find((r) => r.name === "IFC")?.fields.find((f) => f.name === "Class")?.value;
     if (typeof value !== "string") return undefined;
@@ -1072,19 +1082,55 @@ export function exportIfcParts(
             : layerSetOf(slabInfo.style ?? "Slab", slabInfo.thickness)
           : null;
       const usage = built?.usage ?? null;
-      const name = stepString(o?.name || plugin || o?.typeName || "Object");
-      const type = plugin ? stepString(plugin) : "$";
-      const tag = kind?.entity === "IFCDOOR" || kind?.entity === "IFCWINDOW" ? tagOf(objectId) : null;
-      const head = `${root(guidOf(objectId))},${name},$,${type},${place},${shape},${tag ? stepString(tag) : "$"}`;
       // a door's or window's OverallHeight and OverallWidth come after its Tag, from its own parameters
       const size = kind?.entity === "IFCDOOR" || kind?.entity === "IFCWINDOW" ? sizeOf(objectId, heightNames(objectId, kind.entity), widthNames(objectId, kind.entity)) : null;
       // a railing Vectorworks wrote is a handrail (its handrails and grab bars, seen on plugin.combined.11 and .12); the others are not typed
       const railingType = fromVw?.entity === "IFCRAILING" ? `,.${/handrail|grab bar/i.test(plugin) ? "HANDRAIL" : "NOTDEFINED"}.` : null;
       const rest = railingType ?? (kind ? (is2x3 ? kind.tail2x3 : kind.tail) : "");
-      const tail = size ? `,${size.height},${size.width}${rest.slice(4)}` : rest;
       // IFC2X3 writes a wall with its layers as an IfcWallStandardCase, which needs a layer set usage (a rule of its schema)
       const entity = is2x3 && usage && kind?.entity === "IFCWALL" && wallInfo ? "IFCWALLSTANDARDCASE" : is2x3 ? (kind?.entity2x3 ?? kind?.entity) : kind?.entity;
-      const element = add(entity ? `${entity}(${head}${tail})` : `IFCBUILDINGELEMENTPROXY(${head},$)`);
+      // the attributes after Tag, one token each: the class's tail, or a proxy's one attribute (PredefinedType in IFC4)
+      const tokens = (entity ? rest : ",$").split(",").slice(1);
+      if (size) {
+        tokens[0] = `${size.height}`;
+        tokens[1] = `${size.width}`;
+      }
+      // what an imported element kept (ifcIdentity.ts): its PredefinedType goes in the written class's own slot when that class
+      // has the enumeration and the value is one of its items; otherwise the element is USERDEFINED, and its PredefinedType
+      // is its ObjectType when it has none (IFC2X3 has no PredefinedType on most classes, and USERDEFINED needs an ObjectType)
+      const kept = keptFieldsOf(objectId);
+      const slot = predefinedSlotOf(entity ?? "IFCBUILDINGELEMENTPROXY", version);
+      const hasSlot = slot !== undefined && slot.at < tokens.length;
+      const predefined = kept?.PredefinedType;
+      let typeOut = kept?.ObjectType;
+      if (predefined) {
+        if (hasSlot && slot.values.includes(predefined)) tokens[slot.at] = `.${predefined}.`;
+        else if (predefined !== "NOTDEFINED" && predefined !== "USERDEFINED") {
+          if (hasSlot) tokens[slot.at] = ".USERDEFINED.";
+          typeOut ??= predefined;
+        }
+        // NOTDEFINED or USERDEFINED with no slot for it (IFC2X3's door) says nothing an ObjectType should carry
+      } else if (kept && hasSlot) {
+        // an imported element the file gave no PredefinedType is written with none, not the class's default (a slab's NOTDEFINED)
+        tokens[slot.at] = "$";
+      }
+      const tail = tokens.length ? `,${tokens.join(",")}` : "";
+      // the element's name as the file gave it, when Rodeo's object still has it: a repeated name is numbered by the drawing
+      // ("Door 2") and a renamed object keeps its new name; a file's empty name (the object carries its class) is written as $,
+      // except for a proxy, whose schema (ifcopenshell's validator) wants a name, so it keeps the class name
+      const objectName = o?.name ?? "";
+      const numbered = (base: string): boolean => objectName === base || (objectName.startsWith(`${base} `) && /^\d+$/.test(objectName.slice(base.length + 1)));
+      const name =
+        kept?.Name && numbered(kept.Name)
+          ? stepString(kept.Name)
+          : kept && !kept.Name && entity && kept.Class && numbered(kept.Class)
+            ? "$"
+            : stepString(o?.name || plugin || o?.typeName || "Object");
+      const description = kept?.Description ? stepString(kept.Description) : "$";
+      const type = plugin ? stepString(plugin) : typeOut ? stepString(typeOut) : "$";
+      const tag = (kind?.entity === "IFCDOOR" || kind?.entity === "IFCWINDOW" ? tagOf(objectId) : null) ?? kept?.Tag ?? null;
+      const head = `${root(guidOf(objectId))},${name},${description},${type},${place},${shape},${tag ? stepString(tag) : "$"}`;
+      const element = add(entity ? `${entity}(${head}${tail})` : `IFCBUILDINGELEMENTPROXY(${head}${tail})`);
       // a wall's or slab's style name as the Reference of its Pset_WallCommon or Pset_SlabCommon, where Rodeo keeps a style (the
       // named style files, 2026-12-07); its other values (IsExternal, LoadBearing, ...) are not kept, so they are left out
       const styleName = wallInfo ? wallInfo.style : slabInfo ? slabInfo.style : null;

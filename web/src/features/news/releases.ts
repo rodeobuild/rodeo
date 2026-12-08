@@ -211,6 +211,7 @@ export const RELEASES: readonly Release[] = [
 - Rhino export gives each object a render material, with see-through glass and textures inside the file, and writes views saved in 3D as named views, where Rhino's Rendered view showed plain colours and the views were left out.
 - DXF export (AutoCAD 2007 and newer) writes lights as AutoCAD lights, point, spot and distant, with their colour, brightness and cone, where every light was left out without a word; older versions say how many they left out.
 - PDF text in Type 3 fonts (bitmap fonts, and letters drawn as shapes) comes in drawn as the page shows it, where it was missing or came in as plain text.
+- An IFC model brought in and written back out keeps each element's predefined type (a door's GATE, a slab's ROOF, a pipe's RIGIDSEGMENT), object type, description and tag, where they were dropped, and its name without the drawing's numbers.
 - Sweet Home 3D furniture shows the colours and textures set on its materials (a sofa's cushions, a table's legs), and staircases cut their opening in the floors and ceilings they pass through.
 - PDF export writes interlaced PNG pictures, where they were left out, and says how many pictures it left out and why.
 - MiniCAD 7 drawings bring their arcs, polylines and rounded corners, and the texts that were left out because of the bytes before their words.

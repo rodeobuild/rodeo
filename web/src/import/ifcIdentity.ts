@@ -1,0 +1,29 @@
+// The identity an element brought in from an IFC file keeps (its "IFC" property set, written by meshImport.ts): the
+// GlobalId and class the writer takes back, and the attributes it puts back in their own slots. A field the file leaves
+// empty is not in the set. The writer (export/ifc.ts) reads these names back; a file saved before a name was added
+// simply has no such field.
+
+import type { Property } from "./building.ts";
+import type { IfcExtras } from "./ifc.ts";
+
+/** the names of the "IFC" set's fields, in the order the set lists them */
+export const IFC_IDENTITY_FIELDS = ["GlobalId", "Class", "Name", "Description", "ObjectType", "PredefinedType", "Tag"] as const;
+
+/** An imported element's "IFC" property set: each field it has, as text (the set is written only for an element with a GlobalId). */
+export function ifcIdentityProperties(ifc: Partial<IfcExtras>): Property[] {
+  const values: Record<(typeof IFC_IDENTITY_FIELDS)[number], string | undefined> = {
+    GlobalId: ifc.globalId,
+    Class: ifc.type,
+    Name: ifc.name,
+    Description: ifc.description,
+    ObjectType: ifc.objectType,
+    PredefinedType: ifc.predefinedType,
+    Tag: ifc.tag,
+  };
+  const out: Property[] = [];
+  for (const name of IFC_IDENTITY_FIELDS) {
+    const value = values[name];
+    if (value) out.push({ name, kind: "text", value });
+  }
+  return out;
+}
