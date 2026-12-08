@@ -32,6 +32,7 @@ import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type 
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import type { PropertyDefinition } from "./properties.ts";
 import { dashesOfLineType, type DashedLine } from "./lineTypes.ts";
+import { laySymbols, pathOf, symbolStyleOf, symbolUnit, type SymbolStyle } from "./symbolLines.ts";
 import { patternStrokes, type PatternLine } from "../dxf.ts";
 import { imageFileKey } from "./imageColors.ts";
 import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
@@ -81,7 +82,7 @@ export interface ArchicadView {
   name: string;
   /** a layout, drawn at paper size on a sheet layer; the rest are design layers */
   sheet: boolean;
-  items: { category: number; shape: NewShape; attrs?: Partial<Attributes>; gradient?: DrawnGradient; lineType?: DashedLine }[];
+  items: { category: number; shape: NewShape; attrs?: Partial<Attributes>; gradient?: DrawnGradient; lineType?: DashedLine; symbol?: true }[];
 }
 
 /** A building model with the views' drafting, which a building model has no place for. */
@@ -93,15 +94,26 @@ export interface ArchicadCamera {
   readonly viewCone: number;
 }
 
-/** A drawn shape of the model: a BuildingModel drawing item, with the line type its line is dashed in (lineTypes.ts). */
-export type ArchicadDrawingItem = BuildingModel["drawing"][number] & { lineType?: DashedLine };
+/**
+ * A drawn shape of the model: a BuildingModel drawing item, with the line type its line is dashed in (lineTypes.ts), and
+ * `symbol` set on a symbol of a symbol line type laid beside a line (symbolLines.ts).
+ */
+export type ArchicadDrawingItem = BuildingModel["drawing"][number] & { lineType?: DashedLine; symbol?: true };
 
-/** How many drawn lines the file's line types gave a style: dashed, and of the symbol line types, drawn as runs or solid. */
+/**
+ * How many drawn lines the file's line types gave a style: dashed, and of the symbol line types, drawn as runs or solid;
+ * and how many lines had their symbols laid along them, in how many pieces.
+ */
 export interface ArchicadLineCounts {
   readonly dashed: number;
   readonly symbols: number;
   readonly solidSymbols: number;
+  readonly symbolLines: number;
+  readonly symbolPieces: number;
 }
+
+/** The most symbol pieces one import makes (a long run of a fine symbol type is cut here, and counted in the notes). */
+const SYMBOL_PIECE_BUDGET = 400000;
 
 export interface ArchicadModel extends BuildingModel {
   drawing: ArchicadDrawingItem[];
@@ -115,7 +127,7 @@ export interface ArchicadModel extends BuildingModel {
 /** Where drafting goes, and the scale its paper sizes are drawn at. */
 interface Sink {
   scale: number;
-  put: (category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine) => void;
+  put: (category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true) => void;
 }
 
 const VIEW_NAMES: Readonly<Record<string, string>> = {
@@ -252,22 +264,49 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   };
   // a line type's dashes (lineTypes.ts), by its index; a solid one, or one that names no line type, is drawn solid
   const lineTypes = new Map(a.lineTypes.map((t) => [t.index, dashesOfLineType(t)]));
-  const lineCounts = { dashed: 0, symbols: 0, solidSymbols: 0 };
+  const lineCounts = { dashed: 0, symbols: 0, solidSymbols: 0, symbolLines: 0, symbolPieces: 0 };
   const lineOf = (index: number): DashedLine | undefined => {
     const t = lineTypes.get(index);
     if (!t) return undefined;
     if (t.symbols) {
       if (t.line) {
         lineCounts.symbols++;
-        approx("symbol line types: their runs drawn as dashes, their symbols left out");
+        approx("symbol line types: their runs drawn as dashes");
       } else {
         lineCounts.solidSymbols++;
-        approx(t.solidBecause === "symbols only" ? "symbol line types with no runs: drawn solid" : "symbol line types whose runs fill their period: drawn solid");
+        approx(t.solidBecause === "symbols only" ? "symbol line types with no runs or symbols drawn: drawn solid" : "symbol line types whose runs fill their period: drawn solid");
       }
     }
     if (!t.line && t.solidBecause === "too many dashes") approx("line types with more than five dash pairs: drawn solid");
     if (t.line) lineCounts.dashed++;
     return t.line ?? undefined;
+  };
+  // a symbol line type's symbols (symbolLines.ts) by its index, and one piece budget for the whole import
+  const symbolStyles = new Map<number, SymbolStyle | null>(a.lineTypes.map((t) => [t.index, symbolStyleOf(t)]));
+  const symbolBudget = { left: SYMBOL_PIECE_BUDGET };
+  /**
+   * A drafting shape in its line type: its dashes (lineOf), and the symbols of a symbol line type laid along its path
+   * beside it, one copy per period from the start, in the shape's pen (the same attributes). A symbol type with no runs
+   * is its symbols alone, so its own line is left out where its symbols are drawn, but only when every one of its items is
+   * drawn (a type with an item kind not read keeps its line, and a type that makes no symbol keeps it as before).
+   */
+  const putLined = (out: Sink, category: number, shape: NewShape, attrs: Partial<Attributes>, index: number): void => {
+    const style = symbolStyles.get(index);
+    const path = style ? pathOf(shape) : null;
+    const laid = style && path ? laySymbols(path, style, symbolUnit(style, out.scale), symbolBudget) : null;
+    const pieces = laid?.shapes ?? [];
+    if (laid?.overBudget) approx(`symbol line types: symbols past ${SYMBOL_PIECE_BUDGET} pieces left out`);
+    if (style && style.unread > 0 && pieces.length) approx("symbol line types: items of kinds not read left out");
+    if (pieces.length) {
+      lineCounts.symbolLines++;
+      lineCounts.symbolPieces += pieces.length;
+      approx("symbol line types: symbols drawn beside each line, one per period from its start");
+    }
+    const omitBase = !!style?.alone && pieces.length > 0 && style.unread === 0;
+    if (!omitBase) out.put(category, shape, attrs, undefined, lineOf(index));
+    // a symbol's circles and arcs are lines only, never filled
+    const pieceAttrs = { ...attrs, fillPattern: 0 };
+    for (const piece of pieces) out.put(category, piece, pieceAttrs, undefined, undefined, true);
   };
   const colorOfPen = (pen: number): number | undefined => {
     const p = pens.get(pen);
@@ -317,8 +356,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const openings: Opening[] = [];
   const objects: BuildingObject[] = [];
   const drawing: ArchicadDrawingItem[] = [];
-  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine): void =>
-    void drawing.push({ storey, category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}) });
+  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true): void =>
+    void drawing.push({ storey, category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) });
   const outlineAttrs: Partial<Attributes> = { fillPattern: 0 };
 
   // ---- walls -------------------------------------------------------------------------------------
@@ -1246,33 +1285,33 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         views.set(p.owner, view);
       }
       const items = view.items;
-      return { scale: view.sheet ? 1 : PLAN_SCALE, put: (category, shape, attrs, gradient, line) => void items.push({ category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}) }) };
+      return { scale: view.sheet ? 1 : PLAN_SCALE, put: (category, shape, attrs, gradient, line, symbol) => void items.push({ category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) }) };
     }
     const storey = storeyOf(p.floor, p.story);
     if (storey === null) return null;
     let sink = planSinks.get(storey);
-    if (!sink) planSinks.set(storey, (sink = { scale: PLAN_SCALE, put: (category, shape, attrs, gradient, line) => draw(storey, category, shape, attrs, gradient, line) }));
+    if (!sink) planSinks.set(storey, (sink = { scale: PLAN_SCALE, put: (category, shape, attrs, gradient, line, symbol) => draw(storey, category, shape, attrs, gradient, line, symbol) }));
     return sink;
   };
   const pt = (x: number, y: number): Pt => ({ x: x * M, y: y * M });
 
   for (const l of d.lines) {
     const out = sinkOf(l);
-    if (out) out.put(categoryOf(l.layer), { kind: "line", a: pt(l.begin.x, l.begin.y), b: pt(l.end.x, l.end.y) }, penOf(l.pen), undefined, lineOf(l.lineType));
+    if (out) putLined(out, categoryOf(l.layer), { kind: "line", a: pt(l.begin.x, l.begin.y), b: pt(l.end.x, l.end.y) }, penOf(l.pen), l.lineType);
   }
   for (const arc of d.arcs) {
     const out = sinkOf(arc);
-    if (out) out.put(categoryOf(arc.layer), arcShape(arc), penOf(arc.pen), undefined, lineOf(arc.lineType));
+    if (out) putLined(out, categoryOf(arc.layer), arcShape(arc), penOf(arc.pen), arc.lineType);
   }
   for (const pl of d.polylines) {
     const out = sinkOf(pl);
     if (!out) continue;
     const runs = draftRings(pl.shape, !pl.closed);
-    for (const run of runs) if (run.length >= 2) out.put(categoryOf(pl.layer), { kind: "polygon", points: run, closed: pl.closed }, { ...penOf(pl.pen), fillPattern: 0 }, undefined, lineOf(pl.lineType));
+    for (const run of runs) if (run.length >= 2) putLined(out, categoryOf(pl.layer), { kind: "polygon", points: run, closed: pl.closed }, { ...penOf(pl.pen), fillPattern: 0 }, pl.lineType);
   }
   for (const sp of d.splines) {
     const out = sinkOf(sp);
-    if (out && sp.points.length >= 4) out.put(categoryOf(sp.layer), { kind: "polygon", points: splinePoints(sp.points, sp.handles), closed: false }, { ...penOf(sp.pen), fillPattern: 0 }, undefined, lineOf(sp.lineType));
+    if (out && sp.points.length >= 4) putLined(out, categoryOf(sp.layer), { kind: "polygon", points: splinePoints(sp.points, sp.handles), closed: false }, { ...penOf(sp.pen), fillPattern: 0 }, sp.lineType);
   }
   const fills = new Map(a.fills.map((f) => [f.index, f]));
   let hatched = 0;

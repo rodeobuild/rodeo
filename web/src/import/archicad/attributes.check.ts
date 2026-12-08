@@ -262,10 +262,11 @@ function stories(database: string, list: readonly (readonly [string, number, num
     o.f64(1, 6, 0).u16(2).u16(1).zeros(100).u16(2).u32(body.length).add(body);
   });
   const solidLine = attribute("VBAttr::LineType", 2, "Line", 0, (o) => o.f64(1, 0, 0).u16(1).u16(2).zeros(100).u16(0).u32(0));
-  // a symbol line type: a run, a straight piece, a circle and an arc, then the 0xff padding Archicad leaves
-  const symbolBody = new Out().u32(7).u16(3).u16(2).f64(0, 4).u32(8).u16(9).u16(4).f64(1, -1, 1, 1).u32(9).u16(11).u16(3).f64(2, 0, 0.5).u32(10).u16(12).u16(5).f64(3, 0, 0.5, 0, Math.PI);
+  // a symbol line type: a run, a straight piece, a circle, an arc and a piece along the line (kind 7: start and length),
+  // then the 0xff padding Archicad leaves
+  const symbolBody = new Out().u32(7).u16(3).u16(2).f64(0, 4).u32(8).u16(9).u16(4).f64(1, -1, 1, 1).u32(9).u16(11).u16(3).f64(2, 0, 0.5).u32(10).u16(12).u16(5).f64(3, 0, 0.5, 0, Math.PI).u32(11).u16(7).u16(3).f64(0.5, 0.25, 2);
   const symbolLine = attribute("VBAttr::LineType", 3, "Symbol", 0, (o) => {
-    o.f64(1, 4, 1).u16(3).u16(1).zeros(100).u16(4).u32(symbolBody.length + 40).add(symbolBody).u8(...new Array(40).fill(0xff));
+    o.f64(1, 4, 1).u16(3).u16(1).zeros(100).u16(5).u32(symbolBody.length + 40).add(symbolBody).u8(...new Array(40).fill(0xff));
   });
   const zone = attribute("VBAttr::RoomCat", 3, "Zone Kind", 0, (o) => o.text("ZK").text("Stamp.gsm").text("Made Stamp").rgb(9, 99, 199).zeros(10));
   const moduleLayer = attribute("VBAttr::Layer", 1, "Module Layer", 0, (o) => o.u32(0));
@@ -378,12 +379,14 @@ function stories(database: string, list: readonly (readonly [string, number, num
   const sn = a.lineTypes[2];
   const sym = sn.symbol;
   check(sn.kind === "symbol" && !sn.scaled && near(sn.period, 4) && sn.segments.length === 0 && sym !== null, "symbol line type");
-  check(!!sym && sym.unread === 0 && sym.items.map((x) => x.kind).join() === "run,segment,circle,arc", "symbol line items in order, none unread");
+  check(!!sym && sym.unread === 0 && sym.items.map((x) => x.kind).join() === "run,segment,circle,arc,segment", "symbol line items in order, none unread");
   const [run, seg, circle, arc] = sym?.items ?? [];
   check(run?.kind === "run" && near(run.start, 0) && near(run.length, 4), "symbol run");
   check(seg?.kind === "segment" && near(seg.from.x, 1) && near(seg.from.y, -1) && near(seg.to.y, 1), "symbol segment");
   check(circle?.kind === "circle" && near(circle.centre.x, 2) && near(circle.radius, 0.5), "symbol circle");
   check(arc?.kind === "arc" && near(arc.to, Math.PI) && near(arc.radius, 0.5), "symbol arc");
+  const along = sym?.items[4];
+  check(along?.kind === "segment" && near(along.from.x, 0.5) && near(along.from.y, 0.25) && near(along.to.x, 2.5) && near(along.to.y, 0.25), "symbol piece along the line (kind 7: start and length)");
   const z = a.zoneCategories[0];
   check(z.code === "ZK" && z.stamp === "Made Stamp" && z.color.b === 199, "zone category");
   check(a.modules.length === 1 && a.modules[0].layers.length === 1 && a.modules[0].layers[0].name === "Module Layer" && a.modules[0].stories.length === 1 && near(a.modules[0].stories[0].height, 2.75), "module database: its own layers and stories");

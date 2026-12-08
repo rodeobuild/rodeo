@@ -532,6 +532,27 @@ check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its
   check(dashed.lineCounts.dashed >= 2 && dashed.lineCounts.symbols === 0, "the model counts the dashed lines it gave a style");
   check(!line?.lineType && model.lineCounts.dashed === 0, "a plan line whose line type is solid, or missing, has no dashes");
 }
+{
+  // a symbol line type with no runs (a zigzag) on the two 1 m lines: each gets its symbols, 4 periods of 2 pieces at 1:100 (282.22 mm
+  // a period), beside it, and its own line is left out where they are drawn; the piece count and the notes say so
+  const zig = { guid: "zig", index: 9, name: "Zigzag", kind: "symbol", scaled: false, defineScale: 100, period: 2.8222222328186, height: 2.8222222328186, segments: [], symbol: { items: [{ kind: "segment", from: { x: 0, y: 0 }, to: { x: 1.4111, y: -1.4111 } }, { kind: "segment", from: { x: 1.4111, y: -1.4111 }, to: { x: 2.8222, y: 0 } }], unread: 0 } };
+  const zigRead = { ...read, drafting: { ...drafting, lines: drafting.lines.map((l) => ({ ...l, lineType: 9 })) } as Drafting };
+  const zigged = archicadBuilding({ ...zigRead, attributes: { ...attributes, lineTypes: [zig] } as unknown as ArchicadAttributes }, "Zigzag.pla", palette);
+  const pieces = [...zigged.drawing, ...zigged.views.flatMap((v) => v.items)].filter((d) => d.symbol === true);
+  const plain = [...zigged.drawing, ...zigged.views.flatMap((v) => v.items)].filter((d) => d.shape.kind === "line" && d.attrs?.penFore === 255 && !d.symbol);
+  check(pieces.length === 16 && pieces.every((d) => d.shape.kind === "line" && d.attrs?.penFore === 255), `two 1 m zigzag lines give 8 pieces each, in the line's pen (${pieces.length})`);
+  check(zigged.lineCounts.symbolLines === 2 && zigged.lineCounts.symbolPieces === 16, "the model counts the lines it laid symbols on, and the pieces");
+  check(plain.length === 0, "a symbol line type with no runs leaves its own line out where its symbols are drawn");
+  check(zigged.notes.some((n) => n.startsWith("symbol line types: symbols drawn")) && !zigged.notes.some((n) => /symbols left out/.test(n)), "the notes say the symbols are drawn, not left out");
+  // the piece nearest the plan line's start is turned with it: its first piece runs from the start of the 1 m line to 141 mm across
+  const first = pieces.find((d) => d.shape.kind === "line" && Math.abs(d.shape.a.x) < 1e-6 && Math.abs(d.shape.a.y) < 1e-6);
+  check(first?.shape.kind === "line" && near(first.shape.b.x, 141.11, 0.01) && near(first.shape.b.y, -141.11, 0.01), "the first piece reaches 141 mm across the line from its start");
+  // a type with an item kind not read keeps its own line, and its drawn symbols go beside it
+  const partly = { ...zig, symbol: { ...zig.symbol, unread: 1 } };
+  const partlyDrawn = archicadBuilding({ ...zigRead, attributes: { ...attributes, lineTypes: [partly] } as unknown as ArchicadAttributes }, "Partly.pla", palette);
+  const kept = [...partlyDrawn.drawing, ...partlyDrawn.views.flatMap((v) => v.items)].filter((d) => d.shape.kind === "line" && d.attrs?.penFore === 255 && !d.symbol);
+  check(kept.length === 2 && partlyDrawn.lineCounts.symbolPieces === 16, "a symbol type with an item kind not read keeps its line, with the pieces it does draw beside it");
+}
 check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 2, "a section's line goes on the section's own layer");
 check(!model.objects.some((o) => o.name === "STAMP") && model.drawing.some((d) => d.storey === 1 && d.shape.kind === "text" && d.shape.text.startsWith("Kitchen")), "a zone's stamp, which the file puts on no story, isn't an object on the ground story; the zone is labelled on its own story");
 check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1550" && model.cameras[0].viewCone === 90 && model.notes.some((n) => n.startsWith("cameras are saved views")), "a camera is kept in mm for a saved view, and said so");

@@ -1,15 +1,16 @@
 // An Archicad line type as Rodeo's dashes (import/dashes.ts). A dashed line type keeps its dashes and dots
 // in each period (VBAttr::LineType's groups: a dash is a start and a length, a dot a start with length 0);
-// a symbol line type (kind 3) keeps its runs, the parts of its period drawn as a line, and its symbols, the
-// shapes between the runs. Rodeo's line types hold dashes only, so a symbol line type is drawn as its runs
-// and its symbols are left out (the import counts them). A solid line type, or a symbol line type with no
-// runs, is drawn solid.
+// a symbol line type (kind 3) keeps its runs, the parts of its period drawn as a line. Its symbols (the pieces
+// of kinds 7, 9, 11 and 12 in each period) are laid along the line by symbolLines.ts, beside the dashes. Rodeo's
+// line types hold dashes only. A solid line type, or a symbol line type with no runs, has no dashes here (the
+// import draws its symbols alone where it has some, and the line solid where it has none).
 //
 // Lengths: a fixed-size line type's are millimetres on paper. A model-scaled one's are metres of the model
 // (Archicad stores the model in metres), so they become model millimetres here, and the import lays them on
-// paper at the drawing's scale (archicadImport.ts). Archicad's definition scale of a model-scaled line type is
-// not used: every scaled dashed type in the public files defines at 1. The scaled symbol types there have no
-// gap in their runs (no runs, or one run over the whole period), so they are drawn solid.
+// paper at the drawing's scale (archicadImport.ts). Archicad's definition scale is not applied to either kind: a
+// fixed symbol type's items are the same size at definition scales 16, 48 and 100 (its height is 2.8222 mm in each of
+// the Zigzag, Break and Slash types), and the model-scaled types that define at 50 (Insulation in the public Archicad 25 file;
+// Batten and Ground line in the Archicad 28 Japan one) are read in metres of the model as the dashed ones are.
 
 import type { ArchicadLineType } from "./attributes.ts";
 import type { NamedDashes } from "../dashes.ts";
@@ -34,7 +35,7 @@ const DOT_MM = 0.254;
 /** What one line type draws as: its dashes (null when it is drawn solid), and whether its symbols are left out. */
 export interface LineTypeDashes {
   readonly line: DashedLine | null;
-  /** a symbol line type: its symbols are not drawn (its runs may be) */
+  /** a symbol line type: its symbols are laid by symbolLines.ts (its runs may be dashes here) */
   readonly symbols: boolean;
   /** why a line type that is not solid by kind is drawn solid, else null */
   readonly solidBecause: "symbols only" | "too many dashes" | "no dash" | null;

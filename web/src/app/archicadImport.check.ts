@@ -79,7 +79,7 @@ if (folder) {
     const made = dashedTypes(again.doc).length - dashedTypes(openVwx(blankDrawing("mm")).doc).length;
     const styles = new Set(dashedTypes(again.doc).map((t) => t.style));
     const dashed = again.doc.layers().reduce((n, l) => n + again.doc.objects(l.id).filter((o) => o.attrs !== null && styles.has(o.attrs.lineStyle)).length, 0);
-    console.log(`     line types made ${made}; shapes given a dashed style ${dashed}; symbol lines drawn as dashes ${d.lines.symbols}, drawn solid ${d.lines.solidSymbols} (their symbols left out)`);
+    console.log(`     line types made ${made}; shapes given a dashed style ${dashed}; symbol lines drawn as dashes ${d.lines.symbols}, drawn solid ${d.lines.solidSymbols}; lines with their symbols laid along them ${d.lines.symbolLines}, in ${d.lines.symbolPieces} pieces`);
     const failed = Object.entries(w.failed);
     if (failed.length) console.log(`     couldn't make: ${failed.map(([k, n]) => `${k} ${n}`).join(", ")}`);
     const skipped = Object.entries(d.skipped);

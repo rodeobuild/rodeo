@@ -404,7 +404,7 @@ export type ArchicadSymbolItem =
 export interface ArchicadSymbol {
   /** the items in the order the file keeps them */
   readonly items: readonly ArchicadSymbolItem[];
-  /** groups of an item kind not decoded (kinds 1, 2, 4, 6, 7, 8 and above; see the ledger) */
+  /** groups of an item kind not decoded (kinds 1, 2, 4, 6, 8 and above; see the ledger) */
   readonly unread: number;
 }
 
@@ -938,6 +938,9 @@ function symbolItems(r: Reader, groups: number, end: number): ArchicadSymbol {
       for (let i = 0; i < n; i += 2) items.push({ kind: "run", start: v[i], length: v[i + 1] });
     } else if (kind === 9 && n % 4 === 0) {
       for (let i = 0; i < n; i += 4) items.push({ kind: "segment", from: { x: v[i], y: v[i + 1] }, to: { x: v[i + 2], y: v[i + 3] } });
+    } else if (kind === 7 && n % 3 === 0) {
+      // a piece along the line: its start and its length (Drainmatte's three meet its kind 9 pieces' ends)
+      for (let i = 0; i < n; i += 3) items.push({ kind: "segment", from: { x: v[i], y: v[i + 1] }, to: { x: v[i] + v[i + 2], y: v[i + 1] } });
     } else if (kind === 11 && n % 3 === 0) {
       for (let i = 0; i < n; i += 3) items.push({ kind: "circle", centre: { x: v[i], y: v[i + 1] }, radius: v[i + 2] });
     } else if (kind === 12 && n % 5 === 0) {
