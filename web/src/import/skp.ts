@@ -22,7 +22,11 @@
 // lie flat in plan. Scenes and the model's camera come in as named views. A face on a tag of its own
 // keeps it. Unpainted faces take the file's front colour. Hidden faces and instances are left out as
 // SketchUp leaves them out of view, and counted; things on a hidden tag come in, and the file names
-// the tag hidden. Dimensions, section planes and endless guide lines are left out and counted. A
+// the tag hidden. A linear dimension lying in plan comes in as its drawing in plan (its dimension line, two extension
+// lines, an end mark at each end and its text at the middle, turned along it), in a group of its own on its tag; one
+// not in plan, a hidden one, or one with no points is counted. A section plane standing upright comes in as a line
+// across the model in plan, with its name and an arrow for its normal's side, in a group; a plane not upright, a
+// hidden one, or one outside the model is counted. Endless guide lines are left out and counted. A
 // textured material's image (PNG or JPEG) is a texture its parts show, each face's corners placed
 // on it as SketchUp places them (the side's own positioning, else the face's plane at the
 // material's tile size), recoloured as SketchUp colorizes it; a face showing an instance's paint
@@ -32,7 +36,7 @@
 // that was placed also gives `place`, which the app makes the drawing's georeferencing.
 
 import earcut from "earcut";
-import { computeFaceUv, faceUvBasis, isDrawableEdge, parseSkp as readModel, sniffImageMime, type ArcCurve, type Definition, type Edge, type Face, type Material, type SkpModel, type TextEntity, type Vertex } from "openskp";
+import { computeFaceUv, faceUvBasis, isDrawableEdge, parseSkp as readModel, sniffImageMime, type ArcCurve, type Definition, type Dimension, type Edge, type Face, type Material, type SectionPlane, type SkpModel, type TextEntity, type Vertex } from "openskp";
 import { type MeshFile, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "./mesh.ts";
 import { readSkpLocation, skpGeoreference, type SkpLocation } from "./skpGeo.ts";
 import { skpView } from "./skpViews.ts";
@@ -62,6 +66,17 @@ const MM = 25.4;
 const TEXT_POINTS = 12;
 /** how near to zero a plane's or a point's height must be to count as on the ground, in inches */
 const GROUND = 1e-6;
+/** how far from level a dimension's plane, or a section plane's normal, may lean and still count as in plan or upright (one degree) */
+const LEVEL = Math.PI / 180;
+/** a dimension's end mark, each way from the end, on paper in millimetres */
+const TICK_MM = 1.5;
+/** a dimension's text gap above its line, in millimetres on paper */
+const GAP_MM = 0.5;
+/** a section plane's arrow, its shaft and each barb, in millimetres on paper */
+const ARROW_MM = 6;
+const BARB_MM = 1.5;
+/** a section plane's label, from the line's end, in millimetres on paper */
+const LABEL_GAP_MM = 1.5;
 
 /** x' = m[0]x + m[1]y + m[2]z + m[3], and so on for y' (m[4..7]) and z' (m[8..11]) */
 type Affine = readonly number[];
@@ -89,6 +104,9 @@ export function readReason(why: string): string {
 
 /** A SketchUp file: its components as symbols, placed, and the rest as groups and meshes. */
 export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation } {
+  // the file's release, from its braced version: 2021 on is the ZIP container, whose dimensions keep the normal in planeX
+  const release = /\{(\d+)\.\d+\.\d+\}/.exec(new TextDecoder("utf-16le").decode(bytes.subarray(0, 96)));
+  const vff = release ? Number(release[1]) >= 21 : false;
   let model: SkpModel;
   try {
     model = readModel(bytes.slice().buffer);
@@ -342,8 +360,6 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
       else addPoint(n, placed(c.position, m, false), guideTag(c));
     }
     if (!inSymbol) textsOf(n, d, m, tag, depth, skip, false);
-    skip("dimension", d.dimensions.length);
-    skip("section plane", d.sectionPlanes.length);
     for (const inst of d.instances) {
       const child = model.definitions.get(inst.refIdx);
       if (!child) {
@@ -395,6 +411,15 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
       else if (!t.point) skip("text");
       else addText(n, t, m, tag);
     }
+    // dimensions and section planes come in where their texts do, per placement
+    for (const x of d.dimensions) {
+      if (x.hidden) skip("hidden dimension");
+      else addDimension(n, x, m, tag, skip);
+    }
+    for (const p of d.sectionPlanes) {
+      if (p.hidden) skip("hidden section plane");
+      else addSectionPlane(n, p, m, tag, skip);
+    }
     if (!nested || depth >= MAX_DEPTH) return;
     for (const inst of d.instances) {
       const child = model.definitions.get(inst.refIdx);
@@ -419,6 +444,189 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
     if (pushpin && label !== anchor) {
       addShape(n, { shape: { kind: "line", a: { x: anchor[0] * MM, y: anchor[1] * MM }, b: { x: label[0] * MM, y: label[1] * MM } }, ...tint, ...tagged });
     }
+  };
+
+  /** the colour a dimension or section plane is painted, if the file gives one */
+  const paintOf = (materialId: number | null | undefined): { color?: { r: number; g: number; b: number } } => {
+    const c = materialId != null ? model.materialsById.get(materialId)?.color : undefined;
+    return c ? { color: { r: c.r / 255, g: c.g / 255, b: c.b / 255 } } : {};
+  };
+
+  /**
+   * A linear dimension placed by m into n, in plan, as a group of its own: the dimension line between its two points
+   * moved by its offset, an extension line from each point to the line, an end mark at each end, and its text at the
+   * middle, turned along the line and set on the offset's side. Its normal must lean less than LEVEL from up.
+   */
+  const addDimension = (n: MeshTreeNode, x: Dimension, m: Affine, tag: string, skip: (kind: string, k?: number) => void): void => {
+    const axes = dimensionAxes(x, vff);
+    if (!axes || !x.a || !x.b) {
+      skip("dimension without its points or plane");
+      return;
+    }
+    const normal = normalUnder(axes.normal, m);
+    if (Math.abs(normal[2]) < Math.cos(LEVEL)) {
+      skip("dimension not in plan");
+      return;
+    }
+    const a = placedPoint(x.a, m);
+    const b = placedPoint(x.b, m);
+    const dv = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const len = Math.hypot(...dv);
+    if (len < 1e-9) {
+      skip("dimension without length");
+      return;
+    }
+    const along = dv.map((v) => v / len);
+    // in plan, square to the line and to the normal
+    const across = unit(cross(normal, along));
+    // the offset: the file's own vector when it stores one, else the offset distance along the across direction
+    const o = x.offsetVector ? placedVector(x.offsetVector, m) : across.map((v) => v * (x.offset ?? 0));
+    const A = [a[0] + o[0], a[1] + o[1], a[2] + o[2]];
+    const B = [b[0] + o[0], b[1] + o[1], b[2] + o[2]];
+    const pt = (p: readonly number[]): { x: number; y: number } => ({ x: p[0] * MM, y: p[1] * MM });
+    // an end mark: a slash through the end, TICK_MM each way on paper, drawn at paper size about the end
+    const endMark = (p: readonly number[]): NonNullable<MeshTreeNode["shapes"]>[number] => {
+      const u = unit([along[0] + across[0], along[1] + across[1], 0]);
+      const c = pt(p);
+      return { shape: { kind: "line", a: { x: c.x - u[0] * TICK_MM, y: c.y - u[1] * TICK_MM }, b: { x: c.x + u[0] * TICK_MM, y: c.y + u[1] * TICK_MM } }, paper: c };
+    };
+    const lines: NonNullable<MeshTreeNode["shapes"]> = [
+      { shape: { kind: "line", a: pt(A), b: pt(B) } },
+      ...(Math.hypot(...o) > 1e-9 ? [{ shape: { kind: "line" as const, a: pt(a), b: pt(A) } }, { shape: { kind: "line" as const, a: pt(b), b: pt(B) } }] : []),
+      endMark(A),
+      endMark(B),
+    ];
+    const side = Math.hypot(...o) > 1e-9 ? unit(o) : across;
+    // the text: GAP_MM on paper off the line's middle, on the offset's side
+    const middle = pt([(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]);
+    let deg = (Math.atan2(along[1], along[0]) * 180) / Math.PI;
+    if (deg > 90) deg -= 180;
+    if (deg <= -90) deg += 180;
+    const text = x.text || lengthText(len * MM, model.units);
+    const height = (TEXT_POINTS * MM) / 72;
+    const at = { x: middle.x + side[0] * GAP_MM, y: middle.y + side[1] * GAP_MM };
+    const shapes: NonNullable<MeshTreeNode["shapes"]> = [
+      ...lines,
+      { shape: { kind: "text" as const, at, text, height, hAlign: 2, vAlign: 4, angle: deg }, points: TEXT_POINTS, paper: middle },
+    ];
+    const ftag = x.layer && x.layer !== UNTAGGED ? x.layer : tag;
+    const tint = paintOf(x.materialId);
+    for (const s of shapes) Object.assign(s, { ...(ftag ? { tag: ftag } : {}), ...tint });
+    const group: MeshTreeGroup = { name: "Dimension", parts: [], groups: [], instances: [], shapes, ...(ftag ? { tag: ftag } : {}) };
+    n.groups.push(group);
+  };
+
+  /** the bounding box of the model in plan (inches), over every definition placed, memoised per definition; null for an empty model */
+  const boxes = new Map<Definition, { min: number[]; max: number[] } | null>();
+  const boxOf = (d: Definition, depth: number): { min: number[]; max: number[] } | null => {
+    if (boxes.has(d)) return boxes.get(d)!;
+    // a component can't hold itself; a file that says so is read as far as it goes
+    boxes.set(d, null);
+    const min = [Infinity, Infinity, Infinity];
+    const max = [-Infinity, -Infinity, -Infinity];
+    const grow = (p: readonly number[]): void => {
+      for (let i = 0; i < 3; i++) {
+        min[i] = Math.min(min[i], p[i]);
+        max[i] = Math.max(max[i], p[i]);
+      }
+    };
+    for (const v of d.vertices) grow([v.x, v.y, v.z]);
+    if (depth < MAX_DEPTH) {
+      for (const inst of d.instances) {
+        const child = model.definitions.get(inst.refIdx);
+        const cb = child ? boxOf(child, depth + 1) : null;
+        if (!cb) continue;
+        const at = affine(inst.matrix);
+        for (const x of [cb.min[0], cb.max[0]])
+          for (const y of [cb.min[1], cb.max[1]])
+            for (const z of [cb.min[2], cb.max[2]]) grow(placedPoint([x, y, z], at));
+      }
+    }
+    const out = Number.isFinite(min[0]) ? { min, max } : null;
+    boxes.set(d, out);
+    return out;
+  };
+  let plan: { min: number[]; max: number[] } | null | undefined;
+  /** the model's extent in plan, read once */
+  const planExtent = (): { min: number[]; max: number[] } | null => {
+    if (plan === undefined) {
+      const b = boxOf(model.root, 0);
+      plan = b ? { min: b.min.slice(0, 2), max: b.max.slice(0, 2) } : null;
+    }
+    return plan;
+  };
+
+  /**
+   * A section plane placed by m into n, in plan, when it stands upright: a line across the model's extent where the plane
+   * cuts the ground, with its name at one end and an arrow along its normal's side in plan, as a group of its own.
+   */
+  const addSectionPlane = (n: MeshTreeNode, p: SectionPlane, m: Affine, tag: string, skip: (kind: string, k?: number) => void): void => {
+    const [pa, pb, pc, pd] = p.plane;
+    const k = pa * pa + pb * pb + pc * pc;
+    if (!(k > 0)) {
+      skip("section plane without a normal");
+      return;
+    }
+    const normal = normalUnder([pa, pb, pc], m);
+    if (Math.abs(normal[2]) > Math.sin(LEVEL)) {
+      skip("section plane not upright");
+      return;
+    }
+    const box = planExtent();
+    if (!box) {
+      skip("section plane outside the model");
+      return;
+    }
+    // a point on the plane, placed; along the plane's trace in plan, which is square to its normal
+    const P = placedPoint([(-pd * pa) / k, (-pd * pb) / k, (-pd * pc) / k], m);
+    const t = unit([-normal[1], normal[0], 0]);
+    // the part of the trace inside the model's extent, by the slab method on x and y
+    let lo = -Infinity;
+    let hi = Infinity;
+    for (const i of [0, 1]) {
+      if (Math.abs(t[i]) < 1e-12) {
+        if (P[i] < box.min[i] || P[i] > box.max[i]) {
+          lo = 1;
+          hi = 0;
+        }
+        continue;
+      }
+      const s1 = (box.min[i] - P[i]) / t[i];
+      const s2 = (box.max[i] - P[i]) / t[i];
+      lo = Math.max(lo, Math.min(s1, s2));
+      hi = Math.min(hi, Math.max(s1, s2));
+    }
+    if (!(lo < hi)) {
+      skip("section plane outside the model");
+      return;
+    }
+    const E1 = [P[0] + t[0] * lo, P[1] + t[1] * lo];
+    const E2 = [P[0] + t[0] * hi, P[1] + t[1] * hi];
+    const pt = (q: readonly number[]): { x: number; y: number } => ({ x: q[0] * MM, y: q[1] * MM });
+    // the arrow: from the line's middle along the normal's side in plan, with two barbs back from its tip, drawn at paper
+    // size about the middle (its lengths are millimetres on paper)
+    const v = unit([normal[0], normal[1], 0]);
+    const mid = pt([(E1[0] + E2[0]) / 2, (E1[1] + E2[1]) / 2]);
+    const tip = { x: mid.x + v[0] * ARROW_MM, y: mid.y + v[1] * ARROW_MM };
+    const perp = [-v[1], v[0]];
+    const barb = (side: number): { x: number; y: number } => ({ x: tip.x - v[0] * BARB_MM + side * perp[0] * BARB_MM * 0.5, y: tip.y - v[1] * BARB_MM + side * perp[1] * BARB_MM * 0.5 });
+    const shapes: NonNullable<MeshTreeNode["shapes"]> = [
+      { shape: { kind: "line", a: pt(E1), b: pt(E2) } },
+      { shape: { kind: "line", a: mid, b: tip }, paper: mid },
+      { shape: { kind: "line", a: tip, b: barb(1) }, paper: mid },
+      { shape: { kind: "line", a: tip, b: barb(-1) }, paper: mid },
+    ];
+    // the name or label at the line's high end, reading along the line
+    let deg = (Math.atan2(t[1], t[0]) * 180) / Math.PI;
+    if (deg > 90) deg -= 180;
+    if (deg <= -90) deg += 180;
+    const end = pt(E2);
+    const at = { x: end.x + t[0] * LABEL_GAP_MM, y: end.y + t[1] * LABEL_GAP_MM };
+    const label = p.label || p.name || "Section";
+    shapes.push({ shape: { kind: "text", at, text: label, height: (TEXT_POINTS * MM) / 72, hAlign: 1, vAlign: 3, angle: deg }, points: TEXT_POINTS, paper: end });
+    const ftag = p.layer && p.layer !== UNTAGGED ? p.layer : tag;
+    for (const s of shapes) Object.assign(s, ftag ? { tag: ftag } : {});
+    n.groups.push({ name: p.name || "Section plane", parts: [], groups: [], instances: [], shapes, ...(ftag ? { tag: ftag } : {}) });
   };
 
   const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
@@ -511,6 +719,67 @@ function faceUvs(f: Face, positioned: number[] | null, tile: { width: number; he
     for (let i = 0; i < corners.length; i += 3) out.push(...computeFaceUv([corners[i], corners[i + 1], corners[i + 2]], xr, yr, positioned, w, h));
     return out;
   };
+}
+
+/**
+ * A linear dimension's plane normal and X axis, from openskp's fields. openskp's typings say the two are swapped between
+ * the releases: a classic file's `normal` is the plane normal and `planeX` its X axis; a 2021-on (VFF) file's `planeX` is
+ * the normal (its tag 5BCF) and `normal` the X axis. Checked on the public files: every plan dimension's normal is the
+ * field that lies square to its own measured line.
+ */
+function dimensionAxes(x: Dimension, vff: boolean): { normal: number[]; xAxis: number[] } | null {
+  const normal = vff ? x.planeX : x.normal;
+  const xAxis = vff ? x.normal : x.planeX;
+  return normal && xAxis ? { normal: [...normal], xAxis: [...xAxis] } : null;
+}
+
+/** a unit vector, or the zero vector unchanged */
+function unit(v: readonly number[]): number[] {
+  const len = Math.hypot(v[0], v[1], v[2]);
+  return len < 1e-12 ? [v[0], v[1], v[2]] : [v[0] / len, v[1] / len, v[2] / len];
+}
+
+function cross(a: readonly number[], b: readonly number[]): number[] {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+/**
+ * a plane normal placed by m: the inverse transpose of m's linear part applied to it (a normal stays square to its plane
+ * under a turn, a mirror or a stretch), as a unit vector. The cofactor matrix is the determinant times that inverse
+ * transpose, so its sign is taken out to keep the direction a mirror would give.
+ */
+function normalUnder(n: readonly number[], m: Affine): number[] {
+  const L = [
+    [m[0], m[1], m[2]],
+    [m[4], m[5], m[6]],
+    [m[8], m[9], m[10]],
+  ];
+  const minor = (r: number, c: number): number => {
+    const rows = [0, 1, 2].filter((i) => i !== r);
+    const cols = [0, 1, 2].filter((j) => j !== c);
+    return L[rows[0]][cols[0]] * L[rows[1]][cols[1]] - L[rows[0]][cols[1]] * L[rows[1]][cols[0]];
+  };
+  const sign = determinant(m) < 0 ? -1 : 1;
+  const v = [0, 1, 2].map((r) => sign * [0, 1, 2].reduce((s, c) => s + ((r + c) % 2 ? -1 : 1) * minor(r, c) * n[c], 0));
+  return unit(v);
+}
+
+/**
+ * A length in millimetres as a dimension's text shows it, in the file's own units where it names them (a 2021-on file's
+ * meta data: "Inches", "Feet", "Millimeter" and so on), else in millimetres: to two places in inches and feet, three
+ * in metres, one in centimetres and millimetres, without trailing zeros. SketchUp's own format (decimal, architectural,
+ * fractional) and precision are not read, so this is its decimal form.
+ */
+export function lengthText(mm: number, units: string | null): string {
+  const round = (v: number, places: number): string => String(Math.round(v * 10 ** places) / 10 ** places);
+  const u = (units ?? "").toLowerCase();
+  if (u.startsWith("inch")) return `${round(mm / 25.4, 2)}"`;
+  if (u.startsWith("feet") || u.startsWith("foot")) return `${round(mm / 304.8, 2)}'`;
+  if (u.startsWith("yard")) return `${round(mm / 914.4, 2)}yd`;
+  if (u.startsWith("centim")) return `${round(mm / 10, 1)}cm`;
+  if (u.startsWith("met")) return `${round(mm / 1000, 3)}m`;
+  if (u.startsWith("millim") || !u) return round(mm, 1);
+  return round(mm, 1);
 }
 
 /** (u, v) pairs in the order placed puts their corners in */

@@ -19,6 +19,25 @@ import { evalObjSurface, evalObjSurfaceCut, surfaceTriangles, type ObjSurface, t
 import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./glbMeshopt.ts";
 import type { Property, PropertySets } from "./building.ts";
 
+/** Millimetres in a point. */
+const MM_PER_POINT = 25.4 / 72;
+
+/**
+ * A 2D object of a MeshFile as it is drawn on a layer of paper scale `scale` (1 for 1:1): a text sized in `points` takes
+ * its height from them, and a line or a text placed at paper size (`paper`) is scaled about that point (a line's ends, a
+ * text's anchor), so each reads the same size on paper whatever the layer's scale. Any other object is as given.
+ */
+export function shapeOnLayer(sh: { shape: NewShape; points?: number; paper?: { x: number; y: number } }, scale: number): NewShape {
+  const about = sh.paper;
+  const on = (p: { x: number; y: number }): { x: number; y: number } => (about ? { x: about.x + (p.x - about.x) * scale, y: about.y + (p.y - about.y) * scale } : p);
+  if (sh.shape.kind === "text") {
+    if (sh.points === undefined && !about) return sh.shape;
+    return { ...sh.shape, at: on(sh.shape.at), ...(sh.points !== undefined ? { height: sh.points * MM_PER_POINT * scale } : {}) };
+  }
+  if (about && sh.shape.kind === "line") return { ...sh.shape, a: on(sh.shape.a), b: on(sh.shape.b) };
+  return sh.shape;
+}
+
 export interface MeshPart {
   name: string;
   /** each face's corners, x, y, z triples, in the file's units and axes */
@@ -86,7 +105,11 @@ export interface MeshFile {
    * `lineType` a dashed line's type: its name and its pattern in millimetres in the model, dashes positive, gaps
    * negative and dots 0, as a DXF line type's (the import finds or makes the drawing's line type for it, scaled by
    * the layer it comes in on). `printedLineType` is one whose dashes are millimetres on paper (a Rhino linetype with
-   * printed distances): the same on every layer whatever its scale. Left out, each takes the drawing's own attributes.
+   * printed distances): the same on every layer whatever its scale. `paper` marks a line or a text placed at paper size
+   * about that point (millimetres in the model), as a dimension's end mark, its text's gap or a section plane's arrow:
+   * a line's ends and a text's anchor are given as at 1:1, and the layer it comes in on scales them about the point
+   * (shapeOnLayer). Left out, each takes the drawing's own
+   * attributes.
    */
   shapes?: {
     shape: NewShape;
@@ -98,6 +121,7 @@ export interface MeshFile {
     lineType?: { name: string; dashes: number[] };
     printedLineType?: { name: string; dashes: readonly number[] };
     points?: number;
+    paper?: { x: number; y: number };
     source?: string;
   }[];
   /**

@@ -33,7 +33,7 @@ import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/i
 import { ifcReader, parseAnyIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
 import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "../import/building.ts";
-import { countOf, jsonModelFormat, nearOrigin, objText, xmlModelFormat, parse3ds, parse3dsZip, parseGltf, parseObj, parseObjZip, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "../import/mesh.ts";
+import { countOf, jsonModelFormat, nearOrigin, objText, xmlModelFormat, parse3ds, parse3dsZip, parseGltf, parseObj, parseObjZip, parseStl, shapeOnLayer, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "../import/mesh.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import type { Read3dmStep } from "../import/rhino.ts";
@@ -52,6 +52,9 @@ import { mmPerPt } from "./textMenu.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
+
+/** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
+const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
 
 /** The 3D formats File > Import reads. */
 export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "houdini" | "rvm" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "brep" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
@@ -946,8 +949,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
           s,
           layerId,
           shapeAt.map((i) => {
-            const { shape, points } = shapes[i];
-            return points !== undefined && shape.kind === "text" ? { ...shape, height: points * mmPerPt(layerId) } : shape;
+            return shapeOnLayer(shapes[i], layerScale(layerId));
           }),
           shapeAt.map((i) => shapeAttrs(drawAttrs, colorOf, shapes[i], styleOf, printedStyleOf)),
           // each 2D object on the class its tag names (an IFC grid's, an annotation's type), as the parts are
@@ -1075,9 +1077,9 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
           ...(q.color || q.weight !== undefined || q.lineType || q.printedLineType ? { attrs: shapeAttrs(undefined, colorOf, q, styleOf, printedStyleOf) } : {}),
         })),
         loci: (n.points ?? []).map((q) => ({ at: q.at.map((v) => v * mm), classIndex: classOf(q.tag) })),
-        // 2D objects are in millimetres already; a text sized in points takes the layer's scale
+        // 2D objects are in millimetres already; a text sized in points, or a mark at paper size, takes the layer's scale
         shapes: (n.shapes ?? []).map((sh) => ({
-          shape: sh.points !== undefined && sh.shape.kind === "text" ? { ...sh.shape, height: sh.points * mmPerPt(layerId) } : sh.shape,
+          shape: shapeOnLayer(sh, layerScale(layerId)),
           attrs: shapeAttrs(drawAttrs, colorOf, sh, styleOf, printedStyleOf),
           ...(sh.tag ? { classIndex: classOf(sh.tag) } : {}),
         })),

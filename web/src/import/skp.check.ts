@@ -22,8 +22,8 @@ import { deflateSync } from "node:zlib";
 import { buildScene, create, createVff, type Matrix3x3 } from "openskp";
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx, type MeshNode } from "../core/index.ts";
-import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode } from "./mesh.ts";
-import { parseSkp, readReason } from "./skp.ts";
+import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode, shapeOnLayer } from "./mesh.ts";
+import { lengthText, parseSkp, readReason } from "./skp.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -238,7 +238,7 @@ check(
 check(named("Cube") < named("Pair"), "a symbol made before any that place it");
 const cubeParts = tree.symbols[named("Cube")].content.parts;
 check(cubeParts.length === 1 && cubeParts[0].faces.length === 6 && !!cubeParts[0].color && near(cubeParts[0].color.r, 242 / 255) && !cubeParts[0].tag, `the symbol's own faces once, unpainted and untagged, in the file's front colour (${JSON.stringify(cubeParts[0].color)})`);
-check(top.groups.map((g) => g.name).join() === "Plate", "a group placed as a group of its own contents");
+check(top.groups.filter((g) => g.name !== "Dimension").map((g) => g.name).join() === "Plate", "a group placed as a group of its own contents");
 check(
   top.lines?.length === 3 && top.lines.every((l) => !l.tag || l.tag === "Guides"),
   `the edges no face uses joined into two lines, and the bounded guide line a third (${JSON.stringify(top.lines?.map((l) => [l.points.length / 3, l.closed, l.tag]))})`,
@@ -294,9 +294,115 @@ check(!!loose[1].color && near(loose[1].color.r, 1) && loose[1].name === "Red", 
 const sk = read.skipped;
 check(sk["hidden face"] === 6, `the hidden instance's faces left out (${sk["hidden face"]})`);
 check(
-  sk.text === undefined && sk["endless guide line"] === 1 && sk.dimension === 1 && sk["section plane"] === 1 && !sk.line && !sk.guide && !sk.image,
-  `an endless guide line, a dimension and a section plane counted once, nothing else (${JSON.stringify(sk)})`,
+  sk.text === undefined && sk["endless guide line"] === 1 && sk.dimension === undefined && sk["section plane not upright"] === 1 && sk["section plane"] === undefined && !sk.line && !sk.guide && !sk.image,
+  `an endless guide line counted once, the plan dimension drawn, the upright-less section plane counted (${JSON.stringify(sk)})`,
 );
+// the plan dimension is drawn as its own group, in plan
+check(top.groups.map((g) => g.name).join() === "Dimension,Plate", `the dimension is a group of its own, before the Plate (${top.groups.map((g) => g.name).join()})`);
+// dimensions in plan and section planes, built with openskp's writer: a plan dimension with a text of its own, an
+// elevation and a hidden dimension counted, a dimension inside a component placed plain and turned, and a section plane
+// across a sheet's extent in plan, an upright-less and a hidden one counted
+type Shp = NonNullable<MeshTreeNode["shapes"]>[number]["shape"];
+const lineEnds = (s: Shp | undefined): number[] | null => (s?.kind === "line" ? [s.a.x, s.a.y, s.b.x, s.b.y] : null);
+const textOfShape = (s: Shp | undefined): { at: { x: number; y: number }; text: string; angle?: number; hAlign?: number; vAlign?: number } | null =>
+  s?.kind === "text" ? { at: s.at, text: s.text, ...(s.angle !== undefined ? { angle: s.angle } : {}), ...(s.hAlign !== undefined ? { hAlign: s.hAlign } : {}), ...(s.vAlign !== undefined ? { vAlign: s.vAlign } : {}) } : null;
+const near2 = (p: { x: number; y: number }, x: number, y: number): boolean => near(p.x, x) && near(p.y, y);
+
+const ann = create();
+const ruler = ann.addComponentDefinition("Ruler", (d) => {
+  d.addFace([
+    [0, 0, 0],
+    [10, 0, 0],
+    [10, 1, 0],
+    [0, 1, 0],
+  ]);
+  d.addDimension([0, 0, 0], [10, 0, 0], [0, 5, 0]);
+});
+ann.addDimension([0, 0, 0], [30, 0, 0], [0, 10, 0]); // plan, read back as lying up (normal z)
+ann.addDimension([0, 0, 0], [0, 0, 10], [0, 5, 0]); // an elevation: its normal lies across the plan
+ann.addDimension([0, 0, 0], [5, 0, 0], [0, 3, 0], { hidden: true });
+ann.addDimension([0, 20, 0], [0, 0, 0], [5, 0, 0], { text: "Sill" }); // plan, the file's own text
+ann.addInstance(ruler, { translation: [100, 0, 0] });
+ann.addInstance(ruler, { translation: [0, 100, 0], matrix3x3: turn });
+const annRead = parseSkp(ann.toBytes());
+const annTop = annRead.tree!.top;
+const dimGroups = annTop.groups.filter((g) => g.name === "Dimension");
+check(dimGroups.length === 4, `four dimensions drawn: the plan one, the one with its own text, and the ruler's in each of its two placements (${dimGroups.length})`);
+check(annRead.skipped["dimension not in plan"] === 1 && annRead.skipped["hidden dimension"] === 1 && annRead.skipped.dimension === undefined, `the elevation and the hidden dimension counted, once each (${JSON.stringify(annRead.skipped)})`);
+const [planDim, sillDim, rulerAt, rulerTurned] = dimGroups;
+check(planDim.shapes?.length === 6, `a dimension is its line, two extension lines, an end mark at each end and its text (${planDim.shapes?.length})`);
+const pl = planDim.shapes ?? [];
+// 30 inches along x at y 10: the line 10 inches off the points, in millimetres
+const dimLine = lineEnds(pl[0]?.shape);
+check(!!dimLine && near(dimLine[0], 0) && near(dimLine[1], 254) && near(dimLine[2], 762) && near(dimLine[3], 254), `the dimension line runs from (0,254) to (762,254) mm (${dimLine})`);
+const extA = lineEnds(pl[1]?.shape);
+const extB = lineEnds(pl[2]?.shape);
+check(!!extA && near(extA[0], 0) && near(extA[1], 0) && near(extA[2], 0) && near(extA[3], 254), `the first extension line runs from its point to the line (${extA})`);
+check(!!extB && near(extB[0], 762) && near(extB[1], 0) && near(extB[2], 762) && near(extB[3], 254), `the second runs from the other point to the line (${extB})`);
+const planText = textOfShape(pl[5]?.shape);
+check(!!planText && near2(planText.at, 381, 254.5) && planText.text === "762" && near(planText.angle ?? 0, 0) && planText.hAlign === 2 && planText.vAlign === 4, `its text is the length in millimetres at the middle, just above the line, not turned (${JSON.stringify(planText)})`);
+const sillLine = lineEnds(sillDim.shapes?.[0]?.shape);
+check(!!sillLine && near(sillLine[0], 127) && near(sillLine[1], 508) && near(sillLine[2], 127) && near(sillLine[3], 0), `a dimension offset by its vector runs at x 127 mm, from its first point's side (${sillLine})`);
+const sillText = textOfShape(sillDim.shapes?.[5]?.shape);
+check(!!sillText && sillText.text === "Sill" && near(sillText.angle ?? 0, 90), `the file's own text replaces the measured length, turned along the line (${JSON.stringify(sillText)})`);
+// the ruler placed plain: its line is its points moved by its offset, 10 inches long
+const rulerLine = lineEnds(rulerAt.shapes?.[0]?.shape);
+check(!!rulerLine && near(rulerLine[0], 2540) && near(rulerLine[1], 127) && near(rulerLine[2], 2794) && near(rulerLine[3], 127), `a dimension inside a component comes in at its placement (${rulerLine})`);
+// the ruler placed turned: the same length, its text on its midpoint's offset, turned along the line
+const turnedLine = lineEnds(rulerTurned.shapes?.[0]?.shape);
+const turnedText = textOfShape(rulerTurned.shapes?.[5]?.shape);
+const lineLen = turnedLine ? Math.hypot(turnedLine[2] - turnedLine[0], turnedLine[3] - turnedLine[1]) : 0;
+// the text reads along the line, turned to within 90 degrees either way
+const readable = (deg: number): number => (deg > 90 ? deg - 180 : deg <= -90 ? deg + 180 : deg);
+const expectAngle = turnedLine ? readable((Math.atan2(turnedLine[3] - turnedLine[1], turnedLine[2] - turnedLine[0]) * 180) / Math.PI) : NaN;
+check(!!turnedLine && near(lineLen, 254, 1e-6), `a turned dimension keeps its length (${lineLen} mm)`);
+check(!!turnedText && turnedLine !== null && near(turnedText.text.length, 3) && near(expectAngle, turnedText.angle ?? NaN, 1e-6), `and its text turns with the line (${turnedText?.angle} against ${expectAngle})`);
+const midX = turnedLine ? (turnedLine[0] + turnedLine[2]) / 2 : NaN;
+const midY = turnedLine ? (turnedLine[1] + turnedLine[3]) / 2 : NaN;
+check(!!turnedText && near(Math.hypot(turnedText.at.x - midX, turnedText.at.y - midY), 0.5, 1e-6), "and sits half a millimetre off the middle of the line");
+// the end marks and the text's gap are paper sizes: on a 1:48 layer the mark is 48 times as long about its end, and the
+// text 48 times as far off the line, while the line itself keeps its model length
+const markA = pl[3];
+const onPlan = markA ? lineEnds(shapeOnLayer(markA, 48)) : null;
+const markLen = onPlan ? Math.hypot(onPlan[2] - onPlan[0], onPlan[3] - onPlan[1]) : 0;
+const markMid = onPlan ? { x: (onPlan[0] + onPlan[2]) / 2, y: (onPlan[1] + onPlan[3]) / 2 } : { x: NaN, y: NaN };
+check(!!markA?.paper && near(markLen, 2 * 1.5 * 48, 1e-6) && near2(markMid, 0, 254), `an end mark is 3 mm on paper, 144 mm on a 1:48 layer, about the line's end (${markLen})`);
+const textOn = pl[5] ? shapeOnLayer(pl[5], 48) : null;
+check(textOn?.kind === "text" && near2(textOn.at, 381, 254 + 0.5 * 48) && near(textOn.height, 12 * (25.4 / 72) * 48, 1e-6), `its text is 12 points and half a millimetre off the line on paper at 1:48 (${JSON.stringify(textOn)})`);
+const lineOn = lineEnds(shapeOnLayer(pl[0], 48));
+check(!!lineOn && near(lineOn[2] - lineOn[0], 762), "the dimension line keeps its length in the model at 1:48");
+// the measured length in the file's own units, where a 2021-on file names them, else millimetres
+check(
+  lengthText(762, "Inches") === '30"' && lengthText(762, "Feet") === "2.5'" && lengthText(1234.5, "Millimeter") === "1234.5" && lengthText(1234.5, "Centimeter") === "123.5cm" && lengthText(1234.5, "Meter") === "1.235m" && lengthText(762, null) === "762",
+  `a length in inches, feet, millimetres, centimetres, metres, and millimetres for a file that names none (${["Inches", "Feet", "Millimeter", "Centimeter", "Meter", null].map((u) => lengthText(u === "Inches" || u === "Feet" || u === null ? 762 : 1234.5, u)).join(" ")})`,
+);
+
+// a section plane across the sheet's extent in plan, with its name, its arrow, and the upright-less and hidden ones counted
+const sec = create();
+sec.addGroup((d) =>
+  d.addFace([
+    [0, 0, 0],
+    [100, 0, 0],
+    [100, 80, 0],
+    [0, 80, 0],
+  ]),
+);
+sec.addSectionPlane([50, 0, 0], [1, 0, 0]);
+sec.addSectionPlane([10, 0, 0], [1, 0, 0], { hidden: true });
+sec.addSectionPlane([0, 0, 5], [0, 0, 1]);
+const secRead = parseSkp(sec.toBytes());
+const marks = secRead.tree!.top.groups.filter((g) => g.name === "Section plane");
+check(marks.length === 1 && secRead.skipped["hidden section plane"] === 1 && secRead.skipped["section plane not upright"] === 1, `one upright section plane drawn, the hidden one and the level one counted (${JSON.stringify(secRead.skipped)})`);
+const ms = marks[0]?.shapes ?? [];
+const cut = lineEnds(ms[0]?.shape);
+check(!!cut && near(cut[0], 1270) && near(cut[1], 0) && near(cut[2], 1270) && near(cut[3], 2032), `the plane is a line across the sheet at x 50 in, from y 0 to y 80 in (${cut})`);
+const shaft = lineEnds(ms[1]?.shape);
+check(!!shaft && near(shaft[0], 1270) && near(shaft[1], 1016) && near(shaft[2], 1276) && near(shaft[3], 1016), `its arrow points along the normal in plan (${shaft})`);
+const shaftOn = ms[1] ? lineEnds(shapeOnLayer(ms[1], 48)) : null;
+check(!!shaftOn && near(shaftOn[0], 1270) && near(shaftOn[1], 1016) && near(shaftOn[2], 1270 + 6 * 48) && near(shaftOn[3], 1016), `its arrow is 6 mm on paper: 288 mm on a 1:48 layer, from the line (${shaftOn})`);
+const label = textOfShape(ms[4]?.shape);
+check(!!label && label.text === "Section" && near2(label.at, 1270, 2033.5) && near(label.angle ?? 0, 90), `its label sits at the line's far end (${JSON.stringify(label)})`);
+
 // the text at the origin comes in as text, its pushpin leader (openskp's writer gives one) as a line to the label, 12 points
 const textShape = top.shapes?.find((x) => x.shape.kind === "text" && x.shape.text === "note");
 check(!!textShape && near(textShape.shape.kind === "text" ? textShape.shape.at.x : 1, 381) && textShape.points === 12, `a text comes in as text at its label, 12 points (${JSON.stringify(textShape)})`);

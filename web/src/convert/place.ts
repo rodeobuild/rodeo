@@ -14,7 +14,7 @@ import { pictureSize } from "../import/svgImage.ts";
 import { MAX_NESTED_SUBPATHS, type PdfPage } from "../import/pdf.ts";
 import { gradientFills } from "../import/pdfGradient.ts";
 import { pageShapes } from "../import/pdfPage.ts";
-import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode, treeFaces, treeLines } from "../import/mesh.ts";
+import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode, shapeOnLayer, treeFaces, treeLines } from "../import/mesh.ts";
 
 const MM_PER_PT = 25.4 / 72;
 /** Pen weights are in mils, a thousandth of an inch: per millimetre and per point. */
@@ -548,7 +548,7 @@ function layerScaleOf(s: EditSession, layerId: string): number {
 
 /** A 2D object as a model's shape: a text given in points takes the layer's scale, and its colour is its pen. */
 function drawnObject(sh: Drawn, scale: number, colorOf: ColorOf, styles: Styles): { shape: NewShape; attrs: Partial<Attributes> | undefined } {
-  const shape: NewShape = sh.points !== undefined && sh.shape.kind === "text" ? { ...sh.shape, height: sh.points * MM_PER_PT * scale } : sh.shape;
+  const shape: NewShape = shapeOnLayer(sh, scale);
   return { shape, attrs: shapeAttrs(undefined, colorOf, sh, styles.styleOf, styles.printedStyleOf) };
 }
 

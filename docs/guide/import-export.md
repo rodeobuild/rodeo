@@ -506,10 +506,11 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) with sph
 - Edges that aren't part of a face come in as 3D polygons, and an arc lying flat on the ground as a true arc. Images come in as faces showing their picture. Guides come in on their own tag's class, else a Guides class; guides hidden in SketchUp are left out and counted.
 - A face on a tag of its own goes on that tag's class, and faces with no material take the model's own face colour.
 - Texts come in as 2D text where they point, with their leader, in 12 point (SketchUp's own size isn't read). A text inside a component comes in at each place the component is placed, beside it.
+- Dimensions drawn in plan come in as 2D dimension drawings: the dimension line, its extension lines, a tick at each end and the length, in the model's own units (SketchUp 2021 and newer; millimetres for older files) or the dimension's own text. The ticks and the text keep their size on paper on a layer of any scale. A section plane standing upright comes in as a line across the model with its name and an arrow showing which way it faces.
 - Scenes and the view the model was saved in become saved views.
 - A model placed with **Add Location** opens with its place and north as the drawing's georeferencing (**File › Document Settings › Georeferencing…**), unless the drawing already has one. Its shadow date and time aren't used.
 
-**Limits:** hidden geometry, dimensions and section planes are left out, and Rodeo says what it left out. Arcs that are raised or tilted come in as lines.
+**Limits:** hidden geometry, dimensions that aren't drawn in plan and section planes lying flat are left out, and Rodeo says what it left out; radial dimensions aren't read. A dimension's length is shown as a decimal (SketchUp's architectural or fractional format isn't read). Arcs that are raised or tilted come in as lines.
 
 ### Archicad projects
 
