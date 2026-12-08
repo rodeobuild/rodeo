@@ -6,7 +6,7 @@
 // whose shapes are GDL scripts, get the box of their sizes.
 
 import earcut from "earcut";
-import type { Pt } from "../../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 
 export type Vec = readonly [number, number, number];
 

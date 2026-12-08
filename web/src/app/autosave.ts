@@ -8,7 +8,7 @@
 // File > Recover Drawings… lists every copy kept. Copies expire after seven days. In a browser,
 // drawings over AUTOSAVE_MAX_BYTES or with held parts are excluded because serialization needs
 // another drawing's worth of memory. Edit > Preferences (prefs.ts) controls the interval.
-import type { EditSession } from "../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { shell } from "../platform/shell.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

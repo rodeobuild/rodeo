@@ -12,7 +12,7 @@
 // values that changed written into them, as part of the edit (one undo). On a drawing where
 // that takes long it waits for a pause in the editing instead.
 
-import type { EditSession } from "../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { readShow, writeShowIn } from "../features/theatre/show.ts";
 import { followEdits } from "./ext.ts";
 import { store } from "./state.ts";

@@ -13,8 +13,8 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { openVwx } from "../../core/index.ts";
-import type { Pt } from "../../core/types.ts";
+import { openVwx } from "@rodeo.build/vwx";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { buildParts } from "./build.ts";
 import { readPlan, wallPaths, type PlanInput, type PlanReading } from "./plan.ts";
 

@@ -10,7 +10,7 @@ import { h } from "../../app/dom.ts";
 import { appContext, registerOverlay, type AppContext } from "../../app/ext.ts";
 import { pickObject } from "../../app/hittest.ts";
 import { store } from "../../app/state.ts";
-import type { ObjectInfo, Pt } from "../../core/index.ts";
+import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import type { V3 } from "./guestDoc.ts";
 
 export type PageAnswer<T> = { readonly kind: "value"; readonly value: T } | { readonly kind: "keyword"; readonly word: string } | { readonly kind: "text"; readonly text: string } | { readonly kind: "enter" } | { readonly kind: "cancel" };

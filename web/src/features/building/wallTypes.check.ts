@@ -5,8 +5,8 @@
 // layers changed updates every wall of it; a flipped wall has its first layer on the other side;
 // the record saves and reopens.
 
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx, plainWallSize } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx, plainWallSize } from "@rodeo.build/vwx";
 import { parseLayers } from "./layers.ts";
 import { materialOf } from "./materials.ts";
 import { faceOutward, flipWall, markWall, retypeWall, STARTING_TYPES, templateOf, unmarkWall, updateWallsOfType, wallsOfType, wallTemplateOf, wallTypeOf } from "./wallTypes.ts";

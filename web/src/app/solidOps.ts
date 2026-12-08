@@ -5,8 +5,8 @@
 // Push/Pull's Extrude Face builds a slab on a face to add or take away, its Move Face slides a face's
 // corners along their other faces, and Offset Edge offsets a face's loop in its plane. World mm, z up; triangles are 9 numbers each. Kept apart from the page so a check can run it.
 
-import { outward } from "../core/csg.ts";
-import type { Vec3 } from "../core/index.ts";
+import { outward } from "@rodeo.build/vwx/csg";
+import type { Vec3 } from "@rodeo.build/vwx";
 import { capTriangles, type Point3 } from "./loftShapes.ts";
 
 export type { Vec3 };

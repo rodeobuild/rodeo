@@ -5,7 +5,7 @@
 // same units with fronts on its −y side only, a finished back, and a worktop that overhangs on all four
 // sides, centred on y.
 
-import type { Pt, RecordValue } from "../../../core/index.ts";
+import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, info, length, material, text, type BuildingKind, type Gesture, type Values } from "../kind.ts";
 import { box, cylinder, planArc, planDashes, planLine, planPoly, planText, prism, pt, rectRing, roundBar, type Built, type Face, type P3, type PlanItem, type SolidPart } from "../kit.ts";

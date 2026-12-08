@@ -3,7 +3,7 @@
 // can have its own; here there is one for the drawing, kept per file name in this browser as saved
 // views are (a drawing's own georeferencing isn't read yet).
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { moveBy, selectionBounds } from "./commands.ts";
 import { h } from "./dom.ts";
 import { destination, drawingToGeo, formatDegrees, geoToDrawing, parseDegrees, georefThrough, systemName, systemOfEpsg, unprojected, type GeoSystem, type Georef, type LatLon } from "./geoShapes.ts";

@@ -3,7 +3,7 @@
 // Option-click (or dragging it off the picture) deletes it. The samplers are saved with the drawing
 // (samplerData.ts) and drawn over whatever tool is chosen, as Photoshop shows them.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { registerOverlay } from "../../ext.ts";
 import { attempt } from "../../commands.ts";
 import { toast } from "../../toast.ts";

@@ -4,7 +4,7 @@
 // X brings the other forward, Shift+X swaps their colours and D puts back the default, a white
 // fill and a black pen.
 
-import type { Attributes, EditSession } from "../../core/index.ts";
+import type { Attributes, EditSession } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { h } from "../dom.ts";
 import { store } from "../state.ts";

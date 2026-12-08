@@ -5,7 +5,7 @@
 // undo step, with the title blocks' drawn text where it shows a changed value exactly
 // (titleBlockData.ts). Revision and issue data aren't edited here yet.
 
-import type { ObjectRecord, RecordField, RecordValue, VwxDocument } from "../core/index.ts";
+import type { ObjectRecord, RecordField, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

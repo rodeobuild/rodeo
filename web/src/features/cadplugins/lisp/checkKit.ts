@@ -2,9 +2,9 @@
 // an interpreter with every family, and a way to run a program and read what it gave back as AutoLISP
 // prints it. Node only (checks); nothing here is in the editor's bundle.
 
-import { blankDrawing } from "../../../core/blank.ts";
-import { openVwx } from "../../../core/index.ts";
-import type { EditSession } from "../../../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { EditSession } from "@rodeo.build/vwx/types";
 import { GuestDoc, type AppSide } from "../guestDoc.ts";
 import type { Interp } from "./eval.ts";
 import { createLisp } from "./families.ts";

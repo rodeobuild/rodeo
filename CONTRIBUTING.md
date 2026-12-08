@@ -201,7 +201,7 @@ language check in the head of `index.html`, `gallery.html` and
 ## Style
 
 - Match the code around you: its naming, its comment density, its idioms.
-  TypeScript is strict, and the editor's format code (`web/src/core/`) runs
+  TypeScript is strict, and the editor's format code (`web/packages/vwx/src/`) runs
   under Node as well as in the browser, so keep the DOM out of it.
 - New runtime dependencies need a reason, and a licence compatible with the
   AGPL (MIT, BSD, ISC, Apache-2.0, MPL-2.0 and the like). Ship any licence

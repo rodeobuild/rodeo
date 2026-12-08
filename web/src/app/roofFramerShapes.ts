@@ -6,7 +6,7 @@
 // meet; purlins run level across the slopes; plates lie along the eaves under the rafters. Plain
 // data in and out: points in mm, heights above the roof's layer.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { sweep, type Point3, type Solid } from "./solids3d.ts";
 
 export type RoofMemberKind = "rafter" | "ridge" | "hip" | "valley" | "purlin" | "plate";

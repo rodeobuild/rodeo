@@ -5,7 +5,7 @@
 // holes joined in (see joinHoles). Selected objects that are not closed shapes are left alone.
 
 import polygonClipping, { type MultiPolygon, type Pair, type Polygon } from "polygon-clipping";
-import type { EditSession, NewShape, ObjectInfo, Pt, Shape, VwxDocument } from "../core/index.ts";
+import type { EditSession, NewShape, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setEditGroup, setSelection } from "./commands.ts";
 import { ellipsePoints } from "./geom.ts";
 import { arcRadii, isClosedShape } from "./shapes.ts";

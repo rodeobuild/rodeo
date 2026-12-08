@@ -3,7 +3,7 @@
 // shapes; this module sends them to the drawing, keeps them up to date when a parameter or a flip changes, and gives Object
 // Info its layout). A door or window Vectorworks drew is redrawn Rodeo's way when one of its parameters changes.
 
-import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../core/index.ts";
+import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
 import {

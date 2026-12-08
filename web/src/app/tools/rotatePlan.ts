@@ -3,7 +3,7 @@
 // screen's level and an arrowed arc for the way the plan will turn show as the pointer moves. Taken
 // up by the command alone; it ends after the second click, or with Esc, handing back the tool before it.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
 import { endRotatePlan, rotatePlanAlong } from "../planRotation.ts";
 import { ACCENT } from "../renderer.ts";

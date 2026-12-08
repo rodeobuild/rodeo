@@ -3,7 +3,7 @@
 // there. A change of spread or height draws its plants again Rodeo's way where they stand: in plan as
 // Site Planning's Plant tool draws one, in 3D a round canopy, on the ground Vectorworks stood them on.
 
-import type { EditSession, RecordValue } from "../../core/index.ts";
+import type { EditSession, RecordValue } from "@rodeo.build/vwx";
 import { plantPlan } from "../../app/detailShapes.ts";
 import { nearColour } from "../../app/siteModel.ts";
 import { store } from "../../app/state.ts";

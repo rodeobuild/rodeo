@@ -5,7 +5,7 @@
 // sits on the plan wherever it is placed. With no model to read (the gallery's picture) it shows a
 // few blocks instead. Shadows fall on a level plane; ground that rises and falls is not followed.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { sunSky } from "../astro.ts";
 import { bounds, circle, fill, line, pen, polygon, polyline, pt, text, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";

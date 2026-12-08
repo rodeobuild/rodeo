@@ -6,7 +6,7 @@
 // BeginSym and EndSym (and its instances placed), and a plug-in object is copied from one the drawing has.
 
 import { store } from "../../../app/state.ts";
-import type { EditSession, FieldKind, ObjectInfo, RecordValue, ResourceKind, Shape, VwxDocument } from "../../../core/types.ts";
+import type { EditSession, FieldKind, ObjectInfo, RecordValue, ResourceKind, Shape, VwxDocument } from "@rodeo.build/vwx/types";
 import { registerObjectSnapshot, registerResult, registerSnapshot, registerStep } from "../steps.ts";
 
 /** Vectorworks' record field type codes (Appendix E, record field types) as the kinds of field Rodeo keeps. */

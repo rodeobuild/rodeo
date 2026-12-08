@@ -6,7 +6,7 @@
 // run coming down along +x; a deck lies round the origin, its front toward −y. Kept apart from the
 // tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist, distToPolyline, offsetPolyline, pointInPolygon } from "./geom.ts";
 import type { MarkerDrawing } from "./markerShapes.ts";
 

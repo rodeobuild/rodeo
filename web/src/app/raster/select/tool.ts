@@ -4,7 +4,7 @@
 // ops.ts, the marching ants in ants.ts (imported here for its side effect), and the Delete, Fill and
 // Select Subject commands in menu.ts.
 
-import type { BBox, Pt } from "../../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import { setSelection } from "../../commands.ts";
 import { errorMessage, toast } from "../../toast.ts";
 import { store } from "../../state.ts";

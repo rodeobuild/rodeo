@@ -5,7 +5,7 @@
 // in a group with its plan drawing, so Top/Plan shows the drawing and 3D shows the surface.
 
 import earcut from "earcut";
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Rect } from "./clip.ts";
 import type { SiteCategory, SiteGeom } from "./model.ts";
 import { dedupe, offsetLine, samePoint } from "./shapes.ts";

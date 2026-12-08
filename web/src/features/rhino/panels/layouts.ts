@@ -5,8 +5,8 @@
 // Edit… (File > Page Setup…). Double-click makes a layout current, as the status bar's artboard
 // buttons do. Import is greyed: Rodeo has no way to read sheet layers out of a file yet.
 
-import type { LayerInfo, PageSize } from "../../../core/index.ts";
-import { defaultSheetPage } from "../../../core/index.ts";
+import type { LayerInfo, PageSize } from "@rodeo.build/vwx";
+import { defaultSheetPage } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer } from "../../../app/commands.ts";
 import { editInline, h } from "../../../app/dom.ts";
 import { registerPalette } from "../../../app/ext.ts";

@@ -6,7 +6,7 @@
 // first, to create the equipment anyway, round the drawing, or leave those devices out.
 
 import "./connectcad.css";
-import type { BBox, EditSession } from "../../../core/index.ts";
+import type { BBox, EditSession } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { appContext } from "../../../app/ext.ts";

@@ -5,7 +5,7 @@
 
 import type * as THREE from "three";
 import type { View3D } from "../../app/view3d.ts";
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Anchor } from "../../platform/protocol.ts";
 import { repositionPopover } from "./popover.ts";
 import { crit } from "./state.ts";

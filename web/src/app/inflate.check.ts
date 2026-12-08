@@ -4,9 +4,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { blankDrawing } from "../core/blank.ts";
-import { deflateChunks, inflateChunks } from "../core/container.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { deflateChunks, inflateChunks } from "@rodeo.build/vwx/container";
+import { openVwx } from "@rodeo.build/vwx";
 import type { InflateReply, InflateRequest } from "./inflate.worker.ts";
 
 const cases = ["healthy", "unavailable", "startup", "partial-startup", "deflate-crash", "inflate-crash", "subarray-crash", "pending-crash", "post-throws", "file-save", "blob-save"];

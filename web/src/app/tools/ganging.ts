@@ -3,7 +3,7 @@
 // makes a two-fer object and writes the shared value into the devices' records; Rodeo has no two-fer
 // object, so this draws the two-fer's lines and label, grouped in the active class. Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { twoFer, type Gang, type GangBy, type GangCorner } from "../gangingShapes.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

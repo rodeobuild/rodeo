@@ -3,7 +3,7 @@
 // made (live.ts) and saves it as one undo step on release. The Eyedropper lives here too, since it
 // only picks a colour. Each mode's settings are remembered in this browser.
 
-import type { BBox, ObjectInfo, Pt } from "../../../core/index.ts";
+import type { BBox, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { setSelection } from "../../commands.ts";
 import { toast } from "../../toast.ts";
 import { store } from "../../state.ts";

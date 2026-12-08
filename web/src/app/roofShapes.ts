@@ -8,7 +8,7 @@
 // the eave's lowest point, and the Bearing Height is the roof's underside over the Bearing Inset, the
 // Eave Overhang and the Bearing Inset both being measured from the outline.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { pointInPolygon } from "./geom.ts";
 import { prism, type Solid } from "./solids3d.ts";
 

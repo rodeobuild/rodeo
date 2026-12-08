@@ -27,7 +27,7 @@
 
 import earcut from "earcut";
 import { arcPoint } from "./svg.ts";
-import type { Pt, Shape, VwxDocument } from "../core/types.ts";
+import type { Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
 import { ringsOf, type FlatObject, type Model3D, type ModelObject, type ModelPiece } from "./scene3d.ts";
 import { flatOf, type Flat, type FlatRegion } from "./flat.ts";
 import { prismOf, type Prism } from "./prism.ts";

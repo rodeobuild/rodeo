@@ -19,7 +19,7 @@
 // serialized "Home") are refused with a message.
 
 import earcut from "earcut";
-import { outward, subtractMeshes } from "../core/csg.ts";
+import { outward, subtractMeshes } from "@rodeo.build/vwx/csg";
 import { parseCollada, parseKmz } from "./collada.ts";
 import { baseKey, objText, parse3ds, parseObj, parseObjZip, unfoldTree, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
 import { pathOutlines, prismTriangles, type Pt } from "./sh3dOutline.ts";

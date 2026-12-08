@@ -10,7 +10,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openVwx, type EditSession, type Pt, type VwxDocument } from "../../core/index.ts";
+import { openVwx, type EditSession, type Pt, type VwxDocument } from "@rodeo.build/vwx";
 import { drawSpace, reshapeSpace } from "./draw.ts";
 import { allSpaces, boundaryOf, cleanRing, F, measured, netBoundaryOf, signedArea, spaceOf, type Space } from "./model.ts";
 

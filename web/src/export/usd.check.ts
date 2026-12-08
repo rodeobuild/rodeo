@@ -11,8 +11,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { crc32 } from "../core/bytes.ts";
-import type { Mesh3D, ObjectInfo, ObjectRecord, ResourceInfo, VwxDocument } from "../core/types.ts";
+import { crc32 } from "@rodeo.build/vwx/bytes";
+import type { Mesh3D, ObjectInfo, ObjectRecord, ResourceInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { deflate } from "./flate.ts";
 import { usdIdent, usdScene, usdzPackage } from "./usd.ts";
 

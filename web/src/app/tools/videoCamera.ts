@@ -2,7 +2,7 @@
 // way it faces places a video camera (videoCamera.ts), with the lens, body, format, stand and height
 // Preferences sets. Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist, snapAngle, ANGLE_STEP_DEG } from "../geom.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

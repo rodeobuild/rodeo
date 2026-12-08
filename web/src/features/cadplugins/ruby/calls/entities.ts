@@ -2,7 +2,7 @@
 // the drawing's objects and adding, changing and erasing them, through the shared view of the drawing.
 // Lengths cross the bridge in millimetres; Ruby keeps each object's data until the drawing changes.
 
-import type { Affine } from "../../../../core/index.ts";
+import type { Affine } from "@rodeo.build/vwx";
 import type { EntLook, NewEnt } from "../../guestDoc.ts";
 import { needDoc, registerRubyCall } from "../bridge.ts";
 

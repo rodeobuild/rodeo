@@ -5,7 +5,7 @@
 // to the object or the hatch (Vectorworks' non-associative hatch). A hatch sized on the page is
 // drawn at the layer's scale. One undo step.
 
-import type { HatchFill, Pt, Shape } from "../core/index.ts";
+import type { HatchFill, Pt, Shape } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { ellipsePoints } from "./geom.ts";

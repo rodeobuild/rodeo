@@ -4,8 +4,8 @@
 // moves for a moved, recoloured or renamed one; deleted and hidden-layer objects left out; ids
 // inside a group giving the group; the bootstrap's openvwx.on. Exits 1 when a check fails.
 
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { workerSource } from "./bootstrap.ts";
 import { type CallEnv, dispatch } from "./dispatch.ts";
 import type { PluginMesh } from "./meshes.ts";

@@ -4,7 +4,7 @@
 // the lighting devices Vectorworks Spotlight saves, under the field names they use, so an imported plot
 // gets the same paperwork. Everything here is pure: lengths in mm, angles in degrees, weights in kg.
 
-import type { PluginFieldSpec, Pt, RecordField, RecordValue, VwxDocument } from "../../core/index.ts";
+import type { PluginFieldSpec, Pt, RecordField, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import type { Instrument } from "../../app/lightingDeviceShapes.ts";
 
 /** the plug-in format of Rodeo's own instruments */

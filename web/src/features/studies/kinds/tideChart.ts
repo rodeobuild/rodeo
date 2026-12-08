@@ -4,7 +4,7 @@
 // cycle are named, and a row of moons above the plot shows each day's phase, with a faint line down
 // from each new and full moon so the lag to the springs (the tide's age) can be read off.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { apsides, moonPhase, phaseEvents } from "../astro.ts";
 import { circle, fill, line, polygon, polyline, pt, text, textWidth, type Item, type Pen } from "../draw.ts";
 import { registerStudy } from "../engine.ts";

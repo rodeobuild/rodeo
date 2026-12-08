@@ -4,7 +4,7 @@
 // canvas is pressed, it goes away for that drawing; a new empty drawing brings it back. Registers
 // with app/ext.ts when imported. Every label and key is the app's own (its tools, Search Everything).
 
-import type { EditSession } from "../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { byId, h } from "../../app/dom.ts";
 import { appContext, onDocument, onReady } from "../../app/ext.ts";
 import { isLoading, onLoading } from "../../app/loading.ts";

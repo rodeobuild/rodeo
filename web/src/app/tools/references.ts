@@ -12,7 +12,7 @@
 // sheet's, the note under it; with a leader, Towards Target Object clicks the marker then the
 // target, Towards Reference Marker the target then the marker.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "../geom.ts";
 import { gridLine, nextGridLabel, offsetPath, radialPath, sideOf, turnedPath, type BubbleEnds } from "../gridLineShapes.ts";
 import { referenceMarker, type LeaderKind, type ReferenceLeader } from "../markerShapes.ts";

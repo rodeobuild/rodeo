@@ -2,7 +2,7 @@
 // settings (Preferences: its configuration and size, and a window's sill), with its opening cut in the wall (doorWindow.ts).
 // The side clicked is the side it opens to. Create Similar Object copies a door's or window's settings into the tool.
 
-import type { ObjectInfo, Pt, RecordValue } from "../../core/index.ts";
+import type { ObjectInfo, Pt, RecordValue } from "@rodeo.build/vwx";
 import { DOOR_CONFIGS, WINDOW_CONFIGS, type Pt as PlanPt } from "../doorWindowShapes.ts";
 import { buildFrom, DOOR, getterOf, type Kind } from "../doorWindowDraw.ts";
 import { placeInWall } from "../doorWindow.ts";

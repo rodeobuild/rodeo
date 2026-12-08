@@ -9,9 +9,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { IfcAPI } from "web-ifc";
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { Mesh3D, ObjectRecord, VwxDocument } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { Mesh3D, ObjectRecord, VwxDocument } from "@rodeo.build/vwx/types";
 import { exportIfc, IFC_VERSIONS, type IfcVersion, ifcGuid } from "./ifc.ts";
 import { validationResult } from "./ifcValidate.ts";
 

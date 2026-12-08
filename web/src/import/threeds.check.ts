@@ -16,7 +16,7 @@ import { parse3ds, parse3dsZip } from "./threeds.ts";
 import { pngOf, readTga } from "./tga.ts";
 import { zipFiles } from "../export/zip.ts";
 import { export3ds } from "../export/threeds.ts";
-import type { Mesh3D, VwxDocument } from "../core/types.ts";
+import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

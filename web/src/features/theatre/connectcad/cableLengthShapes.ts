@@ -3,7 +3,7 @@
 // racks, with the allowances the Cable Length Options dialog asks for. Kept apart so it runs without
 // the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { insideRing } from "./layoutShapes.ts";
 
 /** how near racks' outlines come to count as side by side, mm */

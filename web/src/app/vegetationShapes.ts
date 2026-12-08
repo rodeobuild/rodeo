@@ -1,7 +1,7 @@
 // A vegetation line's cloud, as AEC > Plants > Vegetation Line draws it round a massed planting.
 // Kept apart from the command so it runs without the page. Sizes are in mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { signedArea } from "./geom.ts";
 
 export interface VegetationCloud {

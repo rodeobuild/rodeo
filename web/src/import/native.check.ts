@@ -23,7 +23,7 @@ import type { Model3D } from "../export/scene3d.ts";
 import { exportStep } from "../export/step.ts";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
 import { answerNative, type CadConvert, type Cadmpeg, type CadmpegConverted, type CadFormat, CadReaderMissing, candidatesOf, type Converted, readConverted, readNative, sniffOf, solidEdgeTransmitStreams, type XtMeshStreams } from "./native.ts";
-import { meshJobs } from "../core/parasolid.ts";
+import { meshJobs } from "@rodeo.build/vwx/parasolid";
 import { loadXtMesherNode } from "../convert/xtNode.ts";
 import { occtLib } from "./occt.ts";
 

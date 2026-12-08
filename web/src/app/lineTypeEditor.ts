@@ -4,7 +4,7 @@
 // in an imperial drawing, inches. A preview follows every change, and the line type's own
 // previews are drawn anew from it on OK. The change is one undo step.
 
-import type { LineType, ResourceInfo, VwxDocument } from "../core/index.ts";
+import type { LineType, ResourceInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

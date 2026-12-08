@@ -9,8 +9,8 @@
 // folder. Purge Unused isn't offered: a colour taken out of a drawing's table would renumber those
 // after it.
 
-import { cancelXt } from "../core/parasolid.ts";
-import { type VwxDocument } from "../core/index.ts";
+import { cancelXt } from "@rodeo.build/vwx/parasolid";
+import { type VwxDocument } from "@rodeo.build/vwx";
 import {
   blend,
   customPalettes,

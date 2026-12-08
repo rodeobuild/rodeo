@@ -7,7 +7,7 @@
 // live, and those read from Vectorworks files keep the drawing their file caches, so neither has
 // anything to update. One undo step.
 
-import type { BBox, Pt, VwxDocument } from "../core/index.ts";
+import type { BBox, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { nextPaint } from "./dom.ts";
 import { showLoading } from "./loading.ts";

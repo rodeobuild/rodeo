@@ -6,7 +6,7 @@
 // here, so the number box and the underline use an estimate of 0.6 × height per character.
 // Free of the page.
 
-import type { EditSession, NewShape, Pt, VwxDocument } from "../../core/index.ts";
+import type { EditSession, NewShape, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { F, nameOf, occupancyOf, ownUnits, type Space, type SpaceFigures } from "./model.ts";
 import { formatArea, formatLength } from "../units.ts";
 

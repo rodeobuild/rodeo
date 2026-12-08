@@ -6,7 +6,7 @@
 // or selects the polygons to look at (points one above another, points in several places), and
 // the list is checked again after each. 3D loci and stakes aren't looked at.
 
-import { SOURCE_TOLERANCE } from "../core/sourceData.ts";
+import { SOURCE_TOLERANCE } from "@rodeo.build/vwx/sourceData";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

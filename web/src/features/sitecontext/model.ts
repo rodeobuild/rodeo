@@ -1,7 +1,7 @@
 // The shared types of Site Context: what an import yields, in drawing millimetres with the y axis
 // up: the OpenStreetMap features, and the terrain as the points of a site model.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 /** The kinds of context: terrain, and the OpenStreetMap kinds. */
 export type SiteCategory = "terrain" | "buildings" | "roads" | "paths" | "rail" | "water" | "green" | "trees" | "facilities";

@@ -4,7 +4,7 @@
 // Enter keeps the selection; Esc puts back the selection and layer there were before.
 // A parse error is shown under the bar with a caret at its position.
 
-import type { BBox } from "../../core/index.ts";
+import type { BBox } from "@rodeo.build/vwx";
 import { h } from "../../app/dom.ts";
 import { setActiveLayer, setEditGroup } from "../../app/commands.ts";
 import { appContext } from "../../app/ext.ts";

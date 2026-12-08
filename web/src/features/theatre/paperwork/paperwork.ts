@@ -4,7 +4,7 @@
 // The figures are reports.ts's. The window follows the drawing while it is open, and waits while a cell or
 // the filter is being typed in. Each tab exports its CSV; Export All (zip) gives every tab at once.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { setEditGroup } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { appContext } from "../../../app/ext.ts";

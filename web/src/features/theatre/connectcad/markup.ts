@@ -3,7 +3,7 @@
 // class ConnectCAD Markup, whose Object Info gives the problem and steps to the other markup of the
 // same finding. A new check takes away the markup an earlier one left on the layers it checks.
 
-import type { Attributes, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "../../../core/index.ts";
+import type { Attributes, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { attempt, setSelection, zoomToSelection } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { appContext, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";

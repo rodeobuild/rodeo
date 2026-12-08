@@ -5,7 +5,7 @@
 // leading zero in a feet-and-inches drawing, as ASME notes write them. Vectorworks makes a plug-in
 // object of it, its leader added by a control point; this draws plain lines and text, grouped.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { HOLE_NOTE_TYPES, TOLERANCE_STYLES, holeNote, type HoleNote, type ToleranceStyle, type Toleranced } from "../gdtShapes.ts";
 import { degToRad, dist } from "../geom.ts";
 import { store } from "../state.ts";

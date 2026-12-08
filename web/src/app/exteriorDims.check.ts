@@ -1,5 +1,5 @@
 // npx tsx src/app/exteriorDims.check.ts
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { exteriorChains, type ExteriorChain, type ExteriorOptions, type ExteriorWall } from "./exteriorDims.ts";
 
 let failed = 0;

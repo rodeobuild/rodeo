@@ -6,7 +6,7 @@
 // rack, at equipment standing on its own, or at the drop point it names (cableRouteShapes.ts); a
 // spare cable between the two drop points it names; and what stands in the way when there's none.
 
-import type { EditSession, Pt } from "../../../core/index.ts";
+import type { EditSession, Pt } from "@rodeo.build/vwx";
 import { alongRacks, cableLength, endAllowance, type CableEnd, type LengthOptions } from "./cableLengthShapes.ts";
 import { cableNetwork, dropPointsIn } from "./cableRoute.ts";
 import { ATTACH, joinAtDrop, joinAtOutline, nodesNear, routeLetter, shortestRoute, shortestRoutes, type Network } from "./cableRouteShapes.ts";

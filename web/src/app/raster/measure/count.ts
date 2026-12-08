@@ -3,7 +3,7 @@
 // to move it; Option-click removes it and the rest renumber. The groups and marks are saved with the
 // drawing (countData.ts) and drawn over whatever tool is chosen, as Photoshop shows them.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { registerOverlay } from "../../ext.ts";
 import { attempt } from "../../commands.ts";
 import { store } from "../../state.ts";

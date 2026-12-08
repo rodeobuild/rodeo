@@ -5,7 +5,7 @@
 // from them. And KM bearing lock nuts, with their tab washers. Pure geometry in mm, centred on the
 // origin.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { empty } from "./gearShapes.ts";
 import type { HoleDrawing } from "./machineShapes.ts";
 

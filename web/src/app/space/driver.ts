@@ -3,7 +3,7 @@
 // Vectorworks made shows as it drew it until a change here draws it again; Reshape moves its corners
 // (the boundary in its path group) and draws it again. Spaces are made with the Space tool.
 
-import type { RecordValue } from "../../core/index.ts";
+import type { RecordValue } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { registerPluginDrivers, type PluginDriver } from "../ext.ts";
 import { store } from "../state.ts";

@@ -5,7 +5,7 @@
 // Escape or a click outside closes it without acting.
 
 import "./loupe.css";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { h } from "./dom.ts";
 import { Renderer } from "./renderer.ts";
 import type { Scene } from "./scene.ts";

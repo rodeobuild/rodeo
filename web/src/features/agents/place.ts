@@ -3,7 +3,7 @@
 // the drawing's colour nearest its own, and the parts that share a group key grouped and named.
 // The caller runs it inside one batch, so the whole build is one undo step.
 
-import type { Attributes, EditSession, NewShape, Pt } from "../../core/types.ts";
+import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx/types";
 import type { BuildPart } from "./build.ts";
 
 export interface Placed {

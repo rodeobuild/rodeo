@@ -7,7 +7,7 @@
 // apart; Tangent to Path turns each copy with the path's direction there. The
 // originals and the path stay; the copies are made as one undo step and selected.
 
-import type { Affine, BBox, Pt } from "../core/index.ts";
+import type { Affine, BBox, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { pathOf } from "./cutting.ts";
 import { h } from "./dom.ts";

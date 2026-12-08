@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { RecordValue } from "../../core/index.ts";
+import type { RecordValue } from "@rodeo.build/vwx";
 import { buildingKinds, contextOf, renderBuilding } from "./engine.ts";
 import { planSvg, solidsSvg, type ViewName } from "./picture.ts";
 

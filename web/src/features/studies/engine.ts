@@ -4,7 +4,7 @@
 // side (menus, Object Info, the gallery) is in driver.ts and gallery.ts. Nothing here touches the
 // window, so checks run it under Node on a blank drawing.
 
-import type { EditSession, PluginFieldSpec, Pt, RecordValue } from "../../core/index.ts";
+import type { EditSession, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import type { Item } from "./draw.ts";
 import { allFields, contextOf, parseDate, parseTime, valuesOf, type FieldDef, type ModelSource, type StudyKind } from "./kind.ts";
 import { handDrawn } from "./sketch.ts";

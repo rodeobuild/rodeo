@@ -16,7 +16,7 @@
 // Outlines are drawn Rectangle (a drag or two clicks) or Polygon (each corner; a double-click, Enter or
 // a click on the first corner closes it). Esc cancels. Space, tools/space.ts, draws its outline this way too.
 
-import type { NewShape, Pt } from "../../core/index.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { placed } from "../detailShapes.ts";
 import { degToRad, dist } from "../geom.ts";
 import {

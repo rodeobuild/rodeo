@@ -1,6 +1,6 @@
 // node check: npx tsx src/app/raster/imageMath.check.ts
 import assert from "node:assert/strict";
-import type { BBox } from "../../core/index.ts";
+import type { BBox } from "@rodeo.build/vwx";
 import { anchoredBox, flattenLayers, flipRaster, intersectBox, layGrid, mergeLayers, pickPixels, placeRaster, rectBox, trimRect, turnBox, turnRaster, unionBox, type Grid, type Layer } from "./imageMath.ts";
 import { newRaster, type Raster } from "./types.ts";
 

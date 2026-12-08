@@ -3,7 +3,7 @@
 // the check after a file comes in (check.ts) can offer to report it. A File is a handle on the
 // disk's copy, so keeping one costs nothing; bytes read from elsewhere are kept as they were.
 
-import type { EditSession } from "../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { onFileIn } from "../../app/ext.ts";
 import { store } from "../../app/state.ts";
 import { fileKind } from "../../platform/failures.ts";

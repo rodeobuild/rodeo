@@ -4,7 +4,7 @@
 // mapped onto a straight rectangle, which becomes the canvas for every picture on the layer, as
 // the Crop tool's crop changes the canvas (imageOps.ts). The maths is in perspectiveMath.ts.
 
-import type { BBox, Pt } from "../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import { ACCENT } from "../renderer.ts";
 import { toast } from "../toast.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolSetting, type ToolSettingValue } from "../tools.ts";

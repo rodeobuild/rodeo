@@ -3,7 +3,7 @@
 // carry their local clock times; the scientific look also marks the perigees and apogees, and its
 // notes give the figures. The abstract look is the discs alone.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { apsides, daysInMonth, moonPhase, phaseEvents, type Apsis, type MoonPhase, type PhaseEvent } from "../astro.ts";
 import { circle, pen, pt, rect, text, textWidth, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";

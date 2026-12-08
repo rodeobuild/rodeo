@@ -5,7 +5,7 @@
 // the drawings and what each was left at; this draws them.
 
 import { appContext, type TabMark } from "./ext.ts";
-import type { ObjectInfo } from "../core/index.ts";
+import type { ObjectInfo } from "@rodeo.build/vwx";
 import { openContextMenu, type Row } from "./menu.ts";
 import { roving } from "./a11y.ts";
 import { h } from "./dom.ts";

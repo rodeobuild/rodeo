@@ -7,8 +7,8 @@
 // spaces.ts itself reads the page and can't be loaded in Node. spacesOn (spaces.ts) isn't reached:
 // its group listing and the Space Tool need the page.
 
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx, type EditSession, type ObjectInfo, type Pt, type RecordFieldSpec, type RecordValue } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx, type EditSession, type ObjectInfo, type Pt, type RecordFieldSpec, type RecordValue } from "@rodeo.build/vwx";
 import type { SpaceGroup } from "../spaces.ts";
 import { convertSpaces, spaceObjectsOn } from "./convert.ts";
 import { F, measured, spaceOf } from "./model.ts";

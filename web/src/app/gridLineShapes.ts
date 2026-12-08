@@ -4,7 +4,7 @@
 // about its centre or offset for the next in a sequence. Kept apart from the tools so it runs
 // without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "./geom.ts";
 import { CHAR_WIDTH, type MarkerDrawing } from "./markerShapes.ts";
 

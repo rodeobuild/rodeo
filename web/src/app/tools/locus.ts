@@ -2,7 +2,7 @@
 // snapped cursor on the active layer in the active class, and selects it, as Vectorworks' 2D Locus
 // tool does. A cross shows where it will go. The tool stays active for more.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { ACCENT } from "../renderer.ts";
 import { store } from "../state.ts";

@@ -2,7 +2,7 @@
 // a sketch of plan points as objects inside the caller's batch. Labels are 3.5 mm on paper, so their height
 // in the drawing is that times the layer's scale (a 1:48 layer draws them 168 mm high).
 
-import type { Attributes, EditSession, Pt } from "../../../core/index.ts";
+import type { Attributes, EditSession, Pt } from "@rodeo.build/vwx";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
 import { fromStage, type StageFrame, type StagePoint } from "../stage.ts";

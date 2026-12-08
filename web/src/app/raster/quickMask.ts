@@ -4,7 +4,7 @@
 // (paint/tool.ts asks quickMaskRaster and quickMaskStrokeEnd). Turned off, the mask becomes the pixel
 // selection again, soft edges kept. Neither change is an undo step, as a pixel selection's changes are not.
 
-import type { BBox } from "../../core/index.ts";
+import type { BBox } from "@rodeo.build/vwx";
 import { appContext, redrawTabs, registerOverlay } from "../ext.ts";
 import { refreshButtons } from "../looks/commands.ts";
 import { store } from "../state.ts";

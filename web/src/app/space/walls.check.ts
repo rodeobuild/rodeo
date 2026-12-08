@@ -4,7 +4,7 @@
 // walls' centre lines); two rooms sharing a 100 mm partition meet on its centre line; an L-shaped
 // room; walls that don't close make no room; and a wall of another thickness on one side.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { roomsOf, type WallRoom } from "./walls.ts";
 
 let failures = 0;

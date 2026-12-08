@@ -8,7 +8,7 @@ import { h } from "../../app/dom.ts";
 import { NEEDS_INTERNET, online } from "../../app/online.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
-import type { RecordValue } from "../../core/index.ts";
+import type { RecordValue } from "@rodeo.build/vwx";
 import { openPanel, type OpenPanel } from "../theatre/ui.ts";
 import { applyStudy, drawingNorth, placeWithClick, startValues, studyWindow } from "./driver.ts";
 import { envOf, renderStudy, studyKinds, studyOf, valuesProblem, type StudyEnv } from "./engine.ts";

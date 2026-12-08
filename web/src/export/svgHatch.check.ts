@@ -4,9 +4,9 @@
 // (hatchLines.ts hatchStrokes, the rules of app/renderer.ts drawHatch) to 1e-3, the writer's rounding. Run from web/:
 //   npx tsx src/export/svgHatch.check.ts
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { FillMapping, HatchFill, Pt } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { FillMapping, HatchFill, Pt } from "@rodeo.build/vwx/types";
 import { hatchStrokes } from "./hatchLines.ts";
 import { exportSvg } from "./svg.ts";
 

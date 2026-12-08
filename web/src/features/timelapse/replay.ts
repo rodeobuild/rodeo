@@ -4,8 +4,8 @@
 // splices the same records the change names into the document, and rebuilds it once per position
 // asked for. check.ts asserts the two give the same bytes.
 
-import { openVwx, type EditSession, type VwxDocument } from "../../core/index.ts";
-import type { Model } from "../../core/model.ts";
+import { openVwx, type EditSession, type VwxDocument } from "@rodeo.build/vwx";
+import type { Model } from "@rodeo.build/vwx/model";
 import { applyOp, type HistoryOp } from "./history.ts";
 
 export class Replayer {

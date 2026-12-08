@@ -5,7 +5,7 @@
 // at the inner edge and midnight again at the outer edge. Summer time moves the clock an hour between
 // its two change days; the marked date and the year's longest and shortest days are noted.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dayOfYear, daysInMonth, seasons, sunDay, type SunDay } from "../astro.ts";
 import { circle, fill, line, pen, polar, polygon, polyline, pt, rect, text, textWidth, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";

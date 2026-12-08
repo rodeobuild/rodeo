@@ -7,7 +7,7 @@
 // groups and is checked against the public samples' DXF twins by dwg.check.ts (DWG_SAMPLES).
 
 import { writeFileSync } from "node:fs";
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { parseDxf, type DxfEntity } from "./dxf.ts";
 
 let failures = 0;

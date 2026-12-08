@@ -4,7 +4,7 @@
 // the pointer, and the lines show as the second click is sought. The tool is taken up by the command
 // alone and hands back to the tool before it, which the settings dialog then follows; Esc gives up.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dividingGuide, dividingJob, dividingShapes, endDividingJob, finishDividingLines, previewCount, type DividingGuide } from "../dividingLines.ts";
 import { pickPx } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";

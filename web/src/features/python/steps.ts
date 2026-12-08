@@ -3,7 +3,7 @@
 // copy of the drawing a script reads holds besides runner.ts's own, the questions a script may ask
 // the editor while it runs, and what is done with the rest of its result when it ends.
 
-import type { EditSession, ObjectInfo, VwxDocument } from "../../core/index.ts";
+import type { EditSession, ObjectInfo, VwxDocument } from "@rodeo.build/vwx";
 
 /** What a step is applied with. */
 export interface StepContext {

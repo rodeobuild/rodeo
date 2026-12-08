@@ -23,7 +23,7 @@ import { functions, type Fn } from "./functions.ts";
 import { triangulate } from "./polygon.ts";
 import { signedVolume } from "./prisms.ts";
 import { apply, det, registerCommands, type Body, type Command, type Face, type Mat, type Model3, type Runtime, type Value, type Vec2, type Vec3 } from "./runtime.ts";
-import { intersectMeshes, subtractMeshes, trimmedMesh, unionMeshes } from "../../core/csg.ts";
+import { intersectMeshes, subtractMeshes, trimmedMesh, unionMeshes } from "@rodeo.build/vwx/csg";
 
 /** Distances this small, in metres, are on the plane. */
 const EPS = 1e-7;

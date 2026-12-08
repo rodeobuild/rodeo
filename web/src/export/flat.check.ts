@@ -5,7 +5,7 @@
 // strip, triangles facing both ways, two triangles meeting only at a corner and more parts than the most are not.
 
 import { flatOf, MOST_REGIONS } from "./flat.ts";
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

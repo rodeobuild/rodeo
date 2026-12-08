@@ -11,8 +11,8 @@
 // each part meets the next; its middle label shows the Cable Run ID and its length. Its line weight
 // follows the Cable Type.
 
-import type { NewShape, Pt } from "../../core/index.ts";
-import { WHITE } from "../../core/attrs.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
+import { WHITE } from "@rodeo.build/vwx/attrs";
 import { between, cable, cableParts, nearestAlong, pathLength, roundCorners, type CableType, type ConnectorMarker, type EndMarker } from "../cableShapes.ts";
 import { dist } from "../geom.ts";
 import { pickObject } from "../hittest.ts";

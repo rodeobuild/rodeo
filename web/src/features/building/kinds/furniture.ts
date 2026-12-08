@@ -4,7 +4,7 @@
 // the back edge on the floor. Tables and rugs are centred on the origin. The chairs of a table are
 // one "Chair Seat" part, so the seat count is that part's faces over six (a box has six).
 
-import type { NewShape, Pt, RecordValue } from "../../../core/index.ts";
+import type { NewShape, Pt, RecordValue } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { choice, info, integer, length, material, text, type BuildingKind, type Values } from "../kind.ts";
 import { add, box, circleRing, cylinder, moved, planLine, planPoly, planText, pt, rectRing, roundBar, rot, scale, sub, turned, type Built, type Face, type PlanItem, type SolidPart } from "../kit.ts";

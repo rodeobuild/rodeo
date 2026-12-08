@@ -5,7 +5,7 @@
 // of slots go on the face, their names numbered on, and whether they fit. Kept apart so it runs without
 // the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { FaceRect, Mounting } from "./rackShapes.ts";
 
 export type SlotMode = "single" | "linear" | "rect";

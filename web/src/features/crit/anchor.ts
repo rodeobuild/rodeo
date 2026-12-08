@@ -3,7 +3,7 @@
 // the middle of the drawing, so its thread can still be read).
 
 import { appContext } from "../../app/ext.ts";
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { store } from "../../app/state.ts";
 import type { Anchor } from "../../platform/protocol.ts";
 import { drawingFrame } from "./popover.ts";

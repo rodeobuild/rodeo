@@ -11,7 +11,7 @@ import { dayLabel, dayOfYear, hourLabel } from "../../../app/heliodon.ts";
 import { menuButton } from "../../../app/menu.ts";
 import { setViz, store } from "../../../app/state.ts";
 import type { RealisticMode, RenderMode, View3D } from "../../../app/view3d.ts";
-import type { CameraInfo } from "../../../core/index.ts";
+import type { CameraInfo } from "@rodeo.build/vwx";
 import { config, onConfig } from "../../account/config.ts";
 import { liveProgress, onProgress, onRenderBusy, renderBusy } from "../bridge.ts";
 import { onRender, patchRender, renderSettings } from "../settings.ts";

@@ -11,8 +11,8 @@
 // the agent chooses); angles in degrees counter-clockwise from +x.
 
 import earcut from "earcut";
-import { cleanMesh, outward, subtractMeshes, unionMeshes } from "../../core/csg.ts";
-import type { Pt } from "../../core/types.ts";
+import { cleanMesh, outward, subtractMeshes, unionMeshes } from "@rodeo.build/vwx/csg";
+import type { Pt } from "@rodeo.build/vwx/types";
 
 // ---- the contract ------------------------------------------------------------------------
 

@@ -3,7 +3,7 @@
 // cropped pixels from every picture on the layer. Enter crops (Canvas Size to the box, imageOps.ts),
 // Escape drops the box. The geometry is in cropMath.ts.
 
-import type { BBox, Pt } from "../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import { ACCENT } from "../renderer.ts";
 import { toast } from "../toast.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolSetting, type ToolSettingValue } from "../tools.ts";

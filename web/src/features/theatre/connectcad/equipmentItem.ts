@@ -10,7 +10,7 @@
 // its make and model, physical and location data, and are renamed with it. Equipment keeps its adapter
 // slots (adapterSlots.ts), drawn on its front or rear in 3D and in its detail and rack elevation views.
 
-import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../../../core/index.ts";
+import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, turnAbout } from "../../../app/commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";

@@ -8,9 +8,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { blankDrawing } from "../../../core/blank.ts";
-import { openVwx } from "../../../core/index.ts";
-import type { EditSession } from "../../../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { EditSession } from "@rodeo.build/vwx/types";
 import { GuestDoc, type AppSide } from "../guestDoc.ts";
 import { rubyHost, type RubySide } from "./bridge.ts";
 import "./calls/index.ts";

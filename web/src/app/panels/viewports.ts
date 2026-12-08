@@ -2,7 +2,7 @@
 // sits on, filterable by name. A click goes to it: its sheet becomes the active
 // layer, the viewport is selected and the window zooms to it.
 
-import type { ViewportInfo } from "../../core/index.ts";
+import type { ViewportInfo } from "@rodeo.build/vwx";
 import { setActiveLayer, setSelection, zoomToSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { openContextMenu } from "../menu.ts";

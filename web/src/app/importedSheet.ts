@@ -3,7 +3,7 @@
 // plain numbers as number cells with the decimals they're written with. Kept apart from the
 // dialog so it runs without the page.
 
-import type { NewSheetCell, NewWorksheet } from "../core/index.ts";
+import type { NewSheetCell, NewWorksheet } from "@rodeo.build/vwx";
 import type { ImportedSheet } from "../import/worksheet.ts";
 import { widthOf } from "./reportRows.ts";
 

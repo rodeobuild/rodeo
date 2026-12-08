@@ -5,7 +5,7 @@
 // slots (adapterSlots.ts), and Make Rack Equipment Worksheet, a click for a rack's contents worksheet
 // (rackWorksheet.ts).
 
-import type { Pt, VwxDocument } from "../../../core/index.ts";
+import type { Pt, VwxDocument } from "@rodeo.build/vwx";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField } from "../../../app/toolPrefs.ts";

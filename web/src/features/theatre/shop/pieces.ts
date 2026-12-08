@@ -2,7 +2,7 @@
 // and its details (the spec flats.ts works from) under "shop.specs" by the piece's id. The prices a cut list costs
 // are under "shop.prices". All of it is show data, so it travels with the file and each change is one undo step.
 
-import type { EditSession } from "../../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { readShow, writeShowIn } from "../show.ts";
 import { SHOP_KEY, type ShopPiece } from "../showTypes.ts";
 import type { ShopSpec } from "./flats.ts";

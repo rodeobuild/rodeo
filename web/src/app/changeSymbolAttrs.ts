@@ -5,7 +5,7 @@
 // new objects. One undo step, after a confirmation naming how many definitions change; every
 // instance draws its definition, so every instance follows.
 
-import { BY_CLASS_KEYS, type Attributes, type ByClassGroup, type ResourceInfo } from "../core/index.ts";
+import { BY_CLASS_KEYS, type Attributes, type ByClassGroup, type ResourceInfo } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { confirmDialog, showDialog } from "./menubar.ts";

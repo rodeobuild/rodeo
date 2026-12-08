@@ -2,7 +2,7 @@
 // its own copy of the model's values, so it stays as it was when the model is changed or deleted, until it's unfrozen,
 // and it draws itself from that copy. With coloured elevations or slopes in plan it has a legend.
 
-import type { EditSession, NewShape, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../core/index.ts";
+import type { EditSession, NewShape, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { afterSiteUpdate, registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
 import { copiedModel, drawnParts, legendOf, modelsIn, modelValues, nearColour, SHOWN_FIELDS, solid, uniqueName } from "./siteModel.ts";

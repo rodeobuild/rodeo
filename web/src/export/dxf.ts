@@ -28,14 +28,14 @@
 // R12 has no layouts: a sheet's objects go into model space as they always did.
 
 import { aciColor } from "../import/dxf.ts";
-import { textBaselines } from "../core/geometry.ts";
-import type { Attributes, BBox, Light3D, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxDocument } from "../core/types.ts";
+import { textBaselines } from "@rodeo.build/vwx/geometry";
+import type { Attributes, BBox, Light3D, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
 import { type Insert3D, type InsertAt, insertOf, insertOf3d, preciseNum } from "./dxfBlocks.ts";
 import { arcPoint, findLayer, shapeBounds, unionBounds } from "./svg.ts";
 import { Handles, MARKERS, encodeChar, ellipseFrame, escapesText, fitText, modernName } from "./dxfModern.ts";
 import { type DxfGradient, type Loop, type PatternLineDxf, dxfGradientOf, fillLoops, patternLineOf, roundRectLoop, smoothSpline, solidFill } from "./dxfHatch.ts";
 import { hatchFamilies } from "./hatchLines.ts";
-import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
+import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
 import { modelOf } from "./scene3d.ts";
 import { IDENTITY_PLACEMENT, type Leaf, leavesOf } from "./dxfSymbols3d.ts";

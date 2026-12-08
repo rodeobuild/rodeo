@@ -4,7 +4,7 @@
 // marks; and a column's section where it stands. Kept apart from the tool so it runs without the
 // page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { steelOutline, type SteelShape, type SteelSize } from "./detailShapes.ts";
 import { dist, offsetPolyline } from "./geom.ts";
 

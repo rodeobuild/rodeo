@@ -2,7 +2,7 @@
 // polylines or polygons inside it. Vectorworks fills the outline less the holes and leaves the holes
 // open, so a hole is never filled on its own; the parent's fill runs round it.
 
-import type { ObjectInfo, Shape } from "../core/index.ts";
+import type { ObjectInfo, Shape } from "@rodeo.build/vwx";
 
 /** A polyline or polygon of at least three points: the shape a hole can be. */
 function isHoleShape(s: Shape | null): boolean {

@@ -2,7 +2,7 @@
 // command line's formats listing and the converter page's format menu. PNG is not in it: the page
 // makes PNG from the SVG on its own, since the core has no rasteriser.
 
-import { RODEO_EXT, RODEO_MIME } from "../core/rodeoFile.ts";
+import { RODEO_EXT, RODEO_MIME } from "@rodeo.build/vwx/rodeoFile";
 import type { FormatInfo } from "./types.ts";
 import type { FormatSpec } from "@rodeo.build/format";
 import { threemfSpec } from "@rodeo.build/3mf/info";

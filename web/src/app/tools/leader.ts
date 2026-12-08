@@ -7,7 +7,7 @@
 // open polygon with a real line marker, so the Attributes palette and Object Info edit it like any
 // line. Shift keeps a segment to 15° steps; Esc cancels.
 
-import type { EditSession, MarkerStyle, Pt } from "../../core/index.ts";
+import type { EditSession, MarkerStyle, Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
 import { makeMarker } from "../optionLists.ts";

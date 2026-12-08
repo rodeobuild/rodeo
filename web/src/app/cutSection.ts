@@ -13,7 +13,7 @@
 // the cut (EditSession.cut3DSection), so the drawing needs a mesh to copy settings from.
 
 import polygonClipping, { type Pair, type Polygon } from "polygon-clipping";
-import type { Attributes, EditSession, NewShape, Pt, SectionCut } from "../core/index.ts";
+import type { Attributes, EditSession, NewShape, Pt, SectionCut } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { canCreateContours, selectedCuttable } from "./compose.ts";
 import type { Scene } from "./scene.ts";

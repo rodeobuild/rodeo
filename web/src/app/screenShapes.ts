@@ -6,7 +6,7 @@
 // its base structure; and the coverage zone in front of a television or video screen where viewers
 // can see it. Kept apart from the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { MarkerDrawing } from "./markerShapes.ts";
 
 export type TvType = "flat" | "crt" | "crtCurved";

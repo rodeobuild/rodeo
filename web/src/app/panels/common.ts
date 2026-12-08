@@ -1,6 +1,6 @@
 // Shared bits for the navigation and inspector panels.
 
-import type { Visibility } from "../../core/index.ts";
+import type { Visibility } from "@rodeo.build/vwx";
 import { h } from "../dom.ts";
 import { visibilityIcon } from "../icons.ts";
 import type { Row } from "../menu.ts";

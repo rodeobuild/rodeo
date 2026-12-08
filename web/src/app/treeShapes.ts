@@ -1,7 +1,7 @@
 // An existing tree in plan, as Site Planning's Existing Tree tool draws it. Kept apart from the tool
 // so it runs without the page. Sizes are in mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export type TreeAction = "retain" | "remove" | "transplant-original" | "transplant-proposed";
 export type RootDisplay = "none" | "zones" | "ball";

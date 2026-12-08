@@ -4,7 +4,7 @@
 // of view; in 3D the same as solids. Everything is in the object's own frame, its pivot (the head on
 // the stand) over its origin, x the way it faces before it pans. Kept apart so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { circleOutline, mapSolid, prism, tube, type Point3, type Solid } from "./solids3d.ts";
 
 /** A camera body: its sensor, in mm. */

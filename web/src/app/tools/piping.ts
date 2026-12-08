@@ -5,7 +5,7 @@
 // figures when it's placed, in a Piping Run record too where the drawing can hold one. They're worked
 // out once: reshaping the path doesn't update them. Esc cancels.
 
-import type { Attributes, EditSession, Pt, RecordFieldSpec, RecordValue, Shape } from "../../core/index.ts";
+import type { Attributes, EditSession, Pt, RecordFieldSpec, RecordValue, Shape } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { CONDUIT_TYPES } from "../conduitSizing.ts";
 import { bendRadii, pipingFigures, runPoints, tagPlace, type PipingFigures, type PipingRun } from "../pipingShapes.ts";

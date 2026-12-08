@@ -11,7 +11,7 @@
 // turn it 90° or flip it about its own axes, its origin kept. "Left" is counter-clockwise looking
 // from the axis's positive end toward the origin. A plane changed so is unsaved until saved.
 
-import type { Vec3 } from "../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 import "./workingPlanes.css";
 import { editInline, h } from "./dom.ts";
 import { appContext, on3d } from "./ext.ts";

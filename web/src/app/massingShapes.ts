@@ -1,7 +1,7 @@
 // The sums for a massing model: a building shell from its outline, its walls, floors and roof as solids and what its
 // roof looks like in plan.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { offsetPolyline } from "./geom.ts";
 import { buildRoof, roofOutline, type EaveProfile } from "./roofShapes.ts";
 import { prism, type Solid } from "./solids3d.ts";

@@ -4,7 +4,7 @@
 // drawing's north, so it reads straight onto a site plan. The figures are the user's own or one of
 // the example tables for a kind of climate (not measurements).
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { arcPoints, circle, compass, fill, polygon, pt, strokes, text, textWidth, type Align, type Item, type VAlign } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import type { BuildContext, Choice, StudyKind, Values } from "../kind.ts";

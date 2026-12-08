@@ -4,13 +4,13 @@
 // whole subtree, named by its GUID. Fingerprints skip the bytes that only say where a record sits,
 // so a unit that moves in the file keeps its hash. DOM-free: bytes in, bytes out.
 
-import { readContainer, writeContainer } from "../../core/container.ts";
-import { buildTree, joinRecords, Rec, splitRecords } from "../../core/records.ts";
-import { auxCount, layerNameAt, MATERIAL_AT, MATERIAL_TYPES, readStr, subtreeEnd } from "../../core/model.ts";
-import { readNameTable, writeNameTable } from "../../core/names.ts";
-import { textStyleAt } from "../../core/geometry.ts";
-import { ATTR_END } from "../../core/attrs.ts";
-import { i16, i32, setI16, setI32, setU16, setU32, setU64, u16, u32, u64 } from "../../core/bytes.ts";
+import { readContainer, writeContainer } from "@rodeo.build/vwx/container";
+import { buildTree, joinRecords, Rec, splitRecords } from "@rodeo.build/vwx/records";
+import { auxCount, layerNameAt, MATERIAL_AT, MATERIAL_TYPES, readStr, subtreeEnd } from "@rodeo.build/vwx/model";
+import { readNameTable, writeNameTable } from "@rodeo.build/vwx/names";
+import { textStyleAt } from "@rodeo.build/vwx/geometry";
+import { ATTR_END } from "@rodeo.build/vwx/attrs";
+import { i16, i32, setI16, setI32, setU16, setU32, setU64, u16, u32, u64 } from "@rodeo.build/vwx/bytes";
 
 /** Container types whose items are units of their own: layer, class list, symbol library, symbol folder. */
 export const SPLIT_TYPES: ReadonlySet<number> = new Set([31, 57, 54, 92]);

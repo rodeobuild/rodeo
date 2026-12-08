@@ -23,7 +23,7 @@
 // Preferences; a click places one, or in Row a line places them along it at the spacing set. Each is
 // a Rodeo Plant object (features/landmark/rodeoPlant.ts), which a plant schedule counts.
 
-import type { EditSession, Attributes, ByClassGroup, NewShape, Pt } from "../../core/index.ts";
+import type { EditSession, Attributes, ByClassGroup, NewShape, Pt } from "@rodeo.build/vwx";
 import { addAndSelect, attempt, setEditGroup, setSelection } from "../commands.ts";
 import { nearColour } from "../siteModel.ts";
 import { addRodeoPlant, PLANT_CANOPY, type PlantInfo } from "../../features/landmark/rodeoPlant.ts";

@@ -3,7 +3,7 @@
 // passes through a wheel's bore), worms and springs lie along x as their drawings run, each with its lowest point on the layer. Kept
 // apart from the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { chainLinks, plateThickness, type ChainSize } from "./chainShapes.ts";
 import { circleOutline, helical, lathe, lying, mapSolid, onEdge, onLayer, prism, sectionProfile, sweep, tube, type Point3, type Solid } from "./solids3d.ts";
 import { axial, extensionCoils, type Coils, type ExtensionSpring } from "./springShapes.ts";

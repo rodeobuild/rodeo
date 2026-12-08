@@ -141,7 +141,7 @@ Accounts, cloud drawings, sharing and live collaboration come from the optional 
 
 | Path | What it holds |
 |---|---|
-| `web/src/core/` | the format library: container, Snappy, records, geometry, attributes, document model, edit session with undo |
+| `web/packages/` | the format packages (`@rodeo.build/*`), one a format; `vwx/` is the Vectorworks format and the document model the editor edits: container, Snappy, records, geometry, attributes, edit session with undo |
 | `web/src/app/` | the editor: canvas renderer, tools, panels, file I/O, the 3D view |
 | `web/src/import/`, `web/src/export/` | the other formats: DWG, DXF, PDF, IFC, Revit, Archicad, SketchUp, meshes |
 | `web/src/features/` | self-contained features (agents, collaboration, plug-ins, search, stage, ...) |

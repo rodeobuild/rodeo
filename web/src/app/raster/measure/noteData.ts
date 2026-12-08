@@ -4,7 +4,7 @@
 // file also keeps what the Note Tool and the Notes panel share: which note is selected, a note being
 // dragged, the panel's focus request, and the Author and Color the tool gives new notes.
 
-import type { BBox, EditSession, ObjectInfo, Pt, RecordFieldSpec } from "../../../core/index.ts";
+import type { BBox, EditSession, ObjectInfo, Pt, RecordFieldSpec } from "@rodeo.build/vwx";
 import { currentUser } from "../../../platform/api.ts";
 import { attempt } from "../../commands.ts";
 import { appContext } from "../../ext.ts";

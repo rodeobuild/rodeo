@@ -7,7 +7,7 @@ import { h } from "../../../app/dom.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import type { NewShape, Pt } from "../../../core/index.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { colorOf } from "../gels.ts";
 import { stageText } from "../stage.ts";
 import { lengthText, stageFrame } from "../stageTool.ts";

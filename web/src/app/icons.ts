@@ -1,6 +1,6 @@
 // Inline SVG icons (static markup, stroke = currentColor).
 
-import type { Visibility } from "../core/index.ts";
+import type { Visibility } from "@rodeo.build/vwx";
 import type { ToolId } from "./state.ts";
 
 function svg(body: string): string {

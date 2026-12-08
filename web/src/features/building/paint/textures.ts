@@ -7,11 +7,11 @@
 import { attempt } from "../../../app/commands.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
-import type { ImageTextureSpec } from "../../../core/index.ts";
+import type { ImageTextureSpec } from "@rodeo.build/vwx";
 import { libraryUrl } from "../../render/library.ts";
 import { buildingOf, drawBuilding, registerPartDresser } from "../engine.ts";
 import type { Material } from "../materials.ts";
-import { OVERALL } from "../../../core/index.ts";
+import { OVERALL } from "@rodeo.build/vwx";
 import { materialOf } from "../materials.ts";
 import { registerWallDresser } from "../wallTypes.ts";
 import { dressParts, preparedTexture, setPreparedTexture, textureIndex, wantsPhoto } from "./paint.ts";

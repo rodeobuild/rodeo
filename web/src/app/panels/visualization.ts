@@ -6,7 +6,7 @@
 // axis. The settings belong to this window, not to the file. As Vectorworks 2025 splits it, the
 // palette has two tabs, Lights and Cameras, each of which can come out as a palette of its own.
 import "./visualization.css";
-import type { CameraInfo, Light3D } from "../../core/index.ts";
+import type { CameraInfo, Light3D } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { tabbed } from "../dock.ts";
 import { h } from "../dom.ts";

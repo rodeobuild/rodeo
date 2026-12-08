@@ -6,7 +6,7 @@
 // breadth wide along them, aligned on the clicks, its ends run on or cut back and mitred, with its
 // caps and centre marks. Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { placed, type SteelSize } from "../detailShapes.ts";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
 import { columnSection, linearMember, MAX_MEMBER_MITER, memberBreadth, type AxisAlign, type LinearMember, type MemberProfile, type MemberShape } from "../memberShapes.ts";

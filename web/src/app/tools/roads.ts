@@ -9,7 +9,7 @@
 // dragged pointing it into the tee. Poly: click each corner of its centre line, a double-click or
 // Enter ending it open, a click on the first corner closing it into a ring.
 
-import type { NewShape, Pt } from "../../core/index.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { placed } from "../detailShapes.ts";
 import { dist } from "../geom.ts";
 import { curvedRoad, polyRoad, straightRoad, teeRoad, type RoadPlan } from "../roadShapes.ts";

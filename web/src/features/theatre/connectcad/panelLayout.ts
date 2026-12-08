@@ -7,7 +7,7 @@
 // (panelTools.ts) adds connectors to a layout, or starts one. What each connector is connected to
 // follows the schematic as it changes. panelLayoutShapes.ts has the sums.
 
-import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../../../core/index.ts";
+import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { appContext, followEdits, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";

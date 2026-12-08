@@ -4,7 +4,7 @@ A `.rodeo` file is Rodeo's own drawing file. File › New makes one, and Save wr
 
 Vectorworks (`.vwx`) is one of the formats Rodeo reads and writes, like DXF, Rhino or SketchUp; it is no longer the default.
 
-This page is the specification. The code is `web/src/core/rodeoFile.ts`; its check is `web/src/core/rodeoFile.check.ts`.
+This page is the specification. The code is `web/packages/vwx/src/rodeoFile.ts`; its check is `web/packages/vwx/src/rodeoFile.check.ts`.
 
 ## Container
 

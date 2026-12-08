@@ -3,7 +3,7 @@
 // batch, so it is one change. They are the headless side of app/dxfImport.ts, app/pdfImport.ts and
 // app/meshImport.ts: when one of those changes its placing, change the matching placer too.
 
-import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt, TextStyle } from "../core/index.ts";
+import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
 import { dxfPlacements, paperDashes, type DxfDrawing, type DxfMesh, type DxfPlacement } from "../import/dxf.ts";
 import { lineStyleMaker, type NamedDashes } from "../import/dashes.ts";
 import { shapeAttrs } from "../import/shapeAttrs.ts";

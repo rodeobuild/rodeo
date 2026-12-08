@@ -6,7 +6,7 @@
 // face a click falls in, the outer boundary the outside of the connected pieces
 // around it.
 
-import type { BBox, Pt, Shape } from "../core/index.ts";
+import type { BBox, Pt, Shape } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { sampleArc, selectedObjects } from "./compose.ts";
 import { bboxIntersects, pointInPolygon, signedArea } from "./geom.ts";

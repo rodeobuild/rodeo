@@ -3,8 +3,8 @@
 // a straight wall, and its openings are cut through every layer. The first layer is on the left of the
 // way the wall runs (outside, when it is drawn clockwise round a building); FlipSides puts it on the right.
 
-import type { Pt, RecordValue } from "../../../core/index.ts";
-import { paler } from "../../../core/wallLayers.ts";
+import type { Pt, RecordValue } from "@rodeo.build/vwx";
+import { paler } from "@rodeo.build/vwx/wallLayers";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, hidden, info, length, text, type BuildContext, type BuildingKind, type Values } from "../kind.ts";
 import { dist, planLine, planPoly, planText, prism, pt, volume, type Built, type Face, type PlanItem, type SolidPart } from "../kit.ts";

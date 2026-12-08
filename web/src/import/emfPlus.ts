@@ -9,7 +9,7 @@
 // so the player's mapping does the rest; a pen's width and dashes follow its unit, and a dash list is
 // in pen widths, as EMF+ gives it.
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { ASCENT, DESCENT, type Brush, type Pen, Player, RGN_DIFF, RGN_OR, RGN_XOR } from "./emf.ts";
 import type { Rgb } from "./emfBitmap.ts";
 import { type EncodedImage, encodedImage, rawRgb } from "./emfImage.ts";

@@ -2,7 +2,7 @@
 // spread, height or style change.
 
 import { nearColour } from "../../app/siteModel.ts";
-import type { EditSession } from "../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import type { LandmarkKind } from "./kinds.ts";
 import { RODEO_PLANT, type Params } from "./read.ts";
 import { PLANT_CANOPY, drawRodeoPlant } from "./rodeoPlant.ts";

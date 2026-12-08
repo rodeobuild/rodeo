@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { stopsAfterTrap, type XtMesher } from "../core/parasolid.ts";
+import { stopsAfterTrap, type XtMesher } from "@rodeo.build/vwx/parasolid";
 
 /**
  * cadmpeg's mesher, initialised; its WebAssembly is read from `dir` when given, else beside the glue. After a trap

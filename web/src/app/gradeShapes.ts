@@ -1,7 +1,7 @@
 // The sums behind the Grade tool: a slope between two elevations, worked out from any two of its figures, how it
 // reads, and how grades meet. Plain data in and out (grade.ts draws them).
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export const GRADE_PARAMETERS = ["Elevation 1", "Elevation 2", "Downward Grade in %", "Upward Grade in %", "Downward Ratio (rise/run)", "Upward Ratio (rise/run)", "Elevation Change"] as const;
 export type GradeParameter = (typeof GRADE_PARAMETERS)[number];

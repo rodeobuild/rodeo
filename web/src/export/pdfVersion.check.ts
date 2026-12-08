@@ -6,8 +6,8 @@
 // exportPdf says so in its notes. The default is 1.6 and is the file it has always been. Pages within 200 inches
 // differ between versions only in the header.
 
-import { openVwx } from "../core/index.ts";
-import { blankDrawing } from "../core/blank.ts";
+import { openVwx } from "@rodeo.build/vwx";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { fixtureDrawing } from "../convert/fixture.ts";
 import { exportPdf, PDF_DEFAULT, PDF_VERSIONS, type PdfVersion } from "./pdf.ts";
 import { openPdf, type PdfPage } from "../import/pdf.ts";

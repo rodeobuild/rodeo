@@ -5,7 +5,7 @@
 // joinery (halving, dados, screws, cleats), the skin's grain, and the stock's waste (cutlist.ts packs these).
 
 import type { MarkerDrawing } from "../../../app/markerShapes.ts";
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 /** Solid stock, mm: its thickness and its face (the wider side). A 1x3 is 19 x 64. */
 export interface Stock {

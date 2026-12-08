@@ -21,7 +21,7 @@
 // Arc Length Dimension, a tool of its own as in Vectorworks, measures along a circle or arc
 // between two clicks on it; see ArcLengthTool.
 
-import type { Attributes, EditSession, NewShape, ObjectInfo, Pt, VwxDocument } from "../../core/index.ts";
+import type { Attributes, EditSession, NewShape, ObjectInfo, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { associateDimension } from "../assocDimensions.ts";
 import { attempt, setEditGroup } from "../commands.ts";
 import {

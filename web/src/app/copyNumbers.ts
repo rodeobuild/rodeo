@@ -2,7 +2,7 @@
 // next Mark when its Mark is already on another door or window, and a pasted Space the next Number when
 // its Number is already on another Space. Called in the same batch as the paste, so undo takes both.
 
-import type { EditSession } from "../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { PLUGIN } from "./space/model.ts";
 import { spaceOf, setSpaceValues, F, allSpaces } from "./space/model.ts";
 import { nextMark } from "./doorWindowDraw.ts";

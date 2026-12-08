@@ -8,7 +8,7 @@
 // and plug-ins don't turn out of plan, so they stay where they are unless the turn is one in plan.
 // One undo step.
 
-import type { Vec3 } from "../../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 import { alignFrames, faceOnPlane, frameOfPoints, upOf, type Alignment, type Frame } from "../alignPlaneShapes.ts";
 import { attempt, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";

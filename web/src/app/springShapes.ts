@@ -9,7 +9,7 @@
 // their axis; Belleville springs, stacked in a section through their axis or seen down it. Pure
 // geometry in mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export type SpringEnds = "plain" | "plainground" | "squared" | "squaredground";
 export type SpringDisplay = "front" | "rear" | "both" | "section" | "simple";

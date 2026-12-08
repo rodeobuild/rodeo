@@ -3,7 +3,7 @@
 // counts a Landmark plant, and Object Info edits it. Its drawing is what the tool always drew in plan (plantPlan),
 // and it is drawn again when its spread, height or style change (rodeoPlantKind.ts).
 
-import type { EditSession, NewShape, PluginFieldSpec, Pt } from "../../core/index.ts";
+import type { EditSession, NewShape, PluginFieldSpec, Pt } from "@rodeo.build/vwx";
 import { plantPlan, type Drawing, type PlantStyle } from "../../app/detailShapes.ts";
 import { store } from "../../app/state.ts";
 import { canopyFaces } from "./shapes.ts";

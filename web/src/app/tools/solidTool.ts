@@ -2,7 +2,7 @@
 // placing a group on the active layer in the active class: the tool's solid as one mesh, with the
 // view it draws from above for its plan.
 
-import type { Attributes, EditSession, Pt } from "../../core/index.ts";
+import type { Attributes, EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { colorMatcher } from "../pdfImport.ts";
 import { placedSolid, type Solid } from "../solids3d.ts";

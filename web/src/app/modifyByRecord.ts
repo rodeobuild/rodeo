@@ -11,7 +11,7 @@
 // selection, and inside groups when asked; groups and symbols themselves are left alone, as are
 // objects whose field holds no number. One undo step. The last settings are kept in this browser.
 
-import type { GradientStop, ObjectInfo, VwxDocument } from "../core/index.ts";
+import type { GradientStop, ObjectInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";

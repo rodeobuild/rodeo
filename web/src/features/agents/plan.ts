@@ -15,7 +15,7 @@
 // dimension lines (crossed by ticks), stair treads and hatching (runs of equal, evenly spaced
 // lines), door leaves, and lines whose class names say what they are.
 
-import type { Pt } from "../../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 
 export interface PlanInput {
   /** straight lines, and the straight sides of rectangles, polygons and polylines */

@@ -1,7 +1,7 @@
 // The clicks Zone of Visual Influence asks for (siteView.ts): the observation point on the site model, then one more
 // to run the analysis. Taken up by the command alone; Esc hands back the tool before it.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { ACCENT } from "../renderer.ts";
 import { analyseViewFrom, endViewJob, onJobModel, viewJob } from "../siteView.ts";
 import { toast } from "../toast.ts";

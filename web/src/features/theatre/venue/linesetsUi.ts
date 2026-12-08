@@ -10,7 +10,7 @@ import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { parseLength } from "../../../app/units.ts";
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { fixtures } from "../instrument.ts";
 import { readShow, writeShow, writeShowIn } from "../show.ts";
 import { fromStage, type StageFrame } from "../stage.ts";

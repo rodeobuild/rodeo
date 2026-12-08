@@ -4,7 +4,7 @@
 // are: numbers and checkboxes, labelled by the drawing's own names. A preview square follows the
 // edits. OK makes one undo step; a change the core refuses shows in the dialog, which stays open.
 
-import type { ImageTextureSpec, ShaderField, TextureShader, VwxDocument } from "../core/index.ts";
+import type { ImageTextureSpec, ShaderField, TextureShader, VwxDocument } from "@rodeo.build/vwx";
 import { h } from "./dom.ts";
 import { imageTextureSpec } from "./meshImport.ts";
 import { showDialog } from "./menubar.ts";

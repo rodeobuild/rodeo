@@ -11,7 +11,7 @@ import { showLoading } from "../../app/loading.ts";
 import { type DialogCheck, showDialog } from "../../app/menubar.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
-import { openVwx } from "../../core/index.ts";
+import { openVwx } from "@rodeo.build/vwx";
 import { ApiError, files, type Progress } from "../../platform/api.ts";
 import type { Version } from "../../platform/protocol.ts";
 import { cloudCall, cloudChanged, explainFailure, headVersion, isVersionSource, openCloudDrawing, openCloudFile } from "../cloud/cloud.ts";

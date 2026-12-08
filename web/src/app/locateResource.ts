@@ -6,7 +6,7 @@
 // (panels/resources.ts). A symbol becomes the one the Symbol tool places, as choosing its tile
 // makes it, without switching tools. One row for each resource the object uses.
 
-import type { ResourceKind } from "../core/index.ts";
+import type { ResourceKind } from "@rodeo.build/vwx";
 import { store } from "./state.ts";
 
 /** A resource an object uses: its kind and name-table index. */

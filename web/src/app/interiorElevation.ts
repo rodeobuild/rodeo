@@ -6,7 +6,7 @@
 // (beyond them, the model's extents); a shape's own sides bound it across instead. A shape gets a
 // marker at its middle with the looks' numbers; a marker's numbers start the dialog.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { firstFree, NEW_SHEET, viewportNamesTaken } from "./createViewport.ts";
 import { nextPaint } from "./dom.ts";

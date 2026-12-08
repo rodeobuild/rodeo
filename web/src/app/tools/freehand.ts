@@ -6,7 +6,7 @@
 // Medium and High simplify further and draw the vertices as bezier control
 // points, so the stroke comes out as a smooth curve.
 
-import { polylineOutline, type NewShape, type Pt, type VertexKind } from "../../core/index.ts";
+import { polylineOutline, type NewShape, type Pt, type VertexKind } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
 import { dist, distToSegment } from "../geom.ts";
 import { ACCENT } from "../renderer.ts";

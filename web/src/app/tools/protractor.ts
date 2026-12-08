@@ -4,7 +4,7 @@
 // freeze it, and the next click measures anew. Shift holds a side to 15° steps. Esc clears.
 // Nothing is drawn into the document.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { ANGLE_STEP_DEG, clamp, dist, snapAngle } from "../geom.ts";
 import { ACCENT } from "../renderer.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";

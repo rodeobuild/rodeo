@@ -2,7 +2,7 @@
 // placed at its first corner: its corners move with Reshape, it draws its roof or footprint in plan with a label, and in
 // 3D its walls, floors and roof. It can modify a site model, as a pad under it and grade limits round it.
 
-import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../core/index.ts";
+import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { registerModifierSource, registerPluginDrivers, registerSurfaceSender, type PluginDriver, type PluginWidget } from "./ext.ts";

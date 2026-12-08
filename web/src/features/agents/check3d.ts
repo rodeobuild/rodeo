@@ -6,7 +6,7 @@
 // faces meeting a longer edge part way along (a T junction) still close it. The rims are gathered
 // into holes, each with where it is, its size and its edges.
 
-import type { Mesh3D } from "../../core/types.ts";
+import type { Mesh3D } from "@rodeo.build/vwx/types";
 
 type V3 = [number, number, number];
 

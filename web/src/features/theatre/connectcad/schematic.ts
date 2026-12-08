@@ -20,7 +20,7 @@
 // a device up and transfers its sockets, make, model, physical and location data, class, attributes
 // and (asked) records onto others (transferShapes.ts).
 
-import type { Attributes, ByClassGroup, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "../../../core/index.ts";
+import type { Attributes, ByClassGroup, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { transferredSockets, type MissingSockets } from "./transferShapes.ts";
 import { endKey, type DrawnCircuit } from "./listShapes.ts";
 import { kindKey, type DeviceColumn, type DevicePlan, type HadDevice, type ListedDevice } from "./deviceListShapes.ts";

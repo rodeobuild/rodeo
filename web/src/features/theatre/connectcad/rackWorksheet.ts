@@ -4,7 +4,7 @@
 // makes it). The columns chosen are kept for next time.
 
 import "./connectcad.css";
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { h } from "../../../app/dom.ts";
 import { showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";

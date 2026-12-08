@@ -4,7 +4,7 @@
 // for the format's 65535 vertices is split across several. Names are cut to the 10 characters
 // 3DS allows, so objects are numbered; each colour and opacity is a material.
 
-import type { Mesh3D, VwxDocument } from "../core/types.ts";
+import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 
 const M_PER_MM = 0.001;
 /** the most vertices (and faces) one 3DS mesh holds */

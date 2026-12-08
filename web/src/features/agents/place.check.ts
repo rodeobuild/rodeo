@@ -8,9 +8,9 @@
 
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx } from "../../core/index.ts";
-import type { EditSession } from "../../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { EditSession } from "@rodeo.build/vwx/types";
 import { buildParts } from "./build.ts";
 import { placeParts } from "./place.ts";
 

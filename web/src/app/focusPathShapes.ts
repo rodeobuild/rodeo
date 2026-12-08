@@ -4,7 +4,7 @@
 // side of it, at the same spacing. Devices take their spots in the order they lie along the path, so the
 // beams don't cross. Kept apart from the tool so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export type FocusDistribution = "closest" | "between" | "inside";
 

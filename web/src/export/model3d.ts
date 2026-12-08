@@ -3,7 +3,7 @@
 // x, z, -y over 1000. Each object is its own named mesh under its layer; colours and opacity
 // carry over (OBJ as vertex colours, glTF as materials), textures and edges do not.
 
-import type { Mesh3D, VwxDocument } from "../core/types.ts";
+import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 import { joinParts } from "./parts.ts";
 import { zipFiles } from "./zip.ts";
 

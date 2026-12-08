@@ -2,7 +2,7 @@
 // directly and call emit() after mutating it. Session data itself lives in
 // store.session (the core's EditSession) and is never copied here.
 
-import type { Attributes, DropShadow, EditSession, LayerInfo, LineMarker, Pt } from "../core/index.ts";
+import type { Attributes, DropShadow, EditSession, LayerInfo, LineMarker, Pt } from "@rodeo.build/vwx";
 import { DEFAULT_VIZ, type ShadedOptions, type ShadowQuality, type Viz3D } from "./heliodon.ts";
 
 export type ToolId =

@@ -6,7 +6,7 @@
 // written.
 
 import { baseOf } from "./saveFormats.ts";
-import type { RecordField, VwxDocument } from "../core/index.ts";
+import type { RecordField, VwxDocument } from "@rodeo.build/vwx";
 import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";
 import { showDialog } from "./menubar.ts";

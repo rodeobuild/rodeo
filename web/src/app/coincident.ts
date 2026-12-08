@@ -12,7 +12,7 @@ import { setActiveLayer, setSelection } from "./commands.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import type { View } from "./view.ts";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 /** What a click at `screen` could select there, topmost first: each object under it as a click picks it, once. */
 export function coincidentAt(scene: Scene, view: View, screen: Pt): string[] {

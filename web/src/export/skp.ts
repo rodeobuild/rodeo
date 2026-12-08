@@ -22,7 +22,7 @@
 // import/skp.ts.
 
 import { create, createVff, SkpWriteError, type Matrix3x3, type Point3, type SkpBuilder, type UvPair, type VffComponentDefinitionBuilder } from "openskp";
-import type { ModelTreeGroup, ModelTreeInstance, ModelTreeNode, ModelTreePiece, Pt, VwxDocument } from "../core/types.ts";
+import type { ModelTreeGroup, ModelTreeInstance, ModelTreeNode, ModelTreePiece, Pt, VwxDocument } from "@rodeo.build/vwx/types";
 import { ringsOf, type FlatObject } from "./scene3d.ts";
 
 const MM_PER_INCH = 25.4;

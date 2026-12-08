@@ -4,7 +4,7 @@
 // perigees and apogees, the full moons on the curve, and the supermoons ringed. New moons run along
 // the base of the upper chart, and the marked date is a line through both.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { apsides, daysInMonth, moonPassage, moonPosition, phaseEvents, sunDay } from "../astro.ts";
 import { circle, fill, line, pen, polygon, polyline, pt, text, textWidth, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";

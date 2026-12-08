@@ -11,7 +11,7 @@
 // worksheet, record format, hatch, gradient, line type or text style, and the toolbar's + makes a
 // new one of those. Locate in Resource Manager (an object's right-click menu) selects a tile here.
 
-import type { BBox, ResourceInfo, ResourceKind, Shape, SymbolInfo, VwxDocument } from "../../core/index.ts";
+import type { BBox, ResourceInfo, ResourceKind, Shape, SymbolInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { h } from "../dom.ts";
 import { unionBBox } from "../geom.ts";

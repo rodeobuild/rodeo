@@ -10,8 +10,8 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { openPdf, type PdfPage } from "../import/pdf.ts";
 import { exportPdf, type PdfVersion } from "./pdf.ts";
 

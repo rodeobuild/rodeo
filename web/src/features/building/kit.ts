@@ -8,7 +8,7 @@
 // outside the solid.
 
 import earcut from "earcut";
-import type { NewShape, Pt, RecordValue } from "../../core/index.ts";
+import type { NewShape, Pt, RecordValue } from "@rodeo.build/vwx";
 
 export type P3 = readonly [number, number, number];
 /** A flat face: its corners' x, y, z one after another. */

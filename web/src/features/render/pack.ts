@@ -9,7 +9,7 @@
 import * as THREE from "three";
 import type { Viz3D } from "../../app/heliodon.ts";
 import type { ModelFace, View3D } from "../../app/view3d.ts";
-import type { Light3D, ResourceInfo } from "../../core/index.ts";
+import type { Light3D, ResourceInfo } from "@rodeo.build/vwx";
 import type { Shot } from "./camera.ts";
 import type { SceneSource } from "./sceneBuilder.ts";
 import { completeSettings, type RenderSettings } from "./settings.ts";

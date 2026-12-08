@@ -4,7 +4,7 @@
 // over), and with each batch render job (batch.ts). The HUD's frame reads the size's shape from here.
 // No three.js and no DOM here: this loads with the editor.
 
-import type { CameraInfo } from "../../../core/index.ts";
+import type { CameraInfo } from "@rodeo.build/vwx";
 import { DEFAULT_LAYERS, layerIdsFrom, type LayerId, type LayersFile } from "../layers.ts";
 
 export type Quality = "draft" | "good" | "high" | "best";

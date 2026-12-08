@@ -4,7 +4,7 @@
 // Top/Plan as plain objects, grouped in the active class and named by the tree's number. A tree's
 // number and names are in its group's name and its tag; nothing else of it is kept.
 
-import { TEXT_LINE_HEIGHT, type Attributes, type NewShape, type Pt } from "../../core/index.ts";
+import { TEXT_LINE_HEIGHT, type Attributes, type NewShape, type Pt } from "@rodeo.build/vwx";
 import { colorMatcher } from "../pdfImport.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";

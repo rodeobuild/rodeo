@@ -5,7 +5,7 @@
 // only, the wireframe of its walls up to its Height in 3D. roomIdAt gives the Room ID of a point, the
 // rooms round it from the outermost in (MAIN.AV1). layoutShapes.ts has the sums.
 
-import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../../../core/index.ts";
+import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../../../app/commands.ts";
 import { registerPluginDrivers, registerShapeObject, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";

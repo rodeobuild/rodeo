@@ -14,7 +14,7 @@
 // outline as Space does, labelled at its middle. Symbols and labels are sized on paper, times
 // their Symbol Scale: a layer at 1:n draws them n times larger.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "../geom.ts";
 import {
   controller,

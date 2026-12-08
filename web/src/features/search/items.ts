@@ -4,7 +4,7 @@
 // Find Usages looks for (⌘Enter). Objects are scored as they are scanned, with a cap
 // on the hits.
 
-import type { ObjectInfo, VwxDocument } from "../../core/index.ts";
+import type { ObjectInfo, VwxDocument } from "@rodeo.build/vwx";
 import type { AppContext } from "../../app/ext.ts";
 import { setActiveClass, setActiveLayer } from "../../app/commands.ts";
 import { TOOL_ICON, UI_ICON } from "../../app/icons.ts";

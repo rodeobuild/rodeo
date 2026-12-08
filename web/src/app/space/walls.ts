@@ -3,7 +3,7 @@
 // Free of the page: roomsOf takes the walls' footprints, so checks run without a document
 // (walls.check.ts). wallRooms reads them from a session.
 
-import type { EditSession, Pt } from "../../core/index.ts";
+import type { EditSession, Pt } from "@rodeo.build/vwx";
 import { ringArea, wallPolys } from "../wallPolys.ts";
 
 /** A room walls close: its net boundary on the drawing, and its gross one when it can be found. */

@@ -6,7 +6,7 @@
 // popover is open at a time. It closes on Esc, an outside click, focus leaving
 // it, or closeColorPicker() (panels call that before they re-render).
 
-import type { ColorInfo, VwxDocument } from "../../core/index.ts";
+import type { ColorInfo, VwxDocument } from "@rodeo.build/vwx";
 import { activePalettes, DOCUMENT_PALETTE, type ColorPalette } from "../colorPalettes.ts";
 import { attempt } from "../commands.ts";
 import { h } from "../dom.ts";

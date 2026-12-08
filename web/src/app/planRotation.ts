@@ -6,7 +6,7 @@
 // own rotation for as long as it is open (where a file keeps one isn't known); sheet layers and
 // symbols being edited show unrotated.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { appContext } from "./ext.ts";
 import { setAngleBase } from "./geom.ts";
 import { glide } from "./glide.ts";

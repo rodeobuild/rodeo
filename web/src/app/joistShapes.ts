@@ -2,7 +2,7 @@
 // edge and joists across it, each opening in it ringed by headers. Plain data in and out, lengths in
 // mm, heights above the layer.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { intersectLines, signedArea } from "./geom.ts";
 
 export type EndCondition = "inside" | "centre" | "outside";

@@ -3,7 +3,7 @@
 // coordinate parameters. The driver (index.ts) and the Reshape tool read and change them through
 // these. Kept apart from run.ts, which loads the script runner, so that reading them is cheap.
 
-import type { Pt, RecordValue } from "../../core/index.ts";
+import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { store } from "../../app/state.ts";
 import type { VwParam } from "../../import/vwplugin.ts";
 

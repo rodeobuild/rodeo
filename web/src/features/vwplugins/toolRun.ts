@@ -12,7 +12,7 @@ import { appContext, registerOverlay } from "../../app/ext.ts";
 import { h } from "../../app/dom.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { showAlert } from "../plugins/ui.ts";
 import { problem, outcome, type Installed } from "./run.ts";
 import { clearToolReport, takeToolReport, type ToolDrawItem, type ToolMode, type ToolReport } from "../python/vs/toolEventsSteps.ts";

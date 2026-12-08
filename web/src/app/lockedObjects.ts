@@ -5,7 +5,7 @@
 // file (how Rhino and Vectorworks keep their locks in the file isn't known here), so a drawing
 // opened again has none locked.
 
-import type { ObjectInfo, VwxDocument } from "../core/types.ts";
+import type { ObjectInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { toast } from "./toast.ts";
 import { setSelection, store } from "./state.ts";
 

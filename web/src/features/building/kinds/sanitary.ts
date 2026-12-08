@@ -4,7 +4,7 @@
 // usual size for its Type; a typed one is used as it stands. "Handed" says which end the bath's tap
 // or the shower's fittings are at.
 
-import type { Pt, RecordValue } from "../../../core/index.ts";
+import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { choice, hidden, info, length, material, text, type BuildingKind } from "../kind.ts";
 import { box, cylinder, planArc, planPoly, planText, prism, pt, roundBar, type Built, type Face, type PlanItem, type SolidPart } from "../kit.ts";

@@ -12,7 +12,7 @@ import { visibilityIcon } from "../../app/icons.ts";
 import { buildPanel, type Panel, type Row } from "../../app/menu.ts";
 import { visibilityLabel } from "../../app/panels/common.ts";
 import { store } from "../../app/state.ts";
-import type { Visibility } from "../../core/index.ts";
+import type { Visibility } from "@rodeo.build/vwx";
 import { applyCells, cellAt, gridData, nextVisibility, type CellWrite, type GridData, type GridTab } from "./grid.ts";
 import "./visgrid.css";
 

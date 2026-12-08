@@ -20,7 +20,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { aciColor, dxfAcisObjects, dxfHeaderVariables, dxfMlineStyles, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfLight, type DxfShape, type XData, type XDataPair } from "./dxf.ts";
 import { dwgAcisObjects, dwgAttdefs, dwgHeaderOf, dwgMlineStyles, dwgSource, fileInfoOf, headerVariablesOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
 import { headerItemsFor, type HeaderKind } from "./dwgHeader.ts";

@@ -8,7 +8,7 @@
 // see-through outside the triangle; the size caps scale a picture down; and a file the decoders refuse comes back as a
 // reason, not an exception.
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { decodePng } from "./glbPng.ts";
 import { encodePng } from "./ifcTextures.ts";
 import { cutPicture, decodePicture, drawPicture, type DecodedPicture } from "./pictureRaster.ts";

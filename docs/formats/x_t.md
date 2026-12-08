@@ -8,8 +8,8 @@ Parasolid is the B-rep solid kernel of Siemens Digital Industries Software. Its 
 | Extensions | `.x_t`, `.x_b`; the survey also lists `.xmt_txt`, `.xmt_bin`, partition `.x_p` and delta `.x_d` (not read) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#parasolid-x_t-x_b) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md; the node layout is cadmpeg's (its source is not vendored here) and the Parasolid XT reference (archived, third party) |
-| Rodeo code | read: `web/src/core/parasolid.ts` (queue, fit, faces by body), `web/src/convert/xtNode.ts` (Node mesher), `web/vendor/cadmpeg-xt/` (`xt_mesh`, `xt_last_report`), the bridge `web/scripts/cadmpeg-wasm/src/lib.rs` and `web/scripts/cadmpeg-wasm.patch` (exposes the bare stream's header and decoder); worker `web/src/app/parasolid.worker.ts` (not this page's); write: none |
-| Checks | `web/src/core/parasolid.check.ts` (queueing, box fit, area rule, triangle cap, held tokens, trap, worker round trip, public demos), `web/scripts/cadmpeg-wasm.test.mjs` (both builds) |
+| Rodeo code | read: `web/packages/vwx/src/parasolid.ts` (queue, fit, faces by body), `web/src/convert/xtNode.ts` (Node mesher), `web/vendor/cadmpeg-xt/` (`xt_mesh`, `xt_last_report`), the bridge `web/scripts/cadmpeg-wasm/src/lib.rs` and `web/scripts/cadmpeg-wasm.patch` (exposes the bare stream's header and decoder); worker `web/src/app/parasolid.worker.ts` (not this page's); write: none |
+| Checks | `web/src/convert/parasolid.check.ts` (queueing, box fit, area rule, triangle cap, held tokens, trap, worker round trip, public demos), `web/scripts/cadmpeg-wasm.test.mjs` (both builds) |
 | References | open-source survey (`kernels-neutral`, Parasolid entry): [monozukuri-ai/parasolid-kit](https://github.com/monozukuri-ai/parasolid-kit) (Python, MIT; the schema-key catalogue, SolidWorks 2014 to 2024 keys), [41Opty41/xtopen](https://github.com/41Opty41/xtopen) (Python, MIT; clean-room framing: header keys, `SCH_a_b_c`, form-1 and form-2 edits; also writes STEP AP214 and AP242), [khoanguyen-3fc/ps-parser](https://github.com/khoanguyen-3fc/ps-parser) (Python, MIT; binary, schema 13006, embedded schema deltas), [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Rust, Apache-2.0; Rodeo's reader), [41Opty41/solidcraft-parasolid](https://github.com/41Opty41/solidcraft-parasolid) (Rust WASM; licence not stated, facts only), [akiselev/xt-parser](https://github.com/akiselev/xt-parser) (Rust WIP with an `xt-reference.md`; no licence, facts only) |
 | Test files | public: the bodies `parasolid.check.ts` builds by hand, the public demo model that commit db9717a3 measures, and the public NIST, FreeCAD, SolidWorks, NX and Creo parts `native.check.ts` runs (their bodies inside the parts) |
 | Last swept | 2026-12-06 against `baa91b41` |
@@ -32,7 +32,7 @@ Every part of a Parasolid transmit file, from the outside in, and the node types
 
 ### Container and header
 
-Code: `web/src/core/parasolid.ts`, `web/scripts/cadmpeg-wasm/src/lib.rs` (`xt_mesh` requires the `PS` signature first)
+Code: `web/packages/vwx/src/parasolid.ts`, `web/scripts/cadmpeg-wasm/src/lib.rs` (`xt_mesh` requires the `PS` signature first)
 
 - [ ] 🟡 **Bare stream signature `PS`** — binary — Rodeo: reads (through cadmpeg) — `xt_mesh` takes "one bare Parasolid stream (`PS` signature first)" and fails when the header is not there. The bridge's `transfer_bare_parasolid` reads the header with the sldprt reader's parser (patch)
 - [ ] ⬜ **Text header `**PART1;` `**PART2;` `**PART3;` lines and `**END_OF_HEADER`** — text — Rodeo: — the bare path asks for `PS` first, so a text `.x_t` is not known to pass; the header lines are not parsed by Rodeo
@@ -69,7 +69,7 @@ Code: `web/vendor/cadmpeg-xt/cadmpeg_xt.d.ts`, `web/scripts/cadmpeg-wasm/src/lib
 
 ### Rodeo's use: triangles, fitting and the cap
 
-Code: `web/src/core/parasolid.ts` (`fitXt`, `xtScale`, `applyXt`, `meshJobs`, `drainXt`), `web/src/convert/xtNode.ts`
+Code: `web/packages/vwx/src/parasolid.ts` (`fitXt`, `xtScale`, `applyXt`, `meshJobs`, `drainXt`), `web/src/convert/xtNode.ts`
 
 - [ ] 🟡 **Tessellation settings** — both — Rodeo: reads — chord 0.002 of the body's diagonal (`XT_CHORD_REL`), normals up to 20 degrees (`XT_ANGLE_DEG`), a cap of 5,000,000 triangles per body (`XT_MAX_TRIANGLES`; over it the body keeps its edges' faces)
 - [ ] 🟡 **Power-of-ten fit to the body's box** — both — Rodeo: reads — the scale is the power of ten nearest the ratio of the body's box diagonal to the mesh's; the scaled mesh must lie within 1% of the diagonal of the section-0 points' box at both corners, else refused (`box`)

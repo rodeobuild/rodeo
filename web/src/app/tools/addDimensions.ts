@@ -3,7 +3,7 @@
 // out to it past an end, show as the pointer moves. Taken up by the command alone; a double-click
 // or Enter ends, Backspace takes back the last, Esc ends, each handing back the tool before it.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { addDimensionAt, addingTo, endAddDimensions, takeBackDimension } from "../chainDimension.ts";
 import { ACCENT } from "../renderer.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";

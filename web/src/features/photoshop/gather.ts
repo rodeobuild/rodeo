@@ -10,7 +10,7 @@ import { hiddenObjects } from "../../app/hiddenObjects.ts";
 import { layerPropsOf } from "../../app/raster/layerProps.ts";
 import { docCanvas, isImage, ppiOf, readRaster, type DocCanvas } from "../../app/raster/pixels.ts";
 import { store } from "../../app/state.ts";
-import type { BBox, ObjectInfo, VwxDocument } from "../../core/index.ts";
+import type { BBox, ObjectInfo, VwxDocument } from "@rodeo.build/vwx";
 import type { PsdDoc, PsdLayer } from "./psd/types.ts";
 
 /** Density of a flattened picture of a layer with no pictures, pixels per inch. */

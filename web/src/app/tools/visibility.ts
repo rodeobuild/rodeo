@@ -5,7 +5,7 @@
 // other design layer, instead: hiding the others leaves the one clicked alone on screen. The
 // active layer stays shown, as it is the one drawn into. Each click is one undo step.
 
-import type { ObjectInfo, Visibility } from "../../core/index.ts";
+import type { ObjectInfo, Visibility } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { pickObject } from "../hittest.ts";
 import type { Scene } from "../scene.ts";

@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { clickCloses, polylineArgs, snapsToFirst } from "./polyClose.ts";
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 const RADIUS = 8; // store.snapSettings.radiusPx by default, in CSS px
 const FIRST: Pt = { x: 100, y: 100 };

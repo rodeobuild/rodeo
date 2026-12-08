@@ -2,7 +2,7 @@
 // worksheets from, and what a run does with its worksheet results: the Edit Worksheet window opens on
 // the worksheet ShowWS showed last, and the calls a run kept for itself or couldn't work out are logged.
 
-import type { NewSheetCell, NewWorksheet } from "../../../core/types.ts";
+import type { NewSheetCell, NewWorksheet } from "@rodeo.build/vwx/types";
 import { editWorksheet } from "../../../app/worksheetEditor.ts";
 import { registerObjectSnapshot, registerResult, registerSnapshot, registerStep, type StepContext } from "../steps.ts";
 

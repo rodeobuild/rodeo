@@ -3,7 +3,7 @@
 // channels, sliding doors or bifold doors on tracks, or a shopfront with a stall riser and a door. The
 // origin is the wall's start at the floor; it runs along +x, centred on the x axis in thickness.
 
-import type { RecordValue } from "../../../core/index.ts";
+import type { RecordValue } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, info, length, material, text, type BuildingKind, type BuildContext, type Gesture, type Values } from "../kind.ts";
 import { box, planArc, planLine, planPoly, planText, pt, rectRing, turned, type Built, type Face, type PlanItem, type SolidPart } from "../kit.ts";

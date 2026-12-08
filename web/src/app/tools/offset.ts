@@ -9,7 +9,7 @@
 // passes through the click and the distance follows the cursor; Duplicate (3)
 // leaves the original where it is, Offset Original (4) moves it instead.
 
-import type { NewShape, ObjectInfo, Pt, Shape, ShapeKind } from "../../core/index.ts";
+import type { NewShape, ObjectInfo, Pt, Shape, ShapeKind } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { dataBar, type BarField, type BarStage, type BarValues } from "../databar.ts";
 import { distToPolyline, ellipsePoints, offsetPolyline, offsetRadius, offsetSide, dist } from "../geom.ts";

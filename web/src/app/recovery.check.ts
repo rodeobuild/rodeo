@@ -1,8 +1,8 @@
 // Real IndexedDB/Web Locks checks. In a FRESH isolated browser profile on a local Vite server:
 // await (await import('/src/app/recovery.check.ts')).checkRecovery()
 // Refuses to run if the origin already has backups; never run on a production origin.
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { type Backup, backupKeys, deleteBackup, deleteBackupIfUnchanged, deleteCopy, expireBackups, readCopy, RECOVERY_MAX_AGE, readBackup, Recovery, withFreeCopies, withRecovery, writeBackup } from "./recovery.ts";
 
 function check(ok: boolean, why: string): void { if (!ok) throw new Error(why); }

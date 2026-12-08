@@ -4,7 +4,7 @@
 // Run from web/: npx tsx src/app/drawingSources.check.ts
 
 import assert from "node:assert/strict";
-import type { EditSession } from "../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { keepSource, replaceSourceBlob, restoreSources, sourcesOf, unchangedSource, watchEdits } from "./drawingSources.ts";
 
 let checks = 0;

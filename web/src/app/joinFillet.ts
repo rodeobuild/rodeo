@@ -7,7 +7,7 @@
 // other, which opens between the two fillets. Each line keeps its class and attributes, its fillet
 // arc taking them too. One undo step.
 
-import type { NewShape, ObjectInfo, Pt } from "../core/index.ts";
+import type { NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { pathOf } from "./cutting.ts";
 import { filletRadius, filletRadiusChosen, setFilletRadius } from "./filletRadius.ts";

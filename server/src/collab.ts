@@ -23,7 +23,7 @@ import type { IncomingMessage, Server } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
-import { inOrder, transformRuns, type Splice } from "../../web/src/core/splice.ts";
+import { inOrder, transformRuns, type Splice } from "../../web/packages/vwx/src/splice.ts";
 import {
   BIG_DRAWING,
   CAN_EDIT,

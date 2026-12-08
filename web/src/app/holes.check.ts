@@ -6,7 +6,7 @@
 // PDF export writes: the parent's fill runs round its holes (f*), the holes are not filled, and
 // objects that are not holes fill as before. Nothing is drawn.
 
-import type { Attributes, LayerInfo, ObjectInfo, Pt, Shape, VwxDocument } from "../core/types.ts";
+import type { Attributes, LayerInfo, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
 import { layersPage } from "../export/pdf.ts";
 import { childrenByParent, holesOf, isHoleOf } from "./holes.ts";
 

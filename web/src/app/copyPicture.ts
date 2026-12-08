@@ -3,7 +3,7 @@
 // pasted, so Copy stays quick; an edit made before then leaves it unknown. A cut is drawn as it's
 // made, before its objects go.
 
-import type { BBox, EditSession, ObjectInfo, Pt, VwxDocument } from "../core/index.ts";
+import type { BBox, EditSession, ObjectInfo, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { exportSvg } from "../export/svg.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 

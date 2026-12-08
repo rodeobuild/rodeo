@@ -2,7 +2,7 @@
 // and Stacking Diagram tools (click to place, click again to set the rotation). What they make is in
 // ../adjacency.ts, and stays up with the spaces.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { ADJACENCY_MATRIX, ADJACENCY_SCORE, adjacencySettings, linkSpaces, placeDiagram, spaceAt, STACKING_DIAGRAM, type SpaceNode } from "../adjacency.ts";
 import { MAX_STRENGTH, MIN_STRENGTH } from "../adjacencyShapes.ts";
 import { dist } from "../geom.ts";

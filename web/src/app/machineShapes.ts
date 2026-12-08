@@ -8,7 +8,7 @@
 // there; a screw from the side as its outline with the thread's root lines, closed across at the
 // thread's end. Kept apart from the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "./geom.ts";
 
 /** A hole's or slot's lines, circles and arcs (angles in degrees, anticlockwise from +x). */

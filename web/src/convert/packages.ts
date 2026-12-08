@@ -21,6 +21,7 @@ import { voxSpec } from "@rodeo.build/vox/info";
 import { gltfSpec } from "@rodeo.build/gltf/info";
 import { objSpec } from "@rodeo.build/obj/info";
 import { stlSpec } from "@rodeo.build/stl/info";
+import { vwxSpec } from "@rodeo.build/vwx/info";
 
 /** Every format package's spec, by the package's name. */
 export const PACKAGE_SPECS: Readonly<Record<string, FormatSpec>> = {
@@ -41,6 +42,7 @@ export const PACKAGE_SPECS: Readonly<Record<string, FormatSpec>> = {
   stl: stlSpec,
   vox: voxSpec,
   vrml: vrmlSpec,
+  vwx: vwxSpec,
 };
 
 /** The id of the packaged format these bytes are, by their first bytes, or null. */

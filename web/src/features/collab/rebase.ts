@@ -12,11 +12,11 @@
 // change's own records and the table are read: never the whole drawing.
 // DOM-free, for the simulation in check.ts.
 
-import { u16, u32 } from "../../core/bytes.ts";
-import { readNameTable, writeNameTable } from "../../core/names.ts";
-import { Rec } from "../../core/records.ts";
+import { u16, u32 } from "@rodeo.build/vwx/bytes";
+import { readNameTable, writeNameTable } from "@rodeo.build/vwx/names";
+import { Rec } from "@rodeo.build/vwx/records";
 import { renumberNames, UNSAFE_RENUMBER_TYPES } from "../branches/units.ts";
-import type { Run } from "../../core/splice.ts";
+import type { Run } from "@rodeo.build/vwx/splice";
 
 const CLASS_TYPE = 94;
 

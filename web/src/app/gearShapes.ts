@@ -3,7 +3,7 @@
 // (the teeth round it, or simplified to its outside and pitch circles), or cut through its axis
 // from the side; a rack from the front (its teeth), the top or the side. Pure geometry in mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { keyway, type HoleDrawing } from "./machineShapes.ts";
 
 /** fewest and most teeth a gear may have */

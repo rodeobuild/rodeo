@@ -5,7 +5,7 @@
 // at first). Esc drops the first click. The polygon takes the active class and
 // attributes.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
 import { dataBar, type BarField, type BarStage, type BarValues } from "../databar.ts";
 import { dist } from "../geom.ts";

@@ -3,7 +3,7 @@
 // The file is kept with the drawing as any other source (drawingSources.ts), with its objects' prints as extras:
 // a .rodeo file keeps it, so the drawing still writes back over it after it is saved and opened again.
 
-import type { EditSession, VwxDocument } from "../core/index.ts";
+import type { EditSession, VwxDocument } from "@rodeo.build/vwx";
 import type { RhinoOver } from "../export/rhino.ts";
 import type { RhinoPrints } from "../export/rhinoTrip.ts";
 import { flatOf } from "../export/scene3d.ts";

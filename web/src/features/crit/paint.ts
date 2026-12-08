@@ -8,7 +8,7 @@ import { h } from "../../app/dom.ts";
 import { appContext } from "../../app/ext.ts";
 import { store } from "../../app/state.ts";
 import type { Painter } from "../../app/tools.ts";
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Anchor, Stroke } from "../../platform/protocol.ts";
 import { repositionPopover } from "./popover.ts";
 import { crit, STROKE_WIDTH_PX, type Thread } from "./state.ts";

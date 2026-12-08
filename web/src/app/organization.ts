@@ -18,7 +18,7 @@
 // saved views, which this browser keeps beside the file, so OK saves them
 // outside the undo step.
 
-import type { Attributes, ViewportInfo, Visibility } from "../core/index.ts";
+import type { Attributes, ViewportInfo, Visibility } from "@rodeo.build/vwx";
 import { h } from "./dom.ts";
 import { visibilityIcon } from "./icons.ts";
 import { showDialog } from "./menubar.ts";

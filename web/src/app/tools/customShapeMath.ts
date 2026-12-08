@@ -3,7 +3,7 @@
 // and laying an anti-aliased fill of a shape over a picture's pixels. Checked by
 // customShapeMath.check.ts.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Mask, Raster, Rgb } from "../raster/types.ts";
 
 /** An axis-aligned box: its left, top, right and bottom edges. */

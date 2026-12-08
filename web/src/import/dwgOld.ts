@@ -8,7 +8,7 @@
 // Every object starts with its type, flag and size (the size counts from the type byte), so the
 // next object is always at its start plus its size, even where a field is not read.
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { aciColor, drawingOf, type Block, type DxfLayer, type DxfLineType, type DxfTables, type DxfTextStyle, type Entry, type Pair } from "./dxf.ts";
 import type { DwgDrawing } from "./dwg.ts";
 

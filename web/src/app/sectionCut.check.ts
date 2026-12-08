@@ -1,7 +1,7 @@
 // Node check of the section cut. Run from web/: npx tsx src/app/sectionCut.check.ts
 
 import assert from "node:assert/strict";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { nearestHit, sectionDrawing, sectionView, type CutMesh, type SectionPiece } from "./sectionCut.ts";
 
 type V3 = [number, number, number];

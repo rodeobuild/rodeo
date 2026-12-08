@@ -1,7 +1,7 @@
 // Tools > Reports > Plant Schedule, Existing Tree Schedule and Landscape Quantities: what a drawing's
 // Landmark objects hold (scheduleRows.ts), as a worksheet, as Create Report makes one.
 
-import type { NewSheetCell, VwxDocument } from "../../core/index.ts";
+import type { NewSheetCell, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "../../app/commands.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";

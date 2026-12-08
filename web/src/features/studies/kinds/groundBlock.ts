@@ -4,7 +4,7 @@
 // "layer cake". Or the same layers are made as real 3D boxes in the model, each at its true thickness.
 // The layers are named and measured as the soil profile names them.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { box, fill, line, polygon, pt, strokes, text, pen, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import type { BuildContext, StudyKind, Values } from "../kind.ts";

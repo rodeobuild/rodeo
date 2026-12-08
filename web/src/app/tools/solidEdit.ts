@@ -6,7 +6,7 @@
 // thickness can't be changed afterward as in Vectorworks. Shell Solid also thickens open surfaces, and
 // flat closed shapes, which the 3D view doesn't draw so the tool draws their lines to click.
 
-import { subtractMeshes, MAX_CSG_TRIANGLES } from "../../core/csg.ts";
+import { subtractMeshes, MAX_CSG_TRIANGLES } from "@rodeo.build/vwx/csg";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";

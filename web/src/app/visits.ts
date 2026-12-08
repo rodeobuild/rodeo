@@ -12,7 +12,7 @@
 
 import { serverConfig } from "../platform/api.ts";
 import type { Prompt, PromptStep, SignInSource, VisitEntry } from "../platform/protocol.ts";
-import type { EditSession } from "../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { onDocument } from "./ext.ts";
 import { store } from "./state.ts";
 

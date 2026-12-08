@@ -7,8 +7,8 @@
 
 import { open, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { isRof } from "../import/pln.ts";
 import { archicadDrawing, olderArchicadVersion } from "./archicadImport.ts";
 

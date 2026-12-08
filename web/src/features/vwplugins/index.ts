@@ -16,7 +16,7 @@ import { controlPointsOf, isVwPlugin, objectShape, readVwPlugin, type VwPlugin }
 import { unzip } from "../../import/zip.ts";
 import { showAlert } from "../plugins/ui.ts";
 import type { PluginUi } from "../python/runner.ts";
-import type { Pt, RecordValue } from "../../core/index.ts";
+import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import type { Installed } from "./run.ts";
 import { controlPointAt, PATH_FIELD, pathJson, readPath, rememberWidgets } from "./pathFields.ts";
 import { listFiles, putFile, removeFile, type InstalledFile } from "./store.ts";

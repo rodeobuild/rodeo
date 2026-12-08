@@ -3,7 +3,7 @@
 // or along its edge (Edge Placement), and a third sets its width. Object Info edits both, and
 // features/theatre/beam/photometers.ts draws them and works out their readings. Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { gridProblem, gridFromClicks, gridPoints, inDrawing, tiltOfOffset, type GridPlacement } from "../photometerShapes.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

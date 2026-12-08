@@ -1,5 +1,5 @@
 // npx tsx src/features/theatre/connectcad/ccadShapes.check.ts
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import {
   crossings,
   hopped,

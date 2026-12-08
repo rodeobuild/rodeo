@@ -4,7 +4,7 @@
 // document's canvas. Images draw upright (renderer.ts drawImage): pixel row 0 lies along the top of
 // the object's box, so a pixel's y runs down while the drawing's runs up.
 
-import { imageBytes, type BBox, type ObjectInfo, type Pt } from "../../core/index.ts";
+import { imageBytes, type BBox, type ObjectInfo, type Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { appContext } from "../ext.ts";
 import { layerInfo, store } from "../state.ts";

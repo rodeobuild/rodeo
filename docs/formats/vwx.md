@@ -11,8 +11,8 @@ The body is Snappy chunks of records from the 2021 layout on (2020 by FORMAT.md 
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#vectorworks-vwx-mcd) has the import/export tick for every version |
 | Objects | [vwx-objects.md](vwx-objects.md) |
 | Byte notes | [FORMAT.md](../../FORMAT.md) §1 (container, settings block, 2013 to 2019 bodies, year export), §2 (record header and tree), §3 (name table), §5 (layers and stories), §6 (classes), §8 (open questions). §4 and §7 are on the objects page |
-| Rodeo code | read: `web/src/core/mcd.ts` (MiniCAD 7; opened by the app and read by the converter), `web/src/core/container.ts`, `legacy.ts`, `legacyDoc.ts`, `legacyMid.ts`, `legacyLate.ts`, `legacyEarly.ts`, `records.ts`, `snappy.ts`; write: `web/src/core/container.ts` (`writeVwx`), `yearExport.ts`, `blank.ts`, `blankTemplate.ts` |
-| Checks | `web/src/core/mcd.check.ts` (MiniCAD 7: built drawings for the layers and their scale, nesting, symbol definitions and instances, the similarity, ovals, rounded rectangles, arcs, polylines, texts and the y rule; with `MCD_SAMPLES` the ten 1997 sample drawings' counts), `web/src/core/container.check.ts`, `legacy.check.ts`, `legacyDoc.check.ts`, `legacyMid.check.ts`, `legacyLate.check.ts`, `legacyEarly.check.ts` (with `VWX_SAMPLES`, the 2018 saves' record data against their 2022 saves, and a per-type table for components (69), the style lists (102, 107, 127), profile caches (42), the dash table (30), line types (96) and type 128), `blank.check.ts`, `yearExport.check.ts`, `held.check.ts`, `layerRead.check.ts`, `newResources.check.ts`, `textureShaders.check.ts`, `vwxMeasure.check.ts` (the measuring readers in `vwxMeasure.ts`; `ROSETTA_DIR` walks the public corpus), `vwxHeaderProbe.check.ts` (the read-only record header probe in `vwxHeaderProbe.ts`; `VWX_PROBE_DIRS` walks the public files, `VWX_TWINS_DIR` pairs each rosetta source with its saves) |
+| Rodeo code | the package `@rodeo.build/vwx` ([web/packages/vwx](../../web/packages/vwx)), which is also the drawing model the editor edits; its `src/info.ts` holds the years and how files are told apart (`detect`), and `src/index.ts` its `vwx` reader and writer. read: `web/packages/vwx/src/mcd.ts` (MiniCAD 7; opened by the app and read by the converter), `web/packages/vwx/src/container.ts`, `legacy.ts`, `legacyDoc.ts`, `legacyMid.ts`, `legacyLate.ts`, `legacyEarly.ts`, `records.ts`, `snappy.ts`; write: `web/packages/vwx/src/container.ts` (`writeVwx`), `yearExport.ts`, `blank.ts`, `blankTemplate.ts` |
+| Checks | `web/packages/vwx/src/mcd.check.ts` (MiniCAD 7: built drawings for the layers and their scale, nesting, symbol definitions and instances, the similarity, ovals, rounded rectangles, arcs, polylines, texts and the y rule; with `MCD_SAMPLES` the ten 1997 sample drawings' counts), `web/packages/vwx/src/container.check.ts`, `legacy.check.ts`, `legacyDoc.check.ts`, `legacyMid.check.ts`, `legacyLate.check.ts`, `legacyEarly.check.ts` (with `VWX_SAMPLES`, the 2018 saves' record data against their 2022 saves, and a per-type table for components (69), the style lists (102, 107, 127), profile caches (42), the dash table (30), line types (96) and type 128), `blank.check.ts`, `yearExport.check.ts`, `held.check.ts`, `layerRead.check.ts`, `newResources.check.ts`, `textureShaders.check.ts`, `vwxMeasure.check.ts` (the measuring readers in `vwxMeasure.ts`; `ROSETTA_DIR` walks the public corpus), `vwxHeaderProbe.check.ts` (the read-only record header probe in `vwxHeaderProbe.ts`; `VWX_PROBE_DIRS` walks the public files, `VWX_TWINS_DIR` pairs each rosetta source with its saves) |
 | References | [lkraider/vwx-export](https://github.com/lkraider/vwx-export) (Apache-2.0 code, CC-BY-4.0 docs): an independent `.vwx` container and 2027-layout reader, with its docs/format/versions.md. [OpenAEC-Foundation/vectorworks-dll](https://github.com/OpenAEC-Foundation/vectorworks-dll) (its docs/FORMAT.md): pre-alpha, licence not stated, the maintainers ask that it be read for facts only. [lkraider/vwx-rosetta](https://github.com/lkraider/vwx-rosetta) (Apache-2.0): 2027 sources with each saved back for 2022 to 2026, plus Vectorworks' own exports. PRONOM signatures fmt/450, 451, 686 and 1136 to 1141 (MiniCAD and VectorWorks 6 to 12.5), as cited by vwx-export. Vectorworks' scripting reference ([Vectorworks/developer-scripting](https://github.com/Vectorworks/developer-scripting)) gives the object type numbers |
 | Test files | vwx-rosetta cases (public; the 2027 sources and their 2022 to 2026 saves and exports). Ladybug Tools' install drawings for Vectorworks 2018 and 2022, Windows and Mac (the Ladybug Tools for Vectorworks repository, GPL-3.0): 2018 record data paired with its 2022 save by GUID (25 and 31 records, 2026-12-07); a 2018 export of a Ladybug sample (1,510 record data records, no 2022 twin). FORMAT.md describes its 2016, 2017 and 2018/2019 files as public (not named here); the 2013 file, the 2022 reference and the 2023 to 2026 demo saves are a private sample 2026-12-07 search, no new file: GitHub code search for `.vwx` (7 hits: Ladybug's installers already here, and JSON files named `.vwx` in VoltWeaveStudio, which are not Vectorworks); repositories of Vectorworks' SDK and developer examples (their `.vso` plug-in files, licence not stated, are not drawings); a web search for a 2013 to 2015 sample found only sample pages and a community file with no licence. A `.vwx` in mrock87/Road-Case-Creator (licence none) and a shared 2016 residential file (a Dropbox link, no licence) were not fetched. So no 2013, 2014, 2015, 2018 save or 2020 save with a licence that allows a test file was found, and no file with a story or a hidden-line or perspective layer (Next 3, 9 and 10 stay open). Added 2026-12-08: three 2018 saves (`Entertainment/BeamAngles.vwx`, `CatProps.vwx`, `Modeling.vwx` of `mikebru/VectorworksProjects`, a personal repo with no licence stated, local tests only; `vwx/2018/SOURCES.tsv`); ten MiniCAD 7 documents from a 1997 vendor sample disk (the 1997 sample drawings; their authors' terms are not stated: local tests only, never in the repository; `MCD_SAMPLES` runs `mcd.check.ts` on them and prints counts only, 2026-12-08). |
 | Last swept | 2026-12-08 against `cf9a069d` (MiniCAD 7: arcs, polylines and rounded rectangles read and drawn, 291 more texts read from +0x4c, the app's .mcd toast updated; see the MiniCAD 7 layout section); 2026-12-08 against `80b2d5fd` (MiniCAD 7: layers at their scale, symbols placed, the app opens .mcd); 2026-12-08 against `c5f6a423` (three 2018 saves read); 2026-12-07 against `c8b888e7`; a public-file search for Vectorworks files of 2013 to 2020 and for stories and hidden-line layers found no new licensed file (Test files); 2018 and 2019 record data is read and components (69) convert (the 2018–19 area); the other marks are unchanged |
@@ -56,7 +56,7 @@ Each area starts with a `Code:` line. Versions: `all` means every layout the bod
 
 ### Preamble and settings block
 
-Code: `web/src/core/container.ts`, `web/src/core/settings.ts`, `web/src/core/blank.ts`, `web/src/core/yearExport.ts`
+Code: `web/packages/vwx/src/container.ts`, `web/packages/vwx/src/settings.ts`, `web/packages/vwx/src/blank.ts`, `web/packages/vwx/src/yearExport.ts`
 
 - [ ] 🟡 **Blank drawing (`blankTemplate.ts`, written by `web/scripts/blank-template.ts`)** — 2026 — Rodeo: writes — every new drawing starts from the empty millimetre drawing Vectorworks 2027 saved in vwx-rosetta (`control.blank.mm`, Apache-2.0, sha256-checked), stepped to 2026 by exportForYear: header stamp `VectorWorks 228` at 0x0e, format 228, no `BUILD` text, setting 0xa58 = 7, and the 112 record types a real 2026 blank holds (Rodeo's own blank held 11). blank.ts writes its units, page size, layer scale and new record GUIDs over it; blank.check.ts compares the header and record types with rosetta's own 2026 export when `ROSETTA_DIR` is set. Not yet opened in Vectorworks 2026
 - [x] ✅ **0x00, 0x08: settings block length and offset (u32 BE)** — all — Rodeo: reads, keeps — 0x9e0 and 0x94 in the 2022 reference; the body starts at offset + length; readHead refuses an offset or length outside the file
@@ -82,7 +82,7 @@ Code: `web/src/core/container.ts`, `web/src/core/settings.ts`, `web/src/core/bla
 
 ### Snappy body and chunks
 
-Code: `web/src/core/snappy.ts`, `web/src/core/container.ts`, `web/src/core/held.ts`
+Code: `web/packages/vwx/src/snappy.ts`, `web/packages/vwx/src/container.ts`, `web/packages/vwx/src/held.ts`
 
 - [x] ✅ **Raw Snappy block codec** — §2 — Rodeo: reads, writes — no framing; the length is a little-endian varint; literals and copies; Rodeo's encoder is greedy with a 4-byte hash and a 64 KiB window
 - [x] ✅ **Chunk framing: `[u32 LE compressed size][raw Snappy block]`** — §2 — Rodeo: reads, writes — each block decodes to at most 1 MiB (the last shorter); the size must end where the block does (`bad chunk` otherwise); the record stream round-trips byte for byte. Compressed bytes need not match Vectorworks'
@@ -90,7 +90,7 @@ Code: `web/src/core/snappy.ts`, `web/src/core/container.ts`, `web/src/core/held.
 
 ### 2013 layout (narrow records)
 
-Code: `web/src/core/legacy.ts`, `web/src/core/legacyDoc.ts`, `web/src/core/legacyShapes.ts`
+Code: `web/packages/vwx/src/legacy.ts`, `web/packages/vwx/src/legacyDoc.ts`, `web/packages/vwx/src/legacyShapes.ts`
 
 - [ ] 🟡 **Uncompressed narrow body** — 2013 — Rodeo: reads — the body is the record stream itself; the sizes must land on the end of the file (`legacyStart`, `legacyStop`). Measured on one file of 8,602 records
 - [ ] 🟡 **Narrow record header 0x28 bytes** — 2013 — Rodeo: reads, widens to the 0x50 header — size u32 +0x00, next mark u32 +0x04, aux pointer u32 +0x08, type +0x0d, name index +0x0e, flags +0x13, class +0x14, by-class +0x18, owner u32 +0x1a, ten bytes +0x1e copied across (meaning unknown). No GUID: one is made from the record's place. The byte at +0x0c and the 3 bytes at +0x10 (zero in all but 2 records) go to +0x18 and +0x1c
@@ -109,7 +109,7 @@ Code: `web/src/core/legacy.ts`, `web/src/core/legacyDoc.ts`, `web/src/core/legac
 
 ### 2016 layout (u64 sizes, 0x38 headers)
 
-Code: `web/src/core/legacyMid.ts`, `web/src/core/legacy.ts`, `web/src/core/legacyDoc.ts`
+Code: `web/packages/vwx/src/legacyMid.ts`, `web/packages/vwx/src/legacy.ts`, `web/packages/vwx/src/legacyDoc.ts`
 
 - [ ] 🟡 **u64 records with a 0x38-byte header** — 2016 — Rodeo: reads — the 2018 header without its GUID (size +0x00, mark +0x08, aux +0x10, type +0x19, name +0x1a, class +0x20, by-class +0x24, owner +0x26, ten bytes +0x2e). A GUID is made (`guidOf`, FNV hash of the header and the record's place). Three files, 422 records; every mark 0x05792ca4 or 0; terminator 0x40 bytes with a u64 body
 - [ ] 🟡 **Containers' two child pointers at body +0x38 (8 bytes each)** — 2016 — Rodeo: reads — narrowed to 2013's 4 bytes before conversion. Layers 732 bytes, groups 120, plug-in objects 268, symbol definitions 258, lists 54 and 57 at 72. A layer of another size refuses the file
@@ -122,7 +122,7 @@ Code: `web/src/core/legacyMid.ts`, `web/src/core/legacy.ts`, `web/src/core/legac
 
 ### 2017 format (u64 sizes, 0x48 headers)
 
-Code: `web/src/core/legacyLate.ts`, `web/src/core/legacy.ts`, `web/src/core/legacyDoc.ts`
+Code: `web/packages/vwx/src/legacyLate.ts`, `web/packages/vwx/src/legacy.ts`, `web/packages/vwx/src/legacyDoc.ts`
 
 - [ ] 🟡 **u64 records with a 0x48-byte header and terminator 0x50** — 2017 — Rodeo: reads — the 2018 header to the end of its GUID; the GUID is kept. Measured on one drawing a 2022 export made for 2017 (41,942 records); no file saved by 2017 seen. Error reports whose sizes fit this layout are not files read here
 - [ ] 🟡 **Layer (742 bytes)** — 2017 — Rodeo: reads — name as a u8 length and 8-bit text in a 52-byte slot at +0x7c; sheet title in a 128-byte slot at +0x266; both converted to UTF-16 after the fixed part (2018 layout)
@@ -133,7 +133,7 @@ Code: `web/src/core/legacyLate.ts`, `web/src/core/legacy.ts`, `web/src/core/lega
 
 ### 2018 and 2019 (uncompressed, 0x48 headers, UTF-16 text)
 
-Code: `web/src/core/legacyEarly.ts`, `web/src/core/legacy.ts`
+Code: `web/packages/vwx/src/legacyEarly.ts`, `web/packages/vwx/src/legacy.ts`
 
 - [ ] 🟡 **Told from 2017 by the name table** — 2018–19 — Rodeo: reads — a 0x48-header body whose name table is a UTF-16 index list (`earlyNames`) is 2018 or 2019; a 2017 table is 8-bit entries in fixed slots. Four 2022 exports made for 2018 and two 2019 saves measured (243,964 records paired by GUID for the first)
 - [ ] 🟡 **Name table as an index list (12-byte entries, then names as u32 length and UTF-16)** — 2018–19 — Rodeo: reads, writes (rewritten in the 2018 layout) — every name equal to the 2022 file's under the same index in the pairs
@@ -149,7 +149,7 @@ Code: `web/src/core/legacyEarly.ts`, `web/src/core/legacy.ts`
 
 ### Saving for an older year (§1.5)
 
-Code: `web/src/core/yearExport.ts`, `web/src/core/yearExport.check.ts`
+Code: `web/packages/vwx/src/yearExport.ts`, `web/packages/vwx/src/yearExport.check.ts`
 
 - [ ] 🟡 **Header of an export** — 2023 to 2026 — Rodeo: writes — 0x0e becomes `VectorWorks <format>`, 0x36 the year's format number, `BUILD` zeroed (0x60 to 0x8f), 0xa58 set to 0 for 2025 and before. Matches Vectorworks' own exports record for record on rosetta, but not opened in Vectorworks
 - [ ] 🟡 **Years written** — 2023, 2024, 2025, 2026 (`VWX_EXPORT_YEARS`) — Rodeo: writes — 2022 and before are not written (no 2027 drawing measured against them); 2020 has no format number on file
@@ -165,7 +165,7 @@ Code: `web/src/core/yearExport.ts`, `web/src/core/yearExport.check.ts`
 
 ### Record stream and record header (§2)
 
-Code: `web/src/core/records.ts`, `web/src/core/container.ts`, `web/src/core/legacy.ts`, `web/src/core/blank.ts`
+Code: `web/packages/vwx/src/records.ts`, `web/packages/vwx/src/container.ts`, `web/packages/vwx/src/legacy.ts`, `web/packages/vwx/src/blank.ts`
 
 - [x] ✅ **+0x00 u64: record size, including the header** — §2 — Rodeo: reads, writes — the stream is records end to end with no gaps (56,923 in the sample); `joinRecords` sets it
 - [x] ✅ **+0x08 u64: next-sibling mark** — §2 — Rodeo: reads, writes — 0 for the last of a list, otherwise 0x05792ca4; a terminator carries 0 and the item before it keeps the mark
@@ -225,7 +225,7 @@ The type-by-type tallies (per year, record type, flags, +0x1c, +0x2e and +0x48 v
 
 ### Name table (type 55)
 
-Code: `web/src/core/names.ts`, `web/src/core/legacyDoc.ts`, `web/src/core/legacyEarly.ts`
+Code: `web/packages/vwx/src/names.ts`, `web/packages/vwx/src/legacyDoc.ts`, `web/packages/vwx/src/legacyEarly.ts`
 
 - [x] ✅ **2018-on table: u32 count at +0x58, then `u32 index, u32 byte length, UTF-16 name`** — §3 — Rodeo: reads, writes — `readNameTable` / `writeNameTable`; holds classes, symbols, record formats, line types, hatches; 235 entries in the sample
 - [ ] 🟡 **Names unique across the table** — §3 — Rodeo: writes — rename, clear and new names take a fresh index when the old one is shared (`names.ts` rules, FORMAT §3)
@@ -236,7 +236,7 @@ Code: `web/src/core/names.ts`, `web/src/core/legacyDoc.ts`, `web/src/core/legacy
 
 ### Layers (31) and the layer list
 
-Code: `web/src/core/layerView.ts`, `web/src/core/stories.ts`, `web/src/core/blank.ts`, `web/src/core/legacyDoc.ts`, `web/src/core/legacyLate.ts`
+Code: `web/packages/vwx/src/layerView.ts`, `web/packages/vwx/src/stories.ts`, `web/packages/vwx/src/blank.ts`, `web/packages/vwx/src/legacyDoc.ts`, `web/packages/vwx/src/legacyLate.ts`
 
 - [ ] 🟡 **+0xd8: i16 visibility** — §5 — Rodeo: reads — 0 visible, −1 hidden, 2 grayed (likely; no other values seen)
 - [x] ✅ **+0xf4: u16 name index of the design layer's story** — §5 — Rodeo: reads, writes — a type-76 `YRTS` record of that name; 0 for none; every floor's layers name theirs in the 2023 and 2026 demos
@@ -252,12 +252,12 @@ Code: `web/src/core/layerView.ts`, `web/src/core/stories.ts`, `web/src/core/blan
 - [x] ✅ **Name: `u32 len + UTF-16` (+0x292 in 2023; design layers' name, or the sheet number)** — §5 — Rodeo: reads, writes — renaming changes the record's length; only its size field is updated
 - [x] ✅ **Sheet title: `u32 len + UTF-16`, after the name** — §5 — Rodeo: reads, writes — empty for design layers
 - [ ] 🟠 **Layer trailer (u32 at the end)** — §5 — keeps
-- [ ] 🟡 **Layer list order** — §2, §5 — Rodeo: reads, writes — layers are in stacking order; each layer and everything under it is a contiguous run, so reordering permutes runs (`reorderLayers` in `web/src/core/edit.ts`; openvwx's `reorder_layers` does the same)
+- [ ] 🟡 **Layer list order** — §2, §5 — Rodeo: reads, writes — layers are in stacking order; each layer and everything under it is a contiguous run, so reordering permutes runs (`reorderLayers` in `web/packages/vwx/src/edit.ts`; openvwx's `reorder_layers` does the same)
 - [ ] 🟡 **Saved view of a layer (projection, render mode, camera)** — §5 — Rodeo: reads, writes — every 3D view in the 2023 to 2026 demos (perspectives at eye height, an isometric, elevations); not checked in Vectorworks
 
 ### Stories (76, `YRTS` and `LRTS`) (§5.1)
 
-Code: `web/src/core/stories.ts`, `web/src/core/blank.ts`
+Code: `web/packages/vwx/src/stories.ts`, `web/packages/vwx/src/blank.ts`
 
 - [ ] 🟡 **`LRTS` list record (76, 84 bytes: header and tag)** — 2023–26 — Rodeo: reads, writes — under the class list's root; its children are the story records by owner, the last with a 0 mark; an empty list has 0 at +0x10. Blank drawings write it empty
 - [ ] 🟡 **Story (`YRTS` at +0x50; node kind 0x1100)** — 2023–26 — Rodeo: reads, writes — suffix (string), elevation (f64, mm); the name is the record's name index
@@ -269,7 +269,7 @@ Code: `web/src/core/stories.ts`, `web/src/core/blank.ts`
 
 ### Classes (94) and the class list (57) (§6)
 
-Code: `web/src/core/attrs.ts`, `web/src/core/legacyDoc.ts`, `web/src/core/legacyMid.ts`, `web/src/core/blank.ts`
+Code: `web/packages/vwx/src/attrs.ts`, `web/packages/vwx/src/legacyDoc.ts`, `web/packages/vwx/src/legacyMid.ts`, `web/packages/vwx/src/blank.ts`
 
 - [x] ✅ **+0x1a: name index** — §6 — Rodeo: reads, writes — into the name table
 - [ ] 🟡 **+0x52 and +0x54: fill foreground and background (u16)** — §6 — Rodeo: reads, writes — colour indices (likely)
@@ -291,7 +291,7 @@ Code: `web/src/core/attrs.ts`, `web/src/core/legacyDoc.ts`, `web/src/core/legacy
 
 ### Colour table, palette and font list
 
-Code: `web/src/core/attrs.ts`, `web/src/core/blank.ts`, `web/src/core/fonts.ts`, `web/src/core/legacyDoc.ts`
+Code: `web/packages/vwx/src/attrs.ts`, `web/packages/vwx/src/blank.ts`, `web/packages/vwx/src/fonts.ts`, `web/packages/vwx/src/legacyDoc.ts`
 
 - [ ] 🟡 **Colour table (aux 76, tagged `TDMD` with `NDCD`, a root record)** — 2018 on — Rodeo: reads (all ten sections, `vwxMeasure.ts`), writes (`blank.ts`) — the directory at +0x5a (u16 count 10) and +0x60 (u16 id, u32 offset from +0x60); each section u16 element type (8 = 4-byte, 1 = byte), u32 count, data. Measured on all 346 public files (342 rosetta files and 4 Ladybug drawings; each has the table): **section 1** (u32) the slots in use: 1,236 in a default palette, 1,237 to 1,261 in files that added colours; it equals the number of slots with a name length above 0. **Sections 2 to 5** C, M, Y and K float32, one per slot; 1,250 slots, grown by 32 when full (1,282 in 4 files). Slots 0 to 255 are the classic palette; slot 0 is 0,0,0,0 and slot 255 is 0,0,0,1, and 256 is 0,0,0,0 (white) and 257 is 0,0,0,1 (black) in C, M, Y, K. **Section 6** one byte per slot: 1 on 256 and 257 in every file, and on the slots a drawing adds past 1,235 (27 files; 148 such slots, all unnamed); 0 otherwise. **Section 7** u32 offset of each slot's name in the pool (section 10); **section 8** u32 length of the name with its 2-byte terminator (0 for a free slot, 2 for an unnamed one). **Section 9** (u32) the pool bytes in use: the end of the last name in every file (2,500 in a default palette, 2,554 at most). **Section 10** the UTF-16LE name pool, 2,594 bytes in all 346 files (the pool was never grown in the corpus). Open: what a flag on a slot past 257 means, and about 16 slots per file (5,536 in all) that carry the name "1" (`"1\0"`, 4 bytes) with no known reason
 - [ ] 🟡 **Palette (80, 256 RGB16 entries after a 0x50-byte header)** — all — Rodeo: reads, writes — indices below 256 use it; 2013 files' copied as they are (1,536 bytes). Public check 2026-12-06: the 1,536-byte body has the same layout in the 2018, 2022 and 2023 files (6 bytes per slot, R, G, B as u16). The 2018 to 2022 difference is the drawing's colours, not the year: the Ladybug 2018 drawings (Mac and Windows) hold changed colours in slots 2 to 7 and 9 (slot 2 is f0f0 9393 9393 in RGB16 on Windows, not the default 0000 ffff ffff), while the 2022 Ladybug drawing and 133 of 139 2023 saves hold the default palette. Six 2023 saves change slots 2 to 4 (`building.door.free`, `building.window.free`, `building.wall.with_door_window`, `plugin.combined.12` and `13`, `building.site_model.points`). The record's 0x50-byte header is not measured
@@ -300,7 +300,7 @@ Code: `web/src/core/attrs.ts`, `web/src/core/blank.ts`, `web/src/core/fonts.ts`,
 
 ### Document-level resources
 
-Code: `web/src/core/resources.ts`, `web/src/core/builtins.ts`, `web/src/core/params.ts`, `web/src/core/textureShaders.ts`, `web/src/core/names.ts`
+Code: `web/packages/vwx/src/resources.ts`, `web/packages/vwx/src/builtins.ts`, `web/packages/vwx/src/params.ts`, `web/packages/vwx/src/textureShaders.ts`, `web/packages/vwx/src/names.ts`
 
 - [ ] 🟠 **Symbol library (54) and symbol folders (92)** — 2018 on — Rodeo: reads (names, folder by `folderOf`) — a library's folders hold definitions; the other contents are not read here
 - [ ] 🟡 **Symbol definitions (16)** — 2013 on — Rodeo: reads, writes — the body changes by year: 250 in 2013, 258 in 2016 and 2017 (as read; 266 once converted), 266 in a 2021 file, 292 in 2026, 294 in 2025, 290 in 2023 (FORMAT §1.1 to §1.5; 2022 saves have 90 bytes more than 2018 and 2019 do, §1.4, and both shapes are read). Its seven aux records (insertion options, thumbnails?) are not understood (§8)
@@ -323,7 +323,7 @@ Code: `web/src/core/resources.ts`, `web/src/core/builtins.ts`, `web/src/core/par
 
 ### MiniCAD 7 layout (1997; measured 2026-12-08)
 
-The ten 1997 sample drawings are local tests only (counts and layouts here, nothing else). `web/src/core/mcd.ts` reads them; it is not in the app's open path. Measured on all ten (94,128 records, 38 KB to 4.6 MB): every size chain lands exactly on the file's end. Nothing is decoded that is not listed.
+The ten 1997 sample drawings are local tests only (counts and layouts here, nothing else). `web/packages/vwx/src/mcd.ts` reads them; it is not in the app's open path. Measured on all ten (94,128 records, 38 KB to 4.6 MB): every size chain lands exactly on the file's end. Nothing is decoded that is not listed.
 
 - [x] ✅ **Signature: u32 2082 at +0x00, u32 0 at +0x04** — MiniCAD 7 — Rodeo: reads (`isMcd`) — PRONOM fmt/1137; 10 of 10 files
 - [ ] 🟠 **Saved address at +0x08 (u32)** — MiniCAD 7 — keeps nothing — a value in the range of a saved memory address in all 10, like the saved pointers of later years; not object state

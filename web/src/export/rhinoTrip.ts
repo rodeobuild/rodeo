@@ -8,9 +8,9 @@
 // Rodeo doesn't read (hatches, dimensions, lights, SubD, surfaces without a render mesh) are never
 // touched. No DOM and no rhino3dm, so it can be checked under Node.
 
-import { meshPieces } from "../core/edit.ts";
+import { meshPieces } from "@rodeo.build/vwx/edit";
 import type { MeshFile, MeshTreeNode } from "../import/mesh.ts";
-import type { NewShape, Pt, Shape } from "../core/types.ts";
+import type { NewShape, Pt, Shape } from "@rodeo.build/vwx/types";
 import type { FlatObject, Model3D, ModelObject } from "./scene3d.ts";
 
 /** What a Rhino file's top-level object was as it came in, in the drawing's millimetres, to know it by later. */

@@ -6,7 +6,7 @@
 // that both colours share) and the two-dimensional mode codes follow T.4 section 4 and T.6 section 2. The
 // line rules (the reference line's changing elements b1 and b2, the coding line's a0, a1 and a2, and the
 // pass, horizontal and vertical modes) follow T.4 section 4.2 and T.6 section 2.2. The reader that was
-// compared for the rules is pdf.js's src/core/ccitt.js (Apache-2.0); this file is written here.
+// compared for the rules is pdf.js's packages/vwx/src/ccitt.js (Apache-2.0); this file is written here.
 //
 // Bad or cut-short data keeps the rows decoded before the damage. The row that was being decoded is
 // dropped, and the rows still to come are padded white to Rows. Only data that decodes to no row at all

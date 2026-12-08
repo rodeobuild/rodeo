@@ -5,7 +5,7 @@
 // group on the active design layer, laid flat on plan to the right of the selection, a quarter of its
 // width away and bottoms level with it. One undo step.
 
-import type { Attributes, EditSession, NewShape, Pt } from "../core/index.ts";
+import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";

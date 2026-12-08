@@ -6,7 +6,7 @@
 // it was made ("Redline 3 (11/2/26)"), and its red pen says it is open. Vectorworks' own Redline
 // objects in an opened drawing aren't these.
 
-import type { NewSheetCell, ObjectInfo } from "../core/index.ts";
+import type { NewSheetCell, ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { colorMatcher } from "./pdfImport.ts";
 import { store } from "./state.ts";

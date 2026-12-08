@@ -13,7 +13,7 @@
 // by clicks at its corners: a double-click or Enter ends it, Esc leaves it; a drag alone makes a
 // straight one of two corners.
 
-import type { ObjectInfo, PluginKind, Pt } from "../../core/index.ts";
+import type { ObjectInfo, PluginKind, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { pluginDriver, pluginDrivers, takePreferredDriver, type PluginDriver } from "../ext.ts";
 import { dist, snapAngle } from "../geom.ts";

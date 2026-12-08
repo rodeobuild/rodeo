@@ -6,7 +6,7 @@
 // polyline keeps its place, class and attributes, in one undo step. Modify > Poly Smoothing >
 // Radius Smoothing is Arc Smoothing made so (compose.ts).
 
-import { type FilletArc, filletArcs, type NewShape, type Pt, type VertexKind } from "../core/index.ts";
+import { type FilletArc, filletArcs, type NewShape, type Pt, type VertexKind } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { store } from "./state.ts";
 

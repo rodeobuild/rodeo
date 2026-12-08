@@ -8,7 +8,7 @@
 // stay selected; Stop at numbers those up to the limit and opens the dialog again for the rest. With none
 // selected, or Manual, they're clicked one by one (numberTool.ts). The sums are in numberingShapes.ts.
 
-import type { EditSession, FieldKind, Pt, RecordValue } from "../../../core/index.ts";
+import type { EditSession, FieldKind, Pt, RecordValue } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { appContext, pluginDriver } from "../../../app/ext.ts";

@@ -8,7 +8,7 @@
 // takes a heading and the text's size; the worksheet isn't placed on the drawing (Worksheet on
 // Drawing… does that).
 
-import type { NewSheetCell, Pt, VwxDocument } from "../core/index.ts";
+import type { NewSheetCell, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

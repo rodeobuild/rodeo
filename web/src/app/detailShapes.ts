@@ -3,7 +3,7 @@
 // and lumber sections, a bolt, a welding symbol and a plant. Kept apart from the tools so it runs
 // without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "./geom.ts";
 
 /** Where insulation lies against the line drawn: to its left, centred on it, or to its right. */

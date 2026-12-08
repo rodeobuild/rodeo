@@ -4,7 +4,7 @@
 // active layer (or in the group being edited), and Delete All Guides deletes those on every layer.
 // Each is one undo step.
 
-import type { ClassInfo } from "../core/index.ts";
+import type { ClassInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";

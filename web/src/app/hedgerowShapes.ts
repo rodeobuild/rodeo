@@ -4,7 +4,7 @@
 // size) or a rough plant line; and how many plants it takes, by its length or its area, shared
 // among up to seven plants by percentage.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist, intersectLines, signedArea } from "./geom.ts";
 
 export type HedgeAlign = "centre" | "left" | "right";

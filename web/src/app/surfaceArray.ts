@@ -5,7 +5,7 @@
 // afterwards (undo and create it again). Sums in surfaceArrayShapes.ts.
 
 import "./surfaceArray.css";
-import type { ObjectInfo } from "../core/index.ts";
+import type { ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";

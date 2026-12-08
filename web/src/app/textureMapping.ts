@@ -9,8 +9,8 @@
 // View shows the 3D view, fits it to the object and highlights that part's edges for two seconds.
 // Each command is one undo step (EditSession.setObjectTexture or removeTexturePart).
 
-import { TEXTURE_NONE, type TexturePart, type Vec3 } from "../core/index.ts";
-import { OVERRIDE_PARTS, OVERRIDE_TYPES } from "../core/texmap.ts";
+import { TEXTURE_NONE, type TexturePart, type Vec3 } from "@rodeo.build/vwx";
+import { OVERRIDE_PARTS, OVERRIDE_TYPES } from "@rodeo.build/vwx/texmap";
 import { appContext } from "./ext.ts";
 import { attempt } from "./commands.ts";
 import type { Row } from "./menu.ts";

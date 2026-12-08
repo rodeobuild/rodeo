@@ -2,7 +2,7 @@
 // a support at each end. The origin is on the beam's centre line in plan at its start; Bottom is its
 // underside above the layer; it runs along +x. Slope tilts it: its far end is higher by Length x tan(Slope).
 
-import type { RecordValue } from "../../../core/index.ts";
+import type { RecordValue } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, info, length, material, number, text, type BuildingKind, type BuildContext, type Gesture } from "../kind.ts";
 import { planDashes, planLine, planText, pt, rectRing, slopedPrism, volume, type Built, type Face, type PlanItem, type SolidPart } from "../kit.ts";

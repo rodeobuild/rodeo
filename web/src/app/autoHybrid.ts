@@ -5,7 +5,7 @@
 // 2D Appearance; Modify > Edit Auto Hybrid (or a double-click) opens its 3D objects as a group, and
 // leaving that group makes the auto hybrid again with its plan drawn afresh.
 
-import type { Attributes, ByClassGroup, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue } from "../core/index.ts";
+import type { Attributes, ByClassGroup, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { keyhole, nested, hybridPlan, type HybridPlan } from "./autoHybridShapes.ts";
 import { attempt, setEditGroup } from "./commands.ts";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";

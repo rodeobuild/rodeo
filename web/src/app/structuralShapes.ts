@@ -3,7 +3,7 @@
 // S-curve over a loop, solid or hollow, once or at both ends of a shortened length. Kept apart from
 // the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 /**
  * A bulb flat's size, mm, named as Corus and Vectorworks name them: `b` the width (the web's height

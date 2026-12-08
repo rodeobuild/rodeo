@@ -5,9 +5,9 @@
 // undo step: a rectangle, a text with Scale Text off (it moves, keeps its size) and on (its size
 // scales by the X factor), and a text in a group. Nothing is drawn.
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { BBox, Pt } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { BBox, Pt } from "@rodeo.build/vwx/types";
 import { shapeBBox } from "./shapes.ts";
 import { distanceFactor, isFactor, scaleAbout, scaleObjectsIn } from "./scaleObjectsMath.ts";
 

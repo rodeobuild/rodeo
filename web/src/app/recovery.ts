@@ -6,7 +6,7 @@
 // K.vwx, the drawing streamed out by writeToFile, and then K.json with its name and time. Neither
 // limit applies there. A copy with only one of the two files is unfinished: it is not offered, and
 // it expires by its file times.
-import { type EditSession, FileStream, heldTables } from "../core/index.ts";
+import { type EditSession, FileStream, heldTables } from "@rodeo.build/vwx";
 import { shell } from "../platform/shell.ts";
 import { asHandle, KeptHandle, keptList, keptReadSmall, keptRemove, keptWriteSmall } from "./shellFiles.ts";
 import { HOLD_FROM, sameFile, writeToFile } from "./writeOut.ts";

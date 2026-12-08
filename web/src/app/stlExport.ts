@@ -6,7 +6,7 @@
 
 import { exportStlAsciiParts, exportStlBinary, stlMeshes } from "../export/stl.ts";
 import { partsBlob } from "../export/parts.ts";
-import type { Mesh3D } from "../core/types.ts";
+import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { h } from "./dom.ts";
 import { download } from "./fileio.ts";
 import { withoutHidden } from "./hiddenObjects.ts";

@@ -11,9 +11,9 @@
 // times where each stood, with its own records; a lone one of another type as a mesh.
 // Revit's own import is checked by import/rvtBuilding.check.ts.
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { ModelTreeNode, ModelTreePiece } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { ModelTreeNode, ModelTreePiece } from "@rodeo.build/vwx/types";
 import type { BuildingModel } from "../import/building.ts";
 import { setDrawOrder } from "../import/drawOrder.ts";
 import { writeBuilding } from "./buildingWrite.ts";

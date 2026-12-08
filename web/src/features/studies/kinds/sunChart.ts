@@ -4,7 +4,7 @@
 // the sun's track over the year (the solstices and equinoxes, each month, or the one date), the solar
 // hours, the sky the sun ever crosses, the sun at a date and clock time, and a skyline of what blocks it.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { rev, seasons, solarSky, sunDay, sunPosition, sunSky, utc, wrap180 } from "../astro.ts";
 import { fill, line, pen, polygon, polyline, pt, text, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";

@@ -16,7 +16,7 @@ import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "../../../app/units.ts";
-import type { NewWorksheet } from "../../../core/index.ts";
+import type { NewWorksheet } from "@rodeo.build/vwx";
 import { freeName } from "../connectcad/ccadReports.ts";
 import { addMagicSheet, magicSheetParts } from "../docs/magicSheetDialog.ts";
 import { fixtures } from "../instrument.ts";

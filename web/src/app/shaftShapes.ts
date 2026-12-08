@@ -7,7 +7,7 @@
 // Centre drills (DIN 332 form A, or B with its protecting cone) show as hidden lines at the ends.
 // Pure geometry in mm: the shaft's left end on the origin, its axis along +x.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { slotOutline, type HoleDrawing } from "./machineShapes.ts";
 import { clipX, roundVertex } from "./wormShapes.ts";
 

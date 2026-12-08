@@ -10,8 +10,8 @@ import { setViz, store, type DisplayMode } from "../../app/state.ts";
 import type { ToolOverlay } from "../../app/tools.ts";
 import { View } from "../../app/view.ts";
 import type { RenderMode, ViewPreset } from "../../app/view3d.ts";
-import type { BBox, Vec3 } from "../../core/index.ts";
-import type { Mesh3D } from "../../core/types.ts";
+import type { BBox, Vec3 } from "@rodeo.build/vwx";
+import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { boundsOfAll } from "../plugins/dispatch.ts";
 import { checkSolids } from "./check3d.ts";
 

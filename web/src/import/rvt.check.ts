@@ -12,7 +12,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { crc32 } from "../core/bytes.ts";
+import { crc32 } from "@rodeo.build/vwx/bytes";
 import { zipFiles } from "../export/zip.ts";
 import { isCompoundFile, readCompoundFile } from "./cfb.ts";
 import { isRevitName, readRevit, type RevitFile } from "./rvt.ts";

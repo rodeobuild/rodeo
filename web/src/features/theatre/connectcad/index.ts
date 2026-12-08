@@ -12,7 +12,7 @@
 // Color-Coded Linked Text and Linked QR Code tools (labelTools.ts); and ConnectCAD Settings (settings.ts),
 // the drawing's defaults for all of these; and the Device Builder tool (builder.ts).
 
-import type { EditSession } from "../../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";

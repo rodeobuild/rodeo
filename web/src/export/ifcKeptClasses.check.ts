@@ -11,9 +11,9 @@
 // version (IFC4, IFC4X3, IFC2X3), reads the element lines back and checks the class and, for the attribute cases, the
 // tokens of the Name, Description, ObjectType, Tag and PredefinedType the element line gives.
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { Mesh3D, VwxDocument } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 import { exportIfc, ifcGuid } from "./ifc.ts";
 import { validationResult } from "./ifcValidate.ts";
 

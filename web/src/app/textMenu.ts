@@ -8,7 +8,7 @@
 // keeps naming it; Class Text Style follows the one the text's class names.
 
 import { canPickUpRedline, canRestoreRedline, hasRedlineClass, pickUpRedlines, redlineStatusWorksheet, restoreRedlines, toggleRedlines } from "./redlines.ts";
-import { TEXT_STYLE_BY_CLASS, type ObjectInfo, type ResourceInfo, type TextStyle } from "../core/index.ts";
+import { TEXT_STYLE_BY_CLASS, type ObjectInfo, type ResourceInfo, type TextStyle } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { pathOf } from "./cutting.ts";
 import { findReplaceDialog } from "./findReplace.ts";

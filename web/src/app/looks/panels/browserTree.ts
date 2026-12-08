@@ -7,7 +7,7 @@
 // double-clicked picks the Symbol tool with that definition, as the Resources palette does. The
 // tree follows the drawing, its layers, the active layer, the 3D view and the saved views.
 
-import type { LayerInfo, SymbolInfo, VwxDocument } from "../../../core/index.ts";
+import type { LayerInfo, SymbolInfo, VwxDocument } from "@rodeo.build/vwx";
 import { setActiveLayer } from "../../commands.ts";
 import { h } from "../../dom.ts";
 import { appContext } from "../../ext.ts";

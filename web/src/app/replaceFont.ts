@@ -4,7 +4,7 @@
 // following it), in one undo step. Text inside symbol definitions is left alone,
 // as Find-Replace Text leaves it: it is shared by every instance.
 
-import type { ResourceInfo, VwxDocument } from "../core/index.ts";
+import type { ResourceInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

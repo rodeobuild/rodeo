@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { DEFAULT_VIZ, MAX_LAMPS, type Viz3D } from "../../app/heliodon.ts";
 import type { ModelFace } from "../../app/view3d.ts";
-import type { Light3D } from "../../core/index.ts";
+import type { Light3D } from "@rodeo.build/vwx";
 import { DEFAULT_RENDER, materialKey, type RenderSettings } from "./settings.ts";
 import { buildScene, type RenderScene, type SceneChange, type SceneSource } from "./sceneBuilder.ts";
 import { RENDER_SPACE } from "./space.ts";

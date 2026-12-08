@@ -2,7 +2,7 @@
 // I-section, a hollow steel box, or Classical (a shaft that tapers to 85% of its foot on a round base
 // and under a capital, on a square plinth). Its origin is the centre of the column at its foot.
 
-import type { Pt, RecordValue } from "../../../core/index.ts";
+import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, info, integer, length, material, text, type BuildingKind, type Values } from "../kind.ts";
 import { arcPoints, boundsOf, box, circleRing, cylinder, planDashes, planLine, planPoly, planText, prism, pt, rectRing, ringArea, volume, type Built, type Face, type PlanItem, type SolidPart } from "../kit.ts";

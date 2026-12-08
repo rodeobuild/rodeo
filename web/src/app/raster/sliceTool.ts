@@ -6,7 +6,7 @@
 // sliceOverlay.ts over whichever tool is chosen; the record is in sliceStore.ts, the geometry in
 // sliceMath.ts, the export in sliceExport.ts.
 
-import type { EditSession } from "../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext } from "../ext.ts";

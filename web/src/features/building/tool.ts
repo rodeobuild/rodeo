@@ -11,7 +11,7 @@ import { store, type ToolId } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
 import { toolPrefs, type PrefField } from "../../app/toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolEnv, type ToolModes } from "../../app/tools.ts";
-import type { ObjectInfo, Pt, RecordValue } from "../../core/index.ts";
+import type { ObjectInfo, Pt, RecordValue } from "@rodeo.build/vwx";
 import { placeNew, setToolValues, toolValues } from "./driver.ts";
 import { buildingKind, buildingOf, contextOf, gestureValues, renderBuilding } from "./engine.ts";
 import { choicesOf, type BuildingKind, type Gesture } from "./kind.ts";

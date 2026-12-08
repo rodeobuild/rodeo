@@ -4,7 +4,7 @@
 // Form or Gables say so. Fascia and gutter run along the eaves, outside the roof. Edges are numbered
 // as the Path's corners are: edge n runs from corner n to the next corner.
 
-import type { Pt, RecordValue } from "../../../core/index.ts";
+import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { buildRoof, eaveHeightFor, roofProblem, type EaveProfile, type RoofSpec } from "../../../app/roofShapes.ts";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, hidden, info, length, material, number, text, type BuildingKind, type Values } from "../kind.ts";

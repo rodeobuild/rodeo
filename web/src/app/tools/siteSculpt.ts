@@ -3,7 +3,7 @@
 // its record, that the site model takes straight away: delete it and the ground goes back. It works on the plan, where
 // a drag up raises the ground and a drag down lowers it.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { h } from "../dom.ts";
 import { showDialog } from "../menubar.ts";
 import { ACCENT } from "../renderer.ts";

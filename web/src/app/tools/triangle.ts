@@ -3,7 +3,7 @@
 // Included Angle; Two Angles and Common Side), then click on the side of the first one where the
 // triangle goes: both possible triangles show until then. Esc cancels. The triangle is a polygon.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
 import { triangleApex, type TriangleMode } from "../basicShapes.ts";
 import { dist } from "../geom.ts";

@@ -4,7 +4,7 @@
 // (doorWindowShapes.ts). Faces are given z above the layer, so their z is lifted by the layer's elevation: addMeshes adds
 // that elevation back as it makes them, as massingModel does.
 
-import type { NewShape, Pt as PlanPt, RecordValue, VwxDocument } from "../core/index.ts";
+import type { NewShape, Pt as PlanPt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { MATERIALS } from "../features/building/materials.ts";
 import { DOOR_CONFIGS, WINDOW_CONFIGS, checkedDoor, checkedWindow, drawDoor, drawWindow, type Drawn, type PartRole, type PlanShape, type Solid } from "./doorWindowShapes.ts";
 import { DOOR_FIELDS, WINDOW_FIELDS, doorParams, windowParams, type FieldDefault } from "./doorWindowFields.ts";

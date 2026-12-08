@@ -1,7 +1,7 @@
 // What the Basic palette's Triangle and Quarter Arc tools draw (tools/triangle.ts,
 // tools/quarterArc.ts), as plain geometry. Kept apart from the tools so it runs without the page.
 
-import type { NewShape, Pt, VertexKind } from "../core/index.ts";
+import type { NewShape, Pt, VertexKind } from "@rodeo.build/vwx";
 import { dist } from "./geom.ts";
 
 export type TriangleMode = "sides" | "sidesAngle" | "anglesSide";

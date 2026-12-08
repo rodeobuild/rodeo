@@ -7,7 +7,7 @@
 // so the box runs down to −height; its rows are a pitch apart, the first kept for its description.
 // Kept apart so it runs without the page.
 
-import type { Pt, VertexKind } from "../../../core/index.ts";
+import type { Pt, VertexKind } from "@rodeo.build/vwx";
 import { hopPoints, hopRefusal } from "../../../app/hopOver.ts";
 
 export type SocketType = "IN" | "OUT" | "IO";

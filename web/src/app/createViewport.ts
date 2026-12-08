@@ -4,7 +4,7 @@
 // stays so in the viewport. Vectorworks' dialog also takes a style, a drawing label and title, and a
 // view: Rodeo's viewport is a plan, its name is all it's given, and what it shows is cropped to a box.
 
-import type { BBox, NewViewport, Visibility, VwxDocument } from "../core/index.ts";
+import type { BBox, NewViewport, Visibility, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { appContext } from "./ext.ts";
 import { isClosedShape } from "./shapes.ts";

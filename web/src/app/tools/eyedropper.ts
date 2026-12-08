@@ -8,7 +8,7 @@
 // clears the pick, and so does Esc. In the Put Down mode (2; Pick Up is 1) a plain
 // click applies and Option picks up, once something is picked up.
 
-import type { Attributes, ObjectInfo, Pt } from "../../core/index.ts";
+import type { Attributes, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { pickObject } from "../hittest.ts";
 import { clamp } from "../geom.ts";

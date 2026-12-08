@@ -1,7 +1,7 @@
 // A report's Area and Perimeter for extrudes are those of the profile they stand on. Run from web/:
 //   npx tsx src/app/reportExtrudeArea.check.ts
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { reportColumns } from "./reportRows.ts";
 
 let failures = 0;

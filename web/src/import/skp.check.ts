@@ -20,8 +20,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { buildScene, create, createVff, type Matrix3x3 } from "openskp";
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx, type MeshNode } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx, type MeshNode } from "@rodeo.build/vwx";
 import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode, shapeOnLayer } from "./mesh.ts";
 import { lengthText, parseSkp, readReason } from "./skp.ts";
 

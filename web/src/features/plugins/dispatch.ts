@@ -3,7 +3,7 @@
 // under Node. What needs the editor's window (selection, zoom, the active layer)
 // comes in through `effects`; the menus, dialogs and fetch live in host.ts.
 
-import type { BBox, EditSession, ObjectInfo, VwxDocument } from "../../core/index.ts";
+import type { BBox, EditSession, ObjectInfo, VwxDocument } from "@rodeo.build/vwx";
 import { meshDigests, meshesOf, type ShownModel } from "./meshes.ts";
 
 /** The EditSession mutations plug-ins may call as openvwx.edit.<name>(...args). Nothing else is reachable. */

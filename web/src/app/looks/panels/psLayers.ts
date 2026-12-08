@@ -6,7 +6,7 @@
 // properties (raster/layerProps.ts). The footer adds an adjustment, a group, a pixel layer, or deletes
 // the selection. It redraws when the drawing, the active layer, the selection or the hidden set change.
 
-import type { ObjectInfo, VwxDocument } from "../../../core/index.ts";
+import type { ObjectInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, deleteObjects, groupSelection, setSelection } from "../../commands.ts";
 import { editInline, h } from "../../dom.ts";
 import { changeHidden, hiddenObjects, onHiddenChange } from "../../hiddenObjects.ts";

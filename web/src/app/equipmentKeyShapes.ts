@@ -3,7 +3,7 @@
 // circuits in use, and the height of a position's devices. Kept apart from its plug-in object
 // (features/theatre/docs/equipmentKey.ts) so it runs without the page. Lengths in mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Instrument } from "./lightingDeviceShapes.ts";
 
 export interface KeyFixture {

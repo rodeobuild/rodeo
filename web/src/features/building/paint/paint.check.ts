@@ -3,8 +3,8 @@
 // What a click means (which setting, layer or part), the edits a paint makes, the eyedropper, and that
 // undo puts each back. The photo textures' reading (textures.ts) needs a browser and is not checked here.
 
-import { blankDrawing } from "../../../core/blank.ts";
-import { openVwx, OVERALL, type EditSession, type Pt } from "../../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx, OVERALL, type EditSession, type Pt } from "@rodeo.build/vwx";
 import { LIBRARY } from "../../render/library.data.ts";
 import { buildingOf, buildingsIn, placeBuilding, placeOnRing, editBuilding } from "../engine.ts";
 import { valuesOf } from "../kind.ts";

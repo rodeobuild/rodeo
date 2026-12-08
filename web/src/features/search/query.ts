@@ -15,7 +15,7 @@
 // value with spaces: "Ground Floor". Objects are the drawing's real objects, not the
 // parts inside symbol instances (select the instance to reach them). Pure: no DOM.
 
-import type { BBox, ObjectInfo, ObjectRecord, RecordValue, Shape, VwxDocument } from "../../core/index.ts";
+import type { BBox, ObjectInfo, ObjectRecord, RecordValue, Shape, VwxDocument } from "@rodeo.build/vwx";
 import { arcRadii, isClosedShape, isFullArc, shapeBBox } from "../../app/shapes.ts";
 import { dist, unionBBox } from "../../app/geom.ts";
 import { isDerivedId, namesOf } from "./describe.ts";

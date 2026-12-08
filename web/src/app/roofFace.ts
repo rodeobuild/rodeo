@@ -8,7 +8,7 @@
 // is Parasolid data), so Vectorworks sees this plug-in's plan and 3D as drawn.
 
 import polygonClipping, { type Pair, type Polygon } from "polygon-clipping";
-import type { Attributes, EditSession, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../core/index.ts";
+import type { Attributes, EditSession, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
 import { buildRoofFace, cleanRing, pitchThrough, sideOf, splitHoles, type EaveCut, type HoleCut, type RoofFaceSpec } from "./roofFaceShapes.ts";

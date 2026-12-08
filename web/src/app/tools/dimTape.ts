@@ -4,7 +4,7 @@
 // numbers in the drawing's units. Vectorworks makes a plug-in object of it, with specific markers
 // added from its context menu; this draws plain lines and text, grouped.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
 import { store } from "../state.ts";
 import { dimensionTape, type DimensionTape, type TapeNumbers } from "../tapeShapes.ts";

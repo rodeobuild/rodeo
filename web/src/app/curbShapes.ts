@@ -2,7 +2,7 @@
 // edge, its back edge, the joints between its units, its mitred corners and the foundation hidden
 // under it. Kept apart from the tool so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist, offsetPolyline } from "./geom.ts";
 
 /** Draw 2D: the front edge alone, front and back lines (the back dashed), or full detail */

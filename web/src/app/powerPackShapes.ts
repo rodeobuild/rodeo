@@ -3,7 +3,7 @@
 // or on the points of curves, and gives flat pieces back. World mm, z up; triangles are 9 numbers each.
 // Kept apart from the page so a check can run it.
 
-import { outward } from "../core/csg.ts";
+import { outward } from "@rodeo.build/vwx/csg";
 import { capTriangles, type LoftCurve, type Point3 } from "./loftShapes.ts";
 import { stitched, type Indexed } from "./solidOps.ts";
 

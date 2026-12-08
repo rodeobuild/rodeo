@@ -7,10 +7,10 @@
 // The dialog is colourSpacesDialog(), which the menu opens (View > Colour Spaces). designLayerStyles
 // is what the renderer asks for a design layer's styles, and spaceColours is the 3D colour per Space
 // (app.ts gives it to the 3D view's meshes). The pure helpers are checked by
-// web/src/core/dataviz.check.ts.
+// web/packages/vwx/src/dataviz.check.ts.
 
-import { type DataViz, fieldText, fieldViz } from "../../core/dataviz.ts";
-import type { StyleOverride, VwxDocument } from "../../core/index.ts";
+import { type DataViz, fieldText, fieldViz } from "@rodeo.build/vwx/dataviz";
+import type { StyleOverride, VwxDocument } from "@rodeo.build/vwx";
 import { appContext } from "../ext.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

@@ -5,7 +5,7 @@
 // the crossing stays as it is, and a wall running past it stays whole while the other runs into its
 // side. Each object keeps its class and attributes. One undo step.
 
-import type { ObjectInfo, Pt } from "../core/index.ts";
+import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { moveEnd, pathOf, type CutPath } from "./cutting.ts";
 import { isDerivedId } from "./scene.ts";

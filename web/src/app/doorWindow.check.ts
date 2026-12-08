@@ -30,7 +30,7 @@ import {
 } from "./doorWindowDraw.ts";
 import { DOOR_FIELDS, WINDOW_FIELDS } from "./doorWindowFields.ts";
 import { DOOR_CONFIGS, WINDOW_CONFIGS } from "./doorWindowShapes.ts";
-import type { NewShape } from "../core/index.ts";
+import type { NewShape } from "@rodeo.build/vwx";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

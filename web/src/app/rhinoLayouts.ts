@@ -8,7 +8,7 @@
 // The file's named views become the drawing's saved views (Named Views in the Rhino look), each opening in
 // 3D through its camera.
 
-import type { BBox, EditSession, NewShape, Pt } from "../core/index.ts";
+import type { BBox, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import type { MeshFile, MeshPage, MeshView } from "../import/mesh.ts";
 import { attempt, setActiveLayer } from "./commands.ts";
 import { firstFree, viewportClasses, viewportNamesTaken } from "./createViewport.ts";

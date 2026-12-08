@@ -5,9 +5,9 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
-import { openVwx } from "../../core/index.ts";
-import { readContainer } from "../../core/container.ts";
-import { Model } from "../../core/model.ts";
+import { openVwx } from "@rodeo.build/vwx";
+import { readContainer } from "@rodeo.build/vwx/container";
+import { Model } from "@rodeo.build/vwx/model";
 import { analyse, type XrayReport } from "./analyse.ts";
 
 const MB = 1024 * 1024;

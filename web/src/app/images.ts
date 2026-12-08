@@ -7,7 +7,7 @@
 // 150 pixels to the paper inch, whichever is finer.
 // The new image takes its other settings from an image already in the drawing.
 
-import type { NewShape } from "../core/index.ts";
+import type { NewShape } from "@rodeo.build/vwx";
 import { canvasBlob, MAX_PNG_SIDE, svgToCanvas, svgViewing } from "../export/png.ts";
 import { attempt, setEditGroup } from "./commands.ts";
 import { copiedBounds, copiedCentre, copiedPicture, type CopyPicture } from "./copyPicture.ts";

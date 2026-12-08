@@ -1,7 +1,7 @@
 // A BCF file's topics as Rodeo takes them (bcfImport.ts): each viewpoint's camera as a named view in millimetres,
 // and the rows of the issues worksheet. No app state, so bcf.check covers it in Node.
 
-import type { NewSheetCell } from "../core/index.ts";
+import type { NewSheetCell } from "@rodeo.build/vwx";
 import type { BcfCamera, BcfFile, BcfTopic, Vec3 } from "./bcf.ts";
 import type { MeshView } from "./mesh.ts";
 

@@ -13,7 +13,7 @@
 // boundary, the area's own (Inner Boundary) or the outside of the outlines
 // round it (Outer Boundary); pausing over an area previews it.
 
-import { polylineOutline, type Pt, type VertexKind } from "../../core/index.ts";
+import { polylineOutline, type Pt, type VertexKind } from "@rodeo.build/vwx";
 import { innerBoundary, layerGraph, outerBoundary } from "../boundary.ts";
 import { addAndSelect } from "../commands.ts";
 import {

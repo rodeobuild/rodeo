@@ -7,7 +7,7 @@
 // frame and back round an inner outline shows what lies between them. Pure geometry, so it runs in Node.
 
 import polygonClipping from "polygon-clipping";
-import type { NewShape, Pt } from "../core/types.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx/types";
 
 /** What became of one shape: kept as it was, cut into parts, kept whole although partly outside, or dropped. */
 export type ClipOutcome = "kept" | "cut" | "kept whole" | "dropped";

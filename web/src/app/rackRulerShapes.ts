@@ -4,7 +4,7 @@
 // drawing's units every five. The ruler's zero sits Base Offset above where it's placed. Kept apart
 // from the tool so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { CHAR_WIDTH, type MarkerDrawing } from "./markerShapes.ts";
 
 /** one rack unit, mm (EIA-310: 1.75 in) */

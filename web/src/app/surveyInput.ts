@@ -1,7 +1,7 @@
 // AEC > Survey Input > Grid Method Entry… and Import Survey File…: site model source data, as 3D loci or as stakes,
 // typed over a grid or read from a file (the sums are in surveyShapes.ts).
 
-import type { EditSession, Pt } from "../core/index.ts";
+import type { EditSession, Pt } from "@rodeo.build/vwx";
 import { decodeText, parseDelimited, readXlsx } from "../import/worksheet.ts";
 import { attempt, setSelection, zoomToSelection } from "./commands.ts";
 import { h } from "./dom.ts";

@@ -7,7 +7,7 @@
 // Create Label Legend from Lighting Device makes a legend from one device's labels and gives it to it.
 // Vectorworks lighting devices keep their saved drawing, so they don't take one.
 
-import type { EditSession } from "../../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { pluginDriver } from "../../../app/ext.ts";

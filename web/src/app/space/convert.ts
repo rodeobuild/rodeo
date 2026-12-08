@@ -4,7 +4,7 @@
 // the Space Links that joined them and their boundary's look. Free of the page, so the check
 // (commands.check.ts) runs in Node; spaces.ts's menu command wraps convertSpaces in one undo step.
 
-import type { Attributes, EditSession, ObjectInfo, RecordValue, VwxDocument } from "../../core/index.ts";
+import type { Attributes, EditSession, ObjectInfo, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import type { SpaceGroup } from "../spaces.ts";
 import { addSpace } from "./make.ts";
 import { F, netBoundaryOf, PLUGIN, SPACE, spaceOf } from "./model.ts";

@@ -8,7 +8,7 @@
 // header counts them, as the message after the export does. Export Simple VectorScript (3D only)
 // writes the 3D objects instead, as simpleScript.ts words them, in Front view or the current view.
 
-import type { Attributes, ByClassGroup, ObjectInfo, Pt, Shape, VwxDocument } from "../../core/index.ts";
+import type { Attributes, ByClassGroup, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx";
 import { h } from "../../app/dom.ts";
 import { appContext } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";

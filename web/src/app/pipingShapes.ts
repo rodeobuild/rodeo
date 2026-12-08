@@ -2,7 +2,7 @@
 // the sections and couplings that length takes, and its turns. Kept apart from the tool so it runs
 // without the page. Sizes are in mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export type PipingTurns = "bends" | "elbows";
 

@@ -5,7 +5,7 @@
 // kept where they fit inside the outline. Both number their stalls. Kept apart from the tools so it
 // runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { pointInPolygon } from "./geom.ts";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
 import { prism, type Solid } from "./solids3d.ts";

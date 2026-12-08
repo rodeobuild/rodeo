@@ -2,7 +2,7 @@
 // order, and the texts it shows for formulas and database rows. No DOM here, so the checks
 // (worksheetEditor.check.ts) can run them.
 
-import type { LiveColumn } from "../core/index.ts";
+import type { LiveColumn } from "@rodeo.build/vwx";
 
 /** what a cell's entry may be: a plain number makes a number cell */
 export const NUMBER = /^[-+]?(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?$/i;

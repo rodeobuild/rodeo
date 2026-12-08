@@ -11,7 +11,7 @@
 // Free of the page: the caller passes the attributes new drawing takes (follow.ts passes the editor's).
 // Checked by follow.check.ts.
 
-import type { Attributes, EditSession, Pt, VwxDocument } from "../../core/index.ts";
+import type { Attributes, EditSession, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { reshapeSpace } from "./draw.ts";
 import { allSpaces, centroidOf, cleanRing, F, frameOf, insideRing, measured, netBoundaryOf, SPACE, spaceOf, type Space } from "./model.ts";
 import { roomsOf, type WallRoom } from "./walls.ts";

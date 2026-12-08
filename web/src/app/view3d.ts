@@ -16,7 +16,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { lookBackground, lookMouse, lookOwnsKey, onLookView } from "./looks/viewLook.ts";
 import { lookCanvas, onLookCanvas, type LookCanvas } from "./looks/canvasLook.ts";
-import type { Light3D, Mesh3D, ResourceInfo, Vec3 } from "../core/index.ts";
+import type { Light3D, Mesh3D, ResourceInfo, Vec3 } from "@rodeo.build/vwx";
 import { beamGroup, boxReach, disposeBeams, surfaceReaches } from "./beams.ts";
 import { clipPlanes, sceneRadius } from "./view3dFit.ts";
 import { h } from "./dom.ts";

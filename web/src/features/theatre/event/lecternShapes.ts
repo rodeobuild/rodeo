@@ -4,7 +4,7 @@
 // on the floor under the middle of its reading desk, its front (the audience's side) toward −y and
 // the speaker behind it at +y. Kept apart so it runs without the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { circleOutline, mapSolid, type Point3, type Solid } from "../../../app/solids3d.ts";
 
 export type LecternRole = "base" | "body" | "desk" | "trim";

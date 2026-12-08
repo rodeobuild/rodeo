@@ -3,7 +3,7 @@
 // turns the drawing on screen about the view's centre; its plan coordinates are measured from the
 // pivot along the screen's own axes.
 
-import type { Affine, BBox, Pt } from "../core/index.ts";
+import type { Affine, BBox, Pt } from "@rodeo.build/vwx";
 import { clamp } from "./geom.ts";
 
 const MIN_SCALE = 1e-6;

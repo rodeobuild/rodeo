@@ -3,7 +3,7 @@
 // drawing in feet or inches and lux in a metric one, as Vectorworks shows them. Lengths in mm, angles in
 // degrees; a grid's points are in its own frame, about its centre.
 
-import type { NewShape, Pt } from "../core/index.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
 
 export interface PhotoThresholds {
   /** in the units the readings show */

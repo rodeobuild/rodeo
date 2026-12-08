@@ -3,7 +3,7 @@
 // into bays no wider than Post Spacing, with a post at every corner and at both ends. Rails run from
 // post face to post face; the infill (balusters, glass panels, bars, cables or pickets) fills each bay.
 
-import type { Pt, RecordValue } from "../../../core/index.ts";
+import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, hidden, info, length, material, text, type BuildingKind, type BuildContext, type Gesture, type Values } from "../kind.ts";
 import { add, circleRing, cylinder, dist, left, lerp, planLine, planPoly, planText, prism, pt, rectRing, roundBar, scale, sub, unit, type Built, type Face, type P3, type PlanItem, type SolidPart } from "../kit.ts";

@@ -5,7 +5,7 @@
 // fillets. The SVG has red hairline cut paths and blue engraved names as text, one group per sheet. A tab is
 // the card's thickness deep, not a tuned glue gap.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { ShopPiece } from "../showTypes.ts";
 import { nestSheets, type NestRect, type Placed } from "./cutlist.ts";
 

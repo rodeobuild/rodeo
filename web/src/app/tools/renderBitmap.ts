@@ -3,7 +3,7 @@
 // Preferences are the Render Bitmap Options. Over the 3D view the tool lays a pane on it that takes
 // the drag, so the view doesn't turn; Esc gives up a drag.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { h } from "../dom.ts";
 import { ACCENT } from "../renderer.ts";
 import { renderBitmapOptions, renderPlanArea, renderViewArea } from "../renderBitmap.ts";

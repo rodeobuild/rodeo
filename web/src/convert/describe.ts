@@ -4,7 +4,7 @@
 // Only objects on their own are counted: groups are counted through, and what sits inside another
 // object (a mesh's faces, a symbol's contents) is not, since it is that object's making.
 
-import type { BBox, ObjectInfo, VwxDocument } from "../core/types.ts";
+import type { BBox, ObjectInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { shapeBounds, unionBounds } from "../export/svg.ts";
 import { formatById } from "./formats.ts";
 import type { DrawingSummary, HeadlessDrawing, LayerSummary } from "./types.ts";

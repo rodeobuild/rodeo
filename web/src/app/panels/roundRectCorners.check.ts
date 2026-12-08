@@ -5,8 +5,8 @@
 //   npx tsx src/app/panels/roundRectCorners.check.ts
 
 import assert from "node:assert/strict";
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import {
   chooseCornerType,
   cornerTypeOf,

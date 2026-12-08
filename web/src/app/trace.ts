@@ -5,7 +5,7 @@
 // follow those, for line work such as a scanned drawing. Points are in pixels, y down, on pixel
 // corners (outlines) or pixel centres (centrelines), simplified to within a tolerance.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export interface Mask {
   readonly width: number;

@@ -3,7 +3,7 @@
 // where a section meets the next, and a curved section's or a tee's arc centres. Kept apart from
 // the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { offsetPolyline } from "./geom.ts";
 
 export interface RoadPlan {

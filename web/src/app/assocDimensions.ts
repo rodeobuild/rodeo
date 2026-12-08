@@ -9,7 +9,7 @@
 // object); Rodeo keeps the link in a record of its own and follows one way. Dimension objects and
 // dimensions drawn as plain pieces both follow, the pieces drawn again; chains and baselines don't.
 
-import type { BBox, EditSession, Pt, VwxDocument } from "../core/index.ts";
+import type { BBox, EditSession, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { dimensionValue, frameLayout, linearDrawing, normalOf, type DimensionAxis, type DimensionDrawing, type DimensionFrame } from "./dimension.ts";
 import { followEdits } from "./ext.ts";

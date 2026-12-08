@@ -11,7 +11,7 @@
 // right-click menu). Reshape moves its vertices, which makes it Fly Freely, as Vectorworks does.
 // animationPath.ts has the sums.
 
-import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../../core/index.ts";
+import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "../../app/commands.ts";
 import { appContext, registerContextRows, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../app/ext.ts";
 import { colorMatcher } from "../../app/pdfImport.ts";

@@ -7,7 +7,7 @@
 // counted. Kept apart from the page so it runs in Node.
 
 import { type GeoRecord, polygonOf, recordsOf, shapefileSets, Tally, WGS84 } from "./geo.ts";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { ShapeGeometry, Shapefile } from "./shapefile.ts";
 import { parseXml, type XmlNode } from "./xml.ts";
 import { unzip } from "./zip.ts";

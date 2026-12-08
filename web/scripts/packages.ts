@@ -50,6 +50,8 @@ interface Pkg {
   manifest: Manifest;
   /** a format package: one with src/info.ts */
   format: boolean;
+  /** one that opens its modules to deep imports ("./*" in its exports, as @rodeo.build/vwx does for the editor) */
+  opens: boolean;
 }
 
 /** Every package, by folder, in name order. */
@@ -59,7 +61,8 @@ function packages(): Pkg[] {
     .sort()
     .map((dir) => {
       const path = join(packagesDir, dir);
-      return { dir, path, manifest: JSON.parse(readFileSync(join(path, "package.json"), "utf8")) as Manifest, format: existsSync(join(path, "src/info.ts")) };
+      const manifest = JSON.parse(readFileSync(join(path, "package.json"), "utf8")) as Manifest;
+      return { dir, path, manifest, format: existsSync(join(path, "src/info.ts")), opens: manifest.exports?.["./*"] !== undefined };
     });
 }
 
@@ -114,6 +117,12 @@ function check(): string[] {
     if (m.exports?.["."]?.default !== "./dist/index.js" || m.exports?.["."]?.types !== "./dist/index.d.ts") say(pkg, 'package.json\'s "exports" "." must be ./dist/index.js with ./dist/index.d.ts');
     if (pkg.format && (m.exports?.["./info"]?.default !== "./dist/info.js" || m.exports?.["./info"]?.types !== "./dist/info.d.ts")) say(pkg, 'a format package exports "./info" (./dist/info.js with ./dist/info.d.ts)');
     if (!pkg.format && m.exports?.["./info"]) say(pkg, 'exports "./info" but has no src/info.ts');
+    if (pkg.opens) {
+      if (m.exports?.["./*"]?.default !== "./dist/*.js" || m.exports?.["./*"]?.types !== "./dist/*.d.ts") say(pkg, 'opens its modules as "./*": ./dist/*.js with ./dist/*.d.ts');
+      for (const config of ["tsconfig.json", "packages/tsconfig.json"]) {
+        if (!readFileSync(join(web, config), "utf8").includes(`"${SCOPE}${pkg.dir}/*"`)) say(pkg, `opens its modules, but ${config}'s paths don't map ${SCOPE}${pkg.dir}/*`);
+      }
+    }
     if (!existsSync(join(pkg.path, "README.md"))) say(pkg, "has no README.md");
     if (!existsSync(join(pkg.path, "src/index.ts"))) say(pkg, "has no src/index.ts");
     const deps = m.dependencies ?? {};
@@ -143,7 +152,11 @@ function check(): string[] {
           const dep = packageOf(spec);
           if (dep === m.name) say(rel, `imports its own package by name (${spec}); use a relative path`);
           else if (deps[dep] === undefined) say(rel, `imports ${spec}, but package.json doesn't depend on ${dep}`);
-          else if (dep.startsWith(SCOPE) && spec !== dep && spec !== `${dep}/info`) say(rel, `imports ${spec}: a package is imported as ${dep} or ${dep}/info`);
+          else if (dep.startsWith(SCOPE) && spec !== dep && spec !== `${dep}/info`) {
+            const other = all.find((p) => SCOPE + p.dir === dep);
+            const deep = other?.opens && existsSync(join(other.path, "src", `${spec.slice(dep.length + 1)}.ts`));
+            if (!deep) say(rel, `imports ${spec}: a package is imported as ${dep} or ${dep}/info${other?.opens ? ", or as one of its modules" : ""}`);
+          }
         }
       }
     }
@@ -289,10 +302,14 @@ function build(only: string[]): Pkg[] {
   for (const pkg of chosen) {
     const dist = join(pkg.path, "dist");
     rmSync(dist, { recursive: true, force: true });
-    const entries = ["src/index.ts", ...(pkg.format ? ["src/info.ts"] : [])].map((e) => join(pkg.path, e));
+    // a package that opens its modules builds each one as an entry, so "<name>/<module>" finds it in dist/
+    const entries = pkg.opens
+      ? tsFiles(join(pkg.path, "src")).filter((f) => !f.endsWith(".check.ts"))
+      : ["src/index.ts", ...(pkg.format ? ["src/info.ts"] : [])].map((e) => join(pkg.path, e));
     buildSync({
       entryPoints: entries,
       outdir: dist,
+      outbase: join(pkg.path, "src"),
       bundle: true,
       splitting: true,
       format: "esm",
@@ -306,8 +323,11 @@ function build(only: string[]): Pkg[] {
     });
     // the .d.ts files, their imports of each other ending .js as the emitted modules do
     const from = join(types, pkg.dir, "src");
-    for (const f of readdirSync(from).filter((f) => f.endsWith(".d.ts") && !f.endsWith(".check.d.ts"))) {
+    const declarations = (dir: string): string[] =>
+      readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? declarations(join(dir, f)).map((g) => join(f, g)) : f.endsWith(".d.ts") && !f.endsWith(".check.d.ts") ? [f] : []));
+    for (const f of declarations(from)) {
       const text = readFileSync(join(from, f), "utf8").replace(/(from\s*["']\.{1,2}\/[^"']+)\.ts(["'])/g, "$1.js$2");
+      mkdirSync(dirname(join(dist, f)), { recursive: true });
       writeFileSync(join(dist, f), text);
     }
     copyFileSync(join(root, "LICENSE"), join(pkg.path, "LICENSE"));
@@ -355,7 +375,8 @@ function tryThem(): void {
     writeFileSync(join(project, "try.ts"), TRY_TS);
     writeFileSync(
       join(project, "tsconfig.json"),
-      JSON.stringify({ compilerOptions: { target: "ES2022", module: "nodenext", moduleResolution: "nodenext", strict: true, noEmit: true, lib: ["ES2022"], types: [], skipLibCheck: false }, files: ["try.ts"] }),
+      // a browser project's types: @rodeo.build/vwx's name Blob and AbortSignal, which every runtime has and the DOM's lib (or @types/node) declares
+      JSON.stringify({ compilerOptions: { target: "ES2022", module: "nodenext", moduleResolution: "nodenext", strict: true, noEmit: true, lib: ["ES2022", "DOM"], types: [], skipLibCheck: false }, files: ["try.ts"] }),
     );
     execFileSync(join(web, "node_modules/.bin/tsc"), ["-p", project], { cwd: project, stdio: "inherit" });
     console.log("ok   a strict TypeScript project (nodenext, no DOM, skipLibCheck off) typechecks against the packs");
@@ -388,6 +409,8 @@ import { stl } from "@rodeo.build/stl";
 import { obj } from "@rodeo.build/obj";
 import { gltf } from "@rodeo.build/gltf";
 import { unzip, zipFiles, crc32 } from "@rodeo.build/codecs";
+import { vwx } from "@rodeo.build/vwx";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
 const ok = (good, what) => { console.log((good ? "ok   " : "FAIL ") + what); if (!good) process.exitCode = 1; };
 const text = (s) => new TextEncoder().encode(s);
 const tri = new Float32Array([0, 0, 0, 1000, 0, 0, 0, 1000, 0]);
@@ -423,6 +446,11 @@ ok(obj.detect(text(objFile)) && obj.read(text(objFile), { name: "t.obj" }).parts
 const gltfDoc = { asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] }], bufferViews: [{ buffer: 0, byteLength: 36 }], buffers: [{ byteLength: 36, uri: "data:application/octet-stream;base64," + btoa(String.fromCharCode(...new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer))) }] };
 const gltfText = text(JSON.stringify(gltfDoc));
 ok(gltf.detect(gltfText) && gltf.read(gltfText).parts.reduce((n, p) => n + p.faces.length, 0) === 1, "glTF read: 1 triangle");
+const blank = blankDrawing("mm");
+const session = vwx.read(blank, { name: "blank.vwx" });
+const again = vwx.read(vwx.write(session), { name: "again.vwx" });
+const older = vwx.write(session, { version: "2024" });
+ok(vwx.detect(blank) && session.doc.layers().length > 0 && again.doc.layers().length === session.doc.layers().length && vwx.detect(older), "Vectorworks: a blank drawing (a deep import) read, written back and read again, and written for 2024");
 for (const [lib, head] of [[vox, "VOX "], [ms3d, "MS3D000000"], [ac3d, "AC3Db\\n"], [lwo, "FORM\\0\\0\\0\\0LWO2"], [directx, "xof 0303txt 0032"], [alembic, "Ogawa\\xff\\0\\x01"], [houdini, "\\x7fNSJb"]]) {
   ok(lib.detect(text(head)) && !lib.detect(text("not one")) && typeof lib.read === "function", lib.name + " told apart by its first bytes");
 }
@@ -433,6 +461,8 @@ import { ply, type PlyVersion } from "@rodeo.build/ply";
 import { offSpec } from "@rodeo.build/off/info";
 import type { FormatLib, MeshModel, Model3D, VersionRow } from "@rodeo.build/format";
 import { inflate, parseXml, type XmlNode } from "@rodeo.build/codecs";
+import { vwx, type EditSession } from "@rodeo.build/vwx";
+import type { LayerInfo } from "@rodeo.build/vwx/types";
 const lib: FormatLib = ply;
 const version: PlyVersion = "ascii";
 const rows: readonly VersionRow[] = offSpec.versions;
@@ -440,7 +470,9 @@ const model: Model3D = { layers: [] };
 const read: MeshModel | undefined = lib.read?.(lib.write!(model, { version }));
 const node: XmlNode = parseXml("<a/>");
 const raw: (bytes: Uint8Array) => Uint8Array = inflate;
-export { read, rows, node, raw };
+const drawing: EditSession = vwx.read!(new Uint8Array(0));
+const layers: LayerInfo[] = drawing.doc.layers();
+export { read, rows, node, raw, layers };
 `;
 
 // ---- main -------------------------------------------------------------------------

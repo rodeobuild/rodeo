@@ -5,7 +5,7 @@
 // a boss and two lobed wings; die cast ones (Type C) have hollow wings; stamped ones (Type D) are
 // a bent strip on a flat base. Sizes are mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";
 import { clipOutline, lathe, onEdge, prism, type Solid } from "./solids3d.ts";
 

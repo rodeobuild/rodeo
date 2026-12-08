@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 import type { ModelFace } from "../../app/view3d.ts";
-import type { ResourceInfo } from "../../core/index.ts";
+import type { ResourceInfo } from "@rodeo.build/vwx";
 import type { LibraryEntry, LibraryTextures } from "./library.ts";
 import { PRESET_LABELS, type MaterialOverride, type MaterialPresetId } from "./settings.ts";
 import { PRESETS, guessPreset, makeMaterial, presetFor, updateMaterial, type PresetId } from "./materials.ts";

@@ -4,7 +4,7 @@
 // symbol or plant counts as the ellipse its box holds, since plants are mostly round; Vectorworks goes
 // by their outlines.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, selectionEntries, setSelection } from "./commands.ts";
 import { appContext } from "./ext.ts";
 import { ellipsePoints } from "./geom.ts";

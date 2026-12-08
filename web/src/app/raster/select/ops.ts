@@ -6,7 +6,7 @@
 // pixel on an image's grid, top row first. select/tool.ts and select/menu.ts call these;
 // ops.check.ts checks them.
 
-import type { BBox } from "../../../core/index.ts";
+import type { BBox } from "@rodeo.build/vwx";
 import { blendPixel, type BlendMode } from "../blend.ts";
 import { softenEdge } from "../flood.ts";
 import type { PixelSelection } from "../selection.ts";

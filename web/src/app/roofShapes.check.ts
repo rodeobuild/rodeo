@@ -1,7 +1,7 @@
 // Node check of Create Roof's geometry. Run from web/: npx tsx src/app/roofShapes.check.ts
 
 import assert from "node:assert/strict";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { bearingHeightFor, buildRoof, doubleCutHorizontal, doubleCutVertical, eaveHeightFor, overhangFor, pitchFor, roofOutline, roofProblem, type EaveProfile, type RoofSpec } from "./roofShapes.ts";
 
 const near = (a: number, b: number, tol = 1e-6): void => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);

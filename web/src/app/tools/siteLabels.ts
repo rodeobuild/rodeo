@@ -1,7 +1,7 @@
 // Site model contour labels by hand: Add Contour Labels (a label wherever a line of clicks crosses a contour) and Edit
 // Contour Labels, as Vectorworks' Reshape modes for them are: move a label along its contour, add one, or delete one.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { ACCENT } from "../renderer.ts";
 import { labelLevels, labelWork, onContoursAt, setPlacedLabels, siteContourAt, takeLabelStart, type LabelWork } from "../siteModel.ts";
 import { labelsAlong } from "../siteModelShapes.ts";

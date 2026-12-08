@@ -7,7 +7,7 @@
 // change, and the hatch's own previews are drawn anew from it on OK. The
 // change is one undo step.
 
-import type { HatchFill, HatchLine, Pt, ResourceInfo, VwxDocument } from "../core/index.ts";
+import type { HatchFill, HatchLine, Pt, ResourceInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

@@ -1,7 +1,7 @@
 // The drawing's line style for a file's line type, with its resource-browser previews drawn: the editor's side of
 // import/dashes.ts lineStyleMaker. Shared by the DXF and DWG import and the model imports whose 2D objects carry linetypes.
 
-import type { EditSession } from "../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { lineStyleMaker, type NamedDashes } from "../import/dashes.ts";
 import { lineTypePreviews } from "./lineTypeEditor.ts";
 

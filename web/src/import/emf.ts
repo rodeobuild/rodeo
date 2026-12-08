@@ -10,8 +10,8 @@
 // SETDIBITSTODEVICE, BITBLT and STRETCHBLT (import/emfBitmap.ts). Regions and pattern or hatch fills
 // are left out and counted, as are files drawn only in EMF+ records.
 
-import type { Pt } from "../core/types.ts";
-import { helveticaWidth } from "../core/helvetica.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
+import { helveticaWidth } from "@rodeo.build/vwx/helvetica";
 import type { PdfColor, PdfPage, PdfPath, PdfPicture, PdfSubpath, PdfText } from "./pdf.ts";
 import { type Rgb, type SrcRect, maskAlpha, pngRgb, readDib } from "./emfBitmap.ts";
 import { PlusPlayer, plusOnlyFile } from "./emfPlus.ts";

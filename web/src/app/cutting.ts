@@ -7,7 +7,7 @@
 // angle to 1 at the end of its sweep. A closed path wraps at its span. Arc angles are
 // degrees, counter-clockwise from +x; coordinates are document units, y up.
 
-import type { BBox, NewShape, Pt, Shape } from "../core/index.ts";
+import type { BBox, NewShape, Pt, Shape } from "@rodeo.build/vwx";
 import { bboxOfPoints, clamp, degToRad, dist, ellipsePoints } from "./geom.ts";
 
 /** A shape read as a path. */

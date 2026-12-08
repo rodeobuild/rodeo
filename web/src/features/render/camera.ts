@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 import { PhysicalCamera } from "three-gpu-pathtracer";
-import type { CameraInfo, Vec3 } from "../../core/index.ts";
+import type { CameraInfo, Vec3 } from "@rodeo.build/vwx";
 import type { RenderSettings } from "./settings.ts";
 import { MM, toRender } from "./space.ts";
 

@@ -3,7 +3,7 @@
 // tool draws one (app/tools/existingTree.ts), in 3D a trunk to the first branch and a round canopy over it,
 // standing where Vectorworks stood it.
 
-import type { EditSession } from "../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { nearColour } from "../../app/siteModel.ts";
 import { layerScaleOf } from "../../app/spaces.ts";
 import { store } from "../../app/state.ts";

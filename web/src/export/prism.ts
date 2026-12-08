@@ -5,7 +5,7 @@
 // triangles; a writer that knows the prism can write it as the solid it is, so its faces show no diagonals.
 // Pure geometry, no rhino3dm.
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 
 export interface Prism {
   /** the bottom's height, mm */

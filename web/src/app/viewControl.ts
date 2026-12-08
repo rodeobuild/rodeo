@@ -10,7 +10,7 @@
 // drawing a compass ring lies round the cube's foot, N where true north is: it only shows, as Vectorworks'.
 
 import "./viewControl.css";
-import type { Vec3 } from "../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 import { h } from "./dom.ts";
 import { lookCanvas, onLookCanvas } from "./looks/canvasLook.ts";
 import { appContext } from "./ext.ts";

@@ -3,7 +3,7 @@
 // contour lines by marching squares, chained into polylines. Grid coordinates are in cells: point
 // (i, j) is the sample in column i and row j, row 0 at the south.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { TILE_PX } from "./geo.ts";
 import { dedupe, simplify } from "./shapes.ts";
 

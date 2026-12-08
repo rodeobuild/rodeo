@@ -4,8 +4,8 @@
 // start with the first drawing opened or saved and stay for the next. Where they cannot start,
 // the work is done on the page's thread as before.
 
-import { deflateChunks, inflateChunks } from "../core/container.ts";
-import type { Deflate, Inflate } from "../core/index.ts";
+import { deflateChunks, inflateChunks } from "@rodeo.build/vwx/container";
+import type { Deflate, Inflate } from "@rodeo.build/vwx";
 import type { InflateReply, InflateRequest } from "./inflate.worker.ts";
 
 interface Job {

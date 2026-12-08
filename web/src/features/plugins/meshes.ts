@@ -4,7 +4,7 @@
 // colours, name or layer change, so a plug-in that mirrors the model elsewhere (the live link to
 // Blender) sends only the objects that did. Pure: no DOM, so check.ts runs it under Node.
 
-import type { Mesh3D, VwxDocument } from "../../core/index.ts";
+import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx";
 
 /** The model as the 3D view shows it: its meshes and the design layers it shows them on (null: every visible design layer). */
 export interface ShownModel {

@@ -7,7 +7,7 @@
 // heights; and a load's circle or line with its weights. Kept apart from the tools so it runs
 // without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist, offsetPolyline } from "./geom.ts";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
 import { millimetresPerUnit, parseLength } from "./units.ts";

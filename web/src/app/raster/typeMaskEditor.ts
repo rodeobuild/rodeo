@@ -4,7 +4,7 @@
 // of the one before. Escape and Cmd/Ctrl+Enter commit, and so does leaving the field (a click
 // elsewhere); Enter starts a new line. The field lines up with the anchor as the alignment says.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { h } from "../dom.ts";
 import type { View } from "../view.ts";
 import { columnTop, lineLeft, lineStep, type HAlign, type VAlign } from "./typeMaskLayout.ts";

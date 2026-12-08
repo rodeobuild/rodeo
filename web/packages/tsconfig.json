@@ -19,6 +19,7 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "paths": {
+      "@rodeo.build/vwx/*": ["./vwx/src/*.ts"],
       "@rodeo.build/*/info": ["./*/src/info.ts"],
       "@rodeo.build/*": ["./*/src/index.ts"]
     }

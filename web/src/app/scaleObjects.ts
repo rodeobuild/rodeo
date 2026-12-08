@@ -7,7 +7,7 @@
 // whole scale is one undo step, labelled Scale Objects. The last choices are kept for the session,
 // as Vectorworks keeps them.
 
-import type { BBox, Pt } from "../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import { attempt, selectionBounds, splitViewports, viewportsLeft } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext, registerOverlay } from "./ext.ts";

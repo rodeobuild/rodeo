@@ -5,8 +5,8 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { dataRecord, duplicateTitleBlock, findTitleBlocks, isTitleBlock, layersWithoutTitleBlock, SHEET_DATA } from "./titleBlockData.ts";
 
 // a drawing without title blocks: every layer can take one, and a plain object isn't one

@@ -2,7 +2,7 @@
 // (surveyInput.ts asks and adds).
 
 import { parseDelimited } from "../import/worksheet.ts";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 /** P point number, N northing, E easting, Z elevation, D description. */
 export const SURVEY_FORMATS = ["PNEZD", "PENZD", "PNEZ", "PENZ", "NEZD", "ENZD", "NEZ", "ENZ"] as const;

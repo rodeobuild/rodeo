@@ -7,7 +7,7 @@
 // 1.7 m figure for scale. It flags a beam cut off by a border and an instrument the front row can see.
 // Pure. Leaves out balconies (the audience has none), scenery, people and anything not in the file.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Fixture } from "../fixture.ts";
 import { toStage, type StageFrame } from "../stage.ts";
 import type { Audience, Lineset, SeatBlock, VenueInfo } from "../showTypes.ts";

@@ -4,7 +4,7 @@
 // A stake here is plain objects in plan, and there's no site model to modify, so the dialog's Mode and Site
 // Model aren't asked, and only a label says how high it was.
 
-import type { ObjectInfo, Pt, Vec3 } from "../core/index.ts";
+import type { ObjectInfo, Pt, Vec3 } from "@rodeo.build/vwx";
 import { attempt, setEditGroup, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

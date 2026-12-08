@@ -2,7 +2,7 @@
 // and its mapping in the drawing's coordinates, and the gradient made on the drawing for each set of stops. The
 // app's PDF import (app/pdfImport.ts) and the converter's PDF page (convert/place.ts) both use these, so neither
 // needs the other. Nothing here reads a PDF.
-import type { EditSession, FillMapping, GradientStop, Pt } from "../core/index.ts";
+import type { EditSession, FillMapping, GradientStop, Pt } from "@rodeo.build/vwx";
 import type { PdfColor, PdfGradient } from "./pdf.ts";
 
 /** A gradient fill waiting for its drawing: the stops and the mapping, in the drawing's coordinates. */

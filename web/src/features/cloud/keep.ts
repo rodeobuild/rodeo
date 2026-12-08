@@ -10,7 +10,7 @@ import { documentSource, onDocument } from "../../app/ext.ts";
 import { nudge, withdraw, type Nudge } from "../../app/nudge.ts";
 import { store } from "../../app/state.ts";
 import { countPrompt } from "../../app/visits.ts";
-import type { EditSession } from "../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { currentUser, onUser, userLoaded } from "../../platform/api.ts";
 import { isCloudSource } from "../../platform/cloudSource.ts";
 import { cloudOffered, saveDrawingToCloud } from "./cloud.ts";

@@ -7,7 +7,7 @@
 // device; a slot is picked to change its name, Adapter Type or size, or to delete it. OK keeps them in
 // one undo step. The sums are in adapterSlotShapes.ts; equipmentItem.ts keeps and draws them.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { showDialog } from "../../../app/menubar.ts";

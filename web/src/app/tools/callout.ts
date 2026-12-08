@@ -6,7 +6,7 @@
 // layer scale. The pieces are plain lines, text and polygons, grouped and
 // selected, as dimensions are: the format of the plug-in object is not known.
 
-import { roundedRectPoints, type NewShape, type Pt } from "../../core/index.ts";
+import { roundedRectPoints, type NewShape, type Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { dist, unitVector } from "../geom.ts";
 import { store } from "../state.ts";

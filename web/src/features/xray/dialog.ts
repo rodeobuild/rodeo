@@ -12,8 +12,8 @@ import { showLoading } from "../../app/loading.ts";
 import { confirmDialog } from "../../app/menubar.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
-import { Model } from "../../core/model.ts";
-import type { BBox } from "../../core/types.ts";
+import { Model } from "@rodeo.build/vwx/model";
+import type { BBox } from "@rodeo.build/vwx/types";
 import { type CategoryId, CATEGORY_ORDER, type XrayFinding, type XrayReport, type XrayTarget, analyse } from "./analyse.ts";
 import "./xray.css";
 

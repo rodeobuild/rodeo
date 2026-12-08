@@ -7,7 +7,7 @@
 // together on Done, as one undo step. Rows, columns and database rows (double-click a database
 // row's header, or Database Row…) change the drawing at once, each its own undo step.
 
-import type { DatabaseColumnSpec, DatabaseRowSpec, EditSession, LiveDatabaseRow, LiveFormula, PendingEntry, SheetCell, WorksheetContents, WorksheetLive } from "../core/index.ts";
+import type { DatabaseColumnSpec, DatabaseRowSpec, EditSession, LiveDatabaseRow, LiveFormula, PendingEntry, SheetCell, WorksheetContents, WorksheetLive } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

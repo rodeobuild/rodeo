@@ -3,7 +3,7 @@
 // by the Closest Point, Evenly Between or Evenly Inside mode, showing each beam and its centre line as it
 // goes. Create Focus Points (Preferences) marks each spot with a focus point. Esc cancels.
 
-import type { Pt, Shape } from "../../core/index.ts";
+import type { Pt, Shape } from "@rodeo.build/vwx";
 import { poolOutline } from "../../features/theatre/beam/photometry.ts";
 import { aimTo, FOCUS_PLANE_MM, type Fixture } from "../../features/theatre/fixture.ts";
 import { fixtures, writeFixtures } from "../../features/theatre/instrument.ts";

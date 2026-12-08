@@ -6,7 +6,7 @@
 // the editor is idle, and records that hash as a saved state of the history; a drawing that opens
 // with the bytes of a saved state continues that history from there.
 
-import type { EditSession, SpliceOp } from "../../core/index.ts";
+import type { EditSession, SpliceOp } from "@rodeo.build/vwx";
 import { store } from "../../app/state.ts";
 import { historyOp, sha256Hex, storable, type HistoryOp } from "./history.ts";
 import * as db from "./store.ts";

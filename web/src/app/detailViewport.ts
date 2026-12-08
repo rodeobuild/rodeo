@@ -5,8 +5,8 @@
 // bubble grouped with the crop, and a drawing label under the viewport. Vectorworks' detail callout
 // and label stay linked to the viewport; Rodeo's are plain lines and texts, and the crop is its box.
 
-import { applyAffine } from "../core/encode.ts";
-import type { Affine, BBox, NewViewport, Pt, Visibility } from "../core/index.ts";
+import { applyAffine } from "@rodeo.build/vwx/encode";
+import type { Affine, BBox, NewViewport, Pt, Visibility } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { firstFree, NEW_SHEET, viewportClasses, viewportNamesTaken } from "./createViewport.ts";
 import { appContext } from "./ext.ts";

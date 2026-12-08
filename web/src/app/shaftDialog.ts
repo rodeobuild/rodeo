@@ -12,7 +12,7 @@ import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
 import { LOCK_NUTS } from "./bearingShapes.ts";
 import { WOODRUFF_KEYS } from "./keyShapes.ts";
 import { CENTRE_DRILLS, INCH_THREADS, MAX_SEGMENTS, METRIC_THREADS, shaftDrawing, type EndStyle, type MeasureFrom, type SegmentType, type Shaft, type ThreadDisplay } from "./shaftShapes.ts";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import "./shaftDialog.css";
 
 export type ThreadType = "inch" | "metric" | "custom" | "acme" | "locknut";

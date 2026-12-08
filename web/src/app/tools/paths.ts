@@ -12,7 +12,7 @@
 // Parking Along Path and Parking Area (parkingShapes.ts) click a path as Railing/Fence does: stalls
 // either side of it, or rows of them filling the area it outlines (closed even when ended open).
 
-import type { EditSession, Pt } from "../../core/index.ts";
+import type { EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { degToRad, dist } from "../geom.ts";
 import { MAX_PARKING_STALLS, parkingAlongPath, parkingArea, type AlongPath, type Area } from "../parkingShapes.ts";

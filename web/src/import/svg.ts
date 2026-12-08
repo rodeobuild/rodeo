@@ -45,7 +45,7 @@
 // SVGZ (gzip) is not read here: the planner unpacks it and passes the text. A file whose root is not
 // svg is refused with an Error that names what it is.
 
-import type { GradientStop, Pt } from "../core/types.ts";
+import type { GradientStop, Pt } from "@rodeo.build/vwx/types";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfShape, DxfStyle } from "./dxf.ts";
 import type { DrawnGradient } from "./building.ts";
 import { type Region, clipStroke, combine, cutFigures, nonzeroRegion, pathRegion, splitAtCrossings } from "./emfClip.ts";

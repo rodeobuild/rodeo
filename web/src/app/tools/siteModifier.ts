@@ -2,7 +2,7 @@
 // Line), as a rectangle or a polygon, for the model to take the next time it's updated (siteModel.ts). Its elevation,
 // slope and Apply To are in the Site Modifier record, in Object Info's Data tab; a Reshape changes its outline.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { showDialog } from "../menubar.ts";

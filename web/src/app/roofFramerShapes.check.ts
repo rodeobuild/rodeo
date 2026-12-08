@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import earcut from "earcut";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { frameRoof, rafterPlaces, roofFaces, roofLines, type RoofFramerSpec, type RoofMember } from "./roofFramerShapes.ts";
 import { buildRoof, roofOutline, type RoofSpec } from "./roofShapes.ts";
 

@@ -11,7 +11,7 @@ import { DEFAULT_VIZ, type Projection } from "../../../app/heliodon.ts";
 import { setViz, store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import type { FacePick, View3D } from "../../../app/view3d.ts";
-import type { CameraInfo } from "../../../core/index.ts";
+import type { CameraInfo } from "@rodeo.build/vwx";
 import { DEFAULT_RENDER, onRender, patchRender, renderSettings } from "../settings.ts";
 import { ALL, CAMERA_PREFIX, VIEW, chosenCamera, onOutput, outputPrefs, setOutput, type Prefs } from "./output.ts";
 import { onStudio, studioTab } from "./state.ts";

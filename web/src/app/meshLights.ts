@@ -1,7 +1,7 @@
 // A model file's lights (MeshFile.lights: a Rhino file's, and the formats that follow) placed as Rodeo light objects,
 // moved, turned and scaled as the model's parts are. Shared by both of meshImport.ts's ways of placing a model.
 
-import type { EditSession } from "../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import type { MeshLight } from "../import/mesh.ts";
 
 /**

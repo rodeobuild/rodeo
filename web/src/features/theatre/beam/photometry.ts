@@ -4,7 +4,7 @@
 // through the two catalogue angles (half the peak at the beam angle, a tenth at the field angle). It
 // leaves out light bounced off the stage and walls and the lamp's ageing; a gel counts by its brightness.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { FOCUS_PLANE_MM, type Fixture } from "../fixture.ts";
 import { colorOf } from "../gels.ts";
 

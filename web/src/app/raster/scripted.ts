@@ -4,7 +4,7 @@
 // and numbers, with no DOM or session, so scripted.check.ts runs it in node. The tool reads and
 // saves the pictures around these.
 
-import type { BBox, Pt } from "../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import { BLEND_MODES, type BlendMode } from "./blend.ts";
 import type { Grid } from "./imageMath.ts";
 import { PAINT_MODES } from "./paint/modes.ts";

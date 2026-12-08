@@ -11,7 +11,7 @@ import { isDerivedId } from "../scene.ts";
 import { store } from "../state.ts";
 import { errorMessage, toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue } from "../../core/index.ts";
+import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { addPart, type Part } from "./detailing.ts";
 import { PathTool } from "./paths.ts";
 

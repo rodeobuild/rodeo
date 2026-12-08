@@ -2,7 +2,7 @@
 // crop box (resize a side or corner, move the box, draw a new one), with an aspect ratio kept when
 // one is chosen. Pure, so cropMath.check.ts covers it; the tool (cropTool.ts) draws and commits.
 
-import type { BBox, Pt } from "../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 
 /** The eight handles: corners and the middle of each side. */
 export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";

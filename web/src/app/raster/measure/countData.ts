@@ -2,7 +2,7 @@
 // "Photoshop Count" record (two text fields: the groups and the marks, as JSON). Marks are kept as
 // drawing points so the overlay can draw them without decoding a picture.
 
-import type { EditSession, ObjectInfo, RecordFieldSpec } from "../../../core/index.ts";
+import type { EditSession, ObjectInfo, RecordFieldSpec } from "@rodeo.build/vwx";
 import { store } from "../../state.ts";
 import { setRecordOn } from "./samplerData.ts";
 import { firstGroup, type CountGroup, type CountMark } from "./countMath.ts";

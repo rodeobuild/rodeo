@@ -4,7 +4,7 @@
 // solstice (or on one chosen date): how far the sunlit patch reaches across the floor, and how much
 // an overhang shades the window. The sun's angle in the section is its profile angle.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { seasons, sunSky, type SkyPlace } from "../astro.ts";
 import { arc, circle, fill, line, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Box, type Item, bounds } from "../draw.ts";
 import { registerStudy } from "../engine.ts";

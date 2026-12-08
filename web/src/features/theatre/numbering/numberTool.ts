@@ -3,7 +3,7 @@
 // last click gave, without counting on. A double-click on empty space, Enter or Esc ends, the objects
 // numbered then selected. The type's object under the pointer is outlined with the values it would take.
 
-import type { BBox, Pt } from "../../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../../../app/commands.ts";
 import { appContext } from "../../../app/ext.ts";
 import { store } from "../../../app/state.ts";

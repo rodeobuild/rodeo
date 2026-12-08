@@ -8,7 +8,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { RecordValue } from "../../core/index.ts";
+import type { RecordValue } from "@rodeo.build/vwx";
 import { renderStudy, studyKinds } from "./engine.ts";
 import { allFields } from "./kind.ts";
 import { pathToFileURL } from "node:url";

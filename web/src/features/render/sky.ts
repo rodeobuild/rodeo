@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 import type { Viz3D } from "../../app/heliodon.ts";
-import { sunPlace } from "../../core/sun.ts";
+import { sunPlace } from "@rodeo.build/vwx/sun";
 import type { RenderSettings } from "./settings.ts";
 import { dirToRender } from "./space.ts";
 

@@ -7,7 +7,7 @@
 // read from the new one, where the save put them; a part the save didn't write (an object deleted
 // and still in the undo history) is read into memory first, before the file it was in is replaced.
 
-import { blobSource, type ByteSource, type EditSession, FileStream, heldTables, type StreamOptions, type VwxSink, type Written } from "../core/index.ts";
+import { blobSource, type ByteSource, type EditSession, FileStream, heldTables, type StreamOptions, type VwxSink, type Written } from "@rodeo.build/vwx";
 import { deflater, inflater } from "./inflate.ts";
 import { sourcesOf } from "./drawingSources.ts";
 

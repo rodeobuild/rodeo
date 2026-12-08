@@ -5,7 +5,7 @@
 // and body make in its format; Aim Camera pans it toward the next click. The lenses and bodies are
 // Rodeo's generic ones: Vectorworks' come from its library's symbols and their records.
 
-import type { Attributes, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "../core/index.ts";
+import type { Attributes, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "./commands.ts";
 import { appContext, registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
 import { colorMatcher } from "./pdfImport.ts";

@@ -1,7 +1,7 @@
 // The figures behind Space Planning's adjacency tools: a link's ends and weight, the adjacency score, the
 // adjacency matrix's diamond grid, the stacking diagram's rows, and reading an adjacency matrix spreadsheet.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export const MIN_STRENGTH = 1;
 export const MAX_STRENGTH = 18;

@@ -22,7 +22,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Mesh3D, VwxDocument } from "../core/types.ts";
+import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 import { usdScene, usdzPackage } from "../export/usd.ts";
 import { parseUsd, parseUsda } from "./usd.ts";
 import { unzip } from "./zip.ts";

@@ -6,7 +6,7 @@
 // The Rhino style adds Rhino's toolbar, a sublayer tree ("Walls-Exterior" under "Walls"), a Material
 // column, filters, a search field, a status line and a right-click menu. Those run only in that style.
 
-import type { ClassInfo, LineType, Visibility, VwxDocument } from "../../../core/index.ts";
+import type { ClassInfo, LineType, Visibility, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveClass, setSelection } from "../../commands.ts";
 import { editInline, h } from "../../dom.ts";
 import { type Row, menuButton, openContextMenu } from "../../menu.ts";

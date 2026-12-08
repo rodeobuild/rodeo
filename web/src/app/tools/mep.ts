@@ -8,7 +8,7 @@
 // stem goes on the point (the wall), the symbol standing off toward the drag, up the screen for a
 // click; on the ceiling or floor (and a switch's ceiling pull) its circle is centred there.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { placed } from "../detailShapes.ts";
 import {
   commDevice,

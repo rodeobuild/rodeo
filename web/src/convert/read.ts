@@ -6,9 +6,9 @@
 
 import { archicadDrawing } from "../app/archicadImport.ts";
 import { revitDrawing, revitGrids, revitLevels } from "../app/revitImport.ts";
-import { blankDrawing } from "../core/blank.ts";
-import { bytesSource } from "../core/container.ts";
-import { type EditSession, openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { bytesSource } from "@rodeo.build/vwx/container";
+import { type EditSession, openVwx } from "@rodeo.build/vwx";
 import { isCompoundFile } from "../import/cfb.ts";
 import { dxfCodePage, dxfTextDecoder, type DxfDrawing, isBinaryDxf, parseDxf } from "../import/dxf.ts";
 import { parseDwg } from "../import/dwg.ts";
@@ -24,7 +24,7 @@ import { isIfcJsonHead, parseAnyIfc } from "../import/ifc.ts";
 import { type MeshFile, jsonModelFormat, nearOrigin, objText, xmlModelFormat, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
 import { openPdf, type PdfPage } from "../import/pdf.ts";
 import { chiefPlanRefusal } from "../import/planSniff.ts";
-import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex } from "../core/rodeoFile.ts";
+import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex } from "@rodeo.build/vwx/rodeoFile";
 import { readerTrapped, readPlainWith, readWith, type RvtRead } from "../import/rvtModel.ts";
 import { meshSolids } from "../import/solids.ts";
 import { parseUsd, type UsdFile } from "../import/usd.ts";
@@ -32,7 +32,7 @@ import { formatById, formatInfo, formatOfName } from "./formats.ts";
 import { libraries } from "./libs.ts";
 import { sniffPackaged } from "./packages.ts";
 import { placeDxf, placeMesh, placePage } from "./place.ts";
-import { looksLikeMcd, mcdSession } from "../core/mcd.ts";
+import { looksLikeMcd, mcdSession } from "@rodeo.build/vwx/mcd";
 import type { RhinoPrints } from "../export/rhinoTrip.ts";
 import type { HeadlessDrawing, HeadlessSource, ReadOptions, Unit } from "./types.ts";
 
@@ -431,7 +431,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     }
     case "cad": {
       progress("Loading the CAD reader");
-      const [{ readNative }, { meshJobs }] = await Promise.all([import("../import/native.ts"), import("../core/parasolid.ts")]);
+      const [{ readNative }, { meshJobs }] = await Promise.all([import("../import/native.ts"), import("@rodeo.build/vwx/parasolid")]);
       // a Solid Edge part's Parasolid transmit streams, meshed where the Parasolid mesher runs
       const xt = libraries().xt;
       const meshXt = xt ? async (streams: readonly Uint8Array[]) => meshJobs(streams.map((s, id) => ({ id, xt: s })), await xt()).map((r) => r.triangles) : undefined;

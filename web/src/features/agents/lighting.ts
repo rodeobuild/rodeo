@@ -5,7 +5,7 @@
 
 import { setViz, store } from "../../app/state.ts";
 import type { Viz3D } from "../../app/heliodon.ts";
-import type { EditSession, Light3D, LightChange, Vec3 } from "../../core/index.ts";
+import type { EditSession, Light3D, LightChange, Vec3 } from "@rodeo.build/vwx";
 import { darkStageOn, setDarkStage } from "../render/darkStage.ts";
 import { completeSettings, renderSettings, setRender, type RenderSettings } from "../render/settings.ts";
 

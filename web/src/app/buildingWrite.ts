@@ -8,7 +8,7 @@
 // object in a wall it makes. No DOM here, so the checks and the import's worker (revitImport.ts)
 // run it.
 
-import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "../core/index.ts";
+import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "@rodeo.build/vwx";
 import { drawOrderOf } from "../import/drawOrder.ts";
 import { faceMaterial, type Body, type BuildingModel, type DrawnGradient, type Material, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "../import/building.ts";
 import { joinHoles } from "./joinHoles.ts";

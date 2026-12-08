@@ -4,7 +4,7 @@
 // Link on its right-click menu or Cmd-click (Ctrl-click) with the Selection tool follows it
 // (hyperlink.ts). Each click places one, selected, and the tool stays for more.
 
-import type { EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "../../core/index.ts";
+import type { EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget, type PluginWidgetStates } from "../ext.ts";
 import {

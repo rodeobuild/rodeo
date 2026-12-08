@@ -8,7 +8,7 @@
 // sheet's entities in the ENTITIES section, the later ones' in their blocks), its LAYOUT object and its VIEWPORTs
 // (dwgViewport.ts).
 
-import type { VwxDocument } from "../core/types.ts";
+import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { type HeaderItem, headerItemsFor } from "../import/dwgHeader.ts";
 import { exportDxf } from "./dxf.ts";
 import { BitWriter, HANDLE, SENTINEL, type Vec3, crc16 } from "./dwgBits.ts";

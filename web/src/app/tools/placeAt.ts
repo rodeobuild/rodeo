@@ -1,7 +1,7 @@
 // The click a command asks for on the 2D drawing (placeAt.ts): where its list of properties goes.
 // Taken up by the command alone; it hands back to the tool before it when clicked, and Esc gives up.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { ANGLE_STEP_DEG, snapAngle } from "../geom.ts";
 import { endPlace, placeJob } from "../placeAt.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";

@@ -14,7 +14,7 @@
 
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { parseDxf, type DxfShape } from "./dxf.ts";
 import { parseDwg } from "./dwg.ts";
 

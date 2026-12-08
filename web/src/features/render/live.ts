@@ -14,7 +14,7 @@ import * as THREE from "three";
 import type { PhysicalCamera } from "three-gpu-pathtracer";
 import { store } from "../../app/state.ts";
 import type { RealisticMode, RenderHook, View3D } from "../../app/view3d.ts";
-import type { Light3D } from "../../core/index.ts";
+import type { Light3D } from "@rodeo.build/vwx";
 import { AiLive } from "./aiLive.ts";
 import { onRenderBusy, publishMaterials, publishProgress, publishStatus, renderBusy, type MaterialItem } from "./bridge.ts";
 import { renderCamera, shotOfView, type ViewOffset } from "./camera.ts";

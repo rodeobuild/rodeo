@@ -2,7 +2,7 @@
 // what a site model takes from it: a thin band whose left and right edges each hold their own height, with the pad between
 // them at the bottom of the wall. Plain data in and out (retainingWall.ts draws it).
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Pt3 } from "./siteModelShapes.ts";
 import { lineLength, pathOutline, pathwaySections, type Section } from "./sitePathShapes.ts";
 

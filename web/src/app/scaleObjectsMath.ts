@@ -2,7 +2,7 @@
 // (scaleObjects.ts). The dialog imports the editor's screens and styles, which Node cannot load, so
 // the check (scaleObjects.check.ts) runs these against a real edit session without them.
 
-import type { Affine, EditSession, Pt } from "../core/index.ts";
+import type { Affine, EditSession, Pt } from "@rodeo.build/vwx";
 
 /** Which of the dialog's three ways of giving the scale is in use. */
 export type ScaleBy = "factor" | "axes" | "distance";

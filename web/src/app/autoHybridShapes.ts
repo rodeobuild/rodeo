@@ -4,7 +4,7 @@
 // as they're seen looking down, or up for a reflected ceiling plan, those out of sight split off to be
 // dashed or left out. Plain data, lengths in mm, heights in the model.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 type V3 = readonly [number, number, number];
 

@@ -2,8 +2,8 @@
 // (SpliceOp), each with the time it was made. Pure data and functions, shared by the recorder,
 // the replay and check.ts.
 
-import type { ChangeEvent, ChangeKind, SpliceOp } from "../../core/index.ts";
-import { changedRuns } from "../../core/splice.ts";
+import type { ChangeEvent, ChangeKind, SpliceOp } from "@rodeo.build/vwx";
+import { changedRuns } from "@rodeo.build/vwx/splice";
 
 /** Records [start, start + del) of a record list replaced by `add`. */
 export interface HistoryRun {

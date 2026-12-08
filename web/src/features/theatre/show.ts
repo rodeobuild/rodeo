@@ -5,7 +5,7 @@
 import { store } from "../../app/state.ts";
 import { attempt } from "../../app/commands.ts";
 import { registerPluginDrivers, type PluginDriver } from "../../app/ext.ts";
-import type { EditSession, PluginFieldSpec, VwxDocument } from "../../core/index.ts";
+import type { EditSession, PluginFieldSpec, VwxDocument } from "@rodeo.build/vwx";
 
 export const SHOW_DATA = "Rodeo Show Data";
 const KEY = "Key";

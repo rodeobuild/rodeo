@@ -9,8 +9,8 @@ The drawable and attached parts of a Vectorworks drawing: each object's record b
 | File and versions | [vwx.md](vwx.md) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#vectorworks-vwx-mcd) has the import/export tick for every version |
 | Byte notes | [FORMAT.md](../../FORMAT.md) §4 (object types, text, attributes, coordinates) and §7 (viewports, 3D, plug-ins, worksheets, records, data visualisations, Spaces, Marionette, scripts); this page is their object half |
-| Rodeo code | read: `web/src/core/model.ts`, `model3d.ts`, `geometry.ts`, `vwxTextFill.ts`, `vwxDimension.ts`, `vwxNurbs.ts`, `params.ts`, `texmap.ts`, `texcoords.ts`, `worksheet.ts`, `worksheetDb.ts`, `worksheetItems.ts`, `worksheetLive.ts`, `dataviz.ts`, `marionette.ts`, `docScripts.ts`, `wallBreaks.ts`, `styleRecords.ts`, `wallInserts.ts`, `wallProfile.ts`, `wallCutPlan.ts`, `wallCut3d.ts`, `markers.ts`, `wallLayers.ts`, `lightingDevice.ts`, `viewObjects.ts`, `layerView.ts`, `objectIndex.ts`, `parasolid.ts`, `csg.ts`, `faces3d.ts`, `web/src/features/landmark/`, `web/src/features/theatre/`; write: `web/src/core/encode.ts`, `edit.ts`, `worksheetNew.ts`, `viewObjects.ts`, `web/src/app/createRoof.ts`; year conversion: `web/src/core/yearExport.ts` |
-| Checks | `web/src/core/vwxNurbs.check.ts` (NURBS curve records, 111: a built record read back, a rational quarter circle, refused lengths; `ROSETTA_DIR` reads all 19 of the corpus and holds the free curve against its cached edges and its DWG's SPLINE), `web/src/core/styleRecords.check.ts` (the layers of slab and wall styles, 102, 107 and 127: built blocks in three layouts; `ROSETTA_DIR` reads all 342 public files and checks the named styles against their IFC exports), `web/src/core/vwxMeasure.check.ts` (sweep angles, mesh words; `ROSETTA_DIR` walks the corpus), `web/src/core/vwxHatch.check.ts` (hatch lines and the pattern table; `ROSETTA_DIR` checks them against the DWG export of resource.hatch.placed), `web/src/core/dimension63.check.ts` (dimension points against the DWG exports; `ROSETTA_DIR`), `web/src/core/vwxTextFill.check.ts` (a text's frame against the DWG's WIPEOUT, built in), `web/src/export/textFill.check.ts` (the frame painted by Export SVG, PDF and DXF, and not for a clear or grouped text, built in), `web/src/core/vwxDimension.check.ts` (a linear dimension's two ticks against the DWG's POLYLINEs, built in; and its own model of how Vectorworks' DWG export redraws the dimension line, against the DWG's LINEs, built in and with `ROSETTA_DIR`, where all ten linear dimensions agree), `web/src/core/rosettaPlan.check.ts` (the plan census against every DWG export; `ROSETTA_DIR`: 67 of 104 agree), `web/src/core/simpleStair.check.ts`, `column2.check.ts` (stair and column solids against the STL exports; `ROSETTA_DIR` reads the saves), `web/src/core/wallBreaks.check.ts`, `wallInserts.check.ts`, `wallCut3d.check.ts`, `wallCutPlan.check.ts`, `wallProfile.check.ts`, `wallLayers.check.ts`, `web/src/features/building/engine.check.ts`, `web/src/features/building/wallTypes.check.ts`, `wallHole.check.ts`, `texmap.check.ts`, `texcoords.check.ts`, `textureShaders.check.ts`, `textureEdit.check.ts`, `texturePartOfFace.check.ts`, `dataviz.check.ts`, `marionette.check.ts`, `docScripts.check.ts`, `lightingDevice.check.ts`, `worksheetDb.check.ts`, `worksheetItems.check.ts`, `worksheetLive.check.ts`, `worksheetNew.check.ts`, `oval.check.ts`, `rosettaPlan.check.ts` (an oval's plan shape built in code; `ROSETTA_DIR` censuses the 104 sources with a visible-only DWG against Vectorworks' DWG: counts by class and bounds, 63 agree), `parasolid.check.ts`, `viewportCopy.check.ts`, `builtins3d.check.ts`, `builtinViewObjects.check.ts`, `symbolModel3dOpen.check.ts`, `objectIndex.check.ts`, `yearExport.check.ts`, `legacyShapes.check.ts`, `legacyEarly.check.ts`, `legacyLate.check.ts`, `legacyMid.check.ts`, `web/src/features/landmark/landmark.check.ts` |
+| Rodeo code | read: `web/packages/vwx/src/model.ts`, `model3d.ts`, `geometry.ts`, `vwxTextFill.ts`, `vwxDimension.ts`, `vwxNurbs.ts`, `params.ts`, `texmap.ts`, `texcoords.ts`, `worksheet.ts`, `worksheetDb.ts`, `worksheetItems.ts`, `worksheetLive.ts`, `dataviz.ts`, `marionette.ts`, `docScripts.ts`, `wallBreaks.ts`, `styleRecords.ts`, `wallInserts.ts`, `wallProfile.ts`, `wallCutPlan.ts`, `wallCut3d.ts`, `markers.ts`, `wallLayers.ts`, `lightingDevice.ts`, `viewObjects.ts`, `layerView.ts`, `objectIndex.ts`, `parasolid.ts`, `csg.ts`, `faces3d.ts`, `web/src/features/landmark/`, `web/src/features/theatre/`; write: `web/packages/vwx/src/encode.ts`, `edit.ts`, `worksheetNew.ts`, `viewObjects.ts`, `web/src/app/createRoof.ts`; year conversion: `web/packages/vwx/src/yearExport.ts` |
+| Checks | `web/src/import/vwxNurbs.check.ts` (NURBS curve records, 111: a built record read back, a rational quarter circle, refused lengths; `ROSETTA_DIR` reads all 19 of the corpus and holds the free curve against its cached edges and its DWG's SPLINE), `web/packages/vwx/src/styleRecords.check.ts` (the layers of slab and wall styles, 102, 107 and 127: built blocks in three layouts; `ROSETTA_DIR` reads all 342 public files and checks the named styles against their IFC exports), `web/packages/vwx/src/vwxMeasure.check.ts` (sweep angles, mesh words; `ROSETTA_DIR` walks the corpus), `web/src/import/vwxHatch.check.ts` (hatch lines and the pattern table; `ROSETTA_DIR` checks them against the DWG export of resource.hatch.placed), `web/src/import/dimension63.check.ts` (dimension points against the DWG exports; `ROSETTA_DIR`), `web/packages/vwx/src/vwxTextFill.check.ts` (a text's frame against the DWG's WIPEOUT, built in), `web/src/export/textFill.check.ts` (the frame painted by Export SVG, PDF and DXF, and not for a clear or grouped text, built in), `web/src/import/vwxDimension.check.ts` (a linear dimension's two ticks against the DWG's POLYLINEs, built in; and its own model of how Vectorworks' DWG export redraws the dimension line, against the DWG's LINEs, built in and with `ROSETTA_DIR`, where all ten linear dimensions agree), `web/src/import/rosettaPlan.check.ts` (the plan census against every DWG export; `ROSETTA_DIR`: 67 of 104 agree), `web/packages/vwx/src/simpleStair.check.ts`, `column2.check.ts` (stair and column solids against the STL exports; `ROSETTA_DIR` reads the saves), `web/packages/vwx/src/wallBreaks.check.ts`, `wallInserts.check.ts`, `wallCut3d.check.ts`, `wallCutPlan.check.ts`, `wallProfile.check.ts`, `wallLayers.check.ts`, `web/src/features/building/engine.check.ts`, `web/src/features/building/wallTypes.check.ts`, `wallHole.check.ts`, `texmap.check.ts`, `texcoords.check.ts`, `textureShaders.check.ts`, `textureEdit.check.ts`, `texturePartOfFace.check.ts`, `dataviz.check.ts`, `marionette.check.ts`, `docScripts.check.ts`, `lightingDevice.check.ts`, `worksheetDb.check.ts`, `worksheetItems.check.ts`, `worksheetLive.check.ts`, `worksheetNew.check.ts`, `oval.check.ts`, `rosettaPlan.check.ts` (an oval's plan shape built in code; `ROSETTA_DIR` censuses the 104 sources with a visible-only DWG against Vectorworks' DWG: counts by class and bounds, 63 agree), `parasolid.check.ts`, `viewportCopy.check.ts`, `builtins3d.check.ts`, `builtinViewObjects.check.ts`, `symbolModel3dOpen.check.ts`, `objectIndex.check.ts`, `yearExport.check.ts`, `legacyShapes.check.ts`, `legacyEarly.check.ts`, `legacyLate.check.ts`, `legacyMid.check.ts`, `web/src/features/landmark/landmark.check.ts` |
 | References | [vectorworks-dll docs/FORMAT.md](https://github.com/OpenAEC-Foundation/vectorworks-dll/blob/main/docs/FORMAT.md) (clean-room notes, licence not checked here); [vwx-export docs/format](https://github.com/lkraider/vwx-export/tree/main/docs/format); Vectorworks' public SDK header `RenderOptionsValues.h` and scripting reference (github.com/VectorworksDeveloper/SDKExamples, github.com/Vectorworks/developer-scripting), for texture part and selector numbers; cadmpeg-xt in `web/vendor/` for Parasolid bodies; GDTF (DIN SPEC 15800) and Lightwright for lighting devices, outside references only |
 | Test files | public: [lkraider/vwx-rosetta](https://github.com/lkraider/vwx-rosetta) (2027 drawings saved by 2022 to 2026 for comparison), and the 2023 to 2026 Vectorworks demo drawings named in FORMAT.md. A private sample is never named here |
 | Last swept | 2026-12-07 against `e5f547ae` (window and door parameters: detail-level fields read); earlier against `406d41ea` (curve bounds: SPLINE and free NURBS curve turning points); `34839c73` |
@@ -52,7 +52,7 @@ Each line is one object type, record, sub-record or plug-in kind the code or FOR
 
 ### Object types (FORMAT.md §4 table)
 
-Code: `web/src/core/geometry.ts`, `web/src/core/model3d.ts`, `web/src/core/encode.ts`
+Code: `web/packages/vwx/src/geometry.ts`, `web/packages/vwx/src/model3d.ts`, `web/packages/vwx/src/encode.ts`
 
 - [x] ✅ **0 terminator** — all — Rodeo: reads, writes — no body; ends each child list and each record list (record stream rules on [vwx.md](vwx.md))
 - [ ] 🟡 **2 line** — all — Rodeo: reads, writes — +0x68 `y1 x1 y2 x2` f64 (confirmed); record tail after +0x78 not checked; markers are type 125 children
@@ -65,7 +65,7 @@ Code: `web/src/core/geometry.ts`, `web/src/core/model3d.ts`, `web/src/core/encod
 - [ ] 🟡 **11 group** — all — Rodeo: reads, writes — +0x68 plan box (±DBL_MAX when it has no plan drawing); +0x9c 3D box `x1 y1 z1 x0 y0 z0` (±DBL_MAX when none); aux records, children, terminator; tagged plug-in groups are under Plug-in groups below
 - [ ] 🟡 **13 rounded rectangle** — all — Rodeo: reads, writes — a rectangle's frame, then f64 corner diameters at +0xbc (height) and +0xc4 (width); turned ones are written with the frame and each diameter scaled with its side (unconfirmed in Vectorworks)
 - [ ] 🟡 **14 image** — all — Rodeo: reads, writes — bbox +0x68; origin (x, y) +0xd4/+0xdc; width and height +0xec/+0xf4; pixel size u32 +0x128/+0x12c, depth +0x130; QuickTime image description +0x13a (0x56 bytes, or 0x85e with an 8-bit colour table); PNG or JPEG from +0x190; Vectorworks' stored crop object is not read (PARITY: Edit Crop)
-- [ ] 🟡 **15 symbol instance** — all — Rodeo: reads, writes — +0x68 bbox (cache); u16 definition name index +0x8e; 4×3 f64 matrix at +0x96 (3×3 row vectors, translation at +0xde/+0xe6/+0xee); x/y/z scale +0x100; likely (no turned instance in the samples). A move, turn, mirror or stretch in plan writes the x and y axes' plan parts and the origin, and turns the z axis's plan part (+0xc6, +0xce) with them, so a tilted instance stays square (before 2026-12-08 its z axis kept its lean, and the placement skewed: `web/src/core/symbolTiltMove.check.ts`)
+- [ ] 🟡 **15 symbol instance** — all — Rodeo: reads, writes — +0x68 bbox (cache); u16 definition name index +0x8e; 4×3 f64 matrix at +0x96 (3×3 row vectors, translation at +0xde/+0xe6/+0xee); x/y/z scale +0x100; likely (no turned instance in the samples). A move, turn, mirror or stretch in plan writes the x and y axes' plan parts and the origin, and turns the z axis's plan part (+0xc6, +0xce) with them, so a tilted instance stays square (before 2026-12-08 its z axis kept its lean, and the placement skewed: `web/src/export/symbolTiltMove.check.ts`)
 - [ ] 🟡 **16 symbol definition** — all — Rodeo: reads, writes — named by the header name index; +0x68 bbox = union of its objects' boxes (22 of 23 in the sample); seven aux children (types 11, 119, 76 in varying order), then objects, then a terminator; bytes past +0xcc look like stale heap data; lives in the symbol library (54) or a folder (92)
 - [ ] 🟡 **17 2D locus** — all — Rodeo: reads, writes — 0x78 bytes; header and attribute block constant, then (y, x) at +0x68 laid out as a line's first point; header flags 0x40, by-class 0 (confirmed)
 - [ ] 🟡 **18 worksheet** — all — Rodeo: reads, writes — see Worksheets below
@@ -122,7 +122,7 @@ Code: `web/src/core/geometry.ts`, `web/src/core/model3d.ts`, `web/src/core/encod
 
 ### Text record (type 10)
 
-Code: `web/src/core/geometry.ts`, `web/src/core/encode.ts`, `web/src/core/legacyDoc.ts`
+Code: `web/packages/vwx/src/geometry.ts`, `web/packages/vwx/src/encode.ts`, `web/packages/vwx/src/legacyDoc.ts`
 
 - [ ] 🟡 **Text bbox and origin** — all — Rodeo: reads, writes — bbox +0x68 (width along the baseline, height lines × 1.14 × size); origin (y, x) +0xa8 placed by the alignment bytes; 288 of 320 sample texts reproduce their bbox exactly, the rest carry stale bounds (confirmed for the fields; the stored bbox is not always derived from them)
 - [ ] 🟡 **Baseline direction** — all — Rodeo: reads — f64 (sin, cos) at +0xb8/+0xc0; 138 of 320 sample texts are turned (confirmed)
@@ -137,7 +137,7 @@ Code: `web/src/core/geometry.ts`, `web/src/core/encode.ts`, `web/src/core/legacy
 
 ### Common attribute block (drawables)
 
-Code: `web/src/core/attrs.ts`, `web/src/core/geometry.ts`, `web/src/core/encode.ts`
+Code: `web/packages/vwx/src/attrs.ts`, `web/packages/vwx/src/geometry.ts`, `web/packages/vwx/src/encode.ts`
 
 - [ ] 🟡 **Line style** — all — Rodeo: reads, writes — i32 +0x50: 0 none, 2 solid, −n the line type whose name index is n (confirmed)
 - [ ] 🟡 **Line weight** — all — Rodeo: reads, writes — u16 +0x54 in mils (10 = 0.254 mm; 0 on most text) (likely)
@@ -151,7 +151,7 @@ Code: `web/src/core/attrs.ts`, `web/src/core/geometry.ts`, `web/src/core/encode.
 
 ### Viewports and sheets (122, 56, 76 tags)
 
-Code: `web/src/core/geometry.ts`, `web/src/core/model.ts`, `web/src/core/viewportCopy.check.ts`, `web/src/core/layerView.ts`
+Code: `web/packages/vwx/src/geometry.ts`, `web/packages/vwx/src/model.ts`, `web/src/app/viewportCopy.check.ts`, `web/packages/vwx/src/layerView.ts`
 
 - [ ] 🟡 **Viewport crop box** — all — Rodeo: reads, writes — f64 × 4 at +0x68 (top, left, bottom, right, mm on the sheet)
 - [ ] 🟡 **Viewport plan rotation** — all — Rodeo: reads, writes — 3×3 f64 design-to-view matrix at +0x8c (row vectors; translation in the last row; likely, two turned viewports in the demos)
@@ -170,7 +170,7 @@ Code: `web/src/core/geometry.ts`, `web/src/core/model.ts`, `web/src/core/viewpor
 
 ### Design-layer viewports (plug-in 86 `NNA_DesignLayerViewport`)
 
-Code: `web/src/core/model.ts`, `web/src/core/model3d.ts`, `web/src/core/viewportCopy.check.ts`
+Code: `web/packages/vwx/src/model.ts`, `web/packages/vwx/src/model3d.ts`, `web/src/app/viewportCopy.check.ts`
 
 - [ ] 🟡 **Design-layer viewport parameters** — 2023 on — Rodeo: reads — fLockPosition, fHasCrop, fProject2D, fSource, fDescription, fPlanarObjs, fCropVisible, fDetailLevel (and fPhase and four fLowDetail fields from 2026); none of the 8 samples sets fHasCrop; crop not stored in the samples
 - [ ] 🟡 **TVLD record (layers and classes it shows)** — 2023 on — Rodeo: reads — +0x56 u16 1 when it shows another file, +0x58 reference number n, +0x5a and +0x5c counts, `pvld` at +0x5e, an 8-byte entry per layer then per class; the last byte of a layer entry varies (not known)
@@ -179,7 +179,7 @@ Code: `web/src/core/model.ts`, `web/src/core/model3d.ts`, `web/src/core/viewport
 
 ### 3D bodies, extrudes, sweeps, solids (24, 34, 38, 84, 114)
 
-Code: `web/src/core/model3d.ts`, `web/src/core/csg.ts`, `web/src/core/faces3d.ts`, `web/src/core/parasolid.ts`, `web/src/core/encode.ts`
+Code: `web/packages/vwx/src/model3d.ts`, `web/packages/vwx/src/csg.ts`, `web/packages/vwx/src/faces3d.ts`, `web/packages/vwx/src/parasolid.ts`, `web/packages/vwx/src/encode.ts`
 
 - [ ] 🟡 **Body sections (114)** — all — Rodeo: reads — section 0 points (x, y, z) f64; 13 curves (6-byte entries: point count u16, first point u32); 14 straight edges (two points each); faces rebuilt by grouping edges into planes, tracing loops and nesting holes (for extrudes and sweeps, the rebuilt faces agree with the body's bounds and surface area in the demos, FORMAT §7)
 - [ ] 🟡 **Body section 19 (Parasolid XT)** — 2023 on — Rodeo: reads (on demand) — binary XT transmit file, read only where edges don't make all faces, meshed by cadmpeg in the browser worker; see [x_t.md](x_t.md)
@@ -195,7 +195,7 @@ Code: `web/src/core/model3d.ts`, `web/src/core/csg.ts`, `web/src/core/faces3d.ts
 
 ### Walls (68, 69, 127, breaks, openings)
 
-Code: `web/src/core/wallBreaks.ts`, `web/src/core/wallInserts.ts`, `web/src/core/wallCutPlan.ts`, `web/src/core/wallCut3d.ts`, `web/src/core/wallProfile.ts`, `web/src/core/wallLayers.ts`, `web/src/core/model3d.ts`, `web/src/core/edit.ts`, `web/src/features/building/wallTypes.ts`
+Code: `web/packages/vwx/src/wallBreaks.ts`, `web/packages/vwx/src/wallInserts.ts`, `web/packages/vwx/src/wallCutPlan.ts`, `web/packages/vwx/src/wallCut3d.ts`, `web/packages/vwx/src/wallProfile.ts`, `web/packages/vwx/src/wallLayers.ts`, `web/packages/vwx/src/model3d.ts`, `web/packages/vwx/src/edit.ts`, `web/src/features/building/wallTypes.ts`
 
 - [ ] 🟡 **Wall plan box and ends (68)** — 2023 on — Rodeo: reads, writes — +0x68 plan box (±DBL_MAX in the 2026 demo's walls); +0x9e the ends of its control line (y, x) f64 each; plan drawing (polygons, lines, polylines, loci) and 3D (group 11 of bodies, solid additions) are children; the geometry is likely right but not all bytes are known
 - [ ] 🟡 **Wall thickness and heights (68)** — 2023 on — Rodeo: reads, writes — f64 thickness +0xbf; top and bottom pairs of z (+0xc7 / +0xcf, and two more pairs at +0xd7 / +0xdf and +0xe7 / +0xef), z in the model with the layer elevation in them; the first pair is the wall's own (likely)
@@ -224,7 +224,7 @@ Code: `web/src/core/wallBreaks.ts`, `web/src/core/wallInserts.ts`, `web/src/core
 
 ### Slabs and roofs (71, 102, 107, 69, dcep)
 
-Code: `web/src/core/model.ts`, `web/src/core/model3d.ts`, `web/src/core/edit.ts`, `web/src/app/createRoof.ts`
+Code: `web/packages/vwx/src/model.ts`, `web/packages/vwx/src/model3d.ts`, `web/packages/vwx/src/edit.ts`, `web/src/app/createRoof.ts`
 
 - [ ] 🟡 **Slab plan points and thickness (71)** — 2023 on — Rodeo: reads, writes — three plan points (y, x) at +0x9c (eave line ends and a point up the slope on a roof face); thickness f64 +0xcc; heights f64 +0xd4 and +0xf8 (confirmed in the 2023 flat pieces to within the 3D)
 - [ ] 🟡 **Slab style (71)** — 2023 on — Rodeo: reads — u32 name index +0x104 of a type-102 style; 0 inside plug-ins. 2026-12-07: all eight public 71 files with a slab (roof hip and two-edges, roof face, floor) hold 0 there, so none of the public corpus names a non-zero 102
@@ -235,7 +235,7 @@ Code: `web/src/core/model.ts`, `web/src/core/model3d.ts`, `web/src/core/edit.ts`
 
 ### Plug-in groups kept but not drawn (tags stored backwards)
 
-Code: `web/src/core/model.ts`, `web/src/core/model3d.ts`, `web/src/core/geometry.ts`, `web/src/core/wallCut3d.ts`
+Code: `web/packages/vwx/src/model.ts`, `web/packages/vwx/src/model3d.ts`, `web/packages/vwx/src/geometry.ts`, `web/packages/vwx/src/wallCut3d.ts`
 
 - [ ] 🟡 **`gorp` profile group** — all — Rodeo: keeps — what a plug-in is rebuilt from (a plant's symbol at 0, a door's handle symbol, a frame's mullion plug-ins); left out of 3D and plan
 - [ ] 🟡 **`gtap` path group** — all — Rodeo: reads — a path plug-in's path, 2D, in its frame (a hardscape's, landscape area's or massing model's outline, a plant or hedgerow run, a curb's line); read as the object's path (`pluginPath`); not drawn (86 line), found by id only
@@ -249,7 +249,7 @@ Code: `web/src/core/model.ts`, `web/src/core/model3d.ts`, `web/src/core/geometry
 
 ### Lights, cameras and Heliodons (81 and plug-ins)
 
-Code: `web/src/core/sun.ts`, `web/src/core/viewObjects.ts`, `web/src/core/lightingDevice.ts`, `web/src/core/model.ts`, `web/src/core/edit.ts`
+Code: `web/packages/vwx/src/sun.ts`, `web/packages/vwx/src/viewObjects.ts`, `web/packages/vwx/src/lightingDevice.ts`, `web/packages/vwx/src/model.ts`, `web/packages/vwx/src/edit.ts`
 
 - [ ] 🟡 **Light object (81)** — all — Rodeo: reads, writes — see the 81 line in Object types; on byte, kind, colour, brightness, spread and beam written in place; lumens and kelvin kept as they were; whether Vectorworks lights by colour or temperature is not known (likely)
 - [ ] 🟡 **Renderworks camera (plug-in `RenderWorks Camera`)** — all — Rodeo: reads, writes — parameters `__Point3DCameraX/Y/Z` (eye), `__Point3DLookToX/Y/Z`, `ViewAngle`, `AspectCustom`, `Projection`, `Name`, `CameraZPos`, `LookToZPos`, `LineLength`, `ControlPoint01`/`02`; `__LookToXPos/YPos` and `Tilt` unexplained (likely, two demo cameras)
@@ -273,7 +273,7 @@ Code: `web/src/features/landmark/`
 
 ### Plug-in kinds for walls, openings, rooms and annotations
 
-Code: `web/src/core/wallInserts.ts`, `web/src/app/doorWindowDraw.ts`, `web/src/app/schedules.ts`, `web/src/app/space/fieldTable.ts`, `web/src/core/edit.ts`, `web/src/core/simpleStair.ts`, `web/src/core/column2.ts`
+Code: `web/packages/vwx/src/wallInserts.ts`, `web/src/app/doorWindowDraw.ts`, `web/src/app/schedules.ts`, `web/src/app/space/fieldTable.ts`, `web/packages/vwx/src/edit.ts`, `web/packages/vwx/src/simpleStair.ts`, `web/packages/vwx/src/column2.ts`
 
 - [ ] 🟡 **Door (plug-in `Door`)** — 2023 on — Rodeo: reads, writes — set in a wall as a plug-in object directly below it; cut opening in the plan and 3D; parameters `DoorWidth`, `DoorHeight`, `OnSched`, `DoorMaterial`; hinge markers are lines and polygons on the leaf's plane, which no record places, so Top/Plan draws them edge on (FORMAT §4)
 - [ ] 🟡 **Window (plug-in `Window`)** — 2023 on — Rodeo: reads, writes — as a door; sill height is in its parameters, not its matrix; `Window Area`, `Window Area Num`, `Window Area Ratio` read for schedules
@@ -292,7 +292,7 @@ Code: `web/src/core/wallInserts.ts`, `web/src/app/doorWindowDraw.ts`, `web/src/a
 
 ### Dimensions and hatches, fills and line types on objects
 
-Code: `web/src/core/markers.ts`, `web/src/core/shadow.ts`, `web/src/core/geometry.ts`, `web/src/core/encode.ts`, `web/src/core/texcoords.ts`
+Code: `web/packages/vwx/src/markers.ts`, `web/packages/vwx/src/shadow.ts`, `web/packages/vwx/src/geometry.ts`, `web/packages/vwx/src/encode.ts`, `web/packages/vwx/src/texcoords.ts`
 
 - [ ] 🟡 **Linear dimension (63)** — 2023 on — Rodeo: reads, writes — points, offset and direction at +0x9e to +0xcf (2026-12-06: the linear case's points are the DWG's DIMENSION points 14 and 13, and its offset 6.5 is the DWG's point 10 y less point 14 y; the sizes at +0xe6 and +0x10e are 79.375 and 246.9 there, against the 76.2 and 135.47 of the Dover Dam demos); five lines drawn from the gap g, overshoot o and run-on e (76.2, 152.4 and 76.2 mm in most demos); value box centred 231 mm from the top in most; new ones copied from a plain dimension (written unconfirmed in Vectorworks); two architectural ticks are not stored as children: a 45-degree stroke centred on each end of the dimension line, half its length the record's first size (+0xe6), which the DWG draws as a two-point POLYLINE on the Dimension layer. `vwxDimension.ts` makes them from the record when it has three or more line children and no arc (a radial's two leaders and an angular's arcs get none), and `model.ts` lists them after the dimension as two read-only lines in its pen, so the 2D canvas, picking and exports see them. Dimensions in private samples store five line children (two extension lines, the dimension line and two run-ons of the +0xe6 length past its ends) and no tick either: none of their stored lines is a predicted tick. Where the marker style is kept is not found, so every such dimension gets slash ticks. +0x250 and +0x254 are u32s: (0, 3) in the units, associative and radial records, (2, 3) in `annotation.dimension.linear`, (6, 6) in `annotation.dimension.angular` (2026-12-07, all records of the 2023 saves), and 3 at +0x250 in private samples' records. The angular and radial DWGs draw filled arrowheads (a POLYLINE with a HATCH over it), so the radial's (0, 3) gives arrows where a units case's (0, 3) gives slashes: the pair does not name the marker alone. The SDK's SetMarker numbering (0 filled arrow, 1 empty arrow, 2 open arrow, 3 filled ball, 4 empty ball, 5 slash, 6 cross; developer-scripting, Function Reference) fits neither reading. The dimension standard, which may keep the marker as a resource, is not found. All ten linear and associative dimensions of the corpus (`annotation.dimension.linear`, `annotation.dimension.associative`, `document.units.*`, `document.layer_scale.*`) have their two ticks in the DWG within 3e-14 mm of the predicted ends, the DWG's units scaled first (cm times 10, inch times 25.4, m times 1000). Vectorworks' DWG export redraws the dimension line from the record instead of writing the stored runs (2026-12-07; the rule is `vwxDimension.check.ts`'s own model of the export, not drawn by Rodeo): with s the record's size (+0xe6) and g = 181/128 × s (the gap; 112.24 mm at s = 79.375, not s × √2), it has three pieces when the text is no wider than the measured span (from s before the first point to g past it, from there to g before the second, and from there to s past the second) and five when the text is wider (the span itself, then from 2g before the first point to g before it, from g before it to s past it, from s before the second to g past it, and from g past it to 2g past it). The ten linear dimensions of the corpus with a visible-only DWG (`annotation.dimension.linear` and `associative`, `document.units.*`, `document.layer_scale.*`) have each piece within 1e-9 mm of the DWG's LINEs. The corpus's stored children are the span and two runs 381 mm (4.8 s) past its ends, with no extension lines. In private samples the stored runs follow the dimension standard (mostly 1, 0.02 or 0.04 times s past the ends, a few 3 times) with two extension lines, none of them the export's pieces, so the rule is the DWG export's and Rodeo draws the stored children. The text's frame in Rodeo sits on the other side of the dimension from the DWG's text anchor (`annotation.dimension.linear`: the frame from −480 to 6 mm, the anchor at x 248; `document.layer_scale.1_50`: −396 to 0 against x 198), which the census's bounds include
 - [ ] 🟡 **Dimension aux (76, 121 bytes with an id)** — 2023 on — Rodeo: keeps — the id is kept; not used for anything. 2026-12-06: no nested 63 in the rosetta corpus (none of the 18 dimension records in the 2023 saves and none of the 19 in the 2027 sources; no 2024 to 2026 dimension case). The 2027 sources add a second aux of 151 bytes tagged `IhPO` (the tag of the tagged Space records), which the 2023 saves do not have; its fields are not read
@@ -308,7 +308,7 @@ Code: `web/src/core/markers.ts`, `web/src/core/shadow.ts`, `web/src/core/geometr
 
 ### Hatches and tiles as resources
 
-Code: `web/src/core/geometry.ts`, `web/src/core/encode.ts`, `web/src/core/model.ts`
+Code: `web/packages/vwx/src/geometry.ts`, `web/packages/vwx/src/encode.ts`, `web/packages/vwx/src/model.ts`
 
 - [ ] 🟡 **Hatch definition lines (66)** — all — Rodeo: reads, writes — see Object types; 29 in the 2023 demo, and unused ones in a private sample
 - [ ] 🟡 **Hatch flags other than bit 0** — all — Rodeo: — — gypsum sets 0x80, world-sized library hatches 0x08; meaning unknown
@@ -317,7 +317,7 @@ Code: `web/src/core/geometry.ts`, `web/src/core/encode.ts`, `web/src/core/model.
 
 ### Textures and texture mapping (97, 93, 48, TDMD `ttwr`, TDMD `TeMe`)
 
-Code: `web/src/core/texmap.ts`, `web/src/core/texcoords.ts`, `web/src/core/textureShaders.ts`, `web/src/core/textureEdit.ts`, `web/src/core/model3d.ts`
+Code: `web/packages/vwx/src/texmap.ts`, `web/packages/vwx/src/texcoords.ts`, `web/packages/vwx/src/textureShaders.ts`, `web/packages/vwx/src/textureEdit.ts`, `web/packages/vwx/src/model3d.ts`
 
 - [ ] 🟡 **Texture resource (97)** — all — Rodeo: reads, writes — +0x5a f64 image size in inches; image through children 48 → 93 → 119; a texture named by its name index; lives in the class list (57) or a folder (92)
 - [ ] 🟡 **Texture shader records (48 under a texture)** — all — Rodeo: reads, writes — Family, Prototype, Version in fields 0, 1 and 2 (found by position, since names are localised); families 1 Color, 2 Reflectivity, 3 Transparency, 4 Bump, 8 preview and shadow options; the 48's format name picks the shader ("Maxon Image Color", "Maxon Image Mask Transparency")
@@ -344,7 +344,7 @@ Code: `web/src/core/texmap.ts`, `web/src/core/texcoords.ts`, `web/src/core/textu
 
 ### Worksheets (18), worksheet images (56) and database blocks (60, 61, 124)
 
-Code: `web/src/core/worksheet.ts`, `web/src/core/worksheetDb.ts`, `web/src/core/worksheetItems.ts`, `web/src/core/worksheetLive.ts`, `web/src/core/worksheetNew.ts`, `web/src/core/formula/`
+Code: `web/packages/vwx/src/worksheet.ts`, `web/packages/vwx/src/worksheetDb.ts`, `web/packages/vwx/src/worksheetItems.ts`, `web/packages/vwx/src/worksheetLive.ts`, `web/packages/vwx/src/worksheetNew.ts`, `web/packages/vwx/src/formula/`
 
 - [ ] 🟡 **Worksheet counts and table (18)** — 2023 on — Rodeo: reads, writes — u16 columns and rows at +0xc0 (block +0x8c); 8-byte table entries from +0x22a (block +0x98): u32 flags, u32 offset; one per column, then per row its header and one per cell (offset 0 empty), then the record end
 - [ ] 🟡 **Column (table entry)** — 2023 on — Rodeo: reads, writes — u16 1, u16 width (points), u16 left
@@ -365,7 +365,7 @@ Code: `web/src/core/worksheet.ts`, `web/src/core/worksheetDb.ts`, `web/src/core/
 
 ### Record formats (47) and records (48), plug-in parameters
 
-Code: `web/src/core/params.ts`, `web/src/core/recChange.ts`, `web/src/core/records.ts`, `web/src/app/space/fieldTable.ts`
+Code: `web/packages/vwx/src/params.ts`, `web/packages/vwx/src/recChange.ts`, `web/packages/vwx/src/records.ts`, `web/src/app/space/fieldTable.ts`
 
 - [ ] 🟡 **Record format header and field table (47)** — all — Rodeo: reads, writes — u16 field count +0x50; u16 +0x58 (1 for a plug-in's parameters, 0 for data); u16 flags +0x5a (bit 0 on most plug-in formats, not all); 136 bytes per field from +0x60: u16 type, u16 value offset, u16, u16 number format, then the name (UTF-16 zero-ended)
 - [ ] 🟡 **Record values (48)** — all — Rodeo: reads, writes — u16 format name index +0x50, u16 field count +0x54, n bytes of field flags, then the values; integer types (1, 16, 23 to 27, 29, 30) i32; boolean (2) and colour (28) u16; numbers (3), dimensions (7, 10, 11), angle (20), area (21), volume (22) f64 plus 2 spare bytes, dimensions in mm; text (4, 14), choice (8, 9), class (18), layer (19) a u32 length and a u32 offset into a UTF-16 pool
@@ -376,7 +376,7 @@ Code: `web/src/core/params.ts`, `web/src/core/recChange.ts`, `web/src/core/recor
 
 ### Data visualisations (76 `rOSC`, `cSCV`)
 
-Code: `web/src/core/dataviz.ts`, `web/src/core/model.ts`
+Code: `web/packages/vwx/src/dataviz.ts`, `web/packages/vwx/src/model.ts`
 
 - [ ] 🟡 **Visualisation tree (`rOSC`)** — 2023 on — Rodeo: reads — one aux record at the document level; nodes u16 kind, u32 length, fields, child nodes; kind-1 visualisations with fields 0 GUID, 1 name, 2 what the values are (`""`, `C`, `OSTYLE`, `MATERIAL`), 14 criteria
 - [ ] 🟡 **Values (kind-0 children)** — 2023 on — Rodeo: reads — field 1 enabled byte, 3 value, 7 fill (0 none, 1 solid, 2 pattern, 3 hatch, 7 unchanged), 8 and 9 fill colours "r,g,b", 14 pattern index, 16 pen (0 none, 1 solid, 3 line type, 4 unchanged), 17 pen colour, 27 hatch name, 28 line type name, 33 texture name; fields 34 to 45 not read
@@ -387,7 +387,7 @@ Code: `web/src/core/dataviz.ts`, `web/src/core/model.ts`
 
 ### Space objects (plug-in `Space`)
 
-Code: `web/src/app/space/fieldTable.ts`, `web/src/core/model.ts`, `web/src/app/space/` (the Space tool and its finishes)
+Code: `web/src/app/space/fieldTable.ts`, `web/packages/vwx/src/model.ts`, `web/src/app/space/` (the Space tool and its finishes)
 
 - [ ] 🟡 **Space parameters** — 2023 on — Rodeo: reads, writes — 369 fields in 2023, 376 in 2024, 377 in 2025 and 2026 (`fieldTable.ts` lists all with types and 2026 defaults); name from `11_NameDisplay` (or `11_Space Name Cust`), number, occupancy from `11_OccupantDisplay`, areas and volumes (mm² and mm³ from 2024), `Extrusion Height`, `Floor2Floor Height`, `NetElevBottomBoundNum` and `NetElevTopBoundNum` (2024 on), finishes, `Auto-Boundary`, `Show Poly`, `Boundary2DClass`, `Show 3D Detail`, `Boundary3DClass`
 - [ ] 🟡 **Space path and boundary (`gtap`, `ghps`, aux polylines 21)** — 2023 on — Rodeo: reads, writes — the path is the net boundary in 19 of 28 (2023) and 26 of 28 (2026); two open polylines (gross first, net second) whose areas match `Gross Area` and `Area`, tagged `Gbps` and `Nbps` (the tags read backwards: spbG, spbN). Neither boundary, the path group nor the `ghps` group is drawn by Vectorworks: building.space.rect's DWG draws the Space's outline once, from the polygon in its 2D graphics group (`GSps` holding `D2ps`; `A3ps` and `B3ps` hold its 3D extrudes), and its label. Since 2026-12-07 Rodeo indexes the three unlisted (found by id, not drawn: `unlistedPath` and `SPACE_DATA` in `core/model.ts`), finds the boundaries by their tags (`pluginParts`; `keptBoundaries` in `app/space/model.ts`, which takes the first two polylines of a Space whose polylines carry no tags), and building.space.rect agrees with its DWG (2 lines, 2 fills and a text, where Rodeo drew 5 lines and 5 fills). What `ghps` holds beyond the one polyline in the sample, and whether Vectorworks draws it in some display mode, is not known
@@ -399,7 +399,7 @@ Code: `web/src/app/space/fieldTable.ts`, `web/src/core/model.ts`, `web/src/app/s
 
 ### Marionette networks (plug-in `MarionetteNode`, `MarionetteObject2D`)
 
-Code: `web/src/core/marionette.ts`, `web/src/core/marionette.check.ts`
+Code: `web/packages/vwx/src/marionette.ts`, `web/packages/vwx/src/marionette.check.ts`
 
 - [ ] 🟡 **Node and wrapper** — 2023 on — Rodeo: reads — a plug-in object whose type-48 child has the format `MarionetteNode` (127 in the 2023 demo) or `MarionetteObject2D` (62, wrappers); 189 plug-in objects in that demo
 - [ ] 🟡 **Node parameters** — 2023 on — Rodeo: reads — `NodeType`, `NodeName`, `NodeWidth`, `NodeDef_DataPorts` and `NodeDef_OIPControls` (JSON with a `data` list), `ParametricWrapper`; port counts equal `NumPortsIn` and `NumPortsOut` in 189 of 189
@@ -411,7 +411,7 @@ Code: `web/src/core/marionette.ts`, `web/src/core/marionette.check.ts`
 
 ### Scripts kept in the drawing (palette 51, script 49)
 
-Code: `web/src/core/docScripts.ts`
+Code: `web/packages/vwx/src/docScripts.ts`
 
 - [ ] 🟡 **Script palette (51, in the class list)** — 2023 on — Rodeo: reads — name index +0x1a; owner +0x26 (class list); body 0x80 bytes with no text; children are its scripts; read only in this layout (older files' palettes do not parse here)
 - [ ] 🟡 **Script (49)** — 2023 on — Rodeo: reads — name index +0x1a; owner +0x26 (the palette's child list); aux-list pointer +0x10; u64 length +0x50 (text length + 1); flag byte +0x58 (0x5f in the one sample, meaning not known); 8-bit text from +0x59, LF line ends, read as UTF-8
@@ -429,7 +429,7 @@ Code: `web/src/core/docScripts.ts`
 
 ### Parasolid bodies (see x_t.md)
 
-Code: `web/src/core/parasolid.ts`, `web/src/app/parasolid.worker.ts`, `web/vendor/cadmpeg-xt/`
+Code: `web/packages/vwx/src/parasolid.ts`, `web/src/app/parasolid.worker.ts`, `web/vendor/cadmpeg-xt/`
 
 - [ ] 🟡 **Bodies waiting for Parasolid faces** — 2023 on — Rodeo: reads — the bodies whose edges don't make all their faces are kept, and the faces that come back are keyed by each body's record data; a generation changes when faces arrive
 - [ ] 🟡 **Free-form surfaces** — 2023 on — Rodeo: reads (edges only) — free-form surfaces show only their edges; their Parasolid faces are meshed by cadmpeg when the worker runs

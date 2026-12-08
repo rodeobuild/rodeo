@@ -9,7 +9,7 @@ import { registerPluginDrivers, type PluginDriver, type PluginWidget, type Plugi
 import { store } from "../../app/state.ts";
 import { registerClipTarget } from "../../app/surfaces.ts";
 import { errorMessage } from "../../app/toast.ts";
-import type { EditSession, ObjectInfo, Pt, RecordValue } from "../../core/index.ts";
+import type { EditSession, ObjectInfo, Pt, RecordValue } from "@rodeo.build/vwx";
 import { buildingKinds, buildingOf, drawBuilding, editBuilding, gestureValues, pathOf, placeBuilding } from "./engine.ts";
 import { choicesOf, valuesOf, type BuildingKind, type FieldDef, type Gesture } from "./kind.ts";
 import { cleanRing } from "./kit.ts";

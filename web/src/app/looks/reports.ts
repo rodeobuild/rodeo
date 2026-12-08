@@ -8,7 +8,7 @@ import { measureShape, type Measurement } from "../dimension.ts";
 import { shapeBBox } from "../shapes.ts";
 import { store } from "../state.ts";
 import { formatArea, formatLength, formatLengthValue, lengthSuffix } from "../units.ts";
-import type { ObjectInfo } from "../../core/index.ts";
+import type { ObjectInfo } from "@rodeo.build/vwx";
 
 /** Objects LIST writes out in full; the rest are counted on one last line. */
 const LIST_MAX = 20;

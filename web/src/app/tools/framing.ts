@@ -5,7 +5,7 @@
 // inset and overhang run past its clicks, with its label above its middle. The centre line beside
 // the width is drawn in the drawing's first dashed line type, and solid in a drawing without one.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { framingMember, MAX_MITER, type FramingMember } from "../framingShapes.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";

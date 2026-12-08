@@ -2,7 +2,7 @@
 //   npx tsx src/features/theatre/paperwork/schedules.check.ts
 
 import assert from "node:assert/strict";
-import type { NewSheetCell } from "../../../core/index.ts";
+import type { NewSheetCell } from "@rodeo.build/vwx";
 import { fixtureType, type Fixture } from "../fixture.ts";
 import {
   colorCutSheet,

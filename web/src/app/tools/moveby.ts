@@ -16,7 +16,7 @@
 // distance to 45-degree steps. Esc starts over; a move keeps the selection and the tool,
 // so the next pair of clicks moves it again.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, moveObjects, setSelection } from "../commands.ts";
 import { dataBar, FIELD_ANGLE, FIELD_DX, FIELD_DY, FIELD_LENGTH, typedPoint, type BarField, type BarStage, type BarValues } from "../databar.ts";
 import { constrainAngle, dist, distributeOffsets, duplicateOffsets, polar, polarOf, referenceMove } from "../geom.ts";

@@ -3,7 +3,7 @@
 // standing on the layer, so its top is the size of its base, as Model > Extrude makes it (the drawing
 // needs nothing else for it). One undo step.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
 import { dist } from "../geom.ts";
 import { type ToolId } from "../state.ts";

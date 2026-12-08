@@ -6,7 +6,7 @@
 // paper, times the Marker Scale Factor. Plain 2D objects grouped in the active class, as the other
 // markers (markerShapes.ts). Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { sectionLine, type Look, type SectionConfig } from "../markerShapes.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { modeForKey, type ToolModes } from "../tools.ts";

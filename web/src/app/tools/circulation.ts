@@ -5,7 +5,7 @@
 // the drag's right; an escalator, ramp or stair with the middle of its bottom on the point, rising
 // toward the drag. Their heights and 3D aren't drawn.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import {
   CUT_HEIGHT,
   elevator,

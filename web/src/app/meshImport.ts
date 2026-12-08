@@ -29,7 +29,7 @@
 import { lineStyles } from "./lineStyles.ts";
 import { placeMeshLights } from "./meshLights.ts";
 import { shapeAttrs } from "../import/shapeAttrs.ts";
-import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/index.ts";
+import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "@rodeo.build/vwx";
 import { ifcReader, parseAnyIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
 import { IFC_WHOLE_SET, ifcIdentityProperties, ifcWholeProperties } from "../import/ifcIdentity.ts";
 import { propertyRecords } from "./buildingWrite.ts";

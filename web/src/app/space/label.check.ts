@@ -5,8 +5,8 @@
 // record), and its text's rotation and alignment. A label follows the data: drawing the Space
 // again after a change draws the new text.
 
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx, type NewShape, type Pt } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx, type NewShape, type Pt } from "@rodeo.build/vwx";
 import { drawSpace } from "./draw.ts";
 import { LABEL_FORMAT, extraFields, labelLines, labelParts, setExtraFields } from "./label.ts";
 import { addSpace } from "./make.ts";

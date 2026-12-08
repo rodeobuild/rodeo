@@ -3,7 +3,7 @@
 // Object Info and is drawn again when one changes. A builder is pure: the same settings and context
 // always give the same items, with no reading of the clock, the drawing or the window.
 
-import type { RecordValue } from "../../core/index.ts";
+import type { RecordValue } from "@rodeo.build/vwx";
 import type { Item } from "./draw.ts";
 import { LOOKS, PALETTES, styleOf, type Look, type Style } from "./style.ts";
 

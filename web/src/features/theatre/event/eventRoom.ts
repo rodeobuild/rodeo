@@ -6,8 +6,8 @@
 // Vectorworks' is a slab object, and Rodeo lays slabs only on rectangles copied from one the
 // drawing has.
 
-import { TEXTURE_NONE } from "../../../core/index.ts";
-import type { EditSession, Pt } from "../../../core/index.ts";
+import { TEXTURE_NONE } from "@rodeo.build/vwx";
+import type { EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { offsetPolyline } from "../../../app/geom.ts";
 import { prism } from "../../../app/solids3d.ts";

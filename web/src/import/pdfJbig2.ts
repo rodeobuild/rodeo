@@ -7,7 +7,7 @@
 // the integer decoders of Annex A follow T.88 section by section. The Huffman-coded symbol dictionaries and
 // text regions follow Annex B (the standard tables B.1 to B.15 and custom tables from segment 53, B.2), the
 // pattern dictionaries and the arithmetic halftone regions follow 6.6 and 6.7 with the skip grid (6.6.5.1).
-// pdf.js's src/core/jbig2.js (Apache-2.0) was read for the order of the context bits and the MQ tables; this
+// pdf.js's packages/vwx/src/jbig2.js (Apache-2.0) was read for the order of the context bits and the MQ tables; this
 // file is written here.
 //
 // Not decoded yet: the typical prediction in a refinement region (TPGRON, 6.3.5.6; its pixels differ from

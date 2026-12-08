@@ -3,7 +3,7 @@
 // step, and selects the original with the copies. Create Symbol turns the selection into a symbol
 // definition and selects the new instance. Both use the in-page dialog shell from menubar.ts.
 
-import type { Affine, BBox, Pt } from "../core/index.ts";
+import type { Affine, BBox, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { degToRad, unionBBox } from "./geom.ts";

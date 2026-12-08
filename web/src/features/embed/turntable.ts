@@ -3,7 +3,7 @@
 // from. DOM-free, so the check runs in node. preview.ts draws the frames.
 
 import type { CameraState } from "../../app/view3d.ts";
-import type { Vec3 } from "../../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 
 /** From the target to the eye. */
 export function towardOf(position: Vec3, target: Vec3): Vec3 {

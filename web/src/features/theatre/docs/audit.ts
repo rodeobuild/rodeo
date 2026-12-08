@@ -5,7 +5,7 @@
 // for lengths. It leaves out what a drawing can't tell it: walk paths, cable runs, the ratings of hoists, and
 // the real body of an instrument (a square of BODY_HALF_MM either side of its hanging point stands in).
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Fixture } from "../fixture.ts";
 import type { Lineset, PositionInfo, ShopPiece, VenueInfo } from "../showTypes.ts";
 import { toStage, type StageFrame } from "../stage.ts";

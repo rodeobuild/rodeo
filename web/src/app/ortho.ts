@@ -3,7 +3,7 @@
 // localStorage under openvwx.ortho. Holding Shift turns Ortho off for that moment; tools.ts does
 // that check where the pointer is read.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { snapAngle } from "./geom.ts";
 import { toast } from "./toast.ts";
 

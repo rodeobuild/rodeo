@@ -3,7 +3,7 @@
 // hidden or locked layer. Coordinates the agents give are canvas pixels: x right, y down, from the
 // canvas's top-left.
 
-import type { ObjectInfo, Pt } from "../../../core/index.ts";
+import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { hiddenObjects } from "../../../app/hiddenObjects.ts";
 import { isLockedObject } from "../../../app/lockedObjects.ts";
 import { store } from "../../../app/state.ts";

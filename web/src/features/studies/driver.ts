@@ -10,7 +10,7 @@ import { placeAtNextClick } from "../../app/placeAt.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import type { Part } from "../../app/tools/detailing.ts";
-import type { NewShape, Pt, RecordValue } from "../../core/index.ts";
+import type { NewShape, Pt, RecordValue } from "@rodeo.build/vwx";
 import { bounds } from "./draw.ts";
 import { drawStudy, editStudy, placeStudy, renderStudy, studiesIn, studyKinds, studyOf } from "./engine.ts";
 import { allFields, isoDate, valuesOf, type FieldDef, type StudyKind } from "./kind.ts";

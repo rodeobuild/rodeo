@@ -8,7 +8,7 @@
 // Drop Point names it. cableNetwork gives Calculate Cable Lengths the network and what joins it;
 // cableRouteShapes.ts has the sums.
 
-import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../../../core/index.ts";
+import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../../../app/commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";

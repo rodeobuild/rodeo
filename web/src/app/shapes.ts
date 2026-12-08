@@ -1,7 +1,7 @@
 // Per-shape derived data: Path2D in world coordinates, bounds, grip handles
 // and snap points. Built once per shape object and cached by scene.ts.
 
-import { arcBounds, type BBox, type NewShape, type Pt, type Shape, type VertexKind } from "../core/index.ts";
+import { arcBounds, type BBox, type NewShape, type Pt, type Shape, type VertexKind } from "@rodeo.build/vwx";
 import { bboxOfPoints, degToRad, dist, ellipsePoints } from "./geom.ts";
 
 export interface Geom {

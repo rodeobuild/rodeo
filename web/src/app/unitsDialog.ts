@@ -2,7 +2,7 @@
 // typed in, with the area and volume units that go with it. Lengths are kept in millimetres
 // whatever the unit, so changing it moves nothing; it is one undoable step.
 
-import { companionUnits, LENGTH_UNITS } from "../core/index.ts";
+import { companionUnits, LENGTH_UNITS } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

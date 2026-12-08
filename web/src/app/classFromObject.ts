@@ -9,7 +9,7 @@
 // the object into it with them set by class. One undo step each. Rodeo's classes have no Use at
 // Creation setting to turn on.
 
-import type { Attributes, ByClassGroup, ObjectInfo } from "../core/index.ts";
+import type { Attributes, ByClassGroup, ObjectInfo } from "@rodeo.build/vwx";
 import { h } from "./dom.ts";
 import { attempt, setActiveClass } from "./commands.ts";
 import { showDialog } from "./menubar.ts";

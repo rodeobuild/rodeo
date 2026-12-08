@@ -9,7 +9,7 @@
 // under coarse gravel. Corrugated Deck: its profile, pans down from the top flats (w/fill: the
 // topping filled down into the pans to a face the thickness above the flats; detail: stippled).
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { pathLength, pointAlong } from "./cableShapes.ts";
 import { offsetPolyline } from "./geom.ts";
 

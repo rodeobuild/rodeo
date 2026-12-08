@@ -5,8 +5,8 @@
 // core/vwxDimension.ts: linear, three-point angular, radius and diameter; and an ordinate's OrdinateFacts, which the
 // ordinate tool's points give); dxf.ts writes the block and the entity.
 
-import type { Pt } from "../core/types.ts";
-import type { AnyDimensionFacts, AngularDimensionFacts, DimensionFacts, RadialDimensionFacts } from "../core/vwxDimension.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
+import type { AnyDimensionFacts, AngularDimensionFacts, DimensionFacts, RadialDimensionFacts } from "@rodeo.build/vwx/vwxDimension";
 import { preciseNum } from "./dxfBlocks.ts";
 
 export type { AnyDimensionFacts, AngularDimensionFacts, DimensionFacts, RadialDimensionFacts };

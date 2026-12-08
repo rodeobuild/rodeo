@@ -5,7 +5,7 @@
 // it. Compare shows the other nights of the month, or the four full moons of the year, so the swing
 // of the moon's path from high to low shows.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { moonPassage, moonPhase, moonSky, phaseEvents, seasons, sunPassage, sunSky, utc, type MoonPhase, type SkyPlace } from "../astro.ts";
 import { circle, compass, fill, line, pen, polyline, pt, rect, strokes, text, textWidth, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";

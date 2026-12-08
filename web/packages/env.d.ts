@@ -1,4 +1,5 @@
-// The web APIs the format packages may use besides ECMAScript: every browser, worker, Node, Deno and Bun has them.
+// The web APIs the format packages may use besides ECMAScript: every browser, worker, Node (22 and later), Deno and
+// Bun has them.
 // Declared here, rather than taking the DOM's or Node's types, so a package that reaches for anything else (a
 // canvas, a file system, a fetch) fails to typecheck in packages/tsconfig.json.
 
@@ -16,3 +17,28 @@ declare class TextEncoder {
 /** Base64 to a binary string (one character a byte), and back. */
 declare function atob(data: string): string;
 declare function btoa(data: string): string;
+
+/** A file's bytes held by the runtime (a File is one), read a slice at a time. */
+type BlobPart = ArrayBuffer | ArrayBufferView | Blob | string;
+declare class Blob {
+  constructor(parts?: readonly BlobPart[], options?: { type?: string });
+  readonly size: number;
+  readonly type: string;
+  slice(start?: number, end?: number, contentType?: string): Blob;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+/** Stops a long read when the program asks: only whether it was asked, and throwing when it was. */
+declare class AbortSignal {
+  readonly aborted: boolean;
+  readonly reason: unknown;
+  throwIfAborted(): void;
+}
+
+/** Random numbers good enough for ids. */
+declare const crypto: { getRandomValues<T extends ArrayBufferView>(array: T): T };
+
+/** Only what a package needs to tell a WebAssembly module's trap from its own errors. */
+declare namespace WebAssembly {
+  class RuntimeError extends Error {}
+}

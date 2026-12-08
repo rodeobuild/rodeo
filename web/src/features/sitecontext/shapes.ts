@@ -2,7 +2,7 @@
 // areas of buildings and parks, simplifying contours, and joining OpenStreetMap ways into rings.
 // Points are {x, y} pairs; for ring stitching x is longitude and y latitude.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 const EPS = 1e-9;
 

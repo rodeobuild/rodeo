@@ -6,7 +6,7 @@
 import { registerOverlay } from "../../../app/ext.ts";
 import { store } from "../../../app/state.ts";
 import type { Painter } from "../../../app/tools.ts";
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { currentScene, livePose, sceneData } from "./scenesData.ts";
 import { clashesAt, footprint, poseIn, posesAt, type Pose, type Scene, type SceneData } from "./transitions.ts";
 

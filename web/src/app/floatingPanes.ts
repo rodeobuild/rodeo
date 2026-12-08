@@ -13,7 +13,7 @@
 // belong to the drawing that was open when they were made, close with it, and aren't saved.
 
 import "./floatingPanes.css";
-import type { CameraInfo, Vec3 } from "../core/index.ts";
+import type { CameraInfo, Vec3 } from "@rodeo.build/vwx";
 import { h } from "./dom.ts";
 import { openContextMenu, type Row } from "./menu.ts";
 import { Renderer } from "./renderer.ts";

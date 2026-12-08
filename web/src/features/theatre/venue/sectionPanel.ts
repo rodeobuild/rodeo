@@ -8,7 +8,7 @@ import { placeAtNextClick } from "../../../app/placeAt.ts";
 import { addPieces } from "../../../app/tools/detailing.ts";
 import { markerParts } from "../../../app/tools/markers.ts";
 import { toast } from "../../../app/toast.ts";
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { fixtures } from "../instrument.ts";
 import { readShow } from "../show.ts";
 import { AUDIENCE_KEY, LINESETS_KEY, VENUE_KEY, type Audience, type Lineset, type VenueInfo } from "../showTypes.ts";

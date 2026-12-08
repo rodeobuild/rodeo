@@ -7,7 +7,7 @@
 // (MIT licence) was the cross-check where the specification is unclear.
 
 import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { clipOf } from "./xclip.ts";
 import { OLD_RELEASES, parseDwgOld, readOldDwg } from "./dwgOld.ts";
 import { headerItemsFor } from "./dwgHeader.ts";

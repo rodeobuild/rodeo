@@ -4,7 +4,7 @@
 // origin with its gap at the bottom: Front shows it so, Side-Section and Side-Solid edge on, a
 // section also marking where the cut through its centre leaves the ring. Sizes are mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";
 
 export type RingView = "front" | "section" | "solid";

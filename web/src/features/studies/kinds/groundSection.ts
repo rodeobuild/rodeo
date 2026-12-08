@@ -3,7 +3,7 @@
 // into them. One scale both ways, so nothing is exaggerated. The building is context: a plain
 // outline, with its footings, basement or piles drawn in concrete where they stand.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { circle, fill, line, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import type { BuildContext, StudyKind, Values } from "../kind.ts";

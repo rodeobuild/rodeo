@@ -7,8 +7,8 @@
 // are printed.
 
 import { existsSync, readFileSync } from "node:fs";
-import { openVwx } from "../../core/index.ts";
-import type { Pt } from "../../core/types.ts";
+import { openVwx } from "@rodeo.build/vwx";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { findAxes, readDrawn, unprojectIso, type IsoModel, type IsoSegment } from "./iso.ts";
 
 let failures = 0;

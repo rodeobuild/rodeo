@@ -5,7 +5,7 @@
 // and turn with it unless the legend is Non-Rotating. A right-reading label stays level; one that isn't
 // turns with the device, kept from reading upside down. A container is drawn round its text.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { MarkerText } from "./markerShapes.ts";
 
 export type LabelSpot = "front" | "back" | "left" | "right" | "frontLeft" | "frontRight" | "backLeft" | "backRight" | "body";

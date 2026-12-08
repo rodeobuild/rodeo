@@ -5,7 +5,7 @@
 // the records Vectorworks keeps besides (FORMAT.md, "Space objects") are not made, and nothing Rodeo
 // writes has been opened in Vectorworks. Free of the page.
 
-import type { Attributes, EditSession, Pt, RecordValue } from "../../core/index.ts";
+import type { Attributes, EditSession, Pt, RecordValue } from "@rodeo.build/vwx";
 import { drawSpace } from "./draw.ts";
 import { spaceFields } from "./fieldTable.ts";
 import { centroidOf, cleanRing, F, savedYear, setSpaceValues, signedArea, SPACE, spaceOf } from "./model.ts";

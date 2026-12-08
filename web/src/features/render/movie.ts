@@ -28,7 +28,7 @@ import { toolPrefs, type PrefField, type PrefValues } from "../../app/toolPrefs.
 import type { CameraState, PaneLook, RenderMode, View3D } from "../../app/view3d.ts";
 import { RENDER_MODES } from "../../app/viewbar.ts";
 import { activePlane } from "../../app/workingPlanes.ts";
-import type { Pt, Vec3 } from "../../core/index.ts";
+import type { Pt, Vec3 } from "@rodeo.build/vwx";
 import { MAX_ANGLE, MIN_ANGLE, orbitPath, routeTooClose, spinPath, viewsPath, walkPath, type CameraPath, type V3 } from "./animationPath.ts";
 import { addAnimationPath, keepMovieSettings, movieSource, type MovieSettings } from "./animationPathObject.ts";
 import { showProgress } from "./progress.ts";

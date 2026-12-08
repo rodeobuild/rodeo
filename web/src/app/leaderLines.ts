@@ -6,7 +6,7 @@
 // segments) and the Callout tool's groups (a leader of two or three points, and its note); the
 // note, and a box round it, go with the label point, the marker at the target stays.
 
-import type { EditSession, NewShape, ObjectInfo, Pt } from "../core/index.ts";
+import type { EditSession, NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { alignLeaders, needsReference, type Leader, type LeaderAlign, type LeaderSpacing } from "./leaderAlign.ts";
 import { isDerivedId } from "./scene.ts";

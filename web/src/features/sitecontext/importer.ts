@@ -4,7 +4,7 @@
 // round the chosen box, so two imports side by side meet along a line. The pure parts (the grid,
 // the terrain's points and contours, the buildings' bases) are exported for check.ts.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { pixelOf, terrainGridSize, terrainZoom, tilesCovering, type GeoBox, type GeoPoint } from "./geo.ts";
 import { clipFeatures, type Rect } from "./clip.ts";
 import { featuresFromOverpass, OSM_KINDS, overpassQuery, type OsmKind } from "./osm.ts";

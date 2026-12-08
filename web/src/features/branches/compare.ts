@@ -18,7 +18,7 @@ import { errorMessage, toast } from "../../app/toast.ts";
 import type { Painter, ToolOverlay } from "../../app/tools.ts";
 import type { View3D } from "../../app/view3d.ts";
 import { View } from "../../app/view.ts";
-import { type BBox, openVwx, type VwxDocument } from "../../core/index.ts";
+import { type BBox, openVwx, type VwxDocument } from "@rodeo.build/vwx";
 import { files } from "../../platform/api.ts";
 import { cloudCall, headVersion, openCloudDrawing } from "../cloud/cloud.ts";
 import { field } from "../cloud/ui.ts";

@@ -3,7 +3,7 @@
 // its place and its settings on the group, so a click with the tool opens it again. Pure, so
 // verticalTypeMath.check.ts covers it.
 
-import type { RecordFieldSpec, RecordValue } from "../../core/index.ts";
+import type { RecordFieldSpec, RecordValue } from "@rodeo.build/vwx";
 import { lineStep, type VAlign } from "../raster/typeMaskLayout.ts";
 
 /** The longest name a vertical type's group takes, in characters (Photoshop names a type layer by its text). */

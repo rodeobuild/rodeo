@@ -5,7 +5,7 @@
 // same hatch. The new hatch copies the old one's ground, colours, weights and sizing (on the page
 // or in the world) and its previews are drawn anew. One undo step; Resources lists it.
 
-import type { FillMapping, HatchFill, Pt } from "../core/index.ts";
+import type { FillMapping, HatchFill, Pt } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { hatchPreviews } from "./hatchEditor.ts";

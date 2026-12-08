@@ -7,7 +7,7 @@
 // Object Info layout: setting it up, greying and hiding its widgets for an object, and a button
 // clicked. Plug-in runs go one at a time.
 
-import { fieldKind, type PluginFieldSpec, type Pt, type RecordValue } from "../../core/index.ts";
+import { fieldKind, type PluginFieldSpec, type Pt, type RecordValue } from "@rodeo.build/vwx";
 import { setEditGroup, setSelection } from "../../app/commands.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";

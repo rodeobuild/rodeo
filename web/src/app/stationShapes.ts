@@ -3,7 +3,7 @@
 // point of curvature and of tangency, where its tangents meet, its included angle, tangent distance,
 // radius, length and chord, as Vectorworks' help draws them. All lengths in mm.
 
-import { filletArcs, type FilletArc, type Pt, type Shape } from "../core/index.ts";
+import { filletArcs, type FilletArc, type Pt, type Shape } from "@rodeo.build/vwx";
 
 /** A full station: 100 feet, or as Vectorworks gives it for metric drawings, 30.48 m. */
 export const STATION_MM = 30480;

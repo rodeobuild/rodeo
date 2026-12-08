@@ -4,7 +4,7 @@
 // from its buffers, so no three.js is loaded here: the types are for the compiler only.
 
 import type { ModelFace } from "../../../app/view3d.ts";
-import type { Vec3 } from "../../../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 
 /** How far outside a triangle a point may lie, as a share of the triangle's own size (barycentric). */
 const INSIDE = 1e-3;

@@ -3,7 +3,7 @@
 // object saves with the file, shows in Object Info, goes into schedules and is drawn again when one
 // changes. A builder is pure: the same settings and context always give the same result.
 
-import type { Pt, RecordValue } from "../../core/index.ts";
+import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import type { Built } from "./kit.ts";
 import { MATERIALS } from "./materials.ts";
 

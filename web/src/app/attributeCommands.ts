@@ -7,7 +7,7 @@
 // or, with nothing selected, puts the palette back to it. The set is kept while the drawing is
 // open (Vectorworks saves it in the file; where isn't known).
 
-import type { Attributes, ByClassGroup, ObjectInfo } from "../core/index.ts";
+import type { Attributes, ByClassGroup, ObjectInfo } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import type { Row } from "./menu.ts";
 import { store, type DrawEffects } from "./state.ts";

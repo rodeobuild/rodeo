@@ -10,7 +10,7 @@
 
 import { closestFirst } from "./spellRank.ts";
 import NSpell from "nspell";
-import type { ObjectInfo, VwxDocument } from "../core/index.ts";
+import type { ObjectInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

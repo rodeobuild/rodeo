@@ -10,7 +10,7 @@
 // came with it; an object plug-in's script draws into its object (one in the drawing, or one placed
 // as the run is applied), replacing what it held, in the same undo step.
 
-import { fieldKind, type Attributes, type Affine, type Arrange, type ByClassGroup, type EditSession, type FieldKind, type NewShape, type PluginFieldSpec, type Pt, type RecordValue, type TextStyle, type Visibility } from "../../core/index.ts";
+import { fieldKind, type Attributes, type Affine, type Arrange, type ByClassGroup, type EditSession, type FieldKind, type NewShape, type PluginFieldSpec, type Pt, type RecordValue, type TextStyle, type Visibility } from "@rodeo.build/vwx";
 import { setActiveClass, setActiveLayer, setSelection } from "../../app/commands.ts";
 import { h } from "../../app/dom.ts";
 import { appContext, registerOverlay } from "../../app/ext.ts";

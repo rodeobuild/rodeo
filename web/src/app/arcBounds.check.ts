@@ -6,10 +6,10 @@
 // sweep passes. A full circle's box is the record's. A blank drawing with a long shallow arc along
 // a building fits to what it draws, not to the arc's whole circle. Nothing is drawn.
 
-import { arcBounds } from "../core/geometry.ts";
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { BBox, NewShape, Shape } from "../core/types.ts";
+import { arcBounds } from "@rodeo.build/vwx/geometry";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { BBox, NewShape, Shape } from "@rodeo.build/vwx/types";
 import { shapeBounds } from "../export/svg.ts";
 import { ellipsePoints } from "./geom.ts";
 

@@ -4,7 +4,7 @@
 // layer's scale, and preview.ts paints the same list on a canvas, so what the gallery shows is what
 // the drawing gets.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 /** A stroke: a CSS hex colour, a width in mm on paper, dashes (mm on, mm off, ...) and an opacity 0 to 1. */
 export interface Pen {

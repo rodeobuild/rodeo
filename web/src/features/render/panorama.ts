@@ -13,7 +13,7 @@ import { reportFailure } from "../../app/reports.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { toolPrefs } from "../../app/toolPrefs.ts";
-import type { Vec3 } from "../../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 import type { Shot } from "./camera.ts";
 import { showProgress } from "./progress.ts";
 import { prepareLibrary } from "./library.ts";

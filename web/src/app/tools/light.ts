@@ -6,7 +6,7 @@
 // cone from one the drawing has (a drawing with none starts from a warm white, 85° spot). It is selected, and the tool
 // stays active for more.
 
-import type { ObjectInfo, Pt, Vec3 } from "../../core/index.ts";
+import type { ObjectInfo, Pt, Vec3 } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { ACCENT, LIGHT_RING_PX } from "../renderer.ts";
 import { store } from "../state.ts";

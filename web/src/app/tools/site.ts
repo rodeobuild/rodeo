@@ -12,7 +12,7 @@
 // column ID as Vectorworks Architect's pilaster draws them.
 // Stair: a straight stair dragged from its foot to its head, its treads, walk line and break line.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { placed } from "../detailShapes.ts";
 import { degToRad } from "../geom.ts";
 import { columnPlan, hardscape, MAX_STALLS, parkingRow, pilasterPlan, propertyLabels, straightStair, type Pilaster, type PilasterStruct, type PilasterUse, type PlacedText } from "../siteShapes.ts";

@@ -5,7 +5,7 @@
 // drawing (every design layer, hidden ones too) so its middle is on the origin, after saying how far
 // its farthest object is and will be; the sheets' plan viewports follow it.
 
-import type { BBox } from "../core/index.ts";
+import type { BBox } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { confirmDialog } from "./menubar.ts";
 import { appContext } from "./ext.ts";

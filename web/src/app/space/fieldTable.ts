@@ -5,7 +5,7 @@
 // (0: the same). New fields go in ahead of the last two (__NEW, space_cw_uniq_id): 369 fields in 2023,
 // 376 in 2024, 377 in 2025 and 2026. Generated from the format records; not edited by hand.
 
-import type { PluginFieldSpec, RecordValue } from "../../core/index.ts";
+import type { PluginFieldSpec, RecordValue } from "@rodeo.build/vwx";
 
 type Row = readonly [name: string, type: number, value: RecordValue, since?: number, was?: number];
 

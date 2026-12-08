@@ -3,7 +3,7 @@
 // arrow meets the reference line, what the symbol says set in Preferences as Vectorworks' Object
 // Info lists it. Plain objects, grouped, where Vectorworks makes plug-in objects.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { ToolEnv } from "../tools.ts";
 import { toolPrefs, type PrefField } from "../toolPrefs.ts";
 import {

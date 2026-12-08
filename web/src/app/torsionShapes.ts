@@ -7,7 +7,7 @@
 // length from the centre, then bent a quarter, half or three-quarter turn and on its bend length,
 // or curled into a full loop. Kept apart from the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { MAX_COILS, springDrawing, type SpringDisplay, type SpringDrawing } from "./springShapes.ts";
 
 /** A leg's band: its outline without the end it leaves the coils at (so it runs into them), and its area to fill. */

@@ -5,7 +5,7 @@
 // by the same box projection the 3D view uses, so a texture lands where it does on screen.
 
 import * as THREE from "three";
-import type { Mesh3D, ResourceInfo } from "../../core/index.ts";
+import type { Mesh3D, ResourceInfo } from "@rodeo.build/vwx";
 
 type Vec3 = [number, number, number];
 

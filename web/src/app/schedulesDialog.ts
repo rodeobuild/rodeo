@@ -2,7 +2,7 @@
 // windows, rooms or room finishes: schedules.ts), Worksheet on Drawing… (shows a worksheet on a
 // layer) and Recalculate Worksheets. The worksheet made is opened in the worksheet editor.
 
-import type { BBox, LayerInfo, VwxDocument } from "../core/index.ts";
+import type { BBox, LayerInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { unionBBox } from "./geom.ts";

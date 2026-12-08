@@ -13,8 +13,8 @@ import { pickObject } from "../../../app/hittest.ts";
 import { store } from "../../../app/state.ts";
 import { BaseTool, type PointerInfo, type ToolEnv } from "../../../app/tools.ts";
 import type { FaceHit } from "../../../app/view3d.ts";
-import type { EditSession, Pt } from "../../../core/index.ts";
-import { OVERALL, TEXTURE_NONE } from "../../../core/index.ts";
+import type { EditSession, Pt } from "@rodeo.build/vwx";
+import { OVERALL, TEXTURE_NONE } from "@rodeo.build/vwx";
 import { buildingOf, buildingsIn, drawBuilding } from "../engine.ts";
 import {
   fieldDecision,

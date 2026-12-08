@@ -2,7 +2,7 @@
 // (its place among its own group's marks, so deleting one renumbers the rest) and the list edits.
 // Checked by countMath.check.ts. The marks are drawing points with the group they belong to.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 /** A count group: its name, its colour and whether its marks are shown. */
 export interface CountGroup {

@@ -5,7 +5,7 @@
 // two boxes in one piece, an outline that touches itself and a terrain-like sheet are not prisms.
 
 import { prismOf } from "./prism.ts";
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

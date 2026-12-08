@@ -5,7 +5,7 @@
 // component is its glyph seen from above: a coloured drum on a square base for a power source,
 // input, output or consumer, and a narrow box with a cap for an overcurrent protector.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
 
 /** most output sockets a distributor draws */

@@ -5,7 +5,7 @@
 // makes a Rodeo drawing of it: a story and design layer per storey, a class per category, a record
 // format per property set, and the elements as Rodeo's own objects where Rodeo has them.
 
-import type { Attributes, FillMapping, GradientStop, ImageTextureSpec, NewShape, Pt } from "../core/types.ts";
+import type { Attributes, FillMapping, GradientStop, ImageTextureSpec, NewShape, Pt } from "@rodeo.build/vwx/types";
 // Property and PropertySets live in @rodeo.build/format (format readers give them too).
 import type { Property, PropertySets } from "@rodeo.build/format";
 export type { Property, PropertySets };

@@ -4,7 +4,7 @@
 // would go. The tool is taken up by the command alone and hands back to the tool before it; Esc
 // gives up.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { alignLeaders } from "../leaderAlign.ts";
 import { endLeaderJob, finishAlignLeaders, leaderJob } from "../leaderLines.ts";
 import { ACCENT } from "../renderer.ts";

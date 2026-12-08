@@ -2,7 +2,7 @@
 // or above the top of what the layer holds when that is taller, so a first light lights something
 // rather than sitting inside a tall solid.
 
-import type { Mesh3D } from "../core/index.ts";
+import type { Mesh3D } from "@rodeo.build/vwx";
 
 /** a ceiling's height, mm */
 export const CEILING = 2400;

@@ -7,8 +7,8 @@
 // None with the fill, pen and texture set here. Stood on a stage built in 3D (an extrude, a mesh or a
 // symbol with solids under the first click), it rises to the stage's top.
 
-import { TEXTURE_BY_CLASS, TEXTURE_NONE, planLinesBox } from "../../../core/index.ts";
-import type { Attributes, EditSession, NewShape, Pt } from "../../../core/index.ts";
+import { TEXTURE_BY_CLASS, TEXTURE_NONE, planLinesBox } from "@rodeo.build/vwx";
+import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { placed } from "../../../app/detailShapes.ts";
 import { h } from "../../../app/dom.ts";

@@ -2,7 +2,7 @@
 // panel steps through the notes in, and the notes as they are kept in the "Photoshop Notes" record
 // (noteData.ts). Pure: no DOM and no drawing, so noteMath.check.ts can run it on its own.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 /** The note icon's side on screen, in CSS pixels, whatever the zoom. */
 export const NOTE_ICON_PX = 16;

@@ -7,7 +7,7 @@
 // listening plane; a speaker array its bumper with the speakers hanging under it, and the
 // coverage of all of them together. Kept apart from the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
 
 export type ReceptacleType = "regular" | "split" | "special" | "range" | "junction";

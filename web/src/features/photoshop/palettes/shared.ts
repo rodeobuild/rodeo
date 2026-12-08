@@ -7,7 +7,7 @@ import { bitmapMenuRows } from "../../../app/raster/menu.ts";
 import { readRaster, targetImage } from "../../../app/raster/pixels.ts";
 import type { Raster } from "../../../app/raster/types.ts";
 import type { Row } from "../../../app/menu.ts";
-import type { ObjectInfo } from "../../../core/index.ts";
+import type { ObjectInfo } from "@rodeo.build/vwx";
 import { store, type Topic } from "../../../app/state.ts";
 
 /** The last picture read, so a palette that asks again for the same one does not decode it twice. */

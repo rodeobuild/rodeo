@@ -38,7 +38,7 @@ import { treeFaces, unfoldTree, type MeshFile, type MeshTreeNode } from "./mesh.
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
 import { export3dm, METRES_BEYOND_MM, reach, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoVersion } from "../export/rhino.ts";
 import type { FlatObject, Model3D } from "../export/scene3d.ts";
-import type { BBox, NewShape, Pt, Shape, ShapeKind } from "../core/types.ts";
+import type { BBox, NewShape, Pt, Shape, ShapeKind } from "@rodeo.build/vwx/types";
 import { angularShapes, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoints } from "./rhinoAnnotation.ts";
 
 let failures = 0;

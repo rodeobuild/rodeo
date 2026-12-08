@@ -1,4 +1,4 @@
-// Writes web/src/core/blankTemplate.ts, the file every new drawing starts from (blank.ts): the blank
+// Writes web/packages/vwx/src/blankTemplate.ts, the file every new drawing starts from (blank.ts): the blank
 // millimetre drawing of Vectorworks Rosetta (github.com/lkraider/vwx-rosetta, Apache License 2.0),
 // which Vectorworks 2027 saved itself, stepped down to the Vectorworks 2026 layout by exportForYear,
 // as Vectorworks' own Export Vectorworks 2026 writes it. Run from web/ with a Rosetta checkout:
@@ -9,12 +9,12 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { exportForYear, fileYear } from "../src/core/yearExport.ts";
+import { exportForYear, fileYear } from "@rodeo.build/vwx/yearExport";
 
 const SOURCE = "sources/control.blank.mm.vwx";
 /** the published file's sha256 (Rosetta's PROVENANCE.md) */
 const SHA256 = "7e7b8e88121ccd2b3a8d492eb4e1250e9992950a93aaa80e29b89171d791dd67";
-const OUT = join(dirname(fileURLToPath(import.meta.url)), "../src/core/blankTemplate.ts");
+const OUT = join(dirname(fileURLToPath(import.meta.url)), "../packages/vwx/src/blankTemplate.ts");
 
 const dir = process.argv[2];
 if (!dir) {

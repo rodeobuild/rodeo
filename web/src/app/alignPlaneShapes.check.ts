@@ -1,5 +1,5 @@
 // npx tsx src/app/alignPlaneShapes.check.ts
-import type { Vec3 } from "../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 import { aligned, alignFrames, axisAngle, faceOnPlane, frameOfPoints, upOf, type Frame } from "./alignPlaneShapes.ts";
 
 let failed = 0;

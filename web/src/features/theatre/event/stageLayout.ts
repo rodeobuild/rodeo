@@ -6,7 +6,7 @@
 // round a shape, their inner faces on its edge. Kept apart so it runs without the page.
 
 import polygonClipping, { type Pair, type Polygon } from "polygon-clipping";
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { placed } from "../../../app/detailShapes.ts";
 import { offsetPolyline } from "../../../app/geom.ts";
 import { prism, type Solid } from "../../../app/solids3d.ts";

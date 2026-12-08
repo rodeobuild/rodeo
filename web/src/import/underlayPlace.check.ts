@@ -10,7 +10,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { parseDwg } from "./dwg.ts";
 import { parseDxf } from "./dxf.ts";
 import { openPdf } from "./pdf.ts";

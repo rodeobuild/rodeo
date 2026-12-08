@@ -6,7 +6,7 @@
 // label shows the last segment and the running total, and a double-click or
 // Enter ends it.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { ANGLE_STEP_DEG, clamp, dist, polarOf, snapAngle } from "../geom.ts";
 import { ACCENT } from "../renderer.ts";
 import { store } from "../state.ts";

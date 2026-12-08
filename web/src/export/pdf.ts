@@ -14,15 +14,15 @@
 // layers and classes the view shows, cropped to the area it shows.
 
 import { baseOf } from "../app/saveFormats.ts";
-import { drawsPen, fillPatternBits, mixByBits } from "../core/attrs.ts";
-import { isNarrowFont } from "../core/fonts.ts";
-import { textBaselines } from "../core/geometry.ts";
-import { type MarkerPath, markerPaths } from "../core/markers.ts";
-import { applyAffine, composeAffine } from "../core/encode.ts";
-import { mapShape, withContainers } from "../core/model.ts";
-import { placedPlanLines } from "../core/planLines.ts";
-import { shadowOffset } from "../core/shadow.ts";
-import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
+import { drawsPen, fillPatternBits, mixByBits } from "@rodeo.build/vwx/attrs";
+import { isNarrowFont } from "@rodeo.build/vwx/fonts";
+import { textBaselines } from "@rodeo.build/vwx/geometry";
+import { type MarkerPath, markerPaths } from "@rodeo.build/vwx/markers";
+import { applyAffine, composeAffine } from "@rodeo.build/vwx/encode";
+import { mapShape, withContainers } from "@rodeo.build/vwx/model";
+import { placedPlanLines } from "@rodeo.build/vwx/planLines";
+import { shadowOffset } from "@rodeo.build/vwx/shadow";
+import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import type {
   Affine,
   Attributes,
@@ -41,7 +41,7 @@ import type {
   StyleOverride,
   Visibility,
   VwxDocument,
-} from "../core/types.ts";
+} from "@rodeo.build/vwx/types";
 import { childrenByParent, holesOf, isHoleOf } from "../app/holes.ts";
 import { type PdfImage, pdfImage, pictureKindOf } from "./pdfImage.ts";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "./svg.ts";

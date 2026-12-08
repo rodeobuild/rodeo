@@ -7,7 +7,7 @@
 // so it is found where a zlib header begins and inflates to exactly the bits' size (the public files put it 61 bytes in).
 // The bitmap is returned as a PNG (24 and 32 bits per pixel; an 8 bit palette bitmap is not decoded).
 import { deflate, inflate } from "../export/flate.ts";
-import { crc32 } from "../core/bytes.ts";
+import { crc32 } from "@rodeo.build/vwx/bytes";
 
 /** A file's notes: the text, whether it is HTML, whether the notes window is shown, and whether it is locked. */
 export interface RhinoNotes {

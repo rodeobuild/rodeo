@@ -5,7 +5,7 @@
 // (across their flats); Top looks down on it, two corners left and right, and Bottom up at it,
 // mirrored. Chamfered ends are drawn as arcs where they cut the faces. Sizes are mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { hexTop, prismFaces, type Chamfered } from "./nutShapes.ts";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";
 

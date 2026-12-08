@@ -6,7 +6,7 @@
 // the points-to-units rule itself: it is this one, and it is not confirmed against AutoCAD. Pure geometry,
 // so it runs in Node (underlayPlace.check.ts).
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import type { PdfPage } from "./pdf.ts";
 import type { DxfUnderlayFrame } from "./dxf.ts";
 import { pageShapes, type PageShapes } from "./pdfPage.ts";

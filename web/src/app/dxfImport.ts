@@ -11,8 +11,8 @@
 // (xrefs) are drawn from the files given for them: when one is not found, the user is asked for the
 // files first (withXrefs).
 
-import type { Attributes, NewShape } from "../core/index.ts";
-import type { Pt } from "../core/types.ts";
+import type { Attributes, NewShape } from "@rodeo.build/vwx";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { parseDgn } from "../import/dgn.ts";
 import { isDgnV8, readDgnV8 } from "../import/dgnV8.ts";
 import { gunzip } from "../import/gzip.ts";

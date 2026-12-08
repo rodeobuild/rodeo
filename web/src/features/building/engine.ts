@@ -5,7 +5,7 @@
 // here touches the window, so checks run it under Node on a blank drawing.
 
 import { formatArea, formatLength, formatVolume } from "../../app/units.ts";
-import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue } from "../../core/index.ts";
+import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { choicesOf, valuesOf, type BuildContext, type BuildingKind, type FieldDef, type Gesture, type Values } from "./kind.ts";
 import { facesProblem, type Built, type PlanItem, type SolidPart } from "./kit.ts";
 import { materialOf } from "./materials.ts";

@@ -15,7 +15,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
-import { crc32 } from "../core/bytes.ts";
+import { crc32 } from "@rodeo.build/vwx/bytes";
 import { opacityPercent, openPdf, type PdfColor, type PdfPage, type PdfPicture } from "./pdf.ts";
 import { parseFontProgram } from "./pdfFont.ts";
 import { bytesOf, embeddedCMap, japan1Unicode, parseCMap, rawOf, setCMapSource } from "./pdfCMap.ts";

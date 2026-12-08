@@ -9,7 +9,7 @@
 // search criteria on the active layer. Find and Modify and Custom Modification
 // (findModify.ts) find their objects with the same criteria.
 
-import { shownFillColor, type ObjectInfo, type VwxDocument } from "../core/index.ts";
+import { shownFillColor, type ObjectInfo, type VwxDocument } from "@rodeo.build/vwx";
 import { setSelection } from "./commands.ts";
 import { allOf, criterionText, quoted, SCRIPT_MODES, selectionScript, typeCriterion, type ScriptMode, type SelectAction } from "./customScripts.ts";
 import { h } from "./dom.ts";

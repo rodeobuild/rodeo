@@ -4,7 +4,7 @@
 // takes its lens, projection and drawing from one the drawing has (the first one has a 60° perspective
 // lens), and is named "Camera n". It is selected, and the tool stays active for more.
 
-import type { Pt, Vec3 } from "../../core/index.ts";
+import type { Pt, Vec3 } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { ACCENT } from "../renderer.ts";
 import { layerInfo, store } from "../state.ts";

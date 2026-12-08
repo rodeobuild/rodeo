@@ -2,7 +2,7 @@
 // floors or roof, or a Reshape, draws it again with Site Planning's own massing model (app/massingModel.ts),
 // its parameters read as that one's, standing where Vectorworks stood it. Its gross area follows.
 
-import type { EditSession, RecordValue } from "../../core/index.ts";
+import type { EditSession, RecordValue } from "@rodeo.build/vwx";
 import { FIELD, redraw as drawShell, type Building } from "../../app/massingModel.ts";
 import { formatArea } from "../../app/units.ts";
 import type { LandmarkKind } from "./kinds.ts";

@@ -4,7 +4,7 @@
 // outer corners square, rounded or curved; the label sits on it, in a circle when it has a container.
 // Kept apart from the tool so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { CHAR_WIDTH, type MarkerDrawing } from "./markerShapes.ts";
 
 export type GangCorner = "square" | "arc" | "bezier";

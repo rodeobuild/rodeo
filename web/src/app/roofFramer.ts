@@ -5,7 +5,7 @@
 // objects and roof faces read from a file, Create Roof's roofs and meshes all frame alike, and each
 // member is a group of its plan and its solid, as Create Joists draws them.
 
-import type { Attributes, EditSession, NewSheetCell } from "../core/index.ts";
+import type { Attributes, EditSession, NewSheetCell } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { colorMatcher } from "./pdfImport.ts";
 import { frameRoof, roofTakeOff, type RidgeElevation, type RoofFramerSpec, type RoofMember, type RoofMemberKind, type Surface } from "./roofFramerShapes.ts";

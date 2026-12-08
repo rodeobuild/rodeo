@@ -3,7 +3,7 @@
 // its outline filled as Vectorworks filled it (its biggest filled shape's look), a border inside it,
 // and in 3D a slab or bed as thick and as high as Vectorworks made it. Its areas and perimeters follow.
 
-import type { Attributes, EditSession } from "../../core/index.ts";
+import type { Attributes, EditSession } from "@rodeo.build/vwx";
 import { nearColour } from "../../app/siteModel.ts";
 import { hardscape as hardscapeShape } from "../../app/siteShapes.ts";
 import { store } from "../../app/state.ts";

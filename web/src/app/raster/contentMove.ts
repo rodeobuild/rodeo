@@ -6,7 +6,7 @@
 // selection draws a freehand selection, as the Lasso does. The move is one undo step,
 // "Content-Aware Move"; the selection then sits at the new place.
 
-import type { BBox, Pt } from "../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import { setSelection } from "../commands.ts";
 import { store } from "../state.ts";
 import { errorMessage, toast } from "../toast.ts";

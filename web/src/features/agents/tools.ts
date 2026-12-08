@@ -14,7 +14,7 @@ import { allMenus } from "../../app/menubar.ts";
 import { store, type ToolId } from "../../app/state.ts";
 import { onToast, toast } from "../../app/toast.ts";
 import type { RenderMode, ViewPreset } from "../../app/view3d.ts";
-import { expandClipboard, type BBox, type ClipboardData, type EditSession, type Vec3, type VwxDocument } from "../../core/index.ts";
+import { expandClipboard, type BBox, type ClipboardData, type EditSession, type Vec3, type VwxDocument } from "@rodeo.build/vwx";
 import type { WorkerApi } from "../plugins/bootstrap.ts";
 import { boundsOfAll, dispatch, plain, type CallEnv, type Effects } from "../plugins/dispatch.ts";
 import { installed, newRecord, removePlugin, runPlugin, grantsFor, savePluginRecord, setEnabled, displayName } from "../plugins/host.ts";

@@ -3,7 +3,7 @@
 // 6 and 7 are Coons or tensor patches), a triangle is cut into smaller ones where its colour changes, and a patch
 // is evaluated as a grid of cells. Colours come in as the shading's components and go out through a `rgbOf`
 // callback, which pdf.ts builds from the colour space and the shading's function, so this file stays free of them.
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { bandCount, totalVariation } from "./pdfShading.ts";
 
 /** Most pieces one mesh shading is cut into: past this, its cells are coarser (see meshPatches). */

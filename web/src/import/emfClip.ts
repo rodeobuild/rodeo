@@ -5,7 +5,7 @@
 // inside the region. Nothing here knows about records: the reader calls these with page points.
 
 import polygonClipping, { type MultiPolygon, type Pair } from "polygon-clipping";
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import type { PdfSubpath } from "./pdf.ts";
 
 export type Region = MultiPolygon;

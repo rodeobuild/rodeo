@@ -6,11 +6,11 @@
 
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type * as BlankModule from "../../core/blank.ts";
-import type * as CoreModule from "../../core/index.ts";
+import type * as BlankModule from "@rodeo.build/vwx/blank";
+import type * as CoreModule from "@rodeo.build/vwx";
 import type * as ToolsModule from "./tools.ts";
 import type { AppContext, DrawingRef } from "../../app/ext.ts";
-import type { EditSession, Pt } from "../../core/types.ts";
+import type { EditSession, Pt } from "@rodeo.build/vwx/types";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -33,8 +33,8 @@ const { createServer } = await import("vite");
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const server = await createServer({ configFile: false, root, logLevel: "silent", appType: "custom", server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
 const tools = (await server.ssrLoadModule("/src/features/agents/tools.ts")) as typeof ToolsModule;
-const core = (await server.ssrLoadModule("/src/core/index.ts")) as typeof CoreModule;
-const blank = (await server.ssrLoadModule("/src/core/blank.ts")) as typeof BlankModule;
+const core = (await server.ssrLoadModule("/packages/vwx/src/index.ts")) as typeof CoreModule;
+const blank = (await server.ssrLoadModule("/packages/vwx/src/blank.ts")) as typeof BlankModule;
 
 const P = (x: number, y: number): Pt => ({ x, y });
 const never = (what: string) => (): never => {

@@ -8,8 +8,8 @@
 
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { openVwx } from "../../core/index.ts";
-import type { VwxDocument, Visibility } from "../../core/index.ts";
+import { openVwx } from "@rodeo.build/vwx";
+import type { VwxDocument, Visibility } from "@rodeo.build/vwx";
 import { applyCells, cellAt, gridData, nextVisibility, type CellWrite, type GridData } from "./grid.ts";
 
 const MAX_FULL_CELLS = 200;

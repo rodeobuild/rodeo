@@ -7,7 +7,7 @@
 // good, as Edit Crop does (undo brings them back), and has no saved sets. Image resources, textures,
 // backgrounds and viewports aren't offered.
 
-import { imageBytes, type ObjectInfo } from "../core/index.ts";
+import { imageBytes, type ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h, nextPaint } from "./dom.ts";
 import { applyEffects, autoLevel, isPlain, needsAlpha, NO_EFFECTS, type ImageEffects } from "./imageAdjust.ts";

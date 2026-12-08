@@ -2,7 +2,7 @@
 // what's wrong with a schematic, from plain facts about its devices and circuits, and the labels a
 // renumbering gives. Kept apart so it runs without the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { signalsMatch } from "./ccadShapes.ts";
 
 export type Severity = "Error" | "Warning" | "Notify";

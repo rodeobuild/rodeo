@@ -1,7 +1,7 @@
 // Site Planning's Massing Model tool: an outline, a rectangle or a polygon, and the settings dialog the first time it's
 // used in a drawing. What it makes is in massingModel.ts.
 
-import type { Pt, VwxDocument } from "../../core/index.ts";
+import type { Pt, VwxDocument } from "@rodeo.build/vwx";
 import { massingDialog, newMassingSettings, placeMassingModel, type MassingSettings } from "../massingModel.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

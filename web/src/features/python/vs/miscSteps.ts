@@ -10,7 +10,7 @@ import { dimensionLayout, dimensionValue, angularLayout, linearDrawing } from ".
 import { addDimensionDrawings, dimensionClass } from "../../../app/tools/dimension.ts";
 import { closedOutline, differenceOf, intersectionOf, resultShapes, unionOf } from "../../../app/surfaces.ts";
 import { store } from "../../../app/state.ts";
-import type { LineMarker, MarkerStyle, NewShape, ObjectInfo, Pt } from "../../../core/types.ts";
+import type { LineMarker, MarkerStyle, NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx/types";
 import { registerHost, registerObjectSnapshot, registerResult, registerSnapshot, registerStep, type StepContext } from "../steps.ts";
 
 const STYLES: readonly MarkerStyle[] = ["arrow", "dot", "slash"];

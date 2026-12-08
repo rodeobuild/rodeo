@@ -7,7 +7,7 @@
 // insert to that boundary, once it is placed.
 
 import polygonClipping, { type MultiPolygon, type Pair as PcPair, type Polygon } from "polygon-clipping";
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import type { DxfEntity, DxfShape, Pair } from "./dxf.ts";
 
 const DEG = Math.PI / 180;

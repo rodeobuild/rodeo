@@ -5,7 +5,7 @@
 // after the built-in ones, with the fields each asks for, and shows what each made beside the
 // picture it started from. No three.js or DOM here: the registry loads with the editor.
 
-import type { Vec3 } from "../../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 
 /** One field an engine asks for in Render Image, under the Engine. */
 export interface EngineOption {

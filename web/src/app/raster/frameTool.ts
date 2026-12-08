@@ -6,7 +6,7 @@
 // Move tool), or dropping a picture file on one, puts a picture in it: scaled to fill the frame,
 // centred and clipped to its shape, as one undo step "Place". The maths is in frameMath.ts.
 
-import type { BBox, ObjectInfo, Pt } from "../../core/index.ts";
+import type { BBox, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { appContext, registerFileTaker, registerOverlay } from "../ext.ts";
 import { ACCENT } from "../renderer.ts";

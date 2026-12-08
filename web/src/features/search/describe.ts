@@ -2,7 +2,7 @@
 // script can use it. An object id with a "/" in it is a part drawn by a symbol
 // instance (read-only); the instance it belongs to is the real object to select.
 
-import type { ObjectInfo, VwxDocument } from "../../core/index.ts";
+import type { ObjectInfo, VwxDocument } from "@rodeo.build/vwx";
 
 /** True for the read-only parts of a symbol instance or worksheet image. */
 export function isDerivedId(id: string): boolean {

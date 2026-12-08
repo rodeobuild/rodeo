@@ -8,7 +8,7 @@
 // turned axis down, its thread in any of its displays, its end chamfered 45° to the root. Sizes
 // are mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { hexSide, hexTop } from "./nutShapes.ts";
 import { axisProfile, circleOutline, clipOutline, lathe, onEdge, polygonBody, prism, tube, type Point3, type Solid } from "./solids3d.ts";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";

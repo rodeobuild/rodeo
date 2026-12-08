@@ -10,7 +10,7 @@
 // Double Line Polygon is the same tool closed back to its start (a click on the
 // first corner closes it too): two closed outlines, or the ring between them.
 
-import type { NewShape, Pt } from "../../core/index.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { addAndSelect, attempt, setEditGroup } from "../commands.ts";
 import { dataBar, type BarField, type BarStage, type BarValues } from "../databar.ts";
 import { ANGLE_STEP_DEG, dist, offsetPolyline, signedArea, snapAngle, unitVector } from "../geom.ts";

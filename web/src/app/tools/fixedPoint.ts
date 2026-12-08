@@ -14,7 +14,7 @@
 // A rectangle, rounded rectangle, circle or oval that can't keep its kind becomes a polygon. Esc
 // starts over; a commit keeps the selection and the tool. One undo step.
 
-import type { Affine, Pt } from "../../core/index.ts";
+import type { Affine, Pt } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { dist } from "../geom.ts";
 import { isFullArc } from "../shapes.ts";

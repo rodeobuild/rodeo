@@ -8,7 +8,7 @@
 // its layers (optional content) become classes and its dashes line types. File > Import > Import Metafile…
 // (emfImport.ts) places what it reads the same way.
 
-import type { Attributes, EditSession, Pt, TextStyle } from "../core/index.ts";
+import type { Attributes, EditSession, Pt, TextStyle } from "@rodeo.build/vwx";
 import { paperDashes } from "../import/dxf.ts";
 import { MAX_NESTED_SUBPATHS, openPdf, type PdfColor, type PdfFile, type PdfPage } from "../import/pdf.ts";
 import { pageShapes, pdfHex, type PageShapes } from "../import/pdfPage.ts";

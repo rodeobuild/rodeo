@@ -7,7 +7,7 @@
 // the definition's values; an object's record wins over the definition's record of the same format.
 // It asks to confirm, then the whole command is one undo step and the new instances are selected.
 
-import type { BBox, ObjectInfo, Pt, RecordValue } from "../core/index.ts";
+import type { BBox, ObjectInfo, Pt, RecordValue } from "@rodeo.build/vwx";
 import { attempt, selectionEntries, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";

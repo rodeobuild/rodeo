@@ -8,7 +8,7 @@
 // in one undo step (EditSession.polysTo3DSourceData). Create 3D Loci puts a 3D locus at each of those
 // polygons' points instead.
 
-import type { EditSession } from "../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { selectedObjects } from "./compose.ts";
 import { h } from "./dom.ts";

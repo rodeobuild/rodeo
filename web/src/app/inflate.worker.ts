@@ -2,7 +2,7 @@
 // it takes the chunks' bytes and sends back their part of the record stream. It also compresses
 // runs of the stream into chunks, for writeVwx.
 
-import { deflateChunks, inflateChunks } from "../core/container.ts";
+import { deflateChunks, inflateChunks } from "@rodeo.build/vwx/container";
 
 export type InflateRequest =
   | {

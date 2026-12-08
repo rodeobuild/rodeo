@@ -6,7 +6,7 @@
 // read as a metre system; altitudes and any other values in a position are not used in plan. A
 // TopoJSON file is refused. Kept apart from the page so it runs in Node.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { type GeoRecord, polygonOf, recordsOf, shapefileSets, Tally, WGS84 } from "./geo.ts";
 import type { CoordinateSystem, ShapeGeometry, Shapefile } from "./shapefile.ts";
 

@@ -1,7 +1,7 @@
 // Where a picture (a DXF or DWG IMAGE, an SVG <image>) goes on a drawing, from its corners and clip: shared by
 // the app's import (app/dxfImport.ts) and the converter's placer (convert/place.ts).
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 
 /** Where an IMAGE's picture goes on the drawing and which part of the picture shows there. */
 export interface PictureFit {

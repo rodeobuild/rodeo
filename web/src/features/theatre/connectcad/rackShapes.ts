@@ -5,7 +5,7 @@
 // front along local y = 0, centred on x = 0, running back to y = its overall depth. Kept apart so it
 // runs without the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { RACK_UNIT } from "../../../app/rackRulerShapes.ts";
 import { prism, type Solid } from "../../../app/solids3d.ts";
 

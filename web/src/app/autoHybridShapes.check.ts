@@ -1,5 +1,5 @@
 // npx tsx src/app/autoHybridShapes.check.ts
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { hybridPlan, keyhole, nested, type HybridView } from "./autoHybridShapes.ts";
 
 let failed = 0;

@@ -5,9 +5,9 @@
 // its GlobalId is the one Vectorworks derives from IFC_UUID, and the record itself is not written as a
 // property set. A rectangle without one is not a product of that class.
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { Mesh3D, VwxDocument } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 import { exportIfc, ifcGuid } from "./ifc.ts";
 import { validationResult } from "./ifcValidate.ts";
 

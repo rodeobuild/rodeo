@@ -6,7 +6,7 @@
 // fraction of a percent of the text's size, not the font's own curves. Texts inside groups aren't
 // converted. One undo step.
 
-import type { Attributes, BBox, NewShape, ObjectInfo, Pt } from "../core/index.ts";
+import type { Attributes, BBox, NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "./commands.ts";
 import { joinHoles } from "./surfaces.ts";
 import { fontOf, selectedTexts } from "./textMenu.ts";

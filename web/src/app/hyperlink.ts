@@ -3,7 +3,7 @@
 // page opens in a new tab, a saved view or a sheet layer is shown, and a QR code's web address opens.
 // A browser can't launch applications or open files and folders on this computer, so those say so.
 
-import type { VwxDocument } from "../core/index.ts";
+import type { VwxDocument } from "@rodeo.build/vwx";
 import { setActiveLayer } from "./commands.ts";
 import { savedViews } from "./panels/views.ts";
 import { store } from "./state.ts";

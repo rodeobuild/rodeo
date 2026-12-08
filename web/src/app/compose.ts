@@ -11,8 +11,8 @@
 // Only the top-level objects of the edit scope (the active layer, or the group
 // being edited) are used, never symbol contents.
 
-import type { BBox, HelixOptions, NewShape, ObjectInfo, Pt, Shape, VertexKind } from "../core/index.ts";
-import { MAX_CSG_TRIANGLES, outward, unionMeshes } from "../core/csg.ts";
+import type { BBox, HelixOptions, NewShape, ObjectInfo, Pt, Shape, VertexKind } from "@rodeo.build/vwx";
+import { MAX_CSG_TRIANGLES, outward, unionMeshes } from "@rodeo.build/vwx/csg";
 import { attempt, setSelection } from "./commands.ts";
 import { bboxOfPoints, dist, ellipsePoints, unionBBox } from "./geom.ts";
 import { radiusVertices } from "./radiusPolyline.ts";

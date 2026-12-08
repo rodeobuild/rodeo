@@ -8,8 +8,8 @@
 // steps objects; these are plain groups, in a class chosen (that sets their look) or in None with
 // the fill, pen and texture set here.
 
-import { TEXTURE_BY_CLASS, TEXTURE_NONE } from "../../../core/index.ts";
-import type { Attributes, EditSession, Pt } from "../../../core/index.ts";
+import { TEXTURE_BY_CLASS, TEXTURE_NONE } from "@rodeo.build/vwx";
+import type { Attributes, EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { placed } from "../../../app/detailShapes.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";

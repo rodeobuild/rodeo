@@ -3,7 +3,7 @@
 // object as it turns. Shift holds the turn to 15° steps. The tool is taken up by the command alone
 // and hands back to the tool before it when done; Esc gives up.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
 import { endHatchJob, hatchJob, hatchSegments, placeHatch } from "../hatchCommand.ts";
 import { ACCENT } from "../renderer.ts";

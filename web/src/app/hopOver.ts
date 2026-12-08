@@ -5,7 +5,7 @@
 // comes back as a polyline; a polyline keeps its other vertices as they were. Kept apart from the
 // tool so it runs without the page.
 
-import type { NewShape, Pt, Shape, VertexKind } from "../core/index.ts";
+import type { NewShape, Pt, Shape, VertexKind } from "@rodeo.build/vwx";
 
 export interface HopVertex {
   readonly p: Pt;

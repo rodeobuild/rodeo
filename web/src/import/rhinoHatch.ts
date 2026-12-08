@@ -10,7 +10,7 @@
 
 import { patternStrokes, type PatternLine } from "./dxf.ts";
 import { componentAttributes } from "./rhinoLinetype.ts";
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 
 /** A loop of a hatch: its boundary sampled in plan (file units), and whether it is an outer boundary or a hole. */
 export interface HatchLoop {

@@ -1,7 +1,7 @@
 // A colour written to glTF comes back the same: glTF holds linear light, the drawing sRGB. Run from web/:
 //   npx tsx src/export/glbColour.check.ts
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { parseGltf } from "../import/mesh.ts";
 import { exportGlb } from "./model3d.ts";
 

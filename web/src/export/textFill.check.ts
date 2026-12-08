@@ -4,9 +4,9 @@
 // text). Built in, with no file. Run from web/:
 //   npx tsx src/export/textFill.check.ts
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import { textFillCorners } from "../core/vwxTextFill.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import { textFillCorners } from "@rodeo.build/vwx/vwxTextFill";
 import { exportDxf } from "./dxf.ts";
 import { exportPdf } from "./pdf.ts";
 import { exportSvg } from "./svg.ts";

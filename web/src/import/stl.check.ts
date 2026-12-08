@@ -9,7 +9,7 @@
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { Mesh3D } from "../core/types.ts";
+import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { exportStlAscii, exportStlBinary } from "../export/stl.ts";
 import { parseStl } from "@rodeo.build/stl";
 

@@ -3,7 +3,7 @@
 // the screen. Shift keeps the turn to 15° steps. Vectorworks makes a rack ruler object; this draws
 // its columns, ticks and labels as plain objects grouped in the active class. Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { rackRuler } from "../rackRulerShapes.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";

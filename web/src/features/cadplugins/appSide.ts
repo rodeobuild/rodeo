@@ -4,7 +4,7 @@
 
 import { setActiveClass, setSelection } from "../../app/commands.ts";
 import { store } from "../../app/state.ts";
-import type { EditSession } from "../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { GuestDoc, type AppSide } from "./guestDoc.ts";
 
 export const pageAppSide: AppSide = {

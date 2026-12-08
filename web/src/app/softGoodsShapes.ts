@@ -6,7 +6,7 @@
 // slider lengths along the path, the sliders between them and the drape (doubled for a double
 // wall). Kept apart from the tool so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "./geom.ts";
 import type { MarkerDrawing } from "./markerShapes.ts";
 

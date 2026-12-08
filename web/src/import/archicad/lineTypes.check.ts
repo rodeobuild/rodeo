@@ -9,7 +9,7 @@
 import type { ArchicadLineType, ArchicadSymbolItem } from "./attributes.ts";
 import { dashesOfLineType } from "./lineTypes.ts";
 import { laySymbols, pathOf, symbolStyleOf, symbolUnit, type SymbolStyle } from "./symbolLines.ts";
-import type { NewShape, Pt } from "../../core/types.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx/types";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

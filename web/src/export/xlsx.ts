@@ -5,7 +5,7 @@
 // least SpreadsheetML Excel, Numbers and LibreOffice open (a workbook, its sheet and the styles),
 // zipped (export/zip.ts).
 
-import type { WorksheetGrid } from "../core/worksheet.ts";
+import type { WorksheetGrid } from "@rodeo.build/vwx/worksheet";
 import { isPlainNumber } from "./delimited.ts";
 import { zipFiles } from "./zip.ts";
 

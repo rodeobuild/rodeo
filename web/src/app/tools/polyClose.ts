@@ -3,7 +3,7 @@
 // They live here, with no UI imports, so a Node check can load them.
 
 import { dist } from "../geom.ts";
-import type { Pt, VertexKind } from "../../core/index.ts";
+import type { Pt, VertexKind } from "@rodeo.build/vwx";
 
 /**
  * Vertices placed before the first one is a snap point: three, when a click on it closes the shape. With

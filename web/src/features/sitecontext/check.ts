@@ -3,7 +3,7 @@
 // Exits non-zero when a check fails.
 
 import assert from "node:assert/strict";
-import type { EditSession, NewShape, Pt } from "../../core/index.ts";
+import type { EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import {
   boxFromCorners,
   boxSizeM,

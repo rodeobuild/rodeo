@@ -9,7 +9,7 @@
 // A sun below the horizon is refused. What was typed is kept for next time; the first time starts
 // from the 3D view's sun.
 
-import type { Vec3 } from "../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "./commands.ts";
 import { h } from "./dom.ts";
 import { checkRow } from "./engineeringProperties.ts";

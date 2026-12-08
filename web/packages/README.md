@@ -5,6 +5,7 @@ Rodeo's file formats, one package each, so any program can read and write them, 
 | Package | What it does |
 |---|---|
 | [@rodeo.build/format](format) | The contract every package keeps (`FormatSpec`, `FormatLib`), the 3D model readers give (`MeshModel`) and writers take (`Model3D`), the Object Info sets readers fill (`Property`, `PropertySets`), and small helpers (`triangulate`, `treeTop`, `treeFaces`, `treeLines`, `unfoldTree`, `placementOf`, `det3`, `baseKey`, `decodeText`) |
+| [@rodeo.build/vwx](vwx) | Vectorworks (.vwx, .sta, MiniCAD .mcd), read and write, and the drawing model Rodeo keeps every drawing in, which the other drawing formats read into and write from |
 | [@rodeo.build/codecs](codecs) | The byte formats files are built from: numbers, CRC-32, zlib, gzip, zip, XML, TGA |
 | [@rodeo.build/ply](ply) | PLY, read and write |
 | [@rodeo.build/off](off) | OFF, read |
@@ -46,15 +47,18 @@ const out = ply.write(scene, { version: "ascii" }); // from a Model3D
 
 The editor, the converter and the command line import a package by its npm name, from its sources: `web/tsconfig.json`'s `paths` and `web/vite.config.ts`'s `resolve.alias` map `@rodeo.build/<name>` to `packages/<name>/src/index.ts`, and `@rodeo.build/<name>/info` to its `info.ts`. Nothing is installed. The readers are loaded only when a file of their format is opened (`await import("@rodeo.build/ply")`). The format table (`web/src/convert/formats.ts`) and the version ledger (`versions.ts`, which writes docs/VERSIONS.md) take each format's names, extensions and versions from its spec, and the converter tells a file with no known extension by the specs' `detect` (`web/src/convert/packages.ts`).
 
-Some files moved here are still reached by their old paths (`web/src/core/bytes.ts`, `web/src/export/flate.ts`, `web/src/import/zip.ts` and others), which now only re-export from `@rodeo.build/codecs`. New code imports the package.
+The drawing model is a package too: `@rodeo.build/vwx` is the Vectorworks reader and writer and the document the editor edits, so the editor imports its modules one by one (`@rodeo.build/vwx/types`, `@rodeo.build/vwx/edit`). A package opens its modules that way by listing `"./*"` in its exports and mapping `@rodeo.build/<name>/*` in both tsconfigs' `paths` (Vite's alias maps any `@rodeo.build/<name>/<module>`); `build` then makes each module an entry, and other packages may import them too.
+
+Some files moved here are still reached by their old paths (`web/packages/vwx/src/bytes.ts`, `web/src/export/flate.ts`, `web/src/import/zip.ts` and others), which now only re-export from `@rodeo.build/codecs`. New code imports the package.
 
 ## The rules
 
 `npx tsx scripts/packages.ts check` (from `web/`) keeps them:
 
 - A package is a folder with `package.json`, `README.md` and `src/index.ts`, named `@rodeo.build/<folder>`.
-- Its code imports only its own files, the packages and npm modules its `package.json` depends on, and nothing from the editor, Node or the DOM. `packages/tsconfig.json` typechecks every package with ECMAScript, `TextDecoder`, `TextEncoder`, `atob` and `btoa` only (`env.d.ts`).
+- Its code imports only its own files, the packages and npm modules its `package.json` depends on, and nothing from the editor, Node or the DOM. `packages/tsconfig.json` typechecks every package with ECMAScript and the few web APIs every runtime has only (`env.d.ts`): `TextDecoder`, `TextEncoder`, `atob`, `btoa`, `Blob`, `AbortSignal`, `crypto.getRandomValues` and `WebAssembly.RuntimeError`.
 - Packages depend on each other one way (no cycles).
+- A package is imported as `@rodeo.build/<name>` or `@rodeo.build/<name>/info`, or by one of its modules when it opens them (`"./*"`).
 - A format package exports its spec from `src/info.ts` and its `FormatLib` from `src/index.ts`, is listed in `web/src/convert/packages.ts`, has `write` exactly when its spec names a version it writes, and its README's versions table is the one `npx tsx scripts/packages.ts write` makes from the spec.
 - Its checks (`src/*.check.ts`, run with `npx tsx packages/<name>/src/<name>.check.ts`) import only its own files, its dependencies and `node:`.
 

@@ -7,7 +7,7 @@
 // or Vectorworks' own plug-in objects) have no 3D version: they are deselected and counted, as
 // Vectorworks deselects what it can't convert.
 
-import type { BBox, EditSession, Pt, RecordFieldSpec, RecordValue, VwxDocument } from "../../core/index.ts";
+import type { BBox, EditSession, Pt, RecordFieldSpec, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { unionBBox } from "../geom.ts";
 import { store, type ToolId } from "../state.ts";

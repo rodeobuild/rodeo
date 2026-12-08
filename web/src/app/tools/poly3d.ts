@@ -3,8 +3,8 @@
 // a face of the model puts a corner on that face, and a click on nothing puts one at that Elevation; a
 // bar over the view finishes it, and a click on the first corner closes it.
 
-import type { Vec3 } from "../../core/index.ts";
-import type { Pt } from "../../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";

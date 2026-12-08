@@ -11,7 +11,7 @@ import { t } from "../../../app/i18n.ts";
 import { runCommand } from "../../../app/looks/commands.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
-import type { CameraInfo } from "../../../core/index.ts";
+import type { CameraInfo } from "@rodeo.build/vwx";
 import { renderEngines } from "../../render/engines.ts";
 import { onRender, patchRender, renderSettings, type SkyKind } from "../../render/settings.ts";
 import { PALETTE_ID } from "../../render/studio/state.ts";

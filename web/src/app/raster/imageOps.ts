@@ -3,7 +3,7 @@
 // every picture on the layer turned or flipped (Image Rotation, Flip Canvas). Each is one undo step
 // through commitEdit (layerOps.ts). The canvas is the bottom picture's box and pixel size.
 
-import type { BBox, ObjectInfo } from "../../core/index.ts";
+import type { BBox, ObjectInfo } from "@rodeo.build/vwx";
 import { anchoredBox, extensionColour, flipRaster, intersectBox, layGrid, placeRaster, rectBox, resampleTo, trimRect, turnBox, turnRaster, unionBox, type Extension, type Grid, type Rgba, type TrimBased, type TrimSides } from "./imageMath.ts";
 import { commitEdit, canvasOf, guarded, type PictureEdit } from "./layerOps.ts";
 import { type ResampleMethod } from "./resample.ts";

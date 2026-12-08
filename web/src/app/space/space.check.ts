@@ -5,8 +5,8 @@
 // the units its format keeps them; it draws its boundary, label and volume; a changed boundary or
 // height is measured and drawn again; and it saves and reopens the same.
 
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { drawSpace } from "./draw.ts";
 import { spaceFields } from "./fieldTable.ts";
 import { addSpace } from "./make.ts";

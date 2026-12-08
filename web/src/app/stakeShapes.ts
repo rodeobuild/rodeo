@@ -3,7 +3,7 @@
 // line to the indicator once the label is moved off it. Kept apart from the tool so it runs
 // without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
 import { LINE_PITCH, roundCorners } from "./noteShapes.ts";
 

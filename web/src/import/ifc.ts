@@ -14,8 +14,8 @@
 // neither. It reads what export/ifc.ts writes.
 
 import type { IfcAPI, PlacedGeometry, Vector } from "web-ifc";
-import { concat } from "../core/bytes.ts";
-import type { NewShape } from "../core/types.ts";
+import { concat } from "@rodeo.build/vwx/bytes";
+import type { NewShape } from "@rodeo.build/vwx/types";
 import type { PropertySets, Property } from "./building.ts";
 import type { MeshFile, MeshPart, MeshTexture } from "./mesh.ts";
 import { applyFrame, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";

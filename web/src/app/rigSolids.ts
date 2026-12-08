@@ -5,7 +5,7 @@
 // is faces in the tool's own frame: x and y across the plan from the click, z up from the layer.
 // Kept apart from the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { bayStations, junctionProblem, JUNCTION_ARMS, sectionProblem, type CurvedTruss, type JunctionKind, type StraightTruss, type TrussSection } from "./rigShapes.ts";
 import { prism, tube, type Point3, type Solid } from "./solids3d.ts";
 

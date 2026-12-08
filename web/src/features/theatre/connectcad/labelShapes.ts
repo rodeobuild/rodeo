@@ -5,7 +5,7 @@
 // label's top left, y down. The formats are Rodeo's, common Avery sheets, not Vectorworks' own. Kept
 // apart so it runs without the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { hyperlinkQr } from "../../../app/hyperlinkShapes.ts";
 
 export const LABEL_TYPES = ["Cable", "Equipment", "Device", "Lighting Device"] as const;

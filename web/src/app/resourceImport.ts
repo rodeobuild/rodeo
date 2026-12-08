@@ -29,9 +29,9 @@ import {
   type TextStyleSpec,
   type TextureData,
   type VwxDocument,
-} from "../core/index.ts";
+} from "@rodeo.build/vwx";
 import "./batchRename.css";
-import { cancelXt } from "../core/parasolid.ts";
+import { cancelXt } from "@rodeo.build/vwx/parasolid";
 import { h, nextPaint } from "./dom.ts";
 import { pickFile } from "./fileio.ts";
 import { gradientPreviews } from "./gradientEditor.ts";

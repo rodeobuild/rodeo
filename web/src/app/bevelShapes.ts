@@ -4,7 +4,7 @@
 // its axis from the apex. Teeth are proportioned as a standard full-depth bevel gear: addendum one
 // module, dedendum 1.25 modules at the heel, tapering to the apex. Pure geometry in mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { HoleDrawing } from "./machineShapes.ts";
 import { keyway } from "./machineShapes.ts";
 

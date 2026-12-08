@@ -11,7 +11,7 @@
 // faces. V8 files (OLE compound files) are not read here: their element layout is not public, so parseDgn refuses them
 // and dgnV8.ts reads them through cadkit-wasm.
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfMesh, DxfShape, DxfStyle } from "./dxf.ts";
 import { isCompoundFile, readCompoundFile } from "./cfb.ts";
 import { attachmentsOf, meshViewsOf, scan, showableView, tcbViewsOf, u16, vax32, vaxDouble, viewNamesOf, type Element } from "./dgnViews.ts";

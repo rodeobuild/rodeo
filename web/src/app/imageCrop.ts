@@ -7,7 +7,7 @@
 // by a length off each side. One undo step. Vectorworks keeps the crop object with the image and
 // can change it later; this cuts the pixels for good (undo brings them back).
 
-import { imageBytes, type BBox, type ObjectInfo, type Pt, type Shape } from "../core/index.ts";
+import { imageBytes, type BBox, type ObjectInfo, type Pt, type Shape } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

@@ -2,7 +2,7 @@
 // picture layer of its own, locked, with a clear layer above it to paint the costume on. The agents
 // place one and read its landmarks (where the shoulders, waist, knees… fall) to draw clothes that fit.
 
-import type { ObjectInfo } from "../../../core/index.ts";
+import type { ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../../commands.ts";
 import { setObjectsLocked } from "../../lockedObjects.ts";
 import { store } from "../../state.ts";

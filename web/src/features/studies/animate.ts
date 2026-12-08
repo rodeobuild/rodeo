@@ -5,7 +5,7 @@
 // settings of each frame and the frames' items with one box round them all, so the picture holds
 // still while its parts move. It is pure; animateWindow.ts plays and exports what it gives.
 
-import type { RecordValue } from "../../core/index.ts";
+import type { RecordValue } from "@rodeo.build/vwx";
 import { sunDay } from "./astro.ts";
 import { bounds, type Box, type Item } from "./draw.ts";
 import { renderStudy, valuesProblem, type StudyEnv } from "./engine.ts";

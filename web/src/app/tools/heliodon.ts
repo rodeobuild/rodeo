@@ -5,8 +5,8 @@
 // Heliodon's lights to shine from it; Object Info sets them afterwards. It is selected, and the
 // tool stays active for more.
 
-import { DEFAULT_SUN } from "../../core/viewObjects.ts";
-import type { Pt } from "../../core/index.ts";
+import { DEFAULT_SUN } from "@rodeo.build/vwx/viewObjects";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { MONTHS } from "../heliodon.ts";
 import { ACCENT } from "../renderer.ts";

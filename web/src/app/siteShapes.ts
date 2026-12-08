@@ -2,7 +2,7 @@
 // a hardscape's border and paving joints, a row of parking stalls, a property line's bearings, a
 // column, a pilaster and a straight stair in plan. Kept apart from the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { steelOutline, type Drawing } from "./detailShapes.ts";
 import { dist, offsetPolyline, signedArea } from "./geom.ts";
 

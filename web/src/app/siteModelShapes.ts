@@ -1,7 +1,7 @@
 // The sums behind the site model: a triangulated surface through source points, its heights, contours, areas
 // and volumes, and the proposed surface that site modifiers make of it.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { offsetPolyline, pointInPolygon } from "./geom.ts";
 
 export type Pt3 = readonly [number, number, number];

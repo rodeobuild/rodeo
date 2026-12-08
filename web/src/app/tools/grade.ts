@@ -1,7 +1,7 @@
 // Site Planning's Grade tool: two clicks and Grade Settings make a grade object; Edit Elevation changes one by a
 // click at its end; Update brings them all up to date; Preferences holds what they share (grade.ts).
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { editElevationAt, gradePreferences, placeGrade, updateGrades } from "../grade.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

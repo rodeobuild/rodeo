@@ -8,7 +8,7 @@
 // import leaves out what that brought in).
 
 import polygonClipping, { type Pair, type Polygon } from "polygon-clipping";
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { SiteFeature, SiteGeom } from "./model.ts";
 import { polygonCentroid } from "./shapes.ts";
 

@@ -1,8 +1,8 @@
 // npx tsx src/app/writeOut.check.ts — real serialization paused at compression.
 import assert from "node:assert/strict";
-import { blankDrawing } from "../core/blank.ts";
-import { deflateChunks } from "../core/container.ts";
-import { openVwx, type SpliceOp } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { deflateChunks } from "@rodeo.build/vwx/container";
+import { openVwx, type SpliceOp } from "@rodeo.build/vwx";
 import { documentBlob, saveSnapshot } from "./writeOut.ts";
 for (const change of ["none", "edit", "undo", "redo", "remote", "failure"] as const) {
   const s = openVwx(blankDrawing("mm"));

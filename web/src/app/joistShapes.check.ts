@@ -1,5 +1,5 @@
 // npx tsx src/app/joistShapes.check.ts
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { joistFraming, takeOff, type JoistSpec, type Member } from "./joistShapes.ts";
 
 let failed = 0;

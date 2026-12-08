@@ -3,7 +3,7 @@
 // the bottom left corner, silt the bottom right, clay the top; the grid reads each share along its
 // side. Under the scientific look the samples' readings are drawn out to the three sides.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { bounds, circle, fill, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Box, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import type { BuildContext, StudyKind, Values } from "../kind.ts";

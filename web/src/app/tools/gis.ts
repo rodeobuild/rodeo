@@ -10,7 +10,7 @@
 // There's one to a drawing. GIS Stake: a click marks a point with its coordinates, without placing
 // the drawing; in Vertex each click of a path marks a point until a double-click ends it.
 
-import type { Attributes, Pt } from "../../core/index.ts";
+import type { Attributes, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { bearingText, constrainedEnd, drawingToGeo, eastNorth, formatDegrees, geodesic, geoToDrawing, graticuleLines, graticuleProblem, greatCirclePath, parseDegrees, type DegreeStyle, type Georef, type Graticule } from "../geoShapes.ts";
 import { documentGeoref, ensureGeoref, setDocumentGeoref, surveyPointSetup } from "../georef.ts";

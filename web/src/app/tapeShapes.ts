@@ -3,7 +3,7 @@
 // line, and each hash mark's distance from the tape's 0 as a number beside it. Kept apart from the
 // tool so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { placed } from "./detailShapes.ts";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
 

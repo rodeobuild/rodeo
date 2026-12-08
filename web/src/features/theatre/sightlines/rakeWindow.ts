@@ -9,7 +9,7 @@ import { placeAtNextClick } from "../../../app/placeAt.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField } from "../../../app/toolPrefs.ts";
 import { addPieces, type Part } from "../../../app/tools/detailing.ts";
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { writeShow } from "../show.ts";
 import { lengthText } from "../stageTool.ts";
 import { AUDIENCE_KEY } from "../showTypes.ts";

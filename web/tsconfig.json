@@ -16,6 +16,8 @@
     "allowImportingTsExtensions": true,
     // the format packages (packages/<name>), imported by their npm names from their sources
     "paths": {
+      // a package that opens its modules to deep imports (@rodeo.build/vwx/types) maps them here
+      "@rodeo.build/vwx/*": ["./packages/vwx/src/*.ts"],
       "@rodeo.build/*/info": ["./packages/*/src/info.ts"],
       "@rodeo.build/*": ["./packages/*/src/index.ts"]
     }

@@ -5,7 +5,7 @@
 // links to, the next ones taking the sockets after it), Display Tag (counting on as connectors are
 // placed), Connector and Spacing.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../../../app/commands.ts";
 import { store } from "../../../app/state.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";

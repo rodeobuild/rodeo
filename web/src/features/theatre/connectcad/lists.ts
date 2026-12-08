@@ -5,7 +5,7 @@
 // drawing hasn't. A list is one of the drawing's worksheets or, in Rodeo, a spreadsheet file (CSV,
 // tab-delimited or Excel). listShapes.ts and deviceListShapes.ts have the sums.
 
-import type { NewSheetCell, VwxDocument } from "../../../core/index.ts";
+import type { NewSheetCell, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { showDialog } from "../../../app/menubar.ts";

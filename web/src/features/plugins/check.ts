@@ -5,7 +5,7 @@
 // source's line offsets. Exits 1 when a check fails.
 
 import { readFileSync } from "node:fs";
-import { openVwx, type BBox, type EditSession, type LayerInfo } from "../../core/index.ts";
+import { openVwx, type BBox, type EditSession, type LayerInfo } from "@rodeo.build/vwx";
 import { workerSource } from "./bootstrap.ts";
 import { type CallEnv, dispatch, plain, RefusedCall } from "./dispatch.ts";
 import { EXAMPLES, exampleNames } from "./examples.ts";

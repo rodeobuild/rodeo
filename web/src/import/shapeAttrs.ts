@@ -2,7 +2,7 @@
 // Shared by the editor's model import (app/meshImport.ts) and the converter (convert/place.ts), so both give a Rhino
 // curve, an IFC annotation or a DGN element the same look.
 
-import type { Attributes } from "../core/index.ts";
+import type { Attributes } from "@rodeo.build/vwx";
 import type { NamedDashes } from "./dashes.ts";
 import type { MeshFile, MeshPart } from "./mesh.ts";
 

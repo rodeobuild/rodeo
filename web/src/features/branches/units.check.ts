@@ -7,8 +7,8 @@
 // another copy must re-save unchanged and keep its fingerprint. Prints counts and timings only.
 
 import { existsSync, readFileSync } from "node:fs";
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx, type EditSession } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx, type EditSession } from "@rodeo.build/vwx";
 import { diffDocuments, unitLabel } from "./diff.ts";
 import { identityPlan, keepOnly, readUnits, renumberNames, writeDocument } from "./units.ts";
 

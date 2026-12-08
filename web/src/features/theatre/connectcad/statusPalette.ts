@@ -5,7 +5,7 @@
 // flashed on the drawing, and Ignore, which greys it at the foot until Restore. Ignored issues are
 // kept by what they name while the drawing is open.
 
-import type { BBox, Pt } from "../../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import { setActiveLayer } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { appContext, registerOverlay } from "../../../app/ext.ts";

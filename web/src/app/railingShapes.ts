@@ -2,7 +2,7 @@
 // band along the path, the posts placed as Vectorworks' Post pane places them, and the frame or
 // panel between them. Kept apart from the tool so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Drawing } from "./detailShapes.ts";
 import { dist, offsetPolyline } from "./geom.ts";
 

@@ -4,7 +4,7 @@
 // item runs one of Rodeo's own menu commands, or sets the layer's scale the way Rodeo's Active Layer
 // Scale does (layerScale.ts), so the bar only lays them out.
 
-import type { LayerInfo } from "../../core/types.ts";
+import type { LayerInfo } from "@rodeo.build/vwx/types";
 import { attempt } from "../commands.ts";
 import { h } from "../dom.ts";
 import { activeLayerScaleDialog, canSetActiveLayerScale } from "../layerScale.ts";

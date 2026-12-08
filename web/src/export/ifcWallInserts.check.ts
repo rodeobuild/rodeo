@@ -6,8 +6,8 @@
 //   npx tsx src/export/ifcWallInserts.check.ts
 
 import { buildFrom, defaultsOf, fieldsOf, getterOf, solidParts, type Kind } from "../app/doorWindowDraw.ts";
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { exportIfc } from "./ifc.ts";
 import { validationResult } from "./ifcValidate.ts";
 

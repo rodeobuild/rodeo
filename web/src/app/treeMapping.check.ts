@@ -1,6 +1,6 @@
 // Run with: npx tsx src/app/treeMapping.check.ts
 import assert from "node:assert/strict";
-import type { RecordField } from "../core/index.ts";
+import type { RecordField } from "@rodeo.build/vwx";
 import { fieldLength, guessParameter, mappedTree, type FieldMapping, type TreeValues } from "./treeMapping.ts";
 
 const near = (a: number, b: number): void => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);

@@ -13,8 +13,8 @@
 // (two people adding classes, two agents' steps), ours is then made again on
 // top of theirs, the table merged entry by entry (rebase.ts), and sent anew.
 
-import type { EditSession, HeaderPatch, SpliceOp, SpliceRun } from "../../core/index.ts";
-import { based, changedRuns, invertRuns, joinRuns, sequenced, transformRuns, type Run, type Splice } from "../../core/splice.ts";
+import type { EditSession, HeaderPatch, SpliceOp, SpliceRun } from "@rodeo.build/vwx";
+import { based, changedRuns, invertRuns, joinRuns, sequenced, transformRuns, type Run, type Splice } from "@rodeo.build/vwx/splice";
 import { classAt, hasClass, isNamesRun, isNameTable, isolateNames, mergeNames, namesOf, renumbered, renumberRecords, topName, withNames } from "./rebase.ts";
 
 /** A change of this replica's that the server hasn't confirmed. */

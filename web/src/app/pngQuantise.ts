@@ -2,7 +2,7 @@
 // its colours are cut down to a palette of at most 256 (median cut, clear pixels kept as one clear
 // entry) and written as an indexed PNG. Pure code, no canvas, so a check can run it in Node.
 
-import { crc32 } from "../core/bytes.ts";
+import { crc32 } from "@rodeo.build/vwx/bytes";
 
 /** A picture as a palette and one palette index a pixel. `palette` is red, green, blue, alpha a colour. */
 export interface Indexed {

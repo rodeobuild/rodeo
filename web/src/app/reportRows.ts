@@ -5,7 +5,7 @@
 // an imperial drawing), as Vectorworks' worksheets keep them. Kept apart from the dialog so it
 // runs without the page.
 
-import type { NewSheetCell, NewWorksheet, ObjectInfo, RecordValue, Shape } from "../core/index.ts";
+import type { NewSheetCell, NewWorksheet, ObjectInfo, RecordValue, Shape } from "@rodeo.build/vwx";
 import { measureShape } from "./dimension.ts";
 import { millimetresPerUnit } from "./units.ts";
 

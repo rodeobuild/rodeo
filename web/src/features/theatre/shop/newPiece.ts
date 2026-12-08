@@ -11,7 +11,7 @@ import { placeAtNextClick } from "../../../app/placeAt.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
-import type { EditSession, Pt } from "../../../core/index.ts";
+import type { EditSession, Pt } from "@rodeo.build/vwx";
 import type { ShopPiece } from "../showTypes.ts";
 import { lengthText } from "../stageTool.ts";
 import { elevation, flatParts, isFlat, moved, noteLines, planMark, platformParts, platformWarnings, STOCK, type FlatSpec, type PlatformSpec, type ShopPart, type ShopSpec } from "./flats.ts";

@@ -8,7 +8,7 @@
 // The helpers for units, numbers and the list's output are shared with Volumetric Properties.
 
 import { baseOf } from "./saveFormats.ts";
-import type { Pt, Shape } from "../core/index.ts";
+import type { Pt, Shape } from "@rodeo.build/vwx";
 import { addAndSelect } from "./commands.ts";
 import { ellipsePerimeter, pathLength } from "./dimension.ts";
 import { h } from "./dom.ts";

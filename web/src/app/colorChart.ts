@@ -9,7 +9,7 @@ import { appContext } from "./ext.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import type { Attributes, NewShape } from "../core/index.ts";
+import type { Attributes, NewShape } from "@rodeo.build/vwx";
 
 /** swatches to a row */
 const COLUMNS = 16;

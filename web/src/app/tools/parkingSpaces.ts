@@ -4,7 +4,7 @@
 // draws them as plain objects in a group; Show 3D Stripes adds a mesh of the stripes painted on the
 // layer and bumpers standing on it. Space Height, which Vectorworks keeps only for IFC, isn't asked for.
 
-import type { Attributes, Pt } from "../../core/index.ts";
+import type { Attributes, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { placed } from "../detailShapes.ts";
 import { parkingSpaces, parkingSpacesSolid, upright, type AisleFill, type AisleSide, type ParkingSpaces, type ParkingSpacesPlan, type SpaceStyle } from "../parkingShapes.ts";

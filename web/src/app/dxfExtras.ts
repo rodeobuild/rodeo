@@ -3,7 +3,7 @@
 // (XDATA) as a data record of its application, and each attribute's tag, block, prompt and default
 // as a data record. The reading is in import/dxf.ts.
 
-import { type EditSession, MAX_FIELD_NAME, type RecordFieldSpec, type RecordValue } from "../core/index.ts";
+import { type EditSession, MAX_FIELD_NAME, type RecordFieldSpec, type RecordValue } from "@rodeo.build/vwx";
 import type { DxfDrawing, DxfLight, XDataPair } from "../import/dxf.ts";
 
 /**

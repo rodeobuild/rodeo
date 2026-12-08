@@ -8,8 +8,8 @@
 // prints counts and timings, never the sample's names.
 
 import { existsSync, readFileSync } from "node:fs";
-import { blankDrawing } from "../../core/blank.ts";
-import { type EditSession, openVwx } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { type EditSession, openVwx } from "@rodeo.build/vwx";
 import { blameFrom, type VersionPrints } from "./blame.ts";
 import { type DiffItem, diffDocuments } from "./diff.ts";
 import { type Choice, type Conflict, mergeDocuments } from "./merge.ts";

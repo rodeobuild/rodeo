@@ -2,16 +2,16 @@
 // layers the format draws by default, then the writer's bytes and what the writer left out. Each 3D
 // writer loads on first use, so a page's worker fetches only what the format needs. No DOM.
 
-import { rodeoInMemory, type RodeoSourceInput } from "../core/rodeoFile.ts";
+import { rodeoInMemory, type RodeoSourceInput } from "@rodeo.build/vwx/rodeoFile";
 import { exportDxfParts } from "../export/dxf.ts";
 import { pageEmf } from "../export/emf.ts";
 import { pageEps } from "../export/eps.ts";
 import { encodeParts } from "../export/parts.ts";
 import { layersPage, exportPdf, paperScale } from "../export/pdf.ts";
 import { exportSvgParts } from "../export/svg.ts";
-import type { VwxDocument } from "../core/types.ts";
-import { cancelXt, drainXt, waitingXt } from "../core/parasolid.ts";
-import { exportForYear } from "../core/yearExport.ts";
+import type { VwxDocument } from "@rodeo.build/vwx/types";
+import { cancelXt, drainXt, waitingXt } from "@rodeo.build/vwx/parasolid";
+import { exportForYear } from "@rodeo.build/vwx/yearExport";
 import type { DxfVersion } from "../export/dxf.ts";
 import type { PdfVersion } from "../export/pdf.ts";
 import { formatById, formats, outputFormat } from "./formats.ts";

@@ -4,7 +4,7 @@
 // another image it is resampled to that image's pixels (maskFor). With none, everything is selected.
 // The select/ tools make it, select/ops.ts changes it, select/ants.ts draws its edge.
 
-import type { BBox } from "../../core/index.ts";
+import type { BBox } from "@rodeo.build/vwx";
 import { newMask, type Mask } from "./types.ts";
 
 export interface PixelSelection {

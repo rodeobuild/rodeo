@@ -7,7 +7,7 @@
 // commit; an empty commit makes nothing. The maths is in verticalTypeMath.ts, the layout in
 // raster/typeMaskLayout.ts.
 
-import type { EditSession, NewShape, ObjectInfo } from "../../core/index.ts";
+import type { EditSession, NewShape, ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { pickObject } from "../hittest.ts";
 import { foreground } from "../raster/colors.ts";

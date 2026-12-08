@@ -5,9 +5,9 @@
 //   npx tsx src/export/ifcStoreyNames.check.ts
 // With IFC_PYTHON set, the validator reads every file the checks write.
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { LayerInfo, Mesh3D, StoryInfo, VwxDocument } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { LayerInfo, Mesh3D, StoryInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { exportIfc, IFC_VERSIONS, type IfcVersion } from "./ifc.ts";
 import { validationResult } from "./ifcValidate.ts";
 

@@ -2,7 +2,7 @@
 // corner (or dragged as a rectangle); the Reshape tool moves its corners afterwards and Clip Surface
 // cuts holes in it. The layers stack down from its top: "Finish | Oak | 20; Screed | Screed | 65; …".
 
-import type { Pt, RecordValue } from "../../../core/index.ts";
+import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { choice, hidden, info, length, text, type BuildingKind, type Values } from "../kind.ts";
 import { cleanRing, offsetRing, pathLength, planPoly, planText, prism, ringArea, centroid, type PlanItem, type SolidPart } from "../kit.ts";

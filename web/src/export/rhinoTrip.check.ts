@@ -22,7 +22,7 @@ const rgbOf = (c: unknown): string => {
 };
 import "../convert/node.ts";
 import { readAny, writeAs } from "../convert/index.ts";
-import { meshPieces } from "../core/edit.ts";
+import { meshPieces } from "@rodeo.build/vwx/edit";
 import { matchRhino, type RhinoPrint } from "./rhinoTrip.ts";
 import type { Model3D } from "./scene3d.ts";
 import type { HeadlessDrawing } from "../convert/types.ts";

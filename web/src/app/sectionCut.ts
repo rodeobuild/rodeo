@@ -10,7 +10,7 @@
 // Node check runs it.
 
 import earcut from "earcut";
-import type { BBox, Pt } from "../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 
 /** One piece of an object's 3D faces, as Mesh3D has them. */
 export interface CutMesh {

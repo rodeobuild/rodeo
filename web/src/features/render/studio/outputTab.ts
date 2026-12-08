@@ -9,7 +9,7 @@
 
 import { h } from "../../../app/dom.ts";
 import { store } from "../../../app/state.ts";
-import type { CameraInfo } from "../../../core/index.ts";
+import type { CameraInfo } from "@rodeo.build/vwx";
 import { currentUser, onUser } from "../../../platform/api.ts";
 import type { RenderTerms } from "../../../platform/protocol.ts";
 import { config, onConfig } from "../../account/config.ts";

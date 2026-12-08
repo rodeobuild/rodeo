@@ -12,7 +12,7 @@
 // check that should hold does not.
 
 import { readFileSync } from "node:fs";
-import { openVwx } from "../../core/index.ts";
+import { openVwx } from "@rodeo.build/vwx";
 import { namesOf, labelOf, kindName } from "./describe.ts";
 import { fuzzyMatch, fuzzyScore } from "./fuzzy.ts";
 import { runQuery } from "./query.ts";

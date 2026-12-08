@@ -7,7 +7,7 @@ import { onDocument } from "../../app/ext.ts";
 import { onHiddenChange } from "../../app/hiddenObjects.ts";
 import { onColouringChange } from "../../app/space/colour.ts";
 import { store } from "../../app/state.ts";
-import type { ChangeEvent, EditSession } from "../../core/index.ts";
+import type { ChangeEvent, EditSession } from "@rodeo.build/vwx";
 import type { PluginWorker } from "./worker.ts";
 
 /** How long the edits must pause before listeners hear of them. */

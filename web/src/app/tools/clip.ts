@@ -3,7 +3,7 @@
 // rectangle, Inclusion keeps only what is inside, Split keeps both, as separate
 // objects. Open shapes and shapes the rectangle misses are left as they are.
 
-import type { NewShape, Pt } from "../../core/index.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { dist, normalizeRect } from "../geom.ts";
 import { store } from "../state.ts";

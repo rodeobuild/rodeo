@@ -1,8 +1,8 @@
 // Checks that two sessions editing one drawing at once end with the same bytes
 // once their changes are combined through transformSplice (as the collaboration server does).
 import { readFileSync } from "node:fs";
-import { openVwx, type SpliceOp } from "../src/core/index.ts";
-import { transformSplice } from "../src/core/splice.ts";
+import { openVwx, type SpliceOp } from "@rodeo.build/vwx";
+import { transformSplice } from "@rodeo.build/vwx/splice";
 
 const file = process.argv[2] ?? new URL("../../samples/sample.vwx", import.meta.url).pathname;
 const bytes = new Uint8Array(readFileSync(file));

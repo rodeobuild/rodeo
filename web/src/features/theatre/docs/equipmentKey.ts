@@ -16,7 +16,7 @@ import { errorMessage, toast } from "../../../app/toast.ts";
 import { placedDrawing } from "../../../app/tools/circulation.ts";
 import { markerParts } from "../../../app/tools/markers.ts";
 import { formatLength } from "../../../app/units.ts";
-import type { EditSession, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../../../core/index.ts";
+import type { EditSession, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { colorOf } from "../gels.ts";
 import { INSTRUMENT } from "../fixture.ts";
 import { fixtures } from "../instrument.ts";

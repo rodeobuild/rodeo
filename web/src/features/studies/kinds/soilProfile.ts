@@ -3,7 +3,7 @@
 // the layers named and the water table where it stands. The column is as tall as the ground is
 // deep: fitted to the Size, or drawn at the layer's scale.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { fill, line, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import type { BuildContext, StudyKind, Values } from "../kind.ts";

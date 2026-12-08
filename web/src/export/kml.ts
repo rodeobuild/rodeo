@@ -3,7 +3,7 @@
 // Vectorworks' help says only that it exports 3D components to KML, so the shape of the file is
 // KML 2.2's plain geometry: no COLLADA model inside a KMZ.
 
-import type { Mesh3D, Pt } from "../core/types.ts";
+import type { Mesh3D, Pt } from "@rodeo.build/vwx/types";
 
 export interface KmlPlace {
   readonly lat: number;

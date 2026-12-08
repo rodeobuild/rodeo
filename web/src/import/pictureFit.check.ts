@@ -6,7 +6,7 @@
 // that the map sends each picture pixel corner to the corner the reader gives it (1e-9), that the placed box is the
 // axis box of the corners, cut to the clip's box, and that a clip which misses the picture places nothing.
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { pictureCanvas, pictureFit, pictureShow, CANVAS_MAX_PIXELS, CANVAS_MAX_SIDE, needsCanvas, pictureOpacity, type PictureCanvas } from "./pictureFit.ts";
 
 let failures = 0;

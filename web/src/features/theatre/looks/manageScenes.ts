@@ -5,7 +5,7 @@
 // asking. The list is written to the drawing (show.ts) on OK, or with Go!, in one undo step. Devices deleted
 // since a scene was saved are counted and left out; ones added since stay as they are.
 
-import type { EditSession } from "../../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { attempt } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { confirmDialog, showDialog } from "../../../app/menubar.ts";

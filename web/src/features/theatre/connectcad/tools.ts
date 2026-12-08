@@ -9,7 +9,7 @@
 // its rotation) and ReRoute Circuits (the circuits selected follow the one clicked, bussed on it, or
 // a drag's distance apart). What they make is in schematic.ts and legend.ts.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { ACCENT } from "../../../app/renderer.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";

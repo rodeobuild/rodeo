@@ -3,7 +3,7 @@
 // solar time, core/sun.ts), shadows, ambient light and the clip cube; and how its render modes draw
 // (View > Rendering's Shaded Options and Line Render Options).
 
-export { dayOfYear, equationOfTime, MONTHS, sunPlace, type SunPlace } from "../core/sun.ts";
+export { dayOfYear, equationOfTime, MONTHS, sunPlace, type SunPlace } from "@rodeo.build/vwx/sun";
 
 export type Projection = "perspective" | "orthogonal";
 

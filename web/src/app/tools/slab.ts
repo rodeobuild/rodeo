@@ -5,7 +5,7 @@
 // slab's (Preferences chooses which, one per style and thickness). It goes on the active layer in
 // the active class, one undo step, selected; the tool stays active for more.
 
-import type { ObjectInfo, Pt, SlabTemplate } from "../../core/index.ts";
+import type { ObjectInfo, Pt, SlabTemplate } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";

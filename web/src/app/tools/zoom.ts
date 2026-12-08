@@ -4,7 +4,7 @@
 // mode's click. The point under the cursor stays put on a click zoom. Zooming
 // changes only the view, never the drawing, and the tool stays active afterwards.
 
-import type { BBox, Pt } from "../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import { dist, normalizeRect } from "../geom.ts";
 import { glide } from "../glide.ts";
 import type { View } from "../view.ts";

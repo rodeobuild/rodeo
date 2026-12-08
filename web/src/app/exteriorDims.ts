@@ -7,7 +7,7 @@
 // that side) and the overall size. A chain that would say no more than the next one out is left
 // out. Measured to the outer faces, or to the walls' centrelines (their control lines' ends).
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { ringArea, wallPolys } from "./wallPolys.ts";
 
 export interface ExteriorWall {

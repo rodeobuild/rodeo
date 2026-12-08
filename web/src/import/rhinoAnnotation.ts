@@ -8,7 +8,7 @@
 // A dimension's text is its measurement in the file's length display, or its own text with "<>" for the
 // measurement; the decimal places are not in rhino3dm's API, so two are used.
 
-import type { NewShape, Pt } from "../core/types.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx/types";
 
 /** A point in the file's units, as rhino3dm gives it (its X, Y and Z); z is dropped in plan. */
 export interface AnnotationPoint {

@@ -3,7 +3,7 @@
 // the sun and north. Everything is in mm on paper (draw.ts) and takes its colours and sizes from the
 // Style (style.ts).
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { arcPoints, bounds, circle, fill, line, pen, polar, polygon, pt, rect, text, textWidth, type Box, type Item, type Pen } from "./draw.ts";
 import type { BuildContext, DateParts, PlaceValues } from "./kind.ts";
 import { ground, mix, type Style } from "./style.ts";

@@ -3,7 +3,7 @@
 // Builds the kind with given settings and tests its solids (radii, heights, volumes, closed parts,
 // openings), its plan's items, the arc's length and angle, the popups, the follow rule and problem().
 
-import type { RecordValue } from "../../../core/index.ts";
+import type { RecordValue } from "@rodeo.build/vwx";
 import { contextOf, renderBuilding } from "../engine.ts";
 import { valuesOf, type BuildingKind } from "../kind.ts";
 import { volume, type Built, type Face, type SolidPart } from "../kit.ts";

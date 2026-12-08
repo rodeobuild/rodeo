@@ -10,7 +10,7 @@
 // sheet), so the caller only centres the sheet. A stream that cannot be read to its end stops at the first
 // opcode it does not know (its operands can't be sized), and the stop is reported, never a crash.
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { aciColor, type DxfEntity, type DxfShape, type DxfStyle } from "./dxf.ts";
 import { applyAffine, count, type Affine, type Skipped } from "./dwfXps.ts";
 

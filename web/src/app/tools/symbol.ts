@@ -6,7 +6,7 @@
 // as Vectorworks' Symbol Insertion tool does. The tool stays active for more. Esc
 // drops a placement under way, then the chosen symbol.
 
-import type { ObjectInfo, Pt } from "../../core/index.ts";
+import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { dist } from "../geom.ts";
 import { symbolGeometry, symbolNameOf } from "../panels/resources.ts";

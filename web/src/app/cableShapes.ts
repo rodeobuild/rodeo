@@ -4,7 +4,7 @@
 // parts that covers a cable's length, and a cable's connector markers where those parts meet, its
 // start and end markers and its middle label. Kept apart from the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "./geom.ts";
 import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
 

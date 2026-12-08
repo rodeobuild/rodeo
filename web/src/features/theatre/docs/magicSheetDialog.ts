@@ -10,7 +10,7 @@ import { markerParts } from "../../../app/tools/markers.ts";
 import type { Part } from "../../../app/tools/detailing.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
-import type { EditSession, NewShape } from "../../../core/index.ts";
+import type { EditSession, NewShape } from "@rodeo.build/vwx";
 import type { Fixture } from "../fixture.ts";
 import { fixtures } from "../instrument.ts";
 import { stageFrame } from "../stageTool.ts";

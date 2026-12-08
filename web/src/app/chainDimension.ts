@@ -22,7 +22,7 @@
 // time, so it has to be on its layer, not in a group.
 // A chain left with one dimension is that dimension, out of its group. One undo step each.
 
-import type { EditSession, LinearDimensionInfo, Pt } from "../core/index.ts";
+import type { EditSession, LinearDimensionInfo, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup, setSelection, undo } from "./commands.ts";
 import { dimensionValue } from "./dimension.ts";
 import { appContext } from "./ext.ts";

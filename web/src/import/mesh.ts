@@ -8,7 +8,7 @@
 // ASCII solids. An OBJ's and a glTF's lines and points make a tree; compressed geometry is left out and counted.
 // It reads what export/model3d.ts, export/threeds.ts and export/stl.ts write.
 
-import type { NewShape } from "../core/types.ts";
+import type { NewShape } from "@rodeo.build/vwx/types";
 import { parse3ds, parse3dsZip } from "./threeds.ts";
 import { baseKey, decodeText as objText, det3, placementOf, treeFaces, treeLines, treeTop as kitTreeTop, unfoldTree } from "@rodeo.build/format";
 // the tree and placement helpers moved to @rodeo.build/format; kept here for the code that imports them from mesh.ts

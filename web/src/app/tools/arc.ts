@@ -10,7 +10,7 @@
 //   it in, and the end; the arc runs from the start along that direction.
 // In By Radius mode Shift snaps angles to 15 degrees. Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
 import { clamp, dist, ellipsePoints } from "../geom.ts";
 import { ACCENT } from "../renderer.ts";

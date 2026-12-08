@@ -10,7 +10,7 @@
 // places an octagon there with its name beside it, or a 2D locus for the Standard 3D and Locus Points
 // Only shapes.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { pathLength } from "../cableShapes.ts";
 import { backsplashLine, countertopProblem, focusPoint } from "../fixtureShapes.ts";
 import { toast } from "../toast.ts";

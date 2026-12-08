@@ -4,7 +4,7 @@
 // shows the angle or ratio until a click sets it; or it's typed. Rodeo has no solid-modeling kernel, so the solid
 // comes back a mesh of many small faces (deformShapes.ts has the sums).
 
-import type { Vec3 } from "../../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 import { anyAcross, bendMap, bendTooTight, bulgeMap, deformed, deformedAround, farHeight, mappedLines, pointsOf, sizeOfPoints, taperMap, twistFaceMap, twistMap, type Bend, type Frame, type PointMap } from "../deformShapes.ts";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";

@@ -3,7 +3,7 @@
 // plain group the Existing Tree tool draws, so a column goes into a parameter only if it has one, and the record keeps the
 // rest. Settings can be kept by name in this browser.
 
-import type { EditSession, Pt, RecordFieldSpec } from "../core/index.ts";
+import type { EditSession, Pt, RecordFieldSpec } from "@rodeo.build/vwx";
 import { attempt, setSelection, zoomToSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";

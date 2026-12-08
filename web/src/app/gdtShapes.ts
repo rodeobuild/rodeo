@@ -4,7 +4,7 @@
 // than font glyphs, so they look the same whatever fonts a drawing has. Sizes are in text heights;
 // the tool passes the height on paper times the layer scale.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { placed } from "./detailShapes.ts";
 import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
 

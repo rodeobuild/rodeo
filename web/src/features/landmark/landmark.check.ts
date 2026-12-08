@@ -6,9 +6,9 @@
 // a row in number order with their layer; an outline's area; CSV quoting; area units; and the 3D shapes
 // a redraw makes: a canopy closed and inside its box, a slab's faces, a flat bed facing up.
 
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx } from "../../core/index.ts";
-import type { PluginFieldSpec, RecordValue } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { PluginFieldSpec, RecordValue } from "@rodeo.build/vwx";
 import { addRodeoPlant } from "./rodeoPlant.ts";
 import { areaUnit, EXISTING_TREE, LAUBWERK, paramsOf, PLANT, PLANT_RECORD } from "./read.ts";
 import { areaQuantities, plantSchedule, scheduleCsv, treeSchedule } from "./scheduleRows.ts";

@@ -7,7 +7,7 @@
 // boundary moves: Vectorworks' areas aren't always its polygons' (FORMAT.md, "Space objects").
 // Free of the page: a caller passes the look new objects take.
 
-import type { Attributes, EditSession, NewShape, Pt } from "../../core/index.ts";
+import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { labelParts } from "./label.ts";
 import { boundaryOf, centroidOf, F, figureValues, figuresOf, frameOf, insideRing, keptBoundaries, measured, netBoundaryOf, setBoundary, setRing, setSpaceValues, signedArea, spaceOf, storedFigures, type Space, type SpaceFigures } from "./model.ts";
 import { prismFaces, volumeSpan } from "./volume.ts";

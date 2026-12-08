@@ -13,7 +13,7 @@ import { store, type ToolId } from "../../app/state.ts";
 import { closedOutline } from "../../app/surfaces.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { wallPolys } from "../../app/wallPolys.ts";
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { applyBuilding, layersField, buildingWindows, setToolValues, toolValues } from "./driver.ts";
 import { buildingKind, buildingKinds, buildingOf, placeOnRing } from "./engine.ts";
 import type { BuildingKind } from "./kind.ts";

@@ -96,7 +96,7 @@ function document(): string {
 const CONTRIBUTING = `## Ticking a row
 
 1. **Find a file of that version.** Use a file anyone may download: a reader's own test files, a standards body's samples, or one you made. [Where to find test files](#where-to-find-test-files) lists sources by format. Don't commit files you have no right to share; a check can take a path instead.
-2. **Make it work.** Readers are in \`web/src/import/\` and \`web/src/core/\` (Vectorworks), writers in \`web/src/export/\`. A writer takes its version as an option and exports the list it writes (\`DXF_VERSIONS\`, \`IFC_VERSIONS\`); a new version is a real file of that version, with only what that version allows, not the newest file with another number on it.
+2. **Make it work.** Readers are in \`web/src/import/\` and \`web/packages/vwx/src/\` (Vectorworks), writers in \`web/src/export/\`. A writer takes its version as an option and exports the list it writes (\`DXF_VERSIONS\`, \`IFC_VERSIONS\`); a new version is a real file of that version, with only what that version allows, not the newest file with another number on it.
 3. **Add a check.** A \`*.check.ts\` beside the code, run with \`npx tsx\`. For an export, write a small model in that version, read it back, and say in the pull request which outside reader accepted the file (the table under each format names one).
 4. **Change the row** in \`web/src/convert/versions.ts\`, then run \`npx tsx scripts/versions.ts write\` in \`web/\` to write this page again. \`npx tsx scripts/versions.ts check\` fails when the two disagree.
 

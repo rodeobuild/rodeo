@@ -1,7 +1,7 @@
 // Node check of the KML writer. Run from web/: npx tsx src/export/kml.check.ts
 
 import assert from "node:assert/strict";
-import type { Mesh3D } from "../core/types.ts";
+import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { kmlDocument } from "./kml.ts";
 
 const mesh = (objectId: string, layerId: string, color: string, z = 0, opacity = 1): Mesh3D =>

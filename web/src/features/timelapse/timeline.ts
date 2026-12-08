@@ -2,7 +2,7 @@
 // or the saved versions of a cloud drawing (each a keyframe). A timeline gives the drawing at each
 // of a timelapse's frames, spread evenly over the history or the versions.
 
-import { openVwx, type ChangeEvent, type VwxDocument } from "../../core/index.ts";
+import { openVwx, type ChangeEvent, type VwxDocument } from "@rodeo.build/vwx";
 import { changesOf, positionOf, type HistoryOp } from "./history.ts";
 import { Replayer } from "./replay.ts";
 

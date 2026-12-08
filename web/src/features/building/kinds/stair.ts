@@ -6,7 +6,7 @@
 // the first flight runs along +x and y is across it, left of travel being +y. A "Right" turn is the
 // "Left" one mirrored in y. The geometry is built unmirrored and mirrored once when it is put in place.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, info, integer, length, material, text, type BuildingKind, type Values } from "../kind.ts";
 import { bar, mirroredY, planArrow, planDashes, planPoly, planText, prism, rectRing, slopedPrism, type Built, type Face, type PlanItem, type SolidPart } from "../kit.ts";

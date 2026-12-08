@@ -8,7 +8,7 @@
 // from is drawn another way (a circle as a polygon, a polygon as a closed line, a line as lines),
 // and every such change is counted for the report.
 
-import type { Attributes, EditSession, NewShape, Pt } from "../../core/index.ts";
+import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { heightLookup, surfaceOf } from "../../app/siteModelShapes.ts";
 import type { Rect } from "./clip.ts";
 import { groundFaces, groundOf, LIFT, treeParts, treeSpots, type Face } from "./ground3d.ts";

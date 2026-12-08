@@ -5,7 +5,7 @@
 // each edit the ones whose spaces or links have changed are drawn again in the same undo step. A link whose
 // space has gone goes with it.
 
-import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../core/index.ts";
+import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { adjacencyScore, clampStrength, fingerprint, linkEnds, linkWeight, matrixDrawing, stackDrawing, type DiagramText, type MatrixCell, type StackRow } from "./adjacencyShapes.ts";
 import { attempt, setEditGroup, turnAbout } from "./commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";

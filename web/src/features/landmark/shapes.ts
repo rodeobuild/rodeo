@@ -2,7 +2,7 @@
 // hardscape's slab, a landscape area's bed. Faces as addMeshes takes them (flat x, y, z triples, mm), kept
 // apart from the page so they run in a check.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 /** steps round a canopy or trunk, and up a canopy */
 const ROUND = 16;

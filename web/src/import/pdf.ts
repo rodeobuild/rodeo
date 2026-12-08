@@ -19,8 +19,8 @@
 // password (pdfCrypt.ts); one that needs a password is refused. Streams decode with the Flate, LZW, ASCII hex,
 // ASCII85 and run-length filters, with PNG and TIFF predictors; fax (CCITT) and JBIG2 pictures decode to 1-bit rows.
 
-import { crc32, setU32be } from "../core/bytes.ts";
-import type { BBox, Pt } from "../core/types.ts";
+import { crc32, setU32be } from "@rodeo.build/vwx/bytes";
+import type { BBox, Pt } from "@rodeo.build/vwx/types";
 import { STANDARD_ENCODINGS, STANDARD_WIDTHS } from "./pdfStandard.ts";
 import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, type TrueTypeProgram } from "./pdfFont.ts";
 import { collectionCharacters, embeddedCMap, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";

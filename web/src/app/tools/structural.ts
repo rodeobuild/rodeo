@@ -4,7 +4,7 @@
 // Break 2's pair at both ends of a shortened length, a click on each. Plain objects where
 // Vectorworks makes plug-in objects.
 
-import type { NewShape, Pt } from "../../core/index.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { placed } from "../detailShapes.ts";
 import { polygonSection } from "../engineeringProperties.ts";
 import { dist } from "../geom.ts";

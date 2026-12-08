@@ -3,7 +3,7 @@
 // resampling of a picture through a matrix, and the matrix that maps the new canvas's pixels back
 // to a picture's pixels. Matrices are 9 numbers, row by row. Points are plain {x, y}.
 
-import type { BBox } from "../../core/index.ts";
+import type { BBox } from "@rodeo.build/vwx";
 import type { Raster } from "./types.ts";
 import { newRaster } from "./types.ts";
 

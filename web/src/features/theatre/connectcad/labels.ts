@@ -7,7 +7,7 @@
 // (labelTools.ts) add those where a label is clicked. Page and label outlines are drawn in the class
 // Label Outlines, which the PDF leaves out. labelShapes.ts has the sums.
 
-import type { Attributes, BBox, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../../../core/index.ts";
+import type { Attributes, BBox, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "../../../app/commands.ts";
 import { firstFree, NEW_SHEET } from "../../../app/createViewport.ts";
 import { h } from "../../../app/dom.ts";

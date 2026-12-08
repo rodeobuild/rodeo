@@ -23,7 +23,7 @@
 // bar out, its first field ready, as a datum is set.
 
 import "./databar.css";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { byId, h } from "./dom.ts";
 import type { Row } from "./menu.ts";
 import { store } from "./state.ts";

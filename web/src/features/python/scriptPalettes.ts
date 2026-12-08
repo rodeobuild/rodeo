@@ -14,8 +14,8 @@ import { confirmDialog, showDialog } from "../../app/menubar.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
 import { showAlert } from "../plugins/ui.ts";
-import { documentScripts } from "../../core/docScripts.ts";
-import { Model } from "../../core/model.ts";
+import { documentScripts } from "@rodeo.build/vwx/docScripts";
+import { Model } from "@rodeo.build/vwx/model";
 import { isVectorscript } from "./runPy.ts";
 
 export const SCRIPT_PALETTES = "scriptPalettes";

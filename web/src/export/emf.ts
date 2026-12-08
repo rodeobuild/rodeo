@@ -9,7 +9,7 @@
 // Helvetica's advance and the line turned by the font's escapement. Images aren't written; the caller
 // is told how many were left out.
 
-import { helveticaWidth } from "../core/helvetica.ts";
+import { helveticaWidth } from "@rodeo.build/vwx/helvetica";
 import { decodePng } from "../import/glbPng.ts";
 import { decodeJpeg } from "../import/emfJpeg.ts";
 import type { DrawnPage } from "./pdf.ts";

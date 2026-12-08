@@ -2,8 +2,8 @@
 // makes a mesh of flat pieces (Unfold Surfaces, polygons), from solids and meshes, and from curves that are
 // 3D polygons or 2D shapes; Extend and Rebuild NURBS change 3D polygons and meshes.
 
-import { MAX_CSG_TRIANGLES } from "../core/csg.ts";
-import type { ObjectInfo } from "../core/index.ts";
+import { MAX_CSG_TRIANGLES } from "@rodeo.build/vwx/csg";
+import type { ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { SOLID_OPERANDS } from "./compose.ts";
 import { h } from "./dom.ts";

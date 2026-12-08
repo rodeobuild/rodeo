@@ -2,8 +2,8 @@
 //   npx tsx src/import/gltfGlass.check.ts
 // Built in code: a drawing with one extruded rectangle whose fill is 40% opaque, written to a GLB and read back.
 // The same shape at full opacity must come back with no opacity, so the round trip is not just any alpha.
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { exportGlb } from "../export/model3d.ts";
 import { parseGltf, type MeshFile } from "./mesh.ts";
 

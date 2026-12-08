@@ -12,7 +12,7 @@ import { store } from "../../app/state.ts";
 import { formatLength } from "../../app/units.ts";
 import type { View3D, ViewDrawer } from "../../app/view3d.ts";
 import { wallSources } from "../../app/wallSources.ts";
-import type { EditSession, Pt, Vec3 } from "../../core/index.ts";
+import type { EditSession, Pt, Vec3 } from "@rodeo.build/vwx";
 import { frameOf, setCorners } from "./driver.ts";
 import { buildingOf, editBuilding, pathOf } from "./engine.ts";
 

@@ -2,7 +2,7 @@
 // again to set its rotation, and name it. Position Symbol and Automatic Numbering are in its Preferences; a
 // symbol picked in Resources is used until one is chosen there.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "../../../app/geom.ts";
 import { countOn } from "../../../app/lightingDeviceShapes.ts";
 import { symbolDefsOf, symbolGeometry } from "../../../app/panels/resources.ts";

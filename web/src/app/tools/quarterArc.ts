@@ -5,7 +5,7 @@
 // else a quarter ellipse. Either is a polyline, as Vectorworks lists quarter arcs: a circular one
 // with an arc vertex, an elliptical one through points on the ellipse. Esc cancels.
 
-import { polylineOutline, type Pt } from "../../core/index.ts";
+import { polylineOutline, type Pt } from "@rodeo.build/vwx";
 import { quarterArc } from "../basicShapes.ts";
 import { addAndSelect } from "../commands.ts";
 import { dist } from "../geom.ts";

@@ -6,7 +6,7 @@
 // edge's midpoint. Delete Vertex clicks vertices away. Clicking off the grips selects the
 // object there.
 
-import type { EditSession, NewShape, ObjectInfo, Pt, Shape, VertexKind, VwxDocument } from "../../core/index.ts";
+import type { EditSession, NewShape, ObjectInfo, Pt, Shape, VertexKind, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { pluginDriver } from "../ext.ts";
 import { dist, distToSegment, normalizeRect } from "../geom.ts";

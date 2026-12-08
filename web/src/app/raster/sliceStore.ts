@@ -5,7 +5,7 @@
 // The canvas is read asynchronously (its picture's pixels), so it is kept here and refreshed when the
 // picture changes; the overlay reads it at once.
 
-import type { BBox, EditSession, ObjectInfo } from "../../core/index.ts";
+import type { BBox, EditSession, ObjectInfo } from "@rodeo.build/vwx";
 import { appContext } from "../ext.ts";
 import { store } from "../state.ts";
 import { docCanvas, layerImages, toPixel, toWorld } from "./pixels.ts";

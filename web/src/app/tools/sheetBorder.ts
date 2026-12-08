@@ -3,7 +3,7 @@
 // what it shows, as plain 2D objects grouped in the active class, its sizes on paper times the
 // layer's scale. A click places the border centred on it; the pointer previews it. Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { MAX_ZONES, SHEET_SIZES, sheetBorder, type CropMarks, type SheetBorder } from "../sheetBorderShapes.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

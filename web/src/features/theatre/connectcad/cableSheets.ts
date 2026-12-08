@@ -9,7 +9,7 @@
 // gets only the home run toward it (cableSheetShapes.ts). Vectorworks' viewports can take any view;
 // these are plans.
 
-import type { Attributes, BBox, EditSession, NewShape, Pt, VwxDocument } from "../../../core/index.ts";
+import type { Attributes, BBox, EditSession, NewShape, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "../../../app/commands.ts";
 import { drawnBox, firstFree, NEW_SHEET, viewportClasses, viewportNamesTaken } from "../../../app/createViewport.ts";
 import { appContext } from "../../../app/ext.ts";

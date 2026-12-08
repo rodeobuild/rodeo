@@ -15,7 +15,7 @@
 // along a clicked path, labelled with its weights. Truss Junction, Base Plate and Truss Tower take
 // a click (a press dragged turns them): a junction block, a plate on the layer, a tower standing on one.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
 import { pathLength } from "../cableShapes.ts";
 import { colorMatcher } from "../pdfImport.ts";

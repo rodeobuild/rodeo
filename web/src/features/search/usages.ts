@@ -4,7 +4,7 @@
 // read-only, so the usage found is the instance that draws them). A class also counts
 // viewports on sheet layers that override its visibility. Pure: no DOM.
 
-import type { ObjectInfo, ResourceInfo, VwxDocument } from "../../core/index.ts";
+import type { ObjectInfo, ResourceInfo, VwxDocument } from "@rodeo.build/vwx";
 import { anchorId, isDerivedId, labelOf, namesOf, type Names } from "./describe.ts";
 
 /** Something a usage search looks for. */

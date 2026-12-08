@@ -5,7 +5,7 @@
 // the same version.
 
 import { defaultWrite, versionsOf, writeVersions } from "../convert/versions.ts";
-import { VWX_EXPORT_YEARS } from "../core/yearExport.ts";
+import { VWX_EXPORT_YEARS } from "@rodeo.build/vwx/yearExport";
 // the dialog loads on first use, so this module (and its check) runs without the DOM
 import type { PrefField } from "./toolPrefs.ts";
 

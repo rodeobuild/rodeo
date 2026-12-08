@@ -8,8 +8,8 @@
 // that doesn't answer within BATCH_MS (stuck on a body, or ended without an error), is terminated, its
 // batch keeps the faces its edges make, and the next batch starts a new worker.
 
-import { heldEntry, tokenOf } from "../core/held.ts";
-import { applyXt, cancelXt, pendingXt, XT_BATCH, type XtJob, type XtReply, type XtRequest, type XtResult } from "../core/parasolid.ts";
+import { heldEntry, tokenOf } from "@rodeo.build/vwx/held";
+import { applyXt, cancelXt, pendingXt, XT_BATCH, type XtJob, type XtReply, type XtRequest, type XtResult } from "@rodeo.build/vwx/parasolid";
 
 /** The least time between redraws while faces keep arriving, ms. */
 const REDRAW_MS = 1500;

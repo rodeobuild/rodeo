@@ -4,7 +4,7 @@
 // (-500, 1000) crosses up = 0 at across -500 x 5000 / 6000 = -416.7, inside the wall, so it's blocked; the
 // line to (500, 1000) crosses at +416.7, past the wall's end, so it's seen.
 
-import type { Shape } from "../../../core/index.ts";
+import type { Shape } from "@rodeo.build/vwx";
 import assert from "node:assert/strict";
 import { DEFAULT_STAGE } from "../stage.ts";
 import { cellCentres, coverageGrid, coverageStats, MAX_SEATS, sampleSeats, seesPoint, segmentsMeet, wallsOf, type Wall } from "./coverage.ts";

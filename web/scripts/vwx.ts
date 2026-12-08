@@ -2,8 +2,8 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
-import { openVwx } from "../src/core/index.ts";
-import type { EditSession, LayerInfo, VwxDocument } from "../src/core/types.ts";
+import { openVwx } from "@rodeo.build/vwx";
+import type { EditSession, LayerInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { exportDxf } from "../src/export/dxf.ts";
 import { exportPdf } from "../src/export/pdf.ts";
 import { exportSvg } from "../src/export/svg.ts";

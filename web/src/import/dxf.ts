@@ -5,12 +5,12 @@
 // what export/dxf.ts writes, plus the common AutoCAD entities; anything else is counted as skipped.
 // import/dwg.ts decodes a .dwg file into the same entries, and drawingOf walks them for both.
 
-import type { Affine, GradientStop, NewShape, Pt } from "../core/types.ts";
+import type { Affine, GradientStop, NewShape, Pt } from "@rodeo.build/vwx/types";
 import type { DrawnGradient } from "./building.ts";
 import { clipEntities, clipOf } from "./xclip.ts";
 import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
-import { TEXT_ASCENT } from "../core/geometry.ts";
-import { helveticaWidth } from "../core/helvetica.ts";
+import { TEXT_ASCENT } from "@rodeo.build/vwx/geometry";
+import { helveticaWidth } from "@rodeo.build/vwx/helvetica";
 import { paperDashes } from "./dashes.ts";
 import { thickenedFaces } from "./dxfThick.ts";
 import { hexBytes, oleFrameCorners, olePictureOf } from "./olePicture.ts";

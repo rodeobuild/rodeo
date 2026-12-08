@@ -2,7 +2,7 @@
 // right edge that each hold their own height and a pad at the bottom of the wall, so the ground can be retained on one side
 // and sculpted on the other. It's a plug-in with Rodeo's own name, placed at its first corner; the wall isn't tied to it.
 
-import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../core/index.ts";
+import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { registerModifierSource, registerPluginDrivers, registerSurfaceSender, type PluginDriver, type PluginWidget } from "./ext.ts";
 import {

@@ -5,7 +5,7 @@
 // the size set in Preferences (paper mm, times the layer scale); the cloud is one
 // polygon in the active class.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
 import { dist, normalizeRect, signedArea } from "../geom.ts";
 import { store } from "../state.ts";

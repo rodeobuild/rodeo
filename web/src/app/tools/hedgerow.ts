@@ -4,7 +4,7 @@
 // grouped in the active class, and reports its length and how many of each plant it takes. Esc
 // cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist, signedArea } from "../geom.ts";
 import { hedgerow, parsePlants, plantCounts, plantsText, type HedgeAlign, type HedgeBorder, type Hedgerow, type HedgerowPlan } from "../hedgerowShapes.ts";
 import { store } from "../state.ts";

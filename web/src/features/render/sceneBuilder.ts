@@ -9,7 +9,7 @@ import { PhysicalSpotLight } from "three-gpu-pathtracer";
 import { beamGroup, boxReach, disposeBeams, surfaceReaches } from "../../app/beams.ts";
 import { MAX_LAMPS, type Viz3D } from "../../app/heliodon.ts";
 import type { ModelFace } from "../../app/view3d.ts";
-import type { Light3D } from "../../core/index.ts";
+import type { Light3D } from "@rodeo.build/vwx";
 import { libraryTextures, type LibraryTextures } from "./library.ts";
 import { makeMaterial, releaseLibraryMaps, updateMaterial } from "./materials.ts";
 import { materialKey, type RenderSettings } from "./settings.ts";

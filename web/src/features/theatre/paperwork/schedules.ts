@@ -6,7 +6,7 @@
 // them), the printed name and the column heads at the top of every page's worth of rows, and the columns
 // sharing the page's width by their Wide, Medium or Narrow. Pure, so Node can check it.
 
-import type { NewSheetCell, NewWorksheet } from "../../../core/index.ts";
+import type { NewSheetCell, NewWorksheet } from "@rodeo.build/vwx";
 import { naturalCompare, patchText, type Fixture } from "../fixture.ts";
 import { colorCuts, goboPull, shopOrder } from "./reports.ts";
 

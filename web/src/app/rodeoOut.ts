@@ -5,8 +5,8 @@
 // has them read into memory before that file is replaced (isReplaced), and the placed ones are read from
 // the new file's model from then on.
 
-import { blobSource, type ByteSource, type EditSession, FileStream, heldTables, type Written } from "../core/index.ts";
-import { checkEntry, MemorySink, readExtras, readRodeoIndex, type RodeoSink, type RodeoSourceInput, type RodeoWritten, writeRodeo } from "../core/rodeoFile.ts";
+import { blobSource, type ByteSource, type EditSession, FileStream, heldTables, type Written } from "@rodeo.build/vwx";
+import { checkEntry, MemorySink, readExtras, readRodeoIndex, type RodeoSink, type RodeoSourceInput, type RodeoWritten, writeRodeo } from "@rodeo.build/vwx/rodeoFile";
 import { deflater, inflater } from "./inflate.ts";
 import { type DrawingSource, dropSources, replaceSourceBlob, sourcesOf } from "./drawingSources.ts";
 import { toast } from "./toast.ts";

@@ -21,7 +21,7 @@ import { store } from "../../app/state.ts";
 import { note, reportFailure } from "../../app/reports.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import type { View3D } from "../../app/view3d.ts";
-import type { CameraInfo } from "../../core/index.ts";
+import type { CameraInfo } from "@rodeo.build/vwx";
 import { fitShot, shotOfCamera, shotOfView, type Shot } from "./camera.ts";
 import { optionValues, renderEngines, type EngineOutput, type OptionValues, type RenderEngine } from "./engines.ts";
 import { engineFields, type EngineFields } from "./engineFields.ts";

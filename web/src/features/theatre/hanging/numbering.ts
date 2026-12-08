@@ -1,7 +1,7 @@
 // The sums behind a hanging position: the order its devices are numbered in, the numbers, which position a
 // point is over and what hangs on it weighs. Kept apart from the page so a check can run it.
 
-import type { BBox, Pt } from "../../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 
 export const NUMBER_DIRECTIONS = ["Left to Right", "Right to Left", "Bottom to Top", "Top to Bottom"] as const;
 export type NumberDirection = (typeof NUMBER_DIRECTIONS)[number];

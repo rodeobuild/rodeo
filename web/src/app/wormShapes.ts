@@ -6,7 +6,7 @@
 // at the throat, its outside as a worm gear's (the throat diameter plus 0.4775 of the pitch for one
 // or two starts, 0.3183 for three or four). Pure geometry in mm, centred on the origin.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { keyway, type HoleDrawing } from "./machineShapes.ts";
 import { empty, MAX_GEAR_TEETH, MIN_GEAR_TEETH, spurGearFront, wheelProblem, wheelSide, type Wheel } from "./gearShapes.ts";
 import { MAX_SPOKES, spokeOpenings } from "./pulleyShapes.ts";

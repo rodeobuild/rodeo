@@ -11,8 +11,8 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { decodePng } from "../import/glbPng.ts";
 import { chunk, concat, keyedSpec, makePng, paeth, PNG_KINDS, pngSpec, same, truth, u32 } from "../import/pngFixtures.ts";
 import { openPdf } from "../import/pdf.ts";

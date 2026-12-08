@@ -5,7 +5,7 @@
 // plug-in, as this command always did. The scope is the active layer's top-level objects, or the
 // children of the group being edited. The preferences are kept per browser.
 
-import type { ObjectInfo, VwxDocument } from "../core/index.ts";
+import type { ObjectInfo, VwxDocument } from "@rodeo.build/vwx";
 import { setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { isLockedObject } from "./lockedObjects.ts";

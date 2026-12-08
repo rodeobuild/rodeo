@@ -3,7 +3,7 @@
 // pins, and an offset link from the side or above. Pure geometry in mm, centred on the origin (a
 // chain starts there and runs right).
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { empty, wheelFront, wheelProblem, wheelSide, type Wheel } from "./gearShapes.ts";
 import type { HoleDrawing } from "./machineShapes.ts";
 

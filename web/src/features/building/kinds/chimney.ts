@@ -3,7 +3,7 @@
 // and an optional fireplace recessed into its front. The origin is the centre of the stack at its foot;
 // the stack runs along x (its width) and y (its depth), and z up.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, info, integer, length, material, number, text, type BuildingKind, type BuildContext, type Values } from "../kind.ts";
 import { box, circleRing, planDashes, planPoly, planText, pt, prism, rectRing, slopedPrism, volume, type Built, type Face, type PlanItem, type SolidPart } from "../kit.ts";

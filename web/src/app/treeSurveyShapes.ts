@@ -1,7 +1,7 @@
 // Import Tree Survey File's sums: a file's rows as columns and data, which parameter and unit a column's name suggests, and
 // where each row says its tree stands. Kept apart from the page (treeSurveyImport.ts) so a check can run it. Lengths in mm.
 
-import type { Pt, RecordField } from "../core/index.ts";
+import type { Pt, RecordField } from "@rodeo.build/vwx";
 import { parseDegrees, type LatLon } from "./geoShapes.ts";
 import { fieldLength, FIELD_UNITS, guessParameter, TREE_PARAMETERS, type FieldMapping, type FieldUnit, type TreeParameter } from "./treeMapping.ts";
 

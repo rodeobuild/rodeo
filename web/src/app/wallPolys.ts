@@ -2,7 +2,7 @@
 // each joined area or the holes in it as rings.
 
 import polygonClipping, { type MultiPolygon, type Pair, type Polygon } from "polygon-clipping";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 /** A ring's area. */
 export const ringArea = (ring: readonly Pt[]): number => Math.abs(ring.reduce((a, p, i) => a + p.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * p.y, 0)) / 2;

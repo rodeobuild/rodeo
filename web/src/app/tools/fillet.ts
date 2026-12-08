@@ -7,7 +7,7 @@
 // corner.ts) leave the lines as they are, split them at the tangent points or
 // trim them back to them; each fillet is one undo step.
 
-import type { ObjectInfo, Pt } from "../../core/index.ts";
+import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { dataBar, FIELD_RADIUS, type BarStage, type BarValues } from "../databar.ts";
 import { filletRadius, setFilletRadius } from "../filletRadius.ts";

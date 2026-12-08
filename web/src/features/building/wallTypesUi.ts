@@ -13,7 +13,7 @@ import { toast } from "../../app/toast.ts";
 import { toolPrefs } from "../../app/toolPrefs.ts";
 import { formatLength } from "../../app/units.ts";
 import { registerWallSource } from "../../app/wallSources.ts";
-import { plainWallSize, type EditSession } from "../../core/index.ts";
+import { plainWallSize, type EditSession } from "@rodeo.build/vwx";
 import { readShow, writeShowIn } from "../theatre/show.ts";
 import "./building.css";
 import { layersThickness, parseLayers } from "./layers.ts";

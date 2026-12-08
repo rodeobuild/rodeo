@@ -3,7 +3,7 @@
 // In the 3D view a click on a face of the model puts it on that face, and a click on nothing puts it on the
 // active working plane, or else at that Elevation.
 
-import type { Pt, Vec3 } from "../../core/index.ts";
+import type { Pt, Vec3 } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { appContext, on3d } from "../ext.ts";
 import { store } from "../state.ts";

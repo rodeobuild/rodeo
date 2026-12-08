@@ -5,7 +5,7 @@
 // not in the list. Device and socket names match whatever their case. Kept apart so it runs without
 // the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export type Table = readonly (readonly string[])[];
 

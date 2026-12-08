@@ -6,7 +6,7 @@
 // paper line weight. Reset puts back the lists Rodeo starts with.
 
 import "./optionLists.css";
-import type { LineMarker, MarkerStyle } from "../core/index.ts";
+import type { LineMarker, MarkerStyle } from "@rodeo.build/vwx";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";

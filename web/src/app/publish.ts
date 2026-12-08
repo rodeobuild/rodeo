@@ -5,8 +5,8 @@
 // (where the browser can write to one), else download in turn.
 // Publishing sets keep a choice of layers and options under a name, per drawing, in this browser.
 
-import { withHeldImages } from "../core/index.ts";
-import type { LayerInfo, VwxDocument } from "../core/types.ts";
+import { withHeldImages } from "@rodeo.build/vwx";
+import type { LayerInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { exportDxfParts } from "../export/dxf.ts";
 import { partsBlob } from "../export/parts.ts";
 import { exportPdf, PAPER_SIZES, type PdfOptions, type PdfView } from "../export/pdf.ts";

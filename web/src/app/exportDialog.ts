@@ -1,7 +1,7 @@
 // File > Export PDF… and File > Print…: the dialog that picks the layers and page options, and
 // printing a PDF from a hidden frame. File > Publish… lists the layers the same way. The dialog itself is the shell from menubar.ts.
 
-import type { LayerInfo, VwxDocument } from "../core/types.ts";
+import type { LayerInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { writeVersions } from "../convert/versions.ts";
 import { PAPER_SIZES, paperScale, type PdfOptions, type PdfVersion } from "../export/pdf.ts";
 import { keepVersion, lastVersion } from "./exportVersion.ts";

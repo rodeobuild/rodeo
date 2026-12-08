@@ -7,8 +7,8 @@
 
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { buildingKinds, buildingOf, buildingsIn, contextOf, editBuilding, fieldSpecs, pathOf, placeBuilding, placeOnRing, renderBuilding, valuesProblem } from "./engine.ts";
 import { valuesOf } from "./kind.ts";
 import "./kinds/index.ts";

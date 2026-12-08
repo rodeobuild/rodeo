@@ -8,7 +8,7 @@
 // right, and Bottom up at the shank's end. A threaded shank is a shaft (shaftShapes.ts) in any of
 // its thread displays. Sizes are mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { lathe, polygonBody, type Solid } from "./solids3d.ts";
 import { either, endChamfer, inBox, inCircle, inPolygon, outside, pointChamfer, pointedShank, pointFace, pointLength, type BoltThread, type PointSize, type ThumbPoint } from "./boltShapes.ts";
 import { lockWasher, nut, plainWasher, type FastenerView, type NutBody, type PlainWasher } from "./fastenerShapes.ts";

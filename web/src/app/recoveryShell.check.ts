@@ -77,8 +77,8 @@ const fakeShell = {
 (globalThis as { __rodeoShell?: unknown }).__rodeoShell = fakeShell;
 
 // imported only now, once the fake is in place
-const { blankDrawing } = await import("../core/blank.ts");
-const { openVwx } = await import("../core/index.ts");
+const { blankDrawing } = await import("@rodeo.build/vwx/blank");
+const { openVwx } = await import("@rodeo.build/vwx");
 const { HOLD_FROM } = await import("./writeOut.ts");
 const { Recovery, RECOVERY_MAX_AGE, backupKeys, deleteBackupIfUnchanged, expireBackups, withRecovery } = await import("./recovery.ts");
 type Backup = import("./recovery.ts").KeptBackup;

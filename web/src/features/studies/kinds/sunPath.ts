@@ -3,7 +3,7 @@
 // the solar hours crossing the paths, and the sun at a date and clock time. North follows the
 // drawing's north, so the diagram reads straight onto the plan it sits beside.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { seasons, solarSky, sunDay, sunPosition, sunSky, utc } from "../astro.ts";
 import { circle, compass, fill, line, pen, polygon, polyline, pt, text, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";

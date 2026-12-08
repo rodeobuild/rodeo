@@ -3,7 +3,7 @@
 // hidden gaps, solids as meshes. shapesOf is pure, so checks can read what would be written; writeItems
 // adds it all to a layer in two changes (the shapes, then the meshes).
 
-import type { Attributes, EditSession, NewShape, Pt } from "../../core/index.ts";
+import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { arcPoints, type Fill, type Item, type Pen } from "./draw.ts";
 
 /** One object to add: its shape in world mm, and how it is drawn (colours still as hex). */

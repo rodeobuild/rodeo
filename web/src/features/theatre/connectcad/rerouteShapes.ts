@@ -5,7 +5,7 @@
 // of the bus one way and those on the other the other, nearest first. Kept apart so it runs without
 // the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { End } from "./ccadShapes.ts";
 
 const EPS = 1e-9;

@@ -7,7 +7,7 @@ import type { IfcReader } from "../import/ifc.ts";
 import type { CadConvert } from "../import/native.ts";
 import type { Occt } from "../import/occt.ts";
 import type { Rhino } from "../import/rhino.ts";
-import type { XtMesher } from "../core/parasolid.ts";
+import type { XtMesher } from "@rodeo.build/vwx/parasolid";
 
 /** rvt-rs's module, initialised. */
 export type RvtModule = typeof import("../../vendor/rvt-rs/rvt.js");

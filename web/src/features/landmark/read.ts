@@ -1,7 +1,7 @@
 // Reading Vectorworks Landmark's objects: their parameters, frame, path, fill and where a plant's
 // plants stand. Kept apart from the page so schedules run in a check (landmark.check.ts).
 
-import type { Attributes, Pt, RecordValue, VwxDocument } from "../../core/index.ts";
+import type { Attributes, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { signedArea } from "./shapes.ts";
 
 /** Landmark's plug-ins, as their parameters' records are named */

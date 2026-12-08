@@ -11,7 +11,7 @@
 // What is made takes the object's class and attributes and sits just above it, and ends up
 // selected. The dialogs keep their last settings while the page is open.
 
-import type { NewShape, Pt, Shape } from "../core/index.ts";
+import type { NewShape, Pt, Shape } from "@rodeo.build/vwx";
 import { attempt, setSelection, turnAbout } from "./commands.ts";
 import { h } from "./dom.ts";
 import { ellipsePoints } from "./geom.ts";

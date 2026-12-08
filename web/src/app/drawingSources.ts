@@ -4,8 +4,8 @@
 // is kept as the browser gave it: a File read again when it is needed, or a slice of a .rodeo file, never
 // copied into memory up front. Its `edited` flag turns on at the drawing's first edit step (watchEdits).
 
-import type { EditSession } from "../core/index.ts";
-import type { RodeoRole } from "../core/rodeoFile.ts";
+import type { EditSession } from "@rodeo.build/vwx";
+import type { RodeoRole } from "@rodeo.build/vwx/rodeoFile";
 
 /** A file a drawing came from, and what Rodeo needs to write it back. */
 export interface DrawingSource {

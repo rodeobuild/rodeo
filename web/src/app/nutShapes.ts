@@ -5,7 +5,7 @@
 // flats), each face's chamfered ends drawn as arcs; from the top it's centred on the origin, two
 // corners left and right. Sizes are mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { acorn, arc, dome, type FastenerDrawing } from "./rivetShapes.ts";
 import { lathe, type Solid } from "./solids3d.ts";
 

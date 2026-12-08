@@ -1,7 +1,7 @@
 // npx tsx src/features/collab/large.check.ts — one large generated edit, plus failure controls.
 import assert from "node:assert/strict";
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx, type SpliceOp } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx, type SpliceOp } from "@rodeo.build/vwx";
 import { Replica } from "./replica.ts";
 const bytes = blankDrawing("mm");
 const source = openVwx(bytes), target = openVwx(bytes);

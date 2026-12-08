@@ -4,7 +4,7 @@
 // design layer) or a layout's Layout section (the active layer is a sheet layer); for a selected
 // viewport on a sheet, its Detail section (Rhino's detail: title, scale, projection). Every section
 // is null unless the Rhino look is on, so the other looks' Object Info is unchanged.
-import { defaultSheetPage, type LayerInfo, type ObjectInfo, type VwxDocument } from "../../../core/index.ts";
+import { defaultSheetPage, type LayerInfo, type ObjectInfo, type VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { appContext, registerEmptyInfoSection, registerInfoSection } from "../../../app/ext.ts";

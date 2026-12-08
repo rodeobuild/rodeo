@@ -4,7 +4,7 @@
 // top), with no session or DOM, so the node checks (imageMath.check.ts) cover it. The Rodeo side
 // (imageOps.ts, layerOps.ts) turns the results into object edits.
 
-import type { BBox } from "../../core/index.ts";
+import type { BBox } from "@rodeo.build/vwx";
 import { compositeRaster, type BlendMode } from "./blend.ts";
 import { resampleRaster, sampleRaster, type ResampleMethod } from "./resample.ts";
 import { newRaster, type Mask, type PixelRect, type Raster, type Rgb } from "./types.ts";

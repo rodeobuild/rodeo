@@ -3,7 +3,7 @@
 // sees a point when the straight line between them meets no occluder. Heights and the audience's rake
 // aren't tested. Seats past MAX_SEATS are sampled evenly so the map stays quick. Pure: it draws nothing.
 
-import type { Pt, Shape } from "../../../core/index.ts";
+import type { Pt, Shape } from "@rodeo.build/vwx";
 import { toStage, type StageFrame, type StagePoint } from "../stage.ts";
 import type { Seat } from "./seats.ts";
 

@@ -5,7 +5,7 @@
 // system component show, sized on paper (the tool scales them), with their labels. Kept apart from
 // the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist, distToPolyline, pointInPolygon } from "./geom.ts";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
 

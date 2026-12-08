@@ -3,7 +3,7 @@
 // inset and on by its overhang, each end cut square or mitred, its centre line, and where its label
 // goes. Kept apart from the tool so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "./geom.ts";
 
 /** the steepest miter offered, degrees either way from a square cut */

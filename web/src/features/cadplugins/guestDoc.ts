@@ -6,7 +6,7 @@
 // or a tag (SketchUp) is a class here, as the DWG and SketchUp imports make them; a design layer is a
 // "space". No DOM: it runs under Node for the hosts' checks (guestDoc.check.ts).
 
-import { arcBounds, type Affine, type Attributes, type ByClassGroup, type EditSession, type NewShape, type ObjectInfo, type Pt, type VertexKind } from "../../core/index.ts";
+import { arcBounds, type Affine, type Attributes, type ByClassGroup, type EditSession, type NewShape, type ObjectInfo, type Pt, type VertexKind } from "@rodeo.build/vwx";
 
 export type V3 = readonly [number, number, number];
 

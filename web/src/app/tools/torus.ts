@@ -7,7 +7,7 @@
 // circle, grouped with its plan as a hybrid object (as the other 3D tools' solids are). One undo step.
 // The tube must be thinner than the radius; a click that would make it thicker is ignored.
 
-import type { NewShape, Pt } from "../../core/index.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { dist } from "../geom.ts";
 import { type ToolId } from "../state.ts";
 import { circleOutline, lathe, placedSolid } from "../solids3d.ts";

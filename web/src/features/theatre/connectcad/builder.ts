@@ -6,7 +6,7 @@
 // truncating long tags, and whether the device list is offered. The sums are builderShapes.ts; the
 // device is schematic.ts's.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { showDialog } from "../../../app/menubar.ts";

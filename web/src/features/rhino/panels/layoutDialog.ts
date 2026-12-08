@@ -6,8 +6,8 @@
 // Multiple Viewports does) when the drawing has 3D; Perspective has no code path here, so it is made as
 // Top and the toast says so. The whole layout is one undo step.
 
-import type { BBox, EditSession, PageSize, Pt, VwxDocument } from "../../../core/index.ts";
-import { defaultSheetPage } from "../../../core/index.ts";
+import type { BBox, EditSession, PageSize, Pt, VwxDocument } from "@rodeo.build/vwx";
+import { defaultSheetPage } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "../../../app/commands.ts";
 import { firstFree, drawnBox, viewportClasses, viewportNamesTaken } from "../../../app/createViewport.ts";
 import { appContext } from "../../../app/ext.ts";

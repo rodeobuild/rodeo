@@ -6,7 +6,7 @@
 // objects grouped in the active class. A click places one; a press dragged turns it (Shift: 15°
 // steps). Automatic Numbering counts the distributor's ID on after each one. Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { countOn } from "../lightingDeviceShapes.ts";
 import { colorMatcher } from "../pdfImport.ts";
 import { COMPONENT_MM, componentGlyph, distributor, MAX_OUTPUTS, type ComponentKind } from "../powerShapes.ts";

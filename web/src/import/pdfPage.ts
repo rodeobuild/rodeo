@@ -4,7 +4,7 @@
 // underlay's page, placed by its insertion point, scales and turn, and clipped to its clip boundary).
 // No DOM here: the pictures' canvas is only touched when a picture has to be decoded or cut.
 
-import type { Attributes, NewShape, Pt, TextStyle } from "../core/index.ts";
+import type { Attributes, NewShape, Pt, TextStyle } from "@rodeo.build/vwx";
 import { opacityPercent, type PdfColor, type PdfPage, type PdfPicture } from "./pdf.ts";
 import { pendingGradient, type PendingGradient } from "./pdfGradient.ts";
 import { clipShape, isConvexRing } from "./pageClip.ts";

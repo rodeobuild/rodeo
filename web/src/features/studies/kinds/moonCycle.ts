@@ -3,7 +3,7 @@
 // half the Earth sees. Eight places round the orbit, each with the face the Earth sees from there,
 // and the chosen date's place marked on the orbit.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { moonPhase, phaseEvents, phaseName, SYNODIC_DAYS, type MoonPhase, type PhaseName } from "../astro.ts";
 import { arcPoints, circle, fill, line, pen, polar, polygon, pt, text, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";

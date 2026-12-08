@@ -2,7 +2,7 @@
 // at each size its own have, when an editor changes it, so the Resources tiles and Vectorworks'
 // Resource Manager show the change.
 
-import type { ResourceInfo, ResourceKind, VwxDocument } from "../core/index.ts";
+import type { ResourceInfo, ResourceKind, VwxDocument } from "@rodeo.build/vwx";
 
 export interface PreviewSize {
   readonly width: number;

@@ -4,7 +4,7 @@
 // other, tagged with where it goes), the nearest pairs as arcs as far as the slider says. Kept apart
 // so it runs without the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { along, pathLength } from "./ccadShapes.ts";
 
 const EPS = 1e-6;

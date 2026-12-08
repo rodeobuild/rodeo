@@ -4,7 +4,7 @@
 // Option (Alt) on the second click does the other. Esc starts over; a commit
 // keeps the selection and the tool.
 
-import type { Affine, Pt } from "../../core/index.ts";
+import type { Affine, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection, splitViewports, viewportsLeft } from "../commands.ts";
 import { constrainAngle, dist } from "../geom.ts";
 import { store } from "../state.ts";

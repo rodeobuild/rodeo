@@ -3,7 +3,7 @@
 // with), ready-made grounds, and the drawing of a material's marks inside an outline. The marks of
 // one layer are a single "strokes" item, so a patterned section stays a few objects in the drawing.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { fill, pen, polygon, strokes, type Item } from "./draw.ts";
 import { mix, tone, type Style } from "./style.ts";
 

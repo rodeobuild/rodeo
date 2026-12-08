@@ -8,8 +8,8 @@ The Rodeo file is Rodeo's own drawing file, and the only format here whose spec 
 | Extensions | `.rodeo` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#rodeo-file-rodeo-rodeo) has the import/export tick for version 1 |
 | Byte notes | [docs/RODEO-FORMAT.md](../RODEO-FORMAT.md) is the specification; the model's records are in [FORMAT.md](../../FORMAT.md) |
-| Rodeo code | read and write: `web/src/core/rodeoFile.ts` (`writeRodeo`, `readRodeoIndex`, `readEntry`, `checkEntry`, `readExtras`); the app opens one in `web/src/app/rodeoOut.ts` (`readRodeoFile`); the model's own writer is `writeVwx` in `web/src/core/container.ts`; the write-back rule for kept sources is `web/src/export/rhinoTrip.ts` (Rhino) and the export paths |
-| Checks | `web/src/core/rodeoFile.check.ts` (container, manifest, sources, extras, refusals, damaged entries, a real blank drawing; Python's `zipfile` and `unzip -t` when present) |
+| Rodeo code | read and write: `web/packages/vwx/src/rodeoFile.ts` (`writeRodeo`, `readRodeoIndex`, `readEntry`, `checkEntry`, `readExtras`); the app opens one in `web/src/app/rodeoOut.ts` (`readRodeoFile`); the model's own writer is `writeVwx` in `web/packages/vwx/src/container.ts`; the write-back rule for kept sources is `web/src/export/rhinoTrip.ts` (Rhino) and the export paths |
+| Checks | `web/packages/vwx/src/rodeoFile.check.ts` (container, manifest, sources, extras, refusals, damaged entries, a real blank drawing; Python's `zipfile` and `unzip -t` when present) |
 | References | [docs/RODEO-FORMAT.md](../RODEO-FORMAT.md); PKWARE's APPNOTE.TXT for the ZIP and ZIP64 records (the spec's field layout); the `mimetype` convention of ODF and EPUB, which the spec follows |
 | Test files | Rodeo's own files, written by the check; a blank drawing from the core's own blank template |
 | Last swept | 2026-12-07 against `d419bfbb` |
@@ -26,7 +26,7 @@ Every part of the file, from the outside in. Rodeo defines this container, so mo
 
 ### Container (ZIP)
 
-Code: `web/src/core/rodeoFile.ts` (`writeRodeo`, `localHeader`, `whole`, `patchLocal`, `readRodeoIndex`)
+Code: `web/packages/vwx/src/rodeoFile.ts` (`writeRodeo`, `localHeader`, `whole`, `patchLocal`, `readRodeoIndex`)
 
 - [x] ✅ **Local file header (30 bytes, then name and extra field)** — 1 — Rodeo: writes, reads — signature `PK\x03\x04`; version needed 20 (45 with ZIP64); flags 0x0800 (UTF-8 names); method 0; DOS time and date; CRC and both sizes (set to 0xFFFFFFFF when the ZIP64 extra field holds them); name and extra lengths. The reader takes the data start from the name and extra lengths
 - [x] ✅ **ZIP64 extra field in a local header** — 1 — Rodeo: writes, reads — tag 0x0001, length 16, uncompressed then compressed size as 64-bit little-endian. Written on every entry but `mimetype`
@@ -47,7 +47,7 @@ Code: `web/src/core/rodeoFile.ts` (`writeRodeo`, `localHeader`, `whole`, `patchL
 
 ### rodeo.json (manifest)
 
-Code: `web/src/core/rodeoFile.ts` (`RodeoManifest`, `readRodeoIndex`)
+Code: `web/packages/vwx/src/rodeoFile.ts` (`RodeoManifest`, `readRodeoIndex`)
 
 - [x] ✅ **rodeo.json entry** — 1 — Rodeo: writes, reads — written last as UTF-8 JSON, two-space indent; the reader parses it, refusing a file without it ("it has no rodeo.json"), one that isn't JSON, or one whose `format` isn't `rodeo`
 - [x] ✅ **format** — 1 — Rodeo: writes, reads — the string `rodeo`

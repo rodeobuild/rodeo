@@ -10,7 +10,7 @@
 // their ends, pieces touching others at the touching point, the rest standing on the ground.
 // Faces are then found as the closed loops of edges in each plane the edges share.
 
-import type { Pt, Vec3 } from "../../core/types.ts";
+import type { Pt, Vec3 } from "@rodeo.build/vwx/types";
 
 export interface IsoSegment {
   readonly a: Pt;

@@ -7,7 +7,7 @@
 // implemented by mozman/ezdxf's hpgl2 addon, MIT, which the checks compare against); the default
 // values are noted where they are from memory and not yet checked against the guide.
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfShape, DxfStyle } from "./dxf.ts";
 
 /** One plotter unit (1/40 mm) in millimetres: every coordinate here is kept in these units. */

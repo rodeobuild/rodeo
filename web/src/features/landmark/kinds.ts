@@ -5,7 +5,7 @@
 // as Site Planning's own tools draw, for the kinds that say how (draws, redraw). Until then, and for
 // the rest, it shows as Vectorworks drew it, and Reset All Plug-Ins leaves it so.
 
-import type { EditSession, Pt, RecordValue } from "../../core/index.ts";
+import type { EditSession, Pt, RecordValue } from "@rodeo.build/vwx";
 import { attempt } from "../../app/commands.ts";
 import type { PluginDriver, PluginWidget } from "../../app/ext.ts";
 import { store } from "../../app/state.ts";

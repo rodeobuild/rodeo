@@ -5,7 +5,7 @@
 // programs. Rodeo's own Copy and Paste of objects are untouched; the Photoshop look's keys choose
 // between the two (looks/photoshop.ts).
 
-import type { BBox } from "../../core/index.ts";
+import type { BBox } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

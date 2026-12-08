@@ -3,7 +3,7 @@
 // row; landscape areas, hardscapes and massing models' footprints by name, their areas worked out
 // from each outline. Kept apart from the page so they run in a check (landmark.check.ts).
 
-import type { VwxDocument } from "../../core/index.ts";
+import type { VwxDocument } from "@rodeo.build/vwx";
 import { formatArea, formatLength } from "../../app/units.ts";
 import { EXISTING_TREE, HARDSCAPE, LANDSCAPE_AREA, LAUBWERK, MASSING, PLANT, PLANT_RECORD, RODEO_PLANT, pathOf, paramsOf, plantSpots, type Params } from "./read.ts";
 import { signedArea } from "./shapes.ts";

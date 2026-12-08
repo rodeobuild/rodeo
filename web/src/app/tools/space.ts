@@ -4,7 +4,7 @@
 // active layer's elevation) or Picked Walls (click each of those walls, Enter makes the space within them). Esc cancels. Spaces are Space objects;
 // the rooms found from walls keep their gross boundary and stay kept to their walls.
 
-import type { ObjectInfo, Pt } from "../../core/index.ts";
+import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { pointInPolygon } from "../geom.ts";
 import { pickObject } from "../hittest.ts";

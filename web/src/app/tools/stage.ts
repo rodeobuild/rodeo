@@ -13,7 +13,7 @@
 // drawing's first dashed line type, and left out in a drawing without one (a deck-only
 // structure's legs are loci, and Hide Deck shows a braced deck's legs and braces plainly).
 
-import type { NewShape, Pt } from "../../core/index.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { placed } from "../detailShapes.ts";
 import {
   MAX_LEGS,

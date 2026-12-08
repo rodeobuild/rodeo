@@ -42,9 +42,9 @@ import type {
   Visibility,
   VwxDocument,
   WallInfo,
-} from "../../core/index.ts";
-import { TEXT_STYLE_BY_CLASS, TEXTURE_BY_CLASS, TEXTURE_NONE } from "../../core/index.ts";
-import { isLightingDevice } from "../../core/lightingDevice.ts";
+} from "@rodeo.build/vwx";
+import { TEXT_STYLE_BY_CLASS, TEXTURE_BY_CLASS, TEXTURE_NONE } from "@rodeo.build/vwx";
+import { isLightingDevice } from "@rodeo.build/vwx/lightingDevice";
 import { attempt, moveObjects, setActiveClass, setSelection } from "../commands.ts";
 import { toast } from "../toast.ts";
 import { dimensionValue, measureShape } from "../dimension.ts";

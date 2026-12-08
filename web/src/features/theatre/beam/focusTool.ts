@@ -6,7 +6,7 @@
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../../../app/tools.ts";
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { aimTo, FOCUS_PLANE_MM, type Fixture } from "../fixture.ts";
 import { editFixtures, fixtures } from "../instrument.ts";
 import { lengthText, stageHint } from "../stageTool.ts";

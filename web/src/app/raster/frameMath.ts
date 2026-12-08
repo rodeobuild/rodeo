@@ -2,7 +2,7 @@
 // rectangle or an ellipse), where a point falls in one, how a picture is scaled to fill a frame
 // (cover, centred, proportions kept) and the clip that leaves only the shape's pixels.
 
-import type { BBox, Pt } from "../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import { matApply, type Mat3 } from "./perspectiveMath.ts";
 import type { Raster } from "./types.ts";
 

@@ -3,7 +3,7 @@
 // and gives settings by name; each is taken as its field takes it, and one that isn't a setting of
 // the kind is an error that names those that are, so a wrong guess corrects itself.
 
-import type { EditSession, RecordValue } from "../../core/index.ts";
+import type { EditSession, RecordValue } from "@rodeo.build/vwx";
 import { editStudy, placeStudy, studiesIn, studyKinds, studyOf } from "./engine.ts";
 import { allFields, type FieldDef, type StudyKind } from "./kind.ts";
 

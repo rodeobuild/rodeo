@@ -3,8 +3,8 @@
 // path and y up from the reference point. Kept apart from the page (tools/chainExtrude.ts) so a check can
 // run it. Lengths in mm, in the plan's own frame; triangles are 9 numbers each.
 
-import { outward } from "../core/csg.ts";
-import type { Pt } from "../core/index.ts";
+import { outward } from "@rodeo.build/vwx/csg";
+import type { Pt } from "@rodeo.build/vwx";
 import { capTriangles, type Point3 } from "./loftShapes.ts";
 
 /** The shapes as they were drawn: the back one continuous, those in front of it repeating, and a locus if the reference is set by one. */

@@ -4,7 +4,7 @@
 // they are typed; a new name that is empty or already used is marked and stops OK. The rows that
 // change are renamed together on OK, as one undo step.
 
-import type { Rename, ResourceKind } from "../core/index.ts";
+import type { Rename, ResourceKind } from "@rodeo.build/vwx";
 import "./batchRename.css";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

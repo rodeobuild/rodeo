@@ -3,7 +3,7 @@
 // Rhino's name kept as its title (rhinoLayouts.ts). The Rhino look's tabs and Layouts panel show
 // Rhino's name; a layout renamed since, or made in Rodeo, shows its own.
 
-import type { LayerInfo } from "../../core/types.ts";
+import type { LayerInfo } from "@rodeo.build/vwx/types";
 
 /** The name the Rhino look shows for sheet layer `l`. */
 export function layoutName(l: Pick<LayerInfo, "name" | "title">): string {

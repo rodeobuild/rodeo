@@ -8,7 +8,7 @@
 // origin in the units chosen, or, for a drawing georeferenced in UTM or Pseudo-Mercator, as that
 // system's eastings and northings with a .prj naming it. Text, images, symbols, plug-in objects, walls and 3D objects are left out, and counted.
 
-import type { FieldKind, ObjectInfo, Pt, RecordValue, Shape } from "../core/index.ts";
+import type { FieldKind, ObjectInfo, Pt, RecordValue, Shape } from "@rodeo.build/vwx";
 import { projectionFile, shapefileSet, type DbfColumn } from "../export/shapefile.ts";
 import { arcPoint } from "../export/svg.ts";
 import { zipFiles } from "../export/zip.ts";

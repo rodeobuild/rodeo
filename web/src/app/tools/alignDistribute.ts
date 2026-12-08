@@ -8,7 +8,7 @@
 // steps them the Interval (Preferences) apart from the start. One undo step; the selection and the
 // tool stay. Esc starts over.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, selectionEntries } from "../commands.ts";
 import { constrainAngle, dist } from "../geom.ts";
 import { store } from "../state.ts";

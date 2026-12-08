@@ -3,7 +3,7 @@
 // that join along an edge one body, each body's faces turned to agree and face out. A body whose
 // faces close round it (every edge run once each way) is a solid. Plain data in and out.
 
-import { facesOf } from "../core/faces3d.ts";
+import { facesOf } from "@rodeo.build/vwx/faces3d";
 
 /** points this close (mm) are one vertex, as faces3d welds them */
 const WELD = 1e-4;

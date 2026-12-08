@@ -10,9 +10,9 @@
 // and plug-in parameters' values too (lost when objects are combined). Text USD (usda) only: a
 // .usdz packages the text and the images, stored and 64-byte aligned as the format asks.
 
-import { crc32 } from "../core/bytes.ts";
+import { crc32 } from "@rodeo.build/vwx/bytes";
 import { joinParts } from "./parts.ts";
-import type { Mesh3D, RecordValue, ResourceInfo, VwxDocument } from "../core/types.ts";
+import type { Mesh3D, RecordValue, ResourceInfo, VwxDocument } from "@rodeo.build/vwx/types";
 
 const M_PER_MM = 0.001;
 /** the size an image is tiled at when its texture doesn't say, as the 3D view takes it (mm) */

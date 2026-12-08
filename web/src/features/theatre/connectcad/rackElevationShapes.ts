@@ -7,7 +7,7 @@
 // of equipment on its own for its detail view, at a scale it fits. Kept apart so it runs without the
 // page.
 
-import type { BBox, Pt } from "../../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import { RACK_UNIT } from "../../../app/rackRulerShapes.ts";
 import { CHAR_WIDTH } from "../../../app/markerShapes.ts";
 import { gapBetween, SIDE_BY_SIDE } from "./cableLengthShapes.ts";

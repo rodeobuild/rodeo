@@ -12,14 +12,14 @@
 // size: its record bytes times the drawing's compression ratio. That share assumes records compress
 // alike, which is only an estimate.
 
-import type { Model } from "../../core/model.ts";
-import { guidOf, layerKindAt, objectChildren } from "../../core/model.ts";
-import { readAttrs } from "../../core/attrs.ts";
-import { u16, u32, u32be } from "../../core/bytes.ts";
-import { recordFormat } from "../../core/params.ts";
-import { RESOURCE_TYPES } from "../../core/resources.ts";
-import { type Rec, TYPE_NAMES } from "../../core/records.ts";
-import type { BBox, Shape } from "../../core/types.ts";
+import type { Model } from "@rodeo.build/vwx/model";
+import { guidOf, layerKindAt, objectChildren } from "@rodeo.build/vwx/model";
+import { readAttrs } from "@rodeo.build/vwx/attrs";
+import { u16, u32, u32be } from "@rodeo.build/vwx/bytes";
+import { recordFormat } from "@rodeo.build/vwx/params";
+import { RESOURCE_TYPES } from "@rodeo.build/vwx/resources";
+import { type Rec, TYPE_NAMES } from "@rodeo.build/vwx/records";
+import type { BBox, Shape } from "@rodeo.build/vwx/types";
 
 /** Lengths are millimetres whatever the document's units (see app/units.ts). */
 const MM_PER_KM = 1e6;

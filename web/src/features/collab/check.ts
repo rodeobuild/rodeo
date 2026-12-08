@@ -14,8 +14,8 @@
 //   cd web && npx tsx src/features/collab/check.ts [file.vwx] [editors] [steps] [seed]
 
 import { readFileSync } from "node:fs";
-import { openVwx, type EditSession } from "../../core/index.ts";
-import { transformRuns, type Splice } from "../../core/splice.ts";
+import { openVwx, type EditSession } from "@rodeo.build/vwx";
+import { transformRuns, type Splice } from "@rodeo.build/vwx/splice";
 import { Replica, type Incoming, type Outgoing } from "./replica.ts";
 
 const file = process.argv[2] ?? new URL("../../../../samples/sample.vwx", import.meta.url).pathname;

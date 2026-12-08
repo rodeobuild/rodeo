@@ -1,6 +1,6 @@
 // npx tsx src/app/powerPackShapes.check.ts
 import assert from "node:assert/strict";
-import { intersectMeshes, outward, unionMeshes } from "../core/csg.ts";
+import { intersectMeshes, outward, unionMeshes } from "@rodeo.build/vwx/csg";
 import { loftFaces, type LoftCurve, type Point3 } from "./loftShapes.ts";
 import {
   drapeFaces,

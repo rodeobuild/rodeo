@@ -22,8 +22,8 @@
 // from the edges near the cursor, so they cost nothing elsewhere. Arcs are
 // approximated by chords sized to the current zoom (a fraction of a pixel).
 
-import type { Affine, ObjectInfo, Pt, Shape } from "../core/index.ts";
-import { mapShape } from "../core/model.ts";
+import type { Affine, ObjectInfo, Pt, Shape } from "@rodeo.build/vwx";
+import { mapShape } from "@rodeo.build/vwx/model";
 import { prefs } from "./prefs.ts";
 import { store } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";

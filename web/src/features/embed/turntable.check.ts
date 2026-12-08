@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import type { CameraState } from "../../app/view3d.ts";
-import type { Vec3 } from "../../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 import { spinDirections, towardOf, turnAboutZ, turntableStates } from "./turntable.ts";
 
 type Check = () => void;

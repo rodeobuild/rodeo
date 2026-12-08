@@ -17,7 +17,7 @@ import { colorMatcher } from "../../app/pdfImport.ts";
 import type { PdfColor } from "../../import/pdf.ts";
 import { joinHoles } from "../../app/surfaces.ts";
 import type { DrawnGradient } from "../../import/building.ts";
-import type { Attributes, EditSession, GradientStop, NewShape, Pt } from "../../core/index.ts";
+import type { Attributes, EditSession, GradientStop, NewShape, Pt } from "@rodeo.build/vwx";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
 import type { View } from "../../app/view.ts";

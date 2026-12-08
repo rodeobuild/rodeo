@@ -5,7 +5,7 @@
 // two crossings and is left as one open shape running the long way round. Rectangles and
 // polygons become open polygons, arcs stay arcs, and an object with nothing left is deleted.
 
-import type { NewShape, ObjectInfo, Pt } from "../../core/index.ts";
+import type { NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import {
   cutPieces,

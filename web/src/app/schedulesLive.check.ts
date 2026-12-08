@@ -3,9 +3,9 @@
 // width shows after a recalculation. Run from web/:
 //   npx tsx src/app/schedulesLive.check.ts
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { EditSession } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { EditSession } from "@rodeo.build/vwx";
 import { DOOR, fieldsOf, withMark, WINDOW } from "./doorWindowDraw.ts";
 import { addSpace } from "./space/make.ts";
 import { F, spaceOf } from "./space/model.ts";

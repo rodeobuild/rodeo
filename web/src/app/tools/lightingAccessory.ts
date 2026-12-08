@@ -3,7 +3,7 @@
 // all of theirs. A device draws its accessories where their part goes and carries their weight (Vectorworks'
 // accessories are symbols of their own, moved and edited in an accessory edit mode, and shown in 3D).
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Fixture } from "../../features/theatre/fixture.ts";
 import { editFixtures, fixtures } from "../../features/theatre/instrument.ts";
 import { ACCESSORIES, accessoryNames, accessoryWeight, withAccessory, withoutAccessory } from "../lightingDeviceShapes.ts";

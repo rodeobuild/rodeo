@@ -3,7 +3,7 @@
 // the attribute fields inferred from the features' values, and the Shapefile sets they come out
 // as, so the GIS import reads all three the same way. Kept apart from the page so it runs in Node.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { CoordinateSystem, DbfField, DbfValue, ShapeGeometry, Shapefile } from "./shapefile.ts";
 
 /** Longitude and latitude in degrees on WGS 84: the system RFC 7946 fixes and KML always uses. */

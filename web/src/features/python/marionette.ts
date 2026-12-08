@@ -10,8 +10,8 @@ import { showDialog } from "../../app/menubar.ts";
 import { foldingSection } from "../../app/panels/sections.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
-import { type MarionetteNetwork, type MarionetteNode, marionetteNetworks, marionetteNodeAt, marionetteNodes } from "../../core/marionette.ts";
-import { Model } from "../../core/model.ts";
+import { type MarionetteNetwork, type MarionetteNode, marionetteNetworks, marionetteNodeAt, marionetteNodes } from "@rodeo.build/vwx/marionette";
+import { Model } from "@rodeo.build/vwx/model";
 import "./python.css";
 
 const NOT_RUN = "Rodeo can't run Marionette scripts yet.";

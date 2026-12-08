@@ -4,8 +4,8 @@
 // the first corner closes it. The material lies on the path's left, its type and sizes set in
 // Preferences (linearMaterialShapes.ts). Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
-import { WHITE } from "../../core/attrs.ts";
+import type { Pt } from "@rodeo.build/vwx";
+import { WHITE } from "@rodeo.build/vwx/attrs";
 import { linearMaterial, type Closure, type LinearMaterial, type LinearType } from "../linearMaterialShapes.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";

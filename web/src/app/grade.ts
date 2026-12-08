@@ -3,7 +3,7 @@
 // together, as a network. It's a plug-in with its origin at its first point, turned towards the second; it has
 // Rodeo's own name, so Vectorworks' Grade objects in a drawing are left alone. Heights are above its layer.
 
-import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../core/index.ts";
+import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { afterSiteUpdate, appContext, followEdits, registerModifierSource, registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";

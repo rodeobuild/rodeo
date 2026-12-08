@@ -4,7 +4,7 @@
 // triangle). STL keeps no units, colours or names; slicers and most readers take millimetres.
 // Triangles squashed to a line or a point are left out.
 
-import type { Mesh3D, VwxDocument } from "../core/types.ts";
+import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 import { joinParts } from "./parts.ts";
 
 /** The meshes of `layerIds` with faces, in model order; only those of `objectIds` when given. */

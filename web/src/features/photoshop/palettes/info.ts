@@ -9,7 +9,7 @@ import { onPixelSelection, pixelSelection } from "../../../app/raster/selection.
 import { canvasObject, gridOf, onSampleOptions, readingAt, sampleOptions, samplersOn } from "../../../app/raster/measure/samplerData.ts";
 import { rgbToCmyk } from "../../../app/raster/measure/samplerMath.ts";
 import { maskBounds } from "../../../app/raster/types.ts";
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { toPixel } from "../../../app/raster/pixels.ts";
 import { live, sensed } from "./shared.ts";
 import "./info.css";

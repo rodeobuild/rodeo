@@ -5,7 +5,7 @@
 // so the marching ants go round the letters. The layout is in typeMaskLayout.ts, the entry field in
 // typeMaskEditor.ts, the selection in selection.ts.
 
-import type { BBox, ObjectInfo, Pt } from "../../core/index.ts";
+import type { BBox, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { setSelection } from "../commands.ts";
 import { errorMessage, toast } from "../toast.ts";
 import { store } from "../state.ts";

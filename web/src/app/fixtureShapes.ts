@@ -3,7 +3,7 @@
 // the edges it stands on, and a focus point's octagon with its name. Kept apart from the tools so
 // it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { intersectLines, offsetPolyline, pointInPolygon, signedArea, unitVector } from "./geom.ts";
 import type { MarkerDrawing } from "./markerShapes.ts";
 

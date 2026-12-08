@@ -6,7 +6,7 @@
 // licence as Rodeo): its XPS renderer (src/render/XpsRenderer.ts) and path parser (src/render/xpsPath.ts) for
 // which elements and attributes are read, and ECMA-388 (XPS, published) for the Path mini-language.
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import type { DxfEntity, DxfShape, DxfStyle } from "./dxf.ts";
 import type { XmlNode } from "./xml.ts";
 

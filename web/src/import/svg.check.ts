@@ -7,9 +7,9 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { Pt } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { exportSvg } from "../export/svg.ts";
 import type { DxfDrawing, DxfEntity } from "./dxf.ts";
 import { ringCrossings, splitAtCrossings } from "./emfClip.ts";

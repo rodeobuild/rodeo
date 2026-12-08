@@ -6,7 +6,7 @@
 // port a connector names as connected to. Sizes are in mm; a layout's frame has its origin at the
 // panel's top left corner, y up, so the panel lies below it. Kept apart so it runs without the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export const LAYOUT_TYPES = ["No Graphics", "Rack-mount", "Custom"] as const;
 export type LayoutType = (typeof LAYOUT_TYPES)[number];

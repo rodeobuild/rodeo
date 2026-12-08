@@ -3,7 +3,7 @@
 // the length typed in the document's units. The dialog keeps the last choice and lengths while
 // the page is open; the objects stay selected, and a toast says how many vertices went.
 
-import type { SimplifyBy } from "../core/index.ts";
+import type { SimplifyBy } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

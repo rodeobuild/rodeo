@@ -4,7 +4,7 @@
 // shortest route between the places cables join it Calculate Cable Lengths takes. Kept apart so it
 // runs without the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { insideRing } from "./layoutShapes.ts";
 
 export interface Pt3 {

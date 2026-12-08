@@ -11,7 +11,7 @@ import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import type { Painter } from "../../../app/tools.ts";
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { FOCUS_PLANE_MM, type Fixture } from "../fixture.ts";
 import { fixtures } from "../instrument.ts";
 import { levelOf, onLevels } from "../levels.ts";

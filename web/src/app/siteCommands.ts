@@ -2,7 +2,7 @@
 // Planar Pad from Grade Limits, Site Model Section and Create Site Model Volume List, and View's Show or Hide Site
 // Modifiers. The sums are in siteGrading.ts, the model in siteModel.ts.
 
-import type { EditSession, NewSheetCell, NewShape, ObjectInfo, Pt, VwxDocument } from "../core/index.ts";
+import type { EditSession, NewSheetCell, NewShape, ObjectInfo, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";

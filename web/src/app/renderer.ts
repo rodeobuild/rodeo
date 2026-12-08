@@ -26,7 +26,7 @@ import {
   markerPaths,
   shadowOffset,
   withContainers,
-} from "../core/index.ts";
+} from "@rodeo.build/vwx";
 import { prefs } from "./prefs.ts";
 import { store } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";
@@ -38,7 +38,7 @@ import { gridStep } from "./snap.ts";
 import { bboxOfPoints, unionBBox } from "./geom.ts";
 import { buildGeom, fillsShape, outlineOf, type Geom } from "./shapes.ts";
 import { FONT, paintText } from "./textPaint.ts";
-import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
+import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { t } from "./i18n.ts";
 import { lookCanvas, onLookCanvas } from "./looks/canvasLook.ts";
 import { liveSource, liveVersion, onLiveChange } from "./raster/live.ts";

@@ -4,7 +4,7 @@
 // for a drop point and a click for its turn, in Insert in Cable Path mode splitting the path it's on.
 // cableRoute.ts makes them.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { h } from "../../../app/dom.ts";
 import { showDialog } from "../../../app/menubar.ts";
 import { ACCENT } from "../../../app/renderer.ts";

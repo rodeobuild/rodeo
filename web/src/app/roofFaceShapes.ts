@@ -10,7 +10,7 @@
 // it; a hole's edges take the Hole Cut, Splayed being horizontal on the hole's upper edges (those
 // facing down the slope) and vertical on the rest. Axis Z is the roof's underside at the axis.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export type EaveCut = "vertical" | "horizontal" | "double" | "square";
 export type HoleCut = "vertical" | "splayed" | "square";

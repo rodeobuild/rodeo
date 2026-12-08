@@ -8,7 +8,7 @@ import { appContext, registerOverlay } from "../../../app/ext.ts";
 import type { Row } from "../../../app/menu.ts";
 import { store } from "../../../app/state.ts";
 import type { Painter } from "../../../app/tools.ts";
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { colorOf } from "../gels.ts";
 import { fixtures } from "../instrument.ts";
 import { levelOf } from "../levels.ts";

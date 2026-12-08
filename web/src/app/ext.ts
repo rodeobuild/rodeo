@@ -4,7 +4,7 @@
 // (features/index.ts imports them all before the app starts); the editor calls
 // these hooks at fixed points, so a feature never edits the editor's files.
 
-import type { BBox, ChangeEvent, EditSession, FieldKind, Mesh3D, ObjectInfo, ObjectRecord, Pt, RecordValue, VwxDocument } from "../core/index.ts";
+import type { BBox, ChangeEvent, EditSession, FieldKind, Mesh3D, ObjectInfo, ObjectRecord, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import type { Palettes, PaletteSpec } from "./dock.ts";
 import type { Row } from "./menu.ts";
 import type { Scene } from "./scene.ts";

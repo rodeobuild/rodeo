@@ -7,7 +7,7 @@
 // extrudes, solids, 3D polygons, meshes and symbols holding only 3D, those in groups too), and the
 // rest stay as they are. One undo step.
 
-import type { BBox, Pt, Vec3 } from "../core/index.ts";
+import type { BBox, Pt, Vec3 } from "@rodeo.build/vwx";
 import { attempt, selectionBounds } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

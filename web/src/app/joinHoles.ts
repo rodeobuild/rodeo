@@ -1,7 +1,7 @@
 // Holes joined into their outline: one ring that fills as the outline less its holes, the way Clip Surface,
 // the PDF and Shapefile imports and the building writer give a shape its holes. Pure geometry, no app state.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "./geom.ts";
 
 const EPS = 1e-7;

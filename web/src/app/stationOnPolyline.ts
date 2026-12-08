@@ -4,7 +4,7 @@
 // lines, or in a worksheet. Stakes draw as the Stake tool's default, as plain 2D objects in groups;
 // their properties, elevations from a site model and the road they lead to aren't here.
 
-import { TEXT_LINE_HEIGHT, type NewSheetCell, type ObjectInfo, type Pt } from "../core/index.ts";
+import { TEXT_LINE_HEIGHT, type NewSheetCell, type ObjectInfo, type Pt } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { appContext } from "./ext.ts";
 import { curvesOf, dms, pathLength, stationName, stationsAlong, stationSpots, truePath, type Curve } from "./stationShapes.ts";

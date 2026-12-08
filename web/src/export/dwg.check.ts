@@ -20,9 +20,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { ObjectInfo, VwxDocument } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { ObjectInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { Bits, parseDwg } from "../import/dwg.ts";
 import { headerItemsFor } from "../import/dwgHeader.ts";
 import { parseDxf } from "../import/dxf.ts";

@@ -3,7 +3,7 @@
 // locked, see scene.isLocked);
 // callers map the hit to the object they select with scene.unitOf().
 
-import type { Affine, BBox, ObjectInfo, Pt } from "../core/index.ts";
+import type { Affine, BBox, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import type { Scene } from "./scene.ts";
 import type { View } from "./view.ts";
 import {

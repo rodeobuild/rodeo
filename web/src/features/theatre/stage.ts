@@ -3,7 +3,7 @@
 // left (the performer's left facing the audience, the audience's right); up is positive upstage. Saved
 // in the drawing (show.ts). With none set, the drawing's origin stands in, upstage up the page.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export interface StageFrame {
   /** where the centre line crosses the plaster line */

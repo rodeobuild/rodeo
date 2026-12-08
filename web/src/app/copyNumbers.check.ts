@@ -2,8 +2,8 @@
 // copied ones'. Run from web/:
 //   npx tsx src/app/copyNumbers.check.ts
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { renumberCopies } from "./copyNumbers.ts";
 import { buildFrom, DOOR, getterOf, withMark } from "./doorWindowDraw.ts";
 import { DOOR_FIELDS } from "./doorWindowFields.ts";

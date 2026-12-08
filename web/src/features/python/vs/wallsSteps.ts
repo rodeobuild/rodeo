@@ -4,7 +4,7 @@
 // and top, a reversed direction and a join, each as the editor applies it (one undo step per run).
 // Walls the drawing holds carry their control line, thickness, heights and style into the snapshot.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { registerObjectSnapshot, registerStep } from "../steps.ts";
 
 registerObjectSnapshot((o, doc) => {

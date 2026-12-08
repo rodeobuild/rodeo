@@ -4,8 +4,8 @@
 // with its geometry; classes are made by name, a look is set and read, objects are moved, copied,
 // reshaped in place, grouped and erased, and a run of changes is joined into one undo step.
 
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { bulgedVertices, GuestDoc, type AppSide, type Ent } from "./guestDoc.ts";
 
 let passed = 0;

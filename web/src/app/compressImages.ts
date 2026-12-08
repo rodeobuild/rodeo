@@ -7,7 +7,7 @@
 // its colours cut to a palette of 256. A picture with an alpha channel that is fully opaque tries both ways and keeps the smaller. Image resources (image fills and textures) aren't compressed.
 // One undo step.
 
-import { imageBytes, type ObjectInfo, type Shape } from "../core/index.ts";
+import { imageBytes, type ObjectInfo, type Shape } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { pngPalette, smallest } from "./pngQuantise.ts";
 import { store } from "./state.ts";

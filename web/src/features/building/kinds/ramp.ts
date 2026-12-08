@@ -4,7 +4,7 @@
 // x = Length, the top landing (if any) from Length to Length + LandingTop, the bottom one from
 // -LandingBottom to 0. Z = 0 is the ground the ramp stands on.
 
-import type { RecordValue } from "../../../core/index.ts";
+import type { RecordValue } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { bool, info, length, material, text, type BuildingKind, type Gesture, type Values } from "../kind.ts";
 import { bar, box, planArrow, planLine, planPoly, planText, rectRing, slopedPrism, type Built, type Face, type P3, type PlanItem, type SolidPart } from "../kit.ts";

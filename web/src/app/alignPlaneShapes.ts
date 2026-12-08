@@ -3,7 +3,7 @@
 // rotateObjects3D takes it (counter-clockwise seen from the axis's positive end), and the move
 // follows it.
 
-import type { Vec3 } from "../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 
 /** A plane with axes on it: x and y unit and square, x × y up from it. */
 export interface Frame {

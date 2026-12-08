@@ -3,7 +3,7 @@
 // The roof's levels are worked out here from the formulas of its eave and bearing (the square eave
 // by default), so the solid's heights are checked against numbers, not against the builder's own.
 
-import type { Pt, RecordValue } from "../../../core/index.ts";
+import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { contextOf, renderBuilding, valuesProblem } from "../engine.ts";
 import { valuesOf } from "../kind.ts";
 import { boundsOf, ringArea, volume, type Built, type Face, type SolidPart } from "../kit.ts";

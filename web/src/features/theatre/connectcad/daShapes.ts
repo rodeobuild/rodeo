@@ -3,7 +3,7 @@
 // down its right), kept through an Object Info edit, and the point of a circuit a click falls on,
 // where a DA placed on the circuit splits it. Kept apart so it runs without the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { PASSIVE, signalNamed, UNKNOWN, type Socket } from "./ccadShapes.ts";
 
 export const DA_TYPES = ["Video", "Audio"] as const;

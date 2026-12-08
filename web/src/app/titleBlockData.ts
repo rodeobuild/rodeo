@@ -12,7 +12,7 @@
 // A value another field of the title block also holds is left drawn as it is, since its texts
 // can't be told apart. Kept apart from the dialog so it runs without the page.
 
-import type { EditSession, LayerInfo, ObjectInfo, ObjectRecord, RecordValue, VwxDocument } from "../core/index.ts";
+import type { EditSession, LayerInfo, ObjectInfo, ObjectRecord, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 
 export const BORDER = "Title Block Border";
 export const PROJECT_DATA = "Title Block Project Data";

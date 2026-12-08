@@ -4,7 +4,7 @@
 // Vectorworks makes a helix-spiral object that ungroups to a NURBS curve. Flatten isn't offered:
 // where its flat spiral lies isn't documented.
 
-import type { HelixOptions } from "../core/index.ts";
+import type { HelixOptions } from "@rodeo.build/vwx";
 import { canCreateHelixSpiral, createHelixSpiralSelection } from "./compose.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

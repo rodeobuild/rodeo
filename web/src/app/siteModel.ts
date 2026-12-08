@@ -6,8 +6,8 @@
 // the model wears a striped border until then. Heights are above the model's layer. It is its own plug-in, so
 // Vectorworks' site models in a drawing are left alone.
 
-import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordFieldSpec, RecordValue, Shape, VwxDocument } from "../core/index.ts";
-import { TEXTURE_BY_CLASS } from "../core/index.ts";
+import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordFieldSpec, RecordValue, Shape, VwxDocument } from "@rodeo.build/vwx";
+import { TEXTURE_BY_CLASS } from "@rodeo.build/vwx";
 import type { FlatObject } from "../export/scene3d.ts";
 import { attempt, setSelection, turnAbout, zoomToSelection } from "./commands.ts";
 import { appContext, followEdits, otherSiteModifiers, registerPluginDrivers, siteModelsUpdated, type PluginDriver, type PluginWidget, sentToSurface } from "./ext.ts";

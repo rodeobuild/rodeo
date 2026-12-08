@@ -11,7 +11,7 @@
 // Not read: 3D sections (eModel: W3D and HSF streams) are detected and counted; markup (redline) resources are
 // counted; a W2D stream with a textual (non-Autodesk) body is counted as not read.
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import type { DxfDrawing, DxfEntity, DxfLayout, DxfShape } from "./dxf.ts";
 import { readW2d } from "./dwfW2d.ts";
 import { count, readXpsPage, type Affine, type Skipped } from "./dwfXps.ts";

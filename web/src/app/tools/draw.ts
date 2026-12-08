@@ -5,7 +5,7 @@
 // A, dX and dY, or R, with the second point's X and Y (and a line's ΔX and ΔY)
 // as the data bar's other fields. Enter places the point the typed values define.
 
-import { roundedRectPoints, type BBox, type Pt } from "../../core/index.ts";
+import { roundedRectPoints, type BBox, type Pt } from "@rodeo.build/vwx";
 import { addAndSelect, inPlan } from "../commands.ts";
 import {
   dataBar,

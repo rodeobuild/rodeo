@@ -16,7 +16,7 @@
 
 import { LispError, type Val } from "../../types.ts";
 import type { Ent, EntLook, GuestDoc, NewEnt, V3 } from "../../../guestDoc.ts";
-import type { Affine } from "../../../../../core/types.ts";
+import type { Affine } from "@rodeo.build/vwx/types";
 import type { Interp } from "../../eval.ts";
 import { ensureSysvar, setSysvar, Cx, defCommand, keywordOf, lookOf, numberOf, pointOf, selectionIds, selectLoop, textOf, type Answer, type Kw, type Want } from "./engine.ts";
 

@@ -32,7 +32,7 @@
 // lines along its sides, reaching a little past it; Option/Alt on a rounded rectangle marks the
 // centre of the corner nearest the pointer.
 
-import type { NewShape, ObjectInfo, Pt, Shape } from "../../core/index.ts";
+import type { NewShape, ObjectInfo, Pt, Shape } from "@rodeo.build/vwx";
 import { pickObject } from "../hittest.ts";
 import { dist, signedArea } from "../geom.ts";
 import { isDerivedId } from "../scene.ts";

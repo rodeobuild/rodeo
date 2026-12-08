@@ -4,7 +4,7 @@
 // Each drop is one undo step, "3D Material Drop". The tool is materialTool.ts; the 3D view's clicks
 // are material3d.ts.
 
-import { OVERALL, TEXTURE_BY_CLASS, TEXTURE_NONE } from "../../core/index.ts";
+import { OVERALL, TEXTURE_BY_CLASS, TEXTURE_NONE } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

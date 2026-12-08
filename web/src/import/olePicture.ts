@@ -8,7 +8,7 @@
 // header and the compound file are as described; the presentation stream's layout is MS-OLEDS's (see below), not
 // yet checked against an AutoCAD file that holds one.
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { dibBitsOffset, pngRgb, readDib } from "./emfBitmap.ts";
 import { readCompoundFile } from "./cfb.ts";
 

@@ -4,7 +4,7 @@
 // worksheet. Vectorworks makes framing member objects; here each member is a group of its plan, drawn
 // as the Framing Member tool draws one, and its solid, which together show as a hybrid does.
 
-import type { Attributes, EditSession, NewShape, NewSheetCell, Pt } from "../core/index.ts";
+import type { Attributes, EditSession, NewShape, NewSheetCell, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { appContext } from "./ext.ts";
 import { framingMember } from "./framingShapes.ts";

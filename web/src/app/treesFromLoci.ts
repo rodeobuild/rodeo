@@ -5,7 +5,7 @@
 // Record keeps all of it. A symbol's tree goes at its insertion point, not at the locus inside it. The
 // mapping is remembered while the page is open; Vectorworks also has saved sets.
 
-import type { ObjectInfo, ObjectRecord, Pt } from "../core/index.ts";
+import type { ObjectInfo, ObjectRecord, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

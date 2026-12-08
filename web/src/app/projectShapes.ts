@@ -3,7 +3,7 @@
 // is run on past the object at both ends and closed round one side, so its two sides are inside and outside
 // that ring. Kept apart from the tool so it runs without the page.
 
-import { intersectMeshes, MAX_CSG_TRIANGLES, subtractMeshes, trimmedMesh, unionMeshes } from "../core/csg.ts";
+import { intersectMeshes, MAX_CSG_TRIANGLES, subtractMeshes, trimmedMesh, unionMeshes } from "@rodeo.build/vwx/csg";
 import { healed, insideRing, isClosedMesh, ringSlab, stitched, type Vec3 } from "./solidOps.ts";
 
 export interface ProjectedCurve {

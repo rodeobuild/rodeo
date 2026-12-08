@@ -3,7 +3,7 @@
 // a curb style's profiles and symbols; this draws what an extruded curb shows in Top/Plan, as plain
 // 2D objects grouped in the active class. Esc cancels.
 
-import type { NewShape, Pt } from "../../core/index.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { curb, type Curb, type CurbDraw } from "../curbShapes.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";

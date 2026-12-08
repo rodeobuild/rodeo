@@ -10,7 +10,7 @@
 // right-click on a face (without a drag) opens the texture commands for its part. The arithmetic is
 // in attrmap3dMath.ts.
 
-import { OVERALL, TEXTURE_NONE, type TexturePart, type TexturePartChange, type Vec3, type VwxDocument } from "../../core/index.ts";
+import { OVERALL, TEXTURE_NONE, type TexturePart, type TexturePartChange, type Vec3, type VwxDocument } from "@rodeo.build/vwx";
 import { appContext, on3d } from "../ext.ts";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { DRAWS_IN_3D } from "../draw3d.ts";

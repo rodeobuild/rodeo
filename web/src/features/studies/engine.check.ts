@@ -6,8 +6,8 @@
 // the drawing saves and reopens with it. Dashes, fills, colours and text sizes are written as
 // asked. Nothing is drawn on screen.
 
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { bounds, circle, fill, line, pen, polygon, pt, sound, text, type Item } from "./draw.ts";
 import { studyTool } from "./agentTool.ts";
 import { drawStudy, editStudy, fieldSpecs, placeStudy, renderStudy, studiesIn, studyKinds, studyOf, valuesProblem } from "./engine.ts";

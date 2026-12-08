@@ -2,7 +2,7 @@
 // at any distance from its start, and the distances copies go to. Pure: no DOM, no
 // store. Paths are read as cutting.ts reads them; lengths are document units.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { CutPath } from "./cutting.ts";
 import { degToRad, dist } from "./geom.ts";
 

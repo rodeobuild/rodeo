@@ -12,9 +12,9 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { ObjectInfo, ObjectRecord, Pt, VwxDocument } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { ObjectInfo, ObjectRecord, Pt, VwxDocument } from "@rodeo.build/vwx/types";
 import { exportIfc, ifcGuid } from "./ifc.ts";
 import { validationResult } from "./ifcValidate.ts";
 

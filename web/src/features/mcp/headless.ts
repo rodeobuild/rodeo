@@ -9,9 +9,9 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extensionOf, saveFormatOf, type SaveFormat } from "../../app/saveFormats.ts";
 import type { HeadlessDrawing, WrittenFile } from "../../convert/types.ts";
-import { blankDrawing } from "../../core/blank.ts";
-import { RODEO_EXT } from "../../core/rodeoFile.ts";
-import { openVwx, type EditSession } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { RODEO_EXT } from "@rodeo.build/vwx/rodeoFile";
+import { openVwx, type EditSession } from "@rodeo.build/vwx";
 import { BUILD_REFERENCE, buildParts } from "../agents/build.ts";
 import { checkSolids, closureVerdict } from "../agents/check3d.ts";
 import { placeParts } from "../agents/place.ts";
@@ -526,13 +526,13 @@ function instructionsFor(core: HeadlessCore, cwd: string): string {
     `The drawing tools work the same in every format. drawing_read reads a drawing through its document API; drawing_edit and drawing_build save it in the format of output's extension (saves: ${core.formats().write.join(", ")}). With no output, the edit is saved beside the input as <name>-edited in the input's own format where Rodeo writes it, else as a Rodeo file (.rodeo), which keeps the input whole. What a format leaves out comes back as notes.`,
     `drawing_read reads (method): ${api.reads.join(", ")}.`,
     `drawing_edit changes (steps): ${api.edits.join(", ")}.`,
-    "Their arguments and docs: https://github.com/rodeobuild/rodeo/blob/main/web/src/core/types.ts (interfaces VwxDocument and EditSession).",
+    "Their arguments and docs: https://github.com/rodeobuild/rodeo/blob/main/web/packages/vwx/src/types.ts (interfaces VwxDocument and EditSession).",
   ].join("\n");
 }
 
 /** The reads and edits a drawing answers to, worked out once: from core/types.ts when it is there, else from the objects. */
 function apiNames(): ApiNames {
-  names ??= fromTypes(fileURLToPath(new URL("../../core/types.ts", import.meta.url))) ?? fromObjects();
+  names ??= fromTypes(fileURLToPath(new URL("../../../packages/vwx/src/types.ts", import.meta.url))) ?? fromObjects();
   return names;
 }
 

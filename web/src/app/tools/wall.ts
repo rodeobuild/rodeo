@@ -9,7 +9,7 @@
 // chooses which, one per style). It goes on the active layer in the active class, each wall one
 // undo step, and the last placed is selected.
 
-import type { ObjectInfo, Pt, WallJoin, WallTemplate } from "../../core/index.ts";
+import type { ObjectInfo, Pt, WallJoin, WallTemplate } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
 import { store } from "../state.ts";

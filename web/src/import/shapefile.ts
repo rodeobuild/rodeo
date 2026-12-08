@@ -9,7 +9,7 @@
 // runs in Node.
 
 import earcut from "earcut";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { decodeText, windows1252Text } from "./worksheet.ts";
 import { unzip } from "./zip.ts";
 

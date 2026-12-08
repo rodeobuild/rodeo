@@ -7,7 +7,7 @@
 // have no corner. Its modes (1–3, see corner.ts) leave the lines as they are,
 // split them at the cut's ends or trim them back to them.
 
-import type { ObjectInfo, Pt } from "../../core/index.ts";
+import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { dataBar, type BarField, type BarStage, type BarValues } from "../databar.ts";
 import { dist, intersectLines, linesParallel, unitVector, type LineSeg } from "../geom.ts";

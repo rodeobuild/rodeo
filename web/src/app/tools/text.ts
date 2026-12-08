@@ -1,7 +1,7 @@
 // Text tool and the in-place text editor overlay. The editor is a positioned
 // <textarea> in the canvas host; it commits on Enter or blur, cancels on Escape.
 
-import type { NewShape, ObjectInfo, Pt } from "../../core/index.ts";
+import type { NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { h } from "../dom.ts";
 import { addAndSelect } from "../commands.ts";
 import { clamp } from "../geom.ts";

@@ -17,7 +17,7 @@
 // its corners' (u, v) pairs, and a diffuse texture on its material, so a textured drawing comes back
 // textured from import/collada.ts. Edges and normals are left out. It is read back by import/collada.ts.
 
-import type { VwxDocument } from "../core/types.ts";
+import type { VwxDocument } from "@rodeo.build/vwx/types";
 import type { Model3D, ModelObject, ModelPiece } from "./scene3d.ts";
 import { joinParts } from "./parts.ts";
 

@@ -6,7 +6,7 @@
 // goes; otherwise the end nearer the crossing moves. Each join is one undo step. Esc drops the
 // first pick. Walls that never meet, or an end another wall meets already, are refused, saying why.
 
-import type { ObjectInfo, Pt } from "../../core/index.ts";
+import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { pickObject } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";

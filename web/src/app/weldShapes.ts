@@ -7,7 +7,7 @@
 // under it), so the proportions are Rodeo's reading of those and of the standards' symbols. Kept
 // apart from the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "./geom.ts";
 import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
 

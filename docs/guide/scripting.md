@@ -146,10 +146,10 @@ Rodeo reads the Marionette networks in a drawing. It doesn't run them.
 
 ## The format library and command line
 
-The format library in `web/src/core` has no DOM dependencies:
+The format library in `web/packages/vwx/src` has no DOM dependencies:
 
 ```ts
-import { openVwx } from "./src/core/index.ts";
+import { openVwx } from "./packages/vwx/src/index.ts";
 
 const session = openVwx(bytes, "drawing.vwx");
 const layer = session.doc.layers()[0];

@@ -13,7 +13,7 @@ import { DEFAULT_THRESHOLDS, gridNormal, gridPoints, gridProblem, illumText, ill
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
 import { formatLength } from "../../../app/units.ts";
-import type { EditSession, PluginFieldSpec, Pt, RecordValue } from "../../../core/index.ts";
+import type { EditSession, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { fixtures } from "../instrument.ts";
 import { levelOf } from "../levels.ts";
 import { luxOn } from "./photometry.ts";

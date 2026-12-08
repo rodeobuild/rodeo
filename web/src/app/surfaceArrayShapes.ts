@@ -3,7 +3,7 @@
 // most and each item's points are carried along that plane's normal onto it, standing up along the surface's
 // normal where they meet it. Kept apart from the dialog so it runs without the page.
 
-import { intersectMeshes, subtractMeshes, trimmedMesh } from "../core/csg.ts";
+import { intersectMeshes, subtractMeshes, trimmedMesh } from "@rodeo.build/vwx/csg";
 import { openLoops } from "./powerPackShapes.ts";
 import { isClosedMesh, ringSlab, stitched, type Vec3 } from "./solidOps.ts";
 

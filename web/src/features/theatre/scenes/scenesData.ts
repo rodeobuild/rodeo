@@ -8,7 +8,7 @@ import { appContext } from "../../../app/ext.ts";
 import { unionBBox } from "../../../app/geom.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import type { Affine, BBox, EditSession } from "../../../core/index.ts";
+import type { Affine, BBox, EditSession } from "@rodeo.build/vwx";
 import { readShow, writeShow, writeShowIn } from "../show.ts";
 import { isStill, moveMatrix, rectangleOf, type Piece, type Pose, type Scene, type SceneData } from "./transitions.ts";
 

@@ -7,8 +7,8 @@
 // This file is the pure part (presets, the database row's spec, the worksheet's shape), so it runs
 // without the page: schedules.check.ts. The dialogs are schedulesDialog.ts.
 
-import type { DatabaseColumnSpec, DatabaseRowSpec, EditSession, LayerInfo, NewSheetCell, NewWorksheet, Pt, VwxDocument } from "../core/index.ts";
-import { millimetresPerUnit } from "../core/unitSize.ts";
+import type { DatabaseColumnSpec, DatabaseRowSpec, EditSession, LayerInfo, NewSheetCell, NewWorksheet, Pt, VwxDocument } from "@rodeo.build/vwx";
+import { millimetresPerUnit } from "@rodeo.build/vwx/unitSize";
 
 /** What the presets read of a drawing: its units, its plug-in and data record formats and their fields. */
 export interface ScheduleSource {

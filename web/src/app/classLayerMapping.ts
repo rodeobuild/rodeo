@@ -13,7 +13,7 @@ import { confirmDialog, showDialog } from "./menubar.ts";
 import { isDerivedId } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
-import type { EditSession } from "../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 
 const NONE = "None";
 

@@ -5,9 +5,9 @@
 // Run from web/:
 //   npx tsx src/export/pdfHatch.check.ts
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { FillMapping, GradientStop, HatchFill, Pt } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { FillMapping, GradientStop, HatchFill, Pt } from "@rodeo.build/vwx/types";
 import { hatchStrokes } from "./hatchLines.ts";
 import { exportPdf } from "./pdf.ts";
 

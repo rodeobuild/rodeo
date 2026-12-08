@@ -7,7 +7,7 @@
 // its name. The pixel work is in raster/ (scripted.ts, transform.ts, segment/); the actions too big
 // for this file are in picture/.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection, undo } from "../../app/commands.ts";
 import { changeHidden, hiddenObjects } from "../../app/hiddenObjects.ts";
 import { isLockedObject, setObjectsLocked } from "../../app/lockedObjects.ts";

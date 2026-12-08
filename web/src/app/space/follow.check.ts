@@ -6,8 +6,8 @@
 // gross 17.64 m²), its name and other parameters stay, and a Space with Auto-Boundary off in the same
 // room is not touched. One undo puts it all back. Walls deleted: the Space keeps its shape.
 
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx, type EditSession, type Pt } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx, type EditSession, type Pt } from "@rodeo.build/vwx";
 import { addSpace } from "./make.ts";
 import { allSpaces, boundaryOf, F, measured, spaceOf } from "./model.ts";
 import { refitSpace, refitSpaces } from "./refit.ts";

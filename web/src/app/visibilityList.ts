@@ -4,7 +4,7 @@
 // sets every listed row; the search narrows the list (classes run to hundreds).
 // Each change is one undo step, as in the Navigation palette.
 
-import type { Visibility } from "../core/index.ts";
+import type { Visibility } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { visibilityIcon } from "./icons.ts";

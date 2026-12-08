@@ -4,7 +4,7 @@
 // leader (highest shoulder point) is the one the others follow. Kept apart from the command so it
 // runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export interface Leader {
   readonly target: Pt;

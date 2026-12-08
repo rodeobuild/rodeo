@@ -6,7 +6,7 @@
 // and Other Attributes (class, layer, tool). Not offered: line end markers, fonts and text styles,
 // symbols and snapping, which Rodeo's script calls don't set.
 
-import type { Attributes, ObjectInfo } from "../core/index.ts";
+import type { Attributes, ObjectInfo } from "@rodeo.build/vwx";
 import { SCRIPT_MODES, selectorOfTool, toolAttributeScript, type ToolAttributes } from "./customScripts.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

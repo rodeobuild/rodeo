@@ -4,7 +4,7 @@
 // label and tag drawn beside the duct as text, at the sizes Preferences give. A straight duct is drawn
 // from end to end, a flex duct click by click, and the others by a click (a press dragged turns them).
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { placed } from "../detailShapes.ts";
 import {
   damper,

@@ -13,9 +13,9 @@
 // Run: cd web && npx tsx src/features/timelapse/check.ts ../samples/sample.vwx
 
 import { readFileSync } from "node:fs";
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx, type EditSession, type NewShape, type Pt } from "../../core/index.ts";
-import type { Model } from "../../core/model.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx, type EditSession, type NewShape, type Pt } from "@rodeo.build/vwx";
+import type { Model } from "@rodeo.build/vwx/model";
 import { applyOp, historyOp, runsOf, sha256Hex, storable, WRITE_BYTES, WRITE_RECORDS, type HistoryOp } from "./history.ts";
 import { Replayer } from "./replay.ts";
 

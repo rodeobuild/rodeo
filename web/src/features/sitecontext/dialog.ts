@@ -28,7 +28,7 @@ import { BusyError, searchPlaces, type Place } from "./services.ts";
 import { joinReports, writeSiteContext, type WriteReport } from "./writer.ts";
 import { requireSignIn } from "../account/signin.ts";
 import { currentUser, onUser, refreshUser } from "../../platform/api.ts";
-import type { EditSession, Pt, VwxDocument } from "../../core/index.ts";
+import type { EditSession, Pt, VwxDocument } from "@rodeo.build/vwx";
 
 /** The kinds of context, in the order the checklist lists them. */
 const KINDS: readonly { cat: SiteCategory; label: string }[] = [

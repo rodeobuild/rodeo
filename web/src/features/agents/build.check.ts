@@ -10,7 +10,7 @@
 // its shapes make. Last, a cottage using every kind is built and its parts
 // counted by category.
 
-import type { Pt } from "../../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { BUILD_REFERENCE, buildParts, type BuildPart } from "./build.ts";
 import { closureOf } from "./check3d.ts";
 

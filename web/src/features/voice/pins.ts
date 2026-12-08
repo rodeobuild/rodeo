@@ -9,7 +9,7 @@ import type { SnapKind } from "../../app/snap.ts";
 import { store } from "../../app/state.ts";
 import { formatLength } from "../../app/units.ts";
 import type { FaceHit } from "../../app/view3d.ts";
-import type { VwxDocument, ObjectInfo } from "../../core/index.ts";
+import type { VwxDocument, ObjectInfo } from "@rodeo.build/vwx";
 import { kindName, topLevelId } from "../search/describe.ts";
 import type { Pin } from "./command.ts";
 import type { UiPin } from "./ui.ts";

@@ -5,7 +5,7 @@
 // A symbol's 3D parts are a block of their own, placed by a 3D INSERT (insertOf3d): the same rule in three
 // dimensions, with an extrusion (210) for the z axis and the insertion point in that object coordinate system.
 
-import type { Affine, Pt } from "../core/types.ts";
+import type { Affine, Pt } from "@rodeo.build/vwx/types";
 
 /** An INSERT: where its block's base point lands, its x and y scale, and its turn in degrees, counter-clockwise. */
 export interface InsertAt {

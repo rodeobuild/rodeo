@@ -4,7 +4,7 @@
 // a circle in front of it, the unit number on its body, its colour behind it and its purpose beside
 // it. Kept apart from the tool so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { layoutLegend, type LegendItem } from "./labelLegend.ts";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
 

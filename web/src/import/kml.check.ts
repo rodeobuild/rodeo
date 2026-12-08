@@ -11,7 +11,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { Mesh3D } from "../core/types.ts";
+import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { kmlDocument } from "../export/kml.ts";
 import { readKml, readKmz } from "./kml.ts";
 import type { Shapefile } from "./shapefile.ts";

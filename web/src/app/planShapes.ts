@@ -4,7 +4,7 @@
 // seating section's chairs; and a space's outline with where its label goes. Kept apart from the
 // tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { pointInPolygon, signedArea } from "./geom.ts";
 import { gridLines } from "./siteShapes.ts";
 

@@ -3,7 +3,7 @@
 // locked elevation or at the height of the ground where it starts. Each is a site modifier with its record's Elevation,
 // taken in when the site model is updated, and the ground goes back when it's deleted.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { addSurfaceEdit, modifierObject, setSiteEditOnExisting, siteEditOnExisting, siteEditSurface, siteContourAt } from "../siteModel.ts";
 import { store } from "../state.ts";

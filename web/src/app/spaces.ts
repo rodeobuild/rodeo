@@ -5,7 +5,7 @@
 // "Space …" of its boundary polygon and label with its data in a Space Data record; both kinds are
 // listed by spacesOn, and convert.ts turns the groups into objects.
 
-import type { EditSession, ObjectInfo, Pt, RecordFieldSpec, RecordValue } from "../core/index.ts";
+import type { EditSession, ObjectInfo, Pt, RecordFieldSpec, RecordValue } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { pointInPolygon } from "./geom.ts";
 import { spaceOf } from "./planShapes.ts";

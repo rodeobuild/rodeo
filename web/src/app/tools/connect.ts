@@ -8,7 +8,7 @@
 // polyline takes the first line's). Esc drops the first pick. Objects that never meet are
 // refused.
 
-import type { NewShape, ObjectInfo, Pt } from "../../core/index.ts";
+import type { NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import {
   isLineOrArc,

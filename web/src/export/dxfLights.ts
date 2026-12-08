@@ -8,7 +8,7 @@
 // A spot's hot-spot angle (50) is its full beam, the cone at full brightness, and its fall-off angle (51) is its
 // full spread, where the light has fallen to nothing. Both are in degrees.
 
-import type { Light3D, Vec3 } from "../core/types.ts";
+import type { Light3D, Vec3 } from "@rodeo.build/vwx/types";
 import { preciseNum } from "./dxfBlocks.ts";
 
 /** What the export's report counts a light under when the file can't hold it: before AutoCAD 2007, there is no LIGHT. */

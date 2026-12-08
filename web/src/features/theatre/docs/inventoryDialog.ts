@@ -16,7 +16,7 @@ import { h } from "../../../app/dom.ts";
 import { confirmDialog, showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import type { NewSheetCell } from "../../../core/index.ts";
+import type { NewSheetCell } from "@rodeo.build/vwx";
 import { fixtures } from "../instrument.ts";
 import { readShow, writeShowIn } from "../show.ts";
 import { usedEquipment } from "./equipmentKey.ts";

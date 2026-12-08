@@ -7,7 +7,7 @@
 // plane; a quarter disc for a hemisphere and a right triangle for a cone, standing on it — and the
 // others extrudes. The cone's and the extrudes' heights are their Preferences; one undo step each.
 
-import type { EditSession, NewShape, Pt } from "../../core/index.ts";
+import type { EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
 import { dist } from "../geom.ts";
 import { type ToolId } from "../state.ts";

@@ -9,7 +9,7 @@
 // kilometres across), as Rodeo doesn't keep a georeferenced coordinate system. Records need a
 // record format in the drawing to copy settings from, as New Record Format does. One undo step.
 
-import type { Attributes, NewShape, Pt, RecordFieldSpec, RecordValue } from "../core/index.ts";
+import type { Attributes, NewShape, Pt, RecordFieldSpec, RecordValue } from "@rodeo.build/vwx";
 import { readShapefiles, type DbfField, type DbfValue, type ShapeGeometry, type Shapefile } from "../import/shapefile.ts";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { h } from "./dom.ts";

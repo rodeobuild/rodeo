@@ -6,7 +6,7 @@
 // opens it on the one device. Each is one undo step, and the devices are selected after. The sums are
 // in deviceShapes.ts.
 
-import type { ObjectInfo } from "../../../core/index.ts";
+import type { ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { pluginDriver } from "../../../app/ext.ts";

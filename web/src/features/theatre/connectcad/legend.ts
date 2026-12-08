@@ -4,7 +4,7 @@
 // rotation). It keeps the rows it was drawn with; Refresh Legend in its Object Info reads the layer
 // again. legendShapes.ts has the sums.
 
-import type { Attributes, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "../../../core/index.ts";
+import type { Attributes, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";

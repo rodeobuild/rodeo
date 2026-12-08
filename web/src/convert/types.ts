@@ -3,7 +3,7 @@
 // converter page (page/) and the MCP server's headless mode all speak these.
 
 import type { RhinoPrints } from "../export/rhinoTrip.ts";
-import type { EditSession } from "../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 
 /** The units a file that doesn't say its own (OBJ, STL, PLY, 3DS, and the other mesh formats with no units) is read in. */
 export type Unit = "mm" | "cm" | "m" | "in" | "ft";

@@ -5,7 +5,7 @@
 // sets those ticked. Both say how many definitions will change and ask first. Only definitions with
 // the record attached change, and instances already placed keep their own records. One undo step.
 
-import type { FieldKind, RecordField, RecordValue, SymbolInfo, VwxDocument } from "../core/index.ts";
+import type { FieldKind, RecordField, RecordValue, SymbolInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { confirmDialog, showDialog } from "./menubar.ts";

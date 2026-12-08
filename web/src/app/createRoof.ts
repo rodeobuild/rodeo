@@ -5,7 +5,7 @@
 // roof kind) with those settings, so Object Info, the Reshape tool and the 3D handles go on
 // changing it: its pitch, overhang, gables, eaves and outline.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

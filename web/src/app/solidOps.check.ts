@@ -1,7 +1,7 @@
 // Node check of the solid editing sums. Run from web/: npx tsx src/app/solidOps.check.ts
 
 import assert from "node:assert/strict";
-import { subtractMeshes, unionMeshes } from "../core/csg.ts";
+import { subtractMeshes, unionMeshes } from "@rodeo.build/vwx/csg";
 import { edgeCuts, edgeProblem, faceEdges, faceOutline, healed, meshVolume, nearestEdge, shellCopies, solidEdges, tangentChain, tangentFaces, taperedFace, type FacePick, faceSlab, faceSlabLines, isClosedMesh, movedFace, nestedRings, offsetRim, rimSideAt, ringSlab, solidFace, splitFaceRing, type Vec3 } from "./solidOps.ts";
 
 const near = (a: number, b: number, tol: number): void => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);

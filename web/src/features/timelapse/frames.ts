@@ -9,7 +9,7 @@ import { Scene } from "../../app/scene.ts";
 import { store, type DisplayMode } from "../../app/state.ts";
 import type { ToolOverlay } from "../../app/tools.ts";
 import { View } from "../../app/view.ts";
-import type { BBox } from "../../core/index.ts";
+import type { BBox } from "@rodeo.build/vwx";
 import type { Shown } from "./timeline.ts";
 
 /** One layer ("design" or "sheet" by id), or "visible": every visible design layer. */

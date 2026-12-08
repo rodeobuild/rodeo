@@ -10,7 +10,7 @@ import { showDialog } from "../../app/menubar.ts";
 import { showLoading } from "../../app/loading.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
-import type { LayerInfo } from "../../core/index.ts";
+import type { LayerInfo } from "@rodeo.build/vwx";
 import { buildScene, layerStats, TRIANGLE_WARNING, unionOf, type LayerStats, type ModelOptions } from "./model.ts";
 import "./usdz.css";
 

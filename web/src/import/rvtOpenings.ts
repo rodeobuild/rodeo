@@ -8,7 +8,7 @@
 // wall's normal through the opening's box, counted against the wall body's triangles (holeRays), and
 // the cut of a wall body that has none (cutBodyWall), by csg.ts's subtraction.
 
-import { subtractMeshes } from "../core/csg.ts";
+import { subtractMeshes } from "@rodeo.build/vwx/csg";
 import type { Body } from "./building.ts";
 
 /** A STEP argument: a number, a string, an entity reference (#id), an enumeration (.NAME.), $ (null), or a list. */

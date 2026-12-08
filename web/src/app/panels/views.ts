@@ -4,7 +4,7 @@
 // while the 3D view shows keeps its camera too, and opens in 3D; one saved in 2D
 // opens in 2D. Saved per file name in localStorage.
 
-import type { ClassInfo, EditSession, LayerInfo, Vec3, Visibility } from "../../core/index.ts";
+import type { ClassInfo, EditSession, LayerInfo, Vec3, Visibility } from "@rodeo.build/vwx";
 import { paperScale, type PdfView } from "../../export/pdf.ts";
 import { attempt, setActiveClass, setActiveLayer } from "../commands.ts";
 import { editInline, h } from "../dom.ts";

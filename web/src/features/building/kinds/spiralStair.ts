@@ -4,7 +4,7 @@
 // centre; the first riser's edge lies along +x and the stair turns counter-clockwise going up unless
 // Clockwise is on (then the whole object is mirrored in x).
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { registerBuilding } from "../engine.ts";
 import { bool, info, integer, length, material, number, text, type BuildingKind, type Values } from "../kind.ts";
 import { arcPoints, circleRing, cylinder, mirroredY, planDashes, planLine, planPoly, planText, prism, rectRing, roundBar, type Built, type Face, type P3, type PlanItem, type SolidPart } from "../kit.ts";

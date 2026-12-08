@@ -3,10 +3,10 @@
 // each with its id, what it is, where it is and its stored bounds. Fast on large drawings: it
 // compares record fingerprints, never decoded geometry. DOM-free; other features may import it.
 
-import { readBBox } from "../../core/encode.ts";
-import { TYPE_NAMES } from "../../core/records.ts";
-import type { BBox } from "../../core/types.ts";
-import { u16 } from "../../core/bytes.ts";
+import { readBBox } from "@rodeo.build/vwx/encode";
+import { TYPE_NAMES } from "@rodeo.build/vwx/records";
+import type { BBox } from "@rodeo.build/vwx/types";
+import { u16 } from "@rodeo.build/vwx/bytes";
 import { layerName, NAMES_KEY, readUnits, stateOf, type UnitKind, type Units, whatOf } from "./units.ts";
 
 export type { UnitKind } from "./units.ts";

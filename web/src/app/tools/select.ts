@@ -7,8 +7,8 @@
 // the floating data bar shows how far it has gone and where the point dragged is, measured from
 // the SmartCursor datum while one is set.
 
-import type { Affine, BBox, NewShape, ObjectInfo, Pt, VwxDocument } from "../../core/index.ts";
-import { polylineOutline } from "../../core/index.ts";
+import type { Affine, BBox, NewShape, ObjectInfo, Pt, VwxDocument } from "@rodeo.build/vwx";
+import { polylineOutline } from "@rodeo.build/vwx";
 import {
   attempt,
   exitEditGroup,

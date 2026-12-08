@@ -4,7 +4,7 @@
 // world units are millimetres at full size. The second half holds the measurements
 // Object Info shows (length, area, perimeter, arc length), which are plain maths too.
 
-import type { Pt, Shape } from "../core/index.ts";
+import type { Pt, Shape } from "@rodeo.build/vwx";
 import { degToRad, dist, intersectLines, signedArea, unitVector, type LineSeg } from "./geom.ts";
 import { formatLength, unitLabel } from "./units.ts";
 

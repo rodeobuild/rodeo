@@ -1,8 +1,8 @@
 // Composition root: owns the session lifecycle (open, change, save, export),
 // builds the tools, renderer and panels, and wires global listeners.
 
-import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type VwxDocument } from "../core/index.ts";
-import { blankDrawing } from "../core/blank.ts";
+import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type VwxDocument } from "@rodeo.build/vwx";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { inShell } from "../platform/shell.ts";
 import { exportDxfParts, type DxfVersion } from "../export/dxf.ts";
 import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD } from "../export/dxfLights.ts";
@@ -11,7 +11,7 @@ import type { FbxVersion } from "../export/fbx.ts";
 import type { PlyVersion } from "@rodeo.build/ply";
 import type { RhinoVersion } from "../export/rhino.ts";
 import type { SkpVersion } from "../export/skp.ts";
-import { exportForYear, fileYear } from "../core/yearExport.ts";
+import { exportForYear, fileYear } from "@rodeo.build/vwx/yearExport";
 import { askVersion, askVwxYear, fileVersion, keepFileVersion, lastVersion } from "./exportVersion.ts";
 import { pageEmf } from "../export/emf.ts";
 import { pageEps } from "../export/eps.ts";
@@ -33,8 +33,8 @@ import { inflater } from "./inflate.ts";
 import { documentBlob, documentBytes, holdFrom, holdOptions, saveSnapshot, writeToFile } from "./writeOut.ts";
 import { keepSource, restoreSources, sourcesOf, unchangedSource, watchEdits, type DrawingSource } from "./drawingSources.ts";
 import { readRodeoFile, rodeoBlob, writeRodeoToFile } from "./rodeoOut.ts";
-import { isRodeoName, looksLikeRodeo } from "../core/rodeoFile.ts";
-import { looksLikeMcd, mcdSession } from "../core/mcd.ts";
+import { isRodeoName, looksLikeRodeo } from "@rodeo.build/vwx/rodeoFile";
+import { looksLikeMcd, mcdSession } from "@rodeo.build/vwx/mcd";
 import { formatOfName } from "../convert/formats.ts";
 import { toolPrefs } from "./toolPrefs.ts";
 import { floating3d, mountFloatingPanes, redrawFloating, type PlanAt } from "./floatingPanes.ts";

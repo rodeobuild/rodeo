@@ -9,7 +9,7 @@ import { appContext } from "../../../app/ext.ts";
 import { setViz, store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import type { Painter } from "../../../app/tools.ts";
-import type { EditSession } from "../../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { readShow, writeShow } from "../show.ts";
 import { fromStage, type StagePoint } from "../stage.ts";
 import { stageFrame } from "../stageTool.ts";

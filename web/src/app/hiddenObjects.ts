@@ -3,7 +3,7 @@
 // exported or printed, until Unhide Objects. Kept while the drawing is open; not saved with it (how
 // Vectorworks marks a hidden object isn't known).
 
-import type { ObjectInfo, VwxDocument } from "../core/types.ts";
+import type { ObjectInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { store } from "./state.ts";
 
 const bySession = new WeakMap<object, Set<string>>();

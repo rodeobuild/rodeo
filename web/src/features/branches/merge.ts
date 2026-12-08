@@ -5,8 +5,8 @@
 // both sides that clash are renumbered in the incoming records. A container one side removed, while
 // the other side kept something in it, is one conflict on the container. DOM-free.
 
-import { u16 } from "../../core/bytes.ts";
-import type { BBox } from "../../core/types.ts";
+import { u16 } from "@rodeo.build/vwx/bytes";
+import type { BBox } from "@rodeo.build/vwx/types";
 import { type ChangeKind, describeUnit, unitLabel } from "./diff.ts";
 import { holdsUnsafe, NAMES_KEY, type Placed, readUnits, RESOURCE_TYPES, stateOf, type UnitKind, type Units, whatOf, writeDocument } from "./units.ts";
 

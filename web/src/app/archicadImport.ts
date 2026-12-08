@@ -6,8 +6,8 @@
 // so the worker that runs a whole import off the page (archicadImport.worker.ts, started by
 // plnImport.ts) and the checks share it.
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx, type EditSession } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx, type EditSession } from "@rodeo.build/vwx";
 import { archicadBuilding, type ArchicadCamera, type ArchicadLineCounts, type ArchicadView, type PaletteOf } from "../import/archicad/building.ts";
 import type { DashedLine } from "../import/archicad/lineTypes.ts";
 import { drawOrderOf } from "../import/drawOrder.ts";

@@ -5,7 +5,7 @@
 // and path-of-travel arrow. A section cut ends what's drawn at a slanted break line. Kept apart
 // from the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { breakLine } from "./detailShapes.ts";
 import type { MarkerDrawing } from "./markerShapes.ts";
 

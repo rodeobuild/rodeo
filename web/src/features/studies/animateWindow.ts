@@ -8,7 +8,7 @@
 import { h } from "../../app/dom.ts";
 import { downloadBlob } from "../../app/fileio.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
-import type { RecordValue } from "../../core/index.ts";
+import type { RecordValue } from "@rodeo.build/vwx";
 import { zipFiles } from "../../export/zip.ts";
 import { canRecordVideo, encodeGif, recordVideo } from "../sunstudy/record.ts";
 import { openPanel, type OpenPanel } from "../theatre/ui.ts";

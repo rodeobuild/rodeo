@@ -13,8 +13,8 @@ import type {
   NewShape,
   Pt,
   VwxDocument,
-} from "../core/index.ts";
-import { clipboardHolds, expandClipboard } from "../core/index.ts";
+} from "@rodeo.build/vwx";
+import { clipboardHolds, expandClipboard } from "@rodeo.build/vwx";
 import { copiedFrom, cutFrom } from "./copyPicture.ts";
 import { renumberCopies } from "./copyNumbers.ts";
 import { spaceSettings } from "./spaces.ts";

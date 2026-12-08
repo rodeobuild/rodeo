@@ -3,7 +3,7 @@
 // go. Paper sizes in mm, scaled by the layer's scale; the legend's frame has its insertion at its
 // top-left corner, x across and y up, as a device's has. Kept apart so it runs without the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { signalNames, signalInk, signalLetter } from "./ccadShapes.ts";
 
 export interface LegendRow {

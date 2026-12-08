@@ -17,7 +17,7 @@
 import { appContext, documentSource } from "../../app/ext.ts";
 import { store } from "../../app/state.ts";
 import { documentBytes } from "../../app/writeOut.ts";
-import type { EditSession } from "../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { ApiError, collabUrl, files, type Progress } from "../../platform/api.ts";
 import {
   BIG_DRAWING,
@@ -31,7 +31,7 @@ import {
   type WireOp,
   type WireRun,
 } from "../../platform/protocol.ts";
-import type { Run } from "../../core/splice.ts";
+import type { Run } from "@rodeo.build/vwx/splice";
 import { Replica, type Incoming, type Outgoing } from "./replica.ts";
 
 export type CollabStatus = "connecting" | "live" | "offline";

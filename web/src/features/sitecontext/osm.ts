@@ -2,7 +2,7 @@
 // read from, and the reading of Overpass's JSON (out geom for ways and relations, out for nodes)
 // into features in world millimetres. Heights, widths and the rest of the rules are here too.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { GeoBox } from "./geo.ts";
 import type { Ground, SiteFeature } from "./model.ts";
 import { offsetLine, polygonCentroid, ringsWithHoles, samePoint, stitchRings } from "./shapes.ts";

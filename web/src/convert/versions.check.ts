@@ -5,7 +5,7 @@
 // version and refuses one it doesn't write.
 
 import assert from "node:assert/strict";
-import { VWX_EXPORT_YEARS } from "../core/yearExport.ts";
+import { VWX_EXPORT_YEARS } from "@rodeo.build/vwx/yearExport";
 import { COLLADA_DEFAULT, COLLADA_VERSIONS } from "../export/collada.ts";
 import { DXF_DEFAULT, DXF_VERSIONS } from "../export/dxf.ts";
 import { FBX_DEFAULT, FBX_VERSIONS } from "../export/fbx.ts";

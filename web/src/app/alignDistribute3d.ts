@@ -9,7 +9,7 @@
 // insertion points; distributing keeps the two outermost where they are. All three axes together
 // are one undo step.
 
-import type { Vec3 } from "../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 import { alignAxis, axisRow, distributeAxis, type AxisPlan, type AxisSetting, type Item, type Measure } from "./alignDistribute.ts";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";

@@ -1,17 +1,17 @@
 // SVG export of design layers. Document coordinates are y-up and SVG is y-down,
 // so every y is negated. Geometry stays in world millimetres, whatever the document's units.
 
-import { drawsPen, fillPatternBits, mixByBits } from "../core/attrs.ts";
+import { drawsPen, fillPatternBits, mixByBits } from "@rodeo.build/vwx/attrs";
 import { childrenByParent, holesOf, isHoleOf } from "../app/holes.ts";
-import { arcBounds, textBaselines } from "../core/geometry.ts";
-import { markerPaths } from "../core/markers.ts";
-import { applyAffine, composeAffine } from "../core/encode.ts";
-import { mapShape, withContainers } from "../core/model.ts";
-import { shadowOffset } from "../core/shadow.ts";
-import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
+import { arcBounds, textBaselines } from "@rodeo.build/vwx/geometry";
+import { markerPaths } from "@rodeo.build/vwx/markers";
+import { applyAffine, composeAffine } from "@rodeo.build/vwx/encode";
+import { mapShape, withContainers } from "@rodeo.build/vwx/model";
+import { shadowOffset } from "@rodeo.build/vwx/shadow";
+import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { joinParts } from "./parts.ts";
 import { hatchStrokes } from "./hatchLines.ts";
-import type { Affine, Attributes, BBox, ClassInfo, Clip, DropShadow, FillMapping, GradientStop, HatchFill, LayerInfo, LineType, ObjectInfo, Pt, Shape, StyleOverride, VwxDocument } from "../core/types.ts";
+import type { Affine, Attributes, BBox, ClassInfo, Clip, DropShadow, FillMapping, GradientStop, HatchFill, LayerInfo, LineType, ObjectInfo, Pt, Shape, StyleOverride, VwxDocument } from "@rodeo.build/vwx/types";
 
 const DEFAULT_STROKE = "#1d1d1f";
 const GRAYED_OPACITY = "0.3";

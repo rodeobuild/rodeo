@@ -2,7 +2,7 @@
 // rename, the active-class radio (used for new objects), a context menu, create
 // and delete.
 
-import type { ClassInfo } from "../../core/index.ts";
+import type { ClassInfo } from "@rodeo.build/vwx";
 import { attempt, setActiveClass } from "../commands.ts";
 import { editInline, h } from "../dom.ts";
 import { openContextMenu, type Row } from "../menu.ts";

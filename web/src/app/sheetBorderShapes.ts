@@ -4,7 +4,7 @@
 // the margins, crop marks and the sheet's outline, and a title block in the frame's bottom right
 // corner. Kept apart from the tool so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { MarkerText } from "./markerShapes.ts";
 
 /** A standard sheet, landscape, mm. */

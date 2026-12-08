@@ -11,7 +11,7 @@
 // General Notes: a click places the block's top left, then the General Notes dialog takes the notes,
 // one a line; they are numbered or lettered in order under the title.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { h } from "../dom.ts";
 import { dist, normalizeRect, signedArea } from "../geom.ts";
 import { showDialog } from "../menubar.ts";

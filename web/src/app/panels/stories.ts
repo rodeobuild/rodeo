@@ -8,7 +8,7 @@
 // story and the design layer at it, which sits at the story's elevation plus
 // the level's.
 
-import type { LayerInfo, StoryInfo, StoryLevelSpec } from "../../core/index.ts";
+import type { LayerInfo, StoryInfo, StoryLevelSpec } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer } from "../commands.ts";
 import { h } from "../dom.ts";
 import { openContextMenu, type Row } from "../menu.ts";

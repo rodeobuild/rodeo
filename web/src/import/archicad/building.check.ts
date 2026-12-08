@@ -10,14 +10,14 @@
 // weights, the fill as one outline round its hole. Then the model is written into a blank drawing,
 // saved and opened again. The end-to-end run on real files is app/archicadImport.check.ts.
 
-import { blankDrawing } from "../../core/blank.ts";
-import { openVwx } from "../../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { writeBuilding } from "../../app/buildingWrite.ts";
 import type { ArchicadAttributes } from "./attributes.ts";
 import { arcPoints, archicadBuilding, cutBodies, edgeChains, panelBox, panelPartBodies, revolvedFaces } from "./building.ts";
 import { memberSection } from "./bodies.ts";
 import { averageOf } from "./imageColors.ts";
-import { solidVolume } from "../../core/wallCut3d.ts";
+import { solidVolume } from "@rodeo.build/vwx/wallCut3d";
 import type { Construction, Opening, Roof, Slab, Wall } from "./construction.ts";
 import type { DraftFill, DraftLine, DraftZone, Drafting } from "./drafting.ts";
 import type { LibParts, PlacedObject, WallOpening } from "./libparts.ts";

@@ -5,7 +5,7 @@
 // own visibility (the renderer's rule), so such a cell is "inherited": it shows that visibility, and a
 // click sets an explicit one. A design layer it doesn't list is hidden, as ViewportInfo reports it.
 
-import type { EditSession, VwxDocument, Visibility } from "../../core/index.ts";
+import type { EditSession, VwxDocument, Visibility } from "@rodeo.build/vwx";
 
 export type GridTab = "classes" | "layers";
 

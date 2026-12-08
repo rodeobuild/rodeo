@@ -5,7 +5,7 @@
 // can be added, removed and moved. Objects that have a record of the format keep their values in
 // the fields kept, and new fields start at their defaults there. The change is one undo step.
 
-import type { FieldKind, RecordField, RecordFieldSpec, RecordValue } from "../core/index.ts";
+import type { FieldKind, RecordField, RecordFieldSpec, RecordValue } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import type { Row } from "./menu.ts";

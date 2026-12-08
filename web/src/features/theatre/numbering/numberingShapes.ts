@@ -4,7 +4,7 @@
 // the next universe), and the order objects picked are numbered in (along rows or columns lined up within
 // a tolerance, the rows in turn, zigzag or not). Kept apart so it runs without the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 export const DIRECTIONS = ["Left to Right", "Right to Left", "Top to Bottom", "Bottom to Top"] as const;
 export type Direction = (typeof DIRECTIONS)[number];

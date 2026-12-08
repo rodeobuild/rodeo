@@ -4,7 +4,7 @@
 // checks read them. Its outline is generic for its type; Vectorworks inserts a library symbol here.
 // Automatic Numbering counts the unit number and channel on after each device. Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { countOn, lightingDevice } from "../lightingDeviceShapes.ts";
 import { store } from "../state.ts";

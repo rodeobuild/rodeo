@@ -9,7 +9,7 @@ import { printLines } from "../../../app/looks/commandLine.ts";
 import { showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import type { EditSession } from "../../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { showAlert } from "../../plugins/ui.ts";
 import { guestDocOf } from "../appSide.ts";
 import { ending, keptBytes } from "../kinds.ts";

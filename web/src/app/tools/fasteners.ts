@@ -14,7 +14,7 @@
 // (fastenerShapes.ts); and Detailing's Carriage Bolt, Lag Screw, Wood Screw and Sheet Metal Screw
 // (detailScrewTables.ts), head up on the bearing face under the head (a countersunk head's top).
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import {
   CLEVIS_INCH,
   CLEVIS_METRIC,

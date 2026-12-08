@@ -20,8 +20,8 @@ import type {
   ViewportView,
   Visibility,
   VwxDocument,
-} from "../core/index.ts";
-import { imageBytes, planLinesBox, withContainers } from "../core/index.ts";
+} from "@rodeo.build/vwx";
+import { imageBytes, planLinesBox, withContainers } from "@rodeo.build/vwx";
 import { unionBBox } from "./geom.ts";
 import { graysOthers, snapsToOthers, store } from "./state.ts";
 import { hiddenObjects } from "./hiddenObjects.ts";

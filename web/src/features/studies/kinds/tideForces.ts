@@ -3,7 +3,7 @@
 // the chosen date's phase, and the sun off to the right. Pulls that line up make springs; pulls at
 // right angles make neaps. The other view sets springs and neaps side by side at the mean pulls.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { apsides, moonPhase, phaseEvents } from "../astro.ts";
 import { arc, arcPoints, bounds, circle, fill, pen, polar, polygon, pt, text, textWidth, type Box, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";

@@ -4,7 +4,7 @@
 // to, it sends "close", and the page either closes it or asks first, discarding the unsaved changes
 // only when the user says so. In a browser there is no shell, and nothing here runs.
 
-import type { EditSession } from "../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { shell } from "../platform/shell.ts";
 import { confirmDialog } from "./menubar.ts";
 

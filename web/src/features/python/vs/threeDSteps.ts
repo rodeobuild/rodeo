@@ -2,7 +2,7 @@
 // 3D objects. A step is applied with the run's edit session (steps.ts's StepContext); the answers
 // read the drawing as it is before the run's steps (the run applies its steps at its end).
 
-import type { EditSession, Vec3 } from "../../../core/types.ts";
+import type { EditSession, Vec3 } from "@rodeo.build/vwx/types";
 import { registerHost, registerSnapshot, registerStep, type StepContext } from "../steps.ts";
 
 // The session of the run that asks: a snapshot part is given it as the run starts (runner.ts).

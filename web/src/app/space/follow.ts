@@ -3,7 +3,7 @@
 // is in refit.ts (free of the page, checked by follow.check.ts); this file is only the registration,
 // and app.ts imports it.
 
-import type { EditSession } from "../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { followEdits } from "../ext.ts";
 import { store } from "../state.ts";
 import { refitSpaces } from "./refit.ts";

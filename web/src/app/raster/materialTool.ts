@@ -6,7 +6,7 @@
 // textures, so one can be loaded without picking. The loaded state and the drop are in
 // materialLoad.ts; the clicks in the 3D view are in material3d.ts.
 
-import { OVERALL, TEXTURE_BY_CLASS, TEXTURE_NONE, type ObjectInfo } from "../../core/index.ts";
+import { OVERALL, TEXTURE_BY_CLASS, TEXTURE_NONE, type ObjectInfo } from "@rodeo.build/vwx";
 import { pickObject } from "../hittest.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

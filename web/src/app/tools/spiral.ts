@@ -2,7 +2,7 @@
 // pointer around the centre adds a loop; the spiral's outer end follows the
 // pointer, and a click draws it as a smooth polyline. Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
 import { dist } from "../geom.ts";
 import { ACCENT } from "../renderer.ts";

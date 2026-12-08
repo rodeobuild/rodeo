@@ -2,7 +2,7 @@
 // events to the active tool. The controller also owns panning, the hover snap
 // marker and the status-bar hint.
 
-import type { FillMapping, ObjectInfo, Pt } from "../core/index.ts";
+import type { FillMapping, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { store, type ToolId } from "./state.ts";
 import type { Scene } from "./scene.ts";
 import { datumOffsetPoints, type Snapper, type SnapKind, type SnapResult } from "./snap.ts";

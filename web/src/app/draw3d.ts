@@ -10,7 +10,7 @@
 // objects of the visible design layers show on their planes, so what is drawn can be seen and Push/Pull
 // can raise it. A working plane isn't drawn on: 2D objects lie on their layer's plane.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { dataBar } from "./databar.ts";
 import { byId } from "./dom.ts";
 import { hiddenObjects, onHiddenChange } from "./hiddenObjects.ts";

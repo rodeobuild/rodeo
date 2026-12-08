@@ -5,7 +5,7 @@
 // kind. Where the tool can't copy it (a curved wall, say: new walls copy straight ones), it keeps
 // the kind it had and says so. Groups, 3D objects and objects no tool draws are refused with a note.
 
-import type { ObjectInfo, VwxDocument } from "../core/index.ts";
+import type { ObjectInfo, VwxDocument } from "@rodeo.build/vwx";
 import { setActiveClass } from "./commands.ts";
 import { appContext } from "./ext.ts";
 import { store, type ToolId } from "./state.ts";

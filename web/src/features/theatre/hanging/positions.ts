@@ -3,7 +3,7 @@
 
 import { appContext } from "../../../app/ext.ts";
 import { store } from "../../../app/state.ts";
-import type { BBox, EditSession, ObjectInfo, Pt, VwxDocument } from "../../../core/index.ts";
+import type { BBox, EditSession, ObjectInfo, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { NUMBER_DIRECTIONS, positionUnder, type NumberDirection } from "./numbering.ts";
 
 export const HANGING_POSITION = "Hanging Position";

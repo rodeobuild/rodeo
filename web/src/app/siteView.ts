@@ -1,7 +1,7 @@
 // AEC > Terrain > Zone of Visual Influence: what can be seen from a point above a site model, worked out over the
 // surface and drawn as dark ground (the sums are in siteGrading.ts).
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";

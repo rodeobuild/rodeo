@@ -11,7 +11,7 @@
 // Rodeo doesn't read, so they aren't offered.
 
 import "./fileHealth.css";
-import type { ObjectInfo } from "../core/index.ts";
+import type { ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setEditGroup, setSelection, zoomToSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";

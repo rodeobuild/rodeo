@@ -3,7 +3,7 @@
 // A selection whose objects have all gone, or are in a group that isn't open, is passed over; one
 // on another layer makes that layer active. Bringing another drawing to the front starts afresh.
 
-import type { EditSession, ObjectInfo } from "../core/index.ts";
+import type { EditSession, ObjectInfo } from "@rodeo.build/vwx";
 import { setActiveLayer, setSelection } from "./commands.ts";
 import { store } from "./state.ts";
 

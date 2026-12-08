@@ -3,7 +3,7 @@
 // ops.ts and the saved selections in saved.ts; the commands with a dialog go through run.ts, which
 // is loaded only when a row needs it. The Pixel Selection tool calls selectSubject and clearPixels too.
 
-import type { BBox } from "../../../core/index.ts";
+import type { BBox } from "@rodeo.build/vwx";
 import { h } from "../../dom.ts";
 import type { Row } from "../../menu.ts";
 import { showDialog } from "../../menubar.ts";

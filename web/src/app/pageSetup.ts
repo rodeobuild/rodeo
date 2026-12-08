@@ -3,7 +3,7 @@
 // gray outline under it. Sizes are typed in the document's units; a preset fills them in, turned
 // to the orientation chosen.
 
-import { defaultSheetPage, type LayerInfo, type PageSize } from "../core/index.ts";
+import { defaultSheetPage, type LayerInfo, type PageSize } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

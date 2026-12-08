@@ -5,9 +5,9 @@
 // (import/svg.ts), so the check needs no files. Run from web/:
 //   npx tsx src/export/svgWriter.check.ts
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { GradientStop } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { GradientStop } from "@rodeo.build/vwx/types";
 import { parseSvgReport } from "../import/svg.ts";
 import { exportSvg, gradientPaint, type Paints } from "./svg.ts";
 

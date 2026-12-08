@@ -5,7 +5,7 @@
 // below); and a north arrow, a scale bar, a data tag, a legend's layout, a symmetry label and a
 // centre mark. Kept apart from the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Drawing } from "./detailShapes.ts";
 import { dist } from "./geom.ts";
 

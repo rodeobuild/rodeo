@@ -7,7 +7,7 @@
 // objects by search criteria and makes the class, colour, line weight and
 // opacity changes with vs calls (customScripts.ts).
 
-import { solidFillPatch, type VwxDocument } from "../core/index.ts";
+import { solidFillPatch, type VwxDocument } from "@rodeo.build/vwx";
 import { setSelection } from "./commands.ts";
 import { modificationScript, quoted, type ScriptChange, type ScriptMode } from "./customScripts.ts";
 import { criteriaEditor, scopeObjects, scriptModeSelect } from "./customSelection.ts";

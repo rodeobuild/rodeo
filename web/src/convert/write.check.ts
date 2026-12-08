@@ -8,7 +8,7 @@
 // one-line summary names the format and the layers.
 
 import "./node.ts";
-import { openVwx } from "../core/index.ts";
+import { openVwx } from "@rodeo.build/vwx";
 import { describe, summaryLine, summaryText } from "./describe.ts";
 import { formatById, formats, formatOfName, outputFormat } from "./formats.ts";
 import { fixtureDrawing } from "./fixture.ts";

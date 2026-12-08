@@ -5,7 +5,7 @@
 // keeps the selection (the copy, after a copy) and the tool. The helpers at the bottom (outlines, affine maps,
 // markers and labels) are shared with the mirror and arc tools.
 
-import type { Affine, BBox, Pt, Shape } from "../../core/index.ts";
+import type { Affine, BBox, Pt, Shape } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { dist, ellipsePoints } from "../geom.ts";
 import type { Scene } from "../scene.ts";

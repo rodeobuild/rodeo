@@ -6,7 +6,7 @@
 // single undo step, "Custom Shape". Its sibling tools are the rectangle, ellipse, polygon and line
 // tools (draw.ts, regpoly.ts, poly.ts), which make Rodeo's own objects in the same way.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { attempt, inPlan, setEditGroup, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { showDialog } from "../menubar.ts";

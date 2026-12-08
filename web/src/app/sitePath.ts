@@ -5,7 +5,7 @@
 // and the profiles are edited as tables of figures, where Vectorworks has a profile editing mode.
 
 import "./sitePath.css";
-import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "../core/index.ts";
+import type { Attributes, EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { registerModifierSource, registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";

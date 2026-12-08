@@ -3,7 +3,7 @@
 // Create Equipment (createEquipment.ts) puts equipment round a room's walls or round the drawing.
 // Kept apart so it runs without the page.
 
-import type { BBox, Pt } from "../../../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 
 /** The area a ring of corners closes, whichever way round it runs. */
 export const ringArea = (ring: readonly Pt[]): number =>

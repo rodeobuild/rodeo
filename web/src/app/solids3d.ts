@@ -4,7 +4,7 @@
 // them on the layer. Kept apart from the tools so it runs without the page.
 
 import earcut from "earcut";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 
 /** A mesh's faces, each corner's x, y and z in turn, wound anticlockwise seen from outside. */
 export type Solid = number[][];

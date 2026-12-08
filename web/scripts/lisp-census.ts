@@ -30,8 +30,8 @@
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { blankDrawing } from "../src/core/blank.ts";
-import { openVwx } from "../src/core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { GuestDoc, type AppSide, type V3 } from "../src/features/cadplugins/guestDoc.ts";
 import { Interp } from "../src/features/cadplugins/lisp/eval.ts";
 import { createLisp } from "../src/features/cadplugins/lisp/families.ts";

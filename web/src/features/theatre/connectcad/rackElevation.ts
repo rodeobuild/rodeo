@@ -6,7 +6,7 @@
 // made into its annotations, as the racks and their equipment are when it's made, and its design
 // layers are hidden. On a sheet with something on it already, the new views go to its right.
 
-import type { Attributes, BBox, EditSession, NewShape, Pt } from "../../../core/index.ts";
+import type { Attributes, BBox, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "../../../app/commands.ts";
 import { firstFree, NEW_SHEET, viewportClasses, viewportNamesTaken } from "../../../app/createViewport.ts";
 import { appContext } from "../../../app/ext.ts";

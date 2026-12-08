@@ -10,7 +10,7 @@
 // come from a worksheet the drawing has, else Rodeo's own (core createWorksheet). The report
 // opens in the worksheet editor once made.
 
-import type { ObjectInfo, RecordValue, VwxDocument } from "../core/index.ts";
+import type { ObjectInfo, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { criteriaEditor, scopeObjects, type CriteriaEditor } from "./customSelection.ts";
 import { h } from "./dom.ts";

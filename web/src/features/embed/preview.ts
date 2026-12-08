@@ -11,7 +11,7 @@ import { type AppContext, appContext, documentSource } from "../../app/ext.ts";
 import { thumbnailPng } from "../../app/pngExport.ts";
 import { store } from "../../app/state.ts";
 import type { CameraState, PaneLook, View3D } from "../../app/view3d.ts";
-import type { Vec3 } from "../../core/index.ts";
+import type { Vec3 } from "@rodeo.build/vwx";
 import { isCloudSource } from "../../platform/cloudSource.ts";
 import { embedApi } from "./api.ts";
 import type { EmbedOptions } from "./options.ts";

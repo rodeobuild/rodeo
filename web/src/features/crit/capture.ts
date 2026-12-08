@@ -8,7 +8,7 @@ import { h } from "../../app/dom.ts";
 import { appContext } from "../../app/ext.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { openPinComposer } from "./composer.ts";
 import { threadAt } from "./paint.ts";
 import { popoverKind } from "./popover.ts";

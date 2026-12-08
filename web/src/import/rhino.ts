@@ -26,7 +26,7 @@ import type {
   DimensionStyle, Hatch, Material, Mesh, ObjectAttributes, Point, PointCloud, Polyline, RenderContent, SubD, Surface, Text, TextDot, Texture, Transform, UnitSystem,
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
-import type { NewShape, Pt } from "../core/types.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx/types";
 import { placementOf, type MeshFile, type MeshLight, type MeshLine, type MeshPage, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
 import type { BrepBody } from "./brep.ts";
 import { rhinoBody } from "./rhinoBrep.ts";

@@ -10,7 +10,7 @@ import { FORMATS, formatOfName } from "../convert/formats.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
-import { yearOfFormat } from "../core/yearExport.ts";
+import { yearOfFormat } from "@rodeo.build/vwx/yearExport";
 
 /**
  * "VW23.0.2" as Vectorworks names the release: Vectorworks 2018 (23.0.2). A file written for an older

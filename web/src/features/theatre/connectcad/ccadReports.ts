@@ -3,7 +3,7 @@
 // devices, the rows of a rack's contents worksheet (rackWorksheet.ts), and the worksheet they
 // make. Kept apart so it runs without the page.
 
-import type { NewSheetCell, NewWorksheet } from "../../../core/index.ts";
+import type { NewSheetCell, NewWorksheet } from "@rodeo.build/vwx";
 import { widthOf } from "../../../app/reportRows.ts";
 
 export interface ReportCircuit {

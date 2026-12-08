@@ -6,7 +6,7 @@
 // A viewport turned on its paper, or with a non-rectangular clip, is drawn square-on as its full rectangle, and is
 // counted (the Rhino layouts make the same choice for what a viewport cannot take).
 
-import type { BBox, Pt } from "../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import type { DxfDrawing, DxfLayout, DxfLayoutViewport } from "../import/dxf.ts";
 import { attempt } from "./commands.ts";
 import { firstFree, viewportClasses, viewportNamesTaken } from "./createViewport.ts";

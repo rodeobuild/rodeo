@@ -18,7 +18,7 @@ import {
   registerReopener,
   registerTopBar,
 } from "../../app/ext.ts";
-import type { EditSession } from "../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { cloudOffered } from "../cloud/cloud.ts";

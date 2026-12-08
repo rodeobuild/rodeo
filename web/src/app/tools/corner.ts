@@ -3,7 +3,7 @@
 // … and Split cuts each at the arc's or cut's end into two lines, … and Trim cuts
 // them back to it (extending a line that stops short, in both of the last two).
 
-import type { EditSession, ObjectInfo } from "../../core/index.ts";
+import type { EditSession, ObjectInfo } from "@rodeo.build/vwx";
 import { dist, type LineSeg } from "../geom.ts";
 import type { ToolModes } from "../tools.ts";
 

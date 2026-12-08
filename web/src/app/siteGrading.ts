@@ -1,7 +1,7 @@
 // The sums behind AEC > Terrain's grading commands: grade limits around a pad, a pad balanced inside grade limits,
 // a section's profiles and the cut and fill of each triangle. Plain data in and out (siteCommands.ts draws them).
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { pointInPolygon } from "./geom.ts";
 import { along, boxOf, heightLookup, padHeight, surfaceOf, type HeightAt, type Pt3, type SiteModifier, type Surface } from "./siteModelShapes.ts";
 

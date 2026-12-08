@@ -12,11 +12,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import rhino3dm from "rhino3dm";
-import { blankDrawing } from "../core/blank.ts";
-import { crc32 } from "../core/bytes.ts";
-import { bytesSource } from "../core/container.ts";
-import { openVwx } from "../core/index.ts";
-import { readRodeoIndex } from "../core/rodeoFile.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { crc32 } from "@rodeo.build/vwx/bytes";
+import { bytesSource } from "@rodeo.build/vwx/container";
+import { openVwx } from "@rodeo.build/vwx";
+import { readRodeoIndex } from "@rodeo.build/vwx/rodeoFile";
 import { describe, formats, readAny, writeAs, type HeadlessDrawing } from "./index.ts";
 
 let failures = 0;

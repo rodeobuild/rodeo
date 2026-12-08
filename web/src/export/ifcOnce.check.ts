@@ -8,9 +8,9 @@
 //   IFC_PYTHON=/path/to/python npx tsx src/export/ifcOnce.check.ts   (also runs ifcopenshell's validator)
 
 import { buildFrom, defaultsOf, fieldsOf, getterOf, solidParts } from "../app/doorWindowDraw.ts";
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
-import type { Mesh3D, VwxDocument } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 import { exportIfc, ifcGuid, type IfcVersion } from "./ifc.ts";
 import { validationResult } from "./ifcValidate.ts";
 

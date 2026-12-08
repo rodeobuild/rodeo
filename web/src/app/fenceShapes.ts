@@ -2,7 +2,7 @@
 // line, or its posts, rails, infill, gravel board and the footers hidden below grade, placed as
 // Vectorworks' Fence settings place them. Kept apart from the tool so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Drawing } from "./detailShapes.ts";
 import { degToRad, dist, offsetPolyline } from "./geom.ts";
 

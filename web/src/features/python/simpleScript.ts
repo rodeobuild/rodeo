@@ -5,7 +5,7 @@
 // is z; the current view does the same for the way the view looks. Coordinates are in the drawing's
 // units. Plain data in and out.
 
-import { facesOf } from "../../core/faces3d.ts";
+import { facesOf } from "@rodeo.build/vwx/faces3d";
 
 export type Vec3 = readonly [number, number, number];
 /** where x, y and z go: the directions that become the script's x (right), y (up) and z (toward the viewer) */

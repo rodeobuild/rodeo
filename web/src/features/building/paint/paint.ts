@@ -8,7 +8,7 @@
 // colour is how a part is shaded), with the nearer side of a wall breaking a tie; in plan, or when
 // the colour says nothing, the caller offers a menu built from `options`.
 
-import { OVERALL, TEXTURE_NONE, type EditSession, type ImageTextureSpec, type Pt, type RecordValue } from "../../../core/index.ts";
+import { OVERALL, TEXTURE_NONE, type EditSession, type ImageTextureSpec, type Pt, type RecordValue } from "@rodeo.build/vwx";
 import { buildingOf, buildingsIn, editBuilding } from "../engine.ts";
 import { valuesOf, type BuildingKind } from "../kind.ts";
 import { formatLayers, parseLayers, type Layer } from "../layers.ts";

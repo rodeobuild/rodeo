@@ -5,7 +5,7 @@
 // ccadShapes.ts's FileSettings carries what they change in the tools, and the tools' prefixes and
 // Number Cables follow them when a drawing opens.
 
-import type { EditSession } from "../../../core/index.ts";
+import type { EditSession } from "@rodeo.build/vwx";
 import { attempt } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { showDialog } from "../../../app/menubar.ts";

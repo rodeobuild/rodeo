@@ -7,10 +7,10 @@
 // Run from web/: npx tsx src/app/rodeoOut.check.ts
 
 import assert from "node:assert/strict";
-import { blobSource, openVwx } from "../core/index.ts";
-import { readEntry, readRodeoIndex, RODEO_MODEL_PATH } from "../core/rodeoFile.ts";
+import { blobSource, openVwx } from "@rodeo.build/vwx";
+import { readEntry, readRodeoIndex, RODEO_MODEL_PATH } from "@rodeo.build/vwx/rodeoFile";
 import { keepSource, sourcesOf } from "./drawingSources.ts";
-import { blankDrawing } from "../core/blank.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { rodeoBlob, writeRodeoToFile } from "./rodeoOut.ts";
 import { cut, fileOf, isReplaced } from "./writeOut.ts";
 

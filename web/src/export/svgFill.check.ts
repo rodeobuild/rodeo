@@ -4,8 +4,8 @@
 // is the fill background colour, as the canvas and Export PDF paint it. Run from web/:
 //   npx tsx src/export/svgFill.check.ts
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { exportSvg } from "./svg.ts";
 
 let failures = 0;

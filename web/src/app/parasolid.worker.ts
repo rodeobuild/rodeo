@@ -5,7 +5,7 @@
 // `restart`, and the page replaces this worker (parasolidDecode.ts).
 
 import init, * as xt from "../../vendor/cadmpeg-xt/cadmpeg_xt.js";
-import { meshJobs, type XtMesher, type XtReply, type XtRequest } from "../core/parasolid.ts";
+import { meshJobs, type XtMesher, type XtReply, type XtRequest } from "@rodeo.build/vwx/parasolid";
 
 let mesher: Promise<XtMesher> | null = null;
 

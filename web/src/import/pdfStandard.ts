@@ -1,7 +1,7 @@
 // Standard 14 font metrics and built-in encodings, the tables a PDF reader needs for a font with no
 // /Widths and for the encodings a PDF names by name. Generated from Adobe's Core 14 AFM files (as
 // shipped in pdfkit, lib/font/data, freely distributable) and the encoding vectors in pdf.js's
-// src/core/encodings.js (Apache-2.0, after Adobe's PDF Reference Annex D). Each glyph is a name and
+// packages/vwx/src/encodings.js (Apache-2.0, after Adobe's PDF Reference Annex D). Each glyph is a name and
 // its advance in 1/1000 em, separated by spaces; a "-" in an encoding is a code with no glyph.
 // Courier's faces are all 600 wide and the Oblique faces take their upright widths, so neither is listed.
 // Regenerate with the script in the team's scratch folder, not by hand.

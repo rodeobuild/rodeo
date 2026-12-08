@@ -3,7 +3,7 @@
 // any study builds (draw.ts), so each study has it without knowing. The wobble comes from a seeded
 // generator: the same items always wobble the same way, so an edit does not make the rest jump.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { arcPoints, type Item } from "./draw.ts";
 
 /** A repeatable stream of numbers from -1 to 1. */

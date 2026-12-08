@@ -2,7 +2,7 @@
 // station, one profile along it, any number across it, and the heights those make. Plain data in and out (sitePath.ts
 // draws them).
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Pt3 } from "./siteModelShapes.ts";
 
 /** A height this far along the centre line. */

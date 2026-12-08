@@ -3,7 +3,7 @@
 // the Layers panel lists as Background. The picture is written into the file before it opens, so the
 // new drawing starts unchanged, with nothing to undo and no recovery copy to keep.
 
-import { openVwx } from "../../core/index.ts";
+import { openVwx } from "@rodeo.build/vwx";
 import type { NewCanvas } from "../looks/types.ts";
 import { pngOf } from "./pixels.ts";
 import { newRaster } from "./types.ts";

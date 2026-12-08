@@ -6,7 +6,7 @@
 // such wall keeps its type's name and layers in a "Rodeo Wall" record, which schedules can read.
 // Nothing here touches the window: the editor's side is wallTypesUi.ts.
 
-import { plainWallTemplate, type EditSession, type WallTemplate } from "../../core/index.ts";
+import { plainWallTemplate, type EditSession, type WallTemplate } from "@rodeo.build/vwx";
 import { layersThickness, parseLayers, type Layer } from "./layers.ts";
 import { materialOf } from "./materials.ts";
 import { WALL_BUILD_UPS } from "./wallBuildUps.ts";

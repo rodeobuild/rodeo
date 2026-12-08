@@ -2,7 +2,7 @@
 // editor's live picture. It draws what write.ts would put in the drawing, so the preview is honest.
 // Solids are drawn as their plan outlines (their top faces, in their colour).
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { bounds, type Box, type Item, type Pen } from "./draw.ts";
 
 /** A smooth curve through `points` (a Catmull-Rom spline as beziers), closed or open. */

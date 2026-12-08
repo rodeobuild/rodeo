@@ -6,7 +6,7 @@
 // in elevation; Frame TakeOff and Frame Wall Info worksheets list them. Framing a model again
 // redraws its layers.
 
-import type { EditSession, LayerInfo, NewShape, NewSheetCell, Pt } from "../core/index.ts";
+import type { EditSession, LayerInfo, NewShape, NewSheetCell, Pt } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { confirmDialog } from "./menubar.ts";
 import { colorMatcher } from "./pdfImport.ts";

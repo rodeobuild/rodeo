@@ -3,7 +3,7 @@
 // takes the next click, hands the point to the job, and gives back the tool before it, unless the job
 // asks for another click (Create Joists' second). Esc gives up.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { appContext } from "./ext.ts";
 import type { ToolId } from "./state.ts";
 import type { Part } from "./tools/detailing.ts";

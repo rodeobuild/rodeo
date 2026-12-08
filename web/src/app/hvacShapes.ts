@@ -3,7 +3,7 @@
 // along +x; a part you place on its centre (a riser, a diffuser) is centred there. Solids stand at
 // their own heights, z being above the layer. Kept apart from the tools so it runs without the page.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { circleOutline, loft, prism, sweep, tube, type Point3, type Solid } from "./solids3d.ts";
 
 export type DuctShape = "rect" | "round";

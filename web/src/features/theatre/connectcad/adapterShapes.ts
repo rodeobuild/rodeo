@@ -4,7 +4,7 @@
 // socket on the device's left or right, and which socket a dragged adapter is dropped on. Kept apart
 // so it runs without the page.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { Box, Side, Socket } from "./ccadShapes.ts";
 
 /** an adapter's width, in pitches */

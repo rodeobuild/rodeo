@@ -27,7 +27,7 @@
 // in the project, alongside the module's own copy on its own stories, which isn't drawn. Cameras
 // are counted as left out.
 
-import type { Attributes, NewShape, Pt } from "../../core/types.ts";
+import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
 import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Slab, type Storey, type TextureImage, type Wall } from "../building.ts";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import type { PropertyDefinition } from "./properties.ts";
@@ -38,8 +38,8 @@ import { imageFileKey } from "./imageColors.ts";
 import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
 import polygonClipping, { type MultiPolygon, type Polygon as ClipPolygon } from "polygon-clipping";
 import earcut from "earcut";
-import { cutOpening } from "../../core/wallCut3d.ts";
-import { subtractMeshes } from "../../core/csg.ts";
+import { cutOpening } from "@rodeo.build/vwx/wallCut3d";
+import { subtractMeshes } from "@rodeo.build/vwx/csg";
 import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
 import type { DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "../drawOrder.ts";

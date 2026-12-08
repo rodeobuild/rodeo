@@ -3,7 +3,7 @@
 // of core/types.ts, so it never drifts from the code. The prompt lists the names; the api_docs
 // tool gives the details on demand.
 
-import TYPES from "../../core/types.ts?raw";
+import TYPES from "../../../packages/vwx/src/types.ts?raw";
 
 export type ApiInterface = "EditSession" | "VwxDocument";
 

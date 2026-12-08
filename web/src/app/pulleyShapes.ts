@@ -4,7 +4,7 @@
 // rounded to the groove radius; a round belt's groove is a small angle with the radius half the
 // width. The web may be spoked instead of solid. Pure geometry in mm, centred on the origin.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { HoleDrawing } from "./machineShapes.ts";
 import { circlePoints, wheelFront, wheelProblem, wheelSide, type Wheel } from "./gearShapes.ts";
 

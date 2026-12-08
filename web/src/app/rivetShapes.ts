@@ -5,7 +5,7 @@
 // head, if any, bears on the plate's far face. A tubular rivet lies along x, its head's bearing
 // face on the origin. Sizes are mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { HoleDrawing } from "./machineShapes.ts";
 
 /** A fastener drawing with its hidden (dashed) lines. */

@@ -3,7 +3,7 @@
 // this draws what that object draws in Top/Plan, as plain 2D objects grouped in the active class,
 // set in Preferences as on Vectorworks' General, Posts, Rails and Infill panes. Esc cancels.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { fence, type CornerAlign, type Fence, type FenceDraw, type FenceInfill, type FenceSide, type FooterShape, type PostShape, type PostSpacing, type RailOffset } from "../fenceShapes.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";

@@ -1,7 +1,7 @@
 // A Space's volume in 3D: the room's boundary raised from its floor to its ceiling, as faces for
 // EditSession.addMeshes (flat x, y, z corner lists, mm). Free of the page.
 
-import type { Pt } from "../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { signedArea } from "./model.ts";
 
 /** A closed prism over `ring` from `z0` up to `z1`: its top, its bottom and a face for each side, all facing out. Nothing when it has no height or fewer than three corners. */

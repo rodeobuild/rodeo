@@ -5,10 +5,10 @@
 // recognised and not decoded. On blank drawings a plug-in object is placed with a format made for
 // it, drawn into (in its own frame), drawn again, and saved and reopened; each is one undo step.
 
-import { blankDrawing } from "../core/blank.ts";
-import { readBBox } from "../core/encode.ts";
-import { openVwx } from "../core/index.ts";
-import type { PluginFieldSpec } from "../core/types.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { readBBox } from "@rodeo.build/vwx/encode";
+import { openVwx } from "@rodeo.build/vwx";
+import type { PluginFieldSpec } from "@rodeo.build/vwx/types";
 import { controlPointsOf, isVwPlugin, looksLikeVectorscript, objectShape, readVwPlugin, type VwParam } from "./vwplugin.ts";
 
 let failures = 0;

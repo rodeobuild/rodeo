@@ -11,7 +11,7 @@
 // A straight wall is split in two where the point lies along its line, or where the split line
 // crosses it (Line Split), each part a wall of its own, square there; Line Trim leaves walls be.
 
-import type { NewShape, ObjectInfo, Pt } from "../../core/index.ts";
+import type { NewShape, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import {
   distanceToPath,

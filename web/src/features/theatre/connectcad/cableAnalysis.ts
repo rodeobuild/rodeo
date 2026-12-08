@@ -10,7 +10,7 @@
 // for the cables selected; New Worksheet makes a worksheet of the list.
 
 import "./connectcad.css";
-import type { BBox, EditSession, Pt } from "../../../core/index.ts";
+import type { BBox, EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { showDialog } from "../../../app/menubar.ts";

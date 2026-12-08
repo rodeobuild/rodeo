@@ -2,7 +2,7 @@
 // PDF: a polygon cut to a convex region, how many bands a colour run needs, and the shapes the bands
 // are made of (a strip between two lines across an axial shading, a disc for a radial one, a cell of
 // a function-based one). Every shape is in the shading's own space; pdf.ts maps it onto the page.
-import type { BBox, Pt } from "../core/types.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx/types";
 
 /** Most bands one shading is cut into: a colour run of total variation 2 is still 256 bands, one a level apart. */
 export const MAX_BANDS = 256;

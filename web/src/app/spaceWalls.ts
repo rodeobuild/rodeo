@@ -2,7 +2,7 @@
 // interior wall) and which run round the outside (exterior walls, in loops), and where each wall
 // goes for how it's aligned. Kept apart from the command so it runs without the page. Sizes are in mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { signedArea } from "./geom.ts";
 
 /** where an exterior wall's sides lie across its control line, left of it positive: right, then left */

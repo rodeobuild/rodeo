@@ -4,7 +4,7 @@
 // are typed in points, of any value; each text's layer scale turns them into the drawing's size.
 // Text > Size > Set Size… types the size alone.
 
-import type { ObjectInfo, TextStyle } from "../core/index.ts";
+import type { ObjectInfo, TextStyle } from "@rodeo.build/vwx";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { fontChoices, fontOf, H_ALIGN, mmPerPt, restyle, selectedTexts, V_ALIGN } from "./textMenu.ts";

@@ -8,7 +8,7 @@
 // where Vectorworks makes its Text Along Path object, and the text goes; one undo step. Letters come
 // as curves only: Vectorworks' Surfaces and Extrusions are 3D objects.
 
-import { TEXT_ASCENT, type Attributes, type NewShape, type ObjectInfo, type Pt } from "../core/index.ts";
+import { TEXT_ASCENT, type Attributes, type NewShape, type ObjectInfo, type Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "./commands.ts";
 import { pathOf, type CutPath } from "./cutting.ts";
 import { h } from "./dom.ts";

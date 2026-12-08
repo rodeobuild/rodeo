@@ -5,7 +5,7 @@
 // that close round it: when the faces' outward areas don't cancel out, the volume and centre of mass
 // are left out. Tools > Machine Design > 3D Properties… (threeDProperties.ts) measures the same way.
 
-import type { Mesh3D } from "../core/index.ts";
+import type { Mesh3D } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { checkRow, placeTextAtClick, propertyList, propertyText, unitSelect, writeTextFile, type PropertyLine, type Unit } from "./engineeringProperties.ts";

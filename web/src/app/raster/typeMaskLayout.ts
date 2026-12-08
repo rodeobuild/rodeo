@@ -4,7 +4,7 @@
 // (picture pixels for the mask, screen pixels for the tint while typing) and gets offsets back in
 // the same units. Y runs down, as a picture's pixel rows do. Pure, so typeMaskLayout.check.ts covers it.
 
-import { TEXT_LINE_HEIGHT } from "../../core/index.ts";
+import { TEXT_LINE_HEIGHT } from "@rodeo.build/vwx";
 import { newMask, type Mask } from "./types.ts";
 
 /** The fonts the type tools offer (Photoshop's own list is larger; these are the ones every machine has). */

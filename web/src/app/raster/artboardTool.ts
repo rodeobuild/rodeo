@@ -16,7 +16,7 @@ import { BaseTool, type Painter, type PointerInfo, type MoveDelta, type ToolSett
 import { isImage, pngOf } from "./pixels.ts";
 import { beside, boardAt, boardName, boardSize, BOARD_PRESETS, type BoardRect, type BoardSide, dragBoard, nextBoardNumber, oriented, rightOf, sidePixels } from "./artboardMath.ts";
 import { sliceCanvas, pixelOf, worldOf, type SliceCanvas } from "./sliceStore.ts";
-import type { BBox, EditSession } from "../../core/index.ts";
+import type { BBox, EditSession } from "@rodeo.build/vwx";
 import { newRaster } from "./types.ts";
 
 /** The record format a board's size is kept in, and its fields. */

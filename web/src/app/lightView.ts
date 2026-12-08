@@ -6,7 +6,7 @@
 // symbol or a plug-in isn't aimed from here: it changes in its definition or its parameters, except a
 // lighting device's, which these switch and aim through its parameters (Light3D.device).
 
-import type { Light3D, Vec3 } from "../core/index.ts";
+import type { Light3D, Vec3 } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { appContext } from "./ext.ts";
 import { store } from "./state.ts";

@@ -1,6 +1,6 @@
 // Pure 2D helpers in document units (y up). No DOM access.
 
-import type { BBox, Pt } from "../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 
 export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;

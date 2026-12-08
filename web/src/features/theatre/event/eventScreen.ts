@@ -3,7 +3,7 @@
 // as the Video Screen, LED Screen and Television tools draw one (screenShapes.ts), grouped in the
 // active class; Vectorworks makes a video screen plug-in object that Object Info edits.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
 import { ledScreen, television, videoScreen, type ScreenPlan, type VideoScreen } from "../../../app/screenShapes.ts";
 import { store } from "../../../app/state.ts";

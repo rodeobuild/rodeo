@@ -2,7 +2,7 @@
 // tree's settings with a locus's record laid over them. Kept apart from the page (treesFromLoci.ts) so a
 // check can run it. Lengths in mm.
 
-import type { RecordField } from "../core/index.ts";
+import type { RecordField } from "@rodeo.build/vwx";
 import type { ExistingTree, TreeAction } from "./treeShapes.ts";
 import { parseLength } from "./units.ts";
 

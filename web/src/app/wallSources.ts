@@ -3,7 +3,7 @@
 // section offer a source's templates beside the drawing's own and hand its walls back to it when
 // their style or height changes, so that it can keep what it knows of them.
 
-import type { EditSession, WallTemplate } from "../core/index.ts";
+import type { EditSession, WallTemplate } from "@rodeo.build/vwx";
 
 export interface WallSource {
   /** The walls it offers, each `height` high (its own usual height when left out). */

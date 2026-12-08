@@ -3,7 +3,7 @@
 // the image commands (imageOps.ts): it changes the pictures it is given, removes and adds objects
 // in one batch, and saves them. The pixel maths is in imageMath.ts.
 
-import type { BBox, EditSession, NewShape, ObjectInfo } from "../../core/index.ts";
+import type { BBox, EditSession, NewShape, ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
 import { copiedBounds, drawObjects } from "../copyPicture.ts";
 import { svgToCanvas, svgViewing, MAX_PNG_SIDE } from "../../export/png.ts";

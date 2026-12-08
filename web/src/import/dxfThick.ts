@@ -3,7 +3,7 @@
 // becomes a wall, and a closed outline's two ends are filled. dxf.ts calls this for the entities that
 // carry a thickness, and hands the faces to its mesh walk, so the flat shape in plan stays as it was.
 
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 
 /** A point in 3D, in the entity's frame (before its inserts' transform). */
 export interface Pt3 {

@@ -6,7 +6,7 @@
 // the triangles' diagonals. Pure geometry, no rhino3dm.
 
 import polygonClipping, { type Pair, type Polygon } from "polygon-clipping";
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 import { ringArea, straightened } from "./prism.ts";
 
 type Vec = [number, number, number];

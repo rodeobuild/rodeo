@@ -2,7 +2,7 @@
 // must leave the bridge out (shapes.ts bridgeEdges). Run: cd web && npx tsx src/app/bridgeEdges.check.ts
 
 import { bridgeEdges } from "./shapes.ts";
-import type { Pt, Shape } from "../core/index.ts";
+import type { Pt, Shape } from "@rodeo.build/vwx";
 
 const rect: Pt[] = [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }];
 const hole: Pt[] = [{ x: 1200, y: 1500 }, { x: 2000, y: 700 }, { x: 2800, y: 1500 }, { x: 2000, y: 2300 }];

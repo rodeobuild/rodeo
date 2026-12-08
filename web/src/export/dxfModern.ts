@@ -3,7 +3,7 @@
 // The writer itself, with the tables, blocks and objects, is in dxf.ts.
 
 import type { DxfVersion } from "./dxf.ts";
-import type { Pt } from "../core/types.ts";
+import type { Pt } from "@rodeo.build/vwx/types";
 
 /** The $ACADVER marker each version writes. R12 is handled by dxf.ts and keeps AC1009. */
 export const MARKERS: Readonly<Record<Exclude<DxfVersion, "r12">, string>> = {

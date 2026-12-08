@@ -3,7 +3,7 @@
 // machine lacks drawn in the fallback, squeezed to its width), bold, italic and underline. The
 // renderer draws text with it, and Text > Convert Text to Polylines traces what it draws.
 
-import { isNarrowFont, TEXT_ASCENT, TEXT_LINE_HEIGHT, textTop, type BBox, type Shape } from "../core/index.ts";
+import { isNarrowFont, TEXT_ASCENT, TEXT_LINE_HEIGHT, textTop, type BBox, type Shape } from "@rodeo.build/vwx";
 import { textLines } from "./shapes.ts";
 
 export const FONT = `Arial, "Helvetica Neue", Helvetica, sans-serif`;

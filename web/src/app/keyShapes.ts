@@ -3,7 +3,7 @@
 // DIN 6888's and ASME B17.2's full-radius keys: a segment of a circle cut by a flat across it below
 // its centre. Pure geometry in mm.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import type { HoleDrawing } from "./machineShapes.ts";
 import { empty } from "./gearShapes.ts";
 

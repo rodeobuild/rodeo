@@ -1,7 +1,7 @@
 // Node check of AEC > Roof Face's geometry. Run from web/: npx tsx src/app/roofFaceShapes.check.ts
 
 import assert from "node:assert/strict";
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { buildRoofFace, pitchThrough, roofFaceProblem, sideOf, splitHoles, type RoofFace, type RoofFaceSpec } from "./roofFaceShapes.ts";
 
 const near = (a: number, b: number, tol = 1e-6): void => assert.ok(Math.abs(a - b) <= tol * Math.max(1, Math.abs(b)), `${a} is not ${b}`);

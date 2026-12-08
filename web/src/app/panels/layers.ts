@@ -3,7 +3,7 @@
 // (for a design layer, its story too), and create / delete (and, for design
 // layers, scale and elevation) controls.
 
-import type { LayerInfo } from "../../core/index.ts";
+import type { LayerInfo } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer } from "../commands.ts";
 import { editInline, h } from "../dom.ts";
 import { extensionLayerMarks, extensionLayerRows } from "../ext.ts";

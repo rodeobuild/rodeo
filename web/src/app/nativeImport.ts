@@ -2,7 +2,7 @@
 // conversion takes don't hold the page. One worker serves the conversions, one at a time. A worker whose
 // module trapped can't convert again, so it is ended, and the next conversion starts another.
 
-import type { XtReply, XtRequest } from "../core/parasolid.ts";
+import type { XtReply, XtRequest } from "@rodeo.build/vwx/parasolid";
 import type { CadConvert, Converted, NativeReply, NativeRequest, XtMeshStreams } from "../import/native.ts";
 import { readerMessage, readerStoppedMessage } from "./readerFailure.ts";
 

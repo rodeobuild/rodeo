@@ -4,7 +4,7 @@
 // how many it finds now; the chosen kinds go in one undo step, with any class that only the
 // purged definitions used.
 
-import type { PurgeKind } from "../core/index.ts";
+import type { PurgeKind } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

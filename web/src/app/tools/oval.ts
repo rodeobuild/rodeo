@@ -6,7 +6,7 @@
 // half-sizes with Option), or its own X and Y. Enter places the point the typed
 // values define.
 
-import type { NewShape, Pt } from "../../core/index.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { addAndSelect, inPlan } from "../commands.ts";
 import { dataBar, FIELD_DX, FIELD_DY, FIELD_X, FIELD_Y, typedPoint, type BarStage, type BarValues } from "../databar.ts";
 import { dist, ellipsePoints } from "../geom.ts";

@@ -7,7 +7,7 @@
 // right either way. The isometric is Right Isometric in third angle and Left Isometric in first, in
 // the corner the three usual views leave empty (top right in third angle, bottom right in first).
 
-import type { BBox, Pt } from "../core/index.ts";
+import type { BBox, Pt } from "@rodeo.build/vwx";
 import type { SectionFrame } from "./sectionCut.ts";
 
 type V = readonly [number, number, number];

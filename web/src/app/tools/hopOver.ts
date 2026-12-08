@@ -7,7 +7,7 @@
 // with the circuit: PluginDriver.hopOver). One such object selected first always takes the hop where
 // it crosses the one clicked, as a selected circuit keeps priority in Vectorworks.
 
-import type { ObjectInfo, Pt } from "../../core/index.ts";
+import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { pluginDriver, type PluginHop } from "../ext.ts";
 import { intersections, pathOf, pointAt, type CutPath } from "../cutting.ts";

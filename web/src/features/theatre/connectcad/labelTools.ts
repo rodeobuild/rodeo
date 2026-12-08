@@ -3,7 +3,7 @@
 // label of that format shows, its top left where the click was. Preferences: the column, and the
 // color code's digits and size or the QR code's size.
 
-import type { Pt } from "../../../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { store } from "../../../app/state.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../../../app/tools.ts";

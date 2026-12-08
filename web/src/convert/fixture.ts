@@ -2,8 +2,8 @@
 // Ground layer with a rectangle, a line in a class, a circle, a text and a 3D box, and a hidden layer
 // above it holding a second box. The checks read it back through every writer.
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import type { HeadlessDrawing } from "./types.ts";
 
 /** The fixture drawing as a .vwx file's bytes. */

@@ -7,7 +7,7 @@
 // placed there instead. They are drawn in the active class with the attributes for new objects, on
 // the layer (out of any group being edited), and selected. One undo step.
 
-import type { NewShape, Pt } from "../core/index.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "./commands.ts";
 import { pathOf } from "./cutting.ts";
 import { h } from "./dom.ts";

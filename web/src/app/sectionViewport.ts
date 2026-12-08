@@ -9,7 +9,7 @@
 // ends, and only across its length. View > Create Horizontal Section Viewport… is here too, and Create
 // Interior Elevation Viewport (interiorElevation.ts) places its viewports with addSectionViewport.
 
-import type { Attributes, BBox, EditSession, NewShape, Pt, VwxDocument } from "../core/index.ts";
+import type { Attributes, BBox, EditSession, NewShape, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { firstFree, NEW_SHEET, viewportClasses, viewportNamesTaken } from "./createViewport.ts";
 import { nextPaint } from "./dom.ts";

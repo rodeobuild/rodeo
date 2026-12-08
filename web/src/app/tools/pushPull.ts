@@ -7,8 +7,8 @@
 // makes the change; or the distance is typed. Rodeo has no solid-modeling kernel, so a solid's result is a mesh
 // in its place (solidOps.ts has the sums), and it keeps no history of the push.
 
-import { MAX_CSG_TRIANGLES, subtractMeshes, unionMeshes } from "../../core/csg.ts";
-import type { Vec3 } from "../../core/index.ts";
+import { MAX_CSG_TRIANGLES, subtractMeshes, unionMeshes } from "@rodeo.build/vwx/csg";
+import type { Vec3 } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";

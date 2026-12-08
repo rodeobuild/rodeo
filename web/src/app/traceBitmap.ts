@@ -5,7 +5,7 @@
 // scanned drawing. The result is grouped over the image, on its layer, in one undo step; the
 // image stays. Large pictures are traced at up to MAX_SIDE pixels across.
 
-import { imageBytes, type NewShape, type Pt } from "../core/index.ts";
+import { imageBytes, type NewShape, type Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";

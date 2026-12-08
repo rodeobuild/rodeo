@@ -19,7 +19,7 @@
 // along an arc follow it. Arcs and circles are placed as arcs, or as sampled points where the line's end cuts them. A
 // piece past the line's end is cut there, and periods run on from one segment to the next along a run.
 
-import type { NewShape, Pt } from "../../core/types.ts";
+import type { NewShape, Pt } from "@rodeo.build/vwx/types";
 import type { ArchicadLineType, ArchicadSymbolItem } from "./attributes.ts";
 
 /** A symbol's drawn piece: a straight piece, a circle or an arc, in the symbol's own frame. */

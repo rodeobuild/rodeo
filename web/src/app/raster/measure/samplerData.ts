@@ -3,7 +3,7 @@
 // the samplers and the Info panel take from the pictures. Samplers are kept as drawing points, so the
 // overlay can draw them without decoding a picture. Also the record helper the Count Tool uses.
 
-import type { EditSession, ObjectInfo, Pt, RecordFieldSpec, RecordValue } from "../../../core/index.ts";
+import type { EditSession, ObjectInfo, Pt, RecordFieldSpec, RecordValue } from "@rodeo.build/vwx";
 import { store } from "../../state.ts";
 import { imageBox, layerImages, readRaster, targetImage, toPixel, toWorld } from "../pixels.ts";
 import type { Raster, Rgb } from "../types.ts";

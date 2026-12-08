@@ -4,7 +4,7 @@
 // coordinate systems on WGS 84: Pseudo-Mercator, UTM, or a transverse Mercator on the origin's own
 // meridian. Vectorworks takes any system GDAL knows; no such library is here.
 
-import type { Pt } from "../core/index.ts";
+import type { Pt } from "@rodeo.build/vwx";
 import { pointInPolygon } from "./geom.ts";
 
 export interface LatLon {

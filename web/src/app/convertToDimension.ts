@@ -5,7 +5,7 @@
 // being edited; otherwise, and for arcs (Rodeo makes no angular dimension objects), the dimension is
 // drawn as its pieces, grouped, in the object's place with its class and attributes. One undo step.
 
-import type { NewShape, ObjectInfo } from "../core/index.ts";
+import type { NewShape, ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { selectedObjects } from "./compose.ts";
 import { angleArc, dimensionLayout, dimensionValue, linearDrawing, withoutCovered, type DimensionDrawing } from "./dimension.ts";

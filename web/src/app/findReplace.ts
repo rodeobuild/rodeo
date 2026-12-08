@@ -8,7 +8,7 @@
 // next. Text inside symbol definitions is left alone: it is shared by every instance and cannot be
 // edited here.
 
-import type { ObjectInfo, VwxDocument } from "../core/index.ts";
+import type { ObjectInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setEditGroup, zoomToSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";

@@ -3,8 +3,8 @@
 // (buildingWrite.ts), handed back as a .vwx file's bytes. No DOM, so the worker that runs a whole
 // import off the page (revitImport.worker.ts, started by revitFile.ts) and the checks share it.
 
-import { blankDrawing } from "../core/blank.ts";
-import { openVwx } from "../core/index.ts";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
 import { readCompoundFile } from "../import/cfb.ts";
 import { revitBuilding } from "../import/rvtBuilding.ts";
 import type { RvtRead } from "../import/rvtModel.ts";
