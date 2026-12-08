@@ -114,7 +114,7 @@ Checked without the program by: pair a file with Vectorworks' own save of it for
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| MiniCAD 7 (.mcd) | PRONOM 2082, then 0 | 1997 | ⬜ | ⬜ |  | ten files from a 1997 vendor sample disk start with the 2082 signature; no reader |
+| MiniCAD 7 (.mcd) | PRONOM 2082, then 0 | 1997 | ⬜ | ⬜ |  | the 2082 signature and the record stream are read (mcd.ts: lines, rectangles, polygons, texts and layer names; the app does not open the file yet) |
 | VectorWorks 8 (.mcd) |  | 1999 | ⬜ | ⬜ |  |  |
 | VectorWorks 9 (.mcd) |  | 2001 | ⬜ | ⬜ |  |  |
 | VectorWorks 10 (.mcd) |  | 2002 | ⬜ | ⬜ |  |  |
