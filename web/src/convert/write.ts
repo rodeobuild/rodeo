@@ -236,7 +236,7 @@ async function model3dBytes(
       return encodeParts(exportColladaParts(colladaModelOf(scene3d.modelOf(doc, set, true), doc), undefined, version as import("../export/collada.ts").ColladaVersion | undefined));
     }
     case "3dm": {
-      const { export3dm } = await import("../export/rhino.ts");
+      const { export3dm, rhinoTexturesOf } = await import("../export/rhino.ts");
       const layerNames = new Map(doc.layers().map((l): [string, string] => [l.id, l.name]));
       const rhinoVersion = version as import("../export/rhino.ts").RhinoVersion | undefined;
       // a Rhino older than 5 has no extrusions, so its file says so
@@ -244,7 +244,7 @@ async function model3dBytes(
       // a drawing read from a Rhino file goes back over that file
       const over = drawing.rhino ? { ...drawing.rhino, every: scene3d.flatOf(doc, set, true) } : undefined;
       try {
-        return export3dm(scene3d.modelOf(doc, set, true), flat, layerNames, await libraries().rhino(), rhinoVersion, over);
+        return export3dm({ ...scene3d.modelOf(doc, set, true), textures: rhinoTexturesOf(doc) }, flat, layerNames, await libraries().rhino(), rhinoVersion, over);
       } finally {
         libraries().releaseRhino();
       }

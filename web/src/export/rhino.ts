@@ -16,11 +16,18 @@
 // elliptical), points and text. Text is a text dot, since
 // rhino3dm can't make a text entity: a dot is drawn the same size on screen however near, so its size is the
 // text's in points (its world size over its layer's scale), whole and at least 3, and it keeps no rotation.
+// Each piece's look is a Rhino render material, one per distinct colour, opacity and texture the pieces use, given
+// to each object that uses it: its colour as the diffuse colour, its opacity as the transparency (1 − opacity), and
+// its drawing texture (a PNG or JPEG the drawing holds) embedded in the file and named by the bitmap texture, with
+// the piece's (u, v) as its render mesh's texture coordinates, so Rhino's Rendered mode shows the colours, the glass
+// and the pictures. The drawing's saved views are Rhino named views (each camera as a viewport: its place, its
+// target, its frustum), so the Rhino reader brings them back. Linetypes are not written: rhino3dm can add one, but
+// can't give an object a linetype of its own (ObjectAttributes has no linetype index in its binding).
 // Imports nothing from rhino3dm at run time, so it can be checked under Node.
 
 import earcut from "earcut";
 import { arcPoint } from "./svg.ts";
-import type { Pt, Shape } from "../core/types.ts";
+import type { Pt, Shape, VwxDocument } from "../core/types.ts";
 import { ringsOf, type FlatObject, type Model3D, type ModelObject, type ModelPiece } from "./scene3d.ts";
 import { flatOf, type Flat, type FlatRegion } from "./flat.ts";
 import { prismOf, type Prism } from "./prism.ts";
@@ -52,6 +59,47 @@ const QUAD_FLAT = Math.cos(Math.PI / 90);
 /** ...and every corner of the quad turns by more than 1° (its sine), so it is convex with no corner on a straight run. */
 const QUAD_TURN = Math.sin(Math.PI / 180);
 
+/** A picture a piece's texture shows, by the drawing's texture index (ResourceInfo.index): its name and its PNG or JPEG file. */
+export interface RhinoTexture {
+  readonly index: number;
+  readonly name: string;
+  readonly image: Uint8Array;
+}
+
+/** A saved view's camera as the 3D view keeps one (mm, z up): the eye (perspective) or the centre (orthogonal), and the target. */
+export interface RhinoCamera {
+  readonly position: readonly [number, number, number];
+  readonly target: readonly [number, number, number];
+  /** the angle up the view, degrees (perspective) */
+  readonly fov: number;
+  /** the orthogonal view's half height, mm */
+  readonly half: number;
+  readonly projection: "perspective" | "orthogonal";
+  /** the view's width over its height */
+  readonly aspect: number;
+}
+
+/** A saved view the drawing keeps, written as a Rhino named view under its name. */
+export interface RhinoSavedView {
+  readonly name: string;
+  readonly camera: RhinoCamera;
+}
+
+/**
+ * The model as export3dm takes it: a Model3D, with the pictures its textured pieces show (`textures`, by the index
+ * the pieces give) and the drawing's saved views (`views`). A piece whose texture has no picture here keeps its colour
+ * and opacity only.
+ */
+export type RhinoModel = Model3D & {
+  readonly textures?: readonly RhinoTexture[];
+  readonly views?: readonly RhinoSavedView[];
+};
+
+/** The drawing's textures that have a picture, as export3dm takes them (RhinoModel's `textures`). */
+export function rhinoTexturesOf(doc: Pick<VwxDocument, "resources">): RhinoTexture[] {
+  return doc.resources().flatMap((r) => (r.kind === "texture" && r.image ? [{ index: r.index, name: r.name, image: r.image }] : []));
+}
+
 /** The Rhino versions export3dm writes, oldest first: the file a Rhino of that version (and any newer) opens. Rhino 1 files can't be written. */
 export const RHINO_VERSIONS = ["2", "3", "4", "5", "6", "7", "8"] as const;
 export type RhinoVersion = (typeof RHINO_VERSIONS)[number];
@@ -81,7 +129,7 @@ export interface RhinoOver {
  * file it was opened from instead (exportOver).
  */
 export function export3dm(
-  model: Model3D,
+  model: RhinoModel,
   flat: readonly FlatObject[],
   layerNames: ReadonlyMap<string, string>,
   rhino: Rhino,
@@ -103,7 +151,7 @@ export function export3dm(
 }
 
 /** export3dm for a new file. */
-function exportNew(model: Model3D, flat: readonly FlatObject[], layerNames: ReadonlyMap<string, string>, rhino: Rhino, version: RhinoVersion): Uint8Array {
+function exportNew(model: RhinoModel, flat: readonly FlatObject[], layerNames: ReadonlyMap<string, string>, rhino: Rhino, version: RhinoVersion): Uint8Array {
   const file = new rhino.File3dm();
   const metres = reach(model, flat) > METRES_BEYOND_MM;
   // the file's units for a millimetre
@@ -115,7 +163,9 @@ function exportNew(model: Model3D, flat: readonly FlatObject[], layerNames: Read
   try {
     const placedOn = symbolLayers(model);
     const at = addLayers(file, rhino, model, flat, layerNames, placedOn);
-    writeModel(file, rhino, model, flat, k, version, (layerId, className) => at.get(keyOf(layerId, className)) ?? 0, placedOn, null);
+    const looks = looksOf(file, rhino, model.textures ?? []);
+    writeModel(file, rhino, model, flat, k, version, (layerId, className) => at.get(keyOf(layerId, className)) ?? 0, placedOn, null, looks);
+    writeViews(file, rhino, model.views ?? [], k);
     return written(file, rhino, version);
   } finally {
     try {
@@ -179,7 +229,8 @@ function exportOver(model: Model3D, flat: readonly FlatObject[], rhino: Rhino, v
     // every 2D object the drawing has that the file hasn't, the plan drawings beside meshes too (each was a curve
     // of the file's), and what the export adds of its own (a site model's contours)
     const flatFresh = [...over.every.filter((f) => !f.id || !match.kept.has(f.id)), ...flat.filter((f) => !f.id)];
-    writeModel(file, rhino, fresh, flatFresh, k, version, (_, className) => layerFor(className), symbolLayers(fresh), match.blocks);
+    // the write-back gives its new objects no materials yet (their pictures would need the file's own texture table)
+    writeModel(file, rhino, fresh, flatFresh, k, version, (_, className) => layerFor(className), symbolLayers(fresh), match.blocks, null);
     // Rhino 4 and older have no extrusions, and openNURBS leaves one out of their files: the file's own go as polysurfaces
     if (Number(version) < FIRST_EXTRUSIONS) extrusionsAsBreps(file, rhino);
     return written(file, rhino, version);
@@ -282,9 +333,10 @@ function writeModel(
   index: (layerId: string, className: string) => number,
   placedOn: readonly string[],
   known: readonly (string | null)[] | null,
+  looks: Looks | null,
 ): void {
   const objects = file.objects();
-  const blocks = addBlocks(file, rhino, model, k, (s, className) => index(placedOn[s], className), Number(version) >= FIRST_EXTRUSIONS, known);
+  const blocks = addBlocks(file, rhino, model, k, (s, className) => index(placedOn[s], className), Number(version) >= FIRST_EXTRUSIONS, known, looks);
   const groups = new Map<string, number>();
   const groupTable = file.groups();
   const groupOf = (group: { id: string; name: string }): number => {
@@ -315,10 +367,11 @@ function writeModel(
         continue;
       }
       for (const piece of obj.pieces) {
-        const made = pieceGeometry(rhino, piece, k, Number(version) >= FIRST_EXTRUSIONS);
+        const textured = looks?.textured(piece) ?? false;
+        const made = pieceGeometry(rhino, piece, k, Number(version) >= FIRST_EXTRUSIONS, textured);
         try {
           for (const geometry of made) {
-            const attrs = attributes(rhino, index(layer.id, obj.className), piece.color, obj.name);
+            const attrs = attributes(rhino, index(layer.id, obj.className), piece.color, obj.name, looks?.of(piece));
             for (const g of obj.groups ?? []) attrs.addToGroup(groupOf(g));
             try {
               if (geometry instanceof rhino.Extrusion) objects.addExtrusion(geometry, attrs);
@@ -397,6 +450,7 @@ function addBlocks(
   layerOf: (symbol: number, className: string) => number,
   extrusions = true,
   known: readonly (string | null)[] | null = null,
+  looks: Looks | null = null,
 ): (string | null)[] {
   const ids: (string | null)[] = [];
   const table = file.instanceDefinitions();
@@ -438,9 +492,9 @@ function addBlocks(
           continue;
         }
         for (const piece of obj.pieces) {
-          for (const g of pieceGeometry(rhino, piece, k, extrusions)) {
+          for (const g of pieceGeometry(rhino, piece, k, extrusions, looks?.textured(piece) ?? false)) {
             geometry.push(g);
-            attrs.push(attributes(rhino, layerOf(at, obj.className), piece.color, obj.name));
+            attrs.push(attributes(rhino, layerOf(at, obj.className), piece.color, obj.name, looks?.of(piece)));
           }
         }
       }
@@ -575,14 +629,18 @@ const givenAway: Mesh[] = [];
  * planar surface for each of its parts when it is flat (flat.ts), else a mesh; none when it has no faces. Its shape is
  * found in millimetres, as the triangles are, and scaled as it is written.
  */
-function pieceGeometry(rhino: Rhino, piece: ModelPiece, k: number, extrusions = true): (Extrusion | Brep | Mesh)[] {
+function pieceGeometry(rhino: Rhino, piece: ModelPiece, k: number, extrusions = true, textured = false): (Extrusion | Brep | Mesh)[] {
+  // the piece's (u, v) when its picture goes in the file (6 per triangle, or none)
+  const uvs = textured && piece.uvs && piece.uvs.length === (piece.triangles.length / 9) * 6 ? piece.uvs : undefined;
   const prism = prismOf(piece.triangles);
   if (!prism) {
     const flat = flatOf(piece.triangles);
-    const faces = flat ? flatFaces(rhino, scaledFlat(flat, k)) : null;
+    // a planar part's outline points take their (u, v) from the piece's triangles, in the plane's millimetres
+    const at = flat && uvs ? uvAtOf(piece.triangles, uvs, flat) : null;
+    const faces = flat ? flatFaces(rhino, scaledFlat(flat, k), at ? (q: Pt) => at({ x: q.x / k, y: q.y / k }) : null) : null;
     if (faces) return faces;
   }
-  const mesh = pieceMesh(rhino, piece, k);
+  const mesh = pieceMesh(rhino, piece, k, uvs);
   if (!mesh) return [];
   // Rhino 4 and older have no extrusion object, and openNURBS leaves one out of their files: the prism goes as its mesh
   const solid = prism && extrusions ? prismExtrusion(rhino, scaledPrism(prism, k)) : null;
@@ -625,10 +683,10 @@ function scaledFlat(flat: Flat, k: number): Flat {
 }
 
 /** A flat surface's parts, each a trimmed planar surface with its holes and a render mesh; null if rhino3dm refuses one. */
-function flatFaces(rhino: Rhino, flat: Flat): Brep[] | null {
+function flatFaces(rhino: Rhino, flat: Flat, uvAt: ((p: Pt) => [number, number] | null) | null): Brep[] | null {
   const out: Brep[] = [];
   for (const region of flat.regions) {
-    const face = flatFace(rhino, flat, region);
+    const face = flatFace(rhino, flat, region, uvAt);
     if (!face) {
       for (const f of out) free(f);
       return null;
@@ -646,7 +704,7 @@ function flatFaces(rhino: Rhino, flat: Flat): Brep[] | null {
  * extrusion's cap, an edge for each side: the part is extruded away from the side it faces and the cap on its
  * plane is taken.
  */
-function flatFace(rhino: Rhino, flat: Flat, region: FlatRegion): Brep | null {
+function flatFace(rhino: Rhino, flat: Flat, region: FlatRegion, uvAt: ((p: Pt) => [number, number] | null) | null): Brep | null {
   const world = (p: Pt): number[] => [...flat.at(p)];
   const ring = (pts: readonly Pt[], at: (p: Pt) => number[]): number[][] => {
     const out = pts.map(at);
@@ -655,7 +713,7 @@ function flatFace(rhino: Rhino, flat: Flat, region: FlatRegion): Brep | null {
   };
   const face = region.holes.length ? cappedFace(rhino, flat, region, ring, world) : trimmedPlane(rhino, flat, ring(region.outer, world));
   if (!face) return null;
-  const mesh = regionMesh(rhino, flat, region, world);
+  const mesh = regionMesh(rhino, flat, region, world, uvAt);
   if (mesh) {
     const faces = face.faces();
     const first = faces.get(0);
@@ -761,7 +819,13 @@ function edgesOnPlane(brep: Brep, flat: Flat): boolean {
 }
 
 /** A flat part's triangles (earcut of its outline and holes) on its plane, facing as it does, as a mesh; null for none. */
-function regionMesh(rhino: Rhino, flat: Flat, region: FlatRegion, world: (p: Pt) => number[]): Mesh | null {
+function regionMesh(
+  rhino: Rhino,
+  flat: Flat,
+  region: FlatRegion,
+  world: (p: Pt) => number[],
+  uvAt: ((p: Pt) => [number, number] | null) | null,
+): Mesh | null {
   const rings = [region.outer, ...region.holes];
   const pts = rings.flat();
   const starts: number[] = [];
@@ -776,16 +840,29 @@ function regionMesh(rhino: Rhino, flat: Flat, region: FlatRegion, world: (p: Pt)
     2,
   );
   if (!tri.length) return null;
+  // every outline point's (u, v), or none for the part: a part with some points unplaced keeps no picture
+  let uv: [number, number][] | null = null;
+  if (uvAt) {
+    const placed: [number, number][] = [];
+    for (const p of pts) {
+      const q = uvAt(p);
+      if (!q) break;
+      placed.push(q);
+    }
+    if (placed.length === pts.length) uv = placed;
+  }
   const mesh = new rhino.Mesh();
   const verts = mesh.vertices();
   const normals = mesh.normals();
   const faces = mesh.faces();
+  const coords = uv ? mesh.textureCoordinates() : null;
   try {
-    for (const p of pts) {
+    pts.forEach((p, i) => {
       const [x, y, z] = world(p);
       verts.add(x, y, z);
       normals.add(flat.n[0], flat.n[1], flat.n[2]);
-    }
+      if (coords && uv) coords.add(uv[i][0], uv[i][1]);
+    });
     for (let k = 0; k + 2 < tri.length; k += 3) {
       const [a, b, c] = [tri[k], tri[k + 1], tri[k + 2]];
       // anticlockwise in the plane, so facing n
@@ -797,6 +874,7 @@ function regionMesh(rhino: Rhino, flat: Flat, region: FlatRegion, world: (p: Pt)
     free(verts);
     free(normals);
     free(faces);
+    free(coords);
   }
   return mesh;
 }
@@ -842,17 +920,21 @@ function prismExtrusion(rhino: Rhino, p: Prism): Extrusion | null {
  * split on one side and not the other. Its corners are written `k` file units to the millimetre. Null when no face
  * is left.
  */
-function pieceMesh(rhino: Rhino, piece: ModelPiece, k: number): Mesh | null {
+function pieceMesh(rhino: Rhino, piece: ModelPiece, k: number, uvs?: Float32Array): Mesh | null {
   const t = piece.triangles;
-  // the corners, by exact position, and the triangles kept, their corners and their area-weighted normals
+  // the corners, by exact position (and by (u, v) too, when the picture is in the file: a corner on a seam is two), and
+  // the triangles kept, their corners and their area-weighted normals
   const at = new Map<string, number>();
   const xyz: number[] = [];
-  const corner = (k: number): number => {
-    const key = `${t[k]} ${t[k + 1]} ${t[k + 2]}`;
+  const uvOf: number[] = [];
+  // the corner at t[k] (its (u, v) at uvs[uv], uv < 0 for none)
+  const corner = (k: number, uv: number): number => {
+    const key = uvs && uv >= 0 ? `${t[k]} ${t[k + 1]} ${t[k + 2]} ${uvs[uv]} ${uvs[uv + 1]}` : `${t[k]} ${t[k + 1]} ${t[k + 2]}`;
     let i = at.get(key);
     if (i === undefined) {
       i = xyz.length / 3;
       xyz.push(t[k], t[k + 1], t[k + 2]);
+      if (uvs) uvOf.push(uvs[uv] ?? 0, uvs[uv + 1] ?? 0);
       at.set(key, i);
     }
     return i;
@@ -860,9 +942,10 @@ function pieceMesh(rhino: Rhino, piece: ModelPiece, k: number): Mesh | null {
   const tris: number[] = [];
   const normals: number[] = [];
   for (let k = 0; k + 8 < t.length; k += 9) {
-    const a = corner(k);
-    const b = corner(k + 3);
-    const c = corner(k + 6);
+    const u6 = (k / 9) * 6;
+    const a = corner(k, uvs ? u6 : -1);
+    const b = corner(k + 3, uvs ? u6 + 2 : -1);
+    const c = corner(k + 6, uvs ? u6 + 4 : -1);
     if (a === b || b === c || a === c) continue;
     const ux = t[k + 3] - t[k];
     const uy = t[k + 4] - t[k + 1];
@@ -894,6 +977,7 @@ function pieceMesh(rhino: Rhino, piece: ModelPiece, k: number): Mesh | null {
   const vnormals = mesh.normals();
   const faces = mesh.faces();
   const vertexOf = new Int32Array(tris.length);
+  const coords = uvs ? mesh.textureCoordinates() : null;
   try {
     const groups: { sum: [number, number, number]; slots: number[] }[] = [];
     for (let c = 0; c < corners; c++) {
@@ -921,6 +1005,8 @@ function pieceMesh(rhino: Rhino, piece: ModelPiece, k: number): Mesh | null {
         const len = Math.hypot(...g.sum);
         if (len > 0) vnormals.add(g.sum[0] / len, g.sum[1] / len, g.sum[2] / len);
         else vnormals.add(0, 0, 1);
+        // a vertex is one corner, so its (u, v) is the corner's own
+        if (coords) coords.add(uvOf[2 * c], uvOf[2 * c + 1]);
         for (const slot of g.slots) vertexOf[slot] = v;
       }
     }
@@ -931,6 +1017,7 @@ function pieceMesh(rhino: Rhino, piece: ModelPiece, k: number): Mesh | null {
     free(verts);
     free(vnormals);
     free(faces);
+    free(coords);
   }
   return mesh;
 }
@@ -1001,8 +1088,11 @@ function quadPairs(vertexOf: Int32Array, normals: readonly number[], xyz: readon
   return { quads, single };
 }
 
-/** Attributes for an object on a layer, coloured by the object (when it has a colour) and named. */
-function attributes(rhino: Rhino, layerIndex: number, colour: string | undefined, name = ""): ObjectAttributes {
+/**
+ * Attributes for an object on a layer, coloured by the object (when it has a colour) and named; with `material`, the
+ * render material at that index in the file's table, given to the object.
+ */
+function attributes(rhino: Rhino, layerIndex: number, colour: string | undefined, name = "", material?: number): ObjectAttributes {
   const a = new rhino.ObjectAttributes();
   a.name = name;
   a.layerIndex = layerIndex;
@@ -1012,7 +1102,178 @@ function attributes(rhino: Rhino, layerIndex: number, colour: string | undefined
     // it prints in the colour it shows, as a Rodeo object has one colour (Rhino's default prints in the layer's print colour)
     a.plotColorSource = rhino.ObjectPlotColorSource.PlotColorFromDisplay;
   }
+  if (material !== undefined) {
+    a.materialSource = rhino.ObjectMaterialSource.MaterialFromObject;
+    a.materialIndex = material;
+  }
   return a;
+}
+
+/** The render materials a file's pieces use: `of` gives a piece's, made the first time, `textured` whether its picture goes in. */
+interface Looks {
+  of(piece: ModelPiece): number;
+  textured(piece: ModelPiece): boolean;
+}
+
+/** An image's kind from its first bytes, the two a Rhino texture can show: PNG or JPEG, else null. */
+function imageKind(b: Uint8Array): "png" | "jpg" | null {
+  if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "png";
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpg";
+  return null;
+}
+
+/**
+ * The file's render materials, made as the pieces first use them, one per distinct colour, opacity and texture. A
+ * textured piece's picture is embedded in the file under a name the material's bitmap texture names (Rhino reads
+ * it back from there), once per texture; a texture with no PNG or JPEG picture keeps the piece's colour only.
+ * Each material is named after its texture, else after its colour, and each is added to the file's material table
+ * when first used.
+ */
+function looksOf(file: File3dm, rhino: Rhino, textures: readonly RhinoTexture[]): Looks {
+  const pictures = new Map(textures.map((t) => [t.index, t] as const));
+  // each texture's embedded file name, or null when its picture can't go in
+  const names = new Map<number, string | null>();
+  const fileNames = new Set<string>();
+  const materials = new Map<string, number>();
+  const materialNames = new Set<string>();
+  const pictureOf = (index: number): string | null => {
+    const known = names.get(index);
+    if (known !== undefined) return known;
+    const t = pictures.get(index);
+    const kind = t ? imageKind(t.image) : null;
+    let name: string | null = null;
+    if (t && kind) {
+      name = uniqueName(t.name || "texture", "texture", fileNames) + `.${kind}`;
+      const ef = rhino.EmbeddedFile.fromByteArray(t.image as unknown as string);
+      try {
+        ef.fileName = name;
+        file.embeddedFiles().add(ef);
+      } finally {
+        free(ef);
+      }
+    }
+    names.set(index, name);
+    return name;
+  };
+  const textured = (piece: ModelPiece): boolean => piece.texture !== undefined && piece.texture > 0 && !!piece.uvs && pictureOf(piece.texture) !== null;
+  return {
+    textured,
+    of(piece) {
+      const picture = textured(piece) ? pictureOf(piece.texture!) : null;
+      const key = `${piece.color.toLowerCase()}\n${piece.opacity}\n${picture ?? ""}`;
+      const have = materials.get(key);
+      if (have !== undefined) return have;
+      const m = new rhino.Material();
+      try {
+        const named = picture ? pictures.get(piece.texture!)?.name || "texture" : piece.color.toLowerCase();
+        m.name = uniqueName(named, "Material", materialNames);
+        // the binding takes and gives the colour as {r, g, b, a} (0 to 255), as the typings' number list does not say
+        m.diffuseColor = rgbOf(piece.color) as unknown as number[];
+        if (piece.opacity < 1) m.transparency = 1 - Math.max(0, piece.opacity);
+        // rhino3dm answers false here though the bitmap texture is set; the check reads it back
+        if (picture) m.setBitmapTextureFilename(picture);
+        file.materials().add(m);
+        const index = file.materials().count - 1;
+        materials.set(key, index);
+        return index;
+      } finally {
+        free(m);
+      }
+    },
+  };
+}
+
+/**
+ * The (u, v) of a point in a flat piece's plane, interpolated over the piece's triangles (their (u, v) at each corner,
+ * `uvs`, and the plane's own axes and origin, `flat`, in millimetres): the first triangle holding the point gives it;
+ * null when none holds it.
+ */
+function uvAtOf(t: Float32Array, uvs: Float32Array, flat: Flat): (p: Pt) => [number, number] | null {
+  const planeOf = (q: readonly number[]): Pt => {
+    const d = [q[0] - flat.origin[0], q[1] - flat.origin[1], q[2] - flat.origin[2]];
+    return { x: d[0] * flat.u[0] + d[1] * flat.u[1] + d[2] * flat.u[2], y: d[0] * flat.v[0] + d[1] * flat.v[1] + d[2] * flat.v[2] };
+  };
+  const tris: { x: number[]; y: number[]; uv: number[] }[] = [];
+  for (let i = 0; i + 8 < t.length; i += 9) {
+    const corners = [planeOf(Array.from(t.subarray(i, i + 3))), planeOf(Array.from(t.subarray(i + 3, i + 6))), planeOf(Array.from(t.subarray(i + 6, i + 9)))];
+    const u6 = (i / 9) * 6;
+    tris.push({ x: corners.map((c) => c.x), y: corners.map((c) => c.y), uv: Array.from(uvs.subarray(u6, u6 + 6)) });
+  }
+  const eps = 1e-7;
+  return (p) => {
+    for (const tr of tris) {
+      const [x0, x1, x2] = tr.x;
+      const [y0, y1, y2] = tr.y;
+      const det = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+      if (Math.abs(det) < 1e-12) continue;
+      // barycentric weights of the point at the three corners
+      const l1 = ((p.x - x0) * (y2 - y0) - (x2 - x0) * (p.y - y0)) / det;
+      const l2 = ((x1 - x0) * (p.y - y0) - (p.x - x0) * (y1 - y0)) / det;
+      const l0 = 1 - l1 - l2;
+      if (l0 < -eps || l1 < -eps || l2 < -eps) continue;
+      const [u0, v0, u1, v1, u2, v2] = tr.uv;
+      return [l0 * u0 + l1 * u1 + l2 * u2, l0 * v0 + l1 * v1 + l2 * v2];
+    }
+    return null;
+  };
+}
+
+/** Each saved view as a Rhino named view: its camera as a viewport (the eye or centre, the target, the lens or the half height), in file units. */
+function writeViews(file: File3dm, rhino: Rhino, views: readonly RhinoSavedView[], k: number): void {
+  const table = file.namedViews();
+  const taken = new Set<string>();
+  for (const v of views) {
+    const c = v.camera;
+    const p = c.position.map((x) => x * k) as [number, number, number];
+    const t = c.target.map((x) => x * k) as [number, number, number];
+    // the way it looks, from the eye to the target; its up is z, or y where the view looks straight along z
+    let dir = [t[0] - p[0], t[1] - p[1], t[2] - p[2]];
+    const len = Math.hypot(...dir);
+    dir = len > 0 ? dir.map((x) => x / len) : [0, 1, 0];
+    const up = upFor(dir);
+    const near = k;
+    const vp = rhino.ViewportInfo.defaultPerspective();
+    try {
+      if (c.projection === "perspective") {
+        vp.isPerspectiveProjection = true;
+        const top = near * Math.tan((c.fov * Math.PI) / 360);
+        vp.setFrustum(-top * c.aspect, top * c.aspect, -top, top, near, FAR * k);
+      } else {
+        vp.isParallelProjection = true;
+        const half = c.half * k;
+        vp.setFrustum(-half * c.aspect, half * c.aspect, -half, half, near, FAR * k);
+      }
+      vp.setCameraLocation(p);
+      vp.setCameraDirection(dir);
+      vp.setCameraUp(up);
+      vp.targetPoint = t;
+      const view = new rhino.ViewInfo();
+      try {
+        view.name = uniqueName(v.name, "View", taken);
+        // rhino3dm's typings give setViewport no argument; its binding takes the viewport
+        (view as unknown as { setViewport(v: unknown): void }).setViewport(vp);
+        table.add(view);
+      } finally {
+        free(view);
+      }
+    } finally {
+      free(vp);
+    }
+  }
+}
+
+/** The far clipping distance of a written view, in millimetres (scaled to the file's units): far enough for any model Rodeo keeps. */
+const FAR = 1_000_000;
+
+/** A camera's up vector for a way it looks: z (up in the drawing) made square to it, else y. */
+function upFor(dir: readonly number[]): number[] {
+  for (const z of [[0, 0, 1], [0, 1, 0]]) {
+    const d = z[0] * dir[0] + z[1] * dir[1] + z[2] * dir[2];
+    const u = [z[0] - d * dir[0], z[1] - d * dir[1], z[2] - d * dir[2]];
+    const len = Math.hypot(...u);
+    if (len > 1e-9) return u.map((x) => x / len);
+  }
+  return [0, 0, 1];
 }
 
 /** A 2D object written as its Rhino counterpart at its z, `k` file units to the millimetre; shapes with no Rhino form are left out. */

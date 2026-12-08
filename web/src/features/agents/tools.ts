@@ -481,7 +481,7 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: new Blob([exportStlBinary(meshes) as Uint8Array<ArrayBuffer>], { type: "model/stl" }) };
     }
     case "3dm": {
-      const [{ export3dm }, { flatOf, modelOf }, { releaseRhino, rhinoLib }, { contourCurves }, { rhinoOver }] = await Promise.all([
+      const [{ export3dm, rhinoTexturesOf }, { flatOf, modelOf }, { releaseRhino, rhinoLib }, { contourCurves }, { rhinoOver }] = await Promise.all([
         import("../../export/rhino.ts"),
         import("../../export/scene3d.ts"),
         import("../../import/rhino3dm.ts"),
@@ -494,7 +494,7 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       try {
         // a drawing opened from a Rhino file goes back over it
         const over = await rhinoOver(d.session, doc, layers);
-        const bytes = export3dm(modelOf(doc, layers, true), [...flatOf(doc, layers), ...contourCurves(doc, layers)], names, rhino, undefined, over);
+        const bytes = export3dm({ ...modelOf(doc, layers, true), textures: rhinoTexturesOf(doc) }, [...flatOf(doc, layers), ...contourCurves(doc, layers)], names, rhino, undefined, over);
         return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "model/vnd.3dm" }) };
       } finally {
         releaseRhino();

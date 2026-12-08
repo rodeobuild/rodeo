@@ -190,6 +190,8 @@ export interface SavedViews {
   pages(): { name: string; view: PdfView }[];
   /** the views saved in the 3D view in perspective, with their cameras, in their order */
   cameras(): ViewCamera[];
+  /** every view saved in the 3D view, perspective or orthogonal, with its camera, in their order */
+  views3d(): { name: string; camera: SavedCamera }[];
   /**
    * adds a view that opens in 3D through `camera` (a named view read from a file), at the end; with `classes` (by name) it
    * also shows and hides those classes when opened, and leaves the others and the layers as they are
@@ -453,6 +455,7 @@ export function mountViews(root: HTMLElement, view: View): SavedViews {
         const across = (2 * Math.atan(Math.tan((c.fov * Math.PI) / 360) * c.aspect) * 180) / Math.PI;
         return [{ name: v.name, eye: c.position, target: c.target, angle: across }];
       }),
+    views3d: () => views.flatMap((v) => (v.camera ? [{ name: v.name, camera: v.camera }] : [])),
     addCamera: (name, cam, classes) => {
       if (!store.session) return;
       const index = new Map((store.session.doc.classes() ?? []).map((c) => [c.name, c.index]));

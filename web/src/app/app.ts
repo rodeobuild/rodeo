@@ -4064,12 +4064,14 @@ export class App {
       else if (format === "ifc") await out(`${name}.ifc`, partsBlob(exportIfcParts(doc, layers, store.fileName, undefined, version as IfcVersion | undefined), "application/x-step"));
       else if (format === "3ds") await out(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
       else if (format === "3dm") {
-        const [{ export3dm }, { rhinoOver }, rhino] = await Promise.all([import("../export/rhino.ts"), import("./rhinoSource.ts"), rhinoLib()]);
+        const [{ export3dm, rhinoTexturesOf }, { rhinoOver }, rhino] = await Promise.all([import("../export/rhino.ts"), import("./rhinoSource.ts"), rhinoLib()]);
         const names = new Map(doc.layers().map((l) => [l.id, l.name]));
         try {
           // a drawing opened from a Rhino file goes back over it, what Rodeo didn't change kept as Rhino saved it
           const over = await rhinoOver(session, doc, layers);
-          await out(`${name}.3dm`, new Blob([export3dm(modelOf(doc, layers, true), flat, names, rhino, version as RhinoVersion | undefined, over) as BlobPart], { type: "model/vnd.3dm" }));
+          // a new file takes the textures' pictures as render materials and the views saved in 3D as named views
+          const model = { ...modelOf(doc, layers, true), textures: rhinoTexturesOf(doc), views: savedViews()?.views3d() ?? [] };
+          await out(`${name}.3dm`, new Blob([export3dm(model, flat, names, rhino, version as RhinoVersion | undefined, over) as BlobPart], { type: "model/vnd.3dm" }));
         } finally {
           releaseRhino();
         }
