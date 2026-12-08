@@ -2581,6 +2581,7 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
       if (className === "WIPEOUT") return wipeoutEntity(c);
       if (className === "IMAGE") return imageEntity(c);
       if (className === "LIGHT") return lightEntity(c);
+      if (className === "HELIX") return helixEntity(c);
       // a surface's modeler geometry starts as a solid's does; its isolines and sweep fields come after it and are not read
       if (SURFACE_CLASSES.has(className)) return modelerEntity(c, className);
       if (className === "SECTIONOBJECT") return sectionObjectEntity(c);
@@ -3170,6 +3171,44 @@ function lightEntity(c: Ctx): Body {
   return { type: "LIGHT", pairs: [pair(1, name), pair(70, type), pair(290, on), ...colourPairs(colour), pair(40, intensity), ...at3(10, at), ...at3(11, target)] };
 }
 
+/**
+ * A HELIX, a class of its own (from R2007). Its data is its spline's, read with the heights of its control points, then
+ * its own fields: the major and maintenance versions (BL), the axis base point, the start point and the axis vector (3BD
+ * each), the top radius (BD), the turns and the turn height (BD each), the handedness (B) and the constraint type (RC). They are given as the DXF's HELIX groups after an AcDbHelix marker, which the DXF walker reads (dxf.ts:
+ * helixSpline, helixFields).
+ */
+function helixEntity(c: Ctx): Body {
+  const m = c.m;
+  const spline = splineEntity(c, true);
+  const major = m.bl();
+  const minor = m.bl();
+  const base = m.bd3();
+  const start = m.bd3();
+  const axis = m.bd3();
+  const radius = m.bd();
+  const turns = m.bd();
+  const turnHeight = m.bd();
+  const handed = m.bit();
+  const constrain = m.byte(); // the constraint type (RC, a raw byte): 0 turn height, 1 turns, 2 height
+  return {
+    type: "HELIX",
+    pairs: [
+      ...spline.pairs,
+      pair(100, "AcDbHelix"),
+      pair(90, major),
+      pair(91, minor),
+      ...at3(10, base),
+      ...at3(11, start),
+      ...at3(12, axis),
+      pair(40, radius),
+      pair(41, turns),
+      pair(42, turnHeight),
+      pair(290, handed),
+      pair(280, constrain),
+    ],
+  };
+}
+
 /** The underlay classes (a PDF, DWF or DGN page or sheet placed in the drawing) and their definition objects. */
 const UNDERLAY_CLASSES = new Set(["PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY"]);
 const UNDERLAY_DEFINITIONS = new Set(["PDFDEFINITION", "DWFDEFINITION", "DGNDEFINITION"]);
@@ -3567,8 +3606,11 @@ function viewportEntity(c: Ctx): Body {
   };
 }
 
-/** SPLINE: its degree, knots, control points and weights, or its fit points. */
-function splineEntity(c: Ctx): Body {
+/**
+ * SPLINE: its degree, knots, control points and weights, or its fit points. `heights` keeps each control point's z (a
+ * HELIX's spline, whose heights are its turns); a SPLINE's own plan drops them, as it always has.
+ */
+function splineEntity(c: Ctx, heights = false): Body {
   const m = c.m;
   const v = c.f.v;
   let scenario = m.bl();
@@ -3605,7 +3647,8 @@ function splineEntity(c: Ctx): Body {
   const pairs: Pair[] = [pair(70, (closed ? 1 : 0) | (periodic ? 2 : 0) | (rational ? 4 : 0)), pair(71, degree)];
   for (let k = 0; k < knots; k++) pairs.push(pair(40, m.bd()));
   for (let k = 0; k < ctrl; k++) {
-    pairs.push(...at(10, m.bd3()));
+    const p = m.bd3();
+    pairs.push(...(heights ? at3(10, p) : at(10, p)));
     if (weighted) pairs.push(pair(41, m.bd()));
   }
   // the end tangents, given only where they were set

@@ -29,6 +29,8 @@ import { dwgCrc16, r2007HeaderMeeting } from "./dwgR2007Layout.ts";
 import { auxTimesOf, fileDepsOf, objFreeSpaceOf, templateMeasurement, timestampDate, xrefManifestOf } from "./dwgFileSections.ts";
 import { proxyGraphic } from "./dwgProxy.ts";
 import { tokenizeAcis } from "./acis.ts";
+import { builtHelixSpline, builtHelixText, measureHelix, type BuiltHelix } from "./helixFixture.ts";
+import type { HelixFields } from "./dxf.ts";
 import type { MeshView } from "./mesh.ts";
 
 let failures = 0;
@@ -3512,6 +3514,141 @@ if (samples) {
   const t = g.shapes[4]?.pairs ?? [];
   check(t.some((p) => p.code === 1 && p.value === "Rīga") && t.some((p) => p.code === 40 && Number(p.value) === 2), "a unicode text (38) reads its UTF-16 string and the height after it");
   check(g.logged["51 00000000"] === 1, `command 51 is logged by its value (${JSON.stringify(g.logged)})`);
+}
+
+// ---- HELIX: a built R2000 file with a HELIX class object reads as the DXF twin built from the same spline does; with
+// DWG_SAMPLES, each public Helix.dwg is measured against its own fields (LibreDWG's test data) ----
+
+const HELIX_CLASSES = [{ number: 500, dxf: "HELIX", entity: true }];
+const HELIX_PLACE: Place = { mode: 2, layer: 0x10 };
+
+/** A HELIX object laid out as Helix.dwg's is: its spline (scenario 1, the heights kept), then its own fields. */
+function helixObj(v: number, handle: number, p: Place, o: BuiltHelix): Obj {
+  const { ctrl, knots } = builtHelixSpline(o);
+  return entity(v, handle, 500, p, (d) => {
+    d.bl(1); // scenario: control points and knots
+    d.bl(3); // degree
+    d.bit(0); // rational
+    d.bit(0); // closed
+    d.bit(0); // periodic
+    d.bd(1e-9); // knot tolerance
+    d.bd(1e-10); // control point tolerance
+    d.bl(knots.length);
+    d.bl(ctrl.length);
+    d.bit(0); // weighted
+    for (const k of knots) d.bd(k);
+    for (const c of ctrl) d.bd3(c.x, c.y, c.z);
+    d.bl(31); // major version
+    d.bl(8); // maintenance version
+    d.bd3(o.base.x, o.base.y, o.base.z); // axis base point
+    d.bd3(o.base.x + o.r0, o.base.y, o.base.z); // start point
+    d.bd3(0, 0, 1); // axis vector
+    d.bd(o.r1); // top radius
+    d.bd(o.turns);
+    d.bd(o.pitch); // turn height
+    d.bit(o.rightHanded ? 1 : 0);
+    d.rc(1); // constraint type: turns
+  });
+}
+
+{
+  const v = 1015;
+  const spec: BuiltHelix = { base: { x: 10, y: -3, z: 2 }, r0: 1, r1: 4, pitch: 0.75, turns: 5, rightHanded: true };
+  const dwgDrawing = parseDwg(r2000([layer(v, 0x10, "Walls"), block(v, 0x1f, "*Model_Space", { x: 0, y: 0 }), helixObj(v, 0x40, HELIX_PLACE, spec)], classesSection(HELIX_CLASSES)));
+  const twin = parseDxf(builtHelixText(spec));
+  const dwgH = dwgDrawing.entities.filter((e) => e.type === "HELIX");
+  const dxfH = twin.entities.filter((e) => e.type === "HELIX");
+  check(dwgH.length === 1 && dxfH.length === 1, `a built HELIX object is drawn once, as its DXF twin is (${dwgH.length} and ${dxfH.length})`);
+  const a = dwgH[0]?.shape;
+  const b = dxfH[0]?.shape;
+  const samplesOfShape = (s: DxfShape | undefined): { x: number; y: number; z: number }[] =>
+    s?.kind === "polyline" ? s.points.map((p, i) => ({ x: p.x, y: p.y, z: s.z ? s.z[i] : 0 })) : [];
+  const pa = samplesOfShape(a);
+  const pb = samplesOfShape(b);
+  const same = pa.length > 4 && pa.length === pb.length && pa.every((p, i) => near(p.x, pb[i].x) && near(p.y, pb[i].y) && near(p.z, pb[i].z));
+  check(same, `the built HELIX's curve matches its DXF twin's sample by sample, to 1e-9 (${pa.length} and ${pb.length} samples)`);
+  const fields: HelixFields = {
+    base: { x: spec.base.x, y: spec.base.y, z: spec.base.z },
+    start: { x: spec.base.x + spec.r0, y: spec.base.y, z: spec.base.z },
+    axis: { x: 0, y: 0, z: 1 },
+    radius: spec.r1,
+    turns: spec.turns,
+    turnHeight: spec.pitch,
+    rightHanded: true,
+    constrain: 1,
+  };
+  const m = measureHelix(fields, pa);
+  const big = Math.max(spec.r0, spec.r1);
+  check(m.maxRadiusError <= 2e-3 * big && m.maxRiseError <= 2e-3 * m.expectedHeight && m.sense === 1, `the built HELIX's curve lies on its cone (radius error ${(m.maxRadiusError / big).toExponential(2)} of the larger radius), rises a turn height per turn, and turns right-handed`);
+  // the file's own fields are read as the DXF's HELIX groups: the curve's end height is turns times turn height
+  check(Math.abs(m.height - m.expectedHeight) <= 2e-3 * m.expectedHeight, `the built HELIX ends ${m.height.toFixed(6)} above its start (turns times turn height, ${m.expectedHeight.toFixed(6)})`);
+}
+
+// Helix.dwg from LibreDWG's test data (R2000 to R2018, and R2007 in dwg-r2007-extra): each is drawn as one helix that
+// ends at the file's height after its turns, turning right-handed. Its spline is not its DXF twin's (Helix.dxf, R2007):
+// the twin has 44 control points, the DWG 52 (2007) or fewer (2018), and the curves differ by up to 0.032 (see the note).
+const helixSamples = process.env.DWG_SAMPLES;
+if (helixSamples) {
+  const helixFiles = [
+    ["AC1015 (R2000)", join(helixSamples, "AC1015/helix/Helix.dwg")],
+    ["AC1018 (R2004)", join(helixSamples, "AC1018/helix/Helix.dwg")],
+    ["AC1021 (R2007)", join(dirname(helixSamples), "dwg-r2007-extra/Helix.dwg")],
+    ["AC1024 (R2010)", join(helixSamples, "AC1024/helix/Helix.dwg")],
+    ["AC1027 (R2013)", join(helixSamples, "AC1027/helix/Helix.dwg")],
+    ["AC1032 (R2018)", join(helixSamples, "AC1032/helix/Helix.dwg")],
+  ] as const;
+  const twinPath = join(dirname(helixSamples), "dxf/AC1021/Helix.dxf");
+  const twinText = existsSync(twinPath) ? readFileSync(twinPath, "utf8") : null;
+  const twinEntity = twinText ? dxfSource(twinText).entities.find((e) => e.type === "HELIX") : undefined;
+  const twinShape = twinText ? parseDxf(twinText).entities.find((e) => e.type === "HELIX")?.shape : undefined;
+  // LibreDWG's own dump of Helix.dwg (2007): position (2.25405, 13.3778), top radius 6.82783, base radius 1.36885, turns 3, turn height 1/3, height 1
+  const dumpFields: HelixFields = {
+    base: { x: 2.254053240352249, y: 13.3778454279583, z: 0 },
+    start: { x: 3.604312273600513, y: 13.153038572408654, z: 0 },
+    axis: { x: 0, y: 0, z: 1 },
+    radius: 6.827831659934211,
+    turns: 3,
+    turnHeight: 1 / 3,
+    rightHanded: true,
+    constrain: 1,
+  };
+  for (const [label, path] of helixFiles) {
+    if (!existsSync(path)) {
+      console.log(`skip  ${label}: ${path} is not there`);
+      continue;
+    }
+    const d = parseDwg(new Uint8Array(readFileSync(path)));
+    const hs = d.entities.filter((e) => e.type === "HELIX");
+    const sh = hs[0]?.shape;
+    const pts = sh?.kind === "polyline" ? sh.points.map((p, i) => ({ x: p.x, y: p.y, z: sh.z ? sh.z[i] : 0 })) : [];
+    check(hs.length === 1 && pts.length > 4, `${label}: Helix.dwg's HELIX is drawn as one curve (${hs.length}, ${pts.length} samples)`);
+    if (pts.length === 0) continue;
+    const m = measureHelix(dumpFields, pts);
+    const big = Math.max(m.startRadius, dumpFields.radius);
+    check(Math.abs(m.turnsMade - 3) < 1e-3 && m.sense === 1 && Math.abs(m.height - 1) < 1e-3, `${label}: the curve turns right-handed 3 times and rises 1 (${m.turnsMade.toFixed(4)} turns, rise ${m.height.toFixed(6)})`);
+    check(m.maxRadiusError <= 0.01 * big, `${label}: its points lie within 1% of the cone's radius (${(m.maxRadiusError / big).toExponential(2)})`);
+    if (label.startsWith("AC1021") && twinShape?.kind === "polyline") {
+      // the known difference from the DXF twin, measured as the largest gap from a point to the other curve
+      const tw = twinShape.points.map((p, i) => ({ x: p.x, y: p.y, z: twinShape.z ? twinShape.z[i] : 0 }));
+      let gap = 0;
+      for (const p of pts) {
+        let best = Infinity;
+        for (let i = 0; i + 1 < tw.length; i++) {
+          const s = tw[i];
+          const t = tw[i + 1];
+          const dx = t.x - s.x;
+          const dy = t.y - s.y;
+          const dz = t.z - s.z;
+          const L = dx * dx + dy * dy + dz * dz;
+          const u = L > 0 ? Math.max(0, Math.min(1, ((p.x - s.x) * dx + (p.y - s.y) * dy + (p.z - s.z) * dz) / L)) : 0;
+          best = Math.min(best, Math.hypot(p.x - (s.x + u * dx), p.y - (s.y + u * dy), p.z - (s.z + u * dz)));
+        }
+        gap = Math.max(gap, best);
+      }
+      console.log(`note  ${label}: its curve is ${gap.toFixed(4)} from the DXF twin's curve at most (${pts.length} samples against ${tw.length}); the twin's spline is not this one (see dwg.md)`);
+      check(gap <= 0.05 && twinEntity !== undefined, `${label}: its curve stays within 0.05 of the DXF twin's (a known difference, not equality)`);
+    }
+  }
 }
 
 if (failures > 0) {

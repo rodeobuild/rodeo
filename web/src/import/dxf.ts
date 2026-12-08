@@ -13,6 +13,7 @@ import { TEXT_ASCENT } from "../core/geometry.ts";
 import { helveticaWidth } from "../core/helvetica.ts";
 import { paperDashes } from "./dashes.ts";
 import { thickenedFaces } from "./dxfThick.ts";
+import { hexBytes, oleFrameCorners, olePictureOf } from "./olePicture.ts";
 import { JohabDecoder, johabChar } from "./dxfJohab.ts";
 
 export { paperDashes };
@@ -2062,6 +2063,11 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     case "SPLINE":
       push(w, e.type, layer, splineShape(m, e), style);
       return;
+    case "HELIX":
+      // a helix is the spline it draws: its control points and knots (the entries before its AcDbHelix marker) are read as
+      // a SPLINE's, with their heights kept; the axis, radius and turns after the marker are not needed to draw it (helixFields)
+      push(w, e.type, layer, splineShape(m, helixSpline(e), place.m3), style);
+      return;
     case "RAY":
     case "XLINE": {
       // a ray or construction line: its start (10) and direction (11); drawn to the drawing's extents once the walk is done
@@ -2167,6 +2173,10 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     case "IMAGE":
       imageEntity(w, m, e, layer, style);
       return;
+    case "OLEFRAME":
+    case "OLE2FRAME":
+      oleFrame(w, m, e, layer, style);
+      return;
     case "PDFUNDERLAY":
     case "DWFUNDERLAY":
     case "DGNUNDERLAY":
@@ -2231,6 +2241,31 @@ function fittedCurve(m: Affine, e: Entry, kids: readonly Entry[], closed: boolea
 function sweepRad(startDeg: number, endDeg: number): number {
   const deg = (((endDeg - startDeg) % 360) + 360) % 360;
   return (deg === 0 ? 360 : deg) * DEG;
+}
+
+/**
+ * An OLEFRAME or OLE2FRAME: the picture its OLE object shows (olePicture.ts), drawn as an image at the frame's corners.
+ * Its data is the 310 chunks joined. An object with no picture Rodeo reads (a metafile, an embedded file, a presentation
+ * it does not read) is counted as skipped under its reason.
+ */
+function oleFrame(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+  const data = hexBytes(e.pairs.filter((p) => p.code === 310).map((p) => p.value.trim()));
+  if (!data) {
+    skip(w, `${e.type} (data not hex)`);
+    return;
+  }
+  const corners = oleFrameCorners(data);
+  if (!corners) {
+    skip(w, `${e.type} (frame corners not read)`);
+    return;
+  }
+  const picture = olePictureOf(data);
+  if ("reason" in picture) {
+    skip(w, picture.reason.startsWith("OLE picture") ? picture.reason : `${e.type} (${picture.reason})`);
+    return;
+  }
+  const pts = corners.map((p) => applyPt(m, p)) as [Pt, Pt, Pt, Pt];
+  push(w, e.type, layer, { kind: "picture", corners: pts, clip: null, file: "ole-picture.png", bytes: picture.png }, style);
 }
 
 function skip(w: Walk, type: string): void {
@@ -3539,7 +3574,7 @@ function subdFaces(e: Entry): number[][] {
  * A SPLINE as a sampled polyline: through its control points (10/20, with weights 41 when rational)
  * and knots (40) when it has them, otherwise a smooth curve through its fit points (11/21).
  */
-function splineShape(m: Affine, e: Entry): DxfShape | null {
+function splineShape(m: Affine, e: Entry, z3: Affine3 | null = null): DxfShape | null {
   const ctrl = repeatedPoints(e, 10);
   const fit = repeatedPoints(e, 11);
   const closed = (numOf(e, 70) & 1) === 1;
@@ -3547,6 +3582,16 @@ function splineShape(m: Affine, e: Entry): DxfShape | null {
     const degree = Math.max(1, Math.round(numOf(e, 71, 3)));
     const knots = e.pairs.filter((p) => p.code === 40).map((p) => parseNum(p.value));
     const weights = e.pairs.filter((p) => p.code === 41).map((p) => parseNum(p.value));
+    if (z3) {
+      // a helix keeps each sample's height: the control points' 30 groups, in order, placed by the entity's own transform
+      const zs = valuesOf(e, 30);
+      const c3: Pt3[] = ctrl.map((p, i) => ({ x: p.x, y: p.y, z: zs.length === ctrl.length ? zs[i] : 0 }));
+      const s3 = nurbsSamples(c3, knots, weights.length === ctrl.length ? weights : [], degree);
+      if (s3) {
+        const kept = closed && s3.length > 1 && same(s3[0], s3[s3.length - 1]) ? s3.slice(0, -1) : s3;
+        return withZ(polylineShape(m, kept, closed), kept.map((p) => zIn(z3, p)));
+      }
+    }
     const pts = nurbsPoints(ctrl, knots, weights.length === ctrl.length ? weights : [], degree);
     // a closed spline's curve ends where it began, so that repeated end point is dropped and the outline closed
     if (pts && closed) {
@@ -3561,6 +3606,48 @@ function splineShape(m: Affine, e: Entry): DxfShape | null {
     return polylineShape(m, cubic ?? throughPoints(fit, closed), false);
   }
   return null;
+}
+
+/**
+ * A HELIX's spline part: its entries before the AcDbHelix subclass marker (100). The helix's own fields come after the
+ * marker and reuse group codes 10, 11, 12, 40 and so on, so they must not be read as spline data.
+ */
+export function helixSpline(e: Entry): Entry {
+  const at = e.pairs.findIndex((p) => p.code === 100 && p.value.trim() === "AcDbHelix");
+  return at < 0 ? e : { ...e, pairs: e.pairs.slice(0, at) };
+}
+
+/** A HELIX's own fields, from its AcDbHelix part (null when the entity has none). */
+export interface HelixFields {
+  /** the axis's base point (10) and the start point (11), at the radius of the bottom of the helix */
+  readonly base: Pt3;
+  readonly start: Pt3;
+  /** the axis direction (12), as the file gives it (not normalised) */
+  readonly axis: Pt3;
+  /** the radius at the top (40): the radius of a cone; equal to the start radius for a cylinder */
+  readonly radius: number;
+  /** the turns (41) and the height one turn rises (42); the helix is turns times turnHeight high */
+  readonly turns: number;
+  readonly turnHeight: number;
+  /** handedness (290, 1 right-handed, 0 left) and the constraint (280: 0 turn height, 1 turns, 2 height) */
+  readonly rightHanded: boolean;
+  readonly constrain: number;
+}
+
+export function helixFields(e: Entry): HelixFields | null {
+  const at = e.pairs.findIndex((p) => p.code === 100 && p.value.trim() === "AcDbHelix");
+  if (at < 0) return null;
+  const h: Entry = { ...e, pairs: e.pairs.slice(at + 1) };
+  return {
+    base: point3Of(h, 10),
+    start: point3Of(h, 11),
+    axis: point3Of(h, 12),
+    radius: numOf(h, 40),
+    turns: numOf(h, 41),
+    turnHeight: numOf(h, 42),
+    rightHanded: numOf(h, 290, 1) !== 0,
+    constrain: numOf(h, 280, 1),
+  };
 }
 
 /**
@@ -3667,26 +3754,31 @@ const SPLINE_TOLERANCE = 1e-4;
  * holding t is the last k with knots[k] <= t < knots[k + 1], kept inside p..n-1 (so t at the end is on the last span).
  * Null where the weights sum to zero.
  */
-function deBoor(ctrl: readonly Pt[], knots: readonly number[], w: readonly number[], p: number, t: number): Pt | null {
+function deBoor(ctrl: readonly Pt3[], knots: readonly number[], w: readonly number[], p: number, t: number): Pt3 | null {
   const n = ctrl.length;
   let k = p;
   while (k < n - 1 && knots[k + 1] <= t) k++;
-  const d: { x: number; y: number; w: number }[] = [];
+  const d: { x: number; y: number; z: number; w: number }[] = [];
   for (let j = 0; j <= p; j++) {
     const c = ctrl[k - p + j];
     const wj = w[k - p + j];
-    d.push({ x: c.x * wj, y: c.y * wj, w: wj });
+    d.push({ x: c.x * wj, y: c.y * wj, z: c.z * wj, w: wj });
   }
   for (let r = 1; r <= p; r++) {
     for (let j = p; j >= r; j--) {
       const i = k - p + j;
       const den = knots[i + p - r + 1] - knots[i];
       const a = den === 0 ? 0 : (t - knots[i]) / den;
-      d[j] = { x: (1 - a) * d[j - 1].x + a * d[j].x, y: (1 - a) * d[j - 1].y + a * d[j].y, w: (1 - a) * d[j - 1].w + a * d[j].w };
+      d[j] = {
+        x: (1 - a) * d[j - 1].x + a * d[j].x,
+        y: (1 - a) * d[j - 1].y + a * d[j].y,
+        z: (1 - a) * d[j - 1].z + a * d[j].z,
+        w: (1 - a) * d[j - 1].w + a * d[j].w,
+      };
     }
   }
   const q = d[p];
-  return q.w !== 0 ? { x: q.x / q.w, y: q.y / q.w } : null;
+  return q.w !== 0 ? { x: q.x / q.w, y: q.y / q.w, z: q.z / q.w } : null;
 }
 
 /**
@@ -3701,6 +3793,20 @@ function deBoor(ctrl: readonly Pt[], knots: readonly number[], w: readonly numbe
  * degree, or are not in order.
  */
 function nurbsPoints(ctrl: readonly Pt[], knots: readonly number[], weights: readonly number[], degree: number): Pt[] | null {
+  const out = nurbsSamples(
+    ctrl.map((c) => ({ x: c.x, y: c.y, z: 0 })),
+    knots,
+    weights,
+    degree,
+  );
+  return out ? out.map((q) => ({ x: q.x, y: q.y })) : null;
+}
+
+/**
+ * nurbsPoints with each control point's height: the samples carry the curve's z, which is found at the same parameters
+ * as x and y (the spacing decisions use the plan only, so a curve's plan is the same whatever its heights).
+ */
+function nurbsSamples(ctrl: readonly Pt3[], knots: readonly number[], weights: readonly number[], degree: number): Pt3[] | null {
   const n = ctrl.length;
   const p = Math.min(degree, n - 1);
   if (knots.length !== n + p + 1 || knots.some((k) => !Number.isFinite(k))) return null;
@@ -3709,7 +3815,7 @@ function nurbsPoints(ctrl: readonly Pt[], knots: readonly number[], weights: rea
   const hi = knots[n];
   if (!(hi > lo)) return null;
   const w = weights.length === n ? weights : ctrl.map(() => 1);
-  const at = (t: number): Pt | null => deBoor(ctrl, knots, w, p, t);
+  const at = (t: number): Pt3 | null => deBoor(ctrl, knots, w, p, t);
 
   // the tolerance: a fraction of the control points' box diagonal
   let minX = Infinity;
@@ -3791,7 +3897,7 @@ function nurbsPoints(ctrl: readonly Pt[], knots: readonly number[], weights: rea
       }
     }
     const all = turns.length ? [...params, ...turns].sort((p1, p2) => p1 - p2) : params;
-    const out: Pt[] = [];
+    const out: Pt3[] = [];
     for (const t of all) {
       const pt = at(t);
       if (pt && (out.length === 0 || !same(pt, out[out.length - 1]))) out.push(pt);
@@ -3800,7 +3906,7 @@ function nurbsPoints(ctrl: readonly Pt[], knots: readonly number[], weights: rea
   }
   // past the cap: the old even sampling in t, at the cap
   const samples = SPLINE_MAX_POINTS;
-  const out: Pt[] = [];
+  const out: Pt3[] = [];
   for (let s = 0; s <= samples; s++) {
     const pt = at(s === samples ? hi : lo + ((hi - lo) * s) / samples);
     if (pt && (out.length === 0 || !same(pt, out[out.length - 1]))) out.push(pt);
