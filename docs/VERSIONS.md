@@ -305,7 +305,7 @@ Checked without the program by: Blender itself, from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| FreeCAD 0.19 to 1.0 |  |  | 🟡 | ⬜ |  |  |
+| FreeCAD 0.19 to 1.1 |  |  | 🟡 | ⬜ |  | read by Rodeo's own reader (fcstd.ts) as FreeCAD shows it: visible objects, their labels, colours, transparency and groups; FreeCAD 1.0's appearances; assemblies posed by their links; schema 4 on FreeCAD's own examples from 0.19 to 1.1. Links to other files, sketches and drawing pages are not drawn |
 
 ### MicroStation (.dgn)
 

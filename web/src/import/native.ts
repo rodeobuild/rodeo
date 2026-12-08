@@ -19,6 +19,7 @@
 // transmit streams are meshed by the Parasolid mesher Rodeo ships for Vectorworks solids (vendor/cadmpeg-xt).
 
 import { isCompoundFile, readCompoundFile } from "./cfb.ts";
+import { readFcstd } from "./fcstd.ts";
 import type { MeshFile } from "./mesh.ts";
 import type { OcctLoader } from "./occt.ts";
 import { readStep } from "./step.ts";
@@ -218,6 +219,20 @@ export function sniffOf(format: CadFormat, bytes: Uint8Array): string | null {
 export async function readNative(bytes: Uint8Array, name: string, convert: CadConvert, occt: OcctLoader, xt?: XtMeshStreams): Promise<NativeFile> {
   const named = BY_EXTENSION.find(({ test }) => test.test(name));
   const guess = named?.app ?? "CAD";
+  // a FreeCAD document is read by Rodeo's own reader first (fcstd.ts): the objects FreeCAD shows, with their labels, colours
+  // and groups. A file it can't take (see readFcstd) goes to cadmpeg as before; cadmpeg's own level is then given
+  if (/\.fcstd$/i.test(name)) {
+    let own: Awaited<ReturnType<typeof readFcstd>> | null = null;
+    try {
+      own = await readFcstd(bytes, occt);
+    } catch {
+      own = null;
+    }
+    if (own && "file" in own) {
+      const base = name.replace(/\.[^.]+$/, "") || "FreeCAD";
+      return { ...own.file, title: `${base} (FreeCAD part)`, level: 0 };
+    }
+  }
   const tried: Attempt[] = [];
   let out: Converted | null = null;
   for (const format of candidatesOf(name)) {

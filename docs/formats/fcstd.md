@@ -1,18 +1,18 @@
 # FreeCAD (.FCStd)
 
-A FreeCAD document is a ZIP archive whose root member is `Document.xml`: the object graph (each object's type, its properties and its links), with `SchemaVersion` and `ProgramVersion`. `GuiDocument.xml` holds the view graph, and the payload members hold each shape. FreeCAD's own shapes are OpenCascade BRep (OCCT's text B-rep format), inside the archive as separate members. FreeCAD is LGPL-2.1 and is the reference writer; its document schemas 2 to 4 are the ones the survey's cadmpeg spec covers. Rodeo reads a `.FCStd` through cadmpeg's `fcstd` module (WebAssembly, Apache-2.0), which decodes the document and writes a STEP file that `readStep` reads. Rodeo doesn't write `.FCStd` (the export column in VERSIONS.md is blank).
+A FreeCAD document is a ZIP archive whose root member is `Document.xml`: the object graph (each object's type, properties, links and group membership), with `SchemaVersion` and `ProgramVersion`. `GuiDocument.xml` holds the view graph (visibility, shape colour, transparency, per-face colours). Each shape is an OpenCascade BRep text member (`CASCADE Topology V1`) named by the object's `Shape` property. FreeCAD is LGPL-2.1 and is the reference writer. Rodeo reads a `.FCStd` with its own reader, `web/src/import/fcstd.ts`, which draws what FreeCAD shows; cadmpeg's `fcstd` module (WebAssembly, Apache-2.0) is the fallback for a document the own reader refuses. Rodeo doesn't write `.FCStd` (the export column in VERSIONS.md is blank).
 
 | | |
 |---|---|
 | Kind | program |
 | Extensions | `.FCStd` (matched without case) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#freecad-fcstd) has the import/export tick for every version |
-| Byte notes | none in FORMAT.md; cadmpeg's `freecad_fcstd.md` (CC-BY-4.0, not vendored here) and FreeCAD's own source for the writer |
-| Rodeo code | read: `web/src/import/native.ts` (`readNative`, `BY_EXTENSION` for `.fcstd`, `MODULES.fcstd`, `WASM.fcstd`), `web/src/import/step.ts`; the module `web/vendor/cadmpeg/fcstd/` (`cadmpeg.js`, `cadmpeg.d.ts`, `cadmpeg_bg.wasm`); the build `web/scripts/cadmpeg-wasm.sh`; write: none |
-| Checks | `web/src/import/native.check.ts` (the reader and the title for `.FCStd`, plus the corpus of every public FreeCAD part it finds) |
-| References | open-source survey (`mcad-native`, FreeCAD entry): [FreeCAD/FreeCAD](https://github.com/FreeCAD/FreeCAD) (LGPL-2.1; the reference writer of FCStd and of its BRep members), [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `freecad_fcstd.md`, schemas 2 to 4, writes schema 4), [djbarrow/freecad_solidworks_plugin](https://github.com/djbarrow/freecad_solidworks_plugin) (Python, LGPL-2.1; a FreeCAD-side SolidWorks import, no FCStd facts added), OCCT (LGPL-2.1; the BRep members' reader, see step.md for OCCT's STEP) |
-| Test files | public: the FreeCAD documents `native.check.ts` runs through the reader (the public FreeCAD sample files, licence per file) |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Byte notes | none in FORMAT.md; FreeCAD's own source for the writer |
+| Rodeo code | read: `web/src/import/fcstd.ts` (`readFcstd`: ZIP, `Document.xml`, `GuiDocument.xml`, BRep members through OpenCascade's `ReadBrepFile`); `web/src/import/native.ts` (the FreeCAD branch tries `readFcstd` first and falls back to cadmpeg; `BY_EXTENSION` for `.fcstd`, `MODULES.fcstd`, `WASM.fcstd`); cadmpeg module `web/vendor/cadmpeg/fcstd/`; write: none |
+| Checks | `web/src/import/fcstd.check.ts` (a built document: visibility, labels, colours, per-face colours, groups, BREP placement, the body rule, refusals; native routing and title), `web/src/import/native.check.ts` (the reader and title for `.FCStd`) |
+| References | open-source survey (`mcad-native`, FreeCAD entry): [FreeCAD/FreeCAD](https://github.com/FreeCAD/FreeCAD) (LGPL-2.1; the reference writer of FCStd and of its BRep members), [cadmpeg/cadmpeg](https://github.com/cadmpeg/cadmpeg) (Apache-2.0; `freecad_fcstd.md`, schemas 2 to 4, writes schema 4), OCCT (LGPL-2.1; the BRep reader, see step.md for OCCT's STEP) |
+| Test files | public: FreeCAD's own examples from the 0.19, 0.21, 0.22 (tag 1.0.2) and 1.1 trees (ArchDetail, PartDesignExample, EngineBlock, RobotExample, DrawingExample, AssemblyExample, BIMExample, draft_test_objects), licence LGPL-2.1 per file; the corpus run in `fcstd.check.ts` reads any FreeCAD document given in `FCSTD_SAMPLES` |
+| Last swept | 2026-12-08 against `0d78e27d`: all 65 public FreeCAD documents on hand (FreeCAD's examples and the test documents of earlier sweeps, 0.19 to 1.1.4) read; 60 by the own reader, 5 handed to cadmpeg (documents of sketches or drawings only, and one whose shape is a binary BREP) |
 
 ## Versions
 
@@ -20,45 +20,54 @@ How each version is told apart and what changed in its layout. Import/export tic
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| FreeCAD 0.19 to 1.0 (VERSIONS.md row) | `Document.xml` with `SchemaVersion` and `ProgramVersion` | VERSIONS.md has one row: import 🟡, export ⬜ | 🟡 read through cadmpeg; the exact programs are not measured |
-| FCStd document schema 2 | `SchemaVersion` 2 in `Document.xml` | the earliest schema decode accepts (cadmpeg's spec) | 🟡 read by cadmpeg (accepted; no file of this schema checked here) |
-| FCStd document schema 3 | `SchemaVersion` 3 | the middle schema decode accepts (cadmpeg's spec; the change is not recorded in the survey) | 🟡 read by cadmpeg (accepted) |
-| FCStd document schema 4 | `SchemaVersion` 4; cadmpeg writes schema 4 with `FileVersion` 1 | the schema FreeCAD writes and cadmpeg writes | 🟡 read by cadmpeg (the one cadmpeg writes) |
+| FreeCAD 0.19 | `ProgramVersion` 0.19R17171; `SchemaVersion` 4 | PartDesign bodies can save an empty shape (the features then carry the drawing) | ✅ read by the own reader on FreeCAD's examples (ArchDetail, PartDesignExample, EngineBlock) |
+| FreeCAD 0.21 | `SchemaVersion` 4 | none measured | ✅ read by the own reader (EngineBlock, RobotExample) |
+| FreeCAD 0.22 (tag 1.0.2) | `ProgramVersion` 0.22R36908; `SchemaVersion` 4 | App::Link objects and BIM objects (Arch) | ✅ read by the own reader (AssemblyExample, BIMExample, PartDesignExample); links drawn with their targets' colours; colours from ShapeAppearance (2026-12-08); Arch per-face colours do not match the face count |
+| FreeCAD 1.1 | `ProgramVersion` 1.1R14555 / 1.1R20260106; `SchemaVersion` 4 | Draft objects | ✅ read by the own reader (ArchDetail, draft_test_objects); Draft wires and edges are not drawn |
+| FCStd document schema 2 | `SchemaVersion` 2 | the earliest schema the reader accepts | 🟡 accepted by the reader; no file of this schema has been checked |
+| FCStd document schema 3 | `SchemaVersion` 3 | the change is not recorded | 🟡 accepted by the reader; no file of this schema has been checked |
+| FCStd document schema 4 | `SchemaVersion` 4 | the schema FreeCAD 0.19 to 1.1 writes | ✅ read by the own reader on every example above |
+| FCStd document schema 5 and up | `SchemaVersion` 5 | unknown | refused by name by the own reader; cadmpeg is asked |
 
 ## Ledger
 
-Every part of a `.FCStd` file, from the outside in. Rodeo never opens the archive: cadmpeg does, and the lines say what reaches Rodeo. 🟡 is the shape read through to triangles; ⬜ is nothing read.
+Every part of a `.FCStd` file, from the outside in. ✅ is read and checked on FreeCAD's examples; 🟡 is read but not checked on real files; ⬜ is not read.
 
 ### Archive
 
-Code: `web/src/import/native.ts`, `web/vendor/cadmpeg/fcstd/cadmpeg.d.ts`
+Code: `web/src/import/fcstd.ts` (`readFcstd`, `breps`)
 
-- [ ] 🟡 **ZIP archive with `Document.xml` as its root member** — all — Rodeo: reads (through cadmpeg) — the archive is read by its members; `Document.xml` is the entry point
-- [ ] 🟡 **`ProgramVersion` attribute and `SchemaVersion`** — schema 2 to 4 — Rodeo: reads (through cadmpeg) — the schema decides the reading rules (cadmpeg accepts 2, 3 and 4); the program version is not kept
-- [ ] ⬜ **`GuiDocument.xml` (view graph: visibility, view providers, colours)** — all — Rodeo: — not read; FreeCAD's colours of objects are kept there and are not used
-- [ ] ⬜ **Thumbnails and other members (`thumbnails/Thumbnail.png`, the `.brp` payloads' metadata)** — all — Rodeo: — not read
+- [x] ✅ **ZIP archive with `Document.xml` as its root member** — all — Rodeo: reads — a ZIP with no `Document.xml`, or a file that is not a ZIP, is refused
+- [x] ✅ **`SchemaVersion` and `ProgramVersion`** — schema 4 read; 2 and 3 accepted, 5 refused — Rodeo: reads the schema (the warning names it); the program version is not kept
+- [x] ✅ **`GuiDocument.xml` (view graph)** — all — Rodeo: reads `Visibility`, `ShapeColor`, `Transparency`, `DiffuseColor` and FreeCAD 1.0's `ShapeAppearance` per object; see the Shapes section
+- [ ] ⬜ **Thumbnails (`thumbnails/Thumbnail.png`) and other members** — all — Rodeo: — not read (kept for comparison only)
 
 ### Objects (Document.xml)
 
-Code: `web/vendor/cadmpeg/fcstd/cadmpeg.d.ts`
+Code: `web/src/import/fcstd.ts` (`objectsOf`, `nodeFor`, `parentOf`, `bodyOf`)
 
-- [ ] 🟡 **Object graph (each object's type, name, properties and links) for the shapes that become bodies** — all — Rodeo: reads (through cadmpeg) — the objects with a shape become parts of the STEP file; the part is titled "Name (FreeCAD part)" (`native.ts`'s `APPS.fcstd`)
-- [ ] ⬜ **Parametric features (Part Design: pad, pocket, fillet, pattern; their property values and expressions)** — all — Rodeo: — not read; the result shape is what Rodeo gets
-- [ ] ⬜ **Sketcher objects (geometry, constraints, dimensions)** — all — Rodeo: — not read
-- [ ] ⬜ **Spreadsheets (cell values and aliases behind the parameters)** — all — Rodeo: — not read
-- [ ] ⬜ **Links and their subelements (references from one object to another's face or edge)** — all — Rodeo: — not read
-- [ ] ⬜ **Arch, BIM, Draft and other workbench objects (types beyond Part)** — all — Rodeo: — not read; whether cadmpeg makes shapes from them is not recorded
+- [x] ✅ **Object graph: type, name, label, `Group` links, `Visibility` in `GuiDocument.xml`** — all — Rodeo: reads; only objects FreeCAD shows are drawn; each one's `Label` names its part or group; containers (App::Part, DocumentObjectGroup, PartDesign::Body, Arch BuildingPart and Floor) become nested groups
+- [x] ✅ **PartDesign bodies** — 0.19 to 1.1 — Rodeo: a feature is left out where its body has a shape of its own (the body's tip is that shape); a body with an empty shape shows its visible features
+- [ ] 🟡 **App::Link (and App::LinkElement) with `LinkedObject` in this document** — 0.22 onward — Rodeo: draws the target's shape moved by the link's `Placement`, named by the link's label, in its target's colours unless the link sets its own; the target is not drawn where it lies (the thumbnail shows the posed copies). Verified on AssemblyExample against its thumbnail; the composition of the placement with the BREP's own placement is not checked against FreeCAD itself
+- [ ] ⬜ **Links to an external file, to a whole container (App::LinkGroup, App::Part link), or a link with no shape of its own in this document** — Rodeo: counted and not drawn
+- [ ] ⬜ **Parametric features (Part Design pad, pocket, fillet, pattern) as steps** — Rodeo: — not read; the result shape is what is drawn
+- [ ] ⬜ **Sketcher objects (geometry, constraints, dimensions)** — Rodeo: — not read; a document of sketches only is refused
+- [ ] ⬜ **Spreadsheets (cell values and aliases behind the parameters)** — Rodeo: — not read
+- [ ] 🟡 **Arch, BIM and other workbench objects** — Rodeo: drawn like any shape (BIMExample: 1361 objects, 21 groups; ArchDetail 1.1 and 0.19); `IfcType` is kept as Object Info data; Arch BuildingPart per-face colour lists do not match the face count, so those parts keep `ShapeColor` only
+- [ ] ⬜ **Draft wires and edges (no faces)** — Rodeo: counted as "shape that is not a BREP" or "shape with no faces"; draft_test_objects 1.1 has 28 of these, not drawn
 
 ### Shapes (BRep members)
 
-Code: `web/src/import/native.ts`, `web/src/import/step.ts`
+Code: `web/src/import/fcstd.ts` (`breps`, `partsOf`, `diffuseOf`, `rgbOf`), `web/src/import/occt.ts`
 
-- [ ] 🟡 **Shape payloads (OCCT BRep text, in archive members named by the objects)** — all — Rodeo: reads (through cadmpeg) — the shapes are turned into a STEP file by cadmpeg and read by OpenCascade as any STEP import. Which of cadmpeg's own code or OpenCascade reads the BRep text is not recorded in Rodeo's code (cadmpeg's source is not vendored here)
-- [ ] 🟡 **Shape to STEP (cadmpeg's `to_step`)** — all — Rodeo: reads — the STEP is read by OpenCascade (see step.md); a file with no shapes (sketches only) is refused with cadmpeg's reason
-- [ ] 🟡 **Warnings and support level** — all — Rodeo: reads (through cadmpeg) — warnings come back with the model
-- [ ] ⬜ **Shape placements (each object's Placement, its transform)** — all — Rodeo: — not read by Rodeo; whether cadmpeg applies them to the STEP is not checked
-- [ ] ⬜ **Shape colours and transparency (ViewObject, DiffuseColor)** — all — Rodeo: — not read (`GuiDocument.xml`)
-- [ ] ⬜ **Mesh objects (Mesh workbench, `.bms` payloads) and point clouds** — all — Rodeo: — not read; not shapes
+- [x] ✅ **Shape payloads (OCCT BRep text, archive members named by each object's `Shape`)** — all — Rodeo: reads through OpenCascade's `ReadBrepFile` (millimetres, deflection 0.001, angle 0.25); the mesh's `brep_faces` give each face's triangles. A binary BRep is refused by name
+- [x] ✅ **BRep placement** — all — Rodeo: each BREP member carries its object's placement in its own location (checked on the Billet box of EngineBlock and on the Robot legs); the document's `Placement` is not applied again
+- [x] ✅ **`ShapeColor` (0xRRGGBBAA) and `Transparency` (0 to 100)** — all — Rodeo: the part's colour and opacity (`1 - Transparency / 100`); an opaque object has no opacity
+- [ ] 🟡 **`ShapeAppearance` (FreeCAD 1.0 on, `App::PropertyMaterialList`, version 3)** — 0.22 onward — Rodeo: reads (2026-12-08) — it takes the place of `ShapeColor` and `DiffuseColor`: a member named by the property (`ShapeAppearance`, `ShapeAppearance1`…) holding a u32 count, then per material four colour words, little-endian (ambient, diffuse, specular, emissive), shininess and transparency (f32, 0 to 1), 24 bytes each, then each material's image, image path and UUID as length-prefixed strings. The diffuse colour is the part's colour; one material per face colours each face; the `Transparency` property wins over the material's when both are there. Before this the 1.0 files came in white: BIMExample and AssemblyExample now show the colours of their thumbnails (grey walls, cream panels, a red door and blue glass; a green arm with a dark bucket), checked by eye in the app's 3D view and by a built document in `fcstd.check.ts`. Ambient, specular, emissive, shininess and the image strings are not used; the strings were empty in the files looked at
+- [ ] 🟡 **`DiffuseColor` per face (`ColorList`: a count, then one word per face)** — all — Rodeo: applied one colour per face when the list has as many colours as the BRep has faces; otherwise `ShapeColor` only. Checked by a built six-face box; the mapping of FreeCAD's face order to OCCT's is not checked on a real file
+- [x] ✅ **Refusals** — Rodeo: a document with nothing shown is refused ("holds no shown shape"); a shape that is not a BRep, has no faces, or is binary is skipped by name; an empty member is counted
+- [ ] ⬜ **Mesh objects (Mesh workbench, `.bms` payloads) and point clouds** — not read; not shapes
+- [ ] ⬜ **Shape-level transparency per face and textures** — not read
 
 ### Export
 
@@ -66,17 +75,15 @@ Code: `web/src/import/native.ts`, `web/src/import/step.ts`
 
 ## Open questions
 
-- **Which module reads the BRep.** Rodeo gives the whole file to cadmpeg's `fcstd` module. Whether the module reads OCCT's BRep text itself or passes it to OpenCascade is not recorded; the survey's OCCT entry implies that OpenCascade is the reader for FreeCAD's BRep text, but Rodeo's code doesn't show that path for `.FCStd`.
-- **Schema 3.** The survey and cadmpeg's spec list schemas 2 to 4. The change in schema 3 is not recorded anywhere in Rodeo.
-- **Placements.** Whether cadmpeg applies each object's Placement when it writes the STEP is not checked.
-- **Which workbench objects make shapes.** Part and Part Design objects are the ones expected to hold shapes. Whether Draft, Arch and other workbench objects come in is not measured.
-- **Level.** The survey gives no support level for FCStd (cadmpeg's readme for FCStd is not in the survey).
+- **Schema 2 and 3.** No document of either schema has been read. The reader accepts them as cadmpeg's spec does; the change in schema 3 is not recorded.
+- **DiffuseColor order.** Per-face colours are mapped in OCCT's face order, which is checked only on a built document. The Arch BuildingPart lists (711 colours for 679 faces, 2202 for 2052, 2039 for 1876) do not match, so they are not applied.
+- **App::Link composition.** The link's placement is applied to the target's BREP, which already carries its own placement. This matches the AssemblyExample thumbnail's pose; FreeCAD's own rule is not checked. A link with no colours of its own shows its target's (2026-12-08), which gives AssemblyExample its thumbnail's colours; a link that overrides its target's material (`OverrideMaterial`, `MaterialList` on the link's view) is not read.
+- **Draft edges.** Wires and edges without faces are not drawn. Whether FreeCAD shows them as lines is not decided here.
 
 ## Next
 
-1. Check FCStd placements: a document with two copies of one shape at different placements, read through `readNative`, to see whether cadmpeg applies them. Moves the placement line from ⬜.
-2. Read the object graph's types and count which ones produce shapes (Part and Part Design expected). Moves the object-graph and workbench lines.
-3. Read the Part Design feature parameters (pad, pocket) as parametric steps, starting from `Document.xml`. Moves the feature line.
-4. Read `GuiDocument.xml`'s colours onto the shapes, so parts keep FreeCAD's colour. Moves the colour line.
-5. Test one schema-2 and one schema-3 document, and record each one's behaviour in the version rows. Moves the schema rows from 🟡 to ✅ where measured.
-6. Write `.FCStd` for the 3D model (the survey's FreeCAD writer is the reference), starting with a Part object holding each body's shape. Moves the export line.
+1. Read a schema-2 and a schema-3 document and record each in its version row.
+2. Map the colours of linked objects' view providers onto their link copies (AssemblyExample's parts), and check one Arch BuildingPart's colour list against its faces to settle the mismatch.
+3. Draw Draft wires and edges as lines, if FreeCAD shows them in the view.
+4. Read Part Design feature parameters (pad, pocket) as parametric steps from `Document.xml`.
+5. Write `.FCStd` for the 3D model, starting with a Part object holding each body's shape. Moves the export line.
