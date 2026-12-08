@@ -2287,7 +2287,7 @@ export class App {
         watchEdits(session);
       }
       if (file.handle) void rememberRecent(file.handle);
-      if (mcd) toast(`${baseName(file.name)} is a MiniCAD 7 drawing (1997): its layers at their scale, lines, rectangles, ovals, polygons, texts and symbols came in; its arcs, polylines, rounded corners and text sizes aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
+      if (mcd) toast(`${baseName(file.name)} is a MiniCAD 7 drawing (1997): its layers at their scale, lines, arcs, polylines, rectangles, rounded corners, ovals, polygons, texts and symbols came in; its text sizes and fonts aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       else if (converted === "2013" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D came in, its 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       else if (converted === "2016" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D, extrudes and sweeps came in, its other 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       // the 2017 format, also when a newer Vectorworks exported for it (its header then names no year)

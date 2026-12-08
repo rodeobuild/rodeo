@@ -211,17 +211,56 @@ function oval(a: [number, number], b: [number, number]): Uint8Array {
   return r;
 }
 
-/** A rounded rectangle (13) of 50 bytes: its box's two corners, and a pair at +0x2a that is not decoded. */
-function roundRect(a: [number, number], b: [number, number]): Uint8Array {
+/** A rounded rectangle (13) of 50 bytes: its box's two corners, then its corner diameters (y, x) at +0x2a. */
+function roundRect(a: [number, number], b: [number, number], diam: [number, number] = [0, 0]): Uint8Array {
   const r = record(13, 50);
   pairs(r, 0x1a, [a, b]);
+  pairs(r, 0x2a, [diam]);
   return r;
 }
 
-/** An arc (6) of 80 bytes: its box, the rest not decoded. */
-function arc(a: [number, number], b: [number, number]): Uint8Array {
+/** A 16.16 fixed-point number of degrees, as the arc's angle words hold it. */
+function fixed(r: Uint8Array, at: number, degrees: number): void {
+  new DataView(r.buffer).setInt32(at, Math.round(degrees * 65536));
+}
+
+/**
+ * An arc (6) of 80 bytes: its box (the whole circle's, from its centre and radii, as (y, x) pairs), the QuickDraw
+ * angle of its end B at +0x48 and the clockwise sweep to its end A at +0x4c, 16.16 fixed. B and A are written
+ * at +0x38 and +0x30 as the circle's points at those angles.
+ */
+function arc(centre: [number, number], rx: number, ry: number, start: number, sweep: number): Uint8Array {
   const r = record(6, 80);
-  pairs(r, 0x1a, [a, b]);
+  const [cy, cx] = centre;
+  pairs(r, 0x1a, [[cy - ry, cx - rx], [cy + ry, cx + rx]]);
+  const at = (deg: number): [number, number] => {
+    const t = (deg * Math.PI) / 180;
+    return [cy + ry * Math.cos(t), cx + rx * Math.sin(t)];
+  };
+  pairs(r, 0x30, [at(start + sweep), at(start)]);
+  pairs(r, 0x40, [centre]);
+  fixed(r, 0x48, start);
+  fixed(r, 0x4c, sweep);
+  return r;
+}
+
+/**
+ * A polyline (21): its flags (bit 0 closed) at +0x2a, its vertex count at +0x2c, then 18-byte vertices: (y, x)
+ * at +0, the edge flag (0x80) at +8, the kind at +9 and an int32 radius (millionths) at +10.
+ */
+function polyline(verts: { y: number; x: number; kind: number; radius?: number; edge?: boolean }[], closed: boolean): Uint8Array {
+  const r = record(21, 46 + 18 * verts.length);
+  const dv = new DataView(r.buffer);
+  dv.setUint16(0x2a, closed ? 1 : 0);
+  dv.setUint16(0x2c, verts.length);
+  verts.forEach((v, i) => {
+    const at = 0x2e + 18 * i;
+    put(r, at, v.y);
+    put(r, at + 4, v.x);
+    r[at + 8] = v.edge === false ? 0x00 : 0x80;
+    r[at + 9] = v.kind;
+    dv.setInt32(at + 10, Math.round((v.radius ?? 0) * UNITS));
+  });
   return r;
 }
 
@@ -239,8 +278,8 @@ const scaled = concat([
   rect([0.0, 0.0], [2.0, 2.0]),
   TERMINATOR,
   oval([0.0, 0.0], [1.0, 2.0]),
-  roundRect([0.0, 0.0], [1.0, 2.0]),
-  arc([0.0, 0.0], [1.0, 1.0]),
+  roundRect([0.0, 0.0], [1.0, 2.0], [0.2, 0.4]),
+  arc([0.5, 0.5], 0.5, 0.5, 0, 90),
   layerScaled("tall", 1200),
   line([0.5, 0.5], [0.5, 1.5]),
   definition(7, [0.0, 0.0], [1.0, 2.0]),
@@ -258,8 +297,8 @@ check(sc.scales[0] === SCALED && sc.scales[1] === 1200, "each layer's scale is r
 check(sc.lines.length === 3 && sc.lines[0].layer === 0 && sc.lines[1].layer === 1 && sc.lines[2].layer === 1, "each line is on the layer whose record precedes it (the third is inside the definition)");
 check(sc.rects[0].layer === 0 && sc.rects[0].def === null, "a rectangle inside a group is drawn on its layer (the group's contents are drawn)");
 check(sc.ovals.length === 1 && sc.ovals[0].def === null, "an oval is read");
-check(sc.roundRects === 1 && sc.rects.length === 2, "a rounded rectangle is read as a rectangle and counted");
-check(sc.skipped["arc (sweep and ends not decoded)"] === 1, "an arc is skipped and counted");
+check(sc.roundRects.length === 1 && sc.rects.length === 1, "a rounded rectangle is read apart from the rectangles, with its corner radii");
+check(sc.arcs.length === 1 && sc.skipped["arc with no sweep"] === undefined, "an arc with a sweep is read");
 check(sc.definitions.length === 1 && sc.definitions[0].name === 7, "the symbol definition is read by its name at +0x0e");
 check(sc.instances.length === 2 && sc.instances[0].name === 7 && sc.instances[1].name === 9, "the two instances are read, each with its name at +0x2c");
 const inDef = sc.lines.filter((l) => l.def === 7);
@@ -315,6 +354,87 @@ check(bf.lines.length === 1 && bf.lines[0].layer === -1, "an object before any l
 const bfs = mcdShapes(bf);
 check(bfs.shapes.length === 1 && bfs.shapes[0].shape.kind === "line" && Math.abs(bfs.shapes[0].shape.a.x - 1 * mm) < 1e-6, "an object before the first layer comes at scale 1");
 
+// ---- arcs, polylines, rounded rectangles and texts that start later: built bytes, read and shaped ----
+
+/** A text (10) whose string starts after a prefix of control bytes at +0x4a (a run table's count, say). */
+function textAfter(at: [number, number], prefix: number[], str: string): Uint8Array {
+  const r = record(10, 0x4a + prefix.length + str.length);
+  pairs(r, 0x1a, [at]);
+  prefix.forEach((c, i) => (r[0x4a + i] = c));
+  for (let i = 0; i < str.length; i++) r[0x4a + prefix.length + i] = str.charCodeAt(i);
+  return r;
+}
+
+const MM = 25.4;
+const ANGLE_TOL = 1e-6;
+/** a quarter arc from 12 o'clock clockwise to 3 o'clock, centred on the origin, radius 1 inch */
+const quarter = concat([header(), layerScaled("arcs", 1), arc([0, 0], 1, 1, 0, 90), TERMINATOR]);
+const qr = readMcd(quarter);
+check(qr.arcs.length === 1 && qr.arcs[0].start === 0 && qr.arcs[0].sweep === 90, "an arc's start (16.16 at +0x48) and clockwise sweep (+0x4c) are read: 0 and 90 degrees");
+const qs = mcdShapes(qr).shapes.filter((s) => s.shape.kind === "arc");
+const qa = qs[0]?.shape;
+check(qa !== undefined && qa.kind === "arc" && Math.abs(qa.radius - MM) < 1e-6 && Math.abs(qa.startAngle - 90) < ANGLE_TOL && Math.abs(qa.sweepAngle + 90) < ANGLE_TOL, "the quarter arc is a Rodeo arc of 1 inch (25.4 mm), starting at math angle 90 and sweeping -90 (clockwise on the page)");
+if (qa !== undefined && qa.kind === "arc") {
+  // B (the start) lies at 12 o'clock, A (the end) at 3 o'clock: the sweep goes from B clockwise to A
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const b = { x: qa.center.x + qa.radius * Math.cos(rad(qa.startAngle)), y: qa.center.y + qa.radius * Math.sin(rad(qa.startAngle)) };
+  const e = qa.startAngle + qa.sweepAngle;
+  const a = { x: qa.center.x + qa.radius * Math.cos(rad(e)), y: qa.center.y + qa.radius * Math.sin(rad(e)) };
+  check(Math.abs(b.x) < 1e-6 && Math.abs(b.y - MM) < 1e-6 && Math.abs(a.x - MM) < 1e-6 && Math.abs(a.y) < 1e-6, "the arc's ends are B at 12 o'clock (0, 25.4 mm) and A at 3 o'clock (25.4, 0 mm): the sweep is clockwise on the page");
+}
+// an ellipse's box: its radii are the half sides and its angles are parametric (QuickDraw's), so 90 degrees is the x axis
+const ell = mcdShapes(readMcd(concat([header(), layerScaled("e", 1), arc([0, 0], 2, 1, 0, 360), TERMINATOR]))).shapes.find((s) => s.shape.kind === "arc");
+check(ell !== undefined && ell.shape.kind === "arc" && ell.shape.radius === 2 * MM && ell.shape.radiusY === MM && ell.shape.sweepAngle === -360, "an elliptical arc's box gives its two radii (2 and 1 inch) and a full sweep");
+
+// a symbol turned by 90 degrees: its arc and polyline are carried by the turn (the arc's start turns with it)
+const turnedSym = concat([
+  header(),
+  layerScaled("turned", 1),
+  definition(3, [0, 0], [0, 2]),
+  arc([0, 1], 0.5, 0.5, 90, 90),
+  polyline([{ y: 0, x: 0, kind: 0 }, { y: 0, x: 1, kind: 3, radius: 0.1 }, { y: 1, x: 1, kind: 0 }], false),
+  roundRect([0, 0], [2, 2], [0.5, 0.5]),
+  TERMINATOR,
+  instance(3, [0, 0], [2, 0]),
+  TERMINATOR,
+]);
+const tr = readMcd(turnedSym);
+check(tr.arcs.length === 1 && tr.polylines.length === 1 && tr.roundRects.length === 1, "an arc, a polyline and a rounded rectangle inside a symbol definition are read and held by it");
+const ts = mcdShapes(tr);
+const tArc = ts.shapes.find((s) => s.shape.kind === "arc")?.shape;
+check(tArc !== undefined && tArc.kind === "arc" && Math.abs(tArc.center.x) < 1e-6 && Math.abs(tArc.center.y - MM) < 1e-6 && Math.abs(tArc.radius - 0.5 * MM) < 1e-6, "the arc in the turned symbol sits where its definition's centre goes (0, 25.4 mm) at 0.5 inch");
+check(tArc !== undefined && tArc.kind === "arc" && Math.abs(tArc.startAngle - 90) < ANGLE_TOL && Math.abs(tArc.sweepAngle + 90) < ANGLE_TOL, "the arc's start turns with the symbol (90 + 0 = 90) and its clockwise sweep is kept (-90)");
+const tPoly = ts.shapes.find((s) => s.shape.kind === "polyline")?.shape;
+check(tPoly !== undefined && tPoly.kind === "polyline" && Math.abs(tPoly.points[1].x) < 1e-6 && Math.abs(tPoly.points[1].y - MM) < 1e-6 && tPoly.vertices?.[1] === "arc" && Math.abs((tPoly.radii?.[1] ?? 0) - 0.1 * MM) < 1e-6, "the polyline in the turned symbol carries its points by the turn, its arc vertex with the radius 0.1 inch (2.54 mm)");
+const tRound = ts.shapes.find((s) => s.shape.kind === "polygon" && s.shape.points.length === 36)?.shape;
+check(tRound !== undefined && tRound.kind === "polygon" && tRound.closed, "a rounded rectangle in a turned symbol is the closed outline of its four corners (36 points)");
+
+// a polyline: vertex kinds, the closed flag and the edge flag (a clear one is a hidden edge)
+const pl = readMcd(concat([header(), layerScaled("poly", 1), polyline([{ y: 0, x: 0, kind: 0 }, { y: 0, x: 1, kind: 1 }, { y: 1, x: 1, kind: 2 }, { y: 1, x: 0, kind: 3, radius: 0.25, edge: false }], true), TERMINATOR]));
+check(pl.polylines.length === 1, "one polyline is read (18-byte vertices, count at +0x2c)");
+const p0 = pl.polylines[0];
+check(p0 !== undefined && p0.kinds.join(",") === "corner,bezier,cubic,arc" && p0.closed === true, "the vertex kinds are corner, bezier, cubic and arc (byte +0x09), and the flag at +0x2a is closed");
+check(p0 !== undefined && Math.abs(p0.radii[3] - 0.25) < 1e-9 && p0.radii[0] === 0 && p0.hidden.join(",") === "3", "the arc vertex's fillet radius is read (0.25 inch, int32 at +0x0a); the edge flag clear on vertex 3 makes its edge hidden");
+const plShape = mcdShapes(pl).shapes.find((s) => s.shape.kind === "polyline")?.shape;
+check(plShape !== undefined && plShape.kind === "polyline" && plShape.closed && plShape.vertices?.[2] === "cubic" && plShape.hidden?.[0] === 3, "the polyline is one Rodeo polyline with its kinds and hidden edge (MM)");
+
+// rounded rectangles: the diameters (y over the height, x over the width) halved to radii, and clamped to half a side
+const rr = readMcd(concat([header(), layerScaled("round", 1), roundRect([0, 0], [1, 2], [0.2, 0.4]), roundRect([0, 0], [1, 2], [1, 5]), TERMINATOR]));
+check(rr.roundRects.length === 2 && Math.abs(rr.roundRects[0].rx - 0.2) < 1e-9 && Math.abs(rr.roundRects[0].ry - 0.1) < 1e-9, "a rounded rectangle's corner radii are half its diameters: 0.2 across x, 0.1 across y");
+const rrs = mcdShapes(rr).shapes.filter((s) => s.shape.kind === "roundrect").map((s) => s.shape);
+check(rrs.length === 2 && rrs[0].kind === "roundrect" && Math.abs(rrs[0].rx - 0.2 * MM) < 1e-6 && Math.abs(rrs[0].ry - 0.1 * MM) < 1e-6, "as a Rodeo rounded rectangle its radii are 5.08 and 2.54 MM");
+check(rrs[1] !== undefined && rrs[1].kind === "roundrect" && Math.abs(rrs[1].rx - 1 * MM) < 1e-6, "a diameter wider than the side is clamped: the radius stops at half the width (1 inch)");
+
+// texts: the string after a control prefix at +0x4a; a control character after the string starts leaves the text out
+// (a count whose low byte reads as a letter, 0x29 for a 40-letter first line, must not start the string)
+const longNote = "A note whose first line runs to forty ch";
+const tx = readMcd(concat([header(), layerScaled("texts", 1), textAfter([0, 0], [0x00, 0x0c], "Sample note"), textAfter([0, 1], [], "AB\x01CD"), textAfter([0, 2], [0x00, longNote.length + 1], longNote), TERMINATOR]));
+check(tx.texts.length === 2 && tx.texts[0].text === "Sample note", "a text with a u16 count before its string reads from +0x4c");
+check(tx.texts[1]?.text === longNote, `a count whose low byte is a printable one (0x${(longNote.length + 1).toString(16)}) is not read as the string's first letter`);
+check((tx.skipped["text with no string, or a control character after its string starts"] ?? 0) === 1, "a text with a control character inside its string is left out and counted");
+const txs = mcdShapes(tx).shapes.find((s) => s.shape.kind === "text")?.shape;
+check(txs !== undefined && txs.kind === "text" && Math.abs(txs.height - 3.175) < 1e-9, "a text is drawn 9 point on paper (3.175 MM at scale 1), its size not being read");
+
 const samples = process.env.MCD_SAMPLES;
 if (samples) {
   // counts only: the names of the drawings are not printed
@@ -329,7 +449,7 @@ if (samples) {
       const r = readMcd(bytes);
       const s = mcdSession(bytes, "sample.mcd");
       const skipped = Object.values(r.skipped).reduce((a, b) => a + b, 0);
-      console.log(`row ${i}: ${bytes.length} bytes, records ${r.records}, lines ${r.lines.length}, rectangles ${r.rects.length}, polygons ${r.polygons.length}, texts ${r.texts.length}, layers ${r.layers.length}, shapes added ${s.added}, skipped ${skipped} (${Object.keys(r.skipped).join("; ") || "none"})`);
+      console.log(`row ${i}: ${bytes.length} bytes, records ${r.records}, lines ${r.lines.length}, rectangles ${r.rects.length}, rounded ${r.roundRects.length}, arcs ${r.arcs.length}, polylines ${r.polylines.length}, polygons ${r.polygons.length}, texts ${r.texts.length}, layers ${r.layers.length}, shapes added ${s.added}, skipped ${skipped} (${Object.keys(r.skipped).join("; ") || "none"})`);
     } catch (e) {
       console.log(`row ${i}: ${bytes.length} bytes, refused: ${String(e).slice(0, 160)}`);
       failures++;
