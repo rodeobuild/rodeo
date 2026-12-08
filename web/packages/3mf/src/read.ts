@@ -11,9 +11,8 @@
 // clipping mesh when that mesh is closed (the cut is closed by the mesh's own triangles); a slice stack is drawn
 // from its own mesh. Element and attribute names match by local name, since namespace prefixes vary.
 
-import { unzip } from "./zip.ts";
-import { parseXml, type XmlNode } from "./xml.ts";
-import type { MeshFile, MeshPart, MeshTexture } from "./mesh.ts";
+import { parseXml, unzip, type XmlNode } from "@rodeo.build/codecs";
+import type { MeshModel, MeshPart, MeshTexture } from "@rodeo.build/format";
 
 /** How many components deep an object may nest before the rest are left out. */
 const MAX_DEPTH = 16;
@@ -1203,7 +1202,7 @@ function baseName(path: string): string {
  * components, split by colour and texture; parts keep the file's units, with the frame giving
  * millimetres per unit. Throws when the file is not a 3MF package or holds no meshes.
  */
-export function parse3mf(bytes: Uint8Array): MeshFile {
+export function parse3mf(bytes: Uint8Array): MeshModel {
   const { files, rootName } = packageOf(bytes);
   const cache = new Map<string, { part: ModelPart; build: BuildItem[]; unit: string | null; required: string | null }>();
   const load = (key: string): { part: ModelPart; build: BuildItem[]; unit: string | null; required: string | null } => {

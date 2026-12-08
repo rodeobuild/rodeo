@@ -8,8 +8,8 @@ VRML (Virtual Reality Modeling Language) and its successor X3D are scene-graph f
 | Extensions | `.wrl` (VRML 1.0 and 97), `.x3d` (X3D XML), `.x3dv` (X3D classic text), `.x3db` (X3D binary, refused); `.wrl.gz`, `.x3dz` and `.x3d.gz` are common, the spec itself has no compression |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#vrml-and-x3d-wrl-x3d) has the four rows (VRML 1.0, VRML 97, X3D 3.x, X3D 4.0) |
 | Byte notes | the text grammar is read from the files (tokens, fields, DEF and USE); the specifications at web3d.org are the reference, and X3D binary has no reader here |
-| Rodeo code | `web/src/import/vrml.ts` (the reader: `parseVrml(bytes, files?, name?)`, which takes VRML 1.0, VRML97 and X3D text, X3D XML and gzip; `files` are the picked or dropped files beside the scene, by base name in lower case). Imported by File › Import › Import VRML or X3D… and a drop (`web/src/app/meshImport.ts`, format `wrl`, which passes the siblings once its diff is applied), and converted (`web/src/convert/read.ts`, no siblings) |
-| Checks | `web/src/import/vrml.check.ts`: 54 checks on scenes built in code (a Transform, a DEF'd shape under USE, a rotation, colour per face and per vertex, Box, Sphere, Cylinder, Cone and Extrusion volumes, X3D XML equal to classic text, a UNIT, VRML 1.0 Separator, gzip, PixelTexture, a URL texture with and without its picture, PROTO and EXTERNPROTO with IS, Switch, Inline with and without its file, loops and depth, ShapeHints and ccw normals, line and point sets, and the refusals). With `WRL_SAMPLES=<folder>` it prints one row per file (faces, lines, points from the flat parts and the tree) |
+| Rodeo code | `web/packages/vrml/src/read.ts` (the reader: `parseVrml(bytes, files?, name?)`, which takes VRML 1.0, VRML97 and X3D text, X3D XML and gzip; `files` are the picked or dropped files beside the scene, by base name in lower case). Imported by File › Import › Import VRML or X3D… and a drop (`web/src/app/meshImport.ts`, format `wrl`, which passes the siblings once its diff is applied), and converted (`web/src/convert/read.ts`, no siblings); the package `@rodeo.build/vrml` ([web/packages/vrml](../../web/packages/vrml)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
+| Checks | `web/packages/vrml/src/vrml.check.ts`: 54 checks on scenes built in code (a Transform, a DEF'd shape under USE, a rotation, colour per face and per vertex, Box, Sphere, Cylinder, Cone and Extrusion volumes, X3D XML equal to classic text, a UNIT, VRML 1.0 Separator, gzip, PixelTexture, a URL texture with and without its picture, PROTO and EXTERNPROTO with IS, Switch, Inline with and without its file, loops and depth, ShapeHints and ccw normals, line and point sets, and the refusals). With `WRL_SAMPLES=<folder>` it prints one row per file (faces, lines, points from the flat parts and the tree) |
 | References | Web3D Consortium specifications for VRML97 (ISO/IEC 14772-1), X3D (ISO/IEC 19775) and its encodings (ISO/IEC 19776). Open source from the survey: create3000/x_ite (MIT, JavaScript, a browser reader for VRML97 and X3D, the most useful to learn from), x3dom/x3dom (licence NOASSERTION: facts only), bartmcleod/VrmlParser (no licence: a PEG grammar, facts only), kerrambit/vrmlx (GPL-3.0: facts only), usnistgov/STP2X3D (licence NOASSERTION; STEP to X3D) |
 | Test files | 41 public files in `version-samples/wrl/`, listed in its SOURCES.tsv: 13 VRML 1.0 scenes from the Coin 3D project (BSD-3-Clause), 3 VRML97 and 5 X3D from assimp's test models (licence NOASSERTION on GitHub), 15 X3D scenes from castle-engine's demo models (licence not confirmed), 3 empty stubs from mmalecot/file-format, 3 X3D 4.0 solids from glotzerlab/coxeter (BSD-3-Clause; lower-case tags, see the log), 1 X3D 4.0 metadata scene from castle-engine's demo-models (GPL-2.0, COPYING.GPL2.txt), and one 720 by 360 PNG from the Web3D Basic examples (the picture assimp's files name). Derived copies (the coxeter files with their `<x3d>` and `<shape>` tags capitalised, and a copy of coin's file with CLOCKWISE turned to COUNTERCLOCKWISE) are kept outside the sample set. Blender's X3D importer is not in the Blender install here, so there is no second reader to compare with |
 | Last swept | 2026-12-07 against `76f484e2` |
@@ -31,7 +31,7 @@ The parts are VRML and X3D's node kinds and file structure as the standards name
 
 ### File structure and encoding
 
-Code: `web/src/import/vrml.ts` (the tokenizer, `ClassicReader`, `nodeFromXml`, `readScene`, `parseVrml`)
+Code: `web/packages/vrml/src/read.ts` (the tokenizer, `ClassicReader`, `nodeFromXml`, `readScene`, `parseVrml`)
 
 - [x] ✅ **Comments (`#` to end of line)** — all — Rodeo: reads — skipped by the tokenizer; every sample's header comments read
 - [x] ✅ **gzip compression** — all — Rodeo: reads — the header's optional fields (name, comment, extra, header CRC) are skipped and the deflate body inflated behind a zlib wrapper; `.x3dz` and `.x3d.gz` of castle-engine read, and a gzip built in the check reads like its plain file. The trailer's CRC and length are not checked
@@ -46,7 +46,7 @@ Code: `web/src/import/vrml.ts` (the tokenizer, `ClassicReader`, `nodeFromXml`, `
 
 ### Geometry nodes
 
-Code: `web/src/import/vrml.ts` (`meshGeometry`, `boxGeo`, `sphereGeo`, `cylinderGeo`, `coneGeo`, `elevationGeo`, `extrusionGeo`, `lineSetOf`, `lineSet1`, `pointSet1`)
+Code: `web/packages/vrml/src/read.ts` (`meshGeometry`, `boxGeo`, `sphereGeo`, `cylinderGeo`, `coneGeo`, `elevationGeo`, `extrusionGeo`, `lineSetOf`, `lineSet1`, `pointSet1`)
 
 - [ ] 🟡 **`IndexedFaceSet`** — all — Rodeo: reads — faces from `coord`, `coordIndex` (`-1` ends a face), `ccw` (a clockwise face is reversed; checked by hand: `ccw FALSE` gives a normal of -z, a default face keeps +z), `colorPerVertex` with `colorIndex`, `texCoord` with `texCoordIndex`. Checked: a face under a translation, colour per face (two parts, red and green) and per vertex (averaged). Not read: `normal`, `normalIndex`, `creaseAngle`, `convex`, `solid`; per-vertex colour becomes a face's mean colour, not an interpolated one
 - [ ] 🟡 **`ShapeHints` (VRML 1.0)** — VRML 1.0 — Rodeo: reads — `vertexOrdering CLOCKWISE` turns the faces its Separator's shapes give, as a `ccw FALSE` does (the state is kept through a Separator, as the other state is). Proven on coin-indexedfaceset.wrl: the same `ifs` geometry under a CLOCKWISE and a COUNTERCLOCKWISE hint, read with the hint changed in a scratch copy: the 5 faces under the CLOCKWISE hint are the ones that reverse, the other 135 are the same. Not read: `shapeType`, `faceType`, `creaseAngle`
@@ -61,7 +61,7 @@ Code: `web/src/import/vrml.ts` (`meshGeometry`, `boxGeo`, `sphereGeo`, `cylinder
 
 ### Appearance
 
-Code: `web/src/import/vrml.ts` (`lookOf`, `look1`, `Build.texture`, `encodePng`)
+Code: `web/packages/vrml/src/read.ts` (`lookOf`, `look1`, `Build.texture`, `encodePng`)
 
 - [ ] 🟡 **`Appearance` with `material` and `texture`** — VRML97 — Rodeo: reads — the material's colour and transparency and the texture of the Shape it belongs to; VRML 1.0 state (the current material and texture of a Separator) is carried through the walk. An Appearance's other children (LineProperties, FillProperties) keep their own field, so one placed before the Material does not hide it (checked: an XML Appearance with LineProperties first reads its red Material)
 - [ ] 🟡 **`Material` (`diffuseColor`, `specularColor`, `emissiveColor`, `ambientIntensity`, `shininess`, `transparency`)** — all — Rodeo: reads — `diffuseColor` (default 0.8 grey) and `transparency` (opacity 1 minus it); the other fields are not read
@@ -74,7 +74,7 @@ Code: `web/src/import/vrml.ts` (`lookOf`, `look1`, `Build.texture`, `encodePng`)
 
 ### Transforms, grouping and VRML 1.0 state
 
-Code: `web/src/import/vrml.ts` (`composeM`, `walk`, `walk1`)
+Code: `web/packages/vrml/src/read.ts` (`composeM`, `walk`, `walk1`)
 
 - [ ] 🟡 **`Transform` (`translation`, `rotation`, `scale`, `scaleOrientation`, `center`)** — VRML97 — Rodeo: reads — composed as T · C · R · SR · S · SR⁻¹ · C⁻¹ with each field's default. Checked: a translation, a quarter turn about z, a DEF'd transform under USE. `center` and `scaleOrientation` are not checked by a case
 - [ ] 🟡 **`Group`, `Collision`, `Anchor`, `Billboard`, `LOD`, `Switch`** — all — Rodeo: reads — children walked in order; `Switch` draws its `whichChoice` child (checked: the second of two); `LOD` draws its first level; `Collision`'s `proxy` is not drawn. `Billboard` is walked as a group: it is not turned to face the viewer
@@ -93,7 +93,7 @@ Code: none (passed over)
 
 ### Animation, interaction and programming
 
-Code: `web/src/import/vrml.ts` (`ClassicReader.protoDef`, `ClassicReader.externalProto`, `ClassicReader.instance`, `ClassicReader.value` for IS; the walk's `SILENT` list)
+Code: `web/packages/vrml/src/read.ts` (`ClassicReader.protoDef`, `ClassicReader.externalProto`, `ClassicReader.instance`, `ClassicReader.value` for IS; the walk's `SILENT` list)
 
 - [ ] 🟠 **`TimeSensor` and the interpolators (`PositionInterpolator`, `OrientationInterpolator`, `ScalarInterpolator`, `ColorInterpolator`, `CoordinateInterpolator`, `NormalInterpolator`)** — VRML97 — Rodeo: — — found and passed over (a suffix test on the name): a static model is drawn in its rest pose
 - [ ] 🟠 **Sensors (`TouchSensor`, `PlaneSensor`, `SphereSensor`, `CylinderSensor`, `ProximitySensor`, `VisibilitySensor`)** — VRML97 — Rodeo: — — found and passed over

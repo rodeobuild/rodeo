@@ -1,0 +1,42 @@
+{
+  "name": "@rodeo.build/3mf",
+  "version": "0.1.0",
+  "description": "Read and write 3MF (3D Manufacturing Format) files: objects, colours, materials, textures and beam lattices. No DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./info": {
+      "types": "./dist/info.d.ts",
+      "default": "./dist/info.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/format": "0.1.0"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/3mf"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "3mf",
+    "3d-printing",
+    "slicer",
+    "mesh",
+    "3d",
+    "file-format"
+  ]
+}

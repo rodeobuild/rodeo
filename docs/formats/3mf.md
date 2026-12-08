@@ -8,8 +8,8 @@
 | Extensions | `.3mf` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#3mf-3mf) has the import/export tick for the core version |
 | Byte notes | the 3MF core specification (published) is the byte map for the XML; the zip is read as the ZIP format describes it |
-| Rodeo code | read: `web/src/import/threemf.ts` (`parse3mf`, `packageOf`, `readModel`, `latticeTriangles`), with `web/packages/codecs/src/unzip.ts` (the package) and `web/packages/codecs/src/xml.ts` (the XML), dispatched from `web/src/app/meshImport.ts`; write: `web/src/export/threemf.ts` (`export3mf`), from the 3D model (`modelOf` with symbols), packed with `web/packages/codecs/src/zip.ts` |
-| Checks | `web/src/export/threemf.check.ts` (14 checks: two colours and a see-through one, a squashed triangle left out, a symbol placed by an instance, a textured piece with its PNG and uvs, a non-image texture falling back to colour, an empty model refused; `THREEMF_SAMPLES=<folder>` writes every public file back through the reader and compares faces, textured parts), and `web/src/import/threemf.check.ts` (units, an unknown unit said, a build transform with a quarter turn, a mirrored placement, components placed twice, the production extension's `p:path`, base materials and colour groups, multi-property and composite colours, a texture group with its PNG (and a mirrored one, and a missing image), beams and balls counted, a beam lattice clipped by a closed mesh (a beam crossing a cube once and twice, its cut sides and closing caps checked by the closed part's volume against an exact hexagonal frustum, the outside part, wholly inside and outside, a ball straddling a face, balls by their centre, `none`, the older `clipping` name, an open mesh left whole, a beam on a face, a crossing through an edge, the caps' colour, a placed lattice, and the cut joins closed: no edge of a strut through a face, a capped strut, a strut through two faces, or a ball on a face used by one triangle or by more than two), `minlength` (a short beam ignored), `ballmode` `mixed` and `all` with and without ball elements, a slice-stacked object counted, a beam-only file refused, the required extensions said or refused, a support object left out, bad faces and a cycle, and the packages that must fail; each package built in memory as a stored zip). `THREEMF_SAMPLES=<folder>` walks the public files: all 23 read, the 3 beam-lattice files among them, and prints the open edges of each cut file (`variable_voronoi.3mf`: none used by one triangle at 1e-4 of a unit) |
+| Rodeo code | read: `web/packages/3mf/src/read.ts` (`parse3mf`, `packageOf`, `readModel`, `latticeTriangles`), with `web/packages/codecs/src/unzip.ts` (the package) and `web/packages/codecs/src/xml.ts` (the XML), dispatched from `web/src/app/meshImport.ts`; write: `web/packages/3mf/src/write.ts` (`export3mf`), from the 3D model (`modelOf` with symbols), packed with `web/packages/codecs/src/zip.ts`; the package `@rodeo.build/3mf` ([web/packages/3mf](../../web/packages/3mf)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
+| Checks | `web/packages/3mf/src/write.check.ts` (14 checks: two colours and a see-through one, a squashed triangle left out, a symbol placed by an instance, a textured piece with its PNG and uvs, a non-image texture falling back to colour, an empty model refused; `THREEMF_SAMPLES=<folder>` writes every public file back through the reader and compares faces, textured parts), and `web/packages/3mf/src/3mf.check.ts` (units, an unknown unit said, a build transform with a quarter turn, a mirrored placement, components placed twice, the production extension's `p:path`, base materials and colour groups, multi-property and composite colours, a texture group with its PNG (and a mirrored one, and a missing image), beams and balls counted, a beam lattice clipped by a closed mesh (a beam crossing a cube once and twice, its cut sides and closing caps checked by the closed part's volume against an exact hexagonal frustum, the outside part, wholly inside and outside, a ball straddling a face, balls by their centre, `none`, the older `clipping` name, an open mesh left whole, a beam on a face, a crossing through an edge, the caps' colour, a placed lattice, and the cut joins closed: no edge of a strut through a face, a capped strut, a strut through two faces, or a ball on a face used by one triangle or by more than two), `minlength` (a short beam ignored), `ballmode` `mixed` and `all` with and without ball elements, a slice-stacked object counted, a beam-only file refused, the required extensions said or refused, a support object left out, bad faces and a cycle, and the packages that must fail; each package built in memory as a stored zip). `THREEMF_SAMPLES=<folder>` walks the public files: all 23 read, the 3 beam-lattice files among them, and prints the open edges of each cut file (`variable_voronoi.3mf`: none used by one triangle at 1e-4 of a unit) |
 | References | [3MF Beam Lattice Extension](https://github.com/3MFConsortium/spec_beamlattice) (BSD-2-Clause, its LICENSE file, read 2026-12-07 for the clipping text); [3MF Core specification](https://github.com/3MFConsortium/spec_core) (BSD-2-Clause, per the survey); [3MF samples and conformance files](https://github.com/3MFConsortium/3mf-samples) (BSD-2-Clause, per the survey); [lib3mf](https://github.com/3MFConsortium/lib3mf) (the consortium's reference implementation; licence not checked here); [hannobraun/3mf-rs](https://github.com/hannobraun/3mf-rs) (Rust reader and writer; the survey finds no licence it can name, so read for facts only); the three.js 3MF loader (MIT, per the survey) |
 | Test files | 3MF Consortium's `3mf-samples` (core, material with a textured file `multipletextures.3mf` and `sphere_logo.3mf`, production, slices, beam lattice), listed in `version-samples/SOURCES.tsv`; the packages `threemf.check.ts` builds in memory. All 23 public files written back out and read by lib3mf (strict mode) with no error |
 | Last swept | 2026-12-07 against `c1257c7a` |
@@ -31,7 +31,7 @@ Every part of the file, from the outside in. One line per part. The XML elements
 
 ### Package (OPC zip)
 
-Code: `web/packages/codecs/src/unzip.ts` (`unzip`), `web/src/import/threemf.ts` (`packageOf`)
+Code: `web/packages/codecs/src/unzip.ts` (`unzip`), `web/packages/3mf/src/read.ts` (`packageOf`)
 
 - [ ] 🟡 **Zip central directory and entries (stored and deflated)** — all — Rodeo: reads — found from the end of the file; entries listed by name; entries compressed with any method other than stored or deflate refused; zip64 not checked. Names matched lower case, with forward slashes and no leading slash (`normal`)
 - [ ] ⬜ **`[Content_Types].xml`** — all — Rodeo: — — not read; the model part is found through the relationships instead
@@ -43,7 +43,7 @@ Code: `web/packages/codecs/src/unzip.ts` (`unzip`), `web/src/import/threemf.ts` 
 
 ### Model part: root element, units and metadata
 
-Code: `web/src/import/threemf.ts` (`parse3mf`, `UNIT_MM`, `readModel`)
+Code: `web/packages/3mf/src/read.ts` (`parse3mf`, `UNIT_MM`, `readModel`)
 
 - [x] ✅ **`model` element `unit` (micron, millimeter, centimeter, inch, foot, meter)** — all — Rodeo: reads — millimetres per unit from a table, millimetres when no unit is given; a unit name outside the table counts as millimetres and is said in the import's warnings
 - [ ] 🟡 **`model` element `requiredextensions`** — all — Rodeo: reads — by prefix: `sc` is refused; `b` (beam lattice), `s` (slices) and `d` (displacement) are read in part, and the import says which. `recommendedextensions` not read
@@ -52,7 +52,7 @@ Code: `web/src/import/threemf.ts` (`parse3mf`, `UNIT_MM`, `readModel`)
 
 ### Resources: objects and their types
 
-Code: `web/src/import/threemf.ts` (`readObject`, `PRINTED`, `emit`)
+Code: `web/packages/3mf/src/read.ts` (`readObject`, `PRINTED`, `emit`)
 
 - [ ] 🟡 **`object` (id, type, name, pid, pindex)** — all — Rodeo: reads — its name is the part name (a build item's `partnumber` is the group); pid and pindex give its default colour; the `partnumber` attribute on an object is not read
 - [ ] 🟡 **object type `model` and `surface`** — all — Rodeo: reads — their triangles come in
@@ -66,7 +66,7 @@ Code: `web/src/import/threemf.ts` (`readObject`, `PRINTED`, `emit`)
 
 ### Components and build
 
-Code: `web/src/import/threemf.ts` (`readObject` for components, `parse3mf` for the build, `emit`, `MAX_DEPTH`)
+Code: `web/packages/3mf/src/read.ts` (`readObject` for components, `parse3mf` for the build, `emit`, `MAX_DEPTH`)
 
 - [ ] 🟡 **`components` and `component` (objectid, transform, path)** — all — Rodeo: reads — each placement of another object, its triangles taken through the component's transform; nesting past 16 levels, or a component that places an object already being placed (a cycle), is counted as "component" and left out
 - [ ] 🟡 **`build` and `item` (objectid, transform, partnumber, path)** — all — Rodeo: reads — each item is drawn through its transform, and the item's `partnumber` (else the object's name) names its group; with two or more items the parts are grouped by item, with one they are not
@@ -77,7 +77,7 @@ Code: `web/src/import/threemf.ts` (`readObject` for components, `parse3mf` for t
 
 ### Colours and materials
 
-Code: `web/src/import/threemf.ts` (`readModel`, `hexColour`, `colourOf`)
+Code: `web/packages/3mf/src/read.ts` (`readModel`, `hexColour`, `colourOf`)
 
 - [ ] 🟡 **`basematerials` and `base` (displaycolor)** — materials 1.x — Rodeo: reads — each base's `displaycolor` as a colour, indexed by `p1` and the object's `pindex`; a colour that does not read is no colour
 - [ ] 🟡 **`colorgroup` and `color` (color)** — materials 1.x — Rodeo: reads — as base materials, indexed the same way

@@ -17,7 +17,7 @@
 //   (matrix order and rotation sense), IXform.cpp, IPolyMesh.cpp, ISubD.cpp (property names)
 // Read as the file itself gives it: Ogawa is little-endian, so a data block is read in place, never copied.
 
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import type { MeshModel, MeshPart } from "@rodeo.build/format";
 
 /** A 4x4 matrix, row-major, in Imath's row-vector convention: a point is transformed as p * M, its translation in
  * the last row (indexes 12 to 14). */
@@ -45,7 +45,7 @@ export interface AbcInfo {
 
 /** The result of reading: the parts and what they came with, plus the archive's own facts. */
 export interface AbcRead {
-  file: MeshFile;
+  file: MeshModel;
   info: AbcInfo;
 }
 
@@ -684,7 +684,7 @@ function readArchive(bytes: Uint8Array): AbcRead {
   }
   if (w.subds.length) w.warnings.push(`${w.subds.length} SubD object${w.subds.length === 1 ? "" : "s"} read as their cage, not subdivided`);
 
-  const file: MeshFile = { parts: w.parts, skipped: w.skipped };
+  const file: MeshModel = { parts: w.parts, skipped: w.skipped };
   if (w.warnings.length) file.warnings = w.warnings;
   const info: AbcInfo = {
     ogawaVersion, fileVersion, libraryVersion, archiveMeta, timeSamplings, objects: w.objects, schemas: w.schemas,
@@ -699,7 +699,7 @@ function intAt(o: Ogawa, root: number, i: number): number {
 }
 
 /** Reads an Alembic archive into parts. Throws an Error with a message to show the user when it cannot. */
-export function readAbc(bytes: Uint8Array, name: string): MeshFile {
+export function readAbc(bytes: Uint8Array, name: string): MeshModel {
   void name;
   return readArchive(bytes).file;
 }

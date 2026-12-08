@@ -14,6 +14,12 @@ import { ms3dSpec } from "@rodeo.build/ms3d/info";
 import { offSpec } from "@rodeo.build/off/info";
 import { plySpec } from "@rodeo.build/ply/info";
 import { voxSpec } from "@rodeo.build/vox/info";
+import { threemfSpec } from "@rodeo.build/3mf/info";
+import { vrmlSpec } from "@rodeo.build/vrml/info";
+import { alembicSpec } from "@rodeo.build/alembic/info";
+import { houdiniSpec } from "@rodeo.build/houdini/info";
+import { citygmlSpec } from "@rodeo.build/citygml/info";
+import { cityjsonSpec } from "@rodeo.build/cityjson/info";
 
 // Support (how far a version is supported in one direction) and VersionRow (one version of a format) are the
 // format packages' own (@rodeo.build/format's contract.ts), so a package's versions drop into this ledger as they are.
@@ -313,30 +319,14 @@ export const LEDGER: readonly FormatVersions[] = [
     row("1.9+", "I3S 1.9 and 1.10", undefined, "store.version 1.9 or 1.10", "untested", "no", "no public file read yet"),
     row("2.0", "I3S 2.0 point cloud", undefined, "layerType PointCloud, lepcc-xyz", "no", "no", "LEPCC-compressed points are not decoded: refused"),
   ] },
-  { format: "abc", name: "Alembic", extensions: ["abc"], group: "model", versions: [
-    row("HDF5", "Alembic 1.0 to 1.1 (HDF5)", 2011, "\\x89HDF magic", "no", "no", "refused: re-export with any Alembic 1.5 or later exporter (Ogawa), then import that"),
-    row("Ogawa", "Alembic 1.5 on (Ogawa)", 2013, "Ogawa magic", "part", "no", "public test archives: polygon meshes and subdivision cages placed by their transforms, at the first frame; points, curves, cameras, face sets and materials are counted; UVs, normals and colours are not read"),
-  ] },
+  { format: "abc", name: "Alembic", extensions: alembicSpec.extensions, group: "model", versions: alembicSpec.versions },
   { format: "off", name: "OFF", extensions: offSpec.extensions, group: "model", versions: offSpec.versions },
   { format: "ac", name: "AC3D", extensions: ac3dSpec.extensions, group: "model", versions: ac3dSpec.versions },
   { format: "x", name: "DirectX", extensions: directxSpec.extensions, group: "model", versions: directxSpec.versions },
   { format: "ms3d", name: "MilkShape 3D", extensions: ms3dSpec.extensions, group: "model", versions: ms3dSpec.versions },
   { format: "vox", name: "MagicaVoxel", extensions: voxSpec.extensions, group: "model", versions: voxSpec.versions },
   { format: "lwo", name: "LightWave 3D", extensions: lwoSpec.extensions, group: "model", versions: lwoSpec.versions },
-  { format: "houdini", name: "Houdini", extensions: ["geo", "bgeo"], group: "model", versions: [
-    row("12", "Houdini 12 and older", undefined, "PGEOMETRY or Bgeo", "no", "no", "the classic form: refused, save from Houdini 13 or later"),
-    row("13.0", "Houdini 13.0", undefined, "fileversion 13.0.x", "part", "no", "public text and binary pairs: points, run and Poly polygons, primitive groups, material names and Cd colours; open polygons as 3D polylines; volumes and packed primitives counted"),
-    row("14.0", "Houdini 14.0", undefined, "fileversion 14.0.x", "part", "no", "as 13.0"),
-    row("15.0", "Houdini 15.0", undefined, "fileversion 15.0.x", "part", "no", "as 13.0"),
-    row("15.5", "Houdini 15.5", undefined, "fileversion 15.5.x", "part", "no", "as 13.0"),
-    row("16.0", "Houdini 16.0", undefined, "fileversion 16.0.x", "part", "no", "Polygon_run, short token names and paged points in binary"),
-    row("16.5", "Houdini 16.5", undefined, "fileversion 16.5.x", "part", "no", "as 16.0"),
-    row("17.5", "Houdini 17.5 and 18.0", undefined, "fileversion 17.5.x, 18.0.x", "part", "no", "public text files; no binary file to test"),
-    row("19.0", "Houdini 19.0 and 19.5", undefined, "fileversion 19.x", "part", "no", "public text files; no binary file to test"),
-    row("20.0", "Houdini 20 to 21", undefined, "fileversion 20.x, 21.x", "untested", "no", "no public file with a licence found"),
-    row("22.0", "Houdini 22.0", undefined, "fileversion 22.0.x", "part", "no", "public text files; dictionary and string-array attributes are not read"),
-    row("sc", "Blosc-compressed (.bgeo.sc)", undefined, ".sc", "no", "no", "refused: save as .bgeo or .bgeo.gz"),
-  ] },
+  { format: "houdini", name: "Houdini", extensions: houdiniSpec.extensions, group: "model", versions: houdiniSpec.versions },
   { format: "rvm", name: "AVEVA RVM", extensions: ["rvm"], group: "model", versions: [
     row("1", "RVM 1", undefined, "HEAD version 1", "untested", "no", "read by the version 2 layout; no public file"),
     row("2", "RVM 2 (PDMS, E3D, Review)", undefined, "HEAD version 2", "part", "no", "Equinor's two public Huldra files: groups, boxes, pyramids, tori, cylinders, dishes, facet groups (holes too) and lines; a .att beside it gives attributes; colours from rvmparser's material table, not checked against AVEVA's"),
@@ -413,8 +403,8 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "shp", name: "ESRI Shapefile", extensions: ["shp"], group: "exchange", writes: "shp", check: "pyshp (MIT) reads a written set back, its record counts and bounds; GDAL's ogrinfo does the same where it runs", versions: single("shp", "Shapefile", 1998, undefined, "yes", "part", "the format has one version; Z, M and MultiPatch shapes are read (MultiPatch as meshes, Z shapes flat), and an export georeferenced in UTM or Pseudo-Mercator writes its .prj") },
   { format: "geojson", name: "GeoJSON", extensions: ["geojson"], group: "exchange", versions: [row("2008", "GeoJSON 2008", 2008, '"crs" member', "part", "no", "named CRS84, EPSG:4326 and metre systems are used; a linked crs is not followed"), row("rfc7946", "GeoJSON (RFC 7946)", 2016, undefined, "part", "no", "every geometry type, properties and text sequences; the antimeridian is not cut")] },
   { format: "landxml", name: "LandXML", extensions: ["xml", "landxml"], group: "exchange", versions: [row("1.0", "LandXML 1.0", 2002, 'version="1.0"', "untested", "no", "read as 1.2 is; no 1.0 file found to try"), row("1.1", "LandXML 1.1", 2006, 'version="1.1"', "part", "no", "two public files: surfaces, alignments, parcels; spirals as chords, profiles counted"), row("1.2", "LandXML 1.2", 2008, 'version="1.2"', "part", "no", "37 public files: TIN surfaces, points, alignments, parcels, plan features; surveys and cross-sections counted"), row("2.0", "LandXML 2.0", undefined, 'version="2.0"', "part", "no", "two public files; surface textures not read")] },
-  { format: "citygml", name: "CityGML", extensions: ["gml"], group: "exchange", versions: [row("1.0", "CityGML 1.0", 2008, "citygml/1.0", "part", "no", "four public files: buildings LoD1 and LoD2, relief; textures counted"), row("2.0", "CityGML 2.0", 2012, "citygml/2.0", "part", "no", "six public files, LoD2 to LoD4 and an ADE; library implicit geometry counted"), row("3.0", "CityGML 3.0", 2021, "citygml/3.0", "part", "no", "five public files; classes past buildings unchecked")] },
-  { format: "cityjson", name: "CityJSON", extensions: ["json", "city.json", "city.jsonl"], group: "exchange", versions: [row("1.0", "CityJSON 1.0", 2019, '"version": "1.0"', "part", "no", "13 public files; each object's highest LoD, textures counted"), row("1.1", "CityJSON 1.1", 2021, '"version": "1.1"', "part", "no", "14 public files, counts equal cjio's; textures counted"), row("2.0", "CityJSON 2.0", 2023, '"version": "2.0"', "part", "no", "4 public files and a CityJSONSeq; textures counted")] },
+  { format: "citygml", name: "CityGML", extensions: ["gml"], group: "exchange", versions: citygmlSpec.versions },
+  { format: "cityjson", name: "CityJSON", extensions: ["json", "city.json", "city.jsonl"], group: "exchange", versions: cityjsonSpec.versions },
   { format: "gbxml", name: "gbXML", extensions: ["gbxml"], group: "exchange", versions: [row("pre-0.37", "gbXML before 0.37", undefined, undefined, "part", "no", "spaces' shell surfaces and openings; 5 public files read"), row("0.37", "gbXML 0.37", undefined, 'version="0.37"', "part", "no", "surfaces, openings, constructions and window types; 33 public files read"), row("5", "gbXML 5.10 to 5.12", undefined, 'version="5.1x"', "untested", "no", "no file found"), row("6", "gbXML 6.00 and 6.01", undefined, 'version="6.01"', "part", "no", "6.01: 4 public files read; no 6.00 file found"), row("7", "gbXML 7.02 to 7.04", undefined, 'version="7.03"', "part", "no", "7.03: 3 public files read; no 7.02 or 7.04 file found"), row("8.01", "gbXML 8.01", undefined, 'version="8.01"', "untested", "no", "no file found")] },
   { format: "dwf", name: "DWF", extensions: ["dwf", "dwfx"], group: "exchange", versions: [row("dwf", "DWF 6", 2004, "(DWF V06.00) then a ZIP package", "part", "no", "each 2D sheet (ePlot section, W2D stream) as a sheet layer: lines, polylines, circles, ellipses, fills, text, colours and layers; 6.00 and 6.20 files read; 3D sections (W3D, HSF), compressed W2D blocks and indexed colour maps not read; DWF 5.5 and older (text DWF) refused by version"), row("dwfx", "DWFx", 2007, "OPC ZIP with XPS FixedPages", "part", "no", "each sheet's XPS paths, glyphs and canvases as a sheet layer; embedded fonts drawn in the default font, image brushes and gradients left out; a 3D-only DWFx refused")] },
   // models
@@ -426,8 +416,8 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "stl", name: "STL", extensions: ["stl"], group: "model", writes: "binary", check: "Blender imports it from the command line", versions: [row("ascii", "STL text", 1987, "solid", "yes", "yes", "several solids in one file; 8 of 8 public assimp files read"), row("binary", "STL binary", 1987, undefined, "yes", "yes", "VisCAM and SolidView face colours and the Materialise COLOR= header are read; damaged and NaN facets are counted")] },
   { format: "ply", name: "PLY", extensions: plySpec.extensions, group: "model", writes: plySpec.writes, check: "Blender imports it from the command line", versions: plySpec.versions },
   { format: "3ds", name: "3D Studio", extensions: ["3ds"], group: "model", writes: "3", versions: single("3", "3DS (mesh version 3)", 1994, "M3D version 3", "yes", "part", "materials' colours, transparency and pictures (picked or dropped with the file); the master scale is reported, not applied; 9 of 9 public assimp files read") },
-  { format: "3mf", name: "3MF", extensions: ["3mf"], group: "model", writes: "1", check: "lib3mf (the 3MF Consortium's reader) reads it in strict mode", versions: single("1", "3MF core 1.x", 2015, undefined, "yes", "yes", "colours, base materials, textures and beam lattices (as struts with sphere or half-sphere caps); sliced objects are drawn from their meshes; all 23 3MF Consortium samples read. Written as core 1.x in millimetres with base-material colours and materials-extension textures; all 23 samples written back read in lib3mf (the consortium's reader) with the same triangles") },
-  { format: "wrl", name: "VRML and X3D", extensions: ["wrl", "wrz", "x3d", "x3dv", "x3dz"], group: "model", versions: [row("vrml1", "VRML 1.0", 1994, "#VRML V1.0", "part", "no", "12 of 13 public scenes draw (faces, lines or points); an Inline reads the file picked with it; text left out"), row("vrml97", "VRML 97 (2.0)", 1997, "#VRML V2.0", "part", "no", "3 of 3 public scenes; PROTO bodies expanded; textures and Inline files read when picked with the scene; ROUTEs left out"), row("x3d3", "X3D 3.x", 2004, 'version="3.x"', "part", "no", "19 of 23 public files draw, XML and classic (3 have no geometry); X3D binary refused"), row("x3d4", "X3D 4.0", 2023, 'version="4.0"', "part", "no", "3 public solids read once their lower-case tags are capitalised (refused as written); no 4.0-only node seen")] },
+  { format: "3mf", name: "3MF", extensions: threemfSpec.extensions, group: "model", writes: threemfSpec.writes, check: "lib3mf (the 3MF Consortium's reader) reads it in strict mode", versions: threemfSpec.versions },
+  { format: "wrl", name: "VRML and X3D", extensions: vrmlSpec.extensions, group: "model", versions: vrmlSpec.versions },
   { format: "amf", name: "AMF", extensions: amfSpec.extensions, group: "model", versions: amfSpec.versions },
   { format: "u3d", name: "3D PDF", extensions: ["u3d", "prc"], group: "model", versions: [
     row("u3d", "U3D (ECMA-363)", 2005, "U3D\\0 header block, version 0.0", "part", "no", "base meshes and progressive detail with their materials' colours, placed by their nodes, from a .u3d or a PDF's 3D streams; three public files read whole, a fourth (progressive) stops partway and is left out; lines, points, textures, views and lights are counted"),

@@ -1,5 +1,5 @@
 // Checks the VRML and X3D reader under Node. Run from web/:
-//   npx tsx src/import/vrml.check.ts
+//   npx tsx packages/vrml/src/vrml.check.ts
 // Each scene is written here as text and read by parseVrml: a transform placing an indexed face set with a
 // colour and transparency; a DEF'd shape reused under two transforms (a USE); a rotated transform; per-face
 // and per-vertex colours; a Box as twelve outward triangles (signed volume 8); the tessellated Sphere, Cylinder
@@ -14,10 +14,9 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
-import { parseVrml } from "./vrml.ts";
-import { deflate } from "../export/flate.ts";
-import { crc32 } from "../core/bytes.ts";
-import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
+import { parseVrml } from "./read.ts";
+import { crc32, deflate } from "@rodeo.build/codecs";
+import type { MeshModel, MeshPart, MeshTreeNode } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -44,7 +43,7 @@ function treeNodeParts(n: MeshTreeNode): MeshPart[] {
 }
 
 /** Every face of a file, from its flat parts and from its tree. */
-function faces(file: MeshFile): number[][] {
+function faces(file: MeshModel): number[][] {
   return [...file.parts, ...(file.tree ? treeNodeParts(file.tree.top) : [])].flatMap((p) => p.faces);
 }
 
@@ -57,7 +56,7 @@ function normalOf(f: number[]): number[] {
 }
 
 /** Signed volume of a closed set of faces (fans from each face's first corner), from the origin. */
-function volume(file: MeshFile): number {
+function volume(file: MeshModel): number {
   let v = 0;
   for (const f of faces(file))
     for (let k = 1; k + 1 < f.length / 3; k++) {

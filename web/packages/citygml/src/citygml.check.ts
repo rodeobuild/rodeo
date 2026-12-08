@@ -1,5 +1,5 @@
 // Checks the CityGML reader under Node. Run from web/:
-//   npx tsx src/import/citygml.check.ts
+//   npx tsx packages/citygml/src/citygml.check.ts
 // With CITYGML_SAMPLES set to a folder, it also walks every .gml and .xml file in it (recursively) and prints
 // one row per file: version, CRS, parts, triangles, tree points and lines, what was skipped and where the model
 // lies. The buildings below are written here in code: a building of ground, roof, a wall with a hole, a wall
@@ -11,8 +11,8 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { nearOrigin, type MeshFile, type MeshPart } from "./mesh.ts";
-import { parseCityGml } from "./citygml.ts";
+import type { MeshModel, MeshPart } from "@rodeo.build/format";
+import { parseCityGml } from "./read.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -33,7 +33,7 @@ function throwsWith(f: () => unknown, text: string): boolean {
 }
 
 /** Every part a file holds, at its top, in its tree and in the tree's groups. */
-function allParts(f: MeshFile): MeshPart[] {
+function allParts(f: MeshModel): MeshPart[] {
   const out: MeshPart[] = [...f.parts];
   const walk = (n: { parts: MeshPart[]; groups?: { parts: MeshPart[] }[] }): void => {
     out.push(...n.parts);
@@ -143,17 +143,13 @@ for (const [v, v3] of [
   check(firstNormal(ground)[2] < 0, `CityGML ${v}: the ground faces down (its ring runs clockwise from above)`);
 }
 
-// Positions of a building far from zero: the offset is named, and the reader moves nothing (the import's nearOrigin does).
+// Positions of a building far from zero: the offset is named, and the reader moves nothing (the importer does).
 const far = parseCityGml(house("2.0", false, "urn:ogc:def:crs,crs:EPSG::25832", [512345.6, 5812345.2]));
 check(far.warnings?.some((w) => w.includes("lower-left corner at E 512,345.6 m, N 5,812,345.2 m")) === true, "far from zero: the lower-left corner is named in metres");
 check(far.warnings?.some((w) => w.includes("city coordinates are large") && w.includes("E -512,345.6 m")) === true, "far from zero: a warning suggests the offset");
 const farXs = partsOf(far).find((p) => p.tag === "GroundSurface")?.faces.flatMap((f) => f.filter((_, i) => i % 3 === 0)) ?? [];
 check(Math.min(...farXs) === 512345.6 && Math.max(...farXs) === 512355.6, "far from zero: the coordinates are kept as they are (east 512345.6 to 512355.6)");
-// The import's nearOrigin moves the plan extent's middle, rounded to a metre, to the origin and says from where.
-const moved = nearOrigin(far);
-const nearXs = partsOf(moved).find((p) => p.tag === "GroundSurface")?.faces.flatMap((f) => f.filter((_, i) => i % 3 === 0)) ?? [];
-check(moved.moved?.[0] === 512351 && Math.abs(Math.min(...nearXs) - -5.4) < 1e-6, "near the origin: the middle (512,351 m east) moved to 0, the ground from x -5.4");
-check(nearOrigin(parseCityGml(house("2.0", false, "urn:ogc:def:crs,crs:EPSG::25832", [10, 20]))).moved === undefined, "near the origin: a model already near it is not moved");
+// Moving it near the origin is the importer's (Rodeo's nearOrigin, checked in web/src/import/nearOrigin.check.ts).
 
 // An OrientableSurface with orientation "-" flips its polygon: a triangle counter-clockwise from above is read facing down.
 const flipped = parseCityGml(`<?xml version="1.0"?>
@@ -266,7 +262,7 @@ const attributed2 = `<?xml version="1.0"?>
 <bldg:lod1Solid><gml:Solid><gml:exterior><gml:CompositeSurface><gml:surfaceMember>${square(0)}</gml:surfaceMember></gml:CompositeSurface></gml:exterior></gml:Solid></bldg:lod1Solid>
 <bldg:address><Address><xalAddress><xAL:AddressDetails><xAL:Country><xAL:CountryName>Testland</xAL:CountryName><xAL:Locality><xAL:PostalCode><xAL:PostalCodeNumber>01234</xAL:PostalCodeNumber></xAL:PostalCode></xAL:Locality></xAL:Country></xAL:AddressDetails></xalAddress></Address></bldg:address>
 </bldg:Building></cityObjectMember></CityModel>`;
-const attrsOf = (f: MeshFile): Record<string, unknown> => {
+const attrsOf = (f: MeshModel): Record<string, unknown> => {
   const props = (allParts(f)[0]?.extras as { ifc?: { psets?: Record<string, { name: string; value: unknown }[]> } } | undefined)?.ifc?.psets?.["CityGML attributes"] ?? [];
   return Object.fromEntries(props.map((p) => [p.name, p.value]));
 };

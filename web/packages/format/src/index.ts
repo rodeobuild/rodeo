@@ -7,3 +7,4 @@ export type { MeshLight, MeshLine, MeshModel, MeshPart, MeshTexture, MeshTree, M
 export type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "./scene.ts";
 export { triangulate, type Point3, type Tri } from "./geometry.ts";
 export { baseKey, decodeText } from "./text.ts";
+export { treeTop } from "./tree.ts";

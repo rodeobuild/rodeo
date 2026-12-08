@@ -12,11 +12,8 @@
 // millimetres per unit; VRML and X3D are metres and y up otherwise. X3D binary (.x3db) is refused.
 
 
-import { gunzip } from "./gzip.ts";
-import { deflate } from "../export/flate.ts";
-import { crc32 } from "../core/bytes.ts";
-import { pictureOf, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode } from "./mesh.ts";
-import { child, parseXml, type XmlNode } from "./xml.ts";
+import { child, crc32, deflate, gunzip, parseXml, pictureOf, type XmlNode } from "@rodeo.build/codecs";
+import type { MeshModel, MeshPart, MeshTexture, MeshTree, MeshTreeNode } from "@rodeo.build/format";
 
 /** A 4 × 4 matrix, row-major, applied to a column vector: p' = M · p. */
 type M4 = number[];
@@ -1272,7 +1269,7 @@ class Build {
     }
   }
 
-  finish(): MeshFile {
+  finish(): MeshModel {
     const parts: MeshPart[] = [];
     for (const p of this.parts.values()) {
       const out: MeshPart = { name: p.name, faces: p.faces };
@@ -1284,7 +1281,7 @@ class Build {
       }
       parts.push(out);
     }
-    const file: MeshFile = { parts, skipped: this.skipped, frame: { mm: this.mm, yUp: true } };
+    const file: MeshModel = { parts, skipped: this.skipped, frame: { mm: this.mm, yUp: true } };
     if (this.textures.length) file.textures = this.textures;
     if (this.warnings.length) file.warnings = this.warnings;
     if (this.lines.length || this.loci.length) {
@@ -1917,7 +1914,7 @@ function readScene(bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array> | u
  * the scene's own file name, so that an Inline loop back to it is seen. Throws an Error saying why a file is refused:
  * X3D binary, not VRML or X3D, damaged XML, or no meshes, lines or points in it.
  */
-export function parseVrml(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>, name = ""): MeshFile {
+export function parseVrml(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>, name = ""): MeshModel {
   const sc = readScene(bytes, files, 0);
   const build = new Build(sc.mm, files, name);
   for (const w of sc.early) build.warn(w);

@@ -1,5 +1,5 @@
 // CityGML (.gml, and .xml whose root is CityModel), the OGC 3D city model format, versions 1.0, 2.0 and 3.0,
-// the reading side, no DOM. parseCityGml reads a CityModel into a MeshFile in metres (in feet when the CRS
+// the reading side, no DOM. parseCityGml reads a CityModel into a MeshModel in metres (in feet when the CRS
 // names feet). Each city object's boundary surfaces become one part per surface kind, tagged with the kind
 // (WallSurface, RoofSurface, GroundSurface, ClosureSurface ...); its windows and doors are a part each; any
 // geometry with no surface kind (an LOD1 solid, a footprint) is classed by its normal, up as a roof, down as
@@ -10,12 +10,11 @@
 // CRS (degrees, latitude then longitude) are converted to metres about the file's first position, an
 // equirectangular approximation that the warnings say. ImplicitGeometry is placed by its matrix and reference
 // point, its template's polygons flattened into parts. A polygon with a window or door in it has that opening cut
-// out as a hole, so the window and its wall share no area. CityJSON is a different encoding, read by cityjson.ts.
+// out as a hole, so the window and its wall share no area. CityJSON is a different encoding, read by @rodeo.build/cityjson.
 
 import earcut from "earcut";
-import type { MeshFile, MeshLine, MeshPart } from "./mesh.ts";
-import { treeTop } from "./mesh.ts";
-import { parseXml, type XmlNode } from "./xml.ts";
+import { treeTop, type MeshModel, type MeshLine, type MeshPart } from "@rodeo.build/format";
+import { parseXml, type XmlNode } from "@rodeo.build/codecs";
 
 type Rgb = { r: number; g: number; b: number };
 type Vertex = number[];
@@ -674,11 +673,11 @@ function implicit(ctx: Ctx, el: XmlNode, top: string, own: string, cls: string):
 }
 
 /**
- * Reads a CityGML file (versions 1.0, 2.0 and 3.0) into a MeshFile: parts for the city objects' surfaces, the
+ * Reads a CityGML file (versions 1.0, 2.0 and 3.0) into a MeshModel: parts for the city objects' surfaces, the
  * tree's points and lines, the file's units and CRS in the warnings. Throws an Error for CityJSON, for a file
  * whose root is not CityModel.
  */
-export function parseCityGml(text: string): MeshFile {
+export function parseCityGml(text: string): MeshModel {
   if (/^\s*\{/.test(text)) throw new Error("this is a CityJSON file (JSON), not CityGML: it is read by the CityJSON reader (parseCityJson)");
   const root = parseXml(text);
   if (local(root.name) !== "CityModel") throw new Error("it isn't a CityGML file: its root element is not CityModel");
@@ -814,7 +813,7 @@ export function parseCityGml(text: string): MeshFile {
     }
   }
 
-  const out: MeshFile = { parts: [], skipped: ctx.skipped, frame: { mm, yUp: false }, warnings };
+  const out: MeshModel = { parts: [], skipped: ctx.skipped, frame: { mm, yUp: false }, warnings };
   if (ctx.lines.length || ctx.points.length) {
     const top = treeTop(parts, []);
     out.tree = { symbols: [], top: { ...top, ...(ctx.lines.length ? { lines: ctx.lines } : {}), ...(ctx.points.length ? { points: ctx.points } : {}) } };

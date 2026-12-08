@@ -8,8 +8,8 @@ CityGML is the OGC standard for 3D city models: buildings, terrain, roads, veget
 | Extensions | `.gml` (also `.xml`, `.citygml`). Sniff `.xml` by the root element `CityModel` (possibly with a prefix, as `core:CityModel`): an `.xml` file of another root is another format |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#citygml-gml) has the rows for 1.0, 2.0 and 3.0, and [CityJSON's](../VERSIONS.md#cityjson-json-cityjson-cityjsonl) for 1.0, 1.1 and 2.0 |
 | Byte notes | none: the text is read as XML. The schemas and the OGC standard documents are the byte source |
-| Rodeo code | `web/src/import/citygml.ts` (`parseCityGml`), on the generic XML reader `web/packages/codecs/src/xml.ts`. Triangulation by `earcut`, the planar polygon cutter already in the project. Imported by File › Import › Import CityGML…, a `.gml` and a dropped or opened `.xml` whose root is `CityModel` (`xmlModelFormat` and `nearOrigin` in `web/src/import/mesh.ts`: a model past 10 km is moved to lie about the origin, the toast saying from where), and converted (`web/src/convert/read.ts`). CityJSON, the JSON encoding of the same model, is read by `web/src/import/cityjson.ts` (`readCityJson`, `parseCityJson`, `isCityJson`), which shares the triangulation and colour helpers with `citygml.ts`; not yet wired into the app (see Next) |
-| Checks | `web/src/import/citygml.check.ts`: 61 checks. A building of ground, roof, a wall with a hole, an xlink'd east wall and an unclassed north wall, in CityGML 1.0, 2.0 and 3.0 (3.0 with GML 3.2 rings) with the same areas and an appearance colour; an OrientableSurface flipped; a TIN relief; an implicit geometry at its reference point; a point and a line; a geographic CRS converted; feet; large coordinates; openings cut out of their walls (a 10 by 3 m wall with a 2 by 1 m window: 28 m2 of wall, 2 m2 of window; a window set 0.1 m in is cut, one out of the plane or sticking out is not); attributes in 2.0 and 3.0 (plain values, generic attributes by name attribute, name child and set, an address); CityJSON and a non-CityModel root refused. With `CITYGML_SAMPLES` it walks every file in a folder and prints one row each. `web/src/import/cityjson.check.ts`: 34 checks on CityJSON documents written in code (1.0, 1.1, 2.0): a cube with a transform and semantic surfaces, attributes in Object Info; the highest LoD only; a hole; an extension object; a geometry instance placed by its matrix and reference point; points and lines; a material colour; degenerate rings; a geographic CRS; a CityJSONSeq; refusals. With `CITYJSON_SAMPLES` it walks every file and prints one row each. The public files were compared with cjio by a script kept outside the repo (see the CityJSON lines) |
+| Rodeo code | `web/packages/citygml/src/read.ts` (`parseCityGml`), on the generic XML reader `web/packages/codecs/src/xml.ts`. Triangulation by `earcut`, the planar polygon cutter already in the project. Imported by File › Import › Import CityGML…, a `.gml` and a dropped or opened `.xml` whose root is `CityModel` (`xmlModelFormat` and `nearOrigin` in `web/src/import/mesh.ts`: a model past 10 km is moved to lie about the origin, the toast saying from where), and converted (`web/src/convert/read.ts`). CityJSON, the JSON encoding of the same model, is read by `web/packages/cityjson/src/read.ts` (`readCityJson`, `parseCityJson`, `isCityJson`), which shares the triangulation and colour helpers with `citygml.ts`; not yet wired into the app (see Next); the packages `@rodeo.build/citygml` ([web/packages/citygml](../../web/packages/citygml)) and `@rodeo.build/cityjson` ([web/packages/cityjson](../../web/packages/cityjson)), each with a `src/info.ts` that holds its version rows and how its files are told apart (`detect`); moving a far model near the origin is the editor's (`nearOrigin`, checked in `web/src/import/nearOrigin.check.ts`) |
+| Checks | `web/packages/citygml/src/citygml.check.ts`: 59 checks (the two on moving a far model to the origin are in `web/src/import/nearOrigin.check.ts`). A building of ground, roof, a wall with a hole, an xlink'd east wall and an unclassed north wall, in CityGML 1.0, 2.0 and 3.0 (3.0 with GML 3.2 rings) with the same areas and an appearance colour; an OrientableSurface flipped; a TIN relief; an implicit geometry at its reference point; a point and a line; a geographic CRS converted; feet; large coordinates; openings cut out of their walls (a 10 by 3 m wall with a 2 by 1 m window: 28 m2 of wall, 2 m2 of window; a window set 0.1 m in is cut, one out of the plane or sticking out is not); attributes in 2.0 and 3.0 (plain values, generic attributes by name attribute, name child and set, an address); CityJSON and a non-CityModel root refused. With `CITYGML_SAMPLES` it walks every file in a folder and prints one row each. `web/packages/cityjson/src/cityjson.check.ts`: 34 checks on CityJSON documents written in code (1.0, 1.1, 2.0): a cube with a transform and semantic surfaces, attributes in Object Info; the highest LoD only; a hole; an extension object; a geometry instance placed by its matrix and reference point; points and lines; a material colour; degenerate rings; a geographic CRS; a CityJSONSeq; refusals. With `CITYJSON_SAMPLES` it walks every file and prints one row each. The public files were compared with cjio by a script kept outside the repo (see the CityJSON lines) |
 | References | OGC CityGML 1.0, 2.0 and 3.0 standards (free). Open source from the survey: citygml4j/citygml4j (Apache-2.0, Java; the only open reader found that covers 3.0 in code), 3dcitydb/importer-exporter (Apache-2.0 from 3.3.0, LGPL-3.0 before; Java; 1.0 and 2.0 into a database), OpenAEC-Foundation/open-bim-suite (LGPL-3.0, Rust; a CityGML 2.0 reader) |
 | Test files | Public CityGML samples in the scratch folder `version-samples/citygml` (outside the repo, never committed): 4 of 1.0 (GDAL autotest, the Potsdam LoD1 model), 6 of 2.0 (GDAL, citygml4j LoD2 to LoD4, the OGC urban planning ADE), 5 of 3.0 (citygml4j LoD2 buildings of 100 houses, an invalid building, an ADE set, the OGC urban planning ADE). Public CityJSON files in `version-samples/citygml/cityjson-1.0` (13 files: the specs repo's examples at tag 1.0.3), `cityjson-1.1` (14: cjio's test data), `cityjson-2.0` (4: cjio's test data, the 2.0 simplegeom examples at cityjson.org were unreachable), with one derived CityJSONSeq in `cityjson-2.0/seq` (made by splitting `rotterdam_subset.json`, not a public file). Each row in `SOURCES.tsv` names its URL, licence and note |
 | Last swept | 2026-12-07 against `74ead026` |
@@ -38,7 +38,7 @@ The parts follow the CityGML standard's modules, the GML geometry and the attrib
 
 ### Core and city objects
 
-Code: `web/src/import/citygml.ts` (`parseCityGml`, `processObject`, `nameOf`, the top-level loop over `cityObjectMember`)
+Code: `web/packages/citygml/src/read.ts` (`parseCityGml`, `processObject`, `nameOf`, the top-level loop over `cityObjectMember`)
 
 - [ ] 🟡 **`CityModel` root with `cityObjectMember`** — all — Rodeo: reads — each member of a `cityObjectMember` is an object, whatever its class (an ADE's class is read by its geometry); a `CityObjectGroup` holds no geometry and is not read. The root's version and CRS are read
 - [ ] 🟡 **`CityObject` with `boundedBy` envelope** — all — Rodeo: reads — the object's name (`gml:name`, else its id) groups its parts; the envelope of the object is not read (only the file's envelope, for the CRS)
@@ -50,7 +50,7 @@ Code: `web/src/import/citygml.ts` (`parseCityGml`, `processObject`, `nameOf`, th
 
 ### Building
 
-Code: `web/src/import/citygml.ts` (`processObject`, `polygonsUnder`, `leftoverUnder`, `emitPolygon`, `classByNormal`)
+Code: `web/packages/citygml/src/read.ts` (`processObject`, `polygonsUnder`, `leftoverUnder`, `emitPolygon`, `classByNormal`)
 
 - [ ] 🟡 **`Building` and `BuildingPart`** — all — Rodeo: reads — a building's parts are read as objects in its group (a nested `BuildingPart` is in the building's group, its parts tagged by surface kind); 2.0 and 3.0 samples checked: 100 houses in `c4j-lod2-v3.gml`
 - [ ] 🟡 **Boundary surfaces: `WallSurface`, `RoofSurface`, `GroundSurface`, `ClosureSurface`, `OuterCeilingSurface`, `OuterFloorSurface`, `InteriorWallSurface`, `FloorSurface`, `CeilingSurface`** — all — Rodeo: reads — one part per object per kind, tagged with the kind; the polygons of a surface, whether inline or by xlink:href, resolved by gml:id; the default colours by kind (roof red-brown, wall light grey, ground dark grey). A polygon in a solid with no surface kind is classed by its normal (up a roof, down a ground, else a wall). Checked in code on a 10 by 8 by 6 house: 80 m2 ground and roof, 164 m2 of walls
@@ -61,7 +61,7 @@ Code: `web/src/import/citygml.ts` (`processObject`, `polygonsUnder`, `leftoverUn
 
 ### Terrain and relief
 
-Code: `web/src/import/citygml.ts` (the relief is read as a city object, its polygons tagged `ReliefFeature`)
+Code: `web/packages/citygml/src/read.ts` (the relief is read as a city object, its polygons tagged `ReliefFeature`)
 
 - [ ] 🟡 **`ReliefFeature` with `TINRelief`** — all — Rodeo: reads — the triangles of the `TriangulatedSurface` (`trianglePatches`, `Triangle`) as one part tagged `ReliefFeature`; checked in code on two non-flat triangles (50.25 m2 and 51.23 m2); `breakLines` and `stopLines` are not read
 - [ ] ⬜ **`ReliefFeature` with `MassPointRelief`** — all — Rodeo: — — a terrain from scattered points; not read
@@ -70,7 +70,7 @@ Code: `web/src/import/citygml.ts` (the relief is read as a city object, its poly
 
 ### Transportation, vegetation, water, land use
 
-Code: `web/src/import/citygml.ts` (read by class: each object's polygons tagged with its class)
+Code: `web/packages/citygml/src/read.ts` (read by class: each object's polygons tagged with its class)
 
 - [ ] 🟡 **Transportation: `TransportationComplex`, `Road`, `Railway`, `Track`, `Square`, `TrafficArea`, `AuxiliaryTrafficArea`** — all — Rodeo: reads — each object's polygons tagged with its class (`Road` in `gdal-citygml.gml`, a 1.0 road); the lanes and traffic areas nest as objects of their own
 - [ ] 🟡 **Vegetation: `SolitaryVegetationObject`, `PlantCover`, `VegetationObject`** — all — Rodeo: reads — tagged with the class, coloured green by default; a tree's solid and a plant cover's multi-surface are both read as polygons
@@ -81,14 +81,14 @@ Code: `web/src/import/citygml.ts` (read by class: each object's polygons tagged 
 
 ### Bridges and tunnels
 
-Code: `web/src/import/citygml.ts` (`CITY_CLASSES`)
+Code: `web/packages/citygml/src/read.ts` (`CITY_CLASSES`)
 
 - [ ] 🟡 **`Bridge`, `BridgePart`, `BridgeInstallation`, `BridgeConstructionElement`, `BridgeRoom`** — 1.0 and 2.0 — Rodeo: reads — as city objects, their surfaces tagged by kind; no public bridge file checked yet
 - [ ] 🟡 **`Tunnel`, `TunnelPart`, `TunnelInstallation`, `HollowSpace`** — 1.0 and 2.0 — Rodeo: reads — as city objects, their surfaces tagged by kind; no public tunnel file checked yet
 
 ### Geometry (GML)
 
-Code: `web/src/import/citygml.ts` (`ringOf`, `positionsOf`, `polygonsUnder`, `triangulate`)
+Code: `web/packages/citygml/src/read.ts` (`ringOf`, `positionsOf`, `polygonsUnder`, `triangulate`)
 
 - [x] ✅ **`gml:Polygon` with `exterior` and `interior` rings** — all — Rodeo: reads — a planar face: its exterior ring, every interior ring as a hole, cut by earcut in the polygon's own plane and wound as its normal says; both `gml:LinearRing` (GML 3.1) and the 3.2 `gml:Ring` with `curveMember`, `segments` and `LineStringSegment` (the 3.0 files). Positions as `posList` or `pos`, with `srsDimension` 2 or 3. The repeated closing point is dropped; a polygon with fewer than three points is counted (`degenerate polygon`)
 - [ ] 🟡 **`gml:Solid` with `exterior` `Shell`** — all — Rodeo: reads — every polygon under the solid's exterior and interior (a cavity's shell too) is read as a surface; the shell is not named, and a solid's interior shell is drawn as surfaces
@@ -99,7 +99,7 @@ Code: `web/src/import/citygml.ts` (`ringOf`, `positionsOf`, `polygonsUnder`, `tr
 
 ### Related: CityJSON
 
-Code: `web/src/import/cityjson.ts` (`readCityJson`, which returns the `MeshFile` and the counts a check proves; `parseCityJson`; `isCityJson`). The triangulation, colours and building-class helpers are the ones `citygml.ts` exports. Counts were proved against cjio 2.x (its loader and its bounding box) on all 31 public files, by a comparison script kept outside the repo: object types, vertices, bounding box, semantic kinds and polygon counts agree on every file. Where a file has a ring that is degenerate (two distinct corners, or zero area), both sides leave it out.
+Code: `web/packages/cityjson/src/read.ts` (`readCityJson`, which returns the `MeshFile` and the counts a check proves; `parseCityJson`; `isCityJson`). The triangulation, colours and building-class helpers are the ones `citygml.ts` exports. Counts were proved against cjio 2.x (its loader and its bounding box) on all 31 public files, by a comparison script kept outside the repo: object types, vertices, bounding box, semantic kinds and polygon counts agree on every file. Where a file has a ring that is degenerate (two distinct corners, or zero area), both sides leave it out.
 
 In the app: File › Import › Import CityJSON…, File › Open and a drop take a `.city.json`, `.cityjson` or `.city.jsonl` by name, and a plain `.json` or `.jsonl` by its head (`jsonModelFormat` in `mesh.ts`: `"type": "CityJSON"` in the first 4 KB, or an opening `"CityObjects"` key, as a file written with sorted keys has: cjio's `delft.json` has its `"type"` 1.1 MB in); the converter's `sniff` takes the same test. Opened in the app (2026-12-07): `torus.json` and `montreal_noise.json` (1.0), `delft_1b.json` and `DH_01_subs.city.json` (1.1), `delft.json` (733 meshes, 36,267 faces), `rotterdam_subset.json` and its CityJSONSeq (2.0), each moved to the origin from its map position; one of Rotterdam's 16 buildings stands 650 m from the rest, as it does in the file.
 
@@ -122,7 +122,7 @@ In the app: File › Import › Import CityJSON…, File › Open and a drop tak
 
 ### Appearance
 
-Code: `web/src/import/citygml.ts` (`colourOf`, the `surfaceDataMember` loop)
+Code: `web/packages/citygml/src/read.ts` (`colourOf`, the `surfaceDataMember` loop)
 
 - [ ] 🟡 **`Appearance` with `theme` and `surfaceDataMember`** — 2.0 on — Rodeo: reads — every surface data member's X3DMaterial colours its targets (a polygon's or a surface's id), the first colour found for a target wins; the appearance themes are not chosen between (a file with two themes gets the first)
 - [ ] 🟡 **`X3DMaterial` (diffuse, emissive, specular, transparency)** — all — Rodeo: reads — `diffuseColor` only (as the part's colour); the other fields and the transparency are not read

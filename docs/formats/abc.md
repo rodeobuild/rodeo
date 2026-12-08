@@ -8,8 +8,8 @@ Alembic is the interchange format for animated scenes, written by Maya, Houdini,
 | Extensions | `.abc` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#alembic): HDF5 (refused) and Ogawa (read in part) |
 | Byte notes | this page: the container and schema layouts in the ledger, checked against the bytes of the public samples below |
-| Rodeo code | read: `web/src/import/abc.ts` (`readAbc`, and `readAbcInfo` for the archive's versions and schemas), as **File › Import › Import Alembic…**, File › Open, a drop and the converter; write: none |
-| Checks | `web/src/import/abc.check.ts`: a synthetic Ogawa writer builds a cube under rotate-then-translate, a nested scale, inherits off, a matrix op and a mirror; hidden and visible meshes; Points, FaceSet and material counts; an animated mesh; a SubD cage; a 500,000-triangle grid timed; HDF5, unfinished and non-Alembic refusals; then every public sample |
+| Rodeo code | read: `web/packages/alembic/src/read.ts` (`readAbc`, and `readAbcInfo` for the archive's versions and schemas), as **File › Import › Import Alembic…**, File › Open, a drop and the converter; write: none; the package `@rodeo.build/alembic` ([web/packages/alembic](../../web/packages/alembic)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
+| Checks | `web/packages/alembic/src/alembic.check.ts`: a synthetic Ogawa writer builds a cube under rotate-then-translate, a nested scale, inherits off, a matrix op and a mirror; hidden and visible meshes; Points, FaceSet and material counts; an animated mesh; a SubD cage; a 500,000-triangle grid timed; HDF5, unfinished and non-Alembic refusals; then every public sample |
 | References | Alembic, BSD-3-Clause (Lucasfilm Ltd. and Sony Pictures Imageworks Inc.; licence text in `web/public/licences/alembic.txt`): `lib/Alembic/Ogawa/IStreams.cpp`, `IGroup.cpp`, `IData.cpp`; `lib/Alembic/AbcCoreOgawa/ArImpl.cpp`, `OrData.cpp`, `CprData.cpp`, `ReadUtil.cpp`, `Foundation.h`, `AprImpl.cpp`, `SprImpl.cpp`; `lib/Alembic/AbcGeom/XformOp.cpp`, `XformSample.cpp`, `IXform.cpp`, `IPolyMesh.cpp`, `ISubD.cpp`. Followed for the byte layout and the op and matrix rules; the code is written again in TypeScript, with the sources named in the header of `abc.ts` |
 | Test files | public samples only, listed with their source and licence in `SOURCES.tsv` in the samples folder (not in the repo): Alembic's own test files (`lib/Alembic/AbcCoreOgawa/Tests/`, BSD-3-Clause), Unity's Alembic package test data (Unity Companion License, used locally only, not committed), and ofxAlembic's example files (MIT) |
 | Last swept | 2026-12-07 against `68fd3215` |
@@ -33,7 +33,7 @@ Every part of the file, from the outside in. Frame 0 is the only frame read: Ale
 
 ### Container
 
-Code: `web/src/import/abc.ts` (`Ogawa`, `readArchive`)
+Code: `web/packages/alembic/src/read.ts` (`Ogawa`, `readArchive`)
 
 - [x] ✅ **Magic "Ogawa"** — Ogawa 1.5 on — Rodeo: reads — bytes 0 to 4; anything else is "neither the Ogawa header nor the HDF5 one"
 - [x] ✅ **Frozen byte** — Ogawa 1.5 on — Rodeo: reads — byte 5, `0xFF` when the file was closed; any other value is refused as not closed cleanly
@@ -45,7 +45,7 @@ Code: `web/src/import/abc.ts` (`Ogawa`, `readArchive`)
 
 ### Archive entries
 
-Code: `web/src/import/abc.ts` (`readArchive`), following ArImpl.cpp
+Code: `web/packages/alembic/src/read.ts` (`readArchive`), following ArImpl.cpp
 
 - [x] ✅ **Root child 0: archive file version** — Ogawa 1.5 on — Rodeo: reads — int32, must be 0
 - [x] ✅ **Root child 1: library version** — Ogawa 1.5 on — Rodeo: reads, into `info.libraryVersion` — int32 at least 9999; the seen values are listed under Versions (1.8.11 is 10811)
@@ -56,7 +56,7 @@ Code: `web/src/import/abc.ts` (`readArchive`), following ArImpl.cpp
 
 ### Objects
 
-Code: `web/src/import/abc.ts` (`objectHeaders`, `visit`), following OrData.cpp and ReadUtil.cpp
+Code: `web/packages/alembic/src/read.ts` (`objectHeaders`, `visit`), following OrData.cpp and ReadUtil.cpp
 
 - [x] ✅ **Object group layout** — Ogawa 1.5 on — Rodeo: reads — child 0 is the object's properties (a compound), children 1 to n are its child objects, the last child is the headers
 - [x] ✅ **Object header** — Ogawa 1.5 on — Rodeo: reads — u32 name length, the name, a u8 metadata index (`0xFF` then a u32 length and an inline string); the metadata's `schema=` gives the object's schema
@@ -65,7 +65,7 @@ Code: `web/src/import/abc.ts` (`objectHeaders`, `visit`), following OrData.cpp a
 
 ### Property headers
 
-Code: `web/src/import/abc.ts` (`propHeaders`), following ReadUtil.cpp `ReadPropertyHeaders`. The header of each property is one u32 bit field, then its fields in order.
+Code: `web/packages/alembic/src/read.ts` (`propHeaders`), following ReadUtil.cpp `ReadPropertyHeaders`. The header of each property is one u32 bit field, then its fields in order.
 
 - [x] ✅ **Property type, bits 0–1** — Ogawa 1.5 on — Rodeo: reads — 0 compound, 1 scalar, 2 array (3 is read as an array, as Alembic does)
 - [x] ✅ **Size hint, bits 2–3** — Ogawa 1.5 on — Rodeo: reads — how many bytes the counts and name lengths take: 0 is one byte, 1 two, 2 four; 3 is refused
@@ -80,7 +80,7 @@ Code: `web/src/import/abc.ts` (`propHeaders`), following ReadUtil.cpp `ReadPrope
 
 ### Samples
 
-Code: `web/src/import/abc.ts` (`scalarBytes`, `arrayValues`), following SprImpl.cpp, AprImpl.cpp and ReadUtil.cpp `ReadDimensions`
+Code: `web/packages/alembic/src/read.ts` (`scalarBytes`, `arrayValues`), following SprImpl.cpp, AprImpl.cpp and ReadUtil.cpp `ReadDimensions`
 
 - [x] ✅ **Scalar sample** — Ogawa 1.5 on — Rodeo: reads — a 16-byte key, then the bytes (extent × POD size); the key is skipped
 - [x] ✅ **Array sample** — Ogawa 1.5 on — Rodeo: reads — a 16-byte key, then the data; the dims (u64 per rank) give the point count, or the data's size does when there are no dims (`ReadDimensions`)
@@ -89,7 +89,7 @@ Code: `web/src/import/abc.ts` (`scalarBytes`, `arrayValues`), following SprImpl.
 
 ### AbcGeom_Xform_v3
 
-Code: `web/src/import/abc.ts` (`xformOf`, `localMatrix`, `opMatrix`), following XformOp.cpp, XformSample.cpp and IXform.cpp
+Code: `web/packages/alembic/src/read.ts` (`xformOf`, `localMatrix`, `opMatrix`), following XformOp.cpp, XformSample.cpp and IXform.cpp
 
 - [x] ✅ **`.xform` compound** — v3 — Rodeo: reads — holds `.ops`, `.vals` and `.inherits`; an Xform without it is the identity
 - [x] ✅ **`.ops` (uint8 codes)** — v3 — Rodeo: reads — each code is `type << 4 | hint`: 0 scale, 1 translate, 2 rotate (an axis and an angle in degrees), 3 matrix (16 values, row-major, translation in the last row), 4, 5 and 6 rotate about X, Y and Z (one angle). Codes seen: 0, 16, 48, 64, 80, 96. A type above 6 is warned and the rest of the transform is left out
@@ -102,7 +102,7 @@ Code: `web/src/import/abc.ts` (`xformOf`, `localMatrix`, `opMatrix`), following 
 
 ### AbcGeom_PolyMesh_v1
 
-Code: `web/src/import/abc.ts` (`meshOf`), following IPolyMesh.cpp
+Code: `web/packages/alembic/src/read.ts` (`meshOf`), following IPolyMesh.cpp
 
 - [x] ✅ **`.geom` compound** — v1 — Rodeo: reads — holds the points and faces; a mesh without it is warned
 - [x] ✅ **`P` (points)** — v1 — Rodeo: reads — an array of extent 3 (float32 in every sample; other PODs converted)
@@ -117,14 +117,14 @@ Code: `web/src/import/abc.ts` (`meshOf`), following IPolyMesh.cpp
 
 ### AbcGeom_SubD_v1
 
-Code: `web/src/import/abc.ts` (`meshOf`)
+Code: `web/packages/alembic/src/read.ts` (`meshOf`)
 
 - [x] ✅ **Cage points and faces** — v1 — Rodeo: reads the same as PolyMesh (`P`, `.faceIndices`, `.faceCounts`); a warning says the object is read as its cage, not subdivided
 - [ ] ⬜ **Subdivision itself, crease, corner and hole data** — v1 — Rodeo: — not read; the cage is drawn as it is
 
 ### Other schemas (counted in `skipped`)
 
-Code: `web/src/import/abc.ts` (`kindOf`, `skipLabel`)
+Code: `web/packages/alembic/src/read.ts` (`kindOf`, `skipLabel`)
 
 - [ ] 🟠 **AbcGeom_Points_v1** — v1 — Rodeo: counts as `point` — the points' positions and widths are not read (`ofx/example-write-sample.abc`)
 - [ ] 🟠 **AbcGeom_Curve_v2** (curves; the schema name says Curve, not Curves) — v2 — Rodeo: counts as `curve` — not read (`unity/singleCurve.abc`, `ofx/example-read-sample_ogawa.abc`)
@@ -136,7 +136,7 @@ Code: `web/src/import/abc.ts` (`kindOf`, `skipLabel`)
 
 ### Refusals
 
-Code: `web/src/import/abc.ts` (`readArchive`)
+Code: `web/packages/alembic/src/read.ts` (`readArchive`)
 
 - [ ] ⬜ **HDF5 layout (Alembic 1.0 to 1.1)** — HDF5 — Rodeo: refuses — detected by the `\x89HDF` magic; the message names the HDF5 layout and says to re-export as Ogawa. Not decoded: its groups, datasets and attributes are not known
 - [x] ✅ **Refusals with messages** — all — Rodeo: — a file that is not Alembic, an unfinished or a non-Ogawa header, a bad archive root, and a data block or header that runs past the file end are each refused with a message naming the fault

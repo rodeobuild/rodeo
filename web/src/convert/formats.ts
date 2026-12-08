@@ -5,6 +5,12 @@
 import { RODEO_EXT, RODEO_MIME } from "../core/rodeoFile.ts";
 import type { FormatInfo } from "./types.ts";
 import type { FormatSpec } from "@rodeo.build/format";
+import { threemfSpec } from "@rodeo.build/3mf/info";
+import { alembicSpec } from "@rodeo.build/alembic/info";
+import { citygmlSpec } from "@rodeo.build/citygml/info";
+import { cityjsonSpec } from "@rodeo.build/cityjson/info";
+import { houdiniSpec } from "@rodeo.build/houdini/info";
+import { vrmlSpec } from "@rodeo.build/vrml/info";
 import { ac3dSpec } from "@rodeo.build/ac3d/info";
 import { amfSpec } from "@rodeo.build/amf/info";
 import { directxSpec } from "@rodeo.build/directx/info";
@@ -49,7 +55,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "sh3d", name: "Sweet Home 3D", long: "Sweet Home 3D home", readExtensions: ["sh3d"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "3dtiles", name: "3D Tiles", long: "3D Tiles tile", readExtensions: ["b3dm", "i3dm", "pnts", "cmpt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "i3s", name: "I3S", long: "Esri I3S scene layer package", readExtensions: ["slpk"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "abc", name: "Alembic", long: "Alembic archive", readExtensions: ["abc"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  fromSpec(alembicSpec, "3d"),
   { id: "c4d", name: "Cinema 4D", long: "Cinema 4D scene", readExtensions: ["c4d"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   fromSpec(offSpec, "3d"),
   fromSpec(ac3dSpec, "3d"),
@@ -57,11 +63,11 @@ export const FORMATS: readonly FormatInfo[] = [
   fromSpec(ms3dSpec, "3d"),
   fromSpec(voxSpec, "3d"),
   fromSpec(lwoSpec, "3d"),
-  { id: "houdini", name: "Houdini", long: "Houdini geometry", readExtensions: ["geo", "bgeo"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  fromSpec(houdiniSpec, "3d"),
   { id: "rvm", name: "AVEVA RVM", long: "AVEVA plant model (PDMS, E3D, Review)", readExtensions: ["rvm"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "u3d", name: "U3D", long: "Universal 3D (U3D) model", readExtensions: ["u3d"], writeExtensions: [], kind: "3d", mime: "model/u3d" },
   { id: "max", name: "3ds Max", long: "Autodesk 3ds Max scene", readExtensions: ["max"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "3mf", name: "3MF", long: "3D Manufacturing Format", readExtensions: ["3mf"], writeExtensions: ["3mf"], kind: "3d", mime: "model/3mf" },
+  fromSpec(threemfSpec, "3d"),
   { id: "gdtf", name: "GDTF", long: "General Device Type Format (lighting fixtures)", readExtensions: ["gdtf"], writeExtensions: [], kind: "3d", mime: "application/zip" },
   { id: "3ds", name: "3DS", long: "3D Studio", readExtensions: ["3ds"], writeExtensions: ["3ds"], kind: "3d", mime: "application/x-3ds" },
   { id: "usdz", name: "USD", long: "Universal Scene Description", readExtensions: ["usdz", "usd", "usda", "usdc"], writeExtensions: ["usdz"], kind: "3d", mime: "model/vnd.usdz+zip" },
@@ -70,13 +76,13 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "brep", name: "BREP", long: "OpenCascade BREP", readExtensions: ["brep", "brp"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "iges", name: "IGES", long: "IGES", readExtensions: ["igs", "iges"], writeExtensions: ["igs", "iges"], kind: "3d", mime: "model/iges" },
   { id: "sat", name: "ACIS", long: "ACIS solid (SAT and SAB)", readExtensions: ["sat", "sab"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "wrl", name: "VRML", long: "VRML and X3D", readExtensions: ["wrl", "wrz", "x3d", "x3dv", "x3dz"], writeExtensions: [], kind: "3d", mime: "model/vrml" },
+  fromSpec(vrmlSpec, "3d"),
   fromSpec(amfSpec, "3d"),
   // LandXML, CityGML and gbXML files named .xml are known by their root element (read.ts sniff)
   { id: "landxml", name: "LandXML", long: "LandXML (surfaces, alignments, parcels)", readExtensions: ["landxml"], writeExtensions: [], kind: "3d", mime: "application/xml" },
-  { id: "citygml", name: "CityGML", long: "CityGML city model", readExtensions: ["gml", "citygml"], writeExtensions: [], kind: "3d", mime: "application/gml+xml" },
+  fromSpec(citygmlSpec, "3d"),
   // a .city.json or .json CityJSON file is known by its "type" (read.ts sniff)
-  { id: "cityjson", name: "CityJSON", long: "CityJSON city model (and CityJSONSeq)", readExtensions: ["cityjson"], writeExtensions: [], kind: "3d", mime: "application/city+json" },
+  fromSpec(cityjsonSpec, "3d"),
   { id: "las", name: "LAS", long: "LAS point cloud", readExtensions: ["las", "laz"], writeExtensions: [], kind: "3d", mime: "application/vnd.las" },
   { id: "e57", name: "E57", long: "E57 point cloud", readExtensions: ["e57"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "gbxml", name: "gbXML", long: "gbXML energy model", readExtensions: ["gbxml"], writeExtensions: [], kind: "3d", mime: "application/xml" },

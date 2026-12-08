@@ -515,7 +515,7 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" }) };
     }
     case "3mf": {
-      const [{ export3mf }, { modelOf }] = await Promise.all([import("../../export/threemf.ts"), import("../../export/scene3d.ts")]);
+      const [{ export3mf }, { modelOf }] = await Promise.all([import("@rodeo.build/3mf"), import("../../export/scene3d.ts")]);
       const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
       const bytes = export3mf(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true), (i) => textures.get(i));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "model/3mf" }) };

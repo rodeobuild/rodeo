@@ -527,7 +527,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       // the Inlines, EXTERNPROTOs and pictures a VRML or X3D file names, picked or dropped beside it, by lower-case base name
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(wrl|wrz|x3d|x3dv|x3dz|png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
-      return (await import("../import/vrml.ts")).parseVrml(bytes, files, name);
+      return (await import("@rodeo.build/vrml")).parseVrml(bytes, files, name);
     }
     case "amf":
       return (await import("@rodeo.build/amf")).parseAmf(bytes);
@@ -535,9 +535,9 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "landxml":
       return nearOrigin((await import("../import/landxml.ts")).parseLandXml(new TextDecoder().decode(bytes)));
     case "citygml":
-      return nearOrigin((await import("../import/citygml.ts")).parseCityGml(new TextDecoder().decode(bytes)));
+      return nearOrigin((await import("@rodeo.build/citygml")).parseCityGml(new TextDecoder().decode(bytes)));
     case "cityjson":
-      return nearOrigin((await import("../import/cityjson.ts")).parseCityJson(new TextDecoder().decode(bytes)));
+      return nearOrigin((await import("@rodeo.build/cityjson")).parseCityJson(new TextDecoder().decode(bytes)));
     // an energy model's surfaces and openings; Revit writes it in UTF-16
     case "gbxml": {
       const { decodeGbXml, parseGbXml } = await import("../import/gbxml.ts");
@@ -623,7 +623,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await import("@rodeo.build/ply")).parsePly(bytes, base, files);
     }
     case "3mf":
-      return (await import("../import/threemf.ts")).parse3mf(bytes);
+      return (await import("@rodeo.build/3mf")).parse3mf(bytes);
     case "nwd":
       return (await import("../import/navisworks.ts")).navisworksModel(bytes, name);
     case "maya":
@@ -639,7 +639,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "c4d":
       return (await import("../import/c4d.ts")).readC4d(bytes, name);
     case "abc":
-      return (await import("../import/abc.ts")).readAbc(bytes, name);
+      return (await import("@rodeo.build/alembic")).readAbc(bytes, name);
     case "off":
       return (await import("@rodeo.build/off")).readOff(bytes, name);
     case "vox":
@@ -672,7 +672,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await import("@rodeo.build/lwo")).readLwo(bytes, name, files);
     }
     case "houdini":
-      return (await import("../import/houdini.ts")).readHoudiniGeo(bytes, name);
+      return (await import("@rodeo.build/houdini")).readHoudiniGeo(bytes, name);
     case "rvm": {
       // the attribute file (.att) beside it, picked or dropped with it, found by its base name in any case
       const att = siblings.find((f) => /\.att$/i.test(f.name) && f.name.replace(/\.att$/i, "").toLowerCase() === base.toLowerCase());

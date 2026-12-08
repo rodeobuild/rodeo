@@ -223,7 +223,7 @@ async function model3dBytes(
       return exportPly(scene3d.modelOf(doc, set), version as import("@rodeo.build/ply").PlyVersion | undefined);
     }
     case "3mf": {
-      const { export3mf } = await import("../export/threemf.ts");
+      const { export3mf } = await import("@rodeo.build/3mf");
       const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
       return export3mf(scene3d.modelOf(doc, set, true), (i) => textures.get(i));
     }

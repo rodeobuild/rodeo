@@ -10,8 +10,8 @@
 // squashed to a line or a point are left out, as in PLY. Layers, names and opacity survive; the 3MF core has
 // no layers of its own, so the layer's name stands in for them.
 
-import type { Model3D, ModelObject, ModelPiece, ModelSymbol } from "./scene3d.ts";
-import { zipFiles } from "./zip.ts";
+import type { Model3D, ModelObject, ModelPiece, ModelSymbol } from "@rodeo.build/format";
+import { zipFiles } from "@rodeo.build/codecs";
 
 const NS_CORE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const NS_MATERIAL = "http://schemas.microsoft.com/3dmanufacturing/material/2015/02";

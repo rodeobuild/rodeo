@@ -12,3 +12,7 @@ declare class TextEncoder {
   readonly encoding: string;
   encode(input?: string): Uint8Array;
 }
+
+/** Base64 to a binary string (one character a byte), and back. */
+declare function atob(data: string): string;
+declare function btoa(data: string): string;

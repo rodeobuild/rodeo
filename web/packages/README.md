@@ -4,7 +4,7 @@ Rodeo's file formats, one package each, so any program can read and write them, 
 
 | Package | What it does |
 |---|---|
-| [@rodeo.build/format](format) | The contract every package keeps (`FormatSpec`, `FormatLib`), the 3D model readers give (`MeshModel`) and writers take (`Model3D`), and small helpers |
+| [@rodeo.build/format](format) | The contract every package keeps (`FormatSpec`, `FormatLib`), the 3D model readers give (`MeshModel`) and writers take (`Model3D`), and small helpers (`triangulate`, `treeTop`, `baseKey`, `decodeText`) |
 | [@rodeo.build/codecs](codecs) | The byte formats files are built from: numbers, CRC-32, zlib, gzip, zip, XML, TGA |
 | [@rodeo.build/ply](ply) | PLY, read and write |
 | [@rodeo.build/off](off) | OFF, read |
@@ -14,6 +14,12 @@ Rodeo's file formats, one package each, so any program can read and write them, 
 | [@rodeo.build/lwo](lwo) | LightWave 3D, read |
 | [@rodeo.build/amf](amf) | AMF, read |
 | [@rodeo.build/directx](directx) | DirectX .x, read |
+| [@rodeo.build/3mf](3mf) | 3MF, read and write |
+| [@rodeo.build/vrml](vrml) | VRML and X3D, read |
+| [@rodeo.build/alembic](alembic) | Alembic (Ogawa), read |
+| [@rodeo.build/houdini](houdini) | Houdini .geo and .bgeo, read |
+| [@rodeo.build/citygml](citygml) | CityGML, read |
+| [@rodeo.build/cityjson](cityjson) | CityJSON and CityJSONSeq, read |
 
 The rest of Rodeo's formats are still in `web/src/import` and `web/src/export`, and move here one by one.
 
@@ -44,15 +50,15 @@ Some files moved here are still reached by their old paths (`web/src/core/bytes.
 `npx tsx scripts/packages.ts check` (from `web/`) keeps them:
 
 - A package is a folder with `package.json`, `README.md` and `src/index.ts`, named `@rodeo.build/<folder>`.
-- Its code imports only its own files, the packages and npm modules its `package.json` depends on, and nothing from the editor, Node or the DOM. `packages/tsconfig.json` typechecks every package with ECMAScript and `TextDecoder`/`TextEncoder` only (`env.d.ts`).
+- Its code imports only its own files, the packages and npm modules its `package.json` depends on, and nothing from the editor, Node or the DOM. `packages/tsconfig.json` typechecks every package with ECMAScript, `TextDecoder`, `TextEncoder`, `atob` and `btoa` only (`env.d.ts`).
 - Packages depend on each other one way (no cycles).
 - A format package exports its spec from `src/info.ts` and its `FormatLib` from `src/index.ts`, is listed in `web/src/convert/packages.ts`, has `write` exactly when its spec names a version it writes, and its README's versions table is the one `npx tsx scripts/packages.ts write` makes from the spec.
 - Its checks (`src/*.check.ts`, run with `npx tsx packages/<name>/src/<name>.check.ts`) import only its own files, its dependencies and `node:`.
 
 ## Moving a format here
 
-1. `git mv` its reader to `packages/<name>/src/read.ts` (and writer to `write.ts`, checks beside them) so history follows.
-2. Point its imports at `@rodeo.build/format` (the model types, `triangulate`, `baseKey`, `decodeText`) and `@rodeo.build/codecs`. Something it needs from the editor means the shared part belongs in one of those two packages first.
+1. `git mv` its reader to `packages/<name>/src/read.ts` (and writer to `write.ts`, checks beside them) so history follows. A check of the editor's own code (as `nearOrigin`, which the importer runs after the CityGML reader) stays in `web/src` as its own check.
+2. Point its imports at `@rodeo.build/format` (the model types, `triangulate`, `treeTop`, `baseKey`, `decodeText`) and `@rodeo.build/codecs`. Something it needs from the editor means the shared part belongs in one of those two packages first.
 3. Write `src/info.ts` (its spec, with the version rows moved out of `web/src/convert/versions.ts`), `src/index.ts` (its `FormatLib`), `package.json` and `README.md` (copy a neighbour's).
 4. Point the editor at it: the `import()` in `web/src/app/meshImport.ts` and `web/src/convert/read.ts`, its row in `formats.ts` (`fromSpec`), its versions in `versions.ts`, and its spec in `web/src/convert/packages.ts`.
 5. Run `npx tsx scripts/packages.ts write`, `npx tsc --noEmit`, the package's checks, `npx tsx scripts/versions.ts check` and `npx tsx scripts/packages.ts try`. Update the format's ledger page (docs/formats/) with its new paths.

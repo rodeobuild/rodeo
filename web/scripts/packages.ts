@@ -11,7 +11,7 @@
 // - a package is a folder with package.json, README.md and src/index.ts; its name is @rodeo.build/<folder>
 // - its code (src/, not its *.check.ts) imports only its own files, the packages and npm modules its package.json
 //   depends on, and nothing from the editor (web/src), Node (node:) or the DOM: packages/tsconfig.json typechecks it
-//   with nothing but ECMAScript and TextDecoder/TextEncoder (env.d.ts)
+//   with nothing but ECMAScript, TextDecoder/TextEncoder and atob/btoa (env.d.ts)
 // - packages depend on each other in one direction only (no cycles)
 // - a format package (one with src/info.ts) exports its spec from there and its FormatLib from src/index.ts, says
 //   so in package.json ("./info"), is listed in web/src/convert/packages.ts, writes exactly when its spec names a
@@ -78,8 +78,9 @@ function tsFiles(dir: string): string[] {
 function specifiers(text: string): string[] {
   const out = new Set<string>();
   const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
-  for (const m of code.matchAll(/(?:^|[\s;])(?:import|export)\s[^"'`;]*?from\s*["']([^"']+)["']/gm)) out.add(m[1]!);
-  for (const m of code.matchAll(/(?:^|[\s;])import\s*["']([^"']+)["']/gm)) out.add(m[1]!);
+  // statements start a line (an "import" in a sentence inside a string is not one)
+  for (const m of code.matchAll(/^[ \t]*(?:import|export)[\s{*][^"'`;]*?\bfrom\s*["']([^"']+)["']/gm)) out.add(m[1]!);
+  for (const m of code.matchAll(/^[ \t]*import\s*["']([^"']+)["']/gm)) out.add(m[1]!);
   for (const m of code.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)) out.add(m[1]!);
   return [...out];
 }
@@ -370,6 +371,12 @@ import { ac3d } from "@rodeo.build/ac3d";
 import { lwo } from "@rodeo.build/lwo";
 import { amf } from "@rodeo.build/amf";
 import { directx } from "@rodeo.build/directx";
+import { threemf } from "@rodeo.build/3mf";
+import { vrml } from "@rodeo.build/vrml";
+import { alembic } from "@rodeo.build/alembic";
+import { houdini } from "@rodeo.build/houdini";
+import { citygml } from "@rodeo.build/citygml";
+import { cityjson } from "@rodeo.build/cityjson";
 import { unzip, zipFiles, crc32 } from "@rodeo.build/codecs";
 const ok = (good, what) => { console.log((good ? "ok   " : "FAIL ") + what); if (!good) process.exitCode = 1; };
 const text = (s) => new TextEncoder().encode(s);
@@ -389,7 +396,17 @@ ok(amf.detect(text(amfText)) && amf.read(text(amfText)).parts.length === 1, "AMF
 const zipped = zipFiles([["part.amf", text(amfText)]]);
 ok(amf.detect(zipped) && amf.read(zipped).parts.length === 1 && unzip(zipped).size === 1, "AMF read, zipped (codecs' zip both ways)");
 ok(crc32(text("123456789")) === 0xcbf43926, "codecs' CRC-32 of the check string");
-for (const [lib, head] of [[vox, "VOX "], [ms3d, "MS3D000000"], [ac3d, "AC3Db\\n"], [lwo, "FORM\\0\\0\\0\\0LWO2"], [directx, "xof 0303txt 0032"]]) {
+const mf = threemf.write(model);
+ok(threemf.detect(mf) && threemf.read(mf).parts.reduce((n, p) => n + p.faces.length, 0) === 1, "3MF written, told apart and read back: 1 triangle");
+const wrl = "#VRML V2.0 utf8\\nShape { geometry IndexedFaceSet { coord Coordinate { point [0 0 0, 1 0 0, 0 1 0] } coordIndex [0 1 2 -1] } }\\n";
+ok(vrml.detect(text(wrl)) && vrml.read(text(wrl), { name: "t.wrl" }).parts.reduce((n, p) => n + p.faces.length, 0) === 1, "VRML97 read: 1 triangle");
+const geo = '["fileversion","18.0.348","pointcount",3,"vertexcount",3,"primitivecount",1,"topology",["pointref",["indices",[0,1,2]]],"attributes",["pointattributes",[[["scope","public","type","numeric","name","P","options",{}],["size",3,"storage","fpreal32","defaults",["size",1,"storage","fpreal64","values",[0]],"values",["size",3,"storage","fpreal32","tuples",[[0,0,0],[1,0,0],[0,1,0]]]]]]],"primitives",[[["type","Poly"],["vertex",[[0,1,2]],"closed",true]]]]';
+ok(houdini.detect(text(geo)) && houdini.read(text(geo), { name: "t.geo" }).parts.reduce((n, p) => n + p.faces.length, 0) === 1, "Houdini .geo read: 1 triangle");
+const cj = '{"type":"CityJSON","version":"2.0","transform":{"scale":[1,1,1],"translate":[0,0,0]},"CityObjects":{"b":{"type":"Building","geometry":[{"type":"MultiSurface","lod":"1","boundaries":[[[0,1,2]]]}]}},"vertices":[[0,0,0],[1,0,0],[0,1,0]]}';
+ok(cityjson.detect(text(cj)) && cityjson.read(text(cj)).parts.reduce((n, p) => n + p.faces.length, 0) === 1, "CityJSON read: 1 triangle");
+const gml = '<?xml version="1.0"?><core:CityModel xmlns:core="http://www.opengis.net/citygml/2.0" xmlns:bldg="http://www.opengis.net/citygml/building/2.0" xmlns:gml="http://www.opengis.net/gml"><core:cityObjectMember><bldg:Building><bldg:lod1MultiSurface><gml:MultiSurface><gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing><gml:posList srsDimension="3">0 0 0 1 0 0 0 1 0 0 0 0</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember></gml:MultiSurface></bldg:lod1MultiSurface></bldg:Building></core:cityObjectMember></core:CityModel>';
+ok(citygml.detect(text(gml)) && citygml.read(text(gml)).parts.reduce((n, p) => n + p.faces.length, 0) === 1, "CityGML read: 1 triangle");
+for (const [lib, head] of [[vox, "VOX "], [ms3d, "MS3D000000"], [ac3d, "AC3Db\\n"], [lwo, "FORM\\0\\0\\0\\0LWO2"], [directx, "xof 0303txt 0032"], [alembic, "Ogawa\\xff\\0\\x01"], [houdini, "\\x7fNSJb"]]) {
   ok(lib.detect(text(head)) && !lib.detect(text("not one")) && typeof lib.read === "function", lib.name + " told apart by its first bytes");
 }
 `;

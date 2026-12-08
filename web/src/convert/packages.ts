@@ -4,6 +4,12 @@
 // The format table (formats.ts) and the version ledger (versions.ts) take each spec in their own order.
 
 import type { FormatSpec } from "@rodeo.build/format";
+import { threemfSpec } from "@rodeo.build/3mf/info";
+import { alembicSpec } from "@rodeo.build/alembic/info";
+import { citygmlSpec } from "@rodeo.build/citygml/info";
+import { cityjsonSpec } from "@rodeo.build/cityjson/info";
+import { houdiniSpec } from "@rodeo.build/houdini/info";
+import { vrmlSpec } from "@rodeo.build/vrml/info";
 import { ac3dSpec } from "@rodeo.build/ac3d/info";
 import { amfSpec } from "@rodeo.build/amf/info";
 import { directxSpec } from "@rodeo.build/directx/info";
@@ -15,14 +21,20 @@ import { voxSpec } from "@rodeo.build/vox/info";
 
 /** Every format package's spec, by the package's name. */
 export const PACKAGE_SPECS: Readonly<Record<string, FormatSpec>> = {
+  "3mf": threemfSpec,
   ac3d: ac3dSpec,
+  alembic: alembicSpec,
   amf: amfSpec,
+  citygml: citygmlSpec,
+  cityjson: cityjsonSpec,
   directx: directxSpec,
+  houdini: houdiniSpec,
   lwo: lwoSpec,
   ms3d: ms3dSpec,
   off: offSpec,
   ply: plySpec,
   vox: voxSpec,
+  vrml: vrmlSpec,
 };
 
 /** The id of the packaged format these bytes are, by their first bytes, or null. */

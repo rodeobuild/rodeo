@@ -22,9 +22,8 @@
 // Compressed .sc (Blosc) and .lzma files and the classic PGEOMETRY and Bgeo formats (Houdini 12 and older) are refused with
 // what to re-save as. Gzipped files (.geo.gz, .bgeo.gz) are inflated with the gzip helper.
 
-import type { MeshFile, MeshLine, MeshPart } from "./mesh.ts";
-import { triangulate, type Point3 as Pt } from "@rodeo.build/format";
-import { gunzip } from "./gzip.ts";
+import { triangulate, type MeshModel, type MeshLine, type MeshPart, type Point3 as Pt } from "@rodeo.build/format";
+import { gunzip } from "@rodeo.build/codecs";
 
 /** A value in the tree: a flat key-and-value list, an object map, a number list, a string, a boolean or null. */
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -775,7 +774,7 @@ function detailGeometry(tree: Json, name: string, skipped: Record<string, number
 }
 
 /** The Houdini geometry file (.geo, .bgeo or a .gz of either) as a mesh: its polygons' triangles, in parts. */
-export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshFile {
+export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
   const lower = name.toLowerCase();
   if (/\.(sc|lzma|lz4)$/.test(lower) || /\.bgeo\.(sc|lzma)$/.test(lower)) {
     throw new Error(`${name} is compressed in a form Rodeo does not read (Blosc .sc or LZMA): re-save it from Houdini as .bgeo or .geo`);
@@ -1015,7 +1014,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshFile {
   }
 
   if (!lines.length && !loose.length) {
-    const result: MeshFile = { parts: out, skipped, frame: { mm: 1000, yUp: true } };
+    const result: MeshModel = { parts: out, skipped, frame: { mm: 1000, yUp: true } };
     if (warnings.length) result.warnings = warnings;
     return result;
   }
@@ -1030,7 +1029,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshFile {
     return o;
   };
   const turned = out.map((p) => ({ ...p, faces: p.faces.map(turn) }));
-  const result: MeshFile = {
+  const result: MeshModel = {
     parts: [],
     tree: { symbols: [], top: { parts: turned, groups: [], instances: [], ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turn(l.points) })) } : {}), ...(loose.length ? { points: loose.map((q) => ({ at: turn(q.at), ...(q.tag ? { tag: q.tag } : {}) })) } : {}) } },
     skipped,

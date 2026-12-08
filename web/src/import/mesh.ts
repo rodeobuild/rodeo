@@ -11,8 +11,9 @@
 import type { NewShape } from "../core/types.ts";
 import { unzip } from "./zip.ts";
 import { parse3ds, parse3dsZip } from "./threeds.ts";
-import { baseKey, decodeText as objText } from "@rodeo.build/format";
+import { baseKey, decodeText as objText, treeTop as kitTreeTop } from "@rodeo.build/format";
 import { imageMime, pictureOf } from "@rodeo.build/codecs";
+import { isCityJsonText } from "@rodeo.build/cityjson/info";
 
 export { baseKey, imageMime, objText, pictureOf };
 
@@ -106,14 +107,9 @@ export function xmlModelFormat(head: string): "landxml" | "citygml" | "gbxml" | 
   return root === "LandXML" ? "landxml" : root === "CityModel" ? "citygml" : root === "gbXML" ? "gbxml" : null;
 }
 
-/**
- * "cityjson" for the head of a CityJSON file or CityJSONSeq, else null: a model named .json. Its "type" is "CityJSON"
- * in the first 4 KB, or it opens with "CityObjects", as a file written with sorted keys does (cjio's: its capital C
- * sorts first, and its "type" can be a megabyte in).
- */
+/** "cityjson" for the head of a CityJSON file or CityJSONSeq (isCityJsonText of @rodeo.build/cityjson), else null: a model named .json. */
 export function jsonModelFormat(head: string): "cityjson" | null {
-  const text = head.slice(0, 4096).replace(/^\uFEFF/, "");
-  return /"type"\s*:\s*"CityJSON"\s*[,}]/.test(text) || /^\s*\{\s*"CityObjects"\s*:/.test(text) ? "cityjson" : null;
+  return isCityJsonText(head) ? "cityjson" : null;
 }
 
 /** How far from the origin a model's x or y may lie before nearOrigin moves it (mm): 10 km, past which float precision in 3D shows. */
@@ -248,21 +244,9 @@ export function unfoldTree(tree: MeshTree): MeshPart[] {
 /**
  * A tree's top level from what a reader found there, each item with what holds it in the file (`group`, as a
  * part's): a group for each holder, in the order they come, when there are two or more, else the items
- * themselves; items with no holder stay at the top.
+ * themselves; items with no holder stay at the top. (treeTop of @rodeo.build/format, with the editor's 2D shapes.)
  */
-export function treeTop(parts: MeshPart[], instances: (MeshTreeInstance & { group?: string })[], shapes: NonNullable<MeshFile["shapes"]> = []): MeshTreeNode {
-  const keys = new Set([...parts, ...instances, ...shapes].map((x) => x.group ?? ""));
-  if (keys.size < 2) return { parts, groups: [], instances, ...(shapes.length ? { shapes } : {}) };
-  const held = <T extends { group?: string }>(list: T[], name: string): T[] => list.filter((x) => (x.group ?? "") === name);
-  const groups = [...keys]
-    .filter((name) => name !== "")
-    .map((name): MeshTreeGroup => {
-      const mine = held(shapes, name);
-      return { name, parts: held(parts, name), groups: [], instances: held(instances, name), ...(mine.length ? { shapes: mine } : {}) };
-    });
-  const loose = held(shapes, "");
-  return { parts: held(parts, ""), groups, instances: held(instances, ""), ...(loose.length ? { shapes: loose } : {}) };
-}
+export const treeTop: (parts: MeshPart[], instances: (MeshTreeInstance & { group?: string })[], shapes?: MeshShape[]) => MeshTreeNode = kitTreeTop;
 
 /** The determinant of a placement's axes (12 numbers: the images of x, y and z, then the offset). */
 export function det3(m: readonly number[]): number {

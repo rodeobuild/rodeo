@@ -1,17 +1,16 @@
 // Checks the 3MF writer under Node. Run from web/:
-//   npx tsx src/export/threemf.check.ts
+//   npx tsx packages/3mf/src/write.check.ts
 // A model is built here, by hand: two colours in one object (one see-through), a degenerate triangle, a
 // symbol with two members and an instance placing it. Each is written, read back by the 3MF reader
-// (import/threemf.ts) and compared: triangles, colours, opacity and placements. THREEMF_SAMPLES=<folder>
+// (read.ts) and compared: triangles, colours, opacity and placements. THREEMF_SAMPLES=<folder>
 // also reads each public 3MF file in the folder with the reader, writes it back and reads that again, and
 // prints one row per file (faces and corners in and out, and whether they match).
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { parse3mf } from "../import/threemf.ts";
-import type { MeshFile } from "../import/mesh.ts";
-import type { Model3D, ModelObject, ModelPiece } from "./scene3d.ts";
-import { export3mf } from "./threemf.ts";
+import { parse3mf } from "./read.ts";
+import type { MeshModel, Model3D, ModelObject, ModelPiece } from "@rodeo.build/format";
+import { export3mf } from "./write.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -46,7 +45,7 @@ function noArea(f: number[]): boolean {
 }
 
 /** Reads a written package back, or returns the reader's message. */
-function readBack(model: Model3D): MeshFile | string {
+function readBack(model: Model3D): MeshModel | string {
   try {
     return parse3mf(export3mf(model));
   } catch (e) {
@@ -166,7 +165,7 @@ if (folder) {
         ],
       };
       const back = parse3mf(export3mf(model, (i) => src.textures?.[i]?.image));
-      const sum = (f: MeshFile): number => f.parts.reduce((n, p) => n + p.faces.reduce((k, face) => (noArea(face) ? k : k + face.reduce((s, v) => s + Math.abs(v), 0)), 0), 0);
+      const sum = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces.reduce((k, face) => (noArea(face) ? k : k + face.reduce((s, v) => s + Math.abs(v), 0)), 0), 0);
       // a triangle with no area is left out on writing, as PLY and STL do: the rest must come back as they went in
       const facesIn = src.parts.reduce((n, p) => n + p.faces.length, 0);
       const flat = src.parts.reduce((n, p) => n + p.faces.filter((f) => noArea(f)).length, 0);

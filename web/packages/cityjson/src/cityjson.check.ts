@@ -1,5 +1,5 @@
 // Checks the CityJSON reader under Node. Run from web/:
-//   npx tsx src/import/cityjson.check.ts
+//   npx tsx packages/cityjson/src/cityjson.check.ts
 // With CITYJSON_SAMPLES set to a folder, it also walks every .json, .city.json and .jsonl file in it (recursively) and
 // prints one row per file: version, objects by type, vertices, surfaces by kind, the bounding box after the transform,
 // and what was skipped. The documents below are written here in code: a cube with a transform and semantic surfaces
@@ -9,8 +9,8 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import type { MeshFile, MeshPart } from "./mesh.ts";
-import { isCityJson, parseCityJson, readCityJson } from "./cityjson.ts";
+import type { MeshModel, MeshPart } from "@rodeo.build/format";
+import { isCityJson, parseCityJson, readCityJson } from "./read.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -31,7 +31,7 @@ function throwsWith(f: () => unknown, text: string): boolean {
 }
 
 /** Every part a file holds, at its top and in its tree. */
-function allParts(f: MeshFile): MeshPart[] {
+function allParts(f: MeshModel): MeshPart[] {
   const out: MeshPart[] = [...f.parts];
   const walk = (n: { parts: MeshPart[]; groups?: { parts: MeshPart[] }[] }): void => {
     out.push(...n.parts);
@@ -72,7 +72,7 @@ function firstNormal(p: MeshPart | undefined): number[] {
 }
 
 /** The part of a file with this tag (the first one) and name. */
-const byTag = (f: MeshFile, tag: string): MeshPart | undefined => allParts(f).find((p) => p.tag === tag);
+const byTag = (f: MeshModel, tag: string): MeshPart | undefined => allParts(f).find((p) => p.tag === tag);
 
 /** The Object Info property named `name` in the part's "CityJSON attributes" set. */
 function attribute(p: MeshPart | undefined, name: string): unknown {

@@ -1,5 +1,5 @@
 // Checks the Alembic (Ogawa) reader under Node. Run from web/:
-//   npx tsx src/import/abc.check.ts </dev/null
+//   npx tsx packages/alembic/src/alembic.check.ts </dev/null
 // A small Ogawa writer builds archives in code: one cube under transforms (rotate then translate, a
 // nested scale, inherits off, a matrix op, a mirror), a Points and a FaceSet object that are counted,
 // and an animated mesh that is read at its first frame. Each placed cube must have the bounds the
@@ -9,8 +9,8 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readAbcInfo } from "./abc.ts";
-import type { MeshPart } from "./mesh.ts";
+import { readAbcInfo } from "./read.ts";
+import type { MeshPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -185,7 +185,7 @@ const CUBE_QUADS: number[][] = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3,
 
 /**
  * A cube as an Alembic PolyMesh writes it: the faces reversed, since Alembic's corners run clockwise
- * seen from outside (as the public Maya and Houdini cubes show). abc.ts turns them back.
+ * seen from outside (as the public Maya and Houdini cubes show). read.ts turns them back.
  */
 /** The `visible` scalar (int8: 0 hidden, 1 shown, -1 inherited) an object's properties may carry. */
 const visibleProp = (v: number): PropSpec => ({ name: "visible", ptype: 1, pod: 2, extent: 1, samples: [{ data: u8(v & 0xff) }] });

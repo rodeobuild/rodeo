@@ -4146,7 +4146,7 @@ export class App {
         const { exportPly } = await import("@rodeo.build/ply");
         await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "3mf") {
-        const { export3mf } = await import("../export/threemf.ts");
+        const { export3mf } = await import("@rodeo.build/3mf");
         const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
         await out(`${name}.3mf`, new Blob([export3mf(modelOf(doc, layers, true), (i) => textures.get(i)) as BlobPart], { type: "model/3mf" }));
       } else if (format === "skp") {

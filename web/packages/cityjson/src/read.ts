@@ -1,15 +1,15 @@
 // CityJSON (a .json or .city.json whose "type" is "CityJSON", and a .city.jsonl CityJSONSeq: a header line, then one
 // CityJSONFeature a line), the JSON encoding of the CityGML city model, versions 1.0, 1.1 and 2.0. readCityJson reads
-// a file into a MeshFile in metres, as citygml.ts does, and the counts a check proves against cjio (city objects by
+// a file into a MeshModel in metres, as @rodeo.build/citygml does, and the counts a check proves against cjio (city objects by
 // type, surfaces by semantic kind, vertices, the bounding box after the transform). Each object's surfaces become one
 // part per semantic kind (RoofSurface, WallSurface ...), coloured by the appearance's material when it has one, else
-// as citygml.ts colours them; a surface with no semantic kind is classed by its normal for a building and by its type
+// as @rodeo.build/citygml colours them; a surface with no semantic kind is classed by its normal for a building and by its type
 // otherwise. Only the highest LoD of each object is read. Geometry instances are placed by their transformation matrix
 // and reference point. Textures are counted, not read. An object's attributes go in the part's Object Info set.
 
-import type { MeshFile, MeshLine, MeshPart } from "./mesh.ts";
-import { jsonModelFormat, treeTop } from "./mesh.ts";
-import { BUILDING_LIKE, classByNormal, cleanRing, COLOUR, newell, type Ring, triangulate, unit } from "./citygml.ts";
+import { treeTop, type MeshModel, type MeshLine, type MeshPart } from "@rodeo.build/format";
+import { BUILDING_LIKE, classByNormal, cleanRing, COLOUR, newell, type Ring, triangulate, unit } from "@rodeo.build/citygml";
+import { isCityJsonText } from "./info.ts";
 
 type Rgb = { r: number; g: number; b: number };
 type Vertex = number[];
@@ -74,7 +74,7 @@ export interface CityJsonStats {
 }
 
 export interface CityJsonRead {
-  mesh: MeshFile;
+  mesh: MeshModel;
   stats: CityJsonStats;
 }
 
@@ -206,7 +206,7 @@ function versionOf(v: string | undefined): string {
 }
 
 /**
- * Reads a CityJSON file (or a CityJSONSeq) into a MeshFile and its counts. Throws an Error with a clear message for a
+ * Reads a CityJSON file (or a CityJSONSeq) into a MeshModel and its counts. Throws an Error with a clear message for a
  * file that is not CityJSON. The coordinates are metres (or the CRS's units), as the file gives them.
  */
 export function readCityJson(text: string): CityJsonRead {
@@ -431,7 +431,7 @@ export function readCityJson(text: string): CityJsonRead {
   for (const [k, n] of Object.entries(skipped)) warnings.push(`${n.toLocaleString("en")} not read: ${k}`);
   warnings.push(`${stats.triangles.toLocaleString("en")} triangle(s) in ${parts.length} part(s)`);
 
-  // Where the model lies: the extent in metres and the lower-left corner, as citygml.ts names it.
+  // Where the model lies: the extent in metres and the lower-left corner, as @rodeo.build/citygml names it.
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -456,7 +456,7 @@ export function readCityJson(text: string): CityJsonRead {
     }
   }
 
-  const mesh: MeshFile = { parts: [], skipped, frame: { mm: 1000, yUp: false }, warnings };
+  const mesh: MeshModel = { parts: [], skipped, frame: { mm: 1000, yUp: false }, warnings };
   if (lines.length || points.length) {
     const top = treeTop(parts, []);
     mesh.tree = { symbols: [], top: { ...top, ...(lines.length ? { lines } : {}), ...(points.length ? { points } : {}) } };
@@ -466,12 +466,12 @@ export function readCityJson(text: string): CityJsonRead {
   return { mesh, stats };
 }
 
-/** The MeshFile of a CityJSON file (see readCityJson), for the importer. */
-export function parseCityJson(text: string): MeshFile {
+/** The MeshModel of a CityJSON file (see readCityJson), for the importer. */
+export function parseCityJson(text: string): MeshModel {
   return readCityJson(text).mesh;
 }
 
 /** Whether a file's text is CityJSON: a JSON object whose type is "CityJSON", or a CityJSONSeq whose first line is one. */
 export function isCityJson(head: string): boolean {
-  return jsonModelFormat(head) === "cityjson";
+  return isCityJsonText(head);
 }

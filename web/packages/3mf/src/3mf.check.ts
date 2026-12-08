@@ -1,5 +1,5 @@
 // Checks the 3MF reader under Node. Run from web/:
-//   npx tsx src/import/threemf.check.ts
+//   npx tsx packages/3mf/src/3mf.check.ts
 // Each package is built here, in memory, as a stored zip of XML parts: units, build transforms (a
 // translation with a quarter turn), a mirrored placement (its winding put back), components placed
 // twice, the production extension's p:path into a second model part, base materials and colour groups
@@ -9,7 +9,7 @@
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { parse3mf } from "./threemf.ts";
+import { parse3mf } from "./read.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

@@ -346,7 +346,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "ply":
       return (await import("@rodeo.build/ply")).parsePly(bytes, base);
     case "3mf":
-      return (await import("../import/threemf.ts")).parse3mf(bytes);
+      return (await import("@rodeo.build/3mf")).parse3mf(bytes);
     case "nwd":
       return (await import("../import/navisworks.ts")).navisworksModel(bytes, name);
     case "maya":
@@ -364,13 +364,13 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "lwo":
       return (await import("@rodeo.build/lwo")).readLwo(bytes, name);
     case "houdini":
-      return (await import("../import/houdini.ts")).readHoudiniGeo(bytes, name);
+      return (await import("@rodeo.build/houdini")).readHoudiniGeo(bytes, name);
     case "rvm":
       return (await import("../import/rvm.ts")).readRvm(bytes, name);
     case "c4d":
       return (await import("../import/c4d.ts")).readC4d(bytes, name);
     case "abc":
-      return (await import("../import/abc.ts")).readAbc(bytes, name);
+      return (await import("@rodeo.build/alembic")).readAbc(bytes, name);
     case "off":
       return (await import("@rodeo.build/off")).readOff(bytes, name);
     case "ac":
@@ -406,16 +406,16 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return parseSat(bytes, () => libraries().occtFresh());
     }
     case "wrl":
-      return (await import("../import/vrml.ts")).parseVrml(bytes);
+      return (await import("@rodeo.build/vrml")).parseVrml(bytes);
     case "amf":
       return (await import("@rodeo.build/amf")).parseAmf(bytes);
     // a survey's or a city's model, moved from its map's coordinates to lie about the origin
     case "landxml":
       return nearOrigin((await import("../import/landxml.ts")).parseLandXml(new TextDecoder().decode(bytes)));
     case "citygml":
-      return nearOrigin((await import("../import/citygml.ts")).parseCityGml(new TextDecoder().decode(bytes)));
+      return nearOrigin((await import("@rodeo.build/citygml")).parseCityGml(new TextDecoder().decode(bytes)));
     case "cityjson":
-      return nearOrigin((await import("../import/cityjson.ts")).parseCityJson(new TextDecoder().decode(bytes)));
+      return nearOrigin((await import("@rodeo.build/cityjson")).parseCityJson(new TextDecoder().decode(bytes)));
     case "gbxml": {
       const { decodeGbXml, parseGbXml } = await import("../import/gbxml.ts");
       return nearOrigin(parseGbXml(decodeGbXml(bytes)));

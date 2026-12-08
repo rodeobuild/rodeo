@@ -1,5 +1,5 @@
 // Checks the Houdini geometry reader under Node. Run from web/:
-//   npx tsx src/import/houdini.check.ts </dev/null
+//   npx tsx packages/houdini/src/houdini.check.ts </dev/null
 // Builds small .geo texts and .bgeo binaries in code (the same tree written as JSON text and as binary JSON, the way
 // Houdini lays it out: flat key-and-value lists, paged point data, short token names, uniform arrays, packed bits) and
 // checks parts, triangles, bounds, colours, groups, the open curve count and the refusals. With HOUDINI_SAMPLES set to a
@@ -9,8 +9,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { readHoudiniGeo } from "./houdini.ts";
-import type { MeshFile } from "./mesh.ts";
+import { readHoudiniGeo } from "./read.ts";
+import type { MeshModel } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -19,9 +19,9 @@ function check(ok: boolean, what: string): void {
 }
 const near = (a: number, b: number, tol = 1e-4) => Math.abs(a - b) <= tol;
 /** the faces of every part, in order, without the part names (a test's file names differ from the stems it was written as) */
-const faceList = (r: MeshFile) => JSON.stringify(r.parts.map((p) => p.faces));
+const faceList = (r: MeshModel) => JSON.stringify(r.parts.map((p) => p.faces));
 /** whether two meshes have the same parts and faces, with each coordinate within `tol` (a .bgeo stores 32-bit floats) */
-function sameMesh(a: MeshFile, b: MeshFile, tol = 1e-5): boolean {
+function sameMesh(a: MeshModel, b: MeshModel, tol = 1e-5): boolean {
   if (a.parts.length !== b.parts.length) return false;
   return a.parts.every((p, i) => {
     const q = b.parts[i]!;
@@ -30,11 +30,11 @@ function sameMesh(a: MeshFile, b: MeshFile, tol = 1e-5): boolean {
   });
 }
 /** a file's parts: its flat parts, or its tree's top parts when it comes as a tree (with curves or loose points) */
-const partsOf = (r: MeshFile) => (r.tree ? r.tree.top.parts : r.parts);
-const triCount = (r: MeshFile) => partsOf(r).reduce((a, p) => a + p.faces.length, 0);
+const partsOf = (r: MeshModel) => (r.tree ? r.tree.top.parts : r.parts);
+const triCount = (r: MeshModel) => partsOf(r).reduce((a, p) => a + p.faces.length, 0);
 const enc = (s: string) => new TextEncoder().encode(s);
 
-function bounds(r: MeshFile): [number, number][] {
+function bounds(r: MeshModel): [number, number][] {
   return [0, 1, 2].map((ax) => {
     let lo = Infinity;
     let hi = -Infinity;
@@ -45,7 +45,7 @@ function bounds(r: MeshFile): [number, number][] {
     return [lo, hi];
   });
 }
-function area(r: MeshFile): number {
+function area(r: MeshModel): number {
   let a = 0;
   for (const p of r.parts) for (const f of p.faces) {
     const [ax, ay, az, bx, by, bz, cx, cy, cz] = f as number[];
