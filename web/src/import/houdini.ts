@@ -23,7 +23,7 @@
 // what to re-save as. Gzipped files (.geo.gz, .bgeo.gz) are inflated with the gzip helper.
 
 import type { MeshFile, MeshLine, MeshPart } from "./mesh.ts";
-import { triangulate, type Pt } from "./off.ts";
+import { triangulate, type Point3 as Pt } from "@rodeo.build/format";
 import { gunzip } from "./gzip.ts";
 
 /** A value in the tree: a flat key-and-value list, an object map, a number list, a string, a boolean or null. */

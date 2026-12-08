@@ -1,10 +1,10 @@
-// The drawing as the 3D exchange writers (export/fbx.ts, collada.ts, ply.ts and rhino.ts) take it:
+// The drawing as the 3D exchange writers (export/fbx.ts, collada.ts and rhino.ts, and the format packages' writers) take it:
 // design layers holding objects, each object its pieces of one colour and opacity, in the drawing's
 // millimetres with z up, as the 3D view shows them. Writers that place blocks (Rhino, Collada, FBX)
 // can take the symbols too: each definition once, in its own frame, and each instance as a symbol
 // and a matrix. The Rhino and SketchUp writers also take the 2D objects that stand for nothing in 3D (lines,
 // arcs, polygons, text), flat at their layer's elevation. Keeping the writers on these plain lists
-// lets them be checked under Node without a drawing.
+// lets them be checked under Node without a drawing. The model's types are the @rodeo.build/format package's (scene.ts).
 
 import type { Mesh3D, Pt, Shape, VwxDocument } from "../core/types.ts";
 
@@ -14,60 +14,8 @@ const GROUP = 11;
 const SYMBOL = 15;
 const MESH = 40;
 
-export interface ModelPiece {
-  /** CSS hex, "#rrggbb" */
-  color: string;
-  /** 0..1 */
-  opacity: number;
-  /** 9 floats (three x, y, z corners) per triangle, counter-clockwise seen from outside; mm, z up */
-  triangles: Float32Array;
-  /** the drawing's texture (its resource index) the piece shows by `uvs`, when it places one itself */
-  texture?: number;
-  /** (u, v) at each triangle corner, 6 per triangle, fractions of the image, v up (Mesh3D.uvs) */
-  uvs?: Float32Array;
-}
-
-export interface ModelObject {
-  /** the object's GUID, unique in the drawing */
-  id: string;
-  /** its own name, else its kind ("Wall", "Extrude"); not unique */
-  name: string;
-  /** the class it is in ("None" when unnamed) */
-  className: string;
-  /** the groups it is in, the top-level one first, which writers that nest objects put it in */
-  groups?: readonly { id: string; name: string }[];
-  pieces: ModelPiece[];
-  /**
-   * when it is a symbol instance: the symbol it places (an index into Model3D.symbols) and how, 12
-   * numbers: the images of the x, y and z axes, then where the symbol's origin goes (mm),
-   * p' = x·r0 + y·r1 + z·r2 + t; its pieces are then empty
-   */
-  instance?: { symbol: number; matrix: readonly number[] };
-}
-
-/** A symbol definition, written once: what it holds in its own frame, as a layer holds its objects. */
-export interface ModelSymbol {
-  /** unique in the drawing */
-  name: string;
-  /** its objects, some placing symbols before it in Model3D.symbols */
-  objects: ModelObject[];
-}
-
-export interface ModelLayer {
-  /** the layer's GUID */
-  id: string;
-  /** not unique, may be empty */
-  name: string;
-  /** mm; the objects' z already includes it */
-  elevation: number;
-  objects: ModelObject[];
-}
-
-export interface Model3D {
-  layers: ModelLayer[];
-  /** the symbols the objects place, each placing only ones before it (none unless modelOf is asked for them) */
-  symbols?: ModelSymbol[];
-}
+export type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "@rodeo.build/format";
+import type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "@rodeo.build/format";
 
 /** A 2D object for writers that keep linework: its geometry in world mm (x, y), flat at `z`. */
 export interface FlatObject {

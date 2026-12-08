@@ -8,7 +8,7 @@ import { exportDxfParts, type DxfVersion } from "../export/dxf.ts";
 import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD } from "../export/dxfLights.ts";
 import type { ColladaVersion } from "../export/collada.ts";
 import type { FbxVersion } from "../export/fbx.ts";
-import type { PlyVersion } from "../export/ply.ts";
+import type { PlyVersion } from "@rodeo.build/ply";
 import type { RhinoVersion } from "../export/rhino.ts";
 import type { SkpVersion } from "../export/skp.ts";
 import { exportForYear, fileYear } from "../core/yearExport.ts";
@@ -4143,7 +4143,7 @@ export class App {
         const { colladaModelOf, exportColladaParts } = await import("../export/collada.ts");
         await out(`${name}.dae`, partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, layers, true), doc), undefined, version as ColladaVersion | undefined), "model/vnd.collada+xml"));
       } else if (format === "ply") {
-        const { exportPly } = await import("../export/ply.ts");
+        const { exportPly } = await import("@rodeo.build/ply");
         await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "3mf") {
         const { export3mf } = await import("../export/threemf.ts");

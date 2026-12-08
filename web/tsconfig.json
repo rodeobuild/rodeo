@@ -13,7 +13,14 @@
     "noEmit": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    // the format packages (packages/<name>), imported by their npm names from their sources
+    "paths": {
+      "@rodeo.build/*/info": ["./packages/*/src/info.ts"],
+      "@rodeo.build/*": ["./packages/*/src/index.ts"]
+    }
   },
-  "include": ["src", "scripts"]
+  "include": ["src", "scripts", "packages"],
+  // env.d.ts stands in for the DOM in packages/tsconfig.json, which the editor has whole
+  "exclude": ["packages/env.d.ts", "packages/*/dist"]
 }

@@ -37,7 +37,7 @@ Layouts are from ECMA-363 4th edition (read) and, for PRC, the 2008 working draf
 Code: `pdf3dStreams`, `parsePdf3d` in `u3d.ts`
 
 - [ ] 🟡 **3D annotation (`/Subtype /3D`) on a page** — PDF 1.6 on — Rodeo: reads — the streams are found by their subtype, not by walking the annotation's `/3DD` reference; an annotation pointing at no stream is not counted
-- [x] ✅ **3D stream (`/Subtype /U3D` or `/PRC`)** — PDF 1.6 on — Rodeo: reads — the stream is found by its dictionary, its `/Length` (direct, else searched for `endstream`), and its FlateDecode filter undone with `export/flate.ts`; another filter is left out
+- [x] ✅ **3D stream (`/Subtype /U3D` or `/PRC`)** — PDF 1.6 on — Rodeo: reads — the stream is found by its dictionary, its `/Length` (direct, else searched for `endstream`), and its FlateDecode filter undone with `web/packages/codecs/src/flate.ts`; another filter is left out
 - [ ] ⬜ **3D view dictionaries (`/3DV`, `/3DA` activation, the views' camera and background)** — PDF 1.6 on — Rodeo: — — the views a file offers and when the model loads; not read
 - [ ] ⬜ **PDF 2.0 3D streams** — PDF 2.0 on — Rodeo: — — ISO 32000-2 keeps 3D annotations; whether it still lists U3D is in dispute (see Open questions)
 - [ ] ⬜ **Encrypted PDFs with a 3D stream** — PDF 1.6 on — Rodeo: — — the streams are read as stored; an encrypted file's 3D stream is not decrypted here (pdfCrypt.ts holds the decryption the PDF reader uses)
@@ -91,7 +91,7 @@ Code: `prc.ts` (stub; counts the stream as skipped, throws for bytes without the
 - [ ] 🟡 **File header (`PRC` magic, minimal-read version, authoring version, file structure ID, application ID, file structure count, file structure descriptions, model file start and end offsets, uncompressed files)** — ISO 14739-1 (WD SC2N570 §6.1) — Rodeo: — — read in the draft; the header is uncompressed (little-endian 4-byte integers); not coded
 - [ ] 🟡 **File structure descriptions and section offsets (header, globals, tree, tessellation, geometry, extra geometry)** — ISO 14739-1 (WD §6.1.2) — Rodeo: — — the offsets let each section be read alone, so the tessellation section can be read without the tree; not coded
 - [ ] 🟡 **FileStructureHeader and Schema (version-changed entity types, skipped by token)** — ISO 14739-1 (WD §6.2.2, §6.3) — Rodeo: — — read in the draft; a schema lists the new fields of an entity type; not coded
-- [ ] 🟡 **Compressed sections (flate, then a bit stream, MSB first, zero-padded at the end)** — ISO 14739-1 (WD §5.8, §10.1) — Rodeo: — — each section after the header is flate-compressed (`export/flate.ts` inflates it); the bit stream's bits go most significant first (WD §11.3)
+- [ ] 🟡 **Compressed sections (flate, then a bit stream, MSB first, zero-padded at the end)** — ISO 14739-1 (WD §5.8, §10.1) — Rodeo: — — each section after the header is flate-compressed (`web/packages/codecs/src/flate.ts` inflates it); the bit stream's bits go most significant first (WD §11.3)
 - [ ] ⬜ **Model file data (PRC_TYPE_ASM_ModelFile, product occurrences, part definitions, transforms)** — ISO 14739-1 (WD §7.3.3, §7.3.10, §7.3.11) — Rodeo: — — not read; the assembly placement would come from here
 
 ### PRC bit-stream types

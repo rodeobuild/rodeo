@@ -1,0 +1,36 @@
+{
+  "name": "@rodeo.build/codecs",
+  "version": "0.1.0",
+  "description": "The byte formats CAD and 3D files are built from, with no dependencies and no DOM: little-endian numbers, CRC-32, zlib/deflate, gzip, zip read and write, a small XML reader, TGA and texture pictures.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/codecs"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "zip",
+    "deflate",
+    "zlib",
+    "gzip",
+    "xml",
+    "tga",
+    "crc32",
+    "binary"
+  ]
+}

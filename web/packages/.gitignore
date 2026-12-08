@@ -1,0 +1,4 @@
+# what `npx tsx scripts/packages.ts build` makes for publishing
+*/dist/
+*/LICENSE
+.types/

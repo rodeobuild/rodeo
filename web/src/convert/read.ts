@@ -30,6 +30,7 @@ import { meshSolids } from "../import/solids.ts";
 import { parseUsd, type UsdFile } from "../import/usd.ts";
 import { formatById, formatInfo, formatOfName } from "./formats.ts";
 import { libraries } from "./libs.ts";
+import { sniffPackaged } from "./packages.ts";
 import { placeDxf, placeMesh, placePage } from "./place.ts";
 import { looksLikeMcd, mcdSession } from "../core/mcd.ts";
 import type { RhinoPrints } from "../export/rhinoTrip.ts";
@@ -146,7 +147,7 @@ function watchEdits(session: EditSession, sources: readonly HeadlessSource[]): v
   });
 }
 
-/** The format of bytes whose name says none the converter reads: a Rodeo file, a PDF, a DWG or a glTF by its first bytes, else null. */
+/** The format of bytes whose name says none the converter reads: a Rodeo file, a PDF, a DWG, a glTF or a packaged format by its first bytes, else null. */
 function sniff(bytes: Uint8Array): string | null {
   if (looksLikeRodeo(bytes)) return "rodeo";
   // a MiniCAD 7 drawing (.mcd, 1997) by its signature (core/mcd.ts)
@@ -158,7 +159,8 @@ function sniff(bytes: Uint8Array): string | null {
   // a LandXML or CityGML model named .xml, by its root element, and a CityJSON one named .json, by its "type";
   // an IFC-JSON file named .json, by an IFC entity in it (isIfcJsonHead)
   const text = new TextDecoder().decode(bytes.subarray(0, 4096));
-  return jsonModelFormat(text) ?? (isIfcJsonHead(text) ? "ifc" : null) ?? xmlModelFormat(text);
+  // then the formats Rodeo takes from its packages, by the first bytes each package's spec looks for
+  return jsonModelFormat(text) ?? (isIfcJsonHead(text) ? "ifc" : null) ?? xmlModelFormat(text) ?? sniffPackaged(bytes);
 }
 
 /** Throws the refusal for a file whose format the converter doesn't read, naming the extensions it does. */
@@ -342,7 +344,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "blend":
       return (await import("../import/blend.ts")).parseBlend(bytes);
     case "ply":
-      return (await import("../import/ply.ts")).parsePly(bytes, base);
+      return (await import("@rodeo.build/ply")).parsePly(bytes, base);
     case "3mf":
       return (await import("../import/threemf.ts")).parse3mf(bytes);
     case "nwd":
@@ -360,7 +362,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "sh3d":
       return (await import("../import/sh3d.ts")).readSh3d(bytes, name);
     case "lwo":
-      return (await import("../import/lwo.ts")).readLwo(bytes, name);
+      return (await import("@rodeo.build/lwo")).readLwo(bytes, name);
     case "houdini":
       return (await import("../import/houdini.ts")).readHoudiniGeo(bytes, name);
     case "rvm":
@@ -370,15 +372,15 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "abc":
       return (await import("../import/abc.ts")).readAbc(bytes, name);
     case "off":
-      return (await import("../import/off.ts")).readOff(bytes, name);
+      return (await import("@rodeo.build/off")).readOff(bytes, name);
     case "ac":
-      return (await import("../import/ac3d.ts")).readAc3d(bytes, name);
+      return (await import("@rodeo.build/ac3d")).readAc3d(bytes, name);
     case "x":
-      return (await import("../import/directx.ts")).readDirectX(bytes, name);
+      return (await import("@rodeo.build/directx")).readDirectX(bytes, name);
     case "ms3d":
-      return (await import("../import/ms3d.ts")).readMs3d(bytes, name);
+      return (await import("@rodeo.build/ms3d")).readMs3d(bytes, name);
     case "vox":
-      return (await import("../import/vox.ts")).readVox(bytes, name);
+      return (await import("@rodeo.build/vox")).readVox(bytes, name);
     case "3dtiles":
       return (await import("../import/tiles3d.ts")).readTiles3d(bytes, name);
     case "i3s":
@@ -406,7 +408,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "wrl":
       return (await import("../import/vrml.ts")).parseVrml(bytes);
     case "amf":
-      return (await import("../import/amf.ts")).parseAmf(bytes);
+      return (await import("@rodeo.build/amf")).parseAmf(bytes);
     // a survey's or a city's model, moved from its map's coordinates to lie about the origin
     case "landxml":
       return nearOrigin((await import("../import/landxml.ts")).parseLandXml(new TextDecoder().decode(bytes)));

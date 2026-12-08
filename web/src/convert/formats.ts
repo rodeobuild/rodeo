@@ -4,6 +4,15 @@
 
 import { RODEO_EXT, RODEO_MIME } from "../core/rodeoFile.ts";
 import type { FormatInfo } from "./types.ts";
+import type { FormatSpec } from "@rodeo.build/format";
+import { ac3dSpec } from "@rodeo.build/ac3d/info";
+import { amfSpec } from "@rodeo.build/amf/info";
+import { directxSpec } from "@rodeo.build/directx/info";
+import { lwoSpec } from "@rodeo.build/lwo/info";
+import { ms3dSpec } from "@rodeo.build/ms3d/info";
+import { offSpec } from "@rodeo.build/off/info";
+import { plySpec } from "@rodeo.build/ply/info";
+import { voxSpec } from "@rodeo.build/vox/info";
 
 /** Every format the converter knows, in the order the lists show them. */
 export const FORMATS: readonly FormatInfo[] = [
@@ -32,7 +41,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "fbx", name: "FBX", long: "Autodesk FBX", readExtensions: ["fbx"], writeExtensions: ["fbx"], kind: "3d", mime: "application/octet-stream" },
   { id: "dae", name: "Collada", long: "Collada", readExtensions: ["dae", "kmz", "zae"], writeExtensions: ["dae"], kind: "3d", mime: "model/vnd.collada+xml" },
   { id: "stl", name: "STL", long: "STL (3D printing)", readExtensions: ["stl"], writeExtensions: ["stl"], kind: "3d", mime: "model/stl" },
-  { id: "ply", name: "PLY", long: "PLY polygon file", readExtensions: ["ply"], writeExtensions: ["ply"], kind: "3d", mime: "application/octet-stream" },
+  fromSpec(plySpec, "3d"),
   { id: "nwd", name: "Navisworks", long: "Navisworks cache or document", readExtensions: ["nwd", "nwc"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "maya", name: "Maya", long: "Autodesk Maya scene", readExtensions: ["ma", "mb"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "jt", name: "JT", long: "Siemens JT", readExtensions: ["jt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
@@ -42,12 +51,12 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "i3s", name: "I3S", long: "Esri I3S scene layer package", readExtensions: ["slpk"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "abc", name: "Alembic", long: "Alembic archive", readExtensions: ["abc"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "c4d", name: "Cinema 4D", long: "Cinema 4D scene", readExtensions: ["c4d"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "off", name: "OFF", long: "Object File Format (Geomview, Princeton)", readExtensions: ["off"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "ac", name: "AC3D", long: "AC3D model", readExtensions: ["ac", "acc"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "x", name: "DirectX", long: "DirectX .x mesh", readExtensions: ["x"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "ms3d", name: "MilkShape 3D", long: "MilkShape 3D model", readExtensions: ["ms3d"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "vox", name: "MagicaVoxel", long: "MagicaVoxel voxel model", readExtensions: ["vox"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "lwo", name: "LightWave", long: "LightWave 3D object", readExtensions: ["lwo"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
+  fromSpec(offSpec, "3d"),
+  fromSpec(ac3dSpec, "3d"),
+  fromSpec(directxSpec, "3d"),
+  fromSpec(ms3dSpec, "3d"),
+  fromSpec(voxSpec, "3d"),
+  fromSpec(lwoSpec, "3d"),
   { id: "houdini", name: "Houdini", long: "Houdini geometry", readExtensions: ["geo", "bgeo"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "rvm", name: "AVEVA RVM", long: "AVEVA plant model (PDMS, E3D, Review)", readExtensions: ["rvm"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "u3d", name: "U3D", long: "Universal 3D (U3D) model", readExtensions: ["u3d"], writeExtensions: [], kind: "3d", mime: "model/u3d" },
@@ -62,7 +71,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "iges", name: "IGES", long: "IGES", readExtensions: ["igs", "iges"], writeExtensions: ["igs", "iges"], kind: "3d", mime: "model/iges" },
   { id: "sat", name: "ACIS", long: "ACIS solid (SAT and SAB)", readExtensions: ["sat", "sab"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "wrl", name: "VRML", long: "VRML and X3D", readExtensions: ["wrl", "wrz", "x3d", "x3dv", "x3dz"], writeExtensions: [], kind: "3d", mime: "model/vrml" },
-  { id: "amf", name: "AMF", long: "Additive Manufacturing File", readExtensions: ["amf"], writeExtensions: [], kind: "3d", mime: "application/x-amf" },
+  fromSpec(amfSpec, "3d"),
   // LandXML, CityGML and gbXML files named .xml are known by their root element (read.ts sniff)
   { id: "landxml", name: "LandXML", long: "LandXML (surfaces, alignments, parcels)", readExtensions: ["landxml"], writeExtensions: [], kind: "3d", mime: "application/xml" },
   { id: "citygml", name: "CityGML", long: "CityGML city model", readExtensions: ["gml", "citygml"], writeExtensions: [], kind: "3d", mime: "application/gml+xml" },
@@ -73,6 +82,15 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "gbxml", name: "gbXML", long: "gbXML energy model", readExtensions: ["gbxml"], writeExtensions: [], kind: "3d", mime: "application/xml" },
   { id: "cad", name: "CAD", long: "CAD part (SolidWorks, Inventor, FreeCAD, Fusion 360, NX, Creo, Solid Edge, CATIA, Alibre, IronCAD, eDrawings or Creo View)", readExtensions: ["sldprt", "ipt", "fcstd", "f3d", "prt", "par", "psm", "catpart", "ics", "ad_prt", "ad_smp", "eprt", "pvz"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
 ];
+
+/**
+ * A row of the table from a format package's spec (web/packages/<name>/src/info.ts): read from its extensions when
+ * any version reads, written as its first extension when the package writes it.
+ */
+function fromSpec(spec: FormatSpec, kind: FormatInfo["kind"]): FormatInfo {
+  const reads = spec.versions.some((v) => v.read !== "no");
+  return { id: spec.id, name: spec.name, long: spec.long, readExtensions: reads ? spec.extensions : [], writeExtensions: spec.writes ? spec.extensions.slice(0, 1) : [], kind, mime: spec.mime };
+}
 
 /** The ids of the formats that can be read and written, in table order. */
 export function formats(): { read: string[]; write: string[] } {

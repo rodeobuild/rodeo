@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /** Paths whose changes are format work: readers, writers, the vwx core, vendored decoders, byte notes. */
-const FORMAT_CODE = /^(web\/src\/(import|export|convert|core)\/|web\/vendor\/|web\/src\/features\/(theatre\/patch|photoshop\/psd|vwplugins|rhino)\/|openvwx\/|FORMAT\.md$|docs\/RODEO-FORMAT\.md$)/;
+const FORMAT_CODE = /^(web\/src\/(import|export|convert|core)\/|web\/packages\/|web\/vendor\/|web\/src\/features\/(theatre\/patch|photoshop\/psd|vwplugins|rhino)\/|openvwx\/|FORMAT\.md$|docs\/RODEO-FORMAT\.md$)/;
 const NOT_CODE = /\.(check|fixture)\.ts$/;
 
 function main() {

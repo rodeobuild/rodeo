@@ -8,8 +8,8 @@ LightWave 3D, by NewTek, keeps its models as `.lwo` object files, and a scene (`
 | Extensions | `.lwo` (read); `.lws` (not read, see the last ledger lines) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#lightwave-3d): LWOB and LWO2 read in part, LWO3 untested |
 | Byte notes | this page: the chunk layouts in the ledger, checked against the bytes of the public samples below |
-| Rodeo code | read: `web/src/import/lwo.ts` (`readLwo`), as **File › Import › Import LightWave…** (pictures picked or dropped with the object are found by name), File › Open, a drop and the converter; write: none |
-| Checks | `web/src/import/lwo.check.ts`: a cube in LWO2 and LWOB (1 m, 1000 mm after the import's turn, outward), the 4-byte VX index, a concave face, two surfaces on one layer, an LWOB detail polygon, the handedness tetrahedron, the layer pivot, a textured surface with a VMAD override, a missing image; then every sample in the samples folder |
+| Rodeo code | read: `web/packages/lwo/src/read.ts` (`readLwo`), as **File › Import › Import LightWave…** (pictures picked or dropped with the object are found by name), File › Open, a drop and the converter; write: none; the package `@rodeo.build/lwo` ([web/packages/lwo](../../web/packages/lwo)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
+| Checks | `web/packages/lwo/src/lwo.check.ts`: a cube in LWO2 and LWOB (1 m, 1000 mm after the import's turn, outward), the 4-byte VX index, a concave face, two surfaces on one layer, an LWOB detail polygon, the handedness tetrahedron, the layer pivot, a textured surface with a VMAD override, a missing image; then every sample in the samples folder |
 | References | NewTek, "LightWave 3D object file format" (LWO2 and LWOB, public; mirrors at paulbourke.net); three.js's `examples/jsm/loaders/lwo/LWO3Parser.js` (MIT) read for the LWO3 chunk names only; no code copied from assimp or three.js |
 | Test files | public samples only, named by their source: assimp's `test/models/LWO/` (BSD-3-Clause: LWO2 and LWOB files, with the `boxuv.png`, `uvtest.png`, `white.bmp` and earth JPEG pictures they name), and `test/models/LWS/simple_cube.lwo` (BSD-3-Clause). Downloaded to a folder outside the repo |
 | Last swept | 2026-12-07 against `59c1a76b` |
@@ -32,7 +32,7 @@ Every part of the file, from the outside in. The `LWO2` lines are the common cas
 
 ### Container and top-level chunks
 
-Code: `web/src/import/lwo.ts` (`chunksOf`, `readLwo2Chunk`, `readLwobChunk`)
+Code: `web/packages/lwo/src/read.ts` (`chunksOf`, `readLwo2Chunk`, `readLwobChunk`)
 
 - [x] ✅ **FORM header (`FORM`, length, type)** — LWOB, LWO2 — Rodeo: reads — the type picks the rules; a non-LightWave FORM is refused naming its type; a length longer than the file is clipped
 - [ ] 🟡 **Chunk header and padding** — LWOB, LWO2 — Rodeo: reads — top level: id, 4-byte length, data padded to an even length; a chunk cut short is read as far as it goes and warned
@@ -50,7 +50,7 @@ Code: `web/src/import/lwo.ts` (`chunksOf`, `readLwo2Chunk`, `readLwobChunk`)
 
 ### Polygons
 
-Code: `web/src/import/lwo.ts` (`readLwo2Chunk` `POLS`, `readLwobChunk` `POLS`; `triangulate`)
+Code: `web/packages/lwo/src/read.ts` (`readLwo2Chunk` `POLS`, `readLwobChunk` `POLS`; `triangulate`)
 
 - [x] ✅ **POLS type `FACE`** — LWO2 — Rodeo: reads — `u16` with the vertex count in the low 10 bits (the top 6 are flags, read as 0 in every sample) then that many VX indices; convex polygons fanned, others earcut in the plane of their Newell normal; each triangle kept in the polygon's order, reflected (see the handedness note)
 - [x] ✅ **POLS (LWOB) polygon: `u16` count, `u16` indices, `i16` surface** — LWOB — Rodeo: reads — a positive surface is its number in `SRFS` (from 1); a degenerate polygon (under 3 corners) counted; a point number past the points counted
@@ -66,7 +66,7 @@ Code: `web/src/import/lwo.ts` (`readLwo2Chunk` `POLS`, `readLwobChunk` `POLS`; `
 
 ### Tags, maps and images
 
-Code: `web/src/import/lwo.ts` (`readLwo2Chunk` `PTAG`, `VMAP`, `VMAD`, `CLIP`; `placeImage`, `textureFor`)
+Code: `web/packages/lwo/src/read.ts` (`readLwo2Chunk` `PTAG`, `VMAP`, `VMAD`, `CLIP`; `placeImage`, `textureFor`)
 
 - [x] ✅ **PTAG `SURF`** — LWO2 — Rodeo: reads — pairs of (polygon VX, `u16` index into `TAGS`), one surface per polygon; a polygon with no tag takes "Default"
 - [ ] 🟠 **PTAG `COLR`** — LWO2 — Rodeo: — — a polygon's index into `TAGS` (`DkBlu` in the earth files; `DkBlu` and `Default2` in `UglyVertexColors`). The colour the name stands for is not found in the file; not read
@@ -84,7 +84,7 @@ Code: `web/src/import/lwo.ts` (`readLwo2Chunk` `PTAG`, `VMAP`, `VMAD`, `CLIP`; `
 
 ### Surfaces
 
-Code: `web/src/import/lwo.ts` (`readLwo2Chunk` `SURF`, `readBlock`; `readLwobChunk` `SURF`)
+Code: `web/packages/lwo/src/read.ts` (`readLwo2Chunk` `SURF`, `readBlock`; `readLwobChunk` `SURF`)
 
 - [x] ✅ **SURF name and source name** — LWO2, LWOB — Rodeo: reads (name) — two null-ended strings, each padded to even. The source name (the surface it inherits, `test` in `concave_polygon`) is read past
 - [x] ✅ **SURF `COLR` (LWO2)** — LWO2 — Rodeo: reads — three float32 (r, g, b, 0 to 1) and a VX envelope (not read). Part colour. Samples: all LWO2 files with a `COLR`
@@ -100,7 +100,7 @@ Code: `web/src/import/lwo.ts` (`readLwo2Chunk` `SURF`, `readBlock`; `readLwobChu
 
 ### LWOB surface chunks
 
-Code: `web/src/import/lwo.ts` (`readLwobChunk` `SURF`)
+Code: `web/packages/lwo/src/read.ts` (`readLwobChunk` `SURF`)
 
 - [ ] 🟡 **TIMG (texture image path, a Windows path in the sample)** — LWOB — Rodeo: — — read to say that the texture is not placed; its projection (`TFLG`, `TSIZ`, `TCTR`, `TFAL`, `TVEL`, `TAMP`, `TCLR`, `TALP`, `TAAS`, `TOPC`, `CTEX`) is not read. `bluewithcylindrictexz.lwo`, cylindrical
 - [ ] 🟠 **LWOB `CTEX`, `TFLG`, `TSIZ`, `TCTR`, `TFAL`, `TVEL`, `TREF`, `TCLR`, `TAMP`, `TALP`, `TAAS`, `TOPC`** — LWOB — Rodeo: — — located in `bluewithcylindrictexz.lwo`; their values are not decoded
@@ -114,7 +114,7 @@ Code: none
 
 ### Layers, pivots and the axes
 
-Code: `web/src/import/lwo.ts` (`readLwo2Chunk` `LAYR`; the reflection in the parts loop); `web/src/app/meshImport.ts` (`turnUp`, the import's z-up turn for `frame.yUp`)
+Code: `web/packages/lwo/src/read.ts` (`readLwo2Chunk` `LAYR`; the reflection in the parts loop); `web/src/app/meshImport.ts` (`turnUp`, the import's z-up turn for `frame.yUp`)
 
 - [ ] 🟡 **Points are absolute (the layer pivot is not added)** — LWO2 — Rodeo: — — `hierarchy.lwo` and `hierarchy_smoothed.lwo` have identical points (the same `ChildOfRoot0` box centred at the origin, the same `RootOfHierarchy` sphere) under different pivots (`(0,0,0)` against `(1.6, -2.15, -2.35)`, `(-3.05, 0, -1.5)` and so on). Adding the pivot would move the geometry between the two files; this reader does not add it. The LightWave-side reading is not confirmed in a LightWave render
 - [ ] 🟡 **Axes and winding** — LWO2, LWOB — Rodeo: reads — LightWave is left-handed, y up, z forward, in metres. Each point is written with z negated and each triangle's corners reversed (its face keeps pointing out); `frame { mm: 1000, yUp: true }` then has the import turn y up to z up. Proof: a closed object's raw points have positive volume (`sphere`, `cube`, `simple_cube`, `hierarchy`, `earth_*`); after the turn every sample's volume is positive (`boxuv` 1.000 m³, `sphere` 46.9 m³ before and after). See "Handedness" below

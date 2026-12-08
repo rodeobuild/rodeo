@@ -8,8 +8,8 @@ MilkShape 3D, by Chumbalum Soft, is a low-poly modeller whose `.ms3d` file is a 
 | Extensions | `.ms3d` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md): version 4 read, version 3 untested; see the Versions table |
 | Byte notes | this page, the record layouts in the Ledger below |
-| Rodeo code | read: `web/src/import/ms3d.ts` (`readMs3d`), wired as File › Import › Import MilkShape 3D…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); the import asks the unit and whether y is up (metres, y up first); pictures picked or dropped with the file are its textures; write: none |
-| Checks | `web/src/import/ms3d.check.ts`: a version 4 file built in code (3 vertices, a triangle with uvs, a group, a material with red diffuse, 0.25 transparency and a texture); a version 3 file; the version 5, bad magic and cut-off errors; then every `.ms3d` in the samples folder |
+| Rodeo code | read: `web/packages/ms3d/src/read.ts` (`readMs3d`), wired as File › Import › Import MilkShape 3D…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); the import asks the unit and whether y is up (metres, y up first); pictures picked or dropped with the file are its textures; write: none; the package `@rodeo.build/ms3d` ([web/packages/ms3d](../../web/packages/ms3d)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
+| Checks | `web/packages/ms3d/src/ms3d.check.ts`: a version 4 file built in code (3 vertices, a triangle with uvs, a group, a material with red diffuse, 0.25 transparency and a texture); a version 3 file; the version 5, bad magic and cut-off errors; then every `.ms3d` in the samples folder |
 | References | MilkShape 3D's file format specification (the ms3dspec.h structs, as published with the program). The header was not downloaded in this pass: the struct sizes were worked from the spec as known and confirmed by reading the four samples to their end (below). No code is taken from assimp or another reader |
 | Test files | assimp's `test/models/MS3D/` (BSD-3-Clause): `Wuson.ms3d`, `jeep1.ms3d` with `jeep1.jpg` and its readme, `twospheres.ms3d`, `twospheres_withmats.ms3d`. Folder and `SOURCES.tsv` in `version-samples/ms3d`, outside the repo |
 | Last swept | 2026-12-07 against `4f79650f` |
@@ -28,7 +28,7 @@ Every record of the file, in file order. Sizes are the spec's.
 
 ### Header and vertices
 
-Code: `web/src/import/ms3d.ts` (`readMs3d`)
+Code: `web/packages/ms3d/src/read.ts` (`readMs3d`)
 
 - [x] ✅ **Magic and version** — 3, 4 — Rodeo: reads — 10 bytes `MS3D000000`, then int32 (3 or 4)
 - [x] ✅ **Vertex count** — 3, 4 — Rodeo: reads — uint16

@@ -8,8 +8,8 @@
 | Extensions | `.ext`, `.ext` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#anchor) has the import/export tick for every version |
 | Byte notes | where the byte-level notes live (`FORMAT.md` § n, a spec URL), or "none yet" |
-| Rodeo code | read: `web/src/import/x.ts`; write: `web/src/export/x.ts` |
-| Checks | `web/src/import/x.check.ts` |
+| Rodeo code | read: `web/src/import/x.ts`; write: `web/src/export/x.ts`; or, for a format with its own package, `web/packages/<name>/src/read.ts` and `write.ts` |
+| Checks | `web/src/import/x.check.ts` (or `web/packages/<name>/src/<name>.check.ts`) |
 | References | specs and open-source projects worth reading, with their licence |
 | Test files | public sample files only (never a private sample's name) |
 | Last swept | 2026-12-06 against `abcd1234` |

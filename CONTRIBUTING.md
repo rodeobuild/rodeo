@@ -100,6 +100,12 @@ each one says at its top how to run it.
 - Editor checks are `*.check.ts` files, run from `web/` with
   `npx tsx src/<path>.check.ts`. Some need a drawing: pass the path to a
   `.vwx` file, or put one at `samples/sample.vwx`.
+- Format packages (`web/packages/`, see [its README](web/packages/README.md))
+  have their checks in `src/`, run from `web/` with
+  `npx tsx packages/<name>/src/<name>.check.ts`. `npx tsx scripts/packages.ts check`
+  keeps the packages' rules (no editor, DOM or Node imports, the shared
+  contract, the versions tables), `write` rewrites their README tables, and
+  `try` installs them in an empty project and uses them there.
 - Server tests are `server/scripts/*-test.ts`, run from `server/` with
   `node scripts/<name>-test.ts`. Each starts a real server on a loopback port
   with its own data folder.
@@ -127,8 +133,9 @@ the problem, describe the bytes in the issue, or build a small file yourself
   (confirmed, likely, guess) and what confirmed it.
 - Feature progress against Vectorworks goes in [PARITY.md](PARITY.md).
 - Which versions of a format are read and written goes in
-  `web/src/convert/versions.ts`; `npx tsx scripts/versions.ts write` (in
-  `web/`) writes [docs/VERSIONS.md](docs/VERSIONS.md) from it.
+  `web/src/convert/versions.ts`, or, for a format with its own package, in
+  that package's `src/info.ts`; `npx tsx scripts/versions.ts write` (in
+  `web/`) writes [docs/VERSIONS.md](docs/VERSIONS.md) from them.
 - What other programs' plug-ins can use, and what Rodeo runs of it, goes in
   [docs/plugins/](docs/plugins/README.md): tick the row when a call lands,
   and run `npx tsx scripts/plugin-ledger.ts` from `web/` to refresh the lists

@@ -8,8 +8,8 @@ OFF is the polygon mesh text file of Princeton (the Shape Benchmark and ModelNet
 | Extensions | `.off` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md): OFF and its variants read, nOFF refused; the variants are in the Versions table below |
 | Byte notes | none needed (text); the variants are in the Versions table and the Ledger below |
-| Rodeo code | read: `web/src/import/off.ts` (`readOff`, `triangulate`), wired as File › Import › Import OFF…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); the import asks the unit and whether y is up (metres, y up first); write: none |
-| Checks | `web/src/import/off.check.ts`: a cube, COFF colours (0..1 and 0..255), NOFF, STOFF and 4OFF positions, a concave pentagon, a bad index, a short face, a non-OFF file, an nOFF file; then every `.off` in the samples folder |
+| Rodeo code | read: `web/packages/off/src/read.ts` (`readOff`, `triangulate`), wired as File › Import › Import OFF…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); the import asks the unit and whether y is up (metres, y up first); write: none; the package `@rodeo.build/off` ([web/packages/off](../../web/packages/off)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
+| Checks | `web/packages/off/src/off.check.ts`: a cube, COFF colours (0..1 and 0..255), NOFF, STOFF and 4OFF positions, a concave pentagon, a bad index, a short face, a non-OFF file, an nOFF file; then every `.off` in the samples folder |
 | References | Geomview's OFF description (Geomview manual) and the Princeton Shape Benchmark notes on OFF. The pages were not downloaded in this pass: the header letters and field order were worked from the format's known description, and only what the samples show is ticked. No code is taken from another reader |
 | Test files | assimp's `test/models/OFF/` (BSD-3-Clause): `Cube.off`, `Wuson.off`, `invalid.off`. The folder and its `SOURCES.tsv` are in `version-samples/off`, outside the repo |
 | Last swept | 2026-12-07 against `4f79650f` |
@@ -32,7 +32,7 @@ Every part of the file, from the outside in. Text, so the parts are lines.
 
 ### Header and counts
 
-Code: `web/src/import/off.ts` (`readOff`, the `HEADER` pattern)
+Code: `web/packages/off/src/read.ts` (`readOff`, the `HEADER` pattern)
 
 - [x] ✅ **Comments** — all — Rodeo: reads (dropped) — `#` to the end of a line, on any line, is removed
 - [x] ✅ **Header word** — all — Rodeo: reads — `OFF` with any of `4`, `ST`, `C`, `N` before it; anything else is refused naming the first line
@@ -41,7 +41,7 @@ Code: `web/src/import/off.ts` (`readOff`, the `HEADER` pattern)
 
 ### Vertices
 
-Code: `web/src/import/off.ts`
+Code: `web/packages/off/src/read.ts`
 
 - [x] ✅ **Position x y z** — all — Rodeo: reads — the first three numbers of each vertex line
 - [x] ✅ **Homogeneous w (4OFF)** — 4OFF — Rodeo: reads — x, y and z are divided by w when w is not 0 or 1 (the Geomview convention, as the spec describes it; no sample, see Open questions)
@@ -51,7 +51,7 @@ Code: `web/src/import/off.ts`
 
 ### Faces and colours
 
-Code: `web/src/import/off.ts` (`readOff`, `triangulate`)
+Code: `web/packages/off/src/read.ts` (`readOff`, `triangulate`)
 
 - [x] ✅ **Corner count and indices** — all — Rodeo: reads — each index is checked against the vertex count (an out-of-range index is refused, naming it); faces of fewer than three corners are counted as `skipped.face`
 - [x] ✅ **Triangulation** — all — Rodeo: reads — a convex face is a fan, a concave one is earcut in its own plane; a zero-area face is counted as `skipped["degenerate face"]`

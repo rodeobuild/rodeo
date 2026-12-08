@@ -16,4 +16,8 @@ Keep the other ledgers in step as before: `web/src/convert/versions.ts` → docs
 
 A Stop hook (`.claude/hooks/format-ledger-reminder.mjs`) reminds you once when a branch changes format code but no ledger page.
 
+## Format packages
+
+Formats are moving one by one into packages others can use, in `web/packages/<name>` (`@rodeo.build/<name>`); [web/packages/README.md](web/packages/README.md) has the contract and the recipe for moving one. A package's code imports nothing from the editor, the DOM or Node; its versions live in its `src/info.ts` (not versions.ts). After changing one, run `npx tsx scripts/packages.ts check` from `web/` (and `write` when its versions changed).
+
 This repository is public: never name, quote or describe a private sample file, its layers, text or client in the ledger or anywhere else; call it "a private sample".

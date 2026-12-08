@@ -219,8 +219,8 @@ async function model3dBytes(
       return version === "ascii" ? encodeParts(exportStlAsciiParts(stlMeshes(doc, set), base)) : exportStlBinary(stlMeshes(doc, set));
     }
     case "ply": {
-      const { exportPly } = await import("../export/ply.ts");
-      return exportPly(scene3d.modelOf(doc, set), version as import("../export/ply.ts").PlyVersion | undefined);
+      const { exportPly } = await import("@rodeo.build/ply");
+      return exportPly(scene3d.modelOf(doc, set), version as import("@rodeo.build/ply").PlyVersion | undefined);
     }
     case "3mf": {
       const { export3mf } = await import("../export/threemf.ts");

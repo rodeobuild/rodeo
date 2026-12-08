@@ -1,0 +1,36 @@
+{
+  "name": "@rodeo.build/format",
+  "version": "0.1.0",
+  "description": "What every Rodeo format package shares: the FormatLib contract, the 3D model readers give and writers take, and helpers for text and polygons. No DOM, no Node APIs.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "earcut": "3.0.1"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/format"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "cad",
+    "3d",
+    "file-format",
+    "mesh",
+    "bim"
+  ]
+}

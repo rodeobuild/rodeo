@@ -1,0 +1,28 @@
+{
+  // The format packages, checked on their own: plain ECMAScript with no DOM and no Node, so what passes here runs in
+  // a browser, a worker, Node, Deno or Bun. env.d.ts declares the few web APIs every one of those has. A package
+  // imports another by its npm name, mapped here to its sources. The checks (*.check.ts) run under Node and are
+  // typechecked with the editor's tsconfig instead.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022"],
+    "types": [],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@rodeo.build/*/info": ["./*/src/info.ts"],
+      "@rodeo.build/*": ["./*/src/index.ts"]
+    }
+  },
+  "include": ["env.d.ts", "types", "*/src"],
+  "exclude": ["*/src/**/*.check.ts", "*/dist"]
+}

@@ -8,8 +8,8 @@ PLY (polygon file format) was made at Stanford in 1994 for 3D scanners and has b
 | Extensions | `.ply` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#ply-ply) has the import/export tick for the two forms Rodeo writes |
 | Byte notes | none; the header grammar and the property types below are the byte map. The header is read as Latin-1 text up to 1 MiB |
-| Rodeo code | read: `web/src/import/ply.ts` (`parsePly`), dispatched from `web/src/app/meshImport.ts`; write: `web/src/export/ply.ts` (`exportPly`) |
-| Checks | `web/src/import/ply.check.ts` (round trip, a hand-written ASCII file with CRLF, a big-endian binary file with double positions, an extra element, a point cloud, bad faces; with `BLENDER` set, Blender imports the written files and exports its own, which are read back) |
+| Rodeo code | read: `web/packages/ply/src/read.ts` (`parsePly`), dispatched from `web/src/app/meshImport.ts`; write: `web/packages/ply/src/write.ts` (`exportPly`); the package `@rodeo.build/ply` ([web/packages/ply](../../web/packages/ply)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
+| Checks | `web/packages/ply/src/ply.check.ts` (round trip, a hand-written ASCII file with CRLF, a big-endian binary file with double positions, an extra element, a point cloud, bad faces; with `BLENDER` set, Blender imports the written files and exports its own, which are read back) |
 | References | the Stanford PLY description (Greg Turk, 1994, public); the open-source readers in the survey (a compact PLY reader covering all three encodings, and the PLY loaders of VTK, Open3D, trimesh, meshio and three.js, from the open-source survey of 2026-12-05); [assimp](https://github.com/assimp/assimp) `code/AssetLib/Ply` (BSD-3-Clause, per the survey) |
 | Test files | assimp's test models for PLY (public, listed in [VERSIONS.md](../VERSIONS.md#where-to-find-test-files)); files written by `exportPly`; the Stanford 3D Scanning Repository models (public) |
 | Last swept | 2026-12-06 against `baa91b41` |
@@ -31,7 +31,7 @@ Every part of the file, from the outside in. One line per part. Elements the rea
 
 ### Header
 
-Code: `web/src/import/ply.ts` (`readHeader`)
+Code: `web/packages/ply/src/read.ts` (`readHeader`)
 
 - [x] ✅ **Magic line `ply`** — all — Rodeo: reads — the file must start with `ply` and a line end (LF or CRLF), else refused ("it isn't a PLY file")
 - [x] ✅ **format line (ascii, binary_little_endian, binary_big_endian; version 1.0)** — all — Rodeo: reads — the format word picks the body's encoding; the version number must be 1 (`Number(…) === 1`), else refused; any other word refused ("it has an unknown format")
@@ -44,7 +44,7 @@ Code: `web/src/import/ply.ts` (`readHeader`)
 
 ### Body: vertex element
 
-Code: `web/src/import/ply.ts` (`readVertices`, `SLOT`)
+Code: `web/packages/ply/src/read.ts` (`readVertices`, `SLOT`)
 
 - [ ] 🟡 **vertex x, y, z (any numeric scalar type)** — all — Rodeo: reads — the three positions in the file's units and axes; float, double, and the integer types (read as their values); a vertex element without all three refused ("it has no x, y and z vertex positions")
 - [ ] 🟡 **vertex red, green, blue (or r, g, b), any numeric scalar type** — all — Rodeo: reads — uchar and other integer types divided by 255, float types taken as they are; each clamped to 0..1. Colour needs all three present, and is kept only when the file has faces
@@ -58,7 +58,7 @@ Code: `web/src/import/ply.ts` (`readVertices`, `SLOT`)
 
 ### Body: face element
 
-Code: `web/src/import/ply.ts` (`readFaces`, `indexOf`, `parsePly`)
+Code: `web/packages/ply/src/read.ts` (`readFaces`, `indexOf`, `parsePly`)
 
 - [ ] 🟡 **face element with a `vertex_indices` (or `vertex_index`) list** — all — Rodeo: reads — the first element with such a list; each record's list of indices (any length, triangles and polygons alike); faces with fewer than three corners, a repeated corner, an index out of range or a non-finite position are bad faces, counted in `skipped`
 - [ ] 🟡 **face red, green, blue, alpha and the `texcoord` list** — all — Rodeo: reads — a face's own colour wins over its first corner's (all three channels needed), its alpha likewise; a `texcoord` (or `texture_coordinates`) list of u, v a corner wins over the vertices' u and v. Checked on built files only
@@ -69,16 +69,16 @@ Code: `web/src/import/ply.ts` (`readFaces`, `indexOf`, `parsePly`)
 
 ### Body: encodings
 
-Code: `web/src/import/ply.ts` (`asciiValues`, `binaryValues`)
+Code: `web/packages/ply/src/read.ts` (`asciiValues`, `binaryValues`)
 
 - [x] ✅ **ASCII body (numbers separated by any white space)** — ascii — Rodeo: reads — every token is read as a number in order; a token that is not a number, or running out of tokens, is refused ("it has a value that isn't a number", "it ends before all its values"); CRLF handled (ply.check.ts)
 - [x] ✅ **Binary little endian body** — binary_little_endian — Rodeo: reads — each value by its type's size, in the header's order; running out of bytes refused ("it ends before all its values"); the round trip and the Blender import check it
 - [ ] 🟡 **Binary big endian body** — binary_big_endian — Rodeo: reads — the same reader with big-endian byte order; checked only with a hand-written file (double positions, an extra element); no file from another program read
 - [ ] 🟡 **Bytes after the last record** — all — Rodeo: — — ignored, not counted
 
-### Writer (export/ply.ts)
+### Writer (web/packages/ply/src/write.ts)
 
-Code: `web/src/export/ply.ts` (`exportPly`)
+Code: `web/packages/ply/src/write.ts` (`exportPly`)
 
 - [x] ✅ **Header: `ply`, `format binary_little_endian 1.0` or `format ascii 1.0`, comment, vertex element (x, y, z float; red, green, blue uchar), face element (`property list uchar int vertex_indices`), end_header** — all — writes — the comment reads "Rodeo 3D model, metres, z up"
 - [x] ✅ **Binary vertex records (15 bytes: three float32, three uchar)** — binary_little_endian — writes — positions in metres, z up; colours as bytes from the piece's colour

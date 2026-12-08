@@ -8,8 +8,8 @@ AMF (Additive Manufacturing File Format) is the XML format for 3D-printing model
 | Extensions | `.amf` (a zipped AMF is also `.amf`, a ZIP with the XML inside) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#amf-amf) has one row, AMF 1.1 (2013) |
 | Byte notes | none yet. The specification is ISO/ASTM 52915 (paid); the survey could not reach its text. The element names below are checked on the public files, not on the standard |
-| Rodeo code | `web/src/import/amf.ts` (`parseAmf`), imported by File › Import › Import AMF… and a drop (`web/src/app/meshImport.ts`, format `amf`) and converted (`web/src/convert/read.ts`). It reads a zip through `web/src/import/zip.ts` and the XML through `xml.ts`; the 3MF reader `web/src/import/threemf.ts` is the model for the mesh part |
-| Checks | `web/src/import/amf.check.ts`: 24 checks on files built in code (two volumes with a material and names, inch and micron units, colour precedence per source, a constellation with a move and a quarter turn, a constellation nested in a constellation, a zipped AMF, a curved triangle counted, a bad index, and the refusals). With `AMF_SAMPLES=<folder>` it prints one row per file |
+| Rodeo code | `web/packages/amf/src/read.ts` (`parseAmf`), imported by File › Import › Import AMF… and a drop (`web/src/app/meshImport.ts`, format `amf`) and converted (`web/src/convert/read.ts`). It reads a zip through `web/packages/codecs/src/unzip.ts` and the XML through `xml.ts`; the 3MF reader `web/src/import/threemf.ts` is the model for the mesh part; the package `@rodeo.build/amf` ([web/packages/amf](../../web/packages/amf)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
+| Checks | `web/packages/amf/src/amf.check.ts`: 24 checks on files built in code (two volumes with a material and names, inch and micron units, colour precedence per source, a constellation with a move and a quarter turn, a constellation nested in a constellation, a zipped AMF, a curved triangle counted, a bad index, and the refusals). With `AMF_SAMPLES=<folder>` it prints one row per file |
 | References | ISO/ASTM 52915 (paid), the only spec source. No other reference was checked in this survey, so none is listed |
 | Test files | 14 public files read: 11 AMF test files from assimp (`test1` to `test9`, `test5a`, `test_with_mat`, licence NOASSERTION on GitHub) and Slic3r's FaceColors (AGPL-3.0), plus 2 empty stubs from mmalecot/file-format (Apache-2.0, refused as having no meshes). In `version-samples/amf/`, listed in SOURCES.tsv. No file from a real printing tool is in the set |
 | Last swept | 2026-12-06 against `87928725` |
@@ -29,7 +29,7 @@ The parts follow the AMF structure as its specification names them. Element name
 
 ### Container and root
 
-Code: `web/src/import/amf.ts` (`parseAmf`)
+Code: `web/packages/amf/src/read.ts` (`parseAmf`)
 
 - [ ] 🟡 **ZIP container** — all — Rodeo: reads — a zip is opened with `zip.ts` and its first `.amf` entry read (a zip with none is refused). Checked on a stored (uncompressed) zip built in the check; a deflated zip goes through `zip.ts`'s inflate, not checked on an AMF. A plain XML file is also read
 - [ ] 🟡 **`amf` root with `unit`** — all — Rodeo: reads — `millimeter` (the default), `inch`, `feet` (and `foot`), `meter`, `micron` and `centimeter` give millimetres per unit as the frame; an unknown unit is read as millimetres with a warning. Checked: inch gives 25.4 (on test_with_mat.amf, read as inch); micron 0.001. The coordinates are kept in the file's unit, not scaled. `centimeter` is from memory of the standard
@@ -37,14 +37,14 @@ Code: `web/src/import/amf.ts` (`parseAmf`)
 
 ### Metadata
 
-Code: `web/src/import/amf.ts` (`nameOf`)
+Code: `web/packages/amf/src/read.ts` (`nameOf`)
 
 - [ ] 🟡 **`metadata` with `type` and value** — all — Rodeo: reads — only `type="name"` is read (as a part's name); `author`, `description`, `date`, `version`, `copyright`, `license` and the others are not kept (no field holds them in the reader's result)
 - [ ] 🟡 **`metadata` on an object or volume** — all — Rodeo: reads — a `name` on an object names its parts (or a volume's name names the volume's); the group of an object's parts is its name when the file holds more than one object
 
 ### Material and colour
 
-Code: `web/src/import/amf.ts` (`colourOf`, `meanOf`, the precedence in `emitObject`)
+Code: `web/packages/amf/src/read.ts` (`colourOf`, `meanOf`, the precedence in `emitObject`)
 
 - [ ] 🟡 **`material` with `id`** — all — Rodeo: reads — a material's colour, through a volume's `materialid`; its name metadata is not used; a `composite` material is not read
 - [ ] 🟡 **`color` with `r`, `g`, `b`, `a` (0 to 1)** — all — Rodeo: reads — the child elements `r`, `g`, `b` and `a` (alpha 1 when absent; below 1 it is the part's opacity). Read at four levels, the most specific wins: a triangle's `color` child, the mean of the vertex colours of its corners, a volume's `color`, its material's colour, the object's `color`. Checked: each level in turn (yellow, mean 1/3, 0.4, 0.2, 0.9). Vertex colours are averaged per triangle, not interpolated across it
@@ -54,7 +54,7 @@ Code: `web/src/import/amf.ts` (`colourOf`, `meanOf`, the precedence in `emitObje
 
 ### Object and mesh
 
-Code: `web/src/import/amf.ts` (`readObject`, `readVolume`)
+Code: `web/packages/amf/src/read.ts` (`readObject`, `readVolume`)
 
 - [ ] 🟡 **`object` with `id`** — all — Rodeo: reads — every object is read; an object that a constellation places is not printed on its own (the placement rule is from the assimp test files' counts; see Open questions)
 - [ ] 🟡 **`mesh` with `vertices` and `volume`** — all — Rodeo: reads — the vertex list and each volume's triangles; a volume's triangles are read in their order, and the mesh's volumes are its parts
@@ -67,7 +67,7 @@ Code: `web/src/import/amf.ts` (`readObject`, `readVolume`)
 
 ### Constellation
 
-Code: `web/src/import/amf.ts` (`placement`, `emitRef`)
+Code: `web/packages/amf/src/read.ts` (`placement`, `emitRef`)
 
 - [ ] 🟡 **`constellation` with `id` and `instance`** — all — Rodeo: reads — the constellation's instances, each placed copy of its object. Checked on assimp's test8 (two instances, 16 triangles) and test9 (a constellation of constellations: 2 × 6 × 8 = 96 triangles, which matches the file)
 - [ ] 🟡 **`instance` with `objectid`, `deltax`, `deltay`, `deltaz`, `rx`, `ry`, `rz`, `scale`** — all — Rodeo: reads — `objectid` as an attribute; the move and rotations in degrees, the rotation about x first, then y, then z (from memory, checked on a quarter turn about x). `scale` is not read
@@ -75,7 +75,7 @@ Code: `web/src/import/amf.ts` (`placement`, `emitRef`)
 
 ### Texture files and archive
 
-Code: `web/src/import/amf.ts` (`parseAmf`)
+Code: `web/packages/amf/src/read.ts` (`parseAmf`)
 
 - [ ] ⬜ **Texture image files in the zip (PNG, JPEG)** — all — Rodeo: — — not read: the zip's other entries are ignored
 - [ ] 🟡 **Units frame** — all — Rodeo: reads — the root's `unit` is the frame's millimetres per unit and z is up (`yUp` false), as the import expects; a file with no unit is millimetres

@@ -1,0 +1,9 @@
+// @rodeo.build/format: what every Rodeo format package shares. The contract a package keeps (contract.ts), the 3D
+// model its readers give (mesh.ts) and its writers take (scene.ts), and small helpers for files' text and polygons.
+// No dependencies but earcut, and no DOM: it runs the same in a browser, a worker, Node, Deno or Bun.
+
+export { head, versionRow, type FormatLib, type FormatSpec, type ReadOptions, type Support, type VersionRow, type WriteOptions } from "./contract.ts";
+export type { MeshLight, MeshLine, MeshModel, MeshPart, MeshTexture, MeshTree, MeshTreeGroup, MeshTreeInstance, MeshTreeNode, MeshView } from "./mesh.ts";
+export type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "./scene.ts";
+export { triangulate, type Point3, type Tri } from "./geometry.ts";
+export { baseKey, decodeText } from "./text.ts";

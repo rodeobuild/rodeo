@@ -11,7 +11,10 @@
 import type { NewShape } from "../core/types.ts";
 import { unzip } from "./zip.ts";
 import { parse3ds, parse3dsZip } from "./threeds.ts";
-import { tgaPng } from "./tga.ts";
+import { baseKey, decodeText as objText } from "@rodeo.build/format";
+import { imageMime, pictureOf } from "@rodeo.build/codecs";
+
+export { baseKey, imageMime, objText, pictureOf };
 
 export { parse3ds, parse3dsZip };
 import { evalObjCurve, type ObjCurve } from "./objCurves.ts";
@@ -38,69 +41,27 @@ export function shapeOnLayer(sh: { shape: NewShape; points?: number; paper?: { x
   return sh.shape;
 }
 
-export interface MeshPart {
-  name: string;
-  /** each face's corners, x, y, z triples, in the file's units and axes */
-  faces: number[][];
-  /** 0..1 channels */
-  color?: { r: number; g: number; b: number };
-  /** what holds it in the file (an IFC building storey), to group it with the rest held there */
+// The model's types are the @rodeo.build/format package's (mesh.ts); a MeshFile adds the 2D objects and pages Rodeo keeps.
+import type { MeshModel, MeshTree as TreeOf, MeshTreeGroup as GroupOf, MeshTreeNode as NodeOf } from "@rodeo.build/format";
+export type { MeshLight, MeshLine, MeshModel, MeshPart, MeshTexture, MeshTreeInstance, MeshView } from "@rodeo.build/format";
+import type { MeshLight, MeshLine, MeshPart, MeshTexture, MeshTreeInstance, MeshView } from "@rodeo.build/format";
+
+/** A 2D object a file gives besides its faces (a Rhino file's curves and text), as MeshFile.shapes holds them. */
+export interface MeshShape {
+  shape: NewShape;
   group?: string;
-  /** the tag it is on in the file (a SketchUp tag), the class it comes in */
   tag?: string;
-  /** 0..1, where the file's material is see-through */
-  opacity?: number;
-  /** the texture its faces show, an index into MeshFile.textures, placed on each face by `uvs` */
-  texture?: number;
-  /** with `texture`: for each face, (u, v) at each corner, as fractions of the image across and up from its lower left */
-  uvs?: number[][];
-  /** a glTF part's node's own extras, as the file gives them (rvt-rs puts its element's index there) */
-  extras?: unknown;
-  /** the id of the file's object it is (a Rhino object's), for a writer that writes the file back over itself */
+  color?: { r: number; g: number; b: number };
+  fill?: { r: number; g: number; b: number } | null;
+  weight?: number;
+  lineType?: { name: string; dashes: number[] };
+  printedLineType?: { name: string; dashes: readonly number[] };
+  points?: number;
+  paper?: { x: number; y: number };
   source?: string;
-  /**
-   * the name of the material its faces use, as the file names it (a Collada material's `name` attribute, a 3DS material's
-   * name), which a Sweet Home 3D piece's material child is matched against; unset when its faces use none or it is not one
-   */
-  material?: string;
 }
 
-/** An image textured parts show. */
-export interface MeshTexture {
-  /** the file's name for it (its material's) */
-  name: string;
-  image: Uint8Array;
-  /** a WebP, GIF or BMP image comes in as a PNG */
-  mime: "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/bmp";
-  /** how wide it is in the model, in the file's units */
-  size: number;
-  /**
-   * its image's alpha cuts it out (a glTF MASK or BLEND material's base colour): the importer gives the texture an
-   * image mask made from that alpha, which the 3D view cuts at half
-   */
-  cutout?: boolean;
-  /**
-   * with `cutout`, the picture's alpha (0 to 1) at or above which a pixel is kept, as a glTF MASK material's alphaCutoff
-   * over its factor's alpha: the mask is then white or black, cut there. Absent (a BLEND material), the mask is the alpha itself
-   */
-  cutoff?: number;
-  /**
-   * recoloured to this colour (0..255 channels), as SketchUp colorizes a material's texture: by
-   * the difference between it and the image's average colour in hue, lightness and saturation
-   * ("shift"), or with every pixel taking its hue and saturation ("tint")
-   */
-  colorize?: { color: [number, number, number]; by: "shift" | "tint" };
-}
-
-export interface MeshFile {
-  parts: MeshPart[];
-  /** what was left out, by kind (singular), with how many */
-  skipped: Record<string, number>;
-  /**
-   * the units and up axis the file says it is in (millimetres per unit, and y up or z up), so the
-   * import need not ask; left out when the file does not say (OBJ, 3DS, STL, PLY)
-   */
-  frame?: { mm: number; yUp: boolean };
+export interface MeshFile extends MeshModel<MeshShape> {
   /**
    * 2D objects (a Rhino file's curves and text) in millimetres, flat in plan, each with what holds it as a
    * part's `group` and the tag it is on as a part's `tag`. `points` sizes a text in points on paper instead (a Rhino text dot, which has no size in
@@ -116,71 +77,9 @@ export interface MeshFile {
    * (shapeOnLayer). Left out, each takes the drawing's own
    * attributes.
    */
-  shapes?: {
-    shape: NewShape;
-    group?: string;
-    tag?: string;
-    color?: { r: number; g: number; b: number };
-    fill?: { r: number; g: number; b: number } | null;
-    weight?: number;
-    lineType?: { name: string; dashes: number[] };
-    printedLineType?: { name: string; dashes: readonly number[] };
-    points?: number;
-    paper?: { x: number; y: number };
-    source?: string;
-  }[];
-  /**
-   * the model as a tree whose repeated parts are symbols (a SketchUp file's components), in the
-   * file's units, z up; its `parts` are then empty
-   */
-  tree?: MeshTree;
-  /** the images its parts' `texture` index */
-  textures?: MeshTexture[];
-  /** the tags the file hides, whose classes come in hidden */
-  hiddenTags?: string[];
-  /**
-   * every tag the file has, in its order, with its colour where it gives one (a Rhino file's layers): each
-   * gets a class, with or without objects on it, and a class made for one takes its colour as its pen
-   */
-  tags?: { name: string; color?: { r: number; g: number; b: number } }[];
-  /** the name the group holding the whole model takes, in place of the file's name (a CAD part's file and app) */
-  title?: string;
-  /** what the reader could not convert or is unsure of, as the reader gives it; logged, not drawn */
-  warnings?: string[];
+  shapes?: MeshShape[];
   /** a Rhino file's layouts, in page order: the importer makes each a sheet layer (rhinoLayouts.ts) */
   pages?: MeshPage[];
-  /** a Rhino file's named views and its model viewports, which the importer saves as views */
-  views?: { readonly named: readonly MeshView[]; readonly model: readonly MeshView[] };
-  /** the lights the file places, which the importer makes light objects of (meshLights.ts) */
-  lights?: MeshLight[];
-  /**
-   * where the point the model was moved to the origin lies in the file, in metres, x and y: a map's or
-   * survey's model (LandXML, CityGML) whose numbers are kilometres from the origin (nearOrigin)
-   */
-  moved?: readonly [number, number];
-  /**
-   * where the file puts its origin on the Earth, in degrees, and true north's azimuth from its +y axis,
-   * clockwise, in degrees, for a file that was placed (a SketchUp file's Add Location): the importer gives
-   * a drawing opened from it that georeferencing (Document Settings > Georeferencing)
-   */
-  place?: { readonly latitude: number; readonly longitude: number; readonly north: number };
-}
-
-/** A camera read from a file, in millimetres, z up. */
-export interface MeshView {
-  readonly name: string;
-  readonly projection: "parallel" | "perspective";
-  readonly location: readonly [number, number, number];
-  /** unit vectors: the way it looks, its up and its right */
-  readonly direction: readonly [number, number, number];
-  readonly up: readonly [number, number, number];
-  readonly right: readonly [number, number, number];
-  /** the view's edges across and up from its axis on its near plane, and the near distance (a parallel view's are its extent) */
-  readonly frustum: { readonly left: number; readonly right: number; readonly bottom: number; readonly top: number; readonly near: number };
-  /** the point it looks at, when the file gives one */
-  readonly target: readonly [number, number, number] | null;
-  /** classes the view shows and hides when it is opened, by name (a STEP saved view shows only its own PMI); the others are left as they are */
-  readonly classes?: Readonly<Record<string, "visible" | "hidden">>;
 }
 
 /** A layout: a page of paper with its own 2D objects and its details (views of the model), in millimetres. */
@@ -194,54 +93,10 @@ export interface MeshPage {
   readonly details: readonly { readonly name: string; readonly box: { x0: number; y0: number; x1: number; y1: number }; readonly view: MeshView | null }[];
 }
 
-/** What one container holds in a MeshTree: its own faces, by tag and colour, its groups and the symbols it places. */
-export interface MeshTreeNode {
-  parts: MeshPart[];
-  groups: MeshTreeGroup[];
-  instances: MeshTreeInstance[];
-  /** lines no face uses (a SketchUp file's loose edges and guides), each through its points, x, y, z triples */
-  lines?: MeshLine[];
-  /** points (a SketchUp file's guide points), each x, y, z */
-  points?: { at: number[]; tag?: string }[];
-  /** 2D objects (a Rhino file's curves and text), as MeshFile.shapes has them: in millimetres, whatever the tree's units */
-  shapes?: NonNullable<MeshFile["shapes"]>;
-}
-
-export interface MeshLine {
-  points: number[];
-  closed: boolean;
-  /** the tag it is on, the class it comes in */
-  tag?: string;
-  /** its pen colour, weight on paper (mm) and dashes, as a 2D object's (MeshFile.shapes); left out, the drawing's own */
-  color?: { r: number; g: number; b: number };
-  weight?: number;
-  lineType?: { name: string; dashes: number[] };
-  printedLineType?: { name: string; dashes: readonly number[] };
-}
-
-export interface MeshTreeGroup extends MeshTreeNode {
-  name: string;
-  /** the tag it is on, the class it comes in */
-  tag?: string;
-}
-
-export interface MeshTreeInstance {
-  /** index into MeshTree.symbols */
-  symbol: number;
-  /** the images of the x, y and z axes, then where the symbol's origin goes, in the file's units */
-  matrix: number[];
-  name?: string;
-  tag?: string;
-  /** the id of the file's object placing it (a Rhino block instance's) */
-  source?: string;
-}
-
-/** A model whose repeated parts are symbols, each placing only ones before it. */
-export interface MeshTree {
-  /** each with the id of the file's definition it is, where it has one (a Rhino block's) */
-  symbols: { name: string; content: MeshTreeNode; source?: string }[];
-  top: MeshTreeNode;
-}
+/** The model as a tree whose repeated parts are symbols, its nodes holding Rodeo's 2D objects too. */
+export type MeshTree = TreeOf<MeshShape>;
+export type MeshTreeNode = NodeOf<MeshShape>;
+export type MeshTreeGroup = GroupOf<MeshShape>;
 
 /** A LandXML or CityGML file named .xml (or anything else), by the root element in its first bytes. */
 export function xmlModelFormat(head: string): "landxml" | "citygml" | "gbxml" | null {
@@ -498,28 +353,6 @@ const PLURALS: Record<string, string> = {
   "alignment vertical segment of a kind Rodeo doesn't draw": "alignment vertical segments of a kind Rodeo doesn't draw",
 };
 
-/**
- * A light the file places, in the file's units and up axis as its parts are (so it moves, turns and scales with them):
- * a point light, a spot shining along its direction, or a directional (distant, sun-like) light shining along it.
- */
-export interface MeshLight {
-  kind: "point" | "spot" | "directional";
-  name?: string;
-  /** false for a light switched off in the file */
-  on: boolean;
-  /** its brightness as a factor, 1 being 100 % */
-  brightness: number;
-  at: [number, number, number];
-  /** where a spot or directional light shines (any length but 0) */
-  direction?: [number, number, number];
-  /** its colour, 0 to 1 a channel (white when left out) */
-  color?: { r: number; g: number; b: number };
-  /** a spot's cone, full angles in radians: full brightness within `beam`, nothing beyond `spread` */
-  spread?: number;
-  beam?: number;
-  /** the class it goes in, as a part's */
-  tag?: string;
-}
 
 /** Nouns whose plural is not made with an ending. */
 const IRREGULAR: Record<string, string> = { vertex: "vertices", index: "indices", axis: "axes", locus: "loci", matrix: "matrices", child: "children" };
@@ -577,18 +410,6 @@ export interface ObjRead {
   materials: number;
 }
 
-/** A file's base name in lower case, its folder stripped, with either slash: the key a file is found by. */
-export function baseKey(path: string): string {
-  return (path.split(/[\\/]/).pop() ?? "").toLowerCase();
-}
-
-/** The text of an OBJ or MTL file: UTF-8, or UTF-16 when a byte order mark says so (some exporters write it). */
-export function objText(bytes: Uint8Array): string {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
-  return new TextDecoder().decode(bytes);
-}
-
 /** Whether a word is a plain number (what a statement's numbers are, not a name or an option). */
 function isNumber(w: string): boolean {
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(w);
@@ -600,32 +421,6 @@ function indexOf(text: string, count: number): number {
   const i = Number(text);
   const at = i > 0 ? i - 1 : i < 0 ? count + i : -1;
   return at >= 0 && at < count ? at : -1;
-}
-
-/**
- * A texture picture as a texture can show it: a PNG, JPEG, GIF, WebP or BMP as it is, and a TGA (named .tga, the usual
- * picture of game and modelling formats) decoded to a PNG. Null for any other picture, or a TGA that can't be read.
- */
-export function pictureOf(bytes: Uint8Array, name: string): { image: Uint8Array; mime: MeshTexture["mime"] } | null {
-  const mime = imageMime(bytes);
-  if (mime) return { image: bytes, mime };
-  if (!/\.tga$/i.test(name)) return null;
-  try {
-    return { image: tgaPng(bytes), mime: "image/png" };
-  } catch {
-    return null;
-  }
-}
-
-/** The image type of a file's first bytes, for the types a texture can show; null for any other (a TGA, a DDS, a TIFF). */
-export function imageMime(bytes: Uint8Array): MeshTexture["mime"] | null {
-  const at = (i: number): number => bytes[i] ?? -1;
-  if (at(0) === 0x89 && at(1) === 0x50 && at(2) === 0x4e && at(3) === 0x47) return "image/png";
-  if (at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return "image/jpeg";
-  if (at(0) === 0x47 && at(1) === 0x49 && at(2) === 0x46 && at(3) === 0x38) return "image/gif";
-  if (at(0) === 0x52 && at(1) === 0x49 && at(2) === 0x46 && at(3) === 0x46 && at(8) === 0x57 && at(9) === 0x45 && at(10) === 0x42 && at(11) === 0x50) return "image/webp";
-  if (at(0) === 0x42 && at(1) === 0x4d) return "image/bmp";
-  return null;
 }
 
 /** The options a `map_Kd` line takes that this reader knows, each with how many words it takes after it. */

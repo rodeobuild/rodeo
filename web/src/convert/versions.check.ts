@@ -11,7 +11,7 @@ import { DXF_DEFAULT, DXF_VERSIONS } from "../export/dxf.ts";
 import { FBX_DEFAULT, FBX_VERSIONS } from "../export/fbx.ts";
 import { IFC_DEFAULT, IFC_VERSIONS } from "../export/ifc.ts";
 import { PDF_DEFAULT, PDF_VERSIONS } from "../export/pdf.ts";
-import { PLY_DEFAULT, PLY_VERSIONS } from "../export/ply.ts";
+import { PLY_DEFAULT, PLY_VERSIONS } from "@rodeo.build/ply";
 import { RHINO_DEFAULT, RHINO_VERSIONS } from "../export/rhino.ts";
 import { SKP_DEFAULT, SKP_VERSIONS } from "../export/skp.ts";
 import { STEP_DEFAULT, STEP_VERSIONS } from "../export/step.ts";

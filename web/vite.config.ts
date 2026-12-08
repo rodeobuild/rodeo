@@ -169,6 +169,13 @@ export default defineConfig({
   base: "./",
   define: { __RODEO_DESKTOP_VERSION__: JSON.stringify(desktopVersion), __RODEO_BUILD__: JSON.stringify(buildName) },
   plugins: [siteChrome(), devSample(), devAdmin(), ...(serverPages ? [] : [devGallery(), devConvert(), devGuide(), devLearn()])],
+  // the format packages (packages/<name>) by their npm names, from their sources, as tsconfig.json's paths map them
+  resolve: {
+    alias: [
+      { find: /^@rodeo\.build\/([\w-]+)\/info$/, replacement: `${resolve(import.meta.dirname, "packages")}/$1/src/info.ts` },
+      { find: /^@rodeo\.build\/([\w-]+)$/, replacement: `${resolve(import.meta.dirname, "packages")}/$1/src/index.ts` },
+    ],
+  },
   // /api (and the collaboration socket) go to the openvwx server in development (docs/PLATFORM.md)
   server: { port: 5173, strictPort: true, proxy: { "/api": { target: serverUrl, ws: true }, [SERVER_PAGES]: { target: serverUrl }, "/sitemap-forum.xml": { target: serverUrl } } },
   build: {

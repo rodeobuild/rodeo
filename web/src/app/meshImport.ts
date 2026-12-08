@@ -530,7 +530,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await import("../import/vrml.ts")).parseVrml(bytes, files, name);
     }
     case "amf":
-      return (await import("../import/amf.ts")).parseAmf(bytes);
+      return (await import("@rodeo.build/amf")).parseAmf(bytes);
     // a survey's or a city's model, in its map's coordinates, moved near the origin (the toast says from where)
     case "landxml":
       return nearOrigin((await import("../import/landxml.ts")).parseLandXml(new TextDecoder().decode(bytes)));
@@ -620,7 +620,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       // the picture its texture coordinates map, picked or dropped beside it
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
-      return (await import("../import/ply.ts")).parsePly(bytes, base, files);
+      return (await import("@rodeo.build/ply")).parsePly(bytes, base, files);
     }
     case "3mf":
       return (await import("../import/threemf.ts")).parse3mf(bytes);
@@ -641,18 +641,18 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "abc":
       return (await import("../import/abc.ts")).readAbc(bytes, name);
     case "off":
-      return (await import("../import/off.ts")).readOff(bytes, name);
+      return (await import("@rodeo.build/off")).readOff(bytes, name);
     case "vox":
-      return (await import("../import/vox.ts")).readVox(bytes, name);
+      return (await import("@rodeo.build/vox")).readVox(bytes, name);
     case "ac":
     case "x":
     case "ms3d": {
       // the model's pictures, picked or dropped beside it, found by base name
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
-      if (format === "ac") return (await import("../import/ac3d.ts")).readAc3d(bytes, name, files);
-      if (format === "x") return (await import("../import/directx.ts")).readDirectX(bytes, name, files);
-      return (await import("../import/ms3d.ts")).readMs3d(bytes, name, files);
+      if (format === "ac") return (await import("@rodeo.build/ac3d")).readAc3d(bytes, name, files);
+      if (format === "x") return (await import("@rodeo.build/directx")).readDirectX(bytes, name, files);
+      return (await import("@rodeo.build/ms3d")).readMs3d(bytes, name, files);
     }
     case "3dtiles": {
       // a zip of a tileset's folder, or a tileset.json or a tile with the files it names picked or dropped beside it
@@ -669,7 +669,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       // the object's pictures, picked or dropped beside it, found by base name
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
-      return (await import("../import/lwo.ts")).readLwo(bytes, name, files);
+      return (await import("@rodeo.build/lwo")).readLwo(bytes, name, files);
     }
     case "houdini":
       return (await import("../import/houdini.ts")).readHoudiniGeo(bytes, name);

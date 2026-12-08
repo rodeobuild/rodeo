@@ -2,35 +2,23 @@
 // how far each is supported. It is the one source for the versions an export offers (the editor's
 // version picker, the command line's --as), and for docs/VERSIONS.md, which scripts/versions.ts
 // writes from it. To add support for a version: make the reader or writer handle it, add a check,
-// then change its row here and run `npx tsx scripts/versions.ts write`. No DOM.
+// then change its row here and run `npx tsx scripts/versions.ts write`. A format with its own package
+// (web/packages/<name>) keeps its rows in that package's info.ts, which this ledger takes as they are. No DOM.
 
 import { VWX_EXPORT_YEARS } from "../core/yearExport.ts";
+import { ac3dSpec } from "@rodeo.build/ac3d/info";
+import { amfSpec } from "@rodeo.build/amf/info";
+import { directxSpec } from "@rodeo.build/directx/info";
+import { lwoSpec } from "@rodeo.build/lwo/info";
+import { ms3dSpec } from "@rodeo.build/ms3d/info";
+import { offSpec } from "@rodeo.build/off/info";
+import { plySpec } from "@rodeo.build/ply/info";
+import { voxSpec } from "@rodeo.build/vox/info";
 
-/**
- * How far a version is supported in one direction:
- *   yes       it works, and was checked with a real file of that version (reading) or by a reader
- *             that is not Rodeo's own (writing)
- *   part      it works with known gaps, or was checked only against Rodeo's own reader
- *   untested  it should work as its neighbours do, but no file of that version has been tried
- *   no        not supported yet
- */
-export type Support = "yes" | "part" | "untested" | "no";
-
-/** One version of a format. */
-export interface VersionRow {
-  /** what --as takes and the picker stores: "2000", "ap214", "2x3"; unique within its format */
-  readonly id: string;
-  /** as people call it: "AutoCAD 2000 to 2002" */
-  readonly name: string;
-  /** what the file itself says, where a reader can tell: "AC1015", "IFC2X3", "7400" */
-  readonly marker?: string;
-  /** the year it came out */
-  readonly year?: number;
-  readonly read: Support;
-  readonly write: Support;
-  /** what is missing, or how it was checked; a plain sentence without a full stop */
-  readonly note?: string;
-}
+// Support (how far a version is supported in one direction) and VersionRow (one version of a format) are the
+// format packages' own (@rodeo.build/format's contract.ts), so a package's versions drop into this ledger as they are.
+export type { Support, VersionRow } from "@rodeo.build/format";
+import { versionRow as row, type Support, type VersionRow } from "@rodeo.build/format";
 
 /** A format and its versions, oldest first. */
 export interface FormatVersions {
@@ -48,16 +36,6 @@ export interface FormatVersions {
   readonly check?: string;
   readonly versions: readonly VersionRow[];
 }
-
-const row = (id: string, name: string, year: number | undefined, marker: string | undefined, read: Support, write: Support, note?: string): VersionRow => ({
-  id,
-  name,
-  ...(year === undefined ? {} : { year }),
-  ...(marker === undefined ? {} : { marker }),
-  read,
-  write,
-  ...(note === undefined ? {} : { note }),
-});
 
 /** What every Vectorworks year Rodeo writes is checked by, and not checked by. */
 const VW_WRITTEN = "matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material; not yet opened in Vectorworks itself";
@@ -339,31 +317,12 @@ export const LEDGER: readonly FormatVersions[] = [
     row("HDF5", "Alembic 1.0 to 1.1 (HDF5)", 2011, "\\x89HDF magic", "no", "no", "refused: re-export with any Alembic 1.5 or later exporter (Ogawa), then import that"),
     row("Ogawa", "Alembic 1.5 on (Ogawa)", 2013, "Ogawa magic", "part", "no", "public test archives: polygon meshes and subdivision cages placed by their transforms, at the first frame; points, curves, cameras, face sets and materials are counted; UVs, normals and colours are not read"),
   ] },
-  { format: "off", name: "OFF", extensions: ["off"], group: "model", versions: [
-    row("OFF", "OFF, COFF, NOFF, STOFF, 4OFF", undefined, "OFF header word, with C, N, ST or 4 before it", "yes", "no", "positions and faces (concave ones too), face colours; normals and texture coordinates are passed over; public test files read"),
-    row("nOFF", "n-dimensional OFF", undefined, "nOFF header word", "no", "no", "refused: only three-dimensional OFF is read"),
-  ] },
-  { format: "ac", name: "AC3D", extensions: ["ac", "acc"], group: "model", versions: [
-    row("AC3Db", "AC3D (AC3Db)", undefined, "AC3Db", "yes", "no", "objects with their placing, surfaces with their materials' colours and transparency, and textures beside the file; lines and lights are counted; UTF-8 and UTF-16 files too; assimp's public test files read"),
-    row("AC3Dc+", "AC3D (AC3Dc and later)", undefined, "AC3Dc, AC3Dd …", "no", "no", "refused naming the version; no public file to test on"),
-  ] },
-  { format: "x", name: "DirectX", extensions: ["x"], group: "model", versions: [
-    row("0302", "DirectX .x 0302", undefined, "xof 0302txt / bin", "part", "no", "text and binary: frames with their matrices, meshes, material colours and textures beside the file; animation and skinning are counted; compressed files (tzip, bzip) are refused"),
-    row("0303", "DirectX .x 0303", undefined, "xof 0303txt / bin", "part", "no", "as 0302; assimp's public test files read"),
-  ] },
-  { format: "ms3d", name: "MilkShape 3D", extensions: ["ms3d"], group: "model", versions: [
-    row("3", "MilkShape 3D version 3", undefined, "MS3D000000, version 3", "untested", "no", "read by the version 4 layout; no public file to test on"),
-    row("4", "MilkShape 3D version 4", undefined, "MS3D000000, version 4", "yes", "no", "groups with their materials' colours, transparency and textures beside the file; joints and animation are counted; public test models read"),
-  ] },
-  { format: "vox", name: "MagicaVoxel", extensions: ["vox"], group: "model", versions: [
-    row("150", "MagicaVoxel 0.98 to 0.99.6", undefined, "VOX then int32 150", "yes", "no", "models with their palette colours, placed by the scene graph when there is one; hidden objects and layers left out; materials other than diffuse drawn as their colours; public models read"),
-    row("200", "MagicaVoxel 0.99.7 on", undefined, "VOX then int32 200", "yes", "no", "as 150; a public 200 file reads"),
-  ] },
-  { format: "lwo", name: "LightWave 3D", extensions: ["lwo"], group: "model", versions: [
-    row("LWOB", "LightWave 5.6 and earlier", undefined, "FORM … LWOB", "part", "no", "public test objects: points, faces and surfaces' colours; detail polygons and textures are not read"),
-    row("LWO2", "LightWave 6 to 2015", 2000, "FORM … LWO2", "part", "no", "public test objects: layers, faces (concave ones too), surfaces' colours and transparency, and UV-mapped pictures beside the file; subdivision patches come in as their cage; projected pictures, vertex colours and normals are not read"),
-    row("LWO3", "LightWave 2015 on", 2015, "FORM … LWO3", "untested", "no", "read by the LWO2 rules with a warning; no public file to test on"),
-  ] },
+  { format: "off", name: "OFF", extensions: offSpec.extensions, group: "model", versions: offSpec.versions },
+  { format: "ac", name: "AC3D", extensions: ac3dSpec.extensions, group: "model", versions: ac3dSpec.versions },
+  { format: "x", name: "DirectX", extensions: directxSpec.extensions, group: "model", versions: directxSpec.versions },
+  { format: "ms3d", name: "MilkShape 3D", extensions: ms3dSpec.extensions, group: "model", versions: ms3dSpec.versions },
+  { format: "vox", name: "MagicaVoxel", extensions: voxSpec.extensions, group: "model", versions: voxSpec.versions },
+  { format: "lwo", name: "LightWave 3D", extensions: lwoSpec.extensions, group: "model", versions: lwoSpec.versions },
   { format: "houdini", name: "Houdini", extensions: ["geo", "bgeo"], group: "model", versions: [
     row("12", "Houdini 12 and older", undefined, "PGEOMETRY or Bgeo", "no", "no", "the classic form: refused, save from Houdini 13 or later"),
     row("13.0", "Houdini 13.0", undefined, "fileversion 13.0.x", "part", "no", "public text and binary pairs: points, run and Poly polygons, primitive groups, material names and Cd colours; open polygons as 3D polylines; volumes and packed primitives counted"),
@@ -465,11 +424,11 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "usdz", name: "USD", extensions: ["usdz", "usd", "usda", "usdc"], group: "model", writes: "usdz", check: "usdchecker", versions: [row("usda", "USD text (usda 1.0)", 2016, "#usda 1.0", "yes", "no"), row("usdc", "USD binary (crate 0.4 to 0.16)", 2016, "PXR-USDC", "yes", "no", "USD 25.02 and 26.11 write a file in each crate version from 0.4.0 to 0.16.0, and each reads"), row("usdz", "USDZ package", 2018, undefined, "yes", "part")] },
   { format: "obj", name: "Wavefront OBJ", extensions: ["obj"], group: "model", writes: "obj", check: "Blender imports the zip with its material, picture and UVs", versions: single("obj", "OBJ", 1990, undefined, "yes", "part", "the format has one version; a textured drawing exports as a zip of the .obj, its .mtl and pictures, which Blender and Rodeo read back with the textures") },
   { format: "stl", name: "STL", extensions: ["stl"], group: "model", writes: "binary", check: "Blender imports it from the command line", versions: [row("ascii", "STL text", 1987, "solid", "yes", "yes", "several solids in one file; 8 of 8 public assimp files read"), row("binary", "STL binary", 1987, undefined, "yes", "yes", "VisCAM and SolidView face colours and the Materialise COLOR= header are read; damaged and NaN facets are counted")] },
-  { format: "ply", name: "PLY", extensions: ["ply"], group: "model", writes: "binary", check: "Blender imports it from the command line", versions: [row("ascii", "PLY 1.0 text", 1994, "format ascii 1.0", "yes", "yes"), row("binary", "PLY 1.0 binary", 1994, "format binary_little_endian 1.0", "yes", "yes")] },
+  { format: "ply", name: "PLY", extensions: plySpec.extensions, group: "model", writes: plySpec.writes, check: "Blender imports it from the command line", versions: plySpec.versions },
   { format: "3ds", name: "3D Studio", extensions: ["3ds"], group: "model", writes: "3", versions: single("3", "3DS (mesh version 3)", 1994, "M3D version 3", "yes", "part", "materials' colours, transparency and pictures (picked or dropped with the file); the master scale is reported, not applied; 9 of 9 public assimp files read") },
   { format: "3mf", name: "3MF", extensions: ["3mf"], group: "model", writes: "1", check: "lib3mf (the 3MF Consortium's reader) reads it in strict mode", versions: single("1", "3MF core 1.x", 2015, undefined, "yes", "yes", "colours, base materials, textures and beam lattices (as struts with sphere or half-sphere caps); sliced objects are drawn from their meshes; all 23 3MF Consortium samples read. Written as core 1.x in millimetres with base-material colours and materials-extension textures; all 23 samples written back read in lib3mf (the consortium's reader) with the same triangles") },
   { format: "wrl", name: "VRML and X3D", extensions: ["wrl", "wrz", "x3d", "x3dv", "x3dz"], group: "model", versions: [row("vrml1", "VRML 1.0", 1994, "#VRML V1.0", "part", "no", "12 of 13 public scenes draw (faces, lines or points); an Inline reads the file picked with it; text left out"), row("vrml97", "VRML 97 (2.0)", 1997, "#VRML V2.0", "part", "no", "3 of 3 public scenes; PROTO bodies expanded; textures and Inline files read when picked with the scene; ROUTEs left out"), row("x3d3", "X3D 3.x", 2004, 'version="3.x"', "part", "no", "19 of 23 public files draw, XML and classic (3 have no geometry); X3D binary refused"), row("x3d4", "X3D 4.0", 2023, 'version="4.0"', "part", "no", "3 public solids read once their lower-case tags are capitalised (refused as written); no 4.0-only node seen")] },
-  { format: "amf", name: "AMF", extensions: ["amf"], group: "model", versions: single("1.1", "AMF 1.1", 2013, "<amf", "part", "no", "11 assimp files and Slic3r's read, zipped or plain; textures and curved triangles left out") },
+  { format: "amf", name: "AMF", extensions: amfSpec.extensions, group: "model", versions: amfSpec.versions },
   { format: "u3d", name: "3D PDF", extensions: ["u3d", "prc"], group: "model", versions: [
     row("u3d", "U3D (ECMA-363)", 2005, "U3D\\0 header block, version 0.0", "part", "no", "base meshes and progressive detail with their materials' colours, placed by their nodes, from a .u3d or a PDF's 3D streams; three public files read whole, a fourth (progressive) stops partway and is left out; lines, points, textures, views and lights are counted"),
     row("prc", "PRC (ISO 14739)", 2014, "PRC magic", "no", "no", "the stream is found in a PDF and refused naming it (no public PRC with tessellation has been found to test on)"),

@@ -46,7 +46,7 @@ Code: `readJtFile`.
 
 - [x] ✅ **Segment header (id, type, length)** — 8, 9, 10 — Rodeo: `readJtFile` — checks: segment (check 1) — 24 bytes; type and length must agree with the TOC entry, else refused.
 - [ ] 🟡 **Compression block (flag, length, algorithm byte)** — types 1, 2, 3, 4, 17, 18, 20, 24, 30 — Rodeo: `readJtFile` — flag 2 with algorithm 2 is zlib, read; flag 3 with algorithm 3 is LZMA, counted in `skipped`; algorithm 1 is raw. zlib seen on 8.x and 9.5 segments; LZMA seen on 10.3 (5 segments).
-- [x] ✅ **zlib segment data** — 8.0, 8.1, 9.5 — Rodeo: `inflate` from `export/flate.ts` (synchronous, Node and the browser; takes a whole zlib stream) — checks: walk over 6 public files.
+- [x] ✅ **zlib segment data** — 8.0, 8.1, 9.5 — Rodeo: `inflate` from `web/packages/codecs/src/flate.ts` (synchronous, Node and the browser; takes a whole zlib stream) — checks: walk over 6 public files.
 - [x] ✅ **LZMA segment data (XZ with LZMA2)** — 10.3 (5 segments, 7921 bytes) — Rodeo: `decodeXz` and `decodeLzma2` in `lzma.ts`, `readJtFile` — checks: lzma.check (XZ, CRC64 flag, LZMA2 stored and LZMA chunks, refusals); all 5 segments of 10.3 decode. A segment that fails to decode is counted in `skipped` with its reason. Not checked: multi-chunk LZMA2 streams (over 64 KB packed), which the public files do not contain.
 - [ ] 🟠 **Segment type 31** — 10.3 (one segment, compression not identified) — Rodeo: not walked, counted as unknown — seen in example_block_jt10.3.jt; the type is not named in the reference we read.
 

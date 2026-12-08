@@ -1,0 +1,428 @@
+// The format packages (web/packages/<name>): checks that they keep their structure, writes their READMEs' version
+// tables, and builds and tries them as npm would ship them. Run from web/:
+//   npx tsx scripts/packages.ts check          every package's rules (below); exits 1 when one is broken
+//   npx tsx scripts/packages.ts write          rewrites the generated parts of the READMEs, then checks
+//   npx tsx scripts/packages.ts build [name…]  dist/ for each package (or the ones named): ES modules, types, LICENSE
+//   npx tsx scripts/packages.ts try            builds them all, packs each as `npm pack` would, installs the packs
+//                                              in an empty project outside the repository, and reads and writes
+//                                              files through them there under Node and a strict TypeScript
+//
+// The rules `check` keeps:
+// - a package is a folder with package.json, README.md and src/index.ts; its name is @rodeo.build/<folder>
+// - its code (src/, not its *.check.ts) imports only its own files, the packages and npm modules its package.json
+//   depends on, and nothing from the editor (web/src), Node (node:) or the DOM: packages/tsconfig.json typechecks it
+//   with nothing but ECMAScript and TextDecoder/TextEncoder (env.d.ts)
+// - packages depend on each other in one direction only (no cycles)
+// - a format package (one with src/info.ts) exports its spec from there and its FormatLib from src/index.ts, says
+//   so in package.json ("./info"), is listed in web/src/convert/packages.ts, writes exactly when its spec names a
+//   version it writes, and its README's versions table is the one `write` makes from its spec
+// - its checks (src/*.check.ts) import only its own files, the packages it depends on and node:
+
+import { execFileSync } from "node:child_process";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { FormatLib, FormatSpec, VersionRow } from "@rodeo.build/format";
+
+const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(web, "..");
+const packagesDir = join(web, "packages");
+const SCOPE = "@rodeo.build/";
+
+interface Manifest {
+  name: string;
+  version: string;
+  description?: string;
+  license?: string;
+  type?: string;
+  sideEffects?: boolean;
+  exports?: Record<string, { types?: string; default?: string }>;
+  files?: string[];
+  dependencies?: Record<string, string>;
+}
+
+interface Pkg {
+  /** the folder's name, which is the package's name after the scope */
+  dir: string;
+  path: string;
+  manifest: Manifest;
+  /** a format package: one with src/info.ts */
+  format: boolean;
+}
+
+/** Every package, by folder, in name order. */
+function packages(): Pkg[] {
+  return readdirSync(packagesDir)
+    .filter((d) => existsSync(join(packagesDir, d, "package.json")))
+    .sort()
+    .map((dir) => {
+      const path = join(packagesDir, dir);
+      return { dir, path, manifest: JSON.parse(readFileSync(join(path, "package.json"), "utf8")) as Manifest, format: existsSync(join(path, "src/info.ts")) };
+    });
+}
+
+/** Every .ts file under a folder, as paths. */
+function tsFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(dir)) {
+    const p = join(dir, e);
+    if (statSync(p).isDirectory()) out.push(...tsFiles(p));
+    else if (p.endsWith(".ts")) out.push(p);
+  }
+  return out.sort();
+}
+
+/** The module specifiers a file imports or re-exports, static and dynamic. */
+function specifiers(text: string): string[] {
+  const out = new Set<string>();
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+  for (const m of code.matchAll(/(?:^|[\s;])(?:import|export)\s[^"'`;]*?from\s*["']([^"']+)["']/gm)) out.add(m[1]!);
+  for (const m of code.matchAll(/(?:^|[\s;])import\s*["']([^"']+)["']/gm)) out.add(m[1]!);
+  for (const m of code.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)) out.add(m[1]!);
+  return [...out];
+}
+
+/** The npm package a bare specifier names: "@scope/name" or "name". */
+function packageOf(spec: string): string {
+  const parts = spec.split("/");
+  return spec.startsWith("@") ? `${parts[0]}/${parts[1]}` : parts[0]!;
+}
+
+// ---- check ------------------------------------------------------------------------
+
+function check(): string[] {
+  const problems: string[] = [];
+  const say = (pkg: Pkg | string, what: string): void => {
+    problems.push(`${typeof pkg === "string" ? pkg : `packages/${pkg.dir}`}: ${what}`);
+  };
+  const all = packages();
+  const names = new Set(all.map((p) => SCOPE + p.dir));
+  const webDeps = (JSON.parse(readFileSync(join(web, "package.json"), "utf8")) as Manifest).dependencies ?? {};
+
+  for (const pkg of all) {
+    const m = pkg.manifest;
+    if (m.name !== SCOPE + pkg.dir) say(pkg, `package.json names it ${m.name}, not ${SCOPE}${pkg.dir}`);
+    if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(m.version ?? "")) say(pkg, `its version "${m.version}" isn't semver`);
+    if (!m.license) say(pkg, "package.json has no licence");
+    if (!m.description) say(pkg, "package.json has no description");
+    if (m.type !== "module") say(pkg, 'package.json must say "type": "module"');
+    if (m.sideEffects !== false) say(pkg, 'package.json must say "sideEffects": false');
+    if (!m.files?.includes("dist/")) say(pkg, 'package.json\'s "files" must ship dist/');
+    if (m.exports?.["."]?.default !== "./dist/index.js" || m.exports?.["."]?.types !== "./dist/index.d.ts") say(pkg, 'package.json\'s "exports" "." must be ./dist/index.js with ./dist/index.d.ts');
+    if (pkg.format && (m.exports?.["./info"]?.default !== "./dist/info.js" || m.exports?.["./info"]?.types !== "./dist/info.d.ts")) say(pkg, 'a format package exports "./info" (./dist/info.js with ./dist/info.d.ts)');
+    if (!pkg.format && m.exports?.["./info"]) say(pkg, 'exports "./info" but has no src/info.ts');
+    if (!existsSync(join(pkg.path, "README.md"))) say(pkg, "has no README.md");
+    if (!existsSync(join(pkg.path, "src/index.ts"))) say(pkg, "has no src/index.ts");
+    const deps = m.dependencies ?? {};
+    for (const [dep, version] of Object.entries(deps)) {
+      if (dep.startsWith(SCOPE)) {
+        if (!names.has(dep)) say(pkg, `depends on ${dep}, which isn't a package here`);
+        else {
+          const other = all.find((p) => SCOPE + p.dir === dep)!;
+          if (version !== other.manifest.version) say(pkg, `depends on ${dep} ${version}, but that package is ${other.manifest.version}`);
+        }
+      } else if (webDeps[dep] === undefined) say(pkg, `depends on ${dep}, which web/package.json doesn't install`);
+      else if (webDeps[dep]!.replace(/^[\^~]/, "") !== version.replace(/^[\^~]/, "")) say(pkg, `depends on ${dep} ${version}, but web/ installs ${webDeps[dep]}`);
+    }
+
+    // imports
+    for (const file of tsFiles(join(pkg.path, "src"))) {
+      const isCheck = file.endsWith(".check.ts");
+      const rel = relative(packagesDir, file);
+      for (const spec of specifiers(readFileSync(file, "utf8"))) {
+        if (spec.startsWith(".")) {
+          const target = resolve(dirname(file), spec);
+          if (!target.startsWith(join(pkg.path, "src") + "/")) say(rel, `imports ${spec}, outside its package's src/`);
+          else if (!isCheck && target.endsWith(".check.ts")) say(rel, `imports the check ${spec}`);
+        } else if (spec.startsWith("node:")) {
+          if (!isCheck) say(rel, `imports ${spec}: a package's code runs where Node doesn't`);
+        } else {
+          const dep = packageOf(spec);
+          if (dep === m.name) say(rel, `imports its own package by name (${spec}); use a relative path`);
+          else if (deps[dep] === undefined) say(rel, `imports ${spec}, but package.json doesn't depend on ${dep}`);
+          else if (dep.startsWith(SCOPE) && spec !== dep && spec !== `${dep}/info`) say(rel, `imports ${spec}: a package is imported as ${dep} or ${dep}/info`);
+        }
+      }
+    }
+  }
+
+  // no cycles between packages
+  const visiting = new Set<string>();
+  const done = new Set<string>();
+  const visit = (name: string, path: string[]): void => {
+    if (done.has(name)) return;
+    if (visiting.has(name)) {
+      say("packages", `depend on each other in a circle: ${[...path, name].join(" → ")}`);
+      return;
+    }
+    visiting.add(name);
+    const pkg = all.find((p) => SCOPE + p.dir === name);
+    for (const dep of Object.keys(pkg?.manifest.dependencies ?? {}).filter((d) => d.startsWith(SCOPE))) visit(dep, [...path, name]);
+    visiting.delete(name);
+    done.add(name);
+  };
+  for (const n of names) visit(n, []);
+
+  // every format package is listed in the editor's registry
+  const registry = readFileSync(join(web, "src/convert/packages.ts"), "utf8");
+  for (const pkg of all.filter((p) => p.format)) {
+    if (!registry.includes(`"${SCOPE}${pkg.dir}/info"`)) say(pkg, "is a format package not listed in web/src/convert/packages.ts");
+  }
+
+  // packages/tsconfig.json: no DOM, no Node
+  try {
+    execFileSync(join(web, "node_modules/.bin/tsc"), ["-p", join(packagesDir, "tsconfig.json")], { cwd: web, stdio: "pipe" });
+  } catch (err) {
+    const out = String((err as { stdout?: Buffer }).stdout ?? err).trim();
+    say("packages/tsconfig.json", `the packages don't typecheck on their own (no DOM, no Node):\n${out}`);
+  }
+  return problems;
+}
+
+/** The specs and libs of the format packages, loaded from their sources. */
+async function formatLibs(): Promise<{ pkg: Pkg; spec: FormatSpec; lib: FormatLib }[]> {
+  const out: { pkg: Pkg; spec: FormatSpec; lib: FormatLib }[] = [];
+  for (const pkg of packages().filter((p) => p.format)) {
+    const info = (await import(join(pkg.path, "src/info.ts"))) as Record<string, unknown>;
+    const index = (await import(join(pkg.path, "src/index.ts"))) as Record<string, unknown>;
+    const spec = Object.values(info).find((v): v is FormatSpec => typeof v === "object" && v !== null && "detect" in v && "versions" in v);
+    const lib = Object.values(index).find((v): v is FormatLib => typeof v === "object" && v !== null && "detect" in v && ("read" in v || "write" in v));
+    if (spec && lib) out.push({ pkg, spec, lib });
+  }
+  return out;
+}
+
+/** What the specs and libs of the format packages break of the rules. */
+async function checkSpecs(): Promise<string[]> {
+  const problems: string[] = [];
+  const libs = await formatLibs();
+  const formats = packages().filter((p) => p.format);
+  for (const pkg of formats) if (!libs.some((l) => l.pkg.dir === pkg.dir)) problems.push(`packages/${pkg.dir}: src/info.ts must export a FormatSpec and src/index.ts a FormatLib`);
+  const ids = new Map<string, string>();
+  for (const { pkg, spec, lib } of libs) {
+    const say = (what: string): void => {
+      problems.push(`packages/${pkg.dir}: ${what}`);
+    };
+    if (ids.has(spec.id)) say(`its id "${spec.id}" is also ${ids.get(spec.id)}'s`);
+    ids.set(spec.id, pkg.dir);
+    if (lib.id !== spec.id || lib.versions !== spec.versions) say("its FormatLib must be its spec with read and write added ({ ...spec, read, write })");
+    if (spec.extensions.length === 0 || spec.extensions.some((e) => e !== e.toLowerCase() || e.startsWith("."))) say("extensions are in lower case, without the dot, and there is at least one");
+    const versionIds = new Set<string>();
+    for (const v of spec.versions) {
+      if (versionIds.has(v.id)) say(`two versions are "${v.id}"`);
+      versionIds.add(v.id);
+    }
+    const written = spec.versions.filter((v) => v.write !== "no");
+    if (spec.writes !== undefined && !written.some((v) => v.id === spec.writes)) say(`writes "${spec.writes}", which isn't a version it writes`);
+    if (spec.writes === undefined && written.length > 0) say("has versions it writes, so its spec names the one it writes by default (writes)");
+    if ((spec.writes !== undefined) !== (typeof lib.write === "function")) say("has a write function exactly when its spec says which version it writes");
+    if (spec.versions.some((v) => v.read !== "no") !== (typeof lib.read === "function")) say("has a read function exactly when a version reads");
+    if (spec.detect(new Uint8Array(0))) say("detects empty bytes as its format");
+    const readme = readFileSync(join(pkg.path, "README.md"), "utf8");
+    const table = versionsBlock(spec);
+    if (!readme.includes(table)) say("README.md's versions table is out of date: run `npx tsx scripts/packages.ts write`");
+  }
+  return problems;
+}
+
+// ---- write ------------------------------------------------------------------------
+
+const START = "<!-- versions:start -->";
+const END = "<!-- versions:end -->";
+const MARK: Record<VersionRow["read"], string> = { yes: "yes", part: "partly", untested: "untested", no: "—" };
+
+/** The README's versions table, between its markers, made from the spec. */
+function versionsBlock(spec: FormatSpec): string {
+  const rows = spec.versions.map((v) => {
+    const cell = (s: string): string => s.replace(/\|/g, "\\|");
+    return `| ${cell(v.name)} | ${v.marker ? `\`${cell(v.marker)}\`` : ""} | ${MARK[v.read]} | ${MARK[v.write]} | ${cell(v.note ?? "")} |`;
+  });
+  return [START, "Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write`.", "", "| Version | The file says | Reads | Writes | Notes |", "|---|---|---|---|---|", ...rows, END].join("\n");
+}
+
+async function write(): Promise<void> {
+  for (const { pkg, spec } of await formatLibs()) {
+    const file = join(pkg.path, "README.md");
+    const text = readFileSync(file, "utf8");
+    const a = text.indexOf(START);
+    const b = text.indexOf(END);
+    if (a < 0 || b < a) {
+      console.error(`packages/${pkg.dir}/README.md has no ${START} … ${END} to write the versions table between`);
+      process.exitCode = 1;
+      continue;
+    }
+    const next = text.slice(0, a) + versionsBlock(spec) + text.slice(b + END.length);
+    if (next !== text) {
+      writeFileSync(file, next);
+      console.log(`wrote packages/${pkg.dir}/README.md`);
+    }
+  }
+}
+
+// ---- build ------------------------------------------------------------------------
+
+/** dist/ for each package named (all when none): ES modules bundled per package, their types, and the LICENSE. */
+function build(only: string[]): Pkg[] {
+  const all = packages();
+  const chosen = only.length ? all.filter((p) => only.includes(p.dir)) : all;
+  for (const n of only) if (!all.some((p) => p.dir === n)) throw new Error(`no package ${n} in web/packages`);
+  // the types of every package in one run, then each package's share copied into its dist/
+  const types = join(packagesDir, ".types");
+  rmSync(types, { recursive: true, force: true });
+  const config = join(packagesDir, "tsconfig.build.json");
+  writeFileSync(
+    config,
+    JSON.stringify({
+      extends: "./tsconfig.json",
+      compilerOptions: { noEmit: false, declaration: true, emitDeclarationOnly: true, rewriteRelativeImportExtensions: true, rootDir: ".", outDir: "./.types" },
+    }),
+  );
+  try {
+    execFileSync(join(web, "node_modules/.bin/tsc"), ["-p", config], { cwd: web, stdio: "inherit" });
+  } finally {
+    rmSync(config, { force: true });
+  }
+  const { buildSync } = createRequire(join(web, "package.json"))("esbuild") as typeof import("esbuild");
+  for (const pkg of chosen) {
+    const dist = join(pkg.path, "dist");
+    rmSync(dist, { recursive: true, force: true });
+    const entries = ["src/index.ts", ...(pkg.format ? ["src/info.ts"] : [])].map((e) => join(pkg.path, e));
+    buildSync({
+      entryPoints: entries,
+      outdir: dist,
+      bundle: true,
+      splitting: true,
+      format: "esm",
+      platform: "neutral",
+      target: "es2022",
+      // its dependencies stay imports, so each package is installed once and shared
+      external: [...Object.keys(pkg.manifest.dependencies ?? {}), `${SCOPE}*`],
+      tsconfig: join(packagesDir, "tsconfig.json"),
+      legalComments: "inline",
+      logLevel: "warning",
+    });
+    // the .d.ts files, their imports of each other ending .js as the emitted modules do
+    const from = join(types, pkg.dir, "src");
+    for (const f of readdirSync(from).filter((f) => f.endsWith(".d.ts") && !f.endsWith(".check.d.ts"))) {
+      const text = readFileSync(join(from, f), "utf8").replace(/(from\s*["']\.{1,2}\/[^"']+)\.ts(["'])/g, "$1.js$2");
+      writeFileSync(join(dist, f), text);
+    }
+    copyFileSync(join(root, "LICENSE"), join(pkg.path, "LICENSE"));
+    console.log(`built packages/${pkg.dir}/dist (${readdirSync(dist).length} files)`);
+  }
+  rmSync(types, { recursive: true, force: true });
+  return chosen;
+}
+
+// ---- try --------------------------------------------------------------------------
+
+/** Builds and packs every package, installs the packs in an empty project and uses them there, as someone would. */
+function tryThem(): void {
+  const built = build([]);
+  const work = mkdtempSync(join(tmpdir(), "rodeo-packages-"));
+  try {
+    const packs = join(work, "packs");
+    mkdirSync(packs);
+    for (const pkg of built) execFileSync("npm", ["pack", "--pack-destination", packs, "--silent"], { cwd: pkg.path, stdio: "pipe" });
+    // the project: each pack unpacked into node_modules as npm installs it, with earcut from web/ (no network)
+    const project = join(work, "project");
+    const modules = join(project, "node_modules");
+    mkdirSync(join(modules, "@rodeo.build"), { recursive: true });
+    for (const pkg of built) {
+      const tgz = readdirSync(packs).find((f) => f.startsWith(`rodeo.build-${pkg.dir}-`))!;
+      const into = join(modules, "@rodeo.build", pkg.dir);
+      mkdirSync(into);
+      execFileSync("tar", ["-xzf", join(packs, tgz), "-C", into, "--strip-components=1"]);
+      const shipped = execFileSync("tar", ["-tzf", join(packs, tgz)], { encoding: "utf8" }).trim().split("\n");
+      if (shipped.some((f) => f.includes("/src/") || f.endsWith(".check.ts"))) throw new Error(`${tgz} ships its sources or checks`);
+      if (!shipped.includes("package/LICENSE") || !shipped.includes("package/README.md")) throw new Error(`${tgz} ships no LICENSE or README.md`);
+    }
+    cpSync(join(web, "node_modules/earcut"), join(modules, "earcut"), { recursive: true });
+    writeFileSync(join(project, "package.json"), JSON.stringify({ name: "try-rodeo-packages", private: true, type: "module" }));
+    writeFileSync(join(project, "try.mjs"), TRY_JS);
+    console.log(execFileSync(process.execPath, ["try.mjs"], { cwd: project, encoding: "utf8" }).trimEnd());
+    // a strict TypeScript project of its own, resolving the packages as Node does, with no DOM types
+    writeFileSync(join(project, "try.ts"), TRY_TS);
+    writeFileSync(
+      join(project, "tsconfig.json"),
+      JSON.stringify({ compilerOptions: { target: "ES2022", module: "nodenext", moduleResolution: "nodenext", strict: true, noEmit: true, lib: ["ES2022"], types: [], skipLibCheck: false }, files: ["try.ts"] }),
+    );
+    execFileSync(join(web, "node_modules/.bin/tsc"), ["-p", project], { cwd: project, stdio: "inherit" });
+    console.log("ok   a strict TypeScript project (nodenext, no DOM, skipLibCheck off) typechecks against the packs");
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+    for (const pkg of built) {
+      rmSync(join(pkg.path, "dist"), { recursive: true, force: true });
+      rmSync(join(pkg.path, "LICENSE"), { force: true });
+    }
+  }
+}
+
+const TRY_JS = `
+import { ply, plySpec } from "@rodeo.build/ply";
+import { plySpec as plyInfo } from "@rodeo.build/ply/info";
+import { off } from "@rodeo.build/off";
+import { vox } from "@rodeo.build/vox";
+import { ms3d } from "@rodeo.build/ms3d";
+import { ac3d } from "@rodeo.build/ac3d";
+import { lwo } from "@rodeo.build/lwo";
+import { amf } from "@rodeo.build/amf";
+import { directx } from "@rodeo.build/directx";
+import { unzip, zipFiles, crc32 } from "@rodeo.build/codecs";
+const ok = (good, what) => { console.log((good ? "ok   " : "FAIL ") + what); if (!good) process.exitCode = 1; };
+const text = (s) => new TextEncoder().encode(s);
+const tri = new Float32Array([0, 0, 0, 1000, 0, 0, 0, 1000, 0]);
+const model = { layers: [{ id: "l", name: "", elevation: 0, objects: [{ id: "o", name: "t", className: "None", pieces: [{ color: "#ff0000", opacity: 1, triangles: tri }] }] }] };
+for (const version of ["binary", "ascii"]) {
+  const bytes = ply.write(model, { version });
+  const back = ply.read(bytes, { name: "t.ply" });
+  ok(ply.detect(bytes) && back.parts.reduce((n, p) => n + p.faces.length, 0) === 1, "PLY " + version + " written, told apart and read back: 1 triangle");
+}
+ok(plyInfo === plySpec, "@rodeo.build/ply/info is the same spec the main entry gives");
+const cube = "OFF\\n8 6 0\\n0 0 0\\n1 0 0\\n1 1 0\\n0 1 0\\n0 0 1\\n1 0 1\\n1 1 1\\n0 1 1\\n4 0 3 2 1\\n4 4 5 6 7\\n4 0 1 5 4\\n4 1 2 6 5\\n4 2 3 7 6\\n4 3 0 4 7\\n";
+const m = off.read(text(cube), { name: "cube.off" });
+ok(off.detect(text(cube)) && m.parts.reduce((n, p) => n + p.faces.length, 0) === 12, "OFF cube read: 12 triangles");
+const amfText = '<?xml version="1.0"?><amf unit="millimeter"><object id="0"><mesh><vertices><vertex><coordinates><x>0</x><y>0</y><z>0</z></coordinates></vertex><vertex><coordinates><x>1</x><y>0</y><z>0</z></coordinates></vertex><vertex><coordinates><x>0</x><y>1</y><z>0</z></coordinates></vertex></vertices><volume><triangle><v1>0</v1><v2>1</v2><v3>2</v3></triangle></volume></mesh></object></amf>';
+ok(amf.detect(text(amfText)) && amf.read(text(amfText)).parts.length === 1, "AMF read, plain");
+const zipped = zipFiles([["part.amf", text(amfText)]]);
+ok(amf.detect(zipped) && amf.read(zipped).parts.length === 1 && unzip(zipped).size === 1, "AMF read, zipped (codecs' zip both ways)");
+ok(crc32(text("123456789")) === 0xcbf43926, "codecs' CRC-32 of the check string");
+for (const [lib, head] of [[vox, "VOX "], [ms3d, "MS3D000000"], [ac3d, "AC3Db\\n"], [lwo, "FORM\\0\\0\\0\\0LWO2"], [directx, "xof 0303txt 0032"]]) {
+  ok(lib.detect(text(head)) && !lib.detect(text("not one")) && typeof lib.read === "function", lib.name + " told apart by its first bytes");
+}
+`;
+
+const TRY_TS = `
+import { ply, type PlyVersion } from "@rodeo.build/ply";
+import { offSpec } from "@rodeo.build/off/info";
+import type { FormatLib, MeshModel, Model3D, VersionRow } from "@rodeo.build/format";
+import { inflate, parseXml, type XmlNode } from "@rodeo.build/codecs";
+const lib: FormatLib = ply;
+const version: PlyVersion = "ascii";
+const rows: readonly VersionRow[] = offSpec.versions;
+const model: Model3D = { layers: [] };
+const read: MeshModel | undefined = lib.read?.(lib.write!(model, { version }));
+const node: XmlNode = parseXml("<a/>");
+const raw: (bytes: Uint8Array) => Uint8Array = inflate;
+export { read, rows, node, raw };
+`;
+
+// ---- main -------------------------------------------------------------------------
+
+const [command = "check", ...rest] = process.argv.slice(2);
+if (command === "check" || command === "write") {
+  if (command === "write") await write();
+  const problems = [...check(), ...(await checkSpecs())];
+  for (const p of problems) console.error(p);
+  if (problems.length) process.exitCode = 1;
+  else console.log(`ok   ${packages().length} packages keep their structure`);
+} else if (command === "build") {
+  build(rest);
+} else if (command === "try") {
+  tryThem();
+} else {
+  console.error("usage: npx tsx scripts/packages.ts check|write|build [name…]|try");
+  process.exitCode = 1;
+}

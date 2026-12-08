@@ -37,6 +37,8 @@ Anyone working on a file format (a reader, a writer, a new format or version, de
 5. **Run the script**, which checks every page and rewrites the index below:
    `node web/scripts/format-ledger.ts write` (and `check` to only check).
 
+A format with its own package ([web/packages/](../../web/packages/README.md), published as `@rodeo.build/<name>`) keeps its version rows and how its files are told apart in the package's `src/info.ts`; docs/VERSIONS.md takes them from there. Its page here stays the place for what is known of it part by part. After changing a package, run `npx tsx scripts/packages.ts write` in `web/` as well.
+
 This repository is public. Never name, quote or describe a private sample file, its layers, its text or its client; call it "a private sample".
 
 ## Index

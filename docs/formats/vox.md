@@ -8,8 +8,8 @@ MagicaVoxel, by Ephtracy, is a voxel editor. A `.vox` file is a RIFF-style tree 
 | Extensions | `.vox` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md): 150 and 200 read |
 | Byte notes | this page, the chunk layouts in the Ledger below; the spec and its extension notes are in `version-samples/vox` |
-| Rodeo code | read: `web/src/import/vox.ts` (`readVox`; the `merge` flag is for the checks), wired as File › Import › Import MagicaVoxel…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); the import asks the unit of one voxel (metres first) with z up; write: none |
-| Checks | `web/src/import/vox.check.ts`: a 2x2x2 block (24 unit quads, 48 triangles, with merging off; 12 triangles merged), a two-colour block, a palette entry (colour index 5 is RGBA entry 4), a version 200 scene graph that moves a model by its translation, a hidden node and a hidden layer left out with a metal material named in the warnings, and the errors; then every `.vox` under the samples folder |
+| Rodeo code | read: `web/packages/vox/src/read.ts` (`readVox`; the `merge` flag is for the checks), wired as File › Import › Import MagicaVoxel…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); the import asks the unit of one voxel (metres first) with z up; write: none; the package `@rodeo.build/vox` ([web/packages/vox](../../web/packages/vox)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
+| Checks | `web/packages/vox/src/vox.check.ts`: a 2x2x2 block (24 unit quads, 48 triangles, with merging off; 12 triangles merged), a two-colour block, a palette entry (colour index 5 is RGBA entry 4), a version 200 scene graph that moves a model by its translation, a hidden node and a hidden layer left out with a metal material named in the warnings, and the errors; then every `.vox` under the samples folder |
 | References | MagicaVoxel-file-format-vox.txt and MagicaVoxel-file-format-vox-extension.txt (ephtracy/voxel-model, MIT). The spec's default palette is copied from its text into `vox.ts`, 256 entries. No code is taken from another reader |
 | Test files | ephtracy/voxel-model samples (MIT): `vox/anim/deer.vox`, `vox/anim/horse.vox`, `vox/character/chr_cat.vox`, `vox/procedure/menger.vox`, `vox/procedure/ff1.vox`, `vox/procedure/maze2D.vox`, `vox/scan/teapot.vox`, `vox/monument/monu9.vox`, all version 150; opengametools' demo files (jpaver/opengametools `demo/vox`, from MagicaVoxel 0.99.3): `chr_knight.vox`, `doom.vox`, `test_groups.vox`, `test_multiple_model_scene.vox` (version 150 with scene graphs) and `test_meta_chunk.vox` (version 200). The spec and extension notes and the licence are copied too. Folder and `SOURCES.tsv` in `version-samples/vox`, outside the repo |
 | Last swept | 2026-12-07 against `4f79650f` |
@@ -28,7 +28,7 @@ Every chunk of the file, from the outside in.
 
 ### Container
 
-Code: `web/src/import/vox.ts` (`readVox`, the chunk walk)
+Code: `web/packages/vox/src/read.ts` (`readVox`, the chunk walk)
 
 - [x] ✅ **File magic and version** — 150, 200 — Rodeo: reads — `VOX ` and an int32; the chunk tree starts at byte 8
 - [x] ✅ **Chunk header** — 150, 200 — Rodeo: reads — id (4 bytes), int32 content length N, int32 children length M, then N bytes of content and M bytes of child chunks; a chunk that runs past the file is refused
@@ -49,7 +49,7 @@ Code: `web/src/import/vox.ts` (`readVox`, the chunk walk)
 
 ### Scene graph (version 200)
 
-Code: `web/src/import/vox.ts` (`walk`, `rotation`, `mulRot`)
+Code: `web/packages/vox/src/read.ts` (`walk`, `rotation`, `mulRot`)
 
 - [x] ✅ **nTRN: node id, attributes, child, reserved, layer, frames** — 200 — Rodeo: reads — the child id, and frame 0's `_r` (the packed rotation byte, decoded as the spec gives) and `_t` (the translation, three ints). Node 0 is the root
 - [x] ✅ **nTRN `_hidden` and layer** — 150 (0.99 on), 200 — Rodeo: reads — a node with `_hidden` 1, or on a layer whose LAYR has `_hidden` 1, is left out with everything under it and counted as `hidden object` (built check)
@@ -70,7 +70,7 @@ Code: `web/src/import/vox.ts` (`walk`, `rotation`, `mulRot`)
 
 ### Faces
 
-Code: `web/src/import/vox.ts` (the face pass and `planes`)
+Code: `web/packages/vox/src/read.ts` (the face pass and `planes`)
 
 - [x] ✅ **Hidden faces** — 150, 200 — Rodeo: reads — a face is emitted only between a filled cell and an empty one, across all placed models together, so faces inside a block and between two filled cells are never drawn
 - [x] ✅ **Greedy merging** — 150, 200 — Rodeo: reads — coplanar faces of one colour merge into rectangles; `merge` off gives unit quads (the check's 24 quads)

@@ -32,7 +32,7 @@ Every part of the file, from the outside in. One line per part:
 
 ### Package: zip, bcf.version, project.bcfp
 
-Code: `web/src/import/bcf.ts`, zip through `web/src/import/zip.ts`
+Code: `web/src/import/bcf.ts`, zip through `web/packages/codecs/src/unzip.ts`
 
 - [x] ✅ **Zip container with a folder per topic, each holding `markup.bcf`** — all — Rodeo: reads — `unzip` reads stored and deflated entries. `markup.bcf` is found in any folder, at any case, and at the root. Files are inflated only when read, so the 796 KB IFC bundled in a 2.0 file is never inflated. A zip with no `markup.bcf` is refused with "isn't a BCF file"; bytes that are not a zip are refused the same way
 - [x] ✅ **`bcf.version`, `Version VersionId`** — all — Rodeo: reads — `VersionId` is the version (`DetailedVersion` is the fallback). A missing or unreadable file gives version "unknown" with a warning. The layout is read from the markup and viewpoints themselves, not from this number

@@ -8,8 +8,8 @@ The DirectX .x file is Microsoft's Direct3D mesh and scene format. A file starts
 | Extensions | `.x`, `.X` (the case is not read) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md): 0302 and 0303 read (text and binary), compressed refused; see the Versions table |
 | Byte notes | none needed beyond the Ledger; the binary token codes are in the Ledger below |
-| Rodeo code | read: `web/src/import/directx.ts` (`readDirectX`), wired as File › Import › Import DirectX…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); the import asks the unit and whether y is up (metres, y up first); pictures picked or dropped with the file are its textures; write: none |
-| Checks | `web/src/import/directx.check.ts`: a text cube (12 triangles, bounds, red faceColor, frame unit); the point (1, 2, 3) comes out (1, 2, -3); a Direct3D-wound cube keeps its outward sense; the same cube in binary; a FrameTransformMatrix translation; the bzip, not-.x and unknown-version errors; then every `.x` in the samples folder |
+| Rodeo code | read: `web/packages/directx/src/read.ts` (`readDirectX`), wired as File › Import › Import DirectX…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); the import asks the unit and whether y is up (metres, y up first); pictures picked or dropped with the file are its textures; write: none; the package `@rodeo.build/directx` ([web/packages/directx](../../web/packages/directx)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
+| Checks | `web/packages/directx/src/directx.check.ts`: a text cube (12 triangles, bounds, red faceColor, frame unit); the point (1, 2, 3) comes out (1, 2, -3); a Direct3D-wound cube keeps its outward sense; the same cube in binary; a FrameTransformMatrix translation; the bzip, not-.x and unknown-version errors; then every `.x` in the samples folder |
 | References | Microsoft, DirectX .x file format (the header, the token codes and the Mesh, Frame and Material templates). The reference page was not downloaded in this pass: the token codes were checked against the bytes of the binary samples (below), and the templates' member order against the text samples. No code is taken from assimp or another reader |
 | Test files | assimp's `test/models/X/` (BSD-3-Clause): `test_cube_text.x`, `test_cube_binary.x`, `test_cube_compressed.x`, `fromtruespace_bin32.x`, `Testwuson.X`, `anim_test.x`, `BCN_Epileptic.X`, `kwxport_test_cubewithvcolors.x`, `malformed_skinweights_oob.x`, and `top.tga` (a texture the kwxport sample names). Folder and `SOURCES.tsv` in `version-samples/x`, outside the repo |
 | Last swept | 2026-12-07 against `4f79650f` |
@@ -31,7 +31,7 @@ Every object and token of the format, from the outside in.
 
 ### Header and tokens
 
-Code: `web/src/import/directx.ts` (`readBinary`, `readText`, `buildTree`)
+Code: `web/packages/directx/src/read.ts` (`readBinary`, `readText`, `buildTree`)
 
 - [x] ✅ **Header** — 0302, 0303 — Rodeo: reads — 16 bytes: `xof `, the version, the encoding, the float size
 - [x] ✅ **Text comments** — text — Rodeo: reads (dropped) — `//` and `#` to the end of a line
@@ -47,7 +47,7 @@ Code: `web/src/import/directx.ts` (`readBinary`, `readText`, `buildTree`)
 
 ### Frames
 
-Code: `web/src/import/directx.ts` (`walk`)
+Code: `web/packages/directx/src/read.ts` (`walk`)
 
 - [x] ✅ **Frame** — 0302, 0303 — Rodeo: reads — nested frames, each with its name (used as its meshes' label when they have none)
 - [ ] 🟡 **FrameTransformMatrix (16 numbers)** — 0302, 0303 — Rodeo: reads — row-major, row vectors: a point p becomes p * M, the translation in the last row; a frame's world matrix is its local matrix times its parent's. Checked with a built translation only; the sample frames are not checked against a picture
@@ -55,7 +55,7 @@ Code: `web/src/import/directx.ts` (`walk`)
 
 ### Meshes
 
-Code: `web/src/import/directx.ts` (`emitMesh`)
+Code: `web/packages/directx/src/read.ts` (`emitMesh`)
 
 - [x] ✅ **Mesh: nVertices and vertices** — 0302, 0303 — Rodeo: reads — x, y, z per vertex, transformed by the frame, then z negated (see Handedness)
 - [x] ✅ **Mesh: nFaces and faces** — 0302, 0303 — Rodeo: reads — a count and the indices per face; faces with more than three corners are triangulated (convex fan, concave earcut); faces with zero area are dropped

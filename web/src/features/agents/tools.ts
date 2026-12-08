@@ -510,7 +510,7 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true), doc)), "model/vnd.collada+xml") };
     }
     case "ply": {
-      const [{ exportPly }, { modelOf }] = await Promise.all([import("../../export/ply.ts"), import("../../export/scene3d.ts")]);
+      const [{ exportPly }, { modelOf }] = await Promise.all([import("@rodeo.build/ply"), import("../../export/scene3d.ts")]);
       const bytes = exportPly(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"]))));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" }) };
     }

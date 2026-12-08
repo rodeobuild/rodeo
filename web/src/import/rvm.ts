@@ -31,7 +31,7 @@
 import earcut from "earcut";
 import type { PropertySets } from "./building.ts";
 import type { MeshFile, MeshLine, MeshPart, MeshTreeGroup, MeshTreeNode } from "./mesh.ts";
-import { triangulate } from "./off.ts";
+import { triangulate } from "@rodeo.build/format";
 
 /** A tree group read from an RVM file, with the attributes its .att group gives (its name's). */
 export interface RvmGroup extends MeshTreeGroup {

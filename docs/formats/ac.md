@@ -8,8 +8,8 @@ AC3D is the text scene format of Andy Woodhouse's AC3D modeller. A file is lines
 | Extensions | `.ac`, `.acc` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md): AC3Db read, AC3Dc and later refused; see the Versions table |
 | Byte notes | none needed (text); the keywords are in the Ledger below |
-| Rodeo code | read: `web/src/import/ac3d.ts` (`readAc3d`), wired as File › Import › Import AC3D…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); the import asks the unit and whether y is up (metres, y up first); pictures picked or dropped with the file are its textures; write: none |
-| Checks | `web/src/import/ac3d.check.ts`: a poly cube with its material; a group with loc and rot under a world (the rot is identity-tested only as a placement); a closed line and a light counted; a texture found by base name; uv times texrep; SURF 0x14 read as a polygon; the errors; then every `.ac` and `.acc` in the samples folder |
+| Rodeo code | read: `web/packages/ac3d/src/read.ts` (`readAc3d`), wired as File › Import › Import AC3D…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); the import asks the unit and whether y is up (metres, y up first); pictures picked or dropped with the file are its textures; write: none; the package `@rodeo.build/ac3d` ([web/packages/ac3d](../../web/packages/ac3d)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
+| Checks | `web/packages/ac3d/src/ac3d.check.ts`: a poly cube with its material; a group with loc and rot under a world (the rot is identity-tested only as a placement); a closed line and a light counted; a texture found by base name; uv times texrep; SURF 0x14 read as a polygon; the errors; then every `.ac` and `.acc` in the samples folder |
 | References | the AC3D file format page (inivis.com/ac3d, "AC3D file format"), read for the keyword syntax and the SURF flag bits. No code is taken from another reader |
 | Test files | assimp's `test/models/AC/` (BSD-3-Clause): `SphereWithLight.ac`, `SphereWithLight.acc`, its UTF-16LE, UTF-8 BOM and UV-scaled variants, `Wuson.ac`, `closedLine.ac`, `openLine.ac`, `doubleSidedFace.ac`, `sample_subdiv.ac`, `emptyLineBeforePolygon.ac`, `nosurfaces.ac`, and the `earthSpherical.jpg` texture they name. Folder and `SOURCES.tsv` in `version-samples/ac`, outside the repo |
 | Last swept | 2026-12-07 against `4f79650f` |
@@ -27,7 +27,7 @@ Every keyword of the file, from the outside in.
 
 ### Header and materials
 
-Code: `web/src/import/ac3d.ts` (`readAc3d`, `parseObject`)
+Code: `web/packages/ac3d/src/read.ts` (`readAc3d`, `parseObject`)
 
 - [x] ✅ **Header** — AC3Db — Rodeo: reads — the first line starts `AC3D` and its version letter is `b`; any other version is refused
 - [x] ✅ **MATERIAL rgb** — AC3Db — Rodeo: reads — the material's colour, used as the part colour
@@ -37,7 +37,7 @@ Code: `web/src/import/ac3d.ts` (`readAc3d`, `parseObject`)
 
 ### Objects and transforms
 
-Code: `web/src/import/ac3d.ts` (`compose`, `apply`, `walk`)
+Code: `web/packages/ac3d/src/read.ts` (`compose`, `apply`, `walk`)
 
 - [x] ✅ **OBJECT world, group, poly, light** — AC3Db — Rodeo: reads — the type word; world and group carry no faces of their own; poly carries faces; light is counted in `skipped.light` and not drawn
 - [x] ✅ **name** — AC3Db — Rodeo: reads — the part takes its object's name
@@ -49,7 +49,7 @@ Code: `web/src/import/ac3d.ts` (`compose`, `apply`, `walk`)
 
 ### Vertices and surfaces
 
-Code: `web/src/import/ac3d.ts` (`parseObject`, `walk`)
+Code: `web/packages/ac3d/src/read.ts` (`parseObject`, `walk`)
 
 - [x] ✅ **numvert and the vertex lines** — AC3Db — Rodeo: reads — x y z per line, in the object's own space
 - [x] ✅ **numsurf and SURF** — AC3Db — Rodeo: reads — one section per surface, with its flags
@@ -63,7 +63,7 @@ Code: `web/src/import/ac3d.ts` (`parseObject`, `walk`)
 
 ### Textures
 
-Code: `web/src/import/ac3d.ts` (`loadTexture`)
+Code: `web/packages/ac3d/src/read.ts` (`loadTexture`)
 
 - [x] ✅ **texture "empty_texture_no_mapping"** — AC3Db (`.acc`) — Rodeo: ignores — the file's own "no texture" name, not a file
 - [ ] 🟡 **texture "path"** — AC3Db — Rodeo: reads — found in the picked files by base name (case-insensitive); a PNG, JPEG, WebP, GIF or BMP is placed, a TGA decoded to a PNG (`pictureOf` in `mesh.ts`); a missing or other image is a warning and the part is drawn plain
