@@ -114,7 +114,7 @@ Checked without the program by: pair a file with Vectorworks' own save of it for
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| MiniCAD 7 (.mcd) |  | 1997 | ⬜ | ⬜ |  |  |
+| MiniCAD 7 (.mcd) | PRONOM 2082, then 0 | 1997 | ⬜ | ⬜ |  | ten files from a 1997 vendor sample disk start with the 2082 signature; no reader |
 | VectorWorks 8 (.mcd) |  | 1999 | ⬜ | ⬜ |  |  |
 | VectorWorks 9 (.mcd) |  | 2001 | ⬜ | ⬜ |  |  |
 | VectorWorks 10 (.mcd) |  | 2002 | ⬜ | ⬜ |  |  |
@@ -130,7 +130,7 @@ Checked without the program by: pair a file with Vectorworks' own save of it for
 | Vectorworks 2015 | VW20 | 2014 | ❔ | ⬜ |  | no file seen |
 | Vectorworks 2016 | VW21, format 186 | 2015 | 🟡 | ⬜ |  | 2D, extrudes and sweeps |
 | Vectorworks 2017 | VW22, format 191 | 2016 | 🟡 | ⬜ |  | reads; record data, images, worksheets and textures are left out |
-| Vectorworks 2018 | VW23, format 195 | 2017 | ✅ | ⬜ |  | public files Vectorworks exported for 2018 read; no file saved by 2018 itself seen |
+| Vectorworks 2018 | VW23, format 195 | 2017 | ✅ | ⬜ |  | public files Vectorworks exported for 2018 read; three files saved by 2018 (VW23.0.2) read as well, 2026-12-08 |
 | Vectorworks 2019 | VW24, format 199 | 2018 | ✅ | ⬜ |  | a public file saved by Vectorworks 2019 reads |
 | Vectorworks 2020 | VW25 | 2019 | ❔ | ⬜ |  | no file seen |
 | Vectorworks 2021 | VW26, format 210 | 2020 | ✅ | ⬜ |  | a public file saved by Vectorworks 2021 reads |

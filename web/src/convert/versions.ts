@@ -70,7 +70,7 @@ const vw = (year: number, released: number, marker: string, read: Support, note?
 
 /** Vectorworks by year: the file-format number an exported file carries ("VectorWorks 228") where one has been seen. */
 const VWX: readonly VersionRow[] = [
-  row("minicad7", "MiniCAD 7 (.mcd)", 1997, undefined, "no", "no"),
+  row("minicad7", "MiniCAD 7 (.mcd)", 1997, "PRONOM 2082, then 0", "no", "no", "ten files from a 1997 vendor sample disk start with the 2082 signature; no reader"),
   row("8", "VectorWorks 8 (.mcd)", 1999, undefined, "no", "no"),
   row("9", "VectorWorks 9 (.mcd)", 2001, undefined, "no", "no"),
   row("10", "VectorWorks 10 (.mcd)", 2002, undefined, "no", "no"),
@@ -86,7 +86,7 @@ const VWX: readonly VersionRow[] = [
   row("2015", "Vectorworks 2015", 2014, "VW20", "untested", "no", "no file seen"),
   row("2016", "Vectorworks 2016", 2015, "VW21, format 186", "part", "no", "2D, extrudes and sweeps"),
   row("2017", "Vectorworks 2017", 2016, "VW22, format 191", "part", "no", "reads; record data, images, worksheets and textures are left out"),
-  vw(2018, 2017, "VW23, format 195", "yes", "public files Vectorworks exported for 2018 read; no file saved by 2018 itself seen"),
+  vw(2018, 2017, "VW23, format 195", "yes", "public files Vectorworks exported for 2018 read; three files saved by 2018 (VW23.0.2) read as well, 2026-12-08"),
   vw(2019, 2018, "VW24, format 199", "yes", "a public file saved by Vectorworks 2019 reads"),
   vw(2020, 2019, "VW25", "untested", "no file seen"),
   vw(2021, 2020, "VW26, format 210", "yes", "a public file saved by Vectorworks 2021 reads"),
