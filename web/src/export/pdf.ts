@@ -41,7 +41,7 @@ import type {
   VwxDocument,
 } from "../core/types.ts";
 import { childrenByParent, holesOf, isHoleOf } from "../app/holes.ts";
-import { type PdfImage, pdfImage } from "./pdfImage.ts";
+import { type PdfImage, pdfImage, pictureKindOf } from "./pdfImage.ts";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "./svg.ts";
 import { hatchStrokes } from "./hatchLines.ts";
 import { infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
@@ -222,6 +222,8 @@ interface Ctx {
   images: PdfImage[];
   /** images used by the page being drawn */
   pageImages: Set<string>;
+  /** the pictures left out, by their bytes, with what each is (pictureKindOf), for the note exportPdf gives */
+  picturesLeftOut: Map<Uint8Array, string>;
   /** false leaves drop shadows out (their see-through copies need transparency) */
   shadows: boolean;
   /** the text fonts beyond the base faces, and the characters no font has */
@@ -262,6 +264,13 @@ export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
       `${n === 1 ? "1 character is" : `${n} characters are`} in no font Rodeo writes (such as Arabic, Hebrew or emoji), so ${n === 1 ? "it is" : "they are"} written as ?`,
     );
   }
+  if (ctx.picturesLeftOut.size > 0) {
+    const n = ctx.picturesLeftOut.size;
+    const kinds = [...new Set(ctx.picturesLeftOut.values())].join(", ");
+    opts.notes?.push(
+      `${n === 1 ? "1 picture is" : `${n} pictures are`} left out of the PDF (${kinds})`,
+    );
+  }
   return writePdf(pages, ctx.images, doc.info.fileName, version, ctx.text.finish());
 }
 
@@ -286,6 +295,7 @@ function newCtx(doc: VwxDocument, shadows: boolean, shadingsOk: boolean): Ctx {
     imageContents: new Map(),
     images: [],
     pageImages: new Set(),
+    picturesLeftOut: new Map(),
     shadows,
     text: new PdfText(),
   };
@@ -716,7 +726,10 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
   if (g.kind === "image") {
     // the image's unit square stretched over its box; grayed as everything else is
     const name = imageName(g.bytes, ctx);
-    if (!name) return "";
+    if (!name) {
+      ctx.picturesLeftOut.set(g.bytes, pictureKindOf(g.bytes));
+      return "";
+    }
     ctx.pageImages.add(name);
     const ops = ["q", ...clipOps(item.clip, f)];
     if (shade < 1) ops.push(`/${stateName(ctx, shade, shade)} gs`);

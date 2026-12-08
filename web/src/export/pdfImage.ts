@@ -1,8 +1,9 @@
-// Image XObjects for the PDF writer, from the PNG and JPEG streams image records hold. A JPEG goes in
-// as it is (DCTDecode). A PNG without transparency keeps its compressed pixels, which PDF reads with
-// the same row filters (FlateDecode, predictor 15). One with an alpha channel or a transparent
-// palette entry is decoded, and its colours and its alpha are written apart, the alpha as a soft
-// mask; an alpha that is opaque throughout is left out. Interlaced PNGs and other formats give null.
+// Image XObjects for the PDF writer, from the picture bytes image records hold. A JPEG goes in as it
+// is (DCTDecode). A PNG without transparency and not interlaced keeps its compressed pixels, which PDF
+// reads with the same row filters (FlateDecode, predictor 15). One with an alpha channel or a
+// transparent palette entry, and any interlaced (Adam7) PNG, is decoded, and its colours and its alpha
+// are written apart, the alpha as a soft mask; an alpha that is opaque throughout is left out. Other formats give
+// null, and pictureKindOf names what was left out for the export's note.
 
 import { deflate, inflate } from "./flate.ts";
 
@@ -26,6 +27,23 @@ export function pdfImage(bytes: Uint8Array): PdfImage | null {
     // a damaged stream: the image is left out, as one in an unknown format is
   }
   return null;
+}
+
+/** What a picture's bytes are, for the note Export PDF gives when it leaves a picture out. */
+export function pictureKindOf(b: Uint8Array): string {
+  const ascii = (at: number, n: number): string => String.fromCharCode(...b.subarray(at, at + n));
+  if (b[0] === 0x89 && ascii(1, 3) === "PNG") {
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    if (b.length >= 24 && (v.getUint32(16) > MAX_SIDE || v.getUint32(20) > MAX_SIDE)) return "a PNG over 20,000 pixels a side";
+    return "a PNG it can't read";
+  }
+  if (b[0] === 0xff && b[1] === 0xd8) return "a JPEG it can't read";
+  if (ascii(0, 4) === "GIF8") return "GIF";
+  if (ascii(0, 2) === "BM") return "BMP";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP") return "WebP";
+  if (ascii(0, 4) === "II*\0" || ascii(0, 4) === "MM\0*") return "TIFF";
+  if (ascii(4, 4) === "ftyp") return "HEIF";
+  return "a format Rodeo does not read";
 }
 
 // ---- JPEG ---------------------------------------------------------------------------------
@@ -101,7 +119,7 @@ function readPng(b: Uint8Array): Png | null {
 
 function pngImage(bytes: Uint8Array): PdfImage | null {
   const png = readPng(bytes);
-  if (!png || png.interlaced || !fits(png.width, png.height)) return null;
+  if (!png || !fits(png.width, png.height)) return null;
   const { width, height, depth, colour } = png;
   const channels = [1, 0, 3, 1, 2, 0, 4][colour] ?? 0;
   if (channels === 0 || ![1, 2, 4, 8, 16].includes(depth)) return null;
@@ -112,20 +130,22 @@ function pngImage(bytes: Uint8Array): PdfImage | null {
     return `[/Indexed /DeviceRGB ${n - 1} <${hex(p.subarray(0, 3 * n))}>]`;
   };
 
-  // grey, RGB and palette images with no transparency: the PNG's own compressed rows
+  // grey, RGB and palette images with no transparency and not interlaced: the PNG's own compressed rows
   const transparent = colour === 4 || colour === 6 || (colour === 3 && png.alphas !== null && png.alphas.some((a) => a < 255));
-  if (!transparent) {
+  if (!transparent && !png.interlaced) {
     const space = colour === 3 ? paletteSpace() : colour === 0 ? "/DeviceGray" : "/DeviceRGB";
     if (!space) return null;
     const parms = `/DecodeParms << /Predictor 15 /Colors ${channels} /BitsPerComponent ${depth} /Columns ${width} >>`;
     return { width, height, dict: `${imageDict(width, height, space, depth, "/FlateDecode")} ${parms}`, data: png.idat };
   }
 
-  // with transparency: decode, then write the colours and the alpha apart (8 bits each)
-  const rows = unfilter(inflate(png.idat), width, height, channels, depth);
+  // with transparency, or interlaced: decode the rows (an Adam7 image's passes put back in place), then write
+  // the colours and the alpha apart (8 bits each)
+  const raw = inflate(png.idat);
+  const rows = png.interlaced ? adam7Rows(raw, width, height, channels, depth) : unfilter(raw, width, height, channels, depth);
   const stride = Math.ceil((width * channels * depth) / 8);
-  // grey and alpha, or RGB (and alpha, or a palette's)
-  const grey = colour === 4;
+  // grey (with or without alpha), or RGB (and alpha, or a palette's)
+  const grey = colour === 0 || colour === 4;
   const out = grey ? 1 : 3;
   const colours = new Uint8Array(width * height * out);
   const alpha = new Uint8Array(width * height);
@@ -141,18 +161,26 @@ function pngImage(bytes: Uint8Array): PdfImage | null {
         if (!p) return null;
         colours.set(p.subarray(3 * idx, 3 * idx + 3), 3 * at);
         a = png.alphas && idx < png.alphas.length ? png.alphas[idx] : 255;
+      } else if (depth < 8) {
+        // grey at 1, 2 or 4 bits: scaled to 8 bits (0 is black, the top value white)
+        colours[at] = Math.round((sample(row, x, depth) * 255) / ((1 << depth) - 1));
       } else {
-        // 8 or 16 bits per sample here (the PNG rules for colour types 4 and 6); 16 keeps the high byte
+        // 8 or 16 bits per sample here (the PNG rules for colour types 0, 2, 4 and 6); 16 keeps the high byte
         const k = depth === 16 ? 2 : 1;
         const base = x * channels * k;
         for (let c = 0; c < out; c++) colours[out * at + c] = row[base + c * k];
-        a = row[base + out * k];
+        if (colour === 4 || colour === 6) a = row[base + out * k];
       }
       alpha[at] = a;
       if (a !== 255) opaque = false;
     }
   }
-  const space = grey ? "/DeviceGray" : "/DeviceRGB";
+  return decodedPicture(width, height, out, colours, alpha, opaque);
+}
+
+/** A decoded picture: its colours (1 or 3 bytes a pixel, 8 bits) with its alpha as a soft mask unless it is opaque. */
+function decodedPicture(width: number, height: number, out: 1 | 3, colours: Uint8Array, alpha: Uint8Array, opaque: boolean): PdfImage {
+  const space = out === 1 ? "/DeviceGray" : "/DeviceRGB";
   const image = {
     width,
     height,
@@ -167,6 +195,54 @@ function pngImage(bytes: Uint8Array): PdfImage | null {
       data: deflate(filterRows(alpha, width, height, 1)),
     },
   };
+}
+
+/** The starting column, starting row, column step and row step of each of a PNG's seven Adam7 passes (PNG 8.2). */
+const ADAM7: readonly [number, number, number, number][] = [
+  [0, 0, 8, 8],
+  [4, 0, 8, 8],
+  [0, 4, 4, 8],
+  [2, 0, 4, 4],
+  [0, 2, 2, 4],
+  [1, 0, 2, 2],
+  [0, 1, 1, 2],
+];
+
+/**
+ * The rows of an Adam7 interlaced PNG: each pass is its own filtered rows (a pass with no pixels has none), and each
+ * pixel goes back to its place in the whole picture. The result has the layout unfilter gives a whole image.
+ */
+function adam7Rows(raw: Uint8Array, width: number, height: number, channels: number, depth: number): Uint8Array {
+  const bits = channels * depth;
+  const stride = Math.ceil((width * bits) / 8);
+  const out = new Uint8Array(stride * height);
+  let at = 0;
+  for (const [x0, y0, dx, dy] of ADAM7) {
+    const pw = width > x0 ? Math.ceil((width - x0) / dx) : 0;
+    const ph = height > y0 ? Math.ceil((height - y0) / dy) : 0;
+    if (pw === 0 || ph === 0) continue;
+    const pstride = Math.ceil((pw * bits) / 8);
+    const need = (pstride + 1) * ph;
+    if (at + need > raw.length) throw new Error("the PNG's pixels are short");
+    const rows = unfilter(raw.subarray(at, at + need), pw, ph, channels, depth);
+    at += need;
+    for (let j = 0; j < ph; j++) {
+      const line = rows.subarray(j * pstride, (j + 1) * pstride);
+      const y = y0 + j * dy;
+      for (let i = 0; i < pw; i++) {
+        const x = x0 + i * dx;
+        if (depth < 8) {
+          // a sample below 8 bits: its bits are set high first, as the row packs them
+          const per = 8 / depth;
+          out[y * stride + Math.floor(x / per)] |= sample(line, i, depth) << (8 - depth * ((x % per) + 1));
+        } else {
+          const bytes = bits / 8;
+          out.set(line.subarray(i * bytes, (i + 1) * bytes), y * stride + x * bytes);
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /** Reverses the PNG row filters: the rows' bytes, without their filter bytes. */
