@@ -130,11 +130,24 @@ function ifcValue(f: RecordField): string {
 }
 
 /**
+ * A class the writer gives an object: the plug-in name it matches (`test`), the IFC4 and IFC4X3 entity (`entity`), the
+ * IFC2X3 entity when it is not the same (`entity2x3`), and the attributes after Tag each one takes in IFC4 and IFC4X3
+ * (`tail`) and in IFC2X3 (`tail2x3`).
+ */
+interface ClassKind {
+  readonly test: RegExp;
+  readonly entity: string;
+  readonly entity2x3?: string;
+  readonly tail: string;
+  readonly tail2x3: string;
+}
+
+/**
  * IFC classes for objects whose plug-in names say what they are, with the attributes after Tag each
  * one takes in IFC4 and IFC4X3 (`tail`) and in IFC2X3 (`tail2x3`), which has fewer and makes a roof's
  * and a stair's shape type mandatory (not defaulted to $).
  */
-const CLASSES: readonly { readonly test: RegExp; readonly entity: string; readonly tail: string; readonly tail2x3: string }[] = [
+const CLASSES: readonly ClassKind[] = [
   { test: /curtain/i, entity: "IFCCURTAINWALL", tail: ",$", tail2x3: "" },
   { test: /wall/i, entity: "IFCWALL", tail: ",$", tail2x3: "" },
   { test: /slab|floor/i, entity: "IFCSLAB", tail: ",.NOTDEFINED.", tail2x3: ",.NOTDEFINED." },
@@ -148,16 +161,54 @@ const CLASSES: readonly { readonly test: RegExp; readonly entity: string; readon
 ];
 /**
  * The classes an element brought in from an IFC is written back as, by the class it kept, besides CLASSES: none is
- * taken from a plug-in's name. The tails as CLASSES' (the PredefinedType each schema adds after the Tag).
+ * taken from a plug-in's name. Each IFC4 class is written as itself in IFC4 and IFC4X3; in IFC2X3, which has no such
+ * class, it is written as the IFC2X3 class it falls under (`entity2x3`), the nearest supertype IFC2X3 has:
+ *   IfcFurniture: IFC2X3 has no IfcFurniture (only IfcFurnitureStandard, a control); its supertype IfcFurnishingElement
+ *     is in IFC2X3_TC1.exp (ENTITY IfcFurnishingElement SUBTYPE OF IfcElement).
+ *   IfcDuctSegment, IfcPipeSegment, IfcCableSegment, IfcCableCarrierSegment: supertype IfcFlowSegment (IFC2X3_TC1.exp).
+ *   IfcDuctFitting, IfcPipeFitting, IfcCableFitting, IfcCableCarrierFitting: supertype IfcFlowFitting (IFC2X3_TC1.exp).
+ *   IfcAirTerminal, IfcSanitaryTerminal, IfcLightFixture, IfcOutlet, IfcSpaceHeater: supertype IfcFlowTerminal.
+ *   IfcPump, IfcFan, IfcCompressor: supertype IfcFlowMovingDevice (IFC2X3 has no IfcPump, IfcFan or IfcCompressor).
+ *   IfcValve, IfcDamper: supertype IfcFlowController (IFC2X3 has no IfcValve or IfcDamper).
+ *   IfcBoiler: supertype IfcEnergyConversionDevice.
+ * The IFC4 supertypes are those of the IFC4 schema (ifcopenshell 0.9's, 2026-12-08); the IFC2X3 names are checked against
+ * the IFC2X3 EXPRESS. The tails as CLASSES' (the PredefinedType each schema adds after the Tag; the import keeps no
+ * PredefinedType, so the writer gives it `$`).
  */
-const KEPT_ONLY: readonly { readonly test: RegExp; readonly entity: string; readonly tail: string; readonly tail2x3: string }[] = [
+const KEPT_ONLY: readonly ClassKind[] = [
   { test: /(?!)/, entity: "IFCMEMBER", tail: ",$", tail2x3: "" },
   { test: /(?!)/, entity: "IFCPLATE", tail: ",$", tail2x3: "" },
   { test: /(?!)/, entity: "IFCCOVERING", tail: ",$", tail2x3: ",$" },
+  { test: /(?!)/, entity: "IFCFURNITURE", entity2x3: "IFCFURNISHINGELEMENT", tail: ",$", tail2x3: "" },
   { test: /(?!)/, entity: "IFCFURNISHINGELEMENT", tail: "", tail2x3: "" },
   { test: /(?!)/, entity: "IFCMECHANICALFASTENER", tail: ",$,$,$", tail2x3: ",$,$" },
   { test: /(?!)/, entity: "IFCDISTRIBUTIONFLOWELEMENT", tail: "", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCFLOWSEGMENT", tail: "", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCDUCTSEGMENT", entity2x3: "IFCFLOWSEGMENT", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCPIPESEGMENT", entity2x3: "IFCFLOWSEGMENT", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCCABLESEGMENT", entity2x3: "IFCFLOWSEGMENT", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCCABLECARRIERSEGMENT", entity2x3: "IFCFLOWSEGMENT", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCFLOWFITTING", tail: "", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCDUCTFITTING", entity2x3: "IFCFLOWFITTING", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCPIPEFITTING", entity2x3: "IFCFLOWFITTING", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCCABLEFITTING", entity2x3: "IFCFLOWFITTING", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCCABLECARRIERFITTING", entity2x3: "IFCFLOWFITTING", tail: ",$", tail2x3: "" },
   { test: /(?!)/, entity: "IFCFLOWTERMINAL", tail: "", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCAIRTERMINAL", entity2x3: "IFCFLOWTERMINAL", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCSANITARYTERMINAL", entity2x3: "IFCFLOWTERMINAL", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCLIGHTFIXTURE", entity2x3: "IFCFLOWTERMINAL", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCOUTLET", entity2x3: "IFCFLOWTERMINAL", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCSPACEHEATER", entity2x3: "IFCFLOWTERMINAL", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCFLOWMOVINGDEVICE", tail: "", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCPUMP", entity2x3: "IFCFLOWMOVINGDEVICE", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCFAN", entity2x3: "IFCFLOWMOVINGDEVICE", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCCOMPRESSOR", entity2x3: "IFCFLOWMOVINGDEVICE", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCFLOWCONTROLLER", tail: "", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCVALVE", entity2x3: "IFCFLOWCONTROLLER", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCDAMPER", entity2x3: "IFCFLOWCONTROLLER", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCFLOWSTORAGEDEVICE", tail: "", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCENERGYCONVERSIONDEVICE", tail: "", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCBOILER", entity2x3: "IFCENERGYCONVERSIONDEVICE", tail: ",$", tail2x3: "" },
   { test: /(?!)/, entity: "IFCRAMP", tail: ",$", tail2x3: ",.NOTDEFINED." },
   { test: /(?!)/, entity: "IFCFOOTING", tail: ",$", tail2x3: ",$" },
 ];
@@ -1032,7 +1083,7 @@ export function exportIfcParts(
       const rest = railingType ?? (kind ? (is2x3 ? kind.tail2x3 : kind.tail) : "");
       const tail = size ? `,${size.height},${size.width}${rest.slice(4)}` : rest;
       // IFC2X3 writes a wall with its layers as an IfcWallStandardCase, which needs a layer set usage (a rule of its schema)
-      const entity = is2x3 && usage && kind?.entity === "IFCWALL" && wallInfo ? "IFCWALLSTANDARDCASE" : kind?.entity;
+      const entity = is2x3 && usage && kind?.entity === "IFCWALL" && wallInfo ? "IFCWALLSTANDARDCASE" : is2x3 ? (kind?.entity2x3 ?? kind?.entity) : kind?.entity;
       const element = add(entity ? `${entity}(${head}${tail})` : `IFCBUILDINGELEMENTPROXY(${head},$)`);
       // a wall's or slab's style name as the Reference of its Pset_WallCommon or Pset_SlabCommon, where Rodeo keeps a style (the
       // named style files, 2026-12-07); its other values (IsExternal, LoadBearing, ...) are not kept, so they are left out

@@ -388,6 +388,74 @@ export async function parseAnyIfc(bytes: Uint8Array, reader: IfcReader, options:
   return spf.notes.length ? { ...file, warnings: [...(file.warnings ?? []), ...spf.notes] } : file;
 }
 
+/** The representation identifiers that carry a product's shape: Body, and Facetation, IFC2X3's name for the same thing. */
+const BODY_IDENTIFIERS = new Set(["Body", "Facetation"]);
+/** How many references below an item its geometry can lie (a shell-based model's shells are one below it). */
+const GEOMETRY_DEPTH = 2;
+/** A cap on the lines one item's walk reads, so a huge face set costs a bounded walk (a cut-short walk leaves ids out, which are kept). */
+const GEOMETRY_LINES = 20000;
+
+/**
+ * The geometry each product's representations are built from, by product line id, for the products that have a Body
+ * with items. web-ifc streams every representation of a product whatever its identifier (a window's Clearance and Box,
+ * a structural member's Reference), and names the geometry it gives by the line it was made from: the representation
+ * item, or a line within a couple of references of it (a shell-based model's shell, a face set). So an item is walked
+ * for the lines it is built from: a mapped item's copy in its mapped representation, a boolean result's operands, and
+ * the lines within GEOMETRY_DEPTH references. Only a product with a Body (with items) and another representation is
+ * listed: its `other` holds the lines of the rest, and `body()` the lines of its Body representations, walked the first
+ * time a streamed piece is among `other` (most products' pieces never are, so their bodies, faceted breps of thousands
+ * of faces, are not walked). An item several products share is walked once.
+ */
+function bodyGeometry(line: (id: number) => Line, productIds: number[]): Map<number, { other: Set<number>; body: () => Set<number> }> {
+  const built = new Map<number, number[]>();
+  const madeOf = (item: number): number[] => {
+    const known = built.get(item);
+    if (known) return known;
+    const out = new Set<number>();
+    const walk = (id: number, depth: number): void => {
+      if (out.has(id) || out.size >= GEOMETRY_LINES) return;
+      out.add(id);
+      const l = line(id);
+      const mapped = ref(l.MappingSource);
+      if (mapped !== null) {
+        const rep = ref(line(mapped).MappedRepresentation);
+        if (rep !== null) for (const x of refs(line(rep).Items)) walk(x, depth);
+      }
+      for (const k of ["FirstOperand", "SecondOperand", "TreeRootExpression"]) {
+        const o = ref(l[k]);
+        if (o !== null) walk(o, depth);
+      }
+      if (depth >= GEOMETRY_DEPTH) return;
+      for (const [k, v] of Object.entries(l)) {
+        if (k === "MappingSource" || k === "FirstOperand" || k === "SecondOperand" || k === "TreeRootExpression") continue;
+        for (const x of Array.isArray(v) ? v : [v]) {
+          const r = refId(x);
+          if (r !== null) walk(r, depth + 1);
+        }
+      }
+    };
+    walk(item, 0);
+    const list = [...out];
+    built.set(item, list);
+    return list;
+  };
+  const bodies = new Map<number, { other: Set<number>; body: () => Set<number> }>();
+  for (const product of productIds) {
+    const pds = ref(line(product).Representation);
+    if (pds === null) continue;
+    const reps = refs(line(pds).Representations).map((rep) => {
+      const r = line(rep);
+      return { body: BODY_IDENTIFIERS.has(text(r.RepresentationIdentifier)), items: refs(r.Items) };
+    });
+    if (!reps.some((r) => r.body && r.items.length) || reps.every((r) => r.body)) continue;
+    const other = new Set<number>();
+    for (const r of reps) if (!r.body) for (const item of r.items) for (const g of madeOf(item)) other.add(g);
+    let body: Set<number> | undefined;
+    bodies.set(product, { other, body: () => (body ??= new Set(reps.flatMap((r) => (r.body ? r.items.flatMap(madeOf) : [])))) });
+  }
+  return bodies;
+}
+
 /**
  * The IFC file's elements as parts, in metres and y up as web-ifc places them (the file's length
  * unit already applied, so `frame` is 1000 mm to the unit).
@@ -975,6 +1043,10 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       return more;
     };
 
+    // the geometry each product's Body draws (bodyGeometry): a product with a Body leaves out the pieces of its other
+    // representations, and a product without one draws what web-ifc gives it, as before
+    const bodies = bodyGeometry(line, ids(lib.IFCPRODUCT, true));
+
     const parts: MeshPart[] = [];
     // an element's parts: its pieces split by colour (an IfcIndexedColourMap's colour for each triangle,
     // else the colour web-ifc gives the piece), one part a colour
@@ -987,10 +1059,14 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       const groups = groupsOf.get(id);
       const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets, ...(groups ? { groups } : {}), ...moreOf(id) };
       const tag = tagFor(type, element);
+      const body = bodies.get(id);
       const byColour = new Map<string, MeshPart>();
       let added = 0;
       for (let i = 0; i < placed.size(); i++) {
         const pg = placed.get(i);
+        // a representation other than the Body (a window's Clearance, a box, an annotation) is not the product's shape:
+        // a piece that only those representations are built from is left out (a piece none of them is built from is kept)
+        if (body !== undefined && body.other.has(pg.geometryExpressID) && !body.body().has(pg.geometryExpressID)) continue;
         const map = colourMaps.get(pg.geometryExpressID);
         const geo = api.GetGeometry(model, pg.geometryExpressID);
         try {
@@ -1196,7 +1272,13 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     if (!parts.some((p) => p.faces.length)) {
       let cursor = 0;
       for (const t of ids(lib.IFCTYPEPRODUCT, true)) {
-        const maps = refs(line(t).RepresentationMaps);
+        // a type's Body maps are its shape; the others (a Box, a Clearance) are drawn only when it has no Body map
+        const allMaps = refs(line(t).RepresentationMaps);
+        const bodyMaps = allMaps.filter((m) => {
+          const rep = ref(line(m).MappedRepresentation);
+          return rep !== null && BODY_IDENTIFIERS.has(text(line(rep).RepresentationIdentifier));
+        });
+        const maps = bodyMaps.length ? bodyMaps : allMaps;
         if (!maps.length) continue;
         const from = parts.length;
         const cls = api.GetNameFromTypeCode(api.GetLineType(model, t));

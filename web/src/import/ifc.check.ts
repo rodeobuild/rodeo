@@ -21,6 +21,7 @@ import type { MeshPart } from "./mesh.ts";
 import { zipFiles } from "../export/zip.ts";
 import { encodePng, isUnitTransform, textureTransformOf } from "./ifcTextures.ts";
 import { inflate } from "../export/flate.ts";
+import { IFC2X2_READ_AS, IFC2X2_SCHEMA } from "./ifc2x2.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -37,6 +38,26 @@ const boundaryFiles: { name: string; path: string; boundaries: SpaceBoundaryRead
 const near = (a: number, b: number, eps = 1e-6): boolean => Math.abs(a - b) <= eps;
 
 /** The model's box in metres, y up, as the reader gives it. */
+/**
+ * The bytes as web-ifc is given them: the header's schema name changed the way parseIfc changes it (an IFC 2x2 file read as
+ * IFC 2x3, an IFC4 draft as IFC4), since web-ifc has neither schema. Any other file is returned as it is.
+ */
+function asWebIfc(bytes: Uint8Array): Uint8Array {
+  const head = new TextDecoder().decode(bytes.subarray(0, 65536));
+  const at = /FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/i.exec(head);
+  if (!at) return bytes;
+  const declared = at[1];
+  const readAs = /^IFC4RC\d+$/i.test(declared) ? "IFC4" : declared.toUpperCase() === IFC2X2_SCHEMA ? IFC2X2_READ_AS : null;
+  if (!readAs) return bytes;
+  // the header is ASCII, so its text offsets are byte offsets
+  const start = at.index + at[0].length - 1 - declared.length;
+  const out = new Uint8Array(start + readAs.length + (bytes.length - start - declared.length));
+  out.set(bytes.subarray(0, start), 0);
+  out.set(new TextEncoder().encode(readAs), start);
+  out.set(bytes.subarray(start + declared.length), start + readAs.length);
+  return out;
+}
+
 function extents(mf: MeshFile): number[] {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
@@ -181,6 +202,97 @@ async function main(): Promise<void> {
   ));
   const bw = parseIfc(bare, reader);
   check(!("IfcWall with no body" in bw.skipped), `a wall with no representation at all is not counted as left out (skipped ${JSON.stringify(bw.skipped)})`);
+
+  // ---- representations: a product draws its Body, and a product with no Body draws what it has ----------------
+  // Six walls at the origin. Each has a Body of 3000 × 200 × 2000 mm (an extruded box, a mapped copy of one, a boolean
+  // difference, or the IFC2X3 identifier Facetation), and a Clearance of 3200 × 400 × 2200 mm beside it, plus a Box of
+  // 3400 × 600 × 2400 mm where it says so. WN has no Body (its Box is the 3000 mm box) and WE an empty identifier: both
+  // draw what they have, as before. The Body's span is 3.0 × 0.2 × 2.0 m, so the Clearance's 3.2 m would show.
+  // an extruded rectangle at #id (the solid) with its profile at #id+1, 3D along z by a depth
+  const solidAt = (id: number, x: number, y: number, z: number): string =>
+    `#${id}=IFCEXTRUDEDAREASOLID(#${id + 1},#6,#16,${z});\n#${id + 1}=IFCRECTANGLEPROFILEDEF(.AREA.,$,#51,${x},${y});`;
+  const wallsFile = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');
+FILE_NAME('check.ifc','',(''),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0YvctVUKr0kugbFTf53O9L',$,'Check',$,$,$,$,(#7),#8);
+#2=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#3=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);
+#8=IFCUNITASSIGNMENT((#2,#3));
+#5=IFCCARTESIANPOINT((0.,0.,0.));
+#6=IFCAXIS2PLACEMENT3D(#5,$,$);
+#7=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#6,$);
+#9=IFCLOCALPLACEMENT($,#6);
+#16=IFCDIRECTION((0.,0.,1.));
+#50=IFCCARTESIANPOINT((0.,0.));
+#51=IFCAXIS2PLACEMENT2D(#50,$);
+#60=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#5,$,$);
+#62=IFCRECTANGLEPROFILEDEF(.AREA.,$,#51,3000.,200.);
+#63=IFCEXTRUDEDAREASOLID(#62,#6,#16,2000.);
+#64=IFCRECTANGLEPROFILEDEF(.AREA.,$,#51,1000.,300.);
+#65=IFCEXTRUDEDAREASOLID(#64,#6,#16,500.);
+#66=IFCBOOLEANRESULT(.DIFFERENCE.,#63,#65);
+#67=IFCREPRESENTATIONMAP(#6,#68);
+#68=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#63));
+#69=IFCMAPPEDITEM(#67,#60);
+${solidAt(100, 3200, 400, 2200)}
+${solidAt(102, 3400, 600, 2400)}
+${solidAt(104, 3000, 200, 2000)}
+#110=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#63));
+#111=IFCSHAPEREPRESENTATION(#7,'Clearance','SweptSolid',(#100));
+#112=IFCSHAPEREPRESENTATION(#7,'Body','MappedRepresentation',(#69));
+#113=IFCSHAPEREPRESENTATION(#7,'Clearance','SweptSolid',(#100));
+#114=IFCSHAPEREPRESENTATION(#7,'Body','CSG',(#66));
+#115=IFCSHAPEREPRESENTATION(#7,'Clearance','SweptSolid',(#100));
+#116=IFCSHAPEREPRESENTATION(#7,'Box','BoundingBox',(#102));
+#117=IFCSHAPEREPRESENTATION(#7,'Facetation','SweptSolid',(#63));
+#118=IFCSHAPEREPRESENTATION(#7,'Clearance','SweptSolid',(#100));
+#119=IFCSHAPEREPRESENTATION(#7,'Box','SweptSolid',(#104));
+#120=IFCSHAPEREPRESENTATION(#7,'','SweptSolid',(#104));
+#121=IFCPRODUCTDEFINITIONSHAPE($,$,(#110,#111,#116));
+#122=IFCPRODUCTDEFINITIONSHAPE($,$,(#112,#113));
+#123=IFCPRODUCTDEFINITIONSHAPE($,$,(#114,#115));
+#124=IFCPRODUCTDEFINITIONSHAPE($,$,(#117,#118));
+#125=IFCPRODUCTDEFINITIONSHAPE($,$,(#119));
+#126=IFCPRODUCTDEFINITIONSHAPE($,$,(#120));
+#130=IFCWALL('WB',$,'WB',$,$,#9,#121,$,$);
+#131=IFCWALL('WM',$,'WM',$,$,#9,#122,$,$);
+#132=IFCWALL('WO',$,'WO',$,$,#9,#123,$,$);
+#133=IFCWALL('WF',$,'WF',$,$,#9,#124,$,$);
+#134=IFCWALL('WN',$,'WN',$,$,#9,#125,$,$);
+#135=IFCWALL('WE',$,'WE',$,$,#9,#126,$,$);
+ENDSEC;
+END-ISO-10303-21;
+`;
+  const rd = parseIfc(enc(wallsFile), reader);
+  const guidOf = (p: MeshPart): string => (p.extras as { ifc: IfcExtras }).ifc.globalId;
+  const of = (g: string): MeshPart[] => rd.parts.filter((p) => guidOf(p) === g);
+  const span = (ps: MeshPart[]): number[] => {
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (const p of ps) for (const f of p.faces) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], f[i + k]);
+      hi[k] = Math.max(hi[k], f[i + k]);
+    }
+    return hi.map((h, k) => h - lo[k]).sort((a, b) => a - b);
+  };
+  const tris = (ps: MeshPart[]): number => ps.reduce((n, p) => n + p.faces.length, 0);
+  const bodySpan = (s: number[]): boolean => near(s[0], 0.2) && near(s[1], 2.0) && near(s[2], 3.0);
+  const wb = of("WB");
+  check(wb.length === 1 && tris(wb) === 12 && bodySpan(span(wb)), `a wall with a Body, a Clearance and a Box draws its Body alone: 12 triangles, 0.2 × 2.0 × 3.0 m (${wb.length} part(s), ${tris(wb)} triangles, ${span(wb).map((v) => v.toFixed(3)).join(" × ")})`);
+  const wm = of("WM");
+  check(wm.length === 1 && tris(wm) === 12 && bodySpan(span(wm)), `a Body that is a mapped copy of a box is drawn through its mapped representation, alone (${tris(wm)} triangles, ${span(wm).map((v) => v.toFixed(3)).join(" × ")})`);
+  const wo = of("WO");
+  check(wo.length >= 1 && tris(wo) > 12 && bodySpan(span(wo)), `a Body that is a boolean difference is drawn through its operands, and its Clearance is not (${tris(wo)} triangles, ${span(wo).map((v) => v.toFixed(3)).join(" × ")})`);
+  const wf = of("WF");
+  check(wf.length === 1 && tris(wf) === 12 && bodySpan(span(wf)), `the IFC2X3 Body identifier Facetation is a body too (${tris(wf)} triangles)`);
+  const wn = of("WN");
+  check(wn.length === 1 && tris(wn) === 12 && near(span(wn)[2], 3.0) && near(span(wn)[0], 0.2), `a wall with no Body draws its Box, as before (${wn.length} part(s), ${tris(wn)} triangles)`);
+  const we = of("WE");
+  check(we.length === 1 && tris(we) === 12, `a representation with an empty identifier is drawn when the product has no Body (${tris(we)} triangles)`);
 
   // ---- an IFC4X3 alignment: its vertical layout and its representation curve ----
   // a vertical profile of a constant gradient (0 to 100 m at 0.002, from 150 m) and a circular arc with the gradient changing
@@ -1103,7 +1215,9 @@ ${styleWith(`IFCBLOBTEXTURE(.T.,.T.,'DIFFUSE',#120,$,'PNG',"0${hex(png22)}")`)}
       let openings = 0;
       const groupNames = new Set<string>();
       try {
-        const m = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false });
+        // the names are read from the model web-ifc opens, which for an IFC 2x2 or IFC4 draft file has its header's schema
+        // renamed as parseIfc renames it (asWebIfc), so the storeys and sites are the ones the reader groups by
+        const m = api.OpenModel(asWebIfc(bytes), { COORDINATE_TO_ORIGIN: false });
         schema = api.GetModelSchema(m) ?? "";
         unit = ifcUnit(reader, m, "LENGTHUNIT")?.name ?? "none";
         storeys = api.GetLineIDsWithType(m, lib.IFCBUILDINGSTOREY).size();
@@ -1282,7 +1396,10 @@ ${styleWith(`IFCBLOBTEXTURE(.T.,.T.,'DIFFUSE',#120,$,'PNG',"0${hex(png22)}")`)}
       const agree = spaces.filter((s) => Math.abs(s.rodeo - s.oracle) <= 1e-6).length;
       console.log(`${bf.name} | ${rodeo.length} | ${levels[0] + levels[1]} | ${levels[2]} | ${rodeoMeasured} / ${oracleMeasured} | ${rodeoSum.toFixed(6)} | ${oracleSum.toFixed(6)} | ${worst.toExponential(2)}${worstRel >= 0 ? ` (#${worstRel})` : ""} | ${agree} of ${spaces.length}`);
       check(levels[0] + levels[1] === oLevels[0] + oLevels[1] && levels[2] === oLevels[2], `${bf.name}: the first and second level counts equal ifcopenshell's (${levels[0] + levels[1]} and ${levels[2]}; ${oLevels[0] + oLevels[1]} and ${oLevels[2]})`);
-      check(bothOnly > 0 && worst <= 1e-6, `${bf.name}: every boundary both readings measure agrees to 1e-6 m² (${bothOnly} boundaries, largest difference ${worst.toExponential(2)} m²${worstRel >= 0 ? ` at #${worstRel}` : ""})`);
+      // a file whose boundaries carry no surface (no ConnectionGeometry: asunisoft-builtModel, modelscript-simple-building) has
+      // no area to compare, so the check is that neither reading measures one, not that some pair agrees
+      if (bothOnly > 0) check(worst <= 1e-6, `${bf.name}: every boundary both readings measure agrees to 1e-6 m² (${bothOnly} boundaries, largest difference ${worst.toExponential(2)} m²${worstRel >= 0 ? ` at #${worstRel}` : ""})`);
+      else check(rodeoMeasured === 0 && oracleMeasured === 0, `${bf.name}: no boundary of its ${rodeo.length} has a surface in either reading, so there is no area to compare (Rodeo measures ${rodeoMeasured}, ifcopenshell ${oracleMeasured})`);
       check(rodeoMeasured === oracleMeasured, `${bf.name}: the oracle measures every boundary Rodeo does (${rodeoMeasured} and ${oracleMeasured}; in the Clinic, its eight arc-profile extrusions through the oracle's hand reading of their arcs)`);
     }
   }
