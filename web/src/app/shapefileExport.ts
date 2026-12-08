@@ -11,7 +11,7 @@
 import type { FieldKind, ObjectInfo, Pt, RecordValue, Shape } from "@rodeo.build/vwx";
 import { projectionFile, shapefileSet, type DbfColumn } from "../export/shapefile.ts";
 import { arcPoint } from "../export/svg.ts";
-import { zipFiles } from "../export/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 import type { DbfValue, ShapeGeometry } from "../import/shapefile.ts";
 import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";

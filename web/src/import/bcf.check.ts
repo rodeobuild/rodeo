@@ -11,7 +11,7 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { zipFiles } from "../export/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 import { readBcf, type BcfFile, type BcfTopic } from "./bcf.ts";
 import { bcfRows, bcfView, bcfViews } from "./bcfViews.ts";
 

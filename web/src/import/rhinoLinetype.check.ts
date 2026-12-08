@@ -16,7 +16,7 @@ import { readLinetypes } from "./rhinoLinetype.ts";
 import { readHatchPatterns } from "./rhinoHatch.ts";
 import { readProperties } from "./rhinoProperties.ts";
 import { readRhinoPages } from "./rhinoPages.ts";
-import { deflate, inflate } from "../export/flate.ts";
+import { deflate, inflate } from "@rodeo.build/codecs";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

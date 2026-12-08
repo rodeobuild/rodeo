@@ -11,7 +11,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseRvmAtt, readRvm } from "./rvm.ts";
-import type { MeshFile, MeshTreeNode } from "./mesh.ts";
+import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

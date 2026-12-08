@@ -10,7 +10,7 @@
 // bits by the scan's limits. The images are counted, not read. A scan whose codecs or field types Rodeo
 // does not decode is left out with a warning. Lengths and offsets are from E2807 as libE57Format reads them.
 
-import { child, childrenNamed, parseXml, attr, type XmlNode } from "./xml.ts";
+import { child, childrenNamed, parseXml, attr, type XmlNode } from "@rodeo.build/codecs";
 import type { PointCloud } from "@rodeo.build/vwx/pointcloud";
 
 const PAGE = 1024;

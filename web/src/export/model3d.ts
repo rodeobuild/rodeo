@@ -5,7 +5,7 @@
 
 import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 import { joinParts } from "@rodeo.build/codecs";
-import { zipFiles } from "./zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 
 const M_PER_MM = 0.001;
 

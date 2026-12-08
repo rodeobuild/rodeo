@@ -10,8 +10,9 @@
 // web/public/licences/u3d-ralovich.txt), with the fixes the spec needs: an escape's U32 is its low and high U16 (not
 // shifted by eight bits), and every node's parent list is read in full. The block layouts are from ECMA-363 4th edition.
 
-import type { MeshFile, MeshPart } from "./mesh.ts";
-import { inflate } from "../export/flate.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
+import { inflate } from "@rodeo.build/codecs";
 import { C_SHADING, U3dBits, U3dDecoder } from "./u3dBits.ts";
 import { parsePrc } from "./prc.ts";
 import { readGrowth } from "./u3dProgressive.ts";

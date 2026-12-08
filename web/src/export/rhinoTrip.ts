@@ -9,7 +9,7 @@
 // touched. No DOM and no rhino3dm, so it can be checked under Node.
 
 import { meshPieces } from "@rodeo.build/vwx/edit";
-import type { MeshFile, MeshTreeNode } from "../import/mesh.ts";
+import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { NewShape, Pt, Shape } from "@rodeo.build/vwx/types";
 import type { FlatObject, Model3D, ModelObject } from "@rodeo.build/vwx/scene3d";
 

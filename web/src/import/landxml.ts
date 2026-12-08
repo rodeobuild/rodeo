@@ -18,8 +18,9 @@
 // stations that way, which the reader tests against each piece's staStart and length.
 
 import type { NewShape } from "@rodeo.build/vwx/types";
-import type { MeshFile, MeshLine, MeshPart, MeshTreeGroup } from "./mesh.ts";
-import { parseXml, type XmlNode } from "./xml.ts";
+import type { MeshFile, MeshTreeGroup } from "@rodeo.build/vwx/meshFile";
+import type { MeshLine, MeshPart } from "@rodeo.build/format";
+import { parseXml, type XmlNode } from "@rodeo.build/codecs";
 
 type Shapes = NonNullable<MeshFile["shapes"]>;
 

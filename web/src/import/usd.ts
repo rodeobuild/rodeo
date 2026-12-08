@@ -20,11 +20,12 @@
 // "USD layer" set on the file. Variants are indexed by path, nested selections are applied, and the
 // UsdPreviewSurface inputs beyond the colour come in as a "USD material" set on each part.
 
-import { placementOf, treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
+import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance } from "@rodeo.build/format";
+import { treeTop, type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { basisLine, nurbsLines, triplesOf } from "./usdCurves.ts";
 import { readCrate } from "./usdc.ts";
-import { unzip } from "./zip.ts";
+import { unzip } from "@rodeo.build/codecs";
 
 export interface UsdFile extends MeshFile {
   /** metres per unit of the file's coordinates */

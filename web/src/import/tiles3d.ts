@@ -6,9 +6,11 @@
 // need to stand up. Specs: 3D Tiles 1.0 (github.com/CesiumGS/3d-tiles, specification/TileFormats) and the glTF y-up to
 // z-up transform in specification/README.adoc (core-y-up-to-z-up). Draco-compressed glTF is not decoded.
 
-import { parseGltf, unfoldTree, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
+import { parseGltf } from "@rodeo.build/gltf";
+import { unfoldTree, type MeshPart, type MeshTexture } from "@rodeo.build/format";
+import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 import { cloudToMeshFile, type PointCloud } from "@rodeo.build/vwx/pointcloud";
-import { unzip } from "./zip.ts";
+import { unzip } from "@rodeo.build/codecs";
 
 /** a column-major 4x4 matrix */
 export type Mat = number[];

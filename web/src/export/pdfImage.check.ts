@@ -16,7 +16,7 @@ import { openVwx } from "@rodeo.build/vwx";
 import { decodePng } from "@rodeo.build/codecs";
 import { chunk, concat, keyedSpec, makePng, paeth, PNG_KINDS, pngSpec, same, truth, u32 } from "../import/pngFixtures.ts";
 import { openPdf } from "../import/pdf.ts";
-import { inflate } from "./flate.ts";
+import { inflate } from "@rodeo.build/codecs";
 import { exportPdf } from "./pdf.ts";
 import { type PdfImage, pdfImage, pictureKindOf } from "./pdfImage.ts";
 

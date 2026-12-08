@@ -4,7 +4,7 @@
 // Run from web/:
 //   npx tsx src/import/grasshopper/gh.check.ts
 
-import { deflate } from "../../export/flate.ts";
+import { deflate } from "@rodeo.build/codecs";
 import { COMPOSITE_FIELDS, GhFormatError, decimalText, guidText, sameChunk, type GhChunk, type GhItem, type GhItemValue } from "./archive.ts";
 import { parseGh } from "./gh.ts";
 

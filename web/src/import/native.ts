@@ -20,10 +20,10 @@
 
 import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
 import { readFcstd } from "./fcstd.ts";
-import type { MeshFile } from "./mesh.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { OcctLoader } from "@rodeo.build/brep";
 import { readStep } from "./step.ts";
-import { unzip } from "./zip.ts";
+import { unzip } from "@rodeo.build/codecs";
 
 /** The formats cadmpeg reads, each with its own module and WebAssembly. */
 export type CadFormat = "sldprt" | "inventor" | "fcstd" | "f3d" | "nx" | "creo" | "solidedge" | "catia" | "alibre" | "ironcad" | "edrawings" | "pvz";

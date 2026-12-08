@@ -34,7 +34,8 @@ import fs from "node:fs";
 import { RHINO_MESHING } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { SUBD_BLOB } from "./subd.fixture.ts";
-import { treeFaces, unfoldTree, type MeshFile, type MeshTreeNode } from "./mesh.ts";
+import { treeFaces, unfoldTree } from "@rodeo.build/format";
+import { type MeshFile, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
 import { export3dm, METRES_BEYOND_MM, reach, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoVersion } from "../export/rhino.ts";
 import type { FlatObject, Model3D } from "@rodeo.build/vwx/scene3d";
@@ -1579,15 +1580,15 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
     const jpl = parse3dm(new Uint8Array(fs.readFileSync(`${dir}/github-osi/60_gramaziokohler__joint_polyline_lap.3dm`)), rhino);
     check((jpl.linetypes ?? []).length === 6 && (jpl.shapes ?? []).length + (jpl.tree?.top.shapes ?? []).length > 0 && !(jpl.logged ?? {})["linetype not read (rhino3dm stopped on its lookup)"], "joint_polyline_lap: reads with its six linetypes and no object linetype lookup trapping");
     // its 28 polylines off the plane z = 0 come in as the tree's 3D lines, and each keeps its DashDot linetype and colour
-    const lines3d: import("./mesh.ts").MeshLine[] = [];
-    const walkLines = (n: import("./mesh.ts").MeshTreeNode): void => {
+    const lines3d: import("@rodeo.build/format").MeshLine[] = [];
+    const walkLines = (n: import("@rodeo.build/vwx/meshFile").MeshTreeNode): void => {
       lines3d.push(...(n.lines ?? []));
       n.groups.forEach(walkLines);
     };
     if (jpl.tree) {
       walkLines(jpl.tree.top);
       jpl.tree.symbols.forEach((x) => walkLines(x.content));
-    } else lines3d.push(...((jpl as { lines?: import("./mesh.ts").MeshLine[] }).lines ?? []));
+    } else lines3d.push(...((jpl as { lines?: import("@rodeo.build/format").MeshLine[] }).lines ?? []));
     const dashed = lines3d.filter((l) => (l.lineType ?? l.printedLineType)?.name === "DashDot");
     check(lines3d.length === 28 && dashed.length === 28 && lines3d.every((l) => l.color), `joint_polyline_lap: its 28 3D polylines keep DashDot and their colour (${dashed.length} of ${lines3d.length} dashed)`);
   }

@@ -13,9 +13,11 @@
 // colours (a COLOR input) are split by colour into parts of their own. Transparency gives a part's opacity. Cameras (instance_camera) come back as views. Each instance_light comes back as a light in its node's frame, except an ambient one and one under a component, which are counted (see lightOf); skeletons are not read.
 // The file's unit and up axis come back as `frame`; an X-up file is turned to y up here.
 
-import { pictureOf, placementOf, treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
-import { attr, child, childrenNamed, findAll, parseXml, type XmlNode } from "./xml.ts";
-import { unzip } from "./zip.ts";
+import { pictureOf } from "@rodeo.build/codecs";
+import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView } from "@rodeo.build/format";
+import { treeTop, type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import { attr, child, childrenNamed, findAll, parseXml, type XmlNode } from "@rodeo.build/codecs";
+import { unzip } from "@rodeo.build/codecs";
 
 interface Rgb {
   r: number;

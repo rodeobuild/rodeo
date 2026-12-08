@@ -9,7 +9,7 @@ import { h } from "../../app/dom.ts";
 import type { Row } from "../../app/menu.ts";
 import { showDialog } from "../../app/menubar.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
-import { unzip } from "../../import/zip.ts";
+import { unzip } from "@rodeo.build/codecs";
 import { showAlert } from "../plugins/ui.ts";
 import { guestChanged, guestCommands, guestHost, guestHosts } from "./hosts.ts";
 import { ending, fileKind, HOST_LABEL, isPluginFile, sortFiles, type HostId, type PickedFile } from "./kinds.ts";

@@ -18,7 +18,7 @@
 //   as a little-endian ARGB int32) was worked out from the bytes of the corpus files and confirmed by
 //   parsing .gh and .ghx pairs to the same tree (see gh.ts and the scratch census notes).
 
-import { inflate as inflateZlib } from "../../export/flate.ts";
+import { inflate as inflateZlib } from "@rodeo.build/codecs";
 
 /** Item type codes as the files write them (type_code in .ghx, the int32 after an item name in .gh). */
 export const TYPE_NAMES: Record<number, string> = {

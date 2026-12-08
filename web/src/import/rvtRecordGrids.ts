@@ -1,4 +1,4 @@
-import { inflateRaw } from "../export/flate.ts";
+import { inflateRaw } from "@rodeo.build/codecs";
 
 // Reads a Revit grid's name and its line from the grid's record body in a model partition (Partitions/n,
 // inflated). rvt-rs gives no grids, and the census (rvtRecords.ts) says only that a grid is there, so this

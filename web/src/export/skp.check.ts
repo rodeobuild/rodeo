@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type MeshNode } from "@rodeo.build/vwx";
-import type { MeshTree, MeshTreeNode } from "../import/mesh.ts";
+import type { MeshTree, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { parseSkp } from "../import/skp.ts";
 import { flatOf } from "@rodeo.build/vwx/scene3d";
 import { exportSkp, SKP_DEFAULT, SKP_VERSIONS, type SkpVersion } from "./skp.ts";

@@ -22,7 +22,8 @@ import { deflateSync } from "node:zlib";
 import { buildScene, create, createVff, type Matrix3x3 } from "openskp";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type MeshNode } from "@rodeo.build/vwx";
-import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode, shapeOnLayer } from "./mesh.ts";
+import { type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLayer } from "@rodeo.build/vwx/meshFile";
+import { type MeshPart } from "@rodeo.build/format";
 import { lengthText, parseSkp, readReason } from "./skp.ts";
 
 let failures = 0;

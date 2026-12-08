@@ -2,7 +2,7 @@
 //   npx tsx src/export/glbColour.check.ts
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
-import { parseGltf } from "../import/mesh.ts";
+import { parseGltf } from "@rodeo.build/gltf";
 import { exportGlb } from "./model3d.ts";
 
 // the exporter reads its blobs with a FileReader, which Node does not have

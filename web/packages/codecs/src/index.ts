@@ -16,3 +16,4 @@ export { decodeJpeg, decodeJpegSamples, type JpegPixels, type JpegSamples } from
 export { decodePng, encodePng, inflateZlib, type PngImage } from "./png.ts";
 export { ADAM7, adam7Rows, paeth, unfilterRows } from "./pngInterlace.ts";
 export { encodeParts, joinParts, partsBlob, PartsWriter } from "./parts.ts";
+export { stepString } from "./step21.ts";

@@ -26,6 +26,9 @@
 // gives its point lists a tag list. Each version's entities and attributes were checked against that
 // schema's EXPRESS definitions with ifcopenshell's schema API.
 
+import { stepString } from "@rodeo.build/codecs";
+// the STEP string encoding moved to @rodeo.build/codecs (step21.ts); kept here for the code that imports it from ifc.ts
+export { stepString };
 import earcut from "earcut";
 import type { BuildLayer, Mesh3D, ObjectInfo, ObjectRecord, Pt, RecordField, VwxDocument } from "@rodeo.build/vwx/types";
 import { joinParts } from "@rodeo.build/codecs";
@@ -66,20 +69,6 @@ export function ifcGuid(uuid?: string): string {
     n >>= 6n;
   }
   return out;
-}
-
-/** A STEP string: quotes doubled, backslashes escaped, anything past ASCII as \X2\ hex. */
-export function stepString(s: string): string {
-  let out = "";
-  for (const ch of s) {
-    const c = ch.codePointAt(0)!;
-    if (ch === "'") out += "''";
-    else if (ch === "\\") out += "\\\\";
-    else if (c >= 0x20 && c < 0x7f) out += ch;
-    else if (c <= 0xffff) out += `\\X2\\${c.toString(16).toUpperCase().padStart(4, "0")}\\X0\\`;
-    else out += `\\X4\\${c.toString(16).toUpperCase().padStart(8, "0")}\\X0\\`;
-  }
-  return `'${out}'`;
 }
 
 /** A key for a build-up's component layers: each one's name, start and thickness, so two builds that differ never share a type. */

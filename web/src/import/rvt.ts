@@ -21,7 +21,7 @@
 // in Formats/Latest; that layout isn't documented and isn't read here. Seen in Autodesk's sample
 // projects and families from Revit 2015 to 2027 (rvt.check.ts).
 
-import { inflate } from "../export/flate.ts";
+import { inflate } from "@rodeo.build/codecs";
 import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
 
 export type RevitKind = "project" | "family" | "project template" | "family template";

@@ -19,8 +19,9 @@
 // hold, models in it that repeat more often than it does placing symbols of their own. It reads what
 // export/fbx.ts writes.
 
-import { placementOf, treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
-import { inflate } from "../export/flate.ts";
+import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance } from "@rodeo.build/format";
+import { treeTop, type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import { inflate } from "@rodeo.build/codecs";
 import { tessellateNurbsCurve, tessellateNurbsSurface, type Polyline } from "./fbxNurbs.ts";
 import { uvToTextureMap, type TexturePlacement, type V3 as TextureV3 } from "./fbxTexture.ts";
 

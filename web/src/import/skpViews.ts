@@ -3,7 +3,7 @@
 // coordinates in inches; its camera's field of view is the angle up the window's height, as
 // SketchUp measures it unless a camera's aspect ratio is fixed (Camera#fov_is_height? in its Ruby API),
 // and the window is taken as 4 by 3 (the file as openskp reads it does not say the window's shape).
-import type { MeshView } from "./mesh.ts";
+import type { MeshView } from "@rodeo.build/format";
 import type { Page, ViewCamera } from "openskp";
 
 /** millimetres in an inch */

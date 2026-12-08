@@ -2,7 +2,8 @@
 
 import assert from "node:assert/strict";
 import "../convert/node.ts";
-import type { MeshPart, MeshTreeNode } from "../import/mesh.ts";
+import type { MeshPart } from "@rodeo.build/format";
+import type { MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { occtLib } from "../app/occtLib.ts";
 import { readStep } from "../import/step.ts";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";

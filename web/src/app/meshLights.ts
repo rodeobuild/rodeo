@@ -2,7 +2,7 @@
 // moved, turned and scaled as the model's parts are. Shared by both of meshImport.ts's ways of placing a model.
 
 import type { EditSession } from "@rodeo.build/vwx";
-import type { MeshLight } from "../import/mesh.ts";
+import type { MeshLight } from "@rodeo.build/format";
 
 /**
  * Places each light on `layerId` in its class (`classOf` its tag): `place` takes a point from the file to the drawing

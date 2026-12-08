@@ -4,7 +4,8 @@
 // whether a file read back holds one Chair placed twice where it was. Only the checks import it.
 
 import { bakeSymbol, type Model3D, type ModelPiece } from "@rodeo.build/vwx/scene3d";
-import { unfoldTree, type MeshFile, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
+import { unfoldTree, type MeshTreeInstance } from "@rodeo.build/format";
+import { type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 
 type V3 = [number, number, number];
 

@@ -8,7 +8,7 @@
 // view_window (a PLANAR_BOX, its placement at its lower left corner, centred on the axis) is the extent the view shows on
 // the view plane. A .PARALLEL. view shows that extent; a .CENTRAL. one is a perspective through it.
 
-import type { MeshView } from "./mesh.ts";
+import type { MeshView } from "@rodeo.build/format";
 import { refsOf, stringsOf, type Statement, type StepLayers } from "./stepLayers.ts";
 import { OCCURRENCES } from "./stepPmi.ts";
 import { subsOf, valuesOf, type Value } from "./stepTessellated.ts";

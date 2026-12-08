@@ -27,7 +27,8 @@ import type {
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "@rodeo.build/vwx/types";
-import { placementOf, type MeshFile, type MeshLight, type MeshLine, type MeshPage, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView } from "@rodeo.build/format";
+import { type MeshFile, type MeshPage, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { BrepBody } from "@rodeo.build/brep";
 import { rhinoBody } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";

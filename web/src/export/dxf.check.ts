@@ -29,7 +29,7 @@ import { dimensionFactsOf } from "@rodeo.build/vwx/vwxDimension";
 import { modelOf } from "@rodeo.build/vwx/scene3d";
 import { shapeBounds } from "@rodeo.build/vwx/bounds";
 import { placeMesh } from "../convert/place.ts";
-import { parseObj } from "../import/mesh.ts";
+import { parseObj } from "@rodeo.build/obj";
 
 const MARKER: Readonly<Record<DxfVersion, string>> = {
   r12: "AC1009",

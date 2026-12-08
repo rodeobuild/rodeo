@@ -8,7 +8,7 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { zipFiles } from "../export/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 import type { DxfDrawing, DxfEntity } from "./dxf.ts";
 import { parseDwf, readDwf } from "./dwf.ts";
 import { readW2d } from "./dwfW2d.ts";

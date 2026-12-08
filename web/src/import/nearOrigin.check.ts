@@ -3,7 +3,8 @@
 //   npx tsx src/import/nearOrigin.check.ts
 
 import { parseCityGml } from "@rodeo.build/citygml";
-import { nearOrigin, type MeshFile, type MeshPart } from "./mesh.ts";
+import { nearOrigin, type MeshFile } from "@rodeo.build/vwx/meshFile";
+import { type MeshPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

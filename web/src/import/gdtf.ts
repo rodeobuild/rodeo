@@ -7,8 +7,11 @@
 // reader below (no DOM), so Node runs it in the check. Left out: 2D (SVG) models, the attribute table's
 // details, relations, macros, presets, revisions, protocols and the pictures of wheels. Textures are dropped.
 
-import { parse3ds, parseGltf, type MeshFile, type MeshPart } from "./mesh.ts";
-import { unzip } from "./zip.ts";
+import { parse3ds } from "./threeds.ts";
+import { parseGltf } from "@rodeo.build/gltf";
+import { type MeshFile } from "@rodeo.build/vwx/meshFile";
+import { type MeshPart } from "@rodeo.build/format";
+import { unzip } from "@rodeo.build/codecs";
 
 /** An element of a parsed XML document: its name, attributes, child elements and the text directly in it. */
 export interface XmlElement {

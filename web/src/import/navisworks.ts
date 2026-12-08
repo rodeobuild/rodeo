@@ -16,8 +16,9 @@
 // read, so each stream's end is found from its Adler-32 trailer; the directory's lengths are used where it
 // gives them.
 
-import { inflate } from "../export/flate.ts";
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import { inflate } from "@rodeo.build/codecs";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 
 const SECTION = "#LcUStream";

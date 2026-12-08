@@ -4,7 +4,7 @@
 // whose payload is more chunks, a positive one a primitive. A zero size is followed by a signed
 // 8-byte size. The next sibling starts where this one ends.
 
-import { gunzip } from "./gzip.ts";
+import { gunzip } from "@rodeo.build/codecs";
 
 export interface MaxChunk {
   /** the 16-bit chunk type */

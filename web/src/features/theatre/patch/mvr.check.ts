@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import type { Fixture } from "../fixture.ts";
 import { DEFAULT_STAGE } from "../stage.ts";
-import { zipFiles } from "../../../export/zip.ts";
-import { unzip } from "../../../import/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
+import { unzip } from "@rodeo.build/codecs";
 import { colourOf, gdtfOf, gdtfsOf, gdtfTypesOf, instrumentTypeOf, modeOf, mvrMembers, mvrWarnings, mvrXml, parseMvr, typeKeyOf, unescapeXml, uuidOf, type MvrFixture } from "./mvr.ts";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";

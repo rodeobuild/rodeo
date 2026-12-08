@@ -12,9 +12,10 @@
 // web/public/licences/jtreader-svr2kos2.txt); its code was read for the byte order of each field, not copied.
 // The zlib streams are inflated with Rodeo's own inflate (export/flate.ts), which takes a whole zlib stream.
 
-import { inflate } from "../export/flate.ts";
+import { inflate } from "@rodeo.build/codecs";
 import { decodeXz } from "./lzma.ts";
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
 import { readVec, type JtPredictor } from "./jtCodecs.ts";
 import { readTopoMesh } from "./jtTopoMesh.ts";
 

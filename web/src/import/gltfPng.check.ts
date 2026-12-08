@@ -10,7 +10,7 @@
 import { deflateSync, inflateSync, crc32 } from "node:zlib";
 import { decodePng, inflateZlib } from "@rodeo.build/codecs";
 import { makePng, keyedSpec, PNG_KINDS, pngSpec, same, truth, concat } from "./pngFixtures.ts";
-import { parseGltf } from "./mesh.ts";
+import { parseGltf } from "@rodeo.build/gltf";
 
 const enc = new TextEncoder();
 

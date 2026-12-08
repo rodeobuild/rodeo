@@ -17,7 +17,7 @@ import { hexBytes, oleFrameCorners, olePictureOf } from "./olePicture.ts";
 import { JohabDecoder, johabChar } from "./dxfJohab.ts";
 
 export { paperDashes };
-import type { MeshView } from "./mesh.ts";
+import type { MeshView } from "@rodeo.build/format";
 
 /**
  * Most objects one drawing may expand to, blocks and arrays included. A drawing of 300,000

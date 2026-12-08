@@ -8,7 +8,7 @@ import "../../site/site.ts";
 import { h } from "../../app/dom.ts";
 import { language, startLanguage } from "../../app/i18n.ts";
 import { canvasBlob, MAX_PNG_SIDE, svgToPng } from "../../export/png.ts";
-import { zipFiles } from "../../export/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 import { summaryLine } from "../describe.ts";
 import { formatById, formatOfName } from "../formats.ts";
 import type { DrawingSummary, Unit } from "../types.ts";

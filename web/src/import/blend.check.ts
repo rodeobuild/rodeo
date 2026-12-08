@@ -23,7 +23,8 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { decompress } from "fzstd";
 import { blendMaterials, blendUvSums, nurbCurvePoints, nurbKnots, nurbSurfacePoints, parseBlend } from "./blend.ts";
 import type { Property } from "@rodeo.build/vwx/building";
-import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import { type MeshFile, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import { type MeshLine, type MeshPart, type MeshView } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

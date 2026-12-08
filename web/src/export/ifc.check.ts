@@ -30,7 +30,7 @@ import type { Mesh3D, ObjectRecord, VwxDocument } from "@rodeo.build/vwx/types";
 import { addSpace } from "../app/space/make.ts";
 import { F } from "@rodeo.build/vwx/space";
 import { parseIfc } from "../import/ifc.ts";
-import { encodePng } from "../import/ifcTextures.ts";
+import { encodePng } from "@rodeo.build/codecs";
 import { exportIfc, IFC_DEFAULT, IFC_VERSIONS, type IfcVersion, ifcGuid } from "./ifc.ts";
 import { validationResult } from "./ifcValidate.ts";
 

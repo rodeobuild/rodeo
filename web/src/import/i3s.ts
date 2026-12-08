@@ -9,10 +9,11 @@
 // (counted in the notes); feature colours are not read.
 // Spec: github.com/Esri/i3s-spec (docs/1.10 and docs/2.0: 3DSceneLayer, nodePage, geometryBuffer, obb).
 
-import { gunzip } from "./gzip.ts";
+import { gunzip } from "@rodeo.build/codecs";
 import { applyPoint, ecefOf, enuMatrix, type Mat } from "./tiles3d.ts";
-import type { MeshFile, MeshPart } from "./mesh.ts";
-import { unzip } from "./zip.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
+import { unzip } from "@rodeo.build/codecs";
 
 type Json = Record<string, unknown>;
 

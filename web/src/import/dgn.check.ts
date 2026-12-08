@@ -12,7 +12,7 @@ import { inspectDgn, parseDgn } from "./dgn.ts";
 import type { DxfDrawing, DxfEntity } from "./dxf.ts";
 import { attachmentsOf, namedViewsOf, scan, vax32 } from "./dgnViews.ts";
 import { readBsplineCurve, sampleBspline } from "./dgnCurves.ts";
-import type { MeshView } from "./mesh.ts";
+import type { MeshView } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

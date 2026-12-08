@@ -17,7 +17,7 @@ import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
 import { chunksOf, firstChunk, readChunks, u32, unwrapStream, utf16, type MaxChunk } from "./maxChunks.ts";
 import { ControllerReader, identityMat, keyZeroRef, objectOffset } from "./maxControllers.ts";
 import { MODIFIER_SUPER, PRIMITIVES, extrudeCurves, liftOf, primitiveMesh, primitiveParameters } from "./maxPrimitives.ts";
-import type { MeshFile } from "./mesh.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 
 /** One entry of the class table: the class's id (a 64-bit value), its superclass and its name as the file says it. */
 export interface MaxClass {

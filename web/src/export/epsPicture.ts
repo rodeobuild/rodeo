@@ -8,7 +8,7 @@
 // picture stays inside the text file.
 
 import { adam7Rows, unfilterRows } from "@rodeo.build/codecs";
-import { inflate } from "./flate.ts";
+import { inflate } from "@rodeo.build/codecs";
 
 /** A picture ready for PostScript: its size, its colour components (1 grey, 3 RGB) and its data. */
 export interface PsPicture {

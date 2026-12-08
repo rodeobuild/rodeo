@@ -17,7 +17,8 @@
 import { readTeklaContainer, type TeklaContainer, type TeklaTable } from "./tekla-container.ts";
 import { TEKLA_895_FIELDS, TEKLA_895_TABLES } from "./tekla-schema.ts";
 import { teklaSection, earClip, plateThickness, contourOutline, type TeklaSection } from "./tekla-profile.ts";
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
 
 /**
  * The Tekla release each internal format was seen in: 7.82 from the install paths in two public models, 8.95 from

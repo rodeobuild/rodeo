@@ -9,8 +9,8 @@
 import { type GeoRecord, polygonOf, recordsOf, shapefileSets, Tally, WGS84 } from "./geo.ts";
 import type { Pt } from "@rodeo.build/vwx";
 import type { ShapeGeometry, Shapefile } from "./shapefile.ts";
-import { parseXml, type XmlNode } from "./xml.ts";
-import { unzip } from "./zip.ts";
+import { parseXml, type XmlNode } from "@rodeo.build/codecs";
+import { unzip } from "@rodeo.build/codecs";
 
 /** What a KML file reads to: its sets, its placemarks, those with no geometry, and what was not read. */
 export interface KmlRead {

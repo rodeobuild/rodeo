@@ -5,7 +5,8 @@
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { exportGlb } from "../export/model3d.ts";
-import { parseGltf, type MeshFile } from "./mesh.ts";
+import { parseGltf } from "@rodeo.build/gltf";
+import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 
 // the exporter reads its blobs with a FileReader, which Node does not have
 class Reader {

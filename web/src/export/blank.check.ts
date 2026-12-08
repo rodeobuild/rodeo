@@ -21,7 +21,7 @@ import { export3dm } from "./rhino.ts";
 import { flatOf, modelOf, type ModelObject } from "@rodeo.build/vwx/scene3d";
 import { parseCollada } from "../import/collada.ts";
 import { parseFbx } from "../import/fbx.ts";
-import type { MeshFile, MeshTreeNode } from "../import/mesh.ts";
+import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { parse3dm, type Rhino } from "../import/rhino.ts";
 import { checkSymbolTrip, LEGS, MIRRORED, SYMBOL_MODEL, TURNED } from "../import/symbols.fixture.ts";
 import { builtinTemplates } from "@rodeo.build/vwx/builtins";

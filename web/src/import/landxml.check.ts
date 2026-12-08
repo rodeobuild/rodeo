@@ -9,7 +9,8 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { nearOrigin, type MeshFile, type MeshPart } from "./mesh.ts";
+import { nearOrigin, type MeshFile } from "@rodeo.build/vwx/meshFile";
+import { type MeshPart } from "@rodeo.build/format";
 
 /** A file's 2D objects: on the file when it is flat, else on its tree's groups (one for each alignment, parcel or plan feature). */
 function shapesOf(f: MeshFile): NonNullable<MeshFile["shapes"]> {

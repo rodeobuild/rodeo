@@ -15,8 +15,8 @@
 // Coordinates stay as the file gives them: metres, in the IFC model's frame, z up. Element and attribute
 // names are matched without regard to case. What the reader does not use is counted in `skipped`.
 
-import { parseXml, type XmlNode } from "./xml.ts";
-import { unzip } from "./zip.ts";
+import { parseXml, type XmlNode } from "@rodeo.build/codecs";
+import { unzip } from "@rodeo.build/codecs";
 
 export type Vec3 = [number, number, number];
 

@@ -7,7 +7,7 @@
 // unknown surfaces and faces with no loops on a surface other than a sphere or torus. A face with no
 // loops covers its whole surface, and STEP wants a bound, so those are meshed here as parametric grids.
 
-import { stepString } from "../export/ifc.ts";
+import { stepString } from "@rodeo.build/codecs";
 import type { BrepBody, BrepCurve, BrepEdge, BrepFace, BrepLoop, BrepSurface, V3 } from "@rodeo.build/brep";
 import type { Occt, OcctParams, OcctResult } from "@rodeo.build/brep";
 

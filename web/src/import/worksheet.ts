@@ -5,7 +5,7 @@
 // they aren't. Kept apart from the page so it runs in Node.
 
 import { CP1252_HIGH, isPlainNumber } from "../export/delimited.ts";
-import { unzip } from "./zip.ts";
+import { unzip } from "@rodeo.build/codecs";
 
 export interface ImportedCell {
   /** a number makes a number cell, a string a text cell */

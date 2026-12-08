@@ -11,8 +11,9 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { zipFiles } from "../export/zip.ts";
-import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
+import { zipFiles } from "@rodeo.build/codecs";
+import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
 import { readFcstd } from "./fcstd.ts";
 import { type CadConvert, readNative } from "./native.ts";
 import type { OcctLoader } from "@rodeo.build/brep";

@@ -50,7 +50,7 @@ import type { DxfDrawing, DxfEntity, DxfLineType, DxfShape, DxfStyle } from "./d
 import type { DrawnGradient } from "@rodeo.build/vwx/building";
 import { type Region, clipStroke, combine, cutFigures, nonzeroRegion, pathRegion, splitAtCrossings } from "./emfClip.ts";
 import { dataUrlBytes, hrefFileName, pictureSize } from "./svgImage.ts";
-import { type XmlNode, findAll, parseXml } from "./xml.ts";
+import { type XmlNode, findAll, parseXml } from "@rodeo.build/codecs";
 
 /** A 2D affine matrix [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f. */
 type M = readonly [number, number, number, number, number, number];

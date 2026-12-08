@@ -9,9 +9,9 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { zipFiles } from "../export/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 import { parseGdtf, parseXml, unescapeXml, type GdtfFixture, type GdtfGeometry } from "./gdtf.ts";
-import type { MeshPart } from "./mesh.ts";
+import type { MeshPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

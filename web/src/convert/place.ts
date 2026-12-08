@@ -14,7 +14,8 @@ import { pictureSize } from "../import/svgImage.ts";
 import { MAX_NESTED_SUBPATHS, type PdfPage } from "../import/pdf.ts";
 import { gradientFills } from "../import/pdfGradient.ts";
 import { pageShapes } from "../import/pdfPage.ts";
-import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode, shapeOnLayer, treeFaces, treeLines } from "../import/mesh.ts";
+import { type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLayer } from "@rodeo.build/vwx/meshFile";
+import { type MeshPart, treeFaces, treeLines } from "@rodeo.build/format";
 
 const MM_PER_PT = 25.4 / 72;
 /** Pen weights are in mils, a thousandth of an inch: per millimetre and per point. */

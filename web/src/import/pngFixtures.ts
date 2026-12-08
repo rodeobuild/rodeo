@@ -3,7 +3,7 @@
 // pixels that file should decode to, computed from the samples without Rodeo's reader. pdfImage.check.ts and
 // gltfPng.check.ts share these, so an interlaced PNG is built one way for both. Nothing runs when this file is imported.
 
-import { deflate } from "../export/flate.ts";
+import { deflate } from "@rodeo.build/codecs";
 
 export const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 

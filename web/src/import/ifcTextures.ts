@@ -7,8 +7,8 @@
 // values web-ifc gives, so the check runs them under Node. See the ledger page docs/formats/ifc.md.
 
 import { encodePng } from "@rodeo.build/codecs";
-import { imageMime } from "./mesh.ts";
-import type { MeshTexture } from "./mesh.ts";
+import { imageMime } from "@rodeo.build/codecs";
+import type { MeshTexture } from "@rodeo.build/format";
 
 export { encodePng };
 

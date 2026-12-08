@@ -8,7 +8,8 @@
 
 import "../convert/node.ts";
 import { readIges } from "./step.ts";
-import type { MeshPart, MeshTreeNode } from "./mesh.ts";
+import type { MeshPart } from "@rodeo.build/format";
+import type { MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { occtLib } from "../app/occtLib.ts";
 
 let failures = 0;

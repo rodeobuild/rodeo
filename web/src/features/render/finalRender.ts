@@ -33,7 +33,7 @@ import type { RenderTerms } from "../../platform/protocol.ts";
 import { config } from "../account/config.ts";
 import { formatCredit, creditTerms } from "../account/credit.ts";
 import { requireSignIn } from "../account/signin.ts";
-import { zipFiles } from "../../export/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 import { showProgress } from "./progress.ts";
 import { renderStill, type Engine, type Format, type Job, type StillBox } from "./still.ts";
 import type { LayerId, LayersFile } from "./layers.ts";

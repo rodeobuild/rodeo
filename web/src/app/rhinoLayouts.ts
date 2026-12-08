@@ -9,7 +9,8 @@
 // 3D through its camera.
 
 import type { BBox, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
-import type { MeshFile, MeshPage, MeshView } from "../import/mesh.ts";
+import type { MeshFile, MeshPage } from "@rodeo.build/vwx/meshFile";
+import type { MeshView } from "@rodeo.build/format";
 import { attempt, setActiveLayer } from "./commands.ts";
 import { firstFree, viewportClasses, viewportNamesTaken } from "./createViewport.ts";
 import { nextPaint } from "./dom.ts";

@@ -25,7 +25,7 @@ import { join } from "node:path";
 import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 import { usdScene, usdzPackage } from "../export/usd.ts";
 import { parseUsd, parseUsda } from "./usd.ts";
-import { unzip } from "./zip.ts";
+import { unzip } from "@rodeo.build/codecs";
 
 const unzipNames = (bytes: Uint8Array): string[] => [...unzip(bytes).keys()];
 import { readCrate } from "./usdc.ts";

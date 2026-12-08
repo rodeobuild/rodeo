@@ -15,8 +15,8 @@ import type { Pt } from "@rodeo.build/vwx/types";
 import type { DxfDrawing, DxfEntity, DxfLayout, DxfShape } from "./dxf.ts";
 import { readW2d } from "./dwfW2d.ts";
 import { count, readXpsPage, type Affine, type Skipped } from "./dwfXps.ts";
-import { unzip } from "./zip.ts";
-import { parseXml, type XmlNode } from "./xml.ts";
+import { unzip } from "@rodeo.build/codecs";
+import { parseXml, type XmlNode } from "@rodeo.build/codecs";
 
 const MM_PER_INCH = 25.4;
 /** An ePlot's W2D units are 1/1200 inch when its descriptor gives no transform (the sample's own transform is that scale). */

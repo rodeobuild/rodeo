@@ -3,9 +3,10 @@
 // parse3ds and parse3dsZip from this file. Only types are imported from mesh.ts, so nothing here
 // runs before mesh.ts does.
 
-import type { MeshFile, MeshLight, MeshPart, MeshTexture, MeshView } from "./mesh.ts";
-import { tgaPng } from "./tga.ts";
-import { unzip } from "./zip.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshLight, MeshPart, MeshTexture, MeshView } from "@rodeo.build/format";
+import { tgaPng } from "@rodeo.build/codecs";
+import { unzip } from "@rodeo.build/codecs";
 
 const MAIN = 0x4d4d;
 const MASTER_SCALE = 0x0100;

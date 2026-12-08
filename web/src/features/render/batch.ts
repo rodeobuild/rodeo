@@ -13,7 +13,7 @@ import { downloadBlob } from "../../app/fileio.ts";
 import { showDialog } from "../../app/menubar.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
-import { zipFiles } from "../../export/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 import { shotOfView, type Shot } from "./camera.ts";
 import { askRender, cameraLabel, lastPrefs, makePictures, prefsFrom, type Plan, type Prefs } from "./finalRender.ts";
 import { showProgress } from "./progress.ts";

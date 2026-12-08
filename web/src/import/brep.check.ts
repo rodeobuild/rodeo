@@ -5,7 +5,8 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { treeFaces, type MeshFile, type MeshTreeNode } from "./mesh.ts";
+import { treeFaces } from "@rodeo.build/format";
+import { type MeshFile, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { loadOcct, type Occt } from "@rodeo.build/brep";
 import { readBrep } from "./step.ts";
 

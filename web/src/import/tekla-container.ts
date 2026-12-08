@@ -9,7 +9,7 @@
 // TypeScript written from those rules. The licence text is in web/public/licences/tekla-db1-sdk.txt and the file's
 // own header names it. The 7.82 files Rodeo has seen use the same framing without a UUID after the format string.
 
-import { gunzip } from "./gzip.ts";
+import { gunzip } from "@rodeo.build/codecs";
 
 const END = [0x66, 0xc0, 0xce, 0xdb];
 const FOOT = [0x4f, 0x61, 0xbc, 0x00];

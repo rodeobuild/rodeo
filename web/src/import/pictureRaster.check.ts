@@ -10,7 +10,7 @@
 
 import type { Pt } from "@rodeo.build/vwx/types";
 import { decodePng } from "@rodeo.build/codecs";
-import { encodePng } from "./ifcTextures.ts";
+import { encodePng } from "@rodeo.build/codecs";
 import { cutPicture, decodePicture, drawPicture, type DecodedPicture } from "@rodeo.build/vwx/pictureRaster";
 import { pictureCanvas, pictureFit, type PictureFit } from "@rodeo.build/vwx/pictureFit";
 

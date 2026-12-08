@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { addCommand, runCli, type CliIo } from "./cli.ts";
-import { encodePng } from "../import/ifcTextures.ts";
+import { encodePng } from "@rodeo.build/codecs";
 import { fixtureVwx } from "./fixture.ts";
 
 let failures = 0;

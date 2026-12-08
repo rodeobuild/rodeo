@@ -8,7 +8,7 @@
 
 import { usdScene, usdzPackage, type UsdOrganization } from "../export/usd.ts";
 import { encodeParts } from "@rodeo.build/codecs";
-import { zipFiles } from "../export/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 import { checkRow } from "./engineeringProperties.ts";
 import { h } from "./dom.ts";
 import { download } from "./fileio.ts";

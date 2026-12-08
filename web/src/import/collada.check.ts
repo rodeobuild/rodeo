@@ -19,10 +19,11 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { exportCollada } from "../export/collada.ts";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
-import { zipFiles } from "../export/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 import { decodeCollada, parseCollada, parseKmz, parseZae } from "./collada.ts";
-import { treeLines, unfoldTree, type MeshFile, type MeshPart } from "./mesh.ts";
-import { unzip } from "./zip.ts";
+import { treeLines, unfoldTree, type MeshPart } from "@rodeo.build/format";
+import { type MeshFile } from "@rodeo.build/vwx/meshFile";
+import { unzip } from "@rodeo.build/codecs";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
 
 let failures = 0;

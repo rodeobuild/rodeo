@@ -9,7 +9,7 @@
 
 import { readBcf, type BcfFile } from "../import/bcf.ts";
 import { bcfRows, bcfViews, freeName } from "../import/bcfViews.ts";
-import { countOf } from "../import/mesh.ts";
+import { countOf } from "@rodeo.build/vwx/meshFile";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";

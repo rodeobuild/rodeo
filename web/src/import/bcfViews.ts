@@ -3,7 +3,7 @@
 
 import type { NewSheetCell } from "@rodeo.build/vwx";
 import type { BcfCamera, BcfFile, BcfTopic, Vec3 } from "./bcf.ts";
-import type { MeshView } from "./mesh.ts";
+import type { MeshView } from "@rodeo.build/format";
 
 /** a BCF camera's numbers are metres */
 const MM = 1000;

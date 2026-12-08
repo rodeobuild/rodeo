@@ -24,8 +24,9 @@
 // The scene's unit scale sets the millimetres per unit.
 
 import { decompress } from "fzstd";
-import { inflate } from "../export/flate.ts";
-import { treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshView } from "./mesh.ts";
+import { inflate } from "@rodeo.build/codecs";
+import { treeTop, type MeshFile } from "@rodeo.build/vwx/meshFile";
+import { type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshView } from "@rodeo.build/format";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { bevelReversed, curveProfileSegments, fillFaces, PROF_SAMPLE_EVEN_LENGTHS, PROF_SAMPLE_STRAIGHT_EDGES, solidSweep, type BevelFill, type ProfilePoint } from "./blendBevel.ts";
 

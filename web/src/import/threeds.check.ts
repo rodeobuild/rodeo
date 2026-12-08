@@ -13,8 +13,8 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { decodePng } from "@rodeo.build/codecs";
 import { parse3ds, parse3dsZip } from "./threeds.ts";
-import { pngOf, readTga } from "./tga.ts";
-import { zipFiles } from "../export/zip.ts";
+import { pngOf, readTga } from "@rodeo.build/codecs";
+import { zipFiles } from "@rodeo.build/codecs";
 import { export3ds } from "../export/threeds.ts";
 import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 

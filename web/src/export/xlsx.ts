@@ -7,7 +7,7 @@
 
 import type { WorksheetGrid } from "@rodeo.build/vwx/worksheet";
 import { isPlainNumber } from "./delimited.ts";
-import { zipFiles } from "./zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 
 const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";

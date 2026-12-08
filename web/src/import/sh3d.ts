@@ -21,10 +21,13 @@
 import earcut from "earcut";
 import { outward, subtractMeshes } from "@rodeo.build/vwx/csg";
 import { parseCollada, parseKmz } from "./collada.ts";
-import { baseKey, objText, parse3ds, parseObj, parseObjZip, unfoldTree, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
+import { baseKey, decodeText as objText, unfoldTree, type MeshPart, type MeshTexture } from "@rodeo.build/format";
+import { parse3ds } from "./threeds.ts";
+import { parseObj, parseObjZip } from "@rodeo.build/obj";
+import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 import { pathOutlines, prismTriangles, type Pt } from "./sh3dOutline.ts";
-import { childrenNamed, parseXml, type XmlNode } from "./xml.ts";
-import { unzip } from "./zip.ts";
+import { childrenNamed, parseXml, type XmlNode } from "@rodeo.build/codecs";
+import { unzip } from "@rodeo.build/codecs";
 import polygonClipping, { type MultiPolygon, type Polygon } from "polygon-clipping";
 
 type V = [number, number, number];

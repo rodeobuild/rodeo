@@ -13,10 +13,11 @@
 // Document.xml, a schema other than 2 to 4, no shown shape) gives a reason and native.ts hands it to cadmpeg as before.
 // What was left out is counted by kind, as the other readers do: links, a body's features, shapes with no faces.
 
-import type { MeshFile, MeshPart, MeshTreeGroup, MeshTreeNode } from "./mesh.ts";
+import type { MeshFile, MeshTreeGroup, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
 import type { Occt, OcctLoader, OcctMesh, OcctParams, OcctResult } from "@rodeo.build/brep";
-import { attr, child, childrenNamed, parseXml, type XmlNode } from "./xml.ts";
-import { unzip } from "./zip.ts";
+import { attr, child, childrenNamed, parseXml, type XmlNode } from "@rodeo.build/codecs";
+import { unzip } from "@rodeo.build/codecs";
 
 /** How far a triangle may stray from its surface, as a fraction of the shape's average bounding box (step.ts's readBrep). */
 const DEFLECTION = 0.001;

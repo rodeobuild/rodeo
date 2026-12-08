@@ -33,7 +33,8 @@
 import type { ColourTable } from "./allplanColours.ts";
 import earcut from "earcut";
 import type { NewShape } from "@rodeo.build/vwx/types";
-import type { MeshFile, MeshPart, MeshTreeInstance, MeshTreeNode } from "./mesh.ts";
+import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart, MeshTreeInstance } from "@rodeo.build/format";
 
 /** How a drawing file lays out its pages and record headers: the specification's, or Allplan 2027's. */
 interface Layout {

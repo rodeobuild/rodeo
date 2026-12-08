@@ -13,7 +13,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseAcisReport } from "./acis.ts";
 import { boxText } from "./acis.fixture.ts";
-import type { MeshFile } from "./mesh.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { occtLib } from "../app/occtLib.ts";
 import { parseSat } from "./satFile.ts";
 

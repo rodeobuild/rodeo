@@ -12,8 +12,9 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { decodeGbXml, parseGbXml } from "./gbxml.ts";
-import type { MeshFile, MeshPart } from "./mesh.ts";
-import { parseXml, type XmlNode } from "./xml.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
+import { parseXml, type XmlNode } from "@rodeo.build/codecs";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

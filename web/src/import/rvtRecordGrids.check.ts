@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { readCompoundFile } from "@rodeo.build/codecs";
-import { inflateRaw } from "../export/flate.ts";
+import { inflateRaw } from "@rodeo.build/codecs";
 import { findGridLines, gridsOfFile, inflatePartition, type GridLine } from "./rvtRecordGrids.ts";
 
 let failures = 0;

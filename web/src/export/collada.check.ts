@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseCollada } from "../import/collada.ts";
-import { type MeshPart, treeFaces, unfoldTree } from "../import/mesh.ts";
+import { type MeshPart, treeFaces, unfoldTree } from "@rodeo.build/format";
 import { COLLADA_DEFAULT, COLLADA_VERSIONS, type ColladaModel, type ColladaVersion, exportCollada, type TexturedPiece } from "./collada.ts";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 

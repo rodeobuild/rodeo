@@ -9,7 +9,8 @@ import { gzipSync } from "node:zlib";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { readI3s } from "./i3s.ts";
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

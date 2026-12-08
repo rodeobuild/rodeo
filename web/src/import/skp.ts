@@ -37,7 +37,8 @@
 
 import earcut from "earcut";
 import { computeFaceUv, faceUvBasis, isDrawableEdge, parseSkp as readModel, sniffImageMime, type ArcCurve, type Definition, type Dimension, type Edge, type Face, type Material, type SectionPlane, type SkpModel, type TextEntity, type Vertex } from "openskp";
-import { type MeshFile, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import { type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import { type MeshLine, type MeshPart, type MeshTexture, type MeshView } from "@rodeo.build/format";
 import { readSkpLocation, skpGeoreference, type SkpLocation } from "./skpGeo.ts";
 import { skpView } from "./skpViews.ts";
 

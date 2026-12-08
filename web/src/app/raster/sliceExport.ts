@@ -4,7 +4,7 @@
 // slice (an auto slice as "<file>_NN") and downloads them together as one .zip. The flattening is
 // loaded when the row is chosen.
 
-import { zipFiles } from "../../export/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 import { h } from "../dom.ts";
 import { downloadBlob } from "../fileio.ts";
 import { showDialog } from "../menubar.ts";

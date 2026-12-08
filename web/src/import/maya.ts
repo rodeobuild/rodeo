@@ -14,7 +14,8 @@
 // It is checked here on the zero-pivot case and on a rotate order; the pivot offsets are not checked against a
 // Maya-written file. Maya's ASCII and binary readers are in mayaAscii.ts and mayaBinary.ts.
 
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
 import { parseMayaAscii } from "./mayaAscii.ts";
 import { isMayaBinary, parseMayaBinary } from "./mayaBinary.ts";
 import { makePrimitive } from "./mayaPrimitives.ts";

@@ -14,7 +14,8 @@ import { join } from "node:path";
 import { exportIges } from "../export/iges.ts";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { readIges } from "./step.ts";
-import type { MeshPart, MeshTreeNode } from "./mesh.ts";
+import type { MeshPart } from "@rodeo.build/format";
+import type { MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { occtLib } from "../app/occtLib.ts";
 import { curveSamples, fieldsOf, levelledOf, levelNamesOf, notesOf, polylinesOf, rawDiagonal, readIgesText, solidsOf, trimmedOf, unitCorrection, unitFlagMillimetres, unitMillimetresOf, type IgesFile } from "./igesRead.ts";
 

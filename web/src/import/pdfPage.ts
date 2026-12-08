@@ -10,7 +10,7 @@ import { pendingGradient, type PendingGradient } from "./pdfGradient.ts";
 import { clipShape, isConvexRing } from "./pageClip.ts";
 import { decodePicture, drawPicture } from "@rodeo.build/vwx/pictureRaster";
 import { pictureShow } from "@rodeo.build/vwx/pictureFit";
-import { encodePng } from "./ifcTextures.ts";
+import { encodePng } from "@rodeo.build/codecs";
 
 export const MIN_WEIGHT = 2;
 const MILS_PER_POINT = 1000 / 72;

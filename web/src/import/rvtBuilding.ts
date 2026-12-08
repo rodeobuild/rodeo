@@ -17,7 +17,7 @@ import type { Pt } from "@rodeo.build/vwx/types";
 import type { Body, BuildingModel, BuildingObject, Category, Component, Material, Opening, Property, PropertySets, Rgb, Room, Slab, Wall } from "@rodeo.build/vwx/building";
 import type { GridFile } from "./rvtRecordGrids.ts";
 import type { LevelFile } from "./rvtRecordLevels.ts";
-import { parseGltf } from "./mesh.ts";
+import { parseGltf } from "@rodeo.build/gltf";
 import type { RvtEntity, RvtPropertySet, RvtRead, RvtValue } from "./rvtModel.ts";
 import earcut from "earcut";
 import { type IfcOpening, type OpeningInWall, cutBodyWall, holeRays, ifcOpenings, openingBoxIn, outlineIn, signedVolume, subtractFrom, triangulate, wallFrameOf } from "./rvtOpenings.ts";

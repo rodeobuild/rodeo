@@ -8,7 +8,7 @@
 
 import type { Pt } from "@rodeo.build/vwx/types";
 import type { DxfEntity, DxfShape, DxfStyle } from "./dxf.ts";
-import type { XmlNode } from "./xml.ts";
+import type { XmlNode } from "@rodeo.build/codecs";
 
 /** An affine map [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f (the SVG and XPS MatrixTransform convention). */
 export type Affine = readonly [number, number, number, number, number, number];

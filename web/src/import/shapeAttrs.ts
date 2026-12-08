@@ -4,7 +4,8 @@
 
 import type { Attributes } from "@rodeo.build/vwx";
 import type { NamedDashes } from "@rodeo.build/vwx/dashes";
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
 
 /** What a 2D object or a line can carry of its own look. */
 export type ShapeLook = Pick<NonNullable<MeshFile["shapes"]>[number], "color" | "fill" | "weight" | "lineType" | "printedLineType">;

@@ -12,7 +12,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { MeshView } from "./mesh.ts";
+import type { MeshView } from "@rodeo.build/format";
 import { occtLib } from "../app/occtLib.ts";
 import { readStep } from "./step.ts";
 import { layersOfStep } from "./stepLayers.ts";

@@ -11,7 +11,7 @@
 import earcut from "earcut";
 import type { Pt } from "@rodeo.build/vwx";
 import { decodeText, windows1252Text } from "./worksheet.ts";
-import { unzip } from "./zip.ts";
+import { unzip } from "@rodeo.build/codecs";
 
 /** A vertex, with its height when the shape is a Z type and the file gives one for it. */
 export interface Pt3 extends Pt {

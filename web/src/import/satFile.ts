@@ -8,7 +8,8 @@
 import { parseAcisReport } from "./acis.ts";
 import type { BrepBody, BrepFace, V3 } from "@rodeo.build/brep";
 import { meshBreps, writeBrep } from "./brepStep.ts";
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
 import type { Occt } from "@rodeo.build/brep";
 
 /** A part's colour when its file gives none: a mid grey. */

@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "@rodeo.build/vwx/bytes";
 import type { Mesh3D, ObjectInfo, ObjectRecord, ResourceInfo, VwxDocument } from "@rodeo.build/vwx/types";
-import { deflate } from "./flate.ts";
+import { deflate } from "@rodeo.build/codecs";
 import { usdIdent, usdScene, usdzPackage } from "./usd.ts";
 
 let failures = 0;

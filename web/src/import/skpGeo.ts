@@ -14,7 +14,7 @@
 // its second is the square root of one minus the first squared, to about 1e-10, which is the check
 // for this reading. The sign has not been checked against a SketchUp save with a set north.
 
-import { unzip } from "./zip.ts";
+import { unzip } from "@rodeo.build/codecs";
 
 /** What a file's shadow settings say, in the units the file keeps them in (degrees, hours, radians). */
 export interface SkpLocation {

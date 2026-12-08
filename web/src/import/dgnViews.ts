@@ -8,7 +8,7 @@
 // namedViewsOf, but not offered as a saved view yet (see docs/formats/dgn.md). This module also holds the V7 element walk and the VAX number
 // readers that dgn.ts uses, so the two files share one reading of the bytes.
 
-import type { MeshView } from "./mesh.ts";
+import type { MeshView } from "@rodeo.build/format";
 
 /** A three-part point or vector. */
 export type Pt3 = [number, number, number];

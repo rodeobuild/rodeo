@@ -6,7 +6,7 @@ import { downloadBlob } from "../../../app/fileio.ts";
 import { h } from "../../../app/dom.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs } from "../../../app/toolPrefs.ts";
-import { zipFiles } from "../../../export/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 import { downloadText, noteLine, openPanel, type OpenPanel } from "../ui.ts";
 import { MODEL_SCALES, MODEL_SHEETS, modelBoxSheets, svgUrl, type ModelSheets } from "./modelBox.ts";
 import { shopPieces } from "./pieces.ts";

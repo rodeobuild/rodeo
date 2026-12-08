@@ -15,7 +15,7 @@ import type { Attributes, NewShape } from "@rodeo.build/vwx";
 import type { Pt } from "@rodeo.build/vwx/types";
 import { parseDgn } from "../import/dgn.ts";
 import { isDgnV8, readDgnV8 } from "../import/dgnV8.ts";
-import { gunzip } from "../import/gzip.ts";
+import { gunzip } from "@rodeo.build/codecs";
 import { parseSvg } from "../import/svg.ts";
 import { parseHpgl } from "../import/hpgl.ts";
 import { parseDwf } from "../import/dwf.ts";

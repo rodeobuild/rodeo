@@ -31,7 +31,7 @@ import { proxyGraphic } from "./dwgProxy.ts";
 import { tokenizeAcis } from "./acis.ts";
 import { builtHelixSpline, builtHelixText, measureHelix, type BuiltHelix } from "./helixFixture.ts";
 import type { HelixFields } from "./dxf.ts";
-import type { MeshView } from "./mesh.ts";
+import type { MeshView } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

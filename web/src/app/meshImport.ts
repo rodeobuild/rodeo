@@ -34,7 +34,13 @@ import { ifcReader, parseAnyIfc, releaseIfc, type IfcExtras } from "../import/if
 import { IFC_WHOLE_SET, ifcIdentityProperties, ifcWholeProperties } from "../import/ifcIdentity.ts";
 import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
-import { countOf, jsonModelFormat, nearOrigin, objText, xmlModelFormat, parse3ds, parse3dsZip, parseGltf, parseObj, parseObjZip, parseStl, shapeOnLayer, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "../import/mesh.ts";
+import { countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
+import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTexture, type MeshView } from "@rodeo.build/format";
+import { parse3ds, parse3dsZip } from "../import/threeds.ts";
+import { parseGltf } from "@rodeo.build/gltf";
+import { parseObj, parseObjZip } from "@rodeo.build/obj";
+import { parseStl } from "@rodeo.build/stl";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import type { Read3dmStep } from "../import/rhino.ts";

@@ -11,7 +11,7 @@ import { appContext } from "../../../app/ext.ts";
 import { downloadBlob } from "../../../app/fileio.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import { zipFiles } from "../../../export/zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 import { patchText, type Fixture, type FixtureEdit } from "../fixture.ts";
 import { editFixtures, fixture, fixtures } from "../instrument.ts";
 import { csvOf, csvText, dataTable, downloadText, noteLine, openPanel, tabs, type Column, type OpenPanel } from "../ui.ts";

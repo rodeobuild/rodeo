@@ -24,7 +24,8 @@ import { fbxRecords, HIDDEN_TAG, parseFbx, uvReader } from "./fbx.ts";
 import { tessellateNurbsCurve, tessellateNurbsSurface } from "./fbxNurbs.ts";
 import { readdirSync, statSync } from "node:fs";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
-import { treeLines, unfoldTree, type MeshFile, type MeshPart } from "./mesh.ts";
+import { treeLines, unfoldTree, type MeshPart } from "@rodeo.build/format";
+import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

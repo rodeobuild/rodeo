@@ -18,7 +18,7 @@ import { parseDxf } from "../import/dxf.ts";
 import { openPdf } from "../import/pdf.ts";
 import { decodePng } from "@rodeo.build/codecs";
 import { decodePicture } from "@rodeo.build/vwx/pictureRaster";
-import { encodePng } from "../import/ifcTextures.ts";
+import { encodePng } from "@rodeo.build/codecs";
 import { describe, formatById, formats, formatOfName, readAny, summaryLine, writeAs, type ReadOptions } from "./index.ts";
 import { fixtureDrawing } from "./fixture.ts";
 import { placeDxf, placePage } from "./place.ts";

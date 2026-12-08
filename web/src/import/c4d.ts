@@ -16,7 +16,8 @@
 // does not match the preview JPEG (the preview puts the second box at x of about 300, where the points already
 // sit), so the points are placed as stored. Units: centimetres, which Cinema 4D uses by default; y up.
 
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
 import { C4dWalkError, findChunk, walkC4d, type C4dItem, type C4dNode } from "./c4dWalk.ts";
 import { c4dPrimitives, placePoint, primitiveTris, type C4dParams } from "./c4dPrimitives.ts";
 import { c4dMaterials, c4dWrapperColours } from "./c4dMaterials.ts";

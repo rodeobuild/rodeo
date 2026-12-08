@@ -9,7 +9,7 @@
 
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { deflate } from "../export/flate.ts";
+import { deflate } from "@rodeo.build/codecs";
 import {
   navisworksDirectory,
   navisworksModel,

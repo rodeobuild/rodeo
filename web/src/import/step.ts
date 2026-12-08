@@ -16,7 +16,8 @@
 // A STEP part takes the name of its file's presentation layer as its tag (stepLayers.ts reads the layers from the
 // text, as occt gives none), so the layers come in as classes.
 
-import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
+import { type MeshFile, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import { type MeshLine, type MeshPart } from "@rodeo.build/format";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "@rodeo.build/brep";
 import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
 import { textShapesOf, wireOfBytes, type IgesWire } from "./igesWire.ts";
@@ -26,8 +27,8 @@ import { boxOfPositions, layerOfMesh, layersOfStep, type Box as Box2, type StepL
 import { layerOfPlacedBox, placedHitOf, placedOnOf, placedSolidsOf, type PlacedFile, type PlacedSolid } from "./stepAssembly.ts";
 import { graphicalPmiOf, graphicalPmiSurfacesOf, pmiKeyOf, pmiSetsOf, type PmiLine, type PmiSets, type PmiSurface } from "./stepPmi.ts";
 import { pmiClassesOf, savedViewsOf, shownInOf, type StepView } from "./stepViews.ts";
-import { gunzip } from "./gzip.ts";
-import { unzip } from "./zip.ts";
+import { gunzip } from "@rodeo.build/codecs";
+import { unzip } from "@rodeo.build/codecs";
 
 /** How far a triangle may stray from its surface, as a fraction of the shape's average bounding box. */
 const DEFLECTION = 0.001;

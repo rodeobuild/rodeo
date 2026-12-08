@@ -11,8 +11,9 @@
 
 import earcut from "earcut";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
-import type { MeshFile, MeshPart } from "./mesh.ts";
-import { parseXml, type XmlNode } from "./xml.ts";
+import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import type { MeshPart } from "@rodeo.build/format";
+import { parseXml, type XmlNode } from "@rodeo.build/codecs";
 
 type V3 = number[];
 

@@ -6,7 +6,7 @@
 // by the kind of instrument. The description follows GDTF 1.2 (DIN SPEC 15800:2022-02) and its gdtf.xsd.
 // gdtfFile zips the description; import/gdtf.ts reads it back.
 
-import { zipFiles } from "./zip.ts";
+import { zipFiles } from "@rodeo.build/codecs";
 
 /** What a GDTF is written from: an instrument type as the drawing has it. */
 export interface GdtfType {
