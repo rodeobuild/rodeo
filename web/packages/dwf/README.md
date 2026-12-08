@@ -32,4 +32,4 @@ What is known of the format part by part, and what is still unknown: [docs/forma
 
 ## Licence
 
-AGPL-3.0-only, as Rodeo. The code is in [web/packages/dwf](https://github.com/rodeobuild/rodeo/tree/main/web/packages/dwf).
+AGPL-3.0-only (LICENSE), unlike most of Rodeo's format packages, which are MIT OR Apache-2.0: it follows the reading of dwf-viewer, which is AGPL-3.0 (NOTICES.md). The code is in [web/packages/dwf](https://github.com/rodeobuild/rodeo/tree/main/web/packages/dwf).

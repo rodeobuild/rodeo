@@ -230,11 +230,13 @@ if (!paths.length) {
 
   {
     // records cut from pieces of 1 to 13 bytes while holding parts: split at every point of a held part
-    // A generated image record always has a holdable payload, even without a sample file.
-    const raw = new Uint8Array(0x190 + 1024);
-    setU64(raw, 0, BigInt(raw.length));
-    raw[0x19] = 14;
-    for (let i = 0x190; i < raw.length; i++) raw[i] = i & 255;
+    // the record is made here, so this runs with no sample file: an image record (type 14 at 0x19) whose picture, the kilobyte
+    // after its 0x190-byte head, is big enough to be held
+    const picture = Uint8Array.from({ length: 1024 }, (_, i) => (i * 37 + 11) & 255);
+    const raw = new Uint8Array(0x190 + picture.length);
+    raw.set(picture, 0x190);
+    raw[0x19] = 14; // the record type: an image
+    setU64(raw, 0, BigInt(0x190 + picture.length)); // the record's size
     const records = splitRecords(raw).map((r) => r.data);
     const holder = new Holder({ read: async (a, b) => raw.slice(a, b) }, 64);
     const carver = new RecordCarver(holder);

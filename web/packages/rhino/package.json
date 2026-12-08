@@ -2,7 +2,7 @@
   "name": "@rodeo.build/rhino",
   "version": "0.1.0",
   "description": "Read and write Rhino .3dm files through rhino3dm (McNeel's openNURBS as WebAssembly): layers, blocks, breps, meshes, SubDs, hatches, dimensions, linetypes, layouts and named views, read as a drawing or a mesh model; written from a drawing as Rhino 2 to 8, or back over the Rhino file it was opened from. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -22,7 +22,9 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*",
+    "NOTICES.md"
   ],
   "dependencies": {
     "@rodeo.build/brep": "0.1.0",

@@ -2,9 +2,12 @@
   "name": "@rodeo.build/archicad",
   "version": "0.1.0",
   "description": "Read Archicad projects (.pln, .pla, .tpl, Archicad 17 and later) into a building model: stories, walls, slabs, roofs, beams, columns, stairs, railings, openings, meshes, morphs, zones, cameras, drafting and library parts, with their GDL scripts run by the GDL interpreter in src/gdl. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/gdl/*.ts",
+    "./dist/*.js"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -22,7 +25,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/dxf": "0.1.0",

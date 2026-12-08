@@ -2,7 +2,7 @@
   "name": "@rodeo.build/maya",
   "version": "0.1.0",
   "description": "Read Autodesk Maya (.ma and .mb) scenes, ASCII and binary: polygon meshes and primitives with their transforms and shading colours. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -18,7 +18,9 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*",
+    "NOTICES.md"
   ],
   "dependencies": {
     "@rodeo.build/format": "0.1.0",

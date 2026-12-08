@@ -26,4 +26,6 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 | KML 2.3 | `kml/2.3` | partly | — | Google's gx: tracks read; no 2.3 file tried |
 <!-- versions:end -->
 
-Code: [web/packages/kml](https://github.com/rodeobuild/rodeo/tree/main/web/packages/kml). Licence: AGPL-3.0-only, as Rodeo.
+## Licence
+
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). The code is in [web/packages/kml](https://github.com/rodeobuild/rodeo/tree/main/web/packages/kml).

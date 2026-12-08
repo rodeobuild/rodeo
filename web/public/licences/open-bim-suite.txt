@@ -7,7 +7,8 @@ drawing-file loader of the Open BIM Suite:
 
 That file is licensed under the GNU Lesser General Public License, version 3 or (at your option)
 any later version; its text, and that of the GNU General Public License version 3 it builds on,
-follow. The port adds the Allplan 2027 file layout, 2D lines and Rodeo's own model output, and is
+follow. The port adds the Allplan 2027 file layout, 2D lines and Rodeo's own model output. It is
+published as the package @rodeo.build/allplan under the same licence (LGPL-3.0-or-later), and is
 part of Rodeo, which is distributed under the GNU Affero General Public License version 3. The
 original's source is at the address above.
 

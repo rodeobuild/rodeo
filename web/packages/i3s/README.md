@@ -29,3 +29,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 | I3S 1.9 and 1.10 | `store.version 1.9 or 1.10` | untested | — | no public file read yet |
 | I3S 2.0 point cloud | `layerType PointCloud, lepcc-xyz` | — | — | LEPCC-compressed points are not decoded: refused |
 <!-- versions:end -->
+
+## Licence
+
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). The code is in [web/packages/i3s](https://github.com/rodeobuild/rodeo/tree/main/web/packages/i3s).

@@ -37,3 +37,7 @@ Made from the package's specs (src/info.ts) by `npx tsx scripts/packages.ts writ
 <!-- versions:end -->
 
 Windows 16-bit metafiles (WMF) are read by `wmf.read` and have no writer. The `wmf` spec's one row is: WMF, partly read (26 of 27 public files read through the EMF player, placeable and bare headers; the 27th is not a WMF).
+
+## Licence
+
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). The code is in [web/packages/emf](https://github.com/rodeobuild/rodeo/tree/main/web/packages/emf).

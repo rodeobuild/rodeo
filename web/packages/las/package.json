@@ -2,7 +2,7 @@
   "name": "@rodeo.build/las",
   "version": "0.1.0",
   "description": "Read LAS point clouds (ASPRS 1.0 to 1.4), LAZ (LASzip, decoded with laz-perf) and COPC. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -18,7 +18,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/format": "0.1.0",

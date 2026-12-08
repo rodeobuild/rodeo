@@ -1,0 +1,44 @@
+# Publishes the format packages (web/packages) to npm as @rodeo.build/<name> through npm trusted publishing:
+# npm trusts this workflow file in this repository for each package, so no npm token is kept anywhere. To
+# release, raise "version" in the changed packages' package.json (and in the dependencies that name them;
+# `npx tsx scripts/packages.ts check` says where), commit that to main, then tag the commit and push the tag:
+#   git tag packages-v2026.12.08 && git push origin packages-v2026.12.08
+# Every package whose version npm doesn't have yet is published, dependencies first; the rest are left alone.
+# Each package's npm settings name this file (publish-packages.yml), so renaming it stops publishing.
+name: Publish packages
+
+on:
+  push:
+    tags: ["packages-v*"]
+
+permissions:
+  contents: read
+  id-token: write # npm signs the workflow in with GitHub's OIDC token, and adds provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Node 24 comes with an npm new enough for trusted publishing (11.5.1 or later)
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+
+      # their rules, then each built, packed and installed in an empty project, and used there under Node and TypeScript
+      - run: npx tsx scripts/packages.ts check
+        working-directory: web
+
+      - run: npx tsx scripts/packages.ts try
+        working-directory: web
+
+      - run: npx tsx scripts/packages.ts publish
+        working-directory: web

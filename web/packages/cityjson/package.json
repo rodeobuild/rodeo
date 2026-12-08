@@ -2,7 +2,7 @@
   "name": "@rodeo.build/cityjson",
   "version": "0.1.0",
   "description": "Read CityJSON 1.0, 1.1 and 2.0 city models and CityJSONSeq. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -18,7 +18,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/citygml": "0.1.0",

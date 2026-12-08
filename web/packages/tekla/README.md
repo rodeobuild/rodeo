@@ -35,4 +35,4 @@ What is known of the format part by part, and what is still unknown: [docs/forma
 
 ## Licence
 
-AGPL-3.0-only, as Rodeo. The container framing and the schema follow tekla-db1-sdk (SchoolerN1, AGPL-3.0); its notice is in [web/public/licences/tekla-db1-sdk.txt](https://github.com/rodeobuild/rodeo/blob/main/web/public/licences/tekla-db1-sdk.txt). The code is in [web/packages/tekla](https://github.com/rodeobuild/rodeo/tree/main/web/packages/tekla).
+AGPL-3.0-only (LICENSE), unlike most of Rodeo's format packages, which are MIT OR Apache-2.0: it follows tekla-db1-sdk, which is AGPL-3.0 (NOTICES.md). The code is in [web/packages/tekla](https://github.com/rodeobuild/rodeo/tree/main/web/packages/tekla).

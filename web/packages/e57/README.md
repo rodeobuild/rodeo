@@ -26,3 +26,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 |---|---|---|---|---|
 | E57 1.0 |  | yes | — | points, colour and intensity of every scan, placed by its pose; 31 public files match pye57, pictures are not read; the plan keeps at most 100,000 points |
 <!-- versions:end -->
+
+## Licence
+
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). The code is in [web/packages/e57](https://github.com/rodeobuild/rodeo/tree/main/web/packages/e57).

@@ -25,4 +25,6 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 | Shapefile |  | yes | partly | the format has one version; Z, M and MultiPatch shapes are read (MultiPatch as meshes, Z shapes flat), and an export georeferenced in UTM or Pseudo-Mercator writes its .prj |
 <!-- versions:end -->
 
-Code: [web/packages/shapefile](https://github.com/rodeobuild/rodeo/tree/main/web/packages/shapefile). Licence: AGPL-3.0-only, as Rodeo.
+## Licence
+
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). The code is in [web/packages/shapefile](https://github.com/rodeobuild/rodeo/tree/main/web/packages/shapefile).

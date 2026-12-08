@@ -34,4 +34,4 @@ What is known of the format part by part, and what is still unknown: [docs/forma
 
 ## Licence
 
-AGPL-3.0-only, as Rodeo. The reader is a TypeScript port of the Allplan reader of the OpenAEC Foundation's Open BIM Suite (LGPL-3.0-or-later); its notice is in [web/public/licences/open-bim-suite.txt](https://github.com/rodeobuild/rodeo/blob/main/web/public/licences/open-bim-suite.txt). The code is in [web/packages/allplan](https://github.com/rodeobuild/rodeo/tree/main/web/packages/allplan).
+LGPL-3.0-or-later (LICENSE, and the GPL-3.0 it builds on in LICENSE-GPL), unlike most of Rodeo's format packages, which are MIT OR Apache-2.0: it is a port of the Open BIM Suite's Allplan reader, which is LGPL-3.0-or-later (NOTICES.md). The code is in [web/packages/allplan](https://github.com/rodeobuild/rodeo/tree/main/web/packages/allplan).

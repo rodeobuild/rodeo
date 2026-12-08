@@ -2,7 +2,7 @@
   "name": "@rodeo.build/c4d",
   "version": "0.1.0",
   "description": "Read Cinema 4D (.c4d) scenes: polygon objects and the cubes, spheres, cylinders, cones, tori and planes built from their settings, with their materials' colours. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -18,7 +18,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/format": "0.1.0",

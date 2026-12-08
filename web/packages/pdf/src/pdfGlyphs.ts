@@ -1,6 +1,6 @@
 // Glyph names to Unicode and the CFF standard strings, the tables a PDF reader needs to name the glyphs
-// of an embedded font. Generated from pdf.js's packages/vwx/src/glyphlist.js (the Adobe Glyph List, Apache-2.0) and
-// packages/vwx/src/cff_parser.js (CFFStandardStrings, after Adobe's CFF specification Appendix A). Each name is
+// of an embedded font. Generated from pdf.js's src/core/glyphlist.js (the Adobe Glyph List, Apache-2.0) and
+// src/core/cff_parser.js (CFFStandardStrings, after Adobe's CFF specification Appendix A). Each name is
 // followed by its code in hex, separated by spaces. To regenerate, take the same two tables from pdf.js
 // again into this form; don't edit them by hand.
 

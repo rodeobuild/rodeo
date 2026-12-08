@@ -57,4 +57,4 @@ What is known of the format, record by record: [FORMAT.md](https://github.com/ro
 
 ## Licence
 
-AGPL-3.0-only, as Rodeo. The code is in [web/packages/vwx](https://github.com/rodeobuild/rodeo/tree/main/web/packages/vwx).
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). Some of it follows other projects' code, credited with their licences in NOTICES.md. The code is in [web/packages/vwx](https://github.com/rodeobuild/rodeo/tree/main/web/packages/vwx).

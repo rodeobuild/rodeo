@@ -46,3 +46,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 | Revit 2026 |  | yes | — |  |
 | Revit 2027 |  | yes | — |  |
 <!-- versions:end -->
+
+## Licence
+
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). The code is in [web/packages/rvt](https://github.com/rodeobuild/rodeo/tree/main/web/packages/rvt).

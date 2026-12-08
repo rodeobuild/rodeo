@@ -22,6 +22,14 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-08T12:30:00Z",
+    "format-packages-npm",
+    "Rodeo's file formats, for any program",
+    `The readers and writers behind every file Rodeo opens and saves are packages any program can use: on npm as @rodeo.build/<name>, under MIT or Apache-2.0.
+- Archicad objects drawn by their GDL scripts show their whole shape again: cut planes, sweeps and some other script commands went missing in an earlier update today.`,
+    "code",
+  ),
+  release(
     "2026-12-08T12:00:00Z",
     "more-formats-open",
     "Many more kinds of file open",

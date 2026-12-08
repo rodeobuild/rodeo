@@ -2,7 +2,7 @@
   "name": "@rodeo.build/u3d",
   "version": "0.1.0",
   "description": "Read U3D (ECMA-363) and PRC (ISO 14739) 3D streams, from .u3d files and the 3D models inside PDFs, with their materials' colours. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -18,7 +18,9 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*",
+    "NOTICES.md"
   ],
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",

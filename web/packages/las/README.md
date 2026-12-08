@@ -31,3 +31,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 | LAS 1.4 | `LASF 1.4` | yes | — | formats 6 to 10 and extra bytes |
 | LAZ (LASzip) and COPC | `point format with bit 7 set, a LASzip record` | partly | — | point formats 0 to 3 and 6 to 8, chunked and COPC, decoded with laz-perf and checked point for point against laspy on 16 of 18 public files; waveform formats and LASzip 1.x refused |
 <!-- versions:end -->
+
+## Licence
+
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). Its dependency laz-perf is Apache-2.0. The code is in [web/packages/las](https://github.com/rodeobuild/rodeo/tree/main/web/packages/las).

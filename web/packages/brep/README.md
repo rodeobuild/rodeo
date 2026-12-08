@@ -16,4 +16,4 @@ Plain ECMAScript with no DOM and no Node APIs, so it runs in a browser, a worker
 
 ## Licence
 
-AGPL-3.0-only, as Rodeo. occt-import-js and OpenCascade are LGPL-2.1. The code is in [web/packages/brep](https://github.com/rodeobuild/rodeo/tree/main/web/packages/brep).
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). Its dependency occt-import-js, and the OpenCascade it is built from, are LGPL-2.1. The code is in [web/packages/brep](https://github.com/rodeobuild/rodeo/tree/main/web/packages/brep).

@@ -2,7 +2,7 @@
   "name": "@rodeo.build/rvt",
   "version": "0.1.0",
   "description": "Read Autodesk Revit files (.rvt projects, .rfa families, .rte and .rft templates): what a file says about itself, and a Revit project's building model through rvt-rs (a Rust reader compiled to WebAssembly, which the program loads and passes in). No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -22,7 +22,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",

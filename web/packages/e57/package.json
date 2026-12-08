@@ -2,7 +2,7 @@
   "name": "@rodeo.build/e57",
   "version": "0.1.0",
   "description": "Read ASTM E57 point clouds: the points, colour and intensity of every scan, placed by its pose. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -18,7 +18,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",

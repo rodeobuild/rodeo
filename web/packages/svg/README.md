@@ -27,3 +27,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 | SVG 1.1 | `version="1.1"` | partly | partly | shapes, paths, text, use and symbols, style sheets and Inkscape or Illustrator layers; pictures are read when embedded or given beside the file, and the DOCTYPE's internal entities are expanded; a gradient is its middle colour; clips, masks and markers are not drawn |
 | SVG 2 |  | partly | — | href is read, and written beside xlink:href; mesh gradients, paint-order and transform-origin are not |
 <!-- versions:end -->
+
+## Licence
+
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). The code is in [web/packages/svg](https://github.com/rodeobuild/rodeo/tree/main/web/packages/svg).

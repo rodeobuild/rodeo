@@ -2,7 +2,7 @@
   "name": "@rodeo.build/citygml",
   "version": "0.1.0",
   "description": "Read CityGML 1.0, 2.0 and 3.0 city models: buildings, reliefs, appearances and implicit geometry. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -18,7 +18,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",

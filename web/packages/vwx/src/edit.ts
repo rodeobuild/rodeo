@@ -958,7 +958,10 @@ export class Session implements EditSession {
   private redoStack: Step[] = [];
   /** how many steps have been recorded: the last one's serial */
   private recorded = 0;
-  private savedTop: Step | null | undefined = null;
+  /** the undo step the file was last saved at; null: none, the drawing as it was opened */
+  private savedTop: Step | null = null;
+  /** true while the drawing as it stands has never been saved (a recovered copy): it counts as changed whatever its steps */
+  private neverSaved = false;
   private listeners = new Set<(e: ChangeEvent) => void>();
   private templates = new Map<number, Template>();
   /** an aux record's header per type, as the file has one (null: it has none) */
@@ -1016,7 +1019,7 @@ export class Session implements EditSession {
   // ---- state ------------------------------------------------------------------
 
   get dirty(): boolean {
-    return (this.undoStack.at(-1) ?? null) !== this.savedTop;
+    return this.neverSaved || (this.undoStack.at(-1) ?? null) !== this.savedTop;
   }
 
   canUndo(): boolean {
@@ -1117,16 +1120,13 @@ export class Session implements EditSession {
   applyRemote(op: SpliceOp): void {
     const runs: SpliceRun[] = op.more ? [op, ...op.more] : [op];
     const held = this.remoteHeld;
-    const before = this.doc.datas;
-    const header = this.doc.header;
+    const undoFailed = this.restorer(false);
     try {
-      this.doc.datas = applyRuns(before, runs);
+      this.doc.datas = applyRuns(this.doc.datas, runs);
       if (op.header) this.doc.patchHeader(op.header.at, op.header.bytes);
       if (!held) this.doc.rebuild();
     } catch (err) {
-      this.doc.datas = before;
-      this.doc.patchHeader(0, header);
-      this.doc.rebuild();
+      undoFailed();
       throw err;
     }
     // undo still turns back this session's own steps, rebased past the change; a step it touched,
@@ -1158,13 +1158,10 @@ export class Session implements EditSession {
   remoteBatch<T>(fn: () => T): T {
     if (this.remoteHeld) return fn();
     const held = { kinds: new Set<ChangeKind>(), ids: [] as string[], unnamed: false };
-    const before = this.doc.datas;
-    const header = this.doc.header;
-    const undo = this.undoStack.map(step => ({ step, start: step.start }));
-    const redo = this.redoStack;
+    const undoFailed = this.restorer(true);
     this.remoteHeld = held;
     try {
-      const result = fn();
+      const out = fn();
       this.remoteHeld = null;
       if (held.kinds.size) {
         this.doc.rebuild();
@@ -1172,21 +1169,37 @@ export class Session implements EditSession {
         const objects = held.kinds.size === 1 && held.kinds.has("objects") && !held.unnamed;
         this.emit(objects ? "objects" : "all", objects ? held.ids : [], "remote");
       }
-      return result;
+      return out;
     } catch (err) {
-      this.doc.datas = before;
-      this.doc.patchHeader(0, header);
-      this.undoStack = undo.map(({ step, start }) => {
-        step.start = start;
-        return step;
-      });
-      this.redoStack = redo;
-      this.doc.rebuild();
+      // a batch that fails part way leaves nothing of itself: the drawing, its undo steps and its redo list go back
+      undoFailed();
       this.reseat();
       throw err;
     } finally {
       this.remoteHeld = null;
     }
+  }
+
+  /**
+   * A function that puts the drawing back as it is now, for a remote change that fails part way. The records and the header are
+   * kept by reference (both are replaced on a change, never written into); with `steps`, so are the undo steps, each with where it
+   * starts now (applyRemote moves them), and the redo list. The model is rebuilt from what is put back.
+   */
+  private restorer(steps: boolean): () => void {
+    const { datas: records, header: headBytes } = this.doc;
+    const undo = steps ? this.undoStack.slice() : null;
+    const starts = undo?.map((s) => s.start);
+    const redoList = this.redoStack;
+    return () => {
+      this.doc.datas = records;
+      this.doc.patchHeader(0, headBytes);
+      if (undo && starts) {
+        for (let i = 0; i < undo.length; i++) undo[i]!.start = starts[i]!;
+        this.undoStack = undo;
+        this.redoStack = redoList;
+      }
+      this.doc.rebuild();
+    };
   }
 
   onChange(listener: (e: ChangeEvent) => void): () => void {
@@ -1196,11 +1209,12 @@ export class Session implements EditSession {
 
   markSaved(): void {
     this.savedTop = this.undoStack.at(-1) ?? null;
+    this.neverSaved = false;
     this.emit("all", []);
   }
 
   markUnsaved(): void {
-    this.savedTop = undefined;
+    this.neverSaved = true;
     this.emit("all", []);
   }
 

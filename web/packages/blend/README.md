@@ -40,4 +40,4 @@ What is known of the format part by part, and what is still unknown: [docs/forma
 
 ## Licence
 
-AGPL-3.0-only, as Rodeo. The code is in [web/packages/blend](https://github.com/rodeobuild/rodeo/tree/main/web/packages/blend).
+AGPL-3.0-only (LICENSE), unlike most of Rodeo's format packages, which are MIT OR Apache-2.0: its curve bevels follow Blender's code, which is GPL-2.0-or-later (NOTICES.md). The code is in [web/packages/blend](https://github.com/rodeobuild/rodeo/tree/main/web/packages/blend).

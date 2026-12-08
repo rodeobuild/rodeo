@@ -2,7 +2,7 @@
   "name": "@rodeo.build/svg",
   "version": "0.1.0",
   "description": "Read and write SVG (1.1 and 2, .svg and gzipped .svgz): a reader that gives the shapes, paths, text, pictures and layers of an SVG as a drawing, and a writer that makes SVG text from a drawing, one layer or sheet at a time. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -22,7 +22,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",

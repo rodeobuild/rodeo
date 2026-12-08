@@ -35,6 +35,7 @@ opened. It reads the whole change and looks for:
 - drawings or text from drawings you don't own
   ([see below](#drawings-you-dont-own)), secrets, or tracking
 - new dependencies without a reason, or with a licence the AGPL can't take
+- copyleft code or dependencies in a format package that is MIT OR Apache-2.0
 - code that doesn't read like the code around it
 
 Fix what it finds and push again, or reply to the comment if you think it's
@@ -206,9 +207,16 @@ language check in the head of `index.html`, `gallery.html` and
 - New runtime dependencies need a reason, and a licence compatible with the
   AGPL (MIT, BSD, ISC, Apache-2.0, MPL-2.0 and the like). Ship any licence
   text the dependency asks for in `web/public/licences/`.
+- A package in `web/packages` that is MIT OR Apache-2.0 stays usable by
+  anyone: no code that follows GPL, LGPL or AGPL code, and no dependency on a
+  package that is. Code that follows another project's code is credited, with
+  that project's licence, in the package's `NOTICES.md`.
 
 ## Licence
 
 Rodeo is licensed under the [GNU Affero General Public License v3.0](LICENSE).
-By opening a pull request you agree that your contribution is licensed under
-the same terms.
+The file format packages in `web/packages` are licensed under MIT OR
+Apache-2.0, except the few whose `package.json` names another licence. By
+opening a pull request you agree that your contribution is licensed under the
+terms of the code it changes: MIT OR Apache-2.0 in a package that is, the
+package's own licence in the others, and the AGPL everywhere else.

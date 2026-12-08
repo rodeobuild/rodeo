@@ -40,7 +40,7 @@ Rodeo is a CAD app for drawing and modelling buildings, sites, interiors, stages
 
 It opens the files of the programs people already use and saves to them, so you can open a drawing someone sent you without owning the program it came from, change it, and send it back. Files you open stay on your computer unless you save them to the cloud.
 
-It is free, and its source is here under the [AGPL](LICENSE). The file formats it reads are worked out in the open, and what is known about each one is written down in [ledgers](#progress-ledgers) anyone can read and add to.
+It is free, and its source is here under the [AGPL](LICENSE); its file format readers and writers are packages anyone can use, under MIT or Apache-2.0. The file formats it reads are worked out in the open, and what is known about each one is written down in [ledgers](#progress-ledgers) anyone can read and add to.
 
 ## What it does
 
@@ -187,6 +187,8 @@ The editor's dependencies are listed in `web/package.json` and are MIT, ISC, BSD
 ## Licence
 
 Rodeo is free software: you can redistribute it and modify it under the terms of the [GNU Affero General Public License v3.0](LICENSE). If you run a modified copy as a service that others use over a network, you must offer them its source code; point `SOURCE_URL` in `web/src/app/menubar.ts` (**Help › About**) at your own.
+
+The file format packages in `web/packages` (on npm as `@rodeo.build/*`) are licensed under MIT OR Apache-2.0, at your option, so any program can use them. Five keep the licence of the code they follow: `dwg`, `dwf`, `tekla` and `blend` are AGPL-3.0-only, and `allplan` is LGPL-3.0-or-later. Each package's `package.json`, README and NOTICES.md say which and why; [web/packages/README.md](web/packages/README.md#licence) has the rules.
 
 Rodeo reads and writes other programs' files by reverse engineering their formats for interoperability, which the EU Software Directive (Art. 6) and US law (DMCA §1201(f)) permit. It uses no Vectorworks program code or libraries; a drawing it starts carries only the fixed bytes every Vectorworks file shares, such as the default colour table.
 

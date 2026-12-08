@@ -2,7 +2,7 @@
   "name": "@rodeo.build/format",
   "version": "0.1.0",
   "description": "What every Rodeo format package shares: the FormatLib contract, the 3D model readers give and writers take, and helpers for text and polygons. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -14,7 +14,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "earcut": "3.0.1"

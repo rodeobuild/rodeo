@@ -2,7 +2,7 @@
   "name": "@rodeo.build/gdtf",
   "version": "0.1.0",
   "description": "Read GDTF lighting fixture files (.gdtf): modes, geometry, beams and the 3D look from their 3DS and glTF models. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -18,7 +18,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/3ds": "0.1.0",

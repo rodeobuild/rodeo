@@ -56,6 +56,8 @@ export interface Container {
 
 const CHUNK_SIZE = 1 << 20;
 const FILE_SIZE_OFFSET = 0x54;
+/** the header's fixed part, before the settings block: a file shorter than this has no header to read */
+const FIXED_HEAD = 0x94;
 
 function hex(n: number): string {
   return "0x" + n.toString(16);
@@ -118,15 +120,15 @@ function mb(bytes: number): string {
 
 /** Reads the header of a file `size` bytes long from `data`, its first bytes (all of them up to the body, when it says where that is). */
 function readHead(data: Uint8Array, size: number): Head {
-  if (size < 0x94 || data.length < 0x94) throw new Error("file too small to be a .vwx document");
+  if (Math.min(size, data.length) < FIXED_HEAD) throw new Error("file too small to be a .vwx document");
   const settingsLen = u32be(data, 0);
   const settingsOff = u32be(data, 8);
   if (!hasSignature(data)) {
     throw new Error("it isn't a Vectorworks file; it doesn't start the way one does");
   }
-  if (settingsOff < 0x94 || settingsOff > size || settingsLen > size - settingsOff) {
-    throw new Error("settings block is outside the file");
-  }
+  // the settings block starts after the fixed header and ends by the end of the file (exactly at it, for a file of no records);
+  // both are u32s, so their sum is exact in a double
+  if (settingsOff < FIXED_HEAD || settingsOff + settingsLen > size) throw new Error("settings block is outside the file");
   const versions = readAscii(data, 0x0e, 0x20).split(/\s+/).filter((s) => s.length > 0);
   const declared = u32be(data, FILE_SIZE_OFFSET);
   // a u32: a file of 4 GB or more can only keep the low 32 bits of its size there
@@ -371,8 +373,9 @@ async function readChunks(src: ByteSource, options: StreamOptions, start: Uint8A
   const ahead = Math.max(1, options.ahead ?? 1);
   const sliceBytes = options.slice ?? SLICE;
   const size = src.size;
-  if (start.length < head.body) throw new Error("truncated settings block");
   const header = start.slice(0, head.body);
+  // the source gave fewer bytes than the header says the settings block needs
+  if (header.length !== head.body) throw new Error("truncated settings block");
   const table = options.hold ? new ChunkTable() : null;
   const stream = table ? new FileStream(src, table, inflate, options.refresh ?? null) : null;
   const holder = stream ? new Holder(stream, options.holdMin) : null;

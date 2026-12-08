@@ -22,7 +22,9 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*",
+    "NOTICES.md"
   ],
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",

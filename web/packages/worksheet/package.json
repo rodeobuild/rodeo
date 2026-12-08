@@ -2,7 +2,7 @@
   "name": "@rodeo.build/worksheet",
   "version": "0.1.0",
   "description": "Read and write spreadsheet tables: CSV, TSV, DIF and SYLK (text), and XLSX workbooks (read and written), with the numbers, dates and text cells a spreadsheet keeps. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -14,7 +14,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",

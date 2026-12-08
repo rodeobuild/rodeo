@@ -24,3 +24,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 |---|---|---|---|---|
 | EPSF 3.0 | `%!PS-Adobe-3.0 EPSF-3.0` | — | partly |  |
 <!-- versions:end -->
+
+## Licence
+
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). The code is in [web/packages/eps](https://github.com/rodeobuild/rodeo/tree/main/web/packages/eps).

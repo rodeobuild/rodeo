@@ -41,4 +41,4 @@ What is known of the format part by part, and what is still unknown: [docs/forma
 
 ## Licence
 
-AGPL-3.0-only, as Rodeo. The code is in [web/packages/rhino](https://github.com/rodeobuild/rodeo/tree/main/web/packages/rhino). rhino3dm itself is MIT.
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). Some of it follows other projects' code, credited with their licences in NOTICES.md. Its dependency rhino3dm is MIT. The code is in [web/packages/rhino](https://github.com/rodeobuild/rodeo/tree/main/web/packages/rhino).

@@ -2,7 +2,7 @@
   "name": "@rodeo.build/vwx",
   "version": "0.1.0",
   "description": "Read, edit and write Vectorworks files (.vwx, .sta, MiniCAD .mcd) in JavaScript: the drawing model Rodeo keeps every file in, with its layers, classes, symbols, walls, worksheets, records and 3D, and the writer that saves it back for older years. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -22,7 +22,9 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*",
+    "NOTICES.md"
   ],
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",

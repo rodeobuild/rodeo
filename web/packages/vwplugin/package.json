@@ -2,7 +2,7 @@
   "name": "@rodeo.build/vwplugin",
   "version": "0.1.0",
   "description": "Read Vectorworks plug-in files (.vsm menu commands, .vst tools, .vso objects) made with the Plug-in Manager: their name, category, parameters, choices, display names, icon and script. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -18,7 +18,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/format": "0.1.0"

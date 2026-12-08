@@ -1643,7 +1643,7 @@ export interface EditSession {
   stepNames(): { readonly undo: readonly (string | null)[]; readonly redo: readonly (string | null)[] };
   onChange(listener: (e: ChangeEvent) => void): () => void;
   markSaved(): void;
-  /** A recovered copy has no saved state until explicitly saved. */
+  /** Counts the drawing as changed until markSaved, whatever its undo steps (a copy brought back from recovery is unsaved). */
   markUnsaved(): void;
   /** Called with each change to the record list once it is made (edits, undo, redo); not for applyRemote. */
   onStep(listener: (op: SpliceOp) => void): () => void;

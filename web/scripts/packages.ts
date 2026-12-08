@@ -2,10 +2,16 @@
 // tables, and builds and tries them as npm would ship them. Run from web/:
 //   npx tsx scripts/packages.ts check          every package's rules (below); exits 1 when one is broken
 //   npx tsx scripts/packages.ts write          rewrites the generated parts of the READMEs, then checks
-//   npx tsx scripts/packages.ts build [name…]  dist/ for each package (or the ones named): ES modules, types, LICENSE
+//   npx tsx scripts/packages.ts build [name…]  dist/ for each package (or the ones named): ES modules, types, licence texts
 //   npx tsx scripts/packages.ts try            builds them all, packs each as `npm pack` would, installs the packs
 //                                              in an empty project outside the repository, and reads and writes
 //                                              files through them there under Node and a strict TypeScript
+//   npx tsx scripts/packages.ts publish [--dry-run] [name…]
+//                                              builds them (or the ones named) and publishes each to npm whose version
+//                                              npm doesn't have yet, dependencies first; --dry-run packs without sending.
+//                                              Run by .github/workflows/publish-packages.yml (trusted publishing, no
+//                                              token) on a packages-v* tag
+//   npx tsx scripts/packages.ts trust          prints the npm trust commands that let that workflow publish each one
 //   npx tsx scripts/packages.ts move <name> <file|folder>[=<as>]…
 //                                              git mv's editor files (paths from web/) into packages/<name>/src (a
 //                                              folder keeps its files' paths under it; "=<as>" renames), and rewrites
@@ -27,8 +33,10 @@
 //   version it writes, and its README's versions table is the one `write` makes from its spec
 // - its checks (src/*.check.ts) import only its own files, the packages it depends on (dependencies, or
 //   devDependencies, which only checks may import) and node:
+// - its licence is MIT OR Apache-2.0, or a copyleft one (LICENCES) that its NOTICES.md explains; a package that is
+//   MIT OR Apache-2.0 depends on no copyleft package; its README's Licence section names its licence
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -37,9 +45,21 @@ import { fileURLToPath } from "node:url";
 import type { FormatLib, FormatSpec, VersionRow } from "@rodeo.build/format";
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const root = resolve(web, "..");
 const packagesDir = join(web, "packages");
 const SCOPE = "@rodeo.build/";
+
+/** The licence most packages are under: anyone may use them. */
+const PERMISSIVE = "MIT OR Apache-2.0";
+/**
+ * The licences a package may have, each with the texts its pack ships (the name in the pack → the file in
+ * packages/licences/). A package whose code follows copyleft code keeps that code's licence (dwg, dwf, tekla, blend:
+ * AGPL-3.0-only; allplan: LGPL-3.0-or-later), and its NOTICES.md says why.
+ */
+const LICENCES: Record<string, Record<string, string>> = {
+  [PERMISSIVE]: { "LICENSE-MIT": "MIT.txt", "LICENSE-APACHE": "Apache-2.0.txt" },
+  "LGPL-3.0-or-later": { LICENSE: "LGPL-3.0.txt", "LICENSE-GPL": "GPL-3.0.txt" },
+  "AGPL-3.0-only": { LICENSE: "AGPL-3.0.txt" },
+};
 
 interface Manifest {
   name: string;
@@ -47,7 +67,8 @@ interface Manifest {
   description?: string;
   license?: string;
   type?: string;
-  sideEffects?: boolean;
+  /** false, or the files whose top-level code must run when they are imported (globs from the package's folder) */
+  sideEffects?: false | string[];
   exports?: Record<string, { types?: string; default?: string }>;
   files?: string[];
   dependencies?: Record<string, string>;
@@ -100,6 +121,18 @@ function specifiers(text: string): string[] {
   return [...out];
 }
 
+/** The specifiers a file imports only to run them (`import "./x.ts"`, with nothing named). */
+function bareImports(text: string): string[] {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+  return [...code.matchAll(/^[ \t]*import\s*["']([^"']+)["']/gm)].map((m) => m[1]!);
+}
+
+/** A package.json "sideEffects" glob as a test of a path written "./from/the/package.ts": * within a folder, ** across them. */
+function globRegExp(glob: string): RegExp {
+  const body = glob.replace(/^\.\//, "").replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?|\*/g, (s) => (s === "*" ? "[^/]*" : "(?:.*/)?"));
+  return new RegExp(`^\\./${glob.includes("/") ? "" : "(?:.*/)?"}${body}$`);
+}
+
 /** The npm package a bare specifier names: "@scope/name" or "name". */
 function packageOf(spec: string): string {
   const parts = spec.split("/");
@@ -121,10 +154,20 @@ function check(): string[] {
     const m = pkg.manifest;
     if (m.name !== SCOPE + pkg.dir) say(pkg, `package.json names it ${m.name}, not ${SCOPE}${pkg.dir}`);
     if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(m.version ?? "")) say(pkg, `its version "${m.version}" isn't semver`);
-    if (!m.license) say(pkg, "package.json has no licence");
+    if (!LICENCES[m.license ?? ""]) say(pkg, `its licence "${m.license}" isn't one of ${Object.keys(LICENCES).join(", ")}`);
+    const notices = existsSync(join(pkg.path, "NOTICES.md"));
+    if (m.license !== PERMISSIVE && !notices) say(pkg, `is ${m.license}, not ${PERMISSIVE}: its NOTICES.md must say why`);
+    if (!m.files?.includes("LICENSE") || !m.files.includes("LICENSE-*")) say(pkg, 'package.json\'s "files" must ship LICENSE and LICENSE-*');
+    if (notices && !m.files?.includes("NOTICES.md")) say(pkg, 'has a NOTICES.md that package.json\'s "files" doesn\'t ship');
+    const licence = /^## Licence\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(existsSync(join(pkg.path, "README.md")) ? readFileSync(join(pkg.path, "README.md"), "utf8") : "")?.[1] ?? "";
+    if (m.license && !licence.includes(m.license)) say(pkg, `its README's Licence section doesn't name its licence (${m.license})`);
     if (!m.description) say(pkg, "package.json has no description");
     if (m.type !== "module") say(pkg, 'package.json must say "type": "module"');
-    if (m.sideEffects !== false) say(pkg, 'package.json must say "sideEffects": false');
+    // a module imported only to run its top-level code (`import "./commands.ts"`) is dropped by bundlers when the package
+    // says it has no side effects, so such a module must be named in "sideEffects", and the built files with it
+    if (m.sideEffects !== false && !(Array.isArray(m.sideEffects) && m.sideEffects.includes("./dist/*.js"))) say(pkg, 'package.json must say "sideEffects": false, or list the files that have them and "./dist/*.js"');
+    const sideEffectful = (file: string): boolean =>
+      Array.isArray(m.sideEffects) && m.sideEffects.some((glob) => globRegExp(glob).test(`./${relative(pkg.path, file)}`));
     if (!m.files?.includes("dist/")) say(pkg, 'package.json\'s "files" must ship dist/');
     if (m.exports?.["."]?.default !== "./dist/index.js" || m.exports?.["."]?.types !== "./dist/index.d.ts") say(pkg, 'package.json\'s "exports" "." must be ./dist/index.js with ./dist/index.d.ts');
     if (pkg.format && (m.exports?.["./info"]?.default !== "./dist/info.js" || m.exports?.["./info"]?.types !== "./dist/info.d.ts")) say(pkg, 'a format package exports "./info" (./dist/info.js with ./dist/info.d.ts)');
@@ -145,6 +188,7 @@ function check(): string[] {
         else {
           const other = all.find((p) => SCOPE + p.dir === dep)!;
           if (version !== other.manifest.version) say(pkg, `depends on ${dep} ${version}, but that package is ${other.manifest.version}`);
+          if (m.license === PERMISSIVE && deps[dep] !== undefined && other.manifest.license !== PERMISSIVE) say(pkg, `is ${PERMISSIVE} but depends on ${dep}, which is ${other.manifest.license}`);
         }
       } else if (webDeps[dep] === undefined) say(pkg, `depends on ${dep}, which web/package.json doesn't install`);
       else if (webDeps[dep]!.replace(/^[\^~]/, "") !== version.replace(/^[\^~]/, "")) say(pkg, `depends on ${dep} ${version}, but web/ installs ${webDeps[dep]}`);
@@ -157,6 +201,7 @@ function check(): string[] {
       for (const spec of specifiers(readFileSync(file, "utf8"))) {
         if (spec.startsWith(".")) {
           const target = resolve(dirname(file), spec);
+          if (!isCheck && bareImports(readFileSync(file, "utf8")).includes(spec) && !sideEffectful(target)) say(rel, `imports ${spec} only to run it, but package.json's "sideEffects" doesn't name it, so a bundler drops it`);
           if (!target.startsWith(join(pkg.path, "src") + "/")) say(rel, `imports ${spec}, outside its package's src/`);
           else if (!isCheck && target.endsWith(".check.ts")) say(rel, `imports the check ${spec}`);
         } else if (spec.startsWith("node:")) {
@@ -314,7 +359,7 @@ async function write(): Promise<void> {
 
 // ---- build ------------------------------------------------------------------------
 
-/** dist/ for each package named (all when none): ES modules bundled per package, their types, and the LICENSE. */
+/** dist/ for each package named (all when none): ES modules bundled per package, their types, and its licence's texts. */
 function build(only: string[]): Pkg[] {
   const all = packages();
   const chosen = only.length ? all.filter((p) => only.includes(p.dir)) : all;
@@ -343,7 +388,7 @@ function build(only: string[]): Pkg[] {
     const entries = pkg.opens
       ? tsFiles(join(pkg.path, "src")).filter((f) => !f.endsWith(".check.ts"))
       : ["src/index.ts", ...(pkg.format ? ["src/info.ts"] : [])].map((e) => join(pkg.path, e));
-    buildSync({
+    const built = buildSync({
       entryPoints: entries,
       outdir: dist,
       outbase: join(pkg.path, "src"),
@@ -358,6 +403,9 @@ function build(only: string[]): Pkg[] {
       legalComments: "inline",
       logLevel: "warning",
     });
+    // a module dropped because the package says it has no side effects: its top-level code would never run
+    const dropped = built.warnings.filter((w) => w.id === "ignored-bare-import" || /having no side effects/.test(w.text));
+    if (dropped.length) throw new Error(`packages/${pkg.dir}: the build drops ${dropped.length} module(s) imported only to run them; name them in package.json's "sideEffects"`);
     // the .d.ts files, their imports of each other ending .js as the emitted modules do
     const from = join(types, pkg.dir, "src");
     const declarations = (dir: string): string[] =>
@@ -367,11 +415,91 @@ function build(only: string[]): Pkg[] {
       mkdirSync(dirname(join(dist, f)), { recursive: true });
       writeFileSync(join(dist, f), text);
     }
-    copyFileSync(join(root, "LICENSE"), join(pkg.path, "LICENSE"));
+    removeLicenceTexts(pkg);
+    for (const [name, file] of Object.entries(LICENCES[pkg.manifest.license ?? ""] ?? {})) copyFileSync(join(packagesDir, "licences", file), join(pkg.path, name));
     console.log(`built packages/${pkg.dir}/dist (${readdirSync(dist).length} files)`);
   }
   rmSync(types, { recursive: true, force: true });
   return chosen;
+}
+
+/** Takes away the licence texts a build copied into the package's folder (they are made from packages/licences/, not kept). */
+function removeLicenceTexts(pkg: Pkg): void {
+  for (const f of readdirSync(pkg.path)) if (f === "LICENSE" || f.startsWith("LICENSE-")) rmSync(join(pkg.path, f), { force: true });
+}
+
+// ---- publish ----------------------------------------------------------------------
+
+/** The packages in an order that puts each after the packages it depends on. */
+function dependencyOrder(all: Pkg[]): Pkg[] {
+  const out: Pkg[] = [];
+  const placed = new Set<string>();
+  const place = (pkg: Pkg): void => {
+    if (placed.has(pkg.dir)) return;
+    placed.add(pkg.dir);
+    for (const dep of Object.keys(pkg.manifest.dependencies ?? {}).filter((d) => d.startsWith(SCOPE))) {
+      const other = all.find((p) => SCOPE + p.dir === dep);
+      if (other) place(other);
+    }
+    out.push(pkg);
+  };
+  for (const pkg of all) place(pkg);
+  return out;
+}
+
+/** Whether npm already has this version of the package (a name npm has never seen counts as no). */
+function onNpm(name: string, version: string): boolean {
+  try {
+    return execFileSync("npm", ["view", `${name}@${version}`, "version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim() === version;
+  } catch (err) {
+    if (/E404|404 Not Found/.test(String((err as { stderr?: unknown }).stderr ?? err))) return false;
+    throw err;
+  }
+}
+
+/**
+ * Publishes every package (or the ones named) whose version npm doesn't have, dependencies first. In the
+ * workflow npm signs in through trusted publishing and adds provenance itself; from a computer it uses the npm
+ * login there. A version npm has is never sent again: to publish a change, raise the package's version (and the
+ * versions its dependents name, which check asks for).
+ */
+function publish(args: string[]): void {
+  const dryRun = args.includes("--dry-run");
+  const only = args.filter((a) => a !== "--dry-run");
+  const problems = check();
+  if (problems.length) throw new Error(`check fails, so nothing is published:\n${problems.join("\n")}`);
+  const chosen = dependencyOrder(packages()).filter((p) => !only.length || only.includes(p.dir));
+  const todo = chosen.filter((pkg) => {
+    const there = onNpm(pkg.manifest.name, pkg.manifest.version);
+    if (there) console.log(`has  ${pkg.manifest.name}@${pkg.manifest.version} is on npm already`);
+    return !there;
+  });
+  if (!todo.length) return;
+  build(todo.map((p) => p.dir));
+  try {
+    for (const pkg of todo) {
+      const sent = spawnSync("npm", ["publish", "--access", "public", "--ignore-scripts", ...(dryRun ? ["--dry-run"] : [])], { cwd: pkg.path, encoding: "utf8" });
+      process.stdout.write(sent.stdout);
+      process.stderr.write(sent.stderr);
+      // npm holds a new package's first version for review for a few minutes (a placeholder 0.0.0-stage stands in for it
+      // meanwhile), and npm view doesn't see a held version: sending it again is refused, and it is on its way
+      if (sent.status !== 0 && /publish over previously staged version/.test(sent.stderr)) console.log(`held ${pkg.manifest.name}@${pkg.manifest.version} is waiting at npm already`);
+      // and once out of review it is published before npm view says so
+      else if (sent.status !== 0 && /publish over the previously published versions/.test(sent.stderr)) console.log(`has  ${pkg.manifest.name}@${pkg.manifest.version} is on npm already`);
+      else if (sent.status !== 0) throw new Error(`npm publish of ${pkg.manifest.name}@${pkg.manifest.version} failed`);
+      else console.log(`${dryRun ? "dry " : "sent"} ${pkg.manifest.name}@${pkg.manifest.version}`);
+    }
+  } finally {
+    for (const pkg of todo) {
+      rmSync(join(pkg.path, "dist"), { recursive: true, force: true });
+      removeLicenceTexts(pkg);
+    }
+  }
+}
+
+/** The commands that make npm trust the publishing workflow for each package (each needs the owner's npm sign-in). */
+function trust(): void {
+  for (const pkg of packages()) console.log(`npx -y npm@11 trust github ${pkg.manifest.name} --repository rodeobuild/rodeo --file publish-packages.yml --allow-publish --yes`);
 }
 
 // ---- move -------------------------------------------------------------------------
@@ -597,7 +725,10 @@ function tryThem(): void {
       execFileSync("tar", ["-xzf", join(packs, tgz), "-C", into, "--strip-components=1"]);
       const shipped = execFileSync("tar", ["-tzf", join(packs, tgz)], { encoding: "utf8" }).trim().split("\n");
       if (shipped.some((f) => f.includes("/src/") || f.endsWith(".check.ts"))) throw new Error(`${tgz} ships its sources or checks`);
-      if (!shipped.includes("package/LICENSE") || !shipped.includes("package/README.md")) throw new Error(`${tgz} ships no LICENSE or README.md`);
+      const texts = Object.keys(LICENCES[pkg.manifest.license ?? ""] ?? {});
+      for (const f of [...texts, "README.md", ...(existsSync(join(pkg.path, "NOTICES.md")) ? ["NOTICES.md"] : [])]) if (!shipped.includes(`package/${f}`)) throw new Error(`${tgz} doesn't ship ${f}`);
+      const otherTexts = shipped.filter((f) => /^package\/LICENSE/.test(f) && !texts.includes(f.slice("package/".length)));
+      if (otherTexts.length) throw new Error(`${tgz} ships ${otherTexts.join(", ")}, which its licence (${pkg.manifest.license}) doesn't have`);
     }
     // the npm modules the packages depend on, and theirs, copied from web/node_modules (no network)
     const npmDeps = [...new Set(built.flatMap((pkg) => Object.keys(pkg.manifest.dependencies ?? {}).filter((d) => !d.startsWith(SCOPE))))];
@@ -623,7 +754,7 @@ function tryThem(): void {
     rmSync(work, { recursive: true, force: true });
     for (const pkg of built) {
       rmSync(join(pkg.path, "dist"), { recursive: true, force: true });
-      rmSync(join(pkg.path, "LICENSE"), { force: true });
+      removeLicenceTexts(pkg);
     }
   }
 }
@@ -753,9 +884,13 @@ if (command === "check" || command === "write") {
   build(rest);
 } else if (command === "try") {
   tryThem();
+} else if (command === "publish") {
+  publish(rest);
+} else if (command === "trust") {
+  trust();
 } else if (command === "move" && rest.length >= 2) {
   move(rest[0]!, rest.slice(1));
 } else {
-  console.error("usage: npx tsx scripts/packages.ts check|write|build [name…]|try|move <name> <file|folder>[=<as>]…");
+  console.error("usage: npx tsx scripts/packages.ts check|write|build [name…]|try|publish [--dry-run] [name…]|trust|move <name> <file|folder>[=<as>]…");
   process.exitCode = 1;
 }

@@ -2,7 +2,7 @@
   "name": "@rodeo.build/skp",
   "version": "0.1.0",
   "description": "Read and write SketchUp .skp files through openskp: the models of SketchUp 3 to 2027 (the MFC archives and the zip format from 2021 on) read as a mesh model, with components, groups, materials, textures, tags, views and location; written from a drawing as SketchUp 2013 to 2020 or 2025. No DOM, no Node APIs.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -18,7 +18,8 @@
   "files": [
     "dist/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",

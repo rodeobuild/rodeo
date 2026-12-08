@@ -37,3 +37,7 @@ Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write
 | IFC 4.2 | `IFC4X2` | partly | — | withdrawn; 5 of 6 public files read through web-ifc; one web-ifc refuses |
 | IFC 4.3 ADD2 | `IFC4X3_ADD2` | yes | yes | bridges and roads read; alignments and TIN terrain aren't meshed; textures read and written as in IFC 4 |
 <!-- versions:end -->
+
+## Licence
+
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). Some of it follows other projects' code, credited with their licences in NOTICES.md. Its dependency web-ifc is MPL-2.0. The code is in [web/packages/ifc](https://github.com/rodeobuild/rodeo/tree/main/web/packages/ifc).

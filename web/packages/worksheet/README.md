@@ -15,4 +15,6 @@ const csv = delimitedText(rows, "comma");               // text back out
 const book = xlsxWorkbook("Costs", rows);               // an .xlsx file's bytes
 ```
 
-Code: [web/packages/worksheet](https://github.com/rodeobuild/rodeo/tree/main/web/packages/worksheet). Licence: AGPL-3.0-only, as Rodeo.
+## Licence
+
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). The code is in [web/packages/worksheet](https://github.com/rodeobuild/rodeo/tree/main/web/packages/worksheet).

@@ -34,4 +34,4 @@ What is known of the format part by part, and what is still unknown: [docs/forma
 
 ## Licence
 
-AGPL-3.0-only, as Rodeo. The code is in [web/packages/usd](https://github.com/rodeobuild/rodeo/tree/main/web/packages/usd).
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). The code is in [web/packages/usd](https://github.com/rodeobuild/rodeo/tree/main/web/packages/usd).
