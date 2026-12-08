@@ -1,6 +1,6 @@
-// Checks the meshopt decoder (glbMeshopt.ts) and the glTF reader's use of it. Run from web/:
-//   npx tsx src/import/gltfMeshopt.check.ts
-//   GLTF_MESHOPT_SAMPLES=/path/to/folder npx tsx src/import/gltfMeshopt.check.ts   (also walks the public files)
+// Checks the meshopt decoder (meshopt.ts) and the glTF reader's use of it. Run from web/:
+//   npx tsx packages/gltf/src/meshopt.check.ts
+//   GLTF_MESHOPT_SAMPLES=/path/to/folder npx tsx packages/gltf/src/meshopt.check.ts   (also walks the public files)
 // Built in code, with no files needed: an encoder in this file writes vertex streams (versions 0 and 1, every
 // channel: bytes, 16-bit deltas, rotated 32-bit xor; literal, zero and 1, 2, 4 and 8-bit groups with escapes;
 // several blocks) and index sequences, and the decoder must read each back exactly. Then three real streams
@@ -11,8 +11,9 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./glbMeshopt.ts";
-import { parseGltf, type MeshFile } from "./mesh.ts";
+import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./meshopt.ts";
+import type { MeshModel } from "@rodeo.build/format";
+import { parseGltf } from "./read.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -314,7 +315,7 @@ function walk(count: number, stride: number, seed: number): Uint8Array {
     nodes: [{ mesh: 0 }],
     scenes: [{ nodes: [0] }],
   };
-  const f: MeshFile = parseGltf(new TextEncoder().encode(JSON.stringify(doc)));
+  const f: MeshModel = parseGltf(new TextEncoder().encode(JSON.stringify(doc)));
   const p = f.parts[0];
   const corner = (face: number[], i: number): number[] => face.slice(3 * i, 3 * i + 3);
   const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;

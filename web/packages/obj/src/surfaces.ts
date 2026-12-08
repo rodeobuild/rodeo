@@ -13,7 +13,7 @@
 
 import polygonClipping, { type MultiPolygon, type Pair } from "polygon-clipping";
 import earcut from "earcut";
-import { basisAt } from "./objCurves.ts";
+import { basisAt } from "./curves.ts";
 
 /** One `surf` statement: its parameter range and the vertices it names, as positions in the vertex list. */
 export interface ObjSurface {

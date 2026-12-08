@@ -6,6 +6,9 @@
 // format per property set, and the elements as Rodeo's own objects where Rodeo has them.
 
 import type { Attributes, FillMapping, GradientStop, ImageTextureSpec, NewShape, Pt } from "../core/types.ts";
+// Property and PropertySets live in @rodeo.build/format (format readers give them too).
+import type { Property, PropertySets } from "@rodeo.build/format";
+export type { Property, PropertySets };
 
 export interface BuildingModel {
   /** the project's name, which the new drawing takes */
@@ -78,16 +81,6 @@ export function faceMaterial(e: Pick<Wall | Slab, "material" | "components">): n
 
 /** A picture to make a texture of: addImageTexture's image less its size, which each material gives. */
 export type TextureImage = Omit<ImageTextureSpec, "size">;
-
-/** A property: what a record field holds. Lengths are mm, areas mm², volumes mm³, angles degrees. */
-export interface Property {
-  name: string;
-  kind: "text" | "integer" | "number" | "boolean" | "length" | "area" | "volume" | "angle";
-  value: string | number | boolean;
-}
-
-/** Named sets of properties (a Revit element's parameters, an IFC property set). */
-export type PropertySets = Record<string, Property[]>;
 
 interface Element {
   storey: number;

@@ -1,18 +1,17 @@
 // Checks the OBJ reader under Node. Run from web/:
-//   npx tsx src/import/obj.check.ts
-//   OBJ_SAMPLES=/path/to/folder npx tsx src/import/obj.check.ts   (also walks the public sample files)
+//   npx tsx packages/obj/src/obj.check.ts
+//   OBJ_SAMPLES=/path/to/folder npx tsx packages/obj/src/obj.check.ts   (also walks the public sample files)
 // Every case here is hand-written text or bytes built in code: negative vertex, texture and normal
 // indices, a bad face and a bad normal reference, two materials in one group, `d` against `Tr`, a
 // `map_Kd` with `-s` and a file name with spaces, a trailing comment, CRLF line ends, a 0..255 colour
 // file against a 0..1 one, `l` and `p` lines, a missing library, a UTF-16 file, a zip, and an image
-// that cannot be shown. With OBJ_SAMPLES set, every .obj (and .zip) under that folder is read and one
+// that cannot be shown. (The editor's OBJ writer is checked against this reader in web/src/export/objWrite.check.ts.) With OBJ_SAMPLES set, every .obj (and .zip) under that folder is read and one
 // row printed for it: parts, faces, textured parts, materials, lines, points, skipped and warnings.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { objText, parseObj, parseObjZip, readObj, type MeshFile, type MeshPart } from "./mesh.ts";
-import { objFiles, type ObjMesh, type ObjNames } from "../export/model3d.ts";
-import { zipFiles } from "../export/zip.ts";
+import { decodeText as objText, type MeshModel, type MeshPart } from "@rodeo.build/format";
+import { parseObj, parseObjZip, readObj } from "./read.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -69,11 +68,11 @@ function throwsWith(f: () => unknown, text: string): boolean {
 }
 
 /** Every face of a file's parts, in the flat parts or the tree's top. */
-function partsOf(file: MeshFile): MeshPart[] {
+function partsOf(file: MeshModel): MeshPart[] {
   return file.tree ? file.tree.top.parts : file.parts;
 }
 
-const faceCount = (file: MeshFile): number => partsOf(file).reduce((n, p) => n + p.faces.length, 0);
+const faceCount = (file: MeshModel): number => partsOf(file).reduce((n, p) => n + p.faces.length, 0);
 
 // ---- indices and faces ----
 
@@ -337,41 +336,6 @@ const faceCount = (file: MeshFile): number => partsOf(file).reduce((n, p) => n +
   check(surf.skipped["curve or surface"] === undefined && (surf.parts ?? []).reduce((n, p) => n + p.faces.length, 0) === 128, "a bspline surf is drawn as 128 triangles (a 9 by 9 grid), not counted");
 }
 
-// ---- the writer: a textured drawing's OBJ comes back with its colours, textures and coordinates ----
-
-{
-  // two objects: a textured quad (two triangles, in millimetres, z up) and a plain half-clear triangle
-  const quad = new Float32Array([0, 0, 0, 1000, 0, 0, 1000, 1000, 0, 0, 0, 0, 1000, 1000, 0, 0, 1000, 0]);
-  const uvs = new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]);
-  const tri = new Float32Array([0, 0, 500, 1000, 0, 500, 0, 1000, 500]);
-  const meshes: ObjMesh[] = [
-    { objectId: "quadobj1", layerId: "L1", triangles: quad, color: "#ff8000", opacity: 1, texture: 5, uvs },
-    { objectId: "triobj22", layerId: "L1", triangles: tri, color: "#0000ff", opacity: 0.5, texture: -1 },
-  ];
-  const names: ObjNames = {
-    layer: () => "Design_Layer",
-    object: (id) => (id.startsWith("quad") ? "Wall tile" : "Blue_plate"),
-    texture: (index) => (index === 5 ? { name: "Brick", image: PNG } : undefined),
-  };
-  const out = objFiles(meshes, names, "my model");
-  const text = out.parts.join("");
-  check(out.obj === "my_model.obj" && text.includes("mtllib my_model.mtl") && out.files.length === 2, "a textured drawing: mtllib my_model.mtl, and the .mtl and the image in its files");
-  // the quad's two triangles share two corners (same position and coordinates), so four vt lines, not six
-  check(text.includes("usemtl mat0") && text.includes("usemtl mat1") && text.split("\n").filter((l) => l.startsWith("vt ")).length === 4, "each object has its usemtl, and each distinct textured corner one vt line");
-  const z = zipFiles([[out.obj, enc.encode(text)], ...out.files]);
-  const f = parseObjZip(z);
-  const quadPart = f.parts.find((p) => p.name === "Wall tile");
-  const bluePart = f.parts.find((p) => p.name === "Blue_plate");
-  check(f.textures?.length === 1 && quadPart?.texture === 0, "the zip reads back: the quad is a textured part with its image");
-  check(quadPart?.uvs?.[0]?.length === 6 && near(quadPart.uvs[0][2], 1) && near(quadPart.uvs[0][4], 1) && near(quadPart.uvs[0][5], 1), "the texture coordinates come back as written");
-  check(near(quadPart?.color?.r ?? -1, 1) && near(quadPart?.color?.g ?? -1, 128 / 255, 0.01), "the textured quad keeps its colour (#ff8000)");
-  check(near(bluePart?.color?.b ?? -1, 1) && near(bluePart?.opacity ?? -1, 0.5) && bluePart?.texture === undefined, "the plain blue triangle comes back blue, half clear, untextured");
-  const c = quadPart?.faces[0] ?? [];
-  check(c.length === 9 && near(c[0], 0) && near(c[1], 0) && near(c[2], 0) && near(c[3], 1) && near(c[5], 0), "the quad's corners come back in metres, y up (z up millimetres, y negated)");
-  const plain = objFiles(meshes.slice(1), names);
-  check(plain.files.length === 0 && !plain.parts.join("").includes("mtllib") && plain.obj === "model.obj", "a drawing with no textured mesh is the plain OBJ: no mtllib, no files");
-}
-
 // ---- the public sample files ----
 
 function walk(dir: string, out: string[]): string[] {
@@ -390,7 +354,7 @@ if (samples) {
   console.log("\nfile | parts | faces | textured | materials | lines | points | skipped | warnings");
   for (const p of all.filter((q) => /\.(obj|zip)$/i.test(q))) {
     try {
-      let file: MeshFile;
+      let file: MeshModel;
       let materials = 0;
       if (/\.zip$/i.test(p)) file = parseObjZip(readFileSync(p));
       else {

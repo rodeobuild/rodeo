@@ -19,6 +19,9 @@ import { ms3dSpec } from "@rodeo.build/ms3d/info";
 import { offSpec } from "@rodeo.build/off/info";
 import { plySpec } from "@rodeo.build/ply/info";
 import { voxSpec } from "@rodeo.build/vox/info";
+import { gltfSpec } from "@rodeo.build/gltf/info";
+import { objSpec } from "@rodeo.build/obj/info";
+import { stlSpec } from "@rodeo.build/stl/info";
 
 /** Every format the converter knows, in the order the lists show them. */
 export const FORMATS: readonly FormatInfo[] = [
@@ -42,11 +45,11 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "ifc", name: "IFC", long: "IFC (BIM)", readExtensions: ["ifc", "ifczip", "ifcxml", "ifcjson"], writeExtensions: ["ifc"], kind: "3d", mime: "application/x-step" },
   { id: "skp", name: "SketchUp", long: "SketchUp model", readExtensions: ["skp"], writeExtensions: ["skp"], kind: "3d", mime: "application/vnd.sketchup.skp" },
   { id: "3dm", name: "Rhino", long: "Rhino 3DM", readExtensions: ["3dm"], writeExtensions: ["3dm"], kind: "3d", mime: "model/vnd.3dm" },
-  { id: "glb", name: "glTF", long: "glTF binary", readExtensions: ["glb", "gltf"], writeExtensions: ["glb"], kind: "3d", mime: "model/gltf-binary" },
-  { id: "obj", name: "OBJ", long: "Wavefront OBJ", readExtensions: ["obj"], writeExtensions: ["obj"], kind: "3d", mime: "model/obj" },
+  { ...fromSpec(gltfSpec, "3d"), writeExtensions: ["glb"] },
+  { ...fromSpec(objSpec, "3d"), writeExtensions: ["obj"] },
   { id: "fbx", name: "FBX", long: "Autodesk FBX", readExtensions: ["fbx"], writeExtensions: ["fbx"], kind: "3d", mime: "application/octet-stream" },
   { id: "dae", name: "Collada", long: "Collada", readExtensions: ["dae", "kmz", "zae"], writeExtensions: ["dae"], kind: "3d", mime: "model/vnd.collada+xml" },
-  { id: "stl", name: "STL", long: "STL (3D printing)", readExtensions: ["stl"], writeExtensions: ["stl"], kind: "3d", mime: "model/stl" },
+  { ...fromSpec(stlSpec, "3d"), writeExtensions: ["stl"] },
   fromSpec(plySpec, "3d"),
   { id: "nwd", name: "Navisworks", long: "Navisworks cache or document", readExtensions: ["nwd", "nwc"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "maya", name: "Maya", long: "Autodesk Maya scene", readExtensions: ["ma", "mb"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },

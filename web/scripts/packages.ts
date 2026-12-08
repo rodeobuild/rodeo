@@ -327,7 +327,7 @@ function tryThem(): void {
     const packs = join(work, "packs");
     mkdirSync(packs);
     for (const pkg of built) execFileSync("npm", ["pack", "--pack-destination", packs, "--silent"], { cwd: pkg.path, stdio: "pipe" });
-    // the project: each pack unpacked into node_modules as npm installs it, with earcut from web/ (no network)
+    // the project: each pack unpacked into node_modules as npm installs it
     const project = join(work, "project");
     const modules = join(project, "node_modules");
     mkdirSync(join(modules, "@rodeo.build"), { recursive: true });
@@ -340,7 +340,14 @@ function tryThem(): void {
       if (shipped.some((f) => f.includes("/src/") || f.endsWith(".check.ts"))) throw new Error(`${tgz} ships its sources or checks`);
       if (!shipped.includes("package/LICENSE") || !shipped.includes("package/README.md")) throw new Error(`${tgz} ships no LICENSE or README.md`);
     }
-    cpSync(join(web, "node_modules/earcut"), join(modules, "earcut"), { recursive: true });
+    // the npm modules the packages depend on, and theirs, copied from web/node_modules (no network)
+    const npmDeps = [...new Set(built.flatMap((pkg) => Object.keys(pkg.manifest.dependencies ?? {}).filter((d) => !d.startsWith(SCOPE))))];
+    for (let i = 0; i < npmDeps.length; i++) {
+      const dep = npmDeps[i]!;
+      cpSync(join(web, "node_modules", dep), join(modules, dep), { recursive: true });
+      const own = JSON.parse(readFileSync(join(web, "node_modules", dep, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
+      for (const d of Object.keys(own.dependencies ?? {})) if (!npmDeps.includes(d)) npmDeps.push(d);
+    }
     writeFileSync(join(project, "package.json"), JSON.stringify({ name: "try-rodeo-packages", private: true, type: "module" }));
     writeFileSync(join(project, "try.mjs"), TRY_JS);
     console.log(execFileSync(process.execPath, ["try.mjs"], { cwd: project, encoding: "utf8" }).trimEnd());
@@ -377,6 +384,9 @@ import { alembic } from "@rodeo.build/alembic";
 import { houdini } from "@rodeo.build/houdini";
 import { citygml } from "@rodeo.build/citygml";
 import { cityjson } from "@rodeo.build/cityjson";
+import { stl } from "@rodeo.build/stl";
+import { obj } from "@rodeo.build/obj";
+import { gltf } from "@rodeo.build/gltf";
 import { unzip, zipFiles, crc32 } from "@rodeo.build/codecs";
 const ok = (good, what) => { console.log((good ? "ok   " : "FAIL ") + what); if (!good) process.exitCode = 1; };
 const text = (s) => new TextEncoder().encode(s);
@@ -406,6 +416,13 @@ const cj = '{"type":"CityJSON","version":"2.0","transform":{"scale":[1,1,1],"tra
 ok(cityjson.detect(text(cj)) && cityjson.read(text(cj)).parts.reduce((n, p) => n + p.faces.length, 0) === 1, "CityJSON read: 1 triangle");
 const gml = '<?xml version="1.0"?><core:CityModel xmlns:core="http://www.opengis.net/citygml/2.0" xmlns:bldg="http://www.opengis.net/citygml/building/2.0" xmlns:gml="http://www.opengis.net/gml"><core:cityObjectMember><bldg:Building><bldg:lod1MultiSurface><gml:MultiSurface><gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing><gml:posList srsDimension="3">0 0 0 1 0 0 0 1 0 0 0 0</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember></gml:MultiSurface></bldg:lod1MultiSurface></bldg:Building></core:cityObjectMember></core:CityModel>';
 ok(citygml.detect(text(gml)) && citygml.read(text(gml)).parts.reduce((n, p) => n + p.faces.length, 0) === 1, "CityGML read: 1 triangle");
+const stlText = "solid t\\nfacet normal 0 0 1\\nouter loop\\nvertex 0 0 0\\nvertex 1 0 0\\nvertex 0 1 0\\nendloop\\nendfacet\\nendsolid t\\n";
+ok(stl.detect(text(stlText)) && stl.read(text(stlText), { name: "t" }).parts.reduce((n, p) => n + p.faces.length, 0) === 1, "STL text read: 1 triangle");
+const objFile = "o t\\nv 0 0 0\\nv 1 0 0\\nv 0 1 0\\nf 1 2 3\\ncstype bspline\\ndeg 1 1\\nsurf 0 1 0 1 1 2 3 3\\nparm u 0 0 1 1\\nparm v 0 0 1 1\\nend\\n";
+ok(obj.detect(text(objFile)) && obj.read(text(objFile), { name: "t.obj" }).parts.length > 0 && obj.read(zipFiles([["t.obj", text(objFile)]])).parts.length > 0, "OBJ read, plain and zipped, with a surface (polygon-clipping installed)");
+const gltfDoc = { asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] }], bufferViews: [{ buffer: 0, byteLength: 36 }], buffers: [{ byteLength: 36, uri: "data:application/octet-stream;base64," + btoa(String.fromCharCode(...new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer))) }] };
+const gltfText = text(JSON.stringify(gltfDoc));
+ok(gltf.detect(gltfText) && gltf.read(gltfText).parts.reduce((n, p) => n + p.faces.length, 0) === 1, "glTF read: 1 triangle");
 for (const [lib, head] of [[vox, "VOX "], [ms3d, "MS3D000000"], [ac3d, "AC3Db\\n"], [lwo, "FORM\\0\\0\\0\\0LWO2"], [directx, "xof 0303txt 0032"], [alembic, "Ogawa\\xff\\0\\x01"], [houdini, "\\x7fNSJb"]]) {
   ok(lib.detect(text(head)) && !lib.detect(text("not one")) && typeof lib.read === "function", lib.name + " told apart by its first bytes");
 }

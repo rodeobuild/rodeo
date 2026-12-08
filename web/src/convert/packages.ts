@@ -18,6 +18,9 @@ import { ms3dSpec } from "@rodeo.build/ms3d/info";
 import { offSpec } from "@rodeo.build/off/info";
 import { plySpec } from "@rodeo.build/ply/info";
 import { voxSpec } from "@rodeo.build/vox/info";
+import { gltfSpec } from "@rodeo.build/gltf/info";
+import { objSpec } from "@rodeo.build/obj/info";
+import { stlSpec } from "@rodeo.build/stl/info";
 
 /** Every format package's spec, by the package's name. */
 export const PACKAGE_SPECS: Readonly<Record<string, FormatSpec>> = {
@@ -28,11 +31,14 @@ export const PACKAGE_SPECS: Readonly<Record<string, FormatSpec>> = {
   citygml: citygmlSpec,
   cityjson: cityjsonSpec,
   directx: directxSpec,
+  gltf: gltfSpec,
   houdini: houdiniSpec,
   lwo: lwoSpec,
   ms3d: ms3dSpec,
+  obj: objSpec,
   off: offSpec,
   ply: plySpec,
+  stl: stlSpec,
   vox: voxSpec,
   vrml: vrmlSpec,
 };

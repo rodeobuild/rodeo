@@ -14,6 +14,9 @@ import { ms3dSpec } from "@rodeo.build/ms3d/info";
 import { offSpec } from "@rodeo.build/off/info";
 import { plySpec } from "@rodeo.build/ply/info";
 import { voxSpec } from "@rodeo.build/vox/info";
+import { gltfSpec } from "@rodeo.build/gltf/info";
+import { objSpec } from "@rodeo.build/obj/info";
+import { stlSpec } from "@rodeo.build/stl/info";
 import { threemfSpec } from "@rodeo.build/3mf/info";
 import { vrmlSpec } from "@rodeo.build/vrml/info";
 import { alembicSpec } from "@rodeo.build/alembic/info";
@@ -265,6 +268,18 @@ const ALLPLAN: readonly VersionRow[] = [
 ];
 
 /** A format with one version that matters: a single row. */
+/**
+ * A package's version rows with what the editor writes of each where the package itself does not write the format
+ * (OBJ, STL and glTF are written from the drawing, not from the package's model): the write column, and the note
+ * where one is given.
+ */
+function editorWrites(rows: readonly VersionRow[], writes: Readonly<Record<string, readonly [Support, string?]>>): VersionRow[] {
+  return rows.map((r) => {
+    const w = writes[r.id];
+    return w ? { ...r, write: w[0], ...(w[1] === undefined ? {} : { note: w[1] }) } : r;
+  });
+}
+
 const single = (id: string, name: string, year: number | undefined, marker: string | undefined, read: Support, write: Support, note?: string): VersionRow[] => [row(id, name, year, marker, read, write, note)];
 
 /** Every format in the ledger, in the order the document lists them. */
@@ -410,10 +425,10 @@ export const LEDGER: readonly FormatVersions[] = [
   // models
   { format: "fbx", name: "Autodesk FBX", extensions: ["fbx"], group: "model", writes: "7.4", check: "Blender imports it from the command line", versions: FBX },
   { format: "dae", name: "Collada", extensions: ["dae", "zae", "kmz"], group: "model", writes: "1.4.1", check: "xmllint against the Khronos schema; Blender", versions: COLLADA },
-  { format: "glb", name: "glTF", extensions: ["glb", "gltf"], group: "model", writes: "2.0", check: "the Khronos glTF validator", versions: [row("1.0", "glTF 1.0", 2015, '"version": "1.0"', "no", "no", "retired"), row("2.0", "glTF 2.0", 2017, '"version": "2.0"', "yes", "part")] },
+  { format: "glb", name: "glTF", extensions: gltfSpec.extensions, group: "model", writes: "2.0", check: "the Khronos glTF validator", versions: editorWrites(gltfSpec.versions, { "2.0": ["part"] }) },
   { format: "usdz", name: "USD", extensions: ["usdz", "usd", "usda", "usdc"], group: "model", writes: "usdz", check: "usdchecker", versions: [row("usda", "USD text (usda 1.0)", 2016, "#usda 1.0", "yes", "no"), row("usdc", "USD binary (crate 0.4 to 0.16)", 2016, "PXR-USDC", "yes", "no", "USD 25.02 and 26.11 write a file in each crate version from 0.4.0 to 0.16.0, and each reads"), row("usdz", "USDZ package", 2018, undefined, "yes", "part")] },
-  { format: "obj", name: "Wavefront OBJ", extensions: ["obj"], group: "model", writes: "obj", check: "Blender imports the zip with its material, picture and UVs", versions: single("obj", "OBJ", 1990, undefined, "yes", "part", "the format has one version; a textured drawing exports as a zip of the .obj, its .mtl and pictures, which Blender and Rodeo read back with the textures") },
-  { format: "stl", name: "STL", extensions: ["stl"], group: "model", writes: "binary", check: "Blender imports it from the command line", versions: [row("ascii", "STL text", 1987, "solid", "yes", "yes", "several solids in one file; 8 of 8 public assimp files read"), row("binary", "STL binary", 1987, undefined, "yes", "yes", "VisCAM and SolidView face colours and the Materialise COLOR= header are read; damaged and NaN facets are counted")] },
+  { format: "obj", name: "Wavefront OBJ", extensions: objSpec.extensions, group: "model", writes: "obj", check: "Blender imports the zip with its material, picture and UVs", versions: editorWrites(objSpec.versions, { obj: ["part", "the format has one version; a textured drawing exports as a zip of the .obj, its .mtl and pictures, which Blender and Rodeo read back with the textures"] }) },
+  { format: "stl", name: "STL", extensions: stlSpec.extensions, group: "model", writes: "binary", check: "Blender imports it from the command line", versions: editorWrites(stlSpec.versions, { ascii: ["yes"], binary: ["yes"] }) },
   { format: "ply", name: "PLY", extensions: plySpec.extensions, group: "model", writes: plySpec.writes, check: "Blender imports it from the command line", versions: plySpec.versions },
   { format: "3ds", name: "3D Studio", extensions: ["3ds"], group: "model", writes: "3", versions: single("3", "3DS (mesh version 3)", 1994, "M3D version 3", "yes", "part", "materials' colours, transparency and pictures (picked or dropped with the file); the master scale is reported, not applied; 9 of 9 public assimp files read") },
   { format: "3mf", name: "3MF", extensions: threemfSpec.extensions, group: "model", writes: threemfSpec.writes, check: "lib3mf (the 3MF Consortium's reader) reads it in strict mode", versions: threemfSpec.versions },

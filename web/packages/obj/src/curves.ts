@@ -50,7 +50,7 @@ export function evalObjCurve(basis: string, deg: number, knots: readonly number[
   return out;
 }
 
-/** The non-zero basis functions of degree p at u (the algorithm A2.2 of The NURBS Book): the span k and N[j] for control point k - p + j. Shared with objSurfaces.ts. */
+/** The non-zero basis functions of degree p at u (the algorithm A2.2 of The NURBS Book): the span k and N[j] for control point k - p + j. Shared with surfaces.ts. */
 export function basisAt(U: readonly number[], p: number, n: number, u: number): { k: number; N: number[] } {
   let k = p;
   while (k < n - 1 && U[k + 1] <= u) k++;

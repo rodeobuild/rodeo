@@ -1,13 +1,14 @@
 // Checks the glTF reader's primitive modes 0 to 6 (points and lines as the file's own, triangle strips and fans),
 // its vertex colours (COLOR_0, split per colour as the Blender reader does), the Object Info sets it gives each part
 // ("glTF extras", "glTF material"), the samplers' wrap and the skins and animations it counts as left out. Run from web/:
-//   npx tsx src/import/gltfModes.check.ts
-//   GLTF_SAMPLES=/path/to/folder npx tsx src/import/gltfModes.check.ts   (also walks the Khronos sample files, one row each)
+//   npx tsx packages/gltf/src/modes.check.ts
+//   GLTF_SAMPLES=/path/to/folder npx tsx packages/gltf/src/modes.check.ts   (also walks the Khronos sample files, one row each)
 // Every case is built in code as a .gltf with its buffer as a data: URI, except where a sample folder is named.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseGltf, type MeshFile, type MeshPart } from "./mesh.ts";
+import type { MeshModel, MeshPart } from "@rodeo.build/format";
+import { parseGltf } from "./read.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -324,7 +325,7 @@ const srgbQ = (linear: number): number => {
 
 // ---- the Khronos sample walk (GLTF_SAMPLES) -------------------------------------------------------------
 
-function summary(f: MeshFile): string {
+function summary(f: MeshModel): string {
   const top = f.tree?.top;
   const faces = (top ? [...f.parts, ...top.parts] : f.parts).reduce((n, p) => n + p.faces.length, 0);
   const lines = top?.lines?.length ?? 0;

@@ -1,14 +1,15 @@
 // Checks the OBJ free-form surfaces under Node. Run from web/:
-//   npx tsx src/import/objSurfaces.check.ts
-//   OBJ_SAMPLES=/path/to/folder npx tsx src/import/objSurfaces.check.ts   (also prints a row per .obj in that folder)
+//   npx tsx packages/obj/src/surfaces.check.ts
+//   OBJ_SAMPLES=/path/to/folder npx tsx packages/obj/src/surfaces.check.ts   (also prints a row per .obj in that folder)
 // Every case is built in the check: hand-written control points and OBJ text. The bezier and bspline results are
 // compared with the bicubic Bernstein formula and with each other. With OBJ_SAMPLES set, each .obj in the folder is
 // read and one row printed: its triangles, the box they fill, and what was skipped (counts only, no file content).
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readObj, type MeshPart } from "./mesh.ts";
-import { evalObjSurface, evalObjSurfaceCut, evalObjTrimCurve, surfaceTriangles, type ObjSurface, type ObjTrimGroup } from "./objSurfaces.ts";
+import type { MeshPart } from "@rodeo.build/format";
+import { readObj } from "./read.ts";
+import { evalObjSurface, evalObjSurfaceCut, evalObjTrimCurve, surfaceTriangles, type ObjSurface, type ObjTrimGroup } from "./surfaces.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

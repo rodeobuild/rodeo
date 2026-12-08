@@ -1,19 +1,20 @@
 // Checks the glTF reader under Node. Run from web/:
-//   npx tsx src/import/gltf.check.ts
-//   GLTF_SAMPLES=/path/to/folder npx tsx src/import/gltf.check.ts   (also walks the Khronos sample files)
+//   npx tsx packages/gltf/src/gltf.check.ts
+//   GLTF_SAMPLES=/path/to/folder npx tsx packages/gltf/src/gltf.check.ts   (also walks the Khronos sample files)
 // Every file here is built in code, as a GLB or as JSON with a data: URI: a textured quad (its image
 // in a buffer view and as a data: URI, its v flipped), a BLEND, OPAQUE and MASK material's alpha (a MASK under
 // its alphaCutoff is cut out), a sparse accessor, quantised and normalised accessors with a node scale, an
 // instanced mesh (with and without a rotation), a mirrored placement, KHR_texture_transform, a perspective
 // camera, and the files that must be refused or left out (an octahedral-filtered meshopt view, a Draco
-// primitive with no bytes of its own, glTF 1.0). The meshopt streams are checked in gltfMeshopt.check.ts, the
+// primitive with no bytes of its own, glTF 1.0). The meshopt streams are checked in meshopt.check.ts, the
 // PNG alpha in gltfPng.check.ts, and a glass fill's round trip through the writer in gltfGlass.check.ts.
 // With GLTF_SAMPLES set, every .glb and .gltf in that folder is read and one row printed for it; the quantised
 // Duck's external Duck.bin is inlined for that walk, and its geometry is compared with the Duck .glb's.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { det3, parseGltf, unfoldTree, type MeshFile, type MeshPart } from "./mesh.ts";
+import { det3, unfoldTree, type MeshModel, type MeshPart } from "@rodeo.build/format";
+import { parseGltf } from "./read.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -105,7 +106,7 @@ const SQUARE = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
 const corners = (face: number[]): number[][] => [0, 1, 2].map((i) => face.slice(3 * i, 3 * i + 3));
 
 /** The parts of a file in order. */
-const partsOf = (f: MeshFile): MeshPart[] => f.parts;
+const partsOf = (f: MeshModel): MeshPart[] => f.parts;
 
 // ---- a textured quad: image in a buffer view, uv flipped -----------------------
 
@@ -553,12 +554,12 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
   });
   const bytes = bin.bytes();
 
-  // a required meshopt file is read now (gltfMeshopt.check.ts decodes real and built streams); a view whose compression
+  // a required meshopt file is read now (meshopt.check.ts decodes real and built streams); a view whose compression
   // object is empty is refused with a message, not read as values
   check(throwsWith(() => parseGltf(glb(withBuffer(base({ extensionsRequired: ["EXT_meshopt_compression"] }, { extensions: { EXT_meshopt_compression: { buffer: 0, byteLength: 36 } } })), bytes)), "no count or byte stride"), "a meshopt view with no count is refused with a message");
   check(throwsWith(() => parseGltf(glb(withBuffer(base({ extensionsRequired: ["KHR_draco_mesh_compression"] })), bytes)), "KHR_draco_mesh_compression"), "a required Draco file is refused, naming the extension");
 
-  // an octahedral view is decoded now (glbMeshopt.ts); bytes that are not a meshopt stream are refused, never drawn as zeros
+  // an octahedral view is decoded now (meshopt.ts); bytes that are not a meshopt stream are refused, never drawn as zeros
   const octa = glb(withBuffer(base({ extensionsUsed: ["EXT_meshopt_compression"] }, { extensions: { EXT_meshopt_compression: { buffer: 0, byteLength: 36, byteStride: 12, count: 3, filter: "OCTAHEDRAL" } } })), bytes);
   check(throwsWith(() => parseGltf(octa), "not a meshopt vertex stream") || throwsWith(() => parseGltf(octa), "cut short"), "an octahedral-filtered view whose bytes are not a meshopt stream is refused, not drawn as zeros");
   // a filter the extension does not name is still left out, counted under its name
@@ -628,10 +629,10 @@ const turnFace = (f: readonly number[]): number[] => {
 const treeFramesOf = (parts: readonly MeshPart[]): number[][] => parts.flatMap((p) => p.faces.map(turnFace));
 
 /** Every face the tree places, unfolded to faces in its frame. */
-const unfoldedFaces = (tree: NonNullable<MeshFile["tree"]>): number[][] => unfoldTree(tree).flatMap((p) => p.faces);
+const unfoldedFaces = (tree: NonNullable<MeshModel["tree"]>): number[][] => unfoldTree(tree).flatMap((p) => p.faces);
 
 /** The tree's unfolded faces match the flat parts (turned to the tree's frame) face for face; null when they match. */
-function unfoldMismatch(f: MeshFile, flat: MeshFile): string | null {
+function unfoldMismatch(f: MeshModel, flat: MeshModel): string | null {
   if (!f.tree) return null;
   return faceDiff(canonicalFaces(unfoldedFaces(f.tree)), canonicalFaces(treeFramesOf(flat.parts)));
 }
@@ -822,7 +823,7 @@ if (folder) {
     nodes: [{ mesh: 0, ...(nodeWeights ? { weights: nodeWeights } : {}) }],
     scenes: [{ nodes: [0] }],
   });
-  const corner0 = (f: MeshFile): number[] => corners(f.parts[0].faces[0])[0];
+  const corner0 = (f: MeshModel): number[] => corners(f.parts[0].faces[0])[0];
   const half = parseGltf(glb(withBuffer(doc([0.5], undefined)), bin.bytes()));
   check(half.parts.length === 1 && near(corner0(half)[2], 0.5) && near(corners(half.parts[0].faces[0])[1][2], 1), `a mesh's default weight 0.5 moves corner 0 by half its displacement: (${corner0(half).join(", ")})`);
   const node = parseGltf(glb(withBuffer(doc([0.5], [1])), bin.bytes()));
@@ -917,7 +918,7 @@ if (folder && existsSync(join(folder, "Duck-glTF-Quantized.gltf")) && existsSync
   quantJson.buffers[0].uri = `data:application/octet-stream;base64,${readFileSync(join(folder, quantJson.buffers[0].uri)).toString("base64")}`;
   const quant = parseGltf(new TextEncoder().encode(JSON.stringify(quantJson)));
   const duck = parseGltf(new Uint8Array(readFileSync(join(folder, "Duck-glTF-Binary.glb"))));
-  const bounds = (f: MeshFile): number[] => {
+  const bounds = (f: MeshModel): number[] => {
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
     for (const p of f.parts) for (const face of p.faces) for (let i = 0; i < face.length; i += 3) for (let k = 0; k < 3; k++) {
@@ -926,7 +927,7 @@ if (folder && existsSync(join(folder, "Duck-glTF-Quantized.gltf")) && existsSync
     }
     return [...lo, ...hi];
   };
-  const faces = (f: MeshFile): number => f.parts.reduce((n, p) => n + p.faces.length, 0);
+  const faces = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces.length, 0);
   const qb = bounds(quant);
   const db = bounds(duck);
   const close = qb.every((v, i) => Math.abs(v - db[i]) <= 0.01 * Math.max(1, Math.abs(db[i])));

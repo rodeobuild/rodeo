@@ -11,7 +11,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Mesh3D } from "../core/types.ts";
 import { exportStlAscii, exportStlBinary } from "../export/stl.ts";
-import { parseStl } from "./mesh.ts";
+import { parseStl } from "@rodeo.build/stl";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

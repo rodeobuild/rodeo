@@ -1,0 +1,37 @@
+# @rodeo.build/gltf
+
+Reads glTF 2.0, as .glb or .gltf (its buffers and images inside it, as data URIs, or given beside it): the scene's meshes placed by their nodes into a tree of parts and symbols, with their materials, textures, vertex colours, lines and points, lights and cameras, meshopt-compressed buffers (EXT_meshopt_compression) and quantised attributes. A node's and a material's extras come in as properties.
+
+One of [Rodeo](https://rodeo.build)'s format packages. Every one reads into the same model, `MeshModel` from [@rodeo.build/format](../format): parts (named lists of flat faces in the file's own units and axes, each with its colour, opacity, texture and the tag it is on), the textures they show, and what was left out. A program takes any of them the same way. Plain ECMAScript with no DOM and no Node APIs, so it runs in a browser, a worker, Node, Deno or Bun.
+
+## Use
+
+```js
+import { gltf } from "@rodeo.build/gltf";
+
+if (gltf.detect(bytes)) {
+  const model = gltf.read(bytes, { files }); // files: the .bin and pictures a .gltf names, by baseKey(name)
+  for (const part of model.parts) console.log(part.name, part.faces.length, part.color);
+}
+```
+
+`import { gltfSpec } from "@rodeo.build/gltf/info"` gives what the format is (its extensions, versions and `detect`) without loading the reader.
+
+## Versions
+
+<!-- versions:start -->
+Made from the package's spec (src/info.ts) by `npx tsx scripts/packages.ts write`.
+
+| Version | The file says | Reads | Writes | Notes |
+|---|---|---|---|---|
+| glTF 1.0 | `"version": "1.0"` | — | — | retired |
+| glTF 2.0 | `"version": "2.0"` | yes | — |  |
+<!-- versions:end -->
+
+This package reads; Rodeo writes the format from its own drawing, and that writer is not in the package yet.
+
+What is known of the format part by part, and what is still unknown: [docs/formats/glb.md](https://github.com/rodeobuild/rodeo/blob/main/docs/formats/glb.md).
+
+## Licence
+
+AGPL-3.0-only, as Rodeo. The code is in [web/packages/gltf](https://github.com/rodeobuild/rodeo/tree/main/web/packages/gltf).

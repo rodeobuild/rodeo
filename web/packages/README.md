@@ -4,7 +4,7 @@ Rodeo's file formats, one package each, so any program can read and write them, 
 
 | Package | What it does |
 |---|---|
-| [@rodeo.build/format](format) | The contract every package keeps (`FormatSpec`, `FormatLib`), the 3D model readers give (`MeshModel`) and writers take (`Model3D`), and small helpers (`triangulate`, `treeTop`, `baseKey`, `decodeText`) |
+| [@rodeo.build/format](format) | The contract every package keeps (`FormatSpec`, `FormatLib`), the 3D model readers give (`MeshModel`) and writers take (`Model3D`), the Object Info sets readers fill (`Property`, `PropertySets`), and small helpers (`triangulate`, `treeTop`, `treeFaces`, `treeLines`, `unfoldTree`, `placementOf`, `det3`, `baseKey`, `decodeText`) |
 | [@rodeo.build/codecs](codecs) | The byte formats files are built from: numbers, CRC-32, zlib, gzip, zip, XML, TGA |
 | [@rodeo.build/ply](ply) | PLY, read and write |
 | [@rodeo.build/off](off) | OFF, read |
@@ -20,8 +20,11 @@ Rodeo's file formats, one package each, so any program can read and write them, 
 | [@rodeo.build/houdini](houdini) | Houdini .geo and .bgeo, read |
 | [@rodeo.build/citygml](citygml) | CityGML, read |
 | [@rodeo.build/cityjson](cityjson) | CityJSON and CityJSONSeq, read |
+| [@rodeo.build/stl](stl) | STL, ASCII and binary, read |
+| [@rodeo.build/obj](obj) | Wavefront OBJ with its .mtl, free-form curves and surfaces, read |
+| [@rodeo.build/gltf](gltf) | glTF 2.0, .glb and .gltf, read |
 
-The rest of Rodeo's formats are still in `web/src/import` and `web/src/export`, and move here one by one.
+The rest of Rodeo's formats are still in `web/src/import` and `web/src/export`, and move here one by one. STL, OBJ and glTF are written by the editor from its own drawing, so their writers are still in `web/src/export`; until they move, `web/src/convert/versions.ts` adds the editor's write column to those formats' rows (`editorWrites`).
 
 ## The contract
 
@@ -58,7 +61,7 @@ Some files moved here are still reached by their old paths (`web/src/core/bytes.
 ## Moving a format here
 
 1. `git mv` its reader to `packages/<name>/src/read.ts` (and writer to `write.ts`, checks beside them) so history follows. A check of the editor's own code (as `nearOrigin`, which the importer runs after the CityGML reader) stays in `web/src` as its own check.
-2. Point its imports at `@rodeo.build/format` (the model types, `triangulate`, `treeTop`, `baseKey`, `decodeText`) and `@rodeo.build/codecs`. Something it needs from the editor means the shared part belongs in one of those two packages first.
+2. Point its imports at `@rodeo.build/format` (the model types, `triangulate`, the tree helpers, `baseKey`, `decodeText`) and `@rodeo.build/codecs`. Something it needs from the editor means the shared part belongs in one of those two packages first.
 3. Write `src/info.ts` (its spec, with the version rows moved out of `web/src/convert/versions.ts`), `src/index.ts` (its `FormatLib`), `package.json` and `README.md` (copy a neighbour's).
 4. Point the editor at it: the `import()` in `web/src/app/meshImport.ts` and `web/src/convert/read.ts`, its row in `formats.ts` (`fromSpec`), its versions in `versions.ts`, and its spec in `web/src/convert/packages.ts`.
 5. Run `npx tsx scripts/packages.ts write`, `npx tsc --noEmit`, the package's checks, `npx tsx scripts/versions.ts check` and `npx tsx scripts/packages.ts try`. Update the format's ledger page (docs/formats/) with its new paths.

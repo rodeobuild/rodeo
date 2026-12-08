@@ -91,7 +91,7 @@ Code: `web/src/import/sh3d.ts` (`addPiece`, `walk`)
 
 ### Models and archive entries
 
-Code: `web/src/import/sh3d.ts` (`loadModel`, `modelKind`, `siblingsOf`); `web/src/import/mesh.ts` (`parseObj`, `objText`); `web/src/import/collada.ts` (`parseCollada`)
+Code: `web/src/import/sh3d.ts` (`loadModel`, `modelKind`, `siblingsOf`); `web/packages/obj/src/read.ts` (`parseObj`), `web/packages/format/src/text.ts` (`decodeText`, which the editor calls `objText`); `web/src/import/collada.ts` (`parseCollada`)
 
 - [ ] 🟡 **OBJ model with `.mtl` and images in its folder** — 5.3, 7.4 (most models) — Rodeo: reads — `parseObj` with the entries of the model's own folder, so its `.mtl` and images are found by base name. A model name written with `%20` for a space is decoded (`15/Ceramic%20hob.obj`)
 - [ ] 🟡 **3DS model (`4D 4D` header)** — none in the samples — Rodeo: reads through `parse3ds` and turns the model z up to y up as Max3DSLoader does, before the piece is sized and placed (`yUpModel` in `parseModelEntry`); checked on a built pyramid (2000 by 1000 by 4000 mm, the apex at the top over the middle), never on a public file. Not done: the file's master scale (reported, not applied) and MESH_MATRIX (Open questions)
