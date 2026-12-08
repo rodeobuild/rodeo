@@ -355,6 +355,37 @@ function paramList(cls: string, params: readonly P[]): Uint8Array {
   );
 }
 
+/**
+ * The same list in Archicad 21's layout: it opens 01 00 05 00 03 00 00 (the block 11 bytes in), each 72-byte record
+ * opens with a u32 of zero and keeps the 25 record's fields 4 bytes on, and each data block opens with 4 zero bytes,
+ * which its length counts.
+ */
+function paramList21(cls: string, params: readonly P[]): Uint8Array {
+  return payload(
+    cls,
+    (w) => {
+      w.u16(1).u16(5).u16(3).u8(0);
+      const records = new Out();
+      const data = new Out();
+      const dataStart = 16 + 72 * params.length;
+      for (const p of params) {
+        const rec = records.at;
+        records.u32(0).u16(p.code).u8(p.array ? 1 : 0, 0x10).u32(p.array?.dims[0] ?? 0).u32(p.array?.dims[1] ?? 0).zeros(4);
+        if (p.value !== undefined && [2, 3, 4, 6].includes(p.code)) records.f64(p.value);
+        else records.u32(p.value ?? 0).zeros(4);
+        records.ascii(p.name).zeros(32 - p.name.length);
+        const bytes = p.array?.data ?? p.data;
+        records.u32(bytes ? dataStart + data.at : 0).u32(bytes ? bytes.length + 4 : 0).u32(p.array?.extra ?? 0);
+        if (records.at - rec !== 72) throw new Error("record size");
+        if (bytes) data.zeros(4).bytes(bytes);
+      }
+      const block = new Out().u32(params.length).u32(0).zeros(8).bytes(records.done()).bytes(data.done()).done();
+      w.u32(block.length).bytes(block);
+    },
+    [],
+  );
+}
+
 const reals = (...v: number[]): Uint8Array => {
   const w = new Out();
   for (const x of v) w.f64(x);
@@ -432,6 +463,13 @@ function byClass(list: readonly [string, Uint8Array][]): Map<string, ArchicadObj
   check(JSON.stringify(get("flags")?.value) === "[true,false,true]", "a boolean array reads as booleans");
   check(JSON.stringify(get("labels")?.value) === '["left","right"]', "a string array reads every string");
   check(get("layout")?.type === "title" && get("layout")?.value === null, "a title has no value");
+}
+
+{
+  // Archicad 21: the same parameters in its layout read the same, every name, type, value, text and array
+  const p25 = readGdlParams(paramList(CLS.currentParams, PARAMS));
+  const p21 = readGdlParams(paramList21(CLS.currentParams, PARAMS));
+  check(p21.length === PARAMS.length && JSON.stringify(p21) === JSON.stringify(p25), `an Archicad 21 list (records 4 bytes on, data after 4 zero bytes) reads as the 25 one (${p21.map((q) => q.name).join(" ")})`);
 }
 
 {

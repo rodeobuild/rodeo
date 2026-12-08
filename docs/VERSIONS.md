@@ -206,7 +206,7 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 | Archicad 18 |  | 2014 | ❔ | ⬜ |  |  |
 | Archicad 19 |  | 2015 | ❔ | ⬜ |  |  |
 | Archicad 20 |  | 2016 | ❔ | ⬜ |  |  |
-| Archicad 21 |  | 2017 | 🟡 | ⬜ |  | one public file tried: its stories, layers, walls, slabs, columns, objects (33 placed with their library parts) and two doors come in; its curtain walls, roofs, stairs and windows are not read yet, and some of its parameter lists do not read |
+| Archicad 21 |  | 2017 | 🟡 | ⬜ |  | one public file tried: its stories, layers, walls, slabs, columns, objects (33 placed with their library parts, and its 20 stair treads and risers placed as a flight, though not drawn) and two doors come in; its curtain walls, roofs and windows are not read yet, its stair is not drawn, and its parameter lists now read with their own layout |
 | Archicad 22 |  | 2018 | ❔ | ⬜ |  |  |
 | Archicad 23 |  | 2019 | ❔ | ⬜ |  |  |
 | Archicad 24 |  | 2020 | ❔ | ⬜ |  |  |

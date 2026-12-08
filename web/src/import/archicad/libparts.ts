@@ -530,9 +530,12 @@ function idAt(d: Uint8Array, o: number, blockEnd: number): string {
  * The frame of an Archicad 21 library part element, from a public Archicad 21 archive (2026-12-07). It repeats no class
  * GUID: after the object header its class data holds a class version word (04 01 in a Symb, at 43; in a door, at 45,
  * after a 04 00 that the door keeps), a u32 length, and then the element data. The fields that 25 to 29 keep from F
- * (the element's own data, F + s) sit at the same offsets from q here: 89 for a Symb (x at q+0x26, y at q+0x2e, angle
- * q+0x36, z q+0x3e, A q+0x46, B q+0x4e, mirrored q+0x21), 93 for a door (width q+0x1c, height q+0x24, mirrored q+0x17,
- * the other side q+0x18, the reference side q+0x19). A door's opening block ends 116 bytes before its first section
+ * (the element's own data, F + s) sit at the same offsets from q here: a Symb's x at q+0x26, y at q+0x2e, angle
+ * q+0x36, z q+0x3e, A q+0x46, B q+0x4e, mirrored q+0x21; a door's width q+0x1c, height q+0x24, mirrored q+0x17,
+ * the other side q+0x18, the reference side q+0x19. q is 16 bytes before the end of the element's ID (89 for an
+ * 8-character ID, 93 for the 9-character door IDs "DOO - 001", 91 for a 9-character stair part "RISER-011", measured
+ * 2026-12-08: the Symb positions of a stair's 20 treads and risers read as a flight, the field offsets fixed at 89
+ * misread them by 2 bytes). A door's opening block ends 116 bytes before its first section
  * does, as in 25, so its distance, anchor, sill and reveal fields sit at the same offsets from that block. The layer is
  * a u16 at 61 in a Symb and at 62 in a door (the door's value, 7 in both sample doors, is not checked against a layer
  * name). Null when the bytes are not that layout.
@@ -544,7 +547,11 @@ function frame21(d: Uint8Array, kind: "symb" | "door"): Frame | null {
   if (d[at] !== 4 || d[at + 1] !== 1) return null;
   const links = linksOf(d);
   if (!links || links.at < first) return null;
-  const q = kind === "symb" ? 89 : 93;
+  // the fields follow the element's ID: its text ends 16 bytes before the field base q (89 for an 8-character ID, 91 for 9);
+  // an element with no ID string keeps the 8-character base, as before
+  const id = idSpan21(d);
+  if (id && id.end > first) return null;
+  const q = id ? id.end - 16 : kind === "symb" ? 89 : 93;
   const blockEnd = kind === "symb" ? first : first - 116;
   return { layer: u16(d, kind === "symb" ? 61 : 62), version: 21, f: q, s: 0, blockEnd, links };
 }
@@ -561,21 +568,29 @@ function frameFor(d: Uint8Array, kind: "symb" | "door"): Frame {
 }
 
 /** The element ID of an Archicad 21 element: its first UTF-16 string of two or more characters, when it ends in its first section. */
-function idOf21(d: Uint8Array): string {
+function idSpan21(d: Uint8Array): { text: string; end: number } | null {
   const end = 39 + u32(d, 35);
   for (let p = OBJECT_DATA; p < end; p++) {
     const s = utf16At(d, p);
-    if (s && s.text.length >= 2 && s.end <= end) return s.text;
+    if (s && s.text.length >= 2 && s.end <= end) return s;
   }
-  return "";
+  return null;
+}
+
+function idOf21(d: Uint8Array): string {
+  return idSpan21(d)?.text ?? "";
 }
 
 /**
  * Library parts an Archicad 21 Symb can be that are not free objects: the story, elevation and section markers, titles and
- * break marks, the stairs' and railings' parts and their walks, the curtain walls' junctions and sun shades, and the 2D
- * contours. Their own decoders read them (or the views draw them); none is placed as a free object.
+ * break marks, the stairs' stringers, beams, landings and walking lines and their descriptions and grids, the curtain
+ * walls' junctions and sun shades, and the 2D contours. Their own decoders read them (or the views draw them); none is
+ * placed as a free object. A stair's treads and risers are placed (Tread 21 and Riser 21, see the symbol loop).
  */
-const EXCLUDED_21 = /marker|title|break|numbering|description|up-down|zigzag|contour|junction|sun shade|stair|stringer|beam|tread|riser|walking|landing|grid/i;
+const EXCLUDED_21 = /marker|title|break|numbering|description|up-down|zigzag|contour|junction|sun shade|stringer|beam|walking|landing|grid/i;
+
+/** The stair's tread and riser library parts, which Archicad 21 places one per step (the spare ones sit at the origin). */
+const STAIR_STEP_21 = /^(tread|riser) 21\.gsm$/i;
 
 function finite(...v: number[]): void {
   for (const x of v) if (!Number.isFinite(x)) throw new Error("a number is not finite");
@@ -595,13 +610,30 @@ function cstr16(d: Uint8Array, o: number, end: number): { text: string; next: nu
   return { text, next: end };
 }
 
+/**
+ * Where a GDL parameter list's fields sit. In Archicad 25 to 29 a record's fields are at the offsets of the
+ * 25 layout below; in Archicad 21 every field sits 4 bytes on (a u32 of zero opens each record) and each data
+ * block opens with 4 zero bytes before its values or text. Measured on a public Archicad 21 archive (2026-12-08):
+ * a 21 list and a 26 list of the same part (DEMO.pln) agree record by record in name, type code, flags and
+ * dimensions, and every one of the archive's 152 lists reads with plain names and in-range data offsets.
+ */
+interface ParamLayout {
+  /** the record's shift from the 25 layout, in bytes */
+  readonly at: number;
+  /** the zero bytes before a data block's values */
+  readonly data: number;
+}
+const PARAM_LAYOUT_25: ParamLayout = { at: 0, data: 0 };
+const PARAM_LAYOUT_21: ParamLayout = { at: 4, data: 4 };
+
 /** The parameters of a VBElem::User/Current/ProgramGDLParamList payload, in their order. */
 export function readGdlParams(d: Uint8Array): GdlParam[] {
   // Archicad 21's list opens 01 00 05 00 03 00 00 (its block starts 11 bytes in, not 18 as in 25 to 29's 01 00 08 00 8X 00 …)
-  const B = OBJECT_DATA + (u16(d, OBJECT_DATA + 2) === 5 ? 11 : 18);
+  const is21 = u16(d, OBJECT_DATA + 2) === 5;
+  const B = OBJECT_DATA + (is21 ? 11 : 18);
   if (u16(d, OBJECT_DATA) !== 1 || B + 4 > d.length) throw new Error("not a parameter list");
   if (B + u32(d, B - 4) > d.length) throw new Error("parameter list runs past the object");
-  return readGdlParamsAt(d, B);
+  return readGdlParamsAt(d, B, is21 ? PARAM_LAYOUT_21 : PARAM_LAYOUT_25);
 }
 
 /**
@@ -609,37 +641,39 @@ export function readGdlParams(d: Uint8Array): GdlParam[] {
  * 72-byte records start 16 bytes on. A placed element's list and each library-global part's block in the
  * project's Model View Options (modelViewOptions.ts) keep their parameters this way.
  */
-export function readGdlParamsAt(d: Uint8Array, B: number): GdlParam[] {
+export function readGdlParamsAt(d: Uint8Array, B: number, layout: ParamLayout = PARAM_LAYOUT_25): GdlParam[] {
   if (B < 4 || B + 4 > d.length || B - 4 + u32(d, B - 4) > d.length) throw new Error("parameter list runs past the object");
   const n = u32(d, B);
   if (B + 16 + 72 * n > d.length) throw new Error("parameter records run past the object");
   const out: GdlParam[] = [];
   const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  const s = layout.at;
   for (let k = 0; k < n; k++) {
     const r = B + 16 + 72 * k;
-    const code = u16(d, r);
-    const isArray = d[r + 2] !== 0;
-    const flags = d[r + 3];
+    const code = u16(d, r + s);
+    const isArray = d[r + 2 + s] !== 0;
+    const flags = d[r + 3 + s];
     let name = "";
-    for (let i = r + 0x18; i < r + 0x38 && d[i] !== 0; i++) name += String.fromCharCode(d[i]);
-    const off = B + u32(d, r + 0x38);
-    const len = u32(d, r + 0x3c);
-    const end = off + len;
+    for (let i = r + 0x18 + s; i < r + 0x38 + s && d[i] !== 0; i++) name += String.fromCharCode(d[i]);
+    const block = B + u32(d, r + 0x38 + s);
+    const off = block + layout.data;
+    const len = u32(d, r + 0x3c + s);
+    const end = block + len;
     if (len > 0 && end > d.length) throw new Error("parameter data runs past the object");
     const type = PARAM_TYPES[code] ?? "unknown";
     const real = REAL_TYPES.has(code);
     if (isArray) {
-      const d1 = u32(d, r + 4);
-      const d2 = u32(d, r + 8);
+      const d1 = u32(d, r + 4 + s);
+      const d2 = u32(d, r + 8 + s);
       const count = d1 * Math.max(d2, 1);
       let value: GdlValue;
       if (code === 12) {
         const list: string[] = [];
         let p = off;
         for (let i = 0; i < count && p < end; i++) {
-          const s = cstr16(d, p, end);
-          list.push(s.text);
-          p = s.next;
+          const str = cstr16(d, p, end);
+          list.push(str.text);
+          p = str.next;
         }
         value = list;
       } else {
@@ -656,9 +690,9 @@ export function readGdlParamsAt(d: Uint8Array, B: number): GdlParam[] {
     if (code === 12) value = len > 0 ? cstr16(d, off, end).text : "";
     else {
       if (code === 14 || code === 15) value = null;
-      else if (real) value = dv.getFloat64(r + 0x10, true);
-      else if (code === 13) value = dv.getInt32(r + 0x10, true) !== 0;
-      else value = dv.getInt32(r + 0x10, true);
+      else if (real) value = dv.getFloat64(r + 0x10 + s, true);
+      else if (code === 13) value = dv.getInt32(r + 0x10 + s, true) !== 0;
+      else value = dv.getInt32(r + 0x10 + s, true);
       if (len > 0) {
         const t = cstr16(d, off, end).text;
         if (t) text = t;
@@ -1185,6 +1219,21 @@ export function readLibParts(objects: ObjectsByClass): LibParts {
 
   const objectsOut: PlacedObject[] = [];
   const lamps: Lamp[] = [];
+  // the story of an element that refers to a stair part's element (the stair holds its parts, and the stair has the
+  // story link; the part's own element has none in Archicad 21), built once from every element with a story
+  let storyByReferee: Map<string, string> | null = null;
+  const storyOfReferee = (guid: string): string | null => {
+    if (!storyByReferee) {
+      storyByReferee = new Map();
+      for (const list of objects.values()) for (const e of list) {
+        const l = linksOf(e.data);
+        const story = l ? one(l, LINK.objectStory) : null;
+        if (!story || !l) continue;
+        for (const en of l.entries) for (const r of en.refs) if (!storyByReferee.has(r)) storyByReferee.set(r, story);
+      }
+    }
+    return storyByReferee.get(guid) ?? null;
+  };
   for (const cls of [CLASS.symb, CLASS.light]) {
     for (const o of objects.get(cls) ?? []) {
       try {
@@ -1203,10 +1252,17 @@ export function readLibParts(objects: ObjectsByClass): LibParts {
             break;
           }
         }
-        // Archicad 21 places only the free objects: the owned parts and markers are left to their own decoders
-        if (fr.version === 21 && (owner || EXCLUDED_21.test(base.libPart?.name ?? ""))) continue;
+        // Archicad 21 places only the free objects: the owned parts and markers are left to their own decoders. A stair's
+        // tread and riser are the exception: the 21 stair has no tread elements of its own, so its step parts are placed here.
+        const stepOf21 = fr.version === 21 && owner?.kind === "stair part" && STAIR_STEP_21.test(base.libPart?.fileName ?? "");
+        if (fr.version === 21 && !stepOf21 && (owner || EXCLUDED_21.test(base.libPart?.name ?? ""))) continue;
+        // a stair's spare tread and riser (two of each in the sample) stand at the plan origin, unused, as in Archicad 25
+        if (fr.version === 21 && STAIR_STEP_21.test(base.libPart?.fileName ?? "") && x === 0 && y === 0 && z === 0) continue;
+        // a 21 step part's own Symb carries no story link: it takes its stair's story (the stair holds the objectStory link)
+        const stairStory = stepOf21 && owner ? storyOfReferee(owner.guid) : null;
         const obj: PlacedObject = {
           ...base,
+          floor: base.floor ?? stairStory,
           id,
           position: { x, y, z },
           angle,

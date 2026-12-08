@@ -1699,9 +1699,45 @@ function alignSteps(lines: readonly { a: Point2; b: Point2 }[]): { a: Point2; b:
   return out;
 }
 
+/**
+ * An Archicad 21 stair (the one stair of a public Archicad 21 archive, 2026-12-08, STAIR - 002). Its element header is a
+ * slab's (construction.ts, header21: no lists, the ID after the serial), and its placement is the point and turn about z
+ * that follow the ID, as in 25: origin (3.81, 0, -1.5) m, no turn, on the Ground Floor, the flight rising from the
+ * Basement to it. It has no scheme or flight records, so it has no step lines of its own: its ten treads and ten risers
+ * are their own Tread 21 and Riser 21 library parts, each placed where its Symb stands (libparts.ts), and the two spare
+ * ones of each stand at the origin. Their stored positions agree with this frame: x is the origin's, and each tread and
+ * riser is 0.3 m further along the run and 0.15 m higher than the last (the Symb fields read through the ID, libparts.ts).
+ */
+function readStair21(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Stair | null {
+  const d = o.data;
+  const h = construction.headerOf(d, false, true);
+  const links = linksOf(d);
+  const parts = partsOf(links, byGuid, STAIR_PARTS);
+  return {
+    guid: o.guid,
+    story: h.story,
+    layer: h.layer,
+    id: h.id,
+    floor: floorOf(links),
+    topFloor: indirectFloor(links, LINK.stairTop, byGuid),
+    treads: parts.get(CLASS.tread) ?? [],
+    risers: parts.get(CLASS.riser) ?? [],
+    stepLines: [],
+    outline: [],
+    walkingLine: [],
+    placement: placementAfter(d, h.end, h.frame.end, true),
+    symbols: [...linked(links, LINK.stairSymbol), ...linked(links, LINK.stairSymbol2)],
+    treadThickness: {},
+    structures: [...ownedOfClass(links, byGuid, CLASS.stairStructure), ...ownedOfClass(links, byGuid, CLASS.stairBeam)],
+    riserThickness: {},
+    riserSlant: {},
+  };
+}
+
 function readStair(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Stair | null {
   const d = o.data;
   const f = frameOf(d);
+  if (f?.version === 21) return readStair21(o, byGuid);
   const start = f && elementStart(d, f, false);
   if (!f || !start) return null;
   const h = headerAt(d, start.header, f.end, f.version, 1);

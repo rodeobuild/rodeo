@@ -202,6 +202,7 @@ export const RELEASES: readonly Release[] = [
 - Archicad projects bring the property values set on each element (fire ratings, load-bearing, descriptions and the like), shown in Object Info as Archicad Properties.
 - Archicad lines, arcs, polylines and fill outlines come in dashed in their Archicad line types, in plan, sections and layouts, where they were all solid.
 - Archicad lines drawn in a symbol line type (insulation, zigzags, revision clouds, drainage mats) come in with their symbols along them, where only the line parts between the symbols came in.
+- Archicad 21 projects bring each object's own settings, so furniture, cabinets and fittings come in at their sizes with their own plan symbols, where some took default sizes.
 - Archicad drawings stack as Archicad shows them, by each element's display order, so lines drawn over a filled area are on top of it, where every fill was drawn over the lines.
 - Sweet Home 3D doors and windows in curved walls cut their holes, where the wall stood whole, and a door with a shaped cut-out (an arch) cuts its own outline, where it cut a box or nothing.
 - DXF export writes each symbol's 3D parts once, as an AutoCAD block placed by an insert at each copy (turned, tilted, scaled or mirrored as it is), where every copy's 3D was written out in full; AutoCAD DWG blocks placed above or below the ground come in at their height, where they came in at zero.
