@@ -132,9 +132,9 @@ const DWG_OLD_NOTE: Record<string, string> = {
   "r2.10": "matches its DXF twins; REPEAT arrays not expanded, and the 130-byte text style's font not checked",
   "r2.5": "read as 2.6 is; no public file seen, so only a file built in the check",
   "r2.6": "matches its DXF twin; dimensions other than aligned are not read",
-  r9: "a polyline held in a JUMP record and dimensions' blocks are not read; text styles not read",
-  r10: "a polyline held in a JUMP record and dimensions' blocks are not read; text styles not read",
-  r12: "matches its DXF twin object for object; dimensions' blocks and text styles not read",
+  r9: "entities.dwg matches its DXF twin in full (its JUMP record is the second polyline's header); text styles read; dimensions read as 2.6's are; views and most header variables not read",
+  r10: "entities.dwg matches its DXF twin in full (its JUMP record is the second polyline's header); text styles read; dimensions read as 2.6's are; views and most header variables not read",
+  r12: "matches its DXF twin object for object; text styles read; dimensions read as 2.6's are; views and most header variables not read",
 };
 /**
  * How the ASCII DXF versions read, by marker (dwg.check.ts, LibreDWG's sample files): from 2.6 on as

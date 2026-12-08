@@ -57,7 +57,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Cinema 4D](#cinema-4d-c4d) | 4 | 4 🟡❔ | ⬜ |
 | [Maya](#maya-ma-mb) | 3 | 3 🟡❔ | ⬜ |
 | [AutoCAD DXF](#autocad-dxf-dxf) | 19 | 13 ✅ 3 🟡❔ | 6 ✅ 1 🟡❔ |
-| [IFC](#ifc-ifc) | 10 | 3 ✅ 4 🟡❔ | 3 ✅ |
+| [IFC](#ifc-ifc) | 10 | 3 ✅ 5 🟡❔ | 3 ✅ |
 | [STEP](#step-stp-step) | 3 | 2 ✅ 1 🟡❔ | 3 ✅ |
 | [OpenCascade BREP](#opencascade-brep-brep-brp) | 4 | 2 ✅ 1 🟡❔ | ⬜ |
 | [IGES](#iges-igs-iges) | 4 | 1 ✅ 3 🟡❔ | 1 🟡❔ |
@@ -154,9 +154,9 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 | AutoCAD 2.10 | AC2.10 | 1985 | 🟡 | ⬜ |  | matches its DXF twins; REPEAT arrays not expanded, and the 130-byte text style's font not checked |
 | AutoCAD 2.5 | AC1002 | 1986 | 🟡 | ⬜ |  | read as 2.6 is; no public file seen, so only a file built in the check |
 | AutoCAD 2.6 | AC1003 | 1987 | 🟡 | ⬜ |  | matches its DXF twin; dimensions other than aligned are not read |
-| AutoCAD Release 9 | AC1004 | 1987 | 🟡 | ⬜ |  | a polyline held in a JUMP record and dimensions' blocks are not read; text styles not read |
-| AutoCAD Release 10 | AC1006 | 1988 | 🟡 | ⬜ |  | a polyline held in a JUMP record and dimensions' blocks are not read; text styles not read |
-| AutoCAD Release 11 and 12 | AC1009 | 1990 | 🟡 | ⬜ |  | matches its DXF twin object for object; dimensions' blocks and text styles not read |
+| AutoCAD Release 9 | AC1004 | 1987 | 🟡 | ⬜ |  | entities.dwg matches its DXF twin in full (its JUMP record is the second polyline's header); text styles read; dimensions read as 2.6's are; views and most header variables not read |
+| AutoCAD Release 10 | AC1006 | 1988 | 🟡 | ⬜ |  | entities.dwg matches its DXF twin in full (its JUMP record is the second polyline's header); text styles read; dimensions read as 2.6's are; views and most header variables not read |
+| AutoCAD Release 11 and 12 | AC1009 | 1990 | 🟡 | ⬜ |  | matches its DXF twin object for object; text styles read; dimensions read as 2.6's are; views and most header variables not read |
 | AutoCAD Release 13 | AC1012 | 1994 | ✅ | ⬜ |  |  |
 | AutoCAD Release 14 | AC1014 | 1997 | ✅ | ⬜ |  |  |
 | AutoCAD 2000 to 2002 | AC1015 | 1999 | ✅ | ⬜ |  |  |
@@ -460,7 +460,7 @@ Checked without the program by: IfcOpenShell's validate; the buildingSMART valid
 | IFC 1.5.1 | IFC151 | 1998 | ⬜ | ⬜ |  |  |
 | IFC 2.0 | IFC20 | 1999 | ⬜ | ⬜ |  |  |
 | IFC 2x | IFC2X_FINAL | 2000 | 🟡 | ⬜ |  | four public files (ArchiCAD 7, ADT 2005 and 2006, Allplan) open; web-ifc warns on two, and no second reader opens 2x to compare |
-| IFC 2x2 | IFC2X2_FINAL | 2003 | 🟡 | ⬜ |  | five public files open (Revit 9, the EDM Revit 17 exporter, ArchiCAD 8.10 and 10, Allplan), read through IFC 2x3 with the header renamed; 2x2-only entities are not read and IFC-JSON and IFC-XML 2x2 are still refused (2026-12-08) |
+| IFC 2x2 | IFC2X2_FINAL | 2003 | 🟡 | ⬜ |  | five public files open (Revit 9, the EDM Revit 17 exporter, ArchiCAD 8.10 and 10, Allplan), read through IFC 2x3 with the header renamed; 2x2-only entities are not read and IFC-JSON and IFC-XML 2x2 are still refused |
 | IFC 2x3 TC1 | IFC2X3 | 2007 | ✅ | ✅ | `2x3` | meshes go as face-based surface models, which this schema has |
 | IFC 4 RC4 (a draft of IFC 4) | IFC4RC4 | 2012 | 🟡 | ⬜ |  | one public file (IFC Engine DLL 1.03 beta) read as IFC 4 with a note: web-ifc has no draft schema |
 | IFC 4 ADD2 TC1 | IFC4 | 2017 | ✅ | ✅ | `4` (default) | textures read (in the file, or beside it in an IFC-ZIP) and written as pictures in the file |
