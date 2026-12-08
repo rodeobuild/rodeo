@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/dxf",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read and write AutoCAD DXF drawings, ASCII and binary, from Release 12 to 2018: layers, blocks, hatches, dimensions, text, splines, xrefs, images, layouts and 3D. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -29,7 +29,7 @@
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",
     "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/vwx": "0.1.0",
+    "@rodeo.build/vwx": "0.2.0",
     "polygon-clipping": "0.15.7"
   },
   "homepage": "https://rodeo.build",

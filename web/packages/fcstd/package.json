@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/fcstd",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read FreeCAD documents (.FCStd): the objects FreeCAD shows, with their labels, colours, transparency and groups, their shapes meshed through OpenCascade. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -25,7 +25,7 @@
     "@rodeo.build/brep": "0.1.0",
     "@rodeo.build/codecs": "0.1.0",
     "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/vwx": "0.1.0"
+    "@rodeo.build/vwx": "0.2.0"
   },
   "homepage": "https://rodeo.build",
   "repository": {

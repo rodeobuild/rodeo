@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/step",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read STEP (AP203, AP214, AP242), IGES and OpenCascade BREP files through OpenCascade, and write STEP (AP203, AP214, AP242) and IGES 5.3 from triangles. Readers take OpenCascade's loader as a parameter. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -29,7 +29,7 @@
     "@rodeo.build/brep": "0.1.0",
     "@rodeo.build/codecs": "0.1.0",
     "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/vwx": "0.1.0"
+    "@rodeo.build/vwx": "0.2.0"
   },
   "homepage": "https://rodeo.build",
   "repository": {

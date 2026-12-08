@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/emf",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read and write Windows enhanced metafiles (EMF, with its EMF+ records) and read 16-bit Windows metafiles (WMF): paths, text, clips, bitmaps and pictures, as the page they draw. Writes EMF from a page. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -28,8 +28,8 @@
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",
     "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/pdf": "0.1.0",
-    "@rodeo.build/vwx": "0.1.0",
+    "@rodeo.build/pdf": "0.1.1",
+    "@rodeo.build/vwx": "0.2.0",
     "polygon-clipping": "0.15.7"
   },
   "homepage": "https://rodeo.build",

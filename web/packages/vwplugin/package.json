@@ -25,7 +25,7 @@
     "@rodeo.build/format": "0.1.0"
   },
   "devDependencies": {
-    "@rodeo.build/vwx": "0.1.0"
+    "@rodeo.build/vwx": "0.2.0"
   },
   "homepage": "https://rodeo.build",
   "repository": {

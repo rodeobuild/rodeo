@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/maya",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read Autodesk Maya (.ma and .mb) scenes, ASCII and binary: polygon meshes and primitives with their transforms and shading colours. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -24,7 +24,7 @@
   ],
   "dependencies": {
     "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/vwx": "0.1.0"
+    "@rodeo.build/vwx": "0.2.0"
   },
   "homepage": "https://rodeo.build",
   "repository": {

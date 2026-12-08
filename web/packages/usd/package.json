@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/usd",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read and write Universal Scene Description (.usd, .usda, .usdc and .usdz): meshes, materials, textures, curves and instances, and a .usdz package written from a drawing's 3D. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -24,7 +24,7 @@
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",
     "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/vwx": "0.1.0"
+    "@rodeo.build/vwx": "0.2.0"
   },
   "homepage": "https://rodeo.build",
   "repository": {

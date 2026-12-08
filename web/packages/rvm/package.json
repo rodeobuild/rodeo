@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/rvm",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read AVEVA RVM (.rvm) plant models, with their .att attributes: groups, boxes, pyramids, tori, cylinders, dishes, facet groups and lines. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -24,7 +24,7 @@
   ],
   "dependencies": {
     "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/vwx": "0.1.0",
+    "@rodeo.build/vwx": "0.2.0",
     "earcut": "3.0.1"
   },
   "homepage": "https://rodeo.build",

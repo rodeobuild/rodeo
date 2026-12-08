@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/shapefile",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read and write ESRI Shapefiles (.shp, .shx, .dbf, .prj, with .cpg and memo files): points, lines, polygons and MultiPatch read as geometry with their attribute table, and written from a drawing. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -24,8 +24,8 @@
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",
     "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/vwx": "0.1.0",
-    "@rodeo.build/worksheet": "0.1.0",
+    "@rodeo.build/vwx": "0.2.0",
+    "@rodeo.build/worksheet": "0.1.1",
     "earcut": "3.0.1"
   },
   "homepage": "https://rodeo.build",

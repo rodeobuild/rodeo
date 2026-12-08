@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/tekla",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read Tekla Structures model databases (.db1, internal format 8.95): steel members swept from their frames with their standard sections. No DOM, no Node APIs.",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -25,7 +25,7 @@
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",
     "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/vwx": "0.1.0"
+    "@rodeo.build/vwx": "0.2.0"
   },
   "homepage": "https://rodeo.build",
   "repository": {
