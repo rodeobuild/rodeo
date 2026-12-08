@@ -95,7 +95,7 @@ check(/internal format 7\.82/.test(refused) && /Export IFC from Tekla Structures
 // 6. samples
 const samples = process.env.TEKLA_SAMPLES;
 if (samples) {
-  const outDir = process.env.TEKLA_OUT ?? join(samples, "..", "..", "format-teams", "tekla-out");
+  const outDir = process.env.TEKLA_OUT ?? join(samples, "..", "tekla-out");
   mkdirSync(outDir, { recursive: true });
   const found: string[] = [];
   const walk = (d: string) => {
