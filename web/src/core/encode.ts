@@ -1180,6 +1180,15 @@ export function transformRecord(src: Uint8Array, type: number, m: Affine): Uint8
     }
     case 15: {
       writeInstanceMatrix(d, composeAffine(m, readInstanceMatrix(d)));
+      // a tilted placement's third axis leans in plan too, so it takes the plan transform with the other two
+      // (writeInstanceMatrix writes the x and y axes and the origin only); its height is left as it was
+      const zx = f64(d, SYMBOL_MATRIX + 48);
+      const zy = f64(d, SYMBOL_MATRIX + 56);
+      if (zx !== 0 || zy !== 0) {
+        const z = applyLinear(m, { x: zx, y: zy });
+        setF64(d, SYMBOL_MATRIX + 48, clean(z.x));
+        setF64(d, SYMBOL_MATRIX + 56, clean(z.y));
+      }
       const b = readBBox(d);
       if (b) {
         const corners = [

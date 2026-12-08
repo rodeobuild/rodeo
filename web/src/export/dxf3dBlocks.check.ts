@@ -57,8 +57,7 @@ function scene(): VwxDocument {
   const c = Math.cos(turn);
   const sn = Math.sin(turn);
   s.transformObjects([turned], { a: c, b: sn, c: -sn, d: c, e: 5000 - c * 5000, f: -sn * 5000 });
-  // mirrored in plan about x = 10 m, then turned 40 degrees about the tilted axis (1, 1, 0) through (10 m, 0, 0). (A plan
-  // transform made after the tilt leaves the placement's third axis where it was, so the tilt comes last here.)
+  // mirrored in plan about x = 10 m, then turned 40 degrees about the tilted axis (1, 1, 0) through (10 m, 0, 0)
   const tilted = s.insertSymbol(layer, postDef, { x: 10000, y: 0 });
   s.transformObjects([tilted], { a: -1, b: 0, c: 0, d: 1, e: 20000, f: 0 });
   s.rotateObjects3D([tilted], [1, 1, 0], 40, [10000, 0, 0]);

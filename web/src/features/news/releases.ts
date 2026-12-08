@@ -204,6 +204,7 @@ export const RELEASES: readonly Release[] = [
 - Archicad lines drawn in a symbol line type (insulation, zigzags, revision clouds, drainage mats) come in with their symbols along them, where only the line parts between the symbols came in.
 - Sweet Home 3D doors and windows in curved walls cut their holes, where the wall stood whole, and a door with a shaped cut-out (an arch) cuts its own outline, where it cut a box or nothing.
 - DXF export writes each symbol's 3D parts once, as an AutoCAD block placed by an insert at each copy (turned, tilted, scaled or mirrored as it is), where every copy's 3D was written out in full; AutoCAD DWG blocks placed above or below the ground come in at their height, where they came in at zero.
+- A symbol tilted in 3D and then moved, turned or mirrored in plan keeps its shape, where its tilt was left behind and it came out skewed.
 - Revit walls drawn as solid shapes have holes for their doors and windows, at the size of the opening Revit cuts, where the doors stood inside a solid wall.
 - DXF export (2000 and newer) writes each sheet layer as an AutoCAD layout with its viewports and title block, where a sheet's drawing landed on top of the plan in model space; AutoCAD 2000 DWG files bring their layouts as sheets, where they were left out.
 - Vectorworks 2018 and 2019 files bring the data attached to objects: record fields and plug-in objects' settings.
