@@ -202,6 +202,7 @@ export const RELEASES: readonly Release[] = [
 - Archicad projects bring the property values set on each element (fire ratings, load-bearing, descriptions and the like), shown in Object Info as Archicad Properties.
 - Archicad lines, arcs, polylines and fill outlines come in dashed in their Archicad line types, in plan, sections and layouts, where they were all solid.
 - Archicad lines drawn in a symbol line type (insulation, zigzags, revision clouds, drainage mats) come in with their symbols along them, where only the line parts between the symbols came in.
+- Sweet Home 3D doors and windows in curved walls cut their holes, where the wall stood whole, and a door with a shaped cut-out (an arch) cuts its own outline, where it cut a box or nothing.
 - Revit walls drawn as solid shapes have holes for their doors and windows, at the size of the opening Revit cuts, where the doors stood inside a solid wall.
 - DXF export (2000 and newer) writes each sheet layer as an AutoCAD layout with its viewports and title block, where a sheet's drawing landed on top of the plan in model space; AutoCAD 2000 DWG files bring their layouts as sheets, where they were left out.
 - Vectorworks 2018 and 2019 files bring the data attached to objects: record fields and plug-in objects' settings.

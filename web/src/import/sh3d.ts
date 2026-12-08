@@ -15,8 +15,10 @@
 // serialized "Home") are refused with a message.
 
 import earcut from "earcut";
+import { outward, subtractMeshes } from "../core/csg.ts";
 import { parseCollada, parseKmz } from "./collada.ts";
 import { baseKey, objText, parse3ds, parseObj, parseObjZip, unfoldTree, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
+import { pathOutlines, prismTriangles, type Pt } from "./sh3dOutline.ts";
 import { childrenNamed, parseXml, type XmlNode } from "./xml.ts";
 import { unzip } from "./zip.ts";
 
@@ -108,10 +110,13 @@ interface Opening {
   /** the cut's extent up from the floor, absolute (cm) */
   zLo: number;
   zHi: number;
-  /** the cut-out shape has arcs or curves: no cut is made (the shape is not read) */
-  arc: boolean;
-  /** the cut-out shape is a straight-edged path, cut by its bounding box */
-  boxed: boolean;
+  /**
+   * the cut-out shape, when it is a path that is not a plain rectangle: its subpaths as polygons, (a, z) in cm, where a runs
+   * along the piece's width from the piece's centre and z is absolute (see sh3dOutline.ts). Undefined: the cut is its box.
+   */
+  outline?: Pt[][];
+  /** the cut-out shape is text this reader does not read (an SVG document, say): the cut is the box */
+  unread: boolean;
 }
 
 /** A straight wall in plan (cm): its start, unit direction along it, length, thickness and height profile. */
@@ -141,75 +146,20 @@ interface Hole {
 export interface CutReport {
   /** doors and windows drawn (on a viewable level, not invisible) */
   openings: number;
-  /** openings that cut at least one straight wall */
+  /** openings that cut at least one wall (straight or curved) */
   cut: number;
-  /** openings whose cut goes through a whole straight wall (its both faces), not only part of its thickness */
+  /** openings whose cut goes through a whole wall (its both faces), not only part of its thickness */
   through: number;
   /** openings near a straight wall that is not parallel to them (over half a degree), so not cut */
   skewed: number;
-  /** openings inside a curved wall's box, cut into none of the straight ones: not cut */
+  /** openings near a curved wall whose footprint misses the wall, or whose cut could not be made (counted, not cut) */
   curved: number;
-  /** openings with a cut-out shape that is a straight-edged path, cut by its bounding box */
-  boxShaped: number;
-  /** openings with a cut-out shape that has arcs or curves, not cut */
-  arcShaped: number;
-}
-
-/**
- * The bounds of a cut-out shape's straight-edged SVG path (M, L, H, V, Z, absolute or relative) in its own 0..1
- * square, y down: [x0, y0, x1, y1]. "curve" when the path has arcs or curves, undefined when it is not a path.
- */
-function pathBounds(d: string): [number, number, number, number] | "curve" | undefined {
-  if (/[<>]/.test(d)) return undefined;
-  if (/[aAcCqQsStT]/.test(d)) return "curve";
-  const tokens = d.match(/[MmLlHhVvZz]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) ?? [];
-  let cx = 0;
-  let cy = 0;
-  let sx = 0;
-  let sy = 0;
-  let cmd = "";
-  const xs: number[] = [];
-  const ys: number[] = [];
-  let i = 0;
-  while (i < tokens.length) {
-    const t = tokens[i];
-    if (/^[A-Za-z]$/.test(t)) {
-      cmd = t;
-      i++;
-      if (cmd === "Z" || cmd === "z") {
-        cx = sx;
-        cy = sy;
-        continue;
-      }
-      if (!"MmLlHhVv".includes(cmd)) return "curve";
-      continue;
-    }
-    const rel = cmd === cmd.toLowerCase();
-    if (cmd === "H" || cmd === "h") {
-      cx = rel ? cx + Number(t) : Number(t);
-      i++;
-    } else if (cmd === "V" || cmd === "v") {
-      cy = rel ? cy + Number(t) : Number(t);
-      i++;
-    } else {
-      if (i + 1 >= tokens.length) break;
-      const a = Number(t);
-      const b = Number(tokens[i + 1]);
-      cx = rel ? cx + a : a;
-      cy = rel ? cy + b : b;
-      i += 2;
-      if (cmd === "M" || cmd === "m") {
-        sx = cx;
-        sy = cy;
-        cmd = cmd === "m" ? "l" : "L"; // later pairs after a move are line-tos
-      }
-    }
-    if (![cx, cy].every(Number.isFinite)) return undefined;
-    xs.push(cx);
-    ys.push(cy);
-  }
-  if (xs.length === 0) return undefined;
-  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  /** openings cut by their cut-out shape's outline (a path, straight or with arcs, cut as a polygon) */
+  outlined: number;
+  /** openings whose cut-out shape is text this reader does not read: cut by their box */
+  unread: number;
+  /** openings whose outline could not be cut in a wall (csg.ts refused it): cut by their box instead */
+  outlineFailed: number;
 }
 
 /**
@@ -243,6 +193,79 @@ function holeOf(o: Opening, w: StraightWall): Hole | "skew" | undefined {
   const z1 = Math.min(zTop, o.zHi);
   if (s1 - s0 <= 1e-6 || n1 - n0 <= 1e-6 || z1 - z0 <= 1e-6) return undefined;
   return { s0, s1, n0, n1, z0, z1 };
+}
+
+/** Half the footprint's depth across the wall (cm): wallCutOutOnBothSides reaches two wall thicknesses further. */
+function halfOf(o: Opening, t: number): number {
+  return o.both ? o.depth / 2 + 2 * t : o.depth / 2;
+}
+
+/** Whether a polygon is a rectangle with its sides along the axes (its corners, closed or not, four in all). */
+function isRectangle(poly: readonly Pt[]): boolean {
+  const first = poly[0];
+  const last = poly[poly.length - 1];
+  const p = poly.length > 1 && first[0] === last[0] && first[1] === last[1] ? poly.slice(0, -1) : poly;
+  if (p.length !== 4) return false;
+  return p.every((a, k) => {
+    const b = p[(k + 1) % 4];
+    return Math.abs(a[0] - b[0]) < 1e-9 || Math.abs(a[1] - b[1]) < 1e-9;
+  });
+}
+
+/**
+ * The solids an opening cuts out of a wall of thickness t, one per subpath of its outline (mm, nine numbers a triangle):
+ * the outline (or the box, when it has none) through the footprint's depth, placed in the piece's own frame, so the
+ * footprint is the one the wall is cut by, wherever the wall runs.
+ */
+function cutterMeshes(o: Opening, t: number): number[][] {
+  const ux = Math.cos(o.angle);
+  const uy = Math.sin(o.angle);
+  // the footprint's width runs along (ux, uy) and its depth across it, (-uy, ux), both from the piece's centre
+  const at = (a: number, b: number, z: number): [number, number, number] => mm(o.x + ux * a - uy * b, o.y + uy * a + ux * b, z);
+  const outline: Pt[][] = o.outline ?? [
+    [
+      [o.lx0, o.zLo],
+      [o.lx1, o.zLo],
+      [o.lx1, o.zHi],
+      [o.lx0, o.zHi],
+    ],
+  ];
+  return outline.map((poly) => prismTriangles(poly, halfOf(o, t), at).flat());
+}
+
+/** The mesh with each cut taken away, as nine-number triangles (csg.ts); undefined when csg.ts refuses it (too many triangles). */
+function carve(faces: number[][], cuts: number[][]): number[][] | undefined {
+  const res = subtractMeshes(faces.flat(), cuts);
+  if (!res) return undefined;
+  const out: number[][] = [];
+  for (let i = 0; i + 8 < res.triangles.length; i += 9) out.push(Array.from(res.triangles.subarray(i, i + 9)));
+  return out;
+}
+
+/**
+ * Whether an opening's footprint reaches a curved wall's band (its radius R within t/2, its sweep from the start
+ * angle a0 in the arc's direction), in the wall's height. Sampled on the footprint: a point of it in the band.
+ */
+function footprintMeetsArc(o: Opening, t: number, curve: { cx: number; cy: number; R: number; a0: number }, arc: number, zb: number, zTop: number): boolean {
+  if (o.zHi <= zb || o.zLo >= zTop) return false;
+  const half = halfOf(o, t);
+  const ux = Math.cos(o.angle);
+  const uy = Math.sin(o.angle);
+  const sense = Math.sign(arc);
+  for (let i = 0; i <= 12; i++) {
+    for (let j = 0; j <= 4; j++) {
+      const a = o.lx0 + ((o.lx1 - o.lx0) * i) / 12;
+      const b = -half + (2 * half * j) / 4;
+      const px = o.x + ux * a - uy * b;
+      const py = o.y + uy * a + ux * b;
+      const r = Math.hypot(px - curve.cx, py - curve.cy);
+      if (r < curve.R - t / 2 || r > curve.R + t / 2) continue;
+      // the angle swept from the start, along the arc's direction, in [0, 2 pi)
+      const swept = ((((Math.atan2(py - curve.cy, px - curve.cx) - curve.a0) * sense) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      if (swept <= Math.abs(arc) + 1e-9) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -460,23 +483,24 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     const wh = num(el.attrs.wallHeight, 1);
     const wt = num(el.attrs.wallTop, 0);
     const mirror = el.attrs.modelMirrored === "true";
-    // the cut-out shape, in the model's 0..1 square (y down, as the file's path is written): its bounds are the cut
-    let bx0 = 0;
-    let by0 = 0;
-    let bx1 = 1;
-    let by1 = 1;
-    let arc = false;
-    const shape = el.attrs.cutOutShape;
-    if (shape && shape !== "M0,0 v1 h1 v-1 z") {
-      const b = pathBounds(shape);
-      if (b === "curve") arc = true;
-      else if (b) {
-        [bx0, by0, bx1, by1] = [b[0], 1 - b[3], b[2], 1 - b[1]]; // y up, as the model's front is
-      }
-    }
     // a piece's x runs from -W/2 to W/2 across its width; a mirrored model flips it
     const lxOf = (px: number): number => (mirror ? (0.5 - px * ww - wl) * W : (px * ww + wl - 0.5) * W);
     const zOf = (py: number): number => bottom + (py * wh + 1 - wh - wt) * H;
+    // the cut-out shape, in the model's 0..1 square (y down, as the file's path is written), mapped to the piece's
+    // width and height. A rectangle is its box; any other path is its outline; text that is not a path is the box
+    let outline: Pt[][] | undefined;
+    let unread = false;
+    const shape = el.attrs.cutOutShape;
+    if (shape && shape !== "M0,0 v1 h1 v-1 z") {
+      const subs = pathOutlines(shape);
+      if (subs) outline = subs.map((s) => s.map(([px, py]): Pt => [lxOf(px), zOf(1 - py)]));
+      else unread = true;
+    }
+    // the bounds of the cut: its outline's, or the box's (a rectangle's outline is its own bounds, so it is cut as a box)
+    const pts = outline ? outline.flat() : ([[lxOf(0), zOf(0)], [lxOf(1), zOf(1)]] as Pt[]);
+    const lxs = pts.map((p) => p[0]);
+    const zs = pts.map((p) => p[1]);
+    if (outline && outline.length === 1 && isRectangle(outline[0])) outline = undefined;
     return {
       x,
       y,
@@ -484,12 +508,12 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       depth: D,
       reach: Math.hypot(W, D) / 2,
       both: el.attrs.wallCutOutOnBothSides === "true",
-      lx0: arc ? 0 : Math.min(lxOf(bx0), lxOf(bx1)),
-      lx1: arc ? 0 : Math.max(lxOf(bx0), lxOf(bx1)),
-      zLo: zOf(by0),
-      zHi: zOf(by1),
-      arc,
-      boxed: shape !== undefined && shape !== "M0,0 v1 h1 v-1 z" && !arc,
+      lx0: Math.min(...lxs),
+      lx1: Math.max(...lxs),
+      zLo: Math.min(...zs),
+      zHi: Math.max(...zs),
+      outline,
+      unread,
     };
   };
   // a door in a hidden group or on a hidden level is not drawn, so it cuts nothing (walk gives the same rules)
@@ -511,6 +535,8 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
   const throughWall = new Set<Opening>();
   const skewed = new Set<Opening>();
   const curvedNear = new Set<Opening>();
+  /** openings whose outline csg.ts refused: cut by their box */
+  const boxFallback = new Set<Opening>();
 
   // ---- walls ----
   for (const w of childrenNamed(root, "wall")) {
@@ -562,33 +588,51 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         [x1 - nx, y1 - ny],
       ];
     }
-    // the openings that cut this wall: a straight wall is cut through (cutWallFaces); a curved one is not cut, and the
-    // openings whose footprint reaches its box are counted instead
+    // the openings that cut this wall. A straight wall is cut through (cutWallFaces, its box cuts) and any outline cut is
+    // taken out of it after (csg.ts); a curved one is built below and the openings whose footprint meets its band are
+    // carved out of it in one csg.ts subtraction
     const len = Math.hypot(x1 - x0, y1 - y0);
     const sw: StraightWall = { x0, y0, Sx: (x1 - x0) / len, Sy: (y1 - y0) / len, L: len, t, zb, h0, h1 };
     const holes: Hole[] = [];
+    const outlined: { o: Opening; r: Hole }[] = [];
     const xsSide = [...left, ...right].map((p) => p[0]);
     const ysSide = [...left, ...right].map((p) => p[1]);
+    const curvedCuts: Opening[] = [];
     for (const o of openings) {
       if (curve) {
         if (o.x >= Math.min(...xsSide) - o.reach && o.x <= Math.max(...xsSide) + o.reach && o.y >= Math.min(...ysSide) - o.reach && o.y <= Math.max(...ysSide) + o.reach) {
           curvedNear.add(o);
+          if (footprintMeetsArc(o, t, curve, arc, zb, zb + Math.max(h0, h1))) curvedCuts.push(o);
         }
         continue;
       }
       const r = holeOf(o, sw);
       if (r === "skew") skewed.add(o);
       else if (r) {
-        holes.push(r);
         cutInto.add(o);
         if (r.n0 <= -t / 2 + 1e-6 && r.n1 >= t / 2 - 1e-6) throughWall.add(o);
+        if (o.outline) outlined.push({ o, r });
+        else holes.push(r);
       }
     }
     // a straight wall is always built by cutWallFaces (with or without cuts): its faces are turned out one by one, where
     // the quads below are not consistently wound (a plain wall's signed volume came out two thirds of its box)
     if (!curve) {
+      let faces = cutWallFaces(sw, holes);
+      if (outlined.length) {
+        const cut = carve(faces, outlined.flatMap(({ o }) => cutterMeshes(o, t)));
+        if (cut) faces = cut;
+        else {
+          // csg.ts refused the outlines: each is cut by its box, as it was before outlines were read
+          for (const { o, r } of outlined) {
+            holes.push(r);
+            boxFallback.add(o);
+          }
+          faces = cutWallFaces(sw, holes);
+        }
+      }
       const colour = colourOf(w.attrs.leftSideColor) ?? colourOf(w.attrs.rightSideColor) ?? colourOf(w.attrs.topColor) ?? GREY;
-      parts.push({ name: w.attrs.id ?? "Wall", faces: cutWallFaces(sw, holes), color: colour, tag: "Walls", group: groupOf(lv) });
+      parts.push({ name: w.attrs.id ?? "Wall", faces, color: colour, tag: "Walls", group: groupOf(lv) });
       continue;
     }
     const top = (i: number): number => zb + h0 + ((h1 - h0) * i) / N;
@@ -614,8 +658,26 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     // the two ends
     quad(faces, mm(left[0][0], left[0][1], zb), mm(right[0][0], right[0][1], zb), mm(right[0][0], right[0][1], top(0)), mm(left[0][0], left[0][1], top(0)));
     quad(faces, mm(left[N][0], left[N][1], zb), mm(right[N][0], right[N][1], zb), mm(right[N][0], right[N][1], top(N)), mm(left[N][0], left[N][1], top(N)));
+    // the openings in the band are taken out of the closed arc in one csg.ts subtraction; when csg.ts refuses, the wall
+    // is left whole and its openings count as curved (not cut)
+    // the quads above are not wound the same way throughout (a signed volume of the plain arc comes out negative), so the
+    // arc is turned outward first: csg.ts turns each connected piece round by its volume
+    const turned = outward(faces.flat(), 0.01);
+    const outwardFaces: number[][] = [];
+    for (let i = 0; i + 8 < turned.length; i += 9) outwardFaces.push(Array.from(turned.subarray(i, i + 9)));
+    let wallFaces = outwardFaces;
+    if (curvedCuts.length) {
+      const cut = carve(outwardFaces, curvedCuts.flatMap((o) => cutterMeshes(o, t)));
+      if (cut) {
+        wallFaces = cut;
+        for (const o of curvedCuts) {
+          cutInto.add(o);
+          if (halfOf(o, t) >= t / 2) throughWall.add(o);
+        }
+      }
+    }
     const colour = colourOf(w.attrs.leftSideColor) ?? colourOf(w.attrs.rightSideColor) ?? colourOf(w.attrs.topColor) ?? GREY;
-    parts.push({ name: w.attrs.id ?? "Wall", faces, color: colour, tag: "Walls", group: groupOf(lv) });
+    parts.push({ name: w.attrs.id ?? "Wall", faces: wallFaces, color: colour, tag: "Walls", group: groupOf(lv) });
   }
 
   // ---- rooms: floors and ceilings ----
@@ -872,8 +934,9 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     through: throughWall.size,
     skewed: [...skewed].filter((o) => !cutInto.has(o)).length,
     curved: [...curvedNear].filter((o) => !cutInto.has(o) && !skewed.has(o)).length,
-    boxShaped: openings.filter((o) => o.boxed).length,
-    arcShaped: openings.filter((o) => o.arc).length,
+    outlined: openings.filter((o) => o.outline && cutInto.has(o) && !boxFallback.has(o)).length,
+    unread: openings.filter((o) => o.unread).length,
+    outlineFailed: boxFallback.size,
   };
   const file: MeshFile = {
     parts,

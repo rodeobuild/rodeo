@@ -380,11 +380,16 @@ const FULL = 500 * 20 * 250; // the wall, cm³
   // a cut-out shape: a rectangle inside the door's 0..1 square, y down, is cut by its bounds
   const shaped = wallWith(wall500, door("x='250' y='0' angle='0' width='100' depth='20' height='200' cutOutShape='M0.11,0.06 v0.875 h0.78 v-0.875 z'"));
   check(near(shaped.vol, FULL - 78 * 20 * (0.94 - 0.065) * 200, 1e-3), `a rectangular cut-out shape cuts its bounds (volume ${shaped.vol} cm³)`);
-  // a cut-out shape with an arc is not cut (its shape is not read), and is counted
+  // a cut-out shape with an arc is cut as its outline: an arch of 0.9571 of the unit square (a rectangle 0.8 tall and
+  // a half ellipse 0.5 by 0.2 on top), so 100 x 210 cm x 0.9571 x 20 cm deep, through the whole wall
   const arcShape = `cutOutShape='M0,1 v-0.8 a0.5,0.2 0 1,1 1,0 v0.8 z'`;
   const arc = wallWith(wall500, door(`x='250' y='0' angle='0' width='100' depth='20' height='210' ${arcShape}`));
-  check(near(arc.vol, FULL, 1e-3), `a cut-out shape with an arc is not cut (volume ${arc.vol} cm³)`);
-  check(sh3dCuts(zipOf({ "Home.xml": home(wall500 + door(`x='250' y='0' angle='0' width='100' depth='20' height='210' ${arcShape}`)), "box.obj": boxObj }), "a.sh3d").arcShaped === 1, "the arc-shaped opening is counted");
+  const archCm3 = (0.8 + (Math.PI * 0.5 * 0.2) / 2) * 100 * 210 * 20;
+  check(near(FULL - arc.vol, archCm3, archCm3 * 1e-3), `a cut-out shape with an arc is cut as its outline (removed ${FULL - arc.vol} cm³, expected ${archCm3.toFixed(0)})`);
+  check(sh3dCuts(zipOf({ "Home.xml": home(wall500 + door(`x='250' y='0' angle='0' width='100' depth='20' height='210' ${arcShape}`)), "box.obj": boxObj }), "a.sh3d").outlined === 1, "the arch-shaped opening is counted as outlined");
+  // a cut-out shape that is an SVG document (as Blender writes them) is not read: its box is cut and it is counted as unread
+  const svgShape = `cutOutShape='&lt;?xml version=&quot;1.0&quot;?&gt;&lt;svg viewBox=&quot;0 0 0 0&quot;&gt;&lt;/svg&gt;'`;
+  check(sh3dCuts(zipOf({ "Home.xml": home(wall500 + door(`x='250' y='0' angle='0' width='100' depth='20' height='210' ${svgShape}`)), "box.obj": boxObj }), "u.sh3d").unread === 1, "an SVG cut-out shape is counted as unread and cut by its box");
   // a door on a hidden level, or in a hidden group, cuts nothing
   const hiddenLevel = readSh3d(zipOf({ "Home.xml": home(`<level id='l0' elevation='0' height='250' floorThickness='12' visible='false'/><level id='l1' elevation='0' height='250' floorThickness='12'/>` + wall500.replace("<wall ", "<wall level='l1' ") + door("x='250' y='0' angle='0' width='100' depth='20' height='210' level='l0'")), "box.obj": boxObj }), "lv.sh3d");
   check(hiddenLevel.parts.filter((p) => p.tag === "Walls").length > 0 && near(volumeOf(hiddenLevel.parts.filter((p) => p.tag === "Walls")), FULL, 1e-3), "a door on a hidden level does not cut a wall on a shown one");
@@ -396,6 +401,69 @@ const FULL = 500 * 20 * 250; // the wall, cm³
   // a door in a curved wall is not cut, and is counted as curved
   const curvedWall = `<wall id='c' xStart='0' yStart='0' xEnd='500' yEnd='0' thickness='20' height='250' arcExtent='1.5707963'/>`;
   check(sh3dCuts(zipOf({ "Home.xml": home(curvedWall + door("x='250' y='-60' angle='0' width='100' depth='20' height='210'")), "box.obj": boxObj }), "r.sh3d").curved === 1, "a door inside a curved wall's box is counted as curved, not cut");
+  // a door in a curved wall cuts a hole of its footprint: a quarter circle of radius 100 cm (its centre at (0, 100), its
+  // band 90 to 110 cm from the centre), from (0, 0) to (100, 100), 20 cm thick. A door 60 cm wide and 30 cm deep sits on
+  // its middle, turned to the wall's tangent, at (70.71, 29.29): its footprint covers the band there, and reaches past
+  // both faces (a footprint exactly as deep as the wall would leave the chords' faces on its boundary)
+  const quarter = `<wall id='q' xStart='0' yStart='0' xEnd='100' yEnd='100' thickness='20' height='250' arcExtent='1.5707963267948966'/>`;
+  const qDoor = (extra = ""): string => door(`x='70.7107' y='29.2893' angle='0.7853981633974483' width='60' depth='30' height='210' ${extra}`);
+  const qWall = wallWith(quarter, "");
+  const qCut = wallWith(quarter, qDoor());
+  // the footprint's area inside the band, from a fine sampling of the footprint (1 mm steps), in cm²
+  const footprintInBand = (): number => {
+    const ux = Math.cos(Math.PI / 4);
+    const uy = Math.sin(Math.PI / 4);
+    let inside = 0;
+    let total = 0;
+    for (let i = 0; i < 600; i++)
+      for (let j = 0; j < 200; j++) {
+        const a = -30 + ((i + 0.5) * 60) / 600;
+        const b = -15 + ((j + 0.5) * 30) / 200;
+        const px = 70.7107 + ux * a - uy * b;
+        const py = 29.2893 + uy * a + ux * b;
+        const r = Math.hypot(px, py - 100);
+        total++;
+        if (r >= 90 && r <= 110) inside++;
+      }
+    return (inside / total) * 60 * 30;
+  };
+  const expected = footprintInBand() * 210;
+  const removed = qWall.vol - qCut.vol;
+  check(near(removed, expected, expected * 0.005), `a door in a curved wall removes its footprint's part of the wall (removed ${removed.toFixed(0)} cm³, expected ${expected.toFixed(0)})`);
+  // a ray through the middle of the hole, along the door's depth at mid height, crosses no face; the same ray through
+  // the whole wall with no door crosses its two faces
+  const rayHits = (parts: readonly MeshPart[], o: number[], d: number[]): number => {
+    let hits = 0;
+    for (const p of parts)
+      for (const f of p.faces)
+        for (let i = 0; i + 8 < f.length; i += 9) {
+          const e1 = [f[i + 3] - f[i], f[i + 4] - f[i + 1], f[i + 5] - f[i + 2]];
+          const e2 = [f[i + 6] - f[i], f[i + 7] - f[i + 1], f[i + 8] - f[i + 2]];
+          const h = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+          const a = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+          if (Math.abs(a) < 1e-12) continue;
+          const s = [o[0] - f[i], o[1] - f[i + 1], o[2] - f[i + 2]];
+          const u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / a;
+          if (u < 0 || u > 1) continue;
+          const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]];
+          const v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / a;
+          if (v < 0 || u + v > 1) continue;
+          const t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / a;
+          if (t > 0 && t < 1) hits++;
+        }
+    return hits;
+  };
+  // in mm, the footprint's middle is (707.1, -292.9, 1050) on the output's plan (y flipped), and the wall's normal there is
+  // (0.7071, 0.7071): the ray runs 30 cm to either side of it, across the wall at mid height
+  const nrm = [Math.SQRT1_2, Math.SQRT1_2, 0];
+  const mid = [707.107, -292.893, 1050];
+  const ray = { o: [mid[0] - 300 * nrm[0], mid[1] - 300 * nrm[1], 1050], d: [600 * nrm[0], 600 * nrm[1], 0] };
+  check(rayHits(qCut.f.parts.filter((p) => p.tag === "Walls"), ray.o, ray.d) === 0, "a ray through the hole's middle crosses no wall face");
+  check(rayHits(qWall.f.parts.filter((p) => p.tag === "Walls"), ray.o, ray.d) === 2, "the same ray through the whole wall crosses its two faces");
+  check(sh3dCuts(zipOf({ "Home.xml": home(quarter + qDoor()), "box.obj": boxObj }), "q.sh3d").curved === 0 && sh3dCuts(zipOf({ "Home.xml": home(quarter + qDoor()), "box.obj": boxObj }), "q.sh3d").cut === 1, "the door in the curved wall is counted as cut");
+  // a door 1 m from the curved wall cuts nothing
+  const far = wallWith(quarter, door("x='170.7107' y='129.2893' angle='0.7853981633974483' width='60' depth='20' height='210'"));
+  check(near(far.vol, qWall.vol, 1e-3), `a door off the curved wall cuts nothing (volume ${far.vol} cm³)`);
 }
 
 const samples = process.env.SH3D_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/sh3d");
