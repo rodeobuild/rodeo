@@ -349,6 +349,22 @@ function stepTokens(src: string, id: number): string[] | null {
 }
 
 /**
+ * Whether a file's head (its first bytes as text) is IFC-JSON, whatever its name: a JSON object or list with an IFC
+ * entity in its first 4 KB, its `"type"` an `Ifc…` name (buildingSMART's `ifcJSON` file has one in its data, IFC.JAVA's
+ * root is one, GeometryGym's `DATA` holds them, and IFC2JSON_python's `data` array does too). Other JSON that
+ * names its own kind is refused first: CityJSON, GeoJSON's FeatureCollection and Feature, a 3D Tiles tileset and a
+ * glTF file (their `asset`, `root` or `version` keys carry no IFC entity). A `.json` name is no test of its own:
+ * CityJSON and the others are `.json` too.
+ */
+export function isIfcJsonHead(head: string): boolean {
+  const text = head.slice(0, 4096).replace(/^﻿/, "").trimStart();
+  if (!text.startsWith("{") && !text.startsWith("[")) return false;
+  if (/"type"\s*:\s*"(CityJSON|FeatureCollection|Feature)"/.test(text)) return false;
+  if (/^\{\s*"CityObjects"\s*:/.test(text)) return false;
+  return /"(type|Type|TYPE)"\s*:\s*"[Ii][Ff][Cc][A-Za-z]/.test(text);
+}
+
+/**
  * An IFC-XML or IFC-JSON file's bytes as the IFC-SPF text parseIfc reads, with what the turning left out (inverse
  * attributes, an assumed schema) as notes for the import's warnings; any other bytes as they are. The converter
  * (ifcText.ts and its schema table) is loaded only for such a file. A file whose text starts with "<" or "{" but is

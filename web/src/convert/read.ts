@@ -20,7 +20,7 @@ import { parseHpgl } from "../import/hpgl.ts";
 import { dwfDrawing, readDwf } from "../import/dwf.ts";
 import { readEmf } from "../import/emf.ts";
 import { readWmf } from "../import/wmf.ts";
-import { parseAnyIfc } from "../import/ifc.ts";
+import { isIfcJsonHead, parseAnyIfc } from "../import/ifc.ts";
 import { type MeshFile, jsonModelFormat, nearOrigin, objText, xmlModelFormat, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
 import { openPdf, type PdfPage } from "../import/pdf.ts";
 import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex } from "../core/rodeoFile.ts";
@@ -138,9 +138,10 @@ function sniff(bytes: Uint8Array): string | null {
   if (head.startsWith("%PDF")) return "pdf";
   if (head.startsWith("AC10")) return "dwg";
   if (head.startsWith("glTF")) return "glb";
-  // a LandXML or CityGML model named .xml, by its root element, and a CityJSON one named .json, by its "type"
+  // a LandXML or CityGML model named .xml, by its root element, and a CityJSON one named .json, by its "type";
+  // an IFC-JSON file named .json, by an IFC entity in it (isIfcJsonHead)
   const text = new TextDecoder().decode(bytes.subarray(0, 4096));
-  return jsonModelFormat(text) ?? xmlModelFormat(text);
+  return jsonModelFormat(text) ?? (isIfcJsonHead(text) ? "ifc" : null) ?? xmlModelFormat(text);
 }
 
 /** Throws the refusal for a file whose format the converter doesn't read, naming the extensions it does. */

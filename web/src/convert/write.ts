@@ -48,7 +48,11 @@ export async function writeAs(drawing: HeadlessDrawing, format: string, options:
  */
 function keptSource(drawing: HeadlessDrawing, id: string, options: WriteOptions): HeadlessSource | undefined {
   if (options.layers !== undefined || options.version !== undefined || options.dxfLayers !== undefined) return undefined;
-  return drawing.sources?.find((s) => s.role === "opened" && s.format === id && !s.edited);
+  const source = drawing.sources?.find((s) => s.role === "opened" && s.format === id && !s.edited);
+  // an IFC source goes back as it is only when it is IFC-SPF: an IFC-ZIP, IFC-XML or IFC-JSON one would be a zip,
+  // XML or JSON in a file named .ifc, so the drawing is written instead
+  if (source && id === "ifc" && !/^\s*ISO-10303-21/.test(new TextDecoder().decode(source.bytes.subarray(0, 64)).replace(/^\ufeff/, ""))) return undefined;
+  return source;
 }
 
 /** The layers the keys name: by id, then name, then sheet title, then name ignoring case. Throws for one that isn't a layer. */

@@ -18,6 +18,7 @@ import { pageEps } from "../export/eps.ts";
 import { layersPage, paperScale, exportPdf as toPdf, type DrawnPage } from "../export/pdf.ts";
 import { exportSvgParts } from "../export/svg.ts";
 import { exportIfcParts, type IfcVersion } from "../export/ifc.ts";
+import { isIfcJsonHead } from "../import/ifc.ts";
 import { exportGlb, exportObjFile, exportObjParts, MODEL_FORMAT_NAMES, type ModelFormat } from "../export/model3d.ts";
 import { partsBlob } from "../export/parts.ts";
 import { export3ds } from "../export/threeds.ts";
@@ -1984,8 +1985,9 @@ export class App {
       await importShapefiles(/\.shp$/i.test(file.name) ? all.length ? all : [file] : [file], this.scene, this.view);
       return;
     }
-    // a LandXML or CityGML model is most often a plain .xml, known by its root element, and a CityJSON one a plain .json, by its "type"
-    const xml = /\.xml$/i.test(file.name) ? xmlModelFormat(await textHead(file)) : /\.jsonl?$/i.test(file.name) ? jsonModelFormat(await textHead(file)) : null;
+    // a LandXML or CityGML model is most often a plain .xml, known by its root element, and a CityJSON one a plain .json, by its "type"; an IFC-JSON .json, by its IFC entities
+    const jsonHead = /\.jsonl?$/i.test(file.name) ? await textHead(file) : "";
+    const xml = /\.xml$/i.test(file.name) ? xmlModelFormat(await textHead(file)) : /\.jsonl?$/i.test(file.name) ? jsonModelFormat(jsonHead) ?? (isIfcJsonHead(jsonHead) ? "ifc" : null) : null;
     if (meshFormat(file.name) || zipped === "obj" || zipped === "3ds" || xml) {
       // a model dropped with no drawing open comes into a new, untitled one; an OBJ brings the .mtl and pictures dropped with it
       if (!store.session) await this.newDrawing(false, namedAs(file.name));

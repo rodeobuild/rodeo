@@ -198,7 +198,7 @@ const ACCEPT: Record<Format, string> = {
   gltf: ".glb,.gltf,.bin,.png,.jpg,.jpeg,.gif,.webp,.bmp,model/gltf-binary,model/gltf+json",
   "3ds": ".3ds,.png,.jpg,.jpeg,.gif,.bmp,.tga,.zip",
   stl: ".stl,model/stl",
-  ifc: ".ifc,.ifczip,.ifcxml,.ifcjson",
+  ifc: ".ifc,.ifczip,.ifcxml,.ifcjson,.json",
   usd: ".usd,.usda,.usdc,.usdz,model/vnd.usdz+zip",
   "3dm": ".3dm",
   fbx: ".fbx",
