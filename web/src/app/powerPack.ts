@@ -2,7 +2,7 @@
 // makes a mesh of flat pieces (Unfold Surfaces, polygons), from solids and meshes, and from curves that are
 // 3D polygons or 2D shapes; Extend and Rebuild NURBS change 3D polygons and meshes.
 
-import { MAX_CSG_TRIANGLES } from "@rodeo.build/vwx/csg";
+import { csgLimit, MAX_CSG_TRIANGLES } from "@rodeo.build/vwx/csg";
 import type { ObjectInfo } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { SOLID_OPERANDS } from "./compose.ts";
@@ -298,7 +298,7 @@ export function stitchAndTrimSelection(): void {
   const made = attempt("Stitch and Trim Surfaces", (s) =>
     s.batch(() => {
       const parts = solids.map((o) => s.solidTriangles(o.id));
-      if (parts.reduce((n, t) => n + t.length / 9, 0) > MAX_CSG_TRIANGLES) throw new Error(`these objects have more than ${MAX_CSG_TRIANGLES.toLocaleString("en")} faces between them, too many to trim`);
+      if (parts.reduce((n, t) => n + t.length / 9, 0) > csgLimit()) throw new Error(`these objects have more than ${MAX_CSG_TRIANGLES.toLocaleString("en")} faces between them, too many to trim`);
       const cells = stitchAndTrim(parts);
       if (typeof cells === "string") throw new Error(cells);
       const [first] = solids;
@@ -463,7 +463,7 @@ export async function rebuildNurbsDialog(): Promise<void> {
   const objects = rebuildable();
   const curves = objects.filter((o) => o.type === POLY3D).map((o) => ({ o, curve: s.curvePoints(o.id)! }));
   const meshes = objects.filter((o) => o.type === MESH).map((o) => ({ o, triangles: s.solidTriangles(o.id) }));
-  if (meshes.some((m) => m.triangles.length / 9 > MAX_CSG_TRIANGLES)) return toast(`This mesh has more than ${MAX_CSG_TRIANGLES.toLocaleString("en")} faces, too many to rebuild.`, "info");
+  if (meshes.some((m) => m.triangles.length / 9 > csgLimit())) return toast(`This mesh has more than ${MAX_CSG_TRIANGLES.toLocaleString("en")} faces, too many to rebuild.`, "info");
   const units = s.doc.info.units;
   const points = dialogInput("Number of Points", String(rebuild.points));
   const u = dialogInput("U Direction", String(rebuild.u));
@@ -559,7 +559,7 @@ export async function filletSurfaceDialog(): Promise<void> {
   if (!s || pair.length !== 2) return;
   const [a, b] = [s.solidTriangles(pair[0].id), s.solidTriangles(pair[1].id)];
   if (isClosedMesh(a) || isClosedMesh(b)) return toast("Create Fillet Surface takes two open surfaces: Fillet Edge rounds a solid's edges.", "info");
-  if ((a.length + b.length) / 9 > MAX_CSG_TRIANGLES) return toast(`These meshes have more than ${MAX_CSG_TRIANGLES.toLocaleString("en")} faces between them, too many to fillet.`, "info");
+  if ((a.length + b.length) / 9 > csgLimit()) return toast(`These meshes have more than ${MAX_CSG_TRIANGLES.toLocaleString("en")} faces between them, too many to fillet.`, "info");
   const units = s.doc.info.units;
   const radius = dialogInput("Fillet Radius", formatLengthValue(fillet.radius, units));
   const section = dialogSelect(

@@ -2,13 +2,127 @@
 // for the 3D view to show a solid subtraction saved without its body (FORMAT.md §3D), and for
 // Intersect Solids. Each mesh is a closed triangle soup, 9 numbers a triangle; the result is one
 // too, with the edges where its faces meet at a crease.
+//
+// The same code is in Rust (../rust/csg), built to WebAssembly (../csg.wasm): step for step, so its
+// numbers are these to the bit, four to six times faster and in a third of the memory. A program
+// that hands it over (useCsgWasm) has every function here run on it; until then, and whenever it
+// can't, the TypeScript does the work. Change one, change the other: csgWasm.check.ts compares them.
 
 /**
- * Most triangles a boolean takes on. Measured on a wall with a window cut in it: 43,000 triangles take
- * under a second, 270,000 about 7 seconds, and 1,080,000 about 84 seconds, which freezes the tab. The
- * cost grows faster than the mesh, so this is where it stops being sane to run on the page.
+ * Most triangles a boolean takes on in the TypeScript. Measured on a wall with a window cut in it:
+ * 43,000 triangles take a third of a second, 270,000 about 2 seconds, and a million would freeze the
+ * tab. The WebAssembly takes on any number (csgLimit): 0.1, 0.4 and 2 seconds.
  */
 export const MAX_CSG_TRIANGLES = 300_000;
+
+/** csg.wasm's exports (rust/csg/src/wasm.rs): numbers in and out through its memory. */
+interface CsgExports {
+  memory: { buffer: ArrayBuffer };
+  csg_alloc(len: number): number;
+  csg_free(p: number, len: number): void;
+  csg_run(op: number, p: number, len: number, max: number, cos: number, flag: number): number;
+  csg_out_ptr(which: number): number;
+  csg_out_len(which: number): number;
+}
+
+/** csg_run's operations */
+const SUBTRACT = 0;
+const INTERSECT = 1;
+const UNION = 2;
+const TRIM = 3;
+const CLEAN = 4;
+const OUTWARD = 5;
+const CREASES = 6;
+
+/** The crease angle's cosine, given to the WebAssembly: its own cos may differ from Math.cos in the last bit. */
+const CREASE = (20 * Math.PI) / 180;
+
+/** The module in use; `broken` once it has trapped, till a fresh one takes its place. */
+let wasm: { module: WebAssembly.Module; exports: CsgExports; renewing: boolean; broken: boolean } | null = null;
+
+/**
+ * Has every boolean here run on csg.wasm, the Rust build of this file, from when it is ready; null
+ * goes back to the TypeScript. Give it the module, or its bytes (the package ships them as
+ * "@rodeo.build/vwx/csg.wasm"). It compiles and starts it without blocking, as the browser asks
+ * of a module this size on the page.
+ */
+export async function useCsgWasm(source: WebAssembly.Module | BufferSource | null): Promise<void> {
+  if (!source) {
+    wasm = null;
+    return;
+  }
+  const module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
+  const instance = await WebAssembly.instantiate(module, {});
+  wasm = { module, exports: instance.exports as unknown as CsgExports, renewing: false, broken: false };
+}
+
+/** Whether the booleans run on csg.wasm (useCsgWasm) rather than the TypeScript. */
+export const csgWasmInUse = (): boolean => !!wasm && !wasm.broken;
+
+/**
+ * Most triangles a boolean takes on now: MAX_CSG_TRIANGLES in the TypeScript, and no limit in the
+ * WebAssembly, which stops only when its 4 GB are full (about 4 million triangles), and then says
+ * there are too many (null) rather than leave it to the TypeScript.
+ */
+export const csgLimit = (): number => (csgWasmInUse() ? Infinity : MAX_CSG_TRIANGLES);
+
+/**
+ * Past this the WebAssembly's memory is let go after an operation, for a fresh module's: it grows to
+ * the largest mesh it has held (220 MB at the limit) and never gives any back.
+ */
+const KEEP_BYTES = 64 * 1024 * 1024;
+
+/**
+ * A fresh instance of the module in place of `old` once it is ready (the old one works till then, unless
+ * broken), and only if `old` is still the one in use: not after useCsgWasm gave another, or null.
+ */
+function renew(old: NonNullable<typeof wasm>): void {
+  if (old.renewing) return;
+  old.renewing = true;
+  WebAssembly.instantiate(old.module, {}).then(
+    (instance) => {
+      if (wasm === old) wasm = { module: old.module, exports: instance.exports as unknown as CsgExports, renewing: false, broken: false };
+    },
+    () => {},
+  );
+}
+
+/**
+ * Operation `op` on csg.wasm; undefined when it isn't in use or fails, so the TypeScript does it, and
+ * null when there are too many triangles: more than `max`, or, for a boolean, more than the
+ * TypeScript's limit when the WebAssembly ran out of memory. `meshes` are laid out as csg_run reads
+ * them: their count, each one's length, then their numbers.
+ */
+function viaWasm(op: number, meshes: readonly ArrayLike<number>[], max: number, flag = 0, crease = CREASE): { triangles: Float64Array; edges: Float64Array } | null | undefined {
+  const w = wasm;
+  if (!w || w.broken) return undefined;
+  const ex = w.exports;
+  let total = 1 + meshes.length;
+  for (const m of meshes) total += m.length;
+  try {
+    const p = ex.csg_alloc(total);
+    const into = new Float64Array(ex.memory.buffer, p, total);
+    into[0] = meshes.length;
+    let at = 1 + meshes.length;
+    meshes.forEach((m, i) => {
+      into[1 + i] = m.length;
+      into.set(m, at);
+      at += m.length;
+    });
+    const done = ex.csg_run(op, p, total, max, Math.cos(crease), flag);
+    ex.csg_free(p, total);
+    const take = (which: number): Float64Array => new Float64Array(ex.memory.buffer, ex.csg_out_ptr(which), ex.csg_out_len(which)).slice();
+    const out = done < 0 ? null : { triangles: take(0), edges: take(1) };
+    if (ex.memory.buffer.byteLength > KEEP_BYTES) renew(w);
+    return out;
+  } catch {
+    // a trap (out of memory, or a fault) leaves the module's state unknown: the TypeScript does this
+    // one, and a fresh module the next
+    w.broken = true;
+    renew(w);
+    return op <= TRIM && total / 9 > MAX_CSG_TRIANGLES ? null : undefined;
+  }
+}
 /** Points this close, as a share of the meshes' size, are one point. */
 const EPSILON = 1e-7;
 
@@ -147,6 +261,8 @@ class Node {
  * piece then turned round if it encloses a negative volume. Points within `weld` are one.
  */
 export function outward(tris: ArrayLike<number>, weld: number): Float64Array {
+  const fast = viaWasm(OUTWARD, [tris], weld);
+  if (fast) return fast.triangles;
   const out = Float64Array.from(tris);
   const count = Math.floor(out.length / 9);
   const ids = new Map<string, number>();
@@ -251,10 +367,22 @@ function frameOf(meshes: ArrayLike<number>[]): { cx: number; cy: number; cz: num
  * pairs triangles by the sides they share). Points within `tol` are one.
  */
 function stitch(polys: Poly[], tol: number): Poly[] {
-  // each distinct corner once, in a grid of cells about a 64th of the result's size
+  // each distinct corner once, in a grid of cells about a side long (a 64th of the result's size at
+  // most), so each holds a few corners however many there are
   let size = 0;
   for (const q of polys) for (const v of q.p) size = Math.max(size, Math.abs(v));
-  const cellSize = Math.max((2 * size) / 64, tol * 4);
+  let total = 0;
+  let count = 0;
+  for (const q of polys) {
+    const n = q.p.length / 3;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const [dx, dy, dz] = [q.p[3 * j] - q.p[3 * i], q.p[3 * j + 1] - q.p[3 * i + 1], q.p[3 * j + 2] - q.p[3 * i + 2]];
+      total += Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    count += n;
+  }
+  const cellSize = Math.max(Math.min((2 * size) / 64, count ? total / count : Infinity), tol * 4);
   const cells = new Map<string, number[]>();
   const pts: number[] = [];
   const seen = new Map<string, number>();
@@ -278,15 +406,22 @@ function stitch(polys: Poly[], tol: number): Poly[] {
     const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
     const len = Math.hypot(d[0], d[1], d[2]);
     if (!(len > 2 * tol)) return [];
-    // samples half a cell apart: every point of the side is within a quarter cell of one, so the
-    // cells a quarter cell (and tol) either way of each sample hold every corner near the side
+    // the cells of the side's box, tol bigger, when they are few (most sides are a cell or two long)
+    const lo = [0, 1, 2].map((k) => Math.floor((Math.min(p[k], q[k]) - tol) / cellSize));
+    const hi = [0, 1, 2].map((k) => Math.floor((Math.max(p[k], q[k]) + tol) / cellSize));
     const keys = new Set<string>();
-    const steps = Math.ceil(len / (cellSize / 2));
-    const o = cellSize / 4 + tol;
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps;
-      const at = [p[0] + d[0] * t, p[1] + d[1] * t, p[2] + d[2] * t];
-      for (const dx of [-o, o]) for (const dy of [-o, o]) for (const dz of [-o, o]) keys.add(cellKey(at[0] + dx, at[1] + dy, at[2] + dz));
+    if ((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1) <= 27) {
+      for (let i = lo[0]; i <= hi[0]; i++) for (let j = lo[1]; j <= hi[1]; j++) for (let k = lo[2]; k <= hi[2]; k++) keys.add(`${i},${j},${k}`);
+    } else {
+      // else those round samples half a cell apart: every point of the side is within a quarter cell
+      // of one, so the cells a quarter cell (and tol) either way of each hold every corner near it
+      const steps = Math.ceil(len / (cellSize / 2));
+      const o = cellSize / 4 + tol;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const at = [p[0] + d[0] * t, p[1] + d[1] * t, p[2] + d[2] * t];
+        for (const dx of [-o, o]) for (const dy of [-o, o]) for (const dz of [-o, o]) keys.add(cellKey(at[0] + dx, at[1] + dy, at[2] + dz));
+      }
     }
     const found: { t: number; n: number }[] = [];
     for (const k of keys) {
@@ -297,7 +432,8 @@ function stitch(polys: Poly[], tol: number): Poly[] {
         if (Math.hypot(v[0] - d[0] * t, v[1] - d[1] * t, v[2] - d[2] * t) <= tol) found.push({ t, n });
       }
     }
-    found.sort((a, b) => a.t - b.t);
+    // along the side, and two as far along in the order they were first seen, so the cells' size doesn't matter
+    found.sort((a, b) => a.t - b.t || a.n - b.n);
     const out: number[] = [];
     for (const { n } of found) out.push(pts[3 * n], pts[3 * n + 1], pts[3 * n + 2]);
     return out;
@@ -449,6 +585,8 @@ function flipSlivers(at: readonly number[], faces: (Face | null)[], weld: number
  * closed: for a solid that is to be printed or exported.
  */
 export function cleanMesh(tris: ArrayLike<number>, shortest: number): number[] {
+  const fast = viaWasm(CLEAN, [tris], shortest);
+  if (fast) return Array.from(fast.triangles);
   const { at, faces } = indexed(tris, shortest / 100);
   const into = at.map((_, i) => i).slice(0, at.length / 3);
   const root = (v: number): number => {
@@ -529,10 +667,12 @@ const tooMany = (meshes: ArrayLike<number>[], max = MAX_CSG_TRIANGLES): boolean 
 
 /**
  * `a` with each of `cuts` taken away, as triangles with its crease edges; null when the meshes
- * hold more than `max` (MAX_CSG_TRIANGLES) triangles between them.
+ * hold more than `max` (csgLimit) triangles between them.
  */
-export function subtractMeshes(a: ArrayLike<number>, cuts: ArrayLike<number>[], max = MAX_CSG_TRIANGLES): { triangles: Float64Array; edges: Float64Array } | null {
+export function subtractMeshes(a: ArrayLike<number>, cuts: ArrayLike<number>[], max = csgLimit()): { triangles: Float64Array; edges: Float64Array } | null {
   if (tooMany([a, ...cuts], max)) return null;
+  const fast = viaWasm(SUBTRACT, [a, ...cuts], max);
+  if (fast !== undefined) return fast;
   const f = frameOf([a, ...cuts]);
   if (!f) return { triangles: new Float64Array(), edges: new Float64Array() };
   const { cx, cy, cz, eps } = f;
@@ -543,10 +683,13 @@ export function subtractMeshes(a: ArrayLike<number>, cuts: ArrayLike<number>[], 
 
 /**
  * The volume all of `meshes` enclose, as triangles with its crease edges (none when they don't
- * all overlap); null when they hold more than MAX_CSG_TRIANGLES triangles between them.
+ * all overlap); null when they hold more than csgLimit() triangles between them.
  */
 export function intersectMeshes(meshes: ArrayLike<number>[]): { triangles: Float64Array; edges: Float64Array } | null {
-  if (tooMany(meshes)) return null;
+  const max = csgLimit();
+  if (tooMany(meshes, max)) return null;
+  const fast = viaWasm(INTERSECT, meshes, max);
+  if (fast !== undefined) return fast;
   const f = frameOf(meshes);
   if (!f) return { triangles: new Float64Array(), edges: new Float64Array() };
   const { cx, cy, cz, eps } = f;
@@ -572,10 +715,13 @@ export function intersectMeshes(meshes: ArrayLike<number>[]): { triangles: Float
 
 /**
  * The parts of `a`, closed or an open surface, inside or outside the closed `cutter`, with no new faces made
- * where it's cut; null when they hold more than MAX_CSG_TRIANGLES triangles between them.
+ * where it's cut; null when they hold more than csgLimit() triangles between them.
  */
 export function trimmedMesh(a: ArrayLike<number>, cutter: ArrayLike<number>, keepInside: boolean): { triangles: Float64Array; edges: Float64Array } | null {
-  if (tooMany([a, cutter])) return null;
+  const max = csgLimit();
+  if (tooMany([a, cutter], max)) return null;
+  const fast = viaWasm(TRIM, [a, cutter], max, keepInside ? 1 : 0);
+  if (fast !== undefined) return fast;
   const f = frameOf([a, cutter]);
   if (!f) return { triangles: new Float64Array(), edges: new Float64Array() };
   const { cx, cy, cz, eps } = f;
@@ -587,10 +733,12 @@ export function trimmedMesh(a: ArrayLike<number>, cutter: ArrayLike<number>, kee
 
 /**
  * The volume any of `meshes` enclose, as triangles with its crease edges; null when they hold more
- * than `max` (MAX_CSG_TRIANGLES) triangles between them.
+ * than `max` (csgLimit) triangles between them.
  */
-export function unionMeshes(meshes: ArrayLike<number>[], max = MAX_CSG_TRIANGLES): { triangles: Float64Array; edges: Float64Array } | null {
+export function unionMeshes(meshes: ArrayLike<number>[], max = csgLimit()): { triangles: Float64Array; edges: Float64Array } | null {
   if (tooMany(meshes, max)) return null;
+  const fast = viaWasm(UNION, meshes, max);
+  if (fast !== undefined) return fast;
   const f = frameOf(meshes);
   if (!f) return { triangles: new Float64Array(), edges: new Float64Array() };
   const { cx, cy, cz, eps } = f;
@@ -599,8 +747,10 @@ export function unionMeshes(meshes: ArrayLike<number>[], max = MAX_CSG_TRIANGLES
   return finish(result, f);
 }
 
-/** Sides two triangles share, welded at `weld`, where their faces meet at more than `crease` radians. */
-export function creaseEdges(tris: ArrayLike<number>, weld: number, crease = (20 * Math.PI) / 180): number[] {
+/** Sides two triangles share, welded at `weld`, where their faces meet at more than `crease` radians (20°). */
+export function creaseEdges(tris: ArrayLike<number>, weld: number, crease = CREASE): number[] {
+  const fast = viaWasm(CREASES, [tris], weld, 0, crease);
+  if (fast) return Array.from(fast.edges);
   const key = (i: number): string => `${Math.round(tris[i] / weld)},${Math.round(tris[i + 1] / weld)},${Math.round(tris[i + 2] / weld)}`;
   const sides = new Map<string, { at: number[]; n: number[][] }>();
   for (let i = 0; i + 8 < tris.length; i += 9) {

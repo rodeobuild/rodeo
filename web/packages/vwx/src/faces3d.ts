@@ -40,11 +40,14 @@ export function facesOf(tris: ArrayLike<number>): number[][] {
     while (root[i] !== i) i = root[i] = root[root[i]];
     return i;
   };
-  const byEdge = new Map<string, number[]>();
+  // an edge is a number, its lower point's times the count of points plus its other's: a string for each of
+  // millions of edges took seconds
+  const count = pts.length / 3;
+  const byEdge = new Map<number, number[]>();
   corners.forEach((t, i) => {
     for (let k = 0; k < 3; k++) {
       const [u, v] = [t[k], t[(k + 1) % 3]];
-      const key = u < v ? `${u} ${v}` : `${v} ${u}`;
+      const key = u < v ? u * count + v : v * count + u;
       const list = byEdge.get(key) ?? [];
       list.push(i);
       byEdge.set(key, list);
@@ -73,7 +76,7 @@ export function facesOf(tris: ArrayLike<number>): number[][] {
       asTriangles(list);
       continue;
     }
-    const loop = outline(list.map((i) => corners[i]));
+    const loop = outline(list.map((i) => corners[i]), count);
     if (!loop) {
       asTriangles(list);
       continue;
@@ -93,15 +96,18 @@ function normal(pts: readonly number[], a: number, b: number, c: number): [numbe
   return len > 0 ? [n[0] / len, n[1] / len, n[2] / len] : null;
 }
 
-/** The one outline of triangles that share edges, in their winding; null for a hole, or an outline touching itself. */
-function outline(tris: readonly (readonly [number, number, number])[]): number[] | null {
-  const edges = new Set<string>();
-  for (const t of tris) for (let k = 0; k < 3; k++) edges.add(`${t[k]} ${t[(k + 1) % 3]}`);
+/**
+ * The one outline of triangles that share edges, in their winding; null for a hole, or an outline touching itself.
+ * `count` is how many points there are, which numbers an edge from u to v as u × count + v.
+ */
+function outline(tris: readonly (readonly [number, number, number])[], count: number): number[] | null {
+  const edges = new Set<number>();
+  for (const t of tris) for (let k = 0; k < 3; k++) edges.add(t[k] * count + t[(k + 1) % 3]);
   const next = new Map<number, number>();
   for (const t of tris) {
     for (let k = 0; k < 3; k++) {
       const [u, v] = [t[k], t[(k + 1) % 3]];
-      if (edges.has(`${v} ${u}`)) continue;
+      if (edges.has(v * count + u)) continue;
       if (next.has(u)) return null;
       next.set(u, v);
     }

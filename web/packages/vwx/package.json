@@ -14,6 +14,7 @@
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
     },
+    "./csg.wasm": "./csg.wasm",
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
@@ -21,6 +22,7 @@
   },
   "files": [
     "dist/",
+    "csg.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",

@@ -4,7 +4,7 @@
 
 ## csg.js
 
-`src/csg.ts` does Boolean operations on meshes by BSP trees after Evan Wallace's csg.js (https://github.com/evanw/csg.js), rewritten in TypeScript for Rodeo's meshes.
+`src/csg.ts` does Boolean operations on meshes by BSP trees after Evan Wallace's csg.js (https://github.com/evanw/csg.js), rewritten in TypeScript for Rodeo's meshes, and `rust/csg` (built into `csg.wasm`) does the same in Rust.
 
 ```text
 MIT License

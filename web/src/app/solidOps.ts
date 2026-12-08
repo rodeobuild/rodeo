@@ -28,14 +28,20 @@ const TANGENT = (35 * Math.PI) / 180;
 /** points along a quarter circle of a fillet */
 const FILLET_STEPS = 12;
 
-/** How close two points are to count as one in this mesh: a millionth of its size. */
-function toleranceOf(tris: ArrayLike<number>): number {
+/** The mesh's lowest and highest x, y and z. */
+function boundsOf(tris: ArrayLike<number>): { lo: number[]; hi: number[] } {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < tris.length; i++) {
     lo[i % 3] = Math.min(lo[i % 3], tris[i]);
     hi[i % 3] = Math.max(hi[i % 3], tris[i]);
   }
+  return { lo, hi };
+}
+
+/** How close two points are to count as one in this mesh: a millionth of its size. */
+function toleranceOf(tris: ArrayLike<number>): number {
+  const { lo, hi } = boundsOf(tris);
   return Math.max(1e-6, Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 1e-6);
 }
 
@@ -52,23 +58,31 @@ export interface Indexed {
  * or the mesh would read as open along it. An open mesh's rim is left alone.
  */
 export function stitched(flat: ArrayLike<number>): Indexed {
-  const tol = toleranceOf(flat);
+  const { lo, hi } = boundsOf(flat);
+  const tol = Math.max(1e-6, Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 1e-6);
   const points: Vec3[] = [];
-  const cells = new Map<string, number[]>();
+  // cells 2 × tol on a side, by x, then by y and z as one number counted from below the mesh, which stays whole
+  const [y0, z0] = [Math.floor(lo[1] / (2 * tol)) - 1, Math.floor(lo[2] / (2 * tol)) - 1];
+  const nz = Math.floor(hi[2] / (2 * tol)) - z0 + 2;
+  const cells = new Map<number, Map<number, number[]>>();
   const pointAt = (p: Vec3): number => {
     const [cx, cy, cz] = [Math.floor(p[0] / (2 * tol)), Math.floor(p[1] / (2 * tol)), Math.floor(p[2] / (2 * tol))];
     for (let x = cx - 1; x <= cx + 1; x++) {
+      const row = cells.get(x);
+      if (!row) continue;
       for (let y = cy - 1; y <= cy + 1; y++) {
         for (let z = cz - 1; z <= cz + 1; z++) {
-          for (const i of cells.get(`${x},${y},${z}`) ?? []) if (length(sub(points[i], p)) <= tol) return i;
+          for (const i of row.get((y - y0) * nz + (z - z0)) ?? []) if (length(sub(points[i], p)) <= tol) return i;
         }
       }
     }
     points.push(p);
-    const key = `${cx},${cy},${cz}`;
-    const cell = cells.get(key);
+    let row = cells.get(cx);
+    if (!row) cells.set(cx, (row = new Map()));
+    const key = (cy - y0) * nz + (cz - z0);
+    const cell = row.get(key);
     if (cell) cell.push(points.length - 1);
-    else cells.set(key, [points.length - 1]);
+    else row.set(key, [points.length - 1]);
     return points.length - 1;
   };
   const whole: [number, number, number][] = [];
@@ -99,17 +113,51 @@ export function stitched(flat: ArrayLike<number>): Indexed {
     }
     triangles.push([t[0], t[1], t[2]]);
   };
+  // The points on each triangle's sides are looked for in a grid of cells about as big as its sides are long,
+  // in the cells its box covers; trying every point for every triangle took minutes past a few hundred thousand.
+  let sides = 0;
+  for (const [a, b, c] of whole) sides += length(sub(points[b], points[a])) + length(sub(points[c], points[b])) + length(sub(points[a], points[c]));
+  // at most 2^17 cells a way, so a cell's number stays whole
+  const step = Math.max(whole.length ? sides / (3 * whole.length) : 0, Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 ** 17, tol);
+  const span = [0, 1, 2].map((k) => Math.floor((hi[k] - lo[k]) / step) + 1);
+  const cellOf = (k: number, v: number): number => Math.min(span[k] - 1, Math.max(0, Math.floor((v - lo[k]) / step)));
+  const grid = new Map<number, number[]>();
+  points.forEach((p, i) => {
+    const key = (cellOf(0, p[0]) * span[1] + cellOf(1, p[1])) * span[2] + cellOf(2, p[2]);
+    const cell = grid.get(key);
+    if (cell) cell.push(i);
+    else grid.set(key, [i]);
+  });
   for (const t of whole) {
     const [a, b, c] = t.map((i) => points[i]);
+    const [min, max] = [[0, 1, 2].map((k) => Math.min(a[k], b[k], c[k]) - tol), [0, 1, 2].map((k) => Math.max(a[k], b[k], c[k]) + tol)];
     const near: number[] = [];
-    points.forEach((p, i) => {
-      for (let k = 0; k < 3; k++) if (p[k] < Math.min(a[k], b[k], c[k]) - tol || p[k] > Math.max(a[k], b[k], c[k]) + tol) return;
+    const tryPoint = (i: number): void => {
+      const p = points[i];
+      for (let k = 0; k < 3; k++) if (p[k] < min[k] || p[k] > max[k]) return;
       if (onSide(i, t[0], t[1]) || onSide(i, t[1], t[2]) || onSide(i, t[2], t[0])) near.push(i);
-    });
+    };
+    const [from, to] = [[0, 1, 2].map((k) => cellOf(k, min[k])), [0, 1, 2].map((k) => cellOf(k, max[k]))];
+    if ((to[0] - from[0] + 1) * (to[1] - from[1] + 1) * (to[2] - from[2] + 1) > grid.size) {
+      for (let i = 0; i < points.length; i++) tryPoint(i);
+    } else {
+      for (let x = from[0]; x <= to[0]; x++) {
+        for (let y = from[1]; y <= to[1]; y++) {
+          for (let z = from[2]; z <= to[2]; z++) for (const i of grid.get((x * span[1] + y) * span[2] + z) ?? []) tryPoint(i);
+        }
+      }
+      // in the points' order, as trying them all would have them
+      near.sort((m, n) => m - n);
+    }
     divide(t, near);
   }
   // the same points now share exact numbers, so outward's welding can't split them
-  const flatAgain = triangles.flatMap(([a, b, c]) => [...points[a], ...points[b], ...points[c]]);
+  const flatAgain = new Float64Array(9 * triangles.length);
+  triangles.forEach(([a, b, c], i) => {
+    flatAgain.set(points[a], 9 * i);
+    flatAgain.set(points[b], 9 * i + 3);
+    flatAgain.set(points[c], 9 * i + 6);
+  });
   const out = outward(flatAgain, tol / 4);
   const facing = triangles.map((t, i): readonly [number, number, number] => (out[9 * i + 3] === flatAgain[9 * i + 3] && out[9 * i + 4] === flatAgain[9 * i + 4] && out[9 * i + 5] === flatAgain[9 * i + 5] ? t : [t[0], t[2], t[1]]));
   return { points, triangles: facing, tol };
@@ -179,16 +227,17 @@ function withoutSpareCorners(points: readonly Vec3[], triangles: readonly (reado
 
 /** Whether every side of the mesh is shared by two triangles. */
 export function isClosedMesh(triangles: ArrayLike<number>): boolean {
-  const { triangles: list } = stitched(triangles);
-  const sides = new Map<string, number>();
+  const { points, triangles: list } = stitched(triangles);
+  const sides = new Map<number, number>();
   for (const t of list) {
     for (let k = 0; k < 3; k++) {
       const [a, b] = [t[k], t[(k + 1) % 3]];
-      const key = a < b ? `${a},${b}` : `${b},${a}`;
+      const key = a < b ? a * points.length + b : b * points.length + a;
       sides.set(key, (sides.get(key) ?? 0) + 1);
     }
   }
-  return [...sides.values()].every((n) => n === 2);
+  for (const n of sides.values()) if (n !== 2) return false;
+  return true;
 }
 
 /** The solid's triangles with its sides all shared and its faces all facing out, as the booleans need them. */

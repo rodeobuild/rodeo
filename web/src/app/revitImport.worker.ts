@@ -6,6 +6,7 @@
 
 import init, * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { withRetries } from "./rvtBrowser.ts";
+import { loadCsgWasm } from "./csgWasm.ts";
 import { readDetailWith, readerTrapped, readPlainWith, readWith } from "@rodeo.build/rvt/rvtModel";
 import { revitDrawing, revitGrids, revitLevels, type RevitReply, type RevitRequest } from "./revitImport.ts";
 
@@ -19,6 +20,8 @@ self.onmessage = async (e: MessageEvent<RevitRequest>) => {
   try {
     say("Loading the Revit reader");
     await withRetries(() => init({ module_or_path: new URL("../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) }));
+    // openings are cut from wall bodies with the booleans' WebAssembly
+    await loadCsgWasm();
     read = e.data.plain ? readPlainWith(rvt, e.data.bytes, say) : readWith(rvt, e.data.bytes, say);
     // a model read plain is one the full read ran out of memory on: its grids are left out too
     grids = e.data.plain ? undefined : revitGrids(rvt, e.data.bytes, say);

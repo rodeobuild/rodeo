@@ -38,9 +38,18 @@ declare class AbortSignal {
 /** Random numbers good enough for ids. */
 declare const crypto: { getRandomValues<T extends ArrayBufferView>(array: T): T };
 
-/** Only what a package needs to tell a WebAssembly module's trap from its own errors. */
+/**
+ * What a package needs to tell a WebAssembly module's trap from its own errors, and to start a module the
+ * program hands it (compiled, or its bytes), without blocking.
+ */
 declare namespace WebAssembly {
   class RuntimeError extends Error {}
+  class Module {}
+  class Instance {
+    readonly exports: Record<string, unknown>;
+  }
+  function compile(bytes: BufferSource): Promise<Module>;
+  function instantiate(module: Module, imports?: Record<string, unknown>): Promise<Instance>;
 }
 
 /** Bytes a stream takes: the shape the browser, Node 18 and later, Deno and Bun all accept. */

@@ -18,6 +18,20 @@ if (vwx.detect(bytes)) {
 
 `openVwx(bytes)` and `openVwxStream(source)` (a file read a slice at a time, however large) are the reader's own names. The model's modules can be imported one by one (`@rodeo.build/vwx/types`, `@rodeo.build/vwx/geometry`), as Rodeo's editor does. `import { vwxSpec } from "@rodeo.build/vwx/info"` gives what the format is (its extensions, years and `detect`) without loading the reader.
 
+## Mesh booleans
+
+`@rodeo.build/vwx/csg` adds, subtracts and intersects closed meshes and trims surfaces by them (`unionMeshes`, `subtractMeshes`, `intersectMeshes`, `trimmedMesh`), triangles as flat x, y, z numbers. In TypeScript it takes up to 300,000 triangles at a time. Hand it the package's `csg.wasm`, the same sums in Rust (built from `rust/csg`), and they run 4 to 6 times faster, in a third of the memory, with no limit, giving the same numbers:
+
+```js
+import { readFileSync } from "node:fs";
+import { subtractMeshes, useCsgWasm } from "@rodeo.build/vwx/csg";
+
+await useCsgWasm(readFileSync(new URL(import.meta.resolve("@rodeo.build/vwx/csg.wasm"))));
+const cut = subtractMeshes(wall, [window]); // { triangles, edges }, or null past the limit
+```
+
+In a browser, fetch `csg.wasm` from where your bundler puts it and pass its bytes, or a compiled `WebAssembly.Module`. `useCsgWasm(null)` goes back to the TypeScript.
+
 ## Versions
 
 <!-- versions:start -->

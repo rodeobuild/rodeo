@@ -781,6 +781,8 @@ import { gltf } from "@rodeo.build/gltf";
 import { unzip, zipFiles, crc32 } from "@rodeo.build/codecs";
 import { vwx, openVwx } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { csgWasmInUse, subtractMeshes, useCsgWasm } from "@rodeo.build/vwx/csg";
+import { readFileSync } from "node:fs";
 import { dxf } from "@rodeo.build/dxf";
 const ok = (good, what) => { console.log((good ? "ok   " : "FAIL ") + what); if (!good) process.exitCode = 1; };
 const text = (s) => new TextEncoder().encode(s);
@@ -837,6 +839,19 @@ for (const [lib, head] of [[vox, "VOX "], [ms3d, "MS3D000000"], [ac3d, "AC3Db\\n
   const dxfBytes = dxf.write(s.doc);
   const drawing = dxf.read(dxfBytes);
   ok(dxf.detect(dxfBytes) && drawing.entities.length + drawing.meshes.length + drawing.solids.length > 0, "DXF of the box written, told apart and read back");
+}
+{
+  // the booleans' WebAssembly, as the pack ships it, cuts a box from a box with the TypeScript's numbers
+  const box = (x0, y0, z0, x1, y1, z1) => {
+    const c = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
+    return [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [0, 4, 7, 3]].flatMap((f) => [f[0], f[1], f[2], f[0], f[2], f[3]].flatMap((i) => c[i]));
+  };
+  const [a, b] = [box(0, 0, 0, 4000, 200, 2500), box(1500, -50, 900, 2500, 250, 2100)];
+  const ts = subtractMeshes(a, [b]);
+  await useCsgWasm(readFileSync(new URL(import.meta.resolve("@rodeo.build/vwx/csg.wasm"))));
+  const fast = subtractMeshes(a, [b]);
+  const same = (x, y) => x.length === y.length && x.every((v, i) => Object.is(v, y[i]));
+  ok(csgWasmInUse() && same(ts.triangles, fast.triangles) && same(ts.edges, fast.edges), "the booleans' csg.wasm (" + fast.triangles.length / 9 + " triangles) gives the TypeScript's numbers");
 }
 // every package's main entry loads under plain Node; each format package's gives its formats' libraries
 const without = [];

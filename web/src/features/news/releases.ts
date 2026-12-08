@@ -22,6 +22,14 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-08T13:00:00Z",
+    "solids-any-size",
+    "Solid cuts of any size, faster",
+    `Add Solids, Subtract Solids, Intersect Solids and the tools that cut solids now run on WebAssembly built from Rust: 4 to 6 times faster, in a third of the memory, and with no limit on triangles (it was 300,000).
+- A wall of a million triangles joins a beam through it with Add Solids in about ten seconds. Before, Add Solids on meshes this big could freeze for minutes while it checked they were closed.`,
+    "solids",
+  ),
+  release(
     "2026-12-08T12:30:00Z",
     "format-packages-npm",
     "Rodeo's file formats, for any program",

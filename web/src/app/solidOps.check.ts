@@ -369,4 +369,43 @@ assert.equal(typeof shellCopies(cube, 100, true, [{ point: [0, 0, 0], normal: [0
   }
 }
 
+// A big mesh: a wall with each face a grid of 120 × 120 squares (172,800 triangles) and a beam through it. Add
+// Solids asks whether each is closed before joining them; stitched once tried every point against every triangle,
+// minutes on a mesh this size, and now looks only in the cells round each triangle.
+{
+  const grid = (lo: Vec3, hi: Vec3, n: number): number[] => {
+    const out: number[] = [];
+    const at = (axis: number, side: number, u: number, v: number): number[] => {
+      const p = [0, 0, 0];
+      const [a, b] = [(axis + 1) % 3, (axis + 2) % 3];
+      p[axis] = side ? hi[axis] : lo[axis];
+      p[a] = lo[a] + ((hi[a] - lo[a]) * u) / n;
+      p[b] = lo[b] + ((hi[b] - lo[b]) * v) / n;
+      return p;
+    };
+    for (let axis = 0; axis < 3; axis++) {
+      for (let side = 0; side < 2; side++) {
+        for (let u = 0; u < n; u++) {
+          for (let v = 0; v < n; v++) {
+            const [p, q, r, s] = [at(axis, side, u, v), at(axis, side, u + 1, v), at(axis, side, u + 1, v + 1), at(axis, side, u, v + 1)];
+            for (const c of side ? [p, q, r, p, r, s] : [p, r, q, p, s, r]) out.push(...c);
+          }
+        }
+      }
+    }
+    return out;
+  };
+  const wall = grid([0, 0, 0], [4000, 200, 2500], 120);
+  const t0 = performance.now();
+  assert.ok(isClosedMesh(wall));
+  const ms = performance.now() - t0;
+  assert.ok(ms < 20_000, `a ${(wall.length / 9).toLocaleString("en")}-triangle wall took ${ms.toFixed(0)} ms to read as closed`);
+  // one side of it gone: open
+  assert.ok(!isClosedMesh(wall.slice(0, wall.length - 9 * 2 * 120 * 120)));
+  // the beam through it, joined: its corners lie partway along the wall's sides, which stitched splits
+  const joined = unionMeshes([wall, grid([1500, -300, 900], [2500, 500, 2100], 1)]);
+  assert.ok(joined && isClosedMesh(joined.triangles));
+  console.log(`a ${(wall.length / 9).toLocaleString("en")}-triangle wall reads as closed in ${ms.toFixed(0)} ms`);
+}
+
 console.log("all checks passed");

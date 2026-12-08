@@ -52,6 +52,8 @@ Object Info changes Flip, ribs, thickness, spacing, datum and elevation, and **D
 
 Add Solids now takes meshes too, such as the caps Create Planar Caps makes (see 3D Power Pack, below).
 
+There is no limit on how many triangles the solids have: a wall of a million triangles joins a beam through it in about ten seconds.
+
 Subtract Solids and Intersect Solids take only extrudes, multiple extrudes, sweeps and solids, not meshes. A solid changed by Push/Pull, Offset Edge, Tapered Extrude and the like is a mesh, and Object Info reads **Mesh**, so it can be added to but not subtracted from. Subtract Solids refuses a selection whose later solids do not reach into the first, and says why: a drilled hole starts at the layer's level and goes down, so a solid standing on that level needs lowering first with **Modify › Move 3D** (a negative Z offset).
 
 Extrude takes only a length above 0. To go below the layer, extrude upward and then use Move 3D with a negative Z offset.
