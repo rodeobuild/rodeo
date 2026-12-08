@@ -11,11 +11,17 @@
 //     bytes on. Level 1 (311) at 0 ft and Level 2 (245423) at 10.170604 ft on rst 2016 to 2023 and rst 2022.
 //     It is not confirmed on the 2022 LittleHouse and ModelCreation projects: there its Level 2 reads 0 ft
 //     where rvt-rs has 4000 mm, so their storeys stay rvt-rs's (see docs/formats/rvt.md).
+//   - layout C, the 2016 and 2017 rst samples (2026-12-08): the name comes first, the census id 150 to 170 bytes
+//     after it (158 for Roof Level, 166 for Top of Parapet, 168 for Ref Beam system), and the elevation double
+//     247 bytes before the name. On rst 2017 it gives the same heights as the datum frame for the four levels
+//     both read (Top of Parapet 6000 mm, Roof Level 9000 mm, Foundation -1200 mm, FOUNDATION-2700 -2700 mm) and
+//     Ref Beam system 2439 mm, which no frame reads there. Only a nonzero double that is a whole number of
+//     millimetres is read: a zero at that place is some other field.
 // The double is not the elevation after all, or not always: Level 2's datum frame (rvtLevelFrames.ts) puts
 // it at 3000 mm, and so does the layout-B record itself, whose doubles at +288 and +304 read 300 and 600 mm
 // on Level 1 and 3300 and 3600 mm on Level 2; the beams bound to Level 2 top out at 2900 mm and its columns
-// start there. So levelsOfPartitions takes a level's datum frame first and these layouts only for a level
-// whose frame does not read.
+// start there. So levelsOfPartitions takes a level's datum frame first, then layout C, then the layouts A and B,
+// each only for a level the earlier ones do not read.
 // A view named after a level (a plan "Level 2") has its name near the level's id too, but 97 and 39 bytes
 // before it, not 68 or 152 after it, so it is not read as a level.
 //
@@ -52,6 +58,11 @@ const MAX_NAME_CHARACTERS = 60;
 const MIN_NAME_CHARACTERS = 3;
 /** Elevations beyond this, in feet, are not read (about 30 km): a stray double, not a level. */
 const MAX_ELEVATION_FEET = 100_000;
+/** Layout C: where the census id stands after the name, in bytes (150 to 170 on rst 2016 and 2017). */
+const ID_AFTER_NAME_MIN = 150;
+const ID_AFTER_NAME_MAX = 170;
+/** Layout C: where the elevation double stands before the name, in bytes. */
+const ELEVATION_BEFORE_NAME = 247;
 
 /** One level read from its record body. */
 export interface LevelRecord {
@@ -62,8 +73,8 @@ export interface LevelRecord {
   elevation_feet: number;
   /** where the name's first character is, in the partition's bytes */
   offset: number;
-  /** which of LEVEL_LAYOUTS the record reads in, or "frame" for a level read from its datum frame */
-  layout: "B" | "A" | "frame";
+  /** which of LEVEL_LAYOUTS the record reads in, "C" for the name-first layout, or "frame" for a level read from its datum frame */
+  layout: "B" | "A" | "C" | "frame";
 }
 
 /**
@@ -119,21 +130,59 @@ export function findLevelRecords(part: Uint8Array, ids: ReadonlySet<number>, pla
 }
 
 /**
+ * Layout C's levels in one partition: a counted name with a census Level id 150 to 170 bytes after it, and a
+ * nonzero whole-millimetre double 247 bytes before the name (see the header). Each id is kept once, the first
+ * place it reads at. Sorted by id, then by offset.
+ */
+export function findLevelsNamedBefore(part: Uint8Array, ids: ReadonlySet<number>, places: Map<number, number[]> = placesOf(part, ids)): LevelRecord[] {
+  const view = new DataView(part.buffer, part.byteOffset, part.byteLength);
+  const found = new Map<number, LevelRecord>();
+  for (const id of [...ids].sort((a, b) => a - b)) {
+    for (const at of places.get(id) ?? []) {
+      for (let after = ID_AFTER_NAME_MIN; after <= ID_AFTER_NAME_MAX && !found.has(id); after++) {
+        const nameStart = at - after;
+        if (nameStart < 4 + ELEVATION_BEFORE_NAME) continue;
+        const count = view.getUint32(nameStart - 4, true);
+        if (count < MIN_NAME_CHARACTERS || count > MAX_NAME_CHARACTERS || nameStart + 2 * count > part.byteLength) continue;
+        let name = "";
+        let ascii = true;
+        for (let i = 0; i < count && ascii; i++) {
+          const unit = view.getUint16(nameStart + 2 * i, true);
+          if (unit < 0x20 || unit > 0x7e || unit === 0x3c || unit === 0x3e) ascii = false;
+          else name += String.fromCharCode(unit);
+        }
+        if (!ascii) continue;
+        const elevation_feet = view.getFloat64(nameStart - ELEVATION_BEFORE_NAME, true);
+        if (!Number.isFinite(elevation_feet) || Math.abs(elevation_feet) > MAX_ELEVATION_FEET) continue;
+        // a level at zero is not read here (a tiny double near zero is a field, not an elevation): at least 1 mm
+        const mm = elevation_feet * 304.8;
+        if (Math.abs(mm) < 1 || Math.abs(mm - Math.round(mm)) > 1e-3) continue;
+        found.set(id, { id, name, elevation_feet, offset: nameStart, layout: "C" });
+      }
+    }
+  }
+  return [...found.values()].sort((a, b) => a.id - b.id || a.offset - b.offset);
+}
+
+/**
  * The levels of a whole file: every Level id of the census that reads, from each of the file's partitions
  * (inflated member by member, as the grids are). A level's datum frame is taken first (rvtLevelFrames.ts),
- * then the record layouts above for an id no frame reads. Each id is kept once, the first that reads for it
- * (LittleHouse holds two copies of its Level 1, which agree). `levelIds` are the census's Level ids. Sorted
- * by elevation, then id.
+ * then layout C, then the record layouts above, each for an id the earlier ones do not read. Each id is kept
+ * once, the first that reads for it (LittleHouse holds two copies of its Level 1, which agree). `levelIds` are
+ * the census's Level ids. Sorted by elevation, then id.
  */
 export function levelsOfPartitions(parts: Iterable<Uint8Array>, levelIds: ReadonlySet<number>): LevelRecord[] {
   const list = [...parts];
-  // each partition is searched for the ids once, and both readers use that search
+  // each partition is searched for the ids once, and every reader uses that search
   const places = list.map((part) => placesOf(part, levelIds));
   const byId = new Map<number, LevelRecord>();
   list.forEach((part, k) => {
     for (const f of findLevelFrames(part, levelIds, places[k])) {
       if (!byId.has(f.id)) byId.set(f.id, { id: f.id, name: f.name, elevation_feet: f.elevation_feet, offset: f.offset, layout: "frame" });
     }
+  });
+  list.forEach((part, k) => {
+    for (const rec of findLevelsNamedBefore(part, levelIds, places[k])) if (!byId.has(rec.id)) byId.set(rec.id, rec);
   });
   list.forEach((part, k) => {
     for (const rec of findLevelRecords(part, levelIds, places[k])) if (!byId.has(rec.id)) byId.set(rec.id, rec);

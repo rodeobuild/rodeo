@@ -7,7 +7,9 @@
 //   - a datum frame stands after the name, 440 to 456 bytes on (412 to 422 on 2019): the plane's X and
 //     Y axes, two horizontal unit vectors at right angles (their z is 0), then the plane's origin, whose
 //     z is the level's elevation in feet (the origin's third double, 8 bytes before the frame's X: frame - 8 + 24 - 24);
-//   - a second copy of the nine doubles (the origin and both axes) sits 150 to 170 bytes after the first.
+//   - a second copy of the nine doubles (the origin and both axes) sits 150 to 170 bytes after the first; on
+//     2015 the copy of "02 - Floor" sits 258 bytes after it (its nine doubles equal, 2026-12-08), so the copy
+//     may sit 250 to 265 bytes on.
 // The elevations agree with the names where a name says a height ("FOUNDATION-2700" at -2700 mm) and with the
 // elements placed on each level, as rvt-rs reads them on rst 2024: walls from -2700 mm (FOUNDATION-2700) and
 // -1200 mm (Foundation), columns from -1200 mm and up to 2439 mm (Ref Beam system) and 6000 mm (Top of Parapet),
@@ -25,6 +27,9 @@ const FRAME_MAX = 600;
 /** The copy of the nine doubles (origin, X and Y) sits this many bytes after the first copy. */
 const COPY_MIN_SHIFT = 150;
 const COPY_MAX_SHIFT = 170;
+/** The copy may also sit this far after the first (2015's "02 - Floor", 258 bytes). */
+const COPY_LATE_MIN_SHIFT = 250;
+const COPY_LATE_MAX_SHIFT = 265;
 /** The shortest and longest names read (a counted UTF-16 string of printable ASCII, no angle brackets). */
 const MIN_NAME_CHARACTERS = 3;
 const MAX_NAME_CHARACTERS = 60;
@@ -58,15 +63,17 @@ function horizontalFrameAt(dv: DataView, q: number): boolean {
   );
 }
 
-/** Whether the nine doubles from 24 bytes before the frame (origin, X, Y) come again 150 to 170 bytes on. */
+/** Whether the nine doubles from 24 bytes before the frame (origin, X, Y) come again 150 to 170, or 250 to 265, bytes on. */
 function copyAgrees(dv: DataView, q: number): boolean {
   const block = q - 24;
-  for (let shift = COPY_MIN_SHIFT; shift <= COPY_MAX_SHIFT; shift++) {
-    const copy = block + shift;
-    if (copy < 0 || copy + 72 > dv.byteLength) continue;
-    let same = true;
-    for (let i = 0; i < 9 && same; i++) same = dv.getFloat64(copy + 8 * i, true) === dv.getFloat64(block + 8 * i, true);
-    if (same) return true;
+  for (const [min, max] of [[COPY_MIN_SHIFT, COPY_MAX_SHIFT], [COPY_LATE_MIN_SHIFT, COPY_LATE_MAX_SHIFT]]) {
+    for (let shift = min; shift <= max; shift++) {
+      const copy = block + shift;
+      if (copy < 0 || copy + 72 > dv.byteLength) continue;
+      let same = true;
+      for (let i = 0; i < 9 && same; i++) same = dv.getFloat64(copy + 8 * i, true) === dv.getFloat64(block + 8 * i, true);
+      if (same) return true;
+    }
   }
   return false;
 }
@@ -111,7 +118,7 @@ export function placesOf(part: Uint8Array, ids: ReadonlySet<number>): Map<number
 
 /**
  * The level read from the name at `nameStart` in `part` by its datum frame, or null. The frame must follow the
- * name (300 to 600 bytes on) with its copy 150 to 170 bytes after it. Nothing checks the id here: the caller
+ * name (300 to 600 bytes on) with its copy 150 to 170 (or 250 to 265) bytes after it. Nothing checks the id here: the caller
  * finds the name from a census id (findLevelFrames).
  */
 export function readLevelFrame(part: Uint8Array, nameStart: number): { name: string; elevation_feet: number; frame: number } | null {

@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { readCompoundFile } from "./cfb.ts";
-import { findLevelRecords, LEVEL_ELEVATION_OFFSET, LEVEL_ELEVATION_OFFSET_A, LEVEL_ID_OFFSET, LEVEL_ID_OFFSET_A, levelsOfPartitions, readLevelRecord, type LevelRecord } from "./rvtRecordLevels.ts";
+import { findLevelRecords, findLevelsNamedBefore, LEVEL_ELEVATION_OFFSET, LEVEL_ELEVATION_OFFSET_A, LEVEL_ID_OFFSET, LEVEL_ID_OFFSET_A, levelsOfPartitions, readLevelRecord, type LevelRecord } from "./rvtRecordLevels.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -81,6 +81,31 @@ both.set(levelBytesA("Level 1", 311, 0).subarray(0, 4 + LEVEL_ID_OFFSET_A + 4), 
 both.set(levelBytes("Level 2", 245423, 10.170603674540683), 200);
 const twoLayouts = levelsOfPartitions([both], new Set([311, 245423]));
 check(twoLayouts.length === 2 && twoLayouts[0].id === 311 && twoLayouts[0].layout === "A" && twoLayouts[1].id === 245423 && twoLayouts[1].layout === "B", `a partition holding both layouts gives both levels once (${twoLayouts.map((r) => r.name + ":" + r.layout).join(", ")})`);
+
+// layout C: the name first, the census id 166 bytes after it, and the elevation double 247 bytes before it
+function levelBytesC(name: string, id: number, elevationFeet: number, idAfter = 166): Uint8Array {
+  const out = new Uint8Array(480);
+  const view = new DataView(out.buffer);
+  const at = 260;
+  view.setUint32(at - 4, name.length, true);
+  for (let i = 0; i < name.length; i++) view.setUint16(at + 2 * i, name.charCodeAt(i), true);
+  view.setUint32(at + idAfter, id, true);
+  view.setFloat64(at - 247, elevationFeet, true);
+  return out;
+}
+const SIX_THOUSAND_MM = 6000 / 304.8;
+const c = findLevelsNamedBefore(levelBytesC("Top of Parapet", 196629, SIX_THOUSAND_MM), new Set([196629]));
+check(c.length === 1 && c[0].layout === "C" && c[0].name === "Top of Parapet" && c[0].offset === 260 && Math.abs(c[0].elevation_feet * 304.8 - 6000) < 1e-6, `layout C reads a name before its id, 166 bytes on, with the elevation 247 bytes before it (${c.map((r) => r.name + " " + r.layout).join(", ")})`);
+check(findLevelsNamedBefore(levelBytesC("Top of Parapet", 196629, SIX_THOUSAND_MM, 150), new Set([196629])).length === 1, "layout C: the id 150 bytes after the name is read");
+check(findLevelsNamedBefore(levelBytesC("Top of Parapet", 196629, SIX_THOUSAND_MM, 170), new Set([196629])).length === 1, "layout C: the id 170 bytes after the name is read");
+check(findLevelsNamedBefore(levelBytesC("Top of Parapet", 196629, SIX_THOUSAND_MM, 149), new Set([196629])).length === 0, "layout C: an id 149 bytes after the name is not this layout");
+check(findLevelsNamedBefore(levelBytesC("Top of Parapet", 196629, SIX_THOUSAND_MM, 171), new Set([196629])).length === 0, "layout C: an id 171 bytes after the name is not this layout");
+check(findLevelsNamedBefore(levelBytesC("Top of Parapet", 196629, SIX_THOUSAND_MM), new Set([311])).length === 0, "layout C: a record whose id is not a census Level id is left out");
+check(findLevelsNamedBefore(levelBytesC("Foundation", 511122, 0), new Set([511122])).length === 0, "layout C: an elevation of zero is not read (on rst 2016 it is another field)");
+check(findLevelsNamedBefore(levelBytesC("Level 2", 245423, 3000.5 / 304.8), new Set([245423])).length === 0, "layout C: an elevation that is not a whole number of mm is not read");
+check(findLevelsNamedBefore(levelBytesC("Level 2", 245423, 1e-12), new Set([245423])).length === 0, "layout C: a tiny double near zero is not read");
+const cAlone = levelsOfPartitions([levelBytesC("Ref Beam system", 1300863, 2439 / 304.8, 168)], new Set([1300863]));
+check(cAlone.length === 1 && cAlone[0].layout === "C" && Math.abs(cAlone[0].elevation_feet * 304.8 - 2439) < 1e-6, `levelsOfPartitions takes a layout-C level no frame reads (${cAlone.map((r) => r.name + " " + r.layout).join(", ")})`);
 
 // ---- inflating a Partitions stream ------------------------------------------------------------------
 
@@ -157,6 +182,56 @@ if (samples) {
       if (year >= 2024) check(level1?.layout === "B" && (year !== 2024 || level2?.layout === "B"), `${name}: its levels read in layout B`);
     } catch (err) {
       check(false, `${name}: level records (${err instanceof Error ? err.message : String(err)})`);
+    }
+  }
+}
+
+// The levels the import reads, per sample (levelsOfPartitions: the datum frame, then layout C, then layouts A and B),
+// with each name and its elevation in mm, as read on 2026-12-08. A sample not listed here is not checked. 2015 has
+// 41 Level ids, most of them "Level 1" records at zero, so only its count is pinned here (its four named levels are
+// pinned in rvtLevelFrames.check.ts).
+const IMPORT_TABLE: Record<string, Record<number, [string, number]> | "count"> = {
+  "2015-rst_basic_2015.rvt": "count",
+  "2016-rst_basic_2016.rvt": { 311: ["Level 1", 0], 245423: ["Level 2", 3000], 1300863: ["Ref Beam system", 2439], 1351691: ["FOUNDATION-2700", -2700], 196629: ["Top of Parapet", 6000], 417275: ["Roof Level", 9000] },
+  "2017-rst_basic_2017.rvt": { 311: ["Level 1", 0], 245423: ["Level 2", 3000], 1300863: ["Ref Beam system", 2439], 1351691: ["FOUNDATION-2700", -2700], 511122: ["Foundation", -1200], 196629: ["Top of Parapet", 6000], 417275: ["Roof Level", 9000] },
+  "2018-rst_basic_2018.rvt": { 311: ["Level 1", 0], 245423: ["Level 2", 3000], 1351691: ["FOUNDATION-2700", -2700], 196629: ["Top of Parapet", 6000] },
+  "2019-rst_basic_2019.rvt": { 311: ["Level 1", 0], 245423: ["Level 2", 3000], 1351691: ["FOUNDATION-2700", -2700], 515270: ["Level Lower", -550], 1300863: ["Ref Beam system", 2439], 196629: ["Top of Parapet", 6000], 417275: ["Roof Level", 9000] },
+  "2020-rst_basic_2020.rvt": { 311: ["Level 1", 0], 245423: ["Level 2", 3000], 1351691: ["FOUNDATION-2700", -2700], 511122: ["Foundation", -1200], 1300863: ["Ref Beam system", 2439], 196629: ["Top of Parapet", 6000], 417275: ["Roof Level", 9000] },
+  "2021-rst_basic_2021.rvt": { 311: ["Level 1", 0], 245423: ["Level 2", 3000], 1351691: ["FOUNDATION-2700", -2700], 515270: ["Level Lower", -550], 1300863: ["Ref Beam system", 2439], 196629: ["Top of Parapet", 6000], 417275: ["Roof Level", 9000] },
+  "2022-rst_basic_2022.rvt": { 311: ["Level 1", 0], 245423: ["Level 2", 3000], 511122: ["Foundation", -1200], 515270: ["Level Lower", -550], 196629: ["Top of Parapet", 6000], 417275: ["Roof Level", 9000] },
+  "2023-rst_basic_2023.rvt": { 311: ["Level 1", 0], 245423: ["Level 2", 3000], 196629: ["Top of Parapet", 6000] },
+  "2024-rst_basic_2024.rvt": { 311: ["Level 1", 0], 245423: ["Level 2", 3000], 1351691: ["FOUNDATION-2700", -2700], 511122: ["Foundation", -1200], 515270: ["Level Lower", -550], 1300863: ["Ref Beam system", 2439], 196629: ["Top of Parapet", 6000], 417275: ["Roof Level", 9000] },
+  "2025-rst_basic_2025.rvt": { 311: ["Level 1", 0], 245423: ["Level 2", 3000], 515270: ["Level Lower", -550], 196629: ["Top of Parapet", 6000] },
+  "2026-rst_basic_2026.rvt": { 311: ["Level 1", 0] },
+  "2027-rst_basic_2027.rvt": { 311: ["Level 1", 0], 1351691: ["FOUNDATION-2700", -2700], 515270: ["Level Lower", -550] },
+  "2022-LittleHouse.rvt": { 13071: ["Level 1", 0], 15913: ["Level 2", 4000] },
+  "2022-ModelCreation.rvt": { 311: ["Level 1", 0], 3388: ["Ground floor", 0], 694: ["Level 2", 4000] },
+};
+if (samples) {
+  for (const [name, want] of Object.entries(IMPORT_TABLE)) {
+    try {
+      const bytes = new Uint8Array(readFileSync(join(samples, name)));
+      const cfb = readCompoundFile(bytes);
+      const sp = JSON.parse(rvt.savedParameters(bytes, Float64Array.from({ length: 3_000_001 }, (_, i) => i), null)) as {
+        elements?: Record<string, { source_class?: string | null }[]>;
+      };
+      const levelIds = new Set<number>();
+      for (const [id, params] of Object.entries(sp.elements ?? {})) if (params[0]?.source_class === "Level") levelIds.add(Number(id));
+      const parts = [...cfb.keys()].filter((k) => /^Partitions\//.test(k)).map((p) => inflatePartition(cfb.get(p)!()).bytes);
+      const levels = levelsOfPartitions(parts, levelIds);
+      const got = new Map(levels.map((r) => [r.id, r]));
+      console.log(`     ${name}: ${levels.length} levels: ${levels.map((r) => `${r.name} (${r.id}) ${(r.elevation_feet * 304.8).toFixed(1)} mm ${r.layout}`).join("; ")}`);
+      if (want === "count") {
+        check(levels.length === 33 && got.get(118974)?.name === "02 - Floor" && Math.abs((got.get(118974)?.elevation_feet ?? NaN) * 304.8 - 3800) < 0.01, `${name}: 33 levels, 02 - Floor at 3800 mm (from its copy 258 bytes on)`);
+        continue;
+      }
+      const ok = Object.keys(want).length === levels.length && Object.entries(want).every(([id, [nm, mm]]) => {
+        const r = got.get(Number(id));
+        return r !== undefined && r.name === nm && Math.abs(r.elevation_feet * 304.8 - mm) < 0.01;
+      });
+      check(ok, `${name}: exactly the levels in the table, with their names and elevations`);
+    } catch (err) {
+      check(false, `${name}: levels (${err instanceof Error ? err.message : String(err)})`);
     }
   }
 }

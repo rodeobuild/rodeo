@@ -32,7 +32,7 @@ const FOUNDATION_2700 = 1351691;
  * frame 440 bytes after the name (origin, then X and Y: X = (0, -1, 0), Y = (1, 0, 0), origin z = -2700 mm), and
  * the copy of its nine doubles 153 bytes after the first. `vertical` puts Y = (0, 0, 1) as a grid's frame has.
  */
-function levelBytes(name: string, id: number, idGap: number, opts: { vertical?: boolean; noCopy?: boolean } = {}): Uint8Array {
+function levelBytes(name: string, id: number, idGap: number, opts: { vertical?: boolean; noCopy?: boolean; copyGap?: number } = {}): Uint8Array {
   const out = new Uint8Array(1200);
   const dv = new DataView(out.buffer);
   const n = 200;
@@ -51,7 +51,7 @@ function levelBytes(name: string, id: number, idGap: number, opts: { vertical?: 
     y.forEach((v, i) => dv.setFloat64(at + 24 + 8 * i, v, true));
   };
   write(frame);
-  if (!opts.noCopy) write(frame + 153);
+  if (!opts.noCopy) write(frame + (opts.copyGap ?? 153));
   return out;
 }
 
@@ -63,6 +63,9 @@ const at39 = findLevelFrames(levelBytes("Level 1", 311, 39), census);
 check(at39.length === 1 && at39[0].name === "Level 1" && at39[0].delta === 39, "a level whose id is 39 bytes before its name (the 2019 distance) is read");
 check(findLevelFrames(levelBytes("FOUNDATION-2700", FOUNDATION_2700, 71, { vertical: true }), census).length === 0, "a vertical frame (a grid's Y axis) is not a level's datum");
 check(findLevelFrames(levelBytes("FOUNDATION-2700", FOUNDATION_2700, 71, { noCopy: true }), census).length === 0, "a frame with no copy 150 to 170 bytes on is not read");
+const late = findLevelFrames(levelBytes("Floor 2", FOUNDATION_2700, 71, { copyGap: 258 }), census);
+check(late.length === 1 && late[0].name === "Floor 2" && Math.abs(late[0].elevation_feet * FEET + 2700) < 1e-6, "a frame whose copy sits 258 bytes on (2015’s 02 - Floor) is read, as the 2015 sample has it");
+check(findLevelFrames(levelBytes("FOUNDATION-2700", FOUNDATION_2700, 71, { copyGap: 300 }), census).length === 0, "a copy 300 bytes on is not a copy: the frame is not read");
 check(findLevelFrames(levelBytes("FOUNDATION-2700", FOUNDATION_2700, 71), new Set([311])).length === 0, "a record whose id is not a census Level id is left out");
 check(findLevelFrames(levelBytes("L2", FOUNDATION_2700, 71), census).length === 0, "a name of two characters is not read");
 check(readLevelFrame(new Uint8Array(64), 4) === null, "a buffer too short for a frame gives none");
@@ -110,12 +113,15 @@ const EXPECT: Record<string, Record<number, [string, number]>> = {
   "2026-rst_basic_2026.rvt": { 311: ["Level 1", 0] },
   "2027-rst_basic_2027.rvt": { 311: ["Level 1", 0], 515270: ["Level Lower", -550], 1351691: ["FOUNDATION-2700", -2700] },
   "2022-LittleHouse.rvt": { 13071: ["Level 1", 0], 15913: ["Level 2", 4000] },
-  "2022-ModelCreation.rvt": { 311: ["Level 1", 0], 3388: ["Ground floor", 0] },
+  "2022-ModelCreation.rvt": { 311: ["Level 1", 0], 3388: ["Ground floor", 0], 694: ["Level 2", 4000] },
 };
+/** rst 2015 has 41 Level ids, most of them "Level 1" records at zero; these four are the named ones (2026-12-08). */
+const EXPECT_2015: Record<number, [string, number]> = { 118973: ["01 - Entry Level", 0], 118974: ["02 - Floor", 3800], 118975: ["03 - Floor", 7600], 118976: ["Roof", 11400] };
+const EXPECT_2015_COUNT = 33;
 
 const samples = process.env.RVT_SAMPLES;
 if (samples) {
-  for (const name of Object.keys(EXPECT)) {
+  for (const name of [...Object.keys(EXPECT), "2015-rst_basic_2015.rvt"]) {
     try {
       const bytes = new Uint8Array(readFileSync(join(samples, name)));
       const cfb = readCompoundFile(bytes);
@@ -128,6 +134,15 @@ if (samples) {
       for (const [p, read] of cfb) if (/^Partitions\//.test(p)) found.push(...findLevelFrames(inflatePartition(read()).bytes, levelIds));
       const got = new Map(found.map((r) => [r.id, r]));
       console.log(`     ${name}: ${levelIds.size} Level ids; read ${found.length}: ${found.map((r) => `${r.name} (${r.id}) ${(r.elevation_feet * FEET).toFixed(1)} mm`).join("; ")}`);
+      if (name.startsWith("2015")) {
+        // 2015 has many "Level 1" records at zero; only its four named levels and the count are pinned here
+        const ok = found.length === EXPECT_2015_COUNT && Object.entries(EXPECT_2015).every(([id, [nm, mm]]) => {
+          const r = got.get(Number(id));
+          return r !== undefined && r.name === nm && Math.abs(r.elevation_feet * FEET - mm) < 0.01;
+        });
+        check(ok, `${name}: ${EXPECT_2015_COUNT} levels read by frame, its four named levels with their names and elevations (02 - Floor from a copy 258 bytes on)`);
+        continue;
+      }
       const want = EXPECT[name];
       const ok = Object.keys(want).length === found.length && Object.entries(want).every(([id, [nm, mm]]) => {
         const r = got.get(Number(id));
