@@ -14,6 +14,7 @@ import { endLive, showLive } from "../live.ts";
 import { layerPropsOf } from "../layerProps.ts";
 import { commitRaster, imageBox, layerImages, readRaster, targetImage, toPixel } from "../pixels.ts";
 import { maskFor } from "../selection.ts";
+import { quickMaskColour, quickMaskPicture, quickMaskRaster, quickMaskStrokeEnd, quickMaskTouched } from "../quickMask.ts";
 import { cloneRaster, newRaster, type Raster, type Rgb } from "../types.ts";
 import { PAINT_MODES } from "./modes.ts";
 import type { OptValue, PaintMode, StrokeCtx } from "./mode.ts";
@@ -100,6 +101,8 @@ interface Stroke {
   end: Pt;
   /** the animation frame that will draw the live change, or null */
   frame: number | null;
+  /** Quick Mask is on: the stroke paints the mask (quickMask.ts), not the picture */
+  qm: boolean;
 }
 
 /** True when drawing point `p` lies inside `box`. */
@@ -251,6 +254,7 @@ export class PaintTool extends BaseTool {
       step: 1,
       end: { x: 0, y: 0 },
       frame: null,
+      qm: false,
     };
     this.stroke = s;
     void this.start(s);
@@ -277,7 +281,11 @@ export class PaintTool extends BaseTool {
     this.stroke = null;
     s.dead = true;
     if (s.frame !== null) cancelAnimationFrame(s.frame);
-    endLive(s.id, true);
+    if (s.qm && s.ctx) {
+      // Quick Mask: the mask goes back to how the stroke found it
+      quickMaskStrokeEnd(s.ctx.before);
+      this.env.requestDraw();
+    } else endLive(s.id, true);
   }
 
   key(e: KeyboardEvent): boolean {
@@ -437,19 +445,30 @@ export class PaintTool extends BaseTool {
       return;
     }
     if (s.dead) return;
+    // Quick Mask on: the stroke paints its mask instead of the picture (quickMask.ts)
+    const onMask = quickMaskRaster();
+    if (onMask) {
+      if (quickMaskPicture() !== s.id || onMask.width !== raster.width || onMask.height !== raster.height) {
+        toast("Quick Mask is on another picture: turn it off first.", "info");
+        this.drop(s);
+        return;
+      }
+      s.qm = true;
+      raster = onMask;
+    }
     const { width: w, height: h } = raster;
-    rememberHistory(s.id, raster);
+    if (!s.qm) rememberHistory(s.id, raster);
     this.sizes.set(s.id, { w, h });
     const box = imageBox(s.obj);
-    const hist = historyOf(s.id);
+    const hist = s.qm ? null : historyOf(s.id);
     const opts = { ...this.optsOf(s.mode) };
     const ctx: StrokeCtx = {
       raster,
       before: cloneRaster(raster),
       history: hist && hist.width === w && hist.height === h ? hist : null,
-      mask: maskFor(box, w, h),
-      fg: foreground(),
-      bg: background(),
+      mask: s.qm ? null : maskFor(box, w, h),
+      fg: quickMaskColour(foreground()),
+      bg: quickMaskColour(background()),
       opts,
       alt: s.press.alt,
       shift: s.press.shift,
@@ -531,6 +550,12 @@ export class PaintTool extends BaseTool {
     if (this.stroke === s) this.stroke = null;
     if (s.frame !== null) cancelAnimationFrame(s.frame);
     if (mode.kind === "stroke") this.lastEnd = { id: s.id, raw: p.raw };
+    if (s.qm) {
+      // Quick Mask: the mask is settled and shown; nothing is saved to the picture
+      quickMaskStrokeEnd(null);
+      this.env.requestDraw();
+      return;
+    }
     if (ctx.dirty) {
       showLive(s.id, ctx.raster, ctx.dirty);
       this.committing = commitRaster(s.id, ctx.raster, mode.label).catch(() => false);
@@ -553,6 +578,11 @@ export class PaintTool extends BaseTool {
       s.frame = null;
       const ctx = s.ctx;
       if (s.dead || !ctx?.dirty) return;
+      if (s.qm) {
+        quickMaskTouched();
+        this.env.requestDraw();
+        return;
+      }
       showLive(s.id, ctx.raster, ctx.dirty);
     });
   }

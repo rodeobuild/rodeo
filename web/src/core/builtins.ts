@@ -7,7 +7,7 @@
 import { writeAttrs } from "./attrs.ts";
 import { concat, crc32, setF64, setI32, setU16, setU32, setU32be, setU64 } from "./bytes.ts";
 import { newPreview } from "./resources.ts";
-import type { ImageTextureSpec, Pt, TextureData } from "./types.ts";
+import type { Attributes, ImageTextureSpec, Pt, TextureData } from "./types.ts";
 
 // recordFormatTemplate and pluginTemplate: the plug-in format and plug-in object a Vectorworks
 // plug-in Rodeo runs places, in drawings that have none of either to copy (FORMAT.md §4, 86; §7.3).
@@ -425,6 +425,47 @@ export function plainWall(
   for (const object of [...plans, bodies, body]) setU64(object, 0x08, NEXT_MARKER);
   const g = 1 + plans.length;
   return { recs: [w, ...plans, bodies, body, groupEnd, record(TERMINATOR, 0x58)], parent: [-1, ...plans.map(() => 0), 0, g, g, 0] };
+}
+
+/**
+ * A plain wall made of layers: as plainWall, but with a group for each layer in place of the one,
+ * each holding that layer's solid as a body of `edges` and shaded with `attrs` (a group's look is
+ * what its bodies are drawn in). The wall's joins, cuts and openings treat each as they treat the one.
+ */
+export function layeredWall(
+  start: Pt,
+  end: Pt,
+  thickness: number,
+  bottom: number,
+  top: number,
+  plans: readonly Uint8Array[],
+  solids: readonly { readonly edges: readonly (readonly [readonly [number, number, number], readonly [number, number, number]])[]; readonly attrs: Partial<Attributes> }[],
+): Template {
+  const w = plainAttributes(record(WALL, 0x100));
+  [start.y, start.x, end.y, end.x].forEach((v, i) => setF64(w, 0x9e + 8 * i, v));
+  setF64(w, 0xbf, thickness);
+  [0xc7, 0xd7, 0xe7].forEach((at) => setF64(w, at, top));
+  [0xcf, 0xdf, 0xef].forEach((at) => setF64(w, at, bottom));
+  const recs: Uint8Array[] = [w, ...plans];
+  const parent: number[] = [-1, ...plans.map(() => 0)];
+  for (const plan of plans) setU64(plan, 0x08, NEXT_MARKER);
+  for (const solid of solids) {
+    const [holder, holderEnd] = group().recs;
+    writeAttrs(holder, solid.attrs);
+    const points = solid.edges.flat();
+    const lo = [0, 1, 2].map((k) => Math.min(...points.map((p) => p[k])));
+    const hi = [0, 1, 2].map((k) => Math.max(...points.map((p) => p[k])));
+    if (points.length) [...hi, ...lo].forEach((v, i) => setF64(holder, 0x9c + 8 * i, v));
+    const body = edgesBody(solid.edges);
+    setU64(holder, 0x08, NEXT_MARKER);
+    setU64(body, 0x08, NEXT_MARKER);
+    const at = recs.length;
+    recs.push(holder, body, holderEnd);
+    parent.push(0, at, at);
+  }
+  recs.push(record(TERMINATOR, 0x58));
+  parent.push(0);
+  return { recs, parent };
 }
 
 // imageTexture and shaderFormatList: a RenderWorks texture showing one image, made as Vectorworks

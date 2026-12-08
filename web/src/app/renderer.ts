@@ -75,6 +75,11 @@ let paper = PAPER;
 export function setPaper(color: string | null): void {
   paper = color ?? PAPER;
 }
+
+/** The colour the 2D drawing is drawn on now (Rodeo's paper unless a look set one). */
+export function currentPaper(): string {
+  return paper;
+}
 const GRID_MINOR = "rgba(60, 70, 90, 0.08)";
 const GRID_MAJOR = "rgba(60, 70, 90, 0.18)";
 const GRID_AXIS = "rgba(60, 70, 90, 0.32)";

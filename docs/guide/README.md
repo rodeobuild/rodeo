@@ -29,10 +29,10 @@ How to use Rodeo, the drawing and 3D modelling app at [rodeo.build](https://rode
 
 ## Disciplines
 
-- [Architecture: walls, doors, slabs and roofs](architecture.md): walls, doors and windows, slabs and columns, stairs, roofs, spaces and framing.
+- [Architecture: walls, doors, slabs and roofs](architecture.md): walls and wall types, curved walls, doors and windows with their numbers and hardware, slabs, roofs, stairs, columns, railings and the other building objects, editing in 3D, spaces and framing.
 - [Studies: sun, moon, tides, ground and climate](studies.md): the Study Gallery, looks and palettes, animating a study and exporting it as a GIF or video, sun paths, sun sections and shadow plans from the model, daylight, moon phases and paths, tide charts and levels, soil profiles and ground sections, wind roses and climate charts.
 - [Site and landscape](site.md): site models and grading, massing models, planting and hardscape, roads and parking, existing trees and surveys, GIS and Site Context.
-- [Interiors and furniture](interiors.md): tables and seating, furniture and fixtures, ceiling grids, railings, cabinets and countertops.
+- [Interiors and furniture](interiors.md): kitchens, bathrooms and furniture in 3D, tables and seating, furniture and fixtures, ceiling grids, railings, cabinets and countertops.
 - [MEP: piping, ducts, electrical and irrigation](mep.md): piping, ducts, electrical devices and calculations, and irrigation.
 - [Detailing, machine parts and fasteners](detailing-machine.md): the Detailing tools, gears, bearings, springs, fasteners, holes and the Machine Design calculators.
 - [Stage, lighting and rigging](stage.md): the Stage menu, event design, rigging, lighting devices and their paperwork, photometrics and cameras.

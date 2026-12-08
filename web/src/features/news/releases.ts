@@ -22,7 +22,7 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
-    "2026-12-06T12:18:00Z",
+    "2026-12-08T12:00:00Z",
     "more-formats-open",
     "Many more kinds of file open",
     `Rodeo now opens MicroStation, SVG, HPGL plot files, DWF and DWFx sheets, Navisworks models, Maya scenes, 3ds Max scenes, Tekla models, LAS and E57 point clouds, VRML and X3D, AMF, LandXML, CityGML, gbXML, GeoJSON and KML files, AutoCAD drawings back to AutoCAD 2.10 (1985), and reads much more of the formats it already knew.
@@ -271,6 +271,34 @@ export const RELEASES: readonly Release[] = [
 - GDTF lighting fixtures open as their 3D models (File › Import › Import GDTF…), and an MVR import gives each instrument its DMX footprint, power and beam from the GDTF files inside it. MVR export now puts a GDTF for each instrument type inside the file.
 - glTF models keep their textures, see-through materials and cameras, meshopt-compressed models open, and a .gltf opens with its .bin and pictures picked or dropped with it; IFC models keep their property sets as records; Collada reads .zae packages, vertex colours and every node transform; DXF export keeps colours and line weights, and DXF import reads drawings in Japanese, Chinese, Korean and other code pages.`,
     "filecheck",
+  ),
+  release(
+    "2026-12-07T12:00:00Z",
+    "design-a-house",
+    "Design a house from a blank page: real walls, stairs, slabs and roofs, edited in 3D",
+    `A building designer drew a simple house in Rodeo and sent us where it fell short. This is the answer.
+- Walls are built in layers. Pick a wall type in the Wall tool (brick cavity, timber frame, stud partition and eight more) and each layer is drawn in plan and 3D in its own material. AEC > Wall Types edits them: add layers, set each one's material and thickness, and how far it stops below the top or runs below the floor. Every wall of a type follows, doors and windows staying put.
+- Curved walls: click a start, a point on the curve and an end.
+- Edit in 3D: the wall, door, window, slab, stair and other building tools now draw in the 3D view, and a selected wall shows handles to drag its ends and its height. Slabs, roofs and railings have a handle at each corner.
+- Stairs are real: straight, L and U stairs with landings, treads, risers, strings, handrails, newels and spindles or glass, plus spiral stairs and ramps. Each says its riser, going and pitch, and whether it meets the usual rules.
+- Slabs over any outline, in layers, with holes cut by Clip Surface. No slab needed in the drawing to copy.
+- Roofs stay editable: change the pitch, overhang, gables and eaves after making one, or drag its corners. Fascia and gutters included.
+- Doors and windows carry their number, frame and leaf materials, hardware set, lock, fire rating and more, with a numbered tag in plan. New ones number themselves, and the door and window schedules list it all.
+- More to place, all in plan and 3D with settings you can change: columns, beams, railings and fences, curtain walls and shopfronts, chimneys, kitchen units, bathroom fixtures and furniture. AEC > Building Objects shows them all.
+- A Materials palette to repaint any part, with photo textures for brick, timber, slate and more.
+- File > Quit.`,
+    "building",
+  ),
+  release(
+    "2026-12-07T09:30:00Z",
+    "photoshop-toolbar",
+    "Photoshop's toolbar, every tool of it",
+    `With View › Work Like › Photoshop on, the toolbar is Photoshop's: its tools in its order, a button for each group showing the one last used, and the rest of the group behind it.
+- Hold a button or right-click it for its group; a key picks the tool its button shows, and Shift with the key goes round the group.
+- New tools: Artboard, Perspective Crop, Slice and Slice Select (with Export Slices), Frame, Color Sampler with the Info panel, Note with the Notes panel, Count, Content-Aware Move, 3D Material Eyedropper and Drop, Vertical Type, the two Type Masks and Custom Shape.
+- Quick Mask (Q) paints the selection as a red tint, and Screen Mode (F) goes full screen. Tab hides the panels.
+- The » at the top makes the toolbar two columns, and the … at its foot opens Customize Toolbar, to move tools around or put them away.`,
+    "paint",
   ),
   release(
     "2026-12-06T12:16:00Z",

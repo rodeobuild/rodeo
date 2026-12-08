@@ -53,11 +53,33 @@ const doorFields = ["IDLabel", "Width", "Height", "OnSched", "Manuf", "Notes"];
   assert.equal(built.spec.columns[1]?.format, 5);
   assert.equal(built.spec.columns[1]?.text, "='Door'.'Width'");
   assert.equal(built.spec.columns[1]?.sort, undefined);
-  assert.deepEqual(built.missing, ["Thickness", "Type", "Leaf", "Material", "Head Detail", "Jamb Detail", "Threshold Detail", "Model"]);
+  assert.deepEqual(built.missing, ["Thickness", "Type", "Leaf", "Leaf Material", "Frame Material", "Head Detail", "Jamb Detail", "Threshold Detail", "Hardware Set", "Lock", "Fire Rating", "Model"]);
   assert.equal(built.sheet.rows[0][0]?.value, "Door Schedule");
   assert.equal(built.sheet.rows[0][0]?.bold, true);
   assert.equal(built.sheet.rows[2].length, built.sheet.widths.length);
   assert.ok(built.sheet.widths.every((w) => w >= 60));
+}
+
+// doors with every field the schedule lists: the number, sizes, leaf and frame materials, hardware, fire rating and notes
+{
+  const all = ["IDLabel", "Width", "Height", "DoorMaterial", "FrameMaterial", "HWType", "HWLockType", "FrameFR", "Notes", "OnSched"];
+  const built = scheduleSpec(source({ plugins: { Door: all }, units: "Millimeters" }), preset("door"));
+  assert.ok(!("error" in built));
+  assert.deepEqual(built.sheet.rows[1].map((c) => c?.value), ["Mark", "Width", "Height", "Leaf Material", "Frame Material", "Hardware Set", "Lock", "Fire Rating", "Notes"]);
+  assert.deepEqual(built.missing, ["Thickness", "Type", "Leaf", "Head Detail", "Jamb Detail", "Threshold Detail", "Manufacturer", "Model"]);
+  assert.equal(built.spec.columns.find((_, i) => built.sheet.rows[1][i]?.value === "Fire Rating")?.text, "='Door'.'FrameFR'");
+  assert.equal(built.spec.columns.find((_, i) => built.sheet.rows[1][i]?.value === "Lock")?.text, "='Door'.'HWLockType'");
+}
+
+// windows: the number, sizes, sill or elevation, sash and frame materials, and glazing (the window's own glazing field and its description)
+{
+  const all = ["IDLabel", "Width", "Height", "Elevation", "WindowMaterial", "FrameMaterial", "Glazing", "GlassDesc", "OnSchedule"];
+  const built = scheduleSpec(source({ plugins: { Window: all }, units: "Millimeters" }), preset("window"));
+  assert.ok(!("error" in built));
+  assert.deepEqual(built.sheet.rows[1].map((c) => c?.value), ["Mark", "Width", "Height", "Sill / Elevation", "Sash Material", "Frame Material", "Glazing", "Glass Description"]);
+  assert.equal(built.spec.columns.find((_, i) => built.sheet.rows[1][i]?.value === "Sash Material")?.text, "='Window'.'WindowMaterial'");
+  assert.equal(built.spec.columns.find((_, i) => built.sheet.rows[1][i]?.value === "Glazing")?.text, "='Window'.'Glazing'");
+  assert.equal(built.all, false);
   assert.ok(built.sheet.widths[0] >= 110, "text columns are at least 110 points");
   assert.ok(built.sheet.widths[1] >= 72, "dimension columns are at least 72 points");
 }

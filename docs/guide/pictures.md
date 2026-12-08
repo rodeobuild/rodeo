@@ -127,10 +127,61 @@ The other palettes, also in **Window › Palettes**:
 
 ## Work Like Photoshop
 
-**View › Work Like › Photoshop** lays Rodeo out as Photoshop's Essentials workspace in its dark theme: its menus (File, Edit, Image, Layer, Type, Select, Filter, View, Plugins, Window and Help), the options bar under them, the two-column toolbox down the left with more tools behind each small triangle and All Tools behind the **…** at its foot, the foreground and background squares, Color and Swatches, Properties and Adjustments, and Layers and Channels on the right, the picture on a dark grey pasteboard, and the zoom and document size at the foot.
+**View › Work Like › Photoshop** lays Rodeo out as Photoshop's Essentials workspace in its dark theme: its menus (File, Edit, Image, Layer, Type, Select, Filter, View, Plugins, Window and Help), the options bar under them, the toolbar down the left (see below), the foreground and background squares, Color and Swatches, Properties and Adjustments, and Layers and Channels on the right, the picture on a dark grey pasteboard, and the zoom and document size at the foot.
 
-Its keys are Photoshop's: V Move, M Marquee, L Lasso, W Object Selection, C Crop, I Eyedropper, J Spot Healing Brush, B Brush, S Clone Stamp, Y History Brush, E Eraser, G Gradient, O Dodge, P Pen, T Type, A Path Selection, U Rectangle, H Hand, R Rotate View and Z Zoom, with Shift and the letter going to the next tool behind the same button; D and X for the colours; ⌘J Layer via Copy, ⌘E Merge Down, ⌘G Group, ⌘L Levels, ⌘M Curves, ⌘U Hue/Saturation, ⌘B Color Balance, ⌘I Invert, ⌘A and ⌘D to select all and deselect, ⌘⌥I Image Size, ⌘⌥C Canvas Size, ⌘⌥F the last filter again, and ⌘0 and ⌘1 to fit and show actual pixels. The tab shows the document as Photoshop titles it: its name, the zoom, the target layer and RGB/8.
+The tab shows the document as Photoshop titles it: its name, the zoom, the target layer and RGB/8 (Quick Mask/8 while Quick Mask is on). Its other keys are Photoshop's: D and X for the colours; ⌘J Layer via Copy, ⌘E Merge Down, ⌘G Group, ⌘L Levels, ⌘M Curves, ⌘U Hue/Saturation, ⌘B Color Balance, ⌘I Invert, ⌘A and ⌘D to select all and deselect, ⌘⌥I Image Size, ⌘⌥C Canvas Size, ⌘⌥F the last filter again, ⌘0 and ⌘1 to fit and show actual pixels, F8 the Info panel, Tab to hide and show every panel and ⇧Tab the panels on the right. Escape cancels what a tool is doing and keeps the tool, as in Photoshop, instead of going back to Select.
 
 **File › New** (and New drawing on the start screen) starts a document as Photoshop's default one: a white Background picture 2100 × 1500 pixels (7 × 5 inches at 300 ppi), shown whole. **Image › Canvas Size…** and **Image › Image Size…** change it. A drawing opened, imported or started from a template has no canvas added.
 
-**Limits:** Quick Mask, the Screen Modes, artboards, smart objects, layer styles and the 3D and video features have no counterpart, so the look leaves them out.
+### The toolbar
+
+The toolbar has Photoshop's tools in Photoshop's order, one column of them; the **»** at its top makes it two columns and **«** one again. A button with a small triangle holds a group of tools and shows the one last picked from it: hold the button down, or right-click it, and the rest of the group drops out beside it with their keys. A tool's key picks the one its button shows, and Shift with the key goes round the others of that group with the same key (⇧M, ⇧L, ⇧C, ⇧I…). Picking a tool any other way, from a menu or another look, makes its button show it too.
+
+| Button | Tools behind it | Key |
+|---|---|---|
+| Move | Move, Artboard | V |
+| Marquee | Rectangular, Elliptical, Single Row, Single Column | M |
+| Lasso | Lasso, Polygonal Lasso, Magnetic Lasso | L |
+| Object Selection | Object Selection, Quick Selection, Magic Wand | W |
+| Crop | Crop, Perspective Crop, Slice, Slice Select | C |
+| Frame | Frame | K |
+| Eyedropper | Eyedropper, 3D Material Eyedropper, Color Sampler, Ruler, Note, Count | I |
+| Spot Healing Brush | Spot Healing Brush, Remove, Healing Brush, Patch, Content-Aware Move, Red Eye | J |
+| Brush | Brush, Pencil, Color Replacement, Mixer Brush | B |
+| Clone Stamp | Clone Stamp, Pattern Stamp | S |
+| History Brush | History Brush, Art History Brush | Y |
+| Eraser | Eraser, Background Eraser, Magic Eraser | E |
+| Gradient | Gradient, Paint Bucket, 3D Material Drop | G |
+| Blur | Blur, Sharpen, Smudge | — |
+| Dodge | Dodge, Burn, Sponge | O |
+| Pen | Pen, Freeform Pen, Curvature Pen, Add Anchor Point, Delete Anchor Point, Convert Point | P |
+| Type | Horizontal Type, Vertical Type, Vertical Type Mask, Horizontal Type Mask | T |
+| Path Selection | Path Selection, Direct Selection | A |
+| Rectangle | Rectangle, Ellipse, Triangle, Polygon, Line, Custom Shape | U |
+| Hand | Hand, Rotate View | H, R |
+| Zoom | Zoom | Z |
+
+Under the tools are the foreground and background colours, **Edit in Quick Mask Mode** (Q) and **Screen Mode** (F), and the **…** that opens **Customize Toolbar**.
+
+- **Quick Mask** (Q) shows the selection as a red tint over what isn't selected. Paint with black to take pixels out of the selection, white to put them back and grey for partly selected, with any painting tool or filter; Q again turns the tint back into the selection.
+- **Screen Mode** (F, or hold the button for the list): Standard Screen Mode, Full Screen Mode With Menu Bar (no title bar, tabs or status bar) and Full Screen Mode (only the picture; Esc comes back). **Tab** hides the toolbar, options bar and panels, and **⇧Tab** only the panels on the right.
+- **Customize Toolbar** (the **…**, or Edit › Toolbar…): drag a tool to another place or group, or into **Extra Tools** to take it off the toolbar; extra tools are under the **…**. **Restore Defaults** puts Photoshop's toolbar back, **Clear Tools** moves every tool to Extra Tools, and **Save Preset…** and **Load Preset…** keep a layout in a file. The layout is kept in this browser.
+
+### The tools Photoshop adds
+
+- **Artboard** (under Move) drags out a board: a group holding a white picture, named Artboard 1, 2… The **+** beside a selected board adds another next to it; drag a board's name to move it with everything on it. The options bar has Photoshop's size presets, W and H, Make Portrait, Make Landscape and Add New Artboard.
+- **Perspective Crop** (under Crop): drag a box or click four corners, drag the corners onto something that should be square (a sign, a painting, a page), and press Enter. The picture is straightened and cropped to it. The options bar sets the result's W, H and Resolution, or **Front Image** takes them from the picture.
+- **Slice** and **Slice Select** (under Crop) cut the picture into numbered pieces for the web, as Photoshop shows them: your slices in blue, the auto slices that fill the rest in grey. Slice Select moves, resizes and deletes slices; double-click one for **Slice Options** (name, URL, target, alt tag, position and size); **Divide…** splits one into equal pieces and **Slices From Guides** cuts along the drawing's guides. **Modify › Bitmap › Export Slices…** (File › Export Slices… in this look) saves each slice as a PNG in one zip, your slices only or every one.
+- **Frame** (K) drags a rectangular or elliptical frame, shown crossed while it is empty. Double-click an empty frame to put a picture in it; a picture selected as you draw goes into the frame, cut to its shape.
+- **Color Sampler** (under Eyedropper) puts up to ten numbered sample points on the picture; the **Info** panel (F8, or Window › Info) lists each one's colour, with the colour, position and selection size under the pointer. Drag a sampler to move it, Alt-click or drag it off the picture to delete it. Sample Size averages 3 × 3 to 101 × 101 pixels.
+- **Note** (under Eyedropper) pins a note to the picture: click to place it and type in the **Notes** panel, which steps through them. Each note keeps its author and colour.
+- **Count** (under Eyedropper) numbers what you click (trees, seats, cells): each count group has its own colour and numbering, and the options bar shows the total. Alt-click a number to take it out; the rest renumber.
+- **Content-Aware Move** (under Spot Healing Brush): draw round something, then drag it. It moves to where you let go and the place it left is filled from around it. **Mode: Extend** copies it instead of moving it.
+- **3D Material Eyedropper** (under Eyedropper) picks up the material of an object you click in 3D, and **3D Material Drop** (under Gradient) puts it on another, as one undo step.
+- **Vertical Type** (under Type) types down the page, a column for each line, right to left. Click it again to edit it.
+- **Horizontal** and **Vertical Type Mask** (under Type) type the outline of a selection: the picture is tinted red as you type, and Esc or ⌘Enter makes the letters the selection, to fill, cut or adjust.
+- **Custom Shape** (under Rectangle) draws a shape from Photoshop-style sets (arrows, banners, speech bubbles, hearts, stars, nature…): drag to draw it, Shift to keep its proportions.
+
+Samplers, notes, counts and slices are kept with the drawing, on the picture they were made on.
+
+**Limits:** Content-Aware Move has no Transform On Drop and fills the place it left with Rodeo's content-aware fill rather than Photoshop's. The anti-aliasing choices of the type tools all give the same soft edge except None. Samplers, notes and counts live on the bottom picture of the active layer, so they hide while another layer is active. Export Slices takes the active design layer's pictures; slices and artboards are not moved when the canvas is cropped or resized. Smart objects, layer styles and the 3D and video features have no counterpart, so the look leaves them out.

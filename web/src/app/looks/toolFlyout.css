@@ -1,0 +1,93 @@
+/* The flyouts of a toolbar slot and the toolbox's "…" (toolFlyout.ts): a dark panel beside the
+   button, a row per tool. The colours are the look's own (--lk-*), so a look without them still reads. */
+
+.lk-tool-flyout {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  min-width: 190px;
+  padding: 3px;
+  background: var(--lk-panel, #3c3c3c);
+  color: var(--lk-bar-text, #d4d4d4);
+  border: 1px solid var(--lk-bar-border, #1b1b1b);
+  box-shadow: var(--shadow, 0 4px 14px rgba(0, 0, 0, 0.45));
+  font-family: var(--lk-font);
+  font-size: 12px;
+  user-select: none;
+  cursor: default;
+}
+
+.lk-tool-flyout-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.lk-tool-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.lk-tool-row:hover {
+  background: var(--lk-accent, #31a8ff);
+  color: var(--lk-accent-text, #ffffff);
+}
+
+/* the square at the left of the row of the tool the slot shows: empty space on the others */
+.lk-tool-sel {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 0 0;
+}
+
+.lk-tool-sel.on {
+  background: currentColor;
+}
+
+.lk-tool-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.lk-tool-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.lk-tool-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lk-tool-key {
+  flex: none;
+  min-width: 10px;
+  text-align: right;
+  opacity: 0.75;
+}
+
+.lk-tool-rule {
+  height: 1px;
+  margin: 3px 2px;
+  background: var(--lk-panel-sep, #1b1b1b);
+}

@@ -1,0 +1,225 @@
+// The maths of the Custom Shape Tool, with no DOM: reading a shape's path commands into points,
+// fitting a shape into a dragged box (Shift keeps its proportions, Option draws from the centre),
+// and laying an anti-aliased fill of a shape over a picture's pixels. Checked by
+// customShapeMath.check.ts.
+
+import type { Pt } from "../../core/index.ts";
+import type { Mask, Raster, Rgb } from "../raster/types.ts";
+
+/** An axis-aligned box: its left, top, right and bottom edges. */
+export interface Box {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+/** One outline read from a path: its points in order, and whether a Z closed it. */
+export interface Subpath {
+  readonly points: Pt[];
+  readonly closed: boolean;
+}
+
+/** Points per curve when a curve is turned into straight pieces: smooth at the sizes a drawing shows. */
+const CURVE_STEPS = 24;
+
+/** The tokens of a path: a command letter, or a number. */
+const TOKEN = /[A-Za-z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
+
+/**
+ * Reads path commands (M, L, C, Q, Z, absolute) into outlines. Curves become straight pieces
+ * (CURVE_STEPS each) so an outline draws as one polygon. Throws on a command it does not know, a
+ * missing number, or a number with no command before it.
+ */
+export function parsePath(d: string): Subpath[] {
+  const tokens = d.match(TOKEN) ?? [];
+  const subs: { points: Pt[]; closed: boolean }[] = [];
+  let i = 0;
+  let cmd = "";
+  let pen: Pt | null = null;
+  let start: Pt | null = null;
+
+  const number = (): number => {
+    const t = tokens[i++];
+    if (t === undefined || !/^[-+.\d]/.test(t)) throw new Error(`path: a number expected at "${t ?? "end"}"`);
+    return Number(t);
+  };
+  const point = (): Pt => ({ x: number(), y: number() });
+
+  while (i < tokens.length) {
+    const t = tokens[i];
+    if (/^[A-Za-z]$/.test(t)) {
+      i++;
+      if (!"MLCQZ".includes(t)) throw new Error(`path: command "${t}" is not one of M L C Q Z`);
+      cmd = t;
+      if (cmd === "Z") {
+        const sub = subs[subs.length - 1];
+        if (!sub) throw new Error("path: Z before any M");
+        // a curve that ends on its start point would make the first point twice: the close drops the repeat
+        const first = sub.points[0];
+        const lastPt = sub.points[sub.points.length - 1];
+        if (sub.points.length > 1 && first && lastPt && Math.hypot(first.x - lastPt.x, first.y - lastPt.y) < 1e-9) sub.points.pop();
+        sub.closed = true;
+        pen = start;
+        cmd = "";
+        continue;
+      }
+      if (cmd === "M") {
+        const p = point();
+        subs.push({ points: [p], closed: false });
+        pen = p;
+        start = p;
+        cmd = "L"; // numbers after an M are lines, as in SVG
+        continue;
+      }
+    }
+    if (!cmd) throw new Error(`path: a number at "${t}" has no command before it`);
+    const sub = subs[subs.length - 1];
+    if (!sub || !pen) throw new Error("path: a line or curve before any M");
+    if (cmd === "L") {
+      pen = point();
+      sub.points.push(pen);
+    } else if (cmd === "C") {
+      const c1 = point();
+      const c2 = point();
+      const end = point();
+      for (let k = 1; k <= CURVE_STEPS; k++) sub.points.push(cubicAt(pen, c1, c2, end, k / CURVE_STEPS));
+      pen = end;
+    } else if (cmd === "Q") {
+      const c = point();
+      const end = point();
+      for (let k = 1; k <= CURVE_STEPS; k++) sub.points.push(quadAt(pen, c, end, k / CURVE_STEPS));
+      pen = end;
+    }
+  }
+  return subs;
+}
+
+/** The point a cubic curve from `a` reaches at fraction `u`. */
+export function cubicAt(a: Pt, c1: Pt, c2: Pt, b: Pt, u: number): Pt {
+  const v = 1 - u;
+  const k0 = v * v * v;
+  const k1 = 3 * v * v * u;
+  const k2 = 3 * v * u * u;
+  const k3 = u * u * u;
+  return { x: k0 * a.x + k1 * c1.x + k2 * c2.x + k3 * b.x, y: k0 * a.y + k1 * c1.y + k2 * c2.y + k3 * b.y };
+}
+
+/** The point a quadratic curve from `a` reaches at fraction `u`. */
+export function quadAt(a: Pt, c: Pt, b: Pt, u: number): Pt {
+  const v = 1 - u;
+  return { x: v * v * a.x + 2 * v * u * c.x + u * u * b.x, y: v * v * a.y + 2 * v * u * c.y + u * u * b.y };
+}
+
+/** The box round a set of points. Empty points give an empty box at the origin. */
+export function boundsOf(points: readonly Pt[]): Box {
+  if (points.length === 0) return { x0: 0, y0: 0, x1: 0, y1: 0 };
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of points) {
+    if (p.x < x0) x0 = p.x;
+    if (p.x > x1) x1 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.y > y1) y1 = p.y;
+  }
+  return { x0, y0, x1, y1 };
+}
+
+/**
+ * A box for a drag from `start` to `end`. Without `alt` the drag's corners are the box's corners.
+ * With `alt` (Option) the start is the centre and the drag the distance to a corner. With `shift`
+ * the box keeps `aspect` (width over height) by growing with the longer side of the drag.
+ */
+export function dragBox(start: Pt, end: Pt, opts: { readonly shift: boolean; readonly alt: boolean; readonly aspect: number }): Box {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  let w = Math.abs(dx);
+  let h = Math.abs(dy);
+  if (opts.shift && opts.aspect > 0) {
+    if (w / opts.aspect >= h) h = w / opts.aspect;
+    else w = h * opts.aspect;
+  }
+  if (opts.alt) return { x0: start.x - w, y0: start.y - h, x1: start.x + w, y1: start.y + h };
+  const sx = dx < 0 ? -1 : 1;
+  const sy = dy < 0 ? -1 : 1;
+  const ax = start.x + sx * w;
+  const ay = start.y + sy * h;
+  return { x0: Math.min(start.x, ax), y0: Math.min(start.y, ay), x1: Math.max(start.x, ax), y1: Math.max(start.y, ay) };
+}
+
+/** Width over height of a box, or 1 when it has no height. */
+export function aspectOf(box: Box): number {
+  const h = box.y1 - box.y0;
+  return h > 0 ? (box.x1 - box.x0) / h : 1;
+}
+
+/**
+ * The shape's points fitted into `box`: the shape's own bounds stretched to the box. A box that
+ * keeps the shape's proportions (see dragBox with shift) is scaled evenly. A shape with no width
+ * or height collapses onto the box's near edge.
+ */
+export function fitPoints(points: readonly Pt[], box: Box): Pt[] {
+  const b = boundsOf(points);
+  const bw = b.x1 - b.x0;
+  const bh = b.y1 - b.y0;
+  const sx = bw > 0 ? (box.x1 - box.x0) / bw : 0;
+  const sy = bh > 0 ? (box.y1 - box.y0) / bh : 0;
+  // the shapes are written y down (as SVG), and a drawing's y runs up: the shape's top is the box's top
+  return points.map((p) => ({ x: box.x0 + (p.x - b.x0) * sx, y: box.y1 - (p.y - b.y0) * sy }));
+}
+
+/** The box of a shape of `width` by `height` placed with its top-left at `at`, or with its centre at `at`. */
+export function placedBox(at: Pt, width: number, height: number, fromCentre: boolean): Box {
+  const x0 = fromCentre ? at.x - width / 2 : at.x;
+  const y0 = fromCentre ? at.y - height / 2 : at.y;
+  return { x0, y0, x1: x0 + width, y1: y0 + height };
+}
+
+/**
+ * Paints `colour` over `r` where `coverage` (0 to 255 per pixel) says the shape lies, and where
+ * `mask` (a pixel selection) lets it: ordinary "over" compositing on straight alpha, so a shape
+ * painted on a transparent pixel is coloured with its own alpha. Returns a new raster.
+ */
+export function paintOver(r: Raster, coverage: Uint8Array, colour: Rgb, mask: Mask | null): Raster {
+  const data = new Uint8ClampedArray(r.data);
+  for (let i = 0; i < r.width * r.height; i++) {
+    const selected = mask ? mask.data[i] / 255 : 1;
+    const t = (coverage[i] / 255) * selected;
+    if (t <= 0) continue;
+    const o = i * 4;
+    const srcA = data[o + 3] / 255;
+    const outA = t + srcA * (1 - t);
+    if (outA <= 0) continue;
+    data[o] = Math.round((colour.r * t + data[o] * srcA * (1 - t)) / outA);
+    data[o + 1] = Math.round((colour.g * t + data[o + 1] * srcA * (1 - t)) / outA);
+    data[o + 2] = Math.round((colour.b * t + data[o + 2] * srcA * (1 - t)) / outA);
+    data[o + 3] = Math.round(outA * 255);
+  }
+  return { width: r.width, height: r.height, data };
+}
+
+/** Whether two segments cross at a point strictly inside both (touching at an end does not count). */
+export function segmentsCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const side = (p: Pt, q: Pt, s: Pt): number => (q.x - p.x) * (s.y - p.y) - (q.y - p.y) * (s.x - p.x);
+  const d1 = side(c, d, a);
+  const d2 = side(c, d, b);
+  const d3 = side(a, b, c);
+  const d4 = side(a, b, d);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+/** Whether any two edges of a closed outline that do not share an end cross. */
+export function selfCrosses(points: readonly Pt[]): boolean {
+  const n = points.length;
+  for (let i = 0; i < n; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % n];
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      if (segmentsCross(a, b, points[j], points[(j + 1) % n])) return true;
+    }
+  }
+  return false;
+}

@@ -1347,6 +1347,18 @@ edges, each with its own two points in section 0, entered in section 14, and no
 Parasolid section, so its faces come from its edges. It has no aux records,
 components or solid additions, and all its children carry next≠0.
 
+**A plain wall of layers** (Rodeo's own, core/wallLayers.ts; unconfirmed in
+Vectorworks). The same 256-byte record, with a filled polygon in plan for each
+layer, side by side across the wall from its left, and a group (11) for each
+layer in place of the one, each holding that layer's solid as a body of 12
+edges and carrying the layer's fill colour in its own attributes, which is the
+colour its body is shaded with. A layer's solid may stop below the wall's top
+or run below its foot. The wall has no component record (69) and names no wall
+style: what the layers are called and made of is kept in a "Rodeo Wall" data
+record attached to the wall (Type, Layers, Side). Joins, cut ends, splits and
+openings treat each polygon and each group's body as they treat a plain
+wall's one.
+
 **Walls in 3D** (confirmed, 2023 and 2026). A wall (68) holds its 3D twice:
 a group child (11) of bodies, per component one solid plus zero-thickness
 quads on the component's faces and centre line, and one solid addition (84)

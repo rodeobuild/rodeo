@@ -210,6 +210,8 @@ const ART = {
   gears: acc(gear(50, 24, 14, 12, 3) + ellipse(50, 24, 4)) + ink(gear(70, 24, 9, 8, 2.6, 0.5) + ellipse(70, 24, 2.5)),
   // a hex nut, and a bolt with its thread
   fasteners: ink(hex + "M64 19h30v10H64M70 19l-2 10M75 19l-2 10M80 19l-2 10M85 19l-2 10M90 19l-2 10") + acc(ellipse(38, 24, 5)) + tint(rect(56, 15, 8, 18, 1)),
+  // a flight of stairs, and a house with its roof
+  building: ink("M22 38h7v-5h7v-5h7v-5h7v-5h7") + dash("M22 38L57 13") + house,
   // a plan, and the house built from it
   plan3d: ink(rect(24, 13, 26, 20) + "M37 13v9M55 24h8M60 21l3 3-3 3") + house,
   // structural grid lines with bubbles, and a revision cloud with its tag

@@ -29,6 +29,7 @@ export { withContainers } from "./model.ts";
 export { placedPlanLines, planLinesBox } from "./planLines.ts";
 export { isNarrowFont } from "./fonts.ts";
 export { PLAN_VIEW } from "./layerView.ts";
+export { paler, plainWallSize, plainWallTemplate, type PlainWallLayer } from "./wallLayers.ts";
 export { markerPaths, type MarkerPath } from "./markers.ts";
 export { shadowOffset } from "./shadow.ts";
 export { companionUnits, defaultSheetPage, LENGTH_UNITS } from "./settings.ts";

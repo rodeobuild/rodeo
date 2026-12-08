@@ -43,6 +43,17 @@ export const TOOL_ICON: Record<ToolId, string> = {
   window: svg('<path d="M2 9h5v6H2M22 9h-5v6h5"/><path d="M7 11h10M7 13h10"/>'),
   // slab: a slab seen from above at an angle, its top face and its edge
   slab: svg('<path d="M3 11l7-5h11l-7 5z"/><path d="M3 11v3h11l7-5V6M14 11v3"/>'),
+  building: svg('<path d="M4 20V9l8-5 8 5v11z"/><path d="M9.5 20v-6h5v6M4 9h16"/>'),
+  curvedwall: svg('<path d="M4 20a16 16 0 0 1 16-16"/><path d="M9 20a11 11 0 0 1 11-11"/><path d="M4 20h5M20 4v5"/>'),
+  spiralstair: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5"/><path d="M12 10.5V3M13.3 11.2l6.2-3.6M13.5 12.6l6.5 3.2M11 13.2L7.5 19.8M10.5 12H3"/>'),
+  roof: svg('<path d="M3 13l9-8 9 8"/><path d="M5.5 11.5V19h13v-7.5"/><path d="M12 5v14"/>'),
+  curtainwall: svg('<path d="M4 4h16v16H4z"/><path d="M9.3 4v16M14.7 4v16M4 10h16"/>'),
+  kitchen: svg('<path d="M3 9h18v10H3z"/><path d="M3 12h18M9 12v7M15 12v7M3 9V7h18v2"/><path d="M6 15.5v1M12 15.5v1M18 15.5v1"/>'),
+  sanitary: svg('<path d="M4 11h16v2a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z"/><path d="M7 11V6a2 2 0 0 1 4 0"/><path d="M9 19v2M15 19v2"/>'),
+  furniture: svg('<path d="M4 12V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M2.5 12h19v5h-19z"/><path d="M5 17v2M19 17v2"/>'),
+  chimney: svg('<path d="M8 21V8h8v13"/><path d="M6.5 8h11M9.5 8V4.5h5V8"/><path d="M8 13h8M8 17h8M12 8v5M10 13v4M14 13v4"/>'),
+  beam: svg('<path d="M3 8h18M3 16h18M8 8v8M16 8v8"/><path d="M3 6.5v3M21 6.5v3M3 14.5v3M21 14.5v3"/>'),
+  paintmaterial: svg('<path d="M5 4h10v6H5z"/><path d="M15 6h3v6h-8v3"/><path d="M8.5 15h3v5.5h-3z"/>'),
   // plug-in insertion: a part with a parameter handle, set down at an insertion cross
   plugin: svg('<rect x="8" y="3" width="13" height="13" rx="2"/><path d="M12 7h5M12 11h3"/><path d="M5 15v6M2 18h6"/>'),
   // camera: a camera body with its lens, looking right
@@ -64,6 +75,31 @@ export const TOOL_ICON: Record<ToolId, string> = {
   pxselect: svg('<rect x="4" y="5" width="16" height="14" stroke-dasharray="2.5 2"/><rect x="10" y="10" width="4" height="4" fill="currentColor" stroke="none"/>'),
   // pxcrop: two crop corners crossing
   pxcrop: svg('<path d="M7 3v14h14"/><path d="M3 7h14v14"/>'),
+  // Photoshop's toolbar tools (looks/photoshop.ts), drawn for Rodeo
+  // pxartboard: a board with its corner ticks
+  pxartboard: svg('<rect x="6" y="6" width="12" height="12"/><path d="M6 2.5v2M18 2.5v2M2.5 6h2M2.5 18h2M21.5 6h-2"/>'),
+  // pxpcrop: crop corners leaning in, over a perspective grid
+  pxpcrop: svg('<path d="M8.5 3 6.5 17h15"/><path d="M3 7h14.5l-2 14"/><path d="M9.5 11h6.5M9 14h6.5" stroke-dasharray="1.5 1.5"/>'),
+  // pxslice: a blade
+  pxslice: svg('<path d="M3.5 20.5 14 10l2.5 2.5L6 21z"/><path d="M14 10l5-5.2c.9-.9 2.3.4 1.4 1.4l-3.9 6.3"/>'),
+  // pxframe: an empty frame, crossed
+  pxframe: svg('<rect x="4" y="5" width="16" height="14"/><path d="M4 5l16 14M20 5 4 19"/>'),
+  // pxsample: a pipette over a target
+  pxsample: svg('<path d="M15 5.5l3.5 3.5M13.5 7l3.5 3.5-5.5 5.5"/><path d="M16 4.5a2 2 0 013 3l-1 1-3-3z"/><circle cx="6.5" cy="17.5" r="2.6"/><path d="M6.5 13v1.6M6.5 20.4V22M2 17.5h1.6M9.4 17.5H11"/>'),
+  // pxnote: a sheet with its corner turned
+  pxnote: svg('<path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5"/><path d="M8 8.5h8M8 11.5h5"/>'),
+  // pxcount: 1 2 3
+  pxcount: svg('<path d="M3.5 9 6 7.5V16"/><path d="M9.5 9.5a2 2 0 014 0c0 1.8-4 3.2-4 6.5h4"/><path d="M16.5 7.5h3.5l-2 3a2.2 2.2 0 11-1.8 3.6"/>'),
+  // matpick: a pipette over a cube
+  matpick: svg('<path d="M15 5.5l3.5 3.5M13.5 7l3.5 3.5-5 5"/><path d="M16 4.5a2 2 0 013 3l-1 1-3-3z"/><path d="M3 15.2l3.5-2 3.5 2v4l-3.5 2-3.5-2z"/><path d="M3 15.2l3.5 2 3.5-2M6.5 17.2v4"/>'),
+  // pxcamove: a dotted patch and the move cross
+  pxcamove: svg('<rect x="3.5" y="3.5" width="8.5" height="8.5" stroke-dasharray="2 1.5"/><path d="M16.5 11v10M11.5 16h10M14.7 12.8l1.8-1.8 1.8 1.8M14.7 19.2l1.8 1.8 1.8-1.8M13.3 14.2 11.5 16l1.8 1.8M19.7 14.2l1.8 1.8-1.8 1.8"/>'),
+  // pxtypemask: a dotted T
+  pxtypemask: svg('<path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6" stroke-dasharray="2 1.6"/>'),
+  // vtype: a T and the way it runs, down
+  vtype: svg('<path d="M3.5 5V3.5h10V5M8.5 3.5v11M6.5 14.5h4"/><path d="M18.5 7v13M16 17.5l2.5 2.5 2.5-2.5"/>'),
+  // customshape: a heart
+  customshape: svg('<path d="M12 19.5s-7.5-4.6-7.5-9.6A4 4 0 0112 7.8a4 4 0 017.5 2.1c0 5-7.5 9.6-7.5 9.6z"/>'),
   // attrmap: a hatched cell skewed off its origin square
   attrmap: svg('<path d="M7 18l3-11h10l-3 11z"/><path d="M10.5 15l5-5M13.5 15l3.5-3.5" stroke-dasharray="1.5 1.5"/><rect x="4" y="16" width="4" height="4" fill="currentColor" stroke="none"/>'),
   // measure: tape with ticks

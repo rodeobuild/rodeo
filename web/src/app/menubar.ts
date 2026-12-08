@@ -288,6 +288,8 @@ export interface MenuActions extends View3dActions {
   close(): void;
   /** File > Close All */
   closeAll(): void;
+  /** File > Quit: the desktop app's window closes; in a browser every drawing closes and the tab too where the browser lets a page close it */
+  quit(): void;
   /** Window > Drawings: the open drawings, the front one checked */
   drawingRows(): Row[];
   /** File > Open Recent: opens a listed drawing, read through its handle */
@@ -719,6 +721,9 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
           ],
         },
         { label: "Print…", keys: "⌘P", enabled: hasDoc, run: () => actions.print() },
+        "-",
+        // Quit on a Mac, Exit elsewhere, as each system's programs call it; the browser keeps ⌘Q for itself
+        { label: IS_MAC ? "Quit Rodeo" : "Exit", run: () => actions.quit() },
       ],
     },
     {

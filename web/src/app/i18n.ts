@@ -181,11 +181,18 @@ function load(entries: Record<string, string>): void {
     const parts = en.split(/\{\d\}/);
     const order = [...en.matchAll(/\{(\d)\}/g)].map((m) => Number(m[1]));
     // each {n} captures as group gn, whatever order the key has them in; a {n} again must match the same.
-    // One that ends the key can be empty: it holds a further sentence or nothing ("No caps made.{0}")
+    // Those that end the key can be empty: they hold a further sentence or nothing ("No caps made.{0}",
+    // "Imported {0} objects{1}{2}"). They never take a "; " clause run on after the text, which leaves it
+    // to a key that has it ("{0}; skipped {1} ({2})") or to the parts read apart, and one right after
+    // another starts with a space, so a name isn't cut in two ("Nothing imported from {0}{1}")
     const named = new Set<number>();
-    const hole = (n: number, end: boolean): string =>
-      named.has(n) ? `\\k<g${n}>` : (named.add(n), `(?<g${n}>[\\s\\S]${end ? "*" : "+"}?)`);
-    const re = new RegExp(`^${parts.map(escape).reduce((acc, part, k) => `${acc}${hole(order[k - 1], k === parts.length - 1 && !part)}${part}`)}$`);
+    const hole = (n: number, k: number): string => {
+      if (named.has(n)) return `\\k<g${n}>`;
+      named.add(n);
+      if (parts.slice(k).some((part) => part)) return `(?<g${n}>[\\s\\S]+?)`;
+      return k > 1 && !parts[k - 1] ? `(?<g${n}>(?:\\s[^;]*?)?)` : `(?<g${n}>[^;]*?)`;
+    };
+    const re = new RegExp(`^${parts.map(escape).reduce((acc, part, k) => `${acc}${hole(order[k - 1], k)}${part}`)}$`);
     const need = parts.reduce((a, b) => (b.length > a.length ? b : a), "");
     // a key that is all {n} and spaces would split any text at its spaces
     if (!need.trim()) continue;

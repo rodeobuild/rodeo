@@ -1,20 +1,26 @@
-// View › Work Like › Photoshop: Adobe Photoshop 2027 for Windows, laid out as its Essentials workspace
-// in the dark theme. A dark window with the menu bar across the top and the options bar under it, a
-// two-column toolbox down the left (its groups as Photoshop's default toolbar sorts them, the "…" button
-// that opens All Tools, and the foreground and background squares at its foot), the Color, Properties
-// and Layers palettes docked right, the picture on a grey pasteboard, and the document's foot with its
-// zoom box, document sizes and the tool's hint. Every button, key and menu row runs one of Rodeo's own
-// tools or menu commands, and the icons are Rodeo's own line icons, with those for the tools that have
-// none drawn here. Nothing is copied from Adobe: only its English names for things.
+// View › Work Like › Photoshop: Adobe Photoshop 2026 for Windows, laid out as its Essentials workspace
+// in the dark theme. A dark window with the menu bar across the top and the options bar under it, the
+// toolbar down the left as Photoshop's default one: one column (two with its « »), its 21 slots in
+// Photoshop's order and groups, each showing the tool last picked from it with the rest in its flyout,
+// the "…" of Edit Toolbar, the foreground and background squares, Quick Mask and the screen modes at
+// its foot; the Color, Properties and Layers palettes docked right, the picture on a grey pasteboard,
+// and the document's foot with its zoom box, document sizes and the tool's hint. Every button, key and
+// menu row runs one of Rodeo's own tools or menu commands, and the icons are Rodeo's own line icons,
+// with those for the tools that have none drawn here. Nothing is copied from Adobe: only its English
+// names for things.
 
 import "./photoshop.css";
 import type { ToolId } from "../state.ts";
-import type { Command, LookButton, LookSpec } from "./types.ts";
+import type { Command, LookButton, LookSpec, ToolboxSpec } from "./types.ts";
 import { commandChecked, lookIcon, runCommand } from "./commands.ts";
 import { copiesPixels, copyPixels, dropPixelClip, hasPixelClip, pastePixels } from "../raster/clipboard.ts";
 import { defaultColors, swapColors } from "../raster/colors.ts";
 import { targetImage } from "../raster/pixels.ts";
 import { pixelSelection } from "../raster/selection.ts";
+import { quickMaskOn, toggleQuickMask } from "../raster/quickMask.ts";
+import { nextScreenMode, screenMode, setScreenMode, toggleRightPanels, togglePanels, type ScreenMode } from "./screenMode.ts";
+import { letterTools, showTool, shownTool, slotTools } from "./toolSlots.ts";
+import { layoutOf } from "./toolbarLayout.ts";
 
 /** A tool as a command, in a mode when it names one. */
 const tool = (id: ToolId, mode?: string): Command => (mode === undefined ? { tool: id } : { tool: id, mode });
@@ -34,15 +40,6 @@ const either = (onPixels: () => boolean, pixels: () => unknown, objects: string,
     // objects copied: Paste pastes them, not pixels copied earlier
     before?.();
     runCommand(m(objects));
-  },
-});
-
-/** Shift with a tool's letter: the next tool behind the same toolbox button (Shift+M from the Rectangular to the Elliptical Marquee). */
-const cycle = (face: LookButton): Command => ({
-  run: () => {
-    const all = [face, ...(face.more ?? [])];
-    const at = all.findIndex((b) => commandChecked(b.do));
-    runCommand(all[(at + 1) % all.length].do);
   },
 });
 
@@ -69,6 +66,8 @@ const WAND_ICON = lookIcon('<path d="M4.5 19.5 13.5 10.5"/><path d="M16 3.5v3.5M
 const CROP_ICON = lookIcon('<path d="M6.5 2.5V18h15"/><path d="M2.5 6.5H17V21"/>');
 const EYEDROPPER_ICON = lookIcon('<path d="M14.5 6.5l3 3"/><path d="M12.5 8.5l-7.2 7.2-.6 3.6 3.6-.6 7.2-7.2"/><path d="M16.5 4.5a2.1 2.1 0 013 3l-1.5 1.5-3-3z"/>');
 const HEAL_ICON = lookIcon('<rect x="2.5" y="8.5" width="19" height="7" rx="3.5" transform="rotate(-45 12 12)"/><path d="M9.2 14.8l5.6-5.6"/>');
+const SPOT_HEAL_ICON = lookIcon('<rect x="4.5" y="9" width="15" height="6" rx="3" transform="rotate(-45 12 12)"/><path d="M10 14l4-4"/><path d="M3.5 8.5a9 9 0 015-5M15.5 20.5a9 9 0 005-5" stroke-dasharray="1.6 1.6"/>');
+const REMOVE_ICON = lookIcon('<path d="M18.5 5.5c-2.5.5-6 3.5-7.3 6l2.3 2.3c2.5-1.3 5.5-4.8 6-7.3z"/><path d="M10.5 12.5c-2.2 0-3.2 1.8-3.2 4 0 1.3-.9 2.2-2.8 2.7 3.2.9 6.3 0 6.8-2.3"/><path d="M5.5 3v4M3.5 5h4"/>');
 const PATCH_ICON = lookIcon('<path d="M6 9c0-3 3-4.5 6-4.5S18 6 18 9s1.5 5 0 7.5S13 20 12 18.5s-4 1-6-2S6 12 6 9z" stroke-dasharray="2 2"/>');
 const REDEYE_ICON = lookIcon('<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/>');
 const STAMP_ICON = lookIcon('<circle cx="12" cy="7" r="2.5"/><path d="M12 9.5V14"/><path d="M7 14h10v3H7z"/><path d="M5 20.5h14"/>');
@@ -100,9 +99,40 @@ const ADD_ICON = lookIcon(NIB + '<path d="M5 1.8v6M2 4.8h6"/>');
 const DELETE_ICON = lookIcon(NIB + '<path d="M2 4.8h6"/>');
 const ANCHOR_ICON = lookIcon('<path d="M3.5 19.5 12 5.5l8.5 14"/><rect x="10.5" y="3.5" width="3" height="3"/>');
 
-// The toolbox's buttons, each once, so the drawer and the groups share them. The flyout tools are
-// buttons of their own, listed in the drawer in the order of the table.
-const MOVE = btn("Move Tool", tool("select"), "V");
+// Icons for the flyout tools that share a tool with another mode (icons.ts has each tool's own).
+const SLICE_SELECT_ICON = lookIcon('<path d="M3.5 20.5 12 12l2.5 2.5L6 21z"/><path d="M14 3.5l6 3.5-2.6.7 1.6 3-1.3.7-1.6-3-2 1.6z" fill="currentColor"/>');
+const MAT_DROP_ICON = lookIcon('<path d="M4 9l5.5-5.5L15 9l-5.5 5.5z"/><path d="M4 9h11"/><path d="M13.5 15.7l3.5-2 3.5 2v4l-3.5 2-3.5-2z"/><path d="M13.5 15.7l3.5 2 3.5-2M17 17.7v4"/>');
+const VTYPE_MASK_ICON = lookIcon('<path d="M3.5 5V3.5h10V5M8.5 3.5v11M6.5 14.5h4" stroke-dasharray="2 1.6"/><path d="M18.5 7v13M16 17.5l2.5 2.5 2.5-2.5"/>');
+const MOVE_ICON = lookIcon('<path d="M4.5 3.5l9 5.2-4 1.1 2.3 4.5-1.8.9-2.3-4.5-3.2 2.6z"/><path d="M17.5 12.5v9M13 17h9M16 14l1.5-1.5L19 14M16 20l1.5 1.5L19 20M14.5 15.5 13 17l1.5 1.5M20.5 15.5 22 17l-1.5 1.5"/>');
+const PATH_SELECT_ICON = lookIcon('<path d="M6 3.5l11 6.5-5 1.3 2.6 5.7-2.2 1-2.6-5.6L6 17.5z" fill="currentColor"/>');
+const DIRECT_SELECT_ICON = lookIcon('<path d="M6 3.5l11 6.5-5 1.3 2.6 5.7-2.2 1-2.6-5.6L6 17.5z"/>');
+const QUICK_MASK_ICON = lookIcon('<rect x="3.5" y="5.5" width="17" height="13" rx="1"/><circle cx="12" cy="12" r="3.8" stroke-dasharray="2 1.5"/>');
+const SCREEN_ICON = lookIcon('<rect x="3.5" y="5" width="17" height="13" rx="1"/><path d="M3.5 8.5h17"/><path d="M6.5 11.5h4"/>');
+const SCREEN_MENU_ICON = lookIcon('<rect x="3.5" y="5" width="17" height="13" rx="1"/><path d="M3.5 8.5h17"/>');
+const SCREEN_FULL_ICON = lookIcon('<rect x="3.5" y="5" width="17" height="13" rx="1"/><path d="M7 10V8.5h1.5M17 10V8.5h-1.5M7 13v1.5h1.5M17 13v1.5h-1.5"/>');
+
+// The toolbar's slots as Photoshop 2026 has them, top to bottom, each slot's tools in the order its
+// flyout lists them, with their keys. Tools with no key (Single Row Marquee, Blur, Add Anchor Point…)
+// have none in Photoshop either. Each tool is one button, so the slots, the keys and the Customize
+// Toolbar dialog share them.
+
+/**
+ * Rodeo's Selection tool stands in for two of Photoshop's, the Move Tool and the Path Selection Tool
+ * (in Rodeo both pick and move objects). The one picked last is the one lit, so the toolbar lights a
+ * single tool as Photoshop's does.
+ */
+let selectAs: "move" | "path" = "move";
+const selection = (as: "move" | "path"): Command => ({
+  run: () => {
+    selectAs = as;
+    runCommand(tool("select"));
+  },
+  checked: () => selectAs === as && commandChecked(tool("select")),
+});
+
+// Move and Selection tools
+const ARTBOARD = btn("Artboard Tool", tool("pxartboard"), "V");
+const MOVE = btn("Move Tool", selection("move"), "V", [ARTBOARD], MOVE_ICON);
 
 const MARQUEE_ELLIPSE = btn("Elliptical Marquee Tool", tool("pxselect", "ellipse"), "M", undefined, ELLIPSE_MARQUEE_ICON);
 const MARQUEE_ROW = btn("Single Row Marquee Tool", tool("pxselect", "row"), undefined, undefined, ROW_MARQUEE_ICON);
@@ -117,16 +147,29 @@ const QUICK_SELECT = btn("Quick Selection Tool", tool("pxselect", "quick"), "W",
 const MAGIC_WAND = btn("Magic Wand Tool", tool("pxselect", "wand"), "W", undefined, WAND_ICON);
 const OBJECT_SELECT = btn("Object Selection Tool", tool("pxselect", "object"), "W", [QUICK_SELECT, MAGIC_WAND], OBJECT_SELECT_ICON);
 
-const CROP = btn("Crop Tool", tool("pxcrop"), "C", undefined, CROP_ICON);
+// Crop and Slice tools
+const PERSPECTIVE_CROP = btn("Perspective Crop Tool", tool("pxpcrop"), "C");
+const SLICE = btn("Slice Tool", tool("pxslice", "slice"), "C");
+const SLICE_SELECT = btn("Slice Select Tool", tool("pxslice", "select"), "C", undefined, SLICE_SELECT_ICON);
+const CROP = btn("Crop Tool", tool("pxcrop"), "C", [PERSPECTIVE_CROP, SLICE, SLICE_SELECT], CROP_ICON);
 
+const FRAME = btn("Frame Tool", tool("pxframe"), "K");
+
+// Measurement tools
+const MAT_EYEDROPPER = btn("3D Material Eyedropper Tool", tool("matpick", "pick"), "I");
+const SAMPLER = btn("Color Sampler Tool", tool("pxsample"), "I");
 const RULER = btn("Ruler Tool", tool("measure", "single"), "I");
-const EYEDROPPER = btn("Eyedropper Tool", tool("paint", "eyedropper"), "I", [RULER], EYEDROPPER_ICON);
+const NOTE = btn("Note Tool", tool("pxnote"), "I");
+const COUNT = btn("Count Tool", tool("pxcount"), "I");
+const EYEDROPPER = btn("Eyedropper Tool", tool("paint", "eyedropper"), "I", [MAT_EYEDROPPER, SAMPLER, RULER, NOTE, COUNT], EYEDROPPER_ICON);
 
-const HEAL_REMOVE = btn("Remove Tool", tool("paint", "remove"), "J", undefined, HEAL_ICON);
+// Retouching and Painting tools
+const HEAL_REMOVE = btn("Remove Tool", tool("paint", "remove"), "J", undefined, REMOVE_ICON);
 const HEAL = btn("Healing Brush Tool", tool("paint", "heal"), "J", undefined, HEAL_ICON);
 const PATCH = btn("Patch Tool", tool("paint", "patch"), "J", undefined, PATCH_ICON);
+const CONTENT_MOVE = btn("Content-Aware Move Tool", tool("pxcamove"), "J");
 const RED_EYE = btn("Red Eye Tool", tool("paint", "redeye"), "J", undefined, REDEYE_ICON);
-const SPOT_HEAL = btn("Spot Healing Brush Tool", tool("paint", "spotheal"), "J", [HEAL_REMOVE, HEAL, PATCH, RED_EYE], HEAL_ICON);
+const SPOT_HEAL = btn("Spot Healing Brush Tool", tool("paint", "spotheal"), "J", [HEAL_REMOVE, HEAL, PATCH, CONTENT_MOVE, RED_EYE], SPOT_HEAL_ICON);
 
 const PENCIL = btn("Pencil Tool", tool("paint", "pencil"), "B", undefined, PENCIL_ICON);
 const COLOR_REPLACE = btn("Color Replacement Tool", tool("paint", "colorreplace"), "B", undefined, COLOR_REPLACE_ICON);
@@ -144,7 +187,8 @@ const MAGIC_ERASER = btn("Magic Eraser Tool", tool("paint", "magiceraser"), "E",
 const ERASER = btn("Eraser Tool", tool("paint", "eraser"), "E", [BG_ERASER, MAGIC_ERASER], ERASER_ICON);
 
 const BUCKET = btn("Paint Bucket Tool", tool("paint", "bucket"), "G", undefined, BUCKET_ICON);
-const GRADIENT = btn("Gradient Tool", tool("paint", "gradient"), "G", [BUCKET], GRADIENT_ICON);
+const MAT_DROP = btn("3D Material Drop Tool", tool("matpick", "drop"), "G", undefined, MAT_DROP_ICON);
+const GRADIENT = btn("Gradient Tool", tool("paint", "gradient"), "G", [BUCKET, MAT_DROP], GRADIENT_ICON);
 
 const SHARPEN = btn("Sharpen Tool", tool("paint", "sharpen"), undefined, undefined, SHARPEN_ICON);
 const SMUDGE = btn("Smudge Tool", tool("paint", "smudge"), undefined, undefined, SMUDGE_ICON);
@@ -154,51 +198,105 @@ const BURN = btn("Burn Tool", tool("paint", "burn"), "O", undefined, BURN_ICON);
 const SPONGE = btn("Sponge Tool", tool("paint", "sponge"), "O", undefined, SPONGE_ICON);
 const DODGE = btn("Dodge Tool", tool("paint", "dodge"), "O", [BURN, SPONGE], DODGE_ICON);
 
+// Drawing and Type tools
 const FREEFORM_PEN = btn("Freeform Pen Tool", tool("freehand", "medium"), "P", undefined, FREEFORM_PEN_ICON);
 const CURVATURE = btn("Curvature Pen Tool", tool("polyline", "cubic"), "P", undefined, CURVE_ICON);
-const ADD_ANCHOR = btn("Add Anchor Point Tool", tool("reshape", "add"), "P", undefined, ADD_ICON);
-const DELETE_ANCHOR = btn("Delete Anchor Point Tool", tool("reshape", "delete"), "P", undefined, DELETE_ICON);
-const CONVERT_POINT = btn("Convert Point Tool", tool("reshape", "change"), "P", undefined, ANCHOR_ICON);
+const ADD_ANCHOR = btn("Add Anchor Point Tool", tool("reshape", "add"), undefined, undefined, ADD_ICON);
+const DELETE_ANCHOR = btn("Delete Anchor Point Tool", tool("reshape", "delete"), undefined, undefined, DELETE_ICON);
+const CONVERT_POINT = btn("Convert Point Tool", tool("reshape", "change"), undefined, undefined, ANCHOR_ICON);
 const PEN = btn("Pen Tool", tool("polyline", "bezier"), "P", [FREEFORM_PEN, CURVATURE, ADD_ANCHOR, DELETE_ANCHOR, CONVERT_POINT], PEN_ICON);
 
-const TYPE = btn("Horizontal Type Tool", tool("text"), "T");
+const VTYPE = btn("Vertical Type Tool", tool("vtype"), "T");
+const VTYPE_MASK = btn("Vertical Type Mask Tool", tool("pxtypemask", "vertical"), "T", undefined, VTYPE_MASK_ICON);
+const HTYPE_MASK = btn("Horizontal Type Mask Tool", tool("pxtypemask", "horizontal"), "T");
+const TYPE = btn("Horizontal Type Tool", tool("text"), "T", [VTYPE, VTYPE_MASK, HTYPE_MASK]);
 
-const DIRECT = btn("Direct Selection Tool", tool("reshape", "vertices"), "A");
-const PATH_SELECT = btn("Path Selection Tool", tool("select"), "A", [DIRECT]);
+const DIRECT = btn("Direct Selection Tool", tool("reshape", "vertices"), "A", undefined, DIRECT_SELECT_ICON);
+const PATH_SELECT = btn("Path Selection Tool", selection("path"), "A", [DIRECT], PATH_SELECT_ICON);
 
 const ELLIPSE = btn("Ellipse Tool", tool("circle"), "U");
 const TRIANGLE = btn("Triangle Tool", tool("triangle"), "U");
 const POLYGON = btn("Polygon Tool", tool("polygon"), "U");
 const LINE = btn("Line Tool", tool("line"), "U");
-const RECT = btn("Rectangle Tool", tool("rect"), "U", [ELLIPSE, TRIANGLE, POLYGON, LINE]);
+const CUSTOM_SHAPE = btn("Custom Shape Tool", tool("customshape"), "U");
+const RECT = btn("Rectangle Tool", tool("rect"), "U", [ELLIPSE, TRIANGLE, POLYGON, LINE, CUSTOM_SHAPE]);
 
+// Navigation tools
 const ROTATE_VIEW = btn("Rotate View Tool", tool("rotateplan"), "R");
 const HAND = btn("Hand Tool", tool("pan"), "H", [ROTATE_VIEW], HAND_ICON);
 const ZOOM = btn("Zoom Tool", tool("zoom", "in"), "Z", undefined, ZOOM_ICON);
 
-/** Every tool, flyout tools included, in the order of the toolbox. */
-const ALL_TOOLS: readonly LookButton[] = [
-  MOVE,
-  MARQUEE, MARQUEE_ELLIPSE, MARQUEE_ROW, MARQUEE_COLUMN,
-  LASSO, LASSO_POLY, LASSO_MAGNETIC,
-  OBJECT_SELECT, QUICK_SELECT, MAGIC_WAND,
-  CROP,
-  EYEDROPPER, RULER,
-  SPOT_HEAL, HEAL_REMOVE, HEAL, PATCH, RED_EYE,
-  BRUSH, PENCIL, COLOR_REPLACE, MIXER,
-  CLONE, PATTERN_STAMP,
-  HISTORY, ART_HISTORY,
-  ERASER, BG_ERASER, MAGIC_ERASER,
-  GRADIENT, BUCKET,
-  BLUR, SHARPEN, SMUDGE,
-  DODGE, BURN, SPONGE,
-  PEN, FREEFORM_PEN, CURVATURE, ADD_ANCHOR, DELETE_ANCHOR, CONVERT_POINT,
-  TYPE,
-  PATH_SELECT, DIRECT,
-  RECT, ELLIPSE, TRIANGLE, POLYGON, LINE,
-  HAND, ROTATE_VIEW,
-  ZOOM,
-];
+// The foot of the toolbar, under the colour squares: Quick Mask, then the screen modes' slot.
+const QUICK_MASK = btn("Edit in Quick Mask Mode", { run: toggleQuickMask, checked: quickMaskOn }, "Q", undefined, QUICK_MASK_ICON);
+const screen = (label: string, mode: ScreenMode, icon: string, more?: readonly LookButton[]): LookButton =>
+  btn(label, { run: () => setScreenMode(mode), checked: () => screenMode() === mode }, "F", more, icon);
+const SCREEN_MENU = screen("Full Screen Mode With Menu Bar", "menu", SCREEN_MENU_ICON);
+const SCREEN_FULL = screen("Full Screen Mode", "full", SCREEN_FULL_ICON);
+const SCREEN = screen("Standard Screen Mode", "standard", SCREEN_ICON, [SCREEN_MENU, SCREEN_FULL]);
+
+/**
+ * The toolbar's slots as they are laid out now (Customize Toolbar moves tools between them), then the
+ * Extra Tools, each on its own: a tool taken off the toolbar still answers to its key.
+ */
+function slotsNow(): readonly LookButton[] {
+  const laid = layoutOf(TOOLBOX);
+  return [...laid.groups.flatMap((g) => g.buttons), ...laid.extras];
+}
+
+/** The slot holding a tool that answers to `key`, as the toolbar is laid out now. */
+const slotFor = (key: string): LookButton | undefined => slotsNow().find((s) => letterTools(s, key).length);
+
+/**
+ * A tool's letter (V, M, L …): the tool its slot shows when that one answers to the letter, else the
+ * slot's first that does, as Photoshop's keys pick the tool showing in the toolbar.
+ */
+const letter = (key: string): Command => ({
+  run: () => {
+    const slot = slotFor(key);
+    if (!slot) return;
+    const shown = shownTool(slot);
+    const tools = letterTools(slot, key);
+    runCommand((tools.find((b) => b.label === shown.label) ?? tools[0]).do);
+  },
+});
+
+/** Shift with a tool's letter: the next tool of the slot that answers to the same letter (Shift+M from the Rectangular to the Elliptical Marquee, and back). */
+const cycle = (key: string): Command => ({
+  run: () => {
+    const slot = slotFor(key);
+    if (!slot) return;
+    const tools = letterTools(slot, key);
+    const at = tools.findIndex((b) => commandChecked(b.do));
+    const shown = tools.find((b) => b.label === shownTool(slot).label);
+    const next = at < 0 ? (shown ?? tools[0]) : tools[(at + 1) % tools.length];
+    runCommand(next.do);
+    showTool(slot, next);
+  },
+});
+
+
+/** The toolbar down the left: its slots in Photoshop's sections, the colours, Quick Mask and Screen Mode at its foot. */
+const TOOLBOX: ToolboxSpec = {
+  side: "left",
+  columns: 1,
+  columnToggle: true,
+  slots: true,
+  customize: true,
+  labels: false,
+  fgBg: true,
+  footButtons: [QUICK_MASK, SCREEN],
+  groups: [
+    { buttons: [MOVE, MARQUEE, LASSO, OBJECT_SELECT] },
+    { buttons: [CROP, FRAME] },
+    { buttons: [EYEDROPPER] },
+    { buttons: [SPOT_HEAL, BRUSH, CLONE, HISTORY, ERASER, GRADIENT, BLUR, DODGE] },
+    { buttons: [PEN, TYPE, PATH_SELECT, RECT] },
+    { buttons: [HAND, ZOOM] },
+  ],
+};
+
+/** Every letter the toolbar's tools answer to. */
+const LETTERS = [...new Set(TOOLBOX.groups.flatMap((g) => g.buttons).flatMap((s) => slotTools(s).map((b) => b.keys ?? "")).filter((k) => k.length === 1))];
 
 /** The Bitmap rows' path, as Rodeo's Modify menu holds them. */
 const BM = "Modify › Bitmap › ";
@@ -225,6 +323,7 @@ export const look: LookSpec = {
         "File › Save As…",
         "-",
         "File › Export",
+        BM + "Export Slices…",
         "-",
         "File › Print…",
       ],
@@ -252,6 +351,7 @@ export const look: LookSpec = {
         "Modify › Flip Horizontal",
         "Modify › Flip Vertical",
         "-",
+        "Edit › Toolbar…",
         "Edit › Preferences…",
       ],
     },
@@ -386,6 +486,8 @@ export const look: LookSpec = {
         "Window › Palettes › Channels",
         "Window › Palettes › History",
         "Window › Palettes › Histogram",
+        "Window › Palettes › Info",
+        "Window › Palettes › Notes",
       ],
     },
     {
@@ -420,6 +522,8 @@ export const look: LookSpec = {
     psChannels: { where: "right", tabOf: "navigation" },
     psHistory: { where: "hidden" },
     psHistogram: { where: "hidden" },
+    psInfo: { where: "hidden" },
+    psNotes: { where: "hidden" },
     basic: { where: "hidden" },
     toolsets: { where: "hidden" },
     attributes: { where: "hidden" },
@@ -432,28 +536,10 @@ export const look: LookSpec = {
   docks: { right: 230 },
   topBar: false,
   menuBar: true,
-  // Essentials' toolbox: two columns down the left, the "…" that opens All Tools, then the colour squares
-  toolbox: {
-    side: "left",
-    columns: 2,
-    labels: false,
-    fgBg: true,
-    drawer: { title: "All Tools", buttons: ALL_TOOLS },
-    // two tools a row, as Photoshop's toolbar stacks them: each row is one group
-    groups: [
-      { buttons: [MOVE, MARQUEE] },
-      { buttons: [LASSO, OBJECT_SELECT] },
-      { buttons: [CROP] },
-      { buttons: [EYEDROPPER, SPOT_HEAL] },
-      { buttons: [BRUSH, CLONE] },
-      { buttons: [HISTORY, ERASER] },
-      { buttons: [GRADIENT, BLUR] },
-      { buttons: [DODGE, PEN] },
-      { buttons: [TYPE, PATH_SELECT] },
-      { buttons: [RECT, HAND] },
-      { buttons: [ZOOM] },
-    ],
-  },
+  // Photoshop's toolbar: one column down the left (the « » at its top makes it two), its slots parted
+  // into Move and Selection, Crop and Slice, Measurement, Retouching and Painting, Drawing and Type and
+  // Navigation; then the "…" (Edit Toolbar), the colour squares, Quick Mask and the screen modes
+  toolbox: TOOLBOX,
   modeBar: "options",
   modeFields: "menus",
   viewBar: "hidden",
@@ -478,48 +564,20 @@ export const look: LookSpec = {
   // Photoshop's document title in the tabs: "name @ 25% (Layer 1, RGB/8) *" (docTabs.ts)
   docTitle: "photoshop",
   keys: {
-    // tools, as their toolbox buttons pick them
-    v: MOVE.do,
-    m: MARQUEE.do,
-    l: LASSO.do,
-    w: OBJECT_SELECT.do,
-    c: CROP.do,
-    i: EYEDROPPER.do,
-    j: SPOT_HEAL.do,
-    b: BRUSH.do,
-    s: CLONE.do,
-    y: HISTORY.do,
-    e: ERASER.do,
-    g: GRADIENT.do,
-    o: DODGE.do,
-    p: PEN.do,
-    t: TYPE.do,
-    a: PATH_SELECT.do,
-    u: RECT.do,
-    h: HAND.do,
-    r: ROTATE_VIEW.do,
-    z: ZOOM.do,
-    // Shift with the letter goes to the next tool behind the same button
-    "⇧m": cycle(MARQUEE),
-    "⇧l": cycle(LASSO),
-    "⇧w": cycle(OBJECT_SELECT),
-    "⇧i": cycle(EYEDROPPER),
-    "⇧j": cycle(SPOT_HEAL),
-    "⇧b": cycle(BRUSH),
-    "⇧s": cycle(CLONE),
-    "⇧y": cycle(HISTORY),
-    "⇧e": cycle(ERASER),
-    "⇧g": cycle(GRADIENT),
-    "⇧o": cycle(DODGE),
-    "⇧p": cycle(PEN),
-    "⇧a": cycle(PATH_SELECT),
-    "⇧u": cycle(RECT),
+    // tools: a letter picks the tool its slot shows, Shift with it the next with the same letter
+    ...Object.fromEntries(LETTERS.flatMap((k) => [[k.toLowerCase(), letter(k)], [`⇧${k.toLowerCase()}`, cycle(k)]])),
+    // the foot of the toolbar: Quick Mask, the screen modes, and Tab / Shift+Tab for the panels
+    q: QUICK_MASK.do,
+    f: { run: nextScreenMode },
+    Tab: { run: togglePanels },
+    "⇧Tab": { run: toggleRightPanels },
     // the default colours and their swap, at the toolbox's foot (fgBg.ts)
     d: { run: defaultColors },
     x: { run: swapColors },
     // palettes
     F6: { palette: "psColor" },
     F7: { palette: "navigation" },
+    F8: { palette: "psInfo" },
     // Ctrl (⌘ on a Mac) with the keys Photoshop uses
     "Ctrl+O": m("File › Open…"),
     "Ctrl+S": m("File › Save"),
@@ -565,5 +623,7 @@ export const look: LookSpec = {
     "Ctrl+-": m("View › Zoom Out"),
     "Ctrl+R": m("View › Rulers"),
   },
+  // Escape cancels what a tool is doing, never the tool
+  escapeKeepsTool: true,
   mouse: { middle: "pan", right: "menu" },
 };

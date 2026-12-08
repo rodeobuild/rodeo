@@ -113,6 +113,12 @@ export interface ViewDrawer {
   leave(): void;
   /** paints over the view on `ctx`, in CSS px of a canvas `width` × `height`: after each frame, and when asked (repaintDrawer) */
   paint(ctx: CanvasRenderingContext2D, width: number, height: number): void;
+  /**
+   * For a drawer that only has handles to drag (a selected object's grips): whether a press at `e` is
+   * on one. It then takes those presses alone, and every other press turns the view and picks as with
+   * no drawer; the cursor stays the arrow.
+   */
+  hit?(e: PointerEvent): boolean;
 }
 
 /** Where a model point shows on the canvas (CSS px from its top-left), and how far in front of the camera's near plane it is (≤ 0: behind it, not drawn). */
@@ -633,7 +639,9 @@ export class View3D {
     });
     this.canvas.addEventListener("pointerdown", (e) => {
       // a 2D tool draws with the left button (a mouse's or a pen's); fingers still orbit
-      if (this.drawer && e.button === 0 && e.pointerType !== "touch" && this.down.size === 0) {
+      if (this.drawer && e.button === 0 && e.pointerType !== "touch" && this.down.size === 0 && (!this.drawer.hit || this.drawer.hit(e))) {
+        // a handle's drag is not the view's: the view holds still until it ends
+        if (this.drawer.hit) this.controls.enabled = false;
         this.drawPress = e.pointerId;
         this.canvas.setPointerCapture(e.pointerId);
         this.canvas.focus({ preventScroll: true });
@@ -656,7 +664,7 @@ export class View3D {
     // Flyover: a double-click makes the point under it the centre the view orbits about (a finger's double tap does too, see release)
     this.canvas.addEventListener("dblclick", (e) => {
       // a drawing tool's double-click is its own (it ends a polyline)
-      if (!this.fingerDown && !this.drawer) this.orbitAbout(e);
+      if (!this.fingerDown && (!this.drawer || this.drawer.hit)) this.orbitAbout(e);
     });
     this.canvas.addEventListener("keydown", (e) => {
       if (this.walk(e)) {
@@ -678,6 +686,7 @@ export class View3D {
       if (this.drawPress === e.pointerId) {
         this.drawPress = null;
         this.drawer?.up(e);
+        this.controls.enabled = true;
         return;
       }
       this.release(e, false);
@@ -686,6 +695,7 @@ export class View3D {
       if (this.drawPress === e.pointerId) {
         this.drawPress = null;
         this.drawer?.leave();
+        this.controls.enabled = true;
         return;
       }
       this.release(e, true);
@@ -2399,7 +2409,8 @@ export class View3D {
   /** The buttons' drags: the left as the navigation has it, the middle and right as Rodeo or the look (setLookMouse) has them. */
   applyButtons(): void {
     const nav = this.nav;
-    const drawing = this.drawer !== null;
+    // a drawer of handles alone leaves the buttons to the view
+    const drawing = this.drawer !== null && !this.drawer.hit;
     const left = drawing ? null : nav === "orbit" || nav === "origin" ? THREE.MOUSE.ROTATE : nav === "pan" ? THREE.MOUSE.PAN : null;
     const look = lookMouse();
     let middle: THREE.MOUSE | null = look ? BUTTON[look.middle] : THREE.MOUSE.DOLLY;
@@ -2418,9 +2429,10 @@ export class View3D {
     if (this.drawPress !== null) {
       this.drawPress = null;
       this.drawer?.leave();
+      this.controls.enabled = true;
     }
     this.drawer = d;
-    this.canvas.classList.toggle("drawing", d !== null);
+    this.canvas.classList.toggle("drawing", d !== null && !d.hit);
     this.applyButtons();
     if (d && !this.drawLayer) {
       this.drawLayer = h("canvas", { cls: "view3d-draw-layer", attrs: { "aria-hidden": "true" } }) as HTMLCanvasElement;

@@ -40,7 +40,7 @@ import { toolPrefs } from "./toolPrefs.ts";
 import { floating3d, mountFloatingPanes, redrawFloating, type PlanAt } from "./floatingPanes.ts";
 import { createSymbolDialog, duplicateArrayDialog } from "./arrayDialog.ts";
 import { installAutosave, recoverDrawings } from "./autosave.ts";
-import { installShellWindow } from "./shellWindow.ts";
+import { installShellWindow, quitShell } from "./shellWindow.ts";
 import { type RecentEntry, loadRecent, openRecentEntry, recentRows, rememberRecent } from "./recent.ts";
 import { baseOf, defaultSaveFormat, extensionOf, type FileOut, nameIn, saveFormatOf, saveFormatsFrom, type SaveFormat, TEMPLATE_FORMAT } from "./saveFormats.ts";
 import { isUntitledAs, isVectorworksName, keptAs, namedAs, type NamedFile } from "./fileNaming.ts";
@@ -171,6 +171,18 @@ import { EyedropperTool } from "./tools/eyedropper.ts";
 import { PaintTool } from "./raster/paint/tool.ts";
 import { PixelSelectTool } from "./raster/select/tool.ts";
 import { PixelCropTool } from "./raster/cropTool.ts";
+import { ArtboardTool } from "./raster/artboardTool.ts";
+import { PerspectiveCropTool } from "./raster/perspectiveCrop.ts";
+import { SliceTool } from "./raster/sliceTool.ts";
+import { FrameTool } from "./raster/frameTool.ts";
+import { ColorSamplerTool } from "./raster/measure/sampler.ts";
+import { NoteTool } from "./raster/measure/note.ts";
+import { CountTool } from "./raster/measure/count.ts";
+import { MaterialTool } from "./raster/materialTool.ts";
+import { ContentMoveTool } from "./raster/contentMove.ts";
+import { TypeMaskTool } from "./raster/typeMask.ts";
+import { VerticalTypeTool } from "./tools/verticalType.ts";
+import { CustomShapeTool } from "./tools/customShape.ts";
 import { AttributeMappingTool } from "./tools/attrmap.ts";
 import { FilletTool } from "./tools/fillet.ts";
 import { MeasureTool } from "./tools/measure.ts";
@@ -585,6 +597,18 @@ export class App {
       new PaintTool(env),
       new PixelSelectTool(env),
       new PixelCropTool(env),
+      new ArtboardTool(env),
+      new PerspectiveCropTool(env),
+      new SliceTool(env),
+      new FrameTool(env),
+      new ColorSamplerTool(env),
+      new NoteTool(env),
+      new CountTool(env),
+      new MaterialTool(env),
+      new ContentMoveTool(env),
+      new TypeMaskTool(env),
+      new VerticalTypeTool(env),
+      new CustomShapeTool(env),
       new AttributeMappingTool(env),
       new MeasureTool(env),
       new DimensionTapeTool(env),
@@ -1075,6 +1099,7 @@ export class App {
         open: () => void this.openPicker(),
         close: () => void this.closeDrawing(),
         closeAll: () => void this.closeAll(),
+        quit: () => void this.quit(),
         drawingRows: () => drawingRows(tabActions),
         save: () => void this.save(),
         saveAs: () => void this.saveAs(),
@@ -3467,6 +3492,18 @@ export class App {
       await this.closeDrawing(d);
       if (this.drawings.includes(d)) return;
     }
+  }
+
+  /**
+   * File > Quit (Exit): in the desktop app the window closes as its close button closes it. In a
+   * browser every drawing closes, each with unsaved changes asked about, and then the tab, where
+   * the browser lets a page close it (an installed app's window; an ordinary tab stays, on the
+   * start page).
+   */
+  private async quit(): Promise<void> {
+    if (quitShell()) return;
+    await this.closeAll();
+    if (this.drawings.length === 0) window.close();
   }
 
   /** The last drawing closed: the window goes back to the start page. */
