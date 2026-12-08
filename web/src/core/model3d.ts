@@ -1183,6 +1183,28 @@ let extrudeCache = new WeakMap<Uint8Array, { z0: number; z1: number; holes: Uint
  * of solids): its profile, in its own frame, swept from the low to the high z of its own box. A
  * polyline's holes are the polylines and polygons inside it.
  */
+/**
+ * The segments (by start index) of a flat ring [x0, y0, x1, y1, …] that the ring also walks the other way: the bridges
+ * joinHoles makes to reach a hole. Null for a ring with no point twice, which has none (the usual case, found cheaply).
+ */
+function bridgesOf(ring: readonly number[]): Set<number> | null {
+  const n = ring.length / 2;
+  const key = (i: number): string => `${ring[2 * (i % n)]},${ring[2 * (i % n) + 1]}`;
+  const seen = new Set<string>();
+  let twice = false;
+  for (let i = 0; i < n && !twice; i++) {
+    const k = key(i);
+    if (seen.has(k)) twice = true;
+    seen.add(k);
+  }
+  if (!twice) return null;
+  const segments = new Set<string>();
+  for (let i = 0; i < n; i++) segments.add(`${key(i)}>${key(i + 1)}`);
+  const out = new Set<number>();
+  for (let i = 0; i < n; i++) if (key(i) !== key(i + 1) && segments.has(`${key(i + 1)}>${key(i)}`)) out.add(i);
+  return out.size ? out : null;
+}
+
 function extrudeGeometry(r: Rec): BodyGeometry | null {
   const profile = r.children.find((c) => !NOT_GEOMETRY.has(c.type));
   if (!profile || r.data.length < OWN_BOX + 48) return null;
@@ -1219,12 +1241,34 @@ function extrudeGeometry(r: Rec): BodyGeometry | null {
       const n = ring.length / 2;
       const x = (i: number): number => ring[2 * ((i + n) % n)];
       const y = (i: number): number => ring[2 * ((i + n) % n) + 1];
+      // a hole joined into the outline (Clip Surface's and a holed slab's one ring, joinHoles) is reached by a bridge
+      // the ring walks there and back: it has no width, so it has no side and no edge, and a corner it passes through
+      // turns from the ring's real edge before it to the real edge after it
+      const bridges = bridgesOf(ring);
+      const turned = new Set<string>();
       for (let i = 0; i < n; i++) {
-        tris.push(x(i), y(i), z0, x(i + 1), y(i + 1), z0, x(i + 1), y(i + 1), z1);
-        tris.push(x(i), y(i), z0, x(i + 1), y(i + 1), z1, x(i), y(i), z1);
-        edges.push(x(i), y(i), z0, x(i + 1), y(i + 1), z0, x(i), y(i), z1, x(i + 1), y(i + 1), z1);
+        if (!bridges?.has(i)) {
+          tris.push(x(i), y(i), z0, x(i + 1), y(i + 1), z0, x(i + 1), y(i + 1), z1);
+          tris.push(x(i), y(i), z0, x(i + 1), y(i + 1), z1, x(i), y(i), z1);
+          edges.push(x(i), y(i), z0, x(i + 1), y(i + 1), z0, x(i), y(i), z1, x(i + 1), y(i + 1), z1);
+        }
         // where the outline turns sharply, an edge runs up the side
-        const [ux, uy, vx, vy] = [x(i) - x(i - 1), y(i) - y(i - 1), x(i + 1) - x(i), y(i + 1) - y(i)];
+        let into = (i - 1 + n) % n;
+        let out = i;
+        if (bridges && (bridges.has(into) || bridges.has(out))) {
+          const at = `${x(i)},${y(i)}`;
+          if (turned.has(at)) continue;
+          turned.add(at);
+          into = -1;
+          out = -1;
+          for (let k = 0; k < n; k++) {
+            if (bridges.has(k)) continue;
+            if (`${x(k + 1)},${y(k + 1)}` === at) into = k;
+            if (`${x(k)},${y(k)}` === at) out = k;
+          }
+          if (into < 0 || out < 0) continue;
+        }
+        const [ux, uy, vx, vy] = [x(into + 1) - x(into), y(into + 1) - y(into), x(out + 1) - x(out), y(out + 1) - y(out)];
         if (Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) > CREASE) edges.push(x(i), y(i), z0, x(i), y(i), z1);
       }
     }

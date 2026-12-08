@@ -11,6 +11,7 @@
 import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "../core/index.ts";
 import { drawOrderOf } from "../import/drawOrder.ts";
 import { faceMaterial, type Body, type BuildingModel, type DrawnGradient, type Material, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "../import/building.ts";
+import { joinHoles } from "./joinHoles.ts";
 import { addSpace } from "./space/make.ts";
 import { F } from "./space/model.ts";
 
@@ -177,7 +178,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     let slabs = 0;
     const oneFloor = (f: Slab): void => {
       try {
-        const outline = s.addObject(layerOf(f.storey), { kind: "polygon", points: f.outline, closed: true }, classOf(f.category));
+        const outline = s.addObject(layerOf(f.storey), { kind: "polygon", points: slabRing(f), closed: true }, classOf(f.category));
         const [id] = s.extrudeObjects([outline], f.thickness);
         s.moveObjects3D([id], 0, 0, f.bottom - elevation(f.storey));
         carry(id, f.properties);
@@ -202,7 +203,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       try {
         outlines = s.addObjects(
           layerOf(storey),
-          group.map((f) => ({ kind: "polygon", points: f.outline, closed: true })),
+          group.map((f) => ({ kind: "polygon", points: slabRing(f), closed: true })),
           classOf(category),
         );
         if (outlines.length !== group.length) throw new Error("not an outline per floor");
@@ -448,6 +449,32 @@ const ROOM_TEXTS: readonly [readonly string[], readonly string[]][] = [
 ];
 
 /** The first non-empty text of a room's parameters under one of `names`, in any of its property sets. */
+/**
+ * A slab's outline as the one ring it is written as: its holes (a shaft, a stair opening) joined in by bridges walked
+ * there and back (joinHoles, as Clip Surface makes a shape with holes), so the extrude it makes is open through each.
+ */
+function slabRing(f: Slab): Pt[] {
+  const holes = (f.holes ?? []).filter((h) => h.length >= 3);
+  if (!holes.length) return f.outline;
+  // each hole runs the other way round from the outline, so the joined ring is simple and its fill leaves the holes open
+  const turn = Math.sign(signedArea(f.outline));
+  return joinHoles(
+    f.outline,
+    holes.map((h) => (Math.sign(signedArea(h)) === turn ? [...h].reverse() : h)),
+  );
+}
+
+/** Twice the signed area of a ring: positive anticlockwise (y up). */
+function signedArea(ring: readonly Pt[]): number {
+  let a = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i];
+    const q = ring[(i + 1) % ring.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return a;
+}
+
 function roomText(sets: PropertySets, names: readonly string[]): string | undefined {
   for (const props of Object.values(sets))
     for (const p of props) if (names.includes(p.name) && p.kind === "text" && typeof p.value === "string" && p.value.trim()) return p.value.trim();

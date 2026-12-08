@@ -284,6 +284,63 @@ check(doc.classes().find((c) => c.name === "Walls")?.visibility === "visible", "
   check(made.slabs === 2 && made.failed.floors === 1 && extrudes.length === 2, `a bad floor in a group costs only itself (${made.slabs} made, ${JSON.stringify(made.failed)}, ${extrudes.length} extrudes)`);
 }
 
+// a floor with holes (a shaft, a stair opening) is open through each: its outline and holes are one ring joined by
+// bridges walked both ways, and the extrude has no side and no edge along a bridge; in a storey's group and alone
+{
+  const rect = (x: number, y: number, w: number, h: number) => [
+    { x, y },
+    { x: x + w, y },
+    { x: x + w, y: y + h },
+    { x, y: y + h },
+  ];
+  const holed = { ...model.slabs[0], outline: rect(0, 0, 4000, 3000), holes: [rect(500, 500, 1000, 1000), rect(2500, 1200, 800, 600)], bottom: 2800, thickness: 200 };
+  const plain = { ...model.slabs[0], outline: rect(6000, 0, 1000, 1000), bottom: 2800, thickness: 200 };
+  for (const [label, slabs] of [["in a group", [holed, plain]], ["alone", [holed]]] as const) {
+    const floors: BuildingModel = { ...model, walls: [], objects: [], drawing: [], slabs: [...slabs] };
+    const t = openVwx(blankDrawing("mm"));
+    const made = writeBuilding(t, floors);
+    const again = openVwx(t.doc.toBytes());
+    // the holed floor's extrude: the one whose mesh runs from x 0 to 4000
+    const meshesOf = (id: string) => again.doc.model3d().filter((m) => m.objectId === id);
+    const xsOf = (id: string): number[] => meshesOf(id).flatMap((m) => [...m.triangles].filter((_, i) => i % 3 === 0));
+    const extrude = again.doc.layers().flatMap((l) => again.doc.objects(l.id)).find((o) => !o.parentId && o.typeName === "extrude" && near(Math.min(...xsOf(o.id)), 0) && near(Math.max(...xsOf(o.id)), 4000));
+    const ms = extrude ? meshesOf(extrude.id) : [];
+    const tris = ms.flatMap((m) => [...m.triangles]);
+    const edges = ms.flatMap((m) => [...m.edges]);
+    const top = Math.max(...tris.filter((_, i) => i % 3 === 2));
+    // the top cap's area, the sides' area and the edges, each from the mesh
+    let capArea = 0;
+    let sideArea = 0;
+    for (let i = 0; i + 8 < tris.length; i += 9) {
+      const [ax, ay, az, bx, by, bz, cx, cy, cz] = tris.slice(i, i + 9);
+      const [ux, uy, uz, vx, vy, vz] = [bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az];
+      const area = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+      if (Math.abs(az - top) < 0.01 && Math.abs(bz - top) < 0.01 && Math.abs(cz - top) < 0.01) capArea += area;
+      else if (!(Math.abs(az - bz) < 0.01 && Math.abs(bz - cz) < 0.01)) sideArea += area;
+    }
+    const rings = [holed.outline, ...holed.holes];
+    const onRing = (x0: number, y0: number, x1: number, y1: number): boolean =>
+      rings.some((r) => r.some((p, k) => {
+        const q = r[(k + 1) % r.length];
+        const on = (x: number, y: number): boolean => Math.abs((q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x)) < 1 && x >= Math.min(p.x, q.x) - 0.01 && x <= Math.max(p.x, q.x) + 0.01 && y >= Math.min(p.y, q.y) - 0.01 && y <= Math.max(p.y, q.y) + 0.01;
+        return on(x0, y0) && on(x1, y1);
+      }));
+    let flatEdges = 0;
+    let offRing = 0;
+    for (let i = 0; i + 5 < edges.length; i += 6) {
+      const [x0, y0, z0, x1, y1, z1] = edges.slice(i, i + 6);
+      if (Math.abs(z0 - z1) > 0.01) continue;
+      flatEdges++;
+      if (!onRing(x0, y0, x1, y1)) offRing++;
+    }
+    const perimeter = 2 * (4000 + 3000) + 2 * (1000 + 1000) + 2 * (800 + 600);
+    check(made.slabs === slabs.length && !Object.keys(made.failed).length && !!extrude, `a floor with two holes is made ${label} (${made.slabs}, ${JSON.stringify(made.failed)})`);
+    check(Math.abs(capArea - (12e6 - 1e6 - 0.48e6)) < 10, `${label}: its top is the outline less its holes, 10.52 m² (${(capArea / 1e6).toFixed(3)} m²)`);
+    check(Math.abs(sideArea - perimeter * 200) < 10, `${label}: its sides run round the outline and each hole, none along a bridge (${(sideArea / 1e6).toFixed(3)} m², expected ${((perimeter * 200) / 1e6).toFixed(3)})`);
+    check(flatEdges === 2 * 12 && offRing === 0, `${label}: its top and bottom edges are the outline's 4 and the holes' 8, none along a bridge (${flatEdges} edges, ${offRing} off the rings)`);
+  }
+}
+
 // rooms: a Space object each, on its storey's layer, its outline its boundary, its name, number, height
 // and finishes, its label drawn, no volume shown, its properties kept as records
 {
