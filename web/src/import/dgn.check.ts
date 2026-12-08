@@ -632,6 +632,62 @@ function insideView(v: MeshView, p: number[]): boolean {
 }
 
 {
+  // a view's level mask: bit n − 1 is level n. View 0 has level 2 off (word 0 is 0xfffd, bit 1) and level 1 on; view 1
+  // has level 1 off (0xfffe, bit 0). The file uses levels 0 to 3, and level 0 has no bit, so it never gets a class.
+  const base = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", origin: [0, 0, 0] });
+  const masked = tcbWithViews(base, [
+    { v: 0, flags: 0x0080, origin: [0, 0, 0], delta: [10000, 6000, 0], matrix: [1, 0, 0, 1], levels: [0xfffd, 0xffff, 0x7fff, 0xffff] },
+    { v: 1, flags: 0x0080, origin: [0, 0, 0], delta: [10000, 6000, 0], matrix: [1, 0, 0, 1], levels: [0xfffe, 0xffff, 0xffff, 0xffff] },
+  ]);
+  const lv = (n: number): Uint8Array => line([0, 0], [1000, 0], 2, { level: n });
+  const dm = parseDgn(file(masked, lv(0), lv(1), lv(2), lv(3)));
+  const [m0, m1] = dm.views ?? [];
+  check(m0?.classes?.["Level 2"] === "hidden" && m0?.classes?.["Level 1"] === "visible" && m0?.classes?.["Level 3"] === "visible", "a view with bit 1 off hides level 2 and shows levels 1 and 3 (its classes are Level n, from the mask's bit n − 1)");
+  check(m1?.classes?.["Level 1"] === "hidden" && m1?.classes?.["Level 2"] === "visible", "a view with bit 0 off hides level 1 (the first bit is level 1, not level 0)");
+  check(m0 !== undefined && !("Level 0" in (m0.classes ?? {})) && Object.keys(m0.classes ?? {}).length === 3, "level 0 has no mask bit and gets no class; only the levels the file uses are named");
+  const levelsOf = (v: { classes?: Record<string, string> } | undefined): string => Object.keys(v?.classes ?? {}).sort().join(",");
+  check(levelsOf(m1) === "Level 1,Level 2,Level 3", "every used level 1 to 3 is in each view's classes, and none is left out");
+}
+
+{
+  // level symbology (type 10): the flags word 12 (0x8005 takes the colour only), and words 14 to 76, one per level 1 to 63.
+  // It is drawn only when every saved view that shows has the lev_symb bit (0x0400) on.
+  const levelElem = (flags: number, words: Record<number, number>): Uint8Array =>
+    element(10, 156, { level: 0 }, (b) => {
+      w16(b, 24, flags);
+      for (const [level, word] of Object.entries(words)) w16(b, 2 * (13 + Number(level)), word);
+    });
+  const levelWord = (colour: number, weight: number, style: number): number => ((colour & 0xff) << 8) | ((weight & 31) << 3) | (style & 7);
+  const withView = (flags: number[]): Uint8Array =>
+    tcbWithViews(
+      tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", origin: [0, 0, 0] }),
+      flags.map((f, v) => ({ v, flags: 0x0080 | f, origin: [0, 0, 0], delta: [10000, 6000, 0], matrix: [1, 0, 0, 1] })),
+    );
+  const probe = [10, 7, 0, 9].map((colour) => line([0, 0], [1000, 0], 2, { level: 9, colour }));
+  const withSymb = levelElem(0x8005, { 3: levelWord(10, 5, 2), 4: levelWord(7, 6, 3) });
+  const drawn = [line([0, 0], [1000, 0], 2, { level: 3, colour: 0, weight: 0, style: 0 }), line([0, 0], [1000, 0], 2, { level: 4, colour: 1, weight: 3, style: 0 }), line([0, 0], [1000, 0], 2, { level: 5, colour: 9, weight: 4, style: 0 })];
+  const colourOf = (d: DxfDrawing, layer: string): number | null | undefined => d.entities.find((e) => e.layer === layer)?.style.color;
+  const weightOf = (d: DxfDrawing, layer: string): number | null | undefined => d.entities.find((e) => e.layer === layer)?.style.weight;
+  // the colours the probe lines give at level 9 (no symbology there) are the reference for each colour index
+  const reference = parseDgn(file(withView([0x0400]), ...probe));
+  const ref10 = reference.entities.filter((e) => e.layer === "Level 9")[0].style.color;
+  const ref7 = reference.entities.filter((e) => e.layer === "Level 9")[1].style.color;
+  const ref0 = reference.entities.filter((e) => e.layer === "Level 9")[2].style.color;
+  const ref9 = reference.entities.filter((e) => e.layer === "Level 9")[3].style.color;
+  const on = parseDgn(file(withView([0x0400]), withSymb, ...drawn));  check(colourOf(on, "Level 3") === ref10 && weightOf(on, "Level 3") !== undefined && near(weightOf(on, "Level 3")!, 0.15, 1e-9), "with the view's level symbology on, level 3 takes its level word's colour (10); its own weight 0 stays, because 0x8005 takes the colour only");
+  check(colourOf(on, "Level 4") === ref7 && near(weightOf(on, "Level 4")!, 0.6, 1e-9), "level 4 takes colour 7 from its word and keeps its own weight (3 steps, 0.6 mm)");
+  check(colourOf(on, "Level 5") === ref9 && near(weightOf(on, "Level 5")!, 0.75, 1e-9), "a level with a zero word keeps its element's colour (9) and weight (4 steps)");
+  const off = parseDgn(file(withView([0x0000]), withSymb, ...drawn));
+  check(colourOf(off, "Level 3") === ref0 && near(weightOf(off, "Level 3")!, 0.15, 1e-9), "with the bit clear the element draws with its own symbology (colour 0), not its level's");
+  const mixed = parseDgn(file(withView([0x0400, 0x0000]), withSymb, ...drawn));
+  check(colourOf(mixed, "Level 3") === ref0, "a drawing where one kept view has level symbology off takes none of it");
+  const allComponents = parseDgn(file(withView([0x0400]), levelElem(0x0000, { 3: levelWord(10, 5, 2) }), ...drawn));
+  const last = parseDgn(file(withView([0x0400]), levelElem(0x8005, { 63: levelWord(7, 0, 0) }), line([0, 0], [1000, 0], 2, { level: 63, colour: 0 })));
+  check(colourOf(last, "Level 63") === ref7, "level 63's word is word 76, the last level word (word 77 is not a level's)");
+  check(colourOf(allComponents, "Level 3") === ref10 && near(weightOf(allComponents, "Level 3")!, 6 * 0.15, 1e-9), "with the flags' high bit clear every component comes from the level word (colour 10, weight 5 is 6 steps)");
+}
+
+{
   // reference attachments: the file, the logical name, the origins, the matrix and the clip are read; each is counted once
   const att1 = attachment("0115.dgn", { num: 1, logical: "0115", refOrigin: [5, 6, 0], masterOrigin: [5, 6, 0] });
   const att2 = attachment("j:\\quads\\1546.dgn", { num: 2, desc: "Quad", type66: true, clip: Array.from({ length: 19 }, (_, i) => [i, -i]) });

@@ -102,7 +102,12 @@ export interface DgnView {
   readonly flags: number;
   /** the four 16-bit words of the active level array as stored */
   readonly levelWords: readonly number[];
-  /** the levels in that array, least significant bit first: the bit order is not settled (see the ledger) */
+  /**
+   * The levels the view has on, 1 to 63. The array is 64 bits, read least significant bit first across the four
+   * words, and bit n − 1 is level n (settled 2026-12-08 on the local tika set: the cell headers' level bits fit
+   * that order on 44,935 of 45,490 components, where bit n fits 2,123; see docs/formats/dgn.md). Level 0 has no bit,
+   * so the view cannot hide it.
+   */
   readonly levels: readonly number[];
   readonly origin: Pt3;
   readonly delta: Pt3;
@@ -126,8 +131,10 @@ export function tcbViewsOf(b: Uint8Array, tcbEl: Element, frame: ViewFrame, name
     if (o + TCB_VIEW_BYTES > tcbEl.end) break;
     const flags = u16(b, o);
     const levelWords = [0, 1, 2, 3].map((i) => u16(b, o + 2 + 2 * i));
+    // bit n − 1 is level n, so bit 0 is level 1 and bit 62 is level 63; bit 63 would be level 64, which a
+    // six-bit level field cannot hold
     const levels: number[] = [];
-    for (let n = 0; n < 64; n++) if ((levelWords[n >> 4] >> (n & 15)) & 1) levels.push(n);
+    for (let n = 0; n < 63; n++) if ((levelWords[n >> 4] >> (n & 15)) & 1) levels.push(n + 1);
     const raw = [0, 1, 2].map((i) => vax32(b, o + 10 + 4 * i));
     const extent = [0, 1, 2].map((i) => vax32(b, o + 22 + 4 * i) >>> 0);
     // a 2D file's z values are not used: MicroStation leaves them unset (-2^31)
@@ -174,14 +181,31 @@ export function showableView(v: DgnView): boolean {
 }
 
 /**
+ * A view's level mask as the classes a saved view sets: each level the file uses (usedLevels, as dgn.ts counts
+ * them) is "Level n" (the layer name the element reader gives it), shown when the view has it on and hidden
+ * when it does not. Level 0 has no bit in the mask and is left out, as the view cannot hide it.
+ */
+export function levelClassesOf(view: DgnView, usedLevels: ReadonlySet<number>): Record<string, "visible" | "hidden"> {
+  const on = new Set(view.levels);
+  const out: Record<string, "visible" | "hidden"> = {};
+  for (const level of [...usedLevels].sort((a, b) => a - b)) {
+    if (level < 1 || level > 63) continue;
+    out[`Level ${level}`] = on.has(level) ? "visible" : "hidden";
+  }
+  return out;
+}
+
+/**
  * The views that show, as the importer's saved views: each on view with a box and axes (showableView), in
  * millimetres and z up. The view's frustum is its box about its centre, a parallel projection, looking along
- * the view's toward-the-eye axis reversed.
+ * the view's toward-the-eye axis reversed. With usedLevels, each view also carries its level mask as classes
+ * (levelClassesOf), the field a STEP view uses for its own classes.
  */
-export function meshViewsOf(views: readonly DgnView[], mmPerMaster: number): MeshView[] {
+export function meshViewsOf(views: readonly DgnView[], mmPerMaster: number, usedLevels?: ReadonlySet<number>): MeshView[] {
   const out: MeshView[] = [];
   for (const v of views) {
     if (!v.on || !showableView(v)) continue;
+    const classes = usedLevels ? levelClassesOf(v, usedLevels) : undefined;
     const m = v.matrix;
     const right = [m[0], m[1], m[2]] as Pt3;
     const up = [m[3], m[4], m[5]] as Pt3;
@@ -209,6 +233,7 @@ export function meshViewsOf(views: readonly DgnView[], mmPerMaster: number): Mes
         near: 0,
       },
       target: target.map((x) => x * mmPerMaster) as Pt3,
+      ...(classes ? { classes } : {}),
     });
   }
   return out;

@@ -211,6 +211,7 @@ export const RELEASES: readonly Release[] = [
 - Rhino export gives each object a render material, with see-through glass and textures inside the file, and writes views saved in 3D as named views, where Rhino's Rendered view showed plain colours and the views were left out.
 - DXF export (AutoCAD 2007 and newer) writes lights as AutoCAD lights, point, spot and distant, with their colour, brightness and cone, where every light was left out without a word; older versions say how many they left out.
 - PDF text in Type 3 fonts (bitmap fonts, and letters drawn as shapes) comes in drawn as the page shows it, where it was missing or came in as plain text.
+- MicroStation V7 saved views keep the levels they hide, and a drawing whose views draw by level symbology takes each level's colour, weight or line style.
 - An IFC model brought in and written back keeps its roofs, stairs, ramps and curtain walls as wholes with their slabs, flights and panels under them, where they were left out and the parts stood alone, and a stair's flights stay flights.
 - Sweet Home 3D furniture made from 3DS models stands the right way up, where it lay on its back, and a door or window with no cut-out shape cuts its wall to the outline of its model's front, as Sweet Home 3D does.
 - Archicad floors brought in are open through their holes and the openings cut in them, stair openings and shafts, where they came in solid; an extruded shape with holes made by Clip Surface no longer shows a line across its top in 3D.

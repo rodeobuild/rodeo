@@ -14,7 +14,8 @@
 import type { Pt } from "../core/types.ts";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfMesh, DxfShape, DxfStyle } from "./dxf.ts";
 import { isCompoundFile, readCompoundFile } from "./cfb.ts";
-import { attachmentsOf, meshViewsOf, scan, tcbViewsOf, u16, vax32, vaxDouble, viewNamesOf, type Element } from "./dgnViews.ts";
+import { attachmentsOf, meshViewsOf, scan, showableView, tcbViewsOf, u16, vax32, vaxDouble, viewNamesOf, type Element } from "./dgnViews.ts";
+import { componentsOf, levelSymbologyOf, levelSymbologyOn, symbologyOfWord, type LevelSymbology } from "./dgnSymbology.ts";
 import { readBsplineCurve, sampleBspline, type BsplineKids } from "./dgnCurves.ts";
 import { SHARED_DEFINITION, SHARED_INSTANCE, sharedDefinitionEnd, sharedName, sharedPlacement } from "./dgnCells.ts";
 import { meshSurface, readBsplineSurface, surfaceChainEnd } from "./dgnSurfaces.ts";
@@ -169,6 +170,8 @@ interface Context {
   readonly tcb: Tcb;
   /** 256 colours as 0xRRGGBB: the file's own table, else MicroStation's default */
   readonly colors: readonly number[];
+  /** the level symbology, when the saved views turn it on (dgnSymbology.ts), else null: each element then takes its level's components */
+  readonly levelSymbology: LevelSymbology | null;
 }
 
 /** Maps a V7 level to its layer name; the level names in a file are not read (see the ledger). */
@@ -310,9 +313,19 @@ class Drawer {
 
   /** The element's style: its colour from the table, weight and line style from its symbology bytes. */
   styleOf(el: Element): DxfStyle {
-    const colorIndex = this.b[el.at + 35] ?? 0;
-    const weightBits = (this.b[el.at + 34] ?? 0) >> 3;
-    const styleBits = (this.b[el.at + 34] ?? 0) & 7;
+    let colorIndex = this.b[el.at + 35] ?? 0;
+    let weightBits = (this.b[el.at + 34] ?? 0) >> 3;
+    let styleBits = (this.b[el.at + 34] ?? 0) & 7;
+    // with level symbology on, the element's level word gives the components its flags name (a zero word gives none)
+    const ls = this.ctx.levelSymbology;
+    const levelWord = ls && el.level < 64 ? ls.words[el.level] : 0;
+    if (ls && levelWord !== 0) {
+      const use = componentsOf(ls.flags);
+      const lw = symbologyOfWord(levelWord);
+      if (use.colour) colorIndex = lw.colour;
+      if (use.weight) weightBits = lw.weight;
+      if (use.style) styleBits = lw.style;
+    }
     const dashes = STYLE_DASHES[styleBits] ?? [];
     const lineType: DxfLineType | null = dashes.length ? { name: `DGN style ${styleBits}`, dashes } : null;
     return {
@@ -582,12 +595,16 @@ export function parseDgn(bytes: Uint8Array): DxfDrawing {
   for (const e of elements) {
     if (e.type === 5 && e.level === 1 && !e.deleted && e.end - e.at >= 806) colors = readColorTable(bytes, e);
   }
-  const d = new Drawer(bytes, { tcb, colors });
-  // the TCB's eight windows, as saved views once they are in millimetres (see dgnViews.ts)
-  const views = meshViewsOf(
-    tcbViewsOf(bytes, tcbEl, { dimension: tcb.dimension, uorPerMaster: tcb.uorPerMaster, origin: tcb.origin }, viewNamesOf(bytes, elements)),
-    tcb.mmPerMaster,
-  );
+  // the TCB's eight windows, as saved views once they are in millimetres (see dgnViews.ts). Each carries its
+  // level mask as classes over the levels the file uses (Level n, hidden where the view has the level off)
+  const tcbViews = tcbViewsOf(bytes, tcbEl, { dimension: tcb.dimension, uorPerMaster: tcb.uorPerMaster, origin: tcb.origin }, viewNamesOf(bytes, elements));
+  // the levels of the drawing's own elements: the TCB and group data (type 5: colour table, names, attachments) are not drawn
+  const usedLevels = new Set(elements.filter((e) => !e.deleted && e.type !== 9 && e.type !== 5).map((e) => e.level));
+  const views = meshViewsOf(tcbViews, tcb.mmPerMaster, usedLevels);
+  // the level symbology is drawn only when every saved view that shows turns it on (dgnSymbology.ts), so the colours
+  // the drawing takes are right for each of them
+  const symbology = levelSymbologyOn(tcbViews.filter((v) => v.on && showableView(v))) ? levelSymbologyOf(bytes, elements) : null;
+  const d = new Drawer(bytes, { tcb, colors, levelSymbology: symbology });
   // a B-spline curve header (27) is followed by its chain: knots (26), poles (21) and weights (28), in
   // that order, each complex. The header draws the curve; the chain's own elements are passed over.
   const curveKids = new Map<number, BsplineKids>();
