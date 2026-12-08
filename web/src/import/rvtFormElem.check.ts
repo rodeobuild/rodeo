@@ -113,7 +113,14 @@ if (!folder) {
   console.log("family | FormElem | points read (reference, line ends) | faces read | box in mm (min to max) | partitions");
   for (const name of files) {
     const bytes = new Uint8Array(readFileSync(join(folder, name)));
-    const fam: FamilyFile = familyFile(rvt, bytes, readCompoundFile);
+    let fam: FamilyFile;
+    try {
+      fam = familyFile(rvt, bytes, readCompoundFile);
+    } catch (err) {
+      // rvt-rs's census throws on some Autodesk rac sample families (its Global streams); no FormElem is read from them
+      console.log(`${name} | rvt-rs cannot census it: ${err instanceof Error ? err.message : String(err)}`);
+      continue;
+    }
     const refs = fam.points.filter((p) => p.cls === "ReferencePoint").length;
     const ends = fam.points.filter((p) => p.cls === "CurveElem").length * 2;
     const b = boundsOf(fam.formElems);
