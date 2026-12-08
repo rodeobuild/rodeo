@@ -18,8 +18,9 @@ import { revitDrawing } from "../app/revitImport.ts";
 import { blankDrawing } from "../core/blank.ts";
 import { allSpaces, F } from "../app/space/model.ts";
 import { openVwx } from "../core/index.ts";
-import type { BuildingModel } from "./building.ts";
-import { entourage, revitBuilding, standInCar, standInPerson } from "./rvtBuilding.ts";
+import type { BuildingModel, BuildingObject } from "./building.ts";
+import { cutVoids, entourage, prismTriangles, revitBuilding, standInCar, standInPerson } from "./rvtBuilding.ts";
+import { signedVolume, triangulate } from "./rvtOpenings.ts";
 import { readCompoundFile } from "./cfb.ts";
 import { gridsOfFile, type GridFile, type GridLine } from "./rvtRecordGrids.ts";
 import { readWith, type RvtEntity, type RvtModel } from "./rvtModel.ts";
@@ -541,7 +542,66 @@ const holeOf = cutB.walls[0]?.cutOuts?.[0] ?? [];
 check(cutB.walls.length === 1 && cutB.walls[0].cutOuts?.length === 1, "the wall takes the one cut that lies in it: the across, the turned and the floor opening are not holes");
 check(holeOf.length === 4 && near(Math.min(...holeOf.map((p) => p.x)), 2743.2) && near(Math.max(...holeOf.map((p) => p.x)), 3352.8) && near(Math.max(...holeOf.map((p) => p.y)), 2133.6), `its hole runs 9 to 11 ft along the wall, 7 ft high from its foot (${JSON.stringify(holeOf)})`);
 check(cutB.notes.includes("2 wall openings are not cut: they lie across the wall, or in a wall not drawn as a Rodeo wall"), "the two cuts that don't lie in the wall are counted in the notes");
-check(cutB.notes.includes("1 opening in floors, roofs or other objects is not cut: Rodeo cuts holes in walls only"), "the floor opening is counted in the notes");
+check(cutB.notes.includes("1 opening in floors, roofs or other objects is not cut: 1 is in a wall, which takes only its wall openings"), `the floor opening, hosted by the wall, is counted in the notes (${cutB.notes.join(" | ")})`);
+
+// ---- openings Revit cuts in floors and roofs (VoidOpening) --------------------------------------------
+
+// Floors and roofs with a void each: a 20 by 12 ft slab (drawn as a Rodeo slab, by its outline) with a 2 ft square void
+// inside it and one hanging off its left edge; a 20 by 12 ft roof (drawn as a body) with the same square void inside it.
+const voidSlab = (name: string, x: number): Record<string, unknown> => ({
+  kind: "BuildingElement",
+  ifc_type: "IFCSLAB",
+  name,
+  storey_index: 0,
+  location_feet: [x, 6, -1],
+  rotation_radians: 0,
+  extrusion: { width_feet: 20, depth_feet: 12, height_feet: 1 },
+});
+const voidRoof = (): Record<string, unknown> => ({
+  kind: "BuildingElement",
+  ifc_type: "IFCSLAB",
+  predefined_type: "ROOF",
+  name: "Roof:Generic 300mm:5003",
+  storey_index: 0,
+  location_feet: [10, 6, 0],
+  rotation_radians: 0,
+  extrusion: { width_feet: 20, depth_feet: 12, height_feet: 1 },
+});
+const square = (x0: number, y0: number, s: number): [number, number][] => [
+  [x0, y0],
+  [x0 + s, y0],
+  [x0 + s, y0 + s],
+  [x0, y0 + s],
+];
+const voidOf = (host: number, outline: [number, number][], tag: string): Record<string, unknown> => ({ kind: "VoidOpening", host, tag, name: "Floor:Generic 300mm:" + tag, outline_feet: outline, depth_feet: 1, reference_from: 0 });
+const voidEnts = [
+  voidSlab("Floor:Generic 300mm:5001", 10), // 0: the slab with the square void inside it
+  voidSlab("Floor:Generic 300mm:5002", 10), // 1: the slab with the void off its edge
+  voidRoof(), // 2: the roof, drawn as a body
+  voidOf(0, square(0, 0, 2), "6001"), // inside slab 0: its corner at (0, 0) of the slab's own frame, two feet square
+  voidOf(1, square(-11, 0, 2), "6002"), // off slab 1's left edge: from -11 to -9 ft in its frame, the slab from -10 to 10
+  voidOf(2, square(0, 0, 2), "6003"), // inside the roof's body
+  voidOf(2, square(-11, 0, 2), "6004"), // off the roof's left edge
+];
+const voidRead = cutModel(voidEnts as unknown as RvtEntity[]);
+const voidB = revitBuilding({ model: voidRead, diagnostics: {}, glb: rvt.modelToGlb(voidRead) }, "Voids.rvt");
+const [slab0, slab1] = voidB.slabs;
+const polyArea = (ring: { x: number; y: number }[]): number => Math.abs(ring.reduce((s, p, i) => s + p.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * p.y, 0)) / 2;
+const slabArea = (s: { outline: { x: number; y: number }[]; holes?: { x: number; y: number }[][] }) => polyArea(s.outline) - (s.holes ?? []).reduce((n, h) => n + polyArea(h), 0);
+check(voidB.slabs.length === 2 && slab0?.holes?.length === 1 && slab1?.holes === undefined, "a slab with a void inside takes it as one hole; a slab with a void off its edge takes none");
+check(near(slab0 && polyArea(slab0.holes![0]), 4 * FT * FT, 1) && near(slabArea(slab0), 20 * 12 * FT * FT - 4 * FT * FT, 1), `the slab's area is less by the square's: ${(slabArea(slab0) / FT / FT).toFixed(2)} ft² of 240 ft² (the square 4 ft²)`);
+const hole0 = slab0.holes![0];
+check(near(Math.min(...hole0.map((p) => p.x)), 10 * FT, 0.5) && near(Math.min(...hole0.map((p) => p.y)), 6 * FT, 0.5), "the hole sits where its outline is placed: from the host's location, in mm");
+check(voidB.notes.includes("2 openings in floors, roofs or other objects are cut out of their hosts: 1 in slabs and 1 through bodies"), `the notes say how many voids are cut (${voidB.notes.filter((n) => /openings in floors/.test(n)).join(" | ")})`);
+const roof = voidB.objects.find((o) => voidB.categories[o.category]?.name === "Roofs");
+const roofVol = (bodies: { faces: number[][] }[]) => Math.abs(signedVolume(bodies.flatMap((b) => triangulate(b.faces))));
+const roofBefore = revitBuilding({ model: cutModel([voidRoof()] as unknown as RvtEntity[]), diagnostics: {}, glb: rvt.modelToGlb(cutModel([voidRoof()] as unknown as RvtEntity[])) }, "Roof.rvt").objects[0];
+check(!!roof && !!roofBefore && roof.bodies.length > 0, "the roof is drawn as a body");
+if (roof && roofBefore) {
+  const drop = roofVol(roofBefore.bodies) - roofVol(roof.bodies);
+  check(near(drop / (FT * FT * FT), 4, 0.05), `the roof's volume is less by the square's prism: ${(drop / (FT * FT * FT)).toFixed(3)} ft³ of 4 ft³ (the square through its 1 ft depth)`);
+}
+check(voidB.notes.includes("2 openings in floors, roofs or other objects are not cut: 2 lie partly outside their host or outside its body"), "the two voids hanging off a slab's or roof's edge are left whole and counted");
 
 // a wall drawn as a body is not a Rodeo wall, so a door in it is not a Rodeo wall's hole: its hole is cut in the body, and the notes say so
 // a curved wall (its body source says so) is drawn as a body, not as a Rodeo wall
@@ -551,6 +611,44 @@ const bodyRead = cutModel([bodyWall, bodyDoor] as unknown as RvtEntity[]);
 const bodyB = revitBuilding({ model: bodyRead, diagnostics: {}, glb: rvt.modelToGlb(bodyRead) }, "Body.rvt");
 check(bodyB.walls.length === 0 && bodyB.openings.length === 1 && bodyB.openings[0].wall === undefined, "a door in a wall drawn as a solid shape is set with no wall to cut");
 check(bodyB.notes.includes("1 hole cut in walls drawn as bodies, 0 from the opening's outline in IFC and 1 from the door's or window's own box"), `and the notes count the hole cut in it, from the door's own box (${bodyB.notes.join(" | ")})`);
+
+// a body host (a floor, roof or shading device drawn as a body) is cut only where its body is solid under the void: a
+// solid plate is cut, a body already open under the void (Revit's saved mesh has the hole) is left as it is, and a body
+// open in part under it is left whole (cutVoids: the rays through the outline, inset from its edge)
+{
+  // a box as faces, one triangle each (nine numbers)
+  const box = (x0: number, y0: number, x1: number, y1: number): number[][] => {
+    const flat = prismTriangles([{ x: x0 * FT, y: y0 * FT }, { x: x1 * FT, y: y0 * FT }, { x: x1 * FT, y: y1 * FT }, { x: x0 * FT, y: y1 * FT }], 0, FT);
+    return Array.from({ length: flat.length / 9 }, (_, k) => flat.slice(9 * k, 9 * k + 9));
+  };
+  // a 20 by 12 ft plate; the same plate with a 10 by 6 ft opening in it (from (5, 3) to (15, 9) ft), made of four pieces
+  const plate = [{ faces: box(0, 0, 20, 12) }];
+  const frame = [{ faces: box(0, 0, 20, 3) }, { faces: box(0, 9, 20, 12) }, { faces: box(0, 3, 5, 9) }, { faces: box(15, 3, 20, 9) }];
+  const voidOver = (x0: number, y0: number, x1: number, y1: number, tag: string) => ({ kind: "VoidOpening", host: 0, tag, outline_feet: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] });
+  const hostEnt = { kind: "BuildingElement", location_feet: [0, 0, 0], rotation_radians: 0 };
+  const run = (bodies: { faces: number[][] }[], voids: unknown[]) => {
+    const obj = { bodies, storey: 0, category: 0, name: "", type: "", properties: {} };
+    const recs = cutVoids([hostEnt, ...voids] as unknown as RvtEntity[], [], [obj as unknown as BuildingObject], new Map(), new Map([[0, 0]]), new Map());
+    return { recs, obj };
+  };
+  const volOf = (bs: { faces: number[][] }[]) => Math.abs(signedVolume(bs.flatMap((b) => triangulate(b.faces))));
+
+  const solid = run(plate, [voidOver(1, 1, 3, 3, "7001")]);
+  check(solid.recs[0]?.outcome === "body" && solid.recs[0].hits === solid.recs[0].rays, `a void over solid plate is cut (${solid.recs[0]?.hits}/${solid.recs[0]?.rays} rays hit)`);
+  const drop = volOf(plate) - volOf(solid.obj.bodies);
+  check(near(drop / (FT * FT * FT), 4, 0.05), `the plate's volume is less by the 2 ft square through its 1 ft depth: ${(drop / (FT * FT * FT)).toFixed(3)} ft³ of 4`);
+
+  const open = run(frame, [voidOver(7, 4, 9, 6, "7002")]);
+  check(open.recs[0]?.outcome === "already open" && open.recs[0].hits === 0, `a void inside a body's opening is already open in Revit's body (${open.recs[0]?.hits}/${open.recs[0]?.rays} rays hit)`);
+  check(open.obj.bodies === frame && volOf(open.obj.bodies) === volOf(frame), "and that body is left as it was");
+
+  const part = run(frame, [voidOver(4, 4, 6, 6, "7003")]);
+  check(part.recs[0]?.outcome === "part open" && part.recs[0].hits > 0 && part.recs[0].hits < part.recs[0].rays, `a void half over solid and half over the opening is part open, so left whole (${part.recs[0]?.hits}/${part.recs[0]?.rays} rays hit)`);
+  check(part.obj.bodies === frame, "and that body is left as it was");
+
+  const off = run(plate, [voidOver(19, 1, 21, 3, "7004")]);
+  check(off.recs[0]?.outcome === "outside" && off.obj.bodies === plate, "a void hanging off a body's edge is left whole, and counted as outside");
+}
 
 // ---- Revit's own projects ----------------------------------------------------------------------------
 

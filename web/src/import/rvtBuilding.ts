@@ -19,7 +19,8 @@ import type { GridFile } from "./rvtRecordGrids.ts";
 import type { LevelFile } from "./rvtRecordLevels.ts";
 import { parseGltf } from "./mesh.ts";
 import type { RvtEntity, RvtPropertySet, RvtRead, RvtValue } from "./rvtModel.ts";
-import { type IfcOpening, type OpeningInWall, cutBodyWall, holeRays, ifcOpenings, openingBoxIn, outlineIn, triangulate, wallFrameOf } from "./rvtOpenings.ts";
+import earcut from "earcut";
+import { type IfcOpening, type OpeningInWall, cutBodyWall, holeRays, ifcOpenings, openingBoxIn, outlineIn, signedVolume, subtractFrom, triangulate, wallFrameOf } from "./rvtOpenings.ts";
 
 const FT = 304.8;
 
@@ -125,6 +126,11 @@ function levelsClash(levels: readonly { elevation_feet: number }[]): boolean {
  * is cut to the door's or window's own box.
  */
 export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): BuildingModel {
+  return revitBuildingVoids(read, fileName, grids, levels, ifc).model;
+}
+
+/** revitBuilding, and with it what became of each VoidOpening (cutVoids). */
+export function revitBuildingVoids(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): { model: BuildingModel; voids: VoidRecord[] } {
   const { model } = read;
   const ents = model.entities;
   const notes: string[] = [];
@@ -221,10 +227,14 @@ export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile,
   const walls: Wall[] = [];
   const wallOf = new Map<number, number>();
   const slabs: Slab[] = [];
+  /** the slab each floor entity became, by entity index (a VoidOpening's host may be one) */
+  const slabOf = new Map<number, number>();
   const openings: Opening[] = [];
   /** each opening's host as rvt-rs gives it, an entity index */
   const hostOf: (number | undefined)[] = [];
   const objects: BuildingObject[] = [];
+  /** the object each entity became, by entity index (a VoidOpening's host may be one drawn as a body) */
+  const objectOf = new Map<number, number>();
   const rooms: Room[] = [];
   let boxes = 0;
   const standIns = { tree: 0, person: 0, vehicle: 0, panel: 0 };
@@ -337,6 +347,7 @@ export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile,
     if (e.ifc_type === "IFCSLAB" && ex && loc && !e.solid_shape && e.predefined_type !== "ROOF") {
       const outline = profileOutline(ex.profile_override, ex.width_feet, ex.depth_feet);
       if (outline) {
+        slabOf.set(i, slabs.length);
         slabs.push({ ...base, outline: outline.map(([x, y]) => placed(x, y)), bottom: z, thickness: ex.height_feet * FT, ...componentsOf(e, model.material_layer_sets, ex.height_feet) });
         return;
       }
@@ -403,6 +414,7 @@ export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile,
       openings.push({ ...base, ...typed, kind: e.ifc_type === "IFCDOOR" ? "door" : "window", at: placed(0, 0), width: ex.width_feet * FT, height: ex.height_feet * FT, sill: z, bodies: own });
       return;
     }
+    objectOf.set(i, objects.length);
     objects.push({ ...base, ...typed, bodies: e.ifc_type === "IFCWALL" ? holesIn(i, e, own, boxed) : own });
   });
 
@@ -497,9 +509,31 @@ export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile,
   const unholed = holes.failed + holes.partly + holes.noBody;
   if (unholed) notes.push(`${n(unholed, "door or window", "doors and windows")} in walls drawn as bodies ${unholed === 1 ? "has" : "have"} no hole cut: ${[holes.noBody && `${holes.noBody.toLocaleString()} with no body drawn for it or its wall`, holes.partly && `${holes.partly.toLocaleString()} where the wall's body is part open`, holes.failed && `${holes.failed.toLocaleString()} where the cut failed, so the wall is drawn as it was`].filter(Boolean).join("; ")}`);
   if (cutsLeft) notes.push(`${cutsLeft} wall ${cutsLeft === 1 ? "opening is" : "openings are"} not cut: ${cutsLeft === 1 ? "it lies" : "they lie"} across the wall, or in a wall not drawn as a Rodeo wall`);
-  // Revit's VoidOpening outlines in slabs, roofs and shading devices: Rodeo cuts holes in walls only
-  const voids = ents.filter((e) => e.kind === "VoidOpening" && e.outline_feet && e.outline_feet.length >= 3).length;
-  if (voids) notes.push(`${voids.toLocaleString()} ${voids === 1 ? "opening" : "openings"} in floors, roofs or other objects ${voids === 1 ? "is" : "are"} not cut: Rodeo cuts holes in walls only`);
+  // each VoidOpening (a stair well, a shaft, a roof opening) is a hole through the floor, roof or other object it is
+  // hosted by, outlined in the host's own plan (cutVoids). A host drawn as a Rodeo slab takes it as a hole. A host
+  // drawn as a body is cut only where its body is solid under the outline: a body already open there (Revit's saved
+  // mesh has the hole) is left as it is, and so is one open in part.
+  const voids = cutVoids(ents, slabs, objects, slabOf, objectOf, wallOf);
+  const count = (outcome: VoidOutcome): number => voids.filter((r) => r.outcome === outcome).length;
+  const slabN = count("slab");
+  const bodyN = count("body");
+  const cut = slabN + bodyN;
+  if (cut) {
+    notes.push(`${cut.toLocaleString()} ${cut === 1 ? "opening" : "openings"} in floors, roofs or other objects ${cut === 1 ? "is" : "are"} cut out of ${cut === 1 ? "its host" : "their hosts"}: ${slabN.toLocaleString()} in slabs and ${bodyN.toLocaleString()} through bodies`);
+  }
+  // a void Revit's own body already has open needs no word: it is drawn as Revit drew it
+  const left = voids.length - cut - count("already open");
+  if (left) {
+    const why = [
+      count("part open") && `${count("part open").toLocaleString()} where the body is open in part, so left whole`,
+      count("outside") && `${count("outside").toLocaleString()} lie partly outside their host or outside its body`,
+      count("box") && `${count("box").toLocaleString()} ${count("box") === 1 ? "is" : "are"} in a host drawn as a box`,
+      count("failed") && `${count("failed").toLocaleString()} where the cut failed, so the host is drawn as it was`,
+      count("wall") && `${count("wall").toLocaleString()} ${count("wall") === 1 ? "is" : "are"} in a wall, which takes only its wall openings`,
+      count("no host") && `${count("no host").toLocaleString()} with no host drawn`,
+    ].filter(Boolean);
+    notes.push(`${left.toLocaleString()} ${left === 1 ? "opening" : "openings"} in floors, roofs or other objects ${left === 1 ? "is" : "are"} not cut: ${why.join("; ")}`);
+  }
 
   if (boxes) {
     const why = read.plain
@@ -522,19 +556,22 @@ export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile,
   notes.push(...gridsShown.notes);
 
   return {
-    name: model.project_name?.trim() || fileName.replace(/\.[^.]+$/, ""),
-    units: imperial(ents) ? "ftin" : "mm",
-    storeys: storeys.map(({ name, elevation }) => ({ name, elevation })),
-    categories,
-    materials,
-    walls,
-    slabs,
-    openings,
-    objects,
-    drawing: gridsShown.drawing,
-    rooms,
-    skipped,
-    notes,
+    voids,
+    model: {
+      name: model.project_name?.trim() || fileName.replace(/\.[^.]+$/, ""),
+      units: imperial(ents) ? "ftin" : "mm",
+      storeys: storeys.map(({ name, elevation }) => ({ name, elevation })),
+      categories,
+      materials,
+      walls,
+      slabs,
+      openings,
+      objects,
+      drawing: gridsShown.drawing,
+      rooms,
+      skipped,
+      notes,
+    },
   };
 }
 
@@ -697,6 +734,190 @@ export function entourage(name: string, ex: { width_feet: number; depth_feet: nu
   if (h > 3.5 && h < 8 && Math.max(w, d) < h / 1.5) return "person";
   if (Math.max(w, d) > 8 && h < Math.max(w, d) / 2) return "vehicle";
   return null;
+}
+
+/** What became of one VoidOpening: a hole in its host, the host already open there, or a reason it is left whole. */
+export type VoidOutcome = "slab" | "body" | "already open" | "part open" | "outside" | "failed" | "box" | "wall" | "no host";
+
+/** One VoidOpening with an outline: its entity, its tag, what became of it, and for a body host its rays and its cut. */
+export interface VoidRecord {
+  /** the entity index */
+  entity: number;
+  tag: string;
+  outcome: VoidOutcome;
+  /** vertical rays cast through the outline (a body host only), and how many hit the host's body */
+  rays: number;
+  hits: number;
+  /** a body host the outline lies in: the volume the prism takes out of the body, and the prism's, mm³ */
+  removed?: number;
+  prism?: number;
+}
+
+/** The share of a void's rays that must hit a body for the body to count as solid under it: all of them. */
+const VOID_SOLID = 1;
+
+/** The rays of a void lie in its outline shrunk to this share of its size about its middle, so none is on its edge. */
+const VOID_INSET = 0.9;
+
+/** Whether a point lies in the plan of a triangle soup (its nine-number triangles, any z). */
+function coveredInPlan(tris: readonly number[], p: Pt): boolean {
+  for (let k = 0; k + 8 < tris.length; k += 9) {
+    const [ax, ay, bx, by, cx, cy] = [tris[k], tris[k + 1], tris[k + 3], tris[k + 4], tris[k + 6], tris[k + 7]];
+    const d = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+    if (d === 0) continue;
+    const u = ((p.x - ax) * (cy - ay) - (cx - ax) * (p.y - ay)) / d;
+    const v = ((bx - ax) * (p.y - ay) - (p.x - ax) * (by - ay)) / d;
+    if (u >= 0 && v >= 0 && u + v <= 1) return true;
+  }
+  return false;
+}
+
+/**
+ * Vertical rays through a grid inside a void's outline, inset from its edge (the grid lies in the outline shrunk
+ * to 90 % about its middle), and how many of them hit the body: a ray hits where a triangle of the body covers its
+ * point in plan. A body already open under the outline is hit by none of them; a solid one by all.
+ */
+export function voidRays(bodies: readonly Body[], ring: readonly Pt[], shrink = VOID_INSET): { rays: number; hits: number } {
+  const c = { x: ring.reduce((s, p) => s + p.x, 0) / ring.length, y: ring.reduce((s, p) => s + p.y, 0) / ring.length };
+  const inset = ring.map((p) => ({ x: c.x + (p.x - c.x) * shrink, y: c.y + (p.y - c.y) * shrink }));
+  const [x0, x1] = [Math.min(...inset.map((p) => p.x)), Math.max(...inset.map((p) => p.x))];
+  const [y0, y1] = [Math.min(...inset.map((p) => p.y)), Math.max(...inset.map((p) => p.y))];
+  const N = 8;
+  const pts: Pt[] = [];
+  for (let i = 0; i < N; i++)
+    for (let j = 0; j < N; j++) {
+      const p = { x: x0 + ((i + 0.5) / N) * (x1 - x0), y: y0 + ((j + 0.5) / N) * (y1 - y0) };
+      if (inRing(p, inset)) pts.push(p);
+    }
+  if (!pts.length) pts.push(c);
+  const tris = bodies.flatMap((b) => triangulate(b.faces));
+  return { rays: pts.length, hits: pts.filter((p) => coveredInPlan(tris, p)).length };
+}
+
+/**
+ * Each VoidOpening with an outline, and what becomes of it (see VoidOutcome). A slab host takes the outline as a
+ * hole in its slab (`holes`), when the outline lies in the slab and meets no other hole. A body host is cut through
+ * its whole height only where its body is solid under the outline (VOID_SOLID of the rays hit); an open one is left
+ * as it is, and so is one open in part. The cut is worked out for every body host the outline lies in, so its
+ * volume is reported, and kept only where the body is solid. Bodies and slabs are changed in place.
+ */
+export function cutVoids(
+  ents: readonly RvtEntity[],
+  slabs: Slab[],
+  objects: BuildingObject[],
+  slabOf: ReadonlyMap<number, number>,
+  objectOf: ReadonlyMap<number, number>,
+  wallOf: ReadonlyMap<number, number>,
+): VoidRecord[] {
+  const out: VoidRecord[] = [];
+  ents.forEach((e, entity) => {
+    if (e.kind !== "VoidOpening" || !e.outline_feet || e.outline_feet.length < 3) return;
+    const rec = (outcome: VoidOutcome, extra: Partial<VoidRecord> = {}): void => {
+      out.push({ entity, tag: e.tag ?? "", outcome, rays: 0, hits: 0, ...extra });
+    };
+    const host = e.host !== undefined ? ents[e.host] : undefined;
+    if (e.host !== undefined && wallOf.has(e.host)) return rec("wall");
+    if (e.host === undefined || !host?.location_feet) return rec("no host");
+    const ring = voidOutline(host, e.outline_feet);
+    const s = slabOf.get(e.host);
+    if (s !== undefined) {
+      const slab = slabs[s];
+      if (!ringInside(ring, slab.outline)) return rec("outside");
+      // two holes in one slab that overlap are not a hole each
+      if ((slab.holes ?? []).some((h) => ring.some((p) => inRing(p, h)) || h.some((p) => inRing(p, ring)))) return rec("failed");
+      slab.holes = [...(slab.holes ?? []), ring];
+      return rec("slab");
+    }
+    const o = objectOf.get(e.host);
+    if (o === undefined) return rec("no host");
+    const obj = objects[o];
+    if (obj.bodies.some((b) => b.box)) return rec("box");
+    const plan = planBox(obj.bodies);
+    if (!plan || !ring.every((p) => p.x >= plan.x0 - 1 && p.x <= plan.x1 + 1 && p.y >= plan.y0 - 1 && p.y <= plan.y1 + 1)) return rec("outside");
+    const { rays, hits } = voidRays(obj.bodies, ring);
+    // a body already open under the outline (Revit's saved mesh has the hole) or open in part is not cut at all
+    if (hits === 0) return rec("already open", { rays, hits });
+    if (hits < rays * VOID_SOLID) return rec("part open", { rays, hits });
+    const zs = obj.bodies.flatMap((b) => b.faces.flatMap((f) => f.filter((_, k) => k % 3 === 2)));
+    const cutter = prismTriangles(ring, Math.min(...zs) - VOID_MARGIN, Math.max(...zs) + VOID_MARGIN);
+    const next = subtractFrom(obj.bodies, cutter);
+    const prism = Math.abs(signedVolume(cutter));
+    if (!next) return rec("failed", { rays, hits, prism });
+    // what the cut takes out must be a part of the prism, and more than nothing: a hole that met no body took none
+    const removed = signedVolume(obj.bodies.flatMap((b) => triangulate(b.faces))) - signedVolume(next.flatMap((b) => triangulate(b.faces)));
+    const extra = { rays, hits, removed, prism };
+    if (!(removed > 0)) return rec("outside", extra);
+    if (removed > prism * 1.001 + 1) return rec("failed", extra);
+    obj.bodies = next;
+    return rec("body", extra);
+  });
+  return out;
+}
+
+/** How far, mm, a void's cut runs above and below its host's body, so the cut's faces don't coincide with the body's. */
+const VOID_MARGIN = 10;
+
+/** A VoidOpening's outline in plan, mm: its host's own frame, from the host's location and turned by its rotation. */
+function voidOutline(host: RvtEntity, outline: readonly [number, number][]): Pt[] {
+  const [lx, ly] = host.location_feet ?? [0, 0];
+  const turn = host.rotation_radians ?? 0;
+  return outline.map(([x, y]) => ({
+    x: (lx + x * Math.cos(turn) - y * Math.sin(turn)) * FT,
+    y: (ly + x * Math.sin(turn) + y * Math.cos(turn)) * FT,
+  }));
+}
+
+/** Whether a point lies inside a plan ring (even-odd, so a ring with holes is not handled: callers give simple rings). */
+function inRing(p: Pt, ring: readonly Pt[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i];
+    const b = ring[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/** Whether a closed plan ring lies inside an outer one: every corner inside, and no edge of the two crossing. */
+function ringInside(ring: readonly Pt[], outer: readonly Pt[]): boolean {
+  if (!ring.every((p) => inRing(p, outer))) return false;
+  const cross = (a: Pt, b: Pt, c: Pt, d: Pt): boolean => {
+    const o = (p: Pt, q: Pt, r: Pt): number => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+    return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+  };
+  for (let i = 0; i < ring.length; i++)
+    for (let j = 0; j < outer.length; j++) if (cross(ring[i], ring[(i + 1) % ring.length], outer[j], outer[(j + 1) % outer.length])) return false;
+  return true;
+}
+
+/**
+ * A prism between two heights over a plan ring (mm, any simple polygon), as a closed triangle soup: its top and
+ * bottom faces are earcut and face out, its sides are quads on the ring's edges.
+ */
+export function prismTriangles(ring: readonly Pt[], z0: number, z1: number): number[] {
+  const area = (a: Pt, b: Pt, c: Pt): number => (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+  const tri = earcut(
+    ring.flatMap((p) => [p.x, p.y]),
+    undefined,
+    2,
+  );
+  const out: number[] = [];
+  const at = (p: Pt, z: number): number[] => [p.x, p.y, z];
+  for (let k = 0; k + 2 < tri.length; k += 3) {
+    // counter-clockwise seen from above, so its top faces up; its bottom is the same corners the other way
+    const [a, b, c] = area(ring[tri[k]], ring[tri[k + 1]], ring[tri[k + 2]]) > 0 ? [tri[k], tri[k + 1], tri[k + 2]] : [tri[k], tri[k + 2], tri[k + 1]];
+    out.push(...at(ring[a], z1), ...at(ring[b], z1), ...at(ring[c], z1), ...at(ring[a], z0), ...at(ring[c], z0), ...at(ring[b], z0));
+  }
+  // the sides, on an anticlockwise ring: each edge's quad faces out to its right
+  let twice = 0;
+  for (let k = 0; k < ring.length; k++) twice += ring[k].x * ring[(k + 1) % ring.length].y - ring[(k + 1) % ring.length].x * ring[k].y;
+  const ccw = twice > 0 ? ring : [...ring].reverse();
+  for (let k = 0; k < ccw.length; k++) {
+    const p = ccw[k];
+    const q = ccw[(k + 1) % ccw.length];
+    out.push(...at(p, z0), ...at(q, z0), ...at(q, z1), ...at(p, z0), ...at(q, z1), ...at(p, z1));
+  }
+  return out;
 }
 
 /** A prism up z between two heights, its plan a convex ring of (x, y) corners anticlockwise. */

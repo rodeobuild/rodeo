@@ -594,6 +594,14 @@ export function cutBodyWall(bodies: readonly Body[], frame: WallFrame, openings:
   return out;
 }
 
+/**
+ * The bodies with a closed cutter (triangles, nine numbers each) taken out of every part it reaches, as cutBodyWall
+ * does for a wall; null when a part can't be cut (open, or too big for csg.ts). Used for a floor's or roof's void.
+ */
+export function subtractFrom(bodies: readonly Body[], cutter: number[]): Body[] | null {
+  return cutParts(bodies, bodies.map((b) => triangulate(b.faces)), cutter);
+}
+
 /** Each body with the cutter taken from every part it reaches; null when a part can't be cut (open, or too big for csg.ts). */
 function cutParts(bodies: readonly Body[], parts: readonly number[][], cutter: number[]): Body[] | null {
   const box = boundsOf(cutter);
