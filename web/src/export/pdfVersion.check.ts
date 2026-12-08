@@ -101,7 +101,9 @@ for (const v of PDF_VERSIONS) {
   const small = fixtureDrawing().session.doc;
   const base = exportPdf(small);
   check(text(base).startsWith("%PDF-1.6\n"), "the fixture's default file is 1.6");
-  check(same(withHeader(exportPdf(small, { version: "1.4" }), "1.6"), base), "the fixture as 1.4 is the 1.6 file with only the header changed");
+  // 1.4 has no layers (optional content came in with 1.5), so it is the 1.6 file less its layer marks and groups
+  const v14 = text(exportPdf(small, { version: "1.4" }));
+  check(!v14.includes("/OCProperties") && !v14.includes(" BDC") && !v14.includes("/Type /OCG") && text(base).includes("/OCProperties"), "the fixture as 1.4 has no layers, where 1.6 has them");
   check(same(withHeader(exportPdf(small, { version: "1.5" }), "1.6"), base), "the fixture as 1.5 is the 1.6 file with only the header changed");
   check(same(withHeader(exportPdf(small, { version: "1.7" }), "1.6"), base), "the fixture as 1.7 is the 1.6 file with only the header changed");
   const n: string[] = [];

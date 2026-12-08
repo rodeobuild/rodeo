@@ -8,7 +8,7 @@ Writing a drawing out as a script, and running one back in, is covered in [Scrip
 
 ### PDF export
 
-PDF export is vector, one page per layer at its scale, or fitted to A4–A0, Letter or Tabloid. Hatched fills print with their lines and gradients as smooth gradients. Choose the layers and whether hidden classes print. A sheet layer prints on its own page, 1:1, unless a paper size is picked.
+PDF export is vector, one page per layer at its scale, or fitted to A4–A0, Letter or Tabloid. Hatched fills print with their lines and gradients as smooth gradients. Choose the layers and whether hidden classes print. A sheet layer prints on its own page, 1:1, unless a paper size is picked. Each layer is a PDF layer you can turn on and off in Acrobat or another PDF reader (a sheet's viewports show the design layers they draw); PDF 1.4 has no layers.
 
 **Version** picks the PDF version: 1.4, 1.5, 1.6 (as before) or 1.7. PDF 1.4 and 1.5 can't hold a page larger than 200 inches, so such a page is scaled to fit and a message says so.
 

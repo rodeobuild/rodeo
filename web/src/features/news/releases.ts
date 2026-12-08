@@ -211,6 +211,7 @@ export const RELEASES: readonly Release[] = [
 - Rhino export gives each object a render material, with see-through glass and textures inside the file, and writes views saved in 3D as named views, where Rhino's Rendered view showed plain colours and the views were left out.
 - DXF export (AutoCAD 2007 and newer) writes lights as AutoCAD lights, point, spot and distant, with their colour, brightness and cone, where every light was left out without a word; older versions say how many they left out.
 - PDF text in Type 3 fonts (bitmap fonts, and letters drawn as shapes) comes in drawn as the page shows it, where it was missing or came in as plain text.
+- PDF export writes each layer as a PDF layer, so you can turn layers on and off in Acrobat or any PDF reader, a sheet's viewports included.
 - An IFC model brought in and written back keeps its rooms as IFC spaces, with their long names, inside or outside and floor heights, where they became plain elements, and an IFC 2x3 roof, stair or ramp keeps its shape type.
 - Sweet Home 3D furniture built from Collada and 3DS models takes the colours and textures set on its materials too, as OBJ models already did.
 - PDF export keeps a PNG picture's transparent colour see-through, where it drew it solid, and EPS export, EMF export and the converter's turned pictures take interlaced PNGs, which they left out.

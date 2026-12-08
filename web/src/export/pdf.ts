@@ -1,6 +1,8 @@
 // PDF export of layers: one page per layer, drawn as vector graphics. Written by hand, as PDF 1.4 to
 // 1.7 (PDF_VERSIONS), with no dependencies: uncompressed content streams and the standard Helvetica font.
-// Images (a viewport's cached render among them) are image XObjects, each written once.
+// Images (a viewport's cached render among them) are image XObjects, each written once. From PDF 1.5 each
+// layer is an optional content group (a PDF layer) named as the layer, and the items drawn on it are marked
+// with it, so a reader can switch the layers on and off; PDF 1.4 has no groups, and its file has none.
 //
 // World coordinates are millimetres with y up, the orientation PDF user space also uses. A page
 // shows the layer's drawing bounds at paper scale (world mm / layer scale) plus a margin, so every
@@ -154,6 +156,11 @@ interface Item {
   geom: Geom;
   attrs: Attributes | null;
   grayed: boolean;
+  /**
+   * The id of the layer the item is drawn on: the design layer a plan viewport shows it from, or the page's
+   * own layer (a sheet's own items, or a design layer's). It names the PDF layer the item is drawn in.
+   */
+  layer: string;
   /** viewport crop (world mm) the object is cropped to */
   clip?: Clip;
   /** what the viewport's data visualisations change about how it draws */
@@ -181,6 +188,18 @@ interface Frame {
   oy: number;
 }
 
+/**
+ * A Rodeo layer written as a PDF layer (an optional content group, ISO 32000-1 8.11): its key is the
+ * name its marks use in a page's content (`/L<n>`), its name is the layer's, and its order is the layer's
+ * place in the drawing's layer list, which the file's /Order follows.
+ */
+interface OcGroup {
+  id: string;
+  key: string;
+  name: string;
+  order: number;
+}
+
 interface Page {
   width: number;
   height: number;
@@ -193,6 +212,8 @@ interface Page {
   images: Set<string>;
   /** extra fonts (pdfText.ts) the content uses, by resource name */
   fonts: ReadonlySet<string>;
+  /** the layers (ids) whose items the content draws, each as a PDF layer in /Properties */
+  groups: ReadonlySet<string>;
 }
 
 /** Caches shared by all pages while drawing. */
@@ -228,6 +249,14 @@ interface Ctx {
   shadows: boolean;
   /** the text fonts beyond the base faces, and the characters no font has */
   text: PdfText;
+  /** every layer's optional content group, by layer id (the layers of the drawing, in its order) */
+  groups: Map<string, OcGroup>;
+  /** true writes each run of items on a layer as marked content (/OC /L<n> BDC … EMC); false leaves the marks out */
+  optionalContent: boolean;
+  /** the layers whose items the page being drawn draws */
+  pageGroups: Set<string>;
+  /** the layers whose items any page draws, so that their PDF layers are written */
+  usedGroups: Set<string>;
 }
 
 /**
@@ -241,7 +270,7 @@ export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
   const version = opts.version ?? PDF_DEFAULT;
   if (!PDF_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PDF ${version} (it writes ${PDF_VERSIONS.join(", ")})`);
   const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
-  const ctx = newCtx(doc, true, true);
+  const ctx = newCtx(doc, true, true, hasOptionalContent(version));
   const explicit = opts.layerIds !== undefined;
   const includeHidden = opts.includeHiddenClasses === true;
   const pages: Page[] = [];
@@ -271,7 +300,10 @@ export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
       `${n === 1 ? "1 picture is" : `${n} pictures are`} left out of the PDF (${kinds})`,
     );
   }
-  return writePdf(pages, ctx.images, doc.info.fileName, version, ctx.text.finish());
+  // the layers the pages draw, as PDF layers in the drawing's layer order
+  // (PDF 1.4 has no layers: its file has none, as before layers were written, and says nothing of it)
+  const groups = [...ctx.usedGroups].map((id) => ctx.groups.get(id)!).sort((a, b) => a.order - b.order);
+  return writePdf(pages, ctx.images, doc.info.fileName, version, ctx.text.finish(), hasOptionalContent(version) ? groups : []);
 }
 
 /** Whether a PDF version has /UserUnit, which PDF 1.6 added. */
@@ -279,7 +311,17 @@ function hasUserUnit(version: PdfVersion): boolean {
   return version === "1.6" || version === "1.7";
 }
 
-function newCtx(doc: VwxDocument, shadows: boolean, shadingsOk: boolean): Ctx {
+/** Whether a PDF version has optional content (layers), which PDF 1.5 added: 1.4 files have none. */
+function hasOptionalContent(version: PdfVersion): boolean {
+  return version !== "1.4";
+}
+
+/** A layer's name as its PDF layer is named: the layer's name, else its title, for a sheet with neither a number nor a name. */
+function groupName(layer: LayerInfo): string {
+  return layer.name || layer.title || "Layer";
+}
+
+function newCtx(doc: VwxDocument, shadows: boolean, shadingsOk: boolean, optionalContent: boolean): Ctx {
   return {
     doc,
     lineTypes: new Map(doc.lineTypes().map((t): [number, LineType] => [t.style, t])),
@@ -298,6 +340,10 @@ function newCtx(doc: VwxDocument, shadows: boolean, shadingsOk: boolean): Ctx {
     picturesLeftOut: new Map(),
     shadows,
     text: new PdfText(),
+    groups: new Map(doc.layers().map((l, order): [string, OcGroup] => [l.id, { id: l.id, key: `L${order + 1}`, name: groupName(l), order }])),
+    optionalContent,
+    pageGroups: new Set(),
+    usedGroups: new Set(),
   };
 }
 
@@ -338,7 +384,7 @@ export function layersPage(doc: VwxDocument, layerIds: readonly string[], scale:
   }
   const box = unionBounds(boxes);
   if (!box) return null;
-  const ctx = newCtx(doc, false, false);
+  const ctx = newCtx(doc, false, false, false);
   const page = viewPage(doc, { layers: drawn, classes: new Map(), box, scale }, classes, false, ctx);
   return {
     width: page.width,
@@ -409,7 +455,7 @@ function collect(
         if (visibility === "hidden" && !includeHidden) continue;
         if (!obj.shape) {
           const grayed = visibility === "grayed" || shown.visibility === "grayed" || hostVisibility === "grayed";
-          planItems(obj, m, crop, grayed, items, boxes);
+          planItems(obj, m, crop, grayed, shown.id, items, boxes);
           continue;
         }
         const shape = mapShape(obj.shape, m);
@@ -422,6 +468,7 @@ function collect(
           geom,
           attrs: drawnAttrs(obj, style),
           grayed,
+          layer: shown.id,
           ...(crop ? { clip: crop } : {}),
           ...(style ? { style } : {}),
           ...(obj.shadow ? { shadow: obj.shadow } : {}),
@@ -442,7 +489,7 @@ function collect(
     const visibility = withContainers(classes.get(obj.classIndex)?.visibility ?? "visible", obj, (i) => classes.get(i)?.visibility);
     if (visibility === "hidden" && !includeHidden) continue;
     if (!obj.shape) {
-      planItems(obj, null, obj.clip, visibility === "grayed", items, boxes);
+      planItems(obj, null, obj.clip, visibility === "grayed", layer.id, items, boxes);
       continue;
     }
     const geom = geometryOf(obj.shape);
@@ -453,6 +500,7 @@ function collect(
       geom,
       attrs: drawnAttrs(obj, style),
       grayed: visibility === "grayed",
+      layer: layer.id,
       clip: obj.clip,
       ...(style ? { style } : {}),
       ...(obj.shadow ? { shadow: obj.shadow } : {}),
@@ -471,7 +519,7 @@ function collect(
  * paths in its pen, a line that starts where the last one ended carrying it on; mapped by `m` (a viewport's
  * placing) when given, and cropped to `crop`.
  */
-function planItems(obj: ObjectInfo, m: Affine | null, crop: Clip | undefined, grayed: boolean, items: Item[], boxes: BBox[]): void {
+function planItems(obj: ObjectInfo, m: Affine | null, crop: Clip | undefined, grayed: boolean, layer: string, items: Item[], boxes: BBox[]): void {
   const lines = placedPlanLines(obj);
   if (!lines) return;
   const at = (x: number, y: number): Pt => (m ? applyAffine(m, { x, y }) : { x, y });
@@ -489,7 +537,7 @@ function planItems(obj: ObjectInfo, m: Affine | null, crop: Clip | undefined, gr
     }
     const box = crop ? { x0: Math.max(b.x0, crop.x0), y0: Math.max(b.y0, crop.y0), x1: Math.min(b.x1, crop.x1), y1: Math.min(b.y1, crop.y1) } : b;
     if (!isFiniteBox(box) || box.x0 > box.x1 || box.y0 > box.y1) return;
-    items.push({ geom: { kind: "path", pts, closed: false, fills: false }, attrs, grayed, ...(crop ? { clip: crop } : {}) });
+    items.push({ geom: { kind: "path", pts, closed: false, fills: false }, attrs, grayed, layer, ...(crop ? { clip: crop } : {}) });
     boxes.push(box);
   };
   for (let i = 0; i + 3 < lines.length; i += 4) {
@@ -557,8 +605,10 @@ function layerPage(layer: LayerInfo, items: Item[], box: BBox | null, ctx: Ctx, 
   ctx.states = new Map();
   ctx.shadings = new Map();
   ctx.pageImages = new Set();
+  ctx.pageGroups = new Set();
   ctx.text.begin();
-  return { width, height, content: drawItems(items, MM_PER_INCH * paperScale(layer), frame, ctx), states: ctx.states, shadings: ctx.shadings, images: ctx.pageImages, fonts: ctx.text.used };
+  const content = drawItems(items, MM_PER_INCH * paperScale(layer), frame, ctx);
+  return { width, height, content, states: ctx.states, shadings: ctx.shadings, images: ctx.pageImages, fonts: ctx.text.used, groups: ctx.pageGroups };
 }
 
 /** A sheet layer on its own page (Page Setup): drawn 1:1, its origin at the page's centre, and cropped to the page. */
@@ -570,9 +620,10 @@ function sheetPage(page: PaperMm, items: Item[], ctx: Ctx): Page {
   ctx.states = new Map();
   ctx.shadings = new Map();
   ctx.pageImages = new Set();
+  ctx.pageGroups = new Set();
   ctx.text.begin();
   const content = `q\n${crop}\n${drawItems(items, MM_PER_INCH, frame, ctx)}\nQ`;
-  return { width, height, content, states: ctx.states, shadings: ctx.shadings, images: ctx.pageImages, fonts: ctx.text.used };
+  return { width, height, content, states: ctx.states, shadings: ctx.shadings, images: ctx.pageImages, fonts: ctx.text.used, groups: ctx.pageGroups };
 }
 
 /** A saved view's page: its layers' objects as its classes show them, cropped to its area. */
@@ -596,18 +647,45 @@ function viewPage(doc: VwxDocument, view: PdfView, classes: Map<number, ClassInf
   ctx.states = new Map();
   ctx.shadings = new Map();
   ctx.pageImages = new Set();
+  ctx.pageGroups = new Set();
   ctx.text.begin();
   const crop = clipOps(box, frame).join("\n");
   const content = `q\n${crop}\n${drawItems(items, MM_PER_INCH * scale, frame, ctx)}\nQ`;
-  return { width, height, content, states: ctx.states, shadings: ctx.shadings, images: ctx.pageImages, fonts: ctx.text.used };
+  return { width, height, content, states: ctx.states, shadings: ctx.shadings, images: ctx.pageImages, fonts: ctx.text.used, groups: ctx.pageGroups };
 }
 
-/** Content operators for `items`, `perInch` world mm to the paper inch. */
+/**
+ * Content operators for `items`, `perInch` world mm to the paper inch. Each run of items drawn on one layer is
+ * marked as that layer's optional content (`/OC /L<n> BDC` … `EMC`, the group in the page's /Properties), when the
+ * file has layers; the runs are cut where the layer changes, so the drawing order is kept as it is.
+ */
 function drawItems(items: Item[], perInch: number, frame: Frame, ctx: Ctx): string {
   // each shadow is drawn once, under the first of the items that cast it
-  return items
-    .map((item, i) => (ctx.shadows && item.shadow && item.shadow !== items[i - 1]?.shadow ? `${shadowOps(items, i, perInch, frame, ctx)}\n` : "") + drawItem(item, frame, ctx))
-    .join("\n");
+  const parts = items.map((item, i) => ({
+    layer: item.layer,
+    ops: (ctx.shadows && item.shadow && (item.shadow !== items[i - 1]?.shadow || items[i - 1]?.layer !== item.layer) ? `${shadowOps(items, i, perInch, frame, ctx)}\n` : "") + drawItem(item, frame, ctx),
+  }));
+  // a layer is in the file when something it holds is drawn, even where the file has no layers to mark it in
+  const live = parts.filter((p) => p.ops.trim() !== "");
+  for (const p of live) {
+    ctx.pageGroups.add(p.layer);
+    ctx.usedGroups.add(p.layer);
+  }
+  if (!ctx.optionalContent) return parts.map((p) => p.ops).join("\n");
+  const out: string[] = [];
+  let run: { layer: string; ops: string[] } | null = null;
+  const close = (): void => {
+    if (!run) return;
+    out.push(`/OC /${ctx.groups.get(run.layer)!.key} BDC\n${run.ops.join("\n")}\nEMC`);
+    run = null;
+  };
+  for (const p of live) {
+    if (run && run.layer !== p.layer) close();
+    if (!run) run = { layer: p.layer, ops: [] };
+    run.ops.push(p.ops);
+  }
+  close();
+  return out.join("\n");
 }
 
 /**
@@ -655,7 +733,7 @@ function blankPage(paper?: PaperMm): Page {
   // no drawing to turn for, so a blank page is portrait
   const w = paper ? Math.min(paper.width, paper.height) : A4_MM.w;
   const h = paper ? Math.max(paper.width, paper.height) : A4_MM.h;
-  return { width: mm(w), height: mm(h), content: "", states: new Map(), shadings: new Map(), images: new Set(), fonts: new Set() };
+  return { width: mm(w), height: mm(h), content: "", states: new Map(), shadings: new Map(), images: new Set(), fonts: new Set(), groups: new Set() };
 }
 
 /** Geometry in world coordinates, or null when the shape draws nothing. */
@@ -860,7 +938,8 @@ function textOps(g: Extract<Geom, { kind: "text" }>, f: Frame, ctx: Ctx, counted
 function shadowOps(items: readonly Item[], i: number, perInch: number, f: Frame, ctx: Ctx): string {
   const s = items[i].shadow!;
   const run: Item[] = [];
-  for (let j = i; j < items.length && items[j].shadow === s; j++) run.push(items[j]);
+  // the copies are drawn under the first item, so the run stops where the layer changes: a layer's shadow is its own
+  for (let j = i; j < items.length && items[j].shadow === s && items[j].layer === items[i].layer; j++) run.push(items[j]);
   const alpha = 1 - Math.pow(1 - s.opacity / 100, 1 / SHADOW_LAYERS);
   if (!(alpha > 0)) return "";
   const v = shadowOffset(s, perInch);
@@ -1166,10 +1245,11 @@ function rgbOperands(css: string): string {
 }
 
 /** Assembles the file: header, objects, cross-reference table and trailer. */
-function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, version: PdfVersion, textFonts: TextFonts): Uint8Array {
+function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, version: PdfVersion, textFonts: TextFonts, groups: readonly OcGroup[]): Uint8Array {
   const enc = new TextEncoder();
   // Object numbers: 1 catalog, 2 page tree, 3 font, then page and content for each page, then each
-  // image and its soft mask, then the bold, oblique and bold oblique fonts, then info.
+  // image and its soft mask, then the bold, oblique and bold oblique fonts, then the extra text fonts,
+  // then one optional content group (layer) each, then info.
   const kids = pages.map((_, i) => `${4 + 2 * i} 0 R`).join(" ");
   const imageIds: number[] = [];
   let nextId = 4 + 2 * pages.length;
@@ -1182,8 +1262,13 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, 
   // the extra fonts' objects follow the three bold faces: object k of text.objects is number textBase + k
   const textBase = nextId + faces.length;
   const refs = (s: string): string => s.replace(/%%(\d+)%%/g, (_, k: string) => String(textBase + Number(k)));
+  // the optional content groups follow the text fonts: group k is object ocgBase + k
+  const ocgBase = textBase + textFonts.objects.length;
+  const ocgNumber = new Map(groups.map((g, k): [string, number] => [g.id, ocgBase + k]));
+  const ocgRefs = groups.map((g) => `${ocgNumber.get(g.id)} 0 R`).join(" ");
+  const oc = groups.length > 0 ? ` /OCProperties << /OCGs [${ocgRefs}] /D << /Order [${ocgRefs}] /ON [${ocgRefs}] >> >>` : "";
   const objects: (string | { data: string } | { dict: string; bytes: Uint8Array })[] = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Catalog /Pages 2 0 R${oc} >>`,
     `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
   ];
@@ -1195,6 +1280,9 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, 
     const xobjects = [...page.images].map((name) => `/${name} ${imageIds[Number(name.slice(2)) - 1]} 0 R`).join(" ");
     const xo = xobjects ? ` /XObject << ${xobjects} >>` : "";
     const extra = [...page.fonts].map((name) => `/${name} ${textBase + (textFonts.roots.get(name) ?? 0)} 0 R`).join(" ");
+    // the layers the page's marks name, by the keys the content uses (/L<n>)
+    const layers = groups.filter((g) => page.groups.has(g.id)).map((g) => `/${g.key} ${ocgNumber.get(g.id)} 0 R`).join(" ");
+    const props = layers ? ` /Properties << ${layers} >>` : "";
     // viewers cap pages at 14,400 units. From PDF 1.6 a larger page uses a whole-number user unit; before
     // it, the page is scaled down to exactly 14,400 units on its longer side, and its content with it, so
     // it looks the same but prints smaller
@@ -1203,7 +1291,7 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, 
     const userUnit = unit > 1 && hasUserUnit(version) ? ` /UserUnit ${unit}` : "";
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(page.width / unit)} ${num(page.height / unit)}]${userUnit} ` +
-        `/Resources << /Font << ${fonts}${extra ? ` ${extra}` : ""} >>${ext}${xo}${sh} >> /Contents ${5 + 2 * i} 0 R >>`,
+        `/Resources << /Font << ${fonts}${extra ? ` ${extra}` : ""} >>${ext}${xo}${sh}${props} >> /Contents ${5 + 2 * i} 0 R >>`,
     );
     objects.push({ data: unit > 1 ? `q\n${+(1 / unit).toFixed(8)} 0 0 ${+(1 / unit).toFixed(8)} 0 0 cm\n${page.content}\nQ` : page.content });
   });
@@ -1213,6 +1301,7 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, 
   });
   for (const face of faces) objects.push(`<< /Type /Font /Subtype /Type1 /BaseFont /${face} /Encoding /WinAnsiEncoding >>`);
   for (const o of textFonts.objects) objects.push(typeof o === "string" ? refs(o) : o);
+  for (const g of groups) objects.push(`<< /Type /OCG /Name ${infoString(g.name)} >>`);
   const title = baseOf(fileName);
   objects.push(`<< /Producer (Rodeo)${title ? ` /Title ${infoString(title)}` : ""} >>`);
   const infoId = objects.length;
