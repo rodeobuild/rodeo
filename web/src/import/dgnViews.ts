@@ -4,8 +4,8 @@
 // views (a type 5 element on level 11), and the reference file attachments (a type 5 element on level 9,
 // or a type 66 element on level 5 from the 33rd attachment on). The byte layouts are the ISFF spec's
 // "Viewinfo" and "Reference file attachment element" (ISFF is public; facts only), and GDAL's DGN driver
-// reads the TCB view records at the same offsets (dgnread.cpp, MIT/X). The level 3 named view is not
-// decoded (see docs/formats/dgn.md). This module also holds the V7 element walk and the VAX number
+// reads the TCB view records at the same offsets (dgnread.cpp, MIT/X). The level 3 named view is decoded by
+// namedViewsOf, but not offered as a saved view yet (see docs/formats/dgn.md). This module also holds the V7 element walk and the VAX number
 // readers that dgn.ts uses, so the two files share one reading of the bytes.
 
 import type { MeshView } from "./mesh.ts";
@@ -279,6 +279,91 @@ export function viewNamesOf(b: Uint8Array, elements: readonly Element[]): string
   return names;
 }
 
+// ---- named views (type 5, level 3) ---------------------------------------------------------------
+
+/** The fewest bytes a named view element must hold for its view record: flags through the active z (ends at byte 174). */
+const NAMED_VIEW_MIN_BYTES = 174;
+
+/**
+ * A named view: a type 5 element on level 3, which SAVE VIEW writes (ISFF "Named view element"). Its first view record
+ * sits at element byte 56, 20 bytes after the header's 36, and has the TCB view record's fields in the same order:
+ * flags (u16 at 56), the level words (4 u16 at 58), origin (3 longs at 66) and delta (3 longs at 78), the matrix
+ * (9 VAX doubles at 90), the conversion (double at 162) and the active z (long at 170). The longs of a named view are
+ * little-endian, where a TCB view's are VAX: read so, one of samp4.dgn's equals its TCB window 1 in five of six
+ * numbers and another window 3 in three, and tag.dgn's origin z is the TCB's, so the offsets are settled; the
+ * origin's corner and samp4's one delta x that differs are not (see docs/formats/dgn.md). The
+ * description ISFF gives (18 characters) is not at its place in the public files, so no name is read.
+ */
+export interface NamedView {
+  /** the view's place among the file's named views, in file order, 0 for the first */
+  readonly index: number;
+  /** the view flags word as stored; bit 0x80 is on_off */
+  readonly flags: number;
+  readonly on: boolean;
+  /** the four level words as stored (the 64-bit array, bit n − 1 is level n) */
+  readonly levelWords: readonly number[];
+  /** the levels the view has on, 1 to 63 (the same reading as tcbViewsOf) */
+  readonly levels: readonly number[];
+  /** the origin in master units with the global origin taken off, as tcbViewsOf gives a TCB view's */
+  readonly origin: Pt3;
+  /** the delta to the far corner, in master units */
+  readonly delta: Pt3;
+  /** nine numbers, row by row (a 2D view's rows are 1 0 0, 0 1 0, 0 0 1 as stored, with z zero) */
+  readonly matrix: readonly number[];
+  /** the conversion from the digitizer to UORs, kept as stored (not checked) */
+  readonly conversion: number;
+  /** the view's active z, kept as stored (not checked) */
+  readonly activeZ: number;
+}
+
+/**
+ * The named views of the file, in file order, read with the TCB frame (the same units and global origin as
+ * tcbViewsOf). An element too short to hold its view record is counted as damaged. Deleted elements are left out.
+ */
+export function namedViewsOf(
+  b: Uint8Array,
+  elements: readonly Element[],
+  frame: ViewFrame,
+): { views: NamedView[]; damaged: number } {
+  const views: NamedView[] = [];
+  let damaged = 0;
+  const per = frame.uorPerMaster;
+  const twoD = frame.dimension === 2;
+  for (const el of elements) {
+    if (el.type !== 5 || el.level !== 3 || el.deleted) continue;
+    if (el.end - el.at < NAMED_VIEW_MIN_BYTES) {
+      damaged++;
+      continue;
+    }
+    const o = el.at + 56;
+    const flags = u16(b, o);
+    const levelWords = [0, 1, 2, 3].map((i) => u16(b, o + 2 + 2 * i));
+    const levels: number[] = [];
+    for (let n = 0; n < 63; n++) if ((levelWords[n >> 4] >> (n & 15)) & 1) levels.push(n + 1);
+    const le = (q: number): number => b[q] | (b[q + 1] << 8) | (b[q + 2] << 16) | (b[q + 3] << 24);
+    const raw = [0, 1, 2].map((i) => le(o + 10 + 4 * i));
+    const extent = [0, 1, 2].map((i) => le(o + 22 + 4 * i) >>> 0);
+    const stored = Array.from({ length: 9 }, (_, i) => vaxDouble(b, o + 34 + 8 * i));
+    const origin: Pt3 = twoD
+      ? [raw[0] / per - frame.origin[0], raw[1] / per - frame.origin[1], 0]
+      : [raw[0] / per - frame.origin[0], raw[1] / per - frame.origin[1], raw[2] / per - frame.origin[2]];
+    const delta: Pt3 = twoD ? [extent[0] / per, extent[1] / per, 0] : [extent[0] / per, extent[1] / per, extent[2] / per];
+    views.push({
+      index: views.length,
+      flags,
+      on: (flags & 0x80) !== 0,
+      levelWords,
+      levels,
+      origin,
+      delta,
+      matrix: twoD ? [stored[0], stored[1], 0, stored[2], stored[3], 0, 0, 0, 1] : stored,
+      conversion: vaxDouble(b, o + 106),
+      activeZ: vax32(b, o + 114) >>> 0,
+    });
+  }
+  return { views, damaged };
+}
+
 // ---- reference file attachments ------------------------------------------------------------------
 
 /** The clip rectangle MicroStation writes for an attachment that is not clipped: the whole range of 32-bit coordinates. */
@@ -309,6 +394,34 @@ export interface DgnAttachment {
   readonly twoD: boolean;
   readonly clip: readonly (readonly [number, number])[];
   readonly clipped: boolean;
+  /**
+   * The file builder options (ISFF Fb_opts) as stored, a 16-bit mask. Bit 1 is one-to-one mapping, bit 2 slot in use,
+   * bit 4 database differs from the master file, bit 5 snap lock, bit 6 locate lock. 0x0076 on 1,494 of 1,623 local
+   * attachments (the bit meanings are ISFF's; the file builder's own use of them is not checked).
+   */
+  readonly fileBuilderOptions: number;
+  /**
+   * The file displayer options (ISFF Fd_opts) as stored, a 16-bit mask: bit 0 view override, bit 1 display, bit 2 lines
+   * with width. Bit 1 is set on 1,490 of 1,623 local attachments and clear on 133; bit 7 (0x80) is set on 62 and is not
+   * in ISFF's list (see docs/formats/dgn.md).
+   */
+  readonly fileDisplayOptions: number;
+  /** whether the attachment is displayed (bit 1 of fileDisplayOptions) */
+  readonly displayed: boolean;
+  /**
+   * The eight display words (ISFF disp_flags, 16 bytes), read as eight little-endian words in file order. Each word is
+   * shaped like a view's flags word (in five local files, 1,232 words, the low byte's 0x80 is set on 465 and the word
+   * equals the TCB view's flags on 88): what each word belongs to is not settled, so these are kept as stored.
+   */
+  readonly displayWords: readonly number[];
+  /**
+   * The eight level groups (ISFF lev_flags, 8 by 4 shorts), each a 64-bit level mask with bit n − 1 for level n, as
+   * stored. Which view a group belongs to is not settled: no group equals the TCB view it might match on most
+   * attachments (75 of 1,232 groups equal their view's mask), and no group is all zero on the local sample.
+   */
+  readonly levelGroups: readonly (readonly number[])[];
+  /** the level symbology enable mask (ISFF lev_sym_mask) as stored; non-zero on 63 of 1,623 local attachments */
+  readonly levelSymbologyMask: number;
 }
 
 /** The fixed part of an attachment's data, from the start of its data (byte 36 of the element). */
@@ -345,6 +458,7 @@ export function attachmentsOf(b: Uint8Array, elements: readonly Element[]): { at
     for (let i = 0; i < clipCount; i++) {
       clip.push([vax32(b, o + 458 + 8 * i), vax32(b, o + 458 + 8 * i + 4)]);
     }
+    const fileDisplayOptions = u16(b, o + 70);
     attachments.push({
       file,
       logicalName: latin1(b, o + 258, logicalChars),
@@ -358,6 +472,12 @@ export function attachmentsOf(b: Uint8Array, elements: readonly Element[]): { at
       twoD,
       clip,
       clipped: !isFullRangeClip(clip),
+      fileBuilderOptions: u16(b, o + 68),
+      fileDisplayOptions,
+      displayed: (fileDisplayOptions & 0x2) !== 0,
+      displayWords: Array.from({ length: 8 }, (_, g) => u16(b, o + 72 + 2 * g)),
+      levelGroups: Array.from({ length: 8 }, (_, g) => [0, 1, 2, 3].map((i) => u16(b, o + 88 + 8 * g + 2 * i))),
+      levelSymbologyMask: u16(b, o + 324),
     });
   }
   return { attachments, damaged };

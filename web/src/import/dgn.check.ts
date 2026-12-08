@@ -10,7 +10,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { inspectDgn, parseDgn } from "./dgn.ts";
 import type { DxfDrawing, DxfEntity } from "./dxf.ts";
-import { attachmentsOf, scan, vax32 } from "./dgnViews.ts";
+import { attachmentsOf, namedViewsOf, scan, vax32 } from "./dgnViews.ts";
 import { readBsplineCurve, sampleBspline } from "./dgnCurves.ts";
 import type { MeshView } from "./mesh.ts";
 
@@ -546,10 +546,45 @@ function viewNamesElement(names: string[]): Uint8Array {
   });
 }
 
+/** A little-endian 32-bit integer, as the named view's origin and delta are written. */
+function w32le(b: Uint8Array, o: number, v: number): void {
+  b[o] = v & 0xff;
+  b[o + 1] = (v >>> 8) & 0xff;
+  b[o + 2] = (v >>> 16) & 0xff;
+  b[o + 3] = (v >>> 24) & 0xff;
+}
+
+/**
+ * A named view (type 5 level 3, 89 words): its view record at byte 56, with the origin and delta as little-endian
+ * longs at 66 and 78 (UORs), the matrix as nine VAX doubles at 90 and the conversion and active z after it.
+ */
+function namedView(opts: { flags: number; levels?: number[]; origin: number[]; delta: number[]; matrix?: number[] }): Uint8Array {
+  return element(5, 182, { level: 3 }, (b) => {
+    w16(b, 56, opts.flags);
+    (opts.levels ?? [0, 0, 0, 0]).forEach((w, i) => w16(b, 58 + 2 * i, w));
+    opts.origin.forEach((x, i) => w32le(b, 66 + 4 * i, x));
+    opts.delta.forEach((x, i) => w32le(b, 78 + 4 * i, x));
+    (opts.matrix ?? [1, 0, 0, 0, 1, 0, 0, 0, 1]).forEach((x, i) => wDouble(b, 90 + 8 * i, x));
+    wDouble(b, 162, 1);
+  });
+}
+
 /** A reference attachment (type 5 level 9, or type 66 level 5 with `type66`): its names, origins, clip and matrix as ISFF lays them out. */
 function attachment(
   file: string,
-  opts: { num: number; logical?: string; desc?: string; refOrigin?: number[]; masterOrigin?: number[]; clip?: number[][]; type66?: boolean },
+  opts: {
+    num: number;
+    logical?: string;
+    desc?: string;
+    refOrigin?: number[];
+    masterOrigin?: number[];
+    clip?: number[][];
+    type66?: boolean;
+    /** the eight display words (disp_flags) and the eight level groups (lev_flags) and the level symbology mask */
+    disp?: number[];
+    lev?: number[][];
+    levSym?: number;
+  },
 ): Uint8Array {
   const clip = opts.clip ?? [
     [-2147483647, -2147483647],
@@ -579,6 +614,9 @@ function attachment(
       w32vax(b, 494 + 8 * i, x);
       w32vax(b, 494 + 8 * i + 4, y);
     });
+    (opts.disp ?? []).forEach((w, g) => w16(b, 108 + 2 * g, w));
+    (opts.lev ?? []).forEach((group, g) => group.forEach((w, i) => w16(b, 124 + 8 * g + 2 * i, w)));
+    if (opts.levSym !== undefined) w16(b, 360, opts.levSym);
   });
 }
 
@@ -703,6 +741,45 @@ function insideView(v: MeshView, p: number[]): boolean {
   check(attachments[0].conversion === 1 && attachments[0].twoD && attachments[0].matrix[0] === 1 && attachments[0].matrix[4] === 1 && attachments[0].matrix[1] === 0, "its conversion is 1 and its 2D matrix is the identity");
   check(attachments[1].file === "j:\\quads\\1546.dgn" && attachments[1].elementType === 66 && attachments[1].clipped && attachments[1].clip.length === 19, "a type 66 attachment is read the same way, its file name a Windows path, and its 19-point clip is clipped");
   check(attachments[1].description === "Quad", "the description is read");
+}
+
+{
+  // named views (type 5 level 3): the view record at byte 56, origin and delta as little-endian longs, read with the TCB frame
+  const frame = { dimension: 2 as const, uorPerMaster: 1000, origin: [1, 2, 0] as [number, number, number] };
+  // a 2D view stores its matrix as a, b, c, d (the first four doubles): 1, 0, 0, 1 is the identity
+  const plan = [1, 0, 0, 1, 0, 0, 0, 0, 1];
+  const on = namedView({ flags: 0x80, levels: [0x0005, 0, 0, 0], origin: [4000, 7000, 0], delta: [6000, 3000, 0], matrix: plan });
+  const off = namedView({ flags: 0x00, origin: [0, 0, 0], delta: [1000, 1000, 0], matrix: plan });
+  const short = element(5, 60, { level: 3 }, () => {});
+  const deleted = element(5, 182, { level: 3, deleted: true }, () => {});
+  const bytes = file(TCB_2D, on, off, short, deleted);
+  const { views, damaged } = namedViewsOf(bytes, scan(bytes), frame);
+  check(views.length === 2 && damaged === 1, "two named views are read and a short one counted as damaged; a deleted one is left out");
+  const v = views[0];
+  check(v !== undefined && v.on && views[1].on === false, "a named view's on flag is bit 0x80 of its flags word");
+  check(v !== undefined && near(v.origin[0], 3) && near(v.origin[1], 5) && near(v.origin[2], 0), "its origin is read as little-endian longs in UORs, the global origin taken off (3, 5 master)");
+  check(v !== undefined && near(v.delta[0], 6) && near(v.delta[1], 3), "its delta runs to the far corner in master units (6 by 3)");
+  check(v !== undefined && v.levels.join(",") === "1,3" && v.levelWords[0] === 5, "its level words give the levels it has on, bit n − 1 for level n (levels 1 and 3)");
+  check(v !== undefined && near(v.matrix[0], 1) && near(v.matrix[4], 1) && near(v.matrix[8], 1), "its matrix is read as nine VAX doubles, identity here");
+  // a named view is not offered as a saved view yet (see docs/formats/dgn.md): the drawing's views are the TCB's only
+  const d = parseDgn(bytes);
+  check((d.views ?? []).length === 0, "a named view is not a saved view yet: the TCB has none on, and the named view adds none");
+}
+
+{
+  // reference attachments: the display options, the eight display words and the eight level groups are kept as stored
+  const disp = [0x809c, 0x001c, 0x809c, 0x001c, 0x809c, 0x001c, 0x001c, 0x001c];
+  const lev = [[0xffe2, 0xffff, 0xffff, 0xffff], [0, 0, 0, 0x8000], [0xce7f, 0xf7df, 0x3f4f, 0xffff], [0x000b, 0, 0, 0x9000], [0x0e0b, 0x004a, 0x0800, 0x8000], [0x000b, 0, 0, 0x9000], [0x000b, 0, 0, 0x9000], [0x000b, 0, 0, 0x9000]];
+  const att = attachment("1232.dgn", { num: 3, disp, lev, levSym: 0x0005 });
+  const hidden = attachment("hidden.dgn", { num: 4 });
+  const bytes = file(TCB_2D, att, hidden);
+  const { attachments } = attachmentsOf(bytes, scan(bytes));
+  const a = attachments[0];
+  check(a !== undefined && a.displayed && a.fileDisplayOptions === 0x0002 && a.fileBuilderOptions === 0x0076, "an attachment's file displayer option bit 1 gives displayed, and its file builder options are kept as stored");
+  check(a !== undefined && a.displayWords.join(",") === disp.join(",") && a.displayWords.length === 8, "its eight display words are kept as stored, in file order");
+  check(a !== undefined && a.levelGroups[2].join(",") === lev[2].join(",") && a.levelGroups.length === 8, "its eight level groups are kept as stored, each four words (a 64-bit mask)");
+  check(a !== undefined && a.levelSymbologyMask === 0x0005, "its level symbology enable mask is kept as stored");
+  check(attachments[1] !== undefined && attachments[1].displayed && attachments[1].levelSymbologyMask === 0 && attachments[1].levelGroups.every((g) => g.every((w) => w === 0)), "an attachment with no levels or display words set reads them as zero");
 }
 
 // ---- B-spline curves (27 header, 26 knots, 21 poles, 28 weights), built in code -------------------

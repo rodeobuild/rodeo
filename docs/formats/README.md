@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4538 parts: 686 ✅, 2796 🟡, 407 🟠, 649 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4538 parts: 686 ✅, 2797 🟡, 406 🟠, 649 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -58,7 +58,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Rhino (.3dm)](3dm.md) | 103 | 11 | 75 | 8 | 9 | 11% | 83% | 2026-12-08 | Read a printed hatch pattern at paper size (cut now only when it is model distances). Printed dashes are draw… |
 | [Blender (.blend)](blend.md) | 86 | 7 | 57 | 4 | 18 | 8% | 74% | 2026-12-07 | Compare the public 5.x files with Blender 5. Blender 4.4 cannot open them and no Blender 5 is installed. Need… |
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 64 | 0 | 6 | 0% | 91% | 2026-12-08 | Confirm the north sign and find a real 2021+ file with a place: save a SketchUp model (2021 or later) with Ad… |
-| [MicroStation (.dgn)](dgn.md) | 57 | 0 | 41 | 9 | 7 | 0% | 72% | 2026-12-07 | Settle the justification anchor and the tilt's local axes on a MicroStation-written V7 file with a justified… |
+| [MicroStation (.dgn)](dgn.md) | 57 | 0 | 42 | 8 | 7 | 0% | 74% | 2026-12-08 | Settle the justification anchor and the tilt's local axes on a MicroStation-written V7 file with a justified… |
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-07 | Arcs: no arc's end point meets a line or text in its file (0 of 44), so the sweep and its direction are still… |
 | [Sweet Home 3D (.sh3d, .sh3f, .sh3p, .sh3t)](sh3d.md) | 49 | 2 | 29 | 13 | 5 | 4% | 63% | 2026-12-08 | Check the front outline on a picture: the sign of the front, a mirrored door, and a door whose front is not a… |
 | [Tekla Structures (.db1)](db1.md) | 39 | 4 | 15 | 2 | 18 | 10% | 49% | 2026-12-07 | Check the Renato model's members against its IFC export (Tekla writes one) for offsets, positions and the con… |
