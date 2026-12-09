@@ -416,7 +416,12 @@ function triangulate(pos: number[], rings: number[][]): number[][] | null {
     .slice(1)
     .filter((r) => r.length >= 3)
     .map((h) => (Math.sign(area(h)) === sign ? [...h].reverse() : h));
-  const furthest = (r: number[]): number => Math.max(...r.map(U));
+  // a loop, not Math.max(...): a ring of many corners would overflow the call's arguments and throw (the same maximum)
+  const furthest = (r: number[]): number => {
+    let m = -Infinity;
+    for (const k of r) m = Math.max(m, U(k));
+    return m;
+  };
   holes.sort((p, q) => furthest(q) - furthest(p));
   const crosses = (a: number, b: number, c: number, d: number): boolean => {
     const d1 = orient(c, d, a);
@@ -640,7 +645,8 @@ function readMesh(mesh: XmlNode, skipped: Record<string, number>): Local[] {
       for (const list of lists) {
         const n = list.length / stride;
         rings.push(range(total, n));
-        all.push(...list);
+        // a loop, not push(...list): a long list would overflow the call's arguments and throw
+        for (const x of list) all.push(x);
         total += n;
       }
       const whole = faceOf(all, range(0, total));
@@ -661,7 +667,9 @@ function readMesh(mesh: XmlNode, skipped: Record<string, number>): Local[] {
       let k = 0;
       for (const v of vcount) {
         const n = Math.max(0, Math.floor(v) || 0);
-        add(p, range(k, n), n === 3);
+        // more corners than p holds: some index runs past p's end, so the face is bad (and range() would build n of them)
+        if (n > p.length) note(skipped, "bad face");
+        else add(p, range(k, n), n === 3);
         k += n;
       }
     } else if (prim.name === "polygons") {
@@ -1005,7 +1013,8 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
       const file = decodedPath(path.replace(/^file:(\/\/)?/i, ""));
       image = pictures?.(file);
       const ext = file.split(".").pop()?.toLowerCase() ?? "";
-      mime = MIME_OF_EXT[ext];
+      // an own key only: a file named ".constructor" must not find Object.prototype's constructor
+      mime = Object.hasOwn(MIME_OF_EXT, ext) ? MIME_OF_EXT[ext] : undefined;
       // a TGA (assimp's duck, SketchUp's older exports) is decoded to a PNG
       let unreadable = false;
       if (image && ext === "tga") {

@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./bcf.wasm": "./bcf.wasm"
   },
   "files": [
     "dist/",
+    "bcf.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"

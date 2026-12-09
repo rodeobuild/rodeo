@@ -345,7 +345,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "fbx":
       return (await withWasm(import("@rodeo.build/fbx"), "fbx")).parseFbx(bytes);
     case "dae": {
-      const { decodeCollada, parseCollada, parseKmz, parseZae } = await import("@rodeo.build/collada");
+      const { decodeCollada, parseCollada, parseKmz, parseZae } = await withWasm(import("@rodeo.build/collada"), "collada");
       return /\.zae$/i.test(name) ? parseZae(bytes) : /\.kmz$/i.test(name) ? parseKmz(bytes) : parseCollada(decodeCollada(bytes));
     }
     case "blend":

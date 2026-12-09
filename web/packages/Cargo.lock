@@ -42,6 +42,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-bcf"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-c4d"
 version = "0.1.0"
 dependencies = [
@@ -68,6 +76,14 @@ dependencies = [
 name = "rodeo-codecs"
 version = "0.1.0"
 dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-collada"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
  "rodeo-format",
 ]
 

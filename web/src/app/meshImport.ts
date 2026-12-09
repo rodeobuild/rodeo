@@ -613,14 +613,14 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "fbx":
       return (await withWasm(import("@rodeo.build/fbx"), "fbx")).parseFbx(bytes);
     case "dae": {
-      const { decodeCollada, parseCollada, parseKmz, parseZae } = await import("@rodeo.build/collada");
+      const { decodeCollada, parseColladaFiles, parseKmz, parseZae } = await withWasm(import("@rodeo.build/collada"), "collada");
       // a .zae is a Collada package (its manifest names the .dae); a file's own encoding (UTF-16 too) is kept
       if (/\.zae$/i.test(name)) return parseZae(bytes);
       if (/\.kmz$/i.test(name)) return parseKmz(bytes);
       // a plain .dae's pictures, picked or dropped beside it, found by their file's base name in any case
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
-      return parseCollada(decodeCollada(bytes), (path) => files.get((path.split(/[\\/]/).pop() ?? path).toLowerCase()));
+      return parseColladaFiles(decodeCollada(bytes), files);
     }
     case "blend":
       return (await import("@rodeo.build/blend")).parseBlend(bytes);
