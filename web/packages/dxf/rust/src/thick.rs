@@ -1,15 +1,8 @@
 //! dxfThick.ts in Rust: the walls and caps of a DXF entity with a thickness (group 39), as 3D faces. Step for step with
 //! ../../src/dxfThick.ts.
 
-use crate::xclip::Pt;
-
-/// A point in 3D, in the entity's frame (before its inserts' transform).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pt3 {
-    pub x: f64,
-    pub y: f64,
-    pub z: f64,
-}
+/// Points in the plane and in 3D (the entity's frame, before its inserts' transform): geom.rs's.
+pub use crate::geom::{Pt, Pt3};
 
 /// Most corners an outline may have and still be triangulated for its caps; a longer one gets walls only.
 const MAX_CAP_CORNERS: usize = 500;

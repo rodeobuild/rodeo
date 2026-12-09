@@ -1956,7 +1956,7 @@ function repeatArray(items: readonly Entry[], end: Entry, w: Walk, place: Place)
 }
 
 /** The entries of one kind that follow an entity, and the index after them (and after their SEQEND). */
-function takeKids(list: readonly Entry[], from: number, kind: string): { kids: Entry[]; next: number } {
+export function takeKids(list: readonly Entry[], from: number, kind: string): { kids: Entry[]; next: number } {
   const kids: Entry[] = [];
   let j = from;
   while (j < list.length && list[j].type === kind) kids.push(list[j++]);
@@ -3483,7 +3483,7 @@ function formatWith(format: MFormat, code: string, value: string): MFormat {
 }
 
 /** The vertices of an LWPOLYLINE: each group 10 starts one, with its group 20 and bulge (42). */
-function lwVertices(e: Entry, widths = false): Vertex[] {
+export function lwVertices(e: Entry, widths = false): Vertex[] {
   const pts: { x: number; y: number }[] = [];
   const bulges: number[] = [];
   const starts: (number | undefined)[] = [];
@@ -3522,7 +3522,7 @@ const OCS_ELEVATION = new Set(["ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "TEXT"
  * else the z (30) of its first point (a circle's centre, a text's or insert's point, a hatch's elevation
  * point, a polyline's elevation); 0 for an entity whose points mix world and object systems (dimensions).
  */
-function ocsElevation(e: Entry): number {
+export function ocsElevation(e: Entry): number {
   if (!OCS_ELEVATION.has(e.type)) return 0;
   if (hasCode(e, 38)) return numOf(e, 38);
   return hasCode(e, 30) ? numOf(e, 30) : 0;
@@ -3535,7 +3535,7 @@ function ocsElevation(e: Entry): number {
  * plan is the extrusion's x and y times the elevation (nothing for a mirrored object, whose
  * extrusion is straight down).
  */
-function ocsOf(e: Entry): Affine | null {
+export function ocsOf(e: Entry): Affine | null {
   if (!hasCode(e, 230)) return null;
   const nx = numOf(e, 210);
   const ny = numOf(e, 220);
@@ -3551,7 +3551,7 @@ function ocsOf(e: Entry): Affine | null {
   return { a: ax.x, b: ax.y, c: ay.x, d: ay.y, e: z * n.x, f: z * n.y };
 }
 
-function unit(v: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+export function unit(v: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
   const l = Math.hypot(v.x, v.y, v.z);
   return { x: v.x / l, y: v.y / l, z: v.z / l };
 }
@@ -3572,7 +3572,7 @@ const NO_POINT3: Pt3 = { x: NaN, y: NaN, z: NaN };
  * are AutoCAD's x and y axes and the extrusion (the arbitrary axis rule ocsOf takes its plan view by).
  * Null for the usual +z.
  */
-function ocs3Of(e: Entry): Affine3 | null {
+export function ocs3Of(e: Entry): Affine3 | null {
   if (!hasCode(e, 230)) return null;
   const nx = numOf(e, 210);
   const ny = numOf(e, 220);
@@ -3587,7 +3587,7 @@ function ocs3Of(e: Entry): Affine3 | null {
 }
 
 /** m applied after n: n first, then m (both 3D). */
-function compose3(m: Affine3, n: Affine3): Affine3 {
+export function compose3(m: Affine3, n: Affine3): Affine3 {
   const out: number[] = [];
   for (let i = 0; i < 3; i++) {
     for (let j = 0; j < 3; j++) out.push(m[4 * i] * n[j] + m[4 * i + 1] * n[4 + j] + m[4 * i + 2] * n[8 + j]);
@@ -3596,7 +3596,7 @@ function compose3(m: Affine3, n: Affine3): Affine3 {
   return out;
 }
 
-function translate3(x: number, y: number, z: number): Affine3 {
+export function translate3(x: number, y: number, z: number): Affine3 {
   return [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z];
 }
 
@@ -3645,7 +3645,7 @@ export function pushMesh(w: Walk, place: Place, type: string, layer: string, fac
  * The 3D point of an object-coordinate point p at elevation z, in the entity's frame: o is the entity's
  * object system (ocs3Of), null for the usual +z, where the point is only lifted to z.
  */
-function ocsPt3(o: Affine3 | null, p: Pt, z: number): Pt3 {
+export function ocsPt3(o: Affine3 | null, p: Pt, z: number): Pt3 {
   if (!o) return { x: p.x, y: p.y, z };
   return { x: o[0] * p.x + o[1] * p.y + o[2] * z, y: o[4] * p.x + o[5] * p.y + o[6] * z, z: o[8] * p.x + o[9] * p.y + o[10] * z };
 }
@@ -3654,7 +3654,7 @@ function ocsPt3(o: Affine3 | null, p: Pt, z: number): Pt3 {
  * Points along the circle c + r(cos t, sin t) from t0 over span radians, in object coordinates, every
  * STEP_DEG. A full turn gives its points once each (no repeated end point).
  */
-function arcSamples(c: Pt, r: number, t0: number, span: number): Pt[] {
+export function arcSamples(c: Pt, r: number, t0: number, span: number): Pt[] {
   const full = span >= TWO_PI - 1e-9;
   const steps = Math.max(1, Math.ceil(span / (STEP_DEG * DEG)));
   const out: Pt[] = [];
@@ -3672,7 +3672,7 @@ function arcSamples(c: Pt, r: number, t0: number, span: number): Pt[] {
  * the extrusion (o's z column, +z for none). The faces go into the drawing's meshes like a 3DFACE's, in
  * the entity's layer and colour, and the flat shape in plan is drawn as before.
  */
-function thicken(w: Walk, place: Place, e: Entry, layer: string, style: DxfStyle, base: readonly Pt3[], closed: boolean, plan: readonly Pt[] | null, o: Affine3 | null): void {
+export function thicken(w: Walk, place: Place, e: Entry, layer: string, style: DxfStyle, base: readonly Pt3[], closed: boolean, plan: readonly Pt[] | null, o: Affine3 | null): void {
   const t = numOf(e, 39);
   if (!(t !== 0) || base.length < 2 || !base.every(finite3)) return;
   const up = o ? { x: t * o[2], y: t * o[6], z: t * o[10] } : { x: 0, y: 0, z: t };
@@ -3680,23 +3680,23 @@ function thicken(w: Walk, place: Place, e: Entry, layer: string, style: DxfStyle
   if (faces.length > 0) pushMesh(w, place, e.type, layer, faces, style);
 }
 
-function finite3(p: Pt3): boolean {
+export function finite3(p: Pt3): boolean {
   return Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
 }
 
-function same3(a: Pt3, b: Pt3): boolean {
+export function same3(a: Pt3, b: Pt3): boolean {
   return Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9 && Math.abs(a.z - b.z) < 1e-9;
 }
 
 /** The point in group codes x, x + 10 and x + 20, with z 0 when it has none; NaN when x or y is missing. */
-function point3Of(e: Entry, code: number): Pt3 {
+export function point3Of(e: Entry, code: number): Pt3 {
   const p = pointOf(e, code);
   if (!p) return NO_POINT3;
   return { x: p.x, y: p.y, z: hasCode(e, code + 20) ? numOf(e, code + 20) : 0 };
 }
 
 /** The numbers of every pair with this group code, in order (NaN where one is not a number). */
-function valuesOf(e: Entry, code: number): number[] {
+export function valuesOf(e: Entry, code: number): number[] {
   return e.pairs.filter((p) => p.code === code).map((p) => parseNum(p.value));
 }
 
@@ -3706,7 +3706,7 @@ function valuesOf(e: Entry, code: number): number[] {
  * negative number is a corner whose edge is hidden and 0 is no corner. A face that names a missing
  * position is left out.
  */
-function polyfaceFaces(kids: readonly Entry[]): number[][] {
+export function polyfaceFaces(kids: readonly Entry[]): number[][] {
   const positions: Pt3[] = [];
   const records: number[][] = [];
   for (const v of kids) {
@@ -3734,14 +3734,15 @@ function polyfaceFaces(kids: readonly Entry[]): number[][] {
  * 32). A smoothed mesh (75) is drawn from its fitted vertices, all but the frame control points (flag
  * 16), which make a grid of its surface densities (73 by 74). Nothing when the vertices do not fit.
  */
-function polygonFaces(e: Entry, kids: readonly Entry[]): number[][] {
+export function polygonFaces(e: Entry, kids: readonly Entry[]): number[][] {
   const flags = numOf(e, 70);
   const verts = kids.filter((v) => (numOf(v, 70) & 16) === 0).map((v) => point3Of(v, 10));
   const grids = [
     [numOf(e, 71), numOf(e, 72)],
     [numOf(e, 73), numOf(e, 74)],
   ];
-  const grid = grids.find(([m, n]) => m >= 2 && n >= 2 && m * n === verts.length);
+  // M and N are whole numbers: a grid of fractional counts is no grid (its corners run off the vertices and throw)
+  const grid = grids.find(([m, n]) => Number.isInteger(m) && Number.isInteger(n) && m >= 2 && n >= 2 && m * n === verts.length);
   if (!grid) return [];
   const [M, N] = grid;
   const at = (m: number, n: number): Pt3 => verts[m * N + n];
@@ -3763,7 +3764,7 @@ function polygonFaces(e: Entry, kids: readonly Entry[]): number[][] {
  * vertices are the 10, 20 and 30 groups, not the 92 count: a DXF MESH may carry a proxy graphic's
  * byte count under 92 as well. A face with a missing or out-of-range corner is left out.
  */
-function subdFaces(e: Entry): number[][] {
+export function subdFaces(e: Entry): number[][] {
   const xs = valuesOf(e, 10);
   const ys = valuesOf(e, 20);
   const zs = valuesOf(e, 30);
@@ -3788,7 +3789,7 @@ function subdFaces(e: Entry): number[][] {
  * A SPLINE as a sampled polyline: through its control points (10/20, with weights 41 when rational)
  * and knots (40) when it has them, otherwise a smooth curve through its fit points (11/21).
  */
-function splineShape(m: Affine, e: Entry, z3: Affine3 | null = null): DxfShape | null {
+export function splineShape(m: Affine, e: Entry, z3: Affine3 | null = null): DxfShape | null {
   const ctrl = repeatedPoints(e, 10);
   const fit = repeatedPoints(e, 11);
   const closed = (numOf(e, 70) & 1) === 1;
@@ -3868,7 +3869,7 @@ export function helixFields(e: Entry): HelixFields | null {
  * The cubic B-spline AutoCAD draws through fit points: knots at the running chord length, the end
  * tangents where given (unit vectors) or else no curvature at that end, sampled like any other.
  */
-function fitPoints(fit: readonly Pt[], startTangent: Pt | null, endTangent: Pt | null): Pt[] | null {
+export function fitPoints(fit: readonly Pt[], startTangent: Pt | null, endTangent: Pt | null): Pt[] | null {
   const q = fit.filter((pt, i) => i === 0 || !same(pt, fit[i - 1]));
   const n = q.length - 1;
   if (n < 1) return null;
@@ -3920,7 +3921,7 @@ function fitPoints(fit: readonly Pt[], startTangent: Pt | null, endTangent: Pt |
 }
 
 /** The cubic basis functions N(span-3)..N(span-1) at t, where t is the knot that starts the span (the fourth is zero there). */
-function cubicBasis(knots: readonly number[], span: number, t: number): [number, number, number] {
+export function cubicBasis(knots: readonly number[], span: number, t: number): [number, number, number] {
   const N = [1, 0, 0, 0];
   const left = [0, 0, 0, 0];
   const right = [0, 0, 0, 0];
@@ -3939,7 +3940,7 @@ function cubicBasis(knots: readonly number[], span: number, t: number): [number,
 }
 
 /** The points of a repeated group: each x (code) starts one, completed by its y (code + 10). */
-function repeatedPoints(e: Entry, code: number): Pt[] {
+export function repeatedPoints(e: Entry, code: number): Pt[] {
   const out: Pt[] = [];
   let x = NaN;
   for (const p of e.pairs) {
@@ -3968,7 +3969,7 @@ const SPLINE_TOLERANCE = 1e-4;
  * holding t is the last k with knots[k] <= t < knots[k + 1], kept inside p..n-1 (so t at the end is on the last span).
  * Null where the weights sum to zero.
  */
-function deBoor(ctrl: readonly Pt3[], knots: readonly number[], w: readonly number[], p: number, t: number): Pt3 | null {
+export function deBoor(ctrl: readonly Pt3[], knots: readonly number[], w: readonly number[], p: number, t: number): Pt3 | null {
   const n = ctrl.length;
   let k = p;
   while (k < n - 1 && knots[k + 1] <= t) k++;
@@ -4006,7 +4007,7 @@ function deBoor(ctrl: readonly Pt3[], knots: readonly number[], w: readonly numb
  * old sampling, which then is not within the tolerance). Null when the knots do not fit the control points and
  * degree, or are not in order.
  */
-function nurbsPoints(ctrl: readonly Pt[], knots: readonly number[], weights: readonly number[], degree: number): Pt[] | null {
+export function nurbsPoints(ctrl: readonly Pt[], knots: readonly number[], weights: readonly number[], degree: number): Pt[] | null {
   const out = nurbsSamples(
     ctrl.map((c) => ({ x: c.x, y: c.y, z: 0 })),
     knots,
@@ -4020,7 +4021,7 @@ function nurbsPoints(ctrl: readonly Pt[], knots: readonly number[], weights: rea
  * nurbsPoints with each control point's height: the samples carry the curve's z, which is found at the same parameters
  * as x and y (the spacing decisions use the plan only, so a curve's plan is the same whatever its heights).
  */
-function nurbsSamples(ctrl: readonly Pt3[], knots: readonly number[], weights: readonly number[], degree: number): Pt3[] | null {
+export function nurbsSamples(ctrl: readonly Pt3[], knots: readonly number[], weights: readonly number[], degree: number): Pt3[] | null {
   const n = ctrl.length;
   const p = Math.min(degree, n - 1);
   if (knots.length !== n + p + 1 || knots.some((k) => !Number.isFinite(k))) return null;
@@ -4129,7 +4130,7 @@ function nurbsSamples(ctrl: readonly Pt3[], knots: readonly number[], weights: r
 }
 
 /** A smooth curve through points (Catmull-Rom, 8 steps a segment), closing back to the first when asked. */
-function throughPoints(pts: readonly Pt[], closed: boolean): Pt[] {
+export function throughPoints(pts: readonly Pt[], closed: boolean): Pt[] {
   const n = pts.length;
   const at = (i: number): Pt => (closed ? pts[((i % n) + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]);
   const out: Pt[] = [pts[0]];
@@ -4152,7 +4153,7 @@ function throughPoints(pts: readonly Pt[], closed: boolean): Pt[] {
 }
 
 /** m applied after n: n first, then m. */
-function compose(m: Affine, n: Affine): Affine {
+export function compose(m: Affine, n: Affine): Affine {
   return {
     a: m.a * n.a + m.c * n.b,
     b: m.b * n.a + m.d * n.b,
@@ -4163,16 +4164,16 @@ function compose(m: Affine, n: Affine): Affine {
   };
 }
 
-function applyPt(m: Affine, p: Pt): Pt {
+export function applyPt(m: Affine, p: Pt): Pt {
   return { x: m.a * p.x + m.c * p.y + m.e, y: m.b * p.x + m.d * p.y + m.f };
 }
 
 /** The linear part of m on a vector: a direction or a radius, which the translation does not move. */
-function applyVec(m: Affine, v: Pt): Pt {
+export function applyVec(m: Affine, v: Pt): Pt {
   return { x: m.a * v.x + m.c * v.y, y: m.b * v.x + m.d * v.y };
 }
 
-function same(a: Pt, b: Pt): boolean {
+export function same(a: Pt, b: Pt): boolean {
   return Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9;
 }
 
@@ -4180,7 +4181,7 @@ function same(a: Pt, b: Pt): boolean {
  * A 3D point's height in world file units: the place's 3D transform applied to it. Only the z of the
  * point matters here, so the inserts' rotation and move up the drawing count as they should.
  */
-function zIn(m3: Affine3, p: Pt3): number {
+export function zIn(m3: Affine3, p: Pt3): number {
   return m3[8] * p.x + m3[9] * p.y + m3[10] * p.z + m3[11];
 }
 
@@ -4188,7 +4189,7 @@ function zIn(m3: Affine3, p: Pt3): number {
  * The shape with its heights, when the file gives any that are not zero (a flat drawing keeps none). The
  * heights must be one per point of a polyline; a line takes two and a point one.
  */
-function withZ(shape: DxfShape | null, heights: readonly number[]): DxfShape | null {
+export function withZ(shape: DxfShape | null, heights: readonly number[]): DxfShape | null {
   if (!shape || heights.every((z) => z === 0)) return shape;
   if (shape.kind === "line" && heights.length === 2) return { ...shape, z: [heights[0], heights[1]] };
   if (shape.kind === "point" && heights.length === 1) return { ...shape, z: heights[0] };

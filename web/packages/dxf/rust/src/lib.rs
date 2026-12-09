@@ -6,13 +6,19 @@
 //!   1 dxfHeaderVariables           2 the tables (tablesOf with $LTSCALE)    3 the blocks (blocksOf of BLOCKS)
 //!   4 $INSUNITS as a number        5 aciColor of [a number]
 //!   6 dxfMlineStyles (the MLINESTYLE objects of OBJECTS by handle; numbered 6 because 2 to 5 are the steps above)
+//!   10 to 19: the proxy, clip, OLE and thickness probes (leaf.rs)
+//!   20 to 29: the geometry's probes (probe.rs): lwVertices, the OCS, the mesh faces, the splines, arcs and the
+//!   pure maths, pushMesh, and the small functions (geom.rs, curves.rs)
 
 pub mod blocks;
+pub mod curves;
 pub mod entry;
+pub mod geom;
 pub mod leaf;
 pub mod ole;
 pub mod objects;
 pub mod ordered;
+pub mod probe;
 pub mod proxy;
 pub mod read;
 pub mod tables;
@@ -94,6 +100,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }
         // the leaf probes of the proxy, clip, OLE and thickness slice (leaf.rs)
         10..=19 => leaf::call(op, &input),
+        // the geometry slice's probes (probe.rs)
+        20..=29 => probe::call(op, input),
         _ => Err(format!("no operation {op}")),
     }
 }

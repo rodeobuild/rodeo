@@ -6,12 +6,8 @@ use crate::read::Pair;
 use rodeo_format::js;
 use rodeo_format::polyclip::{self, MultiPoly, Poly};
 
-/// A point (the TypeScript's Pt: x and y only).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pt {
-    pub x: f64,
-    pub y: f64,
-}
+/// A point (the TypeScript's Pt: x and y only), geom.rs's.
+pub use crate::geom::Pt;
 
 /// read.ts's DxfShape: a drawable object in the file's units. Optional fields are absent (None) where the TypeScript
 /// leaves the key out.
