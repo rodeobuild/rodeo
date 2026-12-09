@@ -2,7 +2,8 @@
 //! the STEP text the OpenCascade reader is given, cut into batches (op 0, body.rs and split.rs), and the layers and
 //! tessellated geometry read from the text (ops 10 to 19, layers.rs and tess.rs), and IGES's text side (igesRead.ts and
 //! igesWire.ts: ops 20 to 29, iges.rs, igeswire.rs and igesprobe.rs). Built to WebAssembly as ../step.wasm
-//! (`npx tsx scripts/rust.ts build step`).
+//! (`npx tsx scripts/rust.ts build step`). The PMI (stepPmi.ts: pmi.rs, ops 40 to 46) and the saved views (stepViews.ts: views.rs,
+//! ops 47 to 49) read the same text.
 
 pub mod assembly;
 pub mod body;
@@ -11,8 +12,10 @@ pub mod iges;
 pub mod igesprobe;
 pub mod igeswire;
 pub mod layers;
+pub mod pmi;
 pub mod split;
 pub mod tess;
+pub mod views;
 
 use layers::{box_of_positions, box_of_shape, extremes_of_shape, latin, layer_of_mesh, layers_of_step, refs_of, statements_of, strings_of, Bounds};
 use rodeo_format::{Obj, Value};
@@ -254,6 +257,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 })
                 .collect(),
         )),
+        // graphicalPmiOf, graphicalPmiSurfacesOf, pmiKeyOf, pmiSetsOf and the helpers (pmi.rs)
+        40..=46 => pmi::probe(op, &input),
+        // savedViewsOf, shownInOf and pmiClassesOf (views.rs)
+        47..=49 => views::probe(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
