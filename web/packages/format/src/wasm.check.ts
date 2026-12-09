@@ -354,6 +354,7 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   same("TextDecoder's UTF-8 (BOM dropped, bad bytes as U+FFFD)", blobs.map((b) => run(5, b)), blobs.map((b) => new TextDecoder().decode(b)), blobs);
   const wide = Array.from({ length: 2000 * rounds }, utf16ish);
   for (const be of [false, true]) same(`TextDecoder's UTF-16 ${be ? "BE" : "LE"}`, wide.map((b) => run(6, [b, be])), wide.map((b) => new TextDecoder(be ? "utf-16be" : "utf-16le").decode(b)), wide);
+  for (const be of [false, true]) same(`TextDecoder's UTF-16 ${be ? "BE" : "LE"} with ignoreBOM`, wide.map((b) => run(6, [b, be, true])), wide.map((b) => new TextDecoder(be ? "utf-16be" : "utf-16le", { ignoreBOM: true }).decode(b)), wide);
   const texts = [...blobs, ...wide];
   same("decodeText", texts.map((b) => run(16, b)), texts.map(decodeText), texts);
 

@@ -767,9 +767,19 @@ pub fn decode_utf8(bytes: &[u8]) -> String {
 /// dropped, each unpaired surrogate U+FFFD, and one U+FFFD at the end for a last odd byte or a surrogate left open
 /// (one for both).
 pub fn decode_utf16(bytes: &[u8], big_endian: bool) -> String {
+    utf16(bytes, big_endian, false)
+}
+
+/// `new TextDecoder("utf-16le", { ignoreBOM: true })` (or "utf-16be"): as decode_utf16, but a leading byte order
+/// mark is kept as U+FEFF.
+pub fn decode_utf16_keep_bom(bytes: &[u8], big_endian: bool) -> String {
+    utf16(bytes, big_endian, true)
+}
+
+fn utf16(bytes: &[u8], big_endian: bool, keep_bom: bool) -> String {
     let unit = |i: usize| if big_endian { u16::from_be_bytes([bytes[i], bytes[i + 1]]) } else { u16::from_le_bytes([bytes[i], bytes[i + 1]]) };
     let mut out = String::with_capacity(bytes.len() / 2);
-    let mut i = if bytes.len() >= 2 && unit(0) == 0xfeff { 2 } else { 0 };
+    let mut i = if !keep_bom && bytes.len() >= 2 && unit(0) == 0xfeff { 2 } else { 0 };
     let mut lead: Option<u16> = None;
     while i + 1 < bytes.len() {
         let u = unit(i);

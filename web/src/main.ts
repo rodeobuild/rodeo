@@ -15,9 +15,12 @@ import { renderStatus } from "./features/render/bridge.ts";
 import { patchRender, renderSettings } from "./features/render/settings.ts";
 import { inShell } from "./platform/shell.ts";
 import { loadCsgWasm } from "./app/csgWasm.ts";
+import { withWasm } from "./app/formatWasm.ts";
 
 // the booleans' WebAssembly (solid cuts, joins, wall openings in 3D), started now so it is in before the first one
 void loadCsgWasm();
+// @rodeo.build/codecs' WebAssembly (zlib, gzip), which most imports use, started now too
+void withWasm(import("@rodeo.build/codecs"), "codecs").catch(() => undefined);
 
 // the desktop app: links and window.open leave for the system's browser, and the window stays on the editor
 if (inShell()) installShellLinks();

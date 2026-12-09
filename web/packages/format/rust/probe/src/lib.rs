@@ -34,7 +34,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             str_list(nums(input.at(0)).into_iter().map(|x| js::to_fixed(x, d)).collect())
         }
         5 => Value::Str(js::decode_utf8(input.as_bytes().unwrap_or(&[]))),
-        6 => Value::Str(js::decode_utf16(input.at(0).as_bytes().unwrap_or(&[]), input.at(1).as_bool().unwrap_or(false))),
+        6 => {
+            let (bytes, be) = (input.at(0).as_bytes().unwrap_or(&[]), input.at(1).as_bool().unwrap_or(false));
+            Value::Str(if input.at(2).as_bool().unwrap_or(false) { js::decode_utf16_keep_bom(bytes, be) } else { js::decode_utf16(bytes, be) })
+        }
         7 => Value::Arr(strs(&input).iter().map(|s| str_list(js::split_ws(s).into_iter().map(String::from).collect())).collect()),
         8 => str_list(strs(&input).iter().map(|s| js::trim(s).to_string()).collect()),
         9 => Value::Nums(strs(&input).iter().map(|s| js::parse_float(s)).collect()),
