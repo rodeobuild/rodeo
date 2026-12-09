@@ -5,7 +5,8 @@
 // the same, so a piece keeps its own colour. Triangles squashed to a line or a point are left out, as
 // in STL. Opacity, names and layers are left out: PLY holds none of them.
 
-import type { Model3D } from "@rodeo.build/format";
+import { NO_WASM, type Model3D } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The forms exportPly writes PLY 1.0 in: text, or binary little endian. */
 export const PLY_VERSIONS = ["ascii", "binary"] as const;
@@ -13,9 +14,29 @@ export type PlyVersion = (typeof PLY_VERSIONS)[number];
 /** The form written when none is asked for. */
 export const PLY_DEFAULT: PlyVersion = "binary";
 
-/** The model as a PLY file, binary little endian or text: metres, z up, each vertex in its piece's colour. */
+/**
+ * The model as a PLY file, binary little endian or text: metres, z up, each vertex in its piece's colour. The binary
+ * file is made in ply.wasm (write.rs) once a program hands this slot the module, else here; the same bytes either way.
+ * The text stays here: its numbers are the engine's own shortest text (the float32s written as doubles), which the
+ * module gives no faster (1.9 s against 1.4 s for a million triangles), so ply.wasm's text is only checked, not used.
+ */
 export function exportPly(model: Model3D, version: PlyVersion = PLY_DEFAULT): Uint8Array {
   if (!PLY_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PLY ${String(version)} (it writes ${PLY_VERSIONS.join(", ")})`);
+  if (version === "binary") {
+    const pieces = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => obj.pieces));
+    const out = wasm.call(1, [pieces.map((p) => p.triangles), pieces.flatMap((p) => bytesOf(p.color)), version]);
+    if (out !== NO_WASM) return out as Uint8Array;
+  }
+  return exportPlyTs(model, version);
+}
+
+/** A float32 at `at`, little-endian; a NaN is written as the canonical quiet NaN, whatever the engine would give. */
+function setF32(dv: DataView, at: number, v: number): void {
+  if (Number.isNaN(v)) dv.setUint32(at, 0x7fc00000, true);
+  else dv.setFloat32(at, v, true);
+}
+
+function exportPlyTs(model: Model3D, version: PlyVersion): Uint8Array {
   // metres, the vertices' positions; 0..255 bytes, their colours; vertex indices, three to a triangle
   const xyz: number[] = [];
   const rgb: number[] = [];
@@ -81,9 +102,9 @@ export function exportPly(model: Model3D, version: PlyVersion = PLY_DEFAULT): Ui
   const dv = new DataView(out.buffer);
   let at = head.length;
   for (let v = 0; v < nv; v++, at += 15) {
-    dv.setFloat32(at, xyz[3 * v], true);
-    dv.setFloat32(at + 4, xyz[3 * v + 1], true);
-    dv.setFloat32(at + 8, xyz[3 * v + 2], true);
+    setF32(dv, at, xyz[3 * v]);
+    setF32(dv, at + 4, xyz[3 * v + 1]);
+    setF32(dv, at + 8, xyz[3 * v + 2]);
     dv.setUint8(at + 12, rgb[3 * v]);
     dv.setUint8(at + 13, rgb[3 * v + 1]);
     dv.setUint8(at + 14, rgb[3 * v + 2]);

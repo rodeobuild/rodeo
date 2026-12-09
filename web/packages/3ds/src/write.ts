@@ -4,7 +4,9 @@
 // for the format's 65535 vertices is split across several. Names are cut to the 10 characters
 // 3DS allows, so objects are numbered; each colour and opacity is a material.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
+import { wasm } from "./wasm.ts";
 
 const M_PER_MM = 0.001;
 /** the most vertices (and faces) one 3DS mesh holds */
@@ -68,7 +70,7 @@ class Chunk {
   f32s(v: readonly number[]): this {
     const b = new Uint8Array(4 * v.length);
     const dv = new DataView(b.buffer);
-    v.forEach((n, i) => dv.setFloat32(4 * i, n, true));
+    v.forEach((n, i) => (Number.isNaN(n) ? dv.setUint32(4 * i, 0x7fc00000, true) : dv.setFloat32(4 * i, n, true)));
     return this.bytes(b);
   }
 
@@ -128,11 +130,39 @@ function parts(m: Mesh3D): { verts: number[]; faces: number[] }[] {
   return out.filter((p) => p.faces.length > 0);
 }
 
-/** The .3ds file of the meshes on `layerIds`. */
+/**
+ * The .3ds file of the meshes on `layerIds`: its chunks are made in 3ds.wasm (write.rs, op 2) once a program hands the
+ * module over (1.4 s against 2 s for a million triangles), else here; the same bytes either way.
+ */
 export function export3ds(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint8Array {
+  const out = export3dsWasm(doc, layerIds);
+  if (out !== NO_WASM) return out;
+  return export3dsTs(doc.model3d().filter((m) => layerIds.has(m.layerId) && m.triangles.length >= 9));
+}
+
+/**
+ * The file's chunks from each mesh's triangles, material key, colour and see-through percentage, made in 3ds.wasm;
+ * NO_WASM when no module is in use. export3ds calls it, and threedsWriteWasm.check.ts compares it with the TypeScript.
+ */
+export function export3dsWasm(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint8Array | typeof NO_WASM {
+  if (!wasm.inUse()) return NO_WASM;
+  const meshes = doc.model3d().filter((m) => layerIds.has(m.layerId) && m.triangles.length >= 9);
+  const keys: string[] = [];
+  const colours: number[] = [];
+  const transparency: number[] = [];
+  const triangles: Float32Array[] = [];
+  for (const m of meshes) {
+    keys.push(`${m.color}/${m.opacity}`);
+    colours.push(parseInt(m.color.replace("#", "").slice(0, 6), 16) || 0);
+    transparency.push(Math.round((1 - m.opacity) * 100));
+    triangles.push(m.triangles);
+  }
+  return wasm.call(2, [keys, colours, transparency, triangles]) as Uint8Array | typeof NO_WASM;
+}
+
+function export3dsTs(meshes: readonly Mesh3D[]): Uint8Array {
   const editor = new Chunk(EDITOR).child(new Chunk(MESH_VERSION).u32(3)).child(new Chunk(MASTER_SCALE).f32(1));
   const materials = new Map<string, string>();
-  const meshes = doc.model3d().filter((m) => layerIds.has(m.layerId) && m.triangles.length >= 9);
   for (const m of meshes) {
     const key = `${m.color}/${m.opacity}`;
     if (materials.has(key)) continue;

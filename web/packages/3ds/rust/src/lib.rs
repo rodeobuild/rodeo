@@ -4,6 +4,7 @@
 //! 3DS; as an rlib, `parse3ds` and `parse3ds_zip` give the same model to Rust programs.
 
 pub mod read;
+pub mod write;
 
 pub use read::{parse3ds, parse3ds_zip};
 use rodeo_format::Value;
@@ -28,8 +29,31 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => parse3ds(input.at(0).as_bytes().unwrap_or(&[]), &files_of(input.at(1))),
         1 => parse3ds_zip(input.at(0).as_bytes().unwrap_or(&[])),
+        2 => Ok(Value::Bytes(write_3ds(&input))),
         _ => Err(format!("no operation {op}")),
     }
+}
+
+/// Operation 2, the 3DS writer (write.rs): [keys (each mesh's material key), colours (the material's colour as a number,
+/// one a mesh), see-through percentages (one a mesh), triangles (a Float32Array a mesh)] gives the file's bytes.
+fn write_3ds(input: &Value) -> Vec<u8> {
+    let keys: Vec<String> = input.at(0).as_arr().unwrap_or(&[]).iter().map(|k| k.as_str().unwrap_or("").to_string()).collect();
+    let colours = input.at(1).nums().unwrap_or_default();
+    let transparency = input.at(2).nums().unwrap_or_default();
+    let triangles: Vec<&[f32]> = input
+        .at(3)
+        .as_arr()
+        .unwrap_or(&[])
+        .iter()
+        .map(|t| match t {
+            Value::F32s(a) => a.as_slice(),
+            _ => &[],
+        })
+        .collect();
+    let meshes: Vec<write::Mesh> = (0..keys.len())
+        .map(|m| write::Mesh { key: &keys[m], colour: colours[m], transparency: transparency[m], triangles: triangles[m] })
+        .collect();
+    write::export(&meshes)
 }
 
 rodeo_format::exports!(call);

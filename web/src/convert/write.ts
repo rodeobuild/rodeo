@@ -206,16 +206,16 @@ async function model3dBytes(
       return exportGlb(doc, set);
     }
     case "obj": {
-      const { exportObjParts } = await import("@rodeo.build/obj");
+      const { exportObjParts } = await withWasm(import("@rodeo.build/obj"), "obj");
       return encodeParts(exportObjParts(doc, set));
     }
     case "stl": {
-      const { exportStlAsciiParts, exportStlBinary, stlMeshes } = await import("@rodeo.build/stl");
+      const { exportStlAsciiParts, exportStlBinary, stlMeshes } = await withWasm(import("@rodeo.build/stl"), "stl");
       // "ascii" is the text form, which some slicers and scripts want; binary is a fifth of its size
       return version === "ascii" ? encodeParts(exportStlAsciiParts(stlMeshes(doc, set), base)) : exportStlBinary(stlMeshes(doc, set));
     }
     case "ply": {
-      const { exportPly } = await import("@rodeo.build/ply");
+      const { exportPly } = await withWasm(import("@rodeo.build/ply"), "ply");
       return exportPly(scene3d.modelOf(doc, set), version as import("@rodeo.build/ply").PlyVersion | undefined);
     }
     case "3mf": {
@@ -224,7 +224,7 @@ async function model3dBytes(
       return export3mf(scene3d.modelOf(doc, set, true), (i) => textures.get(i));
     }
     case "3ds": {
-      const { export3ds } = await import("@rodeo.build/3ds");
+      const { export3ds } = await withWasm(import("@rodeo.build/3ds"), "3ds");
       return export3ds(doc, set);
     }
     case "fbx": {

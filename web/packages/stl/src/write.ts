@@ -3,9 +3,14 @@
 // (an 80-byte header, a count and 50 bytes a triangle) or ASCII text (one solid, a facet a
 // triangle). STL keeps no units, colours or names; slicers and most readers take millimetres.
 // Triangles squashed to a line or a point are left out.
+//
+// The writers' pure steps are in Rust (stl.wasm, ../rust/src/write.rs) once a program hands this slot the module;
+// the TypeScript below gives the same bytes and text until then, or if the module ever traps.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 import { joinParts } from "@rodeo.build/codecs";
+import { wasm } from "./wasm.ts";
 
 /** The meshes of `layerIds` with faces, in model order; only those of `objectIds` when given. */
 export function stlMeshes(doc: VwxDocument, layerIds: ReadonlySet<string>, objectIds?: ReadonlySet<string>): Mesh3D[] {
@@ -40,8 +45,23 @@ export function stlTriangleCount(meshes: readonly Mesh3D[]): number {
   return n;
 }
 
+/** The triangles of each mesh, the form stl.wasm reads. */
+const triangleLists = (meshes: readonly Mesh3D[]): Float32Array[] => meshes.map((m) => m.triangles);
+
+/** A float32 at `at`, little-endian; a NaN is written as the canonical quiet NaN, whatever the engine would give. */
+function setF32(dv: DataView, at: number, v: number): void {
+  if (Number.isNaN(v)) dv.setUint32(at, 0x7fc00000, true);
+  else dv.setFloat32(at, v, true);
+}
+
 /** Binary STL. The header names the units; it doesn't start "solid", which readers take for ASCII. */
 export function exportStlBinary(meshes: readonly Mesh3D[]): Uint8Array {
+  const out = wasm.call(1, [triangleLists(meshes)]);
+  if (out !== NO_WASM) return out as Uint8Array;
+  return exportStlBinaryTs(meshes);
+}
+
+function exportStlBinaryTs(meshes: readonly Mesh3D[]): Uint8Array {
   const count = stlTriangleCount(meshes);
   const out = new Uint8Array(84 + 50 * count);
   const header = "Rodeo STL export, millimetres, z up";
@@ -51,10 +71,10 @@ export function exportStlBinary(meshes: readonly Mesh3D[]): Uint8Array {
   dv.setUint32(80, count, true);
   let at = 84;
   for (const [nx, ny, nz, t, i] of facets(meshes)) {
-    dv.setFloat32(at, nx, true);
-    dv.setFloat32(at + 4, ny, true);
-    dv.setFloat32(at + 8, nz, true);
-    for (let k = 0; k < 9; k++) dv.setFloat32(at + 12 + 4 * k, t[i + k], true);
+    setF32(dv, at, nx);
+    setF32(dv, at + 4, ny);
+    setF32(dv, at + 8, nz);
+    for (let k = 0; k < 9; k++) setF32(dv, at + 12 + 4 * k, t[i + k]);
     // the attribute byte count, 0
     at += 50;
   }
@@ -71,7 +91,13 @@ export function exportStlAscii(meshes: readonly Mesh3D[], name: string): string 
 /** ASCII STL: one solid named `name`, a facet per triangle, corners to a ten-thousandth of a millimetre; in pieces. */
 export function exportStlAsciiParts(meshes: readonly Mesh3D[], name: string): string[] {
   // the solid's name is one ASCII word: spaces and letters outside ASCII (which many readers choke on) become _
-  const solid = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x21-\x7e]+/g, "_") || "Rodeo";
+  const solid = name.normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^\x21-\x7e]+/g, "_") || "Rodeo";
+  const parts = wasm.call(2, [triangleLists(meshes), solid]);
+  if (parts !== NO_WASM) return parts as string[];
+  return exportStlAsciiPartsTs(meshes, solid);
+}
+
+function exportStlAsciiPartsTs(meshes: readonly Mesh3D[], solid: string): string[] {
   const out: string[] = [`solid ${solid}`];
   for (const [nx, ny, nz, t, i] of facets(meshes)) {
     out.push(`  facet normal ${num(nx)} ${num(ny)} ${num(nz)}`, "    outer loop");

@@ -9,6 +9,7 @@ import { behindRefusal, type AppContext, type DrawingRef } from "../../app/ext.t
 import { downloadBlob } from "../../app/fileio.ts";
 import { SAVE_FORMATS, baseOf } from "../../app/saveFormats.ts";
 import { documentBlob } from "../../app/writeOut.ts";
+import { withWasm } from "../../app/formatWasm.ts";
 import type { Row } from "../../app/menu.ts";
 import { allMenus } from "../../app/menubar.ts";
 import { store, type ToolId } from "../../app/state.ts";
@@ -462,7 +463,7 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
     }
     case "obj": {
       // as File > Export: a textured drawing is a zip of the .obj, its .mtl and the images; else the plain .obj
-      const { exportObjFile } = await import("@rodeo.build/obj");
+      const { exportObjFile } = await withWasm(import("@rodeo.build/obj"), "obj");
       const { partsBlob } = await import("@rodeo.build/codecs");
       const o = exportObjFile(doc, new Set(exportLayers(d, layerIds, ["design"])), name);
       return "zip" in o ? { name: o.name, blob: new Blob([o.zip as BlobPart], { type: "application/zip" }) } : { name: o.name, blob: partsBlob(o.parts, "text/plain") };
@@ -472,11 +473,11 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: new Blob([exportGlb(doc, new Set(exportLayers(d, layerIds, ["design"])))], { type: "model/gltf-binary" }) };
     }
     case "3ds": {
-      const { export3ds } = await import("@rodeo.build/3ds");
+      const { export3ds } = await withWasm(import("@rodeo.build/3ds"), "3ds");
       return { name: file, blob: new Blob([export3ds(doc, new Set(exportLayers(d, layerIds, ["design"]))) as Uint8Array<ArrayBuffer>], { type: "application/x-3ds" }) };
     }
     case "stl": {
-      const { exportStlBinary, stlMeshes } = await import("@rodeo.build/stl");
+      const { exportStlBinary, stlMeshes } = await withWasm(import("@rodeo.build/stl"), "stl");
       const meshes = stlMeshes(doc, new Set(exportLayers(d, layerIds, ["design"])));
       return { name: file, blob: new Blob([exportStlBinary(meshes) as Uint8Array<ArrayBuffer>], { type: "model/stl" }) };
     }
@@ -510,7 +511,7 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true), doc)), "model/vnd.collada+xml") };
     }
     case "ply": {
-      const [{ exportPly }, { modelOf }] = await Promise.all([import("@rodeo.build/ply"), import("@rodeo.build/vwx/scene3d")]);
+      const [{ exportPly }, { modelOf }] = await Promise.all([withWasm(import("@rodeo.build/ply"), "ply"), import("@rodeo.build/vwx/scene3d")]);
       const bytes = exportPly(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"]))));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" }) };
     }

@@ -4122,12 +4122,16 @@ export class App {
       await nextPaint();
       const name = baseOf(store.fileName);
       if (format === "obj") {
+        await withWasm(import("@rodeo.build/obj"), "obj");
         // a textured drawing downloads as a zip of the .obj, its .mtl and the images; written over a file (Save As), it is the plain .obj
         const o = out === download ? exportObjFile(doc, layers, name) : { name: `${name}.obj`, parts: exportObjParts(doc, layers) };
         await out(o.name, "zip" in o ? new Blob([o.zip as BlobPart], { type: "application/zip" }) : partsBlob(o.parts, "model/obj"));
       }
       else if (format === "ifc") await out(`${name}.ifc`, partsBlob(exportIfcParts(doc, layers, store.fileName, undefined, version as IfcVersion | undefined), "application/x-step"));
-      else if (format === "3ds") await out(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
+      else if (format === "3ds") {
+        await withWasm(import("@rodeo.build/3ds"), "3ds");
+        await out(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
+      }
       else if (format === "3dm") {
         const [{ export3dm, rhinoTexturesOf }, { rhinoOver }, rhino] = await Promise.all([import("@rodeo.build/rhino/write"), import("./rhinoSource.ts"), rhinoLib()]);
         const names = new Map(doc.layers().map((l) => [l.id, l.name]));
@@ -4148,7 +4152,7 @@ export class App {
         const { colladaModelOf, exportColladaParts } = await import("@rodeo.build/collada");
         await out(`${name}.dae`, partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, layers, true), doc), undefined, version as ColladaVersion | undefined), "model/vnd.collada+xml"));
       } else if (format === "ply") {
-        const { exportPly } = await import("@rodeo.build/ply");
+        const { exportPly } = await withWasm(import("@rodeo.build/ply"), "ply");
         await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "3mf") {
         const { export3mf } = await import("@rodeo.build/3mf");

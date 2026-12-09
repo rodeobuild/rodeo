@@ -66,3 +66,73 @@ pub fn en(n: usize) -> String {
     }
     out
 }
+
+/// write.ts's `num`: `Math.abs(v) < 5e-10 ? "0" : String(Math.round(v * 1e6) / 1e6)`, appended without an allocation
+/// where the value is a decimal of at most six places and 15 digits (k / 1e6 for an integer k below 1e15): its text is
+/// k's digits with the point six places in from the right and the trailing zeros gone, as its double reads back only as
+/// that decimal. Anything else goes through js::num_to_string.
+pub fn push_num6(out: &mut String, v: f64) {
+    if v.abs() < 5e-10 {
+        out.push('0');
+        return;
+    }
+    let k = rodeo_format::js::round(v * 1e6);
+    if k.is_finite() && k != 0.0 && k.abs() < 1e15 {
+        let m = k.abs() as u64;
+        if k < 0.0 {
+            out.push('-');
+        }
+        let (int, frac) = (m / 1_000_000, m % 1_000_000);
+        push_digits(out, int);
+        if frac != 0 {
+            out.push('.');
+            let mut f = frac;
+            let mut width: u32 = 6;
+            while f % 10 == 0 {
+                f /= 10;
+                width -= 1;
+            }
+            for j in 0..width {
+                out.push((b'0' + ((frac / 10u64.pow(5 - j)) % 10) as u8) as char);
+            }
+        }
+    } else if k == 0.0 {
+        out.push('0');
+    } else {
+        out.push_str(&rodeo_format::js::num_to_string(k / 1e6));
+    }
+}
+
+/// The digits of a whole number, with no allocation.
+fn push_digits(out: &mut String, n: u64) {
+    let mut buf = [0u8; 20];
+    let mut at = buf.len();
+    let mut n = n;
+    loop {
+        at -= 1;
+        buf[at] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    for b in &buf[at..] {
+        out.push(*b as char);
+    }
+}
+
+/// The key a number's text is compared by (write.ts keys a vertex by its text): two numbers have the same text exactly
+/// when their keys are equal. Zero and -0 are the text "0", and every NaN is "NaN".
+pub fn text_key6(v: f64) -> u64 {
+    if v.abs() < 5e-10 {
+        return 0;
+    }
+    let k = rodeo_format::js::round(v * 1e6) / 1e6;
+    if k == 0.0 {
+        0
+    } else if k.is_nan() {
+        0x7ff8_0000_0000_0000
+    } else {
+        k.to_bits()
+    }
+}

@@ -15,6 +15,7 @@ import { keepVersion, lastVersion } from "./exportVersion.ts";
 import { baseOf, type FileOut } from "./saveFormats.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
+import { withWasm } from "./formatWasm.ts";
 
 type Scope = "selected" | "layer" | "all";
 type FileType = "binary" | "ascii";
@@ -93,6 +94,7 @@ export async function exportStlDialog(layers3d: ReadonlySet<string>, out: FileOu
   if (!v || store.session !== session) return false;
   const name = baseOf(store.fileName) || "drawing";
   try {
+    await withWasm(import("@rodeo.build/stl"), "stl");
     const blob =
       v.type === "ascii"
         ? partsBlob(exportStlAsciiParts(v.meshes, name), "model/stl")

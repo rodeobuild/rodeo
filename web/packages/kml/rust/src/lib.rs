@@ -8,6 +8,8 @@
 
 use std::collections::HashMap;
 
+pub mod write;
+
 use rodeo_codecs::unzip::unzip;
 use rodeo_codecs::xml::{parse_xml, XmlNode};
 use rodeo_format::js;
@@ -22,6 +24,9 @@ type Res<T> = Result<T, Units>;
 
 /// The module's operations, for @rodeo.build/format's wasm.ts (the numbers are listed in this file's head).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    if op == 4 {
+        return Ok(Value::Str(write_document(&input)));
+    }
     let name = input.at(1);
     let result = match op {
         0 | 1 => read_kml_text(&text_of(input.at(0)), name),
@@ -33,6 +38,31 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         (_, Ok(r)) => Value::Arr(r.sets.iter().map(geo::shapefile_value).collect()),
         (_, Err(m)) => Obj::new().set("fail", js::string_from_utf16(&m)).into(),
     })
+}
+
+/// Operation 4, the KML writer (write.rs): [name, styles, layer names, object names, each object's layer, style and
+/// triangle count, corners (Float64Array, nine numbers a triangle)], objects in the order the file places them.
+fn write_document(input: &Value) -> String {
+    let texts = |v: &Value| -> Vec<String> { v.as_arr().unwrap_or(&[]).iter().map(|s| s.as_str().unwrap_or("").to_string()).collect() };
+    let nums = |v: &Value| -> Vec<f64> { v.nums().unwrap_or_default() };
+    let name = input.at(0).as_str().unwrap_or("");
+    let styles = texts(input.at(1));
+    let layer_names = texts(input.at(2));
+    let object_names = texts(input.at(3));
+    let (obj_layer, obj_style, obj_tris) = (nums(input.at(4)), nums(input.at(5)), nums(input.at(6)));
+    let corners: &[f64] = match input.at(7) {
+        Value::F64s(c) => c.as_slice(),
+        _ => &[],
+    };
+    let mut layers: Vec<write::Layer> = layer_names.iter().map(|n| write::Layer { name: n, objects: Vec::new() }).collect();
+    let mut at = 0usize;
+    for (o, oname) in object_names.iter().enumerate() {
+        let n = obj_tris[o] as usize * 9;
+        layers[obj_layer[o] as usize].objects.push(write::Object { name: oname, style: obj_style[o] as usize, triangles: &corners[at..at + n] });
+        at += n;
+    }
+    let style_refs: Vec<&str> = styles.iter().map(|s| s.as_str()).collect();
+    write::document(name, &style_refs, &layers)
 }
 
 /// The text: a string (the module is never given one with an unpaired surrogate), or its UTF-8 bytes.
