@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-83 pages, 4546 parts: 686 ✅, 2800 🟡, 408 🟠, 652 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+84 pages, 4562 parts: 691 ✅, 2810 🟡, 408 🟠, 653 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -152,6 +152,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Esri Indexed 3D Scene Layer (.slpk)](i3s.md) | 29 | 9 | 8 | 3 | 9 | 31% | 59% | 2026-12-07 | Port the LEPCC decoder (Esri's LEPCC, `github.com/Esri/lepcc`, Apache-2.0 per its repository; save the licenc… |
 | [LandXML (.xml)](landxml.md) | 29 | 3 | 21 | 4 | 1 | 10% | 83% | 2026-12-07 | Find a public LandXML file with a grid surface (a Civil 3D, 12d or OpenRoads surface export), then prove the… |
 | [GeoJSON (.geojson, .json)](geojson.md) | 24 | 18 | 6 | 0 | 0 | 75% | 100% | 2026-12-06 | Cut lines and polygons that cross the antimeridian (RFC 7946 section 3.1.9) in the reader, so a world file im… |
+| [CityJSON (.city.json, .cityjson, .city.jsonl)](cityjson.md) | 16 | 5 | 10 | 0 | 1 | 31% | 94% | 2026-12-09 | Make the Rust reader faster than the TypeScript on the big file, then route it (line `Performance`): borrow k… |
 
 ### Parts, plug-ins and scripts
 

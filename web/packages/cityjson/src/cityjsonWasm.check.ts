@@ -276,7 +276,7 @@ function genGeom(nv: number, nsurf: number, nmat: number): Record<string, unknow
   return g;
 }
 
-function genObject(id: string, nv: number, nsurf: number, nmat: number, ids: string[]): Record<string, unknown> {
+function genObject(_id: string, nv: number, nsurf: number, nmat: number, ids: string[]): Record<string, unknown> {
   const o: Record<string, unknown> = { type: pick(OBJ_TYPES) };
   if (rnd() < 0.8) {
     o.attributes = {
