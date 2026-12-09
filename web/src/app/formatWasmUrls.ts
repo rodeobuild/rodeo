@@ -34,6 +34,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   maya: () => new URL("../../packages/maya/maya.wasm", import.meta.url),
   ms3d: () => new URL("../../packages/ms3d/ms3d.wasm", import.meta.url),
   navisworks: () => new URL("../../packages/navisworks/navisworks.wasm", import.meta.url),
+  obj: () => new URL("../../packages/obj/obj.wasm", import.meta.url),
   off: () => new URL("../../packages/off/off.wasm", import.meta.url),
   plan: () => new URL("../../packages/plan/plan.wasm", import.meta.url),
   ply: () => new URL("../../packages/ply/ply.wasm", import.meta.url),

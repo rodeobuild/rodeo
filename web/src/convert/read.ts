@@ -23,7 +23,6 @@ import { isIfcJsonHead, parseAnyIfc } from "@rodeo.build/ifc/read";
 import { type MeshFile, nearOrigin } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
 import { decodeText as objText } from "@rodeo.build/format";
-import { parseObj } from "@rodeo.build/obj";
 import { openPdf, type PdfPage } from "@rodeo.build/pdf/read";
 import "../app/pdfCMapFiles.ts";
 import { chiefPlanRefusal } from "@rodeo.build/plan";
@@ -314,7 +313,7 @@ async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOp
 async function readModel(id: string, name: string, base: string, bytes: Uint8Array, progress: Progress): Promise<MeshFile> {
   switch (id) {
     case "obj":
-      return parseObj(objText(bytes));
+      return (await withWasm(import("@rodeo.build/obj"), "obj")).parseObj(objText(bytes));
     case "glb":
       return (await withWasm(import("@rodeo.build/gltf"), "gltf")).parseGltf(bytes);
     case "3ds":

@@ -38,7 +38,6 @@ import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
 import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTexture, type MeshView } from "@rodeo.build/format";
-import { parseObj, parseObjZip } from "@rodeo.build/obj";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import type { Read3dmStep } from "@rodeo.build/rhino/read";
@@ -561,6 +560,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     case "obj": {
       // a zip of the .obj with its .mtl and pictures, or the .obj with those picked or dropped beside it
+      const { parseObj, parseObjZip } = await withWasm(import("@rodeo.build/obj"), "obj");
       if (/\.zip$/i.test(name)) return parseObjZip(bytes);
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(mtl|png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
