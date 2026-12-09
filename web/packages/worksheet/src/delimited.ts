@@ -51,7 +51,10 @@ function trimmed(rows: readonly (readonly string[])[]): { rows: readonly (readon
   let end = rows.length;
   while (end > 0 && rows[end - 1].every((v) => v === "")) end--;
   const kept = rows.slice(0, end);
-  return { rows: kept, cols: Math.max(0, ...kept.map((r) => r.length)) };
+  // a loop, not Math.max(...spread): a spread of 300,000 rows overflows the stack (a RangeError)
+  let cols = 0;
+  for (const r of kept) if (r.length > cols) cols = r.length;
+  return { rows: kept, cols };
 }
 
 /** Text on one line: line breaks and tabs made spaces. */

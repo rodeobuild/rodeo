@@ -1,12 +1,15 @@
 //! @rodeo.build/worksheet in Rust: the reader (../src/read.ts) step for step, so it gives the TypeScript's sheets
 //! exactly, faster. Built to WebAssembly as ../worksheet.wasm (`npx tsx scripts/rust.ts build worksheet`), where the
 //! operations are: 0 readWorksheetFile([fileName, bytes]), 1 readXlsx([bytes]), 2 parseDelimited([text, sep]),
-//! 3 csvSeparator([text]), 4 decodeText([bytes]), 5 parseDif([text]), 6 readSylk([text]), 7 cellOf([text]).
+//! 3 csvSeparator([text]), 4 decodeText([bytes]), 5 parseDif([text]), 6 readSylk([text]), 7 cellOf([text]); the writers
+//! (write.rs): 8 delimitedText([rows, format]), 9 difText([rows, title]), 10 sylkText([rows]), 11 windows1252([text]),
+//! 12 xlsxWorkbook([name, rows, merges, time, date]).
 //! As an rlib, the same functions are public for Rust programs.
 
 pub mod jsx;
 pub mod read;
 pub mod scan;
+pub mod write;
 pub mod xlsx;
 
 use rodeo_format::Value;
@@ -24,6 +27,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         5 => read::parse_dif_value(s(0)),
         6 => read::read_sylk_value(s(0)),
         7 => Ok(read::cell_of(s(0)).unwrap_or(Value::Null)),
+        8..=12 => write::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

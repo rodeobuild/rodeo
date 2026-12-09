@@ -10,6 +10,7 @@ pub mod geo;
 pub mod jsx;
 pub mod read;
 pub mod text;
+pub mod write;
 
 use geo::{crs_value, field_value, Patch};
 use rodeo_format::{Obj, Value};
@@ -52,6 +53,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let notes = read::check_index(input.at(0).as_bytes().unwrap_or(&[]), &records);
             Ok(Value::Arr(notes.into_iter().map(Value::Str).collect()))
         }
+        5 => write::set_op(input.at(0)),
+        6 => write::dbf_op(input.at(0)),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -11,6 +11,7 @@
 import { delimitedText, difText, sylkText, windows1252, type DelimitedFormat } from "@rodeo.build/worksheet";
 import { formattedRows, xlsxWorkbook } from "@rodeo.build/worksheet";
 import { downloadBlob } from "./fileio.ts";
+import { withWasm } from "./formatWasm.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
@@ -109,6 +110,8 @@ export async function exportWorksheetDialog(): Promise<void> {
     const type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     const grid = (store.session?.doc ?? doc).worksheetGrid(v.index);
     const { rows, merges } = grid ? formattedRows(v.rows, grid) : { rows: v.rows, merges: [] };
+    // worksheet.wasm writes a big sheet about a tenth faster; a small one isn't worth fetching it for
+    if (rows.reduce((n, r) => n + r.length, 0) > 100_000) await withWasm(import("@rodeo.build/worksheet"), "worksheet");
     downloadBlob(`${file}.xlsx`, new Blob([xlsxWorkbook(name, rows, merges) as BlobPart], { type }));
     return;
   }

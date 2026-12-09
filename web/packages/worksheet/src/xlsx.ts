@@ -8,6 +8,8 @@
 import type { WorksheetGrid } from "@rodeo.build/vwx/worksheet";
 import { isPlainNumber } from "./delimited.ts";
 import { zipFiles } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -113,7 +115,9 @@ function sheetXml(rows: readonly (readonly (string | ExportCell)[])[], merges: r
       const cell = cellOf(raw);
       const v = cell.text;
       if (v === "") return;
-      const longest = Math.max(...v.split(/\r?\n/).map((l) => l.length));
+      // a loop, not Math.max(...spread): a cell of 150,000 lines overflows the stack (a RangeError)
+      let longest = 0;
+      for (const l of v.split(/\r?\n/)) if (l.length > longest) longest = l.length;
       widths[c] = Math.max(widths[c] ?? 0, longest);
       const ref = `${columnName(c)}${r + 1}`;
       const s = styles.of(cell);
@@ -136,11 +140,33 @@ function sheetXml(rows: readonly (readonly (string | ExportCell)[])[], merges: r
   return `${XML_HEAD}<worksheet xmlns="${MAIN}">${cols ? `<cols>${cols}</cols>` : ""}<sheetData>${out.join("")}</sheetData>${merged}</worksheet>`;
 }
 
+/** The zip's time and date for now, as zipFiles writes them. */
+function zipClock(): { time: number; date: number } {
+  const now = new Date();
+  return {
+    time: (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1),
+    date: ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate(),
+  };
+}
+
+/** xlsxWorkbook in worksheet.wasm (write.rs, op 12), or undefined when no module is in use; the probe the check compares. */
+export function xlsxWorkbookWasm(name: string, rows: readonly (readonly (string | ExportCell)[])[], merges: readonly ExportMerge[] = []): Uint8Array | undefined {
+  const clock = zipClock();
+  const out = wasm.call(12, [sheetName(name), rows, merges, clock.time, clock.date]);
+  return out === NO_WASM ? undefined : (out as Uint8Array);
+}
+
 /**
  * An Excel workbook (.xlsx) of one sheet, `name`, holding `rows` (strings, or cells with their bold
- * and alignment) and the merged ranges `merges`.
+ * and alignment) and the merged ranges `merges`: written in worksheet.wasm when a program has handed it over (about
+ * a sixth faster on a 600,000-cell sheet), else by xlsxWorkbookTs.
  */
 export function xlsxWorkbook(name: string, rows: readonly (readonly (string | ExportCell)[])[], merges: readonly ExportMerge[] = []): Uint8Array {
+  return xlsxWorkbookWasm(name, rows, merges) ?? xlsxWorkbookTs(name, rows, merges);
+}
+
+/** xlsxWorkbook in TypeScript: the reference the module is checked against, and what runs with no module in use. */
+export function xlsxWorkbookTs(name: string, rows: readonly (readonly (string | ExportCell)[])[], merges: readonly ExportMerge[] = []): Uint8Array {
   const styles = new Styles();
   // the sheet is written first, so the styles it uses are known when styles.xml is
   const sheet = sheetXml(rows, merges, styles);

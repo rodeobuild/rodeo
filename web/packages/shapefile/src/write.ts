@@ -6,7 +6,23 @@
 // set is written as the Z type of its kind (PointZ, PolyLineZ, PolygonZ and so on) with the heights
 // and the header's Z range; the M values the Z types carry are NoData, the header's M range is zero.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { DbfValue, Pt3, Shapefile, ShapeGeometry } from "./read.ts";
+import { wasm } from "./wasm.ts";
+
+/** The smallest of a list (Infinity for none): what Math.min(...list) gives, without a spread that throws on a long list. */
+function minOf(xs: readonly number[]): number {
+  let m = Infinity;
+  for (const x of xs) m = Math.min(m, x);
+  return m;
+}
+
+/** The largest of a list, `start` for none: what Math.max(start, ...list) gives, without a spread that throws on a long list. */
+function maxOf(xs: readonly number[], start = -Infinity): number {
+  let m = start;
+  for (const x of xs) m = Math.max(m, x);
+  return m;
+}
 
 export interface DbfColumn {
   name: string;
@@ -92,6 +108,27 @@ function decimalsOf(n: number): number {
   return 8;
 }
 
+/** The clock's date for a .dbf header: year less 1900, month, day. */
+function clockYmd(): [number, number, number] {
+  const now = new Date();
+  return [now.getFullYear() - 1900, now.getMonth() + 1, now.getDate()];
+}
+
+/** The columns as shapefile.wasm takes them: names as Unicode NFKD gives them, which the module does not have. */
+function columnsPlan(columns: readonly DbfColumn[]): { name: string; kind: string }[] {
+  return columns.map((c) => ({ name: c.name.normalize("NFKD"), kind: c.kind }));
+}
+
+/**
+ * The .dbf of `columns` holding `rows` as shapefile.wasm writes it, or undefined when no module is in use or it hands the
+ * table back. A probe: the TypeScript is faster on a long table (the check times both), so dbfTable does not route here.
+ */
+export function dbfTableWasm(columns: readonly DbfColumn[], rows: readonly DbfValue[][]): Uint8Array | undefined {
+  if (!wasm.inUse()) return undefined;
+  const out = wasm.call(6, [{ columns: columnsPlan(columns), rows, ymd: clockYmd() }]);
+  return out === NO_WASM ? undefined : (out as Uint8Array);
+}
+
 /** A .dbf table of `columns` holding `rows`, in UTF-8. */
 export function dbfTable(columns: readonly DbfColumn[], rows: readonly DbfValue[][]): Uint8Array {
   const names = dbfNames(columns.map((c) => c.name));
@@ -100,11 +137,11 @@ export function dbfTable(columns: readonly DbfColumn[], rows: readonly DbfValue[
     if (c.kind === "boolean") return { type: "L", length: 1, decimals: 0 };
     if (c.kind === "integer" || c.kind === "number") {
       const nums = values.map(Number).filter(Number.isFinite);
-      const decimals = c.kind === "integer" ? 0 : Math.max(0, ...nums.map(decimalsOf));
-      const length = Math.min(20, Math.max(1, ...nums.map((n) => n.toFixed(decimals).length)));
+      const decimals = c.kind === "integer" ? 0 : maxOf(nums.map(decimalsOf), 0);
+      const length = Math.min(20, maxOf(nums.map((n) => n.toFixed(decimals).length), 1));
       return { type: "N", length: Math.max(length, decimals + 2), decimals };
     }
-    return { type: "C", length: Math.min(254, Math.max(1, ...values.map((v) => utf8.encode(String(v)).length))), decimals: 0 };
+    return { type: "C", length: Math.min(254, maxOf(values.map((v) => utf8.encode(String(v)).length), 1)), decimals: 0 };
   });
   const headerSize = 32 + 32 * columns.length + 1;
   const recordSize = 1 + specs.reduce((n, s) => n + s.length, 0);
@@ -165,10 +202,34 @@ function shapeType(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometr
 const NO_M = -1e39;
 
 /**
+ * The set as shapefile.wasm writes it, or undefined when no module is in use or it hands the set back. A probe, not what
+ * shapefileSet runs: the TypeScript is faster on a long set once its features are gathered (the check times both).
+ */
+export function shapefileSetWasm(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[], columns: readonly DbfColumn[], rows: readonly DbfValue[][]): ShapefileSet | undefined {
+  if (!wasm.inUse()) return undefined;
+  const out = wasm.call(5, [{ kind, features: features.map(featurePlan), columns: columnsPlan(columns), rows, ymd: clockYmd() }]);
+  return out === NO_WASM ? undefined : (out as ShapefileSet);
+}
+
+/**
  * The .shp and .shx of features of one kind (null features written as null shapes), and the
  * .dbf of their rows. A vertex without a height, in a set that has some, is written at height 0.
  */
 export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[], columns: readonly DbfColumn[], rows: readonly DbfValue[][]): ShapefileSet {
+  return shapefileSetTs(kind, features, columns, rows);
+}
+
+/** A feature as shapefile.wasm takes it: its parts as [x, y, z] points, z null where the point has no height. */
+function featurePlan(f: ShapeGeometry | null): unknown {
+  if (!f) return null;
+  const pt = (p: Pt3) => [p.x, p.y, typeof p.z === "number" ? p.z : null];
+  if (f.kind === "point") return { kind: "point", points: f.points.map(pt) };
+  if (f.kind === "line") return { kind: "line", parts: f.parts.map((p) => p.map(pt)) };
+  return { kind: "polygon", polygons: f.polygons.map((p) => ({ outer: p.outer.map(pt), holes: p.holes.map((h) => h.map(pt)) })) };
+}
+
+/** shapefileSet's TypeScript: the reference shapefile.wasm is checked against, and what shapefileSet runs. */
+function shapefileSetTs(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[], columns: readonly DbfColumn[], rows: readonly DbfValue[][]): ShapefileSet {
   const type = shapeType(kind, features);
   const z = type === 11 || type === 13 || type === 15 || type === 18;
   const heightOf = (p: Pt3): number => (typeof p.z === "number" && Number.isFinite(p.z) ? p.z : 0);
@@ -219,8 +280,8 @@ export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (Sh
     }
     if (z) {
       const zs = pts.map(heightOf);
-      v.setFloat64(at, Math.min(...zs), true);
-      v.setFloat64(at + 8, Math.max(...zs), true);
+      v.setFloat64(at, minOf(zs), true);
+      v.setFloat64(at + 8, maxOf(zs), true);
       zs.forEach((h, i) => v.setFloat64(at + 16 + 8 * i, h, true));
       at += 16 + 8 * pts.length;
       v.setFloat64(at, NO_M, true);
@@ -232,7 +293,7 @@ export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (Sh
   const all = features.flatMap((f) => (f ? partsOf(f).flat() : []));
   const box = all.length ? boxOf(all) : { x0: 0, y0: 0, x1: 0, y1: 0 };
   const zs = all.map(heightOf);
-  const zRange = all.length ? [Math.min(...zs), Math.max(...zs)] : [0, 0];
+  const zRange = all.length ? [minOf(zs), maxOf(zs)] : [0, 0];
   const header = (length: number): Uint8Array => {
     const h = new Uint8Array(100);
     const v = new DataView(h.buffer);

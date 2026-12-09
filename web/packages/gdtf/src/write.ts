@@ -7,6 +7,8 @@
 // gdtfFile zips the description; read.ts reads it back.
 
 import { zipFiles } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** What a GDTF is written from: an instrument type as the drawing has it. */
 export interface GdtfType {
@@ -38,6 +40,11 @@ const BODY: Record<string, readonly [number, number, number]> = {
 };
 /** a mover's parts, metres */
 const MOVER = { base: [0.4, 0.32, 0.14], yoke: [0.36, 0.1, 0.34], head: [0.26, 0.26, 0.36] } as const;
+
+/** a kind's body; a kind the table lacks is an ellipsoidal (own keys only, so "constructor" is none) */
+function bodyOf(glyph: string): readonly [number, number, number] {
+  return Object.hasOwn(BODY, glyph) ? BODY[glyph] : BODY.ellipsoidal;
+}
 
 /** A number as GDTF writes them: plain, to six places at most. */
 function num(n: number): string {
@@ -94,7 +101,7 @@ function modelsXml(t: GdtfType): { xml: string; beamZ: number; top: string; beam
       beamParent: "Head",
     };
   }
-  const body = BODY[t.glyph] ?? BODY.ellipsoidal;
+  const body = bodyOf(t.glyph);
   const lens = Math.min(body[0], body[1]) * 0.8;
   return { xml: [model("Body", "Conventional1_1", body), model("Beam", "Cylinder", [lens, lens, 0.01])].join(""), beamZ: body[2] / 2, top: "Body", beamParent: "Body" };
 }
@@ -112,7 +119,7 @@ function geometriesXml(t: GdtfType, m: ReturnType<typeof modelsXml>): string {
     const yoke = `<Axis Name="Yoke" Model="Yoke" Position="${down(MOVER.base[2] / 2 + MOVER.yoke[2] / 2)}">${head}</Axis>`;
     return `<Geometries><Geometry Name="Base" Model="Base" Position="${down(MOVER.base[2] / 2)}">${yoke}</Geometry></Geometries>`;
   }
-  const body = BODY[t.glyph] ?? BODY.ellipsoidal;
+  const body = bodyOf(t.glyph);
   return `<Geometries><Geometry Name="Body" Model="Body" Position="${down(body[2] / 2)}">${beamXml(t, m.beamZ)}</Geometry></Geometries>`;
 }
 
@@ -134,6 +141,31 @@ function attributesOf(footprint: number): string[] {
 
 /** The description.xml of a GDTF for the type; `date` is the revision's, as GDTF writes dates (2026-12-06T12:00:00). */
 export function gdtfXml(t: GdtfType, date: string): string {
+  if (wasm.inUse()) {
+    const out = wasm.call(2, [gdtfPlan(t), date]);
+    if (out !== NO_WASM) return out as string;
+  }
+  return gdtfXmlTs(t, date);
+}
+
+/** A type as gdtf.wasm writes it: its fields, and the key its uuid is made from (the TypeScript's JSON of the type). */
+function gdtfPlan(t: GdtfType): Record<string, unknown> {
+  return {
+    name: t.name,
+    key: t.key,
+    glyph: t.glyph,
+    footprint: t.footprint,
+    watts: t.watts,
+    weightKg: t.weightKg,
+    beamDeg: t.beamDeg,
+    fieldDeg: t.fieldDeg,
+    lumens: t.lumens,
+    uuidKey: `gdtf:${JSON.stringify(t)}`,
+  };
+}
+
+/** gdtfXml in TypeScript: the reference the module is checked against, and what runs with no module in use. */
+function gdtfXmlTs(t: GdtfType, date: string): string {
   const attributes = attributesOf(t.footprint);
   const controls = attributes.slice(1);
   const m = modelsXml(t);
@@ -165,11 +197,20 @@ export function gdtfXml(t: GdtfType, date: string): string {
 
 /** A .gdtf file for the type: a zip holding its description.xml. */
 export function gdtfFile(t: GdtfType, date: string): Uint8Array {
-  return zipFiles([["description.xml", new TextEncoder().encode(gdtfXml(t, date))]]);
+  if (wasm.inUse()) {
+    // the zip's dates are the clock's, as zipFiles takes them
+    const now = new Date();
+    const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    const zipDate = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    const out = wasm.call(3, [gdtfPlan(t), date, time, zipDate]);
+    if (out !== NO_WASM) return out as Uint8Array;
+  }
+  return zipFiles([["description.xml", new TextEncoder().encode(gdtfXmlTs(t, date))]]);
 }
 
 /** A GDTF date for a moment: its UTC time to the second, as 2026-12-06T12:00:00. */
 export function gdtfDate(at: Date): string {
+  // gdtf.wasm's op 4 gives the same text (the check compares them), but one date is not worth a call into the module
   return at.toISOString().slice(0, 19);
 }
 

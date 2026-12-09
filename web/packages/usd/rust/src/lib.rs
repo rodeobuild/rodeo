@@ -8,6 +8,7 @@ pub mod curves;
 pub mod layer;
 pub mod lval;
 pub mod scene;
+pub mod write;
 
 use layer::Arena;
 use lval::OMap;
@@ -66,11 +67,26 @@ fn finish(arena: Arena, meta: &OMap<lval::LVal>, prims: &[usize], asset: Option<
     scene_of(arena, meta, prims, asset)
 }
 
-/// The module's operations, for @rodeo.build/format's wasm.ts: 0 reads [bytes], 1 reads [text].
+/// The module's operations, for @rodeo.build/format's wasm.ts: 0 reads [bytes], 1 reads [text], 2 writes a usdScene
+/// from usdPlan's data (write.rs), 3 packs a .usdz from [path, bytes] pairs.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => parse_usd(input.at(0).as_bytes().unwrap_or(&[])),
         1 => parse_usda(input.at(0).as_str().unwrap_or("")),
+        2 => write::scene(input.at(0)),
+        3 => {
+            let files: Vec<(&str, &[u8])> = input
+                .at(0)
+                .as_arr()
+                .unwrap_or(&[])
+                .iter()
+                .map(|f| match (f.at(0).as_str(), f.at(1).as_bytes()) {
+                    (Some(p), Some(b)) => Ok((p, b)),
+                    _ => Err("a file the package does not carry".to_string()),
+                })
+                .collect::<Result<_, String>>()?;
+            Ok(Value::Bytes(write::usdz_package(&files)))
+        }
         _ => Err(format!("no operation {op}")),
     }
 }

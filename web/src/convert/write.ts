@@ -267,7 +267,7 @@ async function model3dBytes(
       return encodeParts(exportIges(scene3d.modelOf(doc, set), false, baseOf(name)).parts);
     }
     case "usdz": {
-      const { usdScene, usdzPackage } = await import("@rodeo.build/usd");
+      const { usdScene, usdzPackage } = await withWasm(import("@rodeo.build/usd"), "usd");
       const scene = usdScene(doc, doc.model3d().filter((m) => set.has(m.layerId)), { organization: "layer", combine: false, records: true, textures: true }, base);
       if (scene.texturesLeftOut > 0) notes.push(`${counted(scene.texturesLeftOut, "texture")} written as colour`);
       const files: (readonly [string, Uint8Array])[] = [[`${base}.usda`, encodeParts(scene.parts)], ...scene.files];
