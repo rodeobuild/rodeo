@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./geojson.wasm": "./geojson.wasm"
   },
   "files": [
     "dist/",
+    "geojson.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"

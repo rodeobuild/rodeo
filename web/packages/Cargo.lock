@@ -131,6 +131,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-geojson"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+ "rodeo-shapefile",
+]
+
+[[package]]
 name = "rodeo-grasshopper"
 version = "0.1.0"
 dependencies = [
@@ -144,6 +152,15 @@ version = "0.1.0"
 dependencies = [
  "rodeo-codecs",
  "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-kml"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+ "rodeo-shapefile",
 ]
 
 [[package]]
@@ -203,6 +220,14 @@ dependencies = [
 name = "rodeo-rvm"
 version = "0.1.0"
 dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-shapefile"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
  "rodeo-format",
 ]
 

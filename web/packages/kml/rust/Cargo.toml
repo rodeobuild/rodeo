@@ -1,0 +1,22 @@
+[package]
+name = "rodeo-kml"
+version = "0.1.0"
+description = "@rodeo.build/kml's KML and KMZ reader in Rust, built to WebAssembly as kml.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); off when another crate uses this one as a library
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
+rodeo-codecs = { path = "../../codecs/rust", default-features = false }
+# without the module feature: shapefile's entry points are the shapefile module's, not this one's
+rodeo-shapefile = { path = "../../shapefile/rust", default-features = false }
