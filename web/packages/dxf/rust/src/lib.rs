@@ -3,6 +3,7 @@
 //! the group code pairs (ASCII and binary), the sections, the entries, the HEADER variables, the TABLES and the BLOCKS.
 //!
 //! Operations, each with [text or bytes] unless noted:
+//!   0 parseDxf of [text or bytes, images] when no xref files are given (walk.rs)
 //!   1 dxfHeaderVariables           2 the tables (tablesOf with $LTSCALE)    3 the blocks (blocksOf of BLOCKS)
 //!   4 $INSUNITS as a number        5 aciColor of [a number]
 //!   6 dxfMlineStyles (the MLINESTYLE objects of OBJECTS by handle; numbered 6 because 2 to 5 are the steps above)
@@ -40,6 +41,7 @@ pub mod shapes_probe;
 pub mod tables;
 pub mod text;
 pub mod thick;
+pub mod walk;
 pub mod xclip;
 
 use read::{entries_of, header_variables, read_pairs, sections_of, Input, Pair};
@@ -82,6 +84,18 @@ pub(crate) fn header_pairs<'a>(pairs: &'a [Pair], sections: &[(String, Range<usi
 /// The module's operations, for @rodeo.build/format's wasm.ts (see the list at the top of this file).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
+        // parseDxf of [text or bytes, images by imageKey] with no xref files given
+        0 => {
+            let (pairs, sections) = file_parts(input_of(input.at(0))?)?;
+            let s = source::dxf_source(&pairs, &sections)?;
+            let mut images: ordered::Ordered<Vec<u8>> = ordered::Ordered::default();
+            for (k, v) in input.at(1).entries() {
+                if let (Some(k), Some(v)) = (k.as_str(), v.as_bytes()) {
+                    images.set(k.to_string(), v.to_vec());
+                }
+            }
+            walk::drawing_of(&s, &images)
+        }
         1 => header_variables(input_of(input.at(0))?),
         2 => {
             let (pairs, sections) = file_parts(input_of(input.at(0))?)?;

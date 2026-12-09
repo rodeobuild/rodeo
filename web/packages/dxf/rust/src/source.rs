@@ -833,7 +833,7 @@ pub fn paper_value(p: &PaperSource) -> Value {
     Obj::new().set("sheets", Value::Arr(p.sheets.iter().map(layout_value).collect())).set("empty", p.empty).set("orphans", p.orphans).into()
 }
 
-fn light_value(l: &Light) -> Value {
+pub fn light_value(l: &Light) -> Value {
     Obj::new()
         .set("kind", "sun")
         .set("name", "")
@@ -846,7 +846,7 @@ fn light_value(l: &Light) -> Value {
         .into()
 }
 
-fn material_value(m: &Material) -> Value {
+pub fn material_value(m: &Material) -> Value {
     Obj::new().set("name", m.name.as_str()).set_opt("color", m.color).set_opt("opacity", m.opacity).set_opt("map", m.map.clone()).into()
 }
 

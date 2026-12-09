@@ -306,13 +306,29 @@ function readyToImport(kind: "DXF" | "DWG" | "DGN" | "SVG" | "HPGL" | "DWF"): bo
   return true;
 }
 
+/** The most characters of DXF text joined into one string for dxf.wasm (a browser's strings hold about 512 million). */
+const MAX_JOINED = 256 * 1024 * 1024;
+
+/**
+ * What reads a DXF file's text pieces without xref files: dxf.wasm on the text joined into one string, for a file big
+ * enough to be worth fetching the module (SLOW_BYTES) that is not binary (a binary file's pieces are its bytes as
+ * Windows-1252) and fits one string; read.ts's parseDxf on the pieces otherwise. The same drawing either way.
+ */
+async function dxfReaderFor(bytes: number, text: string[]): Promise<(text: string[], images: ReadonlyMap<string, Uint8Array>) => DxfDrawing> {
+  const chars = text.reduce((n, piece) => n + piece.length, 0);
+  if (bytes < SLOW_BYTES || chars > MAX_JOINED || text[0]?.startsWith("AutoCAD Binary DXF")) return (t, images) => parseDxf(t, new Map(), images);
+  const dxf = await withWasm(import("@rodeo.build/dxf"), "dxf");
+  return (t, images) => dxf.parseDxf(t.join(""), new Map(), images);
+}
+
 /** Imports DXF text (read from `file`) into the active layer, with the external references it needs; the outcome is shown in the selection and a toast. */
 async function importDxfText(file: Blob, text: string[], name: string, scene: Scene, view: View, options: ImportOptions): Promise<void> {
   // the pictures its IMAGEs show, picked or dropped with it, by upper-case file name
   const images = await siblingImages(options.siblings);
+  const reader = await dxfReaderFor(file.size, text);
   let drawing: DxfDrawing;
   try {
-    drawing = await whileShown(name, file.size, () => parseDxf(text, new Map(), images));
+    drawing = await whileShown(name, file.size, () => reader(text, images));
   } catch (err) {
     toast(`Could not read ${name}: ${errorMessage(err)}`);
     fileIn(file, name, errorMessage(err));

@@ -5,12 +5,12 @@
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { dxfSpec } from "./info.ts";
-import { dxfCodePage, dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, dxfTextDecoder, type DxfDrawing, type DxfHeaderValue, isBinaryDxf, type MlineStyle, parseDxf } from "./read.ts";
+import { dxfCodePage, dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, dxfTextDecoder, type DxfDrawing, type DxfHeaderValue, isBinaryDxf, type MlineStyle, parseDxf as parseDxfTs, type XrefSource } from "./read.ts";
 import { wasm } from "./wasm.ts";
 import { type DxfVersion, exportDxf } from "./write.ts";
 
 export { dxfSpec, acadVersions } from "./info.ts";
-export { parseDxf, dxfSource, isBinaryDxf, dxfCodePage, dxfTextDecoder, type DxfDrawing, type DxfHeaderValue } from "./read.ts";
+export { dxfSource, isBinaryDxf, dxfCodePage, dxfTextDecoder, type DxfDrawing, type DxfHeaderValue } from "./read.ts";
 export { exportDxf, exportDxfParts, DXF_DEFAULT, DXF_VERSIONS, type DxfVersion } from "./write.ts";
 export { wasm } from "./wasm.ts";
 
@@ -24,6 +24,27 @@ export function dxfHeaderVariables(input: string | Iterable<string> | Uint8Array
     if (vars !== NO_WASM) return vars as Map<string, DxfHeaderValue>;
   }
   return dxfHeaderVariablesTs(input);
+}
+
+/**
+ * Reads a DXF drawing as read.ts's parseDxf does (see there): in dxf.wasm once `wasm` has the module, when no xref files
+ * are given and the file is text or bytes, else in read.ts. The same drawing either way.
+ */
+export function parseDxf(text: string | Iterable<string> | Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map(), images: ReadonlyMap<string, Uint8Array> = new Map()): DxfDrawing {
+  if (xrefs.size === 0 && (typeof text === "string" || text instanceof Uint8Array)) {
+    const d = wasm.call(0, [text, images]);
+    if (d !== NO_WASM) return withSets(d as WasmDrawing);
+  }
+  return parseDxfTs(text, xrefs, images);
+}
+
+/** A drawing as the module gives it: its hidden layers (and its sheets') as arrays, since a Set does not cross. */
+type WasmDrawing = Omit<DxfDrawing, "hiddenLayers" | "layouts"> & { hiddenLayers: string[]; layouts?: (Omit<NonNullable<DxfDrawing["layouts"]>[number], "paper"> & { paper: WasmDrawing })[] };
+
+function withSets(d: WasmDrawing): DxfDrawing {
+  const out = { ...d, hiddenLayers: new Set(d.hiddenLayers) } as DxfDrawing & { layouts?: unknown };
+  if (d.layouts) out.layouts = d.layouts.map((l) => ({ ...l, paper: withSets(l.paper) }));
+  return out;
 }
 
 /**

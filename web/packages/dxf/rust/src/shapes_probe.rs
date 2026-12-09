@@ -123,7 +123,7 @@ fn line_value(l: &PatternLine) -> Value {
 }
 
 /// A gradient as the object hatchGradient gives: its stops (opacity 1, midpoint 0.5) and its map.
-fn gradient_value(g: &Gradient) -> Value {
+pub fn gradient_value(g: &Gradient) -> Value {
     let stops = g
         .stops
         .iter()

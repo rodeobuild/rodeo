@@ -1062,7 +1062,7 @@ fn placed_value(p: &Placed<ProbeStyle>) -> Value {
     Value::from(o)
 }
 
-fn frame_value(f: &UnderlayFrame) -> Value {
+pub fn frame_value(f: &UnderlayFrame) -> Value {
     Value::from(
         Value::obj()
             .set("file", f.file.as_str())
