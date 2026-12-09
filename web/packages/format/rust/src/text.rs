@@ -17,3 +17,15 @@ pub fn decode_text(bytes: &[u8]) -> String {
     }
     js::decode_utf8(bytes)
 }
+
+/// The Encoding standard's windows-1252 for the bytes 0x80 to 0x9f.
+const CP1252_HIGH: [char; 32] = [
+    '\u{20ac}', '\u{81}', '\u{201a}', '\u{192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{2c6}', '\u{2030}', '\u{160}', '\u{2039}',
+    '\u{152}', '\u{8d}', '\u{17d}', '\u{8f}', '\u{90}', '\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}',
+    '\u{2dc}', '\u{2122}', '\u{161}', '\u{203a}', '\u{153}', '\u{9d}', '\u{17e}', '\u{178}',
+];
+
+/// decodeLatin1(bytes): the bytes as windows-1252, what browsers' `new TextDecoder("latin1")` gives.
+pub fn decode_latin1(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| if (0x80..0xa0).contains(&b) { CP1252_HIGH[(b - 0x80) as usize] } else { b as char }).collect()
+}

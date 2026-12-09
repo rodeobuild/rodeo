@@ -3,10 +3,12 @@
 // the package's TypeScript does the work.
 
 export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
+  ac3d: () => new URL("../../packages/ac3d/ac3d.wasm", import.meta.url),
   alembic: () => new URL("../../packages/alembic/alembic.wasm", import.meta.url),
   c4d: () => new URL("../../packages/c4d/c4d.wasm", import.meta.url),
   codecs: () => new URL("../../packages/codecs/codecs.wasm", import.meta.url),
   maya: () => new URL("../../packages/maya/maya.wasm", import.meta.url),
+  ms3d: () => new URL("../../packages/ms3d/ms3d.wasm", import.meta.url),
   off: () => new URL("../../packages/off/off.wasm", import.meta.url),
   vox: () => new URL("../../packages/vox/vox.wasm", import.meta.url),
 };

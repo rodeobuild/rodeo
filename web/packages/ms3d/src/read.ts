@@ -19,7 +19,7 @@
 // Axes: MilkShape is y up. A file does not say its units, so `frame` is left unset; the points come in as they are.
 // The handedness is checked against the other Wuson models in the public samples (docs/formats/ms3d.md).
 
-import { baseKey, type MeshModel, type MeshPart, type MeshTexture } from "@rodeo.build/format";
+import { baseKey, decodeLatin1, type MeshModel, type MeshPart, type MeshTexture } from "@rodeo.build/format";
 import { pictureOf } from "@rodeo.build/codecs";
 
 const HEADER = "MS3D000000";
@@ -30,7 +30,7 @@ const MATERIAL_SIZE = 361;
 function cstring(bytes: Uint8Array, at: number, len: number): string {
   let end = at;
   while (end < at + len && bytes[end] !== 0) end++;
-  return new TextDecoder("latin1").decode(bytes.subarray(at, end));
+  return decodeLatin1(bytes.subarray(at, end));
 }
 
 export function readMs3d(bytes: Uint8Array, _name: string, files?: ReadonlyMap<string, Uint8Array>): MeshModel {

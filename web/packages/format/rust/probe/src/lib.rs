@@ -130,6 +130,11 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Value::Arr(a) => a.iter().map(|c| Value::Bytes(js::subarray(c.at(0).as_bytes().unwrap_or(&[]), c.at(1).as_f64().unwrap_or(0.0), c.at(2).as_f64().unwrap_or(0.0)).to_vec())).collect(),
             _ => vec![],
         }),
+        // decodeLatin1 of each bytes
+        25 => Value::Arr(match &input {
+            Value::Arr(a) => a.iter().map(|b| Value::Str(rodeo_format::text::decode_latin1(b.as_bytes().unwrap_or(&[])))).collect(),
+            _ => vec![],
+        }),
         // a panic, which is a trap in WebAssembly: the check's test of the fallback
         18 => panic!("a trap on purpose"),
         _ => return Err(format!("no operation {op}")),

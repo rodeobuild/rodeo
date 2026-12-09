@@ -659,9 +659,9 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       // the model's pictures, picked or dropped beside it, found by base name
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
-      if (format === "ac") return (await import("@rodeo.build/ac3d")).readAc3d(bytes, name, files);
+      if (format === "ac") return (await withWasm(import("@rodeo.build/ac3d"), "ac3d")).readAc3d(bytes, name, files);
       if (format === "x") return (await import("@rodeo.build/directx")).readDirectX(bytes, name, files);
-      return (await import("@rodeo.build/ms3d")).readMs3d(bytes, name, files);
+      return (await withWasm(import("@rodeo.build/ms3d"), "ms3d")).readMs3d(bytes, name, files);
     }
     case "3dtiles": {
       // a zip of a tileset's folder, or a tileset.json or a tile with the files it names picked or dropped beside it

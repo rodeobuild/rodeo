@@ -8,8 +8,8 @@ MilkShape 3D, by Chumbalum Soft, is a low-poly modeller whose `.ms3d` file is a 
 | Extensions | `.ms3d` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md): version 4 read, version 3 untested; see the Versions table |
 | Byte notes | this page, the record layouts in the Ledger below |
-| Rodeo code | read: `web/packages/ms3d/src/read.ts` (`readMs3d`), wired as File › Import › Import MilkShape 3D…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); the import asks the unit and whether y is up (metres, y up first); pictures picked or dropped with the file are its textures; write: none; the package `@rodeo.build/ms3d` ([web/packages/ms3d](../../web/packages/ms3d)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`) |
-| Checks | `web/packages/ms3d/src/ms3d.check.ts`: a version 4 file built in code (3 vertices, a triangle with uvs, a group, a material with red diffuse, 0.25 transparency and a texture); a version 3 file; the version 5, bad magic and cut-off errors; then every `.ms3d` in the samples folder |
+| Rodeo code | read: `web/packages/ms3d/src/read.ts` (`readMs3d`), wired as File › Import › Import MilkShape 3D…, File › Open, a drop and the converter (`web/src/app/meshImport.ts`, `web/src/convert/read.ts`); the import asks the unit and whether y is up (metres, y up first); pictures picked or dropped with the file are its textures; write: none; the package `@rodeo.build/ms3d` ([web/packages/ms3d](../../web/packages/ms3d)), whose `src/info.ts` holds the version rows and how files are told apart (`detect`); also in Rust (`web/packages/ms3d/rust`, step for step, built to `ms3d.wasm`, 2026-12-09), which the editor and the converter fetch the first time a MilkShape file is read |
+| Checks | `web/packages/ms3d/src/ms3d.check.ts`: a version 4 file built in code (3 vertices, a triangle with uvs, a group, a material with red diffuse, 0.25 transparency and a texture); a version 3 file; the version 5, bad magic and cut-off errors; then every `.ms3d` in the samples folder; `web/packages/ms3d/src/ms3dWasm.check.ts` (2026-12-09): `ms3d.wasm` against read.ts, the same model or error to the bit, on the check's files, thousands of made-up version 3 and 4 files whole, cut and changed, the public samples and a 5.7 MB file of 65,000 triangles (read.ts 79 ms, ms3d.wasm 26 ms) |
 | References | MilkShape 3D's file format specification (the ms3dspec.h structs, as published with the program). The header was not downloaded in this pass: the struct sizes were worked from the spec as known and confirmed by reading the four samples to their end (below). No code is taken from assimp or another reader |
 | Test files | assimp's `test/models/MS3D/` (BSD-3-Clause): `Wuson.ms3d`, `jeep1.ms3d` with `jeep1.jpg` and its readme, `twospheres.ms3d`, `twospheres_withmats.ms3d`. Folder and `SOURCES.tsv` in `version-samples/ms3d`, outside the repo |
 | Last swept | 2026-12-07 against `4f79650f` |
@@ -45,7 +45,7 @@ Code: `web/packages/ms3d/src/read.ts` (`readMs3d`)
 ### Groups
 
 - [x] ✅ **Group count and group** — 3, 4 — Rodeo: reads — one part per group; the group's triangle indices (checked against the triangle count) give its faces
-- [x] ✅ **Group name** — 3, 4 — Rodeo: reads — 32 bytes, NUL-terminated, Latin-1; the part takes it (`group N` when empty)
+- [x] ✅ **Group name** — 3, 4 — Rodeo: reads — 32 bytes, NUL-terminated, Latin-1, read as windows-1252 (format's `decodeLatin1`, what browsers' `TextDecoder("latin1")` gives; Node's gives C1 controls for 0x80 to 0x9f, so read.ts no longer uses TextDecoder, 2026-12-09); the part takes it (`group N` when empty)
 - [x] ✅ **Group material index** — 3, 4 — Rodeo: reads — a signed byte; -1 or out of range is a plain part
 - [ ] 🟠 **Group flags** — 3, 4 — Rodeo: — — read past (the selected and hidden bits of the editor)
 

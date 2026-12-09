@@ -46,7 +46,9 @@ own). [format/rust](format/rust) is `rodeo-format`, which every crate builds on:
     `split_lines` (`split(/\r\n|\r|\n/)`), `is_space`, `utf16_len` (`.length`), `latin1`
     (`String.fromCharCode(...bytes)`);
   - bytes to text: `decode_utf8` (`new TextDecoder().decode`), `decode_utf16`, `decode_utf16_keep_bom`
-    (`ignoreBOM: true`); and `text::decode_text`;
+    (`ignoreBOM: true`); `text::decode_text`; and `text::decode_latin1`, format's `decodeLatin1`, for
+    `new TextDecoder("latin1")` or `"windows-1252"`: browsers give windows-1252 for those, Node gives C1 controls for
+    0x80 to 0x9f, so the TypeScript uses `decodeLatin1` too and both agree everywhere;
   - bytes: `dataview_u16`, `dataview_u32`, `dataview_u64` (a DataView read, with its RangeError's message past the
     end), `subarray` (clamped, negative from the end); `string_from_utf16` for a string with a lone surrogate.
 - `earcut.rs`: earcut 3.0.1 exactly. `geometry::triangulate` is format's `triangulate`.

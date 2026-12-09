@@ -7,7 +7,7 @@
 //   script, arrays, objects with their keys' order, typed arrays and Maps;
 // - earcut (earcut 3.0.1's numbers, holes, more than 80 points, degenerate rings) and the polygons triangulate makes;
 // - Number(), parseFloat, parseInt, String(number), toFixed, Math.hypot, Math.min, Math.max, x | 0;
-// - TextDecoder (UTF-8, UTF-16 either way), trim, split(/\s+/), split(/\r\n|\r|\n/), baseKey and decodeText;
+// - TextDecoder (UTF-8, UTF-16 either way), trim, split(/\s+/), split(/\r\n|\r|\n/), baseKey, decodeText and decodeLatin1;
 // - a slot's fallback: NO_WASM with no module, an error passed through, a trap giving NO_WASM (and throwing in
 //   strict) and the module started again after it.
 // Set WASM_CHECK_ROUNDS to try more random inputs (default 1).
@@ -18,7 +18,7 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import earcut from "earcut";
 import { triangulate, type Point3 } from "./geometry.ts";
-import { baseKey, decodeText } from "./text.ts";
+import { baseKey, decodeLatin1, decodeText } from "./text.ts";
 import { decodeValue, differ, encodeValue, NO_WASM, wasmSlot } from "./wasm.ts";
 
 let failures = 0;
@@ -357,6 +357,11 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   for (const be of [false, true]) same(`TextDecoder's UTF-16 ${be ? "BE" : "LE"} with ignoreBOM`, wide.map((b) => run(6, [b, be, true])), wide.map((b) => new TextDecoder(be ? "utf-16be" : "utf-16le", { ignoreBOM: true }).decode(b)), wide);
   const texts = [...blobs, ...wide];
   same("decodeText", texts.map((b) => run(16, b)), texts.map(decodeText), texts);
+  const latin = [...blobs, Uint8Array.from({ length: 256 }, (_, i) => i), Uint8Array.from({ length: 10000 }, () => int(256))];
+  same("decodeLatin1", run(25, latin), latin.map(decodeLatin1), latin);
+  // the table against the runtime's own windows-1252 where it has one (browsers do; Node gives C1 controls for 0x80 to 0x9f)
+  const cp1252 = new TextDecoder("windows-1252").decode(Uint8Array.of(0x80)) === "\u20ac";
+  same(`decodeLatin1 against TextDecoder("windows-1252")${cp1252 ? "" : " outside 0x80 to 0x9f"}`, latin.map(decodeLatin1).map((s) => (cp1252 ? s : s.replace(/[^\0-\x7f\xa0-\xff]/g, ""))), latin.map((b) => (cp1252 ? new TextDecoder("windows-1252").decode(b) : new TextDecoder("windows-1252").decode(b.filter((x) => x < 0x80 || x >= 0xa0)))), latin);
 
   const lines = Array.from({ length: 3000 * rounds }, () => wordsText());
   lines.push("", " ", "  a  ", "\u3000x\u3000", "a\u180eb", "a\u200bb", "a\u0085b");

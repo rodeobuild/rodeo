@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./ac3d.wasm": "./ac3d.wasm"
   },
   "files": [
     "dist/",
+    "ac3d.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"
