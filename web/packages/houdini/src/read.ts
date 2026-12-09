@@ -21,12 +21,19 @@
 // Houdini is right-handed, y up, metres by default, so the file says `frame { mm: 1000, yUp: true }` and no point is moved.
 // Compressed .sc (Blosc) and .lzma files and the classic PGEOMETRY and Bgeo formats (Houdini 12 and older) are refused with
 // what to re-save as. Gzipped files (.geo.gz, .bgeo.gz) are inflated with the gzip helper.
+//
+// Hardening (the Rust in ../rust reads the same way): keys read from the file never reach an object's prototype; a count
+// read from the file is never a reservation (lists grow as they are read, and a run of polygons or group members is kept
+// as runs, not one entry per primitive); corner totals are capped; sizes, widths and counts are whole numbers.
 
 import { triangulate, type MeshModel, type MeshLine, type MeshPart, type Point3 as Pt } from "@rodeo.build/format";
 import { gunzip } from "@rodeo.build/codecs";
 
 /** A value in the tree: a flat key-and-value list, an object map, a number list, a string, a boolean or null. */
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+
+/** The most a count of primitives or group members can be: past it no index is ever looked up. */
+const MAX_COUNT = Number.MAX_SAFE_INTEGER;
 
 const JID = {
   NULL: 0x00,
@@ -75,7 +82,7 @@ const MAP_CLOSE = Symbol("map close");
 const SEPARATOR = Symbol("separator");
 
 class BinaryReader {
-  private pos = 0;
+  private pos = 5;
   private readonly dv: DataView;
   private readonly tokens = new Map<number, string>();
 
@@ -84,7 +91,6 @@ class BinaryReader {
     private readonly little: boolean,
   ) {
     this.dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    this.pos = 5;
   }
 
   /** The file's one top-level value. */
@@ -166,7 +172,7 @@ class BinaryReader {
       if (t === JID.TOKENDEF) {
         const id = this.length();
         const word = this.text();
-        this.tokens.set(id, SHORT_NAMES[word] ?? word);
+        this.tokens.set(id, Object.hasOwn(SHORT_NAMES, word) ? SHORT_NAMES[word]! : word);
       } else {
         this.tokens.delete(this.length());
       }
@@ -174,10 +180,13 @@ class BinaryReader {
     }
     switch (t) {
       case JID.MAP_BEGIN: {
-        const map: { [key: string]: Json } = {};
+        // a map of the file's keys: no key reaches the prototype (a "__proto__" key is an ordinary key)
+        const map: { [key: string]: Json } = Object.create(null);
         for (;;) {
           const k = this.element();
-          if (k === MAP_CLOSE) return map;
+          if (k === MAP_CLOSE) {
+            return map;
+          }
           if (k === SEPARATOR) continue;
           if (typeof k !== "string") throw new Error("the Houdini binary file has a map key that is not text");
           const v = this.element();
@@ -190,7 +199,9 @@ class BinaryReader {
         const arr: Json[] = [];
         for (;;) {
           const v = this.element();
-          if (v === ARRAY_CLOSE) return arr;
+          if (v === ARRAY_CLOSE) {
+            return arr;
+          }
           if (v === MAP_CLOSE) throw new Error("the Houdini binary file closes an array as a map");
           if (v === SEPARATOR) continue;
           arr.push(v);
@@ -236,12 +247,13 @@ class BinaryReader {
     }
   }
 
+  /** A uniform array: its items grow as they are read, so a count past the data ends the read ("ends too soon"). */
   private uniformArray(): Json[] {
     const elementType = this.byte();
     const n = this.length();
-    const out: Json[] = new Array<Json>(n);
+    const out: Json[] = [];
     if (elementType === JID.STRING) {
-      for (let i = 0; i < n; i++) out[i] = this.text();
+      for (let i = 0; i < n; i++) out.push(this.text());
       return out;
     }
     if (elementType === JID.BOOL) {
@@ -250,11 +262,11 @@ class BinaryReader {
       while (i < n) {
         const at = this.need(4);
         const word = this.dv.getUint32(at, this.little);
-        for (let bit = 0; bit < 32 && i < n; bit++, i++) out[i] = ((word >>> bit) & 1) !== 0;
+        for (let bit = 0; bit < 32 && i < n; bit++, i++) out.push(((word >>> bit) & 1) !== 0);
       }
       return out;
     }
-    for (let i = 0; i < n; i++) out[i] = this.readTypedNumber(elementType);
+    for (let i = 0; i < n; i++) out.push(this.readTypedNumber(elementType));
     return out;
   }
 }
@@ -283,10 +295,10 @@ function readTree(bytes: Uint8Array, name: string): Json {
       `${name} is in the classic Houdini format (Houdini 12 and older, PGEOMETRY or Bgeo): open it in Houdini 13 or later and save it as .geo or .bgeo`,
     );
   }
-  const text = new TextDecoder("utf-8").decode(bytes).replace(/^﻿/, "");
+  const json = new TextDecoder("utf-8").decode(bytes).replace(/^﻿/, "");
   let tree: Json;
   try {
-    tree = JSON.parse(text) as Json;
+    tree = JSON.parse(json) as Json;
   } catch {
     throw new Error(`${name} is not a Houdini geometry file: it is neither JSON text (.geo) nor binary JSON (.bgeo)`);
   }
@@ -311,6 +323,24 @@ function str(v: Json | undefined): string {
   return typeof v === "string" ? v : "";
 }
 
+/** String(v) of a value read from the file: a list joins its items with commas, a map reads "[object Object]". */
+function jsString(v: Json): string {
+  if (v === null) return "null";
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v)) return v.map((x) => (x === null ? "" : jsString(x))).join(",");
+  return "[object Object]";
+}
+
+/** JavaScript's Number(v) of a value read from the file (undefined is NaN, null is 0). */
+function numberOf(v: Json | undefined): number {
+  if (v === undefined) return NaN;
+  if (v === null) return 0;
+  if (typeof v === "number") return v;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  return Number(jsString(v));
+}
+
 /** Every number in a nested list, in order (a boolean counts as 1 or 0). */
 function numbers(v: Json | undefined, what: string): number[] {
   const out: number[] = [];
@@ -322,6 +352,14 @@ function numbers(v: Json | undefined, what: string): number[] {
   };
   walk(v);
   return out;
+}
+
+/** `obj[key] = n` for a count keyed by text from the file: an own property, whatever the key. */
+function setCount(rec: Record<string, number>, key: string, n: number): void {
+  Object.defineProperty(rec, key, { value: n, enumerable: true, writable: true, configurable: true });
+}
+function addCount(rec: Record<string, number>, key: string, n: number): void {
+  setCount(rec, key, (Object.hasOwn(rec, key) ? rec[key]! : 0) + n);
 }
 
 /** One attribute's values: a numeric list of `size` numbers per element, or a string table with one index per element. */
@@ -344,14 +382,20 @@ interface Attr {
  * many components each pack has); a pack flagged constant on that page is stored once, else element by element.
  */
 function numericValues(m: Map<string, Json>, name: string, count: number): { size: number; data: number[] } {
-  const size = Number(m.get("size") ?? 1);
+  const size = numberOf(m.get("size") ?? 1);
+  if (!Number.isInteger(size) || size < 1) throw new Error(`attribute "${name}" has a size that is not a whole number`);
   if (!m.has("rawpagedata")) {
     const data = numbers(m.get("tuples") ?? m.get("arrays") ?? [], `the data of attribute "${name}"`);
     if (data.length !== count * size) throw new Error(`attribute "${name}" holds ${data.length} numbers, not ${count} x ${size}`);
     return { size, data };
   }
-  const pageSize = Number(m.get("pagesize") ?? count) || count || 1;
+  if (!Number.isInteger(count) || count < 0 || count * size > 4294967295) {
+    throw new Error(`attribute "${name}" has ${count} elements, which is not a count of numbers a list can hold`);
+  }
+  const pageSize = numberOf(m.get("pagesize") ?? count) || count || 1;
+  if (!Number.isInteger(pageSize) || pageSize < 1) throw new Error(`attribute "${name}" has a page size that is not a whole number`);
   const packing = m.has("packing") ? numbers(m.get("packing"), `the packing of "${name}"`) : [size];
+  for (const w of packing) if (!Number.isInteger(w) || w < 0) throw new Error(`attribute "${name}" has a pack that is not a whole number of components`);
   const packTotal = packing.reduce((a, b) => a + b, 0);
   if (packTotal !== size) throw new Error(`attribute "${name}" packs ${packTotal} components into ${size}`);
   const pages = count > 0 ? Math.ceil(count / pageSize) : 0;
@@ -426,7 +470,7 @@ function readAttr(a: Json, scope: string, count: number): Attr | null {
   if (type === "stringarray") {
     const table = (Array.isArray(body.get("strings")) ? (body.get("strings") as Json[]) : []).map((s) => str(s));
     const idx = Array.isArray(body.get("indices")) ? (body.get("indices") as Json[]) : [];
-    const stringLists = idx.map((list) => (Array.isArray(list) ? list.map((i) => table[Number(i)] ?? "") : []));
+    const stringLists = idx.map((list) => (Array.isArray(list) ? list.map((i) => table[numberOf(i)] ?? "") : []));
     return { name, type, size: 1, data: [], strings: table, stringLists };
   }
   if (type !== "numeric" && type !== "string") return null;
@@ -438,21 +482,47 @@ function readAttr(a: Json, scope: string, count: number): Attr | null {
   return out;
 }
 
-/** The primitive groups' flags, one per primitive, by name. A group the reader does not know is left out. */
-function readGroups(
-  top: Map<string, Json>,
-  primCount: number,
-  warnings: string[],
-  key: "primitivegroups" | "pointgroups" = "primitivegroups",
-): { name: string; flags: Uint8Array }[] {
-  const groups: { name: string; flags: Uint8Array }[] = [];
+/**
+ * The members of a primitive group (or point group): half-open runs of numbers, sorted and merged, so a group of a
+ * million primitives in one run is one entry, and a lookup is a search.
+ */
+type Members = [number, number][];
+
+function membersOf(runs: [number, number][]): Members {
+  const sorted = runs.slice().sort((a, b) => a[0] - b[0]);
+  const out: Members = [];
+  for (const [s, e] of sorted) {
+    const last = out[out.length - 1];
+    if (last && s <= last[1]) {
+      if (e > last[1]) last[1] = e;
+    } else out.push([s, e]);
+  }
+  return out;
+}
+
+function isMember(m: Members, i: number): boolean {
+  let lo = 0;
+  let hi = m.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const [s, e] = m[mid]!;
+    if (i < s) hi = mid - 1;
+    else if (i >= e) lo = mid + 1;
+    else return true;
+  }
+  return false;
+}
+
+/** The primitive groups' members, by name. A group the reader does not know is left out. */
+function readGroups(top: Map<string, Json>, warnings: string[], key: "primitivegroups" | "pointgroups" = "primitivegroups"): { name: string; members: Members }[] {
+  const groups: { name: string; members: Members }[] = [];
   const list = top.get(key);
   if (!Array.isArray(list)) return groups;
   for (const g of list) {
     if (!Array.isArray(g) || g.length < 2) continue;
     const meta = fields(g[0]);
     const sel = fields(fields(g[1]).get("selection"));
-    const flags = new Uint8Array(primCount);
+    const runs: [number, number][] = [];
     const unordered = sel.get("unordered");
     const enc = fields(unordered);
     const name = str(meta.get("name"));
@@ -462,21 +532,27 @@ function readGroups(
     if (ordered !== undefined) {
       // an ordered selection lists the primitive numbers in the group, not a flag for each primitive
       const list = Array.isArray(ordered) ? ordered : [];
-      for (const n of numbers(list, `the ordered selection of "${name}"`)) if (n >= 0 && n < primCount) flags[n] = 1;
+      for (const n of numbers(list, `the ordered selection of "${name}"`)) if (Number.isInteger(n) && n >= 0) runs.push([n, n + 1]);
     } else if (Array.isArray(i8)) {
-      for (let i = 0; i < primCount && i < i8.length; i++) flags[i] = Number(i8[i]) ? 1 : 0;
+      for (let i = 0; i < i8.length; i++) {
+        const v = numberOf(i8[i]);
+        if (v !== 0 && !Number.isNaN(v)) runs.push([i, i + 1]);
+      }
     } else if (Array.isArray(rle)) {
+      // runs of (count, on): each count is a run of primitives, on or off, and the next run starts after it
       let at = 0;
       for (let i = 0; i + 1 < rle.length; i += 2) {
-        const count = Number(rle[i]);
-        const on = rle[i + 1] === true || Number(rle[i + 1]) !== 0;
-        for (let k = 0; k < count && at < primCount; k++) flags[at++] = on ? 1 : 0;
+        const count = Math.min(numberOf(rle[i]), MAX_COUNT);
+        const on = rle[i + 1] === true || numberOf(rle[i + 1]) !== 0;
+        const n = count > 0 ? Math.ceil(count) : 0;
+        if (on && n > 0) runs.push([at, at + n]);
+        at += n;
       }
     } else {
       warnings.push(`the primitive group "${name}" is written in a form the reader does not read: it is not drawn as a group`);
       continue;
     }
-    groups.push({ name, flags });
+    groups.push({ name, members: membersOf(runs) });
   }
   return groups;
 }
@@ -515,7 +591,7 @@ const KINDS: Record<string, string> = {
   Part: "particle system",
   Tetrahedron: "tetrahedron",
 };
-const kindOf = (type: string): string => KINDS[type] ?? `${type} primitive`;
+const kindOf = (type: string): string => (Object.hasOwn(KINDS, type) ? KINDS[type]! : `${type} primitive`);
 
 /** A packed primitive: its embedded detail's key, its pivot and 3x3 transform, and the point its position is. */
 interface PackedRec {
@@ -525,33 +601,44 @@ interface PackedRec {
   point: number;
   /** the primitive's number in the file */
   index: number;
-  /** the file's name for the primitive's kind (a packed disk names its file's extension) */
-  kind: string;
+}
+
+/** The polygons a primitive list gave, and how many polygons with no corners it held (flat, and counted, not kept). */
+interface Primitives {
+  polys: Polygon[];
+  empty: number;
 }
 
 /**
  * A polygon soup's polygons, from its three lists (sides per block, polygon count per block, then the vertices, all
  * blocks in order): Laika's PolySoup reader reads them the same way. Every polygon is closed and belongs to the soup's
- * one primitive, so it takes that primitive's number for its colour and material.
+ * one primitive, so it takes that primitive's number for its colour and material. A polygon with no sides is counted.
  */
-function soupPolygons(info: Json | undefined, index: number): Polygon[] {
+function soupPolygons(info: Json | undefined, index: number): Primitives {
   const lists = Array.isArray(info) ? info : [];
   if (lists.length < 3) throw new Error("a polygon soup's polyinfo has no vertex list");
   const sides = numbers(lists[0], "a polygon soup's sides");
   const counts = numbers(lists[1], "a polygon soup's counts");
   const verts = numbers(lists[2], "a polygon soup's vertices");
   if (sides.length !== counts.length) throw new Error("a polygon soup's sides and counts differ in length");
-  const out: Polygon[] = [];
+  const polys: Polygon[] = [];
+  let empty = 0;
   let at = 0;
   for (let b = 0; b < sides.length; b++) {
     const n = sides[b]!;
-    for (let k = 0; k < counts[b]!; k++) {
+    if (!Number.isInteger(n) || n < 0) throw new Error("a polygon soup's sides are not whole numbers");
+    const reps = counts[b]! > 0 ? Math.ceil(counts[b]!) : 0;
+    if (n === 0) {
+      empty += reps;
+      continue;
+    }
+    for (let k = 0; k < reps; k++) {
       if (at + n > verts.length) throw new Error("a polygon soup's vertex list is shorter than its polygons");
-      out.push({ type: "PolySoup", verts: verts.slice(at, at + n), closed: true, index });
+      polys.push({ type: "PolySoup", verts: verts.slice(at, at + n), closed: true, index });
       at += n;
     }
   }
-  return out;
+  return { polys, empty };
 }
 
 /** The file a packed disk names, as the kind it is for the message: "packed disk primitive (.bgeo file)". */
@@ -561,30 +648,31 @@ function packedDiskKind(params: Map<string, Json>): string {
   return ext ? `packed disk primitive (.${ext} file)` : "packed disk primitive";
 }
 
-function readPrimitives(top: Map<string, Json>, skipped: Record<string, number>, packed: PackedRec[]): Polygon[] {
+/**
+ * The polygons of a primitive list. `vertexCap` is the most corners the primitives that own their vertices may hold
+ * between them (Poly, the items of a Poly run, and Polygon_run; a PolySoup's polygons share the topology's vertices,
+ * so they are not counted), so a run that asks for more is refused.
+ */
+function readPrimitives(top: Map<string, Json>, skipped: Record<string, number>, packed: PackedRec[], vertexCap: number): Primitives {
   const out: Polygon[] = [];
+  let empty = 0;
+  let corners = 0;
   const list = top.get("primitives");
-  if (!Array.isArray(list)) return out;
+  if (!Array.isArray(list)) return { polys: out, empty };
   let index = 0;
-  const count = (type: string, n = 1) => {
-    const kind = kindOf(type);
-    skipped[kind] = (skipped[kind] ?? 0) + n;
+  const count = (type: string, n = 1) => addCount(skipped, kindOf(type), n);
+  const add = (p: Polygon): void => {
+    corners += p.verts.length;
+    if (corners > vertexCap) throw new Error(`the primitives use ${corners} corners, more than the ${vertexCap} vertices the topology holds`);
+    out.push(p);
   };
   /** a packed primitive's record from its fields (a standalone primitive's body, or one run item's values) */
-  const packedRec = (
-    params: Map<string, Json>,
-    pivot: Json | undefined,
-    transform: Json | undefined,
-    vertex: Json | undefined,
-    number: number,
-    type: string,
-  ): void => {
+  const packedRec = (params: Map<string, Json>, pivot: Json | undefined, transform: Json | undefined, vertex: Json | undefined, number: number, type: string): void => {
     const m = numbers(transform, "a packed primitive's transform");
     const pv = numbers(pivot ?? [0, 0, 0], "a packed primitive's pivot");
-    const point = Number(vertex ?? 0);
+    const point = numberOf(vertex ?? 0);
     if (type === "PackedDisk") {
-      const kind = packedDiskKind(params);
-      skipped[kind] = (skipped[kind] ?? 0) + 1;
+      addCount(skipped, packedDiskKind(params), 1);
       return;
     }
     const embedded = str(params.get("embedded"));
@@ -594,7 +682,6 @@ function readPrimitives(top: Map<string, Json>, skipped: Record<string, number>,
       transform: m.length === 9 ? m : [1, 0, 0, 0, 1, 0, 0, 0, 1],
       point,
       index: number,
-      kind: type,
     });
   };
   for (const p of list) {
@@ -605,10 +692,12 @@ function readPrimitives(top: Map<string, Json>, skipped: Record<string, number>,
     if (type === "Poly") {
       const d = fields(body);
       const verts = numbers(d.get("vertex"), "a Poly's vertex list");
-      out.push({ type, verts, closed: d.get("closed") !== false, index: index++ });
+      add({ type, verts, closed: d.get("closed") !== false, index: index++ });
     } else if (type === "PolySoup") {
       const d = fields(body);
-      out.push(...soupPolygons(d.get("polyinfo"), index));
+      const soup = soupPolygons(d.get("polyinfo"), index);
+      for (const q of soup.polys) out.push(q);
+      empty += soup.empty;
       index++;
     } else if (type === "PackedGeometry" || type === "PackedDisk") {
       const d = fields(body);
@@ -624,7 +713,9 @@ function readPrimitives(top: Map<string, Json>, skipped: Record<string, number>,
         for (const item of body) {
           const fieldValues = Array.isArray(item) ? item : [];
           if (infoAt < 0) throw new Error("a polygon soup run has no polyinfo field");
-          out.push(...soupPolygons(fieldValues[infoAt], index));
+          const soup = soupPolygons(fieldValues[infoAt], index);
+          for (const q of soup.polys) out.push(q);
+          empty += soup.empty;
           index++;
         }
         continue;
@@ -638,14 +729,8 @@ function readPrimitives(top: Map<string, Json>, skipped: Record<string, number>,
         for (const item of body) {
           const fv = Array.isArray(item) ? item : [];
           const params = fields(fv[paramsAt] ?? []);
-          packedRec(
-            params,
-            uniformPivot,
-            (transformAt >= 0 ? fv[transformAt] : uniformTransform) ?? [],
-            vertexRunAt >= 0 ? fv[vertexRunAt] : undefined,
-            index++,
-            runType,
-          );
+          const transform = transformAt >= 0 ? fv[transformAt] : uniformTransform;
+          packedRec(params, uniformPivot, transform ?? [], vertexRunAt >= 0 ? fv[vertexRunAt] : undefined, index++, runType);
         }
         continue;
       }
@@ -658,33 +743,52 @@ function readPrimitives(top: Map<string, Json>, skipped: Record<string, number>,
       const closed = uniform.get("closed") !== false;
       for (const item of body) {
         const fieldValues = Array.isArray(item) ? item : [];
-        out.push({ type: "Poly", verts: numbers(fieldValues[vertexAt], "a run's vertex list"), closed, index: index++ });
+        add({ type: "Poly", verts: numbers(fieldValues[vertexAt], "a run's vertex list"), closed, index: index++ });
       }
     } else if (type === "Polygon_run") {
       const d = fields(body);
-      const nprim = Number(d.get("nprimitives") ?? 0);
-      const start = Number(d.get("startvertex") ?? 0);
-      let counts: number[] = [];
+      const nprim = numberOf(d.get("nprimitives") ?? 0);
+      const start = numberOf(d.get("startvertex") ?? 0);
+      // the corner counts as runs of (corners, times): nvertices_rle's pairs, or one run of 1 per nvertices entry
+      const runs: [number, number][] = [];
       if (d.has("nvertices_rle")) {
         const rle = numbers(d.get("nvertices_rle"), "nvertices_rle");
-        for (let i = 0; i + 1 < rle.length; i += 2) for (let k = 0; k < rle[i + 1]!; k++) counts.push(rle[i]!);
+        for (let i = 0; i + 1 < rle.length; i += 2) runs.push([rle[i]!, rle[i + 1]!]);
       } else {
-        counts = numbers(d.get("nvertices"), "nvertices");
+        for (const n of numbers(d.get("nvertices"), "nvertices")) runs.push([n, 1]);
       }
+      // the primitives are numbered from 0 up to ceil(nprimitives); those past the counts have no corners
+      const total = nprim > 0 ? Math.ceil(nprim) : 0;
+      let produced = 0;
       let v = start;
-      for (let i = 0; i < nprim; i++) {
-        const n = counts[i] ?? 0;
-        const verts: number[] = [];
-        for (let k = 0; k < n; k++) verts.push(v++);
-        out.push({ type: "Polygon", verts, closed: true, index: index++ });
+      for (const [n, times] of runs) {
+        if (produced >= total) break;
+        const reps = times > 0 ? Math.ceil(times) : 0;
+        const m = n > 0 ? Math.ceil(n) : 0;
+        if (m === 0) {
+          const take = Math.min(reps, total - produced);
+          empty += take;
+          index += take;
+          produced += take;
+          continue;
+        }
+        for (let k = 0; k < reps && produced < total; k++, produced++) {
+          const verts: number[] = [];
+          for (let c = 0; c < m; c++) verts.push(v++);
+          add({ type: "Polygon", verts, closed: true, index: index++ });
+        }
+      }
+      if (produced < total) {
+        empty += total - produced;
+        index += total - produced;
       }
     } else {
       if (type) count(type);
-      else skipped["unnamed primitive"] = (skipped["unnamed primitive"] ?? 0) + 1;
+      else addCount(skipped, "unnamed primitive", 1);
       index++;
     }
   }
-  return out;
+  return { polys: out, empty };
 }
 
 /** The colour in the tree's Cd attribute for a polygon, averaged over its corners in the attribute's class. */
@@ -695,21 +799,25 @@ function colourOf(
   pointOf: (vertex: number) => number,
 ): { r: number; g: number; b: number } | undefined {
   if (!cd || !cdClass || cd.size < 3) return undefined;
+  const channel = (i: number): number => {
+    const x = pick(cd.data, i);
+    return x === undefined ? 0 : x;
+  };
   let r = 0;
   let g = 0;
   let b = 0;
   let n = 0;
   if (cdClass === "primitive") {
-    r = cd.data[poly.index * cd.size] ?? 0;
-    g = cd.data[poly.index * cd.size + 1] ?? 0;
-    b = cd.data[poly.index * cd.size + 2] ?? 0;
+    r = channel(poly.index * cd.size);
+    g = channel(poly.index * cd.size + 1);
+    b = channel(poly.index * cd.size + 2);
     n = 1;
   } else {
     for (const v of poly.verts) {
-      const at = cdClass === "vertex" ? v : pointOf(v);
-      r += cd.data[at * cd.size] ?? 0;
-      g += cd.data[at * cd.size + 1] ?? 0;
-      b += cd.data[at * cd.size + 2] ?? 0;
+      const p = cdClass === "vertex" ? v : pointOf(v);
+      r += channel(p * cd.size);
+      g += channel(p * cd.size + 1);
+      b += channel(p * cd.size + 2);
       n++;
     }
   }
@@ -730,6 +838,8 @@ interface DetailGeometry {
   pts: Pt[];
   pointRef: number[];
   polys: Polygon[];
+  /** the polygons with no corners (flat, counted once per placed copy) */
+  empty: number;
 }
 
 /**
@@ -754,7 +864,7 @@ function embeddedDetails(shared: Json | undefined): Map<string, Json> {
 /** One embedded detail read as geometry: its points (from P), its topology and its primitives; its skipped kinds go to `skipped`. */
 function detailGeometry(tree: Json, name: string, skipped: Record<string, number>): DetailGeometry {
   const d = fields(tree);
-  const dpc = Number(d.get("pointcount") ?? 0);
+  const dpc = numberOf(d.get("pointcount") ?? 0);
   const pointRef = numbers(fields(fields(d.get("topology")).get("pointref")).get("indices"), "the detail's point references");
   const plist = fields(d.get("attributes")).get("pointattributes");
   let P: Attr | undefined;
@@ -768,9 +878,9 @@ function detailGeometry(tree: Json, name: string, skipped: Record<string, number
   const pts: Pt[] = [];
   for (let i = 0; i < dpc; i++) pts.push([P.data[i * P.size]!, P.data[i * P.size + 1]!, P.data[i * P.size + 2]!]);
   const inner: Record<string, number> = {};
-  const polys = readPrimitives(d, inner, []);
-  for (const [kind, n] of Object.entries(inner)) skipped[`inside a packed primitive: ${kind}`] = (skipped[`inside a packed primitive: ${kind}`] ?? 0) + n;
-  return { pts, pointRef, polys };
+  const prims = readPrimitives(d, inner, [], pointRef.length);
+  for (const [kind, n] of Object.entries(inner)) addCount(skipped, `inside a packed primitive: ${kind}`, n);
+  return { pts, pointRef, polys: prims.polys, empty: prims.empty };
 }
 
 /** The Houdini geometry file (.geo, .bgeo or a .gz of either) as a mesh: its polygons' triangles, in parts. */
@@ -788,9 +898,8 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
   const version = str(top.get("fileversion"));
   const major = Number(version.split(".")[0]);
   if (!version || !Number.isFinite(major)) throw new Error(`${name} has no fileversion: it is not a Houdini geometry file`);
-  const pointCount = Number(top.get("pointcount") ?? 0);
-  const vertexCount = Number(top.get("vertexcount") ?? 0);
-  const primCount0 = Number(top.get("primitivecount") ?? 0);
+  const pointCount = numberOf(top.get("pointcount") ?? 0);
+  const vertexCount = numberOf(top.get("vertexcount") ?? 0);
 
   const skipped: Record<string, number> = {};
   const warnings: string[] = [];
@@ -811,7 +920,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
     ["vertexattributes", "vertex"],
     ["primitiveattributes", "primitive"],
   ];
-  const counts = { point: pointCount, vertex: vertexCount, primitive: primCount0 };
+  const counts = { point: pointCount, vertex: vertexCount, primitive: numberOf(top.get("primitivecount") ?? 0) };
   for (const [key, scope] of scopes) {
     const list = attrLists.get(key);
     if (!Array.isArray(list)) continue;
@@ -821,45 +930,40 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
       else if (Array.isArray(a)) {
         // a dictionary attribute (dict, dictarray): its layout is not decoded, so it is counted as left out
         const t = str(fields(a[0]).get("type"));
-        if (t) skipped[`${t} attribute`] = (skipped[`${t} attribute`] ?? 0) + 1;
+        if (t) addCount(skipped, `${t} attribute`, 1);
       }
     }
   }
 
   const P = attrs.point.get("P");
   if (!P || P.size < 3) throw new Error(`${name} has no point positions (P): it is not a mesh`);
-  const pointCountUsed = pointCount;
-  const pts: Pt[] = new Array<Pt>(pointCountUsed);
-  for (let i = 0; i < pointCountUsed; i++) {
+  const pts: Pt[] = [];
+  for (let i = 0; i < pointCount; i++) {
     const x = P.data[i * P.size]!;
     const y = P.data[i * P.size + 1]!;
     const z = P.data[i * P.size + 2]!;
     const w = P.size >= 4 ? P.data[i * P.size + 3]! : 1;
-    pts[i] = w && w !== 1 ? [x / w, y / w, z / w] : [x, y, z];
+    pts.push(w && w !== 1 ? [x / w, y / w, z / w] : [x, y, z]);
   }
 
   const packed: PackedRec[] = [];
-  const polys = readPrimitives(top, skipped, packed);
-  const primTotal = Math.max(
-    primCount0,
-    polys.length ? polys[polys.length - 1]!.index + 1 : 0,
-    packed.length ? packed[packed.length - 1]!.index + 1 : 0,
-  );
-  const groups = readGroups(top, primTotal, warnings);
-  const pointGroups = readGroups(top, pointCount, warnings, "pointgroups");
+  const prims = readPrimitives(top, skipped, packed, pointRef.length);
+  const polys = prims.polys;
+  const groups = readGroups(top, warnings);
+  const pointGroups = readGroups(top, warnings, "pointgroups");
 
   const matAttr = attrs.primitive.get("shop_materialpath") ?? attrs.vertex.get("shop_materialpath");
   const matScope: "primitive" | "vertex" | null = attrs.primitive.get("shop_materialpath") ? "primitive" : attrs.vertex.get("shop_materialpath") ? "vertex" : null;
   const cd = attrs.vertex.get("Cd") ?? attrs.point.get("Cd") ?? attrs.primitive.get("Cd");
   const cdClass: "vertex" | "point" | "primitive" | null = attrs.vertex.get("Cd") ? "vertex" : attrs.point.get("Cd") ? "point" : attrs.primitive.get("Cd") ? "primitive" : null;
-  const pointOf = (v: number) => pointRef[v] ?? 0;
+  const pointOf = (v: number): number => pick(pointRef, v) ?? 0;
 
   const fileBase = baseName(name);
   type Item = { name: string; colour?: { r: number; g: number; b: number }; tris: number[][] };
   const items: Item[] = [];
   // an open polygon is a curve: it comes in as a 3D polyline through its points, on its material's or group's class
   const lines: MeshLine[] = [];
-  let flat = 0;
+  let flat = prims.empty;
   for (const poly of polys) {
     if (!poly.closed) {
       if (poly.verts.length < 2) {
@@ -868,8 +972,9 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
       }
       const at: number[] = [];
       for (const v of poly.verts) {
-        const q = pts[pointOf(v)];
-        if (!q) throw new Error(`${name}: primitive ${poly.index} uses point ${pointOf(v)}, but the file has ${pts.length} points`);
+        const p = pointOf(v);
+        const q = pick(pts, p);
+        if (!q) throw new Error(`${name}: primitive ${poly.index} uses point ${p}, but the file has ${pts.length} points`);
         at.push(q[0], q[1], q[2]);
       }
       lines.push({ points: at, closed: false });
@@ -881,7 +986,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
     }
     const corners: Pt[] = poly.verts.map((v) => {
       const p = pointOf(v);
-      const q = pts[p];
+      const q = pick(pts, p);
       if (!q) throw new Error(`${name}: primitive ${poly.index} uses point ${p}, but the file has ${pts.length} points`);
       return q;
     });
@@ -891,11 +996,11 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
       continue;
     }
     let mat = "";
-    if (matScope === "primitive") mat = matAttr?.strings?.[matAttr.data[poly.index] ?? -1] ?? "";
-    else if (matScope === "vertex") mat = matAttr?.strings?.[matAttr.data[poly.verts[0]!] ?? -1] ?? "";
+    if (matScope === "primitive") mat = matAttr?.strings?.[pick(matAttr.data, poly.index) ?? -1] ?? "";
+    else if (matScope === "vertex") mat = matAttr?.strings?.[pick(matAttr.data, poly.verts[0]!) ?? -1] ?? "";
     let group = "";
     for (const g of groups) {
-      if (g.flags[poly.index]) {
+      if (isMember(g.members, poly.index)) {
         group = g.name;
         break;
       }
@@ -922,10 +1027,10 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
       detailCache.set(pk.embedded, detail);
     }
     if (!detail) {
-      skipped["packed primitive with no embedded geometry"] = (skipped["packed primitive with no embedded geometry"] ?? 0) + 1;
+      addCount(skipped, "packed primitive with no embedded geometry", 1);
       continue;
     }
-    const anchor = pts[pointOf(pk.point)];
+    const anchor = pick(pts, pointOf(pk.point));
     if (!anchor) throw new Error(`${name}: a packed primitive uses point ${pointOf(pk.point)}, but the file has ${pts.length} points`);
     const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = pk.transform as [number, number, number, number, number, number, number, number, number];
     const place = (x: Pt): Pt => {
@@ -938,7 +1043,8 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
         anchor[2] + d0 * m2 + d1 * m5 + d2 * m8,
       ];
     };
-    const group = groups.find((g) => g.flags[pk.index])?.name ?? "";
+    const group = groups.find((g) => isMember(g.members, pk.index))?.name ?? "";
+    flat += detail.empty;
     for (const poly of detail.polys) {
       if (!poly.closed) {
         flat++;
@@ -948,7 +1054,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
         flat++;
         continue;
       }
-      const corners = poly.verts.map((v) => place(detail.pts[detail.pointRef[v] ?? -1] ?? [0, 0, 0]));
+      const corners = poly.verts.map((v) => place(pick(detail.pts, pick(detail.pointRef, v) ?? -1) ?? [0, 0, 0]));
       const tris = triangulate(corners);
       if (!tris.length) {
         flat++;
@@ -964,22 +1070,22 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
       });
     }
   }
-  if (flat) skipped["flat polygon"] = flat;
+  if (flat) setCount(skipped, "flat polygon", flat);
   // in a file of points alone (a particle system, a scattered point cloud), the points no vertex uses come in as 3D
   // loci; a volume's or packed primitive's own point is used by its vertex, so it is left with its primitive, and a
   // mesh's stray unused points are not drawn (Houdini's shaded view does not show them either)
   const used = new Uint8Array(pts.length);
-  for (const p of pointRef) if (p >= 0 && p < pts.length) used[p] = 1;
+  for (const p of pointRef) if (Number.isInteger(p) && p >= 0 && p < pts.length) used[p] = 1;
   // a loose point takes the first point group it is in as its class (a particle file's groups name its loci)
   const loose: { at: number[]; tag?: string }[] = [];
   let past = 0;
   for (let i = 0; i < pts.length && !items.length && !lines.length; i++) {
     if (used[i]) continue;
-    const tag = pointGroups.find((g) => g.flags[i])?.name;
+    const tag = pointGroups.find((g) => isMember(g.members, i))?.name;
     if (loose.length < MAX_LOOSE_POINTS) loose.push({ at: [pts[i]![0], pts[i]![1], pts[i]![2]], ...(tag ? { tag } : {}) });
     else past++;
   }
-  if (past) skipped[`point past the first ${MAX_LOOSE_POINTS.toLocaleString("en")}`] = past;
+  if (past) setCount(skipped, `point past the first ${MAX_LOOSE_POINTS.toLocaleString("en")}`, past);
 
   // parts: one per name, split by colour while the colours stay few
   const colourKeys = new Set<string>();
@@ -1037,6 +1143,11 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
   };
   if (warnings.length) result.warnings = warnings;
   return result;
+}
+
+/** `a[n]` for a number n read from the file: undefined where JavaScript gives it (a fraction, a negative, past the end). */
+function pick<T>(a: readonly T[], n: number): T | undefined {
+  return Number.isInteger(n) && n >= 0 && n < a.length ? a[n] : undefined;
 }
 
 function keyOf(c: { r: number; g: number; b: number }): string {

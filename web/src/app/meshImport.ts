@@ -680,7 +680,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await withWasm(import("@rodeo.build/lwo"), "lwo")).readLwo(bytes, name, files);
     }
     case "houdini":
-      return (await import("@rodeo.build/houdini")).readHoudiniGeo(bytes, name);
+      return (await withWasm(import("@rodeo.build/houdini"), "houdini")).readHoudiniGeo(bytes, name);
     case "rvm": {
       // the attribute file (.att) beside it, picked or dropped with it, found by its base name in any case
       const att = siblings.find((f) => /\.att$/i.test(f.name) && f.name.replace(/\.att$/i, "").toLowerCase() === base.toLowerCase());

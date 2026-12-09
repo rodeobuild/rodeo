@@ -371,7 +371,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "lwo":
       return (await withWasm(import("@rodeo.build/lwo"), "lwo")).readLwo(bytes, name);
     case "houdini":
-      return (await import("@rodeo.build/houdini")).readHoudiniGeo(bytes, name);
+      return (await withWasm(import("@rodeo.build/houdini"), "houdini")).readHoudiniGeo(bytes, name);
     case "rvm":
       return (await withWasm(import("@rodeo.build/rvm"), "rvm")).readRvm(bytes, name);
     case "c4d":
