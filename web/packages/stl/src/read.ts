@@ -2,7 +2,7 @@
 // ASCII, its triangles in parts (a part per ASCII solid, the binary file's facets in parts by colour), with the
 // VisCAM, SolidView and Materialise colours. STL keeps no units and no up axis, so the file has no frame.
 
-import type { MeshModel, MeshPart } from "@rodeo.build/format";
+import { decodeLatin1, type MeshModel, type MeshPart } from "@rodeo.build/format";
 
 /**
  * An STL file, binary or ASCII: its triangles (an ASCII loop of more corners as one face), a part
@@ -16,8 +16,8 @@ import type { MeshModel, MeshPart } from "@rodeo.build/format";
 export function parseStl(bytes: Uint8Array, name: string): MeshModel {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = bytes.length >= 84 ? dv.getUint32(80, true) : -1;
-  const head = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.length, 512)));
-  const ascii = /^\s*solid\b/i.test(head) && /\bfacet\b|\bendsolid\b/i.test(new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.length, 4096))));
+  const head = decodeLatin1(bytes.subarray(0, Math.min(bytes.length, 512)));
+  const ascii = /^\s*solid\b/i.test(head) && /\bfacet\b|\bendsolid\b/i.test(decodeLatin1(bytes.subarray(0, Math.min(bytes.length, 4096))));
   // binary when the count fits the length (some binary writers begin their header "solid" too)
   const binary = count >= 0 && 84 + 50 * count === bytes.length ? true : ascii ? false : count >= 0 && 84 + 50 * count <= bytes.length;
   const skipped: Record<string, number> = {};
@@ -107,13 +107,26 @@ export function parseStl(bytes: Uint8Array, name: string): MeshModel {
   return { parts: parts.filter((p) => p.faces.length > 0), skipped, ...(warnings.length ? { warnings } : {}) };
 }
 
-/** True when a face's corners are all apart. */
+/**
+ * True when a face's corners are all apart. A few corners are compared pair by pair; past that, the corners being
+ * finite (the callers check), two are the same point exactly when their numbers print the same once -0 is 0, so a set
+ * of them is kept instead: every pair took minutes for a facet of a few hundred thousand corners.
+ */
 function apart(f: readonly number[]): boolean {
   const n = f.length / 3;
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      if (f[3 * i] === f[3 * j] && f[3 * i + 1] === f[3 * j + 1] && f[3 * i + 2] === f[3 * j + 2]) return false;
+  if (n <= 16) {
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (f[3 * i] === f[3 * j] && f[3 * i + 1] === f[3 * j + 1] && f[3 * i + 2] === f[3 * j + 2]) return false;
+      }
     }
+    return true;
+  }
+  const seen = new Set<string>();
+  for (let i = 0; i < f.length; i += 3) {
+    const key = `${f[i] + 0},${f[i + 1] + 0},${f[i + 2] + 0}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
   }
   return true;
 }

@@ -27,7 +27,6 @@ import { decodeText as objText } from "@rodeo.build/format";
 import { parse3ds } from "@rodeo.build/3ds";
 import { parseGltf } from "@rodeo.build/gltf";
 import { parseObj } from "@rodeo.build/obj";
-import { parseStl } from "@rodeo.build/stl";
 import { openPdf, type PdfPage } from "@rodeo.build/pdf/read";
 import "../app/pdfCMapFiles.ts";
 import { chiefPlanRefusal } from "@rodeo.build/plan";
@@ -324,7 +323,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "3ds":
       return parse3ds(bytes);
     case "stl":
-      return parseStl(bytes, base);
+      return (await withWasm(import("@rodeo.build/stl"), "stl")).parseStl(bytes, base);
     case "ifc":
       progress("Loading the IFC reader");
       return parseAnyIfc(bytes, await libraries().ifc());
@@ -353,7 +352,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "blend":
       return (await import("@rodeo.build/blend")).parseBlend(bytes);
     case "ply":
-      return (await import("@rodeo.build/ply")).parsePly(bytes, base);
+      return (await withWasm(import("@rodeo.build/ply"), "ply")).parsePly(bytes, base);
     case "3mf":
       return (await withWasm(import("@rodeo.build/3mf"), "3mf")).parse3mf(bytes);
     case "nwd":
@@ -371,7 +370,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "sh3d":
       return (await import("@rodeo.build/sh3d")).readSh3d(bytes, name);
     case "lwo":
-      return (await import("@rodeo.build/lwo")).readLwo(bytes, name);
+      return (await withWasm(import("@rodeo.build/lwo"), "lwo")).readLwo(bytes, name);
     case "houdini":
       return (await import("@rodeo.build/houdini")).readHoudiniGeo(bytes, name);
     case "rvm":

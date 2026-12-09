@@ -41,7 +41,6 @@ import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTe
 import { parse3ds, parse3dsZip } from "@rodeo.build/3ds";
 import { parseGltf } from "@rodeo.build/gltf";
 import { parseObj, parseObjZip } from "@rodeo.build/obj";
-import { parseStl } from "@rodeo.build/stl";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import type { Read3dmStep } from "@rodeo.build/rhino/read";
@@ -583,7 +582,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return parse3ds(bytes, files);
     }
     case "stl":
-      return parseStl(bytes, base);
+      return (await withWasm(import("@rodeo.build/stl"), "stl")).parseStl(bytes, base);
     // the readers that are WebAssembly are let go of after each file: their memory grows to hold it, and stays that size while they live
     case "ifc": {
       const reader = await ifcReader();
@@ -629,7 +628,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       // the picture its texture coordinates map, picked or dropped beside it
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
-      return (await import("@rodeo.build/ply")).parsePly(bytes, base, files);
+      return (await withWasm(import("@rodeo.build/ply"), "ply")).parsePly(bytes, base, files);
     }
     case "3mf":
       return (await withWasm(import("@rodeo.build/3mf"), "3mf")).parse3mf(bytes);
@@ -678,7 +677,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       // the object's pictures, picked or dropped beside it, found by base name
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
-      return (await import("@rodeo.build/lwo")).readLwo(bytes, name, files);
+      return (await withWasm(import("@rodeo.build/lwo"), "lwo")).readLwo(bytes, name, files);
     }
     case "houdini":
       return (await import("@rodeo.build/houdini")).readHoudiniGeo(bytes, name);

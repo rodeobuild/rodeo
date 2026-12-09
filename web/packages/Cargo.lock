@@ -67,6 +67,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-lwo"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-maya"
 version = "0.1.0"
 dependencies = [
@@ -89,7 +97,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-ply"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-rvm"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-stl"
 version = "0.1.0"
 dependencies = [
  "rodeo-format",

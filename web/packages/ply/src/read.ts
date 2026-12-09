@@ -9,7 +9,7 @@
 // 1 in n past 100,000. Normals are read past: a part keeps no normals, and is shaded from its faces. Other elements are counted. PLY
 // keeps no units or up axis, so the file has no frame. It reads what write.ts writes.
 
-import { baseKey, type MeshLine, type MeshModel, type MeshPart, type MeshTexture } from "@rodeo.build/format";
+import { baseKey, decodeLatin1, type MeshLine, type MeshModel, type MeshPart, type MeshTexture } from "@rodeo.build/format";
 import { pictureOf } from "@rodeo.build/codecs";
 
 /** Most parts a file's faces are split into by colour; the faces of the rest join the nearest part. */
@@ -154,7 +154,7 @@ function clamp01(v: number): number {
 
 /** The header: the format and the elements with their properties; comment and obj_info lines are ignored. Throws when it is not a PLY file it can read. */
 function readHeader(bytes: Uint8Array): Header {
-  const text = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.length, HEADER_LIMIT)));
+  const text = decodeLatin1(bytes.subarray(0, Math.min(bytes.length, HEADER_LIMIT)));
   if (!/^ply\r?\n/.test(text)) throw new Error("it isn't a PLY file");
   const end = /^end_header[ \t\r]*\n/m.exec(text);
   if (!end) throw new Error("it has no end_header line");
@@ -237,15 +237,20 @@ function skipProp(prop: Prop, values: Values): void {
   for (let k = 0; k < n; k++) values.next(prop.type);
 }
 
-/** The vertex element: positions; colours only when it has red, green and blue; alpha and texture u and v when it has them. */
-function readVertices(el: Element, values: Values): Positions {
+/**
+ * The vertex element: positions; colours only when it has red, green and blue; alpha and texture u and v when it has them.
+ * Every vertex takes at least a byte of the file, so the arrays are made no longer than the file (`size`): a count past
+ * the data is refused where the values run out, before the arrays would be full, and never allocated first.
+ */
+function readVertices(el: Element, values: Values, size: number): Positions {
   const slot = el.props.map((p) => (p.count ? -1 : (SLOT.get(p.name) ?? -1)));
   for (const s of [0, 1, 2]) if (!slot.includes(s)) throw new Error("it has no x, y and z vertex positions");
   const coloured = [3, 4, 5].every((s) => slot.includes(s));
-  const xyz = new Float64Array(3 * el.count);
-  const rgb = coloured ? new Float64Array(3 * el.count) : null;
-  const alpha = slot.includes(6) ? new Float64Array(el.count) : null;
-  const uv = slot.includes(7) && slot.includes(8) ? new Float64Array(2 * el.count) : null;
+  const n = Math.min(el.count, size);
+  const xyz = new Float64Array(3 * n);
+  const rgb = coloured ? new Float64Array(3 * n) : null;
+  const alpha = slot.includes(6) ? new Float64Array(n) : null;
+  const uv = slot.includes(7) && slot.includes(8) ? new Float64Array(2 * n) : null;
   for (let i = 0; i < el.count; i++) {
     for (let p = 0; p < el.props.length; p++) {
       const prop = el.props[p];
@@ -411,18 +416,20 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
   // the first face element with an index list, and where that list is among its properties
   const faceEl = elements.find((e) => indexOf(e) >= 0);
   const edgeEl = elements.find(isEdges);
-  const skipped: Record<string, number> = {};
+  // keyed by the file's element names, so counted in a Map: a name like __proto__ or constructor is a kind of its own
+  const counts = new Map<string, number>();
   const warnings: string[] = [];
   const polys: Poly[] = [];
   const edgeList: number[][] = [];
   let vertices: Positions | null = null;
   for (const el of elements) {
-    if (el === vertexEl) vertices = readVertices(el, values);
+    if (el === vertexEl) vertices = readVertices(el, values, bytes.length);
     else if (el === faceEl) readFaces(el, values, indexOf(el), polys);
     else if (el === edgeEl) readEdges(el, values, edgeList);
     else {
-      for (let i = 0; i < el.count; i++) for (const prop of el.props) skipProp(prop, values);
-      if (el.count) skipped[el.name] = el.count;
+      // an element with no properties has nothing to read, however many items it counts: no loop over them
+      if (el.props.length) for (let i = 0; i < el.count; i++) for (const prop of el.props) skipProp(prop, values);
+      if (el.count) counts.set(el.name, el.count);
     }
   }
   if (!vertices) throw new Error("it has no vertices");
@@ -449,7 +456,7 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
     // a face's own texcoord list (u, v a corner) wins over its vertices' u and v
     faceUvs.push(f.uv && f.uv.length >= 2 * c.length ? f.uv.slice(0, 2 * c.length) : uv ? c.flatMap((v) => [uv[2 * v], uv[2 * v + 1]]) : null);
   }
-  if (bad) skipped["bad face"] = bad;
+  if (bad) counts.set("bad face", bad);
 
   // the picture the texture coordinates map, when it came with the file
   const textures: MeshTexture[] = [];
@@ -474,7 +481,8 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
     if (a !== b && usable(a) && usable(b)) lines.push({ points: [...corners([a, b], xyz)], closed: false });
     else badEdges++;
   }
-  if (badEdges) skipped["bad edge"] = badEdges;
+  if (badEdges) counts.set("bad edge", badEdges);
+  const skipped: Record<string, number> = Object.fromEntries(counts);
 
   // vertices and nothing else: a point cloud
   const points: { at: number[]; tag?: string }[] = [];

@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./lwo.wasm": "./lwo.wasm"
   },
   "files": [
     "dist/",
+    "lwo.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"
