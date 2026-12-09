@@ -294,26 +294,26 @@ export const MAX_NESTED_SUBPATHS = 200;
 
 // ---- objects -------------------------------------------------------------------------------
 
-class Name {
+export class Name {
   constructor(readonly v: string) {}
 }
-class Ref {
+export class Ref {
   constructor(
     readonly num: number,
     readonly gen: number,
   ) {}
 }
-class Op {
+export class Op {
   constructor(readonly v: string) {}
 }
-class Stream {
+export class Stream {
   constructor(
     readonly dict: Dict,
     readonly raw: Uint8Array,
   ) {}
 }
-type Dict = Map<string, Obj>;
-type Obj = null | boolean | number | Name | Uint8Array | Obj[] | Dict | Ref | Stream;
+export type Dict = Map<string, Obj>;
+export type Obj = null | boolean | number | Name | Uint8Array | Obj[] | Dict | Ref | Stream;
 
 const isDict = (o: unknown): o is Dict => o instanceof Map;
 const nameOf = (o: Obj | undefined): string | null => (o instanceof Name ? o.v : null);
@@ -328,7 +328,7 @@ for (const c of "()<>[]{}/%") DELIM[c.charCodeAt(0)] = 1;
 
 const hexValue = (c: number): number => (c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1);
 
-class Lexer {
+export class Lexer {
   constructor(
     readonly b: Uint8Array,
     public pos = 0,
@@ -502,7 +502,7 @@ class Lexer {
 
 // ---- filters -------------------------------------------------------------------------------
 
-function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+export function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
   let n = 0;
   for (const p of parts) n += p.length;
   const out = new Uint8Array(n);
@@ -515,7 +515,7 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
 }
 
 /** Flate: a zlib stream (or a bare deflate one); a damaged one gives what came out before the damage. */
-async function inflate(data: Uint8Array): Promise<Uint8Array> {
+export async function inflate(data: Uint8Array): Promise<Uint8Array> {
   const zlib = data.length >= 2 && (data[0] & 0x0f) === 8 && ((data[0] << 8) | data[1]) % 31 === 0;
   const ds = new DecompressionStream(zlib ? "deflate" : "deflate-raw");
   const writer = ds.writable.getWriter();
@@ -535,7 +535,7 @@ async function inflate(data: Uint8Array): Promise<Uint8Array> {
   return concatBytes(parts);
 }
 
-function lzw(data: Uint8Array, earlyChange: number): Uint8Array {
+export function lzw(data: Uint8Array, earlyChange: number): Uint8Array {
   const out: number[] = [];
   let table: Uint8Array[] = [];
   const reset = (): void => {
@@ -576,7 +576,7 @@ function lzw(data: Uint8Array, earlyChange: number): Uint8Array {
   return Uint8Array.from(out);
 }
 
-function asciiHex(data: Uint8Array): Uint8Array {
+export function asciiHex(data: Uint8Array): Uint8Array {
   const out: number[] = [];
   let hi = -1;
   for (const c of data) {
@@ -593,7 +593,7 @@ function asciiHex(data: Uint8Array): Uint8Array {
   return Uint8Array.from(out);
 }
 
-function ascii85(data: Uint8Array): Uint8Array {
+export function ascii85(data: Uint8Array): Uint8Array {
   const out: number[] = [];
   const group: number[] = [];
   let i = 0;
@@ -620,7 +620,7 @@ function ascii85(data: Uint8Array): Uint8Array {
   return Uint8Array.from(out);
 }
 
-function runLength(data: Uint8Array): Uint8Array {
+export function runLength(data: Uint8Array): Uint8Array {
   const out: number[] = [];
   for (let i = 0; i < data.length; ) {
     const n = data[i++];
@@ -635,7 +635,7 @@ function runLength(data: Uint8Array): Uint8Array {
   return Uint8Array.from(out);
 }
 
-function unpredict(data: Uint8Array, parms: Dict | null): Uint8Array {
+export function unpredict(data: Uint8Array, parms: Dict | null): Uint8Array {
   const predictor = num(parms?.get("Predictor"), 1);
   if (predictor < 2) return data;
   const colors = num(parms?.get("Colors"), 1);
@@ -645,6 +645,8 @@ function unpredict(data: Uint8Array, parms: Dict | null): Uint8Array {
   const row = Math.ceil((columns * colors * bpc) / 8);
   if (predictor === 2) {
     if (bpc !== 8) return data;
+    // a row of no bytes would loop forever (r += row never moves): no picture, no change
+    if (row < 1) return data;
     const out = data.slice();
     for (let r = 0; r + row <= out.length; r += row) for (let i = bpp; i < row; i++) out[r + i] = (out[r + i] + out[r + i - bpp]) & 255;
     return out;
@@ -678,7 +680,7 @@ function unpredict(data: Uint8Array, parms: Dict | null): Uint8Array {
   return out;
 }
 
-class UnsupportedFilter extends Error {}
+export class UnsupportedFilter extends Error {}
 
 const ascii = (s: string): Uint8Array => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const OBJ = ascii("obj");
@@ -688,7 +690,7 @@ const OBJSTM = ascii("/ObjStm");
 const XREF = ascii("/XRef");
 
 /** Where `pat` first occurs in `b` from `from` up to `to`, or −1. */
-function indexOf(b: Uint8Array, pat: Uint8Array, from = 0, to = b.length): number {
+export function indexOf(b: Uint8Array, pat: Uint8Array, from = 0, to = b.length): number {
   const last = Math.min(to, b.length) - pat.length;
   outer: for (let i = Math.max(0, from); i <= last; i++) {
     if (b[i] !== pat[0]) continue;
@@ -699,7 +701,7 @@ function indexOf(b: Uint8Array, pat: Uint8Array, from = 0, to = b.length): numbe
 }
 
 /** Where `pat` last occurs in `b`, or −1. */
-function lastIndexOf(b: Uint8Array, pat: Uint8Array): number {
+export function lastIndexOf(b: Uint8Array, pat: Uint8Array): number {
   outer: for (let i = b.length - pat.length; i >= 0; i--) {
     for (let k = 0; k < pat.length; k++) if (b[i + k] !== pat[k]) continue outer;
     return i;
@@ -711,7 +713,7 @@ const isDigit = (c: number): boolean => c >= 48 && c <= 57;
 const isLetter = (c: number): boolean => (c | 32) >= 97 && (c | 32) <= 122;
 
 /** Each "n g obj" in the file, as [n, where its object starts, g], in file order. */
-function scanObjects(b: Uint8Array): [number, number, number][] {
+export function scanObjects(b: Uint8Array): [number, number, number][] {
   const out: [number, number, number][] = [];
   for (let i = indexOf(b, OBJ); i >= 0; i = indexOf(b, OBJ, i + 3)) {
     const after = b[i + 3];
@@ -780,7 +782,7 @@ const PERMISSION_BITS: [number, string][] = [
 
 const bytesOf = (o: Obj | undefined): Uint8Array => (o instanceof Uint8Array ? o : new Uint8Array(0));
 
-class Reader {
+export class Reader {
   private readonly at = new Map<number, number>();
   /** the generation number each object is defined with, from its "n g obj" line */
   private readonly gens = new Map<number, number>();

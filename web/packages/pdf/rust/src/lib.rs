@@ -8,13 +8,18 @@
 //!   18 jbig2(data, globals, width, height): the picture's packed rows  19 jbig2Detail(data, globals, width, height)
 //! As an rlib, the modules' public functions give the same values to Rust programs.
 //!   20 decodeJpxPlanes(data, palette)  21 decodeJpx(data)  22 splitJpxIndex(data)  23 splitJpx(data)
+//!   30 tokens(text, start)  31 objects(text, start)  32 filter(name, data, parms)  33 scanObjects(file)
+//!   34 open(file): the trailer, the encryption, the root, and each object and stream (file.rs, filters.rs)
 
 pub mod crypt;
 pub mod fax;
+pub mod file;
+pub mod filters;
 pub mod icc;
 pub mod jbig2;
 pub mod jbig2_huffman;
 pub mod jpx;
+pub mod probes;
 pub mod util;
 
 use rodeo_format::{Value};
@@ -94,6 +99,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Ok(jpx::index_value(w, h, s))
         }
         23 => Ok(jpx::split_value(&jpx::split_jpx(bytes_at(&input, 0)?)?)),
+        30..=34 => probes::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
