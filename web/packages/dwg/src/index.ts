@@ -19,3 +19,5 @@ export const dwg: FormatLib<DwgDrawing> = {
     return parseDwg(bytes, new Map(), images);
   },
 };
+
+export { wasm } from "./wasm.ts";

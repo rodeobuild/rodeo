@@ -155,6 +155,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-dwg"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-dxf"
 version = "0.1.0"
 dependencies = [

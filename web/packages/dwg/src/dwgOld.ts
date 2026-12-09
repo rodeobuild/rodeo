@@ -11,6 +11,7 @@
 import type { Pt } from "@rodeo.build/vwx/types";
 import { aciColor, drawingOf, type Block, type DxfLayer, type DxfLineType, type DxfTables, type DxfTextStyle, type Entry, type Pair } from "@rodeo.build/dxf/read";
 import type { DwgDrawing } from "./read.ts";
+import { decodeLatin1 } from "@rodeo.build/format";
 
 /** The releases this reader takes, by version code, with their names. */
 export const OLD_RELEASES: Readonly<Record<string, string>> = { "AC1.40": "R1.4", "AC2.10": "R2.10", AC1002: "R2.5", AC1003: "R2.6", AC1004: "R9", AC1006: "R10", AC1009: "R11/R12" };
@@ -142,9 +143,9 @@ class Rd {
   }
 }
 
-const decoder = new TextDecoder("windows-1252");
+/** windows-1252 as browsers decode it (Node's TextDecoder gives control characters for 0x80 to 0x9f). */
 function decodeText(bytes: Uint8Array): string {
-  return decoder.decode(bytes).replace(/\0+$/, "");
+  return decodeLatin1(bytes).replace(/\0+$/, "");
 }
 
 /** The parts of a pre-R13 drawing that drawingOf walks, with the counts of what was not drawn. */

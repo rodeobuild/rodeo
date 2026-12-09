@@ -1,0 +1,240 @@
+//! The operations the check drives (web/packages/dwg/src/dwgFileWasm.check.ts): each gives what read.ts's function gives
+//! for the same input, or its error message. Maps come back as arrays of [key, value] pairs; undefined as Undefined.
+//!   10 sections        a file's bytes -> { v, maint, header, classes, handles, objects, acis, info: [[name, bytes]] }
+//!   11 header          a file's bytes -> { variables: [[name, value]], endBit, insunits, ltscale, section }
+//!   12 headerVariables [v, section, maint] -> { variables, endBit }
+//!   13 classes         [v, maint, section] -> [[number, { name, entity }]]
+//!   14 objectMap       section -> [[handle, place]]
+//!   15 crcFailures     a file's bytes -> [name]
+//!   16 r2007Handles    [section, cepsnType (undefined: a non-number), version, dataSizeBit] -> { handles, start, end, relative }
+//!   17 decompress18    [source, at, size, outLength] -> bytes
+//!   18 decompress21    [source, at, size, outLength] -> bytes
+//!   19 bits            [bytes, pos, v, text (0 windows-1252, 1 engine), steps, defs] -> the results of each step
+//!                      (the step codes are listed in `step`)
+
+use crate::bits::{Bits, Text};
+use crate::bytes::{latin1, R};
+use crate::classes::{classes_of, crc_failures_of, object_map};
+use crate::file::{decompress18, decompress21, file_of, sections_of};
+use crate::header::{header_of, header_variables_of, r2007_header_handles, Vars, HV};
+use rodeo_format::{Obj, Value};
+
+fn pairs(items: Vec<(Value, Value)>) -> Value {
+    Value::Arr(items.into_iter().map(|(k, v)| Value::Arr(vec![k, v])).collect())
+}
+
+fn opt_bytes(b: Option<&[u8]>) -> Value {
+    match b {
+        Some(b) => Value::Bytes(b.to_vec()),
+        None => Value::Undefined,
+    }
+}
+
+fn hv_value(v: &HV) -> Value {
+    match v {
+        HV::Num(x) => Value::Num(*x),
+        HV::Text(s) => Value::Str(s.clone()),
+        HV::P2(x, y) => Obj::new().set("x", *x).set("y", *y).into(),
+        HV::P3(x, y, z) => Obj::new().set("x", *x).set("y", *y).set("z", *z).into(),
+    }
+}
+
+fn vars_value(vars: &Vars) -> Value {
+    Value::Arr(vars.list.iter().map(|(k, v)| Value::Arr(vec![Value::Str(k.clone()), hv_value(v)])).collect())
+}
+
+fn code_of(bytes: &[u8]) -> String {
+    latin1(&bytes[..bytes.len().min(6)])
+}
+
+fn num_arg(input: &Value, i: usize) -> f64 {
+    input.at(i).as_f64().unwrap_or(0.0)
+}
+
+/// A number array as the encoder sends it: a plain number[] (Nums) or an array of numbers (Arr).
+fn nums_arg(v: &Value) -> Vec<f64> {
+    match v {
+        Value::Nums(x) => x.clone(),
+        Value::Arr(a) => a.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn bytes_arg(input: &Value, i: usize) -> &[u8] {
+    input.at(i).as_bytes().unwrap_or(&[])
+}
+
+/// Runs one probe operation.
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    match op {
+        10 => sections(input.as_bytes().unwrap_or(&[])),
+        11 => header(input.as_bytes().unwrap_or(&[])),
+        12 => header_variables(&input),
+        13 => classes(&input),
+        14 => Ok(pairs(object_map(input.as_bytes().unwrap_or(&[])).into_iter().map(|(h, p)| (Value::Num(h), Value::Num(p))).collect())),
+        15 => crc_failures(input.as_bytes().unwrap_or(&[])),
+        16 => r2007(&input),
+        17 => decompress(&input, false),
+        18 => decompress(&input, true),
+        19 => bits(&input),
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+fn sections(bytes: &[u8]) -> Result<Value, String> {
+    let f = file_of(bytes, &code_of(bytes))?;
+    let s = sections_of(&f)?;
+    Ok(Obj::new()
+        .set("v", f.v as f64)
+        .set("maint", f.maint as f64)
+        .set("header", opt_bytes(s.header.as_deref()))
+        .set("classes", opt_bytes(s.classes.as_deref()))
+        .set("handles", Value::Bytes(s.handles.to_vec()))
+        .set("objects", Value::Bytes(s.objects.to_vec()))
+        .set("acis", opt_bytes(s.acis.as_deref()))
+        .set("info", Value::Arr(s.info.iter().map(|(n, d)| Value::Arr(vec![Value::Str(n.clone()), Value::Bytes(d.clone())])).collect()))
+        .into())
+}
+
+fn header(bytes: &[u8]) -> Result<Value, String> {
+    let f = file_of(bytes, &code_of(bytes))?;
+    let s = sections_of(&f)?;
+    let Some(sec) = s.header.as_deref() else {
+        return Err("no header section".to_string());
+    };
+    let h = header_of(&f, sec)?;
+    Ok(Obj::new()
+        .set("variables", vars_value(&h.variables))
+        .set("endBit", h.end_bit)
+        .set("insunits", h.insunits)
+        .set("ltscale", h.ltscale)
+        .set("section", Value::Bytes(h.section.clone()))
+        .into())
+}
+
+fn header_variables(input: &Value) -> Result<Value, String> {
+    let v = num_arg(input, 0) as u32;
+    let sec = bytes_arg(input, 1);
+    let maint = num_arg(input, 2) as u32;
+    let h = header_variables_of(v, sec, maint)?;
+    Ok(Obj::new().set("variables", vars_value(&h.variables)).set("endBit", h.end_bit).into())
+}
+
+fn classes(input: &Value) -> Result<Value, String> {
+    let v = num_arg(input, 0) as u32;
+    let maint = num_arg(input, 1) as u32;
+    let sec = bytes_arg(input, 2);
+    let f = crate::file::File { bytes: &[], v, maint, text: Text::Win1252 };
+    let out = classes_of(&f, sec);
+    Ok(pairs(
+        out.into_iter()
+            .map(|(n, c)| (Value::Num(n), Obj::new().set("name", c.name).set("entity", c.entity).into()))
+            .collect(),
+    ))
+}
+
+fn crc_failures(bytes: &[u8]) -> Result<Value, String> {
+    let list = crc_failures_of(bytes)?;
+    Ok(Value::Arr(list.into_iter().map(Value::Str).collect()))
+}
+
+fn r2007(input: &Value) -> Result<Value, String> {
+    let sec = bytes_arg(input, 0);
+    let cepsn = input.at(1).as_f64();
+    let version = num_arg(input, 2) as u32;
+    let data_size_bit = num_arg(input, 3);
+    let r = r2007_header_handles(sec, cepsn, version, data_size_bit)?;
+    Ok(Obj::new()
+        .set("handles", pairs(r.handles.into_iter().map(|(k, v)| (Value::Str(k), Value::Num(v))).collect()))
+        .set("start", r.start)
+        .set("end", r.end)
+        .set("relative", r.relative as f64)
+        .into())
+}
+
+fn decompress(input: &Value, r21: bool) -> Result<Value, String> {
+    let src = bytes_arg(input, 0);
+    let at = num_arg(input, 1);
+    let size = num_arg(input, 2);
+    let out_len = num_arg(input, 3);
+    if !(out_len >= 0.0) || out_len > 4194304.0 {
+        return Err(rodeo_format::wasm::to_typescript("an output longer than the probe takes"));
+    }
+    let mut out = vec![0u8; out_len as usize];
+    if r21 {
+        decompress21(src, at as i64, size, &mut out)?;
+    } else {
+        decompress18(src, at, size, &mut out)?;
+    }
+    Ok(Value::Bytes(out))
+}
+
+/// The bit reader's methods, by step code (see the module's comment).
+fn step(r: &mut Bits, code: u32, defs: &[f64], def_at: &mut usize) -> R<Value> {
+    let mut next_def = || {
+        let v = defs.get(*def_at).copied().unwrap_or(0.0);
+        *def_at += 1;
+        v
+    };
+    Ok(match code {
+        0 => Value::Num(r.bit() as f64),
+        1 => Value::Num(r.bb() as f64),
+        2 => Value::Num(r.byte() as f64),
+        3 => Value::Num(r.rs()),
+        4 => Value::Num(r.rl()),
+        5 => Value::Num(r.rd()),
+        6 => Value::Num(r.bs()),
+        7 => Value::Num(r.bl()),
+        8 => Value::Num(r.bll()),
+        9 => Value::Num(r.bd()),
+        10 => {
+            let def = next_def();
+            Value::Num(r.dd(def))
+        }
+        11 => {
+            let (x, y) = r.rd2();
+            Value::Arr(vec![Value::Num(x), Value::Num(y)])
+        }
+        12 => {
+            let p = r.bd3();
+            Value::Arr(vec![Value::Num(p.x), Value::Num(p.y), Value::Num(p.z)])
+        }
+        13 => Value::Num(r.bt()),
+        14 => {
+            let p = r.be();
+            Value::Arr(vec![Value::Num(p.x), Value::Num(p.y), Value::Num(p.z)])
+        }
+        15 => Value::Num(r.mc()),
+        16 => Value::Num(r.ms()),
+        17 => Value::Num(r.ot()),
+        18 => {
+            let reference = next_def();
+            Value::Num(r.handle(reference)?)
+        }
+        19 => Value::Str(r.tv()?),
+        20 => Value::Str(r.tu()?),
+        21 => {
+            let bits = next_def();
+            r.room(bits)?;
+            Value::Undefined
+        }
+        22 => Value::Num(r.pos as f64),
+        _ => return Err(format!("no step {code}")),
+    })
+}
+
+fn bits(input: &Value) -> Result<Value, String> {
+    let buf = bytes_arg(input, 0);
+    let pos = num_arg(input, 1) as i64;
+    let v = num_arg(input, 2) as u32;
+    let text = if num_arg(input, 3) == 1.0 { Text::Engine } else { Text::Win1252 };
+    let steps = nums_arg(input.at(4));
+    let defs = nums_arg(input.at(5));
+    let mut r = Bits::new(buf, pos, v, text);
+    let mut def_at = 0usize;
+    let mut out = Vec::with_capacity(steps.len());
+    for s in steps {
+        out.push(step(&mut r, s as u32, &defs, &mut def_at)?);
+    }
+    Ok(Value::Arr(out))
+}

@@ -6,6 +6,7 @@
 // the Open Design Alliance's freely published "Open Design Specification for .dwg files"; ACadSharp
 // (MIT licence) was the cross-check where the specification is unclear.
 
+import { decodeLatin1 } from "@rodeo.build/format";
 import { proxyGraphic, proxyStyle } from "@rodeo.build/dxf/dwgProxy";
 import type { Pt } from "@rodeo.build/vwx/types";
 import { clipOf } from "@rodeo.build/dxf/xclip";
@@ -322,16 +323,27 @@ function readDwg(bytes: Uint8Array): { db: Db; header: Header; release: string; 
 
 // ---- the file and its sections --------------------------------------------------------
 
-interface DwgFile {
+export interface DwgFile {
   readonly bytes: Uint8Array;
   /** the version as a number: 1012 for AC1012, and so on */
   readonly v: number;
   /** the maintenance release byte, which decides a field in R2010 and R2013 files */
   readonly maint: number;
-  readonly decoder: TextDecoder;
+  readonly decoder: TextDecoderLike;
 }
 
-interface Sections {
+/** The part of TextDecoder the readers use */
+export interface TextDecoderLike {
+  decode(bytes: Uint8Array): string;
+}
+
+/**
+ * windows-1252 as browsers decode it. Node's own TextDecoder gives the raw Latin-1 control characters for 0x80 to 0x9f
+ * instead (the euro sign, the curly quotes and so on are lost), so every windows-1252 read goes through decodeLatin1.
+ */
+export const WINDOWS_1252: TextDecoderLike = { decode: (bytes) => decodeLatin1(bytes) };
+
+export interface Sections {
   readonly header: Uint8Array | null;
   readonly classes: Uint8Array | null;
   readonly handles: Uint8Array;
@@ -343,7 +355,7 @@ interface Sections {
   readonly info: ReadonlyMap<string, Uint8Array>;
 }
 
-function fileOf(bytes: Uint8Array, code: string): DwgFile {
+export function fileOf(bytes: Uint8Array, code: string): DwgFile {
   if (OLDER[code]) {
     // the 2.10 to R11/R12 files go to dwgOld.ts; the releases before 2.10 have a layout Rodeo does not read yet
     throw new Error(`it is an AutoCAD ${OLDER[code]} drawing (${code}); Rodeo reads DWG files from AutoCAD 2.10 to 2018, not this early, so save it as DXF or as a newer DWG`);
@@ -355,16 +367,17 @@ function fileOf(bytes: Uint8Array, code: string): DwgFile {
   if (!RELEASES[code]) throw new Error(`its version (${code}) is not one AutoCAD released`);
   const v = Number(m[1]);
   const page = bytes[0x13] | (bytes[0x14] << 8);
-  let decoder: TextDecoder;
+  let decoder: TextDecoderLike;
   try {
-    decoder = new TextDecoder(CODE_PAGES[page] ?? "windows-1252");
+    const label = CODE_PAGES[page] ?? "windows-1252";
+    decoder = label === "windows-1252" ? WINDOWS_1252 : new TextDecoder(label);
   } catch {
-    decoder = new TextDecoder("windows-1252");
+    decoder = WINDOWS_1252;
   }
   return { bytes, v, maint: bytes[0x0b], decoder };
 }
 
-function sectionsOf(f: DwgFile): Sections {
+export function sectionsOf(f: DwgFile): Sections {
   if (f.v <= 1015) return sections15(f);
   const named = f.v === 1021 ? sections21(f) : sections18(f);
   const handles = named.get("AcDb:Handles");
@@ -591,7 +604,7 @@ function infoText(b: Uint8Array, cur: { pos: number }, v: number): string {
   if (n === 0) return "";
   if (v < 1021) {
     if (cur.pos + n > b.length) throw new RangeError("a section text runs past its end");
-    const text = new TextDecoder("windows-1252").decode(b.subarray(cur.pos, cur.pos + n));
+    const text = WINDOWS_1252.decode(b.subarray(cur.pos, cur.pos + n));
     cur.pos += n;
     return text.replace(/\0/g, "");
   }
@@ -723,9 +736,10 @@ function deinterleave(src: Uint8Array, out: Uint8Array, blocks: number, block: n
 // ---- decompression -----------------------------------------------------------------
 
 /** The LZ77 variant of R2004 and 2010 on, from src[at] for `size` bytes into out. */
-function decompress18(src: Uint8Array, at: number, size: number, out: Uint8Array): void {
+export function decompress18(src: Uint8Array, at: number, size: number, out: Uint8Array): void {
   let i = at;
-  const end = at + size;
+  // the data ends at the page's size or at the bytes there are, whichever is first: past it the stream reads as its end code
+  const end = Math.min(at + size, src.length);
   let o = 0;
   const next = (): number => (i < end ? src[i++] : 0x11);
   const literal = (n: number): number => {
@@ -833,51 +847,56 @@ function copyPiece(src: Uint8Array, s: number, out: Uint8Array, d: number, n: nu
 }
 
 /** The compression of R2007 files, from src[at] for `size` bytes into out. */
-function decompress21(src: Uint8Array, at: number, size: number, out: Uint8Array): void {
+export function decompress21(src: Uint8Array, at: number, size: number, out: Uint8Array): void {
   let i = at;
-  const end = at + size;
+  // the data ends at the page's size or at the bytes there are, whichever is first; a read past it means the page is damaged
+  const end = Math.min(at + size, src.length);
+  const byteAt = (k: number): number => {
+    if (k >= end) throw new Error("a compressed page runs past its end");
+    return src[k];
+  };
   let o = 0;
+  if (at + 1 >= end) return;
   let op = src[i++];
   let len = 0;
   let back = 0;
-  if (i >= end) return;
   if ((op & 0xf0) === 0x20) {
     i += 3;
-    len = src[i - 1] & 7;
+    len = byteAt(i - 1) & 7;
   }
   const instruction = (): void => {
     switch (op >> 4) {
       case 0:
         len = (op & 0x0f) + 0x13;
-        back = src[i++];
-        op = src[i++];
+        back = byteAt(i++);
+        op = byteAt(i++);
         len += (op >> 3) & 0x10;
         back += ((op & 0x78) << 5) + 1;
         break;
       case 1:
         len = (op & 0x0f) + 3;
-        back = src[i++];
-        op = src[i++];
+        back = byteAt(i++);
+        op = byteAt(i++);
         back += ((op & 0xf8) << 5) + 1;
         break;
       case 2:
-        back = src[i] | (src[i + 1] << 8);
+        back = byteAt(i) | (byteAt(i + 1) << 8);
         i += 2;
         len = op & 7;
         if ((op & 8) === 0) {
-          op = src[i++];
+          op = byteAt(i++);
           len += op & 0xf8;
         } else {
           back++;
-          len += src[i++] << 3;
-          op = src[i++];
+          len += byteAt(i++) << 3;
+          op = byteAt(i++);
           len += ((op & 0xf8) << 8) + 0x100;
         }
         break;
       default:
         len = op >> 4;
         back = op & 0x0f;
-        op = src[i++];
+        op = byteAt(i++);
         back += ((op & 0xf8) << 1) + 1;
     }
   };
@@ -886,11 +905,11 @@ function decompress21(src: Uint8Array, at: number, size: number, out: Uint8Array
     if (len === 0) {
       len = op + 8;
       if (len === 0x17) {
-        let n = src[i++];
+        let n = byteAt(i++);
         len += n;
         if (n === 0xff) {
           do {
-            n = src[i] | (src[i + 1] << 8);
+            n = byteAt(i) | (byteAt(i + 1) << 8);
             i += 2;
             len += n;
           } while (n === 0xffff);
@@ -912,14 +931,14 @@ function decompress21(src: Uint8Array, at: number, size: number, out: Uint8Array
     if (i >= end) break;
     // then copies from earlier output, as long as the instructions run on
     len = 0;
-    op = src[i++];
+    op = byteAt(i++);
     instruction();
     for (;;) {
       if (back > o || o + len > out.length) throw new Error("a compressed page points outside itself");
       for (let k = 0; k < len; k++, o++) out[o] = out[o - back];
       len = op & 7;
       if (len !== 0 || i >= end) break;
-      op = src[i++];
+      op = byteAt(i++);
       if (op >> 4 === 0) break;
       if (op >> 4 === 15) op &= 15;
       instruction();
@@ -1167,7 +1186,7 @@ function stringStream(buf: Uint8Array, flagPos: number, f: DwgFile): Bits | null
  * as the reader reads them. For the checks, which build sections bit by bit; the file path is `headerOf`.
  */
 export function headerVariablesOf(v: number, sec: Uint8Array, maint = 0): { variables: ReadonlyMap<string, DwgHeaderValue>; endBit: number } {
-  const h = headerOf({ bytes: sec, v, maint, decoder: new TextDecoder("windows-1252") }, sec);
+  const h = headerOf({ bytes: sec, v, maint, decoder: WINDOWS_1252 }, sec);
   return { variables: h.variables, endBit: h.endBit };
 }
 
@@ -1189,7 +1208,7 @@ export function dwgHeaderOf(bytes: Uint8Array): { variables: ReadonlyMap<string,
  * not in the data stream the reader reads, so those variables are absent from `variables`, except
  * the text, which is read from the string stream.
  */
-interface Header {
+export interface Header {
   insunits: number;
   ltscale: number;
   readonly variables: Map<string, DwgHeaderValue>;
@@ -1198,7 +1217,7 @@ interface Header {
   section: Uint8Array;
 }
 
-function headerOf(f: DwgFile, sec: Uint8Array): Header {
+export function headerOf(f: DwgFile, sec: Uint8Array): Header {
   const out: Header = { insunits: 0, ltscale: 1, variables: new Map(), endBit: 0, section: sec };
   try {
     readHeader(f, sec, out);
@@ -1309,7 +1328,7 @@ interface DwgClass {
 }
 
 /** The classes section: the object types numbered from 500, by number. A damaged one gives what was read. */
-function classesOf(f: DwgFile, sec: Uint8Array): Map<number, DwgClass> {
+export function classesOf(f: DwgFile, sec: Uint8Array): Map<number, DwgClass> {
   const out = new Map<number, DwgClass>();
   const v = f.v;
   try {
@@ -1352,7 +1371,7 @@ function classesOf(f: DwgFile, sec: Uint8Array): Map<number, DwgClass> {
  * at most 2032 bytes, each a big-endian size, pairs of offsets from the previous handle and place,
  * and a CRC.
  */
-function objectMap(sec: Uint8Array): [number, number][] {
+export function objectMap(sec: Uint8Array): [number, number][] {
   const out: [number, number][] = [];
   let p = 0;
   while (p + 2 <= sec.length) {
