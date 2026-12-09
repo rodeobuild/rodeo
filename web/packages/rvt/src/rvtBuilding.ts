@@ -63,6 +63,14 @@ const CATEGORIES: Readonly<Record<string, string>> = {
   IFCBUILDINGELEMENTPROXY: "Generic Models",
 };
 
+/** A category by its IFC key, own keys only (so "constructor" is no category). */
+const ownCategory = (key: string): string | undefined => (Object.hasOwn(CATEGORIES, key) ? CATEGORIES[key] : undefined);
+
+/** Whether a property name is one of the reading notes (Source, Resolved, Stream...) the parts list. */
+export function readingNote(name: string): boolean {
+  return READING_NOTE.test(name);
+}
+
 /** rvt-rs's own notes on how it read an element, which aren't the element's parameters. */
 const READING_NOTE = /(Source|Resolved|Stream)$|^Join|ElementId$|^BoundingBox|^RevitClass$/;
 
@@ -115,7 +123,7 @@ export function storeysOf(model: RvtRead["model"], levels: LevelFile | undefined
 }
 
 /** Whether two of the levels read sit at one elevation (within 1e-6 ft), which a project's levels never do. */
-function levelsClash(levels: readonly { elevation_feet: number }[]): boolean {
+export function levelsClash(levels: readonly { elevation_feet: number }[]): boolean {
   const e = levels.map((l) => l.elevation_feet).sort((a, b) => a - b);
   return e.some((x, i) => i > 0 && Math.abs(x - e[i - 1]) < 1e-6);
 }
@@ -123,14 +131,25 @@ function levelsClash(levels: readonly { elevation_feet: number }[]): boolean {
 /**
  * The building model of a Revit read. `ifc` gives the IFC STEP text of the model (rvt-rs's modelToIfcStep),
  * read only when a wall drawn as a body needs an opening's outline to cut its hole; without it such a hole
- * is cut to the door's or window's own box.
+ * is cut to the door's or window's own box. rvt.wasm's op 70 gives the same model, but it is probe-only: slower on the
+ * largest sample.
  */
 export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): BuildingModel {
-  return revitBuildingVoids(read, fileName, grids, levels, ifc).model;
+  return revitBuildingVoidsTs(read, fileName, grids, levels, ifc).model;
 }
 
-/** revitBuilding, and with it what became of each VoidOpening (cutVoids). */
+/** revitBuilding in TypeScript (what the module's op 70 is checked against). */
+export function revitBuildingTs(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): BuildingModel {
+  return revitBuildingVoidsTs(read, fileName, grids, levels, ifc).model;
+}
+
+/** revitBuildingVoids, and with it what became of each VoidOpening (cutVoids). rvt.wasm's op 71 is probe-only. */
 export function revitBuildingVoids(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): { model: BuildingModel; voids: VoidRecord[] } {
+  return revitBuildingVoidsTs(read, fileName, grids, levels, ifc);
+}
+
+/** revitBuildingVoids in TypeScript (what the module's op 71 is checked against). */
+export function revitBuildingVoidsTs(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): { model: BuildingModel; voids: VoidRecord[] } {
   const { model } = read;
   const ents = model.entities;
   const notes: string[] = [];
@@ -171,7 +190,7 @@ export function revitBuildingVoids(read: RvtRead, fileName: string, grids?: Grid
   const categoryIndex = new Map<string, number>();
   const category = (e: RvtEntity): number => {
     const ifc = e.ifc_type ?? "";
-    const name = CATEGORIES[`${ifc}.${e.predefined_type ?? ""}`] ?? CATEGORIES[ifc] ?? (ifc ? title(ifc.replace(/^IFC/, "")) : "Other");
+    const name = ownCategory(`${ifc}.${e.predefined_type ?? ""}`) ?? ownCategory(ifc) ?? (ifc ? title(ifc.replace(/^IFC/, "")) : "Other");
     let i = categoryIndex.get(name);
     if (i === undefined) {
       i = categories.length;
@@ -503,11 +522,11 @@ export function revitBuildingVoids(read: RvtRead, fileName: string, grids?: Grid
     (wall.cutOuts ??= []).push(e.outline_feet.map(([a, z]) => ({ x: from + Math.sign(way) * a * FT, y: z * FT })));
   }
   // the doors and windows in walls drawn as bodies: a hole already in the body, a hole cut in it, or none (and why)
-  const n = (k: number, one: string, many: string): string => `${k.toLocaleString()} ${k === 1 ? one : many}`;
+  const n = (k: number, one: string, many: string): string => `${k.toLocaleString("en")} ${k === 1 ? one : many}`;
   if (holes.holed) notes.push(`${n(holes.holed, "door or window stands", "doors and windows stand")} in a wall drawn as a body whose body already has ${holes.holed === 1 ? "its hole" : "their holes"}`);
-  if (holes.cut) notes.push(`${n(holes.cut, "hole", "holes")} cut in walls drawn as bodies, ${holes.fromIfc.toLocaleString()} from the opening's outline in IFC and ${(holes.cut - holes.fromIfc).toLocaleString()} from the door's or window's own box`);
+  if (holes.cut) notes.push(`${n(holes.cut, "hole", "holes")} cut in walls drawn as bodies, ${holes.fromIfc.toLocaleString("en")} from the opening's outline in IFC and ${(holes.cut - holes.fromIfc).toLocaleString("en")} from the door's or window's own box`);
   const unholed = holes.failed + holes.partly + holes.noBody;
-  if (unholed) notes.push(`${n(unholed, "door or window", "doors and windows")} in walls drawn as bodies ${unholed === 1 ? "has" : "have"} no hole cut: ${[holes.noBody && `${holes.noBody.toLocaleString()} with no body drawn for it or its wall`, holes.partly && `${holes.partly.toLocaleString()} where the wall's body is part open`, holes.failed && `${holes.failed.toLocaleString()} where the cut failed, so the wall is drawn as it was`].filter(Boolean).join("; ")}`);
+  if (unholed) notes.push(`${n(unholed, "door or window", "doors and windows")} in walls drawn as bodies ${unholed === 1 ? "has" : "have"} no hole cut: ${[holes.noBody && `${holes.noBody.toLocaleString("en")} with no body drawn for it or its wall`, holes.partly && `${holes.partly.toLocaleString("en")} where the wall's body is part open`, holes.failed && `${holes.failed.toLocaleString("en")} where the cut failed, so the wall is drawn as it was`].filter(Boolean).join("; ")}`);
   if (cutsLeft) notes.push(`${cutsLeft} wall ${cutsLeft === 1 ? "opening is" : "openings are"} not cut: ${cutsLeft === 1 ? "it lies" : "they lie"} across the wall, or in a wall not drawn as a Rodeo wall`);
   // each VoidOpening (a stair well, a shaft, a roof opening) is a hole through the floor, roof or other object it is
   // hosted by, outlined in the host's own plan (cutVoids). A host drawn as a Rodeo slab takes it as a hole. A host
@@ -519,33 +538,33 @@ export function revitBuildingVoids(read: RvtRead, fileName: string, grids?: Grid
   const bodyN = count("body");
   const cut = slabN + bodyN;
   if (cut) {
-    notes.push(`${cut.toLocaleString()} ${cut === 1 ? "opening" : "openings"} in floors, roofs or other objects ${cut === 1 ? "is" : "are"} cut out of ${cut === 1 ? "its host" : "their hosts"}: ${slabN.toLocaleString()} in slabs and ${bodyN.toLocaleString()} through bodies`);
+    notes.push(`${cut.toLocaleString("en")} ${cut === 1 ? "opening" : "openings"} in floors, roofs or other objects ${cut === 1 ? "is" : "are"} cut out of ${cut === 1 ? "its host" : "their hosts"}: ${slabN.toLocaleString("en")} in slabs and ${bodyN.toLocaleString("en")} through bodies`);
   }
   // a void Revit's own body already has open needs no word: it is drawn as Revit drew it
   const left = voids.length - cut - count("already open");
   if (left) {
     const why = [
-      count("part open") && `${count("part open").toLocaleString()} where the body is open in part, so left whole`,
-      count("outside") && `${count("outside").toLocaleString()} lie partly outside their host or outside its body`,
-      count("box") && `${count("box").toLocaleString()} ${count("box") === 1 ? "is" : "are"} in a host drawn as a box`,
-      count("failed") && `${count("failed").toLocaleString()} where the cut failed, so the host is drawn as it was`,
-      count("wall") && `${count("wall").toLocaleString()} ${count("wall") === 1 ? "is" : "are"} in a wall, which takes only its wall openings`,
-      count("no host") && `${count("no host").toLocaleString()} with no host drawn`,
+      count("part open") && `${count("part open").toLocaleString("en")} where the body is open in part, so left whole`,
+      count("outside") && `${count("outside").toLocaleString("en")} lie partly outside their host or outside its body`,
+      count("box") && `${count("box").toLocaleString("en")} ${count("box") === 1 ? "is" : "are"} in a host drawn as a box`,
+      count("failed") && `${count("failed").toLocaleString("en")} where the cut failed, so the host is drawn as it was`,
+      count("wall") && `${count("wall").toLocaleString("en")} ${count("wall") === 1 ? "is" : "are"} in a wall, which takes only its wall openings`,
+      count("no host") && `${count("no host").toLocaleString("en")} with no host drawn`,
     ].filter(Boolean);
-    notes.push(`${left.toLocaleString()} ${left === 1 ? "opening" : "openings"} in floors, roofs or other objects ${left === 1 ? "is" : "are"} not cut: ${why.join("; ")}`);
+    notes.push(`${left.toLocaleString("en")} ${left === 1 ? "opening" : "openings"} in floors, roofs or other objects ${left === 1 ? "is" : "are"} not cut: ${why.join("; ")}`);
   }
 
   if (boxes) {
     const why = read.plain
       ? `the model is too big to draw ${boxes === 1 ? "it" : "them"} from the meshes Revit saved in the 4 GB of memory the reader can use`
       : `Revit's geometry for ${boxes === 1 ? "it" : "them"} isn't decoded yet`;
-    notes.push(`${boxes.toLocaleString()} element${boxes === 1 ? " is" : "s are"} drawn as ${boxes === 1 ? "its" : "their"} bounding box${boxes === 1 ? "" : "es"}, see-through: ${why}`);
+    notes.push(`${boxes.toLocaleString("en")} element${boxes === 1 ? " is" : "s are"} drawn as ${boxes === 1 ? "its" : "their"} bounding box${boxes === 1 ? "" : "es"}, see-through: ${why}`);
   }
   const { tree: trees, person: people, vehicle: vehicles, panel: panels } = standIns;
-  if (trees) notes.push(`${trees.toLocaleString()} RPC tree${trees === 1 ? " is" : "s are"} drawn as a plain trunk and crown, their size: Revit keeps no model of ${trees === 1 ? "it" : "them"}`);
-  if (people) notes.push(`${people.toLocaleString()} RPC ${people === 1 ? "person is" : "people are"} drawn as a plain figure, ${people === 1 ? "its" : "their"} size: Revit keeps no model of ${people === 1 ? "it" : "them"}`);
-  if (vehicles) notes.push(`${vehicles.toLocaleString()} RPC vehicle${vehicles === 1 ? " is" : "s are"} drawn as a plain car body, ${vehicles === 1 ? "its" : "their"} size: Revit keeps no model of ${vehicles === 1 ? "it" : "them"}`);
-  if (panels) notes.push(`${panels.toLocaleString()} ${panels === 1 ? "door or window is" : "doors and windows are"} drawn as a plain panel in ${panels === 1 ? "its" : "their"} wall: Revit's geometry for ${panels === 1 ? "it" : "them"} isn't decoded yet`);
+  if (trees) notes.push(`${trees.toLocaleString("en")} RPC tree${trees === 1 ? " is" : "s are"} drawn as a plain trunk and crown, their size: Revit keeps no model of ${trees === 1 ? "it" : "them"}`);
+  if (people) notes.push(`${people.toLocaleString("en")} RPC ${people === 1 ? "person is" : "people are"} drawn as a plain figure, ${people === 1 ? "its" : "their"} size: Revit keeps no model of ${people === 1 ? "it" : "them"}`);
+  if (vehicles) notes.push(`${vehicles.toLocaleString("en")} RPC vehicle${vehicles === 1 ? " is" : "s are"} drawn as a plain car body, ${vehicles === 1 ? "its" : "their"} size: Revit keeps no model of ${vehicles === 1 ? "it" : "them"}`);
+  if (panels) notes.push(`${panels.toLocaleString("en")} ${panels === 1 ? "door or window is" : "doors and windows are"} drawn as a plain panel in ${panels === 1 ? "its" : "their"} wall: Revit's geometry for ${panels === 1 ? "it" : "them"} isn't decoded yet`);
   for (const w of read.diagnostics.warnings ?? []) if (/not read whole|resource limit/i.test(w)) notes.push(w);
   // a project with several phases draws its last one, as rvt-rs's default does, and leaves out what
   // only the others hold (Revit's Existing elements, when the last is New Construction)
@@ -585,7 +604,7 @@ const PANEL_COLOUR = { r: 0.62, g: 0.76, b: 0.86 };
  * opening (its sill up to its head), centred across the wall's middle, so it stays inside the wall.
  * `o.at` lies on the wall's line, and `o.width` and `o.sill` / `o.height` are set by the wall pass.
  */
-function panelIn(o: Opening, wall: Wall): Body[] {
+export function panelIn(o: Opening, wall: Wall): Body[] {
   const len = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
   const u = { x: (wall.end.x - wall.start.x) / len, y: (wall.end.y - wall.start.y) / len };
   const n = { x: -u.y, y: u.x };
@@ -598,7 +617,7 @@ function panelIn(o: Opening, wall: Wall): Body[] {
 }
 
 /** A Revit element's name, "Family:Type:id", in its parts ("" where it has none). */
-function splitName(name: string): [string, string, string] {
+export function splitName(name: string): [string, string, string] {
   const parts = name.split(":");
   const id = parts.length >= 2 && /^\d+$/.test(parts[parts.length - 1]) ? parts.pop()! : "";
   if (parts.length >= 2) return [parts[0], parts.slice(1).join(":"), id];
@@ -610,13 +629,13 @@ function splitName(name: string): [string, string, string] {
  * decimal; it matches the number at the end of the name on every element of the 2014 to 2027
  * samples), else the number at the end of its name, "" when neither is a number.
  */
-function elementId(e: RvtEntity): string {
+export function elementId(e: RvtEntity): string {
   if (e.type_guid && /^\d+$/.test(String(e.type_guid))) return String(e.type_guid);
   return splitName(e.name ?? "")[2];
 }
 
 /** True when the project's types are sized in feet and inches ("36\" x 84\"", "13 5/8\" Rainscreen") rather than millimetres: rvt-rs doesn't say which units the project shows. */
-function imperial(ents: readonly RvtEntity[]): boolean {
+export function imperial(ents: readonly RvtEntity[]): boolean {
   let inches = 0;
   let mm = 0;
   for (const e of ents) {
@@ -629,16 +648,16 @@ function imperial(ents: readonly RvtEntity[]): boolean {
 }
 
 /** A Revit colour as rvt-rs packs it: red in the low byte. */
-function packed(c: number): Rgb {
+export function packed(c: number): Rgb {
   return { r: (c & 0xff) / 255, g: ((c >> 8) & 0xff) / 255, b: ((c >> 16) & 0xff) / 255 };
 }
 
-function title(s: string): string {
+export function title(s: string): string {
   return s.charAt(0) + s.slice(1).toLowerCase();
 }
 
 /** A parameter as a property; lengths, areas and volumes from feet into mm. */
-function property(name: string, v: RvtValue): Property | null {
+export function property(name: string, v: RvtValue): Property | null {
   const k = v.kind;
   const value = v.value;
   if (typeof value === "boolean") return { name, kind: "boolean", value };
@@ -656,7 +675,7 @@ function property(name: string, v: RvtValue): Property | null {
 }
 
 /** A profile's outline, around its own origin, ft. */
-function profileOutline(p: unknown, width: number, depth: number): [number, number][] | null {
+export function profileOutline(p: unknown, width: number, depth: number): [number, number][] | null {
   const closed = (p as { ArbitraryClosed?: { points?: [number, number][] } } | null | undefined)?.ArbitraryClosed?.points;
   if (closed && closed.length >= 3) return closed;
   if (p && !(p as { Rectangle?: unknown }).Rectangle) return null;
@@ -672,7 +691,7 @@ function profileOutline(p: unknown, width: number, depth: number): [number, numb
 }
 
 /** A wall's or floor's layers when they add up to its thickness (ft), outside first. */
-function componentsOf(e: RvtEntity, sets: { layers: { material_index: number; thickness_feet: number }[] }[], thickness: number): { components?: Component[] } {
+export function componentsOf(e: RvtEntity, sets: { layers: { material_index: number; thickness_feet: number }[] }[], thickness: number): { components?: Component[] } {
   const set = e.material_layer_set_index != null ? sets[e.material_layer_set_index] : undefined;
   if (!set?.layers.length) return {};
   const sum = set.layers.reduce((s, l) => s + l.thickness_feet, 0);
@@ -681,7 +700,7 @@ function componentsOf(e: RvtEntity, sets: { layers: { material_index: number; th
 }
 
 /** The plan box round some bodies' faces. */
-function planBox(bodies: readonly Body[]): { x0: number; y0: number; x1: number; y1: number } | null {
+export function planBox(bodies: readonly Body[]): { x0: number; y0: number; x1: number; y1: number } | null {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
@@ -702,7 +721,7 @@ function planBox(bodies: readonly Body[]): { x0: number; y0: number; x1: number;
  * there; else the whole text Revit shows in a room tag (the IFC Reference "Master Bedroom 206", or the
  * element's name) as the name, with no number.
  */
-function roomNames(e: RvtEntity, sets: RvtPropertySet[] | undefined): { number: string; name: string } {
+export function roomNames(e: RvtEntity, sets: RvtPropertySet[] | undefined): { number: string; name: string } {
   const text = (p: { name: string; value: { value: unknown } }[] | undefined, field: string): string => {
     const v = p?.find((x) => x.name === field)?.value.value;
     return typeof v === "string" ? v.trim() : "";
@@ -760,7 +779,7 @@ const VOID_SOLID = 1;
 const VOID_INSET = 0.9;
 
 /** Whether a point lies in the plan of a triangle soup (its nine-number triangles, any z). */
-function coveredInPlan(tris: readonly number[], p: Pt): boolean {
+export function coveredInPlan(tris: readonly number[], p: Pt): boolean {
   for (let k = 0; k + 8 < tris.length; k += 9) {
     const [ax, ay, bx, by, cx, cy] = [tris[k], tris[k + 1], tris[k + 3], tris[k + 4], tris[k + 6], tris[k + 7]];
     const d = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
@@ -780,8 +799,8 @@ function coveredInPlan(tris: readonly number[], p: Pt): boolean {
 export function voidRays(bodies: readonly Body[], ring: readonly Pt[], shrink = VOID_INSET): { rays: number; hits: number } {
   const c = { x: ring.reduce((s, p) => s + p.x, 0) / ring.length, y: ring.reduce((s, p) => s + p.y, 0) / ring.length };
   const inset = ring.map((p) => ({ x: c.x + (p.x - c.x) * shrink, y: c.y + (p.y - c.y) * shrink }));
-  const [x0, x1] = [Math.min(...inset.map((p) => p.x)), Math.max(...inset.map((p) => p.x))];
-  const [y0, y1] = [Math.min(...inset.map((p) => p.y)), Math.max(...inset.map((p) => p.y))];
+  const [x0, x1] = [minOf(inset.map((p) => p.x)), maxOf(inset.map((p) => p.x))];
+  const [y0, y1] = [minOf(inset.map((p) => p.y)), maxOf(inset.map((p) => p.y))];
   const N = 8;
   const pts: Pt[] = [];
   for (let i = 0; i < N; i++)
@@ -839,7 +858,7 @@ export function cutVoids(
     if (hits === 0) return rec("already open", { rays, hits });
     if (hits < rays * VOID_SOLID) return rec("part open", { rays, hits });
     const zs = obj.bodies.flatMap((b) => b.faces.flatMap((f) => f.filter((_, k) => k % 3 === 2)));
-    const cutter = prismTriangles(ring, Math.min(...zs) - VOID_MARGIN, Math.max(...zs) + VOID_MARGIN);
+    const cutter = prismTriangles(ring, minOf(zs) - VOID_MARGIN, maxOf(zs) + VOID_MARGIN);
     const next = subtractFrom(obj.bodies, cutter);
     const prism = Math.abs(signedVolume(cutter));
     if (!next) return rec("failed", { rays, hits, prism });
@@ -857,8 +876,12 @@ export function cutVoids(
 /** How far, mm, a void's cut runs above and below its host's body, so the cut's faces don't coincide with the body's. */
 const VOID_MARGIN = 10;
 
+/** Math.min and Math.max of a list, folded: a spread of a long list throws past the call-stack limit. */
+const minOf = (xs: readonly number[]): number => xs.reduce((m, x) => Math.min(m, x), Infinity);
+const maxOf = (xs: readonly number[]): number => xs.reduce((m, x) => Math.max(m, x), -Infinity);
+
 /** A VoidOpening's outline in plan, mm: its host's own frame, from the host's location and turned by its rotation. */
-function voidOutline(host: RvtEntity, outline: readonly [number, number][]): Pt[] {
+export function voidOutline(host: RvtEntity, outline: readonly [number, number][]): Pt[] {
   const [lx, ly] = host.location_feet ?? [0, 0];
   const turn = host.rotation_radians ?? 0;
   return outline.map(([x, y]) => ({
@@ -868,7 +891,7 @@ function voidOutline(host: RvtEntity, outline: readonly [number, number][]): Pt[
 }
 
 /** Whether a point lies inside a plan ring (even-odd, so a ring with holes is not handled: callers give simple rings). */
-function inRing(p: Pt, ring: readonly Pt[]): boolean {
+export function inRing(p: Pt, ring: readonly Pt[]): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const a = ring[i];
@@ -879,7 +902,7 @@ function inRing(p: Pt, ring: readonly Pt[]): boolean {
 }
 
 /** Whether a closed plan ring lies inside an outer one: every corner inside, and no edge of the two crossing. */
-function ringInside(ring: readonly Pt[], outer: readonly Pt[]): boolean {
+export function ringInside(ring: readonly Pt[], outer: readonly Pt[]): boolean {
   if (!ring.every((p) => inRing(p, outer))) return false;
   const cross = (a: Pt, b: Pt, c: Pt, d: Pt): boolean => {
     const o = (p: Pt, q: Pt, r: Pt): number => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
@@ -921,7 +944,7 @@ export function prismTriangles(ring: readonly Pt[], z0: number, z1: number): num
 }
 
 /** A prism up z between two heights, its plan a convex ring of (x, y) corners anticlockwise. */
-function prism(ring: readonly (readonly [number, number])[], z0: number, z1: number): number[][] {
+export function prism(ring: readonly (readonly [number, number])[], z0: number, z1: number): number[][] {
   const n = ring.length;
   const sides = ring.map(([x, y], k) => {
     const [u, v] = ring[(k + 1) % n];
@@ -931,7 +954,7 @@ function prism(ring: readonly (readonly [number, number])[], z0: number, z1: num
 }
 
 /** An ellipse's corners about (cx, cy). */
-const ellipse = (cx: number, cy: number, rx: number, ry: number, n = 10): [number, number][] =>
+export const ellipse = (cx: number, cy: number, rx: number, ry: number, n = 10): [number, number][] =>
   Array.from({ length: n }, (_, k) => [cx + rx * Math.cos((2 * Math.PI * k) / n), cy + ry * Math.sin((2 * Math.PI * k) / n)]);
 
 /** An RPC person as a plain figure filling its box (mm, about the box's foot): legs, a body and arms
@@ -994,7 +1017,7 @@ export function standInCar(l: number, w: number, h: number): Body[] {
 }
 
 /** A plain tree filling the box round `bodies` (mm, z up): a trunk up the middle and a crown above it; null with no box. */
-function standInTree(bodies: readonly Body[]): Body[] | null {
+export function standInTree(bodies: readonly Body[]): Body[] | null {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (const b of bodies)

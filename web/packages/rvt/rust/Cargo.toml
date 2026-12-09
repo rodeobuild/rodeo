@@ -18,3 +18,6 @@ module = []
 [dependencies]
 rodeo-format = { path = "../../format/rust" }
 rodeo-codecs = { path = "../../codecs/rust", default-features = false }
+# the Revit building model's parts: the glTF reader (parseGltf, facesOnly) and the csg booleans (subtractMeshes), by path
+rodeo-gltf = { path = "../../gltf/rust", default-features = false }
+rodeo-csg = { path = "../../vwx/rust/csg", default-features = false }

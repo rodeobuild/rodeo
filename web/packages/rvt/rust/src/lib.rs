@@ -3,6 +3,10 @@
 //! ../rvt.wasm; the operations are numbered here and routed in the TypeScript (see src/wasm.ts).
 
 pub mod atom_xml;
+pub mod building;
+pub mod building_probes;
+pub mod building_stand;
+pub mod building_voids;
 pub mod bytes;
 pub mod family_solids;
 pub mod file;
@@ -111,6 +115,22 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Some(text) => Ok(openings::if_openings_value(text)),
             None => Err(rodeo_format::wasm::to_typescript("the IFC text is not a string UTF-8 can hold")),
         },
+        // rvtBuilding.ts: revitBuilding (70) and revitBuildingVoids (71); input [read, fileName, grids, levels, ifcText, csgMax].
+        // `needIfc` where the TypeScript would read the IFC text (it calls again with the text).
+        70 | 71 => {
+            let ifc = input.at(4).as_str();
+            let csg_max = input.at(5).as_f64().unwrap_or(f64::INFINITY);
+            match building::revit_building(input.at(0), input.at(1).as_str().unwrap_or(""), input.at(2), input.at(3), ifc, csg_max) {
+                Ok(run) => Ok(if op == 70 {
+                    run.model
+                } else {
+                    Obj::new().set("voids", Value::Arr(run.voids.iter().map(|r| r.to_value()).collect())).set("model", run.model).into()
+                }),
+                Err(building::Stop::NeedIfc) => Ok(Obj::new().set("needIfc", true).into()),
+                Err(building::Stop::Ts(why)) => Err(rodeo_format::wasm::to_typescript(&why)),
+            }
+        }
+        72..=99 => building_probes::probe(op, &input).unwrap_or_else(|| Err(format!("no operation {op}"))),
         // probes (rvtFormElem.ts, rvtOpenings.ts) and the name tests (rvt.ts)
         50 => Ok(form_elem::family_partition(part_of(&input, 0), &form_elem::class_of_of(input.at(1))).to_value()),
         51 => Ok(Value::Nums(form_elem::vec_mm(vec3_of(input.at(0))).to_vec())),
