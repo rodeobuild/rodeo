@@ -39,14 +39,16 @@ function channelOf(mask: number): Channel {
   let shift = 0;
   while (!((mask >>> shift) & 1)) shift++;
   let bits = 0;
-  while ((mask >>> (shift + bits)) & 1) bits++;
+  // a run that reaches the top bit ends there: a shift of 32 is a shift of 0, so an all-ones mask would never end
+  while (shift + bits < 32 && (mask >>> (shift + bits)) & 1) bits++;
   return { shift, bits };
 }
 
 /** A channel's value, scaled to 0 to 255. */
 function scale(v: number, c: Channel): number {
   if (c.bits === 0) return 0;
-  const max = (1 << c.bits) - 1;
+  // 2 ** bits, not 1 << bits, which is negative for 31 bits and 1 for 32
+  const max = 2 ** c.bits - 1;
   return Math.round((v * 255) / max);
 }
 

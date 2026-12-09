@@ -12,6 +12,9 @@ import { pictureOf as pictureOfTs, type ImageMime } from "./picture.ts";
 import { decodePng as decodePngTs, encodePng as encodePngTs, inflateZlib as inflateZlibTs, type PngImage } from "./png.ts";
 import { pngOf as pngOfTs, readTga as readTgaTs, tgaPng as tgaPngTs, type TgaImage } from "./tga.ts";
 import { wasm } from "./wasm.ts";
+import { decodeJpeg as decodeJpegTs, decodeJpegSamples as decodeJpegSamplesTs, type JpegPixels, type JpegSamples } from "./jpeg.ts";
+import { pngRgb as pngRgbTs, readDib as readDibTs, type Rgb, type SrcRect } from "./dib.ts";
+import { encodeBmp as encodeBmpTs, encodeTiff as encodeTiffTs, recolor as recolorTs, type ImageColor, type Pixels } from "./tiffBmp.ts";
 
 export { concat, crc32, crc32Update, encodeUtf16, f32, f64, i16, i32, readAscii, readUtf16, setF32, setF64, setI16, setI32, setU16, setU32, setU32be, setU64, u16, u32, u32be, u64 } from "./bytes.ts";
 /**
@@ -118,8 +121,71 @@ export function pictureOf(bytes: Uint8Array, name: string): { image: Uint8Array;
 }
 
 export { isCompoundFile, readCompoundFile } from "./cfb.ts";
-export { dibBitsOffset, MAX_DIB_PIXELS, maskAlpha, pngRgb, readDib, type Rgb, type SrcRect } from "./dib.ts";
-export { decodeJpeg, decodeJpegSamples, type JpegPixels, type JpegSamples } from "./jpeg.ts";
+
+export { dibBitsOffset, MAX_DIB_PIXELS, maskAlpha, type Rgb, type SrcRect } from "./dib.ts";
+export type { ImageColor, JpegPixels, JpegSamples, Pixels };
+
+/**
+ * A JPEG as top-down RGB pixels (jpeg.ts's decodeJpeg): codecs.wasm when the program has handed it the module, else
+ * jpeg.ts; the same pixels, or the same error. Measured in jpegWasm.check.ts: the module decodes a 2048 x 2048 JPEG in
+ * 130 ms against 1.2 to 1.6 s, and a 64 x 64 one in 0.2 ms against 1.1 ms, so every size goes to it.
+ */
+export function decodeJpeg(bytes: Uint8Array): JpegPixels {
+  const out = wasm.call(1000, [bytes]);
+  return out === NO_WASM ? decodeJpegTs(bytes) : (out as JpegPixels);
+}
+
+/** A JPEG's samples: gray, RGB or CMYK as the file stores them (see jpeg.ts's decodeJpegSamples); the module at every size. */
+export function decodeJpegSamples(bytes: Uint8Array): JpegSamples {
+  const out = wasm.call(1001, [bytes]);
+  return out === NO_WASM ? decodeJpegSamplesTs(bytes) : (out as JpegSamples);
+}
+
+/**
+ * The smallest bitmap (in bytes) that readDib hands to codecs.wasm, and the smallest picture (in RGB bytes) that pngRgb
+ * takes, and the smallest RGBA picture (in bytes) that the TIFF and BMP writers and recolor take. Measured in
+ * jpegWasm.check.ts: a 16 x 16 bitmap reads in 9 us in the module and 14 us in TypeScript, a 64 x 64 PNG takes 68 us
+ * against 120 us; a 128 x 128 picture is written about as fast either way and 2048 x 2048 two to three times faster.
+ */
+const DIB_FROM = 1024;
+const PNG_FROM = 12288;
+const PICTURE_FROM = 65536;
+
+/** A device-independent bitmap cut to a source rectangle as top-down RGB (dib.ts's readDib): codecs.wasm, else dib.ts. */
+export function readDib(bytes: Uint8Array, bmi: number, bmiSize: number, bits: number, bitsSize: number, src: SrcRect, usage: number): Rgb | string {
+  if (bytes.length < DIB_FROM) return readDibTs(bytes, bmi, bmiSize, bits, bitsSize, src, usage);
+  const out = wasm.call(1100, [bytes, bmi, bmiSize, bits, bitsSize, { x: src.x, y: src.y, w: src.w, h: src.h }, usage]);
+  return out === NO_WASM ? readDibTs(bytes, bmi, bmiSize, bits, bitsSize, src, usage) : (out as Rgb | string);
+}
+
+/** A PNG (8-bit RGB, stored) of top-down RGB pixels (dib.ts's pngRgb): codecs.wasm, else dib.ts. */
+export function pngRgb(width: number, height: number, rgb: Uint8Array): Uint8Array {
+  if (rgb.length < PNG_FROM) return pngRgbTs(width, height, rgb);
+  const out = wasm.call(1101, [width, height, rgb]);
+  return out === NO_WASM ? pngRgbTs(width, height, rgb) : (out as Uint8Array);
+}
+
+/** The RGBA pixels as a 24-bit BMP (tiffBmp.ts's encodeBmp): codecs.wasm for a picture of 128 x 128 or more, else tiffBmp.ts. */
+export function encodeBmp(px: Pixels, dpi: number): Uint8Array<ArrayBuffer> {
+  if (px.data.length < PICTURE_FROM) return encodeBmpTs(px, dpi);
+  const out = wasm.call(1200, [{ width: px.width, height: px.height, data: new Uint8Array(px.data.buffer, px.data.byteOffset, px.data.byteLength) }, dpi]);
+  return out === NO_WASM ? encodeBmpTs(px, dpi) : (out as Uint8Array<ArrayBuffer>);
+}
+
+/** The RGBA pixels as a TIFF (tiffBmp.ts's encodeTiff): codecs.wasm for a picture of 128 x 128 or more, else tiffBmp.ts. */
+export function encodeTiff(px: Pixels, opts: { alpha: boolean; gray: boolean; dpi: number }): Uint8Array<ArrayBuffer> {
+  if (px.data.length < PICTURE_FROM) return encodeTiffTs(px, opts);
+  const out = wasm.call(1201, [{ width: px.width, height: px.height, data: new Uint8Array(px.data.buffer, px.data.byteOffset, px.data.byteLength) }, { alpha: opts.alpha, gray: opts.gray, dpi: opts.dpi }]);
+  return out === NO_WASM ? encodeTiffTs(px, opts) : (out as Uint8Array<ArrayBuffer>);
+}
+
+/** The pixels turned grey or black and white, in place (tiffBmp.ts's recolor): codecs.wasm for 128 x 128 or more, else tiffBmp.ts. */
+export function recolor(data: Uint8ClampedArray, color: ImageColor): void {
+  if (data.length < PICTURE_FROM) return recolorTs(data, color);
+  const out = wasm.call(1202, [new Uint8Array(data.buffer, data.byteOffset, data.byteLength), color]);
+  if (out === NO_WASM) return recolorTs(data, color);
+  data.set(out as Uint8Array);
+}
 /** A PNG file's RGBA pixels, as png.ts decodes them: codecs.wasm when the program has handed it the module, else png.ts. */
 export function decodePng(bytes: Uint8Array): PngImage {
   const img = wasm.call(900, [bytes]);
@@ -139,5 +205,4 @@ export function inflateZlib(src: Uint8Array): Uint8Array {
 }
 export { ADAM7, adam7Rows, paeth, unfilterRows } from "./pngInterlace.ts";
 export { encodeParts, joinParts, partsBlob, PartsWriter } from "./parts.ts";
-export { encodeBmp, encodeTiff, recolor, type ImageColor, type Pixels } from "./tiffBmp.ts";
 export { wasm } from "./wasm.ts";
