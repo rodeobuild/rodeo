@@ -218,7 +218,8 @@ export function parseAmf(bytes: Uint8Array): MeshModel {
 
   const warnings: string[] = [];
   const unit = (root.attrs.unit ?? "millimeter").toLowerCase();
-  let mm = UNIT_MM[unit];
+  // an own key only: UNIT_MM["constructor"] is Object's constructor, not a unit
+  let mm = Object.hasOwn(UNIT_MM, unit) ? UNIT_MM[unit] : undefined;
   if (mm === undefined) {
     warnings.push(`unit ${root.attrs.unit} is not one AMF names; read as millimetres`);
     mm = 1;
@@ -297,6 +298,9 @@ export function parseAmf(bytes: Uint8Array): MeshModel {
     }
   };
 
+  // the constellations being placed now, outermost first: one that places itself again (directly or through others)
+  // is left out, so a loop cannot multiply into 16 levels of copies
+  const onPath = new Set<string>();
   const emitRef = (id: string, m: number[], depth: number): void => {
     if (depth > MAX_DEPTH) {
       skip("constellation too deep");
@@ -309,7 +313,13 @@ export function parseAmf(bytes: Uint8Array): MeshModel {
     }
     const insts = constellations.get(id);
     if (insts) {
+      if (onPath.has(id)) {
+        skip("constellation loops");
+        return;
+      }
+      onPath.add(id);
       for (const i of insts) emitRef(i.objectId, mul(m, placement(i)), depth + 1);
+      onPath.delete(id);
       return;
     }
     skip("missing object");

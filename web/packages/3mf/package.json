@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./3mf.wasm": "./3mf.wasm"
   },
   "files": [
     "dist/",
+    "3mf.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"

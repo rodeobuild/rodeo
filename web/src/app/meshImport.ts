@@ -539,7 +539,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await import("@rodeo.build/vrml")).parseVrml(bytes, files, name);
     }
     case "amf":
-      return (await import("@rodeo.build/amf")).parseAmf(bytes);
+      return (await withWasm(import("@rodeo.build/amf"), "amf")).parseAmf(bytes);
     // a survey's or a city's model, in its map's coordinates, moved near the origin (the toast says from where)
     case "landxml":
       return nearOrigin((await import("@rodeo.build/landxml")).parseLandXml(new TextDecoder().decode(bytes)));
@@ -632,7 +632,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await import("@rodeo.build/ply")).parsePly(bytes, base, files);
     }
     case "3mf":
-      return (await import("@rodeo.build/3mf")).parse3mf(bytes);
+      return (await withWasm(import("@rodeo.build/3mf"), "3mf")).parse3mf(bytes);
     case "nwd":
       return (await import("@rodeo.build/navisworks")).navisworksModel(bytes, name);
     case "maya":
