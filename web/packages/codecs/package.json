@@ -23,6 +23,9 @@
   "dependencies": {
     "@rodeo.build/format": "0.1.0"
   },
+  "devDependencies": {
+    "fzstd": "^0.1.1"
+  },
   "homepage": "https://rodeo.build",
   "repository": {
     "type": "git",

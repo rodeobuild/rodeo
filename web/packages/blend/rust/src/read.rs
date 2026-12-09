@@ -4,7 +4,7 @@
 //!
 //! Errors: a read past the end of the data is a RangeError in the TypeScript (Fail::Range), which parseBlend turns into
 //! "it ends early" and blendUvSums passes on with V8's own words; every other refusal is Fail::Msg with the TypeScript's
-//! message. Fail::Hand hands the file to the TypeScript (a zstd-compressed file, whose decompressor is JavaScript).
+//! message. Fail::Hand hands the file to the TypeScript (a zstd stream codecs' zstd refuses).
 
 use rodeo_format::js::{self, DATAVIEW_OUTSIDE};
 use std::collections::HashMap;
@@ -203,10 +203,15 @@ fn damaged_data<T>() -> R<T> {
     msg("its compressed data is damaged")
 }
 
-/// The file's bytes, decompressed when gzip (older) packed. A zstd file (Blender 3.0 on) is handed to the TypeScript.
+/// The file's bytes, decompressed when zstd (Blender 3.0 on, through codecs' zstd, which gives fzstd's bytes) or gzip
+/// (older) packed. A zstd stream codecs refuses is handed to the TypeScript, whose fzstd either reads it (two edge cases
+/// codecs leaves to it) or calls the data damaged.
 pub fn unpack(b: &[u8]) -> R<std::borrow::Cow<'_, [u8]>> {
     if b.len() >= 4 && b[..4] == ZSTD_MAGIC {
-        return Err(Fail::Hand("zstd is JavaScript's fzstd".into()));
+        return match rodeo_codecs::zstd::decompress(b) {
+            Ok(out) => Ok(std::borrow::Cow::Owned(out)),
+            Err(_) => Err(Fail::Hand("a zstd stream codecs refuses".into())),
+        };
     }
     if b.len() >= 2 && b[0] == 0x1f && b[1] == 0x8b {
         return Ok(std::borrow::Cow::Owned(gunzip(b)?));

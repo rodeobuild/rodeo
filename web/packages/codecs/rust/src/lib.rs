@@ -20,11 +20,12 @@ pub mod dib;
 pub mod tiff_bmp;
 pub mod parts;
 pub mod step21;
+pub mod zstd;
 
 use rodeo_format::Value;
 
 /// The module's operations: op / 100 is the module (bytes 0, flate 1, gzip 2, unzip 3, zip 4, cfb 5, xml 6, tga 7,
-/// picture 8, png 9, jpeg 10, dib 11, tiff_bmp 12, parts 13, step21 14), op % 100 its operation.
+/// picture 8, png 9, jpeg 10, dib 11, tiff_bmp 12, parts 13, step21 14, zstd 15), op % 100 its operation.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
@@ -43,6 +44,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         12 => tiff_bmp::call(own, input),
         13 => parts::call(own, input),
         14 => step21::call(own, input),
+        15 => zstd::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }
