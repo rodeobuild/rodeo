@@ -47,6 +47,11 @@ const MOST_UNION = 500;
  * over itself at a sharp bend), the outline is that of their union instead.
  */
 export function flatOf(t: Float32Array, most = MOST_REGIONS): Flat | null {
+  return flatOfTs(t, most);
+}
+
+/** flatOf in TypeScript (what the module is checked against). */
+export function flatOfTs(t: Float32Array, most = MOST_REGIONS): Flat | null {
   const count = Math.floor(t.length / 9);
   if (count < 1) return null;
   let big = 0;

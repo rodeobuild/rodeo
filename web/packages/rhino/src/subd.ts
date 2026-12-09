@@ -124,6 +124,11 @@ export function subdivideOnce(net: SubDNet): SubDNet {
 
 /** The net subdivided `levels` times. */
 export function subdivide(net: SubDNet, levels: number): SubDNet {
+  return subdivideTs(net, levels);
+}
+
+/** subdivide in TypeScript (what the module is checked against). */
+export function subdivideTs(net: SubDNet, levels: number): SubDNet {
   let out = net;
   for (let i = 0; i < levels; i++) out = subdivideOnce(out);
   return out;

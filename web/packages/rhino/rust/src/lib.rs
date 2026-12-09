@@ -13,19 +13,39 @@
 //!   14 faceNormal [corners]     15 sphereUv [record, p]
 //!   16 uuidAt [bytes, at]       17 componentAttributes [bytes, at]
 
+pub mod annotation;
+pub mod fields;
+pub mod flat;
+pub mod hatch;
+pub mod hatch_fill;
 pub mod linetype;
 pub mod mapping;
 pub mod pages;
+pub mod prism;
 pub mod properties;
 pub mod settings;
+pub mod subd;
 pub mod walk;
 
 use mapping::{place_mapping, rec_of, Coords};
 use rodeo_format::{Obj, Value};
 use walk::{nums, uuid_at};
 
+/// A Float32Array's values (the prism and flat inputs), or none.
+fn f32s_of(v: &Value) -> &[f32] {
+    match v {
+        Value::F32s(x) => x,
+        _ => &[],
+    }
+}
+
 /// The module's operations, for @rodeo.build/format's wasm.ts (numbered as the module comment says).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    // An input of only numbers arrives packed (Nums); the operations read it by position, as an array of values.
+    let input = match input {
+        Value::Nums(v) => Value::Arr(v.into_iter().map(Value::Num).collect()),
+        other => other,
+    };
     let bytes = || input.at(0).as_bytes().unwrap_or(&[]);
     match op {
         0 => Ok(pages::read_rhino_pages(bytes(), input.at(1).as_bool().unwrap_or(true))),
@@ -62,6 +82,72 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }),
         16 => uuid_at(bytes(), input.at(1).as_f64().unwrap_or(f64::NAN)).map(Value::from),
         17 => component_attributes_value(bytes(), input.at(1).as_f64().unwrap_or(f64::NAN)),
+        // rhinoGeom: SubD, prisms and flat surfaces (subd.ts, prism.ts, flat.ts), hatch loops (rhinoHatchFill.ts)
+        40 => Ok(Value::Num(subd::subd_levels(input.at(0).as_f64().unwrap_or(f64::NAN), input.at(1).as_f64().unwrap_or(f64::NAN)))),
+        41 => Ok(subd::net_value(&subd::subdivide_once(&subd::net_of(input.at(0))?))),
+        42 => Ok(subd::net_value(&subd::subdivide(&subd::net_of(input.at(0))?, input.at(1).as_f64().unwrap_or(f64::NAN)))),
+        43 => Ok(prism::prism_value(prism::prism_of(f32s_of(input.at(0))))),
+        44 => Ok(Value::Num(prism::ring_area(&prism::ring_of(input.at(0))))),
+        45 => Ok(prism::ring_value(&prism::straightened(&prism::ring_of(input.at(0)), input.at(1).as_f64().unwrap_or(f64::NAN)))),
+        46 => Ok(match flat::flat_of(f32s_of(input.at(0)), input.at(1).as_f64().map(|m| m as usize).unwrap_or(flat::MOST_REGIONS)) {
+            Some(f) => flat::flat_value(&f),
+            None => Value::Null,
+        }),
+        47 => Ok(hatch_fill::rings_value(&hatch_fill::hatch_rings(&hatch_fill::loops_of(input.at(0))))),
+        48 => Ok(Value::Arr(hatch::read_hatch_records(bytes()).iter().map(hatch::record_value).collect())),
+        49 => Ok(Value::Arr(hatch::read_hatch_patterns(bytes()).iter().map(hatch::pattern_value).collect())),
+        50 => {
+            let (segments, too_fine) = hatch::hatch_strokes(&hatch::record_of(input.at(0)), &hatch::lines_of(input.at(1)));
+            Ok(hatch::strokes_value(&segments, too_fine))
+        }
+        // rhinoAnnotation.ts (dimensions and leaders) and rhinoFields.ts (a page's fields)
+        51 => Ok(annotation::display_mm_of(input.at(0).as_f64().unwrap_or(f64::NAN))),
+        52 => {
+            let plane = input.at(1);
+            let style = annotation::Style::of(input.at(2));
+            Ok(annotation::shapes_value(annotation::linear_shapes(
+                input.at(0),
+                annotation::axis_of(plane.get("x")),
+                annotation::axis_of(plane.get("y")),
+                &style,
+                input.at(3).as_f64().unwrap_or(f64::NAN),
+                input.at(4).as_str().unwrap_or(""),
+            )))
+        }
+        53 => {
+            let style = annotation::Style::of(input.at(1));
+            Ok(annotation::shapes_value(annotation::radial_shapes(input.at(0), &style, input.at(2).as_f64().unwrap_or(f64::NAN), input.at(3).as_str().unwrap_or(""))))
+        }
+        54 => {
+            let style = annotation::Style::of(input.at(1));
+            Ok(annotation::shapes_value(annotation::angular_shapes(input.at(0), &style, input.at(2).as_f64().unwrap_or(f64::NAN), input.at(3).as_str().unwrap_or(""))))
+        }
+        55 => {
+            let style = annotation::Style::of(input.at(1));
+            Ok(annotation::shapes_value(annotation::ordinate_shapes(input.at(0), &style, input.at(2).as_f64().unwrap_or(f64::NAN), input.at(3).as_str().unwrap_or(""))))
+        }
+        56 => {
+            let points: Vec<Option<[f64; 2]>> = input.at(0).as_arr().unwrap_or(&[]).iter().map(annotation::point_of).collect();
+            let style = annotation::Style::of(input.at(2));
+            Ok(annotation::shapes_value(annotation::leader_shapes(&points, input.at(1).as_str().unwrap_or(""), &style, input.at(3).as_f64().unwrap_or(f64::NAN))))
+        }
+        57 => match input.at(0).as_str() {
+            Some(text) => Ok(Value::Str(fields::fill_fields(text, &fields::Ctx::of(input.at(1))))),
+            None => Err(rodeo_format::wasm::to_typescript("a text with a lone surrogate")),
+        },
+        58 => {
+            let n = input.at(0);
+            let c = fields::Components {
+                year: n.get("year").as_f64().unwrap_or(f64::NAN),
+                month: n.get("month").as_f64().unwrap_or(f64::NAN),
+                date: n.get("date").as_f64().unwrap_or(f64::NAN),
+                day: n.get("day").as_f64().unwrap_or(f64::NAN),
+                hours: n.get("hours").as_f64().unwrap_or(f64::NAN),
+                minutes: n.get("minutes").as_f64().unwrap_or(f64::NAN),
+                seconds: n.get("seconds").as_f64().unwrap_or(f64::NAN),
+            };
+            Ok(Value::Str(fields::format_date(&c, input.at(1).as_str().unwrap_or(""))))
+        }
         _ => Err(format!("no operation {op}")),
     }
 }

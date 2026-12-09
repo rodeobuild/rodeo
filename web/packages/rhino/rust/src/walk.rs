@@ -280,3 +280,17 @@ pub fn opt<T: Into<Value>>(x: Option<T>) -> Value {
         None => Value::Null,
     }
 }
+
+/// A JavaScript list of [x, y] pairs (NaN where an item is short), as hatch loops and annotation rings are.
+pub fn nums_pairs(v: &Value) -> Vec<[f64; 2]> {
+    match v {
+        Value::Arr(a) => a
+            .iter()
+            .map(|p| {
+                let c = nums(p);
+                [c.first().copied().unwrap_or(f64::NAN), c.get(1).copied().unwrap_or(f64::NAN)]
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}

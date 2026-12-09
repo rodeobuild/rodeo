@@ -1325,7 +1325,7 @@ interface SubDParts {
  * null for one without faces. Its components are walked with first() and next(), as many as each count says
  * (rhino3dm's next() past the last one doesn't end), since get() takes an id and ids can have gaps.
  */
-function subdNet(geo: SubD): SubDNet | null {
+export function subdNet(geo: SubD): SubDNet | null {
   const subd = geo as unknown as SubDParts;
   const index = new Map<number, number>();
   const points: number[][] = [];

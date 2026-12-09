@@ -425,6 +425,7 @@ name = "rodeo-rhino"
 version = "0.1.0"
 dependencies = [
  "rodeo-codecs",
+ "rodeo-dxf",
  "rodeo-format",
 ]
 
