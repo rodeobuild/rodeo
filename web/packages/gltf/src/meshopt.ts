@@ -28,6 +28,7 @@ const BITS_V1 = [0, 1, 2, 4, 8];
 
 /** Decodes `count` elements of `stride` bytes (ATTRIBUTES), or `count` indices of 2 or 4 bytes (TRIANGLES, INDICES). */
 export function decodeMeshopt(mode: MeshoptMode, count: number, stride: number, src: Uint8Array): Uint8Array {
+  if (!Number.isInteger(count) || count < 0) throw new Error("a count is not a whole number from 0 up");
   if (mode === "ATTRIBUTES") return decodeVertices(src, count, stride);
   if (stride !== 2 && stride !== 4) throw new Error("an index stream's byte stride is not 2 or 4");
   if (mode === "TRIANGLES") return decodeTriangles(src, count, stride);
@@ -132,6 +133,10 @@ export function decodeQuaternion(bytes: Uint8Array): Uint8Array {
 /** The vertex codec: a header byte, the blocks of deltas, and a tail (the last vertex, and for version 1 the channels). */
 function decodeVertices(src: Uint8Array, count: number, stride: number): Uint8Array {
   if (!Number.isInteger(stride) || stride <= 0 || stride > 256 || stride % 4) throw new Error(`a vertex stream's stride (${stride}) is not a multiple of 4 up to 256`);
+  const block = Math.min(BLOCK_MAX, Math.floor(BLOCK_BYTES / stride) & ~15);
+  // every block takes at least stride / 4 bytes of its stream (its control bytes, or the headers of its byte planes), so a count
+  // past what the bytes can hold is refused before its output is made, rather than made as a count of zeros
+  if (count > block * Math.floor(src.length / (stride / 4))) throw new Error(`a vertex stream of ${count} elements is too long for its ${src.length} bytes`);
   const out = new Uint8Array(count * stride);
   if (count === 0) return out;
   if (src.length < 1 + stride) throw new Error("a vertex stream is cut short");
@@ -144,10 +149,10 @@ function decodeVertices(src: Uint8Array, count: number, stride: number): Uint8Ar
   const tailPad = Math.max(tailSize, version === 0 ? TAIL_MIN_V0 : TAIL_MIN_V1);
   if (end - 1 < tailPad) throw new Error("a vertex stream is cut short");
   const tail = end - tailSize;
-  // the vertex before the first block: the tail's last vertex, which the first deltas are taken from
-  const last = src.slice(tail, tail + stride);
+  // the vertex before the first block: the tail's last vertex, which the first deltas are taken from. A copy, as each block's
+  // deltas are added to it: a Node Buffer's slice is a view, which would write them into the caller's bytes.
+  const last = new Uint8Array(src.subarray(tail, tail + stride));
   const channels = tail + stride;
-  const block = Math.min(BLOCK_MAX, Math.floor(BLOCK_BYTES / stride) & ~15);
   let pos = 1;
   for (let at = 0; at < count; at += block) {
     const n = Math.min(block, count - at);

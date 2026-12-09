@@ -19,6 +19,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   fbx: () => new URL("../../packages/fbx/fbx.wasm", import.meta.url),
   gbxml: () => new URL("../../packages/gbxml/gbxml.wasm", import.meta.url),
   geojson: () => new URL("../../packages/geojson/geojson.wasm", import.meta.url),
+  gltf: () => new URL("../../packages/gltf/gltf.wasm", import.meta.url),
   grasshopper: () => new URL("../../packages/grasshopper/grasshopper.wasm", import.meta.url),
   houdini: () => new URL("../../packages/houdini/houdini.wasm", import.meta.url),
   hpgl: () => new URL("../../packages/hpgl/hpgl.wasm", import.meta.url),

@@ -23,7 +23,6 @@ import { isIfcJsonHead, parseAnyIfc } from "@rodeo.build/ifc/read";
 import { type MeshFile, nearOrigin } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
 import { decodeText as objText } from "@rodeo.build/format";
-import { parseGltf } from "@rodeo.build/gltf";
 import { parseObj } from "@rodeo.build/obj";
 import { openPdf, type PdfPage } from "@rodeo.build/pdf/read";
 import "../app/pdfCMapFiles.ts";
@@ -317,7 +316,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "obj":
       return parseObj(objText(bytes));
     case "glb":
-      return parseGltf(bytes);
+      return (await withWasm(import("@rodeo.build/gltf"), "gltf")).parseGltf(bytes);
     case "3ds":
       return (await withWasm(import("@rodeo.build/3ds"), "3ds")).parse3ds(bytes);
     case "stl":
@@ -388,11 +387,11 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "vox":
       return (await withWasm(import("@rodeo.build/vox"), "vox")).readVox(bytes, name);
     case "3dtiles":
-      return (await import("@rodeo.build/3dtiles")).readTiles3d(bytes, name);
+      return (await Promise.all([import("@rodeo.build/3dtiles"), withWasm(import("@rodeo.build/gltf"), "gltf")]))[0].readTiles3d(bytes, name);
     case "i3s":
       return nearOrigin((await import("@rodeo.build/i3s")).readI3s(bytes, name));
     case "gdtf":
-      return (await import("@rodeo.build/gdtf")).parseGdtf(bytes).mesh;
+      return (await Promise.all([import("@rodeo.build/gdtf"), withWasm(import("@rodeo.build/gltf"), "gltf")]))[0].parseGdtf(bytes).mesh;
     case "ndw":
       return (await import("@rodeo.build/allplan/read")).parseAllplan(bytes);
     case "skp":

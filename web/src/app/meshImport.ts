@@ -38,7 +38,6 @@ import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
 import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTexture, type MeshView } from "@rodeo.build/format";
-import { parseGltf } from "@rodeo.build/gltf";
 import { parseObj, parseObjZip } from "@rodeo.build/obj";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
@@ -571,7 +570,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       // a .gltf's buffers (.bin) and pictures, picked or dropped beside it, by lower-case base name
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(bin|png|jpe?g|gif|webp|bmp)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
-      return parseGltf(bytes, files);
+      return (await withWasm(import("@rodeo.build/gltf"), "gltf")).parseGltf(bytes, files);
     }
     case "3ds": {
       // a zip of the .3ds and its pictures, or the .3ds with the pictures its materials map picked or dropped beside it, as an OBJ's are
@@ -664,7 +663,8 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     case "3dtiles": {
       // a zip of a tileset's folder, or a tileset.json or a tile with the files it names picked or dropped beside it
-      const tiles = await import("@rodeo.build/3dtiles");
+      // its tiles' glTF is read by glTF's module
+      const [tiles] = await Promise.all([import("@rodeo.build/3dtiles"), withWasm(import("@rodeo.build/gltf"), "gltf")]);
       if (/\.zip$/i.test(name)) return tiles.readTiles3dZip(bytes, name);
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(b3dm|i3dm|pnts|cmpt|glb|gltf|bin|json|png|jpe?g|webp|ktx2)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
@@ -693,7 +693,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return pdf ? u3d.parsePdf3d(bytes, name) : u3d.parseU3d(bytes);
     }
     case "gdtf":
-      return (await import("@rodeo.build/gdtf")).parseGdtf(bytes).mesh;
+      return (await Promise.all([import("@rodeo.build/gdtf"), withWasm(import("@rodeo.build/gltf"), "gltf")]))[0].parseGdtf(bytes).mesh;
     case "ndw": {
       // the project folder's animation.cfg, picked or dropped with the drawing, names the body colours
       const cfg = siblings.find((f) => /^animation\.cfg$/i.test(f.name));
