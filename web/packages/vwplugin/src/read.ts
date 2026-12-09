@@ -18,6 +18,7 @@
 // takes (point, line, rectangle, path), as far as the samples show; objectShape guesses it from
 // what the script asks for.
 
+import { decodeLatin1 } from "@rodeo.build/format";
 import { isVwPlugin } from "./info.ts";
 
 export { isVwPlugin };
@@ -93,13 +94,13 @@ const ENCRYPTED = [0x80, 0xfc, 0xff, 0xff];
 const PNG = [0x89, 0x50, 0x4e, 0x47];
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
-const latin = new TextDecoder("windows-1252");
+
 
 function text(b: Uint8Array): string {
   try {
     return utf8.decode(b);
   } catch {
-    return latin.decode(b);
+    return decodeLatin1(b);
   }
 }
 

@@ -199,6 +199,9 @@ export class U3dDecoder {
   /** the arithmetic symbol at a position: 0 is the escape, anything else is the symbol (value + 1) */
   readSymbol(b: U3dBits, ctx: number): number {
     const pos = b.pos;
+    // a symbol that starts past the block's last bit is the data running out: the look-ahead reads zeros, but a corrupt
+    // count could keep asking for symbols that never end, so stop here (no valid block starts a symbol past its end)
+    if (pos > b.endBits) throw new Error("the U3D block ends early");
     // the 16-bit code: its top bit is the bit at the position, the rest the 15 bits after the pending underflow bits
     let rest = 0;
     const at = pos + 1 + this.under;

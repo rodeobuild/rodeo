@@ -688,7 +688,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     case "u3d": {
       // a U3D file, or a PDF's 3D model (its U3D streams); PDFs opened or dropped stay 2D drawings
-      const u3d = await import("@rodeo.build/u3d");
+      const u3d = await withWasm(import("@rodeo.build/u3d"), "u3d");
       const pdf = bytes.length > 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
       return pdf ? u3d.parsePdf3d(bytes, name) : u3d.parseU3d(bytes);
     }

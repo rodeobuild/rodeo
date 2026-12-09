@@ -1,0 +1,19 @@
+[package]
+name = "rodeo-vwplugin"
+version = "0.1.0"
+description = "@rodeo.build/vwplugin's plug-in reader in Rust, built to WebAssembly as vwplugin.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!), left out when another crate uses this one as a library
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }

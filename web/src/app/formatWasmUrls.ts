@@ -21,9 +21,12 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   maya: () => new URL("../../packages/maya/maya.wasm", import.meta.url),
   ms3d: () => new URL("../../packages/ms3d/ms3d.wasm", import.meta.url),
   off: () => new URL("../../packages/off/off.wasm", import.meta.url),
+  plan: () => new URL("../../packages/plan/plan.wasm", import.meta.url),
   ply: () => new URL("../../packages/ply/ply.wasm", import.meta.url),
   rvm: () => new URL("../../packages/rvm/rvm.wasm", import.meta.url),
   stl: () => new URL("../../packages/stl/stl.wasm", import.meta.url),
+  u3d: () => new URL("../../packages/u3d/u3d.wasm", import.meta.url),
   vox: () => new URL("../../packages/vox/vox.wasm", import.meta.url),
   vrml: () => new URL("../../packages/vrml/vrml.wasm", import.meta.url),
+  vwplugin: () => new URL("../../packages/vwplugin/vwplugin.wasm", import.meta.url),
 };

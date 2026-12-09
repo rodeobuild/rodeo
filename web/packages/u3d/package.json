@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./u3d.wasm": "./u3d.wasm"
   },
   "files": [
     "dist/",
+    "u3d.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",

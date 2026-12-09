@@ -153,6 +153,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-plan"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-ply"
 version = "0.1.0"
 dependencies = [
@@ -175,6 +182,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-u3d"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-vox"
 version = "0.1.0"
 dependencies = [
@@ -186,5 +201,12 @@ name = "rodeo-vrml"
 version = "0.1.0"
 dependencies = [
  "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-vwplugin"
+version = "0.1.0"
+dependencies = [
  "rodeo-format",
 ]
