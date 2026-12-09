@@ -1,7 +1,20 @@
 //! rodeo-format's helpers as WebAssembly operations, for format/src/wasm.check.ts to compare with JavaScript's own.
 //! Not shipped: only the check loads it.
 
-use rodeo_format::{earcut::earcut, geometry::triangulate, js, text, tree, Value};
+use rodeo_format::{earcut::earcut, geometry::triangulate, js, polyclip, text, tree, Value};
+
+/// a MultiPolygon as Value lists: polygons of rings, each ring a flat list of x, y
+fn multi_poly(v: &Value) -> polyclip::MultiPoly {
+    v.as_arr()
+        .unwrap_or(&[])
+        .iter()
+        .map(|poly| poly.as_arr().unwrap_or(&[]).iter().map(|ring| nums(ring).chunks_exact(2).map(|p| [p[0], p[1]]).collect()).collect())
+        .collect()
+}
+
+fn multi_value(m: &polyclip::MultiPoly) -> Value {
+    Value::Arr(m.iter().map(|poly| Value::Arr(poly.iter().map(|ring| Value::Nums(ring.iter().flatten().copied().collect())).collect())).collect())
+}
 
 /// Recursion `n` calls deep, each holding a frame, so a large `n` overflows the stack (wasm.check.ts's overflow check).
 #[inline(never)]
@@ -200,6 +213,51 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }),
         // hands its input to the TypeScript, with the input as the reason (wasm.ts gives NO_WASM)
         40 => return Err(rodeo_format::wasm::to_typescript(input.as_str().unwrap_or(""))),
+        // js::sort_by. Input [numbers, mode, stream]. Mode 0 sorts the numbers by a - b. Mode 1 sorts the indices
+        // 0..n of the numbers, answering each comparator call with the next number of `stream` (0 once it runs out)
+        // and recording the pair of indices it was called with: returns [order, pairs as a flat list].
+        32 => {
+            let numbers = nums(input.at(0));
+            let mode = input.at(1).as_f64().unwrap_or(0.0) as u32;
+            if mode == 0 {
+                let mut v = numbers;
+                js::sort_by(&mut v, |a, b| a - b);
+                Value::Nums(v)
+            } else {
+                let stream = nums(input.at(2));
+                let mut next = 0usize;
+                let mut pairs: Vec<f64> = Vec::new();
+                let mut v: Vec<usize> = (0..numbers.len()).collect();
+                js::sort_by(&mut v, |a, b| {
+                    pairs.push(*a as f64);
+                    pairs.push(*b as f64);
+                    let r = stream.get(next).copied().unwrap_or(0.0);
+                    next += 1;
+                    r
+                });
+                Value::Arr(vec![Value::Nums(v.into_iter().map(|i| i as f64).collect()), Value::Nums(pairs)])
+            }
+        }
+        // polyclip. Input [operation, geometries], each geometry a MultiPolygon (see multi_poly). Returns [true, result]
+        // or [false, message]: the message of the error polygon-clipping throws, as a string.
+        33 => {
+            let name = input.at(0).as_str().unwrap_or("").to_string();
+            let geoms: Vec<polyclip::MultiPoly> = input.at(1).as_arr().unwrap_or(&[]).iter().map(multi_poly).collect();
+            let Some((first, rest)) = geoms.split_first() else {
+                return Ok(Value::Arr(vec![Value::Bool(false), Value::Str("no geometry".to_string())]));
+            };
+            let res = match name.as_str() {
+                "union" => polyclip::union(first, rest),
+                "intersection" => polyclip::intersection(first, rest),
+                "xor" => polyclip::xor(first, rest),
+                "difference" => polyclip::difference(first, rest),
+                _ => return Err(format!("no operation {name}")),
+            };
+            match res {
+                Ok(m) => Value::Arr(vec![Value::Bool(true), multi_value(&m)]),
+                Err(message) => Value::Arr(vec![Value::Bool(false), Value::Str(message)]),
+            }
+        }
         _ => return Err(format!("no operation {op}")),
     })
 }

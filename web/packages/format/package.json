@@ -20,6 +20,9 @@
   "dependencies": {
     "earcut": "3.0.1"
   },
+  "devDependencies": {
+    "polygon-clipping": "0.15.7"
+  },
   "homepage": "https://rodeo.build",
   "repository": {
     "type": "git",

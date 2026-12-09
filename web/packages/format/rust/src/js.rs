@@ -906,3 +906,538 @@ fn utf16(bytes: &[u8], big_endian: bool, keep_bom: bool) -> String {
     }
     out
 }
+
+// ---- Array.prototype.sort ------------------------------------------------------------------------------------------
+
+/// `arr.sort((a, b) => cmp(a, b))` as V8 does it: TimSort (v8's third_party/v8/builtins/array-sort.tq, after
+/// CPython's listsort), calling the comparator on the same pairs, in the same order, as V8 does. A result is "less"
+/// only when it is `< 0`, so NaN counts as equal (V8 turns NaN into 0), and -0 is not less. The sort is stable, and
+/// it never panics, whatever the comparator (Rust's own sort_by may panic on a comparator that is not a total order).
+///
+/// V8 moves the elements themselves; this sorts a permutation of their indices, which calls the comparator on the
+/// same elements in the same order, then moves each element once. So it needs no `Clone`.
+pub fn sort_by<T>(v: &mut Vec<T>, mut cmp: impl FnMut(&T, &T) -> f64) {
+    let n = v.len();
+    if n < 2 {
+        return;
+    }
+    let mut perm: Vec<usize> = (0..n).collect();
+    {
+        let items: &[T] = v.as_slice();
+        let mut c = |a: usize, b: usize| -> f64 {
+            let r = cmp(&items[a], &items[b]);
+            if r.is_nan() {
+                0.0
+            } else {
+                r
+            }
+        };
+        tim_sort(&mut perm, &mut c);
+    }
+    let mut slots: Vec<Option<T>> = std::mem::take(v).into_iter().map(Some).collect();
+    let mut out = Vec::with_capacity(n);
+    for &i in &perm {
+        if let Some(x) = slots[i].take() {
+            out.push(x);
+        }
+    }
+    *v = out;
+}
+
+type Cmp<'c> = dyn FnMut(usize, usize) -> f64 + 'c;
+
+const MIN_GALLOP: usize = 7;
+
+enum End {
+    Succeed,
+    CopyB,
+    CopyA,
+}
+
+fn min_run_length(mut n: usize) -> usize {
+    let mut r = 0;
+    while n >= 64 {
+        r |= n & 1;
+        n >>= 1;
+    }
+    n + r
+}
+
+fn tim_sort(work: &mut [usize], cmp: &mut Cmp) {
+    let length = work.len();
+    if length < 2 {
+        return;
+    }
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut min_gallop = MIN_GALLOP;
+    let min_run = min_run_length(length);
+    let mut remaining = length;
+    let mut low = 0;
+    while remaining != 0 {
+        let mut current = count_and_make_run(work, low, low + remaining, cmp);
+        if current < min_run {
+            let forced = min_run.min(remaining);
+            binary_insertion_sort(work, low, low + current, low + forced, cmp);
+            current = forced;
+        }
+        runs.push((low, current));
+        merge_collapse(work, &mut runs, &mut min_gallop, cmp);
+        low += current;
+        remaining -= current;
+    }
+    merge_force_collapse(work, &mut runs, &mut min_gallop, cmp);
+}
+
+fn count_and_make_run(work: &mut [usize], low_arg: usize, high: usize, cmp: &mut Cmp) -> usize {
+    let low = low_arg + 1;
+    if low == high {
+        return 1;
+    }
+    let mut run_length = 2;
+    let element_low = work[low];
+    let element_low_pre = work[low - 1];
+    let mut order = cmp(element_low, element_low_pre);
+    let is_descending = order < 0.0;
+    let mut previous = element_low;
+    for idx in low + 1..high {
+        let current = work[idx];
+        order = cmp(current, previous);
+        if is_descending {
+            if order >= 0.0 {
+                break;
+            }
+        } else if order < 0.0 {
+            break;
+        }
+        previous = current;
+        run_length += 1;
+    }
+    if is_descending {
+        work[low_arg..low_arg + run_length].reverse();
+    }
+    run_length
+}
+
+fn binary_insertion_sort(work: &mut [usize], low: usize, start_arg: usize, high: usize, cmp: &mut Cmp) {
+    let mut start = if low == start_arg { start_arg + 1 } else { start_arg };
+    while start < high {
+        let mut left = low;
+        let mut right = start;
+        let pivot = work[start];
+        while left < right {
+            let mid = left + ((right - left) >> 1);
+            let order = cmp(pivot, work[mid]);
+            if order < 0.0 {
+                right = mid;
+            } else {
+                left = mid + 1;
+            }
+        }
+        let mut p = start;
+        while p > left {
+            work[p] = work[p - 1];
+            p -= 1;
+        }
+        work[left] = pivot;
+        start += 1;
+    }
+}
+
+fn run_invariant_established(runs: &[(usize, usize)], n: usize) -> bool {
+    if n < 2 {
+        return true;
+    }
+    runs[n - 2].1 > runs[n - 1].1 + runs[n].1
+}
+
+fn merge_collapse(work: &mut [usize], runs: &mut Vec<(usize, usize)>, min_gallop: &mut usize, cmp: &mut Cmp) {
+    while runs.len() > 1 {
+        let mut n = runs.len() - 2;
+        if !run_invariant_established(runs, n + 1) || !run_invariant_established(runs, n) {
+            if runs[n - 1].1 < runs[n + 1].1 {
+                n -= 1;
+            }
+            merge_at(work, runs, min_gallop, n, cmp);
+        } else if runs[n].1 <= runs[n + 1].1 {
+            merge_at(work, runs, min_gallop, n, cmp);
+        } else {
+            break;
+        }
+    }
+}
+
+fn merge_force_collapse(work: &mut [usize], runs: &mut Vec<(usize, usize)>, min_gallop: &mut usize, cmp: &mut Cmp) {
+    while runs.len() > 1 {
+        let mut n = runs.len() - 2;
+        if n > 0 && runs[n - 1].1 < runs[n + 1].1 {
+            n -= 1;
+        }
+        merge_at(work, runs, min_gallop, n, cmp);
+    }
+}
+
+fn merge_at(work: &mut [usize], runs: &mut Vec<(usize, usize)>, min_gallop: &mut usize, i: usize, cmp: &mut Cmp) {
+    let stack_size = runs.len();
+    let (mut base_a, mut length_a) = runs[i];
+    let (base_b, mut length_b) = runs[i + 1];
+    runs[i].1 = length_a + length_b;
+    if i + 3 == stack_size {
+        runs[i + 1] = runs[i + 2];
+    }
+    runs.pop();
+    let key_right = work[base_b];
+    let k = gallop_right(work, key_right, base_a, length_a, 0, cmp);
+    base_a += k;
+    length_a -= k;
+    if length_a == 0 {
+        return;
+    }
+    let key_left = work[base_a + length_a - 1];
+    length_b = gallop_left(work, key_left, base_b, length_b, length_b - 1, cmp);
+    if length_b == 0 {
+        return;
+    }
+    if length_a <= length_b {
+        merge_low(work, base_a, length_a, base_b, length_b, min_gallop, cmp);
+    } else {
+        merge_high(work, base_a, length_a, base_b, length_b, min_gallop, cmp);
+    }
+}
+
+/// V8's GallopLeft: where `key` goes in arr[base..base+length], searching from `hint`. Its offsets run negative
+/// (a hint of 0 gives -1 at the edge), so they are signed here, as they are in V8.
+fn gallop_left(arr: &[usize], key: usize, base: usize, length: usize, hint: usize, cmp: &mut Cmp) -> usize {
+    let (base, length, hint) = (base as i64, length as i64, hint as i64);
+    let mut last_ofs: i64 = 0;
+    let mut offset: i64 = 1;
+    let mut order = cmp(arr[(base + hint) as usize], key);
+    if order < 0.0 {
+        let max_ofs = length - hint;
+        while offset < max_ofs {
+            order = cmp(arr[(base + hint + offset) as usize], key);
+            if order >= 0.0 {
+                break;
+            }
+            last_ofs = offset;
+            offset = (offset << 1) + 1;
+        }
+        if offset > max_ofs {
+            offset = max_ofs;
+        }
+        last_ofs += hint;
+        offset += hint;
+    } else {
+        let max_ofs = hint + 1;
+        while offset < max_ofs {
+            order = cmp(arr[(base + hint - offset) as usize], key);
+            if order < 0.0 {
+                break;
+            }
+            last_ofs = offset;
+            offset = (offset << 1) + 1;
+        }
+        if offset > max_ofs {
+            offset = max_ofs;
+        }
+        let tmp = last_ofs;
+        last_ofs = hint - offset;
+        offset = hint - tmp;
+    }
+    last_ofs += 1;
+    while last_ofs < offset {
+        let m = last_ofs + ((offset - last_ofs) >> 1);
+        order = cmp(arr[(base + m) as usize], key);
+        if order < 0.0 {
+            last_ofs = m + 1;
+        } else {
+            offset = m;
+        }
+    }
+    offset as usize
+}
+
+/// V8's GallopRight: as gallop_left, but the position after any run of elements equal to `key`.
+fn gallop_right(arr: &[usize], key: usize, base: usize, length: usize, hint: usize, cmp: &mut Cmp) -> usize {
+    let (base, length, hint) = (base as i64, length as i64, hint as i64);
+    let mut last_ofs: i64 = 0;
+    let mut offset: i64 = 1;
+    let mut order = cmp(key, arr[(base + hint) as usize]);
+    if order < 0.0 {
+        let max_ofs = hint + 1;
+        while offset < max_ofs {
+            order = cmp(key, arr[(base + hint - offset) as usize]);
+            if order >= 0.0 {
+                break;
+            }
+            last_ofs = offset;
+            offset = (offset << 1) + 1;
+        }
+        if offset > max_ofs {
+            offset = max_ofs;
+        }
+        let tmp = last_ofs;
+        last_ofs = hint - offset;
+        offset = hint - tmp;
+    } else {
+        let max_ofs = length - hint;
+        while offset < max_ofs {
+            order = cmp(key, arr[(base + hint + offset) as usize]);
+            if order < 0.0 {
+                break;
+            }
+            last_ofs = offset;
+            offset = (offset << 1) + 1;
+        }
+        if offset > max_ofs {
+            offset = max_ofs;
+        }
+        last_ofs += hint;
+        offset += hint;
+    }
+    last_ofs += 1;
+    while last_ofs < offset {
+        let m = last_ofs + ((offset - last_ofs) >> 1);
+        order = cmp(key, arr[(base + m) as usize]);
+        if order < 0.0 {
+            offset = m;
+        } else {
+            last_ofs = m + 1;
+        }
+    }
+    offset as usize
+}
+
+/// V8's MergeLow: run A (copied to temp) is the shorter, merged forwards.
+fn merge_low(work: &mut [usize], base_a: usize, length_a: usize, base_b: usize, length_b: usize, min_gallop: &mut usize, cmp: &mut Cmp) {
+    let (mut length_a, mut length_b) = (length_a, length_b);
+    let temp: Vec<usize> = work[base_a..base_a + length_a].to_vec();
+    let mut dest = base_a;
+    let mut cursor_temp = 0usize;
+    let mut cursor_b = base_b;
+    work[dest] = work[cursor_b];
+    dest += 1;
+    cursor_b += 1;
+    let end = 'run: {
+        length_b -= 1;
+        if length_b == 0 {
+            break 'run End::Succeed;
+        }
+        if length_a == 1 {
+            break 'run End::CopyB;
+        }
+        let mut mg = *min_gallop;
+        loop {
+            let mut wins_a = 0usize;
+            let mut wins_b = 0usize;
+            loop {
+                let order = cmp(work[cursor_b], temp[cursor_temp]);
+                if order < 0.0 {
+                    work[dest] = work[cursor_b];
+                    dest += 1;
+                    cursor_b += 1;
+                    wins_b += 1;
+                    length_b -= 1;
+                    wins_a = 0;
+                    if length_b == 0 {
+                        break 'run End::Succeed;
+                    }
+                    if wins_b >= mg {
+                        break;
+                    }
+                } else {
+                    work[dest] = temp[cursor_temp];
+                    dest += 1;
+                    cursor_temp += 1;
+                    wins_a += 1;
+                    length_a -= 1;
+                    wins_b = 0;
+                    if length_a == 1 {
+                        break 'run End::CopyB;
+                    }
+                    if wins_a >= mg {
+                        break;
+                    }
+                }
+            }
+            mg += 1;
+            let mut first = true;
+            while wins_a >= MIN_GALLOP || wins_b >= MIN_GALLOP || first {
+                first = false;
+                mg = if mg > 1 { mg - 1 } else { 1 };
+                *min_gallop = mg;
+                wins_a = gallop_right(&temp, work[cursor_b], cursor_temp, length_a, 0, cmp);
+                if wins_a > 0 {
+                    work[dest..dest + wins_a].copy_from_slice(&temp[cursor_temp..cursor_temp + wins_a]);
+                    dest += wins_a;
+                    cursor_temp += wins_a;
+                    length_a -= wins_a;
+                    if length_a == 1 {
+                        break 'run End::CopyB;
+                    }
+                    if length_a == 0 {
+                        break 'run End::Succeed;
+                    }
+                }
+                work[dest] = work[cursor_b];
+                dest += 1;
+                cursor_b += 1;
+                length_b -= 1;
+                if length_b == 0 {
+                    break 'run End::Succeed;
+                }
+                wins_b = gallop_left(work, temp[cursor_temp], cursor_b, length_b, 0, cmp);
+                if wins_b > 0 {
+                    work.copy_within(cursor_b..cursor_b + wins_b, dest);
+                    dest += wins_b;
+                    cursor_b += wins_b;
+                    length_b -= wins_b;
+                    if length_b == 0 {
+                        break 'run End::Succeed;
+                    }
+                }
+                work[dest] = temp[cursor_temp];
+                dest += 1;
+                cursor_temp += 1;
+                length_a -= 1;
+                if length_a == 1 {
+                    break 'run End::CopyB;
+                }
+            }
+            mg += 1;
+            *min_gallop = mg;
+        }
+    };
+    match end {
+        End::Succeed => {
+            if length_a > 0 {
+                work[dest..dest + length_a].copy_from_slice(&temp[cursor_temp..cursor_temp + length_a]);
+            }
+        }
+        _ => {
+            work.copy_within(cursor_b..cursor_b + length_b, dest);
+            work[dest + length_b] = temp[cursor_temp];
+        }
+    }
+}
+
+/// V8's MergeHigh: run B (copied to temp) is the shorter, merged backwards. Its cursors go below zero at the end
+/// (as V8's do), so they are signed.
+fn merge_high(work: &mut [usize], base_a: usize, length_a: usize, base_b: usize, length_b: usize, min_gallop: &mut usize, cmp: &mut Cmp) {
+    let (mut length_a, mut length_b) = (length_a, length_b);
+    let temp: Vec<usize> = work[base_b..base_b + length_b].to_vec();
+    let mut dest = (base_b + length_b) as i64 - 1;
+    let mut cursor_temp = length_b as i64 - 1;
+    let mut cursor_a = (base_a + length_a) as i64 - 1;
+    work[dest as usize] = work[cursor_a as usize];
+    dest -= 1;
+    cursor_a -= 1;
+    let end = 'run: {
+        length_a -= 1;
+        if length_a == 0 {
+            break 'run End::Succeed;
+        }
+        if length_b == 1 {
+            break 'run End::CopyA;
+        }
+        let mut mg = *min_gallop;
+        loop {
+            let mut wins_a = 0usize;
+            let mut wins_b = 0usize;
+            loop {
+                let order = cmp(temp[cursor_temp as usize], work[cursor_a as usize]);
+                if order < 0.0 {
+                    work[dest as usize] = work[cursor_a as usize];
+                    dest -= 1;
+                    cursor_a -= 1;
+                    wins_a += 1;
+                    length_a -= 1;
+                    wins_b = 0;
+                    if length_a == 0 {
+                        break 'run End::Succeed;
+                    }
+                    if wins_a >= mg {
+                        break;
+                    }
+                } else {
+                    work[dest as usize] = temp[cursor_temp as usize];
+                    dest -= 1;
+                    cursor_temp -= 1;
+                    wins_b += 1;
+                    length_b -= 1;
+                    wins_a = 0;
+                    if length_b == 1 {
+                        break 'run End::CopyA;
+                    }
+                    if wins_b >= mg {
+                        break;
+                    }
+                }
+            }
+            mg += 1;
+            let mut first = true;
+            while wins_a >= MIN_GALLOP || wins_b >= MIN_GALLOP || first {
+                first = false;
+                mg = if mg > 1 { mg - 1 } else { 1 };
+                *min_gallop = mg;
+                let k = gallop_right(work, temp[cursor_temp as usize], base_a, length_a, length_a - 1, cmp);
+                wins_a = length_a - k;
+                if wins_a > 0 {
+                    dest -= wins_a as i64;
+                    cursor_a -= wins_a as i64;
+                    let (src, dst) = ((cursor_a + 1) as usize, (dest + 1) as usize);
+                    work.copy_within(src..src + wins_a, dst);
+                    length_a -= wins_a;
+                    if length_a == 0 {
+                        break 'run End::Succeed;
+                    }
+                }
+                work[dest as usize] = temp[cursor_temp as usize];
+                dest -= 1;
+                cursor_temp -= 1;
+                length_b -= 1;
+                if length_b == 1 {
+                    break 'run End::CopyA;
+                }
+                let k = gallop_left(&temp, work[cursor_a as usize], 0, length_b, length_b - 1, cmp);
+                wins_b = length_b - k;
+                if wins_b > 0 {
+                    dest -= wins_b as i64;
+                    cursor_temp -= wins_b as i64;
+                    let (src, dst) = ((cursor_temp + 1) as usize, (dest + 1) as usize);
+                    work[dst..dst + wins_b].copy_from_slice(&temp[src..src + wins_b]);
+                    length_b -= wins_b;
+                    if length_b == 1 {
+                        break 'run End::CopyA;
+                    }
+                    if length_b == 0 {
+                        break 'run End::Succeed;
+                    }
+                }
+                work[dest as usize] = work[cursor_a as usize];
+                dest -= 1;
+                cursor_a -= 1;
+                length_a -= 1;
+                if length_a == 0 {
+                    break 'run End::Succeed;
+                }
+            }
+            mg += 1;
+            *min_gallop = mg;
+        }
+    };
+    match end {
+        End::Succeed => {
+            if length_b > 0 {
+                let start = (dest - (length_b as i64 - 1)) as usize;
+                work[start..start + length_b].copy_from_slice(&temp[..length_b]);
+            }
+        }
+        _ => {
+            dest -= length_a as i64;
+            cursor_a -= length_a as i64;
+            let (src, dst) = ((cursor_a + 1) as usize, (dest + 1) as usize);
+            work.copy_within(src..src + length_a, dst);
+            work[dest as usize] = temp[cursor_temp as usize];
+        }
+    }
+}

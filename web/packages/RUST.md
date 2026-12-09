@@ -62,6 +62,12 @@ own). [format/rust](format/rust) is `rodeo-format`, which every crate builds on:
   an object's keys in JavaScript's order: array indexes first, then as written, a repeated key in its first place with its
   last value) into `J`; `stringify` is JSON.stringify; `js_order` sorts entries into JavaScript's key order. A crate
   that reads JSON uses it rather than writing its own.
+- `polyclip.rs` (with `splay.rs` and `robust.rs`): polygon-clipping 0.15.7 (`union`, `intersection`, `xor`,
+  `difference` on `MultiPoly`s; a Polygon is a MultiPoly of one), on splaytree 3.2.3 and robust-predicates' orient2d,
+  step for step, the same rings and errors to the bit (format/src/polyclipWasm.check.ts). A reader that clips uses it.
+- `js::sort_by`: V8's Array.prototype.sort (TimSort), the comparator called on the same pairs in the same order. Use
+  it where the TypeScript sorts with a comparator that may tie or disagree with itself; Rust's own `sort_by` gives the
+  same order only for a consistent comparator, and may panic on one that isn't.
 - `wasm.rs`: the entry points and the allocator. A crate only writes `rodeo_format::exports!(call);`.
 
 Readers that use @rodeo.build/codecs (zip, zlib, gzip, XML, OLE compound files, TGA, PNG and the rest) take
@@ -92,7 +98,8 @@ your crate.
    - `array[i]` past the end is `undefined`.
    - `Number(undefined)` is NaN; `NaN | 0` is 0.
    - Comparisons with NaN are false.
-   - `sort` is stable: use `sort_by`, never `sort_unstable`. A comparator giving NaN counts as equal.
+   - `sort` is stable: use `sort_by`, never `sort_unstable`. A comparator giving NaN counts as equal. Where the
+     comparator can disagree with itself (floating-point near-ties, NaN), use `js::sort_by`, which is V8's own sort.
    - `sort()` with no comparator sorts by text, so `[10, 9, 1]` sorts to `[1, 10, 9]`.
    - Integer maths past 2^53 is not exact in JavaScript: use f64 wherever the TypeScript does.
    - `>>`, `<<`, `&` and `|` work on 32 bits after `to_int32`. `>>>` uses `to_uint32`.
