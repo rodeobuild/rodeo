@@ -869,7 +869,7 @@ pub fn build_maya_model(scene: &Scene, name: &str) -> Result<Value, String> {
         }
         out_parts.push(Value::Obj(o.0));
     }
-    let skipped = Value::Obj(ctx.skipped.0.iter().map(|(k, n)| (k.clone(), Value::Num(*n))).collect());
+    let skipped = Value::Obj(ctx.skipped.0.iter().map(|(k, n)| (k.clone().into(), Value::Num(*n))).collect());
     let mut out = Obj::new()
         .set("parts", Value::Arr(out_parts))
         .set("skipped", skipped)

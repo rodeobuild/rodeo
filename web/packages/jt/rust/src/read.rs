@@ -1169,8 +1169,8 @@ impl<'a> Walk<'a> {
 }
 
 /// The JS object of a set of named values, in the order given.
-fn obj(pairs: Vec<(&str, Value)>) -> Value {
-    Value::Obj(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+fn obj(pairs: Vec<(&'static str, Value)>) -> Value {
+    Value::Obj(pairs.into_iter().map(|(k, v)| (k.into(), v)).collect())
 }
 
 /// Reads a JT file into a model (parseJt): the MeshFile's parts, what was skipped, and its warnings and frame.
@@ -1282,7 +1282,7 @@ pub fn parse_jt(bytes: &[u8]) -> R<Value> {
             obj(pairs)
         })
         .collect();
-    let skipped_v = Value::Obj(walk.skipped.items.iter().map(|(k, n)| (k.clone(), Value::Num(*n as f64))).collect());
+    let skipped_v = Value::Obj(walk.skipped.items.iter().map(|(k, n)| (k.clone().into(), Value::Num(*n as f64))).collect());
     let warnings_v = Value::Arr(walk.warnings.iter().map(|w| js_string(w)).collect());
     Ok(obj(vec![
         ("parts", Value::Arr(parts)),

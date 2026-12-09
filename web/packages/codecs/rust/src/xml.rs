@@ -340,10 +340,10 @@ pub fn attr<'a>(node: &'a XmlNode, name: &str) -> Option<&'a str> {
 
 fn node_value(node: &XmlNode) -> Value {
     Value::Obj(vec![
-        ("name".to_string(), Value::Str(node.name.clone())),
-        ("attrs".to_string(), Value::Obj(node.attrs.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect())),
-        ("children".to_string(), Value::Arr(node.children.iter().map(node_value).collect())),
-        ("text".to_string(), Value::Str(node.text.clone())),
+        ("name".into(), Value::Str(node.name.clone())),
+        ("attrs".into(), Value::Obj(node.attrs.iter().map(|(k, v)| (k.clone().into(), Value::Str(v.clone()))).collect())),
+        ("children".into(), Value::Arr(node.children.iter().map(node_value).collect())),
+        ("text".into(), Value::Str(node.text.clone())),
     ])
 }
 

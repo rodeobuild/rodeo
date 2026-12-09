@@ -163,7 +163,7 @@ impl Rec {
     }
 
     fn to_value(&self) -> Value {
-        Value::Obj(self.keys.iter().zip(&self.vals).map(|(k, v)| (k.clone(), Value::Num(*v))).collect())
+        Value::Obj(self.keys.iter().zip(&self.vals).map(|(k, v)| (k.clone().into(), Value::Num(*v))).collect())
     }
 }
 

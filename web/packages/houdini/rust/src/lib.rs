@@ -35,7 +35,7 @@ fn value_of(v: &Json) -> Value {
             Err(_) => Value::Str16(s.clone()),
         },
         Json::Arr(items) => Value::Arr(items.iter().map(value_of).collect()),
-        Json::Obj(entries) => Value::Obj(entries.iter().map(|(k, x)| (String::from_utf16_lossy(k), value_of(x))).collect()),
+        Json::Obj(entries) => Value::Obj(entries.iter().map(|(k, x)| (String::from_utf16_lossy(k).into(), value_of(x))).collect()),
     }
 }
 

@@ -137,7 +137,7 @@ fn nonempty(s: Option<&str>) -> Option<&str> {
 
 fn put_opt<V: Into<Value>>(o: &mut Obj, key: &str, v: Option<V>) {
     if let Some(v) = v {
-        o.put(key, v);
+        o.put(key.to_string(), v);
     }
 }
 
@@ -829,7 +829,7 @@ pub fn read_bcf(bytes: &[u8], name: &str) -> Result<Value, String> {
         }
     }
 
-    let skipped = Value::Obj(ctx.skipped.into_iter().map(|(k, v)| (k, Value::Num(v))).collect());
+    let skipped = Value::Obj(ctx.skipped.into_iter().map(|(k, v)| (k.into(), Value::Num(v))).collect());
     let mut out = Obj::new()
         .set("version", version.as_str())
         .set("topics", Value::Arr(topics))

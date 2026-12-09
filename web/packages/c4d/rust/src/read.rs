@@ -214,7 +214,7 @@ pub fn read_c4d(bytes: &[u8], name: &str) -> Result<Value, String> {
     }
     let mut skipped_obj = Obj::new();
     for (label, n) in &skipped {
-        skipped_obj.put(label, *n);
+        skipped_obj.put(label.clone(), *n);
     }
     let warnings = (filleted > 0).then(|| {
         let what = if filleted == 1 { "1 cube is".to_string() } else { format!("{filleted} cubes are") };

@@ -139,7 +139,7 @@ fn line_shape(line: &Line) -> Value {
 fn count(skipped: &mut Obj, what: &str, n: usize) {
     if n > 0 {
         let before = skipped.get(what).and_then(Value::as_f64).unwrap_or(0.0);
-        skipped.put(what, before + n as f64);
+        skipped.put(what.to_string(), before + n as f64);
     }
 }
 

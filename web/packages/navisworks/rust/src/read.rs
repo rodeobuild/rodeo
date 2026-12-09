@@ -2027,7 +2027,7 @@ fn model_to_value(m: Model) -> Value {
         .parts
         .into_iter()
         .map(|p| {
-            let mut o: Vec<(String, Value)> = vec![
+            let mut o: Vec<(rodeo_format::Key, Value)> = vec![
                 ("name".into(), Value::Str(p.name)),
                 ("faces".into(), Value::F64s(p.faces)),
                 (
@@ -2049,16 +2049,16 @@ fn model_to_value(m: Model) -> Value {
                 o.push(("opacity".into(), Value::Num(op)));
             }
             if let Some(sets) = p.psets {
-                let psets: Vec<(String, Value)> = sets
+                let psets: Vec<(rodeo_format::Key, Value)> = sets
                     .into_iter()
-                    .map(|(n, props)| (n, Value::Arr(props.into_iter().map(prop_value).collect())))
+                    .map(|(n, props)| (n.into(), Value::Arr(props.into_iter().map(prop_value).collect())))
                     .collect();
                 o.push(("extras".into(), Value::Obj(vec![("ifc".into(), Value::Obj(vec![("psets".into(), Value::Obj(psets))]))])));
             }
             Value::Obj(o)
         })
         .collect();
-    let skipped = m.skipped.into_iter().map(|s| (s.kind, Value::Num(s.count))).collect();
+    let skipped = m.skipped.into_iter().map(|s| (s.kind.into(), Value::Num(s.count))).collect();
     Value::Obj(vec![
         ("parts".into(), Value::Arr(parts)),
         ("skipped".into(), Value::Obj(skipped)),

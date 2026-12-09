@@ -733,7 +733,7 @@ pub fn read_vox_with(bytes: &[u8], name: &str, merge: bool) -> Result<Value, Str
 
     let mut skipped = Obj::new();
     for (k, n) in &r.skipped {
-        skipped.put(k, *n);
+        skipped.put(k.clone(), *n);
     }
     let warnings = if r.looks.is_empty() {
         None

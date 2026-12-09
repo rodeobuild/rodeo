@@ -640,7 +640,7 @@ fn light_of(ty: &str, name: &str, attrs: &OMap<LVal>, m: &Mat) -> Result<(Value,
     let v = num("inputs:intensity", 1.0) * js::pow(2.0, num("inputs:exposure", 0.0));
     let at = apply(m, 0.0, 0.0, 0.0);
     let brightness = if v > 0.0 && v <= 10.0 { v } else { 1.0 };
-    let mut o: Vec<(String, Value)> = vec![
+    let mut o: Vec<(rodeo_format::Key, Value)> = vec![
         ("kind".into(), Value::Str(kind.into())),
         ("name".into(), Value::Str(name.into())),
         ("on".into(), Value::Bool(v != 0.0)),
@@ -1010,9 +1010,9 @@ impl<'a> Scene<'a> {
                 return None;
             }
             self.tag_names.insert(tag.clone());
-            let mut o = vec![("name".to_string(), Value::Str(tag.clone()))];
+            let mut o = vec![("name".into(), Value::Str(tag.clone()))];
             if let Some(c) = colour {
-                o.push(("color".to_string(), c.value()));
+                o.push(("color".into(), c.value()));
             }
             self.tags.push(Value::Obj(o));
         }
@@ -1109,7 +1109,7 @@ impl<'a> Scene<'a> {
             _ => None,
         };
         let surface_colour = surface.color.or(colour);
-        let mut part: Vec<(String, Value)> = vec![("name".into(), Value::Str(name)), ("faces".into(), Value::Arr(faces))];
+        let mut part: Vec<(rodeo_format::Key, Value)> = vec![("name".into(), Value::Str(name)), ("faces".into(), Value::Arr(faces))];
         if let Some(c) = surface_colour {
             part.push(("color".into(), c.value()));
         }
@@ -1216,7 +1216,7 @@ impl<'a> Scene<'a> {
                 Some(pp) => self.arena.prims[pp].name.clone(),
                 None => path.clone(),
             };
-            let mut content: Vec<(String, Value)> = vec![
+            let mut content: Vec<(rodeo_format::Key, Value)> = vec![
                 ("parts".into(), Value::Arr(bucket.parts)),
                 ("groups".into(), Value::Arr(Vec::new())),
                 ("instances".into(), Value::Arr(bucket.instances)),
@@ -1260,7 +1260,7 @@ impl<'a> Scene<'a> {
                 world = mul(&world, &scale3(s[0], s[1], s[2]));
             }
             let matrix = tree::placement_of(&row_major(&world));
-            let mut inst: Vec<(String, Value)> = vec![("symbol".into(), Value::Num((base + k as usize) as f64)), ("matrix".into(), Value::Nums(matrix.to_vec()))];
+            let mut inst: Vec<(rodeo_format::Key, Value)> = vec![("symbol".into(), Value::Num((base + k as usize) as f64)), ("matrix".into(), Value::Nums(matrix.to_vec()))];
             if !group.is_empty() {
                 inst.push(("group".into(), Value::Str(group.to_string())));
             }
@@ -1619,12 +1619,12 @@ pub fn scene_of(arena: Arena, meta: &OMap<LVal>, prims: &[usize], asset: Option<
 
     let top = scene.stack.pop().unwrap_or_default();
     let has_tree = !scene.symbols.is_empty() || !top.lines.is_empty() || !top.points.is_empty() || !top.instances.is_empty();
-    let mut out: Vec<(String, Value)> = Vec::new();
+    let mut out: Vec<(rodeo_format::Key, Value)> = Vec::new();
     let mut tree_part: Option<Value> = None;
     let mut parts = Vec::new();
     if has_tree {
         let node = tree::tree_top(top.parts.clone(), top.instances.clone(), Vec::new());
-        let mut topv: Vec<(String, Value)> = match node {
+        let mut topv: Vec<(rodeo_format::Key, Value)> = match node {
             Value::Obj(o) => o,
             _ => Vec::new(),
         };
@@ -1642,7 +1642,7 @@ pub fn scene_of(arena: Arena, meta: &OMap<LVal>, prims: &[usize], asset: Option<
     if let Some(t) = tree_part {
         out.push(("tree".into(), t));
     }
-    let skipped: Vec<(String, Value)> = scene.skipped.items.iter().map(|(k, v)| (k.clone(), Value::Num(*v))).collect();
+    let skipped: Vec<(rodeo_format::Key, Value)> = scene.skipped.items.iter().map(|(k, v)| (k.clone().into(), Value::Num(*v))).collect();
     out.push(("skipped".into(), Value::Obj(skipped)));
     out.push(("metersPerUnit".into(), Value::Num(mpu)));
     let up = if matches!(meta.get("upAxis"), Some(LVal::Str(s)) if s == "Z") { "Z" } else { "Y" };

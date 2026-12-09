@@ -352,7 +352,7 @@ impl Walk<'_> {
             Some(Value::Num(n)) => *n,
             _ => 0.0,
         };
-        self.skipped.put(key, n + 1.0);
+        self.skipped.put(key.to_string(), n + 1.0);
     }
 
     fn visit(&mut self, o: &Obj3, parent: &Xf) -> Result<(), String> {

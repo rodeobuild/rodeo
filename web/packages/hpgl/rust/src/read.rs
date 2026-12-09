@@ -1273,7 +1273,7 @@ pub fn parse_hpgl(bytes: &[u8]) -> Result<Value, String> {
     let entities: Vec<Value> = p.entities.iter().map(entity_value).collect();
     let mut skipped = Obj::new();
     for (k, v) in &p.skipped {
-        skipped.put(k, *v);
+        skipped.put(k.clone(), *v);
     }
     Ok(drawing(entities, skipped))
 }

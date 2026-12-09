@@ -66,7 +66,7 @@ impl Counts {
     }
 
     fn into_value(self) -> Value {
-        Value::Obj(self.order.into_iter().map(|(k, n)| (k, Value::Num(n))).collect())
+        Value::Obj(self.order.into_iter().map(|(k, n)| (k.into(), Value::Num(n))).collect())
     }
 }
 

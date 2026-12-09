@@ -599,7 +599,7 @@ pub fn parse_rvm_att(text: &str) -> Value {
             .iter()
             .zip(groups.recs.iter())
             .map(|(name, rec)| {
-                let obj = Value::Obj(rec.items.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect());
+                let obj = Value::Obj(rec.items.iter().map(|(k, v)| (k.clone().into(), Value::Str(v.clone()))).collect());
                 (Value::Str(name.clone()), obj)
             })
             .collect(),
@@ -1068,7 +1068,7 @@ fn finish(b: &Build, atts: &Atts, matched: &mut HashSet<String>) -> Option<Obj> 
         node = node.set("lines", lines_value(&b.lines));
     }
     if let Some(rec) = own {
-        let attrs: Vec<(String, Value)> = rec.items.iter().map(|(k, v)| (k.clone(), Value::Str(v.clone()))).collect();
+        let attrs: Vec<(rodeo_format::value::Key, Value)> = rec.items.iter().map(|(k, v)| (k.clone().into(), Value::Str(v.clone()))).collect();
         node = node.set("attributes", Value::Obj(attrs));
         matched.insert(b.name.clone());
     }
@@ -1103,7 +1103,7 @@ pub fn read_rvm(bytes: &[u8], name: &str, att: Option<Att>) -> Result<Value, Str
             warnings.push(format!("{} attribute group{} in the .att file match no group of the model", unmatched, if unmatched == 1 { "" } else { "s" }));
         }
     }
-    let skipped = Value::Obj(reader.skipped.iter().map(|(k, n)| (k.clone(), Value::Num(*n))).collect());
+    let skipped = Value::Obj(reader.skipped.iter().map(|(k, n)| (k.clone().into(), Value::Num(*n))).collect());
     let mut result = Obj::new()
         .set("parts", Value::Arr(Vec::new()))
         .set("skipped", skipped)

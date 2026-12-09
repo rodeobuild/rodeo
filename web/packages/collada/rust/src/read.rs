@@ -708,7 +708,7 @@ impl Skipped {
     }
 
     fn to_value(&self) -> Value {
-        Value::Obj(self.0.iter().map(|(k, v)| (k.clone(), Value::Num(*v))).collect())
+        Value::Obj(self.0.iter().map(|(k, v)| (k.clone().into(), Value::Num(*v))).collect())
     }
 }
 
@@ -2095,10 +2095,10 @@ pub fn parse_collada(text: &str, pictures: Picture<'_>) -> Result<Value, String>
     let instance_values: Vec<Value> = rd.instances.iter().map(|i| i.to_value()).collect();
     let mut top = match tree::tree_top(kept_values, instance_values, Vec::new()) {
         Value::Obj(kv) => kv,
-        other => vec![("value".to_string(), other)],
+        other => vec![("value".into(), other)],
     };
     if !rd.lines.is_empty() {
-        top.push(("lines".to_string(), Value::Arr(rd.lines.iter().map(|l| l.to_value()).collect())));
+        top.push(("lines".into(), Value::Arr(rd.lines.iter().map(|l| l.to_value()).collect())));
     }
     let symbols: Vec<Value> = rd
         .symbols

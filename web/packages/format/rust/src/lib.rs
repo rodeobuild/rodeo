@@ -18,4 +18,4 @@ pub mod tree;
 pub mod value;
 pub mod wasm;
 
-pub use value::{Obj, Value};
+pub use value::{Key, Obj, Value};

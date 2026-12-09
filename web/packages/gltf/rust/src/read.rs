@@ -404,7 +404,7 @@ fn j_value(j: &J) -> Value {
         J::Num(n) => Value::Num(*n),
         J::Str(s) => to_value(s),
         J::Arr(items) => Value::Arr(items.iter().map(j_value).collect()),
-        J::Obj(entries) => Value::Obj(entries.iter().map(|(k, v)| (lossy(k), j_value(v))).collect()),
+        J::Obj(entries) => Value::Obj(entries.iter().map(|(k, v)| (lossy(k).into(), j_value(v))).collect()),
     }
 }
 

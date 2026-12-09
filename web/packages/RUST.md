@@ -30,7 +30,9 @@ own). [format/rust](format/rust) is `rodeo-format`, which every crate builds on:
   objects with `Obj::new().set("key", v)`. Use `.set_opt` for the TypeScript's `...(x ? { key: x } : {})`, where a key
   is left out rather than set to undefined. Use `Value::Nums` for a `number[]`, and `Value::F32s`, `Value::Bytes` and
   the rest for typed arrays. Keys come out in the order they were set; integer-like keys come first, as in any
-  JavaScript object.
+  JavaScript object. A key is a `Key`: a `&'static str` the crate names costs no allocation, so name keys with
+  literals; a key made from the file's data is a `String` (`.set(name.clone(), v)`, or `(k.into(), v)` when building
+  `Value::Obj` from pairs).
 - `js.rs`: JavaScript's own rules where Rust's differ. Use these, never Rust's own, wherever the TypeScript does the
   same thing:
   - numbers: `round` (`Math.round`), `min`, `max`, `min_of`, `max_of` (NaN and -0 as `Math.min`/`max`), `sign`,

@@ -654,7 +654,7 @@ pub fn parse3ds(bytes: &[u8], files: &[(String, Vec<u8>)]) -> R<Value> {
     }
 
     let parts_value = Value::Arr(parts.iter().map(part_value).collect());
-    let skipped = Value::Obj(st.skipped.iter().map(|(k, n)| (k.to_string(), Value::Num(*n))).collect());
+    let skipped = Value::Obj(st.skipped.iter().map(|(k, n)| (k.to_string().into(), Value::Num(*n))).collect());
     let mut out = Obj::new().set("parts", parts_value).set("skipped", skipped);
     if !st.textures.is_empty() {
         let items: Vec<Value> = st
@@ -759,7 +759,7 @@ pub fn parse3ds_zip(bytes: &[u8]) -> R<Value> {
         all.push(Value::Str(msg));
         match kv.iter_mut().find(|(k, _)| k == "warnings") {
             Some(slot) => slot.1 = Value::Arr(all),
-            None => kv.push(("warnings".to_string(), Value::Arr(all))),
+            None => kv.push(("warnings".into(), Value::Arr(all))),
         }
     }
     Ok(out)

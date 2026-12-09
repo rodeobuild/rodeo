@@ -968,7 +968,7 @@ impl Counts {
     }
 
     fn to_value(&self) -> Value {
-        Value::Obj(self.items.iter().map(|(k, n)| (k.clone(), Value::Num(*n))).collect())
+        Value::Obj(self.items.iter().map(|(k, n)| (k.clone().into(), Value::Num(*n))).collect())
     }
 }
 

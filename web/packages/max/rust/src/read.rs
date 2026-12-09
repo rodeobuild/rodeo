@@ -84,7 +84,7 @@ impl Tally {
 
     /// The tally as an object, its keys in order.
     pub fn value(&self) -> Value {
-        Value::Obj(self.0.iter().map(|(k, v)| (k.clone(), Value::Num(*v as f64))).collect())
+        Value::Obj(self.0.iter().map(|(k, v)| (k.clone().into(), Value::Num(*v as f64))).collect())
     }
 }
 

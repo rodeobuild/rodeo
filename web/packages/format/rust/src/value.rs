@@ -17,6 +17,134 @@
 //!  16 a string as UTF-16 code units, for one with an unpaired surrogate: u32 count, u16s
 //!  17 a whole number (an i32), read as a number
 
+/// An object key: a `&'static str` the crate names (no allocation, the common case) or a String it made. It reads
+/// as a `str` (Deref), compares by its text, and converts from `&'static str`, `String`, `&String` and `&Key`.
+#[derive(Clone)]
+pub enum Key {
+    Static(&'static str),
+    Owned(String),
+}
+
+impl Key {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Key::Static(s) => s,
+            Key::Owned(s) => s.as_str(),
+        }
+    }
+}
+
+impl std::ops::Deref for Key {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+impl std::borrow::Borrow<str> for Key {
+    fn borrow(&self) -> &str {
+        self.as_str()
+    }
+}
+impl AsRef<str> for Key {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+impl PartialEq for Key {
+    fn eq(&self, other: &Key) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+impl Eq for Key {}
+impl PartialEq<str> for Key {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+impl PartialEq<&str> for Key {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+impl PartialEq<String> for Key {
+    fn eq(&self, other: &String) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+impl PartialEq<Key> for str {
+    fn eq(&self, other: &Key) -> bool {
+        self == other.as_str()
+    }
+}
+impl PartialEq<Key> for &str {
+    fn eq(&self, other: &Key) -> bool {
+        *self == other.as_str()
+    }
+}
+impl PartialEq<Key> for String {
+    fn eq(&self, other: &Key) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+impl std::hash::Hash for Key {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        self.as_str().hash(h)
+    }
+}
+impl PartialOrd for Key {
+    fn partial_cmp(&self, other: &Key) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Key {
+    fn cmp(&self, other: &Key) -> std::cmp::Ordering {
+        self.as_str().cmp(other.as_str())
+    }
+}
+impl std::fmt::Debug for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+impl std::fmt::Display for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+impl From<&'static str> for Key {
+    fn from(s: &'static str) -> Key {
+        Key::Static(s)
+    }
+}
+impl From<&&'static str> for Key {
+    fn from(s: &&'static str) -> Key {
+        Key::Static(s)
+    }
+}
+impl From<String> for Key {
+    fn from(s: String) -> Key {
+        Key::Owned(s)
+    }
+}
+impl From<&String> for Key {
+    fn from(s: &String) -> Key {
+        Key::Owned(s.clone())
+    }
+}
+impl From<&Key> for Key {
+    fn from(k: &Key) -> Key {
+        k.clone()
+    }
+}
+impl From<Key> for String {
+    fn from(k: Key) -> String {
+        match k {
+            Key::Static(s) => s.to_string(),
+            Key::Owned(s) => s,
+        }
+    }
+}
+
 /// A JavaScript value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -29,7 +157,7 @@ pub enum Value {
     Str16(Vec<u16>),
     Arr(Vec<Value>),
     /// an object's keys and values, in the order they were set
-    Obj(Vec<(String, Value)>),
+    Obj(Vec<(Key, Value)>),
     Bytes(Vec<u8>),
     /// a plain number[]
     Nums(Vec<f64>),
@@ -119,7 +247,7 @@ impl Value {
 
 /// An object being built, keys in the order they are set (set again, a key keeps its place, as in JavaScript).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Obj(pub Vec<(String, Value)>);
+pub struct Obj(pub Vec<(Key, Value)>);
 
 impl Obj {
     pub fn new() -> Obj {
@@ -127,13 +255,13 @@ impl Obj {
     }
 
     /// Sets `key`, as `o[key] = value`.
-    pub fn set(mut self, key: &str, value: impl Into<Value>) -> Obj {
+    pub fn set(mut self, key: impl Into<Key>, value: impl Into<Value>) -> Obj {
         self.put(key, value);
         self
     }
 
     /// Sets `key` when there is a value, as the TypeScript's `...(x ? { key: x } : {})`.
-    pub fn set_opt<V: Into<Value>>(mut self, key: &str, value: Option<V>) -> Obj {
+    pub fn set_opt<V: Into<Value>>(mut self, key: impl Into<Key>, value: Option<V>) -> Obj {
         if let Some(v) = value {
             self.put(key, v);
         }
@@ -141,12 +269,13 @@ impl Obj {
     }
 
     /// Sets `key` in place.
-    pub fn put(&mut self, key: &str, value: impl Into<Value>) {
+    pub fn put(&mut self, key: impl Into<Key>, value: impl Into<Value>) {
+        let key = key.into();
         let v = value.into();
-        if let Some(slot) = self.0.iter_mut().find(|(k, _)| k == key) {
+        if let Some(slot) = self.0.iter_mut().find(|(k, _)| *k == key) {
             slot.1 = v;
         } else {
-            self.0.push((key.to_string(), v));
+            self.0.push((key, v));
         }
     }
 
@@ -472,7 +601,7 @@ impl<'a> Reader<'a> {
                 let mut kv = Vec::with_capacity(n.min(1 << 16));
                 for _ in 0..n {
                     let k = self.key()?;
-                    kv.push((k, self.value()?));
+                    kv.push((Key::Owned(k), self.value()?));
                 }
                 Value::Obj(kv)
             }
