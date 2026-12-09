@@ -328,7 +328,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return (await withWasm(import("@rodeo.build/usd"), "usd")).parseUsd(bytes);
     case "3dm": {
       progress("Loading the Rhino reader");
-      const [{ read3dmAll }, rhino] = await Promise.all([import("@rodeo.build/rhino/read"), libraries().rhino()]);
+      const [{ read3dmAll }, rhino] = await Promise.all([import("@rodeo.build/rhino/read"), libraries().rhino(), withWasm(import("@rodeo.build/rhino/wasm"), "rhino")]);
       // OpenCascade only for a file with breps saved without their render meshes (a Rhino 9 file's)
       try {
         return await read3dmAll(bytes, rhino, name, async () => {

@@ -9,6 +9,9 @@
 // file's model units when `alwaysModelDistances` is set, and in printed (paper) units when it is not: the page's units,
 // which openNURBS keeps as the document's page units (ON_3dmSettings m_PageUnitsAndTolerances).
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** One dash or gap of a linetype: its length in the file's units, and whether it is a line (a dash) or a space. */
 export interface RhinoLinetypeSegment {
   readonly length: number;
@@ -73,6 +76,12 @@ interface Chunk {
  * a .3dm file. A record that doesn't read is left out (the rest still come in), so a damaged table never throws.
  */
 export function readLinetypes(bytes: Uint8Array): RhinoLinetype[] {
+  const out = wasm.call(2, [bytes]);
+  return out === NO_WASM ? readLinetypesTs(bytes) : (out as RhinoLinetype[]);
+}
+
+/** The TypeScript reader behind readLinetypes (linetype.rs gives the same to the bit once the module is handed over). */
+export function readLinetypesTs(bytes: Uint8Array): RhinoLinetype[] {
   try {
     return read(bytes);
   } catch {

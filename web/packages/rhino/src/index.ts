@@ -11,6 +11,7 @@ import { parse3dm, read3dmAll, type BrepMesher, type Rhino, type RhinoMeshFile }
 import { export3dm, RHINO_DEFAULT, type RhinoModel, type RhinoOver, type RhinoVersion } from "./write.ts";
 
 export { rhinoSpec } from "./info.ts";
+export { wasm } from "./wasm.ts";
 export { parse3dm, read3dm, read3dmAll, HIDDEN_TAG, type BrepMesher, type Read3dmStep, type Rhino, type RhinoMeshFile } from "./read.ts";
 export { export3dm, rhinoTexturesOf, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoModel, type RhinoOver, type RhinoVersion, type RhinoTexture } from "./write.ts";
 

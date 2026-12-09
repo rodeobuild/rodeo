@@ -594,7 +594,8 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "usd":
       return (await withWasm(import("@rodeo.build/usd"), "usd")).parseUsd(bytes);
     case "3dm": {
-      const [{ read3dm }, rhino] = await Promise.all([import("@rodeo.build/rhino/read"), rhinoLib()]);
+      // rhino.wasm reads the chunks rhino3dm does not give (pages, properties, linetypes, mappings), beside rhino3dm
+      const [{ read3dm }, rhino] = await Promise.all([import("@rodeo.build/rhino/read"), rhinoLib(), withWasm(import("@rodeo.build/rhino/wasm"), "rhino")]);
       let meshing = false;
       try {
         return await stepThrough(read3dm(bytes, rhino, name), c?.card ? rhinoWatch(c, c.card, bytes.length) : undefined, async (step) => {

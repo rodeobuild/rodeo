@@ -17,10 +17,12 @@
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
-    }
+    },
+    "./rhino.wasm": "./rhino.wasm"
   },
   "files": [
     "dist/",
+    "rhino.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",

@@ -12,6 +12,8 @@
 // linetype display scale); the object table holds one record per object, a detail's being an ON_DetailView class
 // record holding its ON_3dmView.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import {
   chunkReader,
   constructionPlane,
@@ -121,6 +123,12 @@ const DETAIL_TYPE = 0x8000;
  * or damaged file): the caller then goes on without them. A setting that is short or damaged is left out alone.
  */
 export function readRhinoPages(bytes: Uint8Array, withDetails = true): RhinoPages | null {
+  const out = wasm.call(0, [bytes, withDetails]);
+  return out === NO_WASM ? readRhinoPagesTs(bytes, withDetails) : (out as RhinoPages | null);
+}
+
+/** The TypeScript reader behind readRhinoPages (pages.rs gives the same to the bit once the module is handed over). */
+export function readRhinoPagesTs(bytes: Uint8Array, withDetails = true): RhinoPages | null {
   try {
     return read(bytes, withDetails);
   } catch {

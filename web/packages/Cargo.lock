@@ -404,6 +404,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-rhino"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-rvm"
 version = "0.1.0"
 dependencies = [
