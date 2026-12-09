@@ -1091,6 +1091,8 @@ fn insert<'a, 'e>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &'e Entry, lay
         }
         j += 1.0;
     }
+    // read.ts's `block?.name ?? (rawOf(e, 2) ?? "").trim()`: the block's own name where it has one
+    let label: &str = block.name.as_deref().unwrap_or(raw_name);
     for att in attribs {
         if int(num_of(att, 70.0, 0.0)) & 1 != 0 {
             continue;
@@ -1099,7 +1101,7 @@ fn insert<'a, 'e>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &'e Entry, lay
         let att_layer = layer_of(att, Some(layer), &place.prefix);
         let by = Place { by_block: style.clone(), ..place.clone() };
         let att_style = style_of(att, &att_layer, &by, w);
-        let a = attribute_of(att, raw_name);
+        let a = attribute_of(att, label);
         let am = match &ocs {
             Some(o) => compose(&place.m, o),
             None => place.m,

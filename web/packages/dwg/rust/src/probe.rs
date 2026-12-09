@@ -146,7 +146,7 @@ fn mline_styles(bytes: &[u8]) -> Result<Value, String> {
     let mut out: Vec<(Value, Value)> = Vec::new();
     for (handle, _) in &db.mline_styles.items {
         if let Some(e) = crate::parts::mline_style_entry(&db, *handle) {
-            let style = rodeo_dxf::objects::mline_style_of(&crate::assemble::dx_entry(&e, &std::collections::HashMap::new()));
+            let style = rodeo_dxf::objects::mline_style_of(&crate::assemble::dx_entry(&e));
             out.push((Value::Str(crate::objects::hex_upper(*handle)), rodeo_dxf::objects::mline_style_value(&style)));
         }
     }

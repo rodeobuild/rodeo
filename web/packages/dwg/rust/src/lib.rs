@@ -10,6 +10,7 @@
 pub mod acis;
 pub mod assemble;
 pub mod info;
+pub mod jsx;
 pub mod parse;
 pub mod bits;
 pub mod bytes;

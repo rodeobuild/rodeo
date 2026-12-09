@@ -21,7 +21,7 @@ pub fn pair(code: f64, value: String) -> Pair {
 }
 
 pub fn num(code: f64, x: f64) -> Pair {
-    pair(code, js::num_to_string(x))
+    pair(code, crate::jsx::num_string(x))
 }
 
 /// Group codes 10 and 20 (or code and code + 10) for a point.

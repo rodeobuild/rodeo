@@ -15,12 +15,14 @@ pub struct Xref {
     pub base: (f64, f64),
 }
 
-/// read.ts's Block: its base point and the entities in it.
+/// read.ts's Block: its base point and the entities in it, and its own name where the map keys it otherwise (the DWG
+/// readers key blocks by handle or by order; a DXF block is keyed by its name and has none).
 #[derive(Clone, Debug)]
 pub struct Block {
     pub base: (f64, f64),
     pub base_z: f64,
     pub entries: Vec<Entry>,
+    pub name: Option<String>,
 }
 
 /// read.ts's blocksOf: the blocks by upper-case name, and the xref blocks (a BLOCK whose flags (70) have 4 or 8, its
@@ -54,7 +56,7 @@ pub fn blocks_of(list: Vec<Entry>) -> (Ordered<Block>, Vec<Xref>) {
             if let Some(x) = xref.take() {
                 xrefs.push(x);
             } else if let Some(entries) = body.take() {
-                blocks.set(name.clone(), Block { base, base_z, entries });
+                blocks.set(name.clone(), Block { base, base_z, entries, name: None });
             }
             body = None;
             xref = None;
