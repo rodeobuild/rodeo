@@ -327,57 +327,10 @@ fn binary_pairs(bytes: &[u8]) -> Result<Vec<Pair>, String> {
     Ok(pairs)
 }
 
-/// `\U+XXXX` (4 to 8 hex digits) and `\M+nXXXX` escapes as the characters they name (read.ts's unicodeEscapes). The
-/// \M+ escapes name characters of the East Asian code pages, which only the engine decodes: they are handed to the
-/// TypeScript, as is a \U+ escape that names a lone surrogate (a Rust string cannot hold one).
+/// `\U+XXXX` (4 to 8 hex digits) and `\M+nXXXX` escapes as the characters they name (read.ts's unicodeEscapes): the
+/// port in text.rs, which computes the Johab escapes and hands the other code pages to the TypeScript.
 pub fn unicode_escapes(raw: &str) -> Result<String, String> {
-    let b = raw.as_bytes();
-    let mut out = String::with_capacity(raw.len());
-    let mut from = 0;
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] != b'\\' {
-            i += 1;
-            continue;
-        }
-        if b.get(i + 1) == Some(&b'M') && b.get(i + 2) == Some(&b'+') && matches!(b.get(i + 3), Some(b'1'..=b'5')) && hex_run(b, i + 4) >= 4 {
-            return Err(to_typescript("a \\M+ code page escape"));
-        }
-        if b.get(i + 1) == Some(&b'U') && b.get(i + 2) == Some(&b'+') {
-            let n = hex_run(b, i + 3).min(8);
-            if n >= 4 {
-                out.push_str(&raw[from..i]);
-                out.push_str(&code_point_escape(&raw[i + 3..i + 3 + n])?);
-                i += 3 + n;
-                from = i;
-                continue;
-            }
-        }
-        i += 1;
-    }
-    out.push_str(&raw[from..]);
-    Ok(out)
-}
-
-/// How many hex digits run from `at` (at most the rest of the bytes).
-fn hex_run(b: &[u8], at: usize) -> usize {
-    b.iter().skip(at).take_while(|c| c.is_ascii_hexdigit()).count()
-}
-
-/// read.ts's codePointEscape: a 5 to 8 digit code above U+FFFF is that character; otherwise the first four digits are
-/// a character and the rest are text.
-fn code_point_escape(hex: &str) -> Result<String, String> {
-    let value = u64::from_str_radix(hex, 16).unwrap_or(0);
-    if hex.len() > 4 && value > 0xffff && value <= 0x10ffff {
-        return Ok(char::from_u32(value as u32).map(String::from).unwrap_or_default());
-    }
-    let head = u16::from_str_radix(&hex[..4], 16).unwrap_or(0);
-    if (0xd800..=0xdfff).contains(&head) {
-        return Err(to_typescript("a \\U+ escape that names a lone surrogate"));
-    }
-    let mut s = String::from(char::from_u32(head as u32).unwrap_or('\u{fffd}'));
-    s.push_str(&hex[4..]);
-    Ok(s)
+    crate::text::unicode_escapes(raw)
 }
 
 /// read.ts's sectionsOf: each SECTION's name (upper case, trimmed) with its pairs, as the range of `pairs` they fill.

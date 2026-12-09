@@ -9,6 +9,8 @@
 //!   10 to 19: the proxy, clip, OLE and thickness probes (leaf.rs)
 //!   20 to 29: the geometry's probes (probe.rs): lwVertices, the OCS, the mesh faces, the splines, arcs and the
 //!   pure maths, pushMesh, and the small functions (geom.rs, curves.rs)
+//!   30 to 37: the text probes (text.rs, johab.rs): entities, textCodes, unicodeEscapes, mtextRuns, johab decode and
+//!   johabChar, textOf, dxfFontFamily
 
 pub mod blocks;
 pub mod curves;
@@ -21,7 +23,9 @@ pub mod ordered;
 pub mod probe;
 pub mod proxy;
 pub mod read;
+pub mod johab;
 pub mod tables;
+pub mod text;
 pub mod thick;
 pub mod xclip;
 
@@ -102,6 +106,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         10..=19 => leaf::call(op, &input),
         // the geometry slice's probes (probe.rs)
         20..=29 => probe::call(op, input),
+        // the text, image, underlay and escape slice (text.rs, johab.rs)
+        30..=37 => text::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -1127,7 +1127,7 @@ function* prepend(first: string, rest: Iterator<string>): Generator<string> {
 }
 
 /** An ASCII or UTF-8 DXF file's text: UTF-8 when its bytes are valid, else the code page its header names. */
-function textOf(bytes: Uint8Array): string {
+export function textOf(bytes: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
@@ -3008,7 +3008,7 @@ export function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLi
  * (63, 421), handle and extended data are kept beside them, so the text takes what the attribute gives it. A definition's
  * text is its tag, as a single-line definition is drawn. Null when the entry has no 101 marker.
  */
-function embeddedMtextOf(e: Entry, attribute: DxfAttribute | undefined): Entry | null {
+export function embeddedMtextOf(e: Entry, attribute: DxfAttribute | undefined): Entry | null {
   const at = e.pairs.findIndex((p) => p.code === 101);
   if (at < 0) return null;
   const isXdata = (p: Pair): boolean => p.code >= 1000 && p.code <= 1071;
@@ -3024,7 +3024,7 @@ function embeddedMtextOf(e: Entry, attribute: DxfAttribute | undefined): Entry |
  * The text of a multi-line attribute's embedded MTEXT (its group 1 after the 101 marker), or "" when it has none. A
  * multi-line definition's default value is this text, as its own group 1 is left empty.
  */
-function boxTextOf(e: Entry): string {
+export function boxTextOf(e: Entry): string {
   const at = e.pairs.findIndex((p) => p.code === 101);
   return at < 0 ? "" : (e.pairs.slice(at + 1).find((p) => p.code === 1)?.value ?? "");
 }
@@ -3034,7 +3034,7 @@ function boxTextOf(e: Entry): string {
  * embedded MTEXT. Its 10, 40, 71 to 73 and 1 after the marker are the MTEXT's, so the attribute's own tag, flags, field
  * length and prompt are read from these groups only.
  */
-function ownOf(e: Entry): Entry {
+export function ownOf(e: Entry): Entry {
   const at = e.pairs.findIndex((p) => p.code === 101);
   return at < 0 ? e : { type: e.type, pairs: e.pairs.slice(0, at) };
 }
@@ -3044,7 +3044,7 @@ function ownOf(e: Entry): Entry {
  * facts of an ATTRIB or ATTDEF the text belongs to (see attributeOf), kept on the entity. A multi-line attribute's text is
  * its embedded MTEXT, drawn as an MTEXT is (embeddedMtextOf).
  */
-function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, attribute?: DxfAttribute): void {
+export function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, attribute?: DxfAttribute): void {
   if (e.type === "MTEXT") {
     mtextEntity(w, m, e, layer, style);
     return;
@@ -3070,7 +3070,7 @@ function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, a
 }
 
 /** The text style a TEXT or MTEXT names (group 7, STANDARD when none), or null when the drawing has no such style. */
-function styleFace(w: Walk, e: Entry): DxfTextStyle | null {
+export function styleFace(w: Walk, e: Entry): DxfTextStyle | null {
   return w.tables.styles.get((rawOf(e, 7) ?? "STANDARD").trim().toUpperCase()) ?? null;
 }
 
@@ -3082,7 +3082,7 @@ function styleFace(w: Walk, e: Entry): DxfTextStyle | null {
  * at the renderer's line pitch from the attachment's top, middle or bottom row. Only the runs' positions along a line
  * are estimates; their colour and height are as the file gives them.
  */
-function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, attribute?: DxfAttribute, ids?: IdsOf): void {
+export function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle, attribute?: DxfAttribute, ids?: IdsOf): void {
   const at = pointOf(e, 10);
   if (!at) {
     skip(w, e.type);
@@ -3113,7 +3113,7 @@ function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
   }
   // the attachment's row: the block's top lies at the anchor (top row), half a block above it (middle) or a block above it (bottom)
   const ownSize = face && face.height > 0 ? face.height : numOf(e, 40);
-  const lineSizes = lines.map((line) => (line.length > 0 ? Math.max(...line.map(sizeOf)) : ownSize));
+  const lineSizes = lines.map((line) => (line.length > 0 ? line.reduce((top, r) => Math.max(top, sizeOf(r)), Number.NEGATIVE_INFINITY) : ownSize));
   // line pitch: group 44's factor of AutoCAD's 3-on-5 spacing, 5/3 of the cap height (ezdxf's leading()). Group 73 is 2 for
   // exact spacing (the pitch is the MTEXT's own height's, taller runs do not open it) and 1 for at least (a taller run on a
   // line opens it, the pitch never drops below the MTEXT's own height). Sizes are cap heights, the DXF's, as the pitch is.
@@ -3150,14 +3150,14 @@ function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
  * An MTEXT's own colour: 421 (true colour) or 63 (index colour) replaces the colour the style gives it.
  * Colour changes inside the text (\C) are not split out, as one text object has one colour.
  */
-function mtextStyle(e: Entry, style: DxfStyle): DxfStyle {
+export function mtextStyle(e: Entry, style: DxfStyle): DxfStyle {
   if (hasCode(e, 421)) return { ...style, color: numOf(e, 421) & 0xffffff, index: undefined };
   const index = Math.round(numOf(e, 63, 0));
   return index >= 1 && index <= 255 ? { ...style, color: aciColor(index), index } : style;
 }
 
 /** Whether a pixel coordinate is within a thousandth of a pixel of 0. */
-function near0(v: number): boolean {
+export function near0(v: number): boolean {
   return Math.abs(v) < 1e-3;
 }
 
@@ -3167,7 +3167,7 @@ function near0(v: number): boolean {
  * the picture's top-left corner (as ezdxf and GDAL read it): x + 0.5 across, height - y - 0.5 up. Two points
  * (a rectangular boundary, 71 = 1) are opposite corners of a rectangle.
  */
-function clipBoundary(e: Entry, height: number): Pt[] {
+export function clipBoundary(e: Entry, height: number): Pt[] {
   const raw = repeatedPoints(e, 14);
   const pts = raw.length === 2 ? [raw[0], { x: raw[1].x, y: raw[0].y }, raw[1], { x: raw[0].x, y: raw[1].y }] : raw;
   return pts.map((p) => ({ x: p.x + 0.5, y: height - p.y - 0.5 }));
@@ -3180,7 +3180,7 @@ function clipBoundary(e: Entry, height: number): Pt[] {
  * name its IMAGEDEF gives. Otherwise its outline (the boundary, or the rectangle) is drawn and the file name
  * is listed in missingImages, and the IMAGE counts as skipped. An image that is switched off (70 bit 1 clear) is skipped.
  */
-function imageEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+export function imageEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   const at = pointOf(e, 10);
   const u = pointOf(e, 11);
   const v = pointOf(e, 12);
@@ -3220,7 +3220,7 @@ function imageEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
  * The points of a group 11 and 21 pair list in order: a PDFUNDERLAY's clip boundary (in its own units, with the
  * page's origin at 10) and a SECTIONOBJECT's boundary points (drawing units). A pair with no number is left out.
  */
-function pairPoints(e: Entry): Pt[] {
+export function pairPoints(e: Entry): Pt[] {
   const out: Pt[] = [];
   let x: number | null = null;
   for (const p of e.pairs) {
@@ -3241,7 +3241,7 @@ function pairPoints(e: Entry): Pt[] {
  * clipping off the page's size is not in the file, so nothing is). The file name (group 1, from its PDFDEFINITION)
  * goes to `underlays`, and the underlay counts as skipped until its page is drawn, as an IMAGE without its picture does.
  */
-function underlay(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+export function underlay(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   const file = (rawOf(e, 1) ?? "").trim();
   if (file !== "") w.underlays.add(file);
   skip(w, e.type);
@@ -3282,7 +3282,7 @@ function underlay(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle):
  * A SECTIONOBJECT (a live section, AutoCAD 2018 on): its boundary's points (11 and 21) drawn as a line, or a polyline
  * when it has more than two, on a class named "Section". Its plane's depth and its other data are not read.
  */
-function sectionObject(w: Walk, m: Affine, e: Entry, style: DxfStyle): void {
+export function sectionObject(w: Walk, m: Affine, e: Entry, style: DxfStyle): void {
   const shape = polylineShape(m, pairPoints(e), false);
   push(w, e.type, "Section", shape, style);
 }
@@ -3293,7 +3293,7 @@ function sectionObject(w: Walk, m: Affine, e: Entry, style: DxfStyle): void {
  * clipping is on (280 1), or its image's rectangle (13 the size in pixels) when it is off or has no boundary.
  * Whether it is shown is its display flags' bit 1 (70, 7 in AutoCAD's files); a WIPEOUT with that bit clear is skipped.
  */
-function wipeout(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+export function wipeout(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   const at = pointOf(e, 10);
   const u = pointOf(e, 11);
   const v = pointOf(e, 12);
@@ -3318,7 +3318,7 @@ const SHX_SIGNS: Readonly<Record<number, string>> = { 127: "°", 128: "±", 129:
  * signs of AutoCAD's SHX fonts (pre-R13 dimension texts write "90%%127" and "%%1292.0000"), the others the character
  * of that code (Latin-1 above 159; a control character is dropped).
  */
-function textCodes(raw: string): string {
+export function textCodes(raw: string): string {
   return unicodeEscapes(raw).replace(/%%(\d{3}|[cdpuo%])/gi, (_, code: string) => {
     if (/^\d/.test(code)) {
       const n = Number(code);
@@ -3349,7 +3349,7 @@ const ESCAPE = /\\(?:M\+([1-5])([0-9A-Fa-f]{4})|U\+([0-9A-Fa-f]{4,8}))/g;
 const ESCAPE_AT = /(?:M\+([1-5])([0-9A-Fa-f]{4})|U\+([0-9A-Fa-f]{4,8}))/y;
 
 /** The character a multibyte escape names, or null when the code page has no decoder here or the code names none. */
-function multibyteChar(page: string, code: string): string | null {
+export function multibyteChar(page: string, code: string): string | null {
   if (page === "4") return johabChar(parseInt(code.slice(0, 2), 16), parseInt(code.slice(2), 16));
   const label = MULTIBYTE_PAGES[page];
   if (!label) return null;
@@ -3371,14 +3371,14 @@ const decoders = new Map<string, TextDecoder>();
  * their value is (ezdxf writes eight, with leading zeros; AutoCAD's five-digit form is not in a public file here); any
  * other run takes its first four digits as the character and keeps the rest as typed.
  */
-function codePointEscape(hex: string): string {
+export function codePointEscape(hex: string): string {
   const value = parseInt(hex, 16);
   if (hex.length > 4 && value > 0xffff && value <= 0x10ffff) return String.fromCodePoint(value);
   return String.fromCharCode(parseInt(hex.slice(0, 4), 16)) + hex.slice(4);
 }
 
 /** \U+XXXX and \M+nXXXX escapes as the characters they name; one that names none is left as typed. */
-function unicodeEscapes(raw: string): string {
+export function unicodeEscapes(raw: string): string {
   return raw.replace(ESCAPE, (whole: string, page: string | undefined, code: string | undefined, uni: string | undefined) => {
     if (uni !== undefined) return codePointEscape(uni);
     return multibyteChar(page ?? "", code ?? "") ?? whole;
@@ -3407,7 +3407,7 @@ interface MFormat {
  * \U+ and \M+ are one character each (so \U+005C is a backslash), and the other codes that take a value (font,
  * width, tracking, obliquing, paragraph) are dropped with their value up to the ';'. Braces are not text.
  */
-function mtextRuns(raw: string, base: MFormat): MRun[][] {
+export function mtextRuns(raw: string, base: MFormat): MRun[][] {
   const lines: MRun[][] = [[]];
   const groups: MFormat[] = [];
   let format: MFormat = base;
@@ -3470,7 +3470,7 @@ function mtextRuns(raw: string, base: MFormat): MRun[][] {
 }
 
 /** The format after an MTEXT height (\H, a multiple of the current one when it ends in x), index colour (\C) or true colour (\c) code. */
-function formatWith(format: MFormat, code: string, value: string): MFormat {
+export function formatWith(format: MFormat, code: string, value: string): MFormat {
   if (code === "H") {
     const n = parseFloat(value);
     if (!Number.isFinite(n)) return format;
@@ -5106,7 +5106,9 @@ export function dxfFontFamily(file: string | undefined): string | undefined {
   const stem = m?.[1] ?? "";
   const ext = (m?.[3] ?? "").toLowerCase();
   if (!stem || ext === "shx" || (!ext && /^(txt|simplex|romans|romand|romant|romanc|complex|italic|isocp\d?|iso|gdt|monotxt|scriptc|scripts|greeks|greekc|syastro|symap|symath|symeteo|symusic|bigfont|extfont\d?|gbcbig|gbenor|gbeitc|chineset|whgtxt|whgdtxt|whtgtxt|whtmtxt|hztxt)$/i.test(stem))) return undefined;
-  const known = FONT_FILES[stem.toLowerCase()];
+  // an own key only: a stem named "constructor" or "__proto__" is not a font
+  const key = stem.toLowerCase();
+  const known = Object.hasOwn(FONT_FILES, key) ? FONT_FILES[key] : undefined;
   if (known) return known;
   // a family name as written ("Arial Unicode MS"), else the file's name in title case
   return /\s/.test(stem) ? stem : stem.charAt(0).toUpperCase() + stem.slice(1).toLowerCase();

@@ -176,7 +176,7 @@ fn shape_of(v: &Value) -> Result<DxfShape, String> {
 }
 
 /// The TypeScript object for a DxfShape, its keys in the order shape_of reads them.
-fn shape_value(s: &DxfShape) -> Value {
+pub fn shape_value(s: &DxfShape) -> Value {
     let o = match s {
         DxfShape::Point { at, z } => Value::obj().set("kind", "point").set("at", pt_value(*at)).set_opt("z", *z),
         DxfShape::Line { a, b, z } => Value::obj().set("kind", "line").set("a", pt_value(*a)).set("b", pt_value(*b)).set_opt("z", z.map(|z| z.to_vec())),
