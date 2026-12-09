@@ -38,7 +38,6 @@ import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
 import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTexture, type MeshView } from "@rodeo.build/format";
-import { parse3ds, parse3dsZip } from "@rodeo.build/3ds";
 import { parseGltf } from "@rodeo.build/gltf";
 import { parseObj, parseObjZip } from "@rodeo.build/obj";
 import { occtLib, releaseOcct } from "./occtLib.ts";
@@ -576,10 +575,11 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     case "3ds": {
       // a zip of the .3ds and its pictures, or the .3ds with the pictures its materials map picked or dropped beside it, as an OBJ's are
-      if (/\.zip$/i.test(name)) return parse3dsZip(bytes);
+      const threeds = await withWasm(import("@rodeo.build/3ds"), "3ds");
+      if (/\.zip$/i.test(name)) return threeds.parse3dsZip(bytes);
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
-      return parse3ds(bytes, files);
+      return threeds.parse3ds(bytes, files);
     }
     case "stl":
       return (await withWasm(import("@rodeo.build/stl"), "stl")).parseStl(bytes, base);

@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "rodeo-3ds"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-3mf"
 version = "0.1.0"
 dependencies = [

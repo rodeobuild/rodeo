@@ -24,7 +24,6 @@ import { isIfcJsonHead, parseAnyIfc } from "@rodeo.build/ifc/read";
 import { type MeshFile, nearOrigin } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
 import { decodeText as objText } from "@rodeo.build/format";
-import { parse3ds } from "@rodeo.build/3ds";
 import { parseGltf } from "@rodeo.build/gltf";
 import { parseObj } from "@rodeo.build/obj";
 import { openPdf, type PdfPage } from "@rodeo.build/pdf/read";
@@ -321,7 +320,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "glb":
       return parseGltf(bytes);
     case "3ds":
-      return parse3ds(bytes);
+      return (await withWasm(import("@rodeo.build/3ds"), "3ds")).parse3ds(bytes);
     case "stl":
       return (await withWasm(import("@rodeo.build/stl"), "stl")).parseStl(bytes, base);
     case "ifc":
