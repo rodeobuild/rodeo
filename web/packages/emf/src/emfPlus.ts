@@ -225,6 +225,21 @@ function unitMm(unit: number): number | null {
   }
 }
 
+/**
+ * The least and the greatest of a list (Math.min and Math.max of its items, Infinity or -Infinity for none): a loop, since a
+ * spread of a whole path's points into Math.min throws once the list is past the engine's argument limit.
+ */
+const minOf = (vs: readonly number[]): number => {
+  let m = Infinity;
+  for (const v of vs) m = Math.min(m, v);
+  return m;
+};
+const maxOf = (vs: readonly number[]): number => {
+  let m = -Infinity;
+  for (const v of vs) m = Math.max(m, v);
+  return m;
+};
+
 /** A little-endian 32-bit word at `at` of `bytes`. */
 function u32le(bytes: Uint8Array, at: number): number {
   return (bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24)) >>> 0;
@@ -366,7 +381,7 @@ export class PlusPlayer {
     const box = (fs: Figure[]): { x0: number; y0: number; x1: number; y1: number } => {
       const xs = fs.flatMap((f) => f.points.map((q) => q.x));
       const ys = fs.flatMap((f) => f.points.map((q) => q.y));
-      return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+      return { x0: minOf(xs), y0: minOf(ys), x1: maxOf(xs), y1: maxOf(ys) };
     };
     const tile = box(outline);
     const w = tile.x1 - tile.x0;
@@ -412,10 +427,10 @@ export class PlusPlayer {
     const ys = figs.flatMap((f) => f.points.map((q) => q.y));
     if (xs.length === 0) return;
     const shape = pathRegion(figs.map((f) => this.figure(f.points, true).points));
-    const x0 = Math.min(...xs);
-    const x1 = Math.max(...xs);
-    const y0 = Math.min(...ys);
-    const y1 = Math.max(...ys);
+    const x0 = minOf(xs);
+    const x1 = maxOf(xs);
+    const y0 = minOf(ys);
+    const y1 = maxOf(ys);
     const span = g.to.x - g.from.x;
     const bands = span === 0 ? 1 : 32;
     const base = this.p.getClip();

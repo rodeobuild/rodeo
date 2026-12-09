@@ -1,6 +1,7 @@
 // Checks emf.wasm (the Rust in ../rust) against the TypeScript readers: the same page, or the same error message, to the bit.
 // The WMF sections read WMF files; the EMF block reads EMF files (its builders are emf.check.ts's) and checks plusOnlyFile too.
-// An EMF+ file (plus-only, or dual with no GDI drawing) is handed to the TypeScript and counted.
+// EMF+ files (plus-only, dual with no GDI drawing, embedded metafiles) are drawn by emf.wasm's EMF+ player too; a read a
+// DataView would throw on is handed to the TypeScript and counted (it throws the same RangeError there).
 // Run from web/:
 //   npx tsx packages/emf/src/emfWasm.check.ts </dev/null
 // On WMF files built here (the wmf.check.ts builders: placeable and plain headers, pens, brushes, fonts, the stock objects,
@@ -13,6 +14,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
+import { encodePng } from "@rodeo.build/codecs";
 import { readWmf as readWmfTs } from "./wmfRead.ts";
 import { readEmf as readEmfTs } from "./read.ts";
 import { plusOnlyFile as plusOnlyFileTs } from "./emfPlus.ts";
@@ -900,6 +902,274 @@ const plusComment = (records: number[]): number[] => rec(70, [...le32(4 + record
   }
   emfCheck(!plusFirst, `${plusMade} made-up files: plusOnlyFile gives the same${plusFirst ? `: ${plusFirst}` : ""}`);
   plusFirst = "";
+
+  // ---- EMF+ made-up files: every record, object and image kind the EMF+ player reads ----------------------------------
+
+  // a seeded generator of EMF+ records: each builder returns the record's bytes (type, flags, size, data size, data)
+  let pseed = 20261209;
+  const prnd = (): number => (pseed = (Math.imul(pseed, 1103515245) + 12345) >>> 0) / 4294967296;
+  const pint = (lo: number, hi: number): number => lo + Math.floor(prnd() * (hi - lo + 1));
+  const ppick = <T,>(a: readonly T[]): T => a[Math.floor(prnd() * a.length)]!;
+  const pfloat = (lo: number, hi: number): number => (prnd() < 0.02 ? ppick([NaN, Infinity, -0, 0, 1e30]) : lo + prnd() * (hi - lo));
+  const pargb = (): number => (prnd() < 0.15 ? 0 : ((pint(0, 1) ? 0xff000000 : 0) | pint(0, 0xffffff)) >>> 0);
+  const prec = (type: number, flags: number, data: number[]): number[] => [...le16(type), ...le16(flags), ...le32(12 + data.length), ...le32(data.length), ...data];
+  const pfl = (lo: number, hi: number, n: number): number[] => new Array(n).fill(0).flatMap(() => f32(pfloat(lo, hi)));
+  /** points: floats, or 16-bit integers when compressed */
+  const ppts = (n: number, compressed: boolean): number[] => new Array(n).fill(0).flatMap(() => (compressed ? [...le16(pint(-100, 600) & 0xffff), ...le16(pint(-100, 600) & 0xffff)] : [...f32(pfloat(-50, 500)), ...f32(pfloat(-50, 500))]));
+  /** a count that is usually small, sometimes huge (bad sizes) */
+  const pcount = (): number => (prnd() < 0.03 ? ppick([0xffffffff, 0x7fffffff, 4096]) : pint(0, 6));
+  /** an object id: usually one that exists, sometimes past the table */
+  const pid = (): number => (prnd() < 0.05 ? pint(256, 300) : pint(0, 7));
+  /** an EMF+ path object's data: version, count, point flags, the points, then one type a point */
+  const ppathData = (n: number, compressed: boolean): number[] => {
+    const types = new Array(n).fill(0).map(() => ppick([0, 1, 1, 3, 0x80, 0x81, 0x83, 7]));
+    return [...le32(0x1000), ...le32(n), ...le32(compressed ? 0x4000 : 0), ...ppts(n, compressed), ...types];
+  };
+  /** an object record, or several when split: each chunk carries the TotalObjectSize and the continuation flag (the last may not) */
+  const pobject = (kind: number, objId: number, data: number[], split = 0): number[] => {
+    if (!split || data.length <= split) return prec(0x4008, (kind << 8) | objId, data);
+    const out: number[] = [];
+    for (let at = 0; at < data.length; at += split) {
+      const last = at + split >= data.length;
+      out.push(...prec(0x4008, (kind << 8) | objId | (last && prnd() < 0.5 ? 0 : 0x8000), [...le32(data.length), ...data.slice(at, at + split)]));
+    }
+    return out;
+  };
+  /** a custom line cap object: custom (type 0, with its fill and line paths) or an arrow (type 1) */
+  const pcap = (): number[] => {
+    if (prnd() < 0.3) return [...le32(0x1000), ...le32(1), ...f32(pfloat(1, 9)), ...f32(pfloat(1, 9)), ...f32(0.5), ...le32(pint(0, 1)), ...zeros(36)];
+    const flags = pint(0, 3);
+    const head = [...le32(0x1000), ...le32(0), ...le32(flags), ...le32(pint(0, 3)), ...f32(0), ...le32(0), ...le32(0), ...le32(0), ...f32(3), ...f32(ppick([1, 2, 0.5])), ...zeros(16)];
+    const sub = (): number[] => {
+      const data = ppathData(pint(2, 5), prnd() < 0.3);
+      return [...le32(data.length), ...data];
+    };
+    return [...head, ...(flags & 1 ? sub() : []), ...(flags & 2 ? sub() : [])];
+  };
+  /** an image object's data: a raw bitmap (32 and 24-bit formats, or one left out), a PNG, a JPEG's header, an embedded metafile */
+  const pimage = (): { kind: number; data: number[] } => {
+    const r = prnd();
+    if (r < 0.35) {
+      const format = ppick([0x22009, 0x26200a, 0xe200b, 0x21808, 0x1]);
+      const w = pint(1, 9);
+      const h = pint(1, 9);
+      const bpp = format === 0x21808 ? 3 : 4;
+      const stride = prnd() < 0.1 ? pint(1, 40) : Math.ceil((w * bpp) / 4) * 4;
+      const px = new Array(Math.max(0, stride * h + (prnd() < 0.1 ? -pint(1, 9) : 0))).fill(0).map(() => pint(0, 255));
+      return { kind: 5, data: [...le32(0x1000), ...le32(1), ...le32(w), ...le32(h), ...le32(stride), ...le32(format), ...le32(0), ...px] };
+    }
+    if (r < 0.6) {
+      const w = pint(1, 9);
+      const h = pint(1, 9);
+      const png = encodePng(w, h, 4, new Uint8Array(w * h * 4).map(() => pint(0, 255)));
+      return { kind: 5, data: [...le32(0x1000), ...le32(1), ...le32(0), ...le32(0), ...le32(0), ...le32(0), ...le32(1), ...Array.from(png)] };
+    }
+    if (r < 0.75) {
+      const w = pint(1, 900);
+      const h = pint(1, 900);
+      const jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 0xff, w >> 8, w & 0xff, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xff, 0xd9];
+      return { kind: 5, data: [...le32(0x1000), ...le32(1), ...le32(0), ...le32(0), ...le32(0), ...le32(0), ...le32(1), ...jpeg] };
+    }
+    if (r < 0.9) {
+      const inner = emf([plusComment([...plusHeader(pint(0, 1)), ...plusFill])]);
+      return { kind: 5, data: [...le32(0x1000), ...le32(2), ...le32(ppick([1, 2, 3, 4, 5, 6])), ...le32(inner.length), ...Array.from(inner)] };
+    }
+    return { kind: 5, data: [...le32(0x1000), ...le32(9), ...le32(0), ...le32(0), ...le32(0), ...le32(0), ...zeros(8)] };
+  };
+  /** a region tree: operators (1 and to 5) on two children, rectangles, paths, the empty and the infinite region */
+  const pregion = (depth: number): number[] => {
+    const r = prnd();
+    if (depth < 3 && r < 0.4) return [...le32(pint(1, 5)), ...pregion(depth + 1), ...pregion(depth + 1)];
+    if (r < 0.65) return [...le32(0x10000000), ...pfl(-20, 300, 4)];
+    if (r < 0.8) {
+      const pd = ppathData(pint(2, 4), false);
+      return [...le32(0x10000001), ...le32(pd.length), ...pd];
+    }
+    return [...le32(ppick([0x10000002, 0x10000003, 9]))];
+  };
+  /** the object records for one object id: solid and gradient brushes, pens with their caps and dashes, paths, fonts, string formats, images, regions */
+  const pobjects = (): number[][] => {
+    const objId = pid();
+    const r = prnd();
+    if (r < 0.14) return [pobject(1, objId, [...le32(0x1000), ...le32(0), ...le32(pargb())])];
+    if (r < 0.22) return [pobject(1, objId, [...le32(0x1000), ...le32(4), ...le32(0), ...le32(pint(0, 5)), ...pfl(-10, 200, 4), ...le32(pargb()), ...le32(prnd() < 0.2 ? 0 : pargb())])];
+    if (r < 0.3) {
+      const surround = new Array(pint(0, 3)).fill(0).map(() => pargb());
+      const pathBytes = ppathData(pint(2, 4), false);
+      const boundary = prnd() < 0.5 ? [...le32(pathBytes.length), ...pathBytes] : [...le32(3), ...ppts(3, false)];
+      return [pobject(1, objId, [...le32(0x1000), ...le32(3), ...le32(prnd() < 0.5 ? 1 : 0), ...le32(pint(0, 5)), ...le32(pargb()), ...f32(pfloat(0, 200)), ...f32(pfloat(0, 200)), ...le32(surround.length), ...surround.flatMap(le32), ...boundary], prnd() < 0.3 ? 24 : 0)];
+    }
+    if (r < 0.36) return [pobject(1, objId, [...le32(0x1000), ...le32(2), ...zeros(16)])];
+    if (r < 0.48) {
+      // a pen: its flags pick the fields, in the order the reader reads them, then its brush
+      let dflags = 0;
+      for (const bit of [0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x80, 0x100, 0x200, 0x400, 0x800, 0x1000]) if (prnd() < 0.35) dflags |= bit;
+      const body: number[] = [...le32(0x1000), ...le32(2), ...le32(dflags), ...le32(ppick([0, 2, 3, 4, 5, 6])), ...f32(pfloat(0, 6))];
+      if (dflags & 0x1) body.push(...pfl(-2, 2, 6));
+      if (dflags & 0x2) body.push(...le32(pint(0, 3)));
+      if (dflags & 0x4) body.push(...le32(0));
+      if (dflags & 0x8) body.push(...le32(pint(0, 2)));
+      if (dflags & 0x10) body.push(...le32(0));
+      if (dflags & 0x20) body.push(...le32(pint(0, 6)));
+      if (dflags & 0x40) body.push(...le32(0));
+      if (dflags & 0x80) body.push(...le32(0));
+      if (dflags & 0x100) {
+        const n = pint(0, 5);
+        body.push(...le32(prnd() < 0.05 ? 0xffffff : n), ...pfl(0, 4, n));
+      }
+      if (dflags & 0x200) body.push(...le32(0));
+      if (dflags & 0x400) body.push(...le32(1), ...zeros(4));
+      if (dflags & 0x800) {
+        const cap = pcap();
+        body.push(...le32(cap.length), ...cap);
+      }
+      if (dflags & 0x1000) {
+        const cap = pcap();
+        body.push(...le32(prnd() < 0.05 ? cap.length + 8 : cap.length), ...cap);
+      }
+      body.push(...le32(0x1000), ...le32(0), ...le32(pargb()));
+      return [pobject(2, objId, body)];
+    }
+    if (r < 0.58) return [pobject(3, objId, ppathData(pint(2, 7), prnd() < 0.3), prnd() < 0.2 ? 40 : 0)];
+    if (r < 0.66) {
+      const name = ppick(["Arial", "Times New Roman", "", "Ümlaut"]);
+      return [pobject(6, objId, [...le32(0x1000), ...f32(pfloat(0, 60)), ...le32(ppick([0, 2, 3, 4, 6])), ...le32(pint(0, 3)), ...le32(0), ...le32(prnd() < 0.05 ? 99 : name.length), ...utf16(name)])];
+    }
+    if (r < 0.7) return [pobject(7, objId, [...le32(0x1000), ...le32(0), ...le32(0), ...le32(pint(0, 2)), ...le32(pint(0, 2))])];
+    if (r < 0.8) {
+      const img = pimage();
+      return [pobject(5, objId, img.data, img.data.length > 200 && prnd() < 0.6 ? 96 : 0)];
+    }
+    if (r < 0.88) return [pobject(4, objId, [...le32(0x1000), ...le32(0), ...pregion(0)])];
+    return [pobject(ppick([0, 8, 9, 15]), objId, [...le32(0x1000), ...le32(0), ...zeros(12)])];
+  };
+  /** the state, transform and clip records (containers and saves, world and page transforms, clip modes) */
+  const pstate = (): number[][] => {
+    const r = prnd();
+    const oid = pid();
+    const mode = (): number => pint(0, 6);
+    if (r < 0.04) return [prec(0x4025, 0, le32(oid))];
+    if (r < 0.08) return [prec(0x4026, 0, le32(oid))];
+    if (r < 0.1) return [prec(0x4027, 0, [...pfl(-10, 300, 8), ...le32(oid)])];
+    if (r < 0.12) return [prec(0x4028, 0, le32(oid))];
+    if (r < 0.14) return [prec(0x4029, 0, le32(oid))];
+    if (r < 0.2) return [prec(0x402a, 0, pfl(-3, 3, 6))];
+    if (r < 0.22) return [prec(0x402b, 0, [])];
+    if (r < 0.26) return [prec(0x402c, prnd() < 0.5 ? 0x2000 : 0, pfl(-3, 3, 6))];
+    if (r < 0.3) return [prec(0x402d, 0, pfl(-100, 100, 2))];
+    if (r < 0.33) return [prec(0x402e, 0, pfl(-3, 3, 2))];
+    if (r < 0.35) return [prec(0x402f, 0, pfl(-400, 400, 1))];
+    if (r < 0.37) return [prec(0x4030, ppick([0, 2, 3, 4, 5, 6]), pfl(0.1, 2, 1))];
+    if (r < 0.39) return [prec(0x4031, 0, [])];
+    if (r < 0.45) return [prec(0x4032, mode() << 8, pfl(-20, 400, 4))];
+    if (r < 0.49) return [prec(0x4033, (mode() << 8) | oid, [])];
+    if (r < 0.52) return [prec(0x4034, (mode() << 8) | oid, [])];
+    if (r < 0.55) return [prec(0x4035, 0, pfl(-30, 30, 2))];
+    return [prec(ppick([0x4003, 0x4004, 0x4002, 0x4099]), 0, pint(0, 1) ? [0, 0, 0, 0] : [])];
+  };
+  /** the drawing records: fills, lines, shapes, paths, curves, images and text, in compressed or 32-bit points */
+  const pdraw = (): number[][] => {
+    const r = prnd();
+    const oid = pid();
+    const compressed = prnd() < 0.2;
+    const colourBrush = prnd() < 0.5;
+    const brush = colourBrush ? { flags: 0x8000, body: le32(pargb()) } : { flags: 0, body: le32(oid) };
+    const count = pcount();
+    const shown = Math.min(count, 12);
+    const cflag = compressed ? 0x4000 : 0;
+    if (r < 0.1) {
+      const rects = new Array(Math.min(count, 6)).fill(0).flatMap(() => (compressed ? [...le16(pint(-5, 300) & 0xffff), ...le16(pint(-5, 300) & 0xffff), ...le16(pint(0, 90)), ...le16(pint(0, 90))] : pfl(-5, 300, 4)));
+      return [prec(0x400a, brush.flags | cflag, [...brush.body, ...le32(count), ...rects])];
+    }
+    if (r < 0.16) return [prec(0x400b, oid | cflag, [...le32(count), ...new Array(Math.min(count, 6)).fill(0).flatMap(() => (compressed ? [...le16(pint(0, 200)), ...le16(pint(0, 200)), ...le16(pint(0, 90)), ...le16(pint(0, 90))] : pfl(0, 200, 4)))])];
+    if (r < 0.22) return [prec(0x400c, brush.flags | cflag, [...brush.body, ...le32(count), ...ppts(shown, compressed)])];
+    if (r < 0.28) return [prec(0x400d, oid | (prnd() < 0.5 ? 0x2000 : 0) | cflag, [...le32(count), ...ppts(shown, compressed)])];
+    if (r < 0.32) return [prec(0x400e, brush.flags | cflag, [...brush.body, ...(compressed ? [...le16(10), ...le16(10), ...le16(40), ...le16(30)] : pfl(0, 200, 4))])];
+    if (r < 0.36) return [prec(0x400f, oid | cflag, compressed ? [...le16(10), ...le16(10), ...le16(40), ...le16(30)] : pfl(0, 200, 4))];
+    if (r < 0.4) return [prec(0x4014, oid, [...brush.body])];
+    if (r < 0.43) return [prec(0x4015, oid, le32(oid))];
+    if (r < 0.46) return [prec(0x4016, brush.flags | cflag, [...brush.body, ...f32(pfloat(0, 1)), ...le32(count), ...ppts(Math.min(count, 8), compressed)])];
+    if (r < 0.49) return [prec(0x4017, oid | cflag, [...f32(pfloat(0, 1)), ...le32(count), ...ppts(Math.min(count, 8), compressed)])];
+    if (r < 0.52) return [prec(0x4018, oid | cflag, [...f32(pfloat(0, 1)), ...le32(pint(-1, 4)), ...le32(pint(-1, 4)), ...le32(count), ...ppts(Math.min(count, 8), compressed)])];
+    if (r < 0.55) return [prec(0x4019, oid | cflag, [...le32(count), ...ppts(Math.min(count, 10), compressed)])];
+    if (r < 0.58) return [prec(0x401a, oid, zeros(16))];
+    if (r < 0.66) {
+      const img = pint(0, 4) === 0 ? pint(256, 300) : oid;
+      return [prec(0x401b, img, [...le32(0), ...le32(ppick([1, 2])), ...pfl(0, 9, 4), ...le32(prnd() < 0.1 ? 4 : 3), ...ppts(3, prnd() < 0.2)])];
+    }
+    // a string: its font by the flags' low byte (a missing font draws nothing), its brush or colour, its format and its characters
+    const text = ppick(["Hi", "lo", "", "Rodeo 3D", "aé€"]);
+    const solid = prnd() < 0.5;
+    const body = [...(solid ? le32(pargb()) : le32(pint(0, 300))), ...le32(pint(0, 4)), ...le32(prnd() < 0.05 ? 99 : text.length), ...pfl(-5, 200, 4), ...utf16(text)];
+    return [prec(0x401c, (solid ? 0x8000 : 0) | oid, body)];
+  };
+  /** one EMF+ file: its header, then its records in one comment or one each, and sometimes GDI records before them */
+  const plusMadeFile = (): Uint8Array => {
+    const only = prnd() < 0.5;
+    const recs: number[][] = [plusHeader(only ? 0 : 1)];
+    const n = pint(1, 60);
+    for (let k = 0; k < n; k++) {
+      const s = prnd();
+      if (s < 0.3) recs.push(...pobjects());
+      else if (s < 0.5) recs.push(...pstate());
+      else recs.push(...pdraw());
+    }
+    if (prnd() < 0.1) recs.push(prec(0x4002, 0, []));
+    const comments: number[][] = [];
+    if (prnd() < 0.5) comments.push(plusComment(recs.flat()));
+    else for (const r of recs) comments.push(plusComment(r));
+    const gdi: number[][] = [];
+    if (!only && prnd() < 0.5) gdi.push(rect(0, 0, 20, 20));
+    if (!only && prnd() < 0.3) gdi.push(textOut(0, 0, "text"));
+    return emf([...gdi, ...comments]);
+  };
+  const plusMadeCount = Number(process.env.EMF_PLUS_FILES ?? 600) * rounds;
+  let plusReach = 0;
+  let plusDrew = 0;
+  let plusThrew = 0;
+  const plusComparedBefore = comparedEmf;
+  const plusHandedBefore = handedEmf;
+  for (let k = 0; k < plusMadeCount; k++) {
+    const file = plusMadeFile();
+    const page = (() => {
+      try {
+        return readEmfTs(file);
+      } catch {
+        return null;
+      }
+    })();
+    if (!page) plusThrew++;
+    else {
+      if (plusOnlyFileTs(file) || page.notes.some((n) => n.startsWith("The GDI records draw nothing"))) plusReach++;
+      if (page.paths.length + page.texts.length + page.pictures.length > 0) plusDrew++;
+    }
+    compareEmf(file, `EMF+ made-up file ${k}`);
+    compareEmf(file.slice(0, pint(0, file.length)), `EMF+ made-up file ${k} cut short`);
+    const changed = new Uint8Array(file);
+    for (let j = 0; j < 1 + pint(0, 6); j++) changed[pint(0, changed.length - 1)] = pint(0, 255);
+    compareEmf(changed, `EMF+ made-up file ${k} with bytes changed`);
+  }
+  emfCheck(!firstEmfDiff, `${plusMadeCount.toLocaleString("en")} made-up EMF+ files read the same, cut short and changed too (${comparedEmf - plusComparedBefore} compared, ${handedEmf - plusHandedBefore} handed to TypeScript)${firstEmfDiff ? `: ${firstEmfDiff}` : ""}`);
+  console.log(`  EMF+ made-up files reaching the EMF+ player (plus-only, or dual with no GDI drawing): ${plusReach.toLocaleString("en")} of ${plusMadeCount.toLocaleString("en")}; ${plusDrew.toLocaleString("en")} drew paths, texts or pictures; ${plusThrew.toLocaleString("en")} made the TypeScript throw (read the same error)`);
+
+  // a big EMF+ file, timed both ways
+  {
+    const recs: number[][] = [plusHeader(0)];
+    for (let k = 0; k < 30000; k++) {
+      if (k % 50 === 0) recs.push(...pobjects());
+      if (prnd() < 0.5) recs.push(...pdraw());
+      else recs.push(...pstate());
+    }
+    const big = emf([plusComment(recs.flat())]);
+    const t0 = performance.now();
+    const tsPage = readEmfTs(big);
+    const tsMs = performance.now() - t0;
+    const t1 = performance.now();
+    const rustPage = wasm.strict(0, [big]);
+    const rustMs = performance.now() - t1;
+    emfCheck(!differ(rustPage, tsPage), `the big EMF+ file (${recs.length.toLocaleString("en")} records, ${big.length.toLocaleString("en")} bytes) reads the same`);
+    console.log(`big EMF+ file (${recs.length.toLocaleString("en")} records, ${big.length.toLocaleString("en")} bytes): TypeScript ${tsMs.toFixed(0)} ms, emf.wasm ${rustMs.toFixed(0)} ms`);
+  }
 
   // ---- public samples -------------------------------------------------------------------------------------------------
 

@@ -1,11 +1,11 @@
 //! read.ts's readEmf, readFile and readRecords in Rust, step for step: an enhanced metafile's GDI records, played through the
-//! same player as the WMF (player.rs). The EMF+ records (a plus-only file, or an embedded metafile) are the EMF+ player's
-//! and are handed to the TypeScript (`to_typescript`), as is a dual file whose GDI records draw nothing, which is read
-//! again from its EMF+ records.
+//! same player as the WMF (player.rs), and its EMF+ records through the EMF+ player (plus.rs), for a plus-only file, an
+//! embedded dual file's images, and a dual file whose GDI records draw nothing.
 
+use crate::plus::PlusPlayer;
 use crate::player::{brush_of, color_ref, font_of, pen_of, rgb, ArcKind, Dib, Gdi, GradVertex, Lrtb, Player, Rect, Xform, BLACKNESS, DSTNOP, PATCOPY, SRCCOPY, WHITENESS};
 use crate::types::{EmfPage, P};
-use rodeo_format::{js, wasm};
+use rodeo_format::js;
 
 const HEADER: u32 = 1;
 const POLYBEZIER: u32 = 2;
@@ -235,22 +235,26 @@ fn dib_at(r: f64, off_bmi: f64, cb_bmi: f64, off_bits: f64, cb_bits: f64) -> Opt
     Some(Dib { bmi: r + off_bmi, bmi_size: cb_bmi, bits: r + off_bits, bits_size: cb_bits })
 }
 
-/// Reads an enhanced metafile (readEmf). The EMF+ cases are the EMF+ player's: they are handed to the TypeScript.
+/// Reads an enhanced metafile (readEmf).
 pub fn read_emf(bytes: &[u8]) -> Result<EmfPage, String> {
-    // a plus-only file is drawn from its EMF+ records by the TypeScript's PlusPlayer
-    if plus_only_file(bytes) {
-        return Err(wasm::to_typescript("EMF+ records"));
-    }
-    let page = read_records(bytes)?;
-    // a dual file whose GDI records draw nothing is drawn from its EMF+ records instead
-    if page.skipped.iter().any(|(k, n)| k == "EMF+ drawing" && *n != 0.0) {
-        return Err(wasm::to_typescript("EMF+ records"));
+    read_file(bytes, 0)
+}
+
+/// Reads a metafile at `depth` (readFile: 0 for the file itself, more for one embedded in an EMF+ image). A dual file whose
+/// GDI records draw nothing is drawn from its EMF+ records instead, and the reading says so.
+pub fn read_file(bytes: &[u8], depth: u32) -> Result<EmfPage, String> {
+    let only = plus_only_file(bytes);
+    let page = read_records(bytes, only, depth)?;
+    if !only && page.skipped.iter().any(|(k, n)| k == "EMF+ drawing" && *n != 0.0) {
+        let mut plus = read_records(bytes, true, depth)?;
+        plus.notes.push("The GDI records draw nothing; the EMF+ records are drawn instead.".to_string());
+        return Ok(plus);
     }
     Ok(page)
 }
 
-/// Reads a dual file's GDI records (readRecords with no PlusPlayer: its EMF+ comments are only counted).
-fn read_records(bytes: &[u8]) -> Result<EmfPage, String> {
+/// Reads a metafile's records (readRecords): with `plus_only`, its GDI records are skipped and its EMF+ records are drawn.
+fn read_records(bytes: &[u8], plus_only: bool, depth: u32) -> Result<EmfPage, String> {
     let b = bytes;
     if bytes.len() < 88 || u32_at(b, 0.0)? != HEADER || u32_at(b, 40.0)? != EMF_SIGNATURE {
         return Err("it isn't an enhanced metafile (EMF)".to_string());
@@ -279,6 +283,11 @@ fn read_records(bytes: &[u8]) -> Result<EmfPage, String> {
     let width_mm = js::max(frame.2 - frame.0, 0.01);
     let height_mm = js::max(frame.3 - frame.1, 0.01);
     let mut p = Player::new(P { x: mm_per_px.0, y: mm_per_px.1 }, P { x: frame.0, y: frame.1 }, height_mm);
+    // a file's EMF+ records play when it is EMF+ only; an embedded dual file's EMF+ records play for its image draws
+    let mut plus = if plus_only || depth > 0 { Some(PlusPlayer::new((mm_per_px.0 + mm_per_px.1) / 2.0, depth)) } else { None };
+    if let Some(pl) = plus.as_mut() {
+        pl.images_only = !plus_only;
+    }
 
     let mut at: f64 = 0.0;
     while at + 8.0 <= bytes.len() as f64 {
@@ -291,6 +300,9 @@ fn read_records(bytes: &[u8]) -> Result<EmfPage, String> {
         at += size;
         if ty == EOF {
             break;
+        }
+        if plus_only && ty != GDICOMMENT {
+            continue;
         }
         // reads of the record at offsets from its start (a DataView's read past the file's end throws)
         let ru = |o: f64| u32_at(b, r + o);
@@ -658,6 +670,11 @@ fn read_records(bytes: &[u8]) -> Result<EmfPage, String> {
                 // records draw nothing (read_emf hands that file over)
                 if size >= 16.0 && ru(12.0)? == EMF_PLUS {
                     p.plus += 1.0;
+                    // the EMF+ records run from after the identifier to the end of the comment's data
+                    if let Some(pl) = plus.as_mut() {
+                        let end = js::min(r + size, r + 12.0 + ru(8.0)? as f64);
+                        pl.play(&mut p, b, r + 16.0, end)?;
+                    }
                 }
             }
             _ => {}

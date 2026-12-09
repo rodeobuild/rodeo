@@ -1,14 +1,17 @@
 //! @rodeo.build/emf's readers in Rust (read.ts, wmfRead.ts, emfPlus.ts, emfClip.ts), step for step, so they give the
 //! TypeScript's page exactly. Built to WebAssembly as ../emf.wasm (`npx tsx scripts/rust.ts build emf`).
 //!
-//! Operations: 0 readEmf([bytes]), 1 readWmf([bytes]), 2 plusOnlyFile([bytes]). The EMF+ player is not ported: a file it
-//! would draw is handed to the TypeScript (`to_typescript`).
+//! Operations: 0 readEmf([bytes]), 1 readWmf([bytes]), 2 plusOnlyFile([bytes]). The EMF+ player (plus.rs) draws the EMF+
+//! records; a read a DataView would throw on is handed to the TypeScript (`to_typescript`).
 
 pub mod clip;
 pub mod emf;
+pub mod image;
 pub mod out;
 pub mod picture;
 pub mod player;
+pub mod plus;
+pub mod plus_obj;
 pub mod types;
 pub mod wmf;
 

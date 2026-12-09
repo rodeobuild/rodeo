@@ -2,17 +2,24 @@
 // as vector objects, as Import PDF places a page: its line work and fills as lines and polygons in
 // the drawing's nearest colours at their line weights, its text as text objects, grouped and
 // centred in the view at the picture's size at the chosen scale, in one undo step. The reading is
-// in @rodeo.build/emf's read.ts, with its pictures, hatch brushes as lines, clipping, and each text's face, bold and italic.
+// in @rodeo.build/emf (emf.wasm for a big EMF, read.ts otherwise), with its pictures, hatch brushes as lines, clipping, and each text's face, bold and italic.
 
-import { readEmf } from "@rodeo.build/emf/read";
+import { readEmf } from "@rodeo.build/emf";
 import { readWmf } from "@rodeo.build/emf/wmfRead";
 import type { PdfPage } from "@rodeo.build/pdf/read";
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
+import { withWasm } from "./formatWasm.ts";
 import { askPage, layerScale, place, ready } from "./pdfImport.ts";
 import type { Scene } from "./scene.ts";
 import { errorMessage, toast } from "./toast.ts";
 import type { View } from "./view.ts";
+
+/**
+ * EMF files from this many bytes up are read by emf.wasm (a 50,000-record EMF in 57 ms against 82, an EMF+ file of
+ * 30,601 records in 614 ms against 2,805); a WMF stays in the TypeScript, which is faster at it.
+ */
+const EMF_MODULE_BYTES = 128_000;
 
 /** Whether `name` is a metafile (.emf or .wmf). */
 export function isMetafile(name: string): boolean {
@@ -39,7 +46,9 @@ export async function importMetafile(file: File, scene: Scene, view: View): Prom
   let page: PdfPage;
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    page = /\.wmf$/i.test(file.name) ? readWmf(bytes) : readEmf(bytes);
+    const wmf = /\.wmf$/i.test(file.name);
+    if (!wmf && bytes.length >= EMF_MODULE_BYTES) await withWasm(import("@rodeo.build/emf"), "emf");
+    page = wmf ? readWmf(bytes) : readEmf(bytes);
   } catch (err) {
     toast(`Could not read ${file.name}: ${errorMessage(err)}`);
     fileIn(file, file.name, errorMessage(err));

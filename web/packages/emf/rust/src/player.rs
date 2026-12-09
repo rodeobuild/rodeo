@@ -1489,7 +1489,7 @@ impl Player {
     }
 
     /// A bitmap drawn into the logical rectangle `dest`, from the source rectangle `src`, placed in page points.
-    fn place_picture(&mut self, dest: Rect, px: &Rgb, alpha: Option<&[u8]>) {
+    pub fn place_picture(&mut self, dest: Rect, px: &Rgb, alpha: Option<&[u8]>) {
         if !self.axis_aligned() {
             // under a turned world transform the box is a parallelogram on the page: redrawn at its angle
             let a = P { x: dest.x, y: dest.y };
