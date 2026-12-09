@@ -6,7 +6,9 @@
 // chainLayout for how 25, 27, 28 and 29 are told apart). Most
 // objects sit in compressed groups, so a whole read expands every group. Coordinates are metres.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { allocation, allocationPayload, blocksIn, expandGroup, FIRST, groupLength, isAllocation, isGroup, isRof, SYSTEM_TAG, Windowed, type ReadRange } from "./pln.ts";
+import { wasm } from "./wasm.ts";
 
 /** One object: its GUID (hex as stored) and its payload, the class GUID first. */
 export interface ArchicadObject {
@@ -165,12 +167,15 @@ export class Cursor {
 /** The objects of the wanted classes (all, when `wanted` is null) among the allocations held in `b`, expanding groups. */
 function gather(b: Uint8Array, from: number, wanted: ReadonlySet<string> | null, into: Map<string, ArchicadObject[]>): void {
   for (const block of blocksIn(b, from)) {
+    // an allocation or a group is read within its own bytes (as readObjects reads it by ranges), so a payload that claims
+    // more than its allocation holds reads the same whole or by ranges
+    const own = b.subarray(block.at, block.at + block.bytes);
     if (block.group) {
-      gather(expandGroup(b, block.at), 0, wanted, into);
+      gather(expandGroup(own, 0), 0, wanted, into);
       continue;
     }
     if (block.tag >= SYSTEM_TAG) continue;
-    take(b, block.at, wanted, into);
+    take(own, 0, wanted, into);
   }
 }
 
@@ -186,8 +191,19 @@ function take(b: Uint8Array, at: number, wanted: ReadonlySet<string> | null, int
   list.push({ guid: hex(b, at + 11, 16), data });
 }
 
-/** The objects of a whole file held in memory (Node checks), by class; only the wanted classes when given. */
+/**
+ * The objects of a whole file held in memory, by class; only the wanted classes when given. The module (archicad.wasm, in
+ * Rust) gathers them once a program hands it over: each class's objects come back in the file's order and the Map is rebuilt
+ * here, in the same order.
+ */
 export function objectsInFile(file: Uint8Array, wanted: ReadonlySet<string> | null = null): Map<string, ArchicadObject[]> {
+  const rows = wasm.call(10, [file, wanted ? [...wanted] : null]);
+  if (rows === NO_WASM) return objectsInFileTs(file, wanted);
+  return new Map((rows as [string, [string, Uint8Array][]][]).map(([cls, list]): [string, ArchicadObject[]] => [cls, list.map(([guid, data]) => ({ guid, data }))]));
+}
+
+/** objects.ts's objectsInFile in TypeScript alone (the checks compare the module with it). */
+export function objectsInFileTs(file: Uint8Array, wanted: ReadonlySet<string> | null = null): Map<string, ArchicadObject[]> {
   if (!isRof(file)) throw new Error("not an Archicad 17 or later file");
   const into = new Map<string, ArchicadObject[]>();
   gather(file, FIRST, wanted, into);

@@ -3,8 +3,10 @@
 //! end is a DataView's RangeError. The objects a decoder reads arrive as a Map of class → [guid, payload] pairs
 //! (`Objects::from_value`), the classes it needs only.
 
+use crate::pln::{allocation_payload, expand_group, is_rof, next_block, window, FIRST, SYSTEM_TAG};
 use rodeo_format::js;
 use rodeo_format::Value;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Where a class's own data starts: after the class GUID and the 23-byte object header.
 pub const OBJECT_DATA: i64 = 39;
@@ -345,4 +347,122 @@ pub fn probe(op: u32, input: &Value) -> Result<Value, String> {
         }
         _ => return Err(format!("no probe {op}")),
     })
+}
+
+// ---- objects.ts's gathering: the objects of the wanted classes in a file, expanding its groups ----------------------
+
+/// The classes a read wants, by their GUID bytes. A class text is canonical (32 lower-case hex digits) or it matches
+/// no class, as a Set of strings would not match it.
+pub type Wanted = BTreeSet<Guid>;
+
+/// The objects gathered: each class's objects, in the order the TypeScript's Map has the classes and objects in.
+pub struct Gathered {
+    pub classes: Vec<(Guid, Vec<(Guid, Vec<u8>)>)>,
+    index: BTreeMap<Guid, usize>,
+}
+
+impl Gathered {
+    pub fn new() -> Gathered {
+        Gathered { classes: Vec::new(), index: BTreeMap::new() }
+    }
+
+    fn push(&mut self, cls: Guid, guid: Guid, data: Vec<u8>) {
+        let i = match self.index.get(&cls) {
+            Some(&i) => i,
+            None => {
+                self.classes.push((cls, Vec::new()));
+                self.index.insert(cls, self.classes.len() - 1);
+                self.classes.len() - 1
+            }
+        };
+        self.classes[i].1.push((guid, data));
+    }
+
+    /// The gathered objects as the TypeScript receives them: [class text, [[guid text, payload bytes], …]] per class,
+    /// the classes in the Map's order.
+    pub fn into_value(self) -> Value {
+        Value::Arr(
+            self.classes
+                .into_iter()
+                .map(|(cls, objs)| {
+                    let list = objs.into_iter().map(|(guid, data)| Value::Arr(vec![Value::Str(hex_of(&guid)), Value::Bytes(data)])).collect();
+                    Value::Arr(vec![Value::Str(hex_of(&cls)), Value::Arr(list)])
+                })
+                .collect(),
+        )
+    }
+}
+
+/// objects.ts's gather: the wanted objects among the allocations in `b` from `from`, expanding each compressed group.
+pub fn gather(b: &[u8], from: i64, wanted: Option<&Wanted>, into: &mut Gathered) -> Result<(), String> {
+    let mut o = from;
+    while let Some(block) = next_block(b, &mut o) {
+        // an allocation or a group is read within its own bytes, as objects.ts does
+        let own = window(b, block.at, block.bytes);
+        if block.group {
+            let expanded = expand_group(own, 0)?;
+            gather(&expanded, 0, wanted, into)?;
+            continue;
+        }
+        if block.tag >= SYSTEM_TAG {
+            continue;
+        }
+        take(own, 0, wanted, into)?;
+    }
+    Ok(())
+}
+
+/// objects.ts's take: the allocation at `at`, when its class is wanted (its payload's first 16 bytes name the class).
+fn take(b: &[u8], at: i64, wanted: Option<&Wanted>, into: &mut Gathered) -> Result<(), String> {
+    let head = match allocation_payload(b, at, Some(16))? {
+        Some(h) if h.len() >= 16 => h,
+        _ => return Ok(()),
+    };
+    let mut cls = [0u8; 16];
+    cls.copy_from_slice(&head[..16]);
+    if let Some(w) = wanted {
+        if !w.contains(&cls) {
+            return Ok(());
+        }
+    }
+    let Some(data) = allocation_payload(b, at, None)? else {
+        return Ok(());
+    };
+    into.push(cls, guid_at(b, at + 11), data);
+    Ok(())
+}
+
+/// objects.ts's objectsInFile: the wanted objects of a whole file held in memory.
+pub fn objects_in_file(file: &[u8], wanted: Option<&Wanted>) -> Result<Gathered, String> {
+    if !is_rof(file) {
+        return Err("not an Archicad 17 or later file".to_string());
+    }
+    let mut into = Gathered::new();
+    gather(file, FIRST, wanted, &mut into)?;
+    Ok(into)
+}
+
+/// A class list from the TypeScript (an array of class texts), or None for null: every class.
+pub fn wanted_of(v: &Value) -> Option<Wanted> {
+    match v {
+        Value::Arr(items) => {
+            let mut set = BTreeSet::new();
+            for item in items {
+                if let Some(g) = canonical_guid(item.as_str().unwrap_or("")) {
+                    set.insert(g);
+                }
+            }
+            Some(set)
+        }
+        _ => None,
+    }
+}
+
+/// The 16 bytes of a text that is exactly 32 lower-case hex digits (a canonical class text), else None.
+fn canonical_guid(s: &str) -> Option<Guid> {
+    let b = s.as_bytes();
+    if b.len() != 32 || !b.iter().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c)) {
+        return None;
+    }
+    Some(parse_guid(s))
 }

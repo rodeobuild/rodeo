@@ -8,11 +8,83 @@ pub mod classifications;
 pub mod gdl_params;
 pub mod model_view_options;
 pub mod objects;
+pub mod pln;
 pub mod properties;
 pub mod renovation;
 
 use objects::Objects;
 use rodeo_format::Value;
+
+/// An optional count from the TypeScript: a finite number, or null for Infinity (no limit).
+fn limit_of(v: &Value) -> Option<i64> {
+    v.as_f64().filter(|x| x.is_finite()).map(|x| x as i64)
+}
+
+/// The container's operations (pln.ts and objects.ts, see pln.rs and objects.rs): 10 objectsInFile([file, wanted or null]);
+/// 11 gatherGroup([group bytes, wanted or null]) (expand plus gather of one group); 12 qlzDecompress([bytes, at, limit]);
+/// 13 expandGroup([bytes, at]); 14 allocationPayload([bytes, at, limit]); 15 blocksIn([bytes, from]);
+/// 16 decodePln([preview payloads, meta payloads, Project Info payloads]); probes: 20 qlzHeader([bytes, at]);
+/// 22 zeroMask([bytes, at, stored, size]); 23 isRof(bytes); 24 isAllocation([bytes, at]); 25 isGroup([bytes, at]);
+/// 26 classOf([bytes, at]); 27 allocation([bytes, at]); 28 groupBytes([bytes, at]).
+fn container(op: u32, input: &Value) -> Result<Value, String> {
+    let bytes = input.at(0).as_bytes().unwrap_or(&[]);
+    let at = input.at(1).as_f64().unwrap_or(f64::NAN) as i64;
+    Ok(match op {
+        10 => {
+            let wanted = objects::wanted_of(input.at(1));
+            objects::objects_in_file(bytes, wanted.as_ref())?.into_value()
+        }
+        11 => {
+            let wanted = objects::wanted_of(input.at(1));
+            let mut into = objects::Gathered::new();
+            let expanded = pln::expand_group(bytes, 0)?;
+            objects::gather(&expanded, 0, wanted.as_ref(), &mut into)?;
+            into.into_value()
+        }
+        12 => Value::Bytes(pln::qlz_decompress(bytes, at, limit_of(input.at(2)))?),
+        13 => Value::Bytes(pln::expand_group(bytes, at)?),
+        14 => match pln::allocation_payload(bytes, at, limit_of(input.at(2)))? {
+            Some(v) => Value::Bytes(v),
+            None => Value::Null,
+        },
+        15 => {
+            let mut o = input.at(1).as_f64().unwrap_or(f64::NAN) as i64;
+            let mut out = Vec::new();
+            while let Some(blk) = pln::next_block(bytes, &mut o) {
+                out.push(Value::Nums(vec![blk.at as f64, blk.bytes as f64, blk.tag as f64, if blk.group { 1.0 } else { 0.0 }]));
+            }
+            Value::Arr(out)
+        }
+        16 => {
+            let list = |i: usize| -> Vec<&[u8]> { input.at(i).as_arr().unwrap_or(&[]).iter().map(|v| v.as_bytes().unwrap_or(&[])).collect() };
+            pln::decode_pln(&list(0), &list(1), &list(2))
+        }
+        20 => {
+            let h = pln::qlz_header(bytes, at);
+            Value::Obj(vec![
+                ("csize".into(), Value::Num(h.csize as f64)),
+                ("dsize".into(), Value::Num(h.dsize as f64)),
+                ("hlen".into(), Value::Num(h.hlen as f64)),
+                ("packed".into(), Value::Bool(h.packed)),
+                ("level".into(), Value::Num(h.level as f64)),
+            ])
+        }
+        22 => Value::Bytes(pln::zero_mask(bytes, at, input.at(2).as_f64().unwrap_or(f64::NAN) as i64, input.at(3).as_f64().unwrap_or(f64::NAN) as i64)?),
+        23 => Value::Bool(pln::is_rof(bytes)),
+        24 => Value::Bool(pln::is_allocation(bytes, at)),
+        25 => Value::Bool(pln::is_group(bytes, at)),
+        26 => match pln::class_of(bytes, at) {
+            Some(g) => Value::Str(objects::hex_of(&g)),
+            None => Value::Str(String::new()),
+        },
+        27 => {
+            let (bytes_of, tag) = pln::allocation(bytes, at);
+            Value::Nums(vec![bytes_of as f64, tag as f64])
+        }
+        28 => Value::Num(pln::group_bytes(bytes, at) as f64),
+        _ => return Err(format!("no container operation {op}")),
+    })
+}
 
 /// The module's operations, for @rodeo.build/format's wasm.ts. The object-taking ones are given the Map of class →
 /// [guid, payload] pairs of the classes they read (the TypeScript sends only those):
@@ -46,6 +118,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             gdl_params::read_gdl_params_at(input.at(0).as_bytes().unwrap_or(&[]), b, layout)
         }
         100..=107 => objects::probe(op, &input),
+        10..=16 | 20 | 22..=28 => container(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
