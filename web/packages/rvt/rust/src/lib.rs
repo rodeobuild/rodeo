@@ -2,12 +2,16 @@
 //! rvtRecordGrids.ts), step for step, so they give the TypeScript's values to the bit, faster. Built to WebAssembly as
 //! ../rvt.wasm; the operations are numbered here and routed in the TypeScript (see src/wasm.ts).
 
+pub mod atom_xml;
 pub mod bytes;
 pub mod family_solids;
+pub mod file;
+pub mod form_elem;
 pub mod global_ids;
 pub mod grids;
 pub mod ids;
 pub mod levels;
+pub mod openings;
 
 use ids::Ids;
 use rodeo_format::{Obj, Value};
@@ -18,7 +22,11 @@ fn part_of(input: &Value, i: usize) -> &[u8] {
 
 /// The module's operations, for @rodeo.build/format's wasm.ts. Readers: 2 inflatePartition, 3 findGridLines,
 /// 4 levelsOfPartitions. Probes (numbered from 20) for the internal functions: 20 placesOf, 21 findLevelFrames,
-/// 22 findLevelsNamedBefore, 23 findLevelRecords, 24 readLevelRecord, 25 readLevelFrame.
+/// 22 findLevelsNamedBefore, 23 findLevelRecords, 24 readLevelRecord, 25 readLevelFrame; 30 ifcGlobalIds, 31 globalIdHex.
+/// The family and file readers: 40 extrusionBoxesOf, 41 readRevit (not routed), 42 familyFile (routed), 43 rvtFamilyExtrusions'
+/// JSON (not routed), 44 familyExtrusionBoxes (not routed), 45 ifcOpenings (routed); probes 50 to 63 for their helpers
+/// (the family partition, vecMm, boundsOf, parseStep, the wall and opening boxes and outlines, triangulate, signedVolume,
+/// isClosed, boxTriangles, holeRays, isRevitName, isRevitModelName).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         2 => {
@@ -91,12 +99,59 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let ids = Ids::from_value(input.at(1));
             Ok(Value::Arr(family_solids::extrusion_boxes_of(part, &ids).iter().map(|b| b.to_value()).collect()))
         }
+        // routed readers (rvt.ts, rvtFormElem.ts, rvtFamilySolids.ts, rvtOpenings.ts)
+        41 => file::read_revit(part_of(&input, 0), input.at(1).as_str().unwrap_or("")),
+        42 => form_elem::family_file(part_of(&input, 0), input.at(1)),
+        43 => match input.at(0).as_str() {
+            Some(json) => family_solids::family_extrusions(&json.encode_utf16().collect::<Vec<u16>>()),
+            None => Err(rodeo_format::wasm::to_typescript("the saved parameters are not a string UTF-8 can hold")),
+        },
+        44 => family_solids::family_extrusion_boxes(part_of(&input, 0), &Ids::from_value(input.at(1))),
+        45 => match input.at(0).as_str() {
+            Some(text) => Ok(openings::if_openings_value(text)),
+            None => Err(rodeo_format::wasm::to_typescript("the IFC text is not a string UTF-8 can hold")),
+        },
+        // probes (rvtFormElem.ts, rvtOpenings.ts) and the name tests (rvt.ts)
+        50 => Ok(form_elem::family_partition(part_of(&input, 0), &form_elem::class_of_of(input.at(1))).to_value()),
+        51 => Ok(Value::Nums(form_elem::vec_mm(vec3_of(input.at(0))).to_vec())),
+        52 => Ok(match form_elem::bounds_of(&boxes_of(input.at(0))) {
+            Some((min, max)) => Obj::new().set("min", Value::Nums(min.to_vec())).set("max", Value::Nums(max.to_vec())).into(),
+            None => Value::Null,
+        }),
+        53 => match input.at(0).as_str() {
+            Some(text) => Ok(openings::step_value(&openings::parse_step(text))),
+            None => Err(rodeo_format::wasm::to_typescript("the STEP text is not a string UTF-8 can hold")),
+        },
+        54 => Ok(openings::probe_wall_frame_of(input.at(0))),
+        55 => Ok(openings::probe_opening_box_in(input.at(0), input.at(1))),
+        56 => Ok(openings::probe_outline_in(input.at(0), input.at(1))),
+        57 => Ok(Value::Nums(openings::triangulate(&openings::faces_of(input.at(0))))),
+        58 => Ok(Value::Num(openings::signed_volume(&openings::nums_of(input.at(0))))),
+        59 => Ok(Value::Bool(openings::is_closed(&openings::nums_of(input.at(0))))),
+        60 => Ok(openings::probe_box_triangles(input.at(0), input.at(1))),
+        61 => Ok(openings::probe_hole_rays(input.at(0), input.at(1), input.at(2))),
+        62 => Ok(Value::Bool(file::is_revit_name(input.at(0).as_str().unwrap_or("")))),
+        63 => Ok(Value::Bool(file::is_revit_model_name(input.at(0).as_str().unwrap_or("")))),
         _ => Err(format!("no operation {op}")),
     }
 }
 
 fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
+}
+
+/// A triple from a number list (the first three numbers; a missing one is 0, as the probes' inputs always give three).
+fn vec3_of(v: &Value) -> [f64; 3] {
+    let n = openings::nums_of(v);
+    [n.first().copied().unwrap_or(0.0), n.get(1).copied().unwrap_or(0.0), n.get(2).copied().unwrap_or(0.0)]
+}
+
+/// The boxes of a list of { min, max } triples.
+fn boxes_of(v: &Value) -> Vec<([f64; 3], [f64; 3])> {
+    match v {
+        Value::Arr(items) => items.iter().map(|b| (vec3_of(b.get("min")), vec3_of(b.get("max")))).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// findGridLines' optional search: { name, frameMin, frameMax }, the default when there is none.

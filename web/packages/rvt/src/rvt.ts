@@ -90,6 +90,13 @@ export function isRevitModelName(name: string): boolean {
 
 /** What a Revit file says about itself. `name`, the file's name, tells templates apart. Throws when it isn't a Revit file. */
 export function readRevit(bytes: Uint8Array, name = ""): RevitFile {
+  // The module (op 41) is not routed: on a 30 MB sample it took 5.3 ms against the TypeScript's 1.1 ms, the bytes' copy
+  // into the module costing more than the read. The op stays for the check (rvtFileWasm.check.ts).
+  return readRevitTs(bytes, name);
+}
+
+/** readRevit in TypeScript (the module's fallback, and what it is checked against). */
+export function readRevitTs(bytes: Uint8Array, name = ""): RevitFile {
   if (!isCompoundFile(bytes)) throw new Error("this isn't a Revit file");
   const streams = readCompoundFile(bytes);
   const stream = (path: string): Uint8Array | null => {

@@ -92,7 +92,13 @@ function doubleOf(params: readonly SavedParameter[], parameterId: number): numbe
 export function rvtFamilyExtrusions(rvt: SavedParametersReader, bytes: Uint8Array, maxId = DEFAULT_MAX_ID): FamilyExtrusions {
   const ids = new Float64Array(maxId + 1);
   for (let i = 0; i <= maxId; i++) ids[i] = i;
-  const out = JSON.parse(rvt.savedParameters(bytes, ids, null)) as { elements?: Record<string, SavedParameter[]> };
+  // Not routed: the module (op 43, probe-checked) took 0.1 ms against the TypeScript's 0.0 ms on a census JSON of 206 characters.
+  return familyExtrusionsOfJson(rvt.savedParameters(bytes, ids, null));
+}
+
+/** rvtFamilyExtrusions' reading of rvt-rs's JSON, in TypeScript (the module's fallback, and what it is checked against). */
+export function familyExtrusionsOfJson(json: string): FamilyExtrusions {
+  const out = JSON.parse(json) as { elements?: Record<string, SavedParameter[]> };
   const result: FamilyExtrusions = { extrusions: [], classed: 0, missingOffset: 0, outOfOrder: 0, loopsNotRead: 0 };
   for (const [key, params] of Object.entries(out.elements ?? {})) {
     if (!params.length || params[0].source_class !== EXTRUSION_CLASS) continue;
@@ -185,10 +191,21 @@ export function familyExtrusionBoxes(
   readStreams: (bytes: Uint8Array) => Map<string, () => Uint8Array>,
   ids: ReadonlySet<number>,
 ): Map<number, ExtrusionBox> {
+  // Not routed: the module (op 44, probe-checked) took 26 ms against the TypeScript's 73 ms, but on a family with no extrusion,
+  // so the timing says nothing about the boxes. Route it once a family with extrusions is timed.
+  return familyExtrusionBoxesTs(bytes, readStreams, ids);
+}
+
+/** familyExtrusionBoxes in TypeScript (the module's fallback, and what it is checked against). */
+export function familyExtrusionBoxesTs(
+  bytes: Uint8Array,
+  readStreams: (bytes: Uint8Array) => Map<string, () => Uint8Array>,
+  ids: ReadonlySet<number>,
+): Map<number, ExtrusionBox> {
   const out = new Map<number, ExtrusionBox>();
   for (const [name, read] of readStreams(bytes)) {
     if (!/^Partitions\//.test(name)) continue;
-    for (const box of extrusionBoxesOf(inflatePartition(read()).bytes, ids)) if (!out.has(box.id)) out.set(box.id, box);
+    for (const box of extrusionBoxesOfTs(inflatePartition(read()).bytes, ids)) if (!out.has(box.id)) out.set(box.id, box);
   }
   return out;
 }

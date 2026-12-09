@@ -1,11 +1,22 @@
 //! rvtFamilySolids.ts in Rust: the bounding box of each extrusion record in one inflated family partition (the 2020 framing:
-//! a 12-byte head of ElementId, body size and the word 0x4f8, then the body's two corners in feet). The census side of a
-//! family (rvtFamilyExtrusions) reads rvt-rs's JSON and stays in TypeScript.
+//! a 12-byte head of ElementId, body size and the word 0x4f8, then the body's two corners in feet); the family's extrusions
+//! from rvt-rs's saved parameters (rvtFamilyExtrusions' post-processing of the JSON text); and the boxes of a whole family
+//! (familyExtrusionBoxes, the partitions read with codecs' cfb).
 
 use crate::bytes::{f64le, u32le};
+use crate::form_elem::MM_PER_FOOT;
+use crate::grids;
 use crate::ids::Ids;
-use rodeo_format::{Obj, Value};
+use rodeo_format::{js, json::J, Obj, Value};
 use std::collections::HashSet;
+
+/// J's field `key` of an object (its last value), None when there is none or the value is not an object.
+fn field<'a>(j: &'a J, key: &str) -> Option<&'a J> {
+    match j {
+        J::Obj(entries) => entries.iter().find(|(k, _)| k.len() == key.len() && k.iter().zip(key.bytes()).all(|(&u, b)| u == b as u16)).map(|(_, v)| v),
+        _ => None,
+    }
+}
 
 const HEAD_BYTES: usize = 12;
 const HEAD_WORD: u32 = 0x4f8;
@@ -70,4 +81,129 @@ pub fn extrusion_boxes_of(part: &[u8], ids: &Ids) -> Vec<ExtrusionBox> {
     }
     out.sort_by_key(|b| b.id);
     out
+}
+
+const EXTRUSION_CLASS: &str = "ExtrusionElem";
+const START_PARAMETER: f64 = -1001800.0;
+const END_PARAMETER: f64 = -1001801.0;
+
+fn handed() -> String {
+    rodeo_format::wasm::to_typescript("the element records have a shape the TypeScript reads")
+}
+
+fn num_field(j: &J, key: &str) -> Option<f64> {
+    match field(j, key) {
+        Some(J::Num(n)) => Some(*n),
+        _ => None,
+    }
+}
+
+fn str_field(j: &J, key: &str) -> Option<String> {
+    match field(j, key) {
+        Some(J::Str(s)) => Some(String::from_utf16_lossy(s)),
+        _ => None,
+    }
+}
+
+/// doubleOf: the double a saved parameter holds, the first with this id whose storage is Double, or None when it is no
+/// finite double. An element that is null stops the TypeScript's find with an error, so it is handed over.
+fn double_of(params: &[J], parameter_id: f64) -> Result<Option<f64>, String> {
+    for q in params {
+        if matches!(q, J::Null) {
+            return Err(handed());
+        }
+        let hit = matches!(q, J::Obj(_)) && num_field(q, "parameter_id") == Some(parameter_id) && str_field(q, "storage_type").as_deref() == Some("Double");
+        if hit {
+            return Ok(match field(q, "value") {
+                Some(J::Num(v)) if v.is_finite() => Some(*v),
+                _ => None,
+            });
+        }
+    }
+    Ok(None)
+}
+
+/// rvtFamilyExtrusions after rvt-rs's savedParameters: `json` is the text it returned (the census's JSON, as units).
+/// Its elements are read in the order JSON.parse gives them; a shape the TypeScript reads by accident is handed to it.
+pub fn family_extrusions(json: &[u16]) -> Result<Value, String> {
+    let out = rodeo_format::json::parse(json).ok_or_else(handed)?;
+    if matches!(out, J::Null) {
+        return Err(handed());
+    }
+    let elements = field(&out, "elements").cloned();
+    let mut extrusions: Vec<(f64, f64, f64)> = Vec::new();
+    let (mut classed, mut missing, mut out_of_order, mut loops) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    match &elements {
+        None | Some(J::Null) => {}
+        Some(J::Arr(_)) => return Err(handed()),
+        Some(J::Obj(entries)) => {
+            for (key, params) in entries {
+                let items = match params {
+                    J::Arr(items) => items,
+                    J::Null => return Err(handed()),
+                    _ => continue,
+                };
+                let Some(first) = items.first() else {
+                    continue;
+                };
+                if matches!(first, J::Null) {
+                    return Err(handed());
+                }
+                if str_field(first, "source_class").as_deref() != Some(EXTRUSION_CLASS) {
+                    continue;
+                }
+                classed += 1.0;
+                let id = match field(first, "source_element_id") {
+                    None | Some(J::Null) => js::to_number(&String::from_utf16_lossy(key)),
+                    Some(J::Num(n)) => *n,
+                    Some(_) => return Err(handed()),
+                };
+                let start = double_of(items, START_PARAMETER)?;
+                let end = double_of(items, END_PARAMETER)?;
+                let (Some(start), Some(end)) = (start, end) else {
+                    missing += 1.0;
+                    continue;
+                };
+                if end < start {
+                    out_of_order += 1.0;
+                    continue;
+                }
+                extrusions.push((id, start * MM_PER_FOOT, end * MM_PER_FOOT));
+                loops += 1.0;
+            }
+        }
+        Some(_) => {}
+    }
+    js::sort_by(&mut extrusions, |a, b| a.0 - b.0);
+    let list: Vec<Value> = extrusions.iter().map(|&(id, s, e)| Obj::new().set("id", id).set("startMm", s).set("endMm", e).into()).collect();
+    Ok(Obj::new()
+        .set("extrusions", Value::Arr(list))
+        .set("classed", classed)
+        .set("missingOffset", missing)
+        .set("outOfOrder", out_of_order)
+        .set("loopsNotRead", loops)
+        .into())
+}
+
+/// familyExtrusionBoxes: the first box of each id among `ids` over the family's partitions in their order, as a Map of
+/// id to box. The streams are read with codecs' cfb, as the TypeScript's readCompoundFile reads them.
+pub fn family_extrusion_boxes(bytes: &[u8], ids: &Ids) -> Result<Value, String> {
+    let c = rodeo_codecs::cfb::read_compound_file(bytes).map_err(|_| rodeo_format::wasm::to_typescript("not a compound file"))?;
+    let prefix: Vec<u16> = "Partitions/".encode_utf16().collect();
+    let mut seen: HashSet<u32> = HashSet::new();
+    let mut out: Vec<(Value, Value)> = Vec::new();
+    for i in 0..c.len() {
+        let units = c.name_units(i);
+        if units.len() < prefix.len() || units[..prefix.len()] != prefix[..] {
+            continue;
+        }
+        let raw = c.read_at(i).map_err(|_| rodeo_format::wasm::to_typescript("a partition is unreadable"))?;
+        let part = grids::inflate_partition(&raw).bytes;
+        for b in extrusion_boxes_of(&part, ids) {
+            if seen.insert(b.id) {
+                out.push((Value::Num(b.id as f64), b.to_value()));
+            }
+        }
+    }
+    Ok(Value::Map(out))
 }

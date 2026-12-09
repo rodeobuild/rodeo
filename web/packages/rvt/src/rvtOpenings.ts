@@ -10,6 +10,8 @@
 
 import { subtractMeshes } from "@rodeo.build/vwx/csg";
 import type { Body } from "@rodeo.build/vwx/building";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A STEP argument: a number, a string, an entity reference (#id), an enumeration (.NAME.), $ (null), or a list. */
 type StepArg = number | string | null | { ref: number } | { enum: string } | StepArg[] | { typed: string; value: StepArg };
@@ -98,6 +100,8 @@ function argValue(p: { s: string; i: number }): StepArg {
   }
   if (c === ".") {
     const end = p.s.indexOf(".", p.i + 1);
+    // no closing dot: the position would go back to the start of the text and read it forever
+    if (end < 0) throw new Error("STEP enumeration not closed");
     const value = p.s.slice(p.i + 1, end);
     p.i = end + 1;
     return { enum: value };
@@ -189,13 +193,17 @@ function placement2(ents: Map<number, StepEntity>, arg: StepArg | undefined): { 
   return { o: [ox ?? 0, oy ?? 0], x: [r[0] / l, r[1] / l] };
 }
 
+/** The deepest chain of local placements read: a loop of references (or a made-up chain) stops here rather than running away. */
+const MAX_PLACEMENT_DEPTH = 500;
+
 /** The frame of a local placement: its own placement in its parent's (the chain up to the building's). */
-function localFrame(ents: Map<number, StepEntity>, arg: StepArg | undefined, memo: Map<number, Frame>): Frame {
+function localFrame(ents: Map<number, StepEntity>, arg: StepArg | undefined, memo: Map<number, Frame>, depth = 0): Frame {
   if (!arg || typeof arg !== "object" || !("ref" in arg)) return WORLD;
   const known = memo.get(arg.ref);
   if (known) return known;
+  if (depth > MAX_PLACEMENT_DEPTH) throw new Error("IFC placements nest too deep");
   const e = get(ents, arg, "IFCLOCALPLACEMENT");
-  const parent = localFrame(ents, e.args[0], memo);
+  const parent = localFrame(ents, e.args[0], memo, depth + 1);
   const own = placement3(ents, e.args[1]);
   const f = framePoints(parent, own);
   memo.set(arg.ref, f);
@@ -236,6 +244,12 @@ const elementOf = (name: string): string => {
  * (an opening whose shape is not a rectangle extruded, or whose references are missing). Mm, world z up.
  */
 export function ifcOpenings(text: string): { openings: IfcOpening[]; skipped: number } {
+  const routed = wasm.call(45, [text]);
+  return routed === NO_WASM ? ifcOpeningsTs(text) : (routed as { openings: IfcOpening[]; skipped: number });
+}
+
+/** ifcOpenings in TypeScript (the module's fallback, and what it is checked against). */
+export function ifcOpeningsTs(text: string): { openings: IfcOpening[]; skipped: number } {
   const ents = parseStep(text);
   const memo = new Map<number, Frame>();
   const hostOf = new Map<number, number>();
@@ -427,10 +441,14 @@ export function outlineIn(frame: WallFrame, o: IfcOpening): WallBox {
   return { a0, a1, n0, n1, z0, z1 };
 }
 
-/** A polygon face list as triangles, nine numbers each (fanned from its first corner). */
+/**
+ * A polygon face list as triangles, nine numbers each (fanned from its first corner). A face whose length is not a
+ * whole number of corners is left out: the fan would push undefined for the numbers it lacks.
+ */
 export function triangulate(faces: readonly number[][]): number[] {
   const out: number[] = [];
   for (const f of faces) {
+    if (f.length % 3 !== 0) continue;
     const n = f.length / 3;
     for (let k = 1; k + 1 < n; k++) out.push(f[0], f[1], f[2], f[3 * k], f[3 * k + 1], f[3 * k + 2], f[3 * k + 3], f[3 * k + 4], f[3 * k + 5]);
   }
