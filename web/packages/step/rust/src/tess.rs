@@ -444,20 +444,38 @@ fn polyline_of_points(ctx: &TessCtx, refs: &[Arg]) -> Option<Vec<f64>> {
 /// reader knows: a TESSELLATED_CURVE_SET, a POLYLINE, or a set or occurrence holding those, followed to a depth of 4.
 /// A complex instance is read as its entities, each followed the same way.
 pub fn lines_of(ctx: &mut TessCtx, id: f64, depth: u32) -> Vec<Vec<f64>> {
+    let mut budget = Budget { left: 8 * ctx.ents.len() as i64 + 1024 };
+    lines_of_id(ctx, id, depth, &mut budget)
+}
+
+/// One call's visits left (linesOf's budget).
+struct Budget {
+    left: i64,
+}
+
+fn lines_of_id(ctx: &mut TessCtx, id: f64, depth: u32, budget: &mut Budget) -> Vec<Vec<f64>> {
     match ctx.ents.get(id).copied() {
-        Some(e) => lines_of_statement(ctx, e, depth),
+        Some(e) => lines_of_statement(ctx, e, depth, budget),
         None => Vec::new(),
     }
 }
 
-fn lines_of_statement<'t>(ctx: &mut TessCtx<'_, 't>, e: Stmt<'t>, depth: u32) -> Vec<Vec<f64>> {
+fn lines_of_statement<'t>(ctx: &mut TessCtx<'_, 't>, e: Stmt<'t>, depth: u32, budget: &mut Budget) -> Vec<Vec<f64>> {
     if depth > 4 {
         return Vec::new();
     }
+    if budget.left <= 0 {
+        if budget.left == 0 {
+            skip(ctx, "tessellated lines past the visit cap");
+        }
+        budget.left = -1;
+        return Vec::new();
+    }
+    budget.left -= 1;
     if e.ty.is_empty() {
         let mut out = Vec::new();
         for sub in subs_of(e.args) {
-            out.extend(lines_of_statement(ctx, sub, depth + 1));
+            out.extend(lines_of_statement(ctx, sub, depth + 1, budget));
         }
         return out;
     }
@@ -500,7 +518,7 @@ fn lines_of_statement<'t>(ctx: &mut TessCtx<'_, 't>, e: Stmt<'t>, depth: u32) ->
     };
     let mut out = Vec::new();
     for r in kids.into_iter().flatten() {
-        out.extend(lines_of(ctx, r, depth + 1));
+        out.extend(lines_of_id(ctx, r, depth + 1, budget));
     }
     out
 }

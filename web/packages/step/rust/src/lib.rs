@@ -4,7 +4,9 @@
 //! igesWire.ts: ops 20 to 29, iges.rs, igeswire.rs and igesprobe.rs). Built to WebAssembly as ../step.wasm
 //! (`npx tsx scripts/rust.ts build step`).
 
+pub mod assembly;
 pub mod body;
+pub mod colours;
 pub mod iges;
 pub mod igesprobe;
 pub mod igeswire;
@@ -161,8 +163,114 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Ok(Value::from(Obj::new().set("tris", Value::Arr(placed.iter().map(|x| Value::Nums(x.to_vec())).collect())).set("line", pline)))
         }
         20..=29 => igesprobe::call(op, &input),
+        // styledColours: each styled item's [item, itemType, name, color, overriding] (colours.rs)
+        30 => {
+            let text = text_of(input.at(0));
+            let rows = colours::styled_colours(text).into_iter().map(|c| Value::from(Obj::new().set("item", c.item).set("itemType", c.item_type).set("name", c.name).set("color", Value::Nums(c.color.to_vec())).set("overriding", c.overriding))).collect();
+            Ok(Value::Arr(rows))
+        }
+        // srgbEncode of each number
+        31 => Ok(Value::Nums(nums_of(input.at(0)).into_iter().map(colours::srgb_encode).collect())),
+        // placedSolidBoxes: the boxes of the B-rep solids, or null when the unit is not metric (assembly.rs)
+        32 => {
+            let text = text_of(input.at(0));
+            Ok(match assembly::placed_of_text(text) {
+                None => Value::Null,
+                Some(f) => Value::Arr(f.solids.iter().filter(|p| matches!(p.kind, assembly::Kind::Brep { .. })).map(|p| assembly::box_value(&p.bounds)).collect()),
+            })
+        }
+        // productNameOfDefinition of every PRODUCT_DEFINITION: [number, name or null]
+        33 => {
+            let text = text_of(input.at(0));
+            let ents = layers::statements_of(text);
+            let rows = ents
+                .iter()
+                .filter(|(_, e)| layers::is(e.ty, "PRODUCT_DEFINITION"))
+                .map(|(id, _)| Value::Arr(vec![Value::Num(id), assembly::product_name_of_definition(&ents, id).map_or(Value::Null, Value::Str)]))
+                .collect();
+            Ok(Value::Arr(rows))
+        }
+        // placedSolidsOf: the whole PlacedFile, or null when the unit is not metric
+        34 => {
+            let text = text_of(input.at(0));
+            Ok(match assembly::placed_of_text(text) {
+                None => Value::Null,
+                Some(f) => {
+                    let mut skipped = Obj::new();
+                    for (reason, n) in &f.skipped {
+                        skipped = skipped.set(*reason, *n as f64);
+                    }
+                    Value::from(
+                        Obj::new()
+                            .set("solids", Value::Arr(f.solids.iter().map(assembly::solid_value).collect()))
+                            .set("copies", f.copies)
+                            .set("skipped", skipped),
+                    )
+                }
+            })
+        }
+        // layerOfPlacedBox of the file's solids for each box (lo then hi, six numbers): undefined, null or the layer
+        35 => {
+            let text = text_of(input.at(0));
+            Ok(match assembly::placed_of_text(text) {
+                None => Value::Null,
+                Some(f) => Value::Arr(
+                    rows_of(input.at(1))
+                        .iter()
+                        .map(|q| match assembly::layer_of_placed_box(&f.solids, &bounds_of(q)) {
+                            None => Value::Undefined,
+                            Some(None) => Value::Null,
+                            Some(Some(layer)) => Value::Str(layer),
+                        })
+                        .collect(),
+                ),
+            })
+        }
+        // placedOnOf for each list of points (x, y, z triples): the solid or undefined
+        36 => {
+            let text = text_of(input.at(0));
+            Ok(match assembly::placed_of_text(text) {
+                None => Value::Null,
+                Some(f) => Value::Arr(rows_of(input.at(1)).iter().map(|pos| assembly::placed_on_of(&f.solids, pos).map_or(Value::Undefined, assembly::solid_value)).collect()),
+            })
+        }
+        // placedHitOf for each box (lo then hi): the solid or undefined
+        37 => {
+            let text = text_of(input.at(0));
+            Ok(match assembly::placed_of_text(text) {
+                None => Value::Null,
+                Some(f) => Value::Arr(rows_of(input.at(1)).iter().map(|q| assembly::placed_hit_of(&f.solids, &bounds_of(q)).map_or(Value::Undefined, assembly::solid_value)).collect()),
+            })
+        }
+        // compose of each pair of placements (a's nine rotation numbers and three translation, then b's): {r, t}
+        38 => Ok(Value::Arr(
+            rows_of(input.at(0))
+                .iter()
+                .map(|q| {
+                    let g = |i: usize| q.get(i).copied().unwrap_or(f64::NAN);
+                    let a = assembly::Placement { r: std::array::from_fn(|i| g(i)), t: std::array::from_fn(|i| g(9 + i)) };
+                    let b = assembly::Placement { r: std::array::from_fn(|i| g(12 + i)), t: std::array::from_fn(|i| g(21 + i)) };
+                    assembly::placement_value(&assembly::compose(&a, &b))
+                })
+                .collect(),
+        )),
         _ => Err(format!("no operation {op}")),
     }
+}
+
+
+/// Each row of a probe's input (an array of number arrays).
+fn rows_of(v: &Value) -> Vec<Vec<f64>> {
+    match v {
+        Value::Arr(items) => items.iter().map(nums_of).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A box given as six numbers (lo, then hi).
+fn bounds_of(q: &[f64]) -> layers::Bounds {
+    let g = |i: usize| q.get(i).copied().unwrap_or(f64::NAN);
+    layers::Bounds { lo: [g(0), g(1), g(2)], hi: [g(3), g(4), g(5)] }
 }
 
 rodeo_format::exports!(call);

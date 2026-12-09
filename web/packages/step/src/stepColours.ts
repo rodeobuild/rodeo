@@ -45,6 +45,19 @@ const NAMED: Record<string, [number, number, number]> = {
 /** A copy of text with each quoted string's inside blanked, so a quote's ';' or '#' or '(' can't be read as syntax. */
 const blankStrings = (s: string): string => s.replace(/'(?:[^']|'')*'/g, (q) => "'" + " ".repeat(Math.max(0, q.length - 2)) + "'");
 
+/**
+ * The type name before the "(" at i: what /([A-Z][A-Z0-9_]*)\s*$/ finds in the text before i, scanned back from i (a
+ * long body with many entities is not searched again for each one).
+ */
+function typeBefore(blank: string, i: number): string | null {
+  let k = i;
+  while (k > 0 && /\s/.test(blank[k - 1] as string)) k--;
+  let p = k;
+  while (p > 0 && /[A-Z0-9_]/.test(blank[p - 1] as string)) p--;
+  while (p < k && !/[A-Z]/.test(blank[p] as string)) p++;
+  return p < k ? blank.slice(p, k) : null;
+}
+
 /** The entities of an instance's body: `TYPE(args)`, or `(TYPE(args) TYPE2(args) ...)` for a complex instance. */
 function subsOf(body: string): { subs: Sub[]; blank: string } {
   const blank = blankStrings(body);
@@ -56,8 +69,8 @@ function subsOf(body: string): { subs: Sub[]; blank: string } {
     const c = blank[i];
     if (c === "(") {
       if (depth === base) {
-        const m = /([A-Z][A-Z0-9_]*)\s*$/.exec(blank.slice(0, i));
-        if (m) open.push({ type: m[1] as string, start: i + 1, depth });
+        const type = typeBefore(blank, i);
+        if (type !== null) open.push({ type, start: i + 1, depth });
       }
       depth++;
     } else if (c === ")") {
@@ -81,11 +94,15 @@ function instancesOf(text: string): Instances {
   const data = text.slice(start, end < 0 ? undefined : end);
   // statements end at a semicolon outside a string
   const blanked = blankStrings(data);
-  const re = /#(\d+)\s*=\s*([^;]*);/g;
+  // a head with no ";" after it has none after any later head either, so the search ends there
+  const re = /#(\d+)\s*=\s*/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(blanked)) !== null) {
+    const semi = blanked.indexOf(";", re.lastIndex);
+    if (semi < 0) break;
     const id = Number(m[1]);
-    const body = data.slice(m.index + m[0].indexOf("=") + 1, m.index + m[0].length - 1).trim();
+    const body = data.slice(m.index + m[0].indexOf("=") + 1, semi).trim();
+    re.lastIndex = semi + 1;
     const parsed = subsOf(body);
     if (parsed.subs.length > 0) out.set(id, [parsed]);
   }
@@ -95,10 +112,15 @@ function instancesOf(text: string): Instances {
 /** The `#n` references in a text (strings are blanked by the caller). */
 const refsIn = (text: string): number[] => [...text.matchAll(/#(\d+)/g)].map((r) => Number(r[1]));
 
-/** The first colour reached from an instance through its references, or null. */
-function colourFrom(id: number, all: Instances, depth = 0): [number, number, number] | null {
+/**
+ * The first colour reached from an instance through its references, or null. A search visits at most its budget of
+ * instances: a shared reference nested eight deep fans out, so a search past the budget gives up.
+ */
+function colourFrom(id: number, all: Instances, depth: number, budget: { left: number }): [number, number, number] | null {
+  if (depth > 8 || budget.left <= 0) return null;
+  budget.left--;
   const parts = all.get(id);
-  if (!parts || depth > 8) return null;
+  if (!parts) return null;
   for (const part of parts)
     for (const sub of part.subs) {
       if (sub.type === "COLOUR_RGB") {
@@ -107,14 +129,13 @@ function colourFrom(id: number, all: Instances, depth = 0): [number, number, num
       }
       if (sub.type === "DRAUGHTING_PRE_DEFINED_COLOUR") {
         const name = /'([^']*)'/.exec(sub.args)?.[1]?.toLowerCase() ?? "";
-        const named = NAMED[name];
-        if (named) return named;
+        if (Object.hasOwn(NAMED, name)) return NAMED[name] as [number, number, number];
       }
     }
   for (const part of parts)
     for (const sub of part.subs) {
       for (const r of refsIn(blankStrings(sub.args))) {
-        const c = colourFrom(r, all, depth + 1);
+        const c = colourFrom(r, all, depth + 1, budget);
         if (c) return c;
       }
     }
@@ -151,7 +172,7 @@ export function styledColours(text: string): StyledColour[] {
         // the first of its styles that leads to a colour
         let color: [number, number, number] | null = null;
         for (const r of styles) {
-          color = colourFrom(r, all);
+          color = colourFrom(r, all, 0, { left: 8 * all.size + 1024 });
           if (color) break;
         }
         if (!color) continue;

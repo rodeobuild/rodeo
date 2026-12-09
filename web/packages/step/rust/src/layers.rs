@@ -39,6 +39,10 @@ impl<V> OrdMap<V> {
         }
     }
 
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+
     pub fn get(&self, key: f64) -> Option<&V> {
         self.index.get(&js::map_key(key)).map(|&i| &self.vals[i])
     }
@@ -563,12 +567,17 @@ pub fn layer_of_mesh(layers: &mut Layers, name: &[u8], bx: Bounds) -> Option<Opt
 /// A shape's box in millimetres, from the vertices it reaches (boxOfShape, None when the file's unit is unknown or it
 /// has none). Its extreme vertices are kept beside it.
 pub fn box_of_shape(layers: &mut Layers, shape: f64) -> Option<Bounds> {
+    box_of_shape_in(&layers.ents, layers.mm_per_unit, &mut layers.boxes, &mut layers.extremes, shape)
+}
+
+/// box_of_shape over the file's entities and the caches of boxes and extremes (the caller keeps the caches).
+pub fn box_of_shape_in(ents: &Ents, mm_per_unit: Option<f64>, boxes: &mut HashMap<u64, Option<Bounds>>, extremes: &mut HashMap<u64, Vec<[f64; 3]>>, shape: f64) -> Option<Bounds> {
     let key = js::map_key(shape);
-    if let Some(b) = layers.boxes.get(&key) {
+    if let Some(b) = boxes.get(&key) {
         return *b;
     }
     let mut bounds = None;
-    if let Some(scale) = layers.mm_per_unit {
+    if let Some(scale) = mm_per_unit {
         let mut lo = [f64::INFINITY; 3];
         let mut hi = [f64::NEG_INFINITY; 3];
         // the visit (an index into `visits`) that holds each axis's least and greatest value
@@ -581,10 +590,10 @@ pub fn box_of_shape(layers: &mut Layers, shape: f64) -> Option<Bounds> {
             if !seen.insert(js::map_key(id)) {
                 continue;
             }
-            let Some(e) = layers.ents.get(id).copied() else { continue };
+            let Some(e) = ents.get(id).copied() else { continue };
             let refs = refs_of(e.args);
             if is(e.ty, "VERTEX_POINT") {
-                if let Some(xyz) = vertex_xyz(&layers.ents, &refs) {
+                if let Some(xyz) = vertex_xyz(ents, &refs) {
                     let at = [xyz[0] * scale, xyz[1] * scale, xyz[2] * scale];
                     let mut me: Option<usize> = None;
                     for k in 0..3 {
@@ -619,10 +628,10 @@ pub fn box_of_shape(layers: &mut Layers, shape: f64) -> Option<Bounds> {
                     uniq.push(*idx);
                 }
             }
-            layers.extremes.insert(key, uniq.iter().map(|&i| visits[i]).collect());
+            extremes.insert(key, uniq.iter().map(|&i| visits[i]).collect());
         }
     }
-    layers.boxes.insert(key, bounds);
+    boxes.insert(key, bounds);
     bounds
 }
 
@@ -630,6 +639,12 @@ pub fn box_of_shape(layers: &mut Layers, shape: f64) -> Option<Bounds> {
 pub fn extremes_of_shape(layers: &mut Layers, shape: f64) -> Vec<[f64; 3]> {
     box_of_shape(layers, shape);
     layers.extremes.get(&js::map_key(shape)).cloned().unwrap_or_default()
+}
+
+/// extremes_of_shape over the caches (see box_of_shape_in).
+pub fn extremes_of_shape_in(ents: &Ents, mm_per_unit: Option<f64>, boxes: &mut HashMap<u64, Option<Bounds>>, extremes: &mut HashMap<u64, Vec<[f64; 3]>>, shape: f64) -> Vec<[f64; 3]> {
+    box_of_shape_in(ents, mm_per_unit, boxes, extremes, shape);
+    extremes.get(&js::map_key(shape)).cloned().unwrap_or_default()
 }
 
 /// A VERTEX_POINT's coordinates: its first reference's CARTESIAN_POINT, when its last parenthesis group holds three

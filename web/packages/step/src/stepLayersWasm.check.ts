@@ -444,6 +444,51 @@ for (const depth of [10, 500, 1999, 2001, 2600]) {
   await settle();
 }
 
+// fan-out: sets naming sets several times, nested past the four levels linesOf follows; the visit cap stops each one alike
+function fanOutText(r: Rng): string {
+  const levels = int(r, 1, 6);
+  const fan = int(r, 1, 12);
+  const body = ["#1=COORDINATES_LIST('',3,((0.,0.,0.),(1.,0.,0.),(1.,1.,0.)));", "#2=TESSELLATED_CURVE_SET('',#1,((1,2,3)));"];
+  for (let l = 0; l < levels; l++) {
+    const kids = Array.from({ length: fan }, () => (l + 1 < levels ? `#${100 + l + 1}` : "#2")).join(",");
+    body.push(`#${100 + l}=${pick(r, ["TESSELLATED_GEOMETRIC_SET", "GEOMETRIC_CURVE_SET", "GEOMETRIC_SET"])}('',(${kids}));`);
+  }
+  for (let root = 0; root < int(r, 1, 3); root++) body.push(`#${200 + root}=TESSELLATED_GEOMETRIC_SET('',(#100,#100,#100));`);
+  return PRODUCT_PREFIX + body.join("\n") + PRODUCT_SUFFIX;
+}
+for (let i = 0; i < 80; i++) probeText(fanOutText(mulberry32(900 + i)), `fan-out ${i}`, mulberry32(i), 1);
+
+// a few hundred sets, each naming the next twelve, four deep: every one stops at the cap, quickly (timed both ways)
+{
+  const body = ["#1=COORDINATES_LIST('',3,((0.,0.,0.),(1.,0.,0.),(1.,1.,0.)));", "#2=TESSELLATED_CURVE_SET('',#1,((1,2,3)));"];
+  for (let k = 0; k < 300; k++) {
+    const kids = Array.from({ length: 12 }, (_, j) => (k + j + 1 < 300 ? `#${1000 + k + j + 1}` : "#2")).join(",");
+    body.push(`#${1000 + k}=TESSELLATED_GEOMETRIC_SET('',(${kids}));`);
+  }
+  const text = PRODUCT_PREFIX + body.join("\n") + PRODUCT_SUFFIX;
+  probeText(text, "fan-out 300 sets", mulberry32(5), 1);
+  const u8 = Buffer.from(text, "latin1");
+  const ents = statementsOf(text);
+  const ctx = tessContext(ents, 1);
+  const t0 = performance.now();
+  for (const k of ents.keys()) linesOf(ctx, k);
+  const tTs = performance.now() - t0;
+  const t1 = performance.now();
+  wasm.strict(18, [u8, 1]);
+  console.log(`time fan-out of 300 sets: TypeScript ${tTs.toFixed(0)} ms, module ${(performance.now() - t1).toFixed(0)} ms`);
+}
+
+// a text with many unclosed "/*" at statement boundaries (each once quadratic in statementsOf) and no "*/" at all
+{
+  const text = PRODUCT_PREFIX + Array.from({ length: 20000 }, (_, k) => `#${k + 1}=CARTESIAN_POINT('',(${k}.,0.,0.));\n/* open ${k};`).join("\n") + PRODUCT_SUFFIX;
+  const u8 = Buffer.from(text, "latin1");
+  const t0 = performance.now();
+  const ts = statementsOf(text);
+  const tTs = performance.now() - t0;
+  same(10, "unclosed comments statementsOf", () => [...ts].map(([k, s]) => [k, s.type, s.args]), [u8]);
+  console.log(`time 20,000 unclosed comments statementsOf: TypeScript ${tTs.toFixed(0)} ms`);
+}
+
 // the made-up texts
 madeUp(1, 150, "structured");
 madeUp(2, 150, "soup");

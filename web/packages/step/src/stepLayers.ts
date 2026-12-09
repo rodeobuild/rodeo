@@ -55,12 +55,22 @@ export function statementsOf(text: string): Map<number, Statement> {
   const out = new Map<number, Statement>();
   const dataAt = text.search(/^\s*DATA\s*;/m);
   let i = dataAt < 0 ? 0 : text.indexOf(";", dataAt) + 1;
-  const skip = /\s*(?:\/\*[\s\S]*?\*\/\s*)*/y;
+  const blank = /\s*/y;
   const head = /#(\d+)\s*=\s*/y;
+  // a comment is skipped only when a "*/" closes it: the last "*/" says whether one is left, so an unclosed "/*" is not searched for again
+  const lastClose = text.lastIndexOf("*/");
+  const skipBlank = (at: number): number => {
+    blank.lastIndex = at;
+    blank.exec(text);
+    return blank.lastIndex;
+  };
+  const skipComments = (at: number): number => {
+    let k = skipBlank(at);
+    while (text.startsWith("/*", k) && lastClose >= k + 2) k = skipBlank(text.indexOf("*/", k + 2) + 2);
+    return k;
+  };
   while (i < text.length) {
-    skip.lastIndex = i;
-    skip.exec(text);
-    i = skip.lastIndex;
+    i = skipComments(i);
     if (i >= text.length || text.startsWith("ENDSEC", i)) break;
     head.lastIndex = i;
     const m = head.exec(text);
