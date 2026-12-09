@@ -16,6 +16,8 @@ pub mod objects;
 pub mod pln;
 pub mod properties;
 pub mod renovation;
+pub mod structure;
+pub mod structure_curtain;
 
 use objects::Objects;
 use rodeo_format::Value;
@@ -108,6 +110,8 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// construction.ts's second half (construction_shells.rs, construction_openings.rs): 30 readConstruction(objects), probe-only
 /// (the TypeScript stays the reader: on the largest public project the module was not faster); 160 to 173 its per-element
 /// helpers (construction_openings::probe).
+/// structure.ts's (structure.rs, structure_curtain.rs): 180 its beams and columns, 181 its curtain walls; 50 and 51 are
+/// kept for readStructure and readJunctions, 182 to 219 for the rest of structure.ts and junctions.ts.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => attributes::read_attributes(&Objects::from_value(&input)?),
@@ -141,6 +145,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         30 => construction_openings::read_construction_value(&Objects::from_value(&input)?),
         140..=159 => construction::probe(op, &input),
         160..=179 => construction_openings::probe(op, &input),
+        180 => structure::probe(op, &input),
+        181 => structure_curtain::probe(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
