@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./maya.wasm": "./maya.wasm"
   },
   "files": [
     "dist/",
+    "maya.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",

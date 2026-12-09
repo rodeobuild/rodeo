@@ -6,6 +6,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   alembic: () => new URL("../../packages/alembic/alembic.wasm", import.meta.url),
   c4d: () => new URL("../../packages/c4d/c4d.wasm", import.meta.url),
   codecs: () => new URL("../../packages/codecs/codecs.wasm", import.meta.url),
+  maya: () => new URL("../../packages/maya/maya.wasm", import.meta.url),
   off: () => new URL("../../packages/off/off.wasm", import.meta.url),
   vox: () => new URL("../../packages/vox/vox.wasm", import.meta.url),
 };

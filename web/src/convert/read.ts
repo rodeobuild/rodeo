@@ -359,7 +359,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "nwd":
       return (await import("@rodeo.build/navisworks")).navisworksModel(bytes, name);
     case "maya":
-      return (await import("@rodeo.build/maya")).parseMaya(bytes, name);
+      return (await withWasm(import("@rodeo.build/maya"), "maya")).parseMaya(bytes, name);
     case "jt":
       return (await import("@rodeo.build/jt")).parseJt(bytes);
     case "max":

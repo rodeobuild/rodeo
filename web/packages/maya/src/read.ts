@@ -273,6 +273,7 @@ function storedPolygons(node: MayaNode, reading: Reading): number[][] | null {
       const word = v[i];
       if (word === "f") {
         const n = Number(v[i + 1]);
+        if (n < 0) break; // a negative count would not advance the scan: the face list ends here
         const refs = v.slice(i + 2, i + 2 + n).map(Number);
         i += 2 + n;
         const loop: number[] = [];
@@ -301,10 +302,14 @@ function storedPolygons(node: MayaNode, reading: Reading): number[][] | null {
         }
       } else if (word === "h") {
         holes++;
-        i += 2 + Number(v[i + 1]);
+        const n = Number(v[i + 1]);
+        if (n < 0) break;
+        i += 2 + n;
       } else if (word === "mu" || word === "mf" || word === "mh") {
         // a set index, a count, then that many values (texture or colour entries this reader does not keep)
-        i += 3 + Number(v[i + 2]);
+        const n = Number(v[i + 2]);
+        if (n < 0) break;
+        i += 3 + n;
       } else {
         i++;
       }
@@ -469,7 +474,7 @@ function unitMm(scene: MayaScene, warnings: string[]): number {
     warnings.push("the file names no linear unit, so centimetres are taken (Maya's default)");
     return 10;
   }
-  const mm = UNIT_MM[unit];
+  const mm = Object.hasOwn(UNIT_MM, unit) ? UNIT_MM[unit] : undefined;
   if (mm === undefined) {
     warnings.push(`the linear unit ${unit} is not one Rodeo knows, so centimetres are taken`);
     return 10;
@@ -480,7 +485,7 @@ function unitMm(scene: MayaScene, warnings: string[]): number {
 /** Turns a read scene into the model: its mesh shapes placed under their transforms, with their colours. */
 export function buildMayaModel(scene: MayaScene, name: string): MeshFile {
   const warnings = [...scene.warnings];
-  const skipped: Record<string, number> = {};
+  const skipped = Object.create(null) as Record<string, number>;
   const reading: Reading = { skipped, warnings };
   const angle = angleScale(scene);
   const cache = new Map<string, Matrix>();

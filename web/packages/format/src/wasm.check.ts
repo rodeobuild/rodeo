@@ -366,7 +366,7 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   same("split(/\\r\\n|\\r|\\n/)", breaks.map((s) => run(14, [s])), breaks.map((s) => s.split(/\r\n|\r|\n/)), breaks);
   const cuts = Array.from({ length: 3000 * rounds }, () => {
     const b = Uint8Array.from({ length: int(12) }, () => int(256));
-    const at = (): number => pick([0, 1, -1, -2, 5, 11, 12, 13, 100, -100, int(15) - 7]);
+    const at = (): number => pick([0, 1, -1, -2, 5, 11, 12, 13, 100, -100, int(15) - 7, 2.7, -1.5, -0.5, NaN, Infinity, -Infinity]);
     return [b, at(), at()] as [Uint8Array, number, number];
   });
   same("subarray", run(24, cuts), cuts.map(([b, s, e]) => b.subarray(s, e)), cuts);

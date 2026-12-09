@@ -63,7 +63,7 @@ export function newScene(format: "ascii" | "binary"): MayaScene {
     connections: [],
     references: [],
     requires: [],
-    unread: {},
+    unread: Object.create(null) as Record<string, number>,
     warnings: [],
   };
 }

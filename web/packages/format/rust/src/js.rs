@@ -413,14 +413,27 @@ pub fn dataview_u64(b: &[u8], at: f64) -> Result<u64, String> {
     Ok(u64::from_le_bytes(a))
 }
 
-/// `b.subarray(start, end)` for whole-number offsets: each clamped to the array, a negative one counted from its end,
-/// an end before the start giving nothing.
-pub fn subarray(b: &[u8], start: f64, end: f64) -> &[u8] {
-    let len = b.len() as f64;
-    let rel = |x: f64| if x < 0.0 { (len + x).max(0.0) } else { x.min(len) };
+/// The range `slice(start, end)` and `subarray(start, end)` take of a list of `len` items: each bound truncated toward
+/// zero (NaN as 0), counted from the end when negative, clamped to the list; an end before the start gives nothing.
+pub fn slice_range(len: usize, start: f64, end: f64) -> (usize, usize) {
+    let len_f = len as f64;
+    let rel = |x: f64| -> f64 {
+        let t = if x.is_nan() { 0.0 } else { x.trunc() };
+        if t < 0.0 {
+            (len_f + t).max(0.0)
+        } else {
+            t.min(len_f)
+        }
+    };
     let s = rel(start);
     let e = rel(end).max(s);
-    &b[s as usize..e as usize]
+    (s as usize, e as usize)
+}
+
+/// `b.subarray(start, end)` (slice_range's range of the bytes).
+pub fn subarray(b: &[u8], start: f64, end: f64) -> &[u8] {
+    let (s, e) = slice_range(b.len(), start, end);
+    &b[s..e]
 }
 
 /// A JavaScript string from UTF-16 code units, as a Value: a Rust string when every unit pairs up, else the units as
