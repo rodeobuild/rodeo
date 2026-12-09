@@ -13,6 +13,9 @@
 //!                      (the step codes are listed in `step`)
 //!   20 objects         [objects, map [[handle, place]], v, maint, text (0 windows-1252, 1 engine), classes
 //!                      [[number, name, entity]], acis [[handle, bytes]]] -> readObjects' Db (records::db_value)
+//!   27 acisObjects     a file's bytes -> [{ type, handle, data }] (dwgAcisObjects)
+//!   28 attdefs         a file's bytes -> [{ block, pairs }] (dwgAttdefs)
+//!   29 mlineStyles     a file's bytes -> [[handle, MlineStyle]] (dwgMlineStyles)
 
 use crate::bits::{Bits, Text};
 use crate::bytes::{latin1, R};
@@ -84,6 +87,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         18 => decompress(&input, true),
         19 => bits(&input),
         20 => objects(&input),
+        25 => dwg_source(&input),
+        26 => dwg_drawing(&input),
         21 => entity_probe(&input),
         22 => Ok(Value::Nums(order_positions(&input, |h, b, l| block_order(h, b.as_ref(), l)))),
         23 => Ok(Value::Nums(chain_of(block_arg(input.at(0)).as_ref(), &links_arg(input.at(1))))),
@@ -95,8 +100,57 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let handles = nums_arg(input.at(0));
             Ok(Value::Nums(in_draw_order(&handles, table.as_ref()).into_iter().map(|i| i as f64).collect()))
         }
+        27 => acis_objects(input.as_bytes().unwrap_or(&[])),
+        28 => attdefs(input.as_bytes().unwrap_or(&[])),
+        29 => mline_styles(input.as_bytes().unwrap_or(&[])),
         _ => Err(format!("no operation {op}")),
     }
+}
+
+/// dwgAcisObjects(bytes): each solid, region and body, its type, its handle (upper-case hex) and its ACIS data.
+fn acis_objects(bytes: &[u8]) -> Result<Value, String> {
+    let (db, _, _, _) = crate::parts::read_dwg(bytes)?;
+    Ok(Value::Arr(
+        db.recs
+            .iter()
+            .filter(|r| crate::objects::ACIS_TYPES.contains(&r.typ.as_str()))
+            .map(|r| {
+                let data = match &r.data {
+                    Some(d) => Value::Bytes(d.clone()),
+                    None => Value::Undefined,
+                };
+                Obj::new().set("type", r.typ.as_str()).set("handle", crate::objects::hex_upper(r.handle)).set("data", data).into()
+            })
+            .collect(),
+    ))
+}
+
+/// dwgAttdefs(bytes): each ATTDEF with the block it is in (upper case; "" in model or paper space) and its DXF pairs.
+fn attdefs(bytes: &[u8]) -> Result<Value, String> {
+    let (db, _, _, _) = crate::parts::read_dwg(bytes)?;
+    Ok(Value::Arr(
+        db.recs
+            .iter()
+            .filter(|r| r.typ == "ATTDEF")
+            .map(|r| {
+                let block = if r.mode == 0.0 { db.blocks.get(r.owner).map(|b| b.name.to_uppercase()).unwrap_or_default() } else { String::new() };
+                Obj::new().set("block", block.as_str()).set("pairs", crate::parts::pairs_v(&r.pairs)).into()
+            })
+            .collect(),
+    ))
+}
+
+/// dwgMlineStyles(bytes): the MLINESTYLE objects by handle (upper-case hex), each as mlineStyleOf reads it, as [key, value] pairs.
+fn mline_styles(bytes: &[u8]) -> Result<Value, String> {
+    let (db, _, _, _) = crate::parts::read_dwg(bytes)?;
+    let mut out: Vec<(Value, Value)> = Vec::new();
+    for (handle, _) in &db.mline_styles.items {
+        if let Some(e) = crate::parts::mline_style_entry(&db, *handle) {
+            let style = rodeo_dxf::objects::mline_style_of(&crate::assemble::dx_entry(&e, &std::collections::HashMap::new()));
+            out.push((Value::Str(crate::objects::hex_upper(*handle)), rodeo_dxf::objects::mline_style_value(&style)));
+        }
+    }
+    Ok(pairs(out))
 }
 
 /// A block header from [first, last, owned] (null for none): only the fields the draw order reads are set.
@@ -329,6 +383,32 @@ fn bits(input: &Value) -> Result<Value, String> {
 
 /// 20 readObjects: the Db of an objects section, with the object map, the file's release, its text and the classes and
 /// ACIS data the TypeScript gives it (see the operation list above).
+/// Op 25: the file's parts as dwgSource gives them (readDwg, then partsOf). Input: the bytes, then the ACIS data of the
+/// prototype section as [handle, bytes] pairs (the TypeScript's sections.acis, which acisOfSection makes).
+fn dwg_source(input: &Value) -> Result<Value, String> {
+    let bytes = input.at(0).as_bytes().unwrap_or(&[]);
+    let mut acis: Vec<(f64, Vec<u8>)> = Vec::new();
+    for e in input.at(1).as_arr().unwrap_or(&[]) {
+        acis.push((e.at(0).as_f64().unwrap_or(0.0), e.at(1).as_bytes().unwrap_or(&[]).to_vec()));
+    }
+    let (db, header, _, _) = crate::parts::read_dwg(bytes)?;
+    let parts = crate::parts::parts_of(&db, header.ltscale);
+    Ok(crate::parts::source_v(&parts, header.insunits))
+}
+
+/// Op 26: the drawing as parseDwg gives it before its summary, preview, app info and file info (readDwg, partsOf, assemble).
+/// Input as op 25.
+fn dwg_drawing(input: &Value) -> Result<Value, String> {
+    let bytes = input.at(0).as_bytes().unwrap_or(&[]);
+    let mut acis: Vec<(f64, Vec<u8>)> = Vec::new();
+    for e in input.at(1).as_arr().unwrap_or(&[]) {
+        acis.push((e.at(0).as_f64().unwrap_or(0.0), e.at(1).as_bytes().unwrap_or(&[]).to_vec()));
+    }
+    let (db, header, _, _) = crate::parts::read_dwg(bytes)?;
+    let parts = crate::parts::parts_of(&db, header.ltscale);
+    crate::assemble::assemble(&db, &parts, header.insunits, &crate::parts::release_of(bytes), &rodeo_dxf::ordered::Ordered::default())
+}
+
 fn objects(input: &Value) -> Result<Value, String> {
     let buf = input.at(0).as_bytes().unwrap_or(&[]);
     let mut map: Vec<(f64, f64)> = Vec::new();

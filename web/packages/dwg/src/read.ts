@@ -4450,6 +4450,8 @@ function acisOfPrototype(b: Uint8Array): Map<number, Uint8Array> {
   const out = new Map<number, Uint8Array>();
   const segmentsAt = u32(b, 24);
   const segmentCount = u32(b, 32);
+  // a count whose records do not fit in the section is refused (the module refuses it too), not read as zeros
+  if (segmentCount * 12 > b.length) throw new Error("the ACIS section's segment index runs past its end");
   const segments: number[] = [];
   for (let i = 0; i < segmentCount; i++) segments.push(u64(b, segmentsAt + SEGMENT_HEADER + 12 * i));
   const segment = (i: number): number => {
@@ -4460,11 +4462,13 @@ function acisOfPrototype(b: Uint8Array): Map<number, Uint8Array> {
   // the schema index: the schemas by their segment, and the property entries by theirs
   let p = segment(u32(b, 36)) + SEGMENT_HEADER;
   const schemaCount = u32(b, p);
+  if (schemaCount * 12 > b.length) throw new Error("the ACIS section's schema index runs past its end");
   p += 8;
   const schemaPointers: { index: number; segment: number }[] = [];
   for (let i = 0; i < schemaCount; i++, p += 12) schemaPointers.push({ index: u32(b, p), segment: u32(b, p + 4) });
   p += 8;
   const propertyCount = u32(b, p);
+  if (propertyCount * 12 > b.length) throw new Error("the ACIS section's property index runs past its end");
   p += 8;
   const propertySegments: number[] = [];
   for (let i = 0; i < propertyCount; i++, p += 12) propertySegments.push(u32(b, p));
@@ -4518,6 +4522,7 @@ function acisOfPrototype(b: Uint8Array): Map<number, Uint8Array> {
   const dataStart = segment(u32(b, 40));
   p = dataStart + SEGMENT_HEADER + 8;
   const entryCount = u32(b, dataStart + SEGMENT_HEADER);
+  if (entryCount * 12 > b.length) throw new Error("the ACIS section's data index runs past its end");
   const bySegment = new Map<number, { offset: number; schema: number }[]>();
   for (let k = 0; k < entryCount; k++, p += 12) {
     const seg = u32(b, p);
@@ -4546,6 +4551,7 @@ function acisOfPrototype(b: Uint8Array): Map<number, Uint8Array> {
 /** A record kept in blob pages: a header, then the segment and size of each page, which joined make the data. */
 function blobOf(b: Uint8Array, at: number, segment: (i: number) => number): Uint8Array {
   const pages = u32(b, at + 8);
+  if (pages * 8 > b.length) throw new Error("the ACIS blob's pages run past the section");
   const parts: Uint8Array[] = [];
   for (let k = 0; k < pages; k++) {
     const start = segment(u32(b, at + 32 + 8 * k));

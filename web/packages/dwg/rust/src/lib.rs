@@ -4,6 +4,10 @@
 //!
 //! The operations (numbered from 10; 0 and 1 are kept for the whole reader): see `call`.
 
+pub mod acis;
+pub mod assemble;
+pub mod info;
+pub mod parse;
 pub mod bits;
 pub mod bytes;
 pub mod classes;
@@ -15,6 +19,7 @@ pub mod file;
 pub mod header;
 pub mod header_items;
 pub mod objects;
+pub mod parts;
 pub mod order;
 pub mod probe;
 pub mod records;
@@ -25,7 +30,10 @@ use rodeo_format::Value;
 /// The module's operations, for @rodeo.build/format's wasm.ts. Operations 10 to 19 are the probes the check drives
 /// (probe.rs): each takes a made-up input or a file's bytes, and gives what the TypeScript gives, or its error.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
-    probe::call(op, input)
+    match op {
+        1 => parse::call(&input),
+        _ => probe::call(op, input),
+    }
 }
 
 rodeo_format::exports!(call);
