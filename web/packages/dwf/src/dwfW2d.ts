@@ -67,6 +67,9 @@ const DRAWING_TOKENS = new Set(["(Polyline", "(Polygon", "(Bezier", "(Contour", 
 /** The angle units of a W2D: a full turn is 0x10000. */
 const TURN = 0x10000;
 
+/** The largest layer index: the layer opcode's count is 1 to 255, or 0 and a 16-bit count after it (256 to 65791). */
+const MAX_LAYER = 256 + 0xffff;
+
 export function readW2d(bytes: Uint8Array, m: Affine): W2dReadResult {
   return new W2dReader(bytes, m).run();
 }
@@ -339,7 +342,9 @@ class W2dReader {
       }
       case "(Layer": {
         const m = /^\(Layer\s+(\d+)\s+([^)]*)\)$/s.exec(expr.trim());
-        if (m) this.layerNames[Number(m[1])] = m[2]!.trim().replace(/^['"]|['"]$/g, "");
+        // a layer is named by index only through the layer opcode, whose count reaches MAX_LAYER: a larger index names nothing
+        const index = m ? Number(m[1]) : 0;
+        if (m && index <= MAX_LAYER) this.layerNames[index] = m[2]!.trim().replace(/^['"]|['"]$/g, "");
         break;
       }
       case "(Font": {
@@ -695,11 +700,17 @@ class W2dReader {
     return { x, y };
   }
 
+  /**
+   * An ASCII integer. Where none is left, or none starts here, the stream is cut short or wrong: that is an error, not a 0
+   * (a count of ASCII points would otherwise go on past the data, consuming nothing, for as long as the count is).
+   */
   private readAsciiInteger(): number {
     this.eatWhitespace();
+    if (this.pos >= this.bytes.length) throw new Error("unexpected end of stream");
     const start = this.pos;
     if (this.peek() === 0x2b || this.peek() === 0x2d) this.pos++;
     while (this.pos < this.bytes.length && isDigit(this.bytes[this.pos]!)) this.pos++;
+    if (this.pos === start) throw new Error(`expected a number at byte ${start}`);
     const n = Number.parseInt(ascii(this.bytes.subarray(start, this.pos)), 10);
     return Number.isFinite(n) ? n : 0;
   }

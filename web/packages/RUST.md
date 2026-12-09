@@ -114,6 +114,13 @@ your crate.
 
    Time the module against the TypeScript in the check. It should be faster on a big file. If it isn't, profile it
    natively (a scratch binary on the rlib, run under `sample` on macOS) before guessing.
+
+   What the module gives back has to become JavaScript objects on the other side, and that costs about as much as
+   the TypeScript spends making them. A reader whose work is mostly making many small objects from little parsing (a
+   DWF sheet of simple polylines) can't win, however fast its Rust: keep its TypeScript in the editor and say so on
+   its ledger page. Typed arrays (`Value::F32s`, `Value::U32s`, …) and flat arrays of numbers cross almost for free;
+   a reader that sends a flat form and expands it in TypeScript (shapefile's compact.ts) wins where objects would not.
+   Each object key crosses once whatever the number of objects (value.rs numbers its later uses).
 7. **No crates.io dependencies, no `unsafe` outside wasm.rs.** No threads, clocks, randomness or files. The crate's
    licence is its package's (`license` in Cargo.toml = package.json's).
 8. **Fix the TypeScript's accidents; don't copy them.** Where the TypeScript gives a result by accident (a record

@@ -99,7 +99,9 @@ const UNIT_MM: Record<string, number> = {
 
 /** Millimetres in one unit named by JT_PROP_MEASUREMENT_UNITS (case and spaces ignored), or undefined when the name is not one of the reference's. */
 export function jtUnitFactorMm(name: string): number | undefined {
-  return UNIT_MM[name.trim().toLowerCase()];
+  // own keys only: "constructor" or "toString" are not units, though JS objects have them
+  const key = name.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(UNIT_MM, key) ? UNIT_MM[key] : undefined;
 }
 
 /** A GUID's text, the way the reference writes it: its first three fields little-endian, then the bytes in order. */

@@ -150,7 +150,9 @@ class LzmaDecoderState {
   private rep3 = 0;
 
   constructor(capacity: number) {
-    this.out = new Uint8Array(Math.max(16, capacity));
+    // the preallocation only: the output grows as it is written, so a size the file declares cannot ask for the whole
+    // of it up front (a RangeError on a corrupt header); the bytes written are the same either way
+    this.out = new Uint8Array(Math.min(Math.max(16, capacity), 1 << 24));
   }
 
   /** Sets new properties, which resets the probabilities and the state. */

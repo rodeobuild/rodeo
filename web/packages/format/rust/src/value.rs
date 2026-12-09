@@ -7,7 +7,9 @@
 //!   4 a number (f64)
 //!   5 a string: u32 byte length, UTF-8
 //!   6 an array: u32 count, the items
-//!   7 an object: u32 count, then each key (u32 byte length, UTF-8) and its value
+//!   7 an object: u32 count, then each key and its value. A key is a u32 byte length and its UTF-8, the first time it
+//!     is written; after that, the u32 0x80000000 | its number, the keys being numbered from 0 in the order they were
+//!     first written (both readers number them alike), so JavaScript decodes each key once however many objects use it
 //!   8 a Uint8Array: u32 length, the bytes
 //!   9 an array of numbers (a plain number[]): u32 count, f64s
 //!  10 a Float32Array, 11 a Float64Array, 12 a Uint16Array, 13 a Uint32Array, 14 an Int32Array: u32 count, the items
@@ -253,6 +255,37 @@ impl<T: Into<Value>> From<Option<T>> for Value {
 
 // ---- writing ------------------------------------------------------------------------------------------------
 
+/// FNV-1a, a fast hash for the short keys of the key table (no crates.io dependency, no SipHash cost per key).
+#[derive(Default)]
+struct Fnv(u64);
+
+impl std::hash::Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = if self.0 == 0 { 0xcbf2_9ce4_8422_2325 } else { self.0 };
+        for &b in bytes {
+            h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+        }
+        self.0 = h;
+    }
+}
+
+/// The object keys written so far, by their text, with their numbers (see the header: a key's later uses are its number).
+type Keys<'a> = std::collections::HashMap<&'a str, u32, std::hash::BuildHasherDefault<Fnv>>;
+
+/// The key as the header says: its text the first time, its number after.
+fn put_key<'a>(out: &mut Vec<u8>, k: &'a str, keys: &mut Keys<'a>) {
+    if let Some(&id) = keys.get(k) {
+        out.extend_from_slice(&(0x8000_0000 | id).to_le_bytes());
+    } else {
+        let id = keys.len() as u32;
+        keys.insert(k, id);
+        put_str(out, k);
+    }
+}
+
 fn put_u32(out: &mut Vec<u8>, n: usize) {
     out.extend_from_slice(&(n as u32).to_le_bytes());
 }
@@ -262,8 +295,12 @@ fn put_str(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(s.as_bytes());
 }
 
-/// The value as bytes, appended to `out`.
+/// The value as bytes, appended to `out` (its keys numbered afresh: the bytes stand alone).
 pub fn write(v: &Value, out: &mut Vec<u8>) {
+    write_in(v, out, &mut Keys::default());
+}
+
+fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Keys<'a>) {
     match v {
         Value::Undefined => out.push(0),
         Value::Null => out.push(1),
@@ -294,15 +331,15 @@ pub fn write(v: &Value, out: &mut Vec<u8>) {
             out.push(6);
             put_u32(out, a.len());
             for x in a {
-                write(x, out);
+                write_in(x, out, keys);
             }
         }
         Value::Obj(kv) => {
             out.push(7);
             put_u32(out, kv.len());
             for (k, x) in kv {
-                put_str(out, k);
-                write(x, out);
+                put_key(out, k, keys);
+                write_in(x, out, keys);
             }
         }
         Value::Bytes(b) => {
@@ -356,8 +393,8 @@ pub fn write(v: &Value, out: &mut Vec<u8>) {
             out.push(15);
             put_u32(out, kv.len());
             for (k, x) in kv {
-                write(k, out);
-                write(x, out);
+                write_in(k, out, keys);
+                write_in(x, out, keys);
             }
         }
     }
@@ -375,6 +412,8 @@ pub fn to_bytes(v: &Value) -> Vec<u8> {
 struct Reader<'a> {
     b: &'a [u8],
     at: usize,
+    /// the keys read so far, by number (see the header)
+    keys: Vec<String>,
 }
 
 impl<'a> Reader<'a> {
@@ -394,6 +433,15 @@ impl<'a> Reader<'a> {
     fn str(&mut self) -> Result<String, String> {
         let n = self.u32()?;
         Ok(String::from_utf8_lossy(self.take(n)?).into_owned())
+    }
+    fn key(&mut self) -> Result<String, String> {
+        let n = self.u32()?;
+        if n & 0x8000_0000 != 0 {
+            return self.keys.get(n & 0x7fff_ffff).cloned().ok_or_else(|| "a key number with no key".to_string());
+        }
+        let k = String::from_utf8_lossy(self.take(n)?).into_owned();
+        self.keys.push(k.clone());
+        Ok(k)
     }
     fn items<T, const W: usize>(&mut self, f: fn([u8; W]) -> T) -> Result<Vec<T>, String> {
         let n = self.u32()?;
@@ -423,7 +471,7 @@ impl<'a> Reader<'a> {
                 let n = self.u32()?;
                 let mut kv = Vec::with_capacity(n.min(1 << 16));
                 for _ in 0..n {
-                    let k = self.str()?;
+                    let k = self.key()?;
                     kv.push((k, self.value()?));
                 }
                 Value::Obj(kv)
@@ -459,6 +507,6 @@ impl<'a> Reader<'a> {
 
 /// The value these bytes hold.
 pub fn from_bytes(b: &[u8]) -> Result<Value, String> {
-    let mut r = Reader { b, at: 0 };
+    let mut r = Reader { b, at: 0, keys: Vec::new() };
     r.value()
 }

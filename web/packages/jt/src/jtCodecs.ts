@@ -170,6 +170,12 @@ function readProbabilityTables(src: CdpSource): ProbEntry[][] {
     const valueBits = t === 0 ? bits.u(6) : 0;
     const nextBits = bits.u(6);
     const minValue = t === 0 ? bits.i(32) : 0;
+    // An entry takes at least its widths in bits, so a table that declares more entries than the segment has bits for
+    // runs past it; a table of zero-width entries is held to 65,536 (a real table has at most 64 symbols).
+    const width = symbolBits + occurrenceBits + valueBits + nextBits;
+    if (width === 0 ? entries > 65536 : entries * width > src.bytes.length * 8 - bits.bit) {
+      throw new Error("a JT probability table runs past the segment");
+    }
     const table: ProbEntry[] = [];
     for (let j = 0; j < entries; j++) {
       const symbol = bits.u(symbolBits) - 2;
@@ -294,6 +300,7 @@ function huffmanSymbols(tables: ProbEntry[][], codeText: Uint8Array, bitLength: 
     } else {
       out.push(node.value);
     }
+    if (out.length > valueCount) throw new Error(`a JT Huffman codetext gave more than ${valueCount} values`);
   }
   return finishHuffman(out, valueCount);
 }
@@ -310,6 +317,7 @@ function finishHuffman(out: number[], valueCount: number): number[] {
  * svr2kos2 (MIT) Codec/ArithmeticDecoder.cs.
  */
 export function arithmeticSymbols(tables: ProbEntry[][], bits: CodeTextBits, oob: number[], symbolCount: number, valueCount: number): number[] {
+  if (symbolCount > 0 && tables.length === 0) throw new Error("a JT arithmetic CDP with no probability table");
   // Per table: the cumulative counts (keyed by the last count each entry reaches), sorted by that key, and the total.
   const lists: { key: number; entry: number }[][] = [];
   const totals: number[] = [];
@@ -353,12 +361,19 @@ export function arithmeticSymbols(tables: ProbEntry[][], bits: CodeTextBits, oob
   const out: number[] = [];
   let oobAt = 0;
   let ctx = 0;
+  // A coder reads at most its window past the codetext's end (16 bits to start, and the encoder's flush after them), so
+  // zero bits shifted in past the end are counted and a run of 256 is a damaged codetext, not a longer one.
+  let pastEnd = 0;
+  // Symbols that take no bits and give no value (an escape in a later table) cannot run on: 2^20 in a row is a damaged table.
+  let idle = 0;
   for (let i = 0; i < symbolCount; i++) {
+    if (ctx >= tables.length) throw new Error("a JT arithmetic CDP whose next table is past its tables");
     const rescaled = Math.trunc(((code - low + 1) * totals[ctx] - 1) / (high - low + 1));
     const { entry, low: rLow, high: rHigh, total } = entryFor(ctx, rescaled);
     const range = high - low + 1;
     high = low + Math.trunc((range * rHigh) / total) - 1;
     low = low + Math.trunc((range * rLow) / total);
+    let shifts = 0;
     for (;;) {
       if (((~(high ^ low)) & 0x8000) !== 0) {
         // the top bits agree: shift them out
@@ -377,18 +392,25 @@ export function arithmeticSymbols(tables: ProbEntry[][], bits: CodeTextBits, oob
         bitBuffer = chunk.word;
         bitCount = chunk.bits;
       }
+      if (bitCount <= 0 && ++pastEnd > 256) throw new Error("a JT arithmetic codetext ends early");
       code |= (bitBuffer >>> 31) & 1;
       bitBuffer = (bitBuffer << 1) >>> 0;
       bitCount--;
+      shifts++;
     }
+    let emitted = false;
     if (entry.symbol !== -2 || ctx <= 0) {
+      emitted = true;
       if (entry.symbol === -2) {
         if (oobAt >= oob.length) throw new Error("a JT arithmetic CDP with no out-of-band values left");
         out.push(oob[oobAt++]);
       } else {
         out.push(entry.value);
       }
+      if (out.length > valueCount) throw new Error(`a JT arithmetic codetext gave more than ${valueCount} values`);
     }
+    idle = emitted || shifts > 0 ? 0 : idle + 1;
+    if (idle > 1 << 20) throw new Error("a JT arithmetic codetext makes no progress");
     ctx = entry.nextContext;
   }
   if (out.length !== valueCount) throw new Error(`a JT arithmetic codetext gave ${out.length} values, not ${valueCount}`);

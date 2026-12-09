@@ -103,6 +103,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-dwf"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-e57"
 version = "0.1.0"
 dependencies = [
@@ -181,6 +189,14 @@ dependencies = [
 name = "rodeo-hpgl"
 version = "0.1.0"
 dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-jt"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
  "rodeo-format",
 ]
 

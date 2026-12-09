@@ -65,9 +65,12 @@ export function parsePathData(data: string): { subpaths: SubPath[]; evenOdd: boo
   const skipWs = (): void => {
     while (pos < n && /[\s,]/.test(data[pos]!)) pos++;
   };
+  // sticky: the number at pos, read in full however long it is (a window would cut a long one short)
+  const numberAt = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/y;
   const num = (): number | null => {
     skipWs();
-    const m = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/.exec(data.slice(pos, pos + 64));
+    numberAt.lastIndex = pos;
+    const m = numberAt.exec(data);
     if (!m) return null;
     pos += m[0].length;
     return Number(m[0]);
@@ -149,7 +152,7 @@ export function parsePathData(data: string): { subpaths: SubPath[]; evenOdd: boo
       const v: number[] = [];
       for (let i = 0; i < arity; i++) {
         const x = num();
-        if (x === null) { v.length = -1; break; }
+        if (x === null) break;
         v.push(x);
       }
       if (v.length !== arity) { unknown++; break; }

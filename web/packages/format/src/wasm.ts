@@ -365,6 +365,8 @@ function textOf(b: Uint8Array, at: number, n: number): string {
 function read(b: Uint8Array): unknown {
   const d = new DataView(b.buffer, b.byteOffset, b.byteLength);
   let at = 0;
+  // the object keys read so far, by number: a key's later uses are its number with the top bit set (value.rs's header)
+  const keys: string[] = [];
   const u32 = (): number => {
     const n = d.getUint32(at, true);
     at += 4;
@@ -409,7 +411,17 @@ function read(b: Uint8Array): unknown {
         const n = u32();
         const o: Record<string, unknown> = {};
         for (let i = 0; i < n; i++) {
-          const k = str();
+          const len = u32();
+          let k: string;
+          if (len >= 0x80000000) {
+            const known = keys[len - 0x80000000];
+            if (known === undefined) throw new Error("a key number with no key");
+            k = known;
+          } else {
+            k = textOf(b, at, len);
+            at += len;
+            keys.push(k);
+          }
           // a key named __proto__ is the object's own, as in a record made with Object.create(null)
           if (k === "__proto__") Object.defineProperty(o, k, { value: value(), enumerable: true, writable: true, configurable: true });
           else o[k] = value();

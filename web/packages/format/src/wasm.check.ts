@@ -199,6 +199,12 @@ function anyValue(depth = 0): unknown {
   const values = Array.from({ length: 400 * rounds }, () => anyValue());
   values.push(new Uint8Array(0), [], {}, new Map(), "a\u0000b", -0, [-0, NaN], [1, 2, 3], 2147483647, -2147483648, 2147483648, "x".repeat(100_000));
   same("values pass in and back unchanged", run(0, values), values, values);
+  // the crate writes each object key once and numbers its later uses: many objects of one shape, keys that are
+  // __proto__ (own keys, at any depth), the empty key and non-ASCII keys, each used again and again
+  const shaped = Array.from({ length: 3000 }, (_, i) => ({ type: "LINE", layer: String(i % 7), shape: { kind: "polyline", points: [{ x: i, y: -i }], closed: i % 2 === 0 }, 日本: i, "": null }));
+  const protoKeys = [JSON.parse('{"__proto__": 1, "a": 2}'), JSON.parse('{"a": 3, "__proto__": {"__proto__": [4], "a": 5}}'), JSON.parse('{"__proto__": null}')];
+  const repeated = [shaped, protoKeys, shaped.slice(0, 3), { [Object.keys(shaped[0]!)[3]!]: "again" }];
+  same("objects of one shape, __proto__ and non-ASCII keys pass in and back (each key crosses once)", run(0, repeated), repeated, repeated);
   const lone = "a\ud800b\udc00c";
   check(slot.call(0, ["x", { name: lone }]) === NO_WASM, "a string with an unpaired surrogate is left to the TypeScript (UTF-8 cannot hold it)");
   same("a surrogate pair passes", run(0, "a\ud83d\ude42b"), "a🙂b");
