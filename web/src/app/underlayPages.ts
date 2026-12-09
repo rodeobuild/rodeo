@@ -9,6 +9,7 @@ import { openPdf, type PdfFile, type PdfPage } from "@rodeo.build/pdf/read";
 import type { PageShapes } from "../import/pdfPage.ts";
 import { framePageShapes, pointScale } from "../import/underlayFrame.ts";
 import { fillShapes } from "./pdfImport.ts";
+import { withWasm } from "./formatWasm.ts";
 
 /** One underlay's page, made into shapes at its frame, in world millimetres and clipped. */
 export interface PlacedUnderlay {
@@ -46,6 +47,7 @@ export async function underlayPages(drawing: DxfDrawing, pdfs: ReadonlyMap<strin
       const key = file.name.toUpperCase();
       let pdf = opened.get(key);
       if (!pdf) {
+        await withWasm(import("@rodeo.build/pdf/wasm"), "pdf");
         pdf = await openPdf(new Uint8Array(await file.arrayBuffer()));
         opened.set(key, pdf);
       }

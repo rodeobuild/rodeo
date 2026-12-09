@@ -8,7 +8,9 @@
 // (`to_typescript`) is counted and printed, not failed.
 
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { ccittFax, ccittFaxDetail, ccittFaxDetailTs, ccittFaxTs, faxParmsTs, faxRunCodes } from "./pdfFax.ts";
@@ -32,6 +34,7 @@ import {
 } from "./pdfCrypt.ts";
 import { clamp01, iccCmykColor as iccCmykColorTs, iccColor as iccColorTs, labToSrgb, labToSrgbFrom as labToSrgbFromTs, srgbEncode, type Curve, type IccCmykColor, type IccColor } from "./pdfIcc.ts";
 import { jbig2DetailTs, jbig2Ts } from "./pdfJbig2.ts";
+import { decodeJpxPlanes, decodeJpxPlanesTs, decodeJpxTs, splitJpx, splitJpxIndexTs, splitJpxTs } from "./pdfJpx.ts";
 import { wasm } from "./wasm.ts";
 
 const wasmBytes = readFileSync(new URL("../pdf.wasm", import.meta.url));
@@ -778,6 +781,274 @@ function jbStream(types: number[]): Uint8Array {
   before = stats.fails;
 }
 
+// ---- JPEG 2000 (pdfJpx.ts): made-up codestreams and JP2 files, cut, changed and wrapped in every box ---------------------
+// The made-up files come from OpenJPEG's opj_compress (when it is installed: the section says so when it is not): raw
+// pictures of 1 to 4 components, 8 and 16 bits, signed and unsigned, with every progression order, tiles, tile-parts,
+// precincts, code-block sizes and styles, layers, offsets, component transforms, reversible and irreversible coding,
+// SOP and EPH, and a region of interest. The fixtures of pdfJpx.check.ts are added, and each file is also wrapped in
+// JP2 boxes of many kinds (colr, pclr, cmap, cdef, and the XL and zero-length box lengths).
+
+/** The fixtures of pdfJpx.check.ts (its CASES), read from its text: codestreams and a JP2 file. */
+function jpxFixtures(): Uint8Array[] {
+  const text = readFileSync(new URL("./pdfJpx.check.ts", import.meta.url), "utf8");
+  const out: Uint8Array[] = [];
+  for (const m of text.matchAll(/name: "[^"]+",[\s\S]*?b64: "([^"]+)"/g)) out.push(new Uint8Array(Buffer.from(m[1]!, "base64")));
+  return out;
+}
+
+const jxBe = (n: number, bytes: number): Uint8Array => {
+  const out = new Uint8Array(bytes);
+  for (let i = 0; i < bytes; i++) out[bytes - 1 - i] = Math.floor(n / 256 ** i) & 255;
+  return out;
+};
+const jxCat = (parts: Uint8Array[]): Uint8Array => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+};
+const jxBox = (type: string, ...parts: Uint8Array[]): Uint8Array => {
+  const body = jxCat(parts);
+  const out = new Uint8Array(8 + body.length);
+  out.set(jxBe(out.length, 4), 0);
+  out.set(Buffer.from(type, "latin1"), 4);
+  out.set(body, 8);
+  return out;
+};
+
+/** A JP2 file around a codestream: colr, palette, component map and channel definitions, in many shapes. */
+function jp2Wrap(cs: Uint8Array, variant: number): Uint8Array {
+  const sig = jxBox("jP  ", Uint8Array.of(0x0d, 0x0a, 0x87, 0x0a));
+  const ftyp = jxBox("ftyp", Buffer.from("jp2 "), jxBe(0, 4), Buffer.from("jp2 "));
+  const ihdr = jxBox("ihdr", jxBe(64, 4), jxBe(64, 4), jxBe(3, 2), Uint8Array.of(7, 7, 0, 0));
+  const colr = variant % 5 === 4 ? jxBox("colr", Uint8Array.of(2, 0, 0), new Uint8Array(12)) : jxBox("colr", Uint8Array.of(1, 0, 0), jxBe(pick([16, 17, 18, 12, 99, 16]), 4));
+  const parts: Uint8Array[] = [ihdr, colr];
+  if (variant % 3 === 0) {
+    const rows = 1 + int(3);
+    const cols = 1 + int(3);
+    const bits = Array.from({ length: cols }, () => pick([1, 4, 8, 8, 12, 16, 24, 32, 40]));
+    const bytesOf = bits.map((b) => Math.ceil(b / 8));
+    const entries: number[] = [];
+    for (let e = 0; e < rows; e++) for (let j = 0; j < cols; j++) for (let k = 0; k < bytesOf[j]!; k++) entries.push(int(256));
+    parts.push(
+      jxBox(
+        "pclr",
+        jxBe(rows, 2),
+        Uint8Array.of(cols),
+        Uint8Array.from(bits.map((b) => (b - 1) | (rand() < 0.2 ? 0x80 : 0))),
+        Uint8Array.from(entries),
+      ),
+    );
+    if (rand() < 0.9) {
+      const n = 1 + int(4);
+      const map: number[] = [];
+      for (let k = 0; k < n; k++) map.push(...jxBe(int(4), 2), pick([0, 1, 1]), int(cols + 1));
+      if (rand() < 0.25) map.push(0);
+      parts.push(jxBox("cmap", Uint8Array.from(map)));
+    }
+  } else if (rand() < 0.6) {
+    const n = 1 + int(4);
+    const map: number[] = [];
+    for (let k = 0; k < n; k++) map.push(...jxBe(int(4), 2), pick([0, 0, 1]), int(3));
+    if (rand() < 0.2) map.push(1, 2, 3);
+    parts.push(jxBox("cmap", Uint8Array.from(map)));
+  }
+  if (rand() < 0.7) {
+    const n = 1 + int(3);
+    const defs: number[] = [];
+    for (let k = 0; k < n; k++) defs.push(...jxBe(int(4), 2), ...jxBe(pick([0, 1, 1, 2, 2, 5]), 2), ...jxBe(int(4), 2));
+    parts.push(jxBox("cdef", jxBe(n, 2), Uint8Array.from(defs)));
+  }
+  const header = jxBox("jp2h", ...parts);
+  const jp2c = variant % 4 === 1 ? jxCat([jxBe(1, 4), Buffer.from("jp2c"), jxBe(16 + cs.length, 8), cs]) : variant % 4 === 2 ? jxCat([jxBe(0, 4), Buffer.from("jp2c"), cs]) : jxBox("jp2c", cs);
+  return jxCat([sig, ftyp, header, jp2c]);
+}
+
+/** Options for opj_compress, one set per made-up file (a few are for the refusals: a region of interest, packed headers). */
+const OPJ_OPTIONS: string[][] = [
+  ["-I"],
+  ["-r", "20"],
+  ["-r", "40,20,10"],
+  ["-r", "30,10", "-I"],
+  ["-I", "-n", "0"],
+  ["-I", "-n", "6"],
+  ["-r", "12", "-n", "5", "-b", "16,16"],
+  ["-I", "-t", "16,16"],
+  ["-r", "12", "-t", "33,17", "-n", "3"],
+  ["-I", "-p", "RLCP"],
+  ["-I", "-p", "RPCL"],
+  ["-I", "-p", "PCRL"],
+  ["-I", "-p", "CPRL"],
+  ["-r", "15", "-p", "RPCL", "-c", "16,16"],
+  ["-r", "15", "-p", "PCRL", "-c", "[16,16],[8,8]"],
+  ["-I", "-c", "[32,32],[8,8]", "-n", "4"],
+  ["-I", "-b", "8,8"],
+  ["-r", "8", "-b", "16,32"],
+  ["-I", "-M", "1"],
+  ["-r", "9", "-M", "2"],
+  ["-I", "-M", "4"],
+  ["-r", "9", "-M", "8"],
+  ["-I", "-M", "16"],
+  ["-r", "9", "-M", "32"],
+  ["-I", "-M", "63"],
+  ["-r", "9", "-M", "63", "-n", "5"],
+  ["-I", "-SOP", "-EPH"],
+  ["-r", "9", "-SOP", "-p", "RPCL", "-TP", "R"],
+  ["-I", "-mct", "0"],
+  ["-r", "9", "-mct", "0"],
+  ["-I", "-d", "3,5"],
+  ["-r", "15", "-d", "2,1", "-t", "20,9"],
+  ["-I", "-ROI", "c=0,U=2"],
+  ["-r", "9", "-TP", "C"],
+  ["-I", "-n", "2", "-t", "8,8", "-p", "CPRL", "-c", "8,8"],
+];
+
+/** The picture shapes opj_compress is given raw: components, bits, signed, and the size. */
+const OPJ_PICTURES = [
+  { name: "gray8", w: 37, h: 29, nc: 1, bits: 8, signed: false },
+  { name: "rgb8", w: 67, h: 45, nc: 3, bits: 8, signed: false },
+  { name: "gray16", w: 33, h: 21, nc: 1, bits: 16, signed: false },
+  { name: "gray12s", w: 26, h: 24, nc: 1, bits: 12, signed: true },
+  { name: "rgb4", w: 20, h: 19, nc: 4, bits: 8, signed: false },
+];
+
+function opjPicture(pic: (typeof OPJ_PICTURES)[number]): Uint8Array {
+  const bytes = pic.bits > 8 ? 2 : 1;
+  const out = new Uint8Array(pic.w * pic.h * pic.nc * bytes);
+  let o = 0;
+  for (let y = 0; y < pic.h; y++) {
+    for (let x = 0; x < pic.w; x++) {
+      for (let c = 0; c < pic.nc; c++) {
+        const v = Math.floor(rand() * (1 << pic.bits)) ^ ((x * 7 + y * 3 + c * 40) & ((1 << pic.bits) - 1));
+        for (let b = 0; b < bytes; b++) out[o++] = (v >> (8 * b)) & 255;
+      }
+    }
+  }
+  return out;
+}
+
+const OPJ = spawnSync("opj_compress", ["-h"], { encoding: "utf8" });
+const HAVE_OPJ = OPJ.error === undefined;
+if (!HAVE_OPJ) console.log("     opj_compress is not installed: the made-up codestreams are the fixtures and their mutants only");
+
+/** Encodes raw samples with opj_compress; null when it refuses the options (the refusal is the test, not a failure). */
+function opjEncode(dir: string, name: string, pic: (typeof OPJ_PICTURES)[number], args: string[], ext: string): Uint8Array | null {
+  const input = join(dir, `${name}.raw`);
+  const output = join(dir, `${name}.${ext}`);
+  writeFileSync(input, opjPicture(pic));
+  const format = `${pic.w},${pic.h},${pic.nc},${pic.bits},${pic.signed ? "s" : "u"}@${Array.from({ length: pic.nc }, () => "1x1").join(":")}`;
+  const res = spawnSync("opj_compress", ["-i", input, "-F", format, "-o", output, ...args], { encoding: "utf8" });
+  if (res.status !== 0) return null;
+  return new Uint8Array(readFileSync(output));
+}
+
+/** Cut short, a few bytes changed, and the first bytes (the SIZ, COD and QCD segments) changed: each one checked. */
+function jpxMutants(base: Uint8Array): Uint8Array[] {
+  const out: Uint8Array[] = [];
+  for (let k = 0; k < 2 * ROUNDS; k++) out.push(base.slice(0, int(base.length)));
+  for (let k = 0; k < 3 * ROUNDS; k++) {
+    const c = Uint8Array.from(base);
+    for (let j = 0; j < 1 + int(4); j++) c[int(c.length)] = int(256);
+    out.push(c);
+  }
+  for (let k = 0; k < 3 * ROUNDS; k++) {
+    const c = Uint8Array.from(base);
+    c[int(Math.min(base.length, 110))] = int(256);
+    out.push(c);
+  }
+  return out;
+}
+
+/** The five JPEG 2000 entry points, each as the TypeScript's call and the module's. */
+function jpxCalls(data: Uint8Array): [string, () => unknown, () => unknown][] {
+  return [
+    ["planes", () => decodeJpxPlanesTs(data, true), () => wasm.strict(20, [data, true])],
+    ["planes raw", () => decodeJpxPlanesTs(data, false), () => wasm.strict(20, [data, false])],
+    ["image", () => decodeJpxTs(data), () => wasm.strict(21, [data])],
+    ["index", () => splitJpxIndexTs(data), () => wasm.strict(22, [data])],
+    ["split", () => splitJpxTs(data), () => wasm.strict(23, [data])],
+  ];
+}
+
+{
+  const started = Date.now();
+  const dir = mkdtempSync(join(tmpdir(), "jpx-check-"));
+  const made: Uint8Array[] = [];
+  let refused = 0;
+  if (HAVE_OPJ) {
+    for (const [pi, pic] of OPJ_PICTURES.entries()) {
+      for (const [oi, args] of OPJ_OPTIONS.entries()) {
+        const ext = (pi + oi) % 4 === 0 ? "jp2" : "j2k";
+        const data = opjEncode(dir, `${pic.name}_${oi}`, pic, args, ext);
+        if (data) made.push(data);
+        else refused++;
+      }
+    }
+  }
+  rmSync(dir, { recursive: true, force: true });
+  const fixtures = jpxFixtures();
+  // each codestream in a JP2 file, in several shapes
+  const wraps: Uint8Array[] = [];
+  for (const [i, cs] of [...fixtures, ...made].entries()) {
+    if (!(cs[0] === 0xff && cs[1] === 0x4f)) continue;
+    for (let v = 0; v < 2 * ROUNDS; v++) wraps.push(jp2Wrap(cs, i + v));
+  }
+  const inputs = [...fixtures, ...made, ...wraps];
+  console.log(`     ${made.length} made-up files from opj_compress (${refused} option sets it refuses), ${fixtures.length} fixtures, ${wraps.length} JP2 wrappers`);
+  let n = 0;
+  for (const base of inputs) {
+    for (const data of [base, ...jpxMutants(base)]) {
+      for (const [what, ts, rust] of jpxCalls(data)) {
+        compare(`jpx ${what} (${data.length} bytes)`, ts, rust);
+        n++;
+      }
+    }
+  }
+  section(`JPEG 2000 made-up files: ${n.toLocaleString("en")} calls checked (every option, cut, changed, boxed)`, before, started);
+  before = stats.fails;
+}
+
+// the routed JPEG 2000 names: with the module off they give the TypeScript's values
+{
+  const started = Date.now();
+  const data = jpxFixtures()[0]!;
+  const viaModule = decodeJpxPlanes(data, true);
+  const viaModuleSplit = splitJpx(data);
+  await wasm.use(null);
+  const off = decodeJpxPlanes(data, true);
+  const offSplit = splitJpx(data);
+  await wasm.use(wasmBytes);
+  const d = diffOf(viaModule, off) || diffOf(viaModuleSplit, offSplit) || diffOf(off, decodeJpxPlanesTs(data, true));
+  if (d) fail("routing", d);
+  section("routing: with the module off the routed JPEG 2000 names give the TypeScript's values", before, started);
+  before = stats.fails;
+}
+
+// one big picture (2000 x 2000 RGB, irreversible), timed both ways, each alone
+{
+  const started = Date.now();
+  const dir = mkdtempSync(join(tmpdir(), "jpx-big-"));
+  const cs = HAVE_OPJ ? opjEncode(dir, "big", { name: "big", w: 2000, h: 2000, nc: 3, bits: 8, signed: false }, ["-r", "20", "-n", "5"], "j2k") : null;
+  rmSync(dir, { recursive: true, force: true });
+  if (!cs) {
+    console.log("     big JPEG 2000 picture: not run (opj_compress is not installed or refused it)");
+  } else {
+    console.log(`     big JPEG 2000 picture: 2000 x 2000 RGB, irreversible (-r 20, 5 levels): ${cs.length.toLocaleString("en")} bytes`);
+    const planesDigest = (v: ReturnType<typeof decodeJpxPlanesTs>): string => {
+      const h = createHash("sha256");
+      for (const p of v.planes) h.update(Buffer.from(p.buffer, p.byteOffset, p.byteLength));
+      return h.update(JSON.stringify([v.width, v.height, v.bits, v.colour, v.alpha, v.premultiplied])).digest("hex");
+    };
+    timedBig("jpx planes (2000 x 2000 RGB)", () => decodeJpxPlanesTs(cs, true), () => wasm.strict(20, [cs, true]) as never, planesDigest);
+    const imageDigest = (v: ReturnType<typeof decodeJpxTs>): string => createHash("sha256").update(v.samples).update(JSON.stringify([v.width, v.height, v.components, v.colour])).digest("hex");
+    timedBig("jpx 8-bit samples (2000 x 2000 RGB)", () => decodeJpxTs(cs), () => wasm.strict(21, [cs]) as never, imageDigest);
+  }
+  section("big JPEG 2000 picture: timed", before, started);
+  before = stats.fails;
+}
 const TS_OF: Record<number, (...args: unknown[]) => unknown> = {
   0: (d, p) => ccittFaxDetailTs(d as Uint8Array, p as never),
   1: (d, p) => ccittFaxTs(d as Uint8Array, p as never),
@@ -799,6 +1070,10 @@ const TS_OF: Record<number, (...args: unknown[]) => unknown> = {
   17: (w, l, a, b) => labToSrgbFromTs(w as readonly number[], l as number, a as number, b as number),
   18: (d, g, w, h) => jbig2Ts(d as Uint8Array, g as Uint8Array | null, w as number, h as number),
   19: (d, g, w, h) => jbig2DetailTs(d as Uint8Array, g as Uint8Array | null, w as number, h as number),
+  20: (d, p) => decodeJpxPlanesTs(d as Uint8Array, p as boolean),
+  21: (d) => decodeJpxTs(d as Uint8Array),
+  22: (d) => splitJpxIndexTs(d as Uint8Array),
+  23: (d) => splitJpxTs(d as Uint8Array),
 };
 const realCall = wasm.call;
 const hookCounts = new Map<number, number>();
@@ -854,7 +1129,7 @@ function pdfFiles(dir: string, out: string[] = []): string[] {
   // only the files that can carry one of the four routed codecs (JBIG2, fax, encryption, ICC): a marker in the bytes;
   // the sweep of every file took too long for the budget, and the rest hold nothing these routines read
   const all = pdfFiles(SAMPLES);
-  const files = all.filter((f) => /JBIG2Decode|CCITTFaxDecode|\/Encrypt|ICCBased/.test(Buffer.from(readFileSync(f)).toString("latin1")));
+  const files = all.filter((f) => /JBIG2Decode|CCITTFaxDecode|\/Encrypt|ICCBased|JPXDecode/.test(Buffer.from(readFileSync(f)).toString("latin1")));
   console.log(`     ${files.length.toLocaleString("en")} of ${all.length.toLocaleString("en")} sample PDFs under ${SAMPLES} carry a routed codec's marker`);
   let read = 0;
   let errors = 0;

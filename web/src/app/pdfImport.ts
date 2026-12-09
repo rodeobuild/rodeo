@@ -14,6 +14,7 @@ import { MAX_NESTED_SUBPATHS, openPdf, type PdfColor, type PdfFile, type PdfPage
 import { pageShapes, pdfHex, type PageShapes } from "../import/pdfPage.ts";
 import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
+import { withWasm } from "./formatWasm.ts";
 import { fileIn } from "./ext.ts";
 import { h, nextPaint } from "./dom.ts";
 import { lineTypePreviews } from "./lineTypeEditor.ts";
@@ -72,6 +73,8 @@ export async function importPdf(file: File, scene: Scene, view: View, answer?: P
   if (!ready()) return;
   let pdf: PdfFile;
   try {
+    // the PDF's picture codecs and decryption run in pdf.wasm (its TypeScript when it does not start)
+    await withWasm(import("@rodeo.build/pdf/wasm"), "pdf");
     pdf = await openPdf(new Uint8Array(await file.arrayBuffer()));
   } catch (err) {
     toast(`Could not read ${file.name}: ${errorMessage(err)}`);

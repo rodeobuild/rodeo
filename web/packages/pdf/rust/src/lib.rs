@@ -7,12 +7,14 @@
 //!   15 iccColor(bytes): the profile's plan  16 iccCmykColor(bytes): the lut plan  17 labToSrgbFrom(white, l, a, b)
 //!   18 jbig2(data, globals, width, height): the picture's packed rows  19 jbig2Detail(data, globals, width, height)
 //! As an rlib, the modules' public functions give the same values to Rust programs.
+//!   20 decodeJpxPlanes(data, palette)  21 decodeJpx(data)  22 splitJpxIndex(data)  23 splitJpx(data)
 
 pub mod crypt;
 pub mod fax;
 pub mod icc;
 pub mod jbig2;
 pub mod jbig2_huffman;
+pub mod jpx;
 pub mod util;
 
 use rodeo_format::{Value};
@@ -81,6 +83,17 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 jbig2::detail_value(data, globals, width, height)
             }
         }
+        20 => {
+            let data = bytes_at(&input, 0)?;
+            let palette = jpx::palette_flag(input.at(1))?;
+            Ok(jpx::planes_value(&jpx::decode_jpx_planes(data, palette)?))
+        }
+        21 => Ok(jpx::image_value(&jpx::decode_jpx(bytes_at(&input, 0)?)?)),
+        22 => {
+            let (w, h, s) = jpx::split_jpx_index(bytes_at(&input, 0)?)?;
+            Ok(jpx::index_value(w, h, s))
+        }
+        23 => Ok(jpx::split_value(&jpx::split_jpx(bytes_at(&input, 0)?)?)),
         _ => Err(format!("no operation {op}")),
     }
 }

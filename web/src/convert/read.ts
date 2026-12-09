@@ -273,6 +273,7 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
 /** A PDF's chosen page, placed at its scale on a blank millimetre drawing. */
 async function pdf(bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): Promise<HeadlessDrawing> {
   progress("Reading the PDF");
+  await withWasm(import("@rodeo.build/pdf/wasm"), "pdf");
   const file = await openPdf(bytes);
   const n = options.page ?? 1;
   if (!Number.isInteger(n) || n < 1 || n > file.pages) throw new Error(`the PDF has pages 1 to ${file.pages}`);
