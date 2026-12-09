@@ -112,6 +112,8 @@ export function wasmSlot(): WasmSlot {
     const e = r.exports;
     // sizeOf throws for a value that cannot be passed, before any room is taken; after it, write cannot fail
     lone = false;
+    long.length = 0;
+    longAt = 0;
     const size = sizeOf(input);
     if (lone) {
       if (strict) throw new Error("a string with an unpaired surrogate cannot be passed to WebAssembly");
@@ -122,6 +124,7 @@ export function wasmSlot(): WasmSlot {
       // the module's addresses are unsigned: past 2 GB they come to JavaScript as negative numbers
       const p = e.rodeo_alloc(size) >>> 0;
       write(input, new DataView(e.memory.buffer, p, size), 0);
+      long.length = 0;
       status = e.rodeo_call(op, p, size);
     } catch (err) {
       // a trap, or the module's recursion running out of stack (V8 throws a RangeError from inside the call, and the
@@ -179,13 +182,42 @@ function utf8Length(s: string): number {
   return n;
 }
 
+/**
+ * A long string's UTF-8, encoded once by sizeOf (TextEncoder's native code, rather than counting the units here) and
+ * written by write, which meets the long strings in the same order. A string with no surrogate at all (most texts)
+ * is encoded without counting; one with surrogates is counted first, which notes an unpaired one, and one with an
+ * unpaired surrogate is left for write to encode as it does a short string (null in its place).
+ */
+const LONG = 4096;
+const long: (Uint8Array | null)[] = [];
+let longAt = 0;
+const SURROGATE = /[\uD800-\uDFFF]/;
+
+function strSize(s: string): number {
+  if (s.length < LONG) return utf8Length(s);
+  if (SURROGATE.test(s)) {
+    const before = lone;
+    lone = false;
+    const n = utf8Length(s);
+    const unpaired = lone;
+    lone ||= before;
+    if (unpaired) {
+      long.push(null);
+      return n;
+    }
+  }
+  const b = encoder.encode(s);
+  long.push(b);
+  return b.length;
+}
+
 const isWhole = (n: number): boolean => Number.isInteger(n) && n >= -2147483648 && n <= 2147483647 && !Object.is(n, -0);
 const isNumbers = (a: readonly unknown[]): boolean => a.length > 0 && a.every((x) => typeof x === "number");
 
 function sizeOf(v: unknown): number {
   if (v === undefined || v === null || typeof v === "boolean") return 1;
   if (typeof v === "number") return isWhole(v) ? 5 : 9;
-  if (typeof v === "string") return 5 + utf8Length(v);
+  if (typeof v === "string") return 5 + strSize(v);
   if (Array.isArray(v)) {
     if (isNumbers(v)) return 5 + 8 * v.length;
     let n = 5;
@@ -203,13 +235,19 @@ function sizeOf(v: unknown): number {
   }
   if (typeof v === "object") {
     let n = 5;
-    for (const [k, x] of Object.entries(v)) n += 4 + utf8Length(k) + sizeOf(x);
+    for (const [k, x] of Object.entries(v)) n += 4 + strSize(k) + sizeOf(x);
     return n;
   }
   throw new Error(`a ${typeof v} cannot be passed to WebAssembly`);
 }
 
 function writeStr(s: string, d: DataView, at: number): number {
+  const b = s.length >= LONG ? long[longAt++] : null;
+  if (b) {
+    d.setUint32(at, b.length, true);
+    new Uint8Array(d.buffer, d.byteOffset + at + 4, b.length).set(b);
+    return at + 4 + b.length;
+  }
   const n = utf8Length(s);
   d.setUint32(at, n, true);
   encoder.encodeInto(s, new Uint8Array(d.buffer, d.byteOffset + at + 4, n));
@@ -283,8 +321,11 @@ function write(v: unknown, d: DataView, at: number): number {
 
 /** A value as bytes, as the crates read them. */
 export function encodeValue(v: unknown): Uint8Array {
+  long.length = 0;
+  longAt = 0;
   const out = new Uint8Array(sizeOf(v));
   write(v, new DataView(out.buffer), 0);
+  long.length = 0;
   return out;
 }
 

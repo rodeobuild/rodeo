@@ -202,6 +202,23 @@ function anyValue(depth = 0): unknown {
   const lone = "a\ud800b\udc00c";
   check(slot.call(0, ["x", { name: lone }]) === NO_WASM, "a string with an unpaired surrogate is left to the TypeScript (UTF-8 cannot hold it)");
   same("a surrogate pair passes", run(0, "a\ud83d\ude42b"), "a🙂b");
+  // long strings (4,096 units and more) are encoded once, natively: ASCII, two- and three-byte text, pairs, as keys, in
+  // Maps and arrays among short ones, in order, and an unpaired surrogate in a long one still left to the TypeScript
+  const longs: unknown[] = [];
+  const unit = ["a", "é", "日", "\ud83d\ude42", "\u0000", "\u07ff", "\uffff"];
+  for (let i = 0; i < 60; i++) {
+    let s = "";
+    const n = 4090 + int(20000);
+    while (s.length < n) s += pick(unit);
+    longs.push(i % 3 === 0 ? s : i % 3 === 1 ? { [s]: "v", k: s } : new Map<unknown, unknown>([[s, [s, "short", s]], ["x", s]]));
+  }
+  same("long strings pass in and back unchanged", run(0, longs), longs, longs);
+  same("encodeValue and decodeValue agree on long strings", decodeValue(encodeValue(longs)), longs, longs);
+  const longLone = "a".repeat(5000) + "\udc00" + "b".repeat(5000);
+  check(slot.call(0, ["x".repeat(5000), { name: longLone }]) === NO_WASM, "a long string with an unpaired surrogate is left to the TypeScript");
+  const encoded = encodeValue([longLone, "y".repeat(5000)]);
+  check(differ(decodeValue(encoded), [longLone.replace("\udc00", "\ufffd"), "y".repeat(5000)]) === "", "encodeValue writes a long string's unpaired surrogate as U+FFFD, as TextEncoder does");
+  same("values still pass after a long unpaired surrogate", run(0, longs.slice(0, 5)), longs.slice(0, 5), longs.slice(0, 5));
   same("encodeValue and decodeValue agree with the crate", decodeValue(encodeValue(values)), values, values);
   const big = new Float64Array(5_000_000).map((_, i) => i * 0.1);
   const t = performance.now();
