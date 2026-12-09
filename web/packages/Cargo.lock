@@ -111,6 +111,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-eps"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-fbx"
 version = "0.1.0"
 dependencies = [
@@ -286,6 +294,14 @@ dependencies = [
 
 [[package]]
 name = "rodeo-u3d"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-usd"
 version = "0.1.0"
 dependencies = [
  "rodeo-codecs",

@@ -1,0 +1,78 @@
+//! @rodeo.build/usd in Rust: the USD reader (../src/read.ts) step for step, so it gives the TypeScript's parts exactly,
+//! faster. Built to WebAssembly as ../usd.wasm (`npx tsx scripts/rust.ts build usd`), where operation 0 reads [bytes]
+//! (a .usd, .usda, .usdc or .usdz) and operation 1 reads [text] (a text layer with no files to read); as an rlib,
+//! `parse_usd` gives the same value to Rust programs.
+
+pub mod crate_file;
+pub mod curves;
+pub mod layer;
+pub mod lval;
+pub mod scene;
+
+use layer::Arena;
+use lval::OMap;
+use rodeo_format::Value;
+use scene::{scene_of, AssetFn, R};
+
+/// A .usd, .usda, .usdc or .usdz file's bytes as the TypeScript's UsdFile value.
+pub fn parse_usd(bytes: &[u8]) -> R<Value> {
+    if bytes.len() >= 2 && bytes[0] == 0x50 && bytes[1] == 0x4b {
+        // a .usdz: its first USD file is the root layer, and the other files are the images it names
+        let zip = rodeo_codecs::unzip::unzip(bytes)?;
+        let names: Vec<String> = zip.names().iter().map(|s| s.to_string()).collect();
+        let root = match names.iter().find(|k| is_usd_name(k)) {
+            Some(r) => r.clone(),
+            None => return Err("the package holds no USD layer".into()),
+        };
+        let root_bytes = zip.read(&root)?;
+        let asset = |name: &str| -> R<Option<Vec<u8>>> {
+            if names.iter().any(|n| n == name) {
+                Ok(Some(zip.read(name)?))
+            } else {
+                Ok(None)
+            }
+        };
+        let files: AssetFn<'_> = &asset;
+        return layer_of(&root_bytes, Some(files));
+    }
+    layer_of(bytes, None)
+}
+
+/// A text layer's text as the TypeScript's UsdFile value, with no files to read.
+pub fn parse_usda(text: &str) -> R<Value> {
+    if !scene::is_usda_header(text) {
+        return Err("it isn't a text USD layer".into());
+    }
+    let u: Vec<u16> = text.encode_utf16().collect();
+    let toks = layer::tokenize(&u);
+    let mut arena = Arena::default();
+    let (meta, prims) = layer::Parser::new(&toks, &mut arena).layer()?;
+    finish(arena, &meta, &prims, None)
+}
+
+fn is_usd_name(k: &str) -> bool {
+    let lower = k.to_ascii_lowercase();
+    lower.ends_with(".usd") || lower.ends_with(".usda") || lower.ends_with(".usdc")
+}
+
+/// One layer's bytes, binary or text, as parts; `asset` gives the bytes of the files it names.
+fn layer_of(bytes: &[u8], asset: Option<AssetFn<'_>>) -> R<Value> {
+    let mut arena = Arena::default();
+    let (meta, prims) = scene::parse_layer(bytes, &mut arena)?;
+    finish(arena, &meta, &prims, asset)
+}
+
+fn finish(arena: Arena, meta: &OMap<lval::LVal>, prims: &[usize], asset: Option<AssetFn<'_>>) -> R<Value> {
+    scene_of(arena, meta, prims, asset)
+}
+
+/// The module's operations, for @rodeo.build/format's wasm.ts: 0 reads [bytes], 1 reads [text].
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    match op {
+        0 => parse_usd(input.at(0).as_bytes().unwrap_or(&[])),
+        1 => parse_usda(input.at(0).as_str().unwrap_or("")),
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+rodeo_format::exports!(call);

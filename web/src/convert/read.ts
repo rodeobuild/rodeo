@@ -30,7 +30,7 @@ import { chiefPlanRefusal } from "@rodeo.build/plan";
 import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex } from "@rodeo.build/vwx/rodeoFile";
 import { readerTrapped, readPlainWith, readWith, type RvtRead } from "@rodeo.build/rvt/rvtModel";
 import { meshSolids } from "@rodeo.build/acis/solids";
-import { parseUsd, type UsdFile } from "@rodeo.build/usd";
+import type { UsdFile } from "@rodeo.build/usd";
 import { formatById, formatInfo, formatOfName } from "./formats.ts";
 import { libraries } from "./libs.ts";
 import { sniffPackaged } from "./packages.ts";
@@ -325,7 +325,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       progress("Loading the IFC reader");
       return parseAnyIfc(bytes, await libraries().ifc());
     case "usdz":
-      return parseUsd(bytes);
+      return (await withWasm(import("@rodeo.build/usd"), "usd")).parseUsd(bytes);
     case "3dm": {
       progress("Loading the Rhino reader");
       const [{ read3dmAll }, rhino] = await Promise.all([import("@rodeo.build/rhino/read"), libraries().rhino()]);

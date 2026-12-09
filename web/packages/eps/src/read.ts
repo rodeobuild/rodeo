@@ -127,7 +127,8 @@ export function readEps(bytes: Uint8Array): EpsInfo {
       languageLevel = Number.isFinite(n) ? n : null;
     } else if (line.startsWith("%%DocumentNeededResources:")) {
       const rest = line.slice("%%DocumentNeededResources:".length).trim().split(/\s+/);
-      if (rest[0] === "font") neededFonts.push(...rest.slice(1));
+      // a loop, not a spread: a spread of a very long list of names throws a RangeError (too many arguments)
+      if (rest[0] === "font") for (const name of rest.slice(1)) neededFonts.push(name);
     } else if (line.startsWith("%%BeginPreview:")) {
       const preview0 = epsiHeader(line);
       if (preview0) {
@@ -176,11 +177,14 @@ export function epsiGrey(bytes: Uint8Array): { width: number; height: number; gr
   const text = latin1(bytes, 0, bytes.length);
   const at = text.indexOf("%%BeginPreview:");
   if (at < 0) return null;
-  const head = epsiHeader(text.slice(at, text.indexOf("\n", at)));
+  // the preview's line ends at its first line break (CR LF, LF or CR): a file whose lines end in CR has no LF to find
+  const brk = /\r\n|\n|\r/.exec(text.slice(at));
+  if (!brk) return null;
+  const head = epsiHeader(text.slice(at, at + brk.index));
   const end = text.indexOf("%%EndPreview", at);
   if (!head || head.kind !== "epsi" || head.depth !== 8 || end < 0) return null;
   const hex = text
-    .slice(text.indexOf("\n", at) + 1, end)
+    .slice(at + brk.index + brk[0].length, end)
     .split(/\r\n|\n|\r/)
     .filter((l) => l.startsWith("%"))
     .map((l) => l.slice(1).replace(/\s/g, ""))
@@ -248,7 +252,8 @@ function tiffSize(bytes: Uint8Array, section: EpsSection): { width: number; heig
     const e = ifd + 2 + k * 12;
     if (e + 12 > bytes.length) return null;
     const tag = u16(e);
-    const value = u16(e + 8) === 4 ? u32(e + 8) : u16(e + 8);
+    // the entry's type is at +2: a LONG (4) value is 32 bits, else 16
+    const value = u16(e + 2) === 4 ? u32(e + 8) : u16(e + 8);
     if (tag === 256) width = value;
     else if (tag === 257) height = value;
   }

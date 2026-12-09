@@ -240,7 +240,7 @@ class Parser {
     const start = this.i;
     try {
       this.expect("{");
-      const out: Record<string, Value> = {};
+      const out: Record<string, Value> = Object.create(null); // no prototype: a key like "__proto__" is a key
       while (!this.is("}")) {
         if (this.is(";") || this.is(",")) {
           this.next();
@@ -279,7 +279,12 @@ class Parser {
       const items: Value[] = [];
       while (!this.is("]")) {
         if (this.is(",")) this.next();
-        else items.push(one());
+        else {
+          const at = this.i;
+          items.push(one());
+          // a reference that takes no token would loop here forever
+          if (this.i === at) throw new Error(`unexpected ${this.peek()?.v ?? "end of file"}`);
+        }
       }
       this.next();
       return items;
@@ -1262,7 +1267,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
       const bound = pathOf(body.attrs.get("material:binding")) ?? binding;
       // the prim under the default one (a layer) groups what it holds
       const g = depth === 1 && body.children.length > 0 ? body.name : group;
-      const kind = SKIPPED_TYPES[body.type];
+      const kind = Object.prototype.hasOwnProperty.call(SKIPPED_TYPES, body.type) ? SKIPPED_TYPES[body.type] : undefined;
       if (kind) skip(kind);
       else if (LIGHT_TYPES.has(body.type)) {
         const made = lightOf(body, m, skip);

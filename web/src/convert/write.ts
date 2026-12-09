@@ -6,6 +6,7 @@ import { rodeoInMemory, type RodeoSourceInput } from "@rodeo.build/vwx/rodeoFile
 import { exportDxfParts } from "@rodeo.build/dxf/write";
 import { pageEmf } from "@rodeo.build/emf/write";
 import { pageEps } from "@rodeo.build/eps/write";
+import { withWasm } from "../app/formatWasm.ts";
 import { encodeParts } from "@rodeo.build/codecs";
 import { layersPage, exportPdf, paperScale } from "@rodeo.build/pdf/write";
 import { designShown, exportSvgParts } from "@rodeo.build/svg/write";
@@ -117,6 +118,7 @@ async function writeBytes(
       const page = layersPage(doc, shown, first ? paperScale(first) : 1);
       if (!page) throw new Error("nothing is drawn on the layers chosen");
       if (id === "eps") {
+        if (page.pictures?.size) await withWasm(import("@rodeo.build/eps"), "eps");
         const eps = pageEps(page, base);
         if (eps.imagesLeftOut > 0) notes.push(`${counted(eps.imagesLeftOut, "image")} left out`);
         if (eps.charactersLeftOut > 0) notes.push(`${counted(eps.charactersLeftOut, "character")} of text left out`);

@@ -122,6 +122,7 @@ class Reader {
     this.v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
   u8(): number {
+    if (this.pos >= this.bytes.length) throw new RangeError("the file ends too soon");
     return this.bytes[this.pos++];
   }
   u32(): number {
@@ -249,25 +250,34 @@ export function readCrate(bytes: Uint8Array): { meta: Map<string, Value>; prims:
     const element = r.ints(n);
     const jumps = r.ints(n);
     // a jump says where the next sibling is (0 none, -1 a child only, -2 neither, else both)
-    const pending: [number, string | null][] = [[0, null]];
+    const pending: [number, string | null | undefined][] = [[0, null]]; // undefined: a path the file never set
+    const visited = new Set<number>();
     while (pending.length) {
       let [cur, parent] = pending.pop()!;
       let child: boolean;
       let sibling: boolean;
       do {
         const i = cur++;
+        // an index the file doesn't hold is left out, and an index already read ends its run (a jump back loops forever)
+        const valid = Number.isInteger(i) && i >= 0 && i < index.length;
+        if (valid) {
+          if (visited.has(i)) break;
+          visited.add(i);
+        }
+        const key = valid ? index[i]! : undefined;
         if (parent === null) {
           parent = "/";
-          paths[index[i]] = "/";
+          if (key !== undefined) paths[key] = "/";
         } else {
-          const name = token(Math.abs(element[i]));
-          paths[index[i]] = element[i] < 0 ? `${parent}.${name}` : parent === "/" ? `/${name}` : `${parent}/${name}`;
+          const name = valid ? token(Math.abs(element[i]!)) : "";
+          const value = valid && element[i]! < 0 ? `${parent}.${name}` : parent === "/" ? `/${name}` : `${parent}/${name}`;
+          if (key !== undefined) paths[key] = value;
         }
-        child = jumps[i] > 0 || jumps[i] === -1;
-        sibling = jumps[i] >= 0;
+        child = valid && (jumps[i]! > 0 || jumps[i] === -1);
+        sibling = valid && jumps[i]! >= 0;
         if (child) {
-          if (sibling) pending.push([i + jumps[i], parent]);
-          parent = paths[index[i]];
+          if (sibling) pending.push([i + jumps[i]!, parent]);
+          parent = key !== undefined ? paths[key] : undefined;
         }
       } while (child || sibling);
     }
@@ -316,7 +326,7 @@ export function readCrate(bytes: Uint8Array): { meta: Map<string, Value>; prims:
   /** A dictionary: a count, then each entry's key (a token index) and its value, read at a relative offset. */
   const dictionary = (): Value => {
     const n = r.u64();
-    const out: Record<string, Value> = {};
+    const out: Record<string, Value> = Object.create(null);
     for (let i = 0; i < n; i++) {
       const key = string(r.u32());
       out[key] = nested();

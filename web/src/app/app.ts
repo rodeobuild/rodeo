@@ -13,6 +13,7 @@ import type { RhinoVersion } from "@rodeo.build/rhino/write";
 import type { SkpVersion } from "@rodeo.build/skp";
 import { exportForYear, fileYear } from "@rodeo.build/vwx/yearExport";
 import { askVersion, askVwxYear, fileVersion, keepFileVersion, lastVersion } from "./exportVersion.ts";
+import { withWasm } from "./formatWasm.ts";
 import { pageEmf } from "@rodeo.build/emf/write";
 import { pageEps } from "@rodeo.build/eps/write";
 import { layersPage, paperScale, exportPdf as toPdf, type DrawnPage } from "@rodeo.build/pdf/write";
@@ -4066,6 +4067,8 @@ export class App {
       const page = this.exportPage();
       if (!page) return false;
       const name = baseOf(store.fileName);
+      // its pictures are made ready for PostScript in eps.wasm (about 5 times faster), fetched the first time
+      if (page.pictures?.size) await withWasm(import("@rodeo.build/eps"), "eps");
       const eps = pageEps(page, name);
       await out(`${name}.eps`, partsBlob(eps.parts, "application/postscript"));
       this.imagesLeftOut(`${name}.eps`, eps.imagesLeftOut, "CMYK JPEGs aren't written");

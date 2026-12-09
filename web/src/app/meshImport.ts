@@ -42,7 +42,7 @@ import { parseObj, parseObjZip } from "@rodeo.build/obj";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import type { Read3dmStep } from "@rodeo.build/rhino/read";
-import { parseUsd, type UsdFile } from "@rodeo.build/usd";
+import type { UsdFile } from "@rodeo.build/usd";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { appContext, fileIn } from "./ext.ts";
 import { h, nextPaint } from "./dom.ts";
@@ -592,7 +592,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       }
     }
     case "usd":
-      return parseUsd(bytes);
+      return (await withWasm(import("@rodeo.build/usd"), "usd")).parseUsd(bytes);
     case "3dm": {
       const [{ read3dm }, rhino] = await Promise.all([import("@rodeo.build/rhino/read"), rhinoLib()]);
       let meshing = false;
