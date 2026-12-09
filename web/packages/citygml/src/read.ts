@@ -55,7 +55,7 @@ const OPENINGS = new Set(["Window", "Door"]);
 const POLYGONS = new Set(["Polygon", "Triangle"]);
 
 /** Default colours by tag (0..1), used when the file's appearance gives none. */
-export const COLOUR: Readonly<Record<string, Rgb>> = {
+export const COLOUR: Readonly<Record<string, Rgb>> = Object.assign(Object.create(null), {
   RoofSurface: { r: 0.6, g: 0.3, b: 0.22 },
   WallSurface: { r: 0.85, g: 0.85, b: 0.85 },
   GroundSurface: { r: 0.35, g: 0.35, b: 0.35 },
@@ -70,7 +70,7 @@ export const COLOUR: Readonly<Record<string, Rgb>> = {
   WaterBody: { r: 0.2, g: 0.45, b: 0.75 },
   WaterSurface: { r: 0.2, g: 0.45, b: 0.75 },
   ReliefFeature: { r: 0.55, g: 0.5, b: 0.4 },
-};
+});
 
 const EARTH_RADIUS = 6378137;
 
@@ -203,7 +203,8 @@ function positionElements(el: XmlNode): XmlNode[] {
 function positionsOf(el: XmlNode, conv: (raw: number[]) => Vertex): Vertex[] {
   const out: Vertex[] = [];
   for (const p of positionElements(el)) {
-    const dim = Number(p.attrs.srsDimension) || 3;
+    const d = Number(p.attrs.srsDimension);
+    const dim = Number.isFinite(d) && Number.isInteger(d) && d >= 1 ? d : 3;
     const n = numbersOf(p.text);
     for (let i = 0; i + dim - 1 < n.length; i += dim) out.push(conv(n.slice(i, i + dim)));
   }
@@ -307,7 +308,7 @@ function holeOn(outer: Vertex[], cut: Vertex[]): Vertex[] | null {
   let size = 0;
   for (const p of outer) for (const c of p) size = Math.max(size, Math.abs(c));
   const tol = size * 1e-9 + 1e-9;
-  const ext = (k: number): number => Math.max(...poly2.map((q) => q[k])) - Math.min(...poly2.map((q) => q[k]));
+  const ext = (k: number): number => poly2.reduce((m, q) => Math.max(m, q[k]), -Infinity) - poly2.reduce((m, q) => Math.min(m, q[k]), Infinity);
   const depthTol = 0.25 * Math.min(ext(0), ext(1));
   for (const p of cut) if (Math.abs(dot(n, [p[0] - o[0], p[1] - o[1], p[2] - o[2]])) > depthTol) return null;
   const projected = cut.map((p) => {
@@ -399,7 +400,7 @@ function emitPolygon(ctx: Ctx, poly: XmlNode, flip: boolean, tag: string | null,
   const key = `${top}\u0001${own}\u0001${kind}\u0001${color ? `${color.r},${color.g},${color.b}` : ""}`;
   const extras = ctx.extrasOf.get(`${top}\u0001${own}`);
   const bucket = ctx.buckets.get(key) ?? { name: `${own} ${kind}`, group: top, tag: kind, ...(color ? { color } : {}), ...(extras !== undefined ? { extras } : {}), faces: [] };
-  bucket.faces.push(...faces);
+  for (const f of faces) bucket.faces.push(f);
   ctx.buckets.set(key, bucket);
 }
 
@@ -457,10 +458,10 @@ const NOT_ATTRIBUTES = new Set([
 /** Code-list values (a building's class, function and usage) stay text even when they look like numbers. */
 const CODES = new Set(["class", "function", "usage", "roofType"]);
 /** Generic attribute elements, CityGML 1 and 2 (lower case, the name an attribute) and 3 (upper case, the name a child), to the kind they hold. */
-const GENERIC: Readonly<Record<string, Prop["kind"]>> = {
+const GENERIC: Readonly<Record<string, Prop["kind"]>> = Object.assign(Object.create(null), {
   stringAttribute: "text", intAttribute: "number", doubleAttribute: "number", dateAttribute: "text", uriAttribute: "text", measureAttribute: "number",
   StringAttribute: "text", IntAttribute: "number", DoubleAttribute: "number", DateAttribute: "text", UriAttribute: "text", MeasureAttribute: "number", CodeAttribute: "text",
-};
+});
 const MAX_ATTRIBUTES = 200;
 
 /** Whether an element holds geometry, an object or an appearance anywhere inside it. */
@@ -752,8 +753,8 @@ export function parseCityGml(text: string): MeshModel {
     points: [],
     lines: [],
     used: new Set(),
-    skipped: {},
-    counts: {},
+    skipped: Object.create(null),
+    counts: Object.create(null),
     conv,
     geographic,
     textures: 0,
@@ -813,7 +814,7 @@ export function parseCityGml(text: string): MeshModel {
     }
   }
 
-  const out: MeshModel = { parts: [], skipped: ctx.skipped, frame: { mm, yUp: false }, warnings };
+  const out: MeshModel = { parts: [], skipped: { ...ctx.skipped }, frame: { mm, yUp: false }, warnings };
   if (ctx.lines.length || ctx.points.length) {
     const top = treeTop(parts, []);
     out.tree = { symbols: [], top: { ...top, ...(ctx.lines.length ? { lines: ctx.lines } : {}), ...(ctx.points.length ? { points: ctx.points } : {}) } };

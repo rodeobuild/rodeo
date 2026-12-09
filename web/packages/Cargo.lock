@@ -49,6 +49,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-citygml"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-codecs"
 version = "0.1.0"
 dependencies = [
