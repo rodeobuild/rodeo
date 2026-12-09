@@ -119,7 +119,8 @@ export function wasmSlot(): WasmSlot {
     }
     let status: number;
     try {
-      const p = e.rodeo_alloc(size);
+      // the module's addresses are unsigned: past 2 GB they come to JavaScript as negative numbers
+      const p = e.rodeo_alloc(size) >>> 0;
       write(input, new DataView(e.memory.buffer, p, size), 0);
       status = e.rodeo_call(op, p, size);
     } catch (err) {
@@ -129,7 +130,7 @@ export function wasmSlot(): WasmSlot {
       if (strict) throw err;
       return NO_WASM;
     }
-    const out = new Uint8Array(e.memory.buffer, e.rodeo_out_ptr(), e.rodeo_out_len());
+    const out = new Uint8Array(e.memory.buffer, e.rodeo_out_ptr() >>> 0, e.rodeo_out_len() >>> 0);
     const result = status === 0 ? read(out) : status === 1 ? new Error(textOf(out, 0, out.length)) : new Error(`the module gave status ${status}`);
     if (e.memory.buffer.byteLength > KEEP_BYTES) renew(r);
     if (result instanceof Error) throw result;
