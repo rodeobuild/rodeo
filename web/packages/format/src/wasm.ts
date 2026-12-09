@@ -351,7 +351,9 @@ function read(b: Uint8Array): unknown {
         const o: Record<string, unknown> = {};
         for (let i = 0; i < n; i++) {
           const k = str();
-          o[k] = value();
+          // a key named __proto__ is the object's own, as in a record made with Object.create(null)
+          if (k === "__proto__") Object.defineProperty(o, k, { value: value(), enumerable: true, writable: true, configurable: true });
+          else o[k] = value();
         }
         return o;
       }
