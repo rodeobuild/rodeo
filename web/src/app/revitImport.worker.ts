@@ -22,8 +22,14 @@ self.onmessage = async (e: MessageEvent<RevitRequest>) => {
     say("Loading the Revit reader");
     await withRetries(() => init({ module_or_path: new URL("../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) }));
     // openings are cut from wall bodies with the booleans' WebAssembly, the records inflated with codecs' and the saved
-    // meshes read with glTF's
-    await Promise.all([loadCsgWasm(), withWasm(import("@rodeo.build/codecs"), "codecs").catch(() => undefined), withWasm(import("@rodeo.build/gltf"), "gltf").catch(() => undefined)]);
+    // meshes read with glTF's; the grids' and levels' partitions are inflated and searched with rvt's (a 56 MB partition's
+    // grids in 1.4 s against 2.0)
+    await Promise.all([
+      loadCsgWasm(),
+      withWasm(import("@rodeo.build/codecs"), "codecs").catch(() => undefined),
+      withWasm(import("@rodeo.build/gltf"), "gltf").catch(() => undefined),
+      withWasm(import("@rodeo.build/rvt/wasm"), "rvt").catch(() => undefined),
+    ]);
     read = e.data.plain ? readPlainWith(rvt, e.data.bytes, say) : readWith(rvt, e.data.bytes, say);
     // a model read plain is one the full read ran out of memory on: its grids are left out too
     grids = e.data.plain ? undefined : revitGrids(rvt, e.data.bytes, say);

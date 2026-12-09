@@ -8,7 +8,7 @@
 // every header field and the window's dictionary, junk between members, cut short and with bytes changed), on the public
 // samples under RVT_SAMPLES (default ~/Desktop/openvwx-scratch/version-samples/rvt, recursively; the census ids are stood in
 // for by the ids a partition repeats most), and on a 16 MB made-up partition, timed. RVT_WASM_ROUNDS sets the made-up
-// rounds (default 300), RVT_SAMPLE_LIMIT the samples read and RVT_SAMPLE_STRIDE every how many (10 covers every version in minutes). `npx tsx scripts/rust.ts check` makes sure rvt.wasm was built
+// rounds (default 300), RVT_SAMPLE_LIMIT the samples read and RVT_SAMPLE_STRIDE every how many (10 reads 70 files across every version in about 6 minutes). `npx tsx scripts/rust.ts check` makes sure rvt.wasm was built
 // from the Rust as it is.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
