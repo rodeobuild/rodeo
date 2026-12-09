@@ -622,7 +622,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return parseColladaFiles(decodeCollada(bytes), files);
     }
     case "blend":
-      return (await import("@rodeo.build/blend")).parseBlend(bytes);
+      return (await withWasm(import("@rodeo.build/blend"), "blend")).parseBlend(bytes);
     case "ply": {
       // the picture its texture coordinates map, picked or dropped beside it
       const files = new Map<string, Uint8Array>();

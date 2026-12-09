@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./blend.wasm": "./blend.wasm"
   },
   "files": [
     "dist/",
+    "blend.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",

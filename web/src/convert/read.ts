@@ -347,7 +347,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return /\.zae$/i.test(name) ? parseZae(bytes) : /\.kmz$/i.test(name) ? parseKmz(bytes) : parseCollada(decodeCollada(bytes));
     }
     case "blend":
-      return (await import("@rodeo.build/blend")).parseBlend(bytes);
+      return (await withWasm(import("@rodeo.build/blend"), "blend")).parseBlend(bytes);
     case "ply":
       return (await withWasm(import("@rodeo.build/ply"), "ply")).parsePly(bytes, base);
     case "3mf":

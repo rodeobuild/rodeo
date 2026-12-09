@@ -976,7 +976,7 @@ class Reader {
       const corners: number[] = [];
       let ok = true;
       for (let c = a; c < z; c++) {
-        const v = c < m.corners.length ? m.corners[c] : -1;
+        const v = c >= 0 && c < m.corners.length ? m.corners[c] : -1;
         if (v < 0 || v >= m.nv) {
           ok = false;
           break;
@@ -1862,8 +1862,10 @@ class Reader {
       const dw = this.ptr(d, ["dw"]);
       const total = this.num(d, ["totweight"]);
       for (let j = 0; j < total; j++) {
+        // a count past the data's end finds no entry, and none after it: the loop stops there (rule 8)
         const e = this.arrayAt(dw, "MDeformWeight", j);
-        if (e && this.num(e, ["def_nr"]) === index) out[v] = this.num(e, ["weight"]);
+        if (!e) break;
+        if (this.num(e, ["def_nr"]) === index) out[v] = this.num(e, ["weight"]);
       }
     }
     return out;
@@ -2228,7 +2230,7 @@ class Reader {
       const sum = [0, 0, 0];
       let n = 0;
       for (let c = a; c < z; c++) {
-        const i = layer.domain === "point" ? (c < m.corners.length ? m.corners[c] : -1) : layer.domain === "corner" ? c : f;
+        const i = layer.domain === "point" ? (c >= 0 && c < m.corners.length ? m.corners[c] : -1) : layer.domain === "corner" ? c : f;
         if (i < 0 || i >= count) {
           n = 0;
           break;
@@ -2278,7 +2280,7 @@ class Reader {
       }
     } else {
       // a 2.9x mesh keeps its edges in the edge layer of type 3 (CD_MEDGE) when it has no medge array
-      const medge = this.optPtr(me, ["medge"]) ?? this.layerPtrOfType(me, ["edge_data", "edata"], CD_MEDGE);
+      const medge = this.optPtr(me, ["medge"]) || this.layerPtrOfType(me, ["edge_data", "edata"], CD_MEDGE) || 0n;
       // a mesh whose edge data is empty (a placeholder with no faces either) has no loose edges to read
       if (!medge) return m.corners.length === 0 ? [] : null;
       for (let e = 0; e < ne; e++) {
@@ -2314,7 +2316,7 @@ class Reader {
       for (const e of this.ints(ce, nl)) if (e >= 0 && e < ne) used[e] = 1;
     } else {
       // a 2.9x mesh keeps its loops in the loop layer of type 26 (CD_MLOOP) when it has no mloop array
-      const mloop = this.optPtr(me, ["mloop"]) ?? this.layerPtrOfType(me, ["corner_data", "ldata"], CD_MLOOP);
+      const mloop = this.optPtr(me, ["mloop"]) || this.layerPtrOfType(me, ["corner_data", "ldata"], CD_MLOOP) || 0n;
       // no loops (a mesh of edges alone) uses no edge; a loop array the file has no data for is not read
       if (!mloop && nl !== 0) return null;
       for (let c = 0; c < nl; c++) {
