@@ -433,7 +433,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return nearOrigin(cloudToMeshFile(await readLasFile(bytes, lazWasm())));
     }
     case "e57": {
-      const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([import("@rodeo.build/e57"), import("@rodeo.build/vwx/pointcloud")]);
+      const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([withWasm(import("@rodeo.build/e57"), "e57"), import("@rodeo.build/vwx/pointcloud")]);
       return nearOrigin(cloudToMeshFile(parseE57(bytes)));
     }
     case "cad": {

@@ -162,7 +162,11 @@ function decodeScan(logical: Uint8Array, sectionAt: number, count: number, field
   const end = sectionAt + sectionLength;
   if (sectionLength < 32 || end > logical.length) throw new Error("the binary section runs past the end of the file");
   let p = toLogical(dataPhysical);
-  const channels = fields.map((f) => new Channel(f, count));
+  // no more records than the bytes can hold (a bit-packed record takes at least one bit): a larger count is read as
+  // the points the bytes give, the rest reported as missing, so a header's count sizes no more than the file. A record
+  // whose fields are all constant takes no bits at all, so there the count stands (its points are the constant)
+  const sized = fields.some((f) => f.kind !== "const") ? Math.min(count, 8 * logical.length) : count;
+  const channels = fields.map((f) => new Channel(f, sized));
   while (p < end && channels.some((c) => c.n < count)) {
     if (p + 6 > end) break;
     const type = logical[p];
@@ -322,6 +326,8 @@ function readScan(
   const sph = has("sphericalRange") && has("sphericalAzimuth") && has("sphericalElevation");
   if (!cart && !sph) throw new Error("it has no Cartesian or spherical positions");
   if (recordCount === 0) return { count: 0, xyz: new Float64Array(0) };
+  // a count is a whole, non-negative number: the arrays are sized by it
+  if (!Number.isInteger(recordCount) || recordCount < 0) throw new Error(`the scan declares ${recordCount} points, which is not a count`);
 
   const cols = decodeScan(logical, toLogical(fileOffset), recordCount, fields, warnings);
   const n = cols[0].length;

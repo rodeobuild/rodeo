@@ -64,6 +64,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-e57"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-format"
 version = "0.1.0"
 

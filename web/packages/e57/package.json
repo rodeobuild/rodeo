@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./e57.wasm": "./e57.wasm"
   },
   "files": [
     "dist/",
+    "e57.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"
