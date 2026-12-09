@@ -9,8 +9,18 @@ use crate::assemble::{assemble, put};
 use crate::info::info_entries;
 use crate::parts::{parts_of, read_dwg, release_of};
 
-/// parseDwg of a file with no xref files given: the drawing and its info.
+/// parseDwg's oldCodeOf: the version code of a release before R13 (a key of OLD_RELEASES), from the first six bytes.
+fn old_code_of(bytes: &[u8]) -> Option<String> {
+    let code: String = bytes.iter().take(6).map(|&c| c as char).collect();
+    crate::old::release_name(&code).map(|_| code)
+}
+
+/// parseDwg of a file with no xref files given: the drawing and its info. A release before R13 is read whole by parseDwgOld
+/// (no images are given to it, as the TypeScript does not pass them either).
 pub fn parse_dwg(bytes: &[u8], images: &Ordered<Vec<u8>>) -> Result<Value, String> {
+    if let Some(code) = old_code_of(bytes) {
+        return crate::old_draw::parse_dwg_old(bytes, &code);
+    }
     let (db, header, info, version) = read_dwg(bytes)?;
     let parts = parts_of(&db, header.ltscale);
     let mut drawing = assemble(&db, &parts, header.insunits, &release_of(bytes), images)?;

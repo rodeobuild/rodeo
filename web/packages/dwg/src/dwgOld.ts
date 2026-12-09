@@ -144,7 +144,7 @@ class Rd {
 }
 
 /** windows-1252 as browsers decode it (Node's TextDecoder gives control characters for 0x80 to 0x9f). */
-function decodeText(bytes: Uint8Array): string {
+export function decodeText(bytes: Uint8Array): string {
   return decodeLatin1(bytes).replace(/\0+$/, "");
 }
 

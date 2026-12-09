@@ -1,8 +1,11 @@
-//! @rodeo.build/dwg's file layer in Rust (../src/read.ts, the parts before the objects): the file and its sections, the two
-//! decompressors, the bit stream, the header and its R2007 handle stream, the classes, the object map and the CRC
-//! checks. Step for step, so it gives the TypeScript's values to the bit; built to WebAssembly as ../dwg.wasm.
+//! @rodeo.build/dwg in Rust: the reader (../src/read.ts and dwgOld.ts: the file and its sections, the decompressors, the
+//! bit stream, the header, the classes, the object map, the objects, the assembly and the walk through the dxf crate) and
+//! the writer (write.ts: dwgFromDxf). Step for step, so it gives the TypeScript's values to the bit; built to
+//! WebAssembly as ../dwg.wasm.
 //!
-//! The operations (numbered from 10; 0 and 1 are kept for the whole reader): see `call`.
+//! The operations: 1 parseDwg whole, every release (parse.rs; pre-R13 files through old*.rs), 2 dwgFromDxf (write*.rs);
+//! probes 10 to 19 the file layer, 20 to 29 the objects, order and assembly (probe.rs), 30 to 32 the releases before R13
+//! (old_probes.rs); 40 to 69 kept for the writer's probes.
 
 pub mod acis;
 pub mod assemble;
@@ -19,6 +22,11 @@ pub mod file;
 pub mod header;
 pub mod header_items;
 pub mod objects;
+pub mod old;
+pub mod old_draw;
+pub mod old_entities;
+pub mod old_probes;
+pub mod old_r14;
 pub mod parts;
 pub mod order;
 pub mod probe;
@@ -42,6 +50,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         1 => parse::call(&input),
         2 => write::call(&input),
+        30..=39 => old_probes::call(op, input),
         _ => probe::call(op, input),
     }
 }
