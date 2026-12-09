@@ -14,6 +14,8 @@ import { decodePng } from "@rodeo.build/codecs";
 import { decodeJpeg } from "@rodeo.build/codecs";
 import type { DrawnPage } from "@rodeo.build/pdf/write";
 import { arrayNumbers, onWhite, stateAlpha, stringText, tokens, type Token } from "@rodeo.build/pdf/pageOps";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** Page units a point: hundredths of a millimetre, the unit the header's frame is given in. */
 const UNIT = 2540 / 72;
@@ -190,8 +192,14 @@ export interface Emf {
   readonly imagesLeftOut: number;
 }
 
-/** An EMF file of the page. */
+/** An EMF file of the page: in emf.wasm once a program hands it the module (write.rs), else in TypeScript (pageEmfTs). The same bytes either way. */
 export function pageEmf(page: DrawnPage, title: string): Emf {
+  const r = wasm.call(3, [page, title]);
+  return r === NO_WASM ? pageEmfTs(page, title) : (r as Emf);
+}
+
+/** An EMF file of the page, in TypeScript (see pageEmf). */
+export function pageEmfTs(page: DrawnPage, title: string): Emf {
   const h = Math.max(1, page.height);
   const right = Math.ceil(Math.max(1, page.width) * UNIT);
   const bottom = Math.ceil(h * UNIT);

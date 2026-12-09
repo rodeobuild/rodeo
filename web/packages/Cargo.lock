@@ -191,6 +191,7 @@ version = "0.1.0"
 dependencies = [
  "rodeo-codecs",
  "rodeo-format",
+ "rodeo-pdf",
 ]
 
 [[package]]
@@ -199,6 +200,7 @@ version = "0.1.0"
 dependencies = [
  "rodeo-codecs",
  "rodeo-format",
+ "rodeo-pdf",
 ]
 
 [[package]]

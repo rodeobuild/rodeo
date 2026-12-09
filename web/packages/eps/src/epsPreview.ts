@@ -146,7 +146,8 @@ export function pagePreview(page: DrawnPage): Preview {
     return quads;
   };
 
-  const greyOf = (rgb: number[], alpha: number): number => Math.round(shade(rgb, alpha));
+  // the shade is 0 to 1 (a content stream's colour operands), the bitmap 0 to 255
+  const greyOf = (rgb: number[], alpha: number): number => Math.round(shade(rgb, alpha) * 255);
 
   const paintFill = (evenOdd: boolean): void => {
     fillPolys(transform(subpaths), evenOdd, greyOf(fill, fillAlpha));

@@ -4067,8 +4067,8 @@ export class App {
       const page = this.exportPage();
       if (!page) return false;
       const name = baseOf(store.fileName);
-      // its pictures are made ready for PostScript in eps.wasm (about 5 times faster), fetched the first time
-      if (page.pictures?.size) await withWasm(import("@rodeo.build/eps"), "eps");
+      // written in eps.wasm (its pictures about 5 times faster), fetched the first time, or by the TypeScript if it doesn't start
+      await withWasm(import("@rodeo.build/eps"), "eps");
       const eps = pageEps(page, name);
       await out(`${name}.eps`, partsBlob(eps.parts, "application/postscript"));
       this.imagesLeftOut(`${name}.eps`, eps.imagesLeftOut, "CMYK JPEGs aren't written");
@@ -4086,6 +4086,8 @@ export class App {
       const page = this.exportPage();
       if (!page) return false;
       const name = baseOf(store.fileName);
+      // written in emf.wasm (about 3 times faster), fetched the first time, or by the TypeScript if it doesn't start
+      await withWasm(import("@rodeo.build/emf"), "emf");
       const emf = pageEmf(page, name);
       await out(`${name}.emf`, new Blob([emf.bytes], { type: "image/emf" }));
       this.imagesLeftOut(`${name}.emf`, emf.imagesLeftOut, "progressive JPEGs and very large pictures aren't written");

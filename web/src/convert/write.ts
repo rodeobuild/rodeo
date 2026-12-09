@@ -118,12 +118,13 @@ async function writeBytes(
       const page = layersPage(doc, shown, first ? paperScale(first) : 1);
       if (!page) throw new Error("nothing is drawn on the layers chosen");
       if (id === "eps") {
-        if (page.pictures?.size) await withWasm(import("@rodeo.build/eps"), "eps");
+        await withWasm(import("@rodeo.build/eps"), "eps");
         const eps = pageEps(page, base);
         if (eps.imagesLeftOut > 0) notes.push(`${counted(eps.imagesLeftOut, "image")} left out`);
         if (eps.charactersLeftOut > 0) notes.push(`${counted(eps.charactersLeftOut, "character")} of text left out`);
         return encodeParts(eps.parts);
       }
+      await withWasm(import("@rodeo.build/emf"), "emf");
       const emf = pageEmf(page, base);
       if (emf.imagesLeftOut > 0) notes.push(`${counted(emf.imagesLeftOut, "image")} left out`);
       return emf.bytes;
