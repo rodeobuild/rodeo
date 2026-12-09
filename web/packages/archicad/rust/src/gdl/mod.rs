@@ -3,8 +3,12 @@
 //! it, or the GdlSyntaxError's message. The interpreter (interp.ts) will run the Program directly (ast.rs's types).
 
 pub mod ast;
+pub mod attribute_requests;
+pub mod functions;
 pub mod lexer;
 pub mod parser;
+pub mod runtime;
+pub mod runtime_probes;
 
 use ast::Program;
 use lexer::{lex, Tok};
@@ -33,8 +37,12 @@ fn token_value(src: &[u16], t: &Tok) -> Value {
     ])
 }
 
-/// The GDL operations (300 and 301). The script's text is the input itself.
+/// The GDL operations: 300 and 301 take the script's text (the input itself); 302 to 312 are the runtime's probes
+/// (runtime_probes.rs).
 pub fn probe(op: u32, input: &Value) -> Result<Value, String> {
+    if (302..=312).contains(&op) {
+        return runtime_probes::probe(op, input);
+    }
     let units = text_units(input)?;
     match op {
         300 => Ok(Value::Arr(lex(&units)?.iter().map(|t| token_value(&units, t)).collect())),

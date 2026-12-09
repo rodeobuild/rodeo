@@ -136,14 +136,18 @@ export class Space {
 
   /** DEL n; DEL n, begin (from the begin-th, 1-based, counted from the bottom of the running script) */
   del(n = 1, begin?: number): void {
-    n = Math.max(0, Math.min(Math.round(n), this.stack.length - this.base));
+    // NaN removes none (a NaN length throws in JavaScript); an absurd count is capped by the stack
+    const count = Number.isNaN(n) ? 0 : Math.max(0, Math.min(Math.round(n), this.stack.length - this.base));
     if (begin === undefined) {
-      this.stack.length -= n;
-      this.products.length -= n;
+      this.stack.length -= count;
+      this.products.length -= count;
       return;
     }
-    const from = this.base + Math.max(0, Math.round(begin) - 1);
-    this.stack.splice(from, n);
+    // begin counts from 1 at the running script's first push; NaN is the first, and a begin past the stack's end
+    // removes none (it used to grow `products` with holes, or splice from 0)
+    const first = Number.isNaN(begin) ? 0 : Math.max(0, Math.round(begin) - 1);
+    const from = this.base + Math.min(first, this.stack.length - this.base);
+    this.stack.splice(from, count);
     this.rebuild(from);
   }
 
