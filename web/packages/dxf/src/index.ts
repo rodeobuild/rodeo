@@ -2,15 +2,29 @@
 // the editor places (in the file's own units, with its layers, blocks, xrefs and pictures), and writes a drawing (a VwxDocument)
 // as ASCII DXF in the version asked for, Release 12 by default. The readers and writers below are its functions by their own names.
 
-import type { FormatLib } from "@rodeo.build/format";
+import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { dxfSpec } from "./info.ts";
-import { dxfCodePage, dxfTextDecoder, type DxfDrawing, isBinaryDxf, parseDxf } from "./read.ts";
+import { dxfCodePage, dxfHeaderVariables as dxfHeaderVariablesTs, dxfTextDecoder, type DxfDrawing, type DxfHeaderValue, isBinaryDxf, parseDxf } from "./read.ts";
+import { wasm } from "./wasm.ts";
 import { type DxfVersion, exportDxf } from "./write.ts";
 
 export { dxfSpec, acadVersions } from "./info.ts";
-export { parseDxf, dxfSource, isBinaryDxf, dxfCodePage, dxfTextDecoder, type DxfDrawing } from "./read.ts";
+export { parseDxf, dxfSource, isBinaryDxf, dxfCodePage, dxfTextDecoder, type DxfDrawing, type DxfHeaderValue } from "./read.ts";
 export { exportDxf, exportDxfParts, DXF_DEFAULT, DXF_VERSIONS, type DxfVersion } from "./write.ts";
+export { wasm } from "./wasm.ts";
+
+/**
+ * The HEADER variables of a DXF file (read in dxf.wasm once `wasm` has the module, else in read.ts): the same Map either
+ * way. Text or bytes are routed; pieces of text (an Iterable) stay in read.ts.
+ */
+export function dxfHeaderVariables(input: string | Iterable<string> | Uint8Array): Map<string, DxfHeaderValue> {
+  if (typeof input === "string" || input instanceof Uint8Array) {
+    const vars = wasm.call(1, [input]);
+    if (vars !== NO_WASM) return vars as Map<string, DxfHeaderValue>;
+  }
+  return dxfHeaderVariablesTs(input);
+}
 
 /**
  * The text of a DXF that is not binary: UTF-8 when its bytes are valid UTF-8, else the code page its header names

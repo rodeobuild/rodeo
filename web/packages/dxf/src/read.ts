@@ -18,6 +18,7 @@ import { JohabDecoder, johabChar } from "./dxfJohab.ts";
 
 export { paperDashes };
 import type { MeshView } from "@rodeo.build/format";
+import { decodeLatin1 } from "@rodeo.build/format";
 
 /**
  * Most objects one drawing may expand to, blocks and arrays included. A drawing of 300,000
@@ -741,7 +742,7 @@ export const JOHAB = "johab";
  * dxfJohab knows (the DOS pages), and the caller then takes windows-1252.
  */
 export function dxfCodePage(head: Uint8Array): string | null {
-  const text = new TextDecoder("windows-1252").decode(head.subarray(0, HEADER_SCAN));
+  const text = decodeLatin1(head.subarray(0, HEADER_SCAN));
   const m = /\$DWGCODEPAGE\r?\n\s*3\r?\n\s*(\S+)/.exec(text);
   return m ? (CODE_PAGES[m[1].toUpperCase()] ?? null) : null;
 }
@@ -751,6 +752,9 @@ export function dxfCodePage(head: Uint8Array): string | null {
  * decode(bytes, { stream }) the same way, so a file read a piece at a time reads the same.
  */
 export function dxfTextDecoder(encoding: string, fatal = false): { decode(input?: Uint8Array, options?: { stream?: boolean }): string } {
+  // Windows-1252 is format's decodeLatin1 (every byte one character, the same in every engine: Node's TextDecoder
+  // gives other characters for 0x80 to 0x9f than browsers do)
+  if (encoding === "windows-1252") return { decode: (input) => decodeLatin1(input ?? new Uint8Array(0)) };
   return encoding === JOHAB ? new JohabDecoder() : new TextDecoder(encoding, fatal ? { fatal: true } : undefined);
 }
 
@@ -1095,7 +1099,7 @@ export function isBinaryDxf(head: Uint8Array): boolean {
  * ASCII), its text, or its text in pieces. A binary file given as pieces must be decoded as Windows-1252,
  * which maps each byte to one character; windows1252Bytes takes the bytes back.
  */
-function readPairs(input: string | Iterable<string> | Uint8Array): Pair[] {
+export function readPairs(input: string | Iterable<string> | Uint8Array): Pair[] {
   if (input instanceof Uint8Array) return isBinaryDxf(input) ? binaryPairs(input) : textPairs([textOf(input)]);
   const pieces = typeof input === "string" ? [input] : input;
   const rest = pieces[Symbol.iterator]();
@@ -1138,8 +1142,7 @@ let windows1252Map: Map<number, number> | null = null;
 function windows1252Bytes(text: string): Uint8Array {
   if (windows1252Map === null) {
     const map = new Map<number, number>();
-    const decoder = new TextDecoder("windows-1252");
-    for (let b = 0; b < 256; b++) map.set(decoder.decode(Uint8Array.of(b)).charCodeAt(0), b);
+    for (let b = 0; b < 256; b++) map.set(decodeLatin1(Uint8Array.of(b)).charCodeAt(0), b);
     windows1252Map = map;
   }
   const out = new Uint8Array(text.length);
@@ -1320,7 +1323,7 @@ function isMarker(p: Pair, name: string): boolean {
 }
 
 /** The pairs of each SECTION, by name (HEADER, BLOCKS, ENTITIES, ...). */
-function sectionsOf(pairs: readonly Pair[]): Map<string, Pair[]> {
+export function sectionsOf(pairs: readonly Pair[]): Map<string, Pair[]> {
   const out = new Map<string, Pair[]>();
   for (let i = 0; i + 1 < pairs.length; i++) {
     if (!isMarker(pairs[i], "SECTION") || pairs[i + 1].code !== 2) continue;
@@ -1334,7 +1337,7 @@ function sectionsOf(pairs: readonly Pair[]): Map<string, Pair[]> {
 }
 
 /** Splits a section's pairs into entries, each starting at a group code 0. */
-function entriesOf(pairs: readonly Pair[]): Entry[] {
+export function entriesOf(pairs: readonly Pair[]): Entry[] {
   const out: Entry[] = [];
   for (const p of pairs) {
     if (p.code === 0) out.push({ type: p.value.trim().toUpperCase(), pairs: [] });
@@ -1348,7 +1351,7 @@ function entriesOf(pairs: readonly Pair[]): Entry[] {
  * xref blocks, which are kept by name: their objects are in their own file. A BLOCK is an xref when
  * its flags (70) have 4 (xref) or 8 (overlay), and its path is in group 1.
  */
-function blocksOf(list: readonly Entry[]): { blocks: Map<string, Block>; xrefs: XrefDef[] } {
+export function blocksOf(list: readonly Entry[]): { blocks: Map<string, Block>; xrefs: XrefDef[] } {
   const blocks = new Map<string, Block>();
   const xrefs: XrefDef[] = [];
   let name = "";
@@ -1537,16 +1540,17 @@ function sunOf(e: Entry): DxfLight {
  * The groups keep their order, and a nested list's braces (1002) are groups like any other. A string (1000 to 1009) keeps
  * its spaces, which are part of its value; a number is trimmed.
  */
-function xdataOf(e: Entry): Record<string, XDataPair[]> | undefined {
+export function xdataOf(e: Entry): Record<string, XDataPair[]> | undefined {
   let out: Record<string, XDataPair[]> | undefined;
   let app: string | null = null;
   for (const p of e.pairs) {
     if (p.code === 1001) {
       app = p.value.trim();
-      out = out ?? {};
-      out[app] = out[app] ?? [];
+      const into: Record<string, XDataPair[]> = out ?? Object.create(null);
+      into[app] = into[app] ?? [];
+      out = into;
     } else if (app !== null && out && p.code >= 1000 && p.code <= 1071) {
-      out[app].push({ code: p.code, value: p.code <= 1009 ? p.value : p.value.trim() });
+      (out[app] as XDataPair[]).push({ code: p.code, value: p.code <= 1009 ? p.value : p.value.trim() });
     }
   }
   return out;
@@ -1785,12 +1789,12 @@ function fromHex(hex: string): Uint8Array {
 }
 
 /** $INSUNITS from the HEADER section; 0 when it is not set. */
-function insUnits(header: readonly Pair[] | undefined): number {
+export function insUnits(header: readonly Pair[] | undefined): number {
   return Math.round(headerNum(header, "$INSUNITS", 70, 0));
 }
 
 /** A header variable's number in group `code`; the fallback when it is not set. */
-function headerNum(header: readonly Pair[] | undefined, name: string, code: number, fallback: number): number {
+export function headerNum(header: readonly Pair[] | undefined, name: string, code: number, fallback: number): number {
   if (!header) return fallback;
   for (let i = 0; i < header.length; i++) {
     if (header[i].code !== 9 || header[i].value.trim().toUpperCase() !== name) continue;
@@ -1803,7 +1807,7 @@ function headerNum(header: readonly Pair[] | undefined, name: string, code: numb
 }
 
 /** The LAYER and LTYPE records of the TABLES section. */
-function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
+export function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
   const layers = new Map<string, DxfLayer>();
   const lineTypes = new Map<string, DxfLineType>();
   const styles = new Map<string, DxfTextStyle>();

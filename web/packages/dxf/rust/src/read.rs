@@ -1,0 +1,487 @@
+//! The DXF reader's first steps (../../src/read.ts), as it reads them, step for step: the group code and value pairs of
+//! an ASCII or a binary file (readPairs), the SECTIONs (sectionsOf), the entries (entriesOf) and the HEADER variables
+//! (dxfHeaderVariables). Text decoding that only the engine has (the East Asian code pages, Johab) is handed to the
+//! TypeScript, which reads such a file itself.
+
+use rodeo_format::js::{self, num_to_string, to_number, trim};
+use rodeo_format::text::decode_latin1;
+use rodeo_format::wasm::to_typescript;
+use rodeo_format::Value;
+use std::collections::HashSet;
+use std::ops::Range;
+
+/// Where the pairs come from: the text of an ASCII file (or a binary one given as text), or the bytes.
+pub enum Input<'a> {
+    Text(&'a str),
+    Bytes(&'a [u8]),
+}
+
+/// A group code and its value (read.ts's Pair). The code is a JavaScript number, so it is an f64 here.
+#[derive(Clone, Debug)]
+pub struct Pair {
+    pub code: f64,
+    pub value: String,
+}
+
+/// An entity or table record: its type (upper case, trimmed) and the pairs after it (read.ts's Entry, before the
+/// fields the later steps add).
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub kind: String,
+    pub pairs: Vec<Pair>,
+}
+
+/// The binary sentinel: "AutoCAD Binary DXF", CR LF, Ctrl-Z and a NUL, 22 bytes.
+const BINARY_SENTINEL: &[u8] = b"AutoCAD Binary DXF\r\n\x1a\0";
+/// How much of a binary file's start is searched for the header variables it needs first.
+const BINARY_HEADER_SCAN: usize = 64 * 1024;
+
+/// The encodings the binary reader decodes its strings in. Any other code page is left to the TypeScript.
+#[derive(Clone, Copy, PartialEq)]
+enum Enc {
+    Utf8,
+    Latin1,
+}
+
+/// read.ts's readPairs: the pairs of a file given as text (ASCII, or binary as Windows-1252 text) or as bytes (binary,
+/// or ASCII that is valid UTF-8). Bytes that are not UTF-8 are handed to the TypeScript (it picks the code page).
+pub fn read_pairs(input: Input) -> Result<Vec<Pair>, String> {
+    match input {
+        Input::Bytes(bytes) => {
+            if is_binary(bytes) {
+                binary_pairs(bytes)
+            } else {
+                match std::str::from_utf8(bytes) {
+                    Ok(_) => text_pairs(&js::decode_utf8(bytes)),
+                    Err(_) => Err(to_typescript("ASCII DXF bytes that are not UTF-8")),
+                }
+            }
+        }
+        Input::Text(text) => {
+            // a binary file given as text: each character is one byte (Windows-1252)
+            if text.starts_with("AutoCAD Binary DXF") {
+                return binary_pairs(&win1252_bytes(text));
+            }
+            // a byte order mark at the start of the text is not part of the first group code
+            text_pairs(text.strip_prefix('\u{feff}').unwrap_or(text))
+        }
+    }
+}
+
+/// isBinaryDxf: the bytes start with the binary sentinel.
+fn is_binary(head: &[u8]) -> bool {
+    head.len() >= BINARY_SENTINEL.len() && &head[..BINARY_SENTINEL.len()] == BINARY_SENTINEL
+}
+
+/// The byte a character of a Windows-1252 decoding came from (what read.ts's windows1252Bytes gives): every
+/// character below 256 is its own byte; the characters 0x80 to 0x9f name the rest of the table.
+fn win1252_byte(c: u16) -> u8 {
+    if c < 0x100 {
+        return c as u8;
+    }
+    for b in 0x80u8..0xa0 {
+        if decode_latin1(&[b]).encode_utf16().next() == Some(c) {
+            return b;
+        }
+    }
+    (c & 0xff) as u8
+}
+
+/// The bytes of text decoded as Windows-1252, one byte per UTF-16 unit.
+fn win1252_bytes(text: &str) -> Vec<u8> {
+    text.encode_utf16().map(win1252_byte).collect()
+}
+
+/// Whether a group's value reads as a name the file may escape (\U+ and \M+ codes): codes 2, 6, 7 and 8.
+fn is_name_code(code: f64) -> bool {
+    code == 2.0 || code == 6.0 || code == 7.0 || code == 8.0
+}
+
+/// `/\\[UM]\+/.test(s)`: a backslash, U or M, and a plus.
+fn has_escape(s: &str) -> bool {
+    s.contains("\\U+") || s.contains("\\M+")
+}
+
+/// `/^-?\d+$/`: an optional minus and at least one ASCII digit, nothing else.
+fn is_int_word(w: &str) -> bool {
+    let d = w.strip_prefix('-').unwrap_or(w);
+    !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// read.ts's textPairs over the lines of the text (split at \r\n, \r or \n): the lines alternate, a code line then
+/// its value; the file ends at its EOF.
+pub fn text_pairs(text: &str) -> Result<Vec<Pair>, String> {
+    let mut pairs = Vec::new();
+    let mut code = "";
+    for (index, line) in js::split_lines(text).into_iter().enumerate() {
+        if index % 2 == 0 {
+            code = line;
+            continue;
+        }
+        let word = trim(code);
+        if !is_int_word(word) {
+            return Err(format!("not an ASCII DXF file (line {index} should hold a group code)"));
+        }
+        let n = to_number(word);
+        // a name written before AutoCAD 2007 holds past-ASCII characters as \U+XXXX
+        let value = if is_name_code(n) && has_escape(line) { unicode_escapes(line)? } else { line.to_string() };
+        let eof = n == 0.0 && trim(line).to_uppercase() == "EOF";
+        pairs.push(Pair { code: n, value });
+        if eof {
+            break;
+        }
+    }
+    Ok(pairs)
+}
+
+/// The code page label the $DWGCODEPAGE names (read.ts's CODE_PAGES), or None for a name it does not list.
+pub fn code_page_label(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "ANSI_874" => "windows-874",
+        "ANSI_932" => "shift_jis",
+        "ANSI_936" => "gbk",
+        "ANSI_949" => "euc-kr",
+        "ANSI_950" => "big5",
+        "ANSI_1361" => "johab",
+        "ANSI_1250" => "windows-1250",
+        "ANSI_1251" => "windows-1251",
+        "ANSI_1252" => "windows-1252",
+        "ANSI_1253" => "windows-1253",
+        "ANSI_1254" => "windows-1254",
+        "ANSI_1255" => "windows-1255",
+        "ANSI_1256" => "windows-1256",
+        "ANSI_1257" => "windows-1257",
+        "ANSI_1258" => "windows-1258",
+        "ANSI_10000" => "macintosh",
+        _ => return None,
+    })
+}
+
+/// The header variable named in a binary file's first part (read.ts's binaryVar): the string after its name (code 1
+/// or 3, one byte or two), up to a NUL. None when the variable is not in the first 64 KB.
+fn binary_var(bytes: &[u8], name: &str) -> Option<String> {
+    let mut needle: Vec<u8> = name.bytes().collect();
+    needle.push(0);
+    let scan = bytes.len().min(BINARY_HEADER_SCAN);
+    if scan < needle.len() {
+        return None;
+    }
+    let last = scan - needle.len();
+    for i in BINARY_SENTINEL.len()..=last {
+        if bytes[i..i + needle.len()] != needle[..] {
+            continue;
+        }
+        let mut at = i + needle.len() + 1; // past the code 1 or 3 that follows the name
+        if bytes.get(at) == Some(&0) {
+            at += 1; // the high byte of a two-byte code
+        }
+        let mut out = String::new();
+        while at < bytes.len() && bytes[at] != 0 {
+            out.push(bytes[at] as char);
+            at += 1;
+        }
+        return Some(out);
+    }
+    None
+}
+
+/// Fails when the `n` bytes from `i` run past the end (read.ts's need).
+fn need(i: usize, n: usize, len: usize) -> Result<(), String> {
+    if i + n > len {
+        return Err("binary DXF file ends in the middle of a group (damaged file)".to_string());
+    }
+    Ok(())
+}
+
+fn within(c: f64, lo: f64, hi: f64) -> bool {
+    c >= lo && c < hi
+}
+
+/// Binary chunk group codes: 310 to 319 and 1004.
+fn is_chunk_code(c: f64) -> bool {
+    within(c, 310.0, 320.0) || c == 1004.0
+}
+
+/// Group codes whose value is a 16-bit integer.
+fn is_int16_code(c: f64) -> bool {
+    within(c, 60.0, 80.0) || within(c, 170.0, 180.0) || within(c, 270.0, 290.0) || within(c, 370.0, 390.0) || within(c, 400.0, 410.0) || within(c, 1060.0, 1071.0)
+}
+
+/// Group codes whose value is a 32-bit integer.
+fn is_int32_code(c: f64) -> bool {
+    within(c, 90.0, 100.0) || within(c, 420.0, 430.0) || within(c, 440.0, 460.0) || c == 1071.0
+}
+
+/// Group codes whose value is a 64-bit integer.
+fn is_int64_code(c: f64) -> bool {
+    within(c, 160.0, 170.0)
+}
+
+/// Group codes whose value is an 8-byte double.
+fn is_double_code(c: f64) -> bool {
+    within(c, 10.0, 60.0) || within(c, 110.0, 150.0) || within(c, 210.0, 240.0) || within(c, 460.0, 470.0) || within(c, 1010.0, 1060.0)
+}
+
+const HEX: &[u8; 16] = b"0123456789ABCDEF";
+
+/// read.ts's binaryPairs: the pairs of a binary DXF (after the sentinel, each a group code then its value; up to AC1009
+/// a one-byte code, 255 meaning the two bytes after it; from AC1012 two bytes). Numbers come out as text, as the ASCII
+/// lexer leaves them.
+fn binary_pairs(bytes: &[u8]) -> Result<Vec<Pair>, String> {
+    let version = binary_var(bytes, "$ACADVER").unwrap_or_else(|| "AC1009".to_string());
+    let modern = version.as_str() >= "AC1021";
+    let page = if modern { None } else { binary_var(bytes, "$DWGCODEPAGE").filter(|p| !p.is_empty()) };
+    let label = if modern {
+        "utf-8"
+    } else {
+        page.as_deref().and_then(|p| code_page_label(&p.to_uppercase())).unwrap_or("windows-1252")
+    };
+    let enc = match label {
+        "utf-8" => Enc::Utf8,
+        "windows-1252" => Enc::Latin1,
+        _ => return Err(to_typescript("a binary DXF in a code page only the engine decodes")),
+    };
+    let r12 = version.as_str() <= "AC1009";
+    let len = bytes.len();
+    let mut pairs = Vec::new();
+    let mut i = BINARY_SENTINEL.len();
+    while i < len {
+        need(i, 1, len)?;
+        let code: f64 = if r12 && bytes[i] != 255 {
+            i += 1;
+            bytes[i - 1] as f64
+        } else if r12 {
+            need(i, 3, len)?;
+            let c = bytes[i + 1] as u32 | (bytes[i + 2] as u32) << 8;
+            i += 3;
+            c as f64
+        } else {
+            need(i, 2, len)?;
+            let c = bytes[i] as u32 | (bytes[i + 1] as u32) << 8;
+            i += 2;
+            c as f64
+        };
+        let value: String = if is_chunk_code(code) {
+            need(i, 1, len)?;
+            let n = bytes[i] as usize;
+            i += 1;
+            need(i, n, len)?;
+            let mut hex = String::with_capacity(2 * n);
+            for &b in &bytes[i..i + n] {
+                hex.push(HEX[(b >> 4) as usize] as char);
+                hex.push(HEX[(b & 15) as usize] as char);
+            }
+            i += n;
+            hex
+        } else if is_int16_code(code) {
+            need(i, 2, len)?;
+            let v = i16::from_le_bytes([bytes[i], bytes[i + 1]]);
+            i += 2;
+            v.to_string()
+        } else if is_int32_code(code) {
+            need(i, 4, len)?;
+            let v = i32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+            i += 4;
+            v.to_string()
+        } else if is_int64_code(code) {
+            need(i, 8, len)?;
+            let mut le = [0u8; 8];
+            le.copy_from_slice(&bytes[i..i + 8]);
+            i += 8;
+            i64::from_le_bytes(le).to_string()
+        } else if is_double_code(code) {
+            need(i, 8, len)?;
+            let mut le = [0u8; 8];
+            le.copy_from_slice(&bytes[i..i + 8]);
+            i += 8;
+            num_to_string(f64::from_le_bytes(le))
+        } else if code >= 290.0 && code <= 299.0 {
+            need(i, 1, len)?;
+            i += 1;
+            bytes[i - 1].to_string()
+        } else {
+            let end = match bytes[i..].iter().position(|&b| b == 0) {
+                Some(p) => i + p,
+                None => return Err("binary DXF file has a string with no end (damaged file)".to_string()),
+            };
+            let raw = &bytes[i..end];
+            let text = match enc {
+                Enc::Utf8 => js::decode_utf8(raw),
+                Enc::Latin1 => decode_latin1(raw),
+            };
+            i = end + 1;
+            // a name written before AutoCAD 2007 holds past-ASCII characters as \U+XXXX, as the ASCII lexer reads them
+            if is_name_code(code) && has_escape(&text) {
+                unicode_escapes(&text)?
+            } else {
+                text
+            }
+        };
+        // the file ends at its EOF, as the ASCII lexer stops there
+        let eof = code == 0.0 && trim(&value).to_uppercase() == "EOF";
+        pairs.push(Pair { code, value });
+        if eof {
+            break;
+        }
+    }
+    Ok(pairs)
+}
+
+/// `\U+XXXX` (4 to 8 hex digits) and `\M+nXXXX` escapes as the characters they name (read.ts's unicodeEscapes). The
+/// \M+ escapes name characters of the East Asian code pages, which only the engine decodes: they are handed to the
+/// TypeScript, as is a \U+ escape that names a lone surrogate (a Rust string cannot hold one).
+pub fn unicode_escapes(raw: &str) -> Result<String, String> {
+    let b = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut from = 0;
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'\\' {
+            i += 1;
+            continue;
+        }
+        if b.get(i + 1) == Some(&b'M') && b.get(i + 2) == Some(&b'+') && matches!(b.get(i + 3), Some(b'1'..=b'5')) && hex_run(b, i + 4) >= 4 {
+            return Err(to_typescript("a \\M+ code page escape"));
+        }
+        if b.get(i + 1) == Some(&b'U') && b.get(i + 2) == Some(&b'+') {
+            let n = hex_run(b, i + 3).min(8);
+            if n >= 4 {
+                out.push_str(&raw[from..i]);
+                out.push_str(&code_point_escape(&raw[i + 3..i + 3 + n])?);
+                i += 3 + n;
+                from = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&raw[from..]);
+    Ok(out)
+}
+
+/// How many hex digits run from `at` (at most the rest of the bytes).
+fn hex_run(b: &[u8], at: usize) -> usize {
+    b.iter().skip(at).take_while(|c| c.is_ascii_hexdigit()).count()
+}
+
+/// read.ts's codePointEscape: a 5 to 8 digit code above U+FFFF is that character; otherwise the first four digits are
+/// a character and the rest are text.
+fn code_point_escape(hex: &str) -> Result<String, String> {
+    let value = u64::from_str_radix(hex, 16).unwrap_or(0);
+    if hex.len() > 4 && value > 0xffff && value <= 0x10ffff {
+        return Ok(char::from_u32(value as u32).map(String::from).unwrap_or_default());
+    }
+    let head = u16::from_str_radix(&hex[..4], 16).unwrap_or(0);
+    if (0xd800..=0xdfff).contains(&head) {
+        return Err(to_typescript("a \\U+ escape that names a lone surrogate"));
+    }
+    let mut s = String::from(char::from_u32(head as u32).unwrap_or('\u{fffd}'));
+    s.push_str(&hex[4..]);
+    Ok(s)
+}
+
+/// read.ts's sectionsOf: each SECTION's name (upper case, trimmed) with its pairs, as the range of `pairs` they fill.
+/// A name given twice keeps its first place and its last section, as a Map does.
+pub fn sections_of(pairs: &[Pair]) -> Vec<(String, Range<usize>)> {
+    let mut out: Vec<(String, Range<usize>)> = Vec::new();
+    let mut i = 0;
+    while i + 1 < pairs.len() {
+        if !is_marker(&pairs[i], "SECTION") || pairs[i + 1].code != 2.0 {
+            i += 1;
+            continue;
+        }
+        let start = i + 2;
+        let mut j = start;
+        while j < pairs.len() && !is_marker(&pairs[j], "ENDSEC") {
+            j += 1;
+        }
+        let name = trim(&pairs[i + 1].value).to_uppercase();
+        match out.iter_mut().find(|(n, _)| *n == name) {
+            Some(slot) => slot.1 = start..j,
+            None => out.push((name, start..j)),
+        }
+        i = j + 1;
+    }
+    out
+}
+
+/// read.ts's isMarker: a pair with group code 0 and this name.
+fn is_marker(p: &Pair, name: &str) -> bool {
+    p.code == 0.0 && trim(&p.value).to_uppercase() == name
+}
+
+/// read.ts's entriesOf: the entries of a section, each starting at a group code 0.
+pub fn entries_of(pairs: &[Pair]) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::new();
+    for p in pairs {
+        if p.code == 0.0 {
+            out.push(Entry { kind: trim(&p.value).to_uppercase(), pairs: Vec::new() });
+        } else if let Some(last) = out.last_mut() {
+            last.pairs.push(p.clone());
+        }
+    }
+    out
+}
+
+/// read.ts's parseNum: a number from text, NaN when it is not one.
+pub fn parse_num(text: &str) -> f64 {
+    let t = trim(text);
+    let n = to_number(t);
+    if !t.is_empty() && n.is_finite() {
+        n
+    } else {
+        f64::NAN
+    }
+}
+
+/// read.ts's numericCode: whether a HEADER variable's group holds a number.
+fn numeric_code(c: f64) -> bool {
+    let r = |lo: f64, hi: f64| c >= lo && c <= hi;
+    r(10.0, 59.0) || r(60.0, 99.0) || r(140.0, 149.0) || r(170.0, 179.0) || r(210.0, 239.0) || r(270.0, 299.0) || r(160.0, 169.0) || r(370.0, 389.0) || r(400.0, 409.0)
+}
+
+/// read.ts's dxfHeaderVariables: every variable of the HEADER section by its name without the $, each name with its
+/// values up to the next name (the first with values wins). A point is {x, y, z} from groups 10, 20 and 30, a number
+/// or text from the first value after the name. An empty Map when there is no HEADER section.
+pub fn header_variables(input: Input) -> Result<Value, String> {
+    let pairs = read_pairs(input)?;
+    let sections = sections_of(&pairs);
+    let Some((_, range)) = sections.iter().find(|(n, _)| n == "HEADER") else {
+        return Ok(Value::Map(Vec::new()));
+    };
+    let header = &pairs[range.clone()];
+    let mut out: Vec<(Value, Value)> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut i = 0;
+    while i < header.len() {
+        if header[i].code != 9.0 {
+            i += 1;
+            continue;
+        }
+        let trimmed = trim(&header[i].value);
+        let name = trimmed.strip_prefix('$').unwrap_or(trimmed).to_uppercase();
+        let mut j = i + 1;
+        while j < header.len() && header[j].code != 9.0 {
+            j += 1;
+        }
+        let body = &header[i + 1..j];
+        i = j;
+        if body.is_empty() || seen.contains(&name) {
+            continue;
+        }
+        let value = if body[0].code == 10.0 {
+            let coord = |code: f64| match body.iter().find(|p| p.code == code) {
+                Some(p) => Value::Num(parse_num(&p.value)),
+                None => Value::Num(0.0),
+            };
+            Value::Obj(vec![("x".into(), coord(10.0)), ("y".into(), coord(20.0)), ("z".into(), coord(30.0))])
+        } else if numeric_code(body[0].code) {
+            Value::Num(parse_num(&body[0].value))
+        } else {
+            Value::Str(body[0].value.clone())
+        };
+        seen.insert(name.clone());
+        out.push((Value::Str(name), value));
+    }
+    Ok(Value::Map(out))
+}

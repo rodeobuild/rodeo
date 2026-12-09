@@ -1,0 +1,95 @@
+//! @rodeo.build/dxf in Rust: the DXF reader (../src/read.ts) step for step, so it gives the TypeScript's results
+//! exactly. Built to WebAssembly as ../dxf.wasm (`npx tsx scripts/rust.ts build dxf`). The port goes in steps; so far:
+//! the group code pairs (ASCII and binary), the sections, the entries, the HEADER variables, the TABLES and the BLOCKS.
+//!
+//! Operations, each with [text or bytes] unless noted:
+//!   1 dxfHeaderVariables           2 the tables (tablesOf with $LTSCALE)    3 the blocks (blocksOf of BLOCKS)
+//!   4 $INSUNITS as a number        5 aciColor of [a number]
+
+pub mod blocks;
+pub mod entry;
+pub mod ordered;
+pub mod read;
+pub mod tables;
+
+use read::{entries_of, header_variables, read_pairs, sections_of, Input, Pair};
+use rodeo_format::Value;
+use std::ops::Range;
+
+pub use read::{header_variables as dxf_header_variables, read_pairs as dxf_read_pairs, Input as DxfInput};
+
+/// The input as text or bytes (the operation's first value).
+fn input_of(v: &Value) -> Result<Input<'_>, String> {
+    match v {
+        Value::Str(s) => Ok(Input::Text(s)),
+        other => match other.as_bytes() {
+            Some(b) => Ok(Input::Bytes(b)),
+            None => Err(rodeo_format::wasm::to_typescript("an input that is neither text nor bytes")),
+        },
+    }
+}
+
+/// A file's pairs and its sections (by name, as ranges of the pairs).
+fn file_parts(input: Input) -> Result<(Vec<Pair>, Vec<(String, Range<usize>)>), String> {
+    let pairs = read_pairs(input)?;
+    let sections = sections_of(&pairs);
+    Ok((pairs, sections))
+}
+
+/// The entries of the named section (none when it is not there).
+fn section_entries(pairs: &[Pair], sections: &[(String, Range<usize>)], name: &str) -> Vec<read::Entry> {
+    match sections.iter().find(|(n, _)| n == name) {
+        Some((_, r)) => entries_of(&pairs[r.clone()]),
+        None => Vec::new(),
+    }
+}
+
+/// The HEADER section's pairs, when there is one.
+fn header_pairs<'a>(pairs: &'a [Pair], sections: &[(String, Range<usize>)]) -> Option<&'a [Pair]> {
+    sections.iter().find(|(n, _)| n == "HEADER").map(|(_, r)| &pairs[r.clone()])
+}
+
+/// The module's operations, for @rodeo.build/format's wasm.ts (see the list at the top of this file).
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    match op {
+        1 => header_variables(input_of(input.at(0))?),
+        2 => {
+            let (pairs, sections) = file_parts(input_of(input.at(0))?)?;
+            let header = header_pairs(&pairs, &sections);
+            let ltscale = blocks_header_num(header, "$LTSCALE", 40.0, 1.0);
+            let tables = entries_of_section(&pairs, &sections, "TABLES");
+            Ok(tables::tables_value(&tables::tables_of(&tables, ltscale)))
+        }
+        3 => {
+            let (pairs, sections) = file_parts(input_of(input.at(0))?)?;
+            let (blocks, xrefs) = blocks::blocks_of(section_entries(&pairs, &sections, "BLOCKS"));
+            Ok(blocks::blocks_value(&blocks, &xrefs))
+        }
+        4 => {
+            let (pairs, sections) = file_parts(input_of(input.at(0))?)?;
+            Ok(Value::Num(blocks::ins_units(header_pairs(&pairs, &sections))))
+        }
+        5 => {
+            // [a number] crosses as a plain number[] (tag 9), so the number is its first item
+            let n = match &input {
+                Value::Nums(v) => v.first().copied(),
+                other => other.at(0).as_f64(),
+            };
+            match n {
+                Some(n) => Ok(Value::Num(tables::aci_color(n))),
+                None => Err(rodeo_format::wasm::to_typescript("aciColor of something that is not a number")),
+            }
+        }
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+fn blocks_header_num(header: Option<&[Pair]>, name: &str, code: f64, fallback: f64) -> f64 {
+    blocks::header_num(header, name, code, fallback)
+}
+
+fn entries_of_section(pairs: &[Pair], sections: &[(String, Range<usize>)], name: &str) -> Vec<read::Entry> {
+    section_entries(pairs, sections, name)
+}
+
+rodeo_format::exports!(call);
