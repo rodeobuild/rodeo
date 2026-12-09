@@ -73,7 +73,7 @@ export function matrixTagOf(bytes: Uint8Array): number | null {
 }
 
 /** A matrix data element's values, or null when its size does not match its count. */
-function valuesOf(list: V8MatrixList): number[] | null {
+export function valuesOf(list: V8MatrixList): number[] | null {
   const width = list.type === 103 ? 8 : 4;
   const b = list.bytes;
   if (b.length < PAYLOAD_AT + TRAILER) return null;
@@ -91,7 +91,7 @@ function valuesOf(list: V8MatrixList): number[] | null {
  * in master units. A face naming a vertex the list does not hold, or of fewer than three corners, is left out and
  * counted in `bad`.
  */
-function facesOf(loops: readonly number[], coords: readonly number[], uorPerMaster: number): { faces: number[][]; bad: number } {
+export function facesOf(loops: readonly number[], coords: readonly number[], uorPerMaster: number): { faces: number[][]; bad: number } {
   const vertices = coords.length / 3;
   const faces: number[][] = [];
   let bad = 0;

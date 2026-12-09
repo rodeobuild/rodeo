@@ -12,6 +12,8 @@ pub mod read;
 pub mod surfaces;
 pub mod symbology;
 pub mod tcb;
+pub mod v8;
+pub mod v8_helpers;
 pub mod views;
 
 use rodeo_format::{Obj, Value};
@@ -183,6 +185,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 },
             })
         }
+        40..=44 | 55..=59 => v8::call(op, input),
+        50..=54 => v8_helpers::call(op, input),
         _ => Err(format!("no operation {op}")),
     }
 }

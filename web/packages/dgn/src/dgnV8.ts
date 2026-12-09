@@ -164,7 +164,7 @@ export function cellNameOf(entity: DxfEntity): string | null {
  * The name a cadkit warning that the DXF writer raised is counted under in the import's "skipped" list:
  * "dgn.type_36" becomes "DGN type 36", so the toast names the element type that was left out.
  */
-function skippedKey(w: WarningInfo): string {
+export function skippedKey(w: WarningInfo): string {
   const m = /^dgn\.type_(\d+)$/.exec(w.message.split(":")[0] ?? "");
   if (m) return `DGN type ${m[1]}`;
   return w.message.split(":")[0] || w.code;
@@ -174,7 +174,7 @@ function skippedKey(w: WarningInfo): string {
 const MESH_WARNING = /^dgn\.type_10[23]$/;
 
 /** Whether a placed cell with a name is among `entities` or the groups in them. */
-function hasNamedCell(entities: readonly Entity[]): boolean {
+export function hasNamedCell(entities: readonly Entity[]): boolean {
   return entities.some((e) => e.kind.type === "group" && ((e.kind.group_kind === "cell" && !!e.kind.name) || hasNamedCell(e.kind.children)));
 }
 
@@ -195,6 +195,11 @@ function entitiesOf(doc: CadDocument, model: number): Entity[] {
  * inserts opened, so cell contents are counted too). A blank text draws nothing.
  */
 function blankTextsOf(flat: CadDocument): number {
+  return blankTextCount(entitiesOf(flat, 0));
+}
+
+/** The text elements among `entities` (groups opened) whose string is blank. */
+export function blankTextCount(entities: readonly Entity[]): number {
   let blank = 0;
   const visit = (list: readonly Entity[]): void => {
     for (const e of list) {
@@ -202,7 +207,7 @@ function blankTextsOf(flat: CadDocument): number {
       else if (e.kind.type === "text" && e.kind.value.trim() === "") blank++;
     }
   };
-  visit(entitiesOf(flat, 0));
+  visit(entities);
   return blank;
 }
 
@@ -213,7 +218,28 @@ function blankTextsOf(flat: CadDocument): number {
  * vertex list, a ByLayer colour its layer's. Meshes inside a cell are left out: a cell's own coordinates would need
  * its transform, which is not applied here. Meshes the reader cannot make a surface of are counted as skipped.
  */
-async function meshesOf(cad: Cadkit, bytes: Uint8Array): Promise<{ drawn: DxfMesh[]; skipped: number }> {
+/** The mesh elements of model 0, read from their raw bytes, with what the drawing needs of them (see meshesOf). */
+export interface V8MeshesRead {
+  /** the meshes in file order */
+  readonly meshes: V8MeshElement[];
+  /** each mesh's vertex list entity (its layer and colour), or the mesh's own when it has none */
+  readonly owners: Entity[];
+  /** the meshes inside cells, which are left out */
+  readonly inCell: number;
+  readonly uorPerMaster: number;
+  /** whether the global origin is not zero (such a file keeps its meshes out) */
+  readonly originSet: boolean;
+  /** each layer's colour (a packed RGB, or null) */
+  readonly layerColours: Map<string, number | null>;
+}
+
+/** A cadkit colour as a packed RGB number, or null when it is not a true colour. */
+function rgbOf(c: Color | null | undefined): number | null {
+  return c?.type === "rgb" ? ((c.r ?? 0) << 16) | ((c.g ?? 0) << 8) | (c.b ?? 0) : null;
+}
+
+/** The mesh elements of model 0 read from their raw bytes (cadkit's keepRaw read); see meshesOf for what they make. */
+export function v8MeshesOf(cad: Cadkit, bytes: Uint8Array): V8MeshesRead {
   const raw = cad.read(bytes, { keepRaw: true });
   try {
     const model = raw.models().find((m) => m.index === 0);
@@ -265,19 +291,23 @@ async function meshesOf(cad: Cadkit, bytes: Uint8Array): Promise<{ drawn: DxfMes
       }
     };
     visit(entitiesOf(raw, 0), false);
-    if (originSet || !(uorPerMaster > 0)) return { drawn: [], skipped: meshes.length + inCell };
-    const read = readV8MeshSurfaces(meshes, uorPerMaster);
-    const rgbOf = (c: Color | null | undefined): number | null => (c?.type === "rgb" ? ((c.r ?? 0) << 16) | ((c.g ?? 0) << 8) | (c.b ?? 0) : null);
     const layerColours = new Map(raw.layers().map((l) => [l.name, rgbOf(l.color)]));
-    const drawn: DxfMesh[] = read.surfaces.map((s) => {
-      const owner = owners[s.mesh];
-      const layer = owner.layer ?? "0";
-      // a true colour is its own (cadkit gives DGN's palette colours as true colours); ByLayer takes its layer's; anything else black
-      const color = rgbOf(owner.color) ?? (owner.color.type === "by_layer" ? layerColours.get(layer) ?? 0 : 0);
-      return { type: "DGN MESH", layer, style: { color, weight: null, lineType: null }, faces: s.faces };
-    });
-    return { drawn, skipped: read.skipped + inCell };
+    return { meshes, owners, inCell, uorPerMaster, originSet, layerColours };
   } finally {
     raw.free();
   }
+}
+
+async function meshesOf(cad: Cadkit, bytes: Uint8Array): Promise<{ drawn: DxfMesh[]; skipped: number }> {
+  const v = v8MeshesOf(cad, bytes);
+  if (v.originSet || !(v.uorPerMaster > 0)) return { drawn: [], skipped: v.meshes.length + v.inCell };
+  const read = readV8MeshSurfaces(v.meshes, v.uorPerMaster);
+  const drawn: DxfMesh[] = read.surfaces.map((s) => {
+    const owner = v.owners[s.mesh];
+    const layer = owner.layer ?? "0";
+    // a true colour is its own (cadkit gives DGN's palette colours as true colours); ByLayer takes its layer's; anything else black
+    const color = rgbOf(owner.color) ?? (owner.color.type === "by_layer" ? v.layerColours.get(layer) ?? 0 : 0);
+    return { type: "DGN MESH", layer, style: { color, weight: null, lineType: null }, faces: s.faces };
+  });
+  return { drawn, skipped: read.skipped + v.inCell };
 }

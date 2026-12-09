@@ -12,7 +12,7 @@
 // dependency is added. Any problem gives null: the revision is a fact the file may not state, and an
 // import must not fail for it.
 
-import { readCompoundFile } from "@rodeo.build/codecs";
+import { inflate, readCompoundFile } from "@rodeo.build/codecs";
 
 /** Where the zlib stream starts in the Dgn~H stream. */
 const ZLIB_AT = 20;
@@ -31,45 +31,16 @@ export function revisionOfInflated(inflated: Uint8Array): number | null {
   return v.getUint32(REVISION_AT, true);
 }
 
-/** The reader a zlib stream is inflated through: what the reads and the cancel of an inflate need. */
-export interface InflateReader {
-  read(): Promise<{ done: boolean; value: Uint8Array }>;
-  cancel(reason?: unknown): Promise<void>;
-  releaseLock(): void;
-}
-
 /**
- * The zlib data inflated through a DecompressionStream, read by its reader (a Blob's stream, which every runtime with
- * DecompressionStream has; typed here as the packages' env declares neither Blob.stream nor pipeThrough on it).
+ * The first `want` bytes of the inflated zlib data (codecs' inflate: trailing bytes after the stream's end are ignored,
+ * and the adler trailer is not checked). Throws the inflate's message when the data is damaged, and when it ends before
+ * `want` bytes. The whole stream is inflated, not read a chunk at a time: a DecompressionStream drops the output it has
+ * not delivered when it fails, so its result on a damaged stream depended on the runtime.
  */
-export function inflatedReader(zlib: Uint8Array): InflateReader {
-  const source = (new Blob([zlib as BlobPart]) as unknown as { stream(): unknown }).stream();
-  const piped = (source as { pipeThrough(t: unknown): unknown }).pipeThrough(new DecompressionStream("deflate"));
-  return (piped as { getReader(): InflateReader }).getReader();
-}
-
 export async function inflateZlibHead(zlib: Uint8Array, want: number): Promise<Uint8Array> {
-  const reader = inflatedReader(zlib);
-  const parts: Uint8Array[] = [];
-  let got = 0;
-  try {
-    while (got < want) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      parts.push(value);
-      got += value.length;
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
-  if (got < want) throw new Error("the zlib data ends before the revision");
-  const out = new Uint8Array(got);
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
-  }
-  return out;
+  const out = inflate(zlib);
+  if (out.length < want) throw new Error("the zlib data ends before the revision");
+  return out.slice(0, want);
 }
 
 /**
