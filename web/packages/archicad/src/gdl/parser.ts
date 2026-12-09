@@ -136,7 +136,8 @@ class Parser {
       while ((this.peek().t === "num" || this.peek().t === "str") && this.peek(1).t === "colon") {
         const t = this.advance();
         this.advance();
-        const key = t.t === "num" ? String(Number(t.v)) : t.v;
+        // a number's value, as the expression reads it: 1" is 0.0254 (String(Number("1\"")) was "NaN")
+        const key = t.t === "num" ? String(t.n) : t.v;
         this.labels.set(key, this.ins.length);
         while (this.peek().t === "colon") this.advance();
       }
@@ -178,9 +179,10 @@ class Parser {
         o.endJumps.push(k);
         o.elseSeen = true;
         if (this.atEnd()) return;
-        const at = this.open.indexOf(o);
         this.statement();
-        this.open.splice(at, 1);
+        // the else branch's statement may have closed this IF already (ELSE ENDIF): then there is nothing to remove
+        const still = this.open.indexOf(o);
+        if (still >= 0) this.open.splice(still, 1);
         for (const j of o.endJumps) this.patch(j, { to: this.ins.length } as Partial<Ins>);
         return;
       }

@@ -23,7 +23,17 @@ const WORD_OPS = new Set(["AND", "OR", "EXOR", "MOD", "NOT"]);
 /** Closing quote for each opening quote character: the typographic quotes some parts use. */
 const CLOSE_QUOTE: Record<string, string> = { '"': '"', "'": "'", "`": "`", "“": "”", "‘": "’" };
 
-const NUMBER = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/;
+// Matched at a position (sticky), against the whole text: a window cut a literal or a unit short.
+const NUMBER = /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y;
+const FRACTION = /\/(\d+)"/y;
+const MIXED = /\s+(\d+)\/(\d+)"/y;
+const INCHES = /-?(?:(\d+(?:\.\d*)?)(?:\s+(\d+)\/(\d+))?|(\d+)\/(\d+))"/y;
+const VERSION = /\{\d+\}/y;
+/** The match of a sticky pattern at index i (null when it does not match there). */
+function at(re: RegExp, text: string, i: number): RegExpExecArray | null {
+  re.lastIndex = i;
+  return re.exec(text);
+}
 const INCH = 0.0254;
 const FOOT = 0.3048;
 const IDENT_START = /[A-Za-z_]/;
@@ -96,7 +106,7 @@ export function lex(text: string): Tok[] {
       continue;
     }
     if (/\d/.test(c) || (c === "." && /\d/.test(text[i + 1] ?? ""))) {
-      const num = NUMBER.exec(text.slice(i, i + 40));
+      const num = at(NUMBER, text, i);
       if (num) {
         // Scripts write lengths in inches with a quote mark, 1", the mixed 1 3/4" or a fraction 3/4"
         // (Graphisoft's own parts size knobs so: gz=1/4" is a quarter inch, not 1 over 4 inches): the
@@ -104,8 +114,8 @@ export function lex(text: string): Tok[] {
         let value = Number(num[0]);
         let len = num[0].length;
         // ... and feet with an apostrophe, 4': the same kind of length
-        const mixed = /^\s+(\d+)\/(\d+)"/.exec(text.slice(i + len, i + len + 40));
-        const fraction = /^\d+$/.test(num[0]) ? /^\/(\d+)"/.exec(text.slice(i + len, i + len + 20)) : null;
+        const mixed = at(MIXED, text, i + len);
+        const fraction = /^\d+$/.test(num[0]) ? at(FRACTION, text, i + len) : null;
         let unit = 1;
         if (fraction && Number(fraction[1]) > 0) {
           value /= Number(fraction[1]);
@@ -123,7 +133,7 @@ export function lex(text: string): Tok[] {
           unit = FOOT;
           // feet and inches in one length, as Archicad writes them in imperial scripts: 1'-6", 0'-7.3272", 1'-6 1/2",
           // 2'-3/4" or 1'6" (the dash joins them; it is not a minus: 0'-7.3272" is 7.3272 inches, Apple's iMac stand)
-          const inches = /^-?(?:(\d+(?:\.\d*)?)(?:\s+(\d+)\/(\d+))?|(\d+)\/(\d+))"/.exec(text.slice(i + len, i + len + 40));
+          const inches = at(INCHES, text, i + len);
           if (inches) {
             const v = inches[1] !== undefined ? Number(inches[1]) + (inches[2] ? Number(inches[2]) / Number(inches[3]) : 0) : Number(inches[4]) / Number(inches[5]);
             if (Number.isFinite(v)) {
@@ -147,7 +157,7 @@ export function lex(text: string): Tok[] {
       let j = i + 1;
       while (j < n && IDENT_CHAR.test(text[j])) j++;
       // a version suffix such as PRISM_{2} or CUTPLANE{3} is part of the name
-      const suffix = /^\{\d+\}/.exec(text.slice(j, j + 12));
+      const suffix = at(VERSION, text, j);
       if (suffix) j += suffix[0].length;
       const word = text.slice(i, j);
       if (WORD_OPS.has(word.toUpperCase())) toks.push({ t: "op", v: word.toUpperCase(), n: 0, line });
