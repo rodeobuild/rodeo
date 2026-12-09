@@ -13,7 +13,7 @@
 
 
 import { child, crc32, deflate, gunzip, parseXml, pictureOf, type XmlNode } from "@rodeo.build/codecs";
-import type { MeshModel, MeshPart, MeshTexture, MeshTree, MeshTreeNode } from "@rodeo.build/format";
+import { decodeLatin1, type MeshModel, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode } from "@rodeo.build/format";
 
 /** A 4 × 4 matrix, row-major, applied to a column vector: p' = M · p. */
 type M4 = number[];
@@ -77,6 +77,13 @@ const POINT_LIMIT = 1_000_000;
 /** How many files deep an Inline or an EXTERNPROTO may take the reader, and how deep a PROTO may call itself. */
 const MAX_FILE_DEPTH = 8;
 const MAX_PROTO_DEPTH = 16;
+/** The most tokens PROTO instances may read in all, and the bytes of Inline and EXTERNPROTO files, for one file. */
+const EXPAND_LIMIT = 50_000_000;
+const READ_LIMIT = 256 * 1024 * 1024;
+/** The most nodes the walk may visit in all (a USE shares its node, so a scene can reach one many times). */
+const VISIT_LIMIT = 50_000_000;
+/** The most grid points an Extrusion may have (its sides are two faces a grid point, and the faces past FACE_LIMIT are cut). */
+const EXTRUSION_LIMIT = 2_000_000;
 
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 const HEX = /^[+-]?0x[0-9a-fA-F]+$/;
@@ -258,10 +265,17 @@ interface Shared {
   fileDepth: number;
   depth: number;
   env: Map<string, Field> | null;
+  budget: Budget;
 }
 
-function newShared(files: ReadonlyMap<string, Uint8Array> | undefined, fileDepth: number): Shared {
-  return { defs: new Map(), protos: new Map(), warnings: [], files, fileDepth, depth: 0, env: null };
+/** What one parse has spent, shared by every file it reads: PROTO tokens expanded and Inline and EXTERNPROTO bytes read. */
+interface Budget {
+  expanded: number;
+  read: number;
+}
+
+function newShared(files: ReadonlyMap<string, Uint8Array> | undefined, fileDepth: number, budget: Budget): Shared {
+  return { defs: new Map(), protos: new Map(), warnings: [], files, fileDepth, depth: 0, env: null, budget };
 }
 
 /** The base name of a URL (its last path part, without a `#fragment`, in lower case). */
@@ -395,8 +409,13 @@ class ClassicReader {
     for (const url of urls) {
       const bytes = siblingOf(this.shared.files, url);
       if (!bytes) continue;
+      if (this.shared.budget.read + bytes.length > READ_LIMIT) {
+        this.warnings.push(`EXTERNPROTO ${name} is in ${url}, which is not read: more than ${READ_LIMIT / 1024 / 1024} MB of files are read already`);
+        return;
+      }
+      this.shared.budget.read += bytes.length;
       try {
-        const found = readScene(bytes, this.shared.files, this.shared.fileDepth + 1).protos.get(name);
+        const found = readScene(bytes, this.shared.files, this.shared.fileDepth + 1, this.shared.budget).protos.get(name);
         if (found) {
           this.protos.set(name, found);
           return;
@@ -418,6 +437,11 @@ class ClassicReader {
       this.warnings.push(`PROTO ${proto.name} is nested more than ${MAX_PROTO_DEPTH} deep (or calls itself): this instance is left out`);
       return undefined;
     }
+    if (this.shared.budget.expanded + proto.body.length > EXPAND_LIMIT) {
+      if (!this.warnings.some((w) => w.startsWith("PROTO expansion"))) this.warnings.push(`PROTO expansion is cut past ${EXPAND_LIMIT} tokens: the rest of its instances are left out`);
+      return undefined;
+    }
+    this.shared.budget.expanded += proto.body.length;
     const env = new Map<string, Field>();
     for (const f of proto.fields) if (FIELD_KINDS.has(f.kind)) env.set(f.name, fields.get(f.name) ?? f.value);
     const root = new ClassicReader(proto.body, { ...this.shared, env, depth: this.shared.depth + 1 }).scene()[0];
@@ -589,7 +613,7 @@ function containerFor(parent: string, kind: string): string {
     return kind.charAt(0).toLowerCase() + kind.slice(1);
   }
   if (parent === "Shape") return kind === "Appearance" ? "appearance" : "geometry";
-  return GEOMETRY_FIELD[kind] ?? "children";
+  return Object.hasOwn(GEOMETRY_FIELD, kind) ? GEOMETRY_FIELD[kind] : "children";
 }
 
 /** An XML attribute's value as a field: quoted strings, a boolean, numbers, or one string. */
@@ -753,9 +777,16 @@ function meshGeometry(b: Build, node: VNode): Geo {
     let at = 0;
     polys = [];
     for (const c of counts) {
-      const run = Array.from({ length: c }, (_, i) => at + i);
+      // a run takes c points (a whole number, else none); one that starts off the points, or runs past them, is
+      // counted as bad faces (a triangle each) and not built, so a count can't make the reader run out of memory
+      const n = Number.isInteger(c) && c > 0 ? c : 0;
+      if (n >= 3 && !(Number.isInteger(at) && at >= 0 && at + n - 1 < count)) {
+        b.skip("bad face", n - 2);
+      } else {
+        const run = Array.from({ length: n }, (_, i) => at + i);
+        for (const t of kind === "TriangleStripSet" ? stripTris(run) : fanTris(run)) polys.push(t);
+      }
       at += c;
-      polys.push(...(kind === "TriangleStripSet" ? stripTris(run) : fanTris(run)));
     }
   }
 
@@ -790,7 +821,7 @@ function meshGeometry(b: Build, node: VNode): Geo {
       const ti = texIdx ? texIdx[p] ?? corners : corners;
       const pairs: number[] = [];
       for (const i of ti) {
-        const a = i >= 0 && 2 * i + 1 < uvs.length ? 2 * i : -1;
+        const a = Number.isInteger(i) && i >= 0 && 2 * i + 1 < uvs.length ? 2 * i : -1;
         pairs.push(a >= 0 ? uvs[a] : 0, a >= 0 ? uvs[a + 1] : 0);
       }
       poly.uv = ccw ? pairs : reversePairs(pairs);
@@ -973,7 +1004,7 @@ const same3 = (a: number[], b: number[]): boolean => same2(a, b) && Math.abs(a[2
  * with caps at open ends. The winding is worked out from the sides (the file's `ccw` is not used), and each cap
  * faces away from the spine. Convexity and creaseAngle are not used.
  */
-function extrusionGeo(node: VNode): Geo {
+function extrusionGeo(b: Build, node: VNode): Geo | undefined {
   let cross: number[][] = chunk(nums(node, "crossSection"), 2);
   // the default section is a closed square, its first point repeated at the end
   if (cross.length < 3) cross = [[1, 1], [1, -1], [-1, -1], [-1, 1], [1, 1]];
@@ -989,6 +1020,11 @@ function extrusionGeo(node: VNode): Geo {
   const endCap = flag(node, "endCap", true) && !closedSpine;
   const n = spine.length;
   const nc = cross.length;
+  if (n * nc > EXTRUSION_LIMIT) {
+    b.warn(`an Extrusion of ${n} spine points by ${nc} section points is left out (more than ${EXTRUSION_LIMIT} grid points)`);
+    b.skip("Extrusion");
+    return undefined;
+  }
 
   // each spine point's direction: the average of the segments meeting it (an end takes its one segment)
   const dirs: number[][] = spine.map((p, k) => {
@@ -1118,7 +1154,7 @@ interface Part {
 /** Collects one file's parts, textures, skipped counts and warnings. */
 class Build {
   readonly parts = new Map<string, Part>();
-  readonly skipped: Record<string, number> = {};
+  readonly skipped = new Map<string, number>();
   readonly warnings: string[] = [];
   readonly textures: MeshTexture[] = [];
   /** the polylines and points the file's line and point sets give, placed, with their colour where they have one */
@@ -1133,12 +1169,15 @@ class Build {
   private lociCut = false;
 
   /** `mm` is the scene's millimetres per unit; `files` are the files beside it, by base name in lower case */
-  constructor(readonly mm: number, readonly files: ReadonlyMap<string, Uint8Array> | undefined, root: string) {
+  /** nodes the walk has visited (a USE shares its node, so one scene can reach the same node many times) */
+  visits = 0;
+
+  constructor(readonly mm: number, readonly files: ReadonlyMap<string, Uint8Array> | undefined, root: string, readonly budget: Budget) {
     if (root) this.inlining.push(baseName(root));
   }
 
   skip(kind: string, n = 1): void {
-    this.skipped[kind] = (this.skipped[kind] ?? 0) + n;
+    this.skipped.set(kind, (this.skipped.get(kind) ?? 0) + n);
   }
 
   /** The bytes of the file beside the scene that a URL names, or undefined when none is in the import. */
@@ -1181,7 +1220,7 @@ class Build {
     if (node.kind === "PixelTexture") {
       const img = nums(node, "image");
       const [w, h, comp] = img;
-      if (!(w > 0 && h > 0 && comp >= 1 && comp <= 4) || img.length < 3 + w * h) {
+      if (!(Number.isInteger(w) && Number.isInteger(h) && Number.isInteger(comp) && w > 0 && h > 0 && comp >= 1 && comp <= 4) || img.length < 3 + w * h) {
         this.warn("a PixelTexture with no usable image is left plain");
         return undefined;
       }
@@ -1196,13 +1235,16 @@ class Build {
     const urls = strs(node, "url");
     const url = urls.find((u) => u.startsWith("data:")) ?? urls.find((u) => this.sibling(u)) ?? urls[0] ?? "";
     if (!url) return undefined;
-    if (this.textureMade.has(url)) return this.textureMade.get(url);
+    const seen = `url:${url}`;
+    if (this.textureMade.has(seen)) return this.textureMade.get(seen);
     const m = DATA_IMAGE.exec(url);
+    const image = m ? fromBase64(m[2].replace(/\s+/g, "")) : null;
     let index: number | undefined;
-    if (m) {
-      const image = Uint8Array.from(atob(m[2].replace(/\s+/g, "")), (ch) => ch.charCodeAt(0));
+    if (m && image) {
       this.textures.push({ name: node.def ?? `texture ${this.textures.length + 1}`, image, mime: m[1] === "png" ? "image/png" : "image/jpeg", size: 1000 / this.mm });
       index = this.textures.length - 1;
+    } else if (m) {
+      this.warn(`an embedded texture whose data is not base64 is left plain`);
     } else if (url.startsWith("data:")) {
       this.warn("an embedded texture that is not PNG or JPEG is left plain");
     } else {
@@ -1215,7 +1257,7 @@ class Build {
       } else if (bytes) this.warn(`texture ${url} is not a picture this reader reads: its faces are plain`);
       else this.warn(`texture ${url} is not in the import (pick or drop it with the scene): its faces are plain`);
     }
-    this.textureMade.set(url, index);
+    this.textureMade.set(seen, index);
     return index;
   }
 
@@ -1251,7 +1293,7 @@ class Build {
       const rgb = poly.rgb ?? look.rgb;
       // faces whose colours agree to 1/32 share a part (a per-vertex grid would otherwise make one part a face); the part keeps its first face's colour
       const shade = rgb ? rgb.map((c) => Math.round(c * 32)).join(",") : "-";
-      const key = `${name}\u0001${shade}\u0001${look.opacity ?? 1}\u0001${textured ? look.texture : "-"}`;
+      const key = `${name.length}|${name}|${shade}|${look.opacity ?? 1}|${textured ? look.texture : "-"}`;
       let part = this.parts.get(key);
       if (!part) {
         part = {
@@ -1281,7 +1323,7 @@ class Build {
       }
       parts.push(out);
     }
-    const file: MeshModel = { parts, skipped: this.skipped, frame: { mm: this.mm, yUp: true } };
+    const file: MeshModel = { parts, skipped: Object.fromEntries(this.skipped), frame: { mm: this.mm, yUp: true } };
     if (this.textures.length) file.textures = this.textures;
     if (this.warnings.length) file.warnings = this.warnings;
     if (this.lines.length || this.loci.length) {
@@ -1417,7 +1459,7 @@ function geometryOf(b: Build, node: VNode): Geo | undefined {
     case "ElevationGrid":
       return elevationGeo(b, node);
     case "Extrusion":
-      return extrusionGeo(node);
+      return extrusionGeo(b, node);
     default:
       b.skip(node.kind);
       return undefined;
@@ -1465,7 +1507,8 @@ function lineSetOf(b: Build, node: VNode, m: M4, rgb: RGB | undefined): void {
     let first = 0;
     polys = [];
     for (const c of nums(node, "vertexCount")) {
-      polys.push(Array.from({ length: c }, (_, i) => first + i));
+      const n = Number.isInteger(c) && c > 0 ? c : 0;
+      polys.push(n >= 1 && Number.isInteger(first) && first >= 0 && first + n - 1 < count ? Array.from({ length: n }, (_, i) => first + i) : []);
       first += c;
     }
   }
@@ -1491,6 +1534,10 @@ function lineSetOf(b: Build, node: VNode, m: M4, rgb: RGB | undefined): void {
 /** Walks an X3D or VRML97 scene from `node`, its geometry placed by `m` and named by its nearest DEF. */
 function walk(b: Build, node: VNode | undefined, m: M4, name: string, depth: number): void {
   if (!node || depth > MAX_DEPTH) return;
+  if (++b.visits > VISIT_LIMIT) {
+    b.warn(`the walk of the scene is cut past ${VISIT_LIMIT} nodes (its USE nodes are drawn again each time): the rest are left out`);
+    return;
+  }
   const here = node.def ?? name;
   switch (node.kind) {
     case "Transform": {
@@ -1571,9 +1618,15 @@ function inlineOf(b: Build, urls: string[], m: M4, s?: V1State): void {
     b.warn(`Inline ${url || "(no url)"} is another file, which is not in the import (pick or drop it with the scene to read it)`);
     return;
   }
+  if (b.budget.read + bytes.length > READ_LIMIT) {
+    b.skip("Inline");
+    b.warn(`Inline ${url} is not read: more than ${READ_LIMIT / 1024 / 1024} MB of files are read already`);
+    return;
+  }
+  b.budget.read += bytes.length;
   let sc: Scene;
   try {
-    sc = readScene(bytes, b.files, b.inlining.length + 1);
+    sc = readScene(bytes, b.files, b.inlining.length + 1, b.budget);
   } catch (e) {
     b.skip("Inline");
     b.warn(`Inline ${url} is not read: ${e instanceof Error ? e.message : "it is not VRML or X3D"}`);
@@ -1609,6 +1662,10 @@ interface V1State {
 /** Walks a VRML 1.0 scene: a Separator keeps its state for its children and drops it after. */
 function walk1(b: Build, node: VNode, s: V1State, depth: number): void {
   if (depth > MAX_DEPTH) return;
+  if (++b.visits > VISIT_LIMIT) {
+    b.warn(`the walk of the scene is cut past ${VISIT_LIMIT} nodes (its USE nodes are drawn again each time): the rest are left out`);
+    return;
+  }
   switch (node.kind) {
     case "Separator": {
       const inner: V1State = { ...s };
@@ -1686,10 +1743,15 @@ function walk1(b: Build, node: VNode, s: V1State, depth: number): void {
       const counts = nums(node, "numVertices");
       let at = 0;
       const polys: Poly[] = [];
-      for (const c of counts.length ? counts : [s.coords.length / 3]) {
+      const count = s.coords.length / 3;
+      for (const c of counts.length ? counts : [count]) {
         if (c >= 3) {
-          const v = Array.from({ length: c }, (_, i) => at + i);
-          polys.push({ v: s.clockwise ? v.reverse() : v });
+          if (!(Number.isInteger(c) && Number.isInteger(at) && at >= 0 && at + c - 1 < count)) {
+            b.skip("bad face");
+          } else {
+            const v = Array.from({ length: c }, (_, i) => at + i);
+            polys.push({ v: s.clockwise ? v.reverse() : v });
+          }
         }
         at += c;
       }
@@ -1768,7 +1830,7 @@ function faceSet1(b: Build, node: VNode, s: V1State): Geo {
       const ti = texSplit ? texSplit[p] ?? corners : corners;
       const pairs: number[] = [];
       for (const i of ti) {
-        const a = i >= 0 && 2 * i + 1 < s.texcoords.length ? 2 * i : -1;
+        const a = Number.isInteger(i) && i >= 0 && 2 * i + 1 < s.texcoords.length ? 2 * i : -1;
         pairs.push(a >= 0 ? s.texcoords[a] : 0, a >= 0 ? s.texcoords[a + 1] : 0);
       }
       poly.uv = s.clockwise ? reversePairs(pairs) : pairs;
@@ -1810,7 +1872,7 @@ function lineSet1(b: Build, node: VNode, s: V1State): void {
  */
 function pointSet1(b: Build, node: VNode, s: V1State): void {
   const count = s.coords.length / 3;
-  const start = Math.max(0, num1(node, "startIndex", 0));
+  const start = Math.max(0, Math.floor(num1(node, "startIndex", 0)));
   const n = num1(node, "numPoints", -1);
   const end = n < 0 ? count : Math.min(count, start + n);
   const first: RGB | undefined = s.diffuse.length >= 3 ? [s.diffuse[0], s.diffuse[1], s.diffuse[2]] : undefined;
@@ -1841,6 +1903,31 @@ function look1(b: Build, s: V1State, geo: Geo | undefined): Look {
 // ---- the entry ----
 
 
+/**
+ * The bytes a base64 text is, as atob reads it (the WHATWG forgiving-base64 rules: whitespace removed, one or two
+ * trailing `=` dropped, a length of 4n + 1 or a character outside the alphabet refused); null where atob throws.
+ */
+function fromBase64(text: string): Uint8Array | null {
+  let s = text.replace(/[\t\n\f\r ]/g, "");
+  if (s.length % 4 === 0) s = s.replace(/={1,2}$/, "");
+  if (s.length % 4 === 1 || !/^[A-Za-z0-9+/]*$/.test(s)) return null;
+  const out = new Uint8Array(Math.floor((s.length * 6) / 8));
+  let buf = 0;
+  let bits = 0;
+  let n = 0;
+  for (const ch of s) {
+    const c = ch.charCodeAt(0);
+    const v = c >= 65 && c <= 90 ? c - 65 : c >= 97 && c <= 122 ? c - 71 : c >= 48 && c <= 57 ? c + 4 : c === 43 ? 62 : 63;
+    buf = ((buf << 6) | v) & 0xffff;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[n++] = (buf >> bits) & 255;
+    }
+  }
+  return out;
+}
+
 /** The millimetres per unit an X3D XML file's `unit` element gives for length (a factor to metres), or null. */
 function unitOfXml(root: XmlNode): number | null {
   for (const u of child(root, "head")?.children ?? []) {
@@ -1864,10 +1951,10 @@ interface Scene {
  * A VRML or X3D file read to its nodes (gunzipped first). `fileDepth` counts the files a scene is inside (an Inline or an
  * EXTERNPROTO's file is read one deeper). Throws an Error saying why a file is refused: X3D binary, not VRML or X3D, or damaged XML.
  */
-function readScene(bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array> | undefined, fileDepth: number): Scene {
+function readScene(bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array> | undefined, fileDepth: number, budget: Budget): Scene {
   if (fileDepth > MAX_FILE_DEPTH) throw new Error(`it is nested more than ${MAX_FILE_DEPTH} files deep`);
   const data = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes;
-  const head = new TextDecoder("latin1").decode(data.subarray(0, 64));
+  const head = decodeLatin1(data.subarray(0, 64));
   if (head.includes("X3DB") || (data.subarray(0, 64).includes(0) && !/^\s*[#<]/.test(head))) throw new Error("X3D binary (.x3db) isn't read yet");
   const text = new TextDecoder("utf-8").decode(data);
   const trimmed = text.replace(/^\s+/, "");
@@ -1900,7 +1987,7 @@ function readScene(bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array> | u
     }
     return { version, top, mm, early, protos: new Map() };
   }
-  const shared = newShared(files, fileDepth);
+  const shared = newShared(files, fileDepth, budget);
   const reader = new ClassicReader(tokenize(text), shared);
   top = reader.scene();
   early.push(...reader.warnings);
@@ -1915,8 +2002,9 @@ function readScene(bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array> | u
  * X3D binary, not VRML or X3D, damaged XML, or no meshes, lines or points in it.
  */
 export function parseVrml(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>, name = ""): MeshModel {
-  const sc = readScene(bytes, files, 0);
-  const build = new Build(sc.mm, files, name);
+  const budget: Budget = { expanded: 0, read: 0 };
+  const sc = readScene(bytes, files, 0, budget);
+  const build = new Build(sc.mm, files, name, budget);
   for (const w of sc.early) build.warn(w);
   if (sc.version === "v1") {
     const state: V1State = { m: I4(), coords: [], diffuse: [], binding: "DEFAULT", texcoords: [] };

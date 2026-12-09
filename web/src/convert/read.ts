@@ -413,12 +413,12 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return parseSat(bytes, () => libraries().occtFresh());
     }
     case "wrl":
-      return (await import("@rodeo.build/vrml")).parseVrml(bytes);
+      return (await withWasm(import("@rodeo.build/vrml"), "vrml")).parseVrml(bytes);
     case "amf":
       return (await withWasm(import("@rodeo.build/amf"), "amf")).parseAmf(bytes);
     // a survey's or a city's model, moved from its map's coordinates to lie about the origin
     case "landxml":
-      return nearOrigin((await import("@rodeo.build/landxml")).parseLandXml(new TextDecoder().decode(bytes)));
+      return nearOrigin((await withWasm(import("@rodeo.build/landxml"), "landxml")).parseLandXml(new TextDecoder().decode(bytes)));
     case "citygml":
       return nearOrigin((await withWasm(import("@rodeo.build/citygml"), "citygml")).parseCityGml(new TextDecoder().decode(bytes)));
     case "cityjson":

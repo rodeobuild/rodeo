@@ -115,6 +115,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-landxml"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-lwo"
 version = "0.1.0"
 dependencies = [
@@ -170,5 +178,13 @@ dependencies = [
 name = "rodeo-vox"
 version = "0.1.0"
 dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-vrml"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
  "rodeo-format",
 ]

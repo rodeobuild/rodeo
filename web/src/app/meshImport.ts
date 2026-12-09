@@ -534,13 +534,13 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       // the Inlines, EXTERNPROTOs and pictures a VRML or X3D file names, picked or dropped beside it, by lower-case base name
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(wrl|wrz|x3d|x3dv|x3dz|png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
-      return (await import("@rodeo.build/vrml")).parseVrml(bytes, files, name);
+      return (await withWasm(import("@rodeo.build/vrml"), "vrml")).parseVrml(bytes, files, name);
     }
     case "amf":
       return (await withWasm(import("@rodeo.build/amf"), "amf")).parseAmf(bytes);
     // a survey's or a city's model, in its map's coordinates, moved near the origin (the toast says from where)
     case "landxml":
-      return nearOrigin((await import("@rodeo.build/landxml")).parseLandXml(new TextDecoder().decode(bytes)));
+      return nearOrigin((await withWasm(import("@rodeo.build/landxml"), "landxml")).parseLandXml(new TextDecoder().decode(bytes)));
     case "citygml":
       return nearOrigin((await withWasm(import("@rodeo.build/citygml"), "citygml")).parseCityGml(new TextDecoder().decode(bytes)));
     case "cityjson":

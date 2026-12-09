@@ -16,6 +16,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   e57: () => new URL("../../packages/e57/e57.wasm", import.meta.url),
   grasshopper: () => new URL("../../packages/grasshopper/grasshopper.wasm", import.meta.url),
   houdini: () => new URL("../../packages/houdini/houdini.wasm", import.meta.url),
+  landxml: () => new URL("../../packages/landxml/landxml.wasm", import.meta.url),
   lwo: () => new URL("../../packages/lwo/lwo.wasm", import.meta.url),
   maya: () => new URL("../../packages/maya/maya.wasm", import.meta.url),
   ms3d: () => new URL("../../packages/ms3d/ms3d.wasm", import.meta.url),
@@ -24,4 +25,5 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   rvm: () => new URL("../../packages/rvm/rvm.wasm", import.meta.url),
   stl: () => new URL("../../packages/stl/stl.wasm", import.meta.url),
   vox: () => new URL("../../packages/vox/vox.wasm", import.meta.url),
+  vrml: () => new URL("../../packages/vrml/vrml.wasm", import.meta.url),
 };
