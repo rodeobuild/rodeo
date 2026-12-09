@@ -271,6 +271,18 @@ interface Ctx {
  * one: A4, or the paper size when one is given.
  */
 export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
+  const [pages, images, title, version, textFonts, groups] = drawPdf(doc, opts);
+  return writePdfTs(pages, images, title, version, textFonts, groups);
+}
+
+/** What exportPdf has drawn, as writePdfTs takes it: the pages, the images, the title, the version, the text fonts, the layers. */
+export type PdfParts = [Page[], PdfImage[], string, PdfVersion, TextFonts, OcGroup[]];
+
+/**
+ * The gathering step of exportPdf: the document drawn into pages, images and fonts (the drawing's part, in TypeScript),
+ * as writePdfTs (or pdf.wasm's writePdf, operation 202, from writePdfData) writes them.
+ */
+export function drawPdf(doc: VwxDocument, opts: PdfOptions = {}): PdfParts {
   const version = opts.version ?? PDF_DEFAULT;
   if (!PDF_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PDF ${version} (it writes ${PDF_VERSIONS.join(", ")})`);
   const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
@@ -313,7 +325,7 @@ export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
   // the layers the pages draw, as PDF layers in the drawing's layer order
   // (PDF 1.4 has no layers: its file has none, as before layers were written, and says nothing of it)
   const groups = [...ctx.usedGroups].map((id) => ctx.groups.get(id)!).sort((a, b) => a.order - b.order);
-  return writePdf(pages, ctx.images, opts.title ?? "", version, ctx.text.finish(), hasOptionalContent(version) ? groups : []);
+  return [pages, ctx.images, opts.title ?? "", version, ctx.text.finish(), hasOptionalContent(version) ? groups : []];
 }
 
 /** Whether a PDF version has /UserUnit, which PDF 1.6 added. */
@@ -1258,8 +1270,20 @@ function rgbOperands(css: string): string {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255].map((c) => num(c / 255)).join(" ");
 }
 
-/** Assembles the file: header, objects, cross-reference table and trailer. */
-function writePdf(pages: Page[], images: readonly PdfImage[], title: string, version: PdfVersion, textFonts: TextFonts, groups: readonly OcGroup[]): Uint8Array {
+/** writePdf's input for pdf.wasm (operation 202): the pages, images, text fonts and layers as plain data. */
+export function writePdfData(pages: readonly Page[], images: readonly PdfImage[], title: string, version: PdfVersion, textFonts: TextFonts, groups: readonly OcGroup[]) {
+  return {
+    pages: pages.map((p) => ({ width: p.width, height: p.height, content: p.content, states: p.states, shadings: p.shadings, images: [...p.images], fonts: [...p.fonts], groups: [...p.groups] })),
+    images: images.map((im) => (im.smask ? { dict: im.dict, data: im.data, smask: im.smask } : { dict: im.dict, data: im.data })),
+    title,
+    version,
+    textFonts: { objects: textFonts.objects, roots: textFonts.roots },
+    groups: groups.map((g) => ({ id: g.id, key: g.key, name: g.name })),
+  };
+}
+
+/** writePdf in TypeScript: the file's objects, cross-reference table and trailer. */
+export function writePdfTs(pages: Page[], images: readonly PdfImage[], title: string, version: PdfVersion, textFonts: TextFonts, groups: readonly OcGroup[]): Uint8Array {
   const enc = new TextEncoder();
   // Object numbers: 1 catalog, 2 page tree, 3 font, then page and content for each page, then each
   // image and its soft mask, then the bold, oblique and bold oblique fonts, then the extra text fonts,

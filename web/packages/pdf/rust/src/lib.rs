@@ -26,6 +26,7 @@
 //!  161 [bytes, options, cmapTexts, id]: open the file, kept under id (at most 4): { id, file } (document.rs)
 //!  162 [id, n, options, cmapTexts]: page(n) of an open file, or { needs: [CMap names] } (document.rs)
 //!  163 [id]: close an open file
+//!  200 to 249 the writer (write.rs): 201 infoString(text), 202 writePdf(pages, images, title, version, textFonts, groups)
 
 pub mod clip;
 pub mod cmap;
@@ -71,6 +72,7 @@ pub mod slice_probes;
 pub mod standard;
 pub mod tables;
 pub mod util;
+pub mod write;
 
 use rodeo_format::{Value};
 
@@ -164,6 +166,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         161 => document::open_op(&input),
         162 => document::page_op(&input),
         163 => document::close_op(&input),
+        200..=249 => write::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
