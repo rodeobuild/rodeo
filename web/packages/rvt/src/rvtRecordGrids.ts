@@ -1,4 +1,6 @@
 import { inflateRaw } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 // Reads a Revit grid's name and its line from the grid's record body in a model partition (Partitions/n,
 // inflated). rvt-rs gives no grids, and the census (rvtRecords.ts) says only that a grid is there, so this
@@ -78,6 +80,8 @@ function frameAt(dv: DataView, at: number): boolean {
  */
 function copyAgrees(dv: DataView, frame: number): boolean {
   const block = frame - 57;
+  // a frame under 57 bytes in has no block before it: no copy (the DataView read there threw, and the grids of the file went with it)
+  if (block < 0) return false;
   for (let shift = COPY_MIN_SHIFT; shift <= COPY_MAX_SHIFT; shift++) {
     const copy = block + shift;
     if (copy < 0 || copy + 32 > dv.byteLength) continue;
@@ -159,6 +163,12 @@ function nearestFrame(dv: DataView, p: number, search: GridSearch): number | nul
  * three more grids. Each grid is kept once, at its first place. Sorted by id, then by offset. Throws nothing.
  */
 export function findGridLines(part: Uint8Array, ids: ReadonlySet<number>, search: GridSearch = DEFAULT_SEARCH): GridLine[] {
+  const out = wasm.call(3, search === DEFAULT_SEARCH ? [part, [...ids]] : [part, [...ids], search]);
+  return out === NO_WASM ? findGridLinesTs(part, ids, search) : (out as GridLine[]);
+}
+
+/** findGridLines in TypeScript (the module's fallback, and what it is checked against). */
+export function findGridLinesTs(part: Uint8Array, ids: ReadonlySet<number>, search: GridSearch = DEFAULT_SEARCH): GridLine[] {
   const dv = new DataView(part.buffer, part.byteOffset, part.byteLength);
   const candidates: GridCandidate[] = [];
   const places = placesOf(part, dv, ids);
@@ -230,6 +240,18 @@ function concat(pieces: readonly Uint8Array[]): Uint8Array {
  * A member that does not inflate is counted and left out, so one bad member does not lose the rest.
  */
 export function inflatePartition(stream: Uint8Array): { bytes: Uint8Array; members: number; failed: number } {
+  const out = wasm.call(2, [stream]);
+  return out === NO_WASM ? inflatePartitionTs(stream) : (out as { bytes: Uint8Array; members: number; failed: number });
+}
+
+/** The position after the zero that ends a member's header field at `p`, or -1 when no zero follows (the member is left out). */
+function afterZero(stream: Uint8Array, p: number): number {
+  const z = stream.indexOf(0, p);
+  return z < 0 ? -1 : z + 1;
+}
+
+/** inflatePartition in TypeScript (the module's fallback, and what it is checked against). */
+export function inflatePartitionTs(stream: Uint8Array): { bytes: Uint8Array; members: number; failed: number } {
   const starts: number[] = [];
   for (let i = 0; i + 2 < stream.length; i++) if (stream[i] === 0x1f && stream[i + 1] === 0x8b && stream[i + 2] === 0x08) starts.push(i);
   const pieces: Uint8Array[] = [];
@@ -240,8 +262,20 @@ export function inflatePartition(stream: Uint8Array): { bytes: Uint8Array; membe
     const flags = stream[s + 3];
     let p = s + 10;
     if (flags & 4) p += 2 + (stream[p] | (stream[p + 1] << 8));
-    if (flags & 8) p = stream.indexOf(0, p) + 1;
-    if (flags & 16) p = stream.indexOf(0, p) + 1;
+    if (flags & 8) {
+      p = afterZero(stream, p);
+      if (p < 0) {
+        failed++;
+        return;
+      }
+    }
+    if (flags & 16) {
+      p = afterZero(stream, p);
+      if (p < 0) {
+        failed++;
+        return;
+      }
+    }
     if (flags & 2) p += 2;
     try {
       const body = inflateRaw(stream.subarray(p, end), window);

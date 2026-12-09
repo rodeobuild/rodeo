@@ -33,6 +33,8 @@
 // docs/formats/rvt.md). rvt-rs's own storeys are used wherever it gives them (2014 and 2015).
 
 import { findLevelFrames, placesOf } from "./rvtLevelFrames.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { inflatePartition } from "./rvtRecordGrids.ts";
 
 /** Where a level's own ElementId sits, in bytes, from the first character of its name (layout B). */
@@ -172,6 +174,12 @@ export function findLevelsNamedBefore(part: Uint8Array, ids: ReadonlySet<number>
  * the census's Level ids. Sorted by elevation, then id.
  */
 export function levelsOfPartitions(parts: Iterable<Uint8Array>, levelIds: ReadonlySet<number>): LevelRecord[] {
+  const out = wasm.call(4, [[...parts], [...levelIds]]);
+  return out === NO_WASM ? levelsOfPartitionsTs(parts, levelIds) : (out as LevelRecord[]);
+}
+
+/** levelsOfPartitions in TypeScript (the module's fallback, and what it is checked against). */
+export function levelsOfPartitionsTs(parts: Iterable<Uint8Array>, levelIds: ReadonlySet<number>): LevelRecord[] {
   const list = [...parts];
   // each partition is searched for the ids once, and every reader uses that search
   const places = list.map((part) => placesOf(part, levelIds));

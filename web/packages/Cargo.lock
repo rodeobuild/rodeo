@@ -380,6 +380,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-rvt"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-sh3d"
 version = "0.1.0"
 dependencies = [
