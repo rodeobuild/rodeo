@@ -436,6 +436,46 @@ pub fn subarray(b: &[u8], start: f64, end: f64) -> &[u8] {
     &b[s..e]
 }
 
+/// The index `arr[n]` reads for a number: a whole number from 0 up to the length (-0 reads 0), else None (a fraction,
+/// a negative number, NaN or one past the end is undefined).
+pub fn index_of(n: f64, len: usize) -> Option<usize> {
+    if n.trunc() == n && n >= 0.0 && n < len as f64 {
+        Some(n as usize)
+    } else {
+        None
+    }
+}
+
+/// `arr[n]` for an array: None where JavaScript gives undefined.
+pub fn at<T: Copy>(a: &[T], n: f64) -> Option<T> {
+    index_of(n, a.len()).map(|i| a[i])
+}
+
+/// `arr.slice(start, end)` (slice_range's range of the items, copied).
+pub fn slice<T: Clone>(a: &[T], start: f64, end: f64) -> Vec<T> {
+    let (s, e) = slice_range(a.len(), start, end);
+    a[s..e].to_vec()
+}
+
+/// `s.slice(start, end)` of a string, by UTF-16 units (slice_range's range of them). Half of a surrogate pair cut off
+/// comes out as U+FFFD, a Rust string having no room for a lone surrogate; use string_from_utf16 where that matters.
+pub fn slice_str(s: &str, start: f64, end: f64) -> String {
+    let u: Vec<u16> = s.encode_utf16().collect();
+    let (a, b) = slice_range(u.len(), start, end);
+    String::from_utf16_lossy(&u[a..b])
+}
+
+/// A number as a JavaScript Map or Set keys it (SameValueZero): NaN is one key and -0 is 0. For a HashMap's key.
+pub fn map_key(x: f64) -> u64 {
+    if x.is_nan() {
+        f64::NAN.to_bits()
+    } else if x == 0.0 {
+        0
+    } else {
+        x.to_bits()
+    }
+}
+
 /// A JavaScript string from UTF-16 code units, as a Value: a Rust string when every unit pairs up, else the units as
 /// they are (a string with a lone surrogate, which UTF-8 can't hold).
 pub fn string_from_utf16(units: &[u16]) -> crate::Value {

@@ -50,7 +50,10 @@ own). [format/rust](format/rust) is `rodeo-format`, which every crate builds on:
     `new TextDecoder("latin1")` or `"windows-1252"`: browsers give windows-1252 for those, Node gives C1 controls for
     0x80 to 0x9f, so the TypeScript uses `decodeLatin1` too and both agree everywhere;
   - bytes: `dataview_u16`, `dataview_u32`, `dataview_u64` (a DataView read, with its RangeError's message past the
-    end), `subarray` (clamped, negative from the end); `string_from_utf16` for a string with a lone surrogate.
+    end), `subarray` (clamped, negative from the end); `string_from_utf16` for a string with a lone surrogate;
+  - arrays: `at` and `index_of` (`arr[n]` for a number n: a fraction, a negative number or one past the end is
+    undefined), `slice` (`arr.slice`), `slice_str` (`s.slice` by UTF-16 units), `map_key` (a number as a Map or Set
+    keys it: NaN one key, -0 as 0).
 - `earcut.rs`: earcut 3.0.1 exactly. `geometry::triangulate` is format's `triangulate`.
 - `wasm.rs`: the entry points and the allocator. A crate only writes `rodeo_format::exports!(call);`.
 

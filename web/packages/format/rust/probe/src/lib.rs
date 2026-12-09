@@ -135,6 +135,23 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Value::Arr(a) => a.iter().map(|b| Value::Str(rodeo_format::text::decode_latin1(b.as_bytes().unwrap_or(&[])))).collect(),
             _ => vec![],
         }),
+        // [arr[i], arr.slice(s, e)] of each [arr, i, s, e]
+        26 => Value::Arr(match &input {
+            Value::Arr(a) => a
+                .iter()
+                .map(|c| {
+                    let arr = nums(c.at(0));
+                    let n = |k: usize| c.at(k).as_f64().unwrap_or(0.0);
+                    Value::Arr(vec![js::at(&arr, n(1)).map_or(Value::Undefined, Value::Num), Value::Nums(js::slice(&arr, n(2), n(3)))])
+                })
+                .collect(),
+            _ => vec![],
+        }),
+        // s.slice(start, end) of each [s, start, end]
+        27 => Value::Arr(match &input {
+            Value::Arr(a) => a.iter().map(|c| Value::Str(js::slice_str(c.at(0).as_str().unwrap_or(""), c.at(1).as_f64().unwrap_or(0.0), c.at(2).as_f64().unwrap_or(0.0)))).collect(),
+            _ => vec![],
+        }),
         // a panic, which is a trap in WebAssembly: the check's test of the fallback
         18 => panic!("a trap on purpose"),
         _ => return Err(format!("no operation {op}")),

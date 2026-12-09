@@ -375,6 +375,10 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
     return [b, at(), at()] as [Uint8Array, number, number];
   });
   same("subarray", run(24, cuts), cuts.map(([b, s, e]) => b.subarray(s, e)), cuts);
+  const picks = cuts.map(([b, s, e]) => [[...b].map((x) => x - 128 + (x & 1 ? 0.5 : 0)), pick([0, 1, 3, -0, -1, 0.5, 11, 12, 13, NaN, Infinity, int(14)]), s, e] as [number[], number, number, number]);
+  same("arr[i] and arr.slice", run(26, picks), picks.map(([a, i, s, e]) => [a[i], a.slice(s, e)]), picks);
+  const strCuts = cuts.map(([b, s, e]) => [wordsText(["a", "bc", "é", "日本", " ", "x"]).slice(0, 1 + (b[0] ?? 0) % 12), s, e] as [string, number, number]);
+  same("s.slice", run(27, strCuts), strCuts.map(([t, s, e]) => t.slice(s, e)), strCuts);
   const paths = ["a/b/C.OFF", "C:\\Models\\Part.STL", "no-folder.Txt", "", "/", "a/", "dir\\", "ΑΣ/ΟΔΟΣ.obj", "İstanbul.dxf", "ǅ/ẞ.ifc", "a/b\\c/D"];
   same("baseKey", run(15, paths), paths.map(baseKey), paths);
 }
