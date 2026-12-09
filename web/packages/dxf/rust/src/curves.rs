@@ -75,7 +75,7 @@ fn helix_marker(e: &Entry) -> Option<usize> {
 pub fn helix_spline(e: &Entry) -> Entry {
     match helix_marker(e) {
         None => e.clone(),
-        Some(at) => Entry { kind: e.kind.clone(), pairs: e.pairs[..at].to_vec() },
+        Some(at) => Entry { kind: e.kind.clone(), pairs: e.pairs[..at].to_vec(), extra: Default::default() },
     }
 }
 
@@ -95,7 +95,7 @@ pub struct HelixFields {
 /// read.ts's helixFields: the fields after the AcDbHelix marker, None when there is no marker.
 pub fn helix_fields(e: &Entry) -> Option<HelixFields> {
     let at = helix_marker(e)?;
-    let h = Entry { kind: e.kind.clone(), pairs: e.pairs[at + 1..].to_vec() };
+    let h = Entry { kind: e.kind.clone(), pairs: e.pairs[at + 1..].to_vec(), extra: Default::default() };
     Some(HelixFields {
         base: point3_of(&h, 10.0),
         start: point3_of(&h, 11.0),

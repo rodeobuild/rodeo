@@ -935,7 +935,7 @@ function isShownViewport(e: Entry): boolean {
  * (a 67 entity's owner, or the named *Paper_Space block's entries). The layout "Model" is not a sheet. A file with no
  * LAYOUT objects (R12 and older) has one paper space, if it holds anything, as a sheet "Paper space" sized by $PLIMMIN and $PLIMMAX.
  */
-function paperSourceOf(objects: ReadonlyMap<string, Entry>, tables: readonly Entry[], entities: readonly Entry[], blocks: ReadonlyMap<string, Block>, header: readonly Pair[] | undefined): PaperSource {
+export function paperSourceOf(objects: ReadonlyMap<string, Entry>, tables: readonly Entry[], entities: readonly Entry[], blocks: ReadonlyMap<string, Block>, header: readonly Pair[] | undefined): PaperSource {
   const blockNames = new Map<string, string>();
   const layerNames = new Map<string, string>();
   for (const t of tables) {
@@ -1407,7 +1407,7 @@ function viewOf(e: Entry, name: string): DxfView {
  * distance at which the view's height spans the angle its lens gives (a 36 mm film, so the half angle is atan(18 / lens)).
  * The view's up is world z made square to the direction (the y axis in a plan view), turned by its twist.
  */
-function meshViewOf(v: DxfView, mm: number): MeshView {
+export function meshViewOf(v: DxfView, mm: number): MeshView {
   const len = Math.hypot(...v.direction) || 1;
   const d = v.direction.map((x) => x / len) as [number, number, number];
   // the up: z made square to the direction, or y where the direction is z itself (a plan view)
@@ -1485,7 +1485,7 @@ export function dxfMlineStyles(text: string | Iterable<string> | Uint8Array): Ma
 }
 
 /** The OBJECTS section's entries by handle (upper-case hex). */
-function objectsByHandle(list: readonly Entry[]): Map<string, Entry> {
+export function objectsByHandle(list: readonly Entry[]): Map<string, Entry> {
   const out = new Map<string, Entry>();
   for (const e of list) {
     const h = (rawOf(e, 5) ?? "").trim().toUpperCase();
@@ -1498,7 +1498,7 @@ function objectsByHandle(list: readonly Entry[]): Map<string, Entry> {
  * The GROUP objects, by the ACAD_GROUP dictionary the root dictionary names: each entry's name (3) and the group's
  * handle (350), and the group's members (its 340 handles). A name whose handle is not a GROUP is left out.
  */
-function groupDefsOf(objects: ReadonlyMap<string, Entry>): DxfGroupDef[] {
+export function groupDefsOf(objects: ReadonlyMap<string, Entry>): DxfGroupDef[] {
   let dictHandle = "";
   for (const d of objects.values()) {
     dictHandle = entryHandle(d, "ACAD_GROUP");
@@ -1520,7 +1520,7 @@ function groupDefsOf(objects: ReadonlyMap<string, Entry>): DxfGroupDef[] {
 }
 
 /** A SUN object as a light: its status, intensity, colour, and the date (91) and time of day (92) it is for. */
-function sunOf(e: Entry): DxfLight {
+export function sunOf(e: Entry): DxfLight {
   const aci = Math.round(numOf(e, 63, 0));
   const color = hasCode(e, 421) ? numOf(e, 421) & 0xffffff : aci >= 1 && aci <= 255 ? aciColor(aci) : undefined;
   return {
@@ -1589,7 +1589,7 @@ function entryHandle(dict: Entry | undefined, name: string): string {
  * and the page, sheet or model name (group 2), as a group of its own, as withImages does for an IMAGE. An underlay
  * with no definition keeps no name.
  */
-function withUnderlays(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+export function withUnderlays(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
   return list.map((e) => {
     if (!UNDERLAY_TYPES.has(e.type)) return e;
     const def = objects.get((rawOf(e, 340) ?? "").trim().toUpperCase());
@@ -1611,7 +1611,7 @@ const UNDERLAY_DEFINITION_TYPES = new Set(["PDFDEFINITION", "DWFDEFINITION", "DG
  * Gives each IMAGE the file name its IMAGEDEF names (group 1 of the object its 340 points at), as a group 1
  * of its own, so the walk can find the picture by name. An IMAGE with no IMAGEDEF keeps no name.
  */
-function withImages(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+export function withImages(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
   return list.map((e) => {
     if (e.type !== "IMAGE") return e;
     const def = objects.get((rawOf(e, 340) ?? "").trim().toUpperCase());
@@ -1671,7 +1671,7 @@ export function imageKey(path: string): string {
  * handles ascend in the file. With no table the file order is the draw order. The sort is stable, so entities
  * with equal keys keep their file order.
  */
-function inDrawOrder(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+export function inDrawOrder(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
   const sortOf = new Map<string, string>();
   for (const o of objects.values()) {
     if (o.type !== "SORTENTSTABLE") continue;
@@ -1696,7 +1696,7 @@ function inDrawOrder(list: readonly Entry[], objects: ReadonlyMap<string, Entry>
     .map((x) => x.e);
 }
 
-function withClips(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+export function withClips(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
   if (objects.size === 0) return list as Entry[];
   return list.map((e) => {
     if (e.type !== "INSERT") return e;
@@ -1712,7 +1712,7 @@ function withClips(list: readonly Entry[], objects: ReadonlyMap<string, Entry>):
 }
 
 /** Gives each MLINE its MLINESTYLE (the object its 340 names, see Entry.mlineStyle); the other entries pass through. */
-function withMlineStyles(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+export function withMlineStyles(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
   return list.map((e) => {
     if (e.type !== "MLINE") return e;
     const style = objects.get((rawOf(e, 340) ?? "").trim().toUpperCase());
@@ -1721,7 +1721,7 @@ function withMlineStyles(list: readonly Entry[], objects: ReadonlyMap<string, En
 }
 
 /** Gives each solid, region and body its ACIS data (see Entry.data); the other entries pass through. */
-function withAcis(list: readonly Entry[], acds: ReadonlyMap<string, Uint8Array>): Entry[] {
+export function withAcis(list: readonly Entry[], acds: ReadonlyMap<string, Uint8Array>): Entry[] {
   return list.map((e) => {
     if (!ACIS_TYPES.has(e.type)) return e;
     const data = acisOf(e, acds);
@@ -1764,7 +1764,7 @@ function satBytes(pairs: readonly Pair[]): Uint8Array {
  * The ACIS data of each ACDSDATA record (R2013 on), by its entity's handle: the bytes of its
  * ASM_Data column, which are the 310 lines of hex that follow the column's 94 byte count.
  */
-function acdsOf(records: readonly Entry[]): Map<string, Uint8Array> {
+export function acdsOf(records: readonly Entry[]): Map<string, Uint8Array> {
   const out = new Map<string, Uint8Array>();
   for (const r of records) {
     if (r.type !== "ACDSRECORD") continue;
@@ -2404,7 +2404,7 @@ function materialField(raw: string | undefined): { material?: string } {
  * setting in its flags and not by a handle. Checked against the DXF reference's 347 (the MATERIAL the entity names) and
  * AutoCAD's ByLayer and ByBlock rules, as the rest of the entity's settings are resolved here (styleOf).
  */
-function materialOf(e: Entry, own: DxfLayer | undefined, place: Place, w: Walk): DxfMaterial | undefined {
+export function materialOf(e: Entry, own: DxfLayer | undefined, place: Place, w: Walk): DxfMaterial | undefined {
   const named = (rawOf(e, 347) ?? "").trim().toUpperCase();
   if (named === "BYBLOCK") return place.byBlock.material;
   let m = named ? w.materials.get(named) : undefined;
@@ -2416,7 +2416,7 @@ function materialOf(e: Entry, own: DxfLayer | undefined, place: Place, w: Walk):
 }
 
 /** Every MATERIAL object in the OBJECTS section, by upper-case handle. */
-function materialsOf(objects: ReadonlyMap<string, Entry>): Map<string, DxfMaterial> {
+export function materialsOf(objects: ReadonlyMap<string, Entry>): Map<string, DxfMaterial> {
   const out = new Map<string, DxfMaterial>();
   for (const [handle, e] of objects) if (e.type === "MATERIAL") out.set(handle, materialOfEntry(e));
   return out;

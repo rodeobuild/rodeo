@@ -30,6 +30,17 @@ pub struct Pair {
 pub struct Entry {
     pub kind: String,
     pub pairs: Vec<Pair>,
+    /// What the file's reading adds to an entry (read.ts's Entry.data, clip and mlineStyle); none on a plain entry.
+    pub extra: Extra,
+}
+
+/// The fields read.ts adds to an entry: its ACIS bytes (data), its clip boundary (clip) and its MLINESTYLE object
+/// (mlineStyle). Each is absent unless the reading gave it.
+#[derive(Clone, Debug, Default)]
+pub struct Extra {
+    pub data: Option<Vec<u8>>,
+    pub clip: Option<Vec<crate::geom::Pt>>,
+    pub mline_style: Option<Box<Entry>>,
 }
 
 /// The binary sentinel: "AutoCAD Binary DXF", CR LF, Ctrl-Z and a NUL, 22 bytes.
@@ -369,7 +380,7 @@ pub fn entries_of(pairs: &[Pair]) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     for p in pairs {
         if p.code == 0.0 {
-            out.push(Entry { kind: trim(&p.value).to_uppercase(), pairs: Vec::new() });
+            out.push(Entry { kind: trim(&p.value).to_uppercase(), pairs: Vec::new(), extra: Extra::default() });
         } else if let Some(last) = out.last_mut() {
             last.pairs.push(p.clone());
         }

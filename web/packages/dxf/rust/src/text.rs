@@ -185,7 +185,7 @@ pub fn embedded_mtext_of(e: &Entry, attribute: Option<&Attribute>) -> Option<Ent
     pairs.extend(boxed.cloned());
     pairs.extend(text);
     pairs.extend(xdata.cloned());
-    Some(Entry { kind: e.kind.clone(), pairs })
+    Some(Entry { kind: e.kind.clone(), pairs, extra: Default::default() })
 }
 
 /// read.ts's boxTextOf: the text of a multi-line attribute's embedded MTEXT (its group 1 after the 101 marker), or "".
@@ -200,7 +200,7 @@ pub fn box_text_of(e: &Entry) -> String {
 pub fn own_of(e: &Entry) -> Entry {
     match e.pairs.iter().position(|p| p.code == 101.0) {
         None => e.clone(),
-        Some(at) => Entry { kind: e.kind.clone(), pairs: e.pairs[..at].to_vec() },
+        Some(at) => Entry { kind: e.kind.clone(), pairs: e.pairs[..at].to_vec(), extra: Default::default() },
     }
 }
 

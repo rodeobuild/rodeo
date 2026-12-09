@@ -136,7 +136,7 @@ fn is_table_record(kind: &str) -> bool {
 }
 
 /// read.ts's viewOf: a VIEW record (groups 40, 41, 10, 20, 11 to 31, 12 to 32, 42, 50 and 71).
-fn view_of(e: &Entry, name: String) -> View {
+pub fn view_of(e: &Entry, name: String) -> View {
     let vec = |code: f64| [num_of(e, code, 0.0), num_of(e, code + 10.0, 0.0), num_of(e, code + 20.0, 0.0)];
     View {
         name,

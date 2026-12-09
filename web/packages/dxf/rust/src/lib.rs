@@ -13,6 +13,8 @@
 //!   johabChar, textOf, dxfFontFamily
 //!   50 to 58: the multiline, tolerance, solid, leader and multileader probes, leaderArrows, leadersNamed, dxfPlacements
 //!   and numericCode (mline.rs, leader.rs)
+//!   60 to 69: dxfSource whole, each with* step alone, paperSourceOf, meshViewOf on each VIEW, materialsOf with groupDefsOf
+//!   and sunOf (source.rs)
 
 pub mod blocks;
 pub mod curves;
@@ -24,6 +26,7 @@ pub mod objects;
 pub mod ordered;
 pub mod probe;
 pub mod proxy;
+pub mod source;
 pub mod read;
 pub mod johab;
 pub mod leader;
@@ -40,7 +43,7 @@ use std::ops::Range;
 pub use read::{header_variables as dxf_header_variables, read_pairs as dxf_read_pairs, Input as DxfInput};
 
 /// The input as text or bytes (the operation's first value).
-fn input_of(v: &Value) -> Result<Input<'_>, String> {
+pub(crate) fn input_of(v: &Value) -> Result<Input<'_>, String> {
     match v {
         Value::Str(s) => Ok(Input::Text(s)),
         other => match other.as_bytes() {
@@ -51,14 +54,14 @@ fn input_of(v: &Value) -> Result<Input<'_>, String> {
 }
 
 /// A file's pairs and its sections (by name, as ranges of the pairs).
-fn file_parts(input: Input) -> Result<(Vec<Pair>, Vec<(String, Range<usize>)>), String> {
+pub(crate) fn file_parts(input: Input) -> Result<(Vec<Pair>, Vec<(String, Range<usize>)>), String> {
     let pairs = read_pairs(input)?;
     let sections = sections_of(&pairs);
     Ok((pairs, sections))
 }
 
 /// The entries of the named section (none when it is not there).
-fn section_entries(pairs: &[Pair], sections: &[(String, Range<usize>)], name: &str) -> Vec<read::Entry> {
+pub(crate) fn section_entries(pairs: &[Pair], sections: &[(String, Range<usize>)], name: &str) -> Vec<read::Entry> {
     match sections.iter().find(|(n, _)| n == name) {
         Some((_, r)) => entries_of(&pairs[r.clone()]),
         None => Vec::new(),
@@ -66,7 +69,7 @@ fn section_entries(pairs: &[Pair], sections: &[(String, Range<usize>)], name: &s
 }
 
 /// The HEADER section's pairs, when there is one.
-fn header_pairs<'a>(pairs: &'a [Pair], sections: &[(String, Range<usize>)]) -> Option<&'a [Pair]> {
+pub(crate) fn header_pairs<'a>(pairs: &'a [Pair], sections: &[(String, Range<usize>)]) -> Option<&'a [Pair]> {
     sections.iter().find(|(n, _)| n == "HEADER").map(|(_, r)| &pairs[r.clone()])
 }
 
@@ -114,6 +117,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         30..=37 => text::call(op, &input),
         // the multiline, tolerance, leader and placement slice (mline.rs, leader.rs)
         50..=58 => leader::call(op, &input),
+        // the file's objects and dxfSource (source.rs)
+        60..=69 => source::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

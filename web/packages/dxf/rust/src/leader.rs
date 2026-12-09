@@ -77,8 +77,8 @@ pub fn leader_groups(e: &Entry) -> Leaders {
     let top = nested_in(&e.pairs, 300.0, 301.0);
     let context = nested_in(top.inner.first().map(|v| v.as_slice()).unwrap_or(&[]), 302.0, 303.0);
     Leaders {
-        top: Entry { kind: e.kind.clone(), pairs: top.own },
-        context: Entry { kind: e.kind.clone(), pairs: context.own },
+        top: Entry { kind: e.kind.clone(), pairs: top.own, extra: Default::default() },
+        context: Entry { kind: e.kind.clone(), pairs: context.own, extra: Default::default() },
         leaders: context.inner,
     }
 }
@@ -106,7 +106,8 @@ pub fn leaders_named(entities: &[Entry], tables: &[Entry]) -> Vec<Entry> {
             if !name.is_empty() && num_of(&context, 296.0, 0.0) == 1.0 {
                 pairs.push(Pair { code: 2.0, value: name });
             }
-            Entry { kind: e.kind.clone(), pairs }
+            // read.ts's { ...e, pairs }: the entity keeps what the source's steps added (its ACIS data, clip, style)
+            Entry { kind: e.kind.clone(), pairs, extra: e.extra.clone() }
         })
         .collect()
 }
@@ -165,12 +166,12 @@ pub fn multileader<W: Drawing>(w: &mut W, place: &W::Place, m: &Affine, e: &Entr
     let arrow_size = num_of(&context, 140.0, num_of(&top, 42.0, 0.0));
     for groups in &leaders {
         let leader = nested_in(groups, 304.0, 305.0);
-        let own = Entry { kind: e.kind.clone(), pairs: leader.own.clone() };
+        let own = Entry { kind: e.kind.clone(), pairs: leader.own.clone(), extra: Default::default() };
         // the leader's last point (290 says it is set), which its lines run to
         let last: Option<Pt> = if num_of(&own, 290.0, 1.0) != 0.0 { pt_of_entry(&own, 10.0) } else { None };
         let mut visible = false;
         for line in &leader.inner {
-            let line_e = Entry { kind: e.kind.clone(), pairs: line.clone() };
+            let line_e = Entry { kind: e.kind.clone(), pairs: line.clone(), extra: Default::default() };
             if line_setting(&line_e, 1.0, 170.0, path_type) == 0.0 {
                 continue;
             }
@@ -206,7 +207,7 @@ pub fn multileader<W: Drawing>(w: &mut W, place: &W::Place, m: &Affine, e: &Entr
         pairs.extend(pairs_at(11.0, pt_of_entry(&context, 13.0)));
         pairs.push(Pair { code: 40.0, value: js::num_to_string(num_of(&context, 41.0, 0.0)) });
         pairs.push(Pair { code: 71.0, value: js::num_to_string(num_of(&context, 171.0, 1.0)) });
-        let mtext = Entry { kind: "MTEXT".to_string(), pairs };
+        let mtext = Entry { kind: "MTEXT".to_string(), pairs, extra: Default::default() };
         w.add_text(m, &mtext, layer, style)?;
     }
     // the block: its record's name, at group 15, scaled by 16 and turned by 46 (radians)
@@ -219,7 +220,7 @@ pub fn multileader<W: Drawing>(w: &mut W, place: &W::Place, m: &Affine, e: &Entr
             pairs.push(Pair { code: 41.0, value: js::num_to_string(scale.x) });
             pairs.push(Pair { code: 42.0, value: js::num_to_string(scale.y) });
             pairs.push(Pair { code: 50.0, value: js::num_to_string(num_of(&context, 46.0, 0.0) / DEG) });
-            let block = Entry { kind: e.kind.clone(), pairs };
+            let block = Entry { kind: e.kind.clone(), pairs, extra: Default::default() };
             w.insert(place, m, &block, layer, style)?;
         }
     }
@@ -241,7 +242,7 @@ fn leader_arrow<W: Drawing>(w: &mut W, place: &W::Place, m: &Affine, e: &Entry, 
         pairs.push(Pair { code: 41.0, value: js::num_to_string(size) });
         pairs.push(Pair { code: 42.0, value: js::num_to_string(size) });
         pairs.push(Pair { code: 50.0, value: js::num_to_string(turn) });
-        let insert = Entry { kind: e.kind.clone(), pairs };
+        let insert = Entry { kind: e.kind.clone(), pairs, extra: Default::default() };
         return w.insert(place, m, &insert, layer, style);
     }
     if let Some(arrow) = arrowhead_shape(m, tip, toward, size) {
@@ -573,7 +574,7 @@ impl Drawing for ProbeWalk {
 }
 
 fn entry_of(v: &Value) -> Result<Entry, String> {
-    Ok(Entry { kind: text(v.get("type"), "an entity type")?.to_string(), pairs: pairs_of(v.get("pairs"))? })
+    Ok(Entry { kind: text(v.get("type"), "an entity type")?.to_string(), pairs: pairs_of(v.get("pairs"))?, extra: Default::default() })
 }
 
 fn entry_value(e: &Entry) -> Value {

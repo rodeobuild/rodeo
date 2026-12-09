@@ -750,7 +750,7 @@ pub fn with_proxy_graphics(list: &[Entry]) -> Vec<Entry> {
         for shape in &graphic.shapes {
             let mut pairs = shape.pairs.clone();
             pairs.extend(proxy_style(&own, &shape.style));
-            out.push(Entry { kind: shape.kind.to_string(), pairs });
+            out.push(Entry { kind: shape.kind.to_string(), pairs, extra: Default::default() });
         }
     }
     out
