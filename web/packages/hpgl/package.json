@@ -17,10 +17,12 @@
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
-    }
+    },
+    "./hpgl.wasm": "./hpgl.wasm"
   },
   "files": [
     "dist/",
+    "hpgl.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",

@@ -46,7 +46,7 @@ const NEWLINE = 10;
 const ESC_PARAM = new Set([44, 45, 40, 41, 43, 46, 58, 59, 32]); // , - ( ) + . : ; space
 
 /** One HP-GL command: its two letters (upper case) and the raw bytes of its parameters. */
-interface Command {
+export interface Command {
   readonly name: string;
   readonly body: Uint8Array;
 }
@@ -186,6 +186,14 @@ function pairs(values: readonly number[]): [number, number][] {
   const out: [number, number][] = [];
   for (let k = 0; k + 1 < values.length; k += 2) out.push([values[k], values[k + 1]]);
   return out;
+}
+
+/**
+ * Pushes the pairs of `values` (from index `from`) onto `out` one at a time. Not `out.push(...pairs(…))`: a spread
+ * passes every pair as an argument, and V8 refuses more than about 125,000 of them (a long PE run is that many).
+ */
+function pushPairs(out: [number, number][], values: readonly number[], from: number): void {
+  for (let k = from; k + 1 < values.length; k += 2) out.push([values[k], values[k + 1]]);
 }
 
 /** An encoded polyline's value reading (PE): the decoded values, and the index where it stopped. */
@@ -331,10 +339,20 @@ function touches(shape: DxfShape, w: Window): boolean {
   return x1 >= w.x0 && x0 <= w.x1 && y1 >= w.y0 && y0 <= w.y1;
 }
 
-/** The sampled points of an arc (or a circle) in user units, from a start angle through a sweep, at most `chord` degrees apart. */
-function sampleArc(center: Pt, radius: number, start: number, sweep: number, chord: number): Pt[] {
+/**
+ * Most segments a sampled curve may have. A sweep is read from the file, so it can be any number (an infinite
+ * one would sample forever); a real curve needs no more than this, and 2^20 segments is far past any plot.
+ */
+const ARC_SEGMENTS_MAX = 1 << 20;
+
+/**
+ * The sampled points of an arc (or a circle) in user units, from a start angle through a sweep, at most `chord`
+ * degrees apart. Null when the sweep would need more than ARC_SEGMENTS_MAX segments: the curve is then not drawn.
+ */
+function sampleArc(center: Pt, radius: number, start: number, sweep: number, chord: number): Pt[] | null {
   const step = Math.min(180, Math.max(0.5, chord));
   const count = Math.max(1, Math.round(Math.abs(sweep) / step));
+  if (!(count <= ARC_SEGMENTS_MAX)) return null;
   const out: Pt[] = [];
   for (let k = 0; k <= count; k++) {
     const a = ((start + (sweep * k) / count) * Math.PI) / 180;
@@ -618,7 +636,9 @@ class Plotter {
 
   private styleOf(pen: number): DxfStyle {
     const w = this.widths.get(pen) ?? this.defaultWidth;
-    return { color: this.colours.get(pen) ?? PALETTE[(((pen - 1) % 8) + 8) % 8], weight: w, lineType: this.lineType };
+    // a pen that is not a number (an infinite one, from a huge parameter) has no palette slot: it is black
+    const slot = Number.isFinite(pen) ? PALETTE[(((pen - 1) % 8) + 8) % 8] : PALETTE[0];
+    return { color: this.colours.get(pen) ?? slot, weight: w, lineType: this.lineType };
   }
 
   /** Adds an entity in the current pen's layer, unless it is off the drawn page or outside IW. */
@@ -834,7 +854,9 @@ class Plotter {
     };
   }
 
-  private labelOrigin(n: number): void {
+  private labelOrigin(n0: number): void {
+    // an infinite origin has no cell: it is the default, 1
+    const n = Number.isFinite(n0) ? n0 : 1;
     // from memory: 1 to 3 are the bottom row, 4 to 6 the middle, 7 to 9 the top; columns left, centre, right
     const col = ((n - 1) % 3 + 3) % 3;
     const row = Math.floor(((n - 1) % 9 + 9) % 9 / 3);
@@ -879,7 +901,8 @@ class Plotter {
     if (this.isotropic()) {
       this.emit("CI", { kind: "arc", center: this.pos, radius: Math.abs(r * this.map.sx), startAngle: 0, sweepAngle: 360 });
     } else {
-      const pts = sampleArc(this.userAt(this.pos), r, 0, 360, a.length > 1 ? a[1] : this.chord);
+      // a full turn at 0.5 degrees or more is at most 720 segments, so the sample is never null here
+      const pts = sampleArc(this.userAt(this.pos), r, 0, 360, a.length > 1 ? a[1] : this.chord) ?? [];
       this.emit("CI", { kind: "polyline", points: pts.map((p) => this.plotAt(p.x, p.y)), closed: true });
     }
   }
@@ -888,12 +911,12 @@ class Plotter {
    * The points of a curve from the pen position through a sweep, about `centre` (plot units), sampled
    * in user units so that a distorting mapping still gives the right curve.
    */
-  private sampledArc(centre: Pt, sweep: number, chord: number): Pt[] {
+  private sampledArc(centre: Pt, sweep: number, chord: number): Pt[] | null {
     const uc = this.userAt(centre);
     const us = this.userAt(this.pos);
     const ur = Math.hypot(us.x - uc.x, us.y - uc.y);
     const start = (Math.atan2(us.y - uc.y, us.x - uc.x) * 180) / Math.PI;
-    return sampleArc(uc, ur, start, sweep, chord).map((p) => this.plotAt(p.x, p.y));
+    return sampleArc(uc, ur, start, sweep, chord)?.map((p) => this.plotAt(p.x, p.y)) ?? null;
   }
 
   /** AA (centre absolute) and AR (centre relative to the pen): an arc from the pen position, through a sweep. */
@@ -912,8 +935,13 @@ class Plotter {
     if (this.poly) {
       // inside a polygon the curve is part of its outline, so it is sampled into the subpath
       const pts = this.sampledArc(centre, sweep, chord);
+      if (!pts) {
+        this.count("AA (sweep too long)");
+        this.pos = end;
+        return;
+      }
       if (!this.polyCur) this.polyCur = [this.pos];
-      this.polyCur.push(...pts.slice(1));
+      for (let k = 1; k < pts.length; k++) this.polyCur.push(pts[k]);
       this.pos = pts[pts.length - 1];
       return;
     }
@@ -922,7 +950,9 @@ class Plotter {
       if (this.isotropic()) {
         this.emit("AA", { kind: "arc", center: centre, radius: r, startAngle: start, sweepAngle: sweep * mirror });
       } else {
-        this.emit("AA", { kind: "polyline", points: this.sampledArc(centre, sweep, chord), closed: false });
+        const pts = this.sampledArc(centre, sweep, chord);
+        if (pts) this.emit("AA", { kind: "polyline", points: pts, closed: false });
+        else this.count("AA (sweep too long)");
       }
       this.pos = end;
       return;
@@ -947,8 +977,12 @@ class Plotter {
     if (a.length < 3) return;
     const uc = this.userAt(this.pos);
     const chord = a.length > 3 ? a[3] : this.chord;
-    const arc = sampleArc(uc, a[0], a[1], a[2], chord).map((p) => this.plotAt(p.x, p.y));
-    const ring = [this.pos, ...arc];
+    const sampled = sampleArc(uc, a[0], a[1], a[2], chord);
+    if (!sampled) {
+      this.count(filled ? "WG (sweep too long)" : "EW (sweep too long)");
+      return;
+    }
+    const ring = [this.pos, ...sampled.map((p) => this.plotAt(p.x, p.y))];
     if (filled) this.emit("WG", { kind: "fill", rings: [ring] });
     else this.emit("EW", { kind: "polyline", points: ring, closed: true });
   }
@@ -992,14 +1026,14 @@ class Plotter {
           const r = peDecode(bytes, i, 0, base, 1);
           i = r.next;
           if (r.values.length) this.selectPen(Math.trunc(r.values[0]), false);
-          queue.push(...pairs(r.values.slice(1)));
+          pushPairs(queue, r.values, 1);
         } else if (c === 60) {
           liftNext = true;
         } else if (c === 62) {
           const r = peDecode(bytes, i, 0, base, 1);
           i = r.next;
           frac = r.values.length ? Math.trunc(r.values[0]) : 0;
-          queue.push(...pairs(r.values.slice(1)));
+          pushPairs(queue, r.values, 1);
         } else if (c === 61) {
           absoluteNext = true;
         } else {
@@ -1014,7 +1048,7 @@ class Plotter {
           continue;
         }
         i = r.next;
-        queue.push(...pairs(r.values));
+        pushPairs(queue, r.values, 0);
       }
       flush();
     }

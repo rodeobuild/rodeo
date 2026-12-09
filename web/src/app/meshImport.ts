@@ -633,7 +633,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "3mf":
       return (await withWasm(import("@rodeo.build/3mf"), "3mf")).parse3mf(bytes);
     case "nwd":
-      return (await import("@rodeo.build/navisworks")).navisworksModel(bytes, name);
+      return (await withWasm(import("@rodeo.build/navisworks"), "navisworks")).navisworksModel(bytes, name);
     case "maya":
       return (await withWasm(import("@rodeo.build/maya"), "maya")).parseMaya(bytes, name);
     case "jt":

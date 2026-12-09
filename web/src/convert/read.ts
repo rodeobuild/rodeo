@@ -16,7 +16,6 @@ import { parseDgn } from "@rodeo.build/dgn/read";
 import { isDgnV8, readDgnV8 } from "@rodeo.build/dgn/dgnV8";
 import { gunzip } from "@rodeo.build/codecs";
 import { parseSvg } from "@rodeo.build/svg/read";
-import { parseHpgl } from "@rodeo.build/hpgl/read";
 import { dwfDrawing, readDwf } from "@rodeo.build/dwf/read";
 import { readEmf } from "@rodeo.build/emf/read";
 import { readWmf } from "@rodeo.build/emf/wmfRead";
@@ -236,7 +235,7 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
     drawing = parseDgn(bytes);
     notes.push("a MicroStation V7 design file");
   } else if (id === "hpgl") {
-    drawing = parseHpgl(bytes);
+    drawing = (await withWasm(import("@rodeo.build/hpgl"), "hpgl")).parseHpgl(bytes);
     notes.push("an HP-GL plot file");
   } else if (id === "dwf") {
     // the converter has no sheet layers to place, so the first sheet comes in as the model
@@ -355,7 +354,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "3mf":
       return (await withWasm(import("@rodeo.build/3mf"), "3mf")).parse3mf(bytes);
     case "nwd":
-      return (await import("@rodeo.build/navisworks")).navisworksModel(bytes, name);
+      return (await withWasm(import("@rodeo.build/navisworks"), "navisworks")).navisworksModel(bytes, name);
     case "maya":
       return (await withWasm(import("@rodeo.build/maya"), "maya")).parseMaya(bytes, name);
     case "jt":

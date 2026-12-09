@@ -155,6 +155,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-hpgl"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-kml"
 version = "0.1.0"
 dependencies = [
@@ -188,6 +195,14 @@ dependencies = [
 
 [[package]]
 name = "rodeo-ms3d"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-navisworks"
 version = "0.1.0"
 dependencies = [
  "rodeo-codecs",

@@ -17,7 +17,7 @@ import { parseDgn } from "@rodeo.build/dgn/read";
 import { isDgnV8, readDgnV8 } from "@rodeo.build/dgn/dgnV8";
 import { gunzip } from "@rodeo.build/codecs";
 import { parseSvg } from "@rodeo.build/svg/read";
-import { parseHpgl } from "@rodeo.build/hpgl/read";
+import { parseHpgl } from "@rodeo.build/hpgl";
 import { parseDwf } from "@rodeo.build/dwf/read";
 import { dwgSource, parseDwg, type DwgDrawing } from "@rodeo.build/dwg/read";
 import { occtLib, releaseOcct } from "./occtLib.ts";
@@ -36,6 +36,7 @@ import {
 import { attempt, fitToPage, setActiveLayer, setEditGroup, zoomToSelection } from "./commands.ts";
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
+import { withWasm } from "./formatWasm.ts";
 import { pictureOf, type Picture } from "./images.ts";
 import { setLayerProps } from "./raster/layerProps.ts";
 import { needsCanvas, pictureCanvas, pictureFit, pictureOpacity, pictureShow, type PictureFit } from "@rodeo.build/vwx/pictureFit";
@@ -241,6 +242,8 @@ export async function openDwgBytes(bytes: Uint8Array, name: string, fresh: () =>
 async function readDwg(bytes: Uint8Array, name: string, images?: ReadonlyMap<string, Uint8Array>): Promise<DwgDrawing | null> {
   try {
     if (isDgnName(name)) await readDgnAhead(bytes, name);
+    // HP-GL reads in hpgl.wasm once it has started (parseHpgl, below, then runs there)
+    if (isHpglName(name)) await withWasm(import("@rodeo.build/hpgl"), "hpgl");
     return await whileShown(name, bytes.length, () => readBinary(bytes, name, undefined, images));
   } catch (err) {
     toast(`Could not read ${name}: ${errorMessage(err)}`);
