@@ -5,11 +5,14 @@
 //!   3 md5  4 rc4  5 aesCbcDecrypt  6 aesCbcEncrypt  7 sha256  8 sha384  9 sha512  10 fileKeyOf  11 userEntryOf
 //!   12 openStandard  13 objectKey  14 decryptWith
 //!   15 iccColor(bytes): the profile's plan  16 iccCmykColor(bytes): the lut plan  17 labToSrgbFrom(white, l, a, b)
+//!   18 jbig2(data, globals, width, height): the picture's packed rows  19 jbig2Detail(data, globals, width, height)
 //! As an rlib, the modules' public functions give the same values to Rust programs.
 
 pub mod crypt;
 pub mod fax;
 pub mod icc;
+pub mod jbig2;
+pub mod jbig2_huffman;
 pub mod util;
 
 use rodeo_format::{Value};
@@ -59,6 +62,24 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let a = util::num(input.at(2))?;
             let b = util::num(input.at(3))?;
             Ok(Value::Nums(icc::lab_to_srgb_from(&white, l, a, b).to_vec()))
+        }
+        18 | 19 => {
+            let data = match input.at(0) {
+                Value::Bytes(b) => b.as_slice(),
+                _ => return Err(util::handed()),
+            };
+            let globals = match input.at(1) {
+                Value::Null | Value::Undefined => None,
+                Value::Bytes(b) => Some(b.as_slice()),
+                _ => return Err(util::handed()),
+            };
+            let width = util::num(input.at(2))?;
+            let height = util::num(input.at(3))?;
+            if op == 18 {
+                jbig2::bits_value(data, globals, width, height)
+            } else {
+                jbig2::detail_value(data, globals, width, height)
+            }
         }
         _ => Err(format!("no operation {op}")),
     }

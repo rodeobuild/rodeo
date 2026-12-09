@@ -31,6 +31,7 @@ import {
   userEntryOfTs,
 } from "./pdfCrypt.ts";
 import { clamp01, iccCmykColor as iccCmykColorTs, iccColor as iccColorTs, labToSrgb, labToSrgbFrom as labToSrgbFromTs, srgbEncode, type Curve, type IccCmykColor, type IccColor } from "./pdfIcc.ts";
+import { jbig2DetailTs, jbig2Ts } from "./pdfJbig2.ts";
 import { wasm } from "./wasm.ts";
 
 const wasmBytes = readFileSync(new URL("../pdf.wasm", import.meta.url));
@@ -635,6 +636,148 @@ function compareIcc(label: string, b: Uint8Array, arity: number, tsFn: (b: Uint8
 // ---- the public samples -----------------------------------------------------------------------------------------
 
 /** The wrapped calls: each routed call the package's reader makes is compared with its TypeScript while it reads. */
+// ---- JBIG2 (pdfJbig2.ts): made-up segment streams of every type, cut and changed ----------------------------------
+
+const jbBe32 = (v: number): number[] => [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
+const jbRnd = (n: number): number[] => Array.from({ length: n }, () => int(256));
+/** A segment (7.2): number, type, referred segments (short form, the sizes the number implies), page, length, data. */
+function jbSegment(num: number, type: number, refs: number[], page: number, data: number[]): number[] {
+  const refSize = num <= 256 ? 1 : num <= 65536 ? 2 : 4;
+  const refBytes = refs.flatMap((r) => (refSize === 1 ? [r & 0xff] : refSize === 2 ? [(r >>> 8) & 0xff, r & 0xff] : jbBe32(r)));
+  return [...jbBe32(num), type & 0x3f, refs.length << 5, ...refBytes, page & 0xff, ...jbBe32(data.length), ...data];
+}
+/** A region's information field (7.4.1): width, height, x, y, and the external combination operator. */
+const jbInfo = (w: number, h: number, x: number, y: number, op: number): number[] => [...jbBe32(w), ...jbBe32(h), ...jbBe32(x), ...jbBe32(y), op];
+const jbSmall = (): number => 1 + int(40);
+/** The data of a segment of a type: its header fields as the standard gives them, then random bytes. */
+function jbData(type: number): number[] {
+  switch (type) {
+    case 48:
+      return [...jbBe32(jbSmall()), ...jbBe32(rand() < 0.1 ? 0xffffffff : jbSmall()), ...jbBe32(0), ...jbBe32(0), int(256), 0, 0];
+    case 49:
+    case 51:
+      return [];
+    case 50:
+      return jbRnd(int(3));
+    case 4:
+    case 6:
+    case 7: {
+      // a text region: flags with SBHUFF and SBREFINE and SBRTEMPLATE as they come, then the fields those imply
+      const huff = rand() < 0.5;
+      const refine = rand() < 0.5;
+      const rt0 = rand() < 0.5;
+      const flags = (int(65536) & ~0x8003) | (huff ? 1 : 0) | (refine ? 2 : 0) | (rt0 ? 0 : 0x8000);
+      return [
+        ...jbInfo(jbSmall(), jbSmall(), int(30), int(30), int(8)),
+        flags >> 8,
+        flags & 0xff,
+        ...(huff ? jbRnd(2) : []),
+        ...(refine && rt0 ? jbRnd(4) : []),
+        ...jbBe32(1 + int(12)),
+        ...jbRnd(20 + int(200)),
+      ];
+    }
+    case 0: {
+      // a symbol dictionary: flags, the AT bytes and the refinement AT bytes they imply, the symbol counts, random data
+      const flags = int(65536);
+      const huff = (flags & 1) === 1;
+      const refagg = ((flags >> 1) & 1) === 1;
+      const template = (flags >> 10) & 3;
+      const rt0 = ((flags >> 12) & 1) === 0;
+      return [
+        flags >> 8,
+        flags & 0xff,
+        ...(huff ? [] : jbRnd(template === 0 ? 8 : 2)),
+        ...(refagg && rt0 ? jbRnd(4) : []),
+        ...jbBe32(int(7)),
+        ...jbBe32(1 + int(6)),
+        ...jbRnd(20 + int(200)),
+      ];
+    }
+    case 16:
+      // a pattern dictionary: flags (MMR, template), the pattern size, GRAYMAX, random data
+      return [int(8), 1 + int(8), 1 + int(8), ...jbBe32(int(16)), ...jbRnd(10 + int(200))];
+    case 20:
+    case 22:
+    case 23:
+      // a halftone region: its fields (7.4.5.1), then random data
+      return [
+        ...jbInfo(jbSmall(), jbSmall(), int(30), int(30), int(8)),
+        int(256),
+        ...jbBe32(1 + int(12)),
+        ...jbBe32(1 + int(12)),
+        ...jbBe32(int(2048)),
+        ...jbBe32(int(2048)),
+        ...[int(512) >> 8, int(512) & 0xff],
+        ...[int(512) >> 8, int(512) & 0xff],
+        ...jbRnd(20 + int(200)),
+      ];
+    case 36:
+    case 38:
+    case 39:
+      // a generic region: flags, its AT bytes for the template, random data (or MMR)
+      return [...jbInfo(jbSmall(), jbSmall(), int(30), int(30), int(8)), int(16), ...jbRnd(20 + int(200))];
+    case 40:
+    case 42:
+    case 43:
+      return [...jbInfo(jbSmall(), jbSmall(), int(30), int(30), int(8)), int(4), ...jbRnd(4), ...jbRnd(20 + int(200))];
+    case 53:
+      // a code table: flags, the range, and random lines
+      return [int(256), ...jbBe32(int(20) - 10), ...jbBe32(int(20)), ...jbRnd(20 + int(100))];
+    default:
+      return jbRnd(int(40));
+  }
+}
+const JB_TYPES = [0, 4, 6, 7, 16, 20, 22, 23, 36, 38, 39, 40, 42, 43, 48, 49, 50, 52, 53, 62, 1, 2, 3, 9, 41, 44, 47, 54, 63];
+/** A stream of segments of the given types (page info first), each referring to a few earlier segments. */
+function jbStream(types: number[]): Uint8Array {
+  const out: number[] = [...jbSegment(0, 48, [], 1, jbData(48))];
+  const nums: number[] = [0];
+  types.forEach((type, k) => {
+    const num = k + 1 + (rand() < 0.05 ? 300 : 0);
+    const refs = nums.filter(() => rand() < 0.3).slice(0, 4);
+    out.push(...jbSegment(num, type, refs, rand() < 0.9 ? 1 : 0, jbData(type)));
+    nums.push(num);
+  });
+  if (rand() < 0.3) out.push(...jbSegment(900, 51, [], 1, []));
+  return Uint8Array.from(out);
+}
+{
+  const started = Date.now();
+  const w = 40;
+  const h = 40;
+  let n = 0;
+  // every segment type, three streams each, and then mixed streams with a globals stream
+  for (const type of JB_TYPES) {
+    for (let k = 0; k < 3 * ROUNDS; k++) {
+      const data = jbStream([type, type, pick(JB_TYPES)]);
+      compare(`jbig2 type ${type} #${k}`, () => jbig2DetailTs(data, null, w, h), () => wasm.strict(19, [data, null, w, h]));
+      n++;
+    }
+  }
+  for (let k = 0; k < 900 * ROUNDS; k++) {
+    const types = Array.from({ length: 1 + int(8) }, () => pick(JB_TYPES));
+    const data = jbStream(types);
+    const globals = rand() < 0.4 ? jbStream([0, 16, 53]) : null;
+    const gw = pick([w, w, 1, 64, 0]);
+    const gh = pick([h, h, 1, 33]);
+    compare(`jbig2 mixed #${k}`, () => jbig2DetailTs(data, globals, gw, gh), () => wasm.strict(19, [data, globals, gw, gh]));
+    n++;
+    if (k % 3 === 0) {
+      // the same stream cut short, and with a few bytes changed: damage must give the same rows and counts
+      const cut = data.slice(0, int(data.length));
+      compare(`jbig2 cut #${k}`, () => jbig2DetailTs(cut, globals, gw, gh), () => wasm.strict(19, [cut, globals, gw, gh]));
+      const changed = Uint8Array.from(data);
+      for (let c = 0; c < 1 + int(4); c++) changed[int(changed.length)] = int(256);
+      compare(`jbig2 changed #${k}`, () => jbig2DetailTs(changed, globals, gw, gh), () => wasm.strict(19, [changed, globals, gw, gh]));
+      compare(`jbig2 bits #${k}`, () => jbig2Ts(changed, globals, gw, gh), () => wasm.strict(18, [changed, globals, gw, gh]));
+      n += 3;
+    }
+  }
+  section(`JBIG2 made-up segment streams: ${n.toLocaleString("en")} checked (every type, cut, changed)`, before, started);
+  before = stats.fails;
+}
+
 const TS_OF: Record<number, (...args: unknown[]) => unknown> = {
   0: (d, p) => ccittFaxDetailTs(d as Uint8Array, p as never),
   1: (d, p) => ccittFaxTs(d as Uint8Array, p as never),
@@ -654,6 +797,8 @@ const TS_OF: Record<number, (...args: unknown[]) => unknown> = {
   15: (b) => iccColorTs(b as Uint8Array),
   16: (b) => iccCmykColorTs(b as Uint8Array),
   17: (w, l, a, b) => labToSrgbFromTs(w as readonly number[], l as number, a as number, b as number),
+  18: (d, g, w, h) => jbig2Ts(d as Uint8Array, g as Uint8Array | null, w as number, h as number),
+  19: (d, g, w, h) => jbig2DetailTs(d as Uint8Array, g as Uint8Array | null, w as number, h as number),
 };
 const realCall = wasm.call;
 const hookCounts = new Map<number, number>();
@@ -706,8 +851,11 @@ function pdfFiles(dir: string, out: string[] = []): string[] {
 
 {
   const started = Date.now();
-  const files = pdfFiles(SAMPLES);
-  console.log(`     ${files.length.toLocaleString("en")} sample PDFs under ${SAMPLES}`);
+  // only the files that can carry one of the four routed codecs (JBIG2, fax, encryption, ICC): a marker in the bytes;
+  // the sweep of every file took too long for the budget, and the rest hold nothing these routines read
+  const all = pdfFiles(SAMPLES);
+  const files = all.filter((f) => /JBIG2Decode|CCITTFaxDecode|\/Encrypt|ICCBased/.test(Buffer.from(readFileSync(f)).toString("latin1")));
+  console.log(`     ${files.length.toLocaleString("en")} of ${all.length.toLocaleString("en")} sample PDFs under ${SAMPLES} carry a routed codec's marker`);
   let read = 0;
   let errors = 0;
   hooking = true;

@@ -17,8 +17,10 @@
 // returned in `skipped` so the caller can count it. Bad data gives what decoded before it. Only a stream from
 // which nothing decoded is an error.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { ccittFax, faxParms } from "./pdfFax.ts";
 import { BitReader, DataError, HuffTable, parseCustomTable, standardTable, valueTable } from "./pdfJbig2Huffman.ts";
+import { wasm } from "./wasm.ts";
 
 /** One pixel per byte, 1 for black (JBIG2's sense). */
 export interface Bitmap {
@@ -406,6 +408,12 @@ function readSegments(d: Uint8Array, stoppedAt: { at: number | null }): Segment[
     const refSize = number <= 256 ? 1 : number <= 65536 ? 2 : 4;
     const refs: number[] = [];
     for (let i = 0; i < count; i++) {
+      // a reference past the data is damage, and the header stops here (the guard below would stop it too); not reading
+      // on keeps a header that claims many references from growing the array past what JavaScript allows
+      if (q + refSize > d.length) {
+        stoppedAt.at = p;
+        return out;
+      }
       refs.push(refSize === 1 ? d[q] : refSize === 2 ? u16(d, q) : u32(d, q));
       q += refSize;
     }
@@ -499,7 +507,7 @@ const REFINE_DEFAULT_AT = [-1, -1, -1, -1];
  * Decodes the embedded JBIG2 stream of a PDF image into packed 1-bit rows of the picture's size, as the PDF
  * filter gives them (see Jbig2Detail). `globals` is the /JBIG2Globals stream, or null.
  */
-export function jbig2Detail(data: Uint8Array, globals: Uint8Array | null, width: number, height: number): Jbig2Detail {
+export function jbig2DetailTs(data: Uint8Array, globals: Uint8Array | null, width: number, height: number): Jbig2Detail {
   if (!(width >= 1 && height >= 1)) throw new Error("the JBIG2 picture has no size");
   checkSize(width, height);
   const detail: Jbig2Detail = { bits: new Uint8Array(0), seen: {}, skipped: {}, damaged: 0, decoded: 0, unknownHeight: false, endOfStripes: 0, unknownLengthRegions: 0 };
@@ -1390,6 +1398,19 @@ function decodeText(src: TextSource, region: Bitmap, syms: Bitmap[], t: TextPara
  * The packed 1-bit rows of a JBIG2 picture of `width` by `height`, as PDF's JBIG2Decode filter gives them (see
  * jbig2Detail for the sense and the skipped segments).
  */
+export function jbig2Ts(data: Uint8Array, globals: Uint8Array | null, width: number, height: number): Uint8Array {
+  return jbig2DetailTs(data, globals, width, height).bits;
+}
+
+// the routed names: pdf.wasm reads the stream whole (ops 18 and 19); the TypeScript above is the fallback without it
+/** The packed rows of a JBIG2 picture (jbig2Ts). */
 export function jbig2(data: Uint8Array, globals: Uint8Array | null, width: number, height: number): Uint8Array {
-  return jbig2Detail(data, globals, width, height).bits;
+  const bits = wasm.call(18, [data, globals, width, height]);
+  return bits === NO_WASM ? jbig2Ts(data, globals, width, height) : (bits as Uint8Array);
+}
+
+/** The packed rows and the segment counts of a JBIG2 picture (jbig2DetailTs). */
+export function jbig2Detail(data: Uint8Array, globals: Uint8Array | null, width: number, height: number): Jbig2Detail {
+  const detail = wasm.call(19, [data, globals, width, height]);
+  return detail === NO_WASM ? jbig2DetailTs(data, globals, width, height) : (detail as Jbig2Detail);
 }
