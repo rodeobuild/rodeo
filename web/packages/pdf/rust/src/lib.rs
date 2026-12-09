@@ -16,6 +16,7 @@
 //!   100 to 119 the CMaps (predefined.rs) and loadFont (font_load.rs, font_load_probes.rs)
 //!   120 to 124 the Painter's state methods: ocState, seeThrough, seeThroughPictures, shown and layerNow, skip (painter_probes.rs)
 //!   125 to 129 the Painter's font cache, colorSpace, pictures, stencil masks, tint spaces and JPEG 2000 splits (painter_pictures_probes.rs)
+//!   135 to 137 the Painter's Type 3 glyph runs, annotations and field text (painter_annotations_probes.rs)
 //!   60 to 70 the drawing geometry: mul, pictureCut, rectOf, uniquePoints, the cuts, clipSubpaths, clipRings, lineDashes, boxMeet (geometry_probes.rs)
 //!   30 tokens(text, start)  31 objects(text, start)  32 filter(name, data, parms)  33 scanObjects(file)
 //!   34 open(file): the trailer, the encryption, the root, and each object and stream (file.rs, filters.rs)
@@ -48,6 +49,8 @@ pub mod page_ops;
 pub mod page_parts;
 pub mod painter;
 pub mod painter_pictures;
+pub mod painter_annotations;
+pub mod painter_annotations_probes;
 pub mod painter_pictures_probes;
 pub mod painter_probes;
 pub mod predefined;
@@ -142,6 +145,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         100..=119 => font_load_probes::call(op, &input),
         120..=124 => painter_probes::call(op, &input),
         125..=129 => painter_pictures_probes::call(op, &input),
+        135..=137 => painter_annotations_probes::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
