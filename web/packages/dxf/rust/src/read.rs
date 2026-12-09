@@ -3,6 +3,7 @@
 //! (dxfHeaderVariables). Text decoding that only the engine has (the East Asian code pages, Johab) is handed to the
 //! TypeScript, which reads such a file itself.
 
+use crate::leader::numeric_code;
 use rodeo_format::js::{self, num_to_string, to_number, trim};
 use rodeo_format::text::decode_latin1;
 use rodeo_format::wasm::to_typescript;
@@ -387,11 +388,6 @@ pub fn parse_num(text: &str) -> f64 {
     }
 }
 
-/// read.ts's numericCode: whether a HEADER variable's group holds a number.
-fn numeric_code(c: f64) -> bool {
-    let r = |lo: f64, hi: f64| c >= lo && c <= hi;
-    r(10.0, 59.0) || r(60.0, 99.0) || r(140.0, 149.0) || r(170.0, 179.0) || r(210.0, 239.0) || r(270.0, 299.0) || r(160.0, 169.0) || r(370.0, 389.0) || r(400.0, 409.0)
-}
 
 /// read.ts's dxfHeaderVariables: every variable of the HEADER section by its name without the $, each name with its
 /// values up to the next name (the first with values wins). A point is {x, y, z} from groups 10, 20 and 30, a number

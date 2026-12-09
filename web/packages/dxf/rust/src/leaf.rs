@@ -13,30 +13,30 @@ use rodeo_format::Value;
 
 type Res = Result<Value, String>;
 
-fn bad(what: &str) -> String {
+pub(crate) fn bad(what: &str) -> String {
     rodeo_format::wasm::to_typescript(&format!("a probe input that is not {what}"))
 }
 
-fn arr<'a>(v: &'a Value, what: &str) -> Result<&'a [Value], String> {
+pub(crate) fn arr<'a>(v: &'a Value, what: &str) -> Result<&'a [Value], String> {
     v.as_arr().ok_or_else(|| bad(what))
 }
 
-fn num(v: &Value, what: &str) -> Result<f64, String> {
+pub(crate) fn num(v: &Value, what: &str) -> Result<f64, String> {
     v.as_f64().ok_or_else(|| bad(what))
 }
 
-fn text<'a>(v: &'a Value, what: &str) -> Result<&'a str, String> {
+pub(crate) fn text<'a>(v: &'a Value, what: &str) -> Result<&'a str, String> {
     v.as_str().ok_or_else(|| bad(what))
 }
 
-fn pairs_of(v: &Value) -> Result<Vec<Pair>, String> {
+pub(crate) fn pairs_of(v: &Value) -> Result<Vec<Pair>, String> {
     arr(v, "a list of pairs")?
         .iter()
         .map(|p| Ok(Pair { code: num(p.get("code"), "a pair code")?, value: text(p.get("value"), "a pair value")?.to_string() }))
         .collect()
 }
 
-fn pairs_value(pairs: &[Pair]) -> Value {
+pub(crate) fn pairs_value(pairs: &[Pair]) -> Value {
     Value::Arr(
         pairs
             .iter()
@@ -45,19 +45,19 @@ fn pairs_value(pairs: &[Pair]) -> Value {
     )
 }
 
-fn pt_of(v: &Value) -> Result<Pt, String> {
+pub(crate) fn pt_of(v: &Value) -> Result<Pt, String> {
     Ok(Pt { x: num(v.get("x"), "a point")?, y: num(v.get("y"), "a point")? })
 }
 
-fn pt_value(p: Pt) -> Value {
+pub(crate) fn pt_value(p: Pt) -> Value {
     Value::from(Value::obj().set("x", p.x).set("y", p.y))
 }
 
-fn pts_of(v: &Value) -> Result<Vec<Pt>, String> {
+pub(crate) fn pts_of(v: &Value) -> Result<Vec<Pt>, String> {
     arr(v, "a list of points")?.iter().map(pt_of).collect()
 }
 
-fn pts_value(pts: &[Pt]) -> Value {
+pub(crate) fn pts_value(pts: &[Pt]) -> Value {
     Value::Arr(pts.iter().map(|p| pt_value(*p)).collect())
 }
 
@@ -66,7 +66,7 @@ fn pt3_of(v: &Value) -> Result<Pt3, String> {
 }
 
 /// A number[] as it crosses: a plain number list (Value::Nums), or an array of numbers.
-fn nums_of(v: &Value, what: &str) -> Result<Vec<f64>, String> {
+pub(crate) fn nums_of(v: &Value, what: &str) -> Result<Vec<f64>, String> {
     match v {
         Value::Nums(n) => Ok(n.clone()),
         _ => arr(v, what)?.iter().map(|x| num(x, what)).collect(),
@@ -96,7 +96,7 @@ fn opt_str(v: &Value, key: &str) -> Result<Option<String>, String> {
 }
 
 /// A DxfShape from its TypeScript object.
-fn shape_of(v: &Value) -> Result<DxfShape, String> {
+pub(crate) fn shape_of(v: &Value) -> Result<DxfShape, String> {
     let kind = text(v.get("kind"), "a shape kind")?;
     Ok(match kind {
         "point" => DxfShape::Point { at: pt_of(v.get("at"))?, z: opt_num(v, "z")? },
@@ -126,7 +126,7 @@ fn shape_of(v: &Value) -> Result<DxfShape, String> {
                 return Err(bad("four corners"));
             }
             let clip = match v.get("clip") {
-                Value::Null => None,
+                Value::Null | Value::Undefined => None,
                 x => Some(pts_of(x)?),
             };
             DxfShape::Picture {

@@ -1871,7 +1871,7 @@ function parseNum(text: string): number {
 }
 
 /** The value of the first pair with this group code, or undefined. */
-function rawOf(e: Entry, code: number): string | undefined {
+export function rawOf(e: Entry, code: number): string | undefined {
   return e.pairs.find((p) => p.code === code)?.value;
 }
 
@@ -1886,7 +1886,7 @@ function numOf(e: Entry, code: number, fallback = 0): number {
 }
 
 /** The point in group codes x and x + 10 (y), or null when either is missing. */
-function pointOf(e: Entry, code: number): Pt | null {
+export function pointOf(e: Entry, code: number): Pt | null {
   if (!hasCode(e, code) || !hasCode(e, code + 10)) return null;
   const x = parseNum(rawOf(e, code) ?? "");
   const y = parseNum(rawOf(e, code + 10) ?? "");
@@ -2337,7 +2337,7 @@ function skip(w: Walk, type: string): void {
  * Adds a drawn entity. Its handle and extended data are the ids of `ids` when given (an attribute's own, from its entry),
  * else those of the entry being read (w.current), so an entity made from an INSERT's own groups takes the INSERT's.
  */
-function push(w: Walk, type: string, layer: string, shape: DxfShape | null, style: DxfStyle, attribute?: DxfAttribute, ids?: IdsOf): void {
+export function push(w: Walk, type: string, layer: string, shape: DxfShape | null, style: DxfStyle, attribute?: DxfAttribute, ids?: IdsOf): void {
   if (!shape) {
     skip(w, type);
     return;
@@ -2475,7 +2475,7 @@ export function opacityOfXdata(xdata: XData | undefined): number | undefined {
 }
 
 /** The named line type at this scale (times $LTSCALE); null for a continuous or unknown one, or one with no dashes. */
-function lineTypeOf(w: Walk, name: string, scale: number): DxfLineType | null {
+export function lineTypeOf(w: Walk, name: string, scale: number): DxfLineType | null {
   const lt = w.tables.lineTypes.get(name.trim().toUpperCase());
   if (!lt || !lt.dashes.some((d) => d !== 0)) return null;
   const k = w.tables.ltscale * (scale > 0 ? scale : 1);
@@ -2490,7 +2490,7 @@ function lineTypeOf(w: Walk, name: string, scale: number): DxfLineType | null {
  * the xref's file the same way, in its own scope (see enterXref), scaled from its units; one with no
  * file to draw, or that may not be drawn here, is counted as "XREF".
  */
-function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string, attribs: readonly Entry[], style: DxfStyle): void {
+export function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string, attribs: readonly Entry[], style: DxfStyle): void {
   const name = (rawOf(e, 2) ?? "").trim().toUpperCase();
   const block = w.blocks.get(name);
   const def = block ? undefined : w.xrefs.get(name);
@@ -4357,7 +4357,7 @@ function pushPolyline(w: Walk, e: Entry, layer: string, { parts, width }: { part
   for (const shape of parts) push(w, e.type, layer, shape, shape.kind === "fill" ? { ...style, lineType: null } : style);
 }
 
-function polylineShape(m: Affine, pts: readonly Pt[], closed: boolean): DxfShape | null {
+export function polylineShape(m: Affine, pts: readonly Pt[], closed: boolean): DxfShape | null {
   if (pts.length < 2) return null;
   return { kind: "polyline", points: pts.map((p) => applyPt(m, p)), closed: closed && pts.length >= 3 };
 }
@@ -4620,7 +4620,7 @@ export interface MlinePart {
  * elements also give the fill, the miter lines at the joints, and the caps: a square line across, a round
  * half-circle, and the inner arcs between the inner elements. Caps are not drawn on a closed multiline.
  */
-function mlineShapes(m: Affine, e: Entry, style: MlineStyle | undefined): MlinePart[] {
+export function mlineShapes(m: Affine, e: Entry, style: MlineStyle | undefined): MlinePart[] {
   interface MVertex {
     p: Pt;
     dir: Pt;
@@ -4658,7 +4658,9 @@ function mlineShapes(m: Affine, e: Entry, style: MlineStyle | undefined): MlineP
   }
   if (verts.length < 2) return [];
   const closed = (numOf(e, 71) & 2) !== 0;
-  const count = Math.max(0, ...verts.map((vt) => vt.elements.length));
+  // the most elements on any vertex (a loop: a spread of every vertex would overflow the call stack on a large multiline)
+  let count = 0;
+  for (const vt of verts) count = Math.max(count, vt.elements.length);
   // element j's point at vertex i
   const at = (j: number, i: number): Pt => {
     const vt = verts[i];
@@ -4674,7 +4676,9 @@ function mlineShapes(m: Affine, e: Entry, style: MlineStyle | undefined): MlineP
 
   // the elements from the outermost inwards by offset (read at the first vertex, where the offset is the same all along)
   const offsetOf = (j: number): number => verts[0].elements[j]?.[0] ?? 0;
-  const order = Array.from({ length: count }, (_, j) => j).sort((a, b) => offsetOf(a) - offsetOf(b));
+  // NaN offsets (corrupt values) go last: a comparator that gives NaN leaves the order to the engine's sort
+  const compareOffsets = (x: number, y: number): number => (Number.isNaN(x) ? (Number.isNaN(y) ? 0 : 1) : Number.isNaN(y) ? -1 : x < y ? -1 : x > y ? 1 : 0);
+  const order = Array.from({ length: count }, (_, j) => j).sort((a, b) => compareOffsets(offsetOf(a), offsetOf(b)));
   const lo = order[0];
   const hi = order[count - 1];
   const add = (pts: readonly Pt[]): void => {
@@ -4715,7 +4719,7 @@ function mlineShapes(m: Affine, e: Entry, style: MlineStyle | undefined): MlineP
  * BYBLOCK as for any entity, a colour of 256 being the entity's own), the fill its fill colour and no line type, and a
  * cap, joint or arc the entity's own style. Without a style every part is the entity's.
  */
-function mlinePartStyle(w: Walk, e: Entry, place: Place, own: DxfStyle, sty: MlineStyle | undefined, part: number): DxfStyle {
+export function mlinePartStyle(w: Walk, e: Entry, place: Place, own: DxfStyle, sty: MlineStyle | undefined, part: number): DxfStyle {
   if (!sty) return own;
   if (part === MLINE_FILL) return { ...mlineColourStyle(sty.fillColour, place, own), lineType: null };
   const el = part >= 0 ? sty.elements[part] : undefined;
@@ -4724,7 +4728,7 @@ function mlinePartStyle(w: Walk, e: Entry, place: Place, own: DxfStyle, sty: Mli
 }
 
 /** The colour a multiline's colour gives: a true colour, the insert's (0), an index, or the entity's own (256 and others). */
-function mlineColourStyle(colour: MlineColour, place: Place, own: DxfStyle): DxfStyle {
+export function mlineColourStyle(colour: MlineColour, place: Place, own: DxfStyle): DxfStyle {
   if (colour.rgb !== null) return { ...own, color: colour.rgb, index: undefined };
   if (colour.aci === 0) return { ...own, color: place.byBlock.color, index: place.byBlock.index };
   if (colour.aci >= 1 && colour.aci <= 255) return { ...own, color: aciColor(colour.aci), index: colour.aci };
@@ -4732,7 +4736,7 @@ function mlineColourStyle(colour: MlineColour, place: Place, own: DxfStyle): Dxf
 }
 
 /** The line type a multiline element names, as styleOf names an entity's: its own by layer, the insert's by block. */
-function mlineLineType(name: string, w: Walk, e: Entry, place: Place, own: DxfStyle): DxfLineType | null {
+export function mlineLineType(name: string, w: Walk, e: Entry, place: Place, own: DxfStyle): DxfLineType | null {
   const key = name.trim().toUpperCase();
   if (key === "" || key === "BYLAYER") return own.lineType;
   if (key === "BYBLOCK") return place.byBlock.lineType;
@@ -4747,7 +4751,7 @@ const CAP_STEPS = 12;
  * The half-circle from a to b on the side `outward` points to, as points from a to b: the round cap of a
  * multiline's ends, or an inner arc between two inner elements. Its diameter is a to b.
  */
-function capArcPoints(a: Pt, b: Pt, outward: Pt): Pt[] {
+export function capArcPoints(a: Pt, b: Pt, outward: Pt): Pt[] {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len = Math.hypot(dx, dy);
@@ -4777,7 +4781,7 @@ function capArcPoints(a: Pt, b: Pt, outward: Pt): Pt[] {
  * is 2.5 file units, the usual DIMTXT, since the file gives none on the entity; the box is estimated from
  * the text's length, so the cells are not drawn one by one.
  */
-function toleranceShapes(m: Affine, e: Entry): DxfShape[] {
+export function toleranceShapes(m: Affine, e: Entry): DxfShape[] {
   const at = pointOf(e, 10);
   if (!at) return [];
   const raw = textCodes(rawOf(e, 1) ?? "")
@@ -4799,7 +4803,7 @@ function toleranceShapes(m: Affine, e: Entry): DxfShape[] {
   return [box, text].filter((s): s is DxfShape => s !== null);
 }
 
-function textShape(m: Affine, at: Pt, text: string, height: number, rotation: number, hAlign: number, vAlign: number, face: DxfTextStyle | null): DxfShape | null {
+export function textShape(m: Affine, at: Pt, text: string, height: number, rotation: number, hAlign: number, vAlign: number, face: DxfTextStyle | null): DxfShape | null {
   if (!(height > 0) || text.trim() === "") return null;
   const dir = applyVec(m, { x: Math.cos(rotation * DEG), y: Math.sin(rotation * DEG) });
   const turn = Math.atan2(dir.y, dir.x) / DEG;
@@ -4818,7 +4822,7 @@ function textShape(m: Affine, at: Pt, text: string, height: number, rotation: nu
 }
 
 /** The points a polyline passes through, with its bulge arcs sampled; the closing point is left out when closed. */
-function tracePoints(verts: readonly Vertex[], closed: boolean): Pt[] {
+export function tracePoints(verts: readonly Vertex[], closed: boolean): Pt[] {
   if (verts.length === 0) return [];
   const n = verts.length;
   const out: Pt[] = [verts[0].p];
@@ -4832,7 +4836,7 @@ function tracePoints(verts: readonly Vertex[], closed: boolean): Pt[] {
  * Adds the points of the arc from a to b with this bulge (the tangent of a quarter of its included
  * angle; positive turns counter-clockwise), ending with b.
  */
-function bulgeTo(out: Pt[], a: Pt, b: Pt, bulge: number): void {
+export function bulgeTo(out: Pt[], a: Pt, b: Pt, bulge: number): void {
   const chord = Math.hypot(b.x - a.x, b.y - a.y);
   if (bulge === 0 || chord === 0) {
     out.push(b);
@@ -4867,7 +4871,7 @@ interface Nested {
  * Splits a run of groups at the markers of its sub-sections: `open` (300, 302 or 304) starts one and
  * `close` (301, 303 or 305) ends it. A sub-section keeps its own sub-sections' groups, to be split in turn.
  */
-function nestedIn(pairs: readonly Pair[], open: number, close: number): Nested {
+export function nestedIn(pairs: readonly Pair[], open: number, close: number): Nested {
   const own: Pair[] = [];
   const inner: Pair[][] = [];
   let section: Pair[] | null = null;
@@ -4888,7 +4892,7 @@ function nestedIn(pairs: readonly Pair[], open: number, close: number): Nested {
  * A MULTILEADER's groups by level: its own, its context's own (CONTEXT_DATA{ outside its leaders)
  * and the groups of each leader (LEADER{, which holds its LEADER_LINE{s).
  */
-function leaderGroups(e: Entry): { top: Entry; context: Entry; leaders: Pair[][] } {
+export function leaderGroups(e: Entry): { top: Entry; context: Entry; leaders: Pair[][] } {
   const top = nestedIn(e.pairs, 300, 301);
   const context = nestedIn(top.inner[0] ?? [], 302, 303);
   return { top: { type: e.type, pairs: top.own }, context: { type: e.type, pairs: context.own }, leaders: context.inner };
@@ -4901,7 +4905,7 @@ function leaderGroups(e: Entry): { top: Entry; context: Entry; leaders: Pair[][]
  * blocks, the MULTILEADER's own (342) and each leader line's (341 in LEADER_LINE{), are given by
  * name in place of their handles, as leaderArrows does for DWG.
  */
-function leadersNamed(entities: readonly Entry[], tables: readonly Entry[]): Entry[] {
+export function leadersNamed(entities: readonly Entry[], tables: readonly Entry[]): Entry[] {
   const names = new Map<string, string>();
   for (const r of tables) {
     const handle = (rawOf(r, 5) ?? "").trim().toUpperCase();
@@ -4942,7 +4946,7 @@ export function leaderArrows(pairs: readonly Pair[], blockOf: (handle: string) =
  * the content: MText, or the block named by its group 2. A line whose type is 0 is invisible, with
  * its arrowhead; a spline leader is drawn straight.
  */
-function multileader(w: Walk, place: Place, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+export function multileader(w: Walk, place: Place, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   const { top, context, leaders } = leaderGroups(e);
   // the MULTILEADER's own leader type (170); the dogleg is on unless its switch (291) is off
   const pathType = numOf(top, 170, 1);
@@ -5007,12 +5011,12 @@ function multileader(w: Walk, place: Place, m: Affine, e: Entry, layer: string, 
  * A leader line's setting: its own value at `code` when its override flags (93) include `flag`
  * (1 type, 16 arrowhead size, 32 arrowhead), else the MULTILEADER's `fallback`.
  */
-function lineSetting(line: Entry, flag: number, code: number, fallback: number): number {
+export function lineSetting(line: Entry, flag: number, code: number, fallback: number): number {
   return (numOf(line, 93) & flag) !== 0 ? numOf(line, code, fallback) : fallback;
 }
 
 /** The x and y groups of a point at `code` (and code + 10), or none when there is no point. */
-function pairsAt(code: number, p: Pt | null): Pair[] {
+export function pairsAt(code: number, p: Pt | null): Pair[] {
   return p ? [{ code, value: String(p.x) }, { code: code + 10, value: String(p.y) }] : [];
 }
 
@@ -5022,7 +5026,7 @@ function pairsAt(code: number, p: Pt | null): Pair[] {
  * unit long with its tip at the origin and its back along -x), and otherwise, as for a leader that
  * names no block, AutoCAD's default closed filled arrow.
  */
-function leaderArrow(w: Walk, place: Place, m: Affine, e: Entry, layer: string, style: DxfStyle, tip: Pt, toward: Pt, size: number, block: string): void {
+export function leaderArrow(w: Walk, place: Place, m: Affine, e: Entry, layer: string, style: DxfStyle, tip: Pt, toward: Pt, size: number, block: string): void {
   const name = block.trim().toUpperCase();
   if (!(size > 0) || name === "_NONE") return;
   if (name !== "" && w.blocks.has(name)) {
@@ -5039,7 +5043,7 @@ function leaderArrow(w: Walk, place: Place, m: Affine, e: Entry, layer: string, 
  * AutoCAD's default arrowhead, a closed filled one: its tip at a leader line's first point, its back
  * along the first segment toward `toward`, `size` long and a third as wide. Null when it has no size.
  */
-function arrowheadShape(m: Affine, tip: Pt, toward: Pt, size: number): DxfShape | null {
+export function arrowheadShape(m: Affine, tip: Pt, toward: Pt, size: number): DxfShape | null {
   const len = Math.hypot(toward.x - tip.x, toward.y - tip.y);
   if (!(size > 0) || !(len > 0)) return null;
   const ux = (toward.x - tip.x) / len;
@@ -5054,7 +5058,7 @@ function arrowheadShape(m: Affine, tip: Pt, toward: Pt, size: number): DxfShape 
 }
 
 /** The dogleg from a leader's last point along its dogleg vector (11), for its length (40); null when either is missing. */
-function doglegShape(m: Affine, from: Pt, leader: Entry): DxfShape | null {
+export function doglegShape(m: Affine, from: Pt, leader: Entry): DxfShape | null {
   const v = pointOf(leader, 11);
   const length = numOf(leader, 40);
   const n = v ? Math.hypot(v.x, v.y) : 0;
@@ -5214,7 +5218,7 @@ export function dxfPlacements(drawing: DxfDrawing, scale: number): DxfPlacement[
 export type DxfHeaderValue = number | string | { readonly x: number; readonly y: number; readonly z: number };
 
 /** Whether a group code holds a number in a HEADER variable: the reals and integers of the DXF reference's code ranges. */
-function numericCode(code: number): boolean {
+export function numericCode(code: number): boolean {
   return (code >= 10 && code <= 59) || (code >= 60 && code <= 99) || (code >= 140 && code <= 149) || (code >= 170 && code <= 179) || (code >= 210 && code <= 239) || (code >= 270 && code <= 299) || (code >= 160 && code <= 169) || (code >= 370 && code <= 389) || (code >= 400 && code <= 409);
 }
 

@@ -11,6 +11,8 @@
 //!   pure maths, pushMesh, and the small functions (geom.rs, curves.rs)
 //!   30 to 37: the text probes (text.rs, johab.rs): entities, textCodes, unicodeEscapes, mtextRuns, johab decode and
 //!   johabChar, textOf, dxfFontFamily
+//!   50 to 58: the multiline, tolerance, solid, leader and multileader probes, leaderArrows, leadersNamed, dxfPlacements
+//!   and numericCode (mline.rs, leader.rs)
 
 pub mod blocks;
 pub mod curves;
@@ -24,6 +26,8 @@ pub mod probe;
 pub mod proxy;
 pub mod read;
 pub mod johab;
+pub mod leader;
+pub mod mline;
 pub mod tables;
 pub mod text;
 pub mod thick;
@@ -108,6 +112,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         20..=29 => probe::call(op, input),
         // the text, image, underlay and escape slice (text.rs, johab.rs)
         30..=37 => text::call(op, &input),
+        // the multiline, tolerance, leader and placement slice (mline.rs, leader.rs)
+        50..=58 => leader::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
