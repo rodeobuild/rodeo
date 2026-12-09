@@ -8,6 +8,10 @@
 //!   18 jbig2(data, globals, width, height): the picture's packed rows  19 jbig2Detail(data, globals, width, height)
 //! As an rlib, the modules' public functions give the same values to Rust programs.
 //!   20 decodeJpxPlanes(data, palette)  21 decodeJpx(data)  22 splitJpxIndex(data)  23 splitJpx(data)
+//!   40 to 48 the fonts: glyph names, the standard 14, ToUnicode maps, font programs' names and metrics (fontprobes.rs)
+//!   50 evalFunction(bytes, objectNumber, x)  51 functionOutputs(bytes, objectNumber, x)  52 runPs(program, inputs, outs)
+//!   53 evalFunction of many objects at many points (function_probes.rs)
+//!   60 to 70 the drawing geometry: mul, pictureCut, rectOf, uniquePoints, the cuts, clipSubpaths, clipRings, lineDashes, boxMeet (geometry_probes.rs)
 //!   30 tokens(text, start)  31 objects(text, start)  32 filter(name, data, parms)  33 scanObjects(file)
 //!   34 open(file): the trailer, the encryption, the root, and each object and stream (file.rs, filters.rs)
 
@@ -18,6 +22,10 @@ pub mod file;
 pub mod filters;
 pub mod font;
 pub mod fontprobes;
+pub mod function;
+pub mod function_probes;
+pub mod geometry;
+pub mod geometry_probes;
 pub mod glyphs;
 pub mod icc;
 pub mod jbig2;
@@ -107,6 +115,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         23 => Ok(jpx::split_value(&jpx::split_jpx(bytes_at(&input, 0)?)?)),
         30..=34 => probes::call(op, &input),
         40..=49 => fontprobes::call(op, &input),
+        50..=53 => function_probes::call(op, &input),
+        60..=70 => geometry_probes::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

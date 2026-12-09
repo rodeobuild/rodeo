@@ -1614,13 +1614,13 @@ const FUNCTION_SAMPLES = 32;
 const SHADING_SAMPLES = 128;
 
 /** The numbers of a PDF array (through references), or null when it isn't an array. */
-function numbersOf(r: Reader, o: Obj | undefined): number[] | null {
+export function numbersOf(r: Reader, o: Obj | undefined): number[] | null {
   const v = r.get(o);
   return Array.isArray(v) ? v.map((x) => num(r.get(x))) : null;
 }
 
 /** Reads `bits` bits at bit position `at` of `b`, first bit most significant; null past the end. */
-function bitsAt(b: Uint8Array, at: number, bits: number): number | null {
+export function bitsAt(b: Uint8Array, at: number, bits: number): number | null {
   if (at + bits > b.length * 8) return null;
   let v = 0;
   for (let i = 0; i < bits; i++) {
@@ -1636,7 +1636,7 @@ type PsTok = number | string | PsTok[];
 const psCache = new WeakMap<Stream, PsTok[] | null>();
 
 /** A type 4 function's program, parsed once from its stream; null when it doesn't parse. */
-function psProgram(f: Stream, data: Uint8Array): PsTok[] | null {
+export function psProgram(f: Stream, data: Uint8Array): PsTok[] | null {
   const cached = psCache.get(f);
   if (cached !== undefined) return cached;
   let prog: PsTok[] | null = null;
@@ -1667,21 +1667,27 @@ function psProgram(f: Stream, data: Uint8Array): PsTok[] | null {
  * (arithmetic, relations, booleans and bit shifts, the stack operators, and if and ifelse). The
  * outputs are the `outs` values left on top of the stack, or null when the program fails.
  */
-function runPs(prog: PsTok[], inputs: readonly number[], outs: number): number[] | null {
+export function runPs(prog: PsTok[], inputs: readonly number[], outs: number): number[] | null {
   type V = number | boolean | PsTok[];
   const st: V[] = [...inputs];
   let steps = 0;
   const pop = (): V | undefined => st.pop();
   const num = (v: V | undefined): number | null => (typeof v === "number" ? v : typeof v === "boolean" ? (v ? 1 : 0) : null);
-  const run = (body: PsTok[]): boolean => {
+  // the operand stack holds at most 100 items (the PDF's limit), or the inputs when there are more; nested procedures
+  // run at most 1000 deep, so a program that nests on and on stops rather than overflowing the stack
+  const cap = Math.max(100, inputs.length);
+  const run = (body: PsTok[], depth = 0): boolean => {
+    if (depth > 1000) return false;
     for (const t of body) {
       if (++steps > 100_000) return false;
       if (typeof t === "number") {
         st.push(t);
+        if (st.length > cap) return false;
         continue;
       }
       if (Array.isArray(t)) {
         st.push(t);
+        if (st.length > cap) return false;
         continue;
       }
       const un = (f: (a: number) => number): boolean => {
@@ -1786,21 +1792,21 @@ function runPs(prog: PsTok[], inputs: readonly number[], outs: number): number[]
           const proc = pop();
           const c = pop();
           if (!Array.isArray(proc) || typeof c !== "boolean" && num(c) === null) return false;
-          if ((typeof c === "boolean" ? c : c !== 0) && !run(proc)) return false;
+          if ((typeof c === "boolean" ? c : c !== 0) && !run(proc, depth + 1)) return false;
           break;
         }
         case "ifelse": {
           const f = pop();
           const p = pop();
           const c = pop();
-          if (!Array.isArray(p) || !Array.isArray(f)) return false;
-          if (!run((typeof c === "boolean" ? c : c !== 0) ? p : f)) return false;
+          if (!Array.isArray(p) || !Array.isArray(f) || (typeof c !== "boolean" && num(c) === null)) return false;
+          if (!run((typeof c === "boolean" ? c : c !== 0) ? p : f, depth + 1)) return false;
           break;
         }
         default:
           return false;
       }
-      if (!ok) return false;
+      if (!ok || st.length > cap) return false;
     }
     return true;
   };
@@ -1817,7 +1823,7 @@ type FunctionStreams = Map<Stream, Uint8Array>;
  * names. A stream that won't decode is left out, so its function reads as null. Filled ahead of time, so that
  * evaluating the function afterwards is synchronous (see evalFunctionSync).
  */
-async function decodeFunctionStreams(r: Reader, o: Obj, into: FunctionStreams, depth = 0): Promise<void> {
+export async function decodeFunctionStreams(r: Reader, o: Obj, into: FunctionStreams, depth = 0): Promise<void> {
   if (depth > 8) return;
   const f = r.get(o);
   if (Array.isArray(f)) {
@@ -1846,7 +1852,7 @@ async function decodeFunctionStreams(r: Reader, o: Obj, into: FunctionStreams, d
  * (sampled, one or two inputs), 2 (exponential), 3 (stitching) and 4 (the PostScript calculator). Null for any
  * other type, a damaged function, or one whose stream is missing.
  */
-function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: FunctionStreams, depth = 0): number[] | null {
+export function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: FunctionStreams, depth = 0): number[] | null {
   if (depth > 8) return null;
   const f = r.get(o);
   const dict = f instanceof Stream ? f.dict : f;
@@ -1856,7 +1862,7 @@ function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: Func
   const range = numbersOf(r, dict.get("Range"));
   const clampOut = (ys: number[]): number[] =>
     range ? ys.map((y, i) => Math.max(range[2 * i] ?? -Infinity, Math.min(range[2 * i + 1] ?? Infinity, y))) : ys;
-  if (domain.length < 2 || x.length < 1) return null;
+  if (domain.length < 2 || domain.length % 2 !== 0 || x.length < 1) return null;
   const inputs = domain.length / 2;
   const t0 = Math.max(domain[0], Math.min(domain[1], x[0]));
   if (type === 2) {
@@ -1879,7 +1885,7 @@ function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: Func
     const t = hi === lo ? e0 : e0 + ((t0 - lo) * (e1 - e0)) / (hi - lo);
     return evalFunctionSync(r, fns[Math.min(i, fns.length - 1)], [t], streams, depth + 1);
   }
-  if (type === 4 && f instanceof Stream && range && x.length >= inputs) {
+  if (type === 4 && f instanceof Stream && range && range.length % 2 === 0 && x.length >= inputs) {
     // a PostScript calculator: its outputs are the top of the stack, clamped to the range
     const bytes = streams.get(f);
     const prog = bytes ? psProgram(f, bytes) : null;
@@ -1893,8 +1899,8 @@ function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: Func
     const size = numbersOf(r, dict.get("Size")) ?? [];
     const bps = num(r.get(dict.get("BitsPerSample")));
     const outs = range ? range.length / 2 : 0;
-    if (!(f instanceof Stream) || !range || size.length < inputs || outs < 1 || ![1, 2, 4, 8, 12, 16, 24, 32].includes(bps)) return null;
-    if (size.slice(0, inputs).some((n) => !(n >= 1))) return null;
+    if (!(f instanceof Stream) || !range || range.length % 2 !== 0 || size.length < inputs || outs < 1 || ![1, 2, 4, 8, 12, 16, 24, 32].includes(bps)) return null;
+    if (size.slice(0, inputs).some((n) => !(Number.isInteger(n) && n >= 1))) return null;
     // the dimensions with more than one sample; a cell has 2 corners in each, so their number is capped
     const live: number[] = [];
     for (let k = 0; k < inputs; k++) if (size[k] > 1) live.push(k);
@@ -1949,7 +1955,7 @@ function evalFunctionSync(r: Reader, o: Obj, x: readonly number[], streams: Func
 }
 
 /** A function's value at `x`, decoding its streams first. Null as for evalFunctionSync. */
-async function evalFunction(r: Reader, o: Obj, x: readonly number[]): Promise<number[] | null> {
+export async function evalFunction(r: Reader, o: Obj, x: readonly number[]): Promise<number[] | null> {
   const streams: FunctionStreams = new Map();
   await decodeFunctionStreams(r, o, streams);
   return evalFunctionSync(r, o, x, streams);
@@ -1960,7 +1966,7 @@ async function evalFunction(r: Reader, o: Obj, x: readonly number[]): Promise<nu
  * a colour synchronously, through ColorSpace.rgb) can run its tint transform later. An array of functions gives
  * one output each, as for a shading (functionOutputs). Null when the function is missing.
  */
-async function prepareFunctionOutputs(r: Reader, fo: Obj): Promise<((x: readonly number[]) => number[] | null) | null> {
+export async function prepareFunctionOutputs(r: Reader, fo: Obj): Promise<((x: readonly number[]) => number[] | null) | null> {
   const v = r.get(fo);
   if (v === null || v === undefined) return null;
   const streams: FunctionStreams = new Map();
@@ -1985,7 +1991,7 @@ async function prepareFunctionOutputs(r: Reader, fo: Obj): Promise<((x: readonly
  * array of functions with one output each (one a colour component), which is read output by output.
  * Null when any of them fails.
  */
-async function functionOutputs(r: Reader, fo: Obj, x: readonly number[]): Promise<number[] | null> {
+export async function functionOutputs(r: Reader, fo: Obj, x: readonly number[]): Promise<number[] | null> {
   const v = r.get(fo);
   if (!Array.isArray(v)) return evalFunction(r, fo, x);
   const out: number[] = [];
@@ -2344,7 +2350,7 @@ type M6 = [number, number, number, number, number, number];
 const IDENTITY: M6 = [1, 0, 0, 1, 0, 0];
 
 /** `m` then `n` */
-function mul(m: M6, n: M6): M6 {
+export function mul(m: M6, n: M6): M6 {
   return [
     m[0] * n[0] + m[1] * n[2],
     m[0] * n[1] + m[1] * n[3],
@@ -2418,14 +2424,14 @@ function iccSpace(n: 1 | 3, icc: IccColor): ColorSpace {
 
 // ---- clipping, dashes, colour and layers --------------------------------------------------
 
-const boxMeet = (a: BBox, b: BBox): BBox => ({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
-const boxEmpty = (b: BBox): boolean => !(b.x1 > b.x0 && b.y1 > b.y0);
+export const boxMeet = (a: BBox, b: BBox): BBox => ({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
+export const boxEmpty = (b: BBox): boolean => !(b.x1 > b.x0 && b.y1 > b.y0);
 
 /**
  * The pixels of a picture that a clip lets through: `vis` is the visible part of `box`, the box the
  * picture fills, and the result is those pixels (row 0 at the top) and the box they fill once cut.
  */
-function pictureCut(box: BBox, vis: BBox, width: number, height: number): PictureCut {
+export function pictureCut(box: BBox, vis: BBox, width: number, height: number): PictureCut {
   const bw = box.x1 - box.x0;
   const bh = box.y1 - box.y0;
   const x = Math.max(0, Math.floor(((vis.x0 - box.x0) / bw) * width + 1e-9));
@@ -2444,7 +2450,7 @@ const inBox = (p: Pt, b: BBox): boolean => p.x >= b.x0 && p.x <= b.x1 && p.y >= 
 const sameAt = (a: Pt, b: Pt): boolean => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
 
 /** The points without repeats in a row, and without the closing point that repeats the first. */
-function uniquePoints(points: readonly Pt[]): Pt[] {
+export function uniquePoints(points: readonly Pt[]): Pt[] {
   const out: Pt[] = [];
   for (const p of points) if (!out.length || !sameAt(out[out.length - 1], p)) out.push(p);
   if (out.length > 1 && sameAt(out[0], out[out.length - 1])) out.pop();
@@ -2452,7 +2458,7 @@ function uniquePoints(points: readonly Pt[]): Pt[] {
 }
 
 /** The rectangle a clip path is when it is one axis-aligned rectangle; null for anything else. */
-function rectOf(subs: readonly PdfSubpath[]): BBox | null {
+export function rectOf(subs: readonly PdfSubpath[]): BBox | null {
   if (subs.length !== 1) return null;
   const pts = uniquePoints(subs[0].points);
   if (pts.length !== 4) return null;
@@ -2466,7 +2472,7 @@ function rectOf(subs: readonly PdfSubpath[]): BBox | null {
 }
 
 /** A polygon cut to a rectangle, one edge of the rectangle at a time (Sutherland and Hodgman). */
-function cutPolygon(pts: readonly Pt[], r: BBox): Pt[] {
+export function cutPolygon(pts: readonly Pt[], r: BBox): Pt[] {
   const halve = (ps: readonly Pt[], inside: (p: Pt) => boolean, cut: (a: Pt, b: Pt) => Pt): Pt[] => {
     const out: Pt[] = [];
     for (let i = 0; i < ps.length; i++) {
@@ -2491,7 +2497,7 @@ function cutPolygon(pts: readonly Pt[], r: BBox): Pt[] {
 }
 
 /** The part of the segment a to b inside a rectangle (Liang and Barsky), or null when none is. */
-function cutSegment(a: Pt, b: Pt, r: BBox): [Pt, Pt] | null {
+export function cutSegment(a: Pt, b: Pt, r: BBox): [Pt, Pt] | null {
   let t0 = 0;
   let t1 = 1;
   const dx = b.x - a.x;
@@ -2517,7 +2523,7 @@ function cutSegment(a: Pt, b: Pt, r: BBox): [Pt, Pt] | null {
 }
 
 /** The pieces of an open polyline (or a closed one's outline) that lie inside a rectangle. */
-function cutPolyline(pts: readonly Pt[], closed: boolean, r: BBox): Pt[][] {
+export function cutPolyline(pts: readonly Pt[], closed: boolean, r: BBox): Pt[][] {
   const runs: Pt[][] = [];
   let run: Pt[] | null = null;
   const n = pts.length;
@@ -2538,7 +2544,7 @@ function cutPolyline(pts: readonly Pt[], closed: boolean, r: BBox): Pt[][] {
 }
 
 /** A painted path's subpaths cut to a clip rectangle: a filled outline as a polygon, a stroke as lines. */
-function clipSubpaths(subs: readonly PdfSubpath[], r: BBox, filled: boolean): PdfSubpath[] {
+export function clipSubpaths(subs: readonly PdfSubpath[], r: BBox, filled: boolean): PdfSubpath[] {
   const out: PdfSubpath[] = [];
   for (const s of subs) {
     if (s.points.every((p) => inBox(p, r))) {
@@ -2557,7 +2563,7 @@ function clipSubpaths(subs: readonly PdfSubpath[], r: BBox, filled: boolean): Pd
  * The outlines a shading covers under a clip: the clip rectangle as one outline, or the one clip path that
  * isn't a rectangle (cut to the rectangle too, when there is one). Null when the clip has no single outline.
  */
-function clipRings(clip: Clip): Pt[][] | null {
+export function clipRings(clip: Clip): Pt[][] | null {
   if (clip.shaped) {
     if (!clip.shape) return null;
     const rings = clip.shape.map((q) => (clip.rect ? cutPolygon(q.points, clip.rect) : q.points));
@@ -2572,7 +2578,7 @@ function clipRings(clip: Clip): Pt[][] | null {
  * A PDF dash array (user units, a dash then a gap, repeated when its length is odd) as a line type in
  * points: a dash positive, a gap negative, a dot 0, as the DXF reader gives them. Empty when solid.
  */
-function lineDashes(pattern: readonly number[], k: number): number[] {
+export function lineDashes(pattern: readonly number[], k: number): number[] {
   const arr = pattern.length % 2 ? [...pattern, ...pattern] : [...pattern];
   if (!arr.some((v) => v > 0)) return [];
   return arr.map((v, i) => {
@@ -2666,7 +2672,7 @@ function optionalContent(r: Reader, root: Dict): OptionalContent {
  * The clip in force: a rectangle in page points (null when nothing clips), and whether a clip that
  * isn't a rectangle has been set (it is noted, not applied).
  */
-interface Clip {
+export interface Clip {
   rect: BBox | null;
   shaped: boolean;
   /** the outline of the one clip that isn't a rectangle, when it is the only one in force (a shading is painted through it) */
