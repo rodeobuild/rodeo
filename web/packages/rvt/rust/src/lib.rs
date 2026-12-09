@@ -3,6 +3,8 @@
 //! ../rvt.wasm; the operations are numbered here and routed in the TypeScript (see src/wasm.ts).
 
 pub mod bytes;
+pub mod family_solids;
+pub mod global_ids;
 pub mod grids;
 pub mod ids;
 pub mod levels;
@@ -76,6 +78,19 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Some((name, elevation_feet, frame)) => Obj::new().set("name", name.as_str()).set("elevation_feet", elevation_feet).set("frame", frame as f64).into(),
             None => Value::Null,
         }),
+        30 => match input.at(0).as_str() {
+            Some(ifc) => Ok(global_ids::ifc_global_ids(ifc)),
+            None => Err(rodeo_format::wasm::to_typescript("the IFC text is not a string UTF-8 can hold")),
+        },
+        31 => match input.at(0).as_str() {
+            Some(id) => global_ids::global_id_hex(id).map(Value::Str),
+            None => Err(rodeo_format::wasm::to_typescript("the GlobalId is not a string UTF-8 can hold")),
+        },
+        40 => {
+            let part = part_of(&input, 0);
+            let ids = Ids::from_value(input.at(1));
+            Ok(Value::Arr(family_solids::extrusion_boxes_of(part, &ids).iter().map(|b| b.to_value()).collect()))
+        }
         _ => Err(format!("no operation {op}")),
     }
 }

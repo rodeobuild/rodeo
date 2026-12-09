@@ -18,6 +18,12 @@
 // 3100 mm at the offset rvtRecordLevels.ts's layouts read; the frame is taken (that file says why), and those
 // layouts only for a level whose frame does not read (levelsOfPartitions).
 
+// The module (rvt.wasm, ../rust: levels.rs's find_level_frames and read_level_frame, grids.rs's places_of) reads these
+// when it is in use; the TypeScript below is the fallback and what the module is checked against (rvtFileWasm.check.ts).
+
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** How far after a census id the level's name may sit, in bytes (the id-to-name distance, searched). */
 const NAME_AFTER_ID_MIN = 20;
 const NAME_AFTER_ID_MAX = 150;
@@ -99,6 +105,12 @@ function nameAt(dv: DataView, p: number): string | null {
  * per id: on the Core Interior (185 MB of partitions, 74 Level ids) that was 12 s per pass.
  */
 export function placesOf(part: Uint8Array, ids: ReadonlySet<number>): Map<number, number[]> {
+  // not routed: the module (probe op 20) is slower on a 69 MB partition (1294 ms against 923 ms), so this is the TypeScript
+  return placesOfTs(part, ids);
+}
+
+/** placesOf in TypeScript (the module's fallback, and what it is checked against). */
+export function placesOfTs(part: Uint8Array, ids: ReadonlySet<number>): Map<number, number[]> {
   const places = new Map<number, number[]>();
   if (!ids.size || part.length < 4) return places;
   const dv = new DataView(part.buffer, part.byteOffset, part.byteLength);
@@ -122,6 +134,12 @@ export function placesOf(part: Uint8Array, ids: ReadonlySet<number>): Map<number
  * finds the name from a census id (findLevelFrames).
  */
 export function readLevelFrame(part: Uint8Array, nameStart: number): { name: string; elevation_feet: number; frame: number } | null {
+  // not routed: a per-element helper, probe op 25 only
+  return readLevelFrameTs(part, nameStart);
+}
+
+/** readLevelFrame in TypeScript (the module's fallback, and what it is checked against). */
+export function readLevelFrameTs(part: Uint8Array, nameStart: number): { name: string; elevation_feet: number; frame: number } | null {
   const dv = new DataView(part.buffer, part.byteOffset, part.byteLength);
   const name = nameAt(dv, nameStart);
   if (name === null) return null;
@@ -141,12 +159,22 @@ export function readLevelFrame(part: Uint8Array, nameStart: number): { name: str
  * it (20 to 150 bytes) with a datum frame that reads is a candidate. The file's distance is the one most ids give
  * (ties, the nearer one); each id keeps its first candidate at that distance. Sorted by elevation, then id.
  */
-export function findLevelFrames(part: Uint8Array, ids: ReadonlySet<number>, places: Map<number, number[]> = placesOf(part, ids)): LevelFrame[] {
+export function findLevelFrames(part: Uint8Array, ids: ReadonlySet<number>, places?: Map<number, number[]>): LevelFrame[] {
+  // the module searches the partition for the ids itself, so it is used only when no search is handed in
+  if (places === undefined) {
+    const out = wasm.call(21, [part, [...ids]]);
+    if (out !== NO_WASM) return out as LevelFrame[];
+  }
+  return findLevelFramesTs(part, ids, places);
+}
+
+/** findLevelFrames in TypeScript (the module's fallback, and what it is checked against). `places` is placesOf(part, ids). */
+export function findLevelFramesTs(part: Uint8Array, ids: ReadonlySet<number>, places: Map<number, number[]> = placesOfTs(part, ids)): LevelFrame[] {
   const candidates: LevelFrame[] = [];
   for (const id of ids) {
     for (const at of places.get(id) ?? []) {
       for (let delta = NAME_AFTER_ID_MIN; delta <= NAME_AFTER_ID_MAX; delta++) {
-        const r = readLevelFrame(part, at + delta);
+        const r = readLevelFrameTs(part, at + delta);
         if (r) candidates.push({ id, name: r.name, elevation_feet: r.elevation_feet, offset: at + delta, delta, frame: r.frame });
       }
     }

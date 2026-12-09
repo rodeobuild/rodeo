@@ -21,9 +21,11 @@
 //     2027 framing of rvtFormElem.ts is measured on 2027 records only. So an extrusion's loops are not
 //     read here, and each extrusion is counted in loopsNotRead.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { MM_PER_FOOT, type Vec3 } from "./rvtFormElem.ts";
 import { inflatePartition } from "./rvtRecordGrids.ts";
 import type { SavedParametersReader } from "./rvtRecords.ts";
+import { wasm } from "./wasm.ts";
 
 // The 2020 record framing, measured on magnetar_Column_Square.rfa, magnetar_Column_Square_Tollerance.rfa and
 // magnetar_I_Single-Flush.rfa (2026-12-08): a record's head is 12 bytes, a u32 ElementId, a u32 body size and
@@ -148,6 +150,12 @@ function tripleAt(dv: DataView, o: number): Vec3 | null {
  * counts the extrusion as having no box.
  */
 export function extrusionBoxesOf(part: Uint8Array, ids: ReadonlySet<number>): ExtrusionBox[] {
+  const out = wasm.call(40, [part, [...ids]]);
+  return out === NO_WASM ? extrusionBoxesOfTs(part, ids) : (out as ExtrusionBox[]);
+}
+
+/** extrusionBoxesOf in TypeScript (the module's fallback, and what it is checked against). */
+export function extrusionBoxesOfTs(part: Uint8Array, ids: ReadonlySet<number>): ExtrusionBox[] {
   const dv = new DataView(part.buffer, part.byteOffset, part.byteLength);
   const seen = new Set<number>();
   const out: ExtrusionBox[] = [];
