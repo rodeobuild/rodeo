@@ -528,7 +528,7 @@ fn frustum_value(f: &Frustum) -> Value {
 
 /// A view as the TypeScript's object: name, the camera's fields in their order, draughtingModel and modelName when it names one,
 /// then classes when they are made.
-fn view_value(v: &MeshViewOut) -> Value {
+pub fn view_value(v: &MeshViewOut) -> Value {
     let c = &v.view;
     let mut o = Obj::new()
         .set("name", v.name.clone())

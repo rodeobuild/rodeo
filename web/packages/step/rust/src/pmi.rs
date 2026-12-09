@@ -1073,8 +1073,25 @@ fn prop_or_null(p: Option<Prop>) -> Value {
     p.map_or(Value::Null, |p| prop_value(&p))
 }
 
-fn skipped_value(s: &Skipped) -> Value {
+/// A skipped record as [reason, count] pairs, in the order the reasons were first met.
+pub fn skipped_value(s: &Skipped) -> Value {
     Value::Arr(s.0.iter().map(|(r, n)| Value::Arr(vec![Value::Str(r.clone()), Value::Num(*n)])).collect())
+}
+
+/// A polyline as graphicalPmiOf gives it: {points, closed, tag, occurrence}.
+pub fn line_value(l: &PmiLine) -> Value {
+    Value::from(Obj::new().set("points", Value::Nums(l.points.clone())).set("closed", false).set("tag", l.tag.clone()).set("occurrence", l.occurrence))
+}
+
+/// pmiSetsOf's Map as pairs: each product's key, then its sets as [set name, properties] pairs, in the Map's order.
+pub fn products_value(sets: &PmiSets) -> Vec<Value> {
+    sets.products
+        .iter()
+        .map(|(p, sets)| {
+            let sets_v = sets.iter().map(|(s, props)| Value::Arr(vec![Value::Str((*s).to_string()), Value::Arr(props.iter().map(prop_value).collect())])).collect();
+            Value::Arr(vec![Value::Str(p.clone()), Value::Arr(sets_v)])
+        })
+        .collect()
 }
 
 fn text_of(v: &Value) -> &[u8] {
@@ -1090,10 +1107,7 @@ pub fn probe(op: u32, input: &Value) -> Result<Value, String> {
             let layers = layers_of_step(text_of(input.at(0)));
             let mut skipped = Skipped::default();
             let lines = graphical_pmi_of(&layers, &mut skipped);
-            let lines_v = lines
-                .into_iter()
-                .map(|l| Value::from(Obj::new().set("points", Value::Nums(l.points)).set("closed", false).set("tag", l.tag).set("occurrence", l.occurrence)))
-                .collect();
+            let lines_v = lines.iter().map(line_value).collect();
             Ok(Value::from(Obj::new().set("lines", Value::Arr(lines_v)).set("skipped", skipped_value(&skipped))))
         }
         41 => {
@@ -1118,18 +1132,7 @@ pub fn probe(op: u32, input: &Value) -> Result<Value, String> {
             let layers = layers_of_step(text_of(input.at(0)));
             let mut skipped = Skipped::default();
             let sets = pmi_sets_of(&layers, &mut skipped);
-            let products = sets
-                .products
-                .iter()
-                .map(|(p, sets)| {
-                    let sets_v = sets
-                        .iter()
-                        .map(|(s, props)| Value::Arr(vec![Value::Str((*s).to_string()), Value::Arr(props.iter().map(prop_value).collect())]))
-                        .collect();
-                    Value::Arr(vec![Value::Str(p.clone()), Value::Arr(sets_v)])
-                })
-                .collect();
-            Ok(Value::from(Obj::new().set("products", Value::Arr(products)).set("skipped", skipped_value(&skipped))))
+            Ok(Value::from(Obj::new().set("products", Value::Arr(products_value(&sets))).set("skipped", skipped_value(&skipped))))
         }
         // helpers of each statement (its id, then measureOf, mmPerUnitOf, datumsOf, productOf, plusMinusTextOf, modifiersOf,
         // measureProperty of its args, lengthOf, mmText of that and tolerance kind of its parts)

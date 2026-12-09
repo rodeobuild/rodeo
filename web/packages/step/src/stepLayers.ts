@@ -217,6 +217,53 @@ export function layerOfMesh(layers: StepLayers, name: string, box: Box): string 
   return hits.length === 1 ? hits[0]?.layer : undefined;
 }
 
+/** One shape of a product as the layers' table keeps it: its layer, and its box in millimetres (null where no table asks for one). */
+export interface LayerCand {
+  readonly layer: string | null;
+  readonly box: Box | null;
+}
+
+/** The layers' table of a file's products (what layerOfMeshIn reads of a StepLayers): each product's shapes, in the file's order. */
+export type LayerTable = ReadonlyMap<string, readonly LayerCand[]>;
+
+/**
+ * The table layerOfMeshIn needs from `layers`: for each product, its shapes' layers, and each shape's box where its layers
+ * differ (the only case that reads a box). Built from the same StepLayers as layerOfMesh reads, so the two agree.
+ */
+export function layerTableOf(layers: StepLayers): Map<string, LayerCand[]> {
+  const table = new Map<string, LayerCand[]>();
+  const shapeOf = new Map<LayerCand, number>();
+  for (const s of layers.shapes) {
+    let cands = table.get(s.product);
+    if (!cands) table.set(s.product, (cands = []));
+    const c: LayerCand = { layer: s.layer, box: null };
+    cands.push(c);
+    shapeOf.set(c, s.shape);
+  }
+  for (const cands of table.values()) {
+    const first = cands[0] as LayerCand;
+    if (cands.every((c) => c.layer === first.layer)) continue;
+    for (let i = 0; i < cands.length; i++) {
+      const c = cands[i] as LayerCand;
+      cands[i] = { layer: c.layer, box: boxOfShape(layers, shapeOf.get(c) as number) };
+    }
+  }
+  return table;
+}
+
+/**
+ * layerOfMesh on the table layerTableOf builds (for a batch's text read through step.wasm, which gives no whole StepLayers):
+ * the same answer for every product and box.
+ */
+export function layerOfMeshIn(table: LayerTable, name: string, box: Box): string | null | undefined {
+  const cands = table.get(name);
+  const first = cands?.[0];
+  if (!cands || !first) return undefined;
+  if (cands.every((c) => c.layer === first.layer)) return first.layer;
+  const hits = cands.filter((c) => c.box !== null && boxesMatch(c.box, box));
+  return hits.length === 1 ? hits[0]?.layer : undefined;
+}
+
 /**
  * A shape's box in millimetres from the vertices it reaches (null when the file's unit is unknown or it has none). Its
  * extreme vertices are kept beside it (`extremesOfShape`).

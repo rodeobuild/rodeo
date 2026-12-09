@@ -3,9 +3,10 @@
 //! tessellated geometry read from the text (ops 10 to 19, layers.rs and tess.rs), and IGES's text side (igesRead.ts and
 //! igesWire.ts: ops 20 to 29, iges.rs, igeswire.rs and igesprobe.rs). Built to WebAssembly as ../step.wasm
 //! (`npx tsx scripts/rust.ts build step`). The PMI (stepPmi.ts: pmi.rs, ops 40 to 46) and the saved views (stepViews.ts: views.rs,
-//! ops 47 to 49) read the same text.
+//! ops 47 to 49) read the same text. Op 1 is one batch's whole text side for readShapes (batch.rs).
 
 pub mod assembly;
+pub mod batch;
 pub mod body;
 pub mod colours;
 pub mod iges;
@@ -47,6 +48,8 @@ fn bounds_value(b: Option<Bounds>) -> Value {
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => body::step_body_value(input.at(0).as_bytes().unwrap_or(&[]), input.at(1).as_f64().unwrap_or(f64::NAN)),
+        // readShapes' text side for one STEP batch: [bytes, shapes] (batch.rs)
+        1 => Ok(batch::batch_text(input.at(0).as_bytes().unwrap_or(&[]), matches!(input.at(1), Value::Bool(true)))),
         // statementsOf: [number, type, args] of every statement, in the Map's order
         10 => {
             let ents = statements_of(text_of(input.at(0)));
