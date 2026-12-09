@@ -55,8 +55,13 @@ const F64 = new Float64Array(1);
 const F64_BYTES = new Uint8Array(F64.buffer);
 const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
+/** The message of a read past the end, as a DataView throws it (objects.rs gives the same message). */
+export const DATAVIEW_RANGE = "Offset is outside the bounds of the DataView";
+
 export function f64(b: Uint8Array, o: number): number {
-  if (LITTLE_ENDIAN && (o | 0) === o && o >= 0 && o + 8 <= b.length) {
+  // past the view's end (a subarray of a bigger buffer included) the read is refused, not taken from the buffer beyond it
+  if (!(o >= 0 && o + 8 <= b.length)) throw new RangeError(DATAVIEW_RANGE);
+  if (LITTLE_ENDIAN && (o | 0) === o) {
     const t = F64_BYTES;
     t[0] = b[o];
     t[1] = b[o + 1];
@@ -68,7 +73,6 @@ export function f64(b: Uint8Array, o: number): number {
     t[7] = b[o + 7];
     return F64[0];
   }
-  // past the end it reads on into the buffer, or throws, as a DataView does
   return new DataView(b.buffer, b.byteOffset + o, 8).getFloat64(0, true);
 }
 

@@ -20,10 +20,12 @@
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
-    }
+    },
+    "./archicad.wasm": "./archicad.wasm"
   },
   "files": [
     "dist/",
+    "archicad.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"

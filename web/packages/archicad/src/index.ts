@@ -9,6 +9,7 @@ import { readArchicadModel, type ArchicadPictures } from "./model.ts";
 import type { ArchicadModel } from "./building.ts";
 
 export { archicadSpec } from "./info.ts";
+export { wasm } from "./wasm.ts";
 export { paletteOf, readArchicadModel, type ArchicadPictures } from "./model.ts";
 export type { ArchicadModel } from "./building.ts";
 

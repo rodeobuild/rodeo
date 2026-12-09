@@ -90,7 +90,9 @@
 // north (degrees; Archicad's default 90 is +y). Its start moves between versions, so it is found
 // by its date. Working units (AM::UnitSettingsObject) and the survey point aren't read.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { f64, hex, i32, OBJECT_DATA, u16, u32, utf16At, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
+import { objectsFor, wasm } from "./wasm.ts";
 
 // ---- class GUIDs (as stored) -------------------------------------------------------------------
 
@@ -1117,6 +1119,13 @@ type KindName = keyof typeof KINDS;
  * file), with the objects that didn't decode counted by class. Never throws on a bad object.
  */
 export function readAttributes(objects: ObjectsByClass): ArchicadAttributes {
+  // attributes.rs gives the same value to the bit, from the attribute classes alone (see wasm.ts)
+  const out = wasm.call(0, objectsFor(objects, ATTRIBUTE_CLASSES));
+  return out === NO_WASM ? readAttributesTs(objects) : (out as ArchicadAttributes);
+}
+
+/** readAttributes in TypeScript (the module's fallback, and the reference its check compares with). */
+export function readAttributesTs(objects: ObjectsByClass): ArchicadAttributes {
   const problems: Record<string, number> = {};
   const problem = (cls: string): void => {
     const name = ATTRIBUTE_CLASS_NAMES.get(cls) ?? cls;

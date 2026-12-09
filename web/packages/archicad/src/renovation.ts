@@ -10,7 +10,9 @@
 // element-level status is not found yet (see docs/formats/pln.md). The filters' own settings (which statuses
 // each shows and hides) are in the object's bytes after the name and are not decoded.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { type ArchicadObject, type ObjectsByClass, u32, hex } from "./objects.ts";
+import { objectsFor, wasm } from "./wasm.ts";
 
 /** A renovation filter: its object's GUID (hex as stored) and its name. */
 export interface RenovationFilter {
@@ -46,6 +48,15 @@ export function nameOf(d: Uint8Array, from = 39, max = 120): string | null {
 
 /** The renovation filters in the file, in the order the file keeps them. */
 export function readRenovationFilters(objects: ObjectsByClass): RenovationFilter[] {
+  const out = wasm.call(6, objectsFor(objects, RENOVATION_READ));
+  return out === NO_WASM ? readRenovationFiltersTs(objects) : (out as RenovationFilter[]);
+}
+
+/** The classes the renovation readers read: the filters and the set that names them. */
+const RENOVATION_READ: ReadonlySet<string> = new Set(RENOVATION_CLASSES);
+
+/** readRenovationFilters in TypeScript (the module's fallback, and the reference its check compares with). */
+export function readRenovationFiltersTs(objects: ObjectsByClass): RenovationFilter[] {
   const out: RenovationFilter[] = [];
   for (const o of objects.get(FILTER_CLASS) ?? []) {
     const name = nameOf(o.data);
@@ -56,6 +67,12 @@ export function readRenovationFilters(objects: ObjectsByClass): RenovationFilter
 
 /** The filter GUIDs the set object names, in its order (the 16-byte GUIDs that match a filter's own GUID). */
 export function setMembers(objects: ObjectsByClass): string[] {
+  const out = wasm.call(7, objectsFor(objects, RENOVATION_READ));
+  return out === NO_WASM ? setMembersTs(objects) : (out as string[]);
+}
+
+/** setMembers in TypeScript (the module's fallback, and the reference its check compares with). */
+export function setMembersTs(objects: ObjectsByClass): string[] {
   const filters = new Set((objects.get(FILTER_CLASS) ?? []).map((o: ArchicadObject) => o.guid));
   const set = objects.get(SET_CLASS) ?? [];
   const out: string[] = [];

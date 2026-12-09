@@ -11,6 +11,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   alembic: () => new URL("../../packages/alembic/alembic.wasm", import.meta.url),
   allplan: () => new URL("../../packages/allplan/allplan.wasm", import.meta.url),
   amf: () => new URL("../../packages/amf/amf.wasm", import.meta.url),
+  archicad: () => new URL("../../packages/archicad/archicad.wasm", import.meta.url),
   bcf: () => new URL("../../packages/bcf/bcf.wasm", import.meta.url),
   blend: () => new URL("../../packages/blend/blend.wasm", import.meta.url),
   brep: () => new URL("../../packages/brep/brep.wasm", import.meta.url),

@@ -13,8 +13,10 @@
 // exactly one combination by its GUID (in every sample). That is the one read here. Saved views can use
 // other combinations, so the drawing of a section may differ from the model where combinations differ.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { readGdlParamsAt, type GdlParam } from "./libparts.ts";
 import { type ObjectsByClass, u16, u32 } from "./objects.ts";
+import { objectsFor, wasm } from "./wasm.ts";
 
 /** A saved Model View Options combination. */
 export const MVO_CLASS = "c684523bb4086247aafdb16f994b6aa6";
@@ -25,8 +27,14 @@ export const MODEL_VIEW_OPTIONS_CLASSES: readonly string[] = [MVO_CLASS, CURRENT
 /** Each library-global part's stored parameters, by the part's name in lower case. */
 export type ModelViewOptions = ReadonlyMap<string, readonly GdlParam[]>;
 
-/** The blocks of one combination object. */
+/** The blocks of one combination object (modelViewOptions.rs gives the same Map to the bit, see wasm.ts). */
 export function readCombination(d: Uint8Array): Map<string, GdlParam[]> {
+  const out = wasm.call(5, d);
+  return out === NO_WASM ? readCombinationTs(d) : (out as Map<string, GdlParam[]>);
+}
+
+/** readCombination in TypeScript (the module's fallback, and the reference its check compares with). */
+export function readCombinationTs(d: Uint8Array): Map<string, GdlParam[]> {
   const out = new Map<string, GdlParam[]>();
   for (let p = 0; p + 8 <= d.length; p++) {
     if (u16(d, p) !== 3 || u16(d, p + 2) !== 1) continue;
@@ -56,6 +64,15 @@ export function readCombination(d: Uint8Array): Map<string, GdlParam[]> {
 
 /** The combination the project uses; empty when the file names none it keeps. */
 export function readModelViewOptions(objects: ObjectsByClass): ModelViewOptions {
+  const out = wasm.call(4, objectsFor(objects, MODEL_VIEW_OPTIONS_CLASSES_READ));
+  return out === NO_WASM ? readModelViewOptionsTs(objects) : (out as ModelViewOptions);
+}
+
+/** The classes readModelViewOptions reads: the combinations and the current view settings. */
+const MODEL_VIEW_OPTIONS_CLASSES_READ: ReadonlySet<string> = new Set(MODEL_VIEW_OPTIONS_CLASSES);
+
+/** readModelViewOptions in TypeScript (the module's fallback, and the reference its check compares with). */
+export function readModelViewOptionsTs(objects: ObjectsByClass): ModelViewOptions {
   const combos = objects.get(MVO_CLASS) ?? [];
   if (!combos.length) return new Map();
   const current = objects.get(CURRENT_VIEW_SETTINGS_CLASS) ?? [];

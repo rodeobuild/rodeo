@@ -191,6 +191,13 @@ function enumerationNames(rest: readonly string[]): string[] {
 
 /** Reads the property definitions, their groups and the values stored on owners, from the objects given. */
 export function readProperties(objects: ObjectsByClass): Properties {
+  // properties.rs (archicad.wasm's op 3) gives the same value to the bit but is not used here: on the largest public
+  // project it takes 2 ms against this TypeScript's 1, the class map's copy included (archicadWasm.check.ts compares them)
+  return readPropertiesTs(objects);
+}
+
+/** readProperties in TypeScript (the module's fallback, and the reference its check compares with). */
+export function readPropertiesTs(objects: ObjectsByClass): Properties {
   // the classification items, by GUID, named (only for the definitions' item lists)
   const itemNames = new Map<string, string>();
   for (const o of objects.get(PROPERTY_CLASSES.item) ?? []) itemNames.set(o.guid, nameOf(o.data));
