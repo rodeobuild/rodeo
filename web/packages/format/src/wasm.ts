@@ -124,7 +124,9 @@ export function wasmSlot(): WasmSlot {
       write(input, new DataView(e.memory.buffer, p, size), 0);
       status = e.rodeo_call(op, p, size);
     } catch (err) {
-      if (!(err instanceof WebAssembly.RuntimeError)) throw err;
+      // a trap, or the module's recursion running out of stack (V8 throws a RangeError from inside the call, and the
+      // module's own stack pointer is left where it was): either way this instance is spent and the TypeScript reads
+      if (!(err instanceof WebAssembly.RuntimeError) && !(err instanceof RangeError)) throw err;
       r.broken = true;
       renew(r);
       if (strict) throw err;

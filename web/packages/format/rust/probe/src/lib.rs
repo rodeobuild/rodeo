@@ -3,6 +3,18 @@
 
 use rodeo_format::{earcut::earcut, geometry::triangulate, js, text, Value};
 
+/// Recursion `n` calls deep, each holding a frame, so a large `n` overflows the stack (wasm.check.ts's overflow check).
+#[inline(never)]
+fn deep(n: u64) -> u64 {
+    let frame = std::hint::black_box([n; 8]);
+    if n == 0 {
+        return 0;
+    }
+    let below = deep(std::hint::black_box(n - 1));
+    std::hint::black_box(&frame);
+    below + 1
+}
+
 fn strs(v: &Value) -> Vec<String> {
     v.as_arr().unwrap_or(&[]).iter().map(|s| s.as_str().unwrap_or("").to_string()).collect()
 }
@@ -154,6 +166,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }),
         // a panic, which is a trap in WebAssembly: the check's test of the fallback
         18 => panic!("a trap on purpose"),
+        28 => Value::Num(deep(input.as_f64().unwrap_or(0.0) as u64) as f64),
         _ => return Err(format!("no operation {op}")),
     })
 }

@@ -404,6 +404,18 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   }
   check(trapped, "strict throws the trap, so a check cannot pass on the TypeScript");
   await new Promise((r) => setTimeout(r, 50));
+  check(slot.inUse() && slot.call(28, 1000) === 1000, "a recursion 1,000 deep runs in the module");
+  check(slot.call(28, 1e8) === NO_WASM && !slot.inUse(), "a recursion that runs out of stack gives NO_WASM, and the module is out of use");
+  await new Promise((r) => setTimeout(r, 50));
+  check(slot.inUse() && slot.call(28, 1000) === 1000 && differ(slot.call(0, [1, "two"]), [1, "two"]) === "", "the module is started again after running out of stack");
+  let overflowed = false;
+  try {
+    slot.strict(28, 1e8);
+  } catch (e) {
+    overflowed = e instanceof RangeError;
+  }
+  check(overflowed, "strict throws the overflow's RangeError");
+  await new Promise((r) => setTimeout(r, 50));
   let refused = "";
   try {
     slot.call(0, new Int8Array(2));

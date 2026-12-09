@@ -10,6 +10,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   amf: () => new URL("../../packages/amf/amf.wasm", import.meta.url),
   c4d: () => new URL("../../packages/c4d/c4d.wasm", import.meta.url),
   citygml: () => new URL("../../packages/citygml/citygml.wasm", import.meta.url),
+  cityjson: () => new URL("../../packages/cityjson/cityjson.wasm", import.meta.url),
   codecs: () => new URL("../../packages/codecs/codecs.wasm", import.meta.url),
   directx: () => new URL("../../packages/directx/directx.wasm", import.meta.url),
   e57: () => new URL("../../packages/e57/e57.wasm", import.meta.url),

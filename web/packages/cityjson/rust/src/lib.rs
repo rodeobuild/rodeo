@@ -1,0 +1,40 @@
+//! @rodeo.build/cityjson in Rust: the CityJSON reader (../src/read.ts) step for step, so it gives the TypeScript's
+//! MeshModel and counts to the bit. Built to WebAssembly as ../cityjson.wasm (`npx tsx scripts/rust.ts build
+//! cityjson`), where operation 0 reads [text] to a MeshModel, operation 1 to { mesh, stats } (readCityJson), and
+//! operation 99 parses [text] as JSON and writes it back the way JSON.stringify does (the check compares the parser
+//! with JSON.parse). The text is taken as UTF-16 code units, as a JavaScript string is, so a lone surrogate in it reads
+//! as it does in JavaScript. As an rlib, `parse_city_json` and `read_city_json` take the same units.
+
+pub mod json;
+pub mod read;
+
+pub use read::{parse_city_json, read_city_json};
+
+use rodeo_format::Value;
+
+/// The text argument as UTF-16 code units: a Rust string's units, or the units a string with a lone surrogate holds.
+fn units_of(v: &Value) -> Vec<u16> {
+    match v {
+        Value::Str(s) => s.encode_utf16().collect(),
+        Value::Str16(u) => u.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// The module's operations, for @rodeo.build/format's wasm.ts (see the comment at the top).
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    let text = units_of(input.at(0));
+    match op {
+        0 => parse_city_json(&text),
+        1 => read_city_json(&text),
+        99 => {
+            let j = json::parse(&text).ok_or_else(|| "not JSON".to_string())?;
+            let mut out: Vec<u16> = Vec::new();
+            json::stringify(&j, &mut out);
+            Ok(rodeo_citygml::jsx::to_value(&out))
+        }
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+rodeo_format::exports!(call);
