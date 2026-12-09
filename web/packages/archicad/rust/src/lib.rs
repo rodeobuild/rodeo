@@ -6,6 +6,7 @@
 pub mod attributes;
 pub mod classifications;
 pub mod gdl_params;
+pub mod geometry;
 pub mod mesh_cache;
 pub mod model_view_options;
 pub mod objects;
@@ -94,7 +95,12 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// and those given bytes:
 ///   1 segmentProfileParts(bytes)        5 readCombination(bytes)
 ///   8 nameOf([bytes, from, max])        9 readGdlParamsAt([bytes, B, layout]) (layout 21 or 25)
+///  10 objectsInFile([file, wanted]) (pln.rs, objects.rs)
+///  40 readGeometry(objects) (the view and VirtSy classes)
 /// Probes for the checks (objects.ts's readers): 100 hex([bytes, o, n]) … 107 Cursor([bytes, [[kind, n]…]]).
+/// pln.ts's container: 11 to 16, 20 and 22 to 28 (container() above). meshCache.ts's: 120 to 125 (mesh_cache.rs).
+/// geometry.ts's: 41 readDrawing([id, bytes, viewKinds]), 42 fillContours([bytes, k]), 130 findImage([bytes]),
+/// 131 readRoles([bytes]), 132 arcEdge([x1, y1, x2, y2, angle]), 133 readPlacement([bytes, imageEnd, rolesAt, ac25]).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => attributes::read_attributes(&Objects::from_value(&input)?),
@@ -118,9 +124,13 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let b = input.at(1).as_f64().unwrap_or(f64::NAN) as i64;
             gdl_params::read_gdl_params_at(input.at(0).as_bytes().unwrap_or(&[]), b, layout)
         }
+        40 => geometry::read_geometry_value(&Objects::from_value(&input)?),
+        41 => geometry::read_drawing_value(&input),
+        42 => geometry::fill_contours_value(&input),
         100..=107 => objects::probe(op, &input),
         10..=16 | 20 | 22..=28 => container(op, &input),
         120..=125 => mesh_cache::probe(op, &input),
+        130..=133 => geometry::probe(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -52,7 +52,9 @@
 // sample walls and slabs against their own records: the drawn extent of a wall in a section
 // matches its begin and end points, bottom and top, and a hotspot box its thickness.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { f64, hex, OBJECT_DATA, u16, u32, type ObjectsByClass } from "./objects.ts";
+import { objectsFor, wasm } from "./wasm.ts";
 
 export const VIRTSY_CLASS = "15b15de369db4e4dac7f88062efde491";
 
@@ -152,6 +154,8 @@ const FILL_REF = 20;
 const TEXT = 213;
 const FILL_FIXED = 55;
 const FILL_TAIL = 100;
+/** the least a polyline record takes: its 5-byte head, 40 bytes, and the 2 bytes after its arcs */
+const POLYLINE = 47;
 
 /** Where a GUID (hex) next appears in d[from, to), or -1. */
 function indexOf(d: Uint8Array, guid: string, from: number, to: number): number {
@@ -169,7 +173,7 @@ function need(d: Uint8Array, at: number, n: number): void {
 }
 
 /** Where the vector image starts and how long it is: the 80 00 00 00 01 24 that follows 01 00 09 01 (00 00 09 01 in Archicad 25) and its length. */
-function findImage(d: Uint8Array): { at: number; length: number } {
+export function findImage(d: Uint8Array): { at: number; length: number } {
   const limit = Math.min(d.length - 8, OBJECT_DATA + 256);
   for (let p = OBJECT_DATA + 8; p < limit; p++) {
     if (d[p] !== 0x80 || d[p + 1] !== 0 || d[p + 2] !== 0 || d[p + 3] !== 0 || d[p + 4] !== 1 || d[p + 5] !== 0x24) continue;
@@ -185,7 +189,7 @@ function findImage(d: Uint8Array): { at: number; length: number } {
  * The closing references: a u32 size (of what follows it), 01 00, then tagged entries up to a 00:
  * 0x12 or 0x11, a role GUID and an object GUID; 0x01, a key GUID, a u32 count and that many GUIDs.
  */
-function readRoles(d: Uint8Array): { roles: Map<string, string>; start: number } {
+export function readRoles(d: Uint8Array): { roles: Map<string, string>; start: number } {
   if (d[d.length - 1] !== 0) fail("no reference list at the end");
   const stop = Math.max(OBJECT_DATA, d.length - (1 << 22));
   for (let at = d.length - 10; at >= stop; at--) {
@@ -214,7 +218,7 @@ function readRoles(d: Uint8Array): { roles: Map<string, string>; start: number }
  * GUIDs, 2 bytes and a u16. Then the drawing's origin in the view (x, y), a u16 of flags (one more
  * byte first in 25) and the element's frame (12 doubles; all zero for some).
  */
-function readPlacement(d: Uint8Array, imageEnd: number, rolesAt: number, ac25: boolean): { origin: { x: number; y: number }; frame: Float64Array | null } {
+export function readPlacement(d: Uint8Array, imageEnd: number, rolesAt: number, ac25: boolean): { origin: { x: number; y: number }; frame: Float64Array | null } {
   const at = imageEnd + (ac25 ? 54 : 67);
   const frameAt = at + 16 + (ac25 ? 3 : 2);
   if (frameAt + 96 > rolesAt) fail("no placement after the vector image");
@@ -232,7 +236,9 @@ function readPlacement(d: Uint8Array, imageEnd: number, rolesAt: number, ac25: b
 }
 
 /** Points along an arc edge from (x1, y1) to (x2, y2) turning by `angle` (counter-clockwise positive), the end point excluded. */
-function arcEdge(out: number[], x1: number, y1: number, x2: number, y2: number, angle: number): void {
+export function arcEdge(out: number[], x1: number, y1: number, x2: number, y2: number, angle: number): void {
+  // an arc turns at most twice round: a sweep past that (or NaN) is a corrupt record, and the steps below would run away
+  if (!(Math.abs(angle) <= 4 * Math.PI)) fail("arc sweep out of range");
   const chord = Math.hypot(x2 - x1, y2 - y1);
   const half = angle / 2;
   if (chord === 0 || Math.abs(Math.sin(half)) < 1e-12) {
@@ -353,7 +359,7 @@ export function readDrawing(id: string, d: Uint8Array, viewKinds?: ReadonlyMap<s
   const nArcs = counts[2];
   const nPolys = counts[10];
   const nHots = counts[0];
-  if (nLines * LINE + nArcs * ARC + nHots * HOTSPOT + counts[4] * FILL_REF > image.length) fail("counts larger than the vector image");
+  if (nLines * LINE + nArcs * ARC + nHots * HOTSPOT + counts[4] * FILL_REF + nPolys * POLYLINE > image.length) fail("counts larger than the vector image");
   const lines = new Float64Array(4 * nLines);
   const linePens = new Uint16Array(nLines);
   const arcs = new Float64Array(7 * nArcs);
@@ -489,8 +495,34 @@ export function readDrawing(id: string, d: Uint8Array, viewKinds?: ReadonlyMap<s
   };
 }
 
-/** Every element's drawings in the sections, elevations, interior elevations and 3D documents of a file. */
+/**
+ * Every element's drawings in the sections, elevations, interior elevations and 3D documents of a file (its VirtSy
+ * objects): through archicad.wasm once a program hands it the module (its geometry.rs gives the same values to the bit,
+ * faster: 0.6 ms against 4.7 on the largest public project, the class map's copy included, though every VirtSy object
+ * there is refused at its placement, see docs/formats/pln.md), else readGeometryTs.
+ */
 export function readGeometry(objects: ObjectsByClass): Geometry {
+  const out = wasm.call(40, objectsFor(objects, GEOMETRY_CLASSES));
+  return out === NO_WASM ? readGeometryTs(objects) : geometryFrom(out as GeometryRows);
+}
+
+/** What archicad.wasm's readGeometry (op 40) gives: byElement as each element's indices into drawings. */
+export interface GeometryRows {
+  readonly drawings: readonly ViewDrawing[];
+  readonly byElement: ReadonlyMap<string, readonly number[]>;
+  readonly problems: Record<string, number>;
+}
+
+/** The module's result as readGeometryTs gives it: byElement's lists hold the very drawings `drawings` does. */
+export function geometryFrom(rows: GeometryRows): Geometry {
+  const { drawings } = rows;
+  const byElement = new Map<string, ViewDrawing[]>();
+  for (const [element, at] of rows.byElement) byElement.set(element, at.map((i) => drawings[i]));
+  return { drawings, byElement, problems: rows.problems };
+}
+
+/** readGeometry in TypeScript (the module's fallback, and what its checks compare with). */
+export function readGeometryTs(objects: ObjectsByClass): Geometry {
   const viewKinds = new Map<string, ViewKind>();
   for (const [cls, kind] of Object.entries(VIEW_CLASSES)) for (const o of objects.get(cls) ?? []) viewKinds.set(o.guid, kind);
   const drawings: ViewDrawing[] = [];
