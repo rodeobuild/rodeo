@@ -386,11 +386,11 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "vox":
       return (await withWasm(import("@rodeo.build/vox"), "vox")).readVox(bytes, name);
     case "3dtiles":
-      return (await Promise.all([import("@rodeo.build/3dtiles"), withWasm(import("@rodeo.build/gltf"), "gltf")]))[0].readTiles3d(bytes, name);
+      return (await withWasm(import("@rodeo.build/3dtiles"), "3dtiles")).readTiles3d(bytes, name);
     case "i3s":
       return nearOrigin((await import("@rodeo.build/i3s")).readI3s(bytes, name));
     case "gdtf":
-      return (await Promise.all([import("@rodeo.build/gdtf"), withWasm(import("@rodeo.build/gltf"), "gltf")]))[0].parseGdtf(bytes).mesh;
+      return (await withWasm(import("@rodeo.build/gdtf"), "gdtf")).parseGdtf(bytes).mesh;
     case "ndw":
       return (await withWasm(import("@rodeo.build/allplan"), "allplan")).parseAllplan(bytes);
     case "skp":

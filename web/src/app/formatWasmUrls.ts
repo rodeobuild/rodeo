@@ -4,6 +4,7 @@
 
 export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   "3ds": () => new URL("../../packages/3ds/3ds.wasm", import.meta.url),
+  "3dtiles": () => new URL("../../packages/3dtiles/3dtiles.wasm", import.meta.url),
   "3mf": () => new URL("../../packages/3mf/3mf.wasm", import.meta.url),
   ac3d: () => new URL("../../packages/ac3d/ac3d.wasm", import.meta.url),
   acis: () => new URL("../../packages/acis/acis.wasm", import.meta.url),
@@ -23,11 +24,13 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   eps: () => new URL("../../packages/eps/eps.wasm", import.meta.url),
   fbx: () => new URL("../../packages/fbx/fbx.wasm", import.meta.url),
   gbxml: () => new URL("../../packages/gbxml/gbxml.wasm", import.meta.url),
+  gdtf: () => new URL("../../packages/gdtf/gdtf.wasm", import.meta.url),
   geojson: () => new URL("../../packages/geojson/geojson.wasm", import.meta.url),
   gltf: () => new URL("../../packages/gltf/gltf.wasm", import.meta.url),
   grasshopper: () => new URL("../../packages/grasshopper/grasshopper.wasm", import.meta.url),
   houdini: () => new URL("../../packages/houdini/houdini.wasm", import.meta.url),
   hpgl: () => new URL("../../packages/hpgl/hpgl.wasm", import.meta.url),
+  i3s: () => new URL("../../packages/i3s/i3s.wasm", import.meta.url),
   jt: () => new URL("../../packages/jt/jt.wasm", import.meta.url),
   kml: () => new URL("../../packages/kml/kml.wasm", import.meta.url),
   landxml: () => new URL("../../packages/landxml/landxml.wasm", import.meta.url),

@@ -11,6 +11,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-3dtiles"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+ "rodeo-gltf",
+]
+
+[[package]]
 name = "rodeo-3mf"
 version = "0.1.0"
 dependencies = [
@@ -173,6 +182,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-gdtf"
+version = "0.1.0"
+dependencies = [
+ "rodeo-3ds",
+ "rodeo-3dtiles",
+ "rodeo-codecs",
+ "rodeo-format",
+ "rodeo-gltf",
+]
+
+[[package]]
 name = "rodeo-geojson"
 version = "0.1.0"
 dependencies = [
@@ -208,6 +228,15 @@ dependencies = [
 name = "rodeo-hpgl"
 version = "0.1.0"
 dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-i3s"
+version = "0.1.0"
+dependencies = [
+ "rodeo-3dtiles",
+ "rodeo-codecs",
  "rodeo-format",
 ]
 
