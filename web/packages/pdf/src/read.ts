@@ -1235,22 +1235,27 @@ const GREEK_NAMES = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta"
 const GREEK_LOWER = "αβγδεζηθικλμνξοπρστυφχψω";
 const GREEK_UPPER = "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ";
 
-function glyphChar(name: string): string | null {
+export function glyphChar(name: string): string | null {
   if (name.length === 1) return name;
   const greek = GREEK_NAMES.indexOf(name.toLowerCase());
   if (greek >= 0) return name === name.toLowerCase() ? GREEK_LOWER[greek] : GREEK_UPPER[greek];
-  const g = GLYPHS[name];
+  // GLYPHS is a plain object: only its own keys name a glyph (an inherited "constructor" is no glyph)
+  const g = Object.prototype.hasOwnProperty.call(GLYPHS, name) ? GLYPHS[name] : undefined;
   if (g) return g;
   // the Adobe Glyph List, then ZapfDingbats' a1 to a191 (their names are in no other list)
   const listed = aglCodePoint(name) ?? dingbatCodePoint(name);
   if (listed !== undefined) return String.fromCodePoint(listed);
   const uni = /^uni([0-9A-Fa-f]{4,6})$/.exec(name) ?? /^u([0-9A-Fa-f]{4,6})$/.exec(name);
-  if (uni) return String.fromCodePoint(parseInt(uni[1], 16));
+  // past U+10FFFF there is no character (String.fromCodePoint would throw)
+  if (uni) {
+    const cp = parseInt(uni[1], 16);
+    return cp <= 0x10ffff ? String.fromCodePoint(cp) : null;
+  }
   return null;
 }
 
 /** The box a text run covers on the page: from its start to its end along the baseline, and one font size up. */
-function runBox(start: Pt, end: Pt, angle: number, size: number): BBox {
+export function runBox(start: Pt, end: Pt, angle: number, size: number): BBox {
   const th = (angle * Math.PI) / 180;
   const up = { x: -Math.sin(th) * size, y: Math.cos(th) * size };
   const pts = [start, end, { x: start.x + up.x, y: start.y + up.y }, { x: end.x + up.x, y: end.y + up.y }];
@@ -1263,7 +1268,7 @@ function runBox(start: Pt, end: Pt, angle: number, size: number): BBox {
 }
 
 /** A WinAnsi character, the encoding a simple font without its own falls back on here. */
-function winAnsi(code: number): string {
+export function winAnsi(code: number): string {
   if (code >= 128 && code < 160) return WIN_ANSI_HIGH[code - 128];
   return String.fromCharCode(code);
 }
@@ -1281,7 +1286,7 @@ interface Font {
 }
 
 /** A ToUnicode CMap's code-to-text map. */
-function readCMap(data: Uint8Array): Map<number, string> {
+export function readCMap(data: Uint8Array): Map<number, string> {
   const map = new Map<number, string>();
   const lex = new Lexer(data);
   const value = (b: Uint8Array): number => b.reduce((v, x) => v * 256 + x, 0);
@@ -1308,11 +1313,12 @@ function readCMap(data: Uint8Array): Map<number, string> {
         const dst = lex.object();
         if (!(hi instanceof Uint8Array)) break;
         const a = value(lo);
+        // a code is counted up from the range's start: the 0xffff codes at most (a start too big to step gives one code)
         const z = Math.min(value(hi), a + 0xffff);
         if (dst instanceof Uint8Array) {
           const base = utf16(dst);
           const last = base.charCodeAt(base.length - 1);
-          for (let c = a; c <= z; c++) map.set(c, base.slice(0, -1) + String.fromCharCode(last + (c - a)));
+          for (let i = 0; i <= z - a; i++) map.set(a + i, base.slice(0, -1) + String.fromCharCode(last + i));
         } else if (Array.isArray(dst)) {
           dst.forEach((d, i) => {
             if (d instanceof Uint8Array && a + i <= z) map.set(a + i, utf16(d));
@@ -1478,7 +1484,7 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
 }
 
 /** The codes of a string of one-byte or two-byte codes. */
-function byteCodes(s: Uint8Array, twoByte: boolean): number[] {
+export function byteCodes(s: Uint8Array, twoByte: boolean): number[] {
   const out: number[] = [];
   const step = twoByte ? 2 : 1;
   for (let i = 0; i + step <= s.length; i += step) out.push(twoByte ? (s[i] << 8) | s[i + 1] : s[i]);
@@ -1486,9 +1492,9 @@ function byteCodes(s: Uint8Array, twoByte: boolean): number[] {
 }
 
 /** A character code's text through a TrueType font's Unicode cmap: the character its glyph stands for, "" when none. */
-function cmapText(tt: TrueTypeProgram | null, code: number): string {
+export function cmapText(tt: TrueTypeProgram | null, code: number): string {
   const cp = tt?.unicode(tt.glyph(code)) ?? null;
-  return cp === null ? "" : String.fromCodePoint(cp);
+  return cp === null || cp > 0x10ffff ? "" : String.fromCodePoint(cp);
 }
 
 /** The embedded font program of a simple font's FontDescriptor (FontFile, FontFile2 or FontFile3), or null when it has none or it doesn't parse. */
@@ -1509,7 +1515,7 @@ async function fontProgram(r: Reader, font: Dict): Promise<FontProgram | null> {
 }
 
 /** The Core 14 face a font's BaseFont names, by family and style (a subset tag is ignored); null for any other font. */
-function standardFace(base: string | null): { family: string; key: string } | null {
+export function standardFace(base: string | null): { family: string; key: string } | null {
   if (!base) return null;
   const n = base.replace(/^[A-Z]{6}\+/, "").toLowerCase();
   const bold = /bold|black|heavy|demi/.test(n);
@@ -1527,7 +1533,7 @@ function standardFace(base: string | null): { family: string; key: string } | nu
 
 const widthTables = new Map<string, Map<string, number>>();
 /** A Core 14 face's glyph advances by name, parsed once from the table. */
-function standardWidthTable(key: string): Map<string, number> {
+export function standardWidthTable(key: string): Map<string, number> {
   let t = widthTables.get(key);
   if (!t) {
     t = new Map();
@@ -1545,7 +1551,7 @@ type BaseEncoding = keyof typeof STANDARD_ENCODINGS;
  * or inherits (`/Encoding` as a name, or `/BaseEncoding` in a dictionary), else the font's own built-in
  * one for Symbol and ZapfDingbats, else `fallback`; then its /Differences on top.
  */
-function encodingNames(r: Reader, enc: Obj, family: string | null, fallback: BaseEncoding, builtIn: readonly (string | null)[] | null): (string | null)[] {
+export function encodingNames(r: Reader, enc: Obj, family: string | null, fallback: BaseEncoding, builtIn: readonly (string | null)[] | null): (string | null)[] {
   const named = (n: string | null): BaseEncoding | null => {
     if (n === "StandardEncoding" || n === "MacExpertEncoding") return "StandardEncoding";
     if (n === "MacRomanEncoding" || n === "WinAnsiEncoding") return n;

@@ -52,7 +52,7 @@ fn got_value(g: &Got) -> V {
 }
 
 /// A probe's object from its value (the form obj_value gives; other values read as null).
-fn obj_of(v: &V) -> Obj {
+pub fn obj_of(v: &V) -> Obj {
     match v {
         V::Num(n) => Obj::Num(*n),
         V::Bool(b) => Obj::Bool(*b),

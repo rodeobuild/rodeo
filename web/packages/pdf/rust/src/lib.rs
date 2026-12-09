@@ -11,15 +11,21 @@
 //!   30 tokens(text, start)  31 objects(text, start)  32 filter(name, data, parms)  33 scanObjects(file)
 //!   34 open(file): the trailer, the encryption, the root, and each object and stream (file.rs, filters.rs)
 
+pub mod cmap;
 pub mod crypt;
 pub mod fax;
 pub mod file;
 pub mod filters;
+pub mod font;
+pub mod fontprobes;
+pub mod glyphs;
 pub mod icc;
 pub mod jbig2;
 pub mod jbig2_huffman;
 pub mod jpx;
 pub mod probes;
+pub mod standard;
+pub mod tables;
 pub mod util;
 
 use rodeo_format::{Value};
@@ -100,6 +106,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }
         23 => Ok(jpx::split_value(&jpx::split_jpx(bytes_at(&input, 0)?)?)),
         30..=34 => probes::call(op, &input),
+        40..=49 => fontprobes::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
