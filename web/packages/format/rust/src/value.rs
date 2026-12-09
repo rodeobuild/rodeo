@@ -40,6 +40,14 @@ impl Key {
     }
 }
 
+/// Whether two keys are the same text: by length, then the same address (a crate's own `&'static str`), then the
+/// first byte before the whole compare, since an object's keys mostly differ and are short.
+#[inline]
+fn same_key(a: &str, b: &str) -> bool {
+    let (x, y) = (a.as_bytes(), b.as_bytes());
+    x.len() == y.len() && (x.as_ptr() == y.as_ptr() || x.is_empty() || (x[0] == y[0] && x == y))
+}
+
 impl std::ops::Deref for Key {
     type Target = str;
     fn deref(&self) -> &str {
@@ -184,7 +192,7 @@ impl Value {
     /// The value at `key` of an object or Map with string keys; Undefined when there is none.
     pub fn get(&self, key: &str) -> &Value {
         match self {
-            Value::Obj(kv) => kv.iter().find(|(k, _)| k == key).map(|(_, v)| v).unwrap_or(&Value::Undefined),
+            Value::Obj(kv) => kv.iter().find(|(k, _)| same_key(k, key)).map(|(_, v)| v).unwrap_or(&Value::Undefined),
             Value::Map(kv) => kv.iter().find(|(k, _)| matches!(k, Value::Str(s) if s == key)).map(|(_, v)| v).unwrap_or(&Value::Undefined),
             _ => &Value::Undefined,
         }
@@ -278,7 +286,7 @@ impl Obj {
     pub fn put(&mut self, key: impl Into<Key>, value: impl Into<Value>) {
         let key = key.into();
         let v = value.into();
-        if let Some(slot) = self.0.iter_mut().find(|(k, _)| *k == key) {
+        if let Some(slot) = self.0.iter_mut().find(|(k, _)| same_key(k, &key)) {
             slot.1 = v;
         } else {
             self.0.push((key, v));
@@ -286,11 +294,11 @@ impl Obj {
     }
 
     pub fn get(&self, key: &str) -> Option<&Value> {
-        self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+        self.0.iter().find(|(k, _)| same_key(k, key)).map(|(_, v)| v)
     }
 
     pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
-        self.0.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v)
+        self.0.iter_mut().find(|(k, _)| same_key(k, key)).map(|(_, v)| v)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -418,13 +426,86 @@ struct Enc<'a> {
     /// each trie node's shape number, NO_SHAPE where no object has had that key list
     shape_of: Vec<u32>,
     shapes: u32,
+    /// Shapes by where their keys' text lies: most objects are made by the same code with the same `&'static str`
+    /// keys, so their key lists are the same (address, length) pairs. While the value is borrowed for 'a no two
+    /// different texts can share an address and length, so equal pairs are equal keys and the shape is found without
+    /// hashing or comparing any text. A slot holds the pairs flat in `seen_keys` (from, count) with its shape number.
+    seen: Vec<SeenShape>,
+    seen_keys: Vec<(usize, usize)>,
+}
+
+#[derive(Clone, Copy)]
+struct SeenShape {
+    from: u32,
+    count: u32,
+    shape: u32,
 }
 
 const NO_SHAPE: u32 = u32::MAX;
+/// slots in the address cache (a power of two)
+const SEEN_SLOTS: usize = 1024;
 
 impl<'a> Enc<'a> {
     fn new() -> Enc<'a> {
-        Enc { keys: Keys::default(), trie: Default::default(), shape_of: vec![NO_SHAPE], shapes: 0 }
+        Enc {
+            keys: Keys::default(),
+            trie: Default::default(),
+            shape_of: vec![NO_SHAPE],
+            shapes: 0,
+            seen: Vec::new(),
+            seen_keys: Vec::new(),
+        }
+    }
+
+    /// The address-cache slot of a key list.
+    fn slot_of(kv: &[(Key, Value)]) -> usize {
+        let mut h = kv.len() as u64;
+        for (k, _) in kv {
+            let s = k.as_str();
+            h = (h ^ s.as_ptr() as u64 ^ ((s.len() as u64) << 48)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        }
+        (h >> 40) as usize & (SEEN_SLOTS - 1)
+    }
+
+    /// The shape number from the address cache, when this slot holds this very key list.
+    fn seen_shape(&self, slot: usize, kv: &[(Key, Value)]) -> Option<u32> {
+        let s = self.seen.get(slot)?;
+        if s.shape == NO_SHAPE || s.count as usize != kv.len() {
+            return None;
+        }
+        let pairs = &self.seen_keys[s.from as usize..(s.from + s.count) as usize];
+        for ((k, _), &(p, n)) in kv.iter().zip(pairs) {
+            let t = k.as_str();
+            if t.as_ptr() as usize != p || t.len() != n {
+                return None;
+            }
+        }
+        Some(s.shape)
+    }
+
+    /// Remembers a key list's shape in its address-cache slot (the slot's last list wins).
+    fn see(&mut self, slot: usize, kv: &[(Key, Value)], shape: u32) {
+        if self.seen.is_empty() {
+            self.seen = vec![SeenShape { from: 0, count: 0, shape: NO_SHAPE }; SEEN_SLOTS];
+        }
+        let pairs = kv.iter().map(|(k, _)| (k.as_str().as_ptr() as usize, k.as_str().len()));
+        let old = self.seen[slot];
+        let from = if old.shape != NO_SHAPE && old.count as usize == kv.len() {
+            // the same length: over the slot's old pairs
+            let at = old.from as usize;
+            for (i, pair) in pairs.enumerate() {
+                self.seen_keys[at + i] = pair;
+            }
+            old.from
+        } else if self.seen_keys.len() + kv.len() <= u32::MAX as usize {
+            // the flat pair list grows by at most the value's own keys
+            let at = self.seen_keys.len() as u32;
+            self.seen_keys.extend(pairs);
+            at
+        } else {
+            return;
+        };
+        self.seen[slot] = SeenShape { from, count: kv.len() as u32, shape };
     }
 
     /// The shape number of a key list written before, None when the list or one of its keys is new.
@@ -475,11 +556,11 @@ fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<'a>) {
         Value::Num(n) => {
             // a whole number that fits in an i32 (and is not -0) in four bytes
             if n.fract() == 0.0 && *n >= -2147483648.0 && *n <= 2147483647.0 && !(*n == 0.0 && n.is_sign_negative()) {
-                out.push(17);
-                out.extend_from_slice(&(*n as i32).to_le_bytes());
+                let b = (*n as i32).to_le_bytes();
+                out.extend_from_slice(&[17, b[0], b[1], b[2], b[3]]);
             } else {
-                out.push(4);
-                out.extend_from_slice(&n.to_le_bytes());
+                let b = n.to_le_bytes();
+                out.extend_from_slice(&[4, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
             }
         }
         Value::Str(s) => {
@@ -501,7 +582,12 @@ fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<'a>) {
             }
         }
         Value::Obj(kv) => {
-            if let Some(shape) = keys.known_shape(kv) {
+            let slot = Enc::slot_of(kv);
+            if let Some(shape) = keys.seen_shape(slot, kv) {
+                out.push(19);
+                put_u32(out, shape as usize);
+            } else if let Some(shape) = keys.known_shape(kv) {
+                keys.see(slot, kv, shape);
                 out.push(19);
                 put_u32(out, shape as usize);
             } else {
@@ -521,6 +607,7 @@ fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<'a>) {
                     };
                 }
                 keys.shape_of[node as usize] = keys.shapes;
+                keys.see(slot, kv, keys.shapes);
                 keys.shapes += 1;
             }
             for (_, x) in kv {

@@ -126,7 +126,9 @@ your crate.
    key list (its shape) crosses once too: wasm.ts makes the many objects of one shape with one compiled object literal,
    about eight times as fast as setting their keys one by one. That halved what objects cost (DWF's 60,000 polylines
    65 ms from 127, cityjson's big file 0.95 s from 1.7 s), but such a reader is still about level with its
-   TypeScript at best.
+   TypeScript at best. value.rs finds an object's shape by where its keys' text lies, with no hashing, when the keys
+   are the crate's own `&'static str`s (encoding DGN's largest public sample natively: 6 ms from 17), so name keys
+   with literals, not a `String` made per object.
 7. **No crates.io dependencies, no `unsafe` outside wasm.rs.** No threads, clocks, randomness or files. The crate's
    licence is its package's (`license` in Cargo.toml = package.json's).
 8. **Fix the TypeScript's accidents; don't copy them.** Where the TypeScript gives a result by accident (a record
