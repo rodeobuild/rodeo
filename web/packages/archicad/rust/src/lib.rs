@@ -10,6 +10,8 @@ pub mod construction_openings;
 pub mod construction_shells;
 pub mod gdl_params;
 pub mod geometry;
+pub mod libparts;
+pub mod libparts_read;
 pub mod mesh_cache;
 pub mod model_view_options;
 pub mod objects;
@@ -114,8 +116,12 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// construction.ts's second half (construction_shells.rs, construction_openings.rs): 30 readConstruction(objects), probe-only
 /// (the TypeScript stays the reader: on the largest public project the module was not faster); 160 to 173 its per-element
 /// helpers (construction_openings::probe).
-/// structure.ts's (structure.rs, structure_curtain.rs): 180 its beams and columns, 181 its curtain walls; 50 and 51 are
-/// kept for readStructure and readJunctions, 182 to 219 for the rest of structure.ts and junctions.ts.
+/// structure.ts's (structure.rs, structure_curtain.rs, structure_stairs.rs, structure_railings.rs, structure_read.rs):
+/// 50 readStructure(objects) and 51 readJunctions(objects) (junctions.rs), probe-only (not faster than the TypeScript);
+/// 180 its beams and columns, 181 its curtain walls, 182 to 202 the stairs, railings and their helpers.
+/// libparts.ts's (libparts.rs, libparts_read.rs): 60 readLibParts(objects), 61 readLibraryFiles, 62 readLibraryFolders,
+/// 63 readLibraryHeaders, 64 readGsm(bytes), 65 gsmScript, probe-only (not faster); probes 220 to 223.
+/// Kept: 70 to 79 and 240 to 259 for the drafting (drafting.ts, lineTypes.ts, symbolLines.ts, imageColors.ts).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => attributes::read_attributes(&Objects::from_value(&input)?),
@@ -154,6 +160,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         50 => structure_read::read_structure_value(&Objects::from_value(&input)?),
         51 => Ok(junctions::read_junctions(&Objects::from_value(&input)?)),
         182..=200 | 202 => structure_read::probe(op, &input),
+        60..=65 | 220..=223 => libparts_read::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
