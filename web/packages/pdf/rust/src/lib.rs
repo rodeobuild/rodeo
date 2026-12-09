@@ -1,0 +1,67 @@
+//! @rodeo.build/pdf's picture decoders and security handler in Rust (../src/pdfFax.ts, pdfCrypt.ts, pdfIcc.ts,
+//! pdfJbig2.ts, pdfJpx.ts), step for step, so they give the TypeScript's values exactly, faster. Built to WebAssembly
+//! as ../pdf.wasm (`npx tsx scripts/rust.ts build pdf`). Operations, for the TypeScript's routing:
+//!   0 ccittFaxDetail(data, parms)      1 ccittFax(data, parms)      2 faxParms(o, picture)
+//!   3 md5  4 rc4  5 aesCbcDecrypt  6 aesCbcEncrypt  7 sha256  8 sha384  9 sha512  10 fileKeyOf  11 userEntryOf
+//!   12 openStandard  13 objectKey  14 decryptWith
+//!   15 iccColor(bytes): the profile's plan  16 iccCmykColor(bytes): the lut plan  17 labToSrgbFrom(white, l, a, b)
+//! As an rlib, the modules' public functions give the same values to Rust programs.
+
+pub mod crypt;
+pub mod fax;
+pub mod icc;
+pub mod util;
+
+use rodeo_format::{Value};
+
+/// The bytes at input `i`, or a hand-off to the TypeScript when they are some other value.
+fn bytes_at(input: &Value, i: usize) -> Result<&[u8], String> {
+    match input.at(i) {
+        Value::Bytes(b) => Ok(b.as_slice()),
+        _ => Err(util::handed()),
+    }
+}
+
+/// labToSrgbFrom's white point: three numbers (missing ones NaN, as the TypeScript's undefined reads).
+fn white_of(v: &Value) -> Result<[f64; 3], String> {
+    let at = |i: usize| -> Result<f64, String> {
+        match v {
+            Value::Nums(n) => Ok(n.get(i).copied().unwrap_or(f64::NAN)),
+            Value::Arr(a) => match a.get(i) {
+                None | Some(Value::Undefined) => Ok(f64::NAN),
+                Some(Value::Num(n)) => Ok(*n),
+                _ => Err(util::handed()),
+            },
+            _ => Err(util::handed()),
+        }
+    };
+    Ok([at(0)?, at(1)?, at(2)?])
+}
+
+/// The module's operations, for @rodeo.build/format's wasm.ts (see the list at the top of this file).
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    match op {
+        0 | 1 => {
+            let data = bytes_at(&input, 0)?;
+            if op == 0 {
+                fax::detail_value(data, input.at(1))
+            } else {
+                fax::bits_value(data, input.at(1))
+            }
+        }
+        2 => fax::fax_parms(input.at(0), input.at(1)),
+        3..=14 => crypt::bytes_op(op, &input),
+        15 => Ok(icc::icc_color(bytes_at(&input, 0)?).unwrap_or(Value::Null)),
+        16 => Ok(icc::icc_cmyk(bytes_at(&input, 0)?).unwrap_or(Value::Null)),
+        17 => {
+            let white = white_of(input.at(0))?;
+            let l = util::num(input.at(1))?;
+            let a = util::num(input.at(2))?;
+            let b = util::num(input.at(3))?;
+            Ok(Value::Nums(icc::lab_to_srgb_from(&white, l, a, b).to_vec()))
+        }
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+rodeo_format::exports!(call);

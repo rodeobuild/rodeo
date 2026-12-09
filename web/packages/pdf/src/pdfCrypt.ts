@@ -6,6 +6,12 @@
 // Algorithms 2, 4, 5, and ISO 32000-2 §7.6.4.3.3 for revisions 5 and 6), and refuses a file whose
 // user password is not empty. decryptWith undoes one string or stream with the object's key
 // (Algorithm 1), or with the file key itself for AES-256.
+//
+// The routines and the handler's functions are also in Rust (../rust, built to ../pdf.wasm): the exported names run
+// there once a program hands the module over, and the *Ts functions here until then or if it ever traps.
+
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 // ---- MD5 (RFC 1321) ------------------------------------------------------------------------
 
@@ -13,7 +19,7 @@ const MD5_SHIFT = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5
 /** the sine table of RFC 1321: floor(2^32 * |sin(i + 1)|) */
 const MD5_K = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0);
 
-export function md5(data: Uint8Array): Uint8Array {
+export function md5Ts(data: Uint8Array): Uint8Array {
   const total = Math.ceil((data.length + 9) / 64) * 64;
   const buf = new Uint8Array(total);
   buf.set(data);
@@ -72,7 +78,7 @@ export function md5(data: Uint8Array): Uint8Array {
 // ---- RC4 -----------------------------------------------------------------------------------
 
 /** RC4 (the stream cipher of PDF's revisions 2 and 3, and of AESV2-free V2 crypt filters). Encrypts and decrypts alike. */
-export function rc4(key: Uint8Array, data: Uint8Array): Uint8Array {
+export function rc4Ts(key: Uint8Array, data: Uint8Array): Uint8Array {
   if (key.length === 0) throw new Error("RC4 needs a key");
   const s = new Uint8Array(256);
   for (let i = 0; i < 256; i++) s[i] = i;
@@ -208,11 +214,12 @@ function decryptBlock(rk: Uint8Array, rounds: number, s: Uint8Array): void {
  * AES-CBC decryption of whole blocks (a trailing partial block is dropped). With `unpad`, the PKCS #5
  * padding is taken off when its last byte is a valid count, and the data kept whole when it is not.
  */
-export function aesCbcDecrypt(key: Uint8Array, iv: Uint8Array, data: Uint8Array, unpad: boolean): Uint8Array {
+export function aesCbcDecryptTs(key: Uint8Array, iv: Uint8Array, data: Uint8Array, unpad: boolean): Uint8Array {
   const { rk, rounds } = expandKey(key);
   const len = data.length - (data.length % 16);
   const out = new Uint8Array(len);
-  let prev = Uint8Array.from(iv.subarray(0, 16));
+  let prev = new Uint8Array(16);
+  prev.set(iv.subarray(0, 16));
   const block = new Uint8Array(16);
   for (let off = 0; off < len; off += 16) {
     const ct = data.subarray(off, off + 16);
@@ -233,11 +240,12 @@ export function aesCbcDecrypt(key: Uint8Array, iv: Uint8Array, data: Uint8Array,
 }
 
 /** AES-CBC encryption of whole blocks, with no padding (the revision 6 hash encrypts blocks it has made). */
-export function aesCbcEncrypt(key: Uint8Array, iv: Uint8Array, data: Uint8Array): Uint8Array {
+export function aesCbcEncryptTs(key: Uint8Array, iv: Uint8Array, data: Uint8Array): Uint8Array {
   if (data.length % 16 !== 0) throw new Error("AES encryption needs whole blocks");
   const { rk, rounds } = expandKey(key);
   const out = new Uint8Array(data.length);
-  const prev = Uint8Array.from(iv.subarray(0, 16));
+  const prev = new Uint8Array(16);
+  prev.set(iv.subarray(0, 16));
   const block = new Uint8Array(16);
   for (let off = 0; off < data.length; off += 16) {
     for (let i = 0; i < 16; i++) block[i] = data[off + i] ^ prev[i];
@@ -292,7 +300,7 @@ const H384 = PRIMES.slice(8, 16).map((p) => isqrt(BigInt(p) << 128n) & 0xfffffff
 
 const rotr32 = (x: number, n: number): number => (x >>> n) | (x << (32 - n));
 
-export function sha256(data: Uint8Array): Uint8Array {
+export function sha256Ts(data: Uint8Array): Uint8Array {
   const total = Math.ceil((data.length + 9) / 64) * 64;
   const buf = new Uint8Array(total);
   buf.set(data);
@@ -405,8 +413,8 @@ function sha512Family(data: Uint8Array, init: readonly bigint[], outBytes: numbe
   return full.subarray(0, outBytes);
 }
 
-export const sha512 = (data: Uint8Array): Uint8Array => sha512Family(data, H512, 64);
-export const sha384 = (data: Uint8Array): Uint8Array => sha512Family(data, H384, 48);
+export const sha512Ts = (data: Uint8Array): Uint8Array => sha512Family(data, H512, 64);
+export const sha384Ts = (data: Uint8Array): Uint8Array => sha512Family(data, H384, 48);
 
 // ---- the standard security handler ---------------------------------------------------------
 
@@ -478,7 +486,7 @@ const rc4Length = (s: StandardSecurity): number => (s.revision === 2 ? 5 : s.key
  * the permissions, the ID and, from revision 4 with the metadata unencrypted, FF FF FF FF; then, from
  * revision 3, fifty more MD5s of the key's own length.
  */
-export function fileKeyOf(s: StandardSecurity): Uint8Array {
+export function fileKeyOfTs(s: StandardSecurity): Uint8Array {
   const n = rc4Length(s);
   const tail: Uint8Array[] = [PAD, s.o.subarray(0, 32), Uint8Array.of(s.p & 255, (s.p >> 8) & 255, (s.p >> 16) & 255, (s.p >>> 24) & 255), s.id0];
   if (s.revision >= 4 && !s.encryptMetadata) tail.push(Uint8Array.of(255, 255, 255, 255));
@@ -492,7 +500,7 @@ export function fileKeyOf(s: StandardSecurity): Uint8Array {
  * under RC4 (Algorithm 4), or from revision 3 the padding and the ID's MD5 under RC4 twenty times
  * with the key changed each time (Algorithm 5; its first 16 bytes are the check, the rest is arbitrary).
  */
-export function userEntryOf(revision: number, key: Uint8Array, id0: Uint8Array): Uint8Array {
+export function userEntryOfTs(revision: number, key: Uint8Array, id0: Uint8Array): Uint8Array {
   if (revision === 2) return rc4(key, PAD);
   let x = rc4(key, md5(concat(PAD, id0)));
   for (let i = 1; i <= 19; i++) x = rc4(key.map((v) => v ^ i), x);
@@ -503,7 +511,7 @@ export function userEntryOf(revision: number, key: Uint8Array, id0: Uint8Array):
  * The file key when the empty user password is the right one, or null when it is not. Revisions 2 to 4
  * (RC4 and AES-128) use Algorithms 2, 4 and 5; revisions 5 and 6 (AES-256) use Algorithm 2.A.
  */
-export function openStandard(s: StandardSecurity): Uint8Array | null {
+export function openStandardTs(s: StandardSecurity): Uint8Array | null {
   if (s.revision >= 5) {
     if (s.u.length < 48 || s.ue.length < 32) return null;
     const pw = new Uint8Array(0);
@@ -518,7 +526,7 @@ export function openStandard(s: StandardSecurity): Uint8Array | null {
 }
 
 /** The key an object's strings or stream use under RC4 or AESV2 (Algorithm 1). */
-export function objectKey(key: Uint8Array, num: number, gen: number, aes: boolean): Uint8Array {
+export function objectKeyTs(key: Uint8Array, num: number, gen: number, aes: boolean): Uint8Array {
   const extra = aes ? SALT_AES : new Uint8Array(0);
   const m = concat(key, Uint8Array.of(num & 255, (num >> 8) & 255, (num >> 16) & 255, gen & 255, (gen >> 8) & 255), extra);
   return md5(m).subarray(0, Math.min(key.length + 5, 16));
@@ -531,9 +539,83 @@ export type CryptMethod = "rc4" | "aesv2" | "aesv3";
  * One string or stream undone. AES data starts with its 16-byte IV and carries PKCS #5 padding. AESV3
  * uses the file key itself; the others use the object's key.
  */
-export function decryptWith(method: CryptMethod, key: Uint8Array, num: number, gen: number, data: Uint8Array): Uint8Array {
+export function decryptWithTs(method: CryptMethod, key: Uint8Array, num: number, gen: number, data: Uint8Array): Uint8Array {
   if (method === "rc4") return rc4(objectKey(key, num, gen, false), data);
   const k = method === "aesv3" ? key : objectKey(key, num, gen, true);
   if (data.length < 16) return new Uint8Array(0);
   return aesCbcDecrypt(k, data.subarray(0, 16), data.subarray(16), true);
+}
+
+// ---- the routed names: pdf.wasm runs each once a program hands it the module, else the *Ts function above ----
+
+/** MD5 of bytes (md5Ts). */
+export function md5(data: Uint8Array): Uint8Array {
+  const out = wasm.call(3, [data]);
+  return out === NO_WASM ? md5Ts(data) : (out as Uint8Array);
+}
+
+/** RC4 of data under key (rc4Ts). */
+export function rc4(key: Uint8Array, data: Uint8Array): Uint8Array {
+  const out = wasm.call(4, [key, data]);
+  return out === NO_WASM ? rc4Ts(key, data) : (out as Uint8Array);
+}
+
+/** AES-CBC decryption of whole blocks (aesCbcDecryptTs). */
+export function aesCbcDecrypt(key: Uint8Array, iv: Uint8Array, data: Uint8Array, unpad: boolean): Uint8Array {
+  const out = wasm.call(5, [key, iv, data, unpad]);
+  return out === NO_WASM ? aesCbcDecryptTs(key, iv, data, unpad) : (out as Uint8Array);
+}
+
+/** AES-CBC encryption of whole blocks, no padding (aesCbcEncryptTs). */
+export function aesCbcEncrypt(key: Uint8Array, iv: Uint8Array, data: Uint8Array): Uint8Array {
+  const out = wasm.call(6, [key, iv, data]);
+  return out === NO_WASM ? aesCbcEncryptTs(key, iv, data) : (out as Uint8Array);
+}
+
+/** SHA-256 of bytes (sha256Ts). */
+export function sha256(data: Uint8Array): Uint8Array {
+  const out = wasm.call(7, [data]);
+  return out === NO_WASM ? sha256Ts(data) : (out as Uint8Array);
+}
+
+/** SHA-384 of bytes (sha384Ts). */
+export function sha384(data: Uint8Array): Uint8Array {
+  const out = wasm.call(8, [data]);
+  return out === NO_WASM ? sha384Ts(data) : (out as Uint8Array);
+}
+
+/** SHA-512 of bytes (sha512Ts). */
+export function sha512(data: Uint8Array): Uint8Array {
+  const out = wasm.call(9, [data]);
+  return out === NO_WASM ? sha512Ts(data) : (out as Uint8Array);
+}
+
+/** The file key of a revision 2 to 4 file (fileKeyOfTs). */
+export function fileKeyOf(s: StandardSecurity): Uint8Array {
+  const key = wasm.call(10, [s]);
+  return key === NO_WASM ? fileKeyOfTs(s) : (key as Uint8Array);
+}
+
+/** The user entry /U of a revision 2 to 4 file with this key (userEntryOfTs). */
+export function userEntryOf(revision: number, key: Uint8Array, id0: Uint8Array): Uint8Array {
+  const entry = wasm.call(11, [revision, key, id0]);
+  return entry === NO_WASM ? userEntryOfTs(revision, key, id0) : (entry as Uint8Array);
+}
+
+/** The file key when the empty user password opens the file, or null (openStandardTs). */
+export function openStandard(s: StandardSecurity): Uint8Array | null {
+  const key = wasm.call(12, [s]);
+  return key === NO_WASM ? openStandardTs(s) : (key as Uint8Array | null);
+}
+
+/** The key an object's strings or stream use (objectKeyTs). */
+export function objectKey(key: Uint8Array, num: number, gen: number, aes: boolean): Uint8Array {
+  const out = wasm.call(13, [key, num, gen, aes]);
+  return out === NO_WASM ? objectKeyTs(key, num, gen, aes) : (out as Uint8Array);
+}
+
+/** One string or stream undone (decryptWithTs). */
+export function decryptWith(method: CryptMethod, key: Uint8Array, num: number, gen: number, data: Uint8Array): Uint8Array {
+  const out = wasm.call(14, [method, key, num, gen, data]);
+  return out === NO_WASM ? decryptWithTs(method, key, num, gen, data) : (out as Uint8Array);
 }

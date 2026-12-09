@@ -298,6 +298,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-pdf"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-plan"
 version = "0.1.0"
 dependencies = [

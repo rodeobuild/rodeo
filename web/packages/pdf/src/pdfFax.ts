@@ -13,6 +13,9 @@
 // is an error. Rows and Columns come from the parms; for a picture the stream's Height and Width stand in
 // when the parms leave them out (faxParms).
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** The decoding parameters of a CCITTFaxDecode filter, with Table 11's defaults filled in. */
 export interface FaxParms {
   /** below 0: pure two-dimensional (Group 4); 0: one-dimensional (Group 3); above 0: mixed, with a tag bit per line */
@@ -285,7 +288,7 @@ function packLine(changes: readonly number[], columns: number, blackBit: number,
 }
 
 /** The rows of the data, with how the decoding ended (see FaxDecoded). */
-export function ccittFaxDetail(data: Uint8Array, parms: FaxParms): FaxDecoded {
+export function ccittFaxDetailTs(data: Uint8Array, parms: FaxParms): FaxDecoded {
   const columns = Math.floor(parms.Columns);
   if (!(columns >= 1)) throw new Error("the fax picture has no columns");
   const rowBytes = Math.ceil(columns / 8);
@@ -334,8 +337,8 @@ export function ccittFaxDetail(data: Uint8Array, parms: FaxParms): FaxDecoded {
 }
 
 /** The packed 1-bit rows of a CCITT fax stream, as the PDF filter gives them (see FaxDecoded for the damage rules). */
-export function ccittFax(data: Uint8Array, parms: FaxParms): Uint8Array {
-  return ccittFaxDetail(data, parms).bits;
+export function ccittFaxTs(data: Uint8Array, parms: FaxParms): Uint8Array {
+  return ccittFaxDetailTs(data, parms).bits;
 }
 
 /**
@@ -343,7 +346,7 @@ export function ccittFax(data: Uint8Array, parms: FaxParms): Uint8Array {
  * `picture` gives the stream's Width and Height: Columns defaults to the Width (the picture's rows must be
  * its width, where the table's 1728 would not be) and Rows to the Height.
  */
-export function faxParms(o: FaxOptions | null, picture: { width: number; height: number } | null): FaxParms {
+export function faxParmsTs(o: FaxOptions | null, picture: { width: number; height: number } | null): FaxParms {
   const int = (v: unknown, dflt: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : dflt);
   const flag = (v: unknown, dflt: boolean): boolean => (typeof v === "boolean" ? v : dflt);
   return {
@@ -356,6 +359,24 @@ export function faxParms(o: FaxOptions | null, picture: { width: number; height:
     BlackIs1: flag(o?.BlackIs1, false),
     DamagedRowsBeforeError: int(o?.DamagedRowsBeforeError, 0),
   };
+}
+
+/** The rows of a CCITT fax stream with how the decoding ended (ccittFaxDetailTs): read in pdf.wasm once a program hands it the module. */
+export function ccittFaxDetail(data: Uint8Array, parms: FaxParms): FaxDecoded {
+  const d = wasm.call(0, [data, parms]);
+  return d === NO_WASM ? ccittFaxDetailTs(data, parms) : (d as FaxDecoded);
+}
+
+/** The packed 1-bit rows of a CCITT fax stream (ccittFaxTs): read in pdf.wasm once a program hands it the module. */
+export function ccittFax(data: Uint8Array, parms: FaxParms): Uint8Array {
+  const bits = wasm.call(1, [data, parms]);
+  return bits === NO_WASM ? ccittFaxTs(data, parms) : (bits as Uint8Array);
+}
+
+/** The filter's parameters from a DecodeParms dictionary (faxParmsTs): read in pdf.wasm once a program hands it the module. */
+export function faxParms(o: FaxOptions | null, picture: { width: number; height: number } | null): FaxParms {
+  const parms = wasm.call(2, [o, picture]);
+  return parms === NO_WASM ? faxParmsTs(o, picture) : (parms as FaxParms);
 }
 
 /** Every code of a colour as a bit string: the terminating, the make-up and the extended make-up codes; for the checks. */

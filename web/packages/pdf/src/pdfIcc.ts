@@ -11,12 +11,12 @@ export interface IccColor {
   rgb(r: number, g: number, b: number): [number, number, number];
 }
 
-type Curve = (x: number) => number;
+export type Curve = (x: number) => number;
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /** sRGB's transfer function: linear light (0 to 1) to the encoded value. */
-const srgbEncode = (l: number): number => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
+export const srgbEncode = (l: number): number => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
 
 /** XYZ (D65) to linear sRGB, the sRGB matrix. */
 const SRGB_FROM_XYZ = [
@@ -157,7 +157,7 @@ export interface IccCmykColor {
 }
 
 /** Lab (D50, the profile connection space) to sRGB: the D50 white, Bradford to D65, then sRGB's matrix and curve. */
-function labToSrgb(l: number, a: number, b: number): [number, number, number] {
+export function labToSrgb(l: number, a: number, b: number): [number, number, number] {
   const fy = (l + 16) / 116;
   const fx = fy + a / 500;
   const fz = fy - b / 200;
@@ -222,7 +222,7 @@ export function iccCmykColor(b: Uint8Array): IccCmykColor | null {
     const inCh = b[o + 8];
     const outCh = b[o + 9];
     const grid = b[o + 10];
-    if (inCh !== 4 || outCh !== 3 || grid < 2) return null;
+    if (inCh !== 4 || outCh !== 3 || !(grid >= 2)) return null;
     // a lut16 has its own table lengths, and 16-bit samples; a lut8 has 256 samples a table
     const wide = type === "mft2";
     const nIn = wide ? v.getUint16(o + 48) : 256;
