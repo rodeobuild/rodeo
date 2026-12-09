@@ -81,6 +81,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-brep"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-c4d"
 version = "0.1.0"
 dependencies = [
@@ -180,6 +188,14 @@ dependencies = [
 
 [[package]]
 name = "rodeo-fbx"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-fcstd"
 version = "0.1.0"
 dependencies = [
  "rodeo-codecs",
@@ -316,6 +332,14 @@ dependencies = [
 name = "rodeo-maya"
 version = "0.1.0"
 dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-mcad"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
  "rodeo-format",
 ]
 

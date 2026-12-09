@@ -6,3 +6,4 @@
 export type * from "./brep.ts";
 export { loadOcct, type Occt, type OcctFace, type OcctLoader, type OcctMesh, type OcctNode, type OcctParams, type OcctResult } from "./occt.ts";
 export { bodyMesher, brepToStep, meshBreps, writeBrep } from "./brepStep.ts";
+export { wasm } from "./wasm.ts";

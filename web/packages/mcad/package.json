@@ -17,10 +17,12 @@
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
-    }
+    },
+    "./mcad.wasm": "./mcad.wasm"
   },
   "files": [
     "dist/",
+    "mcad.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"

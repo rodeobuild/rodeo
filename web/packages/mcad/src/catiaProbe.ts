@@ -80,6 +80,9 @@ export interface CatiaProbe {
   finjpl: { offset: number; type: number }[];
 }
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 const MAGIC = "V5_CFV2\0";
 const DIRECTORY_TITLE = "CATIA_V5 CB0001\0";
 const DIRECTORY_END = "CB__END";
@@ -203,11 +206,19 @@ function saveVersionAfter(bytes: Uint8Array, at: number): CatiaSaveVersion {
 const tupleKey = (t: CatiaSaveVersion): string => [t.version, t.release, t.servicePack, t.buildDate, t.hotFix].join("|");
 
 /**
- * Reads a CATIA V5 file's outer header, its containers' stream directories, its save release and its markers. Throws
- * when the file doesn't open with the V5_CFV2 magic; a damaged directory gives no descriptors, and is reported by
- * directoryOk.
+ * Reads a CATIA V5 file's outer header, its containers' stream directories, its save release and its markers, in
+ * catia.rs once `wasm` has the module, else in probeCatiaTs. Throws when the file doesn't open with the V5_CFV2 magic.
  */
 export function probeCatia(bytes: Uint8Array): CatiaProbe {
+  const out = wasm.call(1, [bytes]);
+  return out === NO_WASM ? probeCatiaTs(bytes) : (out as CatiaProbe);
+}
+
+/**
+ * The TypeScript reading (probeCatia's fallback): a damaged directory gives no descriptors, and is reported by
+ * directoryOk; a file without the V5_CFV2 magic throws.
+ */
+export function probeCatiaTs(bytes: Uint8Array): CatiaProbe {
   if (!hasAt(bytes, 0, MAGIC)) throw new Error("this isn't a CATIA V5 file: it does not open with the V5_CFV2 magic");
   const size = bytes.length;
   const dirOffset = u32be(bytes, 8);

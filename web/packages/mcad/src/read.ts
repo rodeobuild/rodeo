@@ -23,7 +23,9 @@ import { readFcstd } from "@rodeo.build/fcstd";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { OcctLoader } from "@rodeo.build/brep";
 import { readStep } from "@rodeo.build/step/read";
+import { NO_WASM } from "@rodeo.build/format";
 import { sniffOf } from "./sniff.ts";
+import { wasm } from "./wasm.ts";
 
 export { sniffOf } from "./sniff.ts";
 
@@ -191,9 +193,16 @@ export async function readNative(bytes: Uint8Array, name: string, convert: CadCo
 /**
  * A Solid Edge file's Parasolid transmit streams (any `.X_B` stream in its PARASOLID storage; its sketches are
  * partitions, `.P_B`, and are not taken), each from the PS signature after the text header that ends at
- * END_OF_HEADER, in path order. None for a file that isn't a compound file or holds no such stream.
+ * END_OF_HEADER, in path order. None for a file that isn't a compound file or holds no such stream. Scanned in
+ * transmit.rs once `wasm` has the module, else in solidEdgeTransmitStreamsTs.
  */
 export function solidEdgeTransmitStreams(bytes: Uint8Array): Uint8Array[] {
+  const out = wasm.call(3, [bytes]);
+  return out === NO_WASM ? solidEdgeTransmitStreamsTs(bytes) : (out as Uint8Array[]);
+}
+
+/** The TypeScript scan (solidEdgeTransmitStreams' fallback). */
+export function solidEdgeTransmitStreamsTs(bytes: Uint8Array): Uint8Array[] {
   if (!isCompoundFile(bytes)) return [];
   let streams: Map<string, () => Uint8Array>;
   try {
