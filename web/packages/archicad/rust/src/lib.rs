@@ -5,6 +5,7 @@
 
 pub mod attributes;
 pub mod classifications;
+pub mod construction;
 pub mod gdl_params;
 pub mod geometry;
 pub mod mesh_cache;
@@ -101,6 +102,8 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// pln.ts's container: 11 to 16, 20 and 22 to 28 (container() above). meshCache.ts's: 120 to 125 (mesh_cache.rs).
 /// geometry.ts's: 41 readDrawing([id, bytes, viewKinds]), 42 fillContours([bytes, k]), 130 findImage([bytes]),
 /// 131 readRoles([bytes]), 132 arcEdge([x1, y1, x2, y2, angle]), 133 readPlacement([bytes, imageEnd, rolesAt, ac25]).
+/// construction.ts's first half (construction.rs): 140 readWall … 159 frameCurtain21 (its probe list is in construction::probe).
+/// Operations 30 to 39 are reserved for construction.ts's second half and are not routed yet.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => attributes::read_attributes(&Objects::from_value(&input)?),
@@ -131,6 +134,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         10..=16 | 20 | 22..=28 => container(op, &input),
         120..=125 => mesh_cache::probe(op, &input),
         130..=133 => geometry::probe(op, &input),
+        140..=159 => construction::probe(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

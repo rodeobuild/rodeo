@@ -475,7 +475,7 @@ interface Frame {
 }
 
 /** The class data's start and the Archicad version, from the base-class chain (or, with no GUID repeated, Archicad 21's framing). */
-function frameOf(d: Uint8Array): Frame | null {
+export function frameOf(d: Uint8Array): Frame | null {
   if (d.length < 43) return null;
   const end = 39 + u32(d, 35);
   if (end > d.length) return null;
@@ -497,7 +497,7 @@ function frameOf(d: Uint8Array): Frame | null {
  * blocks' own tag and 03 00 00) and the element's data from byte 56. Checked on the walls and slabs of a public
  * Archicad 21 archive (2026-12-07): each length word meets the end of its first section.
  */
-function frame21(d: Uint8Array, end: number): Frame | null {
+export function frame21(d: Uint8Array, end: number): Frame | null {
   if (d.length < 60 || d[40] === 0) return null;
   if (45 + u32(d, 41) !== end) return null;
   if (u16(d, 51) !== 4 || d[53] !== 3 || d[54] !== 0 || d[55] !== 0) return null;
@@ -512,7 +512,7 @@ function frame21(d: Uint8Array, end: number): Frame | null {
  * wall's at 47, a segment's and a frame's at 49), and the class data starts right after it. All 144 such
  * objects of that archive frame this way (4 walls, 8 segments, 104 frames, 28 panels).
  */
-function frameCurtain21(d: Uint8Array): Frame | null {
+export function frameCurtain21(d: Uint8Array): Frame | null {
   if (d.length < 60) return null;
   const end = 39 + u32(d, 35);
   if (end > d.length || end < 60) return null;
@@ -527,7 +527,7 @@ function frameCurtain21(d: Uint8Array): Frame | null {
  * bytes, 01 00 and an i32 (0) at +13, the serial (u32 at +19), then the ID (01 00, u32 count, UTF-16) at +23.
  * The walls' own fields follow the ID (not read yet).
  */
-function curtainHeader21(d: Uint8Array, at: number): { layer: number; story: number; id: string; end: number } {
+export function curtainHeader21(d: Uint8Array, at: number): { layer: number; story: number; id: string; end: number } {
   need(at + 23 + 6 <= d.length && u16(d, at + 13) === 1, "no Archicad 21 curtain wall header");
   const s = utf16At(d, at + 23);
   need(!!s && s.text.length > 0 && s.end <= d.length, "no Archicad 21 curtain wall ID");
@@ -541,7 +541,7 @@ interface Link {
 }
 
 /** The links section after the first section. */
-function linksOf(d: Uint8Array): Link[] {
+export function linksOf(d: Uint8Array): Link[] {
   const out: Link[] = [];
   let p = 39 + u32(d, 35);
   if (p + 6 > d.length) return out;
@@ -568,7 +568,7 @@ function linksOf(d: Uint8Array): Link[] {
 }
 
 /** Targets of the links of a type, either side, in order. */
-function linked(links: readonly Link[], type: string): string[] {
+export function linked(links: readonly Link[], type: string): string[] {
   const out: string[] = [];
   for (const l of links) if (l.type === type) out.push(...l.targets);
   return out;
@@ -576,14 +576,14 @@ function linked(links: readonly Link[], type: string): string[] {
 
 const finite = (...v: number[]): boolean => v.every((x) => Number.isFinite(x) && Math.abs(x) < 1e7);
 
-function need(ok: boolean, what: string): void {
+export function need(ok: boolean, what: string): void {
   if (!ok) throw new Error(what);
 }
 
 const pt2 = (d: Uint8Array, o: number): Point2 => ({ x: f64(d, o), y: f64(d, o + 8) });
 
 /** The 3D box (x0, y0, x1, y1, z0, z1) at o; null when zero or not finite. */
-function boxAt(d: Uint8Array, o: number): Box3 | null {
+export function boxAt(d: Uint8Array, o: number): Box3 | null {
   if (o < 0 || o + 48 > d.length) return null;
   const v = [0, 1, 2, 3, 4, 5].map((k) => f64(d, o + 8 * k));
   if (!finite(...v) || v.every((x) => x === 0) || v[0] > v[2] || v[1] > v[3] || v[4] > v[5]) return null;
@@ -591,7 +591,7 @@ function boxAt(d: Uint8Array, o: number): Box3 | null {
 }
 
 /** An overridable attribute at o: 03 00, flag, 01 00, i32 (27, 29) or 02 00, flag, i32 (25). */
-function overridable(d: Uint8Array, o: number): { value: Overridable; end: number } {
+export function overridable(d: Uint8Array, o: number): { value: Overridable; end: number } {
   const v = u16(d, o);
   if (v === 3 && u16(d, o + 3) === 1) return { value: { index: i32(d, o + 5), overridden: d[o + 2] !== 0 }, end: o + 9 };
   if (v === 2) return { value: { index: i32(d, o + 3), overridden: d[o + 2] !== 0 }, end: o + 7 };
@@ -599,7 +599,7 @@ function overridable(d: Uint8Array, o: number): { value: Overridable; end: numbe
 }
 
 /** 01 00 + i32 at o. */
-function attr(d: Uint8Array, o: number): number {
+export function attr(d: Uint8Array, o: number): number {
   need(u16(d, o) === 1, `no attribute at ${o}`);
   return i32(d, o + 2);
 }
@@ -617,7 +617,7 @@ interface Header {
 }
 
 /** The element header at p, or null when it doesn't read as one there. */
-function headerAt(d: Uint8Array, p: number, f: Frame, isWall: boolean): Omit<Header, "links" | "frame"> | null {
+export function headerAt(d: Uint8Array, p: number, f: Frame, isWall: boolean): Omit<Header, "links" | "frame"> | null {
   if (p + 30 >= f.end || d[p + 1] !== 1 || d[p + 2] !== 0) return null;
   const layer = i32(d, p + 3);
   const story = (u16(d, p + 7) << 16) >> 16;
@@ -650,7 +650,7 @@ function headerAt(d: Uint8Array, p: number, f: Frame, isWall: boolean): Omit<Hea
  * m bytes and a u32 (roofs and shells keep 8 bytes more there), in 28 the u32 m and m bytes; it is
  * looked for over a few bytes.
  */
-function headerOf(d: Uint8Array, isWall: boolean, isSlab = false): Header {
+export function headerOf(d: Uint8Array, isWall: boolean, isSlab = false): Header {
   const f = frameOf(d);
   if (!f) throw new Error("no frame");
   if (f.version === 21) return header21(d, f, isWall, isSlab);
@@ -674,7 +674,7 @@ function headerOf(d: Uint8Array, isWall: boolean, isSlab = false): Header {
  * (+23) and 01 00 and a u32 count of 22-byte gable records (+29), then the element ID (01 00, u32 count, UTF-16)
  * at +35 after the gables, or at +23 for a slab, which has neither list. Other classes are not read yet.
  */
-function header21(d: Uint8Array, f: Frame, isWall: boolean, isSlab: boolean): Header {
+export function header21(d: Uint8Array, f: Frame, isWall: boolean, isSlab: boolean): Header {
   need(isWall || isSlab, "Archicad 21 element header read for walls and slabs only");
   const p = f.at;
   const gables: string[] = [];
@@ -694,14 +694,14 @@ function header21(d: Uint8Array, f: Frame, isWall: boolean, isSlab: boolean): He
   return { version: 21, layer: u16(d, p + 1), story: (u16(d, p + 3) << 16) >> 16, id: s.text, end: s.end, gables, links: linksOf(d), frame: f };
 }
 
-function baseOf(o: ArchicadObject, h: Header): ConstructionBase {
+export function baseOf(o: ArchicadObject, h: Header): ConstructionBase {
   return { guid: o.guid, id: h.id, floor: linked(h.links, LINK.floor)[0] ?? null, story: h.story, layer: h.layer, version: h.version };
 }
 
 // ---- polygons ----------------------------------------------------------------------------------
 
 /** A Polygon2D at p (02 01 + size), or null when there isn't a well-formed one. */
-function polygonAt(d: Uint8Array, p: number): { polygon: Polygon; end: number } | null {
+export function polygonAt(d: Uint8Array, p: number): { polygon: Polygon; end: number } | null {
   if (p + 9 > d.length || d[p] !== 2 || d[p + 1] !== 1 || d[p + 6] > 1 || (u16(d, p + 7) !== 0x1f && u16(d, p + 7) !== 0x0f)) return null;
   const end = p + 6 + u32(d, p + 2);
   if (end > d.length) return null;
@@ -734,7 +734,8 @@ function polygonAt(d: Uint8Array, p: number): { polygon: Polygon; end: number } 
     const a = ends[c] + 1;
     const b = ends[c + 1];
     // two points make a contour when both edges are arcs (a circle)
-    if (b - a < (nA > 0 ? 2 : 3)) return null;
+    // a contour ending past the last vertex is malformed (pts[b] was undefined, and its .x threw a TypeError)
+    if (b - a < (nA > 0 ? 2 : 3) || b > nV) return null;
     const first = pts[a];
     const last = pts[b];
     if (Math.abs(first.x - last.x) > 1e-6 || Math.abs(first.y - last.y) > 1e-6) return null;
@@ -792,7 +793,7 @@ export function flattenPolygon(p: Polygon, step = Math.PI / 18): Point2[][] {
 }
 
 /** The first well-formed polygon from `from`, within `span` bytes. */
-function findPolygon(d: Uint8Array, from: number, to: number, span = 512): { polygon: Polygon; end: number; at: number } | null {
+export function findPolygon(d: Uint8Array, from: number, to: number, span = 512): { polygon: Polygon; end: number; at: number } | null {
   for (let p = from; p < Math.min(to, from + span); p++) {
     if (d[p] !== 2 || d[p + 1] !== 1) continue;
     const r = polygonAt(d, p);
@@ -802,7 +803,7 @@ function findPolygon(d: Uint8Array, from: number, to: number, span = 512): { pol
 }
 
 /** Edge records after a slab or roof outline: 01 00 01 00, count, records, then the default record. */
-function edgesAt(d: Uint8Array, p: number, end: number): { edges: SlabEdge[]; side: Overridable | null } {
+export function edgesAt(d: Uint8Array, p: number, end: number): { edges: SlabEdge[]; side: Overridable | null } {
   if (p + 8 > end || u16(d, p) !== 1 || u16(d, p + 2) !== 1) return { edges: [], side: null };
   const n = u32(d, p + 4);
   let q = p + 8;
@@ -828,7 +829,7 @@ function edgesAt(d: Uint8Array, p: number, end: number): { edges: SlabEdge[]; si
 
 // ---- walls -------------------------------------------------------------------------------------
 
-function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Wall {
+export function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Wall {
   const d = o.data;
   const h = headerOf(d, true);
   if (h.version === 21) return readWall21(o, h, byGuid);
@@ -942,7 +943,7 @@ function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
  * line's location and offset, the building material, the structure and the composite. So the wall is taken as
  * straight, its reference line as its centre, with no footprint or 3D box stored.
  */
-function readWall21(o: ArchicadObject, h: Header, byGuid: ReadonlyMap<string, ArchicadObject>): Wall {
+export function readWall21(o: ArchicadObject, h: Header, byGuid: ReadonlyMap<string, ArchicadObject>): Wall {
   const d = o.data;
   const E = h.end;
   need(E + 0xaa + 8 <= h.frame.end, "short Archicad 21 wall");
@@ -994,7 +995,7 @@ function readWall21(o: ArchicadObject, h: Header, byGuid: ReadonlyMap<string, Ar
   };
 }
 
-const WALL_FIELDS = [3, 0, 2, 0, 2, 0, 2, 0, 1, 0];
+export const WALL_FIELDS = [3, 0, 2, 0, 2, 0, 2, 0, 1, 0];
 
 /**
  * Whether the wall body has the 41-byte block at F+28, where 25's second gable list starts: 01 05 00 01 00, 35 zero
@@ -1003,7 +1004,7 @@ const WALL_FIELDS = [3, 0, 2, 0, 2, 0, 2, 0, 1, 0];
  * the composite directly. The five other walls of those files have no such block and read through 25's list. Its
  * meaning is not known (2026-12-08).
  */
-function wallBlock41(d: Uint8Array, F: number): boolean {
+export function wallBlock41(d: Uint8Array, F: number): boolean {
   const o = F + 28;
   if (o + 41 > d.length) return false;
   if (d[o] !== 1 || d[o + 1] !== 5 || d[o + 2] !== 0 || d[o + 3] !== 1 || d[o + 4] !== 0 || d[o + 40] !== 1) return false;
@@ -1013,7 +1014,7 @@ function wallBlock41(d: Uint8Array, F: number): boolean {
 
 // ---- slabs -------------------------------------------------------------------------------------
 
-function readSlab(o: ArchicadObject): Slab {
+export function readSlab(o: ArchicadObject): Slab {
   const d = o.data;
   const h = headerOf(d, false, true);
   if (h.version === 21) return readSlab21(o, h);
@@ -1057,7 +1058,7 @@ function readSlab(o: ArchicadObject): Slab {
  * located: the surfaces are read as -1 (no attribute) and there are no edge records. The Roof story's slab has a
  * level of 0.3 m and thickness 0.3 m, so its top is 3.3 m, where the parapets of the same building stand.
  */
-function readSlab21(o: ArchicadObject, h: Header): Slab {
+export function readSlab21(o: ArchicadObject, h: Header): Slab {
   const d = o.data;
   const E = h.end;
   const level = f64(d, E);
@@ -1091,7 +1092,7 @@ function readSlab21(o: ArchicadObject, h: Header): Slab {
 // after a roof's or shell's two surfaces: two attributes (not the building material), then a u16 and
 // 02 00 02 00 02 00 (as a wall's), the building material, and 12 bytes on the structure (u16 1 basic,
 // 2 composite) and the composite
-function shellBase(d: Uint8Array, E: number): { thickness: number; surfaces: [Overridable, Overridable]; buildingMaterial: number; composite: number; structure: "basic" | "composite" | null; o: number } {
+export function shellBase(d: Uint8Array, E: number): { thickness: number; surfaces: [Overridable, Overridable]; buildingMaterial: number; composite: number; structure: "basic" | "composite" | null; o: number } {
   const thickness = f64(d, E + 1);
   const a = overridable(d, E + 9);
   const b = overridable(d, a.end);
@@ -1102,7 +1103,7 @@ function shellBase(d: Uint8Array, E: number): { thickness: number; surfaces: [Ov
   return { thickness, surfaces: [a.value, b.value], buildingMaterial, composite, structure: kind === 1 ? "basic" : kind === 2 ? "composite" : null, o: b.end + 42 };
 }
 
-function readRoof(o: ArchicadObject): Roof {
+export function readRoof(o: ArchicadObject): Roof {
   const d = o.data;
   const h = headerOf(d, false);
   const E = h.end;
@@ -1590,7 +1591,7 @@ function readMorph(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject
 }
 
 /** Where `pat` first is in d[from, to), or -1. */
-function findBytes(d: Uint8Array, pat: readonly number[], from: number, to: number): number {
+export function findBytes(d: Uint8Array, pat: readonly number[], from: number, to: number): number {
   for (let p = from; p + pat.length <= to; p++) {
     let k = 0;
     while (k < pat.length && d[p + k] === pat[k]) k++;
