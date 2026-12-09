@@ -75,7 +75,11 @@ function wrap(tokens: readonly string[], width: number): string[] {
 
 const seq = (letter: string, n: number): string => letter + String(n).padStart(7);
 
-/** The model as an IGES file whose title is `title` (the file's base name, "drawing" if none); `trimmed` makes each face a trimmed surface of its own. */
+/**
+ * The model as an IGES file whose title is `title` (the file's base name, "drawing" if none); `trimmed` makes each face a
+ * trimmed surface of its own. step.wasm's op 51 writes the same text to the bit (stepWriteWasm.check), but it is slower
+ * than this on a big model (1.9 s against 1.5 s for 96,000 triangles), so the TypeScript writes it.
+ */
 export function exportIges(model: Model3D, trimmed: boolean, base: string, now = new Date()): IgesExport {
   const ents: Entity[] = [];
   /** Adds an entity, returning its directory entry's number (its pointer); `props` are property entities it carries. */

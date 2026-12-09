@@ -82,7 +82,11 @@ const PROTOCOL: Record<StepVersion, { context: string; name: string; year: numbe
   ap242: { context: "Managed model based 3d engineering", name: "ap242_managed_model_based_3d_engineering", year: 2011 },
 };
 
-/** The model as a STEP file whose product is named `title` (the file's base name, "drawing" if none); `trimmed` makes each face a body of its own; `version` picks the AP. */
+/**
+ * The model as a STEP file whose product is named `title` (the file's base name, "drawing" if none); `trimmed` makes each
+ * face a body of its own; `version` picks the AP. step.wasm's op 50 writes the same text to the bit (stepWriteWasm.check),
+ * but it is not faster on the largest public sample (897 ms against 818), so the TypeScript writes it.
+ */
 export function exportStep(model: Model3D, trimmed: boolean, title: string, now = new Date(), version: StepVersion = STEP_DEFAULT): StepExport {
   if (!STEP_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write STEP ${version} (it writes ${STEP_VERSIONS.join(", ")})`);
   const base = title || "drawing";

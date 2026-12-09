@@ -17,6 +17,10 @@ pub mod pmi;
 pub mod split;
 pub mod tess;
 pub mod views;
+pub mod bodies;
+pub mod faces;
+pub mod write;
+pub mod write_iges;
 
 use layers::{box_of_positions, box_of_shape, extremes_of_shape, latin, layer_of_mesh, layers_of_step, refs_of, statements_of, strings_of, Bounds};
 use rodeo_format::{Obj, Value};
@@ -264,7 +268,63 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         40..=46 => pmi::probe(op, &input),
         // savedViewsOf, shownInOf and pmiClassesOf (views.rs)
         47..=49 => views::probe(op, &input),
+        // exportStep: [model (write.ts's gatherModel), trimmed, title, now (ms), version] (write.rs)
+        50 => {
+            let model = write::model_of(input.at(0))?;
+            write::export_step(&model, matches!(input.at(1), Value::Bool(true)), str_of(input.at(2))?, num_of(input.at(3))?, str_of(input.at(4))?)
+        }
+        // exportIges: [model, trimmed, base, now (ms)] (write_iges.rs)
+        51 => {
+            let model = write::model_of(input.at(0))?;
+            write_iges::export_iges(&model, matches!(input.at(1), Value::Bool(true)), str_of(input.at(2))?, num_of(input.at(3))?)
+        }
+        // probes of bodies.ts: objectBodies of [pieces] (pieces as { color, triangles }): { pts, bodies, colours } as the TypeScript gives them
+        52 => {
+            let mut pieces = Vec::new();
+            for p in input.at(0).as_arr().unwrap_or(&[]) {
+                pieces.push(bodies::Piece { color: str_of(p.get("color"))?.to_string(), triangles: write::tris_of(p.get("triangles"))? });
+            }
+            let ob = bodies::object_bodies(&pieces);
+            let bodies_v = Value::Arr(
+                ob.bodies
+                    .iter()
+                    .map(|b| Value::Arr(b.iter().map(|f| Value::from(Obj::new().set("v", Value::Nums(f.v.iter().map(|&x| x as f64).collect())).set("color", ob.colours[f.color].clone()))).collect()))
+                    .collect(),
+            );
+            Ok(Value::from(Obj::new().set("pts", Value::Arr(ob.pts.iter().map(|p| Value::Nums(p.to_vec())).collect())).set("bodies", bodies_v)))
+        }
+        // probe facePlane: [v (corner numbers), pts] -> null or { n, x }
+        53 => {
+            let v: Vec<usize> = input.at(0).nums().unwrap_or_default().iter().map(|&x| x as usize).collect();
+            let pts: Vec<bodies::V3> = input.at(1).as_arr().unwrap_or(&[]).iter().map(|p| { let n = p.nums().unwrap_or_default(); [n[0], n[1], n[2]] }).collect();
+            let f = bodies::Face { v, color: 0 };
+            Ok(match bodies::face_plane(&f, &pts) {
+                None => Value::Null,
+                Some((n, x)) => Value::from(Obj::new().set("n", n.to_vec()).set("x", x.to_vec())),
+            })
+        }
+        // probe closes: [faces as corner numbers (an array of number arrays)] -> bool
+        54 => {
+            let faces: Vec<bodies::Face> = input.at(0).as_arr().unwrap_or(&[]).iter().map(|f| bodies::Face { v: f.nums().unwrap_or_default().iter().map(|&x| x as usize).collect(), color: 0 }).collect();
+            Ok(Value::Bool(bodies::closes(&faces)))
+        }
         _ => Err(format!("no operation {op}")),
+    }
+}
+
+/// A string argument, or the TypeScript's when it can't be given (a lone surrogate).
+fn str_of(v: &Value) -> Result<&str, String> {
+    match v {
+        Value::Str(s) => Ok(s.as_str()),
+        _ => Err(rodeo_format::wasm::to_typescript("an argument that is not a string")),
+    }
+}
+
+/// A number argument.
+fn num_of(v: &Value) -> Result<f64, String> {
+    match v {
+        Value::Num(n) => Ok(*n),
+        _ => Err(rodeo_format::wasm::to_typescript("an argument that is not a number")),
     }
 }
 
