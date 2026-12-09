@@ -18,10 +18,12 @@
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
-    }
+    },
+    "./vwx.wasm": "./vwx.wasm"
   },
   "files": [
     "dist/",
+    "vwx.wasm",
     "csg.wasm",
     "README.md",
     "LICENSE",

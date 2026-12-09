@@ -547,6 +547,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-vwx"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-worksheet"
 version = "0.1.0"
 dependencies = [

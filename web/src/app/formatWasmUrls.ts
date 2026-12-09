@@ -69,5 +69,6 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   vox: () => new URL("../../packages/vox/vox.wasm", import.meta.url),
   vrml: () => new URL("../../packages/vrml/vrml.wasm", import.meta.url),
   vwplugin: () => new URL("../../packages/vwplugin/vwplugin.wasm", import.meta.url),
+  vwx: () => new URL("../../packages/vwx/vwx.wasm", import.meta.url),
   worksheet: () => new URL("../../packages/worksheet/worksheet.wasm", import.meta.url),
 };
