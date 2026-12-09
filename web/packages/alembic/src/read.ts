@@ -673,7 +673,7 @@ function readArchive(bytes: Uint8Array): AbcRead {
   }
 
   const w: Walk = {
-    o, meta, parts: [], skipped: {}, warnings: [], objects: 0, schemas: {}, animated: [], subds: [],
+    o, meta, parts: [], skipped: Object.create(null) as Record<string, number>, warnings: [], objects: 0, schemas: Object.create(null) as Record<string, number>, animated: [], subds: [],
   };
   const top = o.groupOf(root, 2);
   if (top !== undefined) visit(w, top, "", IDENTITY, undefined, 0, REVERSE_FACES, true);

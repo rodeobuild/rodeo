@@ -3,6 +3,7 @@
 // the package's TypeScript does the work.
 
 export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
+  alembic: () => new URL("../../packages/alembic/alembic.wasm", import.meta.url),
   codecs: () => new URL("../../packages/codecs/codecs.wasm", import.meta.url),
   off: () => new URL("../../packages/off/off.wasm", import.meta.url),
 };

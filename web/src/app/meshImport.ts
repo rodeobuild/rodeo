@@ -648,7 +648,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "c4d":
       return (await import("@rodeo.build/c4d")).readC4d(bytes, name);
     case "abc":
-      return (await import("@rodeo.build/alembic")).readAbc(bytes, name);
+      return (await withWasm(import("@rodeo.build/alembic"), "alembic")).readAbc(bytes, name);
     case "off":
       return (await withWasm(import("@rodeo.build/off"), "off")).readOff(bytes, name);
     case "vox":
