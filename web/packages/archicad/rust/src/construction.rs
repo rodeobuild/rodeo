@@ -707,7 +707,11 @@ pub fn arc_centre(a: Point2, b: Point2, angle: f64) -> Option<Point2> {
     })
 }
 
-/// A polygon's contours as points only, arcs replaced by chords no more than `step` radians apart (flattenPolygon).
+/// The largest turn an Archicad polygon arc can have (ARC_LIMIT in construction.ts: a full circle, with a rounding's slack).
+pub const ARC_LIMIT: f64 = 2.0 * std::f64::consts::PI + 1e-9;
+
+/// A polygon's contours as points only, arcs replaced by chords no more than `step` radians apart (flattenPolygon). An arc
+/// past a full circle is damaged: its edge stays straight.
 pub fn flatten_polygon(p: &Polygon, step: f64) -> Vec<Vec<Point2>> {
     p.contours
         .iter()
@@ -726,7 +730,7 @@ pub fn flatten_polygon(p: &Polygon, step: f64) -> Vec<Vec<Point2>> {
                 let b = c[(k + 1) % c.len()];
                 out.push(a);
                 let angle = bulge.get(&k).copied().unwrap_or(0.0);
-                let Some(centre) = arc_centre(a, b, angle) else {
+                let Some(centre) = (if angle.abs() <= ARC_LIMIT { arc_centre(a, b, angle) } else { None }) else {
                     continue;
                 };
                 let r = js::hypot2(a.x - centre.x, a.y - centre.y);
@@ -789,13 +793,14 @@ pub fn edges_at(d: &[u8], p: i64, end: i64) -> R<(Vec<SlabEdge>, Option<Overrida
 /// The fields after a wall's gables, from 03 00 02 00 02 00 02 00 01 00 (WALL_FIELDS).
 pub const WALL_FIELDS: [u8; 10] = [3, 0, 2, 0, 2, 0, 2, 0, 1, 0];
 
-/// Where `pat` first is in d[from, to), or -1 (findBytes).
+/// Where `pat` first is in d[from, to), or -1 (findBytes). A byte past the payload's end is undefined in the TypeScript,
+/// which never equals a pattern byte, so the search stops at the payload's end.
 pub fn find_bytes(d: &[u8], pat: &[u8], from: i64, to: i64) -> i64 {
     let n = pat.len() as i64;
     let mut p = from;
-    while p + n <= to {
+    while p + n <= to.min(d.len() as i64) {
         let mut k = 0;
-        while k < n && byte(d, p + k) == pat[k as usize] as u32 {
+        while k < n && (p + k) < d.len() as i64 && d[(p + k) as usize] == pat[k as usize] {
             k += 1;
         }
         if k == n {
@@ -1201,22 +1206,22 @@ pub fn roof_underside_at(pivot_begin: Point2, pivot_end: Point2, level: f64, sid
 
 // ---- Value forms -------------------------------------------------------------------------------------------------
 
-fn guid_str(g: &Guid) -> Value {
+pub fn guid_str(g: &Guid) -> Value {
     Value::Str(guid_text(g))
 }
 
-fn opt_guid(g: &Option<Guid>) -> Value {
+pub fn opt_guid(g: &Option<Guid>) -> Value {
     match g {
         Some(g) => guid_str(g),
         None => Value::Null,
     }
 }
 
-fn guids(v: &[Guid]) -> Value {
+pub fn guids(v: &[Guid]) -> Value {
     Value::Arr(v.iter().map(guid_str).collect())
 }
 
-fn num(x: i64) -> Value {
+pub fn num(x: i64) -> Value {
     Value::Num(x as f64)
 }
 
@@ -1262,7 +1267,7 @@ pub fn overridable_value(o: &Overridable) -> Value {
     Obj::new().set("index", o.index as f64).set("overridden", o.overridden).into()
 }
 
-fn base_fields(b: &ConstructionBase) -> Obj {
+pub fn base_fields(b: &ConstructionBase) -> Obj {
     Obj::new()
         .set("guid", guid_str(&b.guid))
         .set("id", text_value(&b.id))

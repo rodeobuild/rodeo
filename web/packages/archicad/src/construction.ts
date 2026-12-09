@@ -766,6 +766,9 @@ export function arcCentre(a: Point2, b: Point2, angle: number): Point2 | null {
   return { x: (a.x + b.x) / 2 - (dy / len) * t, y: (a.y + b.y) / 2 + (dx / len) * t };
 }
 
+/** The largest turn an Archicad polygon arc can have (a full circle, with a rounding's slack). */
+const ARC_LIMIT = 2 * Math.PI + 1e-9;
+
 /** A polygon's contours as points only, arcs replaced by chords no more than `step` radians apart. */
 export function flattenPolygon(p: Polygon, step = Math.PI / 18): Point2[][] {
   return p.contours.map((c, ci) => {
@@ -777,7 +780,9 @@ export function flattenPolygon(p: Polygon, step = Math.PI / 18): Point2[][] {
       const b = c[(k + 1) % c.length];
       out.push(a);
       const angle = bulge.get(k) ?? 0;
-      const centre = angle ? arcCentre(a, b, angle) : null;
+      // an Archicad arc turns by at most a full circle: a bigger one is damaged, and its edge stays straight (uncapped, a
+      // damaged arc of thousands of radians sampled for as long as its angle)
+      const centre = angle && Math.abs(angle) <= ARC_LIMIT ? arcCentre(a, b, angle) : null;
       if (!centre) continue;
       const r = Math.hypot(a.x - centre.x, a.y - centre.y);
       const start = Math.atan2(a.y - centre.y, a.x - centre.x);
@@ -1164,7 +1169,7 @@ export function roofUndersideAt(roof: Roof, x: number, y: number): number {
   return roof.level + roof.side * side * Math.tan(roof.slope);
 }
 
-function readShell(o: ArchicadObject): Shell {
+export function readShell(o: ArchicadObject): Shell {
   const d = o.data;
   const h = headerOf(d, false);
   const E = h.end;
@@ -1199,8 +1204,8 @@ function readShell(o: ArchicadObject): Shell {
  * out from it: Recreation Center's domes are 1.01 m high and 3.3 m across in Archicad's own sections
  * and their hotspots, from a profile whose x reaches 1.012 and whose y reaches 1.65.
  */
-function revolvedProfile(d: Uint8Array, from: number, end: number): Shell["revolved"] | null {
-  for (let q = from; q + 64 <= end; q++) {
+export function revolvedProfile(d: Uint8Array, from: number, end: number): Shell["revolved"] | null {
+  for (let q = from; q + 64 <= end && q < d.length; q++) {
     if (d[q + 1] !== 0 || d[q + 2] !== 0x3b || d[q + 3] !== 0) continue;
     // no closure over the loop's variables here: one makes a scope for every byte tried
     const box = [f64(d, q + 4), f64(d, q + 12), f64(d, q + 20), f64(d, q + 28)];
@@ -1253,7 +1258,7 @@ function revolvedProfile(d: Uint8Array, from: number, end: number): Shell["revol
  * own tessellation of the arcs) and the loop follows every arc, the loop is the outline; otherwise the
  * arcs are flattened. A mesh with no arcs keeps its polygon as read.
  */
-function meshOutline(poly: Polygon, cache: ArchicadObject | undefined): { contours: readonly (readonly Point2[])[]; vertexIds: readonly (readonly number[])[] } {
+export function meshOutline(poly: Polygon, cache: ArchicadObject | undefined): { contours: readonly (readonly Point2[])[]; vertexIds: readonly (readonly number[])[] } {
   if (poly.arcs.length === 0) return { contours: poly.contours, vertexIds: poly.vertexIds };
   const verts = cache ? readMeshCacheVertices(cache.data) : null;
   const loop = verts && poly.contours.length === 1 ? readMeshCacheOutline(cache!.data) : null;
@@ -1270,7 +1275,7 @@ function meshOutline(poly: Polygon, cache: ArchicadObject | undefined): { contou
  * (the cache's tessellation of an arc sits on its chords, 1e-4 of a radius at most in the German
  * Archicad 30 terrains).
  */
-function loopFollowsArcs(ring: readonly Point2[], poly: Polygon): boolean {
+export function loopFollowsArcs(ring: readonly Point2[], poly: Polygon): boolean {
   const n = ring.length;
   const at = (p: Point2): number => ring.findIndex((q) => Math.abs(q.x - p.x) < 1e-9 && Math.abs(q.y - p.y) < 1e-9);
   const c0 = poly.contours[0];
@@ -1278,7 +1283,7 @@ function loopFollowsArcs(ring: readonly Point2[], poly: Polygon): boolean {
     if (arc.contour !== 0) return false;
     const a = c0[arc.edge];
     const b = c0[(arc.edge + 1) % c0.length];
-    const centre = arcCentre(a, b, arc.angle);
+    const centre = Math.abs(arc.angle) <= ARC_LIMIT ? arcCentre(a, b, arc.angle) : null;
     if (!centre) return false;
     const r = Math.hypot(a.x - centre.x, a.y - centre.y);
     let k = at(a);
@@ -1295,7 +1300,7 @@ function loopFollowsArcs(ring: readonly Point2[], poly: Polygon): boolean {
   return true;
 }
 
-function readMesh(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Mesh {
+export function readMesh(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Mesh {
   const d = o.data;
   const h = headerOf(d, false);
   // the cache's vertex table, when the mesh has a cache of that layout: its heights fill the outline
@@ -1323,7 +1328,7 @@ function readMesh(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
   need(q + 6 <= end && u16(d, q) === 1, "no ridges");
   const nr = u32(d, q + 2);
   q += 6;
-  need(q + 4 * nr + 6 <= end, "ridges");
+  need(q + 4 * nr + 6 <= Math.min(end, d.length), "ridges");
   const ridges: number[][] = [];
   let from = 0;
   for (let k = 0; k < nr; k++, q += 4) {
@@ -1380,7 +1385,7 @@ function readMesh(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
 
 // ---- morphs ------------------------------------------------------------------------------------
 
-interface Body {
+export interface Body {
   readonly vertices: Float64Array;
   readonly edges: Uint32Array;
   readonly triangles: Uint32Array;
@@ -1389,7 +1394,7 @@ interface Body {
 }
 
 /** A VBElem::BodyData's mesh at p (the vertex count), triangulated; throws when the layout doesn't hold. */
-function bodyAt(d: Uint8Array, p: number): Body {
+export function bodyAt(d: Uint8Array, p: number): Body {
   let q = p;
   const take = (n: number): number => {
     need(q + n <= d.length, "body ends early");
@@ -1548,7 +1553,7 @@ function bodyAt(d: Uint8Array, p: number): Body {
 }
 
 /** The body in a VBElem::BodyData payload: at byte 195 in every version seen, else looked for. */
-function readBody(d: Uint8Array): Body {
+export function readBody(d: Uint8Array): Body {
   try {
     return bodyAt(d, 195);
   } catch (first) {
@@ -1566,7 +1571,7 @@ function readBody(d: Uint8Array): Body {
   }
 }
 
-function readMorph(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Morph {
+export function readMorph(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Morph {
   const d = o.data;
   const h = headerOf(d, false);
   const E = h.end;
@@ -1592,7 +1597,7 @@ function readMorph(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject
 
 /** Where `pat` first is in d[from, to), or -1. */
 export function findBytes(d: Uint8Array, pat: readonly number[], from: number, to: number): number {
-  for (let p = from; p + pat.length <= to; p++) {
+  for (let p = from; p + pat.length <= Math.min(to, d.length); p++) {
     let k = 0;
     while (k < pat.length && d[p + k] === pat[k]) k++;
     if (k === pat.length) return p;
@@ -1606,12 +1611,12 @@ export function findBytes(d: Uint8Array, pat: readonly number[], from: number, t
 // offset and length (f64s), then two u32 flags; its own outline (a Polygon2D, empty unless shape 3) right after.
 const OPENING_SIZE = [1, 3, 0x46, 0, 0, 0];
 
-function readOpening(o: ArchicadObject): Opening {
+export function readOpening(o: ArchicadObject): Opening {
   const d = o.data;
   const h = headerOf(d, false);
   const end = h.frame.end;
   let fb = -1;
-  for (let p = h.end; p + 10 + 96 <= end && fb < 0; p++)
+  for (let p = h.end; p + 10 + 96 <= end && p < d.length && fb < 0; p++)
     if (d[p] === 1 && d[p + 1] === 1 && u32(d, p + 2) >= 100 && u32(d, p + 2) < 4096 && u32(d, p + 6) === 0x10001) fb = p;
   need(fb >= 0, "no opening frame");
   const sb = findBytes(d, OPENING_SIZE, fb, end);
@@ -1653,7 +1658,7 @@ export function openingOutline(op: Opening): Point3[] | null {
   const u0 = -(col * op.width) / 2;
   const v0 = -op.height + (row * op.height) / 2;
   let uv: [number, number][];
-  if (op.polygon) uv = op.polygon.contours[0].map((p) => [p.x, p.y]);
+  if (op.polygon && op.polygon.contours.length > 0) uv = op.polygon.contours[0].map((p) => [p.x, p.y]);
   else if (op.width <= 0 || op.height <= 0) return null;
   else if (op.shape === 2)
     uv = Array.from({ length: 24 }, (_, k): [number, number] => {
@@ -1673,7 +1678,7 @@ export function openingOutline(op: Opening): Point3[] | null {
  * stored footprint does in Archicad 25 to 29), the second is not read. Only the first is kept, and only
  * for a wall whose own footprint is empty (Archicad 30 leaves every wall's own empty; 29 leaves one of 387).
  */
-function wallFootprints(list: readonly ArchicadObject[]): Map<string, Polygon> {
+export function wallFootprints(list: readonly ArchicadObject[]): Map<string, Polygon> {
   const out = new Map<string, Polygon>();
   for (const o of list) {
     const d = o.data;
