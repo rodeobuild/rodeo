@@ -25,7 +25,8 @@ export function decodeEntities(s: string): string {
       // a code point past Unicode's range or a surrogate is left as it is rather than thrown
       return Number.isFinite(code) && code >= 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : whole;
     }
-    return NAMED[body] ?? whole;
+    // only the five: a name Object.prototype has (constructor, toString) is no entity
+    return Object.hasOwn(NAMED, body) ? NAMED[body]! : whole;
   });
 }
 

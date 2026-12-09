@@ -16,9 +16,10 @@ use std::cell::RefCell;
 /// much as it needs each time, and each grow costs V8 about a millisecond, so a read that fills 300 MB grew it
 /// thousands of times and took seconds more on its first call than on its second. This one lets dlmalloc grow, then
 /// at once has it take as much again as the memory held and give it back, so the memory doubles instead: a few
-/// dozen grows in all. Growing while a read runs still costs (a 15 MB OFF file's first read took 470 ms, against
-/// 290 ms with the memory there), so `call` first reserves RESERVE_PER_BYTE times its input in one grow. Memory
-/// never shrinks either way; wasm.ts starts the module afresh past 64 MB.
+/// dozen grows in all. Growing while a read runs still costs a little (a 12 MB OFF file's first read takes about
+/// 330 ms, against 180 ms with the memory there), so `call` first reserves RESERVE_PER_BYTE times its input in one
+/// grow, up to MAX_RESERVE: 16 times saved only another 50 ms and held 600 MB for a 38 MB XML text. Memory never
+/// shrinks either way; wasm.ts starts the module afresh past 64 MB.
 #[cfg(target_arch = "wasm32")]
 mod doubling {
     use std::alloc::{GlobalAlloc, Layout, System};
@@ -89,8 +90,8 @@ mod doubling {
 
 /// How much room a call takes before it starts, for each byte of its input (a reader's model and its working
 /// values are mostly within this), and at most.
-const RESERVE_PER_BYTE: usize = 16;
-const MAX_RESERVE: usize = 1 << 30;
+const RESERVE_PER_BYTE: usize = 4;
+const MAX_RESERVE: usize = 256 << 20;
 
 thread_local! {
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
