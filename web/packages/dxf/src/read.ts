@@ -1627,7 +1627,7 @@ const PROXY_OWN_CODES = new Set([6, 8, 48, 60, 62, 67, 370, 420]);
  * The proxy graphics stream of an ACAD_PROXY_ENTITY: the 310 lines between its graphics size (160, or 92 before
  * R2010) and its object data size (161, or 93). The object data after those is not drawing, so it is left out.
  */
-function proxyGraphicHex(pairs: readonly Pair[]): string {
+export function proxyGraphicHex(pairs: readonly Pair[]): string {
   let inGraphic = false;
   let hex = "";
   for (const p of pairs) {
@@ -1644,7 +1644,7 @@ function proxyGraphicHex(pairs: readonly Pair[]): string {
  * in its colour unless the graphic sets one (as dwg.ts does for DWG proxies). A proxy with no graphic, or one
  * the decoder refuses, stays as it is, so the walk counts it as skipped.
  */
-function withProxyGraphics(list: readonly Entry[]): Entry[] {
+export function withProxyGraphics(list: readonly Entry[]): Entry[] {
   const out: Entry[] = [];
   for (const e of list) {
     const hex = e.type === "ACAD_PROXY_ENTITY" ? proxyGraphicHex(e.pairs) : "";
@@ -1660,7 +1660,7 @@ function withProxyGraphics(list: readonly Entry[]): Entry[] {
 }
 
 /** The key a picture file is found by: its base name in upper case, so a path from another machine still matches. */
-function imageKey(path: string): string {
+export function imageKey(path: string): string {
   return (path.split(/[\\/]/).pop() ?? "").trim().toUpperCase();
 }
 
@@ -1782,7 +1782,7 @@ function acdsOf(records: readonly Entry[]): Map<string, Uint8Array> {
 }
 
 /** The bytes of a run of hex digit pairs. */
-function fromHex(hex: string): Uint8Array {
+export function fromHex(hex: string): Uint8Array {
   const out = new Uint8Array(hex.length >> 1);
   for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16);
   return out;

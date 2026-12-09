@@ -117,9 +117,10 @@ class ProxyBits {
   constructor(readonly b: Uint8Array) {}
 
   bit(): number {
+    // bit positions are counted past 2^31 in a large record, so they are divided rather than shifted
     const p = this.pos++;
-    if ((p >> 3) >= this.b.length) throw new RangeError("a proxy record runs past its data");
-    return (this.b[p >> 3] >> (7 - (p & 7))) & 1;
+    if (Math.floor(p / 8) >= this.b.length) throw new RangeError("a proxy record runs past its data");
+    return (this.b[Math.floor(p / 8)] >> (7 - (p % 8))) & 1;
   }
 
   bb(): number {
@@ -130,8 +131,8 @@ class ProxyBits {
   byte(): number {
     const p = this.pos;
     this.pos += 8;
-    const i = p >> 3;
-    const s = p & 7;
+    const i = Math.floor(p / 8);
+    const s = p % 8;
     if (i >= this.b.length || (s !== 0 && i + 1 >= this.b.length)) throw new RangeError("a proxy record runs past its data");
     return s === 0 ? this.b[i] : ((this.b[i] << s) | (this.b[i + 1] >> (8 - s))) & 0xff;
   }

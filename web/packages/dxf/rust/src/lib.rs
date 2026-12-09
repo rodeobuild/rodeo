@@ -9,10 +9,15 @@
 
 pub mod blocks;
 pub mod entry;
+pub mod leaf;
+pub mod ole;
 pub mod objects;
 pub mod ordered;
+pub mod proxy;
 pub mod read;
 pub mod tables;
+pub mod thick;
+pub mod xclip;
 
 use read::{entries_of, header_variables, read_pairs, sections_of, Input, Pair};
 use rodeo_format::Value;
@@ -87,6 +92,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let objects = objects::objects_by_handle(&section_entries(&pairs, &sections, "OBJECTS"));
             Ok(objects::mline_styles_value(&objects))
         }
+        // the leaf probes of the proxy, clip, OLE and thickness slice (leaf.rs)
+        10..=19 => leaf::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
