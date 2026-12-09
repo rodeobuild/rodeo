@@ -18,6 +18,8 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import earcut from "earcut";
 import { triangulate, type Point3 } from "./geometry.ts";
+import { det3, placementOf, treeTop } from "./tree.ts";
+import type { MeshPart, MeshTreeInstance } from "./mesh.ts";
 import { baseKey, decodeLatin1, decodeText } from "./text.ts";
 import { decodeValue, differ, encodeValue, NO_WASM, wasmSlot } from "./wasm.ts";
 
@@ -381,6 +383,22 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   same("s.slice", run(27, strCuts), strCuts.map(([t, s, e]) => t.slice(s, e)), strCuts);
   const paths = ["a/b/C.OFF", "C:\\Models\\Part.STL", "no-folder.Txt", "", "/", "a/", "dir\\", "ΑΣ/ΟΔΟΣ.obj", "İstanbul.dxf", "ǅ/ẞ.ifc", "a/b\\c/D"];
   same("baseKey", run(15, paths), paths.map(baseKey), paths);
+  // treeTop: parts, instances and shapes naming groups (or none, or "", or all the same one), each list in order
+  const groupNames = [undefined, undefined, "", "A", "B", "A", "Wall", "日本", "constructor", "__proto__"];
+  const item = (kind: string, k: number): Record<string, unknown> => {
+    const g = pick(groupNames);
+    return { name: `${kind}${k}`, ...(g === undefined ? {} : { group: g }), n: k };
+  };
+  const trees = Array.from({ length: 2000 * rounds }, () => {
+    const one = rand() < 0.2 ? pick(groupNames) : null;
+    const make = (kind: string, max: number): Record<string, unknown>[] =>
+      Array.from({ length: int(max) }, (_, k) => (one === null ? item(kind, k) : { name: `${kind}${k}`, ...(one === undefined ? {} : { group: one }) }));
+    return [make("p", 7), make("i", 4), make("s", rand() < 0.5 ? 0 : 4)] as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]];
+  });
+  same("treeTop", run(29, trees), trees.map(([p, i, sh]) => treeTop(p as unknown as MeshPart[], i as unknown as MeshTreeInstance[], sh as { group?: string }[])), trees);
+  const mats = Array.from({ length: 2000 * rounds }, () => Array.from({ length: 16 }, () => pick([0, 1, -1, -0, 0.5, 1e-300, 1e300, NaN, rand() * 200 - 100])));
+  same("placementOf", run(30, mats), mats.map(placementOf), mats);
+  same("det3", run(31, mats), mats.map((m) => det3(m.slice(0, 12))), mats);
 }
 
 // ---- the slot's fallback -------------------------------------------------------------------------------------------

@@ -55,6 +55,9 @@ own). [format/rust](format/rust) is `rodeo-format`, which every crate builds on:
     undefined), `slice` (`arr.slice`), `slice_str` (`s.slice` by UTF-16 units), `map_key` (a number as a Map or Set
     keys it: NaN one key, -0 as 0).
 - `earcut.rs`: earcut 3.0.1 exactly. `geometry::triangulate` is format's `triangulate`.
+- `tree.rs`: `tree_top(parts, instances, shapes)` is format's `treeTop` (also re-exported by `@rodeo.build/vwx/meshFile`)
+  on the output Values, grouping by each item's `group`; `placement_of` (`placementOf`, a row-major 4 × 4 as 12
+  numbers) and `det3`. Use them rather than writing a crate's own.
 - `wasm.rs`: the entry points and the allocator. A crate only writes `rodeo_format::exports!(call);`.
 
 Readers that use @rodeo.build/codecs (zip, zlib, gzip, XML, OLE compound files, TGA, PNG and the rest) take

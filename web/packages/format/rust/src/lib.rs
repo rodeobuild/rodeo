@@ -8,6 +8,7 @@ pub mod earcut;
 pub mod geometry;
 pub mod js;
 pub mod text;
+pub mod tree;
 pub mod value;
 pub mod wasm;
 

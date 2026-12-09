@@ -1,7 +1,7 @@
 //! rodeo-format's helpers as WebAssembly operations, for format/src/wasm.check.ts to compare with JavaScript's own.
 //! Not shipped: only the check loads it.
 
-use rodeo_format::{earcut::earcut, geometry::triangulate, js, text, Value};
+use rodeo_format::{earcut::earcut, geometry::triangulate, js, text, tree, Value};
 
 /// Recursion `n` calls deep, each holding a frame, so a large `n` overflows the stack (wasm.check.ts's overflow check).
 #[inline(never)]
@@ -167,6 +167,37 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // a panic, which is a trap in WebAssembly: the check's test of the fallback
         18 => panic!("a trap on purpose"),
         28 => Value::Num(deep(input.as_f64().unwrap_or(0.0) as u64) as f64),
+        29 => Value::Arr(match &input {
+            Value::Arr(a) => a
+                .iter()
+                .map(|c| {
+                    let list = |v: &Value| v.as_arr().map(|x| x.to_vec()).unwrap_or_default();
+                    tree::tree_top(list(c.at(0)), list(c.at(1)), list(c.at(2)))
+                })
+                .collect(),
+            _ => vec![],
+        }),
+        30 => Value::Arr(match &input {
+            Value::Arr(a) => a
+                .iter()
+                .map(|c| {
+                    let n = nums(c);
+                    let m: [f64; 16] = std::array::from_fn(|i| n.get(i).copied().unwrap_or(f64::NAN));
+                    Value::Nums(tree::placement_of(&m).to_vec())
+                })
+                .collect(),
+            _ => vec![],
+        }),
+        31 => Value::Nums(match &input {
+            Value::Arr(a) => a
+                .iter()
+                .map(|c| {
+                    let n = nums(c);
+                    tree::det3(&std::array::from_fn(|i| n.get(i).copied().unwrap_or(f64::NAN)))
+                })
+                .collect(),
+            _ => vec![],
+        }),
         _ => return Err(format!("no operation {op}")),
     })
 }
