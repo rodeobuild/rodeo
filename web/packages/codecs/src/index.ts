@@ -6,6 +6,8 @@
 import { NO_WASM } from "@rodeo.build/format";
 import { deflate as deflateTs, inflate as inflateTs, inflateRaw as inflateRawTs } from "./flate.ts";
 import { gunzip as gunzipTs } from "./gzip.ts";
+import { stepString as stepStringTs } from "./step21.ts";
+import { zipFiles as zipFilesTs } from "./zip.ts";
 import { wasm } from "./wasm.ts";
 
 export { concat, crc32, crc32Update, encodeUtf16, f32, f64, i16, i32, readAscii, readUtf16, setF32, setF64, setI16, setI32, setU16, setU32, setU32be, setU64, u16, u32, u32be, u64 } from "./bytes.ts";
@@ -43,8 +45,37 @@ export function gunzip(bytes: Uint8Array): Uint8Array {
   const out = wasm.call(200, [bytes]);
   return out === NO_WASM ? gunzipTs(bytes) : (out as Uint8Array);
 }
+
+/**
+ * A zip archive of the files. Deflated archives go to codecs.wasm at every size (measured in archiveWasm.check.ts: 50 MB
+ * in 1.1 s against 1.9 s, and a 1 KB archive in 123 us against 370 us). A stored archive is only copied, which the
+ * module's copying in and out makes slower (50 MB: 148 ms against 122 ms), so it stays zip.ts's. The MS-DOS time and
+ * date are taken from the clock here, as zip.ts takes them, and given to the module.
+ */
+export function zipFiles(files: readonly (readonly [string, Uint8Array])[], stored = false): Uint8Array {
+  if (stored) return zipFilesTs(files, stored);
+  const now = new Date();
+  const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const date = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const out = wasm.call(400, [files, false, time, date]);
+  return out === NO_WASM ? zipFilesTs(files, stored) : (out as Uint8Array);
+}
+
+/**
+ * The smallest text (in UTF-16 units) that stepString hands to codecs.wasm. Measured in archiveWasm.check.ts: a call
+ * costs more than the TypeScript takes below a few KB (1,000 characters 61 us against 41 us), and the module is faster
+ * from about 10,000 (157 us against 108 us), 1 MB in 9 ms against 28 ms.
+ */
+const STEP_FROM = 8192;
+
+/** A STEP string: codecs.wasm for a long text, step21.ts for a short one; the same characters. */
+export function stepString(s: string): string {
+  if (s.length < STEP_FROM) return stepStringTs(s);
+  const out = wasm.call(1400, [s]);
+  return out === NO_WASM ? stepStringTs(s) : (out as string);
+}
+
 export { unzip } from "./unzip.ts";
-export { zipFiles } from "./zip.ts";
 export { attr, child, childrenNamed, decodeEntities, find, findAll, parseXml, type XmlNode } from "./xml.ts";
 export { pngOf, readTga, tgaPng, type TgaImage } from "./tga.ts";
 export { imageMime, pictureOf, type ImageMime } from "./picture.ts";
@@ -54,6 +85,5 @@ export { decodeJpeg, decodeJpegSamples, type JpegPixels, type JpegSamples } from
 export { decodePng, encodePng, inflateZlib, type PngImage } from "./png.ts";
 export { ADAM7, adam7Rows, paeth, unfilterRows } from "./pngInterlace.ts";
 export { encodeParts, joinParts, partsBlob, PartsWriter } from "./parts.ts";
-export { stepString } from "./step21.ts";
 export { encodeBmp, encodeTiff, recolor, type ImageColor, type Pixels } from "./tiffBmp.ts";
 export { wasm } from "./wasm.ts";

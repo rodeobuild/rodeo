@@ -364,6 +364,12 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   same("trim()", run(8, lines), lines.map((s) => s.trim()), lines);
   const breaks = Array.from({ length: 2000 * rounds }, () => wordsText(["a", "bc", "\r", "\n", "\r\n", "\n\r", " ", "日"]));
   same("split(/\\r\\n|\\r|\\n/)", breaks.map((s) => run(14, [s])), breaks.map((s) => s.split(/\r\n|\r|\n/)), breaks);
+  const cuts = Array.from({ length: 3000 * rounds }, () => {
+    const b = Uint8Array.from({ length: int(12) }, () => int(256));
+    const at = (): number => pick([0, 1, -1, -2, 5, 11, 12, 13, 100, -100, int(15) - 7]);
+    return [b, at(), at()] as [Uint8Array, number, number];
+  });
+  same("subarray", run(24, cuts), cuts.map(([b, s, e]) => b.subarray(s, e)), cuts);
   const paths = ["a/b/C.OFF", "C:\\Models\\Part.STL", "no-folder.Txt", "", "/", "a/", "dir\\", "ΑΣ/ΟΔΟΣ.obj", "İstanbul.dxf", "ǅ/ẞ.ifc", "a/b\\c/D"];
   same("baseKey", run(15, paths), paths.map(baseKey), paths);
 }

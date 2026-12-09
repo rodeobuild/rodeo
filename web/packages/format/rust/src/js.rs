@@ -382,6 +382,56 @@ pub fn utf16_len(s: &str) -> usize {
     s.chars().map(char::len_utf16).sum()
 }
 
+/// What a DataView read past its end throws in V8 (the message a reader's refusal carries when the TypeScript lets
+/// it through; JavaScriptCore's words differ, so in Safari the module's message is V8's).
+pub const DATAVIEW_OUTSIDE: &str = "Offset is outside the bounds of the DataView";
+
+fn dataview_span(b: &[u8], at: f64, n: f64) -> Result<usize, String> {
+    if !(at >= 0.0) || at + n > b.len() as f64 {
+        return Err(DATAVIEW_OUTSIDE.into());
+    }
+    Ok(at as usize)
+}
+
+/// `new DataView(b).getUint16(at, true)`, or the RangeError's message past the end.
+pub fn dataview_u16(b: &[u8], at: f64) -> Result<u16, String> {
+    let i = dataview_span(b, at, 2.0)?;
+    Ok(u16::from_le_bytes([b[i], b[i + 1]]))
+}
+
+/// `getUint32(at, true)`, or the RangeError's message past the end.
+pub fn dataview_u32(b: &[u8], at: f64) -> Result<u32, String> {
+    let i = dataview_span(b, at, 4.0)?;
+    Ok(u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]))
+}
+
+/// `getBigUint64(at, true)` as a u64 (`Number(...)` of it rounds as `as f64` does), or the RangeError's message.
+pub fn dataview_u64(b: &[u8], at: f64) -> Result<u64, String> {
+    let i = dataview_span(b, at, 8.0)?;
+    let mut a = [0u8; 8];
+    a.copy_from_slice(&b[i..i + 8]);
+    Ok(u64::from_le_bytes(a))
+}
+
+/// `b.subarray(start, end)` for whole-number offsets: each clamped to the array, a negative one counted from its end,
+/// an end before the start giving nothing.
+pub fn subarray(b: &[u8], start: f64, end: f64) -> &[u8] {
+    let len = b.len() as f64;
+    let rel = |x: f64| if x < 0.0 { (len + x).max(0.0) } else { x.min(len) };
+    let s = rel(start);
+    let e = rel(end).max(s);
+    &b[s as usize..e as usize]
+}
+
+/// A JavaScript string from UTF-16 code units, as a Value: a Rust string when every unit pairs up, else the units as
+/// they are (a string with a lone surrogate, which UTF-8 can't hold).
+pub fn string_from_utf16(units: &[u16]) -> crate::Value {
+    match String::from_utf16(units) {
+        Ok(s) => crate::Value::Str(s),
+        Err(_) => crate::Value::Str16(units.to_vec()),
+    }
+}
+
 /// String.fromCharCode of each byte: the bytes as Latin-1.
 pub fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| b as char).collect()
