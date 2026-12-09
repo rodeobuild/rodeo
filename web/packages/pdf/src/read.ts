@@ -23,7 +23,7 @@ import { crc32, setU32be } from "@rodeo.build/vwx/bytes";
 import type { BBox, Pt } from "@rodeo.build/vwx/types";
 import { STANDARD_ENCODINGS, STANDARD_WIDTHS } from "./pdfStandard.ts";
 import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, type TrueTypeProgram } from "./pdfFont.ts";
-import { collectionCharacters, embeddedCMap, predefinedCMap, rawOf, type CMap } from "./pdfCMap.ts";
+import { collectionCharacters, embeddedCMap, predefinedCMap, predefinedCMapText, rawOf, type CMap } from "./pdfCMap.ts";
 import { iccColor, iccCmykColor, labToSrgbFrom, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
 import { decodeJpegSamples, type JpegSamples } from "@rodeo.build/codecs";
 import { splitJpx, splitJpxIndex, type JpxSplit } from "./pdfJpx.ts";
@@ -33,6 +33,8 @@ import { decryptWith, openStandard, type CryptMethod, type StandardSecurity } fr
 import { axialStrip, bandCount, boxOfPoints, boxesMeet, clipToConvex, discPolygon, FIT_SAMPLES, fitStops, mapPoints, STRIP_REACH, totalVariation } from "./pdfShading.ts";
 import { meshPatches, meshTriangles, readMeshPatches, readMeshTriangles, type MeshLayout, type MeshPiece, type RgbOf } from "./pdfMesh.ts";
 import { pictureShow } from "@rodeo.build/vwx/pictureFit";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** 0 to 1 each */
 export interface PdfColor {
@@ -4809,8 +4811,65 @@ function catalogueOf(r: Reader, root: Dict | null): PdfCatalogue {
   return out;
 }
 
-/** Opens a PDF file's bytes; throws when it can't be read. */
+/**
+ * Opens a PDF file's bytes; throws when it can't be read. pdf.wasm (../rust) keeps the file open and draws each page asked
+ * for, fetching a predefined CMap its fonts name when the page needs it (its text from the CMap source, null for one it
+ * can't give). A page the module hands over, or whose file it no longer holds, is read by openPdfTs, which opens the file
+ * the first time one is needed. Either way the values are the same.
+ */
 export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
+  // the module keeps up to four files in its own memory, which never shrinks: a very large file is read by the TypeScript
+  if (bytes.length > MODULE_HOLDS) return openPdfTs(bytes);
+  // the module's name for this file: a random number, so a module started again never answers for another file
+  const id = 1 + Math.floor(Math.random() * 2 ** 52);
+  const opened = wasm.call(161, [bytes, null, null, id]);
+  if (opened === NO_WASM) return openPdfTs(bytes);
+  const { file } = opened as { file: Pick<PdfFile, "pages" | "info" | "catalogue" | "encryption"> };
+  const sent = new Map<string, string | null>();
+  let ts: Promise<PdfFile> | null = null;
+  return {
+    pages: file.pages,
+    info: file.info,
+    catalogue: file.catalogue,
+    encryption: file.encryption,
+    page: async (n, options) => {
+      const got = await pageFromModule(id, n, options, sent);
+      if (got !== NO_WASM) return got;
+      ts ??= openPdfTs(bytes);
+      return (await ts).page(n, options);
+    },
+  };
+}
+
+/** The largest file the module is given to keep open (256 MiB). */
+const MODULE_HOLDS = 256 * 2 ** 20;
+
+/**
+ * page(n) from the module's open file: the CMap texts it asks for are fetched and given (each name once per file, a null
+ * for one the source can't give), and the page is asked again. NO_WASM when the module hands the page over or no longer
+ * holds the file.
+ */
+async function pageFromModule(id: number, n: number, options: PageOptions | undefined, sent: Map<string, string | null>): Promise<PdfPage | typeof NO_WASM> {
+  const gradients = options?.gradients ?? true;
+  let given = new Map<string, string | null>();
+  for (;;) {
+    const got = wasm.call(162, [id, n, { gradients }, given]);
+    if (got === NO_WASM || typeof got !== "object" || got === null) return NO_WASM;
+    if (!("needs" in got)) return got as PdfPage;
+    const needs = (got as { needs: string[] }).needs;
+    // the module asks again for a CMap it already has: it is out of step with this file, so the TypeScript reads the page
+    if (needs.length === 0 || needs.some((name) => sent.has(name))) return NO_WASM;
+    given = new Map();
+    for (const name of needs) {
+      const text = await predefinedCMapText(name);
+      sent.set(name, text);
+      given.set(name, text);
+    }
+  }
+}
+
+/** Opens a PDF file's bytes in TypeScript, without the module; throws when it can't be read. */
+export async function openPdfTs(bytes: Uint8Array): Promise<PdfFile> {
   const r = new Reader(bytes);
   const root = await r.open();
   const info = await docInfo(r, root);

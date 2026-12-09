@@ -204,7 +204,7 @@ fn rgb_value(c: Option<[f64; 3]>) -> V {
 }
 
 /// The texts of a probe: a list of [name, text]; the first pair with a name is the one a predefined CMap reads.
-pub fn texts_of(v: &V) -> Result<Vec<(String, String)>, String> {
+pub fn texts_of(v: &V) -> Result<Vec<(String, Option<String>)>, String> {
     match v {
         V::Null | V::Undefined => Ok(Vec::new()),
         _ => {
@@ -213,7 +213,7 @@ pub fn texts_of(v: &V) -> Result<Vec<(String, String)>, String> {
                 let p = items(pair)?;
                 let n = p.first().and_then(|x| x.as_str()).ok_or_else(handed)?.to_string();
                 let t = p.get(1).and_then(|x| x.as_str()).ok_or_else(handed)?.to_string();
-                out.push((n, t));
+                out.push((n, Some(t)));
             }
             Ok(out)
         }

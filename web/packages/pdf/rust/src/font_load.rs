@@ -22,7 +22,7 @@ pub struct Font {
     /// codes are 2 bytes (a composite font with no predefined CMap)
     pub two_byte: bool,
     /// a composite font's predefined (or embedded) CMap: the keys of a string's codes, and each key's CID
-    pub predef: Option<CMap>,
+    pub predef: Option<Rc<CMap>>,
     pub body: Body,
     /// a Type 3 font's glyph space and procedures
     pub type3: Option<Type3>,
@@ -60,7 +60,7 @@ pub struct Cid {
     w_array: bool,
     tt: Option<TrueType>,
     gid_map: Option<Rc<Vec<u8>>>,
-    japan: Option<NumMap<f64>>,
+    japan: Option<Rc<NumMap<f64>>>,
     glyph_names: Option<Names>,
     uni_code: bool,
     to_unicode: Option<NumMap<Text>>,
@@ -225,7 +225,7 @@ fn load_cid(r: &mut Reader, font: &Dict, texts: &Texts, to_unicode: Option<NumMa
     let enc_name = name_of(Some(&enc)).unwrap_or("").to_string();
     let uni_code = is_uni_code(&enc_name);
     // an embedded CMap stream, or a predefined CMap by name (Identity- and no name map each code to itself)
-    let embedded: Option<CMap> = match &enc {
+    let embedded: Option<Rc<CMap>> = match &enc {
         Obj::Stream(s) => match r.decode(s) {
             Ok(d) => embedded_cmap(&latin1_text(&d), texts),
             Err(e) if is_hand(&e) => return Err(e),
@@ -233,7 +233,7 @@ fn load_cid(r: &mut Reader, font: &Dict, texts: &Texts, to_unicode: Option<NumMa
         },
         _ => None,
     };
-    let predef: Option<CMap> = if matches!(enc, Obj::Stream(_)) {
+    let predef: Option<Rc<CMap>> = if matches!(enc, Obj::Stream(_)) {
         embedded
     } else if enc_name.is_empty() || enc_name.starts_with("Identity-") {
         None

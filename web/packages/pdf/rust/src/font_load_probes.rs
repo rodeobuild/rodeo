@@ -25,13 +25,13 @@ fn str_arg(v: &V) -> Result<String, String> {
 }
 
 /// The files a probe gives: a Map of name to text (Null or undefined for none).
-fn texts_arg(v: &V) -> Result<Vec<(String, String)>, String> {
+fn texts_arg(v: &V) -> Result<Vec<(String, Option<String>)>, String> {
     match v {
         V::Null | V::Undefined => Ok(Vec::new()),
         V::Map(kv) => kv
             .iter()
             .map(|(k, t)| match (k, t) {
-                (V::Str(k), V::Str(t)) => Ok((k.clone(), t.clone())),
+                (V::Str(k), V::Str(t)) => Ok((k.clone(), Some(t.clone()))),
                 _ => Err(to_typescript("a probe's file")),
             })
             .collect(),

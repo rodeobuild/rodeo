@@ -295,7 +295,7 @@ pub struct Painter<'a> {
     /// the fitted stops and middle colour of each shading (None when it has none that fit), by its dictionary
     pub stop_cache: HashMap<usize, Option<StopFit>>,
     /// the predefined CMap files (name, text) the fonts read (read.ts's predefined CMaps, carried for font calls)
-    pub cmap_texts: Rc<Vec<(String, String)>>,
+    pub cmap_texts: Rc<Vec<(String, Option<String>)>>,
 }
 
 impl<'a> Painter<'a> {

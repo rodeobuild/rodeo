@@ -183,17 +183,36 @@ let source: (name: string) => Promise<string | null> = async () => null;
 export function setCMapSource(fn: (name: string) => Promise<string | null>): void {
   source = fn;
   loaded.clear();
+  loadedText.clear();
   collections.clear();
 }
 
+const loadedText = new Map<string, Promise<string | null>>();
 const loaded = new Map<string, Promise<CMap | null>>();
+
+/**
+ * A predefined CMap file's text by name, as the source gives it, loaded on first use; null for a name Rodeo doesn't carry
+ * or a file it can't fetch. (pdf.wasm asks for these by name and is given the texts.)
+ */
+export function predefinedCMapText(name: string): Promise<string | null> {
+  if (!(PREDEFINED_CMAPS as readonly string[]).includes(name)) return Promise.resolve(null);
+  let p = loadedText.get(name);
+  if (!p) {
+    p = source(name).then(
+      (text) => text,
+      () => null,
+    );
+    loadedText.set(name, p);
+  }
+  return p;
+}
 
 /** A predefined CMap by name, loaded on first use; null for a name Rodeo doesn't carry, or a file it can't fetch. */
 export function predefinedCMap(name: string): Promise<CMap | null> {
   if (!(PREDEFINED_CMAPS as readonly string[]).includes(name)) return Promise.resolve(null);
   let p = loaded.get(name);
   if (!p) {
-    p = source(name).then((text) => (text === null ? null : parseCMap(text)), () => null);
+    p = predefinedCMapText(name).then((text) => (text === null ? null : parseCMap(text)));
     loaded.set(name, p);
   }
   return p;

@@ -23,6 +23,9 @@
 //!   30 tokens(text, start)  31 objects(text, start)  32 filter(name, data, parms)  33 scanObjects(file)
 //!   34 open(file): the trailer, the encryption, the root, and each object and stream (file.rs, filters.rs)
 //!  160 [bytes, n, options, cmapTexts]: openPdf's summary and page(n) (document.rs)
+//!  161 [bytes, options, cmapTexts, id]: open the file, kept under id (at most 4): { id, file } (document.rs)
+//!  162 [id, n, options, cmapTexts]: page(n) of an open file, or { needs: [CMap names] } (document.rs)
+//!  163 [id]: close an open file
 
 pub mod clip;
 pub mod cmap;
@@ -158,6 +161,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         135..=137 => painter_annotations_probes::call(op, &input),
         140..=159 => painter_draw_probes::call(op, &input),
         160 => document::call(&input),
+        161 => document::open_op(&input),
+        162 => document::page_op(&input),
+        163 => document::close_op(&input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -3,6 +3,7 @@
 //! UserUnit, its content streams joined, the draw and the annotations, what lies off the page, the layers, the notes,
 //! the print boxes, the transparency group and the fields drawn.
 
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rodeo_format::js;
@@ -18,7 +19,7 @@ use crate::painter_draw_probes::text_value;
 use crate::painter_annotations_probes::{fields_value, pairs_value};
 use crate::painter_pictures_probes::picture_value;
 use crate::painter_shading_probes::path_value;
-use crate::predefined::Texts;
+use crate::predefined::{clear_needs, take_needs, Texts};
 use crate::util::handed;
 use rodeo_format::wasm::to_typescript;
 
@@ -517,9 +518,18 @@ fn content_streams(r: &mut Reader, p: &PageRef) -> Result<Vec<Rc<Stream>>, Strin
         .collect())
 }
 
-/// read.ts's openPdf summary and page(n): what the file and page n give, as the TypeScript's objects.
-/// `gradients` is the option (`options?.gradients ?? true`); `texts` are the predefined CMap files the fonts name.
-pub fn open_value(bytes: &[u8], n: usize, gradients: bool, texts: &Texts) -> Result<V, String> {
+/// An opened file: its reader and what openPdf works out once (the page list, the optional content, the form), and the
+/// summary openPdf gives (pages, info, catalogue, encryption).
+pub struct Opened {
+    r: Reader,
+    pages: Vec<PageRef>,
+    oc: OptionalContent,
+    form: FormInfo,
+    file: V,
+}
+
+/// read.ts's openPdf up to its page closure: the file's reader, pages and summary. An error is the TypeScript's message.
+fn open_reader(bytes: &[u8]) -> Result<Opened, String> {
     let mut r = Reader::new(bytes.to_vec());
     let root = r.open()?;
     let info = doc_info(&mut r, root.as_ref())?;
@@ -555,11 +565,154 @@ pub fn open_value(bytes: &[u8], n: usize, gradients: bool, texts: &Texts) -> Res
         .set("catalogue", catalogue)
         .set("encryption", encryption)
         .0;
-    let page = match pages.get(n) {
-        Some(p) => page_value(&mut r, p.clone(), &oc, &form, gradients, texts, n)?,
+    Ok(Opened { r, pages, oc, form, file: V::Obj(file) })
+}
+
+/// page(n) of an opened file: the page's body, or read.ts's "no page" error past the last page.
+fn page_of(o: &mut Opened, n: usize, gradients: bool, texts: &Texts) -> Result<V, String> {
+    let p = match o.pages.get(n) {
+        Some(p) => p.clone(),
         None => return Err(format!("no page {}", n + 1)),
     };
-    Ok(V::Obj(VObj::new().set("file", V::Obj(file)).set("page", page).0))
+    page_value(&mut o.r, p, &o.oc, &o.form, gradients, texts, n)
+}
+
+/// read.ts's openPdf summary and page(n): what the file and page n give, as the TypeScript's objects.
+/// `gradients` is the option (`options?.gradients ?? true`); `texts` are the predefined CMap files the fonts name.
+pub fn open_value(bytes: &[u8], n: usize, gradients: bool, texts: &Texts) -> Result<V, String> {
+    let mut o = open_reader(bytes)?;
+    let page = page_of(&mut o, n, gradients, texts)?;
+    Ok(V::Obj(VObj::new().set("file", o.file.clone()).set("page", page).0))
+}
+
+/// The most files the module keeps open at once: opening another drops the one used longest ago.
+const MAX_OPEN: usize = 4;
+
+/// An open file in the module's table: its id (the token the caller gave at open), when it was last used, what it holds,
+/// and the predefined CMap texts it has been given (a text of None is one the source can't give).
+struct Entry {
+    id: f64,
+    used: u64,
+    opened: Opened,
+    texts: Vec<(String, Option<String>)>,
+}
+
+thread_local! {
+    static FILES: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
+    static CLOCK: Cell<u64> = const { Cell::new(0) };
+}
+
+fn tick() -> u64 {
+    CLOCK.with(|c| {
+        let t = c.get() + 1;
+        c.set(t);
+        t
+    })
+}
+
+/// A file's CMap texts from a Map of name to text (a null text is one the source can't give). Undefined or null is none.
+fn texts_of(v: &V) -> Result<Vec<(String, Option<String>)>, String> {
+    match v {
+        V::Undefined | V::Null => Ok(Vec::new()),
+        V::Map(kv) => kv
+            .iter()
+            .map(|(k, t)| match (k, t) {
+                (V::Str(name), V::Str(text)) => Ok((name.clone(), Some(text.clone()))),
+                (V::Str(name), V::Null) => Ok((name.clone(), None)),
+                _ => Err(handed()),
+            })
+            .collect(),
+        _ => Err(handed()),
+    }
+}
+
+/// options.gradients: true when there are no options or it is not given (read.ts's `options?.gradients ?? true`).
+fn gradients_of(options: &V) -> Result<bool, String> {
+    match options.get("gradients") {
+        V::Bool(b) => Ok(*b),
+        V::Undefined | V::Null => Ok(true),
+        _ => Err(handed()),
+    }
+}
+
+/// A whole number that is a page's position (anything else is handed to the TypeScript).
+fn page_number(v: &V) -> Result<usize, String> {
+    match v {
+        V::Num(n) if *n >= 0.0 && n.fract() == 0.0 => Ok(*n as usize),
+        _ => Err(to_typescript("a page number that is not a whole number")),
+    }
+}
+
+/// Operation 161 open: [bytes, options, cmapTexts, id] gives { id, file }, the file's summary as operation 160 gives it.
+/// The id is the caller's (a number unique to the file: the TypeScript's random token), so a module that has been renewed
+/// never answers for another file. The module keeps the file under it until it is closed or dropped.
+pub fn open_op(input: &V) -> Result<V, String> {
+    let bytes = match input.at(0) {
+        V::Bytes(b) => b.as_slice(),
+        _ => return Err(handed()),
+    };
+    let id = match input.at(3) {
+        V::Num(n) => *n,
+        _ => return Err(handed()),
+    };
+    let texts = texts_of(input.at(2))?;
+    let opened = open_reader(bytes)?;
+    let file = opened.file.clone();
+    let entry = Entry { id, used: tick(), opened, texts };
+    FILES.with(|f| {
+        let mut files = f.borrow_mut();
+        files.retain(|e| e.id != id);
+        if files.len() >= MAX_OPEN {
+            if let Some(i) = (0..files.len()).min_by_key(|&i| files[i].used) {
+                files.remove(i);
+            }
+        }
+        files.push(entry);
+    });
+    Ok(V::Obj(VObj::new().set("id", V::Num(id)).set("file", file).0))
+}
+
+/// Operation 162 page: [id, n, options, cmapTexts] gives page(n) as operation 160 gives it, or { needs: [names] } when the
+/// page's fonts name predefined CMaps that neither the file nor cmapTexts give: nothing is kept for that page, and the
+/// caller fetches those CMaps and calls again. cmapTexts adds to the file's texts (a name it already holds keeps its own).
+/// An id the module no longer holds gives "the file was closed" to the TypeScript.
+pub fn page_op(input: &V) -> Result<V, String> {
+    let id = match input.at(0) {
+        V::Num(n) => *n,
+        _ => return Err(handed()),
+    };
+    let n = page_number(input.at(1))?;
+    let gradients = gradients_of(input.at(2))?;
+    let more = texts_of(input.at(3))?;
+    FILES.with(|f| {
+        let mut files = f.borrow_mut();
+        let Some(e) = files.iter_mut().find(|e| e.id == id) else {
+            return Err(to_typescript("the file was closed"));
+        };
+        e.used = tick();
+        for (name, text) in more {
+            if !e.texts.iter().any(|(k, _)| *k == name) {
+                e.texts.push((name, text));
+            }
+        }
+        clear_needs();
+        let page = page_of(&mut e.opened, n, gradients, &e.texts);
+        let needs = take_needs();
+        if !needs.is_empty() {
+            return Ok(V::Obj(VObj::new().set("needs", V::Arr(needs.into_iter().map(V::Str).collect())).0));
+        }
+        page
+    })
+}
+
+/// Operation 163 close: [id] drops the file (nothing when it is not held).
+pub fn close_op(input: &V) -> Result<V, String> {
+    let id = match input.at(0) {
+        V::Num(n) => *n,
+        _ => return Err(handed()),
+    };
+    FILES.with(|f| f.borrow_mut().retain(|e| e.id != id));
+    Ok(V::Null)
 }
 
 fn box_value(b: Option<BBox>) -> V {
@@ -765,27 +918,8 @@ pub fn call(input: &V) -> Result<V, String> {
         V::Bytes(b) => b.clone(),
         _ => return Err(handed()),
     };
-    let n = match input.at(1) {
-        V::Num(n) if *n >= 0.0 && n.fract() == 0.0 => *n as usize,
-        _ => return Err(to_typescript("a page number that is not a whole number")),
-    };
-    let gradients = match input.at(2).get("gradients") {
-        V::Bool(b) => *b,
-        V::Undefined | V::Null => true,
-        _ => return Err(handed()),
-    };
-    let mut texts: Vec<(String, String)> = Vec::new();
-    match input.at(3) {
-        V::Undefined | V::Null => {}
-        V::Map(kv) => {
-            for (k, v) in kv {
-                match (k, v) {
-                    (V::Str(name), V::Str(text)) => texts.push((name.clone(), text.clone())),
-                    _ => return Err(handed()),
-                }
-            }
-        }
-        _ => return Err(handed()),
-    }
+    let n = page_number(input.at(1))?;
+    let gradients = gradients_of(input.at(2))?;
+    let texts = texts_of(input.at(3))?;
     open_value(&bytes, n, gradients, &texts)
 }

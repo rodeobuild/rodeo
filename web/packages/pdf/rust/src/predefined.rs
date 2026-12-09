@@ -3,6 +3,9 @@
 //! file the source can't give). parseCMap, rawOf, bytesOf, preference, japan1Unicode, embeddedCMap, predefinedCMap and
 //! collectionCharacters, with the TypeScript's keys (a byte run's value plus 2^32 for each byte past the first).
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use crate::file::NumMap;
 use rodeo_format::js;
 
@@ -37,7 +40,7 @@ pub struct Parsed {
 /// A CMap as Rodeo reads it: a parsed text, or an embedded CMap stream that names a predefined one with `usecmap`.
 pub enum CMap {
     Parsed(Parsed),
-    Embedded { own: Parsed, base: Box<CMap> },
+    Embedded { own: Parsed, base: Rc<CMap> },
 }
 
 /// keyOf: the bytes read big-endian, plus 2^32 for each byte past the first (an empty run gives -2^32).
@@ -313,20 +316,68 @@ pub fn japan1_unicode(maps: &[&CMap]) -> NumMap<f64> {
     out
 }
 
-/// The files a CMap source gives, as (name, text) pairs; the first pair with a name is the one a Map's get reads.
-pub type Texts = [(String, String)];
+thread_local! {
+    /// The predefined CMaps parsed so far, by name, with the text each was parsed from: a page's fonts take a CMap from here
+    /// while its file's text is the same (a file's text for a name does not change, so it is parsed once, not per page).
+    static PARSED: RefCell<Vec<(String, String, Rc<CMap>)>> = const { RefCell::new(Vec::new()) };
+    /// The collections' character tables built so far, by Ordering, with the CMaps each was built from.
+    static COLLECTED: RefCell<Vec<(String, Vec<Rc<CMap>>, Rc<NumMap<f64>>)>> = const { RefCell::new(Vec::new()) };
+    /// The predefined CMaps a font named that the texts given to this call lacked (see document.rs: the module asks for
+    /// them, and read.ts fetches them and calls again). Names are the six of PREDEFINED_CMAPS, each kept once.
+    static NEEDED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
 
+/// Forgets the names asked for so far.
+pub fn clear_needs() {
+    NEEDED.with(|n| n.borrow_mut().clear());
+}
+
+/// The names asked for since the last clear, in the order they were first needed.
+pub fn take_needs() -> Vec<String> {
+    NEEDED.with(|n| std::mem::take(&mut *n.borrow_mut()))
+}
+
+/// The files a CMap source gives, as (name, text) pairs; the first pair with a name is the one a Map's get reads. A text
+/// of None is a file the source can't give: it reads as absent, and is not asked for again.
+pub type Texts = [(String, Option<String>)];
+
+/// The text a name has in `texts`. A name `texts` doesn't mention at all is noted as needed (see take_needs) and reads as
+/// absent for now.
 fn text_of<'a>(texts: &'a Texts, name: &str) -> Option<&'a str> {
-    texts.iter().find(|(n, _)| n == name).map(|(_, t)| t.as_str())
+    match texts.iter().find(|(n, _)| n == name) {
+        Some((_, Some(t))) => Some(t.as_str()),
+        Some((_, None)) => None,
+        None => {
+            NEEDED.with(|n| {
+                let mut n = n.borrow_mut();
+                if !n.iter().any(|x| x == name) {
+                    n.push(name.to_string());
+                }
+            });
+            None
+        }
+    }
 }
 
 /// predefinedCMap(name): the CMap a name of PREDEFINED_CMAPS names, parsed from its text in `texts`; None for a name
 /// Rodeo doesn't carry or a file `texts` doesn't give.
-pub fn predefined_cmap(name: &str, texts: &Texts) -> Option<CMap> {
+pub fn predefined_cmap(name: &str, texts: &Texts) -> Option<Rc<CMap>> {
     if !PREDEFINED_CMAPS.contains(&name) {
         return None;
     }
-    text_of(texts, name).map(|t| CMap::Parsed(parse_cmap(t)))
+    let text = text_of(texts, name)?;
+    PARSED.with(|p| {
+        let mut p = p.borrow_mut();
+        if let Some((_, t, cm)) = p.iter().find(|(n, _, _)| n == name) {
+            if t == text {
+                return Some(Rc::clone(cm));
+            }
+        }
+        let cm = Rc::new(CMap::Parsed(parse_cmap(text)));
+        p.retain(|(n, _, _)| n != name);
+        p.push((name.to_string(), text.to_string(), Rc::clone(&cm)));
+        Some(cm)
+    })
 }
 
 /// The text of a stream's bytes as the TypeScript's latin1 string (one character a byte).
@@ -360,28 +411,39 @@ fn use_cmap_name(t: &[char]) -> Option<String> {
 
 /// embeddedCMap(text): an embedded CMap stream's text as a CMap. With `usecmap` the stream takes the predefined CMap it
 /// names as its base; None when that CMap is one Rodeo doesn't carry (or its text isn't given).
-pub fn embedded_cmap(text: &str, texts: &Texts) -> Option<CMap> {
+pub fn embedded_cmap(text: &str, texts: &Texts) -> Option<Rc<CMap>> {
     let t: Vec<char> = text.chars().collect();
     let own = parse_cmap(text);
     let Some(name) = use_cmap_name(&t) else {
-        return Some(CMap::Parsed(own));
+        return Some(Rc::new(CMap::Parsed(own)));
     };
     let base = predefined_cmap(&name, texts)?;
-    Some(CMap::Embedded { own, base: Box::new(base) })
+    Some(Rc::new(CMap::Embedded { own, base }))
 }
 
 /// collectionCharacters(ordering): a collection's CID-to-Unicode table, from the Unicode CMaps its Ordering names; None
 /// for an ordering with no Unicode CMap, or when none of them can be read.
-pub fn collection_characters(ordering: &str, texts: &Texts) -> Option<NumMap<f64>> {
+pub fn collection_characters(ordering: &str, texts: &Texts) -> Option<Rc<NumMap<f64>>> {
     let names: &[&str] = match ordering {
         "Japan1" => &["UniJIS-UCS2-H", "UniJIS-UTF32-H"],
         "GB1" => &["UniGB-UCS2-H"],
         _ => return None,
     };
-    let maps: Vec<CMap> = names.iter().filter_map(|n| predefined_cmap(n, texts)).collect();
+    let maps: Vec<Rc<CMap>> = names.iter().filter_map(|n| predefined_cmap(n, texts)).collect();
     if maps.is_empty() {
         return None;
     }
-    let refs: Vec<&CMap> = maps.iter().collect();
-    Some(japan1_unicode(&refs))
+    // the table is built once for the same maps (predefined_cmap gives the same CMap while its text is the same)
+    COLLECTED.with(|c| {
+        let mut c = c.borrow_mut();
+        let same = |held: &Vec<Rc<CMap>>| held.len() == maps.len() && held.iter().zip(maps.iter()).all(|(a, b)| Rc::ptr_eq(a, b));
+        if let Some((_, _, table)) = c.iter().find(|(o, held, _)| o == ordering && same(held)) {
+            return Some(Rc::clone(table));
+        }
+        let refs: Vec<&CMap> = maps.iter().map(|m| &**m).collect();
+        let table = Rc::new(japan1_unicode(&refs));
+        c.retain(|(o, _, _)| o != ordering);
+        c.push((ordering.to_string(), maps.clone(), Rc::clone(&table)));
+        Some(table)
+    })
 }
