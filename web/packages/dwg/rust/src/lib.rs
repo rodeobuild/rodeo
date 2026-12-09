@@ -24,6 +24,15 @@ pub mod order;
 pub mod probe;
 pub mod records;
 pub mod tables;
+pub mod write;
+pub mod write_bits;
+pub mod write_defaults;
+pub mod write_dim;
+pub mod write_dxf;
+pub mod write_entities;
+pub mod write_header;
+pub mod write_objects;
+pub mod write_tables;
 
 use rodeo_format::Value;
 
@@ -32,6 +41,7 @@ use rodeo_format::Value;
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         1 => parse::call(&input),
+        2 => write::call(&input),
         _ => probe::call(op, input),
     }
 }
