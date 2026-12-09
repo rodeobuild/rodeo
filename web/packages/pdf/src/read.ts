@@ -3423,9 +3423,11 @@ export class Painter {
       if (!colour) continue;
       let weight = 1;
       if (path.fill) {
+        // the extent by a loop: Math.max(...xs) throws a RangeError past about 100,000 points, which a big cell can have
         const xs = path.subpaths.flatMap((q) => q.points.map((pt) => pt.x));
         const ys = path.subpaths.flatMap((q) => q.points.map((pt) => pt.y));
-        weight = Math.max(1e-9, (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)));
+        const extent = (vs: number[]): number => vs.reduce((hi, v) => Math.max(hi, v), -Infinity) - vs.reduce((lo, v) => Math.min(lo, v), Infinity);
+        weight = Math.max(1e-9, extent(xs) * extent(ys));
       }
       acc[0] += colour.r * weight;
       acc[1] += colour.g * weight;
