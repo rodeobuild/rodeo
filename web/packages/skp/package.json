@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./skp.wasm": "./skp.wasm"
   },
   "files": [
     "dist/",
+    "skp.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"
