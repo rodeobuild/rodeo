@@ -17,11 +17,10 @@ use crate::file::{Dict, Obj, Reader, Stream};
 use crate::function::{function_outputs, numbers_of, prepare_function_outputs, Prepared};
 use crate::geometry::{mul, BBox, Pt, IDENTITY, M6};
 use crate::mesh::{mesh_patches, mesh_triangles, read_mesh_patches, read_mesh_triangles, MeshLayout, MeshPiece};
-use crate::painter::{gray, start_state, GState, PdfColor, PdfGradient, PdfPath, PdfSubpath, Painter, StopFit, Type3State};
+use crate::painter::{gray, start_state, DrawFn, PdfColor, PdfGradient, PdfPath, PdfSubpath, Painter, StopFit, Type3State, MAX_FORM_DEPTH};
 use crate::shading::{axial_strip, band_count, box_of_points, boxes_meet, clip_to_convex, disc_polygon, fit_stops, map_points, mesh_average, total_variation, STRIP_REACH};
 
 /// read.ts's MAX_FORM_DEPTH: how deep a tiling pattern's cell may nest another.
-pub const MAX_FORM_DEPTH: u32 = 12;
 /// read.ts's FUNCTION_CELLS and FUNCTION_SAMPLES: most cells across one axis of a function-based shading, and the
 /// samples its colour run is measured at.
 const FUNCTION_CELLS: usize = 32;
@@ -34,7 +33,6 @@ const FIT_SAMPLES: usize = 1024;
 /// The content stream painter a tiling pattern's cell runs through (read.ts's `draw`, which a later slice ports): it
 /// paints `data` with the resources `res` (None when there are none) from the state `st` at nesting `depth`, into the
 /// Painter it is called on.
-pub type DrawFn = fn(&mut Painter<'_>, &[u8], Option<&Dict>, GState, u32) -> Result<(), String>;
 
 /// Which geometry a shading's colour runs along: an axial shading's Coords (x0, y0, x1, y1), or a radial one's
 /// (x0, y0, r0, x1, y1, r1), in its own space.
@@ -750,7 +748,7 @@ impl<'a> Painter<'a> {
 
     /// The colour of the named pattern a Pattern colour space paints with (`scn` with a name); None for any other space
     /// (read.ts's patternFor). `is_pattern` is whether the fill's colour space is Pattern; `draw` runs a tiling cell.
-    pub fn pattern_for(&mut self, is_pattern: bool, name: Option<&str>, res: Option<&Dict>, depth: u32, draw: DrawFn) -> Result<Option<PdfColor>, String> {
+    pub fn pattern_for(&mut self, is_pattern: bool, name: Option<&str>, res: Option<&Dict>, depth: usize, draw: DrawFn) -> Result<Option<PdfColor>, String> {
         if !is_pattern {
             return Ok(None);
         }
@@ -777,7 +775,7 @@ impl<'a> Painter<'a> {
     /// by its box's area (a stroke weighs 1). A shading pattern (type 2) is its shading's colour. None when neither has a
     /// colour to read (read.ts's patternColour). The cell runs through `draw` on a Painter that shares this one's Type 3
     /// state, as the TypeScript's sub-painter shares it.
-    pub fn pattern_colour(&mut self, pat: &Obj, res: Option<&Dict>, depth: u32, draw: DrawFn) -> Result<Option<PdfColor>, String> {
+    pub fn pattern_colour(&mut self, pat: &Obj, res: Option<&Dict>, depth: usize, draw: DrawFn) -> Result<Option<PdfColor>, String> {
         let p = self.r.get(pat)?;
         let dict = match dict_of(&p) {
             Some(d) => d,
@@ -807,7 +805,8 @@ impl<'a> Painter<'a> {
         let oc = self.oc.clone();
         let mut sub = Painter::new(&mut *self.r, oc, true);
         sub.t3 = t3;
-        let drawn = draw(&mut sub, data.as_slice(), sub_res, start_state(IDENTITY), depth + 1);
+        sub.cmap_texts = Rc::clone(&self.cmap_texts);
+        let drawn = draw(&mut sub, data.as_slice(), sub_res, &start_state(IDENTITY), depth + 1);
         let paths = std::mem::take(&mut sub.paths);
         let t3_back = sub.t3;
         self.t3 = t3_back;

@@ -3,7 +3,7 @@
 //! step for step, on painter.rs's Painter. Nothing here is routed yet.
 //!
 //! read.ts's paintType3 and fieldText run content through draw(), which a later slice ports. Here draw is a function
-//! the caller gives (`DrawFn`): the later slice passes its own draw, and the probes pass a stand-in that records what
+//! the caller gives (`DrawFn`, painter.rs): the later slice passes its own draw, and the probes pass a stand-in that records what
 //! it was asked to draw. The same stand-in is used on the TypeScript side (a subclass whose draw is replaced).
 //!
 //! Where read.ts's catch takes any error (`catch {}`, `.catch(() => null)`), an error that hands the input to the
@@ -20,10 +20,9 @@ use crate::file::{is_hand, name_of, stream_id, Dict, Obj, Stream};
 use crate::font_load::Font;
 use crate::geometry::{self, BBox, Pt, M6, IDENTITY};
 use crate::page_parts::{form_resources, form_text};
-use crate::painter::{start_state, GState, PdfField, Painter};
+use crate::painter::{start_state, DrawFn, GState, PdfField, Painter, MAX_FORM_DEPTH};
 
 /// read.ts's MAX_FORM_DEPTH: the deepest Form XObject or Type 3 nesting that is followed.
-pub const MAX_FORM_DEPTH: usize = 12;
 
 /// read.ts's MAX_TYPE3_GLYPHS: how many Type 3 glyph procedures one page runs.
 pub const MAX_TYPE3_GLYPHS: usize = 50_000;
@@ -37,7 +36,6 @@ pub struct Type3Glyph {
 
 /// read.ts's draw(data, res, gs, depth) as the caller gives it: the content stream, its resources, its state and the
 /// depth of the forms it is inside.
-pub type DrawFn = for<'b, 'c> fn(&'b mut Painter<'c>, &[u8], Option<&Dict>, &GState, usize) -> Result<(), String>;
 
 /// read.ts's FormInfo: the form's default resources (/DR) and whether it asks for appearances to be made.
 #[derive(Clone, Debug)]

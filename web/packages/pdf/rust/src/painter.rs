@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::colour::{self, ColorSpace};
-use crate::file::{name_of, Obj, Reader};
+use crate::file::{name_of, Dict, Obj, Reader};
 use crate::font_load::Font;
 use crate::geometry::{Clip, Pt, M6};
 use crate::page_parts::{text_of, OptionalContent};
@@ -228,7 +228,16 @@ pub struct Mark {
 pub struct Run {
     pub text: PdfText,
     pub end: Pt,
+    /// where the run's text sits in the Painter's texts (read.ts keeps one object for both)
+    pub index: usize,
 }
+
+/// read.ts's MAX_FORM_DEPTH: the deepest Form XObject, Type 3 glyph or tiling pattern cell nesting that is followed.
+pub const MAX_FORM_DEPTH: usize = 12;
+
+/// read.ts's draw(data, res, gs, depth) as the Painter's callers give it (the later slices' hook): the content stream,
+/// its resources, its state and the depth of the forms it is inside. Painter::draw is the one the module uses.
+pub type DrawFn = for<'b, 'c> fn(&'b mut Painter<'c>, &[u8], Option<&Dict>, &GState, usize) -> Result<(), String>;
 
 /// What a page's Type 3 glyphs share (read.ts's Type3State): glyph count, fonts running now, decoded bodies (by the
 /// stream's identity), what the glyph runs left out, and whether a soft mask was seen inside a glyph.
@@ -285,6 +294,8 @@ pub struct Painter<'a> {
     pub t3: Type3State,
     /// the fitted stops and middle colour of each shading (None when it has none that fit), by its dictionary
     pub stop_cache: HashMap<usize, Option<StopFit>>,
+    /// the predefined CMap files (name, text) the fonts read (read.ts's predefined CMaps, carried for font calls)
+    pub cmap_texts: Rc<Vec<(String, String)>>,
 }
 
 impl<'a> Painter<'a> {
@@ -308,6 +319,7 @@ impl<'a> Painter<'a> {
             gradients_filled: 0,
             t3: Type3State { glyphs: 0, active: HashSet::new(), bodies: HashMap::new(), skipped: Vec::new(), masked: false },
             stop_cache: HashMap::new(),
+            cmap_texts: Rc::new(Vec::new()),
         }
     }
 

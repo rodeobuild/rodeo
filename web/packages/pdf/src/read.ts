@@ -2726,7 +2726,7 @@ interface GState {
 }
 
 /** The graphics state a page or an annotation starts with, under `ctm`: black, solid and unclipped. */
-function startState(ctm: M6): GState {
+export function startState(ctm: M6): GState {
   return {
     ctm,
     strokeSpace: DEVICE_GRAY,

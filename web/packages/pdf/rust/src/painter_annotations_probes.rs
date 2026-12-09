@@ -23,7 +23,8 @@ use crate::file::{Dict, Obj, Ref, Reader};
 use crate::font_load::Font;
 use crate::geometry::{BBox, M6};
 use crate::painter::{gray, start_state, GState, PdfColor, PdfField, PdfPath, Painter};
-use crate::painter_annotations::{DrawFn, FormInfo, Type3Glyph};
+use crate::painter::DrawFn;
+use crate::painter_annotations::{FormInfo, Type3Glyph};
 use crate::page_parts::OptionalContent;
 use crate::util::handed;
 use rodeo_format::{Obj as VObj, Value as V};
@@ -98,11 +99,11 @@ fn num(v: &V) -> Result<f64, String> {
     v.as_f64().ok_or_else(handed)
 }
 
-fn nums(v: &V) -> Result<Vec<f64>, String> {
+pub fn nums(v: &V) -> Result<Vec<f64>, String> {
     v.nums().ok_or_else(handed)
 }
 
-fn six(v: &V) -> Result<M6, String> {
+pub fn six(v: &V) -> Result<M6, String> {
     let n = nums(v)?;
     if n.len() != 6 {
         return Err(handed());
@@ -110,7 +111,7 @@ fn six(v: &V) -> Result<M6, String> {
     Ok([n[0], n[1], n[2], n[3], n[4], n[5]])
 }
 
-fn bytes(v: &V) -> Result<Vec<u8>, String> {
+pub fn bytes(v: &V) -> Result<Vec<u8>, String> {
     v.as_bytes().map(|b| b.to_vec()).ok_or_else(handed)
 }
 
@@ -135,7 +136,7 @@ fn dict_of(r: &mut Reader, v: &V) -> Result<Option<Rc<Dict>>, String> {
 }
 
 /// The texts of a probe: a list of [name, text] (the predefined CMap files), or null.
-fn texts_of(v: &V) -> Result<Vec<(String, String)>, String> {
+pub fn texts_of(v: &V) -> Result<Vec<(String, String)>, String> {
     match v {
         V::Null | V::Undefined => Ok(Vec::new()),
         _ => {
@@ -160,7 +161,7 @@ fn num_v(x: f64) -> V {
     V::Num(x)
 }
 
-fn pairs_value(list: &[(String, f64)]) -> V {
+pub fn pairs_value(list: &[(String, f64)]) -> V {
     V::Arr(list.iter().map(|(k, v)| V::Arr(vec![V::Str(k.clone()), V::Num(*v)])).collect())
 }
 
@@ -168,7 +169,7 @@ fn box_value(b: &BBox) -> V {
     V::Obj(VObj::new().set("x0", num_v(b.x0)).set("y0", num_v(b.y0)).set("x1", num_v(b.x1)).set("y1", num_v(b.y1)).0)
 }
 
-fn fields_value(list: &[PdfField]) -> V {
+pub fn fields_value(list: &[PdfField]) -> V {
     V::Arr(
         list.iter()
             .map(|f| {

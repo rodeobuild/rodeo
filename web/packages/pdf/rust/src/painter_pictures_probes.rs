@@ -29,7 +29,7 @@ fn num(v: &V) -> Result<f64, String> {
     v.as_f64().ok_or_else(handed)
 }
 
-fn bytes(v: &V) -> Result<Vec<u8>, String> {
+pub fn bytes(v: &V) -> Result<Vec<u8>, String> {
     v.as_bytes().map(|b| b.to_vec()).ok_or_else(handed)
 }
 
@@ -148,7 +148,7 @@ fn points_value(points: &[Pt]) -> V {
 }
 
 /// One picture as the TypeScript's object has it, keys in its order (see read.ts's picture for each shape).
-fn picture_value(p: &PdfPicture) -> V {
+pub fn picture_value(p: &PdfPicture) -> V {
     let jpeg = p.mime == "image/jpeg";
     let cut_box = !jpeg && p.cut.is_some();
     let mut o = box_value(p.x0, p.y0, p.x1, p.y1, cut_box);
@@ -204,7 +204,7 @@ fn rgb_value(c: Option<[f64; 3]>) -> V {
 }
 
 /// The texts of a probe: a list of [name, text]; the first pair with a name is the one a predefined CMap reads.
-fn texts_of(v: &V) -> Result<Vec<(String, String)>, String> {
+pub fn texts_of(v: &V) -> Result<Vec<(String, String)>, String> {
     match v {
         V::Null | V::Undefined => Ok(Vec::new()),
         _ => {

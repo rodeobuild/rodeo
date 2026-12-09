@@ -382,11 +382,11 @@ pub fn device_gray() -> ColorSpace {
     ColorSpace { n: 1, initial: vec![0.0], range: None, kind: Kind::Gray }
 }
 
-fn device_rgb() -> ColorSpace {
+pub fn device_rgb() -> ColorSpace {
     ColorSpace { n: 3, initial: vec![0.0, 0.0, 0.0], range: None, kind: Kind::Rgb }
 }
 
-fn device_cmyk() -> ColorSpace {
+pub fn device_cmyk() -> ColorSpace {
     ColorSpace { n: 4, initial: vec![0.0, 0.0, 0.0, 1.0], range: None, kind: Kind::Cmyk }
 }
 

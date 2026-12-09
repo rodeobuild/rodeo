@@ -53,7 +53,7 @@ fn opt_num(v: Option<f64>) -> V {
 }
 
 /// The oc input: its names as [number, text] pairs and its off list.
-fn oc_of(v: &V) -> Result<OptionalContent, String> {
+pub fn oc_of(v: &V) -> Result<OptionalContent, String> {
     let mut names = Vec::new();
     for pair in items(v.get("names"))? {
         let p = items(pair)?;

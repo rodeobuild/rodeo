@@ -22,6 +22,7 @@
 //!   60 to 70 the drawing geometry: mul, pictureCut, rectOf, uniquePoints, the cuts, clipSubpaths, clipRings, lineDashes, boxMeet (geometry_probes.rs)
 //!   30 tokens(text, start)  31 objects(text, start)  32 filter(name, data, parms)  33 scanObjects(file)
 //!   34 open(file): the trailer, the encryption, the root, and each object and stream (file.rs, filters.rs)
+//!  160 [bytes, n, options, cmapTexts]: openPdf's summary and page(n) (document.rs)
 
 pub mod clip;
 pub mod cmap;
@@ -53,6 +54,10 @@ pub mod painter;
 pub mod painter_pictures;
 pub mod painter_annotations;
 pub mod painter_annotations_probes;
+pub mod painter_draw;
+pub mod painter_draw_text;
+pub mod painter_draw_probes;
+pub mod document;
 pub mod painter_pictures_probes;
 pub mod painter_probes;
 pub mod painter_shading;
@@ -151,6 +156,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         125..=129 => painter_pictures_probes::call(op, &input),
         130..=134 => painter_shading_probes::call(op, &input),
         135..=137 => painter_annotations_probes::call(op, &input),
+        140..=159 => painter_draw_probes::call(op, &input),
+        160 => document::call(&input),
         _ => Err(format!("no operation {op}")),
     }
 }

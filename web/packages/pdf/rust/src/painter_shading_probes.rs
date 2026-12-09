@@ -14,7 +14,8 @@ use crate::file::{Dict, Obj, Reader, Ref};
 use crate::geometry::{Pt, M6};
 use crate::page_parts::OptionalContent;
 use crate::painter::{GState, PdfColor, PdfGradient, PdfPath, Painter};
-use crate::painter_shading::{identity_of, DrawFn};
+use crate::painter::DrawFn;
+use crate::painter_shading::identity_of;
 use crate::util::handed;
 use rodeo_format::{Obj as VObj, Value as V};
 
@@ -80,18 +81,18 @@ fn reference(n: f64) -> Obj {
     Obj::Ref(Ref { num: n, gen: 0.0 })
 }
 
-fn pt_value(p: &Pt) -> V {
+pub fn pt_value(p: &Pt) -> V {
     V::Obj(VObj::new().set("x", V::Num(p.x)).set("y", V::Num(p.y)).0)
 }
 
-fn colour_value(c: &Option<PdfColor>) -> V {
+pub fn colour_value(c: &Option<PdfColor>) -> V {
     match c {
         None => V::Null,
         Some(c) => V::Obj(VObj::new().set("r", V::Num(c.r)).set("g", V::Num(c.g)).set("b", V::Num(c.b)).0),
     }
 }
 
-fn layer_value(layer: &Option<Vec<u16>>) -> V {
+pub fn layer_value(layer: &Option<Vec<u16>>) -> V {
     match layer {
         None => V::Null,
         Some(u) => V::Str(String::from_utf16_lossy(u)),
@@ -111,7 +112,7 @@ fn gradient_value(g: &PdfGradient) -> V {
     )
 }
 
-fn path_value(p: &PdfPath) -> V {
+pub fn path_value(p: &PdfPath) -> V {
     let subpaths = p
         .subpaths
         .iter()
@@ -141,7 +142,7 @@ fn path_value(p: &PdfPath) -> V {
 }
 
 /// The stand-in for a tiling pattern's cell (see the module doc): one filled path, shaped by the data's length.
-fn stand_in(p: &mut Painter<'_>, data: &[u8], res: Option<&Dict>, _st: GState, depth: u32) -> Result<(), String> {
+fn stand_in(p: &mut Painter<'_>, data: &[u8], res: Option<&Dict>, _st: &GState, depth: usize) -> Result<(), String> {
     let w = data.len() as f64;
     let fill = PdfColor { r: (data.len() % 256) as f64 / 255.0, g: depth as f64 / 16.0, b: if res.is_some() { 1.0 } else { 0.0 } };
     p.paths.push(PdfPath {
@@ -198,7 +199,7 @@ pub fn call(op: u32, input: &V) -> Result<V, String> {
             let name = name16_str(input.at(2))?;
             let base = m6(input.at(3))?;
             let is_pattern = flag(input.at(4))?;
-            let depth = num(input.at(5))? as u32;
+            let depth = num(input.at(5))? as usize;
             let mut p = painter_on(&mut r, true);
             let sp = p.shading_pattern_for(is_pattern, name.as_deref(), res.as_ref(), base)?;
             let shading_pattern = match sp {
