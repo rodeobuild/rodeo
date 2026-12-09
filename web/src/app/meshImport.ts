@@ -642,7 +642,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "tekla":
       return (await withWasm(import("@rodeo.build/tekla"), "tekla")).readTekla(bytes, name);
     case "sh3d":
-      return (await import("@rodeo.build/sh3d")).readSh3d(bytes, name);
+      return (await withWasm(import("@rodeo.build/sh3d"), "sh3d")).readSh3d(bytes, name);
     case "c4d":
       return (await withWasm(import("@rodeo.build/c4d"), "c4d")).readC4d(bytes, name);
     case "abc":

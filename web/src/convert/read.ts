@@ -364,7 +364,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "u3d":
       return (await withWasm(import("@rodeo.build/u3d"), "u3d")).parseU3d(bytes);
     case "sh3d":
-      return (await import("@rodeo.build/sh3d")).readSh3d(bytes, name);
+      return (await withWasm(import("@rodeo.build/sh3d"), "sh3d")).readSh3d(bytes, name);
     case "lwo":
       return (await withWasm(import("@rodeo.build/lwo"), "lwo")).readLwo(bytes, name);
     case "houdini":

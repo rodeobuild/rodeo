@@ -442,10 +442,14 @@ function headerFields(
  * then read as LAS. `wasm` is where the editor serves laz-perf's WebAssembly file in a browser (omit it under Node,
  * where laz-perf finds its own). Throws an Error that says what is wrong with a file it cannot read.
  */
-export async function readLasFile(bytes: Uint8Array, wasm?: string): Promise<LasCloud> {
-  if (!isLaz(bytes)) return parseLas(bytes);
+export async function readLasFile(
+  bytes: Uint8Array,
+  wasm?: string,
+  parse: (las: Uint8Array) => LasCloud = parseLas,
+): Promise<LasCloud> {
+  if (!isLaz(bytes)) return parse(bytes);
   const las = await decompressLaz(bytes, wasm);
-  const cloud = parseLas(las);
+  const cloud = parse(las);
   cloud.version = `${cloud.version} (LAZ)`;
   const laszip = laszipOf(bytes);
   if (laszip) cloud.header.laz = laszip;

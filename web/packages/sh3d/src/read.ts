@@ -113,6 +113,20 @@ function num(s: string | undefined, fallback: number): number {
   return Number.isFinite(v) ? v : fallback;
 }
 
+/** Math.min over a list, by a loop: a spread of a long outline's points passes too many arguments for the engine. */
+function minOf(xs: readonly number[]): number {
+  let m = Infinity;
+  for (const x of xs) m = Math.min(m, x);
+  return m;
+}
+
+/** Math.max over a list, by a loop (see minOf). */
+function maxOf(xs: readonly number[]): number {
+  let m = -Infinity;
+  for (const x of xs) m = Math.max(m, x);
+  return m;
+}
+
 /** A material colour as Sweet Home 3D takes it: undefined when its ARGB's alpha byte is zero (HomePieceOfFurniture3D). */
 function argbColourOf(hex: string | undefined): Rgb | undefined {
   if (hex && /^[0-9a-fA-F]{8}$/.test(hex) && parseInt(hex.slice(0, 2), 16) === 0) return undefined;
@@ -908,10 +922,10 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       depth: D,
       reach: Math.hypot(W, D) / 2,
       both: el.attrs.wallCutOutOnBothSides === "true",
-      lx0: Math.min(...lxs),
-      lx1: Math.max(...lxs),
-      zLo: Math.min(...zs),
-      zHi: Math.max(...zs),
+      lx0: minOf(lxs),
+      lx1: maxOf(lxs),
+      zLo: minOf(zs),
+      zHi: maxOf(zs),
       outline,
       unread,
     };
@@ -957,6 +971,12 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     const h0 = num(w.attrs.height, wallHeight);
     const h1 = num(w.attrs.heightAtEnd, h0);
     const arc = num(w.attrs.arcExtent, 0);
+    // no wall sweeps more than two turns (Sweet Home 3D's own limit is one): a longer arc would be sampled into millions of
+    // segments, so it is counted and the wall is left out
+    if (Math.abs(arc) > 4 * Math.PI) {
+      skip("wall with an arc of more than two turns");
+      continue;
+    }
     const zb = lv.elevation;
     // stations along the wall's centre: the sides at each, as plan points (left, right), in centimetres
     let left: [number, number][];

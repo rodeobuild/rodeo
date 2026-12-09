@@ -27,6 +27,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-acis"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-alembic"
 version = "0.1.0"
 dependencies = [
@@ -93,6 +100,10 @@ dependencies = [
  "rodeo-codecs",
  "rodeo-format",
 ]
+
+[[package]]
+name = "rodeo-csg"
+version = "0.1.0"
 
 [[package]]
 name = "rodeo-directx"
@@ -225,6 +236,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-las"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-lwo"
 version = "0.1.0"
 dependencies = [
@@ -298,6 +316,18 @@ name = "rodeo-rvm"
 version = "0.1.0"
 dependencies = [
  "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-sh3d"
+version = "0.1.0"
+dependencies = [
+ "rodeo-3ds",
+ "rodeo-codecs",
+ "rodeo-collada",
+ "rodeo-csg",
+ "rodeo-format",
+ "rodeo-obj",
 ]
 
 [[package]]

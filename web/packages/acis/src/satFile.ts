@@ -5,7 +5,7 @@
 // frame says how many millimetres one unit is (the header's scale, or 1 when the header gives none).
 // Bodies that don't read, and faces left out by their surface's kind, are counted in `skipped`.
 
-import { parseAcisReport } from "./read.ts";
+import { parseAcisReport } from "./route.ts";
 import type { BrepBody, BrepFace, V3 } from "@rodeo.build/brep";
 import { meshBreps, writeBrep } from "@rodeo.build/brep";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
