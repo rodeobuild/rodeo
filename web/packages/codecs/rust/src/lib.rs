@@ -14,6 +14,7 @@ pub mod xml;
 pub mod tga;
 pub mod picture;
 pub mod png;
+pub mod png_interlace;
 pub mod jpeg;
 pub mod dib;
 pub mod tiff_bmp;

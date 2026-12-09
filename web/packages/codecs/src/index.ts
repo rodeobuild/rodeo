@@ -8,6 +8,9 @@ import { deflate as deflateTs, inflate as inflateTs, inflateRaw as inflateRawTs 
 import { gunzip as gunzipTs } from "./gzip.ts";
 import { stepString as stepStringTs } from "./step21.ts";
 import { zipFiles as zipFilesTs } from "./zip.ts";
+import { pictureOf as pictureOfTs, type ImageMime } from "./picture.ts";
+import { decodePng as decodePngTs, encodePng as encodePngTs, inflateZlib as inflateZlibTs, type PngImage } from "./png.ts";
+import { pngOf as pngOfTs, readTga as readTgaTs, tgaPng as tgaPngTs, type TgaImage } from "./tga.ts";
 import { wasm } from "./wasm.ts";
 
 export { concat, crc32, crc32Update, encodeUtf16, f32, f64, i16, i32, readAscii, readUtf16, setF32, setF64, setI16, setI32, setU16, setU32, setU32be, setU64, u16, u32, u32be, u64 } from "./bytes.ts";
@@ -77,12 +80,63 @@ export function stepString(s: string): string {
 
 export { unzip } from "./unzip.ts";
 export { attr, child, childrenNamed, decodeEntities, find, findAll, parseXml, type XmlNode } from "./xml.ts";
-export { pngOf, readTga, tgaPng, type TgaImage } from "./tga.ts";
-export { imageMime, pictureOf, type ImageMime } from "./picture.ts";
+export type { ImageMime, PngImage, TgaImage };
+export { imageMime } from "./picture.ts";
+
+/**
+ * The smallest TGA (in bytes) that readTga hands to codecs.wasm. Measured (TypeScript against the module, per call): a call
+ * costs the module about 5 us, so a 16 x 16 picture (1 KB) reads in 5.0 us and 4.6 us, and an 8 x 8 one is quicker in
+ * TypeScript (1.6 us and 7.1 us). pngOf, tgaPng, encodePng, decodePng and inflateZlib are quicker in the module at every size.
+ */
+const TGA_FROM = 1024;
+
+/** A decoded TGA picture, as tga.ts reads it: codecs.wasm when the program has handed it the module, else tga.ts. */
+export function readTga(bytes: Uint8Array): TgaImage {
+  if (bytes.length < TGA_FROM) return readTgaTs(bytes);
+  const img = wasm.call(700, [bytes]);
+  return img === NO_WASM ? readTgaTs(bytes) : (img as TgaImage);
+}
+
+/** A PNG of RGBA pixels, as tga.ts's pngOf makes it. */
+export function pngOf(width: number, height: number, rgba: Uint8Array): Uint8Array {
+  const out = wasm.call(701, [width, height, rgba]);
+  return out === NO_WASM ? pngOfTs(width, height, rgba) : (out as Uint8Array);
+}
+
+/** A TGA file as a PNG of the same picture. */
+export function tgaPng(bytes: Uint8Array): Uint8Array {
+  const out = wasm.call(702, [bytes]);
+  return out === NO_WASM ? tgaPngTs(bytes) : (out as Uint8Array);
+}
+
+/** A texture picture as a texture can show it (see picture.ts); null for any other picture, or a TGA that can't be read. */
+export function pictureOf(bytes: Uint8Array, name: string): { image: Uint8Array; mime: ImageMime } | null {
+  // only a TGA is decoded (a PNG, JPEG and the rest are handed back as they are, which TypeScript does faster)
+  if (!/\.tga$/i.test(name)) return pictureOfTs(bytes, name);
+  const out = wasm.call(801, [bytes, name]);
+  return out === NO_WASM ? pictureOfTs(bytes, name) : (out as { image: Uint8Array; mime: ImageMime } | null);
+}
+
 export { isCompoundFile, readCompoundFile } from "./cfb.ts";
 export { dibBitsOffset, MAX_DIB_PIXELS, maskAlpha, pngRgb, readDib, type Rgb, type SrcRect } from "./dib.ts";
 export { decodeJpeg, decodeJpegSamples, type JpegPixels, type JpegSamples } from "./jpeg.ts";
-export { decodePng, encodePng, inflateZlib, type PngImage } from "./png.ts";
+/** A PNG file's RGBA pixels, as png.ts decodes them: codecs.wasm when the program has handed it the module, else png.ts. */
+export function decodePng(bytes: Uint8Array): PngImage {
+  const img = wasm.call(900, [bytes]);
+  return img === NO_WASM ? decodePngTs(bytes) : (img as PngImage);
+}
+
+/** A PNG file of pixels, 8 bits a channel (see png.ts's encodePng). */
+export function encodePng(width: number, height: number, channels: 3 | 4, pixels: Uint8Array): Uint8Array {
+  const out = wasm.call(901, [width, height, channels, pixels]);
+  return out === NO_WASM ? encodePngTs(width, height, channels, pixels) : (out as Uint8Array);
+}
+
+/** zlib's inflate of a PNG's image data (see png.ts's inflateZlib). */
+export function inflateZlib(src: Uint8Array): Uint8Array {
+  const out = wasm.call(902, [src]);
+  return out === NO_WASM ? inflateZlibTs(src) : (out as Uint8Array);
+}
 export { ADAM7, adam7Rows, paeth, unfilterRows } from "./pngInterlace.ts";
 export { encodeParts, joinParts, partsBlob, PartsWriter } from "./parts.ts";
 export { encodeBmp, encodeTiff, recolor, type ImageColor, type Pixels } from "./tiffBmp.ts";
