@@ -24,6 +24,8 @@ export const PT_PER_MM = 72 / 25.4;
 const BEZIER_STEPS = 12;
 /** straight pieces a whole ellipse becomes */
 const ELLIPSE_STEPS = 64;
+/** The most straight pieces an AngleArc record's sweep may become: 2^22 (65,536 turns), past any drawing a sweep means. */
+const MAX_ARC_STEPS = 1 << 22;
 /** an em as a share of a font's cell height (a positive LOGFONT height), and its ascent and descent */
 const EM_PER_CELL = 1 / 1.15;
 export const ASCENT = 0.905;
@@ -1051,7 +1053,7 @@ export class Player {
 
   angleArc(c: Pt, radius: number, startDeg: number, sweepDeg: number): void {
     const pts: Pt[] = [];
-    const n = Math.max(2, Math.ceil((Math.abs(sweepDeg) / 360) * ELLIPSE_STEPS));
+    const n = Math.min(MAX_ARC_STEPS, Math.max(2, Math.ceil((Math.abs(sweepDeg) / 360) * ELLIPSE_STEPS)));
     // its angles run anticlockwise as the picture shows them
     const sign = this.yUp() ? 1 : -1;
     for (let i = 0; i <= n; i++) {

@@ -13,6 +13,8 @@ pub const PT_PER_MM: f64 = 72.0 / 25.4;
 const BEZIER_STEPS: usize = 12;
 /// straight pieces a whole ellipse becomes
 const ELLIPSE_STEPS: f64 = 64.0;
+/// the most straight pieces an AngleArc record's sweep may become: 2^22 (65,536 turns); read.ts's MAX_ARC_STEPS
+const MAX_ARC_STEPS: f64 = 4_194_304.0;
 /// an em as a share of a font's cell height (a positive LOGFONT height)
 const EM_PER_CELL: f64 = 1.0 / 1.15;
 pub const ASCENT: f64 = 0.905;
@@ -1179,7 +1181,7 @@ impl Player {
     }
 
     pub fn angle_arc(&mut self, c: P, radius: f64, start_deg: f64, sweep_deg: f64) {
-        let n = js::max(2.0, ((sweep_deg.abs() / 360.0) * ELLIPSE_STEPS).ceil());
+        let n = js::min(MAX_ARC_STEPS, js::max(2.0, ((sweep_deg.abs() / 360.0) * ELLIPSE_STEPS).ceil()));
         // its angles run anticlockwise as the picture shows them
         let sign = if self.y_up() { 1.0 } else { -1.0 };
         let mut pts = Vec::new();
