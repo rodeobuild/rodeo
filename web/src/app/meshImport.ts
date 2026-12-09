@@ -685,7 +685,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "rvm": {
       // the attribute file (.att) beside it, picked or dropped with it, found by its base name in any case
       const att = siblings.find((f) => /\.att$/i.test(f.name) && f.name.replace(/\.att$/i, "").toLowerCase() === base.toLowerCase());
-      return (await import("@rodeo.build/rvm")).readRvm(bytes, name, att ? new Uint8Array(await att.arrayBuffer()) : undefined);
+      return (await withWasm(import("@rodeo.build/rvm"), "rvm")).readRvm(bytes, name, att ? new Uint8Array(await att.arrayBuffer()) : undefined);
     }
     case "u3d": {
       // a U3D file, or a PDF's 3D model (its U3D streams); PDFs opened or dropped stay 2D drawings
