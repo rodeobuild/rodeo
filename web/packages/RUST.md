@@ -45,9 +45,16 @@ own). [format/rust](format/rust) is `rodeo-format`, which every crate builds on:
   - strings: `trim`, `trim_start`, `trim_end`, `split_ws` and `split_ws_iter` (`split(/\s+/)`), `words`,
     `split_lines` (`split(/\r\n|\r|\n/)`), `is_space`, `utf16_len` (`.length`), `latin1`
     (`String.fromCharCode(...bytes)`);
-  - bytes to text: `decode_utf8` (`new TextDecoder().decode`), `decode_utf16`; and `text::decode_text`.
+  - bytes to text: `decode_utf8` (`new TextDecoder().decode`), `decode_utf16`, `decode_utf16_keep_bom`
+    (`ignoreBOM: true`); and `text::decode_text`;
+  - bytes: `dataview_u16`, `dataview_u32`, `dataview_u64` (a DataView read, with its RangeError's message past the
+    end), `subarray` (clamped, negative from the end); `string_from_utf16` for a string with a lone surrogate.
 - `earcut.rs`: earcut 3.0.1 exactly. `geometry::triangulate` is format's `triangulate`.
 - `wasm.rs`: the entry points and the allocator. A crate only writes `rodeo_format::exports!(call);`.
+
+Readers that use @rodeo.build/codecs (zip, zlib, gzip, XML, OLE compound files, TGA, PNG and the rest) take
+`rodeo-codecs = { path = "../../codecs/rust", default-features = false }` and call its modules directly:
+`rodeo_codecs::flate::inflate`, `unzip::unzip`, `xml::parse_xml`, `picture::picture_of`, and so on.
 
 When the TypeScript does something JavaScript-specific that is not in js.rs yet, add it to js.rs with a probe operation
 (format/rust/probe) and a comparison in [format/src/wasm.check.ts](format/src/wasm.check.ts). Don't write it again in
@@ -87,7 +94,14 @@ your crate.
    natively (a scratch binary on the rlib, run under `sample` on macOS) before guessing.
 7. **No crates.io dependencies, no `unsafe` outside wasm.rs.** No threads, clocks, randomness or files. The crate's
    licence is its package's (`license` in Cargo.toml = package.json's).
-8. **What stays TypeScript.** Writers that take the editor's live drawing (an `EditSession`, the vwx `doc`) and
+8. **Fix the TypeScript's accidents; don't copy them.** Where the TypeScript gives a result by accident (a record
+   made with `{}` that finds `constructor` on Object.prototype, a count read from the file that runs past the data
+   and pushes `undefined`, a comparator that gives NaN), fix the TypeScript (`Object.create(null)`, `Object.hasOwn`,
+   a count capped by the bytes left) and port the fixed version. Note the fix on the format's ledger page.
+9. **Big outputs.** Everything the module gives is copied into JavaScript. Where a reader's output is huge and
+   regular (every face two triangles of a rectangle), give the compact form and let index.ts expand it, as
+   vox/src/index.ts does; the model must still be read.ts's to the bit.
+10. **What stays TypeScript.** Writers that take the editor's live drawing (an `EditSession`, the vwx `doc`) and
    anything that needs the DOM or a canvas. Port the readers and the pure functions: bytes in, plain values out.
 
 ## The TypeScript side
