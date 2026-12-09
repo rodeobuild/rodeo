@@ -6,6 +6,7 @@
 pub mod attributes;
 pub mod classifications;
 pub mod gdl_params;
+pub mod mesh_cache;
 pub mod model_view_options;
 pub mod objects;
 pub mod pln;
@@ -119,6 +120,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }
         100..=107 => objects::probe(op, &input),
         10..=16 | 20 | 22..=28 => container(op, &input),
+        120..=125 => mesh_cache::probe(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
