@@ -43,6 +43,7 @@ import { looksLikeMcd, mcdSession } from "@rodeo.build/vwx/mcd";
 import type { RhinoPrints } from "@rodeo.build/rhino/rhinoTrip";
 import type { HeadlessDrawing, HeadlessSource, ReadOptions, Unit } from "./types.ts";
 import { lazWasm } from "../app/lazLoader.ts";
+import { withWasm } from "../app/formatWasm.ts";
 
 /** Receives each step of a read, as a short phrase without its dots. */
 type Progress = (step: string) => void;
@@ -380,7 +381,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "abc":
       return (await import("@rodeo.build/alembic")).readAbc(bytes, name);
     case "off":
-      return (await import("@rodeo.build/off")).readOff(bytes, name);
+      return (await withWasm(import("@rodeo.build/off"), "off")).readOff(bytes, name);
     case "ac":
       return (await import("@rodeo.build/ac3d")).readAc3d(bytes, name);
     case "x":

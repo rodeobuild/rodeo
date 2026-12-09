@@ -1,0 +1,19 @@
+[package]
+name = "rodeo-off"
+version = "0.1.0"
+description = "@rodeo.build/off's OFF reader in Rust, built to WebAssembly as off.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); off when another crate uses this one as a library
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }

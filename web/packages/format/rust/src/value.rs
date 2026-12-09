@@ -1,0 +1,464 @@
+//! The values a crate takes from the TypeScript and gives back: what a reader returns (a MeshModel, a drawing's
+//! pieces) built as a tree of these, written as bytes that @rodeo.build/format's wasm.ts turns into the same plain
+//! objects, arrays and typed arrays the package's TypeScript makes, keys in the order they were set.
+//!
+//! The bytes, little-endian: a tag byte, then
+//!   0 undefined, 1 null, 2 false, 3 true
+//!   4 a number (f64)
+//!   5 a string: u32 byte length, UTF-8
+//!   6 an array: u32 count, the items
+//!   7 an object: u32 count, then each key (u32 byte length, UTF-8) and its value
+//!   8 a Uint8Array: u32 length, the bytes
+//!   9 an array of numbers (a plain number[]): u32 count, f64s
+//!  10 a Float32Array, 11 a Float64Array, 12 a Uint16Array, 13 a Uint32Array, 14 an Int32Array: u32 count, the items
+//!  15 a Map: u32 count, then each key and value
+//!  16 a string as UTF-16 code units, for one with an unpaired surrogate: u32 count, u16s
+//!  17 a whole number (an i32), read as a number
+
+/// A JavaScript value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Undefined,
+    Null,
+    Bool(bool),
+    Num(f64),
+    Str(String),
+    /// a string JavaScript holds that UTF-8 cannot (an unpaired surrogate)
+    Str16(Vec<u16>),
+    Arr(Vec<Value>),
+    /// an object's keys and values, in the order they were set
+    Obj(Vec<(String, Value)>),
+    Bytes(Vec<u8>),
+    /// a plain number[]
+    Nums(Vec<f64>),
+    F32s(Vec<f32>),
+    F64s(Vec<f64>),
+    U16s(Vec<u16>),
+    U32s(Vec<u32>),
+    I32s(Vec<i32>),
+    Map(Vec<(Value, Value)>),
+}
+
+impl Value {
+    /// An empty object to set keys on.
+    pub fn obj() -> Obj {
+        Obj(Vec::new())
+    }
+
+    /// The value at `key` of an object or Map with string keys; Undefined when there is none.
+    pub fn get(&self, key: &str) -> &Value {
+        match self {
+            Value::Obj(kv) => kv.iter().find(|(k, _)| k == key).map(|(_, v)| v).unwrap_or(&Value::Undefined),
+            Value::Map(kv) => kv.iter().find(|(k, _)| matches!(k, Value::Str(s) if s == key)).map(|(_, v)| v).unwrap_or(&Value::Undefined),
+            _ => &Value::Undefined,
+        }
+    }
+
+    /// The item at `i` of an array; Undefined past its end.
+    pub fn at(&self, i: usize) -> &Value {
+        match self {
+            Value::Arr(a) => a.get(i).unwrap_or(&Value::Undefined),
+            _ => &Value::Undefined,
+        }
+    }
+
+    pub fn is_undefined(&self) -> bool {
+        matches!(self, Value::Undefined)
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Value::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            Value::Num(n) => Some(*n),
+            _ => None,
+        }
+    }
+
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            Value::Bool(b) => Some(*b),
+            _ => None,
+        }
+    }
+
+    pub fn as_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Value::Bytes(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn as_arr(&self) -> Option<&[Value]> {
+        match self {
+            Value::Arr(a) => Some(a),
+            _ => None,
+        }
+    }
+
+    /// The entries of a Map (or an object's keys as strings).
+    pub fn entries(&self) -> Vec<(&Value, &Value)> {
+        match self {
+            Value::Map(kv) => kv.iter().map(|(k, v)| (k, v)).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Takes the value out, leaving Undefined.
+    pub fn take(&mut self) -> Value {
+        std::mem::replace(self, Value::Undefined)
+    }
+}
+
+/// An object being built, keys in the order they are set (set again, a key keeps its place, as in JavaScript).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Obj(pub Vec<(String, Value)>);
+
+impl Obj {
+    pub fn new() -> Obj {
+        Obj(Vec::new())
+    }
+
+    /// Sets `key`, as `o[key] = value`.
+    pub fn set(mut self, key: &str, value: impl Into<Value>) -> Obj {
+        self.put(key, value);
+        self
+    }
+
+    /// Sets `key` when there is a value, as the TypeScript's `...(x ? { key: x } : {})`.
+    pub fn set_opt<V: Into<Value>>(mut self, key: &str, value: Option<V>) -> Obj {
+        if let Some(v) = value {
+            self.put(key, v);
+        }
+        self
+    }
+
+    /// Sets `key` in place.
+    pub fn put(&mut self, key: &str, value: impl Into<Value>) {
+        let v = value.into();
+        if let Some(slot) = self.0.iter_mut().find(|(k, _)| k == key) {
+            slot.1 = v;
+        } else {
+            self.0.push((key.to_string(), v));
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
+        self.0.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl From<Obj> for Value {
+    fn from(o: Obj) -> Value {
+        Value::Obj(o.0)
+    }
+}
+impl From<f64> for Value {
+    fn from(n: f64) -> Value {
+        Value::Num(n)
+    }
+}
+impl From<i32> for Value {
+    fn from(n: i32) -> Value {
+        Value::Num(n as f64)
+    }
+}
+impl From<u32> for Value {
+    fn from(n: u32) -> Value {
+        Value::Num(n as f64)
+    }
+}
+impl From<usize> for Value {
+    fn from(n: usize) -> Value {
+        Value::Num(n as f64)
+    }
+}
+impl From<bool> for Value {
+    fn from(b: bool) -> Value {
+        Value::Bool(b)
+    }
+}
+impl From<&str> for Value {
+    fn from(s: &str) -> Value {
+        Value::Str(s.to_string())
+    }
+}
+impl From<String> for Value {
+    fn from(s: String) -> Value {
+        Value::Str(s)
+    }
+}
+impl From<&String> for Value {
+    fn from(s: &String) -> Value {
+        Value::Str(s.clone())
+    }
+}
+/// a plain number[]
+impl From<Vec<f64>> for Value {
+    fn from(v: Vec<f64>) -> Value {
+        Value::Nums(v)
+    }
+}
+impl From<&[f64]> for Value {
+    fn from(v: &[f64]) -> Value {
+        Value::Nums(v.to_vec())
+    }
+}
+impl<const N: usize> From<[f64; N]> for Value {
+    fn from(v: [f64; N]) -> Value {
+        Value::Nums(v.to_vec())
+    }
+}
+impl From<Vec<Value>> for Value {
+    fn from(v: Vec<Value>) -> Value {
+        Value::Arr(v)
+    }
+}
+impl From<Vec<String>> for Value {
+    fn from(v: Vec<String>) -> Value {
+        Value::Arr(v.into_iter().map(Value::Str).collect())
+    }
+}
+impl From<Vec<Vec<f64>>> for Value {
+    fn from(v: Vec<Vec<f64>>) -> Value {
+        Value::Arr(v.into_iter().map(Value::Nums).collect())
+    }
+}
+impl From<Vec<u8>> for Value {
+    fn from(v: Vec<u8>) -> Value {
+        Value::Bytes(v)
+    }
+}
+impl<T: Into<Value>> From<Option<T>> for Value {
+    fn from(v: Option<T>) -> Value {
+        match v {
+            Some(x) => x.into(),
+            None => Value::Undefined,
+        }
+    }
+}
+
+// ---- writing ------------------------------------------------------------------------------------------------
+
+fn put_u32(out: &mut Vec<u8>, n: usize) {
+    out.extend_from_slice(&(n as u32).to_le_bytes());
+}
+
+fn put_str(out: &mut Vec<u8>, s: &str) {
+    put_u32(out, s.len());
+    out.extend_from_slice(s.as_bytes());
+}
+
+/// The value as bytes, appended to `out`.
+pub fn write(v: &Value, out: &mut Vec<u8>) {
+    match v {
+        Value::Undefined => out.push(0),
+        Value::Null => out.push(1),
+        Value::Bool(false) => out.push(2),
+        Value::Bool(true) => out.push(3),
+        Value::Num(n) => {
+            // a whole number that fits in an i32 (and is not -0) in four bytes
+            if n.fract() == 0.0 && *n >= -2147483648.0 && *n <= 2147483647.0 && !(*n == 0.0 && n.is_sign_negative()) {
+                out.push(17);
+                out.extend_from_slice(&(*n as i32).to_le_bytes());
+            } else {
+                out.push(4);
+                out.extend_from_slice(&n.to_le_bytes());
+            }
+        }
+        Value::Str(s) => {
+            out.push(5);
+            put_str(out, s);
+        }
+        Value::Str16(u) => {
+            out.push(16);
+            put_u32(out, u.len());
+            for x in u {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        Value::Arr(a) => {
+            out.push(6);
+            put_u32(out, a.len());
+            for x in a {
+                write(x, out);
+            }
+        }
+        Value::Obj(kv) => {
+            out.push(7);
+            put_u32(out, kv.len());
+            for (k, x) in kv {
+                put_str(out, k);
+                write(x, out);
+            }
+        }
+        Value::Bytes(b) => {
+            out.push(8);
+            put_u32(out, b.len());
+            out.extend_from_slice(b);
+        }
+        Value::Nums(n) => {
+            out.push(9);
+            put_u32(out, n.len());
+            for x in n {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        Value::F32s(n) => {
+            out.push(10);
+            put_u32(out, n.len());
+            for x in n {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        Value::F64s(n) => {
+            out.push(11);
+            put_u32(out, n.len());
+            for x in n {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        Value::U16s(n) => {
+            out.push(12);
+            put_u32(out, n.len());
+            for x in n {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        Value::U32s(n) => {
+            out.push(13);
+            put_u32(out, n.len());
+            for x in n {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        Value::I32s(n) => {
+            out.push(14);
+            put_u32(out, n.len());
+            for x in n {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        Value::Map(kv) => {
+            out.push(15);
+            put_u32(out, kv.len());
+            for (k, x) in kv {
+                write(k, out);
+                write(x, out);
+            }
+        }
+    }
+}
+
+/// The value as bytes.
+pub fn to_bytes(v: &Value) -> Vec<u8> {
+    let mut out = Vec::new();
+    write(v, &mut out);
+    out
+}
+
+// ---- reading ------------------------------------------------------------------------------------------------
+
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+        let end = self.at.checked_add(n).filter(|&e| e <= self.b.len()).ok_or("the value's bytes end too soon")?;
+        let s = &self.b[self.at..end];
+        self.at = end;
+        Ok(s)
+    }
+    fn u8(&mut self) -> Result<u8, String> {
+        Ok(self.take(1)?[0])
+    }
+    fn u32(&mut self) -> Result<usize, String> {
+        let s = self.take(4)?;
+        Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]) as usize)
+    }
+    fn str(&mut self) -> Result<String, String> {
+        let n = self.u32()?;
+        Ok(String::from_utf8_lossy(self.take(n)?).into_owned())
+    }
+    fn items<T, const W: usize>(&mut self, f: fn([u8; W]) -> T) -> Result<Vec<T>, String> {
+        let n = self.u32()?;
+        let s = self.take(n.checked_mul(W).ok_or("too many items")?)?;
+        Ok(s.chunks_exact(W).map(|c| f(c.try_into().unwrap())).collect())
+    }
+    fn value(&mut self) -> Result<Value, String> {
+        Ok(match self.u8()? {
+            0 => Value::Undefined,
+            1 => Value::Null,
+            2 => Value::Bool(false),
+            3 => Value::Bool(true),
+            4 => {
+                let s = self.take(8)?;
+                Value::Num(f64::from_le_bytes(s.try_into().unwrap()))
+            }
+            5 => Value::Str(self.str()?),
+            6 => {
+                let n = self.u32()?;
+                let mut a = Vec::with_capacity(n.min(1 << 20));
+                for _ in 0..n {
+                    a.push(self.value()?);
+                }
+                Value::Arr(a)
+            }
+            7 => {
+                let n = self.u32()?;
+                let mut kv = Vec::with_capacity(n.min(1 << 16));
+                for _ in 0..n {
+                    let k = self.str()?;
+                    kv.push((k, self.value()?));
+                }
+                Value::Obj(kv)
+            }
+            8 => {
+                let n = self.u32()?;
+                Value::Bytes(self.take(n)?.to_vec())
+            }
+            9 => Value::Nums(self.items(f64::from_le_bytes)?),
+            10 => Value::F32s(self.items(f32::from_le_bytes)?),
+            11 => Value::F64s(self.items(f64::from_le_bytes)?),
+            12 => Value::U16s(self.items(u16::from_le_bytes)?),
+            13 => Value::U32s(self.items(u32::from_le_bytes)?),
+            14 => Value::I32s(self.items(i32::from_le_bytes)?),
+            15 => {
+                let n = self.u32()?;
+                let mut kv = Vec::with_capacity(n.min(1 << 16));
+                for _ in 0..n {
+                    let k = self.value()?;
+                    kv.push((k, self.value()?));
+                }
+                Value::Map(kv)
+            }
+            16 => Value::Str16(self.items(u16::from_le_bytes)?),
+            17 => {
+                let s = self.take(4)?;
+                Value::Num(i32::from_le_bytes(s.try_into().unwrap()) as f64)
+            }
+            t => return Err(format!("a value with tag {t}, which is not one")),
+        })
+    }
+}
+
+/// The value these bytes hold.
+pub fn from_bytes(b: &[u8]) -> Result<Value, String> {
+    let mut r = Reader { b, at: 0 };
+    r.value()
+}

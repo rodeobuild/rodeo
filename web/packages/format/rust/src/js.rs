@@ -1,0 +1,795 @@
+//! JavaScript's own rules where Rust's differ, so a crate ported from a package's TypeScript gives its values
+//! exactly: Math's functions, ToInt32, Number(string), parseFloat, parseInt, a number's toString and toFixed,
+//! JavaScript's whitespace (trim, split(/\s+/)), and TextDecoder's UTF-8 and UTF-16.
+//!
+//! Math's sin, cos, pow and the other functions whose last bit each engine computes its own way (V8 its fdlibm and
+//! glibc ports, JavaScriptCore the system's libm, Rust its own: about one input in a hundred differs) are not
+//! computed here: in WebAssembly they call the engine's own Math function (the module imports them, wasm.ts hands
+//! them over), so a crate gives the TypeScript's numbers in every browser. Built for a Rust program, they are
+//! Rust's. Math's exact functions (sqrt, abs, floor, ceil, trunc, fround, min, max, round) are Rust's or here.
+//!
+//! Where a port meets something JavaScript does that is not here, add it here, with its check in
+//! format/src/wasm.check.ts, rather than writing it again in the crate.
+
+/// Math.round: the nearest whole number, halves up (f64::round takes them away from zero). As V8 does it:
+/// up to the next whole number, then back one when that is more than a half above.
+#[inline]
+pub fn round(x: f64) -> f64 {
+    let c = x.ceil();
+    if c - 0.5 <= x {
+        c
+    } else {
+        c - 1.0
+    }
+}
+
+/// Math.hypot of any count of numbers, as V8's MathHypot: Infinity if any is infinite, else NaN if any is NaN,
+/// else each scaled by the largest and summed with Kahan's compensation (f64::hypot is libm's, and differs).
+/// JavaScriptCore's rounds otherwise, so in Safari its last bit can differ: hypot2 and hypot3 ask the engine.
+pub fn hypot(values: &[f64]) -> f64 {
+    let mut max = 0.0f64;
+    let mut nan = false;
+    for &v in values {
+        if v.is_nan() {
+            nan = true;
+        } else if v.abs() > max {
+            max = v.abs();
+        }
+    }
+    if max == f64::INFINITY {
+        return f64::INFINITY;
+    }
+    if nan {
+        return f64::NAN;
+    }
+    if max == 0.0 {
+        return 0.0;
+    }
+    let mut sum = 0.0;
+    let mut compensation = 0.0;
+    for &v in values {
+        let n = v.abs() / max;
+        let summand = n * n - compensation;
+        let preliminary = sum + summand;
+        compensation = (preliminary - sum) - summand;
+        sum = preliminary;
+    }
+    sum.sqrt() * max
+}
+
+/// Math's functions that engines compute differently, from the engine running the module.
+#[cfg(target_arch = "wasm32")]
+mod engine {
+    #[link(wasm_import_module = "js")]
+    extern "C" {
+        pub fn js_sin(x: f64) -> f64;
+        pub fn js_cos(x: f64) -> f64;
+        pub fn js_tan(x: f64) -> f64;
+        pub fn js_asin(x: f64) -> f64;
+        pub fn js_acos(x: f64) -> f64;
+        pub fn js_atan(x: f64) -> f64;
+        pub fn js_atan2(y: f64, x: f64) -> f64;
+        pub fn js_sinh(x: f64) -> f64;
+        pub fn js_cosh(x: f64) -> f64;
+        pub fn js_tanh(x: f64) -> f64;
+        pub fn js_asinh(x: f64) -> f64;
+        pub fn js_acosh(x: f64) -> f64;
+        pub fn js_atanh(x: f64) -> f64;
+        pub fn js_exp(x: f64) -> f64;
+        pub fn js_expm1(x: f64) -> f64;
+        pub fn js_log(x: f64) -> f64;
+        pub fn js_log1p(x: f64) -> f64;
+        pub fn js_log2(x: f64) -> f64;
+        pub fn js_log10(x: f64) -> f64;
+        pub fn js_cbrt(x: f64) -> f64;
+        pub fn js_pow(x: f64, y: f64) -> f64;
+        pub fn js_hypot2(a: f64, b: f64) -> f64;
+        pub fn js_hypot3(a: f64, b: f64, c: f64) -> f64;
+    }
+}
+
+macro_rules! engine_math {
+    ($($(#[$doc:meta])* $name:ident($($arg:ident),+) = $js:ident | $rust:expr;)*) => {$(
+        $(#[$doc])*
+        #[inline]
+        pub fn $name($($arg: f64),+) -> f64 {
+            #[cfg(target_arch = "wasm32")]
+            // SAFETY: the module's import, a JavaScript Math function taking and giving numbers
+            unsafe {
+                engine::$js($($arg),+)
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            $rust
+        }
+    )*};
+}
+
+engine_math! {
+    /// Math.sin
+    sin(x) = js_sin | x.sin();
+    /// Math.cos
+    cos(x) = js_cos | x.cos();
+    /// Math.tan
+    tan(x) = js_tan | x.tan();
+    /// Math.asin
+    asin(x) = js_asin | x.asin();
+    /// Math.acos
+    acos(x) = js_acos | x.acos();
+    /// Math.atan
+    atan(x) = js_atan | x.atan();
+    /// Math.atan2(y, x)
+    atan2(y, x) = js_atan2 | y.atan2(x);
+    /// Math.sinh
+    sinh(x) = js_sinh | x.sinh();
+    /// Math.cosh
+    cosh(x) = js_cosh | x.cosh();
+    /// Math.tanh
+    tanh(x) = js_tanh | x.tanh();
+    /// Math.asinh
+    asinh(x) = js_asinh | x.asinh();
+    /// Math.acosh
+    acosh(x) = js_acosh | x.acosh();
+    /// Math.atanh
+    atanh(x) = js_atanh | x.atanh();
+    /// Math.exp
+    exp(x) = js_exp | x.exp();
+    /// Math.expm1
+    expm1(x) = js_expm1 | x.exp_m1();
+    /// Math.log
+    log(x) = js_log | x.ln();
+    /// Math.log1p
+    log1p(x) = js_log1p | x.ln_1p();
+    /// Math.log2
+    log2(x) = js_log2 | x.log2();
+    /// Math.log10
+    log10(x) = js_log10 | x.log10();
+    /// Math.cbrt
+    cbrt(x) = js_cbrt | x.cbrt();
+    /// Math.pow(x, y), and x ** y
+    pow(x, y) = js_pow | x.powf(y);
+    /// Math.hypot(a, b)
+    hypot2(a, b) = js_hypot2 | hypot(&[a, b]);
+}
+
+/// Math.hypot(a, b, c)
+#[inline]
+pub fn hypot3(a: f64, b: f64, c: f64) -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: the module's import, JavaScript's Math.hypot
+    unsafe {
+        engine::js_hypot3(a, b, c)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    hypot(&[a, b, c])
+}
+
+/// Math.min(a, b): NaN when either is (f64::min gives the other), and -0 below 0.
+#[inline]
+pub fn min(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a < b {
+        a
+    } else if b < a {
+        b
+    } else if a == 0.0 && (a.is_sign_negative() || b.is_sign_negative()) {
+        -0.0
+    } else {
+        a
+    }
+}
+
+/// Math.max(a, b): NaN when either is, and 0 above -0.
+#[inline]
+pub fn max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a > b {
+        a
+    } else if b > a {
+        b
+    } else if a == 0.0 && (a.is_sign_positive() || b.is_sign_positive()) {
+        0.0
+    } else {
+        a
+    }
+}
+
+/// Math.min of any count of numbers: Infinity for none.
+pub fn min_of(values: &[f64]) -> f64 {
+    values.iter().fold(f64::INFINITY, |m, &v| min(m, v))
+}
+
+/// Math.max of any count of numbers: -Infinity for none.
+pub fn max_of(values: &[f64]) -> f64 {
+    values.iter().fold(f64::NEG_INFINITY, |m, &v| max(m, v))
+}
+
+/// Math.sign.
+#[inline]
+pub fn sign(x: f64) -> f64 {
+    if x.is_nan() || x == 0.0 {
+        x
+    } else if x > 0.0 {
+        1.0
+    } else {
+        -1.0
+    }
+}
+
+/// Math.trunc.
+#[inline]
+pub fn trunc(x: f64) -> f64 {
+    x.trunc()
+}
+
+/// x % y: f64's % is C's fmod, which JavaScript's % is.
+#[inline]
+pub fn rem(x: f64, y: f64) -> f64 {
+    x % y
+}
+
+/// ToInt32: what `x | 0`, `x >> 0` and the other bit operators make of a number: NaN and the infinities 0, the
+/// rest truncated and wrapped into -2^31..2^31.
+pub fn to_int32(x: f64) -> i32 {
+    to_uint32(x) as i32
+}
+
+/// ToUint32: what `x >>> 0` makes of a number.
+pub fn to_uint32(x: f64) -> u32 {
+    if !x.is_finite() {
+        return 0;
+    }
+    let t = x.trunc();
+    let m = t.rem_euclid(4294967296.0);
+    m as u32
+}
+
+/// Whether JavaScript's \s (and trim) takes this character: its WhiteSpace and LineTerminator.
+#[inline]
+pub fn is_space(c: char) -> bool {
+    matches!(
+        c,
+        '\u{9}' | '\u{a}' | '\u{b}' | '\u{c}' | '\u{d}' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
+    )
+}
+
+/// String.prototype.trim.
+pub fn trim(s: &str) -> &str {
+    s.trim_matches(is_space)
+}
+
+/// String.prototype.trimStart.
+pub fn trim_start(s: &str) -> &str {
+    s.trim_start_matches(is_space)
+}
+
+/// String.prototype.trimEnd.
+pub fn trim_end(s: &str) -> &str {
+    s.trim_end_matches(is_space)
+}
+
+/// How many bytes the whitespace character (as \s takes it) at `b[i]` is, or 0 when it is not one. `b` is UTF-8
+/// and `i` may be any byte: a continuation byte is never one.
+#[inline]
+pub fn space_at(b: &[u8], i: usize) -> usize {
+    let c = b[i];
+    if c < 0x80 {
+        return usize::from(c == b' ' || (9..=13).contains(&c));
+    }
+    let (x, y) = (b.get(i + 1).copied().unwrap_or(0), b.get(i + 2).copied().unwrap_or(0));
+    match c {
+        0xc2 if x == 0xa0 => 2,                                                                         // U+00A0
+        0xe1 if x == 0x9a && y == 0x80 => 3,                                                            // U+1680
+        0xe2 if x == 0x80 && ((0x80..=0x8a).contains(&y) || y == 0xa8 || y == 0xa9 || y == 0xaf) => 3, // U+2000–200A, 2028, 2029, 202F
+        0xe2 if x == 0x81 && y == 0x9f => 3,                                                            // U+205F
+        0xe3 if x == 0x80 && y == 0x80 => 3,                                                            // U+3000
+        0xef if x == 0xbb && y == 0xbf => 3,                                                            // U+FEFF
+        _ => 0,
+    }
+}
+
+/// The pieces of s.split(/\s+/), one at a time.
+pub struct SplitWs<'a> {
+    s: &'a str,
+    at: usize,
+    done: bool,
+}
+
+impl<'a> Iterator for SplitWs<'a> {
+    type Item = &'a str;
+    fn next(&mut self) -> Option<&'a str> {
+        if self.done {
+            return None;
+        }
+        let b = self.s.as_bytes();
+        let start = self.at;
+        let mut i = start;
+        while i < b.len() {
+            let n = space_at(b, i);
+            if n > 0 {
+                let piece = &self.s[start..i];
+                i += n;
+                while i < b.len() {
+                    let m = space_at(b, i);
+                    if m == 0 {
+                        break;
+                    }
+                    i += m;
+                }
+                self.at = i;
+                return Some(piece);
+            }
+            i += 1;
+        }
+        self.done = true;
+        Some(&self.s[start..])
+    }
+}
+
+/// s.split(/\s+/) as an iterator: pieces between runs of whitespace, with an empty piece first when s starts with
+/// whitespace and last when it ends with it, and one empty piece for "".
+pub fn split_ws_iter(s: &str) -> SplitWs<'_> {
+    SplitWs { s, at: 0, done: false }
+}
+
+/// s.split(/\s+/): pieces between runs of whitespace, with an empty piece first when s starts with
+/// whitespace and last when it ends with it, and [""] for "".
+pub fn split_ws(s: &str) -> Vec<&str> {
+    split_ws_iter(s).collect()
+}
+
+/// s.split(/\s+/).map(Number): a line's numbers, as most text formats read them.
+pub fn numbers(s: &str) -> Vec<f64> {
+    split_ws_iter(s).map(to_number).collect()
+}
+
+/// s.trim().split(/\s+/) with "" giving no pieces: the words of a line.
+pub fn words(s: &str) -> Vec<&str> {
+    let t = trim(s);
+    if t.is_empty() {
+        Vec::new()
+    } else {
+        split_ws(t)
+    }
+}
+
+/// s.split(/\r\n|\r|\n/): the lines of a text, the last one empty when it ends with a line break.
+pub fn split_lines(s: &str) -> Vec<&str> {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\r' {
+            out.push(&s[start..i]);
+            i += if i + 1 < b.len() && b[i + 1] == b'\n' { 2 } else { 1 };
+            start = i;
+        } else if b[i] == b'\n' {
+            out.push(&s[start..i]);
+            i += 1;
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push(&s[start..]);
+    out
+}
+
+/// How long a string is to JavaScript: its UTF-16 code units (String.prototype.length).
+pub fn utf16_len(s: &str) -> usize {
+    s.chars().map(char::len_utf16).sum()
+}
+
+/// String.fromCharCode of each byte: the bytes as Latin-1.
+pub fn latin1(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| b as char).collect()
+}
+
+/// The digits of a decimal literal, checked as StringNumericLiteral's StrUnsignedDecimalLiteral checks them
+/// (without "Infinity"): digits, a point, digits, an exponent, with digits before or after the point.
+/// Gives how many bytes it is from the start, or None when it is not one.
+fn decimal_len(b: &[u8]) -> Option<usize> {
+    let mut i = 0;
+    let int_start = i;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+    }
+    let int_digits = i - int_start;
+    let mut frac_digits = 0;
+    if i < b.len() && b[i] == b'.' {
+        let j = i + 1;
+        let mut k = j;
+        while k < b.len() && b[k].is_ascii_digit() {
+            k += 1;
+        }
+        frac_digits = k - j;
+        if int_digits > 0 || frac_digits > 0 {
+            i = k;
+        }
+    }
+    if int_digits == 0 && frac_digits == 0 {
+        return None;
+    }
+    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+        let mut k = i + 1;
+        if k < b.len() && (b[k] == b'+' || b[k] == b'-') {
+            k += 1;
+        }
+        let ds = k;
+        while k < b.len() && b[k].is_ascii_digit() {
+            k += 1;
+        }
+        if k > ds {
+            i = k;
+        }
+    }
+    Some(i)
+}
+
+/// A decimal literal's value, correctly rounded, as JavaScript reads it. `lit` is one decimal_len took whole, which
+/// Rust's own grammar takes too (digits with a point before, after or between them, and an exponent with digits).
+fn decimal_value(lit: &str) -> f64 {
+    lit.parse::<f64>().unwrap_or(f64::NAN)
+}
+
+/// Digits in a radix as a number, as V8's parseInt makes it: leading zeros skipped; a radix that is a power of two
+/// rounded correctly (half to even); any other (but 10, which is read as a decimal) added up in parts that keep
+/// the multiplier within 32 bits, as V8 does, which drifts from the exact value past about 2^56.
+fn radix_value(digits: &str, radix: u32) -> f64 {
+    let b = digits.as_bytes();
+    let b = &b[b.iter().position(|&c| c != b'0').unwrap_or(b.len())..];
+    if b.is_empty() {
+        return 0.0;
+    }
+    let digit = |c: u8| (c as char).to_digit(36).unwrap_or(0);
+    if radix.is_power_of_two() {
+        // V8's InternalStringToIntDouble
+        let log2 = radix.trailing_zeros() as i32;
+        let mut number: i64 = 0;
+        let mut exponent: i32 = 0;
+        for (i, &c) in b.iter().enumerate() {
+            number = number * radix as i64 + digit(c) as i64;
+            let mut overflow = (number >> 53) as i32;
+            if overflow != 0 {
+                let mut count = 1;
+                while overflow > 1 {
+                    count += 1;
+                    overflow >>= 1;
+                }
+                let dropped = (number as i32) & ((1 << count) - 1);
+                number >>= count;
+                exponent = count;
+                let mut zero_tail = true;
+                for &t in &b[i + 1..] {
+                    zero_tail = zero_tail && t == b'0';
+                    exponent += log2;
+                }
+                let middle = 1 << (count - 1);
+                if dropped > middle || (dropped == middle && ((number & 1) != 0 || !zero_tail)) {
+                    number += 1;
+                }
+                if number & (1 << 53) != 0 {
+                    exponent += 1;
+                    number >>= 1;
+                }
+                break;
+            }
+        }
+        let mut v = number as f64;
+        while exponent > 0 {
+            let step = exponent.min(1000);
+            v *= f64::from_bits(((1023 + step) as u64) << 52);
+            exponent -= step;
+        }
+        return v;
+    }
+    // V8's NumberParseIntHelper::HandleGenericCase
+    const MAX_MULTIPLIER: u32 = 0xFFFF_FFFF / 36;
+    let mut result = 0.0f64;
+    let mut i = 0;
+    let mut done = false;
+    while !done {
+        let (mut part, mut multiplier) = (0u32, 1u32);
+        loop {
+            let m = multiplier * radix;
+            if m > MAX_MULTIPLIER {
+                break;
+            }
+            part = part * radix + digit(b[i]);
+            multiplier = m;
+            i += 1;
+            if i == b.len() {
+                done = true;
+                break;
+            }
+        }
+        result = result.mul_add(multiplier as f64, part as f64);
+    }
+    result
+}
+
+/// Number(s): the whole string, less whitespace, as a number; "" is 0; NaN when it is not one.
+pub fn to_number(s: &str) -> f64 {
+    let t = trim(s);
+    if t.is_empty() {
+        return 0.0;
+    }
+    let b = t.as_bytes();
+    if b.len() > 2 && b[0] == b'0' {
+        let radix = match b[1] {
+            b'x' | b'X' => 16,
+            b'o' | b'O' => 8,
+            b'b' | b'B' => 2,
+            _ => 0,
+        };
+        if radix != 0 {
+            let digits = &t[2..];
+            return if digits.chars().all(|c| c.is_digit(radix)) { radix_value(digits, radix) } else { f64::NAN };
+        }
+    }
+    let (neg, rest) = match b[0] {
+        b'-' => (true, &t[1..]),
+        b'+' => (false, &t[1..]),
+        _ => (false, t),
+    };
+    let v = if rest == "Infinity" {
+        f64::INFINITY
+    } else {
+        match decimal_len(rest.as_bytes()) {
+            Some(n) if n == rest.len() => decimal_value(rest),
+            _ => return f64::NAN,
+        }
+    };
+    if neg {
+        -v
+    } else {
+        v
+    }
+}
+
+/// parseFloat(s): the longest decimal literal (or Infinity) at the start, after whitespace; NaN when there is none.
+pub fn parse_float(s: &str) -> f64 {
+    let t = trim_start(s);
+    let b = t.as_bytes();
+    let (neg, rest) = match b.first() {
+        Some(b'-') => (true, &t[1..]),
+        Some(b'+') => (false, &t[1..]),
+        _ => (false, t),
+    };
+    let v = if rest.starts_with("Infinity") {
+        f64::INFINITY
+    } else {
+        match decimal_len(rest.as_bytes()) {
+            Some(n) => decimal_value(&rest[..n]),
+            None => return f64::NAN,
+        }
+    };
+    if neg {
+        -v
+    } else {
+        v
+    }
+}
+
+/// parseInt(s, radix): the digits at the start, after whitespace and a sign; radix 0 is 10, or 16 after "0x".
+/// NaN when there are none or the radix is not 2 to 36.
+pub fn parse_int(s: &str, radix: u32) -> f64 {
+    let t = trim_start(s);
+    let (neg, mut rest) = match t.as_bytes().first() {
+        Some(b'-') => (true, &t[1..]),
+        Some(b'+') => (false, &t[1..]),
+        _ => (false, t),
+    };
+    let mut r = radix;
+    let strip = r == 0 || r == 16;
+    if r == 0 {
+        r = 10;
+    }
+    if strip && (rest.starts_with("0x") || rest.starts_with("0X")) {
+        rest = &rest[2..];
+        r = 16;
+    }
+    if !(2..=36).contains(&r) {
+        return f64::NAN;
+    }
+    let end = rest.find(|c: char| !c.is_digit(r)).unwrap_or(rest.len());
+    if end == 0 {
+        return f64::NAN;
+    }
+    let digits = &rest[..end];
+    let v = if r == 10 { digits.parse::<f64>().unwrap_or(f64::NAN) } else { radix_value(digits, r) };
+    if neg {
+        -v
+    } else {
+        v
+    }
+}
+
+/// Number.prototype.toString(): the shortest digits that read back as the number, laid out as JavaScript does
+/// (1e21 and up and below 1e-6 with an exponent, "-0" as "0").
+pub fn num_to_string(x: f64) -> String {
+    if x.is_nan() {
+        return "NaN".into();
+    }
+    if x == 0.0 {
+        return "0".into();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "Infinity" } else { "-Infinity" }.into();
+    }
+    // Rust's {:e} gives the shortest digits that read back, as JavaScript's own does
+    let e = format!("{:e}", x.abs());
+    let (mant, exp) = e.split_once('e').unwrap_or((&e, "0"));
+    let exp: i32 = exp.parse().unwrap_or(0);
+    let mut digits: String = mant.chars().filter(|c| *c != '.').collect();
+    let k = digits.len() as i32;
+    let n = exp + 1;
+    // Rust takes the larger of two digit strings equally near the number; JavaScript the even one
+    let last = digits.as_bytes()[k as usize - 1];
+    if last % 2 == 1 && k <= 18 {
+        let d: u64 = digits.parse().unwrap_or(0);
+        if equals_decimal(x.abs(), d * 10 - 5, n - k - 1) {
+            digits = (d - 1).to_string();
+        } else if last != b'9' && equals_decimal(x.abs(), d * 10 + 5, n - k - 1) {
+            digits = (d + 1).to_string();
+        }
+    }
+    let mut out = String::with_capacity(k as usize + 8);
+    if x < 0.0 {
+        out.push('-');
+    }
+    if k <= n && n <= 21 {
+        out.push_str(&digits);
+        for _ in 0..(n - k) {
+            out.push('0');
+        }
+    } else if 0 < n && n <= 21 {
+        out.push_str(&digits[..n as usize]);
+        out.push('.');
+        out.push_str(&digits[n as usize..]);
+    } else if -6 < n && n <= 0 {
+        out.push_str("0.");
+        for _ in 0..(-n) {
+            out.push('0');
+        }
+        out.push_str(&digits);
+    } else {
+        let e = n - 1;
+        out.push_str(&digits[..1]);
+        if k > 1 {
+            out.push('.');
+            out.push_str(&digits[1..]);
+        }
+        out.push('e');
+        out.push(if e >= 0 { '+' } else { '-' });
+        out.push_str(&e.abs().to_string());
+    }
+    out
+}
+
+/// x (finite, not 0) as m × 2^e exactly, m odd.
+fn odd_parts(x: f64) -> (u64, i64) {
+    let bits = x.to_bits();
+    let exp_bits = ((bits >> 52) & 0x7ff) as i64;
+    let frac = bits & ((1u64 << 52) - 1);
+    let (mut m, mut e) = if exp_bits == 0 { (frac, -1074i64) } else { (frac | (1u64 << 52), exp_bits - 1075) };
+    while m != 0 && m & 1 == 0 {
+        m >>= 1;
+        e += 1;
+    }
+    (m, e)
+}
+
+/// Whether x (finite, above 0) is exactly s × 10^q. Only s × 10^q with 5^|q| within s (q < 0) or within x's 53
+/// bits (q > 0) can be a double, so |q| ≤ 27 is enough.
+fn equals_decimal(x: f64, s: u64, q: i32) -> bool {
+    if s == 0 || q.abs() > 27 {
+        return false;
+    }
+    let (m, e) = odd_parts(x);
+    // s × 2^q × 5^q against m × 2^e: both sides as an odd number times a power of two
+    let (a, i, b, j) = if q >= 0 {
+        (s as u128 * 5u128.pow(q as u32), q as i64, m as u128, e)
+    } else {
+        (s as u128, 0, m as u128 * 5u128.pow((-q) as u32), e - q as i64)
+    };
+    let odd = |mut v: u128, mut k: i64| {
+        while v & 1 == 0 {
+            v >>= 1;
+            k += 1;
+        }
+        (v, k)
+    };
+    odd(a, i) == odd(b, j)
+}
+
+/// Whether x × 10^digits lies exactly halfway between two whole numbers: then toFixed rounds up where Rust's
+/// formatting rounds to even. x = m × 2^e with m odd is such a half exactly when e = -(digits + 1).
+fn is_tie(x: f64, digits: u32) -> bool {
+    let (m, e) = odd_parts(x);
+    m != 0 && e == -(digits as i64 + 1)
+}
+
+/// Number.prototype.toFixed(digits): the number with that many digits after the point, rounded half up on its
+/// exact value; from 1e21 up, as toString.
+pub fn to_fixed(x: f64, digits: u32) -> String {
+    if x.is_nan() {
+        return "NaN".into();
+    }
+    if x.abs() >= 1e21 || x.is_infinite() {
+        return num_to_string(x);
+    }
+    let neg = x < 0.0;
+    let a = x.abs();
+    let mut s = if is_tie(a, digits) {
+        // exact at digits + 1, ending in 5: drop the 5 and carry one into the last digit kept
+        let mut t: Vec<u8> = format!("{:.*}", digits as usize + 1, a).into_bytes();
+        t.pop();
+        if t.last() == Some(&b'.') {
+            t.pop();
+        }
+        let mut i = t.len();
+        loop {
+            if i == 0 {
+                t.insert(0, b'1');
+                break;
+            }
+            i -= 1;
+            match t[i] {
+                b'.' => continue,
+                b'9' => t[i] = b'0',
+                d => {
+                    t[i] = d + 1;
+                    break;
+                }
+            }
+        }
+        String::from_utf8(t).unwrap_or_default()
+    } else {
+        format!("{:.*}", digits as usize, a)
+    };
+    // -0.0001.toFixed(2) is "-0.00": JavaScript keeps the sign of any number below 0
+    if neg {
+        s.insert(0, '-');
+    }
+    s
+}
+
+/// `new TextDecoder().decode(bytes)`: UTF-8, a leading byte order mark dropped, each bad sequence U+FFFD.
+pub fn decode_utf8(bytes: &[u8]) -> String {
+    let b = if bytes.starts_with(&[0xef, 0xbb, 0xbf]) { &bytes[3..] } else { bytes };
+    String::from_utf8_lossy(b).into_owned()
+}
+
+/// `new TextDecoder("utf-16le")` (or "utf-16be"), as the Encoding standard decodes: a leading byte order mark
+/// dropped, each unpaired surrogate U+FFFD, and one U+FFFD at the end for a last odd byte or a surrogate left open
+/// (one for both).
+pub fn decode_utf16(bytes: &[u8], big_endian: bool) -> String {
+    let unit = |i: usize| if big_endian { u16::from_be_bytes([bytes[i], bytes[i + 1]]) } else { u16::from_le_bytes([bytes[i], bytes[i + 1]]) };
+    let mut out = String::with_capacity(bytes.len() / 2);
+    let mut i = if bytes.len() >= 2 && unit(0) == 0xfeff { 2 } else { 0 };
+    let mut lead: Option<u16> = None;
+    while i + 1 < bytes.len() {
+        let u = unit(i);
+        i += 2;
+        if let Some(l) = lead.take() {
+            if (0xdc00..=0xdfff).contains(&u) {
+                let c = 0x10000 + (((l as u32) - 0xd800) << 10) + ((u as u32) - 0xdc00);
+                out.push(char::from_u32(c).unwrap_or('\u{fffd}'));
+                continue;
+            }
+            out.push('\u{fffd}');
+        }
+        if (0xd800..=0xdbff).contains(&u) {
+            lead = Some(u);
+        } else {
+            out.push(char::from_u32(u as u32).unwrap_or('\u{fffd}'));
+        }
+    }
+    if lead.is_some() || i < bytes.len() {
+        out.push('\u{fffd}');
+    }
+    out
+}

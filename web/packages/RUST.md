@@ -1,0 +1,153 @@
+# The packages in Rust
+
+Each format package is being ported to Rust, one at a time. A ported package keeps its TypeScript and adds a crate
+that does the same work step for step, built to WebAssembly. The package runs the WebAssembly once a program hands it
+the module, and its TypeScript until then, or if the module ever traps. Both give the same values to the bit: the
+same numbers (`Object.is`, so `-0` and `NaN` too), the same strings, the same objects with their keys in the same
+order, and the same error messages. A program that never hands over a module sees no change.
+
+`@rodeo.build/off` is the reference port: [off/rust](off/rust), [off/src/wasm.ts](off/src/wasm.ts),
+[off/src/index.ts](off/src/index.ts) and [off/src/offWasm.check.ts](off/src/offWasm.check.ts). Copy its shape.
+
+## Layout
+
+```
+packages/<name>/
+  rust/Cargo.toml        rodeo-<name>: cdylib + rlib, depends on rodeo-format (and other rodeo-* crates) by path
+  rust/src/lib.rs        `pub fn call(op, input)` naming the operations, then `rodeo_format::exports!(call);`
+  rust/src/<module>.rs   one Rust module for each TypeScript module ported, in the same order of steps
+  rust/built.json        written by the build: what <name>.wasm was built from
+  <name>.wasm            the module, kept in git (building the editor or the packages needs no Rust)
+  src/wasm.ts            `export const wasm: WasmSlot = wasmSlot();` the package's slot for the module
+  src/index.ts           exports `wasm`, and routes each ported function (below)
+  src/<name>Wasm.check.ts  the module against the TypeScript
+```
+
+`packages/Cargo.toml` is the workspace: every `<name>/rust` is a member (vwx/rust/csg, the booleans, builds on its
+own). [format/rust](format/rust) is `rodeo-format`, which every crate builds on:
+
+- `value.rs`: `Value`, what crosses between TypeScript and Rust. Its tags are listed at the top of the file. Build
+  objects with `Obj::new().set("key", v)`. Use `.set_opt` for the TypeScript's `...(x ? { key: x } : {})`, where a key
+  is left out rather than set to undefined. Use `Value::Nums` for a `number[]`, and `Value::F32s`, `Value::Bytes` and
+  the rest for typed arrays. Keys come out in the order they were set; integer-like keys come first, as in any
+  JavaScript object.
+- `js.rs`: JavaScript's own rules where Rust's differ. Use these, never Rust's own, wherever the TypeScript does the
+  same thing:
+  - numbers: `round` (`Math.round`), `min`, `max`, `min_of`, `max_of` (NaN and -0 as `Math.min`/`max`), `sign`,
+    `trunc`, `rem` (`%`), `to_int32` (`| 0`, `>> 0`), `to_uint32` (`>>> 0`), `hypot`, `hypot2`, `hypot3`;
+  - Math's inexact functions: `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`,
+    `asinh`, `acosh`, `atanh`, `exp`, `expm1`, `log`, `log1p`, `log2`, `log10`, `cbrt`, `pow` (and `**`). In
+    WebAssembly these call the engine's own Math function, so the numbers match in every browser; never call
+    `f64::sin` and the rest. `sqrt`, `abs`, `floor`, `ceil` and `fround` (`x as f32 as f64`) are exact in Rust;
+  - text to numbers: `to_number` (`Number(s)`, `+s`), `parse_float`, `parse_int(s, radix)`, and `numbers(line)` for
+    `line.split(/\s+/).map(Number)`;
+  - numbers to text: `num_to_string` (`String(n)`, `` `${n}` ``), `to_fixed` (`n.toFixed(d)`);
+  - strings: `trim`, `trim_start`, `trim_end`, `split_ws` and `split_ws_iter` (`split(/\s+/)`), `words`,
+    `split_lines` (`split(/\r\n|\r|\n/)`), `is_space`, `utf16_len` (`.length`), `latin1`
+    (`String.fromCharCode(...bytes)`);
+  - bytes to text: `decode_utf8` (`new TextDecoder().decode`), `decode_utf16`; and `text::decode_text`.
+- `earcut.rs`: earcut 3.0.1 exactly. `geometry::triangulate` is format's `triangulate`.
+- `wasm.rs`: the entry points and the allocator. A crate only writes `rodeo_format::exports!(call);`.
+
+When the TypeScript does something JavaScript-specific that is not in js.rs yet, add it to js.rs with a probe operation
+(format/rust/probe) and a comparison in [format/src/wasm.check.ts](format/src/wasm.check.ts). Don't write it again in
+your crate.
+
+## Porting rules
+
+1. **Step for step.** Same loops in the same order, same arithmetic in the same order, the same intermediate values.
+   `a * b + c` stays two roundings: don't use `mul_add`. Don't simplify `x / 2` to `x * 0.5`, or reorder sums.
+2. **Same outputs.** Every field the TypeScript sets, in its order, with its type: a `number[]` is `Value::Nums`,
+   a `Float32Array` is `Value::F32s`, a missing key stays missing (`set_opt`), and `undefined` set on purpose stays
+   set (`Value::Undefined`). Strings are the same characters. Maps and Sets iterate in insertion order, so keep a
+   `Vec` (with a `HashMap` of indexes beside it if you need lookups). Never build output by iterating a `HashMap`.
+3. **Same errors.** Where the TypeScript throws `new Error("...")`, return `Err` with the same message, numbers
+   printed with `num_to_string`. Where the TypeScript would fail by accident (an index past an array's end giving
+   `undefined`, then a TypeError), match the values JavaScript gives (`undefined` read as a number is NaN) if the
+   TypeScript carries on. If it crashes, a panic is fine: the module traps, and the slot falls back to the
+   TypeScript, which throws its own error.
+4. **JavaScript's semantics.**
+   - `array[i]` past the end is `undefined`.
+   - `Number(undefined)` is NaN; `NaN | 0` is 0.
+   - Comparisons with NaN are false.
+   - `sort` is stable: use `sort_by`, never `sort_unstable`. A comparator giving NaN counts as equal.
+   - `sort()` with no comparator sorts by text, so `[10, 9, 1]` sorts to `[1, 10, 9]`.
+   - Integer maths past 2^53 is not exact in JavaScript: use f64 wherever the TypeScript does.
+   - `>>`, `<<`, `&` and `|` work on 32 bits after `to_int32`. `>>>` uses `to_uint32`.
+   - `String.length` and `charCodeAt` count UTF-16 units, not bytes.
+5. **Input sizes.** Never `Vec::with_capacity(n)` with a count read from the file. JavaScript arrays grow as they're
+   filled, so a corrupt count only fails when the data runs out. Cap any reservation at what the bytes left could
+   hold.
+6. **Speed.** WebAssembly is only faster if the crate avoids what JavaScript's engine makes cheap:
+   - no `String` for each number or key (parse slices, key hashes by bits);
+   - no `Vec` for each line or record where an iterator or a reused buffer will do;
+   - nothing formatted with `format!` in a hot loop.
+
+   Time the module against the TypeScript in the check. It should be faster on a big file. If it isn't, profile it
+   natively (a scratch binary on the rlib, run under `sample` on macOS) before guessing.
+7. **No crates.io dependencies, no `unsafe` outside wasm.rs.** No threads, clocks, randomness or files. The crate's
+   licence is its package's (`license` in Cargo.toml = package.json's).
+8. **What stays TypeScript.** Writers that take the editor's live drawing (an `EditSession`, the vwx `doc`) and
+   anything that needs the DOM or a canvas. Port the readers and the pure functions: bytes in, plain values out.
+
+## The TypeScript side
+
+```ts
+// src/wasm.ts
+import { wasmSlot, type WasmSlot } from "@rodeo.build/format";
+export const wasm: WasmSlot = wasmSlot();
+
+// src/index.ts: route each ported function, keeping its signature
+import { NO_WASM } from "@rodeo.build/format";
+import { readOff as readOffTs } from "./read.ts";
+import { wasm } from "./wasm.ts";
+export { wasm } from "./wasm.ts";
+export function readOff(bytes: Uint8Array, name: string): MeshModel {
+  const model = wasm.call(0, [bytes, name]);
+  return model === NO_WASM ? readOffTs(bytes, name) : (model as MeshModel);
+}
+```
+
+`wasm.call` gives `NO_WASM` when no module is in use, when it trapped, or when an input string has an unpaired
+surrogate (UTF-8 can't hold one). The TypeScript then does the work. In checks, use `wasm.strict`, which throws in
+those cases, so a broken crate can't pass on its fallback.
+
+A `Map<string, Uint8Array>` (a reader's sibling files) arrives as `Value::Map`. Read it with `.entries()`.
+
+## The check
+
+`src/<name>Wasm.check.ts` loads `../<name>.wasm` (`await wasm.use(readFileSync(new URL("../<name>.wasm",
+import.meta.url)))`) and compares `wasm.strict(op, input)` with the TypeScript function, using `differ` from
+@rodeo.build/format (it says where they first differ). Compare the model, or the error message, on:
+
+- the package's own check inputs;
+- thousands of made-up files: every variant and version, every optional part, every error the reader raises, and the
+  same files cut short and scrambled;
+- every public sample in `~/Desktop/openvwx-scratch/version-samples/<format>/` (never committed: this repository is
+  public);
+- one big file, timed, with both times printed.
+
+A trap counts as a failure.
+
+## Building and checking
+
+From `web/`, with rustup's toolchain (`~/.cargo/bin` first on the PATH; Homebrew's rustc has no WebAssembly target):
+
+```
+npx tsx scripts/rust.ts build <name>            builds <name>.wasm, writes rust/built.json, adds the .wasm to
+                                                package.json's files and exports, lists it in src/app/formatWasmUrls.ts
+npx tsx packages/<name>/src/<name>Wasm.check.ts the module against the TypeScript
+npx tsx packages/<name>/src/<name>.check.ts     the package's own check, still passing
+npx tsx scripts/packages.ts check               includes scripts/rust.ts check: every module built from its Rust as it is
+npx tsx packages/format/src/wasm.check.ts       after any change to format/rust
+```
+
+`cargo test` is not used. Rebuild after every Rust change: `packages.ts check` fails when a `.wasm` no longer matches
+its sources.
+
+In the editor, the reader's call sites go through `withWasm` (src/app/formatWasm.ts), which fetches the module the
+first time the format is read: `(await withWasm(import("@rodeo.build/off"), "off")).readOff(bytes, name)`. Change
+each call site of a ported reader (`grep -rn '@rodeo.build/<name>"' web/src`).
+
+Then note the port on the format's ledger page in `docs/formats/` (its Rodeo code and Checks rows) and run
+`node web/scripts/format-ledger.ts write`.

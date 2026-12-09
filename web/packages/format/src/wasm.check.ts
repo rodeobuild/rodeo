@@ -1,0 +1,403 @@
+// Checks rodeo-format, the Rust every ported package builds on (../rust), against JavaScript's own functions. Run
+// from web/:
+//   npx tsx packages/format/src/wasm.check.ts
+// It builds the probe crate (../rust/probe: each helper as an operation) to WebAssembly with rustup's cargo, then on
+// thousands of made-up and edge inputs compares, to the bit and character:
+// - values passed in and back (wasm.ts's encodeValue and value.rs): numbers (-0, NaN, whole and not), strings in any
+//   script, arrays, objects with their keys' order, typed arrays and Maps;
+// - earcut (earcut 3.0.1's numbers, holes, more than 80 points, degenerate rings) and the polygons triangulate makes;
+// - Number(), parseFloat, parseInt, String(number), toFixed, Math.hypot, Math.min, Math.max, x | 0;
+// - TextDecoder (UTF-8, UTF-16 either way), trim, split(/\s+/), split(/\r\n|\r|\n/), baseKey and decodeText;
+// - a slot's fallback: NO_WASM with no module, an error passed through, a trap giving NO_WASM (and throwing in
+//   strict) and the module started again after it.
+// Set WASM_CHECK_ROUNDS to try more random inputs (default 1).
+
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
+import earcut from "earcut";
+import { triangulate, type Point3 } from "./geometry.ts";
+import { baseKey, decodeText } from "./text.ts";
+import { decodeValue, differ, encodeValue, NO_WASM, wasmSlot } from "./wasm.ts";
+
+let failures = 0;
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+
+// ---- build and start the probe --------------------------------------------------------------------------------
+
+const packages = fileURLToPath(new URL("../../", import.meta.url));
+const env = { ...process.env, PATH: `${homedir()}/.cargo/bin:${process.env.PATH}` };
+execFileSync("cargo", ["build", "--release", "--target", "wasm32-unknown-unknown", "-p", "rodeo-format-probe", "--quiet"], { cwd: packages, env, stdio: "inherit" });
+const bytes = readFileSync(`${packages}target/wasm32-unknown-unknown/release/rodeo_format_probe.wasm`);
+
+const slot = wasmSlot();
+check(slot.call(0, 1) === NO_WASM && !slot.inUse(), "with no module, call gives NO_WASM");
+await slot.use(bytes);
+check(slot.inUse(), `the probe starts (${bytes.length.toLocaleString("en")} bytes)`);
+const run = (op: number, input: unknown): unknown => slot.strict(op, input);
+/** each input on its own, a trap given as "throws" (and the module started again), so the check says which input */
+async function each(op: number, inputs: readonly unknown[]): Promise<unknown[]> {
+  const out: unknown[] = [];
+  for (const input of inputs) {
+    try {
+      out.push(slot.strict(op, input));
+    } catch (e) {
+      if (!(e instanceof WebAssembly.RuntimeError)) throw e;
+      out.push("throws");
+      await slot.use(bytes);
+    }
+  }
+  return out;
+}
+
+// ---- random inputs ----------------------------------------------------------------------------------------------
+
+let seed = 20261208;
+const rand = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
+const int = (n: number): number => Math.floor(rand() * n);
+const pick = <T>(a: readonly T[]): T => a[int(a.length)]!;
+const rounds = Number(process.env.WASM_CHECK_ROUNDS ?? 1);
+
+const bitsView = new DataView(new ArrayBuffer(8));
+/** a double from random bits: any of them, subnormals, NaN and Infinity included */
+function anyDouble(): number {
+  bitsView.setUint32(0, (rand() * 2 ** 32) >>> 0);
+  bitsView.setUint32(4, (rand() * 2 ** 32) >>> 0);
+  return bitsView.getFloat64(0);
+}
+const SPECIAL = [0, -0, NaN, Infinity, -Infinity, 1, -1, 0.5, -0.5, 1.5, 2.5, -2.5, 0.1, 0.2, 0.3, 1 / 3, 2 / 3, 1e21, 1e21 - 65536, 999999999999999900000, 1e-7, 1e-6, 9.999999e-7, 123e-20, 5e-324, -5e-324, 2.2250738585072014e-308, 1.7976931348623157e308, 2 ** 53, 2 ** 53 + 2, 2 ** 31, -(2 ** 31), 2 ** 31 - 1, 2 ** 32, 2 ** 32 + 0.5, -(2 ** 32) - 1, 4294967295.5, 1.005, 1.45, 8.345, 10.235, 0.000001, 0.0000001, 123.456, 1e100, 1.2e-100];
+/** a double a file might hold: a few digits, or SPECIAL, or random bits */
+function double(): number {
+  const r = rand();
+  if (r < 0.15) return pick(SPECIAL);
+  if (r < 0.3) return anyDouble();
+  if (r < 0.5) return (int(2_000_001) - 1_000_000) / 10 ** int(8);
+  if (r < 0.65) return (int(40) - 20) / 8;
+  if (r < 0.8) return (rand() - 0.5) * 10 ** (int(60) - 30);
+  return int(2 ** 31) * (rand() < 0.5 ? -1 : 1) * 2 ** (int(40) - 20);
+}
+
+// JavaScript's white space and line ends, and a few that are not (U+180E, U+200B, U+0085)
+const SPACES = [" ", "\t", "\n", "\r", "\v", "\f", "\u00a0", "\ufeff", "\u1680", "\u2000", "\u2005", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000", "\u180e", "\u200b", "\u0085"];
+const NUMBER_BITS = ["0", "1", "9", "42", "007", "123456789", "98765432109876543210", "00000000000000000000001", ".", ".", "e", "E", "+", "-", "-", "x", "0x", "0X", "0b", "0B", "0o", "0O", "a", "f", "F", "g", "z", "Infinity", "+Infinity", "-Infinity", "infinity", "inf", "NaN", "_", "e400", "e-400", "1e308", "1.7976931348623159e308", "2.4703282292062328e-324", "4.9406564584124654e-324", "9007199254740993", "0.1", "ff", "1_000", "٣", "１", ","];
+function numberText(): string {
+  let s = "";
+  const n = 1 + int(5);
+  for (let i = 0; i < n; i++) s += pick(NUMBER_BITS);
+  if (rand() < 0.3) s = pick(SPACES) + s;
+  if (rand() < 0.3) s += pick(SPACES);
+  if (rand() < 0.1) s = String(double());
+  if (rand() < 0.05) s = `${int(10)}.${"0123456789".repeat(1 + int(4)).slice(int(10))}e${int(40) - 20}`;
+  return s;
+}
+const WORD_BITS = ["a", "bc", "1.5", "-2", "Ünï", "日本", "🙂", "x".repeat(40), ...SPACES, ...SPACES];
+function wordsText(bits = WORD_BITS): string {
+  let s = "";
+  const n = int(10);
+  for (let i = 0; i < n; i++) s += pick(bits);
+  return s;
+}
+
+/** bytes that are mostly UTF-8, with the sequences a decoder must replace */
+function utf8ish(): Uint8Array {
+  const out: number[] = [];
+  if (rand() < 0.2) out.push(0xef, 0xbb, 0xbf);
+  const n = int(40);
+  for (let i = 0; i < n; i++) {
+    const r = rand();
+    if (r < 0.4) out.push(0x20 + int(95));
+    else if (r < 0.6) out.push(...new TextEncoder().encode(pick(["é", "ß", "日", "本", "🙂", "\u2028", "\ufeff", "\uffff"])));
+    else if (r < 0.75) out.push(int(256));
+    else
+      out.push(
+        ...pick([
+          [0xc0, 0x80],
+          [0xc1, 0xbf],
+          [0xe0, 0x80, 0x80],
+          [0xed, 0xa0, 0x80],
+          [0xed, 0xbf, 0xbf],
+          [0xf4, 0x90, 0x80, 0x80],
+          [0xf5],
+          [0xff],
+          [0xe2, 0x82],
+          [0xf0, 0x9f, 0x99],
+          [0x80],
+          [0xc3],
+          [0xef, 0xbb, 0xbf],
+        ]),
+      );
+  }
+  return Uint8Array.from(out);
+}
+
+function utf16ish(): Uint8Array {
+  const n = int(30);
+  const out: number[] = [];
+  if (rand() < 0.3) out.push(...pick([[0xff, 0xfe], [0xfe, 0xff]]));
+  for (let i = 0; i < n; i++) {
+    const r = rand();
+    if (r < 0.5) out.push(0x20 + int(95), 0);
+    else if (r < 0.6) out.push(0, 0x20 + int(95));
+    else if (r < 0.75) out.push(int(256), pick([0xd8, 0xdb, 0xdc, 0xdf, 0xd9]));
+    else out.push(int(256), int(256));
+  }
+  if (rand() < 0.2) out.push(int(256));
+  return Uint8Array.from(out);
+}
+
+/** compares a batch: on a difference, says which input */
+function same(what: string, got: unknown, want: unknown, inputs?: readonly unknown[]): void {
+  const d = differ(got, want);
+  if (!d) return check(true, what);
+  const i = /^\[(\d+)\]/.exec(d)?.[1];
+  const input = i !== undefined && inputs ? inputs[Number(i)] : undefined;
+  check(false, `${what}: ${d}${input !== undefined ? ` (input ${JSON.stringify(input instanceof Uint8Array ? [...input] : input)})` : ""}`);
+}
+
+// ---- values both ways --------------------------------------------------------------------------------------------
+
+function anyValue(depth = 0): unknown {
+  const r = rand();
+  if (depth > 3 || r < 0.35) {
+    return pick<() => unknown>([
+      () => undefined,
+      () => null,
+      () => rand() < 0.5,
+      double,
+      () => int(1000),
+      () => -int(2 ** 31),
+      () => wordsText(),
+      () => "",
+      () => "\ufeffstarts with a BOM",
+    ])();
+  }
+  if (r < 0.5) return Array.from({ length: int(6) }, () => anyValue(depth + 1));
+  if (r < 0.6) return Array.from({ length: 1 + int(6) }, double);
+  if (r < 0.75) {
+    const o: Record<string, unknown> = {};
+    for (let i = int(6); i > 0; i--) o[pick(["a", "b", "zeta", "name", "1", "10", "-1", "日本", "", "__proto__x", "faces"])] = anyValue(depth + 1);
+    return o;
+  }
+  if (r < 0.85) {
+    const T = pick([Uint8Array, Float32Array, Float64Array, Uint16Array, Uint32Array, Int32Array] as const);
+    const a = new T(int(20));
+    for (let i = 0; i < a.length; i++) a[i] = T === Float64Array || T === Float32Array ? double() : int(2 ** 32);
+    return a;
+  }
+  const m = new Map<unknown, unknown>();
+  for (let i = int(4); i > 0; i--) m.set(pick<unknown>(["k", 1, 2.5, "日"]), anyValue(depth + 1));
+  return m;
+}
+
+{
+  const values = Array.from({ length: 400 * rounds }, () => anyValue());
+  values.push(new Uint8Array(0), [], {}, new Map(), "a\u0000b", -0, [-0, NaN], [1, 2, 3], 2147483647, -2147483648, 2147483648, "x".repeat(100_000));
+  same("values pass in and back unchanged", run(0, values), values, values);
+  const lone = "a\ud800b\udc00c";
+  check(slot.call(0, ["x", { name: lone }]) === NO_WASM, "a string with an unpaired surrogate is left to the TypeScript (UTF-8 cannot hold it)");
+  same("a surrogate pair passes", run(0, "a\ud83d\ude42b"), "a🙂b");
+  same("encodeValue and decodeValue agree with the crate", decodeValue(encodeValue(values)), values, values);
+  const big = new Float64Array(5_000_000).map((_, i) => i * 0.1);
+  const t = performance.now();
+  same("40 MB of doubles pass in and back", run(0, big), big);
+  console.log(`     (${(performance.now() - t).toFixed(0)} ms)`);
+}
+
+// ---- earcut ------------------------------------------------------------------------------------------------------
+
+function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap: boolean): number[] {
+  const pts: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const rr = r * (1 - wobble * rand());
+    let x = cx + Math.cos(a) * rr;
+    let y = cy + Math.sin(a) * rr;
+    if (snap) [x, y] = [Math.round(x), Math.round(y)];
+    pts.push(x, y);
+  }
+  return pts;
+}
+{
+  const cases: [number[], number[], number][] = [];
+  for (let k = 0; k < 300 * rounds; k++) {
+    const snap = rand() < 0.3;
+    const n = pick([3, 4, 5, 8, 20, 79, 80, 81, 150, 400]);
+    const scale = pick([1, 10, 1000, 1e-3, 1e6]);
+    let data = ring(n, 0, 0, scale, pick([0, 0.3, 0.9]), snap);
+    const holes: number[] = [];
+    for (let h = rand() < 0.4 ? 1 + int(4) : 0; h > 0; h--) {
+      holes.push(data.length / 2);
+      const r = scale * 0.15;
+      data = data.concat(ring(3 + int(12), (rand() - 0.5) * scale, (rand() - 0.5) * scale, r, 0.5, snap).reverse());
+    }
+    if (rand() < 0.1) {
+      data = Array.from({ length: 2 * (3 + int(30)) }, () => Math.round(rand() * 10));
+      holes.length = 0;
+    }
+    if (rand() < 0.05) data.push(data[0]!, data[1]!);
+    if (rand() < 0.1) {
+      // three numbers a point: z between
+      const d3: number[] = [];
+      for (let i = 0; i < data.length; i += 2) d3.push(data[i]!, data[i + 1]!, rand());
+      cases.push([d3, holes, 3]);
+    } else cases.push([data, holes, 2]);
+  }
+  cases.push([[], [], 2], [[0, 0, 1, 1], [], 2], [[0, 0, 1, 0, 2, 0], [], 2], [[0, 0, 0, 0, 0, 0, 0, 0], [], 2], [[0, 0, 1, 0, 1, 1, 0, 1, NaN, 0.5], [], 2], [[0, 0, 4, 0, 4, 4], [5], 2]);
+  const got = await each(1, cases);
+  const want = cases.map(([d, h, dim]) => {
+    try {
+      return earcut(d, h.length ? h : undefined, dim);
+    } catch {
+      return "throws";
+    }
+  });
+  same(`earcut gives earcut 3.0.1's triangles, or throws where it does (${cases.length} polygons, holes, > 80 points, degenerate)`, got, want, cases);
+}
+
+// ---- triangulate ---------------------------------------------------------------------------------------------------
+
+{
+  const polys: Point3[][] = [];
+  for (let k = 0; k < 400 * rounds; k++) {
+    const n = pick([0, 1, 2, 3, 3, 4, 5, 6, 9, 30, 100]);
+    const flat = ring(n, 0, 0, 1, pick([0, 0.4, 0.95]), rand() < 0.2);
+    const [a, b] = [rand() * 6, rand() * 6];
+    const at = [rand() * 100, rand() * 100, rand() * 100];
+    const pts: Point3[] = [];
+    for (let i = 0; i < flat.length; i += 2) {
+      const [x, y, z] = [flat[i]!, flat[i + 1]!, rand() < 0.05 ? rand() * 0.01 : 0];
+      const [y1, z1] = [y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a)];
+      const [x2, y2] = [x * Math.cos(b) - y1 * Math.sin(b), x * Math.sin(b) + y1 * Math.cos(b)];
+      pts.push([x2 + at[0]!, y2 + at[1]!, z1 + at[2]!]);
+    }
+    if (rand() < 0.05) pts.push(pts[0] ?? [0, 0, 0]);
+    if (rand() < 0.05) for (let i = 0; i < pts.length; i++) pts[i] = [pts[i]![0], pts[i]![1], 5];
+    polys.push(pts);
+  }
+  polys.push([[0, 0, 0], [1, 1, 1], [2, 2, 2]], [[0, 0, 0], [1, 0, 0], [1, 0, 0], [0, 0, 0]]);
+  const got = run(11, polys.map((p) => p.flat()));
+  const want = polys.map((p) => triangulate(p).flat());
+  same(`triangulate gives the TypeScript's triangles (${polys.length} polygons in 3D, convex and not, flat)`, got, want, polys);
+}
+
+// ---- numbers -------------------------------------------------------------------------------------------------------
+
+{
+  const texts = Array.from({ length: 3000 * rounds }, numberText);
+  texts.push("", " ", "\u00a0", "0x", "0x1g", "-0", "+0", "-0x10", "1.", ".5", "5.", ".", "+.5", "-.5e-3", "1e", "1e+", "Infinityx", "0b102", "0o78", "  12  ", "\ufeff7\ufeff", "\u180e1", "1\u200b");
+  same(`Number(text) (${texts.length} texts)`, run(2, texts), texts.map((s) => Number(s)), texts);
+  same("parseFloat(text)", run(9, texts), texts.map((s) => parseFloat(s)), texts);
+  for (const radix of [0, 2, 3, 4, 7, 8, 10, 12, 16, 20, 32, 36, 1, 37]) same(`parseInt(text, ${radix})`, run(10, [texts, radix]), texts.map((s) => parseInt(s, radix)), texts);
+
+  const xs = Array.from({ length: 5000 * rounds }, double);
+  xs.push(...SPECIAL);
+  same(`String(number) (${xs.length} numbers)`, run(3, xs), xs.map(String), xs);
+  for (const digits of [0, 1, 2, 3, 4, 6, 10, 15, 17, 20, 25, 100]) {
+    same(`toFixed(${digits})`, run(4, [xs, digits]), xs.map((x) => x.toFixed(digits)), xs);
+  }
+  const halves = Array.from({ length: 2000 }, (_, i) => (i - 1000) / 8 + (i % 3 === 0 ? 1e-9 : 0));
+  for (const digits of [0, 1, 2]) same(`toFixed(${digits}) on ties`, run(4, [halves, digits]), halves.map((x) => x.toFixed(digits)), halves);
+
+  same("x | 0", run(13, xs), xs.map((x) => x | 0), xs);
+  const lists = Array.from({ length: 2000 * rounds }, () => Array.from({ length: int(6) }, () => (rand() < 0.1 ? pick([NaN, Infinity, -Infinity, -0, 0]) : double())));
+  same("Math.hypot", run(12, lists), lists.map((l) => Math.hypot(...l)), lists);
+  const pairs = Array.from({ length: 2000 }, () => [rand() < 0.3 ? pick([NaN, -0, 0, Infinity]) : double(), rand() < 0.3 ? pick([NaN, -0, 0, -Infinity]) : double()] as const);
+  same("Math.min and Math.max", run(17, pairs), pairs.flatMap(([a, b]) => [Math.min(a, b), Math.max(a, b)]), pairs);
+}
+
+// ---- maths functions: the engine's own, through the module's imports -------------------------------------------
+
+{
+  const xs = Array.from({ length: 20000 * rounds }, () => (rand() < 0.2 ? double() : (rand() - 0.5) * pick([1, 2, 7, 100, 1e4, 1e8])));
+  xs.push(...SPECIAL, Math.PI, Math.PI / 2, Math.PI / 4, -Math.PI, 1e-300, 709.78, -745.1, 0.7, 1 - 1e-16, 1 + 1e-15);
+  const UNARY = ["sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "exp", "expm1", "log", "log1p", "log2", "log10", "cbrt", "sqrt", "fround", "round"] as const;
+  const math = Math as unknown as Record<string, (...a: number[]) => number>;
+  const differs: string[] = [];
+  for (const name of UNARY) {
+    const got = run(19, [name, xs]) as number[];
+    const bad = xs.filter((x, i) => !Object.is(got[i], math[name]!(x)));
+    if (bad.length) differs.push(`${name} (${bad.length} of ${xs.length}, as at ${bad[0]})`);
+  }
+  const pairs = Array.from({ length: 20000 * rounds }, () => [rand() < 0.2 ? double() : (rand() - 0.5) * 20, rand() < 0.3 ? pick([0.5, 2, 3, -1, -0.5, 1 / 3, 0, -0, NaN, Infinity]) : (rand() - 0.5) * 20]).flat();
+  for (const name of ["atan2", "pow", "hypot"] as const) {
+    const got = run(20, [name, pairs]) as number[];
+    let bad = 0;
+    let at = "";
+    for (let i = 0; i < got.length; i++) if (!Object.is(got[i], math[name]!(pairs[2 * i]!, pairs[2 * i + 1]!)) && bad++ === 0) at = `${pairs[2 * i]}, ${pairs[2 * i + 1]}`;
+    if (bad) differs.push(`${name} (${bad} of ${got.length}, as at ${at})`);
+  }
+  const triples = Array.from({ length: 6000 }, () => (rand() < 0.1 ? pick([NaN, Infinity, -0, 0]) : double()));
+  const h3 = run(21, triples) as number[];
+  for (let i = 0; i < h3.length; i++) if (!Object.is(h3[i], Math.hypot(triples[3 * i]!, triples[3 * i + 1]!, triples[3 * i + 2]!))) {
+    differs.push(`hypot of three (as at ${triples.slice(3 * i, 3 * i + 3).join(", ")})`);
+    break;
+  }
+  check(!differs.length, `Math's functions give the engine's own numbers (${UNARY.length + 4} functions, ${xs.length.toLocaleString("en")} numbers each)${differs.length ? `: ${differs.join("; ")} differ` : ""}`);
+  run(22, 1000);
+  run(23, 1000);
+  let t = performance.now();
+  run(22, 2_000_000);
+  const viaEngine = performance.now() - t;
+  t = performance.now();
+  run(23, 2_000_000);
+  console.log(`     2,000,000 sines: ${viaEngine.toFixed(0)} ms through the engine's Math.sin, ${(performance.now() - t).toFixed(0)} ms in Rust's own`);
+}
+
+// ---- text ----------------------------------------------------------------------------------------------------------
+
+{
+  const blobs = Array.from({ length: 2000 * rounds }, utf8ish);
+  same("TextDecoder's UTF-8 (BOM dropped, bad bytes as U+FFFD)", blobs.map((b) => run(5, b)), blobs.map((b) => new TextDecoder().decode(b)), blobs);
+  const wide = Array.from({ length: 2000 * rounds }, utf16ish);
+  for (const be of [false, true]) same(`TextDecoder's UTF-16 ${be ? "BE" : "LE"}`, wide.map((b) => run(6, [b, be])), wide.map((b) => new TextDecoder(be ? "utf-16be" : "utf-16le").decode(b)), wide);
+  const texts = [...blobs, ...wide];
+  same("decodeText", texts.map((b) => run(16, b)), texts.map(decodeText), texts);
+
+  const lines = Array.from({ length: 3000 * rounds }, () => wordsText());
+  lines.push("", " ", "  a  ", "\u3000x\u3000", "a\u180eb", "a\u200bb", "a\u0085b");
+  same("split(/\\s+/)", run(7, lines), lines.map((s) => s.split(/\s+/)), lines);
+  same("trim()", run(8, lines), lines.map((s) => s.trim()), lines);
+  const breaks = Array.from({ length: 2000 * rounds }, () => wordsText(["a", "bc", "\r", "\n", "\r\n", "\n\r", " ", "日"]));
+  same("split(/\\r\\n|\\r|\\n/)", breaks.map((s) => run(14, [s])), breaks.map((s) => s.split(/\r\n|\r|\n/)), breaks);
+  const paths = ["a/b/C.OFF", "C:\\Models\\Part.STL", "no-folder.Txt", "", "/", "a/", "dir\\", "ΑΣ/ΟΔΟΣ.obj", "İstanbul.dxf", "ǅ/ẞ.ifc", "a/b\\c/D"];
+  same("baseKey", run(15, paths), paths.map(baseKey), paths);
+}
+
+// ---- the slot's fallback -------------------------------------------------------------------------------------------
+
+{
+  let message = "";
+  try {
+    slot.call(99, null);
+  } catch (e) {
+    message = (e as Error).message;
+  }
+  check(message === "no operation 99", `a crate's error is thrown as an Error ("${message}")`);
+  check(slot.call(18, null) === NO_WASM && !slot.inUse(), "a trap gives NO_WASM, and the module is out of use");
+  await new Promise((r) => setTimeout(r, 50));
+  check(slot.inUse() && differ(slot.call(0, [1, "two"]), [1, "two"]) === "", "the module is started again after a trap");
+  let trapped = false;
+  try {
+    slot.strict(18, null);
+  } catch (e) {
+    trapped = e instanceof WebAssembly.RuntimeError;
+  }
+  check(trapped, "strict throws the trap, so a check cannot pass on the TypeScript");
+  await new Promise((r) => setTimeout(r, 50));
+  let refused = "";
+  try {
+    slot.call(0, new Int8Array(2));
+  } catch (e) {
+    refused = (e as Error).message;
+  }
+  check(refused.startsWith("only Uint8"), "a value that cannot be passed is refused before any room is taken");
+  await slot.use(null);
+  check(slot.call(0, 1) === NO_WASM, "use(null) goes back to the TypeScript");
+}
+
+console.log(failures ? `\n${failures} FAILED` : "\nall passed");
+process.exit(failures ? 1 : 0);

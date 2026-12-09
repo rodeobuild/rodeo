@@ -61,6 +61,7 @@ import { errorMessage, toast } from "./toast.ts";
 import { formatLength, parseLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
 import { lazWasm } from "./lazLoader.ts";
+import { withWasm } from "./formatWasm.ts";
 
 /** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
 const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
@@ -649,7 +650,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "abc":
       return (await import("@rodeo.build/alembic")).readAbc(bytes, name);
     case "off":
-      return (await import("@rodeo.build/off")).readOff(bytes, name);
+      return (await withWasm(import("@rodeo.build/off"), "off")).readOff(bytes, name);
     case "vox":
       return (await import("@rodeo.build/vox")).readVox(bytes, name);
     case "ac":

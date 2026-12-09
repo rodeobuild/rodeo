@@ -1,0 +1,131 @@
+//! rodeo-format's helpers as WebAssembly operations, for format/src/wasm.check.ts to compare with JavaScript's own.
+//! Not shipped: only the check loads it.
+
+use rodeo_format::{earcut::earcut, geometry::triangulate, js, text, Value};
+
+fn strs(v: &Value) -> Vec<String> {
+    v.as_arr().unwrap_or(&[]).iter().map(|s| s.as_str().unwrap_or("").to_string()).collect()
+}
+
+fn nums(v: &Value) -> Vec<f64> {
+    match v {
+        Value::Nums(n) => n.clone(),
+        Value::Arr(a) => a.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn str_list(v: Vec<String>) -> Value {
+    Value::Arr(v.into_iter().map(Value::Str).collect())
+}
+
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    Ok(match op {
+        0 => input,
+        1 => {
+            let holes: Vec<usize> = nums(input.at(1)).into_iter().map(|h| h as usize).collect();
+            let dim = input.at(2).as_f64().unwrap_or(2.0) as usize;
+            Value::Nums(earcut(&nums(input.at(0)), &holes, dim).into_iter().map(|i| i as f64).collect())
+        }
+        2 => Value::Nums(strs(&input).iter().map(|s| js::to_number(s)).collect()),
+        3 => str_list(nums(&input).into_iter().map(js::num_to_string).collect()),
+        4 => {
+            let d = input.at(1).as_f64().unwrap_or(0.0) as u32;
+            str_list(nums(input.at(0)).into_iter().map(|x| js::to_fixed(x, d)).collect())
+        }
+        5 => Value::Str(js::decode_utf8(input.as_bytes().unwrap_or(&[]))),
+        6 => Value::Str(js::decode_utf16(input.at(0).as_bytes().unwrap_or(&[]), input.at(1).as_bool().unwrap_or(false))),
+        7 => Value::Arr(strs(&input).iter().map(|s| str_list(js::split_ws(s).into_iter().map(String::from).collect())).collect()),
+        8 => str_list(strs(&input).iter().map(|s| js::trim(s).to_string()).collect()),
+        9 => Value::Nums(strs(&input).iter().map(|s| js::parse_float(s)).collect()),
+        10 => {
+            let r = input.at(1).as_f64().unwrap_or(0.0) as u32;
+            Value::Nums(strs(input.at(0)).iter().map(|s| js::parse_int(s, r)).collect())
+        }
+        11 => Value::Arr(
+            input
+                .as_arr()
+                .unwrap_or(&[])
+                .iter()
+                .map(|poly| {
+                    let f = nums(poly);
+                    let pts: Vec<[f64; 3]> = f.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+                    Value::Nums(triangulate(&pts).into_iter().flatten().map(|i| i as f64).collect())
+                })
+                .collect(),
+        ),
+        12 => Value::Nums(input.as_arr().unwrap_or(&[]).iter().map(|v| js::hypot(&nums(v))).collect()),
+        13 => Value::Nums(nums(&input).into_iter().map(|x| js::to_int32(x) as f64).collect()),
+        14 => str_list(strs(&input).iter().flat_map(|s| js::split_lines(s).into_iter().map(String::from).collect::<Vec<_>>()).collect()),
+        15 => str_list(strs(&input).iter().map(|s| text::base_key(s)).collect()),
+        16 => Value::Str(text::decode_text(input.as_bytes().unwrap_or(&[]))),
+        17 => Value::Nums(input.as_arr().unwrap_or(&[]).iter().flat_map(|p| { let n = nums(p); vec![js::min(n[0], n[1]), js::max(n[0], n[1])] }).collect()),
+        // js.rs's maths functions (the engine's own, through the module's imports), by JavaScript's name
+        19 => {
+            let name = input.at(0).as_str().unwrap_or("");
+            let f: fn(f64) -> f64 = match name {
+                "sin" => js::sin,
+                "cos" => js::cos,
+                "tan" => js::tan,
+                "asin" => js::asin,
+                "acos" => js::acos,
+                "atan" => js::atan,
+                "sinh" => js::sinh,
+                "cosh" => js::cosh,
+                "tanh" => js::tanh,
+                "asinh" => js::asinh,
+                "acosh" => js::acosh,
+                "atanh" => js::atanh,
+                "exp" => js::exp,
+                "expm1" => js::expm1,
+                "log" => js::log,
+                "log1p" => js::log1p,
+                "log2" => js::log2,
+                "log10" => js::log10,
+                "cbrt" => js::cbrt,
+                "sqrt" => f64::sqrt,
+                "fround" => |x| x as f32 as f64,
+                "round" => js::round,
+                _ => return Err(format!("no function {name}")),
+            };
+            Value::Nums(nums(input.at(1)).into_iter().map(f).collect())
+        }
+        20 => {
+            let name = input.at(0).as_str().unwrap_or("");
+            let f: fn(f64, f64) -> f64 = match name {
+                "atan2" => js::atan2,
+                "pow" => js::pow,
+                "hypot" => js::hypot2,
+                _ => return Err(format!("no function {name}")),
+            };
+            let v = nums(input.at(1));
+            Value::Nums(v.chunks_exact(2).map(|p| f(p[0], p[1])).collect())
+        }
+        21 => {
+            let v = nums(&input);
+            Value::Nums(v.chunks_exact(3).map(|p| js::hypot3(p[0], p[1], p[2])).collect())
+        }
+        // the same sum of sines through the engine's Math.sin (22) and in Rust's own sin (23), timed by the check
+        22 => {
+            let n = input.as_f64().unwrap_or(0.0) as usize;
+            let mut sum = 0.0;
+            for i in 0..n {
+                sum += js::sin(i as f64 * 0.001);
+            }
+            Value::Num(sum)
+        }
+        23 => {
+            let n = input.as_f64().unwrap_or(0.0) as usize;
+            let mut sum = 0.0;
+            for i in 0..n {
+                sum += (i as f64 * 0.001).sin();
+            }
+            Value::Num(sum)
+        }
+        // a panic, which is a trap in WebAssembly: the check's test of the fallback
+        18 => panic!("a trap on purpose"),
+        _ => return Err(format!("no operation {op}")),
+    })
+}
+
+rodeo_format::exports!(call);

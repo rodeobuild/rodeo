@@ -88,3 +88,5 @@ The licence texts are in [licences/](licences); `build` copies the ones a packag
 ## Rust
 
 A package's contract doesn't say what is behind it. A format whose reader is better written in Rust (for speed, or for memory on big files) can keep its `FormatSpec` and `FormatLib` in TypeScript and call a Rust crate compiled to WebAssembly from `read` and `write`, as Rodeo already does for Revit (rvt-rs) and the CAD parts (cadmpeg). The desktop app can call the same crate natively.
+
+The packages themselves are being ported to Rust one at a time ([RUST.md](RUST.md)): a ported package keeps its TypeScript and adds a crate in its `rust/` folder, built to `<name>.wasm`, which gives the same values to the bit once the package is handed it (`await wasm.use(bytes)`). [Cargo.toml](Cargo.toml) is the workspace; `npx tsx scripts/rust.ts build <name>` builds one, and `packages.ts check` fails when a module no longer matches its Rust.

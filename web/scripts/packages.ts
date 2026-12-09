@@ -35,6 +35,8 @@
 //   devDependencies, which only checks may import) and node:
 // - its licence is MIT OR Apache-2.0, or a copyleft one (LICENCES) that its NOTICES.md explains; a package that is
 //   MIT OR Apache-2.0 depends on no copyleft package; its README's Licence section names its licence
+// - a package ported to Rust (a crate in its rust/ folder, packages/RUST.md) ships its <name>.wasm, built from its Rust
+//   as it is now, opens it in "exports" and routes its reader through its slot (scripts/rust.ts check)
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -43,6 +45,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FormatLib, FormatSpec, VersionRow } from "@rodeo.build/format";
+import { rustCrates, rustProblems } from "./rust.ts";
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packagesDir = join(web, "packages");
@@ -739,7 +742,7 @@ function tryThem(): void {
       for (const d of Object.keys(own.dependencies ?? {})) if (!npmDeps.includes(d)) npmDeps.push(d);
     }
     writeFileSync(join(project, "package.json"), JSON.stringify({ name: "try-rodeo-packages", private: true, type: "module" }));
-    writeFileSync(join(project, "try.mjs"), TRY_JS.replaceAll("__PACKAGES__", JSON.stringify(built.map((pkg) => [pkg.dir, pkg.format]))));
+    writeFileSync(join(project, "try.mjs"), TRY_JS.replaceAll("__PACKAGES__", JSON.stringify(built.map((pkg) => [pkg.dir, pkg.format]))).replaceAll("__RUST__", JSON.stringify(rustCrates().map((c) => c.dir))));
     console.log(execFileSync(process.execPath, ["try.mjs"], { cwd: project, encoding: "utf8" }).trimEnd());
     // a strict TypeScript project of its own, resolving the packages as Node does, with no DOM types
     writeFileSync(join(project, "try.ts"), TRY_TS);
@@ -853,6 +856,26 @@ for (const [lib, head] of [[vox, "VOX "], [ms3d, "MS3D000000"], [ac3d, "AC3Db\\n
   const same = (x, y) => x.length === y.length && x.every((v, i) => Object.is(v, y[i]));
   ok(csgWasmInUse() && same(ts.triangles, fast.triangles) && same(ts.edges, fast.edges), "the booleans' csg.wasm (" + fast.triangles.length / 9 + " triangles) gives the TypeScript's numbers");
 }
+{
+  // each package ported to Rust starts its <name>.wasm as the pack ships it, and OFF reads a cube the same with it
+  const started = [];
+  for (const name of __RUST__) {
+    const { wasm } = await import("@rodeo.build/" + name);
+    await wasm.use(readFileSync(new URL(import.meta.resolve("@rodeo.build/" + name + "/" + name + ".wasm"))));
+    let answer = "";
+    try {
+      wasm.strict(99999, null);
+    } catch (e) {
+      answer = e.message;
+    }
+    if (wasm.inUse() && answer === "no operation 99999") started.push(name);
+  }
+  const { readOff, wasm: offWasm } = await import("@rodeo.build/off");
+  const cube = new TextEncoder().encode("OFF\\n8 6 0\\n0 0 0\\n1 0 0\\n1 1 0\\n0 1 0\\n0 0 1\\n1 0 1\\n1 1 1\\n0 1 1\\n4 0 3 2 1\\n4 4 5 6 7\\n4 0 1 5 4\\n4 2 3 7 6\\n4 1 2 6 5\\n4 0 4 7 3\\n");
+  const fast = JSON.stringify(readOff(cube, "cube"));
+  await offWasm.use(null);
+  ok(started.length === __RUST__.length && fast === JSON.stringify(readOff(cube, "cube")), "the " + __RUST__.length + " packages ported to Rust start their WebAssembly as the packs ship it (" + started.join(", ") + "), and off.wasm reads a cube as read.ts does");
+}
 // every package's main entry loads under plain Node; each format package's gives its formats' libraries
 const without = [];
 for (const [name, isFormat] of __PACKAGES__) {
@@ -891,7 +914,7 @@ if (command === "check" || command === "write") {
       writePaths();
     });
   }
-  const problems = [...check(), ...(await checkSpecs())];
+  const problems = [...check(), ...(await checkSpecs()), ...rustProblems()];
   for (const p of problems) console.error(p);
   if (problems.length) process.exitCode = 1;
   else console.log(`ok   ${packages().length} packages keep their structure`);

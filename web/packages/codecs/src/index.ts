@@ -19,3 +19,4 @@ export { ADAM7, adam7Rows, paeth, unfilterRows } from "./pngInterlace.ts";
 export { encodeParts, joinParts, partsBlob, PartsWriter } from "./parts.ts";
 export { stepString } from "./step21.ts";
 export { encodeBmp, encodeTiff, recolor, type ImageColor, type Pixels } from "./tiffBmp.ts";
+export { wasm } from "./wasm.ts";

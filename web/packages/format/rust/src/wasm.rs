@@ -1,0 +1,169 @@
+//! The WebAssembly entry points every crate's module has, which @rodeo.build/format's wasm.ts calls:
+//!   rodeo_alloc(len) -> ptr        room for the input, which the TypeScript writes there
+//!   rodeo_call(op, ptr, len) -> 0 | 1
+//!                                  runs operation `op` on the input (a value, value.rs), freeing it; 0 when it
+//!                                  gave a value, 1 when it failed with a message (the reader's Error)
+//!   rodeo_out_ptr(), rodeo_out_len()  where the value's bytes (or the message's UTF-8) are, until the next call
+//!   rodeo_free(ptr, len)           gives back room the TypeScript took and did not pass to rodeo_call
+//! A crate names its operations with `rodeo_format::exports!(call)`, `call` being
+//! `fn(op: u32, input: Value) -> Result<Value, String>`. A panic aborts: the TypeScript sees a trap and does the
+//! work itself.
+
+use crate::value::{self, Value};
+use std::cell::RefCell;
+
+/// The allocator every crate's module runs on. Rust's own for WebAssembly (dlmalloc) grows the memory by only as
+/// much as it needs each time, and each grow costs V8 about a millisecond, so a read that fills 300 MB grew it
+/// thousands of times and took seconds more on its first call than on its second. This one lets dlmalloc grow, then
+/// at once has it take as much again as the memory held and give it back, so the memory doubles instead: a few
+/// dozen grows in all. Growing while a read runs still costs (a 15 MB OFF file's first read took 470 ms, against
+/// 290 ms with the memory there), so `call` first reserves RESERVE_PER_BYTE times its input in one grow. Memory
+/// never shrinks either way; wasm.ts starts the module afresh past 64 MB.
+#[cfg(target_arch = "wasm32")]
+mod doubling {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    pub struct Doubling;
+
+    static RESERVING: AtomicBool = AtomicBool::new(false);
+
+    fn pages() -> usize {
+        core::arch::wasm32::memory_size(0)
+    }
+
+    /// After dlmalloc grew the memory from `before` pages: has it take that much again, and frees it into its top.
+    unsafe fn double(before: usize) {
+        if pages() == before || RESERVING.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        if let Ok(l) = Layout::from_size_align(pages() * 65536, 16) {
+            let p = System.alloc(l);
+            if !p.is_null() {
+                System.dealloc(p, l);
+            }
+        }
+        RESERVING.store(false, Ordering::Relaxed);
+    }
+
+    unsafe impl GlobalAlloc for Doubling {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            let before = pages();
+            let p = System.alloc(l);
+            double(before);
+            p
+        }
+        unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+            let before = pages();
+            let p = System.alloc_zeroed(l);
+            double(before);
+            p
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            System.dealloc(p, l)
+        }
+        unsafe fn realloc(&self, p: *mut u8, l: Layout, size: usize) -> *mut u8 {
+            let before = pages();
+            let q = System.realloc(p, l, size);
+            double(before);
+            q
+        }
+    }
+
+    #[global_allocator]
+    static ALLOCATOR: Doubling = Doubling;
+
+    /// Has dlmalloc hold `bytes` more (taken and given back at once), growing the memory once if it must; nothing
+    /// when the memory cannot grow that far.
+    pub fn reserve(bytes: usize) {
+        if let Ok(l) = Layout::from_size_align(bytes, 16) {
+            unsafe {
+                let p = System.alloc(l);
+                if !p.is_null() {
+                    System.dealloc(p, l);
+                }
+            }
+        }
+    }
+}
+
+/// How much room a call takes before it starts, for each byte of its input (a reader's model and its working
+/// values are mostly within this), and at most.
+const RESERVE_PER_BYTE: usize = 16;
+const MAX_RESERVE: usize = 1 << 30;
+
+thread_local! {
+    static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn alloc(len: usize) -> *mut u8 {
+    let mut v: Vec<u8> = Vec::with_capacity(len.max(1));
+    let p = v.as_mut_ptr();
+    std::mem::forget(v);
+    p
+}
+
+/// # Safety
+/// `p` and `len` must be what `alloc` gave.
+pub unsafe fn free(p: *mut u8, len: usize) {
+    drop(Vec::from_raw_parts(p, 0, len.max(1)));
+}
+
+/// # Safety
+/// `p` and `len` must be what `alloc` gave, with the input written there.
+pub unsafe fn call(op: u32, p: *mut u8, len: usize, f: fn(u32, Value) -> Result<Value, String>) -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    doubling::reserve(len.saturating_mul(RESERVE_PER_BYTE).min(MAX_RESERVE));
+    let input = Vec::from_raw_parts(p, len, len.max(1));
+    let parsed = value::from_bytes(&input);
+    drop(input);
+    // the last result's room goes first, so a big model's bytes are not held twice
+    OUT.with(|o| *o.borrow_mut() = Vec::new());
+    let (status, bytes) = match parsed.and_then(|v| f(op, v)) {
+        Ok(v) => (0, value::to_bytes(&v)),
+        Err(message) => (1, message.into_bytes()),
+    };
+    OUT.with(|o| *o.borrow_mut() = bytes);
+    status
+}
+
+pub fn out_ptr() -> *const u8 {
+    OUT.with(|o| o.borrow().as_ptr())
+}
+
+pub fn out_len() -> usize {
+    OUT.with(|o| o.borrow().len())
+}
+
+/// The entry points, for a crate's lib.rs: `rodeo_format::exports!(call);`. They are made only with the crate's
+/// "module" feature (on by default), so a crate another crate uses as a library (`default-features = false`) adds
+/// no entry points of its own to that crate's module. scripts/rust.ts builds each crate on its own, as Cargo would
+/// otherwise turn the feature on for both.
+#[macro_export]
+macro_rules! exports {
+    ($call:ident) => {
+        #[cfg(all(target_arch = "wasm32", feature = "module"))]
+        mod __rodeo_exports {
+            #[no_mangle]
+            pub extern "C" fn rodeo_alloc(len: usize) -> *mut u8 {
+                $crate::wasm::alloc(len)
+            }
+            #[no_mangle]
+            pub unsafe extern "C" fn rodeo_free(p: *mut u8, len: usize) {
+                $crate::wasm::free(p, len)
+            }
+            #[no_mangle]
+            pub unsafe extern "C" fn rodeo_call(op: u32, p: *mut u8, len: usize) -> u32 {
+                $crate::wasm::call(op, p, len, super::$call)
+            }
+            #[no_mangle]
+            pub extern "C" fn rodeo_out_ptr() -> *const u8 {
+                $crate::wasm::out_ptr()
+            }
+            #[no_mangle]
+            pub extern "C" fn rodeo_out_len() -> usize {
+                $crate::wasm::out_len()
+            }
+        }
+    };
+}

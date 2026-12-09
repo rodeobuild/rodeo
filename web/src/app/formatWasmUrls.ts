@@ -1,0 +1,8 @@
+// Written by `npx tsx scripts/rust.ts build`: each format package ported to Rust, with where its WebAssembly is beside
+// the editor's bundle. formatWasm.ts fetches one the first time its format is read; until then, and if it fails,
+// the package's TypeScript does the work.
+
+export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
+  codecs: () => new URL("../../packages/codecs/codecs.wasm", import.meta.url),
+  off: () => new URL("../../packages/off/off.wasm", import.meta.url),
+};
