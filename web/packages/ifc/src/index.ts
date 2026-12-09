@@ -10,6 +10,7 @@ import { ifcSpec } from "./info.ts";
 import { type IfcMeshFile, type IfcReader, type IfcReadOptions, parseAnyIfc, ifcReader } from "./read.ts";
 import { exportIfc, IFC_DEFAULT, type IfcVersion } from "./write.ts";
 
+export { wasm } from "./wasm.ts";
 export { ifcSpec, isIfcStepText } from "./info.ts";
 export { ifcReader, parseAnyIfc, parseIfc, releaseIfc, isIfcJsonHead, asIfcSpf, type IfcMeshFile, type IfcReader, type IfcReadOptions } from "./read.ts";
 export { exportIfc, exportIfcParts, ifcGuid, IFC_DEFAULT, IFC_VERSIONS, type IfcVersion } from "./write.ts";

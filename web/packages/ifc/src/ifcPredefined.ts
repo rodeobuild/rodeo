@@ -65,7 +65,10 @@ export const PREDEFINED_TYPES: Readonly<Record<string, Readonly<Partial<Record<I
 
 /** The PredefinedType slot of an IFC class in a schema, or undefined when the class has none there. */
 export function predefinedSlotOf(entity: string, version: IfcSchemaVersion): PredefinedSlot | undefined {
-  return PREDEFINED_TYPES[entity]?.[version];
+  // own keys only: a name such as `constructor` is no class (a prototype's property is not a slot)
+  if (!Object.hasOwn(PREDEFINED_TYPES, entity)) return undefined;
+  const bySchema = PREDEFINED_TYPES[entity];
+  return Object.hasOwn(bySchema, version) ? bySchema[version] : undefined;
 }
 
 /**
@@ -90,7 +93,7 @@ export const SHAPE_TYPES: Readonly<Record<string, { readonly enumeration: string
 
 /** The ShapeType slot of an IFC2X3 roof, stair or ramp, or undefined for any other class. */
 export function shapeTypeOf(entity: string): (typeof SHAPE_TYPES)[string] | undefined {
-  return SHAPE_TYPES[entity];
+  return Object.hasOwn(SHAPE_TYPES, entity) ? SHAPE_TYPES[entity] : undefined;
 }
 
 /**

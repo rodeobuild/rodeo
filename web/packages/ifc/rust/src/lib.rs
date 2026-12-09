@@ -1,0 +1,250 @@
+//! @rodeo.build/ifc in Rust: the pure parts of the reader and the writer's helpers, step for step, so they give the
+//! TypeScript's values exactly. Built to WebAssembly as ../ifc.wasm (`npx tsx scripts/rust.ts build ifc`).
+
+pub mod arcarea;
+pub mod boundaries;
+pub mod curves;
+pub mod polygons;
+pub mod predefined;
+pub mod predefined_data;
+pub mod js_text;
+pub mod text;
+pub mod textures;
+pub mod quantities;
+
+use rodeo_format::value::Obj;
+use rodeo_format::Value;
+
+/// The converters' result: `{spf, notes}`.
+fn text_result(r: Result<(String, Vec<String>), String>) -> Result<Value, String> {
+    let (spf, notes) = r?;
+    Ok(Value::Obj(
+        Obj::new()
+            .set("spf", Value::Str(spf))
+            .set("notes", Value::Arr(notes.into_iter().map(Value::Str).collect()))
+            .0,
+    ))
+}
+
+fn opt_num(x: Option<f64>) -> Value {
+    match x {
+        Some(n) => Value::Num(n),
+        None => Value::Null,
+    }
+}
+
+/// A number from a Value; anything that is not a number (undefined included) is NaN, as JavaScript's arithmetic gives.
+pub fn num(v: &Value) -> f64 {
+    match v {
+        Value::Num(x) => *x,
+        _ => f64::NAN,
+    }
+}
+
+/// The numbers of a numeric array Value (a number[], a typed array, or an array of numbers); other items are NaN.
+pub fn nums(v: &Value) -> Vec<f64> {
+    match v {
+        Value::Nums(a) | Value::F64s(a) => a.clone(),
+        Value::F32s(a) => a.iter().map(|x| *x as f64).collect(),
+        Value::U32s(a) => a.iter().map(|x| *x as f64).collect(),
+        Value::I32s(a) => a.iter().map(|x| *x as f64).collect(),
+        Value::U16s(a) => a.iter().map(|x| *x as f64).collect(),
+        Value::Arr(a) => a.iter().map(num).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// An array of points (each a numeric array), as the TypeScript's number[][].
+pub fn points(v: &Value) -> Vec<Vec<f64>> {
+    match v {
+        Value::Arr(a) => a.iter().map(nums).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The module's operations, for @rodeo.build/format's wasm.ts. Probe operations (the checks call them):
+/// 0 measureTriangles(meshes) -> {x, y, z, area, top, perimeter, volume}
+/// 1 polygonFaces([points, triangles]) -> [{outer, holes}]
+/// 2 exactArea(pieces) -> number | null
+/// 3 exactLength(pieces) -> number
+/// 4 vectorArea(pieces) -> number[]
+/// 5 loopArea(points) -> number
+/// 6 runLength(points, closed) -> number
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    match op {
+        0 => {
+            let meshes: Vec<Vec<f64>> = input.as_arr().unwrap_or(&[]).iter().map(nums).collect();
+            let m = quantities::measure_triangles(&meshes);
+            Ok(Value::Obj(
+                Obj::new()
+                    .set("x", m.x)
+                    .set("y", m.y)
+                    .set("z", m.z)
+                    .set("area", m.area)
+                    .set("top", m.top)
+                    .set("perimeter", m.perimeter)
+                    .set("volume", m.volume)
+                    .0,
+            ))
+        }
+        1 => {
+            let pts: Vec<[f64; 3]> = input.at(0).as_arr().unwrap_or(&[]).iter().map(|p| arcarea::p3(&nums(p))).collect();
+            let tris: Vec<[usize; 3]> = input
+                .at(1)
+                .as_arr()
+                .unwrap_or(&[])
+                .iter()
+                .map(|t| {
+                    let n = nums(t);
+                    [n[0] as usize, n[1] as usize, n[2] as usize]
+                })
+                .collect();
+            let faces = polygons::polygon_faces(&pts, &tris);
+            Ok(Value::Arr(
+                faces
+                    .into_iter()
+                    .map(|f| {
+                        Value::Obj(
+                            Obj::new()
+                                .set("outer", Value::Nums(f.outer.iter().map(|i| *i as f64).collect()))
+                                .set("holes", Value::Arr(f.holes.iter().map(|h| Value::Nums(h.iter().map(|i| *i as f64).collect())).collect()))
+                                .0,
+                        )
+                    })
+                    .collect(),
+            ))
+        }
+        2 => Ok(match arcarea::exact_area(&arcarea::pieces_of(&input)) {
+            Some(a) => Value::Num(a),
+            None => Value::Null,
+        }),
+        3 => Ok(Value::Num(arcarea::exact_length(&arcarea::pieces_of(&input)))),
+        4 => Ok(Value::Nums(arcarea::vector_area(&arcarea::pieces_of(&input)).to_vec())),
+        5 => Ok(Value::Num(boundaries::loop_area(&points(&input)))),
+        6 => Ok(Value::Num(boundaries::run_length(&points(input.at(0)), input.at(1).as_bool().unwrap_or(false)))),
+        7 => Ok(opt_num(curves::ref_id(&input))),
+        8 => Ok(opt_num(curves::number_of(&input))),
+        9 => Ok(Value::Nums(curves::apply_frame(&curves::frame_of(input.at(0)), &nums(input.at(1))))),
+        10 => {
+            let f = curves::compose_frames(&curves::frame_of(input.at(0)), &curves::frame_of(input.at(1)));
+            Ok(Value::Obj(Obj::new().set("r", Value::Nums(f.r)).set("t", Value::Nums(f.t)).0))
+        }
+        11 => Ok(match curves::parse_indexed_segments(input.as_str().unwrap_or("")) {
+            Some(segs) => Value::Arr(
+                segs.into_iter()
+                    .map(|s| {
+                        Value::Obj(
+                            Obj::new()
+                                .set("kind", if s.arc { "arc" } else { "line" })
+                                .set("index", Value::Nums(s.index))
+                                .0,
+                        )
+                    })
+                    .collect(),
+            ),
+            None => Value::Null,
+        }),
+        13 => Ok(match predefined::predefined_slot_of(input.at(0).as_str().unwrap_or(""), input.at(1).as_str().unwrap_or("")) {
+            Some(s) => Value::Obj(
+                Obj::new()
+                    .set("at", s.at as f64)
+                    .set("enumeration", s.enumeration)
+                    .set("values", Value::Arr(s.values.iter().map(|v| Value::Str(v.to_string())).collect()))
+                    .0,
+            ),
+            None => Value::Undefined,
+        }),
+        14 => Ok(match predefined::shape_type_of(input.as_str().unwrap_or("")) {
+            Some((enumeration, values)) => Value::Obj(
+                Obj::new()
+                    .set("enumeration", enumeration)
+                    .set("values", Value::Arr(values.iter().map(|v| Value::Str(v.to_string())).collect()))
+                    .0,
+            ),
+            None => Value::Undefined,
+        }),
+        15 => Ok(match textures::binary_bytes(input.as_str().unwrap_or("")) {
+            Some(b) => Value::Bytes(b),
+            None => Value::Null,
+        }),
+        16 => {
+            let pixels: Vec<Option<&str>> = input.at(3).as_arr().unwrap_or(&[]).iter().map(|v| v.as_str()).collect();
+            Ok(match textures::pixel_texture_png(num(input.at(0)), num(input.at(1)), num(input.at(2)), &pixels) {
+                Some(b) => Value::Bytes(b),
+                None => Value::Null,
+            })
+        }
+        17 => {
+            let pairs = points(input.at(0));
+            let rows = points(input.at(1));
+            Ok(Value::Arr(
+                textures::triangle_uvs(&pairs, &rows)
+                    .into_iter()
+                    .map(|r| match r {
+                        Some(v) => Value::Nums(v),
+                        None => Value::Null,
+                    })
+                    .collect(),
+            ))
+        }
+        18 => Ok(Value::Arr(textures::url_names(input.as_str().unwrap_or("")).into_iter().map(Value::Str).collect())),
+        19 => {
+            let op = textures::TextureOperator {
+                origin: nums(input.get("origin")),
+                axis1: match input.get("axis1") {
+                    Value::Undefined | Value::Null => None,
+                    v => Some(nums(v)),
+                },
+                scale: opt_of(input.get("scale")),
+                scale2: opt_of(input.get("scale2")),
+            };
+            Ok(match textures::texture_transform_of(&op) {
+                Some(t) => Value::Obj(transform_obj(&t)),
+                None => Value::Null,
+            })
+        }
+        20 => Ok(Value::Bool(textures::is_unit_transform(&transform_of(&input)))),
+        21 => Ok(Value::Str(textures::describe_transform(&transform_of(&input)))),
+        30 => text_result(text::ifc_json_to_spf(input.at(0).as_str().unwrap_or(""), input.at(1))),
+        31 => text_result(text::ifc_xml_to_spf(input.at(0).as_str().unwrap_or(""), input.at(1))),
+        32 => Ok(Value::Str(js_text::step_string(input.as_str().unwrap_or("")))),
+        33 => js_text::real_text(num(&input)).map(Value::Str),
+        12 => Ok(Value::Arr(
+            curves::arc_through(&nums(input.at(0)), &nums(input.at(1)), &nums(input.at(2)))
+                .into_iter()
+                .map(Value::Nums)
+                .collect(),
+        )),
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+/// A number a Value holds, or None where it holds none (undefined or null, as `?? ` treats them).
+fn opt_of(v: &Value) -> Option<f64> {
+    match v {
+        Value::Num(x) => Some(*x),
+        _ => None,
+    }
+}
+
+/// A texture transform from its probe object `{centre, rotation, scaleS, scaleT}`.
+fn transform_of(v: &Value) -> textures::TextureTransform {
+    let c = nums(v.get("centre"));
+    textures::TextureTransform {
+        centre: [c.first().copied().unwrap_or(f64::NAN), c.get(1).copied().unwrap_or(f64::NAN)],
+        rotation: num(v.get("rotation")),
+        scale_s: num(v.get("scaleS")),
+        scale_t: num(v.get("scaleT")),
+    }
+}
+
+fn transform_obj(t: &textures::TextureTransform) -> Vec<(rodeo_format::Key, Value)> {
+    Obj::new()
+        .set("centre", Value::Nums(t.centre.to_vec()))
+        .set("rotation", t.rotation)
+        .set("scaleS", t.scale_s)
+        .set("scaleT", t.scale_t)
+        .0
+}
+
+rodeo_format::exports!(call);

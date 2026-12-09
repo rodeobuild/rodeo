@@ -288,6 +288,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-ifc"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-jt"
 version = "0.1.0"
 dependencies = [

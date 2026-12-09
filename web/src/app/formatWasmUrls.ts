@@ -37,6 +37,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   houdini: () => new URL("../../packages/houdini/houdini.wasm", import.meta.url),
   hpgl: () => new URL("../../packages/hpgl/hpgl.wasm", import.meta.url),
   i3s: () => new URL("../../packages/i3s/i3s.wasm", import.meta.url),
+  ifc: () => new URL("../../packages/ifc/ifc.wasm", import.meta.url),
   jt: () => new URL("../../packages/jt/jt.wasm", import.meta.url),
   kml: () => new URL("../../packages/kml/kml.wasm", import.meta.url),
   landxml: () => new URL("../../packages/landxml/landxml.wasm", import.meta.url),

@@ -17,10 +17,12 @@
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
-    }
+    },
+    "./ifc.wasm": "./ifc.wasm"
   },
   "files": [
     "dist/",
+    "ifc.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",

@@ -13,7 +13,9 @@
 // ISO 10303-28 form buildingSMART publishes with IFC4_ADD2_TC1.xsd (element per entity, attributes for
 // simple values, child elements for entities and lists, `ref` and `id`, lowercase enumerations).
 import * as lib from "web-ifc";
+import { NO_WASM } from "@rodeo.build/format";
 import { IFC_KINDS } from "./ifcKinds.ts";
+import { wasm } from "./wasm.ts";
 
 /** One attribute of an entity: its name as the schema spells it, and its kind (see ifcKinds.ts). */
 interface AttrInfo {
@@ -446,7 +448,17 @@ function schemaOf(name: string): SchemaIndex {
 }
 
 /** The IFC-JSON text as SPF, with the notes for what was not written (inverse attributes). */
+/**
+ * The IFC-JSON text as SPF, with the notes for what was not written (inverse attributes). Read in ifc.wasm (../rust/src/text.rs)
+ * once the program hands the module over; the TypeScript below gives the same text and notes either way.
+ */
 export function ifcJsonToSpfWithNotes(text: string): Output {
+  // the schema tables are made (once) only for the module: the TypeScript asks web-ifc itself
+  const out = wasm.inUse() ? wasm.call(30, [text, schemaTables()]) : NO_WASM;
+  return out === NO_WASM ? ifcJsonToSpfWithNotesTs(text) : (out as Output);
+}
+
+export function ifcJsonToSpfWithNotesTs(text: string): Output {
   let root: unknown;
   try {
     root = JSON.parse(text);
@@ -715,7 +727,15 @@ function entityName(s: SchemaIndex, name: string): string {
 }
 
 /** IFC-XML as SPF text: what `parseIfc` reads. Throws an Error naming what it cannot read. */
+/** The IFC-XML text as SPF, with its notes: read in ifc.wasm once handed over, else as ifcXmlToSpfWithNotesTs. */
 export function ifcXmlToSpfWithNotes(text: string): Output {
+  // the schema tables are made (once) only for the module: the TypeScript asks web-ifc itself
+  const out = wasm.inUse() ? wasm.call(31, [text, schemaTables()]) : NO_WASM;
+  return out === NO_WASM ? ifcXmlToSpfWithNotesTs(text) : (out as Output);
+}
+
+export function ifcXmlToSpfWithNotesTs(text: string): Output {
+  autoIds = 0; // the ids the reader gives entities count within one file, so a file's output does not depend on the files before it
   const doc = parseXml(text);
   const root = doc.children[0];
   if (!root) throw new Error("it isn't IFC-XML: it has no element");
@@ -747,4 +767,37 @@ export function ifcXmlToSpfWithNotes(text: string): Output {
 /** IFC-XML as SPF text: what `parseIfc` reads. Throws an Error naming what it cannot read. */
 export function ifcXmlToSpf(text: string): string {
   return ifcXmlToSpfWithNotes(text).spf;
+}
+
+let schemaTablesCache: unknown;
+
+/**
+ * What ifc.wasm needs of the three schemas, once: `[table(IFC2X3), table(IFC4), table(IFC4X3)]`, each table
+ * `[entities, types]`. An entity is `[name, [attr, kind, attr, kind, …]]` with the attributes in web-ifc's order and
+ * each kind resolved (entitiesOf's own); a type is `[name, kind]`, kind its basic type's code or "list" (basicType's
+ * answer). Every upper-case name web-ifc exports is listed, so any name the converter asks about gets the same answer.
+ */
+export function schemaTables(): unknown {
+  if (schemaTablesCache !== undefined) return schemaTablesCache;
+  const exp = lib as unknown as Record<string, unknown>;
+  const out = ([1, 2, 3] as const).map((s) => {
+    const entities = [...entitiesOf(s).values()].map((e) => [e.name, e.attrs.flatMap((a) => [a.name, a.kind])]);
+    const types: [string, number | "list"][] = [];
+    for (const key of Object.keys(exp)) {
+      const code = exp[key];
+      if (typeof code !== "number" || key !== key.toUpperCase()) continue;
+      const init = runtime.TypeInitialisers[s]?.[code];
+      if (!init) continue;
+      let kind: number | "list";
+      try {
+        kind = init(0).type;
+      } catch {
+        kind = "list";
+      }
+      types.push([key, kind]);
+    }
+    return [entities, types];
+  });
+  schemaTablesCache = out;
+  return out;
 }
