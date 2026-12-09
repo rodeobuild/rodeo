@@ -7,10 +7,14 @@
 pub mod bits;
 pub mod bytes;
 pub mod classes;
+pub mod entities;
 pub mod file;
 pub mod header;
 pub mod header_items;
+pub mod objects;
 pub mod probe;
+pub mod records;
+pub mod tables;
 
 use rodeo_format::Value;
 

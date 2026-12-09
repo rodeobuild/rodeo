@@ -1497,7 +1497,7 @@ interface BlockHeader {
   readonly last: number;
 }
 
-interface Db {
+export interface Db {
   readonly recs: Rec[];
   readonly blocks: Map<number, BlockHeader>;
   readonly layers: Map<number, DwgLayer>;
@@ -1578,8 +1578,8 @@ function text(c: Ctx): string {
   return c.f.v >= 1021 ? (c.t ? c.t.tu() : "") : c.m.tv();
 }
 
-function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
-  const db: Db = { recs: [], tableEed: new Map(), blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), underlayDefs: new Map(), suns: [], mlineStyles: new Map(), materials: new Map() };
+export function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
+  const db: Db = { recs: [], tableEed: new Map(), blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: Object.create(null), dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map(), links: new Map(), ucs: new Map(), vports: new Map(), layouts: new Map(), appids: new Map(), groups: new Map(), imageDefs: new Map(), underlayDefs: new Map(), suns: [], mlineStyles: new Map(), materials: new Map() };
   for (const [, at] of map) {
     let name = "";
     try {

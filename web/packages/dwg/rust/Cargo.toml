@@ -17,3 +17,4 @@ module = []
 
 [dependencies]
 rodeo-format = { path = "../../format/rust" }
+rodeo-dxf = { path = "../../dxf/rust", default-features = false }

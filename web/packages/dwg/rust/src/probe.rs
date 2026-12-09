@@ -11,12 +11,16 @@
 //!   18 decompress21    [source, at, size, outLength] -> bytes
 //!   19 bits            [bytes, pos, v, text (0 windows-1252, 1 engine), steps, defs] -> the results of each step
 //!                      (the step codes are listed in `step`)
+//!   20 objects         [objects, map [[handle, place]], v, maint, text (0 windows-1252, 1 engine), classes
+//!                      [[number, name, entity]], acis [[handle, bytes]]] -> readObjects' Db (records::db_value)
 
 use crate::bits::{Bits, Text};
 use crate::bytes::{latin1, R};
-use crate::classes::{classes_of, crc_failures_of, object_map};
-use crate::file::{decompress18, decompress21, file_of, sections_of};
+use crate::classes::{classes_of, crc_failures_of, object_map, DwgClass};
+use crate::file::{decompress18, decompress21, file_of, sections_of, File};
 use crate::header::{header_of, header_variables_of, r2007_header_handles, Vars, HV};
+use crate::objects::read_objects;
+use crate::records::{db_value, FMap};
 use rodeo_format::{Obj, Value};
 
 fn pairs(items: Vec<(Value, Value)>) -> Value {
@@ -77,6 +81,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         17 => decompress(&input, false),
         18 => decompress(&input, true),
         19 => bits(&input),
+        20 => objects(&input),
         _ => Err(format!("no operation {op}")),
     }
 }
@@ -237,4 +242,35 @@ fn bits(input: &Value) -> Result<Value, String> {
         out.push(step(&mut r, s as u32, &defs, &mut def_at)?);
     }
     Ok(Value::Arr(out))
+}
+
+/// 20 readObjects: the Db of an objects section, with the object map, the file's release, its text and the classes and
+/// ACIS data the TypeScript gives it (see the operation list above).
+fn objects(input: &Value) -> Result<Value, String> {
+    let buf = input.at(0).as_bytes().unwrap_or(&[]);
+    let mut map: Vec<(f64, f64)> = Vec::new();
+    for e in input.at(1).as_arr().unwrap_or(&[]) {
+        // a [handle, place] pair of numbers comes as a plain number[]
+        let (h, p) = match e {
+            Value::Nums(x) => (x.first().copied().unwrap_or(0.0), x.get(1).copied().unwrap_or(0.0)),
+            _ => (e.at(0).as_f64().unwrap_or(0.0), e.at(1).as_f64().unwrap_or(0.0)),
+        };
+        map.push((h, p));
+    }
+    let v = num_arg(input, 2) as u32;
+    let maint = num_arg(input, 3) as u32;
+    let text = if num_arg(input, 4) == 1.0 { Text::Engine } else { Text::Win1252 };
+    let file = File { bytes: buf, v, maint, text };
+    let mut classes: FMap<DwgClass> = FMap::new();
+    for e in input.at(5).as_arr().unwrap_or(&[]) {
+        let entity = e.at(2).as_bool().unwrap_or(false);
+        let name = e.at(1).as_str().unwrap_or("").to_string();
+        classes.set(e.at(0).as_f64().unwrap_or(0.0), DwgClass { name, entity });
+    }
+    let mut acis: FMap<Vec<u8>> = FMap::new();
+    for e in input.at(6).as_arr().unwrap_or(&[]) {
+        acis.set(e.at(0).as_f64().unwrap_or(0.0), e.at(1).as_bytes().unwrap_or(&[]).to_vec());
+    }
+    let db = read_objects(&file, buf, &map, &classes, &acis)?;
+    Ok(db_value(&db))
 }
