@@ -1330,7 +1330,7 @@ export function readCMap(data: Uint8Array): Map<number, string> {
   return map;
 }
 
-async function loadFont(r: Reader, font: Dict): Promise<Font> {
+export async function loadFont(r: Reader, font: Dict): Promise<Font> {
   const subtype = nameOf(r.get(font.get("Subtype")));
   let toUnicode: Map<number, string> | null = null;
   const tu = r.get(font.get("ToUnicode"));

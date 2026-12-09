@@ -58,7 +58,10 @@ export function parseCMap(text: string): CMap {
   const keyOf = (bytes: number[]): number => bytes.reduce((v, b) => v * 256 + b, 0) + (bytes.length - 1) * BYTE_SPAN;
   for (const body of sections("begincodespacerange", "endcodespacerange")) {
     for (const m of body.matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) {
-      spaces.push({ lo: bytesOfHex(m[1]), hi: bytesOfHex(m[2]) });
+      // a range with no bytes at all (a lone hex digit) can't read a code: left out, so every code is a byte at least
+      // (with it, a run that fits no range took no bytes and looped forever)
+      const lo = bytesOfHex(m[1]);
+      if (lo.length) spaces.push({ lo, hi: bytesOfHex(m[2]) });
     }
   }
   for (const body of sections("begincidrange", "endcidrange")) {
