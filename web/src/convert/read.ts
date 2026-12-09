@@ -389,7 +389,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "ms3d":
       return (await import("@rodeo.build/ms3d")).readMs3d(bytes, name);
     case "vox":
-      return (await import("@rodeo.build/vox")).readVox(bytes, name);
+      return (await withWasm(import("@rodeo.build/vox"), "vox")).readVox(bytes, name);
     case "3dtiles":
       return (await import("@rodeo.build/3dtiles")).readTiles3d(bytes, name);
     case "i3s":

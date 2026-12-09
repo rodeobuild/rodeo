@@ -185,7 +185,8 @@ export function readVox(bytes: Uint8Array, name: string, _files?: ReadonlyMap<st
         break;
       case "XYZI": {
         if (!pendingSize) throw new Error("an XYZI chunk has no SIZE before it");
-        const n = dv.getInt32(c.start, true);
+        // only the voxels the chunk holds: four bytes each after its count, so every byte read is in the file
+        const n = Math.min(dv.getInt32(c.start, true), Math.floor((c.end - c.start - 4) / 4));
         const voxels: number[] = [];
         for (let i = 0; i < n; i++) {
           const q = c.start + 4 + i * 4;
