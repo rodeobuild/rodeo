@@ -17,10 +17,12 @@
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
-    }
+    },
+    "./emf.wasm": "./emf.wasm"
   },
   "files": [
     "dist/",
+    "emf.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"

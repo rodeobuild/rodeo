@@ -429,10 +429,11 @@ function drawnBox(p: Player): { x0: number; y0: number; w: number; h: number } {
   for (const t of p.texts) (xs.push(t.at.x), ys.push(t.at.y));
   for (const pic of p.pictures) (xs.push(pic.x0, pic.x1), ys.push(pic.y0, pic.y1));
   if (xs.length === 0) return { x0: 0, y0: 0, w: PT_PER_MM * 25.4, h: PT_PER_MM * 25.4 };
-  const x0 = Math.min(...xs);
-  const y0 = Math.min(...ys);
+  // reduce, not a spread: Math.min(...xs) overflows the call stack on a drawing of a hundred thousand points or so
+  const x0 = xs.reduce((m, v) => Math.min(m, v));
+  const y0 = ys.reduce((m, v) => Math.min(m, v));
   // a drawing of one point has no size: it is given a point each way, so the page is not empty
-  return { x0, y0, w: Math.max(Math.max(...xs) - x0, 1), h: Math.max(Math.max(...ys) - y0, 1) };
+  return { x0, y0, w: Math.max(xs.reduce((m, v) => Math.max(m, v)) - x0, 1), h: Math.max(ys.reduce((m, v) => Math.max(m, v)) - y0, 1) };
 }
 
 /** Moves everything the player drew by (dx, dy) page points. */

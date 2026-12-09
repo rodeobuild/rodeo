@@ -1,0 +1,20 @@
+[package]
+name = "rodeo-emf"
+version = "0.1.0"
+description = "@rodeo.build/emf's EMF, WMF and EMF+ readers in Rust, built to WebAssembly as emf.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); emf when another crate uses this one as a library
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
+rodeo-codecs = { path = "../../codecs/rust", default-features = false }
