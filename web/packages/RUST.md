@@ -58,6 +58,10 @@ own). [format/rust](format/rust) is `rodeo-format`, which every crate builds on:
 - `tree.rs`: `tree_top(parts, instances, shapes)` is format's `treeTop` (also re-exported by `@rodeo.build/vwx/meshFile`)
   on the output Values, grouping by each item's `group`; `placement_of` (`placementOf`, a row-major 4 × 4 as 12
   numbers) and `det3`. Use them rather than writing a crate's own.
+- `json.rs`: `parse` is JSON.parse on UTF-16 units (the same texts accepted and refused, numbers as Number reads them,
+  an object's keys in JavaScript's order: array indexes first, then as written, a repeated key in its first place with its
+  last value) into `J`; `stringify` is JSON.stringify; `js_order` sorts entries into JavaScript's key order. A crate
+  that reads JSON uses it rather than writing its own.
 - `wasm.rs`: the entry points and the allocator. A crate only writes `rodeo_format::exports!(call);`.
 
 Readers that use @rodeo.build/codecs (zip, zlib, gzip, XML, OLE compound files, TGA, PNG and the rest) take

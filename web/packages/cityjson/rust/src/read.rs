@@ -3,7 +3,7 @@
 //! as JavaScript reads it (json.rs); the text is UTF-16 where the TypeScript's is, so an unpaired surrogate in a name or a
 //! CRS comes out the same way. Where the TypeScript takes a value of the wrong type as absent, this does the same.
 
-use crate::json::{self, js_order, J, EMPTY_OBJ};
+use rodeo_format::json::{self, js_order, J, EMPTY_OBJ};
 use rodeo_citygml::jsx::{to_locale_en, to_value, txt, Text};
 use rodeo_citygml::read::{class_by_normal, clean_ring, colour_named, is_building_like, newell, triangulate, unit, Ring, V3};
 use rodeo_citygml::tree::{part_value, tree_top, Part, Rgb};

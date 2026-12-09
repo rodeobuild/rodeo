@@ -5,7 +5,7 @@
 //! with JSON.parse). The text is taken as UTF-16 code units, as a JavaScript string is, so a lone surrogate in it reads
 //! as it does in JavaScript. As an rlib, `parse_city_json` and `read_city_json` take the same units.
 
-pub mod json;
+pub use rodeo_format::json;
 pub mod read;
 
 pub use read::{parse_city_json, read_city_json};

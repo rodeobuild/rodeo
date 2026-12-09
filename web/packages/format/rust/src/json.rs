@@ -5,7 +5,7 @@
 //! of its first occurrence and the value of its last; a number is read as Number reads it (correctly rounded). Whitespace is
 //! only space, tab, line feed and carriage return, as JSON.parse takes it.
 
-use rodeo_format::js;
+use crate::js;
 use std::collections::HashMap;
 
 /// A parsed JSON value.
@@ -19,7 +19,7 @@ pub enum J {
     Obj(Vec<(Vec<u16>, J)>),
 }
 
-/// An empty object: what a city object or a geometry that is not an object reads as (the TypeScript's `{}`).
+/// An empty object (the TypeScript's `{}`), to borrow where a value that is not an object reads as one.
 pub static EMPTY_OBJ: J = J::Obj(Vec::new());
 
 /// The array index a key names (JavaScript's integer-like key: "0", "17", never "017" or "4294967295"), if it does.
