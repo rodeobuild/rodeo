@@ -547,7 +547,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return nearOrigin((await import("@rodeo.build/cityjson")).parseCityJson(new TextDecoder().decode(bytes)));
     // an energy model's surfaces and openings; Revit writes it in UTF-16
     case "gbxml": {
-      const { decodeGbXml, parseGbXml } = await import("@rodeo.build/gbxml");
+      const { decodeGbXml, parseGbXml } = await withWasm(import("@rodeo.build/gbxml"), "gbxml");
       return nearOrigin(parseGbXml(decodeGbXml(bytes)));
     }
     // a scan's points, as 3D loci (at most 100,000, evenly through the file), a class per LAS classification
@@ -611,7 +611,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       }
     }
     case "fbx":
-      return (await import("@rodeo.build/fbx/read")).parseFbx(bytes);
+      return (await withWasm(import("@rodeo.build/fbx"), "fbx")).parseFbx(bytes);
     case "dae": {
       const { decodeCollada, parseCollada, parseKmz, parseZae } = await import("@rodeo.build/collada");
       // a .zae is a Collada package (its manifest names the .dae); a file's own encoding (UTF-16 too) is kept

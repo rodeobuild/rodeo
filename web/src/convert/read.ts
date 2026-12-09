@@ -343,7 +343,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       }
     }
     case "fbx":
-      return (await import("@rodeo.build/fbx/read")).parseFbx(bytes);
+      return (await withWasm(import("@rodeo.build/fbx"), "fbx")).parseFbx(bytes);
     case "dae": {
       const { decodeCollada, parseCollada, parseKmz, parseZae } = await import("@rodeo.build/collada");
       return /\.zae$/i.test(name) ? parseZae(bytes) : /\.kmz$/i.test(name) ? parseKmz(bytes) : parseCollada(decodeCollada(bytes));
@@ -424,7 +424,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "cityjson":
       return nearOrigin((await import("@rodeo.build/cityjson")).parseCityJson(new TextDecoder().decode(bytes)));
     case "gbxml": {
-      const { decodeGbXml, parseGbXml } = await import("@rodeo.build/gbxml");
+      const { decodeGbXml, parseGbXml } = await withWasm(import("@rodeo.build/gbxml"), "gbxml");
       return nearOrigin(parseGbXml(decodeGbXml(bytes)));
     }
     case "las": {

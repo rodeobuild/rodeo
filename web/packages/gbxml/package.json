@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./gbxml.wasm": "./gbxml.wasm"
   },
   "files": [
     "dist/",
+    "gbxml.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"

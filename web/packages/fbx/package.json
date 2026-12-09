@@ -17,10 +17,12 @@
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
-    }
+    },
+    "./fbx.wasm": "./fbx.wasm"
   },
   "files": [
     "dist/",
+    "fbx.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",

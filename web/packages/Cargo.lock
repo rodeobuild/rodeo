@@ -88,6 +88,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-fbx"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-format"
 version = "0.1.0"
 
@@ -95,6 +103,14 @@ version = "0.1.0"
 name = "rodeo-format-probe"
 version = "0.1.0"
 dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-gbxml"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
  "rodeo-format",
 ]
 

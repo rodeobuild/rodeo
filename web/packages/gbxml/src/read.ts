@@ -336,7 +336,7 @@ export function parseGbXml(text: string): MeshFile {
 
   // The units: the file's own lengthUnit, in millimetres; a file without a known one is read as metres, and said so.
   const lengthUnit = root.attrs.lengthUnit ?? "";
-  let mm = MM_PER_UNIT[lengthUnit];
+  let mm = Object.hasOwn(MM_PER_UNIT, lengthUnit) ? MM_PER_UNIT[lengthUnit] : undefined;
   if (mm === undefined) {
     mm = 1000;
     warnings.push(lengthUnit ? `lengthUnit "${lengthUnit}" is not a gbXML length unit: read as metres` : "no lengthUnit: read as metres");
@@ -383,7 +383,7 @@ export function parseGbXml(text: string): MeshFile {
   const undrawn = UNDRAWN.map((k) => [k, every(root, k).length] as const).filter(([, n]) => n > 0).map(([k, n]) => `${n.toLocaleString("en")} ${k}`);
 
   const parts: MeshPart[] = [];
-  const kindCounts: Record<string, number> = {};
+  const kindCounts: Record<string, number> = Object.create(null);
   let openingCount = 0;
   const surfaces = every(root, "Surface");
 
