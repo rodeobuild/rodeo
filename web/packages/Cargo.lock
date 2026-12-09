@@ -99,6 +99,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-grasshopper"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-houdini"
 version = "0.1.0"
 dependencies = [

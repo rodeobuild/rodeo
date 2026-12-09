@@ -14,6 +14,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   codecs: () => new URL("../../packages/codecs/codecs.wasm", import.meta.url),
   directx: () => new URL("../../packages/directx/directx.wasm", import.meta.url),
   e57: () => new URL("../../packages/e57/e57.wasm", import.meta.url),
+  grasshopper: () => new URL("../../packages/grasshopper/grasshopper.wasm", import.meta.url),
   houdini: () => new URL("../../packages/houdini/houdini.wasm", import.meta.url),
   lwo: () => new URL("../../packages/lwo/lwo.wasm", import.meta.url),
   maya: () => new URL("../../packages/maya/maya.wasm", import.meta.url),

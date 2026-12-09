@@ -34,7 +34,7 @@ export function portFrom(p: GhChunk): GhPort {
       for (const it of childChunks(b, "Item")) {
         const first = it.items[0];
         if (!first) continue;
-        const type = first.name === "number" && first.code === 3 ? "integer" : LABEL_TYPES[first.name] ?? first.name;
+        const type = first.name === "number" && first.code === 3 ? "integer" : Object.hasOwn(LABEL_TYPES, first.name) ? LABEL_TYPES[first.name] : first.name;
         values.push({ path, type, value: first.value });
       }
     }

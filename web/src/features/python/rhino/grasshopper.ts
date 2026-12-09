@@ -8,7 +8,7 @@ import { h } from "../../../app/dom.ts";
 import type { Row } from "../../../app/menu.ts";
 import { keptBytes } from "../../cadplugins/kinds.ts";
 import type { Package } from "../../cadplugins/store.ts";
-import { readGrasshopper } from "@rodeo.build/grasshopper";
+import { withWasm } from "../../../app/formatWasm.ts";
 import type { GhDefinition } from "@rodeo.build/grasshopper";
 import { showAlert } from "../../plugins/ui.ts";
 import { runScript, type RunEvents } from "../runner.ts";
@@ -41,18 +41,18 @@ export function grasshopperRows(packages: readonly Package[]): Row[] {
     for (const path of Object.keys(pkg.files)) {
       if (!/\.ghx?$/i.test(path)) continue;
       const name = (path.split("/").pop() ?? path).replace(/\.ghx?$/i, "");
-      rows.push({ label: `Open ${name}…`, run: () => openDefinition(pkg, path) });
+      rows.push({ label: `Open ${name}…`, run: () => void openDefinition(pkg, path) });
     }
   }
   return rows;
 }
 
-function openDefinition(pkg: Package, path: string): void {
+async function openDefinition(pkg: Package, path: string): Promise<void> {
   const file = path.split("/").pop() ?? path;
   const name = file.replace(/\.ghx?$/i, "");
   let def: GhDefinition;
   try {
-    def = readGrasshopper(keptBytes(pkg.files[path] ?? ""), name);
+    def = (await withWasm(import("@rodeo.build/grasshopper"), "grasshopper")).readGrasshopper(keptBytes(pkg.files[path] ?? ""), name);
   } catch (e) {
     void showAlert("Grasshopper", `${file}: ${e instanceof Error ? e.message : String(e)}`);
     return;

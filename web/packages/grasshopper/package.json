@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./grasshopper.wasm": "./grasshopper.wasm"
   },
   "files": [
     "dist/",
+    "grasshopper.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"
