@@ -1,0 +1,31 @@
+//! @rodeo.build/worksheet in Rust: the reader (../src/read.ts) step for step, so it gives the TypeScript's sheets
+//! exactly, faster. Built to WebAssembly as ../worksheet.wasm (`npx tsx scripts/rust.ts build worksheet`), where the
+//! operations are: 0 readWorksheetFile([fileName, bytes]), 1 readXlsx([bytes]), 2 parseDelimited([text, sep]),
+//! 3 csvSeparator([text]), 4 decodeText([bytes]), 5 parseDif([text]), 6 readSylk([text]), 7 cellOf([text]).
+//! As an rlib, the same functions are public for Rust programs.
+
+pub mod jsx;
+pub mod read;
+pub mod scan;
+pub mod xlsx;
+
+use rodeo_format::Value;
+
+/// The module's operations, for @rodeo.build/format's wasm.ts (the list at the top of this file).
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    let s = |i: usize| input.at(i).as_str().unwrap_or("");
+    let b = |i: usize| input.at(i).as_bytes().unwrap_or(&[]);
+    match op {
+        0 => read::read_worksheet_file(s(0), b(1)),
+        1 => xlsx::read_xlsx_value(b(0)),
+        2 => Ok(read::parse_delimited_value(s(0), s(1))),
+        3 => Ok(Value::Str(read::csv_separator(s(0)).to_string())),
+        4 => Ok(Value::Str(read::decode_text(b(0)))),
+        5 => read::parse_dif_value(s(0)),
+        6 => read::read_sylk_value(s(0)),
+        7 => Ok(read::cell_of(s(0)).unwrap_or(Value::Null)),
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+rodeo_format::exports!(call);

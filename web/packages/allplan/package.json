@@ -17,10 +17,12 @@
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
-    }
+    },
+    "./allplan.wasm": "./allplan.wasm"
   },
   "files": [
     "dist/",
+    "allplan.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",

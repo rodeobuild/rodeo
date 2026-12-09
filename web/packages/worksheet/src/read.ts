@@ -123,7 +123,9 @@ export function parseDelimited(text: string, sep: string): string[][] {
       value = "";
       i += ch === "\r" && text[i + 1] === "\n" ? 2 : 1;
     } else {
-      stop.lastIndex = i;
+      // from the next character: the one taken is never a separator, but a separator other than these three
+      // would stop the search at itself and loop
+      stop.lastIndex = i + 1;
       const end = stop.exec(text)?.index ?? n;
       value += text.slice(i, end);
       i = end;
@@ -200,10 +202,16 @@ export function readSylk(text: string): { rows: (ImportedCell | null)[][]; width
     if (type !== "C" && type !== "F") continue;
     let value: string | null = null;
     const format: Omit<ImportedCell, "value"> = {};
+    let badPlace = false;
     for (const f of fields.slice(1)) {
-      if (f[0] === "Y") y = Number(f.slice(1)) || y;
-      else if (f[0] === "X") x = Number(f.slice(1)) || x;
-      else if (f[0] === "K" && type === "C") value = f.slice(1);
+      if (f[0] === "Y" || f[0] === "X") {
+        // 0 and text that isn't a number keep the place before; a number that isn't a row or column is no cell
+        const v = Number(f.slice(1));
+        if (v === 0 || Number.isNaN(v)) continue;
+        if (!Number.isInteger(v) || v < 1 || v > (f[0] === "Y" ? MAX_ROWS : MAX_COLUMNS)) badPlace = true;
+        else if (f[0] === "Y") y = v;
+        else x = v;
+      } else if (f[0] === "K" && type === "C") value = f.slice(1);
       else if (type === "F" && f[0] === "F") {
         const last = f.slice(-1);
         if (last === "L") format.align = "left";
@@ -214,10 +222,11 @@ export function readSylk(text: string): { rows: (ImportedCell | null)[][]; width
       } else if (type === "F" && f[0] === "W") {
         const [first, last, chars] = f.slice(1).trim().split(/\s+/).map(Number);
         if (Number.isFinite(first) && Number.isFinite(last) && Number.isFinite(chars)) {
-          for (let c = Math.max(1, first); c <= Math.min(last, 4096); c++) widths[c - 1] = widthPoints(chars);
+          for (let c = Math.max(1, first); c <= Math.min(last, 4096); c++) if (Number.isInteger(c)) widths[c - 1] = widthPoints(chars);
         }
       }
     }
+    if (badPlace) continue;
     if (type === "F") {
       if (format.bold || format.align) formats.set(`${y},${x}`, format);
       continue;
@@ -280,6 +289,10 @@ function refOf(ref: string): { col: number; row: number } | null {
   for (const ch of m[1].toUpperCase()) col = col * 26 + (ch.charCodeAt(0) - 64);
   return { col: col - 1, row: Number(m[2]) };
 }
+
+/** Excel's last column (XFD) and last row, as a sheet or a SYLK file gives them: past them a cell is no real file's. */
+const MAX_COLUMNS = 16384;
+const MAX_ROWS = 1048576;
 
 /** Excel's built-in date and time formats. */
 const DATE_FORMATS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
@@ -419,8 +432,8 @@ function readSheet(name: string, xml: string, shared: readonly string[], styles:
     const w = Number(a.width);
     if (!Number.isFinite(w)) continue;
     const pts = /^(1|true)$/.test(a.hidden ?? "") ? undefined : widthPoints(w);
-    // a run of columns, kept to the first few thousand as a sheet's last <col> often runs to XFD
-    for (let i = Number(a.min); i <= Math.min(Number(a.max), 4096); i++) widths[i - 1] = pts;
+    // a run of columns, kept to the first few thousand as a sheet's last <col> often runs to XFD; whole columns only
+    for (let i = Math.max(Number(a.min), 1); i <= Math.min(Number(a.max), 4096); i++) if (Number.isInteger(i)) widths[i - 1] = pts;
   }
   const rows: (ImportedCell | null)[][] = [];
   const data = [...elements(xml, "sheetData")][0]?.body ?? "";
@@ -466,10 +479,14 @@ function readSheet(name: string, xml: string, shared: readonly string[], styles:
         if (!raw && [...elements(cell.body, "f")].length) uncalculated++;
         continue;
       }
+      // a column past Excel's last is left out
+      if (c >= MAX_COLUMNS) continue;
       while (line.length < c) line.push(null);
       line[c] = { value, ...(style?.bold ? { bold: true } : {}), ...(style?.align ? { align: style.align } : {}) };
     }
     if (!line.length) continue;
+    // a row that is no whole row of the sheet (past Excel's last, or no number) is left out
+    if (!Number.isInteger(r) || r < 1 || r > MAX_ROWS) continue;
     while (rows.length < r - 1) rows.push([]);
     rows[r - 1] = line;
   }

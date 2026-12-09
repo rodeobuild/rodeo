@@ -697,8 +697,9 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "ndw": {
       // the project folder's animation.cfg, picked or dropped with the drawing, names the body colours
       const cfg = siblings.find((f) => /^animation\.cfg$/i.test(f.name));
-      const colours = cfg ? (await import("@rodeo.build/allplan/allplanColours")).readColourTable(new Uint8Array(await cfg.arrayBuffer())) : undefined;
-      return (await import("@rodeo.build/allplan/read")).parseAllplan(bytes, colours);
+      const allplan = await withWasm(import("@rodeo.build/allplan"), "allplan");
+      const colours = cfg ? allplan.readColourTable(new Uint8Array(await cfg.arrayBuffer())) : undefined;
+      return allplan.parseAllplan(bytes, colours);
     }
     case "skp":
       return (await import("@rodeo.build/skp")).parseSkp(bytes);

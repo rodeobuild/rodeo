@@ -34,6 +34,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-allplan"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-amf"
 version = "0.1.0"
 dependencies = [
@@ -304,5 +311,13 @@ dependencies = [
 name = "rodeo-vwplugin"
 version = "0.1.0"
 dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-worksheet"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
  "rodeo-format",
 ]

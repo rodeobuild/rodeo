@@ -7,6 +7,7 @@ import { attempt, setSelection, zoomToSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { errorMessage, toast } from "./toast.ts";
+import { withWasm } from "./formatWasm.ts";
 import { showDialog } from "./menubar.ts";
 import { placeAtNextClick } from "./placeAt.ts";
 import { layerScaleOf } from "./spaces.ts";
@@ -162,6 +163,7 @@ export async function loadTable(file: File, label: string): Promise<{ book: bool
   try {
     if (!book) return { book, sheetRows: null, text: decodeText(bytes) };
     if (/\.xls$/i.test(file.name) && bytes[0] !== 0x50) throw new Error("Excel 97–2004 workbooks (.xls) can't be read yet: save it from Excel as an .xlsx workbook, or as CSV.");
+    await withWasm(import("@rodeo.build/worksheet"), "worksheet");
     return { book, sheetRows: (readXlsx(bytes)[0]?.rows ?? []).map((r) => r.map((c) => (c === null ? "" : String(c.value)))), text: "" };
   } catch (err) {
     toast(`${label} failed: ${errorMessage(err)}`, "error");

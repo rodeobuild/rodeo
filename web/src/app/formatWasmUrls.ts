@@ -7,6 +7,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   "3mf": () => new URL("../../packages/3mf/3mf.wasm", import.meta.url),
   ac3d: () => new URL("../../packages/ac3d/ac3d.wasm", import.meta.url),
   alembic: () => new URL("../../packages/alembic/alembic.wasm", import.meta.url),
+  allplan: () => new URL("../../packages/allplan/allplan.wasm", import.meta.url),
   amf: () => new URL("../../packages/amf/amf.wasm", import.meta.url),
   bcf: () => new URL("../../packages/bcf/bcf.wasm", import.meta.url),
   c4d: () => new URL("../../packages/c4d/c4d.wasm", import.meta.url),
@@ -41,4 +42,5 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   vox: () => new URL("../../packages/vox/vox.wasm", import.meta.url),
   vrml: () => new URL("../../packages/vrml/vrml.wasm", import.meta.url),
   vwplugin: () => new URL("../../packages/vwplugin/vwplugin.wasm", import.meta.url),
+  worksheet: () => new URL("../../packages/worksheet/worksheet.wasm", import.meta.url),
 };

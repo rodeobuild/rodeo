@@ -9,16 +9,19 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./worksheet.wasm": "./worksheet.wasm"
   },
   "files": [
     "dist/",
+    "worksheet.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*"
   ],
   "dependencies": {
     "@rodeo.build/codecs": "0.1.0",
+    "@rodeo.build/format": "0.1.0",
     "@rodeo.build/vwx": "0.2.0"
   },
   "homepage": "https://rodeo.build",

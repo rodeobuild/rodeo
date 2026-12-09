@@ -9,6 +9,7 @@
 // dropped .csv, .dif, .slk or .xlsx imports the same way.
 
 import { readWorksheetFile, type ImportedSheet } from "@rodeo.build/worksheet";
+import { withWasm } from "./formatWasm.ts";
 import { attempt } from "./commands.ts";
 import { fileIn } from "./ext.ts";
 import { h } from "./dom.ts";
@@ -49,7 +50,10 @@ export async function importWorksheet(file: File): Promise<void> {
   if (!ready()) return;
   let sheets: ImportedSheet[];
   try {
-    sheets = readWorksheetFile(file.name, new Uint8Array(await file.arrayBuffer()));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // a workbook is read by the package's module, fetched the first time one is read
+    if (/\.xls[xm]$/i.test(file.name) || (bytes[0] === 0x50 && bytes[1] === 0x4b)) await withWasm(import("@rodeo.build/worksheet"), "worksheet");
+    sheets = readWorksheetFile(file.name, bytes);
   } catch (err) {
     toast(`Could not read ${file.name}: ${errorMessage(err)}`);
     fileIn(file, file.name, errorMessage(err));

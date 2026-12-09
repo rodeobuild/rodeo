@@ -393,7 +393,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "gdtf":
       return (await Promise.all([import("@rodeo.build/gdtf"), withWasm(import("@rodeo.build/gltf"), "gltf")]))[0].parseGdtf(bytes).mesh;
     case "ndw":
-      return (await import("@rodeo.build/allplan/read")).parseAllplan(bytes);
+      return (await withWasm(import("@rodeo.build/allplan"), "allplan")).parseAllplan(bytes);
     case "skp":
       return (await import("@rodeo.build/skp")).parseSkp(bytes);
     case "step":

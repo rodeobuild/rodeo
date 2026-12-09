@@ -1,0 +1,19 @@
+[package]
+name = "rodeo-allplan"
+version = "0.1.0"
+description = "@rodeo.build/allplan's Allplan drawing and colour table readers in Rust, built to WebAssembly as allplan.wasm"
+license = "LGPL-3.0-or-later"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); off when another crate uses this one as a library
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
