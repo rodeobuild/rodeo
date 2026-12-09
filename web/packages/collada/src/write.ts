@@ -20,6 +20,8 @@
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import type { Model3D, ModelObject, ModelPiece } from "@rodeo.build/vwx/scene3d";
 import { joinParts } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 const HEADER = '<?xml version="1.0" encoding="utf-8"?>\n';
 
@@ -158,9 +160,18 @@ export function exportCollada(model: ColladaModel, now = new Date(), version: Co
   return exportColladaParts(model, now, version).join("");
 }
 
-/** The Collada document in pieces, which join to the text exportCollada gives. */
+/**
+ * The Collada document in pieces, which join to the text exportCollada gives. collada.wasm (rust/src/write.rs) writes it
+ * when the program has loaded the module, else colladaPartsTs does, the same text.
+ */
 export function exportColladaParts(model: ColladaModel, now = new Date(), version: ColladaVersion = COLLADA_DEFAULT): string[] {
   if (!COLLADA_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write COLLADA ${version} (it writes ${COLLADA_VERSIONS.join(", ")})`);
+  const text = wasm.call(4, { layers: model.layers, symbols: model.symbols ?? null, textures: model.textures ?? null, now: now.getTime(), version });
+  return text === NO_WASM ? colladaPartsTs(model, now, version) : [text as string];
+}
+
+/** The Collada document in pieces, written in TypeScript: the reference that collada.wasm gives the same text as. */
+export function colladaPartsTs(model: ColladaModel, now: Date, version: ColladaVersion): string[] {
   const stamp = now.toISOString().replace(/\.\d{3}Z$/, "Z");
   const images: string[] = [];
   const effects: string[] = [];

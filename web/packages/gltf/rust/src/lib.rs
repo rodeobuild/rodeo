@@ -2,11 +2,12 @@
 //! step for step, so they give the TypeScript's values exactly, faster. Built to WebAssembly as ../gltf.wasm
 //! (`npx tsx scripts/rust.ts build gltf`). Operations: 0 parseGltf([bytes, files, facesOnly]), files a Map or null;
 //! 1 decodeMeshopt([mode, count, stride, src]); 2 decodeExponential([bytes]); 3 decodeOctahedral([bytes, stride]);
-//! 4 decodeQuaternion([bytes]).
+//! 4 decodeQuaternion([bytes]); 5 writeGlb(scene) (write.rs: the binary glTF of gatherGlb's plain data).
 
 pub mod jsx;
 pub mod meshopt;
 pub mod read;
+pub mod write;
 
 use rodeo_format::Value;
 
@@ -31,6 +32,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         2 => Ok(Value::Bytes(meshopt::decode_exponential(bytes_of(input.at(0)))?)),
         3 => Ok(Value::Bytes(meshopt::decode_octahedral(bytes_of(input.at(0)), input.at(1).as_f64().unwrap_or(f64::NAN))?)),
         4 => Ok(Value::Bytes(meshopt::decode_quaternion(bytes_of(input.at(0)))?)),
+        5 => write::write_glb(&input),
         _ => Err(format!("no operation {op}")),
     }
 }

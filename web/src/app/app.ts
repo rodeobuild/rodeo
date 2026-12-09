@@ -4146,16 +4146,16 @@ export class App {
         }
         if (version !== undefined && Number(version) < 5) toast(`Rhino ${version} has no extrusion objects, so extruded solids went as meshes.`, "info");
       } else if (format === "fbx") {
-        const { exportFbx } = await import("@rodeo.build/fbx/write");
+        const [{ exportFbx }] = await Promise.all([import("@rodeo.build/fbx/write"), withWasm(import("@rodeo.build/fbx/wasm"), "fbx")]);
         await out(`${name}.fbx`, new Blob([exportFbx(modelOf(doc, layers, true), undefined, version as FbxVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "dae") {
-        const { colladaModelOf, exportColladaParts } = await import("@rodeo.build/collada");
+        const { colladaModelOf, exportColladaParts } = await withWasm(import("@rodeo.build/collada"), "collada");
         await out(`${name}.dae`, partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, layers, true), doc), undefined, version as ColladaVersion | undefined), "model/vnd.collada+xml"));
       } else if (format === "ply") {
         const { exportPly } = await withWasm(import("@rodeo.build/ply"), "ply");
         await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "3mf") {
-        const { export3mf } = await import("@rodeo.build/3mf");
+        const { export3mf } = await withWasm(import("@rodeo.build/3mf"), "3mf");
         const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
         await out(`${name}.3mf`, new Blob([export3mf(modelOf(doc, layers, true), (i) => textures.get(i)) as BlobPart], { type: "model/3mf" }));
       } else if (format === "skp") {

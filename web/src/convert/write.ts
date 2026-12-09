@@ -219,7 +219,7 @@ async function model3dBytes(
       return exportPly(scene3d.modelOf(doc, set), version as import("@rodeo.build/ply").PlyVersion | undefined);
     }
     case "3mf": {
-      const { export3mf } = await import("@rodeo.build/3mf");
+      const { export3mf } = await withWasm(import("@rodeo.build/3mf"), "3mf");
       const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
       return export3mf(scene3d.modelOf(doc, set, true), (i) => textures.get(i));
     }
@@ -228,11 +228,11 @@ async function model3dBytes(
       return export3ds(doc, set);
     }
     case "fbx": {
-      const { exportFbx } = await import("@rodeo.build/fbx/write");
+      const [{ exportFbx }] = await Promise.all([import("@rodeo.build/fbx/write"), withWasm(import("@rodeo.build/fbx/wasm"), "fbx")]);
       return exportFbx(scene3d.modelOf(doc, set, true), undefined, version as import("@rodeo.build/fbx/write").FbxVersion | undefined);
     }
     case "dae": {
-      const { colladaModelOf, exportColladaParts } = await import("@rodeo.build/collada");
+      const { colladaModelOf, exportColladaParts } = await withWasm(import("@rodeo.build/collada"), "collada");
       return encodeParts(exportColladaParts(colladaModelOf(scene3d.modelOf(doc, set, true), doc), undefined, version as import("@rodeo.build/collada").ColladaVersion | undefined));
     }
     case "3dm": {

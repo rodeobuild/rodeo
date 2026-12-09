@@ -502,12 +502,12 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       }
     }
     case "fbx": {
-      const [{ exportFbx }, { modelOf }] = await Promise.all([import("@rodeo.build/fbx/write"), import("@rodeo.build/vwx/scene3d")]);
+      const [{ exportFbx }, { modelOf }] = await Promise.all([import("@rodeo.build/fbx/write"), import("@rodeo.build/vwx/scene3d"), withWasm(import("@rodeo.build/fbx/wasm"), "fbx")]);
       const bytes = exportFbx(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" }) };
     }
     case "dae": {
-      const [{ colladaModelOf, exportColladaParts }, { modelOf }, { partsBlob }] = await Promise.all([import("@rodeo.build/collada"), import("@rodeo.build/vwx/scene3d"), import("@rodeo.build/codecs")]);
+      const [{ colladaModelOf, exportColladaParts }, { modelOf }, { partsBlob }] = await Promise.all([withWasm(import("@rodeo.build/collada"), "collada"), import("@rodeo.build/vwx/scene3d"), import("@rodeo.build/codecs")]);
       return { name: file, blob: partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true), doc)), "model/vnd.collada+xml") };
     }
     case "ply": {
@@ -516,7 +516,7 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" }) };
     }
     case "3mf": {
-      const [{ export3mf }, { modelOf }] = await Promise.all([import("@rodeo.build/3mf"), import("@rodeo.build/vwx/scene3d")]);
+      const [{ export3mf }, { modelOf }] = await Promise.all([withWasm(import("@rodeo.build/3mf"), "3mf"), import("@rodeo.build/vwx/scene3d")]);
       const textures = new Map(doc.resources().filter((r) => r.kind === "texture" && r.image).map((r) => [r.index, r.image] as const));
       const bytes = export3mf(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true), (i) => textures.get(i));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "model/3mf" }) };

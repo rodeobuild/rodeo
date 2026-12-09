@@ -15,8 +15,15 @@
 // written. The records and the footer follow Blender's own binary writer, with arrays stored raw, the
 // times in UTC, and the file id derived from the time, so the same drawing at the same time gives the
 // same bytes.
+//
+// Writing is two steps. gatherFbx reads the drawing (its layers, objects, symbols, placements and
+// the bakes of the instances a scale can't place) into plain data, an FbxScene. fbxBytes makes the file
+// from that data alone, and fbx.wasm (../rust, operation 1) does the same from the same data to the bit:
+// exportFbx gives the module's bytes when it is in use, else fbxBytes' (the TypeScript is the reference).
 
-import { bakeSymbol, type Model3D, type ModelObject } from "@rodeo.build/vwx/scene3d";
+import { NO_WASM } from "@rodeo.build/format";
+import { bakeSymbol, type Model3D, type ModelObject, type ModelPiece } from "@rodeo.build/vwx/scene3d";
+import { wasm } from "./wasm.ts";
 
 /** A property of a record, typed for the binary writer. */
 type Prop =
@@ -75,12 +82,75 @@ const enc = new TextEncoder();
 const MAGIC = [...enc.encode("Kaydara FBX Binary"), 0x20, 0x20, 0x00, 0x1a, 0x00];
 const FOOTER_ID = [0xfa, 0xbc, 0xab, 0x09, 0xd0, 0xc8, 0xd4, 0x66, 0xb1, 0x76, 0xfb, 0x83, 0x1c, 0xf7, 0x26, 0x7e];
 const FOOTER_MAGIC = [0xf8, 0x5a, 0x8c, 0x6a, 0xde, 0xf5, 0xd9, 0x7e, 0xec, 0xe9, 0x0c, 0xe3, 0x75, 0x8f, 0x29, 0x0b];
+/** The suffixes that tell a record's name from its class, as bytes. */
+const SUFFIX_MODEL = enc.encode("\u0000\u0001Model");
+const SUFFIX_GEOMETRY = enc.encode("\u0000\u0001Geometry");
+const SUFFIX_MATERIAL = enc.encode("\u0000\u0001Material");
 
+/**
+ * The drawing as the writer's pure step takes it: plain data, no drawing in it. Names are bytes (cleaned, UTF-8),
+ * colours are 24-bit numbers, and an object is a node in `objects`, referred to by its index wherever a layer or a
+ * symbol lists it. fbx.wasm reads the same fields, so the file is the same from either.
+ */
+export interface FbxScene {
+  /** the time the file is stamped with, as Date.getTime gives it */
+  now: number;
+  /** the file version, 7200 to 7700 */
+  fileVersion: number;
+  /** every object the layers and the symbols placed, each once */
+  objects: FbxNode[];
+  /** the symbols placed, by their index in the model (null where none is placed) */
+  symbols: (FbxSymbol | null)[];
+  /** the design layers, in the drawing's order */
+  layers: FbxLayer[];
+}
+
+/** An object: how it is placed, and its own pieces (or those of its bake). */
+export interface FbxNode {
+  /** its cleaned name, as bytes ("Object" when none) */
+  name: Uint8Array;
+  /** the groups it is in, the top-level one first; `key` tells the groups' ids apart (the same key, the same group) */
+  groups: { key: number; name: Uint8Array }[];
+  /** whether the object is a symbol instance (its own triangles are then not its geometry) */
+  inst: boolean;
+  /** 0: its own pieces are its geometry; 1: a symbol placed by `trs`; 2: a symbol baked into `pieces` */
+  kind: 0 | 1 | 2;
+  /** kind 1: the symbol placed (an index into `symbols`) */
+  symbol: number;
+  /** kind 1: the translation (cm), the XYZ Euler angles (degrees) and the scale, nine numbers */
+  trs: Float64Array | null;
+  /** kind 0 and 2: the pieces the object's geometry is made of */
+  pieces: FbxPiece[];
+}
+
+/** One piece of an object: its colour and opacity (clamped to 0..1) and its triangles (mm, z up, nine floats each). */
+export interface FbxPiece {
+  /** the colour as a 24-bit number (0xrrggbb) */
+  rgb: number;
+  /** 0..1 */
+  opacity: number;
+  /** nine floats per triangle, three corners of x, y, z */
+  tris: Float32Array;
+}
+
+/** A symbol: its cleaned name and its objects, by index in `FbxScene.objects` (an object may be listed twice). */
+export interface FbxSymbol {
+  name: Uint8Array;
+  objects: number[];
+}
+
+/** A design layer: its cleaned name and its objects, by index in `FbxScene.objects`. */
+export interface FbxLayer {
+  name: Uint8Array;
+  objects: number[];
+}
+
+/** A property of a record, typed for the binary writer. */
 const int = (v: number): Prop => ({ t: "I", v });
 const long = (v: number | bigint): Prop => ({ t: "L", v: BigInt(v) });
 const dbl = (v: number): Prop => ({ t: "D", v });
 const flag = (v: boolean): Prop => ({ t: "C", v });
-const str = (v: string): Prop => ({ t: "S", v: enc.encode(v) });
+const str = (v: string | Uint8Array): Prop => ({ t: "S", v: typeof v === "string" ? enc.encode(v) : v });
 const raw = (v: Uint8Array): Prop => ({ t: "R", v });
 const dbls = (v: Float64Array): Prop => ({ t: "d", v });
 const ints = (v: Int32Array): Prop => ({ t: "i", v });
@@ -204,7 +274,7 @@ function writeRec(dv: DataView, out: Uint8Array, at: number, r: Rec, wide: boole
   }
 }
 
-/** "#rrggbb" as three 0..1 channels; grey when it is not a colour. */
+/** "#rrggbb" as three 0..1 channels. */
 function rgbOf(colour: string): [number, number, number] {
   const n = parseInt(colour.replace("#", "").slice(0, 6), 16);
   if (!Number.isFinite(n)) return [0.8, 0.8, 0.8];
@@ -212,10 +282,14 @@ function rgbOf(colour: string): [number, number, number] {
 }
 
 /** A piece's colour and opacity as a material, the colour as "#rrggbb" in lower case. */
-function materialOf(color: string, opacity: number): Material {
-  const hex = /^#?([0-9a-f]{6})/i.exec(color)?.[1]?.toLowerCase() ?? "cccccc";
-  const o = Number.isFinite(opacity) ? Math.min(1, Math.max(0, opacity)) : 1;
-  return { key: `${hex}/${o}`, colour: `#${hex}`, opacity: o };
+function materialOf(rgb: number, opacity: number): Material {
+  const hex = rgb.toString(16).padStart(6, "0");
+  return { key: `${hex}/${opacity}`, colour: `#${hex}`, opacity };
+}
+
+/** Clamps an opacity to 0..1, and reads one that is not a number as opaque. */
+function opacityOf(opacity: number): number {
+  return Number.isFinite(opacity) ? Math.min(1, Math.max(0, opacity)) : 1;
 }
 
 /** A name readers accept: no control characters (a NUL separates the name from its class), else the fallback. */
@@ -227,17 +301,17 @@ function cleanName(s: string, fallback: string): string {
  * An object's triangles as one mesh: vertices shared by position (in centimetres, y up), each
  * triangle's corners as ~i for its last. Degenerate triangles are dropped; null when none is left.
  */
-function meshOf(obj: Pick<ModelObject, "pieces">): Mesh | null {
+function meshOf(pieces: readonly FbxPiece[]): Mesh | null {
   const verts: number[] = [];
   const index = new Map<string, number>();
   const polys: number[] = [];
   const matOf: number[] = [];
   const materials: Material[] = [];
   const local = new Map<string, number>();
-  for (const piece of obj.pieces) {
-    const t = piece.triangles;
+  for (const piece of pieces) {
+    const t = piece.tris;
     if (t.length < 9) continue;
-    const m = materialOf(piece.color, piece.opacity);
+    const m = materialOf(piece.rgb, piece.opacity);
     let at = local.get(m.key);
     if (at === undefined) {
       at = materials.length;
@@ -325,8 +399,8 @@ function trsOf(m: readonly number[]): Trs | null {
 }
 
 /** A Model: a Null for a layer, a group or a symbol's instance, a Mesh for an object; placed by `at` in its parent. */
-function modelRec(id: bigint, name: string, kind: "Null" | "Mesh", at: Trs = NO_MOVE): Rec {
-  return rec("Model", [long(id), str(`${name}\u0000\u0001Model`), str(kind)], [
+function modelRec(id: bigint, name: Uint8Array, kind: "Null" | "Mesh", at: Trs = NO_MOVE): Rec {
+  return rec("Model", [long(id), str(joined(name, SUFFIX_MODEL)), str(kind)], [
     rec("Version", [int(232)]),
     rec("Properties70", [], [
       entry("Lcl Translation", "Lcl Translation", "", "A", at.t.map(dbl)),
@@ -343,8 +417,8 @@ function modelRec(id: bigint, name: string, kind: "Null" | "Mesh", at: Trs = NO_
 }
 
 /** A Geometry: its vertices and polygons, and a material index for each polygon. */
-function geometryRec(id: bigint, name: string, mesh: Mesh): Rec {
-  return rec("Geometry", [long(id), str(`${name}\u0000\u0001Geometry`), str("Mesh")], [
+function geometryRec(id: bigint, name: Uint8Array, mesh: Mesh): Rec {
+  return rec("Geometry", [long(id), str(joined(name, SUFFIX_GEOMETRY)), str("Mesh")], [
     rec("GeometryVersion", [int(124)]),
     rec("Vertices", [dbls(mesh.verts)]),
     rec("PolygonVertexIndex", [ints(mesh.polys)]),
@@ -365,7 +439,7 @@ function geometryRec(id: bigint, name: string, mesh: Mesh): Rec {
 /** A Phong material: its diffuse colour, its opacity and the transparency that is left. */
 function materialRec(id: bigint, name: string, m: Material): Rec {
   const [r, g, b] = rgbOf(m.colour);
-  return rec("Material", [long(id), str(`${name}\u0000\u0001Material`), str("")], [
+  return rec("Material", [long(id), str(joined(enc.encode(name), SUFFIX_MATERIAL)), str("")], [
     rec("Version", [int(102)]),
     rec("ShadingModel", [str("phong")]),
     rec("MultiLayer", [int(0)]),
@@ -383,9 +457,9 @@ function connect(child: bigint, parent: bigint): Rec {
 }
 
 /** Sixteen bytes of a file id, from the time it is written (a linear congruential generator). */
-function fileIdOf(now: Date): Uint8Array {
+function fileIdOf(ms: number): Uint8Array {
   const out = new Uint8Array(16);
-  let seed = (now.getTime() >>> 0) ^ 0x2545f491;
+  let seed = (ms >>> 0) ^ 0x2545f491;
   for (let i = 0; i < 16; i++) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     out[i] = seed >>> 24;
@@ -393,15 +467,82 @@ function fileIdOf(now: Date): Uint8Array {
   return out;
 }
 
+/** Two byte strings made one. */
+function joined(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+}
+
+/** A "#rrggbb" colour's 24-bit number; black when it is not one. */
+function rgbIntOf(colour: string): number {
+  const hex = /^#?([0-9a-f]{6})/i.exec(colour)?.[1];
+  return hex ? parseInt(hex, 16) : 0xcccccc;
+}
+
 /**
- * The FBX file of a drawing's 3D model, stamped with `now` (UTC), in the FBX version asked for (7.4 by
- * default, which is the file Rodeo has always written).
+ * The drawing's 3D as the writer's pure step takes it (see FbxScene): its layers and objects, each object's
+ * placement and pieces, and the symbols the layers place, with each instance a scale can't place baked. Only the
+ * symbols that are placed are gathered.
  */
-export function exportFbx(model: Model3D, now = new Date(), version: FbxVersion = FBX_DEFAULT): Uint8Array {
-  if (!(FBX_VERSIONS as readonly string[]).includes(version)) {
-    throw new Error(`Rodeo doesn't write FBX ${version} (it writes ${FBX_VERSIONS.join(", ")})`);
-  }
-  const fileVersion = FILE_VERSIONS[version];
+export function gatherFbx(model: Model3D, now: number, fileVersion: number): FbxScene {
+  const index = new Map<ModelObject, number>();
+  const objects: FbxNode[] = [];
+  const keys = new Map<string, number>();
+  const symbols: (FbxSymbol | null)[] = (model.symbols ?? []).map(() => null);
+  const piecesOf = (pieces: readonly ModelPiece[]): FbxPiece[] =>
+    pieces.map((p) => ({ rgb: rgbIntOf(p.color), opacity: opacityOf(p.opacity), tris: p.triangles }));
+  // a symbol's objects, gathered the first time one of its instances is placed (a symbol that places itself is cut off here)
+  const ensureSymbol = (k: number): void => {
+    if (symbols[k]) return;
+    const sym = model.symbols![k]!;
+    const entry: FbxSymbol = { name: enc.encode(cleanName(sym.name, "Symbol")), objects: [] };
+    symbols[k] = entry;
+    for (const o of sym.objects) entry.objects.push(nodeOf(o));
+  };
+  const nodeOf = (obj: ModelObject): number => {
+    const known = index.get(obj);
+    if (known !== undefined) return known;
+    const i = objects.length;
+    index.set(obj, i);
+    const groups = (obj.groups ?? []).map((g) => {
+      let key = keys.get(g.id);
+      if (key === undefined) {
+        key = keys.size;
+        keys.set(g.id, key);
+      }
+      return { key, name: enc.encode(cleanName(g.name, "Group")) };
+    });
+    const node: FbxNode = { name: enc.encode(cleanName(obj.name, "Object")), groups, inst: !!obj.instance, kind: 0, symbol: -1, trs: null, pieces: [] };
+    objects.push(node);
+    const k = obj.instance?.symbol;
+    const symbol = k === undefined ? undefined : model.symbols?.[k];
+    const at = symbol ? trsOf(obj.instance!.matrix) : null;
+    if (k !== undefined && symbol && at) {
+      node.kind = 1;
+      node.symbol = k;
+      node.trs = Float64Array.from([...at.t, ...at.r, ...at.s]);
+      ensureSymbol(k);
+    } else if (k !== undefined && symbol) {
+      node.kind = 2;
+      node.pieces = piecesOf(bakeSymbol(model, k, obj.instance!.matrix));
+    } else {
+      node.kind = 0;
+      node.pieces = piecesOf(obj.pieces);
+    }
+    return i;
+  };
+  const layers = model.layers.map((layer) => ({ name: enc.encode(cleanName(layer.name, "Layer")), objects: layer.objects.map((o) => nodeOf(o)) }));
+  return { now, fileVersion, objects, symbols, layers };
+}
+
+/**
+ * The FBX file of a gathered scene: the pure step, which fbx.wasm does the same from. It writes the same bytes
+ * for the same scene whatever the engine.
+ */
+export function fbxBytes(scene: FbxScene): Uint8Array {
+  const fileVersion = scene.fileVersion;
   const wide = fileVersion >= 7500;
   let last = 1000n;
   const id = (): bigint => {
@@ -425,7 +566,7 @@ export function exportFbx(model: Model3D, now = new Date(), version: FbxVersion 
     }
   };
   // a Mesh model under `parent` showing a Geometry
-  const meshModel = (name: string, parent: bigint, geomId: bigint, mesh: Mesh, at?: Trs): void => {
+  const meshModel = (name: Uint8Array, parent: bigint, geomId: bigint, mesh: Mesh, at?: Trs): void => {
     const modelId = id();
     objects.push(modelRec(modelId, name, "Mesh", at));
     nModels++;
@@ -433,16 +574,16 @@ export function exportFbx(model: Model3D, now = new Date(), version: FbxVersion 
     connectMaterials(mesh, modelId);
   };
   // the objects in groups under a null for each group, made the first time, under `root`
-  const grouper = (root: bigint): ((obj: ModelObject) => bigint) => {
-    const groups = new Map<string, bigint>();
+  const grouper = (root: bigint): ((obj: FbxNode) => bigint) => {
+    const groups = new Map<number, bigint>();
     return (obj) => {
       let parent = root;
-      for (const g of obj.groups ?? []) {
-        let groupId = groups.get(g.id);
+      for (const g of obj.groups) {
+        let groupId = groups.get(g.key);
         if (groupId === undefined) {
           groupId = id();
-          groups.set(g.id, groupId);
-          objects.push(modelRec(groupId, cleanName(g.name, "Group"), "Null"));
+          groups.set(g.key, groupId);
+          objects.push(modelRec(groupId, g.name, "Null"));
           nModels++;
           conns.push(connect(groupId, parent));
         }
@@ -452,33 +593,35 @@ export function exportFbx(model: Model3D, now = new Date(), version: FbxVersion 
     };
   };
   // each symbol's objects as Geometries, named after it, made the first time an instance places it
-  const shared = new Map<number, Map<ModelObject, { geomId: bigint; mesh: Mesh }>>();
-  const geometriesOf = (k: number): Map<ModelObject, { geomId: bigint; mesh: Mesh }> => {
+  const shared = new Map<number, Map<number, { geomId: bigint; mesh: Mesh }>>();
+  const geometriesOf = (k: number): Map<number, { geomId: bigint; mesh: Mesh }> => {
     let made = shared.get(k);
     if (!made) {
       made = new Map();
-      const symbol = model.symbols![k];
-      for (const obj of symbol.objects) {
-        const mesh = obj.instance ? null : meshOf(obj);
+      const symbol = scene.symbols[k]!;
+      for (const oi of symbol.objects) {
+        const obj = scene.objects[oi]!;
+        const mesh = obj.inst ? null : meshOf(obj.pieces);
         if (!mesh) continue;
         const geomId = id();
-        objects.push(geometryRec(geomId, cleanName(symbol.name, "Symbol"), mesh));
+        objects.push(geometryRec(geomId, symbol.name, mesh));
         nGeoms++;
-        made.set(obj, { geomId, mesh });
+        made.set(oi, { geomId, mesh });
       }
       shared.set(k, made);
     }
     return made;
   };
   // an object under `parent`: its own Geometry, or the symbol it places sharing the symbol's
-  const place = (obj: ModelObject, parent: bigint): void => {
-    const name = cleanName(obj.name, "Object");
-    const k = obj.instance?.symbol;
-    const symbol = k === undefined ? undefined : model.symbols?.[k];
-    const at = symbol ? trsOf(obj.instance!.matrix) : null;
-    if (k !== undefined && symbol && at) {
+  const place = (oi: number, parent: bigint): void => {
+    const obj = scene.objects[oi]!;
+    const name = obj.name;
+    if (obj.kind === 1) {
+      const k = obj.symbol;
+      const symbol = scene.symbols[k]!;
       const geometries = geometriesOf(k);
-      const only = symbol.objects.length === 1 ? geometries.get(symbol.objects[0]) : undefined;
+      const only = symbol.objects.length === 1 ? geometries.get(symbol.objects[0]!) : undefined;
+      const at = trsFrom(obj.trs!);
       if (only) return meshModel(name, parent, only.geomId, only.mesh, at);
       const nullId = id();
       objects.push(modelRec(nullId, name, "Null", at));
@@ -487,26 +630,27 @@ export function exportFbx(model: Model3D, now = new Date(), version: FbxVersion 
       const parentOf = grouper(nullId);
       for (const o of symbol.objects) {
         const g = geometries.get(o);
-        if (g) meshModel(cleanName(o.name, "Object"), parentOf(o), g.geomId, g.mesh);
-        else if (o.instance) place(o, parentOf(o));
+        const member = scene.objects[o]!;
+        if (g) meshModel(member.name, parentOf(member), g.geomId, g.mesh);
+        else if (member.inst) place(o, parentOf(member));
       }
       return;
     }
     // an object's own faces, or an instance's that no translation, rotation and scale place
-    const mesh = meshOf(k !== undefined && symbol ? { pieces: bakeSymbol(model, k, obj.instance!.matrix) } : obj);
+    const mesh = meshOf(obj.pieces);
     if (!mesh) return;
     const geomId = id();
     objects.push(geometryRec(geomId, name, mesh));
     nGeoms++;
     meshModel(name, parent, geomId, mesh);
   };
-  for (const layer of model.layers) {
+  for (const layer of scene.layers) {
     const layerId = id();
-    objects.push(modelRec(layerId, cleanName(layer.name, "Layer"), "Null"));
+    objects.push(modelRec(layerId, layer.name, "Null"));
     nModels++;
     conns.push(connect(layerId, 0n));
     const parentOf = grouper(layerId);
-    for (const obj of layer.objects) place(obj, parentOf(obj));
+    for (const oi of layer.objects) place(oi, parentOf(scene.objects[oi]!));
   }
   for (const { id: matId, m } of materials.values()) {
     const pct = m.opacity < 1 ? ` ${Math.round(m.opacity * 100)}%` : "";
@@ -514,6 +658,7 @@ export function exportFbx(model: Model3D, now = new Date(), version: FbxVersion 
   }
   const docId = id();
   const nMats = materials.size;
+  const now = new Date(scene.now);
   const stamp = {
     y: now.getUTCFullYear(),
     mo: now.getUTCMonth() + 1,
@@ -580,7 +725,7 @@ export function exportFbx(model: Model3D, now = new Date(), version: FbxVersion 
       ]),
       rec("Creator", [str("Rodeo")]),
     ]),
-    rec("FileId", [raw(fileIdOf(now))]),
+    rec("FileId", [raw(fileIdOf(scene.now))]),
     rec("CreationTime", [str(timeText)]),
     rec("Creator", [str("Rodeo")]),
     rec("GlobalSettings", [], [
@@ -634,4 +779,22 @@ export function exportFbx(model: Model3D, now = new Date(), version: FbxVersion 
   dv.setUint32(versionAt, fileVersion, true);
   out.set(FOOTER_MAGIC, versionAt + 4 + 120);
   return out;
+}
+
+/** A gathered placement's nine numbers as Trs (translation in cm, angles in degrees, scale). */
+function trsFrom(a: Float64Array): Trs {
+  return { t: [a[0], a[1], a[2]], r: [a[3], a[4], a[5]], s: [a[6], a[7], a[8]] };
+}
+
+/**
+ * The FBX file of a drawing's 3D model, stamped with `now` (UTC), in the FBX version asked for (7.4 by
+ * default, which is the file Rodeo has always written). fbx.wasm writes it when the program has loaded it.
+ */
+export function exportFbx(model: Model3D, now = new Date(), version: FbxVersion = FBX_DEFAULT): Uint8Array {
+  if (!(FBX_VERSIONS as readonly string[]).includes(version)) {
+    throw new Error(`Rodeo doesn't write FBX ${version} (it writes ${FBX_VERSIONS.join(", ")})`);
+  }
+  const scene = gatherFbx(model, now.getTime(), FILE_VERSIONS[version]);
+  const file = wasm.call(1, scene);
+  return file === NO_WASM ? fbxBytes(scene) : (file as Uint8Array);
 }

@@ -6,14 +6,23 @@
 // It writes what three.js's GLTFExporter wrote for the same scene, which Rodeo used before (a group per layer, a
 // non-indexed mesh per object with computed normals, a MeshStandardMaterial of roughness 0.8, double sided): the same
 // JSON but for the generator, and the same binary chunk, byte for byte (glbThree.check.ts compares them).
+//
+// Writing is two steps. gatherGlb reads the drawing (its layers and the meshes shaded in them, with their names) into
+// plain data, a GlbScene. glbBytes makes the file from that data: the TypeScript reference, which gltf.wasm (rust/src/
+// write.rs, operation 5) does to the same bytes, probe only: it is slower on a large drawing, so exportGlb keeps glbBytes.
 
-import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
+import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { layerName, meshName, shadedMeshes } from "@rodeo.build/vwx/meshExport";
 
 const M_PER_MM = 0.001;
 const FLOAT = 5126;
 const ARRAY_BUFFER = 34962;
 const TRIANGLES = 4;
+
+/** A layer's meshes as the writer takes them: each mesh's name, colour, opacity and triangles (mm, z up). */
+export interface GlbScene {
+  groups: { name: string; meshes: { name: string; color: string; opacity: number; triangles: Float32Array }[] }[];
+}
 
 /** An sRGB channel (0..1) as linear light, by the sRGB transfer function. */
 function linear(c: number): number {
@@ -94,8 +103,24 @@ function bounds(v: Float32Array): { min: number[]; max: number[] } {
   return { min, max };
 }
 
-/** A binary glTF: a node per layer holding a mesh per object, one material per colour and opacity. */
-export function exportGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint8Array<ArrayBuffer> {
+/** The drawing's meshes by layer, as the file takes them (gatherGlb's plain data). */
+export function gatherGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): GlbScene {
+  const groups: GlbScene["groups"] = [];
+  const groupOf = new Map<string, GlbScene["groups"][number]>();
+  for (const m of shadedMeshes(doc, layerIds)) {
+    let g = groupOf.get(m.layerId);
+    if (!g) {
+      g = { name: layerName(doc, m.layerId), meshes: [] };
+      groupOf.set(m.layerId, g);
+      groups.push(g);
+    }
+    g.meshes.push({ name: meshName(doc, m.objectId), color: m.color, opacity: m.opacity, triangles: m.triangles as Float32Array });
+  }
+  return { groups };
+}
+
+/** The binary glTF of a gathered scene: the TypeScript's writer, which glb.wasm does to the same bytes. */
+export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
   const nodes: { name: string; children?: number[]; mesh?: number }[] = [];
   const sceneNodes: number[] = [];
   const materials: object[] = [];
@@ -114,22 +139,12 @@ export function exportGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint
     accessors.push({ bufferView: bufferViews.length - 1, componentType: FLOAT, count: v.length / 3, max, min, type: "VEC3" });
     return accessors.length - 1;
   };
-  // the meshes by layer, the layers in the order their first mesh comes; nodes are numbered depth first, a layer's
-  // group before its meshes, and materials as their first mesh is reached that way
-  const groups: { node: { name: string; children: number[] }; meshes: Mesh3D[] }[] = [];
-  const groupOf = new Map<string, (typeof groups)[number]>();
-  for (const m of shadedMeshes(doc, layerIds)) {
-    let g = groupOf.get(m.layerId);
-    if (!g) {
-      g = { node: { name: layerName(doc, m.layerId), children: [] }, meshes: [] };
-      groupOf.set(m.layerId, g);
-      groups.push(g);
-    }
-    g.meshes.push(m);
-  }
-  for (const g of groups) {
+  // the layers in their order, a layer's node before its meshes; nodes are numbered depth first, and materials as their
+  // first mesh is reached that way
+  for (const g of scene.groups) {
     const index = nodes.length;
-    nodes.push(g.node);
+    const node: { name: string; children: number[] } = { name: g.name, children: [] };
+    nodes.push(node);
     sceneNodes.push(index);
     for (const m of g.meshes) {
       const key = `${m.color}/${m.opacity}`;
@@ -149,8 +164,8 @@ export function exportGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint
       const POSITION = accessor(positions);
       const NORMAL = accessor(normalsOf(positions));
       meshes.push({ primitives: [{ mode: TRIANGLES, attributes: { POSITION, NORMAL }, material }] });
-      g.node.children.push(nodes.length);
-      nodes.push({ name: meshName(doc, m.objectId), mesh: meshes.length - 1 });
+      node.children.push(nodes.length);
+      nodes.push({ name: m.name, mesh: meshes.length - 1 });
     }
   }
   const json: Record<string, unknown> = {
@@ -167,6 +182,14 @@ export function exportGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint
     json.meshes = meshes;
   }
   return glb(json, chunks, offset);
+}
+
+/**
+ * The binary glTF of a drawing's layers. The TypeScript writes it: gltf.wasm gives the same bytes but is slower on a
+ * 1,000,000-triangle drawing (about 180 ms against 108 ms), so the module is kept as a probe (gltfWriteWasm.check.ts).
+ */
+export function exportGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint8Array<ArrayBuffer> {
+  return glbBytes(gatherGlb(doc, layerIds));
 }
 
 /** The GLB container: its header, the JSON chunk padded with spaces and the binary chunk padded with zeros, to 4 bytes. */

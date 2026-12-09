@@ -3,9 +3,11 @@
 //! 0 to 3 read: 0 decodeCollada([bytes]), 1 parseCollada([text, files]) with files a Map of the picked files keyed by
 //! baseKey (a texture's path is looked up by its baseKey), 2 parseKmz([bytes]), 3 parseZae([bytes]). As an rlib,
 //! `read::parse_collada`, `read::parse_kmz` and `read::parse_zae` give the same model to Rust programs.
+//! Operation 4 writes [model, now, version] (the writer's exportColladaParts, joined) with write.rs.
 
 pub mod jsx;
 pub mod read;
+pub mod write;
 
 use rodeo_format::Value;
 
@@ -28,6 +30,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }
         2 => read::parse_kmz(input.at(0).as_bytes().unwrap_or(&[])),
         3 => read::parse_zae(input.at(0).as_bytes().unwrap_or(&[])),
+        4 => write::write_collada(&input),
         _ => Err(format!("no operation {op}")),
     }
 }

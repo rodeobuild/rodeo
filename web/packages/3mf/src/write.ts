@@ -10,8 +10,10 @@
 // squashed to a line or a point are left out, as in PLY. Layers, names and opacity survive; the 3MF core has
 // no layers of its own, so the layer's name stands in for them.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Model3D, ModelObject, ModelPiece, ModelSymbol } from "@rodeo.build/format";
 import { zipFiles } from "@rodeo.build/codecs";
+import { wasm } from "./wasm.ts";
 
 const NS_CORE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const NS_MATERIAL = "http://schemas.microsoft.com/3dmanufacturing/material/2015/02";
@@ -85,11 +87,52 @@ function squashed(t: Float32Array, i: number): boolean {
 }
 
 /**
- * The 3MF package (a zip) of the model, in millimetres: see the file's comment. `textures` gives the bytes of
- * each drawing texture (its resource index); a texture that is not a PNG or JPEG, or is not given, leaves its
- * pieces to their colour. Empty objects are left out.
+ * The 3MF package (a zip) of the model: 3mf.wasm writes it when the program has loaded the module, else export3mfTs
+ * does, the same bytes. `textures` gives the bytes of each drawing texture (its resource index).
  */
 export function export3mf(model: Model3D, textures?: (index: number) => Uint8Array | undefined): Uint8Array {
+  const out = wasm.call(1, input3mf(model, textures));
+  return out === NO_WASM ? export3mfTs(model, textures) : (out as Uint8Array);
+}
+
+/**
+ * What the module takes for a model: the model, the bytes of each texture a piece shows as [index, bytes], and the
+ * MS-DOS time and date of the zip's headers, which zipFiles takes from the clock too.
+ */
+export function input3mf(model: Model3D, textures?: (index: number) => Uint8Array | undefined) {
+  const now = new Date();
+  const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const date = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  return { model, textures: texturesOf(model, textures), time, date };
+}
+
+/** The bytes of each texture a piece of the model names, by its index. */
+function texturesOf(model: Model3D, textures?: (index: number) => Uint8Array | undefined): [number, Uint8Array][] {
+  const out: [number, Uint8Array][] = [];
+  if (!textures) return out;
+  const seen = new Set<number>();
+  const visit = (objects: readonly ModelObject[]): void => {
+    for (const o of objects) {
+      for (const p of o.pieces) {
+        if (p.texture === undefined || seen.has(p.texture)) continue;
+        seen.add(p.texture);
+        const bytes = textures(p.texture);
+        if (bytes) out.push([p.texture, bytes]);
+      }
+    }
+  };
+  for (const l of model.layers) visit(l.objects);
+  for (const s of model.symbols ?? []) visit(s.objects);
+  return out;
+}
+
+/**
+ * The 3MF package of the model, in millimetres: see the file's comment, written in TypeScript (the reference that
+ * 3mf.wasm's operation 1 gives the same bytes to). `textures` gives the bytes of each drawing texture (its resource
+ * index); a texture that is not a PNG or JPEG, or is not given, leaves its pieces to their colour. Empty objects are
+ * left out.
+ */
+export function export3mfTs(model: Model3D, textures?: (index: number) => Uint8Array | undefined): Uint8Array {
   // the colours of the file's base materials, by their displaycolor
   const bases: string[] = [];
   const baseOf = new Map<string, number>();
