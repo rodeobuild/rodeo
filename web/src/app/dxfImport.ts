@@ -15,8 +15,7 @@ import type { Attributes, NewShape } from "@rodeo.build/vwx";
 import type { Pt } from "@rodeo.build/vwx/types";
 import { parseDgn } from "@rodeo.build/dgn/read";
 import { isDgnV8, readDgnV8 } from "@rodeo.build/dgn/dgnV8";
-import { gunzip } from "@rodeo.build/codecs";
-import { parseSvg } from "@rodeo.build/svg/read";
+import { parseSvgFile } from "@rodeo.build/svg";
 import { parseHpgl } from "@rodeo.build/hpgl";
 import { parseDwf } from "@rodeo.build/dwf/read";
 import { dwgSource, parseDwg, type DwgDrawing } from "@rodeo.build/dwg/read";
@@ -181,11 +180,9 @@ async function readDgnAhead(bytes: Uint8Array, name: string): Promise<void> {
  * the file (an SVG's `image` elements and a DWG's IMAGEs look theirs up there, by upper-case file name).
  */
 function readBinary(bytes: Uint8Array, name: string, xrefs?: ReadonlyMap<string, XrefSource>, images?: ReadonlyMap<string, Uint8Array>): DwgDrawing {
-  // an SVG's lines, shapes, text and pictures, by the SVG reader (packages/svg/src/read.ts); a .svgz is gzipped
-  if (isSvgName(name)) {
-    const text = new TextDecoder().decode(bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes);
-    return { ...parseSvg(text, images), release: "SVG", space: "model", unreadable: {} };
-  }
+  // an SVG's lines, shapes, text and pictures, by the SVG reader (@rodeo.build/svg: svg.wasm once readDwg has handed it
+  // over, read.ts otherwise, the same drawing either way); a .svgz is gzipped
+  if (isSvgName(name)) return { ...parseSvgFile(bytes, images), release: "SVG", space: "model", unreadable: {} };
   // a plotter's pen strokes, in plotter units, each pen a layer (@rodeo.build/hpgl)
   if (isHpglName(name)) return { ...parseHpgl(bytes), release: "HP-GL", space: "model", unreadable: {} };
   // a DWF's or DWFx's sheets, each a layout placed as a sheet layer (@rodeo.build/dwf)
@@ -244,6 +241,8 @@ async function readDwg(bytes: Uint8Array, name: string, images?: ReadonlyMap<str
     if (isDgnName(name)) await readDgnAhead(bytes, name);
     // HP-GL reads in hpgl.wasm once it has started (parseHpgl, below, then runs there)
     if (isHpglName(name)) await withWasm(import("@rodeo.build/hpgl"), "hpgl");
+    // an SVG big enough for svg.wasm to be worth fetching reads there (a 1.5 MB file in 250 ms against 533)
+    if (isSvgName(name) && bytes.length >= SVG_MODULE_BYTES) await withWasm(import("@rodeo.build/svg"), "svg");
     return await whileShown(name, bytes.length, () => readBinary(bytes, name, undefined, images));
   } catch (err) {
     toast(`Could not read ${name}: ${errorMessage(err)}`);
@@ -274,6 +273,9 @@ async function namedViewsOf(drawing: DxfDrawing): Promise<(() => number) | null>
   const { placeNamedViews } = await import("./rhinoLayouts.ts");
   return () => placeNamedViews(named);
 }
+
+/** SVG files from this many bytes up are read by svg.wasm (smaller ones read as fast in read.ts). */
+const SVG_MODULE_BYTES = 256_000;
 
 /** Files from this many bytes up show the loading bar while they are read and while they are placed. */
 const SLOW_BYTES = 2_000_000;

@@ -53,7 +53,7 @@ import { dataUrlBytes, hrefFileName, pictureSize } from "./svgImage.ts";
 import { type XmlNode, findAll, parseXml } from "@rodeo.build/codecs";
 
 /** A 2D affine matrix [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f. */
-type M = readonly [number, number, number, number, number, number];
+export type M = readonly [number, number, number, number, number, number];
 
 const ID: M = [1, 0, 0, 1, 0, 0];
 const DEG = Math.PI / 180;
@@ -68,6 +68,17 @@ const DEFAULT_FONT = 16;
  * by `render` as it reads each element (the initial 16 px for the root and before any element).
  */
 let emPx = DEFAULT_FONT;
+
+/** Runs f with the element's em size set to `em` (the checks read the Rust reader's units with it; read.ts sets it per element). */
+export function withEm<T>(em: number, f: () => T): T {
+  const was = emPx;
+  emPx = em;
+  try {
+    return f();
+  } finally {
+    emPx = was;
+  }
+}
 /** Millimetres per CSS pixel (one user unit when the viewBox is not scaled). */
 const MM_PER_PX = 25.4 / 96;
 /** Most nested elements read (svg, g, use and switch together); deeper ones are skipped. */
@@ -122,20 +133,20 @@ const NAMED_COLORS = (
   "tan:d2b48c teal:008080 thistle:d8bfd8 tomato:ff6347 turquoise:40e0d0 violet:ee82ee wheat:f5deb3 white:ffffff " +
   "whitesmoke:f5f5f5 yellow:ffff00 yellowgreen:9acd32"
 ).split(" ");
-const NAMED = new Map<string, number>(NAMED_COLORS.map((p): [string, number] => {
+export const NAMED = new Map<string, number>(NAMED_COLORS.map((p): [string, number] => {
   const i = p.indexOf(":");
   return [p.slice(0, i), parseInt(p.slice(i + 1), 16)];
 }));
 
 /** A subpath: where it starts, its segments, and whether it is closed. */
-interface Sub {
+export interface Sub {
   readonly start: Pt;
   readonly ops: Op[];
   closed: boolean;
 }
 
 /** One segment: a line, a cubic curve, or an arc in centre form (parametric angles t1 to t1 + dt). */
-type Op =
+export type Op =
   | { readonly k: "L"; readonly p: Pt }
   | { readonly k: "C"; readonly p1: Pt; readonly p2: Pt; readonly p: Pt }
   | { readonly k: "A"; readonly cx: number; readonly cy: number; readonly rx: number; readonly ry: number; readonly phi: number; readonly t1: number; readonly dt: number; readonly p: Pt };
@@ -244,7 +255,7 @@ interface Run {
 }
 
 /** A parametric arc in centre form. */
-interface ArcC {
+export interface ArcC {
   readonly cx: number;
   readonly cy: number;
   readonly rx: number;
@@ -255,7 +266,7 @@ interface ArcC {
 }
 
 /** A viewBox: its origin and size in user units. */
-interface ViewBox {
+export interface ViewBox {
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -335,7 +346,7 @@ function keepsCircles(m: M): boolean {
 const translate = (x: number, y: number): M => [1, 0, 0, 1, x, y];
 
 /** The matrix of an SVG transform list ("translate(10) rotate(45 5 5)"); a malformed list is read as far as it goes. */
-function parseTransform(raw: string | undefined): M {
+export function parseTransform(raw: string | undefined): M {
   let m: M = ID;
   if (!raw) return m;
   for (const hit of raw.matchAll(/([a-zA-Z]+)\s*\(([^)]*)\)/g)) {
@@ -358,7 +369,7 @@ function parseTransform(raw: string | undefined): M {
 }
 
 /** A viewBox's matrix into a viewport of w by h: `none` stretches, otherwise a uniform fit with the alignment. */
-function viewBoxMatrix(vb: ViewBox, w: number, h: number, par: string): M {
+export function viewBoxMatrix(vb: ViewBox, w: number, h: number, par: string): M {
   const parts = par.trim().split(/\s+/);
   const sx = w / vb.w;
   const sy = h / vb.h;
@@ -375,7 +386,7 @@ function viewBoxMatrix(vb: ViewBox, w: number, h: number, par: string): M {
 const LENGTH_RE = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(px|mm|cm|in|pt|pc|em|ex|cap|ch|ic|%)?\s*$/;
 
 /** A length in user units (px); a percentage is of `ref`. Null when it is not a length. */
-function lengthPx(raw: string | undefined, ref: number): number | null {
+export function lengthPx(raw: string | undefined, ref: number): number | null {
   if (raw === undefined) return null;
   const m = LENGTH_RE.exec(raw);
   if (!m) return null;
@@ -404,7 +415,7 @@ function len(raw: string | undefined, ref: number, def = 0): number {
 }
 
 /** A plain number, or a percentage read as a fraction (for opacity). Null when it is not one. */
-function fraction(raw: string | undefined): number | null {
+export function fraction(raw: string | undefined): number | null {
   if (raw === undefined) return null;
   const t = raw.trim();
   const v = t.endsWith("%") ? Number(t.slice(0, -1)) / 100 : Number(t);
@@ -424,7 +435,7 @@ function hslToRgb(h: number, s: number, l: number): number {
 }
 
 /** A CSS colour: a name, #rgb, #rgba, #rrggbb, #rrggbbaa, rgb(), rgba(), hsl(), hsla(), transparent, or currentColor ("current"). Null when it is none of these. */
-function parseColor(raw: string): Rgba | "current" | null {
+export function parseColor(raw: string): Rgba | "current" | null {
   const s = raw.trim().toLowerCase();
   if (s === "currentcolor") return "current";
   if (s === "transparent") return { rgb: 0, alpha: 0 };
@@ -477,7 +488,7 @@ function firstOf(raw: string | undefined): string | undefined {
 }
 
 /** Declarations as name and value pairs, from a style attribute or a rule body. */
-function parseDecls(body: string): [string, string][] {
+export function parseDecls(body: string): [string, string][] {
   const out: [string, string][] = [];
   for (const part of body.split(";")) {
     const i = part.indexOf(":");
@@ -490,7 +501,7 @@ function parseDecls(body: string): [string, string][] {
 }
 
 /** The simple selector a single selector is, or null when it has a combinator, an attribute or a pseudo. */
-function parseSimple(sel: string): Simple | null {
+export function parseSimple(sel: string): Simple | null {
   // attribute selectors come out first, so the tag, classes and id are what is left
   const attrs: { name: string; value: string | null }[] = [];
   const rest = sel.replace(/\[\s*([A-Za-z_][\w:-]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]+)))?\s*\]/g, (_, name: string, dq?: string, sq?: string, bare?: string) => {
@@ -519,7 +530,8 @@ function matchesSimple(s: Simple, el: XmlNode): boolean {
     for (const c of s.classes) if (!have.includes(c)) return false;
   }
   for (const a of s.attrs) {
-    const v = el.attrs[a.name];
+    // an attribute is the element's own: a name such as constructor is not found on Object.prototype
+    const v = Object.hasOwn(el.attrs, a.name) ? el.attrs[a.name] : undefined;
     if (v === undefined || (a.value !== null && v !== a.value)) return false;
   }
   return true;
@@ -530,7 +542,7 @@ function matchesSimple(s: Simple, el: XmlNode): boolean {
  * 6.6). Spaces and > separate compounds outside brackets and quotes, so an attribute value may hold them. A
  * sibling combinator (+ or ~), a leading or doubled or trailing > , and anything parseSimple refuses give null.
  */
-function parseComplex(sel: string): Complex | null {
+export function parseComplex(sel: string): Complex | null {
   const links: { simple: Simple; combinator: " " | ">" | "" }[] = [];
   let cur = "";
   let pending: " " | ">" | null = null;
@@ -582,7 +594,7 @@ function parseComplex(sel: string): Complex | null {
 }
 
 /** Whether a complex selector matches an element, its ancestors found through `parentOf`. */
-function matchesComplex(c: Complex, el: XmlNode, parentOf: (n: XmlNode) => XmlNode | undefined): boolean {
+export function matchesComplex(c: Complex, el: XmlNode, parentOf: (n: XmlNode) => XmlNode | undefined): boolean {
   const last = c.links.length - 1;
   return matchesSimple(c.links[last].simple, el) && matchesLinks(c.links, last, el, parentOf);
 }
@@ -706,7 +718,7 @@ function arcPt(op: Extract<Op, { k: "A" }>, t: number): Pt {
  * The subpaths of path data. Every command is read, absolute and relative; reading stops at the first
  * error and keeps what came before, as SVG does. Arcs are kept in centre form, and an arc of no length is left out.
  */
-function parsePath(d: string): Sub[] {
+export function parsePath(d: string): Sub[] {
   const sc = new Scan(d);
   const subs: Sub[] = [];
   let sub = null as Sub | null;
@@ -815,7 +827,7 @@ function parsePath(d: string): Sub[] {
 }
 
 /** A subpath as points in its own units: its curves sampled, an arc every 5.6 degrees. */
-function flatten(sub: Sub): Pt[] {
+export function flatten(sub: Sub): Pt[] {
   const out: Pt[] = [sub.start];
   let c = sub.start;
   for (const op of sub.ops) {
@@ -843,7 +855,7 @@ function flatten(sub: Sub): Pt[] {
  * (centre, radius, start angle and sweep in degrees, counter-clockwise), when the transform keeps it a
  * circle. Null otherwise, and the subpath is flattened.
  */
-function circleArc(sub: Sub, m: M): { center: Pt; radius: number; start: number; sweep: number } | null {
+export function circleArc(sub: Sub, m: M): { center: Pt; radius: number; start: number; sweep: number } | null {
   if (sub.ops.length !== 1) return null;
   const op = sub.ops[0];
   if (op.k !== "A" || op.dt === 0) return null;
@@ -946,10 +958,10 @@ function crossing(p: Pt, q: Pt, sp: number, sq: number): Pt {
   return { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
 }
 
-class Out {
+export class Out {
   readonly entities: DxfEntity[] = [];
-  readonly skipped: Record<string, number> = {};
-  readonly notes: Record<string, number> = {};
+  readonly skipped: Record<string, number> = Object.create(null);
+  readonly notes: Record<string, number> = Object.create(null);
 
   skip(what: string): void {
     this.skipped[what] = (this.skipped[what] ?? 0) + 1;
@@ -988,7 +1000,7 @@ const EFFECT_NOTES: Readonly<Record<string, string>> = {
   "marker-end": "marker (not drawn)",
 };
 
-class Reader {
+export class Reader {
   readonly out = new Out();
   readonly ids = new Map<string, XmlNode>();
   /** the pictures given beside the SVG, by upper-case base name */
@@ -1919,7 +1931,7 @@ function parseViewBox(raw: string | undefined): ViewBox | null {
 }
 
 /** Parses a stylesheet's rules: element, class, id, attribute and compound selectors, joined by descendant and child combinators, in comma lists; anything else is noted and skipped. */
-function parseSheet(css: string, out: Out): Rule[] {
+export function parseSheet(css: string, out: Out): Rule[] {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const rules: Rule[] = [];
   let order = 0;
@@ -1962,7 +1974,7 @@ function parseSheet(css: string, out: Out): Rule[] {
  * not read and are noted. An entity name the DOCTYPE does not declare is left as written. Throws when the
  * expansion would pass MAX_ENTITY_TEXT, so a file built to grow is refused rather than read.
  */
-function expandEntities(src: string, out: Out): string {
+export function expandEntities(src: string, out: Out): string {
   const doctype = /<!DOCTYPE[^[>]*\[([\s\S]*?)\]\s*>/.exec(src);
   if (!doctype) return src;
   const subset = doctype[1];
@@ -1993,7 +2005,14 @@ function expandEntities(src: string, out: Out): string {
  * upper-case base name (see the header). Throws an Error that says it is not an SVG when the text does not
  * read as XML or its root is not svg.
  */
-export function parseSvgReport(text: string, images: ReadonlyMap<string, Uint8Array> = new Map()): SvgReport {
+/**
+ * The reader with its document read: the entities expanded, the root checked, each id and parent recorded and the
+ * style sheets parsed (the setup parseSvgReport starts from). Throws the same errors as parseSvgReport.
+ */
+export function setUp(text: string, images: ReadonlyMap<string, Uint8Array> = new Map()): { reader: Reader; root: XmlNode } {
+  // a fresh read starts at the initial font size: the root's own lengths (its clip-path box) are taken in it, not in
+  // the last element of an earlier read
+  emPx = DEFAULT_FONT;
   const reader = new Reader(images);
   const src = expandEntities(text.replace(/^\ufeff/, ""), reader.out);
   let root: XmlNode;
@@ -2016,6 +2035,11 @@ export function parseSvgReport(text: string, images: ReadonlyMap<string, Uint8Ar
   }
   const sheets = findAll(root, "style");
   reader.rules = parseSheet(sheets.map((s) => s.text).join("\n"), reader.out);
+  return { reader, root };
+}
+
+export function parseSvgReport(text: string, images: ReadonlyMap<string, Uint8Array> = new Map()): SvgReport {
+  const { reader, root } = setUp(text, images);
 
   // the root's size and viewBox: the user units are the viewBox's, scaled to the size in millimetres
   const vb = parseViewBox(root.attrs.viewBox);
@@ -2074,4 +2098,55 @@ export function parseSvg(text: string, images: ReadonlyMap<string, Uint8Array> =
 /** A paint's opacity (its colour's alpha times the opacities over it) as a style field: none when it is opaque. */
 function seeThrough(alpha: number): { opacity?: number } {
   return alpha < 0.999 ? { opacity: Math.max(0, alpha) } : {};
+}
+
+/** The style table of a document for the checks: every element in document order, its declarations, computed style, fill, stroke and dash. */
+export function styleTable(text: string): { rows: unknown[]; notes: Record<string, number> } {
+  const { reader, root } = setUp(text);
+  const rows: unknown[] = [];
+  const paintValue = (p: Paint | null): unknown => (p === null ? null : p.gradient ? { rgb: p.rgb, alpha: p.alpha, approx: p.approx, gradient: p.gradient } : { rgb: p.rgb, alpha: p.alpha, approx: p.approx });
+  const row = (el: XmlNode): void => {
+    const d = reader.declOf(el);
+    const style = reader.styleOf(INITIAL, d);
+    const geo: PaintGeo = { m: ID, box: { x0: 0, y0: 0, x1: 10, y1: 5 } };
+    const f = d.get("fill");
+    const s = d.get("stroke");
+    const color = d.get("color") ?? "black";
+    rows.push({
+      decls: [...d],
+      style,
+      fill: f === undefined ? null : paintValue(reader.paintOf(f, color, geo)),
+      stroke: s === undefined ? null : paintValue(reader.paintOf(s, color)),
+      dash: reader.dashOf(d.get("stroke-dasharray") ?? "none", 2) ?? null,
+    });
+  };
+  const walk = (el: XmlNode): void => {
+    row(el);
+    for (const c of el.children) walk(c);
+  };
+  walk(root);
+  return { rows, notes: reader.out.notes };
+}
+
+/**
+ * The shapes of a document as the reader draws them, for the checks: every element in document order (a text element
+ * gives its runs and not its children), each with the style it cascades to, in a 300 by 150 viewport.
+ */
+export function shapesTable(text: string): { entities: unknown[]; notes: Record<string, number> } {
+  const { reader, root } = setUp(text);
+  reader.vb = { x: 0, y: 0, w: 300, h: 150 };
+  reader.diag = Math.hypot(300, 150) / Math.SQRT2;
+  const walk = (el: XmlNode, parentM: M, parent: CStyle): void => {
+    const style = reader.styleOf(parent, reader.declOf(el));
+    const m = mul(parentM, parseTransform(el.attrs.transform));
+    const name = localOf(el.name);
+    if (name === "text") {
+      reader.text(el, m, style, "0");
+      return;
+    }
+    reader.shape(name, el, m, style, "0");
+    for (const c of el.children) walk(c, m, style);
+  };
+  walk(root, ID, INITIAL);
+  return { entities: reader.out.entities, notes: reader.out.notes };
 }

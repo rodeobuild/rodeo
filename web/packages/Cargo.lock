@@ -407,6 +407,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-svg"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-emf",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-tekla"
 version = "0.1.0"
 dependencies = [

@@ -52,6 +52,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   shapefile: () => new URL("../../packages/shapefile/shapefile.wasm", import.meta.url),
   step: () => new URL("../../packages/step/step.wasm", import.meta.url),
   stl: () => new URL("../../packages/stl/stl.wasm", import.meta.url),
+  svg: () => new URL("../../packages/svg/svg.wasm", import.meta.url),
   tekla: () => new URL("../../packages/tekla/tekla.wasm", import.meta.url),
   u3d: () => new URL("../../packages/u3d/u3d.wasm", import.meta.url),
   usd: () => new URL("../../packages/usd/usd.wasm", import.meta.url),
