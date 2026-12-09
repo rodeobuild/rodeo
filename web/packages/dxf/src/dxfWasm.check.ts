@@ -17,6 +17,7 @@ import {
   blocksOf,
   dxfCodePage,
   dxfHeaderVariables as dxfHeaderVariablesTs,
+  dxfMlineStyles as dxfMlineStylesTs,
   dxfTextDecoder,
   entriesOf,
   headerNum,
@@ -25,7 +26,7 @@ import {
   sectionsOf,
   tablesOf,
 } from "./read.ts";
-import { dxfHeaderVariables } from "./index.ts";
+import { dxfHeaderVariables, dxfMlineStyles } from "./index.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -449,12 +450,64 @@ const insTs = (file: string | Uint8Array): number => insUnits(sectionsOf(readPai
   check(!bad, `aciColor of ${values.length} indices, whole, fractional and out of range, the same${bad ? `: ${bad}` : ""}`);
 }
 
+/** A made-up OBJECTS section: MLINESTYLE objects with their groups in any order, and other objects that share their handles. */
+function objectsFile(r: () => number): string {
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)];
+  const handles = ["1A", "1a", "2B", "2B", "ff", "0", "", "  3c ", "NOPE", "1F"];
+  const values = ["1", "-0.5", "0", "7", "256", "12.75", "1e3", "NaN", "", "abc", "16777215", "16777216", "-1", "4294967297", "BYLAYER", "bylayer", "Dashed", "CONTINUOUS", "  byblock ", "Ünï", "1.5e400"];
+  const out: string[] = ["0", "SECTION", "2", "OBJECTS"];
+  const objects = 1 + Math.floor(r() * 6);
+  for (let k = 0; k < objects; k++) {
+    const type = pick(["MLINESTYLE", "MLINESTYLE", "MLINESTYLE", "DICTIONARY", "GROUP"]);
+    out.push("0", type);
+    if (r() < 0.9) out.push("5", pick(handles));
+    if (r() < 0.8) out.push("2", pick(["STANDARD", "  Wall  ", "", "Dup"]));
+    if (r() < 0.8) out.push("70", pick(["0", "1", "2", "3", "16", "32", "64", "256", "512", "1024", "2047", "1000000000", "-5", "4294967295", "x", "2.5"]));
+    const elements = Math.floor(r() * 5);
+    if (r() < 0.5) out.push("62", pick(values));
+    if (r() < 0.3) out.push("420", pick(values));
+    for (let j = 0; j < elements; j++) {
+      out.push("49", pick(values));
+      if (r() < 0.7) out.push("62", pick(values));
+      if (r() < 0.4) out.push("420", pick(values));
+      if (r() < 0.6) out.push("6", pick(values));
+      if (r() < 0.3) out.push("51", pick(values), "52", pick(values));
+    }
+    if (r() < 0.3) out.push("3", pick(values));
+  }
+  out.push("0", "ENDSEC", "0", "EOF");
+  let text = "";
+  for (let i = 0; i < out.length; i += 2) text += `${out[i].padStart(r() < 0.1 ? 3 : 1, " ")}\n${out[i + 1]}\n`;
+  return text;
+}
+
+const mlineTs = (file: string | Uint8Array): unknown => dxfMlineStylesTs(file);
+
+{
+  const r = rng(6060);
+  const before = firstDiff;
+  for (let k = 0; k < 1200 * ROUNDS; k++) {
+    const text = objectsFile(r);
+    compareOp(6, text, mlineTs, `mline styles ${k}`);
+    compareOp(6, new TextEncoder().encode(text), mlineTs, `mline styles bytes ${k}`);
+    compareOp(6, text.slice(0, Math.floor(r() * text.length)), mlineTs, `cut mline styles ${k}`);
+  }
+  for (const path of sampleFiles) {
+    const bytes = new Uint8Array(readFileSync(path));
+    const binary = bytes.length >= 22 && new TextDecoder("latin1").decode(bytes.subarray(0, 18)) === "AutoCAD Binary DXF";
+    const data: string | Uint8Array = binary ? bytes : asciiText(bytes);
+    compareOp(6, data, mlineTs, `${path} mline styles`);
+  }
+  check(firstDiff === before, `MLINESTYLE objects of made-up and sample files read the same${firstDiff ? `: ${firstDiff}` : ""}`);
+}
+
 // ---- routing: index.ts gives read.ts's result with the module out -------------------------------------------------
 
 await wasm.use(null);
 {
   const sample = new TextEncoder().encode("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n9\n$EXTMIN\n10\n1\n20\n2\n30\n3\n0\nENDSEC\n0\nEOF\n");
   check(!differ(dxfHeaderVariables(sample), dxfHeaderVariablesTs(sample)), "with the module out, index.ts's dxfHeaderVariables gives read.ts's");
+  check(!differ(dxfMlineStyles(sample), dxfMlineStylesTs(sample)), "with the module out, index.ts's dxfMlineStyles gives read.ts's");
 }
 
 console.log(`${compared.toLocaleString("en")} inputs compared; ${handed} handed to the TypeScript (a code page only the engine decodes)`);

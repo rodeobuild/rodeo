@@ -5,9 +5,11 @@
 //! Operations, each with [text or bytes] unless noted:
 //!   1 dxfHeaderVariables           2 the tables (tablesOf with $LTSCALE)    3 the blocks (blocksOf of BLOCKS)
 //!   4 $INSUNITS as a number        5 aciColor of [a number]
+//!   6 dxfMlineStyles (the MLINESTYLE objects of OBJECTS by handle; numbered 6 because 2 to 5 are the steps above)
 
 pub mod blocks;
 pub mod entry;
+pub mod objects;
 pub mod ordered;
 pub mod read;
 pub mod tables;
@@ -79,6 +81,11 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 Some(n) => Ok(Value::Num(tables::aci_color(n))),
                 None => Err(rodeo_format::wasm::to_typescript("aciColor of something that is not a number")),
             }
+        }
+        6 => {
+            let (pairs, sections) = file_parts(input_of(input.at(0))?)?;
+            let objects = objects::objects_by_handle(&section_entries(&pairs, &sections, "OBJECTS"));
+            Ok(objects::mline_styles_value(&objects))
         }
         _ => Err(format!("no operation {op}")),
     }

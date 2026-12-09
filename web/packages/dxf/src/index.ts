@@ -5,7 +5,7 @@
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { dxfSpec } from "./info.ts";
-import { dxfCodePage, dxfHeaderVariables as dxfHeaderVariablesTs, dxfTextDecoder, type DxfDrawing, type DxfHeaderValue, isBinaryDxf, parseDxf } from "./read.ts";
+import { dxfCodePage, dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, dxfTextDecoder, type DxfDrawing, type DxfHeaderValue, isBinaryDxf, type MlineStyle, parseDxf } from "./read.ts";
 import { wasm } from "./wasm.ts";
 import { type DxfVersion, exportDxf } from "./write.ts";
 
@@ -24,6 +24,18 @@ export function dxfHeaderVariables(input: string | Iterable<string> | Uint8Array
     if (vars !== NO_WASM) return vars as Map<string, DxfHeaderValue>;
   }
   return dxfHeaderVariablesTs(input);
+}
+
+/**
+ * The MLINESTYLE objects of a DXF file by handle (read in dxf.wasm once `wasm` has the module, else in read.ts): the same
+ * Map either way. Text or bytes are routed; pieces of text (an Iterable) stay in read.ts.
+ */
+export function dxfMlineStyles(input: string | Iterable<string> | Uint8Array): Map<string, MlineStyle> {
+  if (typeof input === "string" || input instanceof Uint8Array) {
+    const styles = wasm.call(6, [input]);
+    if (styles !== NO_WASM) return styles as Map<string, MlineStyle>;
+  }
+  return dxfMlineStylesTs(input);
 }
 
 /**
