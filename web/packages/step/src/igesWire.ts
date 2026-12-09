@@ -13,7 +13,8 @@
 // and a subfigure's entities, which only the instance draws), and everything not listed. The counts say what was
 // drawn and what was left out, and why.
 
-import { arcSamples, conicSamples, curveSamples, edgeList, levelNamesOf, notesOfEntity, num, point, readIgesText, unitMillimetresOf, type IgesEntity, type IgesFile, type IgesNote } from "./igesRead.ts";
+import { decodeLatin1 } from "@rodeo.build/format";
+import { arcSamples, conicSamples, curveSamples, edgeList, hasParam, levelNamesOf, notesOfEntity, num, point, readIgesText, unitMillimetresOf, type IgesEntity, type IgesFile, type IgesNote } from "./igesRead.ts";
 
 export type Point3 = [number, number, number];
 
@@ -133,6 +134,9 @@ export function cubicSplineSamples(e: IgesEntity, steps = 8): Point3[] | null {
   if (num(e.params[0]) !== 3) return null;
   const n = num(e.params[3]);
   if (!(Number.isInteger(n) && n >= 1)) return null;
+  // the coefficients begin after the breakpoints: with no parameters there, no layout fits (and the loop below would
+  // read N + 1 breakpoints past the data for a corrupt count)
+  if (5 + n >= e.params.length) return null;
   const knots: number[] = [];
   for (let i = 0; i <= n; i++) knots.push(num(e.params[4 + i]));
   const rest = e.params.slice(4 + n + 1).map((v) => num(v));
@@ -174,8 +178,9 @@ function boundaryRefs(f: IgesFile, e: IgesEntity): number[] {
   if (e.type === 141) return pick(p.map((_, i) => i).filter((i) => i >= 2));
   if (e.type === 143) return pick(p.map((_, i) => i).filter((i) => i >= 2));
   if (e.type === 144) {
+    // the inner boundaries the count gives, and no more than the parameters hold (past them the pointers are 0)
     const inner = num(p[2]);
-    return pick([3, ...Array.from({ length: Math.max(0, inner) }, (_, i) => 4 + i)]);
+    return pick([3, ...Array.from({ length: Math.min(Math.max(0, inner), p.length) }, (_, i) => 4 + i)]);
   }
   return [];
 }
@@ -184,7 +189,10 @@ function boundaryRefs(f: IgesFile, e: IgesEntity): number[] {
 function subfigureOrCompositeChildren(e: IgesEntity, at: number): number[] {
   const n = num(e.params[at]);
   const out: number[] = [];
-  for (let i = 1; i <= n; i++) out.push(num(e.params[at + i]));
+  for (let i = 1; i <= n; i++) {
+    if (!hasParam(e.params, at + i)) break; // past the data the pointers are 0, which the filter drops anyway
+    out.push(num(e.params[at + i]));
+  }
   return out.filter((v) => Number.isInteger(v) && v > 0);
 }
 
@@ -192,7 +200,10 @@ function subfigureOrCompositeChildren(e: IgesEntity, at: number): number[] {
 function definitionChildren(e: IgesEntity): number[] {
   const n = num(e.params[2]);
   const out: number[] = [];
-  for (let i = 0; i < n; i++) out.push(num(e.params[3 + i]));
+  for (let i = 0; i < n; i++) {
+    if (!hasParam(e.params, 3 + i)) break; // as subfigureOrCompositeChildren: the rest are 0, and dropped
+    out.push(num(e.params[3 + i]));
+  }
   return out.filter((v) => Number.isInteger(v) && v > 0);
 }
 
@@ -236,7 +247,7 @@ function ownGeometry(f: IgesFile, e: IgesEntity, depth: number, fallback: number
       const chained: Point3[] = [];
       for (const child of definitionOf(f, e)) {
         const cg = geometryOf(f, child, depth + 1, level, {}, skipped);
-        for (const l of cg.lines) chained.push(...l.points);
+        for (const l of cg.lines) for (const q of l.points) chained.push(q);
       }
       if (chained.length < 2) {
         count(skipped, "composite with no curve (102)");
@@ -251,13 +262,19 @@ function ownGeometry(f: IgesFile, e: IgesEntity, depth: number, fallback: number
         const n = num(e.params[1]);
         const zt = num(e.params[2]);
         const pts: Point3[] = [];
-        for (let i = 0; i < n; i++) pts.push([num(e.params[3 + 2 * i]), num(e.params[4 + 2 * i]), zt]);
+        for (let i = 0; i < n; i++) {
+          if (!hasParam(e.params, 3 + 2 * i)) break;
+          pts.push([num(e.params[3 + 2 * i]), num(e.params[4 + 2 * i]), zt]);
+        }
         if (pts.length < 2) return { lines, points, notes };
         lines.push(piece(pts, level));
       } else if (e.form === 12) {
         const n = num(e.params[1]);
         const pts: Point3[] = [];
-        for (let i = 0; i < n; i++) pts.push(point(e.params, 2 + 3 * i));
+        for (let i = 0; i < n; i++) {
+          if (!hasParam(e.params, 2 + 3 * i)) break;
+          pts.push(point(e.params, 2 + 3 * i));
+        }
         if (pts.length < 2) return { lines, points, notes };
         lines.push(piece(pts, level));
       } else {
@@ -304,9 +321,9 @@ function ownGeometry(f: IgesFile, e: IgesEntity, depth: number, fallback: number
       const place2 = (p: Point3): Point3 => [s * p[0] + origin[0], s * p[1] + origin[1], s * p[2] + origin[2]];
       for (const child of definitionChildrenOf(f, def)) {
         const cg = mapGeometry(geometryOf(f, child, depth + 1, level, drawn, skipped), place2);
-        lines.push(...cg.lines);
-        points.push(...cg.points);
-        notes.push(...cg.notes);
+        for (const l of cg.lines) lines.push(l);
+        for (const q of cg.points) points.push(q);
+        for (const n of cg.notes) notes.push(n);
       }
       break;
     }
@@ -348,7 +365,7 @@ export function wireOf(f: IgesFile, names: ReadonlyMap<number, string> = new Map
   // composites' parts: each is drawn only through its use
   const bounding = new Set<number>();
   const queue: number[] = [];
-  for (const e of f.entities.values()) if (e.type === 141 || e.type === 142 || e.type === 143 || e.type === 144) queue.push(...boundaryRefs(f, e));
+  for (const e of f.entities.values()) if (e.type === 141 || e.type === 142 || e.type === 143 || e.type === 144) for (const r of boundaryRefs(f, e)) queue.push(r);
   // a solid's edge list (504) names the curves of its edges: those are the solid's outline, which occt draws with it
   for (const e of f.entities.values()) if (e.type === 504) for (const ed of edgeList(e)) queue.push(ed.curve);
   while (queue.length > 0) {
@@ -357,7 +374,7 @@ export function wireOf(f: IgesFile, names: ReadonlyMap<number, string> = new Map
     const t = f.entities.get(p);
     if (!t) continue;
     bounding.add(p);
-    queue.push(...boundaryRefs(f, t));
+    for (const r of boundaryRefs(f, t)) queue.push(r);
   }
   const definitions = new Set<number>();
   const consumed = new Set<number>();
@@ -407,7 +424,7 @@ export function textShapesOf(w: IgesWire): { shape: { kind: "text"; at: { x: num
  */
 export function wireOfBytes(bytes: Uint8Array): IgesWire | null {
   try {
-    const f = readIgesText(new TextDecoder("latin1").decode(bytes));
+    const f = readIgesText(decodeLatin1(bytes));
     return wireOf(f, levelNamesOf(f));
   } catch {
     return null;
