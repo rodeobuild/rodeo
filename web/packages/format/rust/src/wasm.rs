@@ -135,7 +135,7 @@ pub unsafe fn call(op: u32, p: *mut u8, len: usize, f: fn(u32, Value) -> Result<
     #[cfg(target_arch = "wasm32")]
     doubling::reserve(len.saturating_mul(RESERVE_PER_BYTE).min(MAX_RESERVE));
     let input = Vec::from_raw_parts(p, len, len.max(1));
-    let parsed = value::from_bytes(&input);
+    let parsed = value::from_bytes(&input).map(unpacked);
     drop(input);
     // the last result's room goes first, so a big model's bytes are not held twice
     OUT.with(|o| *o.borrow_mut() = Vec::new());
@@ -146,6 +146,16 @@ pub unsafe fn call(op: u32, p: *mut u8, len: usize, f: fn(u32, Value) -> Result<
     };
     OUT.with(|o| *o.borrow_mut() = bytes);
     status
+}
+
+/// The input as an operation reads it. wasm.ts sends a plain number[] packed (Nums, one f64 each), so an argument list
+/// of numbers alone (`[sides, faces]`) would read as no array at all, and `input.at(i)` as undefined: the top-level
+/// value is given as an array of numbers instead. A nested number[] stays packed (read it with `Value::nums`).
+fn unpacked(v: Value) -> Value {
+    match v {
+        Value::Nums(n) => Value::Arr(n.into_iter().map(Value::Num).collect()),
+        other => other,
+    }
 }
 
 pub fn out_ptr() -> *const u8 {

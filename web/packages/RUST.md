@@ -32,7 +32,9 @@ own). [format/rust](format/rust) is `rodeo-format`, which every crate builds on:
   the rest for typed arrays. Keys come out in the order they were set; integer-like keys come first, as in any
   JavaScript object. A key is a `Key`: a `&'static str` the crate names costs no allocation, so name keys with
   literals; a key made from the file's data is a `String` (`.set(name.clone(), v)`, or `(k.into(), v)` when building
-  `Value::Obj` from pairs).
+  `Value::Obj` from pairs). Going in, a plain `number[]` crosses packed as `Value::Nums`, which `.at(i)` does not
+  index: read a number list with `.nums()` (any form it comes in). An operation's whole input, when it is numbers
+  alone (`[sides, faces]`), is unpacked for it by wasm.rs, so `input.at(i)` reads its arguments.
 - `js.rs`: JavaScript's own rules where Rust's differ. Use these, never Rust's own, wherever the TypeScript does the
   same thing:
   - numbers: `round` (`Math.round`), `min`, `max`, `min_of`, `max_of` (NaN and -0 as `Math.min`/`max`), `sign`,

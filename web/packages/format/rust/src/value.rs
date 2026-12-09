@@ -245,6 +245,20 @@ impl Value {
         }
     }
 
+    /// A list of numbers in any form it crosses in: a plain number[] (packed as Nums), a typed array, or an array of
+    /// values (NaN for an item that is not a number, as JavaScript's arithmetic reads it); None for anything else.
+    pub fn nums(&self) -> Option<Vec<f64>> {
+        match self {
+            Value::Nums(n) | Value::F64s(n) => Some(n.clone()),
+            Value::F32s(n) => Some(n.iter().map(|&x| x as f64).collect()),
+            Value::I32s(n) => Some(n.iter().map(|&x| x as f64).collect()),
+            Value::U32s(n) => Some(n.iter().map(|&x| x as f64).collect()),
+            Value::U16s(n) => Some(n.iter().map(|&x| x as f64).collect()),
+            Value::Arr(a) => Some(a.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect()),
+            _ => None,
+        }
+    }
+
     /// The entries of a Map (or an object's keys as strings).
     pub fn entries(&self) -> Vec<(&Value, &Value)> {
         match self {
