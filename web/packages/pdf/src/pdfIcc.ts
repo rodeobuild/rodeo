@@ -248,6 +248,9 @@ export function iccCmykColor(b: Uint8Array): IccCmykColor | null {
     const strides = [grid ** 3 * outCh, grid ** 2 * outCh, grid * outCh, outCh];
     return {
       rgb: (c, m, y, k) => {
+        // a NaN component has no place in the table: DataView reads NaN as offset 0 (the profile's first bytes), so it
+        // gives NaN here, as the lut8 reads of undefined already do (the module does the same)
+        if (Number.isNaN(c) || Number.isNaN(m) || Number.isNaN(y) || Number.isNaN(k)) return [NaN, NaN, NaN];
         const x = [c, m, y, k].map((t, ch) => inCurves[ch](t));
         const pos = x.map((t) => clamp01(t) * (grid - 1));
         const lo = pos.map((p) => Math.min(grid - 2, Math.floor(p)));

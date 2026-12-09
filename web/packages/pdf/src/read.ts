@@ -2009,7 +2009,7 @@ export async function functionOutputs(r: Reader, fo: Obj, x: readonly number[]):
  * vertex's parameter. Vertices are byte-aligned in type 4 and patches in types 6 and 7; a lattice (type 5)
  * is read as it comes. Null when the mesh has no colour to read.
  */
-async function meshAverage(r: Reader, sh: Stream, type: number, cs: ColorSpace, fn: Obj | null): Promise<number[] | null> {
+export async function meshAverage(r: Reader, sh: Stream, type: number, cs: ColorSpace, fn: Obj | null): Promise<number[] | null> {
   const d = sh.dict;
   const bpcoord = num(r.get(d.get("BitsPerCoordinate")));
   const bpcomp = num(r.get(d.get("BitsPerComponent")));
@@ -2086,7 +2086,7 @@ interface Plane {
  * The paint of a stencil mask's samples, one byte a sample in rows of whole bytes: 255 where the sample is
  * the one that paints (0 under the default Decode, 1 under [1 0]), else 0. Null when the data is too short.
  */
-function stencilPaint(data: Uint8Array, width: number, height: number, paintBit: number): Uint8Array | null {
+export function stencilPaint(data: Uint8Array, width: number, height: number, paintBit: number): Uint8Array | null {
   const rowBits = Math.ceil(width / 8);
   if (data.length < rowBits * height) return null;
   const out = new Uint8Array(width * height);
@@ -2134,7 +2134,7 @@ function profileCmyk(r: Reader, s: Stream): Promise<IccCmykColor | null> {
 }
 
 /** An image's colour space as the picture reader takes it; null for one it doesn't (CMYK, Lab, separations, patterns). */
-async function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): Promise<ImageSpace | null> {
+export async function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): Promise<ImageSpace | null> {
   const v = r.get(o);
   const name = nameOf(v);
   if (name === "DeviceGray" || name === "G" || name === "CalGray") return { channels: 1, lookup: null };
@@ -2213,9 +2213,15 @@ const INLINE_SPACES: Record<string, string> = { G: "DeviceGray", RGB: "DeviceRGB
 /** The abbreviated filter names an inline picture may use (Table 94), in full. */
 const INLINE_FILTERS: Record<string, string> = { AHx: "ASCIIHexDecode", A85: "ASCII85Decode", LZW: "LZWDecode", Fl: "FlateDecode", RL: "RunLengthDecode", CCF: "CCITTFaxDecode", DCT: "DCTDecode" };
 
+/**
+ * An abbreviation of an inline picture: its full name when the table has the key as its own (`Object.hasOwn`: a name
+ * such as `constructor` or `toString` read from the file must not find Object.prototype's members), else the name itself.
+ */
+const ownAbbrev = (table: Record<string, string>, key: string): string => (Object.hasOwn(table, key) ? table[key] : key);
+
 /** An inline picture's colour space with its abbreviations spelt out, its base space of an Indexed space too. */
 function expandInlineSpace(o: Obj): Obj {
-  const full = (x: Obj): Obj => (x instanceof Name ? new Name(INLINE_SPACES[x.v] ?? x.v) : x);
+  const full = (x: Obj): Obj => (x instanceof Name ? new Name(ownAbbrev(INLINE_SPACES, x.v)) : x);
   if (Array.isArray(o)) return o.map((x, i) => (i <= 1 ? full(x) : x));
   return full(o);
 }
@@ -2224,12 +2230,12 @@ function expandInlineSpace(o: Obj): Obj {
 function inlineFilterNames(dict: Dict): string[] {
   const f = dict.get("Filter");
   const names = Array.isArray(f) ? f : f === undefined ? [] : [f];
-  return names.map((x) => (x instanceof Name ? (INLINE_FILTERS[x.v] ?? x.v) : "")).filter((x) => x !== "");
+  return names.map((x) => (x instanceof Name ? ownAbbrev(INLINE_FILTERS, x.v) : "")).filter((x) => x !== "");
 }
 
 /** The colour channels of a colour space an inline picture names directly, or null when it names a resource. */
 function inlineChannels(o: Obj | undefined): number | null {
-  const n = o instanceof Name ? (INLINE_SPACES[o.v] ?? o.v) : null;
+  const n = o instanceof Name ? ownAbbrev(INLINE_SPACES, o.v) : null;
   if (n === "DeviceGray" || n === "Indexed") return 1;
   if (n === "DeviceRGB") return 3;
   if (n === "DeviceCMYK") return 4;
@@ -2241,7 +2247,7 @@ function inlineChannels(o: Obj | undefined): number | null {
  * Unfiltered data has a known length, which is taken when the EI follows it; otherwise the data runs to
  * the first EI that has white space or a delimiter on both sides. Null when the picture is not well formed.
  */
-function inlineImage(b: Uint8Array, from: number): { dict: Dict; data: Uint8Array; end: number } | null {
+export function inlineImage(b: Uint8Array, from: number): { dict: Dict; data: Uint8Array; end: number } | null {
   const lex = new Lexer(b, from);
   const dict: Dict = new Map();
   for (;;) {
@@ -2253,7 +2259,7 @@ function inlineImage(b: Uint8Array, from: number): { dict: Dict; data: Uint8Arra
     if (!(k instanceof Name)) return null;
     const v = lex.object();
     if (v === undefined || v instanceof Op) return null;
-    const key = INLINE_KEYS[k.v] ?? k.v;
+    const key = ownAbbrev(INLINE_KEYS, k.v);
     dict.set(key, key === "ColorSpace" ? expandInlineSpace(v) : v);
   }
   let start = lex.pos + 1;
@@ -2297,7 +2303,12 @@ function textFollows(b: Uint8Array, at: number): boolean {
 
 const PNG_SIGNATURE = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
 
-/** zlib data (RFC 1950) of `data`, by the browser's or Node's deflate stream. */
+/**
+ * zlib data (RFC 1950) of `data`, by the browser's or Node's deflate stream. Its bytes are the engine's own zlib's, so a
+ * PNG's bytes differ between engines (its pixels do not); it is kept for speed: on a 23 MB picture it takes 0.64 s where
+ * @rodeo.build/codecs' deflate takes 1.1 s in its module and 1.5 s in TypeScript. The module's pngOf (pdf.wasm's probe 75)
+ * deflates with codecs' Rust, so pdfColourWasm.check.ts compares the PNGs' chunks with their image data inflated.
+ */
 async function zlib(data: Uint8Array): Promise<Uint8Array> {
   const cs = new CompressionStream("deflate");
   const writer = cs.writable.getWriter();
@@ -2314,7 +2325,7 @@ async function zlib(data: Uint8Array): Promise<Uint8Array> {
 }
 
 /** A PNG of `px`, RGBA pixels `width` by `height`; its alpha channel is written only when `alpha` is set. */
-async function pngOf(px: Uint8Array, width: number, height: number, alpha: boolean): Promise<Uint8Array> {
+export async function pngOf(px: Uint8Array, width: number, height: number, alpha: boolean): Promise<Uint8Array> {
   const ch = alpha ? 4 : 3;
   const row = width * ch + 1;
   // each row starts with its filter type, 0 for none
@@ -2363,7 +2374,7 @@ export function mul(m: M6, n: M6): M6 {
 
 const apply = (m: M6, x: number, y: number): Pt => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
 
-interface ColorSpace {
+export interface ColorSpace {
   /** components a colour takes */
   readonly n: number;
   /** the colour it starts with when chosen: black, or full tint */
@@ -2612,7 +2623,7 @@ function labSpace(r: Reader, o: Obj | undefined): ColorSpace {
 }
 
 /** A PDF text string as text: UTF-16BE behind a byte order mark, else Latin-1. */
-function textOf(o: Obj | undefined): string | undefined {
+export function textOf(o: Obj | undefined): string | undefined {
   if (!(o instanceof Uint8Array)) return undefined;
   if (o[0] === 0xfe && o[1] === 0xff) {
     let s = "";
@@ -2626,7 +2637,7 @@ function textOf(o: Obj | undefined): string | undefined {
 const refNum = (o: Obj | undefined): number | null => (o instanceof Ref ? o.num : null);
 
 /** The object numbers of the references in an array (or of one reference), resolved through the reader. */
-function refsIn(r: Reader, o: Obj | undefined): number[] {
+export function refsIn(r: Reader, o: Obj | undefined): number[] {
   const v = r.get(o);
   const list: Obj[] = Array.isArray(v) ? v : o === undefined || o === null ? [] : [o];
   return list.map(refNum).filter((n): n is number => n !== null);
@@ -2641,7 +2652,7 @@ interface OptionalContent {
 const NO_CONTENT: OptionalContent = { names: new Map(), off: new Set() };
 
 /** Reads /OCProperties: the groups' names, and which are off by the default configuration /D. */
-function optionalContent(r: Reader, root: Dict): OptionalContent {
+export function optionalContent(r: Reader, root: Dict): OptionalContent {
   const props = r.get(root.get("OCProperties"));
   if (!isDict(props)) return NO_CONTENT;
   const names = new Map<number, string>();
@@ -2759,7 +2770,7 @@ interface FormInfo {
  * A widget's text field: its full name, value and default appearance, each inherited down the /Parent chain.
  * Null when the field is not a text field (/FT /Tx).
  */
-function formText(r: Reader, a: Dict): { name: string; value: string | null; da: string | null } | null {
+export function formText(r: Reader, a: Dict): { name: string; value: string | null; da: string | null } | null {
   const up = (key: string): Obj | undefined => {
     let d: Dict | null = a;
     for (let depth = 0; d && depth < 32; depth++) {
@@ -2790,7 +2801,7 @@ function formText(r: Reader, a: Dict): { name: string; value: string | null; da:
  * The resources a field's text is drawn with: the form's /DR fonts, and Helvetica under the name the default
  * appearance gives when the form has no such font.
  */
-function formResources(r: Reader, dr: Dict | null, font: string): Dict {
+export function formResources(r: Reader, dr: Dict | null, font: string): Dict {
   const fonts: Dict = new Map();
   const listed = dr ? r.get(dr.get("Font")) : null;
   if (isDict(listed)) for (const [k, v] of listed) fonts.set(k, v);
@@ -2808,6 +2819,103 @@ function formResources(r: Reader, dr: Dict | null, font: string): Dict {
   return new Map<string, Obj>([["Font", fonts]]);
 }
 
+/** The colour space an object names (Painter.colorSpace): device names, a resource name, or an array. */
+export async function colorSpaceOf(r: Reader, o: Obj, res: Dict | null): Promise<ColorSpace> {
+  let v = r.get(o);
+  const n = nameOf(v);
+  if (n === "DeviceGray" || n === "G" || n === "CalGray") return DEVICE_GRAY;
+  if (n === "DeviceRGB" || n === "RGB" || n === "CalRGB") return DEVICE_RGB;
+  if (n === "DeviceCMYK" || n === "CMYK") return DEVICE_CMYK;
+  if (n === "Pattern") return PATTERN;
+  if (n !== null) {
+    const named = res ? r.get(res.get("ColorSpace")) : null;
+    v = isDict(named) ? r.get(named.get(n)) : null;
+    if (v === null) return DEVICE_GRAY;
+    if (nameOf(v)) return colorSpaceOf(r, v, null);
+  }
+  if (!Array.isArray(v) || v.length === 0) return DEVICE_GRAY;
+  const family = nameOf(r.get(v[0]));
+  switch (family) {
+    case "ICCBased": {
+      const s = r.get(v[1]);
+      const comps = s instanceof Stream ? num(r.get(s.dict.get("N")), 3) : 3;
+      if (comps === 4) {
+        // a CMYK profile whose A2B0 table Rodeo reads converts through it; otherwise the device CMYK rule
+        const cmyk = s instanceof Stream ? await profileCmyk(r, s) : null;
+        return cmyk ? cmykIccSpace(cmyk) : DEVICE_CMYK;
+      }
+      const icc = s instanceof Stream ? await profileColor(r, s) : null;
+      // a profile Rodeo reads gives its own colours, converted to sRGB; one it doesn't takes its /Alternate space, else the device space of its components
+      if (!icc && s instanceof Stream && s.dict.has("Alternate")) return colorSpaceOf(r, s.dict.get("Alternate") ?? null, res);
+      if (comps === 1) return icc ? iccSpace(1, icc) : DEVICE_GRAY;
+      return icc ? iccSpace(3, icc) : DEVICE_RGB;
+    }
+    case "CalRGB":
+      return DEVICE_RGB;
+    case "Lab":
+      return labSpace(r, v[1]);
+    case "CalGray":
+      return DEVICE_GRAY;
+    case "Indexed":
+    case "I": {
+      const base = await colorSpaceOf(r, v[1] ?? null, res);
+      const hival = num(r.get(v[2]));
+      const lookup = r.get(v[3]);
+      const table = lookup instanceof Uint8Array ? lookup : null;
+      return {
+        n: 1,
+        initial: [0],
+        rgb: (c) => {
+          const i = Math.max(0, Math.min(hival, Math.round(c[0] ?? 0)));
+          if (!table) return gray(0);
+          // a table byte is 0 to 255 across its base component's range (0 to 1 but for Lab: ISO 32000-1, 8.6.6.3)
+          return base.rgb(Array.from({ length: base.n }, (_, k) => {
+            const lo = base.range?.[2 * k] ?? 0;
+            const hi = base.range?.[2 * k + 1] ?? 1;
+            return lo + ((table[i * base.n + k] ?? 0) / 255) * (hi - lo);
+          }));
+        },
+      };
+    }
+    case "Separation":
+    case "DeviceN": {
+      // the colorants: a Separation names one, a DeviceN names each of its components
+      const names = r.get(v[1]);
+      const colorants = family === "DeviceN" && Array.isArray(names) ? names.map((x) => nameOf(r.get(x)) ?? "") : [nameOf(names) ?? ""];
+      const comps = colorants.length;
+      const ones = Array.from({ length: comps }, () => 1);
+      // the spec's two special names: None paints nothing, and All is every ink at the tint (black at full tint)
+      if (colorants.every((x) => x === "None")) return { n: comps, initial: ones, rgb: () => null };
+      if (colorants[0] === "All" && comps === 1) return { n: 1, initial: [1], rgb: (c) => gray(1 - clamp01(c[0] ?? 0)) };
+      const alt = await colorSpaceOf(r, v[2] ?? null, res);
+      const tint = await prepareFunctionOutputs(r, v[3] ?? null);
+      // a tint transform Rodeo can't read leaves the colour as the tint alone: full tint black, a tint t gray at 1 - t
+      const fallback = (c: readonly number[]): PdfColor => gray(1 - clamp01(Math.max(...c.slice(0, comps), 0)));
+      if (!tint || alt.n === 0) return { n: comps, initial: ones, rgb: fallback };
+      // the tint transform runs on each colour, cached by its tints to 1/4096 (a colour is set once per fill, not per pixel)
+      const cache = new Map<string, PdfColor | null>();
+      return {
+        n: comps,
+        initial: ones,
+        rgb: (c) => {
+          const input = Array.from({ length: comps }, (_, k) => clamp01(c[k] ?? 0));
+          const key = input.map((x) => Math.round(x * 4096)).join(",");
+          const hit = cache.get(key);
+          if (hit !== undefined) return hit;
+          const out = tint(input);
+          const colour = out && out.length >= alt.n ? alt.rgb(out.slice(0, alt.n)) : fallback(input);
+          if (cache.size > 65536) cache.clear();
+          cache.set(key, colour);
+          return colour;
+        },
+      };
+    }
+    case "Pattern":
+      return PATTERN;
+    default:
+      return DEVICE_GRAY;
+  }
+}
 class Painter {
   readonly paths: PdfPath[] = [];
   readonly texts: PdfText[] = [];
@@ -3866,102 +3974,8 @@ class Painter {
     return split;
   }
 
-  private async colorSpace(o: Obj, res: Dict | null): Promise<ColorSpace> {
-    const r = this.r;
-    let v = r.get(o);
-    const n = nameOf(v);
-    if (n === "DeviceGray" || n === "G" || n === "CalGray") return DEVICE_GRAY;
-    if (n === "DeviceRGB" || n === "RGB" || n === "CalRGB") return DEVICE_RGB;
-    if (n === "DeviceCMYK" || n === "CMYK") return DEVICE_CMYK;
-    if (n === "Pattern") return PATTERN;
-    if (n !== null) {
-      const named = res ? r.get(res.get("ColorSpace")) : null;
-      v = isDict(named) ? r.get(named.get(n)) : null;
-      if (v === null) return DEVICE_GRAY;
-      if (nameOf(v)) return this.colorSpace(v, null);
-    }
-    if (!Array.isArray(v) || v.length === 0) return DEVICE_GRAY;
-    const family = nameOf(r.get(v[0]));
-    switch (family) {
-      case "ICCBased": {
-        const s = r.get(v[1]);
-        const comps = s instanceof Stream ? num(r.get(s.dict.get("N")), 3) : 3;
-        if (comps === 4) {
-          // a CMYK profile whose A2B0 table Rodeo reads converts through it; otherwise the device CMYK rule
-          const cmyk = s instanceof Stream ? await profileCmyk(r, s) : null;
-          return cmyk ? cmykIccSpace(cmyk) : DEVICE_CMYK;
-        }
-        const icc = s instanceof Stream ? await profileColor(r, s) : null;
-        // a profile Rodeo reads gives its own colours, converted to sRGB; one it doesn't takes its /Alternate space, else the device space of its components
-        if (!icc && s instanceof Stream && s.dict.has("Alternate")) return this.colorSpace(s.dict.get("Alternate") ?? null, res);
-        if (comps === 1) return icc ? iccSpace(1, icc) : DEVICE_GRAY;
-        return icc ? iccSpace(3, icc) : DEVICE_RGB;
-      }
-      case "CalRGB":
-        return DEVICE_RGB;
-      case "Lab":
-        return labSpace(r, v[1]);
-      case "CalGray":
-        return DEVICE_GRAY;
-      case "Indexed":
-      case "I": {
-        const base = await this.colorSpace(v[1] ?? null, res);
-        const hival = num(r.get(v[2]));
-        const lookup = r.get(v[3]);
-        const table = lookup instanceof Uint8Array ? lookup : null;
-        return {
-          n: 1,
-          initial: [0],
-          rgb: (c) => {
-            const i = Math.max(0, Math.min(hival, Math.round(c[0] ?? 0)));
-            if (!table) return gray(0);
-            // a table byte is 0 to 255 across its base component's range (0 to 1 but for Lab: ISO 32000-1, 8.6.6.3)
-            return base.rgb(Array.from({ length: base.n }, (_, k) => {
-              const lo = base.range?.[2 * k] ?? 0;
-              const hi = base.range?.[2 * k + 1] ?? 1;
-              return lo + ((table[i * base.n + k] ?? 0) / 255) * (hi - lo);
-            }));
-          },
-        };
-      }
-      case "Separation":
-      case "DeviceN": {
-        // the colorants: a Separation names one, a DeviceN names each of its components
-        const names = r.get(v[1]);
-        const colorants = family === "DeviceN" && Array.isArray(names) ? names.map((x) => nameOf(r.get(x)) ?? "") : [nameOf(names) ?? ""];
-        const comps = colorants.length;
-        const ones = Array.from({ length: comps }, () => 1);
-        // the spec's two special names: None paints nothing, and All is every ink at the tint (black at full tint)
-        if (colorants.every((x) => x === "None")) return { n: comps, initial: ones, rgb: () => null };
-        if (colorants[0] === "All" && comps === 1) return { n: 1, initial: [1], rgb: (c) => gray(1 - clamp01(c[0] ?? 0)) };
-        const alt = await this.colorSpace(v[2] ?? null, res);
-        const tint = await prepareFunctionOutputs(r, v[3] ?? null);
-        // a tint transform Rodeo can't read leaves the colour as the tint alone: full tint black, a tint t gray at 1 - t
-        const fallback = (c: readonly number[]): PdfColor => gray(1 - clamp01(Math.max(...c.slice(0, comps), 0)));
-        if (!tint || alt.n === 0) return { n: comps, initial: ones, rgb: fallback };
-        // the tint transform runs on each colour, cached by its tints to 1/4096 (a colour is set once per fill, not per pixel)
-        const cache = new Map<string, PdfColor | null>();
-        return {
-          n: comps,
-          initial: ones,
-          rgb: (c) => {
-            const input = Array.from({ length: comps }, (_, k) => clamp01(c[k] ?? 0));
-            const key = input.map((x) => Math.round(x * 4096)).join(",");
-            const hit = cache.get(key);
-            if (hit !== undefined) return hit;
-            const out = tint(input);
-            const colour = out && out.length >= alt.n ? alt.rgb(out.slice(0, alt.n)) : fallback(input);
-            if (cache.size > 65536) cache.clear();
-            cache.set(key, colour);
-            return colour;
-          },
-        };
-      }
-      case "Pattern":
-        return PATTERN;
-      default:
-        return DEVICE_GRAY;
-    }
+  private colorSpace(o: Obj, res: Dict | null): Promise<ColorSpace> {
+    return colorSpaceOf(this.r, o, res);
   }
 
   /**
@@ -4710,7 +4724,7 @@ function scanPages(r: Reader): PageRef[] {
  * A PDF text string as text: UTF-16BE behind its byte-order mark, UTF-8 behind its own, and otherwise
  * Latin-1, which is PDFDocEncoding for the characters a title or a name has. Empty text is null.
  */
-function textString(o: Obj | undefined): string | null {
+export function textString(o: Obj | undefined): string | null {
   if (!(o instanceof Uint8Array)) return null;
   let s: string;
   if (o[0] === 0xfe && o[1] === 0xff) {

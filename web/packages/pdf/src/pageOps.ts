@@ -32,9 +32,11 @@ export function tokens(content: string): Token[] {
       out.push({ kind: "str", raw: content.slice(i, j + 1) });
       i = j + 1;
     } else if (c === "[") {
+      // an array runs to its "]", or to the end of the content when there is none (indexOf's -1 would start over)
       const j = content.indexOf("]", i);
-      out.push({ kind: "arr", raw: content.slice(i, j + 1) });
-      i = j + 1;
+      const end = j < 0 ? n : j + 1;
+      out.push({ kind: "arr", raw: content.slice(i, end) });
+      i = end;
     } else if (c === "/") {
       let j = i + 1;
       while (j < n && !/[\s/[\]()<>]/.test(content[j])) j++;

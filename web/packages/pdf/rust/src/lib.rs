@@ -11,11 +11,15 @@
 //!   40 to 48 the fonts: glyph names, the standard 14, ToUnicode maps, font programs' names and metrics (fontprobes.rs)
 //!   50 evalFunction(bytes, objectNumber, x)  51 functionOutputs(bytes, objectNumber, x)  52 runPs(program, inputs, outs)
 //!   53 evalFunction of many objects at many points (function_probes.rs)
+//!   71 to 99 the colour spaces, pictures, inline images, pngOf, stencils, shadings, meshes, page operators, the page clip and
+//!   the page readers (slice_probes.rs, shading_probes.rs)
 //!   60 to 70 the drawing geometry: mul, pictureCut, rectOf, uniquePoints, the cuts, clipSubpaths, clipRings, lineDashes, boxMeet (geometry_probes.rs)
 //!   30 tokens(text, start)  31 objects(text, start)  32 filter(name, data, parms)  33 scanObjects(file)
 //!   34 open(file): the trailer, the encryption, the root, and each object and stream (file.rs, filters.rs)
 
+pub mod clip;
 pub mod cmap;
+pub mod colour;
 pub mod crypt;
 pub mod fax;
 pub mod file;
@@ -28,10 +32,17 @@ pub mod geometry;
 pub mod geometry_probes;
 pub mod glyphs;
 pub mod icc;
+pub mod image;
+pub mod mesh;
+pub mod shading;
+pub mod shading_probes;
 pub mod jbig2;
 pub mod jbig2_huffman;
 pub mod jpx;
+pub mod page_ops;
+pub mod page_parts;
 pub mod probes;
+pub mod slice_probes;
 pub mod standard;
 pub mod tables;
 pub mod util;
@@ -117,6 +128,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         40..=49 => fontprobes::call(op, &input),
         50..=53 => function_probes::call(op, &input),
         60..=70 => geometry_probes::call(op, &input),
+        71..=99 => slice_probes::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
