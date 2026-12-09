@@ -137,8 +137,11 @@ const rounds = Number(process.env.RVT_WASM_ROUNDS ?? 300);
 
 // ---- the IFC text rvt-rs writes for each public sample ------------------------------------------------------------------
 
-const rvtRs = (await import("../../../vendor/rvt-rs/rvt.js")) as unknown as RvtModule & { initSync(a: { module: Uint8Array }): void };
-rvtRs.initSync({ module: readFileSync(new URL("../../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url)) });
+// rvt-rs is the editor's vendored build (web/vendor/rvt-rs), not part of the package: the check reads it from there, as it
+// reads the samples, so the package imports nothing from outside its src/
+const RVT_RS = new URL("../../../vendor/rvt-rs/", import.meta.url);
+const rvtRs = (await import(new URL("rvt.js", RVT_RS).href)) as unknown as RvtModule & { initSync(a: { module: Uint8Array }): void };
+rvtRs.initSync({ module: readFileSync(new URL("rvt_bg.wasm", RVT_RS)) });
 
 const sampleRoots = process.env.RVT_SAMPLES ? [process.env.RVT_SAMPLES] : ["rvt", "rvt-flat"].map((d) => join(homedir(), "Desktop/openvwx-scratch/version-samples", d));
 const stride = Math.max(1, Number(process.env.RVT_SAMPLE_STRIDE ?? 1));
