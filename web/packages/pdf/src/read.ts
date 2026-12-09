@@ -2916,7 +2916,7 @@ export async function colorSpaceOf(r: Reader, o: Obj, res: Dict | null): Promise
       return DEVICE_GRAY;
   }
 }
-class Painter {
+export class Painter {
   readonly paths: PdfPath[] = [];
   readonly texts: PdfText[] = [];
   readonly pictures: PdfPicture[] = [];
@@ -3539,7 +3539,7 @@ class Painter {
     if (turned ? Math.abs(a * d - b * c) < 1e-9 : Math.abs(a) < 1e-9 || Math.abs(d) < 1e-9) return;
     const width = num(r.get(s.dict.get("Width")));
     const height = num(r.get(s.dict.get("Height")));
-    if (!(width >= 1 && height >= 1)) {
+    if (!(width >= 1 && height >= 1) || !Number.isInteger(width) || !Number.isInteger(height)) {
       this.skip("unreadable streams");
       return;
     }
@@ -3874,7 +3874,7 @@ class Painter {
     const r = this.r;
     const width = num(r.get(s.dict.get("Width")));
     const height = num(r.get(s.dict.get("Height")));
-    if (!(width >= 1 && height >= 1) || width * height > MAX_PICTURE_PIXELS) return null;
+    if (!(width >= 1 && height >= 1) || !Number.isInteger(width) || !Number.isInteger(height) || width * height > MAX_PICTURE_PIXELS) return null;
     if (r.get(s.dict.get("ImageMask")) !== true || isJpeg(r.filtersOf(s).at(-1))) return null;
     const dec = r.get(s.dict.get("Decode"));
     const paintBit = Array.isArray(dec) && num(r.get(dec[0])) === 1 ? 1 : 0;
@@ -3917,7 +3917,7 @@ class Painter {
     const r = this.r;
     const width = num(r.get(s.dict.get("Width")));
     const height = num(r.get(s.dict.get("Height")));
-    if (!(width >= 1 && height >= 1) || width * height > MAX_PICTURE_PIXELS) return null;
+    if (!(width >= 1 && height >= 1) || !Number.isInteger(width) || !Number.isInteger(height) || width * height > MAX_PICTURE_PIXELS) return null;
     // a JPEG 2000 mask is decoded here too (pdfJpx.ts), to 8 bits whatever its own depth
     const jpxMask = r.filtersOf(s).at(-1) === "JPXDecode";
     if (num(r.get(s.dict.get("BitsPerComponent")), 8) !== 8 && !jpxMask) return null;

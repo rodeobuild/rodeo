@@ -378,7 +378,7 @@ pub struct ColorSpace {
     pub kind: Kind,
 }
 
-fn device_gray() -> ColorSpace {
+pub fn device_gray() -> ColorSpace {
     ColorSpace { n: 1, initial: vec![0.0], range: None, kind: Kind::Gray }
 }
 
