@@ -96,7 +96,7 @@ fn opt_str(v: &Value, key: &str) -> Result<Option<String>, String> {
 }
 
 /// A DxfShape from its TypeScript object.
-pub(crate) fn shape_of(v: &Value) -> Result<DxfShape, String> {
+pub fn shape_of(v: &Value) -> Result<DxfShape, String> {
     let kind = text(v.get("kind"), "a shape kind")?;
     Ok(match kind {
         "point" => DxfShape::Point { at: pt_of(v.get("at"))?, z: opt_num(v, "z")? },

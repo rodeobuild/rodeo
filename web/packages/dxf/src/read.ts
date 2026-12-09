@@ -1875,12 +1875,12 @@ export function rawOf(e: Entry, code: number): string | undefined {
   return e.pairs.find((p) => p.code === code)?.value;
 }
 
-function hasCode(e: Entry, code: number): boolean {
+export function hasCode(e: Entry, code: number): boolean {
   return e.pairs.some((p) => p.code === code);
 }
 
 /** A number from the first pair with this group code; the fallback when it is missing or not a number. */
-function numOf(e: Entry, code: number, fallback = 0): number {
+export function numOf(e: Entry, code: number, fallback = 0): number {
   const n = parseNum(rawOf(e, code) ?? "");
   return Number.isFinite(n) ? n : fallback;
 }
@@ -2654,7 +2654,7 @@ export interface PatternLine {
  * stays the fallback, see hatchGradient); otherwise its pattern's lines cut to its loops (even-odd)
  * and to their dashes. Its loops and pattern are in its OCS, at the size and angle it was drawn with.
  */
-function hatch(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+export function hatch(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   let read: { rings: Pt[][]; lines: PatternLine[] } | null;
   try {
     read = hatchOf(e);
@@ -2707,7 +2707,7 @@ const GRADIENT_KINDS: Readonly<Record<string, { shape: "linear" | "band" | "radi
  * gradient for its name. Not applied: the shift (461: 0 the Centered option, 1 shifted up and left), read and
  * left as the file has it.
  */
-function hatchGradient(e: Entry, rings: readonly (readonly Pt[])[], m: Affine, own: number): DrawnGradient | null {
+export function hatchGradient(e: Entry, rings: readonly (readonly Pt[])[], m: Affine, own: number): DrawnGradient | null {
   const named = (e.pairs.find((p) => p.code === 470)?.value ?? "").trim().toUpperCase() || "LINEAR";
   const kind = GRADIENT_KINDS[named];
   if (!kind) return null;
@@ -2762,7 +2762,7 @@ function hatchGradient(e: Entry, rings: readonly (readonly Pt[])[], m: Affine, o
 }
 
 /** A colour (0xRRGGBB) moved toward white by `tint` (0 to 1): 0 is the colour, 1 is white. */
-function tinted(c: number, tint: number): number {
+export function tinted(c: number, tint: number): number {
   const t = Math.min(1, Math.max(0, tint));
   const mix = (shift: number): number => {
     const v = (c >> shift) & 255;
@@ -2776,7 +2776,7 @@ function tinted(c: number, tint: number): number {
  * 1 for the second): the 421 true colour, else the 63 index colour, read up to the next colour, loop or
  * name group. Null when the block has neither.
  */
-function gradientColorAt(e: Entry, position: number): number | null {
+export function gradientColorAt(e: Entry, position: number): number | null {
   const from = e.pairs.findIndex((p) => p.code === 463 && parseNum(p.value) === position);
   let index: number | null = null;
   for (let i = from + 1; from >= 0 && i < e.pairs.length && ![463, 470, 91].includes(e.pairs[i].code); i++) {
@@ -2794,7 +2794,7 @@ function gradientColorAt(e: Entry, position: number): number | null {
  * splines (4). A clockwise arc's angles are stored mirrored (360 minus each). Throws when the
  * groups are not in the order a HATCH has them.
  */
-function hatchOf(e: Entry): { rings: Pt[][]; lines: PatternLine[] } {
+export function hatchOf(e: Entry): { rings: Pt[][]; lines: PatternLine[] } {
   const ps = e.pairs;
   let i = ps.findIndex((p) => p.code === 91);
   if (i < 0) throw new Error("no loops");
@@ -2899,7 +2899,7 @@ function hatchOf(e: Entry): { rings: Pt[][]; lines: PatternLine[] } {
 }
 
 /** An arc edge's points: c + u cos t + v sin t from `from` to `to` (degrees), counter-clockwise, or clockwise when `ccw` is false. */
-function edgeArc(c: Pt, u: Pt, v: Pt, from: number, to: number, ccw: boolean): Pt[] {
+export function edgeArc(c: Pt, u: Pt, v: Pt, from: number, to: number, ccw: boolean): Pt[] {
   let span = ccw ? to - from : from - to;
   span = ((span % 360) + 360) % 360;
   if (span === 0) span = 360;
@@ -2913,7 +2913,7 @@ function edgeArc(c: Pt, u: Pt, v: Pt, from: number, to: number, ccw: boolean): P
 }
 
 /** A loop's edges joined end to end, each turned round when its far end is the one that meets the last. */
-function chain(pieces: readonly Pt[][]): Pt[] {
+export function chain(pieces: readonly Pt[][]): Pt[] {
   const d2 = (a: Pt, b: Pt): number => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
   const out: Pt[] = [];
   pieces.forEach((piece, k) => {
@@ -2935,12 +2935,22 @@ function chain(pieces: readonly Pt[][]): Pt[] {
 }
 
 /**
+ * The most work one hatch pattern may cost: its lines, its dash steps and its strokes, each counted once. A fine spacing
+ * over a long loop (a line every 0.25 units across a 1,400 unit loop, dashed at 0.1) would otherwise make tens of millions
+ * of strokes that no drawing can hold, so such a pattern is not drawn (the hatch is skipped, as one with no strokes is).
+ * Four million is far past what drawings draw (the largest pattern among the public samples costs 43,784) and short of
+ * the millions of strokes that would run a tab out of memory.
+ */
+export const MAX_PATTERN_WORK = 4_000_000;
+
+/**
  * A hatch pattern's lines over loops (even-odd), cut to their dashes: each line family runs
  * through its base point at its angle, the next line one offset on, and its dashes repeat from
- * where each line starts. A dot (a 0 dash) is a short dash. Null when there would be more than `max`.
+ * where each line starts. A dot (a 0 dash) is a short dash. Null when it would cost more than MAX_PATTERN_WORK.
  */
 export function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLine[]): [Pt, Pt][] | null {
   const out: [Pt, Pt][] = [];
+  let work = 0;
   for (const fam of lines) {
     const u = { x: Math.cos(fam.angle * DEG), y: Math.sin(fam.angle * DEG) };
     const n = { x: -u.y, y: u.x };
@@ -2959,6 +2969,7 @@ export function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLi
     const period = fam.dashes.reduce((sum, d) => sum + Math.abs(d), 0);
     const dot = period / 50;
     for (let k = Math.ceil(lo); k <= Math.floor(hi); k++) {
+      if (++work > MAX_PATTERN_WORK) return null;
       const q = { x: fam.base.x + k * fam.offset.x, y: fam.base.y + k * fam.offset.y };
       const along = (t: number): Pt => ({ x: q.x + u.x * t, y: q.y + u.y * t });
       // where line k crosses the loops, along it from q
@@ -2981,15 +2992,20 @@ export function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLi
         const t1 = at[j + 1];
         if (!(t1 > t0)) continue;
         if (!(period > 0) || !fam.dashes.some((d) => d < 0)) {
+          if (++work > MAX_PATTERN_WORK) return null;
           out.push([along(t0), along(t1)]);
         } else {
           for (let s0 = Math.floor(t0 / period) * period; s0 < t1; s0 += period) {
+            if (++work > MAX_PATTERN_WORK) return null;
             let d0 = s0;
             for (const d of fam.dashes) {
               if (d >= 0) {
                 const a = Math.max(d0, t0);
                 const b = Math.min(d0 + (d === 0 ? dot : d), t1);
-                if (b > a) out.push([along(a), along(b)]);
+                if (b > a) {
+                  if (++work > MAX_PATTERN_WORK) return null;
+                  out.push([along(a), along(b)]);
+                }
               }
               d0 += Math.abs(d);
             }
@@ -4197,7 +4213,7 @@ export function withZ(shape: DxfShape | null, heights: readonly number[]): DxfSh
   return shape;
 }
 
-function lineShape(m: Affine, a: Pt, b: Pt): DxfShape | null {
+export function lineShape(m: Affine, a: Pt, b: Pt): DxfShape | null {
   if (same(a, b)) return null;
   return { kind: "line", a: applyPt(m, a), b: applyPt(m, b) };
 }
@@ -4208,7 +4224,7 @@ function lineShape(m: Affine, a: Pt, b: Pt): DxfShape | null {
  * (taperOutline). The other segments are kept as polylines, one for each run of them, at the pen weight. A polyline with
  * no widths is one polyline, as before. Empty when it has no segment.
  */
-function polylineParts(m: Affine, verts: readonly Vertex[], closed: boolean, unit: number, banded: boolean): { parts: DxfShape[]; width?: number } {
+export function polylineParts(m: Affine, verts: readonly Vertex[], closed: boolean, unit: number, banded: boolean): { parts: DxfShape[]; width?: number } {
   const n = verts.length;
   if (n < 2) return { parts: [] };
   const tapered = (v: Vertex): boolean => (v.start ?? 0) > 0 || (v.end ?? 0) > 0;
@@ -4260,7 +4276,7 @@ function polylineParts(m: Affine, verts: readonly Vertex[], closed: boolean, uni
 const BAND_ABOVE_MM = 0.25;
 
 /** The millimetres one of the drawing's units is, from its $INSUNITS (1 when none is given). */
-function unitMm(w: Walk): number {
+export function unitMm(w: Walk): number {
   return MM_PER_INSUNITS[w.insunits] ?? 1;
 }
 
@@ -4271,7 +4287,7 @@ function unitMm(w: Walk): number {
  * ends are square. A closed one is two rings, the outer edge and the inner one, which the fill leaves open as a hole.
  * Null when the centre line has no length.
  */
-function bandOutline(m: Affine, pts: readonly Pt[], closed: boolean, half: number): DxfShape | null {
+export function bandOutline(m: Affine, pts: readonly Pt[], closed: boolean, half: number): DxfShape | null {
   const pl: Pt[] = [];
   for (const p of pts) if (pl.length === 0 || !same(pl[pl.length - 1], p)) pl.push(p);
   if (closed && pl.length > 1 && same(pl[0], pl[pl.length - 1])) pl.pop();
@@ -4323,7 +4339,7 @@ function bandOutline(m: Affine, pts: readonly Pt[], closed: boolean, half: numbe
  * A tapered segment's outline: its centre line's points (an arc's, sampled), each edge offset to half the width there. The
  * width runs from `start` at the first point to `end` at the last, by distance along the line. Null when it has no length.
  */
-function taperOutline(m: Affine, pts: readonly Pt[], start: number, end: number): DxfShape | null {
+export function taperOutline(m: Affine, pts: readonly Pt[], start: number, end: number): DxfShape | null {
   const along = [0];
   for (let i = 1; i < pts.length; i++) along.push(along[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
   const total = along[along.length - 1];
@@ -4347,7 +4363,7 @@ function taperOutline(m: Affine, pts: readonly Pt[], start: number, end: number)
 }
 
 /** Pushes a polyline's parts: a filled outline takes the entity's colour with no line type, a line its style. */
-function pushPolyline(w: Walk, e: Entry, layer: string, { parts, width }: { parts: readonly DxfShape[]; width?: number }, given: DxfStyle): void {
+export function pushPolyline(w: Walk, e: Entry, layer: string, { parts, width }: { parts: readonly DxfShape[]; width?: number }, given: DxfStyle): void {
   // a width the same all along is the pen weight, unless the entity has a weight (370) of its own
   const style = width !== undefined && numOf(e, 370, -1) < 0 ? { ...given, weight: width } : given;
   if (parts.length === 0) {
@@ -4363,7 +4379,7 @@ export function polylineShape(m: Affine, pts: readonly Pt[], closed: boolean): D
 }
 
 /** The curve c + u cos t + v sin t, for t from t0 over span radians, transformed by m. */
-function curveOn(m: Affine, c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfShape | null {
+export function curveOn(m: Affine, c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfShape | null {
   return curveShape(applyPt(m, c), applyVec(m, u), applyVec(m, v), t0, span);
 }
 
@@ -4372,7 +4388,7 @@ function curveOn(m: Affine, c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfS
  * ellipse whose axes are at right angles and turned by a quarter turn (or any angle, for a circle),
  * as the arc shape can draw; any other ellipse is a sampled polyline. Null when it has no size.
  */
-function curveShape(c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfShape | null {
+export function curveShape(c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfShape | null {
   const lu = Math.hypot(u.x, u.y);
   const lv = Math.hypot(v.x, v.y);
   if (!(lu > 0) || !(lv > 0) || !(span > 0)) return null;
@@ -4433,7 +4449,7 @@ interface Bounds {
  * The bounds of every shape drawn so far, grown by a tenth of their size on each side so a line drawn to them
  * reaches past the drawing's edges; null when nothing is drawn yet.
  */
-function extentsOf(list: readonly DxfEntity[]): Bounds | null {
+export function extentsOf(list: readonly DxfEntity[]): Bounds | null {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
@@ -4483,7 +4499,7 @@ function extentsOf(list: readonly DxfEntity[]): Bounds | null {
  * The part of a line from `a` along `d` inside `box`: from `a` on for a ray (`ray`), both ways for a
  * construction line. Null when the line misses the box (or, for a ray, the box lies behind its start).
  */
-function clipLine(a: Pt, d: Pt, box: Bounds, ray: boolean): [Pt, Pt] | null {
+export function clipLine(a: Pt, d: Pt, box: Bounds, ray: boolean): [Pt, Pt] | null {
   let t0 = ray ? 0 : -Infinity;
   let t1 = Infinity;
   for (const [p, v, lo, hi] of [
@@ -4513,7 +4529,7 @@ function clipLine(a: Pt, d: Pt, box: Bounds, ray: boolean): [Pt, Pt] | null {
  * everything else drawn (grown by a tenth of its size, see extentsOf). One that misses those bounds is
  * counted as skipped. Their true length is infinite, so the drawing has to bound them.
  */
-function drawRays(w: Walk): void {
+export function drawRays(w: Walk): void {
   if (w.rays.length === 0) return;
   const box = extentsOf(w.entities);
   for (const r of w.rays) {

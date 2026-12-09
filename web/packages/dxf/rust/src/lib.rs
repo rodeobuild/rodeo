@@ -11,6 +11,8 @@
 //!   pure maths, pushMesh, and the small functions (geom.rs, curves.rs)
 //!   30 to 37: the text probes (text.rs, johab.rs): entities, textCodes, unicodeEscapes, mtextRuns, johab decode and
 //!   johabChar, textOf, dxfFontFamily
+//!   40 to 49: the hatch, polyline, ray and curve probes (shapes_probe.rs): hatchOf, hatch, the gradients, patternStrokes,
+//!   polylineParts and pushPolyline, rays, extents, and the small shape functions (hatch.rs, shapes.rs)
 //!   50 to 58: the multiline, tolerance, solid, leader and multileader probes, leaderArrows, leadersNamed, dxfPlacements
 //!   and numericCode (mline.rs, leader.rs)
 //!   60 to 69: dxfSource whole, each with* step alone, paperSourceOf, meshViewOf on each VIEW, materialsOf with groupDefsOf
@@ -20,6 +22,8 @@ pub mod blocks;
 pub mod curves;
 pub mod entry;
 pub mod geom;
+pub mod hatch;
+pub mod jsx;
 pub mod leaf;
 pub mod ole;
 pub mod objects;
@@ -31,6 +35,8 @@ pub mod read;
 pub mod johab;
 pub mod leader;
 pub mod mline;
+pub mod shapes;
+pub mod shapes_probe;
 pub mod tables;
 pub mod text;
 pub mod thick;
@@ -115,6 +121,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         20..=29 => probe::call(op, input),
         // the text, image, underlay and escape slice (text.rs, johab.rs)
         30..=37 => text::call(op, &input),
+        // the hatch, polyline, ray and curve slice's probes (shapes_probe.rs, with hatch.rs and shapes.rs)
+        40..=49 => shapes_probe::call(op, input),
         // the multiline, tolerance, leader and placement slice (mline.rs, leader.rs)
         50..=58 => leader::call(op, &input),
         // the file's objects and dxfSource (source.rs)
