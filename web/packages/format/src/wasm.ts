@@ -362,11 +362,48 @@ function textOf(b: Uint8Array, at: number, n: number): string {
   return decoder.decode(b.subarray(at, at + n));
 }
 
+/** One shape (key list) of the objects a decode reads: tags 18 and 19 in value.rs's header. */
+interface Shape {
+  readonly keys: readonly string[];
+  /** the shape's key list as one string (JSON, so no two lists share one, as [] and [""] joined would), the key of FACTORIES */
+  readonly sig: string;
+  /** how many of its objects this decode has made */
+  uses: number;
+  /** its compiled constructor; null until it is made, undefined when it can't be (a __proto__ key, or no eval) */
+  make: ((v: () => unknown) => Record<string, unknown>) | null | undefined;
+}
+
+/**
+ * The compiled constructors of the shapes decodes have met often, by their key lists (Shape.sig): an object literal of
+ * the keys in order, each value read in turn, which V8 builds about eight times as fast as an object whose keys are set
+ * one by one. Kept for later decodes, up to MAX_FACTORIES of them.
+ */
+const FACTORIES = new Map<string, ((v: () => unknown) => Record<string, unknown>) | undefined>();
+const MAX_FACTORIES = 4096;
+/** A shape's objects a decode makes key by key before it compiles the shape's constructor. */
+const COMPILE_AFTER = 8;
+/** False once a page's content policy has refused `new Function`: every object is then made key by key. */
+let canCompile = true;
+
+/** The constructor of a shape's objects, or undefined when it can't be made. */
+function factoryOf(keys: readonly string[]): ((v: () => unknown) => Record<string, unknown>) | undefined {
+  // an object literal's __proto__ sets its prototype: such an object is made key by key, its __proto__ its own
+  if (!canCompile || keys.includes("__proto__")) return undefined;
+  try {
+    return new Function("v", `return {${keys.map((k) => `${JSON.stringify(k)}: v()`).join(", ")}};`) as (v: () => unknown) => Record<string, unknown>;
+  } catch {
+    canCompile = false;
+    return undefined;
+  }
+}
+
 function read(b: Uint8Array): unknown {
   const d = new DataView(b.buffer, b.byteOffset, b.byteLength);
   let at = 0;
   // the object keys read so far, by number: a key's later uses are its number with the top bit set (value.rs's header)
   const keys: string[] = [];
+  // the shapes read so far, by number (tags 18 and 19)
+  const shapes: Shape[] = [];
   const u32 = (): number => {
     const n = d.getUint32(at, true);
     at += 4;
@@ -382,6 +419,33 @@ function read(b: Uint8Array): unknown {
     const out = b.buffer.slice(b.byteOffset + at, b.byteOffset + at + bytes) as ArrayBuffer;
     at += bytes;
     return out;
+  };
+  const key = (): string => {
+    const len = u32();
+    if (len >= 0x80000000) {
+      const known = keys[len - 0x80000000];
+      if (known === undefined) throw new Error("a key number with no key");
+      return known;
+    }
+    const k = textOf(b, at, len);
+    at += len;
+    keys.push(k);
+    return k;
+  };
+  // an object of a shape: by its constructor once the shape is common, else key by key as tag 7 makes one
+  const shaped = (shape: Shape): Record<string, unknown> => {
+    if (shape.make) return shape.make(value);
+    if (shape.make === null && ++shape.uses >= COMPILE_AFTER) {
+      shape.make = factoryOf(shape.keys);
+      if (FACTORIES.size < MAX_FACTORIES) FACTORIES.set(shape.sig, shape.make);
+      if (shape.make) return shape.make(value);
+    }
+    const o: Record<string, unknown> = {};
+    for (const k of shape.keys) {
+      if (k === "__proto__") Object.defineProperty(o, k, { value: value(), enumerable: true, writable: true, configurable: true });
+      else o[k] = value();
+    }
+    return o;
   };
   const value = (): unknown => {
     const tag = b[at++];
@@ -411,22 +475,26 @@ function read(b: Uint8Array): unknown {
         const n = u32();
         const o: Record<string, unknown> = {};
         for (let i = 0; i < n; i++) {
-          const len = u32();
-          let k: string;
-          if (len >= 0x80000000) {
-            const known = keys[len - 0x80000000];
-            if (known === undefined) throw new Error("a key number with no key");
-            k = known;
-          } else {
-            k = textOf(b, at, len);
-            at += len;
-            keys.push(k);
-          }
+          const k = key();
           // a key named __proto__ is the object's own, as in a record made with Object.create(null)
           if (k === "__proto__") Object.defineProperty(o, k, { value: value(), enumerable: true, writable: true, configurable: true });
           else o[k] = value();
         }
         return o;
+      }
+      case 18: {
+        const n = u32();
+        const ks = new Array<string>(n);
+        for (let i = 0; i < n; i++) ks[i] = key();
+        const sig = JSON.stringify(ks);
+        const shape: Shape = { keys: ks, sig, uses: 0, make: FACTORIES.has(sig) ? FACTORIES.get(sig) : null };
+        shapes.push(shape);
+        return shaped(shape);
+      }
+      case 19: {
+        const shape = shapes[u32()];
+        if (shape === undefined) throw new Error("a shape number with no shape");
+        return shaped(shape);
       }
       case 8:
         return new Uint8Array(copy(u32()));

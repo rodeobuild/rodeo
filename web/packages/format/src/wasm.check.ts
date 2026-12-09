@@ -197,7 +197,7 @@ function anyValue(depth = 0): unknown {
 
 {
   const values = Array.from({ length: 400 * rounds }, () => anyValue());
-  values.push(new Uint8Array(0), [], {}, new Map(), "a\u0000b", -0, [-0, NaN], [1, 2, 3], 2147483647, -2147483648, 2147483648, "x".repeat(100_000));
+  values.push(...Array.from({ length: 10 }, () => ({})), { "": 1 }, { "": { "": 2 } }, { "a\u0000b": 3 }, { a: 4, b: 5 }, new Uint8Array(0), [], {}, new Map(), "a\u0000b", -0, [-0, NaN], [1, 2, 3], 2147483647, -2147483648, 2147483648, "x".repeat(100_000));
   same("values pass in and back unchanged", run(0, values), values, values);
   // the crate writes each object key once and numbers its later uses: many objects of one shape, keys that are
   // __proto__ (own keys, at any depth), the empty key and non-ASCII keys, each used again and again

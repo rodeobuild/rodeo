@@ -16,6 +16,12 @@
 //!  15 a Map: u32 count, then each key and value
 //!  16 a string as UTF-16 code units, for one with an unpaired surrogate: u32 count, u16s
 //!  17 a whole number (an i32), read as a number
+//!  18 an object of a new shape (a key list not written before): u32 count, its keys (each as in 7), then its values
+//!     in that order; the shapes are numbered from 0 in the order they are first written (both readers alike)
+//!  19 an object of a shape written before: u32 its shape number, then its values in the shape's key order. A reader
+//!     makes the many objects of one shape with one compiled constructor, about eight times as fast as setting their
+//!     keys one by one (wasm.ts)
+//! The crates write every object as 18 or 19; 7 is what the TypeScript writes, and both readers take all three.
 
 /// An object key: a `&'static str` the crate names (no allocation, the common case) or a String it made. It reads
 /// as a `str` (Deref), compares by its text, and converts from `&'static str`, `String`, `&String` and `&Key`.
@@ -404,14 +410,45 @@ impl std::hash::Hasher for Fnv {
 /// The object keys written so far, by their text, with their numbers (see the header: a key's later uses are its number).
 type Keys<'a> = std::collections::HashMap<&'a str, u32, std::hash::BuildHasherDefault<Fnv>>;
 
-/// The key as the header says: its text the first time, its number after.
-fn put_key<'a>(out: &mut Vec<u8>, k: &'a str, keys: &mut Keys<'a>) {
+/// What the bytes have numbered so far: the keys, and the shapes (key lists) as a trie of key numbers.
+struct Enc<'a> {
+    keys: Keys<'a>,
+    /// (trie node, key number) to the node after that key; node 0 is the empty key list
+    trie: std::collections::HashMap<(u32, u32), u32, std::hash::BuildHasherDefault<Fnv>>,
+    /// each trie node's shape number, NO_SHAPE where no object has had that key list
+    shape_of: Vec<u32>,
+    shapes: u32,
+}
+
+const NO_SHAPE: u32 = u32::MAX;
+
+impl<'a> Enc<'a> {
+    fn new() -> Enc<'a> {
+        Enc { keys: Keys::default(), trie: Default::default(), shape_of: vec![NO_SHAPE], shapes: 0 }
+    }
+
+    /// The shape number of a key list written before, None when the list or one of its keys is new.
+    fn known_shape(&self, kv: &[(Key, Value)]) -> Option<u32> {
+        let mut node = 0u32;
+        for (k, _) in kv {
+            let id = *self.keys.get(k.as_str())?;
+            node = *self.trie.get(&(node, id))?;
+        }
+        let shape = self.shape_of[node as usize];
+        (shape != NO_SHAPE).then_some(shape)
+    }
+}
+
+/// The key as the header says: its text the first time, its number after. Gives its number.
+fn put_key<'a>(out: &mut Vec<u8>, k: &'a str, keys: &mut Keys<'a>) -> u32 {
     if let Some(&id) = keys.get(k) {
         out.extend_from_slice(&(0x8000_0000 | id).to_le_bytes());
+        id
     } else {
         let id = keys.len() as u32;
         keys.insert(k, id);
         put_str(out, k);
+        id
     }
 }
 
@@ -426,10 +463,10 @@ fn put_str(out: &mut Vec<u8>, s: &str) {
 
 /// The value as bytes, appended to `out` (its keys numbered afresh: the bytes stand alone).
 pub fn write(v: &Value, out: &mut Vec<u8>) {
-    write_in(v, out, &mut Keys::default());
+    write_in(v, out, &mut Enc::new());
 }
 
-fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Keys<'a>) {
+fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<'a>) {
     match v {
         Value::Undefined => out.push(0),
         Value::Null => out.push(1),
@@ -464,10 +501,29 @@ fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Keys<'a>) {
             }
         }
         Value::Obj(kv) => {
-            out.push(7);
-            put_u32(out, kv.len());
-            for (k, x) in kv {
-                put_key(out, k, keys);
+            if let Some(shape) = keys.known_shape(kv) {
+                out.push(19);
+                put_u32(out, shape as usize);
+            } else {
+                out.push(18);
+                put_u32(out, kv.len());
+                let mut node = 0u32;
+                for (k, _) in kv {
+                    let id = put_key(out, k, &mut keys.keys);
+                    node = match keys.trie.get(&(node, id)) {
+                        Some(&n) => n,
+                        None => {
+                            let n = keys.shape_of.len() as u32;
+                            keys.shape_of.push(NO_SHAPE);
+                            keys.trie.insert((node, id), n);
+                            n
+                        }
+                    };
+                }
+                keys.shape_of[node as usize] = keys.shapes;
+                keys.shapes += 1;
+            }
+            for (_, x) in kv {
                 write_in(x, out, keys);
             }
         }
@@ -543,6 +599,8 @@ struct Reader<'a> {
     at: usize,
     /// the keys read so far, by number (see the header)
     keys: Vec<String>,
+    /// the shapes (key lists) read so far, by number
+    shapes: Vec<Vec<String>>,
 }
 
 impl<'a> Reader<'a> {
@@ -577,6 +635,14 @@ impl<'a> Reader<'a> {
         let s = self.take(n.checked_mul(W).ok_or("too many items")?)?;
         Ok(s.chunks_exact(W).map(|c| f(c.try_into().unwrap())).collect())
     }
+    /// An object of these keys, its values read in their order.
+    fn shaped(&mut self, ks: Vec<String>) -> Result<Value, String> {
+        let mut kv = Vec::with_capacity(ks.len());
+        for k in ks {
+            kv.push((Key::Owned(k), self.value()?));
+        }
+        Ok(Value::Obj(kv))
+    }
     fn value(&mut self) -> Result<Value, String> {
         Ok(match self.u8()? {
             0 => Value::Undefined,
@@ -604,6 +670,20 @@ impl<'a> Reader<'a> {
                     kv.push((Key::Owned(k), self.value()?));
                 }
                 Value::Obj(kv)
+            }
+            18 => {
+                let n = self.u32()?;
+                let mut ks = Vec::with_capacity(n.min(1 << 16));
+                for _ in 0..n {
+                    ks.push(self.key()?);
+                }
+                self.shapes.push(ks.clone());
+                self.shaped(ks)?
+            }
+            19 => {
+                let n = self.u32()?;
+                let ks = self.shapes.get(n).cloned().ok_or("a shape number with no shape")?;
+                self.shaped(ks)?
             }
             8 => {
                 let n = self.u32()?;
@@ -636,6 +716,6 @@ impl<'a> Reader<'a> {
 
 /// The value these bytes hold.
 pub fn from_bytes(b: &[u8]) -> Result<Value, String> {
-    let mut r = Reader { b, at: 0, keys: Vec::new() };
+    let mut r = Reader { b, at: 0, keys: Vec::new(), shapes: Vec::new() };
     r.value()
 }
