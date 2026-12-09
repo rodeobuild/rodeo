@@ -4,8 +4,10 @@
 //! (viewOf, meshViewOf), the GROUPs, SUNs and MATERIALs (groupDefsOf, sunOf, materialsOf, materialOf). The entities'
 //! pipeline is the TypeScript's, in its order, its last step leader.rs's leaders_named.
 
+use crate::entry::text_at;
+use crate::read::PairValue;
 use crate::blocks::{self, Block, Xref};
-use crate::entry::{has_code, num_of, raw_of};
+use crate::entry::{has_code, num_of};
 use crate::geom::{pt_value, Pt};
 use crate::objects::objects_by_handle;
 use crate::ordered::Ordered;
@@ -106,12 +108,12 @@ pub struct MeshView {
 
 /// The trimmed value of the first pair with this code (rawOf(e, code) ?? "").trim().
 fn text_of(e: &Entry, code: f64) -> String {
-    trim(raw_of(e, code).unwrap_or("")).to_string()
+    trim(&text_at(e, code)).to_string()
 }
 
 /// The trimmed, upper-case value of the first pair with this code (rawOf(e, code) ?? "").trim().toUpperCase().
 fn upper_of(e: &Entry, code: f64) -> String {
-    trim(raw_of(e, code).unwrap_or("")).to_uppercase()
+    trim(&text_at(e, code)).to_uppercase()
 }
 
 /// An entry's own handle: upper case, or "" (handleOf).
@@ -144,18 +146,18 @@ fn entry_handle(dict: Option<&Entry>, name: &str) -> String {
     if d.kind != "DICTIONARY" {
         return String::new();
     }
-    let Some(i) = d.pairs.iter().position(|p| p.code == 3.0 && p.value.trim() == name) else { return String::new() };
+    let Some(i) = d.pairs.iter().position(|p| p.code == 3.0 && p.value.text().trim() == name) else { return String::new() };
     match d.pairs.get(i + 1) {
-        Some(p) if p.code == 350.0 || p.code == 360.0 => trim(&p.value).to_uppercase(),
+        Some(p) if p.code == 350.0 || p.code == 360.0 => trim(&p.value.text()).to_uppercase(),
         _ => String::new(),
     }
 }
 
 /// read.ts's xdicOf: the handle an entry's extension dictionary is at (its 360 inside "{ACAD_XDICTIONARY"), or "".
 fn xdic_of(e: &Entry) -> String {
-    let Some(i) = e.pairs.iter().position(|p| p.code == 102.0 && p.value.trim().to_uppercase() == "{ACAD_XDICTIONARY") else { return String::new() };
+    let Some(i) = e.pairs.iter().position(|p| p.code == 102.0 && p.value.text().trim().to_uppercase() == "{ACAD_XDICTIONARY") else { return String::new() };
     match e.pairs.get(i + 1) {
-        Some(p) if p.code == 360.0 => trim(&p.value).to_uppercase(),
+        Some(p) if p.code == 360.0 => trim(&p.value.text()).to_uppercase(),
         _ => String::new(),
     }
 }
@@ -174,10 +176,10 @@ pub fn opacity_field(opacity: Option<f64>) -> Option<f64> {
 fn layout_name_of(o: &Entry) -> String {
     let mut after = false;
     for p in &o.pairs {
-        if p.code == 100.0 && p.value.trim() == "AcDbLayout" {
+        if p.code == 100.0 && p.value.text().trim() == "AcDbLayout" {
             after = true;
         } else if after && p.code == 1.0 {
-            return trim(&p.value).to_string();
+            return trim(&p.value.text()).to_string();
         }
     }
     String::new()
@@ -189,7 +191,7 @@ fn layout_limits_of(o: &Entry) -> Option<(Pt, Pt)> {
     let mut after = false;
     let (mut x0, mut y0, mut x1, mut y1): (Option<f64>, Option<f64>, Option<f64>, Option<f64>) = (None, None, None, None);
     for p in &o.pairs {
-        if p.code == 100.0 && p.value.trim() == "AcDbLayout" {
+        if p.code == 100.0 && p.value.text().trim() == "AcDbLayout" {
             after = true;
         } else if after && (p.code == 10.0 || p.code == 20.0 || p.code == 11.0 || p.code == 21.0) {
             let slot = match p.code as u32 {
@@ -199,7 +201,7 @@ fn layout_limits_of(o: &Entry) -> Option<(Pt, Pt)> {
                 _ => &mut y1,
             };
             if slot.is_none() {
-                *slot = Some(js::to_number(&p.value));
+                *slot = Some(p.value.to_number());
             }
         }
     }
@@ -217,10 +219,10 @@ fn layout_limits_of(o: &Entry) -> Option<(Pt, Pt)> {
 fn layout_block_of(o: &Entry) -> String {
     let mut after = false;
     for p in &o.pairs {
-        if p.code == 100.0 && p.value.trim() == "AcDbLayout" {
+        if p.code == 100.0 && p.value.text().trim() == "AcDbLayout" {
             after = true;
         } else if after && p.code == 330.0 {
-            return trim(&p.value).to_uppercase();
+            return trim(&p.value.text()).to_uppercase();
         }
     }
     String::new()
@@ -230,7 +232,7 @@ fn layout_block_of(o: &Entry) -> String {
 fn header_point(header: Option<&[Pair]>, name: &str) -> Option<Pt> {
     let h = header?;
     for i in 0..h.len() {
-        if h[i].code != 9.0 || trim(&h[i].value).to_uppercase() != name {
+        if h[i].code != 9.0 || trim(&h[i].value.text()).to_uppercase() != name {
             continue;
         }
         let end = (i + 3).min(h.len());
@@ -388,12 +390,12 @@ pub fn group_defs_of(objects: &Ordered<Entry>) -> Vec<GroupDef> {
         if r.code != 350.0 && r.code != 360.0 {
             continue;
         }
-        let group = match objects.get(&trim(&r.value).to_uppercase()) {
+        let group = match objects.get(&trim(&r.value.text()).to_uppercase()) {
             Some(g) if g.kind == "GROUP" => g,
             _ => continue,
         };
-        let handles: Vec<String> = group.pairs.iter().filter(|p| p.code == 340.0).map(|p| trim(&p.value).to_uppercase()).collect();
-        out.push(GroupDef { name: trim(&dict.pairs[i].value).to_string(), handles });
+        let handles: Vec<String> = group.pairs.iter().filter(|p| p.code == 340.0).map(|p| trim(&p.value.text()).to_uppercase()).collect();
+        out.push(GroupDef { name: trim(&dict.pairs[i].value.text()).to_string(), handles });
     }
     out
 }
@@ -543,11 +545,11 @@ fn acds_of(records: &[Entry]) -> Ordered<Vec<u8>> {
         let mut hex = String::new();
         for p in &r.pairs {
             if p.code == 2.0 {
-                column = trim(&p.value).to_string();
+                column = trim(&p.value.text()).to_string();
             } else if p.code == 320.0 && handle.is_empty() {
-                handle = trim(&p.value).to_uppercase();
+                handle = trim(&p.value.text()).to_uppercase();
             } else if p.code == 310.0 && column == "ASM_Data" {
-                hex.push_str(trim(&p.value));
+                hex.push_str(trim(&p.value.text()));
             }
         }
         if !handle.is_empty() && !hex.is_empty() {
@@ -566,9 +568,9 @@ fn sat_bytes(pairs: &[Pair]) -> Vec<u8> {
             if !text.is_empty() {
                 text.push('\n');
             }
-            text.push_str(&p.value);
+            text.push_str(&p.value.text());
         } else if p.code == 3.0 {
-            text.push_str(&p.value);
+            text.push_str(&p.value.text());
         }
     }
     let first = text.chars().find(|c| !js::is_space(*c));
@@ -602,9 +604,9 @@ pub fn in_draw_order(list: Vec<Entry>, objects: &Ordered<Entry>) -> Vec<Entry> {
         let mut entity = String::new();
         for p in &o.pairs {
             if p.code == 331.0 {
-                entity = trim(&p.value).to_uppercase();
+                entity = trim(&p.value.text()).to_uppercase();
             } else if p.code == 5.0 && !entity.is_empty() {
-                sort_of.set(entity.clone(), trim(&p.value).to_uppercase());
+                sort_of.set(entity.clone(), trim(&p.value.text()).to_uppercase());
                 entity.clear();
             }
         }
@@ -644,10 +646,10 @@ pub fn with_underlays(list: Vec<Entry>, objects: &Ordered<Entry>) -> Vec<Entry> 
                 _ => return e,
             };
             if !path.is_empty() {
-                e.pairs.push(Pair { code: 1.0, value: path });
+                e.pairs.push(Pair { code: 1.0, value: PairValue::Text(path) });
             }
             if !page.is_empty() {
-                e.pairs.push(Pair { code: 2.0, value: page });
+                e.pairs.push(Pair { code: 2.0, value: PairValue::Text(page) });
             }
             e
         })
@@ -666,7 +668,7 @@ pub fn with_images(list: Vec<Entry>, objects: &Ordered<Entry>) -> Vec<Entry> {
                 _ => String::new(),
             };
             if !path.is_empty() {
-                e.pairs.push(Pair { code: 1.0, value: path });
+                e.pairs.push(Pair { code: 1.0, value: PairValue::Text(path) });
             }
             e
         })
@@ -702,7 +704,7 @@ fn clip_for(e: &Entry, objects: &Ordered<Entry>) -> Option<Vec<Pt>> {
     };
     let round_trip_handle = entry_handle(objects.get(&xdic_of(filter)), "ACAD_XREC_ROUNDTRIP");
     if let Some(rt) = objects.get(&round_trip_handle) {
-        if rt.pairs.iter().any(|p| p.value.trim() == "ACAD_INVERTEDCLIP_ROUNDTRIP") {
+        if rt.pairs.iter().any(|p| p.value.text().trim() == "ACAD_INVERTEDCLIP_ROUNDTRIP") {
             return None;
         }
     }
@@ -785,7 +787,7 @@ pub fn dxf_source(pairs: &[Pair], sections: &[(String, Range<usize>)]) -> Result
 
 /// An entry as a JavaScript object: its type and pairs, and the fields the reading gave it (data, clip, mlineStyle), in that order.
 pub fn entry_full_value(e: &Entry) -> Value {
-    let pairs: Vec<Value> = e.pairs.iter().map(|p| Obj::new().set("code", p.code).set("value", p.value.as_str()).into()).collect();
+    let pairs: Vec<Value> = e.pairs.iter().map(|p| Obj::new().set("code", p.code).set("value", &*p.value.text()).into()).collect();
     let mut o = Obj::new().set("type", e.kind.as_str()).set("pairs", Value::Arr(pairs));
     let Extra { data, clip, mline_style } = &e.extra;
     if let Some(d) = data {

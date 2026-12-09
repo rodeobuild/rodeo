@@ -3,9 +3,9 @@
 //! (a polyline's vertices, an insert's attributes and its SEQEND), and readEntities and readBlocks. A record that fails
 //! is counted as unreadable by its type, as the TypeScript's try/catch counts it; an unlisted type is counted as skipped.
 
+use rodeo_dxf::read::PairValue;
 use rodeo_dxf::ordered::Ordered;
 use rodeo_dxf::read::{Entry, Extra, Pair};
-use rodeo_format::js::num_to_string;
 
 use crate::old::{bump, byte_at, old_block_key, type_name, Rd, R};
 
@@ -180,12 +180,12 @@ fn entry(kind: &str, pairs: Vec<Pair>) -> Entry {
 }
 
 fn pr(code: f64, value: &str) -> Pair {
-    Pair { code, value: value.to_string() }
+    Pair { code, value: PairValue::Text(value.to_string()) }
 }
 
 /// `{ code, value: String(v) }`
 fn nm(code: f64, v: f64) -> Pair {
-    Pair { code, value: num_to_string(v) }
+    Pair { code, value: PairValue::Num(v) }
 }
 
 /// `xyz(p, z, code)`: the point's x at `code`, y at code + 10 and z at code + 20.

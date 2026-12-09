@@ -3,6 +3,7 @@
 //! for its command is left out (the TypeScript's RangeError, here `Err(())`), and every other shortfall is counted as the
 //! TypeScript counts it.
 
+use crate::read::PairValue;
 use crate::read::{Entry, Pair};
 use rodeo_format::js;
 use rodeo_format::text::decode_latin1;
@@ -104,11 +105,11 @@ fn extrusion_of(o: &Ocs) -> Vec<Pair> {
 }
 
 fn pair(code: f64, value: f64) -> Pair {
-    Pair { code, value: js::num_to_string(value) }
+    Pair { code, value: PairValue::num(value) }
 }
 
 fn pair_s(code: f64, value: String) -> Pair {
-    Pair { code, value }
+    Pair { code, value: PairValue::Text(value) }
 }
 
 fn u32_at(b: &[u8], at: usize) -> R<u32> {
@@ -713,7 +714,7 @@ pub fn proxy_graphic_hex(pairs: &[Pair]) -> String {
         } else if p.code == 161.0 || p.code == 93.0 {
             in_graphic = false;
         } else if p.code == 310.0 && in_graphic {
-            hex.push_str(js::trim(&p.value));
+            hex.push_str(js::trim(&p.value.text()));
         }
     }
     hex

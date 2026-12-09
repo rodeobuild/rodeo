@@ -7,12 +7,9 @@ use std::collections::HashMap;
 use rodeo_format::js;
 use rodeo_format::{Obj, Value};
 
-/// A DXF group: its code and its value as text (`String(value)` in the TypeScript).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Pair {
-    pub code: f64,
-    pub value: String,
-}
+/// A DXF group: its code and its value, text or a number (the dxf crate's Pair: a number is kept as one, and
+/// `String(value)` in the TypeScript is its text).
+pub use rodeo_dxf::read::{Pair, PairValue};
 
 /// One application's extended data on an entity: its APPID handle and the XDATA groups.
 #[derive(Clone, Debug)]
@@ -306,7 +303,7 @@ fn v3(a: [f64; 3]) -> Value {
 }
 
 pub fn pair_value(p: &Pair) -> Value {
-    Obj::new().set("code", p.code).set("value", p.value.as_str()).into()
+    Obj::new().set("code", p.code).set("value", &*p.value.text()).into()
 }
 
 fn pairs_value(ps: &[Pair]) -> Value {

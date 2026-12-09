@@ -5,10 +5,11 @@
 //! The functions that draw take a `Drawing`: the walk read.ts's Walk is (its pushes, its block inserts, its text and the
 //! line types it looks up). A caller implements it for its own walk; leader.rs's ProbeWalk is the probes'.
 
-use crate::entry::{num_of, point_of, raw_of};
+use crate::entry::text_at;
+use crate::entry::{num_of, point_of};
 use crate::geom::{apply_pt, same, Affine, Pt, Vertex, DEG, STEP_DEG};
 use crate::objects::{MlineColour, MlineStyle};
-use crate::read::{parse_num, Entry};
+use crate::read::{Entry};
 use crate::tables::{aci_color, LineType};
 use crate::text::{self, Colour};
 use crate::xclip::DxfShape;
@@ -85,7 +86,7 @@ pub fn mline_shapes(m: &Affine, e: &Entry, style: Option<&MlineStyle>) -> Vec<Ml
     let mut params_open = false;
     let mut left = 0.0_f64;
     for p in &e.pairs {
-        let v = parse_num(&p.value);
+        let v = p.value.parse();
         if p.code == 11.0 {
             verts.push(MVertex { p: Pt { x: v, y: 0.0 }, dir: Pt { x: 0.0, y: 0.0 }, miter: Pt { x: 0.0, y: 0.0 }, elements: Vec::new() });
             params_open = false;
@@ -305,7 +306,7 @@ pub fn cap_arc_points(a: Pt, b: Pt, outward: Pt) -> Vec<Pt> {
 pub fn tolerance_shapes(m: &Affine, e: &Entry) -> Result<Vec<DxfShape>, String> {
     let Some((ax, ay)) = point_of(e, 10.0) else { return Ok(Vec::new()) };
     let at = Pt { x: ax, y: ay };
-    let codes = text::text_codes(raw_of(e, 1.0).unwrap_or(""))?;
+    let codes = text::text_codes(&text_at(e, 1.0))?;
     let raw = js::trim(&newlines(&drop_braces(&strip_codes(&codes)))).to_string();
     let height = 2.5;
     let dx = num_of(e, 11.0, 1.0);

@@ -1,6 +1,7 @@
 //! read.ts's DIMENSION (every dimension kind, with its points, and the class dimensions with none): dimensionEntity,
 //! dimensionPoints and dimensionPointPairs. Step for step with the TypeScript.
 
+use rodeo_dxf::read::PairValue;
 use std::f64::consts::PI;
 
 use crate::bits::Bits;
@@ -78,7 +79,7 @@ pub fn dimension_entity(c: &mut Ctx, typ: i64) -> R<Body> {
     pairs.extend(at3(12.0, [clone.0, clone.1, elevation]));
     pairs.extend(group70);
     if !typed.is_empty() {
-        pairs.push(Pair { code: 1.0, value: typed });
+        pairs.push(Pair { code: 1.0, value: PairValue::Text(typed) });
     }
     pairs.extend(points);
     pairs.extend(extrusion([n.x, n.y, n.z]));

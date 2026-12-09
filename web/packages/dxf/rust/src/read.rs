@@ -8,6 +8,7 @@ use rodeo_format::js::{self, num_to_string, to_number, trim};
 use rodeo_format::text::decode_latin1;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -18,10 +19,59 @@ pub enum Input<'a> {
 }
 
 /// A group code and its value (read.ts's Pair). The code is a JavaScript number, so it is an f64 here.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Pair {
     pub code: f64,
-    pub value: String,
+    pub value: PairValue,
+}
+
+/// A group's value: the text a file gives, or a number a crate computed. A number is kept as a number, so it is not
+/// formatted to text and parsed back; `text()` gives String(n) (js::num_to_string) wherever the text is what counts.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PairValue {
+    Text(String),
+    Num(f64),
+}
+
+impl PairValue {
+    /// The value as the text it reads as: the string itself (no copy), or String(n) for a number.
+    /// A number value (the crates build their pairs from numbers without formatting them).
+    pub fn num(n: f64) -> PairValue {
+        PairValue::Num(n)
+    }
+
+    pub fn text(&self) -> Cow<'_, str> {
+        match self {
+            PairValue::Text(s) => Cow::Borrowed(s.as_str()),
+            PairValue::Num(n) => Cow::Owned(num_to_string(*n)),
+        }
+    }
+
+    /// read.ts's parseNum of the value's text: NaN when it is not a finite number. A number reads back as itself, but
+    /// String(-0) is "0", which reads as +0, so -0 gives +0.
+    pub fn parse(&self) -> f64 {
+        match self {
+            PairValue::Text(s) => parse_num(s),
+            PairValue::Num(n) if n.is_finite() => {
+                if *n == 0.0 {
+                    0.0
+                } else {
+                    *n
+                }
+            }
+            PairValue::Num(_) => f64::NAN,
+        }
+    }
+
+    /// JavaScript's Number() of the value's text (an empty text is 0; an infinite number stays infinite), with the
+    /// same -0 rule as `parse`.
+    pub fn to_number(&self) -> f64 {
+        match self {
+            PairValue::Text(s) => to_number(s),
+            PairValue::Num(n) if *n == 0.0 => 0.0,
+            PairValue::Num(n) => *n,
+        }
+    }
 }
 
 /// An entity or table record: its type (upper case, trimmed) and the pairs after it (read.ts's Entry, before the
@@ -138,7 +188,7 @@ pub fn text_pairs(text: &str) -> Result<Vec<Pair>, String> {
         // a name written before AutoCAD 2007 holds past-ASCII characters as \U+XXXX
         let value = if is_name_code(n) && has_escape(line) { unicode_escapes(line)? } else { line.to_string() };
         let eof = n == 0.0 && trim(line).to_uppercase() == "EOF";
-        pairs.push(Pair { code: n, value });
+        pairs.push(Pair { code: n, value: PairValue::Text(value) });
         if eof {
             break;
         }
@@ -331,7 +381,7 @@ fn binary_pairs(bytes: &[u8]) -> Result<Vec<Pair>, String> {
         };
         // the file ends at its EOF, as the ASCII lexer stops there
         let eof = code == 0.0 && trim(&value).to_uppercase() == "EOF";
-        pairs.push(Pair { code, value });
+        pairs.push(Pair { code, value: PairValue::Text(value) });
         if eof {
             break;
         }
@@ -360,7 +410,7 @@ pub fn sections_of(pairs: &[Pair]) -> Vec<(String, Range<usize>)> {
         while j < pairs.len() && !is_marker(&pairs[j], "ENDSEC") {
             j += 1;
         }
-        let name = trim(&pairs[i + 1].value).to_uppercase();
+        let name = trim(&pairs[i + 1].value.text()).to_uppercase();
         match out.iter_mut().find(|(n, _)| *n == name) {
             Some(slot) => slot.1 = start..j,
             None => out.push((name, start..j)),
@@ -372,7 +422,7 @@ pub fn sections_of(pairs: &[Pair]) -> Vec<(String, Range<usize>)> {
 
 /// read.ts's isMarker: a pair with group code 0 and this name.
 fn is_marker(p: &Pair, name: &str) -> bool {
-    p.code == 0.0 && trim(&p.value).to_uppercase() == name
+    p.code == 0.0 && trim(&p.value.text()).to_uppercase() == name
 }
 
 /// read.ts's entriesOf: the entries of a section, each starting at a group code 0.
@@ -380,7 +430,7 @@ pub fn entries_of(pairs: &[Pair]) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     for p in pairs {
         if p.code == 0.0 {
-            out.push(Entry { kind: trim(&p.value).to_uppercase(), pairs: Vec::new(), extra: Extra::default() });
+            out.push(Entry { kind: trim(&p.value.text()).to_uppercase(), pairs: Vec::new(), extra: Extra::default() });
         } else if let Some(last) = out.last_mut() {
             last.pairs.push(p.clone());
         }
@@ -418,7 +468,8 @@ pub fn header_variables(input: Input) -> Result<Value, String> {
             i += 1;
             continue;
         }
-        let trimmed = trim(&header[i].value);
+        let header_text = header[i].value.text();
+        let trimmed = trim(&header_text);
         let name = trimmed.strip_prefix('$').unwrap_or(trimmed).to_uppercase();
         let mut j = i + 1;
         while j < header.len() && header[j].code != 9.0 {
@@ -431,14 +482,14 @@ pub fn header_variables(input: Input) -> Result<Value, String> {
         }
         let value = if body[0].code == 10.0 {
             let coord = |code: f64| match body.iter().find(|p| p.code == code) {
-                Some(p) => Value::Num(parse_num(&p.value)),
+                Some(p) => Value::Num(p.value.parse()),
                 None => Value::Num(0.0),
             };
             Value::Obj(vec![("x".into(), coord(10.0)), ("y".into(), coord(20.0)), ("z".into(), coord(30.0))])
         } else if numeric_code(body[0].code) {
-            Value::Num(parse_num(&body[0].value))
+            Value::Num(body[0].value.parse())
         } else {
-            Value::Str(body[0].value.clone())
+            Value::Str(body[0].value.text().into_owned())
         };
         seen.insert(name.clone());
         out.push((Value::Str(name), value));

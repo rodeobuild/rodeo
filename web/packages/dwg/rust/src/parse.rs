@@ -23,7 +23,7 @@ pub fn parse_dwg(bytes: &[u8], images: &Ordered<Vec<u8>>) -> Result<Value, Strin
     }
     let (db, header, info, version) = read_dwg(bytes)?;
     let parts = parts_of(&db, header.ltscale);
-    let mut drawing = assemble(&db, &parts, header.insunits, &release_of(bytes), images)?;
+    let mut drawing = assemble(&db, parts, header.insunits, &release_of(bytes), images)?;
     for (k, v) in info_entries(&info, version, &header.variables) {
         put(&mut drawing, k.as_str(), v);
     }

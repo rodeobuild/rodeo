@@ -1,6 +1,7 @@
 //! read.ts's assemble: the parts (parts.rs) as dxf's Source, drawn by dxf's walk (rodeo_dxf::walk::drawing_of), then the
 //! drawing's own keys (skipped, release, space, unreadable, viewports, dimensions, ucs, vports, sectionObjects) set in the
-//! order the TypeScript's spread gives. The walk itself is dxf's: nothing here copies it.
+//! order the TypeScript's spread gives. The walk itself is dxf's: nothing here copies it. The parts are moved in, not
+//! copied: each entry, block, table and sheet goes to dxf's Source once.
 
 use rodeo_dxf::blocks::{Block as DBlock, Xref as DXref};
 use rodeo_dxf::entry::{XData as DXData, XPair};
@@ -13,51 +14,50 @@ use rodeo_dxf::walk::drawing_of;
 use rodeo_format::{Key, Obj, Value};
 
 use crate::objects::hex_upper;
-use crate::parts::{dx_pair, group_defs_of, pairs_v, pt_v, xdata_of_handle, xdata_v, Entry, Parts, PaperOut, TablesOut, Walk, XData};
+use crate::parts::{group_defs_of, pairs_v, pt_v, xdata_of_handle, xdata_v, Entry, Parts, PaperOut, TablesOut, Walk, XData};
 
 use crate::records::Db;
 
-/// An entry as dxf's walk reads it. An INSERT's group 2 is already the block's key (`*DWG` and its handle, as read.ts
-/// keys them), so nothing is renamed here.
-pub(crate) fn dx_entry(e: &Entry) -> DEntry {
+/// An entry as dxf's walk reads it, moved out of the parts: its pairs and data are not copied.
+pub(crate) fn dx_entry(e: Entry) -> DEntry {
     DEntry {
-        kind: e.kind.clone(),
-        pairs: e.pairs.iter().map(dx_pair).collect(),
+        kind: e.kind,
+        pairs: e.pairs,
         extra: Extra {
-            data: e.data.clone(),
-            clip: e.clip.as_ref().map(|c| c.iter().map(|(x, y)| DPt { x: *x, y: *y }).collect()),
-            mline_style: e.mline_style.as_ref().map(|m| Box::new(dx_entry(m))),
+            data: e.data,
+            clip: e.clip.map(|c| c.into_iter().map(|(x, y)| DPt { x, y }).collect()),
+            mline_style: e.mline_style.map(|m| Box::new(dx_entry(*m))),
         },
     }
 }
 
-fn dx_xdata(x: &XData) -> DXData {
+fn dx_xdata(x: XData) -> DXData {
     let mut out: DXData = Ordered::default();
     for (app, pairs) in x {
-        out.set(app.clone(), pairs.iter().map(|(code, value)| XPair { code: *code, value: value.clone() }).collect());
+        out.set(app, pairs.into_iter().map(|(code, value)| XPair { code, value }).collect());
     }
     out
 }
 
-fn dx_xdata_opt(x: &Option<XData>) -> Option<DXData> {
-    x.as_ref().map(dx_xdata)
+fn dx_xdata_opt(x: Option<XData>) -> Option<DXData> {
+    x.map(dx_xdata)
 }
 
-fn dx_tables(t: &TablesOut) -> Tables {
+fn dx_tables(t: TablesOut) -> Tables {
     let mut layers: Ordered<Layer> = Ordered::default();
-    for (k, l) in &t.layers.items {
+    for (k, l) in t.layers.items {
         layers.set(
-            k.clone(),
-            Layer { color: l.color, index: l.index, line_type: l.line_type.clone(), weight: l.weight, shown: l.shown, opacity: l.opacity, xdata: dx_xdata_opt(&l.xdata), material: l.material.clone() },
+            k,
+            Layer { color: l.color, index: l.index, line_type: l.line_type, weight: l.weight, shown: l.shown, opacity: l.opacity, xdata: dx_xdata_opt(l.xdata), material: l.material },
         );
     }
     let mut line_types: Ordered<DLineType> = Ordered::default();
-    for (k, l) in &t.line_types.items {
-        line_types.set(k.clone(), DLineType { name: l.name.clone(), dashes: l.dashes.clone(), xdata: dx_xdata_opt(&l.xdata) });
+    for (k, l) in t.line_types.items {
+        line_types.set(k, DLineType { name: l.name, dashes: l.dashes, xdata: dx_xdata_opt(l.xdata) });
     }
     let mut styles: Ordered<TextStyle> = Ordered::default();
-    for (k, s) in &t.styles.items {
-        styles.set(k.clone(), TextStyle { font: s.font.clone(), width_factor: s.width_factor, oblique: s.oblique, height: s.height, xdata: dx_xdata_opt(&s.xdata) });
+    for (k, s) in t.styles.items {
+        styles.set(k, TextStyle { font: s.font, width_factor: s.width_factor, oblique: s.oblique, height: s.height, xdata: dx_xdata_opt(s.xdata) });
     }
     Tables {
         layers,
@@ -66,31 +66,31 @@ fn dx_tables(t: &TablesOut) -> Tables {
         ltscale: t.ltscale,
         views: t
             .views
-            .iter()
-            .map(|v| DView { name: v.name.clone(), height: v.height, width: v.width, centre: v.centre, direction: v.direction, target: v.target, lens: v.lens, twist: v.twist, perspective: v.perspective, xdata: dx_xdata_opt(&v.xdata) })
+            .into_iter()
+            .map(|v| DView { name: v.name, height: v.height, width: v.width, centre: v.centre, direction: v.direction, target: v.target, lens: v.lens, twist: v.twist, perspective: v.perspective, xdata: dx_xdata_opt(v.xdata) })
             .collect(),
-        records: t.records.iter().map(|r| TableRecord { table: r.table.clone(), name: r.name.clone(), xdata: dx_xdata(&r.xdata) }).collect(),
+        records: t.records.into_iter().map(|r| TableRecord { table: r.table, name: r.name, xdata: dx_xdata(r.xdata) }).collect(),
     }
 }
 
-fn dx_paper(p: &PaperOut) -> PaperSource {
+fn dx_paper(p: PaperOut) -> PaperSource {
     PaperSource {
         sheets: p
             .sheets
-            .iter()
+            .into_iter()
             .map(|l| {
                 let mut layer_names: Ordered<String> = Ordered::default();
-                for (h, n) in &l.layer_names {
-                    layer_names.set(h.clone(), n.clone());
+                for (h, n) in l.layer_names {
+                    layer_names.set(h, n);
                 }
                 LayoutSource {
-                    name: l.name.clone(),
+                    name: l.name,
                     tab: l.tab,
                     paper_mm: l.paper_mm,
                     width: l.width,
                     height: l.height,
-                    entries: l.entries.iter().map(dx_entry).collect(),
-                    viewports: l.viewports.iter().map(dx_entry).collect(),
+                    entries: l.entries.into_iter().map(dx_entry).collect(),
+                    viewports: l.viewports.into_iter().map(dx_entry).collect(),
                     layer_names,
                     limits: Some((DPt { x: l.limits.0 .0, y: l.limits.0 .1 }, DPt { x: l.limits.1 .0, y: l.limits.1 .1 })),
                 }
@@ -121,8 +121,9 @@ fn obj_items(v: &Value) -> Vec<(Key, Value)> {
 /// read.ts's assemble: the drawing of model space (or of paper space when model space is empty and no layout reads), with
 /// its skipped counts, release, space, unreadable objects, viewports, dimensions, UCS and VPORT records and section
 /// objects. `images` is the pictures by upper-case name; xref files are not given (see parse_dwg in parse.rs).
-pub fn assemble(db: &Db, parts: &Parts, insunits: f64, release: &str, images: &Ordered<Vec<u8>>) -> Result<Value, String> {
-    let walk = Walk { db, kids: &parts.kids };
+pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Ordered<Vec<u8>>) -> Result<Value, String> {
+    let Parts { model, paper, blocks: parts_blocks, tables: parts_tables, xrefs: parts_xrefs, layouts, kids } = parts;
+    let walk = Walk { db, kids: &kids };
     let mut materials: Ordered<DMaterial> = Ordered::default();
     for (handle, m) in &db.materials.items {
         materials.set(hex_upper(*handle), DMaterial { name: m.name.clone(), color: m.color, opacity: m.opacity, map: m.map.clone() });
@@ -131,31 +132,33 @@ pub fn assemble(db: &Db, parts: &Parts, insunits: f64, release: &str, images: &O
     let sun: Vec<Light> = db.suns.iter().map(|s| Light { on: s.on, intensity: s.intensity, color: s.color, index: s.index, julian_day: s.julian_day, millis_of_day: s.millis_of_day }).collect();
     // read.ts keys each block by its handle (`*DWG`) and keeps its own name for an attribute's label
     let mut blocks: Ordered<DBlock> = Ordered::default();
-    for (k, b) in &parts.blocks.items {
-        blocks.set(k.clone(), DBlock { base: b.base, base_z: b.base_z, entries: b.entries.iter().map(dx_entry).collect(), name: Some(b.name.clone()) });
+    for (k, b) in parts_blocks.items {
+        blocks.set(k, DBlock { base: b.base, base_z: b.base_z, entries: b.entries.into_iter().map(dx_entry).collect(), name: Some(b.name) });
     }
-    let xrefs: Vec<DXref> = parts.xrefs.iter().map(|x| DXref { name: x.name.clone(), path: x.path.clone(), overlay: x.overlay, base: x.base }).collect();
-    let tables = dx_tables(&parts.tables);
+    let xrefs: Vec<DXref> = parts_xrefs.into_iter().map(|x| DXref { name: x.name, path: x.path, overlay: x.overlay, base: x.base }).collect();
+    let tables = dx_tables(parts_tables);
+    let sheets = !layouts.sheets.is_empty();
     let source = Source {
-        entities: parts.model.iter().map(dx_entry).collect(),
-        blocks: blocks.clone(),
-        tables: tables.clone(),
+        entities: model.into_iter().map(dx_entry).collect(),
+        blocks,
+        tables,
         insunits,
-        xrefs: xrefs.clone(),
+        xrefs,
         groups,
         sun,
-        paper: dx_paper(&parts.layouts),
-        materials: materials.clone(),
+        paper: dx_paper(layouts),
+        materials,
     };
     let mut drawing = drawing_of(&source, images)?;
+    // the paper-space reading below needs the same blocks, tables, xrefs and materials: they come back out of the source
+    let Source { blocks, tables, xrefs, materials, .. } = source;
     let mut space = "model";
-    let sheet = parts.paper.iter().filter(|r| r.typ != "VIEWPORT" && r.typ != "VERTEX" && r.typ != "ATTRIB").count();
-    let sheets = !parts.layouts.sheets.is_empty();
+    let sheet = paper.iter().filter(|r| r.typ != "VIEWPORT" && r.typ != "VERTEX" && r.typ != "ATTRIB").count();
     let model_empty = drawing.get("entities").as_arr().map_or(true, |a| a.is_empty());
     if !sheets && model_empty && sheet > 0 {
-        let entries = walk.emit(&parts.paper);
+        let entries = walk.emit(&paper);
         let paper_source = Source {
-            entities: entries.iter().map(dx_entry).collect(),
+            entities: entries.into_iter().map(dx_entry).collect(),
             blocks,
             tables,
             insunits,
@@ -188,7 +191,7 @@ pub fn assemble(db: &Db, parts: &Parts, insunits: f64, release: &str, images: &O
     put(&mut drawing, "space", Value::Str(space.to_string()));
     let unreadable: Vec<(Key, Value)> = db.unreadable.items.iter().map(|(k, n)| (Key::from(k.clone()), Value::Num(*n))).collect();
     put(&mut drawing, "unreadable", Value::Obj(unreadable));
-    let viewports: Vec<Value> = parts.paper.iter().filter(|r| r.typ == "VIEWPORT").map(|r| pairs_v(&r.pairs)).collect();
+    let viewports: Vec<Value> = paper.iter().filter(|r| r.typ == "VIEWPORT").map(|r| pairs_v(&r.pairs)).collect();
     put(&mut drawing, "viewports", Value::Arr(viewports));
     // the class dimensions with no definition point (10) are left out
     let dimensions: Vec<Value> = db.recs.iter().filter(|r| r.typ == "DIMENSION" && r.pairs.iter().any(|p| p.code == 10.0)).map(|r| pairs_v(&r.pairs)).collect();

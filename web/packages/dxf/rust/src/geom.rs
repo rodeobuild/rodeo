@@ -8,7 +8,7 @@
 use crate::curves::thickened_faces;
 use crate::entry::{has_code, num_of, point_of};
 use crate::ordered::Ordered;
-use crate::read::{parse_num, Entry};
+use crate::read::{Entry};
 use crate::tables::aci_color;
 use rodeo_format::js;
 use rodeo_format::json::{self, J};
@@ -92,7 +92,7 @@ pub fn lw_vertices(e: &Entry, widths: bool) -> Vec<Vertex> {
     let mut starts: Vec<Option<f64>> = Vec::new();
     let mut ends: Vec<Option<f64>> = Vec::new();
     for p in &e.pairs {
-        let v = parse_num(&p.value);
+        let v = p.value.parse();
         if p.code == 10.0 {
             pts.push(Pt { x: v, y: 0.0 });
             bulges.push(0.0);
@@ -271,7 +271,7 @@ pub fn point3_of(e: &Entry, code: f64) -> Pt3 {
 
 /// read.ts's valuesOf: the numbers of every pair with this group code, in order (NaN where one is not a number).
 pub fn values_of(e: &Entry, code: f64) -> Vec<f64> {
-    e.pairs.iter().filter(|p| p.code == code).map(|p| parse_num(&p.value)).collect()
+    e.pairs.iter().filter(|p| p.code == code).map(|p| p.value.parse()).collect()
 }
 
 /// read.ts's polyfaceFaces: a polyface mesh's faces. Its position vertices (flags 128 and 64) are numbered from 1 in

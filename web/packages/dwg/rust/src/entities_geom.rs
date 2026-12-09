@@ -3,6 +3,7 @@
 //! TypeScript (faceEntity, meshEntity, hatchEntity, toleranceEntity, mlineEntity, underlayEntity, underlayDefOf,
 //! sectionObjectEntity, pictureOf, lightEntity, helixEntity, modelerEntity, acisData, skipWireframe).
 
+use rodeo_dxf::read::PairValue;
 use std::f64::consts::PI;
 
 use rodeo_format::js;
@@ -17,7 +18,7 @@ use crate::tables::cmc_color;
 const DEG: f64 = PI / 180.0;
 
 fn pair(code: f64, value: String) -> Pair {
-    Pair { code, value }
+    Pair { code, value: PairValue::Text(value) }
 }
 
 fn body(typ: &str, pairs: Vec<Pair>) -> Body {

@@ -3,6 +3,7 @@
 //! them against the TypeScript. Value shapes: a pair is {code, value}, a point {x, y}, a 3D point {x, y, z}, a shape the
 //! TypeScript's DxfShape with its keys in the order shape_value writes them, an entry {type, pairs}.
 
+use crate::read::PairValue;
 use crate::ole::{hex_bytes, ole_frame_corners, ole_picture_of, OlePicture};
 use crate::proxy::{image_key, proxy_graphic, proxy_style, with_proxy_graphics, ProxyGraphic};
 use crate::read::{entries_of, read_pairs, Entry, Input, Pair};
@@ -32,7 +33,7 @@ pub(crate) fn text<'a>(v: &'a Value, what: &str) -> Result<&'a str, String> {
 pub(crate) fn pairs_of(v: &Value) -> Result<Vec<Pair>, String> {
     arr(v, "a list of pairs")?
         .iter()
-        .map(|p| Ok(Pair { code: num(p.get("code"), "a pair code")?, value: text(p.get("value"), "a pair value")?.to_string() }))
+        .map(|p| Ok(Pair { code: num(p.get("code"), "a pair code")?, value: PairValue::Text(text(p.get("value"), "a pair value")?.to_string()) }))
         .collect()
 }
 
@@ -40,7 +41,7 @@ pub(crate) fn pairs_value(pairs: &[Pair]) -> Value {
     Value::Arr(
         pairs
             .iter()
-            .map(|p| Value::from(Value::obj().set("code", p.code).set("value", p.value.as_str())))
+            .map(|p| Value::from(Value::obj().set("code", p.code).set("value", &*p.value.text())))
             .collect(),
     )
 }

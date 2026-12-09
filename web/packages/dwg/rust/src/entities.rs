@@ -3,6 +3,7 @@
 //! ENDBLK and SEQEND. Any other entity type that the TypeScript's decodeEntity switch reads hands the call to the
 //! TypeScript (see decode_entity). Step for step.
 
+use rodeo_dxf::read::PairValue;
 use rodeo_format::js;
 
 use crate::bytes::R;
@@ -17,11 +18,11 @@ const DEG: f64 = std::f64::consts::PI / 180.0;
 
 /// A DXF group: its code, and its value as text (`String(value)`).
 pub fn pair(code: f64, value: String) -> Pair {
-    Pair { code, value }
+    Pair { code, value: PairValue::Text(value) }
 }
 
 pub fn num(code: f64, x: f64) -> Pair {
-    pair(code, crate::jsx::num_string(x))
+    Pair { code, value: PairValue::Num(x) }
 }
 
 /// Group codes 10 and 20 (or code and code + 10) for a point.

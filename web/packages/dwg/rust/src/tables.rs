@@ -1,6 +1,7 @@
 //! read.ts's table records (LAYER, STYLE, LTYPE, VIEW, UCS, VPORT, BLOCK_HEADER and the MATERIAL object), after their names,
 //! and the colour and line weight helpers they use. Step for step with the TypeScript.
 
+use rodeo_dxf::read::PairValue;
 use rodeo_dxf::source::colour_of_value;
 use rodeo_dxf::tables::aci_color;
 use rodeo_format::js;
@@ -404,11 +405,11 @@ pub fn mline_style_record(c: &mut Ctx, v: u32) -> R<Vec<Pair>> {
 }
 
 fn group_num(code: f64, x: f64) -> Pair {
-    Pair { code, value: js::num_to_string(x) }
+    Pair { code, value: PairValue::Num(x) }
 }
 
 fn group_text(code: f64, s: String) -> Pair {
-    Pair { code, value: s }
+    Pair { code, value: PairValue::Text(s) }
 }
 
 /// A colour as a multiline style gives it: a true colour (420) or an index (62, 256 by layer, 0 by block).

@@ -4,7 +4,7 @@
 
 use crate::entry::{num_of, point_of};
 use crate::geom::{point3_of, polyline_shape, put, same, truthy, values_of, Affine, Affine3, Pt, Pt3, pt3_value};
-use crate::read::{parse_num, Entry};
+use crate::read::{Entry};
 use rodeo_format::js::{self, trim};
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
@@ -54,9 +54,9 @@ pub fn repeated_points(e: &Entry, code: f64) -> Vec<Pt> {
     let mut x = f64::NAN;
     for p in &e.pairs {
         if p.code == code {
-            x = parse_num(&p.value);
+            x = p.value.parse();
         } else if p.code == code + 10.0 && x.is_finite() {
-            let y = parse_num(&p.value);
+            let y = p.value.parse();
             if y.is_finite() {
                 out.push(Pt { x, y });
             }
@@ -68,7 +68,7 @@ pub fn repeated_points(e: &Entry, code: f64) -> Vec<Pt> {
 
 /// The position of a HELIX's AcDbHelix marker (100), if it has one.
 fn helix_marker(e: &Entry) -> Option<usize> {
-    e.pairs.iter().position(|p| p.code == 100.0 && trim(&p.value) == "AcDbHelix")
+    e.pairs.iter().position(|p| p.code == 100.0 && trim(&p.value.text()) == "AcDbHelix")
 }
 
 /// read.ts's helixSpline: a HELIX's entries before the AcDbHelix subclass marker (its own fields come after it).
@@ -539,8 +539,8 @@ pub fn spline_shape(m: &Affine, e: &Entry, z3: Option<&Affine3>) -> Value {
     let closed = (js::to_int32(num_of(e, 70.0, 0.0)) & 1) == 1;
     if ctrl.len() >= 2 {
         let degree = js::max(1.0, js::round(num_of(e, 71.0, 3.0)));
-        let knots: Vec<f64> = e.pairs.iter().filter(|p| p.code == 40.0).map(|p| parse_num(&p.value)).collect();
-        let weights: Vec<f64> = e.pairs.iter().filter(|p| p.code == 41.0).map(|p| parse_num(&p.value)).collect();
+        let knots: Vec<f64> = e.pairs.iter().filter(|p| p.code == 40.0).map(|p| p.value.parse()).collect();
+        let weights: Vec<f64> = e.pairs.iter().filter(|p| p.code == 41.0).map(|p| p.value.parse()).collect();
         let wts: Vec<f64> = if weights.len() == ctrl.len() { weights } else { Vec::new() };
         if let Some(z3) = z3 {
             // a helix keeps each sample's height: the control points' 30 groups, in order, placed by the entity's own transform

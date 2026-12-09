@@ -7,10 +7,13 @@
 //! the entry being read before each call (the TypeScript's idsOf(w.current)). The style is the caller's own type: it
 //! must give its colour and index colour and take a new pair (Colour).
 
+use crate::entry::text_or;
+use crate::entry::text_at;
+use crate::read::PairValue;
 use crate::entry::{has_code, num_of, point_of, raw_of, xdata_of, XData};
 use crate::ordered::Ordered;
 use crate::proxy::image_key;
-use crate::read::{parse_num, Entry, Pair};
+use crate::read::{Entry, Pair};
 use crate::tables::{aci_color, xdata_value, TextStyle};
 use crate::johab::{johab_char, JohabDecoder};
 use crate::xclip::{DxfShape, Pt};
@@ -82,7 +85,7 @@ pub fn ids_of(e: Option<&Entry>) -> Ids {
     match e {
         None => Ids::default(),
         Some(e) => {
-            let handle = js::trim(raw_of(e, 5.0).unwrap_or("")).to_uppercase();
+            let handle = js::trim(&text_at(e, 5.0)).to_uppercase();
             Ids { handle: if handle.is_empty() { None } else { Some(handle) }, xdata: xdata_of(e) }
         }
     }
@@ -165,7 +168,7 @@ fn pt_at(e: &Entry, code: f64) -> Option<Pt> {
 
 /// read.ts's styleFace: the text style a TEXT or MTEXT names (group 7, STANDARD when none), None when there is no such one.
 fn style_face<'a, S>(w: &TextWalk<'a, S>, e: &Entry) -> Option<&'a TextStyle> {
-    let name = js::trim(raw_of(e, 7.0).unwrap_or("STANDARD")).to_uppercase();
+    let name = js::trim(&raw_of(e, 7.0).unwrap_or(std::borrow::Cow::Borrowed("STANDARD"))).to_uppercase();
     w.styles.get(&name)
 }
 
@@ -177,7 +180,7 @@ pub fn embedded_mtext_of(e: &Entry, attribute: Option<&Attribute>) -> Option<Ent
     let after: Vec<&Pair> = e.pairs[at + 1..].iter().filter(|p| !is_xdata(p)).collect();
     let boxed = after.iter().copied().filter(|p| p.code != 1.0);
     let text: Vec<Pair> = match attribute {
-        Some(a) if a.kind == "ATTDEF" => vec![Pair { code: 1.0, value: a.tag.clone() }],
+        Some(a) if a.kind == "ATTDEF" => vec![Pair { code: 1.0, value: PairValue::Text(a.tag.clone()) }],
         _ => after.iter().filter(|p| p.code == 1.0).map(|p| (*p).clone()).collect(),
     };
     let xdata = e.pairs.iter().filter(|p| is_xdata(p));
@@ -192,7 +195,7 @@ pub fn embedded_mtext_of(e: &Entry, attribute: Option<&Attribute>) -> Option<Ent
 pub fn box_text_of(e: &Entry) -> String {
     match e.pairs.iter().position(|p| p.code == 101.0) {
         None => String::new(),
-        Some(at) => e.pairs[at + 1..].iter().find(|p| p.code == 1.0).map(|p| p.value.clone()).unwrap_or_default(),
+        Some(at) => e.pairs[at + 1..].iter().find(|p| p.code == 1.0).map(|p| p.value.text().into_owned()).unwrap_or_default(),
     }
 }
 
@@ -214,7 +217,7 @@ pub fn add_text<S: Colour>(w: &mut TextWalk<'_, S>, m: &Affine, e: &Entry, layer
         let ids = ids_of(Some(e));
         return mtext_entity(w, m, &boxed, layer, style, attribute, Some(&ids));
     }
-    let text = text_codes(raw_of(e, 1.0).unwrap_or(""))?;
+    let text = text_codes(&text_at(e, 1.0))?;
     let h = num_of(e, 72.0, 0.0);
     // an attribute's vertical justification is group 74, as its 73 is the field length
     let is_attribute = e.kind == "ATTRIB" || e.kind == "ATTDEF";
@@ -255,8 +258,8 @@ pub fn mtext_entity<S: Colour>(
         }
     };
     // the text is group 3 pieces (each up to 250 characters) followed by group 1
-    let mut raw: String = e.pairs.iter().filter(|p| p.code == 3.0).map(|p| p.value.as_str()).collect();
-    raw.push_str(raw_of(e, 1.0).unwrap_or(""));
+    let mut raw: String = e.pairs.iter().filter(|p| p.code == 3.0).map(|p| p.value.text()).collect();
+    raw.push_str(&text_at(e, 1.0));
     // 11/21 give the direction of the text's x axis; without them, group 50 turns it, in radians
     let dx = num_of(e, 11.0, 0.0);
     let dy = num_of(e, 21.0, 0.0);
@@ -392,9 +395,9 @@ fn repeated_points(e: &Entry, code: f64) -> Vec<Pt> {
     let mut x = f64::NAN;
     for p in &e.pairs {
         if p.code == code {
-            x = parse_num(&p.value);
+            x = p.value.parse();
         } else if p.code == code + 10.0 && x.is_finite() {
-            let y = parse_num(&p.value);
+            let y = p.value.parse();
             if y.is_finite() {
                 out.push(Pt { x, y });
             }
@@ -422,10 +425,10 @@ pub fn pair_points(e: &Entry) -> Vec<Pt> {
     let mut x: Option<f64> = None;
     for p in &e.pairs {
         if p.code == 11.0 {
-            x = Some(parse_num(&p.value));
+            x = Some(p.value.parse());
         } else if p.code == 21.0 {
             if let Some(xv) = x {
-                let y = parse_num(&p.value);
+                let y = p.value.parse();
                 if xv.is_finite() && y.is_finite() {
                     out.push(Pt { x: xv, y });
                 }
@@ -502,7 +505,7 @@ pub fn image_entity<S: Colour>(w: &mut TextWalk<'_, S>, m: &Affine, e: &Entry, l
     } else {
         None
     };
-    let file = js::trim(raw_of(e, 1.0).unwrap_or("")).to_string();
+    let file = js::trim(&text_at(e, 1.0)).to_string();
     let picture = if file.is_empty() { None } else { w.images.get(&image_key(&file)) };
     if let Some(bytes) = picture.filter(|_| !file.is_empty()) {
         let pts = corners.map(|p| apply_pt(m, p));
@@ -535,7 +538,7 @@ pub fn image_entity<S: Colour>(w: &mut TextWalk<'_, S>, m: &Affine, e: &Entry, l
 /// read.ts's underlay: a PDF, DWF or DGN underlay. Its file is listed and it is skipped; its clip outline is drawn, and
 /// its page frame goes to the underlay frames.
 pub fn underlay<S: Colour>(w: &mut TextWalk<'_, S>, m: &Affine, e: &Entry, layer: &str, style: &S) -> Result<(), String> {
-    let file = js::trim(raw_of(e, 1.0).unwrap_or("")).to_string();
+    let file = js::trim(&text_at(e, 1.0)).to_string();
     if !file.is_empty() && w.underlays.get(&file).is_none() {
         w.underlays.set(file.clone(), ());
     }
@@ -569,7 +572,7 @@ pub fn underlay<S: Colour>(w: &mut TextWalk<'_, S>, m: &Affine, e: &Entry, layer
     }
     w.underlay_frames.push(UnderlayFrame {
         file,
-        page: js::trim(raw_of(e, 2.0).unwrap_or("")).to_string(),
+        page: js::trim(&text_at(e, 2.0)).to_string(),
         layer: layer.to_string(),
         origin,
         ex,
@@ -1088,7 +1091,7 @@ pub fn frame_value(f: &UnderlayFrame) -> Value {
 fn probe_attribute(e: &Entry) -> Attribute {
     Attribute {
         kind: e.kind.clone(),
-        tag: raw_of(e, 2.0).unwrap_or("").to_string(),
+        tag: text_at(e, 2.0).to_string(),
         block: String::new(),
         flags: num_of(e, 70.0, 0.0),
         field_length: num_of(e, 73.0, 0.0),
@@ -1272,7 +1275,7 @@ fn entity_value(e: &Entry, styles: &Ordered<TextStyle>, images: &Ordered<Vec<u8>
         underlays: Ordered::default(),
         underlay_frames: Vec::new(),
     };
-    let layer = js::trim(raw_of(e, 8.0).unwrap_or("0")).to_string();
+    let layer = js::trim(&text_or(e, 8.0, "0")).to_string();
     let style = ProbeStyle { color: 0x12_3456 as f64, index: None };
     let transform = Affine { a: 2.0, b: 0.5, c: -0.25, d: 1.5, e: 10.0, f: -20.0 };
     match e.kind.as_str() {

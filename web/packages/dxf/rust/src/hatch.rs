@@ -2,9 +2,10 @@
 //! tinted), an arc edge (edgeArc), a loop's edges joined (chain), a pattern's strokes (patternStrokes), and what the hatch
 //! draws (hatch, as hatch_out: the walk's push and skip are the caller's). Step for step with ../../src/read.ts.
 
+use std::borrow::Cow;
 use crate::entry::num_of;
 use crate::geom::{apply_pt, same, Affine, Pt, Vertex, DEG, STEP_DEG};
-use crate::read::{parse_num, Entry, Pair};
+use crate::read::{Entry, Pair};
 use crate::shapes::trace_points;
 use crate::tables::aci_color;
 use crate::curves::{fit_points, nurbs_points, through_points};
@@ -67,7 +68,7 @@ impl Cursor<'_> {
     }
     /// hatchOf's num: the group's number, or the error when it is not one.
     fn num(&mut self, code: f64) -> Result<f64, String> {
-        let n = if self.at_code(code) { parse_num(&self.ps[self.i].value) } else { f64::NAN };
+        let n = if self.at_code(code) { self.ps[self.i].value.parse() } else { f64::NAN };
         if !n.is_finite() {
             return Err(format!("group {} expected", js::num_to_string(code)));
         }
@@ -316,14 +317,14 @@ pub fn tinted(c: f64, tint: f64) -> f64 {
 /// group. None when the block has neither.
 pub fn gradient_color_at(e: &Entry, position: f64) -> Option<f64> {
     let ps = &e.pairs;
-    let from = match ps.iter().position(|p| p.code == 463.0 && parse_num(&p.value) == position) {
+    let from = match ps.iter().position(|p| p.code == 463.0 && p.value.parse() == position) {
         Some(i) => i,
         None => return None,
     };
     let mut index: Option<f64> = None;
     let mut i = from + 1;
     while i < ps.len() && ![463.0, 470.0, 91.0].contains(&ps[i].code) {
-        let n = parse_num(&ps[i].value);
+        let n = ps[i].value.parse();
         if n.is_finite() {
             if ps[i].code == 421.0 {
                 return Some((js::to_int32(n) & 0xffffff) as f64);
@@ -363,8 +364,8 @@ fn gradient_kind(named: &str) -> Option<(Laid, bool)> {
 /// block with no colour of its own takes the hatch's colour `own`. None when there is no length or no gradient for its
 /// name. A colour that is not a whole 0xRRGGBB is handed to the TypeScript (its hex is not made here).
 pub fn hatch_gradient(e: &Entry, rings: &[Vec<Pt>], m: &Affine, own: f64) -> Result<Option<Gradient>, String> {
-    let named_raw = e.pairs.iter().find(|p| p.code == 470.0).map_or("", |p| p.value.as_str());
-    let upper = js::trim(named_raw).to_uppercase();
+    let named_raw = e.pairs.iter().find(|p| p.code == 470.0).map_or(Cow::Borrowed(""), |p| p.value.text());
+    let upper = js::trim(&named_raw).to_uppercase();
     let named = if upper.is_empty() { "LINEAR".to_string() } else { upper };
     let (shape, inverted) = match gradient_kind(&named) {
         Some(k) => k,

@@ -2,6 +2,7 @@
 //! clipEntities cuts the shapes drawn for the insert (from index `from` on) to that boundary. Step for step with
 //! ../../src/xclip.ts; the polygon work is rodeo_format::polyclip (polygon-clipping 0.15.7).
 
+use crate::read::PairValue;
 use crate::read::Pair;
 use rodeo_format::js;
 use rodeo_format::polyclip::{self, MultiPoly, Poly};
@@ -50,8 +51,9 @@ const ARC_STEP_DEG: f64 = 4.0;
 
 /// Number(value.trim()) as xclip.ts reads a group's value. An empty value is NaN here (JavaScript's Number("") is 0,
 /// which the TypeScript now reads the same way: an empty value is not a number).
-fn num_text(value: &str) -> f64 {
-    let t = js::trim(value);
+fn num_text(value: &PairValue) -> f64 {
+    let PairValue::Text(text) = value else { return value.to_number() };
+    let t = js::trim(text);
     if t.is_empty() {
         f64::NAN
     } else {

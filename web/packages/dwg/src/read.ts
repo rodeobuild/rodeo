@@ -6,8 +6,9 @@
 // the Open Design Alliance's freely published "Open Design Specification for .dwg files"; ACadSharp
 // (MIT licence) was the cross-check where the specification is unclear.
 
-import { decodeLatin1 } from "@rodeo.build/format";
+import { decodeLatin1, NO_WASM } from "@rodeo.build/format";
 import { proxyGraphic, proxyStyle } from "@rodeo.build/dxf/dwgProxy";
+import { wasm } from "./wasm.ts";
 import type { Pt } from "@rodeo.build/vwx/types";
 import { clipOf } from "@rodeo.build/dxf/xclip";
 import { OLD_RELEASES, parseDwgOld, readOldDwg } from "./dwgOld.ts";
@@ -176,11 +177,40 @@ export function isDwg(bytes: Uint8Array): boolean {
 }
 
 /**
- * Reads a .dwg drawing: its model space, or its paper space when model space holds nothing.
+ * Reads a .dwg drawing: its model space, or its paper space when model space holds nothing (parseDwgTs). Without xref
+ * files and without strictCrc, the whole read runs in dwg.wasm (operation 1) once `wasm` has the module, else in parseDwgTs.
  * Throws when the bytes are not a DWG file, or one of a release it cannot read. `xrefs` gives the
  * files of its external references by upper-case name (see dwgSource); one not given is left out.
  */
 export function parseDwg(
+  bytes: Uint8Array,
+  xrefs: ReadonlyMap<string, XrefSource> = new Map(),
+  images: ReadonlyMap<string, Uint8Array> = new Map(),
+  options: { readonly strictCrc?: boolean } = {},
+): DwgDrawing {
+  if (xrefs.size === 0 && !options.strictCrc) {
+    const drawing = wasm.call(1, [bytes, images]);
+    if (drawing !== NO_WASM) return withSets(drawing as WasmDrawing);
+  }
+  return parseDwgTs(bytes, xrefs, images, options);
+}
+
+/** A drawing as the module gives it: its hidden layers (and its sheets') as arrays, since a Set does not cross. */
+type WasmDrawing = Omit<DwgDrawing, "hiddenLayers" | "layouts"> & {
+  hiddenLayers: string[];
+  layouts?: (Omit<NonNullable<DwgDrawing["layouts"]>[number], "paper"> & { paper: WasmDrawing })[];
+};
+
+function withSets(d: WasmDrawing): DwgDrawing {
+  const out = { ...d, hiddenLayers: new Set(d.hiddenLayers) } as unknown as DwgDrawing & { layouts?: unknown };
+  if (d.layouts) out.layouts = d.layouts.map((l) => ({ ...l, paper: withSets(l.paper) }));
+  return out;
+}
+
+/**
+ * parseDwg in the TypeScript, the same values and errors: the reader dwg.wasm's operation 1 is checked against.
+ */
+export function parseDwgTs(
   bytes: Uint8Array,
   xrefs: ReadonlyMap<string, XrefSource> = new Map(),
   images: ReadonlyMap<string, Uint8Array> = new Map(),

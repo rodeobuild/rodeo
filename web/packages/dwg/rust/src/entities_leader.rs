@@ -1,6 +1,7 @@
 //! read.ts's MULTILEADER: its context (CONTEXT_DATA{ with its LEADER{ roots, text or block, and its LEADER_LINE{ lines), and
 //! the entity's own groups. Step for step with the TypeScript (multileaderEntity, leaderContext, leaderRoot, leaderLine).
 
+use rodeo_dxf::read::PairValue;
 use crate::bytes::R;
 use crate::entities::{at, num, Body};
 use crate::objects::{hex_upper, text, Ctx};
@@ -8,7 +9,7 @@ use crate::records::Pair;
 use crate::tables::cmc_color;
 
 fn pair(code: f64, value: &str) -> Pair {
-    Pair { code, value: value.to_string() }
+    Pair { code, value: PairValue::Text(value.to_string()) }
 }
 
 fn flag(b: bool) -> f64 {

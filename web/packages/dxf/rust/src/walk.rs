@@ -4,9 +4,12 @@
 //! are text.rs's Placed with xclip.rs's DxfShape. An insert of an external reference whose file is given is left to the
 //! TypeScript (index.ts reads such a drawing there).
 
+use crate::entry::text_or;
+use crate::read::PairValue;
+use crate::entry::text_at;
 use crate::blocks::{Block, Xref};
 use crate::curves::{helix_spline, nurbs_points, spline_shape, through_points, z_in};
-use crate::entry::{has_code, num_of, point_of, raw_of, XData, XPair};
+use crate::entry::{has_code, num_of, point_of, XData, XPair};
 use crate::geom::{
     self, arc_samples, compose, compose3, finite3, lw_vertices, material_style, ocs3_of, ocs_elevation, ocs_of, ocs_pt3, place_flat, point3_of, polygon_faces, polyface_faces, same, same3,
     subd_faces, translate3, Affine, Affine3, MeshWalk, Pt, Pt3, Vertex, DEG, TWO_PI,
@@ -342,7 +345,8 @@ fn int(n: f64) -> i32 {
 
 /// read.ts's layerOf.
 fn layer_of(e: &Entry, inherited: Option<&str>, prefix: &str) -> String {
-    let t = js::trim(raw_of(e, 8.0).unwrap_or("0"));
+    let t_text = text_or(e, 8.0, "0");
+    let t = js::trim(&t_text);
     let own = if t.is_empty() { "0" } else { t };
     match inherited {
         Some(l) if own == "0" => l.to_string(),
@@ -376,7 +380,8 @@ fn style_of(e: &Entry, layer: &str, place: &Place, w: &Walk<'_>) -> Value {
             _ => Value::Null,
         }
     };
-    let name = js::trim(raw_of(e, 6.0).unwrap_or("BYLAYER"));
+    let name_text = text_or(e, 6.0, "BYLAYER");
+    let name = js::trim(&name_text);
     let key = name.to_uppercase();
     let line_type = if key == "BYBLOCK" {
         by.get("lineType").clone()
@@ -419,7 +424,7 @@ fn style_of(e: &Entry, layer: &str, place: &Place, w: &Walk<'_>) -> Value {
 
 /// read.ts's materialOf, as the object read.ts gives (undefined for none).
 fn material_of(e: &Entry, own_material: Option<&str>, place: &Place, w: &Walk<'_>) -> Value {
-    let named = js::trim(raw_of(e, 347.0).unwrap_or("")).to_uppercase();
+    let named = js::trim(&text_at(e, 347.0)).to_uppercase();
     if named == "BYBLOCK" {
         return place.by_block.get("material").clone();
     }
@@ -442,11 +447,11 @@ fn material_of(e: &Entry, own_material: Option<&str>, place: &Place, w: &Walk<'_
 /// read.ts's attributeOf.
 fn attribute_of(entry: &Entry, block: &str) -> Attribute {
     let e = own_of(entry);
-    let tag = js::trim(raw_of(&e, 2.0).unwrap_or("")).to_string();
+    let tag = js::trim(&text_at(&e, 2.0)).to_string();
     let flags = js::round(num_of(&e, 70.0, 0.0));
     let field_length = js::round(num_of(&e, 73.0, 0.0));
     if e.kind == "ATTDEF" {
-        let given = raw_of(&e, 1.0).unwrap_or("");
+        let given = text_at(&e, 1.0);
         let default_value = if given.is_empty() { box_text_of(entry) } else { given.to_string() };
         return Attribute {
             kind: "ATTDEF".into(),
@@ -454,7 +459,7 @@ fn attribute_of(entry: &Entry, block: &str) -> Attribute {
             block: String::new(),
             flags,
             field_length,
-            prompt: Some(raw_of(&e, 3.0).unwrap_or("").to_string()),
+            prompt: Some(text_at(&e, 3.0).to_string()),
             default_value: Some(default_value),
         };
     }
@@ -616,7 +621,7 @@ fn light(w: &mut Walk<'_>, place: &Place, e: &Entry, layer: &str) {
     };
     let mut o = Obj::new()
         .set("kind", kind)
-        .set("name", js::trim(raw_of(e, 1.0).unwrap_or("")))
+        .set("name", js::trim(&text_at(e, 1.0)))
         .set("layer", layer)
         .set("on", num_of(e, 290.0, 1.0) != 0.0)
         .set("intensity", num_of(e, 40.0, 1.0))
@@ -871,7 +876,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
             }
             let mut shown = e.clone();
             shown.pairs.retain(|p| p.code != 1.0);
-            shown.pairs.push(crate::read::Pair { code: 1.0, value: raw_of(e, 2.0).unwrap_or("").to_string() });
+            shown.pairs.push(crate::read::Pair { code: 1.0, value: PairValue::Text(text_at(e, 2.0).to_string()) });
             let a = attribute_of(e, "");
             w.add_text(&m, &shown, &layer, &style, Some(&a))
         }
@@ -994,7 +999,7 @@ fn fitted_curve(m: &Affine, e: &Entry, kids: &[Entry], closed: bool) -> Option<D
 
 /// read.ts's oleFrame.
 fn ole_frame(w: &mut Walk<'_>, m: &Affine, e: &Entry, layer: &str, style: &Value) -> Result<(), String> {
-    let chunks: Vec<String> = e.pairs.iter().filter(|p| p.code == 310.0).map(|p| js::trim(&p.value).to_string()).collect();
+    let chunks: Vec<String> = e.pairs.iter().filter(|p| p.code == 310.0).map(|p| js::trim(&p.value.text()).to_string()).collect();
     let Some(data) = hex_bytes(&chunks) else {
         w.skip(&format!("{} (data not hex)", e.kind));
         return Ok(());
@@ -1030,7 +1035,8 @@ fn ole_frame(w: &mut Walk<'_>, m: &Affine, e: &Entry, layer: &str, style: &Value
 /// read.ts's insert, for a drawing whose xrefs have no files: an INSERT or MINSERT expanded in place, its attributes as
 /// text, a clipped one cut to its boundary.
 fn insert<'a, 'e>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &'e Entry, layer: &str, attribs: &'e [Entry], style: &Value) -> Result<(), String> {
-    let raw_name = js::trim(raw_of(e, 2.0).unwrap_or(""));
+    let raw_name_text = text_at(e, 2.0);
+    let raw_name = js::trim(&raw_name_text);
     let name = raw_name.to_uppercase();
     let block = w.blocks.get(&name);
     let def = if block.is_none() { w.xrefs.get(&name).copied() } else { None };
@@ -1117,7 +1123,7 @@ fn insert<'a, 'e>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &'e Entry, lay
 
 /// read.ts's dimension.
 fn dimension<'a>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &Entry, layer: &str, style: &Value) -> Result<(), String> {
-    let block = w.blocks.get(&js::trim(raw_of(e, 2.0).unwrap_or("")).to_uppercase());
+    let block = w.blocks.get(&js::trim(&text_at(e, 2.0)).to_uppercase());
     let Some(block) = block.filter(|_| place.depth < MAX_DEPTH) else {
         w.skip(&e.kind);
         return Ok(());
@@ -1284,11 +1290,13 @@ fn viewport_of(e: &Entry, ls: &LayoutSource, half: Pt, mm_model: f64, paper_mm: 
         .iter()
         .filter(|p| p.code == 331.0)
         .map(|p| {
-            let t = js::trim(&p.value);
+            let t_text = p.value.text();
+            let t = js::trim(&t_text);
             Value::from(ls.layer_names.get(&t.to_uppercase()).map(|s| s.as_str()).unwrap_or(t))
         })
         .collect();
-    let clip = js::trim(raw_of(e, 340.0).unwrap_or("0"));
+    let clip_text = text_or(e, 340.0, "0");
+    let clip = js::trim(&clip_text);
     Some(
         Obj::new()
             .set("centre", Obj::new().set("x", (num_of(e, 10.0, 0.0) - half.x) * paper_mm).set("y", (num_of(e, 20.0, 0.0) - half.y) * paper_mm))

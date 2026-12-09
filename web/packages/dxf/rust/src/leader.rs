@@ -4,6 +4,8 @@
 //! The walk they draw into is mline.rs's Drawing. Probe operations 50 to 58 (see the bottom and lib.rs's call) run them
 //! over a recording walk, ProbeWalk, which has no blocks of its own (an insert of a block is handed to the TypeScript).
 
+use crate::entry::text_at;
+use crate::read::PairValue;
 use crate::curves::repeated_points;
 use crate::entry::{num_of, point_of, raw_of};
 use crate::geom::{apply_pt, pt_value, same, Affine, Pt, DEG};
@@ -28,7 +30,7 @@ fn pt_of_entry(e: &Entry, code: f64) -> Option<Pt> {
 /// read.ts's pairsAt: the x and y groups of a point at `code` (and code + 10), or none.
 fn pairs_at(code: f64, p: Option<Pt>) -> Vec<Pair> {
     match p {
-        Some(p) => vec![Pair { code, value: js::num_to_string(p.x) }, Pair { code: code + 10.0, value: js::num_to_string(p.y) }],
+        Some(p) => vec![Pair { code, value: PairValue::num(p.x) }, Pair { code: code + 10.0, value: PairValue::num(p.y) }],
         None => Vec::new(),
     }
 }
@@ -87,8 +89,8 @@ pub fn leader_groups(e: &Entry) -> Leaders {
 pub fn leaders_named(entities: &[Entry], tables: &[Entry]) -> Vec<Entry> {
     let mut names: HashMap<String, String> = HashMap::new();
     for r in tables {
-        let handle = js::trim(raw_of(r, 5.0).unwrap_or("")).to_uppercase();
-        let name = js::trim(raw_of(r, 2.0).unwrap_or("")).to_string();
+        let handle = js::trim(&text_at(r, 5.0)).to_uppercase();
+        let name = js::trim(&text_at(r, 2.0)).to_string();
         if r.kind == "BLOCK_RECORD" && !handle.is_empty() && !name.is_empty() {
             names.insert(handle, name);
         }
@@ -101,10 +103,10 @@ pub fn leaders_named(entities: &[Entry], tables: &[Entry]) -> Vec<Entry> {
                 return e.clone();
             }
             let context = leader_groups(e).context;
-            let name = name_of(raw_of(&context, 341.0).unwrap_or(""));
+            let name = name_of(&text_at(&context, 341.0));
             let mut pairs = leader_arrows(&e.pairs, |h| name_of(h));
             if !name.is_empty() && num_of(&context, 296.0, 0.0) == 1.0 {
-                pairs.push(Pair { code: 2.0, value: name });
+                pairs.push(Pair { code: 2.0, value: PairValue::Text(name) });
             }
             // read.ts's { ...e, pairs }: the entity keeps what the source's steps added (its ACIS data, clip, style)
             Entry { kind: e.kind.clone(), pairs, extra: e.extra.clone() }
@@ -130,7 +132,8 @@ pub fn leader_arrows(pairs: &[Pair], block_of: impl Fn(&str) -> String) -> Vec<P
     let mut depth: i64 = 0;
     let mut out: Vec<Pair> = Vec::with_capacity(pairs.len());
     for p in pairs {
-        let value = js::trim(&p.value);
+        let value_text = p.value.text();
+        let value = js::trim(&value_text);
         if leader_marker(p.code) == Some(value) {
             depth += 1;
             out.push(p.clone());
@@ -138,7 +141,7 @@ pub fn leader_arrows(pairs: &[Pair], block_of: impl Fn(&str) -> String) -> Vec<P
             depth -= 1;
             out.push(p.clone());
         } else if (depth == 0 && p.code == 342.0) || (depth == 3 && p.code == 341.0) {
-            out.push(Pair { code: p.code, value: block_of(&p.value) });
+            out.push(Pair { code: p.code, value: PairValue::Text(block_of(&p.value.text())) });
         } else {
             out.push(p.clone());
         }
@@ -185,10 +188,10 @@ pub fn multileader<W: Drawing>(w: &mut W, place: &W::Place, m: &Affine, e: &Entr
             }
             w.push(&e.kind, layer, text::polyline_shape(&crate::mline::text_affine(m), &pts, false), style);
             // its arrowhead: the line's own block when it sets one (93 has 32), else the MULTILEADER's
-            let block: Option<&str> = if (js::to_int32(num_of(&line_e, 93.0, 0.0)) & 32) != 0 { raw_of(&line_e, 341.0) } else { raw_of(&top, 342.0) };
+            let block: Option<String> = if (js::to_int32(num_of(&line_e, 93.0, 0.0)) & 32) != 0 { raw_of(&line_e, 341.0).map(|t| t.into_owned()) } else { raw_of(&top, 342.0).map(|t| t.into_owned()) };
             if pts.len() >= 2 {
                 let size = line_setting(&line_e, 16.0, 40.0, arrow_size);
-                leader_arrow(w, place, m, e, layer, style, pts[0], pts[1], size, block.unwrap_or(""))?;
+                leader_arrow(w, place, m, e, layer, style, pts[0], pts[1], size, block.as_deref().unwrap_or(""))?;
             }
         }
         if visible && dogleg {
@@ -200,13 +203,13 @@ pub fn multileader<W: Drawing>(w: &mut W, place: &W::Place, m: &Affine, e: &Entr
         }
     }
     // the content: MText from its point (12) along its direction (13), at its height (41) and attachment (171)
-    let text_raw = raw_of(&context, 304.0).unwrap_or("");
-    if num_of(&context, 290.0, 0.0) != 0.0 && !js::trim(text_raw).is_empty() {
-        let mut pairs = vec![Pair { code: 1.0, value: text_raw.to_string() }];
+    let text_raw = text_at(&context, 304.0);
+    if num_of(&context, 290.0, 0.0) != 0.0 && !js::trim(&text_raw).is_empty() {
+        let mut pairs = vec![Pair { code: 1.0, value: PairValue::Text(text_raw.to_string()) }];
         pairs.extend(pairs_at(10.0, pt_of_entry(&context, 12.0)));
         pairs.extend(pairs_at(11.0, pt_of_entry(&context, 13.0)));
-        pairs.push(Pair { code: 40.0, value: js::num_to_string(num_of(&context, 41.0, 0.0)) });
-        pairs.push(Pair { code: 71.0, value: js::num_to_string(num_of(&context, 171.0, 1.0)) });
+        pairs.push(Pair { code: 40.0, value: PairValue::num(num_of(&context, 41.0, 0.0)) });
+        pairs.push(Pair { code: 71.0, value: PairValue::num(num_of(&context, 171.0, 1.0)) });
         let mtext = Entry { kind: "MTEXT".to_string(), pairs, extra: Default::default() };
         w.add_text(m, &mtext, layer, style)?;
     }
@@ -215,11 +218,11 @@ pub fn multileader<W: Drawing>(w: &mut W, place: &W::Place, m: &Affine, e: &Entr
         if !name.is_empty() && num_of(&context, 296.0, 0.0) == 1.0 {
             let at = pt_of_entry(&context, 15.0).unwrap_or(Pt { x: 0.0, y: 0.0 });
             let scale = pt_of_entry(&context, 16.0).unwrap_or(Pt { x: 1.0, y: 1.0 });
-            let mut pairs = vec![Pair { code: 2.0, value: name.to_string() }];
+            let mut pairs = vec![Pair { code: 2.0, value: PairValue::Text(name.to_string()) }];
             pairs.extend(pairs_at(10.0, Some(at)));
-            pairs.push(Pair { code: 41.0, value: js::num_to_string(scale.x) });
-            pairs.push(Pair { code: 42.0, value: js::num_to_string(scale.y) });
-            pairs.push(Pair { code: 50.0, value: js::num_to_string(num_of(&context, 46.0, 0.0) / DEG) });
+            pairs.push(Pair { code: 41.0, value: PairValue::num(scale.x) });
+            pairs.push(Pair { code: 42.0, value: PairValue::num(scale.y) });
+            pairs.push(Pair { code: 50.0, value: PairValue::num(num_of(&context, 46.0, 0.0) / DEG) });
             let block = Entry { kind: e.kind.clone(), pairs, extra: Default::default() };
             w.insert(place, m, &block, layer, style)?;
         }
@@ -237,11 +240,11 @@ fn leader_arrow<W: Drawing>(w: &mut W, place: &W::Place, m: &Affine, e: &Entry, 
     }
     if !name.is_empty() && w.has_block(&name) {
         let turn = js::atan2(tip.y - toward.y, tip.x - toward.x) / DEG;
-        let mut pairs = vec![Pair { code: 2.0, value: name }];
+        let mut pairs = vec![Pair { code: 2.0, value: PairValue::Text(name) }];
         pairs.extend(pairs_at(10.0, Some(tip)));
-        pairs.push(Pair { code: 41.0, value: js::num_to_string(size) });
-        pairs.push(Pair { code: 42.0, value: js::num_to_string(size) });
-        pairs.push(Pair { code: 50.0, value: js::num_to_string(turn) });
+        pairs.push(Pair { code: 41.0, value: PairValue::num(size) });
+        pairs.push(Pair { code: 42.0, value: PairValue::num(size) });
+        pairs.push(Pair { code: 50.0, value: PairValue::num(turn) });
         let insert = Entry { kind: e.kind.clone(), pairs, extra: Default::default() };
         return w.insert(place, m, &insert, layer, style);
     }
@@ -564,7 +567,7 @@ impl Drawing for ProbeWalk {
 
     fn insert(&mut self, _place: &ProbePlace, _m: &Affine, e: &Entry, _layer: &str, _style: &ProbeEntityStyle) -> Result<(), String> {
         // with no block of the name and no xref, read.ts's insert skips the entity under its own type
-        let name = js::trim(raw_of(e, 2.0).unwrap_or("")).to_uppercase();
+        let name = js::trim(&text_at(e, 2.0)).to_uppercase();
         if self.blocks.iter().any(|b| *b == name) {
             return Err(to_typescript("an insert of a block the probe has no walk for"));
         }

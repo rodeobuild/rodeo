@@ -221,6 +221,8 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
   const unreadable: Record<string, number> = {};
   let drawing: DxfDrawing;
   if (id === "dwg") {
+    // read whole in dwg.wasm, as the editor reads it
+    await withWasm(import("@rodeo.build/dwg"), "dwg");
     const dwg = await withPictures(options, (images) => parseDwg(bytes, new Map(), images));
     notes.push(`saved by AutoCAD ${dwg.release}`);
     if (dwg.space === "paper") notes.push("read from its paper space, as its model space is empty");

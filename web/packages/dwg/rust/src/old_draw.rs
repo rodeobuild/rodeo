@@ -100,7 +100,7 @@ pub fn parse_dwg_old(bytes: &[u8], code: &str) -> R<Value> {
 
 /// An entity as the TypeScript's Entry: its type and its pairs' codes and values.
 fn entry_value(e: &Entry) -> Value {
-    let pairs: Vec<Value> = e.pairs.iter().map(|p| Obj::new().set("code", p.code).set("value", p.value.as_str()).into()).collect();
+    let pairs: Vec<Value> = e.pairs.iter().map(|p| Obj::new().set("code", p.code).set("value", &*p.value.text()).into()).collect();
     Obj::new().set("type", e.kind.as_str()).set("pairs", Value::Arr(pairs)).into()
 }
 

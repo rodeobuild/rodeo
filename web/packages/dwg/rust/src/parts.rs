@@ -169,16 +169,16 @@ pub struct PaperOut {
 
 /// read.ts's DwgParts (without its `emit` closure, which is `emit` below).
 #[derive(Clone, Debug)]
-pub struct Parts {
+pub struct Parts<'a> {
     pub model: Vec<Entry>,
-    /// the paper-space records in draw order
-    pub paper: Vec<Rec>,
+    /// the paper-space records in draw order (borrowed from the Db: the records are not copied)
+    pub paper: Vec<&'a Rec>,
     pub blocks: Keyed<Blk>,
     pub tables: TablesOut,
     pub xrefs: Vec<XrefDef>,
     pub layouts: PaperOut,
     /// the records of each owner's block (the entries' vertices and attributes come from these)
-    pub kids: FMap<Vec<Rec>>,
+    pub kids: FMap<Vec<&'a Rec>>,
 }
 
 // ---- the file's objects -----------------------------------------------------------------------------------------
@@ -228,7 +228,7 @@ pub fn xdata_of_eed(db: &Db, eed: &[crate::records::Eed]) -> XData {
             .pairs
             .iter()
             .map(|p| {
-                let value = if p.code == 1003.0 { db.layers.get(js::parse_int(&p.value, 16)).map(|l| l.name.clone()).unwrap_or_else(|| p.value.clone()) } else { p.value.clone() };
+                let value = if p.code == 1003.0 { db.layers.get(js::parse_int(&p.value.text(), 16)).map(|l| l.name.clone()).unwrap_or_else(|| p.value.text().into_owned()) } else { p.value.text().into_owned() };
                 (p.code, value)
             })
             .collect();
@@ -276,7 +276,7 @@ fn clip_of_insert(db: &Db, xdic: f64) -> Option<Vec<(f64, f64)>> {
 }
 
 pub fn dx_pair(p: &Pair) -> DxfPair {
-    DxfPair { code: p.code, value: p.value.clone() }
+    p.clone()
 }
 
 fn from_dxf(p: DxfPair) -> Pair {
@@ -298,7 +298,7 @@ fn line_type_name(db: &Db, handle: f64) -> Option<String> {
 
 /// The first pair with this code's value, or "0" (`own.find(...)?.value ?? "0"`).
 fn first_value(pairs: &[Pair], code: f64, default: &str) -> String {
-    pairs.iter().find(|p| p.code == code).map(|p| p.value.clone()).unwrap_or_else(|| default.to_string())
+    pairs.iter().find(|p| p.code == code).map(|p| p.value.text().into_owned()).unwrap_or_else(|| default.to_string())
 }
 
 /// read.ts's mlineStyleEntry: the MLINESTYLE object a MLINE names, its line type handles as names.
@@ -308,7 +308,7 @@ pub(crate) fn mline_style_entry(db: &Db, handle: f64) -> Option<Entry> {
         .iter()
         .map(|p| {
             if p.code == 340.0 {
-                let name = db.line_types.get(js::parse_int(&p.value, 16)).map(|l| l.name.clone()).unwrap_or_else(|| "BYLAYER".to_string());
+                let name = db.line_types.get(js::parse_int(&p.value.text(), 16)).map(|l| l.name.clone()).unwrap_or_else(|| "BYLAYER".to_string());
                 pair(6.0, name)
             } else {
                 p.clone()
@@ -319,21 +319,21 @@ pub(crate) fn mline_style_entry(db: &Db, handle: f64) -> Option<Entry> {
 }
 
 /// The tables' and walk's order helpers, on Rec indexes: blockOrder (rec list in, rec list out).
-fn order_recs(list: &[Rec], block: Option<&BlockHeader>, links: &FMap<f64>) -> Vec<Rec> {
+fn order_recs<'r>(list: &[&'r Rec], block: Option<&BlockHeader>, links: &FMap<f64>) -> Vec<&'r Rec> {
     let handles: Vec<f64> = list.iter().map(|r| r.handle).collect();
-    block_order(&handles, block, links).into_iter().map(|i| list[i].clone()).collect()
+    block_order(&handles, block, links).into_iter().map(|i| list[i]).collect()
 }
 
-fn in_draw_recs(list: &[Rec], table: Option<&FMap<f64>>) -> Vec<Rec> {
+fn in_draw_recs<'r>(list: &[&'r Rec], table: Option<&FMap<f64>>) -> Vec<&'r Rec> {
     let handles: Vec<f64> = list.iter().map(|r| r.handle).collect();
-    in_draw_order(&handles, table).into_iter().map(|i| list[i].clone()).collect()
+    in_draw_order(&handles, table).into_iter().map(|i| list[i]).collect()
 }
 
 // ---- partsOf --------------------------------------------------------------------------------------------------
 
 pub struct Walk<'a> {
     pub db: &'a Db,
-    pub kids: &'a FMap<Vec<Rec>>,
+    pub kids: &'a FMap<Vec<&'a Rec>>,
 }
 
 impl<'a> Walk<'a> {
@@ -361,18 +361,21 @@ impl<'a> Walk<'a> {
             r.pairs.clone()
         };
         let layer_name = db.layers.get(r.layer).map(|l| l.name.clone()).unwrap_or_else(|| "0".to_string());
-        let mut pairs = own.clone();
+        // the first group 340 of the record's own pairs (read before the names and extended data are pushed after them)
+        let needs_340 = matches!(r.typ.as_str(), "IMAGE" | "MLINE" | "PDFUNDERLAY" | "DWFUNDERLAY" | "DGNUNDERLAY");
+        let first_340 = if needs_340 { first_value(&own, 340.0, "0") } else { String::new() };
+        let mut pairs = own;
         pairs.push(pair(8.0, layer_name));
         pairs.push(pair(5.0, hex_upper(r.handle)));
         // an IMAGE is named by its IMAGEDEF's file
         if r.typ == "IMAGE" {
-            if let Some(def) = db.image_defs.get(js::parse_int(&first_value(&own, 340.0, "0"), 16)) {
+            if let Some(def) = db.image_defs.get(js::parse_int(&first_340, 16)) {
                 pairs.push(pair(1.0, def.clone()));
             }
         }
         // an underlay is named by its definition's file and page
         if matches!(r.typ.as_str(), "PDFUNDERLAY" | "DWFUNDERLAY" | "DGNUNDERLAY") {
-            if let Some((file, page)) = db.underlay_defs.get(js::parse_int(&first_value(&own, 340.0, "0"), 16)) {
+            if let Some((file, page)) = db.underlay_defs.get(js::parse_int(&first_340, 16)) {
                 pairs.push(pair(1.0, file.clone()));
                 pairs.push(pair(2.0, page.clone()));
             }
@@ -383,7 +386,7 @@ impl<'a> Walk<'a> {
             pairs.push(pair(1001.0, app));
             for p in &x.pairs {
                 if p.code == 1003.0 {
-                    let name = db.layers.get(js::parse_int(&p.value, 16)).map(|l| l.name.clone()).unwrap_or_else(|| p.value.clone());
+                    let name = db.layers.get(js::parse_int(&p.value.text(), 16)).map(|l| l.name.clone()).unwrap_or_else(|| p.value.text().into_owned());
                     pairs.push(pair(1003.0, name));
                 } else {
                     pairs.push(p.clone());
@@ -411,29 +414,29 @@ impl<'a> Walk<'a> {
             pairs.push(pair(2.0, name));
         }
         let clip = if r.typ == "INSERT" && r.xdic != 0.0 && !r.xdic.is_nan() { clip_of_insert(db, r.xdic) } else { None };
-        let mline_style = if r.typ == "MLINE" { mline_style_entry(db, js::parse_int(&first_value(&own, 340.0, "0"), 16)).map(Box::new) } else { None };
+        let mline_style = if r.typ == "MLINE" { mline_style_entry(db, js::parse_int(&first_340, 16)).map(Box::new) } else { None };
         Entry { kind: r.typ.clone(), pairs, with_data: true, data: r.data.clone(), clip, mline_style }
     }
 
     /// read.ts's emit: a list of records as entries, a polyline's vertices and its SEQEND, an insert's attributes.
-    pub fn emit(&self, list: &[Rec]) -> Vec<Entry> {
+    pub fn emit(&self, list: &[&Rec]) -> Vec<Entry> {
         let mut out: Vec<Entry> = Vec::new();
-        for r in list {
+        for &r in list {
             if r.typ == "VERTEX" || r.typ == "ATTRIB" {
                 continue;
             }
             out.push(self.entry_of(r));
             if r.typ == "POLYLINE" {
-                let kids: Vec<Rec> = self.kids.get(r.handle).cloned().unwrap_or_default();
-                for k in &kids {
+                let kids: &[&Rec] = self.kids.get(r.handle).map(|v| v.as_slice()).unwrap_or(&[]);
+                for &k in kids {
                     if k.typ == "VERTEX" {
                         out.push(self.entry_of(k));
                     }
                 }
                 out.push(plain("SEQEND", Vec::new()));
             } else if r.typ == "INSERT" {
-                let kids: Vec<Rec> = self.kids.get(r.handle).cloned().unwrap_or_default();
-                let attribs: Vec<&Rec> = kids.iter().filter(|k| k.typ == "ATTRIB").collect();
+                let kids: &[&Rec] = self.kids.get(r.handle).map(|v| v.as_slice()).unwrap_or(&[]);
+                let attribs: Vec<&Rec> = kids.iter().copied().filter(|k| k.typ == "ATTRIB").collect();
                 if !attribs.is_empty() {
                     let last = out.len() - 1;
                     out[last].pairs.push(pair(66.0, "1".to_string()));
@@ -450,10 +453,10 @@ impl<'a> Walk<'a> {
 
 /// read.ts's partsOf: ties the entities to their layers, owners and blocks, and walks model space (paper space when model
 /// space draws nothing is decided in assemble, which is not ported yet).
-pub fn parts_of(db: &Db, ltscale: f64) -> Parts {
-    let mut kids: FMap<Vec<Rec>> = FMap::new();
-    let mut model: Vec<Rec> = Vec::new();
-    let mut paper: Vec<Rec> = Vec::new();
+pub fn parts_of(db: &Db, ltscale: f64) -> Parts<'_> {
+    let mut kids: FMap<Vec<&Rec>> = FMap::new();
+    let mut model: Vec<&Rec> = Vec::new();
+    let mut paper: Vec<&Rec> = Vec::new();
     let mut model_space = -1.0;
     let mut paper_space = -1.0;
     for (handle, b) in &db.blocks.items {
@@ -466,13 +469,13 @@ pub fn parts_of(db: &Db, ltscale: f64) -> Parts {
     }
     for r in &db.recs {
         if r.mode == 2.0 || (r.mode == 0.0 && r.owner == model_space) {
-            model.push(r.clone());
+            model.push(r);
         } else if r.mode == 1.0 || (r.mode == 0.0 && r.owner == paper_space) {
-            paper.push(r.clone());
+            paper.push(r);
         } else if r.mode == 0.0 {
             match kids.items.iter().position(|(h, _)| *h == r.owner) {
-                Some(i) => kids.items[i].1.push(r.clone()),
-                None => kids.set(r.owner, vec![r.clone()]),
+                Some(i) => kids.items[i].1.push(r),
+                None => kids.set(r.owner, vec![r]),
             }
         }
     }
@@ -489,8 +492,8 @@ pub fn parts_of(db: &Db, ltscale: f64) -> Parts {
         if b.xref || space(b"*MODEL_SPACE") || space(b"*PAPER_SPACE") {
             continue;
         }
-        let list = kids.get(*handle).cloned().unwrap_or_default();
-        let ordered = order_recs(&list, Some(b), &db.links);
+        let list: &[&Rec] = kids.get(*handle).map(|v| v.as_slice()).unwrap_or(&[]);
+        let ordered = order_recs(list, Some(b), &db.links);
         blocks.set(key(*handle), Blk { name: b.name.clone(), base: b.base, base_z: b.base_z, entries: walk.emit(&ordered) });
     }
 
@@ -591,9 +594,9 @@ fn layout_sources_of(db: &Db, walk: &Walk) -> PaperOut {
         }
         listed.extend(chain_of(block, &db.links));
         listed.extend(l.viewports.iter().copied());
-        let own: Vec<Rec> = db.recs.iter().filter(|r| listed.contains(&r.handle)).cloned().collect();
+        let own: Vec<&Rec> = db.recs.iter().filter(|r| listed.contains(&r.handle)).collect();
         let order = in_draw_recs(&order_recs(&own, db.blocks.get(l.block), &db.links), db.sorts.get(l.block));
-        let vp_recs: Vec<Rec> = order.iter().filter(|r| r.typ == "VIEWPORT").cloned().collect();
+        let vp_recs: Vec<&Rec> = order.iter().copied().filter(|r| r.typ == "VIEWPORT").collect();
         let vp_entries = walk.emit(&vp_recs);
         let sheet_view: Option<f64> = l.viewports.first().copied().or_else(|| vp_recs.first().map(|r| r.handle));
         let mut next = 2.0;
@@ -614,9 +617,9 @@ fn layout_sources_of(db: &Db, walk: &Walk) -> PaperOut {
                 plain("VIEWPORT", pairs)
             })
             .collect();
-        let rest: Vec<Rec> = order.iter().filter(|r| r.typ != "VIEWPORT").cloned().collect();
+        let rest: Vec<&Rec> = order.iter().copied().filter(|r| r.typ != "VIEWPORT").collect();
         let entries = walk.emit(&rest);
-        let has_other_id = viewports.iter().any(|v| v.pairs.iter().any(|p| p.code == 69.0 && p.value != "1"));
+        let has_other_id = viewports.iter().any(|v| v.pairs.iter().any(|p| p.code == 69.0 && p.value.text() != "1"));
         if entries.is_empty() && !has_other_id {
             empty += 1;
             continue;
@@ -644,7 +647,7 @@ pub fn pt_v(x: f64, y: f64) -> Value {
 }
 
 pub fn pairs_v(ps: &[Pair]) -> Value {
-    Value::Arr(ps.iter().map(|p| Obj::new().set("code", p.code).set("value", p.value.as_str()).into()).collect())
+    Value::Arr(ps.iter().map(|p| Obj::new().set("code", p.code).set("value", &*p.value.text()).into()).collect())
 }
 
 /// An entry as dwgSource's form: its type, pairs, and data, clip and mlineStyle where the TypeScript sets them.

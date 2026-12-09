@@ -1,9 +1,10 @@
 //! The OBJECTS section's entries by handle (read.ts's objectsByHandle) and the multiline styles of its MLINESTYLE
 //! objects (read.ts's MlineStyle and mlineStyleOf, dxfMlineStyles).
 
-use crate::entry::{num_of, raw_of};
+use crate::entry::text_at;
+use crate::entry::num_of;
 use crate::ordered::Ordered;
-use crate::read::{parse_num, Entry};
+use crate::read::{Entry};
 use rodeo_format::js::{self, trim};
 use rodeo_format::Value;
 
@@ -12,7 +13,7 @@ use rodeo_format::Value;
 pub fn objects_by_handle(list: &[Entry]) -> Ordered<Entry> {
     let mut out: Ordered<Entry> = Ordered::default();
     for e in list {
-        let h = trim(raw_of(e, 5.0).unwrap_or("")).to_uppercase();
+        let h = trim(&text_at(e, 5.0)).to_uppercase();
         if !h.is_empty() {
             out.set(h, e.clone());
         }
@@ -59,24 +60,25 @@ pub fn mline_style_of(e: &Entry) -> MlineStyle {
         // the fill colour comes before the first element (49); each element's colour and line type follow its offset
         let has_current = !elements.is_empty();
         if p.code == 49.0 {
-            elements.push(MlineElement { offset: parse_num(&p.value), colour: MlineColour { aci: 256.0, rgb: None }, line_type: "BYLAYER".to_string() });
+            elements.push(MlineElement { offset: p.value.parse(), colour: MlineColour { aci: 256.0, rgb: None }, line_type: "BYLAYER".to_string() });
         } else if p.code == 62.0 {
             if has_current {
                 let cur = elements.last_mut().expect("an element is there");
-                cur.colour = MlineColour { aci: js::round(parse_num(&p.value)), rgb: cur.colour.rgb };
+                cur.colour = MlineColour { aci: js::round(p.value.parse()), rgb: cur.colour.rgb };
             } else {
-                fill_colour.aci = js::round(parse_num(&p.value));
+                fill_colour.aci = js::round(p.value.parse());
             }
         } else if p.code == 420.0 {
             if has_current {
                 let cur = elements.last_mut().expect("an element is there");
-                cur.colour = MlineColour { aci: cur.colour.aci, rgb: Some((js::to_int32(js::round(parse_num(&p.value))) & 0xff_ffff) as f64) };
+                cur.colour = MlineColour { aci: cur.colour.aci, rgb: Some((js::to_int32(js::round(p.value.parse())) & 0xff_ffff) as f64) };
             } else {
-                fill_colour.rgb = Some((js::to_int32(js::round(parse_num(&p.value))) & 0xff_ffff) as f64);
+                fill_colour.rgb = Some((js::to_int32(js::round(p.value.parse())) & 0xff_ffff) as f64);
             }
         } else if p.code == 6.0 && has_current {
             // ByLayer, ByBlock and Continuous are the names a file gives them in any case: upper case, as the DXF writes them
-            let name = trim(&p.value);
+            let name_text = p.value.text();
+            let name = trim(&name_text);
             let special = name.to_uppercase();
             let line_type = if special == "BYLAYER" || special == "BYBLOCK" || special == "CONTINUOUS" { special } else { name.to_string() };
             elements.last_mut().expect("an element is there").line_type = line_type;
@@ -84,7 +86,7 @@ pub fn mline_style_of(e: &Entry) -> MlineStyle {
     }
     let f = js::to_int32(js::round(num_of(e, 70.0, 0.0)));
     MlineStyle {
-        name: trim(raw_of(e, 2.0).unwrap_or("")).to_string(),
+        name: trim(&text_at(e, 2.0)).to_string(),
         fill: (f & 1) != 0,
         miters: (f & 2) != 0,
         start_square: (f & 16) != 0,

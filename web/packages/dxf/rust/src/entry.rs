@@ -1,12 +1,23 @@
 //! Reading an entry's group codes (read.ts's rawOf, hasCode, numOf, pointOf and xdataOf).
 
 use crate::ordered::Ordered;
-use crate::read::{parse_num, Entry};
+use crate::read::Entry;
 use rodeo_format::js::{self, trim};
+use std::borrow::Cow;
 
-/// read.ts's rawOf: the value of the first pair with this group code.
-pub fn raw_of(e: &Entry, code: f64) -> Option<&str> {
-    e.pairs.iter().find(|p| p.code == code).map(|p| p.value.as_str())
+/// read.ts's rawOf: the text of the first pair with this group code (a number's String(n), without a copy for text).
+pub fn raw_of(e: &Entry, code: f64) -> Option<Cow<'_, str>> {
+    e.pairs.iter().find(|p| p.code == code).map(|p| p.value.text())
+}
+
+/// The text of the first pair with this group code, or dflt when missing.
+pub fn text_or<'a>(e: &'a Entry, code: f64, dflt: &'a str) -> Cow<'a, str> {
+    raw_of(e, code).unwrap_or(Cow::Borrowed(dflt))
+}
+
+/// The text of the first pair with this group code, "" when missing (read.ts's rawOf(...) || "").
+pub fn text_at(e: &Entry, code: f64) -> Cow<'_, str> {
+    raw_of(e, code).unwrap_or(Cow::Borrowed(""))
 }
 
 /// read.ts's hasCode.
@@ -14,9 +25,14 @@ pub fn has_code(e: &Entry, code: f64) -> bool {
     e.pairs.iter().any(|p| p.code == code)
 }
 
+/// The number of the first pair with this group code as parseNum reads it: NaN when missing or not a number.
+fn parsed_of(e: &Entry, code: f64) -> f64 {
+    e.pairs.iter().find(|p| p.code == code).map_or(f64::NAN, |p| p.value.parse())
+}
+
 /// read.ts's numOf: a number from the first pair with this group code, or the fallback when missing or not a number.
 pub fn num_of(e: &Entry, code: f64, fallback: f64) -> f64 {
-    let n = parse_num(raw_of(e, code).unwrap_or(""));
+    let n = parsed_of(e, code);
     if n.is_finite() {
         n
     } else {
@@ -29,8 +45,8 @@ pub fn point_of(e: &Entry, code: f64) -> Option<(f64, f64)> {
     if !has_code(e, code) || !has_code(e, code + 10.0) {
         return None;
     }
-    let x = parse_num(raw_of(e, code).unwrap_or(""));
-    let y = parse_num(raw_of(e, code + 10.0).unwrap_or(""));
+    let x = parsed_of(e, code);
+    let y = parsed_of(e, code + 10.0);
     if x.is_finite() && y.is_finite() {
         Some((x, y))
     } else {
@@ -54,7 +70,7 @@ pub fn xdata_of(e: &Entry) -> Option<XData> {
     let mut app: Option<String> = None;
     for p in &e.pairs {
         if p.code == 1001.0 {
-            let name = trim(&p.value).to_string();
+            let name = trim(&p.value.text()).to_string();
             let table = out.get_or_insert_with(XData::default);
             if table.get(&name).is_none() {
                 table.set(name.clone(), Vec::new());
@@ -62,7 +78,7 @@ pub fn xdata_of(e: &Entry) -> Option<XData> {
             app = Some(name);
         } else if let (Some(name), Some(table)) = (app.as_ref(), out.as_mut()) {
             if p.code >= 1000.0 && p.code <= 1071.0 {
-                let value = if p.code <= 1009.0 { p.value.clone() } else { trim(&p.value).to_string() };
+                let value = if p.code <= 1009.0 { p.value.text().into_owned() } else { trim(&p.value.text()).to_string() };
                 if let Some(list) = table.get_mut(name) {
                     list.push(XPair { code: p.code, value });
                 }

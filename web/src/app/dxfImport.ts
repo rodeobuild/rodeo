@@ -243,6 +243,9 @@ async function readDwg(bytes: Uint8Array, name: string, images?: ReadonlyMap<str
     if (isHpglName(name)) await withWasm(import("@rodeo.build/hpgl"), "hpgl");
     // an SVG big enough for svg.wasm to be worth fetching reads there (a 1.5 MB file in 250 ms against 533)
     if (isSvgName(name) && bytes.length >= SVG_MODULE_BYTES) await withWasm(import("@rodeo.build/svg"), "svg");
+    // a DWG reads whole in dwg.wasm (about three times faster from AutoCAD 2004 on), fetched the first time, or by the
+    // TypeScript if it doesn't start
+    if (!isSvgName(name) && !isHpglName(name) && !isDwfName(name) && !isDgnName(name)) await withWasm(import("@rodeo.build/dwg"), "dwg");
     return await whileShown(name, bytes.length, () => readBinary(bytes, name, undefined, images));
   } catch (err) {
     toast(`Could not read ${name}: ${errorMessage(err)}`);

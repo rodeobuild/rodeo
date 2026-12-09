@@ -1,9 +1,10 @@
 //! The TABLES section (read.ts's tablesOf, aciColor and the colour table): the LAYER, LTYPE, STYLE and VIEW records, and
 //! the table records that carry extended data.
 
+use crate::entry::text_at;
 use crate::entry::{has_code, num_of, opacity_of_xdata, raw_of, xdata_of, XData};
 use crate::ordered::Ordered;
-use crate::read::{parse_num, Entry};
+use crate::read::{Entry};
 use rodeo_format::js::{self, trim};
 use rodeo_format::{Obj, Value};
 use std::sync::OnceLock;
@@ -161,7 +162,7 @@ pub fn tables_of(list: &[Entry], ltscale: f64) -> Tables {
     let mut views: Vec<View> = Vec::new();
     let mut records: Vec<TableRecord> = Vec::new();
     for e in list {
-        let name = trim(raw_of(e, 2.0).unwrap_or("")).to_string();
+        let name = trim(&text_at(e, 2.0)).to_string();
         if name.is_empty() {
             continue;
         }
@@ -186,16 +187,16 @@ pub fn tables_of(list: &[Entry], ltscale: f64) -> Tables {
                 Layer {
                     color: if has_420 { (js::to_int32(num_of(e, 420.0, 0.0)) & 0xffffff) as f64 } else { aci_color(aci) },
                     index: if has_420 { None } else { Some(if aci.abs() == 0.0 { 7.0 } else { aci.abs() }) },
-                    line_type: trim(raw_of(e, 6.0).unwrap_or("")).to_string(),
+                    line_type: trim(&text_at(e, 6.0)).to_string(),
                     weight: js::round(num_of(e, 370.0, -3.0)),
                     shown: aci >= 0.0 && (js::to_int32(num_of(e, 70.0, 0.0)) & 1) == 0,
                     opacity,
                     xdata,
-                    material: material_field(raw_of(e, 347.0)),
+                    material: material_field(raw_of(e, 347.0).as_deref()),
                 },
             );
         } else if e.kind == "LTYPE" {
-            let dashes: Vec<f64> = e.pairs.iter().filter(|p| p.code == 49.0).map(|p| parse_num(&p.value)).filter(|d| d.is_finite()).collect();
+            let dashes: Vec<f64> = e.pairs.iter().filter(|p| p.code == 49.0).map(|p| p.value.parse()).filter(|d| d.is_finite()).collect();
             line_types.set(name.to_uppercase(), LineType { name, dashes, xdata });
         } else if e.kind == "STYLE" {
             // a text style's fixed height, width factor, oblique angle and primary font file
@@ -203,7 +204,7 @@ pub fn tables_of(list: &[Entry], ltscale: f64) -> Tables {
             styles.set(
                 name.to_uppercase(),
                 TextStyle {
-                    font: trim(raw_of(e, 3.0).unwrap_or("")).to_string(),
+                    font: trim(&text_at(e, 3.0)).to_string(),
                     width_factor: if width > 0.0 { width } else { 1.0 },
                     oblique: num_of(e, 50.0, 0.0),
                     height: js::max(0.0, num_of(e, 40.0, 0.0)),
