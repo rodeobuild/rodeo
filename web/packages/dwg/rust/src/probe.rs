@@ -19,8 +19,10 @@ use crate::bytes::{latin1, R};
 use crate::classes::{classes_of, crc_failures_of, object_map, DwgClass};
 use crate::file::{decompress18, decompress21, file_of, sections_of, File};
 use crate::header::{header_of, header_variables_of, r2007_header_handles, Vars, HV};
-use crate::objects::read_objects;
-use crate::records::{db_value, FMap};
+use crate::entities::decode_entity;
+use crate::objects::{read_objects, Ctx};
+use crate::order::{block_order, chain_of, in_draw_order};
+use crate::records::{db_value, pair_value, BlockHeader, FMap};
 use rodeo_format::{Obj, Value};
 
 fn pairs(items: Vec<(Value, Value)>) -> Value {
@@ -82,8 +84,89 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         18 => decompress(&input, true),
         19 => bits(&input),
         20 => objects(&input),
+        21 => entity_probe(&input),
+        22 => Ok(Value::Nums(order_positions(&input, |h, b, l| block_order(h, b.as_ref(), l)))),
+        23 => Ok(Value::Nums(chain_of(block_arg(input.at(0)).as_ref(), &links_arg(input.at(1))))),
+        24 => {
+            let table = match input.at(1) {
+                Value::Null | Value::Undefined => None,
+                t => Some(links_arg(t)),
+            };
+            let handles = nums_arg(input.at(0));
+            Ok(Value::Nums(in_draw_order(&handles, table.as_ref()).into_iter().map(|i| i as f64).collect()))
+        }
         _ => Err(format!("no operation {op}")),
     }
+}
+
+/// A block header from [first, last, owned] (null for none): only the fields the draw order reads are set.
+fn block_arg(v: &Value) -> Option<BlockHeader> {
+    if matches!(v, Value::Null | Value::Undefined) {
+        return None;
+    }
+    Some(BlockHeader {
+        name: String::new(),
+        owned: nums_arg(v.at(2)),
+        base: (0.0, 0.0),
+        base_z: 0.0,
+        xref: false,
+        overlay: false,
+        path: String::new(),
+        first: v.at(0).as_f64().unwrap_or(0.0),
+        last: v.at(1).as_f64().unwrap_or(0.0),
+    })
+}
+
+/// A map of numbers from [[key, value]] pairs, in order.
+fn links_arg(v: &Value) -> FMap<f64> {
+    let mut m = FMap::new();
+    for e in v.as_arr().unwrap_or(&[]) {
+        // a [key, value] pair of two numbers comes as a plain number[] (see objects())
+        let (k, x) = match e {
+            Value::Nums(p) => (p.first().copied().unwrap_or(0.0), p.get(1).copied().unwrap_or(0.0)),
+            _ => (e.at(0).as_f64().unwrap_or(0.0), e.at(1).as_f64().unwrap_or(0.0)),
+        };
+        m.set(k, x);
+    }
+    m
+}
+
+/// blockOrder over [handles, block, links]: the positions it gives.
+fn order_positions(input: &Value, f: impl Fn(&[f64], Option<BlockHeader>, &FMap<f64>) -> Vec<usize>) -> Vec<f64> {
+    let handles = nums_arg(input.at(0));
+    let block = block_arg(input.at(1));
+    let links = links_arg(input.at(2));
+    f(&handles, block, &links).into_iter().map(|i| i as f64).collect()
+}
+
+/// 21 decodeEntity on made-up streams (read.ts's entityProbe): [v, type, className, name, data bytes, handle bytes,
+/// text (0 windows-1252, 1 engine)] -> { type, pairs, ref, data, style } with null for what is missing, or null for no
+/// entity. Each decoder's branches are reached by the bits the check makes up.
+fn entity_probe(input: &Value) -> Result<Value, String> {
+    let v = num_arg(input, 0) as u32;
+    let typ = num_arg(input, 1);
+    let cls = input.at(2).as_str().unwrap_or("").to_string();
+    let name = input.at(3).as_str().unwrap_or("").to_string();
+    let data = bytes_arg(input, 4);
+    let handles = bytes_arg(input, 5);
+    let text = if num_arg(input, 6) == 1.0 { Text::Engine } else { Text::Win1252 };
+    let mut c = Ctx {
+        m: Bits::new(data, 0, v, text),
+        h: Bits::new(handles, 0, v, text),
+        t: None,
+        handle: 5.0,
+        end: data.len() as f64 * 8.0,
+    };
+    let Some(b) = decode_entity(&mut c, typ, &cls, &name)? else {
+        return Ok(Value::Null);
+    };
+    Ok(Obj::new()
+        .set("type", Value::Str(b.typ.clone()))
+        .set("pairs", Value::Arr(b.pairs.iter().map(pair_value).collect()))
+        .set("ref", b.r#ref.map_or(Value::Null, Value::Num))
+        .set("data", b.data.map_or(Value::Null, Value::Bytes))
+        .set("style", b.style.map_or(Value::Null, Value::Num))
+        .into())
 }
 
 fn sections(bytes: &[u8]) -> Result<Value, String> {

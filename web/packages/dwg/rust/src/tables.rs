@@ -300,6 +300,7 @@ pub fn block_header(c: &mut Ctx, name: &str) -> R<BlockHeader> {
     let last = if v < 1018 && owning { c.h.handle(c.handle)? } else { 0.0 };
     let mut owned = Vec::new();
     if v >= 1018 && owning && owned_count < 0xf00000 as f64 {
+        c.h.room(owned_count * 8.0)?; // each owned entity is a handle, eight bits at least
         let mut k = 0.0;
         while k < owned_count {
             owned.push(c.h.handle(c.handle)?);

@@ -288,6 +288,8 @@ pub struct Db {
     pub appids: FMap<String>,
     pub groups: FMap<Group>,
     pub image_defs: FMap<String>,
+    /// each PDF, DWF or DGN underlay definition by handle: its file and its page (or model) name
+    pub underlay_defs: FMap<(String, String)>,
     pub suns: Vec<Sun>,
     pub mline_styles: FMap<Vec<Pair>>,
     pub materials: FMap<Material>,
@@ -507,7 +509,7 @@ pub fn db_value(db: &Db) -> Value {
         .set("imageDefs", fmap_value(&db.image_defs, |s| Value::Str(s.clone())))
         .set("suns", Value::Arr(db.suns.iter().map(sun_value).collect()))
         .set("mlineStyles", fmap_value(&db.mline_styles, |ps| pairs_value(ps)))
-        .set("underlayDefs", Value::Arr(Vec::new()))
+        .set("underlayDefs", fmap_value(&db.underlay_defs, |(f, p)| Obj::new().set("file", f.as_str()).set("page", p.as_str()).into()))
         .set("materials", fmap_value(&db.materials, material_value))
         .into()
 }

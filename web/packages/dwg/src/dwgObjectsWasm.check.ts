@@ -10,7 +10,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
-import { classesOf, fileOf, objectMap, readObjects, sectionsOf, WINDOWS_1252, type Db, type DwgFile } from "./read.ts";
+import { blockOrder, chainOf, classesOf, entityProbe, fileOf, inDrawOrder, objectMap, readObjects, sectionsOf, WINDOWS_1252, type Db, type DwgFile } from "./read.ts";
 import { dwgFromDxf } from "./write.ts";
 import { wasm } from "./wasm.ts";
 
@@ -40,9 +40,11 @@ const xy = (p: { x: number; y: number }): unknown => ({ x: p.x, y: p.y });
 const xyz = (p: readonly number[]): number[] => [...p];
 const ident = (v: unknown): unknown => v;
 
+// the record types the TypeScript reads, counted over the checked files (printed at the end, so a type no file reaches shows)
+const typeTally = new Map<string, number>();
+
 function plainDb(db: Db): unknown {
-  // the underlay definitions are not ported: a file holding one is handed to the TypeScript, so none may be here
-  if (db.underlayDefs.size > 0) throw new Error("the TypeScript holds an underlay definition");
+  for (const r of db.recs) typeTally.set(r.type, (typeTally.get(r.type) ?? 0) + 1);
   for (const s of db.suns) if (s.kind !== "sun") throw new Error(`a light of kind ${s.kind}`);
   return {
     recs: db.recs.map((r) => ({
@@ -136,7 +138,7 @@ function plainDb(db: Db): unknown {
       millisOfDay: s.millisOfDay,
     })),
     mlineStyles: entries(db.mlineStyles, (ps) => pl(ps)),
-    underlayDefs: [],
+    underlayDefs: entries(db.underlayDefs, (d) => ({ file: d.file, page: d.page })),
     materials: entries(db.materials, (m) => ({
       name: m.name,
       ...(m.color !== undefined ? { color: m.color } : {}),
@@ -144,6 +146,12 @@ function plainDb(db: Db): unknown {
       ...(m.map !== undefined ? { map: m.map } : {}),
     })),
   };
+}
+
+/** entityProbe's Body as the module gives it (21): its type, pairs, and ref, data and style, null for what is missing. */
+function probeOf(b: ReturnType<typeof entityProbe>): unknown {
+  if (b === null) return null;
+  return { type: b.type, pairs: pl(b.pairs), ref: b.ref ?? null, data: b.data ?? null, style: b.style ?? null };
 }
 
 // ---- running both sides ----------------------------------------------------------------------------------------------
@@ -244,6 +252,100 @@ for (const p of dwgPaths) {
   checkFile(p.replace(/^.*version-samples\//, ""), bytes, 6);
 }
 
+// ---- the entity decoders on made-up streams (probe 21): every type and class the decoders read, in each release, with
+// data and handle streams made up from a seeded generator whose bytes favour the small counts, flags and kinds that reach
+// the decoders' branches (a dimension of each kind, every hatch edge, the multileader's text and block, the mesh's
+// creases, the lights, sections, underlays and wipeouts with clips)
+const probeKeys: [number, string, string][] = [];
+for (let t = 1; t <= 78; t++) probeKeys.push([t, "", t === 31 ? "SOLID" : t === 32 ? "TRACE" : ""]);
+for (const c of ["HATCH", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION", "MESH", "ACAD_TABLE", "MULTILEADER", "WIPEOUT", "IMAGE", "LIGHT", "HELIX", "SECTIONOBJECT", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "SURFACE", "PLANESURFACE", "EXTRUDEDSURFACE", "NURBSURFACE", "LWPOLYLINE", "AEC_WALL", "UNKNOWN_CLASS"]) probeKeys.push([500, c, ""]);
+for (const t of [37, 38, 39]) probeKeys.push([t, "", ["REGION", "3DSOLID", "BODY"][t - 37]]);
+let probeSeed = 0x2545f491;
+const probeRand = (n: number): number => {
+  probeSeed = (Math.imul(probeSeed, 1664525) + 1013904223) >>> 0;
+  return probeSeed % n;
+};
+const FAVOURED = [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x08, 0x10, 0x20, 0x40, 0x80, 0xc0, 0xff, 0x7f, 0x1f];
+const madeUp = (n: number): Uint8Array => {
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) out[i] = probeRand(10) < 6 ? FAVOURED[probeRand(FAVOURED.length)] : probeRand(256);
+  return out;
+};
+const probeVersions = [1014, 1015, 1018, 1021, 1024, 1027, 1032];
+let probeCases = 0;
+for (const [typ, cls, name] of probeKeys) {
+  for (const v of probeVersions) {
+    for (let k = 0; k < 40; k++) {
+      const data = madeUp(32 + probeRand(128));
+      const handles = madeUp(8 + probeRand(48));
+      const text = probeRand(4) === 0 ? 1 : 0;
+      const input = [v, typ, cls, name, data, handles, text];
+      // an engine code page (text 1) is handed over by the module wherever a text is read, so the TypeScript reads it as windows-1252
+      const expected = runTs(() => probeOf(entityProbe(v, typ, cls, name, data, handles, WINDOWS_1252)));
+      let got: Outcome;
+      try {
+        got = { value: wasm.strict(21, input) };
+      } catch (e) {
+        if (e instanceof HandedToTypeScript) {
+          handed++;
+          const why = (e as Error).message;
+          handedWhy.set(why, (handedWhy.get(why) ?? 0) + 1);
+          continue;
+        }
+        if (e instanceof WebAssembly.RuntimeError) {
+          fail(`probe ${typ} ${cls || name} v${v} #${k}: the module trapped (${e.message})`);
+          continue;
+        }
+        got = { error: (e as Error).message };
+      }
+      probeCases++;
+      const d = differ(got, expected);
+      if (d) fail(`probe ${typ} ${cls || name} v${v} #${k}: ${d}`);
+    }
+  }
+}
+console.log(`${probeCases} made-up entity streams compared`);
+
+// ---- the draw-order helpers (probes 22 to 24): blockOrder, chainOf and inDrawOrder on made-up handles, links and blocks
+type OrderBlock = Parameters<typeof chainOf>[0];
+type OrderRec = Parameters<typeof blockOrder>[0][number];
+const orderHandle = (): number => (probeRand(12) === 0 ? probeRand(3) + 0.5 : probeRand(12));
+let orderCases = 0;
+for (let k = 0; k < 3000; k++) {
+  const handles = Array.from({ length: probeRand(12) }, orderHandle);
+  const links = new Map<number, number>();
+  for (let j = probeRand(10); j > 0; j--) links.set(orderHandle(), orderHandle());
+  const hasBlock = probeRand(5) !== 0;
+  const blockArr = hasBlock ? [orderHandle(), orderHandle(), Array.from({ length: probeRand(6) }, orderHandle)] : null;
+  const block = blockArr === null ? undefined : ({ name: "", owned: blockArr[2], base: { x: 0, y: 0 }, baseZ: 0, xref: false, overlay: false, path: "", first: blockArr[0], last: blockArr[1] } as unknown as OrderBlock);
+  const linksArr = [...links.entries()];
+  const recs = handles.map((h, index) => ({ handle: h, index }) as unknown as OrderRec);
+  const table = probeRand(3) === 0 ? null : new Map<number, number>(Array.from({ length: probeRand(8) }, () => [orderHandle(), orderHandle()] as [number, number]));
+  const tableArr = table === null ? null : [...table.entries()];
+  const cases: [number, unknown, () => unknown][] = [
+    [22, [handles, blockArr, linksArr], () => blockOrder(recs, block, links).map((r) => (r as unknown as { index: number }).index)],
+    [23, [blockArr, linksArr], () => chainOf(block, links)],
+    [24, [handles, tableArr], () => inDrawOrder(recs, table === null ? undefined : table).map((r) => (r as unknown as { index: number }).index)],
+  ];
+  for (const [op, input, ts] of cases) {
+    const expected = runTs(() => ts());
+    let got: Outcome;
+    try {
+      got = { value: wasm.strict(op, input) };
+    } catch (e) {
+      if (e instanceof HandedToTypeScript) {
+        handed++;
+        continue;
+      }
+      got = { error: (e as Error).message };
+    }
+    orderCases++;
+    const d = differ(got, expected);
+    if (d) fail(`order probe ${op} #${k}: ${d}`);
+  }
+}
+console.log(`${orderCases} made-up draw-order cases compared`);
+
 // made-up files: the DXF samples written to DWG by write.ts, whole and changed (entity kinds no public sample holds)
 const dxfPaths = walk(join(ROOT, "dxf"), /\.dxf$/i, []).sort().slice(0, 40);
 let made = 0;
@@ -328,8 +430,9 @@ for (const p of [...dwgPaths].sort((a, b) => statSync(b).size - statSync(a).size
 
 // ---- summary ---------------------------------------------------------------------------------------------------------
 
-console.log(`${compared} comparisons, ${handed} handed to the TypeScript, ${skipped} files read as the TypeScript does not (skipped)`);
+console.log(`${compared} comparisons, ${handed} handed to the TypeScript, ${skipped} files whose sections the file layer refuses (skipped, as read.ts refuses them too)`);
 for (const [why, n] of [...handedWhy.entries()].sort((a, b) => b[1] - a[1])) console.log(`  ${n} handed: ${why}`);
+console.log(`record types read: ${[...typeTally.entries()].map(([t, n]) => `${t} ${n}`).join(", ")}`);
 for (const d of diffs) console.log(`  FAIL ${d}`);
 console.log(failures === 0 ? "ok   dwgObjectsWasm: every comparison agrees" : `FAIL dwgObjectsWasm: ${failures} failures`);
 if (failures > 0) process.exitCode = 1;

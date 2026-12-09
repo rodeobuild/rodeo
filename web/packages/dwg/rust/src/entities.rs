@@ -4,9 +4,11 @@
 //! TypeScript (see decode_entity). Step for step.
 
 use rodeo_format::js;
-use rodeo_format::wasm::to_typescript;
 
 use crate::bytes::R;
+use crate::entities_dim::dimension_entity;
+use crate::entities_geom::{face_entity, helix_entity, hatch_entity, image_entity, light_entity, mesh_entity, mline_entity, modeler_entity, picture_of, section_object_entity, tolerance_entity, underlay_entity};
+use crate::entities_leader::multileader_entity;
 use crate::objects::{text, Ctx, BY_LAYER, CONTINUOUS, BY_BLOCK};
 use crate::records::Pair;
 use crate::tables::{cmc_color, line_weight_of};
@@ -18,22 +20,22 @@ pub fn pair(code: f64, value: String) -> Pair {
     Pair { code, value }
 }
 
-fn num(code: f64, x: f64) -> Pair {
+pub fn num(code: f64, x: f64) -> Pair {
     pair(code, js::num_to_string(x))
 }
 
 /// Group codes 10 and 20 (or code and code + 10) for a point.
-fn at(code: f64, p: (f64, f64)) -> Vec<Pair> {
+pub fn at(code: f64, p: (f64, f64)) -> Vec<Pair> {
     vec![num(code, p.0), num(code + 10.0, p.1)]
 }
 
 /// Group codes 10, 20 and 30 (or code, code + 10 and code + 20) for a 3D point.
-fn at3(code: f64, p: [f64; 3]) -> Vec<Pair> {
+pub fn at3(code: f64, p: [f64; 3]) -> Vec<Pair> {
     vec![num(code, p[0]), num(code + 10.0, p[1]), num(code + 20.0, p[2])]
 }
 
 /// The extrusion as 210/220/230, left out when it is the usual +z.
-fn extrusion(n: [f64; 3]) -> Vec<Pair> {
+pub fn extrusion(n: [f64; 3]) -> Vec<Pair> {
     if n[0] == 0.0 && n[1] == 0.0 && n[2] > 0.0 {
         return Vec::new();
     }
@@ -49,23 +51,8 @@ fn thickness_pairs(t: f64) -> Vec<Pair> {
     }
 }
 
-/// The entity types the TypeScript's decodeEntity switch names (its cases), ported or not.
-fn in_switch(t: f64) -> bool {
-    match t as i64 {
-        _ if t.fract() != 0.0 => false,
-        1..=8 | 10..=20 | 21..=41 | 44..=47 | 77 | 78 => true,
-        _ => false,
-    }
-}
-
 /// The surface classes that hold ACIS data as solids do (read.ts's SURFACE_CLASSES).
 const SURFACE_CLASSES: [&str; 7] = ["SURFACE", "PLANESURFACE", "EXTRUDEDSURFACE", "LOFTEDSURFACE", "REVOLVEDSURFACE", "SWEPTSURFACE", "NURBSURFACE"];
-
-/// Class names the TypeScript's decodeEntity draws through a decoder not ported here.
-const CLASSES_NOT_PORTED: [&str; 14] = [
-    "HATCH", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION", "MESH", "ACAD_TABLE", "MULTILEADER", "WIPEOUT", "IMAGE", "LIGHT", "HELIX",
-    "SECTIONOBJECT", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY",
-];
 
 /// Whether a proxy's own graphic is drawn for an object of this class name (read.ts's proxyClassDrawn).
 pub fn proxy_class_drawn(name: &str) -> bool {
@@ -206,39 +193,79 @@ pub fn entity_head(c: &mut Ctx, v: u32) -> R<Head> {
     Ok(Head { mode, owner, layer, invisible, line_type, style, xdic: xdic, next })
 }
 
-/// decodeEntity: the entity-specific group codes of the entity of this type. Types it draws by a decoder not ported
-/// here hand the call to the TypeScript; markers (BLOCK, ENDBLK, SEQEND) give None.
+/// decodeEntity: the entity-specific group codes of the entity of this type. Markers (BLOCK, ENDBLK, SEQEND) give None.
+/// Types the TypeScript's switch names are decoded by their own function; any other type takes the class's decoder, or
+/// no codes.
 pub fn decode_entity(c: &mut Ctx, typ: f64, class_name: &str, name: &str) -> R<Option<Body>> {
-    match typ as i64 {
-        4..=6 if typ.fract() == 0.0 => return Ok(None),
-        1..=3 if typ.fract() == 0.0 => return text_entity(c, typ as i64).map(Some),
-        7 | 8 if typ.fract() == 0.0 => return insert_entity(c, typ == 8.0).map(Some),
-        19 if typ.fract() == 0.0 => return line_entity(c).map(Some),
-        33 if typ.fract() == 0.0 => return shape_entity(c).map(Some),
-        40 | 41 if typ.fract() == 0.0 => {
-            return ray_entity(c, if typ == 40.0 { "RAY" } else { "XLINE" }).map(Some);
+    if typ.fract() == 0.0 {
+        match typ as i64 {
+            4..=6 => return Ok(None),
+            1..=3 => return text_entity(c, typ as i64).map(Some),
+            7 | 8 => return insert_entity(c, typ == 8.0).map(Some),
+            19 => return line_entity(c).map(Some),
+            33 => return shape_entity(c).map(Some),
+            40 | 41 => return ray_entity(c, if typ == 40.0 { "RAY" } else { "XLINE" }).map(Some),
+            44 => return mtext_entity(c).map(Some),
+            77 => return lw_polyline(c).map(Some),
+            36 => return spline_entity(c, false).map(Some),
+            34 => return viewport_entity(c).map(Some),
+            10..=18 | 27 | 29..=32 | 35 | 45 => return geometry_entity(c, typ as i64, name).map(Some),
+            20..=26 => return dimension_entity(c, typ as i64).map(Some),
+            28 => return face_entity(c).map(Some),
+            37..=39 => return modeler_entity(c, name).map(Some),
+            46 => return tolerance_entity(c).map(Some),
+            47 => return mline_entity(c).map(Some),
+            78 => return hatch_entity(c).map(Some),
+            _ => {}
         }
-        44 if typ.fract() == 0.0 => return mtext_entity(c).map(Some),
-        77 if typ.fract() == 0.0 => return lw_polyline(c).map(Some),
-        36 if typ.fract() == 0.0 => return spline_entity(c).map(Some),
-        34 if typ.fract() == 0.0 => return viewport_entity(c).map(Some),
-        10..=18 | 27 | 29..=32 | 35 | 45 if typ.fract() == 0.0 => return geometry_entity(c, typ as i64, name).map(Some),
-        _ => {}
-    }
-    if in_switch(typ) {
-        return Err(to_typescript(&format!("entity type {} is not ported yet", js::num_to_string(typ))));
     }
     // a type with no case: a class's own decoder, or no codes
     if class_name == "LWPOLYLINE" || class_name == "LWPLINE" {
         return lw_polyline(c).map(Some);
     }
-    if CLASSES_NOT_PORTED.contains(&class_name) || SURFACE_CLASSES.contains(&class_name) {
-        return Err(to_typescript(&format!("class {class_name} is not ported yet")));
+    if class_name == "HATCH" {
+        return hatch_entity(c).map(Some);
+    }
+    if matches!(class_name, "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION") {
+        return dimension_entity(c, 0).map(Some);
+    }
+    if class_name == "MESH" {
+        return mesh_entity(c).map(Some);
+    }
+    if class_name == "ACAD_TABLE" {
+        // a table begins as an insert of the anonymous block that draws it
+        let mut b = insert_entity(c, false)?;
+        b.typ = "ACAD_TABLE".to_string();
+        return Ok(Some(b));
+    }
+    if class_name == "MULTILEADER" {
+        return multileader_entity(c).map(Some);
+    }
+    if class_name == "WIPEOUT" {
+        return picture_of(c, "WIPEOUT").map(Some);
+    }
+    if class_name == "IMAGE" {
+        return image_entity(c).map(Some);
+    }
+    if class_name == "LIGHT" {
+        return light_entity(c).map(Some);
+    }
+    if class_name == "HELIX" {
+        return helix_entity(c).map(Some);
+    }
+    // a surface's modeler geometry starts as a solid's does; its isolines and sweep fields come after it and are not read
+    if SURFACE_CLASSES.contains(&class_name) {
+        return modeler_entity(c, class_name).map(Some);
+    }
+    if class_name == "SECTIONOBJECT" {
+        return section_object_entity(c).map(Some);
+    }
+    if matches!(class_name, "PDFUNDERLAY" | "DWFUNDERLAY" | "DGNUNDERLAY") {
+        return underlay_entity(c, class_name).map(Some);
     }
     Ok(Some(Body { typ: if name.is_empty() { "UNKNOWN".to_string() } else { name.to_string() }, pairs: Vec::new(), r#ref: None, data: None, style: None }))
 }
 
-/// LINE: its ends (the second stored as a change from the first from R2000).
 fn line_entity(c: &mut Ctx) -> R<Body> {
     let a;
     let b;
@@ -605,7 +632,8 @@ fn lw_polyline(c: &mut Ctx) -> R<Body> {
     let bulges = if (flags & 0x10) != 0 { c.m.bl() } else { 0.0 };
     let ids = if (flags & 0x400) != 0 { c.m.bl() } else { 0.0 };
     let widths = if (flags & 0x20) != 0 { c.m.bl() } else { 0.0 };
-    c.m.room(count * 2.0 + bulges * 2.0)?;
+    // each point, bulge, vertex id (BL) and width (two BDs) takes at least this many bits, so a damaged count stops where the data does
+    c.m.room(count * 2.0 + bulges * 2.0 + ids * 2.0 + widths * 4.0)?;
     let mut pts: Vec<(f64, f64)> = Vec::new();
     if c.m.v <= 1014 {
         let mut k = 0.0;
@@ -663,7 +691,8 @@ fn lw_polyline(c: &mut Ctx) -> R<Body> {
 
 /// SPLINE (36): its degree, knots, control points (with weights when weighted) and fit points, and the end tangents
 /// where they were set. From R2013 the flags and knot parameters say which of the two layouts follows (scenario 1 or 2).
-fn spline_entity(c: &mut Ctx) -> R<Body> {
+/// splineEntity(c, heights): the heights (group 30) of the control points are kept when `heights` is set (a HELIX's).
+pub fn spline_entity(c: &mut Ctx, heights: bool) -> R<Body> {
     let v = c.m.v;
     let mut scenario = c.m.bl();
     let mut closed = false;
@@ -709,7 +738,11 @@ fn spline_entity(c: &mut Ctx) -> R<Body> {
     let mut k = 0.0;
     while k < ctrl {
         let p = c.m.bd3();
-        pairs.extend(at(10.0, (p.x, p.y)));
+        if heights {
+            pairs.extend(at3(10.0, [p.x, p.y, p.z]));
+        } else {
+            pairs.extend(at(10.0, (p.x, p.y)));
+        }
         if weighted {
             let w = c.m.bd();
             pairs.push(num(41.0, w));

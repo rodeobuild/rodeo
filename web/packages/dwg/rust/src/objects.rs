@@ -16,7 +16,20 @@ use crate::entities::{decode_entity, entity_head, pair, proxy_class_drawn};
 use crate::file::File;
 use crate::header::string_stream;
 use crate::records::{Db, Eed, Filter, FMap, Group, Layout, LineType, Pair, Rec, SMap, TableEed};
-use crate::tables::{block_header, layer_record, line_type_dashes, material_record, mline_style_record, style_record, sun_of, ucs_record, view_record, vport_record};
+use crate::entities_geom::underlay_def_of;
+use rodeo_dxf::proxy::{proxy_graphic, proxy_style};
+use rodeo_dxf::read::Pair as DxfPair;
+
+/// A group as dxf's Pair (the same code and text, for the proxy graphic's shapes).
+fn to_dxf(p: &Pair) -> DxfPair {
+    DxfPair { code: p.code, value: p.value.clone() }
+}
+
+fn from_dxf(p: &DxfPair) -> Pair {
+    Pair { code: p.code, value: p.value.clone() }
+}
+
+use crate::tables::{block_header,layer_record, line_type_dashes, material_record, mline_style_record, style_record, sun_of, ucs_record, view_record, vport_record};
 
 pub const BY_LAYER: f64 = -1.0;
 pub const BY_BLOCK: f64 = -2.0;
@@ -136,9 +149,9 @@ pub fn handle_hex(r: &mut Bits) -> String {
 
 /// `n.toString(16).toUpperCase()` for a handle (an integer, maybe negative).
 pub fn hex_upper(n: f64) -> String {
-    if n.is_finite() && n.fract() == 0.0 && n.abs() < 9007199254740992.0 {
-        let a = n.abs() as u64;
-        let body = format!("{:X}", a);
+    if n.is_finite() && n.fract() == 0.0 {
+        let a = n.abs();
+        let body = if a < 9007199254740992.0 { format!("{:X}", a as u64) } else { exact_hex(a) };
         if n < 0.0 {
             format!("-{body}")
         } else {
@@ -147,6 +160,21 @@ pub fn hex_upper(n: f64) -> String {
     } else {
         js::num_to_string(n)
     }
+}
+
+/// The hex digits of a whole double of 2^53 or more, exactly as its binary value (V8's toString(16) gives them so): its
+/// 53-bit mantissa, shifted by its exponent, is that many zeros after its own digits.
+fn exact_hex(a: f64) -> String {
+    let bits = a.to_bits();
+    let exponent = ((bits >> 52) & 0x7ff) as i64;
+    let mantissa = (bits & ((1u64 << 52) - 1)) | (1u64 << 52);
+    let shift = exponent - 1075;
+    let digits = format!("{:X}", mantissa << (shift % 4));
+    let mut out = digits;
+    for _ in 0..(shift / 4) {
+        out.push('0');
+    }
+    out
 }
 
 /// readObjects: the Db of the objects at each place in the object map, the ACIS data attached by handle.
@@ -296,7 +324,9 @@ fn read_object(file: &File, buf: &[u8], at: f64, classes: &FMap<DwgClass>, db: &
             return Ok(());
         }
         if matches!(cls_name, "PDFDEFINITION" | "DWFDEFINITION" | "DGNDEFINITION") {
-            return Err(to_typescript("an underlay definition (not ported)"));
+            let def = underlay_def_of(&mut c)?;
+            db.underlay_defs.set(handle, def);
+            return Ok(());
         }
         if cls_name == "SUN" {
             let s = sun_of(&mut c)?;
@@ -369,10 +399,41 @@ fn read_object(file: &File, buf: &[u8], at: f64, classes: &FMap<DwgClass>, db: &
         return Ok(());
     }
     let body = decode_entity(&mut c, typ, cls_name, &name)?;
-    if let Some(b) = &body {
-        // a proxy's graphic would draw an entity this reader leaves with no codes: not ported, so the TypeScript reads the file
-        if graphic.is_some() && b.pairs.is_empty() && b.data.is_none() && proxy_class_drawn(&name) {
-            return Err(to_typescript("a proxy's graphic (not ported)"));
+    // an entity this reader does not draw comes back with no codes; a proxy with a graphic draws it instead
+    // (a solid or surface with ACIS data is drawn from that data, so its graphic is used only without data)
+    let proxy = match (&graphic, &body) {
+        (Some(g), Some(b)) if b.pairs.is_empty() && b.data.is_none() && proxy_class_drawn(&name) => Some(proxy_graphic(g)),
+        _ => None,
+    };
+    if let Some(p) = proxy {
+        if p.refused {
+            let key = if name.is_empty() { format!("type {}", js::num_to_string(typ)) } else { name.clone() };
+            let n = db.unreadable.get(&key).copied().unwrap_or(0.0);
+            db.unreadable.set(key, n + 1.0);
+            return Ok(());
+        }
+        if !p.shapes.is_empty() {
+            for shape in &p.shapes {
+                let own: Vec<DxfPair> = head.style.iter().map(to_dxf).collect();
+                let set: Vec<DxfPair> = shape.style.clone();
+                let mut pairs: Vec<Pair> = shape.pairs.iter().map(from_dxf).collect();
+                pairs.extend(proxy_style(&own, &set).iter().map(from_dxf));
+                db.recs.push(Rec {
+                    handle,
+                    typ: shape.kind.to_string(),
+                    pairs,
+                    mode: head.mode,
+                    owner: head.owner,
+                    layer: head.layer,
+                    r#ref: 0.0,
+                    line_type: head.line_type,
+                    data: None,
+                    xdic: head.xdic,
+                    style: 0.0,
+                    eed: eed.clone(),
+                });
+            }
+            return Ok(());
         }
     }
     if let Some(b) = body {
@@ -503,6 +564,7 @@ pub fn group_of(c: &mut Ctx) -> R<Group> {
     if count < 0.0 || count > c.h.buf.len() as f64 * 8.0 {
         return Err("a group's member count is past its data".to_string());
     }
+    c.h.room(count * 8.0)?; // each member is a handle, eight bits at least
     let mut members = Vec::new();
     let mut k = 0.0;
     while k < count {
@@ -691,6 +753,9 @@ pub fn sort_table_of(c: &mut Ctx) -> R<FMap<f64>> {
     if count > (1u32 << 20) as f64 {
         return Err("a sort table is out of range".to_string());
     }
+    // each entry is a handle in each stream, eight bits at least, so a damaged count stops where the data does
+    c.m.room(count * 8.0)?;
+    c.h.room(count * 8.0)?;
     let mut sorts = Vec::new();
     let mut k = 0.0;
     while k < count {

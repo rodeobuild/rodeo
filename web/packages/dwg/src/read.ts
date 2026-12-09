@@ -1927,7 +1927,8 @@ function objectHead(c: Ctx): number {
  * come after the record in the file.
  */
 function xdataOfEed(db: Db, eed: readonly Eed[]): XData {
-  const out: Record<string, XDataPair[]> = {};
+  // keyed by an application's name read from the file: a null-prototype record, so an APPID named "constructor" is a key of its own
+  const out: Record<string, XDataPair[]> = Object.create(null);
   for (const x of eed) {
     const app = db.appids.get(x.app) ?? `APPID ${x.app.toString(16).toUpperCase()}`;
     const pairs = x.pairs.map((p): XDataPair => ({ code: p.code, value: p.code === 1003 ? (db.layers.get(parseInt(p.value, 16))?.name ?? p.value) : p.value }));
@@ -2042,6 +2043,7 @@ function groupOf(c: Ctx): DwgGroup {
   const selectable = c.m.bs() !== 0;
   const count = c.m.bl();
   if (count < 0 || count > c.h.buf.length * 8) throw new Error("a group's member count is past its data");
+  c.h.room(count * 8); // each member is a handle, eight bits at least
   const members: number[] = [];
   for (let k = 0; k < count; k++) members.push(c.h.handle(c.handle));
   return { description, unnamed, selectable, members };
@@ -2183,6 +2185,9 @@ function spatialFilter(c: Ctx): Pair[] {
 function sortTableOf(c: Ctx): Map<number, number> {
   const count = c.m.bl();
   if (count > 1 << 20) throw new Error("a sort table is out of range");
+  // each entry is a handle in each stream, eight bits at least, so a damaged count stops where the data does
+  c.m.room(count * 8);
+  c.h.room(count * 8);
   const sorts: number[] = [];
   for (let k = 0; k < count; k++) sorts.push(c.m.handle(0));
   const out = new Map<number, number>();
@@ -2278,7 +2283,7 @@ function vportRecord(c: Ctx, name: string): DwgVport {
  * list leaves out, and every record of a block that has no list (before R2004), follow in file order. A proxy's
  * graphic is several records under one handle, so each handle holds all of its records, in file order.
  */
-function blockOrder(list: readonly Rec[], block: BlockHeader | undefined, links: ReadonlyMap<number, number>): Rec[] {
+export function blockOrder(list: readonly Rec[], block: BlockHeader | undefined, links: ReadonlyMap<number, number>): Rec[] {
   const owned = block && block.owned.length > 0 ? block.owned : chainOf(block, links);
   if (owned.length === 0) return [...list];
   const byHandle = new Map<number, Rec[]>();
@@ -2301,7 +2306,7 @@ function blockOrder(list: readonly Rec[], block: BlockHeader | undefined, links:
  * (R13 to R2000, where the block header gives both ends). A link to an entity the reader does not hold stops the
  * walk there; the entities after it keep file order (see blockOrder).
  */
-function chainOf(block: BlockHeader | undefined, links: ReadonlyMap<number, number>): number[] {
+export function chainOf(block: BlockHeader | undefined, links: ReadonlyMap<number, number>): number[] {
   if (!block || block.first === 0) return [];
   const out: number[] = [];
   const seen = new Set<number>();
@@ -2322,7 +2327,7 @@ function chainOf(block: BlockHeader | undefined, links: ReadonlyMap<number, numb
  * entity with no pair keeps its own handle as its sort handle. The sort is stable, so equal keys keep file order
  * (the same rule dxf.ts applies to a DXF file's entities).
  */
-function inDrawOrder(list: readonly Rec[], table: ReadonlyMap<number, number> | undefined): Rec[] {
+export function inDrawOrder(list: readonly Rec[], table: ReadonlyMap<number, number> | undefined): Rec[] {
   if (!table || table.size === 0) return [...list];
   return list
     .map((r, index) => ({ r, index, key: table.get(r.handle) ?? r.handle }))
@@ -2351,7 +2356,10 @@ function blockHeader(c: Ctx, name: string): BlockHeader {
   const first = v < 1018 && owning ? c.h.handle(c.handle) : 0;
   const last = v < 1018 && owning ? c.h.handle(c.handle) : 0;
   const owned: number[] = [];
-  if (v >= 1018 && owning && ownedCount < 0xf00000) for (let k = 0; k < ownedCount; k++) owned.push(c.h.handle(c.handle));
+  if (v >= 1018 && owning && ownedCount < 0xf00000) {
+    c.h.room(ownedCount * 8); // each owned entity is a handle, eight bits at least
+    for (let k = 0; k < ownedCount; k++) owned.push(c.h.handle(c.handle));
+  }
   return { name, owned, base: { x: base.x, y: base.y }, baseZ: base.z, xref: xref || overlaid, overlay: overlaid, path, first, last };
 }
 
@@ -2490,6 +2498,17 @@ function thicknessPairs(t: number): Pair[] {
 
 /** The surface classes (ACadSharp's PlaneSurface, ExtrudedSurface and the rest), which hold ACIS data as solids do. */
 const SURFACE_CLASSES = new Set(["SURFACE", "PLANESURFACE", "EXTRUDEDSURFACE", "LOFTEDSURFACE", "REVOLVEDSURFACE", "SWEPTSURFACE", "NURBSURFACE"]);
+
+/**
+ * decodeEntity on made-up data streams, for the check (dwgObjectsWasm.check.ts, probe 21): the entity's own data `data`
+ * from bit 0, its handles `handles` from bit 0, its object handle 5 and its version v (no common entity head is read).
+ */
+export function entityProbe(v: number, type: number, className: string, name: string, data: Uint8Array, handles: Uint8Array, decoder: TextDecoderLike): Body | null {
+  const f: DwgFile = { bytes: data, v, maint: 0, decoder };
+  const m = new Bits(data, 0, f);
+  const h = new Bits(handles, 0, f);
+  return decodeEntity({ f, m, h, t: null, handle: 5, end: data.length * 8 }, type, className, name);
+}
 
 /**
  * The entity-specific part of an entity, as the DXF group codes packages/dxf/src/read.ts reads. Types it has
@@ -3469,6 +3488,8 @@ function pictureOf(c: Ctx, type: string): Body {
   const clipMode = c.f.v >= 1024 ? m.bit() : 0;
   const boundary = m.bs();
   const count = m.bl();
+  // each point is two raw doubles, so a damaged count stops where the data does
+  m.room(count * 128);
   const pairs: Pair[] = [
     pair(90, version), ...at3(10, at0), ...at3(11, u), ...at3(12, v), ...at(13, size), pair(70, flags), pair(280, clipping),
     pair(281, brightness), pair(282, contrast), pair(283, fade), pair(290, clipMode), pair(71, boundary), pair(91, count),
@@ -3512,6 +3533,8 @@ function mlineEntity(c: Ctx): Body {
   const lines = m.byte();
   const count = m.bs();
   const pairs: Pair[] = [pair(40, scale), pair(70, justification), ...at(10, base), pair(71, flags), pair(73, lines), pair(72, count), ...extrusion(n)];
+  // each vertex is at least 18 bits, each segment or fill count at least 2, so a damaged count stops where the data does
+  if (count > 0) m.room(count * 18);
   for (let k = 0; k < count; k++) {
     const p = m.bd3();
     const dir = m.bd3();
@@ -3520,9 +3543,11 @@ function mlineEntity(c: Ctx): Body {
     for (let j = 0; j < lines; j++) {
       const segs = m.bs();
       pairs.push(pair(74, segs));
+      if (segs > 0) m.room(segs * 2);
       for (let s = 0; s < segs; s++) pairs.push(pair(41, m.bd()));
       const fills = m.bs();
       pairs.push(pair(75, fills));
+      if (fills > 0) m.room(fills * 2);
       for (let f = 0; f < fills; f++) m.bd();
     }
   }
@@ -3605,7 +3630,8 @@ function lwPolyline(c: Ctx): Body {
   const bulges = (flags & 0x10) !== 0 ? m.bl() : 0;
   const ids = (flags & 0x400) !== 0 ? m.bl() : 0;
   const widths = (flags & 0x20) !== 0 ? m.bl() : 0;
-  m.room(count * 2 + bulges * 2);
+  // each point, bulge, vertex id (BL) and width (two BDs) takes at least this many bits, so a damaged count stops where the data does
+  m.room(count * 2 + bulges * 2 + ids * 2 + widths * 4);
   const pts: Pt[] = [];
   if (c.f.v <= 1014) {
     for (let k = 0; k < count; k++) pts.push(m.rd2());
