@@ -64,7 +64,9 @@
 // words are 0 or 0x2000 only); Note (dimension and area text) contents; label geometry; zone
 // categories and stamps; hotlinked modules' transforms.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { OBJECT_DATA, chainLayout, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
+import { objectsFor, wasm } from "./wasm.ts";
 
 export interface Point {
   readonly x: number;
@@ -561,8 +563,48 @@ interface Common {
 /**
  * The drafting elements among `objects` (gathered with DRAFTING_CLASSES). Owners, stories and
  * groups are GUIDs: match `floor` with the stories' EDB::Floor GUIDs and `owner` with `databases`.
+ * drafting.rs gives the same to the bit, from the drafting classes alone (see wasm.ts); on NO_WASM the TypeScript reads.
  */
 export function readDrafting(objects: ObjectsByClass): Drafting {
+  const out = wasm.call(70, objectsFor(objects, DRAFTING_CLASSES));
+  return out === NO_WASM ? readDraftingTs(objects) : draftingFrom(out);
+}
+
+/**
+ * The module's result (drafting.rs, operation 70) as a Drafting. A dimension point is one object shared by the
+ * dimensions it measures, and an on-line point one object shared by the dimension points that reach it, as readDraftingTs
+ * shares them: the module sends indices into `dimPoints` and `derived`, rebuilt here.
+ */
+export function draftingFrom(raw: unknown): Drafting {
+  const r = raw as Record<string, unknown>;
+  const derived = r.derived as Point[];
+  const dimPoints = (r.dimPoints as { guid: string; point: Point; onLine: number | null; element: string | null }[]).map(
+    (p): DimPoint => ({ guid: p.guid, point: p.point, onLine: p.onLine === null ? null : derived[p.onLine], element: p.element }),
+  );
+  const dimensions = (r.dimensions as (Omit<DraftDimension, "points"> & { points: number[] })[]).map(
+    (d): DraftDimension => ({ ...d, points: d.points.map((i) => dimPoints[i]) }),
+  );
+  return {
+    databases: r.databases as Map<string, DatabaseKind>,
+    lines: r.lines as DraftLine[],
+    arcs: r.arcs as DraftArc[],
+    polylines: r.polylines as DraftPolyline[],
+    splines: r.splines as DraftSpline[],
+    fills: r.fills as DraftFill[],
+    texts: r.texts as DraftText[],
+    dimensions,
+    levelDimensions: r.levelDimensions as DraftLevelDimension[],
+    zones: r.zones as DraftZone[],
+    cameras: r.cameras as DraftCamera[],
+    hotspots: r.hotspots as DraftHotspot[],
+    groups: r.groups as DraftGroup[],
+    labels: r.labels as DraftLabel[],
+    problems: r.problems as Record<string, number>,
+  };
+}
+
+/** readDrafting in TypeScript alone (the module's fallback, and the reference its check compares with). */
+export function readDraftingTs(objects: ObjectsByClass): Drafting {
   const problems: Record<string, number> = {};
   const bad = (cls: string): void => {
     const name = DRAFTING_CLASS_NAMES.get(cls) ?? cls;

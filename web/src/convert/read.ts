@@ -208,6 +208,8 @@ async function revit(bytes: Uint8Array, name: string, progress: Progress): Promi
 
 /** An Archicad project, read by ranges and built into a drawing as the editor builds one (archicadImport.ts). */
 async function archicad(bytes: Uint8Array, name: string, progress: Progress): Promise<HeadlessDrawing> {
+  // the drafting is read with archicad.wasm when it starts, as the editor's import worker reads it
+  await withWasm(import("@rodeo.build/archicad"), "archicad");
   const d = await archicadDrawing((offset, length) => Promise.resolve(bytes.subarray(offset, offset + length)), bytes.length, name, progress);
   return { session: openVwx(d.bytes, name), name, from: "pln", skipped: withFailed(d.skipped, d.written.failed), notes: [...d.notes] };
 }

@@ -196,6 +196,8 @@ function sampledRuns(centre: Pt, radius: number, from: number, sweep: number, f:
  * added where the path leaves or enters that side.
  */
 function clipRuns(pts: readonly Pt[], remain: number): Pt[][] {
+  // no points (an arc whose angles are NaN, from a file's bytes) cuts nothing: it used to throw reading pts[0]
+  if (pts.length === 0) return [];
   const inside = (p: Pt): boolean => p.x <= remain + EPS;
   const cross = (q: Pt, p: Pt): Pt => {
     const u = (remain - q.x) / (p.x - q.x);

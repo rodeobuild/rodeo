@@ -5,6 +5,7 @@
 import { archicadDrawing, type ArchicadReply, type ArchicadRequest } from "./archicadImport.ts";
 import { rangeReader } from "./rangePort.ts";
 import { loadCsgWasm } from "./csgWasm.ts";
+import { withWasm } from "./formatWasm.ts";
 
 const post = (m: ArchicadReply, transfer: Transferable[] = []): void => self.postMessage(m, { transfer });
 const say = (step: string): void => post({ type: "progress", step });
@@ -13,8 +14,9 @@ self.onmessage = async (e: MessageEvent<ArchicadRequest>) => {
   const { source, name } = e.data;
   try {
     const { read, size } = rangeReader(source);
-    // walls, slabs and library parts are cut by their openings with the booleans' WebAssembly
-    await loadCsgWasm();
+    // walls, slabs and library parts are cut by their openings with the booleans' WebAssembly, and the drafting is
+    // read with archicad.wasm (packages/archicad/rust), or by the TypeScript if it doesn't start
+    await Promise.all([loadCsgWasm(), withWasm(import("@rodeo.build/archicad"), "archicad").catch(() => undefined)]);
     const drawing = await archicadDrawing(read, size, name, say);
     post({ type: "done", drawing }, [drawing.bytes.buffer]);
   } catch (err) {

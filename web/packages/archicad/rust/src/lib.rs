@@ -8,6 +8,9 @@ pub mod classifications;
 pub mod construction;
 pub mod construction_openings;
 pub mod construction_shells;
+pub mod drafting;
+pub mod image_colors;
+pub mod line_types;
 pub mod gdl_params;
 pub mod geometry;
 pub mod libparts;
@@ -121,7 +124,8 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// 180 its beams and columns, 181 its curtain walls, 182 to 202 the stairs, railings and their helpers.
 /// libparts.ts's (libparts.rs, libparts_read.rs): 60 readLibParts(objects), 61 readLibraryFiles, 62 readLibraryFolders,
 /// 63 readLibraryHeaders, 64 readGsm(bytes), 65 gsmScript, probe-only (not faster); probes 220 to 223.
-/// Kept: 70 to 79 and 240 to 259 for the drafting (drafting.ts, lineTypes.ts, symbolLines.ts, imageColors.ts).
+/// drafting.ts's (drafting.rs): 70 readDrafting(objects); probes 240 frameOf(bytes), 241 linksOf(bytes). lineTypes.ts and
+/// symbolLines.ts (line_types.rs): probes 242 to 246; imageColors.ts (image_colors.rs): probes 247 and 248.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => attributes::read_attributes(&Objects::from_value(&input)?),
@@ -161,6 +165,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         51 => Ok(junctions::read_junctions(&Objects::from_value(&input)?)),
         182..=200 | 202 => structure_read::probe(op, &input),
         60..=65 | 220..=223 => libparts_read::call(op, &input),
+        70 => drafting::read_drafting_value(&Objects::from_value(&input)?),
+        240..=241 => drafting::probe(op, &input),
+        242..=246 => line_types::probe(op, &input),
+        247..=248 => image_colors::probe(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
