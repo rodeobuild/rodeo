@@ -13,10 +13,12 @@
     "./info": {
       "types": "./dist/info.d.ts",
       "default": "./dist/info.js"
-    }
+    },
+    "./tekla.wasm": "./tekla.wasm"
   },
   "files": [
     "dist/",
+    "tekla.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",

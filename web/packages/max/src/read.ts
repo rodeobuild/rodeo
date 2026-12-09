@@ -391,14 +391,24 @@ function textGlyphs(root: readonly MaxChunk[]): { string: string; glyphs: Map<nu
   let bytes = str.data.subarray(4, 4 + n);
   while (bytes.length && bytes[bytes.length - 1] === 0) bytes = bytes.subarray(0, bytes.length - 1);
   let string = "";
-  if (bytes.every((b) => b < 0x80)) string = String.fromCharCode(...bytes);
+  if (bytes.every((b) => b < 0x80)) string = latin1(bytes);
   else {
-    try { string = new TextDecoder("gbk", { fatal: true }).decode(bytes); } catch { string = String.fromCharCode(...bytes); }
+    try { string = new TextDecoder("gbk", { fatal: true }).decode(bytes); } catch { string = latin1(bytes); }
   }
   // a string none of whose characters has a glyph (an encoding not read) is laid out in glyph order instead
   if (![...string].some((ch) => glyphs.has(ch.codePointAt(0)!))) string = [...glyphs.keys()].map((c) => String.fromCodePoint(c)).join("");
   const advances = [...glyphs.values()].map((g) => g.advance);
   return { string, glyphs, space: advances.reduce((a, b) => a + b, 0) / advances.length / 2, lineHeight: (tallest || 1) * 1.25 };
+}
+
+/**
+ * The Latin-1 string of bytes, built in chunks: `String.fromCharCode(...bytes)` passes every byte as an argument, and the
+ * engine refuses a call with more than about a hundred thousand of them (a Text's string is as long as the file says).
+ */
+function latin1(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return s;
 }
 
 /** A spline's knots as points: each span from a knot to the next is a cubic Bezier through their out and in handles, or a line. */
@@ -448,7 +458,8 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
   if (!sceneRoot) throw new Error(`${name}'s Scene stream holds no scene`);
   const kids = sceneRoot.children;
 
-  const skipped: Record<string, number> = {};
+  // a class named "constructor" or "__proto__" is a key of its own, not a name the object already has
+  const skipped = Object.create(null) as Record<string, number>;
   const warnings: string[] = [];
   const classOf = (i: number): MaxClass | null => {
     const k = kids[i];

@@ -359,9 +359,9 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "jt":
       return (await import("@rodeo.build/jt")).parseJt(bytes);
     case "max":
-      return (await import("@rodeo.build/max")).readMax(bytes, name);
+      return (await withWasm(import("@rodeo.build/max"), "max")).readMax(bytes, name);
     case "tekla":
-      return (await import("@rodeo.build/tekla")).readTekla(bytes, name);
+      return (await withWasm(import("@rodeo.build/tekla"), "tekla")).readTekla(bytes, name);
     case "u3d":
       return (await withWasm(import("@rodeo.build/u3d"), "u3d")).parseU3d(bytes);
     case "sh3d":

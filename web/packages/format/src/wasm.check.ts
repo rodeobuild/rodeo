@@ -21,7 +21,7 @@ import { triangulate, type Point3 } from "./geometry.ts";
 import { det3, placementOf, treeTop } from "./tree.ts";
 import type { MeshPart, MeshTreeInstance } from "./mesh.ts";
 import { baseKey, decodeLatin1, decodeText } from "./text.ts";
-import { decodeValue, differ, encodeValue, NO_WASM, wasmSlot } from "./wasm.ts";
+import { decodeValue, differ, encodeValue, HandedToTypeScript, NO_WASM, wasmSlot } from "./wasm.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -451,6 +451,15 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   }
   check(overflowed, "strict throws the overflow's RangeError");
   await new Promise((r) => setTimeout(r, 50));
+  check(slot.inUse() && slot.call(40, "a reason") === NO_WASM && slot.inUse(), "a module handing its input to the TypeScript gives NO_WASM, and stays in use (no trap)");
+  let handed: unknown = null;
+  try {
+    slot.strict(40, "a reason");
+  } catch (e) {
+    handed = e;
+  }
+  check(handed instanceof HandedToTypeScript && (handed as Error).message === "a reason", "strict throws a HandedToTypeScript with the module's reason");
+  check(differ(slot.call(0, [1, "two"]), [1, "two"]) === "", "the module answers the next call");
   let refused = "";
   try {
     slot.call(0, new Int8Array(2));

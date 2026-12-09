@@ -195,6 +195,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-max"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-maya"
 version = "0.1.0"
 dependencies = [
@@ -258,6 +266,14 @@ dependencies = [
 name = "rodeo-stl"
 version = "0.1.0"
 dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-tekla"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
  "rodeo-format",
 ]
 

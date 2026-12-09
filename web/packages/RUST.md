@@ -84,7 +84,10 @@ your crate.
    printed with `num_to_string`. Where the TypeScript would fail by accident (an index past an array's end giving
    `undefined`, then a TypeError), match the values JavaScript gives (`undefined` read as a number is NaN) if the
    TypeScript carries on. If it crashes, a panic is fine: the module traps, and the slot falls back to the
-   TypeScript, which throws its own error.
+   TypeScript, which throws its own error. Where the input is fine but the module can't give it to the bit (a name
+   with a lone surrogate that must become a key, text in an encoding only the engine decodes), return
+   `Err(rodeo_format::wasm::to_typescript("why"))`: the slot gives `NO_WASM` without a trap, and the TypeScript
+   reads it. A crate passing on another's errors keeps these with `is_to_typescript`.
 4. **JavaScript's semantics.**
    - `array[i]` past the end is `undefined`.
    - `Number(undefined)` is NaN; `NaN | 0` is 0.
@@ -134,9 +137,10 @@ export function readOff(bytes: Uint8Array, name: string): MeshModel {
 }
 ```
 
-`wasm.call` gives `NO_WASM` when no module is in use, when it trapped, or when an input string has an unpaired
-surrogate (UTF-8 can't hold one). The TypeScript then does the work. In checks, use `wasm.strict`, which throws in
-those cases, so a broken crate can't pass on its fallback.
+`wasm.call` gives `NO_WASM` when no module is in use, when it trapped, when it handed its input to the TypeScript
+(`to_typescript`), or when an input string has an unpaired surrogate (UTF-8 can't hold one). The TypeScript then does
+the work. In checks, use `wasm.strict`, which throws in those cases, so a broken crate can't pass on its fallback; a
+hand-off throws a `HandedToTypeScript` (from @rodeo.build/format), which a check may count as handed over.
 
 A `Map<string, Uint8Array>` (a reader's sibling files) arrives as `Value::Map`. Read it with `.entries()`.
 

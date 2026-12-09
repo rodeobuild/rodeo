@@ -1,16 +1,35 @@
 //! The WebAssembly entry points every crate's module has, which @rodeo.build/format's wasm.ts calls:
 //!   rodeo_alloc(len) -> ptr        room for the input, which the TypeScript writes there
-//!   rodeo_call(op, ptr, len) -> 0 | 1
+//!   rodeo_call(op, ptr, len) -> 0 | 1 | 2
 //!                                  runs operation `op` on the input (a value, value.rs), freeing it; 0 when it
-//!                                  gave a value, 1 when it failed with a message (the reader's Error)
+//!                                  gave a value, 1 when it failed with a message (the reader's Error), 2 when it
+//!                                  hands the input to the TypeScript (`to_typescript`), with the reason
 //!   rodeo_out_ptr(), rodeo_out_len()  where the value's bytes (or the message's UTF-8) are, until the next call
 //!   rodeo_free(ptr, len)           gives back room the TypeScript took and did not pass to rodeo_call
 //! A crate names its operations with `rodeo_format::exports!(call)`, `call` being
 //! `fn(op: u32, input: Value) -> Result<Value, String>`. A panic aborts: the TypeScript sees a trap and does the
-//! work itself.
+//! work itself. An input the module cannot give to the bit but which is no reason to refuse the file (a key with an
+//! unpaired surrogate, text in an encoding only the engine decodes) is handed over without a trap: `call` returns
+//! `Err(to_typescript(why))`, and wasm.ts gives NO_WASM, so the TypeScript reads it.
 
 use crate::value::{self, Value};
 use std::cell::RefCell;
+
+/// What an Err message starts with when it hands the input to the TypeScript rather than refusing it (`to_typescript`).
+/// No reader's own message starts with a NUL.
+pub const TO_TYPESCRIPT: &str = "\u{0}typescript\u{0}";
+
+/// An Err for `call` that hands the input to the TypeScript, which then reads it, rather than refusing it: for what the
+/// module cannot give to the bit. `why` is for the checks (wasm.strict throws it as a HandedToTypeScript).
+pub fn to_typescript(why: &str) -> String {
+    format!("{TO_TYPESCRIPT}{why}")
+}
+
+/// Whether an Err message hands the input to the TypeScript (made by `to_typescript`), for a crate that passes on
+/// another crate's errors.
+pub fn is_to_typescript(message: &str) -> bool {
+    message.starts_with(TO_TYPESCRIPT)
+}
 
 /// The allocator every crate's module runs on. Rust's own for WebAssembly (dlmalloc) grows the memory by only as
 /// much as it needs each time, and each grow costs V8 about a millisecond, so a read that fills 300 MB grew it
@@ -122,6 +141,7 @@ pub unsafe fn call(op: u32, p: *mut u8, len: usize, f: fn(u32, Value) -> Result<
     OUT.with(|o| *o.borrow_mut() = Vec::new());
     let (status, bytes) = match parsed.and_then(|v| f(op, v)) {
         Ok(v) => (0, value::to_bytes(&v)),
+        Err(message) if is_to_typescript(&message) => (2, message.as_bytes()[TO_TYPESCRIPT.len()..].to_vec()),
         Err(message) => (1, message.into_bytes()),
     };
     OUT.with(|o| *o.borrow_mut() = bytes);

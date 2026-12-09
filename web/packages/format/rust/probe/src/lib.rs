@@ -198,6 +198,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 .collect(),
             _ => vec![],
         }),
+        // hands its input to the TypeScript, with the input as the reason (wasm.ts gives NO_WASM)
+        40 => return Err(rodeo_format::wasm::to_typescript(input.as_str().unwrap_or(""))),
         _ => return Err(format!("no operation {op}")),
     })
 }

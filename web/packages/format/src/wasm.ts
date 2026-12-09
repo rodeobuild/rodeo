@@ -11,6 +11,12 @@
 /** What `call` gives when no module is in use, or it trapped: the TypeScript then does the work. */
 export const NO_WASM: unique symbol = Symbol("no wasm");
 
+/**
+ * What `strict` throws where the module hands its input to the TypeScript (rodeo-format's `to_typescript`: a value it
+ * cannot give to the bit, which is no reason to refuse the file), with the module's reason; `call` gives NO_WASM there.
+ */
+export class HandedToTypeScript extends Error {}
+
 interface Exports {
   readonly memory: { readonly buffer: ArrayBuffer };
   rodeo_alloc(len: number): number;
@@ -34,8 +40,9 @@ export interface WasmSlot {
   /** Whether a module is in use. */
   inUse(): boolean;
   /**
-   * Runs operation `op` on `input`: its value, or NO_WASM when no module is in use, it trapped, or a string in the
-   * input has an unpaired surrogate (which UTF-8, and so Rust, cannot hold). Throws the reader's error.
+   * Runs operation `op` on `input`: its value, or NO_WASM when no module is in use, it trapped, it handed the input to
+   * the TypeScript, or a string in the input has an unpaired surrogate (which UTF-8, and so Rust, cannot hold). Throws
+   * the reader's error.
    */
   call(op: number, input: unknown): unknown;
   /** As call, but where call gives NO_WASM it throws: for checks, so a crate that fails is not hidden by its TypeScript. */
@@ -136,8 +143,16 @@ export function wasmSlot(): WasmSlot {
       return NO_WASM;
     }
     const out = new Uint8Array(e.memory.buffer, e.rodeo_out_ptr() >>> 0, e.rodeo_out_len() >>> 0);
-    const result = status === 0 ? read(out) : status === 1 ? new Error(textOf(out, 0, out.length)) : new Error(`the module gave status ${status}`);
+    const result =
+      status === 0
+        ? read(out)
+        : status === 1
+          ? new Error(textOf(out, 0, out.length))
+          : status === 2
+            ? new HandedToTypeScript(textOf(out, 0, out.length))
+            : new Error(`the module gave status ${status}`);
     if (e.memory.buffer.byteLength > KEEP_BYTES) renew(r);
+    if (result instanceof HandedToTypeScript && !strict) return NO_WASM;
     if (result instanceof Error) throw result;
     return result;
   }

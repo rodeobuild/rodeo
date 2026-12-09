@@ -9,4 +9,4 @@ export { triangulate, type Point3, type Tri } from "./geometry.ts";
 export { baseKey, decodeLatin1, decodeText } from "./text.ts";
 export { det3, placementOf, treeFaces, treeLines, treeTop, unfoldTree } from "./tree.ts";
 export type { Property, PropertySets } from "./properties.ts";
-export { decodeValue, differ, encodeValue, NO_WASM, wasmSlot, type WasmSlot } from "./wasm.ts";
+export { decodeValue, differ, encodeValue, HandedToTypeScript, NO_WASM, wasmSlot, type WasmSlot } from "./wasm.ts";
