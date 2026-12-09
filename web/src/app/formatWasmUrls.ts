@@ -17,6 +17,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   cityjson: () => new URL("../../packages/cityjson/cityjson.wasm", import.meta.url),
   codecs: () => new URL("../../packages/codecs/codecs.wasm", import.meta.url),
   collada: () => new URL("../../packages/collada/collada.wasm", import.meta.url),
+  dgn: () => new URL("../../packages/dgn/dgn.wasm", import.meta.url),
   directx: () => new URL("../../packages/directx/directx.wasm", import.meta.url),
   dwf: () => new URL("../../packages/dwf/dwf.wasm", import.meta.url),
   dxf: () => new URL("../../packages/dxf/dxf.wasm", import.meta.url),

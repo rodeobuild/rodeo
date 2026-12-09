@@ -22,7 +22,7 @@
 // instances' placed ranges agree with their definitions' elements within 1 UOR on the low corner and 0.6 on
 // the high one, not on the public corpus (see dgn.md).
 
-import { u16, vax32, vaxDouble, type Element } from "./dgnViews.ts";
+import { byte, u16, vax32, vaxDouble, type Element } from "./dgnViews.ts";
 
 /** The element type of a shared cell definition, and of an instance. */
 export const SHARED_DEFINITION = 34;
@@ -56,7 +56,12 @@ export interface SharedPlacement {
 /** Reads an instance's name, matrix and origin. */
 export function sharedPlacement(b: Uint8Array, el: Element, dimension: 2 | 3): SharedPlacement {
   const name = sharedName(b, el);
-  const origin = [0, 1, 2].map((i) => new DataView(b.buffer, b.byteOffset + el.at + 148 + 4 * i, 4).getInt32(0, true));
+  // the origin's three little-endian words, read from b itself: a word past b's end reads as zero bytes, as the other
+  // missing data of a short element does (the DataView this replaced read the whole buffer and threw past its end)
+  const origin = [0, 1, 2].map((i) => {
+    const o = el.at + 148 + 4 * i;
+    return (byte(b, o) | (byte(b, o + 1) << 8) | (byte(b, o + 2) << 16) | (byte(b, o + 3) << 24)) | 0;
+  });
   if (dimension === 3) {
     const m = Array.from({ length: 9 }, (_, i) => vaxDouble(b, el.at + 76 + 8 * i));
     return { name, m, o: origin };

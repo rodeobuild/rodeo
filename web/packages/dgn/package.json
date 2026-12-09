@@ -17,10 +17,12 @@
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
-    }
+    },
+    "./dgn.wasm": "./dgn.wasm"
   },
   "files": [
     "dist/",
+    "dgn.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",

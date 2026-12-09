@@ -115,6 +115,14 @@ name = "rodeo-csg"
 version = "0.1.0"
 
 [[package]]
+name = "rodeo-dgn"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-directx"
 version = "0.1.0"
 dependencies = [

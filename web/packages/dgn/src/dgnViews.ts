@@ -13,6 +13,11 @@ import type { MeshView } from "@rodeo.build/format";
 /** A three-part point or vector. */
 export type Pt3 = [number, number, number];
 
+/** A byte, 0 past the end (the bit operations read the missing byte as 0). */
+export function byte(b: Uint8Array, o: number): number {
+  return b[o] ?? 0;
+}
+
 /** A 16-bit little-endian word. */
 export function u16(b: Uint8Array, o: number): number {
   return b[o] | (b[o + 1] << 8);
@@ -258,8 +263,10 @@ export function viewNamesOf(b: Uint8Array, elements: readonly Element[]): string
     return true;
   };
   const isName = (o: number): boolean => {
+    // a length byte past the data is not a name: undefined compares false with every bound, so it used to pass
+    // here and name the view "" (a fix: see the ledger)
     const n = b[o];
-    if (n < 1 || n > 40 || o + 1 + n > el.end) return false;
+    if (n === undefined || n < 1 || n > 40 || o + 1 + n > el.end) return false;
     return printable(o + 1, n);
   };
   const names: string[] = [];
