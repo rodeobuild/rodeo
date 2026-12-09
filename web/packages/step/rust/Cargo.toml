@@ -1,0 +1,20 @@
+[package]
+name = "rodeo-step"
+version = "0.1.0"
+description = "@rodeo.build/step's text side of STEP reading in Rust: the gunzip and unzip of a STEP file, the parts of its text OpenCascade reads (batches, product groupings, the face usages it refuses), the schema note, built to WebAssembly as step.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); step when another crate uses this one as a library
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
+rodeo-codecs = { path = "../../codecs/rust", default-features = false }

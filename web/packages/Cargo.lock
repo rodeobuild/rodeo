@@ -339,6 +339,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-step"
+version = "0.1.0"
+dependencies = [
+ "rodeo-codecs",
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-stl"
 version = "0.1.0"
 dependencies = [

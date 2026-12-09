@@ -17,7 +17,8 @@
 // text, as occt gives none), so the layers come in as classes.
 
 import { type MeshFile, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
-import { type MeshLine, type MeshPart } from "@rodeo.build/format";
+import { decodeLatin1, NO_WASM, type MeshLine, type MeshPart } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "@rodeo.build/brep";
 import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
 import { textShapesOf, wireOfBytes, type IgesWire } from "./igesWire.ts";
@@ -57,19 +58,42 @@ export interface ReadOptions {
  * fresh one for each batch of a big file. Throws with a plain reason when none can be read.
  */
 export async function readStep(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
+  // the text OpenCascade reads, in batches, and the schema note (stepBodyOf: step.wasm when it is in use, else stepBodyTs)
+  const { said, batches: all, shapes } = stepBodyOf(bytes, options.batch ?? BATCH_BYTES);
+  const file = await readShapes("STEP", all, (occt, b, p) => occt.ReadStepFile(b, p), load, options.progress, null, shapes);
+  // the import says which application protocol the file's header names, so a model that reads oddly can be traced to it
+  return said ? { ...file, warnings: [...(file.warnings ?? []), said] } : file;
+}
+
+/** What readStep reads of the file's text before OpenCascade: the batches, the whole file's product shapes when batched, and the schema note. */
+export interface StepBody {
+  readonly said: string | null;
+  readonly batches: Uint8Array[];
+  readonly shapes: ProductShapes | null;
+}
+
+/**
+ * readStep's text side (stepBodyTs) through step.wasm once a program hands it the module (op 0 of ../rust); the same batches and note to the
+ * bit either way. A Set crosses as an array and is rebuilt here.
+ */
+export function stepBodyOf(bytes: Uint8Array, batch: number): StepBody {
+  const r = wasm.call(0, [bytes, batch]);
+  if (r === NO_WASM) return stepBodyTs(bytes, batch);
+  const o = r as { said: string | null; batches: Uint8Array[]; shapes: { groups: number[]; compound: number[] } | null };
+  return { said: o.said, batches: o.batches, shapes: o.shapes ? { groups: new Set(o.shapes.groups), compound: new Set(o.shapes.compound) } : null };
+}
+
+/** The TypeScript of stepBodyOf (the fallback, and what the module is checked against). */
+export function stepBodyTs(bytes: Uint8Array, batch: number): StepBody {
   const text = stepTextBytes(bytes);
   // the usages OpenCascade refuses are left out of the text it reads (stepSplit.ts); the header and the schema note are the file's own
   const body = withoutFaceUsages(text);
-  const batch = options.batch ?? BATCH_BYTES;
   // a batched read names and groups its solids as the whole read does, from the whole file's product shapes, which the
   // split reads from the same parse (splitStepWithShapes)
   const split = body.length > batch ? splitStepWithShapes(body, batch) : null;
   const all = split?.batches ?? [body];
   const shapes = split && all.length > 1 ? split.shapes : null;
-  const file = await readShapes("STEP", all, (occt, b, p) => occt.ReadStepFile(b, p), load, options.progress, null, shapes);
-  // the import says which application protocol the file's header names, so a model that reads oddly can be traced to it
-  const said = schemaNote(text);
-  return said ? { ...file, warnings: [...(file.warnings ?? []), said] } : file;
+  return { said: schemaNote(text), batches: all, shapes };
 }
 
 /**
@@ -126,7 +150,7 @@ const PROTOCOL_OF_SCHEMA: [RegExp, string][] = [
 
 /** A note naming the file's schema from its header (FILE_SCHEMA) and the protocol it stands for; null when the header names none. */
 export function schemaNote(text: Uint8Array): string | null {
-  const head = new TextDecoder("latin1").decode(text.subarray(0, 65536));
+  const head = decodeLatin1(text.subarray(0, 65536));
   const schema = /FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/.exec(head)?.[1];
   if (schema === undefined) return null;
   const protocol = PROTOCOL_OF_SCHEMA.find(([re]) => re.test(schema))?.[1];
