@@ -124,7 +124,7 @@ export interface JunctionsRead {
 }
 
 /** The links section of a payload: its entries and the bytes after the terminating 00 (within the section). */
-function linksSection(d: Uint8Array): { links: JunctionLink[]; tail: Uint8Array } {
+export function linksSection(d: Uint8Array): { links: JunctionLink[]; tail: Uint8Array } {
   const sec = 39 + u32(d, 35);
   if (sec + 10 > d.length) throw new Error("no links section");
   const end = sec + 4 + u32(d, sec);

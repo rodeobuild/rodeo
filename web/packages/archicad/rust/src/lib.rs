@@ -18,6 +18,10 @@ pub mod properties;
 pub mod renovation;
 pub mod structure;
 pub mod structure_curtain;
+pub mod structure_railings;
+pub mod structure_read;
+pub mod structure_stairs;
+pub mod junctions;
 
 use objects::Objects;
 use rodeo_format::Value;
@@ -147,6 +151,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         160..=179 => construction_openings::probe(op, &input),
         180 => structure::probe(op, &input),
         181 => structure_curtain::probe(op, &input),
+        50 => structure_read::read_structure_value(&Objects::from_value(&input)?),
+        51 => Ok(junctions::read_junctions(&Objects::from_value(&input)?)),
+        182..=200 | 202 => structure_read::probe(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

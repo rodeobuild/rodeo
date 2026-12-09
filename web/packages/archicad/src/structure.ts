@@ -1299,8 +1299,12 @@ function readCurtainWall(o: ArchicadObject, byGuid: ReadonlyMap<string, Archicad
 
 // ---- stairs and railings -----------------------------------------------------------------------
 
+/** A sort comparator for numbers that never returns NaN: -1, 0 or 1. It orders as a - b does where that is a number, and
+ * calls NaN and NaN (or two infinities) equal, which is what V8 does with a NaN from a - b, so the order is the same. */
+const byNumber = (a: number, b: number): number => (a < b ? -1 : a > b ? 1 : 0);
+
 /** Every object owned (01/11 links) from `root`, through objects of the given classes, by class. */
-function partsOf(root: readonly Link[], byGuid: ReadonlyMap<string, ArchicadObject>, classes: ReadonlySet<string>): Map<string, string[]> {
+export function partsOf(root: readonly Link[], byGuid: ReadonlyMap<string, ArchicadObject>, classes: ReadonlySet<string>): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const seen = new Set<string>();
   const queue: string[] = [];
@@ -1323,7 +1327,7 @@ function partsOf(root: readonly Link[], byGuid: ReadonlyMap<string, ArchicadObje
 }
 
 /** A point followed by a 3x3 rotation (|det| = 1, unit rows; with `plan`, a turn about z only), the first after `from`. */
-function placementAfter(d: Uint8Array, from: number, to: number, plan = false): Placement | null {
+export function placementAfter(d: Uint8Array, from: number, to: number, plan = false): Placement | null {
   // tried at every byte: its twelve values are read into one array, and the placement made only once found
   const v = PLACEMENT;
   next: for (let p = from; p + 96 <= to; p++) {
@@ -1358,7 +1362,7 @@ const RAILING_PARTS: ReadonlySet<string> = new Set([
   CLASS.rail,
 ]);
 
-function stepLines(o: ArchicadObject | undefined): { a: Point2; b: Point2 }[] {
+export function stepLines(o: ArchicadObject | undefined): { a: Point2; b: Point2 }[] {
   const out: { a: Point2; b: Point2 }[] = [];
   if (!o) return out;
   const d = o.data;
@@ -1403,7 +1407,7 @@ function stepLines(o: ArchicadObject | undefined): { a: Point2; b: Point2 }[] {
  * landing's two halves included, then each tread again split in two along the walking line, and
  * more; a stair's own tread polygons are told apart from the rest by their vertices (treadOutlinesOf).
  */
-function schemePolygons(d: Uint8Array): Point2[][] {
+export function schemePolygons(d: Uint8Array): Point2[][] {
   const out: Point2[][] = [];
   const fine = (x: number): boolean => Number.isFinite(x) && Math.abs(x) < 1e7;
   next: for (let q = 39; q + 64 <= d.length; q++) {
@@ -1431,7 +1435,7 @@ function schemePolygons(d: Uint8Array): Point2[][] {
 }
 
 /** Each step line's tread outline: the first scheme polygon with both ends of that line and both ends of the next among its vertices. */
-function treadOutlinesOf(o: ArchicadObject | undefined, steps: readonly { a: Point2; b: Point2 }[]): { treadOutlines?: (Point2[] | null)[] } {
+export function treadOutlinesOf(o: ArchicadObject | undefined, steps: readonly { a: Point2; b: Point2 }[]): { treadOutlines?: (Point2[] | null)[] } {
   if (!o || steps.length < 2) return {};
   const polygons = schemePolygons(o.data);
   if (!polygons.length) return {};
@@ -1449,7 +1453,7 @@ function treadOutlinesOf(o: ArchicadObject | undefined, steps: readonly { a: Poi
  * scheme, see stepLines) the walking line runs from the middle of two others' first ends to the middle
  * of their last ends, and those two are the sides, bottom end first. Null where no three lines are so.
  */
-function flightOf(d: Uint8Array): { a: [Point2, Point2]; b: [Point2, Point2] } | null {
+export function flightOf(d: Uint8Array): { a: [Point2, Point2]; b: [Point2, Point2] } | null {
   const lines: [Point2, Point2][] = [];
   const same = (p: Point2, q: Point2): boolean => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6;
   for (let p = 39; p + 96 <= d.length; p++) {
@@ -1470,7 +1474,7 @@ function flightOf(d: Uint8Array): { a: [Point2, Point2]; b: [Point2, Point2] } |
 }
 
 /** The two ends of the two-point line record at `p` (its ends from +64), or null when they aren't finite. */
-function lineAt(d: Uint8Array, p: number): [Point2, Point2] | null {
+export function lineAt(d: Uint8Array, p: number): [Point2, Point2] | null {
   const v = [0, 1, 2, 3].map((k) => f64(d, p + 64 + 8 * k));
   if (!finite(...v)) return null;
   return [
@@ -1486,7 +1490,7 @@ function lineAt(d: Uint8Array, p: number): [Point2, Point2] | null {
  * line its flights stop at, as between a U-shaped stair's two flights; the walking line is an open polyline
  * of other points, all inside the outline. Null unless all three are found, the walking line in one piece.
  */
-function walkOf(d: Uint8Array): { outline: Point2[]; line: Point2[]; bounds: [Point2, Point2][] } | null {
+export function walkOf(d: Uint8Array): { outline: Point2[]; line: Point2[]; bounds: [Point2, Point2][] } | null {
   const same = (p: Point2, q: Point2): boolean => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6;
   const records: Point2[][] = [];
   for (let p = 39; p + 64 <= d.length; p++) {
@@ -1592,7 +1596,7 @@ export function withWalkSteps(structure: Structure, parts: readonly { readonly o
       return best;
     };
     const steps: { a: Point2; b: Point2 }[] = [];
-    for (const q of [...at].sort((p, r) => p.z - r.z)) {
+    for (const q of [...at].sort((p, r) => byNumber(p.z, r.z))) {
       const w = along(q);
       if (!w) return s;
       const n = { x: -w.y, y: w.x };
@@ -1613,7 +1617,7 @@ export function withWalkSteps(structure: Structure, parts: readonly { readonly o
  * outline's corners: ESCADA 06's two), then back from the next line's b end to this one's likewise; an end
  * not on the outline (on the line between a U-shaped stair's flights) goes straight to the next.
  */
-function walkTreads(lines: readonly { a: Point2; b: Point2 }[], outline: readonly Point2[]): (Point2[] | null)[] {
+export function walkTreads(lines: readonly { a: Point2; b: Point2 }[], outline: readonly Point2[]): (Point2[] | null)[] {
   const n = outline.length;
   const edge = outline.map((p, i) => Math.hypot(outline[(i + 1) % n].x - p.x, outline[(i + 1) % n].y - p.y));
   const cum = edge.map((_, i) => edge.slice(0, i).reduce((t, e) => t + e, 0));
@@ -1640,7 +1644,7 @@ function walkTreads(lines: readonly { a: Point2; b: Point2 }[], outline: readonl
       const d = fwd <= total / 2 ? (((cum[i] - sp) % total) + total) % total : (((sp - cum[i]) % total) + total) % total;
       if (d > 1e-6 && d < Math.min(fwd, total - fwd) - 1e-6) out.push({ at: d, p: outline[i] });
     }
-    return out.sort((x, y) => x.at - y.at).map((x) => x.p);
+    return out.sort((x, y) => byNumber(x.at, y.at)).map((x) => x.p);
   };
   const same = (p: Point2, q: Point2): boolean => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6;
   return lines.map((l, k) => {
@@ -1733,12 +1737,12 @@ export function withFlightSteps(structure: Structure, parts: readonly { readonly
     if (len2 > 1e-12 && t > -0.01 && t < 1.01) along.set(s, [...(along.get(s) ?? []), t]);
   }
   const stairs = structure.stairs.map((s) => {
-    const ts = [...(along.get(s) ?? [])].sort((p, q) => p - q);
+    const ts = [...(along.get(s) ?? [])].sort((p, q) => byNumber(p, q));
     const distinct = ts.filter((t, i) => i === 0 || t - ts[i - 1] > 1e-4);
     const gaps = distinct
       .slice(1)
       .map((t, i) => t - distinct[i])
-      .sort((p, q) => p - q);
+      .sort((p, q) => byNumber(p, q));
     if (!gaps.length) return s;
     const n = Math.round(1 / gaps[gaps.length >> 1]);
     if (!(n >= 1 && n <= 500)) return s;
@@ -1756,7 +1760,7 @@ export function withFlightSteps(structure: Structure, parts: readonly { readonly
 }
 
 /** Step lines turned the same way (each line's a end on the side the previous line's a end was), by which pairing joins nearer. */
-function alignSteps(lines: readonly { a: Point2; b: Point2 }[]): { a: Point2; b: Point2 }[] {
+export function alignSteps(lines: readonly { a: Point2; b: Point2 }[]): { a: Point2; b: Point2 }[] {
   const out: { a: Point2; b: Point2 }[] = [];
   const gap = (p: Point2, q: Point2): number => Math.hypot(p.x - q.x, p.y - q.y);
   for (const l of lines) {
@@ -1775,7 +1779,7 @@ function alignSteps(lines: readonly { a: Point2; b: Point2 }[]): { a: Point2; b:
  * ones of each stand at the origin. Their stored positions agree with this frame: x is the origin's, and each tread and
  * riser is 0.3 m further along the run and 0.15 m higher than the last (the Symb fields read through the ID, libparts.ts).
  */
-function readStair21(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Stair | null {
+export function readStair21(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Stair | null {
   const d = o.data;
   const h = construction.headerOf(d, false, true);
   const links = linksOf(d);
@@ -1801,7 +1805,7 @@ function readStair21(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
   };
 }
 
-function readStair(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Stair | null {
+export function readStair(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>): Stair | null {
   const d = o.data;
   const f = frameOf(d);
   if (f?.version === 21) return readStair21(o, byGuid);
@@ -1886,7 +1890,7 @@ function treadThicknesses(treads: readonly string[], byGuid: ReadonlyMap<string,
  * not seen), then a u32 0. A vertex attached to a stair, or one whose host link is gone (most of a sample's
  * stair railings: the vertex names only its node), is not decoded.
  */
-function attachmentOf(v: Uint8Array): RailingAttachment | null {
+export function attachmentOf(v: Uint8Array): RailingAttachment | null {
   if (v.length < 39 + 35) return null;
   const host = linked(linksOf(v), HOST_LINK, true)[0];
   if (!host) return null;
@@ -1911,7 +1915,7 @@ const HOST_LINK = "a42f639bac6b174296aa2683051cfb6f";
  * but the first and the last names the segment that starts at it (SEGMENT_START), so the one no node names
  * starts at the first. Null when the links don't account for every segment once.
  */
-function segmentsInOrder(segments: readonly string[], nodes: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): readonly string[] | null {
+export function segmentsInOrder(segments: readonly string[], nodes: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): readonly string[] | null {
   if (segments.length !== nodes.length - 1) return null;
   const ordered: (string | undefined)[] = segments.map(() => undefined);
   const named = new Set<string>();
@@ -1932,7 +1936,7 @@ function segmentsInOrder(segments: readonly string[], nodes: readonly string[], 
 const SEGMENT_START = "c2d9101818fa9d48a6ff476036353420";
 
 /** A railing node's point; the attachment (or "attached" when not decoded) for a vertex that follows another element (it stores no point). */
-function vertexOf(node: string, byGuid: ReadonlyMap<string, ArchicadObject>): Point3 | RailingAttachment | "attached" | null {
+export function vertexOf(node: string, byGuid: ReadonlyMap<string, ArchicadObject>): Point3 | RailingAttachment | "attached" | null {
   const n = byGuid.get(node);
   const vg = n && linked(linksOf(n.data), LINK.nodeVertex)[0];
   const v = vg ? byGuid.get(vg) : undefined;
@@ -1954,7 +1958,7 @@ function vertexOf(node: string, byGuid: ReadonlyMap<string, ArchicadObject>): Po
  * Each railing component's segment: walking the owned (01/11) links down from each segment, through its
  * patterns and baluster sets, reaches the posts, panels, rails and balusters it owns. Each is given the segment's index.
  */
-function componentSegments(segments: readonly string[], nodes: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): Record<string, number> {
+export function componentSegments(segments: readonly string[], nodes: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): Record<string, number> {
   const out: Record<string, number> = {};
   // a node's own posts belong to the segment that starts there (the last node's, to the segment that ends there)
   const roots: [string, number][] = [...segments.map((seg, k): [string, number] => [seg, k]), ...nodes.map((node, k): [string, number] => [node, Math.max(0, Math.min(k, segments.length - 1))])];
@@ -1987,7 +1991,7 @@ function componentSegments(segments: readonly string[], nodes: readonly string[]
   return out;
 }
 
-function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>, classOf: ReadonlyMap<string, string> = new Map()): Railing | null {
+export function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>, classOf: ReadonlyMap<string, string> = new Map()): Railing | null {
   const d = o.data;
   const f = frameOf(d);
   const start = f && elementStart(d, f, false);
@@ -2103,13 +2107,13 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
  * pattern puts its top rail at (Hillside's infill rails stand from 0.35 to 0.91 m under it, its
  * handrails at 0.9 m), 1.067 m (3 ft 6 in) in Vacation Home, 3.12 m for S-Office's screens. Kept between 5 cm and 10 m.
  */
-function heightAfterId(o: ArchicadObject | undefined): number | null {
+export function heightAfterId(o: ArchicadObject | undefined): number | null {
   const v = afterId(o, 0);
   return v !== null && v >= 0.05 && v <= 10 ? v : null;
 }
 
 /** The k-th f64 after an object's ID (a segment's height, its offset across, its raise), or null when there is no ID. */
-function afterId(o: ArchicadObject | undefined, k: number): number | null {
+export function afterId(o: ArchicadObject | undefined, k: number): number | null {
   if (!o) return null;
   const d = o.data;
   const f = frameOf(d);
@@ -2128,7 +2132,7 @@ function afterId(o: ArchicadObject | undefined, k: number): number | null {
   return Number.isFinite(v) ? v : null;
 }
 
-function segmentHeightsOf(segments: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): { segmentHeights?: (number | null)[]; segmentRaises?: number[] } {
+export function segmentHeightsOf(segments: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): { segmentHeights?: (number | null)[]; segmentRaises?: number[] } {
   const heights = segments.map((g) => heightAfterId(byGuid.get(g)));
   // a raise only where the segment has a height there (the same layout), and a plausible one
   const raises = segments.map((g, i) => {
@@ -2146,7 +2150,7 @@ function segmentHeightsOf(segments: readonly string[], byGuid: ReadonlyMap<strin
  * 0.335 m deep the glass stands in) store it, and Archicad's sections show them at the floor, not at
  * the top of the railing.
  */
-function railHeightsOf(rails: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): { railHeights?: Record<string, number> } {
+export function railHeightsOf(rails: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): { railHeights?: Record<string, number> } {
   const out: Record<string, number> = {};
   for (const g of rails) {
     const o = byGuid.get(g);

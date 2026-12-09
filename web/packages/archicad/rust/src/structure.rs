@@ -186,13 +186,18 @@ pub fn pt3(d: &[u8], o: i64) -> R<P3> {
     Ok(P3 { x: f64_at(d, o)?, y: f64_at(d, o + 8)?, z: f64_at(d, o + 16)? })
 }
 
+/// structure.ts's NAME[cls] ?? cls: a class's name for the problem counts and the railings' parts.
+pub fn class_name(cls: &str) -> String {
+    NAMES.iter().find(|(k, _)| *k == cls).map(|(_, v)| v.to_string()).unwrap_or_else(|| cls.to_string())
+}
+
 /// structure.ts's `bump`: the problem counts by class name, in the order each first counted.
 #[derive(Default)]
 pub struct Problems(pub Vec<(String, u64)>);
 
 impl Problems {
     pub fn bump(&mut self, cls: &str) {
-        let name = NAMES.iter().find(|(k, _)| *k == cls).map(|(_, v)| v.to_string()).unwrap_or_else(|| cls.to_string());
+        let name = class_name(cls);
         match self.0.iter_mut().find(|(k, _)| *k == name) {
             Some(e) => e.1 += 1,
             None => self.0.push((name, 1)),
@@ -361,7 +366,7 @@ pub fn floor_of(links: &[construction::Link]) -> Option<String> {
 }
 
 /// indirectFloor: a story linked through an EDB::FloorIndirection.
-fn indirect_floor(links: &[construction::Link], typ: &Guid, by: &ByGuid) -> Option<String> {
+pub fn indirect_floor(links: &[construction::Link], typ: &Guid, by: &ByGuid) -> Option<String> {
     let ind = linked_first(links, typ, true)?;
     let od = by.get(&ind)?;
     linked_first(&links_of(od), &LINK_INDIRECTION_FLOOR, true).map(|g| guid_text(&g))

@@ -678,7 +678,7 @@ pub fn read_curtain_wall(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Probl
             .set("story", story as f64)
             .set("layer", layer as f64)
             .set("id", text_value(&id))
-            .set("floor", floor_of(&links))
+            .set("floor", text_or_null(floor_of(&links)))
             .set("segments", Value::Arr(segments.iter().map(cw_segment_value).collect()))
             .set("frames", Value::Arr(frames_out))
             .set("panels", Value::Arr(panels_out))
