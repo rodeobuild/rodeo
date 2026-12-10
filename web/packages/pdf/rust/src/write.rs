@@ -19,6 +19,7 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     match op {
         202 => Ok(Value::Bytes(write_pdf(input)?)),
         201 => Ok(Value::Str(info_string(&text(input.at(0))?))),
+        203..=206 => crate::pdf_text::probe(op, input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -26,7 +26,8 @@
 //!  161 [bytes, options, cmapTexts, id]: open the file, kept under id (at most 4): { id, file } (document.rs)
 //!  162 [id, n, options, cmapTexts]: page(n) of an open file, or { needs: [CMap names] } (document.rs)
 //!  163 [id]: close an open file
-//!  200 to 249 the writer (write.rs): 201 infoString(text), 202 writePdf(pages, images, title, version, textFonts, groups)
+//!  200 to 249 the writer (write.rs): 201 infoString(text), 202 writePdf(pages, images, title, version, textFonts, groups),
+//!   203 PdfText's calls in order (pdf_text.rs), 204 glyphWidth, 205 winAnsiExtraNames, 206 cyrillicName
 
 pub mod clip;
 pub mod cmap;
@@ -73,6 +74,9 @@ pub mod standard;
 pub mod tables;
 pub mod util;
 pub mod write;
+pub mod pdf_text;
+pub mod pdf_text_data;
+pub mod pdf_text_gb;
 
 use rodeo_format::{Value};
 
