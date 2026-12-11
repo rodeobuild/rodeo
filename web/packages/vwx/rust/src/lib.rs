@@ -76,6 +76,7 @@
 //! 233  filletArcs(vertices, closed)                   geometry.ts        -> (FilletArc | null)[]
 //! 234  decodeShape(rec)                               geometry.ts        -> Shape | null
 //! 235  decodeShapes(recs)                             geometry.ts        -> (Shape | null)[] (the list, one call)
+//! 600 to 623: model3d.ts's 3D bodies, see model3d_body.rs (its transforms, wires, bodies, meshes, loci, polygons)
 
 pub mod affine;
 pub mod attrs;
@@ -142,6 +143,8 @@ pub mod texture_shaders;
 pub mod vwx_dimension;
 pub mod stories;
 pub mod shape;
+pub mod model3d_body;
+pub mod model3d_faces;
 pub mod worksheet;
 pub mod worksheet_db;
 pub mod worksheet_items;
@@ -397,6 +400,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         500..=599 => return readers::call(op, &input),
         700..=719 => return held_doc::call(op, &input),
         650..=699 => return model3d_solids::call(op, &input),
+        600..=649 => return model3d_body::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

@@ -187,7 +187,7 @@ type Xf = Float64Array;
 
 const IDENTITY: Xf = Float64Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
 
-function readXf(d: Uint8Array, rows: number, offset: number): Xf | null {
+export function readXf(d: Uint8Array, rows: number, offset: number): Xf | null {
   if (offset + 24 > d.length) return null;
   const m = new Float64Array(12);
   for (let i = 0; i < 9; i++) m[i] = f64(d, rows + 8 * i);
@@ -196,7 +196,7 @@ function readXf(d: Uint8Array, rows: number, offset: number): Xf | null {
 }
 
 /** Where a symbol instance places its definition in 3D: its scale (instanceScale), then its matrix. */
-function instanceXf(d: Uint8Array): Xf | null {
+export function instanceXf(d: Uint8Array): Xf | null {
   const m = readXf(d, INSTANCE_MATRIX, INSTANCE_MATRIX + 72);
   if (!m) return null;
   instanceScale(d).forEach((k, row) => {
@@ -206,7 +206,7 @@ function instanceXf(d: Uint8Array): Xf | null {
 }
 
 /** a after b: p -> a(b(p)). */
-function compose(a: Xf, b: Xf): Xf {
+export function compose(a: Xf, b: Xf): Xf {
   const m = new Float64Array(12);
   for (let r = 0; r < 4; r++) {
     const x = b[3 * r];
@@ -218,7 +218,7 @@ function compose(a: Xf, b: Xf): Xf {
 }
 
 /** A plug-in object's matrix (+0xf0, laid out as a symbol instance's), or none when it is flat or unreadable. */
-function pluginXf(r: Rec): Xf {
+export function pluginXf(r: Rec): Xf {
   const m = readXf(r.data, PLUGIN_MATRIX, PLUGIN_MATRIX + 72);
   if (!m) return IDENTITY;
   const det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
@@ -226,12 +226,12 @@ function pluginXf(r: Rec): Xf {
 }
 
 /** The determinant of m's 3 × 3 part: below 0 when it mirrors. */
-function det3(m: Xf): number {
+export function det3(m: Xf): number {
   return m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
 }
 
 /** Each triangle's last two corners swapped (`n` numbers a corner), so it faces the other way. */
-function rewind(a: Float32Array | Float64Array, n: number): void {
+export function rewind(a: Float32Array | Float64Array, n: number): void {
   for (let t = 0; t + 3 * n <= a.length; t += 3 * n) {
     for (let k = 0; k < n; k++) {
       const v = a[t + n + k];
@@ -241,7 +241,7 @@ function rewind(a: Float32Array | Float64Array, n: number): void {
   }
 }
 
-function apply(m: Xf, src: ArrayLike<number>, out: Float32Array | Float64Array): void {
+export function apply(m: Xf, src: ArrayLike<number>, out: Float32Array | Float64Array): void {
   for (let i = 0; i + 2 < src.length; i += 3) {
     const x = src[i];
     const y = src[i + 1];
@@ -294,7 +294,7 @@ const MERGE = 0.01;
 /** Steps per unit of a plane normal's components when finding planes that are one. */
 const NORMAL_STEPS = 1e4;
 
-function readWire(d: Uint8Array): Wire | null {
+export function readWire(d: Uint8Array): Wire | null {
   const secs = bodySections(d);
   const ptsSec = secs?.get(SEC_POINTS);
   if (!secs || !ptsSec) return null;
@@ -417,13 +417,13 @@ export function bodyGeometry(r: Rec, owner: Model | null): BodyGeometry | null {
 }
 
 /** The bytes of a body's section `id`, or null when it has none. */
-function sectionOf(d: Uint8Array, id: number): Uint8Array | null {
+export function sectionOf(d: Uint8Array, id: number): Uint8Array | null {
   const at = bodySections(d)?.get(id);
   return at && at[1] > at[0] ? d.subarray(at[0], at[1]) : null;
 }
 
 /** The box of a body's section-0 points in its own frame, or null without any. */
-function pointsBox(d: Uint8Array): Box | null {
+export function pointsBox(d: Uint8Array): Box | null {
   const at = bodySections(d)?.get(SEC_POINTS);
   if (!at) return null;
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
@@ -442,7 +442,7 @@ function pointsBox(d: Uint8Array): Box | null {
  * Whether every edge of the wire is a side of some triangle built from it (planarFaces and
  * ruledFaces take their corners from the wire's own points, so the corners key back to them).
  */
-function edgesCovered(w: Wire, tris: number[]): boolean {
+export function edgesCovered(w: Wire, tris: number[]): boolean {
   if (!tris.length) return false;
   const { pts, edges } = w;
   const nv = pts.length / 3;
@@ -488,16 +488,17 @@ onXtFaces((bodies) => {
 
 /** Plane offsets within this distance (mm) are the same plane. */
 const PLANE_TOL = 0.05;
-/** Skip pairs at vertices with more edges than this (dense meshes). */
-const MAX_PAIR_DEGREE = 24;
 
-interface Plane {
+export interface Plane {
   n: [number, number, number];
   d: number;
   seeds: number[];
 }
 
-function planarFaces(w: Wire, out: number[]): void {
+/** Skip pairs at vertices with more edges than this (dense meshes). */
+const MAX_PAIR_DEGREE = 24;
+
+export function planarFaces(w: Wire, out: number[]): void {
   const { pts, edges } = w;
   const nv = pts.length / 3;
   const ne = edges.length / 2;
@@ -608,7 +609,7 @@ interface Cycle {
   component: number;
 }
 
-function facesInPlane(w: Wire, p: Plane, list: number[], out: number[]): void {
+export function facesInPlane(w: Wire, p: Plane, list: number[], out: number[]): void {
   const { pts, edges } = w;
   // project by dropping the normal's largest axis, keeping orientation seen from +n
   const ax = Math.abs(p.n[0]);
@@ -721,7 +722,7 @@ function facesInPlane(w: Wire, p: Plane, list: number[], out: number[]): void {
 }
 
 /** A point just inside a counter-clockwise ring (left of its first long edge). */
-function interiorPoint(xy: number[]): [number, number] {
+export function interiorPoint(xy: number[]): [number, number] {
   const n = xy.length / 2;
   let best = 0;
   let bestLen = -1;
@@ -739,7 +740,7 @@ function interiorPoint(xy: number[]): [number, number] {
   return [mx - dy * step, my + dx * step];
 }
 
-function pointInRing(pt: [number, number], xy: number[]): boolean {
+export function pointInRing(pt: [number, number], xy: number[]): boolean {
   const [x, y] = pt;
   const n = xy.length / 2;
   let inside = false;
@@ -754,7 +755,7 @@ function pointInRing(pt: [number, number], xy: number[]): boolean {
 }
 
 /** Side faces between curves that are translated copies of each other (extruded arcs and circles). */
-function ruledFaces(w: Wire, out: number[]): void {
+export function ruledFaces(w: Wire, out: number[]): void {
   const { pts, curves } = w;
   const byCount = new Map<number, Uint32Array[]>();
   for (const c of curves) {
@@ -783,7 +784,7 @@ function ruledFaces(w: Wire, out: number[]): void {
   }
 }
 
-function translated(pts: Float64Array, a: Uint32Array, b: Uint32Array): boolean {
+export function translated(pts: Float64Array, a: Uint32Array, b: Uint32Array): boolean {
   const tx = pts[3 * b[0]] - pts[3 * a[0]];
   const ty = pts[3 * b[0] + 1] - pts[3 * a[0] + 1];
   const tz = pts[3 * b[0] + 2] - pts[3 * a[0] + 2];
@@ -802,12 +803,12 @@ function translated(pts: Float64Array, a: Uint32Array, b: Uint32Array): boolean 
 
 // ---- round bodies from their meridians -------------------------------------------
 
+/** meridians a body may have to be swept round */
+const MAX_MERIDIANS = 64;
 /** samples along each meridian, pole to pole */
 const MERIDIAN_SAMPLES = 16;
 /** steps round the axis from one meridian to the next */
 const MERIDIAN_TURNS = 6;
-/** meridians a body may have to be swept round */
-const MAX_MERIDIANS = 64;
 
 /**
  * A round body whose edges are three or more meridians from one pole to another and, besides
@@ -960,7 +961,7 @@ interface FaceTexture {
  * the faces themselves as well. `faceTextures` gives each face (by its position among all the mesh's
  * faces) its texture part, which a face with a texture of its own overrides.
  */
-function meshGeometry(doc: Model, r: Rec, inherited: number, uvs: Float64Array | null, keepFaces = false, faceTextures?: readonly (FaceTexture | undefined)[], clamp?: { readonly u: boolean; readonly v: boolean }): Map<Rec, BodyGeometry> {
+export function meshGeometry(doc: Model, r: Rec, inherited: number, uvs: Float64Array | null, keepFaces = false, faceTextures?: readonly (FaceTexture | undefined)[], clamp?: { readonly u: boolean; readonly v: boolean }): Map<Rec, BodyGeometry> {
   const out = new Map<Rec, BodyGeometry>();
   const d = r.data;
   if (d.length < MESH_VERTS) return out;
@@ -1032,7 +1033,7 @@ function meshGeometry(doc: Model, r: Rec, inherited: number, uvs: Float64Array |
 }
 
 /** A 3D locus shows as a small cross, with no faces. */
-function locus3dGeometry(r: Rec): BodyGeometry | null {
+export function locus3dGeometry(r: Rec): BodyGeometry | null {
   const d = r.data;
   if (d.length < 0x7e) return null;
   const [x, y, z] = [f64(d, 0x66), f64(d, 0x6e), f64(d, 0x76)];
@@ -1041,7 +1042,7 @@ function locus3dGeometry(r: Rec): BodyGeometry | null {
   return { triangles: new Float64Array(), edges: Float64Array.from([x - a, y, z, x + a, y, z, x, y - a, z, x, y + a, z, x, y, z - a, x, y, z + a]) };
 }
 
-function poly3dGeometry(r: Rec): BodyGeometry | null {
+export function poly3dGeometry(r: Rec): BodyGeometry | null {
   const d = r.data;
   if (d.length < POLY3D_VERTS) return null;
   const n = u16(d, POLY3D_COUNT);
