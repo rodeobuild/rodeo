@@ -68,6 +68,8 @@ dependencies = [
 name = "rodeo-archicad"
 version = "0.1.0"
 dependencies = [
+ "rodeo-csg",
+ "rodeo-dxf",
  "rodeo-format",
 ]
 

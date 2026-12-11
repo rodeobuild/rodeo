@@ -1704,12 +1704,12 @@ const open = (ring: readonly [number, number][]): Pt[] => {
 
 /** The parts of `a` inside `b` (none when they don't meet or can't be clipped). */
 /** A wall's direction along its line, from its start. */
-function unitAlong(w: { start: Pt; end: Pt }): Pt {
+export function unitAlong(w: { start: Pt; end: Pt }): Pt {
   const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y) || 1;
   return { x: (w.end.x - w.start.x) / len, y: (w.end.y - w.start.y) / len };
 }
 
-function clipTo(a: ClipPolygon, b: ClipPolygon): ClipPolygon[] {
+export function clipTo(a: ClipPolygon, b: ClipPolygon): ClipPolygon[] {
   try {
     return polygonClipping.intersection(a, b).filter((poly) => Math.abs(area2(poly[0].map(([x, y]) => ({ x, y })))) > 1);
   } catch {
@@ -1717,7 +1717,7 @@ function clipTo(a: ClipPolygon, b: ClipPolygon): ClipPolygon[] {
   }
 }
 
-function unionOf(polys: ClipPolygon[]): ClipPolygon[] {
+export function unionOf(polys: ClipPolygon[]): ClipPolygon[] {
   try {
     return polygonClipping.union(polys[0], ...polys.slice(1));
   } catch {
@@ -1726,7 +1726,7 @@ function unionOf(polys: ClipPolygon[]): ClipPolygon[] {
 }
 
 /** A construction polygon's contours, arcs made points, in mm: the outline then holes. */
-function rings(poly: ConstructionPolygon): Pt[][] {
+export function rings(poly: ConstructionPolygon): Pt[][] {
   return poly.contours
     .map((contour, k) => {
       const arcs = new Map(poly.arcs.filter((a) => a.contour === k).map((a) => [a.edge, a.angle]));
@@ -1743,7 +1743,7 @@ function rings(poly: ConstructionPolygon): Pt[][] {
  * for most fills). Each hatch line family runs from its origin at its angle, the next line one spacing
  * across and one offset along, its dashes and gaps repeating along it.
  */
-function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number): [Pt, Pt][] | null {
+export function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number): [Pt, Pt][] | null {
   const [m00, m10, m01, m11] = placed.matrix;
   const c = Math.cos(def.angle);
   const s = Math.sin(def.angle);
@@ -1773,6 +1773,13 @@ function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { reado
   return families.length ? (patternStrokes(rings, families)?.filter(([a, b]) => Math.hypot(b.x - a.x, b.y - a.y) > 1e-3) ?? null) : null;
 }
 
+/** The most steps one arc of a symbol fill's motif may take (bodies.ts's MAX_ARC_SEGMENTS). */
+const MAX_ARC_STEPS = 65536;
+/** The most cells a symbol fill may take over an outline (see symbolStrokes). */
+const MAX_SYMBOL_CELLS = 1e6;
+/** The furthest a symbol fill's cell index may lie from zero (see symbolStrokes). */
+const MAX_CELL_INDEX = 1e9;
+
 /**
  * A symbol fill's motif repeated over contours (millimetres, even-odd): the motif and its two cell axes
  * are placed like a hatch's pattern (spacing times `unit`, turned by the fill's angle, mapped by the
@@ -1780,7 +1787,7 @@ function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { reado
  * segment cut to the outline; and its filled shapes, cut to the outline, each an outline and its holes.
  * Null when the motif has nothing to draw.
  */
-function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number, dot: number): { strokes: [Pt, Pt][]; filled: Pt[][][] } | null {
+export function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number, dot: number): { strokes: [Pt, Pt][]; filled: Pt[][][] } | null {
   const sym = def.symbol;
   if (!sym) return null;
   const [m00, m10, m01, m11] = placed.matrix;
@@ -1798,7 +1805,9 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
   const motif: [number, number, number, number][] = sym.lines.map(([p, q]) => [p.x, p.y, q.x, q.y]);
   for (const arc of sym.arcs) {
     const r = Math.hypot(arc.from.x - arc.centre.x, arc.from.y - arc.centre.y);
-    if (!(r > 0) || !arc.angle) continue;
+    // an arc past MAX_ARC_STEPS (about 2,000 full turns, no arc of a drawing) would run the motif on for as many
+    // segments as its angle says, forever for an infinite one: it is no arc
+    if (!(r > 0) || !arc.angle || !(Math.ceil(Math.abs(arc.angle) / (Math.PI / 16)) <= MAX_ARC_STEPS)) continue;
     const a0 = Math.atan2(arc.from.y - arc.centre.y, arc.from.x - arc.centre.x);
     const rw = r * Math.sqrt(Math.abs(a * d - b * cc));
     const step = dot / 5 < rw ? 2 * Math.acos(1 - dot / 5 / rw) : Math.PI / 2;
@@ -1854,6 +1863,10 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
       i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j);
     }
   }
+  // not drawn when the cells are past where `i++` still moves (a loop that never ends), or more than MAX_SYMBOL_CELLS
+  // (the motif's cells over the outline): a corrupt coordinate would make either
+  if (!(Math.abs(i0) <= MAX_CELL_INDEX && Math.abs(i1) <= MAX_CELL_INDEX && Math.abs(j0) <= MAX_CELL_INDEX && Math.abs(j1) <= MAX_CELL_INDEX)) return null;
+  if (!((Math.ceil(i1) - Math.floor(i0) + 1) * (Math.ceil(j1) - Math.floor(j0) + 1) <= MAX_SYMBOL_CELLS)) return null;
   const inside = (p: Pt): boolean => {
     let odd = false;
     for (const [e0, e1] of edges) if (e0.y > p.y !== e1.y > p.y && p.x < e0.x + ((p.y - e0.y) * (e1.x - e0.x)) / (e1.y - e0.y)) odd = !odd;
@@ -1868,7 +1881,9 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
     y1: Math.max(...motifCorners.map((p) => p.y)) - oy,
   };
   // the outline's edges in a grid of squares about a cell's size, to find those near a cell quickly
-  const size = Math.max(box0.x1 - box0.x0, box0.y1 - box0.y0, 1e-6);
+  // (no square smaller than a 256th of the outline's box: a tiny motif over a big outline would make more squares than a
+  // Map holds, which throws; the squares only find the edges near a cell, so their size changes no stroke)
+  const size = Math.max(box0.x1 - box0.x0, box0.y1 - box0.y0, 1e-6, (wx1 - wx0) / 256, (wy1 - wy0) / 256);
   const grid = new Map<string, number[]>();
   edges.forEach(([e0, e1], k) => {
     for (let gx = Math.floor(Math.min(e0.x, e1.x) / size); gx <= Math.floor(Math.max(e0.x, e1.x) / size); gx++) {
@@ -1983,7 +1998,7 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
   return { strokes: out.filter(([p, q]) => Math.hypot(q.x - p.x, q.y - p.y) > 1e-3), filled: filled.filter((sh) => sh.length) };
 }
 
-function draftRings(poly: DraftPolygon, open: boolean): Pt[][] {
+export function draftRings(poly: DraftPolygon, open: boolean): Pt[][] {
   const out: Pt[][] = [];
   const arcs = new Map<number, number>();
   for (let i = 0; i + 2 < poly.arcs.length; i += 3) arcs.set(poly.arcs[i], poly.arcs[i + 2]);
@@ -2005,7 +2020,7 @@ function draftRings(poly: DraftPolygon, open: boolean): Pt[][] {
 
 /** An Archicad arc or circle as a Rodeo arc, or as points when it is a turned ellipse. */
 /** Whether a part's bodies have any extent: some face point stands apart from the first. */
-function hasSize(bodies: readonly { readonly faces: readonly { readonly pts: readonly (readonly number[])[] }[] }[]): boolean {
+export function hasSize(bodies: readonly { readonly faces: readonly { readonly pts: readonly (readonly number[])[] }[] }[]): boolean {
   let first: readonly number[] | null = null;
   for (const b of bodies)
     for (const f of b.faces)
@@ -2055,7 +2070,7 @@ export function revolvedFaces(sh: Pick<ArchicadShell, "matrix" | "revolved">, z0
   return faces;
 }
 
-function arcShape(a: { center: { x: number; y: number }; radius: number; axisAngle: number; ratio: number; beginAngle: number; endAngle: number; reflected: boolean; whole: boolean }): NewShape {
+export function arcShape(a: { center: { x: number; y: number }; radius: number; axisAngle: number; ratio: number; beginAngle: number; endAngle: number; reflected: boolean; whole: boolean }): NewShape {
   const center = { x: a.center.x * M, y: a.center.y * M };
   const r = a.radius * M;
   let sweep = a.whole ? 360 : deg(a.endAngle - a.beginAngle);
@@ -2080,7 +2095,7 @@ function arcShape(a: { center: { x: number; y: number }; radius: number; axisAng
 }
 
 /** A spline's Bézier runs as points, mm: handles per point are its length before, after, and direction. */
-function splinePoints(points: Float64Array, handles: Float64Array): Pt[] {
+export function splinePoints(points: Float64Array, handles: Float64Array): Pt[] {
   const n = points.length / 2;
   const out: Pt[] = [];
   for (let i = 0; i + 1 < n; i++) {
@@ -2104,7 +2119,7 @@ function splinePoints(points: Float64Array, handles: Float64Array): Pt[] {
 }
 
 /** The centre of a plan outline (by area), mm. */
-function centroid(ring: readonly Pt[]): Pt {
+export function centroid(ring: readonly Pt[]): Pt {
   let a = 0;
   let cx = 0;
   let cy = 0;
@@ -2199,13 +2214,13 @@ const OPENING_SYMBOL = "1069F1B5";
 /** a layout's drawing title */
 const DRAWING_TITLE = "E861C53A";
 
-function footprint(corner: Vec, dir: Pt, n: Pt, a: number, b: number): Pt[] {
+export function footprint(corner: Vec, dir: Pt, n: Pt, a: number, b: number): Pt[] {
   const o = { x: corner[0], y: corner[1] };
   return [o, { x: o.x + dir.x * a, y: o.y + dir.y * a }, { x: o.x + dir.x * a + n.x * b, y: o.y + dir.y * a + n.y * b }, { x: o.x + n.x * b, y: o.y + n.y * b }];
 }
 
 /** Where along its wall an opening's middle is, metres from the wall's begin: `along` places its middle, or an edge when the anchor says so. */
-function openingCentre(o: WallOpening): number {
+export function openingCentre(o: WallOpening): number {
   return o.along + (o.anchor < 0 ? o.width / 2 : o.anchor > 0 ? -o.width / 2 : 0);
 }
 
@@ -2223,14 +2238,14 @@ interface BodyWall {
 }
 
 /** A flat roof's lowest-numbered outline corner (Archicad's vertex ids), mm: where its openings are measured from. */
-function lowestCorner(poly: ConstructionPolygon): Pt | null {
+export function lowestCorner(poly: ConstructionPolygon): Pt | null {
   const ids = poly.vertexIds[0] ?? [];
   const p = poly.contours[0]?.[ids.length ? ids.indexOf(Math.min(...ids)) : 0];
   return p ? { x: p.x * M, y: p.y * M } : null;
 }
 
 /** A point `d` mm along a wall's reference line (an arc when it is curved), and the direction there. */
-function alongWall(w: ArchicadWall): (d: number) => { p: Pt; dir: Pt } {
+export function alongWall(w: ArchicadWall): (d: number) => { p: Pt; dir: Pt } {
   const b = { x: w.begin.x * M, y: w.begin.y * M };
   const e = { x: w.end.x * M, y: w.end.y * M };
   if (w.arcAngle && w.centre) {
@@ -2252,7 +2267,7 @@ function alongWall(w: ArchicadWall): (d: number) => { p: Pt; dir: Pt } {
  * Whether a straight wall's cached footprint lies along it: every point within its thickness and
  * reference offset (and 5 cm) of its reference line, between its ends. Curved walls' are taken as they are.
  */
-function footprintOnWall(w: ArchicadWall, footprint: ConstructionPolygon): boolean {
+export function footprintOnWall(w: ArchicadWall, footprint: ConstructionPolygon): boolean {
   if (w.arcAngle) return true;
   const dx = w.end.x - w.begin.x;
   const dy = w.end.y - w.begin.y;
@@ -2269,7 +2284,7 @@ function footprintOnWall(w: ArchicadWall, footprint: ConstructionPolygon): boole
 }
 
 /** A wall's plan outline from its reference line and faces, mm, for a wall Archicad cached none for. */
-function wallOutline(w: ArchicadWall): Pt[][] | null {
+export function wallOutline(w: ArchicadWall): Pt[][] | null {
   const b = { x: w.begin.x * M, y: w.begin.y * M };
   const e = { x: w.end.x * M, y: w.end.y * M };
   const len = Math.hypot(e.x - b.x, e.y - b.y);
@@ -2362,7 +2377,7 @@ export function arcPoints(from: Vec, to: Vec, angle: number): Vec[] {
 }
 
 /** Local to world, mm, for a stair's or railing's plan points. */
-function placer(pl: { origin: { x: number; y: number; z: number }; matrix: readonly number[] }): (p: { x: number; y: number }) => Pt {
+export function placer(pl: { origin: { x: number; y: number; z: number }; matrix: readonly number[] }): (p: { x: number; y: number }) => Pt {
   const m = pl.matrix;
   return (p) => ({ x: (pl.origin.x + m[0] * p.x + m[1] * p.y) * M, y: (pl.origin.y + m[3] * p.x + m[4] * p.y) * M });
 }
@@ -2371,7 +2386,7 @@ type Section = { kind: "rectangular"; width: number; height: number } | { kind: 
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
 
 /** A member's body: its section along `from` → `to`; a profiled one is the box of its profile, drawn see-through. */
-function memberBody(from: Vec, to: Vec, section: Section | null, bounds: Bounds | null, turnBy: number): Body | null {
+export function memberBody(from: Vec, to: Vec, section: Section | null, bounds: Bounds | null, turnBy: number): Body | null {
   if (section?.kind === "rectangular" && section.width > 0 && section.height > 0) return { faces: memberBox(from, to, section.width * M, section.height * M, turnBy) };
   if (section?.kind === "circular" && section.diameter > 0) return { faces: memberCylinder(from, to, section.diameter * M) };
   if (bounds && bounds.maxX > bounds.minX && bounds.maxY > bounds.minY) return { faces: memberBox(from, to, (bounds.maxX - bounds.minX) * M, (bounds.maxY - bounds.minY) * M, turnBy), box: true };
@@ -2379,14 +2394,14 @@ function memberBody(from: Vec, to: Vec, section: Section | null, bounds: Bounds 
 }
 
 /** "Rectangular 300 × 500", "Round Ø 400", "Profile". */
-function sectionName(s: Section | null): string {
+export function sectionName(s: Section | null): string {
   if (s?.kind === "rectangular") return `Rectangular ${Math.round(s.width * M)} × ${Math.round(s.height * M)}`;
   if (s?.kind === "circular") return `Round Ø ${Math.round(s.diameter * M)}`;
   return s ? "Profile" : "";
 }
 
 /** A column's section in plan about its origin, turned by `rotation`; mm. */
-function sectionOutline(s: Section | null, bounds: Bounds | null, o: Pt, rotation: number): Pt[] | null {
+export function sectionOutline(s: Section | null, bounds: Bounds | null, o: Pt, rotation: number): Pt[] | null {
   const [c, sn] = [Math.cos(rotation), Math.sin(rotation)];
   const at = (x: number, y: number): Pt => ({ x: o.x + x * c - y * sn, y: o.y + x * sn + y * c });
   if (s?.kind === "circular" && s.diameter > 0) {
@@ -2398,15 +2413,15 @@ function sectionOutline(s: Section | null, bounds: Bounds | null, o: Pt, rotatio
   return [at(-w / 2, -h / 2), at(w / 2, -h / 2), at(w / 2, h / 2), at(-w / 2, h / 2)];
 }
 
-function cross(a: Vec, b: Vec): Vec {
+export function cross(a: Vec, b: Vec): Vec {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
 /** A body's faces as triangles, 9 numbers each: each face laid flat on the plane it most faces and cut up. */
-function facesToTriangles(faces: readonly number[][]): number[] {
+export function facesToTriangles(faces: readonly number[][]): number[] {
   const out: number[] = [];
   for (const f of faces) {
-    const n = f.length / 3;
+    const n = Math.floor(f.length / 3); // whole corners: a count that is not a multiple of 3 read past the face's end
     if (n < 3) continue;
     // its normal (Newell's), to choose the plane it is laid on
     let nx = 0;
@@ -2451,14 +2466,26 @@ export function sweptRing(ring: readonly Vec[], dir: Vec, lo: number, hi: number
   return out;
 }
 
+/** The largest coordinate a cut is made of (mm, a thousand kilometres): csg never finishes a cut of anything past it. */
+const MAX_CUT_MM = 1e12;
+function cuttable(xs: ArrayLike<number>): boolean {
+  for (let i = 0; i < xs.length; i++) if (!(Math.abs(xs[i]) <= MAX_CUT_MM)) return false;
+  return true;
+}
+
 /**
  * The bodies with each prism taken away (core's subtractMeshes, the triangles of each body); null when a cut
  * can't be made (too many triangles), so the element is kept whole.
  */
 export function cutPrisms(bodies: readonly Body[], prisms: number[][]): Body[] | null {
+  // a NaN, an infinity or a coordinate past MAX_CUT_MM has no place in the booleans: csg never finishes a cut of one (it ran the heap out), so the
+  // element is kept whole, as for a cut that can't be made
+  if (!prisms.every(cuttable)) return null;
   const out: Body[] = [];
   for (const b of bodies) {
-    const r = subtractMeshes(facesToTriangles(b.faces), [...prisms]);
+    const tris = facesToTriangles(b.faces);
+    if (!cuttable(tris)) return null;
+    const r = subtractMeshes(tris, [...prisms]);
     if (!r) return null;
     const faces: number[][] = [];
     for (let i = 0; i + 8 < r.triangles.length; i += 9) faces.push(Array.from({ length: 9 }, (_, k) => r.triangles[i + k]));
