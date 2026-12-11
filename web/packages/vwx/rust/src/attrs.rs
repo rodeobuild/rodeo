@@ -74,3 +74,256 @@ pub fn mix_by_bits(fore: &str, back: &str, bits: &[f64]) -> Result<String, Strin
     let v = js::to_int32(channel(16)).wrapping_shl(16) | js::to_int32(channel(8)).wrapping_shl(8) | js::to_int32(channel(0));
     Ok(format!("#{}", hex6(v)))
 }
+
+// ---- attributes and colours (attrs.ts readAttrs, resolveAttrs, readPalette, readColorTable, readColorNames, colorOf) ----
+
+use crate::dview;
+use std::collections::HashMap;
+
+type R<T> = Result<T, String>;
+
+/// ATTR_END: the length a record's attribute block needs (readAttrs gives null shorter).
+pub const ATTR_END: usize = 0x68;
+/// BY_CLASS: the +0x24 flags word that says which attributes come from the class.
+pub const BY_CLASS: usize = 0x24;
+/// A class record's attribute block needs this length (readClassAttrs gives null shorter).
+const CLASS_ATTR_END: usize = 0x67;
+/// The indices of white and black in the colour table.
+pub const WHITE: f64 = 256.0;
+pub const BLACK: f64 = 257.0;
+
+/// An object's pen and fill attributes, every field a number, in the TypeScript's key order
+/// (lineStyle, lineWeight, fillPattern, fillFore, fillBack, penFore, penBack, fillOpacity, penOpacity).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pen {
+    pub line_style: f64,
+    pub line_weight: f64,
+    pub fill_pattern: f64,
+    pub fill_fore: f64,
+    pub fill_back: f64,
+    pub pen_fore: f64,
+    pub pen_back: f64,
+    pub fill_opacity: f64,
+    pub pen_opacity: f64,
+}
+
+impl Pen {
+    /// The Attributes object, keys in the TypeScript's order.
+    pub fn to_value(&self) -> rodeo_format::Value {
+        rodeo_format::Obj::new()
+            .set("lineStyle", self.line_style)
+            .set("lineWeight", self.line_weight)
+            .set("fillPattern", self.fill_pattern)
+            .set("fillFore", self.fill_fore)
+            .set("fillBack", self.fill_back)
+            .set("penFore", self.pen_fore)
+            .set("penBack", self.pen_back)
+            .set("fillOpacity", self.fill_opacity)
+            .set("penOpacity", self.pen_opacity)
+            .into()
+    }
+}
+
+/// readAttrs(d): the attribute block at +0x50..+0x67 of a drawable object, or None when the record is shorter than 0x68.
+pub fn read_attrs(d: &[u8]) -> R<Option<Pen>> {
+    if d.len() < ATTR_END {
+        return Ok(None);
+    }
+    Ok(Some(Pen {
+        line_style: dview::i32(d, 0x50)? as f64,
+        line_weight: d[0x54] as f64,
+        fill_pattern: dview::u16(d, 0x64)? as i16 as f64,
+        fill_fore: dview::u16(d, 0x56)? as f64,
+        fill_back: dview::u16(d, 0x58)? as f64,
+        pen_fore: dview::u16(d, 0x5a)? as f64,
+        pen_back: dview::u16(d, 0x5c)? as f64,
+        fill_opacity: d[0x5e] as f64,
+        pen_opacity: d[0x5f] as f64,
+    }))
+}
+
+/// readClassAttrs(d): a class record's attribute block (type-94 record), or None when shorter than 0x67.
+pub fn read_class_attrs(d: &[u8]) -> R<Option<Pen>> {
+    if d.len() < CLASS_ATTR_END {
+        return Ok(None);
+    }
+    Ok(Some(Pen {
+        line_style: dview::i32(d, 0x5a)? as f64,
+        line_weight: d[0x5e] as f64,
+        fill_pattern: dview::u16(d, 0x60)? as i16 as f64,
+        fill_fore: dview::u16(d, 0x52)? as f64,
+        fill_back: dview::u16(d, 0x54)? as f64,
+        pen_fore: dview::u16(d, 0x56)? as f64,
+        pen_back: dview::u16(d, 0x58)? as f64,
+        fill_opacity: d[0x65] as f64,
+        pen_opacity: d[0x66] as f64,
+    }))
+}
+
+/// The attribute each class bit takes, in the order of attrs.ts's FIELD_BITS (Object.keys order).
+const FIELD_BITS: [(&str, u16); 9] = [
+    ("lineWeight", 1 << 3),
+    ("penFore", 1 << 4),
+    ("penBack", 1 << 4),
+    ("lineStyle", 1 << 5),
+    ("fillFore", 1 << 6),
+    ("fillBack", 1 << 6),
+    ("fillPattern", 1 << 7),
+    ("fillOpacity", 1 << 9),
+    ("penOpacity", 1 << 9),
+];
+
+/// resolveAttrs(a, flags, cls): an object's attributes as drawn, each field its flags take from the class's block.
+/// `cls` is the class record's bytes (None when there is no class record).
+pub fn resolve_attrs(a: Pen, flags: u16, cls: Option<&[u8]>) -> R<Pen> {
+    let c = match cls {
+        Some(cls) if flags != 0 => read_class_attrs(cls)?,
+        _ => None,
+    };
+    let Some(c) = c else { return Ok(a) };
+    let mut out = a;
+    for (name, bit) in FIELD_BITS {
+        if flags & bit == 0 {
+            continue;
+        }
+        match name {
+            "lineWeight" => out.line_weight = c.line_weight,
+            "penFore" => out.pen_fore = c.pen_fore,
+            "penBack" => out.pen_back = c.pen_back,
+            "lineStyle" => out.line_style = c.line_style,
+            "fillFore" => out.fill_fore = c.fill_fore,
+            "fillBack" => out.fill_back = c.fill_back,
+            "fillPattern" => out.fill_pattern = c.fill_pattern,
+            "fillOpacity" => out.fill_opacity = c.fill_opacity,
+            _ => out.pen_opacity = c.pen_opacity,
+        }
+    }
+    Ok(out)
+}
+
+/// hex2(v): the high byte of an RGB16 channel as two hex digits.
+fn hex2(v: u16) -> String {
+    format!("{:02x}", v >> 8)
+}
+
+/// readPalette(rec): the classic palette of the type-80 record, 256 x RGB16 at +0x50; [] when absent or short.
+pub fn read_palette(rec: Option<&[u8]>) -> R<Vec<String>> {
+    let Some(d) = rec else { return Ok(Vec::new()) };
+    if d.len() < 0x50 + 256 * 6 {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::with_capacity(256);
+    for i in 0..256 {
+        let off = 0x50 + 6 * i;
+        out.push(format!("#{}{}{}", hex2(dview::u16(d, off)?), hex2(dview::u16(d, off + 2)?), hex2(dview::u16(d, off + 4)?)));
+    }
+    Ok(out)
+}
+
+/// A section of the root TDMD/NDCD aux record: its element type (8 = 4-byte values, 1 = bytes), count and data start.
+#[derive(Clone, Copy)]
+struct Section {
+    ty: u16,
+    count: u32,
+    at: usize,
+}
+
+/// ndcdSections(roots): the sections of the first aux root tagged TDMD and NDCD, by id (a later entry with the same id
+/// wins). `roots` are (type, bytes) pairs in tree order.
+fn ndcd_sections<'a>(roots: &[(u32, &'a [u8])]) -> R<Option<(&'a [u8], HashMap<u16, Section>)>> {
+    let tagged = |d: &[u8], off: usize, t: &[u8]| (0..t.len()).all(|i| d.get(off + i) == Some(&t[i]));
+    let Some(&(_, d)) = roots.iter().find(|(ty, d)| *ty == 76 && tagged(d, 0x50, b"TDMD") && tagged(d, 0x56, b"NDCD")) else {
+        return Ok(None);
+    };
+    let mut sections: HashMap<u16, Section> = HashMap::new();
+    let n = dview::u16(d, 0x5a)? as usize;
+    for i in 0..n {
+        let id = dview::u16(d, 0x60 + 6 * i)?;
+        let at = 0x60 + dview::u32(d, 0x60 + 6 * i + 2)? as usize;
+        if at + 6 > d.len() {
+            continue;
+        }
+        let ty = dview::u16(d, at)?;
+        let count = dview::u32(d, at + 2)?;
+        let size: u64 = if ty == 8 { 4 } else { 1 };
+        if at as u64 + 6 + size * count as u64 <= d.len() as u64 {
+            sections.insert(id, Section { ty, count, at: at + 6 });
+        }
+    }
+    Ok(Some((d, sections)))
+}
+
+/// A float32 little-endian value inside a section (the caller checks the bounds).
+fn f32_at(d: &[u8], at: usize) -> f64 {
+    f32::from_le_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]) as f64
+}
+
+/// readColorTable(roots): the document colour table, "#rrggbb" per colour index, from NDCD sections 2..5 (C, M, Y, K as
+/// float32 columns); [] when the table is absent or a column is not 4-byte values.
+pub fn read_color_table(roots: &[(u32, &[u8])]) -> R<Vec<String>> {
+    let Some((d, sections)) = ndcd_sections(roots)? else { return Ok(Vec::new()) };
+    let mut cols: Vec<Section> = Vec::with_capacity(4);
+    for id in [2u16, 3, 4, 5] {
+        match sections.get(&id) {
+            Some(c) if c.ty == 8 => cols.push(*c),
+            _ => return Ok(Vec::new()),
+        }
+    }
+    let count = cols.iter().map(|c| c.count).min().unwrap_or(0) as usize;
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let mut v = [0.0f64; 4];
+        for (k, col) in cols.iter().enumerate() {
+            // f32(d, off) || 0: NaN and -0 read as 0, then clamped to 0..1 as Math.min(1, Math.max(0, x))
+            let f = f32_at(d, col.at + 4 * i);
+            let f = if f.is_nan() || f == 0.0 { 0.0 } else { f };
+            v[k] = js::min(1.0, js::max(0.0, f));
+        }
+        let [c, m, y, k] = v;
+        let ch = |x: f64| format!("{:02x}", js::round(255.0 * (1.0 - x) * (1.0 - k)) as u32);
+        out.push(format!("#{}{}{}", ch(c), ch(m), ch(y)));
+    }
+    Ok(out)
+}
+
+/// readColorNames(roots): each colour index's name. Section 7 holds the byte offset of each name in the section-10 pool,
+/// section 8 its byte length (UTF-16LE with a 2-byte terminator, so 2 is unnamed). [] when a section is missing.
+pub fn read_color_names(roots: &[(u32, &[u8])]) -> R<Vec<String>> {
+    let Some((d, sections)) = ndcd_sections(roots)? else { return Ok(Vec::new()) };
+    let (Some(offs), Some(lens), Some(pool)) = (sections.get(&7), sections.get(&8), sections.get(&10)) else {
+        return Ok(Vec::new());
+    };
+    if offs.ty != 8 || lens.ty != 8 || pool.ty != 1 {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    for i in 0..offs.count.min(lens.count) as usize {
+        let off = dview::u32(d, offs.at + 4 * i)? as i64;
+        let len = dview::u32(d, lens.at + 4 * i)? as i64 - 2;
+        let name = if len > 0 && off + len <= pool.count as i64 {
+            let start = pool.at + off as usize;
+            js::decode_utf16(&d[start..start + len as usize], false)
+        } else {
+            String::new()
+        };
+        out.push(name);
+    }
+    Ok(out)
+}
+
+/// colorOf(table, palette, index): the colour an index names: the table's entry, else white and black for 256 and 257,
+/// the classic palette's, else black.
+pub fn color_of(table: &[String], palette: &[String], index: f64) -> String {
+    if let Some(t) = js::index_of(index, table.len()).map(|i| &table[i]) {
+        if !t.is_empty() {
+            return t.clone();
+        }
+    }
+    if index == WHITE {
+        return "#ffffff".to_string();
+    }
+    if index == BLACK {
+        return "#000000".to_string();
+    }
+    js::index_of(index, palette.len()).map(|i| palette[i].clone()).unwrap_or_else(|| "#000000".to_string())
+}

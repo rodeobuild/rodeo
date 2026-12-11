@@ -350,6 +350,9 @@ fn geo_in(v: &Value) -> R<Geo> {
 /// The module's probe operations 947 to 955 (lib.rs dispatches 940 to 999 here).
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let a = |i: usize| input.at(i);
+    if (956..=969).contains(&op) {
+        return crate::model_doc::call(op, input);
+    }
     Ok(match op {
         947 => Value::Nums(minus(vec3(a(0))?, vec3(a(1))?).to_vec()),
         948 => Value::Num(dot(vec3(a(0))?, vec3(a(1))?)),

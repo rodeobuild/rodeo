@@ -117,6 +117,8 @@ pub mod legacy_shapes;
 pub mod markers;
 pub mod model3d_solids;
 pub mod model3d_build;
+pub mod model_doc;
+pub mod model_resources;
 pub mod model3d_textures;
 pub mod params;
 pub mod plan_lines;

@@ -1,0 +1,294 @@
+//! model.ts's Model, as far as the 3D walk reads it (slice 9e of the vwx port), for a drawing held in the module: the
+//! design layers, the name table, the class records, the symbol definitions, the colour table and palette, and the
+//! attributes of an object (attrsOf). Each is read from the held drawing's records the way Model.rebuild reads them
+//! (model.ts, "rebuild"): the top-level records are the roots, the name table is the first root of type 55, the class
+//! list the first root of type 57, and a class or symbol record is keyed by its name index (Map.set: the last one wins).
+//!
+//! Probe operations (the input is an array, its items the arguments in order; lib.rs sends 940 to 999 to model3d_build,
+//! which sends these here):
+//!  956  docIndex(id)              -> { roots, layerRecs, names, classRecs, symbols, palette, colorTable, colorNames }
+//!                                    (indexes of records; names, classRecs, symbols as [key, value] pairs in Map order)
+//!  957  attrsOf(id)               -> (Attributes | null)[]: attrsOf of every record, in record order
+//!  958  colorOf(id, indexes)      -> string[]: color(index) for each index
+//!  959  pluginName(id)               -> (string | null)[]: pluginName of every record
+//!  960  dlvpShows(id)                -> ({layers, classes} | null)[]: dlvpShows of every record
+//!  961  walkResources(id)              -> the fills, textures and shades maps (model_resources.rs)
+
+use std::collections::HashMap;
+
+use rodeo_format::{Obj, Value};
+
+use crate::attrs::{color_of, read_attrs, read_color_names, read_color_table, read_palette, resolve_attrs, BY_CLASS};
+use crate::model_layers::visibility;
+use crate::model_sheet::{dlvp_layer_names, dlvp_list, is_design_layer_viewport};
+use crate::params::{read_format, record_format, FormatDef};
+use crate::dview;
+use crate::held_doc::with_records;
+use crate::names::read_name_table;
+use crate::model_tree::{Links, Tree};
+
+type R<T> = Result<T, String>;
+
+/// Rec.type (data[0x19]) of the records Model reads from the top level and the class list.
+const NAME_TABLE: u32 = 55;
+const CLASS_LIST: u32 = 57;
+const CLASS: u32 = 94;
+const PALETTE: u32 = 80;
+const SYMBOL_DEFINITION: u32 = 16;
+/// LAYER: a design layer's record type (31)
+pub const LAYER: u32 = 31;
+/// RECORD_FORMAT (47) and RECORD (48): a format's definition, and a record of a plug-in object that uses one
+const RECORD_FORMAT: u32 = 47;
+const RECORD: u32 = 48;
+/// PLUGIN (86)
+const PLUGIN: u32 = 86;
+
+/// A drawing's top level as Model reads it. `class_of` and `symbol_of` hold the last record set under each key; the
+/// `*_order` lists keep the keys in the order a Map would iterate them (first set first).
+pub struct Doc<'a, 'l> {
+    pub tree: Tree<'a, 'l>,
+    pub roots: Vec<usize>,
+    pub layer_recs: Vec<usize>,
+    pub name_order: Vec<(u32, String)>,
+    pub name_of: HashMap<u32, String>,
+    pub class_order: Vec<(u32, usize)>,
+    pub class_of: HashMap<u32, usize>,
+    pub symbol_order: Vec<(u32, usize)>,
+    pub symbol_of: HashMap<u32, usize>,
+    pub palette: Vec<String>,
+    pub color_table: Vec<String>,
+    pub color_names: Vec<String>,
+    /// formatDefs by name index (the last record set under a name wins), or the error readFormat threw when it was first
+    /// asked for (formatDefs is built on first use, so the error comes with that use)
+    pub formats: Result<HashMap<u32, FormatDef>, String>,
+}
+
+/// A Map as its keys first came in: the value of a key is its last set, its place its first.
+fn map_pairs(pairs: impl Iterator<Item = (u32, usize)>) -> (Vec<(u32, usize)>, HashMap<u32, usize>) {
+    let mut order: Vec<(u32, usize)> = Vec::new();
+    let mut at: HashMap<u32, usize> = HashMap::new();
+    for (k, v) in pairs {
+        match at.get(&k) {
+            Some(&i) => order[i].1 = v,
+            None => {
+                at.insert(k, order.len());
+                order.push((k, v));
+            }
+        }
+    }
+    let of: HashMap<u32, usize> = order.iter().copied().collect();
+    (order, of)
+}
+
+impl<'a, 'l> Doc<'a, 'l> {
+    /// Model.rebuild's reads over a tree of the held drawing's records.
+    pub fn new(tree: Tree<'a, 'l>) -> R<Doc<'a, 'l>> {
+        let n = tree.data.len();
+        let roots: Vec<usize> = (0..n).filter(|&i| tree.parent_of(i).is_none()).collect();
+        let layer_recs: Vec<usize> = roots.iter().copied().filter(|&i| tree.ty(i) == LAYER).collect();
+        let first_root = |ty: u32| roots.iter().copied().find(|&i| tree.ty(i) == ty);
+        // names: readNameTable of the first name table among the roots
+        let (name_order, name_of) = match first_root(NAME_TABLE) {
+            Some(i) => {
+                let entries = read_name_table(tree.data[i])?;
+                let of: HashMap<u32, String> = entries.iter().cloned().collect();
+                (entries, of)
+            }
+            None => (Vec::new(), HashMap::new()),
+        };
+        // classRecs: the class records of the first class list, keyed by their name index
+        let mut class_pairs: Vec<(u32, usize)> = Vec::new();
+        if let Some(list) = first_root(CLASS_LIST) {
+            for &c in tree.children(list) {
+                if tree.ty(c) == CLASS {
+                    class_pairs.push((dview::u16(tree.data[c], 0x1a)? as u32, c));
+                }
+            }
+        }
+        let (class_order, class_of) = map_pairs(class_pairs.into_iter());
+        // symbols: every definition record in the drawing, keyed by its name index (all records, not only the roots)
+        let mut symbol_pairs: Vec<(u32, usize)> = Vec::new();
+        for i in 0..n {
+            if tree.ty(i) == SYMBOL_DEFINITION {
+                symbol_pairs.push((dview::u16(tree.data[i], 0x1a)? as u32, i));
+            }
+        }
+        let (symbol_order, symbol_of) = map_pairs(symbol_pairs.into_iter());
+        let palette = read_palette(first_root(PALETTE).map(|i| tree.data[i]))?;
+        let aux_roots: Vec<(u32, &[u8])> = roots.iter().map(|&i| (tree.ty(i), tree.data[i])).collect();
+        let color_table = read_color_table(&aux_roots)?;
+        let color_names = read_color_names(&aux_roots)?;
+        let formats = format_defs(&tree);
+        Ok(Doc { tree, roots, layer_recs, name_order, name_of, class_order, class_of, symbol_order, symbol_of, palette, color_table, color_names, formats })
+    }
+
+    /// attrsOf(r): readAttrs of the record, resolved by its +0x24 flags against its class record's block.
+    pub fn attrs_of(&self, i: usize) -> R<Option<crate::attrs::Pen>> {
+        let d = self.tree.data[i];
+        let Some(a) = read_attrs(d)? else { return Ok(None) };
+        let flags = dview::u16(d, BY_CLASS)?;
+        let cls = self.class_of.get(&(dview::u32(d, 0x20)?)).map(|&c| self.tree.data[c]);
+        Ok(Some(resolve_attrs(a, flags, cls)?))
+    }
+
+    /// color(index)
+    pub fn color(&self, index: f64) -> String {
+        color_of(&self.color_table, &self.palette, index)
+    }
+}
+
+/// formatDefs: every record format of the drawing (type 47, named) read by readFormat, by name index; the parametric
+/// flag of each is what pluginName reads. A format that fails to read is the error the TypeScript throws on first use.
+fn format_defs(tree: &Tree) -> Result<HashMap<u32, FormatDef>, String> {
+    let mut out: HashMap<u32, FormatDef> = HashMap::new();
+    for i in 0..tree.data.len() {
+        if tree.ty(i) != RECORD_FORMAT {
+            continue;
+        }
+        let name = dview::u16(tree.data[i], 0x1a)? as u32;
+        if name == 0 {
+            continue;
+        }
+        out.insert(name, read_format(tree.data[i])?);
+    }
+    Ok(out)
+}
+
+impl Doc<'_, '_> {
+    /// pluginName(r) for the record `i`: a plug-in object's parametric record format's name, else None.
+    pub fn plugin_name(&self, i: usize) -> R<Option<String>> {
+        if self.tree.ty(i) != PLUGIN {
+            return Ok(None);
+        }
+        for &c in self.tree.children(i) {
+            if self.tree.ty(c) != RECORD {
+                continue;
+            }
+            let format = record_format(self.tree.data[c])? as u32;
+            let parametric = self.formats.as_ref().map_err(|e| e.clone())?.get(&format).is_some_and(|f| f.parametric);
+            if parametric {
+                return Ok(self.name_of.get(&format).cloned());
+            }
+        }
+        Ok(None)
+    }
+
+    /// dlvpShows(r) for the record `i`: the layers a design-layer viewport shows (those not hidden) and its classes'
+    /// visibility, or None when it is not a design-layer viewport. Layers are the design layers by name index.
+    pub fn dlvp_shows(&self, i: usize) -> R<Option<(Vec<(usize, &'static str)>, Vec<(u32, &'static str)>)>> {
+        if !is_design_layer_viewport(&self.tree, i) {
+            return Ok(None);
+        }
+        let (layers, classes) = dlvp_list(&self.tree, i)?;
+        let mut order: HashMap<u32, usize> = HashMap::new();
+        for (k, &l) in self.layer_recs.iter().enumerate() {
+            order.insert(u16_at(self.tree.data[l], 0x1a) as u32, k);
+        }
+        // the layer names the viewport has entries for, unique, filtered to the drawing's layers, sorted by their place
+        let mut names: Vec<u32> = Vec::new();
+        for n in dlvp_layer_names(&self.tree, i)? {
+            if order.contains_key(&n) && !names.contains(&n) {
+                names.push(n);
+            }
+        }
+        names.sort_by_key(|n| order[n]);
+        let vis_of = |n: u32| layers.iter().find(|(k, _)| *k == n).map(|(_, v)| *v as f64).unwrap_or(0.0);
+        let mut shown = Vec::new();
+        for n in names {
+            let v = visibility(vis_of(n));
+            if v != "hidden" {
+                shown.push((self.layer_recs[order[&n]], v));
+            }
+        }
+        let class_vis = classes.iter().map(|&(k, v)| (k, visibility(v as f64))).collect();
+        Ok(Some((shown, class_vis)))
+    }
+}
+
+fn u16_at(d: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([d[at], d[at + 1]])
+}
+
+/// Runs `f` on the held drawing `id`'s Doc.
+pub fn with_doc<T>(id: f64, f: impl FnOnce(&Doc) -> R<T>) -> R<T> {
+    with_records(id, |recs, parents| {
+        let links = Links::new(parents)?;
+        let tree = Tree::new(recs.to_vec(), &links)?;
+        let doc = Doc::new(tree)?;
+        f(&doc)
+    })
+}
+
+fn nums_value(v: &[usize]) -> Value {
+    Value::Nums(v.iter().map(|&i| i as f64).collect())
+}
+
+fn strs_value(v: &[String]) -> Value {
+    Value::Arr(v.iter().map(|s| Value::Str(s.clone())).collect())
+}
+
+fn pairs_value(v: &[(u32, usize)]) -> Value {
+    Value::Arr(v.iter().map(|&(k, x)| Value::Nums(vec![k as f64, x as f64])).collect())
+}
+
+/// The module's probe operations 956 to 958.
+pub fn call(op: u32, input: &Value) -> R<Value> {
+    let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
+    match op {
+        956 => with_doc(id, |doc| {
+            let names: Vec<(u32, String)> = doc.name_order.clone();
+            Ok(Obj::new()
+                .set("roots", nums_value(&doc.roots))
+                .set("layerRecs", nums_value(&doc.layer_recs))
+                .set("names", Value::Arr(names.iter().map(|(k, s)| Value::Arr(vec![Value::Num(*k as f64), Value::Str(s.clone())])).collect()))
+                .set("classRecs", pairs_value(&doc.class_order))
+                .set("symbols", pairs_value(&doc.symbol_order))
+                .set("palette", strs_value(&doc.palette))
+                .set("colorTable", strs_value(&doc.color_table))
+                .set("colorNames", strs_value(&doc.color_names))
+                .into())
+        }),
+        957 => with_doc(id, |doc| {
+            let mut out = Vec::with_capacity(doc.tree.data.len());
+            for i in 0..doc.tree.data.len() {
+                out.push(match doc.attrs_of(i)? {
+                    Some(p) => p.to_value(),
+                    None => Value::Null,
+                });
+            }
+            Ok(Value::Arr(out))
+        }),
+        958 => {
+            let indexes = input.at(1).nums().ok_or("the indexes are not numbers")?;
+            with_doc(id, |doc| Ok(Value::Arr(indexes.iter().map(|&k| Value::Str(doc.color(k))).collect())))
+        }
+        959 => with_doc(id, |doc| {
+            let mut out = Vec::with_capacity(doc.tree.data.len());
+            for i in 0..doc.tree.data.len() {
+                out.push(match doc.plugin_name(i)? {
+                    Some(n) => Value::Str(n),
+                    None => Value::Null,
+                });
+            }
+            Ok(Value::Arr(out))
+        }),
+        960 => with_doc(id, |doc| {
+            let mut out = Vec::with_capacity(doc.tree.data.len());
+            for i in 0..doc.tree.data.len() {
+                out.push(match doc.dlvp_shows(i)? {
+                    None => Value::Null,
+                    Some((layers, classes)) => Obj::new()
+                        .set(
+                            "layers",
+                            Value::Arr(layers.iter().map(|&(rec, v)| Obj::new().set("rec", rec as f64).set("visibility", v).into()).collect()),
+                        )
+                        .set("classes", Value::Arr(classes.iter().map(|&(k, v)| Value::Arr(vec![Value::Num(k as f64), Value::Str(v.to_string())])).collect()))
+                        .into(),
+                });
+            }
+            Ok(Value::Arr(out))
+        }),
+        961 => crate::model_resources::call(op, input),
+        _ => Err(format!("no model operation {op}")),
+    }
+}

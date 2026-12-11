@@ -37,6 +37,12 @@ import { wasm } from "./wasm.ts";
 const OPEN = 700;
 const CLOSE = 701;
 const PLACEMENTS = 955;
+const DOC_INDEX = 956;
+const ATTRS_OF = 957;
+const COLOR_OF = 958;
+const PLUGIN_NAME = 959;
+const DLVP_SHOWS = 960;
+const WALK_RESOURCES = 961;
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
 if (!wasm.inUse()) throw new Error("vwx.wasm did not start");
@@ -201,6 +207,56 @@ for (const n of [30, 1500, 3000]) {
   if (differ(first.triangles, second.triangles, "cache")) compared++;
 }
 
+/** The Model's reads the walk needs (layers, names, classes, symbols, the colour table, attrsOf, color), against the module's. */
+function compareModelReads(path: string, doc: Model, id: number): void {
+  const at = new Map<Rec, number>(doc.recs.map((r, i) => [r, i]));
+  const hidden = doc as unknown as { palette: string[]; colorTable: string[]; colorNames: string[] };
+  const index = (r: Rec): number => at.get(r)!;
+  compare(`docIndex ${path}`, outcome(DOC_INDEX, [id]), tsOutcome(() => ({
+    roots: doc.roots.map(index),
+    layerRecs: doc.layerRecs.map(index),
+    names: [...doc.names].map(([k, v]) => [k, v]),
+    classRecs: [...doc.classRecs].map(([k, r]) => [k, index(r)]),
+    symbols: [...doc.symbols].map(([k, r]) => [k, index(r)]),
+    palette: hidden.palette,
+    colorTable: hidden.colorTable,
+    colorNames: hidden.colorNames,
+  })));
+  compare(`attrsOf ${path}`, outcome(ATTRS_OF, [id]), tsOutcome(() => doc.recs.map((r) => doc.attrsOf(r))));
+  compare(`pluginName ${path}`, outcome(PLUGIN_NAME, [id]), tsOutcome(() => doc.recs.map((r) => doc.pluginName(r))));
+  // walkResources' maps (model_resources.rs, op 961), from the Model's resources() as walkResources reads them, by name index
+  {
+    const fillsMap = new Map<number, unknown[]>();
+    const texturesMap = new Map<number, unknown[]>();
+    const shadesMap = new Map<number, unknown[]>();
+    for (const r of doc.resources()) {
+      if (r.hatch || r.gradient) fillsMap.set(r.index, [r.index, r.hatch?.background ?? null, r.gradient ? r.gradient.map((g) => g.color) : null]);
+      if (r.kind !== "texture") continue;
+      if (r.image) texturesMap.set(r.index, [r.index, r.imageSize, r.imagePixels ? [r.imagePixels.width, r.imagePixels.height] : null, r.mask !== undefined]);
+      const s = r.shaders;
+      const color = s?.color?.kind === "Plain" && !r.image && s.color.rgb ? s.color.rgb : undefined;
+      const t = s?.transparency;
+      const opacity = t?.kind === "Plain" && typeof t.percent === "number" ? t.percent / 100 : undefined;
+      if (color !== undefined || opacity !== undefined) shadesMap.set(r.index, [r.index, color ?? null, opacity ?? null]);
+    }
+    const byKey = (xs: unknown[][]) => [...xs].sort((a, b) => (a[0] as number) - (b[0] as number));
+    const got = outcome(WALK_RESOURCES, [id]);
+    if ("value" in got) {
+      const v = got.value as { fills: unknown[][]; textures: unknown[][]; shades: unknown[][] };
+      got.value = { fills: byKey(v.fills), textures: byKey(v.textures), shades: byKey(v.shades) };
+    }
+    compare(`walkResources ${path}`, got, tsOutcome(() => ({ fills: byKey([...fillsMap.values()]), textures: byKey([...texturesMap.values()]), shades: byKey([...shadesMap.values()]) })));
+  }
+  compare(`dlvpShows ${path}`, outcome(DLVP_SHOWS, [id]), tsOutcome(() =>
+    doc.recs.map((r) => {
+      const s = doc.dlvpShows(r);
+      return s && { layers: s.layers.map((l) => ({ rec: index(l.rec), visibility: l.visibility })), classes: [...s.classes].map(([k, v]) => [k, v]) };
+    }),
+  ));
+  const colours = [0, 1, 7, 255, 256, 257, 258, 300, 4000, 65535, ...Array.from({ length: 40 }, () => Math.floor(rand() * 70000))];
+  compare(`colorOf ${path}`, outcome(COLOR_OF, [id, colours]), tsOutcome(() => colours.map((k) => doc.color(k))));
+}
+
 // ---- (2) the public samples ------------------------------------------------------------------------------------------
 
 function walk(dir: string): string[] {
@@ -243,6 +299,8 @@ for (const f of files) {
     continue;
   }
   compare(`placementsOf ${f.path}`, outcome(PLACEMENTS, [id]), tsOutcome(() => tsPlacements(doc)));
+  // the Model's reads the 3D walk needs, on the held drawing (model_doc.rs, ops 956 to 958), each against the Model's
+  compareModelReads(f.path, doc, id);
   for (const layer of doc.layerRecs) {
     for (const c of layer.children) {
       objects++;
