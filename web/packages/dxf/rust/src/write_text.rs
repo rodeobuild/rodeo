@@ -226,26 +226,27 @@ pub fn mtext_text(s: &str, version: &str) -> String {
     out
 }
 
-/// Handles, the hexadecimal ids (dxfModern.ts's Handles): they start at 1, and seed is the first one not yet used.
+/// Handles, the hexadecimal ids (dxfModern.ts's Handles): they start at 1, and seed is the first one not yet used. A clone
+/// shares the counter, as the TypeScript's `{ ...ctx }` shares its Handles object.
 #[derive(Default, Clone, Debug)]
 pub struct Handles {
-    last: u64,
+    last: std::rc::Rc<std::cell::Cell<u64>>,
 }
 
 impl Handles {
     /// A counter that has handed out `last` handles already (the TypeScript's Handles after that many next() calls).
     pub fn at(last: u64) -> Handles {
-        Handles { last }
+        Handles { last: std::rc::Rc::new(std::cell::Cell::new(last)) }
     }
     /// How many handles have been handed out.
     pub fn last(&self) -> u64 {
-        self.last
+        self.last.get()
     }
     pub fn next(&mut self) -> String {
-        self.last += 1;
-        format!("{:X}", self.last)
+        self.last.set(self.last.get() + 1);
+        format!("{:X}", self.last.get())
     }
     pub fn seed(&self) -> String {
-        format!("{:X}", self.last + 1)
+        format!("{:X}", self.last.get() + 1)
     }
 }

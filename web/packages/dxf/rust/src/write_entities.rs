@@ -45,9 +45,17 @@ pub struct Ctx {
 #[derive(Clone, Debug)]
 pub struct Writer {
     pub buf: Vec<u16>,
+    /// where each line ends in `buf` (after its newline), so the pieces are cut as joinParts cuts the TypeScript's lines
+    pub ends: Vec<usize>,
     pub pen: Option<Ink>,
     pub paper: bool,
     pub ctx: Option<Ctx>,
+}
+
+impl Default for Writer {
+    fn default() -> Writer {
+        Writer::new(None, false)
+    }
 }
 
 /// `if (x)` for a number: not 0, not NaN.
@@ -62,23 +70,56 @@ pub fn ns(n: f64) -> String {
 
 impl Writer {
     pub fn new(ctx: Option<Ctx>, paper: bool) -> Writer {
-        Writer { buf: Vec::new(), pen: None, paper, ctx }
+        Writer { buf: Vec::new(), ends: Vec::new(), pen: None, paper, ctx }
     }
 
     /// `pair(code, value)`: the code and the value, each on a line.
     pub fn pair(&mut self, code: &str, value: &str) {
         self.buf.extend(code.encode_utf16());
-        self.buf.push(10);
+        self.end_line();
         self.buf.extend(value.encode_utf16());
-        self.buf.push(10);
+        self.end_line();
     }
 
     /// `pair(code, value)` for a value in UTF-16 units (a text that may hold a half surrogate pair).
     pub fn pair_units(&mut self, code: &str, value: &[u16]) {
         self.buf.extend(code.encode_utf16());
-        self.buf.push(10);
+        self.end_line();
         self.buf.extend_from_slice(value);
+        self.end_line();
+    }
+
+    fn end_line(&mut self) {
         self.buf.push(10);
+        self.ends.push(self.buf.len());
+    }
+
+    /// `append(other)`: another writer's lines after these, as they are.
+    pub fn append(&mut self, other: &Writer) {
+        let base = self.buf.len();
+        self.buf.extend_from_slice(&other.buf);
+        self.ends.extend(other.ends.iter().map(|e| e + base));
+    }
+
+    /// `parts()`: the lines as pieces, each about 16M UTF-16 units at most (joinParts with a newline after each line), as
+    /// UTF-16 units. A piece of the TypeScript's lines is the same run of this buffer.
+    pub fn parts(&self) -> Vec<Vec<u16>> {
+        const PART_CHARS: usize = 16 * 1024 * 1024;
+        let mut out = Vec::new();
+        let n = self.ends.len();
+        let mut from = 0usize;
+        let mut chars = 0usize;
+        for i in 0..n {
+            let start = if i == 0 { 0 } else { self.ends[i - 1] };
+            chars += self.ends[i] - start;
+            if chars >= PART_CHARS || i == n - 1 {
+                let from_start = if from == 0 { 0 } else { self.ends[from - 1] };
+                out.push(self.buf[from_start..self.ends[i]].to_vec());
+                from = i + 1;
+                chars = 0;
+            }
+        }
+        out
     }
 
     /// `str(s)`: group 1 text as this file stores it (fitText after R12, else dxfString), in UTF-16 units.
