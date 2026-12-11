@@ -86,6 +86,11 @@ pub mod container;
 pub mod decode;
 pub mod dview;
 pub mod fonts;
+pub mod formula_ast;
+pub mod formula_names;
+pub mod formula_ops;
+pub mod formula_text;
+pub mod formula_tokens;
 pub mod geometry;
 pub mod geom;
 pub mod held;
@@ -365,6 +370,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         260..=279 => return worksheet::call(op, &input),
         280..=299 => return worksheet_db::call(op, &input),
         300..=339 => return worksheet_items::call(op, &input),
+        340..=419 => return formula_ops::call(op, &input),
         160..=199 => return decode::call(op, input),
         200..=235 => return geometry::call(op, input),
         _ => return Err(format!("no operation {op}")),

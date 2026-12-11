@@ -1,0 +1,568 @@
+// Checks vwx.wasm's formula slice (rust/src/formula_names.rs, formula_ast.rs, formula_text.rs, formula_tokens.rs and
+// formula_ops.rs; ops 340 to 364) against the TypeScript (formula/names.ts, text.ts, tokens.ts), to the bit.
+// Run from web/:
+//   npx tsx packages/vwx/src/vwxFormulaWasm.check.ts </dev/null
+//
+// Names: every table entry (settled and unsettled) and made-up names in several cases, as each lookup.
+// Samples: every formula cell and database criteria stream of every public sample under VWX_SAMPLES (default
+// ~/Desktop/openvwx-scratch/version-samples/vwx, recursively): decoded, re-encoded, printed (toText) and parsed back from
+// its text, each result compared. Seeded made-up input: random trees of every node kind (deep, odd numbers, unicode and
+// lone surrogates, unknown tokens), random formula texts from the language's pieces and from raw characters, and
+// random token streams (cut short, bytes changed, appended to). Errors are compared by message; a hand-off to the
+// TypeScript (to_typescript) is counted, not failed. A trap or any difference fails.
+// Ends with timings: decode, print and parse of every sample formula, the TypeScript against the module, warm.
+// Evaluation is not in this slice yet (the engine's ops come with it).
+
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { differ, HandedToTypeScript } from "@rodeo.build/format";
+import { openVwx } from "./index.ts";
+import { type Rec } from "./records.ts";
+import { u16, u32 } from "./bytes.ts";
+import { wasm } from "./wasm.ts";
+import { type Node, type StringToken } from "./formula/ast.ts";
+import { decode, encode, fromExtended, unwritable } from "./formula/tokens.ts";
+import { cellText, parse, toText, type ParseContext } from "./formula/text.ts";
+import * as N from "./formula/names.ts";
+import { readFormat, RECORD_FORMAT, type FormatDef } from "./params.ts";
+import { gridAt, cellAt, rowAt, FORMAT_SIZE, RESULT_SIZE, SHEET_COUNTS, SHEET_TABLE, KIND_FORMULA, ROW_DATABASE } from "./worksheet.ts";
+
+const t0 = performance.now();
+await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
+
+let compared = 0;
+let failures = 0;
+const handed = new Map<string, number>();
+const shown: string[] = [];
+
+function fail(what: string): void {
+  failures++;
+  if (shown.length < 20) shown.push(what);
+}
+
+function count(label: string): void {
+  handed.set(label, (handed.get(label) ?? 0) + 1);
+}
+
+/** Waits (a bounded time) for the module to be in use again: a trap leaves it renewing in the background. */
+async function ready(): Promise<void> {
+  for (let i = 0; i < 200 && !wasm.inUse(); i++) await new Promise((r) => setTimeout(r, 50));
+}
+
+/** The TypeScript's value, or its error message. */
+function outcome(f: () => unknown): { value?: unknown; error?: string } {
+  try {
+    return { value: f() };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** The module's result for `op` against the TypeScript's, to the bit (differ), errors by message. */
+async function same(label: string, op: number, input: unknown[], ts: () => unknown): Promise<void> {
+  compared++;
+  if (compared % 5000 === 0) console.log(`${compared} comparisons, ${((performance.now() - t0) / 1000).toFixed(1)} s, at ${label}`);
+  await ready();
+  let rust: unknown;
+  let rustError: string | undefined;
+  try {
+    rust = wasm.strict(op, input);
+  } catch (e) {
+    if (e instanceof HandedToTypeScript) {
+      count(`op ${op}`);
+      return;
+    }
+    // an input string with an unpaired surrogate can't be passed to WebAssembly: the TypeScript reads it
+    if ((e as Error).message.includes("unpaired surrogate")) {
+      count(`op ${op} (lone surrogate in the input)`);
+      return;
+    }
+    rustError = (e as Error).message;
+  }
+  const want = outcome(ts);
+  if (rustError !== undefined || want.error !== undefined) {
+    if (rustError !== want.error) fail(`${label}: the module gave ${rustError ?? "a value"}, the TypeScript ${want.error ?? "a value"}`);
+    return;
+  }
+  const d = differ(rust, want.value);
+  if (d) fail(`${label}: ${d}`);
+}
+
+/** mulberry32: a seeded generator, so a failure's seed reproduces it. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---- names -------------------------------------------------------------------------------------------------------
+
+const tokenList: number[] = [0, -0, 1, 2, 0x0690, 0xffff, 12345, -999, 2 ** 31, NaN, 1.5, -1.5, Infinity];
+for (const m of [N.FUNCTIONS, N.KEYWORDS, N.OPERATORS, N.UNSETTLED_OPERATORS, N.UNSETTLED_FUNCTIONS]) tokenList.push(...m.keys());
+for (let t = -125; t <= 0; t++) tokenList.push(t);
+const nameList = ["SUM", "sum", "Sum", "LOG10", "", "x", "IN", "in", "K0348", "k0348", "{00e4}", "<=", "+", "R", "EF_A", "ſum", "ıN", "ß", "\ud800"];
+for (const m of [N.FUNCTIONS, N.KEYWORDS, N.OPERATORS]) for (const name of m.values()) nameList.push(name, name.toLowerCase());
+for (const name of N.UNSETTLED_FUNCTIONS.values()) nameList.push(name, name.toLowerCase());
+for (const name of N.UNSETTLED_OPERATORS.values()) nameList.push(name);
+
+for (const t of tokenList) {
+  await same(`functionName ${t}`, 340, [t], () => N.functionName(t));
+  await same(`keywordName ${t}`, 342, [t], () => N.keywordName(t));
+  await same(`operatorSymbol ${t}`, 344, [t], () => N.operatorSymbol(t));
+  await same(`anyOperatorSymbol ${t}`, 346, [t], () => N.anyOperatorSymbol(t));
+  await same(`anyFunctionName ${t}`, 348, [t], () => N.anyFunctionName(t));
+  await same(`hex4 ${t}`, 350, [t], () => N.hex4(t));
+}
+for (const name of nameList) {
+  await same(`functionToken ${name}`, 341, [name], () => N.functionToken(name));
+  await same(`keywordToken ${name}`, 343, [name], () => N.keywordToken(name));
+  await same(`operatorToken ${name}`, 345, [name], () => N.operatorToken(name));
+  await same(`anyOperatorToken ${name}`, 347, [name], () => N.anyOperatorToken(name));
+  await same(`anyFunctionToken ${name}`, 349, [name], () => N.anyFunctionToken(name));
+}
+
+// ---- cellText and fromExtended ---------------------------------------------------------------------------------
+
+const cellSeeds = [0, 1, 25, 26, 27, 701, 702, 703, 18277, 0.5, 2.5, 25.999, -1, -0.5, NaN, 1e15];
+for (const row of cellSeeds) {
+  for (const col of cellSeeds) {
+    for (const [ar, ac] of [
+      [false, false],
+      [true, false],
+      [false, true],
+      [true, true],
+    ] as const) {
+      await same(`cellText ${row} ${col}`, 351, [row, col, ar, ac], () => cellText(row, col, ar, ac));
+    }
+  }
+}
+
+{
+  const rnd = rng(7);
+  for (let k = 0; k < 4000; k++) {
+    const b = new Uint8Array(10);
+    for (let i = 0; i < 10; i++) b[i] = Math.floor(rnd() * 256);
+    if (k % 3 === 0) b[9] = (b[9] & 0x80) | (Math.floor(rnd() * 0x40) + 0x3f); // exponents near 1
+    if (k % 7 === 0) b.fill(0, 0, 8); // mantissa zero
+    await same(`fromExtended ${k}`, 352, [b], () => fromExtended(b));
+  }
+}
+
+// ---- the sample drawings: every formula and criteria stream ------------------------------------------------------
+
+interface Stream {
+  bytes: Uint8Array;
+  at: { row: number; col: number };
+  ctx: ParseContext;
+  ctxArgs: { names: [string, number][]; fields: [string, string, number, number][]; at: [number, number] };
+  label: string;
+}
+
+const SAMPLES = process.env.VWX_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
+
+function sampleFiles(dir: string, out: string[] = []): string[] {
+  let entries: string[];
+  try {
+    entries = readdirSync(dir).sort();
+  } catch {
+    return out;
+  }
+  for (const name of entries) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) sampleFiles(p, out);
+    else if (name.toLowerCase().endsWith(".vwx")) out.push(p);
+  }
+  return out;
+}
+
+function allRecs(recs: readonly Rec[], out: Rec[] = []): Rec[] {
+  for (const r of recs) {
+    out.push(r);
+    allRecs(r.children, out);
+  }
+  return out;
+}
+
+/** The parse context of a drawing: its name table and the record formats' fields, as the corpus check builds them. */
+function contextOf(doc: { recs: Rec[]; names: Map<number, string> }): {
+  ctx: ParseContext;
+  names: [string, number][];
+  fields: [string, string, number, number][];
+} {
+  const byName = new Map<string, number>();
+  for (const [i, n] of doc.names) if (!byName.has(n)) byName.set(n, i);
+  const formats = new Map<number, FormatDef>();
+  for (const r of allRecs(doc.recs)) {
+    if (r.type === RECORD_FORMAT && !formats.has(r.nameIndex)) formats.set(r.nameIndex, readFormat(r.data));
+  }
+  const names = [...byName] as [string, number][];
+  const fields: [string, string, number, number][] = [];
+  for (const [rec, idx] of byName) {
+    const fmt = formats.get(idx);
+    if (!fmt) continue;
+    const seen = new Set<string>();
+    for (const f of fmt.fields) {
+      if (seen.has(f.name)) continue;
+      seen.add(f.name);
+      fields.push([rec, f.name, f.type, f.off]);
+    }
+  }
+  const ctx: ParseContext = {
+    nameIndex: (n) => byName.get(n) ?? 0,
+    field: (rec, f) => {
+      const hit = fields.find((x) => x[0] === rec && x[1] === f);
+      return hit ? { type: hit[2], offset: hit[3] } : null;
+    },
+  };
+  return { ctx, names, fields };
+}
+
+const streams: Stream[] = [];
+for (const path of sampleFiles(SAMPLES)) {
+  const buf = readFileSync(path);
+  const session = openVwx(new Uint8Array(buf.buffer, buf.byteOffset, buf.length), "formula.vwx") as unknown as {
+    doc: { recs: Rec[]; names: Map<number, string> };
+  };
+  const { ctx, names, fields } = contextOf(session.doc);
+  for (const rec of session.doc.recs) {
+    if (rec.type !== 18) continue; // WORKSHEET
+    const d = rec.data;
+    const g = gridAt(d, SHEET_COUNTS, SHEET_TABLE);
+    if (!g) continue;
+    for (let r = 0; r < g.rows; r++) {
+      const head = rowAt(g, r);
+      if (head !== null && u16(d, head) === ROW_DATABASE) {
+        const clen = u32(d, head + 14);
+        if (head + 18 + clen <= d.length) {
+          streams.push({ bytes: d.slice(head + 18, head + 18 + clen), at: { row: r, col: 0 }, ctx: { ...ctx, at: { row: r, col: 0 } }, ctxArgs: { names, fields, at: [r, 0] }, label: path });
+        }
+      }
+      for (let c = 0; c < g.cols; c++) {
+        const p = cellAt(g, r, c);
+        if (p === null || d[p + FORMAT_SIZE] !== KIND_FORMULA) continue;
+        const len = u32(d, p + FORMAT_SIZE + 2);
+        const start = p + FORMAT_SIZE + 6 + RESULT_SIZE;
+        if (start + len > d.length) continue;
+        streams.push({ bytes: d.slice(start, start + len), at: { row: r, col: c }, ctx: { ...ctx, at: { row: r, col: c } }, ctxArgs: { names, fields, at: [r, c] }, label: path });
+      }
+    }
+  }
+}
+
+let decodedOk = 0;
+let exact = 0;
+let texts = 0;
+let sameTree = 0;
+let treeDiffer = 0;
+let parseFailed = 0;
+const sampleTrees: Node[] = [];
+const sampleTexts: { text: string; s: Stream }[] = [];
+for (const s of streams) {
+  await same("decode sample", 362, [s.bytes], () => decode(s.bytes));
+  let tree: Node | undefined;
+  try {
+    tree = decode(s.bytes);
+  } catch {
+    continue;
+  }
+  decodedOk++;
+  sampleTrees.push(tree);
+  await same("unwritable sample", 364, [tree], () => unwritable(tree as Node));
+  let back: Uint8Array | undefined;
+  try {
+    back = encode(tree);
+  } catch {
+    back = undefined;
+  }
+  if (back) {
+    if (back.length === s.bytes.length && back.every((b, i) => b === s.bytes[i])) exact++;
+    await same("encode sample", 363, [tree], () => encode(tree as Node));
+  }
+  await same("toText sample", 361, [tree, s.at], () => toText(tree as Node, s.at));
+  let text: string | undefined;
+  try {
+    text = toText(tree, s.at);
+  } catch {
+    text = undefined;
+  }
+  if (text !== undefined) {
+    texts++;
+    try {
+      const again = parse(text, s.ctx);
+      if (differ(again, tree) === "") sameTree++;
+      else treeDiffer++;
+    } catch {
+      parseFailed++;
+    }
+    sampleTexts.push({ text, s });
+    await same("parse sample", 360, [text, s.ctxArgs], () => parse(text as string, s.ctx));
+  }
+}
+console.log(
+  `samples: ${streams.length} streams, ${decodedOk} decoded, ${exact} byte-exact on re-encode, ${texts} printed; ` +
+    `TypeScript parse of each print: same tree ${sameTree}, different ${treeDiffer}, failed ${parseFailed}`,
+);
+
+// ---- made-up trees -----------------------------------------------------------------------------------------------
+
+const STR_TOKS = [0x065b, 0x0695, 0x0696] as StringToken[];
+const OPS = [0x0647, 0x0646, 0x064f, 0x0648, 0x0654, -1, -2, -3, -4, -5, -6, -7, -8, 0x0641, 0x0682, 0x1234, -999];
+
+function genNode(rnd: () => number, depth: number): Node {
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)] as T;
+  const odd = [0, -0, 1.5, 1e300, 5e-324, NaN, Infinity, -Infinity, 0.1, 2 ** 53, 65.7];
+  const str = ["", "a'b", "xyz", "Sheet 1", "\ud800", "é", "'", "a\u0000b"];
+  const leaf = depth <= 0 || rnd() < 0.35;
+  const k = leaf ? pick(["num", "int", "str", "word", "bool", "field", "sheet", "cell", "kw"]) : pick(["call", "neg", "if", "op", "post", "paren", "set", "range", "cell", "kw", "op", "call"]);
+  const cell = (): Node & { k: "cell" } => ({
+    k: "cell",
+    row: rnd() < 0.1 ? -1 : Math.floor(rnd() * 60),
+    col: rnd() < 0.1 ? pick(odd) : Math.floor(rnd() * 800),
+    absRow: rnd() < 0.5,
+    absCol: rnd() < 0.5,
+  });
+  switch (k) {
+    case "num":
+      return { k: "num", v: rnd() < 0.5 ? pick(odd) : (rnd() - 0.5) * 10 ** Math.floor(rnd() * 30 - 10) };
+    case "int":
+      return { k: "int", v: rnd() < 0.8 ? Math.floor(rnd() * 200) - 100 : pick([2 ** 31 - 1, -(2 ** 31), 2 ** 31, 1.5, NaN]) };
+    case "str":
+      return { k: "str", v: pick(str), ref: Math.floor(rnd() * 4), tok: pick(STR_TOKS) };
+    case "word":
+      return { k: "word", v: pick(["EF_A", "x*", "abc", "T", "C", "EF_*", "a?"]) };
+    case "bool":
+      return { k: "bool", v: rnd() < 0.5 };
+    case "field":
+      return {
+        k: "field",
+        rec: pick(["Rec", "a b", "it's", ""]),
+        recRef: Math.floor(rnd() * 4),
+        recQuoted: rnd() < 0.5,
+        field: pick(["fld", "Area", "x'y"]),
+        type: Math.floor(rnd() * 65536),
+        offset: Math.floor(rnd() * 65536),
+        fieldQuoted: rnd() < 0.5,
+      };
+    case "sheet":
+      return { k: "sheet", sheet: pick(["S", "Sheet 2", "it's"]), ref: Math.floor(rnd() * 4), dRow: Math.floor(rnd() * 11) - 5, dCol: rnd() < 0.1 ? -0 : Math.floor(rnd() * 11) - 5 };
+    case "cell":
+      return cell();
+    case "range":
+      return { k: "range", a: cell(), b: cell() };
+    case "kw":
+      return rnd() < 0.8 ? { k: "kw", id: pick([...N.KEYWORDS.keys()]), ...(rnd() < 0.3 ? { mark: true } : {}) } : { k: "kw", id: 0x1111 };
+    case "call": {
+      const fn = rnd() < 0.7 ? pick([...N.FUNCTIONS.keys(), ...N.UNSETTLED_FUNCTIONS.keys()]) : pick([0x0c0c, -777, 0x1, 0x029a]);
+      const n = Math.floor(rnd() * 4);
+      const args = Array.from({ length: n }, () => genNode(rnd, depth - 1));
+      return rnd() < 0.2 ? { k: "call", fn, args, empty: rnd() < 0.7 ? true : false } : { k: "call", fn, args };
+    }
+    case "neg":
+      return { k: "neg", a: genNode(rnd, depth - 1) };
+    case "if":
+      return { k: "if", test: genNode(rnd, depth - 1), then: genNode(rnd, depth - 1), else: genNode(rnd, depth - 1) };
+    case "op":
+      return { k: "op", op: pick(OPS), a: genNode(rnd, depth - 1), b: genNode(rnd, depth - 1) };
+    case "post":
+      return { k: "post", op: 0x00e4, a: genNode(rnd, depth - 1) };
+    case "paren":
+      return { k: "paren", a: genNode(rnd, depth - 1) };
+    case "set": {
+      const items = Array.from({ length: Math.floor(rnd() * 4) }, () => genNode(rnd, depth - 1));
+      return rnd() < 0.3 ? { k: "set", items, mark: true } : { k: "set", items };
+    }
+  }
+  return { k: "num", v: 0 };
+}
+
+{
+  const rnd = rng(11);
+  for (let i = 0; i < 2500; i++) {
+    const tree = genNode(rnd, 1 + (i % 6));
+    const at = rnd() < 0.5 ? undefined : { row: Math.floor(rnd() * 20), col: Math.floor(rnd() * 20) };
+    await same(`toText tree ${i}`, 361, [tree, at], () => toText(tree, at));
+    await same(`unwritable tree ${i}`, 364, [tree], () => unwritable(tree));
+    await same(`encode tree ${i}`, 363, [tree], () => encode(tree));
+  }
+}
+
+// ---- made-up formula texts ---------------------------------------------------------------------------------------
+
+const PIECES = [
+  "1", "2.5", "1e3", ".5", "1.", "3E-2", "99999999999", "A1", "$B$2", "AA10", "ZZZZ1", "a1", "K0348", "R", "L", "PON", "NOTINDLVP",
+  "'Sheet'", "'it''s'", "'x", "'Rec'", "+", "-", "*", "/", "^", "=", "<>", "<=", ">=", "<", ">", "&", "|", "(", ")", "IF(",
+  "SUM(", "COUNT(", "AREA(", "DATABASE(", "LOG10(", "TRUE", "FALSE", "IN", "IN [", "[", "]", "[1, 2]", ",", ";", "EF_*", "x*",
+  "T", "C", "ALL", "Rec.fld", "'Rec'.'fld'", "Rec.Nope", "Sheet:B2", "'S':R[1]C[-1]", "'S':R[-0]C[0]", "'S':$C$3", "{00E4}", "{00e4}",
+  "{00E", "..", "A1..B3", "A1..", " ", "\t", "x", " ", "ı", "ſ", "\ud800", "%", "@", "\"", "_", "9", "Q9", "Z", "A$1", "$A1",
+];
+const RAW = "ABCDEFGHKRSTWabcdefkrstw0123456789.+-*/^=<>&|()[]{},;:'\"$ \t_?!#";
+
+function genText(rnd: () => number): string {
+  if (rnd() < 0.4) {
+    let s = "";
+    const n = 1 + Math.floor(rnd() * 14);
+    for (let i = 0; i < n; i++) s += rnd() < 0.8 ? PIECES[Math.floor(rnd() * PIECES.length)] : rnd() < 0.5 ? " " : "";
+    return rnd() < 0.5 ? "=" + s : s;
+  }
+  let s = "";
+  const n = 1 + Math.floor(rnd() * 24);
+  for (let i = 0; i < n; i++) s += RAW[Math.floor(rnd() * RAW.length)];
+  return s;
+}
+
+const ctxFake: ParseContext = {
+  nameIndex: (n) => (n === "Rec" ? 1 : n === "Sheet" ? 2 : n === "S" ? 3 : n === "it's" ? 4 : n === "Sheet 2" ? 5 : 0),
+  field: (rec, f) => (rec === "Rec" && f === "fld" ? { type: 5, offset: 8 } : rec === "Rec" && f === "Area" ? { type: 6, offset: 16 } : null),
+  at: { row: 3, col: 4 },
+};
+const ctxFakeArgs = {
+  names: [
+    ["Rec", 1],
+    ["Sheet", 2],
+    ["S", 3],
+    ["it's", 4],
+    ["Sheet 2", 5],
+  ] as [string, number][],
+  fields: [
+    ["Rec", "fld", 5, 8],
+    ["Rec", "Area", 6, 16],
+  ] as [string, string, number, number][],
+  at: [3, 4] as [number, number],
+};
+
+{
+  const rnd = rng(23);
+  for (let i = 0; i < 6000; i++) {
+    const text = genText(rnd);
+    const ctx = i % 2 === 0 ? ctxFake : (streams[i % Math.max(1, streams.length)]?.ctx ?? ctxFake);
+    const args = i % 2 === 0 ? ctxFakeArgs : (streams[i % Math.max(1, streams.length)]?.ctxArgs ?? ctxFakeArgs);
+    await same(`parse text ${i}`, 360, [text, args], () => parse(text, ctx));
+  }
+}
+
+// ---- made-up token streams ----------------------------------------------------------------------------------------
+
+{
+  const rnd = rng(31);
+  const bases: Uint8Array[] = [];
+  for (const s of streams.slice(0, 200)) bases.push(s.bytes);
+  for (let i = 0; i < 2000; i++) {
+    let b: Uint8Array;
+    if (i % 5 === 0) {
+      b = new Uint8Array(Math.floor(rnd() * 40));
+      for (let k = 0; k < b.length; k++) b[k] = Math.floor(rnd() * 256);
+    } else {
+      const base = bases.length ? bases[Math.floor(rnd() * bases.length)]! : new Uint8Array(0);
+      if (i % 5 === 1) b = base.slice(0, Math.floor(rnd() * (base.length + 1)));
+      else if (i % 5 === 2) {
+        b = base.slice();
+        for (let k = 0; k < 1 + Math.floor(rnd() * 3); k++) if (b.length) b[Math.floor(rnd() * b.length)] = Math.floor(rnd() * 256);
+      } else if (i % 5 === 3) {
+        b = new Uint8Array(base.length + 2);
+        b.set(base);
+        b.set([0x90, 0x06], base.length);
+      } else {
+        b = base.slice(0, Math.max(0, base.length - 2));
+        b = new Uint8Array([...b, 0x95, 0x02, 0xff, 0xff, 0xff, 0xff, 0x90, 0x06]);
+      }
+    }
+    await same(`decode stream ${i}`, 362, [b], () => decode(b));
+  }
+}
+
+// ---- timings ----------------------------------------------------------------------------------------------------
+
+function time(label: string, reps: number, f: () => void): number {
+  f();
+  const t = performance.now();
+  for (let r = 0; r < reps; r++) f();
+  const ms = (performance.now() - t) / reps;
+  console.log(`  ${label}: ${ms.toFixed(1)} ms`);
+  return ms;
+}
+
+const timed = streams;
+const decodeTs = (): void => {
+  for (const s of timed) {
+    try {
+      decode(s.bytes);
+    } catch {
+      /* the stream's own error */
+    }
+  }
+};
+const decodeWasm = (): void => {
+  for (const s of timed) {
+    try {
+      wasm.strict(362, [s.bytes]);
+    } catch {
+      /* counted by same */
+    }
+  }
+};
+console.log(`timings over ${timed.length} sample formula streams (warm, copy in and out included):`);
+if (timed.length) {
+  const a = time("decode, TypeScript", 3, decodeTs);
+  const b = time("decode, module", 3, decodeWasm);
+  console.log(`  decode: module is ${(a / b).toFixed(2)} times the TypeScript's speed`);
+}
+const printable = sampleTrees.slice(0, 600);
+const printTs = (): void => {
+  for (const t of printable) {
+    try {
+      toText(t, { row: 1, col: 1 });
+    } catch {
+      /* the tree's own error */
+    }
+  }
+};
+const printWasm = (): void => {
+  for (const t of printable) {
+    try {
+      wasm.strict(361, [t, { row: 1, col: 1 }]);
+    } catch {
+      /* counted by same */
+    }
+  }
+};
+if (printable.length) {
+  const a = time("toText, TypeScript", 3, printTs);
+  const b = time("toText, module", 3, printWasm);
+  console.log(`  toText: module is ${(a / b).toFixed(2)} times the TypeScript's speed`);
+}
+const parseTimed = sampleTexts;
+const parseTs = (): void => {
+  for (const { text, s } of parseTimed) {
+    try {
+      parse(text, s.ctx);
+    } catch {
+      /* the text's own error */
+    }
+  }
+};
+const parseWasm = (): void => {
+  for (const { text, s } of parseTimed) {
+    try {
+      wasm.strict(360, [text, s.ctxArgs]);
+    } catch {
+      /* counted by same */
+    }
+  }
+};
+if (parseTimed.length) {
+  const a = time("parse, TypeScript", 3, parseTs);
+  const b = time("parse, module", 3, parseWasm);
+  console.log(`  parse: module is ${(a / b).toFixed(2)} times the TypeScript's speed`);
+}
+
+const hand = [...handed].map(([k, v]) => `${k}: ${v}`).join(", ");
+console.log(`handed to the TypeScript: ${handed.size ? hand : "none"}`);
+console.log(`${compared} comparisons, ${shown.length ? `${failures} FAILED` : "0 failures"}, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+for (const s of shown) console.log(`  ${s}`);
+if (failures) process.exit(1);
