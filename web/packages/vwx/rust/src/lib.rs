@@ -40,6 +40,42 @@
 //!  51  treeParents(lo, hi, kind)                        records.ts         -> Int32Array (parent index, -1 for a root)
 //!  52  joinRecords(records)                             records.ts         -> Uint8Array
 //!  53  writeContainer(header, raw)                      container.ts       -> Uint8Array
+//! 200  readWall(d)                                   geometry.ts        -> {start, end, thickness, top, bottom} | null
+//! 201  lightAim(d)                                    geometry.ts        -> number
+//! 202  viewportScaleAt(d)                             geometry.ts        -> number | null
+//! 203  viewportScale(d)                               geometry.ts        -> number | null
+//! 204  onViewportSheet(g)                             geometry.ts        -> boolean
+//! 205  isOnSheetTagData(d)                            geometry.ts        -> boolean
+//! 206  isViewportCrop(g)                              geometry.ts        -> boolean
+//! 207  isViewportAnnotations(g)                       geometry.ts        -> boolean
+//! 208  viewportGroupDrawn(g)                          geometry.ts        -> boolean
+//! 209  viewportDrawsCache(r)                          geometry.ts        -> boolean
+//! 210  cachedTextPlacement(r)                         geometry.ts        -> Affine | null
+//! 211  viewportDrawOrder(groups)                      geometry.ts        -> the groups' indices, in drawing order
+//! 212  viewportIsPlan(d)                              geometry.ts        -> boolean
+//! 213  viewportListAt(d)                              geometry.ts        -> {at, layers, classes} | null
+//! 214  viewportEntryAt(at, i)                         geometry.ts        -> number
+//! 215  viewportLists(d)                               geometry.ts        -> {layers, classes} | null
+//! 216  modelGroupPlan(d)                              geometry.ts        -> BBox | null
+//! 217  standsUp(shape, plan)                          geometry.ts        -> boolean
+//! 218  bboxOfPoints(points)                           geometry.ts        -> BBox | null
+//! 219  arcBounds(shape)                               geometry.ts        -> BBox | null
+//! 220  readRectFrame(d)                               geometry.ts        -> RectFrame
+//! 221  rectCorners(frame)                             geometry.ts        -> Pt[]
+//! 222  roundedRectPoints(frame, rx, ry)               geometry.ts        -> Pt[]
+//! 223  rectFrameOf(d)                                 geometry.ts        -> RectFrame | null
+//! 224  rectFrameIn(rec)                               geometry.ts        -> RectFrame | null
+//! 225  staleRectBounds(rec)                           geometry.ts        -> BBox | null
+//! 226  readTextFrame(d, text)                         geometry.ts        -> TextFrame
+//! 227  textTop(frame)                                 geometry.ts        -> number
+//! 228  textCorners(frame)                             geometry.ts        -> Pt[]
+//! 229  textBaselines(shape)                           geometry.ts        -> {size, angle, hAlign, lines} | null
+//! 230  polylineOutline(points, kinds, closed)         geometry.ts        -> Pt[]
+//! 231  circumradius(a, b, c)                          geometry.ts        -> number
+//! 232  cubicControls(points, kinds, closed)           geometry.ts        -> (Pt | null)[]
+//! 233  filletArcs(vertices, closed)                   geometry.ts        -> (FilletArc | null)[]
+//! 234  decodeShape(rec)                               geometry.ts        -> Shape | null
+//! 235  decodeShapes(recs)                             geometry.ts        -> (Shape | null)[] (the list, one call)
 
 pub mod affine;
 pub mod attrs;
@@ -50,6 +86,7 @@ pub mod container;
 pub mod decode;
 pub mod dview;
 pub mod fonts;
+pub mod geometry;
 pub mod geom;
 pub mod held;
 pub mod hatch_lines;
@@ -328,7 +365,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         260..=279 => return worksheet::call(op, &input),
         280..=299 => return worksheet_db::call(op, &input),
         300..=339 => return worksheet_items::call(op, &input),
-        160..=219 => return decode::call(op, input),
+        160..=199 => return decode::call(op, input),
+        200..=235 => return geometry::call(op, input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

@@ -52,6 +52,45 @@ import { nurbsCurvePoints, nurbsPlanPoints, readNurbsCurves } from "./vwxNurbs.t
 import { anyHeld, chunkSum, HOLD_MIN, heldPart, holdPlan, mimeName, tokenOf } from "./held.ts";
 import { wasm } from "./wasm.ts";
 import type { Rec } from "./records.ts";
+import {
+  arcBounds,
+  bboxOfPoints,
+  cachedTextPlacement,
+  circumradius,
+  cubicControls,
+  decodeShape,
+  filletArcs,
+  isOnSheetTagData,
+  isViewportAnnotations,
+  isViewportCrop,
+  lightAim,
+  modelGroupPlan,
+  onViewportSheet,
+  polylineOutline,
+  readRectFrame,
+  readTextFrame,
+  readWall,
+  rectCorners,
+  rectFrameIn,
+  rectFrameOf,
+  roundedRectPoints,
+  staleRectBounds,
+  standsUp,
+  textBaselines,
+  textCorners,
+  textTop,
+  viewportDrawOrder,
+  viewportDrawsCache,
+  viewportEntryAt,
+  viewportGroupDrawn,
+  viewportIsPlan,
+  viewportListAt,
+  viewportLists,
+  viewportScale,
+  viewportScaleAt,
+} from "./geometry.ts";
+import type { Pt, Shape } from "./types.ts";
+import { encodeUtf16 } from "./bytes.ts";
 
 const t0 = performance.now();
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
@@ -719,6 +758,319 @@ heldChecks();
   timings.push(`held samples: ${records} body and image records, ${((performance.now() - t) / 1000).toFixed(1)} s`);
 }
 console.log(`held: checked (${compared} comparisons so far, ${failures} failures)`);
+
+// ---- geometry.ts: the record readers, the polyline maths and decodeShape (slice 5b: ops 200 to 235, rust/src/geometry.rs)
+
+/** A record as the module reads it: its type, bytes, the records it holds (`down` levels) and the record that holds it. */
+function plain(r: Rec, down = 2, up = true): unknown {
+  return {
+    type: r.type,
+    data: r.data,
+    children: down > 0 ? r.children.map((c) => plain(c, down - 1, false)) : [],
+    parent: up && r.parent ? plain(r.parent, 1, true) : null,
+  };
+}
+
+/** A record with what decodeShape and the frame readers read: its type, bytes and the type and bytes of its parents. */
+function lite(r: Rec): unknown {
+  return { type: r.type, data: r.data, children: [], parent: r.parent ? lite(r.parent) : null };
+}
+
+/** A made-up record as a plain object (the TypeScript reads a Rec by its fields alone). */
+function mkRec(type: number, data: Uint8Array, children: Rec[] = [], parent: Rec | null = null): Rec {
+  return { type, data, children, parent, index: 0 } as unknown as Rec;
+}
+
+const DRAWABLE = [2, 17, 81, 3, 13, 5, 9, 25, 111, 21, 4, 6, 10, 14];
+const KINDS = ["corner", "bezier", "cubic", "arc", "through"] as const;
+const WORDS = [0, 1, 2, 3, 4, 5, 255];
+
+/** A made-up record body of `size` bytes: plausible coordinates, the odd NaN, infinity or -0, and counts that may be wrong. */
+function randomBody(r: Rng, size: number, type: number): Uint8Array {
+  const d = new Uint8Array(size);
+  const view = new DataView(d.buffer);
+  for (let off = 8; off + 8 <= size; off += 8) {
+    const roll = r.next();
+    const v = roll < 0.08 ? r.pick(SPECIAL_REALS) : roll < 0.12 ? r.range(-1e9, 1e9) : r.range(-400, 400);
+    view.setFloat64(off, v, true);
+  }
+  if (size > 0x19) d[0x19] = type;
+  if (size > 0x8d && r.chance(0.5)) d[0x8d] = r.int(0, 2);
+  for (const c of [0x8e, 0xd0, 0xf6, 0x100]) if (c + 2 <= size && r.chance(0.6)) view.setUint16(c, r.chance(0.1) ? 65535 : r.int(0, 40), true);
+  return d;
+}
+
+/** A polyline (21) record's vertices: each a point, a kind word and a radius, every kind and edge flag. */
+function polylineRecord(r: Rng, n: number, closed: number): Uint8Array {
+  const size = 0x90 + 36 * n + 64;
+  const d = randomBody(r, size, 21);
+  const view = new DataView(d.buffer);
+  view.setUint16(0x8e, n, true);
+  d[0x8d] = closed;
+  for (let i = 0; i < n; i++) {
+    const off = 0x90 + 36 * i;
+    const kind = r.pick(WORDS);
+    const word = ((kind << 8) | (r.chance(0.7) ? 0x80 : 0)) >>> 0;
+    view.setUint32(off + 16, word, true);
+    if (r.chance(0.3)) view.setFloat64(off + 20, r.pick([0, 0, 4, 10, -3, 1e9, NaN]), true);
+    if (r.chance(0.1)) view.setFloat64(off + 28, r.pick([0, NaN, 5]), true);
+  }
+  return d;
+}
+
+/** A text (10) record: u16 count at +0xf6, the text as UTF-16LE at the end, a line table and a frame. */
+function textRecord(r: Rng, text: string, lines: number): Uint8Array {
+  const body = encodeUtf16(text);
+  const size = Math.max(0xf8, 0x11e + 2 * lines + 16) + body.length + (r.chance(0.2) ? 0 : 16);
+  const d = randomBody(r, size, 10);
+  const view = new DataView(d.buffer);
+  view.setUint16(0xf6, text.length, true);
+  d.set(body, size - body.length);
+  view.setUint16(0x100, lines, true);
+  let at = 0;
+  for (let i = 0; i < lines - 1; i++) {
+    at += r.int(0, Math.max(1, Math.floor(text.length / Math.max(1, lines))));
+    view.setUint16(0x108 + 2 * i, r.chance(0.2) ? r.int(0, text.length + 3) : at, true);
+  }
+  if (r.chance(0.6)) {
+    view.setFloat64(0xb8, 0, true);
+    view.setFloat64(0xc0, 1, true);
+  }
+  d[0xe8] = r.int(0, 6);
+  d[0xe9] = r.int(0, 4);
+  return d;
+}
+
+/** A group (11) or viewport's aux record: its tag at +0x50. */
+function tagRecord(tag: string): Uint8Array {
+  const d = new Uint8Array(0x60);
+  d[0x19] = 76;
+  for (let i = 0; i < 4; i++) d[0x50 + i] = tag.charCodeAt(i);
+  return d;
+}
+
+let geomCompared = 0;
+function geomSame(op: number, input: unknown[], ts: () => unknown, label: string): void {
+  geomCompared++;
+  same(op, input, ts, label);
+}
+
+/** Every reader that applies to one record, both ways. */
+function recordChecks(rec: Rec, label: string, all = false): void {
+  const d = rec.data;
+  const t = rec.type;
+  // on the raw bytes: the readers that take a record's data alone (for the samples, only the type each one reads)
+  if (all || t === 68) geomSame(200, [d], () => readWall(d), `${label} readWall`);
+  if (all || t === 81) geomSame(201, [d], () => lightAim(d), `${label} lightAim`);
+  if (all || t === 122) geomSame(202, [d], () => viewportScaleAt(d), `${label} viewportScaleAt`);
+  if (all || t === 122) geomSame(203, [d], () => viewportScale(d), `${label} viewportScale`);
+  if (all || t === 76) geomSame(205, [d], () => isOnSheetTagData(d), `${label} isOnSheetTagData`);
+  if (all || t === 122) geomSame(212, [d], () => viewportIsPlan(d), `${label} viewportIsPlan`);
+  if (all || t === 122) geomSame(213, [d], () => viewportListAt(d), `${label} viewportListAt`);
+  if (all || t === 122) geomSame(215, [d], () => viewportLists(d), `${label} viewportLists`);
+  if (all || t === 11) geomSame(216, [d], () => modelGroupPlan(d), `${label} modelGroupPlan`);
+  if (all || t === 3 || t === 13) geomSame(220, [d], () => readRectFrame(d), `${label} readRectFrame`);
+  if (all || t === 3 || t === 13) geomSame(223, [d], () => rectFrameOf(d), `${label} rectFrameOf`);
+  if (all) geomSame(214, [t, 3], () => viewportEntryAt(t, 3), `${label} viewportEntryAt`);
+  // on the records that hold them: groups and viewports
+  if (t === 11 || t === 122) {
+    const g = plain(rec);
+    if (t === 11) {
+      geomSame(204, [g], () => onViewportSheet(rec), `${label} onViewportSheet`);
+      geomSame(206, [g], () => isViewportCrop(rec), `${label} isViewportCrop`);
+      geomSame(207, [g], () => isViewportAnnotations(rec), `${label} isViewportAnnotations`);
+      geomSame(208, [g], () => viewportGroupDrawn(rec), `${label} viewportGroupDrawn`);
+    }
+    geomSame(209, [g], () => viewportDrawsCache(rec), `${label} viewportDrawsCache`);
+    const kids = rec.children.map((c) => plain(c, 1, false));
+    const order = viewportDrawOrder(rec.children);
+    geomSame(211, [kids], () => order.map((c) => rec.children.indexOf(c)), `${label} viewportDrawOrder`);
+  }
+  if (all || t === 10) geomSame(210, [plain(rec, 0, true)], () => cachedTextPlacement(rec), `${label} cachedTextPlacement`);
+  if (all || t === 3 || t === 13 || t === 10) {
+    geomSame(224, [lite(rec)], () => rectFrameIn(rec), `${label} rectFrameIn`);
+    geomSame(225, [lite(rec)], () => staleRectBounds(rec), `${label} staleRectBounds`);
+  }
+  // the shape the record decodes to, and its readers
+  const shapeOut = outcome(() => decodeShape(rec));
+  geomSame(234, [lite(rec)], () => decodeShape(rec), `${label} decodeShape`);
+  if (!shapeOut.ok) return;
+  const s = shapeOut.value as Shape | null;
+  if (!s) return;
+  if (s.points) geomSame(218, [s.points], () => bboxOfPoints(s.points!), `${label} bboxOfPoints`);
+  if (s.kind === "arc") geomSame(219, [s], () => arcBounds(s), `${label} arcBounds`);
+  if (s.text !== undefined) {
+    geomSame(229, [s], () => textBaselines(s), `${label} textBaselines`);
+    const f = outcome(() => readTextFrame(d, s.text!));
+    if (f.ok) {
+      const frame = f.value as ReturnType<typeof readTextFrame>;
+      geomSame(226, [d, s.text], () => readTextFrame(d, s.text!), `${label} readTextFrame`);
+      geomSame(227, [frame], () => textTop(frame), `${label} textTop`);
+      geomSame(228, [frame], () => textCorners(frame), `${label} textCorners`);
+    }
+  }
+  if (s.vertices && s.points) {
+    const pts: Pt[] = s.points;
+    const kinds = s.vertices.map((v: { kind: string }) => v.kind);
+    geomSame(230, [pts, kinds, s.closed], () => polylineOutline(pts, kinds as never, s.closed), `${label} polylineOutline`);
+    geomSame(232, [pts, kinds, s.closed], () => cubicControls(pts, kinds as never, s.closed), `${label} cubicControls`);
+    const verts = s.vertices.map((v: { p: Pt; kind: string; radius: number }) => ({ p: v.p, kind: v.kind, radius: v.radius }));
+    geomSame(233, [verts, s.closed], () => filletArcs(verts as never, s.closed), `${label} filletArcs`);
+  }
+  if (s.points && s.points.length >= 3) {
+    const [a, b, c] = s.points as [Pt, Pt, Pt];
+    geomSame(231, [a, b, c], () => circumradius(a, b, c), `${label} circumradius`);
+  }
+  if (t === 3 || t === 13) {
+    const frame = readRectFrame(d);
+    geomSame(221, [frame], () => rectCorners(frame), `${label} rectCorners`);
+    if (s.roundRect) {
+      const { rx, ry } = s.roundRect;
+      geomSame(222, [frame, rx, ry], () => roundedRectPoints(frame, rx, ry), `${label} roundedRectPoints`);
+    }
+  }
+  if (t === 11 || t === 122) {
+    const plan = modelGroupPlan(d);
+    if (plan) {
+      for (const c of rec.children) {
+        const cs = outcome(() => decodeShape(c));
+        if (cs.ok && cs.value) {
+          const sh = cs.value as Shape;
+          geomSame(217, [sh, plan], () => standsUp(sh, plan), `${label} standsUp`);
+        }
+      }
+    }
+  }
+}
+
+/** Made-up records of every drawable type: every length cut short, corrupted counts, NaN and infinite reals. */
+function geometryMadeUp(): void {
+  const r = new Rng(0x6e0 + 5);
+  const texts = ["", "a", "Entrance door", "ñandú", "日本語の名前", "line one\rline two\nthree", "x".repeat(300), "wrapped text with spaces that break", "\r\n", "emoji 🚪 here"];
+  for (const type of [...DRAWABLE, 11, 122, 76, 68, 24, 113, 0, 7]) {
+    for (let k = 0; k < 40; k++) {
+      const size = r.pick([0x60, 0x80, 0xb0, 0x100, 0x140, 0x200, 0x280]);
+      const body = randomBody(r, size, type);
+      recordChecks(mkRec(type, body), `made-up type ${type} ${k}`, true);
+      if (k % 8 === 0) {
+        // every length short, of the first few records of this type
+        for (let len = 0; len <= Math.min(size, 0x140); len++) recordChecks(mkRec(type, body.subarray(0, len)), `made-up type ${type} cut ${len}`, true);
+      }
+    }
+  }
+  for (let k = 0; k < 40; k++) {
+    recordChecks(mkRec(10, textRecord(r, r.pick(texts), r.pick([1, 2, 3, 7, 1000]))), `made-up text ${k}`, true);
+  }
+  // an extrude's profile (24 holds the rectangle), a generic solid's curve, a viewport with a cache
+  for (let k = 0; k < 60; k++) {
+    const owner = mkRec(24, randomBody(r, 0x100, 24));
+    recordChecks(mkRec(3, randomBody(r, 0xc0, 3), [], owner), `made-up rect in extrude ${k}`, true);
+    const solid = mkRec(113, randomBody(r, 0x100, 113));
+    recordChecks(mkRec(111, randomBody(r, 0x140, 111), [], solid), `made-up nurbs in solid ${k}`, true);
+    const cache = mkRec(11, randomBody(r, 0x100, 11), [mkRec(76, tagRecord("hcac"))]);
+    const cached = mkRec(10, textRecord(r, "cached", 1));
+    const box = mkRec(5, randomBody(r, 0x100, 5), [cached], cache);
+    const cachedInBox = mkRec(10, cached.data, [], box);
+    recordChecks(cachedInBox, `made-up cached text ${k}`, true);
+    const vp = mkRec(122, randomBody(r, 0x400, 122), [cache, mkRec(11, randomBody(r, 0x80, 11), [mkRec(76, tagRecord("porc"))]), mkRec(76, tagRecord("onna"))]);
+    recordChecks(vp, `made-up viewport ${k}`, true);
+    recordChecks(cache, `made-up render group ${k}`, true);
+  }
+  // the polyline maths on their own: every vertex kind, degenerate fillets and arcs, collinear and repeated points
+  const pts: Pt[][] = [
+    [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }],
+    [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 10, y: 0 }],
+    [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 10, y: 0 }],
+    [{ x: 0, y: 0 }, { x: 10, y: 1e-12 }, { x: 20, y: 0 }],
+    [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 0 }],
+    [{ x: NaN, y: 0 }, { x: 10, y: 3 }, { x: 0, y: Infinity }],
+    [{ x: 0, y: 0 }, { x: 5, y: 5 }, { x: 10, y: 0 }, { x: 5, y: -5 }, { x: 0, y: 0 }],
+  ];
+  for (const [i, p] of pts.entries()) {
+    for (const closed of [false, true]) {
+      for (let rep = 0; rep < 12; rep++) {
+        const kinds = p.map(() => (rep === 0 ? undefined : r.pick([...KINDS])));
+        const label = `polyline maths ${i} ${closed} ${rep}`;
+        const kindList = kinds.map((k) => (k === undefined ? "corner" : k));
+        geomSame(230, [p, kinds, closed], () => polylineOutline(p, kinds as never, closed), `${label} outline`);
+        geomSame(232, [p, kindList, closed], () => cubicControls(p, kindList as never, closed), `${label} controls`);
+        const verts = p.map((v, j) => ({ p: v, kind: kindList[j], radius: r.pick([0, 1, 3, 50, NaN, -2]) }));
+        geomSame(233, [verts, closed], () => filletArcs(verts as never, closed), `${label} fillets`);
+      }
+    }
+  }
+  for (let k = 0; k < 200; k++) {
+    const a = { x: r.range(-5, 5), y: r.range(-5, 5) };
+    const b = { x: r.range(-5, 5), y: r.range(-5, 5) };
+    const c = r.chance(0.2) ? b : { x: r.range(-5, 5), y: r.range(-5, 5) };
+    geomSame(231, [a, b, c], () => circumradius(a, b, c), `circumradius ${k}`);
+  }
+  // polylines with every vertex kind and edge flag, decoded whole
+  for (let k = 0; k < 120; k++) {
+    const n = r.int(0, 12);
+    recordChecks(mkRec(21, polylineRecord(r, n, r.int(0, 1))), `made-up polyline record ${k} (${n} vertices)`, true);
+  }
+  // readWall and light aims with short and odd records
+  for (let k = 0; k < 200; k++) {
+    const body = randomBody(r, r.pick([0x60, 0xf8, 0xfb, 0x100, 0x120, 0x126, 0x140]), r.pick([68, 81]));
+    if (r.chance(0.5) && body.length > 0xe2) body[0xe2] = r.int(0, 4);
+    geomSame(200, [body], () => readWall(body), `made-up wall ${k}`);
+    geomSame(201, [body], () => lightAim(body), `made-up light aim ${k}`);
+  }
+  // corrupted counts: the count fields of a few records set to each extreme
+  for (const count of [0, 1, 2, 65535, 40000]) {
+    for (const type of [5, 21, 25, 10]) {
+      const body = randomBody(r, 0x200, type);
+      new DataView(body.buffer).setUint16(type === 25 ? 0xd0 : type === 10 ? 0xf6 : 0x8e, count, true);
+      recordChecks(mkRec(type, body), `count ${count} in type ${type}`, true);
+    }
+  }
+}
+
+/** The public samples: every RECORD_STRIDE-th record of each file (all records of the made-up set above), decoded and read, both ways. */
+const RECORD_STRIDE = Math.max(1, Number(process.env.VWX_RECORD_STRIDE ?? 25));
+function geometrySamples(): number {
+  let n = 0;
+  for (const doc of sampleModels) {
+    allRecs(doc.recs).forEach((rec, i) => {
+      if (i % RECORD_STRIDE !== 0) return;
+      recordChecks(rec, `sample record ${rec.index} type ${rec.type}`);
+      n++;
+    });
+  }
+  return n;
+}
+
+{
+  const t = performance.now();
+  geometryMadeUp();
+  console.log(`geometry: made-up records (${geomCompared} comparisons so far, ${failures} failures, ${((performance.now() - t) / 1000).toFixed(1)} s)`);
+  const samples = geometrySamples();
+  console.log(`geometry: ${samples} sample records (${geomCompared} comparisons so far, ${failures} failures, ${((performance.now() - t) / 1000).toFixed(1)} s)`);
+  timings.push(`geometry readers: ${geomCompared} comparisons in ${((performance.now() - t) / 1000).toFixed(1)} s`);
+}
+
+// decodeShape over every drawable record of the largest public sample: TypeScript against one call that decodes the list
+if (largest) {
+  const doc = openVwx(largest.bytes, largest.file.split("/").pop()).doc as Model;
+  const recs = allRecs(doc.recs).filter((rec) => DRAWABLE.includes(rec.type));
+  const list = recs.map((rec) => lite(rec));
+  const tsOut = () => recs.map((rec) => decodeShape(rec));
+  const rustOut = () => wasm.strict(235, [list]);
+  same(235, [list], tsOut, "largest sample decodeShape list");
+  const reps = 5;
+  let tsBest = Infinity;
+  let rustBest = Infinity;
+  for (let i = 0; i < reps; i++) {
+    const a = performance.now();
+    tsOut();
+    tsBest = Math.min(tsBest, performance.now() - a);
+    const b = performance.now();
+    rustOut();
+    rustBest = Math.min(rustBest, performance.now() - b);
+  }
+  timings.push(`decodeShape over ${recs.length} drawable records of ${largest.file.split("/").pop()} (${(largest.size / 1e6).toFixed(1)} MB): TypeScript ${tsBest.toFixed(1)} ms, module (one call, copies in and out) ${rustBest.toFixed(1)} ms, best of ${reps}`);
+}
 
 const handedTotal = [...handed.values()].reduce((a, b) => a + b, 0);
 for (const line of timings) console.log(line);

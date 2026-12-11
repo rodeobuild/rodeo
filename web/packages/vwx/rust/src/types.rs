@@ -232,6 +232,8 @@ pub struct Shape {
     pub sweep_angle: Option<f64>,
     pub text: Option<String>,
     pub lines: Option<Vec<String>>,
+    /// the TypeScript's `lines` key is there with undefined (a text with no stored lines): to_value keeps the key
+    pub lines_undefined: bool,
     pub anchor: Option<Pt>,
     pub text_size: Option<f64>,
     pub text_angle: Option<f64>,
@@ -349,6 +351,7 @@ impl Shape {
                 Value::Undefined | Value::Null => None,
                 ls => Some(items(ls).iter().map(|x| opt_str(x).unwrap_or_default()).collect()),
             },
+            lines_undefined: false,
             anchor: opt_pt(field(v, "anchor")),
             text_size: opt_num(field(v, "textSize")),
             text_angle: opt_num(field(v, "textAngle")),
@@ -400,7 +403,14 @@ impl Shape {
             .set_opt("startAngle", self.start_angle)
             .set_opt("sweepAngle", self.sweep_angle)
             .set_opt("text", self.text.as_deref())
-            .set_opt("lines", self.lines.as_ref().map(|ls| Value::Arr(ls.iter().map(|l| Value::Str(l.clone())).collect())))
+            .set_opt(
+                "lines",
+                match (&self.lines, self.lines_undefined) {
+                    (Some(ls), _) => Some(Value::Arr(ls.iter().map(|l| Value::Str(l.clone())).collect())),
+                    (None, true) => Some(Value::Undefined),
+                    (None, false) => None,
+                },
+            )
             .set_opt("anchor", self.anchor.map(|p| p.to_value()))
             .set_opt("textSize", self.text_size)
             .set_opt("textAngle", self.text_angle)
