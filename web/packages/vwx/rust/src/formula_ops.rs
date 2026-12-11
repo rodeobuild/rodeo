@@ -27,6 +27,9 @@
 //!  369  databaseRow(index, criteria, columns, units, opt) database.ts -> {subrows, order, orderKnown, header, unsupported}
 //!  370  compareValues(a, b)             database.ts -> number (the natural order of a sort)
 //!  371  fieldValue(field, units, names) database.ts -> value | undefined
+//!  372  sheetValues(sheet)              recalcSheet's plain path: decode + evaluateSheet, COUNT over the index -> [[row, col, value]...]
+//!  373  databaseRows(sheet)             every database row: criteria decoded, matched, columns worked out -> [null | {unsupported, result}]
+//!  374  parseBatch(list)                parse(text, ctx) for a list of texts against one ctx -> [tree | {error}...]
 //!
 //! The index (database.ts's ObjectIndex, read from the drawing by the TypeScript): {objects: [{layerName, records: [{name,
 //! parametric, fields: [{name, kind, value, code}]}]}], units, names: [[index, name]...]}; an object's ord is its place.
@@ -195,26 +198,7 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
             let units = str_of(arg(input, 3))?;
             let opt = row_opt(arg(input, 4));
             let r = db::database_row(&index, &criteria, &columns, &units, &opt)?;
-            Obj::new()
-                .set(
-                    "subrows",
-                    Value::Arr(
-                        r.subrows
-                            .iter()
-                            .map(|s| {
-                                Obj::new()
-                                    .set("values", Value::Arr(s.values.iter().map(eng::to_value).collect()))
-                                    .set("objects", Value::Nums(s.objects.iter().map(|&o| o as f64).collect()))
-                                    .into()
-                            })
-                            .collect(),
-                    ),
-                )
-                .set("order", Value::Nums(r.order.iter().map(|&o| o as f64).collect()))
-                .set("orderKnown", r.order_known)
-                .set("header", Value::Arr(r.header.iter().map(eng::to_value).collect()))
-                .set("unsupported", Value::Arr(r.unsupported.iter().map(|u| u.clone().map(Value::Str).unwrap_or(Value::Null)).collect()))
-                .into()
+            db_row_value(&r)
         }
         370 => {
             let a = eng::from_value(arg(input, 0)).unwrap_or(Val::Null);
@@ -230,8 +214,134 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
                 None => Value::Undefined,
             }
         }
+        372 => sheet_values(arg(input, 0))?,
+        373 => database_rows(arg(input, 0))?,
+        374 => parse_batch(arg(input, 0))?,
         _ => return Err(format!("no formula operation {op}")),
     })
+}
+
+/// A database row's result as ops 369 and 373 give it: its subrows (values, objects), order, orderKnown, header, unsupported.
+fn db_row_value(r: &db::DbRow) -> Value {
+    Obj::new()
+        .set(
+            "subrows",
+            Value::Arr(
+                r.subrows
+                    .iter()
+                    .map(|s| {
+                        Obj::new()
+                            .set("values", Value::Arr(s.values.iter().map(eng::to_value).collect()))
+                            .set("objects", Value::Nums(s.objects.iter().map(|&o| o as f64).collect()))
+                            .into()
+                    })
+                    .collect(),
+            ),
+        )
+        .set("order", Value::Nums(r.order.iter().map(|&o| o as f64).collect()))
+        .set("orderKnown", r.order_known)
+        .set("header", Value::Arr(r.header.iter().map(eng::to_value).collect()))
+        .set("unsupported", Value::Arr(r.unsupported.iter().map(|u| u.clone().map(Value::Str).unwrap_or(Value::Null)).collect()))
+        .into()
+}
+
+const COUNT_FN: f64 = 0x02c7 as f64;
+const DATABASE_FN: f64 = 0x029a as f64;
+
+/// COUNT(criteria) in a plain cell: the objects the criteria select (worksheetLive.ts's plainEnv criteriaCall).
+struct PlainCriteria<'a> {
+    index: &'a db::Index,
+}
+
+impl eng::CriteriaAccess for PlainCriteria<'_> {
+    fn call(&self, fun: f64, args: &[Node]) -> Result<Option<Val>, String> {
+        if fun != COUNT_FN || args.len() != 1 {
+            return Ok(None);
+        }
+        let criteria = Node::Call { fnid: DATABASE_FN, args: vec![args[0].clone()], empty: None };
+        let m = db::match_criteria(self.index, &criteria, &db::CriteriaOpt { unnamed: None })?;
+        Ok(if m.unsupported.is_some() { None } else { Some(Val::Num(m.objects.len() as f64)) })
+    }
+}
+
+/// A formula's tokens decoded, or None where the TypeScript's `decoded` gives null (tokens it can't read). A hand-off passes on.
+fn decode_or_skip(v: &Value) -> Result<Option<Node>, String> {
+    match v.as_bytes() {
+        Some(b) => match decode(b) {
+            Ok(n) => Ok(Some(n)),
+            Err(e) if rodeo_format::wasm::is_to_typescript(&e) => Err(e),
+            Err(_) => Ok(None),
+        },
+        None => Ok(None),
+    }
+}
+
+/// Op 372: one worksheet's plain formula cells, decoded and worked out as recalcSheet's plain path does (evaluateSheet with
+/// the sheet's stored values, the other worksheets' stored values, COUNT over the index). Input: {cells: [[row, col, tokens]],
+/// base: [[row, col, value]], sheets: [[name, [[row, col, value]...]]], index}. Output: [[row, col, value]] in the Map's order.
+fn sheet_values(input: &Value) -> Result<Value, String> {
+    let mut nodes: Vec<((f64, f64), Node)> = Vec::new();
+    for t in items(input.get("cells")) {
+        let t = items(&t);
+        let tokens = t.get(2).unwrap_or(&Value::Undefined);
+        if let Some(node) = decode_or_skip(tokens)? {
+            nodes.push(((num_at(&t, 0), num_at(&t, 1)), node));
+        }
+    }
+    let refs: Vec<((f64, f64), &Node)> = nodes.iter().map(|(p, n)| (*p, n)).collect();
+    let base = cells_of(input.get("base"))?.unwrap_or_default();
+    let sheets = sheets_of(input.get("sheets"))?;
+    let index = index_of(input.get("index"))?;
+    let crit = PlainCriteria { index: &index };
+    let missing = Some(eng::err_value("#OBJ!"));
+    let out = eng::evaluate_sheet_with(&refs, &base, sheets.as_ref(), None, Some(&crit), missing)?;
+    Ok(Value::Arr(out.iter().map(|((r, c), v)| Value::Arr(vec![Value::Num(*r), Value::Num(*c), eng::to_value(v)])).collect()))
+}
+
+/// Op 373: every database row of one worksheet: its criteria decoded and matched, and (when matched) its columns worked out.
+/// Input: {index, rows: [{criteria: tokens, columns: [null | {formula: tokens or tree, summarize, sort, precedence, sum}]}]}.
+/// Output per row: null where its criteria can't be read, else {unsupported (the match's), result (null, or ops 369's value)}.
+fn database_rows(input: &Value) -> Result<Value, String> {
+    let index = index_of(input.get("index"))?;
+    let mut out = Vec::new();
+    for row in items(input.get("rows")) {
+        let Some(criteria) = decode_or_skip(row.get("criteria"))? else {
+            out.push(Value::Null);
+            continue;
+        };
+        let m = db::match_criteria(&index, &criteria, &db::CriteriaOpt { unnamed: None })?;
+        let result = if m.unsupported.is_some() {
+            Value::Null
+        } else {
+            let columns = columns_of(row.get("columns"))?;
+            db_row_value(&db::database_row(&index, &criteria, &columns, &index.units, &db::RowOpt { rank: None })?)
+        };
+        out.push(
+            Obj::new()
+                .set("unsupported", m.unsupported.map(Value::Str).unwrap_or(Value::Null))
+                .set("result", result)
+                .into(),
+        );
+    }
+    Ok(Value::Arr(out))
+}
+
+/// Op 374: a list of formula texts parsed against one name table and field table (the document's, copied in once for the
+/// whole list). Input: {ctx: {names, fields}, items: [[text, at]]}. Output per item: the tree, or {error: message}.
+fn parse_batch(input: &Value) -> Result<Value, String> {
+    let mut ctx = ctx_of(input.get("ctx"));
+    let mut out = Vec::new();
+    for item in items(input.get("items")) {
+        let item = items(&item);
+        let text = units_of(item.first().unwrap_or(&Value::Undefined));
+        ctx.at = at_pair(item.get(1).unwrap_or(&Value::Undefined));
+        out.push(match parse(&text, &ctx) {
+            Ok(n) => n.to_value(),
+            Err(e) if rodeo_format::wasm::is_to_typescript(&e) => return Err(e),
+            Err(e) => Obj::new().set("error", e).into(),
+        });
+    }
+    Ok(Value::Arr(out))
 }
 
 /// A list's items: an array's, or a plain number list's (packed, so `.at` doesn't index it).
@@ -427,8 +537,19 @@ fn columns_of(v: &Value) -> Result<Vec<Option<db::ColumnDef>>, String> {
             Value::Str(s) if s == "descending" => db::Sort::Descending,
             _ => db::Sort::None,
         };
+        // a column's formula is its tokens (decoded here; undecodable tokens give no column) or a tree (a text header cell)
+        let formula = match c.get("formula").as_bytes() {
+            Some(_) => match decode_or_skip(c.get("formula"))? {
+                Some(n) => n,
+                None => {
+                    out.push(None);
+                    continue;
+                }
+            },
+            None => Node::from_value(c.get("formula"))?,
+        };
         out.push(Some(db::ColumnDef {
-            formula: Node::from_value(c.get("formula"))?,
+            formula,
             summarize: matches!(c.get("summarize"), Value::Bool(true)),
             sort,
             precedence: num(c.get("precedence")),

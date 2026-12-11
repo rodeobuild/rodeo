@@ -155,7 +155,7 @@ export function sheetBlocks(rec: SheetRecord): Map<number, DatabaseBlockRecords>
 }
 
 /** A formula cell's tokens, or null when the item isn't a formula cell. */
-function tokensOf(item: Uint8Array | null): Uint8Array | null {
+export function tokensOf(item: Uint8Array | null): Uint8Array | null {
   if (!item || item.length < FORMAT_SIZE + 6 + RESULT_SIZE || item[FORMAT_SIZE] !== KIND_FORMULA) return null;
   const at = FORMAT_SIZE + 6 + RESULT_SIZE;
   const len = u32(item, FORMAT_SIZE + 2);
@@ -172,7 +172,7 @@ function decoded(tokens: Uint8Array | null): Node | null {
 }
 
 /** A cell's value as the record holds it: its text, its number, or a formula's cached number (null for a text result, which a cell doesn't hold). */
-function storedValue(item: Uint8Array | null): Value {
+export function storedValue(item: Uint8Array | null): Value {
   if (!item || item.length < FORMAT_SIZE + 6 + RESULT_SIZE) return null;
   const kind = item[FORMAT_SIZE];
   const result = FORMAT_SIZE + 6;
@@ -188,6 +188,17 @@ function storedValue(item: Uint8Array | null): Value {
     return Number.isFinite(v) ? v : null;
   }
   return null;
+}
+
+/** The cells of a worksheet that hold a number, row-major: the only base cells a range reads into a SUM, AVERAGE, MIN or MAX. */
+function numbersHeld(s: SheetItems): [number, number][] {
+  const out: [number, number][] = [];
+  for (let r = 0; r < s.rows; r++) {
+    for (let c = 0; c < s.cols; c++) {
+      if (typeof storedValue(s.cells[r]?.[c]?.item ?? null) === "number") out.push([r, c]);
+    }
+  }
+  return out;
 }
 
 /** Which functions of the drawing a plain cell may call: =COUNT(criteria). */
@@ -212,7 +223,7 @@ function columnFlags(c: { summarize?: boolean; sort?: string; precedence?: numbe
 }
 
 /** The engine's column definitions of a database row, null where a header cell is empty or can't be read. */
-function engineColumns(s: SheetItems, row: DatabaseRow): { defs: (ColumnDef | null)[]; constant: boolean[] } {
+export function engineColumns(s: SheetItems, row: DatabaseRow): { defs: (ColumnDef | null)[]; constant: boolean[] } {
   const constant: boolean[] = [];
   const defs = row.columns.map((col, c): ColumnDef | null => {
     const item = s.cells[row.row]?.[c]?.item ?? null;
@@ -445,6 +456,7 @@ export function recalcSheet(rec: SheetRecord, ctx: RecalcContext, kept: KeptForm
       nodes,
       (r, c) => storedValue(sheet.cells[r]?.[c]?.item ?? null),
       () => env,
+      numbersHeld(sheet),
     );
     for (const [key, v] of values) {
       if (isError(v) && v.error === NO_RULE) continue;
@@ -553,6 +565,11 @@ function evaluatePlain(rec: SheetRecord, ctx: RecalcContext, kept: KeptFormulas,
   }
   for (const [key, n] of formulas) nodes.set(key, n);
   const env = plainEnv(ctx);
+  const held = numbersHeld(s);
+  for (const key of values.keys()) {
+    const [r, c] = key.split(",").map(Number) as [number, number];
+    held.push([r, c]);
+  }
   return evaluateSheet(
     nodes,
     (r, c) => {
@@ -560,6 +577,7 @@ function evaluatePlain(rec: SheetRecord, ctx: RecalcContext, kept: KeptFormulas,
       return values.has(key) ? values.get(key)! : storedValue(s.cells[r]?.[c]?.item ?? null);
     },
     () => env,
+    held,
   );
 }
 

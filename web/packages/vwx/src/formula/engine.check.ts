@@ -171,7 +171,11 @@ const base = (row: number, col: number): Value => {
   if (col === 2) return row === 0 ? null : row === 1 ? "x" : 4;
   return null;
 };
-const out = evaluateSheet(sheetCells, base, () => ({}));
+// the base's numbers: B1 (5) and C3 (4); the text "x" in C2 and the null in C1 add nothing
+const out = evaluateSheet(sheetCells, base, () => ({}), [
+  [0, 1],
+  [2, 2],
+]);
 const at = (row: number, col: number): Value => out.get(`${row},${col}`) as Value;
 check(at(0, 0) === 10, "A1 = B1*2 reads a base cell (5) to 10");
 check(at(1, 0) === 11, "A2 reads the formula cell A1 (its result, 10) to 11");

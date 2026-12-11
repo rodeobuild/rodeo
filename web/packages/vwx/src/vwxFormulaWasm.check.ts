@@ -23,7 +23,10 @@ import { openVwx } from "./index.ts";
 import { type Rec } from "./records.ts";
 import { u16, u32 } from "./bytes.ts";
 import { wasm } from "./wasm.ts";
-import { type Node, type StringToken } from "./formula/ast.ts";
+import { type Node, type StringToken, type Value } from "./formula/ast.ts";
+import { engineColumns, sheetBlocks, storedValue, tokensOf } from "./worksheetLive.ts";
+import { readSheet, type SheetItems } from "./worksheetItems.ts";
+import { readDatabaseRows } from "./worksheetDb.ts";
 import { decode, encode, fromExtended, unwritable } from "./formula/tokens.ts";
 import { cellText, parse, toText, type ParseContext } from "./formula/text.ts";
 import { evaluate, evaluateSheet, unsupported as engineUnsupported, type Env } from "./formula/engine.ts";
@@ -583,6 +586,9 @@ function envOf(spec: EvalSpec): Env {
   if (spec.cells) {
     const m = new Map(spec.cells.map(([r, c, v]) => [`${r},${c}`, v] as const));
     env.cell = (r, c) => (m.get(`${r},${c}`) ?? null) as never;
+    // the table's cells in row-major order: a range reads only these (the others are empty)
+    const at = spec.cells.map(([r, c]) => [r, c] as const).sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+    env.cellsIn = (r0, c0, r1, c1) => at.filter(([r, c]) => r >= r0 && r <= r1 && c >= c0 && c <= c1);
   }
   if (spec.sheets) {
     const sm = new Map(spec.sheets.map(([name, cells]) => [name, new Map(cells.map(([r, c, v]) => [`${r},${c}`, v] as const))] as const));
@@ -672,7 +678,7 @@ function genSpec(rnd: () => number): EvalSpec {
     await same(`evaluateSheet ${i}`, 366, [formulas, base, envSpec], () => {
       const cells = new Map(formulas.map(([r, c, node]) => [`${r},${c}`, node] as const));
       const bm = new Map(base.map(([r, c, v]) => [`${r},${c}`, v] as const));
-      const res = evaluateSheet(cells, (r, c) => (bm.get(`${r},${c}`) ?? null) as never, () => envOf(envSpec));
+      const res = evaluateSheet(cells, (r, c) => (bm.get(`${r},${c}`) ?? null) as never, () => envOf(envSpec), base.map(([r, c]) => [r, c] as const));
       return [...res].map(([k, v]) => {
         const [r, c] = k.split(",").map(Number) as [number, number];
         return [r, c, v];
@@ -1057,6 +1063,301 @@ if (parseTimed.length) {
   const a = time("parse, TypeScript", 3, parseTs);
   const b = time("parse, module", 3, parseWasm);
   console.log(`  parse: module is ${(a / b).toFixed(2)} times the TypeScript's speed`);
+}
+
+// ---- huge ranges: the aggregates read the cells that exist, so a range of 4 billion cells finishes both ways ----
+
+{
+  const cellAt = (row: number, col: number): Node => ({ k: "cell", row, col, absRow: false, absCol: false });
+  const rangeCall = (fn: number, col: number, lastRow: number): Node => ({ k: "call", fn, args: [{ k: "range", a: cellAt(0, col), b: cellAt(lastRow, col) }] } as Node);
+  const spec: EvalSpec = {
+    cells: [
+      [5, 3, 7],
+      [9, 3, "x"],
+      [11, 3, 2.5],
+      [4294967294, 3, 0.5],
+    ],
+  };
+  const last = 4294967294; // A4294967295
+  for (const [fn, want] of [
+    [N.FN.SUM, 10],
+    [N.FN.MAX, 7],
+    [N.FN.MIN, 0.5],
+    [N.FN.AVERAGE, 10 / 3],
+  ] as const) {
+    const node = rangeCall(fn, 3, last);
+    const t = performance.now();
+    // strict: a hand-off or a trap fails here (it would count as handed over in same)
+    const mod = wasm.strict(365, [node, spec] as never);
+    compared++;
+    const ts = evaluate(node, envOf(spec));
+    if (differ(mod, ts) !== "") fail(`huge aggregate ${fn.toString(16)}: module ${JSON.stringify(mod)}, TypeScript ${JSON.stringify(ts)}`);
+    const ms = performance.now() - t;
+    if (ms > 5000) fail(`huge aggregate ${fn.toString(16)} took ${ms.toFixed(0)} ms`);
+    const got = evaluate(node, envOf(spec));
+    if (!(typeof got === "number" && Math.abs(got - want) < 1e-12)) fail(`huge aggregate ${fn.toString(16)} gives ${JSON.stringify(got)}, not ${want}`);
+  }
+  // evaluateSheet: a formula over the same huge range, and one that reads a formula cell inside it
+  const cells = new Map<string, Node>([
+    ["0,0", rangeCall(N.FN.SUM, 3, last)],
+    ["1,0", rangeCall(N.FN.AVERAGE, 4, last)],
+    ["12,3", { k: "op", op: 0x0647, a: { k: "num", v: 2 }, b: { k: "num", v: 3 } } as Node],
+    ["13,0", rangeCall(N.FN.MAX, 3, last)],
+  ]);
+  const base: [number, number, unknown][] = [
+    [5, 3, 7],
+    [9, 3, "x"],
+    [11, 3, 2.5],
+  ];
+  const held = [[5, 3], [11, 3], [4294967294, 3]] as const;
+  const sheetArgs = [[...cells].map(([k, n]) => [...k.split(",").map(Number), n]), base, {}];
+  const modSheet = wasm.strict(366, sheetArgs as never);
+  compared++;
+  const bm = new Map(base.map(([r, c, v]) => [`${r},${c}`, v] as const));
+  const tsSheet = [
+    ...evaluateSheet(cells, (r, c) => (bm.get(`${r},${c}`) ?? null) as never, () => ({}), held.map((p) => [p[0], p[1]] as const)),
+  ].map(([k, v]) => {
+    const [r, c] = k.split(",").map(Number) as [number, number];
+    return [r, c, v];
+  });
+  if (differ(modSheet, tsSheet) !== "") fail(`huge evaluateSheet: module ${JSON.stringify(modSheet)}, TypeScript ${JSON.stringify(tsSheet)}`);
+  const sumOf = tsSheet.find(([r, c]) => r === 0 && c === 0);
+  if (!sumOf || sumOf[2] !== 9.5) fail(`huge evaluateSheet: A1 is ${JSON.stringify(sumOf)}, not 9.5`);
+}
+
+// ---- the sample worksheets: every formula cell (372), every database row (373), every formula's text (374) ----
+
+type Index = ObjectIndex;
+
+interface BookSheet {
+  name: string;
+  rec: Rec;
+  s: SheetItems;
+  formulas: [number, number, Uint8Array][];
+  base: [number, number, Value][];
+}
+
+interface Book {
+  index: Index;
+  units: string;
+  sheets: BookSheet[];
+  sheetMaps: Map<string, Map<string, Value>>;
+  indexVal: unknown;
+  sheetsVal: [string, [number, number, Value][]][];
+  ctx: ParseContext;
+  ctxArgs: { names: [string, number][]; fields: [string, string, number, number][] };
+  texts: [string, [number, number]][];
+}
+
+/** An object index as the module takes it (ops 368 to 373): each object's records and fields, a field's type code with it. */
+function indexValue(index: Index): unknown {
+  return {
+    units: index.units,
+    names: [...index.names],
+    objects: index.objects.map((o) => ({
+      layerName: o.layerName,
+      records: o.records().map((r) => ({
+        name: r.name,
+        parametric: r.parametric,
+        fields: r.fields.map((f) => ({ name: f.name, kind: f.kind, value: f.value, code: o.field(r.name, f.name)?.code ?? 0 })),
+      })),
+    })),
+  };
+}
+
+/** A drawing's worksheets, their formula cells and stored values, its objects and its parse context. */
+function bookOf(path: string): Book {
+  const buf = readFileSync(path);
+  const session = openVwx(new Uint8Array(buf.buffer, buf.byteOffset, buf.length), "formula.vwx") as unknown as {
+    doc: { recs: Rec[]; names: Map<number, string>; worksheets: Map<number, Rec>; databaseIndex(): Index; info: { units?: string } };
+  };
+  const doc = session.doc;
+  const index = doc.databaseIndex();
+  const sheets: BookSheet[] = [];
+  for (const rec of doc.worksheets.values()) {
+    const s = readSheet(rec.data);
+    if (!s) continue;
+    const formulas: [number, number, Uint8Array][] = [];
+    const base: [number, number, Value][] = [];
+    for (let r = 0; r < s.rows; r++) {
+      const head = s.rowHeads[r]?.item;
+      const isDb = !!head && u16(head, 0) === ROW_DATABASE;
+      for (let c = 0; c < s.cols; c++) {
+        const item = s.cells[r]?.[c]?.item ?? null;
+        const v = storedValue(item);
+        if (v !== null) base.push([r, c, v]);
+        if (isDb) continue;
+        const tokens = tokensOf(item);
+        if (tokens) formulas.push([r, c, tokens]);
+      }
+    }
+    sheets.push({ name: doc.names.get(rec.nameIndex) ?? "", rec, s, formulas, base });
+  }
+  const sheetMaps = new Map<string, Map<string, Value>>();
+  for (const sh of sheets) sheetMaps.set(sh.name, new Map(sh.base.map(([r, c, v]) => [`${r},${c}`, v] as const)));
+  const { ctx, names, fields } = contextOf(doc);
+  const texts: [string, [number, number]][] = [];
+  for (const sh of sheets) {
+    for (const [r, c, tokens] of sh.formulas) {
+      try {
+        texts.push([toText(decode(tokens), { row: r, col: c }), [r, c]]);
+      } catch {
+        /* a formula that doesn't print is not parsed back */
+      }
+    }
+  }
+  return {
+    index,
+    units: index.units,
+    sheets,
+    sheetMaps,
+    indexVal: indexValue(index),
+    sheetsVal: sheets.map((sh) => [sh.name, sh.base] as [string, [number, number, Value][]]),
+    ctx,
+    ctxArgs: { names, fields },
+    texts,
+  };
+}
+
+/** A worksheet's plain formula cells worked out as recalcSheet's plain path does (worksheetLive.ts's plainEnv and evaluateSheet). */
+function sheetValuesTs(book: Book, sh: BookSheet): [number, number, unknown][] {
+  const nodes = new Map<string, Node>();
+  for (const [r, c, tokens] of sh.formulas) {
+    try {
+      nodes.set(`${r},${c}`, decode(tokens));
+    } catch {
+      /* not decoded: the cell keeps its value, as recalcSheet leaves it */
+    }
+  }
+  const bm = new Map(sh.base.map(([r, c, v]) => [`${r},${c}`, v] as const));
+  const env: Omit<Env, "cell" | "cellsIn" | "at"> = {
+    sheetCell: (sheet, r, c) => {
+      const m = book.sheetMaps.get(sheet);
+      return m ? ((m.get(`${r},${c}`) ?? null) as never) : ({ error: "#OBJ!" } as never);
+    },
+    criteriaCall: (fn, args) => {
+      if (fn !== 0x02c7 || args.length !== 1) return undefined;
+      const m = matchCriteria(book.index, { k: "call", fn: 0x029a as never, args: [args[0]!] });
+      return m.unsupported ? undefined : m.objects.length;
+    },
+  };
+  const held = sh.base.map(([r, c]) => [r, c] as const);
+  const res = evaluateSheet(nodes, (r, c) => (bm.get(`${r},${c}`) ?? null) as never, () => env, held);
+  return [...res].map(([k, v]) => {
+    const [r, c] = k.split(",").map(Number) as [number, number];
+    return [r, c, v];
+  });
+}
+
+/** Every database row of a worksheet: criteria decoded and matched, and (when matched) its columns worked out (ops 369, 373). */
+function rowsOf(sh: BookSheet): { criteria: Uint8Array | null; defs: (ColumnDef | null)[]; columns: unknown[] }[] {
+  return readDatabaseRows(sh.rec.data, sheetBlocks(sh.rec)).map((row) => {
+    const { defs, constant } = engineColumns(sh.s, row);
+    const columns = defs.map((d, c) => {
+      if (!d) return null;
+      const formula = constant[c] ? d.formula : tokensOf(sh.s.cells[row.row]![c]!.item);
+      return { formula, summarize: d.summarize, sort: d.sort, precedence: d.precedence, sum: d.sum };
+    });
+    return { criteria: row.criteria, defs, columns };
+  });
+}
+
+function databaseRowsTs(book: Book, rows: ReturnType<typeof rowsOf>): unknown[] {
+  return rows.map((row) => {
+    let criteria: Node;
+    try {
+      criteria = decode(row.criteria as Uint8Array);
+    } catch {
+      return null;
+    }
+    const match = matchCriteria(book.index, criteria);
+    const result = match.unsupported ? null : databaseRow(book.index, criteria, row.defs, book.units);
+    return {
+      unsupported: match.unsupported ?? null,
+      result: result
+        ? {
+            subrows: result.subrows.map((x) => ({ values: x.values, objects: x.objects })),
+            order: result.order,
+            orderKnown: result.orderKnown,
+            header: result.header,
+            unsupported: result.unsupported,
+          }
+        : null,
+    };
+  });
+}
+
+{
+  const books: { path: string; book: Book }[] = [];
+  for (const path of sampleFiles(SAMPLES)) books.push({ path, book: bookOf(path) });
+  let sheetCount = 0;
+  let formulaCount = 0;
+  let rowCount = 0;
+  let textCount = 0;
+  const sheetInputs: { label: string; input: unknown[]; ts: () => unknown; book: Book; sh: BookSheet }[] = [];
+  const rowInputs: { label: string; input: unknown[]; ts: () => unknown }[] = [];
+  const parseInputs: { label: string; input: unknown[]; ts: () => unknown }[] = [];
+  for (const { path, book } of books) {
+    for (const sh of book.sheets) {
+      sheetCount++;
+      formulaCount += sh.formulas.length;
+      const label = `${path.slice(SAMPLES.length + 1)} / ${sh.name}`;
+      const input = { cells: sh.formulas, base: sh.base, sheets: book.sheetsVal, index: book.indexVal };
+      sheetInputs.push({ label, input: [input], ts: () => sheetValuesTs(book, sh), book, sh });
+      const rows = rowsOf(sh);
+      rowCount += rows.length;
+      const rowInput = { index: book.indexVal, rows: rows.map((r) => ({ criteria: r.criteria, columns: r.columns })) };
+      rowInputs.push({ label: `${label} rows`, input: [rowInput], ts: () => databaseRowsTs(book, rows) });
+    }
+    textCount += book.texts.length;
+    const parseInput = { ctx: book.ctxArgs, items: book.texts.map(([t, at]) => [t, at]) };
+    parseInputs.push({
+      label: `${path.slice(SAMPLES.length + 1)} parse`,
+      input: [parseInput],
+      ts: () =>
+        book.texts.map(([text, at]) => {
+          try {
+            return parse(text, { ...book.ctx, at: { row: at[0], col: at[1] } });
+          } catch (e) {
+            return { error: (e as Error).message };
+          }
+        }),
+    });
+  }
+  console.log(`worksheets: ${sheetCount} in ${books.length} drawings, ${formulaCount} formula cells, ${rowCount} database rows, ${textCount} printed formulas`);
+  for (const x of sheetInputs) await same(`formulas ${x.label}`, 372, x.input, x.ts);
+  for (const x of rowInputs) await same(`database rows ${x.label}`, 373, x.input, x.ts);
+  for (const x of parseInputs) await same(`parse batch ${x.label}`, 374, x.input, x.ts);
+
+  // timings, warm, copy in and out included: one call per worksheet (the module) against the same work in the TypeScript
+  const runWasm = (op: number, inputs: { input: unknown[] }[]): (() => void) => {
+    return () => {
+      for (const x of inputs) wasm.strict(op, x.input as never);
+    };
+  };
+  const tsFormulas = (): void => {
+    for (const x of sheetInputs) x.ts();
+  };
+  const tsRows = (): void => {
+    for (const x of rowInputs) x.ts();
+  };
+  const tsParse = (): void => {
+    for (const x of parseInputs) x.ts();
+  };
+  const sheetRuns = time("formulas (decode and evaluate), TypeScript", 3, tsFormulas);
+  const sheetWasm = time("formulas (decode and evaluate), module", 3, runWasm(372, sheetInputs));
+  console.log(`  formulas: module is ${(sheetRuns / sheetWasm).toFixed(2)} times the TypeScript's speed`);
+  const rowRuns = time("database rows (match and fill), TypeScript", 3, tsRows);
+  const rowWasm = time("database rows (match and fill), module", 3, runWasm(373, rowInputs));
+  console.log(`  database rows: module is ${(rowRuns / rowWasm).toFixed(2)} times the TypeScript's speed`);
+  // what each call pays before any work: the drawing's object index copied in (op 373 with no rows)
+  const indexObjects = books.reduce((n, x) => n + x.book.index.objects.length, 0);
+  time(`index copy alone, ${indexObjects} objects in ${books.length} drawings, module`, 3, () => {
+    for (const { book } of books) wasm.strict(373, [{ index: book.indexVal, rows: [] }] as never);
+  });
+  const parseRuns = time("parse every printed formula, one list per drawing, TypeScript", 3, tsParse);
+  const parseWasm = time("parse every printed formula, one list per drawing, module", 3, runWasm(374, parseInputs));
+  console.log(`  parse batch: module is ${(parseRuns / parseWasm).toFixed(2)} times the TypeScript's speed`);
 }
 
 const hand = [...handed].map(([k, v]) => `${k}: ${v}`).join(", ");

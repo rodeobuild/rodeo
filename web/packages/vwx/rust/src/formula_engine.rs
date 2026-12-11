@@ -73,6 +73,11 @@ fn err(e: &str) -> Val {
     Val::Err(e.to_string())
 }
 
+/// A formula error value, as the TypeScript's `{ error }` (for a caller giving the value of a missing sheet).
+pub fn err_value(e: &str) -> Val {
+    err(e)
+}
+
 fn is_err(v: &Val) -> bool {
     matches!(v, Val::Err(_))
 }
@@ -373,6 +378,8 @@ pub struct Ctx<'a> {
     pub criteria: Option<&'a dyn CriteriaAccess>,
     /// every position a range can hold a value at (the base's and the formula cells'), for the range reads
     pub positions: Vec<(f64, f64)>,
+    /// what a sheet reference to a worksheet not in `sheets` gives (the editor's sheetCell says #OBJ!); None: null
+    pub missing_sheet: Option<Val>,
     done: HashMap<Key, Val>,
     /// evaluateSheet's results in the order each was worked out (the TypeScript's Map order)
     pub order: Vec<((f64, f64), Val)>,
@@ -394,6 +401,7 @@ impl<'a> Ctx<'a> {
             object: None,
             criteria: None,
             positions,
+            missing_sheet: None,
             done: HashMap::new(),
             order: Vec::new(),
             active: HashSet::new(),
@@ -480,7 +488,10 @@ impl<'a> Ctx<'a> {
                 if row < 0.0 || col < 0.0 {
                     return Ok(err(ERR_VALUE));
                 }
-                sheets.get(sheet).map(|u| u.get(row, col)).unwrap_or(Val::Null)
+                match sheets.get(sheet) {
+                    Some(u) => u.get(row, col),
+                    None => self.missing_sheet.clone().unwrap_or(Val::Null),
+                }
             }
             Node::Range { .. } => err(ERR_VALUE),
             Node::Neg { a } => {
@@ -835,6 +846,18 @@ pub fn evaluate_sheet(
     object: Option<&dyn ObjectAccess>,
     criteria: Option<&dyn CriteriaAccess>,
 ) -> Result<Vec<((f64, f64), Val)>, String> {
+    evaluate_sheet_with(cells, base, sheets, object, criteria, None)
+}
+
+/// `evaluate_sheet` with what a sheet reference to a missing worksheet gives (`missing`; None: null).
+pub fn evaluate_sheet_with(
+    cells: &[((f64, f64), &Node)],
+    base: &Universe,
+    sheets: Option<&Sheets>,
+    object: Option<&dyn ObjectAccess>,
+    criteria: Option<&dyn CriteriaAccess>,
+    missing: Option<Val>,
+) -> Result<Vec<((f64, f64), Val)>, String> {
     let mut formulas: HashMap<Key, (f64, f64, &Node)> = HashMap::new();
     let mut positions: Vec<(f64, f64)> = base.positions.clone();
     let mut seen: HashSet<Key> = base.cells.keys().copied().collect();
@@ -850,6 +873,7 @@ pub fn evaluate_sheet(
     cx.sheets = sheets;
     cx.object = object;
     cx.criteria = criteria;
+    cx.missing_sheet = missing;
     for &((r, c), _) in cells {
         cx.value_at(r, c)?;
     }
