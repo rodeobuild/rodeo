@@ -33,6 +33,7 @@ pub mod gdl_parts;
 pub mod bodies;
 pub mod building_geom;
 pub mod building_walls;
+pub mod building_cut;
 pub mod building_draft;
 pub mod building_hatch;
 pub mod component_globals;

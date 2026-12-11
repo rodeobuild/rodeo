@@ -71,6 +71,7 @@ dependencies = [
  "rodeo-csg",
  "rodeo-dxf",
  "rodeo-format",
+ "rodeo-vwx",
 ]
 
 [[package]]

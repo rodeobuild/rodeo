@@ -19,3 +19,4 @@ module = []
 rodeo-format = { path = "../../format/rust" }
 rodeo-csg = { path = "../../vwx/rust/csg", default-features = false }
 rodeo-dxf = { path = "../../dxf/rust", default-features = false }
+rodeo-vwx = { path = "../../vwx/rust", default-features = false }

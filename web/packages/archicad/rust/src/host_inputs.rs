@@ -2,7 +2,7 @@
 //! PARD defaults (pard.rs), the stair and railing globals (component_globals.rs, railing_globals.rs), the railing and
 //! stair parts drawn from the element's data (railing_parts.rs, stair_parts.rs) and the element bodies (bodies.rs).
 //! Probe operations, numbered from 400 in lib.rs's dispatch:
-//!   400 readPard(bytes) (pard.ts).
+//!   400 readPard(bytes) (pard.ts); 431 cutBodies([bodies, frame, cuts]) (building_cut.rs, building.ts).
 
 use crate::{bodies, building_geom, component_globals, pard, railing_parts, stair_parts};
 use rodeo_format::Value;
@@ -14,6 +14,7 @@ type R<T> = Result<T, String>;
 pub fn call(op: u32, input: &Value) -> R<Value> {
     match op {
         400 => Ok(Value::Arr(pard::read_pard(input.as_bytes().unwrap_or(&[])))),
+        431 => Ok(crate::building_cut::cut_bodies_value(input)),
         401..=416 => bodies::call(op, input),
         420..=422 => component_globals::call(op, input),
         423..=424 => stair_parts::call(op, input),

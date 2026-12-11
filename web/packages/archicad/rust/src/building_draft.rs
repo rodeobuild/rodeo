@@ -170,12 +170,12 @@ pub fn cut_prisms(bodies: &[Value], prisms: &[Vec<f64>]) -> Option<Vec<Value>> {
 const MAX_CUT_MM: f64 = 1e12;
 
 /// A body's faces: each a flat number list.
-fn faces_of(v: &Value) -> Vec<Vec<f64>> {
+pub fn faces_of(v: &Value) -> Vec<Vec<f64>> {
     v.as_arr().unwrap_or(&[]).iter().map(nums_of).collect()
 }
 
 /// Triangles (9 numbers each) as faces, the whole ones only.
-fn faces_from(tris: &[f64]) -> Vec<Value> {
+pub fn faces_from(tris: &[f64]) -> Vec<Value> {
     let mut faces: Vec<Value> = Vec::new();
     let mut i = 0;
     while i + 8 < tris.len() {
@@ -186,7 +186,7 @@ fn faces_from(tris: &[f64]) -> Vec<Value> {
 }
 
 /// A body with its faces replaced, its other keys in their order (`{ ...b, faces }`).
-fn with_faces(b: &Value, faces: Vec<Value>) -> Value {
+pub fn with_faces(b: &Value, faces: Vec<Value>) -> Value {
     let mut pairs: Vec<(rodeo_format::Key, Value)> = match b {
         Value::Obj(kv) => kv.clone(),
         _ => Vec::new(),
