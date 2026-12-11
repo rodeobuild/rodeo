@@ -4,7 +4,8 @@
 
 import { fillPatternBits, mixByBits } from "@rodeo.build/vwx/attrs";
 import { cubicControls } from "@rodeo.build/vwx/geometry";
-import type { Attributes, BBox, FillMapping, GradientStop, Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
+import type { Attributes, BBox, FillMapping, GradientStop, Pt, Shape } from "@rodeo.build/vwx/types";
+import type { DxfSource } from "./dxfGather.ts";
 import { arcPoint } from "@rodeo.build/vwx/bounds";
 import { ringsOf } from "@rodeo.build/vwx/scene3d";
 import { type HatchFamily, mappingFits } from "@rodeo.build/vwx/hatchLines";
@@ -30,7 +31,7 @@ const ELLIPSE_STEPS = 64;
  * the mix of its colours by its pattern bits, the colour svg.ts and pdf.ts use for it: `pattern` says so,
  * so the writer can count it. A named hatch or gradient (negative) has no solid colour here: null.
  */
-export function solidFill(doc: VwxDocument, a: Attributes): { css: string; pattern: boolean } | null {
+export function solidFill(doc: Pick<DxfSource, "color">, a: Attributes): { css: string; pattern: boolean } | null {
   if (a.fillPattern === 0 || !(a.fillOpacity > 0)) return null;
   if (a.fillPattern === 1) return { css: doc.color(a.fillBack), pattern: false };
   if (a.fillPattern < 0) return null;

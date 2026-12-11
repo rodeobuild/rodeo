@@ -31,24 +31,20 @@ import { aciColor } from "./read.ts";
 import { textBaselines } from "@rodeo.build/vwx/geometry";
 import type { Attributes, BBox, Light3D, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
 import { type Insert3D, type InsertAt, insertOf, insertOf3d, preciseNum } from "./dxfBlocks.ts";
-import { arcPoint, findLayer, shapeBounds, unionBounds } from "@rodeo.build/vwx/bounds";
+import { arcPoint, shapeBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { Handles, MARKERS, encodeChar, ellipseFrame, escapesText, fitText, modernName } from "./dxfModern.ts";
 import { type DxfGradient, type Loop, type PatternLineDxf, dxfGradientOf, fillLoops, patternLineOf, roundRectLoop, smoothSpline, solidFill } from "./dxfHatch.ts";
 import { hatchFamilies } from "@rodeo.build/vwx/hatchLines";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
-import { modelOf } from "@rodeo.build/vwx/scene3d";
+import { type Model3D, modelOf } from "@rodeo.build/vwx/scene3d";
+import { type DxfGather, type DxfOptions, type DxfSource, type DxfVersion, DXF_DEFAULT, DXF_VERSIONS, dxfSourceOf, dxfSourceOfDocument, gatherDxf, pickLayers } from "./dxfGather.ts";
+export { DXF_DEFAULT, DXF_VERSIONS, type DxfOptions, type DxfVersion } from "./dxfGather.ts";
 import { IDENTITY_PLACEMENT, type Leaf, leavesOf } from "./dxfSymbols3d.ts";
 import { joinParts } from "@rodeo.build/codecs";
 import { type AnyDimensionLayout, type DimensionSource, type WrittenDimensionFacts, anyDimensionLayout, dimensionPairs } from "./dxfDimension.ts";
 import { type PaperViewport, paperViewportsOf } from "./dxfLayouts.ts";
 import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD, dxfLightOf, lightPairs } from "./dxfLights.ts";
-
-/** The DXF versions exportDxf writes, oldest first. */
-export const DXF_VERSIONS = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"] as const;
-export type DxfVersion = (typeof DXF_VERSIONS)[number];
-/** The version written when none is asked for. */
-export const DXF_DEFAULT: DxfVersion = "r12";
 
 const MAX_LAYER_NAME = 31; // R12 symbol-table name limit
 const MAX_TEXT = 255; // R12 limit for group 1 strings
@@ -90,14 +86,36 @@ export function exportDxf(doc: VwxDocument, opts: DxfOptions = {}): string {
  * layer. `version` picks the DXF version written, R12 by default.
  */
 export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[] {
+  return exportDxfPartsTs(doc, opts);
+}
+
+/** exportDxfParts by way of the gather: what the document gives (gatherDxf), then the file written from that alone (dxfFromGather). */
+export function exportDxfPartsTs(doc: VwxDocument, opts: DxfOptions = {}): string[] {
+  return dxfFromGather(gatherDxf(doc, opts), opts.report);
+}
+
+/** The file written from a gather (dxfGather.ts): the writer's answers come from the gathered data alone. */
+export function dxfFromGather(g: DxfGather, report?: Record<string, number>): string[] {
+  const o = g.options;
+  return writeDxfParts(dxfSourceOf(g), g.model, { version: o.version, layerIds: o.layerIds ?? undefined, layersFrom: o.layersFrom, symbols: o.symbols, report });
+}
+
+/**
+ * The same file as exportDxfParts, with the writer asking the live document itself rather than a gather. Only the check
+ * uses it, to prove the gather loses nothing; the model is built as the gather builds it.
+ */
+export function exportDxfPartsDirect(doc: VwxDocument, opts: DxfOptions = {}): string[] {
   const version = opts.version ?? DXF_DEFAULT;
-  if (!DXF_VERSIONS.includes(version)) {
-    throw new Error(`Rodeo doesn't write DXF ${version} (it writes ${DXF_VERSIONS.join(", ")})`);
-  }
+  if (!DXF_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write DXF ${version} (it writes ${DXF_VERSIONS.join(", ")})`);
+  const model = modelOf(doc, new Set(pickLayers(doc.layers(), opts.layerIds).map((l) => l.id)), opts.symbols !== "flat");
+  return writeDxfParts(dxfSourceOfDocument(doc), model, { ...opts, version });
+}
+
+/** The file's parts, written from what the writer asks of `doc` and the 3D model of its picked layers. */
+function writeDxfParts(doc: DxfSource, model: Model3D, opts: DxfOptions & { version: DxfVersion }): string[] {
+  const version = opts.version;
   const ctx = modernCtx(version);
-  const allLayers = doc.layers();
-  const picked = opts.layerIds ? opts.layerIds.map((id) => findLayer(allLayers, id)) : allLayers;
-  const layers = [...new Map(picked.map((l): [string, LayerInfo] => [l.id, l])).values()];
+  const layers = pickLayers(doc.layers(), opts.layerIds);
   const byClass = opts.layersFrom === "classes";
   const blockMode = opts.symbols !== "flat";
   // a pen's colour as 0xRRGGBB, looked up once per palette index
@@ -325,7 +343,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   // Linear, three-point angular, radius, diameter and ordinate dimensions go out as DIMENSION entities when the document
   // gives their facts (DimensionSource); a document that does not gives none, and its dimensions are drawn as their
   // lines and text, as before. The anonymous blocks (*D1, *D2 ...) are numbered across the file, in the order written.
-  const dimSource = typeof (doc as Partial<DimensionSource>).dimensionOf === "function" ? (doc as VwxDocument & DimensionSource) : null;
+  const dimSource = typeof doc.dimensionOf === "function" ? (doc as DxfSource & DimensionSource) : null;
   let dimCount = 0;
 
   // Symbols as BLOCKs. A definition is opened as a layer to read its own objects (in symbol coordinates, a nested
@@ -451,7 +469,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
       const layerName = byClass ? classLayer(o.className) : "0";
       if (drawObject(body, o, shape, layerName, scale) && byClass) layers.add(layerName);
     }
-    if (pieces !== doc.symbolShapes(symbol).length) return null;
+    if (pieces !== doc.symbolShapeCount(symbol)) return null;
     for (const d of dimBlocks) blocks.push(d);
     const block: BlockDef = { name, record, body, pieces, layers };
     blocks.push(block);
@@ -579,7 +597,6 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   // beside the object's plan layer. A symbol with 3D parts is a block of its own, the definition's 3D once (block3d), and
   // each placement an INSERT of it on that 3D layer, as a 2D symbol's INSERT is on its plan layer (by class: on 0, its
   // pieces on their class layers); a placement whose matrix is skewed is written flat, counted.
-  const model = modelOf(doc, new Set(layers.map((l) => l.id)), blockMode);
   const blocks3d = new Map<number, string>();
   // the block of a symbol's 3D (an index into model.symbols), made the first time it is placed; nested placements are
   // symbols before it, so a block is only ever made from blocks already made
@@ -689,19 +706,6 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     ...entities.parts(),
     ...new Writer().pair(0, "ENDSEC").pair(0, "EOF").parts(),
   ];
-}
-
-/**
- * The options exportDxf and exportDxfParts take. `report`, when given, counts what the file leaves out or
- * writes in a simpler form, by reason (the planner reads it in the check and the app's export note).
- */
-interface DxfOptions {
-  layerIds?: string[];
-  layersFrom?: "layers" | "classes";
-  version?: DxfVersion;
-  report?: Record<string, number>;
-  /** symbols go out as BLOCKs and INSERTs ("blocks", the default), or flat, each drawable where it sits ("flat") */
-  symbols?: "blocks" | "flat";
 }
 
 /** A symbol definition written as a BLOCK: its name, its record (from R2000 on), its entities and what they are on. */
@@ -852,7 +856,7 @@ function modernCtx(version: DxfVersion): Ctx | null {
 }
 
 /** A symbol-table name: R12's rule, or the version's rule for a file after R12. */
-function symbolName(raw: string, taken: Set<string>, ctx: Ctx | null): string {
+export function symbolName(raw: string, taken: Set<string>, ctx: Ctx | null): string {
   return ctx ? modernName(raw, taken, ctx.version) : uniqueName(raw, taken);
 }
 
@@ -1028,7 +1032,7 @@ function inkPairs(w: Writer, ink: Ink): Writer {
 }
 
 /** A line weight in mils as DXF's weight (370): the nearest weight DXF has, in hundredths of a millimetre. */
-function weightOf(mils: number): number {
+export function weightOf(mils: number): number {
   const want = mils * MILS_TO_HUNDREDTHS;
   return LINE_WEIGHTS.reduce((best, w) => (Math.abs(w - want) < Math.abs(best - want) ? w : best));
 }
@@ -1039,7 +1043,7 @@ const aciCache = new Map<number, number>();
  * The AutoCAD index colour nearest a colour. Index 7 is the colour of paper, black or white by the
  * background, so black and white both take 7 and no other index is picked for them.
  */
-function aciOf(rgb: number): number {
+export function aciOf(rgb: number): number {
   if (rgb === 0 || rgb === 0xffffff) return 7;
   const hit = aciCache.get(rgb);
   if (hit !== undefined) return hit;
@@ -1130,7 +1134,7 @@ class LineTypes {
   private readonly defs = new Map<string, { name: string; label: string; dashes: number[] }>();
   private readonly taken = new Set<string>(["continuous", "bylayer", "byblock"]);
 
-  constructor(doc: VwxDocument, private readonly ctx: Ctx | null) {
+  constructor(doc: Pick<DxfSource, "lineTypes">, private readonly ctx: Ctx | null) {
     this.styles = new Map(doc.lineTypes().map((t): [number, LineType] => [t.style, t]));
   }
 
@@ -1323,7 +1327,7 @@ function gradientHatch(w: Writer, loops: readonly Loop[], layer: string, g: DxfG
 }
 
 /** A hatch's name in the file: its resource's name with letters, digits and "_$-" (AutoCAD's), and "-n" for its nth family. */
-function patternName(raw: string, n: number): string {
+export function patternName(raw: string, n: number): string {
   const base = raw.replace(/[^A-Za-z0-9_$-]/g, "_").slice(0, 200) || "HATCH";
   return n === 0 ? base : `${base}-${n}`;
 }
@@ -1482,7 +1486,7 @@ function mtext(w: Writer, s: Shape, laid: NonNullable<ReturnType<typeof textBase
  * MTEXT's text as the version stores it: a brace is written with its backslash (\{ and \}), a backslash as \\ (or
  * \U+005C before 2007, where it is escaped with the rest), and any other character as the version's own form.
  */
-function mtextText(s: string, version: DxfVersion): string {
+export function mtextText(s: string, version: DxfVersion): string {
   let out = "";
   for (const ch of s) {
     if (ch === "{" || ch === "}") out += `\\${ch}`;
@@ -1504,7 +1508,7 @@ function textEntity(w: Writer, layer: string, at: Pt, size: number, value: strin
 }
 
 /** Layer or line type name for DXF: sanitized, capped, and unique (case-insensitively) within the file. */
-function uniqueName(raw: string, taken: Set<string>): string {
+export function uniqueName(raw: string, taken: Set<string>): string {
   const base = raw.replace(/[^A-Za-z0-9_-]/g, "_") || "LAYER";
   let name = base.slice(0, MAX_LAYER_NAME);
   for (let n = 2; taken.has(name.toLowerCase()); n++) {
@@ -1516,16 +1520,16 @@ function uniqueName(raw: string, taken: Set<string>): string {
 }
 
 /** Group 1 text: no control characters or line breaks, capped at the R12 length. */
-function dxfString(s: string): string {
+export function dxfString(s: string): string {
   return s.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, MAX_TEXT);
 }
 
-function normDeg(d: number): number {
+export function normDeg(d: number): number {
   return ((d % 360) + 360) % 360;
 }
 
 /** Up to 6 decimals, trailing zeros stripped. */
-function num(v: number): string {
+export function num(v: number): string {
   if (!Number.isFinite(v)) return "0";
   let s = v.toFixed(6);
   if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, "");

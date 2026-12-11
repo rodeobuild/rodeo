@@ -4,7 +4,8 @@
 // a paper point is the sheet point, with nothing moved. Rodeo's viewport looks at the design point at its box's middle,
 // and its scale is the model millimetres each sheet millimetre shows (1:scale).
 
-import type { Affine, BBox, Pt, Visibility, VwxDocument } from "@rodeo.build/vwx/types";
+import type { Affine, BBox, Pt, Visibility } from "@rodeo.build/vwx/types";
+import type { DxfSource } from "./dxfGather.ts";
 
 /** A plan viewport on a sheet as a DXF VIEWPORT takes it. */
 export interface PaperViewport {
@@ -33,7 +34,7 @@ export interface PaperViewports {
 }
 
 /** The plan viewports on a sheet layer, in stacking order, with the viewports that are not plans counted. */
-export function paperViewportsOf(doc: VwxDocument, sheetId: string): PaperViewports {
+export function paperViewportsOf(doc: Pick<DxfSource, "viewports" | "viewportIds" | "viewport">, sheetId: string): PaperViewports {
   const plans: PaperViewport[] = [];
   for (const v of doc.viewports(sheetId)) {
     const info = doc.viewport(v.id);

@@ -42,6 +42,9 @@ pub mod tables;
 pub mod text;
 pub mod thick;
 pub mod walk;
+pub mod write_geom;
+pub mod write_probe;
+pub mod write_text;
 pub mod xclip;
 
 use read::{entries_of, header_variables, read_pairs, sections_of, Input, Pair};
@@ -141,6 +144,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         50..=58 => leader::call(op, &input),
         // the file's objects and dxfSource (source.rs)
         60..=69 => source::call(op, &input),
+        // the DXF writer's small pieces (write_probe.rs, with write_text.rs and write_geom.rs)
+        100..=122 => write_probe::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

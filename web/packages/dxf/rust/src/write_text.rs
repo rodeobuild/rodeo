@@ -1,0 +1,243 @@
+//! The DXF writer's text and number pieces, step for step as write.ts, dxfModern.ts and dxfBlocks.ts have them: num,
+//! preciseNum, dxfString, normDeg, the symbol-table names (uniqueName, modernName, symbolName, patternName), mtextText,
+//! encodeChar, escapesText, fitText and the handle counter (Handles). Strings with an unpaired surrogate can't be held
+//! in a Rust string: the TypeScript writes them, so they are handed back (wasm.call gives NO_WASM).
+
+use crate::jsx::to_precision;
+use rodeo_format::js;
+use rodeo_format::wasm::to_typescript;
+use std::collections::HashSet;
+
+/// The DXF limit on a group 1 string (MAX_STRING in dxfModern.ts, MAX_TEXT in write.ts).
+pub const MAX_STRING: usize = 255;
+/// The R12 limit on a layer name (MAX_LAYER_NAME in write.ts).
+pub const MAX_LAYER_NAME: usize = 31;
+
+/// A string's UTF-16 length.
+fn units(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// Up to 6 decimals, trailing zeros stripped (write.ts's num).
+pub fn num(v: f64) -> String {
+    if !v.is_finite() {
+        return "0".into();
+    }
+    let mut s = js::to_fixed(v, 6);
+    if s.contains('.') {
+        while s.ends_with('0') {
+            s.pop();
+        }
+        if s.ends_with('.') {
+            s.pop();
+        }
+    }
+    if s == "-0" {
+        "0".into()
+    } else {
+        s
+    }
+}
+
+/// A DXF number for an INSERT's point, scale or turn (dxfBlocks.ts's preciseNum): 15 significant digits.
+pub fn precise_num(v: f64) -> String {
+    if !v.is_finite() || v.abs() < 1e-12 {
+        return "0".into();
+    }
+    js::num_to_string(to_precision(v, 15))
+}
+
+/// Group 1 text (write.ts's dxfString): control characters and DEL become spaces, then the first 255 UTF-16 units, which
+/// may end in half a surrogate pair (so the result is in units, as a string with a lone surrogate must be).
+pub fn dxf_string_units(units: &[u16]) -> Vec<u16> {
+    units.iter().map(|&u| if u <= 0x1f || u == 0x7f { 0x20 } else { u }).take(MAX_STRING).collect()
+}
+
+fn is_control(c: char) -> bool {
+    (c as u32) <= 0x1f || c as u32 == 0x7f
+}
+
+/// An angle in degrees brought into [0, 360) (write.ts's normDeg).
+pub fn norm_deg(d: f64) -> f64 {
+    js::rem(js::rem(d, 360.0) + 360.0, 360.0)
+}
+
+/// The text of a value as a Rust string: None-free, or handed to the TypeScript when it holds an unpaired surrogate.
+pub fn text_of(s: Option<&str>) -> Result<&str, String> {
+    s.ok_or_else(|| to_typescript("a string with an unpaired surrogate"))
+}
+
+/// The symbol-table names taken so far, lower-cased, as the writer keeps them.
+#[derive(Default)]
+pub struct Taken {
+    names: HashSet<String>,
+}
+
+impl Taken {
+    /// The set as the TypeScript gives it: its entries as they are (the writer only ever adds lower-case names).
+    pub fn of(names: &[String]) -> Taken {
+        Taken { names: names.iter().cloned().collect() }
+    }
+    pub fn has(&self, name: &str) -> bool {
+        self.names.contains(name)
+    }
+    pub fn add(&mut self, name: &str) {
+        self.names.insert(name.to_string());
+    }
+}
+
+/// Layer or line type name for R12: each character outside A-Z a-z 0-9 _ - becomes _ (per UTF-16 unit, as the
+/// regex does), capped at 31, and made unique case-insensitively with _2, _3 ... (write.ts's uniqueName).
+pub fn unique_name(raw: &str, taken: &mut Taken) -> String {
+    let mut base: String = raw.encode_utf16().map(|u| if u < 128 && is_name_char(u as u8) { u as u8 as char } else { '_' }).collect();
+    if base.is_empty() {
+        base = "LAYER".into();
+    }
+    let mut name = js::slice_str(&base, 0.0, MAX_LAYER_NAME as f64);
+    let mut n = 2;
+    while taken.has(&name.to_ascii_lowercase()) {
+        let suffix = format!("_{n}");
+        name = format!("{}{}", js::slice_str(&base, 0.0, (MAX_LAYER_NAME - suffix.len()) as f64), suffix);
+        n += 1;
+    }
+    taken.add(&name.to_ascii_lowercase());
+    name
+}
+
+fn is_name_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
+}
+
+/// One character as the version stores it (dxfModern.ts's encodeChar): before 2007 a character past ASCII and a
+/// backslash are \U+XXXX; from 2007 the character is written as it is.
+pub fn encode_char(ch: char, version: &str) -> String {
+    if !escapes_text(version) {
+        return ch.to_string();
+    }
+    if ch == '\\' {
+        return "\\U+005C".into();
+    }
+    let cp = ch as u32;
+    if cp < 128 {
+        return ch.to_string();
+    }
+    format!("\\U+{:04X}", cp)
+}
+
+/// Before 2007 the file is ASCII and text is escaped (dxfModern.ts's escapesText).
+pub fn escapes_text(version: &str) -> bool {
+    version == "2000" || version == "2004"
+}
+
+/// The longest prefix of s whose stored form is at most max UTF-16 units, never cut inside an escape (encodedPrefix).
+pub fn encoded_prefix(s: &str, version: &str, max: usize) -> String {
+    let mut out = String::new();
+    let mut len = 0usize;
+    for ch in s.chars() {
+        let piece = encode_char(ch, version);
+        let piece_len = units(&piece);
+        if len + piece_len > max {
+            break;
+        }
+        out.push_str(&piece);
+        len += piece_len;
+    }
+    out
+}
+
+/// Group 1 text as the version stores it (fitText): control characters become spaces, at most 255 units.
+pub fn fit_text(s: &str, version: &str) -> String {
+    let spaced: String = s.chars().map(|c| if is_control(c) { ' ' } else { c }).collect();
+    encoded_prefix(&spaced, version, MAX_STRING)
+}
+
+/// The characters a layer or linetype name may not hold (FORBIDDEN_NAME).
+fn forbidden_name(c: char) -> bool {
+    matches!(c, '<' | '>' | '/' | '\\' | '"' | ':' | ';' | '?' | '*' | '|' | '=' | '`') || is_control(c)
+}
+
+/// A symbol-table name for a file after R12 (modernName): forbidden characters become _, at most 255 units as the
+/// version stores it, unique case-insensitively. A name with a non-ASCII letter is lower-cased by the engine, so the
+/// TypeScript makes it (its toLowerCase is the engine's).
+pub fn modern_name(raw: &str, taken: &mut Taken, version: &str) -> Result<String, String> {
+    let cleaned: String = raw.chars().map(|c| if forbidden_name(c) { '_' } else { c }).collect();
+    let clean = if cleaned.is_empty() { "LAYER".to_string() } else { cleaned };
+    let mut name = encoded_prefix(&clean, version, MAX_STRING);
+    let mut n = 2;
+    while taken_check(taken, &name)? {
+        let suffix = format!("_{n}");
+        name = format!("{}{}", encoded_prefix(&clean, version, MAX_STRING - suffix.len()), suffix);
+        n += 1;
+    }
+    taken_add(taken, &name)?;
+    Ok(name)
+}
+
+fn taken_check(taken: &Taken, name: &str) -> Result<bool, String> {
+    if !name.is_ascii() {
+        return Err(to_typescript("a symbol name with a non-ASCII character"));
+    }
+    Ok(taken.has(&name.to_ascii_lowercase()))
+}
+
+fn taken_add(taken: &mut Taken, name: &str) -> Result<(), String> {
+    if !name.is_ascii() {
+        return Err(to_typescript("a symbol name with a non-ASCII character"));
+    }
+    taken.add(&name.to_ascii_lowercase());
+    Ok(())
+}
+
+/// The name a symbol-table entry takes: R12's rule, or the version's when the file is after R12 (symbolName).
+pub fn symbol_name(raw: &str, taken: &mut Taken, version: Option<&str>) -> Result<String, String> {
+    match version {
+        Some(v) => modern_name(raw, taken, v),
+        None => Ok(unique_name(raw, taken)),
+    }
+}
+
+/// A hatch's name in the file (patternName): its resource's name with A-Z a-z 0-9 _ $ - (per unit), at most 200 units,
+/// HATCH when that is empty, and -n for its nth family.
+pub fn pattern_name(raw: &str, n: f64) -> String {
+    let mapped: String = raw.encode_utf16().map(|u| if u < 128 && (is_name_char(u as u8) || u as u8 == b'$') { u as u8 as char } else { '_' }).collect();
+    let capped = js::slice_str(&mapped, 0.0, 200.0);
+    let base = if capped.is_empty() { "HATCH".to_string() } else { capped };
+    if n == 0.0 {
+        base
+    } else {
+        format!("{}-{}", base, js::num_to_string(n))
+    }
+}
+
+/// MTEXT's text as the version stores it (mtextText): braces are written with their backslash, a backslash as \\ (or
+/// \U+005C before 2007), any other character as encodeChar gives it.
+pub fn mtext_text(s: &str, version: &str) -> String {
+    let mut out = String::new();
+    for ch in s.chars() {
+        match ch {
+            '{' | '}' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            '\\' => out.push_str(if escapes_text(version) { "\\U+005C" } else { "\\\\" }),
+            _ => out.push_str(&encode_char(ch, version)),
+        }
+    }
+    out
+}
+
+/// Handles, the hexadecimal ids (dxfModern.ts's Handles): they start at 1, and seed is the first one not yet used.
+#[derive(Default)]
+pub struct Handles {
+    last: u64,
+}
+
+impl Handles {
+    pub fn next(&mut self) -> String {
+        self.last += 1;
+        format!("{:X}", self.last)
+    }
+    pub fn seed(&self) -> String {
+        format!("{:X}", self.last + 1)
+    }
+}
