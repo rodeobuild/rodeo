@@ -662,7 +662,7 @@ fn units_of(v: &Value) -> Result<Vec<u16>, String> {
 }
 
 fn str_of(v: &Value) -> Result<&str, String> {
-    v.as_str().ok_or_else(util::handed)
+    v.as_str().ok_or_else(|| util::handed())
 }
 
 fn piece_value(p: &Piece) -> Value {

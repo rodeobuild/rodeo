@@ -5,9 +5,12 @@
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
 
-/// The hand-off for a value the module does not read exactly (see `to_typescript`).
+/// The hand-off for a value the module does not read exactly (see `to_typescript`). The message names the caller's
+/// file and line, so a check can say which field the TypeScript takes over.
+#[track_caller]
 pub fn handed() -> String {
-    to_typescript("a field of another type")
+    let at = std::panic::Location::caller();
+    to_typescript(&format!("a field of another type at {}:{}", at.file(), at.line()))
 }
 
 /// A field read as a number, as `parms.K < 0` reads it.

@@ -74,6 +74,8 @@ pub mod standard;
 pub mod tables;
 pub mod util;
 pub mod write;
+pub mod write_image;
+pub mod write_draw;
 pub mod pdf_text;
 pub mod pdf_text_data;
 pub mod pdf_text_gb;

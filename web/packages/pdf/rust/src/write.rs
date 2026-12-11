@@ -20,6 +20,8 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         202 => Ok(Value::Bytes(write_pdf(input)?)),
         201 => Ok(Value::Str(info_string(&text(input.at(0))?))),
         203..=206 => crate::pdf_text::probe(op, input),
+        207 | 208 => crate::write_image::call(op, input),
+        210..=229 => crate::write_draw::call(op, input),
         _ => Err(format!("no operation {op}")),
     }
 }
