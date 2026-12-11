@@ -5,7 +5,7 @@
 
 use super::ast::Expr;
 use super::polygon::{contours, PolyPoint};
-use super::runtime::{arc_segments, AttrKind, Command, Fill, PlanItem, Rt, Runtime, Units};
+use super::runtime::{arc_segments, fit_count, AttrKind, Command, Fill, PlanItem, Rt, Runtime, Units};
 use crate::jsx;
 use rodeo_format::js;
 use std::collections::HashMap;
@@ -167,7 +167,8 @@ fn near(a: f64, b: f64) -> bool {
 /// The points of an arc from angle a0 anticlockwise over `sweep` degrees, divided the way RESOL, TOLER or RADIUS say.
 /// The points are made in the part's coordinates and then mapped, so a mirrored or turned arc stays a true arc.
 fn arc_ring(rt: &mut dyn Rt, cx: f64, cy: f64, r: f64, a0: f64, sweep: f64) -> Vec<[f64; 2]> {
-    let n = arc_segments(&rt.rt().state, r, sweep);
+    let room = rt.room();
+    let n = fit_count(room, arc_segments(&rt.rt().state, r, sweep), 1.0);
     rt.spend(n);
     let mut ring = Vec::new();
     let mut k = 0.0;
@@ -307,17 +308,24 @@ fn polygon(rt: &mut dyn Rt, args: &[Expr], lay: &Layout) {
         points.push(PolyPoint { x: n[i], y: n[i + 1], status, tag: 0.0 });
     }
     let mut warns: Vec<String> = Vec::new();
-    let mut spent = 0.0;
+    let room0 = rt.room();
+    let spent = std::cell::Cell::new(0.0);
     let state = rt.rt().state.clone();
-    let cs = contours(&points, &state, &mut |w| warns.push(w), &mut |n| {
-        if n.is_finite() {
-            spent += n;
-        }
-    });
+    let cs = contours(
+        &points,
+        &state,
+        &mut |w| warns.push(w),
+        &mut |n| {
+            if n.is_finite() {
+                spent.set(spent.get() + n);
+            }
+        },
+        &mut || room0 - spent.get(),
+    );
     for w in warns {
         say(rt, &format!("{}: status not drawn as such ({})", lay.name, w));
     }
-    rt.spend(spent);
+    rt.spend(spent.get());
     if cs.is_empty() {
         return;
     }

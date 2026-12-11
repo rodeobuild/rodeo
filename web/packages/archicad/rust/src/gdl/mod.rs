@@ -4,6 +4,7 @@
 
 pub mod ast;
 pub mod attribute_requests;
+pub mod binary;
 pub mod functions;
 pub mod interp;
 pub mod lexer;
@@ -12,8 +13,10 @@ pub mod polygon;
 pub mod prims2d;
 pub mod prims3d;
 pub mod prisms;
+pub mod primitives;
 pub mod runtime;
 pub mod runtime_probes;
+pub mod sweeps;
 
 use ast::Program;
 use lexer::{lex, Tok};
@@ -56,6 +59,12 @@ pub fn probe(op: u32, input: &Value) -> Result<Value, String> {
     }
     if op == 324 {
         return prisms::probe_signed_volume(input);
+    }
+    if op == 325 {
+        return primitives::probe(op, input);
+    }
+    if (326..=327).contains(&op) {
+        return binary::probe(op, input);
     }
     let units = text_units(input)?;
     match op {

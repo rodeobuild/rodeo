@@ -227,6 +227,23 @@ export function arcSegments(state: DrawState, radius: number, angle: number): nu
 /** The most segments one arc is divided into (see arcSegments). */
 export const MAX_ARC_SEGMENTS = 1 << 20;
 
+/**
+ * The share of a triangulation's quadratic work charged to the budget: a polygon of n corners is charged n² / this,
+ * rounded up (whole charges, so the TypeScript and the Rust, which sum them in different orders, count alike). Ear
+ * clipping's inner step is far cheaper than an instruction, so a profile of tens of thousands of corners (a few seconds)
+ * still draws while one of hundreds of thousands (minutes) is cut short.
+ */
+export const TRIANGULATE_SHARE = 64;
+
+/**
+ * A count cut to what the budget has room for: the least of `n` and the room left at `perUnit` charged each (at least
+ * one unit, so a command that has no room left still makes its smallest body; the budget warning follows at the next
+ * instruction). A NaN count stays NaN, as Math.min leaves it.
+ */
+export function fitCount(room: number, n: number, perUnit = 1): number {
+  return Math.min(n, Math.max(1, Math.floor(room / Math.max(1, perUnit))));
+}
+
 // ---- 3D output -------------------------------------------------------------------------------------
 
 /** A planar face: its corners in order, counter-clockwise seen from outside the body, and its material. */
@@ -427,6 +444,11 @@ export interface Runtime {
    * A count that is not finite charges nothing.
    */
   spend(n: number): void;
+  /**
+   * The budget left: instructions the run has yet to spend. A command that makes points or faces caps its counts by it
+   * (fitCount) before it makes them, so a script past its budget gets a body cut short, never an out-of-memory.
+   */
+  room(): number;
   /** the running part's binary 3D model, for BINARY (absent or null when it has none) */
   readonly binary?: () => Binary3d | null;
 }

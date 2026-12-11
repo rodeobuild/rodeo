@@ -137,7 +137,9 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// symbolLines.ts (line_types.rs): probes 242 to 246; imageColors.ts (image_colors.rs): probes 247 and 248.
 /// gdl's lexer and parser (gdl/, from ../src/gdl/lexer.ts and parser.ts; the script's text is the input): 300 lex(text),
 /// 301 parse(text), not routed yet (the interpreter will take the Program directly). 320 the interpreter's run (interp.rs,
-/// with the 2D commands of prims2d.rs); 321 contours, 322 signedArea and 323 triangulate (polygon.rs, the polygon helpers).
+/// with the 2D and 3D commands of prims2d.rs, prims3d.rs, prisms.rs, sweeps.rs, binary.rs); 321 contours, 322 signedArea and
+/// 323 triangulate (polygon.rs, the polygon helpers); 324 signedVolume (prisms.rs); 325 brepFaces (primitives.rs); 326 and 327 the
+/// 3DBN reader (binary.rs).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => attributes::read_attributes(&Objects::from_value(&input)?),
@@ -181,7 +183,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         240..=241 => drafting::probe(op, &input),
         242..=246 => line_types::probe(op, &input),
         247..=248 => image_colors::probe(op, &input),
-        300..=312 | 320..=324 => gdl::probe(op, &input),
+        300..=312 | 320..=327 => gdl::probe(op, &input),
         400..=499 => host_inputs::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }

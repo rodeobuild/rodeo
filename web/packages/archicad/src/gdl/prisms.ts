@@ -20,7 +20,7 @@
 //   SLAB n, h, rows of x, y, z;  SLAB_ n, h, rows of x, y, z, status;  CSLAB_ top, bottom, side, n, h, rows of x, y, z, status
 // Materials given as names go through attributeIndex; 0 or less means the current material.
 
-import { arcSegments } from "./runtime.ts";
+import { arcSegments, fitCount, TRIANGULATE_SHARE } from "./runtime.ts";
 import { contours, SIDE_BIT, triangulate, type Contour, type PolyPoint } from "./polygon.ts";
 import type { Expr } from "./ast.ts";
 import { num, registerCommands, type Command, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
@@ -57,7 +57,7 @@ function rowsOf(rt: Runtime, name: string, vals: readonly number[], w: Row): Pol
 
 /** The contours of a row list, with the unknown statuses reported under the command's name. */
 function contoursOf(rt: Runtime, name: string, pts: PolyPoint[]): Contour[] {
-  return contours(pts, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`), (n) => rt.spend(n));
+  return contours(pts, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`), (n) => rt.spend(n), () => rt.room());
 }
 
 /** A top, bottom and side per profile point: bottom(u, v) and top(u, v) give the 3D corners of a profile point. */
@@ -111,6 +111,14 @@ function buildSolid(rt: Runtime, s: Solid): void {
     return;
   }
   const subs = live.map((c) => subdivide(c, s.steps));
+  // The ear clipping is quadratic in the corners: a profile the budget cannot triangulate is refused, not run.
+  const corners = subs.reduce((a, c) => a + c.pts.length, 0);
+  const work = Math.ceil((corners * corners) / TRIANGULATE_SHARE);
+  if (work > rt.room()) {
+    rt.warn(`${s.name}: the profile has ${corners} corners, more than the budget can triangulate`);
+    return;
+  }
+  rt.spend(work);
   const tris = triangulate(subs.map((c) => c.pts));
   const flat = subs.flatMap((c) => c.pts);
   const faces: { pts: Vec3[]; material: number }[] = [];
@@ -283,8 +291,10 @@ function hillPrism(name: string, withStatus: boolean): Command {
       if (angle !== 0) rt.warn(`${name}: ramp angle ${angle} not applied; the ramp is a quarter circle`);
       const H = Math.min(Math.max(hill0, 0), Math.max(T, 0));
       if (hill0 > T) rt.warn(`${name}: hill height is more than the thickness`);
-      const steps = Math.max(2, arcSegments(rt.state, Math.max(H, EPS), 90));
-      rt.spend(steps);
+      // each level makes a ring of every contour's points, so the steps are cut to the budget by the points' count
+      const edges = cs.reduce((a, c) => a + c.pts.length, 0);
+      const steps = fitCount(rt.room(), Math.max(2, arcSegments(rt.state, Math.max(H, EPS), 90)), edges);
+      rt.spend(steps * edges);
       // Level k: the ring inset by o_k, at height z_k, on the quarter circle from (0, T-H) to (H, T).
       const levels: { o: number; z: number }[] = [];
       for (let k = 0; k <= steps; k++) {

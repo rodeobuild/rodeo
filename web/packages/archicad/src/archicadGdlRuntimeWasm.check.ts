@@ -252,6 +252,7 @@ function literalRuntime(vars: [string, unknown][], warnings: Map<string, number>
   const rt: R.Runtime = {
     script: "2d",
     spend: () => {},
+    room: () => Infinity,
     space,
     model: new R.Model3(space),
     plan: new R.Plan2(space),

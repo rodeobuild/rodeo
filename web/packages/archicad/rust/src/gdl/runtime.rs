@@ -389,8 +389,18 @@ pub fn arc_segments(state: &DrawState, radius: f64, angle: f64) -> f64 {
     }
 }
 
+/// A count cut to what the budget has room for (runtime.ts's fitCount): the least of `n` and the room left at `per_unit`
+/// charged each, at least one unit. A NaN count stays NaN.
+pub fn fit_count(room: f64, n: f64, per_unit: f64) -> f64 {
+    js::min(n, js::max(1.0, (room / js::max(1.0, per_unit)).floor()))
+}
+
 /// The most segments one arc is divided into (arcSegments; runtime.ts's MAX_ARC_SEGMENTS).
 pub const MAX_ARC_SEGMENTS: f64 = 1_048_576.0;
+
+/// The share of a triangulation's quadratic work charged to the budget (runtime.ts TRIANGULATE_SHARE): n corners are
+/// charged n² / this.
+pub const TRIANGULATE_SHARE: f64 = 64.0;
 
 // ---- 3D output -----------------------------------------------------------------------------------------
 
@@ -432,11 +442,13 @@ pub struct Model3 {
     pub defining: Vec<Defining>,
     /// what the cuts in effect leave of a body (the body itself when there are none)
     pub cut: Box<dyn Fn(Body) -> Vec<Body>>,
+    /// the corners, edges and polygons GDL's own B-rep statements give since the last BASE (primitives.rs)
+    pub brep: super::primitives::Brep,
 }
 
 impl Default for Model3 {
     fn default() -> Self {
-        Model3 { out: Vec::new(), groups: HashMap::new(), defining: Vec::new(), cut: Box::new(|b| vec![b]) }
+        Model3 { out: Vec::new(), groups: HashMap::new(), defining: Vec::new(), cut: Box::new(|b| vec![b]), brep: Default::default() }
     }
 }
 
@@ -719,9 +731,13 @@ pub trait Rt {
     fn attribute_index(&mut self, kind: AttrKind, name: &[u16]) -> f64;
     /// something the interpreter didn't do (an unknown command, a bad argument): counted, not thrown
     fn warn(&mut self, what: &[u16]);
+    /// the run cannot do what the command asks: the whole run is handed to the TypeScript after this instruction
+    fn hand(&mut self, why: &str);
     /// charges the budget for arc points made (the segments an arc is divided into, as arcSegments gives them); a count
     /// that is not finite charges nothing (runtime.ts's Runtime.spend)
     fn spend(&mut self, n: f64);
+    /// the budget left (Runtime.room): a command that makes points caps its counts by it (fit_count) before making them
+    fn room(&mut self) -> f64;
     /// a copy a value gets on assignment (the interpreter hands a value nested too deep to the TypeScript)
     fn copy_for_assign(&mut self, v: &Value) -> Value {
         super::functions::copy_value(v)

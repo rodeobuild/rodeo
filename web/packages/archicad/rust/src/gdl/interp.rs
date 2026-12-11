@@ -333,6 +333,14 @@ impl<'f, 'a> Rt for Frame<'f, 'a> {
             self.m.budget -= n as i64;
         }
     }
+    fn room(&mut self) -> f64 {
+        self.m.budget as f64
+    }
+    fn hand(&mut self, why: &str) {
+        if self.m.too_deep.is_none() {
+            self.m.too_deep = Some(why.to_string());
+        }
+    }
     fn copy_for_assign(&mut self, v: &Value) -> Value {
         self.copy(v)
     }
@@ -1273,7 +1281,7 @@ pub fn command_of(name: &str) -> Option<Command> {
         // the 2D commands (prims2d.rs) come after the interpreter's own, as commands.ts's import order has them
         // the prism and 3D commands (prisms.rs, prims3d.rs), then the 2D ones (prims2d.rs), as commands.ts's import order has them
         _ => {
-            return super::prisms::command_of(name).or_else(|| super::prims3d::command_of(name)).or_else(|| super::prims2d::command_of(name))
+            return super::prisms::command_of(name).or_else(|| super::prims3d::command_of(name)).or_else(|| super::sweeps::command_of(name)).or_else(|| super::primitives::command_of(name)).or_else(|| super::binary::command_of(name)).or_else(|| super::prims2d::command_of(name))
         }
     })
 }

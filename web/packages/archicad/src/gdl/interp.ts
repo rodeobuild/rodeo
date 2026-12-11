@@ -422,6 +422,7 @@ function makeRuntime(env: Env): Runtime {
     spend: (n) => {
       if (Number.isFinite(n)) spend(ctx, n);
     },
+    room: () => ctx.budget.left,
     binary: () => ctx.binary?.() ?? null,
   };
 }

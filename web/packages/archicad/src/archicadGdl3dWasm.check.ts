@@ -10,12 +10,14 @@
 // GDL_MADE sets the made-up count. The public runs are also run with a budget that never runs out: the results must match,
 // so the arc charges change no public script.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import { objectsInFile } from "./objects.ts";
 import { signedVolume } from "./gdl/prisms.ts";
+import { brepFaces } from "./gdl/primitives.ts";
+import { binaryLayoutProblem, readBinary3d } from "./gdl/binary.ts";
 import { gsmScript, readLibraryFiles, readGdlParams, type GdlParam } from "./libparts.ts";
 import { wasm } from "./wasm.ts";
 import { type Case, type MacroIn, macroParts, reachable, wasmInput, tsRun, filesUnder, pardValue } from "./archicadGdlCheckShared.check.ts";
@@ -41,7 +43,8 @@ const COMMANDS_3D = [
   "CPRISM_{4}", "BPRISM_", "SPRISM_", "SPRISM_{2}", "FPRISM_", "HPRISM_", "CROOF_", "SLAB", "SLAB_", "CSLAB_", "BWALL_",
   "EXTRUDE", "REVOLVE", "RULED", "SWEEP", "TUBE", "TUBEA", "COONS", "MESH", "MASS", "VERT", "VECT", "EDGE", "PGON", "PIPG",
   "BODY", "BASE", "CUTPLANE", "CUTPOLY", "CUTPOLYA", "CUTSHAPE", "CUTFORM", "CUTEND", "GROUP", "ENDGROUP", "PLACEGROUP",
-  "KILLGROUP", "ADDGROUP", "SUBGROUP", "ISECTGROUP", "BINARY",
+  "KILLGROUP", "ADDGROUP", "SUBGROUP", "ISECTGROUP", "BINARY", "REVOLVE{2}", "REVOLVE{3}", "REVOLVE{4}", "REVOLVE{5}",
+  "RULED{2}", "TUBE{2}", "COONS{2}", "PGON{2}", "TEVE", "COOR", "VECT",
 ];
 const counts = { compared: 0, finished: 0, handed: 0, refused: 0 };
 const finishedBy = new Map<string, number>();
@@ -63,11 +66,18 @@ let bodiesCompared = 0;
 const EMPTY_MACROS = new Map<string, MacroIn>();
 
 /** Runs cases through the module and the TypeScript, counting what is finished, handed over, refused or different. */
+const slowest: { label: string; tsMs: number; wasmMs: number }[] = [];
 async function batch(cases: { c: Case; macros: Map<string, MacroIn> }[], group: string): Promise<void> {
+  // GDL_LABELS=a,b: only the cases with those labels (to time one case alone)
+  const only = process.env.GDL_LABELS?.split(",");
   for (const { c, macros } of cases) {
+    if (only && !only.includes(c.label)) continue;
+    if (only) console.log(`text of ${c.label}: ${JSON.stringify(c.text)}`);
     if (process.env.GDL_TRACE) console.log(`case ${c.label}: ${c.text.replace(/\n/g, " | ")}`);
     const parts = macroParts(macros);
+    const tA = performance.now();
     const want = tsRun(c, parts);
+    const tsMs = performance.now() - tA;
     if (want === null) {
       counts.refused++;
       continue;
@@ -76,8 +86,10 @@ async function batch(cases: { c: Case; macros: Map<string, MacroIn> }[], group: 
     counts.compared++;
     const named = commandsIn(c.text);
     let got: unknown;
+    const tB = performance.now();
     try {
       got = wasm.strict(320, input);
+      slowest.push({ label: c.label, tsMs, wasmMs: performance.now() - tB });
     } catch (e) {
       if (e instanceof HandedToTypeScript) {
         counts.handed++;
@@ -119,7 +131,7 @@ async function batch(cases: { c: Case; macros: Map<string, MacroIn> }[], group: 
 // ---- the 3D sources the checks write: the exec("…") and parse("…") literals of gdl/*.check.ts, run as 3D scripts ----
 
 const literalTexts: string[] = [];
-for (const file of ["gdl/prisms.check.ts", "gdl/prims3d.check.ts", "gdl/primitives.check.ts", "gdl/cuts.check.ts", "gdl/interp.check.ts"]) {
+for (const file of ["gdl/prisms.check.ts", "gdl/prims3d.check.ts", "gdl/primitives.check.ts", "gdl/sweeps.check.ts", "gdl/binary.check.ts", "gdl/cuts.check.ts", "gdl/interp.check.ts"]) {
   const src = readFileSync(new URL(file, import.meta.url), "utf8");
   for (const m of src.matchAll(/(?:exec|parse)\(\s*(`(?:[^`\\]|\\.)*`|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')/g)) {
     try {
@@ -288,6 +300,14 @@ for (const path of roots.flatMap(filesUnder)) {
   }
 }
 const publicSet = publicCases.filter((_, i) => i % STRIDE === 0);
+// GDL_DUMP=<file>: writes the TypeScript's run of every public 3D case (its bodies, warnings, plan) as JSON and stops, so two
+// trees' results can be compared before and after a change (`cmp` of the two files).
+if (process.env.GDL_DUMP) {
+  const dump = publicSet.map(({ c, macros }) => [c.label, tsRun(c, macroParts(macros))]);
+  writeFileSync(process.env.GDL_DUMP, JSON.stringify(dump, (_k, v) => (v instanceof Map ? [...v] : v === undefined ? null : v)));
+  console.log(`dumped ${dump.length} public 3D runs`);
+  process.exit(0);
+}
 console.log(`${publicSet.length} public 3D scripts in ${projects} projects (stride ${STRIDE})`);
 
 // ---- made-up 3D scripts from a seed -----------------------------------------------------------------------------
@@ -334,8 +354,24 @@ function argsFor(n: number): string {
 }
 
 /** One 3D command line, with a random shape of arguments. */
+// F3c generator additions (inserted before `default:` of command3d)
+const triples = (n: number): string => Array.from({ length: n }, () => `${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}`).join(", ");
+const path4 = (n: number): string => Array.from({ length: n }, () => `${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}`).join(", ");
+const quads = (n: number): string => Array.from({ length: n }, () => `${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(STATUS)}`).join(", ");
+const edgeList = (n: number): string => Array.from({ length: n }, () => pick(["1", "2", "-1", "-2", "3", "0", "4", "-3", "9"])).join(", ");
+const SIDES = ["2", "3", "4", "5"];
+function coonsText(): string {
+  const n = pick(SIDES), m = pick(SIDES);
+  return `COONS ${n}, ${m}, ${pick(MASKS)}, ${triples(2 * Number(n) + 2 * Number(m))}`;
+}
+function gridText(): string {
+  const m = Number(pick(SIDES)), n = Number(pick(SIDES));
+  const heights = Array.from({ length: m * n }, () => pick(NUM)).join(", ");
+  return `MESH ${pick(NUM)}, ${pick(NUM)}, ${m}, ${n}, ${pick(MASKS)}, ${heights}`;
+}
+
 function command3d(): string {
-  const k = int(64);
+  const k = int(84);
   switch (k) {
     case 0: return `BLOCK ${argsFor(3)}`;
     case 1: return `BRICK ${argsFor(3)}`;
@@ -397,6 +433,30 @@ function command3d(): string {
     case 57: return `FPRISM_ ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}`;
     case 58: return `CROOF_ ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}`;
     case 59: return `SLAB_ ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}`;
+    case 60: return `EXTRUDE ${pick(["3", "4", "1", "0", "-1"])}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(MASKS)}, ${rowsText(3, 1 + int(5))}`;
+    case 61: return `REVOLVE ${pick(["3", "4", "5", "0"])}, ${pick(NUM)}, ${pick(MASKS)}, ${rowsText(3, 1 + int(5))}`;
+    case 62: return `REVOLVE{2} ${pick(["3", "4"])}, ${pick(NUM)}, ${pick(NUM)}, ${pick(MASKS)}, ${pick(NUM)}, ${rowsText(4, 1 + int(5))}`;
+    case 63: return `REVOLVE{${pick(["3", "4", "5"])}} ${pick(["3", "4"])}, ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${pick(MASKS)}, ${pick(NUM)}, ${pick(NUM)}, ${rowsText(4, 1 + int(5))}`;
+    case 64: { const n = 1 + int(4); return `RULED ${n + 2}, ${pick(MASKS)}, ${rowsText(3, n + 2)}, ${triples(n + 2)}`; }
+    case 65: { const n = 1 + int(4); return `RULED{2} ${n + 2}, ${pick(MASKS)}, ${rowsText(3, n + 2)}, ${triples(n + 2)}`; }
+    case 66: { const n = 1 + int(4), m = 1 + int(4); return `SWEEP ${n + 2}, ${m + 1}, ${pick(NUM)}, ${pick(NUM)}, ${pick(MASKS)}, ${rowsText(3, n + 2)}, ${triples(m + 1)}`; }
+    case 67: { const n = 1 + int(4), m = 1 + int(4); return `TUBE ${n + 2}, ${m + 2}, ${pick(MASKS)}, ${rowsText(3, n + 2)}, ${path4(m + 2)}`; }
+    case 68: { const n = 1 + int(4), m = 1 + int(4); return `TUBE{2} ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${n + 2}, ${m + 2}, ${pick(MASKS)}, ${rowsText(4, n + 2)}, ${pick(NUM)}, ${path4(m + 2)}`; }
+    case 69: { const n = 1 + int(4), m = 1 + int(4); return `TUBEA ${n + 2}, ${m + 2}, ${pick(MASKS)}, ${rowsText(3, n + 2)}, ${triples(m + 2)}`; }
+    case 70: return coonsText();
+    case 71: return `COONS{2} ${coonsText().slice(6)}`;
+    case 72: return gridText();
+    case 73: { const n = 3 + int(3); return `MASS ${pick(NUM)}, ${pick(NUM)}, ${pick(NUM)}, ${n}, 0, ${pick(MASKS)}, ${pick(NUM)}, ${quads(n)}`; }
+    case 74: { const n = 3 + int(3); return `PGON ${n}, 0, 15, ${edgeList(n)}`; }
+    case 75: { const n = 3 + int(3); return `PGON{2} ${n}, 0, 15, ${pick(["0", "6", "262"])}, ${Array.from({ length: 12 }, () => pick(NUM)).join(", ")}, ${edgeList(n)}`; }
+    case 76: return `VERT ${argsFor(3)}`;
+    case 77: return `EDGE ${argsFor(2)}`;
+    case 78: return `TEVE ${argsFor(5)}`;
+    case 79: return `BINARY ${pick(["0", "1", "2", "-1"])}, ${pick(["1", "2"])}, ${pick(["0", "1", "2", "3"])}`;
+    case 80: return `ELBOW 1E9, 1E9, 360`;
+    case 81: return `RESOL ${pick(["1000000", "1E9", "1E6"])}\nCYLIND ${pick(["1", "2"])}, 1`;
+    case 82: return `PYRAMID ${pick(["1E9", "100000", "1E6"])}, 1, 5`;
+    case 83: return `RESOL ${pick(["1E9", "1E6"])}\nREVOLVE 3, 360, 15, ${rowsText(3, 20)}`;
     default: return `${pick(["PRISM_", "POLY_", "CPRISM_{3}", "SPRISM_{2}"])} ${pick(["3", "4", "5"])}, ${rowsText(pick([2, 3, 4, 5]), 1 + int(4))}`;
   }
 }
@@ -404,6 +464,7 @@ function command3d(): string {
 /** A made-up 3D script: a few lines with the 3D commands, sometimes a stack change first and a RESOL. */
 function madeUp3d(): string {
   const lines: string[] = [];
+  if (rand() < 0.1) lines.push(`RESOL ${pick(["1E6", "1E9", "1000000"])}`);
   if (rand() < 0.3) lines.push(`${pick(["ADD", "ROT", "MUL"])}${pick(["X", "Y", "Z", ""])} ${pick(NUM)}`);
   if (rand() < 0.2) lines.push(`RESOL ${pick(["1", "3", "8", "36", "100", "-1", "0.5"])}`);
   if (rand() < 0.1) lines.push(`TOLER ${pick(["0.01", "0.5", "1", "0", "-1"])}`);
@@ -417,7 +478,9 @@ function madeUp3d(): string {
 const madeCases: { c: Case; macros: Map<string, MacroIn> }[] = [];
 for (let i = 0; i < MADE; i++) {
   const text = madeUp3d();
-  madeCases.push({ c: { label: `made ${i} 3d`, text, kind: "3d", vars: [], globals: [], macros: EMPTY_MACROS, requests: [], attributes: [], budget: CASE_BUDGET }, macros: EMPTY_MACROS });
+  // a budget that runs out part way: the bodies a run makes are cut short by it (cut to the room left), and the budget warns
+  const budget = pick([40, 300, 3000, CASE_BUDGET]);
+  madeCases.push({ c: { label: `made ${i} 3d`, text, kind: "3d", vars: [], globals: [], macros: EMPTY_MACROS, requests: [], attributes: [], budget }, macros: EMPTY_MACROS });
 }
 
 // ---- go ----------------------------------------------------------------------------------------------------------
@@ -433,6 +496,7 @@ for (const [key, n] of [...handedBy].sort((a, b) => b[1] - a[1]).slice(0, 40)) c
 console.log("handed to the TypeScript, by reason:");
 for (const [why, n] of [...handedWhy].sort((a, b) => b[1] - a[1]).slice(0, 15)) console.log(`  handed ${n} ${why}`);
 console.log(`batch took ${Math.round(performance.now() - t0)} ms`);
+for (const r of slowest.sort((a, b) => b.tsMs + b.wasmMs - (a.tsMs + a.wasmMs)).slice(0, 5)) console.log(`  slowest ${r.label}: TypeScript ${Math.round(r.tsMs)} ms, module ${Math.round(r.wasmMs)} ms`);
 console.log(`${runsWithBodies} of the compared runs make bodies, ${bodiesCompared} faces in all`);
 // Probe 324: signedVolume, bit for bit, on literal face sets (a box, a tetrahedron, an empty list, a NaN point).
 {
@@ -454,6 +518,88 @@ console.log(`${runsWithBodies} of the compared runs make bodies, ${bodiesCompare
     if (!Object.is(got, want)) bad++;
   }
   check(bad === 0, "probe 324 (signedVolume) agrees with the TypeScript on literal face sets");
+}
+
+
+// Probe 325: brepFaces (the B-rep faces BODY and BINARY share), bit for bit, on made-up polygon lists: holes, NaN corners,
+// edges and corners out of range, fractional indices, zero edges, both orientations.
+let seedB = 12345;
+const rndB = (): number => (seedB = (Math.imul(seedB, 1103515245) + 12345) >>> 0) / 4294967296;
+const riB = (k: number): number => Math.floor(rndB() * k);
+{
+  let bad = 0;
+  const N = 400;
+  for (let t = 0; t < N; t++) {
+    const nv = 1 + riB(7), ne = riB(9), np = 1 + riB(5);
+    const verts: number[][] = Array.from({ length: nv }, () => [rndB() * 4 - 2, rndB() * 4 - 2, riB(3) === 0 ? 0 : rndB() * 2 - 1]);
+    if (riB(20) === 0) verts[0][1] = NaN;
+    const edges = Array.from({ length: ne }, () => ({ a: riB(nv + 1) - 1 + (riB(15) === 0 ? 0.5 : 0), b: riB(nv + 1) - 1 }));
+    const pgons = Array.from({ length: np }, () =>
+      Array.from({ length: 1 + riB(5) }, () => (riB(8) === 0 ? 0 : (riB(2) ? 1 : -1) * (1 + riB(ne + 1)))),
+    );
+    const material = riB(4) ? 1 + riB(5) : -1;
+    const got = wasm.strict(325, { verts, edges: edges.map((e) => [e.a, e.b]), pgons, material });
+    const want = brepFaces({ verts, edges, pgons } as never, material);
+    if (differ(got, want)) bad++;
+  }
+  check(bad === 0, `probe 325 (brepFaces) agrees with the TypeScript on ${N} made-up polygon lists`);
+}
+
+// Probes 326 and 327: binaryLayoutProblem and readBinary3d on made-up 3DBN sections (both layouts, consistent and cut or
+// scrambled), against the TypeScript's reader, bit for bit.
+function binaryMade(): Uint8Array {
+  const layout = riB(2) ? 4020 : 4012;
+  const L = layout === 4020 ? { header: 0x54, rec: 136, ranges: 0x30, pgon: 32, pgonFirst: 4, edge: 24, edgeA: 2 } : { header: 0x4c, rec: 76, ranges: 0x24, pgon: 28, pgonFirst: 3, edge: 20, edgeA: 1 };
+  const nBodies = 1 + riB(2), nPgon = 1 + riB(4), nPedge = 2 + riB(8), nEdge = 1 + riB(6), nVert = 2 + riB(6), nNorm = riB(3);
+  const size = L.header + nBodies * L.rec + nPgon * L.pgon + nPedge * 4 + nEdge * L.edge + nVert * 24 + nNorm * 24;
+  const buf = new ArrayBuffer(Math.max(size, 0x30));
+  const dv = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+  u8.set([0x4e, 0x42, 0x44, 0x33, 0x57, 0x57], 0);
+  dv.setUint32(0x10, layout, true);
+  dv.setUint32(0x18, nBodies, true);
+  dv.setUint32(0x1c, nPgon, true);
+  dv.setUint32(0x20, nPedge, true);
+  dv.setUint32(0x24, nEdge, true);
+  dv.setUint32(0x28, nVert, true);
+  dv.setUint32(0x2c, nNorm, true);
+  const pgonAt = L.header + nBodies * L.rec, pedgeAt = pgonAt + nPgon * L.pgon, edgeAt = pedgeAt + nPedge * 4, vertAt = edgeAt + nEdge * L.edge;
+  for (let b = 0; b < nBodies; b++) {
+    const r = L.header + b * L.rec + L.ranges;
+    const ranges = [[1, nPgon], [1, nPedge], [1, nEdge], [1, nVert]];
+    ranges.forEach(([lo, hi], k) => {
+      dv.setInt32(r + 8 * k, lo, true);
+      dv.setInt32(r + 8 * k + 4, riB(12) === 0 ? hi + 1 : hi, true);
+    });
+  }
+  for (let k = 0; k < nPgon; k++) {
+    const first = riB(nPedge), last = first + riB(nPedge - first);
+    dv.setInt32(pgonAt + k * L.pgon + 4 * L.pgonFirst, riB(15) === 0 ? -1 : first, true);
+    dv.setInt32(pgonAt + k * L.pgon + 4 * L.pgonFirst + 4, last, true);
+  }
+  for (let k = 0; k < nPedge; k++) dv.setInt32(pedgeAt + 4 * k, (riB(2) ? 1 : -1) * (1 + riB(nEdge + (riB(10) === 0 ? 3 : 0))), true);
+  for (let k = 0; k < nEdge; k++) {
+    dv.setInt32(edgeAt + k * L.edge + 4 * L.edgeA, riB(nVert + 1) - (riB(12) === 0 ? 1 : 0), true);
+    dv.setInt32(edgeAt + k * L.edge + 4 * L.edgeA + 4, riB(nVert), true);
+  }
+  for (let k = 0; k < nVert * 3; k++) dv.setFloat64(vertAt + 8 * k, rndB() * 10 - 5, true);
+  if (riB(10) === 0) return u8.slice(0, Math.floor(size / 2));
+  if (riB(15) === 0) u8[riB(4)] ^= 0x20;
+  return u8;
+}
+{
+  let bad = 0, parsed = 0, refused = 0;
+  const N = 300;
+  for (let t = 0; t < N; t++) {
+    const bytes = binaryMade();
+    const wantProblem = binaryLayoutProblem(bytes);
+    if (wasm.strict(326, bytes) !== wantProblem) bad++;
+    const want = readBinary3d(bytes);
+    if (want === null) refused++;
+    else parsed++;
+    if (differ(wasm.strict(327, bytes), want)) bad++;
+  }
+  check(bad === 0, `probes 326 and 327 (binaryLayoutProblem, readBinary3d) agree with the TypeScript on ${N} made-up 3DBN sections (${parsed} read, ${refused} refused)`);
 }
 
 check(firstDiff === "" && failures === 0, `every 3D run the module finishes agrees with the TypeScript${firstDiff ? ` (first: ${firstDiff})` : ""}`);

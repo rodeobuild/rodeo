@@ -6,7 +6,7 @@
 
 use super::ast::Expr;
 use super::polygon::{contours, triangulate, Contour, PolyPoint};
-use super::runtime::{arc_segments, num, AttrKind, Command, LocalFace, Rt, Value, Vec3};
+use super::runtime::{arc_segments, fit_count, num, AttrKind, Command, LocalFace, Rt, Value, Vec3, TRIANGULATE_SHARE};
 use crate::jsx;
 use rodeo_format::{js, Value as Tree};
 use std::cell::Cell;
@@ -97,16 +97,23 @@ pub fn rows_of(rt: &mut dyn Rt, name: &str, vals: &[f64], w: usize) -> (Vec<Poly
 pub fn contours_of(rt: &mut dyn Rt, name: &str, pts: &[PolyPoint]) -> Vec<Contour> {
     let state = rt.rt().state.clone();
     let mut warns: Vec<String> = Vec::new();
-    let mut spent = 0.0;
-    let cs = contours(pts, &state, &mut |what| warns.push(what), &mut |n| {
-        if n.is_finite() {
-            spent += n;
-        }
-    });
+    let room0 = rt.room();
+    let spent = std::cell::Cell::new(0.0);
+    let cs = contours(
+        pts,
+        &state,
+        &mut |what| warns.push(what),
+        &mut |n| {
+            if n.is_finite() {
+                spent.set(spent.get() + n);
+            }
+        },
+        &mut || room0 - spent.get(),
+    );
     for what in warns {
         warn(rt, &format!("{name}: status not drawn as such ({what})"));
     }
-    rt.spend(spent);
+    rt.spend(spent.get());
     cs
 }
 
@@ -214,6 +221,14 @@ pub fn build_solid(rt: &mut dyn Rt, s: Solid) {
         return;
     }
     let subs: Vec<Contour> = live.iter().map(|c| subdivide(c, s.steps)).collect();
+    // The ear clipping is quadratic in the corners: a profile the budget cannot triangulate is refused, not run.
+    let corners: f64 = subs.iter().map(|c| c.pts.len() as f64).sum();
+    let work = ((corners * corners) / TRIANGULATE_SHARE).ceil();
+    if work > rt.room() {
+        warn(rt, &format!("{}: the profile has {} corners, more than the budget can triangulate", s.name, corners));
+        return;
+    }
+    rt.spend(work);
     let rings: Vec<Vec<[f64; 2]>> = subs.iter().map(|c| c.pts.clone()).collect();
     let tris = triangulate(&rings);
     let flat: Vec<[f64; 2]> = subs.iter().flat_map(|c| c.pts.iter().copied()).collect();
@@ -418,8 +433,11 @@ fn hill_prism(rt: &mut dyn Rt, args: &[Expr], name: &str, with_status: bool) {
         warn(rt, &format!("{name}: hill height is more than the thickness"));
     }
     let state = rt.rt().state.clone();
-    let steps = js::max(2.0, arc_segments(&state, js::max(h, EPS), 90.0));
-    rt.spend(steps);
+    // each level makes a ring of every contour's points, so the steps are cut to the budget by the points' count
+    let edges: f64 = cs.iter().map(|c| c.pts.len() as f64).sum();
+    let room = rt.room();
+    let steps = fit_count(room, js::max(2.0, arc_segments(&state, js::max(h, EPS), 90.0)), edges);
+    rt.spend(steps * edges);
     // The TypeScript's levels are empty when the steps are NaN (a NaN hill height): its ring lookup then throws.
     if steps.is_nan() {
         warn(rt, &format!("{name}: Cannot read properties of undefined (reading 'flat')"));

@@ -175,6 +175,10 @@ impl Rt for Literal {
     }
     /// the probes run no budget: a charge is nothing here
     fn spend(&mut self, _n: f64) {}
+    fn room(&mut self) -> f64 {
+        f64::INFINITY
+    }
+    fn hand(&mut self, _why: &str) {}
 }
 
 /// A literal argument from its tree: a number, a string, a variable ({ref}) or a negated number ({neg}).

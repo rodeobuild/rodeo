@@ -7,7 +7,7 @@
 use super::ast::Expr;
 use super::polygon::{triangulate, PolyPoint};
 use super::prisms::{contours_of, emit_body, rows_of, warn, Patch};
-use super::runtime::{arc_segments, Command, Rt, Vec3};
+use super::runtime::{arc_segments, fit_count, Command, Rt, Vec3};
 use rodeo_format::js;
 
 const TAU: f64 = 2.0 * std::f64::consts::PI;
@@ -113,7 +113,8 @@ fn fan(ring: &[Vec3], centre: Vec3, outward: Vec3, material: f64) -> Vec<Patch> 
 
 /// How many segments a full circle of radius r is divided into: at least a triangle. The segments are charged to the budget.
 fn circle_segments(rt: &mut dyn Rt, r: f64) -> f64 {
-    let n = js::max(3.0, arc_segments(&rt.rt().state, r, 360.0));
+    let room = rt.room();
+    let n = fit_count(room, js::max(3.0, arc_segments(&rt.rt().state, r, 360.0)), 1.0);
     rt.spend(n);
     n
 }
@@ -265,8 +266,12 @@ fn sphere(rt: &mut dyn Rt, args: &[Expr]) {
     if !(r > 0.0) {
         return;
     }
-    let n = circle_segments(rt, r);
+    // the rings and the points of each ring are cut together, so the body's faces (n × m) stay within the budget
+    let n0 = js::max(3.0, arc_segments(&rt.rt().state, r, 360.0));
+    let room = rt.room();
+    let n = fit_count(room, n0, js::max(2.0, (n0 / 2.0).ceil()));
     let m = js::max(2.0, (n / 2.0).ceil());
+    rt.spend(n * m);
     let mut profile: Vec<[f64; 2]> = Vec::new();
     let mut i = 0.0;
     while i <= m {
@@ -287,8 +292,9 @@ fn ellips(rt: &mut dyn Rt, args: &[Expr]) {
     }
     let n = circle_segments(rt, r);
     let state = rt.rt().state.clone();
-    let m = js::max(2.0, arc_segments(&state, r, 90.0));
-    rt.spend(m);
+    let room = rt.room();
+    let m = fit_count(room, js::max(2.0, arc_segments(&state, r, 90.0)), n);
+    rt.spend(m * n);
     let mut profile: Vec<[f64; 2]> = Vec::new();
     let mut i = 0.0;
     while i <= m {
@@ -311,10 +317,11 @@ fn elbow(rt: &mut dyn Rt, args: &[Expr]) {
     if r1 <= r2 {
         warn(rt, "ELBOW: the bend's radius is not more than the tube's, so the tube folds into itself");
     }
-    let state = rt.rt().state.clone();
-    let segs = arc_segments(&state, r1, alpha);
-    rt.spend(segs);
     let m = circle_segments(rt, r2);
+    let state = rt.rt().state.clone();
+    let room = rt.room();
+    let segs = fit_count(room, arc_segments(&state, r1, alpha), m);
+    rt.spend(segs * m);
     let mat = rt.rt().state.material;
     let sweep = if alpha < 0.0 { -1.0 } else { 1.0 };
     // Centreline point, its unit tangent, and the unit radial direction of the bend's own circle, at angle t (radians).
@@ -365,11 +372,11 @@ fn elbow(rt: &mut dyn Rt, args: &[Expr]) {
 /// the sides. The base's size is an assumption (a circumradius of 1).
 fn pyramid(rt: &mut dyn Rt, args: &[Expr]) {
     let v = rt.numbers(args, 0);
-    let n = js::round(nz(&v, 0, 0.0));
+    let n0 = js::round(nz(&v, 0, 0.0));
     let h = js::round(nz(&v, 1, 0.0));
     let mask = js::round(nz(&v, 2, 0.0));
-    if n < 3.0 {
-        if n != 0.0 {
+    if n0 < 3.0 {
+        if n0 != 0.0 {
             warn(rt, "PYRAMID: needs 3 or more sides");
         }
         return;
@@ -377,6 +384,9 @@ fn pyramid(rt: &mut dyn Rt, args: &[Expr]) {
     if h == 0.0 {
         return;
     }
+    // a side count past the budget's room is cut short (the sides are made one by one)
+    let n = fit_count(rt.room(), n0, 1.0);
+    rt.spend(n);
     let mask = js::to_int32(mask);
     let m = rt.rt().state.material;
     let base = rim(n, 1.0, 0.0);

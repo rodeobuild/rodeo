@@ -27,7 +27,7 @@
 import type { Expr } from "./ast.ts";
 import { contours, triangulate, type Contour, type PolyPoint } from "./polygon.ts";
 import { signedVolume } from "./prisms.ts";
-import { arcSegments, num, registerCommands, type Command, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
+import { arcSegments, fitCount, num, registerCommands, type Command, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
 
 const EPS = 1e-9;
 
@@ -104,7 +104,7 @@ function ringsOf(rt: Runtime, name: string, pts: PolyPoint[], allowOpen: boolean
   if (allowOpen && pts.length >= 2 && Math.hypot(a.x - b.x, a.y - b.y) > EPS) {
     return [{ pts: pts.map((p): Vec2 => [p.x, p.y]), tags: pts.map((p) => p.tag ?? 0), closed: false }];
   }
-  const cs = contours(pts, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`), (n) => rt.spend(n));
+  const cs = contours(pts, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`), (n) => rt.spend(n), () => rt.room());
   return cs.map((c: Contour) => ({ pts: c.pts, tags: c.edgeTag, closed: true }));
 }
 
@@ -185,6 +185,17 @@ function sectionsAlong(centres: Vec3[], tangents: Vec3[], angles: number[], scal
 
 /** A profile point in a section. */
 const at = (s: Section, p: Vec2): Vec3 => add(s.c, scale(add(scale(s.e1, p[0]), scale(s.e2, p[1])), s.s));
+
+/**
+ * A grid of m × n points cut to the budget's room when it has too many: the rows and columns come down together, at
+ * least two each. A grid within the room is kept whole.
+ */
+function cutGrid(room: number, m: number, n: number): [number, number] {
+  if (m * n <= room) return [m, n];
+  const side = Math.max(2, Math.floor(Math.sqrt(Math.max(1, room))));
+  const nn = Math.min(n, side);
+  return [Math.min(m, Math.max(2, Math.floor(Math.max(1, room) / nn))), nn];
+}
 
 /** Path nodes with the same place as the one before them dropped (a repeated node sets no direction). */
 function dedupe<T extends { p: Vec3 }>(path: readonly T[]): T[] {
@@ -296,8 +307,10 @@ function revolve(version: 1 | 2 | 3): Command {
       let rmax = 0;
       for (const r of rings) for (const p of r.pts) rmax = Math.max(rmax, Math.abs(p[1]));
       if (!rings.length || rmax < EPS || Math.abs(alpha) < EPS) return;
-      const N = arcSegments(rt.state, rmax, Math.abs(alpha));
-      rt.spend(N);
+      // each segment makes a face per profile edge: the segments are cut to the budget by the profile's points
+      const per = rings.reduce((a, r) => a + r.pts.length, 0);
+      const N = fitCount(rt.room(), arcSegments(rt.state, rmax, Math.abs(alpha)), per);
+      rt.spend(N * per);
       const lo = Math.min(off, off + alpha), hi = Math.max(off, off + alpha);
       const full = Math.abs(alpha) >= 360 - EPS;
       const sec = (k: number, p: Vec2): Vec3 => {
@@ -328,18 +341,21 @@ function revolve(version: 1 | 2 | 3): Command {
 const ruled: Command = (rt, args) =>
   guarded(rt, "RULED", () => {
     const v = rt.numbers(args);
-    const n = v[0] ?? 0;
+    const n0 = v[0] ?? 0;
     const mask = v[1] ?? 0;
-    if (n < 3) {
-      if (n > 0) rt.warn("RULED: fewer than three nodes");
+    if (n0 < 3) {
+      if (n0 > 0) rt.warn("RULED: fewer than three nodes");
       return;
     }
-    const need = 2 + 3 * n + 3 * n;
+    // the nodes are cut to the budget (two faces for each): a count past the room left is not made
+    const n = fitCount(rt.room(), n0, 2);
+    rt.spend(2 * n);
+    const need = 2 + 3 * n0 + 3 * n0;
     if (v.length < need) rt.warn(`RULED: ${need - v.length} values missing`);
     const bottom: Vec3[] = [], top: Vec3[] = [];
     for (let i = 0; i < n; i++) {
       bottom.push([v[2 + 3 * i] ?? 0, v[3 + 3 * i] ?? 0, 0]);
-      const b = 2 + 3 * n + 3 * i;
+      const b = 2 + 3 * n0 + 3 * i;
       top.push([v[b] ?? 0, v[b + 1] ?? 0, v[b + 2] ?? 0]);
     }
     const faces: Face[] = [];
@@ -381,6 +397,12 @@ const sweep: Command = (rt, args) =>
     const z0 = raw[0]?.[2] ?? 0;
     const path = dedupe(raw.map((p) => ({ p: [p[0], p[1], p[2] - z0] as Vec3 }))).map((x) => x.p);
     if (!rings.length || path.length < 2) return;
+    // each section makes a face for every profile edge: the path's nodes are cut to the budget
+    const per = rings.reduce((a, r) => a + r.pts.length, 0);
+    const kept = fitCount(rt.room(), path.length, per);
+    rt.spend((kept - 1) * per);
+    path.length = Math.max(0, kept);
+    if (path.length < 2) return;
     const T = tangentsOf(path);
     const sections = sectionsAlong(
       path,
@@ -429,7 +451,12 @@ function tube(kind: "TUBE" | "TUBE{2}" | "TUBEA"): Command {
         }
         nodes.push({ p: [v[k] ?? 0, v[k + 1] ?? 0, v[k + 2] ?? 0], a: pathW === 4 ? v[k + 3] ?? 0 : 0 });
       }
-      const kept = dedupe(nodes);
+      const deduped = dedupe(nodes);
+      // each inner section makes a face for every profile edge: the nodes are cut to the budget
+      const per = rings.reduce((a, r) => a + r.pts.length, 0);
+      const keep = fitCount(rt.room(), deduped.length, per);
+      rt.spend(Math.max(0, keep - 2) * per);
+      const kept = deduped.slice(0, keep);
       if (!rings.length || kept.length < 3) return;
       const path = kept.map((x) => x.p);
       const T = tangentsOf(path);
@@ -462,18 +489,21 @@ function tube(kind: "TUBE" | "TUBE{2}" | "TUBEA"): Command {
 const coons: Command = (rt, args) =>
   guarded(rt, "COONS", () => {
     const v = rt.numbers(args);
-    const n = v[0] ?? 0, m = v[1] ?? 0;
-    if (n < 2 || m < 2) return;
-    const total = 3 + 3 * (2 * n + 2 * m);
+    const n0 = v[0] ?? 0, m0 = v[1] ?? 0;
+    if (n0 < 2 || m0 < 2) return;
+    const total = 3 + 3 * (2 * n0 + 2 * m0);
     if (v.length < total) {
       rt.warn(`COONS: ${total - v.length} values missing`);
       return;
     }
+    // the curves are read at the file's own counts; the grid is cut to the budget
+    const [n, m] = cutGrid(rt.room(), n0, m0);
+    rt.spend(n * m);
     const node = (start: number, i: number): Vec3 => [v[start + 3 * i] ?? 0, v[start + 3 * i + 1] ?? 0, v[start + 3 * i + 2] ?? 0];
     const c1 = (i: number) => node(3, i);
-    const c2 = (i: number) => node(3 + 3 * n, i);
-    const c3 = (j: number) => node(3 + 6 * n, j);
-    const c4 = (j: number) => node(3 + 6 * n + 3 * m, j);
+    const c2 = (i: number) => node(3 + 3 * n0, i);
+    const c3 = (j: number) => node(3 + 6 * n0, j);
+    const c4 = (j: number) => node(3 + 6 * n0 + 3 * m0, j);
     const P00 = c1(0), P10 = c1(n - 1), P01 = c2(0), P11 = c2(n - 1);
     const grid: Vec3[][] = [];
     for (let i = 0; i < n; i++) {
@@ -498,10 +528,13 @@ const coons: Command = (rt, args) =>
 const mesh: Command = (rt, args) =>
   guarded(rt, "MESH", () => {
     const v = rt.numbers(args);
-    const a = v[0] ?? 0, b = v[1] ?? 0, m = v[2] ?? 0, n = v[3] ?? 0, mask = v[4] ?? 0;
-    if (m < 2 || n < 2) return;
-    if (v.length < 5 + m * n) rt.warn(`MESH: ${5 + m * n - v.length} heights missing`);
-    const top = (i: number, j: number): Vec3 => [(a * j) / (m - 1), (b * i) / (n - 1), v[5 + i * m + j] ?? 0];
+    const a = v[0] ?? 0, b = v[1] ?? 0, m0 = v[2] ?? 0, n0 = v[3] ?? 0, mask = v[4] ?? 0;
+    if (m0 < 2 || n0 < 2) return;
+    if (v.length < 5 + m0 * n0) rt.warn(`MESH: ${5 + m0 * n0 - v.length} heights missing`);
+    // the heights are read at the file's own width; the grid is cut to the budget
+    const [m, n] = cutGrid(rt.room(), m0, n0);
+    rt.spend(n * m);
+    const top = (i: number, j: number): Vec3 => [(a * j) / (m - 1), (b * i) / (n - 1), v[5 + i * m0 + j] ?? 0];
     const floor = (i: number, j: number): Vec3 => [(a * j) / (m - 1), (b * i) / (n - 1), 0];
     const faces: Face[] = [];
     for (let i = 0; i < n - 1; i++) {

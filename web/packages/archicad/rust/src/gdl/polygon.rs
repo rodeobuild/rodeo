@@ -3,7 +3,7 @@
 //! to the outline). Probes: 321 contours (its contours and warnings), 322 signedArea, 323 triangulate.
 //! Math functions go through js (the engine's own), `**` through js::pow, and Math.hypot through js::hypot2.
 
-use super::runtime::{arc_segments, default_state, DrawState};
+use super::runtime::{arc_segments, default_state, DrawState, TRIANGULATE_SHARE};
 use rodeo_format::{js, Value as Tree};
 
 /// A point of a GDL polygon list: its coordinates, its status (a sum of bits, or a code of 100 and up) and its tag.
@@ -115,10 +115,14 @@ struct Builder<'a> {
     state: &'a DrawState,
     /// charges the budget for the arc points made (a non-finite count charges nothing)
     spend: &'a mut dyn FnMut(f64),
+    /// the budget left, read before each arc's points are made (its segments are cut to it)
+    room: &'a mut dyn FnMut() -> f64,
     out: Vec<Contour>,
     cur: Vec<Node>,
     centre: Option<[f64; 2]>,
     tangent: Option<[f64; 2]>,
+    /// the points the arcs of this call have made (see arc_count)
+    made: f64,
 }
 
 impl<'a> Builder<'a> {
@@ -126,6 +130,18 @@ impl<'a> Builder<'a> {
         if n.is_finite() {
             (self.spend)(n);
         }
+    }
+
+    /// The points an arc may make, at most `want`: the triangulation is quadratic in the points, so the charge for the
+    /// arcs is the square of their total (an arc pays the growth of that square) and an arc keeps within the room left.
+    fn arc_count(&mut self, want: f64) -> f64 {
+        let r = (self.room)();
+        let made = self.made;
+        let cap = if r.is_finite() { (made * made + r.max(0.0) * TRIANGULATE_SHARE).sqrt().floor() - made } else { f64::INFINITY };
+        let n = js::max(1.0, js::min(want, cap));
+        self.charge(((n * (2.0 * made + n)) / TRIANGULATE_SHARE).ceil());
+        self.made += n;
+        n
     }
 
     fn last(&self) -> [f64; 2] {
@@ -174,8 +190,7 @@ impl<'a> Builder<'a> {
         let li = self.cur.len() - 1;
         self.cur[li].bits = bits;
         self.cur[li].tag = tag;
-        let n = arc_segments(self.state, r, (sweep.abs() * 180.0) / std::f64::consts::PI);
-        self.charge(n);
+        let n = self.arc_count(arc_segments(self.state, r, (sweep.abs() * 180.0) / std::f64::consts::PI));
         let mut k = 1.0;
         while k < n {
             let a = a0 + (sweep * k) / n;
@@ -241,8 +256,8 @@ fn tangent_arc(s: [f64; 2], t: [f64; 2], e: [f64; 2]) -> Option<TangentArc> {
 /// The contours of a GDL polygon list, the outline first and then the holes, each oriented (outline counter-clockwise,
 /// holes clockwise) with its arcs divided by arc_segments. `on_warn` hears about a status it does not know (such a point
 /// is drawn as a plain vertex) and about a centre status with no centre.
-pub fn contours(points: &[PolyPoint], state: &DrawState, on_warn: &mut dyn FnMut(String), spend: &mut dyn FnMut(f64)) -> Vec<Contour> {
-    let mut b = Builder { state, spend, out: Vec::new(), cur: Vec::new(), centre: None, tangent: None };
+pub fn contours(points: &[PolyPoint], state: &DrawState, on_warn: &mut dyn FnMut(String), spend: &mut dyn FnMut(f64), room: &mut dyn FnMut() -> f64) -> Vec<Contour> {
+    let mut b = Builder { state, spend, room, out: Vec::new(), cur: Vec::new(), centre: None, tangent: None, made: 0.0 };
     for pt in points {
         let p = [pt.x, pt.y];
         let tag = pt.tag;
@@ -337,8 +352,7 @@ pub fn contours(points: &[PolyPoint], state: &DrawState, on_warn: &mut dyn FnMut
                     Some(c) => {
                         if pt.x > EPS && (pt.y - 360.0).abs() < 1e-6 {
                             // A full circle of radius x about the centre, a contour of its own.
-                            let n = arc_segments(state, pt.x, 360.0);
-                            b.charge(n);
+                            let n = b.arc_count(arc_segments(state, pt.x, 360.0));
                             let mut pts: Vec<[f64; 2]> = Vec::new();
                             let mut k = 0.0;
                             while k < n {
@@ -630,7 +644,7 @@ fn probe_contours(input: &Tree) -> Tree {
     state.toler = input.get("toler").as_f64();
     state.radius = input.get("radius").nums().map(|r| (r.first().copied().unwrap_or(f64::NAN), r.get(1).copied().unwrap_or(f64::NAN)));
     let mut warnings: Vec<Tree> = Vec::new();
-    let cs = contours(&points, &state, &mut |w| warnings.push(Tree::Str(w)), &mut |_| {});
+    let cs = contours(&points, &state, &mut |w| warnings.push(Tree::Str(w)), &mut |_| {}, &mut || f64::INFINITY);
     Tree::Obj(vec![
         (
             "contours".into(),

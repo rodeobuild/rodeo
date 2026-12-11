@@ -18,7 +18,7 @@
 //   PLANE_ n, x1, y1, z1, s1, …                as PLANE, with a status per node
 // ARMC and ARME (tube branches) are not drawn yet, and say so.
 
-import { arcSegments, registerCommands, type Command, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
+import { arcSegments, fitCount, registerCommands, type Command, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
 import { contours, triangulate, type PolyPoint } from "./polygon.ts";
 
 const TAU = 2 * Math.PI;
@@ -95,7 +95,7 @@ function pushAll<T>(list: T[], items: readonly T[]): void {
 
 /** How many segments a full circle of radius r is divided into: at least a triangle. */
 function circleSegments(rt: Runtime, r: number): number {
-  const n = Math.max(3, arcSegments(rt.state, r, 360));
+  const n = fitCount(rt.room(), Math.max(3, arcSegments(rt.state, r, 360)));
   rt.spend(n);
   return n;
 }
@@ -229,8 +229,11 @@ const sphere: Command = (rt, args) =>
   guarded(rt, "SPHERE", () => {
     const [r = 0] = rt.numbers(args);
     if (!(r > 0)) return;
-    const n = circleSegments(rt, r);
+    // the rings and the points of each ring are cut together, so the body's faces (n × m) stay within the budget
+    const n0 = Math.max(3, arcSegments(rt.state, r, 360));
+    const n = fitCount(rt.room(), n0, Math.max(2, Math.ceil(n0 / 2)));
     const m = Math.max(2, Math.ceil(n / 2));
+    rt.spend(n * m);
     const profile: [number, number][] = [];
     for (let i = 0; i <= m; i++) {
       const t = -Math.PI / 2 + (Math.PI * i) / m;
@@ -245,8 +248,8 @@ const ellips: Command = (rt, args) =>
     const [h = 0, r = 0] = rt.numbers(args);
     if (!(r > 0) || h === 0) return;
     const n = circleSegments(rt, r);
-    const m = Math.max(2, arcSegments(rt.state, r, 90));
-    rt.spend(m);
+    const m = fitCount(rt.room(), Math.max(2, arcSegments(rt.state, r, 90)), n);
+    rt.spend(m * n);
     const profile: [number, number][] = [];
     for (let i = 0; i <= m; i++) {
       const t = (Math.PI / 2) * (i / m);
@@ -266,9 +269,10 @@ const elbow: Command = (rt, args) =>
     const [r1 = 0, alpha = 0, r2 = 0] = rt.numbers(args);
     if (!(r1 > 0) || !(r2 > 0) || alpha === 0) return;
     if (r1 <= r2) rt.warn("ELBOW: the bend's radius is not more than the tube's, so the tube folds into itself");
-    const segs = arcSegments(rt.state, r1, alpha);
-    rt.spend(segs);
     const m = circleSegments(rt, r2);
+    // the bend's rings are cut to the budget with the points of each ring (segs × m faces)
+    const segs = fitCount(rt.room(), arcSegments(rt.state, r1, alpha), m);
+    rt.spend(segs * m);
     const mat = rt.state.material;
     const sweep = alpha < 0 ? -1 : 1;
     // Centreline point, its unit tangent, and the unit radial direction of the bend's own circle, at angle t (radians).
@@ -310,12 +314,15 @@ const elbow: Command = (rt, args) =>
  */
 const pyramid: Command = (rt, args) =>
   guarded(rt, "PYRAMID", () => {
-    const [n = 0, h = 0, mask = 0] = rt.numbers(args).map((v) => Math.round(v));
-    if (n < 3) {
-      if (n !== 0) rt.warn("PYRAMID: needs 3 or more sides");
+    const [n0 = 0, h = 0, mask = 0] = rt.numbers(args).map((v) => Math.round(v));
+    if (n0 < 3) {
+      if (n0 !== 0) rt.warn("PYRAMID: needs 3 or more sides");
       return;
     }
     if (h === 0) return;
+    // a side count past the budget's room is cut short (the sides are made one by one)
+    const n = fitCount(rt.room(), n0);
+    rt.spend(n);
     const m = rt.state.material;
     const base = rim(n, 1, 0);
     const apex: Vec3 = [0, 0, h];
@@ -346,7 +353,7 @@ function rowsOf(rt: Runtime, name: string, vals: readonly number[], w: 2 | 3): P
 
 /** A flat polygon, its contours triangulated and each triangle turned to face `want`; `to3` puts a plane point in 3D. */
 function flatPolygon(rt: Runtime, name: string, pts: PolyPoint[], to3: (p: Vec2) => Vec3, want: Vec3): void {
-  const live = contours(pts, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`), (n) => rt.spend(n)).filter((c) => c.pts.length >= 3);
+  const live = contours(pts, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`), (n) => rt.spend(n), () => rt.room()).filter((c) => c.pts.length >= 3);
   if (!live.length) return;
   const flat = live.flatMap((c) => c.pts);
   const m = rt.state.material;
@@ -390,7 +397,7 @@ function planeFace(rt: Runtime, name: string, pts: Vec3[], st: number[]): void {
   const e2 = cross(N, e1);
   const d = dot(N, pts[0]);
   const flat2d: PolyPoint[] = pts.map((p, i) => ({ x: dot(p, e1), y: dot(p, e2), status: st[i] }));
-  const live = contours(flat2d, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`), (n) => rt.spend(n)).filter((c) => c.pts.length >= 3);
+  const live = contours(flat2d, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`), (n) => rt.spend(n), () => rt.room()).filter((c) => c.pts.length >= 3);
   if (!live.length) return;
   const flat = live.flatMap((c) => c.pts);
   const lift = (p: Vec2): Vec3 => [p[0] * e1[0] + p[1] * e2[0] + d * N[0], p[0] * e1[1] + p[1] * e2[1] + d * N[1], p[0] * e1[2] + p[1] * e2[2] + d * N[2]];

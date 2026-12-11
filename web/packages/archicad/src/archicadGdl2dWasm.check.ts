@@ -9,7 +9,7 @@
 // probes (321 contours, 322 signedArea, 323 triangulate) run on seeded made-up points and rings. A command the module doesn't
 // have is handed over and counted by command. GDL_STRIDE widens the public and made-up sets; GDL_MADE sets the made-up count.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
@@ -486,6 +486,13 @@ const all = [
   ...publicCases.filter((_, i) => i % STRIDE === 0),
   ...madeCases.filter((_, i) => i % STRIDE === 0),
 ];
+// GDL_DUMP=<file>: writes the TypeScript's run of every public 2D case as JSON and stops (before and after a change: cmp).
+if (process.env.GDL_DUMP) {
+  const dump = publicCases.filter((_, i) => i % STRIDE === 0).map(({ c, macros }) => [c.label, tsRun(c, macroParts(macros))]);
+  writeFileSync(process.env.GDL_DUMP, JSON.stringify(dump, (_k, v) => (v instanceof Map ? [...v] : v === undefined ? null : v)));
+  console.log(`dumped ${dump.length} public 2D runs`);
+  process.exit(0);
+}
 const t0 = performance.now();
 await batch(all, "2d scripts");
 console.log(`compared ${counts.compared}: ${counts.finished} finished in the module, ${counts.handed} handed to the TypeScript; ${counts.refused} refused by the TypeScript too (parse errors)`);

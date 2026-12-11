@@ -58,6 +58,7 @@ function makeRuntime(): { rt: Runtime; model: Model3; warnings: string[] } {
   const rt: Runtime = {
     script: "3d",
     spend: () => {},
+    room: () => Infinity,
     space,
     model,
     plan,
