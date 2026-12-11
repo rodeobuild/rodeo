@@ -28,11 +28,17 @@
 // Given `hold`, it also leaves the big parts nothing reads in the file (held.ts), and writeVwx
 // writes a drawing out a slice at a time, putting them back.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { concat, readAscii, setU32, setU32be, setU64, u32, u32be, u64 } from "./bytes.ts";
 import { CHECK_SPAN, ChunkTable, chunkSum, FileStream, HOLD_HEAD, HeldEntry, type HeldTable, type HoldPlan, Holder, TOKEN, expansion, heldPart } from "./held.ts";
 import { legacyHeader, type LegacyKind, type LegacyLayout, legacyRecords, legacyStart, legacyStop, savedYear, unreadableMessage } from "./legacy.ts";
 import { unitsName } from "./settings.ts";
 import { blockLength, compress, decompress, decompressInto } from "./snappy.ts";
+import { wasm } from "./wasm.ts";
+
+// The byte layer (snappy, the chunks, the whole-file read and write) has a Rust port in ../rust (container.rs, snappy.rs):
+// the functions below that take bytes and give bytes go there once the program hands over the module (wasm.ts); the
+// TypeScript (the ...Ts functions) does the work until then, or when the module hands a file over. Same values to the bit.
 
 export interface Container {
   /** everything before the first Snappy chunk (copied) */
@@ -63,7 +69,7 @@ function hex(n: number): string {
   return "0x" + n.toString(16);
 }
 
-function hasSignature(data: Uint8Array): boolean {
+export function hasSignature(data: Uint8Array): boolean {
   let window = "";
   const end = Math.min(0x50, data.length);
   for (let i = 0x30; i < end; i++) window += String.fromCharCode(data[i]);
@@ -105,7 +111,7 @@ function safeDecompress(data: Uint8Array, pos: number, where: string): { data: U
   }
 }
 
-interface Head {
+export interface Head {
   /** where the first chunk starts */
   readonly body: number;
   readonly createdWith: string;
@@ -119,7 +125,7 @@ function mb(bytes: number): string {
 }
 
 /** Reads the header of a file `size` bytes long from `data`, its first bytes (all of them up to the body, when it says where that is). */
-function readHead(data: Uint8Array, size: number): Head {
+export function readHead(data: Uint8Array, size: number): Head {
   if (Math.min(size, data.length) < FIXED_HEAD) throw new Error("file too small to be a .vwx document");
   const settingsLen = u32be(data, 0);
   const settingsOff = u32be(data, 8);
@@ -140,7 +146,13 @@ function readHead(data: Uint8Array, size: number): Head {
   return { body: settingsOff + settingsLen, createdWith: versions[0] ?? "", savedWith: versions[1] ?? "", build: u32be(data, 0x50) };
 }
 
+/** readContainerTs on a whole file: the module's when it is in use (container.rs), else this. */
 export function readContainer(data: Uint8Array): Container {
+  const out = wasm.call(49, [data]);
+  return out === NO_WASM ? readContainerTs(data) : (out as Container);
+}
+
+export function readContainerTs(data: Uint8Array): Container {
   const { body, createdWith, savedWith, build } = readHead(data, data.length);
   const layout = legacyStart(data.subarray(body, body + 16));
   const older = olderRecords(layout, data.subarray(body), savedWith);
@@ -282,8 +294,13 @@ export interface StreamOptions {
 /** how much of the file is read at once (whole chunks of it are decoded together) */
 const SLICE = 8 << 20;
 
-/** The chunks of inflate's `chunks`, decoded into one buffer. */
+/** The chunks of inflate's `chunks`, decoded into one buffer: the module's when it is in use, else inflateChunksTs. */
 export function inflateChunks(chunks: Uint8Array, first = 0, at = 0): Uint8Array {
+  const out = wasm.call(44, [chunks, first, at]);
+  return out === NO_WASM ? inflateChunksTs(chunks, first, at) : (out as Uint8Array);
+}
+
+export function inflateChunksTs(chunks: Uint8Array, first = 0, at = 0): Uint8Array {
   const blocks: { start: number; end: number; size: number; where: string }[] = [];
   let total = 0;
   for (let p = 0, n = first; p < chunks.length; n++) {
@@ -577,8 +594,13 @@ export class RecordCarver {
   }
 }
 
-/** Rebuild a .vwx file from an original header and a record stream. */
+/** Rebuild a .vwx file from an original header and a record stream: the module's when it is in use, else writeContainerTs. */
 export function writeContainer(header: Uint8Array, raw: Uint8Array): Uint8Array {
+  const out = wasm.call(53, [header, raw]);
+  return out === NO_WASM ? writeContainerTs(header, raw) : (out as Uint8Array);
+}
+
+export function writeContainerTs(header: Uint8Array, raw: Uint8Array): Uint8Array {
   const parts: Uint8Array[] = [header];
   for (let i = 0; i < raw.length; i += CHUNK_SIZE) {
     const block = compress(raw.subarray(i, i + CHUNK_SIZE));
@@ -591,8 +613,14 @@ export function writeContainer(header: Uint8Array, raw: Uint8Array): Uint8Array 
   return out;
 }
 
-/** Compresses `raw` into chunks as writeContainer does, CHUNK_SIZE of it in each: [u32le size][Snappy block] each. */
+/** Compresses `raw` into chunks as writeContainer does: the module's when it is in use, else deflateChunksTs. */
 export function deflateChunks(raw: Uint8Array): Uint8Array {
+  const out = wasm.call(45, [raw]);
+  return out === NO_WASM ? deflateChunksTs(raw) : (out as Uint8Array);
+}
+
+/** Compresses `raw` into chunks as writeContainer does, CHUNK_SIZE of it in each: [u32le size][Snappy block] each. */
+export function deflateChunksTs(raw: Uint8Array): Uint8Array {
   const parts: Uint8Array[] = [];
   for (let i = 0; i < raw.length; i += CHUNK_SIZE) {
     const block = compress(raw.subarray(i, i + CHUNK_SIZE));

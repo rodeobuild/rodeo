@@ -26,16 +26,34 @@
 //!  19  holesOf(parent, children)                        holes.ts           -> ObjectInfo[]
 //!  20  childrenByParent(objects)                        holes.ts           -> Map<string, ObjectInfo[]>
 //!  21  shape(shape)                                     types.ts           -> Shape (from_value, then to_value)
+//!  40  decompress(buf, pos)                             snappy.ts          -> {data, end}
+//!  41  blockLength(buf, pos)                            snappy.ts          -> {size, start}
+//!  42  decompressInto(buf, pos, size)                   snappy.ts          -> {data, end}
+//!  43  compress(data)                                   snappy.ts          -> Uint8Array
+//!  44  inflateChunks(chunks, first, at)                 container.ts       -> Uint8Array
+//!  45  deflateChunks(raw)                               container.ts       -> Uint8Array
+//!  46  readHead(data, size)                             container.ts       -> {body, createdWith, savedWith, build}
+//!  47  hasSignature(data)                               container.ts       -> boolean
+//!  48  findUnits(header)                                container.ts       -> string
+//!  49  readContainer(data)                              container.ts       -> Container (a 2018+ body; else hands over)
+//!  50  recordSizes(raw)                                 records.ts         -> number[] (each record's size)
+//!  51  treeParents(lo, hi, kind)                        records.ts         -> Int32Array (parent index, -1 for a root)
+//!  52  joinRecords(records)                             records.ts         -> Uint8Array
+//!  53  writeContainer(header, raw)                      container.ts       -> Uint8Array
 
 pub mod affine;
 pub mod attrs;
 pub mod bounds;
+pub mod container;
 pub mod fonts;
 pub mod hatch_lines;
 pub mod holes;
 pub mod markers;
 pub mod plan_lines;
+pub mod records;
+pub mod settings;
 pub mod shadow;
+pub mod snappy;
 pub mod text_fill;
 pub mod text_lines;
 pub mod types;
@@ -49,6 +67,28 @@ use rodeo_format::{Obj, Value};
 use text_fill::{text_fill_corners, text_is_filled};
 use text_lines::text_baselines;
 use types::{field, items, num, opt_num, Affine, Attributes, BBox, DropShadow, FillMapping, HatchFill, LineMarkers, Pt, Shape};
+
+/// The bytes a TypeScript Uint8Array crossed as.
+fn bytes_arg(input: &Value, i: usize) -> Result<&[u8], String> {
+    arg(input, i).as_bytes().ok_or_else(|| format!("argument {i} is not bytes"))
+}
+
+/// A list of byte arrays (the records), as they crossed.
+fn byte_list(v: &Value) -> Result<Vec<&[u8]>, String> {
+    let recs = v.as_arr().ok_or_else(|| "the records are not an array".to_string())?;
+    recs.iter().map(|r| r.as_bytes().ok_or_else(|| "a record is not bytes".to_string())).collect()
+}
+
+fn u32_list<'a>(v: &'a Value, what: &str) -> Result<&'a [u32], String> {
+    match v {
+        Value::U32s(a) => Ok(a.as_slice()),
+        _ => Err(format!("{what} is not a Uint32Array")),
+    }
+}
+
+fn block_obj(data: Vec<u8>, end: usize) -> Value {
+    Obj::new().set("data", Value::Bytes(data)).set("end", end as f64).into()
+}
 
 fn arg(input: &Value, i: usize) -> &Value {
     input.at(i)
@@ -211,6 +251,50 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         19 => Value::Arr(holes::holes_of(arg(&input, 0), arg(&input, 1))),
         20 => holes::children_by_parent(arg(&input, 0)),
         21 => Shape::from_value(arg(&input, 0)).to_value(),
+        40 => {
+            let (data, end) = snappy::decompress(bytes_arg(&input, 0)?, num(arg(&input, 1)) as usize)?;
+            block_obj(data, end)
+        }
+        41 => {
+            let (size, start) = snappy::block_length(bytes_arg(&input, 0)?, num(arg(&input, 1)) as usize)?;
+            Obj::new().set("size", size).set("start", start as f64).into()
+        }
+        42 => {
+            let size = num(arg(&input, 2));
+            if size > snappy::MAX_BLOCK {
+                return Err(rodeo_format::wasm::to_typescript("a block longer than 2 GB is the TypeScript's to allocate"));
+            }
+            let mut out = Vec::with_capacity(size as usize);
+            let end = snappy::decode_into(bytes_arg(&input, 0)?, num(arg(&input, 1)) as usize, size as usize, &mut out)?;
+            block_obj(out, end)
+        }
+        43 => Value::Bytes(snappy::compress(bytes_arg(&input, 0)?)),
+        44 => Value::Bytes(container::inflate_chunks(bytes_arg(&input, 0)?, num(arg(&input, 1)), num(arg(&input, 2)))?),
+        45 => Value::Bytes(container::deflate_chunks(bytes_arg(&input, 0)?)),
+        46 => {
+            let head = container::read_head(bytes_arg(&input, 0)?, num(arg(&input, 1)))?;
+            Obj::new()
+                .set("body", head.body)
+                .set("createdWith", head.created_with)
+                .set("savedWith", head.saved_with)
+                .set("build", head.build as f64)
+                .into()
+        }
+        47 => Value::Bool(container::has_signature(bytes_arg(&input, 0)?)),
+        48 => Value::Str(container::find_units(bytes_arg(&input, 0)?)),
+        49 => container::read_container(bytes_arg(&input, 0)?)?,
+        50 => Value::F64s(records::record_sizes(bytes_arg(&input, 0)?)?),
+        51 => {
+            let lo = u32_list(arg(&input, 0), "the owners' low halves")?;
+            let hi = u32_list(arg(&input, 1), "the owners' high halves")?;
+            let kind = u32_list(arg(&input, 2), "the kinds")?;
+            if lo.len() != hi.len() || lo.len() != kind.len() {
+                return Err("treeParents: the lists differ in length".to_string());
+            }
+            Value::I32s(records::tree_parents(lo, hi, kind))
+        }
+        52 => Value::Bytes(records::join_records(&byte_list(arg(&input, 0))?)?),
+        53 => Value::Bytes(container::write_container(bytes_arg(&input, 0)?, bytes_arg(&input, 1)?)?),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

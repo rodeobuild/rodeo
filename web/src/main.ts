@@ -21,6 +21,8 @@ import { withWasm } from "./app/formatWasm.ts";
 void loadCsgWasm();
 // @rodeo.build/codecs' WebAssembly (zlib, gzip), which most imports use, started now too
 void withWasm(import("@rodeo.build/codecs"), "codecs").catch(() => undefined);
+// @rodeo.build/vwx's WebAssembly (the .vwx container: Snappy chunks in and out), which every open and save uses
+void withWasm(import("@rodeo.build/vwx/wasm"), "vwx").catch(() => undefined);
 
 // the desktop app: links and window.open leave for the system's browser, and the window stays on the editor
 if (inShell()) installShellLinks();

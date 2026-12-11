@@ -3,6 +3,7 @@
 // runs of the stream into chunks, for writeVwx.
 
 import { deflateChunks, inflateChunks } from "@rodeo.build/vwx/container";
+import { withWasm } from "./formatWasm.ts";
 
 export type InflateRequest =
   | {
@@ -21,7 +22,12 @@ const scope = self as unknown as {
   postMessage(message: InflateReply, transfer?: Transferable[]): void;
 };
 
-scope.onmessage = ({ data }) => {
+// vwx.wasm decodes and encodes the chunks (faster than the TypeScript, the same bytes); each request waits until it
+// has started or failed to, and the TypeScript does the work when it failed
+const ready = withWasm(import("@rodeo.build/vwx/wasm"), "vwx").catch(() => undefined);
+
+scope.onmessage = async ({ data }) => {
+  await ready;
   try {
     const bytes = "raw" in data ? deflateChunks(data.raw) : inflateChunks(data.chunks, data.first, data.at);
     scope.postMessage({ id: data.id, bytes }, [bytes.buffer as ArrayBuffer]);
