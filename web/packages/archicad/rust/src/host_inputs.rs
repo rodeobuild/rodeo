@@ -4,16 +4,20 @@
 //! Probe operations, numbered from 400 in lib.rs's dispatch:
 //!   400 readPard(bytes) (pard.ts).
 
-use crate::{bodies, pard};
+use crate::{bodies, component_globals, pard, railing_parts, stair_parts};
 use rodeo_format::Value;
 
 type R<T> = Result<T, String>;
 
-/// The operations of this file (see the module comment): 400 pard.rs; 401 to 416 bodies.rs.
+/// The operations of this file (see the module comment): 400 pard.rs; 401 to 416 bodies.rs; 420 to 422
+/// component_globals.rs; 423 and 424 stair_parts.rs; 425 to 430 railing_parts.rs (the railing globals and parts).
 pub fn call(op: u32, input: &Value) -> R<Value> {
     match op {
         400 => Ok(Value::Arr(pard::read_pard(input.as_bytes().unwrap_or(&[])))),
         401..=416 => bodies::call(op, input),
+        420..=422 => component_globals::call(op, input),
+        423..=424 => stair_parts::call(op, input),
+        425..=430 => railing_parts::call(op, input),
         _ => Err(format!("no operation {op}")),
     }
 }

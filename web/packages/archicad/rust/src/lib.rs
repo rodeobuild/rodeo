@@ -29,7 +29,11 @@ pub mod structure_stairs;
 pub mod junctions;
 pub mod gdl;
 pub mod bodies;
+pub mod component_globals;
 pub mod host_inputs;
+pub mod stair_parts;
+pub mod railing_globals;
+pub mod railing_parts;
 pub mod pard;
 pub mod jsx;
 

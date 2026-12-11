@@ -30,7 +30,7 @@
 // and a rail end or connection that no node owns and that has no railing node by its Symb.
 
 import type { Body as GdlBody } from "./gdl/runtime.ts";
-import { componentHeight, panelShare, partHeight, railingGlobals, railingPartHeight } from "./railingGlobals.ts";
+import { componentHeight, ownValue, panelShare, partHeight, railingGlobals, railingPartHeight } from "./railingGlobals.ts";
 import type { PlacedObject } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import type { Point3, Railing } from "./structure.ts";
@@ -78,7 +78,7 @@ function surfaceOf(read: ArchicadRead, part: PlacedObject, kind: string): number
 function railingOf(read: ArchicadRead, part: PlacedObject): Railing | null {
   const owner = part.owner;
   if (!owner) return null;
-  return read.structure.railings.find((r) => r.componentSegment[owner.guid] !== undefined || Object.values(r.parts).some((list) => list.includes(owner.guid))) ?? null;
+  return read.structure.railings.find((r) => ownValue(r.componentSegment, owner.guid) !== undefined || Object.values(r.parts).some((list) => list.includes(owner.guid))) ?? null;
 }
 
 /** A point's plan position in the part's frame: turned by the part's angle the other way. */
@@ -193,7 +193,7 @@ function rail(read: ArchicadRead, part: PlacedObject): GdlBody[] {
 function post(read: ArchicadRead, part: PlacedObject): GdlBody[] {
   const owner = part.owner;
   const r = railingOf(read, part);
-  const k = r && owner ? r.componentSegment[owner.guid] : undefined;
+  const k = r && owner ? ownValue(r.componentSegment, owner.guid) : undefined;
   if (!r || k === undefined) return [];
   // a post or baluster whose Symb has a place stands there (along its segment, or on a node), whatever the file gives
   // of the segment's nodes (a node attached to a stair or slab stores no point); one at the origin, at its
@@ -213,12 +213,12 @@ function post(read: ArchicadRead, part: PlacedObject): GdlBody[] {
 function panel(read: ArchicadRead, part: PlacedObject): GdlBody[] {
   const owner = part.owner;
   const r = railingOf(read, part);
-  const k = r && owner ? r.componentSegment[owner.guid] : undefined;
+  const k = r && owner ? ownValue(r.componentSegment, owner.guid) : undefined;
   if (!r || k === undefined) return [];
   const seg = segmentNodes(r, k);
   if (!seg) return [];
   // its share of the segment among the segment's panels (panelShare)
-  const share = panelShare(part, read.libparts.objects.filter((q) => q.owner?.kind === "railing panel" && r.componentSegment[q.owner.guid] === k), seg.a, seg.b);
+  const share = panelShare(part, read.libparts.objects.filter((q) => q.owner?.kind === "railing panel" && ownValue(r.componentSegment, q.owner.guid) === k), seg.a, seg.b);
   const [ax, ay] = toLocal(seg.a, part);
   const [bx, by] = toLocal(seg.b, part);
   const p0: V3 = [ax + (bx - ax) * share[0], ay + (by - ay) * share[0], 0];
@@ -252,7 +252,7 @@ function connection(read: ArchicadRead, part: PlacedObject): GdlBody[] {
   const owned = nodeOwning(read, part);
   if (owned) {
     const { r, k, node } = owned;
-    const rail = r.partRails?.[part.owner!.guid];
+    const rail = ownValue(r.partRails, part.owner!.guid);
     const zc = (rail ? componentHeight(r, rail) : partHeight(r, part)) - h / 2;
     const [nx, ny] = toLocal(node, part);
     const at: V3 = [nx, ny, zc];
@@ -293,7 +293,7 @@ function finish(read: ArchicadRead, part: PlacedObject): GdlBody[] {
   const w = num(part, "ac_railendWidth") ?? num(part, "ac_railWidth") ?? DEFAULT_SECTION;
   const h = num(part, "ac_railendHeight") ?? num(part, "ac_railHeight") ?? w;
   if (!(w > 0) || !(h > 0)) return [];
-  const rail = r.partRails?.[part.owner!.guid];
+  const rail = ownValue(r.partRails, part.owner!.guid);
   const zc = (rail ? componentHeight(r, rail) : partHeight(r, part)) - h / 2;
   const [nx, ny] = toLocal(node, part);
   const at: V3 = [nx, ny, zc];
@@ -312,7 +312,7 @@ function nodeOwning(read: ArchicadRead, part: PlacedObject): { r: Railing; k: nu
   const owner = part.owner;
   if (!owner) return null;
   for (const r of read.structure.railings) {
-    const k = r.nodeParts?.[owner.guid];
+    const k = ownValue(r.nodeParts, owner.guid);
     const node = k !== undefined ? r.nodes[k] : null;
     if (k !== undefined && node) return { r, k, node };
   }
