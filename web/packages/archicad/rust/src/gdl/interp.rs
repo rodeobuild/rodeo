@@ -124,6 +124,26 @@ pub struct Machine<'a> {
 }
 
 impl<'a> Machine<'a> {
+    /// The notes the cut hook left (cuts.rs), applied in the order they were made: warnings, budget charges and the run's
+    /// hand-over. Drained after each command and before the budget is read.
+    fn drain_notes(&mut self) {
+        for note in std::mem::take(&mut self.rt.model.cutting.notes) {
+            match note {
+                super::cuts::Note::Warn(w) => self.warn(&w),
+                super::cuts::Note::Spend(n) => {
+                    if n.is_finite() {
+                        self.budget -= n as i64;
+                    }
+                }
+                super::cuts::Note::Hand(why) => {
+                    if self.too_deep.is_none() {
+                        self.too_deep = Some(why);
+                    }
+                }
+            }
+        }
+    }
+
     fn warn(&mut self, what: &[u16]) {
         let n = self.warnings.get(what).copied().unwrap_or(0.0);
         self.warnings.set(what, n + 1.0);
@@ -334,6 +354,7 @@ impl<'f, 'a> Rt for Frame<'f, 'a> {
         }
     }
     fn room(&mut self) -> f64 {
+        self.m.drain_notes();
         self.m.budget as f64
     }
     fn hand(&mut self, why: &str) {
@@ -929,7 +950,10 @@ fn exec(f: &mut Frame<'_, '_>, prog: &Program) -> Result<Vec<Value>, Hand> {
                 next = ins.len();
             }
             Ins::Cmd { name, args } => match lookup_command(name) {
-                Some(cmd) => cmd(f, args),
+                Some(cmd) => {
+                    cmd(f, args);
+                    f.m.drain_notes();
+                }
                 None => {
                     // the interface commands are no-ops (UI_ names are never registered); any other command this slice
                     // doesn't own (the geometry, F3) is the TypeScript's
@@ -1281,7 +1305,7 @@ pub fn command_of(name: &str) -> Option<Command> {
         // the 2D commands (prims2d.rs) come after the interpreter's own, as commands.ts's import order has them
         // the prism and 3D commands (prisms.rs, prims3d.rs), then the 2D ones (prims2d.rs), as commands.ts's import order has them
         _ => {
-            return super::prisms::command_of(name).or_else(|| super::prims3d::command_of(name)).or_else(|| super::sweeps::command_of(name)).or_else(|| super::primitives::command_of(name)).or_else(|| super::binary::command_of(name)).or_else(|| super::prims2d::command_of(name))
+            return super::cuts::command_of(name).or_else(|| super::prisms::command_of(name)).or_else(|| super::prims3d::command_of(name)).or_else(|| super::sweeps::command_of(name)).or_else(|| super::primitives::command_of(name)).or_else(|| super::binary::command_of(name)).or_else(|| super::prims2d::command_of(name))
         }
     })
 }

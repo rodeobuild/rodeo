@@ -5,6 +5,7 @@
 pub mod ast;
 pub mod attribute_requests;
 pub mod binary;
+pub mod cuts;
 pub mod functions;
 pub mod interp;
 pub mod lexer;
@@ -65,6 +66,9 @@ pub fn probe(op: u32, input: &Value) -> Result<Value, String> {
     }
     if (326..=327).contains(&op) {
         return binary::probe(op, input);
+    }
+    if (328..=335).contains(&op) {
+        return cuts::probe(op, input);
     }
     let units = text_units(input)?;
     match op {

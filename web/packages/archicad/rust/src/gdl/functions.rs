@@ -312,6 +312,10 @@ const NAMES: &[&str] = &[
 /// Calls a built-in function by name; None when there is none. The name is looked up as given, then without its version.
 pub fn call_function(name: &str, rt: &mut dyn Rt, args: &[Expr], env: &FnEnv) -> Option<Value> {
     let key = if NAMES.contains(&name) { name } else { strip_version(name) };
+    // the group functions (cuts.rs) come first: they are the names the cut module owns
+    if let Some(v) = super::cuts::group_function(key, rt, args) {
+        return Some(v);
+    }
     Some(match key {
         "ABS" => math_one(rt, args, |x| x.abs()),
         "CEIL" => math_one(rt, args, |x| x.ceil()),

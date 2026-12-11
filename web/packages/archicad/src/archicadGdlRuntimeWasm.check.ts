@@ -15,6 +15,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import * as R from "./gdl/runtime.ts";
+// the group functions (ADDGROUP and the rest) are registered by cuts.ts, which the editor loads with the interpreter
+import "./gdl/cuts.ts";
 import { callFunction, copyValue, truthy, seedRandom, randomDraws, type FnEnv } from "./gdl/functions.ts";
 import { attributeRequests, contourPoints } from "./gdl/attributeRequests.ts";
 import { parse } from "./gdl/parser.ts";

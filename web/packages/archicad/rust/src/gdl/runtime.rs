@@ -440,15 +440,15 @@ pub struct Model3 {
     pub groups: HashMap<Units, Vec<Body>>,
     /// the groups being defined, innermost last
     pub defining: Vec<Defining>,
-    /// what the cuts in effect leave of a body (the body itself when there are none)
-    pub cut: Box<dyn Fn(Body) -> Vec<Body>>,
+    /// the cuts in effect and the groups' frame (cuts.rs): what a body made now becomes
+    pub cutting: super::cuts::Cutting,
     /// the corners, edges and polygons GDL's own B-rep statements give since the last BASE (primitives.rs)
     pub brep: super::primitives::Brep,
 }
 
 impl Default for Model3 {
     fn default() -> Self {
-        Model3 { out: Vec::new(), groups: HashMap::new(), defining: Vec::new(), cut: Box::new(|b| vec![b]), brep: Default::default() }
+        Model3 { out: Vec::new(), groups: HashMap::new(), defining: Vec::new(), cutting: Default::default(), brep: Default::default() }
     }
 }
 
@@ -475,7 +475,7 @@ impl Model3 {
 
     /// Adds a body already in the part's coordinates (a placed group, a cut's result).
     pub fn add(&mut self, body: Body) {
-        for b in (self.cut)(body) {
+        for b in self.cutting.hook_body(body) {
             match self.defining.last_mut() {
                 Some(d) => d.bodies.push(b),
                 None => self.out.push(b),

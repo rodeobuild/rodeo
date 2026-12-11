@@ -18,6 +18,8 @@ import { objectsInFile } from "./objects.ts";
 import { signedVolume } from "./gdl/prisms.ts";
 import { brepFaces } from "./gdl/primitives.ts";
 import { binaryLayoutProblem, readBinary3d } from "./gdl/binary.ts";
+import { capFaces, clipPlane, convexPieces, frameOf, invAffine, meshFaces, prismPieces, pyramidFaces, subtractConvex } from "./gdl/cuts.ts";
+import type { Body, Face, Mat, Vec2, Vec3 } from "./gdl/runtime.ts";
 import { gsmScript, readLibraryFiles, readGdlParams, type GdlParam } from "./libparts.ts";
 import { wasm } from "./wasm.ts";
 import { type Case, type MacroIn, macroParts, reachable, wasmInput, tsRun, filesUnder, pardValue } from "./archicadGdlCheckShared.check.ts";
@@ -241,6 +243,77 @@ const FIXED_3D: string[] = [
   "MATERIAL 2\nCYLIND 1, 1\nPRISM_ 3, 1, 0,0,15, 1,0,15, 0,1,15\nEND 0\n",
 ];
 for (const [i, text] of FIXED_3D.entries()) lit(`fixed ${i} 3d`, text);
+
+// F3d: the cut and group commands' edge cases, each a script: nested cuts, a cut with no body after it, CUTEND without a cut,
+// groups placed twice, killed, booleans of empty groups, planes through vertices and edges, NaN and huge coordinates.
+const FIXED_CUTS: string[] = [
+  "CUTPLANE 0.5\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTPLANE 0.5\nADDZ 1\nBLOCK 1,1,1\nCUTEND\nBLOCK 2,2,2\nEND 0\n",
+  "CUTPLANE 0.5\nCUTPLANE{2} 30\nBLOCK 1,1,1\nCUTEND\nCUTEND\nEND 0\n",
+  "CUTPLANE 0.5\nCUTEND\nEND 0\n",
+  "CUTPLANE 0.5\nEND 0\n",
+  "CUTEND\nCUTEND\nBLOCK 1,1,1\nEND 0\n",
+  "CUTPLANE 0,0,0\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTPLANE 0\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTPLANE 1\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTPLANE 0.5, 0.5\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTPLANE{3} 0, 0, 0.5, 1\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTPLANE{3} 1, 1, 1, 1\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTPLANE 1E300*1E300\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTPLANE 1E300*1E300-1E300*1E300\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTPLANE 1E9\nBLOCK 1E9,1E9,1E9\nCUTEND\nEND 0\n",
+  "CUTPLANE{2} 45, 0\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTPOLY 4, 0,0, 1,0, 1,1, 0,1\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTPOLY 3, 0,0, 1,0, 0,1\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTPOLY 1E9, 0,0, 1,0, 1,1\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTPOLY 4, 0,0, 1,0\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTPOLYA 4, 0, 1, 0,0,0, 1,0,0, 1,1,0, 0,1,0\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTPOLYA 4, 8, 1, 0,0,0, 1,0,0, 1,1,0, 0,1,0\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTPOLYA 4, 16, -1, 0,0,0, 1,0,0, 1,1,0, 0,1,0\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTSHAPE 0.5\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTSHAPE -0.5\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTSHAPE 0\nBLOCK 1,1,1\nCUTEND\nEND 0\n",
+  "CUTFORM 4, 1, 0, 0,0,1, 1, 0,0,0, 1,0,0, 1,1,0, 0,1,0\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTFORM 4, 1, 24, 0,0,1, 1, 0,0,0, 1,0,0, 1,1,0, 0,1,0\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTFORM 4, 1, 16, 0,0,1, 1, 0,0,0, 1,0,0, 1,1,0, 0,1,0\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTFORM 4, 2, 0, 0,0,1, 1, 0,0,0, 1,0,0, 1,1,0, 0,1,0\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTFORM 4, 2, 24, 0,0,1, 1, 0,0,0, 1,0,0, 1,1,0, 0,1,0\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTFORM 4, 2, 0, 0,0,0, 1, 0,0,0, 1,0,0, 1,1,0, 0,1,0\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTFORM{2} 4, 3, 0, 0,0,1, 1, 0,0,0, 1,0,0, 1,1,0, 0,1,0\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTFORM 2, 1, 0, 0,0,1, 1, 0,0,0, 1,0,0\nBLOCK 2,2,2\nCUTEND\nEND 0\n",
+  "CUTPLANE 0.5\nCUTPOLY 4, 0,0, 1,0, 1,1, 0,1\nCUTSHAPE 0.5\nBLOCK 2,2,2\nCUTEND\nCUTEND\nCUTEND\nEND 0\n",
+  "CUTPLANE 0.5\nGROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nCUTEND\nPLACEGROUP \"A\"\nEND 0\n",
+  "GROUP \"A\"\nCUTPLANE 0.5\nBLOCK 1,1,1\nCUTEND\nENDGROUP\nPLACEGROUP \"A\"\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nPLACEGROUP \"A\"\nPLACEGROUP \"A\"\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nKILLGROUP \"A\"\nPLACEGROUP \"A\"\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nPLACEGROUP \"NOPE\"\nKILLGROUP \"NOPE\"\nEND 0\n",
+  "GROUP \"A\"\nGROUP \"B\"\nENDGROUP\nENDGROUP\nEND 0\n",
+  "ENDGROUP\nEND 0\n",
+  "GROUP \"A\"\nADDX 2\nBLOCK 1,1,1\nENDGROUP\nADDY 1\nPLACEGROUP \"A\"\nADDZ 3\nPLACEGROUP \"A\"\nEND 0\n",
+  "MULX -1\nGROUP \"A\"\nBLOCK 1,2,3\nENDGROUP\nPLACEGROUP \"A\"\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nGROUP \"B\"\nCYLIND 1,1\nENDGROUP\nH = ADDGROUP(\"A\", \"B\")\nPLACEGROUP H\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nGROUP \"B\"\nBLOCK 2,2,2\nENDGROUP\nH = SUBGROUP(\"A\", \"B\")\nPLACEGROUP H\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nGROUP \"B\"\nBLOCK 2,2,2\nENDGROUP\nH = ISECTGROUP(\"A\", \"B\")\nPLACEGROUP H\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nGROUP \"B\"\nBLOCK 2,2,2\nENDGROUP\nH = ISECTGROUP(\"A\", \"B\", 0, 3, 1, 15)\nPLACEGROUP H\nEND 0\n",
+  "GROUP \"A\"\nENDGROUP\nGROUP \"B\"\nBLOCK 1,1,1\nENDGROUP\nH = SUBGROUP(\"A\", \"B\")\nPLACEGROUP H\nEND 0\n",
+  "GROUP \"A\"\nENDGROUP\nGROUP \"B\"\nBLOCK 1,1,1\nENDGROUP\nH = ADDGROUP(\"A\", \"B\")\nPLACEGROUP H\nEND 0\n",
+  "GROUP \"A\"\nENDGROUP\nGROUP \"B\"\nBLOCK 1,1,1\nENDGROUP\nH = ISECTGROUP(\"A\", \"B\")\nPLACEGROUP H\nEND 0\n",
+  "GROUP \"A\"\nRECT 1,1\nENDGROUP\nGROUP \"B\"\nBLOCK 1,1,1\nENDGROUP\nH = ADDGROUP(\"A\", \"B\")\nPLACEGROUP H\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nH = ISECTGROUP(\"A\", \"MISSING\")\nPLACEGROUP H\nEND 0\n",
+  "H = ADDGROUP(\"NOPE\", \"ALSO\")\nPLACEGROUP H\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nH = SWEEPGROUP(\"A\")\nPLACEGROUP H\nISECTLINES(\"A\")\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nH = ADDGROUP(\"A\", \"A\")\nPLACEGROUP H\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1E9,1E9,1E9\nENDGROUP\nGROUP \"B\"\nBLOCK 1E9,1E9,1E9\nENDGROUP\nH = ADDGROUP(\"A\", \"B\")\nEND 0\n",
+  "GROUP \"A\"\nCYLIND 1, 2\nENDGROUP\nGROUP \"B\"\nSPHERE 1\nENDGROUP\nH = ISECTGROUP(\"A\", \"B\")\nPLACEGROUP H\nEND 0\n",
+  "CUTPLANE 0.5\nGROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nGROUP \"B\"\nBLOCK 1,1,1\nENDGROUP\nCUTEND\nH = ADDGROUP(\"A\", \"B\")\nPLACEGROUP H\nEND 0\n",
+  "CUTPOLY 4, 0,0, 1,0, 1,1, 0,1\nGROUP \"A\"\nBLOCK 3,3,3\nENDGROUP\nCUTEND\nPLACEGROUP \"A\"\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nH = ADDGROUP(\"A\")\nPLACEGROUP H\nEND 0\n",
+  "GROUP\nBLOCK 1,1,1\nENDGROUP\nPLACEGROUP\nKILLGROUP\nEND 0\n",
+  "GROUP 1E300*1E300\nBLOCK 1,1,1\nENDGROUP\nPLACEGROUP 1E300*1E300\nEND 0\n",
+  "GROUP \"A\"\nBLOCK 1,1,1\nENDGROUP\nPLACEGROUP \"\\uD800\"\nEND 0\n",
+  "CUTPLANE 0.5\nCUTPLANE 0.5\nCUTPLANE 0.5\nCUTPLANE 0.5\nBLOCK 1,1,1\nCUTEND\nCUTEND\nCUTEND\nCUTEND\nEND 0\n",
+];
+for (const [i, text] of FIXED_CUTS.entries()) lit(`cut fixed ${i} 3d`, text);
 
 // ---- the public projects: every 3D script of every library part, with its PARD defaults and its project's macros -----
 
@@ -483,9 +556,67 @@ for (let i = 0; i < MADE; i++) {
   madeCases.push({ c: { label: `made ${i} 3d`, text, kind: "3d", vars: [], globals: [], macros: EMPTY_MACROS, requests: [], attributes: [], budget }, macros: EMPTY_MACROS });
 }
 
+// F3d: the cut and group commands made up from a seed of their own (so the older made-up scripts keep theirs): cuts of every
+// kind with too few, too many and odd values, bodies after them or none, groups opened, placed, killed and combined.
+let seedC = 777;
+const rndC = (): number => (seedC = (Math.imul(seedC, 1103515245) + 12345) >>> 0) / 4294967296;
+const intC = (n: number): number => Math.floor(rndC() * n);
+const pickC = <T,>(xs: readonly T[]): T => xs[intC(xs.length)];
+const CUT_NUM = ["0", "0.5", "1", "-1", "2", "0.25", "-0", "3", "1E9", "1E300*1E300", "-1E300*1E300", "1E300*1E300-1E300*1E300", "0.001", "10", "45", "90", "180", "-30", "0.5, 0.5", "1, 0, 0"];
+const cutArgs = (n: number): string => Array.from({ length: Math.max(0, n + pickC([0, 0, 0, 1, -1, 2])) }, () => pickC(CUT_NUM)).join(", ");
+const cutRows = (w: number, rows: number): string => Array.from({ length: rows }, () => Array.from({ length: w }, () => pickC(CUT_NUM)).join(", ")).join(", ");
+const CUT_BODY = ["BLOCK 2, 2, 2", "CYLIND 1, 2", "SPHERE 1", "RECT 2, 2", "PGON 3, 0, 15, 1, 2, 3", "BLOCK 1E9, 1, 1", "VERT 1, 1, 1", "BLOCK 0, 1, 1"];
+function cutLine(): string {
+  switch (intC(12)) {
+    case 0: return `CUTPLANE ${cutArgs(intC(5))}`;
+    case 1: return `CUTPLANE{2} ${cutArgs(intC(3))}`;
+    case 2: return `CUTPLANE{3} ${cutArgs(intC(5))}`;
+    case 3: return `CUTPOLY ${intC(5)}, ${cutRows(2, intC(6))}`;
+    case 4: return `CUTPOLYA ${intC(5)}, ${pickC(["0", "1", "8", "16", "24"])}, ${pickC(["0", "1", "-1", "2.5"])}, ${cutRows(3, intC(6))}`;
+    case 5: return `CUTSHAPE ${cutArgs(1)}`;
+    case 6: return `CUTFORM ${intC(5)}, ${pickC(["1", "2", "3", "0"])}, ${pickC(["0", "8", "16", "24", "256", "264"])}, ${cutArgs(3)}, ${pickC(CUT_NUM)}, ${cutRows(3, intC(6))}`;
+    case 7: return `CUTFORM{2} ${intC(5)}, 1, 0, 0,0,1, 1, ${cutRows(3, 4)}`;
+    case 8: return "CUTEND";
+    case 9: return "CUTEND";
+    case 10: return `CUTPLANE ${cutArgs(4)}`;
+    default: return "CUTPLANE 0.5";
+  }
+}
+function groupLine(): string {
+  switch (intC(10)) {
+    case 0: return `GROUP "${pickC(["A", "B", "C", "a"])}"`;
+    case 1: return "ENDGROUP";
+    case 2: return `PLACEGROUP "${pickC(["A", "B", "C", "#GROUP1", "NOPE"])}"`;
+    case 3: return `KILLGROUP "${pickC(["A", "B"])}"`;
+    case 4: return `H${intC(2)} = ${pickC(["ADDGROUP", "SUBGROUP", "ISECTGROUP"])}("${pickC(["A", "B", "C"])}", "${pickC(["A", "B", "C"])}"${pickC(["", "", ", 0, 2", ", 0, 3, 1, 15", ", 1, 0, 0, 0", ", 0, 0"])})`;
+    case 5: return `PLACEGROUP H${intC(2)}`;
+    case 6: return `H0 = SWEEPGROUP("${pickC(["A", "B"])}")`;
+    case 7: return `ADD${pickC(["X", "Y", "Z", ""])} ${pickC(CUT_NUM)}`;
+    default: return pickC(CUT_BODY);
+  }
+}
+/** A script of cut and group lines and bodies, a few lines each. */
+function cutGroupMade(): string {
+  const lines: string[] = [];
+  const n = 2 + intC(8);
+  for (let i = 0; i < n; i++) {
+    const r = intC(10);
+    lines.push(r < 3 ? cutLine() : r < 6 ? groupLine() : pickC(CUT_BODY));
+  }
+  lines.push("END 0");
+  return lines.join("\n") + "\n";
+}
+const CUT_MADE = Number(process.env.GDL_CUT_MADE ?? 500);
+const cutCases: { c: Case; macros: Map<string, MacroIn> }[] = [];
+for (let i = 0; i < CUT_MADE; i++) {
+  const text = cutGroupMade();
+  const budget = pickC([40, 300, 3000, CASE_BUDGET]);
+  cutCases.push({ c: { label: `made cut ${i} 3d`, text, kind: "3d", vars: [], globals: [], macros: EMPTY_MACROS, requests: [], attributes: [], budget }, macros: EMPTY_MACROS });
+}
+
 // ---- go ----------------------------------------------------------------------------------------------------------
 
-const all = [...checkCases, ...publicSet, ...madeCases];
+const all = [...checkCases, ...publicSet, ...madeCases, ...cutCases];
 const t0 = performance.now();
 await batch(all, "3d scripts");
 console.log(`compared ${counts.compared}: ${counts.finished} finished in the module, ${counts.handed} handed to the TypeScript; ${counts.refused} refused by the TypeScript too (parse errors)`);
@@ -495,6 +626,12 @@ console.log("handed to the TypeScript, by the commands the script names (a run n
 for (const [key, n] of [...handedBy].sort((a, b) => b[1] - a[1]).slice(0, 40)) console.log(`  handed ${n} ${key}`);
 console.log("handed to the TypeScript, by reason:");
 for (const [why, n] of [...handedWhy].sort((a, b) => b[1] - a[1]).slice(0, 15)) console.log(`  handed ${n} ${why}`);
+{
+  // F3d: the cut and group commands are the module's: none is handed to the TypeScript as a command (the one run with a lone
+  // surrogate in a group's name is handed for that, as every such name is)
+  const named = [...handedWhy.keys()].filter((k) => /^command (CUTPLANE|CUTPLANE\{[23]\}|CUTPOLY|CUTPOLYA|CUTSHAPE|CUTFORM|CUTFORM\{2\}|CUTEND|GROUP|ENDGROUP|PLACEGROUP|KILLGROUP|ADDGROUP|SUBGROUP|ISECTGROUP)$/.test(k));
+  check(named.length === 0, `no cut or group command is handed to the TypeScript (${named.length} such: ${named.slice(0, 5).join("; ")})`);
+}
 console.log(`batch took ${Math.round(performance.now() - t0)} ms`);
 for (const r of slowest.sort((a, b) => b.tsMs + b.wasmMs - (a.tsMs + a.wasmMs)).slice(0, 5)) console.log(`  slowest ${r.label}: TypeScript ${Math.round(r.tsMs)} ms, module ${Math.round(r.wasmMs)} ms`);
 console.log(`${runsWithBodies} of the compared runs make bodies, ${bodiesCompared} faces in all`);
@@ -603,6 +740,110 @@ function binaryMade(): Uint8Array {
 }
 
 check(firstDiff === "" && failures === 0, `every 3D run the module finishes agrees with the TypeScript${firstDiff ? ` (first: ${firstDiff})` : ""}`);
+
+// Probes 328 to 335 (gdl/cuts.rs): the cut pieces, bit for bit against cuts.ts on made-up inputs: a body clipped by a plane,
+// the cap of loops, a body less a convex piece, a section's convex pieces, a prism's pieces, a pyramid's faces, a boolean's
+// face list and the inverse matrix. Boxes with and without NaN and infinite corners, random polygons (concave, repeated
+// and degenerate corners), planes through corners and edges, and every unit of the budget's charges are the same.
+let seedD = 4321;
+const rndD = (): number => (seedD = (Math.imul(seedD, 1103515245) + 12345) >>> 0) / 4294967296;
+const riD = (k: number): number => Math.floor(rndD() * k);
+const coordD = (): number => {
+  const k = riD(40);
+  if (k === 0) return NaN;
+  if (k === 1) return Infinity;
+  if (k === 2) return -Infinity;
+  if (k === 3) return -0;
+  if (k < 8) return riD(3) - 1;
+  return rndD() * 4 - 2;
+};
+type PtD = number[];
+type FaceD = { pts: PtD[]; material: number };
+type BodyD = { closed: boolean; faces: FaceD[] };
+const boxD = (): BodyD => {
+  const lo = [rndD() * 2 - 1, rndD() * 2 - 1, rndD() * 2 - 1];
+  const hi = lo.map((v) => v + rndD() * 2);
+  const c = (i: number, j: number, k: number): PtD => [i ? hi[0] : lo[0], j ? hi[1] : lo[1], k ? hi[2] : lo[2]];
+  const quads: PtD[][] = [
+    [c(0, 0, 0), c(0, 1, 0), c(1, 1, 0), c(1, 0, 0)],
+    [c(0, 0, 1), c(1, 0, 1), c(1, 1, 1), c(0, 1, 1)],
+    [c(0, 0, 0), c(1, 0, 0), c(1, 0, 1), c(0, 0, 1)],
+    [c(0, 1, 0), c(0, 1, 1), c(1, 1, 1), c(1, 1, 0)],
+    [c(0, 0, 0), c(0, 0, 1), c(0, 1, 1), c(0, 1, 0)],
+    [c(1, 0, 0), c(1, 1, 0), c(1, 1, 1), c(1, 0, 1)],
+  ];
+  const b: BodyD = { closed: riD(5) > 0, faces: quads.map((pts, i) => ({ pts, material: i % 3 })) };
+  if (riD(12) === 0) b.faces[riD(6)].pts[riD(4)][riD(3)] = coordD();
+  return b;
+};
+const randomBodyD = (): BodyD => ({
+  closed: riD(3) > 0,
+  faces: Array.from({ length: riD(6) }, () => ({ pts: Array.from({ length: riD(9) === 0 ? riD(3) : 3 + riD(3) }, () => [coordD(), coordD(), coordD()]), material: riD(4) - 1 })),
+});
+const bodyAnyD = (): BodyD => (riD(3) === 0 ? randomBodyD() : boxD());
+const planeD = (): number[] => (riD(6) === 0 ? [0, 0, 1, riD(3) - 1] : [rndD() * 2 - 1, rndD() * 2 - 1, rndD() * 2 - 1, rndD() * 3 - 1]);
+const sectionD = (): number[][] => {
+  if (riD(3) === 0) return Array.from({ length: 3 + riD(4) }, () => [coordD(), coordD()]);
+  // a regular polygon, sometimes concave: its corners alternate in and out
+  const n = 3 + riD(6);
+  return Array.from({ length: n }, (_, i) => {
+    const r = riD(3) === 0 && i % 2 ? 0.4 : 1;
+    return [r * Math.cos((2 * Math.PI * i) / n), r * Math.sin((2 * Math.PI * i) / n)];
+  });
+};
+const matD = (): number[] => (riD(4) === 0 ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] : Array.from({ length: 12 }, () => (riD(12) === 0 ? 0 : rndD() * 4 - 2)));
+// the TypeScript's values in the probes' shape: { closed, faces: [{ pts, material }] }
+const faceOutD = (f: { pts: readonly (readonly number[])[]; material: number }): { pts: number[][]; material: number } => ({ pts: f.pts.map((p) => [p[0], p[1], p[2]]), material: f.material });
+const bodyOutD = (b: { closed: boolean; faces: readonly { pts: readonly (readonly number[])[]; material: number }[] }): { closed: boolean; faces: { pts: number[][]; material: number }[] } => ({ closed: b.closed, faces: b.faces.map(faceOutD) });
+{
+  const noop = (): void => {};
+  const bad = [0, 0, 0, 0, 0, 0, 0, 0];
+  const N = 300;
+  for (let t = 0; t < N; t++) {
+    // 328: clipPlane
+    const body = bodyAnyD();
+    const pl = planeD();
+    const want328 = clipPlane(body as unknown as Body, { kind: "plane", n: [pl[0], pl[1], pl[2]], k: pl[3] }, noop).map((b) => bodyOutD(b as unknown as { closed: boolean; faces: { pts: number[][]; material: number }[] }));
+    if (differ(wasm.strict(328, [body, pl]), want328)) bad[0]++;
+    // 329: capFaces of loops (outlines and holes, with the plane's normal)
+    const loops: number[][][] = Array.from({ length: 1 + riD(3) }, () => Array.from({ length: 3 + riD(4) }, () => [coordD() * 0.5 + rndD() * 0.1, coordD() * 0.5, coordD() * 0.5]));
+    const nrm = planeD().slice(0, 3);
+    const mat = riD(3) - 1;
+    const want329 = capFaces(loops as unknown as Vec3[][], nrm as Vec3, mat, noop).map(faceOutD);
+    if (differ(wasm.strict(329, [loops, nrm, mat]), want329)) bad[1]++;
+    // 330: subtractConvex by a piece of half-spaces
+    const piece = Array.from({ length: 1 + riD(4) }, () => planeD());
+    const want330 = subtractConvex(body as unknown as Body, piece.map((p) => ({ n: [p[0], p[1], p[2]] as Vec3, k: p[3] })), noop).map((b) => bodyOutD(b as unknown as { closed: boolean; faces: { pts: number[][]; material: number }[] }));
+    if (differ(wasm.strict(330, [body, piece]), want330)) bad[2]++;
+    // 331: convexPieces of a section
+    const sec = sectionD();
+    if (differ(wasm.strict(331, [sec]), convexPieces(sec as unknown as Vec2[], noop))) bad[3]++;
+    // 332: prismPieces: a section, its lo and hi (sometimes open), a direction and a matrix
+    const lo = riD(3) === 0 ? null : rndD() * 2 - 1;
+    const hi = riD(3) === 0 ? null : rndD() * 2 + 0.5;
+    const dir = riD(10) === 0 ? [0, 0, 0] : [rndD() * 2 - 1, rndD() * 2 - 1, rndD() * 2 - 1];
+    const m = matD();
+    const want332 = prismPieces(sec as unknown as Vec2[], lo, hi, frameOf(dir), m as unknown as Mat, noop).map((p) => p.map((h) => [h.n[0], h.n[1], h.n[2], h.k]));
+    if (differ(wasm.strict(332, [sec, lo, hi, dir, m]), want332)) bad[4]++;
+    // 333: pyramidFaces of a section to an apex
+    const apex = [rndD() * 2 - 1, rndD() * 2 - 1, rndD() * 2 + 0.5];
+    const want333 = pyramidFaces(sec as unknown as Vec2[], apex as Vec3, noop).map(faceOutD);
+    if (differ(wasm.strict(333, [sec, apex]), want333)) bad[5]++;
+    // 334: meshFaces: a soup of triangles (some lying on the operands' planes) and two operand face lists
+    const sets = [bodyAnyD().faces, bodyAnyD().faces].map((fs) => fs.slice(0, 1 + riD(5)));
+    const tris: number[] = [];
+    for (const f of sets.flat()) for (let i = 1; i + 1 < f.pts.length; i++) tris.push(...f.pts[0], ...f.pts[i], ...f.pts[i + 1]);
+    for (let i = 0, extra = riD(4); i < extra; i++) tris.push(...[coordD(), coordD(), coordD(), coordD(), coordD(), coordD(), coordD(), coordD(), coordD()]);
+    const fallback = riD(3) - 1;
+    const want334 = meshFaces(tris, sets as unknown as Face[][], fallback).map((f) => faceOutD(f as unknown as { pts: number[][]; material: number }));
+    if (differ(wasm.strict(334, [tris, sets, fallback]), want334)) bad[6]++;
+    // 335: invAffine
+    const mi = matD();
+    if (differ(wasm.strict(335, mi), Array.from(invAffine(mi as unknown as Mat)))) bad[7]++;
+  }
+  const names = ["clipPlane", "capFaces", "subtractConvex", "convexPieces", "prismPieces", "pyramidFaces", "meshFaces", "invAffine"];
+  for (let i = 0; i < names.length; i++) check(bad[i] === 0, `probe ${328 + i} (${names[i]}) agrees with the TypeScript on ${N} made-up inputs (${bad[i]} differ)`);
+}
 
 // ---- the budget: the public runs, with the arc charges, give the same results as with a budget that never runs out -----
 
