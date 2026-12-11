@@ -96,6 +96,7 @@ pub mod formula_tokens;
 pub mod geometry;
 pub mod geom;
 pub mod held;
+pub mod held_doc;
 pub mod hatch_lines;
 pub mod holes;
 pub mod legacy;
@@ -393,6 +394,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         200..=235 => return geometry::call(op, input),
         420..=499 => return encode_probe::call(op, &input),
         500..=599 => return readers::call(op, &input),
+        700..=719 => return held_doc::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
