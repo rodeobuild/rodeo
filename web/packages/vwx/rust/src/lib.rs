@@ -48,6 +48,7 @@ pub mod blank_header;
 pub mod bounds;
 pub mod container;
 pub mod fonts;
+pub mod geom;
 pub mod hatch_lines;
 pub mod holes;
 pub mod legacy;
@@ -65,7 +66,12 @@ pub mod shadow;
 pub mod snappy;
 pub mod text_fill;
 pub mod text_lines;
+pub mod texcoords;
+pub mod decimate;
+pub mod wall_cut_plan;
+pub mod wall_cut3d;
 pub mod types;
+pub mod wall_breaks;
 
 use affine::{apply_affine, compose_affine};
 use attrs::{draws_pen, fill_pattern_bits, mix_by_bits};
@@ -307,6 +313,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }
         52 => Value::Bytes(records::join_records(&byte_list(arg(&input, 0))?)?),
         53 => Value::Bytes(container::write_container(bytes_arg(&input, 0)?, bytes_arg(&input, 1)?)?),
+        100..=159 => geom::call(op, &input)?,
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
