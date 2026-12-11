@@ -1703,7 +1703,7 @@ export function tinGeometry(owner: Rec): BodyGeometry | null {
 // ---- textures ----------------------------------------------------------------
 
 /** First i32 under `key` in the object's TDMD record of the given kind, or null. */
-function tdmdInt(owner: Rec, kind: string, key: number): number | null {
+export function tdmdInt(owner: Rec, kind: string, key: number): number | null {
   for (const c of owner.children) {
     const d = c.data;
     if (c.type !== AUX || auxTag(d) !== TDMD || d.length < TDMD_BASE) continue;
@@ -1723,7 +1723,7 @@ const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 /** `a` scaled to length 1, or null when it has (almost) none. */
-function unit(a: Vec3): Vec3 | null {
+export function unit(a: Vec3): Vec3 | null {
   const len = Math.hypot(a[0], a[1], a[2]);
   return len > 1e-9 ? [a[0] / len, a[1] / len, a[2] / len] : null;
 }
@@ -1739,7 +1739,7 @@ export function tdmdRec(owner: Rec, kind: string): Uint8Array | null {
 }
 
 /** The values under `key` in a TDMD record: their type, count and where the first starts; null when it has none. */
-function tdmdValues(d: Uint8Array, key: number): { type: number; count: number; at: number } | null {
+export function tdmdValues(d: Uint8Array, key: number): { type: number; count: number; at: number } | null {
   const n = u16(d, TDMD_DIR);
   for (let i = 0; i < n && TDMD_BASE + 6 * i + 6 <= d.length; i++) {
     if (u16(d, TDMD_BASE + 6 * i) !== key) continue;
@@ -1754,13 +1754,13 @@ function tdmdValues(d: Uint8Array, key: number): { type: number; count: number; 
 }
 
 /** The i32s under `key` in a TDMD record (one per texture part), or []. */
-function tdmdInts(d: Uint8Array, key: number): number[] {
+export function tdmdInts(d: Uint8Array, key: number): number[] {
   const v = tdmdValues(d, key);
   return v?.type === TD_I32 ? Array.from({ length: v.count }, (_, i) => i32(d, v.at + 4 * i)) : [];
 }
 
 /** The f64s under `key` in a TDMD record, or []. */
-function tdmdF64s(d: Uint8Array, key: number): number[] {
+export function tdmdF64s(d: Uint8Array, key: number): number[] {
   const v = tdmdValues(d, key);
   return v?.type === TD_F64 ? Array.from({ length: v.count }, (_, i) => f64(d, v.at + 8 * i)) : [];
 }
@@ -1770,7 +1770,7 @@ function tdmdF64s(d: Uint8Array, key: number): number[] {
  * it has none. `faceParts` is each face's front texture part id from the map's key 3, in the mesh's
  * face order, or null when the key doesn't hold two ids per face.
  */
-function meshUvMap(r: Rec): { texture: number; uvs: Float64Array; faceParts: number[] | null; clamp?: { readonly u: boolean; readonly v: boolean } } | null {
+export function meshUvMap(r: Rec): { texture: number; uvs: Float64Array; faceParts: number[] | null; clamp?: { readonly u: boolean; readonly v: boolean } } | null {
   const ttwr = tdmdRec(r, "ttwr");
   const teme = tdmdRec(r, "eMeT");
   if (!ttwr || !teme) return null;
@@ -1793,7 +1793,7 @@ function meshUvMap(r: Rec): { texture: number; uvs: Float64Array; faceParts: num
  * Texture coordinates for a 3D polygon's triangles (in its own frame, as poly3dGeometry gives them)
  * when its own texture is mapped by plane and has an image of known size (see Textures above); else null.
  */
-function planeUvs(ctx: Ctx, r: Rec, tris: Float64Array): Float64Array | null {
+export function planeUvs(ctx: Ctx, r: Rec, tris: Float64Array): Float64Array | null {
   const ttwr = tdmdRec(r, "ttwr");
   if (!ttwr || !tris.length || tdmdInts(ttwr, MAPPING_KEY)[0] !== PLANE_MAPPING) return null;
   const res = ctx.textures.get(textureOf(ctx.doc, r, -1));
@@ -1821,13 +1821,13 @@ function planeUvs(ctx: Ctx, r: Rec, tris: Float64Array): Float64Array | null {
 }
 
 /** True when a 3D polygon shows its parent's texture mapped to fit (an image prop's panel without a mapping of its own). */
-function fitsParent(doc: Model, parent: Rec, r: Rec): boolean {
+export function fitsParent(doc: Model, parent: Rec, r: Rec): boolean {
   const ttwr = tdmdRec(parent, "ttwr");
   return ttwr !== null && tdmdInts(ttwr, MAPPING_KEY)[0] === FIT_MAPPING && textureOf(doc, parent, -1) > 0 && textureOf(doc, r, -1) < 0;
 }
 
 /** Texture coordinates spreading the image once over a 3D polygon's triangles, across and up its own frame; null when it has none. */
-function fitUvs(r: Rec, tris: Float64Array): Float64Array | null {
+export function fitUvs(r: Rec, tris: Float64Array): Float64Array | null {
   const f = polyFrame(r);
   if (!f || !tris.length) return null;
   const out = new Float64Array((tris.length / 3) * 2);
@@ -1903,7 +1903,7 @@ export function boxMappedUvs(tris: Float64Array, place: PartPlacement, imageSize
 }
 
 /** The lower corner (least x, y and z) of a triangle soup, the origin the surface mappings measure from. */
-function lowerCornerOf(tris: Float64Array): [number, number, number] {
+export function lowerCornerOf(tris: Float64Array): [number, number, number] {
   const lo: [number, number, number] = [Infinity, Infinity, Infinity];
   for (let i = 0; i + 2 < tris.length; i += 3) {
     lo[0] = Math.min(lo[0], tris[i]);
@@ -1914,7 +1914,7 @@ function lowerCornerOf(tris: Float64Array): [number, number, number] {
 }
 
 /** The upper corner (greatest x, y and z) of a triangle soup: the far corner the surface mappings measure from. */
-function upperCornerOf(tris: Float64Array): [number, number, number] {
+export function upperCornerOf(tris: Float64Array): [number, number, number] {
   const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i + 2 < tris.length; i += 3) {
     hi[0] = Math.max(hi[0], tris[i]);
@@ -1934,24 +1934,24 @@ function upperCornerOf(tris: Float64Array): [number, number, number] {
  * The clamp a part's repeat flags give its faces: Rodeo reads a part with repeat off as showing the
  * image once, its edge pixels running on beyond it. Undefined when it repeats both ways.
  */
-function clampOf(part: TexturePart): { readonly u: boolean; readonly v: boolean } | undefined {
+export function clampOf(part: TexturePart): { readonly u: boolean; readonly v: boolean } | undefined {
   return part.repeatH && part.repeatV ? undefined : { u: !part.repeatH, v: !part.repeatV };
 }
 
 /** `textureClamp` for a body whose uvs the part gave, as an object spread: nothing where it repeats both ways. */
-function clampFields(part: TexturePart | undefined): { textureClamp?: { readonly u: boolean; readonly v: boolean } } {
+export function clampFields(part: TexturePart | undefined): { textureClamp?: { readonly u: boolean; readonly v: boolean } } {
   const clamp = part ? clampOf(part) : undefined;
   return clamp ? { textureClamp: clamp } : {};
 }
 
 /** A record's whole-object texture part, or undefined when it has none. */
-function overallPart(r: Rec): TexturePart | undefined {
+export function overallPart(r: Rec): TexturePart | undefined {
   const dict = textureDict(r);
   return dict ? readTextureParts(dict.data, r.type).find((p) => p.part === OVERALL) : undefined;
 }
 
 /** Extends the mapping box of the record being measured (Ctx.boxOf) with the corners of `tris`. */
-function noteBox(ctx: Ctx, c: Rec, tris: Float64Array): void {
+export function noteBox(ctx: Ctx, c: Rec, tris: Float64Array): void {
   const box = ctx.boxOf;
   if (!box || box.rec !== c) return;
   for (let i = 0; i + 2 < tris.length; i += 3) {
@@ -1962,7 +1962,7 @@ function noteBox(ctx: Ctx, c: Rec, tris: Float64Array): void {
   }
 }
 
-function partUvs(ctx: Ctx, part: TexturePart, texture: number, tris: Float64Array, boxMin: readonly number[], boxMax: readonly number[], outline = false): Float64Array | null {
+export function partUvs(ctx: Ctx, part: TexturePart, texture: number, tris: Float64Array, boxMin: readonly number[], boxMax: readonly number[], outline = false): Float64Array | null {
   if (!tris.length) return null;
   const res = ctx.textures.get(texture);
   if (!res?.imageSize || !res.imagePixels) return null;
@@ -1993,7 +1993,7 @@ function partUvs(ctx: Ctx, part: TexturePart, texture: number, tris: Float64Arra
  * The texture a part other than the whole object's shows: its own when it has one; the owner's
  * class's when it is "by class" and the class has one; else the whole object's (`overall`).
  */
-function resolvePart(ctx: Ctx, owner: Rec, part: TexturePart, overall: number): number {
+export function resolvePart(ctx: Ctx, owner: Rec, part: TexturePart, overall: number): number {
   if (part.texture > TEXTURE_NONE) return part.texture;
   if (part.texture === TEXTURE_BY_CLASS) {
     const t = classTextureOf(ctx.doc, owner);
@@ -2007,7 +2007,7 @@ function resolvePart(ctx: Ctx, owner: Rec, part: TexturePart, overall: number): 
  * mesh's face order); undefined when the mesh's texture record doesn't hold one of those parts, so
  * the whole mesh keeps its UV map's texture.
  */
-function meshFaceTextures(ctx: Ctx, c: Rec, ids: readonly number[], overall: number): (FaceTexture | undefined)[] | undefined {
+export function meshFaceTextures(ctx: Ctx, c: Rec, ids: readonly number[], overall: number): (FaceTexture | undefined)[] | undefined {
   const dict = textureDict(c);
   if (!dict) return undefined;
   const byId = new Map(readTextureParts(dict.data, MESH).map((p) => [p.part, p] as const));
@@ -2029,7 +2029,7 @@ function meshFaceTextures(ctx: Ctx, c: Rec, ids: readonly number[], overall: num
  * its corners run: an extrude's bottom cap is emitted facing up (its corners run as the top's do).
  * A level face at another height takes capOf's sign.
  */
-function partOfCap(tris: Float64Array, t: number, zlo: number, zhi: number): number {
+export function partOfCap(tris: Float64Array, t: number, zlo: number, zhi: number): number {
   const cap = capOf(tris, t);
   if (cap === 0) return 6;
   const eps = 1e-6 * Math.max(1, zhi - zlo);
@@ -2046,7 +2046,7 @@ function partOfCap(tris: Float64Array, t: number, zlo: number, zhi: number): num
  * being left to emit), its part id and its own texture coordinates; the edges go with the first
  * piece. Returns the geometry alone when the record holds no whole-object part.
  */
-function texturedPieces(ctx: Ctx, c: Rec, g: BodyGeometry): BodyGeometry[] {
+export function texturedPieces(ctx: Ctx, c: Rec, g: BodyGeometry): BodyGeometry[] {
   noteBox(ctx, c, g.triangles);
   const dict = textureDict(c);
   const parts = dict ? readTextureParts(dict.data, c.type) : [];
@@ -2109,7 +2109,7 @@ function texturedPieces(ctx: Ctx, c: Rec, g: BodyGeometry): BodyGeometry[] {
  * from the record it is drawn with, with that part's texture coordinates; the body unchanged where
  * the part gives none.
  */
-function overallUvs(ctx: Ctx, c: Rec, g: BodyGeometry): BodyGeometry {
+export function overallUvs(ctx: Ctx, c: Rec, g: BodyGeometry): BodyGeometry {
   noteBox(ctx, c, g.triangles);
   const look = ctx.look ?? c;
   const dict = textureDict(look);
@@ -2124,7 +2124,7 @@ function overallUvs(ctx: Ctx, c: Rec, g: BodyGeometry): BodyGeometry {
  * A 3D polygon's texture coordinates from its own texture record's whole-object part, when that part
  * is not mapped by plane (planeUvs and fitUvs place those); null otherwise.
  */
-function polyPartUvs(ctx: Ctx, c: Rec, tris: Float64Array): Float64Array | null {
+export function polyPartUvs(ctx: Ctx, c: Rec, tris: Float64Array): Float64Array | null {
   noteBox(ctx, c, tris);
   const look = ctx.look ?? c;
   const dict = textureDict(look);
@@ -2135,7 +2135,7 @@ function polyPartUvs(ctx: Ctx, c: Rec, tris: Float64Array): Float64Array | null 
 }
 
 /** A 3D polygon's own frame: its first vertex, x along its first edge, y against its normal, z up its face; null when it has none. */
-function polyFrame(r: Rec): { o: Vec3; x: Vec3; y: Vec3; z: Vec3 } | null {
+export function polyFrame(r: Rec): { o: Vec3; x: Vec3; y: Vec3; z: Vec3 } | null {
   const d = r.data;
   const n = u16(d, POLY3D_COUNT);
   const p = (i: number): Vec3 => [f64(d, POLY3D_VERTS + 24 * i), f64(d, POLY3D_VERTS + 24 * i + 8), f64(d, POLY3D_VERTS + 24 * i + 16)];
@@ -2158,19 +2158,19 @@ function polyFrame(r: Rec): { o: Vec3; x: Vec3; y: Vec3; z: Vec3 } | null {
 }
 
 /** The object's own texture: a name index, TEXTURE_BY_CLASS for the class's, TEXTURE_NONE for none; null when it has no texture record. */
-function ownTexture(r: Rec): number | null {
+export function ownTexture(r: Rec): number | null {
   return tdmdInt(r, "ttwr", TEXTURE_KEY);
 }
 
 
 /** The texture of the class an object is in (0 when it has none). */
-function classTextureOf(doc: Model, r: Rec): number {
+export function classTextureOf(doc: Model, r: Rec): number {
   const cls = doc.classRecs.get(r.classIndex);
   return cls && cls.data.length >= CLASS_TEXTURE + 4 ? i32(cls.data, CLASS_TEXTURE) : 0;
 }
 
 /** The texture an object shows: its own, its class's when set "by class", else `inherited`. */
-function textureOf(doc: Model, r: Rec, inherited: number): number {
+export function textureOf(doc: Model, r: Rec, inherited: number): number {
   const own = ownTexture(r);
   if (own !== null && own > TEXTURE_NONE) return own;
   if (own === TEXTURE_BY_CLASS) {
