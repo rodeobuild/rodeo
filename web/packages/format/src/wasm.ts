@@ -117,11 +117,8 @@ export function wasmSlot(): WasmSlot {
       return NO_WASM;
     }
     const e = r.exports;
-    // sizeOf throws for a value that cannot be passed, before any room is taken; after it, write cannot fail
-    lone = false;
-    long.length = 0;
-    longAt = 0;
-    const size = sizeOf(input);
+    // the encoding throws for a value that cannot be passed, before any room is taken; after it, the copy cannot fail
+    const size = encodeScratch(input);
     if (lone) {
       if (strict) throw new Error("a string with an unpaired surrogate cannot be passed to WebAssembly");
       return NO_WASM;
@@ -130,8 +127,8 @@ export function wasmSlot(): WasmSlot {
     try {
       // the module's addresses are unsigned: past 2 GB they come to JavaScript as negative numbers
       const p = e.rodeo_alloc(size) >>> 0;
-      write(input, new DataView(e.memory.buffer, p, size), 0);
-      long.length = 0;
+      new Uint8Array(e.memory.buffer, p, size).set(buf.subarray(0, size));
+      releaseScratch();
       status = e.rodeo_call(op, p, size);
     } catch (err) {
       // a trap, or the module's recursion running out of stack (V8 throws a RangeError from inside the call, and the
@@ -172,103 +169,67 @@ export function wasmSlot(): WasmSlot {
   };
 }
 
-// ---- values to bytes ----------------------------------------------------------------------------------------
+// ---- values to bytes ----------------------------------------------------------------------------------------------
+//
+// One pass: a value is written into a scratch buffer that grows and is kept between calls (a string's UTF-8 is written
+// as its units are read; a number list is written as numbers and given up for the general form at the first value that
+// is not a number). run copies the bytes into the module's memory, which takes the size only then. The bytes are the
+// same as the two-pass writer this replaced (encodeValue.check.ts keeps that writer and compares every byte).
 
-const encoder = new TextEncoder();
-
-/** Whether the last sizeOf met an unpaired surrogate, which TextEncoder would write as U+FFFD. */
+/** Whether the last encode met an unpaired surrogate, which is written as U+FFFD (what TextEncoder writes). */
 let lone = false;
 
-/** How many bytes a string takes as UTF-8 (an unpaired surrogate as U+FFFD, three, as TextEncoder writes it). */
-function utf8Length(s: string): number {
-  let n = 0;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c < 0x80) n += 1;
-    else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
-      n += 4;
+let buf = new Uint8Array(1 << 16);
+let dv = new DataView(buf.buffer);
+let pos = 0;
+
+/** Keeps room for `n` more bytes at `pos`, growing the scratch by doubling (its contents are kept). */
+function room(n: number): void {
+  if (pos + n <= buf.length) return;
+  let cap = buf.length * 2;
+  while (cap < pos + n) cap *= 2;
+  const next = new Uint8Array(cap);
+  next.set(buf.subarray(0, pos));
+  buf = next;
+  dv = new DataView(next.buffer);
+}
+
+/** A string's length, then its UTF-8; an unpaired surrogate is three bytes, U+FFFD, as TextEncoder writes it. */
+function putStr(s: string): void {
+  const n = s.length;
+  room(4 + 3 * n);
+  const b = buf;
+  const at = pos + 4;
+  let p = at;
+  for (let i = 0; i < n; i++) {
+    let c = s.charCodeAt(i);
+    if (c < 0x80) {
+      b[p++] = c;
+    } else if (c < 0x800) {
+      b[p++] = 0xc0 | (c >> 6);
+      b[p++] = 0x80 | (c & 63);
+    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < n && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      const cp = 0x10000 + ((c - 0xd800) << 10) + (s.charCodeAt(i + 1) - 0xdc00);
+      b[p++] = 0xf0 | (cp >> 18);
+      b[p++] = 0x80 | ((cp >> 12) & 63);
+      b[p++] = 0x80 | ((cp >> 6) & 63);
+      b[p++] = 0x80 | (cp & 63);
       i++;
     } else {
-      if (c >= 0xd800 && c <= 0xdfff) lone = true;
-      n += 3;
+      if (c >= 0xd800 && c <= 0xdfff) {
+        lone = true;
+        c = 0xfffd;
+      }
+      b[p++] = 0xe0 | (c >> 12);
+      b[p++] = 0x80 | ((c >> 6) & 63);
+      b[p++] = 0x80 | (c & 63);
     }
   }
-  return n;
+  dv.setUint32(pos, p - at, true);
+  pos = p;
 }
 
-/**
- * A long string's UTF-8, encoded once by sizeOf (TextEncoder's native code, rather than counting the units here) and
- * written by write, which meets the long strings in the same order. A string with no surrogate at all (most texts)
- * is encoded without counting; one with surrogates is counted first, which notes an unpaired one, and one with an
- * unpaired surrogate is left for write to encode as it does a short string (null in its place).
- */
-const LONG = 4096;
-const long: (Uint8Array | null)[] = [];
-let longAt = 0;
-const SURROGATE = /[\uD800-\uDFFF]/;
-
-function strSize(s: string): number {
-  if (s.length < LONG) return utf8Length(s);
-  if (SURROGATE.test(s)) {
-    const before = lone;
-    lone = false;
-    const n = utf8Length(s);
-    const unpaired = lone;
-    lone ||= before;
-    if (unpaired) {
-      long.push(null);
-      return n;
-    }
-  }
-  const b = encoder.encode(s);
-  long.push(b);
-  return b.length;
-}
-
-const isWhole = (n: number): boolean => Number.isInteger(n) && n >= -2147483648 && n <= 2147483647 && !Object.is(n, -0);
-const isNumbers = (a: readonly unknown[]): boolean => a.length > 0 && a.every((x) => typeof x === "number");
-
-function sizeOf(v: unknown): number {
-  if (v === undefined || v === null || typeof v === "boolean") return 1;
-  if (typeof v === "number") return isWhole(v) ? 5 : 9;
-  if (typeof v === "string") return 5 + strSize(v);
-  if (Array.isArray(v)) {
-    if (isNumbers(v)) return 5 + 8 * v.length;
-    let n = 5;
-    for (const x of v) n += sizeOf(x);
-    return n;
-  }
-  if (ArrayBuffer.isView(v)) {
-    if (!TYPED.some(([T]) => v instanceof T)) throw new Error("only Uint8, Float32, Float64, Uint16, Uint32 and Int32 arrays can be passed to WebAssembly");
-    return 5 + v.byteLength;
-  }
-  if (v instanceof Map) {
-    let n = 5;
-    for (const [k, x] of v) n += sizeOf(k) + sizeOf(x);
-    return n;
-  }
-  if (typeof v === "object") {
-    let n = 5;
-    for (const [k, x] of Object.entries(v)) n += 4 + strSize(k) + sizeOf(x);
-    return n;
-  }
-  throw new Error(`a ${typeof v} cannot be passed to WebAssembly`);
-}
-
-function writeStr(s: string, d: DataView, at: number): number {
-  const b = s.length >= LONG ? long[longAt++] : null;
-  if (b) {
-    d.setUint32(at, b.length, true);
-    new Uint8Array(d.buffer, d.byteOffset + at + 4, b.length).set(b);
-    return at + 4 + b.length;
-  }
-  const n = utf8Length(s);
-  d.setUint32(at, n, true);
-  encoder.encodeInto(s, new Uint8Array(d.buffer, d.byteOffset + at + 4, n));
-  return at + 4 + n;
-}
-
+/** The typed arrays the modules take, with their codes (the first that the value is an instance of). */
 const TYPED: readonly [new (...a: never[]) => ArrayBufferView, number][] = [
   [Uint8Array, 8],
   [Float32Array, 10],
@@ -278,70 +239,142 @@ const TYPED: readonly [new (...a: never[]) => ArrayBufferView, number][] = [
   [Int32Array, 14],
 ];
 
-/** Writes a value at `at`; gives where it ends. */
-function write(v: unknown, d: DataView, at: number): number {
-  if (v === undefined) return d.setUint8(at, 0), at + 1;
-  if (v === null) return d.setUint8(at, 1), at + 1;
-  if (typeof v === "boolean") return d.setUint8(at, v ? 3 : 2), at + 1;
-  if (typeof v === "number") {
-    if (isWhole(v)) {
-      d.setUint8(at, 17);
-      d.setInt32(at + 1, v, true);
-      return at + 5;
-    }
-    d.setUint8(at, 4);
-    d.setFloat64(at + 1, v, true);
-    return at + 9;
+function putNumber(v: number): void {
+  room(9);
+  const i = v | 0;
+  // a whole number in int32's range and not -0 (i === v is false for NaN; 1 / -0 is -Infinity)
+  if (i === v && (i !== 0 || 1 / v > 0)) {
+    buf[pos] = 17;
+    dv.setInt32(pos + 1, i, true);
+    pos += 5;
+  } else {
+    buf[pos] = 4;
+    dv.setFloat64(pos + 1, v, true);
+    pos += 9;
   }
-  if (typeof v === "string") return d.setUint8(at, 5), writeStr(v, d, at + 1);
-  if (Array.isArray(v)) {
-    if (isNumbers(v)) {
-      d.setUint8(at, 9);
-      d.setUint32(at + 1, v.length, true);
-      let p = at + 5;
-      for (const x of v as number[]) {
-        d.setFloat64(p, x, true);
-        p += 8;
+}
+
+function putArray(a: readonly unknown[]): void {
+  const n = a.length;
+  if (n > 0) {
+    // a number list when every present element is a number (a hole is written as NaN, as the list always was)
+    const start = pos;
+    room(5 + 8 * n);
+    buf[pos] = 9;
+    dv.setUint32(pos + 1, n, true);
+    let p = pos + 5;
+    let numbers = true;
+    for (let i = 0; i < n; i++) {
+      const x = a[i];
+      if (typeof x === "number") dv.setFloat64(p, x, true);
+      else if (x === undefined && !(i in a)) dv.setFloat64(p, NaN, true);
+      else {
+        numbers = false;
+        break;
       }
-      return p;
+      p += 8;
     }
-    d.setUint8(at, 6);
-    d.setUint32(at + 1, v.length, true);
-    let p = at + 5;
-    for (const x of v) p = write(x, d, p);
-    return p;
+    if (numbers) {
+      pos = p;
+      return;
+    }
+    pos = start;
   }
-  if (ArrayBuffer.isView(v)) {
-    const kind = TYPED.find(([T]) => v instanceof T)!;
-    const per = (v as unknown as { BYTES_PER_ELEMENT: number }).BYTES_PER_ELEMENT;
-    d.setUint8(at, kind[1]);
-    d.setUint32(at + 1, v.byteLength / per, true);
-    new Uint8Array(d.buffer, d.byteOffset + at + 5, v.byteLength).set(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
-    return at + 5 + v.byteLength;
+  room(5);
+  buf[pos] = 6;
+  dv.setUint32(pos + 1, n, true);
+  pos += 5;
+  for (let i = 0; i < n; i++) put(a[i]);
+}
+
+function putView(v: ArrayBufferView): void {
+  const kind = TYPED.find(([T]) => v instanceof T);
+  if (!kind) throw new Error("only Uint8, Float32, Float64, Uint16, Uint32 and Int32 arrays can be passed to WebAssembly");
+  const per = (v as unknown as { BYTES_PER_ELEMENT: number }).BYTES_PER_ELEMENT;
+  room(5 + v.byteLength);
+  buf[pos] = kind[1];
+  dv.setUint32(pos + 1, v.byteLength / per, true);
+  buf.set(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), pos + 5);
+  pos += 5 + v.byteLength;
+}
+
+/** Writes a value at the end of the scratch. */
+function put(v: unknown): void {
+  if (v === undefined) {
+    room(1);
+    buf[pos++] = 0;
+  } else if (v === null) {
+    room(1);
+    buf[pos++] = 1;
+  } else if (typeof v === "boolean") {
+    room(1);
+    buf[pos++] = v ? 3 : 2;
+  } else if (typeof v === "number") {
+    putNumber(v);
+  } else if (typeof v === "string") {
+    room(1);
+    buf[pos++] = 5;
+    putStr(v);
+  } else if (Array.isArray(v)) {
+    putArray(v);
+  } else if (ArrayBuffer.isView(v)) {
+    putView(v);
+  } else if (v instanceof Map) {
+    room(5);
+    buf[pos] = 15;
+    dv.setUint32(pos + 1, v.size, true);
+    pos += 5;
+    for (const [k, x] of v) {
+      put(k);
+      put(x);
+    }
+  } else if (typeof v === "object") {
+    // the own enumerable keys, in Object.keys' order (what Object.entries gave)
+    room(5);
+    buf[pos] = 7;
+    const head = pos;
+    pos += 5;
+    let count = 0;
+    for (const k in v) {
+      if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+      count++;
+      putStr(k);
+      put((v as Record<string, unknown>)[k]);
+    }
+    dv.setUint32(head + 1, count, true);
+  } else {
+    throw new Error(`a ${typeof v} cannot be passed to WebAssembly`);
   }
-  if (v instanceof Map) {
-    d.setUint8(at, 15);
-    d.setUint32(at + 1, v.size, true);
-    let p = at + 5;
-    for (const [k, x] of v) p = write(x, d, write(k, d, p));
-    return p;
-  }
-  const entries = Object.entries(v as object);
-  d.setUint8(at, 7);
-  d.setUint32(at + 1, entries.length, true);
-  let p = at + 5;
-  for (const [k, x] of entries) p = write(x, d, writeStr(k, d, p));
-  return p;
+}
+
+/**
+ * Writes the value into the scratch and gives its size; the flag `lone` says whether a string had an unpaired surrogate.
+ * The scratch is kept for the next value up to 64 MB; a bigger one is let go, so one huge value does not pin its memory.
+ */
+function encodeScratch(v: unknown): number {
+  lone = false;
+  pos = 0;
+  put(v);
+  return pos;
+}
+
+function releaseScratch(): void {
+  if (buf.length <= 64 * 1024 * 1024) return;
+  buf = new Uint8Array(1 << 16);
+  dv = new DataView(buf.buffer);
 }
 
 /** A value as bytes, as the crates read them. */
 export function encodeValue(v: unknown): Uint8Array {
-  long.length = 0;
-  longAt = 0;
-  const out = new Uint8Array(sizeOf(v));
-  write(v, new DataView(out.buffer), 0);
-  long.length = 0;
-  return out;
+  return encodeValueAndLone(v).bytes;
+}
+
+/** encodeValue, with the `lone` flag its encoding left (for encodeValue.check.ts). */
+export function encodeValueAndLone(v: unknown): { bytes: Uint8Array; lone: boolean } {
+  const size = encodeScratch(v);
+  const bytes = buf.slice(0, size);
+  releaseScratch();
+  return { bytes, lone };
 }
 
 // ---- bytes to values ----------------------------------------------------------------------------------------
