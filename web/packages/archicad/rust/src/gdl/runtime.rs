@@ -301,6 +301,15 @@ impl Space {
         self.products = s.products.clone();
     }
 
+    /// The transformations pushed, in order (each as its 12 numbers), and their products with the root.
+    pub fn stack_mats(&self) -> &[Mat] {
+        &self.stack
+    }
+
+    pub fn product_mats(&self) -> &[Mat] {
+        &self.products
+    }
+
     fn rebuild(&mut self, from: usize) {
         self.products.truncate(from);
         for i in from..self.stack.len() {
@@ -579,6 +588,29 @@ impl PartMaterials {
     pub fn texture_mask(&self, index: f64) -> Option<f64> {
         js::index_of(index - 1.0, self.masks.len()).map(|i| self.masks[i])
     }
+
+    /// The materials defined, in the order they were defined (index BASE + position).
+    pub fn defined(&self) -> &[DefinedMaterial] {
+        &self.list
+    }
+
+    /// The names of the defined materials, sorted by name, with their indices.
+    pub fn names_sorted(&self) -> Vec<(Units, f64)> {
+        let mut v: Vec<(Units, f64)> = self.names.iter().map(|(k, &i)| (k.clone(), i)).collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
+    }
+
+    /// The textures defined, sorted by name, with their indices and masks.
+    pub fn textures_sorted(&self) -> Vec<(Units, f64, f64)> {
+        let mut v: Vec<(Units, f64, f64)> = self.textures.iter().map(|(k, &(i, m))| (k.clone(), i, m)).collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
+    }
+
+    pub fn mask_list(&self) -> &[f64] {
+        &self.masks
+    }
 }
 
 /// Which script is running: the master script runs before each of the others.
@@ -675,6 +707,10 @@ pub trait Rt {
     fn attribute_index(&mut self, kind: AttrKind, name: &[u16]) -> f64;
     /// something the interpreter didn't do (an unknown command, a bad argument): counted, not thrown
     fn warn(&mut self, what: &[u16]);
+    /// a copy a value gets on assignment (the interpreter hands a value nested too deep to the TypeScript)
+    fn copy_for_assign(&mut self, v: &Value) -> Value {
+        super::functions::copy_value(v)
+    }
 }
 
 /// A command: reads its arguments through the runtime and draws or changes state.
@@ -683,6 +719,5 @@ pub type Command = fn(&mut dyn Rt, &[Expr]);
 /// The command of an upper-case name (with any {n} suffix), or None when this slice doesn't have it: the interpreter then
 /// hands the command to the TypeScript. The command modules fill this in, slice by slice.
 pub fn command_of(name: &str) -> Option<Command> {
-    let _ = name;
-    None
+    super::interp::command_of(name)
 }

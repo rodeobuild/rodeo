@@ -106,6 +106,34 @@ function warn(ctx: Ctx, what: string): void {
   ctx.warnings.set(what, (ctx.warnings.get(what) ?? 0) + 1);
 }
 
+/**
+ * The work a value costs when a script reads or copies it whole: each character of a text, and each
+ * element or member of an array or dictionary (and what those hold). The budget counts instructions,
+ * so a construct that does a lot of work in one instruction (copying a 10,000,000-element array,
+ * building a text of 30 doublings, STR(x, 65536)) is charged this on top, and no script can spend
+ * more than the budget on the work of its instructions.
+ */
+function weight(v: Value | undefined): number {
+  if (typeof v === "string") return v.length;
+  if (typeof v !== "object" || v === null) return 0;
+  let n = v.kind === "array" ? v.data.length : v.map.size;
+  if (v.kind === "array") for (const x of v.data) n += weight(x);
+  else for (const x of v.map.values()) n += weight(x);
+  return n;
+}
+
+/** Charges the budget for work beyond an instruction (see weight). */
+function spend(ctx: Ctx, n: number): void {
+  ctx.budget.left -= n;
+}
+
+/** copyValue for an assignment, a parameter, a returned or a PUT value: charged what it copies. */
+function copyFor(v: Value, ctx: Ctx): Value {
+  const c = copyValue(v);
+  spend(ctx, weight(v));
+  return c;
+}
+
 const isEmpty = (v: Value | undefined): boolean => v === undefined || v === 0 || v === "";
 
 function fnEnv(env: Env): FnEnv {
@@ -187,7 +215,8 @@ function elemCell(a: GdlArray, i: number, ctx: Ctx): Cell {
   return {
     get: () => (i >= 1 && i <= a.data.length ? a.data[i - 1] : undefined),
     set: (v) => {
-      if (i < 1) {
+      // not (i >= 1): a NaN index is refused like a low one (it used to set a property named NaN, which nothing reads)
+      if (!(i >= 1)) {
         warn(ctx, "array index");
         return;
       }
@@ -200,6 +229,7 @@ function elemCell(a: GdlArray, i: number, ctx: Ctx): Cell {
           warn(ctx, "array too big");
           return;
         }
+        spend(ctx, i - a.data.length);
         while (a.data.length < i) a.data.push(0);
       }
       a.data[i - 1] = v;
@@ -243,7 +273,7 @@ function readLV(lv: LValue, env: Env): Value {
 /** Stores a value; a whole array or dictionary is copied, so the two names never share storage. */
 function assignTo(lv: LValue, v: Value, env: Env): void {
   if (lv.path.length === 0) {
-    env.vars.set(lv.name.toUpperCase(), copyValue(v));
+    env.vars.set(lv.name.toUpperCase(), copyFor(v, env.ctx));
     return;
   }
   const cell = resolve(lv, env, true);
@@ -251,7 +281,7 @@ function assignTo(lv: LValue, v: Value, env: Env): void {
     warn(env.ctx, `bad assignment to ${lv.name.toUpperCase()}`);
     return;
   }
-  cell.set(copyValue(v));
+  cell.set(copyFor(v, env.ctx));
 }
 
 // ---- expressions ---------------------------------------------------------------------------------
@@ -270,8 +300,12 @@ function compare(op: "=" | "<>" | "<" | ">" | "<=" | ">=", a: Value, b: Value): 
 
 function binary(op: BinOp, a: Value, b: Value, env: Env): Value {
   switch (op) {
-    case "+":
-      return typeof a === "string" || typeof b === "string" ? str(a) + str(b) : num(a) + num(b);
+    case "+": {
+      if (typeof a !== "string" && typeof b !== "string") return num(a) + num(b);
+      const s = str(a) + str(b);
+      spend(env.ctx, s.length);
+      return s;
+    }
     case "-":
       return num(a) - num(b);
     case "*":
@@ -318,8 +352,11 @@ function evalExpr(e: Expr, env: Env): Value {
       return e.v;
     case "str":
       return e.v;
-    case "ref":
-      return readLV(e.ref, env);
+    case "ref": {
+      const v = readLV(e.ref, env);
+      spend(env.ctx, weight(v));
+      return v;
+    }
     case "un": {
       const v = evalExpr(e.e, env);
       if (e.op === "NOT") return truthy(v) ? 0 : 1;
@@ -334,6 +371,7 @@ function evalExpr(e: Expr, env: Env): Value {
         warn(env.ctx, `unknown function ${e.name}`);
         return 0;
       }
+      spend(env.ctx, weight(r));
       return r;
     }
   }
@@ -419,18 +457,18 @@ function callMacro(c: Extract<Ins, { op: "call" }>, env: Env): void {
   // The macro's own variables: its defaults, then ALL (the caller's variables of its parameter names),
   // then the named values, then the positional ones in parameter order.
   const vars = new Map<string, Value>();
-  for (const p of part.params) vars.set(p.name.toUpperCase(), copyValue(p.value));
+  for (const p of part.params) vars.set(p.name.toUpperCase(), copyFor(p.value, ctx));
   if (c.all) {
     for (const p of part.params) {
       const k = p.name.toUpperCase();
       const v = env.vars.get(k);
-      if (v !== undefined) vars.set(k, copyValue(v));
+      if (v !== undefined) vars.set(k, copyFor(v, ctx));
     }
   }
-  for (const n of c.named) vars.set(n.name.toUpperCase(), copyValue(evalExpr(n.value, env)));
+  for (const n of c.named) vars.set(n.name.toUpperCase(), copyFor(evalExpr(n.value, env), ctx));
   c.positional.forEach((e, i) => {
     const p = part.params[i];
-    if (p) vars.set(p.name.toUpperCase(), copyValue(evalExpr(e, env)));
+    if (p) vars.set(p.name.toUpperCase(), copyFor(evalExpr(e, env), ctx));
   });
 
   const sub: Ctx = { ...ctx, depth: ctx.depth + 1, binary: part.binary };
@@ -552,7 +590,7 @@ function exec(prog: Program, env: Env): Value[] {
           break;
         }
         case "end":
-          returned = i.values.map((e) => copyValue(evalExpr(e, env)));
+          returned = i.values.map((e) => copyFor(evalExpr(e, env), ctx));
           next = ins.length;
           break;
         case "cmd": {
@@ -586,7 +624,11 @@ function exec(prog: Program, env: Env): Value[] {
 
 /** DIM a[] (dynamic), a[n] (static), a[r][c] (static two-dimensional): zeros, or a dynamic array with nothing in it. */
 function makeArray(dims: readonly Expr[], env: Env): GdlArray {
-  const sizes = dims.map((d) => Math.max(0, Math.floor(num(evalExpr(d, env)))));
+  // A NaN size is 0 (it used to reach new Array, which threw an error worded by the engine, and the run counted it).
+  const sizes = dims.map((d) => {
+    const n = Math.floor(num(evalExpr(d, env)));
+    return Number.isNaN(n) ? 0 : Math.max(0, n);
+  });
   const empty = (): GdlArray => ({ kind: "array", rows: 0, cols: 0, data: [], dynamic: true });
   if (sizes.length === 0 || sizes[0] === 0) {
     if (sizes.length === 2) return { kind: "array", rows: 0, cols: sizes[1], data: [], dynamic: true };
@@ -599,6 +641,8 @@ function makeArray(dims: readonly Expr[], env: Env): GdlArray {
     warn(env.ctx, "array too big");
     return empty();
   }
+  // the zeros written are work the budget pays for, as the elements a write grows an array by are
+  spend(env.ctx, count);
   return { kind: "array", rows, cols, data: new Array<Value>(count).fill(0), dynamic: false };
 }
 

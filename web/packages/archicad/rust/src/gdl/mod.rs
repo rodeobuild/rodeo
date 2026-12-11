@@ -5,6 +5,7 @@
 pub mod ast;
 pub mod attribute_requests;
 pub mod functions;
+pub mod interp;
 pub mod lexer;
 pub mod parser;
 pub mod runtime;
@@ -40,6 +41,9 @@ fn token_value(src: &[u16], t: &Tok) -> Value {
 /// The GDL operations: 300 and 301 take the script's text (the input itself); 302 to 312 are the runtime's probes
 /// (runtime_probes.rs).
 pub fn probe(op: u32, input: &Value) -> Result<Value, String> {
+    if op == 320 {
+        return interp::run_op(input);
+    }
     if (302..=312).contains(&op) {
         return runtime_probes::probe(op, input);
     }

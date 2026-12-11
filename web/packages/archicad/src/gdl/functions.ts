@@ -30,11 +30,21 @@ export function truthy(v: Value): boolean {
   return true;
 }
 
+/**
+ * The deepest nesting copyValue copies. A value nested deeper is refused (the copy throws, and the
+ * interpreter counts it as an error) rather than recursed into until the stack runs out, which came
+ * at a depth that depended on the engine. No script nests anywhere near this far. The bound is well
+ * under what the module's output decoder (format's wasm.ts, which recurses once per level) can take:
+ * a value 999 levels deep overflowed the JavaScript stack there.
+ */
+export const MAX_VALUE_DEPTH = 100;
+
 /** A copy of a value for assignment: arrays and dictionaries are copied member by member, so a copy never shares storage. */
-export function copyValue(v: Value): Value {
+export function copyValue(v: Value, depth = 0): Value {
   if (typeof v !== "object") return v;
-  if (v.kind === "array") return { kind: "array", rows: v.rows, cols: v.cols, data: v.data.map(copyValue), dynamic: v.dynamic };
-  return { kind: "dict", map: new Map([...v.map].map(([k, x]) => [k, copyValue(x)])) };
+  if (depth >= MAX_VALUE_DEPTH) throw new RangeError("a value nested past the module's limit");
+  if (v.kind === "array") return { kind: "array", rows: v.rows, cols: v.cols, data: v.data.map((x) => copyValue(x, depth + 1)), dynamic: v.dynamic };
+  return { kind: "dict", map: new Map([...v.map].map(([k, x]) => [k, copyValue(x, depth + 1)])) };
 }
 
 /** A numeric result, with NaN and infinities (a root of a negative, a tangent of a right angle) given as 0. */
