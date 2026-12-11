@@ -107,6 +107,7 @@ pub mod legacy_mid;
 pub mod legacy_probe;
 pub mod legacy_shapes;
 pub mod markers;
+pub mod model3d_solids;
 pub mod params;
 pub mod plan_lines;
 pub mod records;
@@ -395,6 +396,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         420..=499 => return encode_probe::call(op, &input),
         500..=599 => return readers::call(op, &input),
         700..=719 => return held_doc::call(op, &input),
+        650..=699 => return model3d_solids::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

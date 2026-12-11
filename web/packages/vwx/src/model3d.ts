@@ -108,7 +108,7 @@
 import earcut from "earcut";
 import { CLASS_TEXTURE, readAttrs } from "./attrs.ts";
 import { f64, i32, setF64, setU16, u16, u32 } from "./bytes.ts";
-import { outward, subtractMeshes, unionMeshes } from "./csg.ts";
+import { csgLimit, outward, subtractMeshes, unionMeshes } from "./csg.ts";
 import { simplifyMesh } from "./decimate.ts";
 import { BODY_IN_PARENT, LOCUS, bodySections, instanceScale, translateRecord } from "./encode.ts";
 import { LIGHT, LIGHT_AT, LIGHT_KIND, LIGHT_KINDS, LIGHT_ON, decodeShape, lightAim, rectFrameIn } from "./geometry.ts";
@@ -1091,7 +1091,8 @@ let resolutionGeneration = 0;
  * resolution): points per full turn of a circle or ellipse profile. Drawings build their 3D again.
  */
 export function setTurnSteps(steps: number): void {
-  const next = Math.max(8, Math.round(steps));
+  // a preference that is not a finite number keeps the default: NaN gave curves no points, Infinity never ends the loops
+  const next = Number.isFinite(steps) ? Math.max(8, Math.round(steps)) : 48;
   if (next === turnSteps) return;
   turnSteps = next;
   resolutionGeneration++;
@@ -1099,6 +1100,11 @@ export function setTurnSteps(steps: number): void {
   sweepCache = new WeakMap();
   loftCache = new WeakMap();
   subtractionCache = new WeakMap();
+}
+
+/** The points per full turn currently in use (setTurnSteps' normalised value). */
+export function currentTurnSteps(): number {
+  return turnSteps;
 }
 
 /** Which resolution the 3D was built at, for documents to tell when theirs is out of date. */
@@ -1135,7 +1141,7 @@ export function ovalRing(rec: Rec, steps: number): number[] | null {
 }
 
 /** A flat xy ring turning anticlockwise (`turn` 1) or clockwise (−1) seen from above: as it is, or its points reversed. */
-function ringTurning(ring: readonly number[], turn: 1 | -1): number[] {
+export function ringTurning(ring: readonly number[], turn: 1 | -1): number[] {
   let area2 = 0;
   const n = ring.length / 2;
   for (let i = 0; i < n; i++) {
@@ -1153,7 +1159,7 @@ function ringTurning(ring: readonly number[], turn: 1 | -1): number[] {
  * counts as closed, as Vectorworks fills it and extrudes it; lines, open arcs and text are no
  * profile.
  */
-function profileRing(rec: Rec): number[] | null {
+export function profileRing(rec: Rec): number[] | null {
   if (rec.type === OVAL) return ovalRing(rec, turnSteps);
   const s = decodeShape(rec);
   if (!s) return null;
@@ -1187,7 +1193,7 @@ let extrudeCache = new WeakMap<Uint8Array, { z0: number; z1: number; holes: Uint
  * The segments (by start index) of a flat ring [x0, y0, x1, y1, …] that the ring also walks the other way: the bridges
  * joinHoles makes to reach a hole. Null for a ring with no point twice, which has none (the usual case, found cheaply).
  */
-function bridgesOf(ring: readonly number[]): Set<number> | null {
+export function bridgesOf(ring: readonly number[]): Set<number> | null {
   const n = ring.length / 2;
   const key = (i: number): string => `${ring[2 * (i % n)]},${ring[2 * (i % n) + 1]}`;
   const seen = new Set<string>();
@@ -1205,7 +1211,7 @@ function bridgesOf(ring: readonly number[]): Set<number> | null {
   return out.size ? out : null;
 }
 
-function extrudeGeometry(r: Rec): BodyGeometry | null {
+export function extrudeGeometry(r: Rec): BodyGeometry | null {
   const profile = r.children.find((c) => !NOT_GEOMETRY.has(c.type));
   if (!profile || r.data.length < OWN_BOX + 48) return null;
   const z1 = f64(r.data, OWN_BOX + 16);
@@ -1307,7 +1313,7 @@ let sweepCache = new WeakMap<Uint8Array, { arc: number; segment: number; axis: n
  * export of the public rosetta case spatial.sweep.asym (start 12.5, arc 287.5, pitch 4.25) starts its cap at
  * (x0 + r sin 12.5, 2.5, r cos 12.5) and ends it 3.39 higher at 300 degrees.
  */
-function sweepGeometry(r: Rec): BodyGeometry | null {
+export function sweepGeometry(r: Rec): BodyGeometry | null {
   // after the aux records, among which a bodied sweep keeps its body
   const parts = objectChildren(r);
   const profile = parts.find((c) => !NOT_GEOMETRY.has(c.type) && c.type !== LOCUS);
@@ -1388,7 +1394,7 @@ const MAX_TWIST_SEARCH = 512;
 
 let loftCache = new WeakMap<Uint8Array, { profiles: Uint8Array[]; g: BodyGeometry | null }>();
 
-function signedArea(xy: number[]): number {
+export function signedArea(xy: number[]): number {
   let a = 0;
   for (let i = 0; i < xy.length; i += 2) {
     const j = (i + 2) % xy.length;
@@ -1398,7 +1404,7 @@ function signedArea(xy: number[]): number {
 }
 
 /** Splits a ring's longest edges in half until it has `n` points, keeping its shape. */
-function splitTo(xy: number[], n: number): number[] {
+export function splitTo(xy: number[], n: number): number[] {
   const out = xy.slice();
   while (out.length / 2 < n) {
     let best = 0;
@@ -1415,7 +1421,7 @@ function splitTo(xy: number[], n: number): number[] {
 }
 
 /** `ring` turned to start at the point that pairs with `base` with the least twist, about their centres. */
-function leastTwist(base: number[], ring: number[]): number[] {
+export function leastTwist(base: number[], ring: number[]): number[] {
   const n = ring.length / 2;
   if (n > MAX_TWIST_SEARCH) return ring;
   const centre = (xy: number[]): [number, number] => {
@@ -1444,7 +1450,7 @@ function leastTwist(base: number[], ring: number[]): number[] {
  * frame, the first at the low z of its own box and the last at the high z, evenly between. Each
  * profile's points pair with the next one's, turned to the same winding and the least twist.
  */
-function multiExtrudeGeometry(r: Rec): BodyGeometry | null {
+export function multiExtrudeGeometry(r: Rec): BodyGeometry | null {
   if (r.data.length < OWN_BOX + 48) return null;
   const kids = r.children.filter((c) => !NOT_GEOMETRY.has(c.type) && c.type !== MULTI_PLACEHOLDER);
   const profiles = kids.map((c) => c.data);
@@ -1508,7 +1514,7 @@ const SOLID_SUBTRACT = 3;
 let subtractionCache = new WeakMap<Uint8Array, { parts: Uint8Array[]; g: BodyGeometry | null }>();
 
 /** Every record's data below `r`, to tell when anything a solid holds has changed. */
-function heldData(r: Rec): Uint8Array[] {
+export function heldData(r: Rec): Uint8Array[] {
   const out: Uint8Array[] = [];
   const stack = [...r.children];
   while (stack.length) {
@@ -1519,7 +1525,7 @@ function heldData(r: Rec): Uint8Array[] {
   return out;
 }
 
-function joined(runs: { triangles: Float64Array }[]): Float64Array {
+export function joined(runs: { triangles: Float64Array }[]): Float64Array {
   const out = new Float64Array(runs.reduce((n, o) => n + o.triangles.length, 0));
   let at = 0;
   for (const o of runs) {
@@ -1535,9 +1541,25 @@ function joined(runs: { triangles: Float64Array }[]): Float64Array {
  * into the volume they make first (overlapping, when that is too detailed).
  */
 function operandTriangles(doc: Model, op: Rec): Float64Array {
-  const runs = objectTriangles(doc, op);
+  return operandOf(op, objectTriangles(doc, op));
+}
+
+/**
+ * An operand's triangles from the runs its object gives (objectTriangles): see operandTriangles. Pure, so the probe
+ * (rust/src/model3d_solids.rs, operandOf) takes the runs as data.
+ */
+export function operandOf(op: Rec, runs: { triangles: Float64Array }[], max = csgLimit()): Float64Array {
   if (runs.length < 2 || op.type !== SOLID_ADDITION || op.data[SOLID_KIND] === SOLID_SUBTRACT) return joined(runs);
-  return unionMeshes(runs.map((o) => o.triangles))?.triangles ?? joined(runs);
+  return unionMeshes(runs.map((o) => o.triangles), max)?.triangles ?? joined(runs);
+}
+
+/**
+ * A subtraction's geometry from its operands' triangles (in objectChildren order): the first with the others taken
+ * away. Null when there are none, or when the operands are too detailed to cut. Pure: see subtractionGeometry.
+ */
+export function subtractionOf(operands: Float64Array[], max = csgLimit()): BodyGeometry | null {
+  const [first, ...rest] = operands;
+  return first ? subtractMeshes(first, rest, max) : null;
 }
 
 /**
@@ -1548,8 +1570,7 @@ function subtractionGeometry(doc: Model, r: Rec): BodyGeometry | null {
   const parts = heldData(r);
   const hit = subtractionCache.get(r.data);
   if (hit && hit.parts.length === parts.length && hit.parts.every((d, i) => d === parts[i])) return hit.g;
-  const [first, ...rest] = objectChildren(r).map((op) => operandTriangles(doc, op));
-  const g = first ? subtractMeshes(first, rest) : null;
+  const g = subtractionOf(objectChildren(r).map((op) => operandTriangles(doc, op)));
   subtractionCache.set(r.data, { parts, g });
   return g;
 }
@@ -1561,7 +1582,7 @@ const TIN_DATA = 0x58;
 const TIN_POINT_SIZES = [32, 40, 24];
 const TIN_TRIANGLE = 51;
 
-function auxTag(d: Uint8Array): string {
+export function auxTag(d: Uint8Array): string {
   return d.length < AUX_TAG + 4 ? "" : String.fromCharCode(d[AUX_TAG], d[AUX_TAG + 1], d[AUX_TAG + 2], d[AUX_TAG + 3]);
 }
 
@@ -1621,7 +1642,7 @@ export function isWallHoleGroup(r: Rec): boolean {
  * A plug-in object's group that is not part of what it shows: its profile group or its path draped
  * on the terrain (a few corners left at 0 where draping failed).
  */
-function isSourceGroup(r: Rec): boolean {
+export function isSourceGroup(r: Rec): boolean {
   return isProfileGroup(r) || (r.type === GROUP && tdmdRec(r, DRAPED_PATH) !== null);
 }
 
@@ -1630,7 +1651,7 @@ const SHOWS_3D = new Set([24, 25, 34, 38, 40, 83, 84, 114, 15]);
 const shows3d = new WeakMap<Rec, boolean>();
 
 /** Whether a plug-in shows 3D outside its source and selection groups, so its selection group is left out of 3D. */
-function selectionHidden3d(plugin: Rec): boolean {
+export function selectionHidden3d(plugin: Rec): boolean {
   let has = shows3d.get(plugin);
   if (has === undefined) {
     const any = (r: Rec): boolean => r.children.some((c) => c.type !== AUX && !isSourceGroup(c) && !isSelectionGroup(c) && !isWallHoleGroup(c) && (SHOWS_3D.has(c.type) || any(c)));
@@ -1640,7 +1661,7 @@ function selectionHidden3d(plugin: Rec): boolean {
   return has;
 }
 
-function tinGeometry(owner: Rec): BodyGeometry | null {
+export function tinGeometry(owner: Rec): BodyGeometry | null {
   let pts: Uint8Array | null = null;
   let tris: Uint8Array | null = null;
   let heights: Uint8Array | null = null;
@@ -1707,7 +1728,7 @@ function unit(a: Vec3): Vec3 | null {
 }
 
 /** The object's TDMD record of the given kind (its 4CC as stored), or null. */
-function tdmdRec(owner: Rec, kind: string): Uint8Array | null {
+export function tdmdRec(owner: Rec, kind: string): Uint8Array | null {
   for (const c of owner.children) {
     const d = c.data;
     if (c.type !== AUX || auxTag(d) !== TDMD || d.length < TDMD_BASE) continue;
