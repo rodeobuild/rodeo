@@ -78,6 +78,11 @@ pub mod texmap;
 pub mod vwx_nurbs;
 pub mod types;
 pub mod wall_breaks;
+pub mod jsx;
+pub mod shape;
+pub mod worksheet;
+pub mod worksheet_db;
+pub mod worksheet_items;
 
 use affine::{apply_affine, compose_affine};
 use attrs::{draws_pen, fill_pattern_bits, mix_by_bits};
@@ -320,6 +325,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         52 => Value::Bytes(records::join_records(&byte_list(arg(&input, 0))?)?),
         53 => Value::Bytes(container::write_container(bytes_arg(&input, 0)?, bytes_arg(&input, 1)?)?),
         100..=159 => geom::call(op, &input)?,
+        260..=279 => return worksheet::call(op, &input),
+        280..=299 => return worksheet_db::call(op, &input),
+        300..=339 => return worksheet_items::call(op, &input),
         160..=219 => return decode::call(op, input),
         _ => return Err(format!("no operation {op}")),
     };
