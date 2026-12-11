@@ -1,12 +1,15 @@
-// Checks vwx.wasm's encode.rs (ops 420 to 439, rust/src/encode_probe.rs) against encode.ts, to the bit. Run from web/:
+// Checks vwx.wasm's encode.rs (ops 420 to 467, rust/src/encode_probe.rs) against encode.ts, to the bit. Run from web/:
 //   npx tsx packages/vwx/src/vwxEncodeWasm.check.ts </dev/null
-// The box, affine and matrix helpers, lift, reheight and translate on seeded made-up records (every type they know,
-// sizes and counts that run past the data, NaN, infinite, huge and -0 values) with seeded affines and offsets, and on the
-// records of every VWX_STRIDE-th public sample (default 5; VWX_SAMPLES, default ~/Desktop/openvwx-scratch/version-samples/vwx).
+// The box, affine and matrix helpers, lift, reheight, translate, the 3D turns, scales and plan boxes, the text and shape
+// writers and transformRecord on seeded made-up records (every type they know, sizes and counts that run past the data,
+// NaN, infinite, huge and -0 values) with seeded affines and offsets; on corrupt counts (a point, mesh, section or text
+// count past its bytes, or one that would run long); and on the records of every VWX_STRIDE-th public sample (default 5;
+// VWX_SAMPLES, default ~/Desktop/openvwx-scratch/version-samples/vwx; VWX_STRIDE=1 takes every file, about a minute).
 // A mutating operation is compared on its written bytes and its result; an error compares by message. A trap or any
-// difference fails. Ends with timings. `npx tsx scripts/rust.ts check` makes sure vwx.wasm was built from the Rust as it is.
+// difference fails (VWX_SHOW=n lists n failures, default 12). Ends with the list forms' timings on the largest public
+// sample. `npx tsx scripts/rust.ts check` makes sure vwx.wasm was built from the Rust as it is.
 
-import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
@@ -41,10 +44,32 @@ import {
   writeInstanceMatrix,
   writePlacement,
   planFrame,
+  unturnFrame,
+  unturnInstance,
+  turnFrame3D,
+  turnBodyPoints,
+  turnPoint3D,
+  reshapeRecord,
+  fitPlanBoxes,
+  extrudeScale,
+  placeScaledExtrude,
+  placeScaledSweep,
+  planBounds,
+  writeRectFrame,
+  moveBodyPoints,
+  childrenMoveWith,
+  applyAffine,
+  MOVABLE,
+  MOVABLE_3D,
+  TRANSLATABLE,
+  TURNABLE,
+  BODY_IN_PARENT,
+  OWN_FRAME,
+  type Turn3D,
 } from "./encode.ts";
 import type { Affine, BBox, NewShape, Pt } from "./types.ts";
 import { readContainer } from "./container.ts";
-import { decodeShape } from "./geometry.ts";
+import { decodeShape, type RectFrame } from "./geometry.ts";
 import { buildTree, splitRecords } from "./records.ts";
 import { wasm } from "./wasm.ts";
 
@@ -57,8 +82,7 @@ const shown: string[] = [];
 
 function fail(what: string): void {
   failures++;
-  if (process.env.VWX_DEBUG && what.includes(process.env.VWX_DEBUG)) console.log("DEBUG", what, (globalThis as { lastInput?: unknown }).lastInput);
-  if (shown.length < 12) shown.push(what);
+  if (shown.length < Number(process.env.VWX_SHOW ?? 12)) shown.push(what);
 }
 
 /**
@@ -67,11 +91,6 @@ function fail(what: string): void {
  */
 function both(op: number, input: unknown[], ts: () => unknown, label: string, post: (v: unknown) => unknown = (v) => v): void {
   compared++;
-  (globalThis as { lastInput?: unknown }).lastInput = { op, label, input: input.map((x) => (x instanceof Uint8Array ? `bytes ${x.length}` : x)) };
-  if (process.env.VWX_DUMP && process.env.VWX_DEBUG && op === 444 && label.includes(process.env.VWX_DEBUG)) {
-    writeFileSync(process.env.VWX_DUMP + ".bin", input[0] as Uint8Array);
-    writeFileSync(process.env.VWX_DUMP + ".json", JSON.stringify(input.slice(1), (_k, v) => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v)));
-  }
   if (compared % 2000 === 0) console.log(`${compared} comparisons, ${((performance.now() - t0) / 1000).toFixed(1)} s, at ${label}`);
   let want: unknown;
   let wantErr: string | undefined;
@@ -95,27 +114,80 @@ function both(op: number, input: unknown[], ts: () => unknown, label: string, po
     if (wantErr !== rustErr) fail(`${label}: the TypeScript ${wantErr === undefined ? "gave a value" : `threw "${wantErr}"`}, the module ${rustErr === undefined ? "gave a value" : `threw "${rustErr}"`}`);
     return;
   }
-  const d = differ(post(rust), want);
+  const d = jointDiff(post(rust), want);
   if (d) fail(`${label}: ${d}`);
 }
 
 /**
- * A record's bytes with every 8-byte-aligned NaN given one payload. JavaScript sees every NaN alike, but a NaN's bits
- * come out of an engine's arithmetic its own way (V8 and WebAssembly keep different payloads), so the comparison
- * canonicalises them on both sides; every other byte must match.
+ * Where each 8-byte window of a record is a NaN (at every byte offset: a record's doubles are not all 8-aligned, the 3D
+ * box sits at 4 mod 8). A window is a NaN when its exponent is all ones and its mantissa is not zero.
  */
-function canonNaN(bytes: Uint8Array): Uint8Array {
-  const out = bytes.slice();
-  const dv = new DataView(out.buffer);
-  for (let i = 0; i + 8 <= out.length; i += 8) {
+function nanWindows(bytes: Uint8Array): Uint8Array {
+  const n = bytes.length;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, n);
+  const nan = new Uint8Array(n);
+  for (let p = 7; p < n; p++) {
+    // the high byte of an f64 with an all-ones exponent: 0x7f or 0xff, then 0xf_ for the exponent's low bits
+    if ((bytes[p] & 0x7f) !== 0x7f || (bytes[p - 1] & 0xf0) !== 0xf0) continue;
+    const i = p - 7;
     const hi = dv.getUint32(i + 4, true);
     const lo = dv.getUint32(i, true);
-    if ((hi & 0x7ff00000) === 0x7ff00000 && ((hi & 0xfffff) !== 0 || lo !== 0)) {
-      dv.setUint32(i, 0, true);
-      dv.setUint32(i + 4, 0x7ff80000, true);
-    }
+    if ((hi & 0x7ff00000) === 0x7ff00000 && ((hi & 0xfffff) !== 0 || lo !== 0)) nan[i] = 1;
   }
-  return out;
+  return nan;
+}
+
+/**
+ * Two records' bytes, both from the same inputs. JavaScript sees every NaN alike, but a NaN's bits come out of an
+ * engine's arithmetic its own way (a NaN operand's payload is kept by one engine and not the other, and V8's operand
+ * order differs from WebAssembly's), so a NaN's eight bytes are not compared, where both sides have a NaN at that offset.
+ * A window that is a NaN on one side only is a difference unless it overlaps a NaN window (either side) at another
+ * offset: a NaN's payload changes the bytes it shares with its neighbours, so their NaN-ness can differ with it. Every
+ * other byte must match. Returns the first difference, or null.
+ */
+function jointBytes(a: Uint8Array, b: Uint8Array): string | null {
+  if (a.length !== b.length) return `length ${a.length} is not ${b.length}`;
+  const n = a.length;
+  const na = nanWindows(a);
+  const nb = nanWindows(b);
+  const cover = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (na[i] || nb[i]) cover.fill(1, i, i + 8);
+  for (let i = 0; i + 8 <= n; i++) {
+    if (na[i] === nb[i]) continue;
+    let explained = false;
+    for (let j = Math.max(0, i - 7); j <= Math.min(n - 8, i + 7) && !explained; j++) if (j !== i && (na[j] || nb[j])) explained = true;
+    if (!explained) return `a NaN at ${i} on one side only`;
+  }
+  for (let i = 0; i < n; i++) if (!cover[i] && a[i] !== b[i]) return `d[${i}]: ${a[i]} is not ${b[i]}`;
+  return null;
+}
+
+/** A value's difference from another's, the records' bytes compared by jointBytes and everything else by `differ`; null when equal. */
+function jointDiff(a: unknown, b: unknown, path = ""): string | null {
+  if (a instanceof Uint8Array && b instanceof Uint8Array) {
+    const d = jointBytes(a, b);
+    return d ? `${path}${d}` : null;
+  }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return `${path}: length ${a.length} is not ${b.length}`;
+    for (let i = 0; i < a.length; i++) {
+      const d = jointDiff(a[i], b[i], `${path}[${i}]`);
+      if (d) return d;
+    }
+    return null;
+  }
+  if (a !== null && b !== null && typeof a === "object" && typeof b === "object" && !ArrayBuffer.isView(a) && !ArrayBuffer.isView(b)) {
+    const ka = Object.keys(a);
+    const kb = Object.keys(b);
+    if (ka.join(",") !== kb.join(",")) return `${path}: keys ${ka.join(",")} are not ${kb.join(",")}`;
+    for (const k of ka) {
+      const d = jointDiff((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], `${path}.${k}`);
+      if (d) return d;
+    }
+    return null;
+  }
+  const d = differ(a, b);
+  return d ? `${path}: ${d}` : null;
 }
 
 /** A mutating function: the TypeScript on a copy of `d`, the module on `d`; both must give the same written bytes and result. */
@@ -124,11 +196,8 @@ function mutates(op: number, input: unknown[], run: (d: Uint8Array) => unknown, 
   both(op, input, () => {
     const d = bytes.slice();
     const r = run(d);
-    return { d: canonNaN(d), r };
-  }, label, (v) => {
-    const o = v as { d: Uint8Array; r: unknown };
-    return { d: canonNaN(o.d), r: o.r };
-  });
+    return { d, r };
+  }, label);
 }
 
 // ---- seeded made-up inputs ----------------------------------------------------------------------------------------
@@ -348,7 +417,7 @@ function utf16Bytes(text: string): Uint8Array {
 
 /** Like `both`, with NaN payloads canonicalised on both sides (for the bytes of a written text or shape). */
 function bytesBoth(op: number, input: unknown[], ts: () => Uint8Array, label: string): void {
-  both(op, input, () => canonNaN(ts()), label, (v) => canonNaN(v as Uint8Array));
+  both(op, input, ts, label);
 }
 
 const TEXT_PARTS = [
@@ -489,6 +558,35 @@ for (let n = 0; n < SHAPE_ROUNDS; n++) {
   bytesBoth(442, [template, forWasm(shape)], () => writeGeometry(template, shape), `shape #${n} ${shape.kind}`);
 }
 
+/** The record's decoded shape; undefined when decodeShape throws (a record too short for its own fields: none to write). */
+function shapeOf(rec: { data: Uint8Array; type: number; index: number }): ReturnType<typeof decodeShape> {
+  try {
+    return decodeShape(rec as never);
+  } catch {
+    return null;
+  }
+}
+
+/** The shape writeGeometry takes back for a decoded shape (a line, polygon, polyline, arc or text), or undefined for the rest. */
+function newShapeOf(shape: NonNullable<ReturnType<typeof decodeShape>>): NewShape | undefined {
+  if (shape.kind === "line" && shape.points.length >= 2) return { kind: "line", a: shape.points[0], b: shape.points[1] };
+  if (shape.kind === "polygon") return { kind: "polygon", points: shape.points, closed: shape.closed };
+  if (shape.kind === "polyline")
+    return {
+      kind: "polyline",
+      points: shape.points,
+      closed: shape.closed,
+      vertices: shape.vertices?.map((v) => v.kind),
+      radii: shape.vertices?.map((v) => v.radius),
+      hidden: shape.hidden,
+    };
+  if (shape.kind === "arc" && shape.center && shape.rx !== undefined && shape.startAngle !== undefined && shape.sweepAngle !== undefined)
+    return { kind: "arc", center: shape.center, radius: shape.rx, radiusY: shape.ry, startAngle: shape.startAngle, sweepAngle: shape.sweepAngle };
+  if (shape.kind === "text" && shape.anchor && shape.text !== undefined)
+    return { kind: "text", at: shape.anchor, text: shape.text, height: shape.textSize ?? 1, hAlign: shape.hAlign, vAlign: shape.vAlign, angle: shape.textAngle };
+  return undefined;
+}
+
 // the public samples' text records (new text and styles) and their shapes (writeGeometry on what decodeShape reads)
 let sampleTexts = 0;
 let sampleShapes = 0;
@@ -515,24 +613,9 @@ for (const file of files) {
       const style = textStyle(sr);
       bytesBoth(441, [d, style, undefined], () => encodeTextStyle(d, style), `${label} encodeTextStyle`);
     }
-    const shape = decodeShape(rec);
+    const shape = shapeOf(rec);
     if (!shape) continue;
-    let next: NewShape | undefined;
-    if (shape.kind === "line" && shape.points.length >= 2) next = { kind: "line", a: shape.points[0], b: shape.points[1] };
-    else if (shape.kind === "polygon") next = { kind: "polygon", points: shape.points, closed: shape.closed };
-    else if (shape.kind === "polyline")
-      next = {
-        kind: "polyline",
-        points: shape.points,
-        closed: shape.closed,
-        vertices: shape.vertices?.map((v) => v.kind),
-        radii: shape.vertices?.map((v) => v.radius),
-        hidden: shape.hidden,
-      };
-    else if (shape.kind === "arc" && shape.center && shape.rx !== undefined && shape.startAngle !== undefined && shape.sweepAngle !== undefined)
-      next = { kind: "arc", center: shape.center, radius: shape.rx, radiusY: shape.ry, startAngle: shape.startAngle, sweepAngle: shape.sweepAngle };
-    else if (shape.kind === "text" && shape.anchor && shape.text !== undefined)
-      next = { kind: "text", at: shape.anchor, text: shape.text, height: shape.textSize ?? 1, hAlign: shape.hAlign, vAlign: shape.vAlign, angle: shape.textAngle };
+    const next = newShapeOf(shape);
     if (next) {
       sampleShapes++;
       const shapeNow = next;
@@ -581,7 +664,7 @@ for (let n = 0; n < XFORM_ROUNDS; n++) {
 
 /** A record result or null, its bytes canonicalised (the TypeScript side; the module's side goes through the same). */
 function nullableBytes(v: Uint8Array | null): Uint8Array | null {
-  return v === null ? null : canonNaN(v);
+  return v;
 }
 
 // the public samples through every kind of transform: the identity, moves, turns, mirrors, scales and skews
@@ -614,6 +697,269 @@ for (const file of files) {
 }
 console.log(`public samples' transforms: ${sampleTransforms}`);
 
+
+// ---- the 3D turns, scales, plan boxes and type sets (ops 451 to 465) -------------------------------------------------
+
+/** A made-up point list in 3D (x, y, z) as the probe takes it. */
+function pts3(r: Rng): number[][] {
+  return Array.from({ length: r.int(0, 4) }, () => [coord(r), coord(r), coord(r)]);
+}
+
+/** A made-up point map for reshapeRecord, of the kinds its callers pass: the identity, an affine, a mitre's cut. */
+type MapSpec = { kind: 0 } | { kind: 1; m: Affine } | { kind: 2; s: Pt; u: Pt; length: number; end: boolean; k: number };
+
+function mapSpec(r: Rng): MapSpec {
+  const kind = r.int(0, 2);
+  if (kind === 0) return { kind: 0 };
+  if (kind === 1) return { kind: 1, m: affine(r) };
+  const t = r.range(0, 2 * Math.PI);
+  const u = r.chance(0.8) ? { x: Math.cos(t), y: Math.sin(t) } : { x: coord(r, 2), y: coord(r, 2) };
+  return { kind: 2, s: { x: coord(r), y: coord(r) }, u, length: coord(r, 300), end: r.chance(0.5), k: r.pick([0, 0.5, -1, 2, 1e-3, NaN]) };
+}
+
+/** The TypeScript's point map for a spec: edit.ts's identity, probe and cut callbacks, written out as the probe does them. */
+function mapFn(spec: MapSpec): (q: Pt) => Pt {
+  if (spec.kind === 0) return (q) => q;
+  if (spec.kind === 1) return (q) => applyAffine(spec.m, q);
+  const { s, u, length, end, k } = spec;
+  return (q) => {
+    const along = (q.x - s.x) * u.x + (q.y - s.y) * u.y;
+    if (end !== along > length / 2) return q;
+    const shift = k * ((q.y - s.y) * u.x - (q.x - s.x) * u.y);
+    return { x: q.x + u.x * shift, y: q.y + u.y * shift };
+  };
+}
+
+/** unturnFrame's or turnFrame3D's move, or a turn, applied to a body's points (mode 0 a turn, 1 unturnFrame, 2 turnFrame3D), as edit.ts does. */
+function bodyTurn(d: Uint8Array, mode: number, t: Turn3D, frame: Uint8Array): void {
+  if (mode === 0) {
+    turnBodyPoints(d, (p) => turnPoint3D(t, p));
+    return;
+  }
+  const f = mode === 1 ? unturnFrame(frame.slice()) : turnFrame3D(frame.slice(), t);
+  if (f) turnBodyPoints(d, f);
+}
+
+/** bodySections as the probe gives it: [id, start, end] in the Map's order, or null. */
+function sectionList(d: Uint8Array): number[][] | null {
+  const m = bodySections(d);
+  return m === null ? null : [...m].map(([id, [s, e]]) => [id, s, e]);
+}
+
+/** Every probe of this part on one record of `type`, with arguments drawn from r. */
+function turnsOn(d: Uint8Array, type: number, r: Rng, label: string): void {
+  const pts = pts3(r);
+  mutates(451, [d, pts], (x) => {
+    const f = unturnFrame(x);
+    return f ? pts.map((p) => f(p)) : null;
+  }, `${label} unturnFrame`);
+  mutates(452, [d], (x) => unturnInstance(x), `${label} unturnInstance`);
+  const t = turn3d(r);
+  mutates(453, [d, t, pts], (x) => {
+    const f = turnFrame3D(x, t);
+    return f ? pts.map((p) => f(p)) : null;
+  }, `${label} turnFrame3D`);
+  const mode = r.int(0, 2);
+  mutates(454, [d, mode, t, d], (x) => bodyTurn(x, mode, t, d), `${label} turnBodyPoints mode ${mode}`);
+  const map = mapSpec(r);
+  both(455, [d, type, map], () => nullableBytes(reshapeRecord(d, type, mapFn(map))), `${label} reshapeRecord ${map.kind}`, (v) => nullableBytes(v as Uint8Array | null));
+  const b: BBox = { x0: coord(r), y0: coord(r), x1: coord(r), y1: coord(r) };
+  mutates(456, [d, b], (x) => fitPlanBoxes(x, b), `${label} fitPlanBoxes`);
+  const m = affine(r);
+  both(457, [d, m], () => extrudeScale(d, m), `${label} extrudeScale`);
+  const profile: BBox = { x0: coord(r), y0: coord(r), x1: coord(r), y1: coord(r) };
+  const h = coord(r);
+  mutates(458, [d, m, profile, h], (x) => placeScaledExtrude(x, m, profile, h), `${label} placeScaledExtrude`);
+  const across = coord(r);
+  const along = coord(r);
+  mutates(459, [d, m, across, along], (x) => placeScaledSweep(x, m, across, along), `${label} placeScaledSweep`);
+  both(460, [d, type], () => planBounds(d, type), `${label} planBounds`);
+  const frame: RectFrame = { o: { x: coord(r), y: coord(r) }, u: { x: coord(r), y: coord(r) }, w: coord(r), h: coord(r) };
+  mutates(461, [d, frame], (x) => writeRectFrame(x, frame), `${label} writeRectFrame`);
+  both(462, [d], () => sectionList(d), `${label} bodySections`);
+  const dz = r.chance(0.5) ? 0 : coord(r);
+  mutates(463, [d, m, dz], (x) => moveBodyPoints(x, m, dz), `${label} moveBodyPoints`);
+}
+
+// the made-up records through every probe of this part
+const TURNS = new Rng(41);
+for (const type of TYPES) {
+  for (let n = 0; n < 6; n++) turnsOn(record(TURNS, type), type, TURNS, `turns type ${type} #${n}`);
+}
+
+// the public samples through them too (each record's own frame, body and plan box, with the turns drawn for it)
+const SAMPLE_TURNS = new Rng(43);
+let sampleTurns = 0;
+for (const file of files) {
+  const bytes = new Uint8Array(readFileSync(file));
+  let recs;
+  try {
+    recs = splitRecords(readContainer(bytes).raw);
+  } catch {
+    continue;
+  }
+  buildTree(recs);
+  for (const rec of recs) {
+    sampleTurns++;
+    turnsOn(rec.data, rec.type, SAMPLE_TURNS, `${file.split("/").pop()} record ${rec.index} type ${rec.type} turns`);
+  }
+}
+console.log(`public samples' 3D turns: ${sampleTurns} records`);
+
+// the type sets, whole, and childrenMoveWith on every type number
+const SETS: [string, ReadonlySet<number>][] = [
+  ["OWN_FRAME", OWN_FRAME],
+  ["MOVABLE_3D", MOVABLE_3D],
+  ["MOVABLE", MOVABLE],
+  ["TRANSLATABLE", TRANSLATABLE],
+  ["TURNABLE", TURNABLE],
+  ["BODY_IN_PARENT", BODY_IN_PARENT],
+];
+for (const [name, set] of SETS) both(464, [name], () => [...set].sort((a, b) => a - b), `type set ${name}`);
+for (let t = 0; t <= 300; t++) both(465, [t], () => childrenMoveWith(t), `childrenMoveWith ${t}`);
+
+// ---- corrupt counts (rule 8): records whose counts run past their bytes, or would run long, in both languages --------
+
+/** A record of `len` seeded bytes with its type at 0x19, and `set` applied to its DataView. */
+function sized(len: number, type: number, seed: number, set: (dv: DataView) => void = () => {}): Uint8Array {
+  const r = new Rng(seed);
+  const d = new Uint8Array(len);
+  for (let i = 0; i < len; i++) d[i] = r.int(0, 255);
+  if (len > 0x19) d[0x19] = type;
+  set(new DataView(d.buffer));
+  return d;
+}
+
+const CORRUPT: [string, number, Uint8Array][] = [
+  // a 3D polygon's count (u16 at 0xd0) past its bytes, and at the most its bytes can hold
+  ["poly count 65535 in 256 bytes", 25, sized(0x100, 25, 1, (dv) => dv.setUint16(0xd0, 0xffff, true))],
+  ["poly count 60000 in 1.4 MB", 25, sized(0xd2 + 24 * 60000, 25, 2, (dv) => dv.setUint16(0xd0, 60000, true))],
+  ["poly count 65535 with 65535 points", 25, sized(0xd2 + 24 * 65535, 25, 3, (dv) => dv.setUint16(0xd0, 65535, true))],
+  ["poly count 65535, one point short", 25, sized(0xd2 + 24 * 65535 - 24, 25, 4, (dv) => dv.setUint16(0xd0, 65535, true))],
+  // a mesh's count (u32 at 0xd0): 4 billion, 268 million, and 3000 that fit
+  ["mesh count 4294967295 in 512 bytes", 40, sized(0x200, 40, 5, (dv) => dv.setUint32(0xd0, 0xffffffff, true))],
+  ["mesh count 268435455 in 512 bytes", 40, sized(0x200, 40, 6, (dv) => dv.setUint32(0xd0, 0x0fffffff, true))],
+  ["mesh count 3000 with its points", 40, sized(0xd4 + 28 * 3000, 40, 7, (dv) => dv.setUint32(0xd0, 3000, true))],
+  // a body's sections: a section starting past the record, one whose range runs off the end, an end past the record, and
+  // a section starting far out with the next one far out too
+  ["body section past the record", 114, sized(0x400, 114, 8, (dv) => {
+    dv.setUint16(0x5a, 2, true);
+    dv.setUint32(0x5c, 0x3a0, true);
+    dv.setUint16(0x60, 0, true);
+    dv.setUint32(0x62, 0x7fff0000, true);
+    dv.setUint16(0x68, 1, true);
+    dv.setUint32(0x6a, 0x10, true);
+  })],
+  ["body points run off the end", 114, sized(0x400, 114, 9, (dv) => {
+    dv.setUint16(0x5a, 2, true);
+    dv.setUint32(0x5c, 0x3a0, true);
+    dv.setUint16(0x60, 0, true);
+    dv.setUint32(0x62, 0x20, true);
+    dv.setUint16(0x68, 1, true);
+    dv.setUint32(0x6a, 0x7ff00000, true);
+  })],
+  ["body end past the record", 114, sized(0x400, 114, 10, (dv) => {
+    dv.setUint16(0x5a, 1, true);
+    dv.setUint32(0x5c, 0x7fffffff, true);
+    dv.setUint16(0x60, 0, true);
+    dv.setUint32(0x62, 0x20, true);
+  })],
+  ["body with 15 sections, all far out", 114, sized(0x400, 114, 11, (dv) => {
+    dv.setUint16(0x5a, 15, true);
+    dv.setUint32(0x5c, 0x3c0, true);
+    for (let i = 1; i <= 15; i++) {
+      dv.setUint16(0x5a + 6 * i, i, true);
+      dv.setUint32(0x5a + 6 * i + 2, 0x7ff00000 + 0x100 * i, true);
+    }
+  })],
+  // reshape's entry count (u16 at 0x8e): 65535 entries of 16 bytes that are all there (a legitimate read), and a short record
+  ["reshape 5 count 65535 in 512 bytes", 5, sized(0x200, 5, 12, (dv) => dv.setUint16(0x8e, 65535, true))],
+  ["reshape 5 count 65535, all there", 5, sized(0x90 + 16 * 65535, 5, 13, (dv) => dv.setUint16(0x8e, 65535, true))],
+  ["reshape 21 count 65535 in 512 bytes", 21, sized(0x200, 21, 14, (dv) => dv.setUint16(0x8e, 65535, true))],
+  // the text count (u16 at 0xf6) past the record, at its edge and within it
+  ["text count 65535 in 256 bytes", 10, sized(0x100, 10, 15, (dv) => dv.setUint16(0xf6, 0xffff, true))],
+  ["text count 129 in 256 bytes", 10, sized(0x100, 10, 16, (dv) => dv.setUint16(0xf6, 129, true))],
+  ["text count 128 in 256 bytes", 10, sized(0x100, 10, 17, (dv) => dv.setUint16(0xf6, 128, true))],
+  ["text count 0 in 256 bytes", 10, sized(0x100, 10, 18, (dv) => dv.setUint16(0xf6, 0, true))],
+  // a record too short to hold its count: the u16 read at 0xf6 runs past it first (both sides throw)
+  ["text in 14 bytes", 10, sized(0x0e, 10, 19)],
+];
+for (const [label, type, d] of CORRUPT) {
+  const r = new Rng(d.length + type);
+  both(443, [d], () => readText(d), `${label} readText`);
+  turnsOn(d, type, r, `${label}`);
+  both(444, [d, type, { a: 1, b: 0, c: 0, d: 1, e: 3, f: -2 }], () => nullableBytes(transformRecord(d, type, { a: 1, b: 0, c: 0, d: 1, e: 3, f: -2 })), `${label} transformRecord`, (v) => nullableBytes(v as Uint8Array | null));
+  both(447, [d], () => bodyPlanBox(d), `${label} bodyPlanBox`);
+}
+console.log(`corrupt counts: ${CORRUPT.length} records`);
+
+// ---- the list forms, timed (ops 466 and 467): every record of the largest public sample in one module call each -------
+
+/** The best of `n` runs of `fn` in milliseconds, after one warm-up run. */
+function bestMs(n: number, fn: () => unknown): number {
+  fn();
+  let best = Infinity;
+  for (let i = 0; i < n; i++) {
+    const t = performance.now();
+    fn();
+    best = Math.min(best, performance.now() - t);
+  }
+  return best;
+}
+
+const biggest = walkDir(dir)
+  .map((f) => ({ f, size: statSync(f).size }))
+  .sort((a, b) => b.size - a.size)[0];
+const bigRecs = splitRecords(readContainer(new Uint8Array(readFileSync(biggest.f))).raw);
+buildTree(bigRecs);
+
+// writeGeometry on the shape decodeShape gives each record (those the TypeScript writes)
+const writeIn: { d: Uint8Array; shape: NewShape }[] = [];
+for (const rec of bigRecs) {
+  const shape = shapeOf(rec);
+  const next = shape ? newShapeOf(shape) : undefined;
+  if (!next) continue;
+  try {
+    writeGeometry(rec.data, next);
+  } catch {
+    continue;
+  }
+  writeIn.push({ d: rec.data, shape: next });
+}
+const wd = writeIn.map((x) => x.d);
+const ws = writeIn.map((x) => forWasm(x.shape));
+const writeWant = writeIn.map((x) => writeGeometry(x.d, x.shape));
+const writeGot = wasm.strict(466, [wd, ws]);
+const dWrite = jointDiff(writeGot, writeWant);
+if (dWrite) fail(`writeGeometry list: ${dWrite}`);
+compared += writeIn.length;
+const tsWrite = bestMs(3, () => writeIn.map((x) => writeGeometry(x.d, x.shape)));
+const modWrite = bestMs(3, () => wasm.strict(466, [wd, ws]));
+
+// transformRecord on every record the TypeScript transforms, through one turn-and-move (one module call for the list)
+const tm: Affine = { a: 0.6, b: 0.8, c: -0.8, d: 0.6, e: 1500.5, f: -420.25 };
+const xIn: { d: Uint8Array; type: number }[] = [];
+for (const rec of bigRecs) {
+  try {
+    transformRecord(rec.data, rec.type, tm);
+  } catch {
+    continue;
+  }
+  xIn.push({ d: rec.data, type: rec.type });
+}
+const xd = xIn.map((x) => x.d);
+const xt = xIn.map((x) => x.type);
+const xWant = xIn.map((x) => nullableBytes(transformRecord(x.d, x.type, tm)));
+const xGot = wasm.strict(467, [xd, xt, tm]);
+const dXform = jointDiff(xGot, xWant);
+if (dXform) fail(`transformRecord list: ${dXform}`);
+compared += xIn.length;
+const tsXform = bestMs(3, () => xIn.map((x) => transformRecord(x.d, x.type, tm)));
+const modXform = bestMs(3, () => wasm.strict(467, [xd, xt, tm]));
+
+console.log(`largest public sample ${biggest.f.split("/").pop()}: ${biggest.size} bytes, ${bigRecs.length} records`);
+console.log(`  writeGeometry over ${writeIn.length} shapes: TypeScript ${tsWrite.toFixed(1)} ms, one module call ${modWrite.toFixed(1)} ms`);
+console.log(`  transformRecord over ${xIn.length} records: TypeScript ${tsXform.toFixed(1)} ms, one module call ${modXform.toFixed(1)} ms`);
 
 // ---- the result --------------------------------------------------------------------------------------------------------
 

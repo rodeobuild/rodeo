@@ -35,11 +35,12 @@ fn points_of(d: &[u8]) -> R<Vec<Pt>> {
     Ok(decode_shape(&rec_of(d)?)?.and_then(|s| s.points).unwrap_or_default())
 }
 use crate::encode_text::{read_text, write_text_frame};
-use crate::encode::{move_body_points, body_points_at};
+use crate::encode::{body_points_at, f_at, move_body_points, s_at};
 use crate::encode_write::{write_geometry, NewShape};
 use crate::geometry::{decode_shape, read_text_frame, rect_corners, rect_frame_of, RectFrame, Rec};
 use crate::text_lines::TextFrame;
 use crate::types::{Affine, BBox, Pt};
+use crate::jsx;
 use rodeo_format::js;
 
 /// A 3D turn about `centre`, rows the 3 × 3 matrix (encode.ts's Turn3D).
@@ -250,8 +251,8 @@ pub fn turn_points3d(d: &mut [u8], ty: u32, t: &Turn3D) -> R<bool> {
         let placed = turn_point3d(t, p);
         for (k, v) in placed.iter().enumerate() {
             sf(d, at + 8 * k, *v)?;
-            lo[k] = js::min(lo[k], *v);
-            hi[k] = js::max(hi[k], *v);
+            lo[k] = jsx::min(lo[k], *v);
+            hi[k] = jsx::max(hi[k], *v);
         }
     }
     if d.len() >= BOX3D + 48 && f(d, BOX3D + 16)?.abs() < NO_BOUNDS {
@@ -354,9 +355,9 @@ pub fn reshape_record(src: &[u8], ty: u32, map: &impl Fn(Pt) -> Pt) -> R<Option<
             if let Some((start, end)) = body_points_at(&d)? {
                 let mut o = start;
                 while o + 24 <= end {
-                    let q = map(Pt { x: f(&d, o)?, y: f(&d, o + 8)? });
-                    sf(&mut d, o, q.x)?;
-                    sf(&mut d, o + 8, q.y)?;
+                    let q = map(Pt { x: f_at(&d, o)?, y: f_at(&d, o + 8)? });
+                    s_at(&mut d, o, q.x)?;
+                    s_at(&mut d, o + 8, q.y)?;
                     o += 24;
                 }
             }
@@ -374,7 +375,7 @@ pub fn body_plan_box(d: &[u8]) -> R<Option<BBox>> {
     if let Some((start, end)) = body_points_at(d)? {
         let mut o = start;
         while o + 24 <= end {
-            pts.push(Pt { x: f(d, o)?, y: f(d, o + 8)? });
+            pts.push(Pt { x: f_at(d, o)?, y: f_at(d, o + 8)? });
             o += 24;
         }
     }
@@ -448,7 +449,7 @@ pub fn place_scaled_extrude(d: &mut [u8], m: &Affine, profile: BBox, height: f64
     sf(d, FRAME_OFFSET, t.x)?;
     sf(d, FRAME_OFFSET + 8, t.y)?;
     let z = [f(d, BOX3D + 16)? * height, f(d, BOX3D + 40)? * height];
-    let vals = [profile.x1, profile.y1, js::max(z[0], z[1]), profile.x0, profile.y0, js::min(z[0], z[1])];
+    let vals = [profile.x1, profile.y1, jsx::max(z[0], z[1]), profile.x0, profile.y0, jsx::min(z[0], z[1])];
     for (k, v) in vals.iter().enumerate() {
         sf(d, BOX3D + 8 * k, *v)?;
     }
@@ -473,7 +474,7 @@ pub fn place_scaled_sweep(d: &mut [u8], m: &Affine, across: f64, along: f64) -> 
         axes[k] = [factor(bx[k]), factor(bx[k + 3])];
     }
     let [x, y, z] = axes;
-    let vals = [js::max(x[0], x[1]), js::max(y[0], y[1]), js::max(z[0], z[1]), js::min(x[0], x[1]), js::min(y[0], y[1]), js::min(z[0], z[1])];
+    let vals = [jsx::max(x[0], x[1]), jsx::max(y[0], y[1]), jsx::max(z[0], z[1]), jsx::min(x[0], x[1]), jsx::min(y[0], y[1]), jsx::min(z[0], z[1])];
     for (k, v) in vals.iter().enumerate() {
         sf(d, BOX3D + 8 * k, *v)?;
     }
@@ -609,7 +610,7 @@ pub fn transform_record(src: &[u8], ty: u32, m: &Affine) -> R<Option<Vec<u8>>> {
             let start = s.start_angle.unwrap_or(0.0);
             let sweep = s.sweep_angle.unwrap_or(360.0);
             let rad = (start * std::f64::consts::PI) / 180.0;
-            if (rx - ry).abs() <= 1e-9 * js::max(rx, ry) {
+            if (rx - ry).abs() <= 1e-9 * jsx::max(rx, ry) {
                 if !is_similarity(m) {
                     return Ok(None);
                 }
@@ -750,8 +751,8 @@ pub fn transform_record(src: &[u8], ty: u32, m: &Affine) -> R<Option<Vec<u8>>> {
                 sf(&mut d, at + 8, q.y)?;
                 let z = f(&d, at + 16)?;
                 for (k, v) in [q.x, q.y, z].iter().enumerate() {
-                    lo[k] = js::min(lo[k], *v);
-                    hi[k] = js::max(hi[k], *v);
+                    lo[k] = jsx::min(lo[k], *v);
+                    hi[k] = jsx::max(hi[k], *v);
                 }
             }
             if pts.n > 0 {
@@ -842,10 +843,10 @@ pub fn turn_body_points(d: &mut [u8], mv: &Move) -> R<()> {
     let Some((start, end)) = body_points_at(d)? else { return Ok(()) };
     let mut o = start;
     while o + 24 <= end {
-        let p = [f(d, o)?, f(d, o + 8)?, f(d, o + 16)?];
+        let p = [f_at(d, o)?, f_at(d, o + 8)?, f_at(d, o + 16)?];
         let moved = mv.apply(p);
         for (k, v) in moved.iter().enumerate() {
-            sf(d, o + 8 * k, *v)?;
+            s_at(d, o + 8 * k as u64, *v)?;
         }
         o += 24;
     }

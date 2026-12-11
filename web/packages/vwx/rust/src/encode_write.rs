@@ -8,6 +8,7 @@ use crate::encode_text::{encode_text, read_text, write_text_frame};
 use crate::geometry::{circumradius, cubic_controls, light_aim, read_text_frame, LIGHT_AT, LIGHT_END, LIGHT_KIND, LIGHT_KINDS, LIGHT_ON};
 use crate::text_lines::TextFrame;
 use crate::types::{field, num, truthy, BBox, Pt};
+use crate::jsx;
 use rodeo_format::js;
 use rodeo_format::Value;
 
@@ -180,10 +181,10 @@ pub fn write_geometry(d: &[u8], s: &NewShape) -> R<Vec<u8>> {
         }
         NewShape::Rect { x0, y0, x1, y1, round } => {
             let b = BBox {
-                x0: js::min(*x0, *x1),
-                y0: js::min(*y0, *y1),
-                x1: js::max(*x0, *x1),
-                y1: js::max(*y0, *y1),
+                x0: jsx::min(*x0, *x1),
+                y0: jsx::min(*y0, *y1),
+                x1: jsx::max(*x0, *x1),
+                y1: jsx::max(*y0, *y1),
             };
             check_pts(&[Pt { x: b.x0, y: b.y0 }, Pt { x: b.x1, y: b.y1 }], 2)?;
             let mut out = d.to_vec();
@@ -199,8 +200,8 @@ pub fn write_geometry(d: &[u8], s: &NewShape) -> R<Vec<u8>> {
                     return Err("not a rounded rectangle record".into());
                 }
                 // corner diameters, y then x, no larger than the sides
-                sf(&mut out, 0xbc, js::min(2.0 * ry.abs(), b.y1 - b.y0))?;
-                sf(&mut out, 0xc4, js::min(2.0 * rx.abs(), b.x1 - b.x0))?;
+                sf(&mut out, 0xbc, jsx::min(2.0 * ry.abs(), b.y1 - b.y0))?;
+                sf(&mut out, 0xc4, jsx::min(2.0 * rx.abs(), b.x1 - b.x0))?;
             }
             Ok(out)
         }
@@ -226,7 +227,7 @@ pub fn write_geometry(d: &[u8], s: &NewShape) -> R<Vec<u8>> {
                 x: c.x + rx * js::cos((deg * std::f64::consts::PI) / 180.0),
                 y: c.y + ry * js::sin((deg * std::f64::consts::PI) / 180.0),
             };
-            let sweep = js::max(-360.0, js::min(360.0, *sweep_angle));
+            let sweep = jsx::max(-360.0, jsx::min(360.0, *sweep_angle));
             write_bbox(&mut out, BBox { x0: c.x - rx, y0: c.y - ry, x1: c.x + rx, y1: c.y + ry }, 0x68)?;
             write_pt(&mut out, 0x90, at(*start_angle))?;
             write_pt(&mut out, 0xa0, at(start_angle + sweep))?;
@@ -341,13 +342,13 @@ fn write_polyline(
 /// its pixel size, then a QuickTime image description and the PNG or JPEG stream, padded to an even length.
 #[allow(clippy::too_many_arguments)]
 fn encode_image(d: &[u8], x0: f64, y0: f64, x1: f64, y1: f64, bytes: &[u8], png: bool, width: f64, height: f64) -> R<Vec<u8>> {
-    let b = BBox { x0: js::min(x0, x1), y0: js::min(y0, y1), x1: js::max(x0, x1), y1: js::max(y0, y1) };
+    let b = BBox { x0: jsx::min(x0, x1), y0: jsx::min(y0, y1), x1: jsx::max(x0, x1), y1: jsx::max(y0, y1) };
     check_pts(&[Pt { x: b.x0, y: b.y0 }, Pt { x: b.x1, y: b.y1 }], 2)?;
     if d.len() < IMAGE_DATA {
         return Err("not an image record".into());
     }
-    let w = js::max(1.0, js::round(width));
-    let h = js::max(1.0, js::round(height));
+    let w = jsx::max(1.0, js::round(width));
+    let h = jsx::max(1.0, js::round(height));
     let mut out = vec![0u8; IMAGE_DATA + bytes.len() + (bytes.len() & 1)];
     out[..IMAGE_DATA].copy_from_slice(&d[..IMAGE_DATA]);
     out[IMAGE_DATA..IMAGE_DATA + bytes.len()].copy_from_slice(bytes);
@@ -362,8 +363,8 @@ fn encode_image(d: &[u8], x0: f64, y0: f64, x1: f64, y1: f64, bytes: &[u8], png:
     // the codec's four-character code, stored back to front: "jpeg", "png "
     let code: [u8; 4] = if png { [0x20, 0x67, 0x6e, 0x70] } else { [0x67, 0x65, 0x70, 0x6a] };
     out[0x13e..0x142].copy_from_slice(&code);
-    dview::set_u16(&mut out, 0x15a, to_u16(js::min(w, 65535.0)))?;
-    dview::set_u16(&mut out, 0x15c, to_u16(js::min(h, 65535.0)))?;
+    dview::set_u16(&mut out, 0x15a, to_u16(jsx::min(w, 65535.0)))?;
+    dview::set_u16(&mut out, 0x15c, to_u16(jsx::min(h, 65535.0)))?;
     dview::set_u32(&mut out, 0x166, bytes.len() as u32)?;
     if ru16(d, IMAGE_CLUT)? != 0xffff {
         dview::set_u16(&mut out, IMAGE_DEPTH, 32)?;

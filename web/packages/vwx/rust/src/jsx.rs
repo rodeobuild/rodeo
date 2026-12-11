@@ -117,3 +117,26 @@ pub fn set_bytes(dst: &mut [u8], at: usize, src: &[u8]) -> Result<(), String> {
         _ => Err(rodeo_format::wasm::to_typescript("a typed array's set past its end is the TypeScript's to throw")),
     }
 }
+
+/// Math.min(a, b) as V8 gives it, NaN included: the first NaN argument is the result, its bits kept (js::min makes a new
+/// NaN, a different payload, which a byte comparison of a written record sees). Otherwise js::min.
+pub fn min(a: f64, b: f64) -> f64 {
+    if a.is_nan() {
+        a
+    } else if b.is_nan() {
+        b
+    } else {
+        js::min(a, b)
+    }
+}
+
+/// Math.max(a, b) as V8 gives it: see min.
+pub fn max(a: f64, b: f64) -> f64 {
+    if a.is_nan() {
+        a
+    } else if b.is_nan() {
+        b
+    } else {
+        js::max(a, b)
+    }
+}

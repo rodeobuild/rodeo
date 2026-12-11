@@ -986,7 +986,7 @@ function transformPt(d: Uint8Array, off: number, m: Affine): void {
   writePt(d, off, applyAffine(m, { x: f64(d, off + 8), y: f64(d, off) }));
 }
 
-function writeRectFrame(d: Uint8Array, r: RectFrame): void {
+export function writeRectFrame(d: Uint8Array, r: RectFrame): void {
   writeBBox(d, bboxOf(rectCorners(r)));
   writePt(d, 0x8c, r.o);
   setF64(d, 0x9c, clean(r.u.y));

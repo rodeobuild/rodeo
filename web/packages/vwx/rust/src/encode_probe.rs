@@ -31,11 +31,28 @@
 //!   448 keepsFrame(m)                          -> boolean
 //!   449 turnInstance3D(d, t)                   -> {d, r}   t: {rows, centre}
 //!   450 turnPoints3D(d, type, t)               -> {d, r}
+//!   451 unturnFrame(d, pts)                    -> {d, r: the points moved | null}
+//!   452 unturnInstance(d)                      -> {d, r}
+//!   453 turnFrame3D(d, t, pts)                 -> {d, r: the points moved | null}
+//!   454 turnBodyPoints(d, mode, t, frame)      -> {d}   mode 0 a turn t, 1 unturnFrame(frame), 2 turnFrame3D(frame, t)
+//!   455 reshapeRecord(src, type, map)          -> bytes | null   map {kind 0 identity, 1 {m}, 2 {s, u, length, end, k}}
+//!   456 fitPlanBoxes(d, b)                     -> {d}
+//!   457 extrudeScale(d, m)                     -> {profile, height} | null
+//!   458 placeScaledExtrude(d, m, profile, h)   -> {d}
+//!   459 placeScaledSweep(d, m, across, along)  -> {d}
+//!   460 planBounds(d, type)                    -> BBox | null
+//!   461 writeRectFrame(d, frame)               -> {d}
+//!   462 bodySections(d)                        -> [[id, start, end]] | null (the Map's order)
+//!   463 moveBodyPoints(d, m, dz)               -> {d}
+//!   464 typeSet(name)                          -> the set's types, sorted
+//!   465 childrenMoveWith(type)                 -> boolean
 
 use crate::encode::*;
 use crate::encode_text;
 use crate::encode_write;
-use crate::encode_xform::{self, Turn3D};
+use crate::affine::apply_affine;
+use crate::encode_xform::{self, extrude_scale, fit_plan_boxes, place_scaled_extrude, place_scaled_sweep, plan_bounds, reshape_record, turn_body_points, turn_frame3d, unturn_frame, unturn_instance, write_rect_frame, Move, Turn3D};
+use crate::geometry::RectFrame;
 use crate::types::{field, items, num, Affine, BBox, Pt};
 use rodeo_format::{Obj, Value};
 
@@ -187,8 +204,182 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let ok = encode_xform::turn_points3d(&mut d, usz(a(1)) as u32, &Turn3D::from_value(a(2)))?;
             Ok(with_d(d, Value::Bool(ok)))
         }
+        451 => {
+            // unturnFrame(d) and its move applied to points: {d, r: the points' new places | null}
+            let mut d = bytes_of(a(0))?;
+            let r = match unturn_frame(&mut d)? {
+                Some(u) => Value::Arr(pts3_of(a(1)).iter().map(|p| Value::Nums(Move::Unturn(u).apply(*p).to_vec())).collect()),
+                None => Value::Null,
+            };
+            Ok(with_d(d, r))
+        }
+        452 => {
+            let mut d = bytes_of(a(0))?;
+            let ok = unturn_instance(&mut d)?;
+            Ok(with_d(d, Value::Bool(ok)))
+        }
+        453 => {
+            // turnFrame3D(d, t) and its move applied to points
+            let mut d = bytes_of(a(0))?;
+            let t = Turn3D::from_value(a(1));
+            let r = match turn_frame3d(&mut d, &t)? {
+                Some(mv) => Value::Arr(pts3_of(a(2)).iter().map(|p| Value::Nums(mv.apply(*p).to_vec())).collect()),
+                None => Value::Null,
+            };
+            Ok(with_d(d, r))
+        }
+        454 => {
+            // turnBodyPoints(body, f) where f is: mode 0 a Turn3D (t); mode 1 unturnFrame(frame) and mode 2
+            // turnFrame3D(frame, t), each run on a copy of the frame and skipped when it gives null (as the callers do)
+            let mut d = bytes_of(a(0))?;
+            let t = Turn3D::from_value(a(2));
+            match num(a(1)) as u32 {
+                0 => turn_body_points(&mut d, &Move::Turn(t))?,
+                1 => {
+                    let mut fr = bytes_of(a(3))?;
+                    if let Some(u) = unturn_frame(&mut fr)? {
+                        turn_body_points(&mut d, &Move::Unturn(u))?;
+                    }
+                }
+                _ => {
+                    let mut fr = bytes_of(a(3))?;
+                    if let Some(mv) = turn_frame3d(&mut fr, &t)? {
+                        turn_body_points(&mut d, &mv)?;
+                    }
+                }
+            }
+            Ok(with_d(d, Value::Undefined))
+        }
+        455 => {
+            // reshapeRecord(src, type, map): map {kind 0 the identity; 1 {m} an affine; 2 a mitre's cut {s, u, length, end, k}}
+            let src = bytes_of(a(0))?;
+            let ty = usz(a(1)) as u32;
+            let map = a(2);
+            let out = match num(field(map, "kind")) as u32 {
+                0 => reshape_record(&src, ty, &|q: Pt| q)?,
+                1 => {
+                    let m = Affine::from_value(field(map, "m"));
+                    reshape_record(&src, ty, &|q: Pt| apply_affine(&m, q))?
+                }
+                _ => {
+                    let s = Pt::from_value(field(map, "s"));
+                    let u = Pt::from_value(field(map, "u"));
+                    let length = num(field(map, "length"));
+                    let end = matches!(field(map, "end"), Value::Bool(true));
+                    let k = num(field(map, "k"));
+                    let cut = |q: Pt| -> Pt {
+                        let along = (q.x - s.x) * u.x + (q.y - s.y) * u.y;
+                        if end != (along > length / 2.0) {
+                            return q;
+                        }
+                        let shift = k * ((q.y - s.y) * u.x - (q.x - s.x) * u.y);
+                        Pt { x: q.x + u.x * shift, y: q.y + u.y * shift }
+                    };
+                    reshape_record(&src, ty, &cut)?
+                }
+            };
+            Ok(match out {
+                Some(v) => Value::Bytes(v),
+                None => Value::Null,
+            })
+        }
+        456 => {
+            let mut d = bytes_of(a(0))?;
+            fit_plan_boxes(&mut d, BBox::from_value(a(1)))?;
+            Ok(with_d(d, Value::Undefined))
+        }
+        457 => Ok(match extrude_scale(&bytes_of(a(0))?, &Affine::from_value(a(1)))? {
+            Some((profile, height)) => Obj::new().set("profile", profile.to_value()).set("height", height).into(),
+            None => Value::Null,
+        }),
+        458 => {
+            let mut d = bytes_of(a(0))?;
+            place_scaled_extrude(&mut d, &Affine::from_value(a(1)), BBox::from_value(a(2)), num(a(3)))?;
+            Ok(with_d(d, Value::Undefined))
+        }
+        459 => {
+            let mut d = bytes_of(a(0))?;
+            place_scaled_sweep(&mut d, &Affine::from_value(a(1)), num(a(2)), num(a(3)))?;
+            Ok(with_d(d, Value::Undefined))
+        }
+        460 => Ok(opt_bbox_value(plan_bounds(&bytes_of(a(0))?, usz(a(1)) as u32)?)),
+        461 => {
+            let mut d = bytes_of(a(0))?;
+            let fr = RectFrame {
+                o: Pt::from_value(field(a(1), "o")),
+                u: Pt::from_value(field(a(1), "u")),
+                w: num(field(a(1), "w")),
+                h: num(field(a(1), "h")),
+            };
+            write_rect_frame(&mut d, &fr)?;
+            Ok(with_d(d, Value::Undefined))
+        }
+        462 => Ok(match body_sections(&bytes_of(a(0))?)? {
+            Some(list) => Value::Arr(list.iter().map(|(id, s, e)| Value::Nums(vec![*id as f64, *s as f64, *e as f64])).collect()),
+            None => Value::Null,
+        }),
+        463 => {
+            let mut d = bytes_of(a(0))?;
+            move_body_points(&mut d, Affine::from_value(a(1)), num(a(2)))?;
+            Ok(with_d(d, Value::Undefined))
+        }
+        464 => {
+            let mut set = match a(0).as_str().unwrap_or("") {
+                "OWN_FRAME" => OWN_FRAME.to_vec(),
+                "MOVABLE_3D" => movable_3d(),
+                "MOVABLE" => movable(),
+                "TRANSLATABLE" => translatable(),
+                "TURNABLE" => turnable(),
+                "BODY_IN_PARENT" => body_in_parent(),
+                other => return Err(format!("no type set {other}")),
+            };
+            set.sort_unstable();
+            set.dedup();
+            Ok(Value::Nums(set.iter().map(|t| *t as f64).collect()))
+        }
+        465 => Ok(Value::Bool(children_move_with(usz(a(0)) as u32))),
+        466 => {
+            // the list form of writeGeometry, for timing: [records, shapes] -> the written bytes of each
+            let recs = bytes_list(a(0))?;
+            let shapes = items(a(1));
+            let mut out = Vec::with_capacity(recs.len());
+            for (d, s) in recs.iter().zip(shapes.iter()) {
+                out.push(Value::Bytes(encode_write::write_geometry(d, &encode_write::NewShape::from_value(s)?)?));
+            }
+            Ok(Value::Arr(out))
+        }
+        467 => {
+            // the list form of transformRecord, for timing: [records, types, m] -> each record's bytes or null
+            let recs = bytes_list(a(0))?;
+            let types = a(1).nums().ok_or("the types are not numbers")?;
+            let m = Affine::from_value(a(2));
+            let mut out = Vec::with_capacity(recs.len());
+            for (d, t) in recs.iter().zip(types.iter()) {
+                out.push(match encode_xform::transform_record(d, *t as u32, &m)? {
+                    Some(v) => Value::Bytes(v),
+                    None => Value::Null,
+                });
+            }
+            Ok(Value::Arr(out))
+        }
         _ => Err(format!("no encode operation {op}")),
     }
+}
+
+/// A list of records (bytes) as the list probes take them.
+fn bytes_list(v: &Value) -> R<Vec<&[u8]>> {
+    items(v).iter().map(|x| x.as_bytes().ok_or_else(|| "a record is not bytes".to_string())).collect()
+}
+
+/// A list of 3D points (x, y, z) as the probe takes them: each a number list.
+fn pts3_of(v: &Value) -> Vec<[f64; 3]> {
+    items(v)
+        .iter()
+        .map(|p| {
+            let c = p.nums().unwrap_or_default();
+            [c[0], c[1], c[2]]
+        })
+        .collect()
 }
 
 fn utf16_arg(v: &Value) -> Vec<u16> {

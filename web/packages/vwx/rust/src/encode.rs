@@ -12,7 +12,7 @@ use crate::dview::{self, u16 as ru16, u32 as ru32};
 use crate::geometry::{viewport_scale, LIGHT_AT, WALL_LINE};
 use crate::types::{Affine, BBox, Pt};
 use crate::worksheet::{IMAGE_FRAME, WORKSHEET_IMAGE};
-use rodeo_format::js;
+use crate::jsx;
 
 pub type R<T> = Result<T, String>;
 
@@ -101,17 +101,6 @@ fn su16(d: &mut [u8], off: usize, v: u16) -> R<()> {
     dview::set_u16(d, off, v)
 }
 
-fn su32(d: &mut [u8], off: usize, v: u32) -> R<()> {
-    dview::set_u32(d, off, v)
-}
-
-/// `d[i] = v` for a byte the TypeScript writes with an index: past the end it does nothing.
-fn put_byte(d: &mut [u8], i: usize, v: u8) {
-    if let Some(b) = d.get_mut(i) {
-        *b = v;
-    }
-}
-
 /// `d[i]` read as a number: undefined past the end (compared with `===`, so never equal to a value here).
 fn byte_at(d: &[u8], i: usize) -> Option<u8> {
     d.get(i).copied()
@@ -123,11 +112,6 @@ pub fn write_pt(d: &mut [u8], off: usize, p: Pt) -> R<()> {
     sf(d, off + 8, p.x)
 }
 
-/// A point stored (y, x) at `off`, read back as Pt.
-fn pt_at(d: &[u8], off: usize) -> R<Pt> {
-    Ok(Pt { y: f(d, off)?, x: f(d, off + 8)? })
-}
-
 /// encode.ts's bboxOf: the box of points by Math.min and Math.max (NaN and -0 as those give).
 pub fn bbox_of(pts: &[Pt]) -> BBox {
     let mut x0 = f64::INFINITY;
@@ -135,10 +119,10 @@ pub fn bbox_of(pts: &[Pt]) -> BBox {
     let mut x1 = f64::NEG_INFINITY;
     let mut y1 = f64::NEG_INFINITY;
     for p in pts {
-        x0 = js::min(x0, p.x);
-        y0 = js::min(y0, p.y);
-        x1 = js::max(x1, p.x);
-        y1 = js::max(y1, p.y);
+        x0 = jsx::min(x0, p.x);
+        y0 = jsx::min(y0, p.y);
+        x1 = jsx::max(x1, p.x);
+        y1 = jsx::max(y1, p.y);
     }
     BBox { x0, y0, x1, y1 }
 }
@@ -188,7 +172,7 @@ pub fn read_bbox(d: &[u8], off: usize) -> R<Option<BBox>> {
     if ![top, left, bottom, right].iter().all(|v| v.is_finite() && v.abs() < NO_BOUNDS) {
         return Ok(None);
     }
-    Ok(Some(BBox { x0: js::min(left, right), y0: js::min(top, bottom), x1: js::max(left, right), y1: js::max(top, bottom) }))
+    Ok(Some(BBox { x0: jsx::min(left, right), y0: jsx::min(top, bottom), x1: jsx::max(left, right), y1: jsx::max(top, bottom) }))
 }
 
 /// writeBBox: the box stored at `off`; a 3D locus has no box, so nothing is written.
@@ -238,7 +222,25 @@ pub fn points3d(d: &[u8], ty: u32) -> R<Option<Points3>> {
     } else {
         (if d.len() >= MESH_VERTS { ru32(d, MESH_COUNT)? as usize } else { 0 }, MESH_VERTS, MESH_VERT_SIZE)
     };
-    Ok(if d.len() >= at && at + size * n <= d.len() { Some(Points3 { at, n, size }) } else { None })
+    // in 64-bit: a mesh's count is a u32, and 28 × it overflows a wasm32 usize (the TypeScript's sum is exact)
+    Ok(if d.len() >= at && at as u64 + size as u64 * n as u64 <= d.len() as u64 { Some(Points3 { at, n, size }) } else { None })
+}
+
+/// A byte offset that may lie past a record's end (a section's offset is a u32 from the record's own bytes, so it can be
+/// past the end of a wasm32 usize): read as a DataView does, the RangeError past the end.
+pub fn f_at(d: &[u8], o: u64) -> R<f64> {
+    if o >= d.len() as u64 {
+        return Err(rodeo_format::js::DATAVIEW_OUTSIDE.into());
+    }
+    f(d, o as usize)
+}
+
+/// The write to a byte offset past a record's end (see f_at): the DataView's RangeError.
+pub fn s_at(d: &mut [u8], o: u64, v: f64) -> R<()> {
+    if o >= d.len() as u64 {
+        return Err(rodeo_format::js::DATAVIEW_OUTSIDE.into());
+    }
+    sf(d, o as usize, v)
 }
 
 /// liftRecord: raises one record by dz (mm); `bare_solid` keeps the frame and raises the 3D box only.
@@ -298,7 +300,8 @@ pub fn lift_record(d: &mut [u8], ty: u32, dz: f64, bare_solid: bool) -> R<()> {
         if let Some((start, end)) = body_points_at(d)? {
             let mut o = start;
             while o + 24 <= end {
-                tz(d, o + 16, dz)?;
+                let v = f_at(d, o + 16)? + dz;
+                s_at(d, o + 16, v)?;
                 o += 24;
             }
         }
@@ -348,7 +351,8 @@ pub fn reheight_record(d: &mut [u8], ty: u32, f_map: impl Fn(f64) -> f64) -> R<b
             if let Some((start, end)) = body_points_at(d)? {
                 let mut o = start;
                 while o + 24 <= end {
-                    map(d, o + 16)?;
+                    let v = f_map(f_at(d, o + 16)?);
+                    s_at(d, o + 16, v)?;
                     o += 24;
                 }
             }
@@ -564,30 +568,30 @@ pub fn is_cubic_at(d: &[u8], off: usize) -> R<bool> {
 pub const VERTEX_CUBIC: u32 = 2;
 
 /// bodySections(d).get(BODY_POINTS): where a body's cached points start and end, or None when its sections don't read.
-pub fn body_points_at(d: &[u8]) -> R<Option<(usize, usize)>> {
+pub fn body_points_at(d: &[u8]) -> R<Option<(u64, u64)>> {
     Ok(body_section(d, BODY_POINTS)?)
 }
 
 /// bodySections for the one id that the writers read (the points). A Map keeps the last entry set for an id, as this does.
-pub fn body_section(d: &[u8], want: u16) -> R<Option<(usize, usize)>> {
+pub fn body_section(d: &[u8], want: u16) -> R<Option<(u64, u64)>> {
     if d.len() < BODY_SECTIONS + 6 * BODY_SLOTS {
         return Ok(None);
     }
     let count = ru16(d, BODY_SECTIONS)? as usize;
-    let end = BODY_BASE + ru32(d, BODY_SECTIONS + 2)? as usize;
-    if count == 0 || count >= BODY_SLOTS || end > d.len() {
+    let end = BODY_BASE as u64 + ru32(d, BODY_SECTIONS + 2)? as u64;
+    if count == 0 || count >= BODY_SLOTS || end > d.len() as u64 {
         return Ok(None);
     }
-    let mut list: Vec<(u16, usize)> = Vec::new();
+    let mut list: Vec<(u16, u64)> = Vec::new();
     for i in 1..=count {
         let id = ru16(d, BODY_SECTIONS + 6 * i)?;
         if id != 0xffff {
-            list.push((id, BODY_BASE + ru32(d, BODY_SECTIONS + 6 * i + 2)? as usize));
+            list.push((id, BODY_BASE as u64 + ru32(d, BODY_SECTIONS + 6 * i + 2)? as u64));
         }
     }
     // a stable sort by offset, as JavaScript's sort gives on these numbers (no two comparisons disagree)
     list.sort_by_key(|e| e.1);
-    let mut found: Option<(usize, usize)> = None;
+    let mut found: Option<(u64, u64)> = None;
     for (i, (id, at)) in list.iter().enumerate() {
         let next = if i + 1 < list.len() { list[i + 1].1 } else { end };
         if *id == want {
@@ -603,12 +607,12 @@ pub fn move_body_points(d: &mut [u8], m: Affine, dz: f64) -> R<()> {
     let mut o = start;
     while o + 24 <= end {
         // a body's points are stored (x, y), not (y, x)
-        let q = apply_affine(&m, Pt { x: f(d, o)?, y: f(d, o + 8)? });
-        sf(d, o, q.x)?;
-        sf(d, o + 8, q.y)?;
-        if dz != 0.0 {
-            let v = f(d, o + 16)? + dz;
-            sf(d, o + 16, v)?;
+        let q = apply_affine(&m, Pt { x: f_at(d, o)?, y: f_at(d, o + 8)? });
+        s_at(d, o, q.x)?;
+        s_at(d, o + 8, q.y)?;
+        if dz != 0.0 && !dz.is_nan() {
+            let v = f_at(d, o + 16)? + dz;
+            s_at(d, o + 16, v)?;
         }
         o += 24;
     }
@@ -730,7 +734,7 @@ pub fn apply_linear(m: &Affine, p: Pt) -> Pt {
 pub fn is_similarity(m: &Affine) -> bool {
     let n1 = m.a * m.a + m.b * m.b;
     let n2 = m.c * m.c + m.d * m.d;
-    let eps = 1e-9 * js::max(n1, n2);
+    let eps = 1e-9 * jsx::max(n1, n2);
     (n1 - n2).abs() <= eps && (m.a * m.c + m.b * m.d).abs() <= eps
 }
 
@@ -772,4 +776,73 @@ pub fn framed_box(d: &[u8]) -> R<Option<BBox>> {
         corners.push(Pt { x: cx, y: cy });
     }
     Ok(if corners.iter().all(|q| q.x.is_finite() && q.y.is_finite()) { Some(bbox_of(&corners)) } else { None })
+}
+
+/// bodySections(d): every section as (id, start, end), in the Map's order: first set first, a repeated id keeping its
+/// place with its last range (a JavaScript Map's set). None when the sections don't read.
+pub fn body_sections(d: &[u8]) -> R<Option<Vec<(u16, u64, u64)>>> {
+    if d.len() < BODY_SECTIONS + 6 * BODY_SLOTS {
+        return Ok(None);
+    }
+    let count = ru16(d, BODY_SECTIONS)? as usize;
+    let end = BODY_BASE as u64 + ru32(d, BODY_SECTIONS + 2)? as u64;
+    if count == 0 || count >= BODY_SLOTS || end > d.len() as u64 {
+        return Ok(None);
+    }
+    let mut list: Vec<(u16, u64)> = Vec::new();
+    for i in 1..=count {
+        let id = ru16(d, BODY_SECTIONS + 6 * i)?;
+        if id != 0xffff {
+            list.push((id, BODY_BASE as u64 + ru32(d, BODY_SECTIONS + 6 * i + 2)? as u64));
+        }
+    }
+    list.sort_by_key(|e| e.1);
+    let mut out: Vec<(u16, u64, u64)> = Vec::new();
+    for (i, (id, at)) in list.iter().enumerate() {
+        let next = if i + 1 < list.len() { list[i + 1].1 } else { end };
+        match out.iter_mut().find(|e| e.0 == *id) {
+            Some(e) => {
+                e.1 = *at;
+                e.2 = next;
+            }
+            None => out.push((*id, *at, next)),
+        }
+    }
+    Ok(Some(out))
+}
+
+/// The types of encode.ts's MOVABLE_3D: the objects with their own frame, 3D polygons, meshes and 3D loci.
+pub fn movable_3d() -> Vec<u32> {
+    let mut v = OWN_FRAME.to_vec();
+    v.extend([POLY3D, MESH, LOCUS3D]);
+    v
+}
+
+/// encode.ts's MOVABLE.
+pub fn movable() -> Vec<u32> {
+    let mut v = vec![2, 3, OVAL, ROUNDED_RECT, 5, 6, 10, 11, 14, 15, LOCUS, 21];
+    v.extend(movable_3d());
+    v
+}
+
+/// encode.ts's TRANSLATABLE.
+pub fn translatable() -> Vec<u32> {
+    let mut v = movable();
+    v.extend([DIMENSION, PLUGIN, VIEWPORT, WORKSHEET_IMAGE, LIGHT, WALL, BODY, SLAB]);
+    v
+}
+
+/// encode.ts's TURNABLE.
+pub fn turnable() -> Vec<u32> {
+    vec![WALL, BODY, PLUGIN, SLAB]
+}
+
+/// encode.ts's BODY_IN_PARENT.
+pub fn body_in_parent() -> Vec<u32> {
+    vec![38, 84, SLAB]
+}
+
+/// encode.ts's childrenMoveWith: a mesh's faces only number its points; a viewport and a plug-in keep theirs.
+pub fn children_move_with(ty: u32) -> bool {
+    ty != VIEWPORT && ty != PLUGIN && !OWN_FRAME.contains(&ty) && ty != MESH
 }

@@ -7,6 +7,7 @@ use crate::encode::{clean, f, sf, write_bbox, write_pt, R};
 use crate::geometry::{read_text_frame, text_face_at, text_size_at, text_style_at, TEXT_BOLD, TEXT_ITALIC, TEXT_UNDERLINE};
 use crate::text_lines::{text_corners, text_top, TextFrame, TextTopIn, TEXT_LINE_HEIGHT};
 use crate::types::Pt;
+use crate::jsx;
 use rodeo_format::js;
 use rodeo_format::js::DATAVIEW_OUTSIDE;
 
@@ -188,7 +189,7 @@ pub fn encode_text(d: &[u8], text: &[u16], at: Option<Pt>, size: Option<f64>) ->
     }
     let est = est_sum * old_size;
     if old_advance > 0.0 && est > 0.0 {
-        k = js::min(2.0, js::max(0.5, old_advance / est));
+        k = jsx::min(2.0, jsx::max(0.5, old_advance / est));
     }
 
     let mut adv = vec![0u8; 8 * t.len()];
