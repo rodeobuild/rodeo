@@ -21,7 +21,7 @@ use super::runtime::{
 use crate::jsx;
 use rodeo_format::{js, wasm, Value as Tree};
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::rc::Rc;
@@ -98,6 +98,23 @@ pub struct MacroSrc {
     pub master: Option<Units>,
     pub script2d: Option<Units>,
     pub script3d: Option<Units>,
+    /// the scripts compiled once for this source (what every run that calls the macro gets): the text parses once per
+    /// library, as the TypeScript's scriptsOf does, not once per run that calls it. The error is a hand-over's reason.
+    compiled: OnceCell<Result<Rc<Compiled>, String>>,
+}
+
+impl MacroSrc {
+    pub fn new(params: Vec<Param>, master: Option<Units>, script2d: Option<Units>, script3d: Option<Units>) -> MacroSrc {
+        MacroSrc { params, master, script2d, script3d, compiled: OnceCell::new() }
+    }
+
+    /// The macro's compiled scripts, compiled on first use (compile_macro's result, kept: a hand-over is kept too).
+    fn compiled(&self) -> Result<Rc<Compiled>, Hand> {
+        match self.compiled.get_or_init(|| compile_macro(self).map(Rc::new).map_err(|h| h.0)) {
+            Ok(c) => Ok(c.clone()),
+            Err(why) => Err(Hand(why.clone())),
+        }
+    }
 }
 
 /// A macro with its scripts compiled (a script that doesn't parse is None, as the host compiles it).
@@ -195,7 +212,7 @@ impl<'a> Machine<'a> {
         }
         let compiled = match found {
             None => None,
-            Some(src) => Some(Rc::new(compile_macro(src)?)),
+            Some(src) => Some(src.compiled()?),
         };
         self.cache.insert(name.to_vec(), compiled.clone());
         Ok(compiled)
@@ -1429,15 +1446,7 @@ pub fn run_op(input: &Tree) -> Result<Tree, String> {
                 Param { name, value }
             })
             .collect();
-        macros.insert(
-            units_of(&k),
-            MacroSrc {
-                params,
-                master: text_opt(v.get("master")),
-                script2d: text_opt(v.get("script2d")),
-                script3d: text_opt(v.get("script3d")),
-            },
-        );
+        macros.insert(units_of(&k), MacroSrc::new(params, text_opt(v.get("master")), text_opt(v.get("script2d")), text_opt(v.get("script3d"))));
     }
     let mut answers: HashMap<Units, (Option<f64>, Vec<Option<Value>>)> = HashMap::new();
     for item in list(input.get("requests")) {

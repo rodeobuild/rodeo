@@ -577,7 +577,7 @@ impl<'a> HostFile<'a> {
             Some(s) => (s.master_text.clone(), s.text2d.clone(), s.text3d.clone()),
             None => (None, None, None),
         };
-        let _ = self.macro_src.set(MacroSrc { params, master, script2d: s2, script3d: s3 });
+        let _ = self.macro_src.set(MacroSrc::new(params, master, s2, s3));
         self.macro_src.get().expect("set just now")
     }
 }
