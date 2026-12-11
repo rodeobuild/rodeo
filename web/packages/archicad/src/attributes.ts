@@ -1119,9 +1119,29 @@ type KindName = keyof typeof KINDS;
  * file), with the objects that didn't decode counted by class. Never throws on a bad object.
  */
 export function readAttributes(objects: ObjectsByClass): ArchicadAttributes {
-  // attributes.rs gives the same value to the bit, from the attribute classes alone (see wasm.ts)
-  const out = wasm.call(0, objectsFor(objects, ATTRIBUTE_CLASSES));
-  return out === NO_WASM ? readAttributesTs(objects) : (out as ArchicadAttributes);
+  // from the module only where its read wins (ATTRIBUTE_CONTAINER_BYTES_IN_MODULE): attributes.rs gives the same value to the bit
+  if (attributeContainerBytes(objects) >= ATTRIBUTE_CONTAINER_BYTES_IN_MODULE) {
+    const out = wasm.call(0, objectsFor(objects, ATTRIBUTE_CLASSES));
+    if (out !== NO_WASM) return out as ArchicadAttributes;
+  }
+  return readAttributesTs(objects);
+}
+
+/**
+ * From this many bytes of attribute containers, the module reads the whole attribute set (operation 0) rather than
+ * TypeScript. The TypeScript reads a container21's GUID at every byte (container() below), so its cost grows with the
+ * containers' bytes: Pavilion's 63.5 KB of containers take 9.7 ms of its 10.5 ms read in TypeScript, and the module's
+ * whole read takes 3.7 ms there. The five other public projects have 12.7 to 16.5 KB of containers, and there the
+ * module is the slower (9.7 to 15.6 ms against 2.9 to 3.5 ms in TypeScript: its layer combinations, pens and fills are
+ * tens of thousands of values to build and read back), so they read in TypeScript as before the module read them.
+ */
+const ATTRIBUTE_CONTAINER_BYTES_IN_MODULE = 32 * 1024;
+
+/** The bytes of the attribute containers in the objects given. */
+function attributeContainerBytes(objects: ObjectsByClass): number {
+  let bytes = 0;
+  for (const o of objects.get(ATTRIBUTE_CONTAINER) ?? []) bytes += o.data.length;
+  return bytes;
 }
 
 /** readAttributes in TypeScript (the module's fallback, and the reference its check compares with). */

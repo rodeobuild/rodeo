@@ -64,9 +64,7 @@
 // words are 0 or 0x2000 only); Note (dimension and area text) contents; label geometry; zone
 // categories and stamps; hotlinked modules' transforms.
 
-import { NO_WASM } from "@rodeo.build/format";
 import { OBJECT_DATA, chainLayout, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
-import { objectsFor, wasm } from "./wasm.ts";
 
 export interface Point {
   readonly x: number;
@@ -563,11 +561,14 @@ interface Common {
 /**
  * The drafting elements among `objects` (gathered with DRAFTING_CLASSES). Owners, stories and
  * groups are GUIDs: match `floor` with the stories' EDB::Floor GUIDs and `owner` with `databases`.
- * drafting.rs gives the same to the bit, from the drafting classes alone (see wasm.ts); on NO_WASM the TypeScript reads.
+ *
+ * Read in TypeScript. drafting.rs (operation 70, draftingFrom) gives the same to the bit, but the module's read costs
+ * more than TypeScript's on the five small public projects (0.6 to 1.0 ms against 0.3 to 0.6: the drafting objects are
+ * copied in and the elements read back as values), and wins only on Pavilion (0.2 ms against 0.9), so the editor
+ * doesn't route it. The module's operation stays for drafting.check.ts and archicadDraftingWasm.check.ts to compare.
  */
 export function readDrafting(objects: ObjectsByClass): Drafting {
-  const out = wasm.call(70, objectsFor(objects, DRAFTING_CLASSES));
-  return out === NO_WASM ? readDraftingTs(objects) : draftingFrom(out);
+  return readDraftingTs(objects);
 }
 
 /**

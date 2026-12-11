@@ -16,7 +16,7 @@
 import { NO_WASM } from "@rodeo.build/format";
 import { readGdlParamsAt, type GdlParam } from "./libparts.ts";
 import { type ObjectsByClass, u16, u32 } from "./objects.ts";
-import { objectsFor, wasm } from "./wasm.ts";
+import { wasm } from "./wasm.ts";
 
 /** A saved Model View Options combination. */
 export const MVO_CLASS = "c684523bb4086247aafdb16f994b6aa6";
@@ -62,14 +62,15 @@ export function readCombinationTs(d: Uint8Array): Map<string, GdlParam[]> {
   return out;
 }
 
-/** The combination the project uses; empty when the file names none it keeps. */
+/**
+ * The combination the project uses; empty when the file names none it keeps. Read in TypeScript: the module's read
+ * (modelViewOptions.rs, operation 4) gives the same Map to the bit but costs more than TypeScript's on every public
+ * project (0.2 to 0.9 ms against 0 to 0.3 on the five small ones; 0.04 against 0.02 on Pavilion), so the editor
+ * doesn't route it. The module's operations stay for the checks that compare them.
+ */
 export function readModelViewOptions(objects: ObjectsByClass): ModelViewOptions {
-  const out = wasm.call(4, objectsFor(objects, MODEL_VIEW_OPTIONS_CLASSES_READ));
-  return out === NO_WASM ? readModelViewOptionsTs(objects) : (out as ModelViewOptions);
+  return readModelViewOptionsTs(objects);
 }
-
-/** The classes readModelViewOptions reads: the combinations and the current view settings. */
-const MODEL_VIEW_OPTIONS_CLASSES_READ: ReadonlySet<string> = new Set(MODEL_VIEW_OPTIONS_CLASSES);
 
 /** readModelViewOptions in TypeScript (the module's fallback, and the reference its check compares with). */
 export function readModelViewOptionsTs(objects: ObjectsByClass): ModelViewOptions {
@@ -82,7 +83,7 @@ export function readModelViewOptionsTs(objects: ObjectsByClass): ModelViewOption
     const named = combos.filter((c) => indexOfGuid(d, c.guid) >= 0);
     if (named.length === 1) chosen = named[0];
   }
-  return chosen ? readCombination(chosen.data) : new Map();
+  return chosen ? readCombinationTs(chosen.data) : new Map();
 }
 
 /** Where the GUID (hex as an object keeps it) sits in `d` as its 16 stored bytes, or -1. */
