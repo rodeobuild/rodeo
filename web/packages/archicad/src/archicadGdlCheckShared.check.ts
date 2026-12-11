@@ -9,6 +9,7 @@ import { run, type MacroPart } from "./gdl/interp.ts";
 // The TypeScript side has every command the editor has (commands.ts).
 import "./gdl/commands.ts";
 import { Space, Model3, Plan2, PartMaterials, defaultState } from "./gdl/runtime.ts";
+import { setProjectSource } from "./gdl/prims2d.ts";
 import { copyValue } from "./gdl/functions.ts";
 import type { GdlParam } from "./libparts.ts";
 
@@ -69,8 +70,9 @@ export function reachable(text: string, all: Map<string, MacroIn>): Map<string, 
 }
 
 /** What the module's input carries for a case (plain data; Maps cross as Maps). */
-export function wasmInput(c: Case, macros: Map<string, MacroIn>): unknown {
+export function wasmInput(c: Case, macros: Map<string, MacroIn>, bodies?: unknown): unknown {
   return {
+    ...(bodies === undefined ? {} : { projectBodies: structuredClone(bodies) }),
     text: c.text,
     script: c.kind,
     vars: new Map(structuredClone(c.vars)),
@@ -83,7 +85,7 @@ export function wasmInput(c: Case, macros: Map<string, MacroIn>): unknown {
 }
 
 /** The TypeScript's run of a case, in the same shape the module answers with. */
-export function tsRun(c: Case, parts: Map<string, MacroPart>): unknown | null {
+export function tsRun(c: Case, parts: Map<string, MacroPart>, bodies?: unknown): unknown | null {
   let prog;
   try {
     prog = parse(c.text);
@@ -98,6 +100,8 @@ export function tsRun(c: Case, parts: Map<string, MacroPart>): unknown | null {
   const space = new Space();
   const model = new Model3(space);
   const plan = new Plan2(space);
+  // PROJECT2's 3D: the bodies the case gives (the host's source, as setProjectSource gives it)
+  if (bodies !== undefined) setProjectSource(plan, () => structuredClone(bodies) as never);
   const state = defaultState();
   const buffer: unknown[] = [];
   const warnings = new Map<string, number>();

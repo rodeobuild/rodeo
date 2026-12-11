@@ -14,8 +14,8 @@ use super::ast::{Access, BinOp, Expr, Ins, LValue, Program, UnOp};
 use super::functions::{call_function, truthy, FnEnv, Param, RequestHost, RequestIo};
 use super::parser::{parse, Fail};
 use super::runtime::{
-    num, rotation_axis, rotation_x, rotation_y, rotation_z, scaling, str_of, text, translation, AttrKind, Command,
-    DefinedMaterial, GdlArray, GdlDict, Mat, ModelKind, PartMaterials, PlanItem, Rt, Runtime, ScriptKind, Units, Value,
+    num, rotation_axis, rotation_x, rotation_y, rotation_z, scaling, str_of, text, translation, AttrKind, Body, Command,
+    DefinedMaterial, Face, GdlArray, GdlDict, Mat, ModelKind, PartMaterials, PlanItem, Rt, Runtime, ScriptKind, Units, Value,
     IDENTITY,
 };
 use crate::jsx;
@@ -137,6 +137,8 @@ pub struct Machine<'a> {
     /// the attribute index a kind and name give, by the host (0 when none)
     attrs: &'a dyn Fn(AttrKind, &[u16]) -> f64,
     request: Option<&'a dyn RequestHost>,
+    /// the part's 3D for PROJECT2, given by the host (None where the run has no 3D source): run again for each call
+    project: Option<&'a dyn Fn() -> Result<(Vec<Body>, OrdMap<Units, f64>), Hand>>,
     cache: HashMap<Units, Option<Rc<Compiled>>>,
     depth: usize,
     too_deep: Option<String>,
@@ -166,6 +168,27 @@ impl<'a> Machine<'a> {
     fn warn(&mut self, what: &[u16]) {
         let n = self.warnings.get(what).copied().unwrap_or(0.0);
         self.warnings.set(what, n + 1.0);
+    }
+
+    /// PROJECT2's 3D: the host's source runs now, its warnings join this run's as they come (the TypeScript's shared map), and
+    /// a hand-over of that run is this run's.
+    fn project_bodies(&mut self) -> Vec<Body> {
+        let Some(source) = self.project else { return Vec::new() };
+        match source() {
+            Ok((bodies, warnings)) => {
+                for (k, v) in warnings.iter() {
+                    let n = self.warnings.get(k).copied().unwrap_or(0.0);
+                    self.warnings.set(k, n + v);
+                }
+                bodies
+            }
+            Err(Hand(why)) => {
+                if self.too_deep.is_none() {
+                    self.too_deep = Some(why);
+                }
+                Vec::new()
+            }
+        }
     }
 
     fn attribute_index(&mut self, kind: AttrKind, name: &[u16]) -> f64 {
@@ -378,6 +401,12 @@ impl<'f, 'a> Rt for Frame<'f, 'a> {
     }
     fn copy_for_assign(&mut self, v: &Value) -> Value {
         self.copy(v)
+    }
+    fn has_project(&mut self) -> bool {
+        self.m.project.is_some()
+    }
+    fn project_bodies(&mut self) -> Vec<Body> {
+        self.m.project_bodies()
     }
 }
 
@@ -1365,6 +1394,29 @@ fn pairs(t: &Tree) -> Vec<(Tree, Tree)> {
     }
 }
 
+/// The bodies a run's input gives for PROJECT2: [{ closed, faces: [{ pts: [[x, y, z]…], material }…] }…].
+fn bodies_in(t: &Tree) -> Vec<Body> {
+    list(t)
+        .iter()
+        .map(|b| Body {
+            closed: b.get("closed").as_bool().unwrap_or(false),
+            faces: list(b.get("faces"))
+                .iter()
+                .map(|f| Face {
+                    pts: list(f.get("pts"))
+                        .iter()
+                        .map(|p| {
+                            let n = p.nums().unwrap_or_default();
+                            [at(&n, 0, 0.0), at(&n, 1, 0.0), at(&n, 2, 0.0)]
+                        })
+                        .collect(),
+                    material: f.get("material").as_f64().unwrap_or(0.0),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 fn kind_of(s: &Units) -> Option<ScriptKind> {
     Some(match String::from_utf16_lossy(s).as_str() {
         "master" => ScriptKind::Master,
@@ -1474,6 +1526,10 @@ pub fn run_op(input: &Tree) -> Result<Tree, String> {
     let macro_of = |n: &[u16]| macros.get(n);
     let attr_of = |kind: AttrKind, n: &[u16]| attrs.iter().find(|(k, name, _)| *k == kind && name.as_slice() == n).map(|x| x.2).unwrap_or(0.0);
 
+    // the part's 3D for PROJECT2 (the check's bodies): given fixed, as the TypeScript's setProjectSource gives them
+    let fixed_bodies: Option<Vec<Body>> = if input.get("projectBodies").is_undefined() { None } else { Some(bodies_in(input.get("projectBodies"))) };
+    let fixed = || -> Result<(Vec<Body>, OrdMap<Units, f64>), Hand> { Ok((fixed_bodies.clone().unwrap_or_default(), OrdMap::new())) };
+    let project: Option<&dyn Fn() -> Result<(Vec<Body>, OrdMap<Units, f64>), Hand>> = if fixed_bodies.is_some() { Some(&fixed) } else { None };
     let mut rt = Runtime::new(kind);
     let mut m = Machine {
         rt: &mut rt,
@@ -1483,6 +1539,7 @@ pub fn run_op(input: &Tree) -> Result<Tree, String> {
         macros: &macro_of,
         attrs: &attr_of,
         request: Some(&replay),
+        project,
         cache: HashMap::new(),
         depth: 0,
         too_deep: None,
@@ -1673,6 +1730,23 @@ pub fn run_host<'a>(
     request: Option<&'a dyn RequestHost>,
     budget: i64,
 ) -> Result<OrdMap<Units, f64>, Hand> {
+    run_host_project(rt, prog, kind, vars, globals, macros, attrs, request, None, budget)
+}
+
+/// run_host with the part's 3D source for PROJECT2 (`project`: None where the run has none).
+#[allow(clippy::too_many_arguments)]
+pub fn run_host_project<'a>(
+    rt: &'a mut Runtime,
+    prog: &Program,
+    kind: ScriptKind,
+    vars: &mut VarMap,
+    globals: &'a HashMap<Units, Value>,
+    macros: &'a dyn Fn(&[u16]) -> Option<&'a MacroSrc>,
+    attrs: &'a dyn Fn(AttrKind, &[u16]) -> f64,
+    request: Option<&'a dyn RequestHost>,
+    project: Option<&'a dyn Fn() -> Result<(Vec<Body>, OrdMap<Units, f64>), Hand>>,
+    budget: i64,
+) -> Result<OrdMap<Units, f64>, Hand> {
     let mut m = Machine {
         rt,
         budget,
@@ -1681,6 +1755,7 @@ pub fn run_host<'a>(
         macros,
         attrs,
         request,
+        project,
         cache: HashMap::new(),
         depth: 0,
         too_deep: None,

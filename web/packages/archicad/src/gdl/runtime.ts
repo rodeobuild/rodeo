@@ -372,6 +372,13 @@ export class PartMaterials {
   private readonly textures = new Map<string, { index: number; mask: number }>();
   private readonly masks: number[] = [];
 
+  /** The materials of a run the module made (its defined materials in their order, from BASE), for get: no names or textures, which a finished run doesn't read. */
+  static fromDefined(list: readonly DefinedMaterial[]): PartMaterials {
+    const m = new PartMaterials();
+    m.list.push(...list);
+    return m;
+  }
+
   define(name: string, m: DefinedMaterial): number {
     const index = PartMaterials.BASE + this.list.length;
     this.list.push(m);

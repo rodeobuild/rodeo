@@ -742,6 +742,14 @@ pub trait Rt {
     fn copy_for_assign(&mut self, v: &Value) -> Value {
         super::functions::copy_value(v)
     }
+    /// PROJECT2: whether the run has a source of the part's 3D (prims2d.ts's projectSources, set for a 2D drawing)
+    fn has_project(&mut self) -> bool {
+        false
+    }
+    /// PROJECT2: the part's 3D bodies as the source gives them now (run again each time, as the TypeScript's source is)
+    fn project_bodies(&mut self) -> Vec<Body> {
+        Vec::new()
+    }
 }
 
 /// A command: reads its arguments through the runtime and draws or changes state.

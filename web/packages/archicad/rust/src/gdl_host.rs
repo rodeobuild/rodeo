@@ -17,7 +17,7 @@ use crate::railing_globals::{self, Read as RRead};
 use crate::gdl::attribute_requests::{attribute_requests, AttributeRequests, Attributes};
 use crate::gdl::ast::Program;
 use crate::gdl::functions::{copy_value, random_draws, seed_random, Param, RequestHost, RequestIo};
-use crate::gdl::interp::{run_host, Hand, MacroSrc, OrdMap};
+use crate::gdl::interp::{run_host_project, Hand, MacroSrc, OrdMap};
 use crate::gdl::parser::{parse, Fail};
 use crate::gdl::runtime::{
     mul, rotation_z, scaling, text, translation, AttrKind, Body, Face, GdlArray, Mat, PartMaterials, PlanItem,
@@ -820,8 +820,18 @@ pub fn run_part(lib: &Library<'_>, part: &PartIn) -> Result<Option<PartRun>, Han
     let width = if part.opening { part.width } else { part.a };
     let story = lib.story_by_floor(part.floor.as_deref()).map_or(0.0, |s| s.level);
     let draws = random_draws();
-    let three = drawing(lib, part, file, scripts, 3, &vars, &owned, angle, &mut warnings, &part_name)?;
-    let two = drawing(lib, part, file, scripts, 2, &vars, &owned, angle, &mut warnings, &part_name)?;
+    let three = drawing(lib, part, file, scripts, 3, &vars, &owned, angle, &mut warnings, &part_name, None)?;
+    // PROJECT2 in the 2D drawing runs the part's 3D again, from the variables the 2D drawing started with (host.ts's drawing):
+    // a fresh run each time it is asked, its own warnings and budget, and the random numbers it draws as it draws them.
+    let project_3d = || -> Result<(Vec<Body>, OrdMap<Units, f64>), Hand> {
+        if scripts.script3d.is_none() {
+            return Ok((Vec::new(), OrdMap::new()));
+        }
+        let mut own_warnings: OrdMap<Units, f64> = OrdMap::new();
+        let d = drawing(lib, part, file, scripts, 3, &vars, &owned, angle, &mut own_warnings, &part_name, None)?;
+        Ok((d.bodies, own_warnings))
+    };
+    let two = drawing(lib, part, file, scripts, 2, &vars, &owned, angle, &mut warnings, &part_name, Some(&project_3d))?;
     let random = random_draws() > draws;
     let place = if part.opening { opening_mat(part, wall, width, story, false).unwrap_or(IDENTITY) } else { object_mat(part, false, angle) };
     let place_flat = if part.opening { opening_mat(part, wall, width, story, true).unwrap_or(IDENTITY) } else { object_mat(part, true, angle) };
@@ -867,6 +877,7 @@ fn drawing(
     angle: f64,
     warnings: &mut OrdMap<Units, f64>,
     part_name: &[u16],
+    project: Option<&dyn Fn() -> Result<(Vec<Body>, OrdMap<Units, f64>), Hand>>,
 ) -> Result<Drawn, Hand> {
     let _ = part_name;
     let kind_3d = context == 3;
@@ -882,7 +893,7 @@ fn drawing(
     let macro_of = |n: &[u16]| lib.macro_for(n, file.library.as_ref());
     let attr_of = |kind: AttrKind, n: &[u16]| lib.attribute(kind, n);
     let request = Requests { attr: &lib.attr_requests, part_name: strip_gsm(&file.file_name), main: file.gsm.main.clone() };
-    let run_warnings = run_host(&mut rt, prog, script, &mut state_vars, &globals, &macro_of, &attr_of, Some(&request), PART_BUDGET)?;
+    let run_warnings = run_host_project(&mut rt, prog, script, &mut state_vars, &globals, &macro_of, &attr_of, Some(&request), project, PART_BUDGET)?;
     for (k, v) in run_warnings.iter() {
         bump(warnings, k.clone(), *v);
     }

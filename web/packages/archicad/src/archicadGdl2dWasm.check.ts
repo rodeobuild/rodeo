@@ -66,10 +66,10 @@ const finished: { input: unknown; c: Case; macros: Map<string, MacroIn> }[] = []
 
 // ---- running a set of cases ----------------------------------------------------------------------
 
-async function batch(cases: { c: Case; macros: Map<string, MacroIn> }[], group: string): Promise<void> {
-  for (const { c, macros } of cases) {
+async function batch(cases: { c: Case; macros: Map<string, MacroIn>; bodies?: Body3[] }[], group: string): Promise<void> {
+  for (const { c, macros, bodies } of cases) {
     const parts = macroParts(macros);
-    const want = tsRun(c, parts);
+    const want = tsRun(c, parts, bodies);
     if (want === null) {
       counts.refused++;
       if (process.env.GDL_SHOW_REFUSED && counts.refused <= 6) {
@@ -81,7 +81,7 @@ async function batch(cases: { c: Case; macros: Map<string, MacroIn> }[], group: 
       }
       continue;
     }
-    const input = wasmInput(c, macros);
+    const input = wasmInput(c, macros, bodies);
     counts.compared++;
     const named = commandsIn(c.text);
     let got: unknown;
@@ -481,10 +481,83 @@ function triangulateProbe(): void {
 
 // ---- go ------------------------------------------------------------------------------------------------
 
+// ---- PROJECT2: the part's 3D, given to both sides (the TypeScript's setProjectSource, the module's projectBodies) -----
+
+type Body3 = { closed: boolean; faces: { pts: number[][]; material: number }[] };
+const PROJECT_SCRIPTS = [
+  "PROJECT2 3, 0, 2", "PROJECT2 -3, 0, 2", "PROJECT2 4, 0, 2", "PROJECT2 4, 45, 3", "PROJECT2 3, -30, 4",
+  "PROJECT2 3, 90, 5", "PROJECT2 5, 0, 2", "PROJECT2 3, 0", "PROJECT2 3", "PROJECT2 -3, 12.5, 0", "PROJECT2 -3, 200, 2",
+  "PROJECT2{2} 3, 0, 2", "DRAWING3 3, 0, 2", "DRAWING3 -3, 15, 3", "PROJECT2{4} 4, 0, 2, 15",
+  "FILL 1\nPROJECT2 3, 0, 2", "FILL 2\nPROJECT2 4, 0, 3", "FILL 1\nPROJECT2{3} 3, 0, 2, 15",
+  "FILL 1\nPROJECT2{3} 3, 0, 2, 1", "FILL 1\nPROJECT2{3} 3, 0, 2, 2", "FILL 1\nPROJECT2{3} 3, 0, 2, 4",
+  "FILL 1\nPROJECT2{3} 3, 0, 2, 8", "PROJECT2{3} 4, 0, 2, 3", "PROJECT2{3} -3, 0, 2, 0", "PROJECT2{3} 3, 0, 2, 6",
+  "FILL 1\nPROJECT2{4} 3, 0, 2, 15", "FILL 1\nPROJECT2 3, 0, 3\nPROJECT2{3} 4, 0, 2, 7\nDRAWING3 -3, 15, 2",
+  "PROJECT2{3} 3, 0, 2, 15\nPROJECT2{3} 3, 0, 2, 15", "PROJECT2{3} 3, 0, 2, 15.4", "PROJECT2{3} 3, 0, 2, 9\nLINE2 0, 0, 1, 1",
+];
+const PROJECT_GLOBALS: [string, unknown][][] = [
+  [], [["GLOB_CSTORY_ELEV", 0.5]], [["GLOB_CSTORY_ELEV", 0]], [["GLOB_CSTORY_ELEV", NaN]], [["GLOB_CSTORY_ELEV", "x"]], [["GLOB_CSTORY_ELEV", -0.25]],
+];
+/** A closed box between lo and hi, faces outward. */
+function boxBody(lo: number[], hi: number[], closed: boolean): Body3 {
+  const faces: { pts: number[][]; material: number }[] = [];
+  for (let axis = 0; axis < 3; axis++) {
+    for (const side of [0, 1]) {
+      const u = (axis + 1) % 3, v = (axis + 2) % 3;
+      const quad = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => {
+        const bits = [0, 0, 0];
+        bits[axis] = side;
+        bits[u] = a;
+        bits[v] = b;
+        return [bits[0] ? hi[0] : lo[0], bits[1] ? hi[1] : lo[1], bits[2] ? hi[2] : lo[2]];
+      });
+      const e1 = quad[1].map((x, i) => x - quad[0][i]), e2 = quad[2].map((x, i) => x - quad[1][i]);
+      const cross = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      if (cross[axis] * (side ? 1 : -1) < 0) quad.reverse();
+      faces.push({ pts: quad, material: int(3) });
+    }
+  }
+  return { closed, faces };
+}
+/** A made-up body: a box, a soup of random polygons (some open, some degenerate), or faces with too few points. */
+function randomBody(snap: boolean): Body3 {
+  const q = (x: number) => (snap ? Math.round(x * 4) / 4 : x);
+  const k = int(10);
+  if (k < 6) {
+    const lo = [0, 1, 2].map(() => q(rand() * 3 - 1.5)), hi = lo.map((x) => x + q(rand() * 2 + 0.1));
+    return boxBody(lo, hi, rand() < 0.8);
+  }
+  const faces: { pts: number[][]; material: number }[] = [];
+  const n = 1 + int(6);
+  for (let i = 0; i < n; i++) {
+    const m = k === 9 && rand() < 0.3 ? int(3) : 3 + int(3);
+    const pts = Array.from({ length: m }, () => [q(rand() * 4 - 2), q(rand() * 4 - 2), q(rand() * 3 - 1)]);
+    if (k === 8 && rand() < 0.3 && pts.length > 0) pts.push([...pts[0]]);
+    faces.push({ pts, material: int(3) });
+  }
+  return { closed: rand() < 0.5, faces };
+}
+const BODY_SETS: Body3[][] = [
+  [boxBody([0, 0, 0], [1, 1, 1], true)],
+  [boxBody([-1, -0.5, 0], [1, 0.5, 2], true), boxBody([0.2, -2, 0.5], [0.6, 2, 1.5], true)],
+  [boxBody([0, 0, 0], [2, 2, 0.4], false)],
+  [{ closed: true, faces: [{ pts: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], material: 0 }, { pts: [[0, 0, 0], [0, 1, 0], [0, 0, 1]], material: 0 }, { pts: [[0, 0, 0], [0, 0, 1], [1, 0, 0]], material: 0 }] }],
+  [{ closed: false, faces: [{ pts: [[0, 0, 0.5], [1, 0, 0.5]], material: 0 }, { pts: [[0, 0, 0.5], [1, 0, 0.5], [1, 0, 0.5]], material: 0 }] }],
+  [],
+];
+for (let i = 0; i < 48; i++) BODY_SETS.push(Array.from({ length: 1 + int(4) }, () => randomBody(i % 2 === 0)));
+const projectCases: { c: Case; macros: Map<string, MacroIn>; bodies: Body3[] }[] = [];
+PROJECT_SCRIPTS.forEach((text, si) => {
+  BODY_SETS.forEach((bodies, bi) => {
+    const globals = PROJECT_GLOBALS[(si + bi) % PROJECT_GLOBALS.length];
+    projectCases.push({ c: { label: `project ${si} bodies ${bi}`, text, kind: "2d", vars: [], globals, macros: EMPTY_MACROS, requests: [], attributes: [], budget: 200_000 }, macros: EMPTY_MACROS, bodies });
+  });
+});
+
 const all = [
   ...checkCases,
   ...publicCases.filter((_, i) => i % STRIDE === 0),
   ...madeCases.filter((_, i) => i % STRIDE === 0),
+  ...projectCases.filter((_, i) => i % STRIDE === 0),
 ];
 // GDL_DUMP=<file>: writes the TypeScript's run of every public 2D case as JSON and stops (before and after a change: cmp).
 if (process.env.GDL_DUMP) {

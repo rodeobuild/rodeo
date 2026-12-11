@@ -44,6 +44,7 @@ import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shel
 import type { DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "./gdl/host.ts";
+import { routedRuns } from "./gdlRoute.ts";
 import "./gdl/commands.ts";
 import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
 import { SUBTYPE, type GdlParam, type WallOpening } from "./libparts.ts";
@@ -922,7 +923,11 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const lp = r.libparts;
   // Each placed part is drawn by its own GDL scripts when the project carries its library part; a part
   // whose scripts draw nothing, or that isn't in the project, is the see-through box of its size.
-  const lib: Library | null = r.library ? makeLibrary(r, r.library) : null;
+  // every placed part's run: the module runs them all in one call (gdlRoute.ts); a part it hands over, and every part when
+  // no module is in use, runs in TypeScript through the library, made on the first such run
+  const routed = r.library ? routedRuns(r, r.library, [...lp.doors, ...lp.windows, ...lp.objects, ...lp.lamps]) : null;
+  let lib: Library | null | undefined;
+  const tsLibrary = (): Library | null => (lib === undefined ? (lib = r.library ? makeLibrary(r, r.library) : null) : lib);
   const look: SurfaceLook = (material) => {
     const i = materialOfSurface(material);
     if (i === undefined) return {};
@@ -946,14 +951,19 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const randomKeys = new Set<string>();
   let boxed = 0;
   const runOf = (part: Placeable, key: string | null): PartRun | null => {
-    if (!lib) return null;
+    if (!r.library) return null;
     if (key !== null && randomKeys.has(key)) key = null;
     if (key !== null && runs.has(key)) return runs.get(key)!;
     let run: PartRun | null = null;
-    try {
-      run = runPart(lib, part);
-    } catch {
-      run = null;
+    const done = routed?.get(part);
+    if (done !== undefined && done !== "ts") run = done;
+    else {
+      const library = tsLibrary();
+      try {
+        run = library ? runPart(library, part) : null;
+      } catch {
+        run = null;
+      }
     }
     if (run && !run.bodies.length && !run.plan.length && !ranClean(run)) run = null;
     if (key !== null && run?.random) randomKeys.add(key);

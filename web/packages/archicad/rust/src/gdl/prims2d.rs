@@ -3,9 +3,9 @@
 //! Points go through the plan's coordinate stack, and what is drawn goes to rt.plan.out. PROJECT2 and DRAWING3 (which read
 //! the part's 3D bodies, which this run doesn't have) are not here: the interpreter hands them to the TypeScript.
 
-use super::ast::Expr;
+use super::ast::{Expr, LValue};
 use super::polygon::{contours, PolyPoint};
-use super::runtime::{arc_segments, fit_count, AttrKind, Command, Fill, PlanItem, Rt, Runtime, Units};
+use super::runtime::{apply, arc_segments, fit_count, rotation_z, AttrKind, Command, Fill, PlanItem, Rt, Runtime, Units, Value, Vec3};
 use crate::jsx;
 use rodeo_format::js;
 use std::collections::HashMap;
@@ -626,6 +626,296 @@ fn set_style(rt: &mut dyn Rt, args: &[Expr]) {
     style(rt, args)
 }
 
+// ---- PROJECT2: the plan of the 3D (prims2d.ts's project2) -------------------------------------------------
+
+/// The view a PROJECT2 code names (viewOf): the top (3), the bottom (-3) and the front (4).
+#[derive(Clone, Copy)]
+enum View {
+    Top,
+    Bottom,
+    Front,
+}
+
+fn view_of(code: f64) -> Option<View> {
+    if code == 3.0 {
+        Some(View::Top)
+    } else if code == -3.0 {
+        Some(View::Bottom)
+    } else if code == 4.0 {
+        Some(View::Front)
+    } else {
+        None
+    }
+}
+
+impl View {
+    /// The screen position of a point of the 3D (the view's own coordinates, before the plan's stack).
+    fn screen(self, p: &[f64]) -> [f64; 2] {
+        match self {
+            View::Top => [p[0], p[1]],
+            View::Bottom => [-p[0], p[1]],
+            View::Front => [p[0], p[2]],
+        }
+    }
+
+    /// The direction toward the viewer.
+    fn toward(self) -> Vec3 {
+        match self {
+            View::Top => [0.0, 0.0, 1.0],
+            View::Bottom => [0.0, 0.0, -1.0],
+            View::Front => [0.0, -1.0, 0.0],
+        }
+    }
+}
+
+/// Newell's normal of a planar face, unit length; zero for a degenerate face (normalOf).
+fn normal_of(pts: &[Vec3]) -> Vec3 {
+    let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
+    let n = pts.len();
+    for i in 0..n {
+        let a = pts[i];
+        let b = pts[(i + 1) % n];
+        x += (a[1] - b[1]) * (a[2] + b[2]);
+        y += (a[2] - b[2]) * (a[0] + b[0]);
+        z += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    let l = js::hypot3(x, y, z);
+    if l > 0.0 {
+        [x / l, y / l, z / l]
+    } else {
+        [0.0, 0.0, 0.0]
+    }
+}
+
+/// The key of a point to the micrometre (key in prims2d.ts): its rounded coordinates, as the TypeScript's template gives them.
+fn point_key(p: &[f64]) -> String {
+    format!(
+        "{},{},{}",
+        js::num_to_string(js::round(p[0] * 1e6)),
+        js::num_to_string(js::round(p[1] * 1e6)),
+        js::num_to_string(js::round(p[2] * 1e6))
+    )
+}
+
+/// The loops a horizontal plane at height h cuts out of the faces (sliceAt): the cut segments of each face, chained into loops
+/// over shared points.
+fn slice_at(faces: &[Vec<Vec3>], h: f64) -> Vec<Vec<Vec3>> {
+    let mut segs: Vec<(Vec3, Vec3)> = Vec::new();
+    for pts in faces {
+        let nrm = normal_of(pts);
+        let n = pts.len();
+        let mut crossings: Vec<Vec3> = Vec::new();
+        for j in 0..n {
+            let a = pts[j];
+            let b = pts[(j + 1) % n];
+            if (a[2] - h >= 0.0) == (b[2] - h >= 0.0) {
+                continue;
+            }
+            let t = (h - a[2]) / (b[2] - a[2]);
+            crossings.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, h]);
+        }
+        if crossings.len() < 2 || crossings.len() % 2 == 1 {
+            continue;
+        }
+        // The plane's line across the face runs along nrm × z; sorting the crossings along it pairs them.
+        let d = [nrm[1], -nrm[0]];
+        js::sort_by(&mut crossings, |p, q| (p[0] * d[0] + p[1] * d[1]) - (q[0] * d[0] + q[1] * d[1]));
+        let mut k = 0;
+        while k < crossings.len() {
+            segs.push((crossings[k], crossings[k + 1]));
+            k += 2;
+        }
+    }
+    let mut at: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, (a, b)) in segs.iter().enumerate() {
+        for p in [a, b] {
+            at.entry(point_key(p)).or_default().push(i);
+        }
+    }
+    let mut used = vec![false; segs.len()];
+    let mut loops: Vec<Vec<Vec3>> = Vec::new();
+    for s in 0..segs.len() {
+        if used[s] {
+            continue;
+        }
+        used[s] = true;
+        let mut lp: Vec<Vec3> = vec![segs[s].0, segs[s].1];
+        loop {
+            let cur = lp[lp.len() - 1];
+            let kc = point_key(&cur);
+            let next = at.get(&kc).and_then(|list| list.iter().copied().find(|&i| !used[i]));
+            let Some(next) = next else { break };
+            used[next] = true;
+            let (a, b) = segs[next];
+            lp.push(if point_key(&a) == kc { b } else { a });
+            if point_key(&lp[lp.len() - 1]) == point_key(&lp[0]) {
+                break;
+            }
+        }
+        if point_key(&lp[lp.len() - 1]) == point_key(&lp[0]) {
+            lp.pop();
+        }
+        if lp.len() >= 3 {
+            loops.push(lp);
+        }
+    }
+    loops
+}
+
+/// Where a PROJECT2 point goes on the plan.
+fn to_plan(rt: &mut dyn Rt, view: View, p: &[f64]) -> [f64; 2] {
+    let s = view.screen(p);
+    let r = rt.rt();
+    r.plan.at(&r.space, s[0], s[1])
+}
+
+/// PROJECT2 projection_code, angle, method [, parts] (DRAWING3 the same): draws the plan of the part's 3D. The bodies are turned
+/// by the angle and projected onto the view. Their edges are drawn where the faces on either side differ in facing the viewer,
+/// or where two faces facing the viewer meet at more than a degree. Filled view polygons come from the faces facing the viewer.
+/// The parts bits (1 cut polygons, 2 cut edges, 4 view polygons, 8 view edges) follow PROJECT2{3}; without parts the view edges
+/// are drawn, and the view polygons when the method is shading (3) or 4. Cuts are at GLOB_CSTORY_ELEV when the globals give one,
+/// else 1.1 m above the part's base.
+fn project2(rt: &mut dyn Rt, args: &[Expr], with_parts: bool) {
+    let code = js::round(num_arg(rt, args, 0, 3.0));
+    let angle = num_arg(rt, args, 1, 0.0);
+    let method = js::round(num_arg(rt, args, 2, 2.0));
+    let Some(view) = view_of(code) else {
+        return say(rt, &format!("PROJECT2 projection {} not drawn", js::num_to_string(code)));
+    };
+    if !rt.has_project() {
+        return say(rt, "PROJECT2 has no 3D to project");
+    }
+    let parts: i32 = if with_parts {
+        js::to_int32(js::round(num_arg(rt, args, 3, 15.0)))
+    } else {
+        8 | if method == 3.0 || method == 4.0 { 4 } else { 0 }
+    };
+
+    let turn = rotation_z(angle);
+    let bodies = rt.project_bodies();
+    let mut faces: Vec<Vec<Vec3>> = Vec::new();
+    for b in &bodies {
+        for f in &b.faces {
+            if f.pts.len() >= 3 {
+                faces.push(f.pts.iter().map(|p| apply(&turn, p)).collect());
+            }
+        }
+    }
+    let toward = view.toward();
+    let normal: Vec<Vec3> = faces.iter().map(|pts| normal_of(pts)).collect();
+    let sign: Vec<i32> = normal
+        .iter()
+        .map(|n| {
+            let s = n[0] * toward[0] + n[1] * toward[1] + n[2] * toward[2];
+            if s > 1e-9 {
+                1
+            } else if s < -1e-9 {
+                -1
+            } else {
+                0
+            }
+        })
+        .collect();
+
+    // View edges: the faces on each side of an edge decide it.
+    if parts & 8 != 0 {
+        // byEdge: the edges by their keys in the order first met, with the faces each is on
+        let mut edges: Vec<(Vec3, Vec3, Vec<usize>)> = Vec::new();
+        let mut index: HashMap<String, usize> = HashMap::new();
+        for (fi, pts) in faces.iter().enumerate() {
+            let n = pts.len();
+            for j in 0..n {
+                let a = pts[j];
+                let b = pts[(j + 1) % n];
+                let (ka, kb) = (point_key(&a), point_key(&b));
+                if ka == kb {
+                    continue;
+                }
+                let k = if ka < kb { format!("{ka}|{kb}") } else { format!("{kb}|{ka}") };
+                match index.get(&k) {
+                    Some(&i) => edges[i].2.push(fi),
+                    None => {
+                        index.insert(k, edges.len());
+                        edges.push((a, b, vec![fi]));
+                    }
+                }
+            }
+        }
+        let cos_one_degree = js::cos((1.0 * std::f64::consts::PI) / 180.0);
+        for (a, b, on) in &edges {
+            let s: Vec<i32> = on.iter().map(|&f| sign[f]).collect();
+            let draw = if on.len() == 1 {
+                true
+            } else if s.iter().any(|&v| v > 0) && s.iter().any(|&v| v <= 0) {
+                true
+            } else if on.len() == 2 && s[0] > 0 && s[1] > 0 {
+                let (n0, n1) = (normal[on[0]], normal[on[1]]);
+                let d = n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2];
+                d < cos_one_degree
+            } else {
+                false
+            };
+            if draw {
+                let pa = to_plan(rt, view, a);
+                let pb = to_plan(rt, view, b);
+                let r = rt.rt();
+                let item = PlanItem::Line { a: pa, b: pb, pen: r.state.pen, line_type: r.state.line_type };
+                r.plan.out.push(item);
+            }
+        }
+    }
+
+    // View polygons: the faces that face the viewer, filled with the current fill.
+    if parts & 4 != 0 && rt.rt().state.fill != 0.0 {
+        for (fi, pts) in faces.iter().enumerate() {
+            if sign[fi] <= 0 {
+                continue;
+            }
+            let ring: Vec<[f64; 2]> = pts.iter().map(|p| to_plan(rt, view, p)).collect();
+            let r = rt.rt();
+            let item = PlanItem::Poly {
+                edges: vec![vec![false; ring.len()]],
+                contours: vec![ring],
+                pen: r.state.pen,
+                line_type: r.state.line_type,
+                fill: current_fill(r),
+            };
+            r.plan.out.push(item);
+        }
+    }
+
+    // Cut polygons: the loops of a horizontal cut through the bodies.
+    if parts & 3 != 0 {
+        let g = rt.value(&Expr::Ref(LValue { name: "GLOB_CSTORY_ELEV".to_string(), path: Vec::new() }));
+        let h = match g {
+            Value::Num(x) if x != 0.0 => x,
+            _ => 1.1,
+        };
+        for lp in slice_at(&faces, h) {
+            let ring: Vec<[f64; 2]> = lp.iter().map(|p| to_plan(rt, view, p)).collect();
+            let fill = if parts & 1 != 0 { current_fill(rt.rt()) } else { None };
+            let edge = parts & 2 != 0;
+            let r = rt.rt();
+            let item = PlanItem::Poly {
+                edges: vec![vec![edge; ring.len()]],
+                contours: vec![ring],
+                pen: r.state.pen,
+                line_type: r.state.line_type,
+                fill,
+            };
+            r.plan.out.push(item);
+        }
+    }
+}
+
+fn project2_plain(rt: &mut dyn Rt, args: &[Expr]) {
+    project2(rt, args, false)
+}
+
+fn project2_parts(rt: &mut dyn Rt, args: &[Expr]) {
+    project2(rt, args, true)
+}
+
 /// The 2D command of an upper-case name (its {n} suffix included, as the TypeScript's table has it), or None when this slice
 /// doesn't have it. PROJECT2 and DRAWING3 are not here.
 pub fn command_of(name: &str) -> Option<Command> {
@@ -663,6 +953,8 @@ pub fn command_of(name: &str) -> Option<Command> {
         "STYLE" => style,
         "SET STYLE" => set_style,
         "DEFINE STYLE" | "DEFINE STYLE{2}" => define_style_2,
+        "PROJECT2" | "PROJECT2{2}" | "DRAWING3" => project2_plain,
+        "PROJECT2{3}" | "PROJECT2{4}" => project2_parts,
         _ => return None,
     })
 }
