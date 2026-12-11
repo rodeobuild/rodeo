@@ -245,15 +245,25 @@ pub fn flat_top_of(pieces: &[MeshIn], thickness: f64, elevation: f64) -> Option<
     }
 }
 
-/// A STEP real's text from a number's String: always with a point, and an exponent as `E` (`1.E+21`).
-fn exp_text(s: String) -> String {
-    if !s.contains('e') {
-        return if s.contains('.') { s } else { format!("{s}.") };
-    }
-    if s.contains('.') {
-        s.replacen('e', "E", 1)
-    } else {
-        s.replacen('e', ".E", 1)
+/// A STEP real's text from a number's String (String(n)), appended to `out`: always with a point, and an exponent
+/// as `E` (`1.E+21`).
+fn push_real_text(out: &mut String, n: f64) {
+    let start = out.len();
+    js::push_num(out, n);
+    let (exp_at, has_point) = {
+        let body = &out[start..];
+        (body.find('e'), body.contains('.'))
+    };
+    match exp_at {
+        None => {
+            if !has_point {
+                out.push('.');
+            }
+        }
+        Some(i) => {
+            let at = start + i;
+            out.replace_range(at..at + 1, if has_point { "E" } else { ".E" });
+        }
     }
 }
 
@@ -263,12 +273,16 @@ pub fn unit_real(v: f64) -> String {
     if r == 0.0 {
         return "0.".to_string();
     }
-    exp_text(js::num_to_string(r))
+    let mut s = String::with_capacity(24);
+    push_real_text(&mut s, r);
+    s
 }
 
 /// real(v) (write.ts): the value to a ten-thousandth, as a STEP real.
 pub fn real(v: f64) -> String {
-    exp_text(js::num_to_string(real_num(v)))
+    let mut s = String::with_capacity(24);
+    push_real_text(&mut s, real_num(v));
+    s
 }
 
 /// real(v, true) (write.ts): the value to a ten-thousandth, with negative zero made zero.

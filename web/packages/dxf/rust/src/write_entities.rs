@@ -8,7 +8,7 @@
 //! (`to_typescript`), as are the shapes whose TypeScript would throw (a missing points list).
 
 use crate::write_geom::{aci_of, ellipse_frame_of, poly_mesh, round_rect_loop, smooth_spline, weight_of, Loop, PolyMesh};
-use crate::write_text::{dxf_string_units, fit_text, mtext_text, norm_deg, num, precise_num, Handles};
+use crate::write_text::{dxf_string_units, fit_text, mtext_text, norm_deg, Handles};
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -50,6 +50,8 @@ pub struct Writer {
     pub pen: Option<Ink>,
     pub paper: bool,
     pub ctx: Option<Ctx>,
+    /// the text of the number being written, reused from pair to pair
+    scratch: String,
 }
 
 impl Default for Writer {
@@ -70,7 +72,7 @@ pub fn ns(n: f64) -> String {
 
 impl Writer {
     pub fn new(ctx: Option<Ctx>, paper: bool) -> Writer {
-        Writer { buf: Vec::new(), ends: Vec::new(), pen: None, paper, ctx }
+        Writer { buf: Vec::new(), ends: Vec::new(), pen: None, paper, ctx, scratch: String::new() }
     }
 
     /// `pair(code, value)`: the code and the value, each on a line.
@@ -78,6 +80,35 @@ impl Writer {
         self.buf.extend(code.encode_utf16());
         self.end_line();
         self.buf.extend(value.encode_utf16());
+        self.end_line();
+    }
+
+    /// `pair(code, num(v))`, with the number's text written straight into the pairs.
+    pub fn pair_num(&mut self, code: &str, v: f64) {
+        self.scratch.clear();
+        crate::write_text::push_num(&mut self.scratch, v);
+        self.pair_scratch(code);
+    }
+
+    /// `pair(code, ns(v))` (String(v)), with the text written straight into the pairs.
+    pub fn pair_ns(&mut self, code: &str, v: f64) {
+        self.scratch.clear();
+        js::push_num(&mut self.scratch, v);
+        self.pair_scratch(code);
+    }
+
+    /// `pair(code, precise_num(v))`, with the text written straight into the pairs.
+    pub fn pair_precise(&mut self, code: &str, v: f64) {
+        self.scratch.clear();
+        crate::write_text::push_precise(&mut self.scratch, v);
+        self.pair_scratch(code);
+    }
+
+    /// the code, and the number text in `scratch` (ASCII), each on a line
+    fn pair_scratch(&mut self, code: &str) {
+        self.buf.extend(code.encode_utf16());
+        self.end_line();
+        self.buf.extend(self.scratch.bytes().map(u16::from));
         self.end_line();
     }
 
@@ -141,11 +172,11 @@ impl Writer {
 
 /// inkPairs: the colour (62, the nearest index colour) and, from 2000 on, the exact colour (420) and the weight (370).
 pub fn ink_pairs(w: &mut Writer, ink: Ink) {
-    w.pair("62", &ns(aci_of(ink.rgb)));
+    w.pair_ns("62", aci_of(ink.rgb));
     if w.ctx.is_some() {
-        w.pair("420", &ns(ink.rgb));
+        w.pair_ns("420", ink.rgb);
         if let Some(mils) = ink.mils {
-            w.pair("370", &ns(weight_of(mils)));
+            w.pair_ns("370", weight_of(mils));
         }
     }
 }
@@ -204,8 +235,8 @@ pub fn emit(w: &mut Writer, s: &Shape, layer: &str, ltype: Option<&str>) -> R<bo
                 None => return Ok(false),
             };
             start(w, "POINT", layer, None, Some("AcDbPoint"));
-            w.pair("10", &num(p.x));
-            w.pair("20", &num(p.y));
+            w.pair_num("10", p.x);
+            w.pair_num("20", p.y);
             w.pair("30", "0");
             Ok(true)
         }
@@ -216,11 +247,11 @@ pub fn emit(w: &mut Writer, s: &Shape, layer: &str, ltype: Option<&str>) -> R<bo
             }
             let (a, b) = (pts[0], pts[1]);
             start(w, "LINE", layer, ltype, Some("AcDbLine"));
-            w.pair("10", &num(a.x));
-            w.pair("20", &num(a.y));
+            w.pair_num("10", a.x);
+            w.pair_num("20", a.y);
             w.pair("30", "0");
-            w.pair("11", &num(b.x));
-            w.pair("21", &num(b.y));
+            w.pair_num("11", b.x);
+            w.pair_num("21", b.y);
             w.pair("31", "0");
             Ok(true)
         }
@@ -262,13 +293,13 @@ pub fn polyline(w: &mut Writer, pts: &[Pt], closed: bool, layer: &str, ltype: Op
     if w.ctx.is_some() {
         // a file after R12 has LWPOLYLINE: its vertex count, its flags, then one 10/20 pair per vertex (and its bulge)
         start(w, "LWPOLYLINE", layer, ltype, Some("AcDbPolyline"));
-        w.pair("90", &ns(pts.len() as f64));
+        w.pair_ns("90", pts.len() as f64);
         w.pair("70", if closed { "1" } else { "0" });
         for (i, p) in pts.iter().enumerate() {
-            w.pair("10", &num(p.x));
-            w.pair("20", &num(p.y));
+            w.pair_num("10", p.x);
+            w.pair_num("20", p.y);
             if let Some(b) = bulge(i) {
-                w.pair("42", &num(b));
+                w.pair_num("42", b);
             }
         }
         return Ok(true);
@@ -282,11 +313,11 @@ pub fn polyline(w: &mut Writer, pts: &[Pt], closed: bool, layer: &str, ltype: Op
     for (i, p) in pts.iter().enumerate() {
         w.pair("0", "VERTEX");
         w.pair("8", layer);
-        w.pair("10", &num(p.x));
-        w.pair("20", &num(p.y));
+        w.pair_num("10", p.x);
+        w.pair_num("20", p.y);
         w.pair("30", "0");
         if let Some(b) = bulge(i) {
-            w.pair("42", &num(b));
+            w.pair_num("42", b);
         }
     }
     w.pair("0", "SEQEND");
@@ -296,17 +327,17 @@ pub fn polyline(w: &mut Writer, pts: &[Pt], closed: bool, layer: &str, ltype: Op
 
 /// A HATCH's boundary loops (91 and each loop), shared by the solid, pattern and gradient HATCHes.
 pub fn boundary(w: &mut Writer, loops: &[Loop]) {
-    w.pair("91", &ns(loops.len() as f64));
+    w.pair_ns("91", loops.len() as f64);
     for l in loops {
         // a polyline path (92 bit 2) that is external (bit 1), outermost (bit 16) for the outline; 72 says it has bulges
         w.pair("92", if l.outer { "19" } else { "3" });
         w.pair("72", "1");
         w.pair("73", "1");
-        w.pair("93", &ns(l.points.len() as f64));
+        w.pair_ns("93", l.points.len() as f64);
         for (i, p) in l.points.iter().enumerate() {
-            w.pair("10", &num(p.x));
-            w.pair("20", &num(p.y));
-            w.pair("42", &num(l.bulges.get(i).copied().unwrap_or(0.0)));
+            w.pair_num("10", p.x);
+            w.pair_num("20", p.y);
+            w.pair_num("42", l.bulges.get(i).copied().unwrap_or(0.0));
         }
     }
 }
@@ -349,14 +380,14 @@ pub fn pattern_hatch(w: &mut Writer, loops: &[Loop], layer: &str, name: &str, li
     w.pair("41", "1");
     w.pair("77", "0");
     w.pair("78", "1");
-    w.pair("53", &precise_num(line.angle));
-    w.pair("43", &precise_num(line.base.x));
-    w.pair("44", &precise_num(line.base.y));
-    w.pair("45", &precise_num(line.offset.x));
-    w.pair("46", &precise_num(line.offset.y));
-    w.pair("79", &ns(line.dashes.len() as f64));
+    w.pair_precise("53", line.angle);
+    w.pair_precise("43", line.base.x);
+    w.pair_precise("44", line.base.y);
+    w.pair_precise("45", line.offset.x);
+    w.pair_precise("46", line.offset.y);
+    w.pair_ns("79", line.dashes.len() as f64);
     for d in &line.dashes {
-        w.pair("49", &precise_num(*d));
+        w.pair_precise("49", *d);
     }
     w.pair("98", "0");
 }
@@ -394,16 +425,16 @@ pub fn gradient_hatch(w: &mut Writer, loops: &[Loop], layer: &str, g: &Gradient)
     // the gradient's groups come last in the entity, after the seed points, as AutoCAD writes them
     w.pair("450", "1");
     w.pair("451", "0");
-    w.pair("460", &precise_num(g.angle));
+    w.pair_precise("460", g.angle);
     w.pair("461", "0");
     w.pair("452", "0");
     w.pair("453", "2");
     w.pair("463", "0");
-    w.pair("63", &ns(aci_of(g.rgb1)));
-    w.pair("421", &ns(g.rgb1));
+    w.pair_ns("63", aci_of(g.rgb1));
+    w.pair_ns("421", g.rgb1);
     w.pair("463", "1");
-    w.pair("63", &ns(aci_of(g.rgb2)));
-    w.pair("421", &ns(g.rgb2));
+    w.pair_ns("63", aci_of(g.rgb2));
+    w.pair_ns("421", g.rgb2);
     w.pair("470", &g.name);
 }
 
@@ -417,19 +448,19 @@ pub fn mesh_entity(w: &mut Writer, m: &PolyMesh, layer: &str) {
             w.pair("71", "2");
             w.pair("72", "0");
             w.pair("91", "0");
-            w.pair("92", &ns(count as f64));
+            w.pair_ns("92", count as f64);
             for i in (0..m.xyz.len()).step_by(3) {
-                w.pair("10", &num(m.xyz[i]));
-                w.pair("20", &num(m.xyz[i + 1]));
-                w.pair("30", &num(m.xyz[i + 2]));
+                w.pair_num("10", m.xyz[i]);
+                w.pair_num("20", m.xyz[i + 1]);
+                w.pair_num("30", m.xyz[i + 2]);
             }
             // the face list: each face as its size (3) and its corners, the whole list's length first
-            w.pair("93", &ns(4.0 * m.faces.len() as f64));
+            w.pair_ns("93", 4.0 * m.faces.len() as f64);
             for f in &m.faces {
                 w.pair("90", "3");
-                w.pair("90", &ns(f[0]));
-                w.pair("90", &ns(f[1]));
-                w.pair("90", &ns(f[2]));
+                w.pair_ns("90", f[0]);
+                w.pair_ns("90", f[1]);
+                w.pair_ns("90", f[2]);
             }
             // no edges and no creases are listed: their counts (94, 95) are 0
             w.pair("94", "0");
@@ -444,14 +475,14 @@ pub fn mesh_entity(w: &mut Writer, m: &PolyMesh, layer: &str) {
     w.pair("20", "0");
     w.pair("30", "0");
     w.pair("70", "64");
-    w.pair("71", &ns(count as f64));
-    w.pair("72", &ns(m.faces.len() as f64));
+    w.pair_ns("71", count as f64);
+    w.pair_ns("72", m.faces.len() as f64);
     for i in (0..m.xyz.len()).step_by(3) {
         start(w, "VERTEX", layer, None, Some("AcDbVertex"));
         sub(w, "AcDbPolyFaceMeshVertex");
-        w.pair("10", &num(m.xyz[i]));
-        w.pair("20", &num(m.xyz[i + 1]));
-        w.pair("30", &num(m.xyz[i + 2]));
+        w.pair_num("10", m.xyz[i]);
+        w.pair_num("20", m.xyz[i + 1]);
+        w.pair_num("30", m.xyz[i + 2]);
         w.pair("70", "192");
     }
     for f in &m.faces {
@@ -460,9 +491,9 @@ pub fn mesh_entity(w: &mut Writer, m: &PolyMesh, layer: &str) {
         w.pair("20", "0");
         w.pair("30", "0");
         w.pair("70", "128");
-        w.pair("71", &ns(f[0] + 1.0));
-        w.pair("72", &ns(f[1] + 1.0));
-        w.pair("73", &ns(f[2] + 1.0));
+        w.pair_ns("71", f[0] + 1.0);
+        w.pair_ns("72", f[1] + 1.0);
+        w.pair_ns("73", f[2] + 1.0);
     }
     start(w, "SEQEND", layer, None, None);
 }
@@ -475,16 +506,16 @@ pub fn spline(w: &mut Writer, control: &[Pt], degree: f64, knots: &[f64], layer:
     w.pair("220", "0");
     w.pair("230", "1");
     w.pair("70", "8");
-    w.pair("71", &ns(degree));
-    w.pair("72", &ns(knots.len() as f64));
-    w.pair("73", &ns(control.len() as f64));
+    w.pair_ns("71", degree);
+    w.pair_ns("72", knots.len() as f64);
+    w.pair_ns("73", control.len() as f64);
     w.pair("74", "0");
     for k in knots {
-        w.pair("40", &num(*k));
+        w.pair_num("40", *k);
     }
     for p in control {
-        w.pair("10", &num(p.x));
-        w.pair("20", &num(p.y));
+        w.pair_num("10", p.x);
+        w.pair_num("20", p.y);
         w.pair("30", "0");
     }
 }
@@ -511,10 +542,10 @@ pub fn arc(w: &mut Writer, s: &Shape, layer: &str, ltype: Option<&str>) -> R<boo
 
     if circular && full {
         start(w, "CIRCLE", layer, ltype, Some("AcDbCircle"));
-        w.pair("10", &num(c.x));
-        w.pair("20", &num(c.y));
+        w.pair_num("10", c.x);
+        w.pair_num("20", c.y);
         w.pair("30", "0");
-        w.pair("40", &num(rx));
+        w.pair_num("40", rx);
         return Ok(true);
     }
     if circular {
@@ -522,28 +553,28 @@ pub fn arc(w: &mut Writer, s: &Shape, layer: &str, ltype: Option<&str>) -> R<boo
         let lo = if sweep > 0.0 { a0 } else { a0 + sweep };
         let hi = lo + sweep.abs();
         start(w, "ARC", layer, ltype, Some("AcDbCircle"));
-        w.pair("10", &num(c.x));
-        w.pair("20", &num(c.y));
+        w.pair_num("10", c.x);
+        w.pair_num("20", c.y);
         w.pair("30", "0");
-        w.pair("40", &num(rx));
+        w.pair_num("40", rx);
         sub(w, "AcDbArc");
-        w.pair("50", &num(norm_deg(lo)));
-        w.pair("51", &num(norm_deg(hi)));
+        w.pair_num("50", norm_deg(lo));
+        w.pair_num("51", norm_deg(hi));
         return Ok(true);
     }
     if w.ctx.is_some() && js::min(rx, ry) > 0.0 {
         // a file after R12 has ELLIPSE, which takes the major axis, the ratio and the parameters in radians
         let f = ellipse_frame_of(rx, ry, a0, sweep, full);
         start(w, "ELLIPSE", layer, ltype, Some("AcDbEllipse"));
-        w.pair("10", &num(c.x));
-        w.pair("20", &num(c.y));
+        w.pair_num("10", c.x);
+        w.pair_num("20", c.y);
         w.pair("30", "0");
-        w.pair("11", &num(f.major.x));
-        w.pair("21", &num(f.major.y));
+        w.pair_num("11", f.major.x);
+        w.pair_num("21", f.major.y);
         w.pair("31", "0");
-        w.pair("40", &num(f.ratio));
-        w.pair("41", &num(f.start));
-        w.pair("42", &num(f.end));
+        w.pair_num("40", f.ratio);
+        w.pair_num("41", f.start);
+        w.pair_num("42", f.end);
         return Ok(true);
     }
     // R12 has no elliptical arc: approximate it with a polyline (closed when the ellipse is complete).
@@ -636,12 +667,12 @@ pub fn mtext(w: &mut Writer, s: &Shape, laid: &TextBaselines, layer: &str) -> R<
     let units: Vec<u16> = body.encode_utf16().collect();
     let pieces: Vec<&[u16]> = units.chunks(MTEXT_PIECE).collect();
     start(w, "MTEXT", layer, None, Some("AcDbMText"));
-    w.pair("10", &num(at.x));
-    w.pair("20", &num(at.y));
+    w.pair_num("10", at.x);
+    w.pair_num("20", at.y);
     w.pair("30", "0");
-    w.pair("40", &num(laid.size * 0.72));
+    w.pair_num("40", laid.size * 0.72);
     w.pair("41", "0");
-    w.pair("71", &ns((row - 1.0) * 3.0 + column));
+    w.pair_ns("71", (row - 1.0) * 3.0 + column);
     w.pair("72", "1");
     let last = pieces.len().saturating_sub(1);
     for (i, p) in pieces.iter().enumerate() {
@@ -652,8 +683,8 @@ pub fn mtext(w: &mut Writer, s: &Shape, laid: &TextBaselines, layer: &str) -> R<
         }
     }
     let rad = (laid.angle * std::f64::consts::PI) / 180.0;
-    w.pair("11", &num(js::cos(rad)));
-    w.pair("21", &num(js::sin(rad)));
+    w.pair_num("11", js::cos(rad));
+    w.pair_num("21", js::sin(rad));
     w.pair("31", "0");
     Ok(true)
 }
@@ -661,20 +692,20 @@ pub fn mtext(w: &mut Writer, s: &Shape, laid: &TextBaselines, layer: &str) -> R<
 /// One TEXT entity. A file after R12 always gives the alignment point and repeats the subclass marker after it.
 pub fn text_entity(w: &mut Writer, layer: &str, at: Pt, size: f64, value: &[u16], angle: f64, just: u32) {
     start(w, "TEXT", layer, None, Some("AcDbText"));
-    w.pair("10", &num(at.x));
-    w.pair("20", &num(at.y));
+    w.pair_num("10", at.x);
+    w.pair_num("20", at.y);
     w.pair("30", "0");
-    w.pair("40", &num(size));
+    w.pair_num("40", size);
     w.pair_units("1", value);
     if truthy_num(angle) {
-        w.pair("50", &num(angle));
+        w.pair_num("50", angle);
     }
     if just != 0 {
-        w.pair("72", &ns(just as f64));
+        w.pair_ns("72", just as f64);
     }
     if just != 0 || w.ctx.is_some() {
-        w.pair("11", &num(at.x));
-        w.pair("21", &num(at.y));
+        w.pair_num("11", at.x);
+        w.pair_num("21", at.y);
         w.pair("31", "0");
     }
     sub(w, "AcDbText");
@@ -691,13 +722,13 @@ pub fn mesh3d(w: &mut Writer, rgb: f64, triangles: &[f32], layer: &str) {
 pub fn insert(w: &mut Writer, name: &str, layer: &str, at: &InsertAt) {
     start(w, "INSERT", layer, None, Some("AcDbBlockReference"));
     w.pair("2", name);
-    w.pair("10", &precise_num(at.x));
-    w.pair("20", &precise_num(at.y));
+    w.pair_precise("10", at.x);
+    w.pair_precise("20", at.y);
     w.pair("30", "0");
-    w.pair("41", &precise_num(at.sx));
-    w.pair("42", &precise_num(at.sy));
+    w.pair_precise("41", at.sx);
+    w.pair_precise("42", at.sy);
     w.pair("43", "1");
-    w.pair("50", &precise_num(at.rot));
+    w.pair_precise("50", at.rot);
 }
 
 /// A 3D INSERT of a block: its insertion point in its object coordinate system, its three scales, its turn and its extrusion.
@@ -705,16 +736,16 @@ pub fn insert3(w: &mut Writer, name: &str, layer: &str, at: &Insert3D) {
     w.pen = None;
     start(w, "INSERT", layer, None, Some("AcDbBlockReference"));
     w.pair("2", name);
-    w.pair("10", &precise_num(at.at.x));
-    w.pair("20", &precise_num(at.at.y));
-    w.pair("30", &precise_num(at.at.z));
-    w.pair("41", &precise_num(at.sx));
-    w.pair("42", &precise_num(at.sy));
-    w.pair("43", &precise_num(at.sz));
-    w.pair("50", &precise_num(at.rot));
-    w.pair("210", &precise_num(at.ext.x));
-    w.pair("220", &precise_num(at.ext.y));
-    w.pair("230", &precise_num(at.ext.z));
+    w.pair_precise("10", at.at.x);
+    w.pair_precise("20", at.at.y);
+    w.pair_precise("30", at.at.z);
+    w.pair_precise("41", at.sx);
+    w.pair_precise("42", at.sy);
+    w.pair_precise("43", at.sz);
+    w.pair_precise("50", at.rot);
+    w.pair_precise("210", at.ext.x);
+    w.pair_precise("220", at.ext.y);
+    w.pair_precise("230", at.ext.z);
 }
 
 /// An INSERT's placement in 2D (dxfBlocks.ts's InsertAt).
@@ -762,15 +793,15 @@ pub struct ViewportSpec {
 pub fn viewport_entity(w: &mut Writer, v: &ViewportSpec) {
     w.pen = None; // a viewport has no pen of its own
     start(w, "VIEWPORT", "0", None, Some("AcDbViewport"));
-    w.pair("10", &num(v.centre.x));
-    w.pair("20", &num(v.centre.y));
+    w.pair_num("10", v.centre.x);
+    w.pair_num("20", v.centre.y);
     w.pair("30", "0");
-    w.pair("40", &num(v.width));
-    w.pair("41", &num(v.height));
+    w.pair_num("40", v.width);
+    w.pair_num("41", v.height);
     w.pair("68", "1");
-    w.pair("69", &ns(v.id));
-    w.pair("12", &num(v.at.x));
-    w.pair("22", &num(v.at.y));
+    w.pair_ns("69", v.id);
+    w.pair_num("12", v.at.x);
+    w.pair_num("22", v.at.y);
     w.pair("16", "0");
     w.pair("26", "0");
     w.pair("36", "1");
@@ -780,7 +811,7 @@ pub fn viewport_entity(w: &mut Writer, v: &ViewportSpec) {
     w.pair("42", "0");
     w.pair("43", "0");
     w.pair("44", "0");
-    w.pair("45", &num(v.view_height));
+    w.pair_num("45", v.view_height);
     w.pair("50", "0");
     w.pair("51", "0");
     for h in &v.frozen {

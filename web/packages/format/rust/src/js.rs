@@ -710,66 +710,235 @@ pub fn parse_int(s: &str, radix: u32) -> f64 {
     }
 }
 
-/// Number.prototype.toString(): the shortest digits that read back as the number, laid out as JavaScript does
-/// (1e21 and up and below 1e-6 with an exponent, "-0" as "0").
-pub fn num_to_string(x: f64) -> String {
+/// A fixed buffer for core::fmt's output, so the shortest digits come out of `{:e}` with no heap.
+struct Stack {
+    buf: [u8; 40],
+    len: usize,
+}
+
+impl core::fmt::Write for Stack {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let end = self.len + s.len();
+        if end > self.buf.len() {
+            return Err(core::fmt::Error);
+        }
+        self.buf[self.len..end].copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+
+/// The text of one number, built in a stack buffer and then appended to a String.
+struct Line {
+    buf: [u8; 96],
+    len: usize,
+}
+
+impl Line {
+    #[inline]
+    fn byte(&mut self, b: u8) {
+        self.buf[self.len] = b;
+        self.len += 1;
+    }
+
+    /// v in decimal, no leading zeros (v = 0 gives "0")
+    fn decimal(&mut self, mut v: u64) {
+        let mut tmp = [0u8; 20];
+        let mut i = tmp.len();
+        loop {
+            i -= 1;
+            tmp[i] = b'0' + (v % 10) as u8;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        for &b in &tmp[i..] {
+            self.byte(b);
+        }
+    }
+
+    fn flush(&self, out: &mut String) {
+        // only ASCII is ever written here
+        out.push_str(core::str::from_utf8(&self.buf[..self.len]).unwrap_or(""));
+    }
+}
+
+/// The shortest digits that read back as a (finite, above 0), into `digits`: their count, and the position of the
+/// point (the value is 0.d1 d2 … × 10^n). Rust's `{:e}` gives the shortest digits; where two of them are equally
+/// near the number Rust takes the larger, JavaScript the even one.
+fn shortest_digits(a: f64, digits: &mut [u8; 20]) -> (usize, i32) {
+    if let Some(found) = decimal_grid_digits(a, digits) {
+        return found;
+    }
+    let mut s = Stack { buf: [0; 40], len: 0 };
+    let _ = core::fmt::Write::write_fmt(&mut s, format_args!("{:e}", a));
+    let text = &s.buf[..s.len];
+    let e_at = text.iter().position(|&c| c == b'e').unwrap_or(text.len());
+    let mut k = 0;
+    for &c in &text[..e_at] {
+        if c != b'.' && k < digits.len() {
+            digits[k] = c;
+            k += 1;
+        }
+    }
+    let (mut neg, mut exp) = (false, 0i32);
+    for &c in text.iter().skip(e_at + 1) {
+        match c {
+            b'-' => neg = true,
+            b'0'..=b'9' => exp = exp * 10 + (c - b'0') as i32,
+            _ => {}
+        }
+    }
+    let signed = if neg { -exp } else { exp };
+    let n = signed + 1;
+    let last = digits[k - 1];
+    if last % 2 == 1 && k <= 18 {
+        let mut d = digits[..k].iter().fold(0u64, |acc, &c| acc * 10 + (c - b'0') as u64);
+        let q = n - k as i32 - 1;
+        let mut changed = None;
+        if equals_decimal(a, d * 10 - 5, q) {
+            changed = Some(d - 1);
+        } else if last != b'9' && equals_decimal(a, d * 10 + 5, q) {
+            changed = Some(d + 1);
+        }
+        if let Some(v) = changed {
+            // the same number of digits as before (a 1 going to 0 cannot be the shortest digits of a number above 0)
+            if v > 0 {
+                d = v;
+                for i in (0..k).rev() {
+                    digits[i] = b'0' + (d % 10) as u8;
+                    d /= 10;
+                }
+            }
+        }
+    }
+    (k, n)
+}
+
+/// The shortest digits of a (finite, above 0, not whole) for the common case: a decimal N × 10^-p with a few digits
+/// after the point that reads back as a. Each p from 1 up is tried with the nearest whole N; when a's rounding
+/// interval is narrower than one unit of 10^-p, at most one whole N reads back, so that N is the one JavaScript
+/// picks (the shortest, and the nearest among shortest). Anything else (a wider interval, more than 15 digits, a
+/// trailing zero, two candidates) gives None and the caller takes the exact path.
+fn decimal_grid_digits(a: f64, digits: &mut [u8; 20]) -> Option<(usize, i32)> {
+    let ulp = f64::from_bits(a.to_bits() + 1) - a;
+    let mut s = 1.0f64; // 10^p, exact up to 10^22
+    for p in 1..=15u32 {
+        s *= 10.0;
+        if 2.0 * ulp * s >= 1.0 {
+            return None;
+        }
+        let t = a * s;
+        let n0 = t.round();
+        if n0 >= 1e15 {
+            return None;
+        }
+        // a decimal that reads back as a lies within half an ulp of a × 10^p (a little more with the rounding of t):
+        // a candidate further off than that is skipped without the division
+        let reach = 4.0 * ulp * s;
+        let mut found = None;
+        let mut count = 0;
+        for k in [n0 - 1.0, n0, n0 + 1.0] {
+            // k / s is the nearest double to the decimal k × 10^-p, which is what reading the decimal gives
+            if k >= 1.0 && (t - k).abs() <= reach && k / s == a {
+                count += 1;
+                found = Some(k);
+            }
+        }
+        match (count, found) {
+            (0, _) => continue,
+            (1, Some(k)) => {
+                let mut v = k as u64;
+                if v % 10 == 0 {
+                    return None;
+                }
+                let mut len = 0;
+                let mut t = v;
+                while t > 0 {
+                    len += 1;
+                    t /= 10;
+                }
+                for i in (0..len).rev() {
+                    digits[i] = b'0' + (v % 10) as u8;
+                    v /= 10;
+                }
+                return Some((len, len as i32 - p as i32));
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Writes `x` as text into `out`: JavaScript's String(number), the same characters as `num_to_string`, with no heap
+/// work of its own (the digits come out of a stack buffer).
+pub fn push_num(out: &mut String, x: f64) {
     if x.is_nan() {
-        return "NaN".into();
+        out.push_str("NaN");
+        return;
     }
     if x == 0.0 {
-        return "0".into();
+        out.push('0');
+        return;
     }
     if x.is_infinite() {
-        return if x > 0.0 { "Infinity" } else { "-Infinity" }.into();
+        out.push_str(if x > 0.0 { "Infinity" } else { "-Infinity" });
+        return;
     }
-    // Rust's {:e} gives the shortest digits that read back, as JavaScript's own does
-    let e = format!("{:e}", x.abs());
-    let (mant, exp) = e.split_once('e').unwrap_or((&e, "0"));
-    let exp: i32 = exp.parse().unwrap_or(0);
-    let mut digits: String = mant.chars().filter(|c| *c != '.').collect();
-    let k = digits.len() as i32;
-    let n = exp + 1;
-    // Rust takes the larger of two digit strings equally near the number; JavaScript the even one
-    let last = digits.as_bytes()[k as usize - 1];
-    if last % 2 == 1 && k <= 18 {
-        let d: u64 = digits.parse().unwrap_or(0);
-        if equals_decimal(x.abs(), d * 10 - 5, n - k - 1) {
-            digits = (d - 1).to_string();
-        } else if last != b'9' && equals_decimal(x.abs(), d * 10 + 5, n - k - 1) {
-            digits = (d + 1).to_string();
-        }
-    }
-    let mut out = String::with_capacity(k as usize + 8);
+    let mut line = Line { buf: [0; 96], len: 0 };
     if x < 0.0 {
-        out.push('-');
+        line.byte(b'-');
     }
+    let a = x.abs();
+    // a whole number below 2^53 is its own shortest digits, padded with no zeros: its digits as they stand
+    if a.fract() == 0.0 && a < 9007199254740992.0 {
+        line.decimal(a as u64);
+        line.flush(out);
+        return;
+    }
+    let mut digits = [0u8; 20];
+    let (k, n) = shortest_digits(a, &mut digits);
+    let digits = &digits[..k];
+    let k = k as i32;
     if k <= n && n <= 21 {
-        out.push_str(&digits);
+        for &b in digits {
+            line.byte(b);
+        }
         for _ in 0..(n - k) {
-            out.push('0');
+            line.byte(b'0');
         }
     } else if 0 < n && n <= 21 {
-        out.push_str(&digits[..n as usize]);
-        out.push('.');
-        out.push_str(&digits[n as usize..]);
-    } else if -6 < n && n <= 0 {
-        out.push_str("0.");
-        for _ in 0..(-n) {
-            out.push('0');
+        for &b in &digits[..n as usize] {
+            line.byte(b);
         }
-        out.push_str(&digits);
+        line.byte(b'.');
+        for &b in &digits[n as usize..] {
+            line.byte(b);
+        }
+    } else if -6 < n && n <= 0 {
+        line.byte(b'0');
+        line.byte(b'.');
+        for _ in 0..(-n) {
+            line.byte(b'0');
+        }
+        for &b in digits {
+            line.byte(b);
+        }
     } else {
         let e = n - 1;
-        out.push_str(&digits[..1]);
+        line.byte(digits[0]);
         if k > 1 {
-            out.push('.');
-            out.push_str(&digits[1..]);
+            line.byte(b'.');
+            for &b in &digits[1..] {
+                line.byte(b);
+            }
         }
-        out.push('e');
-        out.push(if e >= 0 { '+' } else { '-' });
-        out.push_str(&e.abs().to_string());
+        line.byte(b'e');
+        line.byte(if e >= 0 { b'+' } else { b'-' });
+        line.decimal(e.unsigned_abs() as u64);
     }
-    out
+    line.flush(out);
 }
 
 /// x (finite, not 0) as m × 2^e exactly, m odd.
@@ -815,18 +984,126 @@ fn is_tie(x: f64, digits: u32) -> bool {
     m != 0 && e == -(digits as i64 + 1)
 }
 
-/// Number.prototype.toFixed(digits): the number with that many digits after the point, rounded half up on its
-/// exact value; from 1e21 up, as toString.
-pub fn to_fixed(x: f64, digits: u32) -> String {
+/// round-half-up of a × 10^digits, exactly (the number toFixed writes, without its point), for a finite a in
+/// [0, 1e15) and digits ≤ 22: a = m × 2^e, so the scaled value is m × 10^digits / 2^-e, computed in 128 bits.
+fn scaled_round(a: f64, digits: u32) -> u128 {
+    if a == 0.0 {
+        return 0;
+    }
+    let (m, e) = odd_parts(a);
+    if digits <= 3 {
+        // 128-bit arithmetic is slow in WebAssembly: m × 10^digits is below 2^63 here, and a is below 1e15
+        let num = m * POW10[digits as usize];
+        if e >= 0 {
+            return ((m << e) * POW10[digits as usize]) as u128;
+        }
+        let sh = -e;
+        if sh >= 64 {
+            // num < 2^63, so num / 2^64 + 1/2 is under 1
+            return 0;
+        }
+        return ((num + (1u64 << (sh - 1))) >> sh) as u128;
+    }
+    let p = 10u128.pow(digits);
+    if e >= 0 {
+        // a is a whole number below 1e15: its digits shifted, no rounding
+        return ((m as u128) << e) * p;
+    }
+    let sh = -e;
+    if sh >= 128 {
+        // below 2^-128 × 2^127 the scaled value is under a half
+        return 0;
+    }
+    let num = m as u128 * p; // m < 2^53 and p ≤ 10^22, so below 2^127
+    (num + (1u128 << (sh - 1))) >> sh
+}
+
+/// 10^0 to 10^19, as u64
+const POW10: [u64; 20] = [
+    1,
+    10,
+    100,
+    1_000,
+    10_000,
+    100_000,
+    1_000_000,
+    10_000_000,
+    100_000_000,
+    1_000_000_000,
+    10_000_000_000,
+    100_000_000_000,
+    1_000_000_000_000,
+    10_000_000_000_000,
+    100_000_000_000_000,
+    1_000_000_000_000_000,
+    10_000_000_000_000_000,
+    100_000_000_000_000_000,
+    1_000_000_000_000_000_000,
+    10_000_000_000_000_000_000,
+];
+
+/// Writes x (finite, not beyond 1e21) with `digits` digits after the point, as Number.prototype.toFixed: the
+/// characters `to_fixed` gives, with no heap work of its own for a number in [0, 1e15) and digits ≤ 22.
+pub fn push_fixed(out: &mut String, x: f64, digits: u32) {
     if x.is_nan() {
-        return "NaN".into();
+        out.push_str("NaN");
+        return;
     }
     if x.abs() >= 1e21 || x.is_infinite() {
-        return num_to_string(x);
+        push_num(out, x);
+        return;
     }
-    let neg = x < 0.0;
+    // -0.0001.toFixed(2) is "-0.00": JavaScript keeps the sign of any number below 0
+    if x < 0.0 {
+        out.push('-');
+    }
     let a = x.abs();
-    let mut s = if is_tie(a, digits) {
+    if digits <= 22 && a < 1e15 {
+        let n = scaled_round(a, digits);
+        let mut tmp = [0u8; 40];
+        let mut i = tmp.len();
+        if n <= u64::MAX as u128 {
+            let mut v = n as u64;
+            loop {
+                i -= 1;
+                tmp[i] = b'0' + (v % 10) as u8;
+                v /= 10;
+                if v == 0 {
+                    break;
+                }
+            }
+        } else {
+            let mut v = n;
+            loop {
+                i -= 1;
+                tmp[i] = b'0' + (v % 10) as u8;
+                v /= 10;
+                if v == 0 {
+                    break;
+                }
+            }
+        }
+        let dig = &tmp[i..];
+        let d = digits as usize;
+        let width = dig.len().max(d + 1);
+        let pad = width - dig.len();
+        let mut line = Line { buf: [0; 96], len: 0 };
+        for j in 0..width {
+            if d > 0 && j == width - d {
+                line.byte(b'.');
+            }
+            line.byte(if j < pad { b'0' } else { dig[j - pad] });
+        }
+        line.flush(out);
+        return;
+    }
+    out.push_str(&slow_fixed(a, digits));
+}
+
+/// toFixed for the numbers push_fixed's fast path leaves out (from 1e15 up, or more than 22 digits): Rust's
+/// formatting, with the halves it rounds to even fixed up, as toFixed rounds them up.
+fn slow_fixed(a: f64, digits: u32) -> String {
+    if is_tie(a, digits) {
         // exact at digits + 1, ending in 5: drop the 5 and carry one into the last digit kept
         let mut t: Vec<u8> = format!("{:.*}", digits as usize + 1, a).into_bytes();
         t.pop();
@@ -852,11 +1129,22 @@ pub fn to_fixed(x: f64, digits: u32) -> String {
         String::from_utf8(t).unwrap_or_default()
     } else {
         format!("{:.*}", digits as usize, a)
-    };
-    // -0.0001.toFixed(2) is "-0.00": JavaScript keeps the sign of any number below 0
-    if neg {
-        s.insert(0, '-');
     }
+}
+
+/// Number.prototype.toString(): the shortest digits that read back as the number, laid out as JavaScript does
+/// (1e21 and up and below 1e-6 with an exponent, "-0" as "0").
+pub fn num_to_string(x: f64) -> String {
+    let mut s = String::with_capacity(24);
+    push_num(&mut s, x);
+    s
+}
+
+/// Number.prototype.toFixed(digits): the number with that many digits after the point, rounded half up on its
+/// exact value; from 1e21 up, as toString.
+pub fn to_fixed(x: f64, digits: u32) -> String {
+    let mut s = String::with_capacity(24);
+    push_fixed(&mut s, x, digits);
     s
 }
 

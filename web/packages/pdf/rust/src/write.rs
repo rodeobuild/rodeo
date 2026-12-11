@@ -131,23 +131,7 @@ fn escape_byte(b: u32, out: &mut String) {
 
 /// write.ts's num: up to 3 decimals, trailing zeros stripped; NaN and infinities give "0".
 fn num(v: f64) -> String {
-    if !v.is_finite() {
-        return "0".to_string();
-    }
-    let mut s = js::to_fixed(v, 3);
-    if s.contains('.') {
-        while s.ends_with('0') {
-            s.pop();
-        }
-        if s.ends_with('.') {
-            s.pop();
-        }
-    }
-    if s == "-0" {
-        "0".to_string()
-    } else {
-        s
-    }
+    crate::write_draw::num(v)
 }
 
 /// `${n}` for a JavaScript number.

@@ -3,6 +3,8 @@
 
 use rodeo_format::{earcut::earcut, geometry::triangulate, js, polyclip, text, tree, Value};
 
+mod old_num;
+
 /// a MultiPolygon as Value lists: polygons of rings, each ring a flat list of x, y
 fn multi_poly(v: &Value) -> polyclip::MultiPoly {
     v.as_arr()
@@ -257,6 +259,56 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 Ok(m) => Value::Arr(vec![Value::Bool(true), multi_value(&m)]),
                 Err(message) => Value::Arr(vec![Value::Bool(false), Value::Str(message)]),
             }
+        }
+        // push_num and push_fixed into one String, the numbers' texts joined by "|" (the check compares that)
+        41 => {
+            let mut s = String::new();
+            for (i, x) in nums(&input).into_iter().enumerate() {
+                if i > 0 {
+                    s.push('|');
+                }
+                js::push_num(&mut s, x);
+            }
+            Value::Str(s)
+        }
+        42 => {
+            let d = input.at(1).as_f64().unwrap_or(0.0) as u32;
+            let mut s = String::new();
+            for (i, x) in nums(input.at(0)).into_iter().enumerate() {
+                if i > 0 {
+                    s.push('|');
+                }
+                js::push_fixed(&mut s, x, d);
+            }
+            Value::Str(s)
+        }
+        // timing, a loop inside the module (the old functions against the push variants, on the same numbers): the
+        // total length of the texts, so nothing crosses back per number
+        43 => Value::Num(nums(&input).into_iter().map(|x| old_num::old_num_to_string(x).len() as f64).sum()),
+        44 => {
+            let mut s = String::with_capacity(32);
+            let mut total = 0usize;
+            for x in nums(&input) {
+                s.clear();
+                js::push_num(&mut s, x);
+                total += s.len();
+            }
+            Value::Num(total as f64)
+        }
+        45 => {
+            let d = input.at(1).as_f64().unwrap_or(0.0) as u32;
+            Value::Num(nums(input.at(0)).into_iter().map(|x| old_num::old_to_fixed(x, d).len() as f64).sum())
+        }
+        46 => {
+            let d = input.at(1).as_f64().unwrap_or(0.0) as u32;
+            let mut s = String::with_capacity(32);
+            let mut total = 0usize;
+            for x in nums(input.at(0)) {
+                s.clear();
+                js::push_fixed(&mut s, x, d);
+                total += s.len();
+            }
+            Value::Num(total as f64)
         }
         _ => return Err(format!("no operation {op}")),
     })

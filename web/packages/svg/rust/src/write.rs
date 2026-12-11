@@ -36,22 +36,30 @@ const PART_CHARS: usize = 16 * 1024 * 1024;
 
 /// SVG's number text: up to 3 decimals, trailing zeros stripped (num in write.ts).
 pub fn num_text(v: f64) -> String {
+    let mut s = String::with_capacity(12);
+    push_num_text(&mut s, v);
+    s
+}
+
+/// `num_text` appended to `out`: the same characters, with no string of its own.
+pub fn push_num_text(out: &mut String, v: f64) {
     if !v.is_finite() {
-        return "0".into();
+        out.push('0');
+        return;
     }
-    let mut s = js::to_fixed(v, 3);
-    if s.contains('.') {
-        while s.ends_with('0') {
-            s.pop();
+    let start = out.len();
+    js::push_fixed(out, v, 3);
+    if out[start..].contains('.') {
+        while out.ends_with('0') {
+            out.pop();
         }
-        if s.ends_with('.') {
-            s.pop();
+        if out.ends_with('.') {
+            out.pop();
         }
     }
-    if s == "-0" {
-        "0".into()
-    } else {
-        s
+    if &out[start..] == "-0" {
+        out.truncate(start);
+        out.push('0');
     }
 }
 

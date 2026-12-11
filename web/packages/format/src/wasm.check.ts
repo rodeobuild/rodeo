@@ -327,7 +327,78 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   const halves = Array.from({ length: 2000 }, (_, i) => (i - 1000) / 8 + (i % 3 === 0 ? 1e-9 : 0));
   for (const digits of [0, 1, 2]) same(`toFixed(${digits}) on ties`, run(4, [halves, digits]), halves.map((x) => x.toFixed(digits)), halves);
 
+  // the push variants (push_num, push_fixed) append the same text into one String, numbers joined by "|"
+  {
+    const view = new DataView(new ArrayBuffer(8));
+    /** v and the next doubles up and down */
+    const neighbours = (v: number): number[] => {
+      view.setFloat64(0, v);
+      const b = view.getBigUint64(0);
+      view.setBigUint64(0, b + 1n);
+      const up = view.getFloat64(0);
+      view.setBigUint64(0, b - 1n);
+      return [v, up, view.getFloat64(0)];
+    };
+    const many: number[] = [];
+    for (let i = 0; i < 400_000 * rounds; i++) many.push(anyDouble());
+    for (let e = -323; e <= 308; e++) for (const v of neighbours(Number(`1e${e}`))) many.push(v, -v);
+    for (const base of [2 ** 53, 1e21, 1e15, 2 ** 31, 2 ** 32, 2 ** 63, 2 ** 64]) for (let k = -5; k <= 5; k++) many.push(base + k);
+    for (let i = 0; i < 100_000; i++) many.push((int(2_000_001) - 1_000_000) / 10 ** int(12), (rand() * 2 ** 52) * 2 ** -int(60));
+    many.push(...SPECIAL, Number.MAX_VALUE, -Number.MAX_VALUE, Number.MIN_VALUE, 2 ** -1074 * 3, 2 ** 1023 * 1.5);
+    same(`push_num into one String (${many.length} numbers)`, run(41, many), many.map(String).join("|"), many);
+    // toFixed: the halves (odd m over 2^(digits+1), exact in binary) and the decimals k + 0.5 × 10^-digits, for every
+    // digit count from 0 to 25, then 30 and 100 on a slice
+    for (const digits of [...Array.from({ length: 26 }, (_, d) => d), 30, 100]) {
+      const xsD: number[] = [];
+      const n = digits <= 25 ? 4000 : 500;
+      for (let i = 0; i < n; i++) {
+        const odd = Math.floor(rand() * 2 ** 52) * 2 + 1;
+        xsD.push(odd * 2 ** -(Math.min(digits, 1074) + 1), -(odd * 2 ** -(Math.min(digits, 1074) + 1)));
+        xsD.push((int(4001) - 2000 + 0.5) * 10 ** -Math.min(digits, 25));
+        xsD.push(neighbours(odd * 2 ** -(Math.min(digits, 1074) + 1))[1]!);
+      }
+      xsD.push(...many.slice(0, 20_000), ...SPECIAL);
+      same(`push_fixed(${digits}) into one String (${xsD.length} numbers)`, run(42, [xsD, digits]), xsD.map((x) => x.toFixed(digits)).join("|"), xsD);
+    }
+  }
+
   same("x | 0", run(13, xs), xs.map((x) => x | 0), xs);
+
+  // timing: a million mixed numbers (whole, two or three decimals, and random digits), the old functions and the push
+  // variants in the module (a loop inside it, only the total length crosses back) against String and toFixed in JavaScript
+  {
+    const mixed: number[] = [];
+    for (let i = 0; i < 1_000_000; i++) {
+      const r = i % 4;
+      mixed.push(r === 0 ? (int(2_000_001) - 1_000_000) / 1000 : r === 1 ? int(100_000) : r === 2 ? rand() * 1000 : int(4_000_001) / 8 - 250_000);
+    }
+    const lengthTs = mixed.reduce((n, x) => n + String(x).length, 0);
+    let t = performance.now();
+    const tsString = mixed.reduce((n, x) => n + String(x).length, 0);
+    const msTsString = performance.now() - t;
+    const best = (fn: () => unknown): { ms: number; value: unknown } => {
+      let ms = Infinity;
+      let value: unknown;
+      for (let k = 0; k < 3; k++) {
+        const s = performance.now();
+        value = fn();
+        ms = Math.min(ms, performance.now() - s);
+      }
+      return { ms, value };
+    };
+    const oldNum = best(() => run(43, mixed));
+    const newNum = best(() => run(44, mixed));
+    check(oldNum.value === lengthTs && newNum.value === lengthTs && tsString === lengthTs, `String(number) of a million mixed numbers: the same lengths in all three (${lengthTs.toLocaleString("en")} characters)`);
+    console.log(`     a million mixed numbers, String: TypeScript ${msTsString.toFixed(0)} ms, module num_to_string (old) ${oldNum.ms.toFixed(0)} ms, push_num ${newNum.ms.toFixed(0)} ms`);
+    const lengthFixed = mixed.reduce((n, x) => n + x.toFixed(3).length, 0);
+    t = performance.now();
+    mixed.reduce((n, x) => n + x.toFixed(3).length, 0);
+    const msTsFixed = performance.now() - t;
+    const oldFixed = best(() => run(45, [mixed, 3]));
+    const newFixed = best(() => run(46, [mixed, 3]));
+    check(oldFixed.value === lengthFixed && newFixed.value === lengthFixed, `toFixed(3) of a million mixed numbers: the same lengths (${lengthFixed.toLocaleString("en")} characters)`);
+    console.log(`     a million mixed numbers, toFixed(3): TypeScript ${msTsFixed.toFixed(0)} ms, module to_fixed (old) ${oldFixed.ms.toFixed(0)} ms, push_fixed ${newFixed.ms.toFixed(0)} ms`);
+  }
   const lists = Array.from({ length: 2000 * rounds }, () => Array.from({ length: int(6) }, () => (rand() < 0.1 ? pick([NaN, Infinity, -Infinity, -0, 0]) : double())));
   same("Math.hypot", run(12, lists), lists.map((l) => Math.hypot(...l)), lists);
   const pairs = Array.from({ length: 2000 }, () => [rand() < 0.3 ? pick([NaN, -0, 0, Infinity]) : double(), rand() < 0.3 ? pick([NaN, -0, 0, -Infinity]) : double()] as const);

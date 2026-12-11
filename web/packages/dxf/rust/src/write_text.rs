@@ -20,31 +20,47 @@ fn units(s: &str) -> usize {
 
 /// Up to 6 decimals, trailing zeros stripped (write.ts's num).
 pub fn num(v: f64) -> String {
+    let mut s = String::with_capacity(16);
+    push_num(&mut s, v);
+    s
+}
+
+/// `num` appended to `out`: the same characters, with no string of its own.
+pub fn push_num(out: &mut String, v: f64) {
     if !v.is_finite() {
-        return "0".into();
+        out.push('0');
+        return;
     }
-    let mut s = js::to_fixed(v, 6);
-    if s.contains('.') {
-        while s.ends_with('0') {
-            s.pop();
+    let start = out.len();
+    js::push_fixed(out, v, 6);
+    if out[start..].contains('.') {
+        while out.ends_with('0') {
+            out.pop();
         }
-        if s.ends_with('.') {
-            s.pop();
+        if out.ends_with('.') {
+            out.pop();
         }
     }
-    if s == "-0" {
-        "0".into()
-    } else {
-        s
+    if &out[start..] == "-0" {
+        out.truncate(start);
+        out.push('0');
     }
 }
 
 /// A DXF number for an INSERT's point, scale or turn (dxfBlocks.ts's preciseNum): 15 significant digits.
 pub fn precise_num(v: f64) -> String {
+    let mut s = String::with_capacity(24);
+    push_precise(&mut s, v);
+    s
+}
+
+/// `precise_num` appended to `out`.
+pub fn push_precise(out: &mut String, v: f64) {
     if !v.is_finite() || v.abs() < 1e-12 {
-        return "0".into();
+        out.push('0');
+        return;
     }
-    js::num_to_string(to_precision(v, 15))
+    js::push_num(out, to_precision(v, 15));
 }
 
 /// Group 1 text (write.ts's dxfString): control characters and DEL become spaces, then the first 255 UTF-16 units, which
