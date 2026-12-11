@@ -916,15 +916,15 @@ export function meridianFaces(w: Wire, out: number[]): boolean {
   return true;
 }
 
-function minusOf(p: Vec3, q: Vec3): Vec3 {
+export function minusOf(p: Vec3, q: Vec3): Vec3 {
   return [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
 }
 
-function dotOf(p: Vec3, q: Vec3): number {
+export function dotOf(p: Vec3, q: Vec3): number {
   return p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
 }
 
-function crossOf(p: Vec3, q: Vec3): Vec3 {
+export function crossOf(p: Vec3, q: Vec3): Vec3 {
   return [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
 }
 
@@ -2290,7 +2290,7 @@ const SIMPLER_CREASE = Math.cos((40 * Math.PI) / 180);
 const SYMBOL_DEFINITION = 16;
 
 /** How many times each symbol definition is placed: an instance in a definition counts once for each time that one is placed. */
-function placementsOf(doc: Model): Map<Rec, number> {
+export function placementsOf(doc: Model): Map<Rec, number> {
   const uses = new Map<Rec, (Rec | null)[]>();
   for (const r of doc.recs) {
     if (r.type !== SYMBOL_INSTANCE) continue;
@@ -2317,18 +2317,36 @@ function placementsOf(doc: Model): Map<Rec, number> {
   return out;
 }
 
-/** simpler geometry by the record it belongs to and which of its geometries it is */
-let simplerCache = new WeakMap<Uint8Array, Map<string, BodyGeometry>>();
+/**
+ * simpler geometry by the record it belongs to and which of its geometries it is; each key lists the geometries it was
+ * made from, and a hit must be made from the same corners, uvs, texture and clamp (sameSource): two meshes that share
+ * their size and first corner are not the same part.
+ */
+let simplerCache = new WeakMap<Uint8Array, Map<string, { from: BodyGeometry; simpler: BodyGeometry }[]>>();
+
+/** Whether two geometries are the same source for forRepeat: the same corners, uvs, texture, texture part and clamp. */
+function sameSource(a: BodyGeometry, b: BodyGeometry): boolean {
+  if (a.triangles.length !== b.triangles.length || a.texture !== b.texture || a.texturePart !== b.texturePart) return false;
+  if (a.edges.length !== b.edges.length) return false;
+  for (let i = 0; i < a.triangles.length; i++) if (!Object.is(a.triangles[i], b.triangles[i])) return false;
+  if (!a.uvs !== !b.uvs) return false;
+  if (a.uvs && b.uvs) {
+    if (a.uvs.length !== b.uvs.length) return false;
+    for (let i = 0; i < a.uvs.length; i++) if (!Object.is(a.uvs[i], b.uvs[i])) return false;
+  }
+  if (!a.textureClamp !== !b.textureClamp) return false;
+  return !a.textureClamp || (a.textureClamp.u === b.textureClamp!.u && a.textureClamp.v === b.textureClamp!.v);
+}
 
 /** `g` as drawn where it is placed `ctx.repeat` times: itself, or simpler when that would take too many triangles. */
-function forRepeat(ctx: Ctx, g: BodyGeometry, owner: Rec): BodyGeometry {
+export function forRepeat(ctx: Ctx, g: BodyGeometry, owner: Rec): BodyGeometry {
   const n = g.triangles.length / 9;
   if (ctx.raw || ctx.repeat <= 1 || n <= REPEAT_FLOOR || n * ctx.repeat <= REPEAT_BUDGET) return g;
   const keep = Math.max(REPEAT_FLOOR, Math.floor(REPEAT_BUDGET / ctx.repeat));
   const key = `${n} ${g.triangles[0]} ${g.triangles[1]} ${g.triangles[2]} ${keep} ${g.texture ?? ""} ${g.texturePart ?? ""}`;
   let cache = simplerCache.get(owner.data);
-  const hit = cache?.get(key);
-  if (hit) return hit;
+  const hit = cache?.get(key)?.find((e) => sameSource(e.from, g));
+  if (hit) return hit.simpler;
   const corners = n * 3;
   const uvs = g.uvs && g.uvs.length === corners * 2 ? g.uvs : undefined;
   const s = simplifyMesh(
@@ -2353,12 +2371,12 @@ function forRepeat(ctx: Ctx, g: BodyGeometry, owner: Rec): BodyGeometry {
   };
   if (uvs) simpler.uvs = Float64Array.from(s.triangles.flatMap((v) => [s.carried[2 * v], s.carried[2 * v + 1]]));
   if (!cache) simplerCache.set(owner.data, (cache = new Map()));
-  cache.set(key, simpler);
+  cache.set(key, [...(cache.get(key) ?? []), { from: g, simpler }]);
   return simpler;
 }
 
 /** The edges of a mesh (vertex points, three vertex numbers a triangle) that are open or where it turns, as pairs of points. */
-function creases(points: readonly number[], triangles: readonly number[]): Float64Array {
+export function creases(points: readonly number[], triangles: readonly number[]): Float64Array {
   const at = (v: number): string => `${points[3 * v]},${points[3 * v + 1]},${points[3 * v + 2]}`;
   const normals: number[][] = [];
   const sides = new Map<string, { a: number; b: number; tris: number[] }>();
@@ -2436,7 +2454,7 @@ function emit(ctx: Ctx, given: BodyGeometry, m: Xf, owner: Rec, topId: string): 
 }
 
 /** A face's opacity: its fill's, lowered to its texture's where the texture is more transparent. */
-function opacityOf(a: Attributes | null, shade: Shade | undefined): number {
+export function opacityOf(a: Attributes | null, shade: Shade | undefined): number {
   const fill = a ? Math.max(0, Math.min(1, a.fillOpacity / 100)) : 1;
   return shade?.opacity !== undefined ? Math.min(fill, shade.opacity) : fill;
 }

@@ -192,3 +192,17 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         _ => Err(format!("no held-drawing operation {op}")),
     }
 }
+
+/// Runs `f` on the records of the drawing held under `id` (slice 9d's build reads them): each record's bytes, and each
+/// record's holder (-1 for a top-level one), as records.rs's tree_parents gives them. The drawing is marked used.
+pub fn with_records<T>(id: f64, f: impl FnOnce(&[&[u8]], &[i32]) -> Result<T, String>) -> Result<T, String> {
+    HELD.with(|h| {
+        let mut files = h.borrow_mut();
+        let Some(e) = files.iter_mut().find(|e| e.id == id) else {
+            return Err(to_typescript("the file was closed"));
+        };
+        e.used = tick();
+        let recs: Vec<&[u8]> = (0..e.starts.len()).map(|i| &e.raw[e.starts[i]..e.ends[i]]).collect();
+        f(&recs, &e.parents)
+    })
+}

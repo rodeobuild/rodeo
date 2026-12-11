@@ -110,6 +110,7 @@ pub mod legacy_probe;
 pub mod legacy_shapes;
 pub mod markers;
 pub mod model3d_solids;
+pub mod model3d_build;
 pub mod model3d_textures;
 pub mod params;
 pub mod plan_lines;
@@ -410,6 +411,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         600..=649 => return model3d_body::call(op, &input),
         720..=779 => return model3d_textures::call(op, &input),
         780..=839 => return model_probe::call(op, &input),
+        940..=999 => return model3d_build::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

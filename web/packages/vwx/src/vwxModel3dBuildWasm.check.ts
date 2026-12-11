@@ -1,0 +1,359 @@
+// Checks vwx.wasm's model3d build pieces (rust/src/model3d_build.rs, ops 947 to 955) against model3d.ts, to the bit. Run
+// from web/:
+//   npx tsx packages/vwx/src/vwxModel3dBuildWasm.check.ts </dev/null
+// Sections: (1) made-up numbers: minusOf, dotOf, crossOf, lowerCornerOf, upperCornerOf, opacityOf, creases on seeded
+// meshes (shared and open edges, flat and turning ones), forRepeat on meshes over the budget (uvs or not, texture parts,
+// clamps, raw), and the cache of forRepeat: a second mesh from the same owner and first corner is its own simpler mesh
+// (the old TypeScript gave the first one's); (2) every public sample (VWX_SAMPLES, default
+// ~/Desktop/openvwx-scratch/version-samples/vwx, recursively): placementsOf of the drawing held in the module against the
+// Model's, and on every object of every layer, its faces' corners and forRepeat at four repeats; (3) made-up records:
+// a sample's records with their types rewritten to symbol instances and definitions, written back as a container, the
+// placements of each against the TypeScript (a TypeScript RangeError must come back with the same message). A difference
+// or a trap fails; a hand-off (HandedToTypeScript) is counted. Ends with timings: placementsOf on the largest sample, and
+// forRepeat and creases on a 300,000-triangle mesh, the TypeScript against the module (warm).
+
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { differ, HandedToTypeScript } from "@rodeo.build/format";
+import { openVwx } from "./index.ts";
+import { readContainer, writeContainer } from "./container.ts";
+import {
+  creases,
+  crossOf,
+  dotOf,
+  forRepeat,
+  lowerCornerOf,
+  minusOf,
+  objectTriangles,
+  opacityOf,
+  placementsOf,
+  upperCornerOf,
+} from "./model3d.ts";
+import type { Model } from "./model.ts";
+import { Rec, splitRecords } from "./records.ts";
+import { wasm } from "./wasm.ts";
+
+const OPEN = 700;
+const CLOSE = 701;
+const PLACEMENTS = 955;
+
+await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
+if (!wasm.inUse()) throw new Error("vwx.wasm did not start");
+
+const t0 = performance.now();
+let failures = 0;
+let compared = 0;
+let handed = 0;
+const shown: string[] = [];
+const fail = (what: string, detail: string) => {
+  failures++;
+  if (shown.length < 20) shown.push(`${what}: ${detail}`);
+};
+
+/** A call's outcome: its value, the error's message, or "handed" when the module gave the call to the TypeScript. */
+type Outcome = { value: unknown } | { error: string } | { handed: true };
+function outcome(op: number, input: unknown[]): Outcome {
+  try {
+    return { value: wasm.strict(op, input) };
+  } catch (e) {
+    if (e instanceof HandedToTypeScript) {
+      handed++;
+      return { handed: true };
+    }
+    return { error: (e as Error).message };
+  }
+}
+
+/** The TypeScript's outcome of a call: its value or its error's message. */
+function tsOutcome(f: () => unknown): Outcome {
+  try {
+    return { value: f() };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** Compares a module outcome with the TypeScript's: values to the bit, errors by message. */
+function compare(what: string, got: Outcome, ts: Outcome): void {
+  if ("handed" in got) return;
+  compared++;
+  if ("error" in got || "error" in ts) {
+    if (!("error" in got) || !("error" in ts) || got.error !== ts.error) {
+      fail(what, `error ${"error" in got ? got.error : "none"} against ${"error" in ts ? ts.error : "a value"}`);
+    }
+    return;
+  }
+  const d = differ(got.value, (ts as { value: unknown }).value, what);
+  if (d) fail(what, d);
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rand = mulberry32(9);
+
+// ---- (1) made-up numbers --------------------------------------------------------------------------------------------
+
+const SPECIAL = [0, -0, 1, -1, 0.5, 1e300, -1e-300, NaN, Infinity, -Infinity];
+const pick = (): number => (rand() < 0.1 ? SPECIAL[Math.floor(rand() * SPECIAL.length)] : (rand() - 0.5) * 2000);
+
+for (let k = 0; k < 400; k++) {
+  const p: [number, number, number] = [pick(), pick(), pick()];
+  const q: [number, number, number] = [pick(), pick(), pick()];
+  compare("minusOf", outcome(947, [p, q]), tsOutcome(() => minusOf(p, q)));
+  compare("dotOf", outcome(948, [p, q]), tsOutcome(() => dotOf(p, q)));
+  compare("crossOf", outcome(949, [p, q]), tsOutcome(() => crossOf(p, q)));
+}
+
+for (let k = 0; k < 200; k++) {
+  const n = Math.floor(rand() * 40) * 9;
+  const tris = new Float64Array(n);
+  for (let i = 0; i < n; i++) tris[i] = rand() < 0.05 ? SPECIAL[Math.floor(rand() * SPECIAL.length)] : (rand() - 0.5) * 100;
+  compare("lowerCornerOf", outcome(950, [tris]), tsOutcome(() => lowerCornerOf(tris)));
+  compare("upperCornerOf", outcome(951, [tris]), tsOutcome(() => upperCornerOf(tris)));
+}
+
+for (let k = 0; k < 300; k++) {
+  const fill = rand() < 0.2 ? null : [0, 50, 100, 150, -20, NaN, 33.3][Math.floor(rand() * 7)] ?? 1;
+  const shade = rand() < 0.4 ? undefined : [0, 0.5, 1, 2, NaN][Math.floor(rand() * 5)];
+  const attrs = fill === null ? null : { fillOpacity: fill };
+  const shadeObj = shade === undefined ? undefined : { opacity: shade };
+  compare("opacityOf", outcome(952, [fill, shade]), tsOutcome(() => opacityOf(attrs as never, shadeObj as never)));
+}
+
+/** A mesh of `n` triangles on a jittered grid of points, some turning, some open, some flat; points shared between them. */
+function gridMesh(n: number, turn: number): { points: number[]; triangles: number[] } {
+  const side = Math.ceil(Math.sqrt(n)) + 1;
+  const points: number[] = [];
+  for (let j = 0; j < side; j++)
+    for (let i = 0; i < side; i++) points.push(i * 10, j * 10, rand() < turn ? (rand() - 0.5) * 8 : 0);
+  const triangles: number[] = [];
+  for (let t = 0; t < n; t++) {
+    const cell = t >> 1;
+    const i = cell % (side - 1);
+    const j = Math.floor(cell / (side - 1)) % (side - 1);
+    const a = j * side + i;
+    const b = a + 1;
+    const c = a + side;
+    const d = c + 1;
+    if (t % 2 === 0) triangles.push(a, b, c);
+    else triangles.push(b, d, c);
+  }
+  return { points, triangles };
+}
+
+for (const n of [1, 2, 5, 40, 120, 400]) {
+  for (const turn of [0, 0.5, 1]) {
+    const m = gridMesh(n, turn);
+    compare("creases", outcome(953, [m.points, m.triangles]), tsOutcome(() => creases(m.points, m.triangles)));
+  }
+}
+
+/** A BodyGeometry as the TypeScript and the module both take it: the same keys in the same order. */
+function geoOf(triangles: Float64Array, options: { uvs?: boolean; texture?: number; texturePart?: number; clamp?: boolean; edges?: boolean }): never {
+  const g: Record<string, unknown> = { triangles, edges: options.edges ? Float64Array.from(triangles.slice(0, 18)) : new Float64Array(0) };
+  if (options.texture !== undefined) g.texture = options.texture;
+  if (options.texturePart !== undefined) g.texturePart = options.texturePart;
+  if (options.clamp) g.textureClamp = { u: true, v: false };
+  if (options.uvs) g.uvs = Float64Array.from({ length: (triangles.length / 3) * 2 }, (_, i) => (i * 0.37) % 1);
+  return g as never;
+}
+
+const meshOf = (m: { points: number[]; triangles: number[] }): Float64Array => {
+  const t = new Float64Array(m.triangles.length * 3);
+  m.triangles.forEach((v, i) => t.set(m.points.slice(3 * v, 3 * v + 3), 3 * i));
+  return t;
+};
+
+const REPEATS = [1, 2, 50, 600, 5000, 100000];
+for (const n of [30, 1500, 3000]) {
+  const tris = meshOf(gridMesh(n, 0.5));
+  for (const repeat of REPEATS) {
+    for (const options of [{}, { uvs: true }, { texture: 4 }, { texturePart: 2, clamp: true }, { edges: true, texturePart: 1 }, { uvs: true, texture: 0, clamp: true }]) {
+      const owner = new Rec(new Uint8Array(0x80), 0);
+      const g = geoOf(tris, options);
+      const raw = false;
+      compare(`forRepeat ${n} x${repeat} ${JSON.stringify(options)}`, outcome(954, [g, repeat, raw]), tsOutcome(() => forRepeat({ repeat, raw: undefined } as never, g, owner)));
+    }
+  }
+}
+
+// the cache of forRepeat: two meshes of the same size, first corner and texture, from one owner, each its own simpler mesh
+{
+  const owner = new Rec(new Uint8Array(0x80), 0);
+  const a = meshOf(gridMesh(1500, 0));
+  const b = a.slice();
+  for (let i = 9; i < b.length; i++) b[i] = (b[i] + 3.25) % 800;
+  const ctx = { repeat: 5000, raw: undefined } as never;
+  const first = forRepeat(ctx, geoOf(a, {}), owner);
+  const second = forRepeat(ctx, geoOf(b, {}), owner);
+  const fresh = forRepeat({ repeat: 5000, raw: undefined } as never, geoOf(b, {}), new Rec(new Uint8Array(0x80), 0));
+  const d = differ(second.triangles, fresh.triangles, "cache: second mesh against a fresh computation");
+  if (d) fail("forRepeat cache", d);
+  if (differ(first.triangles, second.triangles, "cache")) compared++;
+}
+
+// ---- (2) the public samples ------------------------------------------------------------------------------------------
+
+function walk(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir).sort()) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...walk(p));
+    else if (/\.(vwx|sta)$/i.test(name)) out.push(p);
+  }
+  return out;
+}
+
+/** The TypeScript's placements as [definition record index, count] pairs, in the Map's order. */
+function tsPlacements(doc: Model): number[][] {
+  const index = new Map<Rec, number>(doc.recs.map((r, i) => [r, i]));
+  return [...placementsOf(doc)].map(([def, n]) => [index.get(def)!, n]);
+}
+
+const dir = process.env.VWX_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
+const files = walk(dir).map((p) => ({ path: p, bytes: readFileSync(p), size: statSync(p).size }));
+files.sort((a, b) => a.size - b.size);
+let objects = 0;
+let walkRefused = 0;
+let opened = 0;
+let refused = 0;
+let heldId = 500;
+for (const f of files) {
+  let doc: Model;
+  try {
+    doc = openVwx(f.bytes, f.path).doc as Model;
+  } catch {
+    refused++;
+    continue;
+  }
+  opened++;
+  const id = heldId++;
+  const o = outcome(OPEN, [f.bytes, id]);
+  if (!("value" in o)) {
+    fail(`open ${f.path}`, JSON.stringify(o));
+    continue;
+  }
+  compare(`placementsOf ${f.path}`, outcome(PLACEMENTS, [id]), tsOutcome(() => tsPlacements(doc)));
+  for (const layer of doc.layerRecs) {
+    for (const c of layer.children) {
+      objects++;
+      // an object the TypeScript's walk throws on (a sweep's profile that does not read) has no faces to compare
+      let runs: ReturnType<typeof objectTriangles>;
+      try {
+        runs = objectTriangles(doc, c);
+      } catch {
+        walkRefused++;
+        continue;
+      }
+      for (const run of runs) {
+        const tris = run.triangles;
+        compare(`lowerCornerOf ${f.path}`, outcome(950, [tris]), tsOutcome(() => lowerCornerOf(tris)));
+        compare(`upperCornerOf ${f.path}`, outcome(951, [tris]), tsOutcome(() => upperCornerOf(tris)));
+        for (const repeat of [1, 3, 500, 100000]) {
+          const g = geoOf(tris, {});
+          compare(`forRepeat ${f.path} x${repeat}`, outcome(954, [g, repeat, false]), tsOutcome(() => forRepeat({ repeat, raw: undefined } as never, g, c)));
+        }
+      }
+    }
+  }
+  const closed = outcome(CLOSE, [id]);
+  if (!("value" in closed) && !("handed" in closed)) fail(`close ${f.path}`, JSON.stringify(closed));
+}
+console.log(`samples: ${opened} opened, ${refused} refused by the TypeScript, ${objects} top-level objects, ${walkRefused} whose walk the TypeScript refuses`);
+
+// ---- (3) made-up records: the types of a sample's records rewritten, written back as a container ----------------------
+
+let variants = 0;
+for (const f of files.filter((x) => x.size < 2_000_000).slice(0, 12)) {
+  const c = readContainer(f.bytes);
+  if (!("raw" in c)) continue;
+  const recs = splitRecords(c.raw);
+  for (let k = 0; k < 6; k++) {
+    const parts = recs.map((r) => {
+      const d = r.data.slice();
+      if (rand() < 0.3) d[0x19] = rand() < 0.5 ? 15 : 16;
+      if (rand() < 0.1) d[0x8e] = Math.floor(rand() * 12);
+      if (rand() < 0.05) d[0x8f] = Math.floor(rand() * 3);
+      return d;
+    });
+    const raw = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      raw.set(p, at);
+      at += p.length;
+    }
+    const bytes = writeContainer(c.header, raw);
+    let doc: Model;
+    try {
+      doc = openVwx(bytes, f.path).doc as Model;
+    } catch {
+      continue;
+    }
+    const id = heldId++;
+    const o = outcome(OPEN, [bytes, id]);
+    if (!("value" in o)) {
+      if (!("error" in o)) continue;
+      fail(`open made-up ${k} of ${f.path}`, o.error);
+      continue;
+    }
+    variants++;
+    compare(`placementsOf made-up ${k} of ${f.path}`, outcome(PLACEMENTS, [id]), tsOutcome(() => tsPlacements(doc)));
+    outcome(CLOSE, [id]);
+  }
+}
+console.log(`made-up: ${variants} files with placements compared`);
+
+// ---- timings ---------------------------------------------------------------------------------------------------------
+
+const largest = files[files.length - 1];
+if (largest) {
+  const id = heldId++;
+  const o = outcome(OPEN, [largest.bytes, id]);
+  if ("value" in o) {
+    const doc = openVwx(largest.bytes, largest.path).doc as Model;
+    const time = (f: () => unknown): number => {
+      f();
+      const t = performance.now();
+      f();
+      return performance.now() - t;
+    };
+    const ts = time(() => tsPlacements(doc));
+    const mod = time(() => wasm.strict(PLACEMENTS, [id]));
+    console.log(`placementsOf on ${largest.path} (${(largest.size / 1e6).toFixed(1)} MB): TypeScript ${ts.toFixed(2)} ms, module ${mod.toFixed(2)} ms (warm, drawing held)`);
+    outcome(CLOSE, [id]);
+  }
+}
+{
+  const m = gridMesh(100000, 0.3);
+  const tris = meshOf(m);
+  const owner = new Rec(new Uint8Array(0x80), 0);
+  const g = geoOf(tris, {});
+  const ctx = { repeat: 100, raw: undefined } as never;
+  const timeTs = (f: () => unknown): number => {
+    f();
+    const t = performance.now();
+    f();
+    return performance.now() - t;
+  };
+  const ts = timeTs(() => forRepeat(ctx, g, new Rec(new Uint8Array(0x80), 0)));
+  const mod = timeTs(() => wasm.strict(954, [g, 100, false]));
+  console.log(`forRepeat on ${tris.length / 9} triangles x100: TypeScript ${ts.toFixed(2)} ms, module ${mod.toFixed(2)} ms (warm)`);
+  const tsC = timeTs(() => creases(m.points, m.triangles));
+  const modC = timeTs(() => wasm.strict(953, [m.points, m.triangles]));
+  console.log(`creases of ${m.triangles.length / 3} triangles: TypeScript ${tsC.toFixed(2)} ms, module ${modC.toFixed(2)} ms (warm)`);
+  void owner;
+}
+
+console.log(`${compared} comparisons, ${handed} handed to the TypeScript, ${variants} made-up files, ${(performance.now() - t0) / 1000 | 0} s`);
+for (const s of shown) console.log("FAIL", s);
+console.log(failures === 0 ? "ok" : `FAIL: ${failures} differences`);
+if (failures) process.exit(1);
