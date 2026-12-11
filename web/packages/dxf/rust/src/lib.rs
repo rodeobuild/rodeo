@@ -42,6 +42,9 @@ pub mod tables;
 pub mod text;
 pub mod thick;
 pub mod walk;
+pub mod write_dims;
+pub mod write_entities;
+pub mod write_entity_probe;
 pub mod write_geom;
 pub mod write_probe;
 pub mod write_text;
@@ -146,6 +149,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         60..=69 => source::call(op, &input),
         // the DXF writer's small pieces (write_probe.rs, with write_text.rs and write_geom.rs)
         100..=122 => write_probe::call(op, &input),
+        // the DXF writer's entities and dimensions and lights (write_entities.rs, write_dims.rs, probed by write_entity_probe.rs)
+        123..=147 => write_entity_probe::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

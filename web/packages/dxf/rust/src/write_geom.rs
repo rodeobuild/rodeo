@@ -81,8 +81,16 @@ fn norm_rad(a: f64) -> f64 {
     js::rem(js::rem(a, TWO_PI) + TWO_PI, TWO_PI)
 }
 
+/// ellipseFrame's result: the major axis (from the centre), the minor to major ratio and the start and end parameters.
+pub struct EllipseFrame {
+    pub major: Pt,
+    pub ratio: f64,
+    pub start: f64,
+    pub end: f64,
+}
+
 /// ellipseFrame: the major axis (from the centre), the minor to major ratio and the start and end parameters.
-pub fn ellipse_frame(rx: f64, ry: f64, a0: f64, sweep: f64, full: bool) -> Value {
+pub fn ellipse_frame_of(rx: f64, ry: f64, a0: f64, sweep: f64, full: bool) -> EllipseFrame {
     let wide = rx >= ry;
     let major = if wide { Pt { x: rx, y: 0.0 } } else { Pt { x: 0.0, y: ry } };
     let ratio = if wide { ry / rx } else { rx / ry };
@@ -94,7 +102,13 @@ pub fn ellipse_frame(rx: f64, ry: f64, a0: f64, sweep: f64, full: bool) -> Value
         let span = sweep.abs() * std::f64::consts::PI / 180.0;
         (norm_rad(lo + turn), norm_rad(lo + span + turn))
     };
-    Value::Obj(vec![("major".into(), major.to_value()), ("ratio".into(), Value::Num(ratio)), ("start".into(), Value::Num(start)), ("end".into(), Value::Num(end))])
+    EllipseFrame { major, ratio, start, end }
+}
+
+/// ellipseFrame as the TypeScript object it is (major, ratio, start, end).
+pub fn ellipse_frame(rx: f64, ry: f64, a0: f64, sweep: f64, full: bool) -> Value {
+    let f = ellipse_frame_of(rx, ry, a0, sweep, full);
+    Value::Obj(vec![("major".into(), f.major.to_value()), ("ratio".into(), Value::Num(f.ratio)), ("start".into(), Value::Num(f.start)), ("end".into(), Value::Num(f.end))])
 }
 
 /// rgbOf: a CSS hex colour as 0xRRGGBB (its first six digits, a regex without an end), or 0 when it is not hex.
@@ -140,11 +154,17 @@ fn key_bits(x: f64) -> u64 {
     }
 }
 
+/// A piece's distinct corners (x, y, z flat, the first sighting's values) and its triangles over them (polyMeshOf).
+pub struct PolyMesh {
+    pub xyz: Vec<f64>,
+    pub faces: Vec<[f64; 3]>,
+}
+
 /// polyMeshOf: a piece's distinct corners (x, y, z flat, the first sighting's values) and its triangles over them.
-pub fn poly_mesh_of(t: &[f32]) -> Value {
+pub fn poly_mesh(t: &[f32]) -> PolyMesh {
     let mut xyz: Vec<f64> = Vec::new();
     let mut index: HashMap<(u64, u64, u64), f64> = HashMap::new();
-    let mut faces: Vec<Value> = Vec::new();
+    let mut faces: Vec<[f64; 3]> = Vec::new();
     let mut corner = |i: usize, xyz: &mut Vec<f64>| -> f64 {
         let (x, y, z) = (f64::from(t[i]), f64::from(t[i + 1]), f64::from(t[i + 2]));
         let key = (key_bits(x), key_bits(y), key_bits(z));
@@ -163,10 +183,16 @@ pub fn poly_mesh_of(t: &[f32]) -> Value {
         let a = corner(i, &mut xyz);
         let b = corner(i + 3, &mut xyz);
         let c = corner(i + 6, &mut xyz);
-        faces.push(Value::Nums(vec![a, b, c]));
+        faces.push([a, b, c]);
         i += 9;
     }
-    Value::Obj(vec![("xyz".into(), Value::Nums(xyz)), ("faces".into(), Value::Arr(faces))])
+    PolyMesh { xyz, faces }
+}
+
+/// polyMeshOf as the TypeScript object it is (xyz, faces).
+pub fn poly_mesh_of(t: &[f32]) -> Value {
+    let m = poly_mesh(t);
+    Value::Obj(vec![("xyz".into(), Value::Nums(m.xyz)), ("faces".into(), Value::Arr(m.faces.iter().map(|f| Value::Nums(f.to_vec())).collect()))])
 }
 
 /// solidFill: the solid colour a fill is drawn in (back for fill 1, the pattern's mix of fore and back for a raw pattern),

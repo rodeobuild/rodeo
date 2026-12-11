@@ -227,12 +227,20 @@ pub fn mtext_text(s: &str, version: &str) -> String {
 }
 
 /// Handles, the hexadecimal ids (dxfModern.ts's Handles): they start at 1, and seed is the first one not yet used.
-#[derive(Default)]
+#[derive(Default, Clone, Debug)]
 pub struct Handles {
     last: u64,
 }
 
 impl Handles {
+    /// A counter that has handed out `last` handles already (the TypeScript's Handles after that many next() calls).
+    pub fn at(last: u64) -> Handles {
+        Handles { last }
+    }
+    /// How many handles have been handed out.
+    pub fn last(&self) -> u64 {
+        self.last
+    }
     pub fn next(&mut self) -> String {
         self.last += 1;
         format!("{:X}", self.last)

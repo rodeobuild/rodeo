@@ -59,7 +59,7 @@ const MILS_TO_HUNDREDTHS = 2.54; // a mil is 0.0254 mm
 const DEFAULT_PAGE = { width: 297, height: 210 };
 
 /** A pen as DXF writes it: its colour (0xRRGGBB) and its weight in mils (1/1000 inch), when it has one. */
-interface Ink {
+export interface Ink {
   readonly rgb: number;
   readonly mils: number | null;
 }
@@ -68,7 +68,7 @@ interface Ink {
  * What a file of a version after R12 needs as well: the version, the handle counter, and the handle of
  * the *Model_Space block record, which owns every entity.
  */
-interface Ctx {
+export interface Ctx {
   readonly version: Exclude<DxfVersion, "r12">;
   readonly handles: Handles;
   readonly owner: string;
@@ -738,7 +738,7 @@ const MAX_NESTED = 8;
 const MAX_ANCESTORS = 16;
 
 /** An INSERT of a block on a layer: the layer's name, the block's name and where it sits. */
-function insert(w: Writer, name: string, layer: string, at: InsertAt): void {
+export function insert(w: Writer, name: string, layer: string, at: InsertAt): void {
   start(w, "INSERT", layer, null, "AcDbBlockReference")
     .pair(2, name).pair(10, preciseNum(at.x)).pair(20, preciseNum(at.y)).pair(30, "0")
     .pair(41, preciseNum(at.sx)).pair(42, preciseNum(at.sy)).pair(43, "1").pair(50, preciseNum(at.rot));
@@ -749,7 +749,7 @@ function insert(w: Writer, name: string, layer: string, at: InsertAt): void {
  * the point is the world point taken into it), its three scales, its turn about the extrusion and the extrusion (210 to
  * 230). The 2D INSERT leaves the extrusion out, which is the z axis.
  */
-function insert3(w: Writer, name: string, layer: string, at: Insert3D): void {
+export function insert3(w: Writer, name: string, layer: string, at: Insert3D): void {
   w.pen = null;
   start(w, "INSERT", layer, null, "AcDbBlockReference")
     .pair(2, name).pair(10, preciseNum(at.at.x)).pair(20, preciseNum(at.at.y)).pair(30, preciseNum(at.at.z))
@@ -758,14 +758,14 @@ function insert3(w: Writer, name: string, layer: string, at: Insert3D): void {
 }
 
 /** A 3D piece of a leaf as a MESH or polyface mesh on a layer, in its colour. */
-function mesh3d(w: Writer, leaf: Leaf, layer: string): void {
+export function mesh3d(w: Writer, leaf: Leaf, layer: string): void {
   w.pen = { rgb: rgbOf(leaf.color), mils: null };
   meshEntity(w, polyMeshOf(leaf.triangles), layer);
   w.pen = null;
 }
 
 /** The fields a VIEWPORT entity on a layout's paper is written from. */
-interface ViewportSpec {
+export interface ViewportSpec {
   /** 1 for the paper's own viewport, then 2, 3 ... for the sheet's plan viewports */
   id: number;
   /** its centre and size on the sheet, in millimetres from the sheet's centre */
@@ -784,7 +784,7 @@ interface ViewportSpec {
  * A VIEWPORT entity on a layout's paper. It looks square-on from above (direction 0, 0, 1, no twist), so a plan viewport is
  * a plan: its view height sets the scale, and its centre (12, 22) is the model point it looks at.
  */
-function viewportEntity(w: Writer, v: ViewportSpec): void {
+export function viewportEntity(w: Writer, v: ViewportSpec): void {
   w.pen = null; // a viewport has no pen of its own: it must not take the colour and weight of the object before it
   start(w, "VIEWPORT", "0", null, "AcDbViewport");
   w.pair(10, num(v.centre.x)).pair(20, num(v.centre.y)).pair(30, "0")
@@ -823,7 +823,7 @@ function layoutObject(w: Writer, l: LayoutDef, owner: string, block: string): vo
 }
 
 /** A dimension's DIMENSION entity on a layer, naming its anonymous block: the entity's own groups, then dimensionPairs. */
-function dimensionEntity(w: Writer, layer: string, block: string, layout: AnyDimensionLayout): void {
+export function dimensionEntity(w: Writer, layer: string, block: string, layout: AnyDimensionLayout): void {
   start(w, "DIMENSION", layer, null);
   for (const [code, value] of dimensionPairs(layout, block, w.ctx !== null)) w.pair(code, value);
 }
@@ -1014,7 +1014,7 @@ function modernFile(
  * A layer's colour and weight: colour 7 when it has none. A file after R12 also has the exact colour (420)
  * and the weight (370) when the pen has one.
  */
-function layerInk(w: Writer, ink?: Ink): Writer {
+export function layerInk(w: Writer, ink?: Ink): Writer {
   return ink ? inkPairs(w, ink) : w.pair(62, "7");
 }
 
@@ -1022,7 +1022,7 @@ function layerInk(w: Writer, ink?: Ink): Writer {
  * An entity's or layer's colour and weight. 62 is the nearest AutoCAD index colour in every version;
  * from 2000 on 420 gives the exact colour and 370 the weight, in hundredths of a millimetre.
  */
-function inkPairs(w: Writer, ink: Ink): Writer {
+export function inkPairs(w: Writer, ink: Ink): Writer {
   w.pair(62, String(aciOf(ink.rgb)));
   if (w.ctx) {
     w.pair(420, String(ink.rgb));
@@ -1091,7 +1091,7 @@ function ltypeEntry(w: Writer, handle: string, owner: string, name: string, desc
 }
 
 /** Accumulates DXF group code / value pairs. A file after R12 is given its context. */
-class Writer {
+export class Writer {
   private readonly lines: string[] = [];
 
   /** the pen of the object being written, set before each object is emitted; null when it has none */
@@ -1179,7 +1179,7 @@ class LineTypes {
  * Starts an entity: its type, then for a file after R12 its handle, owner and subclass, then its layer, its
  * line type for dashed objects, and its colour and weight when the object has a pen (`pen`).
  */
-function start(w: Writer, type: string, layer: string, ltype: string | null, subclass?: string): Writer {
+export function start(w: Writer, type: string, layer: string, ltype: string | null, subclass?: string): Writer {
   w.pair(0, type);
   if (w.ctx) {
     w.pair(5, w.ctx.handles.next()).pair(330, w.ctx.owner).pair(100, "AcDbEntity");
@@ -1193,12 +1193,12 @@ function start(w: Writer, type: string, layer: string, ltype: string | null, sub
 }
 
 /** A subclass marker (group 100), which only a file after R12 has. */
-function sub(w: Writer, name: string): void {
+export function sub(w: Writer, name: string): void {
   if (w.ctx) w.pair(100, name);
 }
 
 /** Writes one entity for a shape. Returns false when nothing was written. */
-function emit(w: Writer, s: Shape, layer: string, ltype: string | null): boolean {
+export function emit(w: Writer, s: Shape, layer: string, ltype: string | null): boolean {
   switch (s.kind) {
     case "locus": {
       const p = s.points[0];
@@ -1241,7 +1241,7 @@ function emit(w: Writer, s: Shape, layer: string, ltype: string | null): boolean
  * A polyline. `bulges`, when given, is the arc on each edge leaving a vertex (0 for a straight edge): LWPOLYLINE's
  * 42, or a VERTEX's 42 in R12.
  */
-function polyline(w: Writer, pts: readonly Pt[], closed: boolean, layer: string, ltype: string | null, bulges?: readonly number[]): boolean {
+export function polyline(w: Writer, pts: readonly Pt[], closed: boolean, layer: string, ltype: string | null, bulges?: readonly number[]): boolean {
   if (pts.length < 2) return false;
   if (w.ctx) {
     // a file after R12 has LWPOLYLINE: its vertex count, its flags, then one 10/20 pair per vertex (and its bulge)
@@ -1267,7 +1267,7 @@ function polyline(w: Writer, pts: readonly Pt[], closed: boolean, layer: string,
  * A HATCH with a solid fill (from 2000 on), its boundary loops as polyline paths with their bulges. The loop with
  * the outermost flag (92 bit 16) is the outline; the others are holes. The writer puts it before the outline.
  */
-function hatch(w: Writer, loops: readonly Loop[], layer: string): void {
+export function hatch(w: Writer, loops: readonly Loop[], layer: string): void {
   start(w, "HATCH", layer, null, "AcDbHatch")
     .pair(10, "0").pair(20, "0").pair(30, "0")
     .pair(210, "0").pair(220, "0").pair(230, "1")
@@ -1278,7 +1278,7 @@ function hatch(w: Writer, loops: readonly Loop[], layer: string): void {
 }
 
 /** A HATCH's boundary loops (91 and each loop), shared by the solid, pattern and gradient HATCHes. */
-function boundary(w: Writer, loops: readonly Loop[]): void {
+export function boundary(w: Writer, loops: readonly Loop[]): void {
   w.pair(91, String(loops.length));
   for (const loop of loops) {
     // a polyline path (92 bit 2) that is external (bit 1), outermost (bit 16) for the outline; 72 says it has bulges
@@ -1292,7 +1292,7 @@ function boundary(w: Writer, loops: readonly Loop[]): void {
  * the entity at scale 1 and angle 0, in the drawing's own coordinates. Its boundary is the object's loops. `name` is the
  * hatch's name, which AutoCAD does not look up for a user-defined pattern.
  */
-function patternHatch(w: Writer, loops: readonly Loop[], layer: string, name: string, line: PatternLineDxf): void {
+export function patternHatch(w: Writer, loops: readonly Loop[], layer: string, name: string, line: PatternLineDxf): void {
   start(w, "HATCH", layer, null, "AcDbHatch")
     .pair(10, "0").pair(20, "0").pair(30, "0")
     .pair(210, "0").pair(220, "0").pair(230, "1")
@@ -1310,7 +1310,7 @@ function patternHatch(w: Writer, loops: readonly Loop[], layer: string, name: st
  * or 1 with its index (63) and its exact colour (421), its angle in radians (460), and its name (470). The boundary is
  * the object's loops, as the solid HATCH has them; the gradient's groups follow the seed points, where ezdxf and AutoCAD read them.
  */
-function gradientHatch(w: Writer, loops: readonly Loop[], layer: string, g: DxfGradient): void {
+export function gradientHatch(w: Writer, loops: readonly Loop[], layer: string, g: DxfGradient): void {
   const rgb1 = rgbOf(g.colour1.color);
   const rgb2 = rgbOf(g.colour2.color);
   start(w, "HATCH", layer, null, "AcDbHatch")
@@ -1337,7 +1337,7 @@ export function patternName(raw: string, n: number): string {
  * as a polyface mesh: a POLYLINE with flag 64, a VERTEX per corner (flags 192) and a face record per triangle
  * (flags 128, with 1-based corner numbers).
  */
-function meshEntity(w: Writer, m: PolyMesh, layer: string): void {
+export function meshEntity(w: Writer, m: PolyMesh, layer: string): void {
   const count = m.xyz.length / 3;
   if (w.ctx && Number(w.ctx.version) >= 2010) {
     start(w, "MESH", layer, null, "AcDbSubDMesh").pair(71, "2").pair(72, "0").pair(91, "0").pair(92, String(count));
@@ -1369,7 +1369,7 @@ function meshEntity(w: Writer, m: PolyMesh, layer: string): void {
  * A smooth open polyline as a SPLINE (from 2000 on): its degree, its knots and its control points, as Rodeo draws
  * the curve (see smoothSpline). A planar spline (70 bit 3 is 8) with no weights.
  */
-function spline(w: Writer, sp: { control: readonly Pt[]; degree: number; knots: readonly number[] }, layer: string, ltype: string | null): boolean {
+export function spline(w: Writer, sp: { control: readonly Pt[]; degree: number; knots: readonly number[] }, layer: string, ltype: string | null): boolean {
   start(w, "SPLINE", layer, ltype, "AcDbSpline")
     .pair(210, "0").pair(220, "0").pair(230, "1")
     .pair(70, "8").pair(71, String(sp.degree)).pair(72, String(sp.knots.length)).pair(73, String(sp.control.length)).pair(74, "0");
@@ -1378,7 +1378,7 @@ function spline(w: Writer, sp: { control: readonly Pt[]; degree: number; knots: 
   return true;
 }
 
-function arc(w: Writer, s: Shape, layer: string, ltype: string | null): boolean {
+export function arc(w: Writer, s: Shape, layer: string, ltype: string | null): boolean {
   const c = s.center;
   if (!c || s.rx === undefined || s.ry === undefined) return false;
   const rx = Math.abs(s.rx);
@@ -1422,7 +1422,7 @@ function arc(w: Writer, s: Shape, layer: string, ltype: string | null): boolean 
   return polyline(w, pts, full, layer, ltype);
 }
 
-function text(w: Writer, s: Shape, layer: string): boolean {
+export function text(w: Writer, s: Shape, layer: string): boolean {
   const laid = textBaselines(s);
   if (laid) {
     // a text with several lines is one MTEXT from 2000 on
@@ -1461,7 +1461,7 @@ function text(w: Writer, s: Shape, layer: string): boolean {
  * middle or bottom row by left, centre or right column) at the anchor, its height (40) as the TEXT's, and its
  * direction (11, 21) from the angle. Its text goes in pieces of 250 characters (groups 3, then 1 for the last).
  */
-function mtext(w: Writer, s: Shape, laid: NonNullable<ReturnType<typeof textBaselines>>, layer: string): boolean {
+export function mtext(w: Writer, s: Shape, laid: NonNullable<ReturnType<typeof textBaselines>>, layer: string): boolean {
   const at = s.anchor;
   if (!at || !laid.lines.some((l) => l.text !== "")) return false;
   const version = w.ctx!.version;
@@ -1497,7 +1497,7 @@ export function mtextText(s: string, version: DxfVersion): string {
 }
 
 /** One TEXT entity. A file after R12 always gives the alignment point and repeats the subclass marker after it. */
-function textEntity(w: Writer, layer: string, at: Pt, size: number, value: string, angle: number, just: number): void {
+export function textEntity(w: Writer, layer: string, at: Pt, size: number, value: string, angle: number, just: number): void {
   start(w, "TEXT", layer, null, "AcDbText")
     .pair(10, num(at.x)).pair(20, num(at.y)).pair(30, "0")
     .pair(40, num(size)).pair(1, value);
