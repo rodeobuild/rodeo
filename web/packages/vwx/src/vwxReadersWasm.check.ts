@@ -22,6 +22,9 @@ import { layersChain, readStyleLayers, stackThickness, styleLayout, type StyleLa
 import { buildTree, splitRecords, type Rec } from "./records.ts";
 import type { LayerView } from "./types.ts";
 import { wasm } from "./wasm.ts";
+import { fieldText, fieldViz, readDataViz, viewportDataViz, vizMatches, type VizCriteria } from "./dataviz.ts";
+import { facesArea, fitXt, xtScale } from "./parasolid.ts";
+import { embeddedImage, imagePixels, previewSize, readGradient, readHatch, readTextStyle } from "./resources.ts";
 
 const t0 = performance.now();
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
@@ -45,7 +48,7 @@ function same(op: number, input: unknown[], ts: () => unknown, label: string): v
   try {
     rust = wasm.strict(op, input);
   } catch (e) {
-    if (e instanceof HandedToTypeScript) {
+    if (e instanceof HandedToTypeScript || (e as Error).message === "a string with an unpaired surrogate cannot be passed to WebAssembly") {
       handed++;
       handedBy.set(op, (handedBy.get(op) ?? 0) + 1);
       return;
@@ -120,7 +123,7 @@ function damage(rng: Rng, d: Uint8Array): Uint8Array {
       if (out.length >= 0x5c) out.set(u32le(0xffffffff), 0x58);
       return out;
     case 2:
-      if (out.length >= 0x60) out.set(u32le(rng.int(2 ** 32)), 0x5c + 4);
+      if (out.length >= 0x64) out.set(u32le(rng.int(2 ** 32)), 0x5c + 4);
       return out;
     case 3:
       if (out.length > 0) out[rng.int(out.length)] = rng.int(256);
@@ -563,6 +566,403 @@ for (const file of samples) {
 }
 console.log(`stories: ${storyCount} tested, ${storyValues} read as stories`);
 
+// ---- dataviz.ts: readDataViz, viewportDataViz, fieldViz, fieldText and vizMatches (ops 544-548) ---------------------
+
+const vizU16 = (v: number): number[] => [v & 0xff, (v >>> 8) & 0xff];
+/** A string field as the readers take it: FF FE, its UTF-16LE units, 00 00 (units may be lone surrogates). */
+const vtext = (s: string): number[] => {
+  const out = [0xff, 0xfe];
+  for (let i = 0; i < s.length; i++) out.push(s.charCodeAt(i) & 0xff, s.charCodeAt(i) >>> 8);
+  out.push(0, 0);
+  return out;
+};
+/** A node as readNode reads it: u16 kind, u32 length from its start, fields (u32 length and bytes) and a u32 0, kids. */
+type VizNode = { kind: number; fields: number[][]; kids: VizNode[] };
+function encodeVizNode(n: VizNode): number[] {
+  const body: number[] = [];
+  for (const f of n.fields) body.push(...u32le(f.length), ...f);
+  body.push(0, 0, 0, 0);
+  for (const k of n.kids) body.push(...encodeVizNode(k));
+  return [...vizU16(n.kind), ...u32le(6 + body.length), ...body];
+}
+/** Random postfix criteria tokens: tests (a field, operator, name index, name), type tests and ORs. */
+function criteriaBytes(rng: Rng): number[] {
+  const out: number[] = [];
+  const n = rng.int(7);
+  for (let k = 0; k < n; k++) {
+    const t = rng.pick([0x328, 0x305, 0x306, 0x332, 0x327, 0x648, 0, 0x65b]);
+    if (t === 0x327) {
+      out.push(...vizU16(0x327), ...vizU16(rng.pick([509, 12, 0, 65535])));
+    } else if (t === 0x648 || t === 0) {
+      if (t === 0) out.push(0, 0, ...vtext("zz").slice(2, 6));
+      else out.push(...vizU16(0x648));
+    } else {
+      out.push(...vizU16(t), ...vizU16(rng.pick([0x65b, 0x2a3])), ...vizU16(rng.int(4)), ...vizU16(0), ...vizU16(0), ...vizU16(0));
+      const name = rng.pick(["Slab", "Wall", "C1", "Ground", "", "A\uD800B", "Level 2"]);
+      for (let i = 0; i < name.length; i++) out.push(...vizU16(name.charCodeAt(i)));
+      out.push(0, 0);
+    }
+  }
+  return out;
+}
+const VIZ_NAMES = ["Floor finish", "Walls", "", "Zone\uD800", "Space colours", "Edges"];
+const VIZ_BY = ["", "C", "MATERIAL", "OSTYLE", "Space_Finish", "Countertop 2D Edge"];
+const VIZ_VALUES = ["<All Objects>", "Slab", "C1", "", "Oak", "Level 2", "a\0b", "Zone\uD800"];
+const VIZ_COLOURS = ["12,200,7", "12.5,0,255", "300,-4,x", "", "1e2,0x1f,9", "0.5,7", "255,255,255", "9", "-0,1e-7,254.99"];
+/** A type-76 "rOSC" record with random visualisations (sometimes short, sometimes not). */
+function vizRecord(rng: Rng): Uint8Array {
+  const vizNodes: VizNode[] = [];
+  const nViz = rng.int(4);
+  for (let v = 0; v < nViz; v++) {
+    const fields: number[][] = [];
+    const set = (i: number, b: number[]): void => {
+      while (fields.length < i) fields.push([0]);
+      fields[i] = b;
+    };
+    set(0, vtext(`${rng.int(9)}abc-0000-0000-0000-00000000000${rng.int(9)}`));
+    set(1, vtext(rng.pick(VIZ_NAMES)));
+    set(2, vtext(rng.pick(VIZ_BY)));
+    set(3, vtext(rng.pick(["", "FinishKey", "Edge Type"])));
+    if (rng.int(10) > 0) set(14, criteriaBytes(rng));
+    const kids: VizNode[] = [];
+    const nValues = rng.int(5);
+    for (let k = 0; k < nValues; k++) {
+      const f: number[][] = [];
+      const put = (i: number, b: number[]): void => {
+        while (f.length < i) f.push([0]);
+        f[i] = b;
+      };
+      put(1, [rng.int(10) === 0 ? 0 : 1]);
+      put(3, vtext(rng.pick(VIZ_VALUES)));
+      put(7, [rng.pick([0, 1, 2, 3, 7, 9])]);
+      put(8, vtext(rng.pick(VIZ_COLOURS)));
+      put(9, vtext(rng.pick(VIZ_COLOURS)));
+      put(14, rng.pick([u32le(3), [5, 0], [7]]));
+      put(16, [rng.pick([0, 1, 3, 4])]);
+      put(17, vtext(rng.pick(VIZ_COLOURS)));
+      put(27, vtext(rng.pick(["Hatch A", "", "Diag"])));
+      put(28, vtext(rng.pick(["Dashed", "", "Dot\uD800"])));
+      if (rng.int(12) > 0) while (f.length < 29) f.push([0]);
+      kids.push({ kind: 0, fields: f, kids: [] });
+    }
+    if (rng.int(12) > 0) while (fields.length < 15) fields.push([0]);
+    vizNodes.push({ kind: rng.int(12) === 0 ? 2 : 1, fields, kids });
+  }
+  const root: VizNode = { kind: 0, fields: [], kids: [{ kind: 0, fields: [], kids: vizNodes }] };
+  const head = Array.from({ length: 0x50 }, () => rng.int(256));
+  const bytes = [...head, 0x72, 0x4f, 0x53, 0x43, ...encodeVizNode(root)];
+  return rng.int(3) === 0 ? damage(rng, new Uint8Array(bytes)) : new Uint8Array(bytes);
+}
+/** A type-76 record with a TDMD header, a "cSCV" list kind and a list of GUID lists (key 2 holds one), sometimes damaged. */
+function viewportRecord(rng: Rng): Uint8Array {
+  const count = rng.int(4);
+  const head: number[] = new Array(0x60).fill(0);
+  head.splice(0x50, 4, 0x54, 0x44, 0x4d, 0x44); // "TDMD"
+  head.splice(0x56, 4, 0x63, 0x53, 0x43, 0x56); // "cSCV"
+  head.splice(0x5a, 2, ...vizU16(count));
+  const entries: number[] = [];
+  const lists: number[] = [];
+  for (let k = 0; k < count; k++) {
+    const key = rng.pick([2, 2, 1]);
+    const guids = rng.int(4);
+    const at = 6 * count + lists.length; // from 0x60, past the entries
+    entries.push(...vizU16(key), ...u32le(at));
+    lists.push(0, 0, ...u32le(guids * 16));
+    for (let g = 0; g < guids * 16; g++) lists.push(rng.int(256));
+  }
+  const bytes = [...head, ...entries, ...lists];
+  return rng.int(4) === 0 ? damage(rng, new Uint8Array(bytes)) : new Uint8Array(bytes);
+}
+
+const AUX_SAMPLE = 76;
+
+// the sample records: every type-76 record of the public samples (walk, as the dimension section does)
+let vizRecs = 0;
+let vizCriteria: unknown[] = [];
+let vizCounts = { dataviz: 0, viewport: 0, values: 0, matches: 0 };
+for (const file of samples) {
+  let roots: Rec[];
+  try {
+    roots = buildTree(splitRecords(readContainer(new Uint8Array(readFileSync(file))).raw));
+  } catch {
+    continue;
+  }
+  const all = [...walk(roots)];
+  const plain = all.map((r) => ({ type: r.type, data: r.data }));
+  const vizList = all.filter((r) => r.type === AUX_SAMPLE && r.data.length >= 0x54 && String.fromCharCode(...r.data.subarray(0x50, 0x54)) === "rOSC");
+  if (vizList.length) {
+    vizRecs += vizList.length;
+    vizCounts.dataviz++;
+    const viz = readDataViz(all);
+    same(544, [plain], () => readDataViz(all), `sample ${file}: readDataViz`);
+    for (const v of viz.values()) {
+      vizCriteria.push(v.criteria);
+    }
+  }
+  for (const r of all) {
+    if (!r.children.length) continue;
+    const kids = r.children.map((c) => ({ type: c.type, data: c.data }));
+    vizCounts.viewport++;
+    same(545, [kids], () => viewportDataViz(r), `sample ${file}: viewportDataViz`);
+  }
+}
+for (const c of vizCriteria) {
+  for (const subject of [
+    { plugin: "Slab", layer: "Level 2", story: null, className: "Oak", type: 71 },
+    { plugin: null, layer: "C1", story: "Ground", className: "", type: 509 },
+  ]) {
+    vizCounts.matches++;
+    same(548, [c, subject], () => vizMatches(c as VizCriteria | null, subject), "sample vizMatches");
+  }
+}
+console.log(`dataviz: ${vizRecs} visualisation records, ${vizCounts.dataviz} files with them, ${vizCounts.viewport} viewport-like records, ${vizCounts.matches} matches`);
+
+// the made-up records: a seeded tree of visualisations, cut short and damaged
+const vizMade = { visualisations: 0, values: 0, criteria: 0, fields: 0 };
+for (let k = 0; k < 900; k++) {
+  const rng = new Rng(0x5a000 + k);
+  const recs = [{ type: AUX_SAMPLE, data: vizRecord(rng) }, { type: 7, data: new Uint8Array(rng.int(40)) }];
+  const cut = rng.int(3) === 0 ? recs[0].data.subarray(0, rng.int(recs[0].data.length + 1)) : recs[0].data;
+  const list = [{ type: AUX_SAMPLE, data: cut }, ...recs.slice(1)];
+  same(544, [list], () => readDataViz(list.map((r) => r as unknown as Rec)), `made-up visualisations ${k}`);
+  const viz = readDataViz(list.map((r) => r as unknown as Rec));
+  for (const v of viz.values()) {
+    vizCriteria.push(v.criteria);
+    vizMade.visualisations++;
+    vizMade.values += v.values.size;
+    if (v.criteria) vizMade.criteria++;
+    if (v.field) vizMade.fields++;
+    if (rng.int(2) === 0) {
+      const subj = { plugin: rng.pick(["Slab", null]), layer: rng.pick(VIZ_NAMES), story: rng.pick([null, "Ground"]), className: rng.pick(["Oak", ""]), type: rng.pick([71, 509, -1, 0]) };
+      same(548, [v.criteria, subj], () => vizMatches(v.criteria as VizCriteria | null, subj), `made-up matches ${k}`);
+    }
+  }
+}
+for (let k = 0; k < 400; k++) {
+  const rng = new Rng(0x5b000 + k);
+  const bytes = viewportRecord(rng);
+  const children = [{ type: AUX_SAMPLE, data: bytes }, { type: 3, data: new Uint8Array(rng.int(12)) }];
+  same(545, [children], () => viewportDataViz({ type: 0, data: new Uint8Array(), children } as unknown as Rec), `made-up viewport ${k}`);
+}
+for (let k = 0; k < 500; k++) {
+  const rng = new Rng(0x5c000 + k);
+  const name = rng.pick(VIZ_NAMES);
+  const plugin = rng.pick(["", "Slab", "Wall", "Zone\uD800"]);
+  const record = rng.pick(["Space_Finish", "Countertop 2D Edge", "", "A\uD800"]);
+  const field = rng.pick(["FinishKey", "", "Edge Type"]);
+  const values: string[] = Array.from({ length: rng.int(9) }, () => rng.pick(["Oak", "", "Maple", "Oak", "\uD800x", "Apple", "Zz", "é"]));
+  same(546, [name, plugin, record, field, values], () => fieldViz(name, plugin, record, field, values), `made-up fieldViz ${k}`);
+}
+const TEXT_VALUES: unknown[] = [0, -0, NaN, 1.5, Infinity, -2e21, 42, true, false, "", "a\0b", "\0", "abc", "x\uD800", null, undefined, { a: 1 }, [1]];
+for (const v of TEXT_VALUES) {
+  same(547, [v], () => fieldText(v), `fieldText ${String(v)}`);
+}
+for (let k = 0; k < 300; k++) {
+  const rng = new Rng(0x5d000 + k);
+  const v = rng.pick(TEXT_VALUES.concat(["Oak\0Maple", "\0Oak", "Oak\0\0"]));
+  same(547, [v], () => fieldText(v), `made-up fieldText ${k}`);
+}
+console.log(`dataviz: made-up records gave ${vizMade.visualisations} visualisations, ${vizMade.values} values, ${vizMade.criteria} with criteria, ${vizMade.fields} by a field`);
+
+// ---- parasolid.ts: xtScale, fitXt and facesArea (ops 552-554) --------------------------------------------------------
+// No public sample reaches these: the triangles come from cadmpeg's mesher at run time, so the check uses made-up
+// triangles, some scaled and boxed so that fitXt keeps them, and some that it must refuse.
+
+const xtRange = (rng: Rng): number => {
+  const r = rng.int(40);
+  if (r === 0) return NaN;
+  if (r === 1) return Infinity;
+  if (r === 2) return -0;
+  return (rng.int(20001) - 10000) / 64;
+};
+function xtTriangles(rng: Rng): Float64Array {
+  const count = rng.pick([0, 1, 8, 9, 18, 27, 90, 270, 900]) + (rng.int(4) === 0 ? rng.int(9) : 0);
+  const out = new Float64Array(count);
+  const scale = rng.pick([1, 1e-3, 1e3, 0.5, 2.5, 3e4, 1e-9]);
+  for (let i = 0; i < count; i++) out[i] = xtRange(rng) * scale;
+  return out;
+}
+/** A box of the triangles' bounds, scaled by a power of ten and nudged within or beyond fitXt's tolerance. */
+function fittingBox(rng: Rng, tris: Float64Array): { min: [number, number, number]; max: [number, number, number] } {
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < tris.length; i++) {
+    lo[i % 3] = Math.min(lo[i % 3], tris[i]);
+    hi[i % 3] = Math.max(hi[i % 3], tris[i]);
+  }
+  const p = rng.pick([1, 1e3, 1e-3, 10, 1e6]);
+  const nudge = rng.pick([1, 1.0005, 1.02, 0.9]);
+  const min = lo.map((v) => v * p * nudge) as [number, number, number];
+  const max = hi.map((v) => v * p * nudge) as [number, number, number];
+  return { min, max };
+}
+const randomBox = (rng: Rng) => {
+  const v = (): [number, number, number] => [rng.int(2001) - 1000, rng.int(2001) - 1000, rng.int(2001) - 1000].map((x) => x / 4) as [number, number, number];
+  return { min: v(), max: v() };
+};
+let fitted = 0;
+for (let k = 0; k < 1200; k++) {
+  const rng = new Rng(0x5e000 + k);
+  const tris = xtTriangles(rng);
+  const box = rng.int(3) === 0 ? randomBox(rng) : fittingBox(rng, tris);
+  same(552, [tris, box], () => xtScale(tris, box), `parasolid xtScale ${k}`);
+  same(553, [tris, box], () => fitXt(tris, box), `parasolid fitXt ${k}`);
+  if (fitXt(tris, box) !== null) fitted++;
+  same(554, [tris], () => facesArea(tris), `parasolid facesArea ${k}`);
+  same(554, [Array.from(tris)], () => facesArea(Array.from(tris)), `parasolid facesArea of a list ${k}`);
+}
+console.log(`parasolid: ${fitted} of 1200 made-up bodies kept by fitXt, ${compared} comparisons so far`);
+
+// fitXt and facesArea on a big made-up body: 1,000,000 triangles (one scale, one box that fits)
+{
+  const rng = new Rng(0x5f000);
+  const big = new Float64Array(9_000_000);
+  for (let i = 0; i < big.length; i++) big[i] = (rng.int(200001) - 100000) / 1000;
+  const bigBox = fittingBox(rng, big);
+  timeBoth(
+    "fitXt over 1,000,000 triangles",
+    () => fitXt(big, bigBox),
+    () => wasm.call(553, [big, bigBox]),
+    3,
+  );
+  timeBoth("facesArea over 1,000,000 triangles", () => facesArea(big), () => wasm.call(554, [big]), 3);
+}
+
+// ---- resources.ts: readTextStyle, readHatch, previewSize, readGradient, imagePixels and embeddedImage (ops 555-560) --
+
+const beBytes16 = (v: number): number[] => [(v >> 8) & 0xff, v & 0xff];
+const be32Bytes = (v: number): number[] => [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
+function withDv(length: number, write: (dv: DataView, d: Uint8Array) => void, rng: Rng): Uint8Array {
+  const d = new Uint8Array(length);
+  for (let i = 0; i < length; i++) d[i] = rng.int(256);
+  write(new DataView(d.buffer), d);
+  return d;
+}
+const pickF64 = (rng: Rng): number => rng.pick([0.5, 0.125, 0.0, -1.0, 100, 99.5, NaN, Infinity, 12, 2.25, 0.5e-3, -0]);
+function textStyleBytes(rng: Rng): Uint8Array {
+  return withDv(rng.pick([0, 50, 100, 101, 120]), (dv, d) => {
+    if (d.length >= 0x60) dv.setFloat64(0x58, pickF64(rng), true);
+    if (d.length >= 0x63) {
+      d[0x62] = rng.int(7);
+      d[0x63] = rng.int(5);
+    }
+    if (d.length >= 0x54) dv.setUint16(0x52, rng.int(65536), true);
+  }, rng);
+}
+function hatchBytes(rng: Rng): Uint8Array {
+  const count = rng.pick([0, 1, 2, 3, 5]);
+  const length = 0x58 + 60 * count + rng.pick([0, 0, 0, 7, -40]);
+  return withDv(Math.max(0, length), (dv, d) => {
+    if (d.length >= 0x58) {
+      dv.setUint16(0x56, count, true);
+      d[0x51] = rng.int(2) === 0 ? 1 : 0;
+      dv.setUint16(0x54, rng.int(65536), true);
+    }
+    for (let i = 0; i < count; i++) {
+      const at = 0x58 + 60 * i;
+      if (at + 60 > d.length) break;
+      for (let k = 0; k < 7; k++) dv.setFloat64(at + 8 * k, rng.int(2) === 0 ? (rng.int(2000) - 1000) / 64 : pickF64(rng), true);
+      dv.setUint16(at + 56, rng.int(300), true);
+      d[at + 58] = rng.int(256);
+    }
+  }, rng);
+}
+function previewBytes(rng: Rng): Uint8Array {
+  const desc = rng.pick([0x56, 0x56, 0x60, 0x40]) + (rng.int(5) === 0 ? 0 : 0);
+  const payload = rng.int(40);
+  const end = 0x94 + desc + payload;
+  const total = Math.max(0xea, end + rng.pick([0, 0, 1, -1, 2]));
+  return withDv(total, (dv, d) => {
+    dv.setUint32(0x7c, rng.int(4000), true);
+    dv.setUint32(0x80, rng.int(4000), true);
+    dv.setUint32(0x94, desc, true);
+    dv.setUint32(0xc0, payload, true);
+    const codec = rng.pick(["png ", "jpeg", "gif ", "png "]);
+    for (let k = 0; k < 4; k++) d[0x98 + 3 - k] = codec.charCodeAt(k);
+  }, rng);
+}
+function gradientBytes(rng: Rng): Uint8Array {
+  const count = rng.pick([0, 1, 2, 3, 4]);
+  const length = 0x54 + 24 * count + rng.pick([0, 0, 0, 9]);
+  return withDv(length, (dv, d) => {
+    if (d.length >= 0x54) dv.setUint16(0x52, count, true);
+    for (let i = 0; i < count; i++) {
+      const at = 0x54 + 24 * i;
+      if (at + 24 > d.length) break;
+      dv.setFloat64(at, rng.int(4) === 0 ? pickF64(rng) : rng.int(1000) / 800 - 0.1, true);
+      dv.setFloat64(at + 8, rng.int(3) === 0 ? pickF64(rng) : rng.int(1000) / 1000, true);
+      for (const k of [16, 18, 20]) dv.setUint16(at + k, rng.int(rng.int(2) === 0 ? 256 : 70000), true);
+      dv.setUint16(at + 22, rng.int(140), true);
+    }
+  }, rng);
+}
+function jpegBytes(rng: Rng): Uint8Array {
+  const out: number[] = [0xff, 0xd8];
+  const n = rng.int(4);
+  for (let s = 0; s < n; s++) {
+    const body = rng.int(12);
+    out.push(0xff, rng.pick([0xe0, 0xc4, 0xc8, 0xcc, 0xdb, 0xfe]), ...beBytes16(2 + body));
+    for (let k = 0; k < body; k++) out.push(rng.int(256));
+  }
+  out.push(0xff, rng.pick([0xc0, 0xc2, 0xcf, 0xc4]), ...beBytes16(8), 8, ...beBytes16(rng.int(3000)), ...beBytes16(rng.int(3000)), 3, 1, 0x22, 0);
+  return new Uint8Array(out);
+}
+function imageBytes(rng: Rng): Uint8Array {
+  if (rng.int(2) === 0) {
+    return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, ...be32Bytes(rng.int(9000)), ...be32Bytes(rng.int(9000)), 8, 2, 0, 0, 0]);
+  }
+  return jpegBytes(rng);
+}
+
+// the public sample records: every record's data through each reader, and the images they hold
+let resourceRecs = 0;
+let resourceImages = 0;
+for (const file of samples) {
+  let roots: Rec[];
+  try {
+    roots = buildTree(splitRecords(readContainer(new Uint8Array(readFileSync(file))).raw));
+  } catch {
+    continue;
+  }
+  for (const r of walk(roots)) {
+    const d = r.data;
+    resourceRecs++;
+    same(555, [d], () => readTextStyle(d), `sample resource ${resourceRecs} text style`);
+    same(556, [d], () => readHatch(d), `sample resource ${resourceRecs} hatch`);
+    same(557, [d], () => previewSize(d), `sample resource ${resourceRecs} preview size`);
+    same(558, [d], () => readGradient(d), `sample resource ${resourceRecs} gradient`);
+    same(560, [d], () => embeddedImage(r), `sample resource ${resourceRecs} image`);
+    const img = embeddedImage(r);
+    if (img) {
+      resourceImages++;
+      same(559, [img.bytes, img.mime], () => imagePixels(img.bytes, img.mime), `sample resource ${resourceRecs} image pixels`);
+    }
+  }
+}
+console.log(`resources: ${resourceRecs} sample records, ${resourceImages} with an image`);
+
+// made-up records of each layout, cut short, damaged, and with signatures put where the scans look
+for (let k = 0; k < 2000; k++) {
+  const rng = new Rng(0x60000 + k);
+  let d = rng.pick([textStyleBytes, hatchBytes, previewBytes, gradientBytes])(rng);
+  if (rng.int(4) === 0) d = damage(rng, d);
+  same(555, [d], () => readTextStyle(d), `made-up text style ${k}`);
+  same(556, [d], () => readHatch(d), `made-up hatch ${k}`);
+  same(557, [d], () => previewSize(d), `made-up preview size ${k}`);
+  same(558, [d], () => readGradient(d), `made-up gradient ${k}`);
+  const withImage = new Uint8Array(d.length + rng.int(60));
+  withImage.set(d);
+  const img = imageBytes(rng);
+  const at = rng.int(Math.max(1, withImage.length - img.length));
+  if (rng.int(2) === 0 && at + img.length <= withImage.length) withImage.set(img, at);
+  const rec = { type: 0, data: withImage, children: [] } as unknown as Rec;
+  same(560, [withImage], () => embeddedImage(rec), `made-up embedded image ${k}`);
+  const pixelsOf = rng.int(2) === 0 ? img : withImage;
+  const mime = rng.pick(["image/png", "image/jpeg", "image/gif"]);
+  same(559, [pixelsOf, mime], () => imagePixels(pixelsOf, mime), `made-up image pixels ${k}`);
+}
+console.log(`resources: ${compared} comparisons so far`);
+
 // ---- timings: the TypeScript against one module call, warm (copy in and out included) -----------------------------
 
 function timeBoth(label: string, ts: () => void, rust: () => void, n: number): void {
@@ -591,6 +991,16 @@ function timeBoth(label: string, ts: () => void, rust: () => void, n: number): v
   const layerData = sampleRecords.filter((r) => r.type === LAYER).map((r) => r.data);
   if (layerData.length) {
     timeBoth(`readLayerView over ${layerData.length} layers`, () => layerData.forEach((d) => readLayerView(d)), () => layerData.forEach((d) => wasm.call(510, [d])), 50);
+  }
+}
+
+// the largest public sample: readDataViz over all of its records, one module call over the whole document
+{
+  const largest = samples.map((f) => ({ f, n: statSync(f).size })).sort((a, b) => b.n - a.n)[0];
+  if (largest) {
+    const all = [...walk(buildTree(splitRecords(readContainer(new Uint8Array(readFileSync(largest.f))).raw)))];
+    const plain = all.map((r) => ({ type: r.type, data: r.data }));
+    timeBoth(`readDataViz over ${all.length} records of the largest sample`, () => readDataViz(all), () => wasm.call(544, [plain]), 5);
   }
 }
 

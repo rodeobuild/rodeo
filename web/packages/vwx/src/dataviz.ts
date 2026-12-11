@@ -359,11 +359,11 @@ function int(b: Uint8Array | undefined): number {
   return b.length === 4 ? u32(b, 0) : -1;
 }
 
-/** "r,g,b" as CSS hex. */
+/** "r,g,b" as CSS hex: each channel rounded to a whole 0 to 255 (a fraction would not be hex digits). */
 function css(b: Uint8Array | undefined): string {
   const [r, g, bl] = text(b)
     .split(",")
-    .map((s) => Math.max(0, Math.min(255, Number(s) || 0)));
+    .map((s) => Math.round(Math.max(0, Math.min(255, Number(s) || 0))));
   return `#${[r ?? 0, g ?? 0, bl ?? 0].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 

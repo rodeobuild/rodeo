@@ -233,7 +233,8 @@ function textureImages(r: Rec, names: ReadonlyMap<number, string>): { image: Emb
         else if (img) image = img;
       }
     }
-    if (c.type !== PREVIEW_TYPE) stack.push(...c.children.map((g) => ({ c: g, shader: name })));
+    // a loop, not a spread: a record with a hundred thousand children would overflow the call's arguments
+    if (c.type !== PREVIEW_TYPE) for (const g of c.children) stack.push({ c: g, shader: name });
   }
   return { image, mask };
 }
@@ -395,7 +396,7 @@ function tileFill(r: Rec): TileFill | null {
   const stack = r.children.filter((c) => c.type === TILE_GROUP_TYPE);
   while (stack.length) {
     const c = stack.pop()!;
-    if (c.type === TILE_GROUP_TYPE) stack.push(...c.children);
+    if (c.type === TILE_GROUP_TYPE) for (const g of c.children) stack.push(g);
     // a shape with a weightless pen frames the repeat cell (the batt tile's rectangle), and the
     // published sheets never draw it
     else if (c.type !== PREVIEW_TYPE && readAttrs(c.data)?.lineWeight !== 0) {

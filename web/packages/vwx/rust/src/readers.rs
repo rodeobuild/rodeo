@@ -203,6 +203,9 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
             Ok(Value::Num(style_records::stack_thickness(&t)))
         }
         530..=535 => dimension_op(op, input),
+        544..=548 => crate::dataviz::probe(op, input),
+        552..=554 => crate::parasolid::probe(op, input),
+        555..=560 => crate::resources::probe(op, input),
         540 => stories::read_story(bytes(input.at(0))?),
         541 => {
             let change = story_change(input.at(1))?;
