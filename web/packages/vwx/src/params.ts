@@ -67,6 +67,19 @@ const KINDS: Record<number, FieldKind> = {
   29: "integer",
   30: "integer",
 };
+/**
+ * KINDS[type] for a type code: only the codes KINDS lists. An inherited name (`constructor`, `toString`) is no kind; it
+ * was read as one, which gave the field a kind that is a function (`Object.hasOwn`, as packages/RUST.md's rule 8 asks).
+ */
+function kindOfType(type: number | string): FieldKind | undefined {
+  return Object.hasOwn(KINDS, type) ? KINDS[type as number] : undefined;
+}
+
+/** NEW_TYPES[kind]: only the kinds a new field can take (an inherited name is none of them). */
+function newType(kind: FieldKind): number | undefined {
+  return Object.hasOwn(NEW_TYPES, kind) ? NEW_TYPES[kind] : undefined;
+}
+
 const TEXT = new Set<FieldKind>(["text", "choice", "class", "layer"]);
 const REAL = new Set<FieldKind>(["number", "dimension", "angle", "area", "volume"]);
 
@@ -97,7 +110,7 @@ export function readFormat(d: Uint8Array): FormatDef {
     let end = o + 8;
     while (end + 1 < o + FIELD_SIZE && u16(d, end)) end += 2;
     const type = u16(d, o);
-    fields.push({ name: readUtf16(d, o + 8, end - o - 8), type, kind: KINDS[type] ?? null, off: u16(d, o + 2) });
+    fields.push({ name: readUtf16(d, o + 8, end - o - 8), type, kind: kindOfType(type) ?? null, off: u16(d, o + 2) });
   }
   return { parametric: u16(d, FORMAT_PLUGIN) === 1, fields };
 }
@@ -267,7 +280,7 @@ export function newFieldsProblem(specs: readonly RecordFieldSpec[]): string | nu
     for (const spec of specs) {
       const name = spec.name.trim();
       checkFieldName(name, spec, specs);
-      if (NEW_TYPES[spec.kind] === undefined) throw new Error(`a new field can't be a ${spec.kind} field`);
+      if (newType(spec.kind) === undefined) throw new Error(`a new field can't be a ${spec.kind} field`);
       checkValue(spec.kind, name, spec.value);
     }
     return null;
@@ -306,7 +319,7 @@ export function encodeFormat(d: Uint8Array, specs: readonly RecordFieldSpec[]): 
         def.set(encodeUtf16(name), 8);
       }
     } else {
-      const type = NEW_TYPES[spec.kind];
+      const type = newType(spec.kind);
       if (type === undefined) throw new Error(`a new field can't be a ${spec.kind} field`);
       def = new Uint8Array(FIELD_SIZE);
       setU16(def, 0, type);
@@ -328,7 +341,7 @@ export function encodeFormat(d: Uint8Array, specs: readonly RecordFieldSpec[]): 
 
 /** How a field of Vectorworks' type `type` holds its value; null for types Rodeo doesn't read. */
 export function fieldKind(type: number): FieldKind | null {
-  return KINDS[type] ?? null;
+  return kindOfType(type) ?? null;
 }
 
 /**
@@ -340,9 +353,9 @@ export function encodePluginFormat(d: Uint8Array, specs: readonly PluginFieldSpe
   const defs: Uint8Array[] = [];
   let off = 0;
   for (const spec of specs) {
-    const kind = KINDS[spec.type];
+    const kind = kindOfType(spec.type);
     if (!kind) throw new Error(`a plug-in parameter can't be of type ${spec.type}`);
-    checkFieldName(spec.name, { name: spec.name, kind, value: spec.value }, specs.map((s) => ({ name: s.name, kind: KINDS[s.type] ?? "text", value: s.value })));
+    checkFieldName(spec.name, { name: spec.name, kind, value: spec.value }, specs.map((s) => ({ name: s.name, kind: kindOfType(s.type) ?? "text", value: s.value })));
     checkValue(kind, spec.name, spec.value);
     const def = new Uint8Array(FIELD_SIZE);
     setU16(def, 0, spec.type);

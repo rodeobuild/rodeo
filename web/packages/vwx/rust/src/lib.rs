@@ -47,8 +47,11 @@ pub mod blank;
 pub mod blank_header;
 pub mod bounds;
 pub mod container;
+pub mod decode;
+pub mod dview;
 pub mod fonts;
 pub mod geom;
+pub mod held;
 pub mod hatch_lines;
 pub mod holes;
 pub mod legacy;
@@ -59,6 +62,7 @@ pub mod legacy_mid;
 pub mod legacy_probe;
 pub mod legacy_shapes;
 pub mod markers;
+pub mod params;
 pub mod plan_lines;
 pub mod records;
 pub mod settings;
@@ -70,6 +74,8 @@ pub mod texcoords;
 pub mod decimate;
 pub mod wall_cut_plan;
 pub mod wall_cut3d;
+pub mod texmap;
+pub mod vwx_nurbs;
 pub mod types;
 pub mod wall_breaks;
 
@@ -314,6 +320,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         52 => Value::Bytes(records::join_records(&byte_list(arg(&input, 0))?)?),
         53 => Value::Bytes(container::write_container(bytes_arg(&input, 0)?, bytes_arg(&input, 1)?)?),
         100..=159 => geom::call(op, &input)?,
+        160..=219 => return decode::call(op, input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

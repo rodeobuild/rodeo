@@ -18,3 +18,4 @@ module = []
 [dependencies]
 rodeo-format = { path = "../../format/rust" }
 rodeo-csg = { path = "csg", default-features = false }
+rodeo-codecs = { path = "../../codecs/rust", default-features = false }

@@ -555,6 +555,7 @@ dependencies = [
 name = "rodeo-vwx"
 version = "0.1.0"
 dependencies = [
+ "rodeo-codecs",
  "rodeo-csg",
  "rodeo-format",
 ]
