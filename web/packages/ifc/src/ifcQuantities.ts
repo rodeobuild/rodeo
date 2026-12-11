@@ -36,6 +36,8 @@ export function measureTriangles(meshes: readonly ArrayLike<number>[]): Measure 
         [t[i + 3], t[i + 4], t[i + 5]],
         [t[i + 6], t[i + 7], t[i + 8]],
       ];
+      // a triangle with a NaN or infinite corner is left out of every measure, as the writer leaves it out of the file (rule 8)
+      if (!p.every((c) => c.every(Number.isFinite))) continue;
       for (const c of p) for (let k = 0; k < 3; k++) {
         lo[k] = Math.min(lo[k], c[k]);
         hi[k] = Math.max(hi[k], c[k]);

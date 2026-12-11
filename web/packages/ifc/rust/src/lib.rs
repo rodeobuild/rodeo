@@ -11,6 +11,13 @@ pub mod js_text;
 pub mod text;
 pub mod textures;
 pub mod quantities;
+pub mod guid;
+pub mod vwx_space;
+pub mod write;
+pub mod write_main;
+pub mod write_props;
+pub mod write_sets;
+pub mod write_space;
 
 use rodeo_format::value::Obj;
 use rodeo_format::Value;
@@ -215,8 +222,64 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 .map(Value::Nums)
                 .collect(),
         )),
+        40 => Ok(Value::Num(vwx_space::signed_area(&pairs(&nums(&input))))),
+        41 => {
+            let n = nums(input.at(0));
+            let faces = vwx_space::prism_faces(&pairs(&n), num(input.at(1)), num(input.at(2)));
+            Ok(Value::Arr(faces.into_iter().map(Value::Nums).collect()))
+        }
+        42 => Ok(match vwx_space::volume_span(num(input.at(0)), num(input.at(1))) {
+            Some((bottom, top)) => Value::Obj(Obj::new().set("bottom", bottom).set("top", top).0),
+            None => Value::Null,
+        }),
+        43 => Ok(Value::Nums(flat(&vwx_space::clean_ring(&pairs(&nums(&input)))))),
+        44 => {
+            let u = vwx_space::own_units(input.as_str());
+            Ok(Value::Obj(
+                Obj::new()
+                    .set("area", u.area)
+                    .set("volume", u.volume)
+                    .set("areaName", u.area_name)
+                    .set("volumeName", u.volume_name)
+                    .0,
+            ))
+        }
+        45 => {
+            let fields = fields_of(input.get("fields"));
+            let units = input.get("units").as_str();
+            Ok(Value::Num(vwx_space::measured(&fields, input.get("field").as_str().unwrap_or(""), units)))
+        }
+        46 => {
+            let fields = fields_of(input.get("fields"));
+            Ok(Value::Str(vwx_space::name_of(&fields)))
+        }
+        48..=99 => write::probe(op, &input),
+        100 => write_main::write_ifc(&input),
+        47 => {
+            let bytes = input.get("bytes").as_bytes().unwrap_or(&[]).to_vec();
+            Ok(Value::Str(guid::ifc_guid(input.get("uuid").as_str(), &bytes)))
+        }
         _ => Err(format!("no operation {op}")),
     }
+}
+
+/// Consecutive numbers of a flat list as (x, y) corners.
+fn pairs(n: &[f64]) -> Vec<(f64, f64)> {
+    n.chunks_exact(2).map(|c| (c[0], c[1])).collect()
+}
+
+/// The corners of a list flattened back into numbers.
+fn flat(p: &[(f64, f64)]) -> Vec<f64> {
+    p.iter().flat_map(|c| [c.0, c.1]).collect()
+}
+
+/// A Space's parameters from the probe's `[{name, value, kind}]`.
+fn fields_of(v: &Value) -> Vec<vwx_space::Field<'_>> {
+    v.as_arr()
+        .unwrap_or(&[])
+        .iter()
+        .map(|f| vwx_space::Field { name: f.get("name").as_str().unwrap_or(""), value: f.get("value"), kind: f.get("kind").as_str() })
+        .collect()
 }
 
 /// A number a Value holds, or None where it holds none (undefined or null, as `?? ` treats them).

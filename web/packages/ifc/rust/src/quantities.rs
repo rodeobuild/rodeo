@@ -56,6 +56,11 @@ pub fn measure_triangles(meshes: &[Vec<f64>]) -> Measure {
                 [t[i + 3], t[i + 4], t[i + 5]],
                 [t[i + 6], t[i + 7], t[i + 8]],
             ];
+            // a triangle with a NaN or infinite corner is left out of every measure (rule 8, as in ifcQuantities.ts)
+            if p.iter().any(|c| c.iter().any(|x| !x.is_finite())) {
+                i += 9;
+                continue;
+            }
             for c in &p {
                 for k in 0..3 {
                     lo[k] = js::min(lo[k], c[k]);
