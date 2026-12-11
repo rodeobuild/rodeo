@@ -173,8 +173,10 @@ export function wasmSlot(): WasmSlot {
 //
 // One pass: a value is written into a scratch buffer that grows and is kept between calls (a string's UTF-8 is written
 // as its units are read; a number list is written as numbers and given up for the general form at the first value that
-// is not a number). run copies the bytes into the module's memory, which takes the size only then. The bytes are the
-// same as the two-pass writer this replaced (encodeValue.check.ts keeps that writer and compares every byte).
+// is not a number). Each object key is written once and its later uses are its number; an object of a shape written
+// before is its shape's number (value.rs's header). run copies the bytes into the module's memory, which takes the size
+// only then. The bytes differ from the two-pass writer this replaced, but decode to the same values (encodeValue.check.ts
+// keeps that writer and compares what both decode to).
 
 /** Whether the last encode met an unpaired surrogate, which is written as U+FFFD (what TextEncoder writes). */
 let lone = false;
@@ -298,6 +300,89 @@ function putView(v: ArrayBufferView): void {
   pos += 5 + v.byteLength;
 }
 
+// The object keys, numbered as the header of value.rs says: a key's text the first time it is written, its number after
+// (0x80000000 | number). The numbers are this encode's, from 0, in the order the texts are written, as the readers number them.
+let keyIds = new Map<string, number>();
+
+/** A node of the shape trie: the key numbers of a key list, its shape number once an object of that list is written. */
+interface ShapeNode {
+  readonly next: Map<number, ShapeNode>;
+  shape: number;
+}
+
+function newShapeNode(): ShapeNode {
+  return { next: new Map(), shape: -1 };
+}
+
+let shapeRoot = newShapeNode();
+let shapes = 0;
+
+// The keys and key numbers of the objects being written: an object's own, and the nested objects' above them while they
+// are written (each object takes its keys off the top when it is done).
+const keyStack: string[] = [];
+const idStack: number[] = [];
+
+/**
+ * An object: a shape (tag 18) the first time its key list is written, or its number (tag 19) after that; each key its
+ * text the first time, else its number. Keys are the own enumerable keys, in Object.keys' order (what Object.entries gave).
+ */
+function putObject(v: Record<string, unknown>): void {
+  const base = keyStack.length;
+  for (const k in v) {
+    if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+    keyStack.push(k);
+    const id = keyIds.get(k);
+    idStack.push(id === undefined ? -1 : id);
+  }
+  const n = keyStack.length - base;
+  room(5);
+  if (n === 0) {
+    buf[pos] = 7;
+    dv.setUint32(pos + 1, 0, true);
+    pos += 5;
+    return;
+  }
+  // the shape, if this key list was written before (a key not yet written makes it a new one)
+  let known: ShapeNode | undefined = shapeRoot;
+  for (let i = 0; i < n && known; i++) {
+    const id = idStack[base + i]!;
+    known = id < 0 ? undefined : known.next.get(id);
+  }
+  if (known && known.shape >= 0) {
+    buf[pos] = 19;
+    dv.setUint32(pos + 1, known.shape, true);
+    pos += 5;
+  } else {
+    buf[pos] = 18;
+    dv.setUint32(pos + 1, n, true);
+    pos += 5;
+    let node = shapeRoot;
+    for (let i = 0; i < n; i++) {
+      let id = idStack[base + i]!;
+      if (id < 0) {
+        const k = keyStack[base + i]!;
+        id = keyIds.size;
+        keyIds.set(k, id);
+        putStr(k);
+      } else {
+        room(4);
+        dv.setUint32(pos, 0x80000000 | id, true);
+        pos += 4;
+      }
+      let next = node.next.get(id);
+      if (!next) {
+        next = newShapeNode();
+        node.next.set(id, next);
+      }
+      node = next;
+    }
+    node.shape = shapes++;
+  }
+  for (let i = 0; i < n; i++) put(v[keyStack[base + i]!]);
+  keyStack.length = base;
+  idStack.length = base;
+}
+
 /** Writes a value at the end of the scratch. */
 function put(v: unknown): void {
   if (v === undefined) {
@@ -329,19 +414,7 @@ function put(v: unknown): void {
       put(x);
     }
   } else if (typeof v === "object") {
-    // the own enumerable keys, in Object.keys' order (what Object.entries gave)
-    room(5);
-    buf[pos] = 7;
-    const head = pos;
-    pos += 5;
-    let count = 0;
-    for (const k in v) {
-      if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
-      count++;
-      putStr(k);
-      put((v as Record<string, unknown>)[k]);
-    }
-    dv.setUint32(head + 1, count, true);
+    putObject(v as Record<string, unknown>);
   } else {
     throw new Error(`a ${typeof v} cannot be passed to WebAssembly`);
   }
@@ -354,6 +427,11 @@ function put(v: unknown): void {
 function encodeScratch(v: unknown): number {
   lone = false;
   pos = 0;
+  keyIds = new Map();
+  shapeRoot = newShapeNode();
+  shapes = 0;
+  keyStack.length = 0;
+  idStack.length = 0;
   put(v);
   return pos;
 }

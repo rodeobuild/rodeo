@@ -205,6 +205,22 @@ function anyValue(depth = 0): unknown {
   const protoKeys = [JSON.parse('{"__proto__": 1, "a": 2}'), JSON.parse('{"a": 3, "__proto__": {"__proto__": [4], "a": 5}}'), JSON.parse('{"__proto__": null}')];
   const repeated = [shaped, protoKeys, shaped.slice(0, 3), { [Object.keys(shaped[0]!)[3]!]: "again" }];
   same("objects of one shape, __proto__ and non-ASCII keys pass in and back (each key crosses once)", run(0, repeated), repeated, repeated);
+  // thousands of distinct keys (one object of 5,000, and many shapes of a few keys each), nested objects of one shape,
+  // the same keys in another order (another shape), and objects of one shape holding objects of another
+  const wide: Record<string, number> = {};
+  for (let i = 0; i < 5000; i++) wide[`k${i}`] = i;
+  const manyShapes = Array.from({ length: 2000 }, (_, i) => {
+    const o: Record<string, unknown> = {};
+    for (let j = 0; j <= i % 9; j++) o[`f${(i * 7 + j) % 300}`] = i % 3 === 0 ? [i, j] : { v: j };
+    return o;
+  });
+  const nestedSame = Array.from({ length: 500 }, (_, i) => ({ a: { x: i, y: { z: [i] } }, b: { x: -i, y: { z: [] } }, c: i % 2 ? "s" : { x: 1 } }));
+  const reordered = [{ a: 1, b: 2 }, { b: 3, a: 4 }, { a: 5, b: 6 }, { a: 7 }, { b: 8, a: 9, "": 10 }];
+  const keyed = [wide, manyShapes, nestedSame, reordered, [wide, [wide]]];
+  same("thousands of distinct keys, many shapes, nested objects of one shape and reordered keys pass in and back", run(0, keyed), keyed, keyed);
+  same("encodeValue and decodeValue agree on those", decodeValue(encodeValue(keyed)), keyed, keyed);
+  check(slot.call(0, [{ ["bad\ud800key"]: 1 }]) === NO_WASM, "an object key with an unpaired surrogate is left to the TypeScript");
+  same("values still pass after the lone key", run(0, reordered), reordered, reordered);
   const lone = "a\ud800b\udc00c";
   check(slot.call(0, ["x", { name: lone }]) === NO_WASM, "a string with an unpaired surrogate is left to the TypeScript (UTF-8 cannot hold it)");
   same("a surrogate pair passes", run(0, "a\ud83d\ude42b"), "a🙂b");

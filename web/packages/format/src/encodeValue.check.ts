@@ -1,6 +1,8 @@
 // Checks wasm.ts's encodeValue (what every ported package hands its input to its module through) against the
-// encodeValue it replaced, byte for byte, and the `lone` flag that run() reads (an unpaired surrogate anywhere in the
-// input means the TypeScript reads the file). The reference below is the old code, copied whole (its own module state),
+// encodeValue it replaced: the bytes differ (keys are written once and objects of one shape share a number), so what
+// they must agree on is what they decode to (decodeValue, to the bit), the `lone` flag that run() reads (an unpaired
+// surrogate anywhere in the input means the TypeScript reads the file), and encodeValue's own bytes. The reference
+// below is the old code, copied whole (its own module state),
 // so the comparison stays after wasm.ts changes. Run from web/:
 //   npx tsx packages/format/src/encodeValue.check.ts
 // Made-up values (seeded): every kind (undefined, null, booleans, whole numbers at the int32 edges, -0, NaN, infinities,
@@ -13,7 +15,7 @@
 // drawing input (100,000 objects). The real inputs (the PDF writer's drawPagesInput and the IFC writer's gatherIfc on
 // the public samples) are compared by the packages that own them, which import their own gatherers.
 
-import { encodeValue, encodeValueAndLone } from "./wasm.ts";
+import { decodeValue, differ, encodeValue, encodeValueAndLone } from "./wasm.ts";
 
 let failures = 0;
 let compared = 0;
@@ -212,12 +214,15 @@ function compare(label: string, v: unknown): void {
     }
     return;
   }
-  const diff = sameBytes(ref.bytes, got.bytes);
-  if (diff) fail(`${label}: ${diff}`);
+  // the bytes differ by design (each key is written once, objects of one shape share a number): what they decode to
+  // must be the same, to the bit, through decodeValue, and the lone flag the same
+  const diff = differ(decodeValue(got.bytes), decodeValue(ref.bytes));
+  if (diff) fail(`${label}: decodes differently: ${diff}`);
   if (ref.lone !== got.lone) fail(`${label}: lone ${got.lone} is not ${ref.lone}`);
   // the bytes the public function gives are the same too
   const plain = encodeValue(v);
-  if (sameBytes(ref.bytes, plain)) fail(`${label}: encodeValue gives different bytes from encodeValueAndLone`);
+  const plainDiff = sameBytes(got.bytes, plain);
+  if (plainDiff) fail(`${label}: encodeValue gives different bytes from encodeValueAndLone: ${plainDiff}`);
 }
 
 // ---- made-up values -------------------------------------------------------------------------------------------------
@@ -414,7 +419,7 @@ for (let seed = 1; seed <= 20; seed++) {
   const rows = Array.from({ length: 2000 }, () => ({ a: NUMS[Math.floor(r() * NUMS.length)], b: randomString(r), c: [r(), r()], d: randomKey(r) }));
   compare(`rows ${seed}`, { rows, names: ["x", "é", "😀"], flags: new Uint8Array(64).fill(seed) });
 }
-console.log(`${failures === 0 ? "ok  " : "FAIL"} ${compared} made-up values compared byte for byte with the reference (bytes and the lone flag)`);
+console.log(`${failures === 0 ? "ok  " : "FAIL"} ${compared} made-up values compared with the reference (decoded to the bit, and the lone flag)`);
 
 // ---- timing: warm, the old code against the new, on the inputs the writers hand over --------------------------------
 

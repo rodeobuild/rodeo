@@ -23,12 +23,16 @@
 //!     keys one by one (wasm.ts)
 //! The crates write every object as 18 or 19; 7 is what the TypeScript writes, and both readers take all three.
 
+use std::sync::Arc;
+
 /// An object key: a `&'static str` the crate names (no allocation, the common case) or a String it made. It reads
 /// as a `str` (Deref), compares by its text, and converts from `&'static str`, `String`, `&String` and `&Key`.
 #[derive(Clone)]
 pub enum Key {
     Static(&'static str),
     Owned(String),
+    /// a key read from the bytes: the reader keeps each key's text once and every object with it shares that text
+    Shared(Arc<str>),
 }
 
 impl Key {
@@ -36,6 +40,7 @@ impl Key {
         match self {
             Key::Static(s) => s,
             Key::Owned(s) => s.as_str(),
+            Key::Shared(s) => s,
         }
     }
 }
@@ -155,6 +160,7 @@ impl From<Key> for String {
         match k {
             Key::Static(s) => s.to_string(),
             Key::Owned(s) => s,
+            Key::Shared(s) => s.to_string(),
         }
     }
 }
@@ -698,10 +704,10 @@ pub fn to_bytes(v: &Value) -> Vec<u8> {
 struct Reader<'a> {
     b: &'a [u8],
     at: usize,
-    /// the keys read so far, by number (see the header)
-    keys: Vec<String>,
-    /// the shapes (key lists) read so far, by number
-    shapes: Vec<Vec<String>>,
+    /// the keys read so far, by number (see the header); an object's key is a clone of its text here, not a copy
+    keys: Vec<Arc<str>>,
+    /// the shapes (key lists) read so far, by number: each object of a shape shares its key list
+    shapes: Vec<Arc<[Arc<str>]>>,
 }
 
 impl<'a> Reader<'a> {
@@ -722,12 +728,16 @@ impl<'a> Reader<'a> {
         let n = self.u32()?;
         Ok(String::from_utf8_lossy(self.take(n)?).into_owned())
     }
-    fn key(&mut self) -> Result<String, String> {
+    fn key(&mut self) -> Result<Arc<str>, String> {
         let n = self.u32()?;
         if n & 0x8000_0000 != 0 {
             return self.keys.get(n & 0x7fff_ffff).cloned().ok_or_else(|| "a key number with no key".to_string());
         }
-        let k = String::from_utf8_lossy(self.take(n)?).into_owned();
+        let bytes = self.take(n)?;
+        let k: Arc<str> = match std::str::from_utf8(bytes) {
+            Ok(t) => Arc::from(t),
+            Err(_) => Arc::from(String::from_utf8_lossy(bytes).as_ref()),
+        };
         self.keys.push(k.clone());
         Ok(k)
     }
@@ -737,10 +747,10 @@ impl<'a> Reader<'a> {
         Ok(s.chunks_exact(W).map(|c| f(c.try_into().unwrap())).collect())
     }
     /// An object of these keys, its values read in their order.
-    fn shaped(&mut self, ks: Vec<String>) -> Result<Value, String> {
+    fn shaped(&mut self, ks: Arc<[Arc<str>]>) -> Result<Value, String> {
         let mut kv = Vec::with_capacity(ks.len());
-        for k in ks {
-            kv.push((Key::Owned(k), self.value()?));
+        for k in ks.iter() {
+            kv.push((Key::Shared(k.clone()), self.value()?));
         }
         Ok(Value::Obj(kv))
     }
@@ -768,16 +778,17 @@ impl<'a> Reader<'a> {
                 let mut kv = Vec::with_capacity(n.min(1 << 16));
                 for _ in 0..n {
                     let k = self.key()?;
-                    kv.push((Key::Owned(k), self.value()?));
+                    kv.push((Key::Shared(k), self.value()?));
                 }
                 Value::Obj(kv)
             }
             18 => {
                 let n = self.u32()?;
-                let mut ks = Vec::with_capacity(n.min(1 << 16));
+                let mut ks: Vec<Arc<str>> = Vec::with_capacity(n.min(1 << 16));
                 for _ in 0..n {
                     ks.push(self.key()?);
                 }
+                let ks: Arc<[Arc<str>]> = ks.into();
                 self.shapes.push(ks.clone());
                 self.shaped(ks)?
             }
