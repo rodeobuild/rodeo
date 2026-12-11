@@ -453,8 +453,9 @@ export function layeredWall(
     const [holder, holderEnd] = group().recs;
     writeAttrs(holder, solid.attrs);
     const points = solid.edges.flat();
-    const lo = [0, 1, 2].map((k) => Math.min(...points.map((p) => p[k])));
-    const hi = [0, 1, 2].map((k) => Math.max(...points.map((p) => p[k])));
+    // a fold, not a spread: Math.min(...points) throws past about 100,000 points
+    const lo = [0, 1, 2].map((k) => points.reduce((m, p) => Math.min(m, p[k]), Infinity));
+    const hi = [0, 1, 2].map((k) => points.reduce((m, p) => Math.max(m, p[k]), -Infinity));
     if (points.length) [...hi, ...lo].forEach((v, i) => setF64(holder, 0x9c + 8 * i, v));
     const body = edgesBody(solid.edges);
     setU64(holder, 0x08, NEXT_MARKER);
@@ -644,7 +645,9 @@ const HATCH = 66;
 const LINE_TYPE = 96;
 
 /** A white PNG, width by height pixels. Its image data is stored, not compressed, so it needs no zlib. */
-function whitePng(width: number, height: number): Uint8Array {
+export function whitePng(width: number, height: number): Uint8Array {
+  // a size past 64 MB of rows would allocate and fill gigabytes (it is only ever called with the previews' 256 and 64)
+  if ((1 + 3 * width) * height > 2 ** 26) throw new Error("a white PNG takes at most 64 MB of rows");
   const row = 1 + 3 * width;
   const raw = new Uint8Array(row * height).fill(255);
   for (let y = 0; y < height; y++) raw[y * row] = 0; // filter type 0 on each row
