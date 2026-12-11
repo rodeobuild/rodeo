@@ -10,35 +10,35 @@ use rodeo_format::{Obj, Value};
 /// edit.ts's MAX_FACE_CORNERS
 const MAX_FACE_CORNERS: usize = 10;
 
-type V3 = [f64; 3];
+pub(crate) type V3 = [f64; 3];
 
 /// A list item read as a number: undefined (past the end) is NaN.
-fn nth(list: &[f64], i: usize) -> f64 {
+pub(crate) fn nth(list: &[f64], i: usize) -> f64 {
     list.get(i).copied().unwrap_or(f64::NAN)
 }
 
-fn v3(p: &[f64]) -> V3 {
+pub(crate) fn v3(p: &[f64]) -> V3 {
     [nth(p, 0), nth(p, 1), nth(p, 2)]
 }
 
-fn sub3(a: V3, b: V3) -> V3 {
+pub(crate) fn sub3(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn dot3(a: V3, b: V3) -> f64 {
+pub(crate) fn dot3(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn cross3(a: V3, b: V3) -> V3 {
+pub(crate) fn cross3(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 /// Math.hypot(a[0], a[1], a[2])
-fn len3(a: V3) -> f64 {
+pub(crate) fn len3(a: V3) -> f64 {
     js::hypot3(a[0], a[1], a[2])
 }
 
-fn unit3(a: V3) -> V3 {
+pub(crate) fn unit3(a: V3) -> V3 {
     let l = len3(a);
     [a[0] / l, a[1] / l, a[2] / l]
 }
@@ -284,9 +284,6 @@ pub fn mesh_pieces(face: &[f64]) -> Result<Vec<Vec<f64>>, String> {
         }
     }
     // format's earcut traps on a NaN or infinite coordinate (its linked list runs off); the TypeScript's earcut gives its values
-    if flat2.iter().any(|c| !c.is_finite()) {
-        return Err(rodeo_format::wasm::to_typescript("earcut of a non-finite coordinate"));
-    }
     let tris = earcut(&flat2, &[], 2);
     // a bow tie: both triangles, each as wound as the quad is
     if n == 4 && tris.len() < 6 {

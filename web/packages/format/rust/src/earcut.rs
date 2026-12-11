@@ -15,6 +15,28 @@ use crate::js;
 
 const NIL: usize = usize::MAX;
 
+/// JavaScript's `undefined`, as a coordinate: a read of data past its end (a flat list with an odd count, a dim of 2
+/// over three numbers a point, reads `data[length]`). Arithmetic reads it as NaN, as undefined is; `===` does not:
+/// undefined === undefined is true, NaN === NaN false. So it is a NaN with its own bits, and `same` tells them apart.
+const UNDEF: f64 = f64::from_bits(0x7ff8_dead_0000_0000);
+
+fn is_undef(x: f64) -> bool {
+    x.to_bits() == UNDEF.to_bits()
+}
+
+/// `data[i]` as JavaScript reads it: undefined past the end.
+fn at(data: &[f64], i: usize) -> f64 {
+    data.get(i).copied().unwrap_or(UNDEF)
+}
+
+/// JavaScript's `===` on two coordinates (see UNDEF): NaN is never equal to NaN, undefined is equal to undefined.
+fn same(a: f64, b: f64) -> bool {
+    if a.is_nan() || b.is_nan() {
+        return is_undef(a) && is_undef(b);
+    }
+    a == b
+}
+
 #[derive(Clone, Copy)]
 struct Node {
     i: usize,
@@ -54,8 +76,8 @@ pub fn earcut(data: &[f64], hole_indices: &[usize], dim: usize) -> Vec<usize> {
         let mut max_y = f64::NEG_INFINITY;
         let mut i = dim;
         while i < outer_len {
-            let x = data[i];
-            let y = data[i + 1];
+            let x = at(data, i);
+            let y = at(data, i + 1);
             if x < min_x {
                 min_x = x;
             }
@@ -102,7 +124,7 @@ fn signed_area(data: &[f64], start: usize, end: usize, dim: usize) -> f64 {
     let mut j = end - dim;
     let mut i = start;
     while i < end {
-        sum += (data[j] - data[i]) * (data[i + 1] + data[j + 1]);
+        sum += (at(data, j) - at(data, i)) * (at(data, i + 1) + at(data, j + 1));
         j = i;
         i += dim;
     }
@@ -114,7 +136,7 @@ fn point_in_triangle(ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64, px: f
 }
 
 fn point_in_triangle_except_first(ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64, px: f64, py: f64) -> bool {
-    !(ax == px && ay == py) && point_in_triangle(ax, ay, bx, by, cx, cy, px, py)
+    !(same(ax, px) && same(ay, py)) && point_in_triangle(ax, ay, bx, by, cx, cy, px, py)
 }
 
 fn sign(n: f64) -> i32 {
@@ -166,7 +188,7 @@ impl Earcut {
     }
 
     fn equals(&self, a: usize, b: usize) -> bool {
-        self.n[a].x == self.n[b].x && self.n[a].y == self.n[b].y
+        same(self.n[a].x, self.n[b].x) && same(self.n[a].y, self.n[b].y)
     }
 
     fn area(&self, p: usize, q: usize, r: usize) -> f64 {
@@ -179,14 +201,14 @@ impl Earcut {
         if clockwise == (signed_area(data, start, end, dim) > 0.0) {
             let mut i = start;
             while i < end {
-                last = self.insert_node(i / dim, data[i], data[i + 1], last);
+                last = self.insert_node(i / dim, at(data, i), at(data, i + 1), last);
                 i += dim;
             }
         } else if end >= dim {
             let mut i = end as isize - dim as isize;
             while i >= start as isize {
                 let u = i as usize;
-                last = self.insert_node(u / dim, data[u], data[u + 1], last);
+                last = self.insert_node(u / dim, at(data, u), at(data, u + 1), last);
                 i -= dim as isize;
             }
         }
@@ -392,26 +414,17 @@ impl Earcut {
             let start = hole_indices[i] * dim;
             let end = if i < len - 1 { hole_indices[i + 1] * dim } else { data.len() };
             let list = self.linked_list(data, start, end, dim, false);
-            // a hole with no points: JavaScript would fail on it, so it is passed over
+            // a hole with no points: earcut reads `list.next` of undefined there and throws, so the module does too
             if list == NIL {
-                continue;
+                panic!("earcut: a hole with no points (the TypeScript throws)");
             }
             if list == self.n[list].next {
                 self.n[list].steiner = true;
             }
             queue.push(self.get_leftmost(list));
         }
-        // Array.prototype.sort is stable, as sort_by is; a NaN comparison counts as equal
-        queue.sort_by(|&a, &b| {
-            let r = self.compare_xy_slope(a, b);
-            if r < 0.0 {
-                std::cmp::Ordering::Less
-            } else if r > 0.0 {
-                std::cmp::Ordering::Greater
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        });
+        // queue.sort(compareXYSlope): V8's sort, which takes the comparator's NaN as 0 and never panics
+        js::sort_by(&mut queue, |&a, &b| self.compare_xy_slope(a, b));
         let mut outer = outer;
         for &h in &queue {
             outer = self.eliminate_hole(h, outer);
@@ -459,7 +472,7 @@ impl Earcut {
             let pn = self.n[p].next;
             if self.equals(hole, pn) {
                 return pn;
-            } else if hy <= self.n[p].y && hy >= self.n[pn].y && self.n[pn].y != self.n[p].y {
+            } else if hy <= self.n[p].y && hy >= self.n[pn].y && !same(self.n[pn].y, self.n[p].y) {
                 let x = self.n[p].x + (hy - self.n[p].y) * (self.n[pn].x - self.n[p].x) / (self.n[pn].y - self.n[p].y);
                 if x <= hx && x > qx {
                     qx = x;
@@ -484,7 +497,7 @@ impl Earcut {
         p = m;
         loop {
             let (px, py) = (self.n[p].x, self.n[p].y);
-            if hx >= px && px >= mx && hx != px && point_in_triangle(if hy < my { hx } else { qx }, hy, mx, my, if hy < my { qx } else { hx }, hy, px, py) {
+            if hx >= px && px >= mx && !same(hx, px) && point_in_triangle(if hy < my { hx } else { qx }, hy, mx, my, if hy < my { qx } else { hx }, hy, px, py) {
                 let tan = (hy - py).abs() / (hx - px);
                 if self.locally_inside(p, hole) && (tan < tan_min || (tan == tan_min && (px > self.n[m].x || (px == self.n[m].x && self.sector_contains_sector(m, p))))) {
                     m = p;
@@ -576,7 +589,7 @@ impl Earcut {
         let mut p = start;
         let mut leftmost = start;
         loop {
-            if self.n[p].x < self.n[leftmost].x || (self.n[p].x == self.n[leftmost].x && self.n[p].y < self.n[leftmost].y) {
+            if self.n[p].x < self.n[leftmost].x || (same(self.n[p].x, self.n[leftmost].x) && self.n[p].y < self.n[leftmost].y) {
                 leftmost = p;
             }
             p = self.n[p].next;
@@ -657,7 +670,7 @@ impl Earcut {
         loop {
             let pn = self.n[p].next;
             let (p_, n_) = (&self.n[p], &self.n[pn]);
-            if ((p_.y > py) != (n_.y > py)) && n_.y != p_.y && (px < (n_.x - p_.x) * (py - p_.y) / (n_.y - p_.y) + p_.x) {
+            if ((p_.y > py) != (n_.y > py)) && !same(n_.y, p_.y) && (px < (n_.x - p_.x) * (py - p_.y) / (n_.y - p_.y) + p_.x) {
                 inside = !inside;
             }
             p = pn;

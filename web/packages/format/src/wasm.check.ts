@@ -290,6 +290,35 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
     } else cases.push([data, holes, 2]);
   }
   cases.push([[], [], 2], [[0, 0, 1, 1], [], 2], [[0, 0, 1, 0, 2, 0], [], 2], [[0, 0, 0, 0, 0, 0, 0, 0], [], 2], [[0, 0, 1, 0, 1, 1, 0, 1, NaN, 0.5], [], 2], [[0, 0, 4, 0, 4, 4], [5], 2]);
+  // non-finite and huge coordinates (meshPieces hands a face's flattened corners here): NaN, ±Infinity and ±1e308 in
+  // rings of a few corners, of more than 80 corners (the z-order hash), with holes, and in three numbers a point
+  const odd = [NaN, Infinity, -Infinity, 1e308, -1e308, 0, 1, -0];
+  for (let k = 0; k < 400 * rounds; k++) {
+    const n = pick([3, 4, 5, 6, 9, 20, 81, 120]);
+    const dim = rand() < 0.15 ? 3 : 2;
+    const poisoned = rand() < 0.5 ? 1 + int(3) : 0;
+    let data: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      data.push(Math.cos(a) * 10, Math.sin(a) * 10);
+      if (dim === 3) data.push(rand());
+    }
+    for (let p = 0; p < poisoned; p++) data[int(data.length)] = pick(odd);
+    if (rand() < 0.2) data = data.map((c) => (rand() < 0.1 ? pick(odd) : c));
+    // holes (2D only): up to three small triangles (40 now and then, so the queue of holes sorts past V8's short runs), their points poisoned now and then, so a hole's sort can meet NaN
+    const holes: number[] = [];
+    if (rand() < 0.4 && dim === 2) {
+      for (let h = 1 + int(rand() < 0.1 ? 40 : 3); h > 0; h--) {
+        holes.push(data.length / 2);
+        const [cx, cy, r] = [(rand() - 0.5) * 6, (rand() - 0.5) * 6, 0.2 + rand()];
+        const tri = [cx, cy, cx + r, cy, cx, cy + r].map((c) => (rand() < 0.15 ? pick(odd) : c));
+        data = data.concat(tri);
+      }
+    }
+    // three numbers a point read as pairs (meshPieces' flat list when the dropped axis is NaN): an odd count of numbers
+    cases.push([data, holes, dim === 3 && rand() < 0.5 ? 2 : dim]);
+  }
+  cases.push([[NaN, 0, 1, 0, 0, 1], [], 2], [[0, 0, Infinity, 0, 0, 1], [], 2], [[0, 0, 1e308, 1e308, -1e308, 0], [], 2], [[NaN, NaN, NaN, NaN, NaN, NaN], [], 2]);
   const got = await each(1, cases);
   const want = cases.map(([d, h, dim]) => {
     try {
@@ -298,6 +327,7 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
       return "throws";
     }
   });
+  console.log(`     earcut: ${want.filter((w) => w === "throws").length} of ${cases.length} throw in the TypeScript: ${JSON.stringify(cases[want.indexOf("throws")])}`);
   same(`earcut gives earcut 3.0.1's triangles, or throws where it does (${cases.length} polygons, holes, > 80 points, degenerate)`, got, want, cases);
 }
 

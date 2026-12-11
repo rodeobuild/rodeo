@@ -50,6 +50,41 @@ import {
   pathFrames,
   sweepFaces,
   unitVec,
+  packStr,
+  spliced,
+  placementIn3D,
+  faceNormal,
+  cornerUvs,
+  insideLoop,
+  boxSize,
+  centreOf,
+  onTriangles,
+  insideRing,
+  segmented,
+  insetRing,
+  toBase64,
+  fromBase64,
+  unionBox,
+  writeGroupBox,
+  cameraPointsThrough,
+  formatList,
+  typeLabel,
+  readTree,
+  locus3dRecord,
+  poly3dRecord,
+  ownDirection,
+  visibilityCode,
+  helixPoints,
+  halfSpaceBox,
+  setViewportListName,
+  formatSignature,
+  mayHold,
+  clipboardHolds,
+  templateOf,
+  profileRingOf,
+  cornersOf,
+  extrudable,
+  pathPointsOf,
 } from "./edit.ts";
 import { buildTree, splitRecords, type Rec } from "./records.ts";
 import { wasm } from "./wasm.ts";
@@ -576,6 +611,373 @@ await (async () => {
 })();
 
 
+// ---- 3D and list helpers (edit_solids.rs, ops 875 to 884) -------------------------------------------------------------
+
+/** a number list of random length: numbers from num(), and whole numbers, sometimes special values */
+function numList(maxLen: number): number[] {
+  return Array.from({ length: Math.floor(rnd() * (maxLen + 1)) }, () => (rnd() < 0.3 ? Math.floor(rnd() * 7) - 3 : num()));
+}
+/** a list of corners as x, y, z triples (sometimes a corner repeated) */
+function triples(maxCorners: number): number[] {
+  const n = Math.floor(rnd() * (maxCorners + 1));
+  const out: number[] = [];
+  for (let k = 0; k < n; k++) {
+    if (rnd() < 0.1 && out.length >= 3) out.push(out[out.length - 3]!, out[out.length - 2]!, out[out.length - 1]!);
+    else out.push(num(), num(), num());
+  }
+  return out;
+}
+const PACK_STRINGS = ["", "a", "Wall", "Café", "中文", "😀 emoji", "tab\there", "x".repeat(300), "\u0000"];
+for (let i = 0; i < 300 * ROUNDS; i++) {
+  const s = rnd() < 0.5 ? pick(PACK_STRINGS) : Array.from({ length: Math.floor(rnd() * 12) }, () => pick(["a", "é", "中", "😀", " ", "7"])).join("");
+  check("packStr", 875, [s], () => packStr(s));
+}
+for (let i = 0; i < 4000 * ROUNDS; i++) {
+  const list = numList(12);
+  const start = rnd() < 0.1 ? num() : Math.floor(rnd() * (list.length + 4)) - 2;
+  const count = rnd() < 0.2 ? num() : Math.floor(rnd() * 5) - 1;
+  const items = numList(5);
+  check("spliced", 876, [list, start, count, items], () => spliced(list, start, count, items));
+}
+for (let i = 0; i < 4000 * ROUNDS; i++) {
+  const d = new Uint8Array(Math.floor(rnd() * 240));
+  const view = new DataView(d.buffer);
+  for (let k = 0; k + 8 <= d.length; k += 8) view.setFloat64(k, rnd() < 0.4 ? pick([0, 1, -1, 1e-13, 2, NaN, Infinity, 0.25]) : num(), true);
+  const at = Math.floor(rnd() * 40) * (rnd() < 0.95 ? 8 : 1);
+  check("placementIn3D", 877, [d, at], () => placementIn3D(d, at));
+}
+for (let i = 0; i < 3000 * ROUNDS; i++) {
+  const corners = triples(8);
+  check("faceNormal", 878, [corners], () => faceNormal(corners));
+}
+for (let i = 0; i < 3000 * ROUNDS; i++) {
+  const face = triples(8);
+  const piece = rnd() < 0.7 ? face.slice(0, 3 * Math.floor(rnd() * (face.length / 3 + 1))) : triples(3);
+  const uvs = numList(20);
+  check("cornerUvs", 879, [face, uvs, piece], () => cornerUvs(face, uvs, piece));
+}
+for (let i = 0; i < 4000 * ROUNDS; i++) {
+  const p = numList(3);
+  const loop = numList(16);
+  check("insideLoop", 880, [p, loop], () => insideLoop(p, loop));
+}
+for (let i = 0; i < 3000 * ROUNDS; i++) {
+  const tris = numList(30);
+  check("boxSize", 881, [tris], () => boxSize(tris));
+  const corners = triples(10);
+  check("centreOf", 882, [corners], () => centreOf(corners));
+}
+for (let i = 0; i < 3000 * ROUNDS; i++) {
+  const t = rnd() < 0.5 ? numList(27) : Array.from({ length: 9 * (1 + Math.floor(rnd() * 3)) }, () => Math.floor(rnd() * 5));
+  const inTri = t.length >= 9 && rnd() < 0.5;
+  const p = inTri ? [t[0]! + 0.5 * (t[3]! - t[0]!) + 0.25 * (t[6]! - t[0]!), t[1]! + 0.5 * (t[4]! - t[1]!) + 0.25 * (t[7]! - t[1]!), t[2]! + 0.5 * (t[5]! - t[2]!) + 0.25 * (t[8]! - t[2]!)] : numList(3);
+  const eps = rnd() < 0.3 ? 0 : pick([1e-9, 1e-3, 0.5]);
+  check("onTriangles", 883, [p, t, eps], () => onTriangles(p, t, eps));
+}
+for (let i = 0; i < 4000 * ROUNDS; i++) {
+  const ring: number[][] = Array.from({ length: Math.floor(rnd() * 12) }, () => (rnd() < 0.1 ? [] : [num(), num()]));
+  const x = num();
+  const y = num();
+  const tol = pick([0, 1e-6, 0.5, NaN]);
+  check("insideRing", 884, [x, y, ring, tol], () => insideRing(x, y, ring, tol));
+}
+
+// ---- helpers 885 to 898 (edit_solids.rs) ----------------------------------------------------------------------------
+
+/** a flat list's pairs as {x, y} */
+const xyOf = (flat: number[]): { x: number; y: number }[] => Array.from({ length: flat.length >> 1 }, (_, i) => ({ x: flat[2 * i], y: flat[2 * i + 1] }));
+/** nested [x, y, z] lists flattened, and nested results flattened for comparison */
+const flatten = (v: unknown): unknown => (Array.isArray(v) && v.length && Array.isArray(v[0]) ? (v as unknown[][]).flat() : v);
+const boxOf = (b: number[] | null): { x0: number; y0: number; x1: number; y1: number } | null =>
+  b === null ? null : { x0: b[0], y0: b[1], x1: b[2], y1: b[3] };
+const flatBox = (b: unknown): unknown => (b === null || Array.isArray(b) ? b : [(b as { x0: number }).x0, (b as { y0: number }).y0, (b as { x1: number }).x1, (b as { y1: number }).y1]);
+/** a random point list, flat (x, y, z triples), with some repeats and special values */
+function triplesFlat(maxCorners: number): number[] {
+  return triples(maxCorners);
+}
+/** a random ring of flat x, y pairs: a jittered circle (usually counter-clockwise), or random points */
+function ringFlat(maxN: number): number[] {
+  const n = Math.floor(rnd() * (maxN + 1));
+  const out: number[] = [];
+  if (rnd() < 0.6) {
+    const r = 1 + rnd() * 50;
+    for (let i = 0; i < n; i++) {
+      const a = (2 * Math.PI * i) / n + rnd() * 0.2;
+      out.push(r * Math.cos(a) * (1 + rnd() * 0.3), r * Math.sin(a));
+    }
+  } else {
+    for (let i = 0; i < n; i++) out.push(num(), num());
+  }
+  return out;
+}
+const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+// segmented: a flattened outline, pieces about `length` long
+for (let i = 0; i < 1500 * ROUNDS; i++) {
+  const pts = triplesFlat(40);
+  const closed = rnd() < 0.5;
+  const length = pick([0, 0.5, 1, 3, 10, 40, NaN, Infinity]);
+  const corners: number[] = [];
+  for (let k = Math.floor(rnd() * 4); k > 0; k--) {
+    if (pts.length >= 3 && rnd() < 0.5) {
+      const j = Math.floor(rnd() * (pts.length / 3)) * 3;
+      corners.push(pts[j], pts[j + 1]);
+    } else corners.push(num(), num());
+  }
+  const ps: number[][] = Array.from({ length: pts.length / 3 }, (_, k) => [pts[3 * k], pts[3 * k + 1], pts[3 * k + 2]]);
+  check("segmented", 885, [pts, closed, length, corners], () => segmented(ps, closed, length, xyOf(corners)), flatten);
+}
+
+// insetRing: a ring moved in by d, mitred
+for (let i = 0; i < 1500 * ROUNDS; i++) {
+  const ring = ringFlat(12);
+  const d = pick([0, 1, -1, 2.5, -0.25, 1e-9, 40, NaN]) * (rnd() < 0.5 ? 1 : rnd());
+  check("insetRing", 886, [ring, d], () => insetRing(ring, d));
+}
+
+// toBase64 and fromBase64, the clipboard's text, as made and as cut or altered
+for (let i = 0; i < 1000 * ROUNDS; i++) {
+  const bytes = Uint8Array.from({ length: Math.floor(rnd() * 60) }, () => Math.floor(rnd() * 256));
+  check("toBase64", 887, [bytes], () => toBase64(bytes));
+  let s = toBase64(bytes);
+  const mode = Math.floor(rnd() * 8);
+  if (mode === 1 && s.length) s = s.slice(0, Math.floor(rnd() * s.length));
+  else if (mode === 2) s = s.replace(/=+$/, "");
+  else if (mode === 3) s = s.slice(0, 2) + " \n\t" + s.slice(2);
+  else if (mode === 4 && s.length) s = s.slice(0, 3) + "*" + s.slice(4);
+  else if (mode === 5) s = s + "=";
+  else if (mode === 6) s = s + pick(["A", "AB", "ABC", "ABCD", "é", "=", "=="]);
+  else if (mode === 7) s = "" + pick(BASE64_CHARS.split("")) + s;
+  check("fromBase64", 888, [s], () => fromBase64(s), (v) => (v instanceof Uint8Array ? Array.from(v) : v));
+}
+
+// unionBox: two boxes, or a missing one
+for (let i = 0; i < 1000 * ROUNDS; i++) {
+  const box = () => (rnd() < 0.15 ? null : [num(), num(), num(), num()]);
+  const a = box();
+  const b = box();
+  check("unionBox", 889, [a, b], () => unionBox(boxOf(a), boxOf(b)), flatBox);
+}
+
+// writeGroupBox: a group's bounds in its record, short records too
+for (let i = 0; i < 1000 * ROUNDS; i++) {
+  const d = Uint8Array.from({ length: pick([0, 0x50, 0x6f, 0x87, 0x88, 0x98, 0x9c, 0xa0, 0xc4, 0x140]) + Math.floor(rnd() * 4) }, () => Math.floor(rnd() * 256));
+  if (d.length >= 0x9c + 8 && rnd() < 0.4) new DataView(d.buffer).setFloat64(0x9c, pick([0, 1e301, -5, NaN]), true);
+  const box = rnd() < 0.2 ? null : [num(), num(), num(), num()];
+  check("writeGroupBox", 890, [d, box], () => {
+    const c = d.slice();
+    writeGroupBox(c, boxOf(box));
+    return c;
+  }, (v) => (v instanceof Uint8Array ? Array.from(v) : v));
+}
+
+// cameraPointsThrough: the camera's and look-to points through a matrix, raised by dz
+for (let i = 0; i < 1000 * ROUNDS; i++) {
+  const vals = Array.from({ length: 6 }, () => (rnd() < 0.2 ? null : num()));
+  const names = ["__Point3DCameraX", "__Point3DCameraY", "__Point3DCameraZ", "__Point3DLookToX", "__Point3DLookToY", "__Point3DLookToZ"];
+  const m = { a: num(), b: num(), c: num(), d: num(), e: num(), f: num() };
+  const dz = pick([0, 0, 1.5, -3, NaN]);
+  check("cameraPointsThrough", 891, [vals, m, dz], () => {
+    const map: Record<string, number | null> = {};
+    names.forEach((n, k) => (map[n] = vals[k]));
+    return Object.entries(cameraPointsThrough((n) => map[n] ?? null, m, dz));
+  }, (v) => v);
+}
+
+// formatList: the kind of list a record format sits in
+for (let i = 0; i < 400 * ROUNDS; i++) {
+  const hasParent = rnd() < 0.85;
+  const type = pick([76, 76, 25, 11, 0, 1000, 2.5]);
+  const data = Uint8Array.from({ length: Math.floor(rnd() * 0x60) }, () => pick([0x41, 0x42, 0x65, 0x20, Math.floor(rnd() * 256)]));
+  check("formatList", 892, [hasParent ? type : null, hasParent ? data : null], () => formatList((hasParent ? { parent: { type, data } } : { parent: null }) as never));
+}
+
+// typeLabel: a name for each object type, or type-N
+for (let i = 0; i < 400 * ROUNDS; i++) {
+  const t = pick([2, 3, 5, 6, 9, 10, 11, 13, 14, 15, 17, 18, 21, 24, 25, 34, 38, 40, 63, 68, 71, 81, 84, 86, 113, 114, 122, 0, -0, 1, 7, 2.5, NaN, 1e21, -1]);
+  check("typeLabel", 893, [t], () => typeLabel(t));
+}
+
+// readTree: records in pre-order, with the first's type; sometimes cut or out of order
+for (let i = 0; i < 600 * ROUNDS; i++) {
+  const root = pick([25, 114, 9]);
+  const n = Math.floor(rnd() * 7);
+  const list: { data: Uint8Array; parent: number }[] = [];
+  const stack: number[] = [];
+  for (let k = 0; k < n; k++) {
+    const d = new Uint8Array(0x50 + Math.floor(rnd() * 8));
+    new DataView(d.buffer).setBigUint64(0, BigInt(rnd() < 0.05 ? 7 : d.length), true);
+    d[0x19] = k === 0 ? root : pick([root, 10, 11]);
+    let parent = -1;
+    if (k > 0) {
+      while (stack.length && rnd() < 0.4) stack.pop();
+      parent = stack.length && rnd() > 0.05 ? stack[stack.length - 1] : rnd() < 0.5 ? -1 : 9;
+    }
+    stack.push(k);
+    list.push({ data: d, parent });
+  }
+  const wire = list.map((r) => [r.data, r.parent]);
+  check("readTree", 894, [wire, root], () => {
+    const t = readTree(list as never, root);
+    return [t.recs, t.parent];
+  }, (v) => v);
+}
+
+// locus3dRecord: a new 3D locus's bytes
+for (let i = 0; i < 200 * ROUNDS; i++) {
+  const x = num();
+  const y = num();
+  const z = num();
+  const cls = pick([0, 1, 5, -1, 2.7, 4294967297, NaN]);
+  check("locus3dRecord", 895, [x, y, z, cls], () => locus3dRecord(x, y, z, cls), (v) => (v instanceof Uint8Array ? Array.from(v) : v));
+}
+
+// poly3dRecord: a 3D polygon round a face, with a head's bytes and a like record's attributes
+for (let i = 0; i < 600 * ROUNDS; i++) {
+  const head = Uint8Array.from({ length: pick([0, 0x80, 0xd2, 0xd3, 0x120, 400]) + Math.floor(rnd() * 3) }, () => Math.floor(rnd() * 256));
+  if (head.length > 0x19 && rnd() < 0.5) head[0x19] = pick([25, 9]);
+  const face = triplesFlat(9);
+  if (face.length % 3) face.length -= face.length % 3;
+  const like = { classIndex: pick([0, 3, 77]), data: Uint8Array.from({ length: pick([0, 0x40, 0x68, 0x90]) }, () => Math.floor(rnd() * 256)) };
+  const closed = rnd() < 0.5;
+  check("poly3dRecord", 896, [head, face, like.classIndex, like.data, closed], () => poly3dRecord(head, face, like, closed), (v) => (v instanceof Uint8Array ? Array.from(v) : v));
+}
+
+// ownDirection: a light's direction in a plug-in's own frame, with and without a matrix
+for (let i = 0; i < 800 * ROUNDS; i++) {
+  const d = Uint8Array.from({ length: pick([0, 0x100, 0x138, 0x140, 0x150]) }, () => Math.floor(rnd() * 256));
+  if (d.length >= 0x138 && rnd() < 0.7) {
+    for (let k = 0; k < 9; k++) new DataView(d.buffer).setFloat64(0xf0 + 8 * k, pick([1, 0, -1, 0.5, 2, num()]), true);
+  }
+  const dir = pick([[0, 0, 1], [1, 2, 3], [0, 0, 0], [1, NaN, 0], [1, 2], [num(), num(), num()]]);
+  check("ownDirection", 897, [d, dir], () => ownDirection(d, dir as [number, number, number]), (v) => v);
+}
+
+// visibilityCode: the stored code, or the error naming the three visibilities
+for (const v of ["visible", "hidden", "grayed", "shown", "", "toString"]) {
+  check("visibilityCode", 898, [v], () => visibilityCode(v as never));
+}
+
+// ---- helpers 899 to 909 (edit_solids.rs) ----------------------------------------------------------------------------
+
+/** a node of a record tree for templateOf: [bytes, skip, children] for the wasm; the same nodes for the TypeScript */
+function treeNode(depth: number): { data: Uint8Array; skip: boolean; children: unknown[] } {
+  const data = Uint8Array.from({ length: 1 + Math.floor(rnd() * 12) }, () => Math.floor(rnd() * 256));
+  const kids = depth < 4 ? Array.from({ length: Math.floor(rnd() * 3) }, () => treeNode(depth + 1)) : [];
+  return { data, skip: rnd() < 0.15, children: kids };
+}
+const wireTree = (n: { data: Uint8Array; skip: boolean; children: unknown[] }): unknown[] => [n.data, n.skip, (n.children as typeof n[]).map(wireTree)];
+
+/** a shape record's type and bytes: a drawable type, or any other, with random bytes in a plausible size */
+function shapeRecord(): { type: number; data: Uint8Array } {
+  const type = pick([2, 3, 5, 6, 13, 21, 9, 25, 3, 5, 21, 6, 2, 40]);
+  const data = Uint8Array.from({ length: pick([0, 0x50, 0x68, 0x90, 0xd2, 0x100, 0x140]) + Math.floor(rnd() * 40) }, () => Math.floor(rnd() * 256));
+  // many shapes read their points from bytes that are small whole numbers, so most of them decode
+  if (rnd() < 0.6) {
+    const view = new DataView(data.buffer);
+    for (let at = 0x68; at + 8 <= data.length; at += 8) if (rnd() < 0.5) view.setFloat64(at, Math.floor(rnd() * 200) - 100 + (rnd() < 0.1 ? 1e-7 : 0), true);
+  }
+  return { type, data };
+}
+
+// helixPoints: a coil round a path, or the message about its points or its turns
+for (let i = 0; i < 500 * ROUNDS; i++) {
+  const path = Array.from({ length: 2 + Math.floor(rnd() * 5) }, () => [num(), num(), num()]);
+  const closed = rnd() < 0.3;
+  const turns = pick([0.5, 1, 2, 3.5, 200, 2000, 0]);
+  const r0 = pick([0.5, 1, 3]);
+  const r1 = pick([0.5, 2, 0]);
+  const start = pick([0, 45, 180, -90, 1e3]);
+  const reverse = rnd() < 0.5;
+  const flat = path.flat();
+  check("helixPoints", 899, [flat, closed, turns, r0, r1, start, reverse], () => helixPoints(path, closed, turns, r0, r1, start, reverse), flatten);
+}
+
+// halfSpaceBox: the box of the solid's half the 3D polygon cuts, or the message why not
+for (let i = 0; i < 400 * ROUNDS; i++) {
+  const L = pick([10, 100, 0.5]);
+  const z = pick([0, 0, 0, 1e-9, 5]);
+  const poly = [[-L, -L, z], [L, -L, z], [L, L, z], [-L, L, z]];
+  if (rnd() < 0.2) poly.push([0, 0, z + (rnd() < 0.5 ? 0.0 : 3)]);
+  if (rnd() < 0.2) poly.reverse();
+  const solid = Array.from({ length: Math.floor(rnd() * 30) }, () => [(rnd() * 2 - 1) * L * 0.8, (rnd() * 2 - 1) * L * 0.8, (rnd() * 2 - 1) * 40]).flat();
+  const reverse = rnd() < 0.5;
+  check("halfSpaceBox", 900, [poly.flat(), reverse, solid], () => {
+    const r = halfSpaceBox(poly, reverse, solid);
+    return typeof r === "string" ? r : Array.from(r);
+  });
+}
+
+// setViewportListName: an entry's name in a viewport's list, in lists the probe builds and in damaged ones
+for (let i = 0; i < 400 * ROUNDS; i++) {
+  const at = pick([0x338, 0x33c, 0x34e, 0x354]);
+  const layers = Math.floor(rnd() * 4);
+  const classes = Math.floor(rnd() * 3);
+  const size = at + 6 + (layers + classes) * 8 + (rnd() < 0.1 ? 3 : 0);
+  const d = new Uint8Array(size).map(() => Math.floor(rnd() * 256));
+  const view = new DataView(d.buffer);
+  view.setUint16(at, 0, true);
+  view.setUint16(at + 2, layers, true);
+  view.setUint16(at + 4, classes, true);
+  const k = pick([0, 1, 2, 5, layers + classes - 1, layers + classes]);
+  const name = pick([0, 7, 0xffff, 65536 + 3]);
+  check("setViewportListName", 901, [d, k, name], () => {
+    const c = d.slice();
+    setViewportListName(c, k, name);
+    return c;
+  }, (v) => (v instanceof Uint8Array ? Array.from(v) : v));
+}
+
+// formatSignature: a record format's kind and its fields' types and places
+for (let i = 0; i < 300 * ROUNDS; i++) {
+  const d = Uint8Array.from({ length: Math.floor(rnd() * 80) }, () => Math.floor(rnd() * 256));
+  check("formatSignature", 902, [d], () => formatSignature(d));
+}
+
+// mayHold and clipboardHolds: the copied records that may hold parts left in a file, as base64 text
+for (let i = 0; i < 300 * ROUNDS; i++) {
+  const records = Array.from({ length: Math.floor(rnd() * 4) }, () => {
+    const d = Uint8Array.from({ length: 0x50 + Math.floor(rnd() * 8) }, () => Math.floor(rnd() * 256));
+    d[0x19] = pick([114, 14, 10, 25]);
+    let s = toBase64(d);
+    if (rnd() < 0.1) s = s.slice(0, Math.floor(rnd() * s.length));
+    return s;
+  });
+  const data = { records: records.map((data) => ({ data })) } as never;
+  check("mayHold", 903, [records], () => mayHold(data), (v) => (Array.isArray(v) ? v.map((b) => Array.from(b as Uint8Array)) : v));
+  check("clipboardHolds", 904, [records], () => clipboardHolds(data));
+}
+
+// templateOf: a record tree's records in pre-order, the skipped children left out
+for (let i = 0; i < 400 * ROUNDS; i++) {
+  const root = treeNode(0);
+  const wire = wireTree(root);
+  check("templateOf", 905, [wire], () => {
+    const t = templateOf(root as never, (r) => (r as unknown as { skip: boolean }).skip);
+    return [t.recs, t.parent];
+  }, (v) => v);
+}
+
+const shapeHits = { profile: 0, path: 0 };
+// profileRingOf, cornersOf, extrudable and pathPointsOf: a shape record's outline, corners, extrudability and path
+for (let i = 0; i < 1500 * ROUNDS; i++) {
+  const { type, data } = shapeRecord();
+  const rec = { type, data, children: [], parent: null } as never;
+  check("profileRingOf", 906, [type, data], () => {
+    const r = profileRingOf(rec);
+    if (r) shapeHits.profile++;
+    return r;
+  });
+  check("cornersOf", 907, [type, data], () => cornersOf(rec).flatMap((p) => [p.x, p.y]));
+  check("extrudable", 908, [type, data], () => extrudable(rec));
+  const z = pick([0, 2.5, -4]);
+  check("pathPointsOf", 909, [type, data, z], () => {
+    const r = pathPointsOf(rec, z);
+    if (r) shapeHits.path++;
+    return r === null ? null : [r.points.flat(), r.closed];
+  }, flatten);
+}
+
 // ---- timing ---------------------------------------------------------------------------------------------------------
 
 const big = cloud(300000);
@@ -593,8 +995,9 @@ if (same) {
   shown.push(same);
 }
 
+console.log(`shape probes that decode: profileRingOf ${shapeHits.profile}, pathPointsOf ${shapeHits.path}`);
 console.log(`sample walls: ${sampleWalls}`);
-console.log(`edit helpers (ops 840-874): ${compared} compared (${sampleRecords} sample records), ${handed} handed to the TypeScript, ${failures} differ`);
+console.log(`edit helpers (ops 840-909): ${compared} compared (${sampleRecords} sample records), ${handed} handed to the TypeScript, ${failures} differ`);
 for (const s of shown) console.log(`  ${s}`);
 console.log(`growBox3 over ${big.length / 3} points: TypeScript ${tsGrow.toFixed(2)} ms, wasm ${wasmGrow.toFixed(2)} ms (copies in and out)`);
 if (failures > 0) process.exit(1);

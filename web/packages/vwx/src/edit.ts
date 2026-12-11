@@ -387,11 +387,11 @@ class Plan {
 }
 
 /** `list` with the `count` items from `start` replaced by `items`; no spread, as a step can span most of a drawing. */
-function spliced<T>(list: readonly T[], start: number, count: number, items: readonly T[]): T[] {
+export function spliced<T>(list: readonly T[], start: number, count: number, items: readonly T[]): T[] {
   return list.slice(0, start).concat(items, list.slice(start + count));
 }
 
-function packStr(s: string): Uint8Array {
+export function packStr(s: string): Uint8Array {
   const body = encodeUtf16(s);
   const head = new Uint8Array(4);
   setU32(head, 0, body.length);
@@ -454,7 +454,7 @@ export function hasGuid(d: Uint8Array): boolean {
  */
 const LAST_LISTED_NAME = 0xefff;
 
-function templateOf(rec: Rec, skip?: (r: Rec, depth: number) => boolean): Template {
+export function templateOf(rec: Rec, skip?: (r: Rec, depth: number) => boolean): Template {
   const t: Template = { recs: [], parent: [] };
   const visit = (r: Rec, parent: number, depth: number) => {
     const me = t.recs.length;
@@ -9177,7 +9177,7 @@ export function placeBox3(box: Box3 | null, m: readonly number[]): Box3 | null {
  * How a symbol instance's or plug-in's 4 × 3 matrix at `at` places what it holds in z: the height
  * it raises it by (0 for none) when it neither tilts nor stretches it, else null.
  */
-function placementIn3D(d: Uint8Array, at: number): number | null {
+export function placementIn3D(d: Uint8Array, at: number): number | null {
   if (d.length < at + 96) return 0;
   const m = (row: number, col: number): number => f64(d, at + 24 * row + 8 * col);
   const flat = [m(0, 2), m(1, 2), m(2, 0), m(2, 1), m(2, 2) - 1].every((v) => Math.abs(v) <= 1e-12);
@@ -9197,7 +9197,7 @@ function cameraRecordThrough(d: Uint8Array, fmt: FormatDef, m: Affine): Uint8Arr
 }
 
 /** Points entry k of a viewport's list (its layers, then its classes) at name index `name`. */
-function setViewportListName(d: Uint8Array, k: number, name: number): void {
+export function setViewportListName(d: Uint8Array, k: number, name: number): void {
   const list = viewportListAt(d);
   if (list && k < list.layers + list.classes) setU16(d, viewportEntryAt(list.at, k) + VIEWPORT_ENTRY_NAME, name);
 }
@@ -9351,7 +9351,7 @@ function standSweep(made: Uint8Array[], r: Rec, box: BBox, arc: number): void {
 }
 
 /** A closed 2D shape Model > Extrude takes as a profile: a rectangle, rounded rectangle, polygon, polyline, or a whole circle or ellipse. */
-function extrudable(r: Rec): boolean {
+export function extrudable(r: Rec): boolean {
   if (r.type !== 3 && r.type !== 13 && r.type !== 5 && r.type !== 21 && r.type !== 6) return false;
   const s = decodeShape(r);
   if (!s?.bbox) return false;
@@ -9369,7 +9369,7 @@ const POLY3D_VERTS = 0xd2;
  * and 3D box at +0x9c (highs, then lows) fitted.
  */
 /** A new 3D locus's record: laid out as the demos' are (FORMAT.md), in the class asked for. */
-function locus3dRecord(x: number, y: number, z: number, classIndex: number): Uint8Array {
+export function locus3dRecord(x: number, y: number, z: number, classIndex: number): Uint8Array {
   const d = new Uint8Array(LOCUS3D_LENGTH);
   setU64(d, 0, BigInt(LOCUS3D_LENGTH));
   d[0x19] = LOCUS3D;
@@ -9381,7 +9381,7 @@ function locus3dRecord(x: number, y: number, z: number, classIndex: number): Uin
   return d;
 }
 
-function poly3dRecord(head: Uint8Array, face: readonly number[], like: { readonly classIndex: number; readonly data: Uint8Array }, closed = true): Uint8Array {
+export function poly3dRecord(head: Uint8Array, face: readonly number[], like: { readonly classIndex: number; readonly data: Uint8Array }, closed = true): Uint8Array {
   const n = face.length / 3;
   const d = new Uint8Array(POLY3D_VERTS + 24 * n);
   d.set(head);
@@ -9522,7 +9522,7 @@ function meshRecords(
 }
 
 /** A face's unit normal (Newell's method), [0, 0, 1] for one with no area. */
-function faceNormal(corners: readonly number[]): number[] {
+export function faceNormal(corners: readonly number[]): number[] {
   const n = corners.length / 3;
   const nrm = [0, 0, 0];
   for (let i = 0; i < n; i++) {
@@ -9537,7 +9537,7 @@ function faceNormal(corners: readonly number[]): number[] {
 }
 
 /** (u, v) at each of `piece`'s corners, each one of `face`'s, whose (u, v) are `uvs`. */
-function cornerUvs(face: readonly number[], uvs: readonly number[], piece: readonly number[]): number[] {
+export function cornerUvs(face: readonly number[], uvs: readonly number[], piece: readonly number[]): number[] {
   const out: number[] = [];
   for (let i = 0; i < piece.length; i += 3) {
     let k = 0;
@@ -9564,7 +9564,7 @@ interface SectionFrame {
 const ON_PLANE = 1e-7;
 
 /** Whether `p` is inside the loop (u, z pairs), by the even-odd rule. */
-function insideLoop(p: readonly number[], loop: readonly number[]): boolean {
+export function insideLoop(p: readonly number[], loop: readonly number[]): boolean {
   let inside = false;
   for (let i = 0, j = loop.length - 2; i < loop.length; j = i, i += 2) {
     const [xi, yi, xj, yj] = [loop[i], loop[i + 1], loop[j], loop[j + 1]];
@@ -9650,7 +9650,7 @@ function keptPart(tris: ArrayLike<number>, f: SectionFrame): number[] {
 }
 
 /** A closed 2D shape's outline as flat xy, wound counter-clockwise, without a repeated closing point; a circle or ellipse in 48 sides. */
-function profileRingOf(r: Rec): number[] | null {
+export function profileRingOf(r: Rec): number[] | null {
   const s = decodeShape(r);
   if (!s) return null;
   const xy: number[] = [];
@@ -9678,7 +9678,7 @@ function profileRingOf(r: Rec): number[] | null {
  * A counter-clockwise ring with each side moved `d` inward (outward when negative), its corners
  * mitred: the top of a tapered extrude. Null when a side turns round or the ring crosses itself.
  */
-function insetRing(ring: number[], d: number): number[] | null {
+export function insetRing(ring: number[], d: number): number[] | null {
   const n = ring.length / 2;
   const x = (i: number): number => ring[2 * ((i + n) % n)];
   const y = (i: number): number => ring[2 * ((i + n) % n) + 1];
@@ -9721,7 +9721,7 @@ function insetRing(ring: number[], d: number): number[] | null {
  * circle's in steps of at most 7.5°, a rectangle's, polygon's or polyline's corners (curves as
  * drawn), each at the layer's elevation `z`, or a 3D polygon's points. Null for anything else.
  */
-function pathPointsOf(r: Rec, z: number): { points: number[][]; closed: boolean } | null {
+export function pathPointsOf(r: Rec, z: number): { points: number[][]; closed: boolean } | null {
   let points: number[][] = [];
   let closed = false;
   // a one-point path, which nothing that needs a line can take
@@ -9783,7 +9783,7 @@ const CONTOUR_TYPES = new Set([2, 3, 5, 6, 13, 21]);
 const CURVED_CONTOURS = new Set([6, 13, 21]);
 
 /** Where a polyline has corners: its corner vertices, which its flattened outline passes through. */
-function cornersOf(r: Rec): { x: number; y: number }[] {
+export function cornersOf(r: Rec): { x: number; y: number }[] {
   const s = decodeShape(r);
   return r.type === 21 && s?.vertices ? s.vertices.filter((v) => v.kind === "corner").map((v) => v.p) : [];
 }
@@ -9793,7 +9793,7 @@ function cornersOf(r: Rec): { x: number; y: number }[] {
  * outline has run that far since the last one kept, and at every corner and an open run's ends.
  * It only takes points out, so a length shorter than the flattening's own steps leaves it as it is.
  */
-function segmented(points: number[][], closed: boolean, length: number, corners: readonly { x: number; y: number }[]): number[][] {
+export function segmented(points: number[][], closed: boolean, length: number, corners: readonly { x: number; y: number }[]): number[][] {
   const corner = (q: number[]): boolean => corners.some((c) => Math.hypot(c.x - q[0], c.y - q[1]) <= 1e-6);
   const out = [points[0]];
   let run = 0;
@@ -9822,7 +9822,7 @@ const turn3 = (v: number[], axis: number[], c: number, s: number): number[] => {
 };
 
 /** The diagonal of the box round a list of triangles' corners. */
-function boxSize(tris: ArrayLike<number>): number {
+export function boxSize(tris: ArrayLike<number>): number {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < tris.length; i++) {
@@ -9833,7 +9833,7 @@ function boxSize(tris: ArrayLike<number>): number {
 }
 
 /** The average of a face's corners (x y z triples): inside it when it is convex. */
-function centreOf(corners: number[]): number[] {
+export function centreOf(corners: number[]): number[] {
   const n = corners.length / 3;
   const c = [0, 0, 0];
   for (let i = 0; i < corners.length; i++) c[i % 3] += corners[i] / n;
@@ -9841,7 +9841,7 @@ function centreOf(corners: number[]): number[] {
 }
 
 /** Whether `p` lies on one of the triangles, within `eps`. */
-function onTriangles(p: number[], tris: ArrayLike<number>, eps: number): boolean {
+export function onTriangles(p: number[], tris: ArrayLike<number>, eps: number): boolean {
   for (let i = 0; i + 8 < tris.length; i += 9) {
     const a = [tris[i], tris[i + 1], tris[i + 2]];
     const b = [tris[i + 3], tris[i + 4], tris[i + 5]];
@@ -9860,7 +9860,7 @@ function onTriangles(p: number[], tris: ArrayLike<number>, eps: number): boolean
 }
 
 /** Whether (x, y) is inside the flat ring of [x, y] points, or within `tol` of its edge. */
-function insideRing(x: number, y: number, ring: number[][], tol: number): boolean {
+export function insideRing(x: number, y: number, ring: number[][], tol: number): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, yi] = ring[i];
@@ -9881,7 +9881,7 @@ function insideRing(x: number, y: number, ring: number[][], tol: number): boolea
  * solid seen square to it (Vectorworks has the sectioning surface larger than the solid), or
  * leaves all of it or none.
  */
-function halfSpaceBox(poly: number[][], reverse: boolean, solid: ArrayLike<number>): Float64Array | string {
+export function halfSpaceBox(poly: number[][], reverse: boolean, solid: ArrayLike<number>): Float64Array | string {
   const nrm = [0, 0, 0];
   poly.forEach((a, i) => {
     const b = poly[(i + 1) % poly.length];
@@ -9990,7 +9990,7 @@ const HELIX_STEPS = 48;
  * planes that mitre its ends, so the coil meets itself at each corner. A message when the path turns
  * back too sharply or the coil needs too many points.
  */
-function helixPoints(path: number[][], closed: boolean, turns: number, r0: number, r1: number, startAngle: number, reverse: boolean): number[][] | string {
+export function helixPoints(path: number[][], closed: boolean, turns: number, r0: number, r1: number, startAngle: number, reverse: boolean): number[][] | string {
   const m = path.length;
   const { segs, dirs, frames, lengths, total } = pathFrames(path, closed, true);
   const runs = Array.from({ length: segs }, (_, j) => Math.hypot(...sub3(path[(j + 1) % m], path[j])));
@@ -10162,7 +10162,7 @@ interface TextureRecs {
 }
 
 /** The kind of list a record format sits in: the list's type, with its tag for a type-76 list. */
-function formatList(r: Rec): string {
+export function formatList(r: Rec): string {
   const p = r.parent;
   if (!p) return "";
   return p.type === 76 && p.data.length >= 0x54 ? `76 ${String.fromCharCode(...p.data.subarray(0x50, 0x54))}` : String(p.type);
@@ -10173,13 +10173,13 @@ function formatList(r: Rec): string {
  * left out: records hold values by place, and one file's shader formats can carry another
  * language's names for the same fields.
  */
-function formatSignature(d: Uint8Array): string {
+export function formatSignature(d: Uint8Array): string {
   const f = readFormat(d);
   return JSON.stringify([f.parametric, f.fields.map((x) => [x.type, x.off])]);
 }
 
 /** Records in pre-order (bytes and parent position) as a template, the first of type `root`. */
-function readTree(list: TextureData["records"], root: number): Template {
+export function readTree(list: TextureData["records"], root: number): Template {
   const damaged = (): Error => new Error("texture data is damaged");
   if (!list.length) throw damaged();
   const t: Template = { recs: [], parent: [] };
@@ -10207,7 +10207,7 @@ function readTexture(data: TextureData): TextureRecs {
 }
 
 /** The copied records that can hold a part left in a file (held.ts): bodies and pictures, by their type, read from the start of each. */
-function mayHold(data: ClipboardData): Uint8Array[] {
+export function mayHold(data: ClipboardData): Uint8Array[] {
   const out: Uint8Array[] = [];
   for (const r of data.records) {
     const type = fromBase64(r.data.slice(0, 36))[0x19];
@@ -10229,13 +10229,13 @@ export async function expandClipboard(data: ClipboardData): Promise<ClipboardDat
   return { ...data, records: data.records.map((r, i) => (full[i] === records[i] ? r : { ...r, data: toBase64(full[i]) })) };
 }
 
-function toBase64(d: Uint8Array): string {
+export function toBase64(d: Uint8Array): string {
   let s = "";
   for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000));
   return btoa(s);
 }
 
-function fromBase64(s: string): Uint8Array {
+export function fromBase64(s: string): Uint8Array {
   let bin: string;
   try {
     bin = atob(s);
@@ -10247,7 +10247,7 @@ function fromBase64(s: string): Uint8Array {
   return out;
 }
 
-function unionBox(a: BBox | null, b: BBox | null): BBox | null {
+export function unionBox(a: BBox | null, b: BBox | null): BBox | null {
   if (!a) return b;
   if (!b) return a;
   return { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
@@ -10258,7 +10258,7 @@ function unionBox(a: BBox | null, b: BBox | null): BBox | null {
  * when empty, and the 3D box at +0x9c (x1, y1, z, x0, y0, z) when the group
  * keeps one.
  */
-function writeGroupBox(d: Uint8Array, box: BBox | null): void {
+export function writeGroupBox(d: Uint8Array, box: BBox | null): void {
   const want = box ? [box.y1, box.x0, box.y0, box.x1] : [-Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE, -Number.MAX_VALUE];
   want.forEach((v, i) => setF64(d, 0x68 + 8 * i, v));
   if (box && Math.abs(f64(d, 0x9c)) < 1e300) {
@@ -10271,7 +10271,7 @@ function writeGroupBox(d: Uint8Array, box: BBox | null): void {
 
 
 /** A camera's eye and look-to parameters (`get` reads them) through m in plan and raised by dz. */
-function cameraPointsThrough(get: (name: string) => number | null, m: Affine, dz: number): Record<string, number> {
+export function cameraPointsThrough(get: (name: string) => number | null, m: Affine, dz: number): Record<string, number> {
   const out: Record<string, number> = {};
   for (const point of ["__Point3DCamera", "__Point3DLookTo"]) {
     const x = get(point + "X");
@@ -10291,7 +10291,7 @@ function recOfData(d: Uint8Array): Rec {
   return new Rec(d);
 }
 
-function typeLabel(type: number): string {
+export function typeLabel(type: number): string {
   const names: Record<number, string> = {
     2: "line",
     3: "rectangle",
@@ -10325,7 +10325,7 @@ function typeLabel(type: number): string {
 }
 
 /** `dir` in the drawing's frame as a plug-in object's own (its matrix's turn undone); throws when it has none or `dir` is 0. */
-function ownDirection(d: Uint8Array, dir: Vec3): Vec3 {
+export function ownDirection(d: Uint8Array, dir: Vec3): Vec3 {
   if (!(dir.length === 3 && dir.every(Number.isFinite) && Math.hypot(...dir) > 0)) throw new Error("a light's direction is three numbers, not all 0");
   if (d.length < PLUGIN_MATRIX + 72) return [dir[0], dir[1], dir[2]];
   // the rows are where the object's own x, y and z go: world = x row0 + y row1 + z row2
@@ -10344,8 +10344,9 @@ function ownDirection(d: Uint8Array, dir: Vec3): Vec3 {
 }
 
 /** A visibility's code as stored, or an error naming the ones there are. */
-function visibilityCode(v: Visibility): number {
-  const code = (VIS_CODE as Record<string, number | undefined>)[v];
+export function visibilityCode(v: Visibility): number {
+  // own keys only: "toString" is not a visibility (Object.prototype's keys would read as codes)
+  const code = Object.hasOwn(VIS_CODE, v) ? (VIS_CODE as Record<string, number>)[v] : undefined;
   if (code === undefined) throw new Error(`no visibility "${String(v)}": it is "visible", "hidden" or "grayed"`);
   return code;
 }
