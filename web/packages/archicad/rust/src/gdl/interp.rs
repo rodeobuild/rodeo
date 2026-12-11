@@ -15,7 +15,8 @@ use super::functions::{call_function, truthy, FnEnv, Param, RequestHost, Request
 use super::parser::{parse, Fail};
 use super::runtime::{
     num, rotation_axis, rotation_x, rotation_y, rotation_z, scaling, str_of, text, translation, AttrKind, Command,
-    DefinedMaterial, GdlArray, GdlDict, Mat, ModelKind, PartMaterials, Rt, Runtime, ScriptKind, Units, Value, IDENTITY,
+    DefinedMaterial, GdlArray, GdlDict, Mat, ModelKind, PartMaterials, PlanItem, Rt, Runtime, ScriptKind, Units, Value,
+    IDENTITY,
 };
 use crate::jsx;
 use rodeo_format::{js, wasm, Value as Tree};
@@ -1264,7 +1265,8 @@ pub fn command_of(name: &str) -> Option<Command> {
         "PUT" => cmd_put,
         "PRINT" | "HOTSPOT" | "HOTLINE" | "HOTARC" | "VALUES" | "VALUES{2}" | "LOCK" | "HIDEPARAMETER" | "FILE_DEPENDENCE"
         | "RICHTEXT" | "SECT_FILL" | "SECT_ATTRS" | "WALLNICHE" => cmd_noop as Command,
-        _ => return None,
+        // the 2D commands (prims2d.rs) come after the interpreter's own, as commands.ts's import order has them
+        _ => return super::prims2d::command_of(name),
     })
 }
 
@@ -1446,6 +1448,74 @@ pub fn run_op(input: &Tree) -> Result<Tree, String> {
     Ok(output(&returned, &vars, rt, warnings))
 }
 
+/// The plan's items as the TypeScript's objects: the same keys, in the order the TypeScript sets them (a text's anchor and
+/// size are left out where the TypeScript leaves them out).
+fn plan_tree(items: &[PlanItem]) -> Tree {
+    let pt = |p: &[f64; 2]| Tree::Nums(p.to_vec());
+    let num = |x: f64| Tree::Num(x);
+    Tree::Arr(
+        items
+            .iter()
+            .map(|item| match item {
+                PlanItem::Line { a, b, pen, line_type } => Tree::Obj(vec![
+                    ("k".into(), Tree::Str("line".into())),
+                    ("a".into(), pt(a)),
+                    ("b".into(), pt(b)),
+                    ("pen".into(), num(*pen)),
+                    ("lineType".into(), num(*line_type)),
+                ]),
+                PlanItem::Arc { c, r, from, to, pen, line_type } => Tree::Obj(vec![
+                    ("k".into(), Tree::Str("arc".into())),
+                    ("c".into(), pt(c)),
+                    ("r".into(), num(*r)),
+                    ("from".into(), num(*from)),
+                    ("to".into(), num(*to)),
+                    ("pen".into(), num(*pen)),
+                    ("lineType".into(), num(*line_type)),
+                ]),
+                PlanItem::Poly { contours, edges, pen, line_type, fill } => Tree::Obj(vec![
+                    ("k".into(), Tree::Str("poly".into())),
+                    ("contours".into(), Tree::Arr(contours.iter().map(|c| Tree::Arr(c.iter().map(pt).collect())).collect())),
+                    (
+                        "edges".into(),
+                        Tree::Arr(edges.iter().map(|e| Tree::Arr(e.iter().map(|&b| Tree::Bool(b)).collect())).collect()),
+                    ),
+                    ("pen".into(), num(*pen)),
+                    ("lineType".into(), num(*line_type)),
+                    (
+                        "fill".into(),
+                        match fill {
+                            Some(f) => Tree::Obj(vec![
+                                ("pattern".into(), num(f.pattern)),
+                                ("pen".into(), num(f.pen)),
+                                ("background".into(), num(f.background)),
+                            ]),
+                            None => Tree::Null,
+                        },
+                    ),
+                ]),
+                PlanItem::Text { at, text, angle, style, pen, anchor, size } => {
+                    let mut v = vec![
+                        ("k".into(), Tree::Str("text".into())),
+                        ("at".into(), pt(at)),
+                        ("text".into(), js_string(text)),
+                        ("angle".into(), num(*angle)),
+                        ("style".into(), js_string(style)),
+                        ("pen".into(), num(*pen)),
+                    ];
+                    if let Some(a) = anchor {
+                        v.push(("anchor".into(), num(*a)));
+                    }
+                    if let Some(s) = size {
+                        v.push(("size".into(), num(*s)));
+                    }
+                    Tree::Obj(v)
+                }
+            })
+            .collect(),
+    )
+}
+
 fn output(returned: &[Value], vars: &VarMap, rt: &Runtime, warnings: Vec<(Tree, Tree)>) -> Tree {
     let mat = |m: &Mat| Tree::Nums(m.to_vec());
     let space = Tree::Obj(vec![
@@ -1514,6 +1584,6 @@ fn output(returned: &[Value], vars: &VarMap, rt: &Runtime, warnings: Vec<(Tree, 
         ("materials".into(), materials),
         ("warnings".into(), Tree::Map(warnings)),
         ("bodies".into(), Tree::Arr(Vec::new())),
-        ("plan".into(), Tree::Arr(Vec::new())),
+        ("plan".into(), plan_tree(&rt.plan.out)),
     ])
 }

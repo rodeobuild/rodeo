@@ -379,8 +379,18 @@ pub fn arc_segments(state: &DrawState, radius: f64, angle: f64) -> f64 {
         }
         _ => js::max(3.0, state.resol),
     };
-    js::max(1.0, (n * turn).ceil())
+    let count = js::max(1.0, (n * turn).ceil());
+    // An infinite count (an infinite radius with TOLER, or an infinite RESOL) is no arc to divide: one segment. A finite
+    // count past MAX_ARC_SEGMENTS is cut to it (the TypeScript's arcSegments does both).
+    if count == f64::INFINITY {
+        1.0
+    } else {
+        js::min(count, MAX_ARC_SEGMENTS)
+    }
 }
+
+/// The most segments one arc is divided into (arcSegments; runtime.ts's MAX_ARC_SEGMENTS).
+pub const MAX_ARC_SEGMENTS: f64 = 1_048_576.0;
 
 // ---- 3D output -----------------------------------------------------------------------------------------
 
@@ -505,11 +515,13 @@ pub struct Plan2 {
     pub out: Vec<PlanItem>,
     /// the text blocks a part's TEXTBLOCK commands defined, by upper-case name
     pub text_blocks: HashMap<Units, TextSize>,
+    /// the styles, paragraphs and text blocks the 2D commands keep (prims2d.rs)
+    pub text: super::prims2d::TextState,
 }
 
 impl Default for Plan2 {
     fn default() -> Self {
-        Plan2 { out: Vec::new(), text_blocks: HashMap::new() }
+        Plan2 { out: Vec::new(), text_blocks: HashMap::new(), text: Default::default() }
     }
 }
 

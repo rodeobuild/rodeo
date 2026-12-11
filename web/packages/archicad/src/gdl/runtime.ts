@@ -216,8 +216,16 @@ export function arcSegments(state: DrawState, radius: number, angle: number): nu
   if (state.toler !== null && state.toler > 0 && radius > state.toler) n = Math.PI / Math.acos(1 - state.toler / radius);
   else if (state.radius) n = radius <= state.radius.min ? 6 : radius >= state.radius.max ? 36 : 6 + (30 * (radius - state.radius.min)) / (state.radius.max - state.radius.min);
   else n = Math.max(3, state.resol);
-  return Math.max(1, Math.ceil(n * turn));
+  const count = Math.max(1, Math.ceil(n * turn));
+  // An infinite count (an infinite radius with TOLER, or an infinite RESOL) is no arc to divide: one segment. The loops
+  // over the segments would otherwise never end. A finite count past MAX_ARC_SEGMENTS (a huge RESOL, or an arc of
+  // millions of degrees) is cut to it: no drawing has an arc of that many segments, and the points would run out of memory.
+  if (count === Infinity) return 1;
+  return Math.min(count, MAX_ARC_SEGMENTS);
 }
+
+/** The most segments one arc is divided into (see arcSegments). */
+export const MAX_ARC_SEGMENTS = 1 << 20;
 
 // ---- 3D output -------------------------------------------------------------------------------------
 

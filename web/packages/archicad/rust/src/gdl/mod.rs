@@ -8,6 +8,8 @@ pub mod functions;
 pub mod interp;
 pub mod lexer;
 pub mod parser;
+pub mod polygon;
+pub mod prims2d;
 pub mod runtime;
 pub mod runtime_probes;
 
@@ -46,6 +48,9 @@ pub fn probe(op: u32, input: &Value) -> Result<Value, String> {
     }
     if (302..=312).contains(&op) {
         return runtime_probes::probe(op, input);
+    }
+    if (321..=323).contains(&op) {
+        return polygon::probe(op, input);
     }
     let units = text_units(input)?;
     match op {

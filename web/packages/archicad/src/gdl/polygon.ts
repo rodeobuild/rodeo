@@ -335,7 +335,17 @@ export function triangulate(cs: readonly (readonly Vec2[])[]): number[][] {
   if (!rings.length || rings[0].length < 3) return [];
   const outer = orientRing(rings[0], pts, 1);
   const holes = rings.slice(1).filter((r) => r.length >= 3).map((r) => orientRing(r, pts, -1));
-  holes.sort((a, b) => maxX(b, pts) - maxX(a, pts));
+  // Holes sort by their largest x, rightmost first. A NaN x sorts as -Infinity: a comparator that gives NaN would leave the
+  // order to each engine's own sort (the holes' order decides the bridges), so the comparator is a total order.
+  const top = (r: number[]): number => {
+    const m = maxX(r, pts);
+    return Number.isNaN(m) ? -Infinity : m;
+  };
+  holes.sort((a, b) => {
+    const x = top(b);
+    const y = top(a);
+    return x > y ? 1 : x < y ? -1 : 0;
+  });
   let ring = outer;
   for (const h of holes) ring = bridge(ring, h, pts);
   return earClip(ring, pts);

@@ -15,6 +15,9 @@ import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import { parse } from "./gdl/parser.ts";
 import { run, type MacroPart } from "./gdl/interp.ts";
+// The TypeScript side has every command the editor has (commands.ts): the module runs the 2D ones (prims2d.ts) and hands
+// the rest over, so the reference must know them too, or a 2D command would read as unknown on the TypeScript side only.
+import "./gdl/commands.ts";
 import { Space, Model3, Plan2, PartMaterials, defaultState } from "./gdl/runtime.ts";
 import { copyValue } from "./gdl/functions.ts";
 import { objectsInFile } from "./objects.ts";
@@ -440,7 +443,7 @@ function madeUpText(): string {
 }
 
 // the accidents the TypeScript now refuses or charges (interp.ts): a NaN index or size, work the budget pays for (zeros made by
-// DIM, elements copied, text built), and values nested to the copy's limit (1000 levels; a run past it is handed over)
+// DIM, elements copied, text built), and values nested to the copy's limit (100 levels, MAX_VALUE_DEPTH; a run past it is handed over)
 const NAN = "1E300*1E300-1E300*1E300";
 const FIXES: [string, string, number][] = [
   ["nan index write", `DIM A[2]\nA[${NAN}] = 5\nEND A[1], A[2]\n`, 20000],
