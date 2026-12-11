@@ -499,6 +499,7 @@ dependencies = [
  "rodeo-codecs",
  "rodeo-emf",
  "rodeo-format",
+ "rodeo-vwx",
 ]
 
 [[package]]

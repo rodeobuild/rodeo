@@ -15,6 +15,7 @@ pub mod render;
 pub mod shapes;
 pub mod svg_image;
 pub mod units;
+pub mod write;
 
 use colour::Colour;
 use geom::{ViewBox, M, P};
@@ -298,6 +299,16 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let (entities, notes) = shapes::shapes_table(input.as_str().unwrap_or(""))?;
             Ok(Value::from(Obj::new().set("entities", entities).set("notes", counts_value(&notes))))
         }
+        // the SVG writer's pure step: gatherSvg's data to the parts of the text (write.rs)
+        30 => write::svg_from_gather(&input).map(|parts| Value::Arr(parts.into_iter().map(Value::Str).collect())),
+        // probes of the writer's small pieces (write.rs, the probe_ functions), for the check
+        31 => Ok(write::probe_nums(&input)),
+        32 => Ok(write::probe_strings(&input, write::xml_escape)),
+        33 => Ok(write::probe_strings(&input, write::sanitize_id)),
+        34 => Ok(write::probe_unique_ids(&input)),
+        35 => Ok(write::probe_dash(&input)),
+        36 => Ok(write::probe_dashed(&input)),
+        37 => Ok(write::probe_path(&input)),
         _ => Err(format!("no operation {op}")),
     }
 }

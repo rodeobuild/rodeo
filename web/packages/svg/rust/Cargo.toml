@@ -19,3 +19,4 @@ module = []
 rodeo-format = { path = "../../format/rust" }
 rodeo-codecs = { path = "../../codecs/rust", default-features = false }
 rodeo-emf = { path = "../../emf/rust", default-features = false }
+rodeo-vwx = { path = "../../vwx/rust", default-features = false }
