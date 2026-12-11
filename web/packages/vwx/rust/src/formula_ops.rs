@@ -20,12 +20,31 @@
 //!  362  decode(bytes)                   tokens.ts -> node tree
 //!  363  encode(tree)                    tokens.ts -> Uint8Array
 //!  364  unwritable(tree)                tokens.ts -> string | null
+//!  365  evaluate(tree, env)             engine.ts -> value (env: {cells?, sheets?, at?, object?}, tables; see below)
+//!  366  evaluateSheet(cells, base, env) engine.ts -> [[row, col, value]...] in the Map's order
+//!  367  unsupported(tree, column, provides) engine.ts -> string | null
+//!  368  matchCriteria(index, criteria, opt)  database.ts -> {objects: [ord...], unsupported}
+//!  369  databaseRow(index, criteria, columns, units, opt) database.ts -> {subrows, order, orderKnown, header, unsupported}
+//!  370  compareValues(a, b)             database.ts -> number (the natural order of a sort)
+//!  371  fieldValue(field, units, names) database.ts -> value | undefined
+//!
+//! The index (database.ts's ObjectIndex, read from the drawing by the TypeScript): {objects: [{layerName, records: [{name,
+//! parametric, fields: [{name, kind, value, code}]}]}], units, names: [[index, name]...]}; an object's ord is its place.
+//! opt for 368 is {unnamed?: [[token, bool]...]}, for 369 {rank?: [[[ord...], rank]...]}; columns are null or
+//! {formula, summarize, sort: "none" | "ascending" | "descending", precedence, sum}.
+
+// The engine's tables (formula_engine.rs): a cell table is [[row, col, value]...]; env.cells absent means no cell reads;
+// env.sheets is [[name, cells]...]; env.at is [row, col]; env.object is {fields: [[rec, field, value]...], count,
+// calls: [[fn, [args...], value]...]} (a field or call missing from its table is undefined). A value is a number,
+// text, true or false, null, or {error: "#VALUE!"}. provides is [[fn, "cell" | "column"]...].
 
 use crate::formula_ast::{text_value, units_of, Node, ParseCtx};
+use crate::formula_database as db;
+use crate::formula_engine::{self as eng, Sheets, Universe, Val};
 use crate::formula_names as n;
 use crate::formula_text::{cell_text, parse, to_text};
 use crate::formula_tokens::{decode, encode, from_extended, unwritable};
-use rodeo_format::Value;
+use rodeo_format::{Obj, Value};
 
 fn arg(input: &Value, i: usize) -> &Value {
     input.at(i)
@@ -120,6 +139,301 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
             Some(s) => Value::Str(s),
             None => Value::Null,
         },
+        365 => {
+            let node = Node::from_value(arg(input, 0))?;
+            let env = arg(input, 1);
+            let base = cells_of(env.get("cells"))?;
+            let sheets = sheets_of(env.get("sheets"))?;
+            let at = at_pair(env.get("at"));
+            let object = object_of(env.get("object"))?;
+            eng::to_value(&eng::evaluate(&node, base.as_ref(), sheets.as_ref(), at, object.as_ref().map(|o| o as &dyn eng::ObjectAccess), None)?)
+        }
+        366 => {
+            let mut cells: Vec<((f64, f64), Node)> = Vec::new();
+            for t in items(arg(input, 0)) {
+                let t = items(&t);
+                cells.push(((num_at(&t, 0), num_at(&t, 1)), Node::from_value(t.get(2).unwrap_or(&Value::Undefined))?));
+            }
+            let refs: Vec<((f64, f64), &Node)> = cells.iter().map(|(p, n)| (*p, n)).collect();
+            let base = cells_of(arg(input, 1))?.unwrap_or_default();
+            let env = arg(input, 2);
+            let sheets = sheets_of(env.get("sheets"))?;
+            let object = object_of(env.get("object"))?;
+            let out = eng::evaluate_sheet(&refs, &base, sheets.as_ref(), object.as_ref().map(|o| o as &dyn eng::ObjectAccess), None)?;
+            Value::Arr(out.iter().map(|((r, c), v)| Value::Arr(vec![Value::Num(*r), Value::Num(*c), eng::to_value(v)])).collect())
+        }
+        367 => {
+            let node = Node::from_value(arg(input, 0))?;
+            let column = matches!(arg(input, 1), Value::Bool(true));
+            let pairs: Vec<(f64, bool)> = items(arg(input, 2))
+                .iter()
+                .map(|p| {
+                    let p = items(p);
+                    (num_at(&p, 0), matches!(p.get(1), Some(Value::Str(s)) if s == "column"))
+                })
+                .collect();
+            let provides = move |fun: f64, col: bool| pairs.iter().any(|(f, c)| *f == fun && *c == col);
+            match eng::unsupported(&node, column, &provides)? {
+                Some(s) => Value::Str(s),
+                None => Value::Null,
+            }
+        }
+        368 => {
+            let index = index_of(arg(input, 0))?;
+            let criteria = Node::from_value(arg(input, 1))?;
+            let opt = criteria_opt(arg(input, 2));
+            let m = db::match_criteria(&index, &criteria, &opt)?;
+            Obj::new()
+                .set("objects", Value::Nums(m.objects.iter().map(|&o| o as f64).collect()))
+                .set("unsupported", m.unsupported.map(Value::Str).unwrap_or(Value::Null))
+                .into()
+        }
+        369 => {
+            let index = index_of(arg(input, 0))?;
+            let criteria = Node::from_value(arg(input, 1))?;
+            let columns = columns_of(arg(input, 2))?;
+            let units = str_of(arg(input, 3))?;
+            let opt = row_opt(arg(input, 4));
+            let r = db::database_row(&index, &criteria, &columns, &units, &opt)?;
+            Obj::new()
+                .set(
+                    "subrows",
+                    Value::Arr(
+                        r.subrows
+                            .iter()
+                            .map(|s| {
+                                Obj::new()
+                                    .set("values", Value::Arr(s.values.iter().map(eng::to_value).collect()))
+                                    .set("objects", Value::Nums(s.objects.iter().map(|&o| o as f64).collect()))
+                                    .into()
+                            })
+                            .collect(),
+                    ),
+                )
+                .set("order", Value::Nums(r.order.iter().map(|&o| o as f64).collect()))
+                .set("orderKnown", r.order_known)
+                .set("header", Value::Arr(r.header.iter().map(eng::to_value).collect()))
+                .set("unsupported", Value::Arr(r.unsupported.iter().map(|u| u.clone().map(Value::Str).unwrap_or(Value::Null)).collect()))
+                .into()
+        }
+        370 => {
+            let a = eng::from_value(arg(input, 0)).unwrap_or(Val::Null);
+            let b = eng::from_value(arg(input, 1)).unwrap_or(Val::Null);
+            Value::Num(db::compare_natural(&a, &b)?)
+        }
+        371 => {
+            let f = field_of(arg(input, 0));
+            let units = str_of(arg(input, 1))?;
+            let names = names_of(arg(input, 2));
+            match db::field_value(&f, &units, &names)? {
+                Some(v) => eng::to_value(&v),
+                None => Value::Undefined,
+            }
+        }
         _ => return Err(format!("no formula operation {op}")),
     })
+}
+
+/// A list's items: an array's, or a plain number list's (packed, so `.at` doesn't index it).
+pub fn items(v: &Value) -> Vec<Value> {
+    match v {
+        Value::Arr(a) => a.clone(),
+        Value::Nums(n) => n.iter().map(|&x| Value::Num(x)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A cell table: [[row, col, value]...]; absent (undefined) is no table at all, and null is an empty one.
+fn cells_of(v: &Value) -> Result<Option<Universe>, String> {
+    if v.is_undefined() {
+        return Ok(None);
+    }
+    let mut u = Universe::default();
+    for t in items(v) {
+        let t = items(&t);
+        let val = eng::from_value(t.get(2).unwrap_or(&Value::Undefined)).unwrap_or(Val::Null);
+        u.set(num_at(&t, 0), num_at(&t, 1), val);
+    }
+    Ok(Some(u))
+}
+
+/// [[name, cells]...] as the other sheets.
+fn sheets_of(v: &Value) -> Result<Option<Sheets>, String> {
+    if v.is_undefined() {
+        return Ok(None);
+    }
+    let mut out = Sheets::new();
+    for pair in items(v) {
+        let p = items(&pair);
+        let name = units_of(p.first().unwrap_or(&Value::Undefined));
+        let u = cells_of(p.get(1).unwrap_or(&Value::Undefined))?.unwrap_or_default();
+        out.insert(name, u);
+    }
+    Ok(Some(out))
+}
+
+fn num_at(list: &[Value], i: usize) -> f64 {
+    list.get(i).map(num).unwrap_or(f64::NAN)
+}
+
+fn at_pair(v: &Value) -> Option<(f64, f64)> {
+    let a = items(v);
+    if a.len() >= 2 {
+        Some((num_at(&a, 0), num_at(&a, 1)))
+    } else {
+        None
+    }
+}
+
+/// The object table (see the header), or None when the env has none.
+struct TableObject {
+    fields: Vec<((Vec<u16>, Vec<u16>), Val)>,
+    count: f64,
+    calls: Vec<(f64, Vec<Val>, Val)>,
+}
+
+impl eng::ObjectAccess for TableObject {
+    fn field(&self, rec: &[u16], field: &[u16]) -> Result<Option<Val>, String> {
+        Ok(self.fields.iter().find(|((r, f), _)| r == rec && f == field).map(|(_, v)| v.clone()))
+    }
+    fn count(&self) -> f64 {
+        self.count
+    }
+    fn call(&self, fun: f64, args: &[Val]) -> Result<Option<Val>, String> {
+        Ok(self.calls.iter().find(|(f, a, _)| *f == fun && a.as_slice() == args).map(|(_, _, v)| v.clone()))
+    }
+}
+
+fn object_of(v: &Value) -> Result<Option<TableObject>, String> {
+    if v.is_undefined() {
+        return Ok(None);
+    }
+    let mut fields = Vec::new();
+    for t in items(v.get("fields")) {
+        let t = items(&t);
+        let val = eng::from_value(t.get(2).unwrap_or(&Value::Undefined));
+        if let Some(val) = val {
+            fields.push(((units_of(t.first().unwrap_or(&Value::Undefined)), units_of(t.get(1).unwrap_or(&Value::Undefined))), val));
+        }
+    }
+    let mut calls = Vec::new();
+    for t in items(v.get("calls")) {
+        let t = items(&t);
+        let args: Vec<Val> = items(t.get(1).unwrap_or(&Value::Undefined)).iter().map(|x| eng::from_value(x).unwrap_or(Val::Null)).collect();
+        calls.push((num_at(&t, 0), args, eng::from_value(t.get(2).unwrap_or(&Value::Undefined)).unwrap_or(Val::Null)));
+    }
+    Ok(Some(TableObject { fields, count: num(v.get("count")), calls }))
+}
+
+/// database.ts's ObjectIndex as the probe takes it (see the header).
+fn index_of(v: &Value) -> Result<db::Index, String> {
+    let mut objects = Vec::new();
+    for o in items(v.get("objects")) {
+        let mut records = Vec::new();
+        for r in items(o.get("records")) {
+            let mut fields = Vec::new();
+            for f in items(r.get("fields")) {
+                fields.push(field_of(&f));
+            }
+            records.push(db::RecIn { name: str_of(r.get("name"))?, parametric: matches!(r.get("parametric"), Value::Bool(true)), fields });
+        }
+        objects.push(db::ObjIn { layer_name: str_of(o.get("layerName"))?, records });
+    }
+    let units = match v.get("units") {
+        Value::Undefined => String::new(),
+        u => str_of(u)?,
+    };
+    let mut names = Vec::new();
+    for pair in items(v.get("names")) {
+        let p = items(&pair);
+        names.push((num_at(&p, 0), str_of(p.get(1).unwrap_or(&Value::Undefined))?));
+    }
+    Ok(db::Index { objects, units, names })
+}
+
+/// A record field as the probe takes it: {name, kind, value, code}.
+fn field_of(f: &Value) -> db::FieldIn {
+    let kind = match f.get("kind") {
+        Value::Str(s) => Some(s.clone()),
+        _ => None,
+    };
+    db::FieldIn {
+        name: str_of(f.get("name")).unwrap_or_default(),
+        kind,
+        value: eng::from_value(f.get("value")).unwrap_or(Val::Null),
+        code: num(f.get("code")),
+    }
+}
+
+fn names_of(v: &Value) -> Vec<(f64, String)> {
+    items(v)
+        .iter()
+        .map(|pair| {
+            let p = items(pair);
+            (num_at(&p, 0), str_of(p.get(1).unwrap_or(&Value::Undefined)).unwrap_or_default())
+        })
+        .collect()
+}
+
+fn str_of(v: &Value) -> Result<String, String> {
+    match v {
+        Value::Str(s) => Ok(s.clone()),
+        _ => Err(rodeo_format::wasm::to_typescript("a name that isn't text")),
+    }
+}
+
+fn criteria_opt(v: &Value) -> db::CriteriaOpt {
+    let unnamed = match v.get("unnamed") {
+        Value::Undefined => None,
+        list => Some(
+            items(list)
+                .iter()
+                .map(|t| {
+                    let t = items(t);
+                    (num_at(&t, 0), matches!(t.get(1), Some(Value::Bool(true))))
+                })
+                .collect(),
+        ),
+    };
+    db::CriteriaOpt { unnamed }
+}
+
+fn row_opt(v: &Value) -> db::RowOpt {
+    let rank = match v.get("rank") {
+        Value::Undefined => None,
+        list => Some(
+            items(list)
+                .iter()
+                .map(|t| {
+                    let t = items(t);
+                    let ords: Vec<f64> = items(t.first().unwrap_or(&Value::Undefined)).iter().map(num).collect();
+                    (ords, num_at(&t, 1))
+                })
+                .collect(),
+        ),
+    };
+    db::RowOpt { rank }
+}
+
+fn columns_of(v: &Value) -> Result<Vec<Option<db::ColumnDef>>, String> {
+    let mut out = Vec::new();
+    for c in items(v) {
+        if matches!(c, Value::Null | Value::Undefined) {
+            out.push(None);
+            continue;
+        }
+        let sort = match c.get("sort") {
+            Value::Str(s) if s == "ascending" => db::Sort::Ascending,
+            Value::Str(s) if s == "descending" => db::Sort::Descending,
+            _ => db::Sort::None,
+        };
+        out.push(Some(db::ColumnDef {
+            formula: Node::from_value(c.get("formula"))?,
+            summarize: matches!(c.get("summarize"), Value::Bool(true)),
+            sort,
+            precedence: num(c.get("precedence")),
+            sum: matches!(c.get("sum"), Value::Bool(true)),
+        }));
+    }
+    Ok(out)
 }

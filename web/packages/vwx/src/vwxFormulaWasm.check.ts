@@ -11,7 +11,9 @@
 // random token streams (cut short, bytes changed, appended to). Errors are compared by message; a hand-off to the
 // TypeScript (to_typescript) is counted, not failed. A trap or any difference fails.
 // Ends with timings: decode, print and parse of every sample formula, the TypeScript against the module, warm.
-// Evaluation is not in this slice yet (the engine's ops come with it).
+// Evaluation (ops 365 to 367, formula_engine.rs): made-up trees over made-up cell, sheet and object tables
+// (evaluate, evaluateSheet, unsupported), and the database (ops 368 to 371: matchCriteria, databaseRow, compareValues,
+// fieldValue) over made-up indexes, criteria and columns, compared to the bit. The sample worksheets come with the timings.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -24,6 +26,8 @@ import { wasm } from "./wasm.ts";
 import { type Node, type StringToken } from "./formula/ast.ts";
 import { decode, encode, fromExtended, unwritable } from "./formula/tokens.ts";
 import { cellText, parse, toText, type ParseContext } from "./formula/text.ts";
+import { evaluate, evaluateSheet, unsupported as engineUnsupported, type Env } from "./formula/engine.ts";
+import { compareValues, databaseRow, fieldValue, matchCriteria, type ColumnDef, type CriteriaOptions, type DatabaseOptions, type FieldRead, type IndexedObject, type ObjectIndex } from "./formula/database.ts";
 import * as N from "./formula/names.ts";
 import { readFormat, RECORD_FORMAT, type FormatDef } from "./params.ts";
 import { gridAt, cellAt, rowAt, FORMAT_SIZE, RESULT_SIZE, SHEET_COUNTS, SHEET_TABLE, KIND_FORMULA, ROW_DATABASE } from "./worksheet.ts";
@@ -60,6 +64,8 @@ function outcome(f: () => unknown): { value?: unknown; error?: string } {
 }
 
 /** The module's result for `op` against the TypeScript's, to the bit (differ), errors by message. */
+let showInput = false;
+
 async function same(label: string, op: number, input: unknown[], ts: () => unknown): Promise<void> {
   compared++;
   if (compared % 5000 === 0) console.log(`${compared} comparisons, ${((performance.now() - t0) / 1000).toFixed(1)} s, at ${label}`);
@@ -82,11 +88,17 @@ async function same(label: string, op: number, input: unknown[], ts: () => unkno
   }
   const want = outcome(ts);
   if (rustError !== undefined || want.error !== undefined) {
-    if (rustError !== want.error) fail(`${label}: the module gave ${rustError ?? "a value"}, the TypeScript ${want.error ?? "a value"}`);
+    if (rustError !== want.error) fail(`${label}: the module gave ${rustError ?? "a value"}, the TypeScript ${want.error ?? "a value"}${showInput ? ` [input ${shownInput(input)}]` : ""}`);
     return;
   }
   const d = differ(rust, want.value);
-  if (d) fail(`${label}: ${d}`);
+  if (d) fail(`${label}: ${d}${showInput ? ` [input ${shownInput(input)}]` : ""}`);
+}
+
+/** The input as text for a failure's report: NaN, infinities and -0 written out. */
+function shownInput(input: unknown[]): string {
+  const text = JSON.stringify(input, (_k, v) => (typeof v === "number" && (!Number.isFinite(v) || Object.is(v, -0)) ? String(Object.is(v, -0) ? "-0" : v) : v));
+  return text.length > 600 ? `${text.slice(0, 600)}...` : text;
 }
 
 /** mulberry32: a seeded generator, so a failure's seed reproduces it. */
@@ -474,6 +486,492 @@ const ctxFakeArgs = {
     }
     await same(`decode stream ${i}`, 362, [b], () => decode(b));
   }
+}
+
+// ---- the engine (formula/engine.ts): evaluate and evaluateSheet over made-up trees and tables (ops 365 to 367) ----------
+
+showInput = true;
+
+/** A value of the engine: numbers (odd ones too), text (ASCII, odd, and non-ASCII), truth values, null and errors. */
+const EVAL_VALUES: unknown[] = [
+  0, -0, 1, -1, 0.5, -2.5, 3, 1e308, 5e-324, NaN, Infinity, -Infinity, 1e21, 123456789.125, 2 ** 53, -(2 ** 31), 7, 10, 9, 100,
+  "", " ", "0", "00", "+0", "-0", ".5", "5.", "-.5e3", "1e5", "1e", "1e+", "-", ".", "+", " 12 ", " 12 ", "　",
+  "12abc", "abc", "TRUE", " true ", "False", "FALSE", "tRuE", "#VALUE!", "SUM", "a", "B", "b", "A*", "ab", "1,5", "1.0", "1.",
+  "ſum",
+  true, false, null,
+  { error: "#VALUE!" },
+  { error: "#DIV 0!" },
+  { error: "#NAME?" },
+];
+const EVAL_WORDS = ["EF_A", "a*", "?", "*", "", "A?C", "*x*", "a.b", "[", "(x)", "$1", "x y", "ſ*", "T", "C", "abc"];
+const EVAL_OPS = [0x0647, 0x0646, 0x064f, 0x0648, 0x0654, -1, -2, -3, -4, -5, -6, -7, -8, 0x0641, 0x0682, 0x1234, -999];
+
+/** A tree for the engine: every node kind, mostly the functions it works out, text and numbers as the values above. */
+function genEvalNode(rnd: () => number, depth: number): Node {
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)] as T;
+  const leaf = depth <= 0 || rnd() < 0.3;
+  const k = leaf
+    ? pick(["num", "int", "str", "word", "bool", "field", "sheet", "cell", "cell", "kw"])
+    : pick(["call", "call", "call", "neg", "if", "op", "op", "post", "paren", "set", "range"]);
+  const cell = (): Node & { k: "cell" } => ({
+    k: "cell",
+    row: rnd() < 0.1 ? -1 : Math.floor(rnd() * 5),
+    col: Math.floor(rnd() * 5),
+    absRow: rnd() < 0.5,
+    absCol: rnd() < 0.5,
+  });
+  switch (k) {
+    case "num":
+      return { k: "num", v: pick(EVAL_VALUES.filter((v): v is number => typeof v === "number")) };
+    case "int":
+      return { k: "int", v: Math.floor(rnd() * 13) - 6 };
+    case "str":
+      return { k: "str", v: pick(EVAL_VALUES.filter((v): v is string => typeof v === "string")), ref: 0, tok: 0x065b };
+    case "word":
+      return { k: "word", v: pick(EVAL_WORDS) };
+    case "bool":
+      return { k: "bool", v: rnd() < 0.5 };
+    case "field":
+      return { k: "field", rec: pick(["Rec", "rec", "it's"]), recRef: 1, recQuoted: false, field: pick(["Area", "area", "x"]), type: 0, offset: 0, fieldQuoted: false };
+    case "sheet":
+      return { k: "sheet", sheet: pick(["S1", "s1", "Sheet 2", ""]), ref: 0, dRow: Math.floor(rnd() * 5) - 2, dCol: Math.floor(rnd() * 5) - 2 };
+    case "cell":
+      return cell();
+    case "range":
+      return { k: "range", a: cell(), b: cell() };
+    case "kw":
+      return { k: "kw", id: pick([...N.KEYWORDS.keys()]) };
+    case "call": {
+      const fn = rnd() < 0.75 ? pick([...N.UNSETTLED_FUNCTIONS.keys()]) : pick([...N.FUNCTIONS.keys(), 0x00f3, 0x00f3, 0x029a, 0, -999]);
+      const n = Math.floor(rnd() * 4);
+      return { k: "call", fn, args: Array.from({ length: n }, () => genEvalNode(rnd, depth - 1)) };
+    }
+    case "neg":
+      return { k: "neg", a: genEvalNode(rnd, depth - 1) };
+    case "if":
+      return { k: "if", test: genEvalNode(rnd, depth - 1), then: genEvalNode(rnd, depth - 1), else: genEvalNode(rnd, depth - 1) };
+    case "op":
+      return { k: "op", op: pick(EVAL_OPS), a: genEvalNode(rnd, depth - 1), b: genEvalNode(rnd, depth - 1) };
+    case "post":
+      return { k: "post", op: 0x00e4, a: genEvalNode(rnd, depth - 1) };
+    case "paren":
+      return { k: "paren", a: genEvalNode(rnd, depth - 1) };
+    case "set":
+      return { k: "set", items: Array.from({ length: Math.floor(rnd() * 3) }, () => genEvalNode(rnd, depth - 1)) };
+  }
+  return { k: "num", v: 0 };
+}
+
+/** The tables an evaluation reads, as the probe takes them: cells, sheets, the position, and the object. */
+interface EvalSpec {
+  cells?: [number, number, unknown][];
+  sheets?: [string, [number, number, unknown][]][];
+  at?: [number, number];
+  object?: { fields: [string, string, unknown][]; count: number; calls: [number, unknown[], unknown][] };
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (typeof a === "object" && a !== null && typeof b === "object" && b !== null && "error" in a && "error" in b) {
+    return (a as { error: string }).error === (b as { error: string }).error;
+  }
+  return a === b;
+}
+
+/** The engine's callbacks over the spec's tables (the same tables the probe takes). */
+function envOf(spec: EvalSpec): Env {
+  const env: Env = {};
+  if (spec.cells) {
+    const m = new Map(spec.cells.map(([r, c, v]) => [`${r},${c}`, v] as const));
+    env.cell = (r, c) => (m.get(`${r},${c}`) ?? null) as never;
+  }
+  if (spec.sheets) {
+    const sm = new Map(spec.sheets.map(([name, cells]) => [name, new Map(cells.map(([r, c, v]) => [`${r},${c}`, v] as const))] as const));
+    env.sheetCell = (sheet, r, c) => (sm.get(sheet)?.get(`${r},${c}`) ?? null) as never;
+  }
+  if (spec.at) env.at = { row: spec.at[0], col: spec.at[1] };
+  if (spec.object) {
+    const o = spec.object;
+    env.object = {
+      field: (rec, field) => {
+        const f = o.fields.find(([r, n]) => r === rec && n === field);
+        return f ? (f[2] as never) : undefined;
+      },
+      count: o.count,
+      call: (fn, args) => {
+        const c = o.calls.find(([f, a]) => f === fn && a.length === args.length && a.every((x, i) => sameValue(x, args[i])));
+        return c ? (c[2] as never) : undefined;
+      },
+    };
+  }
+  return env;
+}
+
+/** A made-up spec: cells, sheets, a position and an object, each present or not. */
+function genSpec(rnd: () => number): EvalSpec {
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)] as T;
+  const cellList = (n: number): [number, number, unknown][] => {
+    const seen = new Set<string>();
+    const out: [number, number, unknown][] = [];
+    for (let i = 0; i < n; i++) {
+      const r = rnd() < 0.05 ? pick([-1, 1e9, 0.5]) : Math.floor(rnd() * 5);
+      const c = Math.floor(rnd() * 5);
+      if (seen.has(`${r},${c}`)) continue;
+      seen.add(`${r},${c}`);
+      out.push([r, c, pick(EVAL_VALUES)]);
+    }
+    return out;
+  };
+  const spec: EvalSpec = {};
+  if (rnd() < 0.7) spec.cells = cellList(Math.floor(rnd() * 25));
+  if (rnd() < 0.4) spec.sheets = [["S1", cellList(Math.floor(rnd() * 12))], ["Sheet 2", cellList(Math.floor(rnd() * 12))]];
+  if (rnd() < 0.8) spec.at = [Math.floor(rnd() * 4), Math.floor(rnd() * 4)];
+  if (rnd() < 0.5) {
+    spec.object = {
+      fields: [
+        ["Rec", "Area", pick(EVAL_VALUES)],
+        ["rec", "area", pick(EVAL_VALUES)],
+        ["Rec", "x", pick(EVAL_VALUES)],
+        ["it's", "x", pick(EVAL_VALUES)],
+      ].filter(() => rnd() < 0.7) as [string, string, unknown][],
+      count: Math.floor(rnd() * 5),
+      calls: [[-109, [1, 2], pick(EVAL_VALUES)], [0x02e8, [], pick(EVAL_VALUES)]].filter(() => rnd() < 0.5) as [number, unknown[], unknown][],
+    };
+  }
+  return spec;
+}
+
+{
+  const rnd = rng(365);
+  for (let i = 0; i < 3000; i++) {
+    const node = genEvalNode(rnd, 1 + (i % 5));
+    const spec = genSpec(rnd);
+    await same(`evaluate ${i}`, 365, [node, spec], () => evaluate(node, envOf(spec)));
+  }
+}
+
+{
+  // evaluateSheet: a worksheet's formula cells over its other cells; the Map's order is the probe's
+  const rnd = rng(366);
+  const pick2 = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)] as T;
+  for (let i = 0; i < 600; i++) {
+    const positions: [number, number][] = [];
+    const seen = new Set<string>();
+    const n = 1 + Math.floor(rnd() * 10);
+    for (let j = 0; j < n; j++) {
+      const p: [number, number] = [Math.floor(rnd() * 4), Math.floor(rnd() * 4)];
+      if (!seen.has(`${p}`)) {
+        seen.add(`${p}`);
+        positions.push(p);
+      }
+    }
+    const formulas = positions.filter(() => rnd() < 0.6).map((p) => [p[0], p[1], genEvalNode(rnd, 1 + (i % 4))] as [number, number, Node]);
+    const base: [number, number, unknown][] = [];
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) if (!seen.has(`${[r, c]}`) && rnd() < 0.5) base.push([r, c, pick2(EVAL_VALUES)]);
+    const extra = genSpec(rnd);
+    const envSpec: EvalSpec = { sheets: extra.sheets, object: rnd() < 0.3 ? extra.object : undefined };
+    await same(`evaluateSheet ${i}`, 366, [formulas, base, envSpec], () => {
+      const cells = new Map(formulas.map(([r, c, node]) => [`${r},${c}`, node] as const));
+      const bm = new Map(base.map(([r, c, v]) => [`${r},${c}`, v] as const));
+      const res = evaluateSheet(cells, (r, c) => (bm.get(`${r},${c}`) ?? null) as never, () => envOf(envSpec));
+      return [...res].map(([k, v]) => {
+        const [r, c] = k.split(",").map(Number) as [number, number];
+        return [r, c, v];
+      });
+    });
+  }
+}
+
+{
+  // unsupported: the claim on a tree, as a cell and as a column, with some functions provided
+  const rnd = rng(367);
+  const providesAll = [...N.FUNCTIONS.keys(), ...N.UNSETTLED_FUNCTIONS.keys(), 0xe4];
+  for (let i = 0; i < 1500; i++) {
+    const node = genEvalNode(rnd, 1 + (i % 5));
+    const column = rnd() < 0.5;
+    const list: [number, "cell" | "column"][] = [];
+    for (const f of providesAll) if (rnd() < 0.4) list.push([f, rnd() < 0.5 ? "cell" : "column"]);
+    await same(`unsupported ${i}`, 367, [node, column, list], () => {
+      const where = column ? "column" : "cell";
+      return engineUnsupported(node, where, (fn, w) => list.some(([f, x]) => f === fn && x === w));
+    });
+  }
+}
+
+{
+  // a chain of unary minus: 300 levels worked out by the module, 900 and 1500 handed to the TypeScript (past MAX_DEPTH)
+  for (const depth of [300, 900, 1500]) {
+    let node: Node = { k: "num", v: 1 };
+    for (let i = 0; i < depth; i++) node = { k: "neg", a: node };
+    await same(`evaluate depth ${depth}`, 365, [node, {}], () => evaluate(node, {}));
+  }
+}
+
+// ---- the database (formula/database.ts): criteria, rows, the natural order and field values (ops 368 to 371) -----------
+
+/** One object's data as the probe takes it, and as the TypeScript's object reads it. */
+interface MockField {
+  name: string;
+  kind: string | null;
+  value: unknown;
+  code: number;
+}
+interface MockRecord {
+  format: number;
+  name: string;
+  parametric: boolean;
+  fields: MockField[];
+}
+interface MockData {
+  layerName: string;
+  records: MockRecord[];
+}
+
+/** An IndexedObject over plain data: the same lookups as database.ts's Indexed (names compared ignoring case). */
+class MockObject implements IndexedObject {
+  readonly info = {} as never;
+  readonly id: string;
+  readonly nameIndex = 0;
+  constructor(
+    readonly ord: number,
+    private readonly data: MockData,
+  ) {
+    this.id = `o${ord}`;
+  }
+  get layerName(): string {
+    return this.data.layerName;
+  }
+  records(): never[] {
+    return this.data.records as never[];
+  }
+  plugin(): string | null {
+    return this.data.records.find((r) => r.parametric)?.name ?? null;
+  }
+  field(rec: string, field: string): FieldRead | undefined {
+    const r = this.data.records.find((x) => x.name.toLowerCase() === rec.toLowerCase());
+    const f = r?.fields.find((x) => x.name.toLowerCase() === field.toLowerCase());
+    if (!f) return undefined;
+    return { ...f } as unknown as FieldRead;
+  }
+}
+
+interface IndexData {
+  objects: MockData[];
+  units: string;
+  names: [number, string][];
+}
+
+function indexOf(data: IndexData): ObjectIndex {
+  return {
+    objects: data.objects.map((o, i) => new MockObject(i, o)),
+    units: data.units,
+    names: new Map(data.names),
+  } as unknown as ObjectIndex;
+}
+
+/** The index as the probe takes it (database.ts's ObjectIndex, read from the drawing). */
+function indexInput(data: IndexData): unknown {
+  return {
+    objects: data.objects.map((o) => ({
+      layerName: o.layerName,
+      records: o.records.map((r) => ({
+        name: r.name,
+        parametric: r.parametric,
+        fields: r.fields.map((f) => ({ name: f.name, kind: f.kind, value: f.value, code: f.code })),
+      })),
+    })),
+    units: data.units,
+    names: data.names,
+  };
+}
+
+const DB_VALUES: unknown[] = [0, -0, 1, 2.5, -3, 1e9, 9, 3, 1000, NaN, "", "Brick", "brick", "3", "12", "0", "wood", "1,5", "x", "B", "b", "", true, false, null, "TRUE", { error: "#VALUE!" }];
+const DB_NAMES = ["Area", "area", "Width", "Name", "Count", "x", "it's"];
+const DB_REC_NAMES = ["Rec", "rec", "Door", "Room", "it's"];
+const DB_KINDS: (string | null)[] = ["dimension", "area", "volume", "boolean", "integer", "number", "text", "choice", "class", "layer", "angle", "color", null, "unknown"];
+const DB_UNITS = ["", "millimeters", "Millimetres", "feet", "Inches", "meters", "feet and inches", "yards", "miles", "unknown", "constructor", "Feet & Inches"];
+const DB_LAYERS = ["walls", "Walls", "Layer 1", "ceiling", "x", "Layer 1"];
+const DB_CODES = [0, 0, 8, 9, 24, 1, 2];
+
+function genIndex(rnd: () => number): IndexData {
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)] as T;
+  const objects: MockData[] = [];
+  const n = Math.floor(rnd() * 9);
+  for (let i = 0; i < n; i++) {
+    const records: MockRecord[] = [];
+    for (let r = 0; r < Math.floor(rnd() * 4); r++) {
+      const fields: MockField[] = [];
+      for (let f = 0; f < Math.floor(rnd() * 5); f++) {
+        fields.push({ name: pick(DB_NAMES), kind: pick(DB_KINDS), value: pick(DB_VALUES), code: pick(DB_CODES) });
+      }
+      records.push({ format: r, name: pick(DB_REC_NAMES), parametric: rnd() < 0.25, fields });
+    }
+    objects.push({ layerName: pick(DB_LAYERS), records });
+  }
+  const names: [number, string][] = [];
+  for (const k of [1, 2, 3]) if (rnd() < 0.7) names.push([k, pick(["Brick", "Wood", "Steel"])]);
+  return { objects, units: pick(DB_UNITS), names };
+}
+
+/** A criteria tree: comparisons of fields, keywords and literals, IN, AND, OR, bare keywords and garbage. */
+function genCriteria(rnd: () => number, depth: number): Node {
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)] as T;
+  const fieldNode = (): Node => ({ k: "field", rec: pick(DB_REC_NAMES), recRef: 1, recQuoted: false, field: pick(DB_NAMES), type: 0, offset: 0, fieldQuoted: false }) as Node;
+  const literalNode = (): Node =>
+    pick<() => Node>([
+      () => ({ k: "str", v: pick(["Brick", "brick", "3", "", "wood*", "w?d", "*", "1,5", "x"]), ref: 0, tok: 0x065b }) as Node,
+      () => ({ k: "word", v: pick(["Brick", "B*", "?rick", "*", "", "B?ICK", "*k", "1?"]) }) as Node,
+      () => ({ k: "int", v: pick([0, 3, 9, -1]) }) as Node,
+      () => ({ k: "num", v: pick([1.5, 3, 1e9, 0.1 + 0.2]) }) as Node,
+      () => ({ k: "bool", v: rnd() < 0.5 }) as Node,
+    ])();
+  const kwNode = (): Node => ({ k: "kw", id: pick([0x0328, 0x0305, 0x0308, 0x0345, 0x031d, 0x031e, 0x0319, 0x0346, 0x0348, 0x034d, 0x0350]) }) as Node;
+  if (depth <= 0 || rnd() < 0.3) {
+    const k = pick(["cmp", "cmp", "cmp", "kw", "bool", "garbage"]);
+    if (k === "cmp") {
+      const side = rnd() < 0.8 ? (rnd() < 0.5 ? fieldNode() : kwNode()) : fieldNode();
+      const other = rnd() < 0.85 ? literalNode() : fieldNode();
+      return { k: "op", op: rnd() < 0.5 ? 0x0647 : 0x0646, a: rnd() < 0.5 ? side : other, b: rnd() < 0.5 ? other : side } as Node;
+    }
+    if (k === "kw") return kwNode();
+    if (k === "bool") return { k: "bool", v: rnd() < 0.5 } as Node;
+    return pick<() => Node>([() => ({ k: "num", v: 1 }) as Node, () => ({ k: "str", v: "x", ref: 0, tok: 0x065b }) as Node, () => ({ k: "call", fn: 0x02c7, args: [] }) as Node])();
+  }
+  const k = pick(["and", "or", "in", "paren", "db"]);
+  if (k === "and") return { k: "op", op: 0x064f, a: genCriteria(rnd, depth - 1), b: genCriteria(rnd, depth - 1) } as Node;
+  if (k === "or") return { k: "op", op: 0x0648, a: genCriteria(rnd, depth - 1), b: genCriteria(rnd, depth - 1) } as Node;
+  if (k === "in") {
+    const items: Node[] = [];
+    for (let i = 0; i < 1 + Math.floor(rnd() * 3); i++) items.push({ k: "str", v: pick(["Door", "Window", "rec", "it's", "room"]), ref: 0, tok: 0x065b } as Node);
+    const set = rnd() < 0.85 ? { k: "set", items } : { k: "set", items: [{ k: "int", v: 1 }] };
+    return { k: "op", op: 0x0641, a: set as Node, b: { k: "kw", id: rnd() < 0.85 ? 0x0308 : 0x0305 } as Node } as Node;
+  }
+  if (k === "paren") return { k: "paren", a: genCriteria(rnd, depth - 1) } as Node;
+  return { k: "call", fn: 0x029a, args: [genCriteria(rnd, depth - 1)] } as Node;
+}
+
+/** A column formula: fields, literals, IF, the post token, products, equality, COUNT, CONCAT, and the engine's own functions. */
+function genColumn(rnd: () => number, depth: number): Node {
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)] as T;
+  const leaf = depth <= 0 || rnd() < 0.35;
+  const fieldNode = (): Node => ({ k: "field", rec: pick(DB_REC_NAMES), recRef: 1, recQuoted: false, field: pick(DB_NAMES), type: 0, offset: 0, fieldQuoted: false }) as Node;
+  if (leaf) {
+    return pick<() => Node>([
+      fieldNode,
+      fieldNode,
+      () => ({ k: "int", v: pick([0, 1, 5, -2]) }) as Node,
+      () => ({ k: "num", v: pick([2.5, -0.5, 1e9]) }) as Node,
+      () => ({ k: "str", v: pick(["a", "", "Brick", "x y"]), ref: 0, tok: 0x065b }) as Node,
+      () => ({ k: "bool", v: rnd() < 0.5 }) as Node,
+      () => ({ k: "call", fn: 0x02c7, args: [] }) as Node,
+    ])();
+  }
+  const k = pick(["if", "post", "eq", "mul", "concat", "paren", "engine", "engine"]);
+  const sub = (): Node => genColumn(rnd, depth - 1);
+  if (k === "if") return { k: "if", test: sub(), then: sub(), else: sub() } as Node;
+  if (k === "post") return { k: "post", op: 0x00e4, a: sub() } as Node;
+  if (k === "eq") return { k: "op", op: rnd() < 0.5 ? 0x0647 : 0x0646, a: sub(), b: sub() } as Node;
+  if (k === "mul") return { k: "op", op: 0x0654, a: sub(), b: sub() } as Node;
+  if (k === "concat") return { k: "call", fn: 0x00f3, args: [sub(), sub()] } as Node;
+  if (k === "paren") return { k: "paren", a: sub() } as Node;
+  return pick<() => Node>([
+    () => ({ k: "call", fn: pick([-101, -102, -103, -104, -105, -106, -107, -120, -121]), args: [sub()] }) as Node,
+    () => ({ k: "call", fn: -101, args: [fieldNode(), fieldNode()] }) as Node,
+    () => ({ k: "neg", a: sub() }) as Node,
+    () => ({ k: "word", v: "x" }) as Node,
+  ])();
+}
+
+function genColumns(rnd: () => number): (ColumnDef | null)[] {
+  const out: (ColumnDef | null)[] = [];
+  for (let i = 0; i < Math.floor(rnd() * 5); i++) {
+    if (rnd() < 0.1) {
+      out.push(null);
+      continue;
+    }
+    out.push({
+      formula: genColumn(rnd, 1 + Math.floor(rnd() * 3)),
+      summarize: rnd() < 0.25,
+      sort: (["none", "none", "ascending", "descending"] as const)[Math.floor(rnd() * 4)]!,
+      precedence: Math.floor(rnd() * 4) - 1,
+      sum: rnd() < 0.3,
+    });
+  }
+  return out;
+}
+
+/** The result as the probe returns it: the objects by their ords. */
+function rowOut(r: ReturnType<typeof databaseRow>): unknown {
+  return {
+    subrows: r.subrows.map((s) => ({ values: s.values, objects: s.objects.map((o) => o.ord) })),
+    order: r.order,
+    orderKnown: r.orderKnown,
+    header: r.header,
+    unsupported: r.unsupported,
+  };
+}
+
+{
+  // matchCriteria: made-up criteria over made-up objects, with and without an unnamed keyword's value
+  const rnd = rng(368);
+  for (let i = 0; i < 1500; i++) {
+    const data = genIndex(rnd);
+    const criteria = genCriteria(rnd, 1 + (i % 4));
+    const table: [number, boolean][] | undefined = rnd() < 0.3 ? [[0x031d, rnd() < 0.5], [0x0346, true]] : undefined;
+    // database.ts reads `opt.unnamedKeyword?.(id) ?? default`, so a token not in the table gives undefined here; the
+    // declared type says boolean, so the cast says what the mock does.
+    const opt: CriteriaOptions = table ? { unnamedKeyword: (t: number) => table.find(([k]) => k === t)?.[1] as boolean } : {};
+    await same(`matchCriteria ${i}`, 368, [indexInput(data), criteria, table ? { unnamed: table } : {}], () => {
+      const m = matchCriteria(indexOf(data), criteria, opt);
+      return { objects: m.objects.map((o) => o.ord), unsupported: m.unsupported };
+    });
+  }
+}
+
+{
+  // databaseRow: criteria, columns (formulas, Summarize, sort, precedence, Sum), the units, and the file's rank
+  const rnd = rng(369);
+  for (let i = 0; i < 1200; i++) {
+    const data = genIndex(rnd);
+    const criteria = genCriteria(rnd, 1 + (i % 3));
+    const columns = genColumns(rnd);
+    const units = data.units;
+    const rankTable: [number[], number][] | undefined = rnd() < 0.3 ? data.objects.map((_, o) => [[o], Math.floor(rnd() * 3)] as [number[], number]) : undefined;
+    const opt: DatabaseOptions = rankTable ? { rank: (objs: readonly IndexedObject[]) => rankTable.find(([k]) => k.length === objs.length && k.every((x, j) => x === objs[j]!.ord))?.[1] } : {};
+    await same(`databaseRow ${i}`, 369, [indexInput(data), criteria, columns, units, rankTable ? { rank: rankTable } : {}], () =>
+      rowOut(databaseRow(indexOf(data), criteria, columns, units, opt)),
+    );
+  }
+}
+
+{
+  // compareValues: the natural order of sort keys, text as localeCompare with numeric and base sensitivity
+  const rnd = rng(370);
+  const alphabet = "aAbBzZ09 ";
+  const word = (): string => Array.from({ length: Math.floor(rnd() * 6) }, () => alphabet[Math.floor(rnd() * alphabet.length)]).join("");
+  const pickValue = (): unknown => (rnd() < 0.75 ? word() : pick3(rnd, [0, -0, 1, 2.5, -3, 10, 9, NaN, true, false, null, "", "Brick", "b10", "B9", "a-b", "é"]));
+  for (let i = 0; i < 4000; i++) {
+    const a = pickValue();
+    const b = pickValue();
+    await same(`compareValues ${i}`, 370, [a, b], () => compareValues(a as never, b as never));
+  }
+}
+
+{
+  // fieldValue: a record field's value in the drawing's units, with its kind, its code and the name table
+  const rnd = rng(371);
+  for (let i = 0; i < 1500; i++) {
+    const data = genIndex(rnd);
+    const field: MockField = { name: pick3(rnd, DB_NAMES), kind: pick3(rnd, DB_KINDS), value: pick3(rnd, DB_VALUES), code: pick3(rnd, DB_CODES) };
+    const units = pick3(rnd, DB_UNITS);
+    const names = data.names;
+    await same(`fieldValue ${i}`, 371, [{ name: field.name, kind: field.kind, value: field.value, code: field.code }, units, names], () =>
+      fieldValue({ ...field } as unknown as FieldRead, units, new Map(names)),
+    );
+  }
+}
+
+function pick3<T>(rnd: () => number, xs: readonly T[]): T {
+  return xs[Math.floor(rnd() * xs.length)] as T;
 }
 
 // ---- timings ----------------------------------------------------------------------------------------------------
