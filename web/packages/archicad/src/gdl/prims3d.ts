@@ -18,7 +18,7 @@
 //   PLANE_ n, x1, y1, z1, s1, …                as PLANE, with a status per node
 // ARMC and ARME (tube branches) are not drawn yet, and say so.
 
-import { arcSegments, registerCommands, type Command, type DrawState, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
+import { arcSegments, registerCommands, type Command, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
 import { contours, triangulate, type PolyPoint } from "./polygon.ts";
 
 const TAU = 2 * Math.PI;
@@ -88,9 +88,16 @@ function fan(ring: Vec3[], centre: Vec3, outward: Vec3, material: number): Patch
   return ring.map((p, k) => ({ pts: facing([centre, p, ring[(k + 1) % ring.length]], outward), material }));
 }
 
+/** Appends a list one item at a time: a spread of a long list passes it as call arguments, which overflow the engine's stack. */
+function pushAll<T>(list: T[], items: readonly T[]): void {
+  for (const x of items) list.push(x);
+}
+
 /** How many segments a full circle of radius r is divided into: at least a triangle. */
-function circleSegments(state: DrawState, r: number): number {
-  return Math.max(3, arcSegments(state, r, 360));
+function circleSegments(rt: Runtime, r: number): number {
+  const n = Math.max(3, arcSegments(rt.state, r, 360));
+  rt.spend(n);
+  return n;
 }
 
 // ---- the output ------------------------------------------------------------------------------------
@@ -130,8 +137,8 @@ function lathe(profile: readonly (readonly [number, number])[], n: number, mater
     const first = profile[0], last = profile[profile.length - 1];
     const dz0 = Math.sign(first[1] - profile[1][1]);
     const dzN = Math.sign(last[1] - profile[profile.length - 2][1]);
-    if (dz0 !== 0) out.push(...fan(rim(n, first[0], first[1]), [0, 0, first[1]], [0, 0, dz0], material));
-    if (dzN !== 0) out.push(...fan(rim(n, last[0], last[1]), [0, 0, last[1]], [0, 0, dzN], material));
+    if (dz0 !== 0) pushAll(out, fan(rim(n, first[0], first[1]), [0, 0, first[1]], [0, 0, dz0], material));
+    if (dzN !== 0) pushAll(out, fan(rim(n, last[0], last[1]), [0, 0, last[1]], [0, 0, dzN], material));
   }
   return out;
 }
@@ -190,7 +197,7 @@ const cylind: Command = (rt, args) =>
   guarded(rt, "CYLIND", () => {
     const [h = 0, r = 0] = rt.numbers(args);
     if (!(r > 0) || h === 0) return;
-    emit(rt, "CYLIND", lathe([[r, 0], [r, h]], circleSegments(rt.state, r), rt.state.material), true);
+    emit(rt, "CYLIND", lathe([[r, 0], [r, h]], circleSegments(rt, r), rt.state.material), true);
   });
 
 /**
@@ -205,7 +212,7 @@ const cone: Command = (rt, args) =>
     if (a1 !== 90 || a2 !== 90) rt.warn("CONE: end inclinations other than 90 degrees are not applied");
     const m = rt.state.material;
     if (h === 0) {
-      const n = circleSegments(rt.state, rmax);
+      const n = circleSegments(rt, rmax);
       const outer = rim(n, r1, 0), inner = rim(n, r2, 0);
       const patches: Patch[] = [];
       for (let k = 0; k < n; k++) {
@@ -214,7 +221,7 @@ const cone: Command = (rt, args) =>
       emit(rt, "CONE", patches, false);
       return;
     }
-    emit(rt, "CONE", lathe([[r1, 0], [r2, h]], circleSegments(rt.state, rmax), m), true);
+    emit(rt, "CONE", lathe([[r1, 0], [r2, h]], circleSegments(rt, rmax), m), true);
   });
 
 /** SPHERE r: latitude rings from pole to pole, at about the same spacing as the circle's segments. */
@@ -222,7 +229,7 @@ const sphere: Command = (rt, args) =>
   guarded(rt, "SPHERE", () => {
     const [r = 0] = rt.numbers(args);
     if (!(r > 0)) return;
-    const n = circleSegments(rt.state, r);
+    const n = circleSegments(rt, r);
     const m = Math.max(2, Math.ceil(n / 2));
     const profile: [number, number][] = [];
     for (let i = 0; i <= m; i++) {
@@ -237,8 +244,9 @@ const ellips: Command = (rt, args) =>
   guarded(rt, "ELLIPS", () => {
     const [h = 0, r = 0] = rt.numbers(args);
     if (!(r > 0) || h === 0) return;
-    const n = circleSegments(rt.state, r);
+    const n = circleSegments(rt, r);
     const m = Math.max(2, arcSegments(rt.state, r, 90));
+    rt.spend(m);
     const profile: [number, number][] = [];
     for (let i = 0; i <= m; i++) {
       const t = (Math.PI / 2) * (i / m);
@@ -259,7 +267,8 @@ const elbow: Command = (rt, args) =>
     if (!(r1 > 0) || !(r2 > 0) || alpha === 0) return;
     if (r1 <= r2) rt.warn("ELBOW: the bend's radius is not more than the tube's, so the tube folds into itself");
     const segs = arcSegments(rt.state, r1, alpha);
-    const m = circleSegments(rt.state, r2);
+    rt.spend(segs);
+    const m = circleSegments(rt, r2);
     const mat = rt.state.material;
     const sweep = alpha < 0 ? -1 : 1;
     // Centreline point, its unit tangent, and the unit radial direction of the bend's own circle, at angle t (radians).
@@ -289,8 +298,8 @@ const elbow: Command = (rt, args) =>
       prev = next;
     }
     // The start faces back along the sweep, the end faces forward along it.
-    patches.push(...fan(ringAt(0), centreAt(0), [0, 0, -sweep], mat));
-    patches.push(...fan(prev, centreAt(total), tangentAt(total).map((c) => c * sweep) as Vec3, mat));
+    pushAll(patches, fan(ringAt(0), centreAt(0), [0, 0, -sweep], mat));
+    pushAll(patches, fan(prev, centreAt(total), tangentAt(total).map((c) => c * sweep) as Vec3, mat));
     emit(rt, "ELBOW", patches, true);
   });
 
@@ -337,7 +346,7 @@ function rowsOf(rt: Runtime, name: string, vals: readonly number[], w: 2 | 3): P
 
 /** A flat polygon, its contours triangulated and each triangle turned to face `want`; `to3` puts a plane point in 3D. */
 function flatPolygon(rt: Runtime, name: string, pts: PolyPoint[], to3: (p: Vec2) => Vec3, want: Vec3): void {
-  const live = contours(pts, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`)).filter((c) => c.pts.length >= 3);
+  const live = contours(pts, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`), (n) => rt.spend(n)).filter((c) => c.pts.length >= 3);
   if (!live.length) return;
   const flat = live.flatMap((c) => c.pts);
   const m = rt.state.material;
@@ -381,7 +390,7 @@ function planeFace(rt: Runtime, name: string, pts: Vec3[], st: number[]): void {
   const e2 = cross(N, e1);
   const d = dot(N, pts[0]);
   const flat2d: PolyPoint[] = pts.map((p, i) => ({ x: dot(p, e1), y: dot(p, e2), status: st[i] }));
-  const live = contours(flat2d, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`)).filter((c) => c.pts.length >= 3);
+  const live = contours(flat2d, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`), (n) => rt.spend(n)).filter((c) => c.pts.length >= 3);
   if (!live.length) return;
   const flat = live.flatMap((c) => c.pts);
   const lift = (p: Vec2): Vec3 => [p[0] * e1[0] + p[1] * e2[0] + d * N[0], p[0] * e1[1] + p[1] * e2[1] + d * N[1], p[0] * e1[2] + p[1] * e2[2] + d * N[2]];

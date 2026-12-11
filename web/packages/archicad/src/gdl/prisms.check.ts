@@ -57,6 +57,7 @@ function makeRuntime(): { rt: Runtime; model: Model3; warnings: string[] } {
   const state = defaultState();
   const rt: Runtime = {
     script: "3d",
+    spend: () => {},
     space,
     model,
     plan,

@@ -113,6 +113,8 @@ struct Node {
 /// The contour being built and the state the status codes read: the last centre and the direction of travel.
 struct Builder<'a> {
     state: &'a DrawState,
+    /// charges the budget for the arc points made (a non-finite count charges nothing)
+    spend: &'a mut dyn FnMut(f64),
     out: Vec<Contour>,
     cur: Vec<Node>,
     centre: Option<[f64; 2]>,
@@ -120,6 +122,12 @@ struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
+    fn charge(&mut self, n: f64) {
+        if n.is_finite() {
+            (self.spend)(n);
+        }
+    }
+
     fn last(&self) -> [f64; 2] {
         match self.cur.last() {
             Some(n) => n.p,
@@ -167,6 +175,7 @@ impl<'a> Builder<'a> {
         self.cur[li].bits = bits;
         self.cur[li].tag = tag;
         let n = arc_segments(self.state, r, (sweep.abs() * 180.0) / std::f64::consts::PI);
+        self.charge(n);
         let mut k = 1.0;
         while k < n {
             let a = a0 + (sweep * k) / n;
@@ -232,8 +241,8 @@ fn tangent_arc(s: [f64; 2], t: [f64; 2], e: [f64; 2]) -> Option<TangentArc> {
 /// The contours of a GDL polygon list, the outline first and then the holes, each oriented (outline counter-clockwise,
 /// holes clockwise) with its arcs divided by arc_segments. `on_warn` hears about a status it does not know (such a point
 /// is drawn as a plain vertex) and about a centre status with no centre.
-pub fn contours(points: &[PolyPoint], state: &DrawState, on_warn: &mut dyn FnMut(String)) -> Vec<Contour> {
-    let mut b = Builder { state, out: Vec::new(), cur: Vec::new(), centre: None, tangent: None };
+pub fn contours(points: &[PolyPoint], state: &DrawState, on_warn: &mut dyn FnMut(String), spend: &mut dyn FnMut(f64)) -> Vec<Contour> {
+    let mut b = Builder { state, spend, out: Vec::new(), cur: Vec::new(), centre: None, tangent: None };
     for pt in points {
         let p = [pt.x, pt.y];
         let tag = pt.tag;
@@ -329,6 +338,7 @@ pub fn contours(points: &[PolyPoint], state: &DrawState, on_warn: &mut dyn FnMut
                         if pt.x > EPS && (pt.y - 360.0).abs() < 1e-6 {
                             // A full circle of radius x about the centre, a contour of its own.
                             let n = arc_segments(state, pt.x, 360.0);
+                            b.charge(n);
                             let mut pts: Vec<[f64; 2]> = Vec::new();
                             let mut k = 0.0;
                             while k < n {
@@ -620,7 +630,7 @@ fn probe_contours(input: &Tree) -> Tree {
     state.toler = input.get("toler").as_f64();
     state.radius = input.get("radius").nums().map(|r| (r.first().copied().unwrap_or(f64::NAN), r.get(1).copied().unwrap_or(f64::NAN)));
     let mut warnings: Vec<Tree> = Vec::new();
-    let cs = contours(&points, &state, &mut |w| warnings.push(Tree::Str(w)));
+    let cs = contours(&points, &state, &mut |w| warnings.push(Tree::Str(w)), &mut |_| {});
     Tree::Obj(vec![
         (
             "contours".into(),

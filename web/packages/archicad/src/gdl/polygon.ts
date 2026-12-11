@@ -82,10 +82,14 @@ function decode(status: number): { kind: Kind; bits: number } {
 /**
  * The contours of a GDL polygon list, the outline first and then the holes, each oriented
  * (outline counter-clockwise, holes clockwise) with its arcs divided by arcSegments. `onWarn`
- * hears about a status it does not know; such a point is drawn as a plain vertex.
+ * hears about a status it does not know; such a point is drawn as a plain vertex. `spend` is
+ * charged the segments of each arc whose points are made (a count that is not finite is not charged).
  */
-export function contours(points: readonly PolyPoint[], state: DrawState, onWarn?: (what: string) => void): Contour[] {
+export function contours(points: readonly PolyPoint[], state: DrawState, onWarn?: (what: string) => void, spend?: (n: number) => void): Contour[] {
   const out: Contour[] = [];
+  const charge = (n: number): void => {
+    if (spend && Number.isFinite(n)) spend(n);
+  };
   let cur: { p: Vec2; bits: number; tag: number }[] = [];
   let centre: Vec2 | null = null;
   /** the direction of travel at the last point, for tangential arcs and tangent-length segments */
@@ -129,6 +133,7 @@ export function contours(points: readonly PolyPoint[], state: DrawState, onWarn?
     first.bits = bits;
     first.tag = tag;
     const n = arcSegments(state, r, (Math.abs(sweep) * 180) / Math.PI);
+    charge(n);
     for (let k = 1; k < n; k++) {
       const a = a0 + (sweep * k) / n;
       add([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)], bits, tag);
@@ -258,6 +263,7 @@ export function contours(points: readonly PolyPoint[], state: DrawState, onWarn?
         if (pt.x > EPS && Math.abs(pt.y - 360) < 1e-6) {
           // A full circle of radius x about the centre, a contour of its own.
           const n = arcSegments(state, pt.x, 360);
+          charge(n);
           const pts: Vec2[] = [];
           for (let k = 0; k < n; k++) {
             const a = (TWO_PI * k) / n;

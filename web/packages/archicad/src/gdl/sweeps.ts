@@ -104,7 +104,7 @@ function ringsOf(rt: Runtime, name: string, pts: PolyPoint[], allowOpen: boolean
   if (allowOpen && pts.length >= 2 && Math.hypot(a.x - b.x, a.y - b.y) > EPS) {
     return [{ pts: pts.map((p): Vec2 => [p.x, p.y]), tags: pts.map((p) => p.tag ?? 0), closed: false }];
   }
-  const cs = contours(pts, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`));
+  const cs = contours(pts, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`), (n) => rt.spend(n));
   return cs.map((c: Contour) => ({ pts: c.pts, tags: c.edgeTag, closed: true }));
 }
 
@@ -297,6 +297,7 @@ function revolve(version: 1 | 2 | 3): Command {
       for (const r of rings) for (const p of r.pts) rmax = Math.max(rmax, Math.abs(p[1]));
       if (!rings.length || rmax < EPS || Math.abs(alpha) < EPS) return;
       const N = arcSegments(rt.state, rmax, Math.abs(alpha));
+      rt.spend(N);
       const lo = Math.min(off, off + alpha), hi = Math.max(off, off + alpha);
       const full = Math.abs(alpha) >= 360 - EPS;
       const sec = (k: number, p: Vec2): Vec3 => {

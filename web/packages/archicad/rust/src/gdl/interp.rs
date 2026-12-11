@@ -328,6 +328,11 @@ impl<'f, 'a> Rt for Frame<'f, 'a> {
     fn warn(&mut self, what: &[u16]) {
         self.m.warn(what)
     }
+    fn spend(&mut self, n: f64) {
+        if n.is_finite() {
+            self.m.budget -= n as i64;
+        }
+    }
     fn copy_for_assign(&mut self, v: &Value) -> Value {
         self.copy(v)
     }
@@ -1266,7 +1271,10 @@ pub fn command_of(name: &str) -> Option<Command> {
         "PRINT" | "HOTSPOT" | "HOTLINE" | "HOTARC" | "VALUES" | "VALUES{2}" | "LOCK" | "HIDEPARAMETER" | "FILE_DEPENDENCE"
         | "RICHTEXT" | "SECT_FILL" | "SECT_ATTRS" | "WALLNICHE" => cmd_noop as Command,
         // the 2D commands (prims2d.rs) come after the interpreter's own, as commands.ts's import order has them
-        _ => return super::prims2d::command_of(name),
+        // the prism and 3D commands (prisms.rs, prims3d.rs), then the 2D ones (prims2d.rs), as commands.ts's import order has them
+        _ => {
+            return super::prisms::command_of(name).or_else(|| super::prims3d::command_of(name)).or_else(|| super::prims2d::command_of(name))
+        }
     })
 }
 
@@ -1448,6 +1456,29 @@ pub fn run_op(input: &Tree) -> Result<Tree, String> {
     Ok(output(&returned, &vars, rt, warnings))
 }
 
+/// The model's bodies as the TypeScript's Model3.out has them: { faces: [{ pts: [[x, y, z]…], material }…], closed }, in
+/// the order the TypeScript's body() sets its keys.
+fn bodies_tree(bodies: &[super::runtime::Body]) -> Tree {
+    Tree::Arr(
+        bodies
+            .iter()
+            .map(|b| {
+                let faces = b
+                    .faces
+                    .iter()
+                    .map(|f| {
+                        Tree::Obj(vec![
+                            ("pts".into(), Tree::Arr(f.pts.iter().map(|p| Tree::Nums(p.to_vec())).collect())),
+                            ("material".into(), Tree::Num(f.material)),
+                        ])
+                    })
+                    .collect();
+                Tree::Obj(vec![("faces".into(), Tree::Arr(faces)), ("closed".into(), Tree::Bool(b.closed))])
+            })
+            .collect(),
+    )
+}
+
 /// The plan's items as the TypeScript's objects: the same keys, in the order the TypeScript sets them (a text's anchor and
 /// size are left out where the TypeScript leaves them out).
 fn plan_tree(items: &[PlanItem]) -> Tree {
@@ -1583,7 +1614,7 @@ fn output(returned: &[Value], vars: &VarMap, rt: &Runtime, warnings: Vec<(Tree, 
         ("buffer".into(), Tree::Arr(rt.buffer.iter().map(to_tree).collect())),
         ("materials".into(), materials),
         ("warnings".into(), Tree::Map(warnings)),
-        ("bodies".into(), Tree::Arr(Vec::new())),
+        ("bodies".into(), bodies_tree(&rt.model.out)),
         ("plan".into(), plan_tree(&rt.plan.out)),
     ])
 }

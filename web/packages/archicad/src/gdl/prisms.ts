@@ -57,7 +57,7 @@ function rowsOf(rt: Runtime, name: string, vals: readonly number[], w: Row): Pol
 
 /** The contours of a row list, with the unknown statuses reported under the command's name. */
 function contoursOf(rt: Runtime, name: string, pts: PolyPoint[]): Contour[] {
-  return contours(pts, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`));
+  return contours(pts, rt.state, (what) => rt.warn(`${name}: status not drawn as such (${what})`), (n) => rt.spend(n));
 }
 
 /** A top, bottom and side per profile point: bottom(u, v) and top(u, v) give the 3D corners of a profile point. */
@@ -284,6 +284,7 @@ function hillPrism(name: string, withStatus: boolean): Command {
       const H = Math.min(Math.max(hill0, 0), Math.max(T, 0));
       if (hill0 > T) rt.warn(`${name}: hill height is more than the thickness`);
       const steps = Math.max(2, arcSegments(rt.state, Math.max(H, EPS), 90));
+      rt.spend(steps);
       // Level k: the ring inset by o_k, at height z_k, on the quarter circle from (0, T-H) to (H, T).
       const levels: { o: number; z: number }[] = [];
       for (let k = 0; k <= steps; k++) {

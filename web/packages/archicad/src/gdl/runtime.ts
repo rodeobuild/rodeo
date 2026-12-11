@@ -422,6 +422,11 @@ export interface Runtime {
   attributeIndex(kind: "material" | "texture" | "fill" | "lineType" | "pen" | "style" | "profile" | "buildingMaterial" | "buildingMaterialSurface", name: string): number;
   /** something the interpreter didn't do (an unknown command, a bad argument): counted, not thrown */
   warn(what: string): void;
+  /**
+   * Charges the budget for arc points made: the segments an arc is divided into (arcSegments' count).
+   * A count that is not finite charges nothing.
+   */
+  spend(n: number): void;
   /** the running part's binary 3D model, for BINARY (absent or null when it has none) */
   readonly binary?: () => Binary3d | null;
 }

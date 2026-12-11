@@ -719,6 +719,9 @@ pub trait Rt {
     fn attribute_index(&mut self, kind: AttrKind, name: &[u16]) -> f64;
     /// something the interpreter didn't do (an unknown command, a bad argument): counted, not thrown
     fn warn(&mut self, what: &[u16]);
+    /// charges the budget for arc points made (the segments an arc is divided into, as arcSegments gives them); a count
+    /// that is not finite charges nothing (runtime.ts's Runtime.spend)
+    fn spend(&mut self, n: f64);
     /// a copy a value gets on assignment (the interpreter hands a value nested too deep to the TypeScript)
     fn copy_for_assign(&mut self, v: &Value) -> Value {
         super::functions::copy_value(v)

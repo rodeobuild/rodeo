@@ -10,6 +10,8 @@ pub mod lexer;
 pub mod parser;
 pub mod polygon;
 pub mod prims2d;
+pub mod prims3d;
+pub mod prisms;
 pub mod runtime;
 pub mod runtime_probes;
 
@@ -51,6 +53,9 @@ pub fn probe(op: u32, input: &Value) -> Result<Value, String> {
     }
     if (321..=323).contains(&op) {
         return polygon::probe(op, input);
+    }
+    if op == 324 {
+        return prisms::probe_signed_volume(input);
     }
     let units = text_units(input)?;
     match op {

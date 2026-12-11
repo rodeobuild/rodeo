@@ -168,6 +168,7 @@ fn near(a: f64, b: f64) -> bool {
 /// The points are made in the part's coordinates and then mapped, so a mirrored or turned arc stays a true arc.
 fn arc_ring(rt: &mut dyn Rt, cx: f64, cy: f64, r: f64, a0: f64, sweep: f64) -> Vec<[f64; 2]> {
     let n = arc_segments(&rt.rt().state, r, sweep);
+    rt.spend(n);
     let mut ring = Vec::new();
     let mut k = 0.0;
     while k <= n {
@@ -306,10 +307,17 @@ fn polygon(rt: &mut dyn Rt, args: &[Expr], lay: &Layout) {
         points.push(PolyPoint { x: n[i], y: n[i + 1], status, tag: 0.0 });
     }
     let mut warns: Vec<String> = Vec::new();
-    let cs = contours(&points, &rt.rt().state, &mut |w| warns.push(w));
+    let mut spent = 0.0;
+    let state = rt.rt().state.clone();
+    let cs = contours(&points, &state, &mut |w| warns.push(w), &mut |n| {
+        if n.is_finite() {
+            spent += n;
+        }
+    });
     for w in warns {
         say(rt, &format!("{}: status not drawn as such ({})", lay.name, w));
     }
+    rt.spend(spent);
     if cs.is_empty() {
         return;
     }

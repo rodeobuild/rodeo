@@ -419,6 +419,9 @@ function makeRuntime(env: Env): Runtime {
       return o.attributeIndex ? o.attributeIndex(kind, name) : 0;
     },
     warn: (what) => warn(ctx, what),
+    spend: (n) => {
+      if (Number.isFinite(n)) spend(ctx, n);
+    },
     binary: () => ctx.binary?.() ?? null,
   };
 }

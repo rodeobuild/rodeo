@@ -174,7 +174,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         240..=241 => drafting::probe(op, &input),
         242..=246 => line_types::probe(op, &input),
         247..=248 => image_colors::probe(op, &input),
-        300..=312 | 320..=323 => gdl::probe(op, &input),
+        300..=312 | 320..=324 => gdl::probe(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
