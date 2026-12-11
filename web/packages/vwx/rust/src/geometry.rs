@@ -29,21 +29,21 @@ const PLAN_SLACK: f64 = 1e-3;
 
 // ---- record types and offsets (geometry.ts) ----------------------------------------------------------------------------
 
-const LIGHT: f64 = 81.0;
-const LIGHT_AT: usize = 0x8c;
-const LIGHT_ON: usize = 0xa4;
-const LIGHT_KIND: usize = 0xe2;
-const LIGHT_KINDS: [&str; 3] = ["directional", "point", "spot"];
-const LIGHT_DIRECTION: usize = 0xe4;
-const LIGHT_SPOT_DIRECTION: usize = 0xfe;
-const LIGHT_END: usize = 0x126;
+pub const LIGHT: f64 = 81.0;
+pub const LIGHT_AT: usize = 0x8c;
+pub const LIGHT_ON: usize = 0xa4;
+pub const LIGHT_KIND: usize = 0xe2;
+pub const LIGHT_KINDS: [&str; 3] = ["directional", "point", "spot"];
+pub const LIGHT_DIRECTION: usize = 0xe4;
+pub const LIGHT_SPOT_DIRECTION: usize = 0xfe;
+pub const LIGHT_END: usize = 0x126;
 
-const WALL_LINE: usize = 0x9e;
+pub const WALL_LINE: usize = 0x9e;
 const WALL_THICKNESS: usize = 0xbf;
 const WALL_HEIGHTS: [usize; 2] = [0xc7, 0xcf];
 const WALL_STYLE: usize = 0xf7;
 
-const VIEWPORT_SCALE_AT: [usize; 3] = [0x2cc, 0x2de, 0x2e4];
+pub const VIEWPORT_SCALE_AT: [usize; 3] = [0x2cc, 0x2de, 0x2e4];
 const GROUP: f64 = 11.0;
 const GROUP_TAG: f64 = 76.0;
 const IMAGE: f64 = 14.0;
@@ -85,9 +85,9 @@ const TEXT_CHARS: usize = 0xf6;
 const TEXT_LINE_COUNT: usize = 0x100;
 const TEXT_LINE_STARTS: usize = 0x108;
 const TEXT_SIZE_BASE: usize = 0x11e;
-const TEXT_BOLD: u16 = 1;
-const TEXT_ITALIC: u16 = 2;
-const TEXT_UNDERLINE: u16 = 4;
+pub const TEXT_BOLD: u16 = 1;
+pub const TEXT_ITALIC: u16 = 2;
+pub const TEXT_UNDERLINE: u16 = 4;
 
 const IMAGE_DESC: usize = 0x13a;
 const IMAGE_DATA: usize = 0x190;
@@ -584,6 +584,11 @@ fn stored_lines(d: &[u8], text: &str) -> Result<Option<Vec<String>>, String> {
 
 /// readTextFrame: a text record's frame, the box's width from its cached bounds.
 pub fn read_text_frame(d: &[u8], text: &str) -> Result<TextFrame, String> {
+    read_text_frame_units(d, &text.encode_utf16().collect::<Vec<u16>>())
+}
+
+/// readTextFrame on the text's UTF-16 units (a text may hold an unpaired surrogate, which a &str cannot).
+pub fn read_text_frame_units(d: &[u8], units: &[u16]) -> Result<TextFrame, String> {
     let mut u = Pt { x: rf64(d, 0xc0)?, y: rf64(d, 0xb8)? };
     if !((js::hypot2(u.x, u.y) - 1.0).abs() < 1e-6) {
         u = Pt { x: 1.0, y: 0.0 };
@@ -598,7 +603,7 @@ pub fn read_text_frame(d: &[u8], text: &str) -> Result<TextFrame, String> {
     };
     let size = rf64(d, text_size_at(d)?)?;
     let stored = text_line_count(d)?;
-    let lines = if stored > 1 { stored as f64 } else { (text.matches('\r').count() + 1) as f64 };
+    let lines = if stored > 1 { stored as f64 } else { (units.iter().filter(|&&u| u == 0x0d).count() + 1) as f64 };
     let h = lines * TEXT_LINE_HEIGHT * if size > 0.0 { size } else { 0.0 };
     // the width comes from the cached bounds, which Vectorworks laid out with the real font
     let mut w = 0.0;

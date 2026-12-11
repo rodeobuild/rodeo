@@ -114,6 +114,11 @@ pub mod text_fill;
 pub mod text_lines;
 pub mod texcoords;
 pub mod decimate;
+pub mod encode;
+pub mod encode_probe;
+pub mod encode_text;
+pub mod encode_write;
+pub mod encode_xform;
 pub mod wall_cut_plan;
 pub mod wall_cut3d;
 pub mod texmap;
@@ -373,6 +378,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         340..=419 => return formula_ops::call(op, &input),
         160..=199 => return decode::call(op, input),
         200..=235 => return geometry::call(op, input),
+        420..=499 => return encode_probe::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

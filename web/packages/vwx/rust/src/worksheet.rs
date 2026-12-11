@@ -44,7 +44,7 @@ pub const RESULT_INT: u8 = 7;
 
 const IMAGE_BOUNDS: usize = 0x68;
 const IMAGE_SHEET: usize = 0x8c;
-const IMAGE_FRAME: usize = 0x90;
+pub const IMAGE_FRAME: usize = 0x90;
 const IMAGE_SCALE: usize = 0xb0;
 
 const SHEET_SELECTION: usize = 0xa8;
