@@ -276,7 +276,7 @@ interface Step {
 }
 
 /** Whether two header patches change any of the same bytes. */
-function headersOverlap(a: { at: number; bytes: Uint8Array }, b: { at: number; after: Uint8Array }): boolean {
+export function headersOverlap(a: { at: number; bytes: Uint8Array }, b: { at: number; after: Uint8Array }): boolean {
   return a.at < b.at + b.after.length && b.at < a.at + a.bytes.length;
 }
 
@@ -398,15 +398,15 @@ function packStr(s: string): Uint8Array {
   return concat([head, body]);
 }
 
-function setOwner(d: Uint8Array, v: bigint): void {
+export function setOwner(d: Uint8Array, v: bigint): void {
   setU64(d, 0x26, v);
 }
 
-function setNext(d: Uint8Array, v: boolean): void {
+export function setNext(d: Uint8Array, v: boolean): void {
   setU64(d, 0x08, v ? NEXT_MARK : 0n);
 }
 
-function translation(dx: number, dy: number): Affine {
+export function translation(dx: number, dy: number): Affine {
   return { a: 1, b: 0, c: 0, d: 1, e: dx, f: dy };
 }
 
@@ -431,7 +431,7 @@ const COMPONENT_PENS = Array.from({ length: COMPONENT_SIZE - 3 }, (_, i) => i);
  * flags and attribute block, and one has no aux records, so nothing else is needed. Its GUID is a
  * placeholder that instantiate() replaces, and addObjects writes its class and point.
  */
-function blankLocus(): Template {
+export function blankLocus(): Template {
   const d = new Uint8Array(LOCUS_LENGTH);
   setU64(d, 0, BigInt(LOCUS_LENGTH));
   d[0x19] = LOCUS;
@@ -441,8 +441,9 @@ function blankLocus(): Template {
   return { recs: [d], parent: [-1] };
 }
 
-function hasGuid(d: Uint8Array): boolean {
-  for (let i = 0x38; i < 0x48; i++) if (d[i] !== 0) return true;
+export function hasGuid(d: Uint8Array): boolean {
+  // a byte past the record's end is not a non-zero byte (undefined !== 0 used to count as one)
+  for (let i = 0x38; i < 0x48 && i < d.length; i++) if (d[i] !== 0) return true;
   return false;
 }
 
@@ -466,21 +467,21 @@ function templateOf(rec: Rec, skip?: (r: Rec, depth: number) => boolean): Templa
 }
 
 /** True when two boxes are the same to within a millionth of their size. */
-function sameBox(a: BBox | null, b: BBox | null): boolean {
+export function sameBox(a: BBox | null, b: BBox | null): boolean {
   if (!a || !b) return false;
   const tol = 1e-6 * Math.max(1, a.x1 - a.x0, a.y1 - a.y0, b.x1 - b.x0, b.y1 - b.y0);
   return Math.abs(a.x0 - b.x0) <= tol && Math.abs(a.y0 - b.y0) <= tol && Math.abs(a.x1 - b.x1) <= tol && Math.abs(a.y1 - b.y1) <= tol;
 }
 
 /** A text character: what may run on from either end of a name inside a longer string. */
-function textUnit(d: Uint8Array, at: number): boolean {
+export function textUnit(d: Uint8Array, at: number): boolean {
   if (at < 0 || at + 1 >= d.length) return false;
   const c = d[at] | (d[at + 1] << 8);
   return (c >= 0x20 && c < 0x7f) || (c >= 0xc0 && c < 0x250);
 }
 
 /** True when `d` holds the UTF-16 text `text` as a whole string, not as part of a longer one. */
-function holdsText(d: Uint8Array, text: Uint8Array): boolean {
+export function holdsText(d: Uint8Array, text: Uint8Array): boolean {
   if (text.length === 0) return false;
   for (let at = d.indexOf(text[0]); at >= 0 && at + text.length <= d.length; at = d.indexOf(text[0], at + 1)) {
     let k = 1;
@@ -494,7 +495,7 @@ function holdsText(d: Uint8Array, text: Uint8Array): boolean {
 const CONTENT_HEAD = [0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25];
 
 /** A hash of what `rec` and everything in it are, leaving out ids, addresses and names. */
-function contentHash(rec: Rec): number {
+export function contentHash(rec: Rec): number {
   let h = 0x811c9dc5;
   const mix = (v: number): void => {
     h = Math.imul(h ^ v, 0x01000193);
@@ -510,7 +511,7 @@ function contentHash(rec: Rec): number {
 }
 
 /** True when `a` and `b` are the same object byte for byte, apart from ids, addresses and names. */
-function sameContent(a: Rec, b: Rec): boolean {
+export function sameContent(a: Rec, b: Rec): boolean {
   const x = [...a.walk()];
   const y = [...b.walk()];
   if (x.length !== y.length) return false;
@@ -539,7 +540,7 @@ const MESH_FACE = 41;
  * attributes, each drawing with its own, and they all share one id (a zero GUID), so they can
  * only be reached through their mesh.
  */
-function withFaces(r: Rec): Rec[] {
+export function withFaces(r: Rec): Rec[] {
   return r.type === MESH ? [r, ...r.children.filter((c) => c.type === MESH_FACE)] : [r];
 }
 /** Objects the clipboard carries as they are inside a 3D object (see childrenMoveWith). */
@@ -617,7 +618,7 @@ const MIN_TEE_SINE = Math.sin((15 * Math.PI) / 180);
 /** A wall's control line and how far its plan drawing reaches across it, left of it positive; null for one with no length. */
 
 /** The sizes a drawing with no styled walls can start a wall in, not copied from anything: inches or millimetres, a storey high. */
-function plainWalls(units: string | undefined): WallTemplate[] {
+export function plainWalls(units: string | undefined): WallTemplate[] {
   const imperial = /feet|foot|inch|yard|mile/i.test(units ?? "");
   const height = imperial ? 2438.4 : 2700;
   const sizes = imperial ? [4, 6, 8, 12].map((inches) => inches * 25.4) : [100, 150, 200, 300];
@@ -625,12 +626,12 @@ function plainWalls(units: string | undefined): WallTemplate[] {
 }
 
 /** A plain wall's plan drawing and group, in its class. */
-function classPlainWall(copies: readonly Uint8Array[], cls: number): void {
+export function classPlainWall(copies: readonly Uint8Array[], cls: number): void {
   for (const part of copies) if (part[0x19] === 5 || part[0x19] === 11) setU32(part, 0x20, cls);
 }
 
 
-function wallPlan(r: Rec): { start: Pt; end: Pt; u: Pt; length: number; lo: number; hi: number } | null {
+export function wallPlan(r: Rec): { start: Pt; end: Pt; u: Pt; length: number; lo: number; hi: number } | null {
   const w = readWall(r.data);
   if (!w) return null;
   const length = pointGap(w.start, w.end);
@@ -715,11 +716,11 @@ function stretchableSlab(doc: Model, r: Rec): { corner: Pt; u: Pt; v: Pt } | nul
 
 /** True when Duplicate could copy `r`: everything that moves with it moves or turns. */
 /** True for a plug-in object or symbol set in a wall (a door, a window): it lies in the wall's opening. */
-function isWallInsert(r: Rec): boolean {
+export function isWallInsert(r: Rec): boolean {
   return (r.type === PLUGIN || r.type === SYMBOL_INSTANCE) && r.parent?.type === WALL;
 }
 
-function copyable(r: Rec): boolean {
+export function copyable(r: Rec): boolean {
   for (const o of movedWalk(r)) if (!COPIED.has(o.type)) return false;
   return true;
 }
@@ -753,12 +754,12 @@ type Side = "start" | "between" | "end";
 /** a wall's control line: its start and end, (y, x) each */
 const WALL_LINE = 0x9e;
 
-function unitVec(a: Pt, b: Pt): Pt {
+export function unitVec(a: Pt, b: Pt): Pt {
   const l = Math.hypot(b.x - a.x, b.y - a.y);
   return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
 }
 
-function pointGap(a: Pt, b: Pt): number {
+export function pointGap(a: Pt, b: Pt): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
@@ -773,7 +774,7 @@ type WallCut = { k: number; m: number };
 const SQUARE_CUT: WallCut = { k: 0, m: 0 };
 
 /** The cut a wall's points at `end` lie on (a least-squares line, every point within WALL_END_TOLERANCE of it), else null. */
-function wallEndCut(g: { length: number; points: Pt[]; along: (q: Pt) => number; across: (q: Pt) => number; pointSide: (a: number) => Side }, end: WallEnd): WallCut | null {
+export function wallEndCut(g: { length: number; points: Pt[]; along: (q: Pt) => number; across: (q: Pt) => number; pointSide: (a: number) => Side }, end: WallEnd): WallCut | null {
   const e0 = end === "start" ? 0 : g.length;
   const at = g.points.filter((q) => g.pointSide(g.along(q)) === end).map((q) => ({ a: g.along(q) - e0, c: g.across(q) }));
   const n = at.length;
@@ -793,7 +794,7 @@ function wallEndCut(g: { length: number; points: Pt[]; along: (q: Pt) => number;
  * wall's terms. Square, as joinWalls leaves it, for a straight run, a turn past MAX_MITRE_TURN, or
  * a cut reaching past a wall's middle.
  */
-function mitreCuts(a: { lo: number; hi: number }, la: WallLine, ea: WallEnd, b: { lo: number; hi: number }, lb: WallLine, eb: WallEnd): [WallCut, WallCut] {
+export function mitreCuts(a: { lo: number; hi: number }, la: WallLine, ea: WallEnd, b: { lo: number; hi: number }, lb: WallLine, eb: WallEnd): [WallCut, WallCut] {
   const square: [WallCut, WallCut] = [SQUARE_CUT, SQUARE_CUT];
   const ua = unitVec(la.start, la.end);
   const ub = unitVec(lb.start, lb.end);
@@ -829,7 +830,7 @@ function mitreCuts(a: { lo: number; hi: number }, la: WallLine, ea: WallEnd, b: 
 }
 
 /** The map that lays the line s0-e0 onto s-e: stretched along it, as it is across it. */
-function stretchOnto(s0: Pt, e0: Pt, s: Pt, e: Pt): Affine {
+export function stretchOnto(s0: Pt, e0: Pt, s: Pt, e: Pt): Affine {
   const l0 = Math.hypot(e0.x - s0.x, e0.y - s0.y);
   const l = Math.hypot(e.x - s.x, e.y - s.y);
   const u0 = { x: (e0.x - s0.x) / l0, y: (e0.y - s0.y) / l0 };
@@ -876,7 +877,7 @@ interface LinearDimension {
  * it, on the side the dimension line is, to `over` past that line), the dimension line's runs past
  * the extension lines, and the dimension line itself, in the order Vectorworks keeps them.
  */
-function dimensionLines(a: Pt, b: Pt, u: Pt, offset: number, gap: number, over: number, ext: number): [Pt, Pt][] {
+export function dimensionLines(a: Pt, b: Pt, u: Pt, offset: number, gap: number, over: number, ext: number): [Pt, Pt][] {
   const n = { x: -u.y, y: u.x };
   const along = (p: Pt, d: Pt, k: number): Pt => ({ x: p.x + d.x * k, y: p.y + d.y * k });
   const foot = (p: Pt): Pt => along(a, u, (p.x - a.x) * u.x + (p.y - a.y) * u.y);
@@ -926,7 +927,7 @@ function linearDimension(r: Rec): LinearDimension | null {
 }
 
 /** The angle text along direction `u` reads at, degrees in (-90, 90]: left to right, or upwards. */
-function readableAngle(u: Pt): number {
+export function readableAngle(u: Pt): number {
   const deg = (Math.atan2(u.y, u.x) * 180) / Math.PI;
   return deg > 90 ? deg - 180 : deg <= -90 ? deg + 180 : deg;
 }
@@ -9143,7 +9144,7 @@ const FILL_KINDS: ReadonlySet<string> = new Set(["hatch", "tile", "gradient", "i
 type Box3 = readonly number[];
 
 /** `box` grown to take in flat x, y, z triples. */
-function growBox3(box: Box3 | null, xyz: ArrayLike<number>): Box3 | null {
+export function growBox3(box: Box3 | null, xyz: ArrayLike<number>): Box3 | null {
   if (xyz.length < 3) return box;
   const b = box ? [...box] : [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (let i = 0; i + 2 < xyz.length; i += 3) {
@@ -9155,13 +9156,13 @@ function growBox3(box: Box3 | null, xyz: ArrayLike<number>): Box3 | null {
   return b;
 }
 
-function unionBox3(a: Box3 | null, b: Box3 | null): Box3 | null {
+export function unionBox3(a: Box3 | null, b: Box3 | null): Box3 | null {
   if (!a || !b) return a ?? b;
   return [0, 1, 2, 3, 4, 5].map((k) => (k < 3 ? Math.min(a[k], b[k]) : Math.max(a[k], b[k])));
 }
 
 /** The box round `box`'s corners carried by m (rows: the x, y and z axes' images, then the offset). */
-function placeBox3(box: Box3 | null, m: readonly number[]): Box3 | null {
+export function placeBox3(box: Box3 | null, m: readonly number[]): Box3 | null {
   if (!box) return null;
   const corners: number[] = [];
   for (const x of [box[0], box[3]]) {
@@ -9278,7 +9279,7 @@ const AUX_RECORD = 76;
 /** the kind of list shader settings' record formats sit in (formatList) */
 const SHADER_LIST = "76 TMFH";
 /** sin and cos of an angle in degrees, exact at multiples of 90 so right-angle turns stay exact. */
-function exactSinCos(deg: number): { s: number; c: number } {
+export function exactSinCos(deg: number): { s: number; c: number } {
   const r = ((deg % 360) + 360) % 360;
   if (r === 0) return { s: 0, c: 1 };
   if (r === 90) return { s: 1, c: 0 };
@@ -9759,7 +9760,7 @@ function pathPointsOf(r: Rec, z: number): { points: number[][]; closed: boolean 
 }
 
 /** The convex hull of `points`, counter-clockwise, without points in line (Andrew's monotone chain); fewer than 3 points when they have no area. */
-function convexHull(points: readonly Pt[]): Pt[] {
+export function convexHull(points: readonly Pt[]): Pt[] {
   const ps = points.filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y)).sort((a, b) => a.x - b.x || a.y - b.y);
   if (ps.length < 3) return [];
   const turn = (o: Pt, a: Pt, b: Pt): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
@@ -9942,7 +9943,7 @@ interface PathFrames {
  * run before's when it is upright), and its up. With `lockPlane` every run is set out so; otherwise
  * the first is, and each after it is carried round the bend from the one before, so it may twist.
  */
-function pathFrames(path: number[][], closed: boolean, lockPlane: boolean): PathFrames {
+export function pathFrames(path: number[][], closed: boolean, lockPlane: boolean): PathFrames {
   const m = path.length;
   const segs = closed ? m : m - 1;
   const dirs = Array.from({ length: segs }, (_, j) => unit3(sub3(path[(j + 1) % m], path[j])));
@@ -9969,7 +9970,7 @@ function pathFrames(path: number[][], closed: boolean, lockPlane: boolean): Path
 }
 
 /** The normal of the plane that mitres point `i` of a path with runs `dirs`: square to it at an open path's ends. */
-function mitreOf(dirs: number[][], closed: boolean, i: number): number[] {
+export function mitreOf(dirs: number[][], closed: boolean, i: number): number[] {
   const segs = dirs.length;
   const inn = closed ? (i + segs - 1) % segs : Math.max(0, i - 1);
   const out = closed ? i % segs : Math.min(segs - 1, i);
@@ -10027,7 +10028,9 @@ function helixPoints(path: number[][], closed: boolean, turns: number, r0: numbe
  * through the path; otherwise it is carried round each bend, so it may twist. A message when the
  * path folds back on itself.
  */
-function sweepFaces(ring: number[], path: number[][], closed: boolean, scale: number, lockPlane: boolean): number[][] | string {
+export function sweepFaces(ring: number[], path: number[][], closed: boolean, scale: number, lockPlane: boolean): number[][] | string {
+  // no points, or one point of an open path, has no run to sweep along (it threw on starts[0] and on the empty frame list)
+  if (path.length === 0 || (!closed && path.length < 2)) return "a path needs at least two points to sweep along";
   const m = path.length;
   const { segs, dirs, frames, lengths, total } = pathFrames(path, closed, lockPlane);
   const n = ring.length / 2;
@@ -10143,7 +10146,7 @@ export function meshPieces(face: number[]): number[][] {
 }
 
 /** Whether a triangle (its corners as x, y, z each) has any area. */
-function hasArea(t: readonly number[]): boolean {
+export function hasArea(t: readonly number[]): boolean {
   const u = [t[3] - t[0], t[4] - t[1], t[5] - t[2]];
   const v = [t[6] - t[0], t[7] - t[1], t[8] - t[2]];
   return Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) > 0;

@@ -80,6 +80,10 @@
 //! 600 to 623: model3d.ts's 3D bodies, see model3d_body.rs (its transforms, wires, bodies, meshes, loci, polygons)
 
 pub mod affine;
+pub mod edit_geom;
+pub mod edit_records;
+pub mod edit_walls;
+pub mod edit_sweep;
 pub mod attrs;
 pub mod blank;
 pub mod blank_header;
@@ -412,6 +416,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         720..=779 => return model3d_textures::call(op, &input),
         780..=839 => return model_probe::call(op, &input),
         940..=999 => return model3d_build::call(op, &input),
+        869..=874 => return edit_sweep::call(op, &input),
+        862..=868 => return edit_walls::call(op, &input),
+        851..=861 => return edit_records::call(op, &input),
+        840..=850 => return edit_geom::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
