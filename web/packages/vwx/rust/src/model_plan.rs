@@ -1,0 +1,592 @@
+//! model.ts's plan and shape helpers (slice 11a): a 3D object's plan bounds, the mesh plan lines that Top/Plan draws
+//! (and their placement by a symbol instance), a record's decoded shape placed by a matrix, the containers' held
+//! attributes, the shape mappings, and the text placements in plug-ins. Ported step for step from src/model.ts.
+//!
+//! The functions that walk a record's holders or children take the `Tree` and the record's index (model_tree.rs); the
+//! ones that read only the record's bytes take the bytes.
+
+use std::collections::HashMap;
+
+use rodeo_format::js;
+use rodeo_format::wasm::is_to_typescript;
+use rodeo_format::{Obj, Value};
+
+use crate::affine::apply_affine;
+use crate::bounds::bbox_of_points;
+use crate::encode::{instance_scale, is_identity};
+use crate::encode_xform::{plan_bounds, transform_record};
+use crate::geometry::{decode_shape, read_text_frame, Rec};
+use crate::model_tree::{missing_property, Tree, MIN_RECORD, R, SOLIDS};
+use crate::text_lines::text_corners;
+use crate::types::{field, num, truthy, Affine, BBox, Pt, Shape};
+
+/// SYMBOL_MATRIX: where a symbol instance's 4 x 3 matrix of f64 rows starts
+pub const SYMBOL_MATRIX: usize = 0x96;
+/// The plan types whose own plan wins over their children's (SHOWS_ITS_OWN_PLAN in model.ts)
+const SHOWS_ITS_OWN_PLAN: [u32; 3] = [16, 15, 86];
+/// folds sharper than this between a mesh's faces show in Top/Plan: cos 20°
+fn mesh_plan_crease() -> f64 {
+    js::cos((20.0 * std::f64::consts::PI) / 180.0)
+}
+/// the mesh face (41) record type
+const MESH_FACE: u32 = 41;
+const GROUP: u32 = 11;
+const TEXT: u32 = 10;
+
+/// A symbol instance placement: the images of the x, y and z axes, then where the origin goes (12 numbers).
+pub type Placement3 = [f64; 12];
+pub const IDENTITY3: Placement3 = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+
+/// placedBounds: a 3D object's plan bounds (planBounds) placed by `m`, as {bounds} (none when it has no plan bounds).
+pub fn placed_bounds(d: &[u8], ty: u32, m: &Affine) -> R<Obj> {
+    let b = match plan_bounds(d, ty)? {
+        Some(b) => b,
+        None => return Ok(Obj::new()),
+    };
+    let corners = [Pt { x: b.x0, y: b.y0 }, Pt { x: b.x1, y: b.y0 }, Pt { x: b.x1, y: b.y1 }, Pt { x: b.x0, y: b.y1 }]
+        .map(|q| apply_affine(m, q));
+    let bounds = bbox_of_points(&corners).unwrap_or(b);
+    Ok(Obj::new().set("bounds", bounds.to_value()))
+}
+
+/// inSolid: whether a holder of record `i` is a solid (SOLIDS).
+pub fn in_solid(t: &Tree, i: usize) -> bool {
+    let mut p = t.parent_of(i);
+    while let Some(k) = p {
+        if SOLIDS.contains(&t.ty(k)) {
+            return true;
+        }
+        p = t.parent_of(k);
+    }
+    false
+}
+
+/// The place of each point, keyed by its rounded coordinates (points at one place are one point): the same
+/// keys JavaScript's `${Math.round(x * 1000)},...` strings give (NaN one key, -0 as 0).
+fn place_key(x: f64, y: f64, z: f64) -> (u64, u64, u64) {
+    (js::map_key(js::round(x * 1000.0)), js::map_key(js::round(y * 1000.0)), js::map_key(js::round(z * 1000.0)))
+}
+
+/// meshPlanThrough: a mesh's plan lines (four numbers a line: rims, sharp folds, and the edges where it turns away),
+/// with its points placed by `place` first (None: as stored). None when the mesh has no readable points.
+pub fn mesh_plan_through(t: &Tree, i: usize, place: Option<&Placement3>) -> R<Option<Vec<f64>>> {
+    let d = t.data[i];
+    let n = if d.len() >= 0xd4 { crate::dview::u32(d, 0xd0)? as f64 } else { 0.0 };
+    if !(n > 0.0 && (0xd4 as f64) + 28.0 * n <= d.len() as f64) {
+        return Ok(None);
+    }
+    let at = |k: usize| -> R<[f64; 3]> {
+        let o = 0xd4 + 28 * k;
+        let (x, y, z) = (crate::dview::f64(d, o)?, crate::dview::f64(d, o + 8)?, crate::dview::f64(d, o + 16)?);
+        Ok(match place {
+            None => [x, y, z],
+            Some(m) => [
+                x * m[0] + y * m[3] + z * m[6] + m[9],
+                x * m[1] + y * m[4] + z * m[7] + m[10],
+                x * m[2] + y * m[5] + z * m[8] + m[11],
+            ],
+        })
+    };
+    // points at one place are one point, or a seam in a smooth mesh would read as its rim
+    let mut places: HashMap<(u64, u64, u64), usize> = HashMap::new();
+    let mut place_of = |k: usize| -> R<usize> {
+        let p = at(k)?;
+        let key = place_key(p[0], p[1], p[2]);
+        if let Some(&known) = places.get(&key) {
+            return Ok(known);
+        }
+        places.insert(key, k);
+        Ok(k)
+    };
+    // sides in the order they are first met: (p, q, normals)
+    let mut side_index: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut sides: Vec<(usize, usize, Vec<[f64; 3]>)> = Vec::new();
+    for &fi in t.children(i) {
+        let f = t.data[fi];
+        if t.ty(fi) != MESH_FACE || f.len() < 0xce {
+            continue;
+        }
+        let k = crate::dview::u16(f, 0xcc)? as usize;
+        if k < 3 || 0xce + 4 * k > f.len() {
+            continue;
+        }
+        let mut stored: Vec<f64> = Vec::with_capacity(k);
+        for j in 0..k {
+            stored.push(crate::dview::u32(f, 0xce + 4 * j)? as f64 - 1.0);
+        }
+        if stored.iter().any(|&c| c < 0.0 || c >= n) {
+            continue;
+        }
+        let mut corners: Vec<usize> = Vec::with_capacity(k);
+        for c in &stored {
+            corners.push(place_of(*c as usize)?);
+        }
+        // its normal, by Newell's method
+        let (mut nx, mut ny, mut nz) = (0.0f64, 0.0f64, 0.0f64);
+        for j in 0..k {
+            let a = at(corners[j])?;
+            let b = at(corners[(j + 1) % k])?;
+            nx += (a[1] - b[1]) * (a[2] + b[2]);
+            ny += (a[2] - b[2]) * (a[0] + b[0]);
+            nz += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        let h = js::hypot3(nx, ny, nz);
+        let size = if h == 0.0 || h.is_nan() { 1.0 } else { h };
+        let normal = [nx / size, ny / size, nz / size];
+        for j in 0..k {
+            let (p, q) = (corners[j], corners[(j + 1) % k]);
+            if p == q {
+                continue;
+            }
+            let key = if p < q { (p, q) } else { (q, p) };
+            match side_index.get(&key) {
+                Some(&s) => sides[s].2.push(normal),
+                None => {
+                    side_index.insert(key, sides.len());
+                    sides.push((p, q, vec![normal]));
+                }
+            }
+        }
+    }
+    let mut ends: Vec<f64> = Vec::new();
+    for (p, q, normals) in &sides {
+        if normals.len() == 2 {
+            let (a, b) = (normals[0], normals[1]);
+            let sharp = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).abs() < mesh_plan_crease();
+            if !sharp && a[2] * b[2] > 0.0 {
+                continue;
+            }
+        }
+        let from = at(*p)?;
+        let to = at(*q)?;
+        ends.extend_from_slice(&[from[0], from[1], to[0], to[1]]);
+    }
+    Ok(Some(ends))
+}
+
+/// meshPlan: a mesh's plan lines as stored.
+pub fn mesh_plan(t: &Tree, i: usize) -> R<Option<Vec<f64>>> {
+    mesh_plan_through(t, i, None)
+}
+
+/// instancePlacement3: a symbol instance's 3D placement, each axis scaled by the instance's own scale.
+pub fn instance_placement3(d: &[u8]) -> R<Placement3> {
+    if d.len() < SYMBOL_MATRIX + 96 {
+        return Ok(IDENTITY3);
+    }
+    let [sx, sy, sz] = instance_scale(d)?;
+    let k = [sx, sx, sx, sy, sy, sy, sz, sz, sz, 1.0, 1.0, 1.0];
+    let mut out = [0.0f64; 12];
+    for (i, slot) in out.iter_mut().enumerate() {
+        *slot = crate::dview::f64(d, SYMBOL_MATRIX + 8 * i)? * k[i];
+    }
+    Ok(out)
+}
+
+/// composePlacement3: `inner` then `outer`: a point placed by inner, then by outer.
+pub fn compose_placement3(outer: &Placement3, inner: &Placement3) -> Placement3 {
+    let mut out = [0.0f64; 12];
+    let mut n = 0;
+    // each of inner's rows (its axes, then its origin) carried by outer's axes; the origin also moved by outer's
+    for row in 0..4 {
+        let (x, y, z) = (inner[3 * row], inner[3 * row + 1], inner[3 * row + 2]);
+        for col in 0..3 {
+            out[n] = x * outer[col] + y * outer[3 + col] + z * outer[6 + col] + if row == 3 { outer[9 + col] } else { 0.0 };
+            n += 1;
+        }
+    }
+    out
+}
+
+/// placedMeshPlan: a mesh's plan lines as they show placed by `p`. One that keeps z upright is its own plan (`upright`
+/// true, its lines as stored); one tilted is seen from above anew, placed. None when the mesh has no plan lines.
+pub fn placed_mesh_plan(t: &Tree, i: usize, p: &Placement3) -> R<Option<(Vec<f64>, bool)>> {
+    let size = js::max_of(&[js::hypot3(p[0], p[1], p[2]), js::hypot3(p[3], p[4], p[5]), js::hypot3(p[6], p[7], p[8])]);
+    let size = if size == 0.0 || size.is_nan() { 1.0 } else { size };
+    let tol = 1e-9 * size;
+    if p[2].abs() <= tol && p[5].abs() <= tol && p[6].abs() <= tol && p[7].abs() <= tol && p[8].abs() > tol {
+        return Ok(mesh_plan(t, i)?.map(|own| (own, true)));
+    }
+    Ok(mesh_plan_through(t, i, Some(p))?.map(|lines| (lines, false)))
+}
+
+/// meshShowsInPlan: whether what holds a mesh leaves Top/Plan to show it.
+pub fn mesh_shows_in_plan(t: &Tree, i: usize) -> R<bool> {
+    let mut p = t.parent_of(i);
+    while let Some(k) = p {
+        let ty = t.ty(k);
+        if SHOWS_ITS_OWN_PLAN.contains(&ty) {
+            return Ok(false);
+        }
+        if ty == GROUP && draws_plan(t, k)? {
+            return Ok(false);
+        }
+        p = t.parent_of(k);
+    }
+    Ok(true)
+}
+
+/// drawsPlan: whether a group draws anything in plan (its own groups recursively, or a child that is not a solid and has a shape).
+pub fn draws_plan(t: &Tree, g: usize) -> R<bool> {
+    for &c in t.children(g) {
+        let hit = if t.ty(c) == GROUP { draws_plan(t, c)? } else { !SOLIDS.contains(&t.ty(c)) && shape_of(t, c)?.is_some() };
+        if hit {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// shapeOf: the record's decoded shape, or None. decodeShape is read with the record's holder (its type and bytes); a
+/// shape the TypeScript throws on (any error but a hand-off) is None, as shapeOf's try gives.
+pub fn shape_of(t: &Tree, i: usize) -> R<Option<Shape>> {
+    match decode_shape(&t.geo(i, 0, 1)) {
+        Ok(s) => Ok(s),
+        Err(e) if is_to_typescript(&e) => Err(e),
+        Err(_) => Ok(None),
+    }
+}
+
+/// placedShape: the record's shape placed by `m` (symbol contents), as a shape object. Rectangles and arcs that `m`
+/// would skew are traced as polygons. `upright` reads a plug-in's text the right way up (uprightText).
+pub fn placed_shape(t: &Tree, i: usize, m: &Affine, upright: bool) -> R<Option<Value>> {
+    let s = match shape_of(t, i)? {
+        Some(s) => s,
+        None => return Ok(None),
+    };
+    if is_identity(m) {
+        return Ok(Some(s.to_value()));
+    }
+    if s.kind == "text" {
+        let placed: Value = placed_text(&s.to_value(), m).into();
+        if !upright {
+            return Ok(Some(placed));
+        }
+        let shape = Shape::from_value(&placed);
+        return Ok(Some(upright_text(&placed, &shape, t, i, m)?.0.into()));
+    }
+    let d = t.data[i];
+    match transform_record(d, t.ty(i), m) {
+        Ok(Some(bytes)) if bytes.len() >= MIN_RECORD => {
+            let rec = Rec { ty: bytes[0x19] as f64, data: &bytes, children: Vec::new(), parent: None };
+            match decode_shape(&rec) {
+                Ok(shape) => return Ok(shape.map(|s| s.to_value())),
+                Err(e) if is_to_typescript(&e) => return Err(e),
+                Err(_) => {}
+            }
+        }
+        Err(e) if is_to_typescript(&e) => return Err(e),
+        // an unknown layout, or a record the transform or decode throws on: fall back to mapping the outline
+        _ => {}
+    }
+    Ok(Some(outline_through(&s, m)?.to_value()))
+}
+
+/// outlineThrough: a shape's outline (an arc sampled at 48 steps) carried through `m`, as a polygon.
+pub fn outline_through(s: &Shape, m: &Affine) -> R<Shape> {
+    let pts: Vec<Pt> = match (&s.kind[..], s.center) {
+        ("arc", Some(center)) => {
+            let sweep = s.sweep_angle.unwrap_or(360.0);
+            let rx = s.rx.unwrap_or(0.0);
+            let ry = s.ry.unwrap_or(0.0);
+            let start = s.start_angle.unwrap_or(0.0);
+            (0..=48)
+                .map(|i| {
+                    let a = ((start + (sweep * i as f64) / 48.0) * std::f64::consts::PI) / 180.0;
+                    Pt { x: center.x + rx * js::cos(a), y: center.y + ry * js::sin(a) }
+                })
+                .collect()
+        }
+        _ => match &s.points {
+            Some(p) => p.clone(),
+            None => return Err(missing_property("map")),
+        },
+    };
+    let points: Vec<Pt> = pts.iter().map(|&p| apply_affine(m, p)).collect();
+    Ok(Shape {
+        kind: "polygon".to_string(),
+        closed: s.closed || s.kind == "rect",
+        bbox: bbox_of_points(&points),
+        points: Some(points),
+        ..Shape::default()
+    })
+}
+
+/// hold: what the containers an object sits in give it: a drop shadow it casts, and the share of its fill and pen
+/// opacity a plug-in's own opacity leaves. `info` is an ObjectInfo object; `held` is {shadow?, fill, pen}.
+pub fn hold(info: &mut Obj, held: &Value) {
+    let shadow = field(held, "shadow");
+    if truthy(shadow) {
+        info.put("shadow", shadow.clone());
+    }
+    let fill = num(field(held, "fill"));
+    let pen = num(field(held, "pen"));
+    let a = info.get("attrs").cloned().unwrap_or(Value::Undefined);
+    if truthy(&a) && (fill < 1.0 || pen < 1.0) {
+        let mut next = match &a {
+            Value::Obj(kv) => Obj(kv.clone()),
+            _ => Obj::new(),
+        };
+        let fill_opacity = num(field(&a, "fillOpacity")) * fill;
+        let pen_opacity = num(field(&a, "penOpacity")) * pen;
+        next.put("fillOpacity", fill_opacity);
+        next.put("penOpacity", pen_opacity);
+        info.put("attrs", next);
+    }
+}
+
+/// strictest: hidden if any is, else grayed if any is, else visible.
+pub fn strictest(vs: &[Option<&str>]) -> &'static str {
+    if vs.contains(&Some("hidden")) {
+        "hidden"
+    } else if vs.contains(&Some("grayed")) {
+        "grayed"
+    } else {
+        "visible"
+    }
+}
+
+/// withContainers: an object's visibility given the classes it sits in (`inclasses` as class indexes, `vis` the
+/// visibility of each index). A None `inclasses` is the object's own visibility.
+pub fn with_containers(own: Option<&str>, class_name: &str, inclasses: Option<&[f64]>, vis: impl Fn(f64) -> Option<String>) -> Option<String> {
+    let inclasses = match inclasses {
+        Some(v) => v,
+        // withContainers: no class list gives own back as it was, undefined included
+        None => return own.map(|s| s.to_string()),
+    };
+    // strictest only looks for hidden and grayed, so an undefined own reads as visible there
+    let first = if class_name == "None" { "visible" } else { own.map(visibility_static).unwrap_or("visible") };
+    let mut all: Vec<Option<String>> = vec![Some(first.to_string())];
+    all.extend(inclasses.iter().map(|&k| vis(k)));
+    let refs: Vec<Option<&str>> = all.iter().map(|v| v.as_deref()).collect();
+    Some(strictest(&refs).to_string())
+}
+
+/// a visibility name as the static string it is (anything but the three is visible, as strictest treats it)
+fn visibility_static(v: &str) -> &'static str {
+    match v {
+        "hidden" => "hidden",
+        "grayed" => "grayed",
+        _ => "visible",
+    }
+}
+
+/// mapBox's two-corner form on the sheet: the box of two points carried by `m`.
+pub fn map_box_two(m: &Affine, b: &BBox) -> Option<BBox> {
+    bbox_of_points(&[apply_affine(m, Pt { x: b.x0, y: b.y0 }), apply_affine(m, Pt { x: b.x1, y: b.y1 })])
+}
+
+/// mapShape's box carry: the box of the four corners of `b` placed by `m`.
+fn map_box_corners(b: Option<BBox>, m: &Affine) -> Option<BBox> {
+    let b = b?;
+    bbox_of_points(&[
+        apply_affine(m, Pt { x: b.x0, y: b.y0 }),
+        apply_affine(m, Pt { x: b.x1, y: b.y0 }),
+        apply_affine(m, Pt { x: b.x1, y: b.y1 }),
+        apply_affine(m, Pt { x: b.x0, y: b.y1 }),
+    ])
+}
+
+/// A shape object's own keys, as a spread's copy (`{...s}`), for the functions that return it with some keys changed.
+fn spread(src: &Value) -> Obj {
+    match src {
+        Value::Obj(kv) => Obj(kv.clone()),
+        _ => Obj::new(),
+    }
+}
+
+/// `??`: undefined and null read as 0.
+fn or_zero(v: &Value) -> f64 {
+    match v {
+        Value::Undefined | Value::Null => 0.0,
+        v => num(v),
+    }
+}
+
+/// A box in a shape object's bbox key, when it is one.
+fn bbox_field(src: &Value) -> Option<BBox> {
+    match field(src, "bbox") {
+        v @ Value::Obj(_) => Some(BBox::from_value(v)),
+        _ => None,
+    }
+}
+
+/// The `bbox` a shape object keeps when no corner moves it: the key's own value (undefined, null or a box).
+fn keep_bbox(src: &Value) -> Value {
+    match field(src, "bbox") {
+        v @ Value::Obj(_) => v.clone(),
+        Value::Null => Value::Null,
+        _ => Value::Undefined,
+    }
+}
+
+/// placedText: text placed by `m`, as the shape object `{...s, anchor, textSize, textAngle, bbox}`. Unlike the Scale
+/// command, which keeps text sizes, a scaled symbol or a viewport's drawing shows its text scaled with it.
+pub fn placed_text(src: &Value, m: &Affine) -> Obj {
+    let k = (m.a * m.d - m.b * m.c).abs().sqrt();
+    let corners: Option<Vec<Pt>> = bbox_field(src).map(|b| {
+        [Pt { x: b.x0, y: b.y0 }, Pt { x: b.x1, y: b.y0 }, Pt { x: b.x1, y: b.y1 }, Pt { x: b.x0, y: b.y1 }]
+            .iter()
+            .map(|&p| apply_affine(m, p))
+            .collect()
+    });
+    let mut o = spread(src);
+    // `s.anchor && applyAffine(m, s.anchor)`: undefined and null stay as they are
+    let anchor = match field(src, "anchor") {
+        Value::Undefined => Value::Undefined,
+        Value::Null => Value::Null,
+        a => apply_affine(m, Pt::from_value(a)).to_value(),
+    };
+    o.put("anchor", anchor);
+    let text_size = match field(src, "textSize") {
+        Value::Undefined => Value::Undefined,
+        t => Value::Num(num(t) * k),
+    };
+    o.put("textSize", text_size);
+    let turn = (js::atan2(m.b, m.a) * 180.0) / std::f64::consts::PI;
+    o.put("textAngle", or_zero(field(src, "textAngle")) + turn);
+    let bbox = match &corners {
+        Some(c) if !c.is_empty() => bbox_of_points(c).map(|b| b.to_value()).unwrap_or(Value::Null),
+        _ => keep_bbox(src),
+    };
+    o.put("bbox", bbox);
+    o
+}
+
+/// uprightText's new anchor and angle, or None where it returns the shape as it is: text in a plug-in reads the right way
+/// up, as Vectorworks draws it, placed turned past 90 degrees (up to 270): it turns half a turn about its box's centre.
+fn upright_turn(t: &Shape, tree: &Tree, i: usize, m: &Affine) -> R<Option<(Pt, f64)>> {
+    let turn = js::rem(js::rem(t.text_angle.unwrap_or(0.0), 360.0) + 360.0, 360.0);
+    let anchor = match t.anchor {
+        Some(a) if !(turn <= 90.0 + 1e-6 || turn > 270.0 + 1e-6) => a,
+        _ => return Ok(None),
+    };
+    let frame = read_text_frame(tree.data[i], t.text.as_deref().unwrap_or(""))?;
+    let corners: Vec<Pt> = text_corners(&frame).iter().map(|&p| apply_affine(m, p)).collect();
+    let sx = corners.iter().fold(0.0, |s, p| s + p.x);
+    let sy = corners.iter().fold(0.0, |s, p| s + p.y);
+    let c = Pt { x: sx / 4.0, y: sy / 4.0 };
+    Ok(Some((Pt { x: 2.0 * c.x - anchor.x, y: 2.0 * c.y - anchor.y }, t.text_angle.unwrap_or(0.0) - 180.0)))
+}
+
+/// uprightText: the shape object `src` (decoded as `shape`), with its anchor and angle turned about the box's centre
+/// when it is upside down (see upright_turn). Returns the object and whether it changed (the TypeScript returns `t`
+/// itself when it doesn't).
+pub fn upright_text(src: &Value, shape: &Shape, tree: &Tree, i: usize, m: &Affine) -> R<(Obj, bool)> {
+    match upright_turn(shape, tree, i, m)? {
+        None => Ok((spread(src), false)),
+        Some((anchor, angle)) => {
+            let mut o = spread(src);
+            o.put("anchor", anchor.to_value());
+            o.put("textAngle", angle);
+            Ok((o, true))
+        }
+    }
+}
+
+/// upsideDownText: the centre of a text's box when, in a plug-in, it would be drawn turned half a turn about it to read
+/// the right way up (see upright_text); None otherwise.
+pub fn upside_down_text(t: &Tree, i: usize) -> R<Option<Pt>> {
+    if t.ty(i) != TEXT {
+        return Ok(None);
+    }
+    let s = match shape_of(t, i)? {
+        Some(s) => s,
+        None => return Ok(None),
+    };
+    let Some(a) = s.anchor else { return Ok(None) };
+    match upright_turn(&s, t, i, &IDENTITY)? {
+        None => Ok(None),
+        Some((b, _)) => Ok(Some(Pt { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0 })),
+    }
+}
+
+const IDENTITY: Affine = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 };
+
+/// mapShape: a shape object carried through `m`. Arcs stay arcs when m turns, scales evenly and keeps their axes upright
+/// (or they are circles); otherwise they become polygons. The object keeps its keys in order, undefined ones too (a spread).
+pub fn map_shape(src: &Value, m: &Affine) -> R<Value> {
+    if is_identity(m) {
+        return Ok(src.clone());
+    }
+    let s = Shape::from_value(src);
+    if s.kind == "text" {
+        return Ok(placed_text(src, m).into());
+    }
+    if let (true, Some(center), Some(rx)) = (s.kind == "arc", s.center, s.rx) {
+        let k = js::hypot2(m.a, m.b);
+        let even = m.a * m.d - m.b * m.c > 0.0 && (m.a - m.d).abs() <= 1e-9 * k && (m.b + m.c).abs() <= 1e-9 * k;
+        let ry = s.ry.unwrap_or(rx);
+        if !even || (m.b.abs() > 1e-9 * k && (rx.abs() - ry.abs()).abs() > 1e-9 * rx.abs()) {
+            return Ok(outline_through(&s, m)?.to_value());
+        }
+        let turn = (js::atan2(m.b, m.a) * 180.0) / std::f64::consts::PI;
+        let mut o = spread(src);
+        o.put("center", apply_affine(m, center).to_value());
+        o.put("rx", rx * k);
+        o.put("ry", ry * k);
+        o.put("startAngle", s.start_angle.unwrap_or(0.0) + turn);
+        let bbox = match s.bbox {
+            Some(b) => map_box_corners(Some(b), m).map(|b| b.to_value()).unwrap_or(Value::Null),
+            None => Value::Null,
+        };
+        o.put("bbox", bbox);
+        return Ok(o.into());
+    }
+    let src_points = match &s.points {
+        Some(p) => p,
+        None => return Err(missing_property("map")),
+    };
+    let points: Vec<Pt> = src_points.iter().map(|&p| apply_affine(m, p)).collect();
+    let k = (m.a * m.d - m.b * m.c).abs().sqrt();
+    let mut o = spread(src);
+    o.put("points", Value::Arr(points.iter().map(|p| p.to_value()).collect()));
+    if truthy(field(src, "vertices")) {
+        let vs: Vec<Value> = match field(src, "vertices") {
+            Value::Arr(v) => v.clone(),
+            _ => Vec::new(),
+        };
+        let mapped: Vec<Value> = vs
+            .iter()
+            .map(|v| {
+                let mut vo = spread(v);
+                vo.put("p", apply_affine(m, Pt::from_value(field(v, "p"))).to_value());
+                vo.put("radius", num(field(v, "radius")) * k);
+                vo.into()
+            })
+            .collect();
+        o.put("vertices", Value::Arr(mapped));
+    }
+    let bbox = if points.is_empty() {
+        match s.bbox {
+            Some(b) => map_box_corners(Some(b), m).map(|b| b.to_value()).unwrap_or(Value::Null),
+            None => Value::Null,
+        }
+    } else {
+        bbox_of_points(&points).map(|b| b.to_value()).unwrap_or(Value::Null)
+    };
+    o.put("bbox", bbox);
+    Ok(o.into())
+}
+
+/// unionShapeBox: a box grown to take a shape's box (its bounds, or the box of its points).
+pub fn union_shape_box(b: Option<BBox>, s: &Shape) -> R<Option<BBox>> {
+    let sb = match s.bbox {
+        Some(bb) => Some(bb),
+        None => match &s.points {
+            Some(p) => bbox_of_points(p),
+            None => return Err(missing_property("length")),
+        },
+    };
+    let Some(sb) = sb else { return Ok(b) };
+    Ok(Some(match b {
+        None => sb,
+        Some(bx) => BBox {
+            x0: js::min(bx.x0, sb.x0),
+            y0: js::min(bx.y0, sb.y0),
+            x1: js::max(bx.x1, sb.x1),
+            y1: js::max(bx.y1, sb.y1),
+        },
+    }))
+}
+

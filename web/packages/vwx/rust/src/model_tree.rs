@@ -1,0 +1,290 @@
+//! model.ts's record tree and its helpers (slice 11a), ported step for step. A Rec's parent and children are read here
+//! from a `Tree`: the records' bytes in stream order, each record's holder (an earlier index, or none for a top-level
+//! record) and the holder's children in stream order, which is what buildTree gives (records.ts). The probes build a
+//! Tree from their input; a held drawing builds one of its own (model_probe.rs).
+//!
+//! `geo` gives the geometry.rs Rec a function reads, with children and parents to the depth asked for, so the
+//! geometry readers (decodeShape, the viewport predicates) run on it as they run on the TypeScript Rec.
+//!
+//! Functions here: auxCount, objectChildren, objectWalk, subtreeEnd, readStr, fitStr, layerTexts (its reads), turnOf,
+//! insertionOf, kindOf, and the Tree itself.
+
+use rodeo_format::js;
+
+use crate::affine::apply_affine;
+use crate::dview;
+use crate::encode::{read_instance_matrix, read_plugin_matrix};
+use crate::geometry::Rec;
+use crate::types::{Affine, Pt};
+
+pub type R<T> = Result<T, String>;
+
+/// A record's type byte: Rec.type is data[0x19].
+pub const TYPE_AT: usize = 0x19;
+/// The owner's two halves (Rec.ownerLo, ownerHi) and the record's length check: buildTree reads them, so a record
+/// shorter than 0x2e never reaches a tree.
+pub const OWNER_AT: usize = 0x26;
+pub const MIN_RECORD: usize = 0x2e;
+/// the plug-in object (86) and the aux record (76)
+pub const PLUGIN: u32 = 86;
+pub const AUX: u32 = 76;
+/// the record types that are drawn or hold drawn children (DRAWN in model.ts)
+const DRAWN: [u32; 10] = [2, 3, 5, 6, 10, 11, 14, 15, 21, 86];
+/// the solid types (SOLIDS in model.ts)
+pub const SOLIDS: [u32; 7] = [24, 25, 34, 38, 40, 84, 113];
+const GROUP: u32 = 11;
+
+/// Each record's holder and each record's children in stream order, as buildTree hangs them (records.ts).
+pub struct Links {
+    pub parent: Vec<Option<usize>>,
+    pub kids: Vec<Vec<usize>>,
+}
+
+impl Links {
+    /// From each record's holder (`parents[i]`, -1 for a top-level record). A holder must be an earlier record
+    /// (buildTree's holders always are).
+    pub fn new(parents: &[i32]) -> R<Links> {
+        let n = parents.len();
+        let mut parent = Vec::with_capacity(n);
+        let mut kids: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for (i, &p) in parents.iter().enumerate() {
+            if p < 0 {
+                parent.push(None);
+                continue;
+            }
+            let p = p as usize;
+            if p >= i {
+                return Err("a holder that is not an earlier record".to_string());
+            }
+            parent.push(Some(p));
+            kids[p].push(i);
+        }
+        Ok(Links { parent, kids })
+    }
+}
+
+/// The records of one tree: their bytes, and how they hang (Links).
+pub struct Tree<'a, 'l> {
+    pub data: Vec<&'a [u8]>,
+    pub links: &'l Links,
+}
+
+impl<'a, 'l> Tree<'a, 'l> {
+    /// A tree of these records. A record too short for its owner fields is an error the TypeScript gives too (its Rec
+    /// constructor reads them), as the owner's RangeError.
+    pub fn new(data: Vec<&'a [u8]>, links: &'l Links) -> R<Tree<'a, 'l>> {
+        if links.parent.len() != data.len() {
+            return Err("the parents do not match the records".to_string());
+        }
+        for d in &data {
+            if d.len() < MIN_RECORD {
+                return Err(js::DATAVIEW_OUTSIDE.to_string());
+            }
+        }
+        Ok(Tree { data, links })
+    }
+
+    /// Rec.type
+    pub fn ty(&self, i: usize) -> u32 {
+        self.data[i][TYPE_AT] as u32
+    }
+
+    /// Rec.hasNext: the u64 at +0x08 is not zero
+    pub fn has_next(&self, i: usize) -> bool {
+        self.data[i][8..16].iter().any(|&b| b != 0)
+    }
+
+    /// Rec.guid: the 16 bytes at +0x38, the first three groups swapped, as text (missing bytes read as 0)
+    pub fn guid(&self, i: usize) -> String {
+        let d = self.data[i];
+        let b = |k: usize| d.get(0x38 + k).copied().unwrap_or(0);
+        let order = [3usize, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+        let mut s = String::with_capacity(36);
+        for (i, &k) in order.iter().enumerate() {
+            s.push_str(&format!("{:02x}", b(k)));
+            if i == 3 || i == 5 || i == 7 || i == 9 {
+                s.push('-');
+            }
+        }
+        s
+    }
+
+    /// Rec.parent's index
+    pub fn parent_of(&self, i: usize) -> Option<usize> {
+        self.links.parent[i]
+    }
+
+    /// Rec.children, in order
+    pub fn children(&self, i: usize) -> &[usize] {
+        &self.links.kids[i]
+    }
+
+    /// The geometry.rs Rec for record `i`: its children to `kids` levels, and its holders to `ups` levels (each holder
+    /// with the same number of child levels), so a reader that asks for a parent or a grandparent's children gets them.
+    pub fn geo(&self, i: usize, kids: usize, ups: usize) -> Rec<'a> {
+        let children = if kids > 0 { self.children(i).iter().map(|&c| self.geo(c, kids - 1, 0)).collect() } else { Vec::new() };
+        let parent = match self.parent_of(i) {
+            Some(p) if ups > 0 => Some(Box::new(self.geo(p, kids, ups - 1))),
+            Some(p) => Some(Box::new(self.geo_plain(p))),
+            None => None,
+        };
+        Rec { ty: self.ty(i) as f64, data: self.data[i], children, parent }
+    }
+
+    /// A holder for decodeShape's reads: its type and bytes, nothing else.
+    fn geo_plain(&self, i: usize) -> Rec<'a> {
+        Rec { ty: self.ty(i) as f64, data: self.data[i], children: Vec::new(), parent: None }
+    }
+}
+
+/// The record's type as model.ts's `r.type === t` reads it: a u32 from the byte.
+pub fn ty_of(d: &[u8]) -> u32 {
+    d[TYPE_AT] as u32
+}
+
+/// auxCount: the number of leading children that are attached data rather than objects.
+pub fn aux_count(t: &Tree, i: usize) -> usize {
+    let ch = t.children(i);
+    for (k, &c) in ch.iter().enumerate() {
+        if !t.has_next(c) {
+            return if t.ty(c) == 0 { 0 } else { k + 1 };
+        }
+    }
+    0
+}
+
+/// objectChildren: the children that are objects (no aux data, no terminator), in order.
+pub fn object_children(t: &Tree, i: usize) -> Vec<usize> {
+    let k = aux_count(t, i);
+    t.children(i)
+        .iter()
+        .enumerate()
+        .filter(|(j, &c)| {
+            let ty = t.ty(c);
+            ty != 0 && (*j >= k || DRAWN.contains(&ty))
+        })
+        .map(|(_, &c)| c)
+        .collect()
+}
+
+/// objectWalk: the record and its object descendants, pre-order (the TypeScript generator's order).
+pub fn object_walk(t: &Tree, i: usize) -> Vec<usize> {
+    let mut out = vec![i];
+    for c in object_children(t, i) {
+        out.extend(object_walk(t, c));
+    }
+    out
+}
+
+/// subtreeEnd: the stream index of the last record in the record's subtree.
+pub fn subtree_end(t: &Tree, i: usize) -> usize {
+    let mut r = i;
+    while let Some(&last) = t.children(r).last() {
+        r = last;
+    }
+    r
+}
+
+/// readStr: a u32 byte length and its UTF-16LE text at `off`; returns the text and where it ends (as a number: a length
+/// read from a file may run past what usize holds on the module's 32-bit addresses, so the end is kept in f64).
+pub fn read_str(d: &[u8], off: usize) -> R<(String, f64)> {
+    let n = dview::u32(d, off)? as usize;
+    let text = utf16_text(d, off + 4, n);
+    Ok((text, off as f64 + 4.0 + n as f64))
+}
+
+/// fitStr: readStr, or None when the string doesn't fit in `d`.
+pub fn fit_str(d: &[u8], off: usize) -> Option<(String, f64)> {
+    let n = fit_len(d, off)?;
+    Some((utf16_text(d, off + 4, n), off as f64 + 4.0 + n as f64))
+}
+
+/// The byte length at `off` when the string it gives fits in `d` (the sums are in f64: a length read from the file can
+/// be any u32).
+fn fit_len(d: &[u8], off: usize) -> Option<usize> {
+    if off as f64 + 4.0 > d.len() as f64 {
+        return None;
+    }
+    let n = dview::u32(d, off).ok()? as usize;
+    if off as f64 + 4.0 + n as f64 > d.len() as f64 {
+        return None;
+    }
+    Some(n)
+}
+
+/// readUtf16(b, off, byteLen): TextDecoder('utf-16le', ignoreBOM) of the bytes given, clamped to the record.
+pub fn utf16_text(d: &[u8], off: usize, byte_len: usize) -> String {
+    let start = off.min(d.len());
+    let end = (off.saturating_add(byte_len)).min(d.len());
+    js::decode_utf16_keep_bom(&d[start..end], false)
+}
+
+/// A layer record's name and title (layerTexts): `name` None when it doesn't fit or is "", `title` "" when it doesn't
+/// fit, and `end` where the title ends (None when either doesn't fit).
+pub struct LayerTexts {
+    pub name: Option<String>,
+    pub title: String,
+    pub end: Option<f64>,
+}
+
+pub fn layer_texts(d: &[u8]) -> LayerTexts {
+    let name = match fit_str(d, crate::model_layers::layer_name_at(d)) {
+        Some(n) if !n.0.is_empty() => n,
+        _ => return LayerTexts { name: None, title: String::new(), end: None },
+    };
+    // a string that fits ends inside the record, so its end is a usize
+    let title = fit_str(d, name.1 as usize);
+    LayerTexts {
+        title: title.as_ref().map(|t| t.0.clone()).unwrap_or_default(),
+        end: title.as_ref().map(|t| t.1),
+        name: Some(name.0),
+    }
+}
+
+/// Where a symbol instance's or plug-in object's own matrix is (readPluginMatrix for a plug-in, readInstanceMatrix otherwise).
+fn own_matrix(d: &[u8], ty: u32) -> R<Affine> {
+    if ty == PLUGIN {
+        read_plugin_matrix(d)
+    } else {
+        read_instance_matrix(d)
+    }
+}
+
+/// turnOf: how far a plug-in object or symbol instance is turned, degrees.
+pub fn turn_of(d: &[u8]) -> R<f64> {
+    let own = own_matrix(d, ty_of(d))?;
+    Ok((js::atan2(own.b, own.a) * 180.0) / std::f64::consts::PI)
+}
+
+/// insertionOf: the insertion point of a symbol instance or plug-in object, its matrix's offset placed by `m`.
+pub fn insertion_of(d: &[u8], m: &Affine) -> R<Pt> {
+    let own = own_matrix(d, ty_of(d))?;
+    Ok(apply_affine(m, Pt { x: own.e, y: own.f }))
+}
+
+/// Model's SOLIDS membership for a type.
+pub fn is_solid(ty: u32) -> bool {
+    SOLIDS.contains(&ty)
+}
+
+/// kindOf: the kind of an object's ObjectInfo, from its type and its decoded shape's kind (None when it has no shape).
+pub fn kind_of(ty: u32, shape_kind: Option<&str>) -> String {
+    // a 3D polygon's plan outline isn't a 2D polygon to edit as one, nor a NURBS curve's (111) a polyline
+    if let Some(k) = shape_kind {
+        if !is_solid(ty) && ty != 111 {
+            return k.to_string();
+        }
+    }
+    if ty == GROUP {
+        return "group".to_string();
+    }
+    if ty == 15 {
+        return "symbol".to_string();
+    }
+    "other".to_string()
+}
+
+/// The error a read of a missing property throws (a TypeError in the TypeScript).
+pub fn missing_property(name: &str) -> String {
+    format!("Cannot read properties of undefined (reading '{name}')")
+}

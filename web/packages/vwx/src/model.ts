@@ -157,7 +157,7 @@ const MAX_LAYER_SHIFT = 64;
 
 const layerShiftCache = new WeakMap<Uint8Array, number>();
 
-function layerTailFits(d: Uint8Array, s: number): boolean {
+export function layerTailFits(d: Uint8Array, s: number): boolean {
   const kind = d[LAYER_KIND_BASE + s];
   if (kind < 1 || kind > 3) return false;
   const a = LAYER_NAME_BASE + s;
@@ -169,7 +169,7 @@ function layerTailFits(d: Uint8Array, s: number): boolean {
 }
 
 /** Whether the kind byte is valid at shift `s` and a name fits there, its title not needed (a damaged record's title). */
-function layerNameFits(d: Uint8Array, s: number): boolean {
+export function layerNameFits(d: Uint8Array, s: number): boolean {
   const kind = d[LAYER_KIND_BASE + s];
   if (kind < 1 || kind > 3) return false;
   const a = LAYER_NAME_BASE + s;
@@ -178,7 +178,7 @@ function layerNameFits(d: Uint8Array, s: number): boolean {
   return n > 0 && n % 2 === 0 && a + 4 + n <= d.length;
 }
 
-function layerShift(d: Uint8Array): number {
+export function layerShift(d: Uint8Array): number {
   let s = layerShiftCache.get(d);
   if (s === undefined) {
     // a record whose name and title fit is read where they fit; one damaged so that none does
@@ -194,7 +194,7 @@ function layerShift(d: Uint8Array): number {
 }
 
 /** Whether a field of `size` bytes at `off` lies inside `d`. */
-function fits(d: Uint8Array, off: number, size: number): boolean {
+export function fits(d: Uint8Array, off: number, size: number): boolean {
   return off >= 0 && off + size <= d.length;
 }
 
@@ -256,12 +256,12 @@ export function pageOf(d: Uint8Array): { page?: { width: number; height: number 
 
 export const VIS_CODE: Record<Visibility, number> = { visible: 0, hidden: -1, grayed: 2 };
 
-function viewOf(d: Uint8Array): { view?: LayerView } {
+export function viewOf(d: Uint8Array): { view?: LayerView } {
   const view = readLayerView(d);
   return view ? { view } : {};
 }
 
-function visibility(code: number): Visibility {
+export function visibility(code: number): Visibility {
   return code === -1 ? "hidden" : code === 2 ? "grayed" : "visible";
 }
 
@@ -285,7 +285,7 @@ const SLAB_STYLE_RESOURCE = 102;
 
 /** The layers a build-up's layer records give, when usable: each one thick, each starting where the one before ends, and
  * the total the element's thickness (within 1e-6). Otherwise undefined, so the element is written as it was before layers. */
-function usableLayers(layers: readonly StyleLayer[] | null, thickness: number): BuildLayer[] | undefined {
+export function usableLayers(layers: readonly StyleLayer[] | null, thickness: number): BuildLayer[] | undefined {
   if (!layers || layers.length === 0) return undefined;
   const chained = layers.every((l, i) => l.thickness > 0 && (i === 0 || Math.abs(layers[i - 1].end - l.start) < 1e-6));
   const total = layers.reduce((n, l) => n + l.thickness, 0);
@@ -340,7 +340,7 @@ const SHOWS_ITS_OWN_PLAN: ReadonlySet<number> = new Set([16, 15, 86]);
 const MESH_PLAN_CREASE = Math.cos((20 * Math.PI) / 180);
 
 /** A 3D object's plan bounds, placed by m, for picking and moving it where plan draws little or nothing of it. */
-function placedBounds(r: Rec, m: Affine): { bounds?: BBox } {
+export function placedBounds(r: Rec, m: Affine): { bounds?: BBox } {
   const b = planBounds(r.data, r.type);
   if (!b) return {};
   const corners = [
@@ -353,7 +353,7 @@ function placedBounds(r: Rec, m: Affine): { bounds?: BBox } {
 }
 
 /** Part of a 3D solid (an extrude's profile, say), which Top/Plan draws as wireframe. */
-function inSolid(r: Rec): boolean {
+export function inSolid(r: Rec): boolean {
   for (let p = r.parent; p; p = p.parent) if (SOLIDS.has(p.type)) return true;
   return false;
 }
@@ -377,7 +377,7 @@ export function guidOf(r: Rec): string {
 const meshPlanCache = new WeakMap<Uint8Array, Float64Array | null>();
 
 /** A mesh as Top/Plan shows it, from above, four numbers a line (ObjectInfo.planLines): its rims, sharp folds and the edges where it turns away. */
-function meshPlan(r: Rec): Float64Array | null {
+export function meshPlan(r: Rec): Float64Array | null {
   const cached = meshPlanCache.get(r.data);
   if (cached !== undefined) return cached;
   const lines = meshPlanThrough(r, null);
@@ -394,7 +394,7 @@ type Placement3 = readonly number[];
 const IDENTITY3: Placement3 = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 
 /** A symbol instance's 3D placement: its matrix, each axis scaled by the instance's own scale. */
-function instancePlacement3(d: Uint8Array): Placement3 {
+export function instancePlacement3(d: Uint8Array): Placement3 {
   if (d.length < SYMBOL_MATRIX + 96) return IDENTITY3;
   const [sx, sy, sz] = instanceScale(d);
   const k = [sx, sx, sx, sy, sy, sy, sz, sz, sz, 1, 1, 1];
@@ -402,7 +402,7 @@ function instancePlacement3(d: Uint8Array): Placement3 {
 }
 
 /** `inner` then `outer`: a point placed by inner, then by outer. */
-function composePlacement3(outer: Placement3, inner: Placement3): Placement3 {
+export function composePlacement3(outer: Placement3, inner: Placement3): Placement3 {
   const out: number[] = [];
   // each of inner's rows (its axes, then its origin) carried by outer's axes; the origin also moved by outer's
   for (let row = 0; row < 4; row++) {
@@ -419,7 +419,7 @@ const placedMeshPlans = new WeakMap<Uint8Array, Map<string, Float64Array | null>
  * z upright (turned about z, moved, scaled or mirrored) is its own plan, in its own frame (`upright`: the plan
  * placement of `p` takes it to its place), shared by every such instance; one tilted is seen from above anew, placed.
  */
-function placedMeshPlan(r: Rec, p: Placement3): { lines: Float64Array; upright: boolean } | null {
+export function placedMeshPlan(r: Rec, p: Placement3): { lines: Float64Array; upright: boolean } | null {
   const size = Math.max(Math.hypot(p[0], p[1], p[2]), Math.hypot(p[3], p[4], p[5]), Math.hypot(p[6], p[7], p[8]));
   const tol = 1e-9 * (size || 1);
   if (Math.abs(p[2]) <= tol && Math.abs(p[5]) <= tol && Math.abs(p[6]) <= tol && Math.abs(p[7]) <= tol && Math.abs(p[8]) > tol) {
@@ -435,7 +435,7 @@ function placedMeshPlan(r: Rec, p: Placement3): { lines: Float64Array; upright: 
 }
 
 /** meshPlan's lines with the mesh's points placed by `place` first (none: as stored). */
-function meshPlanThrough(r: Rec, place: Placement3 | null): Float64Array | null {
+export function meshPlanThrough(r: Rec, place: Placement3 | null): Float64Array | null {
   const d = r.data;
   const n = d.length >= 0xd4 ? u32(d, 0xd0) : 0;
   let lines: Float64Array | null = null;
@@ -501,7 +501,7 @@ function meshPlanThrough(r: Rec, place: Placement3 | null): Float64Array | null 
 }
 
 /** Whether what holds a mesh leaves Top/Plan to show it: not a symbol or plug-in, or a group with a plan drawing of its own. */
-function meshShowsInPlan(r: Rec): boolean {
+export function meshShowsInPlan(r: Rec): boolean {
   for (let p = r.parent; p; p = p.parent) {
     if (SHOWS_ITS_OWN_PLAN.has(p.type)) return false;
     if (p.type === 11 && drawsPlan(p)) return false;
@@ -509,7 +509,7 @@ function meshShowsInPlan(r: Rec): boolean {
   return true;
 }
 
-const drawsPlan = (group: Rec): boolean => group.children.some((c) => (c.type === 11 ? drawsPlan(c) : !SOLIDS.has(c.type) && shapeOf(c) !== null));
+export const drawsPlan = (group: Rec): boolean => group.children.some((c) => (c.type === 11 ? drawsPlan(c) : !SOLIDS.has(c.type) && shapeOf(c) !== null));
 
 export function shapeOf(r: Rec): Shape | null {
   let s = shapeCache.get(r.data);
@@ -528,7 +528,7 @@ export function shapeOf(r: Rec): Shape | null {
  * Shape of a record placed by `m` (symbol contents). Rectangles and arcs that
  * `m` would skew are traced as polygons.
  */
-function placedShape(r: Rec, m: Affine, upright = false): Shape | null {
+export function placedShape(r: Rec, m: Affine, upright = false): Shape | null {
   const s = shapeOf(r);
   if (!s || isIdentity(m)) return s;
   if (s.kind === "text") return upright ? uprightText(placedText(s, m), r, m) : placedText(s, m);
@@ -542,7 +542,7 @@ function placedShape(r: Rec, m: Affine, upright = false): Shape | null {
 }
 
 /** A shape's outline (an arc sampled) carried through m, as a polygon. */
-function outlineThrough(s: Shape, m: Affine): Shape {
+export function outlineThrough(s: Shape, m: Affine): Shape {
   let pts = s.points;
   if (s.kind === "arc" && s.center) {
     const sweep = s.sweepAngle ?? 360;
@@ -574,7 +574,7 @@ interface Held {
 
 const HELD_NONE: Held = { fill: 1, pen: 1 };
 
-function hold(info: ObjectInfo, held: Held): void {
+export function hold(info: ObjectInfo, held: Held): void {
   if (held.shadow) info.shadow = held.shadow;
   const a = info.attrs;
   if (a && (held.fill < 1 || held.pen < 1)) {
@@ -588,7 +588,7 @@ export function withContainers(own: Visibility, obj: ObjectInfo, vis: (index: nu
 }
 
 /** Hidden if any is, else grayed if any is, else visible. */
-function strictest(vs: readonly (Visibility | undefined)[]): Visibility {
+export function strictest(vs: readonly (Visibility | undefined)[]): Visibility {
   return vs.includes("hidden") ? "hidden" : vs.includes("grayed") ? "grayed" : "visible";
 }
 
@@ -620,7 +620,7 @@ export function mapShape(s: Shape, m: Affine): Shape {
  * Text placed by `m`: unlike the Scale command, which keeps text sizes, a scaled
  * symbol or a viewport's drawing shows its text scaled with it.
  */
-function placedText(s: Shape, m: Affine): Shape {
+export function placedText(s: Shape, m: Affine): Shape {
   const k = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
   const b = s.bbox;
   const corners = b
@@ -644,7 +644,7 @@ function placedText(s: Shape, m: Affine): Shape {
  * Text in a plug-in reads the right way up, as Vectorworks draws it: placed turned past 90° (up to
  * 270°), as a tag on a plug-in turned half a turn is, it turns half a turn about its box's centre.
  */
-function uprightText(t: Shape, r: Rec, m: Affine): Shape {
+export function uprightText(t: Shape, r: Rec, m: Affine): Shape {
   const turn = (((t.textAngle ?? 0) % 360) + 360) % 360;
   if (turn <= 90 + 1e-6 || turn > 270 + 1e-6 || !t.anchor) return t;
   const corners = textCorners(readTextFrame(r.data, t.text ?? "")).map((p) => applyAffine(m, p));
@@ -660,7 +660,7 @@ export function upsideDownText(r: Rec): { x: number; y: number } | null {
   return { x: (t.anchor.x + u.anchor.x) / 2, y: (t.anchor.y + u.anchor.y) / 2 };
 }
 
-function unionShapeBox(box: BBox | null, s: Shape): BBox | null {
+export function unionShapeBox(box: BBox | null, s: Shape): BBox | null {
   const b = s.bbox ?? bboxOfPoints(s.points);
   if (!b) return box;
   if (!box) return { ...b };
@@ -670,7 +670,7 @@ function unionShapeBox(box: BBox | null, s: Shape): BBox | null {
 // ---- worksheet images -------------------------------------------------------
 
 /** A worksheet image's ObjectInfo.worksheet, when its record can be read. */
-function worksheetOf(r: Rec): { worksheet?: number } {
+export function worksheetOf(r: Rec): { worksheet?: number } {
   const placed = readWorksheetImage(r.data);
   return placed ? { worksheet: placed.worksheet } : {};
 }
@@ -695,11 +695,11 @@ const CELL_PAD = 3;
 /** Average character width of the worksheet font in ems, for wrapping text to a cell. */
 const CHAR_WIDTH = 0.5;
 
-function mapBox(m: Affine, b: BBox): BBox | null {
+export function mapBox(m: Affine, b: BBox): BBox | null {
   return bboxOfPoints([applyAffine(m, { x: b.x0, y: b.y0 }), applyAffine(m, { x: b.x1, y: b.y1 })]);
 }
 
-function rectShape(x0: number, y0: number, x1: number, y1: number, m: Affine): Shape {
+export function rectShape(x0: number, y0: number, x1: number, y1: number, m: Affine): Shape {
   const points = [
     { x: x0, y: y0 },
     { x: x1, y: y0 },
@@ -710,7 +710,7 @@ function rectShape(x0: number, y0: number, x1: number, y1: number, m: Affine): S
 }
 
 /** Words of `text` in lines of at most `width` characters (a longer word gets a line to itself). */
-function wrapText(text: string, width: number): string[] {
+export function wrapText(text: string, width: number): string[] {
   const out: string[] = [];
   for (const para of text.split(/\r\n|\r|\n/)) {
     let line = "";
@@ -726,7 +726,7 @@ function wrapText(text: string, width: number): string[] {
 }
 
 /** A cell's text, justified in the cell (x0..x1, y0..y1 on the sheet before `m`) as its format says. */
-function worksheetText(cell: WorksheetCell, x0: number, y0: number, x1: number, y1: number, k: number, m: Affine): Shape {
+export function worksheetText(cell: WorksheetCell, x0: number, y0: number, x1: number, y1: number, k: number, m: Affine): Shape {
   const size = cell.size * k;
   const pad = CELL_PAD * k;
   const hAlign = cell.align === "center" ? 2 : cell.align === "right" ? 3 : 1;
@@ -775,7 +775,7 @@ function worksheetText(cell: WorksheetCell, x0: number, y0: number, x1: number, 
 // vectors as symbol matrices are.
 
 /** A viewport's box on the sheet. */
-function viewportBox(d: Uint8Array): BBox | null {
+export function viewportBox(d: Uint8Array): BBox | null {
   if (d.length < VIEWPORT_BOX + 32) return null;
   const [top, left, bottom, right] = [0, 8, 16, 24].map((k) => f64(d, VIEWPORT_BOX + k));
   if (![top, left, bottom, right].every(Number.isFinite)) return null;
@@ -783,7 +783,7 @@ function viewportBox(d: Uint8Array): BBox | null {
 }
 
 /** How a viewport places its drawing (m) and its annotations and crop (sheet), and its box. */
-function viewportPlacement(r: Rec): { m: Affine; sheet: Affine; clip: BBox } | null {
+export function viewportPlacement(r: Rec): { m: Affine; sheet: Affine; clip: BBox } | null {
   const d = r.data;
   const scale = viewportScale(d);
   const clip = viewportBox(d);
@@ -801,7 +801,7 @@ function viewportPlacement(r: Rec): { m: Affine; sheet: Affine; clip: BBox } | n
  * What a viewport's drawing is cropped to: its box, narrowed to the outline of its crop object
  * (placed on the sheet by `sheet`) when it has one.
  */
-function viewportCrop(r: Rec, sheet: Affine, box: BBox): Clip {
+export function viewportCrop(r: Rec, sheet: Affine, box: BBox): Clip {
   for (const g of objectChildren(r)) {
     if (!isViewportCrop(g)) continue;
     for (const c of objectChildren(g)) {
@@ -863,12 +863,12 @@ export function isDesignLayerViewport(r: Rec): boolean {
 }
 
 /** The name indexes of the layers a design-layer viewport has entries for. */
-function dlvpLayerNames(r: Rec): number[] {
+export function dlvpLayerNames(r: Rec): number[] {
   return r.children.filter((c) => c.type === DLVP_LAYER && c.data.length >= DLVP_LAYER_NAME + 4).map((c) => u32(c.data, DLVP_LAYER_NAME));
 }
 
 /** A design-layer viewport's layer and class list, by name index (raw visibility codes); empty when it has none. */
-function dlvpList(r: Rec): { layers: Map<number, number>; classes: Map<number, number> } {
+export function dlvpList(r: Rec): { layers: Map<number, number>; classes: Map<number, number> } {
   const out = { layers: new Map<number, number>(), classes: new Map<number, number>() };
   const d = r.children.find((c) => c.type === AUX && readAscii(c.data, 0x50, 0x54) === DLVP_LIST_TAG)?.data;
   if (!d || d.length < DLVP_LIST_ENTRIES) return out;
@@ -882,12 +882,12 @@ function dlvpList(r: Rec): { layers: Map<number, number>; classes: Map<number, n
   return out;
 }
 
-function unionBox(a: BBox, b: BBox): BBox {
+export function unionBox(a: BBox, b: BBox): BBox {
   return { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
 }
 
 /** What two viewports, one inside the other, make of a layer they both show. */
-function bothShow(a: Visibility, b: Visibility): Visibility {
+export function bothShow(a: Visibility, b: Visibility): Visibility {
   return a === "hidden" || b === "hidden" ? "hidden" : a === "grayed" || b === "grayed" ? "grayed" : "visible";
 }
 
@@ -934,7 +934,7 @@ export function readStr(d: Uint8Array, off: number): [string, number] {
 }
 
 /** readStr, or null when the string doesn't fit in the record `d`. */
-function fitStr(d: Uint8Array, off: number): [string, number] | null {
+export function fitStr(d: Uint8Array, off: number): [string, number] | null {
   if (off < 0 || off + 4 > d.length) return null;
   const n = u32(d, off);
   if (off + 4 + n > d.length) return null;
@@ -955,18 +955,18 @@ export function layerTexts(d: Uint8Array): { name: string | null; title: string;
 }
 
 /** How far a plug-in object is turned, degrees. */
-function turnOf(r: Rec): number {
+export function turnOf(r: Rec): number {
   const own = r.type === PLUGIN ? readPluginMatrix(r.data) : readInstanceMatrix(r.data);
   return (Math.atan2(own.b, own.a) * 180) / Math.PI;
 }
 
 /** Where a symbol instance's or plug-in object's insertion point lies, its matrix's offset placed by `m`. */
-function insertionOf(r: Rec, m: Affine): Pt {
+export function insertionOf(r: Rec, m: Affine): Pt {
   const own = r.type === PLUGIN ? readPluginMatrix(r.data) : readInstanceMatrix(r.data);
   return applyAffine(m, { x: own.e, y: own.f });
 }
 
-function kindOf(type: number, shape: Shape | null): ObjectInfo["kind"] {
+export function kindOf(type: number, shape: Shape | null): ObjectInfo["kind"] {
   // a 3D polygon's plan outline isn't a 2D polygon to edit as one, nor a NURBS curve's (111) a polyline
   if (shape && !SOLIDS.has(type) && type !== NURBS_CURVE) return shape.kind;
   if (type === 11) return "group";
