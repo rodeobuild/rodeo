@@ -18,7 +18,8 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
         420..=422 => component_globals::call(op, input),
         423..=424 => stair_parts::call(op, input),
         425..=430 => railing_parts::call(op, input),
-        440..=499 => building_geom::call(op, input),
+        480..=499 => crate::gdl_host::call(op, input),
+        440..=479 => building_geom::call(op, input),
         _ => Err(format!("no operation {op}")),
     }
 }

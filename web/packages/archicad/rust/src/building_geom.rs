@@ -617,3 +617,82 @@ pub fn arc_shape(a: &Value) -> Value {
     }
     Value::from(Obj::new().set("kind", "polygon").set("points", pts_value(pts)).set("closed", a.get("whole").clone()))
 }
+
+/// panelPartBodies (building.ts) in Rust: a curtain wall panel's part bodies, turned so the part's y (up) is the frame's z and
+/// its z the frame's y, with its bottom edge run the way the curtain wall runs (`from` and `along` are the segment's start and
+/// direction in plan). Empty for a panel that isn't upright or has no bottom edge. Err where the TypeScript throws (a NaN
+/// corner: Math.min of NaN and indexOf's miss leave an undefined corner).
+pub fn panel_part_bodies(
+    bodies: &[crate::gdl::runtime::Body],
+    materials: Option<&crate::gdl::runtime::PartMaterials>,
+    polygon: &[[f64; 3]],
+    from: [f64; 2],
+    along: [f64; 2],
+    look: &dyn Fn(f64) -> rodeo_format::Value,
+) -> Result<Vec<rodeo_format::Value>, String> {
+    let zs: Vec<f64> = polygon.iter().map(|p| p[2]).collect();
+    let low = js_min(&zs);
+    let bottom: Vec<[f64; 3]> = polygon.iter().copied().filter(|p| p[2] - low < 1e-3).collect();
+    if bottom.len() < 2 || js_max(&zs) - low < 1e-3 {
+        return Ok(Vec::new());
+    }
+    // its bottom edge, run the way the curtain wall runs
+    let al = js::hypot(&[along[0], along[1]]);
+    if al == 0.0 || al.is_nan() {
+        return Ok(Vec::new());
+    }
+    let u = [along[0] / al, along[1] / al];
+    let t: Vec<f64> = bottom.iter().map(|p| p[0] * u[0] + p[1] * u[1]).collect();
+    let (Some(a), Some(b)) = (index_of_min(&t, &bottom), index_of_max(&t, &bottom)) else {
+        return Err(rodeo_format::wasm::to_typescript("a panel's bottom edge has a NaN corner"));
+    };
+    let len = js::hypot(&[b[0] - a[0], b[1] - a[1]]);
+    if len < 1e-3 {
+        return Ok(Vec::new());
+    }
+    let x = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    // upright: every corner on the vertical plane through its bottom edge
+    if polygon.iter().any(|p| ((p[0] - a[0]) * x[1] - (p[1] - a[1]) * x[0]).abs() > 0.01) {
+        return Ok(Vec::new());
+    }
+    // the part's y (up) becomes the frame's z and its z (square to the panel) the frame's y, pointing from the segment's
+    // reference line to the panel; the faces are turned back to front for the swap
+    let left = [-x[1], x[0]];
+    let off = (a[0] - from[0]) * left[0] + (a[1] - from[1]) * left[1];
+    let y = if off < -1e-3 { [-left[0], -left[1]] } else { left };
+    let swapped: Vec<crate::gdl::runtime::Body> = bodies
+        .iter()
+        .map(|body| crate::gdl::runtime::Body {
+            closed: body.closed,
+            faces: body
+                .faces
+                .iter()
+                .map(|f| crate::gdl::runtime::Face { material: f.material, pts: f.pts.iter().rev().map(|p| [p[0], p[2], p[1]]).collect() })
+                .collect(),
+        })
+        .collect();
+    let frame = crate::gdl_parts::Frame { o: [a[0] * 1000.0, a[1] * 1000.0, a[2] * 1000.0], x, y };
+    Ok(crate::gdl_parts::part_bodies(&swapped, materials, &frame, look))
+}
+
+/// Math.min over numbers (NaN when any is NaN; +Infinity when there are none).
+fn js_min(v: &[f64]) -> f64 {
+    v.iter().copied().fold(f64::INFINITY, js::min)
+}
+
+/// Math.max over numbers (NaN when any is NaN; -Infinity when there are none).
+fn js_max(v: &[f64]) -> f64 {
+    v.iter().copied().fold(f64::NEG_INFINITY, js::max)
+}
+
+/// `bottom[t.indexOf(Math.min(...t))]`: the first corner whose key is the minimum; None where indexOf misses (a NaN).
+fn index_of_min(t: &[f64], bottom: &[[f64; 3]]) -> Option<[f64; 3]> {
+    let m = js_min(t);
+    t.iter().position(|&x| x == m).map(|i| bottom[i])
+}
+
+/// `bottom[t.indexOf(Math.max(...t))]`, as index_of_min.
+fn index_of_max(t: &[f64], bottom: &[[f64; 3]]) -> Option<[f64; 3]> {
+    let m = js_max(t);
+    t.iter().position(|&x| x == m).map(|i| bottom[i])
+}

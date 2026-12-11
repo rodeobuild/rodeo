@@ -115,8 +115,10 @@ pub struct Machine<'a> {
     budget: i64,
     warnings: OrdMap<Units, f64>,
     globals: &'a HashMap<Units, Value>,
-    macros: &'a HashMap<Units, MacroSrc>,
-    attrs: &'a [(AttrKind, Units, f64)],
+    /// the macro a name gives (resolveMacro's forms are tried through it), by the host
+    macros: &'a dyn Fn(&[u16]) -> Option<&'a MacroSrc>,
+    /// the attribute index a kind and name give, by the host (0 when none)
+    attrs: &'a dyn Fn(AttrKind, &[u16]) -> f64,
     request: Option<&'a dyn RequestHost>,
     cache: HashMap<Units, Option<Rc<Compiled>>>,
     depth: usize,
@@ -158,12 +160,7 @@ impl<'a> Machine<'a> {
         if kind == AttrKind::Texture {
             return self.rt.materials.texture_index(name).unwrap_or(0.0);
         }
-        for (k, n, i) in self.attrs.iter() {
-            if *k == kind && n.as_slice() == name {
-                return *i;
-            }
-        }
-        0.0
+        (self.attrs)(kind, name)
     }
 
     /// resolveMacro: the macro a name gives, by the forms the TypeScript tries, compiled once per name.
@@ -191,7 +188,7 @@ impl<'a> Machine<'a> {
         let mut found: Option<&'a MacroSrc> = None;
         let macros = self.macros;
         for f in &forms {
-            if let Some(src) = macros.get(f.as_slice()) {
+            if let Some(src) = macros(f.as_slice()) {
                 found = Some(src);
                 break;
             }
@@ -371,9 +368,9 @@ impl<'f, 'a> Rt for Frame<'f, 'a> {
 fn call_fn(f: &mut Frame<'_, '_>, name: &str, args: &[Expr]) -> Option<Value> {
     let globals: &HashMap<Units, Value> = f.m.globals;
     let request: Option<&dyn RequestHost> = f.m.request;
-    let macros: &HashMap<Units, MacroSrc> = f.m.macros;
+    let macros = f.m.macros;
     let params = move |n: &[u16]| -> Option<Vec<Param>> {
-        macros.get(n).map(|s| s.params.iter().map(|p| Param { name: p.name.clone(), value: p.value.clone() }).collect())
+        macros(n).map(|s| s.params.iter().map(|p| Param { name: p.name.clone(), value: p.value.clone() }).collect())
     };
     let params_fn: &dyn Fn(&[u16]) -> Option<Vec<Param>> = &params;
     let env = FnEnv { globals, request, params: Some(params_fn) };
@@ -1465,6 +1462,8 @@ pub fn run_op(input: &Tree) -> Result<Tree, String> {
     }
     let budget = input.get("budget").as_f64().unwrap_or(DEFAULT_BUDGET as f64) as i64;
     let replay = Replay { answers };
+    let macro_of = |n: &[u16]| macros.get(n);
+    let attr_of = |kind: AttrKind, n: &[u16]| attrs.iter().find(|(k, name, _)| *k == kind && name.as_slice() == n).map(|x| x.2).unwrap_or(0.0);
 
     let mut rt = Runtime::new(kind);
     let mut m = Machine {
@@ -1472,8 +1471,8 @@ pub fn run_op(input: &Tree) -> Result<Tree, String> {
         budget,
         warnings: OrdMap::new(),
         globals: &globals,
-        macros: &macros,
-        attrs: &attrs,
+        macros: &macro_of,
+        attrs: &attr_of,
         request: Some(&replay),
         cache: HashMap::new(),
         depth: 0,
@@ -1513,7 +1512,7 @@ fn bodies_tree(bodies: &[super::runtime::Body]) -> Tree {
 
 /// The plan's items as the TypeScript's objects: the same keys, in the order the TypeScript sets them (a text's anchor and
 /// size are left out where the TypeScript leaves them out).
-fn plan_tree(items: &[PlanItem]) -> Tree {
+pub fn plan_tree(items: &[PlanItem]) -> Tree {
     let pt = |p: &[f64; 2]| Tree::Nums(p.to_vec());
     let num = |x: f64| Tree::Num(x);
     Tree::Arr(
@@ -1649,4 +1648,34 @@ fn output(returned: &[Value], vars: &VarMap, rt: &Runtime, warnings: Vec<(Tree, 
         ("bodies".into(), bodies_tree(&rt.model.out)),
         ("plan".into(), plan_tree(&rt.plan.out)),
     ])
+}
+
+/// The host's run of one script (gdl_host.rs, runPart's drawing): `rt` is the drawing's Runtime, `vars` the script's variables
+/// (updated in place), and the globals, macros and attribute indices come from the host. Gives the warnings the run counted, in
+/// the order it counted them; Err(Hand) where the TypeScript must do the run.
+pub fn run_host<'a>(
+    rt: &'a mut Runtime,
+    prog: &Program,
+    kind: ScriptKind,
+    vars: &mut VarMap,
+    globals: &'a HashMap<Units, Value>,
+    macros: &'a dyn Fn(&[u16]) -> Option<&'a MacroSrc>,
+    attrs: &'a dyn Fn(AttrKind, &[u16]) -> f64,
+    request: Option<&'a dyn RequestHost>,
+    budget: i64,
+) -> Result<OrdMap<Units, f64>, Hand> {
+    let mut m = Machine {
+        rt,
+        budget,
+        warnings: OrdMap::new(),
+        globals,
+        macros,
+        attrs,
+        request,
+        cache: HashMap::new(),
+        depth: 0,
+        too_deep: None,
+    };
+    run_frame(&mut m, vars, prog, kind)?;
+    Ok(m.warnings)
 }

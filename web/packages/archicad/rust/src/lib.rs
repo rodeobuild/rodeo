@@ -28,6 +28,8 @@ pub mod structure_read;
 pub mod structure_stairs;
 pub mod junctions;
 pub mod gdl;
+pub mod gdl_host;
+pub mod gdl_parts;
 pub mod bodies;
 pub mod building_geom;
 pub mod building_walls;

@@ -535,7 +535,9 @@ pub fn panel_share(part: &Placed, all: &[&Placed], a: Pos3, b: Pos3) -> (f64, f6
     let placed_at = |q: &Placed| js::hypot2(q.pos.x, q.pos.y) >= 1e-9;
     if !placed_at(part) {
         let placeless: Vec<&Placed> = all.iter().copied().filter(|q| !placed_at(q)).collect();
-        return match placeless.iter().position(|q| std::ptr::eq(*q, part)) {
+        // The TypeScript finds the part itself by object identity; the input has no identity, so the owner (one per panel,
+        // unique to its segment) and the library file name the part by.
+        return match placeless.iter().position(|q| q.owner == part.owner && q.lib_file == part.lib_file) {
             None => (0.0, 1.0),
             Some(i) => (i as f64 / placeless.len() as f64, (i + 1) as f64 / placeless.len() as f64),
         };
