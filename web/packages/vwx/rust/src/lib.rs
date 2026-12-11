@@ -126,6 +126,13 @@ pub mod vwx_nurbs;
 pub mod types;
 pub mod wall_breaks;
 pub mod jsx;
+pub mod layer_view;
+pub mod names;
+pub mod readers;
+pub mod style_records;
+pub mod texture_shaders;
+pub mod vwx_dimension;
+pub mod stories;
 pub mod shape;
 pub mod worksheet;
 pub mod worksheet_db;
@@ -379,6 +386,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         160..=199 => return decode::call(op, input),
         200..=235 => return geometry::call(op, input),
         420..=499 => return encode_probe::call(op, &input),
+        500..=599 => return readers::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
