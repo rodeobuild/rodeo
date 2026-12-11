@@ -13,6 +13,9 @@ export type Vec = readonly [number, number, number];
 /** Degrees an arc's chord may turn through before it is split. */
 const ARC_STEP = (10 * Math.PI) / 180;
 
+/** The most steps one arc may take (ARC_STEP each): far past any arc in a drawing, and a cap on a corrupt angle. */
+const MAX_ARC_SEGMENTS = 65536;
+
 /** The points strictly between `a` and `b` on the arc from `a` to `b` turning `angle` (radians, positive counter-clockwise). */
 export function arcBetween(a: Pt, b: Pt, angle: number): Pt[] {
   if (!angle || !Number.isFinite(angle)) return [];
@@ -27,6 +30,9 @@ export function arcBetween(a: Pt, b: Pt, angle: number): Pt[] {
   const r = Math.hypot(a.x - cx, a.y - cy);
   const a0 = Math.atan2(a.y - cy, a.x - cx);
   const n = Math.max(2, Math.ceil(Math.abs(angle) / ARC_STEP));
+  // a sweep of more than MAX_ARC_SEGMENTS steps (about 11,000 turns, from a corrupt angle) gives no points: it ran on
+  // for as many points as its angle said, which never ended for an angle of 1e300
+  if (n > MAX_ARC_SEGMENTS) return [];
   const out: Pt[] = [];
   for (let k = 1; k < n; k++) {
     const t = a0 + (angle * k) / n;

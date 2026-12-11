@@ -28,6 +28,9 @@ pub mod structure_read;
 pub mod structure_stairs;
 pub mod junctions;
 pub mod gdl;
+pub mod bodies;
+pub mod host_inputs;
+pub mod pard;
 pub mod jsx;
 
 use objects::Objects;
@@ -175,6 +178,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         242..=246 => line_types::probe(op, &input),
         247..=248 => image_colors::probe(op, &input),
         300..=312 | 320..=324 => gdl::probe(op, &input),
+        400..=499 => host_inputs::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
