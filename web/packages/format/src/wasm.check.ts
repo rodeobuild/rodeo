@@ -9,7 +9,9 @@
 // - Number(), parseFloat, parseInt, String(number), toFixed, Math.hypot, Math.min, Math.max, x | 0;
 // - TextDecoder (UTF-8, UTF-16 either way), trim, split(/\s+/), split(/\r\n|\r|\n/), baseKey, decodeText and decodeLatin1;
 // - a slot's fallback: NO_WASM with no module, an error passed through, a trap giving NO_WASM (and throwing in
-//   strict) and the module started again after it.
+//   strict) and the module started again after it;
+// - renewal: a module past 64 MB that holds something (rodeo_held) is not started again, is once it holds nothing,
+//   is at once past 1 GB, and a trap renews it at once.
 // Set WASM_CHECK_ROUNDS to try more random inputs (default 1).
 
 import { execFileSync } from "node:child_process";
@@ -560,8 +562,54 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
     refused = (e as Error).message;
   }
   check(refused.startsWith("only Uint8"), "a value that cannot be passed is refused before any room is taken");
+  // a value nested too deep for the encoder's recursion: NO_WASM (not a thrown RangeError), then the next call still works
+  let deep: unknown = 1;
+  for (let i = 0; i < 5000; i++) deep = [deep];
+  check(slot.call(0, deep) === NO_WASM && slot.inUse(), "a value nested 5,000 deep is left to the TypeScript (the encoder's stack runs out), and the module stays in use");
+  let deepThrew: unknown = null;
+  try {
+    slot.strict(0, deep);
+  } catch (e) {
+    deepThrew = e;
+  }
+  check(deepThrew instanceof RangeError, "strict throws the encoder's RangeError for a value nested 5,000 deep");
+  check(differ(slot.call(0, [1, "two"]), [1, "two"]) === "", "the next ordinary call after a too-deep value works");
   await slot.use(null);
   check(slot.call(0, 1) === NO_WASM, "use(null) goes back to the TypeScript");
+}
+
+// ---- renewal: a module that holds something keeps its instance past 64 MB ----------------------------------------
+
+{
+  // the probe's ops: 50 hold(n), 51 release(n), 52 held(), 53 grow(MB) (memory is kept), 54 pages, 55 trap
+  const held = wasmSlot();
+  await held.use(bytes);
+  const settle = () => new Promise((r) => setTimeout(r, 100));
+  const heldNow = (): number => held.strict(52, null) as number;
+  const pages = (): number => held.strict(54, null) as number;
+  const KEEP_PAGES = (64 * 1024 * 1024) / 65536;
+  const CAP_PAGES = (1024 * 1024 * 1024) / 65536;
+
+  held.strict(50, 1);
+  const grew = held.strict(53, 40) as number;
+  await settle();
+  check(grew > KEEP_PAGES && pages() > KEEP_PAGES, `memory past 64 MB (${grew} pages) is kept while the module holds something`);
+  check(held.inUse() && heldNow() === 1 && pages() > KEEP_PAGES, "a module holding something past 64 MB is not started again");
+
+  held.strict(51, 1);
+  await settle();
+  check(heldNow() === 0 && pages() < KEEP_PAGES, "released, the module is started again (its memory is small)");
+
+  held.strict(50, 1);
+  const grown = held.strict(53, 600) as number;
+  await settle();
+  check(grown > CAP_PAGES, `memory past 1 GB (${grown} pages) with something held is started again at once`);
+  check(heldNow() === 0 && pages() < KEEP_PAGES, "past the hard cap the module is started again, so what it held is gone");
+
+  held.strict(50, 2);
+  check(held.call(55, null) === NO_WASM && !held.inUse(), "a trap gives NO_WASM while the module holds something");
+  await settle();
+  check(held.inUse() && heldNow() === 0, "a trap renews the module at once, even while it held something");
 }
 
 console.log(failures ? `\n${failures} FAILED` : "\nall passed");

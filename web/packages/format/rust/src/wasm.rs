@@ -6,6 +6,8 @@
 //!                                  hands the input to the TypeScript (`to_typescript`), with the reason
 //!   rodeo_out_ptr(), rodeo_out_len()  where the value's bytes (or the message's UTF-8) are, until the next call
 //!   rodeo_free(ptr, len)           gives back room the TypeScript took and did not pass to rodeo_call
+//!   rodeo_held() -> u32            how many things the module holds between calls (an open file, an opened drawing):
+//!                                  see hold and release. wasm.ts renews a module past 64 MB only when this is 0.
 //! A crate names its operations with `rodeo_format::exports!(call)`, `call` being
 //! `fn(op: u32, input: Value) -> Result<Value, String>`. A panic aborts: the TypeScript sees a trap and does the
 //! work itself. An input the module cannot give to the bit but which is no reason to refuse the file (a key with an
@@ -13,7 +15,7 @@
 //! `Err(to_typescript(why))`, and wasm.ts gives NO_WASM, so the TypeScript reads it.
 
 use crate::value::{self, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 /// What an Err message starts with when it hands the input to the TypeScript rather than refusing it (`to_typescript`).
 /// No reader's own message starts with a NUL.
@@ -114,6 +116,32 @@ const MAX_RESERVE: usize = 256 << 20;
 
 thread_local! {
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static HELD: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Counts `n` more things the module keeps between calls (a file open in it, a drawing opened in it). A crate counts
+/// its own, and every crate's count is one: the module is one instance, however many crates it links.
+pub fn hold(n: u32) {
+    HELD.with(|h| h.set(h.get().saturating_add(n)));
+}
+
+/// Counts `n` of the things the module keeps no longer kept (closed, or dropped to make room).
+pub fn release(n: u32) {
+    HELD.with(|h| h.set(h.get().saturating_sub(n)));
+}
+
+/// Counts a change in what a crate keeps, from `before` things to `after`: hold for the new ones, release for the dropped.
+pub fn held_changed(before: usize, after: usize) {
+    if after > before {
+        hold((after - before) as u32);
+    } else {
+        release((before - after) as u32);
+    }
+}
+
+/// How many things the module keeps between calls (rodeo_held).
+pub fn held() -> u32 {
+    HELD.with(|h| h.get())
 }
 
 pub fn alloc(len: usize) -> *mut u8 {
@@ -194,6 +222,10 @@ macro_rules! exports {
             #[no_mangle]
             pub extern "C" fn rodeo_out_len() -> usize {
                 $crate::wasm::out_len()
+            }
+            #[no_mangle]
+            pub extern "C" fn rodeo_held() -> u32 {
+                $crate::wasm::held()
             }
         }
     };

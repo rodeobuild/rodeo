@@ -7,6 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rodeo_format::js;
+use rodeo_format::wasm::held_changed;
 use rodeo_format::{Obj as VObj, Value as V};
 
 use crate::file::{is_hand, name_of, Dict, Obj, Reader, Ref, Stream};
@@ -661,6 +662,7 @@ pub fn open_op(input: &V) -> Result<V, String> {
     let entry = Entry { id, used: tick(), opened, texts };
     FILES.with(|f| {
         let mut files = f.borrow_mut();
+        let before = files.len();
         files.retain(|e| e.id != id);
         if files.len() >= MAX_OPEN {
             if let Some(i) = (0..files.len()).min_by_key(|&i| files[i].used) {
@@ -668,6 +670,7 @@ pub fn open_op(input: &V) -> Result<V, String> {
             }
         }
         files.push(entry);
+        held_changed(before, files.len());
     });
     Ok(V::Obj(VObj::new().set("id", V::Num(id)).set("file", file).0))
 }
@@ -711,7 +714,12 @@ pub fn close_op(input: &V) -> Result<V, String> {
         V::Num(n) => *n,
         _ => return Err(handed()),
     };
-    FILES.with(|f| f.borrow_mut().retain(|e| e.id != id));
+    FILES.with(|f| {
+        let mut files = f.borrow_mut();
+        let before = files.len();
+        files.retain(|e| e.id != id);
+        held_changed(before, files.len());
+    });
     Ok(V::Null)
 }
 

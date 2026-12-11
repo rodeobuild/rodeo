@@ -246,18 +246,29 @@ console.log(`held: LRU, close and renewal checked (${handedCount} handed so far)
 const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 let survived = 0;
 const lostBig: string[] = [];
+const sameError: string[] = [];
 for (const file of files) {
   const bytes = new Uint8Array(readFileSync(file));
   const name = file.split("/").pop() ?? file;
   const o = outcome(OPEN, [bytes, 501]);
   if (!("value" in o)) continue;
   await turn();
+  // "handed" is the one answer that means the drawing is gone (closed, or lost with a renewed module); an error the
+  // module gives is a still-held drawing whose decode fails, which is checked against TypeScript's own error
   const s = outcome(DECODE, [501]);
-  if ("value" in s) survived++;
+  if (!("handed" in s)) survived++;
   else if (bytes.length > 1_000_000) lostBig.push(`${name} (${(bytes.length / 1e6).toFixed(1)} MB)`);
+  if ("error" in s) {
+    const ts = tsDrawing(bytes);
+    const tsShapes = "error" in ts ? null : ts.shapes;
+    const tsMsg = tsShapes && typeof tsShapes === "object" && "error" in tsShapes ? (tsShapes as { error: string }).error : null;
+    if (tsMsg === s.error) sameError.push(name);
+    else fail("held across a turn", `${name}: module error ${JSON.stringify(s.error)}, TypeScript ${JSON.stringify(tsMsg)}`);
+  }
   outcome(CLOSE, [501]);
 }
 console.log(`held across a turn: ${survived} of ${files.length} samples still held after one turn; lost: ${lostBig.join(", ") || "none over 1 MB"}`);
+console.log(`  decode fails the same way in TypeScript (still held): ${sameError.join(", ") || "none"}`);
 
 // ---- (4) timings on the largest sample ------------------------------------------------------------------------------
 

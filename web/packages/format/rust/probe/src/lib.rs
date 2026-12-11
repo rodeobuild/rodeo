@@ -310,8 +310,40 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             }
             Value::Num(total as f64)
         }
+        // wasm.rs's hold count (the module's held things): 50 hold(n), 51 release(n), 52 held()
+        50 => {
+            rodeo_format::wasm::hold(input.as_f64().unwrap_or(0.0) as u32);
+            Value::Null
+        }
+        51 => {
+            rodeo_format::wasm::release(input.as_f64().unwrap_or(0.0) as u32);
+            Value::Null
+        }
+        52 => Value::Num(rodeo_format::wasm::held() as f64),
+        // grows the module memory to about the input MB and gives it back (memory never shrinks), 53 gives its pages
+        53 => {
+            let mb = input.as_f64().unwrap_or(0.0) as usize;
+            let v = std::hint::black_box(vec![0u8; mb << 20]);
+            drop(std::hint::black_box(v));
+            Value::Num(memory_pages())
+        }
+        54 => Value::Num(memory_pages()),
+        // traps: the module is spent (wasm.check.ts's renewal checks)
+        55 => panic!("a trap on purpose"),
         _ => return Err(format!("no operation {op}")),
     })
+}
+
+/// The module's memory in 64 KB pages (0 off WebAssembly).
+fn memory_pages() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        core::arch::wasm32::memory_size(0) as f64
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        0.0
+    }
 }
 
 rodeo_format::exports!(call);

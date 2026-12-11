@@ -19,7 +19,7 @@ use std::cell::{Cell, RefCell};
 use crate::container::read_container;
 use crate::geometry::{decode_shape, Rec};
 use crate::records::{record_sizes, tree_parents};
-use rodeo_format::wasm::to_typescript;
+use rodeo_format::wasm::{held_changed, to_typescript};
 use rodeo_format::{Obj, Value};
 
 /// The most drawings the module keeps at once.
@@ -110,6 +110,7 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
     let held = Held { id, used: tick(), raw, starts, ends, parents, drawable };
     HELD.with(|h| {
         let mut files = h.borrow_mut();
+        let before = files.len();
         files.retain(|e| e.id != id);
         if files.len() >= MAX_OPEN {
             if let Some(i) = (0..files.len()).min_by_key(|&i| files[i].used) {
@@ -117,6 +118,7 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
             }
         }
         files.push(held);
+        held_changed(before, files.len());
     });
     Ok(summary.into())
 }
@@ -124,7 +126,12 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
 /// Operation 701: drops the drawing held under `id` (nothing when it is not held).
 pub fn close_op(input: &Value) -> Result<Value, String> {
     let id = id_of(input.at(0))?;
-    HELD.with(|h| h.borrow_mut().retain(|e| e.id != id));
+    HELD.with(|h| {
+        let mut files = h.borrow_mut();
+        let before = files.len();
+        files.retain(|e| e.id != id);
+        held_changed(before, files.len());
+    });
     Ok(Value::Null)
 }
 

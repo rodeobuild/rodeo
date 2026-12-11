@@ -24,6 +24,8 @@ interface Exports {
   rodeo_call(op: number, p: number, len: number): number;
   rodeo_out_ptr(): number;
   rodeo_out_len(): number;
+  /** How many things the module keeps between calls (rust's wasm::held); a module without it keeps nothing. */
+  rodeo_held?(): number;
 }
 
 interface Running {
@@ -84,7 +86,19 @@ const IMPORTS = {
 /** WebAssembly memory never shrinks: past this, the module is started again in the background after a call. */
 const KEEP_BYTES = 64 * 1024 * 1024;
 
+/**
+ * Past this, a module is started again even while it holds something (a file open in it), and what it held is lost, as
+ * a trap loses it. 1 GB: wasm32 addresses run to 4 GB, but a module that size has little room left for its next call
+ * and some engines fail to grow well short of that, so it is better to start afresh and let the caller reopen.
+ */
+const HOLD_CAP_BYTES = 1024 * 1024 * 1024;
+
 const ENTRY_POINTS = ["rodeo_alloc", "rodeo_free", "rodeo_call", "rodeo_out_ptr", "rodeo_out_len"] as const;
+
+/** What a module keeps between calls (rodeo_held); 0 for a module that has no such entry point. */
+function heldBy(r: Running): number {
+  return typeof r.exports.rodeo_held === "function" ? r.exports.rodeo_held() >>> 0 : 0;
+}
 
 /** A new slot, empty until `use`. */
 export function wasmSlot(): WasmSlot {
@@ -97,12 +111,20 @@ export function wasmSlot(): WasmSlot {
     return { module, exports, renewing: false, broken: false };
   }
 
+  /** Whether a module may be started again now: it holds nothing, or its memory is past HOLD_CAP_BYTES. */
+  function mayRenew(r: Running): boolean {
+    return heldBy(r) === 0 || r.exports.memory.buffer.byteLength > HOLD_CAP_BYTES;
+  }
+
   function renew(old: Running): void {
     if (old.renewing) return;
     old.renewing = true;
     start(old.module).then(
       (fresh) => {
-        if (running === old) running = fresh;
+        old.renewing = false;
+        // a module that started to hold something in the gap before the swap is kept (the next call past KEEP_BYTES
+        // that leaves it holding nothing renews it again); a trapped one is always replaced
+        if (running === old && (old.broken || mayRenew(old))) running = fresh;
       },
       () => {
         if (running === old && old.broken) running = null;
@@ -118,7 +140,16 @@ export function wasmSlot(): WasmSlot {
     }
     const e = r.exports;
     // the encoding throws for a value that cannot be passed, before any room is taken; after it, the copy cannot fail
-    const size = encodeScratch(input);
+    let size: number;
+    try {
+      size = encodeScratch(input);
+    } catch (err) {
+      // the encoding recursed past the stack (a value nested too deep for JavaScript's own stack): like a lone surrogate,
+      // the module cannot take it, so the TypeScript reads it. encodeScratch starts every encoding from clean state.
+      if (!(err instanceof RangeError)) throw err;
+      if (strict) throw err;
+      return NO_WASM;
+    }
     if (lone) {
       if (strict) throw new Error("a string with an unpaired surrogate cannot be passed to WebAssembly");
       return NO_WASM;
@@ -148,7 +179,7 @@ export function wasmSlot(): WasmSlot {
           : status === 2
             ? new HandedToTypeScript(textOf(out, 0, out.length))
             : new Error(`the module gave status ${status}`);
-    if (e.memory.buffer.byteLength > KEEP_BYTES) renew(r);
+    if (e.memory.buffer.byteLength > KEEP_BYTES && mayRenew(r)) renew(r);
     if (result instanceof HandedToTypeScript && !strict) return NO_WASM;
     if (result instanceof Error) throw result;
     return result;

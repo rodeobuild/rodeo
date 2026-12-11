@@ -166,6 +166,18 @@ export function readOff(bytes: Uint8Array, name: string): MeshModel {
 the work. In checks, use `wasm.strict`, which throws in those cases, so a broken crate can't pass on its fallback; a
 hand-off throws a `HandedToTypeScript` (from @rodeo.build/format), which a check may count as handed over.
 
+**Module slot: what a module keeps between calls.** A module keeps no state a caller can use after a call unless it
+says so. When it does (an open file in pdf, an opened drawing in vwx's `held_doc.rs`), it counts each thing with
+`rodeo_format::wasm::hold(n)` when it is kept and `release(n)` when it is dropped (a crate's own change of its table:
+`held_changed(before, after)`), and the count is one per module, exported as `rodeo_held()`. wasm.ts starts the module
+again in the background once its memory passes 64 MB (WebAssembly memory never shrinks), but only when `rodeo_held`
+is 0 (a module without the export counts as 0): a module holding something keeps its instance, and the first call
+that leaves it holding nothing renews it. Past 1 GB (`HOLD_CAP_BYTES`) it is renewed even while holding: wasm32
+addresses run to 4 GB, but a module that size has little room for its next call and some engines fail to grow well
+short of that, so starting afresh (and letting the caller reopen) beats a trap later. A trap renews at once either
+way, and a renewal that would replace an instance which started to hold something in the gap before the swap is
+not made. Callers already fall back on a lost handle (`the file was closed`, handed to the TypeScript).
+
 A `Map<string, Uint8Array>` (a reader's sibling files) arrives as `Value::Map`. Read it with `.entries()`.
 
 ## The check
