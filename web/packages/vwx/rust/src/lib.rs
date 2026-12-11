@@ -424,7 +424,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         862..=868 => return edit_walls::call(op, &input),
         851..=861 => return edit_records::call(op, &input),
         840..=850 => return edit_geom::call(op, &input),
-        1000..=1079 => return builtins::call(op, &input),
+        1040..=1079 => return worksheet_live::call(op, &input),
+        1000..=1039 => return builtins::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
