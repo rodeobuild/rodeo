@@ -4,6 +4,7 @@
 //! body that doesn't read: the TypeScript then gives its own error, with the year it was saved in. The streaming
 //! reader and the held parts stay TypeScript.
 
+use crate::legacy::{legacy_header, legacy_records, legacy_start};
 use crate::settings::units_name;
 use crate::snappy::{self, MAX_BLOCK};
 use rodeo_format::js;
@@ -58,16 +59,6 @@ pub fn find_units(header: &[u8]) -> String {
         p += 1;
     }
     String::new()
-}
-
-/// legacyStart: whether the first bytes of a body are the uncompressed records of an older layout (legacy.ts).
-fn legacy_start(first: &[u8]) -> bool {
-    const MARK: u32 = 0x05792ca4;
-    let mark_ok = |v: u32| v == MARK || v == 0;
-    if first.len() >= 16 && u32le(first, 4) == 0 && u32le(first, 0) >= 0x38 && u32le(first, 12) == 0 && mark_ok(u32le(first, 8)) {
-        return true;
-    }
-    first.len() >= 8 && u32le(first, 0) >= 0x28 && mark_ok(u32le(first, 4))
 }
 
 pub struct Head {
@@ -191,8 +182,23 @@ pub fn write_container(header: &[u8], raw: &[u8]) -> Result<Vec<u8>, String> {
 pub fn read_container(data: &[u8]) -> Result<Value, String> {
     let head = read_head(data, data.len() as f64)?;
     let body = head.body as usize;
-    if legacy_start(&data[body..(body + 16).min(data.len())]) {
-        return Err(to_typescript("an older layout is the TypeScript's to read"));
+    // a body of older records (legacy.rs), uncompressed, as Vectorworks wrote it before 2018; any other body is chunks
+    if let Some(layout) = legacy_start(&data[body..(body + 16).min(data.len())]) {
+        let older = legacy_records(layout, &data[body..]).map_err(|_| to_typescript("an older layout that does not convert is the TypeScript's to report"))?;
+        if let Some((records, kind)) = older {
+            let (header, units) = legacy_header(&data[..body]).map_err(|_| to_typescript("the units of an older file are the TypeScript's to read"))?;
+            let raw: Vec<u8> = records.concat();
+            return Ok(Obj::new()
+                .set("header", Value::Bytes(header))
+                .set("createdWith", head.created_with)
+                .set("savedWith", head.saved_with)
+                .set("build", head.build as f64)
+                .set("raw", Value::Bytes(raw))
+                .set("chunkCount", 0.0)
+                .set("units", units)
+                .set("converted", kind.name())
+                .into());
+        }
     }
     let (raw, chunks) = read_chunks(data, body).map_err(|_| to_typescript("a body that does not read as chunks is the TypeScript's to report"))?;
     let header = data[..body].to_vec();

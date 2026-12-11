@@ -154,7 +154,7 @@ export function legacyStop(layout: LegacyLayout, body: Uint8Array): { readonly r
 }
 
 /** The records of a body of `layout` records, up to its end or the zeros after its last (legacyStop). */
-function cutRecords(layout: LegacyLayout, body: Uint8Array): Uint8Array[] | null {
+export function cutRecords(layout: LegacyLayout, body: Uint8Array): Uint8Array[] | null {
   if (legacyStop(layout, body) !== null) return null;
   const head = smallest(layout);
   const recs: Uint8Array[] = [];
@@ -172,7 +172,7 @@ function cutRecords(layout: LegacyLayout, body: Uint8Array): Uint8Array[] | null
  * drawing has lists. A body with no terminator goes by its shortest record. Null when the length
  * is none of the three known.
  */
-function longHead(recs: readonly Uint8Array[]): number | null {
+export function longHead(recs: readonly Uint8Array[]): number | null {
   const end = recs.find((r) => r[0x19] === TERMINATOR);
   const head = end ? end.length - 8 : recs.reduce((least, r) => Math.min(least, r.length), WIDE_HEAD) < LATE_HEAD ? MID_HEAD : recs.some((r) => r.length < WIDE_HEAD) ? LATE_HEAD : WIDE_HEAD;
   return head === MID_HEAD || head === LATE_HEAD || head === WIDE_HEAD ? head : null;
@@ -379,7 +379,7 @@ function convert(layout: OldLayout, recs: Uint8Array[]): Uint8Array[] {
 }
 
 /** A 2013 record's header over `body` (its 2018+ body) as a 2018+ record; `index` is its place in the stream. */
-function widen(rec: Uint8Array, index: number, body: Uint8Array): Uint8Array {
+export function widen(rec: Uint8Array, index: number, body: Uint8Array): Uint8Array {
   const extra = rec[0x0d] === TERMINATOR && body.length === 4 ? 4 : 0;
   const out = new Uint8Array(WIDE_HEAD + body.length + extra);
   setU64(out, 0x00, BigInt(out.length));
@@ -404,7 +404,7 @@ function widen(rec: Uint8Array, index: number, body: Uint8Array): Uint8Array {
  * 2018+ record: the header's bytes are the 2018+ header's first, so only the size changes. A 2016
  * record has no GUID, so one is made; a 2017 record keeps its own.
  */
-function lengthen(head: number, rec: Uint8Array, index: number, body: Uint8Array): Uint8Array {
+export function lengthen(head: number, rec: Uint8Array, index: number, body: Uint8Array): Uint8Array {
   const out = new Uint8Array(WIDE_HEAD + body.length);
   out.set(rec.subarray(0, head), 0);
   setU64(out, 0x00, BigInt(out.length));
@@ -418,7 +418,7 @@ function lengthen(head: number, rec: Uint8Array, index: number, body: Uint8Array
  * from the record's place in the stream, so no two records of a drawing share one and the same
  * file gives the same ones every time it opens.
  */
-function guidOf(index: number, head: Uint8Array): Uint8Array {
+export function guidOf(index: number, head: Uint8Array): Uint8Array {
   const out = new Uint8Array(16);
   for (let k = 0; k < 4; k++) {
     let h = (0x811c9dc5 ^ Math.imul(index + 1, 0x9e3779b1) ^ Math.imul(k + 1, 0x85ebca6b)) >>> 0;
@@ -429,7 +429,7 @@ function guidOf(index: number, head: Uint8Array): Uint8Array {
 }
 
 /** The name of a length unit written as ASCII in a settings block, or null when none is. */
-function asciiUnits(file: Uint8Array): string | null {
+export function asciiUnits(file: Uint8Array): string | null {
   for (let p = SETTINGS; p < file.length; p++) {
     if (isLetter(file[p - 1] ?? 0)) continue;
     for (const name of UNIT_NAMES) {

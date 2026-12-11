@@ -43,11 +43,20 @@
 
 pub mod affine;
 pub mod attrs;
+pub mod blank;
+pub mod blank_header;
 pub mod bounds;
 pub mod container;
 pub mod fonts;
 pub mod hatch_lines;
 pub mod holes;
+pub mod legacy;
+pub mod legacy_doc;
+pub mod legacy_early;
+pub mod legacy_late;
+pub mod legacy_mid;
+pub mod legacy_probe;
+pub mod legacy_shapes;
 pub mod markers;
 pub mod plan_lines;
 pub mod records;
@@ -138,6 +147,9 @@ fn rings_of(v: &Value) -> Vec<Vec<Pt>> {
 
 /// The module's operations, for @rodeo.build/format's wasm.ts: see the list above.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    if (60..=90).contains(&op) {
+        return legacy_probe::call(op, &input);
+    }
     let out = match op {
         0 => {
             let c = Pt::from_value(arg(&input, 0));
