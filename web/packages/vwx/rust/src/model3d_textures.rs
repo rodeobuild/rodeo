@@ -1261,3 +1261,135 @@ fn string_arg(v: &Value) -> Result<String, String> {
 fn bytes_arg(v: &Value) -> Result<&[u8], String> {
     v.as_bytes().ok_or_else(|| "the data is not bytes".to_string())
 }
+
+// ---- accessors for the 3D walk (model3d_walk.rs, slice 9f): the walk's context and the functions above with its inputs ----
+
+/// The class records a walk reads (classRecs), as (name index, data) pairs.
+pub fn walk_doc(classes: Vec<(f64, &[u8])>) -> Doc<'_> {
+    Doc { classes }
+}
+
+/// A resource of the walk's context (ctx.textures): its key, its image size (NaN when none) and its pixel size.
+pub fn walk_res(key: f64, image_size: f64, pixels: Option<(f64, f64)>) -> Res {
+    Res { key, image_size, pixels }
+}
+
+/// The mapping box (ctx.boxOf): whether it is the record being measured, its lower and upper corners.
+pub fn walk_box(own: bool, min: [f64; 3], max: [f64; 3]) -> BoxOf {
+    BoxOf { own, min, max }
+}
+
+impl BoxOf {
+    /// The box's lower and upper corners.
+    pub fn bounds(&self) -> ([f64; 3], [f64; 3]) {
+        (self.min, self.max)
+    }
+}
+
+impl<'a> Ctx<'a> {
+    /// A fresh context: no look, texture -1, no box (what the walk starts a context with).
+    pub fn new_walk(doc: Doc<'a>, textures: Vec<Res>) -> Ctx<'a> {
+        Ctx { doc, textures, look: None, texture: -1.0, box_of: None }
+    }
+    pub fn texture(&self) -> f64 {
+        self.texture
+    }
+    pub fn set_texture(&mut self, t: f64) {
+        self.texture = t;
+    }
+    /// ctx.look (the record a solid's operands are drawn in), when set.
+    pub fn look_ref(&self) -> Option<&SRec<'a>> {
+        self.look.as_ref()
+    }
+    pub fn set_look(&mut self, look: Option<SRec<'a>>) {
+        self.look = look;
+    }
+    pub fn take_look(&mut self) -> Option<SRec<'a>> {
+        self.look.take()
+    }
+    pub fn doc_ref(&self) -> &Doc<'a> {
+        &self.doc
+    }
+    pub fn textures_ref(&self) -> &[Res] {
+        &self.textures
+    }
+    pub fn box_ref(&self) -> Option<&BoxOf> {
+        self.box_of.as_ref()
+    }
+    pub fn take_box(&mut self) -> Option<BoxOf> {
+        self.box_of.take()
+    }
+    pub fn set_box(&mut self, b: Option<BoxOf>) {
+        self.box_of = b;
+    }
+    /// Whether the box is the record about to be measured (ctx.boxOf.rec === c), when there is a box.
+    pub fn set_box_own(&mut self, own: bool) {
+        if let Some(b) = self.box_of.as_mut() {
+            b.own = own;
+        }
+    }
+    /// Puts `v` in place of the textures list, giving back the one it held.
+    pub fn swap_textures(&mut self, v: Vec<Res>) -> Vec<Res> {
+        std::mem::replace(&mut self.textures, v)
+    }
+}
+
+/// noteBox(ctx, c, tris) for the record set with set_box_own: extends the box with the corners of `tris`.
+pub fn walk_note_box(ctx: &mut Ctx, tris: &[f64]) {
+    note_box(ctx, tris)
+}
+
+/// textureOf(doc, r, inherited).
+pub fn walk_texture_of(doc: &Doc, r: &SRec, inherited: f64) -> Result<f64, String> {
+    texture_of(doc, r, inherited)
+}
+
+/// fitsParent(doc, parent, r).
+pub fn walk_fits_parent(doc: &Doc, parent: &SRec, r: &SRec) -> Result<bool, String> {
+    fits_parent(doc, parent, r)
+}
+
+/// planeUvs(ctx, r, tris).
+pub fn walk_plane_uvs(ctx: &Ctx, r: &SRec, tris: &[f64]) -> Result<Option<Vec<f64>>, String> {
+    plane_uvs(ctx, r, tris)
+}
+
+/// fitUvs(r, tris).
+pub fn walk_fit_uvs(r: &SRec, tris: &[f64]) -> Result<Option<Vec<f64>>, String> {
+    fit_uvs(r, tris)
+}
+
+/// clampFields(overallPart(r)) as the (u, v) clamp, None when the record has no whole-object part with a clamp.
+pub fn walk_overall_clamp(r: &SRec) -> Result<Option<(bool, bool)>, String> {
+    Ok(clamp_fields(overall_part(r)?.as_ref()))
+}
+
+/// texturedPieces(ctx, c, g): the pieces of a body, each a geometry object as the TypeScript gives it.
+pub fn walk_textured_pieces(ctx: &mut Ctx, c: &SRec, g: &Value) -> Result<Vec<Value>, String> {
+    textured_pieces(ctx, c, g)
+}
+
+/// overallUvs(ctx, c, g).
+pub fn walk_overall_uvs(ctx: &mut Ctx, c: &SRec, g: &Value) -> Result<Value, String> {
+    overall_uvs(ctx, c, g)
+}
+
+/// polyPartUvs(ctx, c, tris).
+pub fn walk_poly_part_uvs(ctx: &mut Ctx, c: &SRec, tris: &[f64]) -> Result<Option<Vec<f64>>, String> {
+    poly_part_uvs(ctx, c, tris)
+}
+
+/// componentTexture(doc, slab, body, textures).
+pub fn walk_component_texture(doc: &Doc, slab: &SRec, body: &SRec, textures: &[Res]) -> Result<f64, String> {
+    component_texture(doc, slab, body, textures)
+}
+
+/// meshUvMap(r) as (texture, uvs, face parts, clamp).
+pub fn walk_mesh_uv_map(r: &SRec) -> Result<Option<(f64, Vec<f64>, Option<Vec<f64>>, Option<(bool, bool)>)>, String> {
+    Ok(mesh_uv_map(r)?.map(|m| (m.texture, m.uvs, m.face_parts, m.clamp)))
+}
+
+/// meshFaceTextures(ctx, c, ids, overall): each face's (texture, part); None when the record holds none.
+pub fn walk_mesh_face_textures(ctx: &Ctx, c: &SRec, ids: &[f64], overall: f64) -> Result<Option<Vec<(f64, f64)>>, String> {
+    mesh_face_textures(ctx, c, ids, overall)
+}

@@ -19,17 +19,25 @@ import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import { openVwx } from "./index.ts";
 import { readContainer, writeContainer } from "./container.ts";
 import {
+  buildModel3d,
   creases,
   crossOf,
+  currentTurnSteps,
   dotOf,
+  emitOne,
+  fillColour,
   forRepeat,
   lowerCornerOf,
+  mappingBox,
   minusOf,
   objectTriangles,
   opacityOf,
   placementsOf,
   upperCornerOf,
+  walkObject3d,
+  walkResources,
 } from "./model3d.ts";
+import { csgLimit } from "./csg.ts";
 import type { Model } from "./model.ts";
 import { Rec, splitRecords } from "./records.ts";
 import { wasm } from "./wasm.ts";
@@ -369,6 +377,174 @@ for (const f of files.filter((x) => x.size < 2_000_000).slice(0, 12)) {
   }
 }
 console.log(`made-up: ${variants} files with placements compared`);
+
+// ---- (4) the walk and the build of a held drawing (model3d_walk.rs: ops 940, 962 to 966) ----------------------------------
+// Probes on every top-level object of every sample: fillColour of every record, mappingBox, objectTriangles, the walk of the
+// object (walkObject3d) and emit of each of its runs under two matrices (one mirrored); then buildModel3d whole (op 940) on
+// every sample, and on made-up drawings (types rewritten, bytes changed or cut). Errors come back by message.
+
+const BUILD = 940;
+const FILL_COLOUR = 962;
+const MAPPING_BOX = 963;
+const OBJECT_TRIANGLES = 964;
+const WALK_OBJECT = 965;
+const EMIT_ONE = 966;
+const MATRICES = [
+  [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+  [-1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 2, 0],
+];
+
+{
+  let probes = 0;
+  let built = 0;
+  let builtRefused = 0;
+  for (const f of files) {
+    let doc: Model;
+    try {
+      doc = openVwx(f.bytes, f.path).doc as Model;
+    } catch {
+      continue;
+    }
+    const id = heldId++;
+    if (!("value" in outcome(OPEN, [f.bytes, id]))) {
+      fail(`open ${f.path}`, "the module did not hold the drawing");
+      continue;
+    }
+    const at = new Map<Rec, number>(doc.recs.map((r, i) => [r, i]));
+    const index = (r: Rec): number => at.get(r)!;
+    const limit = csgLimit();
+    const steps = currentTurnSteps();
+    // fillColour of every record, with the resources fillColour reads (walkResources' fills)
+    {
+      const ctx = { doc, ...walkResources(doc) } as never;
+      compare(`fillColour ${f.path}`, outcome(FILL_COLOUR, [id]), tsOutcome(() => doc.recs.map((r) => fillColour(ctx, doc.attrsOf(r)))));
+      probes++;
+    }
+    for (const layer of doc.layerRecs) {
+      for (const c of layer.children) {
+        probes++;
+        compare(`mappingBox ${f.path}`, outcome(MAPPING_BOX, [id, index(c), limit, steps]), tsOutcome(() => mappingBox(doc, c)));
+        const ts = tsOutcome(() => objectTriangles(doc, c));
+        const runsTs = "value" in ts ? (ts.value as { owner: Rec; triangles: Float64Array }[]) : [];
+        compare(`objectTriangles ${f.path}`, outcome(OBJECT_TRIANGLES, [id, index(c), limit, steps]), tsOutcome(() => objectTriangles(doc, c).map((o) => ({ owner: index(o.owner), triangles: o.triangles }))));
+        compare(`walkObject ${f.path}`, outcome(WALK_OBJECT, [id, index(layer), index(c), limit, steps]), tsOutcome(() => walkObject3d(doc, layer, c)));
+        for (const run of runsTs) {
+          for (const m of MATRICES) {
+            const g = { triangles: run.triangles, edges: new Float64Array(0) };
+            compare(`emitOne ${f.path}`, outcome(EMIT_ONE, [id, index(run.owner), g, m]), tsOutcome(() => emitOne(doc, run.owner, g as never, Float64Array.from(m))));
+          }
+        }
+      }
+    }
+    // buildModel3d whole: the module against the TypeScript, the module's copy out included
+    const got = outcome(BUILD, [id, limit, steps]);
+    if ("handed" in got) builtRefused++;
+    compare(`buildModel3d ${f.path}`, got, tsOutcome(() => buildModel3d(doc)));
+    if ("value" in got) built++;
+    outcome(CLOSE, [id]);
+  }
+  console.log(`walk probes: ${probes} records and objects, buildModel3d compared on ${built} samples (${builtRefused} handed to the TypeScript)`);
+}
+
+// made-up drawings: the same record types rewritten as in section (3), and bytes changed or cut
+{
+  let madeUp = 0;
+  let madeUpHanded = 0;
+  for (const f of files.filter((x) => x.size < 2_000_000).slice(0, 12)) {
+    const c = readContainer(f.bytes);
+    if (!("raw" in c)) continue;
+    const recs = splitRecords(c.raw);
+    for (let k = 0; k < 8; k++) {
+      let raw: Uint8Array;
+      if (k < 4) {
+        const parts = recs.map((r) => {
+          const d = r.data.slice();
+          if (rand() < 0.3) d[0x19] = rand() < 0.5 ? 15 : 16;
+          if (rand() < 0.1) d[0x8e] = Math.floor(rand() * 12);
+          if (rand() < 0.1) d[0x19] = [9, 11, 24, 25, 34, 38, 40, 68, 71, 84, 86, 114][Math.floor(rand() * 12)];
+          return d;
+        });
+        raw = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+        let at = 0;
+        for (const p of parts) {
+          raw.set(p, at);
+          at += p.length;
+        }
+      } else {
+        // a changed byte or a cut: the walk meets a record it cannot read, or fewer records than the drawing gives
+        const whole = c.raw.slice();
+        const hits = 1 + Math.floor(rand() * 6);
+        for (let h = 0; h < hits; h++) whole[Math.floor(rand() * whole.length)] = Math.floor(rand() * 256);
+        raw = k === 7 ? whole.slice(0, Math.floor(whole.length * (0.6 + rand() * 0.39))) : whole;
+      }
+      const bytes = writeContainer(c.header, raw);
+      let doc: Model;
+      try {
+        doc = openVwx(bytes, f.path).doc as Model;
+      } catch {
+        continue;
+      }
+      const id = heldId++;
+      const o = outcome(OPEN, [bytes, id]);
+      if (!("value" in o)) {
+        if (!("error" in o)) continue;
+        fail(`open made-up ${k} of ${f.path}`, o.error);
+        continue;
+      }
+      madeUp++;
+      const limit = csgLimit();
+      const steps = currentTurnSteps();
+      const got = outcome(BUILD, [id, limit, steps]);
+      if ("handed" in got) madeUpHanded++;
+      compare(`buildModel3d made-up ${k} of ${f.path}`, got, tsOutcome(() => buildModel3d(doc)));
+      outcome(CLOSE, [id]);
+    }
+  }
+  console.log(`made-up drawings: ${madeUp} built and compared, ${madeUpHanded} handed to the TypeScript`);
+}
+
+// timings: buildModel3d on every sample, the TypeScript against op 940 (warm, the drawing held, copy out included, best of 5)
+{
+  const best = (f: () => unknown): number => {
+    f();
+    let b = Infinity;
+    for (let i = 0; i < 5; i++) {
+      const t = performance.now();
+      f();
+      b = Math.min(b, performance.now() - t);
+    }
+    return b;
+  };
+  const rows: string[] = [];
+  for (const f of [...files].sort((a, b) => a.size - b.size)) {
+    let doc: Model;
+    try {
+      doc = openVwx(f.bytes, f.path).doc as Model;
+    } catch {
+      continue;
+    }
+    const id = heldId++;
+    if (!("value" in outcome(OPEN, [f.bytes, id]))) continue;
+    const limit = csgLimit();
+    const steps = currentTurnSteps();
+    let ts: number;
+    try {
+      ts = best(() => buildModel3d(doc));
+    } catch {
+      outcome(CLOSE, [id]);
+      continue;
+    }
+    let handedNow = false;
+    const mod = best(() => {
+      const r = outcome(BUILD, [id, limit, steps]);
+      if ("handed" in r) handedNow = true;
+    });
+    rows.push(`${(f.size / 1e3).toFixed(0).padStart(8)} KB  TypeScript ${ts.toFixed(1).padStart(8)} ms  module ${mod.toFixed(1).padStart(8)} ms${handedNow ? " (handed to the TypeScript)" : ""}  ${f.path.split("/").slice(-2).join("/")}`);
+    outcome(CLOSE, [id]);
+  }
+  console.log("buildModel3d timings (best of 5, warm, drawing held):");
+  for (const r of rows) console.log(r);
+}
 
 // ---- timings ---------------------------------------------------------------------------------------------------------
 

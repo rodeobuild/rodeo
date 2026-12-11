@@ -1,0 +1,1058 @@
+//! model3d.ts's walk and build of the 3D model from a held drawing (slice 9f of the vwx port), step for step: walk,
+//! walkChildren, walkLayer's path without `kept` (buildModel3d walks each layer with walk), emit, fillColour, mappingBox,
+//! objectTriangles, subtractionGeometry, operandTriangles, hasComponentSolids and selectionHidden3d. The TypeScript
+//! context's fields are the walk's own (`St`), the texture context is textures' Ctx (model3d_textures.rs), and the
+//! records are the held drawing's Tree, read through a forest of SRec nodes built once per call (each record is one
+//! node, its children the records it holds; the ancestors of a record are its holders' nodes, by the tree).
+//!
+//! Not ported: the tree branches (buildModelTree's pieces, symbols kept as placements), the kept path (walkLayer with
+//! `kept`) and the `ctx.outside`/`ctx.placed` bookkeeping only the kept path reads. A body whose Parasolid section (XT)
+//! the edges do not cover is handed to the TypeScript (its decode is a background job, parasolid.ts).
+//!
+//! Operations (lib.rs sends 940 to 999 to model3d_build, which sends them here):
+//!   940  buildModel3d(id, csgMax, steps)      -> Mesh3D[] (keys in the TypeScript's order; typed arrays for the numbers)
+//!   962  fillColour(id)                       -> string[]: fillColour(attrsOf(r)) for every record, in record order
+//!   963  mappingBox(id, r)                    -> {min, max} | null
+//!   964  objectTriangles(id, r)               -> {owner, triangles}[]
+//!   965  walkObject(id, layer, r)             -> Mesh3D[]: the walk of one object of a layer, as buildModel3d walks it
+//!   966  emitOne(id, owner, geo, matrix)      -> Mesh3D[]: emit of one geometry, with `owner` as the record it belongs to
+//! csgMax is the triangle limit of the booleans (csgLimit()) and steps the turn steps (currentTurnSteps()): the module
+//! has no state of its own for either, so the caller passes the values the TypeScript would read.
+
+use std::collections::HashMap;
+
+use rodeo_format::js;
+use rodeo_format::wasm::to_typescript;
+use rodeo_format::{Obj, Value};
+
+use crate::attrs::Pen;
+use crate::dview;
+use crate::held_doc::with_records;
+use crate::model3d_body::{self as body, Child, FaceTexture};
+use crate::model3d_build::{for_repeat, opacity_of, placements_of, Geo, REPEAT_BUDGET, REPEAT_FLOOR};
+use crate::model3d_solids::{self as solids, SRec};
+use crate::model3d_textures::{self as tex, BoxOf, Ctx as TCtx, Res};
+use crate::model_doc::Doc;
+use crate::model_layers::layer_kind_at;
+use crate::model_resources::{walk_resources, Fill, Shade, Texture, WalkRes};
+use crate::model_tree::{object_children, Links, Tree};
+
+type R<T> = Result<T, String>;
+type Xf = [f64; 12];
+
+const IDENTITY: Xf = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+const DEFAULT_COLOR: &str = "#d8d4cc";
+const SITE_MODEL: &str = "DTM6";
+const MAX_SYMBOL_DEPTH: f64 = 12.0;
+/// how deep the walk nests before the TypeScript takes the drawing (its own recursion is far deeper)
+const NEST_LIMIT: usize = 256;
+
+// record types (model3d.ts)
+const BODY: f64 = 114.0;
+const SLAB: f64 = 71.0;
+const SYMBOL_INSTANCE: f64 = 15.0;
+const POLY3D: f64 = 25.0;
+const LOCUS3D: f64 = 9.0;
+const MESH: f64 = 40.0;
+const MESH_FACE: f64 = 41.0;
+const GROUP: f64 = 11.0;
+const PLUGIN: f64 = 86.0;
+const WALL: f64 = 68.0;
+const SOLID_ADDITION: f64 = 84.0;
+const AUX: f64 = 76.0;
+const EXTRUDE: f64 = 24.0;
+const SWEEP: f64 = 34.0;
+const MULTI_EXTRUDE: f64 = 38.0;
+const SOLID_KIND: usize = 0x17d;
+const SOLID_SUBTRACT: u8 = 3;
+const OWNER_MATRIX: usize = 0xcc;
+const OWNER_OFFSET: usize = 0x114;
+const CLASS_INDEX_AT: usize = 0x20;
+const SYMBOL_INDEX_AT: usize = 0x8e;
+const NOT_GEOMETRY: [f64; 10] = [0.0, 48.0, 76.0, 91.0, 93.0, 101.0, 119.0, 121.0, 124.0, 125.0];
+const PLAN_ONLY: [f64; 2] = [63.0, 122.0];
+const MATRIX_OWNERS: [f64; 4] = [24.0, 34.0, 38.0, 84.0];
+const BODY_IN_PARENT: [f64; 3] = [38.0, 84.0, 71.0];
+const SHOWS_3D: [f64; 9] = [24.0, 25.0, 34.0, 38.0, 40.0, 83.0, 84.0, 114.0, 15.0];
+
+/// The crease angle's cosine the booleans take (csg.ts: Math.cos of 20 degrees in radians).
+fn crease_cos() -> f64 {
+    js::cos((20.0 * std::f64::consts::PI) / 180.0)
+}
+
+/// A map key for a number (an integral name index or texture), None where no resource can have it.
+fn key_of(t: f64) -> Option<u32> {
+    if t.fract() == 0.0 && (0.0..=u32::MAX as f64).contains(&t) {
+        Some(t as u32)
+    } else {
+        None
+    }
+}
+
+/// A symbol instance as Mesh3D.instance gives it.
+#[derive(Clone)]
+pub struct Inst {
+    id: String,
+    symbol: f64,
+    matrix: Xf,
+}
+
+/// A Mesh3D as buildModel3d gives it.
+pub struct Mesh {
+    object_id: String,
+    layer_id: String,
+    class_index: f64,
+    triangles: Vec<f32>,
+    edges: Vec<f32>,
+    color: String,
+    opacity: f64,
+    texture: f64,
+    texture_part: Option<f64>,
+    part_id: Option<String>,
+    insert_id: Option<String>,
+    instance: Option<Inst>,
+    uvs: Option<Vec<f32>>,
+    clamp: Option<Value>,
+    recessed: bool,
+}
+
+impl Mesh {
+    /// The object in the TypeScript's key order (objectId, layerId, classIndex, triangles, edges, color, opacity, texture,
+    /// then the optional keys emit spreads in the same order).
+    fn into_value(self) -> Value {
+        let mut o = Obj::new()
+            .set("objectId", Value::Str(self.object_id))
+            .set("layerId", Value::Str(self.layer_id))
+            .set("classIndex", self.class_index)
+            .set("triangles", Value::F32s(self.triangles))
+            .set("edges", Value::F32s(self.edges))
+            .set("color", Value::Str(self.color))
+            .set("opacity", self.opacity)
+            .set("texture", self.texture);
+        o = o.set_opt("texturePart", self.texture_part);
+        o = o.set_opt("partId", self.part_id.map(Value::Str));
+        o = o.set_opt("insertId", self.insert_id.map(Value::Str));
+        o = o.set_opt("instance", self.instance.map(inst_value));
+        o = o.set_opt("uvs", self.uvs.map(Value::F32s));
+        o = o.set_opt("textureClamp", self.clamp);
+        if self.recessed {
+            o = o.set("recessed", true);
+        }
+        o.into()
+    }
+}
+
+fn inst_value(i: Inst) -> Value {
+    Obj::new().set("id", Value::Str(i.id)).set("symbol", i.symbol).set("matrix", Value::Nums(i.matrix.to_vec())).into()
+}
+
+fn clamp_obj(c: (bool, bool)) -> Value {
+    Obj::new().set("u", c.0).set("v", c.1).into()
+}
+
+/// fillColour(ctx, a): the colour untextured faces show (model3d.ts, Colours above).
+fn fill_colour(doc: &Doc, fills: &HashMap<u32, Fill>, a: Option<&Pen>) -> String {
+    let Some(a) = a else { return DEFAULT_COLOR.to_string() };
+    if a.fill_pattern == 0.0 {
+        return DEFAULT_COLOR.to_string();
+    }
+    if a.fill_pattern > 0.0 {
+        return doc.color(a.fill_back);
+    }
+    match key_of(-a.fill_pattern).and_then(|k| fills.get(&k)) {
+        Some(Fill::Hatch(bg)) => return doc.color(*bg as f64),
+        Some(Fill::Gradient(stops)) if !stops.is_empty() => return stops[stops.len() / 2].clone(),
+        _ => {}
+    }
+    doc.color(a.fill_back)
+}
+
+/// A body geometry from a solid, a tin or a locus: its triangles and edges, nothing else.
+fn geo_of_solid(g: solids::Geo) -> Geo {
+    Geo { triangles: g.triangles, edges: g.edges, texture: None, texture_part: None, texture_clamp: None, uvs: None }
+}
+
+fn nums_field(v: &Value, key: &str) -> R<Vec<f64>> {
+    v.get(key).nums().ok_or_else(|| format!("{key} is not numbers"))
+}
+
+/// A geometry object as the textures' functions give it (keys triangles, edges, texture, texturePart, textureClamp, uvs).
+fn geo_of_value(v: &Value) -> R<Geo> {
+    let opt_num = |k: &str| -> R<Option<f64>> {
+        match v.get(k) {
+            Value::Undefined => Ok(None),
+            t => t.as_f64().map(Some).ok_or_else(|| format!("{k} is not a number")),
+        }
+    };
+    let texture_clamp = match v.get("textureClamp") {
+        Value::Undefined => None,
+        c => Some(c.clone()),
+    };
+    let uvs = match v.get("uvs") {
+        Value::Undefined => None,
+        _ => Some(nums_field(v, "uvs")?),
+    };
+    Ok(Geo {
+        triangles: nums_field(v, "triangles")?,
+        edges: nums_field(v, "edges")?,
+        texture: opt_num("texture")?,
+        texture_part: opt_num("texturePart")?,
+        texture_clamp,
+        uvs,
+    })
+}
+
+/// hasComponentSolids: a wall whose components have solids of their own (a body or a mesh in a solid addition).
+fn has_component_solids(r: &SRec) -> bool {
+    r.ty == WALL && r.children.iter().any(|c| c.ty == SOLID_ADDITION && c.children.iter().any(|k| k.ty == BODY || k.ty == MESH))
+}
+
+/// The walk's resources, as walkResources gives them: the fills, the textures with an image (with their sizes and masks)
+/// and the shades, each by name index. The objects walked in a sub-walk (objectTriangles, mappingBox) get none.
+#[derive(Default)]
+struct Resources {
+    fills: HashMap<u32, Fill>,
+    tex_map: HashMap<u32, Texture>,
+    shades: HashMap<u32, Shade>,
+}
+
+impl Resources {
+    /// The resources and the textures' list (ctx.textures) of a drawing's walkResources.
+    fn of(w: WalkRes) -> (Resources, Vec<Res>) {
+        let mut textures = Vec::with_capacity(w.textures.len());
+        let mut tex_map = HashMap::new();
+        for (k, t) in w.textures {
+            textures.push(tex::walk_res(k as f64, t.image_size, t.pixels.map(|(a, b)| (a as f64, b as f64))));
+            tex_map.insert(k, t);
+        }
+        (Resources { fills: w.fills.into_iter().collect(), tex_map, shades: w.shades.into_iter().collect() }, textures)
+    }
+}
+
+/// The state the walk keeps per context (the TypeScript's ctx fields other than the texture's): the output, the raw
+/// collection, depth, recessed, the object's part, insert, chain, instance and repeat, the layer and the look's record.
+struct St {
+    out: Vec<Mesh>,
+    raw: Option<Vec<(usize, Vec<f64>)>>,
+    depth: f64,
+    recessed: bool,
+    part: Option<String>,
+    insert: Option<String>,
+    chain: Option<usize>,
+    instance: Option<Inst>,
+    repeat: f64,
+    look_idx: Option<usize>,
+    layer_id: String,
+}
+
+fn fresh_st(raw: bool) -> St {
+    St {
+        out: Vec::new(),
+        raw: if raw { Some(Vec::new()) } else { None },
+        depth: 0.0,
+        recessed: false,
+        part: None,
+        insert: None,
+        chain: None,
+        instance: None,
+        repeat: 1.0,
+        look_idx: None,
+        layer_id: String::new(),
+    }
+}
+
+/// A context set aside while a sub-walk runs (objectTriangles and mappingBox, which start from a context of their own).
+struct Saved<'a> {
+    st: St,
+    placements: Option<HashMap<usize, f64>>,
+    res: Resources,
+    textures: Vec<Res>,
+    texture: f64,
+    look: Option<SRec<'a>>,
+    bx: Option<BoxOf>,
+    box_rec: Option<usize>,
+}
+
+/// The walk over one held drawing.
+pub struct Walk<'w, 'a, 'l> {
+    doc: &'w Doc<'a, 'l>,
+    /// each record's node in the forest, by record index
+    by_idx: Vec<Option<&'w SRec<'a>>>,
+    res: Resources,
+    tc: TCtx<'a>,
+    placements: Option<HashMap<usize, f64>>,
+    st: St,
+    subs: HashMap<usize, Option<solids::Geo>>,
+    shows3d: HashMap<usize, bool>,
+    /// the record whose mapping box is being measured (mappingBox), when there is one
+    box_rec: Option<usize>,
+    max: f64,
+    cos: f64,
+    steps: f64,
+    nest: usize,
+}
+
+/// Every record's node: the roots own their subtrees, so each record's node is one place in them.
+fn forest_of<'a>(tree: &Tree<'a, '_>) -> (Vec<SRec<'a>>, Vec<usize>) {
+    let n = tree.data.len();
+    let mut nodes: Vec<Option<SRec<'a>>> = (0..n).map(|_| None).collect();
+    for i in (0..n).rev() {
+        let children: Vec<SRec<'a>> = tree.children(i).iter().map(|&c| nodes[c].take().expect("a holder comes before its records")).collect();
+        nodes[i] = Some(SRec { ty: tree.ty(i) as f64, data: tree.data[i], has_next: tree.has_next(i), children, parent: None });
+    }
+    let mut roots_idx: Vec<usize> = Vec::new();
+    let mut roots: Vec<SRec<'a>> = Vec::new();
+    for i in 0..n {
+        if tree.parent_of(i).is_none() {
+            roots_idx.push(i);
+            roots.push(nodes[i].take().expect("a root is not taken by a holder"));
+        }
+    }
+    (roots, roots_idx)
+}
+
+/// Each record's node by its index, in the forest the roots give.
+fn index_nodes<'s, 'a, 'l>(tree: &Tree<'a, 'l>, roots: &'s [SRec<'a>], roots_idx: &[usize]) -> Vec<Option<&'s SRec<'a>>> {
+    let mut out: Vec<Option<&'s SRec<'a>>> = vec![None; tree.data.len()];
+    let mut stack: Vec<(usize, &'s SRec<'a>)> = roots_idx.iter().copied().zip(roots.iter()).collect();
+    while let Some((i, node)) = stack.pop() {
+        out[i] = Some(node);
+        for (k, &c) in tree.children(i).iter().enumerate() {
+            stack.push((c, &node.children[k]));
+        }
+    }
+    out
+}
+
+/// The records of a drawing held in the module, with their placements (placementsOf) and the Model's top level.
+fn with_all<T>(id: f64, f: impl FnOnce(&Doc, HashMap<usize, f64>) -> R<T>) -> R<T> {
+    with_records(id, |recs, parents| {
+        let placements: HashMap<usize, f64> = placements_of(recs, parents)?.into_iter().collect();
+        let links = Links::new(parents)?;
+        let tree = Tree::new(recs.to_vec(), &links)?;
+        let doc = Doc::new(tree)?;
+        f(&doc, placements)
+    })
+}
+
+impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
+    fn new(doc: &'w Doc<'a, 'l>, by_idx: Vec<Option<&'w SRec<'a>>>, res: Resources, textures: Vec<Res>, placements: Option<HashMap<usize, f64>>, max: f64, steps: f64) -> Self {
+        let class_pairs: Vec<(f64, &'a [u8])> = doc.class_order.iter().map(|&(k, idx)| (k as f64, doc.tree.data[idx])).collect();
+        Walk {
+            doc,
+            by_idx,
+            res,
+            tc: TCtx::new_walk(tex::walk_doc(class_pairs), textures),
+            placements,
+            st: fresh_st(false),
+            subs: HashMap::new(),
+            shows3d: HashMap::new(),
+            box_rec: None,
+            max,
+            cos: crease_cos(),
+            steps,
+            nest: 0,
+        }
+    }
+
+    /// The record's node.
+    fn rec(&self, i: usize) -> R<&'w SRec<'a>> {
+        self.by_idx.get(i).copied().flatten().ok_or_else(|| to_typescript("a record the walk has no node for"))
+    }
+
+    fn guid(&self, i: usize) -> String {
+        self.doc.tree.guid(i)
+    }
+
+    /// The records above a record, nearest first (its holders' nodes).
+    fn anc(&self, i: usize) -> R<Vec<&'w SRec<'a>>> {
+        let mut out = Vec::new();
+        let mut p = self.doc.tree.parent_of(i);
+        while let Some(q) = p {
+            out.push(self.rec(q)?);
+            p = self.doc.tree.parent_of(q);
+        }
+        Ok(out)
+    }
+
+    /// ctx.look ?? owner
+    fn look_or<'s>(&'s self, owner: &'s SRec<'a>) -> &'s SRec<'a> {
+        self.tc.look_ref().unwrap_or(owner)
+    }
+
+    /// The look's record index: ctx.look's, or the owner's.
+    fn look_idx_or(&self, owner_idx: usize) -> usize {
+        self.st.look_idx.unwrap_or(owner_idx)
+    }
+
+    /// Sets the textures' box flag for the record about to be measured (ctx.boxOf.rec === c).
+    fn set_own(&mut self, cidx: usize) {
+        let own = self.box_rec == Some(cidx);
+        self.tc.set_box_own(own);
+    }
+
+    fn textured_pieces(&mut self, cidx: usize, c: &SRec<'a>, g: &Geo) -> R<Vec<Geo>> {
+        self.set_own(cidx);
+        let v = g.to_value();
+        let pieces = tex::walk_textured_pieces(&mut self.tc, c, &v)?;
+        pieces.iter().map(geo_of_value).collect()
+    }
+
+    fn overall_uvs(&mut self, cidx: usize, c: &SRec<'a>, g: &Geo) -> R<Geo> {
+        self.set_own(cidx);
+        let v = tex::walk_overall_uvs(&mut self.tc, c, &g.to_value())?;
+        geo_of_value(&v)
+    }
+
+    /// bodyGeometry(r, owner): the body's faces and edges; a body whose Parasolid section its edges do not cover goes to
+    /// the TypeScript (its faces wait on a background decode), and one that cannot be read gives nothing.
+    fn body_geometry(&self, b: &SRec<'a>, owner: bool) -> R<Option<Geo>> {
+        let Some(body) = body::body_geometry(b.data, owner) else { return Ok(None) };
+        if owner && !body.round {
+            match body::section_of(b.data, body::SEC_XT) {
+                Err(_) => return Ok(None),
+                Ok(Some(_)) if body.covered == Some(false) => {
+                    return Err(to_typescript("a body with a Parasolid section its edges do not cover"));
+                }
+                Ok(_) => {}
+            }
+        }
+        Ok(Some(Geo { triangles: body.triangles, edges: body.edges, texture: None, texture_part: None, texture_clamp: None, uvs: None }))
+    }
+
+    /// selectionHidden3d(plugin): whether the plug-in shows 3D outside its source and selection groups.
+    fn selection_hidden(&mut self, parent: &SRec<'a>, pidx: Option<usize>) -> R<bool> {
+        if let Some(p) = pidx {
+            if let Some(&v) = self.shows3d.get(&p) {
+                return Ok(v);
+            }
+        }
+        let has = any_shown(parent, 0)?;
+        if let Some(p) = pidx {
+            self.shows3d.insert(p, has);
+        }
+        Ok(has)
+    }
+
+    /// emit(ctx, given, m, owner, topId): the geometry as Mesh3D objects (or raw triangles, or the forRepeat simplified one).
+    fn emit(&mut self, given: Geo, m: &Xf, owner_idx: usize, owner: &SRec<'a>, top: &str) -> R<()> {
+        if given.triangles.is_empty() && given.edges.is_empty() {
+            return Ok(());
+        }
+        let raw = self.st.raw.is_some();
+        let g = {
+            let n = (given.triangles.len() / 9) as f64;
+            let simpler = !(raw || self.st.repeat <= 1.0 || n <= REPEAT_FLOOR || n * self.st.repeat <= REPEAT_BUDGET);
+            if simpler { for_repeat(&given, self.st.repeat, raw)? } else { given }
+        };
+        // a mirroring placement (a flipped symbol) turns faces inside out unless their corners run the other way
+        let mirrored = body::det3(m) < 0.0;
+        if let Some(raw_out) = self.st.raw.as_mut() {
+            let mut tris = body::apply(m, &g.triangles);
+            if mirrored {
+                body::rewind(&mut tris, 3);
+            }
+            if !tris.is_empty() {
+                raw_out.push((owner_idx, tris));
+            }
+            return Ok(());
+        }
+        let look_idx = self.look_idx_or(owner_idx);
+        let (class_index, texture, cutout, color, opacity) = {
+            let look = self.look_or(owner);
+            let a: Option<Pen> = self.doc.attrs_of(look_idx)?;
+            let texture = match g.texture {
+                Some(t) => t,
+                None => tex::walk_texture_of(self.tc.doc_ref(), look, self.tc.texture())?,
+            };
+            let key = key_of(texture);
+            let shade = key.and_then(|k| self.res.shades.get(&k));
+            let cutout = key.and_then(|k| self.res.tex_map.get(&k)).is_some_and(|t| t.mask);
+            let color = match shade.and_then(|s| s.color.clone()) {
+                Some(c) => c,
+                None => fill_colour(self.doc, &self.res.fills, a.as_ref()),
+            };
+            let opacity = opacity_of(a.as_ref().map(|p| p.fill_opacity), shade.and_then(|s| s.opacity));
+            let class_index = dview::u32(look.data, CLASS_INDEX_AT)? as f64;
+            (class_index, texture, cutout, color, opacity)
+        };
+        let mut triangles: Vec<f32> = body::apply(m, &g.triangles).into_iter().map(|x| x as f32).collect();
+        if mirrored {
+            body::rewind(&mut triangles, 3);
+        }
+        let edges: Vec<f32> = if cutout { Vec::new() } else { body::apply(m, &g.edges).into_iter().map(|x| x as f32).collect() };
+        let uvs: Option<Vec<f32>> = match &g.uvs {
+            Some(u) if u.len() * 3 == g.triangles.len() * 2 => {
+                let mut v: Vec<f32> = u.iter().map(|&x| x as f32).collect();
+                if mirrored {
+                    body::rewind(&mut v, 2);
+                }
+                Some(v)
+            }
+            _ => None,
+        };
+        let mesh = Mesh {
+            object_id: top.to_string(),
+            layer_id: self.st.layer_id.clone(),
+            class_index,
+            triangles,
+            edges,
+            color,
+            opacity,
+            texture,
+            texture_part: g.texture_part,
+            part_id: self.st.part.clone(),
+            insert_id: self.st.insert.clone(),
+            instance: self.st.instance.clone(),
+            uvs,
+            clamp: g.texture_clamp.clone(),
+            recessed: self.st.recessed,
+        };
+        self.st.out.push(mesh);
+        Ok(())
+    }
+
+    /// subtractionGeometry(doc, r): a subtraction saved without its body, its first operand with the others taken away.
+    fn subtraction(&mut self, cidx: usize) -> R<Option<solids::Geo>> {
+        if let Some(v) = self.subs.get(&cidx) {
+            return Ok(v.clone());
+        }
+        let ops = object_children(&self.doc.tree, cidx);
+        let mut operands: Vec<Vec<f64>> = Vec::with_capacity(ops.len());
+        for op in ops {
+            // operandTriangles: the operand's runs, joined into its volume
+            let runs: Vec<Vec<f64>> = self.object_triangles(op)?.into_iter().map(|(_, t)| t).collect();
+            let opr = self.rec(op)?;
+            operands.push(solids::operand_of(opr, &runs, self.cos, self.max));
+        }
+        let g = solids::subtraction_of(&operands, self.cos, self.max);
+        self.subs.insert(cidx, g.clone());
+        Ok(g)
+    }
+
+    /// objectTriangles(doc, r): the object's faces as triangles (full precision) with the record each run takes its
+    /// attributes from. Its walk starts from a context of its own: no resources, no placements, raw.
+    fn object_triangles(&mut self, op: usize) -> R<Vec<(usize, Vec<f64>)>> {
+        let saved = self.enter_fresh(true);
+        let fake = fake_parent();
+        self.walk_children(&fake, None, &IDENTITY, Some(""), Some(op))?;
+        let raw = self.st.raw.take().unwrap_or_default();
+        self.leave(saved);
+        Ok(raw)
+    }
+
+    /// Sets the walk's context aside for a sub-walk that starts from a context of its own (no resources, no textures,
+    /// no placements, texture -1, no look, no box), and gives it back with `leave`.
+    fn enter_fresh(&mut self, raw: bool) -> Saved<'a> {
+        let st = std::mem::replace(&mut self.st, fresh_st(raw));
+        let placements = self.placements.take();
+        let res = std::mem::take(&mut self.res);
+        let textures = self.tc.swap_textures(Vec::new());
+        let texture = self.tc.texture();
+        self.tc.set_texture(-1.0);
+        let look = self.tc.take_look();
+        let bx = self.tc.take_box();
+        let box_rec = self.box_rec.take();
+        Saved { st, placements, res, textures, texture, look, bx, box_rec }
+    }
+
+    fn leave(&mut self, s: Saved<'a>) {
+        self.st = s.st;
+        self.placements = s.placements;
+        self.res = s.res;
+        self.tc.swap_textures(s.textures);
+        self.tc.set_texture(s.texture);
+        self.tc.set_look(s.look);
+        self.tc.set_box(s.bx);
+        self.box_rec = s.box_rec;
+    }
+
+    /// walk(ctx, parent, m, topId): the record's own texture and recessed flag last as long as its children.
+    fn walk(&mut self, idx: usize, rec: &SRec<'a>, m: &Xf, top: Option<&str>) -> R<()> {
+        self.nest += 1;
+        if self.nest > NEST_LIMIT {
+            return Err(to_typescript("a record nested deeper than the module follows"));
+        }
+        let outer = self.tc.texture();
+        let outer_recessed = self.st.recessed;
+        let t = tex::walk_texture_of(self.tc.doc_ref(), rec, outer)?;
+        self.tc.set_texture(t);
+        self.walk_children(rec, Some(idx), m, top, None)?;
+        self.tc.set_texture(outer);
+        self.st.recessed = outer_recessed;
+        self.nest -= 1;
+        Ok(())
+    }
+
+    /// walkChildren(ctx, parent, m, topId, only): the children of `parent` (its record index `parent_idx`, None for a
+    /// holder that is not a record), or the one child `only`.
+    fn walk_children(&mut self, parent: &SRec<'a>, parent_idx: Option<usize>, m: &Xf, top: Option<&str>, only: Option<usize>) -> R<()> {
+        let components = has_component_solids(parent);
+        let wall = parent.ty == WALL;
+        let outer_part = self.st.part.clone();
+        let outer_chain = self.st.chain;
+        let outer_insert = self.st.insert.clone();
+        let members = parent.ty == GROUP && parent_idx.is_some() && self.st.chain == parent_idx;
+        let count = if only.is_some() { 1 } else { parent.children.len() };
+        for k in 0..count {
+            let (cidx, c): (usize, &SRec<'a>) = match only {
+                Some(o) => (o, self.rec(o)?),
+                None => {
+                    let p = parent_idx.ok_or_else(|| to_typescript("a holder with children that is not a record"))?;
+                    (self.doc.tree.children(p)[k], &parent.children[k])
+                }
+            };
+            let ty = c.ty;
+            if NOT_GEOMETRY.contains(&ty) || PLAN_ONLY.contains(&ty) {
+                continue;
+            }
+            // topId ?? guidOf(c)
+            let top_s: String = match top {
+                Some(t) => t.to_string(),
+                None => self.guid(cidx),
+            };
+            if top.is_none() || members {
+                self.st.chain = if ty == GROUP { Some(cidx) } else { None };
+                self.st.part = if ty == GROUP || top.is_none() { None } else { Some(self.guid(cidx)) };
+            }
+            // the doors and windows in a wall are its children too; only its own faces sit back
+            if wall {
+                self.st.recessed = ty == GROUP || ty == SOLID_ADDITION;
+                self.st.insert = if ty == PLUGIN { Some(self.guid(cidx)) } else { outer_insert.clone() };
+            }
+            if ty == BODY {
+                continue;
+            }
+            if solids::is_wall_hole_group(c) {
+                continue;
+            }
+            if parent.ty == PLUGIN && (solids::is_source_group(c) || (solids::is_selection_group(c) && self.selection_hidden(parent, parent_idx)?)) {
+                continue;
+            }
+            if components && ty == GROUP {
+                self.walk(cidx, c, m, Some(&top_s))?;
+                continue;
+            }
+            // a plug-in object's parts are in its own coordinates, placed by its matrix
+            let at = if ty == PLUGIN { compose(m, &body::plugin_xf(c.data)?) } else { *m };
+            // a design-layer viewport shows layers, placed by its matrix as a plug-in's parts are
+            if ty == PLUGIN {
+                if let Some((layers, _classes)) = self.doc.dlvp_shows(cidx)? {
+                    if self.st.depth < MAX_SYMBOL_DEPTH {
+                        self.st.depth += 1.0;
+                        for (l, _visibility) in layers {
+                            let lr = self.rec(l)?;
+                            self.walk(l, lr, &at, Some(&top_s))?;
+                        }
+                        self.st.depth -= 1.0;
+                    }
+                    continue;
+                }
+            }
+            if ty == PLUGIN && self.doc.plugin_name(cidx)?.as_deref() == Some(SITE_MODEL) {
+                if let Some(tin) = solids::tin_geometry(c) {
+                    self.emit(geo_of_solid(tin), &at, cidx, c, &top_s)?;
+                    continue;
+                }
+            }
+            // a sweep is turned from its profile, bodied or not: its body's curved faces don't rebuild
+            if ty == SWEEP {
+                let anc = self.anc(cidx)?;
+                if let Some(lathe) = solids::sweep_geometry(c, &anc, self.steps)? {
+                    let own = body::read_xf(c.data, OWNER_MATRIX, OWNER_OFFSET)?;
+                    let g = geo_of_solid(lathe);
+                    let pieces = self.textured_pieces(cidx, c, &g)?;
+                    let pm = match own {
+                        Some(o) => compose(&at, &o),
+                        None => at,
+                    };
+                    for piece in pieces {
+                        self.emit(piece, &pm, cidx, c, &top_s)?;
+                    }
+                    continue;
+                }
+            }
+            let bodies: Vec<&SRec<'a>> = c.children.iter().filter(|k| k.ty == BODY).collect();
+            if !bodies.is_empty() {
+                // extrudes and sweeps cache their body in their own frame, multiple extrudes and solid additions in their
+                // parent's (FORMAT.md 3D)
+                let own = if MATRIX_OWNERS.contains(&ty) && !BODY_IN_PARENT.contains(&ty) { body::read_xf(c.data, OWNER_MATRIX, OWNER_OFFSET)? } else { None };
+                let mm = match own {
+                    Some(o) => compose(&at, &o),
+                    None => at,
+                };
+                for b in bodies {
+                    let Some(g) = self.body_geometry(b, ty != SWEEP)? else { continue };
+                    // a roof face's body shows the texture of its component slab with the same index, unless the face has its own
+                    let outer = self.tc.texture();
+                    let layer = if ty == SLAB { tex::walk_component_texture(self.tc.doc_ref(), c, b, self.tc.textures_ref())? } else { -1.0 };
+                    if layer > 0.0 {
+                        self.tc.set_texture(layer);
+                    } else if wall && ty == GROUP {
+                        // a layered plain wall's layer (a group of its own in the wall) shows the texture it holds
+                        let t = tex::walk_texture_of(self.tc.doc_ref(), c, outer)?;
+                        self.tc.set_texture(t);
+                    }
+                    let pieces: Vec<Geo> = if ty == EXTRUDE || ty == MULTI_EXTRUDE { self.textured_pieces(cidx, c, &g)? } else { vec![self.overall_uvs(cidx, c, &g)?] };
+                    for piece in pieces {
+                        self.emit(piece, &mm, cidx, c, &top_s)?;
+                    }
+                    self.tc.set_texture(outer);
+                }
+                // a body is the owner's whole result; only groups also hold further objects
+                if ty == GROUP {
+                    self.walk(cidx, c, m, Some(&top_s))?;
+                }
+                continue;
+            }
+            if ty == SOLID_ADDITION {
+                // a solid saved without its body (only those openvwx makes): its operands, in its own frame
+                let own = body::read_xf(c.data, OWNER_MATRIX, OWNER_OFFSET)?;
+                let mm = match own {
+                    Some(o) => compose(&at, &o),
+                    None => at,
+                };
+                let ops = object_children(&self.doc.tree, cidx);
+                // its operands are drawn in its look, as its body would be (the outermost solid's)
+                let outer_look = self.st.look_idx;
+                let set_look = self.tc.look_ref().is_none();
+                if set_look {
+                    let copy = deep_copy(c, 0)?;
+                    self.tc.set_look(Some(copy));
+                    self.st.look_idx = Some(cidx);
+                }
+                if c.data.get(SOLID_KIND) != Some(&SOLID_SUBTRACT) {
+                    self.walk(cidx, c, &mm, Some(&top_s))?;
+                } else {
+                    match self.subtraction(cidx)? {
+                        Some(g) => self.emit(geo_of_solid(g), &mm, cidx, c, &top_s)?,
+                        // too detailed to cut: the first operand uncut
+                        None => {
+                            if let Some(&op0) = ops.first() {
+                                let fake = fake_parent();
+                                self.walk_children(&fake, None, &mm, Some(&top_s), Some(op0))?;
+                            }
+                        }
+                    }
+                }
+                if set_look {
+                    self.tc.set_look(None);
+                    self.st.look_idx = outer_look;
+                }
+                continue;
+            }
+            if ty == EXTRUDE || ty == MULTI_EXTRUDE {
+                let anc = self.anc(cidx)?;
+                let g = if ty == EXTRUDE { solids::extrude_geometry(c, &anc, self.steps)? } else { solids::multi_extrude_geometry(c, &anc, self.steps)? };
+                let own = body::read_xf(c.data, OWNER_MATRIX, OWNER_OFFSET)?;
+                if let Some(g) = g {
+                    let g = geo_of_solid(g);
+                    for piece in self.textured_pieces(cidx, c, &g)? {
+                        let pm = match own {
+                            Some(o) => compose(m, &o),
+                            None => *m,
+                        };
+                        self.emit(piece, &pm, cidx, c, &top_s)?;
+                    }
+                }
+                continue;
+            }
+            if ty == LOCUS3D {
+                if let Some((triangles, edges)) = body::locus3d_geometry(c.data)? {
+                    let g = Geo { triangles, edges, texture: None, texture_part: None, texture_clamp: None, uvs: None };
+                    self.emit(g, m, cidx, c, &top_s)?;
+                }
+                continue;
+            }
+            if ty == POLY3D {
+                if let Some((triangles, edges)) = body::poly3d_geometry(c.data)? {
+                    // a plane mapping leaves polyPartUvs uncalled, so the box is taken here too
+                    self.set_own(cidx);
+                    tex::walk_note_box(&mut self.tc, &triangles);
+                    // a plane mapping and a part's own uvs follow the record's repeat flags; a fitted one spreads the image once
+                    let plane = tex::walk_plane_uvs(&self.tc, c, &triangles)?;
+                    let fitted = if plane.is_none() && tex::walk_fits_parent(self.tc.doc_ref(), parent, c)? { tex::walk_fit_uvs(c, &triangles)? } else { None };
+                    let part = if plane.is_none() && fitted.is_none() {
+                        self.set_own(cidx);
+                        tex::walk_poly_part_uvs(&mut self.tc, c, &triangles)?
+                    } else {
+                        None
+                    };
+                    let clamp = if plane.is_some() {
+                        tex::walk_overall_clamp(c)?
+                    } else if part.is_some() {
+                        tex::walk_overall_clamp(self.look_or(c))?
+                    } else {
+                        None
+                    };
+                    let uvs = plane.or(fitted).or(part);
+                    let mut g = Geo { triangles, edges, texture: None, texture_part: None, texture_clamp: None, uvs: None };
+                    if let Some(u) = uvs {
+                        g.uvs = Some(u);
+                        if let Some(cl) = clamp {
+                            g.texture_clamp = Some(clamp_obj(cl));
+                        }
+                    }
+                    self.emit(g, m, cidx, c, &top_s)?;
+                }
+                continue;
+            }
+            if ty == MESH {
+                let outer = self.tc.texture();
+                let map = tex::walk_mesh_uv_map(c)?;
+                let new_texture = match &map {
+                    Some(mp) => mp.0,
+                    None => tex::walk_texture_of(self.tc.doc_ref(), c, outer)?,
+                };
+                self.tc.set_texture(new_texture);
+                let face_textures: Option<Vec<Option<FaceTexture>>> = match &map {
+                    Some((_, _, Some(parts), _)) => {
+                        let overall = tex::walk_texture_of(self.tc.doc_ref(), c, outer)?;
+                        tex::walk_mesh_face_textures(&self.tc, c, parts, overall)?
+                            .map(|v| v.into_iter().map(|(t, p)| Some(FaceTexture { texture: t, part: p })).collect())
+                    }
+                    _ => None,
+                };
+                let mut kids: Vec<Child> = Vec::with_capacity(c.children.len());
+                for f in &c.children {
+                    if f.ty != MESH_FACE {
+                        kids.push(Child { ty: f.ty, data: f.data, children: Vec::new(), class_data: None });
+                        continue;
+                    }
+                    let class_data = self.class_data_of(f.data)?;
+                    kids.push(Child { ty: f.ty, data: f.data, children: f.children.iter().map(|k| (k.ty, k.data)).collect(), class_data });
+                }
+                let (uvs, clamp) = match &map {
+                    Some((_, u, _, cl)) => (Some(u.as_slice()), *cl),
+                    None => (None, None),
+                };
+                let looks = body::mesh_geometry(c.data, &kids, new_texture, uvs, false, face_textures.as_deref(), clamp)?;
+                for look in looks {
+                    let owner_idx = self.doc.tree.children(cidx)[look.owner];
+                    let owner = &c.children[look.owner];
+                    let g = Geo {
+                        triangles: look.triangles,
+                        edges: Vec::new(),
+                        texture: look.texture,
+                        texture_part: look.texture_part,
+                        texture_clamp: look.clamp.map(clamp_obj),
+                        uvs: look.uvs,
+                    };
+                    self.emit(g, m, owner_idx, owner, &top_s)?;
+                }
+                self.tc.set_texture(outer);
+                continue;
+            }
+            if ty == SYMBOL_INSTANCE {
+                let index = dview::u16(c.data, SYMBOL_INDEX_AT)? as u32;
+                let def = self.doc.symbol_of.get(&index).copied();
+                let inst = body::instance_xf(c.data)?;
+                if let (Some(def), Some(inst)) = (def, inst) {
+                    if self.st.depth < MAX_SYMBOL_DEPTH {
+                        let repeat = self.st.repeat;
+                        let times = self.placements.as_ref().and_then(|p| p.get(&def)).copied().unwrap_or(1.0);
+                        self.st.repeat = js::max(repeat, times);
+                        let placed = compose(m, &inst);
+                        let outer_instance = self.st.instance.clone();
+                        // one that is an object of its own (on the layer, or a part) places its definition whole
+                        let id = self.guid(cidx);
+                        if self.st.instance.is_none() && (top_s == id || self.st.part.as_deref() == Some(id.as_str())) {
+                            self.st.instance = Some(Inst { id, symbol: index as f64, matrix: placed });
+                        }
+                        self.st.depth += 1.0;
+                        let dr = self.rec(def)?;
+                        self.walk(def, dr, &placed, Some(&top_s))?;
+                        self.st.depth -= 1.0;
+                        self.st.repeat = repeat;
+                        self.st.instance = outer_instance;
+                    }
+                }
+                continue;
+            }
+            if !c.children.is_empty() {
+                self.walk(cidx, c, &at, Some(&top_s))?;
+            }
+        }
+        self.st.part = outer_part;
+        self.st.chain = outer_chain;
+        self.st.insert = outer_insert;
+        Ok(())
+    }
+
+    /// The class record's data of a face (classRecs.get(f.classIndex)), None where the drawing has no such class.
+    fn class_data_of(&self, data: &[u8]) -> R<Option<&'a [u8]>> {
+        let k = dview::u32(data, CLASS_INDEX_AT)?;
+        Ok(self.doc.class_of.get(&k).map(|&c| self.doc.tree.data[c]))
+    }
+
+    /// The build's layers: each design layer walked from a context of its own, sharing the output (buildModel3d).
+    fn build_layers(&mut self) -> R<()> {
+        let doc = self.doc;
+        for &layer in &doc.layer_recs {
+            let ld = doc.tree.data[layer];
+            if ld.get(layer_kind_at(ld)) != Some(&1) {
+                continue;
+            }
+            let out = std::mem::take(&mut self.st.out);
+            self.st = fresh_st(false);
+            self.st.out = out;
+            self.st.layer_id = self.guid(layer);
+            self.tc.set_texture(-1.0);
+            let lr = self.rec(layer)?;
+            self.walk(layer, lr, &IDENTITY, None)?;
+        }
+        Ok(())
+    }
+}
+
+/// A holder that is not a record (the TypeScript's { type: -1, children: [...] }): its children are given by `only`.
+fn fake_parent() -> SRec<'static> {
+    SRec { ty: -1.0, data: &[], has_next: false, children: Vec::new(), parent: None }
+}
+
+/// The `anyShown` of selectionHidden3d: whether a record holds faces in 3D outside its source and selection groups.
+fn any_shown(r: &SRec, depth: usize) -> R<bool> {
+    if depth > NEST_LIMIT {
+        return Err(to_typescript("a record nested deeper than the module follows"));
+    }
+    for c in &r.children {
+        if c.ty != AUX && !solids::is_source_group(c) && !solids::is_selection_group(c) && !solids::is_wall_hole_group(c) && (SHOWS_3D.contains(&c.ty) || any_shown(c, depth + 1)?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// A copy of a record and everything it holds (a solid's look, which the textures' functions read as a record).
+fn deep_copy<'a>(r: &SRec<'a>, depth: usize) -> R<SRec<'a>> {
+    if depth > NEST_LIMIT {
+        return Err(to_typescript("a record nested deeper than the module follows"));
+    }
+    Ok(SRec { ty: r.ty, data: r.data, has_next: r.has_next, children: r.children.iter().map(|c| deep_copy(c, depth + 1)).collect::<R<Vec<_>>>()?, parent: None })
+}
+
+/// model3d.ts's `compose` and `det3` are the body module's; the matrix of an object placed by another is its own frame.
+fn compose(a: &Xf, b: &Xf) -> Xf {
+    body::compose(a, b)
+}
+
+/// buildModel3d over one walk: the layers of `doc`, with the placements and resources given.
+fn build_all(doc: &Doc, placements: Option<HashMap<usize, f64>>, (res, textures): (Resources, Vec<Res>), max: f64, steps: f64) -> R<Vec<Mesh>> {
+    let (roots, roots_idx) = forest_of(&doc.tree);
+    let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
+    let mut w = Walk::new(doc, by_idx, res, textures, placements, max, steps);
+    w.build_layers()?;
+    Ok(std::mem::take(&mut w.st.out))
+}
+
+fn mesh_list(v: Vec<Mesh>) -> Value {
+    Value::Arr(v.into_iter().map(Mesh::into_value).collect())
+}
+
+fn num_arg(input: &Value, i: usize, what: &str) -> R<f64> {
+    input.at(i).as_f64().ok_or_else(|| format!("{what} is not a number"))
+}
+
+fn index_arg(input: &Value, i: usize, what: &str) -> R<usize> {
+    let x = num_arg(input, i, what)?;
+    if x.fract() != 0.0 || x < 0.0 {
+        return Err(format!("{what} is not a record index"));
+    }
+    Ok(x as usize)
+}
+
+/// The module's operations 940 and 962 to 966 (see the list above).
+pub fn call(op: u32, input: &Value) -> R<Value> {
+    let id = num_arg(input, 0, "the held id")?;
+    match op {
+        940 => {
+            let max = num_arg(input, 1, "the triangle limit")?;
+            let steps = num_arg(input, 2, "the turn steps")?;
+            with_all(id, |doc, placements| Ok(mesh_list(build_all(doc, Some(placements), Resources::of(walk_resources(doc)?), max, steps)?)))
+        }
+        962 => with_all(id, |doc, _| {
+            let fills: HashMap<u32, Fill> = walk_resources(doc)?.fills.into_iter().collect();
+            let mut out = Vec::with_capacity(doc.tree.data.len());
+            for i in 0..doc.tree.data.len() {
+                let a = doc.attrs_of(i)?;
+                out.push(Value::Str(fill_colour(doc, &fills, a.as_ref())));
+            }
+            Ok(Value::Arr(out))
+        }),
+        963 => {
+            let r = index_arg(input, 1, "the record")?;
+            let max = num_arg(input, 2, "the triangle limit")?;
+            let steps = num_arg(input, 3, "the turn steps")?;
+            with_all(id, |doc, _| mapping_box_value(doc, r, max, steps))
+        }
+        964 => {
+            let r = index_arg(input, 1, "the record")?;
+            let max = num_arg(input, 2, "the triangle limit")?;
+            let steps = num_arg(input, 3, "the turn steps")?;
+            with_all(id, |doc, _| {
+                let (roots, roots_idx) = forest_of(&doc.tree);
+                let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
+                let mut w = Walk::new(doc, by_idx, Resources::default(), Vec::new(), None, max, steps);
+                let runs = w.object_triangles(r)?;
+                Ok(Value::Arr(
+                    runs.into_iter().map(|(owner, t)| Obj::new().set("owner", owner as f64).set("triangles", Value::F64s(t)).into()).collect(),
+                ))
+            })
+        }
+        965 => {
+            let layer = index_arg(input, 1, "the layer")?;
+            let obj = index_arg(input, 2, "the object")?;
+            let max = num_arg(input, 3, "the triangle limit")?;
+            let steps = num_arg(input, 4, "the turn steps")?;
+            with_all(id, |doc, placements| {
+                let (roots, roots_idx) = forest_of(&doc.tree);
+                let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
+                let (res, textures) = Resources::of(walk_resources(doc)?);
+                let mut w = Walk::new(doc, by_idx, res, textures, Some(placements), max, steps);
+                let lr = w.rec(layer)?;
+                w.st.layer_id = w.guid(layer);
+                let t = tex::walk_texture_of(w.tc.doc_ref(), lr, -1.0)?;
+                w.tc.set_texture(t);
+                w.walk_children(lr, Some(layer), &IDENTITY, None, Some(obj))?;
+                Ok(mesh_list(std::mem::take(&mut w.st.out)))
+            })
+        }
+        966 => {
+            let owner = index_arg(input, 1, "the owner")?;
+            let g = geo_of_value(input.at(2))?;
+            let mv = input.at(3).nums().ok_or_else(|| "the matrix is not numbers".to_string())?;
+            if mv.len() != 12 {
+                return Err("the matrix is 12 numbers".into());
+            }
+            let m: Xf = [mv[0], mv[1], mv[2], mv[3], mv[4], mv[5], mv[6], mv[7], mv[8], mv[9], mv[10], mv[11]];
+            with_all(id, |doc, _| {
+                let (roots, roots_idx) = forest_of(&doc.tree);
+                let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
+                let (res, textures) = Resources::of(walk_resources(doc)?);
+                let mut w = Walk::new(doc, by_idx, res, textures, None, f64::INFINITY, 1.0);
+                let on = w.rec(owner)?;
+                w.emit(g, &m, owner, on, "probe")?;
+                Ok(mesh_list(std::mem::take(&mut w.st.out)))
+            })
+        }
+        _ => Err(format!("no walk operation {op}")),
+    }
+}
+
+/// mappingBox(doc, r): the box of the object's faces in the frame its mapping is measured in (null when it has none).
+fn mapping_box_value(doc: &Doc, r: usize, max: f64, steps: f64) -> R<Value> {
+    let (roots, roots_idx) = forest_of(&doc.tree);
+    let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
+    let mut w = Walk::new(doc, by_idx, Resources::default(), Vec::new(), None, max, steps);
+    let bx = tex::walk_box(true, [f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    w.tc.set_box(Some(bx));
+    w.box_rec = Some(r);
+    w.st.raw = Some(Vec::new());
+    let fake = fake_parent();
+    w.walk_children(&fake, None, &IDENTITY, Some(""), Some(r))?;
+    let (lo, hi) = w.tc.take_box().map(|b| b.bounds()).unwrap_or(([f64::NAN; 3], [f64::NAN; 3]));
+    if !lo.iter().all(|x| x.is_finite()) || !hi.iter().all(|x| x.is_finite()) {
+        return Ok(Value::Null);
+    }
+    Ok(Obj::new().set("min", Value::Nums(lo.to_vec())).set("max", Value::Nums(hi.to_vec())).into())
+}

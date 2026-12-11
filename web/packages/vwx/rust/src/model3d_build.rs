@@ -17,6 +17,10 @@
 
 use std::collections::HashMap;
 
+/// The walk and the build of a held drawing (ops 940, 962 to 966; see model3d_walk.rs). Its file sits beside this one.
+#[path = "model3d_walk.rs"]
+pub mod model3d_walk;
+
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
@@ -350,6 +354,9 @@ fn geo_in(v: &Value) -> R<Geo> {
 /// The module's probe operations 947 to 955 (lib.rs dispatches 940 to 999 here).
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let a = |i: usize| input.at(i);
+    if op == 940 || (962..=966).contains(&op) {
+        return model3d_walk::call(op, input);
+    }
     if (956..=969).contains(&op) {
         return crate::model_doc::call(op, input);
     }

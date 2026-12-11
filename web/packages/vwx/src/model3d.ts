@@ -2263,7 +2263,7 @@ interface TreeCtx {
 }
 
 /** The colour untextured faces show: the fill as Top/Plan paints it (see Colours above). */
-function fillColour(ctx: Ctx, a: Attributes | null): string {
+export function fillColour(ctx: Ctx, a: Attributes | null): string {
   if (!a || a.fillPattern === 0) return DEFAULT_COLOR;
   if (a.fillPattern > 0) return ctx.doc.color(a.fillBack);
   const res = ctx.fills.get(-a.fillPattern);
@@ -3090,7 +3090,7 @@ function deviceLights(doc: Model, device: Rec, parent: Xf, frame: Xf, lights: re
  * and each texture's plain colour (when it has no image) and transparency: a Plain transparency's
  * opacity is its percent over 100.
  */
-function walkResources(doc: Model): Pick<Ctx, "fills" | "textures" | "shades"> {
+export function walkResources(doc: Model): Pick<Ctx, "fills" | "textures" | "shades"> {
   const fills = new Map<number, ResourceInfo>();
   const textures = new Map<number, ResourceInfo>();
   const shades = new Map<number, Shade>();
@@ -3163,5 +3163,39 @@ export function buildSymbolModel3d(doc: Model, def: Rec, layerId = ""): Mesh3D[]
   // drawn in full, as an export writes it once
   const ctx: Ctx = { doc, ...walkResources(doc), layerId, out, depth: 0, texture: -1, recessed: false, repeat: 1 };
   walk(ctx, def, IDENTITY, null);
+  return out;
+}
+
+/**
+ * Probe (vwxModel3dBuildWasm.check.ts, model3d_walk.rs op 965): one object of a layer walked as buildModel3d walks the
+ * layer (its texture set by the layer, its layer's id, the drawing's placements and resources).
+ */
+const probeBase = new WeakMap<Model, ReturnType<typeof walkResources> & { placements: Map<Rec, number> }>();
+
+/** The resources and placements the probes share for a drawing (computed once for each drawing). */
+function probeBaseOf(doc: Model): ReturnType<typeof walkResources> & { placements: Map<Rec, number> } {
+  let base = probeBase.get(doc);
+  if (!base) probeBase.set(doc, (base = { ...walkResources(doc), placements: placementsOf(doc) }));
+  return base;
+}
+
+export function walkObject3d(doc: Model, layer: Rec, c: Rec): Mesh3D[] {
+  const out: Mesh3D[] = [];
+  const base = probeBaseOf(doc);
+  const ctx: Ctx = { doc, fills: base.fills, textures: base.textures, shades: base.shades, layerId: guidOf(layer), out, depth: 0, texture: -1, recessed: false, placements: base.placements, repeat: 1 };
+  ctx.texture = textureOf(doc, layer, -1);
+  walkChildren(ctx, layer, IDENTITY, null, c);
+  return out;
+}
+
+/**
+ * Probe (model3d_walk.rs op 966): one geometry emitted as the walk emits it, its owner the record it belongs to, with the
+ * drawing's resources and no placements.
+ */
+export function emitOne(doc: Model, owner: Rec, g: BodyGeometry, m: Xf): Mesh3D[] {
+  const out: Mesh3D[] = [];
+  const base = probeBaseOf(doc);
+  const ctx: Ctx = { doc, fills: base.fills, textures: base.textures, shades: base.shades, layerId: "", out, depth: 0, texture: -1, recessed: false, repeat: 1 };
+  emit(ctx, g, m, owner, "probe");
   return out;
 }
