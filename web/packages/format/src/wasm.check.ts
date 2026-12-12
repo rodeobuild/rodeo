@@ -650,5 +650,39 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   check(held.inUse() && heldNow() === 0, "a trap renews the module at once, even while it held something");
 }
 
+// ---- an answer the module encoded itself, decoded from its memory; then the memory grows --------------------------------
+
+{
+  // op 56 gives its input back through wasm.rs's `encoded` (vwx's op 941 answers so): JavaScript decodes it straight from
+  // the module's memory. Nothing decoded may be a view into that memory: a later call that grows it detaches its buffer.
+  const enc = wasmSlot();
+  await enc.use(bytes);
+  const rand = (n: number): number[] => Array.from({ length: n }, (_, i) => Math.sin(i * 12.9898) * 43758.5453);
+  const value = {
+    meshes: Array.from({ length: 40 }, (_, i) => ({ name: `m${i}`, positions: new Float32Array(rand(300 + i)), indices: new Uint32Array(rand(90).map((x) => Math.abs(Math.floor(x)) % 1000)), at: new Float64Array(rand(16)) })),
+    flags: new Uint8Array(rand(500).map((x) => Math.abs(Math.floor(x)) % 256)),
+    words: new Uint16Array(rand(70).map((x) => Math.abs(Math.floor(x)) % 65536)),
+    signed: new Int32Array(rand(33).map((x) => Math.floor(x))),
+    list: rand(20),
+    text: "an answer",
+  };
+  const typedOf = (v: unknown, out: ArrayBufferView[] = []): ArrayBufferView[] => {
+    if (ArrayBuffer.isView(v)) out.push(v);
+    else if (Array.isArray(v)) for (const x of v) typedOf(x, out);
+    else if (v && typeof v === "object") for (const x of Object.values(v)) typedOf(x, out);
+    return out;
+  };
+  for (const oneBuffer of [false, true]) {
+    const got = enc.strict(56, value, { oneBuffer });
+    check(differ(got, value) === "" && differ(got, enc.strict(0, value, { oneBuffer })) === "", `oneBuffer ${oneBuffer}: an answer the module encoded itself decodes to the value, as the same value sent back by to_bytes`);
+    const lengths = typedOf(got).map((a) => a.byteLength);
+    enc.strict(50, 1);
+    const grew = enc.strict(53, 200) as number;
+    enc.strict(51, 1);
+    const after = typedOf(got);
+    check(grew > 200 * 16 && after.every((a, i) => a.byteLength === lengths[i] && a.buffer.byteLength > 0) && differ(got, value) === "", `oneBuffer ${oneBuffer}: the module's memory grown to ${grew} pages after the decode, every one of the ${after.length} decoded arrays is intact (none was a view into it)`);
+  }
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nall passed");
 process.exit(failures ? 1 : 0);

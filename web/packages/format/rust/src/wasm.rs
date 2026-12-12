@@ -129,6 +129,20 @@ const MAX_RESERVE: usize = 256 << 20;
 thread_local! {
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static HELD: Cell<u32> = const { Cell::new(0) };
+    static ENCODED: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+}
+
+/// An operation's answer it has already encoded, as value.rs's `to_bytes` writes a value. In the module the bytes go
+/// out as they are, and JavaScript decodes the answer from them (the value, not a Uint8Array of its bytes): no copy of
+/// them in the module and none in JavaScript before the decode. A crate used as a library (not wasm32) gets
+/// `Value::Bytes` of them, as before.
+pub fn encoded(bytes: Vec<u8>) -> Value {
+    if cfg!(target_arch = "wasm32") {
+        ENCODED.with(|e| *e.borrow_mut() = Some(bytes));
+        Value::Undefined
+    } else {
+        Value::Bytes(bytes)
+    }
 }
 
 /// Counts `n` more things the module keeps between calls (a file open in it, a drawing opened in it). A crate counts
@@ -179,7 +193,12 @@ pub unsafe fn call(op: u32, p: *mut u8, len: usize, f: fn(u32, Value) -> Result<
     drop(input);
     // the last result's room goes first, so a big model's bytes are not held twice
     OUT.with(|o| *o.borrow_mut() = Vec::new());
-    let (status, bytes) = match parsed.and_then(|v| f(op, v)) {
+    ENCODED.with(|e| *e.borrow_mut() = None);
+    let answer = parsed.and_then(|v| f(op, v));
+    let pre = ENCODED.with(|e| e.borrow_mut().take());
+    let (status, bytes) = match answer {
+        // an answer the operation encoded itself (`encoded`): its bytes are the answer
+        Ok(_) if pre.is_some() => (0, pre.unwrap_or_default()),
         Ok(v) => (0, value::to_bytes(&v)),
         Err(message) if is_to_typescript(&message) => (2, message.as_bytes()[TO_TYPESCRIPT.len()..].to_vec()),
         Err(message) => (1, message.into_bytes()),

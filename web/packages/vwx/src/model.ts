@@ -11,7 +11,7 @@ import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
 import { findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
 import { madeHeader } from "./yearExport.ts";
 import { HeldMirror } from "./heldModel.ts";
-import { NO_WASM, decodeValue } from "@rodeo.build/format";
+import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { anyHeld } from "./held.ts";
 import {
@@ -2791,20 +2791,21 @@ export class Model implements VwxDocument {
    * them. Null leaves the build here: no module, the gate (model3dRouted) says the walk here is as quick, no mirror (past
    * its cap), or the module handed the build back or trapped (then not asked again while the records are these).
    *
-   * The answer's typed arrays are views into one buffer (decodeValue's oneBuffer: GC per buffer made was most of the
-   * decode): nothing transfers a mesh's arrays or reads their buffer whole, and the buffer lives while any mesh kept from
+   * The answer is decoded straight from the module's memory (the walk sends it already encoded, format's `encoded`), its
+   * typed arrays copied out into one new buffer (oneBuffer: GC per buffer made was most of the decode), so nothing
+   * decoded is a view into the module's memory, which a later call's growth would detach: nothing transfers a mesh's arrays or reads their buffer whole, and the buffer lives while any mesh kept from
    * this build does.
    */
   private model3dInModule(): { meshes: Mesh3D[]; kept: KeptModel } | null {
     if (!wasm.inUse() || this.model3dRefused === this.datas || !model3dRouted(this)) return null;
     const held = this.heldMirror();
     if (!held) return null;
-    const out = wasm.call(BUILD_KEPT_OP, [held.id, csgLimit(), currentTurnSteps(), xtAnswersOf(this)]);
+    const out = wasm.call(BUILD_KEPT_OP, [held.id, csgLimit(), currentTurnSteps(), xtAnswersOf(this)], { oneBuffer: true });
     if (out === NO_WASM) {
       this.model3dRefused = this.datas;
       return null;
     }
-    const walk = decodeValue(out as Uint8Array, { oneBuffer: true }) as WalkAnswer & { queued: WalkQueued[] };
+    const walk = out as WalkAnswer & { queued: WalkQueued[] };
     // queueXt(data, xt, box, facesArea(tris), owner) as bodyGeometry calls it, in the order the walk met the bodies
     for (const q of walk.queued) {
       const data = this.recs[q.index].data;

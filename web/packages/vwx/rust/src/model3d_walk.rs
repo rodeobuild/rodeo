@@ -13,7 +13,8 @@
 //!   940  buildModel3d(id, csgMax, steps)      -> Mesh3D[] (keys in the TypeScript's order; typed arrays for the numbers)
 //!   941  buildKept(id, csgMax, steps, answers) -> {index: u32[], outside: u8[], meshCount: u32[], placedCount: u32[]
 //!        (0xffffffff: none), placed: f64[] (def, count pairs of the children in order), meshes: Mesh3D[] (all, in build
-//!        order), placements, queued}: the build as walkLayer walks it, child by child (the children it skips are left out)
+//!        order), placements, queued}: the build as walkLayer walks it, child by child (the children it skips are left out);
+//!        its bytes written by AnswerWriter and sent as they are (format's `wasm::encoded`), decoded by JavaScript in place
 //!   942  the walk of 941 alone, its answer left out: [objects, meshes, queued] (numbers; the timings split 941 with it)
 //!   943  the held Doc and placements alone (no walk): the record count (slice 9l4's memory probe)
 //!   944  the walk as 942, and the bytes it holds (slice 9l5's live-bytes probe; live_probe)
@@ -1744,7 +1745,8 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                     let meshes: usize = objects.iter().map(|o| o.meshes.len()).sum();
                     return Ok(Value::Nums(vec![objects.len() as f64, meshes as f64, queued.len() as f64]));
                 }
-                Ok(Value::Bytes(kept_bytes(objects, &placements, &queued)?))
+                // the answer's bytes go out as they are: JavaScript decodes them from the module's memory
+                Ok(rodeo_format::wasm::encoded(kept_bytes(objects, &placements, &queued)?))
             });
             crate::held_doc::put_memo(id, memo);
             built

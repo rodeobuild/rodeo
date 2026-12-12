@@ -330,6 +330,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         54 => Value::Num(memory_pages()),
         // traps: the module is spent (wasm.check.ts's renewal checks)
         55 => panic!("a trap on purpose"),
+        // the input given back already encoded (wasm.rs's `encoded`, as vwx's op 941 answers): decoded by JavaScript
+        // straight from the module's memory
+        56 => rodeo_format::wasm::encoded(rodeo_format::value::to_bytes(&input)),
         _ => return Err(format!("no operation {op}")),
     })
 }

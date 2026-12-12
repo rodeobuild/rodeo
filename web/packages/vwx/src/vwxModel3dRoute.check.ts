@@ -11,7 +11,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { join } from "node:path";
-import { decodeValue, differ } from "@rodeo.build/format";
+import { differ } from "@rodeo.build/format";
 import { blankDrawing } from "./blank.ts";
 import { csgLimit } from "./csg.ts";
 import { HeldMirror } from "./heldModel.ts";
@@ -53,8 +53,8 @@ function moduleBuild(doc: Model): unknown[] | null {
   const held = HeldMirror.open(doc.datas);
   if (!held) return null;
   try {
-    const out = wasm.strict(941, [held.id, csgLimit(), currentTurnSteps(), xtAnswersOf(doc)]) as Uint8Array;
-    return keptFromWalk(doc, decodeValue(out, { oneBuffer: true }) as WalkAnswer).meshes;
+    const out = wasm.strict(941, [held.id, csgLimit(), currentTurnSteps(), xtAnswersOf(doc)], { oneBuffer: true });
+    return keptFromWalk(doc, out as WalkAnswer).meshes;
   } finally {
     held.close();
   }

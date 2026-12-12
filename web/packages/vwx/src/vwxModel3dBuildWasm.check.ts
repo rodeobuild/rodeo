@@ -15,7 +15,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { decodeValue, differ, HandedToTypeScript } from "@rodeo.build/format";
+import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import { openVwx } from "./index.ts";
 import { readContainer, writeContainer } from "./container.ts";
 import {
@@ -81,9 +81,9 @@ const fail = (what: string, detail: string) => {
 type Outcome = { value: unknown } | { error: string } | { handed: true };
 function outcome(op: number, input: unknown[]): Outcome {
   try {
-    // 941 gives the answer's bytes (slice 9l5): decoded here to the WalkAnswer the build check compares
+    // 941's answer comes decoded (it is sent already encoded, format's `encoded`): the WalkAnswer the build check compares
     const value = wasm.strict(op, input);
-    return { value: op === 941 ? decodeValue(value as Uint8Array) : value };
+    return { value };
   } catch (e) {
     if (e instanceof HandedToTypeScript) {
       handed++;

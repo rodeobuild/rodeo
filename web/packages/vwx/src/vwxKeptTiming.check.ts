@@ -16,7 +16,7 @@
 // Every made-up drawing is checked first: the TypeScript and the module must each give N meshes, or the run fails.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { decodeValue } from "@rodeo.build/format";
+import { decodeValue, differ } from "@rodeo.build/format";
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 import { buildModel3d, currentTurnSteps, keptFromWalk, newKeptModel, xtAnswersOf, type WalkAnswer } from "./model3d.ts";
@@ -168,8 +168,8 @@ for (const arg of args) {
     if (op !== null) r = once(() => wasm.strict(op, [id, csgLimit(), currentTurnSteps(), xt]));
     const after = memory();
     const jsAfter = js();
-    // the answer's size: the bytes the module writes out (941 gives them, exactly sized)
-    const sized = op === BUILD_KEPT ? ` answer bytes ${mb((r.value as Uint8Array).length)} MB` : "";
+    // (941's answer comes decoded now: its bytes' size is op 946's, not printed here)
+    const sized = "";
     const liveNames = op === LIVE_WALK ? ["objects", "caches", "meshes", "payload", "queued", "held", "entries"] : ["objects", "caches", "meshes", "payload", "encoded", "allocated"];
     const shape =
       op === LIVE_WALK || op === LIVE_WHOLE
@@ -220,11 +220,9 @@ for (const arg of args) {
       if (op === BUILD_WALK) walkMs.push(r.ms);
       else {
         wholeMs.push(r.ms);
-        // 941 gives the answer's bytes (the module's encoder, sized once); decoding them is the JavaScript half
-        const bytes = r.value as Uint8Array;
-        const dec = once(() => decodeValue(bytes));
-        decodeMs.push(dec.ms);
-        const got = dec.value as WalkAnswer;
+        // 941's answer is decoded in the call, from the module's memory (format's `encoded`): the decode is timed apart on
+        // the old encoder's bytes (946), which are the same bytes
+        const got = r.value as WalkAnswer;
         if (i === 0) {
           // slice 9l5's comparison: the old encoder (946: format's to_bytes of the answer Value) gives the same bytes. It
           // runs on a drawing of its own, cold like 941's: a warm walk queues no Parasolid bodies again (the memos keep them)
@@ -234,12 +232,13 @@ for (const arg of args) {
           const old = wasm.strict(OLD_ANSWER, [cmpId, limit, steps, xtAnswersOf(cmpDoc)]) as Uint8Array;
           wasm.strict(CLOSE, [cmpId]);
           cancelXt(cmpDoc);
-          if (Buffer.compare(Buffer.from(old), Buffer.from(bytes)) !== 0) {
+          const dec = once(() => decodeValue(old));
+          decodeMs.push(dec.ms);
+          const d = differ(got, dec.value);
+          if (d) {
             failures++;
-            let at = 0;
-            while (at < Math.min(old.length, bytes.length) && old[at] === bytes[at]) at++;
-            console.log(`FAIL ${label}: the answer's ${bytes.length} bytes are not the old encoder's ${old.length}; first difference at ${at}: new ${Array.from(bytes.slice(Math.max(0, at - 12), at + 12))} old ${Array.from(old.slice(Math.max(0, at - 12), at + 12))}`);
-          } else console.log(`${label}: the answer's ${bytes.length} bytes are the old encoder's bytes`);
+            console.log(`FAIL ${label}: the answer is not the old encoder's (${old.length} bytes): ${d}`);
+          } else console.log(`${label}: the answer is the old encoder's ${old.length} bytes, decoded`);
         }
         fillMs.push(once(() => keptFromWalk(mDoc, got)).ms);
         // the same build again on the same held drawing (unchanged records: its Doc and memos are kept)

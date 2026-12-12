@@ -125,6 +125,12 @@ your crate.
    Time the module against the TypeScript in the check. It should be faster on a big file. If it isn't, profile it
    natively (a scratch binary on the rlib, run under `sample` on macOS) before guessing.
 
+   A route check times a fresh instance's first call as well as warm calls, and a gate sized on warm numbers alone is
+   wrong. An import or a first build is a first call, and a module whose memory must grow for the answer pays for it
+   there: cityjson's reader is level warm on a 27.6 MB file but takes 1,206 ms against the TypeScript's 735 on its first
+   call (2026-12-12, cityjsonRoute.check.ts), and wasm.ts renews an instance whose memory passed 64 MB, so the next big
+   call is a first call again. vwxModel3dRoute.check.ts and cityjsonRoute.check.ts time both.
+
    What the module gives back has to become JavaScript objects on the other side, and that costs about as much as
    the TypeScript spends making them. A reader whose work is mostly making many small objects from little parsing (a
    DWF sheet of simple polylines) can't win, however fast its Rust: keep its TypeScript in the editor and say so on
@@ -164,6 +170,14 @@ your crate.
    typed arrays never have their `buffer` transferred or read whole can pass `decodeValue(bytes, { oneBuffer: true })`:
    every typed array a view into one buffer made once (the same answer in a process holding the drawing: 2,475 ms to
    442). `format/src/wireBytes.check.ts` decodes every value both ways and writes each back to the same bytes.
+
+   An operation that writes its answer's bytes itself (vwx's op 941, model3d_walk.rs's AnswerWriter) gives them with
+   `rodeo_format::wasm::encoded(bytes)`, not `Value::Bytes`: they go out as they are and JavaScript decodes the answer
+   straight from the module's memory, so the answer is not copied in the module (to_bytes of a Bytes value) nor out
+   to a Uint8Array before the decode (941 on 100,000 made-up sweeps: the process peaks at 3.4 GB, not 4.5, in about the same time). Every decode copies out:
+   strings are made, and typed arrays are copied into their own buffers or, with oneBuffer, into one new buffer, never
+   left as views into the module's memory, which a later call's growth detaches (`format/src/wasm.check.ts` grows the
+   memory after such a decode and checks every array). A crate used as a library gets `Value::Bytes` of them, as before.
 10. **What stays TypeScript.** Writers that take the editor's live drawing (an `EditSession`, the vwx `doc`) and
    anything that needs the DOM or a canvas. Port the readers and the pure functions: bytes in, plain values out.
 

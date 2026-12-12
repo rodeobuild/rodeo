@@ -12,7 +12,6 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
-import { decodeValue } from "@rodeo.build/format";
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 import { buildModel3d, countMeshRecords, currentTurnSteps, keptFromWalk, newKeptModel, xtAnswersOf } from "./model3d.ts";
@@ -143,9 +142,10 @@ for (const arg of process.argv.slice(2)) {
       if (!held.value) throw new Error(`${label}: the mirror is not held (over its cap, or the module is not in use)`);
       const mirror = held.value as HeldMirror;
       const xt = once(() => xtAnswersOf(doc));
-      const walk = once(() => wasm.strict(BUILD_KEPT, [mirror.id, csgLimit(), currentTurnSteps(), xt.value]));
-      // VWX_ONE_BUFFER=1 decodes with format's oneBuffer (every typed array a view into one buffer)
-      const dec = once(() => decodeValue(walk.value as Uint8Array, { oneBuffer: process.env.VWX_ONE_BUFFER === "1" }));
+      // 941's answer is decoded in the call, straight from the module's memory (format's `encoded`), so its "941" time
+      // holds the decode; VWX_ONE_BUFFER=0 decodes without oneBuffer (each typed array its own buffer)
+      const walk = once(() => wasm.strict(BUILD_KEPT, [mirror.id, csgLimit(), currentTurnSteps(), xt.value], { oneBuffer: process.env.VWX_ONE_BUFFER !== "0" }));
+      const dec = { ms: 0, value: walk.value };
       const fill = once(() => keptFromWalk(doc, dec.value as never));
       meshesMod = (fill.value as { meshes: unknown[] }).meshes.length;
       modMs.push(held.ms + xt.ms + walk.ms + dec.ms + fill.ms);
