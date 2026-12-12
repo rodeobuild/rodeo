@@ -89,7 +89,7 @@ pub struct WalkRes {
 
 /// rgbAt(values, at): #rrggbb from three channels (0 to 255, or 0 to 65535 when any is above 255); None when a channel
 /// is not a finite number.
-fn rgb_at(values: &[RecordField], at: usize) -> Option<String> {
+pub(crate) fn rgb_at(values: &[RecordField], at: usize) -> Option<String> {
     let mut channels = [0.0f64; 3];
     for (k, c) in channels.iter_mut().enumerate() {
         match values.get(at + k).map(|f| &f.value) {
@@ -153,8 +153,8 @@ fn shades_of(tree: &Tree, i: usize, formats: &HashMap<u32, FormatDef>, has_image
 
 /// textureImages(r): the first image and the first transparency mask among a texture's picture shaders, in the breadth-first
 /// order of the TypeScript's queue. Each is (mime, bytes).
-type Picture<'a> = (&'static str, &'a [u8]);
-fn images_of<'a>(tree: &Tree<'a, '_>, i: usize, names: &HashMap<u32, String>) -> R<(Option<Picture<'a>>, Option<Picture<'a>>)> {
+pub(crate) type Picture<'a> = (&'static str, &'a [u8]);
+pub(crate) fn images_of<'a>(tree: &Tree<'a, '_>, i: usize, names: &HashMap<u32, String>) -> R<(Option<Picture<'a>>, Option<Picture<'a>>)> {
     let mut queue: VecDeque<(usize, String)> = tree.children(i).iter().map(|&c| (c, String::new())).collect();
     let mut image: Option<Picture<'a>> = None;
     let mut mask: Option<Picture<'a>> = None;
@@ -213,7 +213,7 @@ struct Cand<T> {
 
 /// folderOf(r, names): the names of the folder records above a resource, from the top down, the empty ones left out,
 /// joined by "/".
-fn folder_of(tree: &Tree, i: usize, names: &HashMap<u32, String>) -> String {
+pub(crate) fn folder_of(tree: &Tree, i: usize, names: &HashMap<u32, String>) -> String {
     let mut parts: Vec<&str> = Vec::new();
     let mut p = tree.parent_of(i);
     while let Some(q) = p {
@@ -231,7 +231,7 @@ fn folder_of(tree: &Tree, i: usize, names: &HashMap<u32, String>) -> String {
 /// tileFill(r) is not null: the tile's repeat (its two vectors) is finite and not flat, and its groups hold at least one
 /// shape the walk can read (a shape with a weightless pen, a preview, a text or an image are left out). Every shape is
 /// read as readResources reads it, so a reader that would throw throws here too.
-fn tile_present(tree: &Tree, i: usize) -> R<bool> {
+pub(crate) fn tile_present(tree: &Tree, i: usize) -> R<bool> {
     let d = tree.data[i];
     if d.len() < TILE_V + 16 {
         return Ok(false);

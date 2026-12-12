@@ -25,7 +25,8 @@ import { cancelXt } from "./parasolid.ts";
 import type { Model } from "./model.ts";
 import { wasm } from "./wasm.ts";
 
-await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
+// VWX_WASM names another build of the module (the base commit's, to compare); the default is this package's vwx.wasm
+await wasm.use(readFileSync(process.env.VWX_WASM ?? new URL("../vwx.wasm", import.meta.url)));
 if (!wasm.inUse()) throw new Error("vwx.wasm did not start");
 
 const OPEN_RECORDS = 704;
@@ -107,6 +108,7 @@ for (const arg of args) {
   const wholeMs: number[] = [];
   const decodeMs: number[] = [];
   const fillMs: number[] = [];
+  const againMs: number[] = [];
   const tsMs: number[] = [];
   let counts = "";
   let tsMeshes = -1;
@@ -134,6 +136,9 @@ for (const arg of args) {
         const encoded = encodeValue(got);
         decodeMs.push(once(() => decodeValue(encoded)).ms);
         fillMs.push(once(() => keptFromWalk(mDoc, got)).ms);
+        // the same build again on the same held drawing (unchanged records: its Doc and memos are kept)
+        const again = once(() => wasm.strict(BUILD_KEPT, [id, limit, steps, xt])).ms;
+        againMs.push(again);
         if (i === 1) {
           const meshes = got.meshes.length;
           counts = `module: ${got.index.length} objects, ${meshes} meshes, ${got.placements.length} placed definitions`;
@@ -158,11 +163,12 @@ for (const arg of args) {
     whole: best(wholeMs),
     decode: best(decodeMs),
     fill: best(fillMs),
+    again: best(againMs),
     ts: best(tsMs),
   };
   const f = (x: number): string => x.toFixed(1).padStart(9);
   console.log(
-    `${(size / 1e6).toFixed(1).padStart(7)} MB  mirror open ${f(b.open)}  walk ${f(b.walk)}  whole ${f(b.whole)}  encode ${f(b.whole - b.walk - b.decode)}  decode ${f(b.decode)}  fill ${f(b.fill)}  TypeScript cold kept ${f(b.ts)} ms  ${label}`,
+    `${(size / 1e6).toFixed(1).padStart(7)} MB  mirror open ${f(b.open)}  walk ${f(b.walk)}  whole ${f(b.whole)}  encode ${f(b.whole - b.walk - b.decode)}  decode ${f(b.decode)}  fill ${f(b.fill)}  again ${f(b.again)}  TypeScript cold kept ${f(b.ts)} ms  ${label}`,
   );
   console.log(`   ${counts}`);
 }

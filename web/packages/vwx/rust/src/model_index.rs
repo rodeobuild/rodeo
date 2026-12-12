@@ -799,6 +799,41 @@ pub(crate) fn walks_of(doc: &Doc<'_, '_>) -> R<Rc<Vec<Vec<(bool, u32)>>>> {
     built
 }
 
+/// drawnBox's box of one layer: the union of its listed objects' bounds (`o.bounds ?? o.shape.bbox`, the finite ones,
+/// in the index's order), the layer found by id as Model.index's byLayer finds it (the last layer under an id). None
+/// when the drawing has no such layer or nothing in it has a finite box; handed over when the layer's list hands
+/// anything over (its marker has no bounds).
+pub(crate) fn layer_box(doc: &Doc<'_, '_>, layer_id: &str, units: Option<&str>) -> R<Option<crate::types::BBox>> {
+    let Some(k) = doc.layer_recs.iter().rposition(|&l| doc.tree.guid(l) == layer_id) else { return Ok(None) };
+    let idx = index_of(doc, units);
+    let list = idx[k].as_ref().map_err(|e| e.clone())?;
+    let mut b: Option<crate::types::BBox> = None;
+    for o in list {
+        if matches!(field(o, "handOver"), Value::Bool(true)) {
+            return Err(to_typescript("a layer whose object list hands an object over"));
+        }
+        let ob = match field(o, "bounds") {
+            Value::Undefined | Value::Null => match field(o, "shape") {
+                sh @ Value::Obj(_) => field(sh, "bbox"),
+                _ => continue,
+            },
+            v => v,
+        };
+        if !matches!(ob, Value::Obj(_)) {
+            continue;
+        }
+        let ob = crate::types::BBox::from_value(ob);
+        if ![ob.x0, ob.y0, ob.x1, ob.y1].iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        b = Some(match b {
+            Some(x) => S::union_box(&x, &ob),
+            None => ob,
+        });
+    }
+    Ok(b)
+}
+
 /// Model.objects(layerId) for the layer record `layer`, as the visitor gives it, with the markers of what is left out.
 fn objects_of_layer(doc: &Doc<'_, '_>, layer: usize, units: Option<&str>) -> R<Vec<Value>> {
     let layer_id = doc.tree.guid(layer);

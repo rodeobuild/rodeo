@@ -45,7 +45,7 @@ const fail = (what: string, detail: string): void => {
   failures++;
   if (shown.length < 30) shown.push(`${what}: ${detail}`);
 };
-const counts = { layers: 0, sheets: 0, planViews: 0, designViews: 0, viaLayers: 0, cropped: 0, styles: 0, handedViz: 0, handedBox: 0, errors: 0 };
+const counts = { layers: 0, sheets: 0, planViews: 0, designViews: 0, viaLayers: 0, cropped: 0, styles: 0, handedViz: 0, handedBox: 0, errors: 0, fromIndex: 0 };
 
 /** Compares every layer's viewports and every sheet's viewportStyles of `m` with the module's. */
 function compareModel(label: string, m: Model): void {
@@ -79,6 +79,15 @@ function compareModel(label: string, m: Model): void {
       else counts.planViews++;
       if (v.clip.outline) counts.cropped++;
       counts.viaLayers += v.layers.filter((x) => x.via).length;
+    }
+    // the boxes read from the module's own object index (the drawing's units given instead of the boxes)
+    const own = mod(1100, [held.id, [l.id], null, m.info.units ?? ""]);
+    if ("handed" in own) fail(`${label} layer ${l.name}`, `handed over with the units: ${own.handed}`);
+    else if (!("value" in own)) fail(`${label} layer ${l.name}`, `error with the units: ${own.error}`);
+    else {
+      const dd = differ((own.value as unknown[])[0], views);
+      if (dd) fail(`${label} layer ${l.name} (boxes from the module's index)`, dd);
+      else if (l.kind !== "sheet" && views.length) counts.fromIndex++;
     }
     // without the boxes, a layer whose design-layer viewports need them is handed over, and any other reads the same
     if (l.kind !== "sheet") {
@@ -154,7 +163,7 @@ console.log(`made-up drawings and edits: ${((performance.now() - t0) / 1000).toF
 console.log(
   `compared: ${counts.layers} layers (${counts.sheets} sheets), ${counts.planViews} plan viewports (${counts.cropped} cropped by an outline), ` +
     `${counts.designViews} design-layer viewports (${counts.viaLayers} layers through one), ${counts.styles} sheets with styles, ${counts.errors} errors; ` +
-    `handed over: ${counts.handedViz} with data visualisations, ${counts.handedBox} design layers without their boxes (as they must be)`,
+    `handed over: ${counts.handedViz} with data visualisations, ${counts.handedBox} design layers without their boxes (as they must be); ${counts.fromIndex} design layers with their boxes from the module's index`,
 );
 if (counts.planViews === 0) fail("coverage", "no plan viewport compared");
 
@@ -187,6 +196,13 @@ function timing(label: string, open: () => EditSession): void {
     wasm.call(1100, [held.id, ids, boxes]);
   });
   const modOne = best(5, () => wasm.call(1100, [held.id, ids, boxes]));
+  // the boxes from the module's own index: cold builds the Doc and the index of every layer; warm keeps them
+  const units = m.info.units ?? "";
+  const ownCold = best(5, () => {
+    dropDoc(held.id);
+    wasm.call(1100, [held.id, ids, null, units]);
+  });
+  const ownWarm = best(5, () => wasm.call(1100, [held.id, ids, null, units]));
   const stCold = best(5, () => {
     drop();
     for (const id of sheetIds) m.viewportStyles(id);
@@ -197,11 +213,11 @@ function timing(label: string, open: () => EditSession): void {
   });
   const stMod = best(5, () => wasm.call(1101, [held.id, sheetIds]));
   console.log(
-    `| ${label} | ${ids.length} (${sheetIds.length} sheets) | ${tsCold.toFixed(2)} | ${tsWarm.toFixed(3)} | ${modCold.toFixed(2)} | ${modOne.toFixed(2)} | ${stCold.toFixed(2)} | ${stModCold.toFixed(2)} | ${stMod.toFixed(2)} |`,
+    `| ${label} | ${ids.length} (${sheetIds.length} sheets) | ${tsCold.toFixed(2)} | ${tsWarm.toFixed(3)} | ${modCold.toFixed(2)} | ${modOne.toFixed(2)} | ${ownCold.toFixed(2)} | ${ownWarm.toFixed(2)} | ${stCold.toFixed(2)} | ${stModCold.toFixed(2)} | ${stMod.toFixed(2)} |`,
   );
 }
-console.log("| drawing | layers | viewports TS cold ms | TS warm | module cold | module warm | viewportStyles TS cold | module cold | module warm |");
-console.log("|---|---|---|---|---|---|---|---|---|");
+console.log("| drawing | layers | viewports TS cold ms | TS warm | module cold | module warm | module, own boxes, cold | warm | viewportStyles TS cold | module cold | module warm |");
+console.log("|---|---|---|---|---|---|---|---|---|---|---|");
 if (largest) timing(largest.path.split("/").pop()!, () => openVwx(new Uint8Array(readFileSync(largest!.path)), "largest.vwx"));
 timing(`made-up, ${BIG} objects`, () => madeUp(7, BIG, 4, 6));
 

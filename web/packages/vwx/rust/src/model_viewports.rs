@@ -4,19 +4,20 @@
 //! data visualisations of a sheet's sections and details give (viewportStyles). Values, and the order of every key, are
 //! the TypeScript's; an error the TypeScript throws (a record too short for a read) is the same message here.
 //!
-//! Two reads go through the drawing's object index (Model.index: each object's bounds and its ObjectInfo), which has no
-//! Rust reader in this slice, so they are taken from the caller or handed to the TypeScript:
+//! Two reads go through the drawing's object index (Model.index: each object's bounds and its ObjectInfo):
 //!   - a design-layer viewport's clip is the box round what it draws (drawnBox): the union of the bounds of each shown
-//!     layer's objects, as drawnBox takes them (`o.bounds ?? o.shape.bbox`, finite ones, in the index's order). The caller
-//!     passes these per layer id (`boxes`); without them, a layer holding a design-layer viewport is handed over.
+//!     layer's objects, as drawnBox takes them (`o.bounds ?? o.shape.bbox`, finite ones, in the index's order). Read
+//!     from the module's own index (model_index.rs's layer_box) when the caller gives the drawing's units, else taken
+//!     from the caller per layer id (`boxes`); with neither, a layer holding a design-layer viewport is handed over.
 //!   - a viewport whose data visualisations the drawing has (vizStyles on a sheet's plan viewport, viewportStyles on its
 //!     sections and details) styles objects through their ObjectInfo: handed over. One whose visualisations the drawing
 //!     doesn't hold is read here (its styles are absent, as the TypeScript's).
 //!
 //! Operations (the input is an array, its items the arguments in order; lib.rs sends 1100 to 1139 here):
-//!  1100 viewports(id, layerIds, boxes?)  -> ViewportView[][]: Model.viewports(layerId) for each id in order (a layer the
-//!                                          drawing doesn't have gives []). `boxes`: a Map of layer id to its objects'
-//!                                          box (or null when none is finite), or null/undefined when not given
+//!  1100 viewports(id, layerIds, boxes?, units?)  -> ViewportView[][]: Model.viewports(layerId) for each id in order (a
+//!                                          layer the drawing doesn't have gives []). `boxes`: a Map of layer id to its
+//!                                          objects' box (or null when none is finite), or null/undefined when not
+//!                                          given; `units` (DocumentInfo.units): the boxes read from the module's index
 //!  1101 viewportStyles(id, layerIds)     -> (Map<object id, StyleOverride> | null)[]: Model.viewportStyles(layerId) for
 //!                                          each id in order
 //! 1102 to 1109 are model_gather.rs's; 1110 to 1139 are free.
@@ -37,6 +38,23 @@ use crate::model_layers::{layer_kind_at, visibility};
 use crate::model_sheet::{both_show, union_box, viewport_crop, viewport_placement, viewport_rotation, Crop};
 use crate::model_tree::{object_walk, Tree, R};
 use crate::types::{Affine, BBox, Pt};
+
+/// Where drawnBox takes each layer's box: the caller's Map, or the module's object index (with the drawing's units).
+enum Boxes<'v> {
+    Given(&'v Value),
+    Index(String),
+    None,
+}
+
+impl<'v> Boxes<'v> {
+    fn of(boxes: &'v Value, units: &Value) -> Boxes<'v> {
+        match (boxes, units) {
+            (Value::Map(_), _) => Boxes::Given(boxes),
+            (_, Value::Str(u)) => Boxes::Index(u.clone()),
+            _ => Boxes::None,
+        }
+    }
+}
 
 /// geometry.ts's VIEWPORT (122), model.ts's GROUP (11) and SHEET_KIND (2)
 const VIEWPORT: u32 = 122;
@@ -251,7 +269,7 @@ impl<'d, 'a, 'l> Views<'d, 'a, 'l> {
     }
 
     /// designViews: the design-layer viewports on a design layer; `boxes` is each layer's objects' box (drawnBox's b).
-    fn design_views(&mut self, layer: usize, boxes: &Value) -> R<Vec<View>> {
+    fn design_views(&mut self, layer: usize, boxes: &Boxes) -> R<Vec<View>> {
         let mut out = Vec::new();
         for r in self.dlvps_on(layer) {
             let (shows_layers, shows_classes) = self.doc.dlvp_shows(r)?.expect("dlvpsOn gives design-layer viewports");
@@ -260,7 +278,7 @@ impl<'d, 'a, 'l> Views<'d, 'a, 'l> {
                 layers.extend(self.viewport_layers(l, vis, &shows_classes, None, &[r])?);
             }
             let m = read_plugin_matrix(self.t().data[r])?;
-            let clip = drawn_box(&m, &layers, boxes)?.unwrap_or(BBox { x0: m.e, y0: m.f, x1: m.e, y1: m.f });
+            let clip = drawn_box(self.doc, &m, &layers, boxes)?.unwrap_or(BBox { x0: m.e, y0: m.f, x1: m.e, y1: m.f });
             let scale = dview::f64(self.t().data[layer], LAYER_SCALE)?;
             out.push(View { id: self.t().guid(r), m, clip: ClipOut::Box(clip), uncropped: true, scale, layers, classes: shows_classes.clone() });
         }
@@ -268,7 +286,7 @@ impl<'d, 'a, 'l> Views<'d, 'a, 'l> {
     }
 
     /// viewports(layerId)
-    fn viewports(&mut self, id: &str, boxes: &Value) -> R<Vec<View>> {
+    fn viewports(&mut self, id: &str, boxes: &Boxes) -> R<Vec<View>> {
         let Some(layer) = self.layer_rec(id) else { return Ok(Vec::new()) };
         let d = self.t().data[layer];
         if d.get(layer_kind_at(d)).copied() == Some(SHEET_KIND) {
@@ -296,17 +314,24 @@ impl<'d, 'a, 'l> Views<'d, 'a, 'l> {
 }
 
 /// drawnBox: the box round what a viewport placed by m draws of its layers, or None when they hold nothing. Each
-/// layer's own box comes from `boxes` (a Map of layer id to box or null); without it, the read is handed over.
-fn drawn_box(m: &Affine, layers: &[Shown], boxes: &Value) -> R<Option<BBox>> {
-    if !matches!(boxes, Value::Map(_)) {
-        return Err(to_typescript("a design-layer viewport's box reads the object index, not in Rust yet (no boxes given)"));
+/// layer's own box comes from `boxes`: the caller's Map of layer id to box or null, or the module's object index;
+/// with neither, the read is handed over.
+fn drawn_box(doc: &Doc, m: &Affine, layers: &[Shown], boxes: &Boxes) -> R<Option<BBox>> {
+    if matches!(boxes, Boxes::None) {
+        return Err(to_typescript("a design-layer viewport's box reads the object index (neither boxes nor units given)"));
     }
     let mut out: Option<BBox> = None;
     for s in layers {
-        let b = boxes.entries().into_iter().find(|(k, _)| k.as_str() == Some(s.id.as_str())).map(|(_, v)| v);
-        let b = match b {
-            Some(v @ Value::Obj(_)) => BBox::from_value(v),
-            _ => continue,
+        let b = match boxes {
+            Boxes::Given(map) => match map.entries().into_iter().find(|(k, _)| k.as_str() == Some(s.id.as_str())).map(|(_, v)| v) {
+                Some(v @ Value::Obj(_)) => BBox::from_value(v),
+                _ => continue,
+            },
+            Boxes::Index(units) => match crate::model_index::layer_box(doc, &s.id, Some(units))? {
+                Some(b) => b,
+                None => continue,
+            },
+            Boxes::None => continue,
         };
         let placed = match &s.via {
             Some(v) => compose_affine(m, &v.m),
@@ -381,10 +406,10 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
     let ids = ids_of(input.at(1));
     match op {
         1100 => with_views(id, |v| {
-            let boxes = input.at(2);
+            let boxes = Boxes::of(input.at(2), input.at(3));
             let mut out = Vec::with_capacity(ids.len());
             for l in &ids {
-                out.push(Value::Arr(v.viewports(l, boxes)?.iter().map(view_value).collect()));
+                out.push(Value::Arr(v.viewports(l, &boxes)?.iter().map(view_value).collect()));
             }
             Ok(Value::Arr(out))
         }),

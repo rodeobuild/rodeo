@@ -1,0 +1,447 @@
+//! model.ts's Model.resources() (resources.ts's readResources) on a drawing held in the module, for the writers' gather:
+//! every named record of a resource type, with its folder, preview, preview sizes and its kind's reading (a hatch's
+//! lines, a gradient's stops, a text style, a texture's shaders, image and mask, whether a record format is a shader's),
+//! sorted as the TypeScript sorts them (kind, then folder, then name, by localeCompare, record order kept on ties).
+//! Values, and the order of every key, are the TypeScript's; an error a reader throws is the same message here.
+//!
+//! localeCompare is the engine's collation (ICU, the root order for English). For printable ASCII (U+0020 to U+007E)
+//! it is a table: each character has one primary weight (space, then punctuation and symbols in the collation's own
+//! order, then digits, then letters without case) and a tertiary one (a capital after its small letter), compared
+//! primary first over the whole string, then tertiary. The table was taken from Node's ICU 77.1 and is checked against
+//! localeCompare on random strings (op 1111). A drawing with any resource kind, folder or name outside it is handed to
+//! the TypeScript, as is a tile whose motif reads (tileFill is not ported).
+//!
+//! `resources` gives the list typed, its pictures borrowed from the held records, for the writers' gather in Rust.
+//!
+//! Operations (lib.rs sends 1110 to 1112 here):
+//!  1110 resources(id)          -> ResourceInfo[]: Model.resources() of the held drawing `id`
+//!  1112 resourceCount(id)     -> number: the list built in the module and not crossed (what a Rust caller pays)
+//!  1111 collate(pairs)         -> number[]: Math.sign(a.localeCompare(b)) for each [a, b], or handed over when a string
+//!                                 is not printable ASCII (the check's probe of the table)
+
+use std::cmp::Ordering;
+use std::collections::HashMap;
+
+use rodeo_format::wasm::to_typescript;
+use rodeo_format::{js, Obj, Value};
+
+use crate::dview;
+use crate::model_doc::{with_doc, Doc};
+use crate::model_resources::{folder_of, images_of, rgb_at, tile_present};
+use crate::params::{read_values, record_format, FormatDef, Kind, RecVal, RecordField};
+use crate::resources::{embedded_image, image_pixels, preview_size, read_gradient, read_hatch, read_text_style, Hatch, Stop, TextStyle};
+
+type R<T> = Result<T, String>;
+
+/// RESOURCE_TYPES: a resource's record type and its kind.
+const KINDS: [(u32, &str); 15] = [
+    (16, "symbol"),
+    (18, "worksheet"),
+    (19, "material"),
+    (47, "record-format"),
+    (66, "hatch"),
+    (96, "line-type"),
+    (97, "texture"),
+    (102, "slab-style"),
+    (106, "render-style"),
+    (107, "roof-style"),
+    (108, "tile"),
+    (109, "text-style"),
+    (115, "background"),
+    (120, "gradient"),
+    (127, "wall-style"),
+];
+const NAME_INDEX_AT: usize = 0x1a;
+const PREVIEW: u32 = 119;
+/// a texture shader's settings: a data record (48), its format's name index at RECORD_FORMAT
+const RECORD: u32 = 48;
+const RECORD_FORMAT: usize = 0x50;
+/// a type-76 list: a texture shader's record formats sit in one tagged TMFH at +0x50
+const LIST: u32 = 76;
+const LIST_TAG: usize = 0x50;
+const TEXTURE_SIZE: usize = 0x5a;
+const MM_PER_INCH: f64 = 25.4;
+
+const FAMILY_COLOR: f64 = 1.0;
+const FAMILY_REFLECTIVITY: f64 = 2.0;
+const FAMILY_TRANSPARENCY: f64 = 3.0;
+const FAMILY_BUMP: f64 = 4.0;
+const PLAIN_COLOR_LAYOUT: [u32; 7] = [1, 1, 1, 1, 1, 1, 3];
+const IMAGE_COLOR_LAYOUT: [u32; 9] = [1, 1, 1, 1, 1, 1, 1, 1, 2];
+const PLAIN_TRANSPARENCY_LAYOUT: [u32; 4] = [1, 1, 1, 3];
+
+/// localeCompare's primary weight of each printable ASCII character, from U+0020: the order is
+/// ` _-,;:!?.'"()[]{}@*/\&#%`^+<=>|~$0123456789aAbBcC…zZ` (a letter and its capital share a weight).
+const PRIMARY: [u8; 95] = [
+    0, 6, 10, 22, 32, 23, 21, 9, 11, 12, 18, 26, 3, 2, 8, 19, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 5, 4, 27, 28, 29, 7, 17, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64,
+    65, 66, 67, 68, 13, 20, 14, 25, 1, 24, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 15, 30, 16, 31,
+];
+
+/// Whether localeCompare's table covers `s` (printable ASCII only).
+fn collatable(s: &str) -> bool {
+    s.bytes().all(|b| (0x20..=0x7e).contains(&b))
+}
+
+/// a.localeCompare(b)'s sign for two collatable strings: the primary weights over the whole strings, then the tertiary
+/// (a capital after its small letter).
+fn collate(a: &str, b: &str) -> Ordering {
+    let p = |s: &str| s.bytes().map(|c| PRIMARY[(c - 0x20) as usize]).collect::<Vec<u8>>();
+    match p(a).cmp(&p(b)) {
+        Ordering::Equal => {
+            let t = |s: &str| s.bytes().map(|c| c.is_ascii_uppercase() as u8).collect::<Vec<u8>>();
+            t(a).cmp(&t(b))
+        }
+        o => o,
+    }
+}
+
+/// isShaderFormat: a record format is a texture shader's settings format when its list is tagged TMFH; one with no
+/// list goes by its name.
+fn is_shader_format(doc: &Doc, i: usize, name: &str) -> bool {
+    let t = &doc.tree;
+    match t.parent_of(i) {
+        None => match name.strip_prefix("NNA") {
+            Some(rest) => rest.starts_with("Maxon ") || rest == "Preview Object Options" || rest == "Shadow Options",
+            None => false,
+        },
+        Some(p) => {
+            let d = t.data[p];
+            t.ty(p) == LIST && d.len() >= LIST_TAG + 4 && &d[LIST_TAG..LIST_TAG + 4] == b"TMFH"
+        }
+    }
+}
+
+/// shaderKind: the prototype's name in its family, or "#<prototype>".
+fn shader_kind(family: f64, prototype: f64) -> String {
+    let name = match (family as i64, prototype as i64) {
+        _ if family.fract() != 0.0 || prototype.fract() != 0.0 => None,
+        (1, 40) => Some("Plain"),
+        (1, 41) => Some("Image"),
+        (1, 42) => Some("Fresnel"),
+        (1, 43) => Some("Noise"),
+        (1, 44) => Some("Tiles"),
+        (1, 45) => Some("Bricks"),
+        (1, 46) => Some("Pavement"),
+        (2, 30) => Some("Image"),
+        (2, 31) => Some("Mirror"),
+        (2, 32) => Some("Fresnel"),
+        (2, 33) => Some("Noise"),
+        (2, 34) => Some("Tiles"),
+        (2, 35) => Some("Plastic"),
+        (2, 36) => Some("Bricks"),
+        (2, 37) => Some("Pavement"),
+        (2, 38) => Some("Glow"),
+        (2, 39) => Some("Backlit"),
+        (2, 40) => Some("Anisotropic"),
+        (3, 10) => Some("Plain"),
+        (3, 11) => Some("Color"),
+        (3, 12) => Some("Image"),
+        (3, 13) => Some("Glass"),
+        (3, 14) => Some("Noise"),
+        (3, 15) => Some("Tiles"),
+        (3, 16) => Some("Bricks"),
+        (3, 17) => Some("Pavement"),
+        (3, 18) => Some("Rectangular Mask"),
+        (3, 19) => Some("Image Mask"),
+        (4, 41) => Some("Image"),
+        (4, 42) => Some("Noise"),
+        (4, 43) => Some("Tiles"),
+        (4, 44) => Some("Bricks"),
+        (4, 45) => Some("Pavement"),
+        _ => None,
+    };
+    match name {
+        Some(n) => n.to_string(),
+        None => {
+            let mut s = String::from("#");
+            js::push_num(&mut s, prototype);
+            s
+        }
+    }
+}
+
+fn layout_is(fmt: &FormatDef, layout: &[u32]) -> bool {
+    fmt.fields.len() == layout.len() && fmt.fields.iter().zip(layout).all(|(f, &t)| f.ty == t)
+}
+
+fn kind_only(kind: &str) -> Obj {
+    Obj::new().set("kind", kind)
+}
+
+fn rgb_value(values: &[RecordField], at: usize) -> Value {
+    rgb_at(values, at).map(Value::Str).unwrap_or(Value::Undefined)
+}
+
+/// textureShadersOf + textureShaders: what a texture's shader records say, the first of each family deciding it, in the
+/// order the families first come (the object's keys are set in that order).
+fn texture_shaders(doc: &Doc, formats: &HashMap<u32, FormatDef>, i: usize) -> R<Value> {
+    let t = &doc.tree;
+    let mut out = Obj::new();
+    let mut seen: Vec<f64> = Vec::new();
+    for &c in t.children(i) {
+        let d = t.data[c];
+        if t.ty(c) != RECORD || d.len() < RECORD_FORMAT + 2 {
+            continue;
+        }
+        let Some(fmt) = formats.get(&(record_format(d)? as u32)) else { continue };
+        // readShaderRecord
+        if fmt.fields.len() < 3 || fmt.fields[..3].iter().any(|f| f.kind != Some(Kind::Integer)) {
+            continue;
+        }
+        let Some(values) = read_values(d, fmt)? else { continue };
+        let mut first = [0.0f64; 3];
+        for (k, slot) in first.iter_mut().enumerate() {
+            match values.get(k).map(|f| &f.value) {
+                Some(RecVal::Num(n)) => *slot = *n,
+                _ => return Err(to_typescript("a shader's integer field that is not a number")),
+            }
+        }
+        let [family, prototype, _version] = first;
+        if seen.iter().any(|&f| f == family || (f.is_nan() && family.is_nan())) {
+            continue;
+        }
+        seen.push(family);
+        let kind = shader_kind(family, prototype);
+        if family == FAMILY_COLOR {
+            let v = if prototype == 40.0 && layout_is(fmt, &PLAIN_COLOR_LAYOUT) {
+                kind_only(&kind).set("rgb", rgb_value(&values, 3))
+            } else if prototype == 41.0 && layout_is(fmt, &IMAGE_COLOR_LAYOUT) {
+                kind_only(&kind).set("rgb", rgb_value(&values, 5))
+            } else {
+                kind_only(&kind)
+            };
+            out = out.set("color", v);
+        } else if family == FAMILY_REFLECTIVITY {
+            out = out.set("reflectivity", kind_only(&kind));
+        } else if family == FAMILY_TRANSPARENCY {
+            let opacity = match values.get(3).map(|f| &f.value) {
+                Some(RecVal::Num(n)) if n.is_finite() => Some(*n),
+                _ => None,
+            };
+            let v = match opacity {
+                Some(o) if prototype == 10.0 && layout_is(fmt, &PLAIN_TRANSPARENCY_LAYOUT) => kind_only(&kind).set("percent", o * 100.0),
+                _ => kind_only(&kind),
+            };
+            out = out.set("transparency", v);
+        } else if family == FAMILY_BUMP {
+            out = out.set("bump", kind_only(&kind));
+        }
+    }
+    Ok(out.into())
+}
+
+fn size_value(w: u32, h: u32) -> Value {
+    Obj::new().set("width", w as f64).set("height", h as f64).into()
+}
+
+fn hatch_value(h: &Hatch) -> Value {
+    let lines = h
+        .lines
+        .iter()
+        .map(|l| {
+            Obj::new()
+                .set("base", Obj::new().set("x", l.base.x).set("y", l.base.y))
+                .set("period", Obj::new().set("x", l.period.x).set("y", l.period.y))
+                .set("offset", Obj::new().set("x", l.offset.x).set("y", l.offset.y))
+                .set("dash", l.dash)
+                .set("color", l.color as f64)
+                .set("weight", l.weight as f64)
+                .into()
+        })
+        .collect();
+    Obj::new().set("lines", Value::Arr(lines)).set("page", h.page).set("background", h.background as f64).into()
+}
+
+fn stops_value(stops: &[Stop]) -> Value {
+    Value::Arr(stops.iter().map(|s| Obj::new().set("at", s.at).set("color", s.color.as_str()).set("opacity", s.opacity).set("midpoint", s.midpoint).into()).collect())
+}
+
+fn text_style_value(t: &TextStyle) -> Value {
+    Obj::new().set("fontIndex", t.font_index as f64).set("points", t.points).set("hAlign", t.h_align as f64).set("vAlign", t.v_align as f64).into()
+}
+
+/// A picture a resource holds: its mime type and its bytes, borrowed from the held records.
+pub type Picture<'a> = (&'static str, &'a [u8]);
+
+/// What a resource's kind reads (the optional fields of its ResourceInfo).
+pub enum Reading<'a> {
+    None,
+    ShaderFormat,
+    Hatch(Hatch),
+    Gradient(Vec<Stop>),
+    TextStyle(TextStyle),
+    Texture {
+        /// ResourceInfo.shaders, as the TypeScript's object
+        shaders: Value,
+        mask: Option<Picture<'a>>,
+        image: Option<Picture<'a>>,
+        /// imagePixels: set when both sides are above 0
+        pixels: Option<(u32, u32)>,
+        /// imageSize, in mm (0 when none)
+        size: f64,
+    },
+}
+
+/// One ResourceInfo, its bytes borrowed from the held drawing (the TypeScript's are subarrays too).
+pub struct Resource<'a> {
+    pub index: u32,
+    pub kind: &'static str,
+    pub name: String,
+    pub folder: String,
+    pub preview: Option<Picture<'a>>,
+    pub preview_sizes: Vec<(u32, u32)>,
+    pub reading: Reading<'a>,
+}
+
+impl Resource<'_> {
+    /// The ResourceInfo object, its keys in the TypeScript's order (the pictures copied).
+    pub fn to_value(&self) -> Value {
+        let mut info = Obj::new()
+            .set("index", self.index as f64)
+            .set("kind", self.kind)
+            .set("name", self.name.as_str())
+            .set("folder", self.folder.as_str())
+            .set("preview", self.preview.map_or(Value::Null, |(_, b)| Value::Bytes(b.to_vec())))
+            .set("previewMime", self.preview.map_or("", |(m, _)| m))
+            .set("previewSizes", Value::Arr(self.preview_sizes.iter().map(|&(w, h)| size_value(w, h)).collect()));
+        match &self.reading {
+            Reading::None => {}
+            Reading::ShaderFormat => info = info.set("shaderFormat", true),
+            Reading::Hatch(h) => info = info.set("hatch", hatch_value(h)),
+            Reading::Gradient(s) => info = info.set("gradient", stops_value(s)),
+            Reading::TextStyle(s) => info = info.set("textStyle", text_style_value(s)),
+            Reading::Texture { shaders, mask, image, pixels, size } => {
+                info = info.set("shaders", shaders.clone());
+                if let Some((mime, bytes)) = mask {
+                    info = info.set("mask", Value::Bytes(bytes.to_vec())).set("maskMime", *mime);
+                }
+                if let Some((mime, bytes)) = image {
+                    info = info.set("image", Value::Bytes(bytes.to_vec())).set("imageMime", *mime);
+                    if let Some((w, h)) = pixels {
+                        info = info.set("imagePixels", size_value(*w, *h));
+                    }
+                }
+                info = info.set("imageSize", *size);
+            }
+        }
+        info.into()
+    }
+}
+
+/// readResources: every named resource record, in record order, then sorted (Model.resources()).
+pub fn resources<'a>(doc: &Doc<'a, '_>) -> R<Vec<Resource<'a>>> {
+    let t = &doc.tree;
+    let mut items: Vec<Resource<'a>> = Vec::new();
+    for i in 0..t.data.len() {
+        let ty = t.ty(i);
+        let Some(&(_, kind)) = KINDS.iter().find(|(k, _)| *k == ty) else { continue };
+        let d: &'a [u8] = t.data[i];
+        let index = dview::u16(d, NAME_INDEX_AT)? as u32;
+        if index == 0 {
+            continue;
+        }
+        let name = match doc.name_of.get(&index) {
+            Some(n) if !n.is_empty() => n.clone(),
+            _ => continue,
+        };
+        let mut preview: Option<Picture<'a>> = None;
+        for &c in t.children(i) {
+            if t.ty(c) != PREVIEW {
+                continue;
+            }
+            let cd: &'a [u8] = t.data[c];
+            if let Some(img) = embedded_image(cd)? {
+                preview = Some(img);
+                break;
+            }
+        }
+        let folder = folder_of(t, i, &doc.name_of);
+        let mut preview_sizes = Vec::new();
+        for &c in t.children(i) {
+            if t.ty(c) == PREVIEW {
+                if let Some(wh) = preview_size(t.data[c])? {
+                    preview_sizes.push(wh);
+                }
+            }
+        }
+        let reading = match kind {
+            "record-format" if is_shader_format(doc, i, &name) => Reading::ShaderFormat,
+            "hatch" => read_hatch(d)?.map_or(Reading::None, Reading::Hatch),
+            "tile" => {
+                if tile_present(t, i)? {
+                    return Err(to_typescript("a tile whose motif reads (tileFill is not ported)"));
+                }
+                Reading::None
+            }
+            "gradient" => read_gradient(d)?.map_or(Reading::None, Reading::Gradient),
+            "text-style" => read_text_style(d)?.map_or(Reading::None, Reading::TextStyle),
+            "texture" => {
+                let formats = doc.formats.as_ref().map_err(|_| to_typescript("the drawing's record formats do not read"))?;
+                let shaders = texture_shaders(doc, formats, i)?;
+                let (image, mask) = images_of(t, i, &doc.name_of)?;
+                let pixels = image.and_then(|(mime, bytes)| image_pixels(bytes, mime)).filter(|&(w, h)| w > 0 && h > 0);
+                let size = if d.len() >= TEXTURE_SIZE + 8 { dview::f64(d, TEXTURE_SIZE)? } else { 0.0 };
+                let size = if size.is_finite() && size > 0.0 { size * MM_PER_INCH } else { 0.0 };
+                Reading::Texture { shaders, mask, image, pixels, size }
+            }
+            _ => Reading::None,
+        };
+        items.push(Resource { index, kind, name, folder, preview, preview_sizes, reading });
+    }
+    // Equal strings compare equal whatever the collation, so a folder or name the table doesn't cover needs it only when
+    // the sort meets it beside a different one: a kind with two folders, or a folder of a kind with two names.
+    {
+        let mut folders: HashMap<&str, Vec<&str>> = HashMap::new();
+        let mut names: HashMap<(&str, &str), Vec<&str>> = HashMap::new();
+        for it in &items {
+            let f = folders.entry(it.kind).or_default();
+            if !f.contains(&it.folder.as_str()) {
+                f.push(&it.folder);
+            }
+            let n = names.entry((it.kind, it.folder.as_str())).or_default();
+            if !n.contains(&it.name.as_str()) {
+                n.push(&it.name);
+            }
+        }
+        if folders.values().any(|f| f.len() > 1 && f.iter().any(|s| !collatable(s))) {
+            return Err(to_typescript("resource folders of one kind, one of them not printable ASCII (localeCompare's collation is not ported past it)"));
+        }
+        if names.values().any(|n| n.len() > 1 && n.iter().any(|s| !collatable(s))) {
+            return Err(to_typescript("resource names in one folder of one kind, one of them not printable ASCII (localeCompare's collation is not ported past it)"));
+        }
+    }
+    let cmp = |a: &str, b: &str| if a == b { Ordering::Equal } else { collate(a, b) };
+    items.sort_by(|a, b| cmp(a.kind, b.kind).then_with(|| cmp(&a.folder, &b.folder)).then_with(|| cmp(&a.name, &b.name)));
+    Ok(items)
+}
+
+/// The module's operations 1110 to 1112.
+pub fn call(op: u32, input: &Value) -> R<Value> {
+    match op {
+        1110 => {
+            let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
+            with_doc(id, |doc| Ok(Value::Arr(resources(doc)?.iter().map(Resource::to_value).collect())))
+        }
+        1112 => {
+            let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
+            with_doc(id, |doc| Ok(Value::Num(resources(doc)?.len() as f64)))
+        }
+        1111 => {
+            let pairs = input.at(0).as_arr().unwrap_or(&[]);
+            let mut out = Vec::with_capacity(pairs.len());
+            for p in pairs {
+                let (Some(a), Some(b)) = (p.at(0).as_str(), p.at(1).as_str()) else { return Err(to_typescript("a pair that is not two strings")) };
+                if !collatable(a) || !collatable(b) {
+                    return Err(to_typescript("a string that is not printable ASCII"));
+                }
+                out.push(match collate(a, b) {
+                    Ordering::Less => -1.0,
+                    Ordering::Equal => 0.0,
+                    Ordering::Greater => 1.0,
+                });
+            }
+            Ok(Value::Nums(out))
+        }
+        _ => Err(format!("no operation {op}")),
+    }
+}

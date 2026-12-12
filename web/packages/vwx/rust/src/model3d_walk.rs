@@ -426,15 +426,57 @@ fn index_nodes<'s, 'a, 'l>(tree: &Tree<'a, 'l>, roots: &'s [SRec<'a>], roots_idx
     out
 }
 
+/// placementsOf over a held drawing's records, kept in its Doc's memo (the records do not change under a Doc).
+fn placements_in(doc: &Doc) -> R<Vec<(usize, f64)>> {
+    doc.memo
+        .placements
+        .get_or_init(|| {
+            let parents: Vec<i32> = doc.tree.links.parent.iter().map(|p| p.map_or(-1, |x| x as i32)).collect();
+            placements_of(&doc.tree.data, &parents)
+        })
+        .clone()
+}
+
+/// Runs `f` on the held drawing's Doc (kept with the drawing, held_doc.rs's with_cached_doc) and its placements. A Doc
+/// that cannot be built (its records or holders are corrupt) hands over to the records read afresh, in the order the
+/// walk always read them (placements, then the Links, Tree and Doc), so the error is the one that order gives.
+fn with_walk_doc<T>(id: f64, f: impl FnOnce(&Doc, Vec<(usize, f64)>) -> R<T>) -> R<T> {
+    let mut f = Some(f);
+    let mut out: Option<R<T>> = None;
+    let cached = crate::held_doc::with_cached_doc(id, |doc| {
+        let g = f.take().ok_or_else(|| "the walk ran twice".to_string())?;
+        out = Some(placements_in(doc).and_then(|p| g(doc, p)));
+        Ok(())
+    });
+    match (cached, out) {
+        (Ok(()), Some(done)) => done,
+        _ => with_records(id, |recs, parents| {
+            let placements = placements_of(recs, parents)?;
+            let links = Links::new(parents)?;
+            let tree = Tree::new(recs.to_vec(), &links)?;
+            let doc = Doc::new(tree)?;
+            let g = f.take().ok_or_else(|| "the walk ran twice".to_string())?;
+            g(&doc, placements)
+        }),
+    }
+}
+
 /// The records of a drawing held in the module, with their placements (placementsOf) and the Model's top level.
 fn with_all<T>(id: f64, f: impl FnOnce(&Doc, HashMap<usize, f64>) -> R<T>) -> R<T> {
-    with_records(id, |recs, parents| {
-        let placements: HashMap<usize, f64> = placements_of(recs, parents)?.into_iter().collect();
-        let links = Links::new(parents)?;
-        let tree = Tree::new(recs.to_vec(), &links)?;
-        let doc = Doc::new(tree)?;
-        f(&doc, placements)
-    })
+    with_walk_doc(id, |doc, placements| f(doc, placements.into_iter().collect()))
+}
+
+/// The Parasolid answers of op 940 and 941 by the pointer of each record they are for (the caller's answers, or None).
+fn xt_map(data: &[&[u8]], answers: &Option<Vec<(usize, XtAns)>>) -> R<Option<HashMap<solids::Ptr, XtRef>>> {
+    let Some(list) = answers else { return Ok(None) };
+    let mut by_ptr = HashMap::with_capacity(list.len());
+    for (index, ans) in list {
+        let Some(r) = data.get(*index) else {
+            return Err(to_typescript("an answer for a record the drawing does not have"));
+        };
+        by_ptr.insert(solids::ptr_of(r), XtRef { index: *index, ans: ans.clone() });
+    }
+    Ok(Some(by_ptr))
 }
 
 impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
@@ -1259,25 +1301,10 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             // input[3]: the Parasolid answers (see xt_answers); the held drawing's caches come in and go back out
             let answers = xt_answers(input.at(3))?;
             let mut memo = crate::held_doc::take_memo(id)?;
-            let built = with_records(id, |recs, parents| {
-                let placements: HashMap<usize, f64> = placements_of(recs, parents)?.into_iter().collect();
-                let links = Links::new(parents)?;
-                let tree = Tree::new(recs.to_vec(), &links)?;
-                let doc = Doc::new(tree)?;
-                let xt = match &answers {
-                    None => None,
-                    Some(list) => {
-                        let mut by_ptr = HashMap::with_capacity(list.len());
-                        for (index, ans) in list {
-                            let Some(r) = recs.get(*index) else {
-                                return Err(to_typescript("an answer for a record the drawing does not have"));
-                            };
-                            by_ptr.insert(solids::ptr_of(r), XtRef { index: *index, ans: ans.clone() });
-                        }
-                        Some(by_ptr)
-                    }
-                };
-                let (meshes, queued) = build_all(&doc, Some(placements), Resources::of(walk_resources(&doc)?), max, steps, &mut memo, xt)?;
+            let built = with_walk_doc(id, |doc, placements| {
+                let placements: HashMap<usize, f64> = placements.into_iter().collect();
+                let xt = xt_map(&doc.tree.data, &answers)?;
+                let (meshes, queued) = build_all(doc, Some(placements), Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt)?;
                 Ok(Obj::new().set("meshes", mesh_list(meshes)).set("queued", Value::Arr(queued.into_iter().map(queued_value).collect())).into())
             });
             crate::held_doc::put_memo(id, memo);
@@ -1288,26 +1315,10 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let steps = num_arg(input, 2, "the turn steps")?;
             let answers = xt_answers(input.at(3))?;
             let mut memo = crate::held_doc::take_memo(id)?;
-            let built = with_records(id, |recs, parents| {
-                let placements = placements_of(recs, parents)?;
+            let built = with_walk_doc(id, |doc, placements| {
                 let map: HashMap<usize, f64> = placements.iter().copied().collect();
-                let links = Links::new(parents)?;
-                let tree = Tree::new(recs.to_vec(), &links)?;
-                let doc = Doc::new(tree)?;
-                let xt = match &answers {
-                    None => None,
-                    Some(list) => {
-                        let mut by_ptr = HashMap::with_capacity(list.len());
-                        for (index, ans) in list {
-                            let Some(r) = recs.get(*index) else {
-                                return Err(to_typescript("an answer for a record the drawing does not have"));
-                            };
-                            by_ptr.insert(solids::ptr_of(r), XtRef { index: *index, ans: ans.clone() });
-                        }
-                        Some(by_ptr)
-                    }
-                };
-                let (objects, queued) = build_all_objects(&doc, Some(map), Resources::of(walk_resources(&doc)?), max, steps, &mut memo, xt)?;
+                let xt = xt_map(&doc.tree.data, &answers)?;
+                let (objects, queued) = build_all_objects(doc, Some(map), Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt)?;
                 if op == 942 {
                     // the walk alone (vwxModel3dBuildWasm.check.ts's timings split op 941): its counts out in place of the answer
                     let meshes: usize = objects.iter().map(|o| o.meshes.len()).sum();

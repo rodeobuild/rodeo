@@ -88,6 +88,8 @@ pub struct DocMemo {
     /// every layer's walk without its listing (model_index.rs's walks_of), for the formula engine's index
     #[allow(clippy::type_complexity)]
     pub walks: std::cell::RefCell<Option<Result<std::rc::Rc<Vec<Vec<(bool, u32)>>>, String>>>,
+    /// placementsOf over the drawing's records, as model3d_walk.rs's walks read them (kept until the records change)
+    pub placements: std::cell::OnceCell<Result<Vec<(usize, f64)>, String>>,
 }
 
 /// A Map as its keys first came in: the value of a key is its last set, its place its first.

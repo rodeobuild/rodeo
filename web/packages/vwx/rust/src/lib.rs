@@ -86,7 +86,8 @@
 //!   924  readTexture(data)                             edit.ts  -> {recs, formatOf, formats}
 //! 1100 to 1139: Model.viewports and Model.viewportStyles on a held drawing (for the writers' gather), see model_viewports.rs (1100
 //!   viewports, 1101 viewportStyles), and 1102 to 1109 the gather's other Model reads, see model_gather.rs (layers,
-//!   classes, lineTypes, colors, viewportIds, viewport); 1110 to 1139 free
+//!   classes, lineTypes, colors, viewportIds, viewport); 1110 resources, 1111 its collation probe and 1112 its count
+//!   (timing), see model_resources_list.rs; 1113 to 1139 free
 //! 600 to 623: model3d.ts's 3D bodies, see model3d_body.rs (its transforms, wires, bodies, meshes, loci, polygons)
 //! 1080 readMarkers [rec]                     markers.ts      -> LineMarkers | null
 //! 1081 mirrorMarkers [markers]               markers.ts      -> LineMarkers
@@ -190,6 +191,7 @@ pub mod model_plan;
 pub mod model_index;
 pub mod model_index_plan;
 pub mod model_recalc;
+pub mod model_resources_list;
 pub mod model_probe;
 pub mod model_sheet;
 pub mod model_tree;
@@ -467,6 +469,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         840..=850 => return edit_geom::call(op, &input),
         1040..=1079 => return worksheet_live::call(op, &input),
         1102..=1109 => return model_gather::call(op, &input),
+        1110..=1112 => return model_resources_list::call(op, &input),
         1100..=1139 => return model_viewports::call(op, &input),
         1000..=1039 => return builtins::call(op, &input),
         _ => return Err(format!("no operation {op}")),
