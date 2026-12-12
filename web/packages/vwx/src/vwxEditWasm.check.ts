@@ -91,6 +91,9 @@ import { Model } from "./model.ts";
 import { mappingBox, objectTriangles } from "./model3d.ts";
 import type { FormatDef } from "./params.ts";
 import { cameraRecordThrough, keptPart, linearDimension, radialMappingOf, sheetHeld, stretchableSlab, stretchableSlabOf, stretchableWall, stretchableWallOf } from "./edit.ts";
+import { meshRecords, readClipboard, readTexture, Session, standExtrude, standSweep } from "./edit.ts";
+import { extrudeShell, meshShell } from "./builtins.ts";
+import { decodeShape, readRectFrame, rectCorners } from "./geometry.ts";
 import { contourAt } from "./contours.ts";
 import { wasm } from "./wasm.ts";
 
@@ -963,12 +966,41 @@ for (let i = 0; i < 400 * ROUNDS; i++) {
   }, (v) => v);
 }
 
-const shapeHits = { profile: 0, path: 0 };
+const shapeHits = { profile: 0, path: 0, owned: 0 };
+/**
+ * A shape's parent as the module takes it: null, or [type, bytes]. Sometimes an extrude (type 24) whose 3D box is the
+ * rectangle's own frame, or near it, which is what rectFrameIn reads (a rectangle in an extrude's profile), so the
+ * owner's bytes decide the outline there. Returns the parent record too.
+ */
+function ownerFor(type: number, data: Uint8Array): { type: number; data: Uint8Array } | null {
+  if (rnd() < 0.6) return null;
+  const owner = Uint8Array.from({ length: pick([204, 240, 324]) }, () => Math.floor(rnd() * 256));
+  if (type === 3 && rnd() < 0.7) {
+    let fr: ReturnType<typeof readRectFrame> | null = null;
+    try {
+      fr = readRectFrame(data);
+    } catch {
+      fr = null;
+    }
+    if (fr) {
+      const cs = rectCorners(fr);
+      const xs = cs.map((p) => p.x);
+      const ys = cs.map((p) => p.y);
+      const box = [Math.max(...xs), Math.max(...ys), 0, Math.min(...xs), Math.min(...ys), 0];
+      const dv = new DataView(owner.buffer);
+      box.forEach((v, k) => dv.setFloat64(0x9c + 8 * k, rnd() < 0.2 ? v + pick([1e-3, -5, 1e-9]) : v, true));
+    }
+  }
+  return { type: pick([24, 24, 24, 9, 2]), data: owner };
+}
+const ownerIn = (parent: { type: number; data: Uint8Array } | null): unknown[] | null => (parent ? [parent.type, parent.data] : null);
 // profileRingOf, cornersOf, extrudable and pathPointsOf: a shape record's outline, corners, extrudability and path
 for (let i = 0; i < 1500 * ROUNDS; i++) {
   const { type, data } = shapeRecord();
-  const rec = { type, data, children: [], parent: null } as never;
-  check("profileRingOf", 906, [type, data], () => {
+  const parent = ownerFor(type, data);
+  if (parent && parent.type === 24) shapeHits.owned++;
+  const rec = { type, data, children: [], parent } as never;
+  check("profileRingOf", 906, [type, data, ownerIn(parent)], () => {
     const r = profileRingOf(rec);
     if (r) shapeHits.profile++;
     return r;
@@ -976,7 +1008,7 @@ for (let i = 0; i < 1500 * ROUNDS; i++) {
   check("cornersOf", 907, [type, data], () => cornersOf(rec).flatMap((p) => [p.x, p.y]));
   check("extrudable", 908, [type, data], () => extrudable(rec));
   const z = pick([0, 2.5, -4]);
-  check("pathPointsOf", 909, [type, data, z], () => {
+  check("pathPointsOf", 909, [type, data, z, ownerIn(parent)], () => {
     const r = pathPointsOf(rec, z);
     if (r) shapeHits.path++;
     return r === null ? null : [r.points.flat(), r.closed];
@@ -1242,6 +1274,305 @@ for (const file of walkDir(sampleDir).filter((_, i) => i % stride === 0)) {
   }
 }
 
+// ---- slice 12d: standExtrude, standSweep, meshRecords, readClipboard and readTexture (ops 920 to 924, ../rust/src/edit_stand.rs)
+// The module gives meshRecords' aux bodies unwrapped (edit.ts's newAux stamps a random guid), so the check wraps them the
+// way meshRecords does: stamp(body) as the aux callback, then setNext(first, true) and setNext(second, false).
+
+/** a deterministic aux record of type 76 around a body (edit.ts's newAux with the guid left out) */
+const stamp = (body: Uint8Array): Uint8Array => {
+  const d = new Uint8Array(0x50 + body.length);
+  d[0x19] = 76;
+  d[0x1f] = 0x40;
+  d[0x2f] = 0x02;
+  d.set(body, 0x50);
+  return d;
+};
+
+/** meshRecords' output as the module gives it (mesh, faces, term, bodies), composed as edit.ts composes it */
+function composeMesh(v: unknown): unknown {
+  const o = v as { mesh: Uint8Array; faces: Uint8Array[]; term: Uint8Array; bodies: Uint8Array[] | null };
+  const aux = o.bodies ? o.bodies.map(stamp) : [];
+  if (aux.length) {
+    setNext(aux[0], true);
+    setNext(aux[1], false);
+  }
+  return { recs: [o.mesh, ...aux, ...o.faces, o.term], parent: [-1, ...aux.map(() => 0), ...o.faces.map(() => 0), 0] };
+}
+
+/** a compared outcome whose module side is composed first (the TypeScript side is compared as it is) */
+function check12d(name: string, op: number, input: unknown[], ts: () => unknown, compose: (v: unknown) => unknown = (v) => v): void {
+  const got = runWasm(op, input);
+  if (got === "handed") {
+    handed++;
+    return;
+  }
+  compared++;
+  const want = runTs(ts);
+  const g = "v" in got ? { v: compose(got.v) } : got;
+  const d = differ(g, want, name);
+  if (d) {
+    failures++;
+    if (shown.length < 20) shown.push(`${d}  (${name}; the inputs are records and made-up numbers)`);
+  }
+}
+
+/** the record as edit.ts's standExtrude and standSweep take it: its class and bytes */
+const asRec = (r: Rec): Rec => ({ classIndex: r.classIndex, data: r.data }) as unknown as Rec;
+const copies = (list: Uint8Array[]): Uint8Array[] => list.map((d) => d.slice());
+const polygonCorners = (pts: readonly Pt[], z: number): number[] => pts.flatMap((p) => [p.x, p.y, z]);
+const twelveD = { files: 0, extrude: 0, sweep: 0, mesh: 0, clipboard: 0, texture: 0 };
+
+// standExtrude and standSweep: every sample record with a bbox on the extrude's template, with made-up heights, lows and
+// arcs (specials included), and made-up records and boxes (cut short, odd lengths).
+const EXTRUDE_HEIGHTS = [0, 2.5, -4, 1000, -0];
+const ARCS = [0, 90, 180, 270, 360, 450, 45.5, 720, -90, NaN];
+for (let i = 0; i < 400 * ROUNDS; i++) {
+  const data = bytes(pick([0x40, 0x68, 0x8c, 0x100, 0x180]));
+  const box = { x0: num(), y0: num(), x1: num(), y1: num() };
+  const made = extrudeShell().recs;
+  const height = pick(EXTRUDE_HEIGHTS);
+  const low = pick([0, 1.5, -2]);
+  check12d("standExtrude", 920, [copies(made), { classIndex: 17, data }, box, height, low], () => {
+    const m = copies(made);
+    standExtrude(m, { classIndex: 17, data } as unknown as Rec, box, height, low);
+    return m;
+  });
+  const arc = pick(ARCS);
+  check12d("standSweep", 921, [copies(made), { classIndex: 17, data }, box, arc], () => {
+    const m = copies(made);
+    standSweep(m, { classIndex: 17, data } as unknown as Rec, box, arc);
+    return m;
+  });
+}
+
+for (const file of walkDir(sampleDir).filter((_, i) => i % stride === 0)) {
+  let recs: Rec[];
+  try {
+    recs = splitRecords(readContainer(new Uint8Array(readFileSync(file))).raw);
+  } catch {
+    continue;
+  }
+  buildTree(recs);
+  const all: Rec[] = [];
+  const visitAll = (list: Rec[]) => {
+    for (const r of list) {
+      all.push(r);
+      visitAll(r.children);
+    }
+  };
+  visitAll(recs);
+  twelveD.files++;
+  const shellNow = meshShell();
+  const shellIn = { head: shellNow.head, face: shellNow.face, term: shellNow.term };
+  for (const r of all) {
+    const bb = quiet(() => decodeShape(r)?.bbox ?? null) ?? null;
+    const shape = quiet(() => decodeShape(r));
+    // standExtrude and standSweep on the record's own box, at a few heights and arcs
+    if (bb) {
+      const made = extrudeShell().recs;
+      for (const height of [0, 3.5]) {
+        check12d("standExtrude", 920, [copies(made), { classIndex: r.classIndex, data: r.data }, bb, height, 0], () => {
+          const m = copies(made);
+          standExtrude(m, asRec(r), bb, height, 0);
+          return m;
+        });
+        twelveD.extrude++;
+      }
+      const arc = pick(ARCS);
+      check12d("standSweep", 921, [copies(made), { classIndex: r.classIndex, data: r.data }, bb, arc], () => {
+        const m = copies(made);
+        standSweep(m, asRec(r), bb, arc);
+        return m;
+      });
+      twelveD.sweep++;
+    }
+    // meshRecords: the record's outline as a face, unmapped and mapped (its corners' (u, v) made up), and reversed
+    const pts = shape?.points;
+    if (pts && pts.length >= 3) {
+      const corners = polygonCorners(pts, 0);
+      const uvs = corners.filter((_, k) => k % 3 !== 2).map(() => num());
+      const rev = polygonCorners([...pts].reverse(), 0);
+      const plain = [{ like: r.data, corners }, { like: r.data, corners: rev }];
+      check12d("meshRecords", 922, [shellIn, r.classIndex, r.data, plain.map((f) => ({ ...f, uvs: undefined })), null], () => meshRecords(shellNow, r.classIndex, r.data, plain, undefined), composeMesh);
+      const mapped = [{ like: r.data, corners, uvs }, { like: r.data, corners: rev, uvs: uvs.slice().reverse() }];
+      const texture = pick([0, 1, 7]);
+      check12d("meshRecords", 922, [shellIn, r.classIndex, r.data, mapped, { texture }], () => meshRecords(shellNow, r.classIndex, r.data, mapped, { texture, aux: stamp }), composeMesh);
+      twelveD.mesh++;
+    }
+    // readClipboard: the record's subtree as a copy, in this drawing and another, with its names, colours and parents as made
+    const flat = flatTree(r);
+    const copied = flat.recs.map((d, i) => ({
+      data: toBase64(d),
+      className: flat.parents[i] === -1 || i % 3 !== 0 ? "Shape" : "",
+      parent: flat.parents[i],
+      lineType: i % 2 ? "Dashed" : undefined,
+      fill: rnd() < 0.3 ? "Solid" : undefined,
+      colors: rnd() < 0.3 ? ["#aabbcc", "#001122", "#ffffff", "#000000"] : rnd() < 0.5 ? ["#zz", "x", "#ffffff", "#000000"] : undefined,
+      textures: rnd() < 0.2 ? ["tex"] : undefined,
+      listedLayers: rnd() < 0.2 ? ["L"] : undefined,
+    }));
+    for (const drawing of ["d1", "d2"]) {
+      const data = { format: "openvwx-objects-1", records: copied, drawing: "d1" };
+      check12d("readClipboard", 923, [data, drawing], () => readClipboard(data as never, drawing));
+      twelveD.clipboard++;
+    }
+    // a perturbed copy: one record's parent or class name changed, its data cut short
+    if (copied.length > 1) {
+      const k = 1 + Math.floor(rnd() * (copied.length - 1));
+      const bent = copied.map((c, i) => (i === k ? { ...c, parent: pick([-1, 0, copied.length, k - 1]), className: pick(["", "Shape"]) } : c));
+      const data = { format: "openvwx-objects-1", records: bent, drawing: "d1" };
+      check12d("readClipboard", 923, [data, "d1"], () => readClipboard(data as never, "d1"));
+      const cut = copied.map((c, i) => (i === k ? { ...c, data: c.data.slice(0, 8) } : c));
+      const cutData = { format: "openvwx-objects-1", records: cut, drawing: "d1" };
+      check12d("readClipboard", 923, [cutData, "d1"], () => readClipboard(cutData as never, "d1"));
+    }
+    // readTexture: a texture subtree with the record formats of the sample's record-format subtrees, named
+    if (r.type === 97) {
+      const formats = all
+        .filter((x) => x.type === 47)
+        .slice(0, 2)
+        .map((fr, k) => {
+          const f = flatTree(fr);
+          return { name: `F${k}`, list: "76 TMFH", records: f.recs.map((d, i) => ({ data: d, parent: f.parents[i] })) };
+        });
+      const tree = flatTree(r);
+      const records = tree.recs.map((d, i) => ({ data: d, parent: tree.parents[i], format: rnd() < 0.4 ? pick(["F0", "F1", "missing", undefined]) : undefined }));
+      const texData = { records, formats };
+      check12d("readTexture", 924, [texData], () => readTexture(texData as never));
+      twelveD.texture++;
+    }
+  }
+}
+
+// made-up texture and clipboard trees: parents in range or not, formats known or not, data cut or bytes replaced
+for (let i = 0; i < 300 * ROUNDS; i++) {
+  const n = 1 + Math.floor(rnd() * 5);
+  const recs = Array.from({ length: n }, (_, k) => {
+    const d = new Uint8Array(pick([0x50, 0x60, 0x80]));
+    for (let j = 0; j < d.length; j++) d[j] = Math.floor(rnd() * 256);
+    if (k === 0 || rnd() < 0.6) {
+      d[0x19] = pick([97, 48, 47]);
+    }
+    new DataView(d.buffer).setBigUint64(0, BigInt(rnd() < 0.9 ? d.length : 7), true);
+    return { data: d, parent: k === 0 ? -1 : pick([-1, k - 1, 0, k + 2]), format: pick(["F0", undefined, "x"]) };
+  });
+  const formats = [{ name: "F0", list: "76 TMFH", records: [{ data: recs[0].data.slice(), parent: -1 }] }];
+  const texData = { records: recs, formats };
+  check12d("readTexture", 924, [texData], () => readTexture(texData as never));
+  const clip = { format: "openvwx-objects-1", records: recs.map((r) => ({ data: toBase64(r.data), className: pick(["", "Shape"]), parent: r.parent })), drawing: "d1" };
+  check12d("readClipboard", 923, [clip, "d1"], () => readClipboard(clip as never, "d1"));
+}
+
+// profileRingOf, pathPointsOf, convexHull and sweepFaces on every record of the samples (each kind they take), and sweeps of
+// each file's profile rings along its paths (the rings and paths of different records, paired in order)
+const sampleShapes = { records: 0, rings: 0, paths: 0, hulls: 0, sweeps: 0 };
+for (const file of walkDir(sampleDir).filter((_, i) => i % stride === 0)) {
+  let recs: Rec[];
+  try {
+    recs = splitRecords(readContainer(new Uint8Array(readFileSync(file))).raw);
+  } catch {
+    continue;
+  }
+  buildTree(recs);
+  const all: Rec[] = [];
+  const visitShapes = (list: Rec[]) => {
+    for (const r of list) {
+      all.push(r);
+      visitShapes(r.children);
+    }
+  };
+  visitShapes(recs);
+  const rings: number[][] = [];
+  const paths: { points: number[][]; closed: boolean }[] = [];
+  for (const r of all) {
+    sampleShapes.records++;
+    // the parent travels with the record: a rectangle in an extrude's profile reads the extrude's box (rectFrameIn)
+    const owner = ownerIn(r.parent ? { type: r.parent.type, data: r.parent.data } : null);
+    check("profileRingOf", 906, [r.type, r.data, owner], () => profileRingOf(r));
+    const z = pick([0, 2.5]);
+    check("pathPointsOf", 909, [r.type, r.data, z, owner], () => {
+      const p = pathPointsOf(r, z);
+      return p === null ? null : [p.points.flat(), p.closed];
+    }, flatten);
+    const s = quiet(() => decodeShape(r));
+    if (s && s.points.length) {
+      check("convexHull", 869, [s.points], () => convexHull(s.points));
+      sampleShapes.hulls++;
+    }
+    const ring = quiet(() => profileRingOf(r));
+    if (ring) {
+      rings.push(ring);
+      sampleShapes.rings++;
+    }
+    const path = quiet(() => pathPointsOf(r, 0));
+    if (path && path.points.length >= 2) {
+      paths.push(path);
+      sampleShapes.paths++;
+    }
+  }
+  for (let k = 0; k < rings.length && paths.length; k++) {
+    const path = paths[k % paths.length]!;
+    for (const closed of [path.closed, !path.closed]) {
+      check("sweepFaces", 872, [rings[k], path.points, closed, 1, k % 2 === 0], () => sweepFaces(rings[k]!, path.points, closed, 1, k % 2 === 0));
+      sampleShapes.sweeps++;
+    }
+  }
+}
+
+// linearDimension and cameraRecordThrough on records the package's own writers make in each sample (Session.addDimension
+// and addCamera, with the drawing's dimension template and camera format), not only the made-up records
+const writerHits = { files: 0, dims: 0, cams: 0, camFormats: 0 };
+for (const file of walkDir(sampleDir).filter((_, i) => i % stride === 0)) {
+  let session: Session;
+  try {
+    session = new Session(new Model(new Uint8Array(readFileSync(file)), file));
+  } catch {
+    continue;
+  }
+  const layer = session.doc.layers().find((l) => l.kind === "design");
+  if (!layer) continue;
+  writerHits.files++;
+  const tpl = session.dimensionTemplate();
+  for (let k = 0; tpl && k < 3; k++) {
+    const dir = k === 1 ? [0.6, 0.8] : [1, 0];
+    const a = { x: 10 * k, y: 5 };
+    const b = { x: 100 + 7 * k, y: 5 + 3 * k };
+    const at = { x: 50, y: 20 + k };
+    const u = { x: dir[0]!, y: dir[1]! };
+    let id: string | null = null;
+    try {
+      id = session.addDimension(layer.id, a, b, at, u, `${12 + k}.5`, tpl);
+    } catch {
+      continue;
+    }
+    const dim = session.doc.rec(id);
+    if (!dim) continue;
+    const flat = flatTree(dim);
+    checkFree("linearDimension", 914, treeArgs(flat, dim), () => {
+      const out = linearDimension(dim);
+      return out && { ...out, text: flat.index.get(out.text) };
+    });
+    writerHits.dims++;
+  }
+  let camId: string | null = null;
+  try {
+    camId = session.addCamera(layer.id, [10, 10, 5], [40, 12, 3]);
+  } catch {
+    camId = null;
+  }
+  const camRec = camId ? session.doc.rec(camId) : null;
+  const cam = camRec ? (session as unknown as { cameraParams(r: Rec): { rec: Rec; fmt: FormatDef } | null }).cameraParams(camRec) : null;
+  if (cam) {
+    writerHits.camFormats++;
+    for (const m of [translation(10, -3), { a: 0, b: 1, c: -1, d: 0, e: 5, f: 7 }, { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }]) {
+      check("cameraRecordThrough", 919, [cam.rec.data, cam.fmt, m], () => cameraRecordThrough(cam.rec.data.slice(), cam.fmt, m), (v) => v);
+      writerHits.cams++;
+    }
+  }
+}
+
+console.log(`slice 12d: shapes on ${sampleShapes.records} sample records (rings ${sampleShapes.rings}, paths ${sampleShapes.paths}, hulls ${sampleShapes.hulls}, sweeps ${sampleShapes.sweeps}); writer records: files ${writerHits.files}, dimensions ${writerHits.dims}, camera formats ${writerHits.camFormats}, camera checks ${writerHits.cams}`);
+console.log(`slice 12d: sample files ${twelveD.files}, standExtrude and standSweep on ${twelveD.extrude} and ${twelveD.sweep} records, meshRecords on ${twelveD.mesh}, readClipboard on ${twelveD.clipboard} copies, readTexture on ${twelveD.texture} texture trees`);
 console.log(`shape probes that decode: profileRingOf ${shapeHits.profile}, pathPointsOf ${shapeHits.path}`);
 console.log(`slice 12c (ops 910-918) on the samples: walls ${freeHits.wall}, slabs ${freeHits.slab}, sheets ${freeHits.held}, dimensions ${freeHits.dim}, records ${freeHits.rec}, owners sectioned ${freeHits.sections}`);
 console.log(`sample walls: ${sampleWalls}`);

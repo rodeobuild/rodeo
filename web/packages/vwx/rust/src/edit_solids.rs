@@ -330,13 +330,13 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
             let (recs, parents) = template_of(arg(0))?;
             Value::Arr(vec![Value::Arr(recs.into_iter().map(Value::Bytes).collect()), Value::Nums(parents)])
         }
-        906 => match profile_ring_of(crate::types::num(arg(0)), arg(1).as_bytes().ok_or("profileRingOf: not bytes")?)? {
+        906 => match profile_ring_of(crate::types::num(arg(0)), arg(1).as_bytes().ok_or("profileRingOf: not bytes")?, owner_of(arg(2))?)? {
             Some(r) => Value::Nums(r),
             None => Value::Null,
         },
         907 => Value::Nums(corners_of(crate::types::num(arg(0)), arg(1).as_bytes().ok_or("cornersOf: not bytes")?)?),
         908 => Value::Bool(extrudable(crate::types::num(arg(0)), arg(1).as_bytes().ok_or("extrudable: not bytes")?)?),
-        909 => match path_points_of(crate::types::num(arg(0)), arg(1).as_bytes().ok_or("pathPointsOf: not bytes")?, crate::types::num(arg(2)))? {
+        909 => match path_points_of(crate::types::num(arg(0)), arg(1).as_bytes().ok_or("pathPointsOf: not bytes")?, crate::types::num(arg(2)), owner_of(arg(3))?)? {
             Some((p, closed)) => Value::Arr(vec![Value::Nums(p), Value::Bool(closed)]),
             None => Value::Null,
         },
@@ -878,9 +878,26 @@ fn shape_rec(ty: f64, data: &[u8]) -> crate::geometry::Rec<'_> {
     crate::geometry::Rec { ty, data, children: Vec::new(), parent: None }
 }
 
-/// profileRingOf(r): a closed 2D shape's outline, flat xy, counter-clockwise (edit.ts's profileRingOf).
-pub fn profile_ring_of(ty: f64, data: &[u8]) -> Result<Option<Vec<f64>>, String> {
-    let rec = shape_rec(ty, data);
+/// The same record with its parent's type and data (the owner: a rectangle in an extrude's profile reads the extrude's
+/// 3D box through `rec.parent`, geometry's rect_frame_in). None when the record has no parent.
+fn shape_rec_owned<'a>(ty: f64, data: &'a [u8], owner: Option<(f64, &'a [u8])>) -> crate::geometry::Rec<'a> {
+    let parent = owner.map(|(oty, odata)| Box::new(crate::geometry::Rec { ty: oty, data: odata, children: Vec::new(), parent: None }));
+    crate::geometry::Rec { ty, data, children: Vec::new(), parent }
+}
+
+/// A probe's owner argument: null for a record with no parent, else [type, bytes] of its parent (edit.ts's `r.parent`).
+pub fn owner_of(v: &Value) -> Result<Option<(f64, &[u8])>, String> {
+    if matches!(v, Value::Null | Value::Undefined) {
+        return Ok(None);
+    }
+    let bytes = v.at(1).as_bytes().ok_or("owner: not bytes")?;
+    Ok(Some((crate::types::num(v.at(0)), bytes)))
+}
+
+/// profileRingOf(r): a closed 2D shape's outline, flat xy, counter-clockwise (edit.ts's profileRingOf). `owner` is the
+/// record's parent, as `[type, bytes]`, or None.
+pub fn profile_ring_of(ty: f64, data: &[u8], owner: Option<(f64, &[u8])>) -> Result<Option<Vec<f64>>, String> {
+    let rec = shape_rec_owned(ty, data, owner);
     let Some(s) = crate::geometry::decode_shape(&rec)? else { return Ok(None) };
     let mut xy: Vec<f64> = Vec::new();
     if ty == 6.0 {
@@ -965,7 +982,7 @@ pub fn extrudable(ty: f64, data: &[u8]) -> Result<bool, String> {
 }
 
 /// pathPointsOf(r, z): a path's points (flat x, y, z) and whether it closes, or None (edit.ts's pathPointsOf).
-pub fn path_points_of(ty: f64, data: &[u8], z: f64) -> Result<Option<(Vec<f64>, bool)>, String> {
+pub fn path_points_of(ty: f64, data: &[u8], z: f64, owner: Option<(f64, &[u8])>) -> Result<Option<(Vec<f64>, bool)>, String> {
     const LOCUS3D: f64 = 9.0;
     const LOCUS3D_AT: usize = 0x66;
     const LOCUS3D_LENGTH: usize = LOCUS3D_AT + 24;
@@ -990,7 +1007,7 @@ pub fn path_points_of(ty: f64, data: &[u8], z: f64) -> Result<Option<(Vec<f64>, 
         }
         closed = data.get(0x8d).is_none_or(|&b| b != 0);
     } else {
-        let rec = shape_rec(ty, data);
+        let rec = shape_rec_owned(ty, data, owner);
         let Some(s) = crate::geometry::decode_shape(&rec)? else { return Ok(None) };
         if ty == 6.0 {
             let (center, rx) = match (s.center, s.rx) {

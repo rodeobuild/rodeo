@@ -9225,7 +9225,7 @@ export function setViewportListName(d: Uint8Array, k: number, name: number): voi
  * may come from the system clipboard, so every record must be well formed and
  * the parent links must describe a pre-order tree.
  */
-function readClipboard(data: ClipboardData, drawing: string): PasteItem[] {
+export function readClipboard(data: ClipboardData, drawing: string): PasteItem[] {
   if (data?.format !== CLIPBOARD_FORMAT || !Array.isArray(data.records)) throw new Error("clipboard holds no Rodeo objects");
   // copied from the drawing it goes into, which numbers everything in it the same way
   const here = data.drawing === drawing;
@@ -9317,7 +9317,7 @@ const EXTRUDE_MATERIAL = 0x88;
  * `low` to `height` over `box`, taking `r`'s class, attributes and material and none of the
  * template's textures.
  */
-function standExtrude(made: Uint8Array[], r: Rec, box: BBox, height: number, low = 0): void {
+export function standExtrude(made: Uint8Array[], r: Rec, box: BBox, height: number, low = 0): void {
   const d = made[0];
   setU16(d, 0x1a, 0);
   setU32(d, 0x20, r.classIndex);
@@ -9347,7 +9347,7 @@ const SWEEP_REF = 0x160;
  * about the upright through its left edge (model3d's sweepGeometry). The 3D box and plan box fit
  * what `arc` degrees of turning sweeps out.
  */
-function standSweep(made: Uint8Array[], r: Rec, box: BBox, arc: number): void {
+export function standSweep(made: Uint8Array[], r: Rec, box: BBox, arc: number): void {
   standExtrude(made, r, box, 0);
   const d = made[0];
   const cy = (box.y0 + box.y1) / 2;
@@ -9460,7 +9460,7 @@ interface MeshShell {
  * mapped by UV, a vertex for each distinct corner, (u, v) and face normal, and `map.aux` making
  * the UV map and texture settings records from their bodies.
  */
-function meshRecords(
+export function meshRecords(
   shell: MeshShell,
   cls: number,
   like: Uint8Array,
@@ -10214,7 +10214,7 @@ export function readTree(list: TextureData["records"], root: number): Template {
   return t;
 }
 
-function readTexture(data: TextureData): TextureRecs {
+export function readTexture(data: TextureData): TextureRecs {
   const recs = readTree(data.records, TEXTURE);
   const formats = data.formats.map((f) => ({ name: f.name, list: f.list, recs: readTree(f.records, RECORD_FORMAT) }));
   const formatOf = data.records.map((r) => r.format);
