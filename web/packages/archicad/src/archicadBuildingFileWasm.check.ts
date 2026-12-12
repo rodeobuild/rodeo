@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, NO_WASM } from "@rodeo.build/format";
 import type { BuildingObject } from "@rodeo.build/vwx/building";
-import { archicadMeshesMorphs, archicadOpenings, archicadRoofs, archicadSetup, archicadSlabs, archicadWalls } from "./building.ts";
+import { archicadBeamsColumns, archicadCurtainWalls, archicadMeshesMorphs, archicadOpenings, archicadRoofs, archicadSetup, archicadSlabs, archicadStairsRailings, archicadWalls, type DrawFn } from "./building.ts";
 import { ARCHICAD_CLASSES, readArchicad, type ArchicadRead } from "./read.ts";
 import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
 import { wasm } from "./wasm.ts";
@@ -62,6 +62,11 @@ function tsWalls(arch: ArchicadRead) {
   const drawing: unknown[] = [];
   archicadRoofs(arch, setup, objects, roofCutters, (storey, category, shape) => drawing.push({ storey, category, shape, attrs: { fillPattern: 0 } }));
   archicadMeshesMorphs(arch, setup, objects);
+  // the frame stages after them (no shells: archicadBuilding draws those inline, and the module's chain has none)
+  const draw: DrawFn = (storey, category, shape, attrs) => drawing.push({ storey, category, shape, attrs });
+  archicadBeamsColumns(arch, setup, objects, draw);
+  archicadStairsRailings(arch, setup, draw);
+  archicadCurtainWalls(arch, setup, objects, new Map(), () => null);
   return { walls: stage.walls, objects, hosts: stage.hosts, moduleCopyWalls: stage.moduleCopyWalls, slabs, slabAt, drawing, setup };
 }
 
@@ -103,10 +108,10 @@ for (const path of setupProjects) {
   // cold: the first call on this project, each way
   let t = performance.now();
   const arch = await tsRead(bytes);
-  const tsCold = { total: performance.now() - t };
+  const readCold = performance.now() - t;
   t = performance.now();
   const ts = tsWalls(arch);
-  tsCold.total += performance.now() - t;
+  const stagesCold = performance.now() - t;
   t = performance.now();
   const mod = wasm.call(462, { wanted: WANTED, file: bytes }) as any;
   const modCold = performance.now() - t;
@@ -123,18 +128,21 @@ for (const path of setupProjects) {
   check(diffAll === "", `${name}: with every class gathered the walls agree too${diffAll ? ` first difference ${diffAll}` : ""}`);
 
   // warm: best of five each way
-  const tsTimes: number[] = [];
+  const readTimes: number[] = [];
+  const stageTimes: number[] = [];
   const modTimes: number[] = [];
   for (let i = 0; i < 5; i++) {
     const a = performance.now();
     const read = await tsRead(bytes);
+    readTimes.push(performance.now() - a);
+    const s0 = performance.now();
     tsWalls(read);
-    tsTimes.push(performance.now() - a);
+    stageTimes.push(performance.now() - s0);
     const b = performance.now();
     wasm.call(462, { wanted: WANTED, file: bytes });
     modTimes.push(performance.now() - b);
   }
-  console.log(`time ${name} (${(bytes.length / 1048576).toFixed(1)} MB): TypeScript read+setup+walls cold ${ms(tsCold.total)}, warm ${ms(best(tsTimes))}; module one call cold ${ms(modCold)}, warm ${ms(best(modTimes))}`);
+  console.log(`time ${name} (${(bytes.length / 1048576).toFixed(1)} MB): TypeScript read cold ${ms(readCold)}, warm ${ms(best(readTimes))}; setup, walls and the stages to the frames cold ${ms(stagesCold)}, warm ${ms(best(stageTimes))}; module operation 462 one call cold ${ms(modCold)}, warm ${ms(best(modTimes))}`);
 }
 
 process.exit(failures ? 1 : 0);

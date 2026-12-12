@@ -37,7 +37,7 @@ fn area_row(name: &str, rings: &[Vec<P>]) -> Value {
 }
 
 /// `{ ...properties, ...classified }`: the object's own keys, then the classified ones set over them.
-fn with_classified(props: Obj, classified: &Value) -> Value {
+pub(crate) fn with_classified(props: Obj, classified: &Value) -> Value {
     let mut o = props;
     if let Value::Obj(entries) = classified {
         for (k, v) in entries {

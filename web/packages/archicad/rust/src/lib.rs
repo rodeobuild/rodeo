@@ -39,6 +39,7 @@ pub mod building_draft;
 pub mod building_slabs;
 pub mod building_openings;
 pub mod building_hatch;
+pub mod building_frame;
 pub mod component_globals;
 pub mod host_inputs;
 pub mod stair_parts;
@@ -155,6 +156,8 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// 461 archicadWalls on the construction read's walls (building_walls.rs); 462 the whole file's walls, the bytes read by the
 /// crate's readers (`wanted`: the class texts to gather, as readArchicad's readObjects takes them); 463 the same cut short
 /// after stage k, for the phase timing (archicadBuildingPhasesWasm.check.ts).
+/// 337 one of the frame stages (building_frame.rs: "beams" = archicadBeamsColumns, "stairs" = archicadStairsRailings, "curtain"
+/// = archicadCurtainWalls) over the structure read's values; the chains 336 and 462 run them after the roofs, meshes and morphs.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => attributes::read_attributes(&Objects::from_value(&input)?),
@@ -200,6 +203,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         247..=248 => image_colors::probe(op, &input),
         300..=312 | 320..=335 => gdl::probe(op, &input),
         336 => building_walls::chain_probe(&input),
+        337 => building_frame::probe(&input),
         400..=499 => host_inputs::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }

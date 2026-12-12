@@ -13,6 +13,9 @@ use crate::construction_openings::{construction_value, read_construction};
 use crate::objects::{objects_in_file, wanted_of as objects_wanted_of, Objects};
 use crate::properties::read_properties_value;
 use crate::building_slabs::{stages_after_walls, After};
+use crate::building_frame::frame_stages;
+use crate::libparts_read::read_lib_parts_value;
+use crate::structure_read::read_structure;
 
 /// The wall's reference line in millimetres: its begin and its end.
 fn line_of(w: &Value) -> (P, P) {
@@ -720,8 +723,16 @@ fn walls_from_file_upto(input: &Value, stop: u32) -> Result<Value, String> {
     if arr(construction.get("openings")).iter().any(|op| truthy(op.get("database"))) {
         return Err(rodeo_format::wasm::to_typescript("openings in a hotlinked module"));
     }
-    let after = stages_after_walls(&mut setup, &construction, &[], &mut stage.walls, &stage.hosts, &mut objects_out)?;
+    let mut after = stages_after_walls(&mut setup, &construction, &[], &mut stage.walls, &stage.hosts, &mut objects_out)?;
+    let structure = read_structure(&objects)?;
+    frame_stages(&mut setup, &structure, setup_input.get("attributes").get("profiles"), &own_panel_guids(&objects)?, &mut objects_out, &mut after.drawing)?;
     Ok(walls_answer(&setup, stage, objects_out, Some(after)))
+}
+
+/// The guids of the panels that their own library parts make: the owners of kind "curtain wall panel" of the file's library parts.
+fn own_panel_guids(objects: &Objects) -> Result<Vec<Value>, String> {
+    let lp = read_lib_parts_value(objects)?;
+    Ok(arr(lp.get("objects")).iter().filter(|o| o.get("owner").get("kind").as_str() == Some("curtain wall panel")).map(|o| o.get("owner").get("guid").clone()).collect())
 }
 
 /// The chain probe (operation 470): the walls stage and every stage after it (slabs, openings, roofs, meshes, morphs), on the
@@ -744,7 +755,11 @@ pub fn chain_probe(input: &Value) -> Result<Value, String> {
         Value::Map(entries) => entries.clone(),
         _ => Vec::new(),
     };
-    let after = stages_after_walls(&mut setup, construction, &databases, &mut stage.walls, &stage.hosts, &mut objects)?;
+    let mut after = stages_after_walls(&mut setup, construction, &databases, &mut stage.walls, &stage.hosts, &mut objects)?;
+    // the frame stages on the structure the input sends (the file path reads it itself), when it sends one
+    if !matches!(input.get("structure"), Value::Undefined) {
+        frame_stages(&mut setup, input.get("structure"), setup_input.get("attributes").get("profiles"), arr(input.get("ownPanels")), &mut objects, &mut after.drawing)?;
+    }
     Ok(walls_answer(&setup, stage, objects, Some(after)))
 }
 

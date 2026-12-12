@@ -47,7 +47,7 @@ import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from
 import { routedRuns } from "./gdlRoute.ts";
 import "./gdl/commands.ts";
 import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
-import { SUBTYPE, type GdlParam, type WallOpening } from "./libparts.ts";
+import { SUBTYPE, type GdlParam, type PlacedObject, type WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import { railingPartBodies } from "./railingParts.ts";
 import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobals.ts";
@@ -845,83 +845,21 @@ export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, obje
   }
 }
 
+/** The draw of the stages after the walls: a drawing item, as archicadBuilding's `draw` makes it. */
+export type DrawFn = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>) => void;
+
+/** The attributes of a plan outline (archicadBuilding's outlineAttrs). */
+const OUTLINE_ATTRS: Partial<Attributes> = { fillPattern: 0 };
+
 /**
- * The building model of an Archicad file. `imageColors` holds the average colour of the images its
- * image fills show (imageFillColors, by imageFileKey); an image fill not in it is drawn as its background.
- * `textureImages` holds its surfaces' pictures (surfaceTextureImages); a surface whose picture isn't
- * in it is its colour alone.
+ * The beams and columns of archicadBuilding, after the shells: a beam is a body of its section along its centre line (a
+ * curved one along its arc), a column a body along its axis (a leaning one along its cache's axis), and a column's
+ * section is drawn in plan through `draw`.
  */
-export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>, textureImages?: ReadonlyMap<string, TextureImage>): ArchicadModel {
-  const setup = archicadSetup(r, palette);
-  const {
-    skipped,
-    skip,
-    approximated,
-    approx,
-    classified,
-    storeys,
-    byFloor,
-    storeyOf,
-    elevation,
-    categories,
-    categoryOf,
-    materials,
-    buildingMaterials,
-    materialOfSurface,
-    materialOfBuilding,
-    paintOf,
-    typeOf,
-    penOf,
-    lineCounts,
-    lineOf,
-    putLined,
-    colorOfPen,
-    gradientOf,
-  } = setup;
-  const a = r.attributes;
-  const openings: Opening[] = [];
-  const objects: BuildingObject[] = [];
-  const drawing: ArchicadDrawingItem[] = [];
-  // each drafting item gets its element's drawing order (level and sequence) while its loop runs
-  let pendingOrder: DrawOrder | null = null;
-  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true): void => {
-    const item: ArchicadDrawingItem = { storey, category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) };
-    drawing.push(item);
-    if (pendingOrder) setDrawOrder(item, pendingOrder);
-  };
-  const outlineAttrs: Partial<Attributes> = { fillPattern: 0 };
-
-  // ---- walls: archicadWalls, above (its walls, the openings' hosts and the module copies' walls) ----
-  const c = r.construction;
-  const { walls, hosts, moduleCopyWalls } = archicadWalls(r, setup, objects);
-
-  // ---- slabs, roofs, meshes, morphs, and the openings that cut them (after the walls) ---------------
-  const { slabs, slabAt } = archicadSlabs(r, setup);
-  const roofCutters = archicadOpenings(r, setup, walls, hosts, slabs, slabAt, objects);
-  archicadRoofs(r, setup, objects, roofCutters, (storey, category, shape) => draw(storey, category, shape, outlineAttrs));
-  archicadMeshesMorphs(r, setup, objects);
-  for (const sh of c.shells) {
-    const storey = storeyOf(sh.floor, sh.story);
-    const faces = storey === null ? null : revolvedFaces(sh, elevation(storey));
-    if (storey === null || !faces?.length) {
-      skip("shells (only revolved ones are read)");
-      continue;
-    }
-    if (sh.revolved && !sh.revolved.closed) approx("open shell profiles are revolved as thin surfaces");
-    objects.push({
-      storey,
-      category: categoryOf(sh.layer),
-      name: sh.id,
-      type: typeOf(sh.structure, sh.buildingMaterial, sh.composite),
-      properties: { "Archicad Shell": [text("Element ID", sh.id), length("Thickness", sh.thickness)], ...classified(sh.guid) },
-      material: sh.structure === "basic" ? materialOfBuilding(sh.buildingMaterial) : undefined,
-      bodies: [{ faces, ...paintOf(sh.surfaces[0].index) }],
-    });
-  }
-
-  // ---- beams, columns, curtain walls, stairs, railings ---------------------------------------------
+export function archicadBeamsColumns(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[], draw: DrawFn): void {
+  const { skip, approx, storeyOf, elevation, categoryOf, classified, byFloor, paintOf, materialOfSurface, materialOfBuilding, buildingMaterials } = setup;
   const st = r.structure;
-  const profiles = new Map(a.profiles.map((p) => [p.index, p]));
+  const profiles = new Map(r.attributes.profiles.map((p) => [p.index, p]));
   /** a member's bodies: its section along `from` → `to`, a complex profile part by part in their materials; a profile not in the file is the see-through box of its bounds */
   const memberBodies = (from: Vec, to: Vec, seg: (typeof st.beams)[number]["segments"][number] | undefined, turnBy: number): Body[] | null => {
     const section = seg?.section ?? null;
@@ -1024,8 +962,18 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     });
     // its section in plan
     const plan = sectionOutline(section, seg?.bounds ?? null, o, col.rotation);
-    if (plan) draw(storey, category, { kind: "polygon", points: plan, closed: true }, outlineAttrs);
+    if (plan) draw(storey, category, { kind: "polygon", points: plan, closed: true }, OUTLINE_ATTRS);
   }
+}
+
+
+/**
+ * The stairs and railings of archicadBuilding in plan, after the beams and columns: a stair's step lines, outline and walking
+ * line, a railing's reference line; the number of stairs drawn is returned for archicadBuilding's note.
+ */
+export function archicadStairsRailings(r: ArchicadRead, setup: ArchicadSetup, draw: DrawFn): { stairsDrawn: number } {
+  const { skip, approx, storeyOf, categoryOf } = setup;
+  const st = r.structure;
 
 
   let stairsDrawn = 0;
@@ -1039,8 +987,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const place = placer(s.placement);
     const category = categoryOf(s.layer);
     for (const l of s.stepLines) draw(storey, category, { kind: "line", a: place(l.a), b: place(l.b) });
-    if (s.outline.length >= 3) draw(storey, category, { kind: "polygon", points: s.outline.map(place), closed: true }, outlineAttrs);
-    if (s.walkingLine.length >= 2) draw(storey, category, { kind: "polygon", points: s.walkingLine.map(place), closed: false }, outlineAttrs);
+    if (s.outline.length >= 3) draw(storey, category, { kind: "polygon", points: s.outline.map(place), closed: true }, OUTLINE_ATTRS);
+    if (s.walkingLine.length >= 2) draw(storey, category, { kind: "polygon", points: s.walkingLine.map(place), closed: false }, OUTLINE_ATTRS);
     stairsDrawn++;
   }
 
@@ -1059,6 +1007,173 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     railingsDrawn++;
   }
   if (railingsDrawn) approx("railings are their reference lines in plan, their rails, posts and panels at the heights the file gives (1 m where it gives none)");
+  return { stairsDrawn };
+}
+
+
+/** A curtain wall's segment, as the structure read gives it. */
+type CurtainSegment = ArchicadRead["structure"]["curtainWalls"][number]["segments"][number];
+
+/**
+ * The curtain walls of archicadBuilding, after the parts' runs are set up: each one's frames and panels as boxes and sheets.
+ * A panel its own library part makes is `ownPanel`'s (the caller runs that part); the panels so made are returned (`panelPartsDrawn`).
+ */
+export function archicadCurtainWalls(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  objects: BuildingObject[],
+  ownParts: ReadonlyMap<string, PlacedObject>,
+  ownPanel: (own: PlacedObject, corners: readonly { x: number; y: number; z: number }[] | null, seg: CurtainSegment | undefined, storey: number) => BuildingObject | null,
+): Set<string> {
+  const { skip, approx, storeyOf, categoryOf, classified } = setup;
+  const st = r.structure;
+  const panelPartsDrawn = new Set<string>();
+  for (const cw of st.curtainWalls) {
+    const storey = storeyOf(cw.floor, cw.story);
+    if (storey === null) continue;
+    const segments = new Map(cw.segments.map((s) => [s.guid, s]));
+    // frames' and panels' z are absolute (their segments' are above the story)
+    const at = (p: { x: number; y: number; z: number }): Vec => [p.x * M, p.y * M, p.z * M];
+    const frames: number[][] = [];
+    for (const f of cw.frames) {
+      const seg = (f.segment && segments.get(f.segment)) || cw.segments[0];
+      if (f.section && seg) {
+        const [a, b] = [at(f.axis.begin), at(f.axis.end)];
+        const d = [seg.end.x - seg.begin.x, seg.end.y - seg.begin.y];
+        const dl = Math.hypot(d[0], d[1]) || 1;
+        const n: Vec = [-d[1] / dl, d[0] / dl, 0];
+        const along: Vec = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const al = Math.hypot(...along);
+        if (!al) continue;
+        // across the face: square to the axis, in the curtain wall's plane
+        const across = cross(n, along.map((v) => v / al) as unknown as Vec);
+        const w = f.section.width * M;
+        const o: Vec = [a[0] + n[0] * f.section.depthFrom * M - across[0] * (w / 2), a[1] + n[1] * f.section.depthFrom * M - across[1] * (w / 2), a[2] - across[2] * (w / 2)];
+        const depth = (f.section.depthTo - f.section.depthFrom) * M;
+        if (!depth || !w) continue;
+        frames.push(...boxFaces(o, along, [across[0] * w, across[1] * w, across[2] * w], [n[0] * depth, n[1] * depth, 0]));
+      } else if (f.boundsOfBody) {
+        const [lo, hi] = [at(f.bounds.min), at(f.bounds.max)];
+        frames.push(...boxFaces(lo, [hi[0] - lo[0], 0, 0], [0, hi[1] - lo[1], 0], [0, 0, hi[2] - lo[2]]));
+      }
+    }
+    const panels: number[][] = [];
+    const frameAxis = new Map(cw.frames.map((f) => [f.guid, f.axis]));
+    let open = 0;
+    for (const p of cw.panels) {
+      // a panel its own library part makes (a CW Window): that part, run on the panel where it stands
+      // (frames that don't close round it: the rectangle they span)
+      const own = ownParts.get(p.guid);
+      const corners = own ? (p.polygon ?? panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]))) : null;
+      const seg = segments.get(p.segments[0]) ?? cw.segments[0];
+      const made = own ? ownPanel(own, corners, seg, storey) : null;
+      if (own && made) {
+        objects.push(made);
+        panelPartsDrawn.add(own.guid);
+        continue;
+      }
+      if (p.polygon && p.polygon.length >= 3) {
+        panels.push(...sheetFaces(p.polygon.map(at)));
+        continue;
+      }
+      // frames that don't close a loop round it (a louvre's slats among them, rails that miss by a few
+      // mm): the rectangle its frames span, where they lie in one plane
+      const box = panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]));
+      if (box) {
+        panels.push(...sheetFaces(box.map(at)));
+        approx("curtain wall panels whose frames don't close round them are the rectangle their frames span");
+      } else open++;
+    }
+    if (open) approx("some curtain wall panels couldn't be placed");
+    const bodies: Body[] = [];
+    if (frames.length) bodies.push({ faces: frames, color: FRAME });
+    if (panels.length) bodies.push({ faces: panels, color: GLASS });
+    if (!bodies.length) {
+      skip("curtain walls with no frames or panels");
+      continue;
+    }
+    objects.push({ storey, category: categoryOf(cw.layer), name: cw.id, type: "Curtain Wall", properties: { "Archicad Curtain Wall": [text("Element ID", cw.id)], ...classified(cw.guid) }, bodies });
+  }
+  return panelPartsDrawn;
+}
+
+/**
+ * The building model of an Archicad file. `imageColors` holds the average colour of the images its
+ * image fills show (imageFillColors, by imageFileKey); an image fill not in it is drawn as its background.
+ * `textureImages` holds its surfaces' pictures (surfaceTextureImages); a surface whose picture isn't
+ * in it is its colour alone.
+ */
+export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>, textureImages?: ReadonlyMap<string, TextureImage>): ArchicadModel {
+  const setup = archicadSetup(r, palette);
+  const {
+    skipped,
+    skip,
+    approximated,
+    approx,
+    classified,
+    storeys,
+    byFloor,
+    storeyOf,
+    elevation,
+    categories,
+    categoryOf,
+    materials,
+    materialOfSurface,
+    materialOfBuilding,
+    paintOf,
+    typeOf,
+    penOf,
+    lineCounts,
+    lineOf,
+    putLined,
+    colorOfPen,
+    gradientOf,
+  } = setup;
+  const a = r.attributes;
+  const openings: Opening[] = [];
+  const objects: BuildingObject[] = [];
+  const drawing: ArchicadDrawingItem[] = [];
+  // each drafting item gets its element's drawing order (level and sequence) while its loop runs
+  let pendingOrder: DrawOrder | null = null;
+  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true): void => {
+    const item: ArchicadDrawingItem = { storey, category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) };
+    drawing.push(item);
+    if (pendingOrder) setDrawOrder(item, pendingOrder);
+  };
+  const outlineAttrs: Partial<Attributes> = { fillPattern: 0 };
+
+  // ---- walls: archicadWalls, above (its walls, the openings' hosts and the module copies' walls) ----
+  const c = r.construction;
+  const { walls, hosts, moduleCopyWalls } = archicadWalls(r, setup, objects);
+
+  // ---- slabs, roofs, meshes, morphs, and the openings that cut them (after the walls) ---------------
+  const { slabs, slabAt } = archicadSlabs(r, setup);
+  const roofCutters = archicadOpenings(r, setup, walls, hosts, slabs, slabAt, objects);
+  archicadRoofs(r, setup, objects, roofCutters, (storey, category, shape) => draw(storey, category, shape, outlineAttrs));
+  archicadMeshesMorphs(r, setup, objects);
+  for (const sh of c.shells) {
+    const storey = storeyOf(sh.floor, sh.story);
+    const faces = storey === null ? null : revolvedFaces(sh, elevation(storey));
+    if (storey === null || !faces?.length) {
+      skip("shells (only revolved ones are read)");
+      continue;
+    }
+    if (sh.revolved && !sh.revolved.closed) approx("open shell profiles are revolved as thin surfaces");
+    objects.push({
+      storey,
+      category: categoryOf(sh.layer),
+      name: sh.id,
+      type: typeOf(sh.structure, sh.buildingMaterial, sh.composite),
+      properties: { "Archicad Shell": [text("Element ID", sh.id), length("Thickness", sh.thickness)], ...classified(sh.guid) },
+      material: sh.structure === "basic" ? materialOfBuilding(sh.buildingMaterial) : undefined,
+      bodies: [{ faces, ...paintOf(sh.surfaces[0].index) }],
+    });
+  }
+
+  // ---- beams and columns, stairs and railings (their plan), after the shells ---------------------
+  const st = r.structure;
+  archicadBeamsColumns(r, setup, objects, draw);
+  const { stairsDrawn } = archicadStairsRailings(r, setup, draw);
 
   // ---- doors, windows, skylights, objects, lamps ---------------------------------------------------
   const lp = r.libparts;
@@ -1124,74 +1239,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   };
   // curtain walls, after the parts' runs are set up: a panel its own library part makes is that part
   const panelPart = new Map(lp.objects.filter((o) => o.owner?.kind === "curtain wall panel").map((o) => [o.owner!.guid, o]));
-  const panelPartsDrawn = new Set<string>();
-  for (const cw of st.curtainWalls) {
-    const storey = storeyOf(cw.floor, cw.story);
-    if (storey === null) continue;
-    const segments = new Map(cw.segments.map((s) => [s.guid, s]));
-    // frames' and panels' z are absolute (their segments' are above the story)
-    const at = (p: { x: number; y: number; z: number }): Vec => [p.x * M, p.y * M, p.z * M];
-    const frames: number[][] = [];
-    for (const f of cw.frames) {
-      const seg = (f.segment && segments.get(f.segment)) || cw.segments[0];
-      if (f.section && seg) {
-        const [a, b] = [at(f.axis.begin), at(f.axis.end)];
-        const d = [seg.end.x - seg.begin.x, seg.end.y - seg.begin.y];
-        const dl = Math.hypot(d[0], d[1]) || 1;
-        const n: Vec = [-d[1] / dl, d[0] / dl, 0];
-        const along: Vec = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        const al = Math.hypot(...along);
-        if (!al) continue;
-        // across the face: square to the axis, in the curtain wall's plane
-        const across = cross(n, along.map((v) => v / al) as unknown as Vec);
-        const w = f.section.width * M;
-        const o: Vec = [a[0] + n[0] * f.section.depthFrom * M - across[0] * (w / 2), a[1] + n[1] * f.section.depthFrom * M - across[1] * (w / 2), a[2] - across[2] * (w / 2)];
-        const depth = (f.section.depthTo - f.section.depthFrom) * M;
-        if (!depth || !w) continue;
-        frames.push(...boxFaces(o, along, [across[0] * w, across[1] * w, across[2] * w], [n[0] * depth, n[1] * depth, 0]));
-      } else if (f.boundsOfBody) {
-        const [lo, hi] = [at(f.bounds.min), at(f.bounds.max)];
-        frames.push(...boxFaces(lo, [hi[0] - lo[0], 0, 0], [0, hi[1] - lo[1], 0], [0, 0, hi[2] - lo[2]]));
-      }
-    }
-    const panels: number[][] = [];
-    const frameAxis = new Map(cw.frames.map((f) => [f.guid, f.axis]));
-    let open = 0;
-    for (const p of cw.panels) {
-      // a panel its own library part makes (a CW Window): that part, run on the panel where it stands
-      // (frames that don't close round it: the rectangle they span)
-      const own = panelPart.get(p.guid);
-      const corners = own ? (p.polygon ?? panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]))) : null;
-      const ownRun = own && corners ? runOf(own, own.libPart ? `${own.libPart.fileName}|${JSON.stringify(own.params)}` : null) : null;
-      const seg = segments.get(p.segments[0]) ?? cw.segments[0];
-      const ownBodies = own && ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, look) : [];
-      if (own && ownBodies.length) {
-        objects.push({ storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: { ...gdlSet(own.libPart?.name, own.params), ...classified(own.guid) }, bodies: ownBodies });
-        panelPartsDrawn.add(own.guid);
-        continue;
-      }
-      if (p.polygon && p.polygon.length >= 3) {
-        panels.push(...sheetFaces(p.polygon.map(at)));
-        continue;
-      }
-      // frames that don't close a loop round it (a louvre's slats among them, rails that miss by a few
-      // mm): the rectangle its frames span, where they lie in one plane
-      const box = panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]));
-      if (box) {
-        panels.push(...sheetFaces(box.map(at)));
-        approx("curtain wall panels whose frames don't close round them are the rectangle their frames span");
-      } else open++;
-    }
-    if (open) approx("some curtain wall panels couldn't be placed");
-    const bodies: Body[] = [];
-    if (frames.length) bodies.push({ faces: frames, color: FRAME });
-    if (panels.length) bodies.push({ faces: panels, color: GLASS });
-    if (!bodies.length) {
-      skip("curtain walls with no frames or panels");
-      continue;
-    }
-    objects.push({ storey, category: categoryOf(cw.layer), name: cw.id, type: "Curtain Wall", properties: { "Archicad Curtain Wall": [text("Element ID", cw.id)], ...classified(cw.guid) }, bodies });
-  }
+  const panelPartsDrawn = archicadCurtainWalls(r, setup, objects, panelPart, (own, corners, seg, storey) => {
+    const ownRun = corners ? runOf(own, own.libPart ? `${own.libPart.fileName}|${JSON.stringify(own.params)}` : null) : null;
+    const ownBodies = ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, look) : [];
+    if (!ownBodies.length) return null;
+    return { storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: { ...gdlSet(own.libPart?.name, own.params), ...classified(own.guid) }, bodies: ownBodies };
+  });
 
   // the doors and windows in walls that are bodies, cut out of them once all are known
   const bodyCuts = new Map<number, { start: Pt; u: Pt; cuts: { a0: number; a1: number; z0: number; z1: number }[] }>();

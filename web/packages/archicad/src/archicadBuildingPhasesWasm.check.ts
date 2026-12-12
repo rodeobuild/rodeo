@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { NO_WASM } from "@rodeo.build/format";
 import type { BuildingObject } from "@rodeo.build/vwx/building";
-import { archicadMeshesMorphs, archicadOpenings, archicadRoofs, archicadSetup, archicadSlabs, archicadWalls } from "./building.ts";
+import { archicadBeamsColumns, archicadCurtainWalls, archicadMeshesMorphs, archicadOpenings, archicadRoofs, archicadSetup, archicadSlabs, archicadStairsRailings, archicadWalls } from "./building.ts";
 import { readAttributes } from "./attributes.ts";
 import { readClassifications } from "./classifications.ts";
 import { readConstruction } from "./construction.ts";
@@ -89,6 +89,10 @@ async function tsPass(bytes: Uint8Array): Promise<{ t: Record<string, number>; w
   const roofCutters = archicadOpenings(arch, setup, stage.walls, stage.hosts, slabs, slabAt, out);
   archicadRoofs(arch, setup, out, roofCutters, () => {});
   archicadMeshesMorphs(arch, setup, out);
+  // the frame stages after them (beams and columns, stairs and railings, curtain walls), as operation 462 answers them
+  archicadBeamsColumns(arch, setup, out, () => {});
+  archicadStairsRailings(arch, setup, () => {});
+  archicadCurtainWalls(arch, setup, out, new Map(), () => null);
   return { t, wallsOnly, counts: [stage.walls.length, out.length, stage.hosts.size] as [number, number, number] };
 }
 
