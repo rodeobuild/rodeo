@@ -86,7 +86,12 @@ import {
   extrudable,
   pathPointsOf,
 } from "./edit.ts";
-import { buildTree, splitRecords, type Rec } from "./records.ts";
+import { buildTree, splitRecords, Rec } from "./records.ts";
+import { Model } from "./model.ts";
+import { mappingBox, objectTriangles } from "./model3d.ts";
+import type { FormatDef } from "./params.ts";
+import { cameraRecordThrough, keptPart, linearDimension, radialMappingOf, sheetHeld, stretchableSlab, stretchableSlabOf, stretchableWall, stretchableWallOf } from "./edit.ts";
+import { contourAt } from "./contours.ts";
 import { wasm } from "./wasm.ts";
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
@@ -995,7 +1000,250 @@ if (same) {
   shown.push(same);
 }
 
+// ---- slice 12c: the last free functions (ops 910 to 916, ../rust/src/edit_free.rs) ----------------------------------------
+// A record subtree as the module takes it: the records' bytes in pre-order, each one's holder (-1 for the root), and each
+// Rec's index. The subtree's own records are all the module reads (a wall's children, a plug-in's, a viewport's).
+
+function flatTree(root: Rec): { recs: Uint8Array[]; parents: number[]; index: Map<Rec, number>; list: Rec[] } {
+  const recs: Uint8Array[] = [];
+  const parents: number[] = [];
+  const index = new Map<Rec, number>();
+  const list: Rec[] = [];
+  const visit = (r: Rec, holder: number): void => {
+    const i = recs.length;
+    recs.push(r.data);
+    parents.push(holder);
+    index.set(r, i);
+    list.push(r);
+    for (const c of r.children) visit(c, i);
+  };
+  visit(root, -1);
+  return { recs, parents, index, list };
+}
+
+/** a tree operation's input: the subtree, the record asked about, then its other arguments */
+const treeArgs = (flat: ReturnType<typeof flatTree>, r: Rec, ...rest: unknown[]): unknown[] => [flat.recs, flat.parents, flat.index.get(r), ...rest];
+
+/** a compared outcome with a short label (the inputs are record trees: only the label is shown on a difference) */
+function checkFree(name: string, op: number, input: unknown[], ts: () => unknown, shape: (v: unknown) => unknown = (v) => v): void {
+  const got = runWasm(op, input);
+  if (got === "handed") {
+    handed++;
+    return;
+  }
+  compared++;
+  const want = runTs(ts);
+  const g = "v" in got ? { v: shape(got.v) } : got;
+  const w = "v" in want ? { v: shape(want.v) } : want;
+  const d = differ(g, w, name);
+  if (d) {
+    failures++;
+    if (shown.length < 20) shown.push(`${d}  (${name}, ${input.length} args; the record tree's size ${(input[0] as unknown[]).length})`);
+  }
+}
+
+const freeHits = { radial: 0, wall: 0, slab: 0, held: 0, dim: 0, rec: 0, sections: 0 };
+/** a value or undefined when the call throws (the sample walks only count what reads; the compared calls catch in runTs) */
+function quiet<T>(f: () => T): T | undefined {
+  try {
+    return f();
+  } catch {
+    return undefined;
+  }
+}
+
+/** a closed box's twelve triangles (9 numbers each), from (x0, y0, z0) to (x1, y1, z1) */
+function boxTris(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number[] {
+  const c = (i: number, j: number, k: number): number[] => [i ? x1 : x0, j ? y1 : y0, k ? z1 : z0];
+  const quads = [
+    [c(0, 0, 0), c(1, 0, 0), c(1, 1, 0), c(0, 1, 0)],
+    [c(0, 0, 1), c(1, 0, 1), c(1, 1, 1), c(0, 1, 1)],
+    [c(0, 0, 0), c(1, 0, 0), c(1, 0, 1), c(0, 0, 1)],
+    [c(0, 1, 0), c(1, 1, 0), c(1, 1, 1), c(0, 1, 1)],
+    [c(0, 0, 0), c(0, 1, 0), c(0, 1, 1), c(0, 0, 1)],
+    [c(1, 0, 0), c(1, 1, 0), c(1, 1, 1), c(1, 0, 1)],
+  ];
+  const out: number[] = [];
+  for (const [a, b, cc, d] of quads) out.push(...a, ...b, ...cc, ...a, ...cc, ...d);
+  return out;
+}
+
+/** keptPart and contourAt on one triangle list: the plane through its middle, turned and offset as the seed says */
+function sectionChecks(t: ArrayLike<number>, label: string): void {
+  let mx = Infinity, my = Infinity, Mx = -Infinity, My = -Infinity, mz = Infinity, Mz = -Infinity;
+  for (let i = 0; i + 2 < t.length; i += 3) {
+    mx = Math.min(mx, t[i]); Mx = Math.max(Mx, t[i]);
+    my = Math.min(my, t[i + 1]); My = Math.max(My, t[i + 1]);
+    mz = Math.min(mz, t[i + 2]); Mz = Math.max(Mz, t[i + 2]);
+  }
+  if (!Number.isFinite(mx + Mx + my + My)) return;
+  const a = { x: (mx + Mx) / 2 + rnd() - 0.5, y: (my + My) / 2 + rnd() - 0.5 };
+  const th = rnd() * Math.PI * 2;
+  const frame = { a, ux: Math.cos(th), uy: Math.sin(th), side: rnd() < 0.5 ? 1 : -1 };
+  check(`keptPart (${label})`, 917, [t, frame], () => keptPart(t, frame));
+  const axis = Math.floor(rnd() * 3);
+  const at = [(mx + Mx) / 2, (my + My) / 2, (mz + Mz) / 2][axis] + (rnd() - 0.5) * 10;
+  check(`contourAt (${label})`, 918, [t, axis, at], () => contourAt(t, axis as 0 | 1 | 2, at));
+}
+
+for (let i = 0; i < 500 * ROUNDS; i++) {
+  const box = boxTris(-rnd() * 500, -rnd() * 500, -rnd() * 500, rnd() * 500, rnd() * 500, rnd() * 500);
+  // a box and a box beside it, or one with a second cut through its middle
+  const tris = rnd() < 0.5 ? box : [...box, ...boxTris(100, 100, 100, 300, 300, 300)];
+  if (rnd() < 0.3) tris.push(...Array.from({ length: 9 }, () => num()));
+  sectionChecks(tris, "made-up boxes");
+  const rand = Array.from({ length: 9 * Math.floor(rnd() * 12) }, () => (rnd() < 0.5 ? num() : rnd() * 200 - 100));
+  sectionChecks(rand, "made-up triangles");
+}
+
+
+// radialMappingOf: made-up changes, current types and boxes (none, and ones with NaN and infinities)
+const RADIAL_TYPES = ["cylinder", "sphere", "planar", "uv", undefined] as const;
+for (let i = 0; i < 1500 * ROUNDS; i++) {
+  const change: Record<string, unknown> = { mapType: pick(RADIAL_TYPES) };
+  if (rnd() < 0.3) change.axes = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  if (rnd() < 0.2) change.origin = [num(), num(), num()];
+  if (rnd() < 0.2) change.radius = num();
+  if (rnd() < 0.2) change.scale = 2;
+  if (rnd() < 0.1) change.mapType = undefined;
+  const cur = pick([undefined, "cylinder", "sphere", "planar"]);
+  const box = rnd() < 0.15 ? null : { min: [num(), num(), num()], max: [num(), num(), num()] };
+  const boxFn = () => box as { min: [number, number, number]; max: [number, number, number] } | null;
+  check("radialMappingOf", 910, [change, cur, box], () => radialMappingOf(structuredClone(change) as never, cur, boxFn));
+}
+
+// made-up records: random bytes with the type set, children that hang on them (the aux flag is the next flag of a record)
+function madeRec(type: number, len: number, kids: Rec[] = []): Rec {
+  const d = new Uint8Array(len);
+  for (let i = 0; i < len; i++) d[i] = Math.floor(rnd() * 256);
+  d[0x19] = type;
+  const r = new Rec(d);
+  r.children = kids;
+  for (const k of kids) k.parent = r;
+  return r;
+}
+/** a wall: its line set (y0, x0, y1, x1 at WALL_LINE) to made-up points, most of the time */
+function madeWall(): Rec {
+  const r = madeRec(68, 0x200, []);
+  const dv = new DataView(r.data.buffer);
+  const v = [num(), num(), num(), num()];
+  v.forEach((x, k) => dv.setFloat64(0x9e + 8 * k, rnd() < 0.8 ? x * 100 : x, true));
+  const kids: Rec[] = [];
+  for (let k = 0; k < 1 + Math.floor(rnd() * 3); k++) {
+    const line = madeRec(2, 0x100, []);
+    new DataView(line.data.buffer).setFloat64(0x68, rnd() * 800, true);
+    kids.push(line);
+  }
+  for (const k of kids) k.data[8] = 1;
+  r.children = kids;
+  for (const k of kids) k.parent = r;
+  return r;
+}
+const madeOwners = (): Float64Array[] => {
+  const out: Float64Array[] = [];
+  for (let k = 0; k < Math.floor(rnd() * 3); k++) out.push(Float64Array.from({ length: 9 * Math.floor(rnd() * 4) }, () => (rnd() < 0.5 ? num() : rnd() * 1000)));
+  return out;
+};
+for (let i = 0; i < 400 * ROUNDS; i++) {
+  const w = madeWall();
+  const owners = madeOwners();
+  const flat = flatTree(w);
+  checkFree("stretchableWallOf", 911, treeArgs(flat, w, owners), () => stretchableWallOf(w, () => owners));
+}
+for (let i = 0; i < 300 * ROUNDS; i++) {
+  const p = madeRec(86, 0x200 + Math.floor(rnd() * 0x100), []);
+  const owners = madeOwners();
+  const name = pick(["Slab", "Wall", undefined]);
+  const flat = flatTree(p);
+  checkFree("stretchableSlabOf", 912, treeArgs(flat, p, name, owners), () => stretchableSlabOf(p, name, () => owners));
+}
+for (let i = 0; i < 300 * ROUNDS; i++) {
+  const v = madeRec(122, 0x200, []);
+  const flat = flatTree(v);
+  checkFree("sheetHeld", 913, treeArgs(flat, v), () => [...sheetHeld(v)].map(([r, s]) => [flat.index.get(r), s]));
+}
+for (let i = 0; i < 300 * ROUNDS; i++) {
+  const dim = madeRec(63, pick([848, 848, 847, 0x300]), []);
+  const flat = flatTree(dim);
+  checkFree("linearDimension", 914, treeArgs(flat, dim), () => {
+    const out = linearDimension(dim);
+    return out && { ...out, text: flat.index.get(out.text) };
+  });
+}
+
+// cameraRecordThrough: a six-number camera format (the eye and look-to points as numbers) over made-up records, the points
+// through made-up matrices (non-finite values and short records included)
+const camFmt = {
+  parametric: true,
+  fields: ["__Point3DCameraX", "__Point3DCameraY", "__Point3DCameraZ", "__Point3DLookToX", "__Point3DLookToY", "__Point3DLookToZ"].map((name, i) => ({ name, type: 3, kind: "number", off: 8 * i })),
+} as unknown as FormatDef;
+for (let i = 0; i < 400 * ROUNDS; i++) {
+  const d = new Uint8Array(pick([0x40, 0x80, 0x180]));
+  for (let j = 0; j < d.length; j++) d[j] = Math.floor(rnd() * 256);
+  const m = { a: num(), b: num(), c: num(), d: num(), e: num(), f: num() };
+  check("cameraRecordThrough", 919, [d, camFmt, m], () => cameraRecordThrough(d.slice(), camFmt, m), (v) => v);
+}
+
+// the public samples: each wall, plug-in, viewport and dimension (with its subtree), and each root for sheetHeld; every
+// record's recOfData reads. The owners are the 3D triangles objectTriangles gives, as the editor's own calls take them.
+for (const file of walkDir(sampleDir).filter((_, i) => i % stride === 0)) {
+  let doc: Model;
+  try {
+    doc = new Model(new Uint8Array(readFileSync(file)), file);
+  } catch {
+    continue;
+  }
+  const all: Rec[] = [];
+  const visit = (r: Rec): void => {
+    all.push(r);
+    for (const c of r.children) visit(c);
+  };
+  for (const r of doc.roots) visit(r);
+  for (const r of all) {
+    checkFree("recOfData", 916, [r.data], () => {
+      const q = new Rec(r.data);
+      return { ownerLo: q.ownerLo, ownerHi: q.ownerHi, kind: q.kind };
+    });
+    freeHits.rec++;
+    const owners = (): Float64Array[] => objectTriangles(doc, r).map((x) => x.triangles);
+    if (r.type === 68) {
+      const flat = flatTree(r);
+      const ownersNow = quiet(owners) ?? [];
+      checkFree("stretchableWall", 911, treeArgs(flat, r, ownersNow), () => stretchableWall(doc, r), (v) => v);
+      if (quiet(() => stretchableWall(doc, r))) freeHits.wall++;
+    }
+    if (r.type === 86) {
+      const flat = flatTree(r);
+      const ownersNow = quiet(owners) ?? [];
+      checkFree("stretchableSlab", 912, treeArgs(flat, r, doc.pluginName(r), ownersNow), () => stretchableSlab(doc, r));
+      if (quiet(() => stretchableSlab(doc, r))) freeHits.slab++;
+      const box = quiet(() => mappingBox(doc, r)) ?? null;
+      check("radialMappingOf", 910, [{ mapType: "cylinder" }, undefined, box], () => radialMappingOf({ mapType: "cylinder" }, undefined, () => box));
+    }
+    if (r.type === 122 || r.children.some((c) => c.type === 122)) {
+      const flat = flatTree(r);
+      checkFree("sheetHeld", 913, treeArgs(flat, r), () => [...sheetHeld(r)].map(([x, s]) => [flat.index.get(x), s]));
+      if ((quiet(() => sheetHeld(r))?.size ?? 0) > 0) freeHits.held++;
+    }
+    if (r.type === 63) {
+      const flat = flatTree(r);
+      checkFree("linearDimension", 914, treeArgs(flat, r), () => {
+        const out = linearDimension(r);
+        return out && { ...out, text: flat.index.get(out.text) };
+      });
+      if (quiet(() => linearDimension(r))) freeHits.dim++;
+    }
+    // keptPart and contourAt on each owner's triangles of the record (its own bounds give the plane)
+    for (const { triangles: t } of quiet(() => objectTriangles(doc, r)) ?? []) {
+      if (t.length < 9) continue;
+      sectionChecks(t, `${file} record ${r.type}`);
+      freeHits.sections++;
+    }
+  }
+}
+
 console.log(`shape probes that decode: profileRingOf ${shapeHits.profile}, pathPointsOf ${shapeHits.path}`);
+console.log(`slice 12c (ops 910-918) on the samples: walls ${freeHits.wall}, slabs ${freeHits.slab}, sheets ${freeHits.held}, dimensions ${freeHits.dim}, records ${freeHits.rec}, owners sectioned ${freeHits.sections}`);
 console.log(`sample walls: ${sampleWalls}`);
 console.log(`edit helpers (ops 840-909): ${compared} compared (${sampleRecords} sample records), ${handed} handed to the TypeScript, ${failures} differ`);
 for (const s of shown) console.log(`  ${s}`);

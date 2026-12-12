@@ -77,9 +77,12 @@
 //! 234  decodeShape(rec)                               geometry.ts        -> Shape | null
 //! 235  decodeShapes(recs)                             geometry.ts        -> (Shape | null)[] (the list, one call)
 //! 780 to 839: model.ts's helpers (slice 11a), see model_probe.rs
+//! 910 to 922: edit.ts's last free functions (slice 12c), see edit_free.rs (910 to 916 now, 917 to 922 for the rest)
 //! 600 to 623: model3d.ts's 3D bodies, see model3d_body.rs (its transforms, wires, bodies, meshes, loci, polygons)
 
 pub mod affine;
+pub mod edit_free;
+pub mod edit_section;
 pub mod edit_geom;
 pub mod edit_solids;
 pub mod edit_records;
@@ -422,7 +425,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         780..=839 => return model_probe::call(op, &input),
         940..=999 => return model3d_build::call(op, &input),
         869..=874 => return edit_sweep::call(op, &input),
-        875..=919 => return edit_solids::call(op, &input),
+        875..=909 => return edit_solids::call(op, &input),
+        917..=918 => return edit_section::call(op, &input),
+        910..=916 | 919 => return edit_free::call(op, &input),
         862..=868 => return edit_walls::call(op, &input),
         851..=861 => return edit_records::call(op, &input),
         840..=850 => return edit_geom::call(op, &input),

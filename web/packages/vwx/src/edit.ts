@@ -578,7 +578,12 @@ const WALL_END_TOLERANCE = 1;
  * nothing set in it (doors, windows, symbols), and its drawing and 3D all lie on the cross lines
  * through its ends (square ends: no joins or caps that stretching would pull out of shape).
  */
-function stretchableWall(doc: Model, r: Rec): [number, number] | null {
+export function stretchableWall(doc: Model, r: Rec): [number, number] | null {
+  return stretchableWallOf(r, () => objectTriangles(doc, r).map((x) => x.triangles));
+}
+
+/** stretchableWall with the wall's triangles (one array per owner, objectTriangles' order) given by `triangles`, read only once the plan fits. */
+export function stretchableWallOf(r: Rec, triangles: () => ArrayLike<number>[]): [number, number] | null {
   const w = readWall(r.data);
   if (!w) return null;
   const length = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y);
@@ -605,7 +610,7 @@ function stretchableWall(doc: Model, r: Rec): [number, number] | null {
   // the plan first: it rules out most walls without building their 3D
   if (!square || !(hi > lo)) return null;
   let drawn = false;
-  for (const { triangles: t } of objectTriangles(doc, r)) {
+  for (const t of triangles()) {
     for (let i = 0; i + 2 < t.length; i += 3) at(t[i], t[i + 1]);
     drawn ||= t.length > 0;
   }
@@ -680,8 +685,13 @@ const SLAB_PARTS: ReadonlySet<number> = new Set([2, 5, 11, 17, 21, 71]);
  * polygons, polylines, loci, groups, slab pieces and solid additions with bare frames, and its 3D
  * within the outline in plan (an edge standing out past it would stretch with it).
  */
-function stretchableSlab(doc: Model, r: Rec): { corner: Pt; u: Pt; v: Pt } | null {
-  if (doc.pluginName(r) !== "Slab" || r.data.length < PLUGIN_MATRIX + 96 || !keepsFrame(readPluginMatrix(r.data))) return null;
+export function stretchableSlab(doc: Model, r: Rec): { corner: Pt; u: Pt; v: Pt } | null {
+  return stretchableSlabOf(r, doc.pluginName(r), () => objectTriangles(doc, r).map((x) => x.triangles));
+}
+
+/** stretchableSlab with the plug-in's name and its triangles (objectTriangles' order) given as data. */
+export function stretchableSlabOf(r: Rec, pluginName: string | null | undefined, triangles: () => ArrayLike<number>[]): { corner: Pt; u: Pt; v: Pt } | null {
+  if (pluginName !== "Slab" || r.data.length < PLUGIN_MATRIX + 96 || !keepsFrame(readPluginMatrix(r.data))) return null;
   for (const o of objectWalk(r)) {
     if (o === r) continue;
     if (o.type === SOLID ? objectChildren(o).length || !bareFrame(o.data) : !SLAB_PARTS.has(o.type)) return null;
@@ -703,7 +713,7 @@ function stretchableSlab(doc: Model, r: Rec): { corner: Pt; u: Pt; v: Pt } | nul
   const du = { x: (m.a * u.x + m.c * u.y) / lu, y: (m.b * u.x + m.d * u.y) / lu };
   const dv = { x: (m.a * v.x + m.c * v.y) / lv, y: (m.b * v.x + m.d * v.y) / lv };
   let drawn = false;
-  for (const { triangles: t } of objectTriangles(doc, r)) {
+  for (const t of triangles()) {
     for (let i = 0; i + 2 < t.length; i += 3) {
       const along = (t[i] - o.x) * du.x + (t[i + 1] - o.y) * du.y;
       const across = (t[i] - o.x) * dv.x + (t[i + 1] - o.y) * dv.y;
@@ -730,7 +740,7 @@ export function copyable(r: Rec): boolean {
  * with the viewport's scale: they sit at sheet position times the scale, apart from its shift, so a
  * move or a copy offsets them by the offset times the scale.
  */
-function sheetHeld(rec: Rec): Map<Rec, number> {
+export function sheetHeld(rec: Rec): Map<Rec, number> {
   const out = new Map<Rec, number>();
   for (const vp of objectWalk(rec)) {
     const s = vp.type === VIEWPORT ? viewportScale(vp.data) : null;
@@ -897,7 +907,7 @@ export function dimensionLines(a: Pt, b: Pt, u: Pt, offset: number, gap: number,
  * drawing where its fields put it (dimensionLines): none with extension lines dragged off their
  * points, chains' shared lines or record data attached.
  */
-function linearDimension(r: Rec): LinearDimension | null {
+export function linearDimension(r: Rec): LinearDimension | null {
   if (r.type !== DIMENSION || r.data.length !== DIM_LENGTH) return null;
   const ownData = (o: Rec): boolean => o.children.slice(0, auxCount(o)).every((c) => c.type === AUX_RECORD);
   if (!ownData(r)) return null;
@@ -939,13 +949,21 @@ export function readableAngle(u: Pt): number {
  * the change gives none of axes, origin and radius; `current` is the part's mapping now, if it has one.
  */
 function defaultRadialMapping(doc: Model, r: Rec, current: TexturePart | undefined, change: TexturePartChange): TexturePartChange {
+  return radialMappingOf(change, current?.mapType, () => mappingBox(doc, r));
+}
+
+/** defaultRadialMapping with the part's mapping now (`currentType`) and the object's mapping box (`box`, read once it is needed) as data. */
+export function radialMappingOf(
+  change: TexturePartChange,
+  currentType: string | undefined,
+  box: () => { min: [number, number, number]; max: [number, number, number] } | null,
+): TexturePartChange {
   if (change.mapType !== "cylinder" && change.mapType !== "sphere") return change;
-  if (current?.mapType === change.mapType) return change;
+  if (currentType === change.mapType) return change;
   if (change.axes !== undefined || change.origin !== undefined || change.radius !== undefined) return change;
-  const box = mappingBox(doc, r);
-  if (!box) return change;
-  const [x0, y0, z0] = box.min;
-  const [x1, y1, z1] = box.max;
+  const b = box();
+  if (!b) return change;
+  const { min: [x0, y0, z0], max: [x1, y1, z1] } = b;
   const cx = (x0 + x1) / 2;
   const cy = (y0 + y1) / 2;
   const cz = change.mapType === "cylinder" ? z0 : (z0 + z1) / 2;
@@ -9186,7 +9204,7 @@ export function placementIn3D(d: Uint8Array, at: number): number | null {
 }
 
 /** A camera's parameter record with its eye and look-to point taken through m in plan (see carryCamera). */
-function cameraRecordThrough(d: Uint8Array, fmt: FormatDef, m: Affine): Uint8Array {
+export function cameraRecordThrough(d: Uint8Array, fmt: FormatDef, m: Affine): Uint8Array {
   const fields = readValues(d, fmt) ?? [];
   const get = (name: string): number | null => {
     const v = fields.find((f) => f.name === name)?.value;
@@ -9553,7 +9571,7 @@ export function cornerUvs(face: readonly number[], uvs: readonly number[], piece
  * is cut into fans that size; another into triangles, turned as the face is.
  */
 /** Cut 3D Section's plane: upright through `a`, along (ux, uy); `side` 1 keeps what lies left of it, -1 what lies right. */
-interface SectionFrame {
+export interface SectionFrame {
   a: Pt;
   ux: number;
   uy: number;
@@ -9578,7 +9596,7 @@ export function insideLoop(p: readonly number[], loop: readonly number[]): boole
  * crossing it cut there, and the cut closed: where the plane cuts the part, filled (a loop inside
  * another a hole in it, one inside that filled again), facing the side given up.
  */
-function keptPart(tris: ArrayLike<number>, f: SectionFrame): number[] {
+export function keptPart(tris: ArrayLike<number>, f: SectionFrame): number[] {
   const out: number[] = [];
   const across = (i: number): number => (tris[i + 1] - f.a.y) * f.ux - (tris[i] - f.a.x) * f.uy;
   for (let t = 0; t + 8 < tris.length; t += 9) {
