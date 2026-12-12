@@ -10,7 +10,7 @@
 
 import { subtractMeshes } from "@rodeo.build/vwx/csg";
 import type { Body } from "@rodeo.build/vwx/building";
-import { NO_WASM } from "@rodeo.build/format";
+import { NO_WASM, triangleRows } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 /** A STEP argument: a number, a string, an entity reference (#id), an enumeration (.NAME.), $ (null), or a list. */
@@ -635,8 +635,7 @@ function cutParts(bodies: readonly Body[], parts: readonly number[][], cutter: n
       if (!isClosed(tris)) throw new CutFailed();
       const result = subtractMeshes(tris, [cutter]);
       if (!result) throw new CutFailed();
-      const faces: number[][] = [];
-      for (let i = 0; i + 8 < result.triangles.length; i += 9) faces.push(Array.from(result.triangles.subarray(i, i + 9)));
+      const faces = triangleRows(result.triangles);
       if (faces.length) next.push({ ...body, faces });
     }
   } catch (err) {

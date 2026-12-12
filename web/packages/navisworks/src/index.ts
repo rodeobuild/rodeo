@@ -5,7 +5,7 @@
 // The readers below are the package's functions by their own names; each runs in navisworks.wasm (its Rust) once `wasm`
 // has the module, else in read.ts, with the same values.
 
-import { NO_WASM, type FormatLib } from "@rodeo.build/format";
+import { NO_WASM, triangleRows, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { navisworksSpec } from "./info.ts";
 import {
@@ -80,10 +80,7 @@ function toMesh(model: { parts: Record<string, unknown>[] } & Omit<MeshFile, "pa
         out[key] = p[key];
         continue;
       }
-      const flat = p.faces as Float64Array;
-      const faces: number[][] = [];
-      for (let i = 0; i < flat.length; i += 9) faces.push(Array.from(flat.subarray(i, i + 9)));
-      out.faces = faces;
+      out.faces = triangleRows(p.faces as Float64Array, true);
     }
     return out;
   });

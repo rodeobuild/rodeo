@@ -9,7 +9,7 @@ import { parseAcisReport } from "./route.ts";
 import type { BrepBody, BrepFace, V3 } from "@rodeo.build/brep";
 import { meshBreps, writeBrep } from "@rodeo.build/brep";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
-import type { MeshPart } from "@rodeo.build/format";
+import { triangleRows, type MeshPart } from "@rodeo.build/format";
 import type { Occt } from "@rodeo.build/brep";
 
 /** A part's colour when its file gives none: a mid grey. */
@@ -41,8 +41,7 @@ export async function parseSat(bytes: Uint8Array, occt: () => Promise<Occt>): Pr
       if (notWritten) skipped["face not written to STEP"] = (skipped["face not written to STEP"] ?? 0) + notWritten;
       const triangles = meshBreps(lib, [[group.body]])[0];
       if (!triangles || triangles.length === 0) continue;
-      const faces: number[][] = [];
-      for (let k = 0; k < triangles.length; k += 9) faces.push(Array.from(triangles.subarray(k, k + 9)));
+      const faces = triangleRows(triangles, true);
       parts.push({ name, faces, color: group.colour ?? DEFAULT_GREY });
       meshed++;
     }

@@ -21,7 +21,7 @@
 import earcut from "earcut";
 import { outward, subtractMeshes } from "@rodeo.build/vwx/csg";
 import { parseCollada, parseKmz } from "@rodeo.build/collada";
-import { baseKey, decodeText as objText, unfoldTree, type MeshPart, type MeshTexture } from "@rodeo.build/format";
+import { baseKey, decodeText as objText, triangleRows, unfoldTree, type MeshPart, type MeshTexture } from "@rodeo.build/format";
 import { parse3ds } from "@rodeo.build/3ds";
 import { parseObj, parseObjZip } from "@rodeo.build/obj";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
@@ -550,9 +550,7 @@ function cutterMeshes(o: Opening, t: number): number[][] {
 function carve(faces: number[][], cuts: number[][]): number[][] | undefined {
   const res = subtractMeshes(faces.flat(), cuts);
   if (!res) return undefined;
-  const out: number[][] = [];
-  for (let i = 0; i + 8 < res.triangles.length; i += 9) out.push(Array.from(res.triangles.subarray(i, i + 9)));
-  return out;
+  return triangleRows(res.triangles);
 }
 
 /**
@@ -1083,8 +1081,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     // the quads above are not wound the same way throughout (a signed volume of the plain arc comes out negative), so the
     // arc is turned outward first: csg.ts turns each connected piece round by its volume
     const turned = outward(faces.flat(), 0.01);
-    const outwardFaces: number[][] = [];
-    for (let i = 0; i + 8 < turned.length; i += 9) outwardFaces.push(Array.from(turned.subarray(i, i + 9)));
+    const outwardFaces = triangleRows(turned);
     let wallFaces = outwardFaces;
     if (curvedCuts.length) {
       const cut = carve(outwardFaces, curvedCuts.flatMap((o) => cutterMeshes(o, t)));

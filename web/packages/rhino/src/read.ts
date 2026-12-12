@@ -1407,7 +1407,7 @@ function fillUnmeshed(s: Scan, u: Unmeshed, mesher: BrepMesher | undefined): voi
   const uvs: number[][] | null = part.texture !== undefined && uvw && projection ? [] : null;
   if (tris) {
     for (let i = 0; i + 8 < tris.length; i += 9) {
-      const corners = [Array.from(tris.subarray(i, i + 3)), Array.from(tris.subarray(i + 3, i + 6)), Array.from(tris.subarray(i + 6, i + 9))];
+      const corners = [[tris[i]!, tris[i + 1]!, tris[i + 2]!], [tris[i + 3]!, tris[i + 4]!, tris[i + 5]!], [tris[i + 6]!, tris[i + 7]!, tris[i + 8]!]];
       if (item.mirror) corners.reverse();
       part.faces.push(corners.flat());
       uvs?.push(projectedUvs(corners, projection === "wcsBox", uvw!));

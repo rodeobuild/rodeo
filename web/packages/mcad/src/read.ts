@@ -23,7 +23,7 @@ import { readFcstd } from "@rodeo.build/fcstd";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { OcctLoader } from "@rodeo.build/brep";
 import { readStep } from "@rodeo.build/step/read";
-import { NO_WASM } from "@rodeo.build/format";
+import { NO_WASM, triangleRows } from "@rodeo.build/format";
 import { sniffOf } from "./sniff.ts";
 import { wasm } from "./wasm.ts";
 
@@ -250,8 +250,7 @@ async function fromTransmitStreams(bytes: Uint8Array, name: string, kind: "part"
   const base = name.replace(/\.[^.]+$/, "") || "Solid Edge";
   const parts = meshed.flatMap((t, i) => {
     if (!t || t.length < 9) return [];
-    const faces: number[][] = [];
-    for (let k = 0; k + 9 <= t.length; k += 9) faces.push(Array.from(t.subarray(k, k + 9)));
+    const faces = triangleRows(t);
     return [{ name: meshed.length > 1 ? `${base} ${i + 1}` : base, faces }];
   });
   if (!parts.length) return null;

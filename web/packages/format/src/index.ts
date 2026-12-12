@@ -5,7 +5,7 @@
 export { head, versionRow, type FormatLib, type FormatSpec, type ReadOptions, type Support, type VersionRow, type WriteOptions } from "./contract.ts";
 export type { MeshLight, MeshLine, MeshModel, MeshPart, MeshTexture, MeshTree, MeshTreeGroup, MeshTreeInstance, MeshTreeNode, MeshView } from "./mesh.ts";
 export type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "./scene.ts";
-export { triangulate, type Point3, type Tri } from "./geometry.ts";
+export { triangleRows, triangulate, type Point3, type Tri } from "./geometry.ts";
 export { baseKey, decodeLatin1, decodeText } from "./text.ts";
 export { det3, placementOf, treeFaces, treeLines, treeTop, unfoldTree } from "./tree.ts";
 export type { Property, PropertySets } from "./properties.ts";

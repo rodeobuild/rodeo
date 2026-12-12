@@ -3,7 +3,7 @@
 // shown in, with the counts each adds to the skipped record (in the order it adds them). step.wasm's op 1 (../rust/src/batch.rs)
 // gives all of it for one call once a program hands it the module; batchTextTs is the TypeScript of the same, and the fallback.
 
-import { decodeLatin1, NO_WASM } from "@rodeo.build/format";
+import { decodeLatin1, NO_WASM, triangleRows } from "@rodeo.build/format";
 import type { MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { Property } from "@rodeo.build/vwx/building";
 import { wasm } from "./wasm.ts";
@@ -184,9 +184,7 @@ export function tessNodeOf(bodies: readonly TessBody[], products: ReadonlyMap<st
 
 /** The flat triangles of a Float64Array (nine numbers each) as read.ts's faces: one array of nine numbers per triangle. */
 function trianglesOf(flat: Float64Array): number[][] {
-  const out: number[][] = [];
-  for (let i = 0; i < flat.length; i += 9) out.push(Array.from(flat.subarray(i, i + 9)));
-  return out;
+  return triangleRows(flat, true);
 }
 
 /** step.wasm's op 1 made into a BatchText: the layers' table and the products as Maps, the bodies' triangles as arrays. */
