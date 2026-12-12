@@ -35,4 +35,4 @@ What is known of the format part by part, and what is still unknown: [docs/forma
 
 ## Licence
 
-MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). The code is in [web/packages/max](https://github.com/rodeobuild/rodeo/tree/main/web/packages/max).
+MIT OR Apache-2.0: use it under either licence (LICENSE-MIT, LICENSE-APACHE). `max.wasm` carries the WHATWG Encoding Standard's GBK table under its BSD 3-Clause notice (NOTICES.md). The code is in [web/packages/max](https://github.com/rodeobuild/rodeo/tree/main/web/packages/max).

@@ -501,8 +501,9 @@ fn find_knots<'c, 'a>(chunks: &'c [Chunk<'a>], depth: usize) -> Vec<&'c Chunk<'a
     out
 }
 
-/// A Text object's glyphs and string (textGlyphs). A string that is not ASCII (GBK in a Chinese file) is read by the
-/// TypeScript, which decodes it: handed to it here (to_typescript).
+/// A Text object's glyphs and string (textGlyphs). A string that is not ASCII (GBK in a Chinese file) is decoded as
+/// `TextDecoder("gbk", { fatal: true })` does, where every engine decodes it alike (gbk.rs); any other is handed to the
+/// TypeScript, whose engine decodes it (or takes it as Latin-1 where it throws).
 fn text_glyphs<'a>(root: &'a [Chunk<'a>]) -> Result<Option<TextInfo<'a>>, String> {
     let mut glyphs: Vec<(u64, Glyph<'a>)> = Vec::new();
     let mut tallest = 0.0f64;
@@ -546,10 +547,11 @@ fn text_glyphs<'a>(root: &'a [Chunk<'a>]) -> Result<Option<TextInfo<'a>>, String
     while bytes.last() == Some(&0) {
         bytes = &bytes[..bytes.len() - 1];
     }
-    if !bytes.iter().all(|&b| b < 0x80) {
-        return Err(to_typescript("the text's string is not ASCII, so TypeScript decodes it"));
-    }
-    let mut string: String = bytes.iter().map(|&b| b as char).collect();
+    let mut string: String = if bytes.iter().all(|&b| b < 0x80) {
+        bytes.iter().map(|&b| b as char).collect()
+    } else {
+        crate::gbk::decode_gbk(bytes).ok_or_else(|| to_typescript("a GBK text the engines decode differently, so TypeScript decodes it"))?
+    };
     // a string none of whose characters has a glyph is laid out in glyph order instead
     if !string.chars().any(|ch| glyphs.iter().any(|(k, _)| *k == ch as u64)) {
         let mut s = String::new();

@@ -20,6 +20,7 @@
     "dist/",
     "max.wasm",
     "README.md",
+    "NOTICES.md",
     "LICENSE",
     "LICENSE-*"
   ],
