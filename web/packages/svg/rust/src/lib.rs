@@ -4,7 +4,8 @@
 //! parseSvg and parseSvgReport (operations 0 and 1) read the whole file here, and index.ts routes both; the other
 //! operations are the parts' own functions (units, matrices, path data, colours, CSS), for the checks
 //! (src/svgWasm.check.ts) to compare with read.ts's one by one, and the writer (30, probe only: slower than the
-//! TypeScript).
+//! TypeScript). 38 and 39 time format's wire alone (38 decodes the input and gives null, 39 gives the input back),
+//! for web/scripts/writer-copy-in.ts.
 
 pub mod colour;
 pub mod colour_names;
@@ -310,6 +311,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         35 => Ok(write::probe_dash(&input)),
         36 => Ok(write::probe_dashed(&input)),
         37 => Ok(write::probe_path(&input)),
+        // timing probes for scripts/writer-copy-in.ts: 38 the input decoded and dropped, 39 the input given back
+        // (decoded, then encoded), so the wire's Rust side is timed apart from any writer
+        38 => Ok(Value::Null),
+        39 => Ok(input),
         _ => Err(format!("no operation {op}")),
     }
 }
