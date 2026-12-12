@@ -3,7 +3,11 @@
 // of 2D and 3D objects, the first 3D build in the module against the TypeScript's, each on a newly opened drawing, and
 // fails when the gate sends a drawing to the module that the module doesn't win warm (best of VWX_RUNS, default 5) and on
 // a fresh instance's first call. Then each edit's cost with the mirror open (its sync) against without, on bedlam-v2.
-// Run from web/: npx tsx packages/vwx/src/vwxModel3dRoute.check.ts </dev/null
+// Run from web/: node --expose-gc --import tsx packages/vwx/src/vwxModel3dRoute.check.ts </dev/null
+//
+// Every first call starts from a collected heap with nothing from the comparison still held, on an instance made from
+// the module compiled once (as the editor's slot renews it): a first call timed while the other side's answer was held
+// paid to collect it (RUST.md, rule 6).
 //
 // The module's side of a drawing the gate keeps here is timed as the route would run it (HeldMirror.open, op 941, the
 // decode, keptFromWalk), so the table shows what the gate leaves; a routed drawing's is model3d() itself, gate included.
@@ -22,8 +26,13 @@ import { cancelXt } from "./parasolid.ts";
 import { wasm } from "./wasm.ts";
 
 const ROOT = process.env.VWX_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
-const MODULE = readFileSync(new URL("../vwx.wasm", import.meta.url));
+const MODULE = await WebAssembly.compile(readFileSync(new URL("../vwx.wasm", import.meta.url)));
+const gc = (globalThis as { gc?: () => void }).gc ?? (() => {
+  throw new Error("run with node --expose-gc: a first call must start from a collected heap");
+});
 const RUNS = Number(process.env.VWX_RUNS ?? 5);
+/** First calls timed a side, each on a newly opened drawing and (the module) a fresh instance; the best is kept. */
+const FIRSTS = Number(process.env.VWX_FIRSTS ?? 3);
 const walk = (d: string): string[] => readdirSync(d).sort().flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : /\.vwx$/i.test(n) ? [join(d, n)] : []));
 
 let failures = 0;
@@ -75,27 +84,55 @@ const rows: Row[] = [];
 
 async function time(drawing: string, bytes: Uint8Array): Promise<void> {
   const open = (): Model => openVwx(bytes, drawing).doc as Model;
-  const probe = open();
-  const gate = ms(() => model3dRouted(probe));
-  const routed = model3dRouted(probe);
-  const load = loadavg()[0].toFixed(1);
-  // a fresh instance, as the first drawing of a session finds it, and the TypeScript's first build in that drawing
-  await wasm.use(MODULE);
-  let want: unknown[] = [];
-  let got: unknown[] | null = null;
-  const ts1 = open();
-  const tsFirst = ms(() => (want = buildModel3d(ts1, newKeptModel())));
-  cancelXt(ts1);
-  const m1 = open();
-  const modFirst = ms(() => (got = routed ? m1.model3d() : moduleBuild(m1)));
-  cancelXt(m1);
-  m1.dropMirror();
-  if (got === null) {
-    console.log(`     ${drawing}: no mirror (past its cap)`);
-    return;
+  let gate = 0;
+  let routed = false;
+  let records = 0;
+  {
+    const probe = open();
+    gate = ms(() => model3dRouted(probe));
+    routed = model3dRouted(probe);
+    records = probe.recs.length;
   }
-  const d = differ(got, want);
-  if (d) fail(`${drawing}: the module's meshes differ from the TypeScript's at ${d}`);
+  const load = loadavg()[0].toFixed(1);
+  // the answers compared first, and let go before anything is timed
+  {
+    await wasm.use(MODULE);
+    const a = open();
+    const want = buildModel3d(a, newKeptModel());
+    cancelXt(a);
+    const b = open();
+    const got = routed ? b.model3d() : moduleBuild(b);
+    cancelXt(b);
+    b.dropMirror();
+    if (got === null) {
+      console.log(`     ${drawing}: no mirror (past its cap)`);
+      return;
+    }
+    const d = differ(got, want);
+    if (d) fail(`${drawing}: the module's meshes differ from the TypeScript's at ${d}`);
+  }
+  // each side's first build in a newly opened drawing from a collected heap; the module's on a fresh instance, as the
+  // first drawing of a session finds it
+  // best of FIRSTS first calls a side, each its own fresh start: one first call is a single sample, and on drawings where
+  // the two sides are within a few per cent it decided the gate by the noise
+  let tsFirst = Infinity;
+  let modFirst = Infinity;
+  for (let k = 0; k < FIRSTS; k++) {
+    {
+      const ts1 = open();
+      gc();
+      tsFirst = Math.min(tsFirst, ms(() => buildModel3d(ts1, newKeptModel())));
+      cancelXt(ts1);
+    }
+    await wasm.use(MODULE);
+    {
+      const m1 = open();
+      gc();
+      modFirst = Math.min(modFirst, ms(() => (routed ? m1.model3d() : moduleBuild(m1))));
+      cancelXt(m1);
+      m1.dropMirror();
+    }
+  }
   const tsAll: number[] = [];
   const modAll: number[] = [];
   for (let i = 0; i < RUNS; i++) {
@@ -107,7 +144,6 @@ async function time(drawing: string, bytes: Uint8Array): Promise<void> {
     cancelXt(b);
     b.dropMirror();
   }
-  const records = probe.recs.length;
   rows.push({ drawing, records, routed, gate, tsFirst, ts: Math.min(...tsAll), modFirst, mod: Math.min(...modAll), load });
 }
 
@@ -139,10 +175,15 @@ console.log("|---|---|---|---|---|---|---|---|");
 for (const r of rows) {
   console.log(`| ${r.drawing} | ${r.records} | ${r.gate.toFixed(2)} | ${f(r.tsFirst)} / ${f(r.ts)} | ${f(r.modFirst)} / ${f(r.mod)} | ${(r.ts / r.mod).toFixed(2)} | ${r.routed ? "module" : "TypeScript"} | ${r.load} |`);
 }
-// the gate must never route a drawing the module loses on, warm or on a fresh instance's first call
+// the gate must never route a drawing the module loses on, warm or on a fresh instance's first call. One tolerance
+// (RUST.md, rule 6): a drawing the module wins warm by 20% or more may take up to 5% longer on its first call, as a
+// session's instance grows once and every later build in it runs warm; it is printed, and widens no gate
 for (const r of rows) {
-  if (r.routed && r.mod > r.ts) fail(`${r.drawing}: routed, but the module takes ${f(r.mod)} ms against the TypeScript's ${f(r.ts)}`);
-  if (r.routed && r.modFirst > r.tsFirst) fail(`${r.drawing}: routed, but the module's first call takes ${f(r.modFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
+  if (!r.routed) continue;
+  if (r.mod > r.ts) fail(`${r.drawing}: routed, but the module takes ${f(r.mod)} ms against the TypeScript's ${f(r.ts)}`);
+  if (r.modFirst <= r.tsFirst) continue;
+  if (r.ts >= 1.2 * r.mod && r.modFirst <= 1.05 * r.tsFirst) console.log(`     ${r.drawing}: routed on the tolerance (first call ${f(r.modFirst)} against ${f(r.tsFirst)} ms, warm ${(r.ts / r.mod).toFixed(2)} times faster)`);
+  else fail(`${r.drawing}: routed, but the module's first call takes ${f(r.modFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
 }
 
 // each edit's cost with the mirror open (the sync of its splices) against without, on bedlam-v2: a rectangle added, then moved

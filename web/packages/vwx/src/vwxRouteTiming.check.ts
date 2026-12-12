@@ -8,7 +8,9 @@
 // Columns: MB, records, mesh records (countMeshRecords, the route's count, and its cost on the first drawing in ms), meshes
 // (TypeScript / module, which must agree), the module's best total with its parts (open = mirror, xt, 941 = the walk and
 // the encoding in the module, decode, fill = keptFromWalk), the TypeScript's best, the ratio (TypeScript / module, above 1
-// the module wins) and the 1-minute load average before the drawing's runs (the machine is shared).
+// the module wins) and the 1-minute load average before the drawing's runs (the machine is shared). Run under
+// `node --expose-gc --import tsx` and each run starts from a collected heap, so neither side pays to collect the other's
+// answer (RUST.md, rule 6).
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
@@ -27,6 +29,7 @@ await wasm.use(readFileSync(process.env.VWX_WASM ?? new URL("../vwx.wasm", impor
 if (!wasm.inUse()) throw new Error("vwx.wasm did not start");
 
 const BUILD_KEPT = 941;
+const gc = (globalThis as { gc?: () => void }).gc ?? (() => {});
 const RUNS = Number(process.env.VWX_RUNS ?? 5);
 
 const once = (f: () => unknown): { ms: number; value: unknown } => {
@@ -124,6 +127,7 @@ for (const arg of process.argv.slice(2)) {
     for (const side of order) {
       if (side === "ts") {
         const doc = openVwx(bytes, label).doc as Model;
+        gc();
         const r = once(() => buildModel3d(doc, newKeptModel()));
         tsMs.push(r.ms);
         meshesTs = (r.value as unknown[]).length;
@@ -138,6 +142,7 @@ for (const arg of process.argv.slice(2)) {
       }
       // the editor's open (HeldMirror.open, which refuses past MIRROR_MAX_BYTES); VWX_UNCAPPED=1 opens the records anyway, as
       // vwxKeptTiming.check.ts does, to time a drawing past the cap (the route would not send it to the module)
+      gc();
       const held = once(() => (HeldMirror.open(doc.datas) ?? (process.env.VWX_UNCAPPED ? uncappedOpen(doc.datas) : null)));
       if (!held.value) throw new Error(`${label}: the mirror is not held (over its cap, or the module is not in use)`);
       const mirror = held.value as HeldMirror;

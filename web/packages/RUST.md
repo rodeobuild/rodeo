@@ -131,8 +131,16 @@ your crate.
    before) with nothing from an earlier run still held, and instantiate from a module compiled once (as the slot
    renews it): cityjson's first call on a 27.6 MB file measured 1,206 ms against the TypeScript's 735 while the
    TypeScript's own answer was still held, and 767 against 753 from a collected heap (2026-12-12, cityjsonRoute.check.ts).
-   Growing a fresh instance's memory itself is cheap (1.2 GB in 35 ms). vwxModel3dRoute.check.ts and
-   cityjsonRoute.check.ts time both.
+   Growing a fresh instance's memory itself is cheap (1.2 GB in 35 ms). Keep the best of three first calls a side, each
+   its own fresh start: one is a single sample, and where the sides are within a few per cent it decides the gate by the
+   noise. Every route check under packages/ but archicad's (a fresh process a run) times them so, run with
+   `node --expose-gc --import tsx` (2026-12-12).
+
+   A routed input wins both ways, with one tolerance: one the module wins warm by 20% or more may take up to 5% longer
+   on its fresh first call than the TypeScript's (both the best of three), since a session's instance grows once and
+   every later call in it runs warm. Nothing else is relaxed, the check prints each input that passes on it (today
+   vwx's made-up 20,000 extrusions only, first call 216 to 220 ms against 217 to 220, warm 1.35 to 1.40 times
+   faster), and no gate is widened on it.
 
    What the module gives back has to become JavaScript objects on the other side, and that costs about as much as
    the TypeScript spends making them. A reader whose work is mostly making many small objects from little parsing (a
