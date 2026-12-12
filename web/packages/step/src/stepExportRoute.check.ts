@@ -2,7 +2,7 @@
 // STEP sample under ~/Desktop/openvwx-scratch/version-samples/step and on made-up models either side of the gate
 // (moduleWritesStep in write.ts), and checks that the route never sends the module a model it writes slower (warm, and the
 // module's first call on a fresh instance), and that the routed export is the TypeScript's to the bit.
-// Run from web/: npx tsx packages/step/src/stepExportRoute.check.ts
+// Run from web/: node --expose-gc --import tsx packages/step/src/stepExportRoute.check.ts
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -17,7 +17,25 @@ import { exportStep, exportStepTs, moduleWritesStep, stepModelSize, type StepExp
 import { wasm } from "./wasm.ts";
 
 const ROOT = process.env.STEP_ROUTE_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/step");
-const MODULE = readFileSync(new URL("../step.wasm", import.meta.url));
+// compiled once, each first call on an instance made from it, as the slot renews it
+const MODULE = await WebAssembly.compile(readFileSync(new URL("../step.wasm", import.meta.url)));
+const gc = (globalThis as { gc?: () => void }).gc ?? (() => {
+  throw new Error("run with node --expose-gc: a first call must start from a collected heap");
+});
+/** First calls timed a side; the best is kept (one first call is a single sample). */
+const FIRSTS = Number(process.env.ROUTE_FIRSTS ?? 3);
+/** The best of FIRSTS first calls of `f`, each after `fresh` (a new instance, for the module) from a collected heap. */
+async function firstCall(fresh: () => unknown, f: () => unknown): Promise<number> {
+  let best = Infinity;
+  for (let k = 0; k < FIRSTS; k++) {
+    await fresh();
+    gc();
+    const s = performance.now();
+    f();
+    best = Math.min(best, performance.now() - s);
+  }
+  return best;
+}
 const WHEN = new Date(Date.UTC(2026, 11, 9, 12, 4, 5, 678));
 
 let failures = 0;
@@ -59,13 +77,11 @@ const tsText = (m: Model3D): string => exportStepTs(m, false, "s", WHEN, "ap214"
 /** The two writers on one input: compared, then timed (the TypeScript warm; the module's first call on a fresh instance, then warm). */
 async function time(input: string, m: Model3D): Promise<void> {
   const { floats, objects } = stepModelSize(m);
-  let expected = "";
-  const tsFirst = ms(() => (expected = tsText(m)));
+  // each first call from a collected heap, neither side's answer held (RUST.md, rule 6)
+  const tsFirst = await firstCall(() => undefined, () => tsText(m));
+  const modFirst = await firstCall(() => wasm.use(MODULE), () => moduleText(m));
+  if (moduleText(m) !== tsText(m)) fail(`${input}: the module's text differs from the TypeScript's`);
   const ts = best(() => tsText(m));
-  await wasm.use(MODULE);
-  let got = "";
-  const modFirst = ms(() => (got = moduleText(m)));
-  if (got !== expected) fail(`${input}: the module's text differs from the TypeScript's`);
   const mod = best(() => moduleText(m));
   rows.push({ input, floats, objects, tsFirst, ts, modFirst, mod, routed: moduleWritesStep(floats) });
   // the routed export (whichever side the gate picks) against the TypeScript's pieces and counts
