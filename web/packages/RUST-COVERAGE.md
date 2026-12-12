@@ -130,7 +130,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | citygml | `citygml` | routed | op 0 | yes | FormatLib read; the bytes are decoded to text in TS first. |
 | citygml | `parseCityGml` | routed | op 0 (always) | yes | Whole reader in Rust (read.rs, tree.rs). |
 | cityjson | `cityjson` | rust, not routed | 0/1 via the two above | yes | FormatLib read uses parseCityJson. |
-| cityjson | `parseCityJson` | rust, not routed | 0 (cityjson.wasm) | yes (earcut reached via citygml) | index.ts calls parseCityJsonTs directly; only the check uses wasm.strict. |
+| cityjson | `parseCityJson` | rust, not routed | 0, 2 (cityjson.wasm) | yes (earcut reached via citygml) | Op 2 sends flat faces, made rows by parseCityJsonWasm; gated by ROUTE_MAX_CHARS = 0 after cityjsonRoute.check.ts (2026-12-12): warm 1.0 to 1.13 under 4 MB and slower past 5 MB, slower on every first call. |
 | cityjson | `readCityJson` | rust, not routed | 1 | yes | Same; op 1 returns mesh and stats. |
 | codecs | `concat` | TypeScript only | none | yes | Byte copy helper. |
 | codecs | `f32` | TypeScript only | none | yes | DataView helper. |

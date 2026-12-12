@@ -46,9 +46,9 @@ export interface WasmSlot {
    * the TypeScript, or a string in the input has an unpaired surrogate (which UTF-8, and so Rust, cannot hold). Throws
    * the reader's error.
    */
-  call(op: number, input: unknown): unknown;
+  call(op: number, input: unknown, options?: DecodeOptions): unknown;
   /** As call, but where call gives NO_WASM it throws: for checks, so a crate that fails is not hidden by its TypeScript. */
-  strict(op: number, input: unknown): unknown;
+  strict(op: number, input: unknown, options?: DecodeOptions): unknown;
 }
 
 /**
@@ -132,7 +132,7 @@ export function wasmSlot(): WasmSlot {
     );
   }
 
-  function run(op: number, input: unknown, strict: boolean): unknown {
+  function run(op: number, input: unknown, strict: boolean, oneBuffer: boolean): unknown {
     const r = running;
     if (!r || r.broken) {
       if (strict) throw new Error("no WebAssembly module is in use");
@@ -173,7 +173,7 @@ export function wasmSlot(): WasmSlot {
     const out = new Uint8Array(e.memory.buffer, e.rodeo_out_ptr() >>> 0, e.rodeo_out_len() >>> 0);
     const result =
       status === 0
-        ? read(out, false)
+        ? read(out, oneBuffer)
         : status === 1
           ? new Error(textOf(out, 0, out.length))
           : status === 2
@@ -195,8 +195,8 @@ export function wasmSlot(): WasmSlot {
       running = await start(module);
     },
     inUse: () => !!running && !running.broken,
-    call: (op, input) => run(op, input, false),
-    strict: (op, input) => run(op, input, true),
+    call: (op, input, options) => run(op, input, false, options?.oneBuffer === true),
+    strict: (op, input, options) => run(op, input, true, options?.oneBuffer === true),
   };
 }
 

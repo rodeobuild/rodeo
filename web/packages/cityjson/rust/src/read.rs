@@ -6,7 +6,7 @@
 use rodeo_format::json::{self, js_order, J, EMPTY_OBJ};
 use rodeo_citygml::jsx::{to_locale_en, to_value, txt, Text};
 use rodeo_citygml::read::{class_by_normal, clean_ring, colour_named, is_building_like, newell, triangulate, unit, Ring, V3};
-use rodeo_citygml::tree::{part_value, tree_top, Part, Rgb};
+use rodeo_citygml::tree::{part_value_as, tree_top_as, Part, Rgb};
 use rodeo_format::{js, Obj, Value};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -538,7 +538,8 @@ fn documents(text: &[u16]) -> Result<(Vec<J>, bool), String> {
 }
 
 /// Reads a CityJSON file: the mesh and the stats (see read.ts's readCityJson).
-fn read_model(text: &[u16]) -> Result<(Value, Value), String> {
+/// The model and stats; with `flat`, each part's faces as one list of numbers (part_value_as).
+fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
     let (docs, seq) = documents(text)?;
     let header = &docs[0];
     let version: Text = match member(Some(header), "version") {
@@ -690,7 +691,7 @@ fn read_model(text: &[u16]) -> Result<(Value, Value), String> {
                 top1 = js::max(top1, lod_of(g));
             }
             let building = is_building_like(&lossy(&cls));
-            let info = Info { cls: cls.clone(), own: own.clone(), top: top.clone(), building, extras: extras.clone() };
+            let info = Info { cls, own, top, building, extras };
             for g in &geoms {
                 let g: &J = g;
                 if lod_of(g) != top1 {
@@ -836,9 +837,9 @@ fn read_model(text: &[u16]) -> Result<(Value, Value), String> {
     }
 
     let (parts_field, tree) = if lines.is_empty() && points.is_empty() {
-        (Value::Arr(parts.iter().map(part_value).collect()), None)
+        (Value::Arr(parts.into_iter().map(|p| part_value_as(p, flat)).collect()), None)
     } else {
-        let mut top = tree_top(&parts);
+        let mut top = tree_top_as(parts, flat);
         if !lines.is_empty() {
             let lv: Vec<Value> = lines.iter().map(|(pts, tag)| Obj::new().set("points", Value::Nums(pts.clone())).set("closed", false).set("tag", to_value(tag)).into()).collect();
             top = top.set("lines", Value::Arr(lv));
@@ -1021,11 +1022,16 @@ fn emit(out: &mut Out, g: &J, at: &dyn Fn(f64) -> Option<V3>, info: &Info, tsem:
 
 /// readCityJson: the MeshModel of a CityJSON file (the mesh alone, as parseCityJson gives it).
 pub fn parse_city_json(text: &[u16]) -> Result<Value, String> {
-    read_model(text).map(|(mesh, _)| mesh)
+    read_model(text, false).map(|(mesh, _)| mesh)
+}
+
+/// parse_city_json with each part's faces as one list of numbers, 9 a triangle (operation 2: the caller makes the rows).
+pub fn parse_city_json_flat(text: &[u16]) -> Result<Value, String> {
+    read_model(text, true).map(|(mesh, _)| mesh)
 }
 
 /// readCityJson: { mesh, stats }.
 pub fn read_city_json(text: &[u16]) -> Result<Value, String> {
-    let (mesh, stats) = read_model(text)?;
+    let (mesh, stats) = read_model(text, false)?;
     Ok(Obj::new().set("mesh", mesh).set("stats", stats).into())
 }

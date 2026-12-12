@@ -26,13 +26,29 @@ pub struct Part {
 
 /// A part as a MeshModel's part object, its keys in the TypeScript's order.
 pub fn part_value(p: &Part) -> Value {
-    let faces: Vec<Value> = p.faces.iter().map(|f| Value::Nums(f.to_vec())).collect();
-    let mut o = Obj::new().set("name", to_value(&p.name)).set("faces", Value::Arr(faces)).set("tag", to_value(&p.tag)).set("group", to_value(&p.group));
-    if let Some(c) = p.color {
+    let faces = Value::Arr(p.faces.iter().map(|f| Value::Nums(f.to_vec())).collect());
+    part_object(&p.name, faces, &p.tag, &p.group, p.color, p.extras.clone())
+}
+
+/// part_value of a part given up (its attributes moved, not copied), or with `flat` its faces as one list of numbers
+/// (9 a triangle, in order) in the same place, for a caller that makes the rows itself (format's triangleRows): one
+/// typed array crosses, not a list per face.
+pub fn part_value_as(p: Part, flat: bool) -> Value {
+    let faces = if flat {
+        Value::F64s(p.faces.iter().flat_map(|f| f.iter().copied()).collect())
+    } else {
+        Value::Arr(p.faces.iter().map(|f| Value::Nums(f.to_vec())).collect())
+    };
+    part_object(&p.name, faces, &p.tag, &p.group, p.color, p.extras)
+}
+
+fn part_object(name: &[u16], faces: Value, tag: &[u16], group: &[u16], color: Option<Rgb>, extras: Option<Value>) -> Value {
+    let mut o = Obj::new().set("name", to_value(name)).set("faces", faces).set("tag", to_value(tag)).set("group", to_value(group));
+    if let Some(c) = color {
         o = o.set("color", Obj::new().set("r", c.r).set("g", c.g).set("b", c.b));
     }
-    if let Some(e) = &p.extras {
-        o = o.set("extras", e.clone());
+    if let Some(e) = extras {
+        o = o.set("extras", e);
     }
     o.into()
 }
@@ -40,22 +56,37 @@ pub fn part_value(p: &Part) -> Value {
 /// treeTop(parts, []): the parts held by no group, and the groups (each named by its top-level object, in the order
 /// of the parts), with no instances. With one group or none, every part is at the top.
 pub fn tree_top(parts: &[Part]) -> Obj {
-    let mut keys: Vec<&[u16]> = Vec::new();
-    let mut seen: HashMap<&[u16], usize> = HashMap::new();
-    for p in parts {
-        if !seen.contains_key(p.group.as_slice()) {
-            seen.insert(p.group.as_slice(), keys.len());
-            keys.push(p.group.as_slice());
-        }
+    top_of(parts.iter().map(|p| (p.group.clone(), part_value(p))))
+}
+
+/// tree_top of parts given up, each made by part_value_as(p, flat).
+pub fn tree_top_as(parts: Vec<Part>, flat: bool) -> Obj {
+    top_of(parts.into_iter().map(|p| {
+        let g = p.group.clone();
+        (g, part_value_as(p, flat))
+    }))
+}
+
+/// treeTop of parts already made, each with its group, the groups in the order their first parts come.
+fn top_of(parts: impl Iterator<Item = (Text, Value)>) -> Obj {
+    let mut keys: Vec<Text> = Vec::new();
+    let mut seen: HashMap<Text, usize> = HashMap::new();
+    let mut held: Vec<Vec<Value>> = Vec::new();
+    for (g, v) in parts {
+        let k = match seen.get(&g) {
+            Some(&k) => k,
+            None => {
+                seen.insert(g.clone(), keys.len());
+                keys.push(g);
+                held.push(Vec::new());
+                keys.len() - 1
+            }
+        };
+        held[k].push(v);
     }
     if keys.len() < 2 {
-        let all: Vec<Value> = parts.iter().map(part_value).collect();
+        let all: Vec<Value> = held.pop().unwrap_or_default();
         return Obj::new().set("parts", Value::Arr(all)).set("groups", Value::Arr(Vec::new())).set("instances", Value::Arr(Vec::new()));
-    }
-    let mut held: Vec<Vec<Value>> = vec![Vec::new(); keys.len()];
-    for p in parts {
-        let k = seen[p.group.as_slice()];
-        held[k].push(part_value(p));
     }
     let mut groups: Vec<Value> = Vec::new();
     let mut top: Vec<Value> = Vec::new();

@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { differ, NO_WASM, type MeshModel } from "@rodeo.build/format";
 import { parseCityJson as parseCityJsonTs, readCityJson as readCityJsonTs } from "./read.ts";
-import { parseCityJson, readCityJson } from "./index.ts";
+import { cityjsonRouted, parseCityJson, parseCityJsonWasm, readCityJson, ROUTE_MAX_CHARS } from "./index.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -81,7 +81,18 @@ function compare(text: string, op: 0 | 1, label: string): void {
   } else outcome.errors++;
   const d = differ(rust.value !== undefined ? rust.value : { error: rust.error }, ts.value !== undefined ? ts.value : { error: ts.error });
   if (d) diff(`${label} (op ${op}): ${d}\n     in ${JSON.stringify(text.slice(0, 300))}`);
+  if (op === 0) {
+    // the route's reading: operation 2, its flat faces made rows in index.ts
+    const rows = run(() => parseCityJsonWasm(text));
+    flatCompared++;
+    if (rows.value === NO_WASM) diff(`${label} (op 2): handed to the TypeScript`);
+    else {
+      const d2 = differ(rows.value !== undefined ? rows.value : { error: rows.error }, ts.value !== undefined ? ts.value : { error: ts.error });
+      if (d2) diff(`${label} (op 2 + rows): ${d2}\n     in ${JSON.stringify(text.slice(0, 300))}`);
+    }
+  }
 }
+let flatCompared = 0;
 
 /** JSON.parse and JSON.stringify against the module's operation 99, on one text. */
 const json = { accepted: 0, refused: 0, loneSurrogates: 0 };
@@ -605,7 +616,10 @@ console.log(`  cityjson.wasm:        ${rustMs.toFixed(0)} ms (op 1), ${rustMs0.t
 
 // ---- routing ----------------------------------------------------------------------------------------------------------
 
+check(flatCompared > 0, `operation 2 with its rows made in index.ts read the same as read.ts on ${flatCompared.toLocaleString("en")} texts`);
 const sample = bigFile(3);
+check(cityjsonRouted(sample) === (sample.length <= ROUTE_MAX_CHARS) && cityjsonRouted(bigText) === (bigText.length <= ROUTE_MAX_CHARS), "parseCityJson routes by ROUTE_MAX_CHARS");
+check(differ(parseCityJson(sample), parseCityJsonTs(sample)) === "", "a routed parseCityJson gives read.ts's model");
 const viaRouting = parseCityJson(sample);
 const viaRoutingStats = readCityJson(sample);
 await wasm.use(null);
