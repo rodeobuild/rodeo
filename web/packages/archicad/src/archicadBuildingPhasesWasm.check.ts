@@ -21,7 +21,8 @@ import { readAttributes } from "./attributes.ts";
 import { readClassifications } from "./classifications.ts";
 import { readConstruction } from "./construction.ts";
 import { makeLibrary } from "./gdl/host.ts";
-import { readLibraryFiles } from "./libparts.ts";
+import { readLibParts, readLibraryFiles } from "./libparts.ts";
+import { readStructure } from "./structure.ts";
 import { ARCHICAD_CLASSES, decodeArchicad, type ArchicadRead } from "./read.ts";
 import { readProperties } from "./properties.ts";
 import { readObjects, type ObjectsByClass } from "./objects.ts";
@@ -82,6 +83,13 @@ async function tsPass(bytes: Uint8Array): Promise<{ t: Record<string, number>; w
   a = now();
   const arch: ArchicadRead = decodeArchicad(objects);
   t.decodeAll = now() - a;
+  // the structure read and the library parts read (operation 462 stops 17 to 18 on the module side)
+  a = now();
+  readStructure(objects);
+  t.structure = now() - a;
+  a = now();
+  readLibParts(objects);
+  t.libParts = now() - a;
   a = now();
   const setup = archicadSetup(arch, SETUP_PALETTE);
   t.setup = now() - a;
@@ -142,6 +150,7 @@ function fine(_path: string, name: string, bytes: Uint8Array, tsBest: Record<str
   console.log(`fine stops ${name} (warm, best of five, ms; each is the difference of two cumulative stops)`);
   console.log(`  module: after the walls (the stages after them) ${ms(d(17, 7))}, structure and library parts read ${ms(d(18, 17))}, beams and columns ${ms(d(19, 18))}, stairs and railings ${ms(d(8, 19))}`);
   console.log(`  module: archicadObjects: curtain walls ${ms(d(10, 8))}, arch read (library files, Model View Options) ${ms(d(11, 10))}, host read + Library + RunOf ${ms(d(12, 11))}, doors and windows ${ms(d(13, 12))}, skylights ${ms(d(14, 13))}, drafting ${ms(d(16, 14))}, placed objects ${ms(d(15, 16))}, tail ${ms(d(9, 15))}`);
+  console.log(`  TypeScript structure and library parts reads: readStructure ${ms(tsBest.structure)}, readLibParts ${ms(tsBest.libParts)} (module: stops 17 to 18 above, both together)`);
   console.log(`  TypeScript: readLibraryFiles ${ms(tsBest.libFiles ?? 0)}, makeLibrary ${ms(tsBest.makeLib ?? 0)} (both inside archicadObjects' total ${ms(tsBest.objectsStage)}), whole archicadObjects ${ms(tsBest.objectsStage)}`);
 }
 
