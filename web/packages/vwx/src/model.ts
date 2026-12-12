@@ -10,6 +10,8 @@ import { ATTR_END, BY_CLASS, CLASS_TEXT_STYLE, CLASS_TEXTURE, byClassGroups, col
 import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
 import { findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
 import { madeHeader } from "./yearExport.ts";
+import { HeldMirror } from "./heldModel.ts";
+import { wasm } from "./wasm.ts";
 import { anyHeld } from "./held.ts";
 import {
   FILL_MAPPING,
@@ -1062,6 +1064,10 @@ export class Model implements VwxDocument {
   private symbolsAt = 0;
   /** the camera plug-ins (cameras()) in record order, found again after an edit only among what it changed */
   private cameraRecs: Rec[] | null = null;
+  /** the module's copy of `datas` (heldModel.ts), opened by heldMirror() and kept in step by rebuild; null when not held */
+  private mirror: HeldMirror | null = null;
+  /** the `datas` list a mirror was refused for (too big): not asked again while the records are that list */
+  private mirrorRefused: readonly Uint8Array[] | null = null;
 
   /** A drawing from its file's bytes, or from its container already read (readContainerStream). */
   constructor(file: Uint8Array | OpenedContainer, fileName: string) {
@@ -1198,6 +1204,27 @@ export class Model implements VwxDocument {
     this.planParts = new WeakMap();
     this.planBesides = new WeakMap();
     this.fontNames = null;
+    // the module's copy follows the records (heldModel.ts); a copy it can't follow is dropped, and a routed call opens it again
+    if (this.mirror && !this.mirror.sync(this.datas, splices)) this.dropMirror();
+  }
+
+  /**
+   * The module's copy of this drawing's records (heldModel.ts), opened the first time a routed call asks and kept in step
+   * with each rebuild; null while the module isn't in use, or the records are too big to hold (MIRROR_MAX_BYTES).
+   */
+  heldMirror(): HeldMirror | null {
+    if (this.mirror) return this.mirror;
+    if (this.mirrorRefused === this.datas) return null;
+    this.mirror = HeldMirror.open(this.datas);
+    if (!this.mirror && wasm.inUse()) this.mirrorRefused = this.datas;
+    return this.mirror;
+  }
+
+  /** Lets go of the module's copy (a routed call found it gone, or a change it couldn't follow); the next heldMirror opens it again. */
+  dropMirror(): void {
+    const m = this.mirror;
+    this.mirror = null;
+    m?.close();
   }
 
   /**

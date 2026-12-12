@@ -7,6 +7,13 @@
 //!   701 close [id]                  -> null
 //!   702 decodeShapes [id]           -> (Shape | null)[]: decodeShape of every drawable record, in record order
 //!   703 drawableIndexes [id]        -> Uint32Array: each drawable record's index in record order (what 702 gives, by place)
+//!   704 openRecords [id, lengths, bytes] -> count: holds the Model's records under id (a mirror: lengths are each record's
+//!                                    byte length, bytes all of them in order; the Model's meta is not kept, no held op reads it)
+//!   705 applySplices [id, splices, lengths, bytes] -> count: the Model's splices (flat start, del, add triples, in order, each
+//!                                    start where it is before any applies) with the added records' lengths and bytes; drops
+//!                                    the worksheet context kept by set_live, which indexes the old records
+//!   706 digest [id]                 -> Uint32Array: each record's byte length then its CRC-32, in record order
+//! 704 to 706 share the table with the file-opened drawings (same MAX_OPEN, least recently used dropped). 707 to 719 are free.
 //!
 //! A drawing the module no longer holds (closed, dropped by a newer open, or lost when the module was renewed) answers
 //! "the file was closed" as a hand-off to the TypeScript, so the caller reopens it or reads it in TypeScript.
@@ -14,11 +21,12 @@
 //! included, as the Model reads them from its raw stream): the owner's halves, the kind byte, and records.rs's
 //! tree_parents.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 
 use crate::container::read_container;
 use crate::geometry::{decode_shape, Rec};
 use crate::records::{record_sizes, tree_parents};
+use rodeo_codecs::bytes::crc32;
 use rodeo_format::wasm::{held_changed, to_typescript};
 use rodeo_format::{Obj, Value};
 
@@ -33,20 +41,74 @@ const TYPE_AT: usize = 0x19;
 const OWNER_LO_AT: usize = 0x26;
 const OWNER_HI_AT: usize = 0x2a;
 
-/// A drawing held in the module: its decompressed record stream, where each record starts and ends in it, the index of
-/// each record's holder (-1 for a top-level one), and the drawable records in record order.
+/// What a held drawing keeps its records in.
+enum Store {
+    /// a file's decompressed record stream (ops 700 on): one buffer, and where each record starts and ends in it
+    Stream { raw: Vec<u8>, starts: Vec<usize>, ends: Vec<usize> },
+    /// the Model's records (ops 704 on, the mirror): one buffer per record, changed by splices
+    Records(Vec<Vec<u8>>),
+}
+
+impl Store {
+    fn len(&self) -> usize {
+        match self {
+            Store::Stream { starts, .. } => starts.len(),
+            Store::Records(r) => r.len(),
+        }
+    }
+
+    fn rec(&self, i: usize) -> &[u8] {
+        match self {
+            Store::Stream { raw, starts, ends } => &raw[starts[i]..ends[i]],
+            Store::Records(r) => &r[i],
+        }
+    }
+}
+
+/// A drawing held in the module: its records, the index of each record's holder (-1 for a top-level one), and the
+/// drawable records in record order (both found when first asked for, unless a file's stream found them at open).
 struct Held {
     id: f64,
     used: u64,
-    raw: Vec<u8>,
-    starts: Vec<usize>,
-    ends: Vec<usize>,
-    parents: Vec<i32>,
-    drawable: Vec<u32>,
+    store: Store,
+    parents: OnceCell<Vec<i32>>,
+    drawable: OnceCell<Vec<u32>>,
     /// a value the caller keeps with this drawing (worksheet_live's context), dropped with it
     live: Option<Box<dyn std::any::Any>>,
     /// the walk's caches for this drawing (model3d_walk.rs), dropped with it
     memo: crate::model3d_build::model3d_walk::WalkMemo,
+}
+
+impl Held {
+    /// The holder of each record (-1 for a top-level one), as records.rs's tree_parents gives them.
+    fn parents(&self) -> &[i32] {
+        self.parents.get_or_init(|| {
+            let n = self.store.len();
+            let mut lo = Vec::with_capacity(n);
+            let mut hi = Vec::with_capacity(n);
+            let mut kind = Vec::with_capacity(n);
+            for i in 0..n {
+                let d = self.store.rec(i);
+                lo.push(u32_at_or_0(d, OWNER_LO_AT));
+                hi.push(u32_at_or_0(d, OWNER_HI_AT));
+                kind.push(d.get(TYPE_AT).copied().unwrap_or(0) as u32);
+            }
+            tree_parents(&lo, &hi, &kind)
+        })
+    }
+
+    /// The records decodeShape gives shapes to, in record order.
+    fn drawable(&self) -> &[u32] {
+        self.drawable.get_or_init(|| (0..self.store.len()).filter(|&i| DRAWABLE.contains(&self.store.rec(i).get(TYPE_AT).copied().unwrap_or(0))).map(|i| i as u32).collect())
+    }
+}
+
+/// A record's u32 at `at`, 0 where the record is too short for one (the Model's reads give 0 past a record's end).
+fn u32_at_or_0(d: &[u8], at: usize) -> u32 {
+    match d.get(at..at + 4) {
+        Some(b) => u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+        None => 0,
+    }
 }
 
 thread_local! {
@@ -101,8 +163,11 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
         hi.push(u32_at(d, OWNER_HI_AT));
         kind.push(d[TYPE_AT] as u32);
     }
-    let parents = tree_parents(&lo, &hi, &kind);
-    let drawable: Vec<u32> = (0..n).filter(|&i| DRAWABLE.contains(&raw[starts[i] + TYPE_AT])).map(|i| i as u32).collect();
+    // a file's drawing finds these at open, as it always has (a short record traps here, the TypeScript reads the file)
+    let parents = OnceCell::new();
+    let _ = parents.set(tree_parents(&lo, &hi, &kind));
+    let drawable = OnceCell::new();
+    let _ = drawable.set((0..n).filter(|&i| DRAWABLE.contains(&raw[starts[i] + TYPE_AT])).map(|i| i as u32).collect::<Vec<u32>>());
     let header = c.get("header").clone();
     let summary = Obj::new()
         .set("header", header)
@@ -111,11 +176,17 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
         .set("build", c.get("build").clone())
         .set("units", c.get("units").clone())
         .set("count", n as f64);
-    let held = Held { id, used: tick(), raw, starts, ends, parents, drawable, live: None, memo: Default::default() };
+    keep(Held { id, used: tick(), store: Store::Stream { raw, starts, ends }, parents, drawable, live: None, memo: Default::default() });
+    Ok(summary.into())
+}
+
+/// Holds `held` in the table under its id (replacing one with that id), dropping the least recently used one when the
+/// table is full.
+fn keep(held: Held) {
     HELD.with(|h| {
         let mut files = h.borrow_mut();
         let before = files.len();
-        files.retain(|e| e.id != id);
+        files.retain(|e| e.id != held.id);
         if files.len() >= MAX_OPEN {
             if let Some(i) = (0..files.len()).min_by_key(|&i| files[i].used) {
                 files.remove(i);
@@ -124,7 +195,118 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
         files.push(held);
         held_changed(before, files.len());
     });
-    Ok(summary.into())
+}
+
+/// Reads a list of whole numbers (a typed array or a plain number list) as counts: each a non-negative integer below 2^32.
+fn counts_of(v: &Value, what: &str) -> Result<Vec<u64>, String> {
+    let Some(ns) = v.nums() else {
+        return Err(to_typescript(&format!("{what} is not a list of numbers")));
+    };
+    let mut out = Vec::with_capacity(ns.len());
+    for n in ns {
+        if !(n >= 0.0 && n <= 4294967295.0 && n.fract() == 0.0) {
+            return Err(to_typescript(&format!("{what} has a number that is not a count")));
+        }
+        out.push(n as u64);
+    }
+    Ok(out)
+}
+
+/// Splits `bytes` into records of the given lengths (in order); the lengths must add up to all of `bytes`.
+fn records_of(lengths: &[u64], bytes: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+    let mut out = Vec::with_capacity(lengths.len());
+    let mut at = 0usize;
+    for &l in lengths {
+        let end = at.checked_add(l as usize).filter(|&e| e <= bytes.len()).ok_or_else(|| to_typescript("the records' lengths are longer than their bytes"))?;
+        out.push(bytes[at..end].to_vec());
+        at = end;
+    }
+    if at != bytes.len() {
+        return Err(to_typescript("the records' bytes are longer than their lengths"));
+    }
+    Ok(out)
+}
+
+/// Operation 704: holds the Model's records under `id` (input [id, lengths, bytes]); answers their count.
+pub fn open_records_op(input: &Value) -> Result<Value, String> {
+    let id = id_of(input.at(0))?;
+    let lengths = counts_of(input.at(1), "the record lengths")?;
+    let bytes = input.at(2).as_bytes().ok_or_else(|| to_typescript("the records' bytes are not bytes"))?;
+    let recs = records_of(&lengths, bytes)?;
+    let n = recs.len();
+    keep(Held { id, used: tick(), store: Store::Records(recs), parents: OnceCell::new(), drawable: OnceCell::new(), live: None, memo: Default::default() });
+    Ok(Value::Num(n as f64))
+}
+
+/// Operation 705: applies the Model's splices to the mirror held under `id` (input [id, splices, lengths, bytes]):
+/// `splices` are flat start, del, add triples in order, each start where it is before any applies, and the records they
+/// add come with `lengths` and `bytes`. Answers the record count after. Drops the context kept by set_live, which indexes
+/// the records before the splices, and the 3D walk's caches (see below).
+pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
+    let id = id_of(input.at(0))?;
+    let splices = counts_of(input.at(1), "the splices")?;
+    if splices.len() % 3 != 0 {
+        return Err(to_typescript("the splices are not start, del, add triples"));
+    }
+    let lengths = counts_of(input.at(2), "the record lengths")?;
+    let bytes = input.at(3).as_bytes().ok_or_else(|| to_typescript("the records' bytes are not bytes"))?;
+    let added = records_of(&lengths, bytes)?;
+    // the splices in order: each starts at or after the records the one before it put in, and within the list
+    let runs: Vec<(usize, usize, usize)> = splices.chunks(3).map(|t| (t[0] as usize, t[1] as usize, t[2] as usize)).collect();
+    let total_add: usize = runs.iter().map(|r| r.2).sum();
+    if total_add != added.len() {
+        return Err(to_typescript("the splices add a different number of records than they give"));
+    }
+    HELD.with(|h| {
+        let mut files = h.borrow_mut();
+        let Some(e) = files.iter_mut().find(|e| e.id == id) else {
+            return Err(to_typescript("the file was closed"));
+        };
+        let Store::Records(recs) = &mut e.store else {
+            return Err(to_typescript("the drawing is a file, not a mirror of a Model"));
+        };
+        let n = recs.len();
+        let mut end = 0usize;
+        for &(start, del, _) in &runs {
+            let stop = match start.checked_add(del) {
+                Some(stop) if start >= end && stop <= n => stop,
+                _ => return Err(to_typescript("a splice is not in order or not in the records")),
+            };
+            end = stop;
+        }
+        // the added records in order, one group per splice; applied from the last splice back, so each start is as the
+        // Model has it (the splices are where the records are before any applies)
+        let mut groups: Vec<Vec<Vec<u8>>> = Vec::with_capacity(runs.len());
+        let mut next = added.into_iter();
+        for &(_, _, add) in &runs {
+            groups.push(next.by_ref().take(add).collect());
+        }
+        for (&(start, del, _), group) in runs.iter().zip(groups).rev() {
+            recs.splice(start..start + del, group);
+        }
+        e.parents = OnceCell::new();
+        e.drawable = OnceCell::new();
+        e.live = None;
+        // the 3D walk's caches are keyed by where a record's bytes sit (model3d_solids.rs ptr_of), and a record put in
+        // may sit where a dropped one did, so they go too
+        e.memo = Default::default();
+        e.used = tick();
+        Ok(Value::Num(recs.len() as f64))
+    })
+}
+
+/// Operation 706: each record's length and CRC-32 in record order, for a check against the Model's datas.
+pub fn digest_op(input: &Value) -> Result<Value, String> {
+    with_held(input, |h| {
+        let n = h.store.len();
+        let mut out = Vec::with_capacity(2 * n);
+        for i in 0..n {
+            let d = h.store.rec(i);
+            out.push(d.len() as u32);
+            out.push(crc32(d));
+        }
+        Ok(Value::U32s(out))
+    })
 }
 
 /// Operation 701: drops the drawing held under `id` (nothing when it is not held).
@@ -155,11 +337,11 @@ fn with_held<T>(input: &Value, f: impl FnOnce(&Held) -> Result<T, String>) -> Re
 /// The Rec decodeShape reads for record `i`: its type, its data, and its holder (type and data only, which is all
 /// decodeShape reads of a parent; its children are not read by any drawable's decode).
 fn view<'a>(h: &'a Held, i: usize) -> Rec<'a> {
-    let data = &h.raw[h.starts[i]..h.ends[i]];
-    let parent = match h.parents[i] {
+    let data = h.store.rec(i);
+    let parent = match h.parents()[i] {
         p if p >= 0 => {
             let p = p as usize;
-            Some(Box::new(Rec { ty: h.raw[h.starts[p] + TYPE_AT] as f64, data: &h.raw[h.starts[p]..h.ends[p]], children: Vec::new(), parent: None }))
+            Some(Box::new(Rec { ty: h.store.rec(p)[TYPE_AT] as f64, data: h.store.rec(p), children: Vec::new(), parent: None }))
         }
         _ => None,
     };
@@ -169,8 +351,9 @@ fn view<'a>(h: &'a Held, i: usize) -> Rec<'a> {
 /// Operation 702: decodeShape of every drawable record of the held drawing, in record order.
 pub fn decode_shapes_op(input: &Value) -> Result<Value, String> {
     with_held(input, |h| {
-        let mut out = Vec::with_capacity(h.drawable.len());
-        for &i in &h.drawable {
+        let drawable = h.drawable();
+        let mut out = Vec::with_capacity(drawable.len());
+        for &i in drawable {
             let shape = decode_shape(&view(h, i as usize))?;
             out.push(match shape {
                 Some(s) => s.to_value(),
@@ -183,16 +366,19 @@ pub fn decode_shapes_op(input: &Value) -> Result<Value, String> {
 
 /// Operation 703: the record index of each drawable record, in the order 702 gives them.
 pub fn drawable_indexes_op(input: &Value) -> Result<Value, String> {
-    with_held(input, |h| Ok(Value::U32s(h.drawable.clone())))
+    with_held(input, |h| Ok(Value::U32s(h.drawable().to_vec())))
 }
 
-/// The module's operations 700 to 703 (lib.rs dispatches 700 to 719 here).
+/// The module's operations 700 to 706 (lib.rs dispatches 700 to 719 here; 707 to 719 are free).
 pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     match op {
         700 => open_op(input),
         701 => close_op(input),
         702 => decode_shapes_op(input),
         703 => drawable_indexes_op(input),
+        704 => open_records_op(input),
+        705 => apply_splices_op(input),
+        706 => digest_op(input),
         _ => Err(format!("no held-drawing operation {op}")),
     }
 }
@@ -206,8 +392,8 @@ pub fn with_records<T>(id: f64, f: impl FnOnce(&[&[u8]], &[i32]) -> Result<T, St
             return Err(to_typescript("the file was closed"));
         };
         e.used = tick();
-        let recs: Vec<&[u8]> = (0..e.starts.len()).map(|i| &e.raw[e.starts[i]..e.ends[i]]).collect();
-        f(&recs, &e.parents)
+        let recs: Vec<&[u8]> = (0..e.store.len()).map(|i| e.store.rec(i)).collect();
+        f(&recs, e.parents())
     })
 }
 

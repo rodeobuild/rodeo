@@ -575,9 +575,11 @@ async function main(): Promise<void> {
       const idxBig = indexIn(bigBook.index);
       const readWasm = timeOf(() => wasm.strict(1040, [bigI, idxBig, []] as never));
       const readHeld = timeOf(() => wasm.strict(1062, [bigI, hid, []] as never));
+      // what an edit of the drawing costs the held path: the context sent again (setLive), with the recalc after it
+      const setBig = timeOf(() => wasm.strict(1060, [hid, bigCtx.data] as never));
       holdClose(hid);
       console.log(
-        `recalcSheet, made-up ${n}-row plain sheet (${big.length} bytes): TypeScript ${tsBig.toFixed(2)} ms, module ${wasmBig.toFixed(2)} ms, held ${heldBig.toFixed(2)} ms`,
+        `recalcSheet, made-up ${n}-row plain sheet (${big.length} bytes): TypeScript ${tsBig.toFixed(2)} ms, module ${wasmBig.toFixed(2)} ms, held ${heldBig.toFixed(2)} ms, context sent again ${setBig.toFixed(2)} ms`,
       );
       console.log(`readLive, made-up ${n}-row plain sheet: TypeScript ${readTs.toFixed(2)} ms, module ${readWasm.toFixed(2)} ms, held ${readHeld.toFixed(2)} ms`);
     }
