@@ -74,12 +74,17 @@ for (const [name, text] of texts) {
     const d = differ(parseCityJsonWasm(text), parseCityJsonTs(text));
     if (d) fail(`${name}: the module's model differs: ${d}`);
   }
-  gc();
-  const tsFirst = ms(() => parseCityJsonTs(text));
+  // the best of three first calls a side, each from a collected heap (the module's on a fresh instance)
+  let tsFirst = Infinity;
+  let modFirst = Infinity;
+  for (let k = 0; k < 3; k++) {
+    gc();
+    tsFirst = Math.min(tsFirst, ms(() => parseCityJsonTs(text)));
+    await wasm.use(MODULE);
+    gc();
+    modFirst = Math.min(modFirst, ms(() => parseCityJsonWasm(text)));
+  }
   const ts = best(() => parseCityJsonTs(text));
-  await wasm.use(MODULE);
-  gc();
-  const modFirst = ms(() => parseCityJsonWasm(text));
   const mod = best(() => parseCityJsonWasm(text));
   const route = cityjsonRouted(text);
   if (route) {
