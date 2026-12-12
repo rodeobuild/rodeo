@@ -11,6 +11,7 @@ import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
 import { findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
 import { madeHeader } from "./yearExport.ts";
 import { HeldMirror } from "./heldModel.ts";
+import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { anyHeld } from "./held.ts";
 import {
@@ -777,6 +778,9 @@ export function worksheetText(cell: WorksheetCell, x0: number, y0: number, x1: n
 // vectors as symbol matrices are.
 
 /** A viewport's box on the sheet. */
+/** model_gather.rs's viewportIds operation (a held drawing's viewport GUIDs, one list per layer id asked for). */
+const VIEWPORT_IDS_OP = 1106;
+
 export function viewportBox(d: Uint8Array): BBox | null {
   if (d.length < VIEWPORT_BOX + 32) return null;
   const [top, left, bottom, right] = [0, 8, 16, 24].map((k) => f64(d, VIEWPORT_BOX + k));
@@ -2410,6 +2414,19 @@ export class Model implements VwxDocument {
   }
 
   viewportIds(layerId: string): string[] {
+    // read in the module when it already holds this drawing (model_gather.rs, op 1106: it keeps the drawing's tree between
+    // calls, so it beats walking the layer here); never opened for this alone. A module that hands the read back (the
+    // drawing closed there) leaves it to the walk below, which gives the same answer.
+    const held = this.mirror;
+    if (held) {
+      const out = wasm.call(VIEWPORT_IDS_OP, [held.id, [layerId]]);
+      if (out !== NO_WASM) return (out as string[][])[0];
+    }
+    return this.walkViewportIds(layerId);
+  }
+
+  /** viewportIds read here: the viewports objectWalk reaches from the layer (what the module's op 1106 is checked against). */
+  private walkViewportIds(layerId: string): string[] {
     const sheet = this.layerRec(layerId);
     return sheet ? [...objectWalk(sheet)].filter((r) => r.type === VIEWPORT).map(guidOf) : [];
   }

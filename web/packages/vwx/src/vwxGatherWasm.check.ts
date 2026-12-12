@@ -92,8 +92,12 @@ function compareModel(label: string, m: Model): void {
   // viewportIds of every layer (and of an id no layer has), then viewport() of each id they give, the layers' and some objects'
   const layerIds = m.layers().map((l) => l.id);
   const asked = [...layerIds, "00000000-0000-0000-0000-000000000000"];
-  const lists = ts(() => asked.map((id) => m.viewportIds(id)));
+  const walk = (id: string): string[] => (m as unknown as { walkViewportIds(id: string): string[] }).walkViewportIds(id);
+  const lists = ts(() => asked.map(walk));
   if (same(`${label} viewportIds`, lists, mod(1106, [h, asked]), false)) counts.viewportLists += asked.length;
+  // Model.viewportIds is routed through op 1106 while the mirror is open: it must still be the walk's answer
+  const routed = ts(() => asked.map((id) => m.viewportIds(id)));
+  if ("value" in routed && "value" in lists && differ(routed.value, lists.value)) fail(`${label} viewportIds routed`, differ(routed.value, lists.value));
   const vpIds = "value" in lists ? (lists.value as string[][]).flat() : [];
   const objectIds = layerIds.flatMap((id) => m.objects(id).slice(0, 5).map((o) => o.id));
   for (const id of [...vpIds, ...layerIds, ...objectIds, "not a guid", "ABCDEF00-0000-0000-0000-000000000000", "abcdef00-1111-2222-3333-444455556666"]) {
@@ -175,7 +179,8 @@ function timing(label: string, open: () => EditSession): void {
   const lc = layerCounts(m);
   const cc = classCounts(m);
   const ids = m.layers().map((l) => l.id);
-  const vps = ids.flatMap((id) => m.viewportIds(id));
+  const walk = (id: string): string[] => (m as unknown as { walkViewportIds(id: string): string[] }).walkViewportIds(id);
+  const vps = ids.flatMap(walk);
   const x = m as unknown as { layerReads: WeakMap<object, unknown>; lineTypeList: unknown };
   // cold: the reads' own caches dropped (layerReads, lineTypeList); the index kept, as it is not this slice's
   const drop = (): void => {
@@ -186,7 +191,7 @@ function timing(label: string, open: () => EditSession): void {
     m.layers();
     m.classes();
     m.lineTypes();
-    for (const id of ids) m.viewportIds(id);
+    for (const id of ids) walk(id);
     for (const id of vps) m.viewport(id);
   };
   const tsCold = best(5, () => {
