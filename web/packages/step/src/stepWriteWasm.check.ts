@@ -16,8 +16,8 @@ import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { closes, facePlane, gatherModel, objectBodies } from "./bodies.ts";
 import { readIges, readStep } from "./read.ts";
-import { exportIges } from "./igesWrite.ts";
-import { exportStep, STEP_VERSIONS, type StepVersion } from "./write.ts";
+import { exportIgesTs } from "./igesWrite.ts";
+import { exportStep, exportStepTs, STEP_VERSIONS, type StepVersion } from "./write.ts";
 import { wasm } from "./wasm.ts";
 
 let failed = 0;
@@ -158,7 +158,7 @@ const WHEN = [new Date(Date.UTC(2026, 11, 9, 12, 4, 5, 678)), new Date(Date.UTC(
 
 function compareWriters(what: string, m: Model3D, title: string, now: Date, version: StepVersion, trimmed: boolean): void {
   const gathered = gatherModel(m);
-  const ts = exportStep(m, trimmed, title, now, version);
+  const ts = exportStepTs(m, trimmed, title, now, version);
   const mod = strict(50, [gathered, trimmed, title, now.getTime(), version]) as { parts: string[]; solids: number; surfaces: number; faces: number } | null;
   if (mod === null) return;
   same(`${what} step ${version} parts`, mod.parts, ts.parts);
@@ -167,7 +167,7 @@ function compareWriters(what: string, m: Model3D, title: string, now: Date, vers
 
 function compareIges(what: string, m: Model3D, title: string, now: Date, trimmed: boolean): void {
   const gathered = gatherModel(m);
-  const ts = exportIges(m, trimmed, title, now);
+  const ts = exportIgesTs(m, trimmed, title, now);
   const mod = strict(51, [gathered, trimmed, title, now.getTime()]) as { parts: string[]; solids: number; surfaces: number; faces: number } | null;
   if (mod === null) return;
   same(`${what} iges parts`, mod.parts, ts.parts);
@@ -320,16 +320,16 @@ const bigTris = big.layers[0].objects[0].pieces[0].triangles.length / 9;
 console.log(`big model: ${bigTris} triangles`);
 /** op 50 as a routed exportStep would call it: the gathering, the copy in and out, and the text joined. */
 const stepModule = (m: Model3D, title: string, now: Date): number => (wasm.strict(50, [gatherModel(m), false, title, now.getTime(), "ap214"]) as { parts: string[] }).parts.join("").length;
-const stepTs = time(() => exportStep(big, false, "big", WHEN[0], "ap214").text.length);
+const stepTs = time(() => exportStepTs(big, false, "big", WHEN[0], "ap214").text.length);
 const stepRs = time(() => stepModule(big, "big", WHEN[0]));
 console.log(`time exportStep ${stepRs.toFixed(0)} ms in Rust (op 50, gathering included), ${stepTs.toFixed(0)} ms in TypeScript (ap214, big model)`);
 const igesGathered = gatherModel(big);
-const igesTs = time(() => exportIges(big, false, "big", WHEN[0]).text.length);
+const igesTs = time(() => exportIgesTs(big, false, "big", WHEN[0]).text.length);
 const igesRs = time(() => (wasm.strict(51, [igesGathered, false, "big", WHEN[0].getTime()]) as { parts: string[] }).parts.length);
 console.log(`time exportIges ${igesRs.toFixed(0)} ms in Rust (module op 51, gathering excluded), ${igesTs.toFixed(0)} ms in TypeScript (big model)`);
 if (steps.length) {
   const largest = steps.reduce((a, b) => (JSON.stringify(a.model).length >= JSON.stringify(b.model).length ? a : b));
-  const lt = time(() => exportStep(largest.model, false, "s", WHEN[2], "ap214").text.length);
+  const lt = time(() => exportStepTs(largest.model, false, "s", WHEN[2], "ap214").text.length);
   const lr = time(() => stepModule(largest.model, "s", WHEN[2]));
   console.log(`time exportStep on the largest STEP sample (${largest.name}): ${lr.toFixed(0)} ms in Rust, ${lt.toFixed(0)} ms in TypeScript`);
 }

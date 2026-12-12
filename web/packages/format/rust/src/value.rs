@@ -23,6 +23,7 @@
 //!     keys one by one (wasm.ts)
 //! The crates write every object as 18 or 19; 7 is what the TypeScript writes, and both readers take all three.
 
+use crate::wasm::{from_le_bytes, le_bytes, Plain};
 use std::sync::Arc;
 
 /// An object key: a `&'static str` the crate names (no allocation, the common case) or a String it made. It reads
@@ -553,6 +554,21 @@ fn put_key<'a>(out: &mut Vec<u8>, k: &'a str, keys: &mut Keys<'a>) -> u32 {
     }
 }
 
+/// A run of numbers of one kind: its count, then each number's little-endian bytes, copied in one piece where the
+/// machine is little-endian (WebAssembly always is, wasm::le_bytes) and number by number elsewhere: the same bytes.
+fn put_items<T: Plain, const W: usize>(out: &mut Vec<u8>, items: &[T], le: fn(T) -> [u8; W]) {
+    put_u32(out, items.len());
+    match le_bytes(items) {
+        Some(bytes) => out.extend_from_slice(bytes),
+        None => {
+            out.reserve(items.len() * W);
+            for x in items {
+                out.extend_from_slice(&le(*x));
+            }
+        }
+    }
+}
+
 fn put_u32(out: &mut Vec<u8>, n: usize) {
     out.extend_from_slice(&(n as u32).to_le_bytes());
 }
@@ -589,10 +605,7 @@ fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<'a>) {
         }
         Value::Str16(u) => {
             out.push(16);
-            put_u32(out, u.len());
-            for x in u {
-                out.extend_from_slice(&x.to_le_bytes());
-            }
+            put_items(out, u, u16::to_le_bytes);
         }
         Value::Arr(a) => {
             out.push(6);
@@ -641,45 +654,27 @@ fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<'a>) {
         }
         Value::Nums(n) => {
             out.push(9);
-            put_u32(out, n.len());
-            for x in n {
-                out.extend_from_slice(&x.to_le_bytes());
-            }
+            put_items(out, n, f64::to_le_bytes);
         }
         Value::F32s(n) => {
             out.push(10);
-            put_u32(out, n.len());
-            for x in n {
-                out.extend_from_slice(&x.to_le_bytes());
-            }
+            put_items(out, n, f32::to_le_bytes);
         }
         Value::F64s(n) => {
             out.push(11);
-            put_u32(out, n.len());
-            for x in n {
-                out.extend_from_slice(&x.to_le_bytes());
-            }
+            put_items(out, n, f64::to_le_bytes);
         }
         Value::U16s(n) => {
             out.push(12);
-            put_u32(out, n.len());
-            for x in n {
-                out.extend_from_slice(&x.to_le_bytes());
-            }
+            put_items(out, n, u16::to_le_bytes);
         }
         Value::U32s(n) => {
             out.push(13);
-            put_u32(out, n.len());
-            for x in n {
-                out.extend_from_slice(&x.to_le_bytes());
-            }
+            put_items(out, n, u32::to_le_bytes);
         }
         Value::I32s(n) => {
             out.push(14);
-            put_u32(out, n.len());
-            for x in n {
-                out.extend_from_slice(&x.to_le_bytes());
-            }
+            put_items(out, n, i32::to_le_bytes);
         }
         Value::Map(kv) => {
             out.push(15);
@@ -726,7 +721,13 @@ impl<'a> Reader<'a> {
     }
     fn str(&mut self) -> Result<String, String> {
         let n = self.u32()?;
-        Ok(String::from_utf8_lossy(self.take(n)?).into_owned())
+        let bytes = self.take(n)?;
+        // valid UTF-8 (what both writers write) through from_utf8, whose ASCII runs are checked a word at a time; the
+        // lossy walk only for bytes that aren't, which it reads as it always did
+        Ok(match std::str::from_utf8(bytes) {
+            Ok(s) => s.to_owned(),
+            Err(_) => String::from_utf8_lossy(bytes).into_owned(),
+        })
     }
     fn key(&mut self) -> Result<Arc<str>, String> {
         let n = self.u32()?;
@@ -741,9 +742,13 @@ impl<'a> Reader<'a> {
         self.keys.push(k.clone());
         Ok(k)
     }
-    fn items<T, const W: usize>(&mut self, f: fn([u8; W]) -> T) -> Result<Vec<T>, String> {
+    fn items<T: Plain, const W: usize>(&mut self, f: fn([u8; W]) -> T) -> Result<Vec<T>, String> {
         let n = self.u32()?;
         let s = self.take(n.checked_mul(W).ok_or("too many items")?)?;
+        // the bytes copied in one piece on a little-endian machine (wasm::from_le_bytes), else number by number
+        if let Some(v) = from_le_bytes(s) {
+            return Ok(v);
+        }
         Ok(s.chunks_exact(W).map(|c| f(c.try_into().unwrap())).collect())
     }
     /// An object of these keys, its values read in their order.

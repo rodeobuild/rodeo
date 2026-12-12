@@ -210,6 +210,44 @@ pub fn out_len() -> usize {
 /// "module" feature (on by default), so a crate another crate uses as a library (`default-features = false`) adds
 /// no entry points of its own to that crate's module. scripts/rust.ts builds each crate on its own, as Cargo would
 /// otherwise turn the feature on for both.
+/// The number types value.rs sends in runs (number lists, typed arrays, UTF-16 text): no padding, and every byte
+/// pattern of their size is one of their values, so their memory may be read and written as bytes.
+pub trait Plain: Copy {}
+impl Plain for f64 {}
+impl Plain for f32 {}
+impl Plain for u16 {}
+impl Plain for u32 {}
+impl Plain for i32 {}
+
+/// A run's numbers as their little-endian bytes, in one piece, on a little-endian machine (WebAssembly always is);
+/// None on a big-endian one, where value.rs writes them number by number.
+pub fn le_bytes<T: Plain>(items: &[T]) -> Option<&[u8]> {
+    if !cfg!(target_endian = "little") {
+        return None;
+    }
+    // SAFETY: T is Plain (no padding, every byte initialised), so items' memory is items.len() * size_of::<T>()
+    // readable bytes for as long as items is borrowed; on a little-endian machine they are each item's to_le_bytes
+    Some(unsafe { std::slice::from_raw_parts(items.as_ptr() as *const u8, std::mem::size_of_val(items)) })
+}
+
+/// A run's numbers from their little-endian bytes (a whole number of them), copied in one piece on a little-endian
+/// machine; None on a big-endian one, or when the bytes are not a whole number of them.
+pub fn from_le_bytes<T: Plain>(bytes: &[u8]) -> Option<Vec<T>> {
+    let w = std::mem::size_of::<T>();
+    if !cfg!(target_endian = "little") || w == 0 || bytes.len() % w != 0 {
+        return None;
+    }
+    let n = bytes.len() / w;
+    let mut v: Vec<T> = Vec::with_capacity(n);
+    // SAFETY: v has room for n items (n * w bytes), the copy is bytewise (bytes need not be aligned), and every byte
+    // pattern of a Plain T is a valid T, so the n items are initialised once copied
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), v.as_mut_ptr() as *mut u8, bytes.len());
+        v.set_len(n);
+    }
+    Some(v)
+}
+
 #[macro_export]
 macro_rules! exports {
     ($call:ident) => {

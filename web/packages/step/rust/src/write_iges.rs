@@ -2,11 +2,15 @@
 //! colour (314) when a body first needs it, the patch (128) before the face (510) that holds it, the 406 name before
 //! the entity it names), the directory and parameter sections written as the TypeScript lays them out, and the
 //! Hollerith text made of each UTF-16 unit past printable ASCII as "?". The model is gathered in TypeScript (write.rs).
+//!
+//! Each entity's parameters are written into one text as they are made (a token a line, each ended by a newline), and
+//! its directory entry and parameter lines are written the moment it is added: every pointer and count they carry is
+//! known then, and the file's order (start, global, directory, parameters, terminator) is put together at the end.
 
 use crate::bodies::{closes, face_plane, object_bodies, sub, Face, V3};
+use crate::fx::FxMap;
 use crate::write::{utc_fields, Lines, ModelIn};
 use rodeo_format::{js, Obj, Value};
-use std::collections::HashMap;
 
 /// Directory entry status numbers: visible, then independent or physically dependent, the use flag, top-down.
 const INDEPENDENT: &str = "00000000";
@@ -16,18 +20,33 @@ const PARAMETRIC: &str = "00010500";
 /// a definition (a colour)
 const DEFINITION: &str = "00000200";
 
-/// An IGES real: always with a point, an exponent as E.
-fn real(v: f64) -> String {
+/// Appends an IGES real (igesWrite.ts's real): always with a point, an exponent as E.
+fn put_real(buf: &mut String, v: f64) {
     let r = js::round(v * 1e6) / 1e6;
     let r = if r == 0.0 { 0.0 } else { r };
-    let s = js::num_to_string(r);
-    if let Some((m, e)) = s.split_once('e') {
-        return format!("{}E{}", if m.contains('.') { m.to_string() } else { format!("{m}.0") }, e);
+    let start = buf.len();
+    js::push_num(buf, r);
+    let (mut at_e, mut dot) = (None, false);
+    for (p, &b) in buf.as_bytes()[start..].iter().enumerate() {
+        match b {
+            b'e' => at_e = Some(start + p),
+            b'.' => dot = true,
+            _ => {}
+        }
     }
-    if s.contains('.') {
-        s
-    } else {
-        format!("{s}.0")
+    match at_e {
+        Some(at) => {
+            if dot {
+                buf.replace_range(at..at + 1, "E");
+            } else {
+                buf.replace_range(at..at + 1, ".0E");
+            }
+        }
+        None => {
+            if !dot {
+                buf.push_str(".0");
+            }
+        }
     }
 }
 
@@ -64,39 +83,89 @@ fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-fn real3(p: V3) -> [String; 3] {
-    [real(p[0]), real(p[1]), real(p[2])]
-}
-
-struct Entity {
-    typ: i64,
-    form: i64,
-    params: Vec<String>,
-    status: &'static str,
-    level: i64,
-    color: i64,
-}
-
-/// `tokens` joined by commas and ended by a semicolon, in lines of at most `width` that don't split a token.
-fn wrap(tokens: &[String], width: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut cur = String::new();
-    let n = tokens.len();
-    for (i, t) in tokens.iter().enumerate() {
-        let piece = format!("{}{}", t, if i == n - 1 { ";" } else { "," });
-        if !cur.is_empty() && js::utf16_len(&cur) + js::utf16_len(&piece) > width {
-            lines.push(std::mem::take(&mut cur));
+/// Appends a signed whole number, right-aligned in `width` (String.padStart), without a String of its own.
+fn push_pad_int(buf: &mut String, width: usize, n: i64) {
+    let mut digits = [0u8; 24];
+    let mut i = digits.len();
+    let mut m = n.unsigned_abs();
+    loop {
+        i -= 1;
+        digits[i] = b'0' + (m % 10) as u8;
+        m /= 10;
+        if m == 0 {
+            break;
         }
-        cur.push_str(&piece);
+    }
+    if n < 0 {
+        i -= 1;
+        digits[i] = b'-';
+    }
+    let len = digits.len() - i;
+    for _ in len..width {
+        buf.push(' ');
+    }
+    buf.push_str(std::str::from_utf8(&digits[i..]).unwrap_or(""));
+}
+
+/// Appends text right-aligned in `width` (String.padStart).
+fn push_pad_str(buf: &mut String, width: usize, s: &str) {
+    for _ in s.len()..width {
+        buf.push(' ');
+    }
+    buf.push_str(s);
+}
+
+/// Appends a section letter and its sequence number, the number right-aligned in seven places (seq in igesWrite.ts).
+fn push_seq(buf: &mut String, letter: char, n: usize) {
+    buf.push(letter);
+    push_pad_int(buf, 7, n as i64);
+}
+
+/// A new entity's parameter text, its type as the first token.
+fn entity(typ: i64) -> String {
+    let mut t = String::with_capacity(128);
+    push_pad_int(&mut t, 0, typ);
+    t.push('\n');
+    t
+}
+
+/// Appends a token (a text, a whole number or a real) to an entity's parameter text.
+fn tt(t: &mut String, s: &str) {
+    t.push_str(s);
+    t.push('\n');
+}
+
+fn ti(t: &mut String, n: i64) {
+    push_pad_int(t, 0, n);
+    t.push('\n');
+}
+
+fn tr(t: &mut String, v: f64) {
+    put_real(t, v);
+    t.push('\n');
+}
+
+/// The lines of an entity's tokens (each ended by a newline) wrapped as igesWrite.ts's wrap: a comma after each token and a
+/// semicolon after the last, lines of at most `width` that don't split a token. Each line goes to `emit`; the count is returned.
+fn wrap_tokens(body: &str, width: usize, mut emit: impl FnMut(&str)) -> usize {
+    let mut cur = String::new();
+    let mut n = 0;
+    let mut toks = body.split_terminator('\n').peekable();
+    while let Some(t) = toks.next() {
+        let last = toks.peek().is_none();
+        if !cur.is_empty() && cur.len() + t.len() + 1 > width {
+            emit(&cur);
+            n += 1;
+            cur.clear();
+        }
+        cur.push_str(t);
+        cur.push(if last { ';' } else { ',' });
     }
     if !cur.is_empty() {
-        lines.push(cur);
+        emit(&cur);
+        n += 1;
     }
-    lines
-}
-
-fn seq(letter: char, n: usize) -> String {
-    format!("{letter}{n:>7}")
+    n
 }
 
 /// A box of a face in its plane: its origin, x, y, normal, its extent in x and y and its corners' (x, y) in order.
@@ -136,21 +205,64 @@ fn box_of(f: &Face, pts: &[V3]) -> Option<FaceBox> {
 }
 
 struct Writer {
-    ents: Vec<Entity>,
-    colours: HashMap<String, i64>,
+    /// the directory entries, two lines an entity, as written
+    dbuf: String,
+    /// the parameter lines, as written
+    pbuf: String,
+    /// entities so far, and parameter lines so far
+    n: usize,
+    p: usize,
+    /// the first parameter line of the next entity
+    first: usize,
+    colours: FxMap<String, i64>,
 }
 
 impl Writer {
-    /// Adds an entity, returning its directory entry's pointer (2 n - 1); `props` are property entities it carries.
-    fn add(&mut self, typ: i64, params: Vec<String>, form: i64, status: &'static str, level: i64, color: i64, props: &[i64]) -> i64 {
-        let mut p = params;
+    /// Adds an entity given its parameter text (its type first), with its `props` appended as properties; returns its
+    /// directory entry's pointer (2 n - 1).
+    fn add(&mut self, typ: i64, mut t: String, form: i64, status: &'static str, level: i64, color: i64, props: &[i64]) -> i64 {
         if !props.is_empty() {
-            p.push("0".to_string());
-            p.push(props.len().to_string());
-            p.extend(props.iter().map(|x| x.to_string()));
+            tt(&mut t, "0");
+            ti(&mut t, props.len() as i64);
+            for &p in props {
+                ti(&mut t, p);
+            }
         }
-        self.ents.push(Entity { typ, form, params: p, status, level, color });
-        2 * self.ents.len() as i64 - 1
+        self.n += 1;
+        let ptr = 2 * self.n as i64 - 1;
+        // the parameter lines, numbered after those before them
+        let (pbuf, p_seq) = (&mut self.pbuf, &mut self.p);
+        let count = wrap_tokens(&t, 64, |line| {
+            *p_seq += 1;
+            pbuf.push_str(line);
+            for _ in line.len()..64 {
+                pbuf.push(' ');
+            }
+            pbuf.push(' ');
+            push_pad_int(pbuf, 7, ptr);
+            push_seq(pbuf, 'P', *p_seq);
+            pbuf.push('\n');
+        });
+        // the directory entry's two lines: the first parameter line, then the count of the lines
+        let first = self.first;
+        let dbuf = &mut self.dbuf;
+        for v in [typ, first as i64, 0, 0, level, 0, 0, 0] {
+            push_pad_int(dbuf, 8, v);
+        }
+        push_pad_str(dbuf, 8, status);
+        push_seq(dbuf, 'D', ptr as usize);
+        dbuf.push('\n');
+        for v in [typ, 0, color, count as i64, form] {
+            push_pad_int(dbuf, 8, v);
+        }
+        for _ in 0..3 {
+            push_pad_str(dbuf, 8, "");
+        }
+        push_pad_int(dbuf, 8, 0);
+        push_seq(dbuf, 'D', ptr as usize + 1);
+        dbuf.push('\n');
+        self.first += count;
+        ptr
     }
 
     /// The colour definition (a 314) of a #rrggbb, made once; grey when it is not one.
@@ -162,13 +274,13 @@ impl Writer {
             Some(h) if h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()) => h,
             _ => "808080",
         };
-        let mut params = Vec::new();
+        let mut t = entity(314);
         for k in 0..3 {
             let v = u8::from_str_radix(&hex[2 * k..2 * k + 2], 16).unwrap_or(0);
-            params.push(real(f64::from(v) / 255.0 * 100.0));
+            tr(&mut t, f64::from(v) / 255.0 * 100.0);
         }
-        params.push(holl(css));
-        let c = self.add(314, params, 0, DEFINITION, 0, 0, &[]);
+        tt(&mut t, &holl(css));
+        let c = self.add(314, t, 0, DEFINITION, 0, 0, &[]);
         self.colours.insert(css.to_string(), c);
         c
     }
@@ -176,44 +288,62 @@ impl Writer {
     /// A degree-1 NURBS curve through `points` (closed when its ends meet), in the plane square to `normal`.
     fn polyline(&mut self, points: &[V3], normal: V3, status: &'static str, level: i64) -> i64 {
         let k = points.len() - 1;
-        let mut knots: Vec<f64> = vec![0.0];
-        knots.extend((0..=k).map(|i| i as f64));
-        knots.push(k as f64);
         let ends = sub(points[0], points[k]);
-        let mut params: Vec<String> = vec![k.to_string(), "1".into(), "1".into(), if dot(ends, ends) < 1e-18 { "1".into() } else { "0".into() }, "1".into(), "0".into()];
-        params.extend(knots.iter().map(|&x| real(x)));
-        params.extend(points.iter().map(|_| "1.0".to_string()));
-        for p in points {
-            params.extend(real3(*p));
+        let mut t = entity(126);
+        ti(&mut t, k as i64);
+        for s in ["1", "1", if dot(ends, ends) < 1e-18 { "1" } else { "0" }, "1", "0"] {
+            tt(&mut t, s);
         }
-        params.push("0.0".into());
-        params.push(real(k as f64));
-        params.extend(real3(normal));
-        self.add(126, params, 0, status, level, 0, &[])
+        // the knots: 0, 0 to k, k
+        tr(&mut t, 0.0);
+        for i in 0..=k {
+            tr(&mut t, i as f64);
+        }
+        tr(&mut t, k as f64);
+        for _ in points {
+            tt(&mut t, "1.0");
+        }
+        for p in points {
+            for c in p {
+                tr(&mut t, *c);
+            }
+        }
+        tt(&mut t, "0.0");
+        tr(&mut t, k as f64);
+        for c in normal {
+            tr(&mut t, c);
+        }
+        self.add(126, t, 0, status, level, 0, &[])
     }
 
+    /// The 406 name of an object, when it has one (as the TypeScript's named()): its pointers, for the entity that names it.
     fn named(&mut self, name: &str) -> Vec<i64> {
         if name.is_empty() {
             Vec::new()
         } else {
-            vec![self.add(406, vec!["1".into(), holl(name)], 15, DEPENDENT, 0, 0, &[])]
+            let mut t = entity(406);
+            ti(&mut t, 1);
+            tt(&mut t, &holl(name));
+            vec![self.add(406, t, 15, DEPENDENT, 0, 0, &[])]
         }
     }
 
     /// The flat NURBS patch over a face's box (its normal the face's front), with the face's corners in its parameters:
     /// (the surface's pointer, the corners' (u, v) in the box's units).
     fn patch(&mut self, b: &FaceBox, level: i64) -> (i64, Vec<(f64, f64)>) {
-        let at = |u: f64, v: f64| -> Vec<String> { (0..3).map(|k| real(b.o[k] + u * b.x[k] + v * b.y[k])).collect() };
-        let mut params: Vec<String> = ["1", "1", "1", "1", "0", "0", "1", "0", "0", "0.0", "0.0", "1.0", "1.0", "0.0", "0.0", "1.0", "1.0", "1.0", "1.0", "1.0", "1.0"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        params.extend(at(b.u0, b.v0));
-        params.extend(at(b.u1, b.v0));
-        params.extend(at(b.u0, b.v1));
-        params.extend(at(b.u1, b.v1));
-        params.extend(["0.0", "1.0", "0.0", "1.0"].iter().map(|s| s.to_string()));
-        let surface = self.add(128, params, 0, DEPENDENT, level, 0, &[]);
+        let mut t = entity(128);
+        for s in ["1", "1", "1", "1", "0", "0", "1", "0", "0", "0.0", "0.0", "1.0", "1.0", "0.0", "0.0", "1.0", "1.0", "1.0", "1.0", "1.0", "1.0"] {
+            tt(&mut t, s);
+        }
+        for (u, v) in [(b.u0, b.v0), (b.u1, b.v0), (b.u0, b.v1), (b.u1, b.v1)] {
+            for k in 0..3 {
+                tr(&mut t, b.o[k] + u * b.x[k] + v * b.y[k]);
+            }
+        }
+        for s in ["0.0", "1.0", "0.0", "1.0"] {
+            tt(&mut t, s);
+        }
+        let surface = self.add(128, t, 0, DEPENDENT, level, 0, &[]);
         let params = b.uv.iter().map(|&(u, v)| ((u - b.u0) / (b.u1 - b.u0), (v - b.v0) / (b.v1 - b.v0))).collect();
         (surface, params)
     }
@@ -223,7 +353,7 @@ impl Writer {
 pub fn export_iges(model: &ModelIn, trimmed: bool, base: &str, now_ms: f64) -> Result<Value, String> {
     let fields = utc_fields(now_ms)?;
     let title = if base.is_empty() { "drawing" } else { base };
-    let mut w = Writer { ents: Vec::new(), colours: HashMap::new() };
+    let mut w = Writer { dbuf: String::new(), pbuf: String::new(), n: 0, p: 0, first: 1, colours: FxMap::default() };
     let mut solids = 0usize;
     let mut surfaces = 0usize;
     let mut faces_count = 0usize;
@@ -253,11 +383,10 @@ pub fn export_iges(model: &ModelIn, trimmed: bool, base: &str, now_ms: f64) -> R
                     }
                 }
                 let main = main.0;
-                let colour_name = |i: usize| ob.colours[i].clone();
                 let boxes: Vec<Option<FaceBox>> = body.iter().map(|f| box_of(f, pts)).collect();
                 if !trimmed && closes(body) && boxes.iter().all(|b| b.is_some()) {
                     // a solid: its vertices and edges listed once, its faces bounded by loops of them
-                    let mut vertex: HashMap<usize, usize> = HashMap::new();
+                    let mut vertex: FxMap<usize, usize> = FxMap::default();
                     let mut vertex_keys: Vec<usize> = Vec::new();
                     for f in body {
                         for &v in &f.v {
@@ -267,66 +396,82 @@ pub fn export_iges(model: &ModelIn, trimmed: bool, base: &str, now_ms: f64) -> R
                             }
                         }
                     }
-                    let mut vparams = vec![vertex_keys.len().to_string()];
+                    let mut t = entity(502);
+                    ti(&mut t, vertex_keys.len() as i64);
                     for &v in &vertex_keys {
-                        vparams.extend(real3(pts[v]));
+                        for c in pts[v] {
+                            tr(&mut t, c);
+                        }
                     }
-                    let vertices = w.add(502, vparams, 1, DEPENDENT, level, 0, &[]);
-                    // edges: (key as (min, max), from, line pointer), in the order first met
+                    let vertices = w.add(502, t, 1, DEPENDENT, level, 0, &[]);
+                    // edges: (key as (min, max), from, line pointer), in the order first met; edge_at holds 1 + the index
                     let mut edges: Vec<((usize, usize), usize, i64)> = Vec::new();
-                    let mut edge_at: HashMap<(usize, usize), usize> = HashMap::new();
+                    let mut edge_at: FxMap<(usize, usize), usize> = FxMap::default();
                     for f in body {
                         for (k, &a) in f.v.iter().enumerate() {
                             let b = f.v[(k + 1) % f.v.len()];
                             let key = if a < b { (a, b) } else { (b, a) };
                             if !edge_at.contains_key(&key) {
-                                let mut params = real3(pts[a]).to_vec();
-                                params.extend(real3(pts[b]));
-                                let line = w.add(110, params, 0, DEPENDENT, level, 0, &[]);
+                                let mut t = entity(110);
+                                for c in pts[a].into_iter().chain(pts[b]) {
+                                    tr(&mut t, c);
+                                }
+                                let line = w.add(110, t, 0, DEPENDENT, level, 0, &[]);
                                 edges.push((key, a, line));
                                 edge_at.insert(key, edges.len());
                             }
                         }
                     }
-                    let mut lparams = vec![edges.len().to_string()];
+                    let mut t = entity(504);
+                    ti(&mut t, edges.len() as i64);
                     for &((lo, hi), from, line) in &edges {
                         let to = if from == lo { hi } else { lo };
-                        lparams.push(line.to_string());
-                        lparams.push(vertices.to_string());
-                        lparams.push(vertex[&from].to_string());
-                        lparams.push(vertices.to_string());
-                        lparams.push(vertex[&to].to_string());
+                        ti(&mut t, line);
+                        ti(&mut t, vertices);
+                        ti(&mut t, vertex[&from] as i64);
+                        ti(&mut t, vertices);
+                        ti(&mut t, vertex[&to] as i64);
                     }
-                    let list = w.add(504, lparams, 1, DEPENDENT, level, 0, &[]);
+                    let list = w.add(504, t, 1, DEPENDENT, level, 0, &[]);
                     let mut face_ids: Vec<i64> = Vec::new();
                     for (i, f) in body.iter().enumerate() {
-                        let mut loop_params = vec![f.v.len().to_string()];
+                        let mut t = entity(508);
+                        ti(&mut t, f.v.len() as i64);
                         for (k, &a) in f.v.iter().enumerate() {
                             let b = f.v[(k + 1) % f.v.len()];
                             let key = if a < b { (a, b) } else { (b, a) };
-                            let e = edge_at[&key];
-                            let (_, from, _) = edges[e - 1];
-                            loop_params.push("0".into());
-                            loop_params.push(list.to_string());
-                            loop_params.push(e.to_string());
-                            loop_params.push(if from == a { "1".into() } else { "0".into() });
-                            loop_params.push("0".into());
+                            let index = edge_at[&key];
+                            let from = edges[index - 1].1;
+                            tt(&mut t, "0");
+                            ti(&mut t, list);
+                            ti(&mut t, index as i64);
+                            ti(&mut t, if from == a { 1 } else { 0 });
+                            tt(&mut t, "0");
                         }
-                        let loop_id = w.add(508, loop_params, 1, DEPENDENT, level, 0, &[]);
+                        let loop_id = w.add(508, t, 1, DEPENDENT, level, 0, &[]);
                         let (surface, _) = w.patch(boxes[i].as_ref().expect("every box"), level);
-                        let color = if f.color == main { 0 } else { -w.colour_of(&colour_name(f.color)) };
-                        let id = w.add(510, vec![surface.to_string(), "1".into(), "1".into(), loop_id.to_string()], 1, DEPENDENT, level, color, &[]);
-                        face_ids.push(id);
+                        let color = if f.color == main { 0 } else { -w.colour_of(&ob.colours[f.color]) };
+                        let mut t = entity(510);
+                        ti(&mut t, surface);
+                        ti(&mut t, 1);
+                        ti(&mut t, 1);
+                        ti(&mut t, loop_id);
+                        face_ids.push(w.add(510, t, 1, DEPENDENT, level, color, &[]));
                     }
-                    let mut shell_params = vec![face_ids.len().to_string()];
+                    let mut t = entity(514);
+                    ti(&mut t, face_ids.len() as i64);
                     for &id in &face_ids {
-                        shell_params.push(id.to_string());
-                        shell_params.push("1".into());
+                        ti(&mut t, id);
+                        ti(&mut t, 1);
                     }
-                    let shell = w.add(514, shell_params, 1, DEPENDENT, level, 0, &[]);
-                    let color = -w.colour_of(&colour_name(main));
+                    let shell = w.add(514, t, 1, DEPENDENT, level, 0, &[]);
+                    let color = -w.colour_of(&ob.colours[main]);
                     let named = w.named(&obj.name);
-                    w.add(186, vec![shell.to_string(), "1".into(), "0".into()], 0, INDEPENDENT, level, color, &named);
+                    let mut t = entity(186);
+                    ti(&mut t, shell);
+                    ti(&mut t, 1);
+                    ti(&mut t, 0);
+                    w.add(186, t, 0, INDEPENDENT, level, color, &named);
                     solids += 1;
                     faces_count += face_ids.len();
                     continue;
@@ -336,17 +481,30 @@ pub fn export_iges(model: &ModelIn, trimmed: bool, base: &str, now_ms: f64) -> R
                     let Some(b) = &boxes[i] else { continue };
                     let (surface, params) = w.patch(b, level);
                     let ring: Vec<usize> = f.v.iter().copied().chain(std::iter::once(f.v[0])).collect();
-                    let in_params: Vec<V3> = (0..ring.len()).map(|k| {
-                        let p = params[k % f.v.len()];
-                        [p.0, p.1, 0.0]
-                    }).collect();
+                    let in_params: Vec<V3> = (0..ring.len())
+                        .map(|k| {
+                            let p = params[k % f.v.len()];
+                            [p.0, p.1, 0.0]
+                        })
+                        .collect();
                     let in_params = w.polyline(&in_params, [0.0, 0.0, 1.0], PARAMETRIC, level);
                     let in_model: Vec<V3> = ring.iter().map(|&v| pts[v]).collect();
                     let in_model = w.polyline(&in_model, b.n, DEPENDENT, level);
-                    let bound = w.add(142, vec!["1".into(), surface.to_string(), in_params.to_string(), in_model.to_string(), "2".into()], 0, DEPENDENT, level, 0, &[]);
-                    let color = -w.colour_of(&colour_name(f.color));
+                    let mut t = entity(142);
+                    ti(&mut t, 1);
+                    ti(&mut t, surface);
+                    ti(&mut t, in_params);
+                    ti(&mut t, in_model);
+                    ti(&mut t, 2);
+                    let bound = w.add(142, t, 0, DEPENDENT, level, 0, &[]);
+                    let color = -w.colour_of(&ob.colours[f.color]);
                     let named = w.named(&obj.name);
-                    w.add(144, vec![surface.to_string(), "1".into(), "0".into(), bound.to_string()], 0, INDEPENDENT, level, color, &named);
+                    let mut t = entity(144);
+                    ti(&mut t, surface);
+                    ti(&mut t, 1);
+                    ti(&mut t, 0);
+                    ti(&mut t, bound);
+                    w.add(144, t, 0, INDEPENDENT, level, color, &named);
                     surfaces += 1;
                     faces_count += 1;
                 }
@@ -377,49 +535,42 @@ pub fn export_iges(model: &ModelIn, trimmed: bool, base: &str, now_ms: f64) -> R
         "1.0".into(),
         holl(&stamp),
         "1.0E-4".into(),
-        real(extent),
+        {
+            let mut s = String::new();
+            put_real(&mut s, extent);
+            s
+        },
         "".into(),
         "".into(),
         "11".into(),
         "0".into(),
         holl(&stamp),
     ];
-    let global = wrap(&tokens, 72);
-    // each entity's parameter lines, which its directory entry counts
-    let param_lines: Vec<Vec<String>> = w
-        .ents
-        .iter()
-        .map(|e| {
-            let mut t = vec![e.typ.to_string()];
-            t.extend(e.params.iter().cloned());
-            wrap(&t, 64)
-        })
-        .collect();
+    let mut body = String::new();
+    for tok in &tokens {
+        tt(&mut body, tok);
+    }
+    let mut global: Vec<String> = Vec::new();
+    wrap_tokens(&body, 72, |l| global.push(l.to_string()));
     let mut lines = Lines::new();
     for (i, l) in start.iter().enumerate() {
-        lines.line(&format!("{:<72}{}", l, seq('S', i + 1)));
+        lines.line(&format!("{:<72}{}", l, sequence('S', i + 1)));
     }
     for (i, l) in global.iter().enumerate() {
-        lines.line(&format!("{:<72}{}", l, seq('G', i + 1)));
+        lines.line(&format!("{:<72}{}", l, sequence('G', i + 1)));
     }
-    let field = |s: &str| format!("{s:>8}");
-    let mut first = 1usize;
-    for (i, e) in w.ents.iter().enumerate() {
-        let d1 = [e.typ.to_string(), first.to_string(), "0".into(), "0".into(), e.level.to_string(), "0".into(), "0".into(), "0".into(), e.status.to_string()];
-        lines.line(&format!("{}{}", d1.iter().map(|s| field(s)).collect::<String>(), seq('D', 2 * i + 1)));
-        let d2 = [e.typ.to_string(), "0".into(), e.color.to_string(), param_lines[i].len().to_string(), e.form.to_string(), "".into(), "".into(), "".into(), "0".into()];
-        lines.line(&format!("{}{}", d2.iter().map(|s| field(s)).collect::<String>(), seq('D', 2 * i + 2)));
-        first += param_lines[i].len();
+    for seg in w.dbuf.split_terminator('\n') {
+        lines.line(seg);
     }
-    let mut p = 0usize;
-    for (i, pl) in param_lines.iter().enumerate() {
-        for line in pl {
-            p += 1;
-            lines.line(&format!("{:<64} {:>7}{}", line, 2 * i + 1, seq('P', p)));
-        }
+    for seg in w.pbuf.split_terminator('\n') {
+        lines.line(seg);
     }
-    let counts = format!("{}{}{}{}", seq('S', start.len()), seq('G', global.len()), seq('D', 2 * w.ents.len()), seq('P', p));
-    lines.line(&format!("{:<72}{}", counts, seq('T', 1)));
+    let mut counts = String::new();
+    for (letter, n) in [('S', start.len()), ('G', global.len()), ('D', 2 * w.n), ('P', w.p)] {
+        push_seq(&mut counts, letter, n);
+    }
+    let counts = format!("{:<72}{}", counts, sequence('T', 1));
+    lines.line(&counts);
     let parts = lines.done();
     Ok(Value::from(
         Obj::new()
@@ -428,4 +579,11 @@ pub fn export_iges(model: &ModelIn, trimmed: bool, base: &str, now_ms: f64) -> R
             .set("surfaces", surfaces as f64)
             .set("faces", faces_count as f64),
     ))
+}
+
+/// seq() in igesWrite.ts: the letter and the number right-aligned in seven places.
+fn sequence(letter: char, n: usize) -> String {
+    let mut s = String::new();
+    push_seq(&mut s, letter, n);
+    s
 }

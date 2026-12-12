@@ -9,10 +9,45 @@
 //
 // Writing is two steps. gatherGlb reads the drawing (its layers and the meshes shaded in them, with their names) into
 // plain data, a GlbScene. glbBytes makes the file from that data: the TypeScript reference, which gltf.wasm (rust/src/
-// write.rs, operation 5) does to the same bytes, probe only: it is slower on a large drawing, so exportGlb keeps glbBytes.
+// write.rs, operation 5) does to the same bytes. exportGlb routes a scene with big meshes to it (moduleWritesGlb); small
+// meshes stay in glbBytes, where the module's per-mesh cost is the larger.
 
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { layerName, meshName, shadedMeshes } from "@rodeo.build/vwx/meshExport";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+/**
+ * The module writes a scene when its meshes average at least this many numbers (three floats a corner, nine a triangle),
+ * and the scene holds at least MODULE_GLB_MIN_FLOATS. Measured with the module and glbBytes on the same scenes
+ * (gltfExportRoute.check.ts), warm and on a fresh instance's first call: per float the module takes about 3.3 ns against
+ * the TypeScript's 7.3 ns, but per mesh about 8.4 µs against 3.3 µs (its encoding of each mesh's object and its JSON), so
+ * the two meet near 1,300 numbers a mesh. The first call on a fresh instance adds about 0.1 ms and, on a public drawing
+ * of 3,710 numbers a mesh (about 4 million numbers), makes the module no faster than the TypeScript (38 ms against 35; warm
+ * it is 25 against 35), so the gate sits well above the meeting point: 8,192 numbers a mesh (910 triangles) and 262,144
+ * numbers in all (a first call of 10 meshes of 16,384 numbers was level with the TypeScript's; warm it was 0.7 ms
+ * against 1.5). No public drawing reaches the gate; made-up scenes do.
+ */
+export const MODULE_GLB_FLOATS_PER_MESH = 8192;
+export const MODULE_GLB_MIN_FLOATS = 262144;
+
+/** The numbers and meshes a gathered scene holds, for the route's gate. */
+export function glbSceneSize(scene: GlbScene): { floats: number; meshes: number } {
+  let floats = 0;
+  let meshes = 0;
+  for (const g of scene.groups) {
+    for (const m of g.meshes) {
+      floats += m.triangles.length;
+      meshes++;
+    }
+  }
+  return { floats, meshes };
+}
+
+/** Whether gltf.wasm writes a scene (operation 5): its meshes average MODULE_GLB_FLOATS_PER_MESH numbers or more, and it holds MODULE_GLB_MIN_FLOATS. */
+export function moduleWritesGlb(floats: number, meshes: number): boolean {
+  return meshes > 0 && floats >= MODULE_GLB_MIN_FLOATS && floats >= MODULE_GLB_FLOATS_PER_MESH * meshes;
+}
 
 const M_PER_MM = 0.001;
 const FLOAT = 5126;
@@ -119,7 +154,7 @@ export function gatherGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): GlbS
   return { groups };
 }
 
-/** The binary glTF of a gathered scene: the TypeScript's writer, which gltf.wasm's operation 5 does to the same bytes (probe only, see above). */
+/** The binary glTF of a gathered scene: the TypeScript's writer, which gltf.wasm's operation 5 does to the same bytes (see above). */
 export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
   const nodes: { name: string; children?: number[]; mesh?: number }[] = [];
   const sceneNodes: number[] = [];
@@ -185,11 +220,19 @@ export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
 }
 
 /**
- * The binary glTF of a drawing's layers. The TypeScript writes it: gltf.wasm gives the same bytes but is slower on a
- * 1,000,000-triangle drawing (about 180 ms against 108 ms), so the module is kept as a probe (gltfWriteWasm.check.ts).
+ * The binary glTF of a drawing's layers: gltf.wasm (operation 5) when it has the module and the scene's meshes are big
+ * enough for it to win (moduleWritesGlb), else the TypeScript. The same bytes either way (gltfWriteWasm.check.ts).
  */
 export function exportGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint8Array<ArrayBuffer> {
-  return glbBytes(gatherGlb(doc, layerIds));
+  const scene = gatherGlb(doc, layerIds);
+  if (wasm.inUse()) {
+    const { floats, meshes } = glbSceneSize(scene);
+    if (moduleWritesGlb(floats, meshes)) {
+      const out = wasm.call(5, scene);
+      if (out !== NO_WASM) return out as Uint8Array<ArrayBuffer>;
+    }
+  }
+  return glbBytes(scene);
 }
 
 /** The GLB container: its header, the JSON chunk padded with spaces and the binary chunk padded with zeros, to 4 bytes. */

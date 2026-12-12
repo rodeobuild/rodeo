@@ -137,6 +137,16 @@ your crate.
    TypeScript at best. value.rs finds an object's shape by where its keys' text lies, with no hashing, when the keys
    are the crate's own `&'static str`s (encoding DGN's largest public sample natively: 6 ms from 17), so name keys
    with literals, not a `String` made per object.
+
+   The crossing itself, measured 2026-12-12 (`format/src/wireBytes.check.ts` holds the bytes to a frozen copy of the
+   coders as they were, and with `WIRE_PROBE_OLD` set to an older rodeo-format-probe build, value.rs's bytes to that
+   build's): wasm.ts writes text of 64 units or more with `TextEncoder.encodeInto` (a 27.6 MB text crosses in 5 ms,
+   not 169), finds an object's shape from the last shape that began with its first key and writes common shapes'
+   values with a compiled writer (300,000 objects of a writer's shapes: 96 ms, not 150); value.rs reads valid UTF-8
+   with `from_utf8` rather than the lossy walk, and copies number runs and typed arrays as one piece (wasm.rs's
+   `le_bytes` and `from_le_bytes`). What is left is objects: making them in JavaScript (the decoder's compiled
+   literals) and walking them in Rust. A big input of many objects (pdf 210's 200,000) still costs about 300 ms to
+   cross in, so send what the crate reads (ifc's `layerObjectOf`), or flat arrays, not the editor's objects whole.
 7. **No crates.io dependencies, no `unsafe` outside wasm.rs.** No threads, clocks, randomness or files. The crate's
    licence is its package's (`license` in Cargo.toml = package.json's).
 8. **Fix the TypeScript's accidents; don't copy them.** Where the TypeScript gives a result by accident (a record
