@@ -204,13 +204,13 @@ fn call_inner(op: u32, input: &Value) -> R<Value> {
             // recalcHeld [record, id, kept]: recalcSheet with the context kept with the held drawing (none copied in)
             let rec = LiveRec::from_value(arg(input, 0));
             let kept = kept_of(arg(input, 2));
-            held_doc::with_live(num(arg(input, 1)), |ctx: &mut Live| recalc_sheet_value(&rec, ctx, &kept))?
+            held_doc::with_live(num(arg(input, 1)), |ctx: &mut Live<'static>| recalc_sheet_value(&rec, ctx, &kept))?
         }
         1062 => {
             // readLiveHeld [record, id, kept]: readLive with the index kept with the held drawing (none copied in)
             let rec = LiveRec::from_value(arg(input, 0));
             let kept = kept_of(arg(input, 2));
-            held_doc::with_live(num(arg(input, 1)), |ctx: &mut Live| read_live(&rec, Some(&ctx.index), &kept))?.unwrap_or(Value::Null)
+            held_doc::with_live(num(arg(input, 1)), |ctx: &mut Live<'static>| read_live(&rec, Some(ctx.index()?), &kept))?.unwrap_or(Value::Null)
         }
         _ => return Err(format!("no worksheet live operation {op}")),
     })
@@ -328,6 +328,9 @@ pub(crate) struct LiveIndex {
     pub index: db::Index,
     pub name_index: Vec<f64>,
     pub refs: Vec<f64>,
+    /// refOf allots a name index to an object with none (the editor's recalcContext, which writes it into its plan):
+    /// a database row listing such an object goes to the TypeScript
+    pub allots: bool,
 }
 
 /// The index as the probe gives it (the formula ops' shape, with `nameIndex` and `ref` on each object).
@@ -365,20 +368,68 @@ pub(crate) fn index_of_value(v: &Value) -> R<LiveIndex> {
         let p = items(&pair);
         names.push((num_at(&p, 0), str_of(p.get(1).unwrap_or(&Value::Undefined))?));
     }
-    Ok(LiveIndex { index: db::Index { objects, units, names }, name_index, refs })
+    Ok(LiveIndex { index: db::Index { objects, units, names }, name_index, refs, allots: false })
 }
 
 /// The recalculation's context (RecalcContext): the index, the units name, the parse context, the other worksheets'
-/// cells and what sheetCell answers for a missing worksheet.
-pub(crate) struct Live {
-    pub index: LiveIndex,
+/// cells and what sheetCell answers for a missing worksheet. Given whole (the probes, setLive), or read from a `source`
+/// when first asked for, as the TypeScript's callbacks read the drawing (the module's own recalculation, model_recalc.rs):
+/// the index when a database row or a COUNT reads it, the parse context when a held formula is parsed, and the other
+/// worksheets' cells each time a sheet whose formulas read them is worked out.
+pub(crate) struct Live<'s> {
+    index: std::cell::OnceCell<LiveIndex>,
     pub units: String,
-    pub parse: ParseCtx,
+    parse: std::cell::OnceCell<ParseCtx>,
     pub sheets: Sheets,
     pub missing: Option<Val>,
+    source: Option<&'s dyn LiveSource>,
 }
 
-pub(crate) fn live_of(v: &Value) -> R<Live> {
+/// Where a context's parts come from when first read.
+pub(crate) trait LiveSource {
+    fn index(&self) -> R<LiveIndex>;
+    fn parse(&self) -> R<ParseCtx>;
+    /// the other worksheets' cells as they stand now
+    fn sheets(&self) -> R<Sheets>;
+}
+
+impl<'s> Live<'s> {
+    /// A context given whole.
+    pub(crate) fn given(index: LiveIndex, units: String, parse: ParseCtx, sheets: Sheets, missing: Option<Val>) -> Live<'static> {
+        Live { index: index.into(), units, parse: parse.into(), sheets, missing, source: None }
+    }
+
+    /// A context read from `source` as it is asked for.
+    pub(crate) fn from_source(source: &'s dyn LiveSource, units: String, missing: Option<Val>) -> Live<'s> {
+        Live { index: Default::default(), units, parse: Default::default(), sheets: Sheets::new(), missing, source: Some(source) }
+    }
+
+    pub(crate) fn index(&self) -> R<&LiveIndex> {
+        if self.index.get().is_none() {
+            let src = self.source.ok_or_else(|| "no object index".to_string())?;
+            let _ = self.index.set(src.index()?);
+        }
+        Ok(self.index.get().expect("set above"))
+    }
+
+    pub(crate) fn parse(&mut self) -> R<&mut ParseCtx> {
+        if self.parse.get().is_none() {
+            let src = self.source.ok_or_else(|| "no parse context".to_string())?;
+            let _ = self.parse.set(src.parse()?);
+        }
+        Ok(self.parse.get_mut().expect("set above"))
+    }
+
+    /// The other worksheets' cells read again from the source (given whole: kept as they are).
+    pub(crate) fn ready_sheets(&mut self) -> R<()> {
+        if let Some(src) = self.source {
+            self.sheets = src.sheets()?;
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn live_of(v: &Value) -> R<Live<'static>> {
     let index = index_of_value(v.get("index"))?;
     let units = match v.get("units") {
         Value::Undefined => String::new(),
@@ -398,7 +449,7 @@ pub(crate) fn live_of(v: &Value) -> R<Live> {
         sheets.insert(name, u);
     }
     let missing = eng::from_value(v.get("missing"));
-    Ok(Live { index, units, parse, sheets, missing })
+    Ok(Live::given(index, units, parse, sheets, missing))
 }
 
 // ---- the sheet's cells -------------------------------------------------------------------------------------------------

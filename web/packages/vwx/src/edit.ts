@@ -4743,47 +4743,61 @@ export class Session implements EditSession {
   recalculateWorksheets(kept: ReadonlyMap<number, ReadonlyMap<string, string>> = new Map(), only?: readonly number[]): number {
     return this.batch(() => {
       const p = this.plan();
-      const ctx = this.recalcContext(p);
-      const changed = new Set<number>();
-      // a worksheet as the plan has it now
-      const view = (r: Rec): Rec => {
-        const v = new Rec(p.cur(r.index), r.index);
-        v.children = r.children.map(view);
-        return v;
-      };
-      const withBody = (old: Uint8Array, body: Uint8Array): Uint8Array => {
-        const d = concat([old.subarray(0, 0x50), body]);
-        setU64(d, 0, BigInt(d.length));
-        return d;
-      };
-      /** Works one worksheet out into the plan; true when it reads other worksheets' cells. */
-      const apply = (index: number, rec: Rec): boolean => {
-        const res = recalcSheet(view(rec), ctx, kept.get(index));
-        if (res.data) {
-          p.set(rec.index, res.data);
-          changed.add(index);
-        }
-        for (const [block, build] of res.blocks) {
-          const b = rec.children.find((c) => c.type === DATABASE_BLOCK && c.nameIndex === block);
-          const order = b?.children.find((c) => c.type === DATABASE_ORDER);
-          const objects = b?.children.find((c) => c.type === DATABASE_OBJECTS);
-          if (!b || !order || !objects) continue;
-          p.set(b.index, withBody(p.cur(b.index), build.body));
-          p.set(order.index, withBody(p.cur(order.index), build.order));
-          p.set(objects.index, withBody(p.cur(objects.index), build.objects));
-          changed.add(index);
-        }
-        return res.readsSheets;
-      };
-      const sheets = [...this.doc.worksheets].filter(([index]) => !only || only.includes(index));
-      // those that read other worksheets go again, once the others hold their new values
-      const again = sheets.filter(([index, rec]) => apply(index, rec));
-      for (const [index, rec] of again) apply(index, rec);
-      if (!changed.size) return 0;
+      // worked out in the module on its copy of the drawing (op 1093) when it can, else here
+      const held = this.doc.recalcWorksheetsHeld(kept, only);
+      let changed: readonly number[];
+      if (held) {
+        for (const [index, data] of held.sets) p.set(index, data);
+        changed = held.changed;
+      } else {
+        changed = this.recalcInPlan(p, kept, only);
+      }
+      if (!changed.length) return 0;
       this.commit(p, "all", []);
       for (const index of changed) this.fitWorksheetImages(index);
-      return changed.size;
+      return changed.length;
     });
+  }
+
+  /** recalculateWorksheets worked out here into `p`: the worksheets that changed, in the order they first changed. */
+  private recalcInPlan(p: Plan, kept: ReadonlyMap<number, ReadonlyMap<string, string>>, only?: readonly number[]): number[] {
+    const ctx = this.recalcContext(p);
+    const changed = new Set<number>();
+    // a worksheet as the plan has it now
+    const view = (r: Rec): Rec => {
+      const v = new Rec(p.cur(r.index), r.index);
+      v.children = r.children.map(view);
+      return v;
+    };
+    const withBody = (old: Uint8Array, body: Uint8Array): Uint8Array => {
+      const d = concat([old.subarray(0, 0x50), body]);
+      setU64(d, 0, BigInt(d.length));
+      return d;
+    };
+    /** Works one worksheet out into the plan; true when it reads other worksheets' cells. */
+    const apply = (index: number, rec: Rec): boolean => {
+      const res = recalcSheet(view(rec), ctx, kept.get(index));
+      if (res.data) {
+        p.set(rec.index, res.data);
+        changed.add(index);
+      }
+      for (const [block, build] of res.blocks) {
+        const b = rec.children.find((c) => c.type === DATABASE_BLOCK && c.nameIndex === block);
+        const order = b?.children.find((c) => c.type === DATABASE_ORDER);
+        const objects = b?.children.find((c) => c.type === DATABASE_OBJECTS);
+        if (!b || !order || !objects) continue;
+        p.set(b.index, withBody(p.cur(b.index), build.body));
+        p.set(order.index, withBody(p.cur(order.index), build.order));
+        p.set(objects.index, withBody(p.cur(objects.index), build.objects));
+        changed.add(index);
+      }
+      return res.readsSheets;
+    };
+    const sheets = [...this.doc.worksheets].filter(([index]) => !only || only.includes(index));
+    // those that read other worksheets go again, once the others hold their new values
+    const again = sheets.filter(([index, rec]) => apply(index, rec));
+    for (const [index, rec] of again) apply(index, rec);
+    return [...changed];
   }
 
   /** Resizes the worksheet images that show worksheet `index` to its grid as it is now, their top left corners staying. */

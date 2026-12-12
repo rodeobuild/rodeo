@@ -735,6 +735,70 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: us
     Ok(())
 }
 
+// ---- the walk alone -------------------------------------------------------------------------------------------------
+
+/// The objects a layer's walk adds, in order, each with whether it is listed (shown in Model.objects) and its record:
+/// the visitor's walk without what it reads to list them (shapes, attributes, symbol and worksheet image expansions,
+/// which add no record). What the formula engine's index reads of the Model (database.ts's objectIndex).
+pub(crate) fn walk_of_layer(doc: &Doc<'_, '_>, layer: usize) -> R<Vec<(bool, u32)>> {
+    let mut out = Vec::new();
+    walk(doc, &mut out, layer, false, false)?;
+    Ok(out)
+}
+
+/// visit, walked: the same objects skipped and kept unlisted, the same ones walked into.
+fn walk(doc: &Doc<'_, '_>, out: &mut Vec<(bool, u32)>, parent: usize, plan: bool, unlisted: bool) -> R<()> {
+    let t = &doc.tree;
+    let parent_ty = t.ty(parent);
+    for c in kids_of(t, parent) {
+        let ty = t.ty(c);
+        if ty == DLVP_LAYER || (ty == MESH_FACE && parent_ty == MESH) {
+            continue;
+        }
+        if not_in_plan(doc, parent, c)? {
+            continue;
+        }
+        if plan && !is_plan_part(doc, c)? {
+            continue;
+        }
+        let hidden = unlisted || unlisted_path(doc, parent, c)?;
+        out.push((!hidden, c as u32));
+        match ty {
+            // an expansion is listed in place of what the record holds, and has no records
+            SYMBOL | WORKSHEET_IMAGE => {}
+            VIEWPORT => {
+                S::viewport_placement(t.data[c])?;
+                walk(doc, out, c, plan, hidden)?;
+            }
+            PLUGIN => {
+                read_plugin_matrix(t.data[c])?;
+                let plan = plan || has_plan_geometry(doc, c)?;
+                walk(doc, out, c, plan, hidden)?;
+            }
+            _ if OWN_FRAME.contains(&ty) => {
+                plan_frame(t.data[c], ty)?;
+                walk(doc, out, c, plan, hidden)?;
+            }
+            _ => {
+                if parent_ty != VIEWPORT || viewport_group_drawn(&t.geo(c, 1, 0)) {
+                    walk(doc, out, c, plan, hidden)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every layer's walk, kept in the Doc.
+pub(crate) fn walks_of(doc: &Doc<'_, '_>) -> R<Rc<Vec<Vec<(bool, u32)>>>> {
+    if let Some(w) = doc.memo.walks.borrow().as_ref() {
+        return w.clone();
+    }
+    let built: R<Rc<Vec<Vec<(bool, u32)>>>> = doc.layer_recs.iter().map(|&l| walk_of_layer(doc, l)).collect::<R<Vec<_>>>().map(Rc::new);
+    *doc.memo.walks.borrow_mut() = Some(built.clone());
+    built
+}
+
 /// Model.objects(layerId) for the layer record `layer`, as the visitor gives it, with the markers of what is left out.
 fn objects_of_layer(doc: &Doc<'_, '_>, layer: usize, units: Option<&str>) -> R<Vec<Value>> {
     let layer_id = doc.tree.guid(layer);

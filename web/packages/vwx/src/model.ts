@@ -780,6 +780,17 @@ export function worksheetText(cell: WorksheetCell, x0: number, y0: number, x1: n
 /** A viewport's box on the sheet. */
 /** model_gather.rs's viewportIds operation (a held drawing's viewport GUIDs, one list per layer id asked for). */
 const VIEWPORT_IDS_OP = 1106;
+/** model_recalc.rs's recalcWorksheets operation (the session's recalculateWorksheets on a held drawing). */
+const RECALC_WORKSHEETS_OP = 1093;
+/**
+ * The worksheet bytes per record of the drawing below which recalculateWorksheets stays in the TypeScript: the module's
+ * fixed cost after an edit is reading the drawing's records again (its Doc, about 50 ns a record), the TypeScript's
+ * cost grows with the worksheets (about 15 ns a byte against the module's 4). Measured (vwxRecalcWasm.check.ts, a
+ * 147k-record drawing): the largest public sheet (108 KB) 3.5 ms TypeScript against 7.1 module, a 2,000-row sheet
+ * (0.9 MB) 16 against 10, a 20,000-row sheet (8 MB) 131 against 38; the gate keeps a margin over the break-even
+ * (about 5 bytes a record), so the 2,000-row sheet there stays in the TypeScript.
+ */
+const RECALC_BYTES_PER_RECORD = 16;
 
 export function viewportBox(d: Uint8Array): BBox | null {
   if (d.length < VIEWPORT_BOX + 32) return null;
@@ -2138,6 +2149,28 @@ export class Model implements VwxDocument {
         return f ? { type: f.type, offset: f.off } : null;
       },
     };
+  }
+
+  /**
+   * The session's recalculateWorksheets worked out in the module on its copy of the drawing (op 1093), its context
+   * built there from the records: the records it changes (by index, with their new bytes) and the worksheets that
+   * changed, in the order they first changed. Null when the TypeScript works it out: worksheets too small against the
+   * drawing for the module to win (RECALC_BYTES_PER_RECORD), no module, no copy, an open
+   * symbol definition or viewport annotations (indexed as layers of their own), no units, or anything the module hands
+   * over (an object a database row lists without a name index, which the TypeScript allots one).
+   */
+  recalcWorksheetsHeld(kept: ReadonlyMap<number, ReadonlyMap<string, string>>, only?: readonly number[]): { sets: [number, Uint8Array][]; changed: number[] } | null {
+    if (this.openDef !== null || this.openAnno !== null) return null;
+    let bytes = 0;
+    for (const [index, r] of this.worksheets) if (!only || only.includes(index)) bytes += r.data.length;
+    if (bytes < RECALC_BYTES_PER_RECORD * this.datas.length) return null;
+    const units = this.info.units;
+    if (typeof units !== "string") return null;
+    const held = this.heldMirror();
+    if (!held) return null;
+    const keptIn = [...kept].map(([index, cells]) => [index, [...cells].map(([key, text]) => [...key.split(",").map(Number), text])]);
+    const out = wasm.call(RECALC_WORKSHEETS_OP, [held.id, units, keptIn, only ? [...only] : null] as never);
+    return out === NO_WASM ? null : (out as { sets: [number, Uint8Array][]; changed: number[] });
   }
 
   checkWorksheetFormula(text: string, row: number, col: number): { error: string } | { why: string | null } {

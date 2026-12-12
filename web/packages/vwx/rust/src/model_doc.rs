@@ -85,6 +85,9 @@ pub struct DocMemo {
     pub names_map: std::cell::OnceCell<Value>,
     /// the object index of every layer, kept with the units its worksheet images were read in (model_index.rs)
     pub index: std::cell::RefCell<Option<(Option<String>, std::rc::Rc<Vec<Result<Vec<Value>, String>>>)>>,
+    /// every layer's walk without its listing (model_index.rs's walks_of), for the formula engine's index
+    #[allow(clippy::type_complexity)]
+    pub walks: std::cell::RefCell<Option<Result<std::rc::Rc<Vec<Vec<(bool, u32)>>>, String>>>,
 }
 
 /// A Map as its keys first came in: the value of a key is its last set, its place its first.

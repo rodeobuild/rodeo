@@ -7,17 +7,17 @@ use crate::worksheet_db::{Cell, CVal, Row};
 use crate::worksheet_items::{BlockNext, BlockSubrowValues, Cached, SheetItems};
 
 /// The plain cells' COUNT(criteria) (plainEnv's criteriaCall).
-pub(crate) struct PlainCriteria<'a> {
-    pub index: &'a db::Index,
+pub(crate) struct PlainCriteria<'a, 's> {
+    pub live: &'a Live<'s>,
 }
 
-impl CriteriaAccess for PlainCriteria<'_> {
+impl CriteriaAccess for PlainCriteria<'_, '_> {
     fn call(&self, fun: f64, args: &[Node]) -> R<Option<Val>> {
         if fun != COUNT_FN || args.len() != 1 {
             return Ok(None);
         }
         let criteria = Node::Call { fnid: DATABASE_FN, args: vec![args[0].clone()], empty: None };
-        let m = db::match_criteria(self.index, &criteria, &db::CriteriaOpt { unnamed: None })?;
+        let m = db::match_criteria(&self.live.index()?.index, &criteria, &db::CriteriaOpt { unnamed: None })?;
         Ok(if m.unsupported.is_some() { None } else { Some(Val::Num(m.objects.len() as f64)) })
     }
 }
@@ -81,7 +81,7 @@ pub(crate) fn evaluate_plain(rec: &LiveRec, ctx: &mut Live, kept: &Kept, formula
                 continue;
             }
             let n: Option<Node> = match kept.get(&key_of(rf, cf)) {
-                Some(text) => match parse_at(text, &mut ctx.parse, (rf, cf)) {
+                Some(text) => match parse_at(text, ctx.parse()?, (rf, cf)) {
                     Ok(n) => Some(n),
                     Err(e) if is_to_ts(&e) => return Err(e),
                     Err(_) => None,
@@ -106,8 +106,11 @@ pub(crate) fn evaluate_plain(rec: &LiveRec, ctx: &mut Live, kept: &Kept, formula
         nodes.set(*r, *c, n.clone());
     }
     let base = base_universe(&s, values);
+    if nodes.items.iter().any(|(_, n)| reads_sheet(n)) {
+        ctx.ready_sheets()?;
+    }
     let refs: Vec<((f64, f64), &Node)> = nodes.items.iter().map(|(p, n)| (*p, n)).collect();
-    let crit = PlainCriteria { index: &ctx.index.index };
+    let crit = PlainCriteria { live: &*ctx };
     eng::evaluate_sheet_with(&refs, &base, Some(&ctx.sheets), None, Some(&crit), ctx.missing.clone())
 }
 
@@ -128,7 +131,7 @@ pub(crate) fn preview_pending(rec: &LiveRec, ctx: &mut Live, kept: &Kept, pendin
             };
             values.set(r, c, v);
         } else if let Value::Str(f) = entry.get("formula") {
-            match parse_at(&text_units(f), &mut ctx.parse, (r, c)) {
+            match parse_at(&text_units(f), ctx.parse()?, (r, c)) {
                 Ok(n) => formulas.set(r, c, n),
                 Err(e) if is_to_ts(&e) => return Err(e),
                 Err(_) => {}
@@ -162,7 +165,8 @@ pub(crate) struct RowOut {
 pub(crate) fn recalc_row(s: &mut SheetItems, row: &Row, ctx: &Live) -> R<Option<RowOut>> {
     let Some(criteria) = decoded(Some(&row.criteria))? else { return Ok(None) };
     let (defs, _) = engine_columns(s, row)?;
-    let index = &ctx.index.index;
+    let live_index = ctx.index()?;
+    let index = &live_index.index;
     let matched = db::match_criteria(index, &criteria, &db::CriteriaOpt { unnamed: None })?;
     if matched.unsupported.is_some() {
         return Ok(None);
@@ -186,7 +190,7 @@ pub(crate) fn recalc_row(s: &mut SheetItems, row: &Row, ctx: &Live) -> R<Option<
         place.insert(js::map_key(*sub), i);
     }
     let rank_of = |objects: &[usize]| -> Option<f64> {
-        let names: Vec<f64> = objects.iter().map(|&o| ctx.index.name_index.get(o).copied().unwrap_or(f64::NAN)).collect();
+        let names: Vec<f64> = objects.iter().map(|&o| live_index.name_index.get(o).copied().unwrap_or(f64::NAN)).collect();
         if !names.iter().all(|n| *n != 0.0) {
             return None;
         }
@@ -213,7 +217,10 @@ pub(crate) fn recalc_row(s: &mut SheetItems, row: &Row, ctx: &Live) -> R<Option<
     }
     let mut subs: Vec<Sub> = Vec::new();
     for sr in &result.subrows {
-        let refs: Vec<f64> = sr.objects.iter().map(|&o| ctx.index.refs.get(o).copied().unwrap_or(f64::NAN)).collect();
+        let refs: Vec<f64> = sr.objects.iter().map(|&o| live_index.refs.get(o).copied().unwrap_or(f64::NAN)).collect();
+        if live_index.allots && refs.contains(&0.0) {
+            return Err(wasm::to_typescript("a database row lists an object with no name index (refOf allots one)"));
+        }
         let old = old_by_key.get(&key_text(&refs)).copied();
         let mut values: Vec<Value> = Vec::new();
         for (c, v) in sr.values.iter().enumerate() {
@@ -332,8 +339,33 @@ pub(crate) fn recalc_row(s: &mut SheetItems, row: &Row, ctx: &Live) -> R<Option<
 /// recalcSheet: the worksheet with its cached values worked out again. Returns the record (None when nothing changed),
 /// whether a formula reads another worksheet, and the blocks whose lines changed (by name index).
 pub(crate) fn recalc_sheet_value(rec: &LiveRec, ctx: &mut Live, kept: &Kept) -> R<Value> {
+    let out = recalc_sheet(rec, ctx, kept)?;
+    let blocks_v: Vec<(Value, Value)> = out
+        .blocks
+        .into_iter()
+        .map(|(k, (body, order, objects))| {
+            (Value::Num(k), Obj::new().set("body", Value::Bytes(body)).set("order", Value::Bytes(order)).set("objects", Value::Bytes(objects)).into())
+        })
+        .collect();
+    Ok(Obj::new()
+        .set("data", out.data.map_or(Value::Null, Value::Bytes))
+        .set("blocks", Value::Map(blocks_v))
+        .set("readsSheets", out.reads)
+        .into())
+}
+
+/// recalcSheet's result (RecalcResult): the worksheet's new bytes (None when nothing in it changed), the blocks whose
+/// lines changed by name index with their three bodies, and whether a formula reads another worksheet's cell.
+pub(crate) struct SheetOut {
+    pub data: Option<Vec<u8>>,
+    pub blocks: Vec<(f64, (Vec<u8>, Vec<u8>, Vec<u8>))>,
+    pub reads: bool,
+}
+
+/// recalcSheet: the worksheet `rec` worked out with `ctx` and the formulas the caller holds.
+pub(crate) fn recalc_sheet(rec: &LiveRec, ctx: &mut Live, kept: &Kept) -> R<SheetOut> {
     let Some(start) = wi::read_sheet(&rec.data)? else {
-        return Ok(Obj::new().set("data", Value::Null).set("blocks", Value::Map(Vec::new())).set("readsSheets", false).into());
+        return Ok(SheetOut { data: None, blocks: Vec::new(), reads: false });
     };
     let mut s = start;
     let had = sheet_blocks_map(rec);
@@ -373,7 +405,7 @@ pub(crate) fn recalc_sheet_value(rec: &LiveRec, ctx: &mut Live, kept: &Kept) -> 
             let cf = c as f64;
             let key = key_of(rf, cf);
             if let Some(text) = kept.get(&key) {
-                match parse_at(text, &mut ctx.parse, (rf, cf)) {
+                match parse_at(text, ctx.parse()?, (rf, cf)) {
                     Ok(n) => nodes.set(rf, cf, n),
                     Err(e) if is_to_ts(&e) => return Err(e),
                     Err(_) => {}
@@ -390,8 +422,11 @@ pub(crate) fn recalc_sheet_value(rec: &LiveRec, ctx: &mut Live, kept: &Kept) -> 
     }
     if !nodes.items.is_empty() {
         let base = base_universe(&s, &OrdMap::new());
+        if nodes.items.iter().any(|(_, n)| reads_sheet(n)) {
+            ctx.ready_sheets()?;
+        }
         let refs: Vec<((f64, f64), &Node)> = nodes.items.iter().map(|(p, n)| (*p, n)).collect();
-        let crit = PlainCriteria { index: &ctx.index.index };
+        let crit = PlainCriteria { live: &*ctx };
         let values = eng::evaluate_sheet_with(&refs, &base, Some(&ctx.sheets), None, Some(&crit), ctx.missing.clone())?;
         for ((r, c), v) in values {
             if let Val::Err(e) = &v {
@@ -414,16 +449,6 @@ pub(crate) fn recalc_sheet_value(rec: &LiveRec, ctx: &mut Live, kept: &Kept) -> 
     }
     let data = wi::lay_sheet(&s)?;
     let reads = nodes.items.iter().any(|(_, n)| reads_sheet(n));
-    let blocks_v: Vec<(Value, Value)> = blocks
-        .into_iter()
-        .map(|(k, (body, order, objects))| {
-            (Value::Num(k), Obj::new().set("body", Value::Bytes(body)).set("order", Value::Bytes(order)).set("objects", Value::Bytes(objects)).into())
-        })
-        .collect();
     let changed = !same_bytes(&data, &rec.data);
-    Ok(Obj::new()
-        .set("data", if changed { Value::Bytes(data) } else { Value::Null })
-        .set("blocks", Value::Map(blocks_v))
-        .set("readsSheets", reads)
-        .into())
+    Ok(SheetOut { data: if changed { Some(data) } else { None }, blocks, reads })
 }

@@ -192,7 +192,7 @@ fn guid_bytes(id: &str) -> Option<[u8; 16]> {
     Some(out)
 }
 
-fn guid_at(d: &[u8]) -> [u8; 16] {
+pub(crate) fn guid_at(d: &[u8]) -> [u8; 16] {
     let mut out = [0u8; 16];
     for (k, b) in out.iter_mut().enumerate() {
         *b = d.get(0x38 + k).copied().unwrap_or(0);
