@@ -7,9 +7,8 @@
 //! earcut through rodeo_format::earcut, outward and creaseEdges through rodeo_csg (the csg crate, which the TypeScript
 //! also calls through its wasm).
 //!
-//! One deliberate difference: splitT's TypeScript also gives up after 700 ms of wall-clock time (Date.now). There is no
-//! clock in this module, so only the triangle count limit (which the TypeScript applies first) is kept. A run the
-//! TypeScript would stop for time runs to the end here.
+//! splitT gives up on a solid past SPLIT_TESTS corner-against-side tests in both languages (it used to stop after 700 ms
+//! of wall-clock time in the TypeScript only, so a loaded machine could give up where this module didn't).
 
 use rodeo_csg::{crease_edges, outward};
 use rodeo_format::earcut::earcut;
@@ -33,8 +32,10 @@ const SLIVER: f64 = 0.5;
 const SAME_AREA: f64 = 1e-3;
 const FLAT: f64 = 1e-9;
 const MOST_TRIANGLES: usize = 4000;
+/// The most corner-against-side tests split_t makes before it gives up (SPLIT_TESTS in wallCut3d.ts).
+const SPLIT_TESTS: usize = 25_000_000;
 const UP_MARGINS: [f64; 3] = [STRIP + 10.0, 25.0, 5.0];
-const NO_CLOCK_TOO_MANY: &str = "too many triangles to join";
+const TOO_MANY_TO_JOIN: &str = "too many triangles to join";
 const TOO_FINE: &str = "the wall's outline there is too fine to work out";
 const TOO_MANY_FACES: &str = "that part of the wall has too many faces";
 
@@ -481,8 +482,9 @@ fn split_t(tris: &[f64]) -> R<Vec<f64>> {
     let mut cur: Vec<f64> = tris.to_vec();
     let most = (8 * tris.len()).max(9 * 600);
     if tris.len() > 9 * MOST_TRIANGLES {
-        return Err(NO_CLOCK_TOO_MANY.to_string());
+        return Err(TOO_MANY_TO_JOIN.to_string());
     }
+    let mut tests: usize = 0;
     for _pass in 0..12 {
         let mut pts: Ordered<K3, P3> = Ordered::new();
         let mut i = 0;
@@ -502,6 +504,7 @@ fn split_t(tris: &[f64]) -> R<Vec<f64>> {
                 let (p, q, r) = (v[s], v[(s + 1) % 3], v[(s + 2) % 3]);
                 let d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
                 let len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                tests += list.len();
                 for x in &list {
                     let tt = ((x[0] - p[0]) * d[0] + (x[1] - p[1]) * d[1] + (x[2] - p[2]) * d[2]) / len2;
                     if !(tt > 1e-9 && tt < 1.0 - 1e-9) {
@@ -524,11 +527,14 @@ fn split_t(tris: &[f64]) -> R<Vec<f64>> {
             if !split {
                 out.extend_from_slice(&cur[t..t + 9]);
             }
+            if tests > SPLIT_TESTS {
+                return Err(TOO_MANY_TO_JOIN.to_string());
+            }
             t += 9;
         }
         cur = out;
         if cur.len() > most {
-            return Err(NO_CLOCK_TOO_MANY.to_string());
+            return Err(TOO_MANY_TO_JOIN.to_string());
         }
         if !changed {
             break;

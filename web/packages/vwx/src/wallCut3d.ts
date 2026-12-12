@@ -327,14 +327,20 @@ const CREASE = (0.1 * Math.PI) / 180;
 /** A solid of more triangles than this isn't rebuilt (a wall's component has tens, seldom hundreds). */
 const MOST_TRIANGLES = 4000;
 
+/**
+ * The most corner-against-side tests splitT makes before it gives up (about 0.7 s on a loaded machine). A count, not
+ * a clock, so a solid is given up the same way on any machine and in the module (wall_cut3d.rs).
+ */
+const SPLIT_TESTS = 25_000_000;
+
 /** Each side of a triangle with a corner of the mesh lying on it is split there, so the faces meet edge to edge. */
 function splitT(tris: number[]): number[] {
   let cur = tris;
   // every side against every corner, a pass at a time: a solid of thousands of triangles would hold the editor for
-  // minutes, so it is given up instead (the caller leaves that solid as it was)
+  // minutes, so it is given up instead, past SPLIT_TESTS tests (the caller leaves that solid as it was)
   const most = Math.max(8 * tris.length, 9 * 600);
   if (tris.length > 9 * MOST_TRIANGLES) throw new Error("too many triangles to join");
-  const started = Date.now();
+  let tests = 0;
   for (let pass = 0; pass < 12; pass++) {
     const pts = new Map<string, number[]>();
     for (let i = 0; i < cur.length; i += 3) pts.set(`${Math.round(cur[i] / WELD)},${Math.round(cur[i + 1] / WELD)},${Math.round(cur[i + 2] / WELD)}`, [cur[i], cur[i + 1], cur[i + 2]]);
@@ -348,6 +354,7 @@ function splitT(tris: number[]): number[] {
         const [p, q, r] = [v[s], v[(s + 1) % 3], v[(s + 2) % 3]];
         const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
         const len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        tests += list.length;
         for (const x of list) {
           const t = ((x[0] - p[0]) * d[0] + (x[1] - p[1]) * d[1] + (x[2] - p[2]) * d[2]) / len2;
           if (!(t > 1e-9 && t < 1 - 1e-9)) continue;
@@ -360,9 +367,10 @@ function splitT(tris: number[]): number[] {
         }
       }
       if (!split) out.push(...cur.slice(i, i + 9));
+      if (tests > SPLIT_TESTS) throw new Error("too many triangles to join");
     }
     cur = out;
-    if (cur.length > most || Date.now() - started > 700) throw new Error("too many triangles to join");
+    if (cur.length > most) throw new Error("too many triangles to join");
     if (!changed) break;
   }
   return cur;
