@@ -114,7 +114,7 @@ import { BODY_IN_PARENT, LOCUS, bodySections, instanceScale, translateRecord } f
 import { LIGHT, LIGHT_AT, LIGHT_KIND, LIGHT_KINDS, LIGHT_ON, decodeShape, lightAim, rectFrameIn } from "./geometry.ts";
 import { axisOf, isLightingDevice, pluginLightReader, readDeviceLight, type PluginLightReader } from "./lightingDevice.ts";
 import { guidOf, layerElevationOf, layerKindAt, objectChildren, type Model } from "./model.ts";
-import { type Box, facesArea, onXtFaces, queueXt, xtFaces } from "./parasolid.ts";
+import { type Box, facesArea, onXtFaces, queueXt, xtAnswered, xtFaces } from "./parasolid.ts";
 import type { RecChange } from "./recChange.ts";
 import type { Rec } from "./records.ts";
 import { capOf, mapUvs } from "./texcoords.ts";
@@ -417,14 +417,22 @@ export function bodyGeometry(r: Rec, owner: Model | null): BodyGeometry | null {
 }
 
 /**
- * The Parasolid answers the walk takes for a drawing (op 940's fourth input): each body record with a Parasolid section,
- * with xtFaces' answer for it (its faces, null when refused, undefined when not decoded yet).
+ * The Parasolid answers the walk takes for a drawing (op 940's fourth input): each body record the decoder has answered,
+ * with xtFaces' answer for it (its faces, or null when refused). A body with a Parasolid section that has none here is one
+ * not decoded yet, which the module queues: so its sections aren't read here (on the 50 MB public Ladybug sample that was
+ * 3.9 ms of the module's first build).
  */
 export function xtAnswersOf(doc: Model): { i: number; f: Float64Array | null | undefined }[] {
   const out: { i: number; f: Float64Array | null | undefined }[] = [];
-  doc.recs.forEach((r, i) => {
-    if (r.type === BODY && sectionOf(r.data, SEC_XT)) out.push({ i, f: xtFaces(r.data) });
-  });
+  // nothing decoded yet (a drawing's first build, as a rule): no body has an answer
+  if (xtAnswered() === 0) return out;
+  const recs = doc.recs;
+  for (let i = 0; i < recs.length; i++) {
+    const r = recs[i];
+    if (r.type !== BODY) continue;
+    const f = xtFaces(r.data);
+    if (f !== undefined) out.push({ i, f });
+  }
   return out;
 }
 
@@ -3209,6 +3217,31 @@ export function countMeshRecords(doc: Model): number {
     count(layer, 0);
   }
   return n;
+}
+
+/** A drawing of fewer records builds here: the module's call costs more than the walk (measured on the public samples). */
+const ROUTE_MIN_RECORDS = 200;
+/** Up to this many records the gate counts the records that make meshes (countMeshRecords: about 1 ms at 20,000). */
+const ROUTE_COUNTED_RECORDS = 60_000;
+/** Past ROUTE_COUNTED_RECORDS, the share of the records the design layers must hold directly (1 / this) to go to the module. */
+const ROUTE_TOP_SHARE = 6;
+
+/**
+ * Whether model3d()'s first build goes to the module (model.ts model3dInModule), from counts that cost little
+ * (vwxModel3dRoute.check.ts holds it to its measurements, slice 9l7). The module's walk is faster than this one on every
+ * object, 2D ones too (20,000 rectangles: 3 ms against 16), but it first copies every record in and builds its tree, about
+ * 0.12 µs a record: so a drawing with nothing on its design layers, or (past 60,000 records) one whose layers hold few of
+ * its records directly (the 50 MB public Ladybug sample: 14,860 of 147,423, 33 ms against 27), builds here, as does a
+ * small drawing with nothing that makes a mesh (a few objects: 0.6 ms against 0.2).
+ */
+export function model3dRouted(doc: Model): boolean {
+  const records = doc.recs.length;
+  if (records < ROUTE_MIN_RECORDS) return false;
+  let top = 0;
+  for (const l of doc.layerRecs) if (l.data[layerKindAt(l.data)] === 1) top += l.children.length;
+  if (top === 0) return false;
+  if (records <= ROUTE_COUNTED_RECORDS) return doc.meshRecordCount() > 0;
+  return top * ROUTE_TOP_SHARE >= records;
 }
 
 /**

@@ -1,0 +1,173 @@
+// Holds model3d()'s route (model.ts model3dInModule, gated by model3d.ts model3dRouted; slice 9l7) to its measurements: on
+// every public Vectorworks sample (VWX_SAMPLES, default ~/Desktop/openvwx-scratch/version-samples/vwx) and on made-up mixes
+// of 2D and 3D objects, the first 3D build in the module against the TypeScript's, each on a newly opened drawing, and
+// fails when the gate sends a drawing to the module that the module doesn't win warm (best of VWX_RUNS, default 5) and on
+// a fresh instance's first call. Then each edit's cost with the mirror open (its sync) against without, on bedlam-v2.
+// Run from web/: npx tsx packages/vwx/src/vwxModel3dRoute.check.ts </dev/null
+//
+// The module's side of a drawing the gate keeps here is timed as the route would run it (HeldMirror.open, op 941, the
+// decode, keptFromWalk), so the table shows what the gate leaves; a routed drawing's is model3d() itself, gate included.
+
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { homedir, loadavg } from "node:os";
+import { join } from "node:path";
+import { decodeValue, differ } from "@rodeo.build/format";
+import { blankDrawing } from "./blank.ts";
+import { csgLimit } from "./csg.ts";
+import { HeldMirror } from "./heldModel.ts";
+import { openVwx } from "./index.ts";
+import { buildModel3d, currentTurnSteps, keptFromWalk, model3dRouted, newKeptModel, xtAnswersOf, type WalkAnswer } from "./model3d.ts";
+import type { Model } from "./model.ts";
+import { cancelXt } from "./parasolid.ts";
+import { wasm } from "./wasm.ts";
+
+const ROOT = process.env.VWX_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
+const MODULE = readFileSync(new URL("../vwx.wasm", import.meta.url));
+const RUNS = Number(process.env.VWX_RUNS ?? 5);
+const walk = (d: string): string[] => readdirSync(d).sort().flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : /\.vwx$/i.test(n) ? [join(d, n)] : []));
+
+let failures = 0;
+const fail = (what: string): void => {
+  failures++;
+  console.log(`FAIL ${what}`);
+};
+const ms = (f: () => unknown): number => {
+  const s = performance.now();
+  f();
+  return performance.now() - s;
+};
+
+/** T rectangles on a design layer, every Nth extruded (2 m) or swept (a quarter turn in 15 steps), in groups of G when G > 0. */
+function madeMix(kind: "extrude" | "sweep", t: number, every: number, group = 0): Uint8Array {
+  const s = openVwx(blankDrawing("mm"), "made-up.vwx");
+  const layer = s.createLayer("Made-up design", "design", 50);
+  const ids = s.addObjects(layer, Array.from({ length: t }, (_, i) => ({ kind: "rect" as const, x0: (i % 500) * 1500, y0: Math.floor(i / 500) * 1500, x1: (i % 500) * 1500 + 1000, y1: Math.floor(i / 500) * 1500 + 1000 })));
+  const picked = ids.filter((_, i) => i % every === 0);
+  const made = kind === "extrude" ? s.extrudeObjects(picked, 2000) : s.sweepObjects(picked, 360, 15);
+  if (group > 0) for (let i = 0; i < made.length; i += group) s.groupObjects(made.slice(i, i + group));
+  return s.doc.toBytes();
+}
+
+/** The route's own steps on a drawing, as model3dInModule runs them (for the drawings the gate keeps here). */
+function moduleBuild(doc: Model): unknown[] | null {
+  const held = HeldMirror.open(doc.datas);
+  if (!held) return null;
+  try {
+    const out = wasm.strict(941, [held.id, csgLimit(), currentTurnSteps(), xtAnswersOf(doc)]) as Uint8Array;
+    return keptFromWalk(doc, decodeValue(out, { oneBuffer: true }) as WalkAnswer).meshes;
+  } finally {
+    held.close();
+  }
+}
+
+interface Row {
+  drawing: string;
+  records: number;
+  routed: boolean;
+  gate: number;
+  tsFirst: number;
+  ts: number;
+  modFirst: number;
+  mod: number;
+  load: string;
+}
+const rows: Row[] = [];
+
+async function time(drawing: string, bytes: Uint8Array): Promise<void> {
+  const open = (): Model => openVwx(bytes, drawing).doc as Model;
+  const probe = open();
+  const gate = ms(() => model3dRouted(probe));
+  const routed = model3dRouted(probe);
+  const load = loadavg()[0].toFixed(1);
+  // a fresh instance, as the first drawing of a session finds it, and the TypeScript's first build in that drawing
+  await wasm.use(MODULE);
+  let want: unknown[] = [];
+  let got: unknown[] | null = null;
+  const ts1 = open();
+  const tsFirst = ms(() => (want = buildModel3d(ts1, newKeptModel())));
+  cancelXt(ts1);
+  const m1 = open();
+  const modFirst = ms(() => (got = routed ? m1.model3d() : moduleBuild(m1)));
+  cancelXt(m1);
+  m1.dropMirror();
+  if (got === null) {
+    console.log(`     ${drawing}: no mirror (past its cap)`);
+    return;
+  }
+  const d = differ(got, want);
+  if (d) fail(`${drawing}: the module's meshes differ from the TypeScript's at ${d}`);
+  const tsAll: number[] = [];
+  const modAll: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    const a = open();
+    tsAll.push(ms(() => buildModel3d(a, newKeptModel())));
+    cancelXt(a);
+    const b = open();
+    modAll.push(ms(() => (routed ? b.model3d() : moduleBuild(b))));
+    cancelXt(b);
+    b.dropMirror();
+  }
+  const records = probe.recs.length;
+  rows.push({ drawing, records, routed, gate, tsFirst, ts: Math.min(...tsAll), modFirst, mod: Math.min(...modAll), load });
+}
+
+for (const path of walk(ROOT)) {
+  let bytes: Uint8Array;
+  try {
+    bytes = readFileSync(path);
+    openVwx(bytes, path);
+  } catch {
+    continue;
+  }
+  await time(path.slice(ROOT.length + 1), bytes);
+}
+const made: [string, () => Uint8Array][] = [
+  ["made-up 20,000 rectangles, every 50th extruded", () => madeMix("extrude", 20_000, 50)],
+  ["made-up 20,000 rectangles, every 2,000th extruded", () => madeMix("extrude", 20_000, 2000)],
+  ["made-up 20,000 rectangles, every 200th swept", () => madeMix("sweep", 20_000, 200)],
+  ["made-up 4,000 sweeps among 20,000 rectangles, in groups of 20", () => madeMix("sweep", 20_000, 5, 20)],
+  ["made-up 100,000 rectangles, every 500th extruded", () => madeMix("extrude", 100_000, 500)],
+  ["made-up 20,000 extrusions", () => madeMix("extrude", 20_000, 1)],
+  ["made-up 20,000 extrusions in groups of 100", () => madeMix("extrude", 20_000, 1, 100)],
+];
+for (const [name, make] of made) await time(name, make());
+
+const f = (x: number): string => x.toFixed(1);
+console.log(`runs ${RUNS} (best of), ms; module: model3d() for a routed drawing, the route's steps for one kept here`);
+console.log("| drawing | records | gate | TS first / warm | module first / warm | ratio warm | route | load |");
+console.log("|---|---|---|---|---|---|---|---|");
+for (const r of rows) {
+  console.log(`| ${r.drawing} | ${r.records} | ${r.gate.toFixed(2)} | ${f(r.tsFirst)} / ${f(r.ts)} | ${f(r.modFirst)} / ${f(r.mod)} | ${(r.ts / r.mod).toFixed(2)} | ${r.routed ? "module" : "TypeScript"} | ${r.load} |`);
+}
+// the gate must never route a drawing the module loses on, warm or on a fresh instance's first call
+for (const r of rows) {
+  if (r.routed && r.mod > r.ts) fail(`${r.drawing}: routed, but the module takes ${f(r.mod)} ms against the TypeScript's ${f(r.ts)}`);
+  if (r.routed && r.modFirst > r.tsFirst) fail(`${r.drawing}: routed, but the module's first call takes ${f(r.modFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
+}
+
+// each edit's cost with the mirror open (the sync of its splices) against without, on bedlam-v2: a rectangle added, then moved
+{
+  const path = walk(ROOT).find((p) => p.endsWith("bedlam-v2.vwx"));
+  if (path) {
+    const bytes = readFileSync(path);
+    const edits = (held: boolean): number[] => {
+      const s = openVwx(bytes, "bedlam-v2.vwx");
+      const doc = s.doc as Model;
+      if (held && !doc.heldMirror()) throw new Error("bedlam-v2: no mirror");
+      const layer = doc.layers().find((l) => l.kind === "design")!;
+      const out: number[] = [];
+      for (let i = 0; i < 12; i++) {
+        out.push(ms(() => s.addObjects(layer.id, [{ kind: "rect", x0: i * 100, y0: 0, x1: i * 100 + 50, y1: 50 }])));
+      }
+      doc.dropMirror();
+      return out.slice(2).sort((a, b) => a - b);
+    };
+    const median = (xs: number[]): number => xs[xs.length >> 1];
+    const without = edits(false);
+    const withMirror = edits(true);
+    console.log(`bedlam-v2: an edit (a rectangle added) takes ${f(median(without))} ms without the mirror, ${f(median(withMirror))} ms with it (its sync: about ${f(median(withMirror) - median(without))} ms; medians of 10)`);
+  }
+}
+
+console.log(failures ? `${failures} failures` : `all vwxModel3dRoute checks pass (${rows.length} drawings timed, ${rows.filter((r) => r.routed).length} routed)`);
+if (failures) process.exit(1);

@@ -2,7 +2,8 @@
 // xtAnswersOf, op 941, decodeValue, keptFromWalk) against the TypeScript's cold kept build (buildModel3d on a newly opened
 // drawing), each run on a drawing newly opened, the two alternated in one process. Best of VWX_RUNS (default 5) runs each.
 // Run from web/: `npx tsx packages/vwx/src/vwxRouteTiming.check.ts <source> ... </dev/null`. A source is a .vwx path, or
-// `made-extrude-N` / `made-sweep-N` (VWX_SCRATCH names the folder of cached made-up drawings, as in vwxKeptTiming.check.ts).
+// `made-extrude-N` / `made-sweep-N`, or `made-mix-<extrude|sweep>-T-N[-gG]` (T rectangles, every Nth made 3D, those in
+// groups of G: madeMix) (VWX_SCRATCH names the folder of cached made-up drawings, as in vwxKeptTiming.check.ts).
 //
 // Columns: MB, records, mesh records (countMeshRecords, the route's count, and its cost on the first drawing in ms), meshes
 // (TypeScript / module, which must agree), the module's best total with its parts (open = mirror, xt, 941 = the walk and
@@ -51,15 +52,37 @@ function madeUp(kind: "extrude" | "sweep", n: number): Uint8Array {
   return s.doc.toBytes();
 }
 
+/**
+ * A blank drawing with T rectangles on a design layer, every Nth of them extruded (2 m) or swept (a quarter turn in 15
+ * steps), the rest left flat: the gate's made-up mixes of 2D and 3D. With G > 0, the 3D objects go in groups of G.
+ */
+function madeMix(kind: "extrude" | "sweep", t: number, every: number, group: number): Uint8Array {
+  const s = openVwx(blankDrawing("mm"), "made-up.vwx");
+  const layer = s.createLayer("Made-up design", "design", 50);
+  const shapes = [];
+  for (let i = 0; i < t; i++) {
+    const x = (i % 500) * 1500;
+    const y = Math.floor(i / 500) * 1500;
+    shapes.push({ kind: "rect" as const, x0: x, y0: y, x1: x + 1000, y1: y + 1000 });
+  }
+  const ids = s.addObjects(layer, shapes);
+  const picked = ids.filter((_, i) => i % every === 0);
+  const made = kind === "extrude" ? s.extrudeObjects(picked, 2000) : s.sweepObjects(picked, 360, 15);
+  if (group > 0) for (let i = 0; i < made.length; i += group) s.groupObjects(made.slice(i, i + group));
+  return s.doc.toBytes();
+}
+
 function bytesOf(arg: string): { label: string; bytes: Uint8Array; expect: number | null } {
   const made = /^made-(extrude|sweep)-(\d+)$/.exec(arg);
-  if (!made) return { label: arg.split("/").slice(-2).join("/"), bytes: readFileSync(arg), expect: null };
+  // made-mix-<extrude|sweep>-T-N[-gG]: see madeMix
+  const mix = /^made-mix-(extrude|sweep)-(\d+)-(\d+)(?:-g(\d+))?$/.exec(arg);
+  if (!made && !mix) return { label: arg.split("/").slice(-2).join("/"), bytes: readFileSync(arg), expect: null };
   const dir = process.env.VWX_SCRATCH;
   if (!dir) throw new Error("VWX_SCRATCH names a scratch folder for the made-up drawings");
   const cache = `${dir}/${arg}.vwx`;
-  const n = Number(made[2]);
+  const n = made ? Number(made[2]) : null;
   if (existsSync(cache)) return { label: arg, bytes: readFileSync(cache), expect: n };
-  const bytes = madeUp(made[1] as "extrude" | "sweep", n);
+  const bytes = made ? madeUp(made[1] as "extrude" | "sweep", Number(made[2])) : madeMix(mix![1] as "extrude" | "sweep", Number(mix![2]), Number(mix![3]), Number(mix![4] ?? 0));
   writeFileSync(cache, bytes);
   return { label: arg, bytes, expect: n };
 }

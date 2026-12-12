@@ -109,6 +109,8 @@ export function stopsAfterTrap(mesher: XtMesher): XtMesher {
 
 /** The decoded faces by body record data: triangles in Rodeo's millimetres, or null when they were refused. */
 const faces = new WeakMap<Uint8Array, Float64Array | null>();
+/** How many answers `faces` has been given, ever (a WeakMap has no size): while 0, xtFaces answers undefined for every body. */
+let answered = 0;
 /** Bodies waiting or in flight, by record data, so none is queued twice. */
 const queued = new Set<Uint8Array>();
 let waiting: XtJob[] = [];
@@ -156,6 +158,11 @@ export function cancelXt(owner?: object): void {
 /** The bodies `owner` has waiting for the mesher, in the order they were queued (read only). */
 export function waitingFor(owner: object): XtJob[] {
   return waiting.filter((j) => j.owner === owner);
+}
+
+/** How many bodies the decoder has answered since this module loaded: 0 until the first faces (or refusal) arrive. */
+export function xtAnswered(): number {
+  return answered;
 }
 
 /** Moves whenever faces arrive, so a model built at an older generation is built again. */
@@ -265,6 +272,7 @@ export function applyXt(results: readonly XtResult[]): XtApplied {
       }
     }
     faces.set(job.data, kept);
+    answered++;
     if (kept) {
       out.faces++;
       arrived.push(job.data);

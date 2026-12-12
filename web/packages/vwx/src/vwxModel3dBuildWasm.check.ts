@@ -41,7 +41,9 @@ import {
   walkObject3d,
   xtAnswersOf,
   walkResources,
+  model3dRouted,
 } from "./model3d.ts";
+import { blankDrawing } from "./blank.ts";
 import { csgLimit } from "./csg.ts";
 import { cancelXt, drainXt, waitingFor, type Box, type XtJob, type XtMesher } from "./parasolid.ts";
 import type { Model } from "./model.ts";
@@ -872,6 +874,103 @@ function compareKeptBuild(what: string, doc: Model, id: number): void {
   }
   console.log("buildModel3d timings (best of 5; cold: newly opened or newly held; warm: the second build):");
   for (const r of rows) console.log(r);
+}
+
+// ---- (6) model3d()'s first build routed (model.ts model3dInModule, slice 9l7) ------------------------------------------
+// On every public sample and on made-up drawings the gate sends both ways: Model.model3d() with the module in use against
+// buildModel3d on the same drawing opened again (the meshes to the bit, the KeptModel, and the Parasolid bodies queued);
+// then an edit (a rectangle added and extruded) and model3d() again, against a whole TypeScript build of the edited file;
+// then a mirror the module no longer holds (closed under the Model): the build comes back here, the same, and is not
+// asked of the module again while the records are the same. Both a routed and a not-routed drawing must be seen.
+
+/** The Model's own fields the route sets (model.ts), read for the comparison. */
+type RouteFields = { mirror: { id: number } | null; meshParts: KeptModel | null; model3dRefused: unknown };
+let routedSeen = 0;
+let notRoutedSeen = 0;
+
+/** model3d() on a newly opened drawing against buildModel3d on another: meshes, kept model and queue. */
+function compareRouted(what: string, bytes: Uint8Array, path: string): { routed: boolean; session: ReturnType<typeof openVwx> } | null {
+  let a: ReturnType<typeof openVwx>;
+  let b: Model;
+  try {
+    a = openVwx(bytes, path);
+    b = openVwx(bytes, path).doc as Model;
+  } catch {
+    return null;
+  }
+  const doc = a.doc as Model;
+  const routed = model3dRouted(doc);
+  const before = waitingFor(doc).length;
+  const got = tsOutcome(() => doc.model3d());
+  const gotJobs = queuedOf(doc, waitingFor(doc).slice(before));
+  const wantKept = newKeptModel();
+  const want = tsOutcome(() => buildModel3d(b, wantKept));
+  const wantJobs = queuedOf(b, waitingFor(b));
+  compare(`${what} meshes`, got, want);
+  const f = doc as unknown as RouteFields;
+  if (routed && !f.mirror) fail(what, "the gate sent the build to the module, but no mirror was opened");
+  if (!routed && f.mirror) fail(what, "the gate kept the build here, but a mirror was opened");
+  if ("value" in got && "value" in want && f.meshParts) compare(`${what} kept model`, { value: keptView(f.meshParts) }, { value: keptView(wantKept) });
+  compare(`${what} queued`, { value: gotJobs }, { value: wantJobs });
+  cancelXt(doc);
+  cancelXt(b);
+  if (routed) routedSeen++;
+  else notRoutedSeen++;
+  return { routed, session: a };
+}
+
+/** After a first build: a rectangle added on the first design layer and extruded, model3d() against a whole TypeScript build. */
+function compareAfterEdit(what: string, s: ReturnType<typeof openVwx>): void {
+  const doc = s.doc as Model;
+  const layer = doc.layers().find((l) => l.kind === "design");
+  if (!layer) return;
+  const ids = s.addObjects(layer.id, [{ kind: "rect", x0: 0, y0: 0, x1: 1000, y1: 700 }]);
+  s.extrudeObjects(ids, 1500);
+  const got = tsOutcome(() => doc.model3d());
+  const fresh = openVwx(s.doc.toBytes(), "edited.vwx").doc as Model;
+  compare(`${what} after an edit`, got, tsOutcome(() => buildModel3d(fresh, newKeptModel())));
+  cancelXt(doc);
+  cancelXt(fresh);
+}
+
+{
+  const made: [string, Uint8Array][] = [];
+  // made-up drawings the gate sends to the module: 2,000 rectangles, every 50th extruded, and a sweep among them
+  {
+    const s = openVwx(blankDrawing("mm"), "made-up.vwx");
+    const layer = s.createLayer("Made-up design", "design", 50);
+    const ids = s.addObjects(layer, Array.from({ length: 2000 }, (_, i) => ({ kind: "rect" as const, x0: (i % 50) * 1500, y0: Math.floor(i / 50) * 1500, x1: (i % 50) * 1500 + 1000, y1: Math.floor(i / 50) * 1500 + 700 })));
+    s.extrudeObjects(ids.filter((_, i) => i % 50 === 0), 2000);
+    s.sweepObjects([ids[7]], 360, 15);
+    made.push(["made-up mix of 2,000", s.doc.toBytes()]);
+  }
+  let edited = 0;
+  for (const [name, bytes] of [...files.map((f) => [f.path, f.bytes] as [string, Uint8Array]), ...made]) {
+    const r = compareRouted(`model3d() routed ${name}`, bytes, name);
+    if (!r) continue;
+    if (r.routed && (edited < 3 || name.startsWith("made-up"))) {
+      compareAfterEdit(`model3d() routed ${name}`, r.session);
+      edited++;
+    }
+  }
+  // a mirror the module no longer holds: closed under the Model, the build is made here and not asked again
+  const sample = made[0][1];
+  const s = openVwx(sample, "made-up.vwx");
+  const doc = s.doc as Model;
+  const f = doc as unknown as RouteFields;
+  const mirror = doc.heldMirror();
+  if (!mirror) fail("model3d() hand-back", "no mirror for the made-up drawing");
+  else {
+    outcome(CLOSE, [mirror.id]);
+    const got = tsOutcome(() => doc.model3d());
+    const b = openVwx(sample, "made-up.vwx").doc as Model;
+    compare("model3d() hand-back meshes", got, tsOutcome(() => buildModel3d(b, newKeptModel())));
+    if (f.model3dRefused !== doc.datas) fail("model3d() hand-back", "the module's hand-back was not kept: the next first build would ask it again");
+    cancelXt(doc);
+    cancelXt(b);
+  }
+  if (!routedSeen || !notRoutedSeen) fail("model3d() route", `${routedSeen} routed and ${notRoutedSeen} not routed: both must be seen`);
+  console.log(`model3d() routed: ${routedSeen} drawings sent to the module, ${notRoutedSeen} built here, ${edited} edited after`);
 }
 
 // ---- timings ---------------------------------------------------------------------------------------------------------

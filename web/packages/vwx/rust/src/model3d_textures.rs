@@ -1369,6 +1369,19 @@ pub fn walk_textured_pieces(ctx: &mut Ctx, c: &SRec, g: &Value) -> Result<Vec<Va
     textured_pieces(ctx, c, g)
 }
 
+/// textured_pieces of a geometry whose record holds no whole-object part, without building it as a Value: true when that
+/// is so (its box noted, as textured_pieces notes it, and its pieces are the geometry alone), false when the record holds
+/// that part (textured_pieces splits it).
+pub fn walk_whole_alone(ctx: &mut Ctx, c: &SRec, tris: &[f64]) -> Result<bool, String> {
+    if let Some(d) = texture_dict(c) {
+        if parts_of(d.data, c.ty)?.iter().any(|p| p.part == OVERALL) {
+            return Ok(false);
+        }
+    }
+    note_box(ctx, tris);
+    Ok(true)
+}
+
 /// overallUvs(ctx, c, g).
 pub fn walk_overall_uvs(ctx: &mut Ctx, c: &SRec, g: &Value) -> Result<Value, String> {
     overall_uvs(ctx, c, g)

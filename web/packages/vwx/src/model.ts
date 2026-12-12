@@ -11,7 +11,7 @@ import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
 import { findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
 import { madeHeader } from "./yearExport.ts";
 import { HeldMirror } from "./heldModel.ts";
-import { NO_WASM } from "@rodeo.build/format";
+import { NO_WASM, decodeValue } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { anyHeld } from "./held.ts";
 import {
@@ -72,12 +72,14 @@ import { mirrorMarkers, readMarkers } from "./markers.ts";
 import { readLayerView } from "./layerView.ts";
 import { readDropShadow } from "./shadow.ts";
 import { planLinesBox } from "./planLines.ts";
+import { csgLimit } from "./csg.ts";
+import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
 import { type AddObject, type Index, type IndexSource, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
 import { pluginLightGeneration } from "./lightingDevice.ts";
-import { parasolidGeneration } from "./parasolid.ts";
+import { parasolidGeneration, queueXt } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
 import type { Splice } from "./splice.ts";
 import { RESOURCE_TYPES, readResources } from "./resources.ts";
@@ -780,6 +782,17 @@ export function worksheetText(cell: WorksheetCell, x0: number, y0: number, x1: n
 /** A viewport's box on the sheet. */
 /** model_gather.rs's viewportIds operation (a held drawing's viewport GUIDs, one list per layer id asked for). */
 const VIEWPORT_IDS_OP = 1106;
+/** A body op 941's walk met undecoded (model3d_walk.rs's queued_value): its record, its Parasolid section's range, box and area. */
+interface WalkQueued {
+  index: number;
+  start: number;
+  end: number;
+  box: { min: number[]; max: number[] };
+  area: number;
+}
+
+/** model3d_walk.rs's op 941: the design layers' 3D walked in the module, kept by object (model3dInModule) */
+const BUILD_KEPT_OP = 941;
 /** model_recalc.rs's recalcWorksheets operation (the session's recalculateWorksheets on a held drawing). */
 const RECALC_WORKSHEETS_OP = 1093;
 /**
@@ -1085,6 +1098,8 @@ export class Model implements VwxDocument {
   private mirror: HeldMirror | null = null;
   /** the `datas` list a mirror was refused for (too big): not asked again while the records are that list */
   private mirrorRefused: readonly Uint8Array[] | null = null;
+  /** the `datas` list the module handed model3d()'s first build back for: built here while the records are that list */
+  private model3dRefused: readonly Uint8Array[] | null = null;
 
   /** A drawing from its file's bytes, or from its container already read (readContainerStream). */
   constructor(file: Uint8Array | OpenedContainer, fileName: string) {
@@ -2743,7 +2758,7 @@ export class Model implements VwxDocument {
     return this.formatDefs.get(index) ?? null;
   }
 
-  /** The number of records that make meshes (model3d.ts countMeshRecords). Measured as a gate for the module's first 3D build (slice 9l6): it doesn't split the module's wins from its losses, so nothing is gated on it yet. */
+  /** The number of records that make meshes (model3d.ts countMeshRecords), kept until the records change: model3dRouted asks it of drawings up to 60,000 records. */
   meshRecordCount(): number {
     return (this.meshRecords ??= countMeshRecords(this));
   }
@@ -2753,14 +2768,49 @@ export class Model implements VwxDocument {
     if (this.meshesAt !== turnStepsGeneration() || this.meshesXt !== parasolidGeneration()) this.meshes = this.withOpen = this.meshParts = null;
     this.meshesAt = turnStepsGeneration();
     this.meshesXt = parasolidGeneration();
-    if (!this.meshes) this.withOpen = null;
-    this.meshes ??= buildModel3d(this, (this.meshParts ??= newKeptModel()));
+    if (!this.meshes) {
+      this.withOpen = null;
+      // a first build (nothing kept) goes to the module where the gate sends it; an edit's build keeps what it can here
+      const kept = this.meshParts?.objects.size ? null : this.model3dInModule();
+      if (kept) {
+        this.meshes = kept.meshes;
+        this.meshParts = kept.kept;
+      } else this.meshes = buildModel3d(this, (this.meshParts ??= newKeptModel()));
+    }
     // the open symbol definition (openSymbol) is drawn too, as the layer it is edited as; opening
     // or leaving one builds only its meshes, not the layers' again
     const open = this.openDef === null ? undefined : this.symbols.get(this.openDef);
     if (!open) return this.meshes;
     this.withOpen ??= [...this.meshes, ...buildSymbolModel3d(this, open, guidOf(open))];
     return this.withOpen;
+  }
+
+  /**
+   * buildModel3d(this, newKeptModel()) in the module (op 941 on the mirror): the same meshes, and the same KeptModel for the
+   * builds after an edit, made from its answer (keptFromWalk), the bodies it met undecoded queued as the walk here queues
+   * them. Null leaves the build here: no module, the gate (model3dRouted) says the walk here is as quick, no mirror (past
+   * its cap), or the module handed the build back or trapped (then not asked again while the records are these).
+   *
+   * The answer's typed arrays are views into one buffer (decodeValue's oneBuffer: GC per buffer made was most of the
+   * decode): nothing transfers a mesh's arrays or reads their buffer whole, and the buffer lives while any mesh kept from
+   * this build does.
+   */
+  private model3dInModule(): { meshes: Mesh3D[]; kept: KeptModel } | null {
+    if (!wasm.inUse() || this.model3dRefused === this.datas || !model3dRouted(this)) return null;
+    const held = this.heldMirror();
+    if (!held) return null;
+    const out = wasm.call(BUILD_KEPT_OP, [held.id, csgLimit(), currentTurnSteps(), xtAnswersOf(this)]);
+    if (out === NO_WASM) {
+      this.model3dRefused = this.datas;
+      return null;
+    }
+    const walk = decodeValue(out as Uint8Array, { oneBuffer: true }) as WalkAnswer & { queued: WalkQueued[] };
+    // queueXt(data, xt, box, facesArea(tris), owner) as bodyGeometry calls it, in the order the walk met the bodies
+    for (const q of walk.queued) {
+      const data = this.recs[q.index].data;
+      queueXt(data, data.subarray(q.start, q.end), { min: [q.box.min[0], q.box.min[1], q.box.min[2]], max: [q.box.max[0], q.box.max[1], q.box.max[2]] }, q.area, this);
+    }
+    return keptFromWalk(this, walk);
   }
 
   model3dTree(): ModelTree {

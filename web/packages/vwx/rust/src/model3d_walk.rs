@@ -440,6 +440,8 @@ pub struct Walk<'w, 'a, 'l> {
     xt: Option<HashMap<solids::Ptr, XtRef>>,
     /// the bodies to queue for decoding, in the order the walk met them
     queued: Vec<Queued>,
+    /// each record's index by its pointer, made the first time a body without an answer needs its index (record_index)
+    ptr_index: Option<HashMap<solids::Ptr, usize>>,
     /// the record whose mapping box is being measured (mappingBox), when there is one
     box_rec: Option<usize>,
     max: f64,
@@ -546,6 +548,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             memo: WalkMemo::default(),
             xt: None,
             queued: Vec::new(),
+            ptr_index: None,
             box_rec: None,
             max,
             cos: crease_cos(),
@@ -592,6 +595,10 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
 
     fn textured_pieces(&mut self, cidx: usize, c: &SRec<'a>, g: &Geo) -> R<Vec<Geo>> {
         self.set_own(cidx);
+        // most records hold no whole-object part: the geometry alone, not sent through a Value and back
+        if tex::walk_whole_alone(&mut self.tc, c, &g.triangles)? {
+            return Ok(vec![g.clone()]);
+        }
         let v = g.to_value();
         let pieces = tex::walk_textured_pieces(&mut self.tc, c, &v)?;
         pieces.iter().map(geo_of_value).collect()
@@ -624,6 +631,13 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
         Ok(g)
     }
 
+    /// The index of the record at `key` (a body's, to queue it), from every record's pointer, mapped once.
+    fn record_index(&mut self, key: solids::Ptr) -> R<usize> {
+        let doc = self.doc;
+        let map = self.ptr_index.get_or_insert_with(|| doc.tree.data.iter().enumerate().map(|(i, r)| (solids::ptr_of(r), i)).collect());
+        map.get(&key).copied().ok_or_else(|| to_typescript("a body that is not one of the drawing's records"))
+    }
+
     /// The Parasolid answer the caller gave for the body at `key`, when it gave any.
     fn answer_of(&self, key: solids::Ptr) -> Option<XtAns> {
         self.xt.as_ref().map(|m| m.get(&key).map(|r| r.ans.clone()).unwrap_or(XtAns::Undefined))
@@ -642,11 +656,11 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                     let Some(answers) = self.xt.as_ref() else {
                         return Err(to_typescript("a body with a Parasolid section its edges do not cover"));
                     };
-                    // the caller gives an answer for every body with a Parasolid section; one it does not is handed over
-                    let Some(r) = answers.get(&key) else {
-                        return Err(to_typescript("a Parasolid body without its answer"));
+                    // the caller answers the bodies the decoder has answered (xtAnswersOf): one it doesn't is not decoded yet
+                    let (index, ans) = match answers.get(&key) {
+                        Some(r) => (r.index, r.ans.clone()),
+                        None => (self.record_index(key)?, XtAns::Undefined),
                     };
-                    let (index, ans) = (r.index, r.ans.clone());
                     match ans {
                         XtAns::Faces(f) => triangles = f,
                         XtAns::Null => {}
@@ -1303,8 +1317,9 @@ fn build_all_objects(
     Ok((objects, std::mem::take(&mut w.queued)))
 }
 
-/// The caller's Parasolid answers (op 940's fourth input): [{i: record index, f: faces | null | undefined}], or None
-/// (undefined input) for a call that hands uncovered bodies over.
+/// The caller's Parasolid answers (op 940's fourth input): [{i: record index, f: faces | null | undefined}] for the bodies
+/// the decoder has answered (a body with none is not decoded yet: queued), or None (undefined input) for a call that hands
+/// uncovered bodies over.
 fn xt_answers(v: &Value) -> R<Option<Vec<(usize, XtAns)>>> {
     let Some(items) = v.as_arr() else { return Ok(None) };
     let mut out = Vec::with_capacity(items.len());
@@ -1392,6 +1407,8 @@ fn live_probe(op: u32, objects: Vec<KeptObj>, placements: &[(usize, f64)], queue
 /// Vec of that size.
 trait Sink {
     fn put(&mut self, b: &[u8]);
+    /// Each number's 4 little-endian bytes, in order.
+    fn put_f32s(&mut self, n: &[f32]);
 }
 
 struct Count(usize);
@@ -1400,11 +1417,24 @@ impl Sink for Count {
     fn put(&mut self, b: &[u8]) {
         self.0 += b.len();
     }
+
+    fn put_f32s(&mut self, n: &[f32]) {
+        self.0 += 4 * n.len();
+    }
 }
 
 impl Sink for Vec<u8> {
     fn put(&mut self, b: &[u8]) {
         self.extend_from_slice(b);
+    }
+
+    fn put_f32s(&mut self, n: &[f32]) {
+        // the room at once, then each number into its 4 bytes (a loop the compiler makes a copy of, not 4-byte appends)
+        let at = self.len();
+        self.resize(at + 4 * n.len(), 0);
+        for (b, x) in self[at..].chunks_exact_mut(4).zip(n) {
+            b.copy_from_slice(&x.to_le_bytes());
+        }
     }
 }
 
@@ -1416,11 +1446,13 @@ struct AnswerWriter<'s, S: Sink> {
     out: &'s mut S,
     keys: HashMap<&'static str, u32>,
     shapes: HashMap<Vec<&'static str>, u32>,
+    /// a mesh's shape number by which of its optional keys it has (mesh's bits), once header has numbered it
+    mesh_shapes: [Option<u32>; 128],
 }
 
 impl<'s, S: Sink> AnswerWriter<'s, S> {
     fn new(out: &'s mut S) -> Self {
-        AnswerWriter { out, keys: HashMap::new(), shapes: HashMap::new() }
+        AnswerWriter { out, keys: HashMap::new(), shapes: HashMap::new(), mesh_shapes: [None; 128] }
     }
 
     fn tag(&mut self, t: u8) {
@@ -1489,9 +1521,7 @@ impl<'s, S: Sink> AnswerWriter<'s, S> {
     fn f32s(&mut self, n: &[f32]) {
         self.tag(10);
         self.u32(n.len());
-        for x in n {
-            self.out.put(&x.to_le_bytes());
-        }
+        self.out.put_f32s(n);
     }
 
     /// A texture clamp: clamp_value's object, { u, v } of two flags (any other Value is handed to the TypeScript).
@@ -1514,7 +1544,8 @@ impl<'s, S: Sink> AnswerWriter<'s, S> {
     fn mesh(&mut self, m: &Mesh) -> R<()> {
         let mut list = ["objectId", "layerId", "classIndex", "triangles", "edges", "color", "opacity", "texture", "", "", "", "", "", "", ""];
         let mut n = 8;
-        for (on, key) in [
+        let mut bits = 0usize;
+        for (bit, (on, key)) in [
             (m.texture_part.is_some(), "texturePart"),
             (m.part_id.is_some(), "partId"),
             (m.insert_id.is_some(), "insertId"),
@@ -1522,13 +1553,27 @@ impl<'s, S: Sink> AnswerWriter<'s, S> {
             (m.uvs.is_some(), "uvs"),
             (m.clamp.is_some(), "textureClamp"),
             (m.recessed, "recessed"),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             if on {
                 list[n] = key;
                 n += 1;
+                bits |= 1 << bit;
             }
         }
-        self.header(&list[..n]);
+        // the key list's shape number, kept by its bits once numbered: header's lookup hashes every key each time
+        match self.mesh_shapes[bits] {
+            Some(shape) => {
+                self.tag(19);
+                self.u32(shape as usize);
+            }
+            None => {
+                self.header(&list[..n]);
+                self.mesh_shapes[bits] = self.shapes.get(&list[..n]).copied();
+            }
+        }
         self.str(&m.object_id);
         self.str(&m.layer_id);
         self.num(m.class_index);
