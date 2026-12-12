@@ -1,11 +1,14 @@
 // Times Export DXF (gatherDxf, then the writer) with the writer in the TypeScript (dxfFromGather) and in dxf.wasm
 // (operation 149: the parts and the report's counts), on every public Vectorworks sample in every version written and on
 // made-up drawings of 100,000 and 200,000 objects, and prints what the route's gate reads of each gather, so the gate in
-// write.ts (moduleWrites) can be fitted and checked. Run from web/: npx tsx packages/dxf/src/dxfExportRoute.check.ts
+// write.ts (moduleWrites) can be fitted and checked. Run from web/:
+// node --expose-gc --import tsx packages/dxf/src/dxfExportRoute.check.ts
 //
 // For each drawing and version: the gather (cold, the first time, and warm), the TypeScript writer (first call, then
 // best of 3), the module (a fresh instance's first call, then best of 3), the gate's measures (objects, mesh floats) and
-// which way the route goes. Each answer is compared to the TypeScript's (parts and report) before it is timed.
+// which way the route goes. Each answer is compared to the TypeScript's (parts and report), after the first calls. Each
+// first call starts from a collected heap with neither side's answer held, the module's on an instance made from the
+// module compiled once, as the slot renews it (RUST.md, rule 6).
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -19,7 +22,24 @@ import { wasm } from "./wasm.ts";
 import { dxfFromGather, exportDxfParts, exportDxfPartsTs, gateMeasures, moduleWrites } from "./write.ts";
 
 const ROOT = process.env.DXF_FILE_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
-const MODULE = readFileSync(new URL("../dxf.wasm", import.meta.url));
+const MODULE = await WebAssembly.compile(readFileSync(new URL("../dxf.wasm", import.meta.url)));
+const gc = (globalThis as { gc?: () => void }).gc ?? (() => {
+  throw new Error("run with node --expose-gc: a first call must start from a collected heap");
+});
+/** First calls timed a side; the best is kept (one first call is a single sample). */
+const FIRSTS = Number(process.env.ROUTE_FIRSTS ?? 3);
+/** The best of FIRSTS first calls of `f`, each after `fresh` (a new instance, for the module) from a collected heap. */
+async function firstCall(fresh: () => unknown, f: () => unknown): Promise<number> {
+  let best = Infinity;
+  for (let k = 0; k < FIRSTS; k++) {
+    await fresh();
+    gc();
+    const s = performance.now();
+    f();
+    best = Math.min(best, performance.now() - s);
+  }
+  return best;
+}
 const walk = (d: string): string[] => readdirSync(d).sort().flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : /\.vwx$/i.test(n) ? [join(d, n)] : []));
 
 let failures = 0;
@@ -54,16 +74,11 @@ const rows: Row[] = [];
 async function time(drawing: string, version: string, gather: () => DxfGather, gatherCold: number): Promise<void> {
   const g = gather();
   const gatherWarm = ms(gather);
-  const report: Record<string, number> = {};
-  let expected: string[] = [];
-  const tsFirst = ms(() => (expected = dxfFromGather(g, report)));
-  const ts = best(() => dxfFromGather(g, {}));
+  const tsFirst = await firstCall(() => undefined, () => dxfFromGather(g, {}));
   // a fresh instance, as the first export of a session finds it
-  await wasm.use(MODULE);
-  let got: [string[], [string, number][]];
   let modFirst: number;
   try {
-    modFirst = ms(() => (got = wasm.strict(149, [g]) as [string[], [string, number][]]));
+    modFirst = await firstCall(() => wasm.use(MODULE), () => wasm.strict(149, [g]));
   } catch (e) {
     if (e instanceof HandedToTypeScript) {
       console.log(`     ${drawing} ${version}: handed to the TypeScript (${e.message.slice(0, 80)})`);
@@ -71,9 +86,15 @@ async function time(drawing: string, version: string, gather: () => DxfGather, g
     }
     throw e;
   }
+  {
+    const report: Record<string, number> = {};
+    const expected = dxfFromGather(g, report);
+    const got = wasm.strict(149, [g]) as [string[], [string, number][]];
+    const same = got[0].join("") === expected.join("") && JSON.stringify(got[1]) === JSON.stringify(Object.entries(report));
+    if (!same) fail(`${drawing} ${version}: the module's parts or report differ from the TypeScript's`);
+  }
+  const ts = best(() => dxfFromGather(g, {}));
   const mod = best(() => wasm.strict(149, [g]));
-  const same = got![0].join("") === expected.join("") && JSON.stringify(got![1]) === JSON.stringify(Object.entries(report));
-  if (!same) fail(`${drawing} ${version}: the module's parts or report differ from the TypeScript's`);
   const m = gateMeasures(g);
   rows.push({ drawing, version, objects: m.objects, mesh: m.mesh, gatherCold, gatherWarm, tsFirst, ts, modFirst, mod, routed: moduleWrites(g) });
 }
