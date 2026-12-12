@@ -76,7 +76,9 @@ own). [format/rust](format/rust) is `rodeo-format`, which every crate builds on:
 
 Readers that use @rodeo.build/codecs (zip, zlib, gzip, XML, OLE compound files, TGA, PNG and the rest) take
 `rodeo-codecs = { path = "../../codecs/rust", default-features = false }` and call its modules directly:
-`rodeo_codecs::flate::inflate`, `unzip::unzip`, `xml::parse_xml`, `picture::picture_of`, and so on.
+`rodeo_codecs::flate::inflate`, `unzip::unzip`, `xml::parse_xml`, `picture::picture_of`, and so on. Which of
+codecs' functions index.ts routes to codecs.wasm, at what size, and why the rest stay TypeScript is in its comments;
+`src/tailWasm.check.ts` checks the routed ones.
 
 When the TypeScript does something JavaScript-specific that is not in js.rs yet, add it to js.rs with a probe operation
 (format/rust/probe) and a comparison in [format/src/wasm.check.ts](format/src/wasm.check.ts). Don't write it again in

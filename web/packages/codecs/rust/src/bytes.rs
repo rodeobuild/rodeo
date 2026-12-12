@@ -118,10 +118,12 @@ pub fn concat(parts: &[&[u8]]) -> Vec<u8> {
 
 // ---- CRC-32 ----------------------------------------------------------------------------------------------------------
 
-const CRC_TABLE: [u32; 256] = crc_table();
+/// Slicing-by-8: table k gives the CRC of a byte followed by k zero bytes, so eight bytes at a time take eight lookups
+/// (the same values as one byte at a time, which is table 0 alone).
+const CRC_TABLES: [[u32; 256]; 8] = crc_tables();
 
-const fn crc_table() -> [u32; 256] {
-    let mut t = [0u32; 256];
+const fn crc_tables() -> [[u32; 256]; 8] {
+    let mut t = [[0u32; 256]; 8];
     let mut n = 0;
     while n < 256 {
         let mut c = n as u32;
@@ -130,8 +132,18 @@ const fn crc_table() -> [u32; 256] {
             c = if c & 1 != 0 { 0xedb88320 ^ (c >> 1) } else { c >> 1 };
             k += 1;
         }
-        t[n] = c;
+        t[0][n] = c;
         n += 1;
+    }
+    let mut k = 1;
+    while k < 8 {
+        let mut n = 0;
+        while n < 256 {
+            let prev = t[k - 1][n];
+            t[k][n] = (prev >> 8) ^ t[0][(prev & 0xff) as usize];
+            n += 1;
+        }
+        k += 1;
     }
     t
 }
@@ -143,9 +155,25 @@ pub fn crc32(b: &[u8]) -> u32 {
 
 /// The CRC-32 of the bytes `crc` is the CRC-32 of, followed by `b` (crc32_update(0, b) is crc32(b)).
 pub fn crc32_update(crc: u32, b: &[u8]) -> u32 {
+    let t = &CRC_TABLES;
     let mut c = !crc;
-    for &x in b {
-        c = CRC_TABLE[((c ^ x as u32) & 0xff) as usize] ^ (c >> 8);
+    let mut i = 0;
+    while i + 8 <= b.len() {
+        let lo = c ^ u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+        let hi = u32::from_le_bytes([b[i + 4], b[i + 5], b[i + 6], b[i + 7]]);
+        c = t[7][(lo & 0xff) as usize]
+            ^ t[6][((lo >> 8) & 0xff) as usize]
+            ^ t[5][((lo >> 16) & 0xff) as usize]
+            ^ t[4][(lo >> 24) as usize]
+            ^ t[3][(hi & 0xff) as usize]
+            ^ t[2][((hi >> 8) & 0xff) as usize]
+            ^ t[1][((hi >> 16) & 0xff) as usize]
+            ^ t[0][(hi >> 24) as usize];
+        i += 8;
+    }
+    while i < b.len() {
+        c = t[0][((c ^ b[i] as u32) & 0xff) as usize] ^ (c >> 8);
+        i += 1;
     }
     !c
 }

@@ -15,8 +15,55 @@ import { wasm } from "./wasm.ts";
 import { decodeJpeg as decodeJpegTs, decodeJpegSamples as decodeJpegSamplesTs, type JpegPixels, type JpegSamples } from "./jpeg.ts";
 import { pngRgb as pngRgbTs, readDib as readDibTs, type Rgb, type SrcRect } from "./dib.ts";
 import { encodeBmp as encodeBmpTs, encodeTiff as encodeTiffTs, recolor as recolorTs, type ImageColor, type Pixels } from "./tiffBmp.ts";
+import { crc32 as crc32Ts, crc32Update as crc32UpdateTs } from "./bytes.ts";
+import { adam7Rows as adam7RowsTs, unfilterRows as unfilterRowsTs } from "./pngInterlace.ts";
 
-export { concat, crc32, crc32Update, encodeUtf16, f32, f64, i16, i32, readAscii, readUtf16, setF32, setF64, setI16, setI32, setU16, setU32, setU32be, setU64, u16, u32, u32be, u64 } from "./bytes.ts";
+export { concat, encodeUtf16, f32, f64, i16, i32, readAscii, readUtf16, setF32, setF64, setI16, setI32, setU16, setU32, setU32be, setU64, u16, u32, u32be, u64 } from "./bytes.ts";
+
+/**
+ * The smallest input (in bytes) that crc32 and crc32Update hand to codecs.wasm. Measured in tailWasm.check.ts (best of 5,
+ * copy in included): the module's slicing-by-eight CRC is quicker from about 1 KB (1,024 bytes 1.9 us against 2.2 us,
+ * 4 KB 3.7 against 8.8, 64 KB 40 against 141, 16 MB 9.7 ms against 36 ms), and a call costs it about 1.3 us, so 256
+ * bytes (1.5 against 0.5) stays TypeScript. crc32Update in 64-byte pieces stays TypeScript at every piece size: a call per piece.
+ */
+const CRC_FROM = 1024;
+
+/** The CRC-32 of the bytes: codecs.wasm from CRC_FROM bytes, else bytes.ts's; the same number. */
+export function crc32(b: Uint8Array): number {
+  if (b.length < CRC_FROM) return crc32Ts(b);
+  const out = wasm.call(0, [b]);
+  return out === NO_WASM ? crc32Ts(b) : (out as number);
+}
+
+/** The CRC-32 of the bytes `crc` is the CRC-32 of, followed by `b`: codecs.wasm from CRC_FROM bytes, else bytes.ts's. */
+export function crc32Update(crc: number, b: Uint8Array): number {
+  if (b.length < CRC_FROM) return crc32UpdateTs(crc, b);
+  const out = wasm.call(1, [crc, b]);
+  return out === NO_WASM ? crc32UpdateTs(crc, b) : (out as number);
+}
+
+/**
+ * The smallest raw picture (in bytes, filter bytes included) that unfilterRows and adam7Rows hand to codecs.wasm. Measured
+ * in tailWasm.check.ts (8-bit RGB, best of 5, copy in included): unfilterRows is quicker from 1,024 bytes (24 x 24 at 1.3 times,
+ * 48 x 48 at 1.8), and level with TypeScript at 784 (16 x 16); adam7Rows is quicker from about 200 bytes (8 x 8 1.7 times,
+ * 32 x 32 4.6) and slower at 55 (4 x 4, 0.8 times), so it takes 128 and up. Both return the same bytes, or the same error.
+ */
+const UNFILTER_FROM = 1024;
+const ADAM7_FROM = 128;
+
+/** The rows of a non-interlaced PNG with each filter undone: codecs.wasm from UNFILTER_FROM bytes, else pngInterlace.ts. */
+export function unfilterRows(raw: Uint8Array, width: number, height: number, channels: number, depth: number): Uint8Array {
+  if (raw.length < UNFILTER_FROM) return unfilterRowsTs(raw, width, height, channels, depth);
+  const out = wasm.call(903, [raw, width, height, channels, depth]);
+  return out === NO_WASM ? unfilterRowsTs(raw, width, height, channels, depth) : (out as Uint8Array);
+}
+
+/** The rows of an Adam7 interlaced PNG, as a whole image: codecs.wasm from ADAM7_FROM bytes, else pngInterlace.ts. */
+export function adam7Rows(raw: Uint8Array, width: number, height: number, channels: number, depth: number): Uint8Array {
+  if (raw.length < ADAM7_FROM) return adam7RowsTs(raw, width, height, channels, depth);
+  const out = wasm.call(904, [raw, width, height, channels, depth]);
+  return out === NO_WASM ? adam7RowsTs(raw, width, height, channels, depth) : (out as Uint8Array);
+}
 /**
  * The smallest input (in bytes) that inflate, inflateRaw and gunzip hand to codecs.wasm. Measured in flateWasm.check.ts:
  * a call costs the module about 2 us more than the TypeScript, which is quicker up to about 80 bytes (a 72-byte stream
@@ -81,6 +128,20 @@ export function stepString(s: string): string {
   return out === NO_WASM ? stepStringTs(s) : (out as string);
 }
 
+// Stay TypeScript, measured in tailWasm.check.ts's timings and the codecs' checks (best of 5, copy in included):
+// - unzip and readCompoundFile return a Map of thunks that inflate on demand. The module must read every entry up
+//   front and copy the whole archive in: a single entry of a 16 MB archive is a tie, and of a small one 10x slower
+//   (xlsx-like, 12 x 4 KB: 22 us against 212 us). Reading every entry is 1.1 to 2 times quicker in the module, but
+//   most callers read one or two, and an eager read would inflate an archive's whole contents for them.
+// - isCompoundFile and parseXml are O(1) or near it in TypeScript (the text is sliced, not copied), while the module
+//   copies the whole input in: parseXml on 4.8 MB is 0.17 ms in TypeScript against 12 ms; a 1 KB document 2 us against 11 us.
+// - decodeEntities wins only where an entity sits every 20 characters and the text is 4 KB or more (1.01 to 1.10 times);
+//   sparse entities and short text lose 3 to 8 times. Not worth a density test.
+// - joinParts and encodeParts: the module copies every line in as a string; 7 to 25 times slower than TypeScript.
+// - dibBitsOffset and imageMime read only a header, so the copy of the whole input is all the module costs: 800 us
+//   against 0.04 us at 16 MB. maskAlpha takes a predicate callback, which the module cannot receive.
+// - paeth is one function call per byte of a row, and has no module operation.
+// - zstd has no TypeScript here: blend reads it with fzstd (a devDependency), so the module's op 1500 is unrouted.
 export { unzip } from "./unzip.ts";
 export { attr, child, childrenNamed, decodeEntities, find, findAll, parseXml, type XmlNode } from "./xml.ts";
 export type { ImageMime, PngImage, TgaImage };
@@ -203,6 +264,6 @@ export function inflateZlib(src: Uint8Array): Uint8Array {
   const out = wasm.call(902, [src]);
   return out === NO_WASM ? inflateZlibTs(src) : (out as Uint8Array);
 }
-export { ADAM7, adam7Rows, paeth, unfilterRows } from "./pngInterlace.ts";
+export { ADAM7, paeth } from "./pngInterlace.ts";
 export { encodeParts, joinParts, partsBlob, PartsWriter } from "./parts.ts";
 export { wasm } from "./wasm.ts";
