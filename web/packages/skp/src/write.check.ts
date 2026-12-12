@@ -501,11 +501,21 @@ if (dir) {
       if (x) [x.top, ...x.symbols.map((k) => k.content)].forEach(walk);
       return out;
     };
-    const lost = [...namesIn(first)].filter((k) => !namesIn(again).has(k));
     const symbols = new Set(t.doc.symbolDefs().map((d) => d.name));
+    // a drawing holds one set of names for its symbols, classes and objects: a group or instance named as a component
+    // or tag comes in as "name 2" (or the next number free), and goes out so; any other name must come back as it was
+    const shared = new Set([...symbols, ...t.doc.classes().map((c) => c.name)]);
+    const back = namesIn(again);
+    const renamed: string[] = [];
+    const lost = [...namesIn(first)].filter((k) => {
+      if (back.has(k)) return false;
+      const as = shared.has(k) ? [...back].find((b) => b.startsWith(`${k} `) && /^\d+$/.test(b.slice(k.length + 1))) : undefined;
+      if (as) renamed.push(`${k} as ${as}`);
+      return !as;
+    });
     check(
       !lost.length && again?.symbols.length === first.symbols.length && again.symbols.every((k) => symbols.has(k.name)),
-      `${name}: its ${first.symbols.length} components, named as the drawing's symbols, and its groups' and instances' names kept (${lost.length ? `lost ${lost.join(", ")}` : `${namesIn(first).size} names`})`,
+      `${name}: its ${first.symbols.length} components, named as the drawing's symbols, and its groups' and instances' names kept (${lost.length ? `lost ${lost.join(", ")}` : `${namesIn(first).size} names${renamed.length ? `; named as a component or tag, so numbered: ${renamed.join(", ")}` : ""}`})`,
     );
   }
   console.log(`     ${rewritten} of ${files.length} written out again`);
