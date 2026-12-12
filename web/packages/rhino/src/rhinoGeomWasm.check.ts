@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import rhino3dm from "rhino3dm";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
-import { subdLevels, subdivideOnce, subdivideTs, type SubDNet } from "./subd.ts";
+import { subdLevels, subdivide, subdivideOnce, subdivideTs, type SubDNet } from "./subd.ts";
 import { prismOf, ringArea, straightened } from "./prism.ts";
 import { flatOfTs, type Flat } from "./flat.ts";
 import { hatchRings } from "./rhinoHatchFill.ts";
@@ -567,6 +567,9 @@ for (const path of files) {
         const levels = subdLevels(sides, net.faces.length);
         const fine = subdivideTs(net, levels);
         compare(`sample subdivide ${path}`, 42, [{ points: net.points, faces: net.faces, creases: net.creases, corners: [...net.corners] }, levels], () => plainNet(fine));
+        const routed = subdivide(net, levels);
+        const dr = differ({ ...fine, corners: [...fine.corners] }, { ...routed, corners: [...routed.corners] });
+        check(dr === "", `sample subdivide ${path} routed (${net.faces.length} faces) the same as the TypeScript${dr ? `: ${dr}` : ""}`);
         const fineMod = run(() => wasm.strict(42, [{ points: net.points, faces: net.faces, creases: net.creases, corners: [...net.corners] }, levels]));
         check(!("error" in fineMod) && !("trap" in fineMod), `sample SubD ${path} subdivides`);
       }
@@ -576,6 +579,20 @@ for (const path of files) {
   (file as unknown as { delete?: () => void }).delete?.();
 }
 console.log(`  ${files.length} public files: ${sampleNonEmpty} with hatches, ${sampleHatches} hatches with lines, ${sampleSubds} SubD nets`);
+
+// subdivide as routed (rhino.wasm from 100 faces) against the TypeScript, corners included, on grids of 100 to 2,500 faces
+for (const n of [10, 17, 31, 50]) {
+  const points: number[][] = [];
+  const faces: number[][] = [];
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) points.push([i * 1.5, j, Math.sin(i * 0.3) * Math.cos(j * 0.7)]);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) faces.push(((a) => (i % 7 === 3 ? [a, a + 1, a + n + 2] : [a, a + 1, a + n + 2, a + n + 1]))(j * (n + 1) + i));
+  const net: SubDNet = { points, faces, creases: [[0, 1], [n + 1, 2 * n + 2]], corners: new Set([0, n, points.length - 1]) };
+  const levels = subdLevels(faces.reduce((s, f) => s + f.length, 0), faces.length);
+  const a = subdivideTs(net, levels);
+  const b = subdivide(net, levels);
+  const d = differ({ ...a, corners: [...a.corners] }, { ...b, corners: [...b.corners] });
+  check(d === "" && levels > 0, `subdivide routed on a ${faces.length}-face grid (${levels} levels) the same as the TypeScript${d ? `: ${d}` : ""}`);
+}
 
 // the routed readers with and without the module, on a sample
 const sample = files.find((f) => f === largest.path);

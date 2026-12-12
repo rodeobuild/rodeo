@@ -4,6 +4,10 @@
 // sharp (DeRose, Kass and Truong's rules for infinitely sharp edges): an edge on a crease or the net's
 // border stays straight, a point with two such edges slides along them, and a corner (or a point on
 // three or more, or a border point with no edge inside) stays where it is. A few levels come close to the smooth surface Rhino shows.
+// Its Rust (rust/src/subd.rs, operations 40 to 42) subdivides a net of 100 faces or more once the module is handed over.
+
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A control net: its points, its faces (each a ring of point indices, counter-clockwise seen from outside), its creased edges and its corners. */
 export interface SubDNet {
@@ -124,8 +128,18 @@ export function subdivideOnce(net: SubDNet): SubDNet {
 
 /** The net subdivided `levels` times. */
 export function subdivide(net: SubDNet, levels: number): SubDNet {
-  return subdivideTs(net, levels);
+  if (!(levels >= 1) || net.faces.length < SUBDIVIDE_FROM) return subdivideTs(net, levels);
+  const out = wasm.call(42, [{ points: net.points, faces: net.faces, creases: net.creases, corners: [...net.corners] }, levels]);
+  // the corners carry down unchanged (subdivideOnce keeps net.corners), so the module gives the rest
+  return out === NO_WASM ? subdivideTs(net, levels) : { ...(out as Omit<SubDNet, "corners">), corners: net.corners };
 }
+
+/**
+ * The faces from which subdivide runs in rhino.wasm (operation 42) once the program has handed it the module: a
+ * 100-face net subdivided 3 times takes 1.6 ms there against 2.8 ms here, 900 faces 13.7 against 26.4 ms and 10,000
+ * faces (2 levels) 43.5 against 84.4 ms, the copies in and out included; 25 faces lose (1.05 against 0.75 ms).
+ */
+const SUBDIVIDE_FROM = 100;
 
 /** subdivide in TypeScript (what the module is checked against). */
 export function subdivideTs(net: SubDNet, levels: number): SubDNet {
