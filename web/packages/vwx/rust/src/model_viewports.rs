@@ -1,4 +1,4 @@
-//! model.ts's Model.viewports and Model.viewportStyles (slice 13d of the vwx port) on a drawing held in the module,
+//! model.ts's Model.viewports and Model.viewportStyles (for the writers' gather) on a drawing held in the module,
 //! step for step: a sheet's plan viewports (sheetViews), a design layer's design-layer viewports (designViews) with the
 //! layers each draws (viewportLayers, through design-layer viewports inside them to MAX_DLVP_DEPTH), and the styles the
 //! data visualisations of a sheet's sections and details give (viewportStyles). Values, and the order of every key, are
@@ -32,11 +32,10 @@ use crate::dataviz::{read_dataviz, viewport_dataviz, DataViz, RecRef};
 use crate::dview;
 use crate::encode::read_plugin_matrix;
 use crate::geometry::{viewport_draws_cache, viewport_is_plan, viewport_lists, viewport_scale};
-use crate::held_doc::with_records;
-use crate::model_doc::{Doc, LAYER};
+use crate::model_doc::{with_doc, Doc, LAYER};
 use crate::model_layers::{layer_kind_at, visibility};
 use crate::model_sheet::{both_show, union_box, viewport_crop, viewport_placement, viewport_rotation, Crop};
-use crate::model_tree::{object_walk, Links, Tree, R};
+use crate::model_tree::{object_walk, Tree, R};
 use crate::types::{Affine, BBox, Pt};
 
 /// geometry.ts's VIEWPORT (122), model.ts's GROUP (11) and SHEET_KIND (2)
@@ -99,8 +98,6 @@ enum ClipOut {
 /// The Model's reads these share: the Doc, design-layer viewports by the layer that holds them, the visualisations.
 struct Views<'d, 'a, 'l> {
     doc: &'d Doc<'a, 'l>,
-    dlvps: Option<HashMap<usize, Vec<usize>>>,
-    vizs: Option<Vec<DataViz>>,
     /// Map(layerRecs.map((r, i) => [r.nameIndex, i])): the last layer under a name index wins
     order: HashMap<u32, usize>,
 }
@@ -111,7 +108,7 @@ impl<'d, 'a, 'l> Views<'d, 'a, 'l> {
         for (k, &l) in doc.layer_recs.iter().enumerate() {
             order.insert(dview::u16(doc.tree.data[l], NAME_INDEX_AT)? as u32, k);
         }
-        Ok(Views { doc, dlvps: None, vizs: None, order })
+        Ok(Views { doc, order })
     }
 
     fn t(&self) -> &Tree<'a, 'l> {
@@ -123,10 +120,11 @@ impl<'d, 'a, 'l> Views<'d, 'a, 'l> {
         self.doc.layer_recs.iter().copied().find(|&l| self.t().guid(l) == id)
     }
 
-    /// dlvpsOn(layer): the design-layer viewports on a layer, at its top level or in its groups, in stacking order.
+    /// dlvpsOn(layer): the design-layer viewports on a layer, at its top level or in its groups, in stacking order
+    /// (the map of them all is kept with the Doc, as the Model keeps this.dlvps).
     fn dlvps_on(&mut self, layer: usize) -> Vec<usize> {
-        if self.dlvps.is_none() {
-            let t = &self.doc.tree;
+        let t = &self.doc.tree;
+        let all = self.doc.memo.dlvps.get_or_init(|| {
             let mut map: HashMap<usize, Vec<usize>> = HashMap::new();
             for r in 0..t.data.len() {
                 if !crate::model_sheet::is_design_layer_viewport(t, r) {
@@ -144,9 +142,9 @@ impl<'d, 'a, 'l> Views<'d, 'a, 'l> {
                     _ => {}
                 }
             }
-            self.dlvps = Some(map);
-        }
-        self.dlvps.as_ref().unwrap().get(&layer).cloned().unwrap_or_default()
+            map
+        });
+        all.get(&layer).cloned().unwrap_or_default()
     }
 
     /// classVisibility(index): a class's own visibility (visible when the drawing has no such class).
@@ -202,14 +200,15 @@ impl<'d, 'a, 'l> Views<'d, 'a, 'l> {
         Ok(guids.iter().any(|g| vizs.iter().any(|v| v.guid.iter().copied().eq(g.encode_utf16()))))
     }
 
-    /// this.vizs ??= readDataViz(this.recs)
-    fn read_vizs(&mut self) -> R<&Vec<DataViz>> {
-        if self.vizs.is_none() {
-            let t = &self.doc.tree;
+    /// this.vizs ??= readDataViz(this.recs), kept with the Doc (an error is kept too: the TypeScript's read throws it
+    /// again at each call, as nothing was set)
+    fn read_vizs(&mut self) -> R<&'d Vec<DataViz>> {
+        let t = &self.doc.tree;
+        let got = self.doc.memo.vizs.get_or_init(|| {
             let recs: Vec<RecRef> = (0..t.data.len()).map(|i| RecRef { kind: t.ty(i) as f64, data: t.data[i] }).collect();
-            self.vizs = Some(read_dataviz(&recs)?);
-        }
-        Ok(self.vizs.as_ref().unwrap())
+            read_dataviz(&recs)
+        });
+        got.as_ref().map_err(|e| e.clone())
     }
 
     /// sheetViews: a sheet's plan viewports.
@@ -359,11 +358,8 @@ fn view_value(v: &View) -> Value {
 }
 
 fn with_views<T>(id: f64, f: impl FnOnce(&mut Views) -> R<T>) -> R<T> {
-    with_records(id, |recs, parents| {
-        let links = Links::new(parents)?;
-        let tree = Tree::new(recs.to_vec(), &links)?;
-        let doc = Doc::new(tree)?;
-        let mut views = Views::new(&doc)?;
+    with_doc(id, |doc| {
+        let mut views = Views::new(doc)?;
         f(&mut views)
     })
 }

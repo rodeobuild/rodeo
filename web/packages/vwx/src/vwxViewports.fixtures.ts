@@ -192,6 +192,11 @@ export function madeUp(seed: number, objects: number, sheets: number, viewports:
   return s;
 }
 
+/** Drops the module's cached tree and Doc of held drawing `id` (an empty splice: the records stay as they are). */
+export function dropDoc(id: number): void {
+  wasm.strict(705, [id, [], [], new Uint8Array(0)]);
+}
+
 export function best(runs: number, f: () => unknown): number {
   let b = Infinity;
   for (let i = 0; i < runs; i++) {

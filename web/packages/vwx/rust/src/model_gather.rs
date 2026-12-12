@@ -1,5 +1,5 @@
-//! The Model reads the writers' gather makes besides objects, viewports and resources (slice 13e of the vwx port, toward
-//! the dxf gather in Rust), on a drawing held in the module, step for step from model.ts: layers(), classes(),
+//! The Model reads the writers' gather makes besides objects, viewports and resources (the gather's other Model
+//! reads, toward the dxf gather in Rust), on a drawing held in the module, step for step from model.ts: layers(), classes(),
 //! lineTypes(), color(), viewportIds() and viewport(). Values, and the order of every key, are the TypeScript's; an
 //! error the TypeScript throws (a record too short for a read) is the same message here.
 //!
@@ -200,8 +200,13 @@ fn guid_at(d: &[u8]) -> [u8; 16] {
     out
 }
 
-/// The records the index can look an id up among: the layers, and what objectWalk reaches from each, by GUID bytes.
-fn lookup(doc: &Doc) -> HashMap<[u8; 16], Vec<usize>> {
+/// The records the index can look an id up among: the layers, and what objectWalk reaches from each, by GUID bytes
+/// (kept with the Doc).
+fn lookup<'d>(doc: &'d Doc) -> &'d HashMap<[u8; 16], Vec<usize>> {
+    doc.memo.guids.get_or_init(|| guid_map(doc))
+}
+
+fn guid_map(doc: &Doc) -> HashMap<[u8; 16], Vec<usize>> {
     let t = &doc.tree;
     let mut out: HashMap<[u8; 16], Vec<usize>> = HashMap::new();
     for &l in &doc.layer_recs {
@@ -302,7 +307,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                 let found = lookup(doc);
                 let mut out = Vec::with_capacity(ids.len());
                 for v in &ids {
-                    out.push(viewport(doc, &found, v)?);
+                    out.push(viewport(doc, found, v)?);
                 }
                 Ok(Value::Arr(out))
             })

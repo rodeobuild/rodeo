@@ -23,9 +23,8 @@ use crate::model_layers::visibility;
 use crate::model_sheet::{dlvp_layer_names, dlvp_list, is_design_layer_viewport};
 use crate::params::{read_format, record_format, FormatDef};
 use crate::dview;
-use crate::held_doc::with_records;
 use crate::names::read_name_table;
-use crate::model_tree::{Links, Tree};
+use crate::model_tree::Tree;
 
 type R<T> = Result<T, String>;
 
@@ -61,6 +60,20 @@ pub struct Doc<'a, 'l> {
     /// formatDefs by name index (the last record set under a name wins), or the error readFormat threw when it was first
     /// asked for (formatDefs is built on first use, so the error comes with that use)
     pub formats: Result<HashMap<u32, FormatDef>, String>,
+    /// what readers keep of the drawing between calls, built on first use (a held drawing keeps its Doc, so these last
+    /// until its records change, as the Model's own caches do)
+    pub memo: DocMemo,
+}
+
+/// The Doc's own caches: each is read from the records alone, so it holds for as long as the Doc does.
+#[derive(Default)]
+pub struct DocMemo {
+    /// dlvpsOn's map: the design-layer viewports on each layer (model_viewports.rs)
+    pub dlvps: std::cell::OnceCell<HashMap<usize, Vec<usize>>>,
+    /// readDataViz of every record, or the error it threw (model_viewports.rs)
+    pub vizs: std::cell::OnceCell<Result<Vec<crate::dataviz::DataViz>, String>>,
+    /// each GUID's records among the layers' object walks (model_gather.rs's viewport lookup)
+    pub guids: std::cell::OnceCell<HashMap<[u8; 16], Vec<usize>>>,
 }
 
 /// A Map as its keys first came in: the value of a key is its last set, its place its first.
@@ -119,7 +132,7 @@ impl<'a, 'l> Doc<'a, 'l> {
         let color_table = read_color_table(&aux_roots)?;
         let color_names = read_color_names(&aux_roots)?;
         let formats = format_defs(&tree);
-        Ok(Doc { tree, roots, layer_recs, name_order, name_of, class_order, class_of, symbol_order, symbol_of, palette, color_table, color_names, formats })
+        Ok(Doc { tree, roots, layer_recs, name_order, name_of, class_order, class_of, symbol_order, symbol_of, palette, color_table, color_names, formats, memo: DocMemo::default() })
     }
 
     /// attrsOf(r): readAttrs of the record, resolved by its +0x24 flags against its class record's block.
@@ -209,14 +222,10 @@ fn u16_at(d: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([d[at], d[at + 1]])
 }
 
-/// Runs `f` on the held drawing `id`'s Doc.
+/// Runs `f` on the held drawing `id`'s Doc, kept with the drawing between calls until its records change
+/// (held_doc.rs's DocCache).
 pub fn with_doc<T>(id: f64, f: impl FnOnce(&Doc) -> R<T>) -> R<T> {
-    with_records(id, |recs, parents| {
-        let links = Links::new(parents)?;
-        let tree = Tree::new(recs.to_vec(), &links)?;
-        let doc = Doc::new(tree)?;
-        f(&doc)
-    })
+    crate::held_doc::with_cached_doc(id, f)
 }
 
 fn nums_value(v: &[usize]) -> Value {

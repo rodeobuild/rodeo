@@ -20,7 +20,7 @@ import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 import type { Model } from "./model.ts";
 import type { EditSession } from "./types.ts";
-import { best, madeUp, mod, randomEdit, rng, ts, type Outcome, type TsOutcome } from "./vwxViewports.fixtures.ts";
+import { best, dropDoc, madeUp, mod, randomEdit, rng, ts, type Outcome, type TsOutcome } from "./vwxViewports.fixtures.ts";
 import { wasm } from "./wasm.ts";
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
@@ -194,24 +194,57 @@ function timing(label: string, open: () => EditSession): void {
     all();
   });
   const tsWarm = best(5, all);
-  const modAll = best(5, () => {
+  const modReads = (): void => {
     wasm.call(1102, [h, lc]);
     wasm.call(1103, [h, cc]);
     wasm.call(1104, [h]);
     wasm.call(1106, [h, ids]);
     wasm.call(1107, [h, vps]);
+  };
+  // the module cold: its cached tree and Doc dropped first; warm: kept from the call before
+  const modCold = best(5, () => {
+    dropDoc(h);
+    modReads();
   });
+  const modAll = best(5, modReads);
   const one = (f: () => unknown): string => best(5, f).toFixed(2);
   console.log(
-    `| ${label} | ${ids.length} / ${vps.length} | ${tsCold.toFixed(2)} | ${tsWarm.toFixed(2)} | ${modAll.toFixed(2)} | ` +
+    `| ${label} | ${ids.length} / ${vps.length} | ${tsCold.toFixed(2)} | ${tsWarm.toFixed(2)} | ${modCold.toFixed(2)} | ${modAll.toFixed(2)} | ` +
       `${one(() => (drop(), m.layers()))} / ${one(() => wasm.call(1102, [h, lc]))} | ${one(() => m.classes())} / ${one(() => wasm.call(1103, [h, cc]))} | ` +
       `${one(() => (drop(), m.lineTypes()))} / ${one(() => wasm.call(1104, [h]))} | ${one(() => vps.forEach((id) => m.viewport(id)))} / ${one(() => wasm.call(1107, [h, vps]))} |`,
   );
+  // Model.objects of every layer (model_index.rs's op 1090, one call per layer): the TypeScript cold builds the object
+  // index whole (its cache and its ObjectIndex dropped), warm reads it as built; the module cold builds its Doc again
+  const y = m as unknown as { idx: unknown; objectIndex: object };
+  const fresh = y.objectIndex.constructor as new () => object;
+  const layerIds = (m as unknown as { layerRecs: unknown[] }).layerRecs.map((_, k) => k);
+  const tsObjects = (): void => {
+    for (const id of ids) m.objects(id);
+  };
+  const modObjects = (): void => {
+    for (const k of layerIds) wasm.call(1090, [h, k]);
+  };
+  const objCold = best(5, () => {
+    y.idx = null;
+    y.objectIndex = new fresh();
+    tsObjects();
+  });
+  const objWarm = best(5, tsObjects);
+  const objModCold = best(5, () => {
+    dropDoc(h);
+    modObjects();
+  });
+  const objModWarm = best(5, modObjects);
+  objectRows.push(`| ${label} | ${layerIds.length} | ${objCold.toFixed(2)} | ${objWarm.toFixed(3)} | ${objModCold.toFixed(2)} | ${objModWarm.toFixed(2)} |`);
 }
-console.log("| drawing | layers / viewports | all TS cold ms | TS warm | module | layers TS cold / module | classes TS / module | lineTypes TS cold / module | viewport TS / module |");
-console.log("|---|---|---|---|---|---|---|---|---|");
+const objectRows: string[] = [];
+console.log("| drawing | layers / viewports | all TS cold ms | TS warm | module cold | module warm | layers TS cold / module | classes TS / module | lineTypes TS cold / module | viewport TS / module |");
+console.log("|---|---|---|---|---|---|---|---|---|---|");
 if (largest) timing(largest.path.split("/").pop()!, () => openVwx(new Uint8Array(readFileSync(largest!.path)), "largest.vwx"));
 timing(`made-up, ${BIG} objects`, () => madeUp(7, BIG, 4, 6));
+console.log("| drawing | layers | Model.objects, all layers: TS cold ms | TS warm | op 1090 module cold | module warm |");
+console.log("|---|---|---|---|---|---|");
+for (const row of objectRows) console.log(row);
 
 if (failures) {
   console.log(shown.join("\n"));

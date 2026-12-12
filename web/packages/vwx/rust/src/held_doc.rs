@@ -15,6 +15,9 @@
 //!   706 digest [id]                 -> Uint32Array: each record's byte length then its CRC-32, in record order
 //! 704 to 706 share the table with the file-opened drawings (same MAX_OPEN, least recently used dropped). 707 to 719 are free.
 //!
+//! Each held drawing keeps its tree and Doc (model_doc.rs's with_doc builds them on first use; DocCache below) until its
+//! records change: a splice, a close, a newer open dropping it, or an open under its id drops them with it.
+//!
 //! A drawing the module no longer holds (closed, dropped by a newer open, or lost when the module was renewed) answers
 //! "the file was closed" as a hand-off to the TypeScript, so the caller reopens it or reads it in TypeScript.
 //! Records are split and hung as the TypeScript's splitRecords and buildTree do (an older layout's converted records
@@ -77,6 +80,52 @@ struct Held {
     live: Option<Box<dyn std::any::Any>>,
     /// the walk's caches for this drawing (model3d_walk.rs), dropped with it
     memo: crate::model3d_build::model3d_walk::WalkMemo,
+    /// the drawing's tree and Doc, or the error building them gave, built on first use (with_doc) and dropped whenever
+    /// the records change; it points into `store`, so it goes before the store is touched
+    doc: Option<Box<Result<DocCache, String>>>,
+}
+
+/// A held drawing's Links, Tree and Doc (model_doc.rs), kept between calls.
+///
+/// The Doc borrows the record bytes in the Held's Store and the Links this owns, so it is kept with 'static lifetimes
+/// that stand for "as long as this cache lives". That is sound because of one invariant: while a DocCache lives, the
+/// Store's record buffers neither move nor change, and the Links are not freed. The buffers are heap allocations (each
+/// Vec<u8> of Store::Records, or Store::Stream's raw) that moving the Held does not move; the only code that changes
+/// them is apply_splices_op, which drops the cache first, and a Held's whole Store goes only with the Held (close, a
+/// newer open dropping it, an open under its id), taking the cache with it. The Links are a raw allocation freed in
+/// Drop after the Doc. Callers see the Doc only through with_doc's closure, whose lifetimes are its own, so nothing
+/// borrowed from it outlives the call.
+pub struct DocCache {
+    doc: std::mem::ManuallyDrop<crate::model_doc::Doc<'static, 'static>>,
+    links: *mut crate::model_tree::Links,
+}
+
+impl DocCache {
+    fn build(h: &Held) -> Result<DocCache, String> {
+        let links = Box::into_raw(Box::new(crate::model_tree::Links::new(h.parents())?));
+        // SAFETY: see DocCache: the records and the Links stay where they are, unchanged, while the cache lives
+        let links_ref: &'static crate::model_tree::Links = unsafe { &*links };
+        let recs: Vec<&'static [u8]> = (0..h.store.len()).map(|i| unsafe { std::mem::transmute::<&[u8], &'static [u8]>(h.store.rec(i)) }).collect();
+        let built = crate::model_tree::Tree::new(recs, links_ref).and_then(crate::model_doc::Doc::new);
+        match built {
+            Ok(doc) => Ok(DocCache { doc: std::mem::ManuallyDrop::new(doc), links }),
+            Err(e) => {
+                // SAFETY: nothing borrows the Links once the Tree and Doc are gone
+                drop(unsafe { Box::from_raw(links) });
+                Err(e)
+            }
+        }
+    }
+}
+
+impl Drop for DocCache {
+    fn drop(&mut self) {
+        // SAFETY: the Doc goes first, then the Links it borrowed; nothing else holds either
+        unsafe {
+            std::mem::ManuallyDrop::drop(&mut self.doc);
+            drop(Box::from_raw(self.links));
+        }
+    }
 }
 
 impl Held {
@@ -176,7 +225,7 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
         .set("build", c.get("build").clone())
         .set("units", c.get("units").clone())
         .set("count", n as f64);
-    keep(Held { id, used: tick(), store: Store::Stream { raw, starts, ends }, parents, drawable, live: None, memo: Default::default() });
+    keep(Held { id, used: tick(), store: Store::Stream { raw, starts, ends }, parents, drawable, live: None, memo: Default::default(), doc: None });
     Ok(summary.into())
 }
 
@@ -234,7 +283,7 @@ pub fn open_records_op(input: &Value) -> Result<Value, String> {
     let bytes = input.at(2).as_bytes().ok_or_else(|| to_typescript("the records' bytes are not bytes"))?;
     let recs = records_of(&lengths, bytes)?;
     let n = recs.len();
-    keep(Held { id, used: tick(), store: Store::Records(recs), parents: OnceCell::new(), drawable: OnceCell::new(), live: None, memo: Default::default() });
+    keep(Held { id, used: tick(), store: Store::Records(recs), parents: OnceCell::new(), drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None });
     Ok(Value::Num(n as f64))
 }
 
@@ -262,6 +311,8 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
         let Some(e) = files.iter_mut().find(|e| e.id == id) else {
             return Err(to_typescript("the file was closed"));
         };
+        // the cached Doc points into the records: it goes before they are touched (see DocCache)
+        e.doc = None;
         let Store::Records(recs) = &mut e.store else {
             return Err(to_typescript("the drawing is a file, not a mirror of a Model"));
         };
@@ -394,6 +445,28 @@ pub fn with_records<T>(id: f64, f: impl FnOnce(&[&[u8]], &[i32]) -> Result<T, St
         e.used = tick();
         let recs: Vec<&[u8]> = (0..e.store.len()).map(|i| e.store.rec(i)).collect();
         f(&recs, e.parents())
+    })
+}
+
+/// Runs `f` on the held drawing `id`'s Doc, built on first use and kept until its records change (see DocCache); an
+/// error building it is kept too, and given again. The drawing is marked used; a drawing not held hands the call to the
+/// TypeScript.
+pub fn with_cached_doc<T>(id: f64, f: impl FnOnce(&crate::model_doc::Doc) -> Result<T, String>) -> Result<T, String> {
+    HELD.with(|h| {
+        let mut files = h.borrow_mut();
+        let Some(e) = files.iter_mut().find(|e| e.id == id) else {
+            return Err(to_typescript("the file was closed"));
+        };
+        e.used = tick();
+        if e.doc.is_none() {
+            let built = DocCache::build(e);
+            e.doc = Some(Box::new(built));
+        }
+        match e.doc.as_deref() {
+            Some(Ok(c)) => f(&c.doc),
+            Some(Err(m)) => Err(m.clone()),
+            None => unreachable!("the Doc was just built"),
+        }
     })
 }
 

@@ -20,7 +20,7 @@ import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 import type { Model } from "./model.ts";
 import type { EditSession } from "./types.ts";
-import { best, boxesOf, madeUp, mod, randomEdit, rng, ts } from "./vwxViewports.fixtures.ts";
+import { best, boxesOf, dropDoc, madeUp, mod, randomEdit, rng, ts } from "./vwxViewports.fixtures.ts";
 import { wasm } from "./wasm.ts";
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
@@ -181,18 +181,27 @@ function timing(label: string, open: () => EditSession): void {
   const tsWarm = best(5, () => {
     for (const id of ids) m.viewports(id);
   });
+  // the module cold: its cached tree and Doc dropped first, so the call builds them; warm: kept from the call before
+  const modCold = best(5, () => {
+    dropDoc(held.id);
+    wasm.call(1100, [held.id, ids, boxes]);
+  });
   const modOne = best(5, () => wasm.call(1100, [held.id, ids, boxes]));
   const stCold = best(5, () => {
     drop();
     for (const id of sheetIds) m.viewportStyles(id);
   });
+  const stModCold = best(5, () => {
+    dropDoc(held.id);
+    wasm.call(1101, [held.id, sheetIds]);
+  });
   const stMod = best(5, () => wasm.call(1101, [held.id, sheetIds]));
   console.log(
-    `| ${label} | ${ids.length} (${sheetIds.length} sheets) | ${tsCold.toFixed(2)} | ${tsWarm.toFixed(3)} | ${modOne.toFixed(2)} | ${stCold.toFixed(2)} | ${stMod.toFixed(2)} |`,
+    `| ${label} | ${ids.length} (${sheetIds.length} sheets) | ${tsCold.toFixed(2)} | ${tsWarm.toFixed(3)} | ${modCold.toFixed(2)} | ${modOne.toFixed(2)} | ${stCold.toFixed(2)} | ${stModCold.toFixed(2)} | ${stMod.toFixed(2)} |`,
   );
 }
-console.log("| drawing | layers | viewports TS cold ms | TS warm | module | viewportStyles TS cold | module |");
-console.log("|---|---|---|---|---|---|---|");
+console.log("| drawing | layers | viewports TS cold ms | TS warm | module cold | module warm | viewportStyles TS cold | module cold | module warm |");
+console.log("|---|---|---|---|---|---|---|---|---|");
 if (largest) timing(largest.path.split("/").pop()!, () => openVwx(new Uint8Array(readFileSync(largest!.path)), "largest.vwx"));
 timing(`made-up, ${BIG} objects`, () => madeUp(7, BIG, 4, 6));
 
