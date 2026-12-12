@@ -137,7 +137,7 @@ fn bump(tally: &mut Vec<(String, f64)>, key: &str, by: f64) {
 
 /// archicadObjects' objectFrame: a part's frame from its origin, on its run's own placement when it has a run, else from its
 /// angle and mirroring.
-fn object_frame(o: &Value, origin: V3, run: Option<&PartRun>) -> Frame {
+pub(crate) fn object_frame(o: &Value, origin: V3, run: Option<&PartRun>) -> Frame {
     match run {
         Some(r) => Frame { o: origin, x: [r.place[0], r.place[4]], y: [r.place[1], r.place[5]] },
         None => {
@@ -181,7 +181,7 @@ fn has_key(o: &Value, key: &str) -> bool {
 }
 
 /// The part's plan symbol (partPlan with archicadObjects' planLook) as { shape, attrs } values.
-fn plan_items(setup: &Setup, fill_kinds: &[(Value, Value)], run: &PartRun, frame: &Frame) -> Vec<Value> {
+pub(crate) fn plan_items(setup: &Setup, fill_kinds: &[(Value, Value)], run: &PartRun, frame: &Frame) -> Vec<Value> {
     let pen = |p: f64| setup.pen_of(&Value::Num(p));
     let fill = |pattern: f64, pen_n: f64, background: f64| plan_fill(setup, fill_kinds, pattern, pen_n, background);
     let look = PlanLook { pen: &pen, fill: &fill, text_height: TEXT_HEIGHT };

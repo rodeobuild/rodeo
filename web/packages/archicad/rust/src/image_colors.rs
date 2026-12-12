@@ -5,12 +5,10 @@
 use rodeo_format::js;
 use rodeo_format::{Obj, Value};
 
-/// imageFileKey: `name.replace(/\.[a-z0-9]{2,4}$/i, "").trim().toLowerCase()`. A name with characters past ASCII is left
-/// to the TypeScript (its case folding and whitespace are the engine's), so the module never guesses at them.
+/// imageFileKey: `name.replace(/\.[a-z0-9]{2,4}$/i, "").trim().toLowerCase()`. The extension is ASCII only (the regex's [a-z0-9]
+/// without the u flag never matches a character past ASCII), the trim is JavaScript's, and the lower case is jsx::lower_str (JavaScript's
+/// toLowerCase on the same text), so a name past ASCII gives the same key the TypeScript does.
 pub fn image_file_key(name: &str) -> Result<String, String> {
-    if !name.is_ascii() {
-        return Err(rodeo_format::wasm::to_typescript("a picture name past ASCII"));
-    }
     // the extension: the last dot, then 2 to 4 letters or digits up to the end (no other dot can qualify)
     let mut s = name;
     if let Some(dot) = name.rfind('.') {
@@ -19,7 +17,7 @@ pub fn image_file_key(name: &str) -> Result<String, String> {
             s = &name[..dot];
         }
     }
-    Ok(js::trim(s).to_ascii_lowercase())
+    Ok(crate::jsx::lower_str(js::trim(s)))
 }
 
 /// averageOf: the average of RGBA pixels, each weighted by its opacity, rounded as Math.round; null when none is opaque.

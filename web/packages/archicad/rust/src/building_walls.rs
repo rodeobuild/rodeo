@@ -14,7 +14,7 @@ use crate::objects::{objects_in_file, wanted_of as objects_wanted_of, Objects};
 use crate::properties::read_properties_value;
 use crate::building_slabs::{stages_after_walls, After};
 use crate::building_frame::{beams_columns_stage, curtain_walls_stage, frame_stages, stairs_railings_stage};
-use crate::building_doors::{objects_stages, ObjectsFlags, ObjectsInput};
+use crate::building_doors::{objects_stages, DraftingIn, ObjectsFlags, ObjectsInput};
 use crate::libparts_read::read_lib_parts_value;
 use crate::structure_read::read_structure;
 
@@ -686,7 +686,16 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool) ->
         return Ok(Value::Num(gathered.classes.iter().map(|(_, list)| list.len() as f64).sum()));
     }
     let objects = Objects::from_gathered(&gathered);
-    let attributes = read_attributes(&objects)?;
+    let mut attributes = read_attributes(&objects)?;
+    // made-up surfaces for the drafting probe (operation 350 only, for the check's textured cases): the input's `surfaces` replace the
+    // file's, in the setup and the drafting alike (a Value::Arr; the file's read is kept otherwise)
+    if drafting {
+        if let (Value::Arr(_), Value::Obj(entries)) = (input.get("surfaces"), &mut attributes) {
+            let mut o = Obj(std::mem::take(entries));
+            o.put("surfaces", input.get("surfaces").clone());
+            *entries = o.0;
+        }
+    }
     if stop == 2 {
         return Ok(Value::Num(nodes(&attributes)));
     }
@@ -761,12 +770,11 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool) ->
     }
     // archicadObjects after the frame stages: the doors and windows, the skylights, the placed objects and the tail. Stops
     // 10 to 16 cut it after its own steps (building_doors.rs objects_stages), 9 runs it all.
-    // the attributes move into the objects' read (setup_input is not read again): no copy of the whole attributes tree
+    // the attributes move into the objects' read (setup_input is not read again): no copy of the whole attributes tree; the
+    // drafting (probe 350) reads them from the objects' read, with the walls and slabs (DraftingIn)
     let attributes = take_field(&mut setup_input, "attributes");
-    // the drafting (probe 350) reads the attributes after the objects have taken them: a copy, only when it runs (wiring
-    // the drafting into op 462 should hand them back from objects_stages instead)
-    let drafting_attributes = if drafting { Some(attributes.clone()) } else { None };
-    objects_stages(
+    let drafting_in = if drafting { Some(DraftingIn { input, walls: &stage.walls, slabs: &after.slabs }) } else { None };
+    let out = objects_stages(
         &mut setup,
         &objects,
         ObjectsInput { attributes, construction, structure, lib_parts, made: None },
@@ -776,8 +784,9 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool) ->
         &mut objects_out,
         &mut after.drawing,
         stop,
+        drafting_in,
     )?;
-    let drafted = if drafting { Some(crate::building_drafting::after_objects(&mut setup, &objects, input, drafting_attributes.as_ref().unwrap_or(&Value::Undefined))?) } else { None };
+    let drafted = out.drafted;
     let answer = walls_answer(&setup, stage, objects_out, Some(after));
     Ok(match (drafted, answer) {
         (Some(d), Value::Obj(entries)) => Value::Obj(Obj(entries).set("drafting", d).0),

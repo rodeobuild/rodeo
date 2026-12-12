@@ -4,6 +4,7 @@
 //! after it, the beams, stairs and curtain walls) and then this stage, as archicadBuilding's order gives them.
 
 use crate::attributes::read_attributes;
+use crate::building_drafting::{after_objects, DraftParts};
 use crate::building_placed::{out_value, placed_stage, placed_tail, PlacedOut, Sources};
 use crate::drafting::read_drafting;
 use crate::bodies::{box_faces, P, V3};
@@ -435,6 +436,7 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
         &mut objects,
         &mut after.drawing,
         0,
+        None,
     )?;
     let mut answer = Obj::new()
         .set("objects", Value::Arr(Vec::new()))
@@ -471,13 +473,25 @@ pub(crate) struct ObjectsOut {
     pub openings: Vec<Value>,
     pub doors_boxed: f64,
     pub placed: Option<PlacedOut>,
+    /// the drafting's answer, when the caller asked for the drafting (`drafting` in objects_stages)
+    pub drafted: Option<Value>,
 }
 
 impl ObjectsOut {
     /// The answer of a stage the phase probe stopped (`cut`): nothing more than the objects and drawing it has built.
     fn cut() -> ObjectsOut {
-        ObjectsOut { openings: Vec::new(), doors_boxed: 0.0, placed: None }
+        ObjectsOut { openings: Vec::new(), doors_boxed: 0.0, placed: None, drafted: None }
     }
+}
+
+/// The drafting that runs inside the objects stages after the placed stage's tail (archicadDrafting, building.ts): the caller's
+/// input (its drafting, when it sends one, and its image pictures) and the walls and slabs of the walls stages. The drafting reads
+/// the stages' state itself (the runs, the openings, the objects, the placed stage's views and stamps), so it runs here, where the
+/// library the runs read is held (a RunOf borrows it, so the stages cannot hand the runs out).
+pub(crate) struct DraftingIn<'d> {
+    pub input: &'d Value,
+    pub walls: &'d [Value],
+    pub slabs: &'d [Value],
 }
 
 /// archicadObjects (building.ts) after its frame stages, on the file's read (`file`, the objects): the doors and windows in
@@ -493,6 +507,7 @@ pub(crate) fn objects_stages(
     objects: &mut Vec<Value>,
     drawing: &mut Vec<Value>,
     cut: u32,
+    drafting: Option<DraftingIn<'_>>,
 ) -> R<ObjectsOut> {
     // the curtain walls first (archicadObjects' order): a panel its own library part makes hands the whole file over
     let own_panels = own_panel_guids_of(&input.lib_parts);
@@ -542,6 +557,7 @@ pub(crate) fn objects_stages(
     }
     let mut placed_out: Option<PlacedOut> = None;
     let mut boxed = out.boxed;
+    let mut drafted: Option<Value> = None;
     if flags.placed {
         let drafting = read_drafting(file);
         if cut == 16 {
@@ -558,5 +574,10 @@ pub(crate) fn objects_stages(
         }
         placed_out = Some(placed);
     }
-    Ok(ObjectsOut { openings, doors_boxed: out.boxed, placed: placed_out })
+    if let Some(dr) = drafting {
+        let Some(placed) = placed_out.as_ref() else { return Err(to_typescript("the drafting with no placed objects stage")) };
+        let parts = DraftParts { walls: dr.walls, slabs: dr.slabs, openings: &openings, objects: objects.as_slice(), in_views: &placed.in_views, stamps: &placed.stamps };
+        drafted = Some(after_objects(setup, &mut runs, file, dr.input, attributes, &parts)?);
+    }
+    Ok(ObjectsOut { openings, doors_boxed: out.boxed, placed: placed_out, drafted })
 }

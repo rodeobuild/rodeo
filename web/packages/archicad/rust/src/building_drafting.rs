@@ -16,6 +16,17 @@ use crate::building_walls::walls_from_file_chain;
 use crate::drafting::read_drafting;
 use crate::image_colors::image_file_key;
 use crate::objects::Objects;
+use crate::run_of::{object_key, RunOf};
+use crate::gdl_host::{part_in, PartRun};
+use crate::host_read::record_of;
+use crate::building_placed::{object_frame, plan_items};
+use crate::building_objects::grid_marker;
+use crate::building_walls::footprint;
+use crate::building_setup::{round3, text_of};
+use crate::bodies::{area2, V3};
+use crate::building_geom::centroid;
+use rodeo_format::wasm::to_typescript;
+use std::rc::Rc;
 use rodeo_format::{js, Obj, Value};
 use std::collections::HashMap;
 
@@ -125,19 +136,72 @@ impl Sinks {
         }
     }
 
-    /// The answer: the views (each with its items) and the plan's drawing (each item with its storey).
-    fn answer(&self) -> Value {
+    /// Each view's items in drawing order (sortByDrawOrder): the items with an order keep their slots and are sorted among them.
+    fn sort_views(&mut self) {
+        for v in &mut self.views {
+            sort_by_order(&mut v.items);
+        }
+    }
+
+    /// The answer, as archicadDrafting returns it: the views that have items, each with its items, and the plan's drawing (each
+    /// item with its storey), with the cameras, the textures, `textured` and the materials (their textures set).
+    fn answer(&self, cameras: Value, textures: Vec<Value>, textured: bool, materials: Value) -> Value {
         let views = self
             .views
             .iter()
+            .filter(|v| !v.items.is_empty())
             .map(|v| {
                 let items = v.items.iter().map(|p| item_value(p, None)).collect();
                 Value::Obj(Obj::new().set("name", Value::Str(v.name.clone())).set("sheet", Value::Bool(v.sheet)).set("items", Value::Arr(items)).0)
             })
             .collect();
         let drawing = self.drawing.iter().map(|(storey, p)| item_value(p, Some(storey))).collect();
-        Value::Obj(Obj::new().set("views", Value::Arr(views)).set("drawing", Value::Arr(drawing)).0)
+        let drafting = Obj::new().set("views", Value::Arr(views)).set("drawing", Value::Arr(drawing)).set("cameras", cameras).set("textures", Value::Arr(textures)).set("textured", Value::Bool(textured)).set("materials", materials);
+        Value::Obj(drafting.0)
     }
+}
+
+/// The drawing order of a put: `[level, sequence]` as order_of makes it, None for no order.
+fn key_of(order: &Value) -> Option<(f64, f64)> {
+    match order {
+        Value::Arr(k) if k.len() == 2 => Some((fnum(&k[0]), fnum(&k[1]))),
+        _ => None,
+    }
+}
+
+/// sortByDrawOrder (vwx/drawOrder.ts): the items with an order are sorted by level, then sequence, then their place (stable), in
+/// the slots those items hold; the items with none keep theirs.
+fn sort_by_order(items: &mut Vec<Put>) {
+    let mut slots: Vec<usize> = Vec::new();
+    let mut keyed: Vec<(usize, (f64, f64))> = Vec::new();
+    for (i, p) in items.iter().enumerate() {
+        if let Some(k) = key_of(&p.order) {
+            slots.push(i);
+            keyed.push((i, k));
+        }
+    }
+    js::sort_by(&mut keyed, |a, b| {
+        let x = a.1 .0 - b.1 .0;
+        if x != 0.0 && !x.is_nan() {
+            return x;
+        }
+        let y = a.1 .1 - b.1 .1;
+        if y != 0.0 && !y.is_nan() {
+            return y;
+        }
+        a.0 as f64 - b.0 as f64
+    });
+    let mut taken: Vec<Option<Put>> = items.drain(..).map(Some).collect();
+    let mut out: Vec<Option<Put>> = taken.iter_mut().map(|_| None).collect();
+    for (j, (i, _)) in keyed.iter().enumerate() {
+        out[slots[j]] = taken[*i].take();
+    }
+    for (i, t) in taken.into_iter().enumerate() {
+        if let Some(p) = t {
+            out[i] = Some(p);
+        }
+    }
+    items.extend(out.into_iter().map(|p| p.expect("every put is placed")));
 }
 
 /// A put as the drawing item the TypeScript's draw (or a view's sink) keeps: `storey` first on a plan, then category, shape,
@@ -588,18 +652,291 @@ fn draft_marks(setup: &mut Setup, sinks: &mut Sinks, d: &Value, attributes: &Val
     Ok(())
 }
 
-/// The drafting loops after archicadObjects (building.ts's draftingLines and draftingMarks over the file's drafting, or the one the
-/// input sends): the views and the plan's drawing, as the probe answers them. `attributes` are the setup's input attributes (the fill
-/// definitions); the image pictures' palette colours come from the input's `imageFills`.
-pub(crate) fn after_objects(setup: &mut Setup, objects: &Objects, input: &Value, attributes: &Value) -> Result<Value, String> {
+/// What the drafting reads from the objects stages' state (building.ts's archicadDrafting arguments): the walls and slabs of the
+/// walls stages, the openings and objects (their bodies), and the placed stage's parts in views and zone stamps (by GUID).
+pub(crate) struct DraftParts<'a> {
+    pub walls: &'a [Value],
+    pub slabs: &'a [Value],
+    pub openings: &'a [Value],
+    pub objects: &'a [Value],
+    pub in_views: &'a [(Value, String)],
+    pub stamps: &'a [(String, Value)],
+}
+
+/// The run of a placed part (runOf): through the objects stages' RunOf, which caches the runs the placed stage made.
+fn run_of_part(runs: &mut RunOf<'_, '_>, o: &Value) -> Result<Option<Rc<PartRun>>, String> {
+    runs.run_of(&part_in(&record_of(o, false)), object_key(o)).map_err(|_| to_typescript("a drafting part's run is handed to the TypeScript"))
+}
+
+/// `put(category, shape, attrs)` on a sink: a record with the shape and attributes only.
+fn put_shape(sinks: &mut Sinks, sink: &Sink, category: &Value, shape: Value, attrs: Value, order: &Value) {
+    sinks.put_all(sink, vec![record(category, shape, attrs, Value::Undefined, Value::Undefined)], order);
+}
+
+/// archicadDrafting's zones (building.ts): each zone's contours, then its stamp's plan symbol (its run's plan, through objectFrame and
+/// partPlan), or, where the stamp draws no text, the zone's name, number and area as text, on the sink its zone is drawn on.
+fn draft_zones(setup: &mut Setup, runs: &mut RunOf<'_, '_>, sinks: &mut Sinks, d: &Value, parts: &DraftParts<'_>, fill_kinds: &[(Value, Value)]) -> Result<(), String> {
+    for z in arr(d.get("zones")) {
+        let order = order_of(z);
+        let Some(sink) = sinks.sink_of(setup, z) else { continue };
+        let contours: Vec<Vec<P>> = draft_rings(z.get("shape"), false).into_iter().filter(|r| r.len() >= 3).collect();
+        if contours.is_empty() {
+            continue;
+        }
+        let category = setup.category_of(z.get("layer"))?;
+        for ring in &contours {
+            put_shape(sinks, &sink, &category, polygon_value(ring.clone(), true), outline_attrs(), &order);
+        }
+        // the stamp, by its GUID (a Map keyed by text: only a text stamp finds one)
+        let stamp: Option<&Value> = match z.get("stamp") {
+            Value::Str(g) if truthy(z.get("stamp")) => parts.stamps.iter().find(|(k, _)| k == g).map(|(_, o)| o),
+            _ => None,
+        };
+        let run = match stamp {
+            Some(st) => run_of_part(runs, st)?,
+            None => None,
+        };
+        let symbol: Vec<Value> = match (stamp, &run) {
+            (Some(st), Some(r)) => {
+                let pos = st.get("position");
+                let frame = object_frame(st, [field(pos, "x") * M, field(pos, "y") * M, 0.0], Some(r));
+                plan_items(setup, fill_kinds, r, &frame)
+            }
+            _ => Vec::new(),
+        };
+        if let Some(st) = stamp {
+            for it in &symbol {
+                let stamp_category = setup.category_of(st.get("layer"))?;
+                put_shape(sinks, &sink, &stamp_category, it.get("shape").clone(), it.get("attrs").clone(), &order);
+            }
+        }
+        if symbol.iter().any(|it| matches!(it.get("shape").get("kind"), Value::Str(k) if k == "text")) {
+            continue;
+        }
+        let name = text_of(z.get("name"))?;
+        let number = text_of(z.get("number"))?;
+        let c0 = centroid(&contours[0]).ok_or_else(|| to_typescript("a zone with no contour"))?;
+        let label = [js::trim(name), js::trim(number)].into_iter().filter(|t| !t.is_empty()).collect::<Vec<&str>>().join("\r");
+        let holes: f64 = contours[1..].iter().fold(0.0, |acc, h| acc + area2(h).abs());
+        let m2 = (area2(&contours[0]).abs() - holes) / 2.0 / 1e6;
+        let text = format!("{}{}{} m²", label, if label.is_empty() { "" } else { "\r" }, js::to_fixed(m2, 2));
+        let scale = sinks.scale(&sink);
+        let shape = Obj::new().set("kind", "text").set("at", pt_value(c0)).set("text", text).set("height", 2.5 * scale).set("hAlign", 2.0);
+        put_shape(sinks, &sink, &category, Value::from(shape), Value::Undefined, &order);
+    }
+    Ok(())
+}
+
+/// archicadDrafting's objects in views (building.ts): each part the placed stage kept for a view is drawn there as its plan symbol, or
+/// its grid marker, or else its footprint. These items have no drawing order.
+fn draft_in_views(setup: &mut Setup, runs: &mut RunOf<'_, '_>, sinks: &mut Sinks, parts: &DraftParts<'_>, fill_kinds: &[(Value, Value)]) -> Result<(), String> {
+    let none = Value::Null;
+    for (o, kind) in parts.in_views {
+        let key = Obj::new()
+            .set("guid", o.get("guid").clone())
+            .set("story", Value::Null)
+            .set("layer", o.get("layer").clone())
+            .set("order", Value::Null)
+            .set("sequence", Value::Null)
+            .set("owner", o.get("database").clone())
+            .set("ownerKind", Value::Str(kind.clone()))
+            .set("floor", Value::Null)
+            .set("group", o.get("group").clone());
+        let Some(sink) = sinks.sink_of(setup, &Value::Obj(key.0)) else { continue };
+        let category = setup.category_of(o.get("layer"))?;
+        let pos = o.get("position");
+        let corner: V3 = [field(pos, "x") * M, field(pos, "y") * M, 0.0];
+        let run = run_of_part(runs, o)?;
+        let symbol: Vec<Value> = match &run {
+            Some(r) => plan_items(setup, fill_kinds, r, &object_frame(o, corner, Some(r))),
+            None => Vec::new(),
+        };
+        let grid: Option<Vec<Value>> = if run.is_none() {
+            let scale = sinks.scale(&sink);
+            let pen = |p: f64| -> Result<Value, String> { Ok(setup.pen_of(&Value::Num(p))) };
+            grid_marker(o, scale, &pen)?
+        } else {
+            None
+        };
+        if !symbol.is_empty() {
+            for it in &symbol {
+                put_shape(sinks, &sink, &category, it.get("shape").clone(), it.get("attrs").clone(), &none);
+            }
+        } else if let Some(items) = grid {
+            for it in &items {
+                put_shape(sinks, &sink, &category, it.get("shape").clone(), it.get("attrs").clone(), &none);
+            }
+        } else if fnum(o.get("a")) > 0.0 || fnum(o.get("b")) > 0.0 {
+            let angle = fnum(o.get("angle"));
+            let flip = if truthy(o.get("mirrored")) { -1.0 } else { 1.0 };
+            let dir = P { x: js::cos(angle) * flip, y: js::sin(angle) * flip };
+            let n = P { x: -js::sin(angle), y: js::cos(angle) };
+            let points = footprint(corner, dir, n, fnum(o.get("a")) * M, fnum(o.get("b")) * M);
+            put_shape(sinks, &sink, &category, polygon_value(points, true), outline_attrs(), &none);
+        }
+    }
+    Ok(())
+}
+
+/// archicadDrafting's cameras (building.ts): where each stands and looks, from Project Zero, with a view cone between 0 and 180
+/// degrees (a hotlinked module's own are its copy's, left out). Each is `{ name, eye, target, viewCone }` in millimetres.
+fn draft_cameras(setup: &mut Setup, d: &Value) -> Result<Value, String> {
+    let mut out = Vec::new();
+    for cam in arr(d.get("cameras")) {
+        if matches!(cam.get("ownerKind"), Value::Str(k) if k == "hotlinkModule") {
+            continue;
+        }
+        let cone = fnum(cam.get("viewCone"));
+        if !(cone > 0.0 && cone < 180.0) {
+            continue;
+        }
+        let name = match cam.get("name") {
+            Value::Str(n) => {
+                let t = js::trim(n);
+                if t.is_empty() {
+                    "Camera".to_string()
+                } else {
+                    t.to_string()
+                }
+            }
+            _ => return Err(to_typescript("a camera with no name")),
+        };
+        let point = |v: &Value| -> Result<Value, String> {
+            if !matches!(v, Value::Obj(_)) {
+                return Err(to_typescript("a camera point that is not an object"));
+            }
+            Ok(Value::Nums(vec![field(v, "x") * M, field(v, "y") * M, field(v, "z") * M]))
+        };
+        out.push(Value::Obj(Obj::new().set("name", Value::Str(name)).set("eye", point(cam.get("eye"))?).set("target", point(cam.get("target"))?).set("viewCone", cam.get("viewCone").clone()).0));
+    }
+    if !out.is_empty() {
+        setup.approx("cameras are saved views, each opening in 3D through its camera");
+    }
+    Ok(Value::Arr(out))
+}
+
+/// `list[n]` for a whole, in-range number n (JavaScript's index: anything else is undefined).
+fn at_index(list: &[Value], n: f64) -> Option<&Value> {
+    if n.fract() == 0.0 && n >= 0.0 && (n as usize) < list.len() {
+        Some(&list[n as usize])
+    } else {
+        None
+    }
+}
+
+/// `list[n]` mutably, as at_index.
+fn at_index_mut(list: &mut [Value], n: f64) -> Option<&mut Value> {
+    if n.fract() == 0.0 && n >= 0.0 && (n as usize) < list.len() {
+        Some(&mut list[n as usize])
+    } else {
+        None
+    }
+}
+
+/// vwx's faceMaterial: the element's material, else its first component's (`??`: null and undefined both pass over).
+fn face_material(e: &Value) -> Value {
+    if !nullish(e.get("material")) {
+        return e.get("material").clone();
+    }
+    arr(e.get("components")).first().map_or(Value::Undefined, |c| c.get("material").clone())
+}
+
+/// archicadDrafting's textures (building.ts): the textures of the materials drawn (the walls' and slabs' face materials, the openings'
+/// and objects' bodies'), each picture (`textureImages`, by imageFileKey) once, and each material's `texture` set to
+/// `{ image, width, height, rotation }` (width and height in millimetres).
+fn draft_textures(setup: &mut Setup, attributes: &Value, parts: &DraftParts<'_>, images: &Value) -> Result<Vec<Value>, String> {
+    let mut textures: Vec<Value> = Vec::new();
+    let pictures = arr(images);
+    if pictures.is_empty() {
+        return Ok(textures);
+    }
+    // the materials drawn, each once, in the order they are first met (a Set)
+    let mut drawn: Vec<Value> = Vec::new();
+    for e in parts.walls.iter().chain(parts.slabs.iter()) {
+        let m = face_material(e);
+        if !drawn.iter().any(|x| key_eq(x, &m)) {
+            drawn.push(m);
+        }
+    }
+    for o in parts.openings.iter().chain(parts.objects.iter()) {
+        for b in arr(o.get("bodies")) {
+            let m = b.get("material").clone();
+            if !drawn.iter().any(|x| key_eq(x, &m)) {
+                drawn.push(m);
+            }
+        }
+    }
+    let surfaces = arr(attributes.get("surfaces"));
+    let mut image_at: Vec<(String, usize)> = Vec::new();
+    for m in &drawn {
+        let t: Value = match m {
+            Value::Num(n) => at_index(surfaces, *n).map_or(Value::Undefined, |s| s.get("texture").clone()),
+            _ => Value::Undefined,
+        };
+        let key = if truthy(&t) {
+            match t.get("name") {
+                Value::Str(name) => image_file_key(name)?,
+                _ => return Err(to_typescript("a texture with no picture name")),
+            }
+        } else {
+            String::new()
+        };
+        // a Map keeps the last picture given for its key
+        let image = pictures.iter().rev().find(|e| matches!(e.get("key"), Value::Str(k) if *k == key)).map(|e| e.get("image").clone());
+        let Some(image) = image else { continue };
+        if !truthy(&t) || !(fnum(t.get("width")) > 0.0) || !(fnum(t.get("height")) > 0.0) {
+            continue;
+        }
+        let index = match image_at.iter().find(|(k, _)| *k == key) {
+            Some((_, i)) => *i,
+            None => {
+                textures.push(image);
+                image_at.push((key.clone(), textures.len() - 1));
+                textures.len() - 1
+            }
+        };
+        let Value::Num(mi) = m else { return Err(to_typescript("a textured material with no index")) };
+        let texture = Obj::new()
+            .set("image", index as f64)
+            .set("width", round3(fnum(t.get("width")) * M))
+            .set("height", round3(fnum(t.get("height")) * M))
+            .set("rotation", t.get("rotation").clone());
+        let Some(material) = at_index_mut(&mut setup.materials, *mi) else { return Err(to_typescript("a texture on a material that is not there")) };
+        let Value::Obj(entries) = material else { return Err(to_typescript("a material that is not an object")) };
+        let mut o = Obj(std::mem::take(entries));
+        o.put("texture", Value::Obj(texture.0));
+        *entries = o.0;
+    }
+    Ok(textures)
+}
+
+/// The drafting loops after archicadObjects: archicadDrafting (building.ts) from its lines to its return, as the probe answers them:
+/// the views, the plan's drawing, the cameras, the textures and the materials. `attributes` are the setup's input attributes (fill
+/// definitions and surfaces); the palette colours of image fills come from the input's `imageFills`, the textures' pictures from its
+/// `textureImages` ({ key, image }), and the drafting itself from its `drafting` when the input sends one. `runs` is the objects stages'
+/// RunOf and `parts` what they hand over (DraftParts).
+pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects: &Objects, input: &Value, attributes: &Value, parts: &DraftParts<'_>) -> Result<Value, String> {
     let d = match input.get("drafting") {
         Value::Undefined => read_drafting(objects),
         sent => sent.clone(),
     };
+    let fill_kinds: Vec<(Value, Value)> = arr(attributes.get("fills")).iter().map(|f| (f.get("index").clone(), f.get("kind").clone())).collect();
     let mut sinks = Sinks::default();
     draft_lines(setup, &mut sinks, &d)?;
     draft_marks(setup, &mut sinks, &d, attributes, input.get("imageFills"))?;
-    Ok(sinks.answer())
+    draft_zones(setup, runs, &mut sinks, &d, parts, &fill_kinds)?;
+    draft_in_views(setup, runs, &mut sinks, parts, &fill_kinds)?;
+    let cameras = draft_cameras(setup, &d)?;
+    let textures = draft_textures(setup, attributes, parts, input.get("textureImages"))?;
+    let textured = !textures.is_empty();
+    sinks.sort_views();
+    let materials = Value::Arr(setup.materials.clone());
+    Ok(sinks.answer(cameras, textures, textured, materials))
+}
+
+/// The outline's attributes of a zone or a footprint (`outlineAttrs`, `{ fillPattern: 0 }`).
+fn outline_attrs() -> Value {
+    Value::Obj(Obj::new().set("fillPattern", 0.0).0)
 }
 
 /// Operation 350: operation 462's chain on the input's `file` (with the `wanted` classes), then the drafting's lines, arcs,
